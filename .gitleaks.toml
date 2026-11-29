@@ -1,0 +1,5 @@
+# gitleaks config for scripts/check: the default rules.
+title = "autark8s"
+
+[extend]
+useDefault = true

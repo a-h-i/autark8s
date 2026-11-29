@@ -1,0 +1,80 @@
+# OpenTofu / Terraform
+# (.terraform.lock.hcl is committed on purpose: it pins provider checksums)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfplan.json
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+
+# Talos: generated machine configs and client configs (secrets live in *.sops.yaml)
+talosconfig
+**/talos/**/controlplane.yaml
+**/talos/**/worker.yaml
+secrets.yaml
+_out/
+
+# Kubernetes client configs
+kubeconfig
+*.kubeconfig
+
+# ...but not the scripts that mint these configs on tmpfs.
+!scripts/talosconfig
+!scripts/kubeconfig
+
+# SOPS / age: private keys and decrypted files must never be committed
+*.agekey
+keys.txt
+*.dec
+*.dec.*
+*.decrypted
+*.decrypted.*
+.decrypted~*
+
+# Boot media and disk images
+*.iso
+*.qcow2
+*.raw
+*.raw.xz
+*.img
+
+# Ansible
+*.retry
+.ansible/
+ansible/.vault_pass*
+ansible/collections/ansible_collections/
+
+# Python virtualenvs (Ansible tooling)
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# Environment and local overrides
+.env
+.env.*
+!.env.example
+*.local.yaml
+
+# Claude Code: personal settings and notes
+.claude/settings.local.json
+.claude/worktrees
+CLAUDE.local.md
+
+# Editors and OS
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+.scratch
+.superpowers

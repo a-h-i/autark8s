@@ -1,0 +1,484 @@
+#!/usr/bin/env python3
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""Watch the Hetzner Server Auction for servers that are good value by your own measure.
+
+  scripts/hetzner-auction-watch                   poll until stopped
+  scripts/hetzner-auction-watch --once            one poll: print the best listings, alert on any hit
+  scripts/hetzner-auction-watch --threshold 0     alert only at 100% or more
+  scripts/hetzner-auction-watch --config FILE     read this config
+  scripts/hetzner-auction-watch --open-order ID   press Order for one listing, to try the userscript
+
+What counts as a hit comes from the config, by default
+${XDG_CONFIG_HOME:-~/.config}/hetzner-auction-watch/config.toml. Copy
+hetzner-auction-watch.example.toml, next to this script, there to start.
+docs/hetzner-auction-watch.md has the setup, the config's keys, how the two
+values are calculated, and what the userscript does.
+
+For a hit it prints a HIT line, plays a sound and opens the auction page for
+that server, the best value first. It alerts once per server, and again only
+if that server's price drops. Buying always takes your click on Robot's
+confirmation page. Runs on macOS and Linux, with Python 3.11 or later and its
+standard library only.
+"""
+
+import argparse
+import dataclasses
+import email.utils
+import http.server
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import tomllib
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+FEED = "https://www.hetzner.com/_resources/app/data/app/live_data_sb.json"
+PAGE = "https://www.hetzner.com/sb/?freetext="
+ORDER = "#auction-watch-order="  # the userscript presses Order for the listing named after this
+USER_AGENT = "hetzner-auction-watch"
+SIGN_IN_PAGE = "https://robot.hetzner.com/server"  # leads to Hetzner's sign-in when signed out
+SIGN_IN_PORT = 47615  # where the userscript reports, on 127.0.0.1 only
+SIGN_IN_QUIET = 15 * 60  # seconds without word from the userscript before it alerts
+SIGN_IN_REMIND = 30 * 60  # seconds between sign-out alerts
+FIRST_TRY_SECOND = 3  # second of the minute to start asking for the new feed
+GIVE_UP_SECOND = 20  # after this second, ask every 5 seconds instead of every second
+NEW_FEED_GAP = 30  # seconds a stamp must be past the last one to count as a new feed
+STATE = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "hetzner-auction-watch"
+# Each alert's sound: a macOS system sound, and a freedesktop sound for Linux.
+SOUNDS = {"hit": ("Glass", "complete"), "signed-out": ("Sosumi", "dialog-warning")}
+CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "hetzner-auction-watch/config.toml"
+SAMPLE = Path(__file__).resolve().with_name("hetzner-auction-watch.example.toml")
+
+
+class ConfigError(Exception):
+    pass
+
+
+@dataclasses.dataclass(frozen=True)
+class Config:
+    datacenters: tuple  # datacenter name prefixes whose listings are scored
+    listed_min_ram: int
+    cpus: tuple | None  # CPU name substrings that can alert, lower case; None for any CPU
+    alert_min_ram: int
+    max_price: float  # EUR per month with IPv4: the most a hit may cost
+    threshold: float  # alert when the big memory value is at least 100% minus this
+    press_order: bool  # whether a hit asks the userscript to press Order
+    big_memory: dict  # the baseline that scores 100%: cpu_mark, ram_gb, price
+    fast_cores: dict  # the baseline that scores 100%: single_thread, price, ddr5_bonus
+    scores: dict  # cpu_key(name) -> (CPU Mark, single thread)
+
+
+def load_config(path):
+    """Read the config file, naming the first key that is missing or of the wrong type."""
+    try:
+        with open(path, "rb") as f:
+            raw = tomllib.load(f)
+    except FileNotFoundError:
+        raise ConfigError(f"no config at {path}: copy {SAMPLE} there and edit it, or name one with --config") from None
+    except tomllib.TOMLDecodeError as exc:
+        raise ConfigError(f"{path} is not valid TOML: {exc}") from None
+
+    def number(value):
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+    def get(key, ok, what, required=True):
+        node = raw
+        for part in key.split("."):
+            if not isinstance(node, dict) or part not in node:
+                if required:
+                    raise ConfigError(f"{path}: {key} is missing")
+                return None
+            node = node[part]
+        if not ok(node):
+            raise ConfigError(f"{path}: {key} must be {what}")
+        return node
+
+    def strings(value):
+        return isinstance(value, list) and bool(value) and all(isinstance(v, str) and v for v in value)
+
+    def score_table(value):
+        return isinstance(value, dict) and all(isinstance(v, list) and len(v) == 2 and all(map(number, v)) for v in value.values())
+
+    def positive(value):
+        return number(value) and value > 0
+
+    cpus = get("alert.cpus", strings, "a list of CPU name parts", required=False)
+    return Config(
+        datacenters=tuple(get("listings.datacenters", strings, "a list of datacenter name prefixes")),
+        listed_min_ram=get("listings.min_ram_gb", number, "a number"),
+        cpus=tuple(c.lower() for c in cpus) if cpus else None,
+        alert_min_ram=get("alert.min_ram_gb", number, "a number"),
+        max_price=get("alert.max_price", positive, "a number above 0"),
+        threshold=get("alert.threshold", number, "a number"),
+        press_order=get("alert.order", lambda v: v in ("userscript", "none"), '"userscript" or "none"') == "userscript",
+        big_memory={k: get(f"baseline.big_memory.{k}", positive, "a number above 0") for k in ("cpu_mark", "ram_gb", "price")},
+        fast_cores={k: get(f"baseline.fast_cores.{k}", positive, "a number above 0") for k in ("single_thread", "price", "ddr5_bonus")},
+        scores={cpu_key(name): tuple(marks) for name, marks in get("passmark", score_table, "a table of CPU name = [CPU Mark, single thread]").items()},
+    )
+
+
+def cpu_key(name):
+    # The feed spells some names differently: "Intel XEON E-2176G", "Xeon E3-1270V3".
+    return re.sub(r"\s+", "", name).lower()
+
+
+
+def ddr_of(server):
+    return next((int(m.group(1)) for line in server["Details"]["Description"] if (m := re.search(r"DDR(\d)", line))), 4)
+
+
+def values(cfg, server):
+    """(big memory value, fast cores value) as fractions of their baselines, or None for a CPU without scores."""
+    scores = cfg.scores.get(cpu_key(server["Hardware"]["CPU"]["Name"]))
+    if scores is None:
+        return None
+    mark, single = scores
+    price, ram = shown_price(server), server["Hardware"]["RAM"]["Size"]
+    big_base, fast_base = cfg.big_memory, cfg.fast_cores
+    big = (mark / big_base["cpu_mark"]) * (ram / big_base["ram_gb"]) * (big_base["price"] / price)
+    fast = (single / fast_base["single_thread"]) * (1 if ddr_of(server) == 5 else 1 / fast_base["ddr5_bonus"]) * (fast_base["price"] / price)
+    return big, fast
+
+
+def hit_url(server, press_order):
+    """The auction page filtered to this server's CPU, asking the userscript to press its Order button if press_order."""
+    return PAGE + urllib.parse.quote(model(server)) + (ORDER + str(server["Id"]) if press_order else "")
+
+
+def serve_sign_in(port):
+    """Write what the userscript reports, signed-in or signed-out, to the robot-sign-in file."""
+
+    class Report(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            word = self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 32)).decode(errors="replace").strip()
+            if word in ("signed-in", "signed-out"):
+                (STATE / "robot-sign-in").write_text(word + "\n")
+                self.send_response(204)
+            else:
+                self.send_response(400)
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    try:
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", port), Report)
+    except OSError as exc:
+        print(f"can't hear the userscript on 127.0.0.1:{port}: {exc}", file=sys.stderr, flush=True)
+        return
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+
+def sign_in_problem(started):
+    """Why Robot looks signed out, or None.
+
+    Checks only once the userscript has reported, so the watcher runs quietly without it. The watcher's start
+    counts as word, so it waits SIGN_IN_QUIET after starting.
+    """
+    path = STATE / "robot-sign-in"
+    try:
+        word, at = path.read_text().strip(), path.stat().st_mtime
+    except FileNotFoundError:
+        return None  # the userscript has never reported: it isn't installed, so there is nothing to check
+    if time.time() - max(at, started) >= SIGN_IN_QUIET:
+        return f"no word from the userscript for {SIGN_IN_QUIET // 60} minutes"
+    if word == "signed-out" and at >= started - SIGN_IN_QUIET:
+        return "Robot signed you out"
+    return None
+
+
+def check_sign_in(started, last_alert):
+    """Alert when Robot looks signed out, at most every SIGN_IN_REMIND seconds. Return when it last alerted, 0 when signed in."""
+    problem = sign_in_problem(started)
+    if problem is None:
+        if last_alert:
+            print("signed in to Robot again", flush=True)
+        return 0.0
+    if time.time() - last_alert < SIGN_IN_REMIND:
+        return last_alert
+    print(f"SIGNED OUT: {problem}. Opening Robot to sign in.", flush=True)
+    log(f"SIGNED OUT {problem}")
+    open_in_browser(SIGN_IN_PAGE)
+    play("signed-out", 2)
+    return time.time()
+
+
+def model(server):
+    """The CPU name without its vendor: what the opened auction page searches for."""
+    return re.sub(r"^(AMD|Intel)\s+", "", server["Hardware"]["CPU"]["Name"])
+
+
+def load_sighted(path):
+    sighted = set()
+    try:
+        with open(path) as f:
+            for line in f:
+                r = json.loads(line)
+                sighted.add((r["id"], r["price"]))
+    except FileNotFoundError:
+        pass
+    return sighted
+
+
+def record(path, servers, sighted):
+    """Append each listing the first time it is seen at a given price."""
+    now = time.strftime("%Y-%m-%dT%H:%M:%S")
+    with open(path, "a") as f:
+        for s in servers:
+            price = shown_price(s)
+            if (s["Id"], price) in sighted:
+                continue
+            sighted.add((s["Id"], price))
+            hw, det = s["Hardware"], s["Hardware"]["Storage"]["Details"]
+            ddr = ddr_of(s)
+            f.write(
+                json.dumps(
+                    {
+                        "seen": now,
+                        "id": s["Id"],
+                        "cpu": hw["CPU"]["Name"],
+                        "ram": hw["RAM"]["Size"],
+                        "ddr": ddr,
+                        "ecc": bool(hw["RAM"].get("ecc")),
+                        "dc": s["Details"]["Datacenter"]["Name"],
+                        "nvme": det.get("nvme", []),
+                        "sata": det.get("sata", []),
+                        "hdd": det.get("hdd", []),
+                        "gpu": "GPU" in s["Details"].get("Specials", []),
+                        "price": price,
+                    }
+                )
+                + "\n"
+            )
+
+
+def log(text):
+    with open(STATE / "watch.log", "a") as f:
+        f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {text}\n")
+
+
+def fetch(feed):
+    """Return (servers, the feed's Last-Modified as a Unix time)."""
+    req = urllib.request.Request(feed, headers={"User-Agent": USER_AGENT, "Cache-Control": "no-cache"})
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        stamp = email.utils.parsedate_to_datetime(resp.headers["Last-Modified"]).timestamp()
+        return json.load(resp)["server"], stamp
+
+
+def fetch_new(feed, last_stamp):
+    """Ask until this minute's feed arrives: once a second up to GIVE_UP_SECOND, then every 5 seconds.
+
+    Hetzner's servers stamp the same feed a second or two apart, so only a stamp
+    well past the last one counts as new. Gives up when the next minute starts.
+    """
+    tries = 0
+    deadline = time.time() - time.time() % 60 + 60
+    while True:
+        tries += 1
+        servers, stamp = fetch(feed)
+        if stamp >= last_stamp + NEW_FEED_GAP or time.time() >= deadline:
+            return servers, stamp, tries
+        time.sleep(1 if time.localtime().tm_sec < GIVE_UP_SECOND else 5)
+
+
+def sleep_until_next_window():
+    now = time.time()
+    target = now - now % 60 + FIRST_TRY_SECOND
+    if target <= now:
+        target += 60
+    time.sleep(target - now)
+
+
+def eligible(cfg, server):
+    """Whether the listing is scored: in one of the config's datacenters, with its RAM floor or more."""
+    return server["Details"]["Datacenter"]["Name"].startswith(cfg.datacenters) and server["Hardware"]["RAM"]["Size"] >= cfg.listed_min_ram
+
+
+def wanted_cpu(cfg, server):
+    """Whether the config's alert rule covers this CPU."""
+    name = server["Hardware"]["CPU"]["Name"].lower()
+    return cfg.cpus is None or any(part in name for part in cfg.cpus)
+
+
+def good_deal(cfg, server, v, floor):
+    """Whether to alert: a wanted CPU with enough RAM within the price cap, whose big memory value reaches floor.
+
+    A CPU without scores alerts only when the config names its family.
+    """
+    if not wanted_cpu(cfg, server) or server["Hardware"]["RAM"]["Size"] < cfg.alert_min_ram or shown_price(server) > cfg.max_price:
+        return False
+    return cfg.cpus is not None if v is None else v[0] >= floor
+
+
+def matches(server, needle):
+    # Same rule as the page's free-text filter: any description line contains the text.
+    return any(needle.lower() in line.lower() for line in server["Details"]["Description"])
+
+
+def shown_price(server):
+    # The page shows the monthly price plus the IPv4 price, excluding VAT.
+    return server["Prices"]["monthly"]["EUR"] + server["IPPrices"]["monthly"]["EUR"]
+
+
+def sound_command(kind):
+    """The command that plays this kind of alert's sound once, or None to ring the terminal bell."""
+    mac, linux = SOUNDS[kind]
+    if sys.platform == "darwin":
+        return ["afplay", f"/System/Library/Sounds/{mac}.aiff"]
+    sound = f"/usr/share/sounds/freedesktop/stereo/{linux}.oga"
+    if os.path.exists(sound):
+        for player in ("pw-play", "paplay", "aplay"):
+            if shutil.which(player):
+                return [player, sound]
+    return None
+
+
+def play(kind, times):
+    sound = sound_command(kind)
+    if sound:
+        loop = " ".join(f"'{a}'" for a in sound)
+        subprocess.Popen(["sh", "-c", f"for i in $(seq {times}); do {loop}; done"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    else:
+        print("\a" * times, end="", flush=True)
+
+
+def open_in_browser(target):
+    opener = "open" if sys.platform == "darwin" else "xdg-open"
+    try:
+        # Wait for the opener, so that tabs open in the order they're asked for.
+        subprocess.run([opener, str(target)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"could not open the browser with {opener}: {exc}", file=sys.stderr, flush=True)
+
+
+def alert(pages):
+    """Open each page, in order, and play the hit sound."""
+    for page in pages:
+        open_in_browser(page)
+    play("hit", 5)
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Watch the Hetzner Server Auction for cheap servers.")
+    ap.add_argument("--once", action="store_true", help="poll once, print what is listed, and exit")
+    ap.add_argument("--threshold", type=float, help="alert at 100%% minus this, as a fraction (default: the config's)")
+    ap.add_argument("--config", type=Path, default=CONFIG, help=f"the config file (default {CONFIG})")
+    ap.add_argument("--open-order", type=int, metavar="ID", help="press Order for this listing and exit, to try the userscript")
+    ap.add_argument("--feed", default=FEED, help=argparse.SUPPRESS)  # the tests read a file:// fixture
+    ap.add_argument("--sign-in-port", type=int, default=SIGN_IN_PORT, help=argparse.SUPPRESS)  # the tests pick a free port
+    args = ap.parse_args()
+
+    STATE.mkdir(parents=True, exist_ok=True)
+    if args.open_order:
+        open_in_browser(PAGE + ORDER + str(args.open_order))
+        print(f"opened the auction page to press Order for #{args.open_order}; nothing is bought until you confirm it on Robot", flush=True)
+        return
+    try:
+        cfg = load_config(args.config)
+    except ConfigError as exc:
+        print(exc, file=sys.stderr, flush=True)
+        return 1
+    started = time.time()
+    last_sign_in_alert = 0.0
+    if cfg.press_order and not args.once:
+        serve_sign_in(args.sign_in_port)
+    sightings = STATE / "sightings.jsonl"
+    alerted = {}  # server id -> price we last alerted at
+    unknown = set()  # CPUs without scores, printed once each
+    floor = 1 - (cfg.threshold if args.threshold is None else args.threshold)
+    family = " or ".join(cfg.cpus) if cfg.cpus else "any CPU"
+    failures = 0
+    last_stamp = 0.0
+    sighted = load_sighted(sightings)
+    while True:
+        try:
+            all_servers, stamp, tries = fetch_new(args.feed, last_stamp)
+            try:
+                record(sightings, all_servers, sighted)
+            except Exception as exc:  # a recording problem must never stop the alerts
+                log(f"RECORD FAILED {exc!r}")
+            fresh = stamp >= last_stamp + NEW_FEED_GAP
+            last_stamp = max(last_stamp, stamp)
+            log(
+                f"ok servers={len(all_servers)} tries={tries} feed_stamp={time.strftime('%H:%M:%S', time.localtime(stamp))} "
+                + (f"seen {time.time() - stamp:.1f}s after stamp" if fresh else "NO NEW FEED this minute")
+            )
+            servers = [s for s in all_servers if eligible(cfg, s)]
+            if failures >= 10:
+                print("feed is reachable again", flush=True)
+            failures = 0
+            scored = []
+            candidates = []
+            hit_pages = []  # the page of each hit, the best value first
+            for s in servers:
+                v = values(cfg, s)
+                if v is None:
+                    # Print a wanted CPU without scores once per model, so its scores get added.
+                    cpu, ram = s["Hardware"]["CPU"]["Name"], s["Hardware"]["RAM"]["Size"]
+                    if wanted_cpu(cfg, s) and cpu not in unknown:
+                        unknown.add(cpu)
+                        print(
+                            f"NEW CPU {cpu}, no PassMark scores (add them to [passmark] in the config): #{s['Id']} {ram} GB, "
+                            f"{s['Details']['Datacenter']['Name']}, {shown_price(s):.2f} EUR/month",
+                            flush=True,
+                        )
+                        log(f"NEW CPU {cpu}")
+                else:
+                    scored.append((max(v), v, s))
+                candidates.append((v, s))
+            # The best big memory value first, so its page opens first; CPUs without scores last.
+            for v, s in sorted(candidates, key=lambda c: -c[0][0] if c[0] else 0):
+                if not good_deal(cfg, s, v, floor) or alerted.get(s["Id"], float("inf")) <= shown_price(s):
+                    continue
+                alerted[s["Id"]] = shown_price(s)
+                hw = s["Hardware"]
+                scores = f"big memory {v[0]:.0%}, fast cores {v[1]:.0%}" if v else "no PassMark scores yet"
+                print(
+                    f"HIT #{s['Id']} {hw['CPU']['Name']} {hw['RAM']['Size']} GB DDR{ddr_of(s)}, "
+                    f"{' + '.join(hw['Storage']['Disks'])}, {s['Details']['Datacenter']['Name']}: "
+                    f"{shown_price(s):.2f} EUR/month, {scores}",
+                    flush=True,
+                )
+                hit_pages.append(hit_url(s, cfg.press_order))
+            if args.once:
+                print(
+                    f"{len(scored)} scored listings in {', '.join(cfg.datacenters)} with {cfg.listed_min_ram} GB or more; "
+                    f"{family} with {cfg.alert_min_ram} GB or more up to {cfg.max_price:g} EUR alerts at {floor:.0%} big memory. "
+                    "Best big memory value:",
+                    flush=True,
+                )
+                for _, (big, fast), s in sorted(scored, key=lambda x: -x[1][0])[:10]:
+                    hw = s["Hardware"]
+                    print(
+                        f"  #{s['Id']} {hw['CPU']['Name']} {hw['RAM']['Size']} GB DDR{ddr_of(s)}, {shown_price(s):.2f} EUR: "
+                        f"big memory {big:.0%}, fast cores {fast:.0%}",
+                        flush=True,
+                    )
+            if hit_pages:
+                alert(hit_pages)
+        except Exception as exc:  # keep polling through network and feed errors
+            failures += 1
+            log(f"FAILED {exc!r}")
+            print(f"fetch failed: {exc!r}", file=sys.stderr, flush=True)
+            if failures == 10:
+                print(f"feed has failed 10 times in a row: {exc!r}", flush=True)
+            if args.once:
+                return 1
+        if cfg.press_order:
+            last_sign_in_alert = check_sign_in(started, last_sign_in_alert)
+        if args.once:
+            return
+        sleep_until_next_window()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

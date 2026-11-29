@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Static checks. Usage: scripts/check [--root DIR] [--only NAME]... [--skip NAME]...
+#
+# --only runs only the named checks; --skip then leaves the named ones out.
+# Sources every scripts/check.d/<name>.sh. Each defines check_<name> ('-' becomes
+# '_'), which runs from the root of the tree being checked, prints the offending
+# paths, and returns non-zero when the check fails. To add a check, add a file.
+set -uo pipefail
+source "$(dirname -- "${BASH_SOURCE[0]}")/lib.sh"
+
+# CHECK_HOME holds the checks and their config; REPO_ROOT is the tree checked.
+CHECK_HOME=$(repo_root)
+REPO_ROOT=$CHECK_HOME
+only=()
+skip=()
+while (($#)); do
+  case $1 in
+    --root)
+      [[ $# -ge 2 ]] || die "--root needs a directory"
+      REPO_ROOT=$(cd -- "$2" 2>/dev/null && pwd -P) || die "no such directory: $2"
+      shift 2 ;;
+    --only)
+      [[ $# -ge 2 ]] || die "--only needs a check name"
+      only+=("$2")
+      shift 2 ;;
+    --skip)
+      [[ $# -ge 2 ]] || die "--skip needs a check name"
+      skip+=("$2")
+      shift 2 ;;
+    -h | --help)
+      sed -n '6,11p' "$0" | sed 's/^# \{0,1\}//'
+      exit 0 ;;
+    *) die "unknown argument: $1" ;;
+  esac
+done
+export CHECK_HOME REPO_ROOT
+
+# check_files: the files of the tree that git would commit (tracked, or
+# untracked and not ignored), relative to REPO_ROOT. Outside a git work tree,
+# such as a test fixture, every file except .git/.
+check_files() {
+  local top
+  if top=$(git -C "$REPO_ROOT" rev-parse --show-toplevel 2>/dev/null) && [[ $top == "$REPO_ROOT" ]]; then
+    git -C "$REPO_ROOT" ls-files --cached --others --exclude-standard
+  else
+    (cd "$REPO_ROOT" && find . -path ./.git -prune -o -type f -print | sed 's|^\./||')
+  fi | while IFS= read -r f; do
+    [[ -f $REPO_ROOT/$f ]] && printf '%s\n' "$f"
+  done
+}
+
+names=()
+for f in "$CHECK_HOME"/scripts/check.d/*.sh; do
+  names+=("$(basename "$f" .sh)")
+  source "$f"
+done
+
+for n in "${only[@]}" "${skip[@]}"; do
+  [[ " ${names[*]} " == *" $n "* ]] || die "unknown check: $n (checks: ${names[*]})"
+done
+((${#only[@]} == 0)) || names=("${only[@]}")
+
+# A check named by --skip is left out.
+kept=()
+for n in "${names[@]}"; do
+  [[ " ${skip[*]} " == *" $n "* ]] || kept+=("$n")
+done
+((${#kept[@]})) || die "--skip leaves no check to run"
+names=("${kept[@]}")
+
+# The checks run in parallel; results print in name order once all are done.
+results=$(mktemp -d) || die "mktemp failed"
+trap 'rm -rf -- "$results"' EXIT
+for n in "${names[@]}"; do
+  (
+    cd "$REPO_ROOT" && "check_${n//-/_}" >"$results/$n.out" 2>&1
+    echo $? >"$results/$n.status"
+  ) &
+done
+wait
+
+failed=0
+for n in "${names[@]}"; do
+  out=$(<"$results/$n.out")
+  if [[ $(<"$results/$n.status") == 0 ]]; then
+    echo "PASS $n"
+  else
+    echo "FAIL $n"
+    [[ -z $out ]] || sed 's/^/  /' <<<"$out"
+    failed=1
+  fi
+done
+exit "$failed"

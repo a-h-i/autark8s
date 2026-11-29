@@ -1,0 +1,44 @@
+# Pinned tool versions. Everyone, CI included, installs with `mise install --locked`.
+# To change a version: edit it here, run `mise lock`, and commit both files.
+
+[tools]
+gitleaks = "8.30.1"
+# editorconfig-checker checks every file against .editorconfig (scripts/check.d/editorconfig.sh).
+editorconfig-checker = "4.0.2"
+# yq turns gitleaks' report into lines (scripts/check.d/gitleaks.sh).
+yq = "4.54.3"
+bats = "1.14.0"
+# rush runs the bats tests in parallel (bats --jobs).
+"aqua:shenwei356/rush" = "0.11.1"
+# python runs scripts/hetzner-auction-watch, which needs 3.11 or later.
+python = "3.13.18"
+
+# `mise run check`: the static checks.
+[tasks.check]
+description = "Run the static checks (scripts/check)"
+run = "scripts/check"
+
+# `mise run test`: the script tests, one per CPU at a time.
+[tasks.test]
+description = "Run the script tests in parallel (bats tests/scripts)"
+run = 'bats --jobs "$(getconf _NPROCESSORS_ONLN)" --parallel-binary-name rush tests/scripts'
+
+# What CI runs, and what the git pre-push hook runs. The two run in parallel:
+# the script tests work on fixtures, never on the real tree. Skip the hook once
+# with `git push --no-verify`.
+[tasks.pre-push]
+description = "Run the static checks and the script tests in parallel"
+run = [{ tasks = ["check", "test"] }]
+
+# Entering the repo in a shell with `mise activate` installs the git pre-push
+# hook, unless the one there already runs `mise run pre-push`. A different
+# existing hook is moved to pre-push.old.
+[hooks]
+enter = '''grep -qx 'exec mise run pre-push' "$(git rev-parse --git-path hooks/pre-push)" 2>/dev/null || mise generate git-pre-commit --write --task=pre-push --hook=pre-push'''
+
+[settings]
+# Tasks run in parallel print each task's output whole, in order, every line
+# prefixed with the task's name.
+task.output = "keep-order"
+# Platforms `mise lock` records download URLs and checksums for.
+lockfile_platforms = ["linux-x64", "linux-arm64", "linux-x64-musl", "linux-arm64-musl", "macos-x64", "macos-arm64"]

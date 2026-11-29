@@ -1,0 +1,18 @@
+# shellcheck shell=bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# No secret in the tree, by gitleaks' default rules (.gitleaks.toml).
+check_gitleaks() {
+  local report rc
+  report=$(mktemp) || return 1
+  gitleaks dir . --config "$CHECK_HOME/.gitleaks.toml" --no-banner --redact \
+    --log-level error --report-format json --report-path "$report"
+  rc=$?
+  if ((rc != 0)) && [[ -s $report ]]; then
+    yq -p json -o tsv '.[] | [.File, .StartLine, .RuleID]' "$report" 2>/dev/null
+  fi
+  rm -f -- "$report"
+  return "$rc"
+}
