@@ -1,0 +1,5 @@
+---
+- name: Restart atop
+  ansible.builtin.systemd_service:
+    name: atop
+    state: restarted

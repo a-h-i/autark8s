@@ -37,7 +37,7 @@ The keys the repo ships with are examples, and nothing-up-my-sleeve values: nobo
   - An age public key is any 32 bytes, so the recipient is the hash itself.
   - An Ed25519 SSH public key is a point on the curve, which about half of all 32-byte values are. A counter is appended to the label, and the first hash that is a point is the key.
 - **How to check.** `scripts/example-keys` holds the phrase and prints the keys: the example admin's age recipient and SSH key, and one age recipient per cluster name. They are the keys in `.sops.yaml` and `ansible/files/admins.pub`, and the script tests compare them.
-- **What follows.** A secret encrypted to them can't be decrypted by anyone, and the SSH key lets nobody in. A copy of the repo that still has them is locked out, not exposed.
+- **What follows.** A secret encrypted to them can't be decrypted by anyone, and the SSH key lets nobody in. A copy of the repo that still has them is locked out, not exposed. The encrypted files the repo ships with are encrypted to them, with random or placeholder values: they show where each secret lives and what it is called, and nothing reads them.
 
 [Getting started](../docs/getting-started.md) says how to replace them with your own.
 
@@ -45,9 +45,25 @@ The keys the repo ships with are examples, and nothing-up-my-sleeve values: nobo
 
 - **A new secret:** write the file at the path its reader expects, then `sops encrypt --in-place <file>`. SOPS picks the recipients from the path.
 - **An existing secret:** `sops edit <file>`, which decrypts it into an editor and encrypts it again on save. Never open the file in an editor and add a key yourself: the new value would be plain text.
-- **Never commit a plain-text secret.** The `gitleaks` check in `scripts/check` looks for one by gitleaks' default rules.
+- **A value that isn't secret** can stay readable in an encrypted file: SOPS doesn't encrypt a key that ends in `_unencrypted`, such as `alloy_ingest_url_unencrypted`. The file's integrity check still covers it, so it too is changed with `sops edit`.
+- **Never commit a plain-text secret.** Three checks in `scripts/check` look for one:
+  - `sops-encrypted`: every `*.sops.yaml` file has SOPS's integrity check, and every value SOPS should have encrypted is encrypted. It catches a value added with an editor.
+  - `sops-placement`: no encrypted file sits under a `base/` or under `kubernetes/clusters/`, where no cluster's key applies.
+  - `gitleaks`: no secret anywhere else, by gitleaks' default rules. It skips `*.sops.yaml`, which `sops-encrypted` covers.
 
-## 6. Adding an admin
+## 6. The servers' secrets
+
+| File | Holds | Read by |
+|---|---|---|
+| `ansible/inventory/host_vars/<server>.sops.yaml` | `luks_passphrase`, random, one per server | The install and storage roles, and `scripts/unlock` |
+| `ansible/inventory/group_vars/hosts.sops.yaml` | `alloy_ingest_url_unencrypted` and `alloy_ingest_password`, one for all servers | The alloy role |
+| `accounts/hetzner-robot.sops.yaml` | `username` and `password` of the Robot webservice user | `scripts/robot` |
+
+- **`scripts/host-luks-init`** gives every server that has no `luks_passphrase` a random one (`openssl rand -hex 64`), and never replaces one.
+- A server's passphrase can't be recovered once its file is lost: the file in git, encrypted to the admins, is the only copy.
+- An admin writes the other two files by hand.
+
+## 7. Adding an admin
 
 1. The new admin creates an age key: `age-keygen -o ~/.config/sops/age/keys.txt`, and sends the public key (`age1…`) to an existing admin. The public key isn't a secret.
 2. The existing admin adds it to `x-admins` in `.sops.yaml`, with its own anchor, in alphabetical order by person.

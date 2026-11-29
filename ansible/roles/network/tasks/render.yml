@@ -1,0 +1,32 @@
+---
+# Writes a keyfile per declared bridge and VLAN port, and a stripped one per kept leftover bridge.
+- name: Write each bridge's profile
+  ansible.builtin.template:
+    src: bridge.nmconnection.j2
+    dest: "{{ network_connections_dir }}/autark8s-{{ item.name }}.nmconnection"
+    mode: "0600"
+  loop: "{{ network_declared.bridges + network_preflight.kept }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: network_render_bridges
+
+- name: Write each VLAN port's profile
+  ansible.builtin.template:
+    src: vlan.nmconnection.j2
+    dest: "{{ network_connections_dir }}/autark8s-{{ item.port }}.nmconnection"
+    mode: "0600"
+  loop: "{{ network_declared.bridges | selectattr('port') | list }}"
+  loop_control:
+    label: "{{ item.port }}"
+  register: network_render_ports
+
+- name: List the profiles this run wrote, and the ones whose files it changed
+  ansible.builtin.set_fact:
+    network_profiles: >-
+      {{ (network_render_bridges.results | map(attribute='item.name') | list
+      + network_render_ports.results | map(attribute='item.port') | list)
+      | map('regex_replace', '^', 'autark8s-') | list }}
+    network_changed: >-
+      {{ (network_render_bridges.results | selectattr('changed') | map(attribute='item.name') | list
+      + network_render_ports.results | selectattr('changed') | map(attribute='item.port') | list)
+      | map('regex_replace', '^', 'autark8s-') | list }}

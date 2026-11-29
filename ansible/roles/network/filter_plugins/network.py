@@ -1,0 +1,313 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""The network role's filters: the declared bridges, the probe's parse, the preflight refusals and the activation steps."""
+
+import json
+import os
+import re
+
+PREFIX = "autark8s-"
+OWN_TYPES = ("bridge", "vlan")
+MAX_IFNAME = 15
+
+
+def network_bridges(clusters):
+    """The bridges to build from the inventory's clusters: name, VLAN, VLAN port name and MTU."""
+    bridges = {}
+    for c in clusters or []:
+        bridges.setdefault(c["bridge"], {"name": c["bridge"], "vlan": c.get("vlan"), "mtu": c["mtu"]})
+    out = []
+    for name in sorted(bridges):
+        b = bridges[name]
+        b["port"] = "vlan%s" % b["vlan"] if b["vlan"] is not None else None
+        out.append(b)
+    return out
+
+
+def _terse_split(line):
+    """Splits one line of `nmcli -t` output on its unescaped colons."""
+    fields, cur, i = [], "", 0
+    while i < len(line):
+        ch = line[i]
+        if ch == "\\" and i + 1 < len(line):
+            cur += line[i + 1]
+            i += 2
+            continue
+        if ch == ":":
+            fields.append(cur)
+            cur = ""
+        else:
+            cur += ch
+        i += 1
+    fields.append(cur)
+    return fields
+
+
+def network_observe(probe):
+    """Parses the probe's raw outputs into devices, profiles, checkpoints, the default route and the role's files."""
+    devices = {}
+    for link in json.loads(probe.get("links") or "[]"):
+        info = link.get("linkinfo") or {}
+        data = info.get("info_data") or {}
+        devices[link["ifname"]] = {
+            "name": link["ifname"],
+            "kind": info.get("info_kind"),
+            "mac": (link.get("address") or "").lower(),
+            # iproute2 prints permaddr only when it differs from the current address.
+            "perm_mac": (link.get("permaddr") or link.get("address") or "").lower(),
+            "mtu": link.get("mtu"),
+            "master": link.get("master"),
+            "link": link.get("link"),
+            "vlan_id": data.get("id"),
+            "stp": data.get("stp_state"),
+            "inet": sorted("%s/%s" % (a["local"], a["prefixlen"])
+                           for a in link.get("addr_info") or [] if a.get("family") == "inet"),
+            "nm_type": None,
+            "con_uuid": None,
+            "physical": False,
+        }
+    block = {}
+    for line in (probe.get("devices") or "").splitlines() + [""]:
+        if not line.strip():
+            name = block.get("GENERAL.DEVICE")
+            if name in devices:
+                devices[name]["nm_type"] = block.get("GENERAL.TYPE")
+                devices[name]["con_uuid"] = block.get("GENERAL.CON-UUID") or None
+            block = {}
+            continue
+        key, _, value = line.partition(":")
+        block[key] = value
+    for line in (probe.get("physical") or "").split():
+        name = os.path.basename(line)
+        if name in devices:
+            devices[name]["physical"] = True
+    connections = []
+    for line in (probe.get("connections") or "").splitlines():
+        if not line.strip():
+            continue
+        f = _terse_split(line) + [""] * 5
+        connections.append({"name": f[0], "uuid": f[1], "type": f[2], "device": f[3] or None, "filename": f[4]})
+    checkpoints = re.findall(r'"([^"]+)"', probe.get("checkpoints") or "")
+    routes = json.loads(probe.get("routes") or "[]")
+    return {"devices": devices, "connections": connections, "checkpoints": checkpoints,
+            "default_dev": routes[0].get("dev") if routes else None, "files": sorted(probe.get("files") or [])}
+
+
+def _active_on(observed, device):
+    return [c for c in observed["connections"] if c["device"] == device]
+
+
+def _external_ports(observed, bridge):
+    """The bridge's ports that no autark8s- profile holds: VM taps and anything else added from outside."""
+    own = {c["device"] for c in observed["connections"] if c["name"].startswith(PREFIX) and c["device"]}
+    return sorted(d["name"] for d in observed["devices"].values() if d["master"] == bridge and d["name"] not in own)
+
+
+def _profile_file(declared, name):
+    return os.path.join(declared["connections_dir"], name + ".nmconnection")
+
+
+def _desired_profiles(declared):
+    """The profile names this run renders for the declared bridges."""
+    names = []
+    for b in declared["bridges"]:
+        names.append(PREFIX + b["name"])
+        if b["port"]:
+            names.append(PREFIX + b["port"])
+    return names
+
+
+def _leftovers(observed, declared):
+    """The role's own profiles the topology no longer declares: kept bridges (VM ports attached), and the rest."""
+    desired = set(_desired_profiles(declared))
+    devices = observed["devices"]
+    kept, delete = [], []
+    for c in observed["connections"]:
+        if not c["name"].startswith(PREFIX) or c["name"] in desired:
+            continue
+        if c["filename"] != _profile_file(declared, c["name"]) or c["type"] not in OWN_TYPES:
+            continue
+        # The role writes no profile for a physical NIC, so one active there is never its leftover.
+        if c["device"] and devices.get(c["device"], {}).get("physical"):
+            continue
+        ports = _external_ports(observed, c["device"]) if c["type"] == "bridge" and c["device"] else []
+        if ports:
+            kept.append({"name": c["device"], "profile": c["name"], "uuid": c["uuid"], "ports": ports,
+                         "mtu": devices.get(c["device"], {}).get("mtu"), "addresses": []})
+        else:
+            delete.append({"name": c["name"], "uuid": c["uuid"], "device": c["device"]})
+    loaded = {c["filename"] for c in observed["connections"]}
+    files = [f for f in observed["files"]
+             if f not in loaded and os.path.basename(f)[:-len(".nmconnection")] not in desired]
+    return kept, delete, files
+
+
+def network_preflight(observed, declared):
+    """Finds the uplink and the refusals before any change. Returns uplink, uplink_uuid, kept, problems."""
+    problems = []
+    devices = observed["devices"]
+    uplink, uplink_uuid = None, None
+    mac = (declared.get("uplink_mac") or "").lower()
+    if mac:
+        found = sorted(d["name"] for d in devices.values()
+                       if d["physical"] and d["nm_type"] == "ethernet" and d["perm_mac"] == mac)
+        if not found:
+            problems.append("no physical ethernet NIC has the permanent MAC %s (hardware.uplink.mac)" % mac)
+        elif len(found) > 1:
+            problems.append("%d physical NICs have the permanent MAC %s: %s" % (len(found), mac, ", ".join(found)))
+        else:
+            uplink = found[0]
+    elif declared["bridges"]:
+        problems.append("the host has clusters but no uplink_mac")
+    elif observed["default_dev"]:
+        uplink = observed["default_dev"]
+    else:
+        problems.append("the host has no default route, so its uplink is unknown")
+    if uplink:
+        if uplink != observed["default_dev"]:
+            problems.append("the uplink %s is not the default route's interface (%s)" % (uplink, observed["default_dev"]))
+        if not any(a.split("/")[0] == declared["ansible_host"] for a in devices.get(uplink, {}).get("inet", [])):
+            problems.append("the uplink %s does not hold ansible_host %s" % (uplink, declared["ansible_host"]))
+        active = _active_on(observed, uplink)
+        if len(active) != 1:
+            problems.append("the uplink %s has %d active profiles; it needs exactly one" % (uplink, len(active)))
+        elif active[0]["name"].startswith(PREFIX):
+            problems.append("the uplink's active profile %s has the role's prefix %s" % (active[0]["name"], PREFIX))
+        else:
+            uplink_uuid = active[0]["uuid"]
+    if observed["checkpoints"]:
+        problems.append("a NetworkManager checkpoint exists (%s): a failed run's rollback may be pending; "
+                        "wait for it to finish, then run again" % ", ".join(observed["checkpoints"]))
+    targets = []
+    for b in declared["bridges"]:
+        targets += [n for n in (b["name"], b["port"]) if n]
+    for name in targets:
+        if len(name) > MAX_IFNAME:
+            problems.append("the interface name %s is longer than %d characters" % (name, MAX_IFNAME))
+        if name == uplink:
+            problems.append("the interface name %s is the uplink's" % name)
+        if name in devices:
+            holders = [c["name"] for c in _active_on(observed, name)]
+            if holders != [PREFIX + name]:
+                problems.append("%s exists and is held by %s, not by the profile %s%s"
+                                % (name, ", ".join(holders) or "no profile", PREFIX, name))
+    for c in observed["connections"]:
+        if c["device"] and c["device"] not in devices:
+            problems.append("the profile %s is active on %s, which ip doesn't list" % (c["name"], c["device"]))
+    kept = _leftovers(observed, declared)[0]
+    return {"uplink": uplink, "uplink_uuid": uplink_uuid, "kept": kept, "problems": problems}
+
+
+def _differences(observed, declared, uplink, kept):
+    """Every way the observed devices differ from the declared bridges, VLAN ports and kept bridges."""
+    devices = observed["devices"]
+    out = []
+
+    def profile_active(name):
+        return any(c["name"] == PREFIX + name for c in _active_on(observed, name))
+
+    for b in declared["bridges"]:
+        d = devices.get(b["name"])
+        if not d:
+            out.append(("up", b["name"], "%s is missing" % b["name"]))
+        elif not profile_active(b["name"]):
+            out.append(("up", b["name"], "%s is not active" % b["name"]))
+        else:
+            if d["kind"] != "bridge":
+                out.append(("up", b["name"], "%s is a %s, not a bridge" % (b["name"], d["kind"])))
+            if d["inet"]:
+                out.append(("reapply", b["name"], "%s has %s, not no address" % (b["name"], ", ".join(d["inet"]))))
+            if d["mtu"] != b["mtu"]:
+                out.append(("reapply", b["name"], "%s has MTU %s, not %s" % (b["name"], d["mtu"], b["mtu"])))
+            if d["stp"] != 0:
+                out.append(("reapply", b["name"], "%s has STP on" % b["name"]))
+        if b["port"]:
+            v = devices.get(b["port"])
+            if not v:
+                out.append(("up", b["port"], "%s is missing" % b["port"]))
+            elif not profile_active(b["port"]):
+                out.append(("up", b["port"], "%s is not active" % b["port"]))
+            else:
+                for ok, why in ((v["vlan_id"] == b["vlan"], "VLAN id %s, not %s" % (v["vlan_id"], b["vlan"])),
+                                (v["link"] == uplink, "lower device %s, not the uplink %s" % (v["link"], uplink)),
+                                (v["master"] == b["name"], "master %s, not %s" % (v["master"], b["name"])),
+                                (v["mtu"] == b["mtu"], "MTU %s, not %s" % (v["mtu"], b["mtu"]))):
+                    if not ok:
+                        out.append(("up", b["port"], "%s has %s" % (b["port"], why)))
+    for k in kept:
+        d = devices.get(k["name"])
+        if d and d["inet"]:
+            out.append(("strip", k["name"], "%s, kept for its ports %s, still has %s"
+                        % (k["name"], ", ".join(k["ports"]), ", ".join(d["inet"]))))
+    return out
+
+
+def network_plan(observed, declared, preflight, changed=None):
+    """The activation decision and its ordered steps, from observed state and the profiles whose files this run changed.
+
+    Steps, in order: strip kept bridges, delete leftovers, reapply changed bridges, then bring profiles up, bridges
+    before ports.
+    """
+    uplink, kept = preflight["uplink"], preflight["kept"]
+    _, delete, files = _leftovers(observed, declared)
+    diffs = _differences(observed, declared, uplink, kept)
+    changed_names = set(changed or [])
+    differences = [why for _, _, why in diffs]
+    differences += ["leftover profile %s" % d["name"] for d in delete]
+    differences += ["leftover file %s, not loaded" % f for f in files]
+    differences += ["the profile %s changed" % n for n in sorted(changed_names)]
+    loaded = {c["name"] for c in observed["connections"]}
+    up = {t for a, t, _ in diffs if a == "up"}
+    reapply = {t for a, t, _ in diffs if a == "reapply"} - up
+    strip = {t for a, t, _ in diffs if a == "strip"}
+    for k in kept:
+        if k["profile"] in changed_names:
+            strip.add(k["name"])
+    for b in declared["bridges"]:
+        if b["name"] not in up and PREFIX + b["name"] in changed_names and PREFIX + b["name"] in loaded:
+            reapply.add(b["name"])
+        # Activating a bridge again detaches its ports, so its VLAN port comes up after it.
+        if b["port"] and (PREFIX + b["port"] in changed_names or b["name"] in up):
+            up.add(b["port"])
+    steps = [{"action": "strip", "target": k["name"], "ports": k["ports"]} for k in kept if k["name"] in strip]
+    steps += [{"action": "delete", "target": d["name"], "uuid": d["uuid"]} for d in delete]
+    ports_of = {b["name"]: b["port"] for b in declared["bridges"]}
+    steps += [{"action": "reapply", "target": n, "port": ports_of[n], "ports": _external_ports(observed, n)}
+              for n in sorted(reapply)]
+    steps += [{"action": "up", "target": b["name"], "profile": PREFIX + b["name"]}
+              for b in declared["bridges"] if b["name"] in up]
+    steps += [{"action": "up", "target": b["port"], "profile": PREFIX + b["port"]}
+              for b in declared["bridges"] if b["port"] and b["port"] in up]
+    warnings = ["%s is kept, stripped of its addresses, because ports are still attached: %s"
+                % (k["name"], ", ".join(k["ports"])) for k in kept]
+    return {"needed": bool(steps), "steps": steps, "files": files, "differences": differences,
+            "warnings": warnings, "timeout": 60 + 20 * len(steps)}
+
+
+def network_verify(observed, declared, preflight):
+    """What still differs after activation, and a default route off the uplink. Unloaded leftover files are conform's."""
+    plan = network_plan(observed, declared, preflight)
+    files = {"leftover file %s, not loaded" % f for f in plan["files"]}
+    problems = [d for d in plan["differences"] if d not in files]
+    if observed["default_dev"] != preflight["uplink"]:
+        problems.append("the default route is on %s, not on the uplink %s" % (observed["default_dev"], preflight["uplink"]))
+    return problems
+
+
+def network_checkpoint(busctl_output):
+    """The checkpoint path from `busctl call ... CheckpointCreate`: 'o "/org/.../Checkpoint/1"'."""
+    m = re.search(r'"(/org/freedesktop/NetworkManager/Checkpoint/[0-9]+)"', busctl_output or "")
+    if not m:
+        raise ValueError("no checkpoint path in: %r" % busctl_output)
+    return m.group(1)
+
+
+class FilterModule:
+    """The network role's filters."""
+
+    def filters(self):
+        return {"network_bridges": network_bridges, "network_observe": network_observe,
+                "network_preflight": network_preflight, "network_plan": network_plan,
+                "network_verify": network_verify, "network_checkpoint": network_checkpoint}

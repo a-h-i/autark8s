@@ -1,0 +1,56 @@
+---
+# Reads the host's network into network_probe; changes nothing, and runs in --check too.
+- name: Read NetworkManager's devices
+  ansible.builtin.command: nmcli -t -f GENERAL.DEVICE,GENERAL.TYPE,GENERAL.CON-UUID device show
+  register: network_probe_devices
+  changed_when: false
+  check_mode: false
+
+- name: Read NetworkManager's profiles
+  ansible.builtin.command: nmcli -t -f NAME,UUID,TYPE,DEVICE,FILENAME connection show
+  register: network_probe_connections
+  changed_when: false
+  check_mode: false
+
+- name: Read NetworkManager's checkpoints
+  ansible.builtin.command: >-
+    busctl get-property org.freedesktop.NetworkManager /org/freedesktop/NetworkManager
+    org.freedesktop.NetworkManager Checkpoints
+  register: network_probe_checkpoints
+  changed_when: false
+  check_mode: false
+
+- name: Read the interfaces with their links and addresses
+  ansible.builtin.command: ip -j -d addr show
+  register: network_probe_links
+  changed_when: false
+  check_mode: false
+
+- name: Read the default route
+  ansible.builtin.command: ip -j -4 route show default
+  register: network_probe_routes
+  changed_when: false
+  check_mode: false
+
+- name: List the physical interfaces
+  ansible.builtin.command: find {{ network_sysfs_dir }} -mindepth 1 -maxdepth 1 -exec test -e {}/device ; -print
+  register: network_probe_physical
+  changed_when: false
+  check_mode: false
+
+- name: List the role's own profiles on disk
+  ansible.builtin.find:
+    paths: "{{ network_connections_dir }}"
+    patterns: autark8s-*.nmconnection
+  register: network_probe_files
+
+- name: Collect the probe
+  ansible.builtin.set_fact:
+    network_probe:
+      devices: "{{ network_probe_devices.stdout }}"
+      connections: "{{ network_probe_connections.stdout }}"
+      checkpoints: "{{ network_probe_checkpoints.stdout }}"
+      links: "{{ network_probe_links.stdout }}"
+      routes: "{{ network_probe_routes.stdout }}"
+      physical: "{{ network_probe_physical.stdout }}"
+      files: "{{ network_probe_files.files | map(attribute='path') | list }}"

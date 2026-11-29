@@ -1,0 +1,37 @@
+#!/usr/sbin/nft -f
+# The host firewall. Replaces only the table inet autark8s, atomically.
+# Managed by Ansible.
+{% set uplink = network_uplink %}
+table inet autark8s
+delete table inet autark8s
+
+table inet autark8s {
+  chain input {
+    type filter hook input priority filter; policy drop;
+    ct state established,related accept
+    ct state invalid drop
+    iif lo accept
+    meta l4proto { icmp, ipv6-icmp } accept
+    tcp dport 22 accept
+  }
+
+  chain forward {
+    type filter hook forward priority filter; policy drop;
+    ct state established,related accept
+    ct state invalid drop
+    ct status dnat accept
+    iifname "br-out-*" ip saddr 10.33.0.0/16 oifname "{{ uplink }}" ip daddr != { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } accept
+  }
+
+  chain prerouting {
+    type nat hook prerouting priority dstnat;
+{% for c in clusters if c.controlplane_ip %}
+    iifname "{{ uplink }}" ip daddr {{ ansible_host }} tcp dport { 6443, 50000 } dnat ip to {{ c.controlplane_ip }}
+{% endfor %}
+  }
+
+  chain postrouting {
+    type nat hook postrouting priority srcnat;
+    ip saddr 10.33.0.0/16 oifname "{{ uplink }}" masquerade
+  }
+}

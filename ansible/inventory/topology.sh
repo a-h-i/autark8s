@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Ansible inventory from topology/: every host file is a host in group `hosts`.
+# Usage: topology.sh --list | --host <name>
+#
+# Each host gets ansible_host (its address), provider_id (its ID at its provider, or
+# null), its storage block, hardware_drives (the by-id names of its hardware
+# block's drives), uplink_mac (its uplink NIC's permanent MAC), and clusters:
+# for each cluster that lists the host, its bridge, vlan (null in no vSwitch),
+# mtu and controlplane_ip, the first control plane's way-out address when that
+# VM runs on this host.
+# The rules are scripts/lib.sh's.
+set -euo pipefail
+source "$(dirname -- "${BASH_SOURCE[0]}")/../../scripts/lib.sh"
+
+case ${1:-} in
+  --host) echo '{}'; exit 0 ;;
+  --list) ;;
+  *) die "usage: topology.sh --list | --host <name>" ;;
+esac
+
+topology=$(repo_root)/topology
+
+# What every host of a cluster shares, as the start of a JSON object, and where
+# its first control plane runs.
+clusters=()
+declare -A shared=() cp_host=() cp_ip=()
+for f in "$topology"/clusters/*.yaml; do
+  [[ -e $f ]] || continue
+  c=${f##*/}
+  c=${c%.yaml}
+  clusters+=("$c")
+  vlan=$(cluster_vlan "$c")
+  shared[$c]=$(printf '"name": "%s", "bridge": "%s", "vlan": %s, "mtu": %s' \
+    "$c" "$(cluster_bridge "$c")" "${vlan:-null}" "$(node_mtu)")
+  cp=$(first_controlplane "$c")
+  cp_host[$c]=$(N=$cp yq '.node_pools[].nodes | to_entries[] | select(.key == strenv(N)) | .value.host' "$f")
+  cp_ip[$c]=$(first_controlplane_out_ip "$c")
+done
+
+names=() vars=()
+for f in "$topology"/hosts/*.yaml; do
+  [[ -e $f ]] || continue
+  host=$(yq '.name' "$f")
+  entries=()
+  for c in "${clusters[@]}"; do
+    # any_c, not contains(): yq's contains() matches substrings.
+    [[ $(H=$host yq '(.hosts // []) | any_c(. == strenv(H))' "$topology/clusters/$c.yaml") == true ]] || continue
+    cp=null
+    [[ ${cp_host[$c]} != "$host" ]] || cp="\"${cp_ip[$c]}\""
+    entries+=("{${shared[$c]}, \"controlplane_ip\": $cp}")
+  done
+  mac=$(yq '.hardware.uplink.mac // ""' "$f")
+  ((${#entries[@]} == 0)) || [[ -n $mac ]] || die "host $host has clusters but no hardware.uplink.mac: ${f#"$(repo_root)"/}"
+  names+=("\"$host\"")
+  vars+=("\"$host\": {\"ansible_host\": $(yq -o json -I0 '.address' "$f"), \"provider_id\": $(yq -o json -I0 '.provider_id // null' "$f"), \"storage\": $(yq -o json -I0 '.storage // {}' "$f"), \"hardware_drives\": $(yq -o json -I0 '[(.hardware.drives // [])[].id]' "$f"), \"uplink_mac\": $(yq -o json -I0 '.hardware.uplink.mac // null' "$f"), \"clusters\": [$(IFS=,; echo "${entries[*]}")]}")
+done
+
+printf '{"hosts": {"hosts": [%s]}, "_meta": {"hostvars": {%s}}}\n' "$(IFS=,; echo "${names[*]}")" "$(IFS=,; echo "${vars[*]}")" |
+  yq -p json -o json

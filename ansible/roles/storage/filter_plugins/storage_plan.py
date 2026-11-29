@@ -1,0 +1,1669 @@
+#!/usr/bin/env python3
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""Plans the storage role's changes from a raw observation of a host and its declared storage block."""
+
+import json
+import os
+import re
+import sys
+import uuid as uuidlib
+import xml.etree.ElementTree as ET
+
+KEYS = {
+    "lsblk": "lsblk --json --bytes --paths -o NAME,TYPE,SIZE,PKNAME,FSTYPE,PARTLABEL,PARTN,PARTUUID,UUID,LOG-SEC,MOUNTPOINTS",
+    "findmnt": "findmnt --json -o TARGET,SOURCE,FSTYPE",
+    "fstab": "findmnt --fstab --json -o TARGET,SOURCE",
+    "crypttab": "cat /etc/crypttab",
+    "pvs": "pvs --reportformat json --units b --nosuffix -o "
+           "pv_name,vg_name,pv_uuid,vg_uuid,dev_size,pv_size,pe_start,pv_pe_count,pv_pe_alloc_count",
+    "pvs-all": "pvs --devicesfile '' --reportformat json --units b --nosuffix -o "
+               "pv_name,vg_name,pv_uuid,vg_uuid,dev_size,pv_size,pe_start,pv_pe_count,pv_pe_alloc_count",
+    "vgs": "vgs --devicesfile '' --reportformat json --units b --nosuffix -o vg_name,vg_uuid,vg_extent_size,pv_count",
+    "lvs": "lvs -a --devicesfile '' --reportformat json --units b --nosuffix -o "
+           "lv_name,vg_name,vg_uuid,lv_path,lv_dm_path,lv_attr,lv_size",
+    "pvs-segments": "pvs --devicesfile '' --segments --reportformat json --units b --nosuffix -o "
+                    "pv_name,vg_uuid,pvseg_start,pvseg_size,lv_name",
+    "mdadm-examine": "mdadm --examine --scan --verbose",
+    "domains": "virsh list --all --name",
+    "resolve:<id>": "readlink -e /dev/disk/by-id/<id>",
+    "sfdisk:<id>": "sfdisk --json /dev/disk/by-id/<id>",
+    "md-member:<id>": "mdadm --examine --export /dev/disk/by-id/<id>",
+    "mdadm-detail:<md>": "mdadm --detail --export /dev/<md>",
+    "md-degraded:<md>": "cat /sys/block/<md>/md/degraded",
+    "luks-dump:<dev>": "cryptsetup luksDump /dev/<dev>",
+    "crypt-status:<mapper>": "cryptsetup status <mapper>",
+    "dumpxml:<vm>": "virsh dumpxml <vm>",
+    "wipefs:<dev>": "wipefs --noheadings --output TYPE <the device's lsblk path>",
+    "vm-disk:<vm>:<target>": "lsblk --nodeps --noheadings --paths --output NAME <the block disk's source path>",
+}
+TABLE_SIGNS = {"gpt", "dos", "PMBR"}
+STATIC_KEYS = [k for k in KEYS if ":" not in k]
+DRIVE_KEYS = ["resolve", "sfdisk", "md-member"]
+
+BIOS_BOOT = "21686148-6449-6E6F-744E-656564454649"
+ESP = "C12A7328-F81F-11D2-BA4B-00A0C93EC93B"
+TYPE_LUKS = "CA7D7CCB-63ED-4C53-861C-1742536059CC"
+TYPE_LVM = "E6D6D379-F507-44C2-A23C-238F2A3DF928"
+TYPECODE = {TYPE_LUKS: "8309", TYPE_LVM: "8e00"}
+CRYPTTAB_BEGIN = "# BEGIN storage role"
+CRYPTTAB_END = "# END storage role"
+MIB = 1 << 20
+GIB = 1 << 30
+LAYOUT_SLACK = 64 * MIB
+ALIGN = 2048
+SAME_SIZE_SECTORS = 2048
+PARTUUID_NS = uuidlib.UUID("1b671a64-40d5-491e-99b0-da01ff1f3341")
+REINSTALL = "Changing it is a reinstall with the current installimage config (FORCE_GPT 2)."
+REMOVE_ORDER = ["add_to_devices_file", "retire_pool", "remove_vg", "close_luks", "erase_luks", "stop_array",
+                "delete_partition", "wipe_drive"]
+RESIZE_ORDER = ["resume_pvmove", "pvmove", "resize_pv", "resize_luks", "resize_partition"]
+CREATE_ORDER = ["create_partition", "create_array", "format_luks", "open_luks", "create_vg"]
+
+
+def gib(n):
+    return "%.2f GiB" % (n / GIB)
+
+
+def _int(v):
+    return int(float(v)) if v not in (None, "") else 0
+
+
+class Observation:
+    """The host as observed: block devices, tables, mounts, LVM, md, LUKS and VMs, parsed from raw output."""
+
+    def __init__(self, observed, declared):
+        self.errors = []
+        self.cmds = (observed or {}).get("commands", {})
+        self.declared = declared
+        self.check_mode = bool(declared.get("check_mode"))
+        missing = [k for k in STATIC_KEYS if k not in self.cmds]
+        missing += [k + ":" + d for d in declared.get("hardware_drives", []) for k in DRIVE_KEYS
+                    if k + ":" + d not in self.cmds]
+        for k in missing:
+            self.errors.append("the observation has no %s (%s)" % (k, KEYS.get(k.split(":")[0] + (":<id>" if ":" in k else ""), "")))
+        if missing:
+            return
+        self._block()
+        self._signatures()
+        self._mounts()
+        self._lvm()
+        self._md()
+        self._luks()
+        self._domains()
+
+    def out(self, key, empty_rcs=(127,)):
+        c = self.cmds.get(key)
+        if c is None:
+            return None
+        if c.get("rc", 0) in empty_rcs:
+            return ""
+        if c.get("rc", 0) != 0:
+            self.errors.append("%s failed with exit code %s" % (key, c.get("rc")))
+            return ""
+        return c.get("stdout", "")
+
+    def need(self, key):
+        """Returns a command's output, refusing a non-zero exit or empty output."""
+        c = self.cmds[key]
+        if c.get("rc", 0) != 0:
+            self.errors.append("%s failed with exit code %s" % (key, c.get("rc")))
+            return ""
+        if not (c.get("stdout") or "").strip():
+            self.errors.append("%s printed nothing" % key)
+            return ""
+        return c["stdout"]
+
+    def _block(self):
+        self.devs = {}
+        self.parents = {}
+        self.children = {}
+
+        def walk(node, parent):
+            name = node["name"]
+            d = self.devs.setdefault(name, {k: v for k, v in node.items() if k != "children"})
+            d["mounts"] = [m for m in (node.get("mountpoints") or []) if m]
+            self.parents.setdefault(name, [])
+            self.children.setdefault(name, [])
+            if parent and parent not in self.parents[name]:
+                self.parents[name].append(parent)
+                self.children[parent].append(name)
+            for c in node.get("children") or []:
+                walk(c, name)
+
+        text = self.need("lsblk")
+        for n in (json.loads(text) if text else {}).get("blockdevices", []):
+            walk(n, None)
+        self.drives = {}
+        for did in self.declared.get("hardware_drives", []):
+            r = self.cmds["resolve:" + did]
+            dev = r.get("stdout", "").strip() if r.get("rc", 0) == 0 else ""
+            info = {"id": did, "dev": dev or None, "table": None}
+            if not dev:
+                self.errors.append("the drive %s isn't on the server (/dev/disk/by-id/%s doesn't resolve)" % (did, did))
+            elif dev not in self.devs:
+                self.errors.append("%s resolves to %s, which lsblk doesn't list" % (did, dev))
+            elif self.devs[dev]["type"] != "disk":
+                self.errors.append("%s resolves to %s, which is a %s, not a whole drive" % (did, dev, self.devs[dev]["type"]))
+            else:
+                s = self.cmds["sfdisk:" + did]
+                if s.get("rc", 0) == 0 and s.get("stdout", "").strip():
+                    info["table"] = self._table(json.loads(s["stdout"])["partitiontable"])
+            self.drives[did] = info
+        self.drive_of = {i["dev"]: d for d, i in self.drives.items() if i["dev"]}
+        ids = {}
+        for did, info in self.drives.items():
+            if info["dev"]:
+                ids.setdefault(info["dev"], []).append(did)
+        for dev, same in sorted(ids.items()):
+            if len(same) > 1:
+                self.errors.append("%s in hardware.drives are the same drive %s: list each drive once"
+                                   % (" and ".join(same), dev))
+
+    def _signatures(self):
+        """Refuses a device on a hardware drive whose signatures wipefs reads differently from lsblk and sfdisk."""
+        hw = {i["dev"] for i in self.drives.values() if i["dev"]}
+        for name, d in sorted(self.devs.items()):
+            disks = self.disks_under(name)
+            if not disks or not set(disks) <= hw or not (d["type"] in ("disk", "part", "crypt") or d["type"].startswith("raid")):
+                continue
+            key = "wipefs:" + os.path.basename(name)
+            if key not in self.cmds:
+                self.errors.append("the observation has no %s" % key)
+                continue
+            found = {l.strip() for l in self.out(key, empty_rcs=()).splitlines() if l.strip()}
+            if self.cmds[key].get("rc", 0) != 0:
+                continue
+            fs = sorted(found - TABLE_SIGNS)
+            if not d.get("fstype") and len(fs) > 1:
+                if set(fs) & {"crypto_LUKS", "LVM2_member", "linux_raid_member"}:
+                    self.errors.append("%s carries several signatures (%s), one of a kind the role keeps, so lsblk can't "
+                                       "name it: check it by hand; `wipefs --all %s` clears it if nothing on it is needed"
+                                       % (name, ", ".join(fs), name))
+                else:
+                    d["mixed"] = fs
+            elif fs != ([d["fstype"]] if d.get("fstype") else []):
+                self.errors.append("wipefs finds %s on %s, and lsblk shows %s" % (", ".join(fs) or "nothing", name,
+                                                                                d.get("fstype") or "nothing"))
+            if d["type"] == "disk":
+                table = self.drives[self.drive_of[name]]["table"]
+                signs = sorted(found & TABLE_SIGNS, key=str.lower)
+                if not table and signs:
+                    self.errors.append("wipefs finds a partition table (%s) on %s, and sfdisk reads none"
+                                       % (", ".join(signs), name))
+                elif table and table["label"] not in found:
+                    self.errors.append("sfdisk reads a %s partition table on %s, and wipefs finds %s"
+                                       % (table["label"], name, ", ".join(signs) or "none"))
+
+    def _table(self, pt):
+        t = {"label": pt.get("label"), "sector": _int(pt.get("sectorsize", 512)),
+             "first": _int(pt.get("firstlba", 2048)), "last": _int(pt.get("lastlba", 0)), "parts": []}
+        for p in pt.get("partitions", []):
+            m = re.search(r"(\d+)$", p.get("node", ""))
+            t["parts"].append({"n": int(m.group(1)) if m else 0, "start": _int(p["start"]), "size": _int(p["size"]),
+                               "type": (p.get("type") or "").upper(), "uuid": (p.get("uuid") or "").lower(),
+                               "name": p.get("name", "")})
+        return t
+
+    def _mounts(self):
+        def flat(nodes):
+            for n in nodes:
+                yield n
+                yield from flat(n.get("children") or [])
+
+        text = self.need("findmnt")
+        self.mounts = [{"target": m["target"], "source": re.sub(r"\[.*\]$", "", m.get("source") or ""),
+                        "fstype": m.get("fstype")} for m in flat(json.loads(text).get("filesystems", []) if text else [])]
+        for m in self.mounts:
+            if m["source"] in self.devs and m["target"] not in self.devs[m["source"]]["mounts"]:
+                self.errors.append("findmnt shows %s mounted at %s, and lsblk doesn't" % (m["source"], m["target"]))
+        text = self.out("fstab", empty_rcs=(1, 127))
+        self.fstab = list(flat(json.loads(text).get("filesystems", []) if text else []))
+        self.crypttab = self.out("crypttab", empty_rcs=(1, 127)) or ""
+
+    def report(self, key):
+        text = self.need(key)
+        if not text:
+            return []
+        try:
+            rep = json.loads(text)["report"]
+            rows = list(rep[0].values())[0]
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+            rows = None
+        if not isinstance(rows, list) or len(rep) != 1:
+            self.errors.append("%s isn't an LVM report" % key)
+            return []
+        return rows
+
+    def _lvm(self):
+        self.pvs_listed = {self.canon(p["pv_name"]) for p in self.report("pvs")}
+        self.pvs = {self.canon(p["pv_name"]): dict(p, pv_name=self.canon(p["pv_name"])) for p in self.report("pvs-all")}
+        self.vgs = {v["vg_uuid"]: v for v in self.report("vgs")}
+        self.lvs = self.report("lvs")
+        self.segments = [dict(x, pv_name=self.canon(x.get("pv_name"))) for x in self.report("pvs-segments")]
+        self.vg_pvs = {}
+        for name, p in self.pvs.items():
+            if p.get("vg_uuid"):
+                self.vg_pvs.setdefault(p["vg_uuid"], []).append(name)
+        names = {}
+        for v in self.vgs.values():
+            names.setdefault(v["vg_name"], []).append(v["vg_uuid"])
+        for name, uuids in sorted(names.items()):
+            if len(uuids) > 1:
+                self.errors.append("two volume groups are named %s (%s): rename one by hand" % (name, ", ".join(sorted(uuids))))
+        for name, p in sorted(self.pvs.items()):
+            if p.get("vg_uuid") and p["vg_uuid"] not in self.vgs:
+                self.errors.append("pvs shows %s in the volume group %s (%s), which vgs doesn't list"
+                                   % (name, p.get("vg_name"), p["vg_uuid"]))
+        for lv in self.lvs:
+            if lv.get("vg_uuid") not in self.vgs:
+                self.errors.append("lvs shows %s in the volume group %s (%s), which vgs doesn't list"
+                                   % (lv.get("lv_name"), lv.get("vg_name"), lv.get("vg_uuid")))
+        for u, v in sorted(self.vgs.items()):
+            if _int(v.get("pv_count")) != len(self.vg_pvs.get(u, [])):
+                self.errors.append("vgs counts %s physical volumes in %s, and pvs shows %d"
+                                   % (v.get("pv_count"), v["vg_name"], len(self.vg_pvs.get(u, []))))
+        for name, p in sorted(self.pvs.items()):
+            if not p.get("vg_uuid"):
+                continue
+            segs = [x for x in self.segments if x.get("pv_name") == name]
+            alloc = sum(_int(x.get("pvseg_size")) for x in segs if x.get("lv_name"))
+            total = sum(_int(x.get("pvseg_size")) for x in segs)
+            if alloc != _int(p.get("pv_pe_alloc_count")):
+                self.errors.append("pvs-segments accounts for %d of the %d allocated extents of %s"
+                                   % (alloc, _int(p.get("pv_pe_alloc_count")), name))
+            elif total != _int(p.get("pv_pe_count")):
+                self.errors.append("pvs-segments covers %d of the %d extents of %s" % (total, _int(p.get("pv_pe_count")), name))
+        for lv in self.lvs:
+            if len(lv.get("lv_attr") or "") < 6:
+                self.errors.append("can't read the attributes of the logical volume %s (%s)"
+                                   % (lv.get("lv_path") or lv.get("lv_name"), lv.get("lv_attr") or "none"))
+        hw = {i["dev"] for i in self.drives.values() if i["dev"]}
+        for name, d in sorted(self.devs.items()):
+            disks = self.disks_under(name)
+            if d["type"] == "lvm" or not disks or not set(disks) <= hw:
+                continue
+            p = self.pvs.get(name)
+            if p and d.get("fstype") != "LVM2_member":
+                self.errors.append("LVM reports %s as a physical volume%s, and lsblk shows %s on it: run `udevadm "
+                                   "settle`, or check it by hand" % (name, " of " + p["vg_name"] if p.get("vg_name") else "",
+                                                                    d.get("fstype") or "no LVM signature"))
+            elif not p and d.get("fstype") == "LVM2_member":
+                self.errors.append("lsblk sees an LVM signature on %s that LVM doesn't report: check it by hand" % name)
+        for name in sorted(set(self.pvs) - set(self.devs)):
+            self.errors.append("LVM reports %s as a physical volume, which lsblk doesn't list" % name)
+
+    def canon(self, name):
+        """Returns lsblk's name for a device named by kernel name, by-id, by-partuuid, by-uuid or /dev/md/<name>."""
+        if name in self.devs:
+            return name
+        m = re.match(r"/dev/disk/by-(id|partuuid|uuid)/(.+)$|/dev/md/(.+)$", name or "")
+        if not m:
+            return name
+        if m.group(1) == "id":
+            r = self.cmds.get("resolve:" + m.group(2))
+            dev = (r.get("stdout") or "").strip() if r and r.get("rc", 0) == 0 else ""
+            return dev or name
+        if m.group(1):
+            key = "partuuid" if m.group(1) == "partuuid" else "uuid"
+            found = [n for n, d in self.devs.items() if (d.get(key) or "").lower() == m.group(2).lower()]
+        else:
+            found = [n for n in self.devs if re.search(r"(?m)^MD_DEVNAME=%s$" % re.escape(m.group(3)),
+                                                         (self.cmds.get("mdadm-detail:" + os.path.basename(n)) or {}).get("stdout") or "")]
+        return found[0] if len(found) == 1 else name
+
+    def _md(self):
+        signs = [n for n, d in sorted(self.devs.items()) if d["type"].startswith("raid") or d.get("fstype") == "linux_raid_member"]
+        c = self.cmds["mdadm-examine"]
+        rc = c.get("rc", 0)
+        text = c.get("stdout") or "" if rc != 127 else ""
+        if rc == 127 and signs:
+            n = signs[0]
+            what = "is an md array" if self.devs[n]["type"].startswith("raid") else "has an md signature"
+            self.errors.append("mdadm isn't installed, and %s %s" % (n, what))
+        self.arrays = []
+        cur = None
+        for line in text.splitlines():
+            if line.startswith("ARRAY"):
+                f = dict(x.split("=", 1) for x in line.split()[2:] if "=" in x)
+                cur = {"uuid": f.get("UUID", ""), "name": f.get("name") or line.split()[1].rsplit("/", 1)[-1], "devices": []}
+                cur["suffix"] = cur["name"].split(":")[-1]
+                self.arrays.append(cur)
+            elif cur and "devices=" in line:
+                cur["devices"] = [self.canon(d) for d in line.split("devices=", 1)[1].strip().split(",") if d]
+        self.md = {}
+        for name, d in self.devs.items():
+            if d["type"].startswith("raid"):
+                base = os.path.basename(name)
+                text = self.out("mdadm-detail:" + base) if "mdadm-detail:" + base in self.cmds else None
+                if text is None:
+                    self.errors.append("the observation has no mdadm-detail:%s" % base)
+                    continue
+                f = dict(l.split("=", 1) for l in text.splitlines() if "=" in l)
+                deg = self.out("md-degraded:" + base) if "md-degraded:" + base in self.cmds else None
+                if not f.get("MD_UUID") or deg is None or not deg.strip().isdigit():
+                    self.errors.append("can't read mdadm --detail or the degraded count of %s" % name)
+                    continue
+                self.md[name] = {"uuid": f["MD_UUID"], "name": f.get("MD_NAME", ""),
+                                 "members": [self.canon(v) for k, v in f.items() if k.startswith("MD_DEVICE_") and k.endswith("_DEV")],
+                                 "degraded": int(deg.strip())}
+        self.member_sb = {}
+        for did, info in self.drives.items():
+            if not info["dev"]:
+                continue
+            c = self.cmds["md-member:" + did]
+            f = dict(l.split("=", 1) for l in (c.get("stdout") or "").splitlines() if "=" in l)
+            if f.get("MD_UUID"):
+                if c.get("rc", 0) != 0:
+                    self.errors.append("mdadm --examine of %s printed a superblock and exited %s" % (did, c.get("rc")))
+                name = f.get("MD_NAME", "")
+                self.member_sb[info["dev"]] = {"uuid": f["MD_UUID"], "name": name, "suffix": name.split(":")[-1]}
+            else:
+                self.member_sb[info["dev"]] = None
+            dev = info["dev"]
+            lsblk_md = self.devs.get(dev, {}).get("fstype") == "linux_raid_member"
+            sb = self.member_sb.get(dev)
+            if c.get("rc", 0) == 127:
+                continue
+            if lsblk_md and not sb:
+                self.errors.append("lsblk sees an md signature on %s, and mdadm --examine of %s shows no superblock" % (dev, did))
+            elif sb and not lsblk_md:
+                self.errors.append("mdadm --examine of %s shows the superblock of %s, and lsblk shows no md signature on %s"
+                                   % (did, sb["name"], dev))
+        hw = {i["dev"] for i in self.drives.values() if i["dev"]}
+        for n in signs:
+            on_hw = any(a in hw for a in [n] + self.ancestors(n))
+            if not on_hw or self.devs[n]["type"].startswith("raid"):
+                continue
+            if not any(n in e["devices"] for e in self.arrays):
+                sb = self.member_sb.get(n)
+                self.errors.append("the md superblock on %s%s isn't in mdadm --examine --scan"
+                                   % (n, " (array %s)" % sb["name"] if sb else ""))
+        for n, m in sorted(self.md.items()):
+            e = [e for e in self.arrays if e["uuid"] == m["uuid"]]
+            if not e:
+                self.errors.append("%s (%s) isn't in mdadm --examine --scan" % (n, m["uuid"]))
+            elif set(e[0]["devices"]) != set(m["members"]):
+                self.errors.append("mdadm --detail of %s names %s, and mdadm --examine --scan names %s"
+                                   % (n, ", ".join(sorted(m["members"])), ", ".join(sorted(e[0]["devices"]))))
+
+    def _luks(self):
+        self.luks = {}
+        self.crypt = {}
+        for name, d in self.devs.items():
+            base = os.path.basename(name)
+            if d.get("fstype") == "crypto_LUKS":
+                text = self.out("luks-dump:" + base) if "luks-dump:" + base in self.cmds else None
+                if text is None:
+                    self.errors.append("the observation has no luks-dump:%s" % base)
+                    continue
+                f = {}
+                for l in text.splitlines():
+                    m = re.match(r"\s*(UUID|Label|offset|sector):\s*(\S+)", l)
+                    if m and m.group(1) not in f:
+                        f[m.group(1)] = m.group(2)
+                if (f.get("UUID") or "").lower() != (d.get("uuid") or "").lower():
+                    self.errors.append("can't read the LUKS header on %s: luksDump shows UUID %s, lsblk %s"
+                                       % (name, f.get("UUID", "none"), d.get("uuid")))
+                    continue
+                label = f.get("Label")
+                self.luks[name] = {"uuid": f.get("UUID", d.get("uuid")), "label": None if label == "(no" else label,
+                                   "offset": _int(f.get("offset", 0)), "sector": _int(f.get("sector", 512))}
+            if d["type"] == "crypt":
+                text = self.out("crypt-status:" + base) if "crypt-status:" + base in self.cmds else None
+                if text is None:
+                    self.errors.append("the observation has no crypt-status:%s" % base)
+                    continue
+                f = {}
+                for l in text.splitlines():
+                    m = re.match(r"\s*(device|offset|size|sector size):\s*(\S+)", l)
+                    if m:
+                        f[m.group(1)] = m.group(2)
+                if not f.get("device") or not _int(f.get("size")):
+                    self.errors.append("can't read the status of the LUKS mapping %s" % name)
+                    continue
+                if self.canon(f["device"]) not in self.parents.get(name, []):
+                    self.errors.append("cryptsetup status of %s names %s, and lsblk shows it on %s"
+                                       % (name, f["device"], ", ".join(self.parents.get(name, [])) or "nothing"))
+                    continue
+                self.crypt[name] = {"device": f.get("device"), "offset": _int(f.get("offset")) * 512,
+                                    "size": _int(f.get("size")) * 512, "sector": _int(f.get("sector size", 512))}
+
+    def _domains(self):
+        c = self.cmds["domains"]
+        self.libvirt = c.get("rc", 0) == 0
+        if c.get("rc", 0) not in (0, 127):
+            self.errors.append("virsh list failed with exit code %s: libvirt is installed and didn't answer" % c.get("rc"))
+        text = c.get("stdout", "") if self.libvirt else ""
+        self.domains = {}
+        for vm in [l.strip() for l in text.splitlines() if l.strip()]:
+            disks = []
+            if "dumpxml:" + vm not in self.cmds:
+                self.errors.append("the observation has no dumpxml:%s" % vm)
+                continue
+            for kind, target, src in vm_disks(self.need("dumpxml:" + vm)):
+                if kind == "volume":
+                    disks.append(src)
+                    continue
+                key = "vm-disk:%s:%s" % (vm, target)
+                if key not in self.cmds:
+                    self.errors.append("the observation has no %s" % key)
+                    continue
+                name = self.out(key, empty_rcs=(32,)).strip()
+                if name:
+                    disks.append(name)
+            self.domains[vm] = disks
+
+    # Tree helpers.
+    def ancestors(self, name):
+        seen, todo = [], list(self.parents.get(name, []))
+        while todo:
+            p = todo.pop(0)
+            if p not in seen:
+                seen.append(p)
+                todo += self.parents.get(p, [])
+        return seen
+
+    def descendants(self, name):
+        seen, todo = [], list(self.children.get(name, []))
+        while todo:
+            c = todo.pop(0)
+            if c not in seen:
+                seen.append(c)
+                todo += self.children.get(c, [])
+        return seen
+
+    def disks_under(self, name):
+        return [a for a in [name] + self.ancestors(name) if self.devs.get(a, {}).get("type") == "disk"]
+
+    def by_tag(self, source):
+        m = re.match(r"(UUID|PARTUUID)=(.+)", source or "")
+        if not m:
+            return source if source in self.devs else None
+        key = "uuid" if m.group(1) == "UUID" else "partuuid"
+        found = [n for n, d in self.devs.items() if (d.get(key) or "").lower() == m.group(2).lower()]
+        return found[0] if len(found) == 1 else None
+
+
+class Planner:
+    """Turns an Observation and the declared storage into refusals, notes and an ordered action list."""
+
+    def __init__(self, obs, declared):
+        self.o = obs
+        self.d = declared
+        self.storage = declared.get("storage") or {}
+        self.system = self.storage.get("system") or {}
+        self.vgs = self.storage.get("volume_groups") or {}
+        self.arrays = self.storage.get("arrays") or {}
+        self.errors = list(obs.errors)
+        self.notes = []
+        self.actions = []
+
+    def plan(self):
+        if not self.errors:
+            self._declaration()
+            self._protect()
+        for step in (self._kernel_vs_disk, self._walk_all, self._removals, self._layout, self._resizes, self._creates):
+            if not self.errors:
+                step()
+        if not self.errors:
+            self.guard(self.actions)
+        if self.errors:
+            return {"errors": self.errors, "actions": [], "notes": self.notes}
+        return {"errors": [], "actions": self._ordered(), "notes": self.notes, "protected": sorted(self.protected),
+                "root_vg_uuid": self.root_vg_uuid}
+
+    def guard(self, actions):
+        """Refuses any action that touches the protected set or re-creates the system drive's table."""
+        o = self.o
+        sd = self.system.get("drive")
+        uuids = {(o.devs[n].get("partuuid") or "").lower() for n in self.protected} - {""}
+        uuids |= {p["uuid"] for p in self.sys_table["parts"] if p["type"] in (BIOS_BOOT, ESP)}
+        numbers = {p["n"] for p in self.sys_table["parts"] if p["uuid"] in uuids}
+        root_vg = {self.root_vg_uuid, o.vgs.get(self.root_vg_uuid, {}).get("vg_name")} - {None}
+        by_partuuid = {(d.get("partuuid") or "").lower(): n for n, d in o.devs.items() if d.get("partuuid")}
+
+        def strings(v):
+            if isinstance(v, str):
+                yield v
+            elif isinstance(v, dict):
+                for x in v.values():
+                    yield from strings(x)
+            elif isinstance(v, list):
+                for x in v:
+                    yield from strings(x)
+
+        for a in actions:
+            what = "%s %s" % (a.get("action"), a.get("target"))
+            rest = {k: v for k, v in a.items() if k not in ("drive", "drive_dev")}
+            if a.get("mapper"):
+                rest["_mapper"] = "/dev/mapper/" + a["mapper"]
+            for x in sorted(set(strings(rest))):
+                m = re.match(r"/dev/disk/by-partuuid/(.+)$", x)
+                dev = by_partuuid.get(m.group(1).lower()) if m else o.drives.get(x, {}).get("dev") or o.canon(x)
+                if x.lower() in uuids or x in root_vg:
+                    self.errors.append("%s names %s, which is protected; nothing was planned" % (what, x))
+                elif dev in o.devs and ({dev} | set(o.descendants(dev))) & self.protected:
+                    self.errors.append("%s reaches %s, which is protected; nothing was planned" % (what, x))
+            if a.get("drive") == sd and (a.get("new_table") or a.get("action") == "wipe_drive"):
+                self.errors.append("%s would re-create the system drive's table; nothing was planned" % what)
+            if a.get("drive") == sd and a.get("number") in numbers:
+                self.errors.append("%s names partition %s of the system drive, which is protected; nothing was planned"
+                                   % (what, a["number"]))
+
+    def _declaration(self):
+        hw = set(self.d.get("hardware_drives", []))
+        for v in sorted(set(self.vgs) & {"system", "images"}):
+            self.errors.append("the volume group %s is reserved: system is the root's volume group, images is the dir pool" % v)
+        encrypted = [v for v, s in sorted(self.vgs.items()) if s.get("encrypted")]
+        for v in encrypted:
+            if not self.system.get("encrypted"):
+                self.errors.append("the volume group %s is encrypted, and the system isn't: an encrypted volume group "
+                                   "needs an encrypted root, where its keyfile lives" % v)
+        if encrypted and not self.d.get("has_passphrase"):
+            self.errors.append("luks_passphrase isn't set, and the volume groups %s are encrypted" % ", ".join(encrypted))
+        used = {}
+        for a, spec in sorted(self.arrays.items()):
+            for m in spec.get("drives", []):
+                used.setdefault(m, []).append("the array " + a)
+        for v, spec in sorted(self.vgs.items()):
+            on = spec.get("on")
+            if on in self.arrays:
+                if spec.get("size_gib"):
+                    self.errors.append("the volume group %s takes a slice of the array %s: an array is used whole" % (v, on))
+                used.setdefault("array:" + on, []).append("the volume group " + v)
+                continue
+            if on not in hw:
+                self.errors.append("the volume group %s is on %s, which is neither an array nor a drive in hardware.drives" % (v, on))
+            if not spec.get("size_gib") and on != self.system.get("drive"):
+                used.setdefault(on, []).append("the volume group " + v)
+            else:
+                used.setdefault("sliced:" + on, []).append(v)
+        for m, users in sorted(used.items()):
+            if m.startswith("sliced:"):
+                continue
+            if m in used and ("sliced:" + m) in used:
+                users = users + ["the slices " + ", ".join(used["sliced:" + m])]
+            if len(users) > 1:
+                self.errors.append("%s is used by %s" % (m.replace("array:", "the array "), " and ".join(users)))
+        for a in sorted(set(self.arrays) - {s.get("on") for s in self.vgs.values()}):
+            self.errors.append("the array %s carries no volume group, so nothing can use it: put a volume group on it, "
+                               "or remove it from storage.arrays" % a)
+        for m in sorted({m for a in self.arrays.values() for m in a.get("drives", [])}):
+            if m not in hw:
+                self.errors.append("the array member %s isn't in hardware.drives" % m)
+        sd = self.system.get("drive")
+        unsized = [v for v, s in sorted(self.vgs.items()) if s.get("on") == sd and not s.get("size_gib")]
+        if len(unsized) > 1:
+            self.errors.append("the system drive carries the volume groups %s without a size_gib: at most one can take "
+                               "the rest of the drive" % " and ".join(unsized))
+
+    def _protect(self):
+        o = self.o
+        root = [m for m in o.mounts if m["target"] == "/"]
+        if not root or root[0]["source"] not in o.devs:
+            self.errors.append("the root's device (findmnt /) isn't in lsblk")
+            return
+        self.root_dev = root[0]["source"]
+        chain = [self.root_dev] + o.ancestors(self.root_dev)
+        types = {n: o.devs[n]["type"] for n in chain}
+        raid = [n for n in chain if types[n].startswith("raid")]
+        if raid:
+            self.errors.append("the root is on an md array (%s), which is out of scope. %s" % (raid[0], REINSTALL))
+            return
+        disks = [n for n in chain if types[n] == "disk"]
+        if len(disks) != 1:
+            self.errors.append("the root sits on %d disks (%s); one is expected. %s" % (len(disks), ", ".join(disks), REINSTALL))
+            return
+        self.root_disk = disks[0]
+        sd = self.system.get("drive")
+        sd_dev = o.drives.get(sd, {}).get("dev")
+        if sd not in o.drives:
+            self.errors.append("storage.system.drive %s isn't in hardware.drives" % sd)
+            return
+        if sd_dev != self.root_disk:
+            self.errors.append("the disk under / is %s (%s), not storage.system.drive %s. %s"
+                               % (self.root_disk, o.drive_of.get(self.root_disk, "not in hardware.drives"), sd, REINSTALL))
+            return
+        lvm = [n for n in chain if types[n] == "lvm"]
+        crypt = [n for n in chain if types[n] == "crypt"]
+        parts = [n for n in chain if types[n] == "part"]
+        if not lvm or len(parts) != 1:
+            self.errors.append("the root isn't a logical volume on one partition of %s. %s" % (self.root_disk, REINSTALL))
+            return
+        self.root_part = parts[0]
+        self.root_pv = o.parents[lvm[0]][0]
+        pv = o.pvs.get(self.root_pv)
+        if not pv:
+            self.errors.append("the root's physical volume %s isn't in pvs" % self.root_pv)
+            return
+        self.root_vg_uuid = pv["vg_uuid"]
+        self.root_luks = self.root_part if crypt else None
+        if bool(crypt) != bool(self.system.get("encrypted")):
+            self.errors.append("the root is %s, and storage.system.encrypted is %s. %s"
+                               % ("encrypted" if crypt else "not encrypted", str(bool(self.system.get("encrypted"))).lower(), REINSTALL))
+        if root[0]["fstype"] != self.system.get("fs"):
+            self.errors.append("the root's filesystem is %s, not %s. %s" % (root[0]["fstype"], self.system.get("fs"), REINSTALL))
+        table = o.drives[sd]["table"]
+        if not table or table["label"] != "gpt":
+            self.errors.append("%s (%s) has %s, not GPT. %s"
+                               % (self.root_disk, sd, "a %s partition table" % table["label"] if table else "no partition table", REINSTALL))
+            return
+        self.sys_table = table
+        boot = [f for f in o.fstab if f.get("target") == "/boot"]
+        mounted = [m for m in o.mounts if m["target"] == "/boot"]
+        if not boot:
+            self.errors.append("/boot is not in /etc/fstab: it can't be told from the drive's other partitions")
+            return
+        if not mounted:
+            self.errors.append("/boot is in /etc/fstab but not mounted: mount it, then run again")
+            return
+        self.boot_dev = o.by_tag(boot[0].get("source"))
+        if self.boot_dev != mounted[0]["source"]:
+            self.errors.append("/boot in /etc/fstab (%s) isn't the device mounted there (%s)" % (boot[0].get("source"), mounted[0]["source"]))
+            return
+        by_n = {p["n"]: p for p in table["parts"]}
+        if not any(p["type"] in (BIOS_BOOT, ESP) for p in table["parts"]):
+            self.errors.append("%s (%s) has no BIOS boot partition. %s" % (self.root_disk, sd, REINSTALL))
+        for dev, key, what in ((self.boot_dev, "boot_gib", "/boot (%s)"), (self.root_part, "root_gib", "the root's partition (%s)")):
+            if o.disks_under(dev) != [self.root_disk] or o.devs[dev]["type"] != "part":
+                self.errors.append((what % dev) + " isn't a partition of the system drive. " + REINSTALL)
+                continue
+            size = by_n[o.devs[dev]["partn"]]["size"] * table["sector"]
+            want = _int(self.system.get(key)) * GIB
+            if abs(size - want) > LAYOUT_SLACK:
+                self.errors.append("%s is %s, not %s %s. %s" % (what % dev, gib(size), key, self.system.get(key), REINSTALL))
+        # The protected set: the chain under /, /boot, BIOS boot and ESP partitions, and the root VG's PVs.
+        prot = set(chain) | {self.boot_dev}
+        for p in table["parts"]:
+            if p["type"] in (BIOS_BOOT, ESP):
+                prot |= {n for n, d in o.devs.items() if (d.get("partuuid") or "").lower() == p["uuid"]}
+        for pvname in o.vg_pvs.get(self.root_vg_uuid, []):
+            prot |= {pvname} | set(o.ancestors(pvname))
+        self.protected = prot - {self.root_disk}
+
+    def _kernel_vs_disk(self):
+        o = self.o
+        for did, info in sorted(o.drives.items()):
+            dev = info["dev"]
+            table = info["table"]
+            disk = {p["uuid"]: p for p in (table["parts"] if table else [])}
+            kernel = {(o.devs[c].get("partuuid") or "").lower(): c for c in o.children.get(dev, []) if o.devs[c]["type"] == "part"}
+            for u, c in sorted(kernel.items(), key=lambda x: x[1]):
+                if u not in disk:
+                    self.errors.append("%s is in the kernel but not in the partition table of %s: a partition change "
+                                       "didn't reach the kernel, or the reverse; reboot, then run again" % (c, did))
+                    continue
+                size = disk[u]["size"] * table["sector"]
+                if o.devs[c]["size"] != size:
+                    self.errors.append("%s is %s in the kernel and %s in the partition table; run `partx -u %s` "
+                                       "or reboot, then run again" % (c, gib(o.devs[c]["size"]), gib(size), dev))
+            for u, p in sorted(disk.items(), key=lambda x: x[1]["n"]):
+                if u not in kernel:
+                    self.errors.append("partition %d of %s is in the partition table but not in the kernel; run "
+                                       "`partx -u %s` or reboot, then run again" % (p["n"], did, dev))
+
+    # --- The walk: per declared volume group, which layers exist and are kept.
+    def _walk_all(self):
+        o = self.o
+        self.keep = set()
+        self.keep_vgs = set()
+        self.keep_luks = set()
+        self.keep_arrays = set()
+        self.wipe = {}
+        self.new_table = set()
+        self.hw_devs = {i["dev"] for i in o.drives.values() if i["dev"]}
+        self.part_dev = {}
+        for did, info in o.drives.items():
+            for p in (info["table"] or {}).get("parts", []):
+                found = [n for n in o.children.get(info["dev"], []) if (o.devs[n].get("partuuid") or "").lower() == p["uuid"]]
+                self.part_dev[(did, p["n"])] = found[0] if found else None
+        names = {}
+        for did, info in sorted(o.drives.items()):
+            for p in (info["table"] or {}).get("parts", []):
+                if p["name"]:
+                    names.setdefault(p["name"], []).append("%s partition %d" % (did, p["n"]))
+        for name, where in sorted(names.items()):
+            if len(where) > 1:
+                self.errors.append("the GPT name %s is on %s: rename or remove one by hand" % (name, " and ".join(where)))
+        self.roles = self._roles()
+        for did, role in sorted(self.roles.items()):
+            info = o.drives[did]
+            if role[0] in ("slices", "member", "unmentioned") and self._holds(did):
+                if role[0] == "slices" and info["table"] and info["table"]["label"] == "gpt":
+                    continue
+                if role[0] == "member" and self._member_of_declared(did, role[1]):
+                    continue
+                self.wipe[did] = self._holdings(did)
+            if role[0] == "slices" and (did in self.wipe or not info["table"]):
+                self.new_table.add(did)
+        self.stacks = [self._walk(v, s) for v, s in sorted(self.vgs.items())]
+
+    def _roles(self):
+        sd = self.system.get("drive")
+        roles = {did: ("unmentioned",) for did in self.o.drives}
+        roles[sd] = ("system",)
+        for a, spec in self.arrays.items():
+            for m in spec.get("drives", []):
+                roles[m] = ("member", a)
+        for v, spec in self.vgs.items():
+            on = spec.get("on")
+            if on in self.arrays or on == sd or on not in roles:
+                continue
+            roles[on] = ("slices",) if spec.get("size_gib") else ("whole", v)
+        return roles
+
+    def _holds(self, did):
+        o = self.o
+        dev = o.drives[did]["dev"]
+        return bool(o.drives[did]["table"] or o.devs[dev].get("fstype") or o.devs[dev].get("mixed") or o.children.get(dev))
+
+    def _holdings(self, did):
+        o = self.o
+        info = o.drives[did]
+        dev = info["dev"]
+        held = []
+        if info["table"]:
+            held.append("a %s partition table" % info["table"]["label"])
+        if o.devs[dev].get("fstype"):
+            held.append(o.devs[dev]["fstype"])
+        if o.devs[dev].get("mixed"):
+            held.append("mixed signatures (%s)" % ", ".join(o.devs[dev]["mixed"]))
+        for p in (info["table"] or {}).get("parts", []):
+            pd = self.part_dev.get((did, p["n"]))
+            what = (o.devs[pd].get("fstype") or ", ".join(o.devs[pd].get("mixed") or [])) if pd else ""
+            held.append("partition %d%s%s" % (p["n"], " (%s)" % p["name"] if p["name"] else "", ": " + what if what else ""))
+        return held
+
+    def _declared_array(self, a):
+        """Returns the UUID every member of a declared array carries a superblock of, by that name, or None."""
+        o = self.o
+        sbs = [o.member_sb.get(o.drives[m]["dev"]) for m in self.arrays[a].get("drives", [])]
+        uuids = {sb["uuid"] for sb in sbs if sb and sb["suffix"] == a}
+        if len(uuids) == 1 and all(sb and sb["suffix"] == a for sb in sbs):
+            return uuids.pop()
+        return None
+
+    def _member_of_declared(self, did, a):
+        o = self.o
+        dev = o.drives[did]["dev"]
+        sb = o.member_sb.get(dev)
+        if o.drives[did]["table"] or not sb:
+            return False
+        return sb["uuid"] == self._declared_array(a)
+
+    def _walk(self, v, spec):
+        o = self.o
+        st = {"vg": v, "enc": bool(spec.get("encrypted")), "on": spec.get("on"), "size_gib": spec.get("size_gib"),
+              "base": None, "kind": None, "skip": False, "create": [], "replaces": [], "top": None, "mapper": None,
+              "pv": None, "part": None}
+        on = st["on"]
+        if on in self.arrays:
+            st["kind"] = "array"
+            st["base"] = self._array_base(on, st)
+        elif on == self.system.get("drive") or st["size_gib"]:
+            st["kind"] = "slice"
+            st["base"] = self._slice_base(v, st)
+        else:
+            st["kind"] = "whole"
+            st["base"] = o.drives[on]["dev"]
+            if self._protected_base(st):
+                return st
+            if on in self.wipe or self._whole_needs_wipe(on):
+                self.wipe.setdefault(on, self._holdings(on))
+                st["create"] = (["luks"] if st["enc"] else []) + ["vg"]
+                return st
+        if st["skip"]:
+            return st
+        if st["base"] and self._protected_base(st):
+            return st
+        if not st["base"]:
+            st["create"] = ["base"] + (["luks"] if st["enc"] else []) + ["vg"]
+            return st
+        self.keep.add(st["base"])
+        top = st["base"]
+        luks = o.luks.get(top) if o.devs[top].get("fstype") == "crypto_LUKS" else None
+        if luks:
+            mappers = [c for c in o.children.get(top, []) if o.devs[c]["type"] == "crypt"]
+            if not mappers and not (st["enc"] and luks["label"] == v):
+                self.notes.append("%s: the LUKS volume on %s is closed and not kept; it is erased without being opened"
+                                  % (v, top))
+                st["create"] = (["luks"] if st["enc"] else []) + ["vg"]
+                return st
+            if not mappers:
+                self._unknown(st, "the LUKS volume on %s is closed; would open it; its contents are unknown until then" % top,
+                              "the LUKS volume on %s is still closed after prepare: open it by hand, or take %s out of "
+                              "the host file" % (top, v))
+                return st
+            if len(mappers) > 1:
+                self.errors.append("%s: the LUKS volume on %s is open twice (%s)" % (v, top, ", ".join(mappers)))
+                return st
+            if st["enc"] and luks["label"] == v:
+                self.keep.add(mappers[0])
+                self.keep_luks.add(top)
+                st["mapper"] = mappers[0]
+                top = mappers[0]
+            else:
+                st["create"] = (["luks"] if st["enc"] else []) + ["vg"]
+                return st
+        elif st["enc"]:
+            self._content(st, top)
+            st["create"] = ["luks", "vg"]
+            return st
+        st["top"] = top
+        pv = o.pvs.get(top)
+        if pv and pv.get("vg_name") == v and o.vg_pvs.get(pv["vg_uuid"]) == [top]:
+            self.keep_vgs.add(pv["vg_uuid"])
+            st["pv"] = pv
+            if top not in o.pvs_listed:
+                self._act("add_to_devices_file", top, device=top, devs=[top])
+            return st
+        self._content(st, top)
+        st["create"] = ["vg"]
+        return st
+
+    def _protected_base(self, st):
+        hit = sorted(({st["base"]} | set(self.o.descendants(st["base"]))) & self.protected)
+        if hit:
+            self.errors.append("%s: %s is protected (the root, /boot or the root's volume group): it is never changed; "
+                               "move it off by hand" % (st["vg"], hit[0]))
+            st["skip"] = True
+        return bool(hit)
+
+    def _content(self, st, dev):
+        o = self.o
+        f = o.devs[dev].get("fstype")
+        if f == "LVM2_member" and dev not in o.pvs:
+            self.errors.append("lsblk sees an LVM signature on %s that pvs doesn't list: check it by hand" % dev)
+        elif f == "LVM2_member" and not o.pvs[dev].get("vg_name"):
+            st["replaces"].append("a physical volume in no volume group")
+        elif f == "linux_raid_member" and not any(dev in e["devices"] for e in o.arrays):
+            self.errors.append("lsblk sees an md signature on %s that mdadm --examine doesn't list: check it by hand" % dev)
+        elif f and f not in ("LVM2_member", "linux_raid_member", "crypto_LUKS"):
+            st["replaces"].append(f)
+        elif o.devs[dev].get("mixed"):
+            st["replaces"].append("mixed signatures (%s)" % ", ".join(o.devs[dev]["mixed"]))
+
+    def _unknown(self, st, note, error):
+        if self.o.check_mode:
+            self._hold(st, note)
+        else:
+            self.errors.append("%s: %s" % (st["vg"], error))
+            self._hold(st, None)
+
+    def _hold(self, st, note):
+        """Skips a stack and keeps everything on its base; note, when given, says why."""
+        st["skip"] = True
+        if note:
+            self.notes.append("%s: %s" % (st["vg"], note))
+        if st["base"]:
+            self.keep |= {st["base"]} | set(self.o.descendants(st["base"]))
+            self.keep_luks |= {st["base"]} | set(self.o.descendants(st["base"]))
+            for c in [st["base"]] + self.o.descendants(st["base"]):
+                p = self.o.pvs.get(c)
+                if p and p.get("vg_uuid"):
+                    self.keep_vgs.add(p["vg_uuid"])
+
+    def _whole_needs_wipe(self, did):
+        o = self.o
+        dev = o.drives[did]["dev"]
+        return (bool(o.drives[did]["table"]) or bool(o.devs[dev].get("mixed"))
+                or o.devs[dev].get("fstype") not in (None, "", "crypto_LUKS", "LVM2_member"))
+
+    def _slice_base(self, v, st):
+        o = self.o
+        did = st["on"]
+        if did in self.wipe or not o.drives[did]["table"] or o.drives[did]["table"]["label"] != "gpt":
+            return None
+        want = TYPE_LUKS if st["enc"] else TYPE_LVM
+        for p in o.drives[did]["table"]["parts"]:
+            if p["name"] == v and p["type"] == want:
+                st["part"] = p
+                return self.part_dev.get((did, p["n"]))
+        return None
+
+    def _array_base(self, a, st):
+        o = self.o
+        members = [o.drives[m]["dev"] for m in self.arrays[a].get("drives", [])]
+        sbs = [o.member_sb.get(m) for m in members]
+        ours = [sb for sb in sbs if sb and sb["suffix"] == a]
+        if not ours:
+            return None
+        u = self._declared_array(a)
+        if not u:
+            self.errors.append("%s: the members of the array %s disagree: %s. Check them by hand (mdadm --examine)"
+                               % (st["vg"], a, ", ".join("%s %s" % (m, sb["uuid"] if sb else "no superblock")
+                                                         for m, sb in zip(members, sbs))))
+            st["skip"] = True
+            return None
+        e = [e for e in o.arrays if e["uuid"] == u][0]
+        if set(e["devices"]) != set(members):
+            self.errors.append("%s: the array %s is on %s, and the host file says %s: changing an array's drives is "
+                               "done by hand" % (st["vg"], a, ", ".join(sorted(e["devices"])), ", ".join(sorted(members))))
+            st["skip"] = True
+            return None
+        self.keep_arrays.add(u)
+        self.keep |= set(members)
+        md = [n for n, m in o.md.items() if m["uuid"] == u]
+        if not md:
+            self._unknown(st, "the array %s is on its drives but not assembled; would assemble it; its contents are "
+                              "unknown until then" % a,
+                          "the array %s is on its drives but still not assembled after prepare: assemble it by hand "
+                          "(mdadm --assemble --scan)" % a)
+            return None
+        info = o.md[md[0]]
+        if info["degraded"] or set(info["members"]) != set(members):
+            st["base"] = md[0]
+            self._hold(st, "the array %s (%s) is degraded, recovering or misses a member (has %s): nothing on it "
+                           "changes this run; replace the drive by hand or let the recovery finish, then run again"
+                       % (a, md[0], ", ".join(sorted(info["members"])) or "none"))
+            return None
+        return md[0]
+
+    # --- Removal: everything on hardware drives that no kept layer accounts for.
+    def _on_hw(self, dev):
+        disks = self.o.disks_under(dev)
+        return bool(disks) and all(d in self.hw_devs for d in disks)
+
+    def _removals(self):
+        o = self.o
+        destroyed = set()
+        headers = set()
+        gone = set()
+        sd_dev = self.root_disk
+        removed_vgs = []
+        for uuid, vg in sorted(o.vgs.items(), key=lambda x: x[1]["vg_name"]):
+            pvs = o.vg_pvs.get(uuid, [])
+            if uuid == self.root_vg_uuid:
+                continue
+            on = [p for p in pvs if self._on_hw(p)]
+            if not on:
+                if vg["vg_name"] in self.vgs:
+                    self.errors.append("a volume group named %s is on %s, outside hardware.drives" % (vg["vg_name"], ", ".join(pvs)))
+                continue
+            if len(on) != len(pvs):
+                self.errors.append("the volume group %s has physical volumes outside hardware.drives (%s): it is never "
+                                   "changed; move or remove it by hand" % (vg["vg_name"], ", ".join(sorted(set(pvs) - set(on)))))
+                continue
+            if uuid in self.keep_vgs:
+                continue
+            removed_vgs.append(uuid)
+            for p in pvs:
+                if p not in o.pvs_listed:
+                    self._act("add_to_devices_file", p, device=p, devs=[p])
+            self._act("retire_pool", vg["vg_name"], vg=vg["vg_name"], undefine=vg["vg_name"] not in self.vgs, devs=[])
+            self._act("remove_vg", vg["vg_name"], vg=vg["vg_name"], vg_uuid=uuid, pvs=pvs, devs=list(pvs))
+        self._in_use(removed_vgs, "removed")
+        for n, d in sorted(o.devs.items()):
+            if d["type"] == "crypt" and self._on_hw(n) and n not in self.keep and n not in self.protected:
+                self._act("close_luks", os.path.basename(n), mapper=os.path.basename(n), devs=[n])
+                destroyed |= {n} | set(o.descendants(n))
+                gone |= {n} | set(o.descendants(n))
+        for n, d in sorted(o.devs.items()):
+            if d.get("fstype") == "crypto_LUKS" and self._on_hw(n) and n not in self.keep_luks and n not in self.protected:
+                lk = o.luks.get(n, {})
+                self._act("erase_luks", n, device=n, uuid=lk.get("uuid"), label=lk.get("label"),
+                          keyfile=lk.get("label") if re.fullmatch(r"[A-Za-z0-9+_.-]+", lk.get("label") or "")
+                          and lk.get("label") not in self._encrypted_names() else None,
+                          dev_type=o.devs[n]["type"], devs=[n])
+                destroyed |= {n} | set(o.descendants(n))
+                gone |= set(o.descendants(n))
+                headers.add(n)
+        self._crypttab([a for a in self.actions if a["action"] == "erase_luks"])
+        for e in o.arrays:
+            on = [m for m in e["devices"] if m in o.devs and self._on_hw(m)]
+            if not on or e["uuid"] in self.keep_arrays:
+                continue
+            if len(on) != len(e["devices"]):
+                self.errors.append("the md array %s has members outside hardware.drives (%s): remove it by hand"
+                                   % (e["name"], ", ".join(sorted(set(e["devices"]) - set(on)))))
+                continue
+            md = [n for n, m in o.md.items() if m["uuid"] == e["uuid"]]
+            self._act("stop_array", md[0] if md else e["name"], uuid=e["uuid"], md=md[0] if md else None,
+                      md_path="/dev/disk/by-id/md-uuid-" + e["uuid"], members=e["devices"],
+                      member_paths=[self._stable(m) for m in e["devices"]], devs=(md[:1] + e["devices"]))
+            for x in md[:1] + e["devices"]:
+                destroyed |= {x} | set(o.descendants(x))
+                gone |= {x} | set(o.descendants(x))
+        for did, info in sorted(o.drives.items()):
+            if did in self.wipe:
+                continue
+            for p in (info["table"] or {}).get("parts", []):
+                pd = self.part_dev.get((did, p["n"]))
+                if pd in self.keep or pd in self.protected:
+                    continue
+                self._act("delete_partition", "%s:%d" % (did, p["n"]), drive=did, number=p["n"], partuuid=p["uuid"],
+                          devs=[pd] if pd else [])
+                if pd:
+                    destroyed |= {pd} | set(o.descendants(pd))
+                    gone |= {pd} | set(o.descendants(pd))
+        for did, held in sorted(self.wipe.items()):
+            dev = o.drives[did]["dev"]
+            parts = [self.part_dev.get((did, p["n"])) for p in (o.drives[did]["table"] or {}).get("parts", [])]
+            self._act("wipe_drive", did, drive=did, device="/dev/disk/by-id/" + did, holds=held,
+                      partition_paths=["/dev/disk/by-partuuid/" + p["uuid"] for p in (o.drives[did]["table"] or {}).get("parts", [])
+                                       if self.part_dev.get((did, p["n"]))],
+                      devs=[dev] + [x for x in parts if x])
+            destroyed |= {dev} | set(o.descendants(dev))
+            gone |= {dev} | set(o.descendants(dev))
+        self._never_destroyed(gone, headers)
+        for n in sorted(destroyed):
+            if o.devs[n]["mounts"]:
+                self.errors.append("%s is mounted at %s and would be removed: unmount it, or declare what holds it"
+                                   % (n, ", ".join(o.devs[n]["mounts"])))
+        if sd_dev in destroyed:
+            self.errors.append("a removal would reach the system drive %s; nothing was planned" % sd_dev)
+
+    def _stable(self, dev):
+        """Returns a by-id path for a whole hardware drive, a by-partuuid path for a partition, else the kernel name."""
+        o = self.o
+        if dev in o.drive_of:
+            return "/dev/disk/by-id/" + o.drive_of[dev]
+        pu = o.devs.get(dev, {}).get("partuuid")
+        return "/dev/disk/by-partuuid/" + pu.lower() if pu else dev
+
+    def _never_destroyed(self, gone, headers):
+        """Refuses a removal that reaches a kept or protected device, or a device other than an LV that a VM names."""
+        o = self.o
+        layers = self.keep_luks | {p for u in self.keep_vgs for p in o.vg_pvs.get(u, [])}
+        rebuilt = {st["base"] for st in self.stacks if st["base"] and set(st["create"]) & {"luks", "vg"}}
+        for e in o.arrays:
+            if e["uuid"] in self.keep_arrays:
+                layers |= set(e["devices"]) | {n for n, m in o.md.items() if m["uuid"] == e["uuid"]} - rebuilt
+        for n in sorted((gone & (self.keep | layers)) | (headers & layers)):
+            self.errors.append("%s is kept, and a removal would reach it; nothing was planned" % n)
+        for n in sorted((gone | headers) & self.protected):
+            self.errors.append("%s is protected (the root, /boot or the root's volume group), and a removal would "
+                               "reach it; nothing was planned" % n)
+        lv_paths = {lv.get(k) for lv in o.lvs for k in ("lv_path", "lv_dm_path")}
+        for vm, disks in sorted(o.domains.items()):
+            for dev in disks:
+                if dev not in lv_paths and dev in gone | headers:
+                    self.errors.append("%s is used by the VM %s and would be removed. Stop what uses it first; "
+                                       "removing VMs is OpenTofu's" % (dev, vm))
+
+    def _crypttab(self, erased):
+        inside = False
+        for line in self.o.crypttab.splitlines():
+            if line.strip() == CRYPTTAB_BEGIN:
+                inside = True
+            elif line.strip() == CRYPTTAB_END:
+                inside = False
+            elif not inside and line.strip() and not line.lstrip().startswith("#"):
+                fields = line.split()
+                if len(fields) < 2:
+                    continue
+                src = re.sub(r"^(UUID=|/dev/disk/by-uuid/)", "", fields[1])
+                for a in erased:
+                    if src in (a["uuid"], a["device"]):
+                        self.errors.append("/etc/crypttab names %s outside the storage role's block, and the run would "
+                                           "erase it: remove that line by hand" % src)
+
+    def _encrypted_names(self):
+        return {v for v, s in self.vgs.items() if s.get("encrypted")}
+
+    def _in_use(self, uuids, why):
+        o = self.o
+        for uuid in uuids:
+            vg = o.vgs[uuid]["vg_name"]
+            busy = []
+            for lv in o.lvs:
+                if lv.get("vg_uuid") != uuid:
+                    continue
+                if lv.get("lv_attr", "")[:1] == "p":
+                    self.errors.append("the volume group %s has an interrupted pvmove (%s) and would be %s: finish it "
+                                       "with `pvmove` first" % (vg, lv["lv_name"], why))
+                    continue
+                if len(lv.get("lv_attr", "")) > 5 and lv["lv_attr"][5] == "o":
+                    paths = {lv.get("lv_path"), lv.get("lv_dm_path")} - {None, ""}
+                    vms = sorted(vm for vm, disks in o.domains.items() if paths & set(disks))
+                    mounts = [m["target"] for m in o.mounts if m["source"] in paths]
+                    what = []
+                    if vms:
+                        what.append("VMs " + ", ".join(vms))
+                    if mounts:
+                        what.append("mounted at " + ", ".join(mounts))
+                    if not what:
+                        what.append("no VM references it" if o.libvirt else "libvirt isn't running, so VMs are unknown")
+                    busy.append("%s (%s)" % (lv.get("lv_path") or lv["lv_name"], "; ".join(what)))
+            if busy:
+                self.errors.append("the volume group %s would be %s, and these logical volumes are open: %s. Stop what "
+                                   "uses them first; removing VMs is OpenTofu's" % (vg, why, ", ".join(busy)))
+
+    # --- Creation, bottom up, with slices placed on each drive.
+    def _layout(self):
+        for did in sorted({s["on"] for s in self.stacks if s["kind"] == "slice"}):
+            self._place(did)
+
+    def _creates(self):
+        o = self.o
+        for st in self.stacks:
+            if not st["create"] or self.errors:
+                continue
+            v = st["vg"]
+            base = self._base_path(st)
+            if "base" in st["create"] and st["kind"] == "array":
+                a = st["on"]
+                self._act("create_array", a, name=a, uuid=st["md_uuid"],
+                          members=["/dev/disk/by-id/" + m for m in self.arrays[a]["drives"]],
+                          devs=[o.drives[m]["dev"] for m in self.arrays[a]["drives"]])
+            existing = [st["base"]] if st["base"] and "base" not in st["create"] else []
+            mapper = st["mapper"] if "luks" not in st["create"] else None
+            for x in [x for x in existing + [mapper] if x]:
+                for n in [x] + o.descendants(x):
+                    if o.devs[n]["mounts"]:
+                        self.errors.append("%s: %s is mounted at %s and would be overwritten: unmount it, or move "
+                                           "it off by hand" % (v, n, ", ".join(o.devs[n]["mounts"])))
+            if self.errors:
+                continue
+            if "luks" in st["create"]:
+                self._act("format_luks", v, vg=v, device=base, replaces=st["replaces"], devs=list(existing))
+                self._act("open_luks", v, vg=v, device=base, devs=list(existing))
+            self._act("create_vg", v, vg=v, base=base, device=mapper or (None if st["enc"] else base),
+                      encrypted=st["enc"], replaces=[] if "luks" in st["create"] else st["replaces"],
+                      devs=[mapper] if mapper else list(existing))
+
+    def _base_path(self, st):
+        if st["kind"] == "whole":
+            return "/dev/disk/by-id/" + st["on"]
+        if st["kind"] == "array":
+            if st["base"] and "base" not in st["create"]:
+                return st["base"]
+            h = uuidlib.uuid5(PARTUUID_NS, "md:%s:%s" % (st["on"], ",".join(self.arrays[st["on"]]["drives"]))).hex
+            st["md_uuid"] = ":".join(h[i:i + 8] for i in range(0, 32, 8))
+            return "/dev/disk/by-id/md-uuid-" + st["md_uuid"]
+        return "/dev/disk/by-partuuid/" + st["partuuid"]
+
+    def _place(self, did):
+        o = self.o
+        info = o.drives[did]
+        dev = info["dev"]
+        sector = o.devs[dev].get("log-sec") or (info["table"] or {}).get("sector") or 512
+        align = max(1, MIB // sector)
+        table = None if did in self.new_table else info["table"]
+        last = table["last"] if table else o.devs[dev]["size"] // sector - (34 if sector == 512 else 6)
+        first = align
+        mine = [s for s in self.stacks if s["kind"] == "slice" and s["on"] == did]
+        items = []
+        numbers = set()
+        for p in (table or {}).get("parts", []):
+            pd = self.part_dev.get((did, p["n"]))
+            if pd not in self.keep and pd not in self.protected:
+                continue
+            cur = p["start"] + p["size"] - 1
+            st = next((s for s in mine if s["part"] is p and not s["skip"]), None)
+            item = {"n": p["n"], "name": p["name"], "start": p["start"], "cur": cur, "end": cur, "stack": st}
+            if st and st["size_gib"]:
+                want = st["size_gib"] * GIB // sector
+                if abs(p["size"] - want) >= align:
+                    item["end"] = p["start"] + want - 1
+            items.append(item)
+            numbers.add(p["n"])
+
+        def next_start(after):
+            return min([i["start"] for i in items if i["start"] > after] + [last + 1])
+
+        unsized = [i for i in items if i["stack"] and not i["stack"]["size_gib"]]
+        for i in unsized:
+            end = next_start(i["start"]) - 1
+            i["end"] = i["cur"] if abs(end - i["cur"]) < align else end
+        for i in items:
+            ns = next_start(i["start"])
+            if i["end"] > i["cur"] and i["end"] >= ns:
+                other = next(j for j in items if j["start"] == ns)
+                self.errors.append("the slice %s can't grow to %s on %s: partition %d%s is in the way"
+                                   % (i["stack"]["vg"], gib((i["end"] - i["start"] + 1) * sector), did, other["n"],
+                                      " (%s)" % other["name"] if other["name"] else ""))
+
+        def gaps():
+            cur = first
+            for a, b in sorted((i["start"], i["end"]) for i in items):
+                if a > cur:
+                    yield cur, a - 1
+                cur = max(cur, b + 1)
+            if cur <= last:
+                yield cur, last
+
+        def number():
+            n = 1
+            while n in numbers:
+                n += 1
+            numbers.add(n)
+            return n
+
+        def put(s, start, end):
+            items.append({"n": 0, "name": s["vg"], "start": start, "cur": end, "end": end, "stack": s})
+            s["partuuid"] = str(uuidlib.uuid5(PARTUUID_NS, "%s:%s:%d:%d" % (did, s["vg"], start, end)))
+            self._act("create_partition", s["vg"], vg=s["vg"], drive=did, drive_dev=dev, number=number(), start=start,
+                      end=end, typecode="8309" if s["enc"] else "8e00", name=s["vg"], partuuid=s["partuuid"],
+                      new_table=did in self.new_table and not any(a["action"] == "create_partition" and a["drive"] == did
+                                                                   for a in self.actions), devs=[])
+
+        new = [s for s in mine if "base" in s["create"] and not s["skip"]]
+        unfit = []
+        for s in [s for s in new if s["size_gib"]]:
+            want = s["size_gib"] * GIB // sector
+            spot = next(((a + (-a) % align, b) for a, b in gaps() if b - (a + (-a) % align) + 1 >= want), None)
+            if spot:
+                put(s, spot[0], spot[0] + want - 1)
+            else:
+                unfit.append(s)
+        if unfit and unsized:
+            u = unsized[0]
+            pos = u["end"] + 1
+            spots = []
+            for s in reversed(unfit):
+                want = s["size_gib"] * GIB // sector
+                start = (pos - want) // align * align
+                spots.insert(0, (s, start, start + want - 1))
+                pos = start
+            if (pos - u["start"]) * sector >= GIB:
+                u["end"] = pos - 1
+                for s, a, b in spots:
+                    put(s, a, b)
+                unfit = []
+        for s in unfit:
+            free = max((b - a + 1 for a, b in gaps()), default=0)
+            self.errors.append("the slice %s (%s) doesn't fit on %s: its largest free space is %s"
+                               % (s["vg"], gib(s["size_gib"] * GIB), did, gib(free * sector)))
+        for s in [s for s in new if not s["size_gib"]]:
+            tail = [g for g in gaps() if g[1] == last]
+            start = tail[0][0] + (-tail[0][0]) % align if tail else None
+            if start is None or (last - start + 1) * sector < GIB:
+                self.errors.append("the slice %s, which takes the rest of %s, has less than 1 GiB left" % (s["vg"], did))
+                continue
+            put(s, start, last)
+        for i in items:
+            if i["stack"] and i["n"]:
+                i["stack"].update(partuuid=i["stack"]["part"]["uuid"], start=i["start"], cur_end=i["cur"],
+                                  target_end=i["end"], sector=sector, number=i["n"])
+
+    # --- Resize: shrinks top down, then grows bottom up, each layer only where it differs.
+    def _resizes(self):
+        o = self.o
+        resumes, shrinks, grows = [], [], []
+        for st in self.stacks:
+            if st["skip"] or not st["base"] or st["base"] not in self.keep:
+                continue
+            v, pv, mapper = st["vg"], st["pv"], st["mapper"]
+            if pv and any(l.get("vg_uuid") == pv["vg_uuid"] and l.get("lv_attr", "")[:1] == "p" for l in o.lvs):
+                resumes.append(("resume_pvmove", v, {"vg": v, "devs": []}))
+                self.notes.append("%s: a pvmove was interrupted; it is resumed, and the next run plans the rest" % v)
+                continue
+            if st["kind"] == "slice":
+                p_cur = (st["cur_end"] - st["start"] + 1) * st["sector"]
+                p_t = (st["target_end"] - st["start"] + 1) * st["sector"]
+            else:
+                p_cur = p_t = o.devs[st["base"]]["size"]
+            crypt = o.crypt.get(mapper) if mapper else None
+            off = crypt["offset"] if crypt else 0
+            lsec = (o.luks.get(st["base"]) or {}).get("sector") or 512
+            l_cur = crypt["size"] if crypt else None
+            if crypt and l_cur > p_cur - off:
+                self.errors.append("%s: the LUKS volume %s is larger than its device allows; check it by hand" % (v, mapper))
+                continue
+            top_cur = l_cur if crypt else p_cur
+            if pv:
+                ext = _int(o.vgs[pv["vg_uuid"]]["vg_extent_size"])
+                pe_start, n_cur, alloc = _int(pv["pe_start"]), _int(pv["pv_pe_count"]), _int(pv["pv_pe_alloc_count"])
+                if pe_start + n_cur * ext > top_cur:
+                    self.errors.append("%s: the physical volume %s is larger than its device; check it by hand" % (v, st["top"]))
+                    continue
+            part = dict(vg=v, drive=st["on"], number=st.get("number"), partuuid=st.get("partuuid"), start=st.get("start"),
+                        end=st.get("target_end"), sector=st.get("sector"), name=v,
+                        typecode="8309" if st["enc"] else "8e00",
+                        mapper=os.path.basename(mapper) if mapper else None, pv=st["top"] if pv else None,
+                        devs=[st["base"]])
+            if p_t < p_cur:
+                l_t = (p_t - off) // lsec * lsec if crypt else None
+                t = l_t if crypt else p_t
+                ops = []
+                if pv:
+                    self._in_use([pv["vg_uuid"]], "shrunk")
+                    n_t = (t - pe_start) // ext
+                    if alloc > n_t:
+                        self.errors.append("%s: its logical volumes take %s, more than a %s slice holds"
+                                           % (v, gib(alloc * ext), gib(p_t)))
+                        continue
+                    ops += self._moves(v, st["top"], n_t)
+                    if n_cur > n_t:
+                        ops.append(("resize_pv", v, dict(vg=v, pv=st["top"], direction="shrink", size=t, devs=[st["top"]])))
+                if crypt and l_cur > l_t:
+                    ops.append(("resize_luks", v, dict(vg=v, mapper=os.path.basename(mapper), direction="shrink",
+                                                       size=l_t // 512, devs=[mapper])))
+                part.update(direction="shrink", upper_bytes=off + t if crypt else (pe_start + n_t * ext if pv else 0))
+                ops.append(("resize_partition", v, part))
+                shrinks += ops
+                continue
+            ops = []
+            p_av = p_cur
+            if p_t > p_cur:
+                part.update(direction="grow", upper_bytes=0)
+                ops.append(("resize_partition", v, part))
+                p_av = p_t
+            top_av = p_av
+            if crypt:
+                l_av = (p_av - off) // lsec * lsec
+                top_av = l_av
+                if l_av - l_cur >= lsec:
+                    ops.append(("resize_luks", v, dict(vg=v, mapper=os.path.basename(mapper), direction="grow", size=None,
+                                                       devs=[mapper])))
+            if pv and (top_av - pe_start) // ext > n_cur:
+                ops.append(("resize_pv", v, dict(vg=v, pv=st["top"], direction="grow", size=None, devs=[st["top"]])))
+            grows += ops
+        for action, target, fields in resumes + shrinks + grows:
+            self._act(action, target, **fields)
+
+    def _moves(self, v, pv, n_t):
+        segs = [(_int(s["pvseg_start"]), _int(s["pvseg_size"]), s.get("lv_name") or "")
+                for s in self.o.segments if s.get("pv_name") == pv]
+        free = [[a, min(a + n, n_t)] for a, n, lv in sorted(segs) if not lv and a < n_t]
+        moves = []
+        for a, n, lv in sorted(segs):
+            if not lv or a + n <= n_t:
+                continue
+            src = max(a, n_t)
+            need = a + n - src
+            dest = []
+            while need and free:
+                lo, hi = free[0]
+                take = min(need, hi - lo)
+                dest.append("%d-%d" % (lo, lo + take - 1))
+                need -= take
+                free[0][0] += take
+                if free[0][0] >= hi:
+                    free.pop(0)
+            moves.append(("pvmove", v, dict(vg=v, pv=pv, direction="shrink", source="%d-%d" % (src, a + n - 1),
+                                            dest=dest, devs=[pv])))
+        return moves
+
+    def _act(self, action, target, **fields):
+        a = {"action": action, "target": target}
+        a.update(fields)
+        self.actions.append(a)
+
+    def _ordered(self):
+        def rank(a):
+            if a["action"] in REMOVE_ORDER:
+                return REMOVE_ORDER.index(a["action"])
+            if a["action"] in RESIZE_ORDER:
+                return len(REMOVE_ORDER)
+            return len(REMOVE_ORDER) + 1 + CREATE_ORDER.index(a["action"])
+        return sorted(self.actions, key=rank)
+
+
+def vm_disks(xml):
+    """Returns a domain XML's disks as (kind, target, source): kind volume with /dev/<pool>/<volume>, or block with its path."""
+    out = []
+    for disk in ET.fromstring(xml).iter("disk") if xml else []:
+        src, target = disk.find("source"), disk.find("target")
+        name = target.get("dev") if target is not None else None
+        if src is None:
+            continue
+        if disk.get("type") == "volume":
+            out.append(("volume", name, "/dev/%s/%s" % (src.get("pool"), src.get("volume"))))
+        elif src.get("dev"):
+            out.append(("block", name, src.get("dev")))
+    return out
+
+
+def storage_vm_probes(observed, declared):
+    """Returns the commands, as [{key, argv}], that name each VM block disk's device as lsblk does."""
+    probes = []
+    for key, c in sorted((observed or {}).get("commands", {}).items()):
+        if key.startswith("dumpxml:") and c.get("rc", 0) == 0:
+            for kind, target, src in vm_disks(c.get("stdout")):
+                if kind == "block":
+                    probes.append({"key": "vm-disk:%s:%s" % (key.split(":", 1)[1], target),
+                                   "argv": ["lsblk", "--nodeps", "--noheadings", "--paths", "--output", "NAME", src]})
+    return probes
+
+
+def storage_probes(observed, declared):
+    """Returns the follow-up commands, as [{key, argv}], that the first observation calls for."""
+    cmds = (observed or {}).get("commands", {})
+    probes = []
+    devs = {}
+
+    def walk(node):
+        devs[node["name"]] = node
+        for c in node.get("children") or []:
+            walk(c)
+
+    lsblk = cmds.get("lsblk", {})
+    if lsblk.get("rc", 0) == 0 and lsblk.get("stdout", "").strip():
+        for n in json.loads(lsblk["stdout"]).get("blockdevices", []):
+            walk(n)
+    for name, d in sorted(devs.items()):
+        base = os.path.basename(name)
+        if (d.get("type") or "").startswith("raid"):
+            probes.append({"key": "mdadm-detail:" + base, "argv": ["mdadm", "--detail", "--export", "/dev/" + base]})
+            probes.append({"key": "md-degraded:" + base, "argv": ["cat", "/sys/block/%s/md/degraded" % base]})
+        if d.get("fstype") == "crypto_LUKS":
+            probes.append({"key": "luks-dump:" + base, "argv": ["cryptsetup", "luksDump", "/dev/" + base]})
+        if d.get("type") == "crypt":
+            probes.append({"key": "crypt-status:" + base, "argv": ["cryptsetup", "status", base]})
+        if d.get("type") in ("disk", "part", "crypt") or (d.get("type") or "").startswith("raid"):
+            probes.append({"key": "wipefs:" + base, "argv": ["wipefs", "--noheadings", "--output", "TYPE", name]})
+    domains = cmds.get("domains", {})
+    if domains.get("rc", 0) == 0:
+        for vm in sorted({l.strip() for l in domains.get("stdout", "").splitlines() if l.strip()}):
+            probes.append({"key": "dumpxml:" + vm, "argv": ["virsh", "dumpxml", vm]})
+    return probes
+
+
+def systemd_escape_path(path):
+    """Returns the systemd unit name stem for a path, as `systemd-escape --path` prints it."""
+    out = []
+    for i, ch in enumerate(path.strip("/")):
+        if ch == "/":
+            out.append("-")
+        elif ch.isascii() and (ch.isalnum() or ch in ":_" or (ch == "." and i > 0)):
+            out.append(ch)
+        else:
+            out.append("\\x%02x" % ord(ch))
+    return "".join(out)
+
+
+def storage_prepare(observed, declared):
+    """Returns each LUKS volume on a declared device that the run keeps, and whether it is open."""
+    o = Observation(observed, declared)
+    if not hasattr(o, "luks"):
+        return []
+    storage = declared.get("storage") or {}
+    arrays = storage.get("arrays") or {}
+    found = []
+    for v, spec in sorted((storage.get("volume_groups") or {}).items()):
+        on = spec.get("on")
+        bases = []
+        if on in arrays:
+            uuids = {e["uuid"] for e in o.arrays if e["suffix"] == on}
+            bases = [n for n, m in o.md.items() if m["uuid"] in uuids]
+        elif on in o.drives and o.drives[on]["dev"]:
+            info = o.drives[on]
+            if spec.get("size_gib") or on == (storage.get("system") or {}).get("drive"):
+                for p in (info["table"] or {}).get("parts", []):
+                    if p["name"] == v:
+                        bases += [c for c in o.children.get(info["dev"], []) if (o.devs[c].get("partuuid") or "").lower() == p["uuid"]]
+            else:
+                bases = [info["dev"]]
+        for b in bases:
+            lk = o.luks.get(b)
+            if not lk:
+                continue
+            if spec.get("encrypted") and lk["label"] == v:
+                found.append({"vg": v, "device": b, "uuid": lk["uuid"], "label": lk["label"],
+                              "open": any(o.devs[c]["type"] == "crypt" for c in o.children.get(b, []))})
+    return found
+
+
+def storage_wiring(observed, declared):
+    """Returns what the boot wiring needs from the observation after a run, and errors if the server still differs."""
+    o = Observation(observed, declared)
+    p = Planner(o, declared)
+    result = p.plan()
+    errors = list(result["errors"])
+    if result["actions"]:
+        errors.append("after the run, the plan still has actions: %s"
+                      % ", ".join("%s %s" % (a["action"], a["target"]) for a in result["actions"]))
+    w = {"errors": errors, "crypttab": [], "units": [], "mdadm": [], "luks": [], "arrays": False,
+         "root_luks_uuid": None, "root_luks_device": None}
+    if errors:
+        return w
+    for st in p.stacks:
+        v = st["vg"]
+        if st["kind"] == "array":
+            md = o.md[st["base"]]
+            w["arrays"] = True
+            w["mdadm"].append("ARRAY /dev/md/%s metadata=1.2 UUID=%s name=%s" % (st["on"], md["uuid"], md["name"]))
+        if st["enc"]:
+            u = o.luks[st["base"]]["uuid"]
+            w["luks"].append({"vg": v, "device": st["base"], "uuid": u})
+            w["crypttab"].append("luks-%s UUID=%s /etc/luks/%s.key luks,nofail,x-systemd.device-timeout=10s" % (u, u, v))
+            w["units"].append("systemd-cryptsetup@%s.service" % systemd_escape_path("luks-" + u))
+        elif st["kind"] == "slice":
+            w["units"].append(systemd_escape_path("/dev/disk/by-partuuid/" + st["partuuid"]) + ".device")
+        elif st["kind"] == "array":
+            w["units"].append(systemd_escape_path("/dev/disk/by-id/md-uuid-" + o.md[st["base"]]["uuid"]) + ".device")
+        else:
+            w["units"].append(systemd_escape_path("/dev/disk/by-id/" + st["on"]) + ".device")
+    if p.root_luks:
+        w["root_luks_device"] = p.root_luks
+        w["root_luks_uuid"] = o.luks[p.root_luks]["uuid"]
+    return w
+
+
+def storage_collect(results, observed=None):
+    """Returns an observation from registered command results, each item carrying its key; adds to observed if given."""
+    commands = dict((observed or {}).get("commands", {}))
+    for r in results:
+        commands[r["item"]["key"]] = {"rc": r.get("rc", 0), "stdout": r.get("stdout", "")}
+    return {"commands": commands}
+
+
+def storage_drive_commands(drives):
+    """Returns the per-drive observation commands, as [{key, argv}], for by-id names."""
+    out = []
+    for d in drives:
+        out.append({"key": "resolve:" + d, "argv": ["readlink", "-e", "/dev/disk/by-id/" + d]})
+        out.append({"key": "sfdisk:" + d, "argv": ["sfdisk", "--json", "/dev/disk/by-id/" + d]})
+        out.append({"key": "md-member:" + d, "argv": ["mdadm", "--examine", "--export", "/dev/disk/by-id/" + d]})
+    return out
+
+
+def storage_describe(action):
+    """Returns one line saying what an action does, for the shown plan."""
+    a = action
+    extra = {
+        "wipe_drive": lambda: "holds %s" % (", ".join(a.get("holds") or []) or "nothing"),
+        "create_partition": lambda: "partition %s on %s, sectors %s-%s%s" % (a["number"], a["drive"], a["start"], a["end"],
+                                                                             ", new GPT" if a.get("new_table") else ""),
+        "resize_partition": lambda: "%s to sector %s" % (a["direction"], a["end"]),
+        "resize_luks": lambda: "%s to %s" % (a["direction"], "%s sectors" % a["size"] if a.get("size") else "fill"),
+        "resize_pv": lambda: "%s to %s" % (a["direction"], "%s bytes" % a["size"] if a.get("size") else "fill"),
+        "pvmove": lambda: "extents %s to %s" % (a["source"], ", ".join(a["dest"])),
+        "format_luks": lambda: "on %s%s" % (a["device"], "; replaces " + ", ".join(a["replaces"]) if a.get("replaces") else ""),
+        "create_vg": lambda: "on %s%s" % (a.get("device") or "the LUKS volume on " + a["base"],
+                                          "; replaces " + ", ".join(a["replaces"]) if a.get("replaces") else ""),
+    }.get(a["action"])
+    return "%s %s%s" % (a["action"], a["target"], " (%s)" % extra() if extra else "")
+
+
+def storage_dump_safe(observed):
+    """Returns the observation with each luksDump cut to its UUID, label and data segment, for a fixture."""
+    keep = re.compile(r"\s*(LUKS header information|Version:|UUID:|Label:|Data segments:|\d+: crypt|offset:|length:|"
+                      r"cipher:|sector:)")
+    out = {"commands": {}}
+    for key, c in (observed or {}).get("commands", {}).items():
+        if key.startswith("luks-dump:"):
+            head = (c.get("stdout") or "").split("\nKeyslots:", 1)[0]
+            c = dict(c, stdout="".join(l + "\n" for l in head.splitlines() if keep.match(l)))
+        out["commands"][key] = c
+    return out
+
+
+def storage_preflight(tree, ident, protected, below=(), mounts=True):
+    """Returns why a device can't be destroyed, from lsblk's tree (--list) and own row (--nodeps) for its path."""
+    rows = json.loads(tree).get("blockdevices") or []
+    me = (json.loads(ident).get("blockdevices") or [{}])[0]
+    first = rows[0] if rows else {}
+    if not me.get("maj:min") or first.get("maj:min") != me.get("maj:min"):
+        return ["lsblk lists %s (%s) first, not %s (%s)" % (first.get("name"), first.get("maj:min"), me.get("name"),
+                                                              me.get("maj:min"))]
+    problems = []
+    for i, r in enumerate(rows):
+        if r["name"] in protected:
+            problems.append("%s is protected" % r["name"])
+        on = [m for m in r.get("mountpoints") or [] if m]
+        if mounts and on:
+            problems.append("%s is mounted at %s" % (r["name"], ", ".join(on)))
+        if i and r.get("type") not in below:
+            problems.append("%s (%s) is open on it" % (r["name"], r.get("type")))
+    return problems
+
+
+def storage_plan(observed, declared):
+    """Returns {errors, actions, notes} for a host."""
+    return Planner(Observation(observed, declared), declared).plan()
+
+
+class FilterModule:
+    """The storage role's filters."""
+
+    def filters(self):
+        return {"storage_plan": storage_plan, "storage_probes": storage_probes, "storage_prepare": storage_prepare,
+                "storage_wiring": storage_wiring, "storage_collect": storage_collect,
+                "storage_drive_commands": storage_drive_commands, "storage_describe": storage_describe,
+                "storage_preflight": storage_preflight, "storage_vm_probes": storage_vm_probes, "storage_dump_safe": storage_dump_safe}
+
+
+def main(argv):
+    if argv[1:] == ["--keys"]:
+        print("\n".join(KEYS))
+        return 0
+    if argv[1:2] == ["--collect"] and len(argv) == 3:
+        with open(argv[2]) as f:
+            print(json.dumps(storage_collect(json.load(f)), indent=1))
+        return 0
+    if argv[1:2] == ["--dump-safe"] and len(argv) == 3:
+        with open(argv[2]) as f:
+            print(json.dumps(storage_dump_safe(json.load(f)), indent=1))
+        return 0
+    if argv[1:2] == ["--preflight"] and len(argv) == 3:
+        with open(argv[2]) as f:
+            a = json.load(f)
+        print(json.dumps(storage_preflight(a["tree"], a["ident"], a["protected"], a["below"], a["mounts"])))
+        return 0
+    if argv[1:2] == ["--guard"] and len(argv) == 5:
+        with open(argv[2]) as f, open(argv[3]) as g, open(argv[4]) as h:
+            observed, declared, plan = json.load(f), json.load(g), json.load(h)
+        p = Planner(Observation(observed, declared), declared)
+        if not p.errors:
+            p._declaration()
+            p._protect()
+        if not p.errors:
+            p.guard(plan.get("actions", []))
+        print(json.dumps({"errors": p.errors}, indent=1))
+        return 0
+    fn = storage_plan
+    modes = {"--probes": storage_probes, "--vm-probes": storage_vm_probes, "--prepare": storage_prepare,
+             "--wiring": storage_wiring}
+    if argv[1:2] and argv[1] in modes:
+        fn = modes[argv[1]]
+        argv = argv[1:]
+    if len(argv) != 3:
+        print("usage: storage_plan.py [--probes|--vm-probes|--prepare|--wiring] observed.json declared.json | --guard observed.json "
+              "declared.json plan.json | --preflight args.json | --dump-safe observed.json | --collect results.json | --keys", file=sys.stderr)
+        return 2
+    with open(argv[1]) as f:
+        observed = json.load(f)
+    with open(argv[2]) as f:
+        declared = json.load(f)
+    print(json.dumps(fn(observed, declared), indent=1))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

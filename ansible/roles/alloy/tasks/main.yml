@@ -1,0 +1,65 @@
+---
+- name: Refuse a host without the ingest address or password
+  ansible.builtin.assert:
+    that:
+      - alloy_ingest_url_unencrypted is defined
+      - alloy_ingest_password is defined
+    fail_msg: >-
+      alloy_ingest_url_unencrypted or alloy_ingest_password isn't set: an admin adds both to
+      ansible/inventory/group_vars/hosts.sops.yaml.
+    quiet: true
+
+# The repo excludes alloy, so update.yml never moves it; only alloy_version does.
+- name: Add Grafana's RPM repository
+  ansible.builtin.yum_repository:
+    name: grafana
+    description: Grafana
+    baseurl: https://rpm.grafana.com
+    gpgcheck: true
+    repo_gpgcheck: true
+    gpgkey: https://rpm.grafana.com/gpg.key
+    exclude: alloy
+
+- name: Install Alloy
+  ansible.builtin.dnf:
+    name: "alloy-{{ alloy_version }}"
+    state: present
+    disable_excludes: grafana
+    allow_downgrade: true
+
+- name: Let the alloy group read the audit log
+  ansible.builtin.lineinfile:
+    path: /etc/audit/auditd.conf
+    regexp: '^log_group\s*='
+    line: log_group = alloy
+  notify: Restart auditd
+
+- name: Let the alloy group into the audit log's directory
+  ansible.builtin.file:
+    path: /var/log/audit
+    group: alloy
+    mode: "0750"
+
+- name: Give Alloy the ingest password
+  ansible.builtin.lineinfile:
+    path: /etc/sysconfig/alloy
+    regexp: "^ALLOY_INGEST_PASSWORD="
+    line: "ALLOY_INGEST_PASSWORD={{ alloy_ingest_password }}"
+    mode: "0600"
+  no_log: true
+  notify: Restart alloy
+
+- name: Write Alloy's config
+  ansible.builtin.template:
+    src: config.alloy.j2
+    dest: /etc/alloy/config.alloy
+    owner: root
+    group: alloy
+    mode: "0640"
+  notify: Reload alloy
+
+- name: Run Alloy
+  ansible.builtin.systemd_service:
+    name: alloy
+    enabled: true
+    state: started

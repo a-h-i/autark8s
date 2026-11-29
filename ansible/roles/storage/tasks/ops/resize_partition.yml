@@ -1,0 +1,64 @@
+---
+- name: "Read the partition to resize: {{ storage_action.vg }}"
+  ansible.builtin.command: sgdisk --info={{ storage_action.number }} /dev/disk/by-id/{{ storage_action.drive }}
+  register: storage_resize_info
+  changed_when: false
+
+- name: Refuse to resize a partition other than the planned one
+  ansible.builtin.assert:
+    that: storage_resize_info.stdout is search('Partition unique GUID:\s+' ~ storage_action.partuuid, ignorecase=true)
+    fail_msg: Partition {{ storage_action.number }} of {{ storage_action.drive }} isn't {{ storage_action.partuuid }} any more.
+    quiet: true
+
+- name: "Check the partition before resizing it: {{ storage_action.vg }}"
+  ansible.builtin.include_tasks: preflight.yml
+  vars:
+    storage_pf_device: /dev/disk/by-partuuid/{{ storage_action.partuuid }}
+    storage_pf_below: [crypt, lvm]
+    storage_pf_mounts: false
+
+- name: Read the LUKS volume above the partition of {{ storage_action.vg }}
+  ansible.builtin.command: cryptsetup status {{ storage_action.mapper }}
+  register: storage_resize_crypt
+  changed_when: false
+  when: storage_action.direction == 'shrink' and storage_action.mapper is truthy
+
+- name: Read the physical volume above the partition of {{ storage_action.vg }}
+  ansible.builtin.command: pvs --noheadings --units b --nosuffix -o pe_start,pv_size {{ storage_action.pv }}
+  register: storage_resize_pv
+  changed_when: false
+  when: storage_action.direction == 'shrink' and storage_action.mapper is not truthy and storage_action.pv is truthy
+
+- name: Refuse to shrink the partition under the layer above it
+  ansible.builtin.assert:
+    that: storage_resize_upper | int <= storage_resize_bytes | int
+    fail_msg: >-
+      The layer above {{ storage_action.vg }}'s partition ends at byte {{ storage_resize_upper }}, beyond the planned
+      new end at byte {{ storage_resize_bytes }}. Nothing was changed on the partition.
+    quiet: true
+  vars:
+    storage_resize_bytes: "{{ (storage_action.end - storage_action.start + 1) * storage_action.sector }}"
+    storage_resize_upper: >-
+      {%- if storage_action.mapper -%}
+      {{ ((storage_resize_crypt.stdout | regex_search('offset:\s+(\d+)', '\1') | first | int)
+          + (storage_resize_crypt.stdout | regex_search('(?m)^\s*size:\s+(\d+)', '\1') | first | int)) * 512 }}
+      {%- elif storage_action.pv -%}
+      {{ storage_resize_pv.stdout.split() | map('int') | sum }}
+      {%- else -%}0{%- endif -%}
+  when: storage_action.direction == 'shrink'
+
+- name: "Rewrite the partition with its new end, in one call: {{ storage_action.vg }}"
+  ansible.builtin.command:
+    argv:
+      - sgdisk
+      - --delete={{ storage_action.number }}
+      - --new={{ storage_action.number }}:{{ storage_action.start }}:{{ storage_action.end }}
+      - --typecode={{ storage_action.number }}:{{ storage_action.typecode }}
+      - --change-name={{ storage_action.number }}:{{ storage_action.name }}
+      - --partition-guid={{ storage_action.number }}:{{ storage_action.partuuid }}
+      - /dev/disk/by-id/{{ storage_action.drive }}
+  changed_when: true
+
+- name: Tell the kernel about the partition's new size
+  ansible.builtin.command: partx --update --nr {{ storage_action.number }} /dev/disk/by-id/{{ storage_action.drive }}
+  changed_when: true

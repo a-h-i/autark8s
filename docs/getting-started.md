@@ -14,6 +14,8 @@ mise run test
 
 The scripts need bash 5 or later.
 
+Before the first Ansible run on a machine, `mise run ansible-deps` installs the collections the playbooks use. [ansible/README.md](../ansible/README.md) says how a playbook is run.
+
 ## 2. Replace the example keys
 
 The repo ships with example keys so that its checks and examples work. They are nothing-up-my-sleeve values: each public key is the hash of a published phrase, so no private key was ever made for it and nobody can use it. `scripts/example-keys` prints them, and [design/secrets.md](../design/secrets.md) explains how they are derived.
@@ -33,6 +35,22 @@ That makes them safe to leave by accident, and useless to keep: you can't decryp
 
 3. **`ansible/files/admins.pub`:** replace the example line with your SSH public key, one line per admin.
 
+4. **The example secrets:** the encrypted files in the repo are encrypted to the example key, so nobody can read them, and Ansible stops at the first one. Delete them:
+
+   ```
+   git rm -q ansible/inventory/host_vars/*.sops.yaml ansible/inventory/group_vars/hosts.sops.yaml accounts/hetzner-robot.sops.yaml
+   ```
+
+5. **Each server's disk passphrase:** `scripts/host-luks-init` gives every server in `topology/hosts/` that has none a random `luks_passphrase`, in `ansible/inventory/host_vars/<server>.sops.yaml`. It never replaces one, so run it again whenever you add a server.
+
+6. **Your Hetzner Robot user,** if you rent servers there. `scripts/robot` reads the webservice user from `accounts/hetzner-robot.sops.yaml`:
+
+   ```
+   mkdir -p accounts
+   printf 'username: <the webservice user>\npassword: <its password>\n' > accounts/hetzner-robot.sops.yaml
+   sops encrypt --in-place accounts/hetzner-robot.sops.yaml
+   ```
+
 The cluster keys under `x-cluster-keys` are examples too: each cluster needs a key of its own.
 
 ## 3. Describe your servers and clusters
@@ -41,6 +59,23 @@ The files under `topology/` are examples: two made-up servers, one vSwitch, and 
 
 `tofu/modules/topology/tests/real.tftest.hcl` plans each cluster in `topology/` and asserts a few of its values, such as its hosts and its bridge. Rewrite its runs for your clusters in the same change.
 
-## 4. Find a server
+## 4. Say where the servers send their telemetry
+
+Every server runs Alloy, which sends its metrics and logs to the observability cluster's ingest. Ansible reads the address and the password from `ansible/inventory/group_vars/hosts.sops.yaml`:
+
+```
+mkdir -p ansible/inventory/group_vars
+cat > ansible/inventory/group_vars/hosts.sops.yaml <<'VARS'
+alloy_ingest_url_unencrypted: https://observability.infra.example.com
+alloy_ingest_password: <the password>
+VARS
+sops encrypt --in-place ansible/inventory/group_vars/hosts.sops.yaml
+```
+
+- **`alloy_ingest_url_unencrypted`** is the name your observability cluster's ingest answers on: pick it under a domain you control. SOPS leaves a key that ends in `_unencrypted` readable, so the address shows in a diff.
+- **`alloy_ingest_password`** is the one password all servers share, which the ingest expects for the user `hosts`.
+- Change the file later with `sops edit`, never in an editor: the file's integrity check covers the readable value too, and a hand edit makes the file unreadable.
+
+## 5. Find a server
 
 If you rent servers at Hetzner, [`scripts/hetzner-auction-watch`](hetzner-auction-watch.md) alerts when the Server Auction lists one that is good value by your own measure.

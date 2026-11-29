@@ -1,0 +1,25 @@
+---
+- name: Refuse to remove the root's volume group
+  ansible.builtin.assert:
+    that: storage_action.vg_uuid != storage_plan_result.root_vg_uuid
+    fail_msg: "{{ storage_action.vg }} is the root's volume group. Nothing was removed."
+    quiet: true
+
+- name: Deactivate the volume group {{ storage_action.vg }}
+  ansible.builtin.command: vgchange --activate n --select vg_uuid={{ storage_action.vg_uuid }}
+  changed_when: true
+
+- name: Remove the volume group {{ storage_action.vg }}
+  ansible.builtin.command: vgremove --force --select vg_uuid={{ storage_action.vg_uuid }}
+  changed_when: true
+
+- name: "Check each physical volume before removing it: {{ storage_action.vg }}"
+  ansible.builtin.include_tasks: preflight.yml
+  vars:
+    storage_pf_device: "{{ item }}"
+  loop: "{{ storage_action.pvs }}"
+
+- name: Remove the physical volumes of {{ storage_action.vg }}
+  ansible.builtin.command: pvremove --force --force --yes {{ item }}
+  loop: "{{ storage_action.pvs }}"
+  changed_when: true

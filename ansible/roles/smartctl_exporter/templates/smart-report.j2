@@ -1,0 +1,14 @@
+#!/bin/sh
+# {{ ansible_managed }}
+# Usage: smart-report
+# Prints each drive's SMART data, its self-test log included, as one line of JSON, for the journal.
+set -eu
+failed=0
+for dev in $(/usr/sbin/smartctl --scan | cut -d' ' -f1); do
+  # The scan also lists a volume group named like an IDE drive (/dev/hdd), which is a folder.
+  [ -b "$dev" ] || [ -c "$dev" ] || continue
+  # smartctl's exit status is a bit mask of what the drive reports; a drive that answers prints JSON.
+  out=$(/usr/sbin/smartctl --json=c -a "$dev") || true
+  if [ -n "$out" ]; then echo "$out"; else echo "$dev: smartctl printed nothing" >&2; failed=1; fi
+done
+exit "$failed"

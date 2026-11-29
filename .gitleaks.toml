@@ -1,5 +1,14 @@
-# gitleaks config for scripts/check: the default rules.
+# gitleaks config for scripts/check: the default rules, plus paths that are
+# safe to skip.
 title = "autark8s"
 
 [extend]
 useDefault = true
+
+[[allowlists]]
+description = "Ansible collections installed by `mise run ansible-deps`, which git ignores."
+paths = ['''(^|/)ansible/collections/''']
+
+[[allowlists]]
+description = "SOPS files. The sops-encrypted check guarantees their values are encrypted."
+paths = ['''\.sops\.ya?ml$''']

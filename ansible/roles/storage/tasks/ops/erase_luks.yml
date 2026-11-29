@@ -1,0 +1,36 @@
+---
+- name: Read the LUKS header on {{ storage_action.device }}
+  ansible.builtin.command: cryptsetup luksDump {{ storage_action.device }}
+  register: storage_erase_dump
+  changed_when: false
+
+- name: Refuse to erase a LUKS volume other than the planned one
+  ansible.builtin.assert:
+    that: storage_erase_dump.stdout is search('(?m)^UUID:\s+' ~ storage_action.uuid ~ '$')
+    fail_msg: "{{ storage_action.device }} doesn't hold the planned LUKS volume {{ storage_action.uuid }} any more."
+    quiet: true
+
+- name: "Check before erasing it: {{ storage_action.device }}"
+  ansible.builtin.include_tasks: preflight.yml
+  vars:
+    storage_pf_device: "{{ storage_action.device }}"
+
+- name: Destroy the keyslots on {{ storage_action.device }}
+  ansible.builtin.command: cryptsetup erase --batch-mode {{ storage_action.device }}
+  when: storage_erase_dump.stdout is search('(?m)^Keyslots:\n\s+\d+:|Key Slot \d+:\s+ENABLED')
+  changed_when: true
+
+- name: Wipe the signatures on {{ storage_action.device }}
+  ansible.builtin.command: wipefs --all --force {{ storage_action.device }}
+  changed_when: true
+
+- name: Scrub {{ storage_action.device }}
+  ansible.builtin.include_tasks: scrub.yml
+  vars:
+    storage_scrub_device: "{{ storage_action.device }}"
+
+- name: Delete the erased volume's keyfile
+  ansible.builtin.file:
+    path: /etc/luks/{{ storage_action.keyfile }}.key
+    state: absent
+  when: storage_action.keyfile is truthy

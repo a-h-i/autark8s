@@ -1,0 +1,28 @@
+{
+ "storage": {
+  "system": {
+   "drive": "nvme-EXAMPLE_NVME_1TB_S0000001",
+   "boot_gib": 1,
+   "root_gib": 40,
+   "encrypted": true,
+   "fs": "xfs"
+  },
+  "volume_groups": {
+   "vms": {
+    "on": "nvme-EXAMPLE_NVME_1TB_S0000001",
+    "size_gib": 912,
+    "encrypted": true
+   },
+   "data": {
+    "on": "nvme-EXAMPLE_NVME_1TB_S0000002",
+    "encrypted": true
+   }
+  }
+ },
+ "hardware_drives": [
+  "nvme-EXAMPLE_NVME_1TB_S0000001",
+  "nvme-EXAMPLE_NVME_1TB_S0000002"
+ ],
+ "has_passphrase": true,
+ "check_mode": false
+}

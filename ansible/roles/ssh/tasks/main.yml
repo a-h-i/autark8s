@@ -1,0 +1,17 @@
+---
+- name: Allow root by key only, and no passwords
+  ansible.builtin.copy:
+    dest: /etc/ssh/sshd_config.d/10-autark8s.conf
+    content: |
+      PermitRootLogin prohibit-password
+      PasswordAuthentication no
+    owner: root
+    group: root
+    mode: "0600"
+  notify: Restart sshd
+
+- name: Authorise exactly the admins' keys for root
+  ansible.posix.authorized_key:
+    user: root
+    key: "{{ lookup('ansible.builtin.file', playbook_dir + '/../files/admins.pub') }}"
+    exclusive: true

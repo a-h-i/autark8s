@@ -1,0 +1,16 @@
+---
+- name: Read the libvirt pool {{ storage_action.vg }}
+  ansible.builtin.command: virsh pool-info {{ storage_action.vg }}
+  register: storage_pool
+  changed_when: false
+  failed_when: false
+
+- name: Stop the libvirt pool {{ storage_action.vg }}
+  ansible.builtin.command: virsh pool-destroy {{ storage_action.vg }}
+  when: storage_pool.rc == 0 and storage_pool.stdout is search('State:\s+running')
+  changed_when: true
+
+- name: "Undefine the libvirt pool the host file no longer has: {{ storage_action.vg }}"
+  ansible.builtin.command: virsh pool-undefine {{ storage_action.vg }}
+  when: storage_pool.rc == 0 and storage_action.undefine
+  changed_when: true

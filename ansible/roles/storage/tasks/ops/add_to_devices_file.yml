@@ -1,0 +1,4 @@
+---
+- name: "Add the physical volume to LVM's devices file: {{ storage_action.device }}"
+  ansible.builtin.command: lvmdevices --adddev {{ storage_action.device }}
+  changed_when: true

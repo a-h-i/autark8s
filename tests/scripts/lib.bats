@@ -7,10 +7,38 @@
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
-  # A fixture repo: a copy of lib.sh under scripts/.
+  # A fixture repo: a copy of lib.sh under scripts/, and a topology: cluster v
+  # on hosts h1 and h2 and on the vSwitch sw (VLAN 4001), and solo on h1 only.
   fx=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/repo
-  mkdir -p "$fx/scripts"
+  mkdir -p "$fx/scripts" "$fx/topology/clusters" "$fx/topology/vswitches"
   cp "$repo/scripts/lib.sh" "$fx/scripts/lib.sh"
+  printf 'name: t\nnetwork:\n  gateway: 192.0.2.10\n' > "$fx/topology/clusters/t.yaml"
+  cat > "$fx/topology/clusters/v.yaml" <<'EOF'
+name: v
+id: 5
+hosts: [h1, h2]
+node_pools:
+  cp:
+    role: controlplane
+    nodes:
+      v-cp-2: { host: h1, ip_last_octet: 11 }
+      v-cp-1: { host: h2, ip_last_octet: 10 }
+  workers:
+    role: worker
+    nodes:
+      v-w-1: { host: h1, ip_last_octet: 21 }
+EOF
+  cat > "$fx/topology/clusters/solo.yaml" <<'EOF'
+name: solo
+id: 6
+hosts: [h1]
+node_pools:
+  cp:
+    role: controlplane
+    nodes:
+      solo-cp-1: { host: h1, ip_last_octet: 10 }
+EOF
+  printf 'name: sw\nvlan: 4001\nclusters:\n  v: { addresses: [] }\n' > "$fx/topology/vswitches/sw.yaml"
   source "$fx/scripts/lib.sh"
 }
 
@@ -37,4 +65,127 @@ setup() {
   run die "something broke"
   [ "$status" -eq 1 ]
   [ "$output" = "something broke" ]
+}
+
+@test "topo evaluates a yq expression against the cluster's topology file" {
+  run topo t '.network.gateway'
+  [ "$status" -eq 0 ]
+  [ "$output" = "192.0.2.10" ]
+}
+
+@test "topo fails for a cluster with no topology file" {
+  run topo nosuch '.name'
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"topology/clusters/nosuch.yaml"* ]]
+}
+
+@test "topo fails when the expression matches nothing" {
+  run topo t '.no.such.key'
+  [ "$status" -ne 0 ]
+}
+
+@test "node_cidr is 10.32.<id>.0/24" {
+  run node_cidr v
+  [ "$status" -eq 0 ]
+  [ "$output" = 10.32.5.0/24 ]
+}
+
+@test "node_ip is 10.32.<id>.<ip_last_octet>" {
+  run node_ip v v-w-1
+  [ "$status" -eq 0 ]
+  [ "$output" = 10.32.5.21 ]
+}
+
+@test "node_ip fails for a node the cluster doesn't have, naming it" {
+  run node_ip v nosuch
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no node nosuch in cluster v"* ]]
+}
+
+@test "first_controlplane_ip is the address of the first control plane by name" {
+  run first_controlplane_ip v
+  [ "$status" -eq 0 ]
+  [ "$output" = 10.32.5.10 ]
+}
+
+@test "first_controlplane_out_ip is the way-out address of the first control plane by name" {
+  run first_controlplane_out_ip v
+  [ "$status" -eq 0 ]
+  [ "$output" = 10.33.5.10 ]
+}
+
+@test "cluster_vlan is the VLAN of the cluster's vSwitch, and empty in none" {
+  run cluster_vlan v
+  [ "$status" -eq 0 ]
+  [ "$output" = 4001 ]
+  run cluster_vlan solo
+  [ "$status" -eq 0 ]
+  [ "$output" = "" ]
+}
+
+@test "cluster_bridge is br-vlan<vlan> on a vSwitch, and br-local-<id> in none" {
+  run cluster_bridge v
+  [ "$status" -eq 0 ]
+  [ "$output" = br-vlan4001 ]
+  run cluster_bridge solo
+  [ "$status" -eq 0 ]
+  [ "$output" = br-local-6 ]
+}
+
+@test "node_mtu is 1400" {
+  run node_mtu
+  [ "$status" -eq 0 ]
+  [ "$output" = 1400 ]
+}
+
+@test "cluster_vlan and cluster_bridge fail for a cluster in two vSwitch files, naming both" {
+  printf 'name: sw2\nvlan: 4002\nclusters:\n  v: { addresses: [] }\n' > "$fx/topology/vswitches/sw2.yaml"
+  run cluster_vlan v
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"cluster v is in more than one vSwitch file: "* ]]
+  [[ "$output" == *" sw.yaml"* && "$output" == *" sw2.yaml"* ]]
+  run cluster_bridge v
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"cluster v is in more than one vSwitch file"* ]]
+}
+
+@test "cluster_vlan fails when the cluster's vSwitch has no vlan, naming both" {
+  yq -i 'del(.vlan)' "$fx/topology/vswitches/sw.yaml"
+  run cluster_vlan v
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"cluster v is on vSwitch sw, which has no vlan"* ]]
+}
+
+@test "cluster_vlan and cluster_bridge fail when another vSwitch file has the same vlan, naming it" {
+  printf 'name: other\nvlan: 4001\nclusters: {}\n' > "$fx/topology/vswitches/other.yaml"
+  run cluster_vlan v
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"more than one vSwitch file has the vlan 4001"* ]]
+  run cluster_bridge v
+  [ "$status" -eq 1 ]
+}
+
+@test "cluster_addresses prints the cluster's blocks as JSON lines, in file order, not another cluster's, and nothing in no vSwitch" {
+  printf 'name: sw\nvlan: 4001\nclusters:\n  v: { addresses: [{ ip: "198.51.100.2", prefix: 32 }, { ip: "198.51.100.4", prefix: 31 }] }\n  w: { addresses: [{ ip: "198.51.100.6", prefix: 32 }] }\n' > "$fx/topology/vswitches/sw.yaml"
+  run cluster_addresses v
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = '{"ip":"198.51.100.2","prefix":32}' ]
+  [ "${lines[1]}" = '{"ip":"198.51.100.4","prefix":31}' ]
+  [ "${#lines[@]}" -eq 2 ]
+  run cluster_addresses solo
+  [ "$status" -eq 0 ]
+  [ "$output" = "" ]
+}
+
+@test "cluster_addresses prints nothing for a cluster on a vSwitch with no blocks" {
+  run cluster_addresses v
+  [ "$status" -eq 0 ]
+  [ "$output" = "" ]
+}
+
+@test "cluster_addresses fails for a cluster in two vSwitch files, naming both" {
+  printf 'name: sw2\nvlan: 4002\nclusters:\n  v: { addresses: [] }\n' > "$fx/topology/vswitches/sw2.yaml"
+  run cluster_addresses v
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"cluster v is in more than one vSwitch file: "* ]]
 }

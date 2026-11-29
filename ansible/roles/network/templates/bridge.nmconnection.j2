@@ -1,0 +1,19 @@
+# Managed by Ansible (the network role).
+[connection]
+id=autark8s-{{ item.name }}
+uuid={{ ('autark8s-' + item.name) | to_uuid }}
+type=bridge
+interface-name={{ item.name }}
+
+[ethernet]
+cloned-mac-address=stable
+mtu={{ item.mtu }}
+
+[bridge]
+stp=false
+
+[ipv4]
+method=disabled
+
+[ipv6]
+method=disabled

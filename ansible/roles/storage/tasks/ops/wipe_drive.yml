@@ -1,0 +1,36 @@
+---
+- name: "Check the drive before wiping it: {{ storage_action.drive }}"
+  ansible.builtin.include_tasks: preflight.yml
+  vars:
+    storage_pf_device: "{{ storage_action.device }}"
+    storage_pf_below: [part]
+
+- name: Wipe the signatures on each partition of {{ storage_action.drive }}
+  ansible.builtin.command: wipefs --all --force {{ item }}
+  loop: "{{ storage_action.partition_paths }}"
+  changed_when: true
+
+- name: Scrub each partition of {{ storage_action.drive }}
+  ansible.builtin.include_tasks: scrub.yml
+  vars:
+    storage_scrub_device: "{{ item }}"
+  loop: "{{ storage_action.partition_paths }}"
+
+- name: Wipe the signatures on {{ storage_action.drive }}
+  ansible.builtin.command: wipefs --all --force {{ storage_action.device }}
+  changed_when: true
+
+- name: Zap the partition tables of {{ storage_action.drive }}
+  ansible.builtin.command: sgdisk --zap-all {{ storage_action.device }}
+  changed_when: true
+
+- name: "Tell the kernel the partitions are gone: {{ storage_action.drive }}"
+  ansible.builtin.command: partx --delete {{ storage_action.device }}
+  register: storage_partx
+  changed_when: storage_partx.rc == 0
+  failed_when: false
+
+- name: Scrub {{ storage_action.drive }}
+  ansible.builtin.include_tasks: scrub.yml
+  vars:
+    storage_scrub_device: "{{ storage_action.device }}"

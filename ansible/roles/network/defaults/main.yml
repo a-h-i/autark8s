@@ -1,0 +1,5 @@
+---
+# Where NetworkManager reads the role's keyfiles.
+network_connections_dir: /etc/NetworkManager/system-connections
+# Where the probe looks for each interface's device link, which only physical NICs have.
+network_sysfs_dir: /sys/class/net

@@ -1,0 +1,17 @@
+alloy_ingest_url_unencrypted: https://observability.infra.example.com
+alloy_ingest_password: ENC[AES256_GCM,data:eHTfBZ8Y7mJ3Iyha/p8q1MjAueFNAG8JnDXNBM7EpufW8WBfKNb8TA==,iv:oA5LXWBD2yBZoauRr+Q6vfE+tcJhQW6SKwJiTpp0eLA=,tag:fWrzZJmZnhtZacnLvL+2dQ==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBhYkc5VjhNeWx4RDg3K3Ns
+            U0JBMWpxc29KQ3JLTHVmK25oak84eDJMaEZZCmd3SE9tVDFGamFScmJPbmtmSEYv
+            czQwNlBnbHdHV3g4OE9RUXJqU215aEkKLS0tIGl2Wkx3bTA5c1lqL04yc2VkSUVN
+            Ukx5cnc1WDFYZ1RMa05IVmtoUldSSk0KRUE9daSLHMNQm5Fk40koe5qMyFrdLlli
+            zHFKd28YR9PkRpRbKiRu9O1UAPMGlfNWMBFE8ykFHmplcOCtAiM8EA==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1gwwt4a2sqe8hk5ussehhypcphm4urgl7gzreqxxr76jskc2wmanqgzfgvd
+    lastmodified: "2026-11-29T21:15:52Z"
+    mac: ENC[AES256_GCM,data:ImmfMlYipbP9P8xsgQ8yS7DEZkA4+g5yqh6b5Y539vAgvBs4GFttTjyGzYgVidpDp1KOel1Gkj23rpmuw156qxhFmsYBIoDjo3MZdTwILJ6Lpm0blSOPXVQu4e8ucPgkmy9/Q2oDd6xGcsSbIcPIa+SCpyf38HrpLO7RkTtvmV8=,iv:iABvv+Ooiywr3hlrtWbW7sn3tDekGDnHP84UV5sKxy8=,tag:fiWl6n/D9mkHqEMnL+hWCg==,type:str]
+    unencrypted_suffix: _unencrypted
+    version: 3.13.3

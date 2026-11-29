@@ -1,0 +1,199 @@
+// {{ ansible_managed }}
+// Host, systemd unit, cgroup, libvirt, drive health and Alloy's own metrics, the journal and the SELinux audit log, pushed to the
+// observability cluster's ingest in the tenant `hosts`.
+
+logging {
+  level  = "info"
+  format = "logfmt"
+}
+
+prometheus.exporter.unix "host" {
+  enable_collectors = ["systemd"]
+  systemd {
+    enable_restarts = true
+    start_time      = true
+    task_metrics    = true
+  }
+}
+
+prometheus.scrape "host" {
+  // Goes with timeInterval on Grafana's Mimir data source: change both together.
+  scrape_interval = "60s"
+  targets    = prometheus.exporter.unix.host.targets
+  forward_to = [prometheus.relabel.host.receiver]
+}
+
+// The exporter's targets carry their own job, which a scrape's job_name can't replace.
+prometheus.relabel "host" {
+  rule {
+    target_label = "job"
+    replacement  = "node-exporter"
+  }
+  forward_to = [prometheus.remote_write.default.receiver]
+}
+
+// Alloy's own health: its config, its components, and what its log and metric writers sent, retried and dropped.
+prometheus.exporter.self "alloy" { }
+
+prometheus.scrape "alloy" {
+  // Goes with timeInterval on Grafana's Mimir data source: change both together.
+  scrape_interval = "60s"
+  targets    = prometheus.exporter.self.alloy.targets
+  forward_to = [prometheus.relabel.alloy.receiver]
+}
+
+prometheus.relabel "alloy" {
+  rule {
+    source_labels = ["__name__"]
+    regex         = "alloy_(build_info|config_last_load_successful|component_controller_running_components|resources_process_(resident_memory_bytes|cpu_seconds_total))|loki_write_(sent|dropped)_entries_total|loki_write_batch_retries_total|prometheus_remote_storage_(samples_(total|failed_total|retried_total|pending)|queue_highest_sent_timestamp_seconds|highest_timestamp_in_seconds)"
+    action        = "keep"
+  }
+  rule {
+    target_label = "job"
+    replacement  = "alloy"
+  }
+  // The log writer's `host` is the endpoint it writes to, not a server of ours.
+  rule {
+    source_labels = ["host"]
+    target_label  = "endpoint"
+  }
+  rule {
+    regex  = "host"
+    action = "labeldrop"
+  }
+  forward_to = [prometheus.remote_write.default.receiver]
+}
+
+// Every cgroup's CPU, memory, disk I/O and pressure: one per service, and one per VM (its machine-qemu scope).
+prometheus.exporter.cadvisor "host" {
+  enabled_metrics = ["cpu", "memory", "diskIO", "oom_event", "pressure"]
+}
+
+prometheus.scrape "cadvisor" {
+  // Goes with timeInterval on Grafana's Mimir data source: change both together.
+  scrape_interval = "60s"
+  targets    = prometheus.exporter.cadvisor.host.targets
+  forward_to = [prometheus.relabel.cadvisor.receiver]
+}
+
+prometheus.relabel "cadvisor" {
+  rule {
+    source_labels = ["__name__"]
+    regex         = "container_(cpu_(usage|user|system)_seconds_total|memory_(working_set_bytes|rss|usage_bytes|cache|swap)|oom_events_total|fs_(reads|writes)(_bytes)?_total|pressure_.+|start_time_seconds)"
+    action        = "keep"
+  }
+  rule {
+    target_label = "job"
+    replacement  = "cadvisor"
+  }
+  // libvirt's cgroups inside a VM's scope repeat the scope's numbers.
+  rule {
+    source_labels = ["id"]
+    regex         = "/machine\\.slice/[^/]+/.+"
+    action        = "drop"
+  }
+  // The cgroup's last part is its systemd unit, the journal's `unit` label.
+  rule {
+    source_labels = ["id"]
+    regex         = ".*/([^/]+)"
+    target_label  = "unit"
+  }
+  // A VM's scope is machine-qemu-<n>-<name>.scope, with each hyphen escaped as \x2d.
+  rule {
+    source_labels = ["id"]
+    regex         = "/machine\\.slice/machine-qemu\\\\x2d[0-9]+\\\\x2d(.+)\\.scope"
+    target_label  = "vm"
+  }
+{% for _ in range(6) %}
+  rule {
+    source_labels = ["vm"]
+    regex         = "(.*)\\\\x2d(.*)"
+    target_label  = "vm"
+    replacement   = "$1-$2"
+  }
+{% endfor %}
+  forward_to = [prometheus.remote_write.default.receiver]
+}
+
+// The libvirt exporter (its own role): VM state, per-VM disk and network, storage pools.
+prometheus.scrape "libvirt" {
+  // Goes with timeInterval on Grafana's Mimir data source: change both together.
+  scrape_interval = "60s"
+  job_name   = "libvirt"
+  targets    = [{ "__address__" = "127.0.0.1:9177", "instance" = constants.hostname }]
+  forward_to = [prometheus.relabel.libvirt.receiver]
+}
+
+// The same `vm` label as the cgroup metrics.
+prometheus.relabel "libvirt" {
+  // Not sent: migration and backup progress, OpenStack's details, and per-vCPU figures the node's steal time and the VM's cgroup already give.
+  rule {
+    source_labels = ["__name__"]
+    regex         = "libvirt_domain_(job_info_.+|openstack_info|vcpu_.+)"
+    action        = "drop"
+  }
+  rule {
+    source_labels = ["domain"]
+    target_label  = "vm"
+  }
+  forward_to = [prometheus.remote_write.default.receiver]
+}
+
+// The smartctl exporter (its own role): each drive's SMART and NVMe health.
+prometheus.scrape "smartctl" {
+  // Goes with timeInterval on Grafana's Mimir data source: change both together.
+  scrape_interval = "60s"
+  job_name   = "smartctl"
+  targets    = [{ "__address__" = "127.0.0.1:9633", "instance" = constants.hostname }]
+  forward_to = [prometheus.remote_write.default.receiver]
+}
+
+loki.relabel "journal" {
+  forward_to = []
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    target_label  = "unit"
+  }
+}
+
+loki.source.journal "journal" {
+  relabel_rules = loki.relabel.journal.rules
+  labels        = { job = "journal" }
+  forward_to    = [loki.write.default.receiver]
+}
+
+// Labelled as an audit stream, so it keeps a year.
+local.file_match "audit" {
+  path_targets = [{
+    "__path__" = "/var/log/audit/audit.log",
+    "log_type" = "audit",
+    "job"      = "selinux-audit",
+  }]
+}
+
+loki.source.file "audit" {
+  targets    = local.file_match.audit.targets
+  forward_to = [loki.write.default.receiver]
+}
+
+prometheus.remote_write "default" {
+  endpoint {
+    url = "{{ alloy_ingest_url_unencrypted }}/mimir/api/v1/push"
+    basic_auth {
+      username = "{{ alloy_ingest_username }}"
+      password = sys.env("ALLOY_INGEST_PASSWORD")
+    }
+  }
+  external_labels = { host = constants.hostname }
+}
+
+loki.write "default" {
+  endpoint {
+    url = "{{ alloy_ingest_url_unencrypted }}/loki/api/v1/push"
+    basic_auth {
+      username = "{{ alloy_ingest_username }}"
+      password = sys.env("ALLOY_INGEST_PASSWORD")
+    }
+  }
+  external_labels = { host = constants.hostname }
+}

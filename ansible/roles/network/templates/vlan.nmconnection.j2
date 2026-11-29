@@ -1,0 +1,15 @@
+# Managed by Ansible (the network role).
+[connection]
+id=autark8s-{{ item.port }}
+uuid={{ ('autark8s-' + item.port) | to_uuid }}
+type=vlan
+interface-name={{ item.port }}
+controller={{ item.name }}
+port-type=bridge
+
+[ethernet]
+mtu={{ item.mtu }}
+
+[vlan]
+id={{ item.vlan }}
+parent={{ network_preflight.uplink_uuid }}

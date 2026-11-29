@@ -1,0 +1,174 @@
+---
+# Regenerates the boot wiring from the observation after the run: crypttab, mdadm.conf, initramfs, rd.luks.uuid, libvirt.
+- name: Read what the boot wiring needs
+  ansible.builtin.set_fact:
+    storage_wiring_result: "{{ storage_observed | storage_wiring(storage_declared) }}"
+
+- name: Fail when the drives still differ from the host file
+  ansible.builtin.fail:
+    msg: "{{ storage_wiring_result.errors | join('\n') }}"
+  when: storage_wiring_result.errors | length > 0
+
+- name: Create the keyfiles' folder
+  ansible.builtin.file:
+    path: /etc/luks
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  when: storage_wiring_result.luks | length > 0
+
+- name: Keep each keyfile root's alone
+  ansible.builtin.file:
+    path: /etc/luks/{{ item.vg }}.key
+    owner: root
+    group: root
+    mode: "0600"
+  loop: "{{ storage_wiring_result.luks }}"
+  loop_control:
+    label: "{{ item.vg }}"
+
+- name: Make the server's passphrase a key of each encrypted volume group
+  community.crypto.luks_device:
+    device: "{{ item.device }}"
+    state: present
+    keyfile: /etc/luks/{{ item.vg }}.key
+    new_passphrase: "{{ luks_passphrase }}"
+  loop: "{{ storage_wiring_result.luks }}"
+  loop_control:
+    label: "{{ item.vg }}"
+  no_log: true
+
+- name: Open each encrypted volume group at boot with its keyfile, after root
+  ansible.builtin.blockinfile:
+    path: /etc/crypttab
+    marker: "# {mark} storage role"
+    block: "{{ storage_wiring_result.crypttab | join('\n') }}"
+    state: "{{ 'present' if storage_wiring_result.crypttab else 'absent' }}"
+    create: true
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Assemble each array under its name at boot
+  ansible.builtin.blockinfile:
+    path: /etc/mdadm.conf
+    marker: "# {mark} storage role"
+    block: "{{ storage_wiring_result.mdadm | join('\n') }}"
+    state: "{{ 'present' if storage_wiring_result.mdadm else 'absent' }}"
+    create: true
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Leave md out of the initramfs, so the arrays assemble after root and open by keyfile
+  ansible.builtin.copy:
+    dest: /etc/dracut.conf.d/20-autark8s-storage.conf
+    content: |
+      omit_dracutmodules+=" mdraid "
+    owner: root
+    group: root
+    mode: "0644"
+  when: storage_wiring_result.arrays
+
+- name: Remove the initramfs setting without arrays
+  ansible.builtin.file:
+    path: /etc/dracut.conf.d/20-autark8s-storage.conf
+    state: absent
+  when: not storage_wiring_result.arrays
+
+- name: Read whether the initramfs still holds md
+  ansible.builtin.command: lsinitrd --mod
+  register: storage_initramfs
+  changed_when: false
+  when: storage_wiring_result.arrays
+
+- name: Rebuild the initramfs without md
+  ansible.builtin.command: dracut --force --regenerate-all
+  when: storage_wiring_result.arrays and 'mdraid' in storage_initramfs.stdout_lines
+  changed_when: true
+
+- name: Report array events to the journal while there are arrays
+  ansible.builtin.systemd_service:
+    name: mdmonitor
+    enabled: "{{ storage_wiring_result.arrays }}"
+    state: "{{ 'started' if storage_wiring_result.arrays else 'stopped' }}"
+
+- name: Read the root's LUKS UUID from its device
+  ansible.builtin.command: blkid -s UUID -o value {{ storage_wiring_result.root_luks_device }}
+  register: storage_root_blkid
+  changed_when: false
+  when: storage_wiring_result.root_luks_uuid is truthy
+
+- name: Refuse a root LUKS UUID that blkid doesn't confirm
+  ansible.builtin.assert:
+    that: storage_root_blkid.stdout | trim == storage_wiring_result.root_luks_uuid
+    fail_msg: >-
+      blkid reads {{ storage_root_blkid.stdout | trim }} on {{ storage_wiring_result.root_luks_device }}, and the
+      observation says {{ storage_wiring_result.root_luks_uuid }}: the kernel arguments were not changed.
+    quiet: true
+  when: storage_wiring_result.root_luks_uuid is truthy
+
+- name: Read the kernels' arguments
+  ansible.builtin.command: grubby --info=ALL
+  register: storage_grubby
+  changed_when: false
+  when: storage_wiring_result.root_luks_uuid is truthy
+
+- name: Make the initramfs open only the root's LUKS volume
+  ansible.builtin.command: grubby --update-kernel=ALL --args=rd.luks.uuid={{ storage_wiring_result.root_luks_uuid }}
+  when: >-
+    storage_wiring_result.root_luks_uuid is truthy and
+    storage_grubby.stdout_lines | select('match', '^args=')
+    | reject('search', 'rd.luks.uuid=' ~ storage_wiring_result.root_luks_uuid) | list | length > 0
+  changed_when: true
+
+- name: Create libvirt's drop-in folders
+  ansible.builtin.file:
+    path: /etc/systemd/system/{{ item }}.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: [virtqemud.service, virtstoraged.service, libvirt-guests.service]
+  when: storage_wiring_result.units | length > 0
+
+- name: Start libvirt only after the volume groups' devices are there
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/{{ item }}.d/20-autark8s-storage.conf
+    content: |
+      [Unit]
+      {% for u in storage_wiring_result.units %}
+      Wants={{ u }}
+      After={{ u }}
+      {% endfor %}
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [virtqemud.service, virtstoraged.service, libvirt-guests.service]
+  when: storage_wiring_result.units | length > 0
+  notify: Reload systemd
+
+- name: Remove libvirt's start order without volume groups
+  ansible.builtin.file:
+    path: /etc/systemd/system/{{ item }}.d/20-autark8s-storage.conf
+    state: absent
+  loop: [virtqemud.service, virtstoraged.service, libvirt-guests.service]
+  when: storage_wiring_result.units | length == 0
+  notify: Reload systemd
+
+- name: List the files in /etc/luks
+  ansible.builtin.find:
+    paths: /etc/luks
+    hidden: true
+  register: storage_luks_files
+
+- name: Report files in /etc/luks that no volume group uses
+  ansible.builtin.debug:
+    msg: "Left in place, used by no declared volume group: {{ storage_luks_extra | join(', ') }}"
+  vars:
+    storage_luks_extra: >-
+      {{ storage_luks_files.files | map(attribute='path')
+      | reject('in', storage_wiring_result.luks | map(attribute='vg') | map('regex_replace', '^(.*)$', '/etc/luks/\1.key') | list)
+      | list }}
+  when: storage_luks_extra | length > 0

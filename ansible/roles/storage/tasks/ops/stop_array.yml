@@ -1,0 +1,48 @@
+---
+- name: "Check the array before stopping it: {{ storage_action.target }}"
+  ansible.builtin.include_tasks: preflight.yml
+  vars:
+    storage_pf_device: "{{ storage_action.md_path }}"
+  when: storage_action.md is truthy
+
+- name: Stop the array {{ storage_action.target }}
+  ansible.builtin.command: mdadm --stop {{ storage_action.md_path }}
+  when: storage_action.md is truthy
+  changed_when: true
+
+- name: Read the superblock on each member
+  ansible.builtin.command: mdadm --examine --export {{ item }}
+  loop: "{{ storage_action.member_paths }}"
+  register: storage_members
+  changed_when: false
+
+- name: Refuse to erase a superblock of another array
+  ansible.builtin.assert:
+    that: item.stdout is search('(?m)^MD_UUID=' ~ storage_action.uuid ~ '$')
+    fail_msg: "{{ item.item }} doesn't carry the superblock of {{ storage_action.uuid }} any more. Nothing was erased on it."
+    quiet: true
+  loop: "{{ storage_members.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Check each member before erasing it
+  ansible.builtin.include_tasks: preflight.yml
+  vars:
+    storage_pf_device: "{{ item }}"
+  loop: "{{ storage_action.member_paths }}"
+
+- name: Erase the array's superblock on each member
+  ansible.builtin.command: mdadm --zero-superblock {{ item }}
+  loop: "{{ storage_action.member_paths }}"
+  changed_when: true
+
+- name: Wipe the signatures on each member
+  ansible.builtin.command: wipefs --all --force {{ item }}
+  loop: "{{ storage_action.member_paths }}"
+  changed_when: true
+
+- name: Scrub each member
+  ansible.builtin.include_tasks: scrub.yml
+  vars:
+    storage_scrub_device: "{{ item }}"
+  loop: "{{ storage_action.member_paths }}"

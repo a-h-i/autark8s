@@ -1,0 +1,39 @@
+---
+- name: "Check the drive holds nothing before its new GPT: {{ storage_action.drive }}"
+  ansible.builtin.include_tasks: preflight.yml
+  vars:
+    storage_pf_device: /dev/disk/by-id/{{ storage_action.drive }}
+  when: storage_action.new_table
+
+- name: "Give the drive an empty GPT: {{ storage_action.drive }}"
+  ansible.builtin.command: sgdisk --clear /dev/disk/by-id/{{ storage_action.drive }}
+  when: storage_action.new_table
+  changed_when: true
+
+- name: Create the partition {{ storage_action.name }}
+  ansible.builtin.command:
+    argv:
+      - sgdisk
+      - --new={{ storage_action.number }}:{{ storage_action.start }}:{{ storage_action.end }}
+      - --typecode={{ storage_action.number }}:{{ storage_action.typecode }}
+      - --change-name={{ storage_action.number }}:{{ storage_action.name }}
+      - --partition-guid={{ storage_action.number }}:{{ storage_action.partuuid }}
+      - /dev/disk/by-id/{{ storage_action.drive }}
+  changed_when: true
+
+- name: Tell the kernel about the new partition
+  ansible.builtin.command: partx --update /dev/disk/by-id/{{ storage_action.drive }}
+  changed_when: true
+
+- name: Wait for the new partition's device
+  ansible.builtin.command: udevadm settle --exit-if-exists=/dev/disk/by-partuuid/{{ storage_action.partuuid }}
+  changed_when: false
+
+- name: Wipe whatever the new partition's space held
+  ansible.builtin.command: wipefs --all --force /dev/disk/by-partuuid/{{ storage_action.partuuid }}
+  changed_when: true
+
+- name: Scrub the new partition
+  ansible.builtin.include_tasks: scrub.yml
+  vars:
+    storage_scrub_device: /dev/disk/by-partuuid/{{ storage_action.partuuid }}

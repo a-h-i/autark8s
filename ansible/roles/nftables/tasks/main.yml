@@ -1,0 +1,55 @@
+---
+- name: Create the firewall's folder
+  ansible.builtin.file:
+    path: /etc/nftables.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Write the firewall's table
+  ansible.builtin.template:
+    src: autark8s.nft.j2
+    dest: /etc/nftables.d/autark8s.nft
+    owner: root
+    group: root
+    mode: "0600"
+    # A file nft rejects never replaces a working one: at boot the firewall
+    # would fail to load, and the host would filter nothing.
+    validate: nft -c -f %s
+  notify: Reload the firewall
+
+- name: Install the firewall's unit
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/autark8s-firewall.service
+    content: |
+      # Loads the table inet autark8s, replacing only that table. Managed by Ansible.
+      [Unit]
+      Description=The host firewall (table inet autark8s)
+      Wants=network-pre.target
+      Before=network-pre.target
+
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/usr/sbin/nft -f /etc/nftables.d/autark8s.nft
+      ExecReload=/usr/sbin/nft -f /etc/nftables.d/autark8s.nft
+
+      [Install]
+      WantedBy=multi-user.target
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Keep nftables.service off, since its reload flushes every table
+  ansible.builtin.systemd_service:
+    name: nftables
+    enabled: false
+    state: stopped
+
+- name: Run the firewall
+  ansible.builtin.systemd_service:
+    name: autark8s-firewall
+    enabled: true
+    state: started
+    daemon_reload: true

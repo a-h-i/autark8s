@@ -1,0 +1,109 @@
+# shellcheck shell=bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# The bash rules in scripts/lib.sh, and the inventory that calls them, derive the
+# same network as the topology module, which is the authority: every cluster's
+# node network, bridge, VLAN and MTU, each VM's address and the first control
+# plane's node and way-out addresses. The module runs through the test-only
+# root tofu/tests/network over topology/. Passes when there is no cluster.
+
+# network_module_lines <work dir>: the module's lines, from tofu/tests/network.
+network_module_lines() {
+  local work=$1 root=tofu/tests/network out
+  if ! out=$(TF_DATA_DIR=$work/tf tofu -chdir="$root" init -backend=false -input=false -no-color 2>&1 &&
+    TF_DATA_DIR=$work/tf tofu -chdir="$root" apply -auto-approve -input=false -no-color \
+      -state="$work/state" -var "topology_dir=$PWD/topology" 2>&1); then
+    echo "$root: the topology module failed" >&2
+    sed 's/^/  /' <<<"$out" >&2
+    return 1
+  fi
+  TF_DATA_DIR=$work/tf tofu -chdir="$root" output -no-color -state="$work/state" -json clusters | yq -p json '
+    to_entries[] | .key as $c | .value as $v | (
+      "cluster " + $c + " cidr " + $v.cidr,
+      "cluster " + $c + " bridge " + $v.bridge,
+      "cluster " + $c + " vlan " + (($v.vlan // "none") | tostring),
+      "cluster " + $c + " mtu " + ($v.mtu | tostring),
+      ($v.vms | to_entries[] | "node " + $c + " " + .key + " ip " + .value.ip),
+      ($v.vms | to_entries[] | select(.value.ip == $v.first_controlplane_ip) | "controlplane " + $c + " " + .value.host + " " + .value.ip),
+      ($v.vms | to_entries[] | select(.value.ip == $v.first_controlplane_ip) | "controlplane_out " + $c + " " + .value.host + " " + .value.out_ip)
+    )'
+}
+
+# network_lib_lines: the same lines from the lib.sh functions, in a subshell
+# that sources the checked tree's lib.sh. A function that fails gives FAILED.
+network_lib_lines() (
+  source "$PWD/scripts/lib.sh" || exit 1
+  # value <function> <args>...: the function's output, or FAILED with its message on stderr.
+  value() {
+    local v
+    if v=$("$@" 2>&1); then
+      echo "$v"
+    else
+      echo "scripts/lib.sh: $* failed: $v" >&2
+      echo FAILED
+    fi
+  }
+  for f in topology/clusters/*.yaml; do
+    c=${f##*/}
+    c=${c%.yaml}
+    echo "cluster $c cidr $(value node_cidr "$c")"
+    echo "cluster $c bridge $(value cluster_bridge "$c")"
+    vlan=$(value cluster_vlan "$c")
+    echo "cluster $c vlan ${vlan:-none}"
+    echo "cluster $c mtu $(value node_mtu)"
+    cp=$(value first_controlplane_ip "$c")
+    cp_out=$(value first_controlplane_out_ip "$c")
+    while read -r vm host <&3; do
+      ip=$(value node_ip "$c" "$vm")
+      echo "node $c $vm ip $ip"
+      if [[ $ip == "$cp" ]]; then
+        echo "controlplane $c $host $cp"
+        echo "controlplane_out $c $host $cp_out"
+      fi
+    done 3< <(yq '.node_pools[].nodes | to_entries[] | .key + " " + .value.host' "$f")
+  done
+)
+
+# network_inventory_lines: the inventory's lines, from topology.sh --list.
+network_inventory_lines() {
+  local out
+  out=$(ansible/inventory/topology.sh --list) || {
+    echo "ansible/inventory/topology.sh --list failed" >&2
+    return 1
+  }
+  yq -p json '
+    ._meta.hostvars | to_entries[] | .key as $h | .value.clusters[] | (
+      "cluster " + .name + " bridge " + .bridge,
+      "cluster " + .name + " vlan " + ((.vlan // "none") | tostring),
+      "cluster " + .name + " mtu " + (.mtu | tostring),
+      (select(.controlplane_ip != null) | "controlplane_out " + .name + " " + $h + " " + .controlplane_ip)
+    )' <<<"$out"
+}
+
+# network_differ <name> <module lines> <other lines>: prints the lines that differ.
+network_differ() {
+  local name=$1 module=$2 other=$3
+  [[ $module != "$other" ]] || return 1
+  echo "$name disagrees with the topology module (tofu/modules/topology):"
+  comm -23 <(echo "$module") <(echo "$other") | sed 's/^/  module: /'
+  comm -13 <(echo "$module") <(echo "$other") | sed "s|^|  $name: |"
+}
+
+check_network_agreement() {
+  local work module lib inventory bad=0
+  compgen -G 'topology/clusters/*.yaml' >/dev/null || return 0
+  work=$(mktemp -d) || return 1
+  if ! module=$(network_module_lines "$work"); then
+    rm -rf -- "$work"
+    return 1
+  fi
+  rm -rf -- "$work"
+  module=$(sort -u <<<"$module")
+  lib=$(network_lib_lines | sort -u) || bad=1
+  inventory=$(network_inventory_lines | sort -u) || bad=1
+  network_differ scripts/lib.sh "$module" "$lib" && bad=1
+  network_differ "ansible/inventory/topology.sh" "$(grep -E '^(cluster [^ ]+ (bridge|vlan|mtu)|controlplane_out) ' <<<"$module")" "$inventory" && bad=1
+  return "$bad"
+}

@@ -1,0 +1,13 @@
+---
+# Ansible collections, pinned. Install with `mise run ansible-deps`.
+collections:
+  - name: ansible.posix
+    version: 2.2.2
+  - name: community.general
+    version: 14.0.1
+  - name: community.crypto
+    version: 3.6.0
+  - name: community.libvirt
+    version: 2.4.0
+  - name: community.sops
+    version: 2.5.1

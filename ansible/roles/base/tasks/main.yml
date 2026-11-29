@@ -1,0 +1,39 @@
+---
+- name: Remove installimage's copies of its config, which holds the LUKS passphrase, and its debug log
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: [/installimage.conf, /installimage.debug]
+
+- name: Install the base packages
+  ansible.builtin.dnf:
+    name: [chrony, nftables, python3-libvirt, python3-lxml]
+    state: present
+
+- name: Remove firewalld, which nftables replaces
+  ansible.builtin.dnf:
+    name: firewalld
+    state: absent
+
+- name: Keep time with chrony
+  ansible.builtin.systemd_service:
+    name: chronyd
+    enabled: true
+    state: started
+
+- name: Read the kernels' arguments
+  ansible.builtin.command: grubby --info=ALL
+  register: base_grubby
+  changed_when: false
+
+- name: Turn on pressure stall information, which the kernel ships off
+  ansible.builtin.command: grubby --update-kernel=ALL --args=psi=1
+  when: >-
+    base_grubby.stdout_lines | select('match', '^args=')
+    | reject('search', '[" ]psi=1[" ]') | list | length > 0
+  changed_when: true
+
+- name: Say the running kernel lacks pressure stall information until a reboot
+  ansible.builtin.debug:
+    msg: The next boot turns on pressure stall information (psi=1); the running kernel has it off.
+  when: ansible_facts.cmdline.psi | default('') != '1'

@@ -1,0 +1,9 @@
+---
+- name: "Check before closing it: {{ storage_action.mapper }}"
+  ansible.builtin.include_tasks: preflight.yml
+  vars:
+    storage_pf_device: /dev/mapper/{{ storage_action.mapper }}
+
+- name: Close the LUKS volume {{ storage_action.mapper }}
+  ansible.builtin.command: cryptsetup close {{ storage_action.mapper }}
+  changed_when: true

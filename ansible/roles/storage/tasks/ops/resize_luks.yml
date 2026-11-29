@@ -1,0 +1,24 @@
+---
+- name: Read the physical volume inside the LUKS volume of {{ storage_action.vg }}
+  ansible.builtin.command: pvs --noheadings --units b --nosuffix -o pe_start,pv_size /dev/mapper/{{ storage_action.mapper }}
+  register: storage_resize_luks_pv
+  changed_when: false
+  when: storage_action.direction == 'shrink'
+
+- name: Refuse to shrink the LUKS volume under the physical volume inside it
+  ansible.builtin.assert:
+    that: storage_resize_luks_pv.stdout.split() | map('int') | sum <= storage_action.size | int * 512
+    fail_msg: >-
+      The physical volume inside {{ storage_action.mapper }} ends at byte
+      {{ storage_resize_luks_pv.stdout.split() | map('int') | sum }}, beyond the planned size of
+      {{ storage_action.size | int * 512 }} bytes. Nothing was changed.
+    quiet: true
+  when: storage_action.direction == 'shrink'
+
+- name: Resize the LUKS volume of {{ storage_action.vg }}
+  ansible.builtin.command:
+    argv: >-
+      {{ ['cryptsetup', 'resize']
+      + (['--size', storage_action.size | string] if storage_action.size else [])
+      + ['--key-file', '/etc/luks/' ~ storage_action.vg ~ '.key', storage_action.mapper] }}
+  changed_when: true

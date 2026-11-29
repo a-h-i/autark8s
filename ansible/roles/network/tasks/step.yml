@@ -1,0 +1,39 @@
+---
+# One activation step (network_step): strip a kept bridge, delete a leftover, reapply a bridge, or bring a profile up.
+- name: Strip the addresses of {{ network_step.target }}
+  ansible.builtin.command: nmcli --wait 15 device reapply {{ network_step.target }}
+  changed_when: true
+  when: network_step.action == 'strip'
+
+- name: Delete the leftover profile {{ network_step.target }}
+  ansible.builtin.command: nmcli --wait 15 connection delete uuid {{ network_step.uuid }}
+  changed_when: true
+  when: network_step.action == 'delete'
+
+- name: Reapply {{ network_step.target }}
+  ansible.builtin.command: nmcli --wait 15 device reapply {{ network_step.target }}
+  register: network_reapply
+  changed_when: network_reapply.rc == 0
+  failed_when: false
+  when: network_step.action == 'reapply'
+
+- name: Refuse to bring up a bridge with ports attached when NetworkManager can't reapply it
+  ansible.builtin.fail:
+    msg: >-
+      NetworkManager refused to reapply {{ network_step.target }} ({{ network_reapply.stderr }}), and its ports
+      {{ network_step.ports | join(', ') }} rule out bringing it up again.
+  when: network_step.action == 'reapply' and network_reapply.rc != 0 and network_step.ports | length > 0
+
+- name: Bring up {{ network_step.target }}
+  ansible.builtin.command: nmcli --wait 15 connection up uuid {{ ('autark8s-' + network_step.target) | to_uuid }}
+  changed_when: true
+  when: >-
+    network_step.action == 'up'
+    or (network_step.action == 'reapply' and network_reapply.rc != 0 and network_step.ports | length == 0)
+
+- name: Bring up again the VLAN port that bringing up the bridge detached, of {{ network_step.target }}
+  ansible.builtin.command: nmcli --wait 15 connection up uuid {{ ('autark8s-' + network_step.port) | to_uuid }}
+  changed_when: true
+  when: >-
+    network_step.action == 'reapply' and network_reapply.rc != 0 and network_step.ports | length == 0
+    and network_step.port is not none

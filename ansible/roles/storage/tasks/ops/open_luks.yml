@@ -1,0 +1,12 @@
+---
+- name: Read the LUKS UUID of {{ storage_action.vg }}
+  ansible.builtin.command: cryptsetup luksUUID {{ storage_action.device }}
+  register: storage_open_uuid
+  changed_when: false
+
+- name: Open the LUKS volume of {{ storage_action.vg }}
+  community.crypto.luks_device:
+    device: "{{ storage_action.device }}"
+    state: opened
+    name: luks-{{ storage_open_uuid.stdout }}
+    keyfile: /etc/luks/{{ storage_action.vg }}.key

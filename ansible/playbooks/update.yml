@@ -1,0 +1,13 @@
+---
+# Updates every package on a host. Separate from host.yml, so a configuration
+# change never upgrades the kernel, qemu or libvirt under running VMs.
+- name: Update a host's packages
+  hosts: hosts
+  tasks:
+    - name: Update every package
+      ansible.builtin.dnf:
+        name: "*"
+        state: latest # noqa package-latest
+        update_only: true
+        # Fresh metadata: a cached list misses a kernel published since.
+        update_cache: true

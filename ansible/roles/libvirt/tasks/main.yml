@@ -1,0 +1,55 @@
+---
+- name: Install libvirt with the KVM driver
+  ansible.builtin.dnf:
+    name: [qemu-kvm, libvirt-daemon-kvm, libvirt-client]
+    state: present
+    install_weak_deps: false
+
+- name: Enable libvirt's modular daemons
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop: [virtqemud.socket, virtnetworkd.socket, virtstoraged.socket, virtproxyd.socket]
+
+- name: Shut VMs down cleanly when the host does
+  ansible.builtin.copy:
+    dest: /etc/sysconfig/libvirt-guests
+    content: |
+      ON_SHUTDOWN=shutdown
+      SHUTDOWN_TIMEOUT=300
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Run libvirt-guests
+  ansible.builtin.systemd_service:
+    name: libvirt-guests
+    enabled: true
+    state: started
+
+- name: List the host's storage pools
+  ansible.builtin.set_fact:
+    libvirt_pools: >-
+      {{ [{'name': 'images', 'type': 'dir'}]
+      + (storage.volume_groups | default({}) | dict2items(key_name='name', value_name='type')
+      | map('combine', {'type': 'logical'}) | list) }}
+
+- name: Define each storage pool
+  community.libvirt.virt_pool:
+    command: define
+    name: "{{ item.name }}"
+    xml: "{{ lookup('ansible.builtin.template', 'pool-' + item.type + '.xml.j2') }}"
+  loop: "{{ libvirt_pools }}"
+
+- name: Start each storage pool
+  community.libvirt.virt_pool:
+    name: "{{ item.name }}"
+    state: active
+  loop: "{{ libvirt_pools }}"
+
+- name: Autostart each storage pool
+  community.libvirt.virt_pool:
+    name: "{{ item.name }}"
+    autostart: true
+  loop: "{{ libvirt_pools }}"

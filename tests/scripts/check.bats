@@ -370,3 +370,264 @@ check_home() {
   [ "$status" -eq 1 ]
   [ "$output" = $'PASS alpha\nFAIL beta\n  bad/file' ]
 }
+
+# sed_file <expression> <file>: edit the file in place, as `sed -i` does, which
+# BSD sed (macOS) spells differently. Writing through cat keeps the file's mode.
+sed_file() {
+  sed "$1" "$2" > "$BATS_TEST_TMPDIR/sed_file.out" && cat "$BATS_TEST_TMPDIR/sed_file.out" > "$2"
+}
+
+# network_tree: a tree for network-agreement: the real lib.sh, inventory, topology
+# module and tofu/tests/network, over a topology where clusters a and b share the
+# vSwitch v (VLAN 4001) on hosts h1 and h2, and c is on h1 in no vSwitch.
+network_tree() {
+  mkdir -p "$fx/scripts" "$fx/ansible/inventory" "$fx/tofu/modules/topology" "$fx/tofu/tests/network" \
+    "$fx/topology/hosts" "$fx/topology/clusters" "$fx/topology/vswitches"
+  cp "$repo/scripts/lib.sh" "$fx/scripts/"
+  cp "$repo/ansible/inventory/topology.sh" "$fx/ansible/inventory/"
+  cp "$repo"/tofu/modules/topology/*.tf "$fx/tofu/modules/topology/"
+  cp "$repo/tofu/tests/network/main.tf" "$fx/tofu/tests/network/"
+  local h
+  for h in 1 2; do
+    cat > "$fx/topology/hosts/h$h.yaml" <<HOST
+name: h$h
+address: 192.0.2.$h
+libvirt_uri: qemu:///system
+reserve_mib: 4096
+lock_memory: true
+cpus: { exclusive: [], shared: [0, 1, 2, 3] }
+storage: { volume_groups: { vms: {} } }
+hardware: { memory_mib: 65536, uplink: { mac: "02:00:00:00:00:0$h" } }
+HOST
+  done
+  # network_cluster <name> <id> <hosts> <node>:<host>...: a cluster whose first node is its control plane.
+  network_cluster() {
+    local name=$1 id=$2 hosts=$3 n=0 node
+    shift 3
+    printf 'name: %s\nid: %s\ntalos_version: v1.14.6\nkubernetes_version: v1.37.2\nextensions: []\nhosts: [%s]\nnode_pools:\n' \
+      "$name" "$id" "$hosts" > "$fx/topology/clusters/$name.yaml"
+    for node in "$@"; do
+      n=$((n + 1))
+      printf '  p%s:\n    role: %s\n    nodes:\n      %s: { host: %s, vcpu: 1, cpu_pool: shared, cpu_shares: 1024, memory_mib: 1024, storage_pool: vms, system_disk_gib: 10, ip_last_octet: %s }\n' \
+        "$n" "$([[ $n == 1 ]] && echo controlplane || echo worker)" "${node%%:*}" "${node#*:}" "$((9 + n))" \
+        >> "$fx/topology/clusters/$name.yaml"
+    done
+  }
+  network_cluster a 5 "h1, h2" a-cp-1:h2 a-w-1:h1
+  network_cluster b 6 "h2, h1" b-cp-1:h1 b-w-1:h2
+  network_cluster c 7 "h1" c-cp-1:h1
+  printf 'name: v\nvlan: 4001\nclusters:\n  a: { addresses: [] }\n  b: { addresses: [] }\n' > "$fx/topology/vswitches/v.yaml"
+}
+
+# network_break <sed expression> [file]: edit the tree's lib.sh (or another file), failing if nothing changed.
+network_break() {
+  local f=$fx/${2:-scripts/lib.sh}
+  cp "$f" "$BATS_TEST_TMPDIR/broken.orig"
+  sed_file "$1" "$f"
+  if cmp -s "$f" "$BATS_TEST_TMPDIR/broken.orig"; then
+    echo "the sed expression changed nothing in ${2:-scripts/lib.sh}: $1"
+    return 1
+  fi
+}
+
+@test "network-agreement passes when lib.sh and the inventory agree with the topology module" {
+  network_tree
+  run "$repo/scripts/check" --root "$fx" --only network-agreement
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$output" = "PASS network-agreement" ]
+}
+
+@test "network-agreement names the vSwitch clusters' bridge lines when lib.sh names every bridge br-local-<id>" {
+  network_tree
+  network_break 's/if \[\[ -n \$vlan \]\]/if false/'
+  run "$repo/scripts/check" --root "$fx" --only network-agreement
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"module: cluster a bridge br-vlan4001"* ]]
+  [[ "$output" == *"scripts/lib.sh: cluster a bridge br-local-5"* ]]
+  [[ "$output" == *"ansible/inventory/topology.sh: cluster b bridge br-local-6"* ]]
+  if [[ "$output" == *"cluster c bridge"* ]]; then
+    echo "only the bridge lines of a and b should differ"
+    return 1
+  fi
+}
+
+@test "network-agreement names only the controlplane_out lines when lib.sh derives the way-out address from the wrong network" {
+  network_tree
+  network_break 's/echo "10.33.${ip#10.32.}"/echo "10.34.${ip#10.32.}"/'
+  run "$repo/scripts/check" --root "$fx" --only network-agreement
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"module: controlplane_out a h2 10.33.5.10"* ]]
+  [[ "$output" == *"scripts/lib.sh: controlplane_out a h2 10.34.5.10"* ]]
+  if [[ "$output" == *" bridge "* || "$output" == *" ip "* || "$output" == *" cidr "* ]]; then
+    echo "only the controlplane_out lines should differ"
+    return 1
+  fi
+}
+
+@test "network-agreement names only the inventory's control plane lines when topology.sh puts the control plane on the wrong host" {
+  network_tree
+  network_break 's/\[\[ ${cp_host\[$c\]} != "$host" \]\]/[[ ${cp_host[$c]} == "$host" ]]/' ansible/inventory/topology.sh
+  run "$repo/scripts/check" --root "$fx" --only network-agreement
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"module: controlplane_out a h2 10.33.5.10"* ]]
+  [[ "$output" == *"ansible/inventory/topology.sh: controlplane_out a h1 10.33.5.10"* ]]
+  if [[ "$output" == *"scripts/lib.sh disagrees"* || "$output" == *" bridge "* ]]; then
+    echo "only the inventory's controlplane_out lines should differ"
+    return 1
+  fi
+}
+
+# role <name> <task yaml>: an Ansible role under ansible/roles/ whose tasks are
+# the given YAML.
+role() {
+  mkdir -p "$fx/ansible/roles/$1/tasks"
+  printf '%s\n' '---' "$2" > "$fx/ansible/roles/$1/tasks/main.yml"
+}
+
+@test "ansible-lint passes on a clean role" {
+  role ok '- name: Say hello
+  ansible.builtin.debug:
+    msg: hello'
+  run "$repo/scripts/check" --root "$fx" --only ansible-lint
+  [ "$status" -eq 0 ]
+}
+
+@test "ansible-lint fails on a task without a name" {
+  role bad '- ansible.builtin.debug:
+    msg: hello'
+  run "$repo/scripts/check" --root "$fx" --only ansible-lint
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"roles/bad/tasks/main.yml"* ]]
+  [[ "$output" == *"name[missing]"* ]]
+}
+
+# Lesson: on the real repo, `check_files | grep -q` under pipefail took SIGPIPE and skipped ansible-lint.
+@test "ansible-lint fails on a task without a name in a tree with many files" {
+  role bad '- ansible.builtin.debug:
+    msg: hello'
+  mkdir -p "$fx/ansible/vendor"
+  printf 'exclude_paths:\n  - vendor/\n' > "$fx/ansible/.ansible-lint"
+  for i in $(seq 1 4000); do : > "$fx/ansible/vendor/file-$i.yml"; done
+  run "$repo/scripts/check" --root "$fx" --only ansible-lint
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"name[missing]"* ]]
+}
+
+# encrypted <path>: write a Kubernetes Secret shaped like SOPS output: data and
+# stringData encrypted (encrypted_regex), the rest in plain text, and sops.mac.
+encrypted() {
+  mkdir -p "$fx/$(dirname "$1")"
+  cat > "$fx/$1" <<'EOF'
+apiVersion: v1
+kind: Secret
+metadata:
+  name: x
+stringData:
+  password: ENC[AES256_GCM,data:Zm9v,iv:YmFy,tag:YmF6,type:str]
+sops:
+  mac: ENC[AES256_GCM,data:cXV4,iv:cXV1,tag:Y29y,type:str]
+  encrypted_regex: ^(data|stringData)$
+  version: 3.13.3
+EOF
+}
+
+# encrypted_bundle <path>: a fully encrypted file (no encrypted_regex), like
+# talos/<cluster>/*.sops.yaml.
+encrypted_bundle() {
+  mkdir -p "$fx/$(dirname "$1")"
+  cat > "$fx/$1" <<'EOF'
+cluster_age_key: ENC[AES256_GCM,data:Zm9v,iv:YmFy,tag:YmF6,type:str]
+certs:
+  os:
+    crt: ENC[AES256_GCM,data:Zm9v,iv:YmFy,tag:YmF6,type:str]
+    port: ENC[AES256_GCM,data:NTA=,iv:YmFy,tag:YmF6,type:int]
+sops:
+  mac: ENC[AES256_GCM,data:cXV4,iv:cXV1,tag:Y29y,type:str]
+  version: 3.13.3
+EOF
+}
+
+# plaintext <path>: write a secret with no sops metadata.
+plaintext() {
+  mkdir -p "$fx/$(dirname "$1")"
+  printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: x\nstringData:\n  password: hunter2\n' > "$fx/$1"
+}
+
+@test "sops-placement fails for an encrypted file under kubernetes/apps/base" {
+  encrypted kubernetes/apps/base/x/secret.sops.yaml
+  run "$repo/scripts/check" --root "$fx" --only sops-placement
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"kubernetes/apps/base/x/secret.sops.yaml"* ]]
+}
+
+@test "sops-placement fails for an encrypted file under kubernetes/clusters" {
+  encrypted kubernetes/clusters/ci/secret.sops.yaml
+  run "$repo/scripts/check" --root "$fx" --only sops-placement
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"kubernetes/clusters/ci/secret.sops.yaml"* ]]
+}
+
+@test "sops-placement passes for kubernetes/apps/ci/x/secret.sops.yaml" {
+  encrypted kubernetes/apps/ci/x/secret.sops.yaml
+  run "$repo/scripts/check" --root "$fx" --only sops-placement
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"PASS sops-placement"* ]]
+}
+
+@test "sops-encrypted fails for a .sops.yaml without sops metadata" {
+  plaintext kubernetes/apps/ci/x/secret.sops.yaml
+  run "$repo/scripts/check" --root "$fx" --only sops-encrypted
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"kubernetes/apps/ci/x/secret.sops.yaml"* ]]
+}
+
+@test "sops-encrypted passes for a file with sops.mac" {
+  encrypted kubernetes/apps/ci/x/secret.sops.yaml
+  run "$repo/scripts/check" --root "$fx" --only sops-encrypted
+  [ "$status" -eq 0 ]
+}
+
+@test "sops-encrypted passes for a fully encrypted bundle" {
+  encrypted_bundle talos/ci/secrets.sops.yaml
+  run "$repo/scripts/check" --root "$fx" --only sops-encrypted
+  [ "$status" -eq 0 ]
+}
+
+# A value added by hand, not through sops, keeps sops.mac but isn't encrypted.
+@test "sops-encrypted fails for a plaintext value in an encrypted bundle" {
+  encrypted_bundle talos/ci/secrets.sops.yaml
+  yq -i '.certs.os.key = "-----BEGIN PRIVATE KEY----- leaked"' "$fx/talos/ci/secrets.sops.yaml"
+  run "$repo/scripts/check" --root "$fx" --only sops-encrypted
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"talos/ci/secrets.sops.yaml"* ]]
+  [[ "$output" == *"certs.os.key"* ]]
+}
+
+@test "sops-encrypted fails for a plaintext value under an encrypted_regex key" {
+  encrypted kubernetes/apps/ci/x/secret.sops.yaml
+  yq -i '.stringData.token = "hunter2"' "$fx/kubernetes/apps/ci/x/secret.sops.yaml"
+  run "$repo/scripts/check" --root "$fx" --only sops-encrypted
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"stringData.token"* ]]
+}
+
+@test "sops-encrypted ignores the .sops.yaml creation rules file" {
+  printf 'creation_rules:\n  - path_regex: talos/.*\n    age: age1example\n' > "$fx/.sops.yaml"
+  run "$repo/scripts/check" --root "$fx" --only sops-encrypted
+  [ "$status" -eq 0 ]
+}
+
+@test "sops-encrypted passes for a readable value whose key ends in the file's unencrypted suffix" {
+  encrypted_bundle ansible/inventory/group_vars/hosts.sops.yaml
+  yq -i '.sops.unencrypted_suffix = "_unencrypted" | .url_unencrypted = "https://ingest.example.com"' "$fx/ansible/inventory/group_vars/hosts.sops.yaml"
+  run "$repo/scripts/check" --root "$fx" --only sops-encrypted
+  [ "$status" -eq 0 ]
+}
+
+@test "sops-encrypted fails for a readable value whose key lacks the unencrypted suffix" {
+  encrypted_bundle ansible/inventory/group_vars/hosts.sops.yaml
+  yq -i '.sops.unencrypted_suffix = "_unencrypted" | .url = "https://ingest.example.com"' "$fx/ansible/inventory/group_vars/hosts.sops.yaml"
+  run "$repo/scripts/check" --root "$fx" --only sops-encrypted
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"url is not encrypted"* ]]
+}

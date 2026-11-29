@@ -1,0 +1,96 @@
+---
+# Before observing: assembles arrays, opens and gives a keyfile to each LUKS volume the run keeps, activates VGs.
+- name: Assemble the arrays found on the drives
+  ansible.builtin.command: mdadm --assemble --scan
+  register: storage_assemble
+  changed_when: "'has been started' in storage_assemble.stderr"
+  failed_when: false
+
+- name: Observe the drives before opening anything
+  ansible.builtin.include_tasks: observe.yml
+
+- name: Find the LUKS volumes the run keeps
+  ansible.builtin.set_fact:
+    storage_found_luks: "{{ storage_observed | storage_prepare(storage_declared) }}"
+
+- name: Look for each LUKS volume's keyfile
+  ansible.builtin.stat:
+    path: /etc/luks/{{ item.label | default(item.vg, true) }}.key
+  loop: "{{ storage_found_luks }}"
+  loop_control:
+    label: "{{ item.device }}"
+  register: storage_found_keys
+
+- name: Refuse to open a LUKS volume without its keyfile or the passphrase
+  ansible.builtin.assert:
+    that: luks_passphrase is defined
+    fail_msg: >-
+      {{ item.item.device }} holds a LUKS volume with no keyfile at /etc/luks/{{ item.item.label | default(item.item.vg, true) }}.key, and luks_passphrase
+      isn't set: add it to inventory/host_vars/{{ inventory_hostname }}.sops.yaml.
+    quiet: true
+  loop: "{{ storage_found_keys.results | rejectattr('item.open') | rejectattr('stat.exists') }}"
+  loop_control:
+    label: "{{ item.item.device }}"
+
+- name: Open each closed LUKS volume with its keyfile
+  community.crypto.luks_device:
+    device: "{{ item.item.device }}"
+    state: opened
+    name: luks-{{ item.item.uuid }}
+    keyfile: "{{ item.stat.path }}"
+  loop: "{{ storage_found_keys.results | rejectattr('item.open') | selectattr('stat.exists') }}"
+  loop_control:
+    label: "{{ item.item.device }}"
+
+- name: Open each closed LUKS volume without a keyfile with the passphrase
+  community.crypto.luks_device:
+    device: "{{ item.item.device }}"
+    state: opened
+    name: luks-{{ item.item.uuid }}
+    passphrase: "{{ luks_passphrase }}"
+  loop: "{{ storage_found_keys.results | rejectattr('item.open') | rejectattr('stat.exists') }}"
+  loop_control:
+    label: "{{ item.item.device }}"
+  no_log: true
+
+- name: Create the keyfiles' folder
+  ansible.builtin.file:
+    path: /etc/luks
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Create the keyfile of each LUKS volume the run keeps
+  ansible.builtin.command:
+    cmd: dd if=/dev/urandom of=/etc/luks/{{ item.vg }}.key bs=64 count=1 status=none
+    creates: /etc/luks/{{ item.vg }}.key
+  loop: "{{ storage_found_luks }}"
+  loop_control:
+    label: "{{ item.vg }}"
+
+- name: Keep each keyfile root's alone
+  ansible.builtin.file:
+    path: /etc/luks/{{ item.vg }}.key
+    owner: root
+    group: root
+    mode: "0600"
+  loop: "{{ storage_found_luks }}"
+  loop_control:
+    label: "{{ item.vg }}"
+
+- name: Add each kept volume's keyfile with the passphrase, as after a reinstall
+  community.crypto.luks_device:
+    device: "{{ item.device }}"
+    state: present
+    passphrase: "{{ luks_passphrase }}"
+    new_keyfile: /etc/luks/{{ item.vg }}.key
+  loop: "{{ storage_found_luks }}"
+  loop_control:
+    label: "{{ item.vg }}"
+  no_log: true
+  when: luks_passphrase is defined
+
+- name: Activate the volume groups
+  ansible.builtin.command: vgchange --activate ay
+  changed_when: false

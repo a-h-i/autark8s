@@ -1,0 +1,20 @@
+---
+# Runs an observation command, and exits 127 when its tool isn't installed.
+storage_observe_argv: [/bin/sh, -c, 'command -v "$0" >/dev/null 2>&1 || exit 127; exec "$0" "$@"']
+# The commands the role observes a host with, by observation key; the planner parses their output.
+storage_commands:
+  lsblk: [lsblk, --json, --bytes, --paths, -o, "NAME,TYPE,SIZE,PKNAME,FSTYPE,PARTLABEL,PARTN,PARTUUID,UUID,LOG-SEC,MOUNTPOINTS"]
+  findmnt: [findmnt, --json, -o, "TARGET,SOURCE,FSTYPE"]
+  fstab: [findmnt, --fstab, --json, -o, "TARGET,SOURCE"]
+  crypttab: [cat, /etc/crypttab]
+  pvs: [pvs, --reportformat, json, --units, b, --nosuffix, -o,
+        "pv_name,vg_name,pv_uuid,vg_uuid,dev_size,pv_size,pe_start,pv_pe_count,pv_pe_alloc_count"]
+  pvs-all: [pvs, --devicesfile, "", --reportformat, json, --units, b, --nosuffix, -o,
+            "pv_name,vg_name,pv_uuid,vg_uuid,dev_size,pv_size,pe_start,pv_pe_count,pv_pe_alloc_count"]
+  vgs: [vgs, --devicesfile, "", --reportformat, json, --units, b, --nosuffix, -o, "vg_name,vg_uuid,vg_extent_size,pv_count"]
+  lvs: [lvs, -a, --devicesfile, "", --reportformat, json, --units, b, --nosuffix, -o,
+        "lv_name,vg_name,vg_uuid,lv_path,lv_dm_path,lv_attr,lv_size"]
+  pvs-segments: [pvs, --devicesfile, "", --segments, --reportformat, json, --units, b, --nosuffix, -o,
+                 "pv_name,vg_uuid,pvseg_start,pvseg_size,lv_name"]
+  mdadm-examine: [mdadm, --examine, --scan, --verbose]
+  domains: [virsh, list, --all, --name]

@@ -1,0 +1,5 @@
+---
+- name: Reload the firewall
+  ansible.builtin.systemd_service:
+    name: autark8s-firewall
+    state: reloaded

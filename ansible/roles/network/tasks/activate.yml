@@ -1,0 +1,84 @@
+---
+# Loads the profiles and, when the host differs from them, activates them inside a NetworkManager checkpoint that
+# rolls back unless a new SSH session and the verify step pass. Decided from observed state; skipped in --check.
+- name: Decide from observed state and the profiles this run changed
+  ansible.builtin.set_fact:
+    network_activation: "{{ network_observed | network_plan(network_declared, network_preflight, network_changed) }}"
+
+- name: Show what differs and the steps that fix it
+  ansible.builtin.debug:
+    msg:
+      differences: "{{ network_activation.differences }}"
+      steps: "{{ network_activation.steps | map(attribute='action') | zip(network_activation.steps | map(attribute='target')) | map('join', ' ') | list }}"
+
+- name: Warn about leftover bridges kept for their ports
+  ansible.builtin.debug:
+    msg: "WARNING: {{ item }}"
+  loop: "{{ network_activation.warnings }}"
+
+- name: Load the profiles, which changes no device
+  ansible.builtin.command: nmcli connection load {{ network_connections_dir }}/{{ item }}.nmconnection
+  loop: "{{ network_profiles }}"
+  changed_when: false
+  when: not ansible_check_mode and not network_activation.needed
+
+- name: Activate inside a checkpoint
+  when: not ansible_check_mode and network_activation.needed
+  block:
+    - name: Create a checkpoint of every device that deletes new profiles and devices on rollback
+      ansible.builtin.command: >-
+        busctl call org.freedesktop.NetworkManager /org/freedesktop/NetworkManager org.freedesktop.NetworkManager
+        CheckpointCreate aouu 0 {{ network_activation.timeout }} 6
+      register: network_checkpoint_created
+      changed_when: true
+
+    - name: Note the checkpoint
+      ansible.builtin.set_fact:
+        network_checkpoint: "{{ network_checkpoint_created.stdout | network_checkpoint }}"
+
+    - name: Apply and verify, or roll back
+      block:
+        - name: Load the profiles
+          ansible.builtin.command: nmcli connection load {{ network_connections_dir }}/{{ item }}.nmconnection
+          loop: "{{ network_profiles }}"
+          changed_when: false
+
+        - name: Run each step
+          ansible.builtin.include_tasks: step.yml
+          loop: "{{ network_activation.steps }}"
+          loop_control:
+            loop_var: network_step
+            label: "{{ network_step.action }} {{ network_step.target }}"
+
+        - name: Verify from a new session
+          ansible.builtin.include_tasks: verify.yml
+      rescue:
+        - name: Roll back to the checkpoint
+          ansible.builtin.command: >-
+            busctl call org.freedesktop.NetworkManager /org/freedesktop/NetworkManager org.freedesktop.NetworkManager
+            CheckpointRollback o {{ network_checkpoint }}
+          register: network_rollback
+          changed_when: true
+          failed_when: false
+
+        - name: Fail after the rollback
+          ansible.builtin.fail:
+            msg: >-
+              Activation failed, and NetworkManager rolled back to the checkpoint
+              ({{ network_rollback.stdout | default('') }}{{ network_rollback.stderr | default('') }}):
+              {{ ansible_failed_result.msg | default(ansible_failed_result.stderr | default('')) }}
+
+    - name: Commit by destroying the checkpoint
+      ansible.builtin.command: >-
+        busctl call org.freedesktop.NetworkManager /org/freedesktop/NetworkManager org.freedesktop.NetworkManager
+        CheckpointDestroy o {{ network_checkpoint }}
+      register: network_destroyed
+      changed_when: true
+      failed_when: false
+
+    - name: Fail when the checkpoint was gone
+      ansible.builtin.fail:
+        msg: >-
+          Destroying the checkpoint {{ network_checkpoint }} failed ({{ network_destroyed.stderr }}): its rollback may
+          already have fired, undoing this run. Check the host's network before running again.
+      when: network_destroyed.rc != 0

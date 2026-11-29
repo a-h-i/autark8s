@@ -1,0 +1,31 @@
+# {{ ansible_managed }}
+[Unit]
+Description=smartctl exporter: each drive's SMART and NVMe health, for Alloy
+After=network.target
+
+[Service]
+ExecStart=/usr/local/bin/smartctl_exporter \
+  --web.listen-address=127.0.0.1:9633 \
+  --smartctl.path=/usr/sbin/smartctl \
+  --smartctl.interval=5m \
+  --smartctl.scan-device-type=by-id \
+  --smartctl.device-exclude=^hd[a-t]$$
+# The kernel lets only root send SMART commands; root keeps just the two capabilities they use.
+User=root
+CapabilityBoundingSet=CAP_SYS_RAWIO CAP_SYS_ADMIN
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

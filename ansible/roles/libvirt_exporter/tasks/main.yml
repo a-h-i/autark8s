@@ -1,0 +1,40 @@
+---
+- name: Download the libvirt exporter's RPM
+  ansible.builtin.get_url:
+    url: https://github.com/inovex/prometheus-libvirt-exporter/releases/download/v{{ libvirt_exporter_version }}/{{ libvirt_exporter_rpm }}
+    dest: /var/cache/{{ libvirt_exporter_rpm }}
+    checksum: sha256:{{ libvirt_exporter_rpm_sha256 }}
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Install the libvirt exporter
+  ansible.builtin.dnf:
+    name: /var/cache/{{ libvirt_exporter_rpm }}
+    state: present
+    disable_gpg_check: true
+    allow_downgrade: true
+
+- name: Create the folder for the exporter's unit settings
+  ansible.builtin.file:
+    path: /etc/systemd/system/prometheus-libvirt-exporter.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Run the exporter unprivileged, on localhost only
+  ansible.builtin.template:
+    src: override.conf.j2
+    dest: /etc/systemd/system/prometheus-libvirt-exporter.service.d/override.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart the libvirt exporter
+
+- name: Run the libvirt exporter
+  ansible.builtin.systemd_service:
+    name: prometheus-libvirt-exporter
+    enabled: true
+    state: started
+    daemon_reload: true

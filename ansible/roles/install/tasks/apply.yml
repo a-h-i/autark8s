@@ -1,0 +1,138 @@
+---
+# Runs installimage on the named host once install_run.yml's names check and guard held in this run.
+- name: Refuse unless the names check and the guard held in this run
+  ansible.builtin.assert:
+    that:
+      - not ansible_check_mode
+      - install_verdict.ok is true
+      - install_verdict.errors | length == 0
+      - install_host == inventory_hostname
+      - erase_confirmed == install_host
+    fail_msg: "The names check or the guard didn't hold in this run. Nothing was changed."
+    quiet: true
+
+- name: Find the home folder on the rescue system
+  ansible.builtin.shell: printf '%s' "$HOME"
+  register: install_home
+  changed_when: false
+
+- name: Name the files on the rescue system
+  ansible.builtin.set_fact:
+    install_encrypted: "{{ (storage.system.encrypted | default(false)) is true }}"
+    install_files: "{{ install_home.stdout }}/{{ inventory_hostname }}"
+
+- name: Copy the admins' keys, which the config's SSHKEYS_URL names
+  ansible.builtin.copy:
+    src: "{{ role_path }}/../../files/admins.pub" # noqa no-relative-paths
+    dest: "{{ install_home.stdout }}/admins.pub"
+    mode: "0644"
+
+- name: Copy the post-install script, which installimage runs by itself
+  ansible.builtin.copy:
+    src: "{{ role_path }}/../../installimage/post-install.sh"
+    dest: "{{ install_home.stdout }}/post-install"
+    mode: "0755"
+  when: install_encrypted
+
+- name: Remove a post-install script an earlier attempt left
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: ["{{ install_home.stdout }}/post-install", /post-install]
+  when: not install_encrypted
+
+- name: Install with the passphrase removed from every file afterwards
+  block:
+    - name: Copy the config
+      ansible.builtin.copy:
+        content: "{{ install_config.stdout }}\n"
+        dest: "{{ install_files }}.conf"
+        mode: "0600"
+
+    - name: Copy the passphrase to the rescue system
+      ansible.builtin.command:
+        argv: [sh, -c, 'umask 077 && cat > "$1"', sh, "{{ install_files }}.luks"]
+        stdin: "{{ luks_passphrase }}"
+        stdin_add_newline: false
+      changed_when: true
+      no_log: true
+      when: install_encrypted
+
+    - name: Add the passphrase line to the config on the rescue system
+      ansible.builtin.shell: |
+        set -eu
+        sed -i '/^CRYPTPASSWORD/d' "{{ install_files }}.conf"
+        { printf 'CRYPTPASSWORD '; tr -d '\n' < "{{ install_files }}.luks"; printf '\n'; } >> "{{ install_files }}.conf"
+      changed_when: true
+      when: install_encrypted
+
+    - name: Run installimage
+      ansible.builtin.shell: |
+        set -o pipefail
+        trap 'rm -rf --one-file-system "{{ install_files }}.conf" "{{ install_files }}.luks" /autosetup /autosetup.bak-* /installimage.*' EXIT
+        export PATH=$PATH:/root/.oldroot/nfs/install
+        device=$(readlink -e "/dev/disk/by-id/{{ install_verdict.target.id }}")
+        if [ "$device" != "{{ install_verdict.target.device }}" ] || ! grep -qx 'DRIVE1 {{ install_verdict.target.device }}' "{{ install_files }}.conf"; then
+          echo "the system drive is ${device:-gone} now, not DRIVE1 {{ install_verdict.target.device }}" > "{{ install_files }}.log"
+          exit 3
+        fi
+        timeout 1800 installimage -a -c "{{ install_files }}.conf" </dev/null 2>&1 |
+          grep -aFv -e CRYPTPASSWORD {{ '-f "' ~ install_files ~ '.luks"' if install_encrypted else '' }} > "{{ install_files }}.log"
+      args:
+        executable: /bin/bash
+      async: 2400
+      poll: "{{ install_poll | default(15) }}"
+      register: install_result
+      changed_when: true
+      failed_when: false
+      no_log: true
+
+    - name: Read installimage's output, its passphrase lines filtered out on the server
+      ansible.builtin.command:
+        argv: [cat, "{{ install_files }}.log"]
+      register: install_log
+      changed_when: false
+      failed_when: false
+
+    - name: Show installimage's output
+      ansible.builtin.debug:
+        var: install_log.stdout_lines
+
+    - name: Read post-install's output, which installimage keeps in its own file
+      ansible.builtin.command:
+        argv: [cat, "{{ install_home.stdout }}/postinstall_debug.txt"]
+      register: install_post_log
+      changed_when: false
+      failed_when: false
+
+    - name: Find the host key post-install printed
+      ansible.builtin.set_fact:
+        install_marker_found: "{{ install_post_log.stdout | default('') | install_marker }}"
+
+    - name: Fail unless installimage completed
+      ansible.builtin.assert:
+        that:
+          - install_result.rc is defined
+          - install_result.rc == 0
+          - "'INSTALLATION COMPLETE' in install_log.stdout | default('')"
+        fail_msg: >-
+          installimage failed (exit code {{ install_result.rc | default('none') }}{{ ', ' ~ install_result.msg
+          if install_result.msg is defined and install_result.rc is not defined else '' }}). Its output is above;
+          /root/debug.txt on the rescue system has more. The server is still in the rescue system.
+        quiet: true
+
+    - name: Refuse to reboot an encrypted root whose post-install didn't finish
+      ansible.builtin.assert:
+        that: install_marker_found.errors | length == 0
+        fail_msg: >-
+          post-install didn't finish: {{ install_marker_found.errors | join('; ') }}. Without dracut-sshd the root
+          can't be unlocked over SSH, so the server stays in the rescue system. Read /root/postinstall_debug.txt there.
+        quiet: true
+      when: install_encrypted
+
+  always:
+    - name: Remove the config, the passphrase copy, installimage's copies and the job's files
+      ansible.builtin.shell: |
+        rm -rf --one-file-system "{{ install_files }}.conf" "{{ install_files }}.luks" "{{ install_files }}.log" /autosetup /autosetup.bak-* /installimage.*
+        {% if install_result.results_file is defined %}rm -f "{{ install_result.results_file }}"{% endif %}
+      changed_when: true

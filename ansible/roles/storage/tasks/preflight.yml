@@ -1,0 +1,24 @@
+---
+# Refuses to go on unless storage_pf_device exists (or storage_pf_optional), isn't protected, and holds only storage_pf_below.
+- name: Read lsblk's own row for {{ storage_pf_device }}
+  ansible.builtin.command: lsblk --json --nodeps --paths --output NAME,MAJ:MIN {{ storage_pf_device }}
+  register: storage_pf_ident
+  changed_when: false
+  failed_when: storage_pf_ident.rc != 0 and not (storage_pf_optional | default(false))
+
+- name: Read what sits on {{ storage_pf_device }}
+  ansible.builtin.command: lsblk --json --list --paths --output NAME,MAJ:MIN,TYPE,MOUNTPOINTS {{ storage_pf_device }}
+  register: storage_pf_tree
+  changed_when: false
+  when: storage_pf_ident.rc == 0
+
+- name: Refuse to destroy a device that is protected, mounted or in use
+  ansible.builtin.assert:
+    that: storage_pf_problems | length == 0
+    fail_msg: "{{ storage_pf_device }}: {{ storage_pf_problems | join('; ') }}. Nothing was changed on it."
+    quiet: true
+  vars:
+    storage_pf_problems: >-
+      {{ storage_pf_tree.stdout | storage_preflight(storage_pf_ident.stdout, storage_plan_result.protected,
+      storage_pf_below | default([]), storage_pf_mounts | default(true)) }}
+  when: storage_pf_ident.rc == 0

@@ -1,0 +1,9 @@
+---
+- name: Have NetworkManager use the resolvers for every name, whatever a connection's profile lists
+  ansible.builtin.template:
+    src: dns.conf.j2
+    dest: /etc/NetworkManager/conf.d/91-autark8s-dns.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload NetworkManager

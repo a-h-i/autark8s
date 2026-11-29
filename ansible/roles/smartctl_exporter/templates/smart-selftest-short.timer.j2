@@ -1,0 +1,10 @@
+# {{ ansible_managed }}
+[Unit]
+Description=A short SMART self-test on every drive, weekly
+
+[Timer]
+OnCalendar=Sun *-*-* 02:00:00
+Unit=smart-selftest@short.service
+
+[Install]
+WantedBy=timers.target

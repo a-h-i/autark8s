@@ -1,0 +1,134 @@
+---
+# The names check, a read-only observation, the guard and the plan; then, outside --check, the install and the reboot.
+- name: Check that one host is named twice (G1)
+  ansible.builtin.set_fact:
+    install_name_problems: >-
+      {{ install_host | default(none) | install_names(erase_confirmed | default(none), ansible_play_hosts_all,
+      ansible_limit | default('all'), ansible_check_mode) }}
+
+- name: Refuse unless one host is named twice
+  ansible.builtin.assert:
+    that: install_name_problems | length == 0
+    fail_msg: "G1 names: {{ install_name_problems | join('; ') }}. Nothing was contacted."
+    quiet: true
+
+- name: Leave every host but the named one
+  ansible.builtin.meta: end_host
+  when: inventory_hostname != install_host
+
+- name: Observe, judge and install the named host
+  block:
+    - name: Create this run's known_hosts file
+      ansible.builtin.tempfile:
+        suffix: .known_hosts
+      delegate_to: localhost
+      register: install_known_hosts
+      changed_when: false
+      check_mode: false
+
+    - name: Trust the rescue system's host key for this run only
+      ansible.builtin.set_fact:
+        ansible_ssh_common_args: >-
+          -o UserKnownHostsFile={{ install_known_hosts.path }} -o GlobalKnownHostsFile=/dev/null
+          -o StrictHostKeyChecking=accept-new
+
+    - name: Check luks_passphrase against installimage's rules
+      ansible.builtin.set_fact:
+        install_passphrase_problems: "{{ luks_passphrase | default(none) | install_passphrase_errors }}"
+      no_log: true
+
+    - name: Describe the host as its host file declares it
+      ansible.builtin.set_fact:
+        install_declared:
+          name: "{{ inventory_hostname }}"
+          ansible_host: "{{ ansible_host }}"
+          provider_id: "{{ provider_id | default(none) }}"
+          hardware_drives: "{{ hardware_drives | default([]) }}"
+          uplink_mac: "{{ uplink_mac | default(none) }}"
+          storage: "{{ storage | default({}) }}"
+          clusters: "{{ clusters | default([]) | map(attribute='name') | list }}"
+          has_passphrase: "{{ luks_passphrase is defined }}"
+          passphrase_errors: "{{ install_passphrase_problems }}"
+
+    - name: Observe the server, read only
+      ansible.builtin.raw: "{{ item.cmd }}"
+      loop: "{{ install_declared | install_commands }}"
+      loop_control:
+        label: "{{ item.key }}"
+      register: install_raw
+      changed_when: false
+      failed_when: false
+      ignore_unreachable: true
+      check_mode: false
+      vars:
+        ansible_ssh_use_tty: false
+
+    - name: Ask Robot about the server
+      ansible.builtin.command:
+        argv: ["{{ role_path }}/../../../scripts/robot", host, status, "{{ inventory_hostname }}", --no-ssh]
+      delegate_to: localhost
+      register: install_robot
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Find the system drive's device
+      ansible.builtin.set_fact:
+        install_device: "{{ install_raw.results | install_collect | install_system_device(install_declared) }}"
+
+    - name: Generate the installimage config
+      ansible.builtin.command:
+        argv: ["{{ role_path }}/../../../scripts/robot", host, installimage, "{{ inventory_hostname }}", --device, "{{ install_device }}"]
+      delegate_to: localhost
+      register: install_config
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: install_device | length > 0
+
+    - name: Judge the server
+      ansible.builtin.set_fact:
+        install_verdict: "{{ install_raw.results | install_collect(install_robot, install_config) | install_guard(install_declared) }}"
+
+    - name: Show the plan
+      ansible.builtin.debug:
+        msg:
+          host: "{{ inventory_hostname }} ({{ ansible_host }})"
+          target: "{{ install_verdict.target }}"
+          destroyed: "{{ install_verdict.destroys }}"
+          config: >-
+            {{ (install_config.stdout_lines | default([])) + (['CRYPTPASSWORD <from luks_passphrase, not shown>']
+            if (storage.system.encrypted | default(false)) is true else []) }}
+          information: "{{ install_verdict.notes }}"
+          refusals: "{{ install_verdict.errors }}"
+
+    - name: Refuse before any change
+      ansible.builtin.assert:
+        that:
+          - install_verdict.ok is true
+          - install_verdict.errors | length == 0
+        fail_msg: "{{ install_verdict.errors | join('\n') }}\nNothing was changed."
+        quiet: true
+
+    - name: Stop the dry run here
+      ansible.builtin.debug:
+        msg: "Dry run: nothing was changed. To install, run again without --check and with -e erase_confirmed={{ inventory_hostname }}."
+      when: ansible_check_mode
+
+    - name: Install
+      ansible.builtin.include_tasks: apply.yml
+      when: not ansible_check_mode
+
+    - name: Reboot into the installed system
+      ansible.builtin.include_tasks: after.yml
+      when: not ansible_check_mode
+
+  always:
+    - name: Remove this run's known_hosts file
+      ansible.builtin.file:
+        path: "{{ install_known_hosts.path }}"
+        state: absent
+      delegate_to: localhost
+      changed_when: false
+      check_mode: false
+      when: install_known_hosts.path is defined

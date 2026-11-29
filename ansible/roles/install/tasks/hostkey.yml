@@ -1,0 +1,57 @@
+---
+# Proves the key answering on port 22 is the one post-install printed, and records it in the operator's known_hosts.
+- name: Read the ed25519 host key that answers now
+  ansible.builtin.command:
+    argv: [ssh-keyscan, -T, "10", -t, ed25519, "{{ ansible_host }}"]
+  delegate_to: localhost
+  register: install_scan
+  changed_when: false
+  failed_when: false
+
+- name: Name the key that answered
+  ansible.builtin.set_fact:
+    install_answered: "{{ install_scan.stdout | default('') | install_scanned_key(ansible_host) }}"
+
+- name: Refuse unless the installed system's key answers
+  ansible.builtin.assert:
+    that: install_answered == install_marker_found.key
+    fail_msg: >-
+      The key that answers on {{ ansible_host }} ({{ install_answered or 'none' }}) isn't the one post-install
+      printed ({{ install_marker_found.key }}): the server may have booted into the rescue system again.
+      known_hosts is unchanged.
+    quiet: true
+  when: install_marker_found.key | default(none) is not none
+
+- name: Replace the address's ed25519 line in your known_hosts
+  ansible.builtin.known_hosts:
+    name: "{{ ansible_host }}"
+    key: "{{ ansible_host }} {{ install_marker_found.key }}"
+    path: "{{ lookup('ansible.builtin.env', 'HOME') }}/.ssh/known_hosts"
+    state: present
+  delegate_to: localhost
+  when: install_marker_found.key | default(none) is not none
+
+- name: Say what changed in known_hosts
+  ansible.builtin.debug:
+    msg: >-
+      Replaced the ed25519 key for {{ ansible_host }} in ~/.ssh/known_hosts, and removed any line that names it
+      with an alias. Lines with other key types stay: list them with ssh-keygen -F {{ ansible_host }}.
+  when: install_marker_found.key | default(none) is not none
+
+- name: Find the fingerprint of the key that answered
+  ansible.builtin.command:
+    argv: [ssh-keygen, -lf, "-"]
+    stdin: "{{ ansible_host }} {{ install_answered }}"
+  delegate_to: localhost
+  register: install_fingerprint
+  changed_when: false
+  failed_when: false
+  when: install_marker_found.key | default(none) is none and install_answered | length > 0
+
+- name: Say how to trust the new key by hand
+  ansible.builtin.debug:
+    msg: >-
+      post-install printed no host key, so known_hosts is unchanged. The installed system answers with
+      {{ install_fingerprint.stdout | default('no ed25519 key') }}. Run ssh-keygen -R {{ ansible_host }}, then
+      check that fingerprint on the first connection.
+  when: install_marker_found.key | default(none) is none

@@ -1,0 +1,8 @@
+---
+# Removes the role's files that NetworkManager never loaded and the topology no longer declares; loaded leftovers
+# are deleted by the activation steps.
+- name: Remove the role's leftover files
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: "{{ network_activation.files }}"

@@ -1,0 +1,4 @@
+---
+- name: Finish the interrupted pvmove in {{ storage_action.vg }}
+  ansible.builtin.command: pvmove
+  changed_when: true

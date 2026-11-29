@@ -1,0 +1,17 @@
+#!/bin/sh
+# {{ ansible_managed }}
+# Usage: smart-selftest short|long
+# Starts that SMART self-test on every drive smartctl finds; each drive runs it in the background.
+set -eu
+case ${1:-} in
+  short | long) ;;
+  *) echo "usage: smart-selftest short|long" >&2; exit 2 ;;
+esac
+failed=0
+# smartctl detects each drive's type itself: the scan names SATA drives as scsi.
+for dev in $(/usr/sbin/smartctl --scan | cut -d' ' -f1); do
+  # The scan also lists a volume group named like an IDE drive (/dev/hdd), which is a folder.
+  [ -b "$dev" ] || [ -c "$dev" ] || continue
+  /usr/sbin/smartctl -q errorsonly -t "$1" "$dev" || { echo "$dev: the $1 self-test didn't start" >&2; failed=1; }
+done
+exit "$failed"

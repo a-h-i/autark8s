@@ -1,0 +1,100 @@
+---
+# Reboots the installed server out of the rescue system and proves which system answers.
+- name: Ask Robot whether the rescue system is armed for the next boot
+  ansible.builtin.command:
+    argv: ["{{ role_path }}/../../../scripts/robot", host, status, "{{ inventory_hostname }}", --no-ssh]
+  delegate_to: localhost
+  register: install_robot_after
+  changed_when: false
+  failed_when: false
+
+- name: Refuse to reboot into the rescue system again
+  ansible.builtin.assert:
+    that:
+      - install_robot_after.rc == 0
+      - install_robot_after.stdout is search('(?m)^RESCUE +not armed$')
+    fail_msg: >-
+      installimage completed, but Robot's rescue system is armed for the next boot, or Robot couldn't be asked
+      ({{ install_robot_after.stderr | default('') | trim }}). The server is still in the rescue system. Turn rescue
+      off with scripts/robot host rescue {{ inventory_hostname }} --off, then reboot it by hand.
+    quiet: true
+
+- name: Reboot into the installed system
+  ansible.builtin.shell: sleep 2 && reboot
+  async: 60
+  poll: 0
+  changed_when: true
+
+- name: Wait for the rescue system to stop answering
+  ansible.builtin.wait_for:
+    host: "{{ ansible_host }}"
+    port: 22
+    state: stopped
+    timeout: 300
+  delegate_to: localhost
+
+- name: Wait for port 22 to answer again
+  ansible.builtin.wait_for:
+    host: "{{ ansible_host }}"
+    port: 22
+    state: started
+    delay: 10
+    timeout: 900
+  delegate_to: localhost
+
+- name: Prove the key that answers and update known_hosts
+  ansible.builtin.include_tasks: hostkey.yml
+
+- name: Prove an unencrypted root booted the installed system
+  when: install_marker_found.key | default(none) is none
+  block:
+    - name: Create a known_hosts file for the installed system
+      ansible.builtin.tempfile:
+        suffix: .known_hosts
+      delegate_to: localhost
+      register: install_known_hosts_after
+      changed_when: false
+
+    - name: Trust the installed system's key for this check only
+      ansible.builtin.set_fact:
+        ansible_ssh_common_args: >-
+          -o UserKnownHostsFile={{ install_known_hosts_after.path }} -o GlobalKnownHostsFile=/dev/null
+          -o StrictHostKeyChecking=accept-new
+
+    - name: Close the connection to the rescue system
+      ansible.builtin.meta: reset_connection
+
+    - name: Read the hostname and kernel command line
+      ansible.builtin.raw: hostname; cat /proc/cmdline
+      register: install_booted
+      changed_when: false
+
+    - name: Refuse unless the installed system answers
+      ansible.builtin.assert:
+        that:
+          - install_booted.stdout_lines | length >= 2
+          - install_booted.stdout_lines[0] | trim not in ['', 'rescue']
+          - install_booted.stdout_lines[1] is not search('(^| )BOOTIF=')
+        fail_msg: "The server answers as {{ install_booted.stdout_lines | join(' / ') }}: not the installed system."
+        quiet: true
+
+  always:
+    - name: Remove the installed system's known_hosts file
+      ansible.builtin.file:
+        path: "{{ install_known_hosts_after.path }}"
+        state: absent
+      delegate_to: localhost
+      changed_when: false
+      when: install_known_hosts_after.path is defined
+
+- name: Say what comes next
+  ansible.builtin.debug:
+    msg: "{{ ([install_unlock] if install_encrypted else []) + install_next }}"
+  vars:
+    install_unlock: >-
+      Unlock the root: scripts/unlock {{ inventory_hostname }}, twice: the first boot relabels for SELinux and reboots by itself.
+      For about a minute after the unlock, port 22 refuses connections, until the system's own SSH starts.
+    install_next:
+      - scripts/robot host verify {{ inventory_hostname }}
+      - scripts/ansible storage {{ inventory_hostname }}
+      - scripts/ansible host {{ inventory_hostname }} --apply (it removes /installimage.conf and /installimage.debug)

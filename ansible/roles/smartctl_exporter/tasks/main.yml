@@ -1,0 +1,83 @@
+---
+- name: Install smartmontools, which the exporter runs, and tar, which unpacks it
+  ansible.builtin.dnf:
+    name: [smartmontools, tar]
+    state: present
+
+- name: Download the smartctl exporter
+  ansible.builtin.get_url:
+    url: https://github.com/prometheus-community/smartctl_exporter/releases/download/v{{ smartctl_exporter_version }}/{{ smartctl_exporter_tarball }}
+    dest: /var/cache/{{ smartctl_exporter_tarball }}
+    checksum: sha256:{{ smartctl_exporter_tarball_sha256 }}
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Unpack the smartctl exporter
+  ansible.builtin.unarchive:
+    src: /var/cache/{{ smartctl_exporter_tarball }}
+    dest: /var/cache
+    remote_src: true
+    creates: /var/cache/smartctl_exporter-{{ smartctl_exporter_version }}.linux-amd64/smartctl_exporter
+
+- name: Install the smartctl exporter
+  ansible.builtin.copy:
+    src: /var/cache/smartctl_exporter-{{ smartctl_exporter_version }}.linux-amd64/smartctl_exporter
+    dest: /usr/local/bin/smartctl_exporter
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0755"
+  notify: Restart the smartctl exporter
+
+- name: Write the smartctl exporter's unit
+  ansible.builtin.template:
+    src: smartctl-exporter.service.j2
+    dest: /etc/systemd/system/smartctl-exporter.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart the smartctl exporter
+
+- name: Run the smartctl exporter
+  ansible.builtin.systemd_service:
+    name: smartctl-exporter
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Install the scripts that start SMART self-tests and log their results
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: /usr/local/libexec/{{ item }}
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - smart-selftest
+    - smart-report
+
+- name: Write the self-test and report units
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: /etc/systemd/system/{{ item }}
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - smart-selftest@.service
+    - smart-selftest-short.timer
+    - smart-selftest-long.timer
+    - smart-report.service
+    - smart-report.timer
+
+- name: Run the self-test and report timers
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+    daemon_reload: true
+  loop:
+    - smart-selftest-short.timer
+    - smart-selftest-long.timer
+    - smart-report.timer

@@ -17,7 +17,14 @@ bats = "1.14.0"
 # rush runs the bats tests in parallel (bats --jobs).
 "aqua:shenwei356/rush" = "0.11.1"
 # python runs scripts/hetzner-auction-watch, which needs 3.11 or later.
+# uv installs the PyPI tools below with this Python, and records their
+# dependencies in .mise/locks/.
 python = "3.13.18"
+uv = "0.13.10"
+"pipx:ansible-core" = "2.22.0"
+"pipx:ansible-lint" = "26.11.0"
+# alloy validates the config the alloy role renders (tests/scripts/alloy-role.bats).
+"aqua:grafana/alloy" = "1.22.0"
 
 # `mise run check`: the static checks.
 [tasks.check]
@@ -28,6 +35,11 @@ run = "scripts/check"
 [tasks.test]
 description = "Run the script tests in parallel (bats tests/scripts)"
 run = 'bats --jobs "$(getconf _NPROCESSORS_ONLN)" --parallel-binary-name rush tests/scripts'
+
+# `mise run ansible-deps`: the Ansible collections pinned in ansible/requirements.yml.
+[tasks.ansible-deps]
+description = "Install the Ansible collections into ansible/collections"
+run = "ansible-galaxy collection install -r ansible/requirements.yml -p ansible/collections"
 
 # What CI runs, and what the git pre-push hook runs. The two run in parallel:
 # the script tests work on fixtures, never on the real tree. Skip the hook once

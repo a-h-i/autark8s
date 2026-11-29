@@ -1,0 +1,42 @@
+---
+# Reboots a host, unlocks its encrypted root with scripts/unlock, and waits until it answers again.
+# A dry run (--check) does nothing.
+- name: Reboot a host and unlock it
+  hosts: hosts
+  gather_facts: false
+  serial: 1
+  tasks:
+    - name: Reboot, unlock and wait
+      when: not ansible_check_mode
+      block:
+        - name: Reboot the host
+          ansible.builtin.shell: sleep 2 && systemctl reboot
+          async: 30
+          poll: 0
+          changed_when: true
+
+        - name: Wait for its SSH to go down
+          ansible.builtin.wait_for:
+            host: "{{ ansible_host }}"
+            port: 22
+            state: stopped
+            timeout: 300
+          delegate_to: localhost
+
+        - name: Wait for the initramfs's SSH
+          ansible.builtin.wait_for:
+            host: "{{ ansible_host }}"
+            port: 22
+            search_regex: SSH
+            timeout: 900
+          delegate_to: localhost
+
+        - name: Unlock the encrypted root
+          ansible.builtin.command: "{{ playbook_dir }}/../../scripts/unlock {{ inventory_hostname }}"
+          delegate_to: localhost
+          changed_when: true
+
+        - name: Wait until the booted host answers
+          ansible.builtin.wait_for_connection:
+            delay: 10
+            timeout: 600

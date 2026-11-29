@@ -1,0 +1,23 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Log each drive's SMART data and self-test log as JSON
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/smart-report
+# The kernel lets only root send SMART commands; root keeps just the two capabilities they use.
+User=root
+CapabilityBoundingSet=CAP_SYS_RAWIO CAP_SYS_ADMIN
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes

@@ -1,0 +1,88 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""Answers a host's initramfs passphrase prompt over SSH; run by scripts/unlock."""
+import os
+import pty
+import select
+import subprocess
+import sys
+import time
+
+PROMPT_WAIT = 30
+QUIET = 0.5
+AFTER_WAIT = 60
+SETTLE = float(os.environ.get("AUTARK8S_UNLOCK_SETTLE", "8"))
+PENDING = 'test -e /etc/initrd-release && grep -h "^Message=" /run/systemd/ask-password/ask.* 2>/dev/null'
+
+
+def read_until(fd, done, timeout):
+    """Reads the terminal until done(seen) holds, EOF, or the timeout; returns (seen, eof)."""
+    seen = b""
+    while not done(seen):
+        ready, _, _ = select.select([fd], [], [], timeout)
+        if not ready:
+            return seen, False
+        try:
+            chunk = os.read(fd, 4096)
+        except OSError:
+            return seen, True
+        if not chunk:
+            return seen, True
+        seen += chunk
+    return seen, False
+
+
+def drain_quiet(fd):
+    """Reads until the terminal has been quiet for QUIET seconds; returns what arrived."""
+    seen, _ = read_until(fd, lambda _: False, QUIET)
+    return seen
+
+
+def main(address, vars_file):
+    decrypt = subprocess.run(["sops", "-d", "--extract", '["luks_passphrase"]', vars_file],
+                             capture_output=True, check=False)
+    if decrypt.returncode != 0 or not decrypt.stdout.strip():
+        sys.exit("cannot decrypt luks_passphrase from %s" % vars_file)
+    passphrase = decrypt.stdout.rstrip(b"\n")
+
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.execvp("ssh", ["ssh", "-tt", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
+                          "root@" + address, "systemd-tty-ask-password-agent", "--query"])
+
+    seen, eof = read_until(fd, lambda s: b"passphrase" in s.lower(), PROMPT_WAIT)
+    if b"passphrase" not in seen.lower():
+        if not eof:
+            os.kill(pid, 15)
+        os.waitpid(pid, 0)
+        sys.stderr.write(seen.decode(errors="replace"))
+        sys.exit("%s asked for no passphrase: nothing was sent" % address)
+    drain_quiet(fd)
+
+    os.write(fd, passphrase + b"\r")
+    after, eof = read_until(fd, lambda s: b"passphrase" in s.lower(), AFTER_WAIT)
+    if not eof:
+        os.kill(pid, 15)
+        os.waitpid(pid, 0)
+        if b"passphrase" in after.lower():
+            sys.exit("%s asked again: the passphrase was not accepted" % address)
+        sys.exit("%s did not finish within %d s of the passphrase" % (address, AFTER_WAIT))
+    _, status = os.waitpid(pid, 0)
+    code = os.waitstatus_to_exitcode(status)
+    if code != 0:
+        sys.exit("ssh to %s ended with exit code %d after the passphrase" % (address, code))
+    time.sleep(SETTLE)
+    pending = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "root@" + address, PENDING],
+                             capture_output=True, check=False)
+    asking = [line[len("Message="):] for line in pending.stdout.decode(errors="replace").splitlines()
+              if line.startswith("Message=")]
+    if pending.returncode == 0 and asking:
+        sys.exit("%s is still asking, so the passphrase opened nothing, or another volume asks first:\n  %s"
+                 % (address, "\n  ".join(asking)))
+    print("%s: passphrase accepted" % address)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1], sys.argv[2])

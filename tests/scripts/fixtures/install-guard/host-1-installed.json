@@ -1,0 +1,113 @@
+{
+ "name": "host-1",
+ "system_drive": "nvme-EXAMPLE_NVME_960GB_S0000001",
+ "hostname": "host-1",
+ "cmdline": "BOOT_IMAGE=(hd0,gpt2)/vmlinuz-6.12.0 root=/dev/mapper/system-root ro rd.auto=1",
+ "root": {
+  "source": "/dev/mapper/system-root",
+  "fstype": "xfs"
+ },
+ "installimage": null,
+ "python3": "Python 3.11.2",
+ "images": [],
+ "drives": {
+  "nvme-EXAMPLE_NVME_960GB_S0000001": {
+   "dev": "/dev/nvme1n1",
+   "size": 1024209543168,
+   "pttype": "gpt",
+   "signatures": [
+    {
+     "type": "gpt",
+     "offset": "0x200"
+    },
+    {
+     "type": "gpt",
+     "offset": "0xee7c2baa00"
+    },
+    {
+     "type": "PMBR",
+     "offset": "0x1fe"
+    }
+   ],
+   "children": [
+    {
+     "name": "/dev/nvme1n1p1",
+     "size": 1048576
+    },
+    {
+     "name": "/dev/nvme1n1p2",
+     "size": 1073741824,
+     "fstype": "ext4",
+     "mounts": [
+      "/boot"
+     ]
+    },
+    {
+     "name": "/dev/nvme1n1p3",
+     "size": 42949672960,
+     "fstype": "LVM2_member",
+     "children": [
+      {
+       "name": "/dev/mapper/system-root",
+       "type": "lvm",
+       "size": 42945478656,
+       "fstype": "xfs",
+       "mounts": [
+        "/"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "nvme-EXAMPLE_NVME_960GB_S0000002": {
+   "dev": "/dev/nvme0n1",
+   "size": 1024209543168,
+   "pttype": "gpt",
+   "signatures": [],
+   "children": [
+    {
+     "name": "/dev/nvme0n1p1",
+     "size": 1024207446016,
+     "fstype": "crypto_LUKS"
+    }
+   ]
+  }
+ },
+ "extra_by_id": [
+  "nvme-eui.00000000000000a1 /dev/nvme1n1",
+  "nvme-eui.00000000000000a2 /dev/nvme0n1"
+ ],
+ "other_disks": [],
+ "nics": [
+  {
+   "name": "enp0s31f6",
+   "mac": "00:00:5e:00:53:01",
+   "physical": true,
+   "addrs": [
+    "198.51.100.70/26"
+   ]
+  }
+ ],
+ "pvs": [
+  {
+   "pv": "/dev/nvme1n1p3",
+   "vg": "system"
+  }
+ ],
+ "processes": [
+  "1201 virtqemud",
+  "2210 qemu-system-x86"
+ ],
+ "robot": {
+  "server": 1234567,
+  "address": "198.51.100.70",
+  "cancelled": false,
+  "rescue": "not armed"
+ },
+ "config": {
+  "drive1": "/dev/nvme1n1",
+  "image": "/root/.oldroot/nfs/images/Alma-1002-amd64-base.tar.zst",
+  "crypt": true
+ }
+}

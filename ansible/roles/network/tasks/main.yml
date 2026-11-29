@@ -1,0 +1,59 @@
+---
+# The host bridges each cluster's VMs attach to, their VLAN ports on the uplink, and forwarding:
+# probe, refuse before any change, then the host-wide settings, render, activate inside a NetworkManager
+# checkpoint, remove what the topology dropped.
+- name: Read the host's network
+  ansible.builtin.include_tasks: probe.yml
+
+- name: Refuse before any change
+  ansible.builtin.include_tasks: preflight.yml
+
+- name: Forward IPv4 between the uplink and the way-out bridges, and send no ICMP redirects
+  ansible.posix.sysctl:
+    name: "{{ item }}"
+    value: "{{ '1' if item == 'net.ipv4.ip_forward' else '0' }}"
+    sysctl_file: /etc/sysctl.d/90-autark8s.conf
+  loop:
+    - net.ipv4.ip_forward
+    - net.ipv4.conf.all.send_redirects
+    - net.ipv4.conf.default.send_redirects
+
+- name: Keep br_netfilter from loading, so bridged frames never cross the inet hooks
+  ansible.builtin.copy:
+    dest: /etc/modprobe.d/autark8s-no-br-netfilter.conf
+    content: |
+      # Managed by Ansible (the network role).
+      install br_netfilter /bin/false
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Create virtqemud's drop-in folder
+  ansible.builtin.file:
+    path: /etc/systemd/system/virtqemud.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Start virtqemud, and the VMs it autostarts, once the bridges are up
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/virtqemud.service.d/50-autark8s-network.conf
+    content: |
+      # Managed by Ansible (the network role).
+      [Unit]
+      Wants=network-online.target
+      After=network-online.target
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload systemd
+
+- name: Write the profiles
+  ansible.builtin.include_tasks: render.yml
+
+- name: Activate the profiles inside a checkpoint
+  ansible.builtin.include_tasks: activate.yml
+
+- name: Remove what the topology no longer declares
+  ansible.builtin.include_tasks: conform.yml

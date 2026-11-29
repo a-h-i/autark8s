@@ -1,0 +1,48 @@
+---
+- name: Enable EPEL, which has btop, atop and ncdu
+  ansible.builtin.dnf:
+    name: epel-release
+    state: present
+
+- name: Install the diagnosis tools
+  ansible.builtin.dnf:
+    name:
+      # Live views: the whole host, I/O per process, and the VMs.
+      - btop
+      - iotop-c
+      - virt-top
+      # History: every process's use, every minute.
+      - atop
+      # The drives.
+      - nvme-cli
+      - smartmontools
+      # The network.
+      - tcpdump
+      - mtr
+      - bind-utils
+      - iperf3
+      # Everyday.
+      - lsof
+      - strace
+      - ncdu
+      - tmux
+    state: present
+
+- name: Have atop sample every minute and keep two weeks of logs
+  ansible.builtin.lineinfile:
+    path: /etc/sysconfig/atop
+    regexp: "^{{ item.key }}="
+    line: "{{ item.key }}={{ item.value }}"
+  loop:
+    - { key: LOGINTERVAL, value: 60 }
+    - { key: LOGGENERATIONS, value: 14 }
+  loop_control:
+    label: "{{ item.key }}"
+  notify: Restart atop
+
+- name: Run atop's logging, and its daily log rotation
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop: [atop.service, atop-rotate.timer]

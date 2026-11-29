@@ -80,6 +80,15 @@ secret() {
   [[ "$(yq '.password' accounts/hetzner-robot.sops.yaml)" == "ENC["* ]]
 }
 
+@test "in the hosts' group variables, a key ending in _unencrypted stays readable and the rest is encrypted" {
+  mkdir -p ansible/inventory/group_vars
+  printf 'alloy_ingest_url_unencrypted: https://ingest.example.com\nalloy_ingest_password: placeholder\n' > ansible/inventory/group_vars/hosts.sops.yaml
+  run sops encrypt --in-place ansible/inventory/group_vars/hosts.sops.yaml
+  [ "$status" -eq 0 ]
+  [ "$(yq '.alloy_ingest_url_unencrypted' ansible/inventory/group_vars/hosts.sops.yaml)" = https://ingest.example.com ]
+  [[ "$(yq '.alloy_ingest_password' ansible/inventory/group_vars/hosts.sops.yaml)" == "ENC["* ]]
+}
+
 @test "sops refuses to encrypt where no rule matches" {
   secret kubernetes/apps/base/x/secret.sops.yaml
   run sops encrypt --in-place kubernetes/apps/base/x/secret.sops.yaml

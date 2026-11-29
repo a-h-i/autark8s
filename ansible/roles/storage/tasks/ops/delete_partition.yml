@@ -1,0 +1,37 @@
+---
+- name: Read the partition to delete
+  ansible.builtin.command: sgdisk --info={{ storage_action.number }} /dev/disk/by-id/{{ storage_action.drive }}
+  register: storage_part_info
+  changed_when: false
+
+- name: Refuse to delete a partition other than the planned one
+  ansible.builtin.assert:
+    that: storage_part_info.stdout is search('Partition unique GUID:\s+' ~ storage_action.partuuid, ignorecase=true)
+    fail_msg: Partition {{ storage_action.number }} of {{ storage_action.drive }} isn't {{ storage_action.partuuid }} any more.
+    quiet: true
+
+- name: Check the partition before deleting it
+  ansible.builtin.include_tasks: preflight.yml
+  vars:
+    storage_pf_device: /dev/disk/by-partuuid/{{ storage_action.partuuid }}
+    storage_pf_optional: true
+
+- name: Wipe and scrub the partition while it exists
+  when: storage_pf_ident.rc == 0
+  block:
+    - name: Wipe the signatures on the partition
+      ansible.builtin.command: wipefs --all --force /dev/disk/by-partuuid/{{ storage_action.partuuid }}
+      changed_when: true
+
+    - name: Scrub the partition
+      ansible.builtin.include_tasks: scrub.yml
+      vars:
+        storage_scrub_device: /dev/disk/by-partuuid/{{ storage_action.partuuid }}
+
+- name: Delete the partition
+  ansible.builtin.command: sgdisk --delete={{ storage_action.number }} /dev/disk/by-id/{{ storage_action.drive }}
+  changed_when: true
+
+- name: Tell the kernel about the new partition table
+  ansible.builtin.command: partx --update /dev/disk/by-id/{{ storage_action.drive }}
+  changed_when: true

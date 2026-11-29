@@ -1,0 +1,5 @@
+---
+# ansible-lint settings; scripts/check runs it in ansible/.
+exclude_paths:
+  - collections/
+  - "**/*.sops.yaml"

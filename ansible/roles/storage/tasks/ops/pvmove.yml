@@ -1,0 +1,7 @@
+---
+- name: Move extents off the end of the physical volume of {{ storage_action.vg }}
+  ansible.builtin.command:
+    argv: >-
+      {{ ['pvmove', '--alloc', 'anywhere', storage_action.pv ~ ':' ~ storage_action.source]
+      + storage_action.dest | map('regex_replace', '^', storage_action.pv ~ ':') | list }}
+  changed_when: true

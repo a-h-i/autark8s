@@ -1,0 +1,57 @@
+#!/usr/bin/env bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Tests for the alloy role, run by Ansible on this machine: its guard, which stops before any change, and its config.
+
+setup() {
+  repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
+  export ANSIBLE_CONFIG=$BATS_TEST_TMPDIR/ansible.cfg ANSIBLE_LOCAL_TEMP=$BATS_TEST_TMPDIR/tmp ANSIBLE_PYTHON_INTERPRETER=$(command -v python3)
+  export ANSIBLE_ROLES_PATH=$repo/ansible/roles
+  : > "$ANSIBLE_CONFIG"
+  cat > "$BATS_TEST_TMPDIR/play.yml" <<'PLAY'
+- name: Alloy
+  hosts: localhost
+  gather_facts: false
+  roles:
+    - alloy
+PLAY
+}
+
+@test "the alloy role refuses a host without the ingest password, before any change" {
+  run ansible-playbook -i localhost, -c local "$BATS_TEST_TMPDIR/play.yml" -e alloy_ingest_url_unencrypted=https://ingest.example.com
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"alloy_ingest_password isn't set"* ]]
+  [[ "$output" == *"group_vars/hosts.sops.yaml"* ]]
+  [[ "$output" != *"Add Grafana's RPM repository"* ]]
+}
+
+@test "the alloy role refuses a host without the ingest address, before any change" {
+  run ansible-playbook -i localhost, -c local "$BATS_TEST_TMPDIR/play.yml" -e alloy_ingest_password=placeholder
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"alloy_ingest_url_unencrypted or alloy_ingest_password isn't set"* ]]
+  [[ "$output" != *"Add Grafana's RPM repository"* ]]
+}
+
+@test "the alloy role's config is valid Alloy" {
+  cat > "$BATS_TEST_TMPDIR/render.yml" <<'PLAY'
+- name: Render
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Load the role's defaults
+      ansible.builtin.include_vars: "{{ repo }}/ansible/roles/alloy/defaults/main.yml"
+    - name: Render the config
+      ansible.builtin.template:
+        src: "{{ repo }}/ansible/roles/alloy/templates/config.alloy.j2"
+        dest: "{{ out }}"
+        mode: "0600"
+PLAY
+  run ansible-playbook -i localhost, -c local "$BATS_TEST_TMPDIR/render.yml" -e "repo=$repo" -e "out=$BATS_TEST_TMPDIR/config.alloy" \
+    -e alloy_ingest_url_unencrypted=https://ingest.example.com
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  run alloy validate "$BATS_TEST_TMPDIR/config.alloy"
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  grep -q 'url = "https://ingest.example.com/mimir/api/v1/push"' "$BATS_TEST_TMPDIR/config.alloy"
+}

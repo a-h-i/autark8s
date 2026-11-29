@@ -1,0 +1,17 @@
+---
+# Sets up a host from its topology: base, its resolvers, SSH, storage, libvirt, bridges and VLANs,
+# the firewall, diagnosis, the libvirt and SMART exporters, and Alloy.
+- name: Set up a host
+  hosts: hosts
+  roles:
+    - base
+    - resolvers
+    - ssh
+    - storage
+    - libvirt
+    - network
+    - nftables
+    - diagnostics
+    - libvirt_exporter
+    - smartctl_exporter
+    - alloy

@@ -36,7 +36,7 @@ How this repo is organised so that it can run several clusters on several server
 ├── docs/observability/             what metrics mean on the hosts and clusters
 ├── scripts/                        doctor, check, credentials on tmpfs, the OpenTofu wrapper,
 │                                   cluster-bootstrap, the Hetzner auction watcher, robot,
-│                                   host-capacity, outdated, example-keys
+│                                   host-capacity, outdated, example-keys, host-luks-init
 ├── images/                         container images built from this repo, one folder each;
 │                                   bsd-userland/ runs the checks and tests on BSD tools
 ├── tests/                          tests for the scripts and the Talos configs
@@ -58,7 +58,7 @@ How this repo is organised so that it can run several clusters on several server
 │   ├── inventory/
 │   │   ├── topology.sh             the inventory: every host file, with its clusters
 │   │   └── host_vars/              per host with something encrypted: the LUKS passphrase
-│   ├── roles/                      base, ssh, storage, libvirt, network, nftables, diagnostics,
+│   ├── roles/                      base, resolvers, ssh, storage, libvirt, network, nftables, diagnostics,
 │   │                               libvirt_exporter, smartctl_exporter, alloy; install
 │   ├── playbooks/                  install.yml installs a server from rescue; host.yml sets up a
 │   │                               host; storage.yml its drives only (--check: the plan);
@@ -262,8 +262,10 @@ ResourceSets come from the Flux Operator, so Flux is installed through it instea
 | `kubernetes/**/base/**`, `kubernetes/clusters/**` | none: no secrets allowed here |
 
 - A base is shared by clusters with different keys, so it can't hold a secret any one cluster can decrypt.
+- The `sops-placement` check in `scripts/check` fails if an encrypted file appears under a `base/` or `kubernetes/clusters/`.
 - The private half of each cluster's age key is kept in `talos/<cluster>/`, encrypted to admins only, so the cluster can be rebuilt.
 - **Under `kubernetes/`, only `data` and `stringData` are encrypted.** Flux can't decrypt a manifest whose `apiVersion`, `kind` or `metadata` is encrypted. Files elsewhere are encrypted whole.
+- The `sops-encrypted` check fails if any value that SOPS should have encrypted is plain text, such as a key added with an editor instead of `sops`. This is why gitleaks can skip `*.sops.yaml`.
 
 ## 7. Adding things
 

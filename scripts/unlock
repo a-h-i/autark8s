@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: scripts/unlock <host>
+#
+# Unlocks a rebooted host's encrypted root: answers the passphrase prompt of its
+# initramfs over SSH with luks_passphrase from the host's SOPS host vars. The
+# passphrase is held in memory only, and is typed after the prompt appears. It
+# fails when the initramfs still asks for a passphrase afterwards.
+set -euo pipefail
+source "$(dirname -- "${BASH_SOURCE[0]}")/lib.sh"
+
+[[ $# -eq 1 ]] || die "usage: scripts/unlock <host>"
+host=$1
+root=$(repo_root)
+[[ $host =~ ^[a-z0-9-]+$ && -f $root/topology/hosts/$host.yaml ]] \
+  || die "no host file for $host: topology/hosts/$host.yaml"
+vars=$root/ansible/inventory/host_vars/$host.sops.yaml
+[[ -f $vars ]] || die "no passphrase for $host: ansible/inventory/host_vars/$host.sops.yaml"
+address=$(yq -e '.address' "$root/topology/hosts/$host.yaml")
+
+exec python3 -I "$root/scripts/unlock.py" "$address" "$vars"

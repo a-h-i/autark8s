@@ -43,6 +43,47 @@ url = "https://github.com/FiloSottile/age/releases/download/v1.3.2/age-v1.3.2-da
 url_api = "https://api.github.com/repos/FiloSottile/age/releases/assets/535541887"
 provenance = "github-attestations"
 
+[[tools."aqua:grafana/alloy"]]
+version = "1.22.0"
+backend = "aqua:grafana/alloy"
+specifiers = ["1.22.0"]
+
+[tools."aqua:grafana/alloy"."platforms.linux-arm64"]
+checksum = "sha256:cc2c4d7bc25d3ef7df8c95395759879ba4eb0d016db068c07dcb7aa88f436ad3"
+checksum_source = "mise-versions"
+url = "https://github.com/grafana/alloy/releases/download/v1.22.0/alloy-linux-arm64.zip"
+url_api = "https://api.github.com/repos/grafana/alloy/releases/assets/742305291"
+
+[tools."aqua:grafana/alloy"."platforms.linux-arm64-musl"]
+checksum = "sha256:cc2c4d7bc25d3ef7df8c95395759879ba4eb0d016db068c07dcb7aa88f436ad3"
+checksum_source = "mise-versions"
+url = "https://github.com/grafana/alloy/releases/download/v1.22.0/alloy-linux-arm64.zip"
+url_api = "https://api.github.com/repos/grafana/alloy/releases/assets/742305291"
+
+[tools."aqua:grafana/alloy"."platforms.linux-x64"]
+checksum = "sha256:62d177feb18c9b6ffd636c8273aa82a6afc75a507d096ff951749df23c3176f9"
+checksum_source = "mise-versions"
+url = "https://github.com/grafana/alloy/releases/download/v1.22.0/alloy-linux-amd64.zip"
+url_api = "https://api.github.com/repos/grafana/alloy/releases/assets/742305288"
+
+[tools."aqua:grafana/alloy"."platforms.linux-x64-musl"]
+checksum = "sha256:62d177feb18c9b6ffd636c8273aa82a6afc75a507d096ff951749df23c3176f9"
+checksum_source = "mise-versions"
+url = "https://github.com/grafana/alloy/releases/download/v1.22.0/alloy-linux-amd64.zip"
+url_api = "https://api.github.com/repos/grafana/alloy/releases/assets/742305288"
+
+[tools."aqua:grafana/alloy"."platforms.macos-arm64"]
+checksum = "sha256:f7d758226b3c6d3dc05623c2f805ae1c7910b8caa5ab6790c9234d663161b071"
+checksum_source = "mise-versions"
+url = "https://github.com/grafana/alloy/releases/download/v1.22.0/alloy-darwin-arm64.zip"
+url_api = "https://api.github.com/repos/grafana/alloy/releases/assets/742305078"
+
+[tools."aqua:grafana/alloy"."platforms.macos-x64"]
+checksum = "sha256:6816ce05d140ff7ff1f96dfb1c2b7fa2078d9c916fc925ffb8137f393d7c138e"
+checksum_source = "mise-versions"
+url = "https://github.com/grafana/alloy/releases/download/v1.22.0/alloy-darwin-amd64.zip"
+url_api = "https://api.github.com/repos/grafana/alloy/releases/assets/742304959"
+
 [[tools."aqua:santhosh-tekuri/jsonschema"]]
 version = "6.0.3"
 backend = "aqua:santhosh-tekuri/jsonschema"
@@ -283,6 +324,18 @@ checksum_source = "mise-versions"
 url = "https://github.com/opentofu/opentofu/releases/download/v1.13.10/tofu_1.13.10_darwin_amd64.tar.gz"
 url_api = "https://api.github.com/repos/opentofu/opentofu/releases/assets/784193908"
 
+[[tools."pipx:ansible-core"]]
+version = "2.22.0"
+backend = "pipx:ansible-core"
+specifiers = ["2.22.0"]
+uv = { path = ".mise/locks/pipx-ansible-core/2.22.0", digest = "sha256:f307006c0c0d271d6e739bd3497c1fb44ac9572c8c2f4a640c9f75ed13ac63d8" }
+
+[[tools."pipx:ansible-lint"]]
+version = "26.11.0"
+backend = "pipx:ansible-lint"
+specifiers = ["26.11.0"]
+uv = { path = ".mise/locks/pipx-ansible-lint/26.11.0", digest = "sha256:01f9192d4f144bb58bc801285df8a441c3ffaa5d492942e0fbf237b9a0741d8d" }
+
 [[tools.python]]
 version = "3.13.18"
 backend = "core:python"
@@ -358,6 +411,47 @@ checksum = "sha256:42162d5cef10b74fcf80a045a70e658d7ce6e63d6ea1be6f347e440157144
 url = "https://github.com/getsops/sops/releases/download/v3.13.3/sops-v3.13.3.darwin.amd64"
 url_api = "https://api.github.com/repos/getsops/sops/releases/assets/486808228"
 provenance = "cosign"
+
+[[tools.uv]]
+version = "0.13.10"
+backend = "aqua:astral-sh/uv"
+specifiers = ["0.13.10"]
+
+[tools.uv."platforms.linux-arm64"]
+checksum = "sha256:14590f644805a6234ffe071154340669e38137f38e60aa9629690119704107d2"
+url = "https://github.com/astral-sh/uv/releases/download/0.13.10/uv-aarch64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/788884668"
+provenance = "github-attestations"
+
+[tools.uv."platforms.linux-arm64-musl"]
+checksum = "sha256:68174084fe40b6300361c5b2038066120dc62c92920c22a0f31f6fc74b066b57"
+url = "https://github.com/astral-sh/uv/releases/download/0.13.10/uv-aarch64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/788884695"
+provenance = "github-attestations"
+
+[tools.uv."platforms.linux-x64"]
+checksum = "sha256:bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c"
+url = "https://github.com/astral-sh/uv/releases/download/0.13.10/uv-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/788885027"
+provenance = "github-attestations"
+
+[tools.uv."platforms.linux-x64-musl"]
+checksum = "sha256:5597970380083a340b7983af05a84824b4db1c62b7059c796935b7fd6dc95fd2"
+url = "https://github.com/astral-sh/uv/releases/download/0.13.10/uv-x86_64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/788885050"
+provenance = "github-attestations"
+
+[tools.uv."platforms.macos-arm64"]
+checksum = "sha256:e419bf07533bdbf48795fc793601c834dd79db57a8c49ce8e25cfe3a8639958d"
+url = "https://github.com/astral-sh/uv/releases/download/0.13.10/uv-aarch64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/788884643"
+provenance = "github-attestations"
+
+[tools.uv."platforms.macos-x64"]
+checksum = "sha256:153e03197588204c04fc4c81cc4bafbfa4280222a385e4ee36a87aeec0ae63b4"
+url = "https://github.com/astral-sh/uv/releases/download/0.13.10/uv-x86_64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/788884988"
+provenance = "github-attestations"
 
 [[tools.yq]]
 version = "4.54.3"

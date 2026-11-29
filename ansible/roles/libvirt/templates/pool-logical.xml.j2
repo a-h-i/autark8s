@@ -1,0 +1,8 @@
+<pool type='logical'>
+  <name>{{ item.name }}</name>
+  <source>
+    <name>{{ item.name }}</name>
+    <format type='lvm2'/>
+  </source>
+  <target><path>/dev/{{ item.name }}</path></target>
+</pool>
