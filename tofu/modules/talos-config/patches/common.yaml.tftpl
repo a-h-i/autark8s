@@ -1,0 +1,154 @@
+# Every node. Talos 1.14 config documents; values are JSON, which is valid YAML.
+apiVersion: v1alpha1
+kind: HostnameConfig
+auto: "off"
+hostname: ${jsonencode(vm.name)}
+---
+apiVersion: v1alpha1
+kind: LinkAliasConfig
+name: net0
+selector:
+  match: ${jsonencode("mac(link.permanent_addr) == \"${vm.mac}\"")}
+---
+apiVersion: v1alpha1
+kind: LinkConfig
+name: net0
+addresses:
+  - address: ${jsonencode(address)}
+mtu: ${network.mtu}
+%{ if length(network.public_routes) > 0 ~}
+routes:
+%{ for r in network.public_routes ~}
+  - destination: ${jsonencode("${r.gateway}/32")}
+    table: ${jsonencode(tostring(r.table))}
+  - gateway: ${jsonencode(r.gateway)}
+    table: ${jsonencode(tostring(r.table))}
+%{ endfor ~}
+%{ endif ~}
+---
+apiVersion: v1alpha1
+kind: LinkAliasConfig
+name: net1
+selector:
+  match: ${jsonencode("mac(link.permanent_addr) == \"${vm.out_mac}\"")}
+---
+apiVersion: v1alpha1
+kind: LinkConfig
+name: net1
+addresses:
+  - address: ${jsonencode(out_address)}
+mtu: ${network.mtu}
+routes:
+  - gateway: ${jsonencode(network.out_gateway)}
+%{ for r in network.public_routes ~}
+---
+apiVersion: v1alpha1
+kind: RoutingRuleConfig
+name: ${jsonencode(tostring(r.priority))}
+src: ${jsonencode(r.subnet)}
+table: ${jsonencode(tostring(r.table))}
+%{ endfor ~}
+---
+apiVersion: v1alpha1
+kind: ResolverConfig
+nameservers:
+%{ for ns in network.nameservers ~}
+  - address: ${jsonencode(ns)}
+%{ endfor ~}
+hostDNS:
+  # With Cilium's BPF masquerade, forwarding cluster DNS to the host breaks CoreDNS.
+  forwardKubeDNSToHost: false
+---
+apiVersion: v1alpha1
+kind: KubeNodeConfig
+nodeIP:
+  validSubnets:
+    - ${jsonencode(network.cidr)}
+labels: ${jsonencode(vm.labels)}
+taints: ${jsonencode({ for t in vm.taints : t.key => "${t.value}:${t.effect}" })}
+---
+# The cluster's own pod range, unique across clusters for Cluster Mesh.
+apiVersion: v1alpha1
+kind: KubeNetworkConfig
+podSubnets:
+  - ${jsonencode(pod_cidr)}
+---
+# No CNI from Talos: Cilium is installed after bootstrap.
+apiVersion: v1alpha1
+kind: KubeFlannelCNIConfig
+$patch: delete
+---
+apiVersion: v1alpha1
+kind: KubeletConfig
+config:
+%{ if vm.max_pods != null ~}
+  maxPods: ${vm.max_pods}
+%{ endif ~}
+  # The serving certificate comes from a kubelet-serving CSR, signed by the cluster CA.
+  serverTLSBootstrap: true
+  # Setting systemReserved replaces all of Talos's defaults.
+  systemReserved:
+    cpu: 250m
+    memory: 512Mi
+    pid: "1000"
+    ephemeral-storage: 1Gi
+  kubeReserved:
+    cpu: 250m
+    memory: 768Mi
+    ephemeral-storage: 1Gi
+  evictionHard:
+    memory.available: 300Mi
+    nodefs.available: 10%
+    imagefs.available: 10%
+---
+# Install from the factory ISO onto the empty disk with serial `system`.
+apiVersion: v1alpha1
+kind: UnattendedInstallConfig
+installer:
+  image: ${jsonencode(installer_image)}
+provisioning:
+  diskSelector:
+    match: disk.serial == "system"
+reboot: true
+---
+apiVersion: v1alpha1
+kind: NetworkDefaultActionConfig
+ingress: block
+# Every node: the node agents' ports, from the node network, and the two that pods call on a node's IP.
+%{ for rule in [
+  { name = "kubelet-nodes", ports = [10250], from = network.cidr },
+  { name = "metrics-server-nodes", ports = [4443], from = network.cidr },
+  { name = "cilium-health-nodes", ports = [4240], from = network.cidr },
+  { name = "hubble-nodes", ports = [4244], from = network.cidr },
+  # Hubble Relay is a pod: it reaches every node's Hubble server from the pod range.
+  { name = "hubble-pods", ports = [4244], from = pod_cidr },
+  # Apps send OpenTelemetry to the node's Alloy on its node's IP, from the pod range.
+  { name = "otlp-pods", ports = [4317, 4318], from = pod_cidr },
+  { name = "wireguard-nodes", ports = [51871], from = network.cidr, protocol = "udp" },
+] ~}
+---
+apiVersion: v1alpha1
+kind: NetworkRuleConfig
+name: ${rule.name}
+portSelector:
+  ports: ${jsonencode(rule.ports)}
+  protocol: ${try(rule.protocol, "tcp")}
+ingress:
+  - subnet: ${jsonencode(rule.from)}
+%{ endfor ~}
+%{ for name in sort(keys(vm.data_disks)) ~}
+---
+# Data disk `${name}`: the whole disk, as the LVM volume group `${name}` for TopoLVM.
+apiVersion: v1alpha1
+kind: LVMVolumeGroupConfig
+name: ${jsonencode(name)}
+provisioning:
+  volumeSelector:
+    match: ${jsonencode("disk.serial == \"${name}\"")}
+%{ endfor ~}
+---
+apiVersion: v1alpha1
+kind: StaticHostConfig
+name: ${jsonencode(api_host_entry.ip)}
+hostnames:
+  - ${jsonencode(api_host_entry.hostname)}

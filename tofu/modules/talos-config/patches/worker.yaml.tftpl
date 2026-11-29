@@ -1,0 +1,17 @@
+# Worker nodes: the Talos API from the node network only. Gateway traffic reaches
+# Envoy Gateway's pods through Cilium, not Talos's input chain.
+%{ for i, rule in [
+  { name = "apid-nodes", ports = [50000], from = network.cidr },
+] ~}
+%{ if i > 0 ~}
+---
+%{ endif ~}
+apiVersion: v1alpha1
+kind: NetworkRuleConfig
+name: ${rule.name}
+portSelector:
+  ports: ${jsonencode(rule.ports)}
+  protocol: ${try(rule.protocol, "tcp")}
+ingress:
+  - subnet: ${jsonencode(rule.from)}
+%{ endfor ~}

@@ -1,0 +1,51 @@
+#!/bin/sh
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# The static checks and the script tests, on the BSD tools.
+# Runs inside the bsd-userland image, on the checkout mounted at /src
+# (images/bsd-userland/run). Usage: bsd-userland-suite [CHECK ARGS...]
+# CHECK ARGS go to scripts/check; the default leaves out talos-validate, which
+# pulls an image and needs podman or Docker.
+set -u
+cd /src || exit 1
+
+# Refuse an image that drifted: on GNU tools, everything would pass and prove
+# nothing; on a bash older than 5, the scripts refuse to run.
+version=$(bash -c 'echo "$BASH_VERSION"' 2>/dev/null)
+case $version in
+  [5-9].* | [1-9][0-9].*) ;;
+  *) echo "bsd-userland: bash on PATH is ${version:-missing}, not 5 or later: install bash 5" >&2; exit 2 ;;
+esac
+if sed --version >/dev/null 2>&1; then
+  echo "bsd-userland: sed on PATH is GNU sed, not BSD sed" >&2
+  exit 2
+fi
+
+# ssh-keygen refuses a uid with no passwd entry; the image leaves the file
+# writable for this.
+if ! getent passwd "$(id -u)" >/dev/null; then
+  echo "dev:x:$(id -u):$(id -g):dev:$HOME:/bin/sh" >>/etc/passwd
+fi
+
+[ $# -gt 0 ] || set -- --skip talos-validate
+
+# The Ansible collections ansible-lint resolves modules from; with them
+# installed already, this does nothing.
+mise run ansible-deps || exit 1
+
+out=$(mktemp -d) || exit 1
+mise exec -- scripts/check "$@" >"$out/check" 2>&1 &
+check=$!
+mise run test >"$out/test" 2>&1 &
+test=$!
+wait "$check"; check_status=$?
+wait "$test"; test_status=$?
+
+echo "== scripts/check $*"
+cat "$out/check"
+echo "== bats tests/scripts"
+cat "$out/test"
+echo "== bsd-userland: bash $version; scripts/check exited $check_status, the tests $test_status"
+[ "$check_status" -eq 0 ] && [ "$test_status" -eq 0 ]

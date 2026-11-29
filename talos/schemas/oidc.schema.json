@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "The OpenID Connect provider every cluster's API server trusts (talos/oidc.yaml)",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "issuer_url": {
+      "description": "The issuer's https URL, with no query, fragment or user; empty means no OIDC sign-in.",
+      "type": "string",
+      "pattern": "^(https://[^\\s?#@]+)?$"
+    },
+    "client_id": {
+      "description": "The token audience; required with issuer_url.",
+      "type": "string"
+    },
+    "username_claim": { "$ref": "#/$defs/claim" },
+    "groups_claim": { "$ref": "#/$defs/claim" },
+    "prefix": {
+      "description": "Put before every user name and group.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.:/-]*$"
+    },
+    "required_claims": {
+      "description": "Claims a token must carry, each with an exact value: text or true or false.",
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/claim" },
+      "additionalProperties": {
+        "oneOf": [
+          { "type": "boolean" },
+          { "type": "string", "minLength": 1, "pattern": "^[^'\\\\\\x00-\\x1f\\x7f]+$" }
+        ]
+      }
+    }
+  },
+  "if": {
+    "required": ["issuer_url"],
+    "properties": { "issuer_url": { "minLength": 1 } }
+  },
+  "then": {
+    "required": ["client_id"],
+    "properties": { "client_id": { "minLength": 1 } }
+  },
+  "$defs": {
+    "claim": {
+      "description": "A claim name: letters, digits and underscores, not starting with a digit.",
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+    }
+  }
+}

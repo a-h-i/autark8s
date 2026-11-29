@@ -6,6 +6,8 @@ gitleaks = "8.30.1"
 # editorconfig-checker checks every file against .editorconfig (scripts/check.d/editorconfig.sh).
 editorconfig-checker = "4.0.2"
 opentofu = "1.13.10"
+# talosctl validates the rendered machine configs (tests/talos/validate.sh).
+talosctl = "1.14.7"
 # sops encrypts the secrets in the repo, with age keys.
 sops = "3.13.3"
 age = "1.3.2"
@@ -23,6 +25,9 @@ python = "3.13.18"
 uv = "0.13.10"
 "pipx:ansible-core" = "2.22.0"
 "pipx:ansible-lint" = "26.11.0"
+kubectl = "1.37.2"
+# kubectl oidc-login: sign-in through the OpenID Connect provider (scripts/kubeconfig --oidc).
+kubelogin = "1.36.4"
 # alloy validates the config the alloy role renders (tests/scripts/alloy-role.bats).
 "aqua:grafana/alloy" = "1.22.0"
 
@@ -47,6 +52,13 @@ run = "ansible-galaxy collection install -r ansible/requirements.yml -p ansible/
 [tasks.pre-push]
 description = "Run the static checks and the script tests in parallel"
 run = [{ tasks = ["check", "test"] }]
+
+# `mise run check-bsd`: the static checks and the script tests on BSD tools,
+# in a container with podman or docker (images/bsd-userland/).
+# What macOS as it ships runs; CI's bsd-userland job runs the same.
+[tasks.check-bsd]
+description = "Run the checks and script tests on BSD tools, in a container"
+run = "images/bsd-userland/run"
 
 # Entering the repo in a shell with `mise activate` installs the git pre-push
 # hook, unless the one there already runs `mise run pre-push`. A different

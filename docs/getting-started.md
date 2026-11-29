@@ -14,6 +14,8 @@ mise run test
 
 The scripts need bash 5 or later.
 
+`mise run check-bsd` runs the checks and the script tests again on BSD tools, in a container (podman or docker). A Mac's tools are BSD, so it shows what the scripts do there: run it before you change a script.
+
 Before the first Ansible run on a machine, `mise run ansible-deps` installs the collections the playbooks use. [ansible/README.md](../ansible/README.md) says how a playbook is run.
 
 ## 2. Replace the example keys
@@ -51,13 +53,25 @@ That makes them safe to leave by accident, and useless to keep: you can't decryp
    sops encrypt --in-place accounts/hetzner-robot.sops.yaml
    ```
 
-The cluster keys under `x-cluster-keys` are examples too: each cluster needs a key of its own.
+7. **Each cluster's keys.** The cluster keys under `x-cluster-keys` are examples too: each cluster needs a key of its own, and its own Talos secrets. For every cluster in `topology/clusters/`, with your age key in place and `XDG_RUNTIME_DIR` on tmpfs (on macOS, make a RAM disk with `scripts/ramdisk`):
+
+   ```
+   scripts/cluster-key-init <cluster>
+   scripts/talos-secrets-init <cluster>
+   ```
+
+   The first prints the cluster's age recipient: put it into `.sops.yaml` under `x-cluster-keys`, in place of the example key. The second writes `talos/<cluster>/secrets.sops.yaml` and the public `talos/<cluster>/kubernetes-ca.crt`. Commit the new files. [design/secrets.md](../design/secrets.md) says what each one holds.
 
 ## 3. Describe your servers and clusters
 
 The files under `topology/` are examples: two made-up servers, one vSwitch, and the clusters `observability` and `ci`. Replace them with your own. [topology/README.md](../topology/README.md) explains every field and every rule, and `mise run check` checks both.
 
 `tofu/modules/topology/tests/real.tftest.hcl` plans each cluster in `topology/` and asserts a few of its values, such as its hosts and its bridge. Rewrite its runs for your clusters in the same change.
+
+Each cluster's Talos machine configs come from its topology file. Two more places shape them, both explained in [talos/README.md](../talos/README.md):
+
+- **`talos/oidc.yaml`:** set `issuer_url` and `client_id` if you want people to sign in to the clusters' API servers through your identity provider. Left empty, the API servers trust no OIDC tokens.
+- **`talos/<cluster>/patches/`:** a cluster's own Talos config patches, for every node, a role, a node pool or one node. Rename the example folders `talos/ci/` and `talos/observability/` with your clusters.
 
 ## 4. Say where the servers send their telemetry
 

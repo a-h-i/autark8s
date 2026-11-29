@@ -1,6 +1,6 @@
 # Secrets
 
-How secrets work in this repo: who can decrypt what, and where each secret lives. Every secret is in the repo, encrypted with SOPS and age. A file's path decides who can decrypt it.
+How secrets work in this repo: who can decrypt what, and where each secret lives. Every secret is in the repo, encrypted with SOPS and age. A file's path decides who can decrypt it. On the machine that runs the scripts, decrypted values only ever land on tmpfs.
 
 ## 1. Two kinds of age key
 
@@ -9,6 +9,7 @@ How secrets work in this repo: who can decrypt what, and where each secret lives
   - They're listed under `x-admins` in `.sops.yaml`.
 - **Cluster keys:** one per cluster, listed under `x-cluster-keys` in `.sops.yaml`.
   - A cluster's key decrypts that cluster's Kubernetes secrets, and nothing else.
+  - Its private half is in the repo, in `talos/<cluster>/bootstrap.sops.yaml`, encrypted to admins only, so the cluster can be rebuilt.
   - So a cluster can read its own manifests' secrets, but never another cluster's, and never an admins-only secret.
 
 ## 2. Who can decrypt what: `.sops.yaml`
@@ -63,7 +64,39 @@ The keys the repo ships with are examples, and nothing-up-my-sleeve values: nobo
 - A server's passphrase can't be recovered once its file is lost: the file in git, encrypted to the admins, is the only copy.
 - An admin writes the other two files by hand.
 
-## 7. Adding an admin
+## 7. A cluster's secrets
+
+| File | Holds | Read by |
+|---|---|---|
+| `talos/<cluster>/bootstrap.sops.yaml` | `cluster_age_key` and `cluster_age_recipient`: the cluster's age key | Kept so the cluster can be rebuilt |
+| `talos/<cluster>/secrets.sops.yaml` | Talos's secrets bundle (`talosctl gen secrets`): the cluster ID and secret, the bootstrap token, the secretbox key that encrypts Secrets in etcd, the trustd token, the CAs for etcd, Kubernetes, the aggregator and the Talos API, and the service-account signing key | `scripts/kubernetes-ca`, which reads only the Kubernetes CA's certificate, `certs.k8s.crt` |
+| `talos/<cluster>/kubernetes-ca.crt` | The Kubernetes CA's certificate. Public, so it isn't encrypted | Anyone who needs to trust the cluster's API server |
+
+Once per cluster, in this order:
+
+1. **`scripts/cluster-key-init <cluster>`** creates the cluster's age key on tmpfs and stores both halves in `bootstrap.sops.yaml`. It prints the recipient, which you put under `x-cluster-keys` in `.sops.yaml` in place of the example key, and the cluster's creation rules use it.
+2. **`scripts/talos-secrets-init <cluster>`** runs `talosctl gen secrets` for the Talos contract that `talos_version` in `topology/clusters/<cluster>.yaml` names, and stores the bundle in `secrets.sops.yaml`. It also writes the Kubernetes CA's certificate to `kubernetes-ca.crt`. Commit both.
+
+**`scripts/kubernetes-ca <cluster>`** writes `kubernetes-ca.crt` again from the bundle, after a CA rotation. It decrypts only the certificate.
+
+The two init scripts share the same safeguards:
+
+- They refuse to replace an existing secret.
+- Plaintext exists only on tmpfs, and is deleted on exit.
+- The encrypted file is written to a temp file, then moved into place, so a failure never leaves half a file.
+- `--filename-override` applies the creation rule for the file's final path, even though the input sits on tmpfs.
+- Both encrypt to whatever recipients `.sops.yaml` holds. With the example admin key still there, nobody can decrypt the result: [replace the example keys](../docs/getting-started.md) first.
+
+## 8. Where decrypted values may live: `runtime_dir`
+
+- `runtime_dir <cluster>` in `scripts/lib.sh` refuses to run unless `$XDG_RUNTIME_DIR` is in memory: on tmpfs on Linux, on a RAM disk on macOS. It then creates `$XDG_RUNTIME_DIR/autark8s/<cluster>/` with mode 0700. Where the scripts and this file say tmpfs, they mean that folder, on either.
+- Every script that decrypts to a file writes there, and nowhere else. Mode 0700 keeps other users out, and tmpfs keeps it off the disk.
+- `/run/user/<uid>` is a per-user tmpfs, which systemd removes when the user's last session ends. Nothing reaches the disk, as long as swap is in RAM. Fedora's default zram swap is.
+- **macOS has no tmpfs.** `scripts/ramdisk` makes a RAM disk without root (`diskutil image attach --noMount ram://`, erased as HFS+ `autark8s-runtime`, at `/Volumes/autark8s-runtime` with mode 0700), and `XDG_RUNTIME_DIR` points at it. `runtime_dir` accepts a folder only on a device that `hdiutil info` lists with a `ram://` image path. How it differs from Linux:
+  - The disk lasts until `diskutil eject /Volumes/autark8s-runtime` or a reboot, not until the user's last session ends. Eject it when you're done.
+  - Its pages can reach swap, which macOS always encrypts on disk, where Fedora's zram keeps swap in RAM.
+
+## 9. Adding an admin
 
 1. The new admin creates an age key: `age-keygen -o ~/.config/sops/age/keys.txt`, and sends the public key (`age1…`) to an existing admin. The public key isn't a secret.
 2. The existing admin adds it to `x-admins` in `.sops.yaml`, with its own anchor, in alphabetical order by person.

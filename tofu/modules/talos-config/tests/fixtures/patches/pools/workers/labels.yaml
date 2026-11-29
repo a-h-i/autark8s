@@ -1,0 +1,5 @@
+# Test fixture: an extra pool patch. It must reach the workers pool (t-w-1) only.
+apiVersion: v1alpha1
+kind: KubeNodeConfig
+labels:
+  pool-patch: "yes"

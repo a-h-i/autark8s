@@ -1,0 +1,41 @@
+name: bsd-userland
+
+# The static checks and the script tests on BSD tools, in a Chimera Linux container (images/bsd-userland/).
+# Advisory: a red run shows but doesn't block a merge unless the branch rules require it.
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - scripts/**
+      - tests/**
+      - ansible/inventory/**
+      - images/bsd-userland/**
+      - mise.toml
+      - mise.lock
+      - .mise/**
+      - .github/workflows/bsd-userland.yaml
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+# A new push cancels the PR's previous run.
+concurrency:
+  group: bsd-userland-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  bsd-userland:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The Ansible collections, with the key the suite would use; it installs them when the cache misses.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ansible/collections
+          key: ansible-collections-${{ hashFiles('ansible/requirements.yml') }}
+      - name: Static checks and script tests on BSD tools
+        env:
+          BSD_USERLAND_RUNTIME: docker
+        run: images/bsd-userland/run

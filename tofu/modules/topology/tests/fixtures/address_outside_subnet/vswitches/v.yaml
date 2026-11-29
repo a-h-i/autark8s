@@ -3,4 +3,4 @@ vlan: 4000
 subnets:
   - { ip: "198.51.100.0", mask: 29, gateway: "198.51.100.1" }
 clusters:
-  t: { addresses: [{ ip: "198.51.101.2", prefix: 32 }] }
+  t: { addresses: [{ ip: "203.0.113.2", prefix: 32 }] }

@@ -36,7 +36,8 @@ How this repo is organised so that it can run several clusters on several server
 ├── docs/observability/             what metrics mean on the hosts and clusters
 ├── scripts/                        doctor, check, credentials on tmpfs, the OpenTofu wrapper,
 │                                   cluster-bootstrap, the Hetzner auction watcher, robot,
-│                                   host-capacity, outdated, example-keys, host-luks-init
+│                                   host-capacity, outdated, talosconfig, kubeconfig, example-keys, host-luks-init,
+│                                   cluster-key-init, talos-secrets-init, kubernetes-ca, ramdisk
 ├── images/                         container images built from this repo, one folder each;
 │                                   bsd-userland/ runs the checks and tests on BSD tools
 ├── tests/                          tests for the scripts and the Talos configs
@@ -74,9 +75,11 @@ How this repo is organised so that it can run several clusters on several server
 │   ├── modules/cluster-host/       one cluster's factory ISO, way-out network and VMs on one host
 │   └── clusters/<cluster>/         thin root: backend, per-host providers, the cluster's name
 ├── talos/
-│   ├── entra.yaml                  the Entra tenant and client IDs every API server trusts
+│   ├── oidc.yaml                   the OpenID Connect provider every API server trusts, if any
+│   ├── schemas/                    the JSON Schema of oidc.yaml (the oidc-schema check)
 │   └── <cluster>/                  machine-config patches (all, per role, pool and node),
-│                                   secrets.sops.yaml, kubernetes-ca.crt (public)
+│                                   bootstrap.sops.yaml (the cluster's age key), secrets.sops.yaml,
+│                                   kubernetes-ca.crt (public)
 └── kubernetes/                     everything Flux applies (§3)
 ```
 

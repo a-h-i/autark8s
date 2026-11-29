@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: scripts/ramdisk [SIZE_MIB]
+#
+# macOS only. Makes a RAM disk for decrypted files, which macOS can't keep on
+# tmpfs (design/secrets.md §8): `diskutil image attach --noMount ram://`,
+# erased as HFS+ autark8s-runtime, mounted at /Volumes/autark8s-runtime with mode
+# 0700. No root needed. SIZE_MIB is 64 by default. It lasts until
+# `diskutil eject /Volumes/autark8s-runtime` or a reboot. Point XDG_RUNTIME_DIR
+# at it; runtime_dir (scripts/lib.sh) refuses anything else on macOS.
+# RAMDISK_VOLUMES replaces /Volumes, for the tests.
+set -euo pipefail
+source "$(dirname -- "${BASH_SOURCE[0]}")/lib.sh"
+
+usage() {
+  echo "usage: scripts/ramdisk [SIZE_MIB]" >&2
+  exit 2
+}
+(($# <= 1)) || usage
+size=${1:-64}
+[[ $size =~ ^[1-9][0-9]*$ ]] || usage
+
+name=autark8s-runtime
+mnt=${RAMDISK_VOLUMES:-/Volumes}/$name
+
+[[ $(uname -s 2>/dev/null) == Darwin ]] ||
+  die "scripts/ramdisk is for macOS only: on Linux, XDG_RUNTIME_DIR (/run/user/<uid>) is tmpfs already"
+[[ ! -e $mnt ]] ||
+  die "$mnt already exists: a RAM disk is mounted there. Use it, or remove it with: diskutil eject $mnt"
+
+# 512-byte sectors. The attached disk is the first /dev/diskN it prints.
+out=$(diskutil image attach --noMount "ram://$((size * 2048))") ||
+  die "diskutil could not make a ${size} MiB RAM disk"
+dev=$(printf '%s\n' "$out" | awk 'match($0, /\/dev\/disk[0-9]+/) {print substr($0, RSTART, RLENGTH); exit}')
+[[ $dev == /dev/disk* ]] || die "diskutil image attach printed no device: $out"
+
+if ! diskutil erasevolume HFS+ "$name" "$dev" >/dev/null; then
+  diskutil eject "$dev" >/dev/null 2>&1 || true
+  die "diskutil could not erase $dev as $name; ejected it"
+fi
+chmod -- 0700 "$mnt" || die "cannot set mode 0700 on $mnt"
+
+cat <<MSG
+A ${size} MiB RAM disk ($dev) is at $mnt. Point the scripts at it, in this
+shell or your shell's profile:
+
+  export XDG_RUNTIME_DIR=$mnt
+
+It lasts until a reboot, or until you remove it, with everything on it:
+
+  diskutil eject $mnt
+MSG

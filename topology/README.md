@@ -4,6 +4,7 @@ What each server offers, and what each cluster runs on it.
 
 - **Readers:** OpenTofu reads `hosts/`, `clusters/` and `vswitches/` through the module [`tofu/modules/topology`](../tofu/modules/topology/README.md), which derives each cluster's networks and each VM's settings.
   - Ansible reads the same files through its inventory, `ansible/inventory/topology.sh`: every host file is a host, with the bridge, VLAN and MTU of each cluster that lists it. It derives them with the functions in `scripts/lib.sh`.
+  - The module [`tofu/modules/talos-config`](../tofu/modules/talos-config/README.md) renders each VM's Talos machine config from the topology module's outputs, with the cluster's own patches from `talos/<cluster>/patches/` ([talos/README.md](../talos/README.md)).
   - The module is the authority. The `network-agreement` check in `scripts/check` fails when the inventory or `scripts/lib.sh` derives a different network from it.
 - **Validation,** in two parts:
   - **Shape:** the `topology-schema` check in `scripts/check` validates every file against `schemas/host.schema.json`, `schemas/cluster.schema.json` or `schemas/vswitch.schema.json`: required fields, types, allowed values, and no unknown keys. A file's `name` must match its file name.

@@ -1,0 +1,5 @@
+# Test fixture: an extra per-node patch. It must reach t-w-1 only.
+apiVersion: v1alpha1
+kind: KubeNodeConfig
+labels:
+  fixture: "yes"

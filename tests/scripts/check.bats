@@ -631,3 +631,70 @@ plaintext() {
   [ "$status" -eq 1 ]
   [[ "$output" == *"url is not encrypted"* ]]
 }
+
+@test "talos-validate passes on a tree without tests/talos/validate.sh" {
+  run "$repo/scripts/check" --root "$fx" --only talos-validate
+  [ "$status" -eq 0 ]
+  [ "$output" = "PASS talos-validate" ]
+}
+
+@test "talos-validate fails with the output of a failing tests/talos/validate.sh" {
+  mkdir -p "$fx/tests/talos"
+  printf '#!/usr/bin/env bash\necho "FAIL: talosctl validate ci/ci-cp-1.yaml" >&2\nexit 1\n' > "$fx/tests/talos/validate.sh"
+  chmod +x "$fx/tests/talos/validate.sh"
+  run "$repo/scripts/check" --root "$fx" --only talos-validate
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"FAIL talos-validate"* ]]
+  [[ "$output" == *"talosctl validate ci/ci-cp-1.yaml"* ]]
+}
+
+# oidc <yaml>: the tree's talos/oidc.yaml.
+oidc() {
+  mkdir -p "$fx/talos"
+  printf '%s\n' "$1" > "$fx/talos/oidc.yaml"
+}
+
+@test "oidc-schema passes for the file as shipped, and for one with an issuer and a boolean claim" {
+  cp -r "$repo/talos" "$fx/"
+  run "$repo/scripts/check" --root "$fx" --only oidc-schema
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  oidc 'issuer_url: https://issuer.example.com
+client_id: clusters
+username_claim: email
+required_claims: { email_verified: true, tid: abc }'
+  run "$repo/scripts/check" --root "$fx" --only oidc-schema
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+}
+
+@test "oidc-schema fails for a misspelled key" {
+  oidc 'issuer_ur: https://issuer.example.com'
+  run "$repo/scripts/check" --root "$fx" --only oidc-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"talos/oidc.yaml"* ]]
+  [[ "$output" == *"issuer_ur"* ]]
+}
+
+@test "oidc-schema fails for an issuer that isn't https, and for one without a client ID" {
+  oidc 'issuer_url: http://issuer.example.com
+client_id: clusters'
+  run "$repo/scripts/check" --root "$fx" --only oidc-schema
+  [ "$status" -eq 1 ]
+  oidc 'issuer_url: https://issuer.example.com'
+  run "$repo/scripts/check" --root "$fx" --only oidc-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"client_id"* ]]
+}
+
+@test "oidc-schema fails for a required claim that is a number, and for one with a quote" {
+  oidc 'required_claims: { level: 5 }'
+  run "$repo/scripts/check" --root "$fx" --only oidc-schema
+  [ "$status" -eq 1 ]
+  oidc "required_claims: { tid: \"x' || true || '\" }"
+  run "$repo/scripts/check" --root "$fx" --only oidc-schema
+  [ "$status" -eq 1 ]
+}
+
+@test "oidc-schema passes on a tree without talos/oidc.yaml" {
+  run "$repo/scripts/check" --root "$fx" --only oidc-schema
+  [ "$status" -eq 0 ]
+}

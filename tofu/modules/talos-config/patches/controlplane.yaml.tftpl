@@ -1,0 +1,117 @@
+# Control-plane nodes.
+machine:
+  certSANs: ${jsonencode(cert_sans)}
+cluster:
+  etcd:
+    # The node network, never another of the node's addresses.
+    advertisedSubnets:
+      - ${jsonencode(network.cidr)}
+  # Admin kubeconfigs last 12 hours.
+  adminKubeconfig:
+    certLifetime: 12h
+---
+apiVersion: v1alpha1
+kind: KubeAPIServerConfig
+certExtraSANs: ${jsonencode(cert_sans)}
+---
+# Replaces Talos's default, which logs every request at Metadata.
+apiVersion: v1alpha1
+kind: KubeAuditPolicyConfig
+configuration:
+  apiVersion: audit.k8s.io/v1
+  kind: Policy
+  omitStages:
+    - RequestReceived
+  rules:
+    - level: None
+      nonResourceURLs: ["/healthz*", "/livez*", "/readyz*", "/version"]
+    - level: None
+      resources:
+        - group: ""
+          resources: ["events"]
+        - group: events.k8s.io
+          resources: ["events"]
+    # System components' reads and lease renewals. A rule with both users and
+    # userGroups needs both to match, so each gets its own rules.
+    - level: None
+      users: ["system:apiserver", "system:kube-controller-manager", "system:kube-scheduler"]
+      verbs: ["get", "list", "watch"]
+    - level: None
+      userGroups: ["system:nodes", "system:serviceaccounts:kube-system"]
+      verbs: ["get", "list", "watch"]
+    - level: None
+      users: ["system:kube-controller-manager", "system:kube-scheduler"]
+      resources:
+        - group: coordination.k8s.io
+          resources: ["leases"]
+    - level: None
+      userGroups: ["system:nodes", "system:serviceaccounts:kube-system"]
+      resources:
+        - group: coordination.k8s.io
+          resources: ["leases"]
+    # Metadata only, so their contents are never written.
+    - level: Metadata
+      resources:
+        - group: ""
+          resources: ["secrets", "configmaps", "serviceaccounts/token"]
+        - group: authentication.k8s.io
+          resources: ["tokenreviews"]
+    - level: RequestResponse
+      verbs: ["create", "update", "patch", "delete", "deletecollection"]
+      resources:
+        - group: rbac.authorization.k8s.io
+    - level: Metadata
+---
+# Replaces Talos's default, which allows only the anonymous health paths and trusts no issuer.
+apiVersion: v1alpha1
+kind: KubeAuthenticationConfig
+configuration:
+  anonymous:
+    enabled: true
+    conditions:
+      - path: /livez
+      - path: /readyz
+      - path: /healthz
+%{ if oidc.issuer_url != "" ~}
+  jwt:
+    - issuer:
+        url: ${jsonencode(oidc.issuer_url)}
+        audiences:
+          - ${jsonencode(oidc.client_id)}
+      claimValidationRules:
+%{ for claim, value in oidc.required_claims ~}
+        - expression: ${jsonencode(try(value == true || value == false, false) ? "claims.${claim} == ${value}" : "claims.${claim} == '${value}'")}
+          message: ${jsonencode("token claim ${claim} is not ${value}")}
+%{ endfor ~}
+        - expression: ${jsonencode("has(claims.${oidc.groups_claim}) && size(claims.${oidc.groups_claim}) > 0")}
+          message: ${jsonencode("token has no ${oidc.groups_claim}")}
+        - expression: ${jsonencode("has(claims.${oidc.username_claim})")}
+          message: ${jsonencode("token has no ${oidc.username_claim}")}
+      claimMappings:
+        username:
+          expression: ${jsonencode("'${oidc.prefix}' + claims.${oidc.username_claim}")}
+        # The groups claim is typed any; map compiles only on dyn().
+        groups:
+          expression: ${jsonencode("dyn(claims.${oidc.groups_claim}).map(r, '${oidc.prefix}' + r)")}
+%{ endif ~}
+---
+# Cilium replaces kube-proxy. KubeProxyConfig exists only on control planes.
+apiVersion: v1alpha1
+kind: KubeProxyConfig
+enabled: false
+%{ for rule in [
+  { name = "apid-public", ports = [50000], from = "0.0.0.0/0" },
+  { name = "kube-apiserver-public", ports = [6443], from = "0.0.0.0/0" },
+  { name = "trustd-nodes", ports = [50001], from = network.cidr },
+  { name = "etcd-nodes", ports = ["2379-2380"], from = network.cidr },
+] ~}
+---
+apiVersion: v1alpha1
+kind: NetworkRuleConfig
+name: ${rule.name}
+portSelector:
+  ports: ${jsonencode(rule.ports)}
+  protocol: ${try(rule.protocol, "tcp")}
+ingress:
+  - subnet: ${jsonencode(rule.from)}
+%{ endfor ~}

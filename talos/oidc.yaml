@@ -1,0 +1,13 @@
+# The OpenID Connect provider every cluster's API server trusts; see talos/README.md.
+# The issuer's https URL; empty means the API server accepts no OIDC tokens.
+issuer_url: ""
+# The token audience: your provider's client ID for the clusters; required with issuer_url.
+client_id: ""
+# The claim the user name comes from.
+username_claim: preferred_username
+# The claim the groups come from, a list of strings.
+groups_claim: roles
+# Put before every user name and group, so they can't clash with the cluster's own.
+prefix: "oidc:"
+# Claims a token must carry with exactly these values, text or true or false, such as a directory ID.
+required_claims: {}

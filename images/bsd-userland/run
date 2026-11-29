@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Build the bsd-userland image and run the static checks and the script tests
+# in it, on the BSD tools. `mise run check-bsd` and CI run this.
+# Usage: images/bsd-userland/run [--tree DIR] [CHECK ARGS...]
+#
+# --tree checks another checkout, such as an older commit's worktree; the image
+# is still built from this one. CHECK ARGS go to scripts/check inside the image
+# (default: --skip talos-validate).
+# BSD_USERLAND_RUNTIME picks podman or docker; otherwise podman, else docker.
+set -euo pipefail
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+repo=$(cd -- "$here/../.." && pwd -P)
+die() { echo "$*" >&2; exit 1; }
+
+tree=$repo
+if [[ ${1-} == --tree ]]; then
+  [[ $# -ge 2 ]] || die "--tree needs a directory"
+  tree=$(cd -- "$2" 2>/dev/null && pwd -P) || die "no such directory: $2"
+  shift 2
+fi
+
+runtime=${BSD_USERLAND_RUNTIME:-}
+if [[ -z $runtime ]]; then
+  runtime=$(command -v podman || command -v docker) ||
+    die "the BSD-userland suite needs podman or docker"
+  runtime=$(basename "$runtime")
+fi
+image=autark8s-bsd-userland:local
+
+case $runtime in
+  docker)
+    # buildx: CI points it at the shared BuildKit, which needs --load.
+    docker buildx build --load -t "$image" -f "$here/Dockerfile" "$repo"
+    # The caller's uid, so what the suite writes into the checkout stays theirs
+    # and git sees no "dubious ownership".
+    user=(--user "$(id -u):$(id -g)") ;;
+  podman)
+    podman build -t "$image" -f "$here/Dockerfile" "$repo"
+    # label=disable: on SELinux hosts the mounted checkout is unreadable otherwise.
+    user=(--userns=keep-id --security-opt label=disable) ;;
+  *) die "unknown runtime: $runtime (podman or docker)" ;;
+esac
+
+# A worktree's .git points into the main checkout's; mount that at the same
+# path, so git in the container lists the files as git outside it does.
+mounts=(-v "$tree:/src")
+common=$(git -C "$tree" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=
+if [[ -n $common && $common != "$tree"/* ]]; then
+  mounts+=(-v "$common:$common")
+fi
+
+exec "$runtime" run --rm "${user[@]}" "${mounts[@]}" "$image" "$@"

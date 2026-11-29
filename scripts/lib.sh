@@ -25,6 +25,44 @@ repo_root() {
   (cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 }
 
+# runtime_dir <cluster>: create $XDG_RUNTIME_DIR/autark8s/<cluster> with mode 0700
+# and print it. Decrypted credentials live only here, so it refuses anything
+# that isn't in memory: tmpfs on Linux, a RAM disk on macOS, which
+# has no tmpfs (scripts/ramdisk; design/secrets.md §8).
+runtime_dir() {
+  local cluster=${1:?runtime_dir: cluster name required}
+  [[ -n ${XDG_RUNTIME_DIR:-} ]] || die "XDG_RUNTIME_DIR is not set"
+  if [[ $(uname -s 2>/dev/null) == Darwin ]]; then
+    on_ram_disk "$XDG_RUNTIME_DIR" ||
+      die "XDG_RUNTIME_DIR ($XDG_RUNTIME_DIR) is not on a RAM disk: make one with scripts/ramdisk, and set XDG_RUNTIME_DIR to the folder it prints (design/secrets.md §8)"
+  else
+    command -v findmnt >/dev/null 2>&1 ||
+      die "cannot tell whether XDG_RUNTIME_DIR ($XDG_RUNTIME_DIR) is on tmpfs: no findmnt (util-linux). Decrypted credentials live only in memory (design/secrets.md §8)"
+    local fstype
+    fstype=$(findmnt -no FSTYPE --target "$XDG_RUNTIME_DIR" 2>/dev/null) || true
+    [[ $fstype == tmpfs ]] || die "XDG_RUNTIME_DIR ($XDG_RUNTIME_DIR) is not on tmpfs"
+  fi
+  local dir=$XDG_RUNTIME_DIR/autark8s/$cluster
+  (umask 077 && mkdir -p -- "$dir") || die "cannot create $dir"
+  # The -- goes before the mode: BSD chmod reads one after it as a path.
+  chmod -- 0700 "$XDG_RUNTIME_DIR/autark8s" "$dir" || die "cannot set mode 0700 on $dir"
+  printf '%s\n' "$dir"
+}
+
+# on_ram_disk <path>: the path is on a disk attached from ram:// (macOS;
+# scripts/ramdisk attaches it with diskutil). df names the path's device; `hdiutil info` lists each attached
+# image's image-path, then its devices.
+on_ram_disk() {
+  local dev
+  dev=$(df -P -- "$1" 2>/dev/null | awk 'NR == 2 {print $1}') || return 1
+  [[ $dev == /dev/disk* ]] || return 1
+  hdiutil info 2>/dev/null | awk -v dev="$dev" -v whole="${dev%s[0-9]*}" '
+    /^=+$/ { ram = 0 }
+    $1 == "image-path" { ram = ($3 ~ /^ram:\/\//) }
+    ram && ($1 == dev || $1 == whole) { found = 1 }
+    END { exit !found }'
+}
+
 # Put this repo's pinned tools (mise.toml) first on PATH. mise shims pick a
 # version from the current directory, and scripts may run from elsewhere, such
 # as a test fixture. Where mise or mise.toml is absent (a fixture copy of

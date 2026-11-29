@@ -1,0 +1,6 @@
+# The build reads only the tool pins and this folder.
+*
+!mise.toml
+!mise.lock
+!.mise/
+!images/bsd-userland/

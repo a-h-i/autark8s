@@ -385,8 +385,8 @@ run "address_outside_subnet" {
   }
 
   assert {
-    condition     = output.address_problems == tolist(["t: 198.51.101.2/32 is inside none of the vSwitch's IPv4 subnets (A3)"])
-    error_message = "address_outside_subnet must report only: t: 198.51.101.2/32 is inside none of the vSwitch's IPv4 subnets (A3)"
+    condition     = output.address_problems == tolist(["t: 203.0.113.2/32 is inside none of the vSwitch's IPv4 subnets (A3)"])
+    error_message = "address_outside_subnet must report only: t: 203.0.113.2/32 is inside none of the vSwitch's IPv4 subnets (A3)"
   }
 
   expect_failures = [output.cluster]
@@ -497,8 +497,8 @@ run "subnet_gateway_outside" {
   }
 
   assert {
-    condition     = output.address_problems == tolist(["subnet 198.51.100.0/29: the gateway 198.51.101.1 is outside it (A7)"])
-    error_message = "subnet_gateway_outside must report only: subnet 198.51.100.0/29: the gateway 198.51.101.1 is outside it (A7)"
+    condition     = output.address_problems == tolist(["subnet 198.51.100.0/29: the gateway 203.0.113.1 is outside it (A7)"])
+    error_message = "subnet_gateway_outside must report only: subnet 198.51.100.0/29: the gateway 203.0.113.1 is outside it (A7)"
   }
 
   expect_failures = [output.cluster]
@@ -601,7 +601,7 @@ run "public_routes_two_subnets" {
       length(output.cluster.network.public_routes) == 2 &&
       output.cluster.network.public_routes[0].table == 210 && output.cluster.network.public_routes[0].priority == 2100 &&
       output.cluster.network.public_routes[1].table == 211 && output.cluster.network.public_routes[1].priority == 2101 &&
-      output.cluster.network.public_routes[1].subnet == "198.51.101.0/29"
+      output.cluster.network.public_routes[1].subnet == "203.0.113.0/29"
     )
     error_message = "A second subnet with a block gets table 211 and priority 2101."
   }
