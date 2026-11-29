@@ -1,0 +1,139 @@
+name: t
+id: 7
+talos_version: v1.14.4
+kubernetes_version: v1.37.2
+extensions: [siderolabs/qemu-guest-agent]
+api_hostname: null
+hosts: [h2, h1, h3]
+max_pods: 150
+node_pools:
+  controlplane:
+    role: controlplane
+    nodes:
+      t-cp-1:
+        { host: h1, vcpu: 2, cpu_pool: shared, cpu_shares: 1024,
+          memory_mib: 128, storage_pool: p1, system_disk_gib: 20,
+          ip_last_octet: 10 }
+  worker:
+    role: worker
+    nodes:
+      t-w-0:
+        { host: h1, vcpu: 1, cpu_pool: shared, cpu_shares: 1024,
+          memory_mib: 128, storage_pool: p1, system_disk_gib: 20,
+          ip_last_octet: 20 }
+      t-w-1:
+        { host: h1, vcpu: 1, cpu_pool: shared, cpu_shares: 1024,
+          memory_mib: 128, storage_pool: p1, system_disk_gib: 20,
+          ip_last_octet: 21 }
+      t-w-2:
+        { host: h1, vcpu: 1, cpu_pool: shared, cpu_shares: 1024,
+          memory_mib: 128, storage_pool: p1, system_disk_gib: 20,
+          ip_last_octet: 22 }
+      t-w-3:
+        { host: h1, vcpu: 1, cpu_pool: shared, cpu_shares: 1024,
+          memory_mib: 128, storage_pool: p1, system_disk_gib: 20,
+          ip_last_octet: 23 }
+      t-w-4:
+        { host: h1, vcpu: 1, cpu_pool: shared, cpu_shares: 1024,
+          memory_mib: 128, storage_pool: p1, system_disk_gib: 20,
+          ip_last_octet: 24 }
+      t-w-5:
+        { host: h1, vcpu: 1, cpu_pool: shared, cpu_shares: 1024,
+          memory_mib: 128, storage_pool: p1, system_disk_gib: 20,
+          ip_last_octet: 25 }
+      t-w-6:
+        { host: h1, vcpu: 1, cpu_pool: shared, cpu_shares: 1024,
+          memory_mib: 128, storage_pool: p1, system_disk_gib: 20,
+          ip_last_octet: 26 }
+      t-w-7:
+        { host: h1, vcpu: 1, cpu_pool: shared, cpu_shares: 1024,
+          memory_mib: 128, storage_pool: p1, system_disk_gib: 20,
+          ip_last_octet: 27 }
+      t-w-8:
+        { host: h1, vcpu: 1, cpu_pool: shared, cpu_shares: 1024,
+          memory_mib: 128, storage_pool: p1, system_disk_gib: 20,
+          ip_last_octet: 28 }
+      t-w-9:
+        { host: h1, vcpu: 1, cpu_pool: shared, cpu_shares: 1024,
+          memory_mib: 128, storage_pool: p1, system_disk_gib: 20,
+          ip_last_octet: 29 }
+      t-w-10:
+        { host: h1, vcpu: 1, cpu_pool: shared, cpu_shares: 1024,
+          memory_mib: 128, storage_pool: p1, system_disk_gib: 20,
+          ip_last_octet: 30 }
+      t-w-11:
+        { host: h1, vcpu: 1, cpu_pool: shared, cpu_shares: 1024,
+          memory_mib: 128, storage_pool: p1, system_disk_gib: 20,
+          ip_last_octet: 31 }
+      t-w-12:
+        { host: h1, vcpu: 1, cpu_pool: shared, cpu_shares: 1024,
+          memory_mib: 128, storage_pool: p1, system_disk_gib: 20,
+          ip_last_octet: 32 }
+      t-w-13:
+        { host: h1, vcpu: 1, cpu_pool: shared, cpu_shares: 1024,
+          memory_mib: 128, storage_pool: p1, system_disk_gib: 20,
+          ip_last_octet: 33 }
+      t-w-14:
+        { host: h1, vcpu: 1, cpu_pool: shared, cpu_shares: 1024,
+          memory_mib: 128, storage_pool: p1, system_disk_gib: 20,
+          ip_last_octet: 34 }
+      t-w-15:
+        { host: h1, vcpu: 1, cpu_pool: shared, cpu_shares: 1024,
+          memory_mib: 128, storage_pool: p1, system_disk_gib: 20,
+          ip_last_octet: 35 }
+      t-w-16:
+        { host: h1, vcpu: 1, cpu_pool: shared, cpu_shares: 1024,
+          memory_mib: 128, storage_pool: p1, system_disk_gib: 20,
+          ip_last_octet: 36 }
+      t-w-17:
+        { host: h1, vcpu: 1, cpu_pool: shared, cpu_shares: 1024,
+          memory_mib: 128, storage_pool: p1, system_disk_gib: 20,
+          ip_last_octet: 37 }
+      t-w-18:
+        { host: h1, vcpu: 1, cpu_pool: shared, cpu_shares: 1024,
+          memory_mib: 128, storage_pool: p1, system_disk_gib: 20,
+          ip_last_octet: 38 }
+      t-w-19:
+        { host: h1, vcpu: 1, cpu_pool: shared, cpu_shares: 1024,
+          memory_mib: 128, storage_pool: p1, system_disk_gib: 20,
+          ip_last_octet: 39 }
+      t-w-20:
+        { host: h1, vcpu: 1, cpu_pool: shared, cpu_shares: 1024,
+          memory_mib: 128, storage_pool: p1, system_disk_gib: 20,
+          ip_last_octet: 40 }
+      t-w-21:
+        { host: h1, vcpu: 1, cpu_pool: shared, cpu_shares: 1024,
+          memory_mib: 128, storage_pool: p1, system_disk_gib: 20,
+          ip_last_octet: 41 }
+      t-w-22:
+        { host: h1, vcpu: 1, cpu_pool: shared, cpu_shares: 1024,
+          memory_mib: 128, storage_pool: p1, system_disk_gib: 20,
+          ip_last_octet: 42 }
+      t-w-23:
+        { host: h1, vcpu: 1, cpu_pool: shared, cpu_shares: 1024,
+          memory_mib: 128, storage_pool: p1, system_disk_gib: 20,
+          ip_last_octet: 43 }
+      t-w-24:
+        { host: h1, vcpu: 1, cpu_pool: shared, cpu_shares: 1024,
+          memory_mib: 128, storage_pool: p1, system_disk_gib: 20,
+          ip_last_octet: 44 }
+      t-w-25:
+        { host: h1, vcpu: 1, cpu_pool: shared, cpu_shares: 1024,
+          memory_mib: 128, storage_pool: p1, system_disk_gib: 20,
+          ip_last_octet: 45 }
+      t-w-26:
+        { host: h1, vcpu: 1, cpu_pool: shared, cpu_shares: 1024,
+          memory_mib: 128, storage_pool: p1, system_disk_gib: 20,
+          ip_last_octet: 46 }
+      t-w-27:
+        { host: h1, vcpu: 1, cpu_pool: shared, cpu_shares: 1024,
+          memory_mib: 128, storage_pool: p1, system_disk_gib: 20,
+          ip_last_octet: 47 }
+      t-w-28:
+        { host: h1, vcpu: 1, cpu_pool: shared, cpu_shares: 1024,
+          memory_mib: 128, storage_pool: p1, system_disk_gib: 20,
+          ip_last_octet: 48 }
+      t-w-29:
+        { host: h1, vcpu: 1, cpu_pool: shared, cpu_shares: 1024,
+          memory_mib: 128, storage_pool: p1, system_disk_gib: 20,
+          ip_last_octet: 49 }

@@ -1,0 +1,39 @@
+# Who can decrypt what, by path (design/secrets.md).
+#
+# - The first rule that matches a file's path wins. There's no catch-all, so
+#   encrypting anywhere else fails.
+# - Rules use unanchored path_regex, so relative and absolute paths both match.
+# - Every key here is an example, and a nothing-up-my-sleeve value: nobody holds
+#   its private half (scripts/example-keys prints them). Replace them with your
+#   own before you encrypt anything: docs/getting-started.md.
+# - Adding an admin: add their recipient to x-admins, add their alias to every
+#   cluster rule, then run `sops updatekeys` on every *.sops.yaml file.
+
+# Admins: one age recipient per person, in alphabetical order by person.
+x-admins: &admins
+  - &example-admin age1gwwt4a2sqe8hk5ussehhypcphm4urgl7gzreqxxr76jskc2wmanqgzfgvd
+
+# Cluster keys: one per cluster.
+x-cluster-keys:
+  ci: &ci age15rsl0atukywgj2zvdddyuykqer4nz4udwrtxw2qu3q977w96lvxqhpx4w3
+  observability: &observability age1uwsugjywtucet2zwealrgerxh55yfmlp2zdu6y902dyyufgz8a7shxpgl2
+
+creation_rules:
+  # Cluster secrets in kubernetes/: admins plus that cluster's key.
+  # Only data and stringData are encrypted: Flux can't decrypt a manifest whose
+  # apiVersion, kind or metadata is encrypted.
+  # The ci cluster.
+  - path_regex: kubernetes/(infrastructure/(controllers|configs)/ci|apps/ci)/.*\.sops\.ya?ml$
+    encrypted_regex: ^(data|stringData)$
+    age:
+      - *example-admin
+      - *ci
+  # The observability cluster.
+  - path_regex: kubernetes/(infrastructure/(controllers|configs)/observability|apps/observability)/.*\.sops\.ya?ml$
+    encrypted_regex: ^(data|stringData)$
+    age:
+      - *example-admin
+      - *observability
+  # Talos, OpenTofu and Ansible secrets, and the credentials of outside accounts: admins only.
+  - path_regex: (talos|tofu|ansible|accounts)/.*\.sops\.ya?ml$
+    age: *admins

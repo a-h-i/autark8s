@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "topology/vswitches/<name>.yaml",
+  "description": "One vSwitch. Fields: topology/README.md. The topology-schema check validates every vSwitch file against this.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "clusters"],
+  "properties": {
+    "name": { "$ref": "#/$defs/name" },
+    "provider_id": { "type": "integer", "minimum": 1 },
+    "vlan": { "type": "integer", "minimum": 4000, "maximum": 4091 },
+    "subnets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ip", "mask", "gateway"],
+        "properties": {
+          "ip": { "type": "string" },
+          "mask": { "type": "integer", "minimum": 0, "maximum": 128 },
+          "gateway": { "type": "string" }
+        }
+      }
+    },
+    "clusters": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/name" },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["addresses"],
+        "properties": {
+          "addresses": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["ip", "prefix"],
+              "properties": {
+                "ip": { "type": "string", "pattern": "^((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\\.){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])$" },
+                "prefix": { "type": "integer", "minimum": 0, "maximum": 32 }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" }
+  }
+}

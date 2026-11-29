@@ -1,0 +1,4 @@
+name: w
+vlan: 4001
+clusters:
+  t: { addresses: [] }

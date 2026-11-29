@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""Print the repo's example public keys, which are nothing-up-my-sleeve values.
+
+  scripts/example-keys admin-age            the example admin's age recipient
+  scripts/example-keys admin-ssh            the example admin's SSH public key
+  scripts/example-keys cluster-age NAME     the example age recipient of the cluster NAME
+
+No private key was ever made for them. Each public key is the SHA-256 hash of
+PHRASE and a label, so its private half is the discrete logarithm of a hash
+output, which nobody can compute. Run this to see that the keys in .sops.yaml
+and ansible/files/admins.pub are these and nothing else.
+
+- age: an X25519 public key is any 32 bytes, so the recipient is the hash itself.
+- SSH: an Ed25519 public key is a point on the curve, which about half of all
+  32-byte values are. A counter is appended to the label, and the first hash
+  that is a point is the key.
+"""
+
+import argparse
+import base64
+import hashlib
+import struct
+
+PHRASE = "autark8s example key: nobody holds the private half"
+SSH_COMMENT = "example-admin-nobody-holds-this-key"
+
+BECH32 = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
+P = 2**255 - 19  # the field of Curve25519
+D = -121665 * pow(121666, -1, P) % P  # Ed25519's curve constant
+
+
+def digest(label):
+    return hashlib.sha256(f"{PHRASE} ({label})".encode()).digest()
+
+
+def bech32(prefix, data):
+    """Encode bytes as a Bech32 string, the form age writes a recipient in."""
+    fives, acc, bits = [], 0, 0
+    for byte in data:
+        acc, bits = (acc << 8) | byte, bits + 8
+        while bits >= 5:
+            bits -= 5
+            fives.append((acc >> bits) & 31)
+    if bits:
+        fives.append((acc << (5 - bits)) & 31)
+    check = 1
+    for value in [ord(c) >> 5 for c in prefix] + [0] + [ord(c) & 31 for c in prefix] + fives + [0] * 6:
+        top, check = check >> 25, (check & 0x1FFFFFF) << 5 ^ value
+        for i, generator in enumerate((0x3B6A57B2, 0x26508E6D, 0x1EA119FA, 0x3D4233DD, 0x2A1462B3)):
+            if (top >> i) & 1:
+                check ^= generator
+    check ^= 1
+    return prefix + "1" + "".join(BECH32[v] for v in fives + [(check >> 5 * (5 - i)) & 31 for i in range(6)])
+
+
+def age_recipient(label):
+    return bech32("age", digest(label))
+
+
+def is_ed25519_point(key):
+    """Whether the 32 bytes decode to a point on Ed25519: y is in the field, and x squared has a root."""
+    y = int.from_bytes(key, "little") & ((1 << 255) - 1)
+    if y >= P:
+        return False
+    x_squared = (y * y - 1) * pow(D * y * y + 1, -1, P) % P
+    return x_squared == 0 or pow(x_squared, (P - 1) // 2, P) == 1
+
+
+def ssh_public_key(label):
+    counter = 0
+    while not is_ed25519_point(key := digest(f"{label} {counter}")):
+        counter += 1
+    blob = struct.pack(">I", 11) + b"ssh-ed25519" + struct.pack(">I", 32) + key
+    return f"ssh-ed25519 {base64.b64encode(blob).decode()} {SSH_COMMENT}"
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Print the repo's example public keys.")
+    sub = ap.add_subparsers(dest="key", required=True)
+    sub.add_parser("admin-age", help="the example admin's age recipient")
+    sub.add_parser("admin-ssh", help="the example admin's SSH public key")
+    sub.add_parser("cluster-age", help="the example age recipient of a cluster").add_argument("name")
+    args = ap.parse_args()
+    if args.key == "admin-age":
+        print(age_recipient("age admin"))
+    elif args.key == "admin-ssh":
+        print(ssh_public_key("ssh admin"))
+    else:
+        print(age_recipient(f"age cluster {args.name}"))
+
+
+if __name__ == "__main__":
+    main()

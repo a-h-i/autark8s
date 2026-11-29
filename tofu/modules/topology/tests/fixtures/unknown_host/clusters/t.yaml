@@ -1,0 +1,23 @@
+name: t
+id: 7
+talos_version: v1.14.4
+kubernetes_version: v1.37.2
+extensions: [siderolabs/qemu-guest-agent]
+api_hostname: null
+hosts: [h1, h2]
+node_pools:
+  controlplane:
+    role: controlplane
+    nodes:
+      t-cp-1:
+        { host: h1, vcpu: 2, cpu_pool: exclusive, cpu_shares: 2048,
+          memory_mib: 4096, storage_pool: images, system_disk_gib: 20,
+          ip_last_octet: 10 }
+  worker:
+    role: worker
+    nodes:
+      t-w-1:
+        { host: h2, vcpu: 2, cpu_pool: shared, cpu_shares: 1024,
+          memory_mib: 4096, storage_pool: images, system_disk_gib: 20,
+          data_disks: { data: { gib: 20, storage_pool: images } },
+          ip_last_octet: 21 }

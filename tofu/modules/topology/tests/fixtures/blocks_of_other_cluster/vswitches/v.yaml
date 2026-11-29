@@ -1,0 +1,7 @@
+name: v
+vlan: 4000
+subnets:
+  - { ip: "198.51.100.0", mask: 24, gateway: "198.51.100.1" }
+clusters:
+  t: { addresses: [] }
+  u: { addresses: [{ ip: "198.51.100.16", prefix: 32 }] }

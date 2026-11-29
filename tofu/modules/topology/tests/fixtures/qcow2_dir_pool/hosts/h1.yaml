@@ -1,0 +1,9 @@
+name: h1
+address: 192.0.2.11
+region: az1.local
+libvirt_uri: qemu:///system
+hardware:
+  memory_mib: 16384
+reserve_mib: 4096
+lock_memory: true
+cpus: { exclusive: [2, 3], shared: [4, 5, 6, 7] }

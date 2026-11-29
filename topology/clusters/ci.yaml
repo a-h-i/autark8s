@@ -1,0 +1,61 @@
+# yaml-language-server: $schema=../schemas/cluster.schema.json
+# The CI cluster: GitHub Actions runners, a pull-through registry cache and
+# BuildKit. It runs on one host, so it needs no vSwitch.
+# See topology/README.md for every field.
+name: ci
+# Unique per cluster: Cilium's cluster ID, pods in 10.(128+id).0.0/16 and nodes in 10.32.<id>.0/24.
+id: 2
+requirements:
+  data: internal
+talos_version: v1.14.7
+kubernetes_version: v1.37.2
+extensions: [siderolabs/qemu-guest-agent]
+api_hostname: k8s.ci.example.com
+# Every host the cluster may run VMs on.
+hosts: [host-1]
+node_pools:
+  controlplane:
+    role: controlplane
+    nodes:
+      ci-cp-1:
+        {
+          host: host-1,
+          vcpu: 2,
+          cpu_pool: exclusive,
+          cpu_shares: 1024,
+          memory_mib: 6144,
+          storage_pool: vms,
+          system_disk_gib: 20,
+          ip_last_octet: 10,
+        }
+  services:
+    role: worker
+    nodes:
+      ci-services:
+        {
+          host: host-1,
+          vcpu: 8,
+          cpu_pool: shared,
+          cpu_shares: 1024,
+          memory_mib: 16384,
+          storage_pool: vms,
+          system_disk_gib: 20,
+          data_disks: { data: { gib: 200, storage_pool: vms } },
+          ip_last_octet: 21,
+        }
+  runners:
+    role: worker
+    taints: [{ key: autark8s.org/pool, value: runners, effect: NoSchedule }]
+    nodes:
+      ci-runners:
+        {
+          host: host-1,
+          vcpu: 16,
+          cpu_pool: shared,
+          cpu_shares: 1024,
+          memory_mib: 49152,
+          storage_pool: vms,
+          system_disk_gib: 40,
+          data_disks: { scratch: { gib: 300, storage_pool: data, scratch: true } },
+          ip_last_octet: 31,
+        }
