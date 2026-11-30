@@ -29,3 +29,8 @@ Every `autark8s.org/` key, and what selects on it. A new key gets its row here i
 | Key | On | Value | Selected by |
 |---|---|---|---|
 | `autark8s.org/pool` | Nodes, as a label; a pool may also use it as a taint key | The node pool's name | Scheduling: node selectors, affinity and tolerations |
+| `autark8s.org/resourceset` | The `ResourceSetInputProvider`s in `kubernetes/clusters/<cluster>/lb-pools.yaml` | The name of the ResourceSet that reads them: `lb-pools` | That ResourceSet's `inputsFrom` selector |
+| `autark8s.org/helm-strategy` | A `HelmRelease` | `own`: it sets its own install and upgrade strategy | `kubernetes/clusters/base/helm-defaults`, which patches every HelmRelease without it |
+| `autark8s.org/helm-drift-detection` | A `HelmRelease` | `own`: it sets its own drift detection | `kubernetes/clusters/base/helm-defaults`, which patches every HelmRelease without it |
+| `autark8s.org/api-server-access` | A `Namespace` | `"true"`: the pods in it may reach the API server | The cluster-wide policy `api-server-labelled-namespaces` in `kubernetes/infrastructure/configs/base/security` |
+| `autark8s.org/world-ingress` | A pod | `"true"`: it may receive traffic from outside the cluster | The cluster-wide policy `deny-world-ingress` in `kubernetes/infrastructure/configs/base/security`, which denies it to every pod without this label |

@@ -8,6 +8,8 @@
 # (images/bsd-userland/run). Usage: bsd-userland-suite [CHECK ARGS...]
 # CHECK ARGS go to scripts/check; the default leaves out talos-validate, which
 # pulls an image and needs podman or Docker.
+# The kustomize check's schemas are cached in the checkout's .cache/, which the container
+# shares; a cold cache needs the network once.
 set -u
 cd /src || exit 1
 

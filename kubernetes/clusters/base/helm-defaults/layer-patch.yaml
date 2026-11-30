@@ -1,0 +1,34 @@
+# Every HelmRelease retries a failed install or upgrade as it is, with no rollback or uninstall,
+# and corrects drift. A HelmRelease labelled autark8s.org/helm-strategy: own or
+# autark8s.org/helm-drift-detection: own is left alone for that setting and sets its own.
+- op: add
+  path: /spec/patches
+  value:
+    - target:
+        kind: HelmRelease
+        labelSelector: autark8s.org/helm-strategy!=own
+      patch: |
+        apiVersion: helm.toolkit.fluxcd.io/v2
+        kind: HelmRelease
+        metadata:
+          name: all
+        spec:
+          install:
+            strategy:
+              name: RetryOnFailure
+              retryInterval: 1m
+          upgrade:
+            strategy:
+              name: RetryOnFailure
+              retryInterval: 1m
+    - target:
+        kind: HelmRelease
+        labelSelector: autark8s.org/helm-drift-detection!=own
+      patch: |
+        apiVersion: helm.toolkit.fluxcd.io/v2
+        kind: HelmRelease
+        metadata:
+          name: all
+        spec:
+          driftDetection:
+            mode: enabled

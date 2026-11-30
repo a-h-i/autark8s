@@ -717,3 +717,329 @@ client_id: clusters'
   run "$repo/scripts/check" --root "$fx" --only oidc-schema
   [ "$status" -eq 0 ]
 }
+
+@test "kustomize passes for a valid overlay" {
+  mkdir -p "$fx/kubernetes/apps/ci"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [cm.yaml]\n' > "$fx/kubernetes/apps/ci/kustomization.yaml"
+  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\ndata:\n  a: "1"\n' > "$fx/kubernetes/apps/ci/cm.yaml"
+  run "$repo/scripts/check" --root "$fx" --only kustomize
+  [ "$status" -eq 0 ]
+}
+
+@test "kustomize passes for an overlay with nothing in it" {
+  mkdir -p "$fx/kubernetes/apps/ci"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: []\n' > "$fx/kubernetes/apps/ci/kustomization.yaml"
+  run "$repo/scripts/check" --root "$fx" --only kustomize
+  [ "$status" -eq 0 ]
+}
+
+# kubeconform's schemas have none for CustomResourceDefinition, so CRDs
+# (vendored from upstream, and validated by the API server) are skipped.
+@test "kustomize passes for an overlay holding a CustomResourceDefinition" {
+  mkdir -p "$fx/kubernetes/infrastructure/controllers/ci"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [crd.yaml]\n' > "$fx/kubernetes/infrastructure/controllers/ci/kustomization.yaml"
+  cat > "$fx/kubernetes/infrastructure/controllers/ci/crd.yaml" <<'YAML'
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: widgets.example.com
+spec:
+  group: example.com
+  names: { kind: Widget, plural: widgets }
+  scope: Namespaced
+  versions:
+    - name: v1
+      served: true
+      storage: true
+      schema: { openAPIV3Schema: { type: object } }
+YAML
+  run "$repo/scripts/check" --root "$fx" --only kustomize
+  [ "$status" -eq 0 ]
+}
+
+# A SOPS-encrypted Secret carries a top-level `sops:` block, which no schema
+# allows; Flux decrypts it before applying, so the check validates without it.
+@test "kustomize passes for an overlay holding a SOPS-encrypted Secret" {
+  encrypted kubernetes/apps/ci/x/secret.sops.yaml
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [x/secret.sops.yaml]\n' > "$fx/kubernetes/apps/ci/kustomization.yaml"
+  run "$repo/scripts/check" --root "$fx" --only kustomize
+  [ "$status" -eq 0 ]
+}
+
+@test "kustomize fails for an overlay with an unknown field" {
+  mkdir -p "$fx/kubernetes/apps/ci"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [cm.yaml]\n' > "$fx/kubernetes/apps/ci/kustomization.yaml"
+  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\nspec:\n  a: "1"\n' > "$fx/kubernetes/apps/ci/cm.yaml"
+  run "$repo/scripts/check" --root "$fx" --only kustomize
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"kubernetes/apps/ci"* ]]
+  [[ "$output" == *"is invalid"* ]]
+}
+
+@test "kustomize fails for an overlay that doesn't build, and names it" {
+  mkdir -p "$fx/kubernetes/apps/ci"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [missing.yaml]\n' > "$fx/kubernetes/apps/ci/kustomization.yaml"
+  run "$repo/scripts/check" --root "$fx" --only kustomize
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"kubernetes/apps/ci: kustomize build failed"* ]]
+}
+
+@test "kustomize skips a cluster folder with no kustomization file yet" {
+  mkdir -p "$fx/kubernetes/apps/ci"
+  touch "$fx/kubernetes/apps/ci/.gitkeep"
+  run "$repo/scripts/check" --root "$fx" --only kustomize
+  [ "$status" -eq 0 ]
+}
+
+@test "kustomize doesn't build a base folder on its own" {
+  mkdir -p "$fx/kubernetes/clusters/base"
+  printf 'apiVersion: kustomize.config.k8s.io/v1alpha1\nkind: Component\nresources: [missing.yaml]\n' > "$fx/kubernetes/clusters/base/kustomization.yaml"
+  run "$repo/scripts/check" --root "$fx" --only kustomize
+  [ "$status" -eq 0 ]
+}
+
+# cluster_tree [name]: the real clusters/base, and one cluster folder (default ci) as the
+# real one is, with its cluster-vars and lb-pools rendered from a topology copy, and the
+# three overlays the base's paths point at.
+cluster_tree() {
+  local c=${1:-ci} d
+  mkdir -p "$fx/kubernetes/clusters"
+  cp -r "$repo/scripts" "$repo/topology" "$fx/"
+  cp -r "$repo/kubernetes/clusters/base" "$fx/kubernetes/clusters/"
+  if [[ $c != ci ]]; then
+    yq ".name = \"$c\"" "$repo/topology/clusters/ci.yaml" > "$fx/topology/clusters/$c.yaml"
+  fi
+  mkdir -p "$fx/kubernetes/clusters/$c"
+  cp "$repo/kubernetes/clusters/ci/kustomization.yaml" "$fx/kubernetes/clusters/$c/"
+  (cd "$fx" && scripts/render-cluster-vars "$c" >/dev/null)
+  for d in infrastructure/controllers infrastructure/configs apps; do
+    mkdir -p "$fx/kubernetes/$d/$c"
+    printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: []\n' > "$fx/kubernetes/$d/$c/kustomization.yaml"
+  done
+}
+
+@test "kustomize passes for a cluster folder on the shared base" {
+  cluster_tree
+  run "$repo/scripts/check" --root "$fx" --only kustomize
+  [ "$status" -eq 0 ]
+}
+
+@test "kustomize fails when a cluster's build still holds the CLUSTER placeholder" {
+  cluster_tree
+  yq -i 'del(.replacements[].targets[] | select(.select.name == "apps"))' "$fx/kubernetes/clusters/base/kustomization.yaml"
+  run "$repo/scripts/check" --root "$fx" --only kustomize
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"kubernetes/clusters/ci: the build still holds the CLUSTER placeholder"* ]]
+  [[ "$output" == *"path: ./kubernetes/apps/CLUSTER"* ]]
+}
+
+@test "kustomize fails for a field a Flux Kustomization doesn't have, by its CRD schema" {
+  cluster_tree
+  yq -i '.spec.nosuchfield = true' "$fx/kubernetes/clusters/base/apps.yaml"
+  run "$repo/scripts/check" --root "$fx" --only kustomize
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"kubernetes/clusters/ci: kubeconform failed"* ]]
+  [[ "$output" == *"nosuchfield"* ]]
+}
+
+@test "kustomize fails for a custom resource whose kind has no schema" {
+  mkdir -p "$fx/kubernetes/apps/ci"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [w.yaml]\n' > "$fx/kubernetes/apps/ci/kustomization.yaml"
+  printf 'apiVersion: widgets.example.com/v1\nkind: Widget\nmetadata:\n  name: x\n' > "$fx/kubernetes/apps/ci/w.yaml"
+  run "$repo/scripts/check" --root "$fx" --only kustomize
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"kubernetes/apps/ci: kubeconform failed"* ]]
+}
+
+# overlay_cm <data>: an overlay kubernetes/apps/ci with one ConfigMap whose
+# data key `a` holds <data>, and <extra> metadata lines after the name.
+overlay_cm() {
+  mkdir -p "$fx/kubernetes/apps/ci"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [cm.yaml]\n' > "$fx/kubernetes/apps/ci/kustomization.yaml"
+  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\n  namespace: n\n%s\ndata:\n  a: %s\n' "${2:-}" "$1" > "$fx/kubernetes/apps/ci/cm.yaml"
+}
+
+@test "substitution fails on a variable cluster-vars doesn't have" {
+  overlay_cm "'\${UNKNOWN_VAR}'"
+  run "$repo/scripts/check" --root "$fx" --only substitution
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"ConfigMap n/x"* ]]
+  [[ "$output" == *"UNKNOWN_VAR"* ]]
+}
+
+@test "substitution passes on a variable cluster-vars has" {
+  overlay_cm "'\${CLUSTER_NAME}.infra.example.com'"
+  run "$repo/scripts/check" --root "$fx" --only substitution
+  [ "$status" -eq 0 ]
+}
+
+@test "substitution passes on an unknown variable when the object opts out" {
+  overlay_cm "'\${__rate_interval}'" '  annotations:
+    kustomize.toolkit.fluxcd.io/substitute: disabled'
+  run "$repo/scripts/check" --root "$fx" --only substitution
+  [ "$status" -eq 0 ]
+}
+
+# Flux also rewrites the braced operator forms, so each is flagged.
+@test "substitution fails on a braced operator form such as \${HOSTNAME%%.*}" {
+  for ref in '${HOSTNAME%%.*}' '${X/a/b}' '${1}' '${#X}'; do
+    overlay_cm "'$ref'"
+    run "$repo/scripts/check" --root "$fx" --only substitution
+    [ "$status" -eq 1 ]
+  done
+}
+
+@test "substitution passes on an unknown variable with a default" {
+  overlay_cm "'\${UNKNOWN_VAR:-x} \${OTHER:=y}'"
+  run "$repo/scripts/check" --root "$fx" --only substitution
+  [ "$status" -eq 0 ]
+}
+
+# Flux replaces only the braced form, so $labels in an alert template is safe.
+@test "substitution passes on an unbraced \$labels" {
+  overlay_cm "'{{ \$labels.instance }}'"
+  run "$repo/scripts/check" --root "$fx" --only substitution
+  [ "$status" -eq 0 ]
+}
+
+@test "substitution passes for a cluster folder on the shared base" {
+  cluster_tree
+  run "$repo/scripts/check" --root "$fx" --only substitution
+  [ "$status" -eq 0 ]
+}
+
+@test "cluster-vars passes when the committed files match the topology" {
+  cluster_tree
+  run "$repo/scripts/check" --root "$fx" --only cluster-vars
+  [ "$status" -eq 0 ]
+}
+
+@test "cluster-vars fails for a wrong NODE_CIDR, naming the file" {
+  cluster_tree
+  yq -i '.data.NODE_CIDR = "10.99.9.0/24"' "$fx/kubernetes/clusters/ci/cluster-vars.yaml"
+  run "$repo/scripts/check" --root "$fx" --only cluster-vars
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"kubernetes/clusters/ci/cluster-vars.yaml is out of date with topology; run scripts/render-cluster-vars ci"* ]]
+}
+
+@test "cluster-vars fails for a cluster folder with no cluster-vars file" {
+  cluster_tree
+  rm "$fx/kubernetes/clusters/ci/cluster-vars.yaml"
+  run "$repo/scripts/check" --root "$fx" --only cluster-vars
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"kubernetes/clusters/ci/cluster-vars.yaml is out of date"* ]]
+}
+
+@test "cluster-vars skips a cluster that has no folder under kubernetes/clusters" {
+  cluster_tree
+  yq '.name = "off"' "$repo/topology/clusters/ci.yaml" > "$fx/topology/clusters/off.yaml"
+  run "$repo/scripts/check" --root "$fx" --only cluster-vars
+  [ "$status" -eq 0 ]
+}
+
+# lb_pools_tree: a cluster x with two address blocks on a vSwitch, and y with none.
+lb_pools_tree() {
+  cluster_tree x
+  yq '.name = "y"' "$repo/topology/clusters/ci.yaml" > "$fx/topology/clusters/y.yaml"
+  mkdir -p "$fx/kubernetes/clusters/y"
+  cp "$repo/kubernetes/clusters/ci/kustomization.yaml" "$fx/kubernetes/clusters/y/"
+  cat > "$fx/topology/vswitches/sw.yaml" <<'YAML'
+name: sw
+vlan: 4005
+subnets:
+  - { ip: "198.51.100.0", mask: 29, gateway: "198.51.100.1" }
+clusters:
+  x: { addresses: [{ ip: "198.51.100.2", prefix: 32 }, { ip: "198.51.100.4", prefix: 31 }] }
+  y: { addresses: [] }
+YAML
+  (cd "$fx" && scripts/render-cluster-vars x >/dev/null && scripts/render-cluster-vars y >/dev/null)
+}
+
+@test "lb-pools passes for a cluster with two blocks, and one with none" {
+  lb_pools_tree
+  run "$repo/scripts/check" --root "$fx" --only lb-pools
+  [ "$status" -eq 0 ]
+}
+
+@test "lb-pools fails when the cluster folder doesn't list the providers file" {
+  lb_pools_tree
+  yq -i 'del(.resources[] | select(. == "lb-pools.yaml"))' "$fx/kubernetes/clusters/x/kustomization.yaml"
+  run "$repo/scripts/check" --root "$fx" --only lb-pools
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"x: kubernetes/clusters/x builds 0 lb-pools providers, but topology has 2 address blocks"* ]]
+}
+
+@test "lb-pools fails for a cluster with no block that has a provider" {
+  lb_pools_tree
+  cp "$fx/kubernetes/clusters/x/lb-pools.yaml" "$fx/kubernetes/clusters/y/lb-pools.yaml"
+  run "$repo/scripts/check" --root "$fx" --only lb-pools
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"y: kubernetes/clusters/y builds 2 lb-pools providers, but topology has 0 address blocks"* ]]
+}
+
+@test "lb-pools fails when a provider's label isn't the one the ResourceSet selects" {
+  lb_pools_tree
+  sed_file 's#autark8s.org/resourceset#autark8s.org/resource-set#' "$fx/kubernetes/clusters/x/lb-pools.yaml"
+  run "$repo/scripts/check" --root "$fx" --only lb-pools
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"x: kubernetes/clusters/x builds 0 lb-pools providers, but topology has 2 address blocks"* ]]
+}
+
+@test "lb-pools fails for a cluster folder that doesn't build, and names it" {
+  lb_pools_tree
+  yq -i '.components = ["../nowhere"]' "$fx/kubernetes/clusters/x/kustomization.yaml"
+  run "$repo/scripts/check" --root "$fx" --only lb-pools
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"x: kubernetes/clusters/x does not build"* ]]
+}
+
+@test "lb-pools fails when the Flux Operator a cluster installs differs from the pinned CLI's version" {
+  lb_pools_tree
+  yq -i '.spec.inputs[0].version = "0.0.1"' "$fx/kubernetes/clusters/base/flux-system/flux-operator.yaml"
+  run "$repo/scripts/check" --root "$fx" --only lb-pools
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"x: the Flux Operator is 0.0.1 in kubernetes/clusters/x, but mise.toml pins the CLI that renders its ResourceSets at "* ]]
+}
+
+@test "lb-pools skips a topology cluster that has no folder under kubernetes/clusters" {
+  cluster_tree
+  yq '.name = "off"' "$repo/topology/clusters/ci.yaml" > "$fx/topology/clusters/off.yaml"
+  run "$repo/scripts/check" --root "$fx" --only lb-pools
+  [ "$status" -eq 0 ]
+}
+
+# cilium_values <cluster> <name> <id>: the cluster's own Cilium values.
+cilium_values() {
+  mkdir -p "$fx/kubernetes/infrastructure/controllers/$1/cilium"
+  printf 'cluster:\n  name: %s\n  id: %s\n' "$2" "$3" > "$fx/kubernetes/infrastructure/controllers/$1/cilium/values.yaml"
+}
+
+@test "cilium-cluster passes when a cluster's Cilium name and id match its topology" {
+  topology
+  cilium_values ci ci 2
+  run "$repo/scripts/check" --root "$fx" --only cilium-cluster
+  [ "$status" -eq 0 ]
+}
+
+@test "cilium-cluster fails when a cluster's Cilium id differs from its topology" {
+  topology
+  cilium_values ci ci 3
+  run "$repo/scripts/check" --root "$fx" --only cilium-cluster
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"controllers/ci/cilium/values.yaml"* ]]
+  [[ "$output" == *"ci 2"* ]]
+}
+
+@test "cilium-cluster fails when a cluster's Cilium name differs from its topology" {
+  topology
+  cilium_values ci other 2
+  run "$repo/scripts/check" --root "$fx" --only cilium-cluster
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"\"other 2\""* ]]
+}
+
+@test "cilium-cluster skips a cluster that has no Cilium values of its own" {
+  topology
+  run "$repo/scripts/check" --root "$fx" --only cilium-cluster
+  [ "$status" -eq 0 ]
+}

@@ -1,0 +1,41 @@
+# What every cluster shares: its Flux, the three layers and their defaults.
+# A cluster folder lists this as a component, next to its cluster-vars.yaml.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - infrastructure.yaml
+  - apps.yaml
+  - flux-system/flux-instance.yaml
+  - flux-system/flux-operator.yaml
+components:
+  - helm-defaults
+# CLUSTER in the paths below becomes the cluster's name, from its cluster-vars.
+# index counts the segments of the path split at "/".
+replacements:
+  - source:
+      kind: ConfigMap
+      name: cluster-vars
+      fieldPath: data.CLUSTER_NAME
+    targets:
+      - select:
+          group: kustomize.toolkit.fluxcd.io
+          kind: Kustomization
+          name: infra-controllers
+        fieldPaths: [spec.path]
+        options: {delimiter: "/", index: 4}
+      - select:
+          group: kustomize.toolkit.fluxcd.io
+          kind: Kustomization
+          name: infra-configs
+        fieldPaths: [spec.path]
+        options: {delimiter: "/", index: 4}
+      - select:
+          group: kustomize.toolkit.fluxcd.io
+          kind: Kustomization
+          name: apps
+        fieldPaths: [spec.path]
+        options: {delimiter: "/", index: 3}
+      - select:
+          kind: FluxInstance
+        fieldPaths: [spec.sync.path]
+        options: {delimiter: "/", index: 2}

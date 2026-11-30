@@ -49,9 +49,62 @@
       ],
       "depNameTemplate": "renovate",
       "datasourceTemplate": "npm"
+    },
+    {
+      "customType": "regex",
+      "description": "The Flux version a FluxInstance installs",
+      "managerFilePatterns": [
+        "/^kubernetes/clusters/.+\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "version: \"(?<currentValue>[0-9.]+)\"\\n\\s+registry: ghcr\\.io/fluxcd"
+      ],
+      "depNameTemplate": "fluxcd/flux2",
+      "datasourceTemplate": "github-releases"
+    },
+    {
+      "customType": "regex",
+      "description": "The Flux Operator version its own ResourceSet installs",
+      "managerFilePatterns": [
+        "/^kubernetes/clusters/.+/flux-operator\\.yaml$/"
+      ],
+      "matchStrings": [
+        "- version: \"(?<currentValue>[0-9.]+)\""
+      ],
+      "depNameTemplate": "controlplaneio-fluxcd/flux-operator",
+      "datasourceTemplate": "github-releases"
+    },
+    {
+      "customType": "regex",
+      "description": "The Cilium release whose values schema the base values name",
+      "managerFilePatterns": [
+        "/^kubernetes/infrastructure/controllers/base/cilium/values\\.yaml$/"
+      ],
+      "matchStrings": [
+        "raw\\.githubusercontent\\.com/cilium/cilium/(?<currentValue>[0-9.]+)/"
+      ],
+      "depNameTemplate": "cilium/cilium",
+      "datasourceTemplate": "github-tags",
+      "extractVersionTemplate": "^v(?<version>.+)$"
     }
   ],
   "packageRules": [
+    {
+      "description": "The Flux Operator in the ResourceSet and the flux-operator CLI in mise.toml must be the same version (the lb-pools check): one pull request",
+      "matchDepNames": [
+        "flux-operator",
+        "controlplaneio-fluxcd/flux-operator"
+      ],
+      "groupName": "flux-operator"
+    },
+    {
+      "description": "The Cilium chart in the HelmRelease and the values schema the values file names: one pull request",
+      "matchDepNames": [
+        "cilium",
+        "cilium/cilium"
+      ],
+      "groupName": "cilium"
+    },
     {
       "description": "A new Python minor has few wheels yet: its PR only when asked for by name",
       "matchManagers": [

@@ -1,0 +1,20 @@
+# Denies ingress from outside the cluster to every pod without the opt-in label.
+# A deny beats any allow, so the label is the only way to exempt a pod.
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: deny-world-ingress
+spec:
+  description: Deny ingress from world, except to pods labelled autark8s.org/world-ingress=true.
+  endpointSelector:
+    matchExpressions:
+      - key: autark8s.org/world-ingress
+        operator: NotIn
+        values: ["true"]
+  # Only this deny applies: the policy doesn't put pods into default deny.
+  enableDefaultDeny:
+    ingress: false
+    egress: false
+  ingressDeny:
+    - fromEntities:
+        - world

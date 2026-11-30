@@ -1,0 +1,54 @@
+# The Flux Operator upgrades itself: a HelmRelease of its own chart, from the
+# operator's migration guide.
+apiVersion: fluxcd.controlplane.io/v1
+kind: ResourceSet
+metadata:
+  name: flux-operator
+  namespace: flux-system
+spec:
+  inputs:
+    - version: "0.63.1"
+  resources:
+    - apiVersion: source.toolkit.fluxcd.io/v1
+      kind: OCIRepository
+      metadata:
+        name: << inputs.provider.name >>
+        namespace: << inputs.provider.namespace >>
+      spec:
+        interval: 30m
+        url: oci://ghcr.io/controlplaneio-fluxcd/charts/flux-operator
+        layerSelector:
+          mediaType: "application/vnd.cncf.helm.chart.content.v1.tar+gzip"
+          operation: copy
+        ref:
+          semver: << inputs.version | quote >>
+    - apiVersion: helm.toolkit.fluxcd.io/v2
+      kind: HelmRelease
+      metadata:
+        name: << inputs.provider.name >>
+        namespace: << inputs.provider.namespace >>
+      spec:
+        interval: 30m
+        releaseName: << inputs.provider.name >>
+        serviceAccountName: << inputs.provider.name >>
+        chartRef:
+          kind: OCIRepository
+          name: << inputs.provider.name >>
+        # Not reached by ../helm-defaults: keep the two settings the same as there.
+        driftDetection:
+          mode: enabled
+        install:
+          strategy:
+            name: RetryOnFailure
+            retryInterval: 1m
+        upgrade:
+          strategy:
+            name: RetryOnFailure
+            retryInterval: 1m
+        values:
+          resources:
+            requests:
+              memory: 288Mi
+          # No embedded web UI.
+          web:
+            enabled: false

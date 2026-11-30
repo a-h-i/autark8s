@@ -68,7 +68,7 @@ The keys the repo ships with are examples, and nothing-up-my-sleeve values: nobo
 
 | File | Holds | Read by |
 |---|---|---|
-| `talos/<cluster>/bootstrap.sops.yaml` | `cluster_age_key` and `cluster_age_recipient`: the cluster's age key | Kept so the cluster can be rebuilt |
+| `talos/<cluster>/bootstrap.sops.yaml` | `cluster_age_key` and `cluster_age_recipient`: the cluster's age key; `flux_deploy_key` and `flux_deploy_key_pub_unencrypted`: the deploy key Flux fetches this repo with, and its public half, readable | `scripts/cluster-bootstrap`, which turns them into the cluster's `sops-age` and `flux-system` secrets; otherwise kept so the cluster can be rebuilt |
 | `talos/<cluster>/secrets.sops.yaml` | Talos's secrets bundle (`talosctl gen secrets`): the cluster ID and secret, the bootstrap token, the secretbox key that encrypts Secrets in etcd, the trustd token, the CAs for etcd, Kubernetes, the aggregator and the Talos API, and the service-account signing key | The `cluster` module (`tofu/modules/cluster`), through the `sops` provider, which renders the machine configs and bootstraps the cluster from it; `scripts/kubernetes-ca`, which reads only the Kubernetes CA's certificate, `certs.k8s.crt` |
 | `talos/<cluster>/kubernetes-ca.crt` | The Kubernetes CA's certificate. Public, so it isn't encrypted | Anyone who needs to trust the cluster's API server |
 | `tofu/clusters/<cluster>/state.sops.yaml` | `passphrase`: random, encrypts the cluster's OpenTofu state and plans. **A lost passphrase loses the state** | `scripts/tofu`, for every run |
@@ -77,7 +77,8 @@ The keys the repo ships with are examples, and nothing-up-my-sleeve values: nobo
 Once per cluster, in this order:
 
 1. **`scripts/cluster-key-init <cluster>`** creates the cluster's age key on tmpfs and stores both halves in `bootstrap.sops.yaml`. It prints the recipient, which you put under `x-cluster-keys` in `.sops.yaml` in place of the example key, and the cluster's creation rules use it.
-2. **`scripts/talos-secrets-init <cluster>`** runs `talosctl gen secrets` for the Talos contract that `talos_version` in `topology/clusters/<cluster>.yaml` names, and stores the bundle in `secrets.sops.yaml`. It also writes the Kubernetes CA's certificate to `kubernetes-ca.crt`. Commit both.
+2. **`scripts/deploy-key-init <cluster>`** creates an ed25519 key pair on tmpfs and stores the private key as `flux_deploy_key` in the same file, and the public key as `flux_deploy_key_pub_unencrypted`. It prints the public key: add it to your GitHub repository as a read-only deploy key named `flux-<cluster>`. It needs `cluster-key-init` first, refuses to replace a key, and only admins can decrypt the private key: the file's rule in `.sops.yaml` is the admins-only one for `talos/`, so it needs no rule of its own. SOPS leaves a key that ends in `_unencrypted` readable, and the file's integrity check still covers it. The Git host is GitHub: the host keys in `scripts/known_hosts.github` are GitHub's.
+3. **`scripts/talos-secrets-init <cluster>`** runs `talosctl gen secrets` for the Talos contract that `talos_version` in `topology/clusters/<cluster>.yaml` names, and stores the bundle in `secrets.sops.yaml`. It also writes the Kubernetes CA's certificate to `kubernetes-ca.crt`. Commit both.
 
 Then, once per cluster, **`scripts/tofu-state-init <cluster>`** writes `tofu/clusters/<cluster>/state.sops.yaml` with a random passphrase (`openssl rand -base64 24`), encrypted to the admins. It refuses to replace the file: the state can't be read without its passphrase. The plain text goes to `sops` on its standard input, never to a file.
 
@@ -90,13 +91,18 @@ Then, once per cluster, **`scripts/tofu-state-init <cluster>`** writes `tofu/clu
 
 **`scripts/kubernetes-ca <cluster>`** writes `kubernetes-ca.crt` again from the bundle, after a CA rotation. It decrypts only the certificate.
 
-The two init scripts share the same safeguards:
+**In the cluster,** `scripts/cluster-bootstrap` (after `scripts/tofu <cluster> apply`) decrypts `flux_deploy_key` and `cluster_age_key` into the cluster's folder on tmpfs and applies two Secrets in `flux-system` server-side, so their values never reach a command line or an annotation:
+- **`flux-system`** holds `identity` (the deploy key) and `known_hosts` (`scripts/known_hosts.github`). The FluxInstance's `pullSecret` names it.
+- **`sops-age`** holds `age.agekey`, the cluster's age key. Every layer Kustomization's `decryption.secretRef` names it, so Flux can decrypt the cluster's secrets and nothing else.
+- Neither is in git in plain text, and Flux doesn't manage them: a rebuilt cluster gets them again from the bootstrap.
+
+The init scripts share the same safeguards:
 
 - They refuse to replace an existing secret.
 - Plaintext exists only on tmpfs, and is deleted on exit.
 - The encrypted file is written to a temp file, then moved into place, so a failure never leaves half a file.
 - `--filename-override` applies the creation rule for the file's final path, even though the input sits on tmpfs.
-- Both encrypt to whatever recipients `.sops.yaml` holds. With the example admin key still there, nobody can decrypt the result: [replace the example keys](../docs/getting-started.md) first.
+- They all encrypt to whatever recipients `.sops.yaml` holds. With the example admin key still there, nobody can decrypt the result: [replace the example keys](../docs/getting-started.md) first.
 
 ## 8. Where decrypted values may live: `runtime_dir`
 

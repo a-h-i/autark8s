@@ -106,3 +106,12 @@ setup() {
   [ "$status" -eq 1 ]
   [[ "$output" == *$'\n'"  FAIL  podman or docker runs (talos-validate runs kube-apiserver in it)"* ]]
 }
+
+# scripts/deploy-key-init creates Flux's deploy key with ssh-keygen.
+@test "doctor admin reports a broken ssh-keygen" {
+  printf '#!/bin/sh\nexit 1\n' > "$BATS_TEST_TMPDIR/bin/ssh-keygen"
+  chmod +x "$BATS_TEST_TMPDIR/bin/ssh-keygen"
+  PATH=$BATS_TEST_TMPDIR/bin:$PATH run "$repo/scripts/doctor" admin
+  [ "$status" -eq 1 ]
+  [[ "$output" == *$'\n'"  FAIL  ssh-keygen works"* ]]
+}

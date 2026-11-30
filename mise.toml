@@ -29,9 +29,19 @@ python = "3.13.18"
 uv = "0.13.10"
 "pipx:ansible-core" = "2.22.0"
 "pipx:ansible-lint" = "26.11.0"
+# flux envsubst renders the security policies the way Flux does (scripts/cluster-bootstrap).
+flux2 = "2.10.1"
 kubectl = "1.37.2"
 # kubectl oidc-login: sign-in through the OpenID Connect provider (scripts/kubeconfig --oidc).
 kubelogin = "1.36.4"
+# helm installs Cilium and the Flux Operator before Flux runs (scripts/cluster-bootstrap).
+helm = "4.3.2"
+# kustomize builds the overlays; kubeconform validates them (scripts/check.d/kustomize.sh).
+kustomize = "5.8.3"
+kubeconform = "0.8.0"
+# flux-operator renders the Flux Operator's ResourceSets offline and its version must equal the one
+# the cluster runs (scripts/check.d/lb-pools.sh).
+flux-operator = "0.63.1"
 # alloy validates the config the alloy role renders (tests/scripts/alloy-role.bats).
 "aqua:grafana/alloy" = "1.22.0"
 

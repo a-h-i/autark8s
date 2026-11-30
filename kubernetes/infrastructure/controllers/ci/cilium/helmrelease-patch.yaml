@@ -1,0 +1,7 @@
+# Appends the cluster's values after the base's, so they win where they overlap.
+- op: add
+  path: /spec/valuesFrom/-
+  value:
+    kind: ConfigMap
+    name: cilium-cluster-values
+    valuesKey: values.yaml

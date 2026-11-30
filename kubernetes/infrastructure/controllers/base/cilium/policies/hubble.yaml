@@ -1,0 +1,39 @@
+# Relay reads every node's Hubble server on the host network; the UI reads Relay.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: hubble
+  namespace: kube-system
+specs:
+  - description: Allow Hubble Relay egress to every node's Hubble server, and ingress from Hubble UI.
+    endpointSelector:
+      matchLabels:
+        k8s-app: hubble-relay
+    egress:
+      - toEntities:
+          - host
+          - remote-node
+        toPorts:
+          - ports:
+              - port: "4244"
+                protocol: TCP
+    ingress:
+      - fromEndpoints:
+          - matchLabels:
+              k8s-app: hubble-ui
+        toPorts:
+          - ports:
+              - port: "4245"
+                protocol: TCP
+  - description: Allow Hubble UI egress to Hubble Relay.
+    endpointSelector:
+      matchLabels:
+        k8s-app: hubble-ui
+    egress:
+      - toEndpoints:
+          - matchLabels:
+              k8s-app: hubble-relay
+        toPorts:
+          - ports:
+              - port: "4245"
+                protocol: TCP

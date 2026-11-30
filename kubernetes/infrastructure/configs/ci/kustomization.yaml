@@ -1,0 +1,6 @@
+# The ci cluster's configs layer (infra-configs).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../base/oidc-rbac
+  - ../base/security

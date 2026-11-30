@@ -89,7 +89,7 @@ The files under `topology/` are examples: two made-up servers, one vSwitch, and 
 
 Each cluster's Talos machine configs come from its topology file. Two more places shape them, both explained in [talos/README.md](../talos/README.md):
 
-- **`talos/oidc.yaml`:** set `issuer_url` and `client_id` if you want people to sign in to the clusters' API servers through your identity provider. Left empty, the API servers trust no OIDC tokens.
+- **`talos/oidc.yaml`:** set `issuer_url` and `client_id` if you want people to sign in to the clusters' API servers through your identity provider. Left empty, the API servers trust no OIDC tokens. If you set them, also set the two groups in `kubernetes/infrastructure/configs/base/oidc-rbac/clusterrolebindings.yaml` to the group values your provider sends in `groups_claim`, each with the `prefix` in front (`oidc:admin` gets cluster-admin, `oidc:developer` gets read-only). Until then they match only groups literally named `admin` and `developer`.
 - **`talos/<cluster>/patches/`:** a cluster's own Talos config patches, for every node, a role, a node pool or one node. Rename the example folders `talos/ci/` and `talos/observability/` with your clusters.
 
 ## 4. Set up the cluster roots
@@ -156,7 +156,52 @@ aws = {
 
 The wrapper exports the state bucket's keys as `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, the variables the AWS provider reads too. If the bucket and Route 53 are different accounts, give the provider its own `access_key` and `secret_key` arguments, from variables. Then run `tofu init -backend=false` and `tofu providers lock` in the root, and commit the new lock file.
 
-## 5. Say where the servers send their telemetry
+## 5. Set up what Flux syncs
+
+Each cluster runs Flux, which applies `kubernetes/` from your repository. [kubernetes/clusters/README.md](../kubernetes/clusters/README.md) explains how the cluster folders are built.
+
+- **The repository Flux syncs from:** in `kubernetes/clusters/base/flux-system/flux-instance.yaml`, change `spec.sync.url` to your own repository's URL. It is the one place: every cluster reads it from there. Flux follows the branch `main`.
+- **Each cluster's generated files:** `kubernetes/clusters/<cluster>/cluster-vars.yaml` and `lb-pools.yaml` come from the cluster's topology file and its vSwitch file. Run `scripts/render-cluster-vars <cluster>` for each cluster after you change its name, its `id` or its vSwitch addresses, and commit the result. The `cluster-vars` check fails while they are out of date.
+- **A cluster's overlays:** for each cluster in `topology/clusters/`, `kubernetes/clusters/<cluster>/` and the three overlays its paths name (`kubernetes/infrastructure/controllers/<cluster>/`, `kubernetes/infrastructure/configs/<cluster>/` and `kubernetes/apps/<cluster>/`) must exist. When you rename an example cluster, rename its folders.
+
+## 6. Bootstrap a cluster
+
+Flux can't install itself, and nothing schedules on a new cluster until it has a network. `scripts/cluster-bootstrap` does the three things in between, once per cluster. Run it after `scripts/tofu <cluster> apply` has made the cluster, once what Flux syncs (section 5) is pushed to GitHub. The Git host is GitHub: Flux fetches your repository over SSH with a deploy key, and `scripts/known_hosts.github` holds GitHub's host keys.
+
+1. **Make the deploy key,** with your age key in place and `XDG_RUNTIME_DIR` on tmpfs:
+
+   ```
+   scripts/deploy-key-init <cluster>
+   ```
+
+   It stores the private key in `talos/<cluster>/bootstrap.sops.yaml`, which only admins can decrypt (run `scripts/cluster-key-init <cluster>` first, section 2), and prints the public key. Commit the file.
+
+2. **Add the public key to your GitHub repository** (Settings, Deploy keys) with the title `flux-<cluster>` and *Allow write access* left off: Flux only reads.
+
+3. **Run the bootstrap:**
+
+   ```
+   scripts/cluster-bootstrap <cluster>
+   ```
+
+   It needs `kubectl`, `helm`, `flux`, `kustomize`, `yq` and `sops` from `mise install`, and reaches the API through `scripts/kubeconfig`. It does, in order:
+
+   1. **`cni`:** installs Cilium with the chart version and values Flux will use, waits for the Cilium agents, then for every node of the cluster's topology to register and be Ready.
+   2. **`security`:** applies the cluster-wide Cilium policies from `kubernetes/infrastructure/configs/base/security`, which give pods DNS and the API server under default deny.
+   3. **`flux`:** installs the Flux Operator, creates the secrets `flux-system` (the deploy key) and `sops-age` (the cluster's age key), and applies the FluxInstance.
+
+   Each step waits for what it needs and prints one line. A re-run changes nothing, and `--only cni|security|flux` runs one step. [design/layout.md](../design/layout.md) section 3.2 explains why they come in this order.
+
+4. **Watch Flux take over.** The FluxInstance syncs `kubernetes/clusters/<cluster>` from the URL in `kubernetes/clusters/base/flux-system/flux-instance.yaml`, and the layers `infra-controllers`, `infra-configs` and `apps` follow. Flux adopts Cilium, the policies and itself:
+
+   ```
+   eval "$(scripts/kubeconfig <cluster>)"
+   kubectl -n flux-system get kustomizations
+   ```
+
+   `infra-controllers` becomes Ready first, then `infra-configs`. If a layer stays unready, `kubectl -n flux-system describe kustomization <name>` says why. A fetch error usually means the deploy key isn't on the repository, or the URL is wrong.
+
+## 7. Say where the servers send their telemetry
 
 Every server runs Alloy, which sends its metrics and logs to the observability cluster's ingest. Ansible reads the address and the password from `ansible/inventory/group_vars/hosts.sops.yaml`:
 
@@ -173,6 +218,6 @@ sops encrypt --in-place ansible/inventory/group_vars/hosts.sops.yaml
 - **`alloy_ingest_password`** is the one password all servers share, which the ingest expects for the user `hosts`.
 - Change the file later with `sops edit`, never in an editor: the file's integrity check covers the readable value too, and a hand edit makes the file unreadable.
 
-## 6. Find a server
+## 8. Find a server
 
 If you rent servers at Hetzner, [`scripts/hetzner-auction-watch`](hetzner-auction-watch.md) alerts when the Server Auction lists one that is good value by your own measure.

@@ -37,7 +37,8 @@ How this repo is organised so that it can run several clusters on several server
 ├── scripts/                        doctor, check, credentials on tmpfs, the OpenTofu wrapper (tofu),
 │                                   cluster-bootstrap, the Hetzner auction watcher, robot,
 │                                   host-capacity, outdated, talosconfig, kubeconfig, example-keys, host-luks-init,
-│                                   cluster-key-init, talos-secrets-init, tofu-state-init, kubernetes-ca, ramdisk
+│                                   cluster-key-init, deploy-key-init, talos-secrets-init, tofu-state-init, kubernetes-ca,
+│                                   ramdisk, render-cluster-vars; known_hosts.github holds GitHub's SSH host keys
 ├── images/                         container images built from this repo, one folder each;
 │                                   bsd-userland/ runs the checks and tests on BSD tools
 ├── tests/                          tests for the scripts and the Talos configs
@@ -93,16 +94,20 @@ How this repo is organised so that it can run several clusters on several server
 
 ```
 kubernetes/
-├── clusters/
-│   ├── base/helm-defaults/             the HelmReleases' defaults, listed by every cluster
-│   └── <cluster>/                      Flux entry point; holds no secrets
-│       ├── kustomization.yaml          what Flux syncs here: flux-system, cluster-vars, layers
-│       ├── flux-system/
-│       │   ├── flux-instance.yaml      FluxInstance: Flux version, controllers, sync
-│       │   └── flux-operator.yaml      ResourceSet that keeps the operator itself up to date
-│       ├── cluster-vars.yaml           ConfigMap of facts about this cluster (§4.2)
-│       ├── infrastructure.yaml         Flux Kustomizations infra-controllers and infra-configs
-│       └── apps.yaml                   Flux Kustomization apps
+├── clusters/                           Flux entry points; hold no secrets (kubernetes/clusters/README.md)
+│   ├── base/                           a Kustomize component: what every cluster shares
+│   │   ├── kustomization.yaml          lists the files below and the helm-defaults; copies the
+│   │   │                               cluster's name into the paths that hold CLUSTER
+│   │   ├── infrastructure.yaml         Flux Kustomizations infra-controllers and infra-configs
+│   │   ├── apps.yaml                   Flux Kustomization apps
+│   │   ├── flux-system/
+│   │   │   ├── flux-instance.yaml      FluxInstance: Flux version, controllers, sync
+│   │   │   └── flux-operator.yaml      ResourceSet that keeps the operator itself up to date
+│   │   └── helm-defaults/              the HelmReleases' defaults, as patches on the layers
+│   └── <cluster>/                      the same three files in every cluster
+│       ├── kustomization.yaml          the two files below, and the base as a component
+│       ├── cluster-vars.yaml           ConfigMap of facts about this cluster (§4.2), from scripts/render-cluster-vars
+│       └── lb-pools.yaml               one input per public address block of the cluster, same script
 ├── infrastructure/
 │   ├── controllers/
 │   │   ├── base/                       one folder per controller: namespace, chart source, HelmRelease
@@ -118,6 +123,8 @@ kubernetes/
 │   │                                   rendered by scripts/render-storage
 │   └── configs/
 │       ├── base/                       one folder per config, such as issuers, the Gateway, IP pools
+│       │   ├── security/               cluster-wide Cilium policies, applied by the bootstrap before Flux
+│       │   └── oidc-rbac/              role bindings for people who sign in through OpenID Connect
 │       └── <cluster>/
 │           └── kustomization.yaml      the configs this cluster runs
 └── apps/
@@ -132,12 +139,12 @@ kubernetes/
 
 | Layer (Flux Kustomization) | Path | Depends on | Holds |
 |---|---|---|---|
-| `flux-system`, created by the FluxInstance | `kubernetes/clusters/<cluster>` | — | Flux itself, `cluster-vars`, the layer Kustomizations. No secrets, so it needs no decryption. |
+| `flux-system`, created by the FluxInstance | `kubernetes/clusters/<cluster>` | — | Flux itself, `cluster-vars`, the load-balancer pool inputs, the layer Kustomizations. No secrets, so it needs no decryption. |
 | `infra-controllers` | `kubernetes/infrastructure/controllers/<cluster>` | — | CRDs, operators and controllers. `wait: true`, so CRDs and webhooks are up before the next layer starts. |
-| `infra-configs` | `kubernetes/infrastructure/configs/<cluster>` | `infra-controllers` | Cluster-wide custom resources: issuers, the Gateway, the IP pool, platform alerts, RBAC, image automation. |
-| `apps` | `kubernetes/apps/<cluster>` | `infra-configs` | Workloads, including observability, and the custom resources each app owns. `wait: true`, so the layer is Ready only when its workloads are. |
+| `infra-configs` | `kubernetes/infrastructure/configs/<cluster>` | `infra-controllers` | Cluster-wide custom resources: issuers, the Gateway, the IP pool, platform alerts, RBAC. |
+| `apps` | `kubernetes/apps/<cluster>` | `infra-configs` | Workloads, including observability, and the custom resources each app owns. `wait: false`: an app that is slow to become ready doesn't hold the layer back. |
 
-All layers except `flux-system` set `prune: true`, `decryption: {provider: sops}` and `postBuild.substituteFrom` the `cluster-vars` ConfigMap.
+All layers except `flux-system` set `prune: true`, `decryption` with the provider `sops` and the key in the Secret `sops-age`, and `postBuild.substituteFrom` the `cluster-vars` ConfigMap. They are written once, in `kubernetes/clusters/base/`; each cluster's name fills in the path.
 
 **What goes where:**
 - **An operator and the things it manages are split.** The operator is a controller. Each instance it manages goes with whoever uses it.
@@ -152,9 +159,9 @@ All layers except `flux-system` set `prune: true`, `decryption: {provider: sops}
 
 ### 3.2 Installed before Flux
 
-`scripts/cluster-bootstrap` installs Cilium, because nothing can schedule without a CNI. Flux then adopts it from `infra-controllers`, which also applies the Gateway API CRDs.
+`scripts/cluster-bootstrap` installs Cilium, because nothing can schedule without a CNI. Flux then adopts it from `infra-controllers`.
 
-The script reads Cilium's chart version and values from the Flux manifests (`controllers/base/cilium/` and `controllers/<cluster>/cilium/`), so the handover changes nothing.
+The script reads Cilium's chart version and values from the Flux manifests (`controllers/base/cilium/` and `controllers/<cluster>/cilium/`), so the handover changes nothing. It installs the chart with `helm`, waits for the Cilium agents and for every node of the topology to be Ready, and records the DaemonSet's generation.
 
 It then applies the cluster's security policies, before the Flux Operator. Under default deny, no pod reaches DNS or the API server without them, Flux included.
 - **What:** `configs/<cluster>/security`, or `configs/base/security` for a cluster without its own. Never the whole `configs` overlay, whose other objects need CRDs that only `infra-controllers` installs.
@@ -162,6 +169,8 @@ It then applies the cluster's security policies, before the Flux Operator. Under
 - **Under Flux's field manager,** `kustomize-controller`. Flux keeps other managers' fields when it adopts an object, so a field later removed from git would stay under the bootstrap's manager.
 - **Once `infra-configs` exists, the bootstrap leaves the policies alone.** Flux adopts them like the FluxInstance, and a re-run from another checkout would overwrite what Flux applied.
 - **`--force` applies them anyway:** the recovery for a running cluster that has lost DNS or the API server, where Flux can't fetch the fix. Run it from a checkout of what Flux follows.
+
+Last comes Flux (§5). Each phase can be run alone (`--only cni|security|flux`) and re-run: a phase whose objects Flux already manages leaves them alone.
 
 ## 4. Base and cluster overlays
 
@@ -171,7 +180,7 @@ A cluster folder lists what it runs. Each entry either:
 - points at the base directly, when the cluster changes nothing; or
 - is a subfolder of its own that extends the base.
 
-Every patch lives in the subfolder of the component it changes, never in the cluster folder's own `kustomization.yaml`, so a component's subfolder renders exactly what Flux applies for it. The cluster folder's `kustomization.yaml` lists resources, secrets and Kustomize components only. A Kustomize component never touches the security policies (`configs/base/security`).
+Every patch lives in the subfolder of the component it changes, never in the cluster folder's own `kustomization.yaml`, so a component's subfolder renders exactly what Flux applies for it. The cluster folder's `kustomization.yaml` lists resources, secrets and Kustomize components only. The one exception is `kubernetes/clusters/<cluster>/kustomization.yaml`, where a patch changes that cluster's Flux objects ([kubernetes/clusters/README.md](../kubernetes/clusters/README.md)). A Kustomize component never touches the security policies (`configs/base/security`).
 
 ```yaml
 # kubernetes/infrastructure/controllers/ci/kustomization.yaml
@@ -196,19 +205,19 @@ patches:
 ```
 
 ```yaml
-# kubernetes/clusters/observability/apps.yaml
+# kubernetes/clusters/base/apps.yaml, with CLUSTER replaced by the cluster's name
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata: {name: apps, namespace: flux-system}
 spec:
   interval: 10m
   sourceRef: {kind: GitRepository, name: flux-system}
-  path: ./kubernetes/apps/observability
+  path: ./kubernetes/apps/CLUSTER
   prune: true
   timeout: 45m
-  wait: true
+  wait: false
   dependsOn: [{name: infra-configs}]
-  decryption: {provider: sops}
+  decryption: {provider: sops, secretRef: {name: sops-age}}
   postBuild:
     substituteFrom: [{kind: ConfigMap, name: cluster-vars}]
 ```
@@ -246,12 +255,13 @@ ResourceSets come from the Flux Operator, so Flux is installed through it instea
 
 - **The `FluxInstance` declares:**
   - the Flux version;
-  - the controllers, including image-reflector and image-automation;
-  - the sync: this repo, path `kubernetes/clusters/<cluster>`, with a read-only deploy key.
+  - the controllers: source, kustomize, helm and notification;
+  - the sync: this repo, whose URL is in `kubernetes/clusters/base/flux-system/flux-instance.yaml`, path `kubernetes/clusters/<cluster>`, over SSH with a read-only deploy key. The Git host is GitHub: `scripts/deploy-key-init` and `scripts/known_hosts.github` assume it.
 - **Bootstrap,** installed by `scripts/cluster-bootstrap`, after Cilium and the security policies (§3.2):
-  - Install the operator's Helm chart, then apply `kubernetes/clusters/<cluster>/flux-system/` once.
-  - Also create two secrets that never enter git in plain text: the deploy key and the cluster's age key.
-  - From then on Flux manages itself from that folder. The operator upgrades itself through the ResourceSet in `flux-operator.yaml`.
+  - Install the operator's Helm chart, at the version the cluster folder's ResourceSet names, then apply the cluster's FluxInstance once. Both come from `kustomize build kubernetes/clusters/<cluster>`; the script names no URL or version of its own.
+  - The namespace `flux-system` is created first, with the label `autark8s.org/api-server-access: "true"`: under default deny, that is the operator's only way to the API server until the FluxInstance installs Flux's own network policies.
+  - Also create two secrets that never enter git in plain text: `flux-system`, with the deploy key and GitHub's host keys (`scripts/known_hosts.github`), and `sops-age`, with the cluster's age key. Both are decrypted from `talos/<cluster>/bootstrap.sops.yaml` into the cluster's folder on tmpfs, and applied from there.
+  - From then on Flux manages itself from that folder. The operator upgrades itself through the ResourceSet in `kubernetes/clusters/base/flux-system/flux-operator.yaml`.
   - Every cluster works this way. The bootstrap applies the FluxInstance as committed, because Flux would undo any change it made.
 - **Upgrades:** by hand, like any other version: Flux's version in the FluxInstance, and the operator's in the ResourceSet's input.
 
@@ -276,7 +286,7 @@ ResourceSets come from the Flux Operator, so Flux is installed through it instea
 - **A cluster `<name>`:**
   1. `topology/clusters/<name>.yaml`;
   2. `tofu/clusters/<name>/`, a copy of another root with the cluster's name and state key changed, and its `state.sops.yaml` from `scripts/tofu-state-init <name>` ([tofu/clusters/README.md](../tofu/clusters/README.md)); and `talos/<name>/`;
-  3. `kubernetes/clusters/<name>/`, `kubernetes/infrastructure/controllers/<name>/`, `kubernetes/infrastructure/configs/<name>/` and `kubernetes/apps/<name>/`;
+  3. `kubernetes/clusters/<name>/` (`scripts/render-cluster-vars <name>`, and a copy of another cluster's `kustomization.yaml`; [kubernetes/clusters/README.md](../kubernetes/clusters/README.md)), `kubernetes/infrastructure/controllers/<name>/`, `kubernetes/infrastructure/configs/<name>/` and `kubernetes/apps/<name>/`;
   4. a new age key, and its rules in `.sops.yaml`.
 - **A server:** `topology/hosts/<server>.yaml`, whose `storage` block gives its installimage config. The Ansible inventory is built from `topology/`.
 - **An app:** `kubernetes/apps/base/<app>/`, then an entry (usually a subfolder) in each cluster that runs it.

@@ -1,0 +1,6 @@
+# The default role bindings for people who sign in through OpenID Connect, in every cluster.
+# An overlay patches or deletes one by name, and binds new roles.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - clusterrolebindings.yaml

@@ -1,0 +1,8 @@
+# Gives each layer Kustomization the patches that set the HelmReleases' defaults.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  - path: layer-patch.yaml
+    target:
+      group: kustomize.toolkit.fluxcd.io
+      kind: Kustomization

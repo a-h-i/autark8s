@@ -1,0 +1,97 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/cilium/cilium/1.20.5/install/kubernetes/cilium/values.schema.json
+# Cilium values shared by every cluster. A cluster adds its own in
+# controllers/<cluster>/cilium/values.yaml. Talos specifics: Sidero's Cilium guide.
+
+# Replaces kube-proxy, which Talos doesn't run (KubeProxyConfig enabled: false).
+kubeProxyReplacement: true
+# The API through KubePrism, Talos's local load balancer on every node.
+k8sServiceHost: localhost
+k8sServicePort: 7445
+
+ipam:
+  mode: kubernetes
+
+# Every node interface is Cilium's: the VMs' virtio NICs, by kernel name.
+# Talos's link aliases (net0) are interface descriptions, which Cilium doesn't match.
+devices: enp+
+
+routingMode: native
+# Covers every cluster's pod range, 10.(128+id).0.0/16, for Cluster Mesh.
+ipv4NativeRoutingCIDR: 10.128.0.0/9
+autoDirectNodeRoutes: true
+bpf:
+  masquerade: true
+# Pod traffic to another node's address leaves with the node's address (no Helm key).
+extraConfig:
+  enable-remote-node-masquerade: "true"
+
+# Talos already mounts cgroup v2 and bpffs.
+cgroup:
+  autoMount:
+    enabled: false
+  hostRoot: /sys/fs/cgroup
+
+# The default set without SYS_MODULE: Talos doesn't let workloads load kernel modules.
+securityContext:
+  capabilities:
+    ciliumAgent: [CHOWN, KILL, NET_ADMIN, NET_RAW, IPC_LOCK, SYS_ADMIN, SYS_RESOURCE, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    cleanCiliumState: [NET_ADMIN, SYS_ADMIN, SYS_RESOURCE]
+
+# Transparent encryption between nodes: pods' traffic, and nodes' own.
+# On a vSwitch it also keeps pod addresses off the L2.
+encryption:
+  enabled: true
+  type: wireguard
+  nodeEncryption: true
+  # Strict modes: traffic to any cluster's pod range leaves only encrypted, and
+  # unencrypted pod traffic from the node network is dropped.
+  strictMode:
+    egress:
+      enabled: true
+      cidr: 10.128.0.0/9
+    ingress:
+      enabled: true
+
+# Default deny for every pod, both directions: a pod gets only what a policy allows.
+policyEnforcementMode: always
+
+# A change to cilium-config rolls the agents and the operator; without these it waits for a restart.
+rollOutCiliumPods: true
+resources:
+  requests:
+    cpu: 70m
+    memory: 704Mi
+operator:
+  replicas: 1
+  rollOutPods: true
+  resources:
+    requests:
+      cpu: 5m
+      memory: 256Mi
+envoy:
+  resources:
+    requests:
+      cpu: 5m
+      memory: 128Mi
+
+# Flow visibility: Hubble on every agent, and Relay for a cluster-wide view.
+hubble:
+  enabled: true
+  relay:
+    enabled: true
+    resources:
+      requests:
+        cpu: 5m
+        memory: 128Mi
+  ui:
+    enabled: true
+    backend:
+      resources:
+        requests:
+          cpu: 5m
+          memory: 96Mi
+    frontend:
+      resources:
+        requests:
+          cpu: 5m
+          memory: 32Mi

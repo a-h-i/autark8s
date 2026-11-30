@@ -1,0 +1,17 @@
+# Talos owns the kube-system Namespace, so it is selected by name, not by label.
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: api-server-kube-system
+spec:
+  description: Allow egress to the API server from pods in kube-system.
+  endpointSelector:
+    matchLabels:
+      k8s:io.kubernetes.pod.namespace: kube-system
+  egress:
+    - toEntities:
+        - kube-apiserver
+      toPorts:
+        - ports:
+            - port: "6443"
+              protocol: TCP

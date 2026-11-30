@@ -1,0 +1,4 @@
+# The ci cluster's Cilium values, applied after base/cilium/values.yaml.
+cluster:
+  name: ci
+  id: 2

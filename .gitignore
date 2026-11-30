@@ -78,3 +78,6 @@ CLAUDE.local.md
 Thumbs.db
 .scratch
 .superpowers
+
+# kubeconform: schemas downloaded by scripts/check
+.cache/
