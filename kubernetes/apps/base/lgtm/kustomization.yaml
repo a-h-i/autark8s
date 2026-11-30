@@ -1,0 +1,16 @@
+# The LGTM stack: Loki, Grafana, Tempo and Mimir. The cluster's overlay brings the
+# Secret observability-s3 (keys AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY) that every backend reads.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - object-storage.yaml
+  - listenerset.yaml
+  - certificates.yaml
+  - networkpolicy.yaml
+  - from-node-alloy.yaml
+  - mimir
+  - loki
+  - tempo
+  - grafana
+  - ingest

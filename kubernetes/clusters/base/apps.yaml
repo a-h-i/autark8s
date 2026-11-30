@@ -25,3 +25,11 @@ spec:
     substituteFrom:
       - kind: ConfigMap
         name: cluster-vars
+      - kind: ConfigMap
+        name: dns-vars
+      - kind: ConfigMap
+        name: object-storage-vars
+      - kind: ConfigMap
+        name: oidc-vars
+      - kind: ConfigMap
+        name: alerting-vars

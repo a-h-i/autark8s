@@ -101,6 +101,9 @@ kubernetes/
 │   │   ├── infrastructure.yaml         Flux Kustomizations infra-controllers and infra-configs
 │   │   ├── apps.yaml                   Flux Kustomization apps
 │   │   ├── dns-vars.yaml               ConfigMap of the DNS settings every cluster shares (§3.4)
+│   │   ├── object-storage-vars.yaml    ConfigMap: the S3 store's endpoint, region and the buckets of Mimir, Loki and Tempo
+│   │   ├── oidc-vars.yaml              ConfigMap: the provider Grafana and Radar sign people in with
+│   │   ├── alerting-vars.yaml          ConfigMap: the host of the dead man's switch
 │   │   ├── flux-system/
 │   │   │   ├── flux-instance.yaml      FluxInstance: Flux version, controllers, sync
 │   │   │   └── flux-operator.yaml      ResourceSet that keeps the operator itself up to date
@@ -160,7 +163,7 @@ kubernetes/
 | `infra-configs` | `kubernetes/infrastructure/configs/<cluster>` | `infra-controllers` | Cluster-wide custom resources: issuers, the Gateway, the IP pool, platform alerts, RBAC. |
 | `apps` | `kubernetes/apps/<cluster>` | `infra-configs` | Workloads, including observability, and the custom resources each app owns. `wait: false`: an app that is slow to become ready doesn't hold the layer back. |
 
-All layers except `flux-system` set `prune: true`, `decryption` with the provider `sops` and the key in the Secret `sops-age`, and `postBuild.substituteFrom` the `cluster-vars` ConfigMap. The two infrastructure layers also substitute from `dns-vars` (§3.4). They are written once, in `kubernetes/clusters/base/`; each cluster's name fills in the path.
+All layers except `flux-system` set `prune: true`, `decryption` with the provider `sops` and the key in the Secret `sops-age`, and `postBuild.substituteFrom` the `cluster-vars` ConfigMap. The two infrastructure layers also substitute from `dns-vars` (§3.4), `infra-configs` from `object-storage-vars` and `apps` from every settings ConfigMap beside them. They are written once, in `kubernetes/clusters/base/`; each cluster's name fills in the path.
 
 **What goes where:**
 - **An operator and the things it manages are split.** The operator is a controller. Each instance it manages goes with whoever uses it.
@@ -181,7 +184,7 @@ The script reads Cilium's chart version and values from the Flux manifests (`con
 
 It then applies the cluster's security policies, before the Flux Operator. Under default deny, no pod reaches DNS or the API server without them, Flux included.
 - **What:** `configs/<cluster>/security`, or `configs/base/security` for a cluster without its own. Never the whole `configs` overlay, whose other objects need CRDs that only `infra-controllers` installs.
-- **How:** rendered with `kustomize build`, with only `cluster-vars` substituted (`flux envsubst --strict`, as `infra-configs`' `postBuild` does), and server-side applied once Cilium's policy CRDs are established.
+- **How:** rendered with `kustomize build`, with only `cluster-vars` and the settings of `kubernetes/clusters/base/*-vars.yaml` substituted (`flux envsubst --strict`, as `infra-configs`' `postBuild` does), and server-side applied once Cilium's policy CRDs are established.
 - **Under Flux's field manager,** `kustomize-controller`. Flux keeps other managers' fields when it adopts an object, so a field later removed from git would stay under the bootstrap's manager.
 - **Once `infra-configs` exists, the bootstrap leaves the policies alone.** Flux adopts them like the FluxInstance, and a re-run from another checkout would overwrite what Flux applied.
 - **`--force` applies them anyway:** the recovery for a running cluster that has lost DNS or the API server, where Flux can't fetch the fix. Run it from a checkout of what Flux follows.
@@ -206,7 +209,7 @@ A cluster that serves HTTPS runs Envoy Gateway (`controllers/base/envoy-gateway`
 - **The address:** `configs/base/lb-ipam` renders one `CiliumLoadBalancerIPPool` for each address block of the cluster's vSwitch (the `lb-pools` ResourceSet reads the inputs in `kubernetes/clusters/<cluster>/lb-pools.yaml`), and a `CiliumL2AnnouncementPolicy` makes the worker nodes answer ARP for them. A pool serves the Services labelled `autark8s.org/public-address`, which the `EnvoyProxy` puts on the proxies' Service. The `lb-pools` check follows that chain, from the topology to the rendered pools and the Service's label.
 - **The Gateway:** `configs/base/gateway` holds the GatewayClass, the `EnvoyProxy`, the Gateway `public` with a plain-HTTP listener that redirects to HTTPS, and the policies that open the proxies to the world on their listener ports and to the controller and labelled backends. It has no hostnames or certificate of its own: an app brings its HTTPS listeners as a `ListenerSet` in its namespace, with its certificate and routes.
 - **The records and the certificate:** external-dns writes the records of the Gateway's HTTPRoutes into the Route 53 zone, below `<cluster>.<DNS_DOMAIN>`, and cert-manager's ClusterIssuer `letsencrypt-dns01` proves the names through DNS-01 in the same zone. Each controller has an IAM user's keys in a Secret and may reach only the Route 53 API (and, for cert-manager, Let's Encrypt and the zone's name servers on port 53).
-- **One place for the settings:** the domain, the zone's ID, the region and the ACME email are in `kubernetes/clusters/base/dns-vars.yaml`, which Flux substitutes into the two infrastructure layers as it does `cluster-vars`. Kustomize `replacements` could not do it here: the issuer is in `infra-configs` and external-dns and Alloy are in `infra-controllers`, two builds that cannot see each other's files. `cluster-vars` is generated from the topology, which holds no DNS domain. The `kustomize` check substitutes both ConfigMaps before it validates, because a field such as a FQDN rule's `matchName` has a pattern a `${...}` does not match.
+- **One place for the settings:** the domain, the zone's ID, the region and the ACME email are in `kubernetes/clusters/base/dns-vars.yaml`, which Flux substitutes into the two infrastructure layers as it does `cluster-vars`. The object store (`object-storage-vars.yaml`), the sign-in (`oidc-vars.yaml`) and the dead man's switch (`alerting-vars.yaml`) are settings the same way: `scripts/cluster-bootstrap`, the `kustomize` check and the `substitution` check read every `kubernetes/clusters/base/*-vars.yaml`. Kustomize `replacements` could not do it here: the issuer is in `infra-configs` and external-dns and Alloy are in `infra-controllers`, two builds that cannot see each other's files. `cluster-vars` is generated from the topology, which holds no DNS domain. The `kustomize` check substitutes the ConfigMaps before it validates, because a field such as a FQDN rule's `matchName` has a pattern a `${...}` does not match.
 
 ## 4. Base and cluster overlays
 

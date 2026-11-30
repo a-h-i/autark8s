@@ -1,0 +1,170 @@
+# Grafana: OpenID Connect sign-in only, SQLite on a TopoLVM volume, and Mimir's and
+# Loki's data sources scoped to the clusters' tenants or to the hosts' tenant;
+# Tempo's holds the clusters' only. The cluster's overlay sets the cluster tenants
+# (OBSERVABILITY_CLUSTER_TENANTS). The sign-in's settings are in the ConfigMap
+# grafana-settings and the client secret is the Secret grafana-oidc, key client-secret.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: grafana
+  namespace: lgtm
+  annotations:
+    # Grafana expands ${...} in its provisioning files itself; Flux mustn't.
+    kustomize.toolkit.fluxcd.io/substitute: disabled
+spec:
+  interval: 30m
+  releaseName: grafana
+  chartRef:
+    kind: OCIRepository
+    name: grafana
+  postRenderers:
+    # Every emptyDir the chart renders gets a size limit.
+    - kustomize:
+        patches:
+          - target: { kind: Deployment, name: "grafana" }
+            patch: |
+              apiVersion: apps/v1
+              kind: Deployment
+              metadata: { name: emptydir-limits }
+              spec:
+                template:
+                  spec:
+                    volumes:
+                      - { name: tmp, emptyDir: { sizeLimit: 1Gi } }
+                      - { name: search, emptyDir: { sizeLimit: 1Gi } }
+                      - { name: sc-dashboard-volume, emptyDir: { sizeLimit: 100Mi } }
+          # The Service selects only pods opted in as Gateway backends.
+          - target: { kind: Service, name: "grafana" }
+            patch: |
+              apiVersion: v1
+              kind: Service
+              metadata: { name: gateway-backend }
+              spec:
+                selector:
+                  autark8s.org/gateway-backend: "true"
+  values:
+    resources:
+      requests:
+        memory: 960Mi
+    podLabels:
+      autark8s.org/gateway-backend: "true"
+    # SQLite on a ReadWriteOnce volume: never two pods at once.
+    deploymentStrategy:
+      type: Recreate
+    persistence:
+      enabled: true
+      # The claim names no volume, so a deleted claim comes back with a new one.
+      lookupVolumeName: false
+    # fsGroup sets the volume's owner; the root init container breaks restricted.
+    initChownData:
+      enabled: false
+    envFromConfigMaps:
+      - name: grafana-settings
+    envValueFrom:
+      GRAFANA_OIDC_CLIENT_SECRET:
+        secretKeyRef:
+          name: grafana-oidc
+          key: client-secret
+    env:
+      OBSERVABILITY_CLUSTER_TENANTS: set-by-the-cluster-overlay
+    grafana.ini:
+      analytics:
+        reporting_enabled: false
+      # No password over the API.
+      auth.basic:
+        enabled: false
+      # The apps Grafana runs, pinned. Installed in the background, so a failed download never blocks a start.
+      plugins:
+        preinstall: grafana-metricsdrilldown-app@3.2.0,grafana-lokiexplore-app@3.2.0,grafana-exploretraces-app@3.2.0
+        # The plugins that ship in the image stay at the image's versions.
+        preinstall_auto_update: false
+        # Grafana's own default list also holds these two, which we don't use.
+        disable_plugins: grafana-advisor-app,grafana-pyroscope-app
+      # Dashboards come from the repo's dashboards/ folder through Git Sync.
+      provisioning:
+        repository_types: github
+      # The client ID, the endpoints and the role mapping come from the ConfigMap grafana-settings.
+      auth.generic_oauth:
+        enabled: true
+        name: OpenID Connect
+        allow_sign_up: true
+        use_pkce: true
+        scopes: openid email profile
+        client_secret: $__env{GRAFANA_OIDC_CLIENT_SECRET}
+        # Only the groups admin and developer let someone in.
+        role_attribute_strict: true
+    datasources:
+      datasources.yaml:
+        apiVersion: 1
+        # Removes a data source this list no longer holds.
+        prune: true
+        datasources:
+          - name: Mimir (clusters)
+            uid: mimir-clusters
+            type: prometheus
+            url: http://mimir-gateway.lgtm.svc.cluster.local/prometheus
+            isDefault: true
+            jsonData:
+              httpHeaderName1: X-Scope-OrgID
+              prometheusType: Mimir
+              # Mimir's ruler lists rules for one tenant a request, so this one is not asked.
+              manageAlerts: false
+              cacheLevel: Medium
+              # Goes with scrape_interval in Alloy's configs, in the clusters and on the hosts: change both together.
+              timeInterval: 60s
+            secureJsonData:
+              httpHeaderValue1: $OBSERVABILITY_CLUSTER_TENANTS
+          - name: Mimir (hosts)
+            uid: mimir-hosts
+            type: prometheus
+            url: http://mimir-gateway.lgtm.svc.cluster.local/prometheus
+            jsonData:
+              httpHeaderName1: X-Scope-OrgID
+              prometheusType: Mimir
+              cacheLevel: Medium
+              # Goes with scrape_interval in Alloy's configs, in the clusters and on the hosts: change both together.
+              timeInterval: 60s
+            secureJsonData:
+              httpHeaderValue1: hosts
+          - name: Loki (clusters)
+            uid: loki-clusters
+            type: loki
+            url: http://loki.lgtm.svc.cluster.local:3100
+            jsonData:
+              httpHeaderName1: X-Scope-OrgID
+              # Loki's ruler lists rules for one tenant a request, so this one is not asked.
+              manageAlerts: false
+            secureJsonData:
+              httpHeaderValue1: $OBSERVABILITY_CLUSTER_TENANTS
+          - name: Loki (hosts)
+            uid: loki-hosts
+            type: loki
+            url: http://loki.lgtm.svc.cluster.local:3100
+            jsonData:
+              httpHeaderName1: X-Scope-OrgID
+            secureJsonData:
+              httpHeaderValue1: hosts
+          - name: Tempo
+            uid: tempo
+            type: tempo
+            url: http://tempo.lgtm.svc.cluster.local:3200
+            jsonData:
+              httpHeaderName1: X-Scope-OrgID
+              # A span's logs: its cluster's lines that hold its trace ID.
+              tracesToLogsV2:
+                datasourceUid: loki-clusters
+                tags:
+                  - { key: cluster, value: cluster }
+                customQuery: true
+                query: '{$${__tags}} |= "$${__trace.traceId}" | json'
+                spanStartTimeShift: -1m
+                spanEndTimeShift: 1m
+              tracesToMetrics:
+                datasourceUid: mimir-clusters
+              serviceMap:
+                datasourceUid: mimir-clusters
+              # One trace's spans drawn as a graph, above its timeline.
+              nodeGraph:
+                enabled: true
+            secureJsonData:
+              httpHeaderValue1: $OBSERVABILITY_CLUSTER_TENANTS

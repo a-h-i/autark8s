@@ -7,6 +7,8 @@ One per goal: the path to it. A runbook opens with its goal and what triggers it
 | [set-up-a-workstation.md](set-up-a-workstation.md) | A person can work on the repo from their machine, with the access their role needs |
 | [create-a-cluster.md](create-a-cluster.md) | A new cluster that Flux manages |
 | [add-a-server-to-a-cluster.md](add-a-server-to-a-cluster.md) | An existing cluster has VMs on one more server |
+| [add-an-observability-tenant.md](add-an-observability-tenant.md) | A writer sends its metrics and logs to its own tenant in the observability cluster |
+| [connect-grafana-to-the-dashboards.md](connect-grafana-to-the-dashboards.md) | Grafana shows the repo's dashboards, and a dashboard saved in Grafana comes back as a pull request |
 | [recreate-a-cluster.md](recreate-a-cluster.md) | A cluster that existed runs again from nothing, with its data back (no steps recorded) |
 | [recreate-a-server.md](recreate-a-server.md) | A server that runs clusters' VMs has a fresh system and is back in service (no steps recorded) |
 | [retire-a-server.md](retire-a-server.md) | A server holds none of your data and is out of the repo (no steps recorded) |

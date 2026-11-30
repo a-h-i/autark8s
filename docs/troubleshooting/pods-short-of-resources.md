@@ -4,6 +4,14 @@ A pod waits because no node has room for its requests (`PodNotScheduled`), a kub
 
 ## Healthy
 
+The Cluster capacity dashboard (`dashboards/clusters/capacity.json`), with `cluster` set and the time range covering the alert:
+
+- **CPU and Memory:** requested stays under allocatable, with room for the next rollout's surge pods.
+- **Nodes:** no node's requests are near its allocatable (orange at 75%, red at 90%), and memory used max stays under allocatable.
+- **Workloads:** memory used stays under memory requested (red over 100%), and under the memory limit where one is set.
+
+In the cluster:
+
 ```
 kubectl describe nodes | grep -E '^Name:|Pressure|Allocated resources|^  (cpu|memory)[: ]'
 kubectl top nodes

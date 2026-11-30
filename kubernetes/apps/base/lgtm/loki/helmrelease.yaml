@@ -1,0 +1,135 @@
+# Loki as one process, on the object store of kubernetes/clusters/base/object-storage-vars.yaml,
+# with retention per tenant and a year for every audit stream.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: loki
+  namespace: lgtm
+  annotations:
+    # Loki expands ${S3_*} and ${AWS_*} itself (-config.expand-env); Flux mustn't.
+    kustomize.toolkit.fluxcd.io/substitute: disabled
+spec:
+  interval: 30m
+  releaseName: loki
+  chartRef:
+    kind: OCIRepository
+    name: loki
+  postRenderers:
+    # Every emptyDir the chart renders gets a size limit.
+    - kustomize:
+        patches:
+          - target: { kind: StatefulSet, name: "loki" }
+            patch: |
+              apiVersion: apps/v1
+              kind: StatefulSet
+              metadata: { name: emptydir-limits }
+              spec:
+                template:
+                  spec:
+                    volumes:
+                      - { name: temp, emptyDir: { sizeLimit: 1Gi } }
+                      - { name: sc-rules-volume, emptyDir: { sizeLimit: 100Mi } }
+                      - { name: sc-rules-temp, emptyDir: { sizeLimit: 100Mi } }
+          # The Service selects only pods opted in as Gateway backends.
+          - target: { kind: Service, name: "loki" }
+            patch: |
+              apiVersion: v1
+              kind: Service
+              metadata: { name: gateway-backend }
+              spec:
+                selector:
+                  autark8s.org/gateway-backend: "true"
+  values:
+    deploymentMode: Monolithic
+    # The rules sidecar.
+    sidecar:
+      resources:
+        requests:
+          memory: 128Mi
+    singleBinary:
+      replicas: 1
+      resources:
+        requests:
+          memory: 1Gi
+      podLabels:
+        autark8s.org/gateway-backend: "true"
+        autark8s.org/object-storage-egress: "true"
+      persistence:
+        size: 20Gi
+      extraEnvFrom:
+        - secretRef:
+            name: observability-s3
+        - configMapRef:
+            name: object-storage
+    read:
+      replicas: 0
+    write:
+      replicas: 0
+    backend:
+      replicas: 0
+    # Envoy Gateway routes to Loki's own Service.
+    gateway:
+      enabled: false
+    lokiCanary:
+      enabled: false
+    test:
+      enabled: false
+    # Sized to what it holds (754 MiB at peak), not the chart's 8 GiB.
+    chunksCache:
+      enabled: true
+      allocatedMemory: 1024
+      allocatedCPU: 5m
+    resultsCache:
+      enabled: true
+      allocatedCPU: 5m
+    loki:
+      auth_enabled: true
+      commonConfig:
+        replication_factor: 1
+      schemaConfig:
+        configs:
+          - from: "2026-11-01"
+            store: tsdb
+            object_store: s3
+            schema: v13
+            index:
+              prefix: index_
+              period: 24h
+      storage:
+        type: s3
+        bucketNames:
+          chunks: ${S3_BUCKET_LOKI}
+          ruler: ${S3_BUCKET_LOKI}
+        s3:
+          endpoint: ${S3_ENDPOINT}
+          region: ${S3_REGION}
+          s3ForcePathStyle: false
+          accessKeyId: ${AWS_ACCESS_KEY_ID}
+          secretAccessKey: ${AWS_SECRET_ACCESS_KEY}
+      querier:
+        multi_tenant_queries_enabled: true
+      # A rule's recorded series go to Mimir and its alerts to Mimir's Alertmanager, in the rule's own tenant.
+      rulerConfig:
+        alertmanager_url: http://mimir-alertmanager.lgtm.svc.cluster.local:8080/alertmanager
+        remote_write:
+          enabled: true
+          clients:
+            mimir:
+              url: http://mimir-gateway.lgtm.svc.cluster.local/api/v1/push
+      compactor:
+        retention_enabled: true
+        delete_request_store: s3
+      limits_config:
+        # A tenant without its own period; every audit stream keeps a year.
+        retention_period: 720h
+        retention_stream:
+          - selector: '{log_type="audit"}'
+            priority: 1
+            period: 8760h
+      runtimeConfig:
+        overrides:
+          ci:
+            retention_period: 336h
+          # A year of the hosts' logs, the daily SMART reports among them.
+          hosts:
+            retention_period: 8760h

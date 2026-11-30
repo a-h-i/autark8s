@@ -1,0 +1,11 @@
+# Radar alone: its service account may impersonate anyone and caches
+# every Secret, so nothing else runs here. Its pods reach the API server,
+# and its ListenerSet attaches to the shared Gateway.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: radar
+  labels:
+    autark8s.org/api-server-access: "true"
+    autark8s.org/gateway-attach: "true"
+    pod-security.kubernetes.io/enforce: restricted

@@ -1,0 +1,50 @@
+# The node Alloy runs on the host network: it arrives as host on its own node, remote-node from others.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: lgtm-from-node-alloy
+  namespace: lgtm
+specs:
+  - description: Allow the node Alloy to write to mimir-gateway (remote write).
+    endpointSelector:
+      matchLabels:
+        app.kubernetes.io/name: mimir
+        app.kubernetes.io/instance: mimir
+        app.kubernetes.io/component: gateway
+    ingress:
+      - fromEntities:
+          - host
+          - remote-node
+        toPorts:
+          - ports:
+              - port: "8080"
+                protocol: TCP
+  - description: Allow the node Alloy to write to Loki (push).
+    endpointSelector:
+      matchLabels:
+        app.kubernetes.io/name: loki
+        app.kubernetes.io/instance: loki
+        app.kubernetes.io/component: single-binary
+    ingress:
+      - fromEntities:
+          - host
+          - remote-node
+        toPorts:
+          - ports:
+              - port: "3100"
+                protocol: TCP
+  - description: Allow the node Alloy to write to Tempo (OTLP over HTTP or gRPC).
+    endpointSelector:
+      matchLabels:
+        app.kubernetes.io/name: tempo
+        app.kubernetes.io/instance: tempo
+    ingress:
+      - fromEntities:
+          - host
+          - remote-node
+        toPorts:
+          - ports:
+              - port: "4318"
+                protocol: TCP
+              - port: "4317"
+                protocol: TCP

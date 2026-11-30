@@ -14,10 +14,10 @@ setup() {
   unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
 }
 
-# built <layer> <cluster>: the layer's build with Flux's substitution from cluster-vars and dns-vars.
+# built <layer> <cluster>: the layer's build with Flux's substitution from cluster-vars and the settings of clusters/base.
 built() {
   local vars
-  mapfile -t vars < <(yq -N '.data | to_entries | .[] | .key + "=" + .value' "$fx/kubernetes/clusters/$2/cluster-vars.yaml" "$fx/kubernetes/clusters/base/dns-vars.yaml")
+  mapfile -t vars < <(yq -N '.data | to_entries | .[] | .key + "=" + .value' "$fx/kubernetes/clusters/$2/cluster-vars.yaml" "$fx"/kubernetes/clusters/base/*-vars.yaml)
   kustomize build "$fx/kubernetes/infrastructure/$1/$2" | env -i "${vars[@]}" "$(command -v flux)" envsubst --strict
 }
 

@@ -1,0 +1,47 @@
+# Ingest on the cluster's own name, behind the listener's basic auth (securitypolicy.yaml):
+# only the paths writers use, each to its backend. /mimir and /tempo are stripped before the backend;
+# Loki's own push and rules paths already start with /loki.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: ingest
+  namespace: lgtm
+spec:
+  parentRefs:
+    - name: lgtm-listeners
+      kind: ListenerSet
+      group: gateway.networking.k8s.io
+      sectionName: https-observability
+  rules:
+    - matches:
+        - path: { type: PathPrefix, value: /loki/api/v1/push }
+      backendRefs:
+        - { name: loki, port: 3100 }
+    - matches:
+        - path: { type: PathPrefix, value: /loki/api/v1/rules }
+      backendRefs:
+        - { name: loki, port: 3100 }
+    - matches:
+        - path: { type: PathPrefix, value: /mimir/api/v1/push }
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path: { type: ReplacePrefixMatch, replacePrefixMatch: /api/v1/push }
+      backendRefs:
+        - { name: mimir-gateway, port: 80 }
+    - matches:
+        - path: { type: PathPrefix, value: /mimir/prometheus/config/v1/rules }
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path: { type: ReplacePrefixMatch, replacePrefixMatch: /prometheus/config/v1/rules }
+      backendRefs:
+        - { name: mimir-gateway, port: 80 }
+    - matches:
+        - path: { type: PathPrefix, value: /tempo/v1/traces }
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path: { type: ReplacePrefixMatch, replacePrefixMatch: /v1/traces }
+      backendRefs:
+        - { name: tempo, port: 4318 }

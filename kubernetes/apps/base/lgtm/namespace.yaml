@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lgtm
+  labels:
+    autark8s.org/gateway-attach: "true"
+    autark8s.org/api-server-access: "true"

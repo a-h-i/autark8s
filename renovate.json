@@ -110,6 +110,42 @@
       ],
       "depNameTemplate": "envoyproxy/gateway",
       "datasourceTemplate": "github-releases"
+    },
+    {
+      "customType": "regex",
+      "description": "Mimir chart's memcached image tag",
+      "managerFilePatterns": [
+        "/^kubernetes/apps/base/lgtm/mimir/helmrelease\\.yaml$/"
+      ],
+      "matchStrings": [
+        "\\n\\s+memcached:\\n\\s+image:\\n\\s+tag: (?<currentValue>\\S+)"
+      ],
+      "depNameTemplate": "memcached",
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "Mimir chart's Kafka image tag",
+      "managerFilePatterns": [
+        "/^kubernetes/apps/base/lgtm/mimir/helmrelease\\.yaml$/"
+      ],
+      "matchStrings": [
+        "\\n\\s+kafka:\\n\\s+image:\\n\\s+tag: (?<currentValue>\\S+)"
+      ],
+      "depNameTemplate": "apache/kafka-native",
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "Mimir gateway's nginx image tag",
+      "managerFilePatterns": [
+        "/^kubernetes/apps/base/lgtm/mimir/helmrelease\\.yaml$/"
+      ],
+      "matchStrings": [
+        "\\n\\s+nginx:\\n\\s+image:\\n\\s+tag: (?<currentValue>\\S+)"
+      ],
+      "depNameTemplate": "nginxinc/nginx-unprivileged",
+      "datasourceTemplate": "docker"
     }
   ],
   "packageRules": [

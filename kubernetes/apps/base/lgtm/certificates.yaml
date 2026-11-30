@@ -1,0 +1,26 @@
+# The listeners' certificates. Their names match the listeners'.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: observability-tls
+  namespace: lgtm
+spec:
+  secretName: observability-tls
+  dnsNames:
+    - observability.${DNS_DOMAIN}
+  issuerRef:
+    kind: ClusterIssuer
+    name: letsencrypt-dns01
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: grafana-tls
+  namespace: lgtm
+spec:
+  secretName: grafana-tls
+  dnsNames:
+    - grafana.${CLUSTER_NAME}.${DNS_DOMAIN}
+  issuerRef:
+    kind: ClusterIssuer
+    name: letsencrypt-dns01

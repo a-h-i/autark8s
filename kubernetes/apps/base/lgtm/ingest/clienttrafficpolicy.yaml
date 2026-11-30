@@ -1,0 +1,20 @@
+# The ingest listener passes %2F through: Alloy's rule sync names a rule namespace with encoded slashes.
+# A listener's policy replaces the Gateway's, so the HSTS header is repeated here.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: ClientTrafficPolicy
+metadata:
+  name: ingest-paths
+  namespace: lgtm
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: ListenerSet
+      name: lgtm-listeners
+      sectionName: https-observability
+  path:
+    escapedSlashesAction: KeepUnchanged
+  headers:
+    lateResponseHeaders:
+      set:
+        - name: Strict-Transport-Security
+          value: max-age=31536000; includeSubDomains

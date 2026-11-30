@@ -1,0 +1,10 @@
+# Where Alertmanager sends the dead man's switch: the one place to set it.
+# Slack's webhooks are fixed: hooks.slack.com.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: alerting-vars
+  namespace: flux-system
+data:
+  # The host of the URL in the Secret alertmanager-dead-mans-switch: Alertmanager's egress allows it.
+  DEADMAN_HOST: deadman.example.com

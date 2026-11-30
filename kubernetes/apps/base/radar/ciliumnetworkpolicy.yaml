@@ -1,0 +1,20 @@
+# The API server comes from the namespace's label, DNS from
+# egress-to-dns.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: radar-egress
+  namespace: radar
+spec:
+  description: Allow Radar to sign people in with the OpenID Connect provider (discovery, keys and the code exchange).
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: radar
+      app.kubernetes.io/instance: radar
+  egress:
+    - toFQDNs:
+        - matchName: ${OIDC_HOST}
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP

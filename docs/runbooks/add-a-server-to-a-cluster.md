@@ -1,7 +1,7 @@
 # Adding a server to a cluster
 
 - **The goal:** an existing cluster has VMs on one more server.
-- **Triggered by:** the cluster needs more capacity, or nodes on a second server.
+- **Triggered by:** the cluster needs more capacity, which the Cluster capacity dashboard shows (`dashboards/clusters/capacity.json`; its hosts' room is on Host capacity, `dashboards/hosts/capacity.json`), or nodes on a second server.
 
 Run every command from the repo root. `<cluster>` is the cluster and `<server>` the new server.
 

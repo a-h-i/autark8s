@@ -1,0 +1,18 @@
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: egress-to-object-storage
+spec:
+  description: Allow pods labelled for it egress to the object store, in any bucket.
+  endpointSelector:
+    matchLabels:
+      autark8s.org/object-storage-egress: "true"
+  egress:
+    # S3_ENDPOINT is set in kubernetes/clusters/base/object-storage-vars.yaml; a bucket is <bucket>.<endpoint>.
+    - toFQDNs:
+        - matchName: ${S3_ENDPOINT}
+        - matchPattern: "*.${S3_ENDPOINT}"
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP

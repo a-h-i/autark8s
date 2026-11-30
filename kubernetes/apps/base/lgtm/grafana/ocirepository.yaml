@@ -1,0 +1,14 @@
+# Upstream's source: the grafana-community OCI chart.
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata:
+  name: grafana
+  namespace: lgtm
+spec:
+  interval: 1h
+  url: oci://ghcr.io/grafana-community/helm-charts/grafana
+  layerSelector:
+    mediaType: "application/vnd.cncf.helm.chart.content.v1.tar+gzip"
+    operation: copy
+  ref:
+    tag: 14.5.1

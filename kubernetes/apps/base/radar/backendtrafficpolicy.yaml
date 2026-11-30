@@ -1,0 +1,14 @@
+# Followed logs and shells run long: no limit on a request's length, and a
+# stream closes after an hour silent, as an idle session does.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: radar-timeouts
+  namespace: radar
+spec:
+  targetRefs:
+    - { group: gateway.networking.k8s.io, kind: HTTPRoute, name: radar }
+  timeout:
+    http:
+      requestTimeout: 0s
+      streamIdleTimeout: 3600s

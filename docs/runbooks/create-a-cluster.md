@@ -35,7 +35,7 @@ The cluster's file says which servers its VMs run on, and that decides what each
    `cluster-key-init` prints the cluster's age recipient. Put it under `x-cluster-keys` in `.sops.yaml`, and copy another cluster's rule under `creation_rules` for the new cluster's folders, with its recipient. [design/secrets.md](../../design/secrets.md) says what each file holds.
 2. **The deploy key (person):** add the public key `deploy-key-init` printed to your GitHub repository as a read-only deploy key named `flux-<cluster>` ([getting started](../getting-started.md#6-bootstrap-a-cluster), section 6).
 3. **The state's secrets (person):** `scripts/tofu-state-init <cluster>` writes `tofu/clusters/<cluster>/state.sops.yaml`; write `backend.sops.yaml` and `dns.sops.yaml` beside it as [getting started](../getting-started.md#4-set-up-the-cluster-roots) section 4 says.
-4. **Its telemetry credential (person),** for a cluster that sends its metrics and logs to the observability cluster: the Secret `alloy-ingest` in `kubernetes/infrastructure/controllers/<cluster>/alloy/`, with the cluster's name as the user ([getting started](../getting-started.md#7-say-where-the-servers-and-clusters-send-their-telemetry), section 7). The ingest has to know the same pair.
+4. **Its telemetry credential (person),** for a cluster that sends its metrics and logs to the observability cluster: the Secret `alloy-ingest` in `kubernetes/infrastructure/controllers/<cluster>/alloy/`, with the cluster's name as the user ([getting started](../getting-started.md#7-say-where-the-servers-and-clusters-send-their-telemetry), section 7). The ingest has to know the same pair: [add-an-observability-tenant.md](add-an-observability-tenant.md) adds the cluster's tenant to the observability cluster as well.
 5. **The workloads' secrets (person):** each `*.sops.yaml` the cluster's overlays list gets its values with `sops edit`. List them with `find kubernetes -path '*/<cluster>/*' -name '*.sops.yaml'`.
 
 Commit and push them: Flux reads its secrets from git.
@@ -88,3 +88,10 @@ Expected:
 For the cluster that runs the Gateway (`observability` here), also:
 - `kubectl get gateway -A`: the Gateway `public` is programmed, with an address from the vSwitch.
 - `kubectl get clusterissuer letsencrypt-dns01`: ready.
+
+For `observability`, also:
+- `kubectl get certificate -A`: every certificate ready, and each name resolves to the Gateway's address.
+- `curl -sI https://grafana.observability.<DNS_DOMAIN>/`: the response redirects to your provider's sign-in or serves its page, over a certificate from `letsencrypt-dns01`.
+- Grafana: sign in through your OpenID Connect provider; the Mimir, Loki and Tempo data sources test green.
+- Radar: `https://radar.observability.<DNS_DOMAIN>/` signs you in through the same provider.
+- The dead man's switch URL in `alertmanager-dead-mans-switch` receives a ping about every minute.

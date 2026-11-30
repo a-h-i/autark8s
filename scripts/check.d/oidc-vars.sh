@@ -1,0 +1,37 @@
+# shellcheck shell=bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# kubernetes/clusters/base/oidc-vars.yaml agrees with talos/oidc.yaml: the same claims and prefix,
+# OIDC_HOST is the host of OIDC_ISSUER_URL, and, once talos/oidc.yaml names an issuer, the same issuer.
+check_oidc_vars() {
+  local v=kubernetes/clusters/base/oidc-vars.yaml t=talos/oidc.yaml bad=0 issuer host files
+  files=$(check_files)
+  grep -qxE "$v|$t" <<<"$files" || return 0
+  [[ -f $v && -f $t ]] || return 0
+  [[ $(yq '.data.OIDC_USERNAME_CLAIM' "$v") == "$(yq '.username_claim' "$t")" ]] || {
+    echo "$v: OIDC_USERNAME_CLAIM differs from username_claim in $t"
+    bad=1
+  }
+  [[ $(yq '.data.OIDC_GROUPS_CLAIM' "$v") == "$(yq '.groups_claim' "$t")" ]] || {
+    echo "$v: OIDC_GROUPS_CLAIM differs from groups_claim in $t"
+    bad=1
+  }
+  [[ $(yq '.data.OIDC_PREFIX' "$v") == "$(yq '.prefix' "$t")" ]] || {
+    echo "$v: OIDC_PREFIX differs from prefix in $t"
+    bad=1
+  }
+  issuer=$(yq '.data.OIDC_ISSUER_URL' "$v")
+  host=${issuer#https://}
+  host=${host%%/*}
+  [[ $(yq '.data.OIDC_HOST' "$v") == "$host" ]] || {
+    echo "$v: OIDC_HOST isn't the host of OIDC_ISSUER_URL ($host)"
+    bad=1
+  }
+  if [[ -n $(yq '.issuer_url' "$t") && $(yq '.issuer_url' "$t") != "$issuer" ]]; then
+    echo "$v: OIDC_ISSUER_URL differs from issuer_url in $t"
+    bad=1
+  fi
+  return "$bad"
+}

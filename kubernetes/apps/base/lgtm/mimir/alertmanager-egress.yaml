@@ -1,0 +1,20 @@
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: mimir-alertmanager-egress
+  namespace: lgtm
+spec:
+  description: Allow Alertmanager to post to Slack's webhooks and ping the dead man's switch.
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: mimir
+      app.kubernetes.io/instance: mimir
+      app.kubernetes.io/component: alertmanager
+  egress:
+    - toFQDNs:
+        - matchName: hooks.slack.com
+        - matchName: ${DEADMAN_HOST}
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP

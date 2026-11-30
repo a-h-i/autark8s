@@ -1,0 +1,36 @@
+# The stack's own listeners on the shared Gateway: the ingest, behind basic
+# auth, and Grafana. The ingest is observability.<DNS_DOMAIN>, Grafana grafana.<cluster>.<DNS_DOMAIN>.
+apiVersion: gateway.networking.k8s.io/v1
+kind: ListenerSet
+metadata:
+  name: lgtm-listeners
+  namespace: lgtm
+spec:
+  parentRef:
+    group: gateway.networking.k8s.io
+    kind: Gateway
+    name: public
+    namespace: gateway
+  listeners:
+    - name: https-observability
+      protocol: HTTPS
+      port: 443
+      hostname: observability.${DNS_DOMAIN}
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: observability-tls
+      allowedRoutes:
+        namespaces:
+          from: Same
+    - name: https-grafana
+      protocol: HTTPS
+      port: 443
+      hostname: grafana.${CLUSTER_NAME}.${DNS_DOMAIN}
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: grafana-tls
+      allowedRoutes:
+        namespaces:
+          from: Same

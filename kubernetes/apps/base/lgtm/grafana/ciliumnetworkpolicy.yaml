@@ -1,0 +1,22 @@
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: grafana
+  namespace: lgtm
+spec:
+  description: Allow Grafana to sign people in with the OpenID Connect provider, fetch plugins from grafana.com, whose downloads come from storage.googleapis.com, and sync dashboards from the repo through GitHub's API (Git Sync).
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: grafana
+      app.kubernetes.io/instance: grafana
+  egress:
+    - toFQDNs:
+        - matchName: ${OIDC_HOST}
+        - matchName: grafana.com
+        - matchName: storage.googleapis.com
+        - matchName: github.com
+        - matchName: api.github.com
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP

@@ -1,0 +1,277 @@
+# Mimir with ingest storage through the chart's own Kafka, on the object store of
+# kubernetes/clusters/base/object-storage-vars.yaml.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: mimir
+  namespace: lgtm
+  annotations:
+    # Mimir expands ${S3_*} and ${AWS_*} itself (-config.expand-env); Flux mustn't.
+    kustomize.toolkit.fluxcd.io/substitute: disabled
+spec:
+  interval: 30m
+  releaseName: mimir
+  chart:
+    spec:
+      chart: mimir-distributed
+      version: 6.2.2
+      sourceRef:
+        kind: HelmRepository
+        name: grafana
+  postRenderers:
+    # Every emptyDir the chart renders gets a size limit.
+    - kustomize:
+        patches:
+          - target: { kind: Deployment, name: "mimir-(distributor|overrides-exporter|querier|query-frontend|query-scheduler|ruler)" }
+            patch: |
+              apiVersion: apps/v1
+              kind: Deployment
+              metadata: { name: emptydir-limits }
+              spec:
+                template:
+                  spec:
+                    volumes:
+                      - { name: storage, emptyDir: { sizeLimit: 1Gi } }
+                      - { name: active-queries, emptyDir: { sizeLimit: 64Mi } }
+          - target: { kind: Deployment, name: "mimir-gateway" }
+            patch: |
+              apiVersion: apps/v1
+              kind: Deployment
+              metadata: { name: emptydir-limits }
+              spec:
+                template:
+                  spec:
+                    volumes:
+                      - { name: tmp, emptyDir: { sizeLimit: 1Gi } }
+                      - { name: docker-entrypoint-d-override, emptyDir: { sizeLimit: 16Mi } }
+          - target: { kind: StatefulSet, name: "mimir-alertmanager" }
+            patch: |
+              apiVersion: apps/v1
+              kind: StatefulSet
+              metadata: { name: emptydir-limits }
+              spec:
+                template:
+                  spec:
+                    volumes:
+                      - { name: tmp, emptyDir: { sizeLimit: 1Gi } }
+                      - { name: active-queries, emptyDir: { sizeLimit: 64Mi } }
+          - target: { kind: StatefulSet, name: "mimir-(compactor|ingester-zone-[abc]|store-gateway-zone-[abc])" }
+            patch: |
+              apiVersion: apps/v1
+              kind: StatefulSet
+              metadata: { name: emptydir-limits }
+              spec:
+                template:
+                  spec:
+                    volumes:
+                      - { name: active-queries, emptyDir: { sizeLimit: 64Mi } }
+          - target: { kind: StatefulSet, name: "mimir-kafka" }
+            patch: |
+              apiVersion: apps/v1
+              kind: StatefulSet
+              metadata: { name: emptydir-limits }
+              spec:
+                template:
+                  spec:
+                    volumes:
+                      - { name: kafka-config, emptyDir: { sizeLimit: 16Mi } }
+                      - { name: tmp, emptyDir: { sizeLimit: 1Gi } }
+          # A cache and scratch space: the volume is created on the pod's node and
+          # deleted with the pod, so the pod is free to move.
+          - target: {kind: StatefulSet, name: "mimir-(compactor|store-gateway-zone-[abc])"}
+            patch: |
+              apiVersion: apps/v1
+              kind: StatefulSet
+              metadata: { name: ephemeral-storage }
+              spec:
+                template:
+                  spec:
+                    volumes:
+                      - name: storage
+                        emptyDir: null
+                        ephemeral:
+                          volumeClaimTemplate:
+                            spec:
+                              accessModes: [ReadWriteOnce]
+                              resources: { requests: { storage: 20Gi } }
+          # The Service selects only pods opted in as Gateway backends.
+          - target: { kind: Service, name: "mimir-gateway" }
+            patch: |
+              apiVersion: v1
+              kind: Service
+              metadata: { name: gateway-backend }
+              spec:
+                selector:
+                  autark8s.org/gateway-backend: "true"
+  values:
+    global:
+      extraEnvFrom:
+        - secretRef:
+            name: observability-s3
+        - configMapRef:
+            name: object-storage
+    minio:
+      enabled: false
+    # Newer than the chart's defaults.
+    memcached:
+      image:
+        tag: 1.6.45-alpine
+    kafka:
+      image:
+        tag: 4.4.0
+      resources:
+        requests:
+          cpu: 15m
+      # A day of every tenant's writes: it peaked at 4.8 GiB of the chart's 5Gi.
+      persistence:
+        size: 20Gi
+    # Its webhook must approve every lgtm pod's eviction, so it runs on the
+    # control plane, which a drain of the workers never empties.
+    rollout_operator:
+      resources:
+        requests:
+          cpu: 5m
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: node-role.kubernetes.io/control-plane
+                    operator: Exists
+    gateway:
+      podLabels:
+        autark8s.org/gateway-backend: "true"
+      nginx:
+        image:
+          tag: 1.30.6-alpine-slim
+      resources:
+        requests:
+          memory: 32Mi
+    # The components that read or write the bucket.
+    ingester:
+      podLabels:
+        autark8s.org/object-storage-egress: "true"
+      resources:
+        requests:
+          memory: 2Gi
+      # The WAL, and the head written out as a block at a restart: the chart's
+      # 2Gi filled up and kept every ingester from starting.
+      persistentVolume:
+        size: 25Gi
+    store_gateway:
+      podLabels:
+        autark8s.org/object-storage-egress: "true"
+      # A cache: a generic ephemeral volume from the post-renderer.
+      persistentVolume:
+        enabled: false
+    compactor:
+      podLabels:
+        autark8s.org/object-storage-egress: "true"
+      # Scratch space: a generic ephemeral volume from the post-renderer.
+      persistentVolume:
+        enabled: false
+    querier:
+      podLabels:
+        autark8s.org/object-storage-egress: "true"
+      resources:
+        requests:
+          memory: 256Mi
+    ruler:
+      podLabels:
+        autark8s.org/object-storage-egress: "true"
+      resources:
+        requests:
+          cpu: 10m
+    query_scheduler:
+      resources:
+        requests:
+          cpu: 5m
+    overrides_exporter:
+      resources:
+        requests:
+          cpu: 5m
+    memcachedExporter:
+      resources:
+        requests:
+          cpu: 5m
+    alertmanager:
+      podLabels:
+        autark8s.org/object-storage-egress: "true"
+      resources:
+        requests:
+          memory: 64Mi
+      persistentVolume:
+        size: 20Gi
+    # Sized to what it holds (68 MiB at peak), not the chart's 8 GiB. The chart
+    # requests 500m CPU unless resources are set.
+    chunks-cache:
+      enabled: true
+      allocatedMemory: 1024
+      resources:
+        requests:
+          cpu: 5m
+          memory: 1229Mi
+        limits:
+          memory: 1229Mi
+    index-cache:
+      enabled: true
+      resources:
+        requests:
+          cpu: 5m
+          memory: 2458Mi
+        limits:
+          memory: 2458Mi
+    metadata-cache:
+      enabled: true
+      resources:
+        requests:
+          cpu: 5m
+          memory: 614Mi
+        limits:
+          memory: 614Mi
+    results-cache:
+      enabled: true
+      resources:
+        requests:
+          cpu: 5m
+          memory: 614Mi
+        limits:
+          memory: 614Mi
+    mimir:
+      structuredConfig:
+        multitenancy_enabled: true
+        tenant_federation:
+          enabled: true
+        common:
+          storage:
+            backend: s3
+            s3:
+              endpoint: ${S3_ENDPOINT}
+              region: ${S3_REGION}
+              bucket_lookup_type: virtual-hosted
+              bucket_name: ${S3_BUCKET_MIMIR}
+              access_key_id: ${AWS_ACCESS_KEY_ID}
+              secret_access_key: ${AWS_SECRET_ACCESS_KEY}
+        blocks_storage:
+          storage_prefix: blocks
+        ruler_storage:
+          storage_prefix: ruler
+        alertmanager_storage:
+          storage_prefix: alertmanager
+        limits:
+          # A tenant without its own override.
+          compactor_blocks_retention_period: 30d
+    runtimeConfig:
+      overrides:
+        ci:
+          compactor_blocks_retention_period: 14d
+        # A year of the hosts' metrics, for capacity and drive wear trends, as in Loki.
+        hosts:
+          compactor_blocks_retention_period: 8760h
+        observability:
+          compactor_blocks_retention_period: 30d

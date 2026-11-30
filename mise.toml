@@ -47,6 +47,8 @@ flux-operator = "0.63.1"
 "aqua:grafana/alloy" = "1.22.0"
 # promtool checks the alert expressions (scripts/check.d/alert-rules.sh).
 "aqua:prometheus/prometheus" = "3.15.1"
+# amtool checks the Alertmanager configs (scripts/check.d/alertmanager-config.sh).
+"aqua:prometheus/alertmanager" = "0.35.1"
 
 # `mise run check`: the static checks.
 [tasks.check]

@@ -13,7 +13,8 @@
 #             then wait until every node is Ready.
 #   security  The cluster's security policies, which give pods DNS and the API
 #             server under default deny: configs/<cluster>/security, or
-#             configs/base/security, with cluster-vars substituted as Flux does.
+#             configs/base/security, with cluster-vars and the settings of
+#             kubernetes/clusters/base/*-vars.yaml substituted as Flux does.
 #             Skipped once Flux's infra-configs exists, unless --force: the
 #             recovery for a cluster whose policies Flux can't apply.
 #   flux      The Flux Operator, its secrets and the FluxInstance, as built from
@@ -105,6 +106,7 @@ phase_security() {
   fi
   local configs=$root/kubernetes/infrastructure/configs
   local vars_file=$root/kubernetes/clusters/$cluster/cluster-vars.yaml
+  local settings=("$root"/kubernetes/clusters/base/*-vars.yaml)
   local dir=$configs/$cluster/security
   [[ -d $dir ]] || dir=$configs/base/security
   [[ -f $vars_file ]] || die "no kubernetes/clusters/$cluster/cluster-vars.yaml"
@@ -119,9 +121,9 @@ phase_security() {
   done
   ((i < 60)) || die "Cilium's policy CRDs are not established after 10 minutes"
 
-  # Only cluster-vars, as Flux's postBuild sees them; strict, so a missing one fails here.
+  # Only the settings ConfigMaps, as Flux's postBuild sees them; strict, so a missing one fails here.
   local vars rendered
-  mapfile -t vars < <(yq -e '.data | to_entries | .[] | .key + "=" + .value' "$vars_file")
+  mapfile -t vars < <(yq -N -e '.data | to_entries | .[] | .key + "=" + .value' "$vars_file" "${settings[@]}")
   rendered=$(kustomize build "$dir" | env -i "${vars[@]}" "$(command -v flux)" envsubst --strict)
 
   # Under Flux's own field manager, so Flux owns every field once it adopts them.

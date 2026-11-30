@@ -1,0 +1,31 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: grafana-oidc
+    namespace: lgtm
+stringData:
+    client-secret: ENC[AES256_GCM,data:8nLySVQ4IAzmU0xtN8gjS+w8ipPLDofpUwCRKbE=,iv:yCH49KOP8/lqrHGNqPG4mRo1tVcCoU+NAc1YR3rNToY=,tag:APtjrxliBn0LpxuWDcUfBQ==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSB5cks1bzFEcHpRUWtEaGZ2
+            L2J5ZE9NdHdWc3o1eUhLeFdUYXpsTlllcWd3ClNxdC9oblJEY2oxTVhTcDBLT3Ev
+            M29LRXF2M1ZIZmwxemU3MVdyYWJRN1kKLS0tIHd6dzN3a244YmFDTktUMDIvS0lu
+            YTBXbHB1SFBTcWxMamF0bmYvZWJ5SlkKVslnjRP+12UC9wuGe8otTn6K/0FG2I3S
+            edGOvMm3HLr6LM+GCyIngGNsUeWN3GJFaLSQK2e2vU2W07bfLcnP7w==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1gwwt4a2sqe8hk5ussehhypcphm4urgl7gzreqxxr76jskc2wmanqgzfgvd
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSB5dGI5V1ZCS3Y2aCs1T21r
+            cGh4bVNDVHhJZFd4TFEwUmJtUDZpMVJ6aEhZCi9ZT2VsS1g3ZWxoeGF3TFIwcjF1
+            emlSUDMzZVF1a05tbElQcS9GWWRSSmMKLS0tIFpSS2MwclBzblJ1REozZXEyaUJo
+            Z09DWm1Va0ZlTmZ3WFJhMXFwNEhEMlEKaya2HyvMLnzD7aoWflpN8sG/OYo8D2Pt
+            G4gPhmmpkHdW1uMHMoJA8LRPQ/KnZL0Obe6iwJ607uzkkxNUW5l/6A==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1uwsugjywtucet2zwealrgerxh55yfmlp2zdu6y902dyyufgz8a7shxpgl2
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-11-30T15:01:17Z"
+    mac: ENC[AES256_GCM,data:F2L5Nf3gwow2QqwospdAw484lz6OrwWu7xLHQrAaEqiwCWD+po2HC30YjrvKjdIGJacdFTNg1V9Qd/lUnTYAqPaqzRwcpLJ29td28UVYvem7YuaA3dI3SncEZTCxRyvqc0uDgnD6e7Fv59LwqzPhH/JiYV5tdvKK6GqnfJKByn8=,iv:+PedDAgnP20jhz9sBHBb5KFacJ0wQl9lYqBqPAKA5qM=,tag:SAAg2j9BwoLrIS6dgiLDHA==,type:str]
+    version: 3.13.3

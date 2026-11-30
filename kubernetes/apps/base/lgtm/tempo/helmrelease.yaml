@@ -1,0 +1,81 @@
+# Tempo as one process, on the object store of kubernetes/clusters/base/object-storage-vars.yaml.
+# Its metrics generator writes span metrics and service graphs to Mimir in the traces' tenant.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: tempo
+  namespace: lgtm
+  annotations:
+    # Tempo expands ${S3_*} and ${AWS_*} itself (-config.expand-env); Flux mustn't.
+    kustomize.toolkit.fluxcd.io/substitute: disabled
+spec:
+  interval: 30m
+  releaseName: tempo
+  chartRef:
+    kind: OCIRepository
+    name: tempo
+  postRenderers:
+    # Every emptyDir the chart renders gets a size limit.
+    - kustomize:
+        patches:
+          - target: { kind: StatefulSet, name: "tempo" }
+            patch: |
+              apiVersion: apps/v1
+              kind: StatefulSet
+              metadata: { name: emptydir-limits }
+              spec:
+                template:
+                  spec:
+                    volumes:
+                      - { name: tmp, emptyDir: { sizeLimit: 1Gi } }
+          # The Service selects only pods opted in as Gateway backends.
+          - target: { kind: Service, name: "tempo" }
+            patch: |
+              apiVersion: v1
+              kind: Service
+              metadata: { name: gateway-backend }
+              spec:
+                selector:
+                  autark8s.org/gateway-backend: "true"
+  values:
+    podLabels:
+      autark8s.org/gateway-backend: "true"
+      autark8s.org/object-storage-egress: "true"
+    # The WAL on a TopoLVM volume.
+    persistence:
+      enabled: true
+    tempo:
+      resources:
+        requests:
+          memory: 1280Mi
+      extraArgs:
+        config.expand-env: "true"
+      extraEnvFrom:
+        - secretRef:
+            name: observability-s3
+        - configMapRef:
+            name: object-storage
+      multitenancyEnabled: true
+      # The network policy allows no egress to stats.grafana.org.
+      reportingEnabled: false
+      # Every tenant's traces.
+      retention: 336h
+      storage:
+        trace:
+          backend: s3
+          s3:
+            bucket: ${S3_BUCKET_TEMPO}
+            endpoint: ${S3_ENDPOINT}
+            region: ${S3_REGION}
+            forcepathstyle: false
+            access_key: ${AWS_ACCESS_KEY_ID}
+            secret_key: ${AWS_SECRET_ACCESS_KEY}
+      metricsGenerator:
+        enabled: true
+        remoteWriteUrl: http://mimir-gateway.lgtm.svc.cluster.local/api/v1/push
+      overrides:
+        defaults:
+          metrics_generator:
+            processors:
+              - service-graphs
+              - span-metrics

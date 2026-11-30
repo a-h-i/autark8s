@@ -1,0 +1,72 @@
+# The cluster tenants Grafana queries (one per writer cluster, plus itself),
+# and each tenant's Alertmanager and rules as data sources.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: grafana
+  namespace: lgtm
+spec:
+  values:
+    env:
+      OBSERVABILITY_CLUSTER_TENANTS: ci|observability
+    datasources:
+      # One Alertmanager per tenant: its API takes one tenant a request.
+      alertmanagers.yaml:
+        apiVersion: 1
+        datasources:
+          - name: Alertmanager (ci)
+            uid: alertmanager-ci
+            type: alertmanager
+            url: http://mimir-gateway.lgtm.svc.cluster.local
+            jsonData:
+              implementation: mimir
+              handleGrafanaManagedAlerts: false
+              httpHeaderName1: X-Scope-OrgID
+            secureJsonData:
+              httpHeaderValue1: ci
+          - name: Alertmanager (hosts)
+            uid: alertmanager-hosts
+            type: alertmanager
+            url: http://mimir-gateway.lgtm.svc.cluster.local
+            jsonData:
+              implementation: mimir
+              handleGrafanaManagedAlerts: false
+              httpHeaderName1: X-Scope-OrgID
+            secureJsonData:
+              httpHeaderValue1: hosts
+          - name: Alertmanager (observability)
+            uid: alertmanager-observability
+            type: alertmanager
+            url: http://mimir-gateway.lgtm.svc.cluster.local
+            jsonData:
+              implementation: mimir
+              handleGrafanaManagedAlerts: false
+              httpHeaderName1: X-Scope-OrgID
+            secureJsonData:
+              httpHeaderValue1: observability
+      # One Mimir per cluster tenant for listing its rules: the ruler takes one tenant a request.
+      mimir-rules.yaml:
+        apiVersion: 1
+        datasources:
+          - name: Mimir rules (ci)
+            uid: mimir-rules-ci
+            type: prometheus
+            url: http://mimir-gateway.lgtm.svc.cluster.local/prometheus
+            jsonData:
+              httpHeaderName1: X-Scope-OrgID
+              prometheusType: Mimir
+              manageAlerts: true
+              timeInterval: 60s
+            secureJsonData:
+              httpHeaderValue1: ci
+          - name: Mimir rules (observability)
+            uid: mimir-rules-observability
+            type: prometheus
+            url: http://mimir-gateway.lgtm.svc.cluster.local/prometheus
+            jsonData:
+              httpHeaderName1: X-Scope-OrgID
+              prometheusType: Mimir
+              manageAlerts: true
+              timeInterval: 60s
+            secureJsonData:
+              httpHeaderValue1: observability

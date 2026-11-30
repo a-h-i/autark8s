@@ -44,8 +44,10 @@ That makes them safe to leave by accident, and useless to keep: you can't decryp
 4. **The example secrets:** the encrypted files in the repo are encrypted to the example key, so nobody can read them, and Ansible stops at the first one. Delete them:
 
    ```
-   git rm -q ansible/inventory/host_vars/*.sops.yaml ansible/inventory/group_vars/hosts.sops.yaml accounts/hetzner-robot.sops.yaml tofu/clusters/*/dns.sops.yaml kubernetes/infrastructure/controllers/ci/alloy/alloy-ingest.sops.yaml kubernetes/infrastructure/controllers/observability/external-dns-aws.sops.yaml kubernetes/infrastructure/configs/observability/cert-manager-route53.sops.yaml
+   git rm -q ansible/inventory/host_vars/*.sops.yaml ansible/inventory/group_vars/hosts.sops.yaml accounts/hetzner-robot.sops.yaml tofu/clusters/*/dns.sops.yaml kubernetes/infrastructure/controllers/ci/alloy/alloy-ingest.sops.yaml kubernetes/infrastructure/controllers/observability/external-dns-aws.sops.yaml kubernetes/infrastructure/configs/observability/cert-manager-route53.sops.yaml kubernetes/apps/observability/lgtm/*.sops.yaml kubernetes/apps/observability/radar/radar-oidc.sops.yaml
    ```
+
+   Section 7 and section 9 say how to make a real one of each: `alloy-ingest` and the hosts' password (section 7), the ingest's password file `ingest-htpasswd`, `observability-s3`, `grafana-oidc`, `radar-oidc`, `alertmanager-slack` and `alertmanager-dead-mans-switch` (section 9).
 
 5. **Each server's disk passphrase:** `scripts/host-luks-init` gives every server in `topology/hosts/` that has none a random `luks_passphrase`, in `ansible/inventory/host_vars/<server>.sops.yaml`. It never replaces one, so run it again whenever you add a server.
 
@@ -285,7 +287,7 @@ sops encrypt --in-place ansible/inventory/group_vars/hosts.sops.yaml
     sops encrypt --filename-override kubernetes/infrastructure/controllers/<cluster>/alloy/alloy-ingest.sops.yaml /dev/stdin > kubernetes/infrastructure/controllers/<cluster>/alloy/alloy-ingest.sops.yaml
   ```
 
-  Keep the password where you can read it again for the ingest: decrypt it with `sops decrypt`.
+  Keep the password where you can read it again for the ingest: decrypt it with `sops decrypt`. The ingest holds a hash of each cluster's password and of the hosts' (section 9).
 
 ## 8. Set up the cluster's DNS and certificates
 
@@ -350,10 +352,44 @@ For cert-manager, the same with `name: cert-manager-route53`, `namespace: cert-m
 
 **Another DNS provider.** Replace two files: the HelmRelease of external-dns (`kubernetes/infrastructure/controllers/base/external-dns/helmrelease.yaml`: its `provider`, credentials and filters, and the egress policy next to it) and the ClusterIssuer (`kubernetes/infrastructure/configs/base/letsencrypt-dns01/clusterissuer.yaml`: the `dns01` solver of your provider, with its credentials Secret), and the two secrets with them. external-dns supports many providers and cert-manager has solvers for several; each project's documentation has the settings. The cert-manager controller's egress policy (`controllers/base/cert-manager/policies/controller.yaml`) names the Route 53 API, so name your provider's API there.
 
-## 9. Find a server
+## 9. Set up the observability stack
+
+The observability cluster runs Mimir, Loki, Tempo and Grafana in the namespace `lgtm`, and Radar in `radar`. Grafana and Radar answer on `grafana.<cluster>.<DNS_DOMAIN>` and `radar.<cluster>.<DNS_DOMAIN>`. Three files of `kubernetes/clusters/base/` hold what is yours; no manifest names a store, a provider or a host.
+
+**The object store.** `object-storage-vars.yaml` names any S3-compatible store: its endpoint (`S3_ENDPOINT`, a host name without the scheme, with the buckets at `<bucket>.<endpoint>`), its region and one bucket each for Mimir, Loki and Tempo. Create the three buckets, set the values, and write the credential as the Secret `observability-s3`. The network policy `egress-to-object-storage` takes its host from the same file:
+
+```
+read -r id; read -rs secret   # paste the two values
+printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: observability-s3\n  namespace: lgtm\nstringData:\n  AWS_ACCESS_KEY_ID: %s\n  AWS_SECRET_ACCESS_KEY: %s\n' "$id" "$secret" |
+  sops encrypt --filename-override kubernetes/apps/observability/lgtm/observability-s3.sops.yaml /dev/stdin > kubernetes/apps/observability/lgtm/observability-s3.sops.yaml
+```
+
+**The sign-in.** Grafana and Radar sign people in through the OpenID Connect provider of `talos/oidc.yaml`, and cannot be switched off: until `oidc-vars.yaml` holds your provider's values, nobody signs in (Radar does not start without a reachable issuer).
+
+1. In your provider, register two clients, `grafana` and `radar`, with the redirect URIs `https://grafana.<cluster>.<DNS_DOMAIN>/login/generic_oauth` and `https://radar.<cluster>.<DNS_DOMAIN>/auth/callback`, and make every token carry the groups in the claim `roles`.
+2. In `oidc-vars.yaml`, set the issuer and its host, Grafana's three endpoints (Grafana does not read them from the issuer), and the client IDs. The claims and the prefix must equal `talos/oidc.yaml`; the `oidc-vars` check holds them equal.
+3. Write each client's secret, for `grafana-oidc` in `lgtm` and `radar-oidc` in `radar`, with the key `client-secret` and the path `kubernetes/apps/observability/lgtm/grafana-oidc.sops.yaml` or `kubernetes/apps/observability/radar/radar-oidc.sops.yaml`, the same way as `observability-s3` above.
+4. The group `admin` is Admin in Grafana, and `developer` is Viewer; no one else signs in. In the clusters the same groups are bound by the `oidc:` bindings of `kubernetes/infrastructure/configs/base/oidc-rbac`, and Radar acts as the person.
+
+Grafana has no password login and no built-in admin. To turn them on, for example before the provider works, list `grafana-local-admin.yaml` under `patches` in `kubernetes/apps/observability/lgtm/kustomization.yaml`, with the target `kind: ConfigMap` and `name: grafana-settings`. The admin's password is then in the Secret `grafana` of `lgtm`.
+
+**Alert delivery.** Each tenant (`ci`, `observability`, `hosts`) posts to its own Slack incoming webhook, and the Watchdog alert pings a dead man's switch URL, a service that notifies you when the pings stop. Write the Secrets `alertmanager-slack` (one key per tenant) and `alertmanager-dead-mans-switch` (the key `url`) in `lgtm`, the same way as above, and set `DEADMAN_HOST` in `alerting-vars.yaml` to the host of that URL.
+
+**The ingest.** The ingest accepts the users `ci` and `hosts`, each with the password that cluster's Alloy or the servers send (section 7). Write the Secret `ingest-htpasswd`, whose key `.htpasswd` holds one `<user>:{SHA}…` line per user: Envoy Gateway reads no other hash. Hash each password without printing it, then encrypt the Secret as above:
+
+```
+read -rs ci_pw; read -rs hosts_pw   # paste the two passwords
+{ printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: ingest-htpasswd\n  namespace: lgtm\nstringData:\n  .htpasswd: |\n';
+  printf '%s' "$ci_pw" | htpasswd -i -s -n ci | sed 's/^/    /'; printf '%s' "$hosts_pw" | htpasswd -i -s -n hosts | sed 's/^/    /'; } |
+  sops encrypt --filename-override kubernetes/apps/observability/lgtm/ingest-htpasswd.sops.yaml /dev/stdin > kubernetes/apps/observability/lgtm/ingest-htpasswd.sops.yaml
+```
+
+**The dashboards.** `dashboards/` holds the dashboards; [connect-grafana-to-the-dashboards.md](runbooks/connect-grafana-to-the-dashboards.md) connects Grafana to your repository with a GitHub App.
+
+## 10. Find a server
 
 If you rent servers at Hetzner, [`scripts/hetzner-auction-watch`](hetzner-auction-watch.md) alerts when the Server Auction lists one that is good value by your own measure.
 
-## 10. Operating it
+## 11. Operating it
 
 Once the first cluster runs, the rest of the work is in three folders: [runbooks](runbooks/README.md) for a goal such as a new person's machine or one more cluster, [procedures](procedures/README.md) for the steps they share, and [troubleshooting](troubleshooting/README.md) for when something isn't as it should be. [runbook-writing-guide.md](runbook-writing-guide.md) says how they are written.

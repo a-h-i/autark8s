@@ -884,6 +884,14 @@ overlay_cm() {
   [[ "$output" == *"DNS_DOMIAN"* ]]
 }
 
+@test "substitution passes on a variable of any settings file in kubernetes/clusters/base" {
+  mkdir -p "$fx/kubernetes/clusters/base"
+  cp "$repo"/kubernetes/clusters/base/*-vars.yaml "$fx/kubernetes/clusters/base/"
+  overlay_cm "'\${S3_ENDPOINT}-\${OIDC_ISSUER_URL}'"
+  run "$repo/scripts/check" --root "$fx" --only substitution
+  [ "$status" -eq 0 ]
+}
+
 @test "kustomize validates an overlay after Flux's substitution from cluster-vars and dns-vars" {
   cluster_tree
   cp "$repo/kubernetes/clusters/base/dns-vars.yaml" "$fx/kubernetes/clusters/base/"
@@ -1339,4 +1347,91 @@ alert_overlay() {
   run "$repo/scripts/check" --root "$fx" --only alert-rules
   [ "$status" -eq 1 ]
   [[ "$output" == *"PrometheusRule monitoring/r: promtool check rules failed"* ]]
+}
+
+
+# alertmanager_overlay <route receiver>: an overlay kubernetes/apps/ci with an
+# Alertmanager config ConfigMap holding one tenant's file, whose route sends to
+# the given receiver and whose only receiver is "slack".
+alertmanager_overlay() {
+  local d=$fx/kubernetes/apps/ci
+  mkdir -p "$d"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [cm.yaml]\n' > "$d/kustomization.yaml"
+  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: alertmanager-configs\n  namespace: lgtm\n  labels:\n    autark8s.org/alertmanager-config: "true"\ndata:\n  ci.yaml: |\n    route:\n      receiver: %s\n    receivers:\n      - name: slack\n' "$1" > "$d/cm.yaml"
+}
+
+@test "alertmanager-config passes on a valid tenant config" {
+  alertmanager_overlay slack
+  run "$repo/scripts/check" --root "$fx" --only alertmanager-config
+  [ "$status" -eq 0 ]
+}
+
+@test "alertmanager-config fails on a route to a receiver the config doesn't define" {
+  alertmanager_overlay missing
+  run "$repo/scripts/check" --root "$fx" --only alertmanager-config
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"ConfigMap lgtm/alertmanager-configs, key ci.yaml"* ]]
+  [[ "$output" == *'undefined receiver "missing"'* ]]
+}
+
+@test "dashboards passes a classic dashboard and a dashboard resource, each with a uid and a title" {
+  mkdir -p "$fx/dashboards/hosts"
+  printf '{"uid": "a", "title": "A"}\n' > "$fx/dashboards/hosts/a.json"
+  printf '{"apiVersion": "dashboard.grafana.app/v1", "kind": "Dashboard", "metadata": {"name": "b"}, "spec": {"title": "B"}}\n' \
+    > "$fx/dashboards/b.json"
+  run "$repo/scripts/check" --root "$fx" --only dashboards
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"PASS dashboards"* ]]
+}
+
+@test "dashboards fails on a file that isn't JSON, a dashboard without a uid or title, and a uid used twice" {
+  mkdir -p "$fx/dashboards/hosts"
+  printf '{"uid": "a", "title": "A"}\n' > "$fx/dashboards/hosts/a.json"
+  printf '{"uid": "a", "title": "Again"}\n' > "$fx/dashboards/again.json"
+  printf '{"title": "No uid"}\n' > "$fx/dashboards/no-uid.json"
+  printf '{"uid": 7, "title": "Number"}\n' > "$fx/dashboards/number.json"
+  printf '{"uid": \n' > "$fx/dashboards/broken.json"
+  printf 'title: yaml\n' > "$fx/dashboards/notes.yaml"
+  run "$repo/scripts/check" --root "$fx" --only dashboards
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"dashboards/hosts/a.json: uid a is also the uid of dashboards/again.json"* ]]
+  [[ "$output" == *"dashboards/no-uid.json: not a JSON dashboard with a uid and a title"* ]]
+  [[ "$output" == *"dashboards/number.json: not a JSON dashboard with a uid and a title"* ]]
+  [[ "$output" == *"dashboards/broken.json: not a JSON dashboard with a uid and a title"* ]]
+  [[ "$output" == *"dashboards/notes.yaml: only dashboards, as .json files, go under dashboards/"* ]]
+}
+
+# oidc_vars_tree: the shipped talos/oidc.yaml and oidc-vars.yaml in the fixture.
+oidc_vars_tree() {
+  mkdir -p "$fx/talos" "$fx/kubernetes/clusters/base"
+  cp "$repo/talos/oidc.yaml" "$fx/talos/"
+  cp "$repo/kubernetes/clusters/base/oidc-vars.yaml" "$fx/kubernetes/clusters/base/"
+}
+
+@test "oidc-vars passes for the files as shipped, and when talos names the same issuer" {
+  oidc_vars_tree
+  run "$repo/scripts/check" --root "$fx" --only oidc-vars
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  yq -i '.issuer_url = "https://idp.example.com"' "$fx/talos/oidc.yaml"
+  run "$repo/scripts/check" --root "$fx" --only oidc-vars
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+}
+
+@test "oidc-vars fails when a claim or the prefix differs from talos/oidc.yaml" {
+  oidc_vars_tree
+  yq -i '.groups_claim = "groups" | .prefix = "sso:"' "$fx/talos/oidc.yaml"
+  run "$repo/scripts/check" --root "$fx" --only oidc-vars
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"OIDC_GROUPS_CLAIM differs from groups_claim"* ]]
+  [[ "$output" == *"OIDC_PREFIX differs from prefix"* ]]
+}
+
+@test "oidc-vars fails when the host isn't the issuer's, or the issuer differs from talos/oidc.yaml's" {
+  oidc_vars_tree
+  yq -i '.issuer_url = "https://other.example.com"' "$fx/talos/oidc.yaml"
+  yq -i '.data.OIDC_HOST = "elsewhere.example.com"' "$fx/kubernetes/clusters/base/oidc-vars.yaml"
+  run "$repo/scripts/check" --root "$fx" --only oidc-vars
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"OIDC_HOST isn't the host of OIDC_ISSUER_URL (idp.example.com)"* ]]
+  [[ "$output" == *"OIDC_ISSUER_URL differs from issuer_url"* ]]
 }

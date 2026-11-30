@@ -1,0 +1,21 @@
+# The few Mimir metrics its alerts read: samples rejected, rules failing, notifications failing, blocks not uploaded or compacted.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: mimir
+  namespace: lgtm
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: mimir
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: In
+        values: [ingester, ruler, alertmanager, compactor]
+  podMetricsEndpoints:
+    - port: http-metrics
+      interval: 60s
+      metricRelabelings:
+        - sourceLabels: [__name__]
+          regex: cortex_discarded_samples_total|cortex_ingester_shipper_(last_successful_upload_timestamp_seconds|upload_failures_total)|cortex_prometheus_rule_evaluation_failures_total|cortex_prometheus_notifications_(errors|dropped)_total|cortex_alertmanager_notifications_failed_total|cortex_compactor_(last_successful_run_timestamp_seconds|runs_failed_total)
+          action: keep
