@@ -38,6 +38,14 @@ Yes. The gain comes from owning the hardware, not from skipping virtualization.
 - **Secrets:** in the repo, encrypted with SOPS and age; a file's path decides who can decrypt it ([design/secrets.md](design/secrets.md)).
 - **Labels:** Kubernetes' well-known keys first, our own only under `autark8s.org/` ([design/labelling-convention.md](design/labelling-convention.md)).
 
+## Operating it
+
+- **[Runbooks](docs/runbooks/README.md):** one per goal, such as a new cluster or one more server in a cluster.
+- **[Procedures](docs/procedures/README.md):** steps several runbooks share, such as installing a server.
+- **[Troubleshooting](docs/troubleshooting/README.md):** what healthy looks like, how to check it, and the causes seen.
+- **[Image automation](docs/image-automation.md):** how to have a cluster deploy your own images as they are built.
+- **[Writing them](docs/runbook-writing-guide.md):** what makes a runbook, a procedure and a troubleshooting page.
+
 ## Current limitations
 
 - **Still being built.** The servers, the VMs, the clusters' bootstrap, Cilium, storage, ingress, DNS and certificates are here; the rest of what a cluster runs (the observability stack, the CI runners) is being added.

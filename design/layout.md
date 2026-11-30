@@ -38,7 +38,7 @@ How this repo is organised so that it can run several clusters on several server
 │                                   cluster-bootstrap, the Hetzner auction watcher, robot,
 │                                   host-capacity, outdated, talosconfig, kubeconfig, example-keys, host-luks-init,
 │                                   cluster-key-init, deploy-key-init, talos-secrets-init, tofu-state-init, kubernetes-ca,
-│                                   ramdisk, render-cluster-vars; known_hosts.github holds GitHub's SSH host keys
+│                                   ramdisk, render-cluster-vars, prove-public-reply; known_hosts.github holds GitHub's SSH host keys
 ├── images/                         container images built from this repo, one folder each;
 │                                   bsd-userland/ runs the checks and tests on BSD tools
 ├── tests/                          tests for the scripts and the Talos configs
@@ -86,7 +86,7 @@ How this repo is organised so that it can run several clusters on several server
 ```
 
 - **Hosts and clusters sit under `topology/`, not at the top level.** A top-level `clusters/` next to `kubernetes/clusters/` would use one name for two different things.
-- Ansible and OpenTofu both read hosts and clusters. Ansible reads them through `ansible/inventory/topology.sh`. The tooling checks that a host's VMs fit its pools: exclusive cores, memory, disk and IPs.
+- Ansible and OpenTofu both read hosts and clusters. Ansible reads them through `ansible/inventory/topology.sh`. The topology module checks that a host's VMs fit: exclusive cores, memory and IPs. The `host-capacity` check also checks each storage pool's disks and that the host's disk layout can be built, and `scripts/host-capacity` shows how full each host is. The `requirement-data` check holds a cluster's `requirements.data` against its hosts' disk encryption.
 - **A cluster file lists the hosts it may use** (`hosts`), and every VM's host is one of them. OpenTofu keeps a libvirt provider for each listed host, but creates per-host resources only where VMs run.
 - **Each file's shape** is checked against a JSON Schema in `topology/schemas/`, with `jv`. The rules across fields and files stay in the topology module. [topology/README.md](../topology/README.md) explains every field and rule.
 

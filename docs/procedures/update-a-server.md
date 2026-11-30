@@ -1,0 +1,16 @@
+# Updating a server
+
+Updates every package on a host with the `update` playbook.
+
+- **Needs:** the host running, and its host file in `topology/hosts/`.
+- **Leaves:** the host on the latest packages, rebooted into them.
+
+Do it when the host's clusters are least used: the reboot stops every VM on the host until it is back and unlocked.
+
+```
+scripts/ansible update <host> -- --diff -vvv   # shows which packages would be updated, and to what
+scripts/ansible update <host> --apply          # updates them
+scripts/ansible reboot <host> --apply          # reboots the host, waits for it and unlocks it
+```
+
+Reboot after every update: a new kernel, qemu or libvirt only runs after one.

@@ -353,3 +353,7 @@ For cert-manager, the same with `name: cert-manager-route53`, `namespace: cert-m
 ## 9. Find a server
 
 If you rent servers at Hetzner, [`scripts/hetzner-auction-watch`](hetzner-auction-watch.md) alerts when the Server Auction lists one that is good value by your own measure.
+
+## 10. Operating it
+
+Once the first cluster runs, the rest of the work is in three folders: [runbooks](runbooks/README.md) for a goal such as a new person's machine or one more cluster, [procedures](procedures/README.md) for the steps they share, and [troubleshooting](troubleshooting/README.md) for when something isn't as it should be. [runbook-writing-guide.md](runbook-writing-guide.md) says how they are written.

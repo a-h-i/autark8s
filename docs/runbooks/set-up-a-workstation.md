@@ -1,0 +1,107 @@
+# Setting up a workstation
+
+- **The goal:** a person can work on the repo from their machine, with the access their role needs.
+- **Triggered by:** a new person, or a new machine.
+
+The repo is already your team's own, set up as [getting started](../getting-started.md) says. The first admin made their age key there; this page is for everyone after.
+
+What you set up depends on your role. `scripts/doctor <role>` checks a machine for one, and each role includes the ones before it:
+
+| Role | For | Steps |
+|---|---|---|
+| `repo`, the default | Editing the repo, and running `scripts/check` and the tests | 1, 3 and 6, plus podman or Docker: `talos-validate` runs kube-apiserver in a container |
+| `admin` | Also decrypting secrets, and running OpenTofu and the credential scripts against a cluster | All, and `ssh-keygen` (`openssh-client` on Debian and Ubuntu; Fedora and macOS have it). Step 5 is for macOS only: the scripts keep credentials in memory, which needs a RAM disk there |
+
+The `repo` role works on Linux and on macOS, with Homebrew's bash: the scripts need bash 5 or later, and work with macOS's own tools. The `admin` role works on both too: on macOS, with a RAM disk.
+
+Run every command from the repo root.
+
+## 1. The repo
+
+Ask an admin for access to your team's repository on GitHub, and clone it.
+
+## 2. The root step (admin)
+
+You run this yourself, because the scripts never call `sudo`. OpenTofu builds the VMs' config ISOs with `xorriso`.
+
+```
+sudo dnf install -y xorriso
+```
+
+On macOS, Homebrew's needs no root:
+
+```
+brew install xorriso
+```
+
+## 3. The tools
+
+On macOS, install bash 5 with [Homebrew](https://brew.sh); macOS's own `/bin/bash` is 3.2, and the scripts refuse it. Homebrew's shell setup (`brew shellenv`) puts it first on `PATH`:
+
+```
+brew install bash
+```
+
+Install [mise](https://mise.jdx.dev/installing-mise.html). It installs per user, without root. Then:
+
+```
+mise trust
+mise install --locked
+```
+
+`--locked` installs only what `mise.lock` records, and checks each download against its checksum. [Getting started](../getting-started.md#1-get-the-tools) says what else the pinned tools give you.
+
+Entering the repo in a shell with `mise activate` installs the git pre-push hook. A different existing hook is moved to `.git/hooks/pre-push.old`.
+
+## 4. Your age key (admin, person)
+
+1. Create the key:
+
+   ```
+   mkdir -p ~/.config/sops/age
+   age-keygen -o ~/.config/sops/age/keys.txt
+   ```
+
+2. Send its public key, and your SSH public key, to an admin.
+3. The admin adds them as [design/secrets.md](../../design/secrets.md#9-adding-an-admin) says: the recipient in `.sops.yaml`, the SSH key in `ansible/files/admins.pub`, and `sops updatekeys` on every encrypted file.
+
+## 5. The RAM disk (admin, macOS)
+
+The scripts keep decrypted files under `$XDG_RUNTIME_DIR`, and refuse unless it is in memory. Linux's `/run/user/<uid>` is tmpfs already. macOS has no tmpfs, so make a RAM disk, without root:
+
+```
+scripts/ramdisk
+export XDG_RUNTIME_DIR=/Volumes/autark8s-runtime
+```
+
+Put the `export` in your shell's profile. The disk lasts until a reboot: run `scripts/ramdisk` again after each one. Remove it, with everything on it, when you're done:
+
+```
+diskutil eject /Volumes/autark8s-runtime
+```
+
+## 6. The check
+
+```
+scripts/doctor
+scripts/doctor admin
+```
+
+On macOS, make the RAM disk (step 5) before `scripts/doctor admin`. Run the one for your role. It prints a header per group, then one `OK` or `FAIL` line per check; every line should say `OK`. It exits 1 if a check failed, and 2 for a role it doesn't know.
+
+## 7. Access to clusters and servers (admin)
+
+- **Clusters:** a sign-in through your identity provider, with the group it assigns you ([talos/README.md](../../talos/README.md#oidcyaml-sign-in-to-the-api-servers) says how the provider is set, and [getting started](../getting-started.md#3-describe-your-servers-and-clusters) which groups get which role).
+
+  ```
+  eval "$(scripts/kubeconfig <cluster> --oidc)"
+  ```
+
+  Then any `kubectl` command opens the browser to sign in. Run `kubectl` inside the repo, where mise puts kubelogin (`kubectl oidc-login`) on `PATH`, or install kubelogin yourself to use it elsewhere. Without a provider, `eval "$(scripts/kubeconfig <cluster>)"` gives an admin kubeconfig that lasts 12 hours, from your age key.
+- **Servers:** for the people who run the hardware. Hetzner Robot access, and your SSH public key in `ansible/files/admins.pub`.
+
+## Day to day
+
+- **The checks:** `mise run check` runs the static checks (`scripts/check`), and `mise run test` the script tests (`bats tests/scripts`), each in parallel. `mise run pre-push` runs both in parallel, and stops both at the first failure. CI runs the same two.
+- **The pre-push hook** runs `mise run pre-push` before every push. It checks the working tree, so uncommitted changes count too. To skip it once, run `git push --no-verify`.
+- **To change a tool version,** edit `mise.toml`, run `mise lock`, and commit both files. `mise lock` records each tool for Linux and macOS, on x64 and arm64.

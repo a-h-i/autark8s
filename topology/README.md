@@ -149,4 +149,14 @@ Each broken rule fails the plan, with a message naming the VM, host or cluster a
   - A8 the vSwitch has at most 43 IPv4 subnets, so the Talos routing table `210 + index` stays within 1 to 252. `index` is the subnet's position among the file's IPv4 subnets, so keep their order and add a new subnet at the end. Removing one that isn't last renumbers every later subnet, and their clusters' nodes need a new config applied;
   - A9 Hetzner's per-port limit: a host's vSwitch port carries at most 32 MACs (the uplink, the bridge and one per VM of the file's clusters). The way-out NICs are not on the vSwitch.
 
-The rules count one cluster at a time: the module doesn't check that clusters sharing a host fit its memory and exclusive cores together.
+The rules count one cluster at a time: the module doesn't check that clusters sharing a host fit its memory and exclusive cores together. The `host-capacity` check counts the VMs of every cluster for memory and storage pools; exclusive cores across clusters are only shown by `scripts/host-capacity`.
+
+## Rules the checks enforce
+
+Two checks in `scripts/check` read these files without OpenTofu, and name the file at fault:
+
+- **`host-capacity`:**
+  - on each host, the VMs' memory plus `reserve_mib` fits in `hardware.memory_mib`, and the VMs' disks fit in each pool whose size the `storage` block gives: a volume group's, or `images`;
+  - the `storage` block describes a layout that can be built: every drive and array it names is in `hardware.drives`, none is used twice, every array carries a volume group, and `/boot`, the root and the slices fit on their drive.
+  - `scripts/host-capacity` prints the same figures for every host, with the share of each taken.
+- **`requirement-data`:** a host with an encrypted volume group has an encrypted system, which holds the volume groups' keyfiles; and every host of a cluster with `requirements.data: customer` has a `storage` block, an encrypted system and no volume group with `encrypted: false`. The whole host is judged, because customer data lands where nobody picks a volume: pod logs and etcd on the nodes' system disks, and the VMs' Talos config ISOs on the host's root.

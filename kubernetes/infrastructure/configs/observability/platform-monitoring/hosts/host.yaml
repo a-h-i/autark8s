@@ -19,6 +19,7 @@ spec:
           annotations:
             summary: A host may be down, cut off, or waiting for its unlock after a reboot.
             description: 'Host {{ $labels.host }} has sent no metrics for several minutes. Its VMs are probably down with it.'
+            runbook_url: https://github.com/a-h-i/autark8s/blob/main/docs/troubleshooting/host-boot-and-unlock.md
         - alert: ArrayDegraded
           expr: |
             node_md_disks{state="failed"} > 0
@@ -30,6 +31,7 @@ spec:
           annotations:
             summary: A mirror has lost a drive; a second failure loses its data.
             description: 'Array {{ $labels.device }} on host {{ $labels.host }} has a failed or missing drive.'
+            runbook_url: https://github.com/a-h-i/autark8s/blob/main/docs/troubleshooting/host-storage.md
         - alert: HostOutOfMemory
           expr: increase(node_vmstat_oom_kill[10m]) > 0
           labels:

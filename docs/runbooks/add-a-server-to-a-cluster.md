@@ -1,0 +1,78 @@
+# Adding a server to a cluster
+
+- **The goal:** an existing cluster has VMs on one more server.
+- **Triggered by:** the cluster needs more capacity, or nodes on a second server.
+
+Run every command from the repo root. `<cluster>` is the cluster and `<server>` the new server.
+
+## 1. The server's description
+
+[describe-a-server.md](../procedures/describe-a-server.md), every step: the rescue system, the host file with its `storage` block, the passphrase **(person)** and Robot's name.
+
+- The `storage` block holds the volume groups the new VMs' disks go on. A data disk's `storage_pool` names one of them in step 3.
+- Expected: `scripts/check --only topology-schema --only host-capacity` passes.
+
+## 2. The vSwitch
+
+A cluster on two servers must be in a vSwitch file: the topology module refuses it otherwise, so this comes before step 3.
+
+- **The cluster is already on a vSwitch:** nothing to do here. Step 5 connects the new server to it.
+- **The cluster is on no vSwitch:** [put-a-cluster-on-a-vswitch.md](../procedures/put-a-cluster-on-a-vswitch.md), steps 1 and 2, in step 3's commit. Its step 4 moves the running VMs onto the vSwitch, in step 7 here.
+
+## 3. The topology change
+
+One commit, on `main`, not pushed until step 9: a push deploys the Kubernetes part before the new nodes exist.
+
+1. `topology/clusters/<cluster>.yaml`: `hosts` gains `<server>`, and a pool gains the new nodes, each with `host: <server>` and an `ip_last_octet` unused in the cluster. A data disk's `storage_pool` is a volume group from the server's host file.
+2. `scripts/render-storage <cluster>`, when a new node has a data disk. It writes the two TopoLVM files: a new type of storage adds a class, and a new set of keys adds an lvmd.
+3. What the cluster's workloads need from the new nodes, such as a node selector or a replica count.
+4. `mise run check` and `mise run test`.
+   - Expected: `tofu-test` fails on the runs that plan the real `<cluster>` topology (`tofu/modules/{topology,cluster,cluster-host}/tests/`). They name the cluster's hosts and VMs; update them to the new shape, with a run for the new host like `observability`'s for its second host.
+   - Then both pass.
+5. Commit.
+
+## 4. The install
+
+1. [install-a-server.md](../procedures/install-a-server.md), steps 1 to 3: the rescue system, the install, the unlock and the verify.
+2. **Update it:** [update-a-server.md](../procedures/update-a-server.md). The installed image is older than the packages, and the update's reboot costs nothing while the server runs no VMs.
+
+## 5. The vSwitch connection
+
+[put-a-cluster-on-a-vswitch.md](../procedures/put-a-cluster-on-a-vswitch.md), step 3: `sync --apply` adds the new server, and `status` shows every server of the cluster `ready`, with Robot's firewall off for each.
+
+## 6. The setup
+
+[install-a-server.md](../procedures/install-a-server.md), steps 4 and 5, the setup and the reboot. The setup builds the server's bridge for the cluster from step 3's topology. It needn't wait for step 5's `ready`: the bridge and its VLAN port are the server's own, and its check reads only the server.
+
+## 7. The VMs
+
+1. **When step 2 put the cluster on a vSwitch:** [put-a-cluster-on-a-vswitch.md](../procedures/put-a-cluster-on-a-vswitch.md), step 4, every part of it. Its plan also creates the new VMs, as below.
+2. **Otherwise:** `scripts/tofu <cluster> plan -out="$XDG_RUNTIME_DIR/autark8s/<cluster>/plan.tfplan"`, read it with `scripts/tofu <cluster> show "$XDG_RUNTIME_DIR/autark8s/<cluster>/plan.tfplan"`, then `scripts/tofu <cluster> apply "$XDG_RUNTIME_DIR/autark8s/<cluster>/plan.tfplan"`.
+
+What the new VMs add to the plan:
+
+- Each new VM gets its domain, its system and data volumes and its config ISO on the new server's provider, and a Talos machine. The new server also gets the cluster's way-out network, at the same address as on the other servers, and the Talos ISO.
+- `terraform_data.vms` changes in place: it records the VMs' IDs.
+- **Stop** if a volume is destroyed or replaced, or a VM is on another server's provider.
+- The apply prints the new nodes' addresses in `node_ips`.
+
+## 8. The nodes
+
+```
+eval "$(scripts/kubeconfig <cluster>)"
+kubectl wait node --all --for=condition=Ready --timeout=10m
+kubectl -n kube-system rollout status ds/cilium
+```
+
+- Expected: every node `Ready`, the new ones among them, and Cilium on each.
+- Pods on a new node reach the old ones once a workload runs there: a pod that starts and talks to anything resolves names through CoreDNS on another node, across the vSwitch.
+- When it doesn't work: [cross-vswitch-connectivity.md](../troubleshooting/cross-vswitch-connectivity.md).
+
+## 9. The push
+
+1. Push step 3's commit. Flux applies it; `kubectl -n flux-system get kustomizations` shows every layer `True` at the pushed revision.
+2. The sync:
+   - `kubectl -n topolvm-system get pods`: one lvmd more for each new group, and a node plugin on each new node, all ready.
+   - `kubectl get storageclass`: the new type's class.
+   - The workloads that step 3 aimed at the new nodes run there: `kubectl get pods -A -o wide`.
+3. `scripts/tofu <cluster> plan -detailed-exitcode` exits 0: `No changes`.
