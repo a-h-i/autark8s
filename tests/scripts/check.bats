@@ -30,6 +30,20 @@ setup() {
   [ "$output" = "PASS gitleaks" ]
 }
 
+@test "conflict-markers fails on a file left with merge conflict markers, and names the lines" {
+  printf 'a: 1\n<<<<<<< HEAD\nb: 2\n=======\nb: 3\n>>>>>>> other\n' > "$fx/values.yaml"
+  run "$repo/scripts/check" --root "$fx" --only conflict-markers
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"values.yaml: conflict marker on line 2,6"* ]]
+}
+
+@test "conflict-markers passes on a Markdown heading underlined with equals signs" {
+  printf 'Title\n=======\n\ntext\n' > "$fx/page.md"
+  run "$repo/scripts/check" --root "$fx" --only conflict-markers
+  [ "$status" -eq 0 ]
+  [ "$output" = "PASS conflict-markers" ]
+}
+
 @test "editorconfig passes for files that follow .editorconfig" {
   cp "$repo/.editorconfig" "$fx/"
   printf 'a:\n  b: 1\n' > "$fx/ok.yaml"
@@ -1349,11 +1363,19 @@ alert_overlay() {
   [[ "$output" == *"PrometheusRule monitoring/r: promtool check rules failed"* ]]
 }
 
-@test "alert-rules leaves the expressions of a rule labelled for Loki's ruler to Loki" {
+@test "alert-rules passes a LogQL expression in a rule labelled for Loki's ruler" {
   alert_overlay '            severity: critical\n' '            summary: s\n            description: d\n'
   yq -i '.metadata.labels."autark8s.org/ruler" = "loki" | .spec.groups[0].rules[0].expr = "count_over_time({job=\"x\"} |= `y` [5m])"' "$fx/kubernetes/infrastructure/configs/ci/rule.yaml"
   run "$repo/scripts/check" --root "$fx" --only alert-rules
   [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+}
+
+@test "alert-rules fails on a LogQL expression lokitool can't parse, in a rule labelled for Loki's ruler" {
+  alert_overlay '            severity: critical\n' '            summary: s\n            description: d\n'
+  yq -i '.metadata.labels."autark8s.org/ruler" = "loki" | .spec.groups[0].rules[0].expr = "count_over_time({job=\"x\"} |= `y`)"' "$fx/kubernetes/infrastructure/configs/ci/rule.yaml"
+  run "$repo/scripts/check" --root "$fx" --only alert-rules
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"PrometheusRule monitoring/r: lokitool rules lint failed"* ]]
 }
 
 # alertmanager_overlay <route receiver>: an overlay kubernetes/apps/ci with an

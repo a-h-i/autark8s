@@ -51,6 +51,19 @@ flux-operator = "0.63.1"
 "aqua:prometheus/alertmanager" = "0.35.1"
 
 # `mise run check`: the static checks.
+# lokitool checks the rules Loki's ruler runs (scripts/check.d/alert-rules.sh). It has the version of the Loki chart's app.
+[tools."github:grafana/loki"]
+version = "3.7.10"
+bin = "lokitool"
+
+[tools."github:grafana/loki".platforms]
+linux-x64 = { asset_pattern = "lokitool-linux-amd64.zip" }
+linux-x64-musl = { asset_pattern = "lokitool-linux-amd64.zip" }
+linux-arm64 = { asset_pattern = "lokitool-linux-arm64.zip" }
+linux-arm64-musl = { asset_pattern = "lokitool-linux-arm64.zip" }
+macos-x64 = { asset_pattern = "lokitool-darwin-amd64.zip" }
+macos-arm64 = { asset_pattern = "lokitool-darwin-arm64.zip" }
+
 [tasks.check]
 description = "Run the static checks (scripts/check)"
 run = "scripts/check"
@@ -65,9 +78,9 @@ run = 'bats --jobs "$(getconf _NPROCESSORS_ONLN)" --parallel-binary-name rush te
 description = "Install the Ansible collections into ansible/collections"
 run = "ansible-galaxy collection install -r ansible/requirements.yml -p ansible/collections"
 
-# What CI runs, and what the git pre-push hook runs. The two run in parallel:
-# the script tests work on fixtures, never on the real tree. Skip the hook once
-# with `git push --no-verify`.
+# What CI runs, and what the git pre-push hook runs on each pushed commit
+# (scripts/pre-push). The two run in parallel: the script tests work on
+# fixtures, never on the real tree.
 [tasks.pre-push]
 description = "Run the static checks and the script tests in parallel"
 run = [{ tasks = ["check", "test"] }]
@@ -80,10 +93,10 @@ description = "Run the checks and script tests on BSD tools, in a container"
 run = "images/bsd-userland/run"
 
 # Entering the repo in a shell with `mise activate` installs the git pre-push
-# hook, unless the one there already runs `mise run pre-push`. A different
-# existing hook is moved to pre-push.old.
+# hook, unless it is there already. A different existing hook is moved to
+# pre-push.old.
 [hooks]
-enter = '''grep -qx 'exec mise run pre-push' "$(git rev-parse --git-path hooks/pre-push)" 2>/dev/null || mise generate git-pre-commit --write --task=pre-push --hook=pre-push'''
+enter = '"$MISE_PROJECT_ROOT/scripts/pre-push" --install'
 
 [settings]
 # Tasks run in parallel print each task's output whole, in order, every line

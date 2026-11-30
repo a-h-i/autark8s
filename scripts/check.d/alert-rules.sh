@@ -6,11 +6,11 @@
 # Every alert an overlay builds has a severity of critical, warning or none, a
 # summary and a description, and a runbook_url, when it has one, that names a
 # file of this repo: the repo's URL is the FluxInstance's sync URL. Every
-# PrometheusRule also passes `promtool check rules`, except one labelled
-# autark8s.org/ruler: loki, whose expressions are LogQL.
+# PrometheusRule also passes `promtool check rules`, or `lokitool rules lint`
+# when it is labelled autark8s.org/ruler: loki, whose expressions are LogQL.
 check_alert_rules() {
   local d built rule alert severity summary description url path repo_url bad=0
-  local instance=kubernetes/clusters/base/flux-system/flux-instance.yaml sync ref name tmp out
+  local instance=kubernetes/clusters/base/flux-system/flux-instance.yaml sync ref name ruler tool tmp out
   sync=$(yq -N 'select(.kind == "FluxInstance") | .spec.sync.url' "$instance" 2>/dev/null)
   ref=$(yq -N 'select(.kind == "FluxInstance") | .spec.sync.ref' "$instance" 2>/dev/null)
   if [[ -z $sync || $sync == null ]]; then
@@ -50,14 +50,20 @@ check_alert_rules() {
         + strenv(T) + ((.annotations.summary // "") | length | tostring)
         + strenv(T) + ((.annotations.description // "") | length | tostring)
         + strenv(T) + (.annotations.runbook_url // "-")' <<<"$built")
-    for name in $(yq -N 'select(.kind == "PrometheusRule" and .metadata.labels["autark8s.org/ruler"] != "loki") | (.metadata.namespace // "") + "/" + .metadata.name' <<<"$built"); do
+    while IFS=$'\t' read -r name ruler; do
       NAME=$name yq -N 'select(.kind == "PrometheusRule" and (.metadata.namespace // "") + "/" + .metadata.name == strenv(NAME)) | .spec' <<<"$built" >"$tmp/rules.yaml"
-      if ! out=$(promtool check rules "$tmp/rules.yaml" 2>&1); then
-        echo "$d: PrometheusRule $name: promtool check rules failed"
-        sed 's/^/  /' <<<"$out"
-        bad=1
+      if [[ $ruler == loki ]]; then
+        tool="lokitool rules lint"
+        out=$(lokitool rules lint --dry-run "$tmp/rules.yaml" 2>&1) && continue
+      else
+        tool="promtool check rules"
+        out=$(promtool check rules "$tmp/rules.yaml" 2>&1) && continue
       fi
-    done
+      echo "$d: PrometheusRule $name: $tool failed"
+      sed 's/^/  /' <<<"$out"
+      bad=1
+    done < <(T=$'\t' yq -N 'select(.kind == "PrometheusRule")
+      | (.metadata.namespace // "") + "/" + .metadata.name + strenv(T) + (.metadata.labels["autark8s.org/ruler"] // "mimir")' <<<"$built")
   done
   rm -rf "$tmp"
   return "$bad"

@@ -44,7 +44,10 @@ The keys the repo ships with are examples, and nothing-up-my-sleeve values: nobo
 
 ## 5. Adding or changing a secret by hand
 
-- **A new secret:** write the file at the path its reader expects, then `sops encrypt --in-place <file>`. SOPS picks the recipients from the path.
+- **A new secret:** `scripts/secret-skeleton` creates the file at the path its reader expects, already encrypted, with the keys you name and empty values. Then fill them in with `sops edit <file>`. The value is never on disk in plain text.
+  - A Kubernetes Secret: `scripts/secret-skeleton --secret <namespace>/<name> kubernetes/apps/<cluster>/<app>/<file>.sops.yaml <key>...`. `--type` sets its type, such as `kubernetes.io/dockerconfigjson` with the key `.dockerconfigjson`.
+  - Any other file: `scripts/secret-skeleton <path> <key>...`, with the keys at the top level.
+  - SOPS picks the recipients from the path. Until every key has a value, the `sops-encrypted` check fails on the file, so an unfilled secret can't be pushed.
 - **An existing secret:** `sops edit <file>`, which decrypts it into an editor and encrypts it again on save. Never open the file in an editor and add a key yourself: the new value would be plain text.
 - **A value that isn't secret** can stay readable in an encrypted file: SOPS doesn't encrypt a key that ends in `_unencrypted`, such as `alloy_ingest_url_unencrypted`. The file's integrity check still covers it, so it too is changed with `sops edit`.
 - **Never commit a plain-text secret.** Three checks in `scripts/check` look for one:

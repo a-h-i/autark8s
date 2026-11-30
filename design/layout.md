@@ -26,6 +26,7 @@ How this repo is organised so that it can run several clusters on several server
 ├── mise.toml                       pinned tool versions
 ├── mise.lock                       their download URLs and checksums, written by `mise lock`
 ├── renovate.json                   where Renovate finds the pinned versions; scripts/outdated runs it
+├── AGENTS.md                       instructions for coding agents; CLAUDE.md imports it
 ├── dashboards/                     Grafana's dashboards as JSON, one subfolder per Grafana folder, synced by Git Sync
 ├── design/                         how the repo is designed: this file, secrets, the labelling convention
 ├── docs/getting-started.md         how to turn a copy of this repo into your own
@@ -38,7 +39,8 @@ How this repo is organised so that it can run several clusters on several server
 │                                   cluster-bootstrap, the Hetzner auction watcher, robot,
 │                                   host-capacity, outdated, talosconfig, kubeconfig, example-keys, host-luks-init,
 │                                   cluster-key-init, deploy-key-init, talos-secrets-init, tofu-state-init, kubernetes-ca,
-│                                   ramdisk, render-cluster-vars, prove-public-reply; known_hosts.github holds GitHub's SSH host keys
+│                                   ramdisk, render-cluster-vars, prove-public-reply, secret-skeleton,
+│                                   pre-push (the git hook); known_hosts.github holds GitHub's SSH host keys
 ├── images/                         container images built from this repo, one folder each;
 │                                   bsd-userland/ runs the checks and tests on BSD tools
 ├── tests/                          tests for the scripts and the Talos configs
