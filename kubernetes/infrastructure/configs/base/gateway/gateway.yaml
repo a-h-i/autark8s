@@ -1,0 +1,29 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: gateway
+---
+# The cluster's shared ingress; its address comes from the LB pool. An app
+# brings its HTTPS listeners as a ListenerSet in its own namespace, with its
+# certificate and routes; the namespace carries the gateway-attach label.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: public
+  namespace: gateway
+spec:
+  gatewayClassName: envoy-gateway
+  allowedListeners:
+    namespaces:
+      from: Selector
+      selector:
+        matchLabels:
+          autark8s.org/gateway-attach: "true"
+  listeners:
+    # Port 80 only redirects to HTTPS: it takes routes from this namespace alone.
+    - name: http
+      protocol: HTTP
+      port: 80
+      allowedRoutes:
+        namespaces:
+          from: Same

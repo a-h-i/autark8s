@@ -56,6 +56,6 @@ node_pools:
           memory_mib: 49152,
           storage_pool: vms,
           system_disk_gib: 40,
-          data_disks: { scratch: { gib: 300, storage_pool: data, scratch: true } },
+          data_disks: { data: { gib: 300, storage_pool: data, scratch: true } },
           ip_last_octet: 31,
         }

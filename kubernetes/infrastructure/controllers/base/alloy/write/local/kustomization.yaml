@@ -1,0 +1,17 @@
+# Writes to the observability cluster's own backends, for that cluster only.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - to-mimir-gateway.yaml
+  - to-loki.yaml
+generatorOptions:
+  disableNameSuffixHash: true
+configMapGenerator:
+  - name: alloy-node
+    namespace: alloy
+    behavior: merge
+    files: [write.alloy]
+  - name: alloy-rules
+    namespace: alloy
+    behavior: merge
+    files: [rules.alloy]

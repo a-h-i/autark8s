@@ -4,13 +4,17 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # No overlay object holds a ${...} that Flux's postBuild substitution would
-# rewrite: each is a key scripts/render-cluster-vars produces, or NAME with a
+# rewrite: each is a key scripts/render-cluster-vars produces or
+# kubernetes/clusters/base/dns-vars.yaml sets, or NAME with a
 # default (${NAME:-x}, ${NAME:=x}), unless the object carries
 # kustomize.toolkit.fluxcd.io/substitute: disabled. Flux blanks the operator
 # forms too (${X%/}, ${1}); it leaves the unbraced $labels and $value alone.
 check_substitution() {
   local known d built line id refs ref inner bad=0
   known=$(grep -oE '"[A-Z_]+":' "$CHECK_HOME/scripts/render-cluster-vars" | tr -d '":' | sort -u)
+  if [[ -f kubernetes/clusters/base/dns-vars.yaml ]]; then
+    known=$(printf '%s\n%s\n' "$known" "$(yq '.data | keys | .[]' kubernetes/clusters/base/dns-vars.yaml)" | sort -u)
+  fi
   for d in kubernetes/infrastructure/controllers/* kubernetes/infrastructure/configs/* \
     kubernetes/apps/* kubernetes/clusters/*; do
     [[ -d $d && ${d##*/} != base ]] || continue

@@ -1,0 +1,8 @@
+# lvmd and the node plugin run privileged, which Talos's baseline Pod Security forbids.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: topolvm-system
+  labels:
+    pod-security.kubernetes.io/enforce: privileged
+    autark8s.org/api-server-access: "true"

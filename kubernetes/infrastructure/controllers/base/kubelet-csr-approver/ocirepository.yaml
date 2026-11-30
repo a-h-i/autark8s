@@ -1,0 +1,14 @@
+# Upstream's source: the OCI chart.
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata:
+  name: kubelet-csr-approver
+  namespace: kubelet-csr-approver
+spec:
+  interval: 1h
+  url: oci://ghcr.io/postfinance/charts/kubelet-csr-approver
+  layerSelector:
+    mediaType: "application/vnd.cncf.helm.chart.content.v1.tar+gzip"
+    operation: copy
+  ref:
+    tag: 1.2.16

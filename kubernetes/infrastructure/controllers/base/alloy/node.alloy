@@ -1,0 +1,9 @@
+// This node's own Node object: its labels and its address, for the signals that need them.
+
+discovery.kubernetes "this_node" {
+  role = "node"
+  selectors {
+    role  = "node"
+    field = "metadata.name=" + sys.env("HOSTNAME")
+  }
+}

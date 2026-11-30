@@ -44,7 +44,7 @@ That makes them safe to leave by accident, and useless to keep: you can't decryp
 4. **The example secrets:** the encrypted files in the repo are encrypted to the example key, so nobody can read them, and Ansible stops at the first one. Delete them:
 
    ```
-   git rm -q ansible/inventory/host_vars/*.sops.yaml ansible/inventory/group_vars/hosts.sops.yaml accounts/hetzner-robot.sops.yaml
+   git rm -q ansible/inventory/host_vars/*.sops.yaml ansible/inventory/group_vars/hosts.sops.yaml accounts/hetzner-robot.sops.yaml tofu/clusters/*/dns.sops.yaml kubernetes/infrastructure/controllers/ci/alloy/alloy-ingest.sops.yaml kubernetes/infrastructure/controllers/observability/external-dns-aws.sops.yaml kubernetes/infrastructure/configs/observability/cert-manager-route53.sops.yaml
    ```
 
 5. **Each server's disk passphrase:** `scripts/host-luks-init` gives every server in `topology/hosts/` that has none a random `luks_passphrase`, in `ansible/inventory/host_vars/<server>.sops.yaml`. It never replaces one, so run it again whenever you add a server.
@@ -97,14 +97,15 @@ Each cluster's Talos machine configs come from its topology file. Two more place
 Each cluster has an OpenTofu root in `tofu/clusters/<cluster>/`, explained in [tofu/clusters/README.md](../tofu/clusters/README.md). The examples are `ci` and `observability`. For each root:
 
 - **The state bucket:** in `versions.tf`, set the S3 backend's `bucket`, `endpoints`, `region` and the state's `key`. The values shipped are placeholders (`example-tofu-state`, `s3.region-1.example.com`). Any S3-compatible store works, such as AWS S3, MinIO or Hetzner Object Storage. The backend sets no `use_lockfile`, because not every store supports the conditional writes the lock needs.
-- **The DNS zone:** `dns.tf` creates the cluster's API name at INWX. Set `dns_zone` to the zone there that holds the cluster's `api_hostname` (from `topology/clusters/<cluster>.yaml`). The zone must already exist at INWX.
-- **The INWX credentials** are not in the repo. Export them where you run the wrapper:
+- **The DNS zone:** `dns.tf` creates the cluster's API name in AWS Route 53. Set `dns_zone_id` to the ID of the hosted zone that holds the cluster's `api_hostname` (from `topology/clusters/<cluster>.yaml`). The zone must already exist. Route 53 is global; the provider's `region` is `us-east-1`, where its API is served.
+- **The Route 53 credentials** are the root's own, in `tofu/clusters/<cluster>/dns.sops.yaml`, which `dns.tf` reads. The state bucket's keys are never used for DNS:
 
   ```
-  export INWX_USERNAME=<your INWX user>
-  export INWX_PASSWORD=<its password>
-  export INWX_SHARED_SECRET=<the TOTP secret, only if the account has two-factor login>
+  printf 'access_key_id: <access key ID of an IAM user that may change the zone>\nsecret_access_key: <its secret access key>\n' > tofu/clusters/<cluster>/dns.sops.yaml
+  sops encrypt --in-place tofu/clusters/<cluster>/dns.sops.yaml
   ```
+
+  The user needs `route53:ChangeResourceRecordSets`, `route53:ListResourceRecordSets` and `route53:GetHostedZone` on the zone, and `route53:GetChange`.
 
 Then run the root through the wrapper, which decrypts the state passphrase and the bucket's keys for you:
 
@@ -118,43 +119,96 @@ It also needs the cluster's Talos secrets, from which `scripts/talosconfig` mint
 
 ### Using another DNS provider
 
-`dns.tf` is the only DNS code in a root: the `cluster` module outputs the records it needs (`dns_records`), and `dns.tf` creates them. To use another provider, replace `dns.tf` and the provider's entry in `required_providers` in `versions.tf`. Nothing in `tofu/modules/` changes. Each entry of `dns_records` is `{name, type, value, ttl}`, with `name` a fully qualified name.
+`dns.tf` is the only DNS code in a root: the `cluster` module outputs the records it needs (`dns_records`), and `dns.tf` creates them. To use another provider, replace `dns.tf` and the provider's entry in `required_providers` in `versions.tf`, then run `tofu init -backend=false` and `tofu providers lock` in the root and commit the new lock file. Nothing in `tofu/modules/` changes. Each entry of `dns_records` is `{name, type, value, ttl}`, with `name` a fully qualified name. Two examples follow. Neither has been run against a real zone.
 
-An example for AWS Route 53, written from the AWS provider's documentation and not run:
+**INWX**, from the provider's documentation. The zone must exist at INWX. Credentials are not in the repo: export `INWX_USERNAME`, `INWX_PASSWORD` and, with two-factor login, `INWX_SHARED_SECRET` where you run the wrapper.
 
 ```hcl
-# This file is the root's DNS: replace it to use another provider.
+# This file is the root's DNS: replace it to use another DNS provider.
 
-variable "dns_zone_id" {
-  description = "The ID of the Route 53 hosted zone that holds the cluster's API name."
+variable "dns_zone" {
+  description = "The zone at INWX that holds the cluster's API name; it must exist."
   type        = string
+  default     = "example.com"
 }
 
-provider "aws" {
-  region = "us-east-1"
-}
+provider "inwx" {}
 
-resource "aws_route53_record" "cluster" {
+resource "inwx_nameserver_record" "cluster" {
   for_each = { for r in module.cluster.dns_records : "${r.name} ${r.type}" => r }
 
-  zone_id = var.dns_zone_id
+  domain  = var.dns_zone
   name    = each.value.name
   type    = each.value.type
+  content = each.value.value
   ttl     = each.value.ttl
-  records = [each.value.value]
+
+  lifecycle {
+    precondition {
+      condition     = each.value.name == var.dns_zone || endswith(each.value.name, ".${var.dns_zone}")
+      error_message = "The record name ${each.value.name} is not in the zone ${var.dns_zone}: set dns_zone to the zone that holds it."
+    }
+  }
 }
 ```
 
-And in `versions.tf`, in place of the `inwx` entry:
+In `required_providers`:
 
 ```hcl
-aws = {
-  source  = "hashicorp/aws"
-  version = "<a release you have pinned>"
+inwx = {
+  source  = "inwx/inwx"
+  version = "1.7.1"
 }
 ```
 
-The wrapper exports the state bucket's keys as `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, the variables the AWS provider reads too. If the bucket and Route 53 are different accounts, give the provider its own `access_key` and `secret_key` arguments, from variables. Then run `tofu init -backend=false` and `tofu providers lock` in the root, and commit the new lock file.
+**Azure DNS**, with the record in an existing zone and resource group. The module's only record is an `A` record, which is what `azurerm_dns_a_record` creates. Credentials are not in the repo: sign in with `az login`, or export the `ARM_*` variables the provider reads, and set `ARM_SUBSCRIPTION_ID`.
+
+```hcl
+# This file is the root's DNS: replace it to use another DNS provider.
+
+variable "dns_zone" {
+  description = "The Azure DNS zone that holds the cluster's API name; it must exist."
+  type        = string
+  default     = "example.com"
+}
+
+variable "dns_resource_group" {
+  description = "The resource group of that zone."
+  type        = string
+  default     = "example-dns"
+}
+
+provider "azurerm" {
+  features {}
+}
+
+resource "azurerm_dns_a_record" "cluster" {
+  for_each = { for r in module.cluster.dns_records : r.name => r }
+
+  name                = trimsuffix(each.value.name, ".${var.dns_zone}")
+  zone_name           = var.dns_zone
+  resource_group_name = var.dns_resource_group
+  ttl                 = each.value.ttl
+  records             = [each.value.value]
+
+  lifecycle {
+    # trimsuffix would otherwise leave the whole name, and create a record named after it inside the zone.
+    precondition {
+      condition     = endswith(each.value.name, ".${var.dns_zone}")
+      error_message = "The record name ${each.value.name} is not in the zone ${var.dns_zone}: set dns_zone to the zone that holds it."
+    }
+  }
+}
+```
+
+In `required_providers`:
+
+```hcl
+azurerm = {
+  source  = "hashicorp/azurerm"
+  version = "5.15.0"
+}
+```
 
 ## 5. Set up what Flux syncs
 
@@ -162,6 +216,7 @@ Each cluster runs Flux, which applies `kubernetes/` from your repository. [kuber
 
 - **The repository Flux syncs from:** in `kubernetes/clusters/base/flux-system/flux-instance.yaml`, change `spec.sync.url` to your own repository's URL. It is the one place: every cluster reads it from there. Flux follows the branch `main`.
 - **Each cluster's generated files:** `kubernetes/clusters/<cluster>/cluster-vars.yaml` and `lb-pools.yaml` come from the cluster's topology file and its vSwitch file. Run `scripts/render-cluster-vars <cluster>` for each cluster after you change its name, its `id` or its vSwitch addresses, and commit the result. The `cluster-vars` check fails while they are out of date.
+- **Each cluster's storage files:** `kubernetes/infrastructure/controllers/<cluster>/topolvm/storage-classes.yaml` and `topolvm-nodes-patch.yaml` come from the cluster's `data_disks` and the host volume groups under them. Run `scripts/render-storage <cluster>` next to `render-cluster-vars`, after you change a host's storage or a cluster's VMs, and commit the result. The `storage-classes` check fails while they are out of date. A cluster whose VMs have no data disk has no `topolvm/` folder.
 - **A cluster's overlays:** for each cluster in `topology/clusters/`, `kubernetes/clusters/<cluster>/` and the three overlays its paths name (`kubernetes/infrastructure/controllers/<cluster>/`, `kubernetes/infrastructure/configs/<cluster>/` and `kubernetes/apps/<cluster>/`) must exist. When you rename an example cluster, rename its folders.
 
 ## 6. Bootstrap a cluster
@@ -201,9 +256,11 @@ Flux can't install itself, and nothing schedules on a new cluster until it has a
 
    `infra-controllers` becomes Ready first, then `infra-configs`. If a layer stays unready, `kubectl -n flux-system describe kustomization <name>` says why. A fetch error usually means the deploy key isn't on the repository, or the URL is wrong.
 
-## 7. Say where the servers send their telemetry
+## 7. Say where the servers and clusters send their telemetry
 
-Every server runs Alloy, which sends its metrics and logs to the observability cluster's ingest. Ansible reads the address and the password from `ansible/inventory/group_vars/hosts.sops.yaml`:
+Every server and every cluster except `observability` runs Alloy, which sends its metrics and logs to the observability cluster's ingest. `observability` writes to its own backends. The ingest's name is `observability.<DNS_DOMAIN>`, with `DNS_DOMAIN` from section 8: `observability.infra.example.com` with the placeholders. The clusters take it from `DNS_DOMAIN`; the servers have it in their own file.
+
+**The servers.** Ansible reads the address and the password from `ansible/inventory/group_vars/hosts.sops.yaml`:
 
 ```
 mkdir -p ansible/inventory/group_vars
@@ -218,6 +275,81 @@ sops encrypt --in-place ansible/inventory/group_vars/hosts.sops.yaml
 - **`alloy_ingest_password`** is the one password all servers share, which the ingest expects for the user `hosts`.
 - Change the file later with `sops edit`, never in an editor: the file's integrity check covers the readable value too, and a hand edit makes the file unreadable.
 
-## 8. Find a server
+**The clusters.**
+
+- **The address:** nothing to set. The file `kubernetes/infrastructure/controllers/base/alloy/write/remote/egress-to-ingest.yaml` says `observability.${DNS_DOMAIN}`, which Flux fills in from `dns-vars`: its network policy allows Alloy to reach it, and the component's `kustomization.yaml` copies it into the environment of both Alloy releases, which build every ingest URL from it. Your ingest must answer on that name; section 8's `DNS_DOMAIN` is the one place.
+- **The credential:** each writer cluster's Alloy signs in to the ingest with the Secret `alloy-ingest` in `kubernetes/infrastructure/controllers/<cluster>/alloy/alloy-ingest.sops.yaml`, with the keys `username` and `password`. The example is encrypted to the example keys, so nobody can read it: you deleted it in section 2. Write your own for each cluster that has the folder (`ci` here), with the cluster's name as the username, which the ingest takes as the cluster's tenant, and a random password. The ingest has to know the same pair. The cluster's key must already be in `.sops.yaml` (section 2), because the file is encrypted to the admins and that cluster's key:
+
+  ```
+  openssl rand -hex 32 | { read -r pw; printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: alloy-ingest\n  namespace: alloy\nstringData:\n  username: <cluster>\n  password: %s\n' "$pw"; } |
+    sops encrypt --filename-override kubernetes/infrastructure/controllers/<cluster>/alloy/alloy-ingest.sops.yaml /dev/stdin > kubernetes/infrastructure/controllers/<cluster>/alloy/alloy-ingest.sops.yaml
+  ```
+
+  Keep the password where you can read it again for the ingest: decrypt it with `sops decrypt`.
+
+## 8. Set up the cluster's DNS and certificates
+
+The cluster that runs the Gateway (`observability` here) serves HTTPS through one Gateway. external-dns writes the records of its HTTPRoutes into a Route 53 hosted zone, and cert-manager's ClusterIssuer `letsencrypt-dns01` gets Let's Encrypt certificates for the apps' listeners through DNS-01, which writes a TXT record in the same zone. An app brings its own `ListenerSet` and certificate in its namespace, which carries the label `autark8s.org/gateway-attach: "true"`.
+
+**The settings** are in one file, `kubernetes/clusters/base/dns-vars.yaml`, and Flux substitutes them wherever a manifest of the infrastructure layers says `${NAME}`:
+
+| Key | Set it to | Used by |
+|---|---|---|
+| `DNS_DOMAIN` | The name of your hosted zone (`infra.example.com`). A cluster's names are under `<cluster>.<DNS_DOMAIN>`. | external-dns's domain filter, the clusters' ingest name (`observability.<DNS_DOMAIN>`) |
+| `ROUTE53_HOSTED_ZONE_ID` | That zone's ID: the `dns_zone_id` of the OpenTofu roots (section 4), when it is the same zone | external-dns's zone filter, the issuer's solver |
+| `AWS_REGION` | `us-east-1`: Route 53 is global, and its API is served from there | external-dns, the issuer's solver |
+| `ACME_EMAIL` | An address you read: Let's Encrypt writes to it about the account and expiring certificates | The ClusterIssuer `letsencrypt-dns01` |
+
+external-dns touches only the records under `<cluster>.<DNS_DOMAIN>` and marks each with a TXT record that holds the cluster's name. The clusters' ingest name of section 7 follows `DNS_DOMAIN` too: it is `observability.<DNS_DOMAIN>`, so `observability.infra.example.com` with the placeholders, and a name your app's listener must serve. Only the servers' `alloy_ingest_url_unencrypted` is set separately.
+
+The issuer uses Let's Encrypt's production server only.
+
+**The secrets.** Bare metal has no IAM role for a pod to assume, so each controller signs in with the keys of an IAM user. The files shipped here are encrypted to the example keys with AWS's documented example keys, so nobody can read them, and you deleted them in section 2. Write your own, one IAM user for each:
+
+- **external-dns:** the Secret `external-dns-aws` in `kubernetes/infrastructure/controllers/observability/external-dns-aws.sops.yaml`. The user's policy (replace `<zone id>`):
+
+  ```json
+  {
+    "Version": "2012-10-17",
+    "Statement": [
+      {
+        "Effect": "Allow",
+        "Action": ["route53:ChangeResourceRecordSets", "route53:ListResourceRecordSets", "route53:ListTagsForResources"],
+        "Resource": "arn:aws:route53:::hostedzone/<zone id>"
+      },
+      { "Effect": "Allow", "Action": "route53:ListHostedZones", "Resource": "*" }
+    ]
+  }
+  ```
+
+- **cert-manager:** the Secret `cert-manager-route53` in `kubernetes/infrastructure/configs/observability/cert-manager-route53.sops.yaml`. The user's policy:
+
+  ```json
+  {
+    "Version": "2012-10-17",
+    "Statement": [
+      { "Effect": "Allow", "Action": "route53:GetChange", "Resource": "arn:aws:route53:::change/*" },
+      {
+        "Effect": "Allow",
+        "Action": ["route53:ChangeResourceRecordSets", "route53:ListResourceRecordSets"],
+        "Resource": "arn:aws:route53:::hostedzone/<zone id>"
+      }
+    ]
+  }
+  ```
+
+Create an access key for each user, then encrypt the Secret to the admins and the cluster's key (section 2), with the keys `access_key_id` and `secret_access_key`. The key never touches a file in plain text:
+
+```
+read -r id; read -rs secret   # paste the two values
+printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: external-dns-aws\n  namespace: external-dns\nstringData:\n  access_key_id: %s\n  secret_access_key: %s\n' "$id" "$secret" |
+  sops encrypt --filename-override kubernetes/infrastructure/controllers/observability/external-dns-aws.sops.yaml /dev/stdin > kubernetes/infrastructure/controllers/observability/external-dns-aws.sops.yaml
+```
+
+For cert-manager, the same with `name: cert-manager-route53`, `namespace: cert-manager` and the path `kubernetes/infrastructure/configs/observability/cert-manager-route53.sops.yaml`.
+
+**Another DNS provider.** Replace two files: the HelmRelease of external-dns (`kubernetes/infrastructure/controllers/base/external-dns/helmrelease.yaml`: its `provider`, credentials and filters, and the egress policy next to it) and the ClusterIssuer (`kubernetes/infrastructure/configs/base/letsencrypt-dns01/clusterissuer.yaml`: the `dns01` solver of your provider, with its credentials Secret), and the two secrets with them. external-dns supports many providers and cert-manager has solvers for several; each project's documentation has the settings. The cert-manager controller's egress policy (`controllers/base/cert-manager/policies/controller.yaml`) names the Route 53 API, so name your provider's API there.
+
+## 9. Find a server
 
 If you rent servers at Hetzner, [`scripts/hetzner-auction-watch`](hetzner-auction-watch.md) alerts when the Server Auction lists one that is good value by your own measure.

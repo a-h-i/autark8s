@@ -1,0 +1,6 @@
+# The controller and every Gateway's Envoy proxies. Talos's baseline Pod
+# Security is enough for both.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: envoy-gateway-system

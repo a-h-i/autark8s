@@ -32,9 +32,9 @@ terraform {
       source  = "carlpett/sops"
       version = "1.4.1"
     }
-    inwx = {
-      source  = "inwx/inwx"
-      version = "1.7.1"
+    aws = {
+      source  = "hashicorp/aws"
+      version = "6.74.0"
     }
   }
 }

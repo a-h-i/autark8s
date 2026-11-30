@@ -218,7 +218,7 @@ class Guard:
         self.held = set()
         self.target = None
         self.destroys = []
-        self.kept = []
+        self.erases = []
         o = Observation(observed, self.d, self.errors)
         self.device = o.device
         self.hostname = o.text("hostname")
@@ -427,8 +427,8 @@ class Guard:
             node = self.disks[other]
             held = ([node["pttype"]] if node.get("pttype") else []) + \
                 ["%s on %s" % (n["fstype"], n.get("name")) for n in list(_walk(node))[1:] if n.get("fstype")]
-            self.kept.append(did)
-            self.notes.append("kept: %s (%s): %s" % (did, other, ", ".join(held) or "blank"))
+            self.erases.append({"id": did, "device": other})
+            self.notes.append("erased: %s (%s): %s" % (did, other, ", ".join(held) or "blank"))
 
     def run(self):
         self.g2()
@@ -439,11 +439,11 @@ class Guard:
         self.information()
         ok = not self.errors and self.held == GUARDS
         return {"ok": ok, "errors": self.errors, "notes": self.notes, "target": self.target,
-                "destroys": self.destroys, "kept": self.kept}
+                "destroys": self.destroys, "erases": self.erases}
 
 
 def install_guard(observed, declared):
-    """Returns {ok, errors, notes, target, destroys, kept} for one server."""
+    """Returns {ok, errors, notes, target, destroys, erases} for one server."""
     return Guard(observed, declared).run()
 
 

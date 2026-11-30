@@ -1,0 +1,44 @@
+# One Alloy that syncs the cluster's PrometheusRules to the rulers of Mimir and Loki.
+# A single replica, because the node Alloy can't cluster: it runs in the
+# node's network namespace, where Talos opens no port for its gossip.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: alloy-rules
+  namespace: alloy
+spec:
+  interval: 30m
+  releaseName: alloy-rules
+  chart:
+    spec:
+      chart: alloy
+      version: 1.16.0
+      sourceRef:
+        kind: HelmRepository
+        name: grafana
+  values:
+    configReloader:
+      resources:
+        requests:
+          cpu: 5m
+    crds:
+      create: false
+    controller:
+      type: deployment
+      replicas: 1
+    alloy:
+      resources:
+        requests:
+          memory: 96Mi
+      configMap:
+        create: false
+        name: alloy-rules
+        key: "."
+      enableReporting: false
+      extraEnv:
+        - name: CLUSTER_NAME
+          value: ${CLUSTER_NAME}
+    # The node's Alloy scrapes it: its own health and the rule sync's counters.
+    serviceMonitor:
+      enabled: true
+      interval: 60s

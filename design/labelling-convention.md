@@ -34,3 +34,14 @@ Every `autark8s.org/` key, and what selects on it. A new key gets its row here i
 | `autark8s.org/helm-drift-detection` | A `HelmRelease` | `own`: it sets its own drift detection | `kubernetes/clusters/base/helm-defaults`, which patches every HelmRelease without it |
 | `autark8s.org/api-server-access` | A `Namespace` | `"true"`: the pods in it may reach the API server | The cluster-wide policy `api-server-labelled-namespaces` in `kubernetes/infrastructure/configs/base/security` |
 | `autark8s.org/world-ingress` | A pod | `"true"`: it may receive traffic from outside the cluster | The cluster-wide policy `deny-world-ingress` in `kubernetes/infrastructure/configs/base/security`, which denies it to every pod without this label |
+| `autark8s.org/public-address` | The `Service` of the Envoy proxies, set by the `EnvoyProxy` `default` | `"true"`: the Service takes a public address from the load-balancer pools | The `CiliumLoadBalancerIPPool`s that the `lb-pools` ResourceSet renders, in their `serviceSelector` |
+| `autark8s.org/gateway-attach` | A `Namespace` | `"true"`: its `ListenerSet`s may attach to the Gateway | The Gateway `public` in `kubernetes/infrastructure/configs/base/gateway`, in `allowedListeners` |
+| `autark8s.org/gateway-backend` | A pod | `"true"`: Envoy's proxies may send traffic to it | The cluster-wide policy `envoy-proxy-egress` in `kubernetes/infrastructure/configs/base/gateway/policies`; the pod's own policy must allow the proxies on its ports |
+| `autark8s.org/alloy-config` | A `ConfigMap` Alloy reads | `"true"`: its files are an Alloy config | The `alloy-syntax` check, which validates every ConfigMap that has it |
+| `autark8s.org/tenant` | A `PrometheusRule` | `hosts`: a rule about the servers, not the cluster | The observability cluster's Alloy, which syncs such a rule to the ruler tenant of that name; a rule without it goes to the cluster's own tenant |
+| `autark8s.org/ruler` | A `PrometheusRule` | `loki`: a rule written in LogQL | Alloy's rule sync: it sends such a rule to Loki's ruler, and every other one to Mimir's |
+| `autark8s.org/storage-drive` | StorageClasses | `nvme`, `ssd` or `hdd`; `mixed` on `scratch` when its disks differ | Nothing selects on it yet |
+| `autark8s.org/storage-raid` | StorageClasses | The RAID level, such as `"1"`, or `"none"`; `mixed` as above | Nothing selects on it yet |
+| `autark8s.org/storage-encrypted` | StorageClasses | `"true"` or `"false"`; `mixed` as above | Nothing selects on it yet |
+
+The three storage keys are an exception to "only when something selects on them": a StorageClass's parameters can't be changed on an existing class, so its type is written on it from the start. `scripts/render-storage` sets them, and every value is a string.

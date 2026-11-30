@@ -1,0 +1,19 @@
+# Whether the cluster still reports. Mimir evaluates it, so it fires for a cluster that is gone.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: cluster
+  namespace: monitoring
+spec:
+  groups:
+    - name: cluster
+      rules:
+        - alert: ClusterSilent
+          expr: absent_over_time(up{job="kubelet"}[3m])
+          for: 2m
+          labels:
+            severity: critical
+            cluster: ${CLUSTER_NAME}
+          annotations:
+            summary: A cluster may be down, or cut off from observability.
+            description: 'No kubelet of cluster ${CLUSTER_NAME} has reported for several minutes.'

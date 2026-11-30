@@ -1,0 +1,59 @@
+// OpenTelemetry from the cluster's apps: traces, labelled with the cluster,
+// and the logs a pod sends itself rather than prints.
+
+otelcol.receiver.otlp "default" {
+  grpc {
+    endpoint = "0.0.0.0:4317"
+  }
+  http {
+    endpoint = "0.0.0.0:4318"
+  }
+  output {
+    traces = [otelcol.processor.transform.cluster.input]
+    logs   = [otelcol.processor.attributes.app_logs.input]
+  }
+}
+
+otelcol.processor.transform "cluster" {
+  trace_statements {
+    context    = "resource"
+    statements = [string.format("set(attributes[\"cluster\"], %q)", sys.env("CLUSTER_NAME"))]
+  }
+  output {
+    traces = [otelcol.processor.filter.drop.input]
+  }
+}
+
+otelcol.processor.batch "default" {
+  output {
+    traces = [otelcol.exporter.otlphttp.default.input]
+  }
+}
+
+// A sender's log keeps its line as it is; of its attributes, only these become labels.
+otelcol.processor.attributes "app_logs" {
+  action {
+    key    = "loki.attribute.labels"
+    action = "upsert"
+    value  = "app,kind,job"
+  }
+  action {
+    key    = "loki.format"
+    action = "upsert"
+    value  = "raw"
+  }
+  output {
+    logs = [otelcol.exporter.loki.app_logs.input]
+  }
+}
+
+otelcol.exporter.loki "app_logs" {
+  forward_to = [loki.process.app_logs.receiver]
+}
+
+loki.process "app_logs" {
+  stage.label_keep {
+    values = ["app", "kind", "job"]
+  }
+  forward_to = [loki.write.default.receiver]
+}

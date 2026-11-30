@@ -4,28 +4,35 @@
 
 # This file is the root's DNS: replace it to use another DNS provider.
 
-variable "dns_zone" {
-  description = "The zone at INWX that holds the cluster's API name; it must exist."
+variable "dns_zone_id" {
+  description = "The ID of the Route 53 hosted zone that holds the cluster's API name; it must exist."
   type        = string
-  default     = "example.com"
+  default     = "Z0123456789EXAMPLE"
+
+  validation {
+    condition     = can(regex("^Z[A-Z0-9]+$", var.dns_zone_id))
+    error_message = "dns_zone_id is the hosted zone's ID (it starts with Z), not its name."
+  }
 }
 
-# Credentials come from INWX_USERNAME, INWX_PASSWORD and, with two-factor login, INWX_SHARED_SECRET.
-provider "inwx" {}
+# The Route 53 credentials, in this root's dns.sops.yaml.
+data "sops_file" "dns" {
+  source_file = "${path.module}/dns.sops.yaml"
+}
 
-resource "inwx_nameserver_record" "cluster" {
+# Route 53 is global; us-east-1 is the region its API is served from.
+provider "aws" {
+  region     = "us-east-1"
+  access_key = data.sops_file.dns.data["access_key_id"]
+  secret_key = data.sops_file.dns.data["secret_access_key"]
+}
+
+resource "aws_route53_record" "cluster" {
   for_each = { for r in module.cluster.dns_records : "${r.name} ${r.type}" => r }
 
-  domain  = var.dns_zone
+  zone_id = var.dns_zone_id
   name    = each.value.name
   type    = each.value.type
-  content = each.value.value
   ttl     = each.value.ttl
-
-  lifecycle {
-    precondition {
-      condition     = each.value.name == var.dns_zone || endswith(each.value.name, ".${var.dns_zone}")
-      error_message = "The record name ${each.value.name} is not in the zone ${var.dns_zone}: set dns_zone to the zone that holds it."
-    }
-  }
+  records = [each.value.value]
 }

@@ -1,0 +1,4 @@
+// Per-pod series dropped before Mimir. It drops none; a cluster's overlay replaces this file to drop some.
+prometheus.relabel "drop" {
+  forward_to = [prometheus.remote_write.default.receiver]
+}

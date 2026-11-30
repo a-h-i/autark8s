@@ -1,0 +1,48 @@
+# metrics-server: the metrics API for kubectl top and autoscalers.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: metrics-server
+  namespace: metrics-server
+spec:
+  interval: 30m
+  releaseName: metrics-server
+  chart:
+    spec:
+      chart: metrics-server
+      version: 3.14.0
+      sourceRef:
+        kind: HelmRepository
+        name: metrics-server
+  values:
+    resources:
+      requests:
+        cpu: 5m
+    # The kubelet's port is open to the node network only.
+    hostNetwork:
+      enabled: true
+    # The kubelet holds 10250 on the node; Talos opens 4443 to the node network.
+    containerPort: 4443
+    # Two replicas, replaced one at a time: the host port allows one per node.
+    replicas: 2
+    updateStrategy:
+      type: RollingUpdate
+      rollingUpdate:
+        maxSurge: 0
+        maxUnavailable: 1
+    podDisruptionBudget:
+      enabled: true
+      minAvailable: 1
+    # A cluster may have one schedulable worker; the control plane takes the second replica only then.
+    tolerations:
+      - key: node-role.kubernetes.io/control-plane
+        operator: Exists
+        effect: NoSchedule
+    affinity:
+      nodeAffinity:
+        preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            preference:
+              matchExpressions:
+                - key: node-role.kubernetes.io/control-plane
+                  operator: DoesNotExist

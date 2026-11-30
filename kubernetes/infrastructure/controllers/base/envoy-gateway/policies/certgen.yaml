@@ -1,0 +1,18 @@
+# The chart's pre-install and pre-upgrade hook Job writes the controller's certificates.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: envoy-gateway-certgen
+  namespace: envoy-gateway-system
+spec:
+  description: Allow the certgen Job to write the controller's certificates through the API.
+  endpointSelector:
+    matchLabels:
+      app: certgen
+  egress:
+    - toEntities:
+        - kube-apiserver
+      toPorts:
+        - ports:
+            - port: "6443"
+              protocol: TCP

@@ -677,7 +677,7 @@ layout() {
     "volume_groups": {"vms": {"on": strenv(D), "size_gib": 400, "encrypted": true}}}' "$f"
 }
 
-@test "host installimage prints /boot and the system volume group from the storage block, with the drive's device name on the server" {
+@test "host installimage prints an ESP, /boot and the system volume group from the storage block, with the drive's device name on the server" {
   probed
   layout nvme-EXAMPLE_NVME_512GB_S0000001 60 xfs true
   STUB_DEVICE=/dev/nvme1n1 run "$fx/scripts/robot" host installimage host-3
@@ -689,6 +689,7 @@ BOOTLOADER grub
 SSHKEYS_URL /root/admins.pub
 FORCE_SIGN 1
 FORCE_GPT 2
+PART /boot/efi esp 256M
 PART /boot ext4 1G
 PART lvm system 60G crypt
 LV system root / xfs all

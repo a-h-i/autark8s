@@ -42,8 +42,11 @@ kubeconform = "0.8.0"
 # flux-operator renders the Flux Operator's ResourceSets offline and its version must equal the one
 # the cluster runs (scripts/check.d/lb-pools.sh).
 flux-operator = "0.63.1"
-# alloy validates the config the alloy role renders (tests/scripts/alloy-role.bats).
+# alloy validates the config the alloy role renders (tests/scripts/alloy-role.bats)
+# and the Alloy configs the overlays build (scripts/check.d/alloy-syntax.sh).
 "aqua:grafana/alloy" = "1.22.0"
+# promtool checks the alert expressions (scripts/check.d/alert-rules.sh).
+"aqua:prometheus/prometheus" = "3.15.1"
 
 # `mise run check`: the static checks.
 [tasks.check]

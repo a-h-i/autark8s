@@ -1,0 +1,9 @@
+# Alloy runs in the node's network namespace (hostNetwork) and reads node
+# paths, which baseline forbids.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: alloy
+  labels:
+    pod-security.kubernetes.io/enforce: privileged
+    autark8s.org/api-server-access: "true"

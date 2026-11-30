@@ -1,0 +1,168 @@
+// Metrics from this node only: the node exporter, Alloy itself, the kubelet and cAdvisor,
+// kube-state-metrics, and ServiceMonitor and PodMonitor targets.
+// cAdvisor and kube-state-metrics go through metrics-drop.alloy, which a cluster may replace.
+// Only the node's own metrics get `node` and `zone`; the others aren't about it.
+
+prometheus.exporter.unix "node" {
+  rootfs_path = "/host/root"
+  procfs_path = "/host/proc"
+  sysfs_path  = "/host/sys"
+}
+
+prometheus.scrape "node" {
+  // Goes with timeInterval on Grafana's Mimir data source: change both together.
+  scrape_interval = "60s"
+  targets    = prometheus.exporter.unix.node.targets
+  forward_to = [prometheus.relabel.node.receiver]
+}
+
+// The exporter's targets carry their own job, which a scrape's job_name can't replace.
+prometheus.relabel "node" {
+  rule {
+    target_label = "job"
+    replacement  = "node-exporter"
+  }
+  rule {
+    target_label = "node"
+    replacement  = sys.env("HOSTNAME")
+  }
+  rule {
+    target_label = "zone"
+    replacement  = coalesce(coalesce(discovery.kubernetes.this_node.targets, [{}])[0]["__meta_kubernetes_node_label_topology_kubernetes_io_zone"], "")
+  }
+  // Cilium's pod interfaces: one per pod, so they churn; cAdvisor reports pod traffic.
+  rule {
+    source_labels = ["device"]
+    regex         = "lxc.*"
+    action        = "drop"
+  }
+  forward_to = [prometheus.remote_write.default.receiver]
+}
+
+// Alloy's own health: its config, its components, and what its writers and trace filter sent, retried and dropped.
+prometheus.exporter.self "alloy" { }
+
+prometheus.scrape "alloy" {
+  // Goes with timeInterval on Grafana's Mimir data source: change both together.
+  scrape_interval = "60s"
+  targets    = prometheus.exporter.self.alloy.targets
+  forward_to = [prometheus.relabel.alloy.receiver]
+}
+
+prometheus.relabel "alloy" {
+  rule {
+    source_labels = ["__name__"]
+    regex         = "alloy_(build_info|config_last_load_successful|component_controller_running_components|resources_process_(resident_memory_bytes|cpu_seconds_total))|loki_write_(sent|dropped)_entries_total|otelcol_processor_filter_spans_filtered_total|loki_write_batch_retries_total|prometheus_remote_storage_(samples_(total|failed_total|retried_total|pending)|queue_highest_sent_timestamp_seconds|highest_timestamp_in_seconds)"
+    action        = "keep"
+  }
+  rule {
+    target_label = "job"
+    replacement  = "alloy"
+  }
+  // The log writer's `host` is the endpoint it writes to, not a server of ours.
+  rule {
+    source_labels = ["host"]
+    target_label  = "endpoint"
+  }
+  rule {
+    regex  = "host"
+    action = "labeldrop"
+  }
+  rule {
+    target_label = "node"
+    replacement  = sys.env("HOSTNAME")
+  }
+  forward_to = [prometheus.remote_write.default.receiver]
+}
+
+discovery.relabel "kubelet" {
+  targets = discovery.kubernetes.this_node.targets
+  rule {
+    source_labels = ["__meta_kubernetes_node_name"]
+    target_label  = "node"
+  }
+  rule {
+    source_labels = ["__meta_kubernetes_node_label_topology_kubernetes_io_zone"]
+    target_label  = "zone"
+  }
+}
+
+// The kubelet's serving certificate is signed by the cluster CA.
+prometheus.scrape "kubelet" {
+  // Goes with timeInterval on Grafana's Mimir data source: change both together.
+  scrape_interval = "60s"
+  job_name          = "kubelet"
+  targets           = discovery.relabel.kubelet.output
+  scheme            = "https"
+  bearer_token_file = "/var/run/secrets/kubernetes.io/serviceaccount/token"
+  tls_config {
+    ca_file = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
+  }
+  forward_to = [prometheus.remote_write.default.receiver]
+}
+
+prometheus.scrape "cadvisor" {
+  // Goes with timeInterval on Grafana's Mimir data source: change both together.
+  scrape_interval = "60s"
+  job_name          = "cadvisor"
+  targets           = discovery.relabel.kubelet.output
+  scheme            = "https"
+  metrics_path      = "/metrics/cadvisor"
+  bearer_token_file = "/var/run/secrets/kubernetes.io/serviceaccount/token"
+  tls_config {
+    ca_file = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
+  }
+  forward_to = [prometheus.relabel.drop.receiver]
+}
+
+discovery.kubernetes "kube_state_metrics" {
+  role = "pod"
+  selectors {
+    role  = "pod"
+    field = "spec.nodeName=" + sys.env("HOSTNAME")
+    label = "app.kubernetes.io/name=kube-state-metrics"
+  }
+}
+
+discovery.relabel "kube_state_metrics" {
+  targets = discovery.kubernetes.kube_state_metrics.targets
+  rule {
+    source_labels = ["__meta_kubernetes_pod_container_port_name"]
+    regex         = "http"
+    action        = "keep"
+  }
+}
+
+prometheus.scrape "kube_state_metrics" {
+  // Goes with timeInterval on Grafana's Mimir data source: change both together.
+  scrape_interval = "60s"
+  job_name   = "kube-state-metrics"
+  targets    = discovery.relabel.kube_state_metrics.output
+  forward_to = [prometheus.relabel.drop.receiver]
+}
+
+prometheus.operator.servicemonitors "this_node" {
+  // Goes with timeInterval on Grafana's Mimir data source: change both together.
+  scrape {
+    default_scrape_interval = "60s"
+  }
+  forward_to = [prometheus.remote_write.default.receiver]
+  rule {
+    source_labels = ["__meta_kubernetes_pod_node_name"]
+    regex         = sys.env("HOSTNAME")
+    action        = "keep"
+  }
+}
+
+prometheus.operator.podmonitors "this_node" {
+  // Goes with timeInterval on Grafana's Mimir data source: change both together.
+  scrape {
+    default_scrape_interval = "60s"
+  }
+  forward_to = [prometheus.remote_write.default.receiver]
+  rule {
+    source_labels = ["__meta_kubernetes_pod_node_name"]
+    regex         = sys.env("HOSTNAME")
+    action        = "keep"
+  }
+}

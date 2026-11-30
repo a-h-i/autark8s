@@ -50,10 +50,10 @@ expect_paths() {
   done
 }
 
-@test "a cluster builds the Flux Operator, the FluxInstance, the three layers and its cluster-vars" {
+@test "a cluster builds the Flux Operator, the FluxInstance, the three layers its cluster-vars and dns-vars" {
   run bash -c 'kustomize build "$1" | yq -N "select(.kind != \"ResourceSetInputProvider\") | .kind + \" \" + .metadata.name" | sort' _ "$clusters/ci"
   [ "$status" -eq 0 ]
-  [ "$output" = "$(printf '%s\n' 'ConfigMap cluster-vars' 'FluxInstance flux' 'Kustomization apps' 'Kustomization infra-configs' 'Kustomization infra-controllers' 'ResourceSet flux-operator')" ]
+  [ "$output" = "$(printf '%s\n' 'ConfigMap cluster-vars' 'ConfigMap dns-vars' 'FluxInstance flux' 'Kustomization apps' 'Kustomization infra-configs' 'Kustomization infra-controllers' 'ResourceSet flux-operator')" ]
 }
 
 @test "every cluster folder has the same kustomization.yaml" {

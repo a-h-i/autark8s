@@ -66,6 +66,25 @@
       changed_when: true
       when: install_encrypted
 
+    - name: Erase the host's other drives, so no earlier install on them boots
+      ansible.builtin.shell: |
+        set -euo pipefail
+        {% for d in install_verdict.erases %}
+        device=$(readlink -e "/dev/disk/by-id/{{ d.id }}" || true)
+        [ "$device" = "{{ d.device }}" ] || { echo "the drive {{ d.id }} is ${device:-gone} now, not {{ d.device }}"; exit 3; }
+        {% endfor %}
+        mdadm --stop --scan
+        vgchange -an || true
+        {% for d in install_verdict.erases %}
+        lsblk -nlpo NAME "{{ d.device }}" | tail -n +2 | xargs -r wipefs -a
+        sgdisk --zap-all "{{ d.device }}"
+        wipefs -a "{{ d.device }}"
+        {% endfor %}
+      args:
+        executable: /bin/bash
+      changed_when: true
+      when: install_verdict.erases | length > 0
+
     - name: Run installimage
       ansible.builtin.shell: |
         set -o pipefail

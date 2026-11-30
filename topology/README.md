@@ -6,6 +6,7 @@ What each server offers, and what each cluster runs on it.
   - Ansible reads the same files through its inventory, `ansible/inventory/topology.sh`: every host file is a host, with the bridge, VLAN and MTU of each cluster that lists it. It derives them with the functions in `scripts/lib.sh`.
   - The module [`tofu/modules/talos-config`](../tofu/modules/talos-config/README.md) renders each VM's Talos machine config from the topology module's outputs, with the cluster's own patches from `talos/<cluster>/patches/` ([talos/README.md](../talos/README.md)).
   - `scripts/render-cluster-vars <cluster>` writes the cluster's name and node network, and one entry per address block of its vSwitch file, into `kubernetes/clusters/<cluster>/` ([kubernetes/clusters/README.md](../kubernetes/clusters/README.md)). The `cluster-vars` check fails when those files are out of date.
+  - `scripts/render-storage <cluster>` writes the cluster's TopoLVM storage classes and node placement into `kubernetes/infrastructure/controllers/<cluster>/topolvm/`, from the `data_disks` of its VMs and the host volume groups they sit on (`storage`, and each drive's `type` in `hardware.drives`). The `storage-classes` check fails when those files are out of date ([design/layout.md](../design/layout.md) §3.3).
   - The module is the authority. The `network-agreement` check in `scripts/check` fails when the inventory or `scripts/lib.sh` derives a different network from it.
 - **Validation,** in two parts:
   - **Shape:** the `topology-schema` check in `scripts/check` validates every file against `schemas/host.schema.json`, `schemas/cluster.schema.json` or `schemas/vswitch.schema.json`: required fields, types, allowed values, and no unknown keys. A file's `name` must match its file name.
@@ -107,7 +108,7 @@ A pool holds what its nodes share. Each node also gets three labels: `autark8s.o
 | `memory_mib` | Memory, in MiB. |
 | `storage_pool` | Pool for the system disk, and the default for data disks. |
 | `system_disk_gib` | System disk size, in GiB. |
-| `data_disks.<name>` | Optional. `gib`, an optional `storage_pool`, and an optional `scratch: true`, which marks the disk that throwaway volumes come from. The name is the disk's virtio serial, so it matches `^[a-z][a-z0-9-]*$` and isn't `system`. |
+| `data_disks.<name>` | Optional. `gib`, an optional `storage_pool`, and an optional `scratch: true`, which marks the disk that throwaway volumes come from. The name is the disk's virtio serial, and the name of its LVM volume group and TopoLVM device class, so it matches `^[a-z][a-z0-9-]*$` and isn't `system`. |
 | `ip_last_octet` | The last number of the VM's address, 10 to 254, unique in the cluster: its address is `10.32.<id>.<ip_last_octet>`. Its MAC is `52:54:00` plus the address's last three numbers in hex, such as `52:54:00:20:02:0a` for `10.32.2.10`. Never change it on a running node. |
 
 ## `vswitches/<name>.yaml`: one per vSwitch

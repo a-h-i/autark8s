@@ -1,0 +1,66 @@
+# Alloy on every node: metrics, logs and traces from that node. It runs in the
+# node's network namespace, because the kubelet's port is open to the node
+# network only, and as root, to read the kube-apiserver audit log.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: alloy
+  namespace: alloy
+spec:
+  interval: 30m
+  releaseName: alloy
+  chart:
+    spec:
+      chart: alloy
+      version: 1.16.0
+      sourceRef:
+        kind: HelmRepository
+        name: grafana
+  values:
+    configReloader:
+      resources:
+        requests:
+          cpu: 5m
+    crds:
+      create: false
+    controller:
+      type: daemonset
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      # A node without Alloy reports nothing, so it is evicted last.
+      priorityClassName: system-node-critical
+      tolerations:
+        - operator: Exists
+      volumes:
+        extra:
+          - name: host-root
+            hostPath: { path: / }
+          - name: host-proc
+            hostPath: { path: /proc }
+          - name: host-sys
+            hostPath: { path: /sys }
+          - name: data
+            hostPath: { path: /var/lib/alloy, type: DirectoryOrCreate }
+    alloy:
+      configMap:
+        create: false
+        name: alloy-node
+        key: "."
+      storagePath: /var/lib/alloy/data
+      # No memory limit: a busy node's Alloy needs up to 900Mi.
+      resources:
+        requests:
+          cpu: 50m
+          memory: 1Gi
+      # Default deny blocks the usage report, and each failed try is a warning in the log.
+      enableReporting: false
+      mounts:
+        varlog: true
+        extra:
+          - { name: host-root, mountPath: /host/root, readOnly: true, mountPropagation: HostToContainer }
+          - { name: host-proc, mountPath: /host/proc, readOnly: true }
+          - { name: host-sys, mountPath: /host/sys, readOnly: true }
+          - { name: data, mountPath: /var/lib/alloy }
+      extraEnv:
+        - name: CLUSTER_NAME
+          value: ${CLUSTER_NAME}

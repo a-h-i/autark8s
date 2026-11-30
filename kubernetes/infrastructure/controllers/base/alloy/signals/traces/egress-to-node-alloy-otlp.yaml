@@ -1,0 +1,18 @@
+# The node Alloy runs on the host network: pods reach it as host on their node, remote-node elsewhere.
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: egress-to-node-alloy-otlp
+spec:
+  description: Allow every pod to send OpenTelemetry to the node Alloy, over gRPC or HTTP.
+  endpointSelector: {}
+  egress:
+    - toEntities:
+        - host
+        - remote-node
+      toPorts:
+        - ports:
+            - port: "4317"
+              protocol: TCP
+            - port: "4318"
+              protocol: TCP

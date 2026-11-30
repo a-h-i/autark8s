@@ -1,0 +1,7 @@
+# Self-signed certificates for in-cluster TLS, such as webhooks.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: selfsigned
+spec:
+  selfSigned: {}

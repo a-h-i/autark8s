@@ -1,0 +1,29 @@
+# Envoy's pods take world traffic on their listener ports only; their other
+# ports (stats, readiness, shutdown-manager) answer the cluster alone. A
+# listener below port 1024 listens on its port plus 10000; a listener on
+# another port needs adding here.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: envoy-world-ingress
+  namespace: envoy-gateway-system
+spec:
+  description: Allow world ingress to Envoy's listener ports only, and in-cluster ingress to any port.
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: envoy
+      app.kubernetes.io/component: proxy
+      app.kubernetes.io/managed-by: envoy-gateway
+      autark8s.org/world-ingress: "true"
+  ingress:
+    - fromEntities:
+        - world
+      toPorts:
+        - ports:
+            - port: "10080"
+              protocol: TCP
+            - port: "10443"
+              protocol: TCP
+    # Probes (host), forwarded LB traffic (remote-node) and scraping.
+    - fromEntities:
+        - cluster

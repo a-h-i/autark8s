@@ -1,0 +1,21 @@
+# Volumes filling up, from the kubelet's stats of each mounted claim.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: volumes
+  namespace: monitoring
+spec:
+  groups:
+    - name: volumes
+      rules:
+        - alert: VolumeFillingUp
+          expr: |
+            max by (namespace, persistentvolumeclaim) (
+              kubelet_volume_stats_used_bytes / kubelet_volume_stats_capacity_bytes
+            ) > 0.75
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: A volume has been more than 75% full for 15 minutes.
+            description: 'Volume {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} is {{ $value | humanizePercentage }} full.'

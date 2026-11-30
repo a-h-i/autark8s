@@ -1,0 +1,64 @@
+# The host itself: whether it reports, its array, memory, root filesystem, units and clock.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: hosts-host
+spec:
+  groups:
+    - name: host
+      rules:
+        - alert: HostSilent
+          # A host that reported in the last day and doesn't now; Alloy pushes, so silence is the only sign.
+          expr: |
+            group by (host) (max_over_time(up{job="node-exporter"}[1d]))
+            unless
+            group by (host) (up{job="node-exporter"})
+          for: 3m
+          labels:
+            severity: critical
+          annotations:
+            summary: A host may be down, cut off, or waiting for its unlock after a reboot.
+            description: 'Host {{ $labels.host }} has sent no metrics for several minutes. Its VMs are probably down with it.'
+        - alert: ArrayDegraded
+          expr: |
+            node_md_disks{state="failed"} > 0
+            or
+            node_md_disks_required - ignoring (state) node_md_disks{state="active"} > 0
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: A mirror has lost a drive; a second failure loses its data.
+            description: 'Array {{ $labels.device }} on host {{ $labels.host }} has a failed or missing drive.'
+        - alert: HostOutOfMemory
+          expr: increase(node_vmstat_oom_kill[10m]) > 0
+          labels:
+            severity: critical
+          annotations:
+            summary: The host ran out of memory and killed a process, most likely a VM.
+            description: 'The kernel on host {{ $labels.host }} killed {{ $value | humanize }} process(es) for memory in the last 10 minutes.'
+        - alert: HostFilesystemFilling
+          expr: |
+            node_filesystem_avail_bytes{mountpoint=~"/|/boot"} / node_filesystem_size_bytes < 0.15
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: A host's root or boot filesystem is nearly full.
+            description: '{{ $labels.mountpoint }} on host {{ $labels.host }} has {{ $value | humanizePercentage }} free.'
+        - alert: HostUnitFailed
+          expr: node_systemd_unit_state{state="failed"} == 1
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: A systemd unit on a host has failed.
+            description: 'Unit {{ $labels.name }} on host {{ $labels.host }} is in the failed state.'
+        - alert: HostClockNotSynced
+          expr: node_timex_sync_status == 0
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: A host's clock is no longer synchronised, so it may drift.
+            description: 'The kernel on host {{ $labels.host }} reports its clock as unsynchronised.'

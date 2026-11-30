@@ -867,6 +867,49 @@ overlay_cm() {
   [[ "$output" == *"UNKNOWN_VAR"* ]]
 }
 
+@test "substitution passes on a variable dns-vars sets" {
+  mkdir -p "$fx/kubernetes/clusters/base"
+  cp "$repo/kubernetes/clusters/base/dns-vars.yaml" "$fx/kubernetes/clusters/base/"
+  overlay_cm "'\${DNS_DOMAIN}'"
+  run "$repo/scripts/check" --root "$fx" --only substitution
+  [ "$status" -eq 0 ]
+}
+
+@test "substitution fails on a variable dns-vars lacks" {
+  mkdir -p "$fx/kubernetes/clusters/base"
+  cp "$repo/kubernetes/clusters/base/dns-vars.yaml" "$fx/kubernetes/clusters/base/"
+  overlay_cm "'\${DNS_DOMIAN}'"
+  run "$repo/scripts/check" --root "$fx" --only substitution
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"DNS_DOMIAN"* ]]
+}
+
+@test "kustomize validates an overlay after Flux's substitution from cluster-vars and dns-vars" {
+  cluster_tree
+  cp "$repo/kubernetes/clusters/base/dns-vars.yaml" "$fx/kubernetes/clusters/base/"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [gw.yaml]\n' > "$fx/kubernetes/infrastructure/configs/ci/kustomization.yaml"
+  cat > "$fx/kubernetes/infrastructure/configs/ci/gw.yaml" <<'YAML'
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: g
+  namespace: n
+spec:
+  gatewayClassName: c
+  listeners:
+    - name: https
+      protocol: HTTPS
+      port: 443
+      hostname: "*.${CLUSTER_NAME}.${DNS_DOMAIN}"
+YAML
+  run "$repo/scripts/check" --root "$fx" --only kustomize
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  sed_file 's/DNS_DOMAIN}"/DNS_DOMAIN}.UP"/' "$fx/kubernetes/infrastructure/configs/ci/gw.yaml"
+  run "$repo/scripts/check" --root "$fx" --only kustomize
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"does not match pattern"* ]]
+}
+
 @test "substitution passes on a variable cluster-vars has" {
   overlay_cm "'\${CLUSTER_NAME}.infra.example.com'"
   run "$repo/scripts/check" --root "$fx" --only substitution
@@ -1008,6 +1051,92 @@ YAML
   [ "$status" -eq 0 ]
 }
 
+# lb_pools_overlay_tree: lb_pools_tree, and x's configs overlay builds the real ResourceSet
+# and EnvoyProxy, with Cilium values that turn L2 announcements on.
+lb_pools_overlay_tree() {
+  lb_pools_tree
+  local i=kubernetes/infrastructure
+  mkdir -p "$fx/$i/configs/base/gateway" "$fx/$i/controllers/base/cilium" "$fx/$i/controllers/x/cilium"
+  cp -r "$repo/$i/configs/base/lb-ipam" "$fx/$i/configs/base/"
+  cp "$repo/$i/configs/base/gateway/envoyproxy.yaml" "$fx/$i/configs/base/gateway/"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [envoyproxy.yaml]\n' > "$fx/$i/configs/base/gateway/kustomization.yaml"
+  cp "$repo/$i/controllers/base/cilium/values.yaml" "$fx/$i/controllers/base/cilium/"
+  printf 'l2announcements:\n  enabled: true\n' > "$fx/$i/controllers/x/cilium/values.yaml"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - ../base/lb-ipam\n  - ../base/gateway\n' > "$fx/$i/configs/x/kustomization.yaml"
+}
+
+@test "lb-pools passes for a cluster whose overlay builds the ResourceSet and the EnvoyProxy" {
+  lb_pools_overlay_tree
+  run "$repo/scripts/check" --root "$fx" --only lb-pools
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+}
+
+@test "lb-pools fails for a template typo, naming the missing key" {
+  lb_pools_overlay_tree
+  sed_file 's/inputs\.ip | replace/inputs.adress | replace/' "$fx/kubernetes/infrastructure/configs/base/lb-ipam/pools.yaml"
+  run "$repo/scripts/check" --root "$fx" --only lb-pools
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"x: flux-operator build rset failed"* ]]
+  [[ "$output" == *'no entry for key "adress"'* ]]
+}
+
+@test "lb-pools fails when the Cilium values leave L2 announcements off" {
+  lb_pools_overlay_tree
+  yq -i '.l2announcements.enabled = false' "$fx/kubernetes/infrastructure/controllers/x/cilium/values.yaml"
+  run "$repo/scripts/check" --root "$fx" --only lb-pools
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"x: the Cilium values (base and x) don't set l2announcements.enabled: true"* ]]
+}
+
+@test "lb-pools fails when a pool's cidr differs from its block" {
+  lb_pools_overlay_tree
+  sed_file 's#cidr: "<< inputs.ip >>/<< inputs.prefix >>"#cidr: "<< inputs.ip >>/32"#' "$fx/kubernetes/infrastructure/configs/base/lb-ipam/pools.yaml"
+  run "$repo/scripts/check" --root "$fx" --only lb-pools
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"x: the pools' cidrs differ from the address blocks"* ]]
+  [[ "$output" == *"topology: 198.51.100.2/32 198.51.100.4/31"* ]]
+}
+
+@test "lb-pools fails when the EnvoyProxy's Service label is misspelt" {
+  lb_pools_overlay_tree
+  sed_file 's#autark8s.org/public-address#autark8s.org/public-adress#' "$fx/kubernetes/infrastructure/configs/base/gateway/envoyproxy.yaml"
+  run "$repo/scripts/check" --root "$fx" --only lb-pools
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"x: pool public-198-51-100-2-32 selects Services labelled autark8s.org/public-address=true, but no EnvoyProxy"* ]]
+}
+
+@test "lb-pools fails when the EnvoyProxy's Service label has another value" {
+  lb_pools_overlay_tree
+  sed_file 's#autark8s.org/public-address: "true"#autark8s.org/public-address: "yes"#' "$fx/kubernetes/infrastructure/configs/base/gateway/envoyproxy.yaml"
+  run "$repo/scripts/check" --root "$fx" --only lb-pools
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"x: pool public-198-51-100-2-32 selects Services labelled autark8s.org/public-address=true, but no EnvoyProxy"* ]]
+}
+
+@test "lb-pools fails when the overlay builds no L2 announcement policy" {
+  lb_pools_overlay_tree
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [pools.yaml]\n' > "$fx/kubernetes/infrastructure/configs/base/lb-ipam/kustomization.yaml"
+  run "$repo/scripts/check" --root "$fx" --only lb-pools
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"x: kubernetes/infrastructure/configs/x builds no CiliumL2AnnouncementPolicy"* ]]
+}
+
+@test "lb-pools fails when the pool has no serviceSelector" {
+  lb_pools_overlay_tree
+  yq -i 'del(.spec.resources[0].spec.serviceSelector)' "$fx/kubernetes/infrastructure/configs/base/lb-ipam/pools.yaml"
+  run "$repo/scripts/check" --root "$fx" --only lb-pools
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"x: pool public-198-51-100-2-32 has no serviceSelector.matchLabels"* ]]
+}
+
+@test "lb-pools fails when a rendered pool breaks the CRD schema" {
+  lb_pools_overlay_tree
+  yq -i '.spec.resources[0].spec.disabled = "yes"' "$fx/kubernetes/infrastructure/configs/base/lb-ipam/pools.yaml"
+  run "$repo/scripts/check" --root "$fx" --only lb-pools
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"x: the rendered pools fail kubeconform"* ]]
+}
+
 # cilium_values <cluster> <name> <id>: the cluster's own Cilium values.
 cilium_values() {
   mkdir -p "$fx/kubernetes/infrastructure/controllers/$1/cilium"
@@ -1042,4 +1171,172 @@ cilium_values() {
   topology
   run "$repo/scripts/check" --root "$fx" --only cilium-cluster
   [ "$status" -eq 0 ]
+}
+
+# storage_fixture: the real observability topology, with its rendered storage files and a kustomization listing them.
+storage_fixture() {
+  d=$fx/kubernetes/infrastructure/controllers/observability/topolvm
+  mkdir -p "$d"
+  cp -r "$repo/scripts" "$repo/topology" "$fx/"
+  (cd "$fx" && scripts/render-storage observability >/dev/null)
+  cat > "$d/kustomization.yaml" <<'YAML'
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base/topolvm
+  - storage-classes.yaml
+patches:
+  - path: topolvm-nodes-patch.yaml
+YAML
+}
+
+@test "storage-classes passes on rendered and listed files" {
+  storage_fixture
+  run "$repo/scripts/check" --root "$fx" --only storage-classes
+  [ "$status" -eq 0 ]
+}
+
+@test "storage-classes fails on an edited file, naming it" {
+  storage_fixture
+  echo '# edited' >> "$d/storage-classes.yaml"
+  run "$repo/scripts/check" --root "$fx" --only storage-classes
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"storage-classes.yaml is out of date"* ]]
+}
+
+@test "storage-classes fails when the kustomization doesn't list the storage classes" {
+  storage_fixture
+  yq -i 'del(.resources[] | select(. == "storage-classes.yaml"))' "$d/kustomization.yaml"
+  run "$repo/scripts/check" --root "$fx" --only storage-classes
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"doesn't list storage-classes.yaml under resources"* ]]
+}
+
+@test "storage-classes fails when the kustomization doesn't list the nodes patch" {
+  storage_fixture
+  yq -i 'del(.patches)' "$d/kustomization.yaml"
+  run "$repo/scripts/check" --root "$fx" --only storage-classes
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"doesn't list topolvm-nodes-patch.yaml under patches"* ]]
+}
+
+@test "storage-classes skips a cluster that isn't on Flux and has no folder" {
+  storage_fixture
+  rm -r "$d"
+  run "$repo/scripts/check" --root "$fx" --only storage-classes
+  [ "$status" -eq 0 ]
+}
+
+@test "storage-classes fails for a cluster on Flux that has data disks and no folder" {
+  storage_fixture
+  rm -r "$d"
+  mkdir -p "$fx/kubernetes/clusters/observability"
+  run "$repo/scripts/check" --root "$fx" --only storage-classes
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"storage-classes.yaml is out of date"* ]]
+}
+
+@test "storage-classes passes for a cluster on Flux with no data disk, with or without the folder" {
+  storage_fixture
+  yq -i 'del(.node_pools[].nodes[].data_disks)' "$fx/topology/clusters/observability.yaml"
+  mkdir -p "$fx/kubernetes/clusters/observability"
+  rm "$d/storage-classes.yaml" "$d/topolvm-nodes-patch.yaml"
+  yq -i 'del(.resources[] | select(. == "storage-classes.yaml")) | del(.patches)' "$d/kustomization.yaml"
+  run "$repo/scripts/check" --root "$fx" --only storage-classes
+  [ "$status" -eq 0 ]
+  rm -r "$d"
+  run "$repo/scripts/check" --root "$fx" --only storage-classes
+  [ "$status" -eq 0 ]
+}
+
+# alloy_overlay <file content>: an overlay kubernetes/infrastructure/controllers/ci
+# with an Alloy config ConfigMap holding one file, a.alloy.
+alloy_overlay() {
+  local d=$fx/kubernetes/infrastructure/controllers/ci
+  mkdir -p "$d"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [cm.yaml]\n' > "$d/kustomization.yaml"
+  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: alloy\n  namespace: alloy\n  labels:\n    autark8s.org/alloy-config: "true"\ndata:\n  a.alloy: |\n    %s\n' "$1" > "$d/cm.yaml"
+}
+
+@test "alloy-syntax passes on a valid Alloy config" {
+  alloy_overlay 'logging { level = "info" }'
+  run "$repo/scripts/check" --root "$fx" --only alloy-syntax
+  [ "$status" -eq 0 ]
+}
+
+@test "alloy-syntax fails on a broken Alloy config" {
+  alloy_overlay 'logging { level = }'
+  run "$repo/scripts/check" --root "$fx" --only alloy-syntax
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"ConfigMap alloy/alloy"* ]]
+}
+
+@test "alloy-syntax fails on a reference to a component no file defines" {
+  alloy_overlay 'prometheus.scrape "x" { targets = [] forward_to = [prometheus.remote_write.missing.receiver] }'
+  run "$repo/scripts/check" --root "$fx" --only alloy-syntax
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"ConfigMap alloy/alloy"* ]]
+}
+
+# alert_overlay <severity line> <annotation lines> [expr]: an overlay
+# kubernetes/infrastructure/configs/ci with one PrometheusRule holding the alert
+# A, with the given severity label line and annotation lines, and a FluxInstance
+# whose sync URL gives the repo's URL.
+alert_overlay() {
+  local d=$fx/kubernetes/infrastructure/configs/ci
+  mkdir -p "$d" "$fx/kubernetes/clusters/base/flux-system"
+  printf 'kind: FluxInstance\nspec:\n  sync:\n    url: ssh://git@github.com/example/autark8s\n    ref: refs/heads/main\n' > "$fx/kubernetes/clusters/base/flux-system/flux-instance.yaml"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [rule.yaml]\n' > "$d/kustomization.yaml"
+  printf 'apiVersion: monitoring.coreos.com/v1\nkind: PrometheusRule\nmetadata:\n  name: r\n  namespace: monitoring\nspec:\n  groups:\n    - name: g\n      rules:\n        - alert: A\n          expr: %s\n          labels:\n            team: x\n%b          annotations:\n            note: x\n%b' "${3:-vector(1)}" "$1" "$2" > "$d/rule.yaml"
+}
+
+@test "alert-rules passes on an alert with a severity, a summary, a description and a runbook in the repo" {
+  mkdir -p "$fx/docs/troubleshooting"
+  : > "$fx/docs/troubleshooting/page.md"
+  alert_overlay '            severity: warning\n' '            summary: s\n            description: d\n            runbook_url: https://github.com/example/autark8s/blob/main/docs/troubleshooting/page.md#causes\n'
+  run "$repo/scripts/check" --root "$fx" --only alert-rules
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+}
+
+@test "alert-rules fails on an alert without a severity" {
+  alert_overlay '' '            summary: s\n            description: d\n'
+  run "$repo/scripts/check" --root "$fx" --only alert-rules
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"monitoring/r, alert A: no severity label"* ]]
+}
+
+@test "alert-rules fails on a severity outside critical, warning and none" {
+  alert_overlay '            severity: info\n' '            summary: s\n            description: d\n'
+  run "$repo/scripts/check" --root "$fx" --only alert-rules
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'severity "info" is not critical, warning or none'* ]]
+}
+
+@test "alert-rules fails on an alert without a summary or without a description" {
+  alert_overlay '            severity: critical\n' ''
+  run "$repo/scripts/check" --root "$fx" --only alert-rules
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"alert A: no summary annotation"* ]]
+  [[ "$output" == *"alert A: no description annotation"* ]]
+}
+
+@test "alert-rules fails on a runbook_url that names no file of the repo" {
+  alert_overlay '            severity: critical\n' '            summary: s\n            description: d\n            runbook_url: https://github.com/example/autark8s/blob/main/docs/troubleshooting/gone.md\n'
+  run "$repo/scripts/check" --root "$fx" --only alert-rules
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"runbook_url names docs/troubleshooting/gone.md, which doesn't exist"* ]]
+}
+
+@test "alert-rules fails on a runbook_url outside the repo" {
+  alert_overlay '            severity: critical\n' '            summary: s\n            description: d\n            runbook_url: https://runbooks.example.com/a\n'
+  run "$repo/scripts/check" --root "$fx" --only alert-rules
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"runbook_url doesn't start with https://github.com/example/autark8s/blob/main/"* ]]
+}
+
+@test "alert-rules fails on an expression that isn't PromQL" {
+  alert_overlay '            severity: critical\n' '            summary: s\n            description: d\n' 'sum by ('
+  run "$repo/scripts/check" --root "$fx" --only alert-rules
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"PrometheusRule monitoring/r: promtool check rules failed"* ]]
 }

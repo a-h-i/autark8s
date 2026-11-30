@@ -1,5 +1,23 @@
-# The observability cluster's controllers layer (infra-controllers).
+# The observability cluster's controllers layer (infra-controllers). The Gateway
+# API CRDs are here for cert-manager, which needs them at startup.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
+  - ../base/gateway-api-crds
+  - ../base/envoy-gateway
+  - ../base/cert-manager
+  - ../base/prometheus-operator-crds
+  - ../base/kubelet-csr-approver
+  - ../base/kube-state-metrics
+  - ../base/metrics-server
+  - ../base/external-dns
+  - ../base/alloy
   - cilium
+  - topolvm
+  # The IAM user's keys (access_key_id, secret_access_key); getting-started.md.
+  - external-dns-aws.sops.yaml
+components:
+  - ../base/alloy/signals/metrics
+  - ../base/alloy/signals/logs
+  - ../base/alloy/signals/audit
+  - ../base/alloy/write/local

@@ -1,0 +1,23 @@
+# One pool per address block in the cluster's lb-pools.yaml, for the Services that carry the label.
+apiVersion: fluxcd.controlplane.io/v1
+kind: ResourceSet
+metadata:
+  name: lb-pools
+  namespace: flux-system
+spec:
+  inputsFrom:
+    - kind: ResourceSetInputProvider
+      selector:
+        matchLabels:
+          autark8s.org/resourceset: lb-pools
+  resources:
+    - apiVersion: cilium.io/v2
+      kind: CiliumLoadBalancerIPPool
+      metadata:
+        name: public-<< inputs.ip | replace "." "-" >>-<< inputs.prefix >>
+      spec:
+        blocks:
+          - cidr: "<< inputs.ip >>/<< inputs.prefix >>"
+        serviceSelector:
+          matchLabels:
+            autark8s.org/public-address: "true"

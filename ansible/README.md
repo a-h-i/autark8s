@@ -42,14 +42,14 @@ scripts/ansible storage <server> --apply
 
 ## `install`
 
-Installs a server from Hetzner's rescue system. **It erases the system drive.** The server is named twice, so a slip of the hand installs nothing.
+Installs a server from Hetzner's rescue system. **It erases every drive of the server:** the system drive by installimage, the others just before it, so no earlier install on them boots. The server is named twice, so a slip of the hand installs nothing.
 
 ```
 scripts/ansible install <server> -- -e install_host=<server>
 scripts/ansible install <server> --apply -- -e install_host=<server> -e erase_confirmed=<server>
 ```
 
-- The dry run prints the install config, the drive it would erase, what that drive holds, and the drives it keeps.
+- The dry run prints the install config, the drive it would erase, what that drive holds, and the other drives, which are erased too.
 - The real run refuses unless the server is in the rescue system. It ends by rebooting the server.
 - One server at a time.
 - It runs Hetzner's `installimage` with the AlmaLinux 10 image, and reads Robot, Hetzner's server API, through `scripts/robot`. Robot's credentials are in `accounts/hetzner-robot.sops.yaml`.

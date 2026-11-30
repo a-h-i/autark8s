@@ -1,0 +1,27 @@
+// The cluster's PrometheusRules, synced to the rulers in its own tenant:
+// those labelled `autark8s.org/ruler: loki` to Loki's, every other one to Mimir's.
+
+mimir.rules.kubernetes "default" {
+  address = "https://" + sys.env("ALLOY_INGEST_HOST") + "/mimir"
+  basic_auth {
+    username = sys.env("ALLOY_INGEST_USERNAME")
+    password = sys.env("ALLOY_INGEST_PASSWORD")
+  }
+  rule_selector {
+    match_expression {
+      key      = "autark8s.org/ruler"
+      operator = "DoesNotExist"
+    }
+  }
+}
+
+loki.rules.kubernetes "default" {
+  address = "https://" + sys.env("ALLOY_INGEST_HOST")
+  basic_auth {
+    username = sys.env("ALLOY_INGEST_USERNAME")
+    password = sys.env("ALLOY_INGEST_PASSWORD")
+  }
+  rule_selector {
+    match_labels = { "autark8s.org/ruler" = "loki" }
+  }
+}

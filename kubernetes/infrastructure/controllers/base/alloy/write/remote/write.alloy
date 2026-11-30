@@ -1,0 +1,45 @@
+// Every signal to the observability cluster's ingest, with this cluster's
+// credential. The gateway sets the tenant from the username. Metrics
+// carry the region; logs also the node's name and zone (labelling convention).
+
+prometheus.remote_write "default" {
+  endpoint {
+    url = "https://" + sys.env("ALLOY_INGEST_HOST") + "/mimir/api/v1/push"
+    basic_auth {
+      username = sys.env("ALLOY_INGEST_USERNAME")
+      password = sys.env("ALLOY_INGEST_PASSWORD")
+    }
+  }
+  external_labels = {
+    cluster = sys.env("CLUSTER_NAME"),
+    region  = coalesce(coalesce(discovery.kubernetes.this_node.targets, [{}])[0]["__meta_kubernetes_node_label_topology_kubernetes_io_region"], ""),
+  }
+}
+
+loki.write "default" {
+  endpoint {
+    url = "https://" + sys.env("ALLOY_INGEST_HOST") + "/loki/api/v1/push"
+    basic_auth {
+      username = sys.env("ALLOY_INGEST_USERNAME")
+      password = sys.env("ALLOY_INGEST_PASSWORD")
+    }
+  }
+  external_labels = {
+    cluster = sys.env("CLUSTER_NAME"),
+    node    = sys.env("HOSTNAME"),
+    zone    = coalesce(coalesce(discovery.kubernetes.this_node.targets, [{}])[0]["__meta_kubernetes_node_label_topology_kubernetes_io_zone"], ""),
+    region  = coalesce(coalesce(discovery.kubernetes.this_node.targets, [{}])[0]["__meta_kubernetes_node_label_topology_kubernetes_io_region"], ""),
+  }
+}
+
+otelcol.auth.basic "ingest" {
+  username = sys.env("ALLOY_INGEST_USERNAME")
+  password = sys.env("ALLOY_INGEST_PASSWORD")
+}
+
+otelcol.exporter.otlphttp "default" {
+  client {
+    endpoint = "https://" + sys.env("ALLOY_INGEST_HOST") + "/tempo"
+    auth     = otelcol.auth.basic.ingest.handler
+  }
+}

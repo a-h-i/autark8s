@@ -5,7 +5,7 @@ The install playbook's guard (`ansible/roles/install/filter_plugins/install_guar
 - `observed`: `{"commands": {<key>: {"rc": <exit code>, "stdout": <raw output>, "stderr": <raw errors>}}}`, one entry per command below. The play runs the first thirteen on the server with `raw` and the last two on this machine. The guard does all the parsing. Output that fails, is empty, is missing or isn't in its format is a refusal naming the command, never "none". The one silence that is an answer: `processes` with exit code 1 (pgrep found nothing).
 - `declared`: the host's inventory variables (`name`, `ansible_host`, `provider_id`, `hardware_drives`, `uplink_mac`, `storage`), `clusters` (the names of the clusters that list it), `has_passphrase`, and `passphrase_errors` (the names of the rules `luks_passphrase` breaks; the value itself never reaches the guard).
 
-`python3 -I install_guard.py observed.json declared.json` prints `{"ok", "errors", "notes", "target", "destroys", "kept"}`. `ok` is true only when every guard ran and held. `--commands declared.json` prints the commands the play runs, `--passphrase-errors <file>` the rules a value breaks, `--marker <log>` the host key post-install printed, and `--keys` the keys below.
+`python3 -I install_guard.py observed.json declared.json` prints `{"ok", "errors", "notes", "target", "destroys", "erases"}`. `ok` is true only when every guard ran and held. `--commands declared.json` prints the commands the play runs, `--passphrase-errors <file>` the rules a value breaks, `--marker <log>` the host key post-install printed, and `--keys` the keys below.
 
 ## Files
 

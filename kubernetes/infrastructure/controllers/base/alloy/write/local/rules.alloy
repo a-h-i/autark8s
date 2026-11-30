@@ -1,0 +1,50 @@
+// The observability cluster's own PrometheusRules, in the tenant `observability`,
+// and the hosts' rules, which carry the label `autark8s.org/tenant: hosts`, in the tenant `hosts`.
+// Rules labelled `autark8s.org/ruler: loki` go to Loki's ruler, every other one to Mimir's.
+
+mimir.rules.kubernetes "default" {
+  address   = "http://mimir-gateway.lgtm.svc.cluster.local"
+  tenant_id = "observability"
+  rule_selector {
+    match_expression {
+      key      = "autark8s.org/tenant"
+      operator = "DoesNotExist"
+    }
+    match_expression {
+      key      = "autark8s.org/ruler"
+      operator = "DoesNotExist"
+    }
+  }
+}
+
+mimir.rules.kubernetes "hosts" {
+  address   = "http://mimir-gateway.lgtm.svc.cluster.local"
+  tenant_id = "hosts"
+  rule_selector {
+    match_labels = { "autark8s.org/tenant" = "hosts" }
+    match_expression {
+      key      = "autark8s.org/ruler"
+      operator = "DoesNotExist"
+    }
+  }
+}
+
+loki.rules.kubernetes "default" {
+  address   = "http://loki.lgtm.svc.cluster.local:3100"
+  tenant_id = "observability"
+  rule_selector {
+    match_labels = { "autark8s.org/ruler" = "loki" }
+    match_expression {
+      key      = "autark8s.org/tenant"
+      operator = "DoesNotExist"
+    }
+  }
+}
+
+loki.rules.kubernetes "hosts" {
+  address   = "http://loki.lgtm.svc.cluster.local:3100"
+  tenant_id = "hosts"
+  rule_selector {
+    match_labels = { "autark8s.org/tenant" = "hosts", "autark8s.org/ruler" = "loki" }
+  }
+}

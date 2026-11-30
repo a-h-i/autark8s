@@ -75,7 +75,7 @@ How this repo is organised so that it can run several clusters on several server
 │   ├── modules/cluster/            one cluster's Talos image, configs, bootstrap and the DNS records a root must create
 │   ├── modules/cluster-host/       one cluster's factory ISO, way-out network and VMs on one host
 │   └── clusters/<cluster>/         thin root: S3 backend, a libvirt provider per host, the cluster's name,
-│                                   dns.tf (the DNS provider and its records), state.sops.yaml and backend.sops.yaml
+│                                   dns.tf (AWS Route 53 and its records), state.sops.yaml and backend.sops.yaml
 ├── talos/
 │   ├── oidc.yaml                   the OpenID Connect provider every API server trusts, if any
 │   ├── schemas/                    the JSON Schema of oidc.yaml (the oidc-schema check)
@@ -100,6 +100,7 @@ kubernetes/
 │   │   │                               cluster's name into the paths that hold CLUSTER
 │   │   ├── infrastructure.yaml         Flux Kustomizations infra-controllers and infra-configs
 │   │   ├── apps.yaml                   Flux Kustomization apps
+│   │   ├── dns-vars.yaml               ConfigMap of the DNS settings every cluster shares (§3.4)
 │   │   ├── flux-system/
 │   │   │   ├── flux-instance.yaml      FluxInstance: Flux version, controllers, sync
 │   │   │   └── flux-operator.yaml      ResourceSet that keeps the operator itself up to date
@@ -111,22 +112,37 @@ kubernetes/
 ├── infrastructure/
 │   ├── controllers/
 │   │   ├── base/                       one folder per controller: namespace, chart source, HelmRelease
-│   │   │   ├── gateway-api-crds/
+│   │   │   ├── gateway-api-crds/       the Gateway API's standard CRDs, vendored
 │   │   │   ├── cilium/
 │   │   │   ├── cert-manager/
-│   │   │   ├── topolvm/
+│   │   │   ├── envoy-gateway/          Envoy Gateway, with its own CRDs vendored
+│   │   │   ├── external-dns/           records for the Gateway's routes in Route 53
+│   │   │   ├── prometheus-operator-crds/
+│   │   │   ├── kubelet-csr-approver/
+│   │   │   ├── kube-state-metrics/
+│   │   │   ├── metrics-server/
+│   │   │   ├── alloy/                  Alloy on every node and one for rule sync; signals/ and write/ are components
+│   │   │   ├── topolvm/                the chart and its defaults; no storage classes
 │   │   │   └── <controller>/
 │   │   └── <cluster>/
-│   │       ├── kustomization.yaml      the controllers this cluster runs
+│   │       ├── kustomization.yaml      the controllers this cluster runs, and the Alloy signals and writer it opts into
 │   │       ├── cilium/                 this cluster's Cilium values
+│   │       ├── alloy/                  a cluster that writes to the ingest: its credential, alloy-ingest.sops.yaml
 │   │       └── topolvm/                storage-classes.yaml and topolvm-nodes-patch.yaml,
-│   │                                   rendered by scripts/render-storage
+│   │                                   rendered by scripts/render-storage (§3.3); the
+│   │                                   default class and replica count are patches here
 │   └── configs/
 │       ├── base/                       one folder per config, such as issuers, the Gateway, IP pools
 │       │   ├── security/               cluster-wide Cilium policies, applied by the bootstrap before Flux
+│       │   ├── selfsigned-issuer/      the cert-manager ClusterIssuer `selfsigned`
+│       │   ├── letsencrypt-dns01/      the ClusterIssuer `letsencrypt-dns01`: Let's Encrypt through DNS-01 in Route 53
+│       │   ├── lb-ipam/                the load-balancer address pools and the policy that announces them
+│       │   ├── gateway/                the GatewayClass, the Gateway `public`, and its policies
+│       │   ├── platform-monitoring/    the alerts every cluster gets: Alloy, the cluster, Flux, pods, volumes
 │       │   └── oidc-rbac/              role bindings for people who sign in through OpenID Connect
 │       └── <cluster>/
-│           └── kustomization.yaml      the configs this cluster runs
+│           ├── kustomization.yaml      the configs this cluster runs
+│           └── platform-monitoring/    the base's alerts, changed or extended for this cluster
 └── apps/
     ├── base/
     │   └── <app>/                      one folder per app: manifests or HelmRelease, alerts
@@ -144,7 +160,7 @@ kubernetes/
 | `infra-configs` | `kubernetes/infrastructure/configs/<cluster>` | `infra-controllers` | Cluster-wide custom resources: issuers, the Gateway, the IP pool, platform alerts, RBAC. |
 | `apps` | `kubernetes/apps/<cluster>` | `infra-configs` | Workloads, including observability, and the custom resources each app owns. `wait: false`: an app that is slow to become ready doesn't hold the layer back. |
 
-All layers except `flux-system` set `prune: true`, `decryption` with the provider `sops` and the key in the Secret `sops-age`, and `postBuild.substituteFrom` the `cluster-vars` ConfigMap. They are written once, in `kubernetes/clusters/base/`; each cluster's name fills in the path.
+All layers except `flux-system` set `prune: true`, `decryption` with the provider `sops` and the key in the Secret `sops-age`, and `postBuild.substituteFrom` the `cluster-vars` ConfigMap. The two infrastructure layers also substitute from `dns-vars` (§3.4). They are written once, in `kubernetes/clusters/base/`; each cluster's name fills in the path.
 
 **What goes where:**
 - **An operator and the things it manages are split.** The operator is a controller. Each instance it manages goes with whoever uses it.
@@ -155,7 +171,7 @@ All layers except `flux-system` set `prune: true`, `decryption` with the provide
   - The hosts' alerts and `Watchdog` go in the observability cluster's overlay of it, `configs/observability/platform-monitoring/`.
   - An app's own alerts go with the app, in `apps/base/<app>/`.
 - **Observability is an app.** That works only if the Prometheus Operator's CRDs come first: the controllers' charts create ServiceMonitors, and `configs` holds PrometheusRules.
-  - So `prometheus-operator-crds` is a controller. Alloy reads ServiceMonitors and PrometheusRules; no Prometheus or kube-prometheus-stack runs.
+  - So `prometheus-operator-crds` is a controller. It installs the CRDs only: no Prometheus or kube-prometheus-stack runs.
 
 ### 3.2 Installed before Flux
 
@@ -171,6 +187,26 @@ It then applies the cluster's security policies, before the Flux Operator. Under
 - **`--force` applies them anyway:** the recovery for a running cluster that has lost DNS or the API server, where Flux can't fetch the fix. Run it from a checkout of what Flux follows.
 
 Last comes Flux (§5). Each phase can be run alone (`--only cni|security|flux`) and re-run: a phase whose objects Flux already manages leaves them alone.
+
+### 3.3 Storage
+
+Pods get disks from TopoLVM: one logical volume per claim, in the LVM volume group that Talos creates on each VM's data disk (`LVMVolumeGroupConfig`, one per entry of the VM's `data_disks`, named after it).
+
+- **`scripts/render-storage <cluster>`** reads the cluster's `data_disks` (`topology/clusters/<cluster>.yaml`) and the host volume group each one sits on (`topology/hosts/`). It writes two files in `controllers/<cluster>/topolvm/`:
+  - `storage-classes.yaml`: one StorageClass per type of storage, named after it (`nvme-encrypted`, `ssd-raid1`), plus `scratch` when a data disk has `scratch: true`.
+  - `topolvm-nodes-patch.yaml`: a patch of the HelmRelease with one lvmd per set of nodes that share the same data disk names, and the node plugin, each pinned to its nodes by name.
+- **A data disk's name is its volume group, its device class and its virtio serial.** A name means one type of storage, and a type of storage has one name.
+- **The cluster's folder adds what the script leaves out:** the default StorageClass and the controller's replica count, as patches, and a `kustomization.yaml` that lists the rendered files.
+- **The `storage-classes` check** fails while the rendered files are out of date, or the `kustomization.yaml` doesn't list them. Run the script again after you change a cluster's VMs or a host's storage, and commit the result.
+
+### 3.4 Ingress, DNS and certificates
+
+A cluster that serves HTTPS runs Envoy Gateway (`controllers/base/envoy-gateway`, with its own CRDs vendored in `crds.yaml` and the Gateway API's standard ones from `gateway-api-crds`), external-dns, and in `infra-configs` the load-balancer pools, the Gateway and a Let's Encrypt issuer. Only `observability` has them.
+
+- **The address:** `configs/base/lb-ipam` renders one `CiliumLoadBalancerIPPool` for each address block of the cluster's vSwitch (the `lb-pools` ResourceSet reads the inputs in `kubernetes/clusters/<cluster>/lb-pools.yaml`), and a `CiliumL2AnnouncementPolicy` makes the worker nodes answer ARP for them. A pool serves the Services labelled `autark8s.org/public-address`, which the `EnvoyProxy` puts on the proxies' Service. The `lb-pools` check follows that chain, from the topology to the rendered pools and the Service's label.
+- **The Gateway:** `configs/base/gateway` holds the GatewayClass, the `EnvoyProxy`, the Gateway `public` with a plain-HTTP listener that redirects to HTTPS, and the policies that open the proxies to the world on their listener ports and to the controller and labelled backends. It has no hostnames or certificate of its own: an app brings its HTTPS listeners as a `ListenerSet` in its namespace, with its certificate and routes.
+- **The records and the certificate:** external-dns writes the records of the Gateway's HTTPRoutes into the Route 53 zone, below `<cluster>.<DNS_DOMAIN>`, and cert-manager's ClusterIssuer `letsencrypt-dns01` proves the names through DNS-01 in the same zone. Each controller has an IAM user's keys in a Secret and may reach only the Route 53 API (and, for cert-manager, Let's Encrypt and the zone's name servers on port 53).
+- **One place for the settings:** the domain, the zone's ID, the region and the ACME email are in `kubernetes/clusters/base/dns-vars.yaml`, which Flux substitutes into the two infrastructure layers as it does `cluster-vars`. Kustomize `replacements` could not do it here: the issuer is in `infra-configs` and external-dns and Alloy are in `infra-controllers`, two builds that cannot see each other's files. `cluster-vars` is generated from the topology, which holds no DNS domain. The `kustomize` check substitutes both ConfigMaps before it validates, because a field such as a FQDN rule's `matchName` has a pattern a `${...}` does not match.
 
 ## 4. Base and cluster overlays
 
@@ -286,7 +322,7 @@ ResourceSets come from the Flux Operator, so Flux is installed through it instea
 - **A cluster `<name>`:**
   1. `topology/clusters/<name>.yaml`;
   2. `tofu/clusters/<name>/`, a copy of another root with the cluster's name and state key changed, and its `state.sops.yaml` from `scripts/tofu-state-init <name>` ([tofu/clusters/README.md](../tofu/clusters/README.md)); and `talos/<name>/`;
-  3. `kubernetes/clusters/<name>/` (`scripts/render-cluster-vars <name>`, and a copy of another cluster's `kustomization.yaml`; [kubernetes/clusters/README.md](../kubernetes/clusters/README.md)), `kubernetes/infrastructure/controllers/<name>/`, `kubernetes/infrastructure/configs/<name>/` and `kubernetes/apps/<name>/`;
+  3. `kubernetes/clusters/<name>/` (`scripts/render-cluster-vars <name>`, and a copy of another cluster's `kustomization.yaml`; [kubernetes/clusters/README.md](../kubernetes/clusters/README.md)), `kubernetes/infrastructure/controllers/<name>/` (with `scripts/render-storage <name>` when a VM has a data disk, §3.3), `kubernetes/infrastructure/configs/<name>/` and `kubernetes/apps/<name>/`;
   4. a new age key, and its rules in `.sops.yaml`.
 - **A server:** `topology/hosts/<server>.yaml`, whose `storage` block gives its installimage config. The Ansible inventory is built from `topology/`.
 - **An app:** `kubernetes/apps/base/<app>/`, then an entry (usually a subfolder) in each cluster that runs it.

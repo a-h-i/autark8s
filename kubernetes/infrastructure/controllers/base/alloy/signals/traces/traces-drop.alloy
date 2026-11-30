@@ -1,0 +1,7 @@
+// Spans dropped before Tempo. It drops none; a cluster's overlay replaces this file to drop some.
+otelcol.processor.filter "drop" {
+  error_mode = "ignore"
+  output {
+    traces = [otelcol.processor.batch.default.input]
+  }
+}

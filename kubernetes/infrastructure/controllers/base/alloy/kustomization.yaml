@@ -1,0 +1,23 @@
+# Alloy for clusters. A cluster's overlay adds one component per signal it
+# sends (signals/*) and one way to write (write/remote or write/local).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - helmrepository.yaml
+  - helmrelease-node.yaml
+  - helmrelease-rules.yaml
+generatorOptions:
+  # Alloy's config-reloader picks up a changed file, so the name stays fixed.
+  disableNameSuffixHash: true
+  labels:
+    autark8s.org/alloy-config: "true"
+  annotations:
+    kustomize.toolkit.fluxcd.io/substitute: disabled
+configMapGenerator:
+  - name: alloy-node
+    namespace: alloy
+    files: [logging.alloy, node.alloy]
+  - name: alloy-rules
+    namespace: alloy
+    files: [logging.alloy]

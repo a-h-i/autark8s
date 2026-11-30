@@ -1,0 +1,8 @@
+# metrics-server runs in the node's network namespace (hostNetwork), which
+# Pod Security baseline forbids.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: metrics-server
+  labels:
+    pod-security.kubernetes.io/enforce: privileged

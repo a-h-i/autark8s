@@ -4,7 +4,8 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Every overlay builds with kustomize, and its output passes kubeconform -strict
-# (kubeconform_manifests in scripts/lib.sh). Overlays: kubernetes/infrastructure/{controllers,configs}/<cluster>,
+# (kubeconform_manifests in scripts/lib.sh), after Flux's variable substitution
+# from the cluster's cluster-vars and kubernetes/clusters/base/dns-vars.yaml. Overlays: kubernetes/infrastructure/{controllers,configs}/<cluster>,
 # kubernetes/apps/<cluster> and kubernetes/clusters/<cluster>, each holding a
 # kustomization file; `base` folders are components, not overlays. A cluster
 # folder's build must also hold no CLUSTER placeholder: the paths of
@@ -30,6 +31,12 @@ check_kustomize() {
     # SOPS-encrypted manifests carry a top-level `sops:` block that Flux
     # removes when it decrypts, so it's dropped before validating.
     [[ -n $built ]] || continue
+    if [[ $d != kubernetes/clusters/* ]] && ! built=$(kustomize_substitute "$d" "$built" 2>&1); then
+      echo "$d: Flux's variable substitution failed"
+      sed 's/^/  /' <<<"$built"
+      bad=1
+      continue
+    fi
     if ! out=$(yq 'del(.sops)' <<<"$built" | kubeconform_manifests 2>&1); then
       echo "$d: kubeconform failed"
       sed 's/^/  /' <<<"$out"
@@ -37,4 +44,21 @@ check_kustomize() {
     fi
   done
   return "$bad"
+}
+
+# kustomize_substitute <overlay> <built>: the build with ${VARS} replaced as the
+# layers' postBuild does, from the cluster's cluster-vars.yaml (the cluster is the
+# overlay's folder name) and dns-vars.yaml. Unchanged when the cluster has no
+# cluster-vars.yaml.
+kustomize_substitute() {
+  local vars=() f
+  [[ -f kubernetes/clusters/${1##*/}/cluster-vars.yaml ]] || {
+    printf '%s\n' "$2"
+    return 0
+  }
+  for f in "kubernetes/clusters/${1##*/}/cluster-vars.yaml" kubernetes/clusters/base/dns-vars.yaml; do
+    [[ -f $f ]] || continue
+    mapfile -t -O "${#vars[@]}" vars < <(yq '.data | to_entries | .[] | .key + "=" + .value' "$f")
+  done
+  env -i "${vars[@]}" "$(command -v flux)" envsubst <<<"$2"
 }

@@ -1,0 +1,25 @@
+# A backend opts its pods in with the label autark8s.org/gateway-backend: "true",
+# and allows the proxies on its target ports in its own policy.
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: envoy-proxy-egress
+spec:
+  description: Allow Envoy's proxies to reach the controller for xDS, and pods labelled autark8s.org/gateway-backend=true.
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: envoy
+      app.kubernetes.io/component: proxy
+      app.kubernetes.io/managed-by: envoy-gateway
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: envoy-gateway-system
+            control-plane: envoy-gateway
+      toPorts:
+        - ports:
+            - port: "18000"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            autark8s.org/gateway-backend: "true"

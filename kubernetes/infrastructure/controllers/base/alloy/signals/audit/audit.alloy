@@ -1,0 +1,16 @@
+// The kube-apiserver audit log, on control planes only, as its own stream.
+// On other nodes the file doesn't exist, so nothing is read.
+
+local.file_match "audit" {
+  path_targets = [{
+    "__path__" = "/var/log/audit/kube/kube-apiserver.log",
+    "log_type" = "audit",
+    "job"      = "kube-apiserver-audit",
+    "node"     = sys.env("HOSTNAME"),
+  }]
+}
+
+loki.source.file "audit" {
+  targets    = local.file_match.audit.targets
+  forward_to = [loki.write.default.receiver]
+}

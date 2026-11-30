@@ -1,0 +1,254 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: scripts/render-storage <cluster> [--check]
+#
+# Writes two files in kubernetes/infrastructure/controllers/<cluster>/topolvm/,
+# from the cluster's data disks (topology/clusters/<cluster>.yaml) and the host
+# volume groups they sit on (topology/hosts/):
+#   storage-classes.yaml       one StorageClass per type of storage, named after it
+#                              (such as nvme-encrypted), with the type as labels,
+#                              and `scratch` when a data disk has `scratch: true`:
+#                              a class over every such disk, whatever its type;
+#   topolvm-nodes-patch.yaml   a patch of the topolvm HelmRelease: one lvmd per
+#                              group of nodes with the same data disk keys and
+#                              scratch disk, and the node plugin, each pinned to
+#                              its nodes by name and tolerating every taint.
+# A cluster with no data disk renders nothing, and loses its two files if they exist.
+# The script marks no StorageClass as the cluster's default and doesn't touch kustomization.yaml.
+# With --check, writes nothing and exits 1 if a file is missing or out of date.
+set -euo pipefail
+source "$(dirname -- "${BASH_SOURCE[0]}")/lib.sh"
+
+[[ $# -ge 1 && $# -le 2 ]] || die "usage: scripts/render-storage <cluster> [--check]"
+cluster=$1
+check=false
+if [[ $# -eq 2 ]]; then
+  [[ $2 == --check ]] || die "usage: scripts/render-storage <cluster> [--check]"
+  check=true
+fi
+root=$(repo_root)
+dir_rel=kubernetes/infrastructure/controllers/$cluster/topolvm
+classes_rel=$dir_rel/storage-classes.yaml
+patch_rel=$dir_rel/topolvm-nodes-patch.yaml
+
+# disk_storage <node> <host> <key> <pool>: print the drive type, RAID level and
+# encryption of the host's volume group <pool> as JSON, or refuse.
+disk_storage() {
+  local node=$1 host=$2 key=$3 pool=$4
+  local file=$root/topology/hosts/$host.yaml on id type raid=none enc ids=() types=()
+  local who="$node: data disk $key in pool $pool"
+  [[ -f $file ]] || die "$who: no host file topology/hosts/$host.yaml"
+  [[ $(yq '.storage != null' "$file") == true ]] ||
+    die "$who: host $host has no storage block; add one to topology/hosts/$host.yaml"
+  if [[ $pool == images ]]; then
+    ids=("$(yq '.storage.system.drive' "$file")")
+    enc=$(yq '.storage.system.encrypted' "$file")
+  else
+    [[ $(P=$pool yq '.storage.volume_groups[strenv(P)] != null' "$file") == true ]] ||
+      die "$who: host $host's storage block has no volume group $pool; use one of its volume groups, or images"
+    on=$(P=$pool yq '.storage.volume_groups[strenv(P)].on' "$file")
+    enc=$(P=$pool yq '.storage.volume_groups[strenv(P)].encrypted' "$file")
+    if [[ $(O=$on yq '.storage.arrays[strenv(O)] != null' "$file") == true ]]; then
+      mapfile -t ids < <(O=$on yq '.storage.arrays[strenv(O)].drives[]' "$file")
+      raid=$(O=$on yq '.storage.arrays[strenv(O)].raid' "$file")
+    else
+      ids=("$on")
+    fi
+  fi
+  for id in "${ids[@]}"; do
+    type=$(I=$id yq '.hardware.drives[] | select(.id == strenv(I)) | .type // ""' "$file" 2>/dev/null || true)
+    [[ -n $type ]] ||
+      die "$who: the drive $id has no type in the hardware.drives of host $host; run scripts/robot host probe $host --write --force"
+    types+=("$type")
+  done
+  [[ $(printf '%s\n' "${types[@]}" | sort -u | wc -l) -eq 1 ]] ||
+    die "$who: volume group $pool of host $host is on drives of different types ($(printf '%s\n' "${types[@]}" | sort -u | paste -sd, - | sed 's/,/, /g')); put it on drives of one type"
+  [[ $enc == true ]] || enc=false
+  local name=${types[0]}
+  [[ $raid == none ]] || name+=-raid$raid
+  [[ $enc == false ]] || name+=-encrypted
+  D=${types[0]} R=$raid E=$enc N=$name yq -n -o=json -I=0 \
+    '{"drive": strenv(D), "raid": strenv(R), "encrypted": strenv(E), "type": strenv(N)}'
+}
+
+# collect_disks: every data disk of the cluster, with its storage type, as a JSON array.
+collect_disks() {
+  local rows row r merged out=""
+  [[ -f $root/topology/clusters/$cluster.yaml ]] || die "no topology for cluster $cluster: topology/clusters/$cluster.yaml"
+  rows=$(yq -o=json -I=0 '[.node_pools | to_entries[] | .value as $p | $p.nodes | to_entries[]
+    | select(.value.data_disks) | .key as $node | .value as $n | $n.data_disks | to_entries[]
+    | {"node": $node, "host": $n.host,
+       "key": .key, "pool": (.value.storage_pool // $n.storage_pool),
+       "scratch": (.value.scratch // false)}] | .[]' "$root/topology/clusters/$cluster.yaml")
+  while IFS= read -r row; do
+    [[ -n $row ]] || continue
+    r=$(disk_storage "$(yq -p=json '.node' <<<"$row")" "$(yq -p=json '.host' <<<"$row")" \
+      "$(yq -p=json '.key' <<<"$row")" "$(yq -p=json '.pool' <<<"$row")") || exit 1
+    merged=$(R=$r yq -p=json -o=json -I=0 '. * (strenv(R) | from_json)' <<<"$row")
+    out+=$merged,
+  done <<<"$rows"
+  [[ -z $out ]] || printf '[%s]\n' "${out%,}"
+}
+
+# refuse_conflicts <disks>: a key means one type, a type has one key, and a node
+# has one scratch disk at most.
+refuse_conflicts() {
+  local problems
+  problems=$(yq -p=json '
+    [group_by(.key)[] | select(([.[].type] | unique | length) > 1)
+      | "the data disk key " + .[0].key + " has two types: "
+        + ([.[] | .type + " on " + .node] | sort | unique | join(", "))
+        + "; give those disks different keys, or put them on the same type of storage"]
+    + [group_by(.type)[] | select(([.[].key] | unique | length) > 1)
+      | "the storage type " + .[0].type + " has two data disk keys: "
+        + ([.[] | "\"" + .key + "\" on " + .node] | sort | unique | join(", "))
+        + "; give those disks one key"]
+    + [group_by(.node)[] | select(([.[] | select(.scratch)] | length) > 1)
+      | .[0].node + " has two scratch disks: "
+        + ([.[] | select(.scratch) | .key] | sort | join(", "))
+        + "; mark one, because a node has one default device class"]
+    | .[]' <<<"$1")
+  [[ -z $problems ]] || die "$problems"
+}
+
+# The node affinity that pins a pod to the nodes listed at the yq path $1.
+affinity_expr() {
+  printf '{"nodeAffinity": {"requiredDuringSchedulingIgnoredDuringExecution": {"nodeSelectorTerms": [{"matchExpressions": [{"key": "kubernetes.io/hostname", "operator": "In", "values": %s}]}]}}}' "$1"
+}
+
+# groups <disks>: the nodes with the same set of data disk keys and the same
+# scratch disk, ordered by their comma-joined sorted keys and then the scratch
+# key, each with its device classes and affinity. The scratch disk's device
+# class is the lvmd's default: the class a StorageClass that names none gets.
+groups() {
+  yq -p=json -o=json -I=0 '
+    [group_by(.node)[] | {"node": .[0].node,
+      "keys": ([.[].key] | unique | sort),
+      "scratch": ([.[] | select(.scratch) | .key] | .[0] // ""),
+      "tail": ([.[] | select(.scratch) | "|" + .key] | .[0] // "")}]
+    | [group_by((.keys | join(",")) + .tail)[] | .[0].scratch as $s | {
+        "id": ((.[0].keys | join(",")) + .[0].tail),
+        "nodes": ([.[].node] | sort),
+        "deviceClasses": [.[0].keys[] | {"name": ., "volume-group": ., "spare-gb": 10}
+          | with(select(.name == $s); .default = true)]}]
+    | sort_by(.id)
+    | map(.affinity = '"$(affinity_expr .nodes)"')' <<<"$1"
+}
+
+render_classes() {
+  local types t first=true
+  types=$(yq -p=json -o=json -I=0 '
+    [group_by(.type)[] | {"type": .[0].type, "key": .[0].key, "drive": .[0].drive,
+      "raid": .[0].raid, "encrypted": .[0].encrypted}]
+    | sort_by(.type) | .[]' <<<"$1")
+  echo "# Generated by scripts/render-storage from topology/clusters/$cluster.yaml and the hosts' storage. Don't edit."
+  while IFS= read -r t; do
+    $first || echo '---'
+    first=false
+    T=$t yq -n '
+      (strenv(T) | from_json) as $t |
+      .apiVersion = "storage.k8s.io/v1" |
+      .kind = "StorageClass" |
+      .metadata.name = $t.type |
+      .metadata.labels["autark8s.org/storage-drive"] = $t.drive |
+      .metadata.labels["autark8s.org/storage-raid"] = $t.raid |
+      .metadata.labels["autark8s.org/storage-encrypted"] = $t.encrypted |
+      .provisioner = "topolvm.io" |
+      .parameters["csi.storage.k8s.io/fstype"] = "xfs" |
+      .parameters["topolvm.io/device-class"] = $t.key |
+      .reclaimPolicy = "Delete" |
+      .volumeBindingMode = "WaitForFirstConsumer" |
+      .allowVolumeExpansion = true |
+      ... style = "" |
+      (... | select(tag == "!!str" and test("^(?i)(y|n|yes|no|on|off|true|false|null)$"))) style = "double"'
+  done <<<"$types"
+  render_scratch_class "$1"
+}
+
+# render_scratch_class <disks>: with a scratch disk in the cluster, one more class
+# that names no device class, so a volume comes from its node's scratch disk
+# whatever its type. A label holds the disks' shared value, or "mixed".
+render_scratch_class() {
+  local labels
+  [[ $(yq -p=json '[.[] | select(.scratch)] | length' <<<"$1") -gt 0 ]] || return 0
+  # one <field>: the scratch disks' shared value of the field, or "mixed".
+  one() {
+    F=$1 yq -p=json '[.[] | select(.scratch) | .[strenv(F)]] | unique | (select(length == 1) | .[0]) // "mixed"' <<<"$2"
+  }
+  labels=$(D=$(one drive "$1") R=$(one raid "$1") E=$(one encrypted "$1") yq -n -o=json -I=0 \
+    '{"drive": strenv(D), "raid": strenv(R), "encrypted": strenv(E)}')
+  echo '---'
+  L=$labels yq -n '
+    (strenv(L) | from_json) as $l |
+    .apiVersion = "storage.k8s.io/v1" |
+    .kind = "StorageClass" |
+    .metadata.name = "scratch" |
+    .metadata.labels["autark8s.org/storage-drive"] = $l.drive |
+    .metadata.labels["autark8s.org/storage-raid"] = $l.raid |
+    .metadata.labels["autark8s.org/storage-encrypted"] = $l.encrypted |
+    .provisioner = "topolvm.io" |
+    .parameters["csi.storage.k8s.io/fstype"] = "xfs" |
+    .reclaimPolicy = "Delete" |
+    .volumeBindingMode = "WaitForFirstConsumer" |
+    .allowVolumeExpansion = true |
+    ... style = "" |
+    (... | select(tag == "!!str" and test("^(?i)(y|n|yes|no|on|off|true|false|null)$"))) style = "double"'
+}
+
+render_patch() {
+  echo "# Generated by scripts/render-storage from topology/clusters/$cluster.yaml and the hosts' storage. Don't edit."
+  G=$1 yq -n '
+    (strenv(G) | from_json) as $g |
+    ($g | map(.nodes) | flatten | sort | unique) as $nodes |
+    [{"operator": "Exists"}] as $tols |
+    .apiVersion = "helm.toolkit.fluxcd.io/v2" |
+    .kind = "HelmRelease" |
+    .metadata.name = "topolvm" |
+    .metadata.namespace = "topolvm-system" |
+    .spec.values.lvmd = ($g[0] | {"deviceClasses": .deviceClasses, "affinity": .affinity, "tolerations": $tols}) |
+    (if ($g | length) > 1 then .spec.values.lvmd.additionalConfigs = ($g[1:] | map({"deviceClasses": .deviceClasses, "affinity": .affinity, "tolerations": $tols})) else . end) |
+    .spec.values.node = {"affinity": '"$(affinity_expr '$nodes')"', "tolerations": $tols} |
+    ... style = "" |
+      (... | select(tag == "!!str" and test("^(?i)(y|n|yes|no|on|off|true|false|null)$"))) style = "double"'
+}
+
+# write_or_check <relative path> <rendered content>: with --check, report a stale file; else write it.
+stale=0
+write_or_check() {
+  local rel=$1 rendered=$2
+  if $check; then
+    if [[ ! -f $root/$rel ]] || [[ $(cat "$root/$rel") != "$rendered" ]]; then
+      echo "$rel is out of date with topology; run scripts/render-storage $cluster"
+      stale=1
+    fi
+    return 0
+  fi
+  mkdir -p -- "$(dirname -- "$root/$rel")"
+  printf '%s\n' "$rendered" > "$root/$rel"
+  echo "wrote $rel"
+}
+
+disks=$(collect_disks) || exit 1
+if [[ -z $disks ]]; then
+  for rel in "$classes_rel" "$patch_rel"; do
+    [[ -f $root/$rel ]] || continue
+    if $check; then
+      echo "$rel is left over: $cluster has no data disk; run scripts/render-storage $cluster"
+      stale=1
+    else
+      rm -- "$root/$rel"
+      echo "removed $rel"
+    fi
+  done
+  exit "$stale"
+fi
+refuse_conflicts "$disks"
+grouped=$(groups "$disks")
+classes=$(render_classes "$disks")
+patch=$(render_patch "$grouped")
+write_or_check "$classes_rel" "$classes"
+write_or_check "$patch_rel" "$patch"
+exit "$stale"

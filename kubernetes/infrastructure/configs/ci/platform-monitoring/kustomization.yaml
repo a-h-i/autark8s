@@ -1,0 +1,21 @@
+# The base's alerts, changed for the runners' nodes and pods.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base/platform-monitoring
+patches:
+  - path: alloy-logs-stopped-patch.yaml
+    target:
+      kind: PrometheusRule
+      name: alloy
+      namespace: monitoring
+  - path: pod-not-scheduled-patch.yaml
+    target:
+      kind: PrometheusRule
+      name: pods
+      namespace: monitoring
+  - path: volume-filling-up-patch.yaml
+    target:
+      kind: PrometheusRule
+      name: volumes
+      namespace: monitoring

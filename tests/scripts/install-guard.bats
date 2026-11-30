@@ -258,7 +258,7 @@ refused() {
   refused "observation config isn't in its format"
 }
 
-@test "the dry run's information: signatures on the system drive, volume groups lost, drives kept, the clusters that list the host" {
+@test "the dry run's information: signatures on the system drive, volume groups lost, the other drives erased, the clusters that list the host" {
   use host-1-rescue-with-signatures; render; decl '.clusters = ["ci", "observability"]'; judge
   allowed
   n=$(notes)
@@ -270,7 +270,8 @@ refused() {
   [[ "$n" == *"signature on the system drive: xfs on /dev/mapper/system-root"* ]]
   [[ "$n" == *"volume group system on /dev/nvme1n1p3: destroyed"* ]]
   [[ "$n" == *"vms on this drive: destroyed"* ]]
-  [[ "$n" == *"kept: $drive_b (/dev/nvme0n1): gpt, crypto_LUKS on /dev/nvme0n1p1"* ]]
+  [[ "$n" == *"erased: $drive_b (/dev/nvme0n1): gpt, crypto_LUKS on /dev/nvme0n1p1"* ]]
+  [ "$(yq -p json -o json -I0 '.erases' <<<"$output")" = "[{\"id\":\"$drive_b\",\"device\":\"/dev/nvme0n1\"}]" ]
   [[ "$n" != *"data on this drive"* ]]
   [ "$(yq -p json '.destroys | join(",")' <<<"$output")" = "/dev/nvme1n1,/dev/nvme1n1p1,/dev/nvme1n1p2,/dev/nvme1n1p3,/dev/mapper/system-root" ]
 }

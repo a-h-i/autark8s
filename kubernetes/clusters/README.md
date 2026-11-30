@@ -41,7 +41,7 @@ It is what Flux applies. `mise run check` builds every cluster folder, validates
 1. Write `topology/clusters/<cluster>.yaml`.
 2. Run `scripts/render-cluster-vars <cluster>`: it writes `cluster-vars.yaml` and `lb-pools.yaml` into `kubernetes/clusters/<cluster>/`.
 3. Copy `kustomization.yaml` from another cluster folder.
-4. Add the three overlays the paths name: `kubernetes/infrastructure/controllers/<cluster>/`, `kubernetes/infrastructure/configs/<cluster>/` and `kubernetes/apps/<cluster>/`, each with a `kustomization.yaml`.
+4. Add the three overlays the paths name: `kubernetes/infrastructure/controllers/<cluster>/`, `kubernetes/infrastructure/configs/<cluster>/` and `kubernetes/apps/<cluster>/`, each with a `kustomization.yaml`. When a VM has a data disk, run `scripts/render-storage <cluster>` and list `topolvm` in the controllers overlay ([design/layout.md](../../design/layout.md) §3.3).
 
 ## Make one cluster differ
 

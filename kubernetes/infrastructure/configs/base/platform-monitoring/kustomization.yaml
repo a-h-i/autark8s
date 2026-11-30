@@ -1,0 +1,10 @@
+# Platform alerts every cluster gets, synced to Mimir by each cluster's Alloy.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - alloy.yaml
+  - cluster.yaml
+  - flux.yaml
+  - pods.yaml
+  - volumes.yaml

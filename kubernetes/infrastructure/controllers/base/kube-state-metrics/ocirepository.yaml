@@ -1,0 +1,14 @@
+# Upstream's source: the prometheus-community OCI chart.
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata:
+  name: kube-state-metrics
+  namespace: kube-state-metrics
+spec:
+  interval: 1h
+  url: oci://ghcr.io/prometheus-community/charts/kube-state-metrics
+  layerSelector:
+    mediaType: "application/vnd.cncf.helm.chart.content.v1.tar+gzip"
+    operation: copy
+  ref:
+    tag: 9.1.0

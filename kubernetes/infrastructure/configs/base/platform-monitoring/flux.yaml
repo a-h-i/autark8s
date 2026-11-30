@@ -1,0 +1,58 @@
+# Flux's own health: the operator's view of every Flux resource, and whether it still reports.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: flux-operator
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames:
+      - flux-system
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: flux-operator
+  podMetricsEndpoints:
+    - port: http-metrics
+      interval: 60s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: flux
+  namespace: monitoring
+spec:
+  groups:
+    - name: flux
+      rules:
+        - alert: FluxResourceNotReady
+          # A resource still reconciling counts: with wait, a layer stays Unknown while a rollout is unhealthy.
+          expr: |
+            count by (kind, exported_namespace, name) (
+              {__name__=~"flux_(resource|instance|resourceset)_info", ready!="True", suspended!="True"}
+            ) > 0
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: A Flux resource has not been ready for 30 minutes.
+            description: '{{ $labels.kind }} {{ $labels.exported_namespace }}/{{ $labels.name }} is not ready, so what it manages may be out of date or unhealthy.'
+        - alert: FluxResourceSuspended
+          expr: |
+            count by (kind, exported_namespace, name) (
+              {__name__=~"flux_(resource|instance|resourceset)_info", suspended="True"}
+            ) > 0
+          for: 1d
+          labels:
+            severity: warning
+          annotations:
+            summary: A Flux resource has been suspended for a day.
+            description: '{{ $labels.kind }} {{ $labels.exported_namespace }}/{{ $labels.name }} is suspended, so changes in Git no longer reach it.'
+        - alert: FluxNotReporting
+          expr: absent(flux_instance_info)
+          for: 15m
+          labels:
+            severity: warning
+            cluster: ${CLUSTER_NAME}
+          annotations:
+            summary: The Flux Operator's metrics have stopped arriving.
+            description: 'Cluster ${CLUSTER_NAME} sends no Flux metrics, so the other Flux alerts cannot fire.'

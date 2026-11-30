@@ -1,0 +1,34 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: cert-manager
+  namespace: cert-manager
+spec:
+  interval: 30m
+  releaseName: cert-manager
+  chartRef:
+    kind: OCIRepository
+    name: cert-manager
+  values:
+    resources:
+      requests:
+        cpu: 5m
+        memory: 160Mi
+    cainjector:
+      resources:
+        requests:
+          cpu: 5m
+          memory: 96Mi
+    webhook:
+      resources:
+        requests:
+          cpu: 5m
+          memory: 96Mi
+    # The chart owns its CRDs. keep: false lets them go when the release does.
+    crds:
+      enabled: true
+      keep: false
+    # Certificates for annotated Gateways. Needs the Gateway API CRDs at startup.
+    config:
+      gatewayAPI:
+        enabled: true

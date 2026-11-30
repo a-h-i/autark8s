@@ -1,0 +1,8 @@
+# The base's alerts, plus what only the observability cluster holds: Watchdog, Mimir's and the hosts' alerts.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base/platform-monitoring
+  - watchdog.yaml
+  - mimir.yaml
+  - hosts

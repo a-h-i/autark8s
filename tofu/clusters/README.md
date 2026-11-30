@@ -7,7 +7,7 @@ One folder per cluster: the OpenTofu root that builds it. A root is thin. The wo
 | `versions.tf` | The S3 backend (bucket, endpoint, region and the state's key) and the pinned providers |
 | `providers.tf` | The cluster's name, and one libvirt provider per host in the `hosts` list of `topology/clusters/<cluster>.yaml`, with the URI from each host's file |
 | `main.tf` | The `cluster` module once, and the `cluster-host` module once per host that runs VMs |
-| `dns.tf` | The root's DNS: the DNS provider and one record per entry of the `cluster` module's `dns_records` output |
+| `dns.tf` | The root's DNS: the AWS Route 53 provider and one record per entry of the `cluster` module's `dns_records` output, in the hosted zone `dns_zone_id` |
 | `outputs.tf` | The API endpoint, the node addresses, the Image Factory schematic and installer image, and the DNS records |
 | `state.sops.yaml` | The passphrase that encrypts the state and plans: made by `scripts/tofu-state-init <cluster>` |
 | `backend.sops.yaml` | The S3 credentials of the state bucket: written by hand |
@@ -24,14 +24,14 @@ scripts/tofu <cluster> plan
 scripts/tofu <cluster> apply
 ```
 
-Anything after the cluster's name goes to `tofu`. The DNS provider's own credentials are not the wrapper's concern: set them in your environment.
+Anything after the cluster's name goes to `tofu`. `dns.tf` reads its Route 53 credentials from the root's `dns.sops.yaml`, never from the state bucket's keys ([docs/getting-started.md](../../docs/getting-started.md) has the IAM permissions).
 
 ## Adding a cluster's root
 
 1. Describe the cluster in `topology/clusters/<cluster>.yaml`.
-2. Copy another root: `cp -r tofu/clusters/ci tofu/clusters/<cluster>`, without its `state.sops.yaml` and `backend.sops.yaml` if it has them.
+2. Copy another root: `cp -r tofu/clusters/ci tofu/clusters/<cluster>`, without its `state.sops.yaml`, `backend.sops.yaml` and `dns.sops.yaml`.
 3. Change the cluster's name in `providers.tf` (`local.cluster`) and the state's key in `versions.tf` (`<cluster>/terraform.tfstate`), and the name in the header comment and the `build_dir` description in `main.tf`.
-4. Make the state passphrase: `scripts/tofu-state-init <cluster>`. Write `backend.sops.yaml` if the bucket needs credentials.
+4. Make the state passphrase: `scripts/tofu-state-init <cluster>`. Write `backend.sops.yaml` if the bucket needs credentials, and `dns.sops.yaml` with the Route 53 credentials.
 
 `mise run check` runs `tofu validate` on every root in this folder. It uses `init -backend=false`, so it needs neither the bucket nor any secret.
 

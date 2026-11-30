@@ -1,0 +1,51 @@
+# external-dns: the Gateway's HTTPRoutes' records, in the Route 53 hosted zone
+# (the settings in kubernetes/clusters/base/dns-vars.yaml). The Secret
+# external-dns-aws (keys access_key_id, secret_access_key) holds the IAM user's
+# keys: bare metal has no IAM role to assume.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: external-dns
+  namespace: external-dns
+spec:
+  interval: 30m
+  releaseName: external-dns
+  chart:
+    spec:
+      chart: external-dns
+      version: 1.24.0
+      sourceRef:
+        kind: HelmRepository
+        name: external-dns
+  values:
+    resources:
+      requests:
+        cpu: 5m
+        memory: 256Mi
+    provider:
+      name: aws
+    env:
+      - name: AWS_REGION
+        value: ${AWS_REGION}
+      - name: AWS_ACCESS_KEY_ID
+        valueFrom:
+          secretKeyRef:
+            name: external-dns-aws
+            key: access_key_id
+      - name: AWS_SECRET_ACCESS_KEY
+        valueFrom:
+          secretKeyRef:
+            name: external-dns-aws
+            key: secret_access_key
+    extraArgs:
+      - --aws-zone-type=public
+      - --zone-id-filter=${ROUTE53_HOSTED_ZONE_ID}
+    sources:
+      - gateway-httproute
+    # Apps bring their listeners as ListenerSets; this also grants reading them.
+    enableGatewayListenerSets: true
+    domainFilters:
+      - ${CLUSTER_NAME}.${DNS_DOMAIN}
+    # It updates and deletes only the records its TXT markers say it owns.
+    policy: sync
+    txtOwnerId: ${CLUSTER_NAME}

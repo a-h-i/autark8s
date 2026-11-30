@@ -269,7 +269,7 @@ nothing_destructive() {
   [[ "$output" == *"signature on the system drive: LVM2_member on /dev/nvme1n1p3"* ]]
   [[ "$output" == *"volume group system on /dev/nvme1n1p3: destroyed"* ]]
   [[ "$output" == *"vms on this drive: destroyed"* ]]
-  [[ "$output" == *"kept: nvme-EXAMPLE_NVME_960GB_S0000002 (/dev/nvme0n1)"* ]]
+  [[ "$output" == *"erased: nvme-EXAMPLE_NVME_960GB_S0000002 (/dev/nvme0n1)"* ]]
   [[ "$output" == *"Dry run: nothing was changed."* ]]
   [[ "$output" != *"correct-horse-battery-staple"* ]]
   nothing_destructive

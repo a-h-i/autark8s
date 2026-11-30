@@ -5,6 +5,7 @@ kind: Component
 resources:
   - infrastructure.yaml
   - apps.yaml
+  - dns-vars.yaml
   - flux-system/flux-instance.yaml
   - flux-system/flux-operator.yaml
 components:

@@ -1,0 +1,35 @@
+# Pods short of resources: not scheduled for want of room, evicted by a kubelet, or killed for using too much memory.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: pods
+  namespace: monitoring
+spec:
+  groups:
+    - name: pods
+      rules:
+        - alert: PodNotScheduled
+          expr: kube_pod_status_unschedulable == 1
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: A pod has waited 15 minutes for a node with room for it.
+            description: 'Pod {{ $labels.namespace }}/{{ $labels.pod }} has not been scheduled: no node can take its requests.'
+        - alert: PodsEvicted
+          expr: sum by (node, eviction_signal) (increase(kubelet_evictions[15m])) > 0
+          labels:
+            severity: warning
+          annotations:
+            summary: A kubelet is evicting pods to free resources.
+            description: 'The kubelet on {{ $labels.node }} evicted {{ $value | printf "%.0f" }} pods in 15 minutes, on {{ $labels.eviction_signal }}.'
+        - alert: ContainerOOMKilled
+          expr: |
+            sum by (namespace, pod, container) (increase(kube_pod_container_status_restarts_total[15m])) > 0
+            and on (namespace, pod, container)
+            kube_pod_container_status_last_terminated_reason{reason="OOMKilled"} == 1
+          labels:
+            severity: warning
+          annotations:
+            summary: A container was killed for using more memory than its limit or its node had.
+            description: 'Container {{ $labels.container }} in {{ $labels.namespace }}/{{ $labels.pod }} was OOM-killed and restarted.'

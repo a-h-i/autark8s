@@ -1,0 +1,20 @@
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata:
+  name: default
+  namespace: envoy-gateway-system
+spec:
+  provider:
+    type: Kubernetes
+    kubernetes:
+      # Exempts Envoy's pods from the world-ingress deny (base/security).
+      envoyDeployment:
+        pod:
+          labels:
+            autark8s.org/world-ingress: "true"
+      envoyService:
+        # The label the public address pools select.
+        labels:
+          autark8s.org/public-address: "true"
+        # Traffic arrives at the announced address; no NodePorts on the nodes.
+        allocateLoadBalancerNodePorts: false

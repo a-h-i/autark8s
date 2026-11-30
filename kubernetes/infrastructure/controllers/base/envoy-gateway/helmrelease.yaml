@@ -1,0 +1,21 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: envoy-gateway
+  namespace: envoy-gateway-system
+spec:
+  interval: 30m
+  releaseName: envoy-gateway
+  chartRef:
+    kind: OCIRepository
+    name: envoy-gateway
+  values:
+    # The chart would install the experimental Gateway API CRDs. The standard
+    # ones come from gateway-api-crds, and Envoy Gateway's own from crds.yaml.
+    crds:
+      enabled: false
+    # Backend objects: a route may point at a host outside the cluster.
+    config:
+      envoyGateway:
+        extensionApis:
+          enableBackend: true

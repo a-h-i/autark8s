@@ -454,6 +454,7 @@ BOOTLOADER grub
 SSHKEYS_URL /root/admins.pub
 FORCE_SIGN 1
 FORCE_GPT 2
+PART /boot/efi esp 256M
 PART /boot ext4 ${boot_gib}G
 PART lvm system ${root_gib}G$crypt
 LV system root / $fs all

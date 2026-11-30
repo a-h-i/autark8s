@@ -2,5 +2,11 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
+  - ../base/lb-ipam
+  - gateway
+  - ../base/letsencrypt-dns01
+  - platform-monitoring
   - ../base/oidc-rbac
   - ../base/security
+  # The IAM user's keys for the DNS-01 solver (access_key_id, secret_access_key); getting-started.md.
+  - cert-manager-route53.sops.yaml

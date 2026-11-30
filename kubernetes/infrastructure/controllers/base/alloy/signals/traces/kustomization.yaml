@@ -1,0 +1,12 @@
+# Alloy's OpenTelemetry intake, for a cluster whose apps send traces, or logs of their own.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - egress-to-node-alloy-otlp.yaml
+generatorOptions:
+  disableNameSuffixHash: true
+configMapGenerator:
+  - name: alloy-node
+    namespace: alloy
+    behavior: merge
+    files: [traces.alloy, traces-drop.alloy]

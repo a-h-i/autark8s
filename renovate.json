@@ -86,6 +86,30 @@
       "depNameTemplate": "cilium/cilium",
       "datasourceTemplate": "github-tags",
       "extractVersionTemplate": "^v(?<version>.+)$"
+    },
+    {
+      "customType": "regex",
+      "description": "The Gateway API release whose standard-install.yaml is vendored as crds.yaml",
+      "managerFilePatterns": [
+        "/^kubernetes/infrastructure/controllers/base/gateway-api-crds/crds\\.yaml$/"
+      ],
+      "matchStrings": [
+        "releases/download/(?<currentValue>v[0-9.]+)/standard-install\\.yaml"
+      ],
+      "depNameTemplate": "kubernetes-sigs/gateway-api",
+      "datasourceTemplate": "github-releases"
+    },
+    {
+      "customType": "regex",
+      "description": "The Envoy Gateway release whose CRDs (gateway-crds-helm) are vendored as crds.yaml",
+      "managerFilePatterns": [
+        "/^kubernetes/infrastructure/controllers/base/envoy-gateway/crds\\.yaml$/"
+      ],
+      "matchStrings": [
+        "gateway-crds-helm --version (?<currentValue>v[0-9.]+)"
+      ],
+      "depNameTemplate": "envoyproxy/gateway",
+      "datasourceTemplate": "github-releases"
     }
   ],
   "packageRules": [
@@ -104,6 +128,23 @@
         "cilium/cilium"
       ],
       "groupName": "cilium"
+    },
+    {
+      "description": "A Gateway API update means vendoring its standard-install.yaml again by hand: it is listed on the dashboard and gets no pull request",
+      "matchDepNames": [
+        "kubernetes-sigs/gateway-api"
+      ],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "The Envoy Gateway chart in the HelmRelease and the CRDs vendored from the same release: one pull request, and the CRDs are vendored again by hand",
+      "matchDepNames": [
+        "envoyproxy/gateway",
+        "envoyproxy/gateway-helm",
+        "docker.io/envoyproxy/gateway-helm"
+      ],
+      "groupName": "envoy-gateway",
+      "dependencyDashboardApproval": true
     },
     {
       "description": "A new Python minor has few wheels yet: its PR only when asked for by name",

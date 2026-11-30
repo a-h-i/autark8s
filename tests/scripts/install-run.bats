@@ -21,7 +21,8 @@ setup() {
   real_home=$(python3 -I -c 'import os, pwd; print(pwd.getpwuid(os.getuid()).pw_dir)')
   [ -d "$real_home" ] || { echo "can't find the account's home folder: '$real_home'"; return 1; }
   real_before=$(home_files "$real_home")
-  export drive
+  other=nvme-EXAMPLE_NVME_960GB_S0000002
+  export drive other STUB_OTHER_DEVICE=/dev/nvme0n1
 
   stubs=$BATS_TEST_TMPDIR/stubs
   log=$BATS_TEST_TMPDIR/log
@@ -33,6 +34,7 @@ setup() {
   cat > "$stubs/installimage" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$STUB_LOG/installimage"
+echo installimage >> "$STUB_LOG/order"
 conf=${@: -1}
 rm -f "$HOME/postinstall_debug.txt"
 echo "Found AUTOSETUP file '/autosetup'"
@@ -55,6 +57,7 @@ echo "                  INSTALLATION COMPLETE"
 EOF
   cat > "$stubs/readlink" <<'EOF'
 #!/usr/bin/env bash
+if [[ ${@: -1} == /dev/disk/by-id/$other ]]; then echo "$STUB_OTHER_DEVICE"; exit; fi
 if [[ ${@: -1} == /dev/disk/by-id/* ]]; then echo "$STUB_DEVICE"; exit; fi
 exec /usr/bin/readlink "$@"
 EOF
@@ -65,6 +68,11 @@ printf '%s\n' "$*" >> "$STUB_LOG/timeout"
 [[ $1 == 1800 ]] && shift && set -- "${STUB_TIMEOUT:-60}" "$@"
 exec /usr/bin/timeout "$@"
 EOF
+  # The erase's tools log each call in order; lsblk lists the drive and one partition.
+  for t in mdadm vgchange wipefs sgdisk; do
+    printf '#!/usr/bin/env bash\nprintf "%%s %%s\\n" %s "$*" >> "$STUB_LOG/order"\n' "$t" > "$stubs/$t"
+  done
+  printf '#!/usr/bin/env bash\necho "${@: -1}"; echo "${@: -1}p1"\n' > "$stubs/lsblk"
   for t in reboot shutdown systemctl; do
     printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "$STUB_LOG/%s"\nexit 1\n' "$t" > "$stubs/$t"
   done
@@ -83,7 +91,7 @@ EOF
   cat > "$BATS_TEST_TMPDIR/vars.yml" <<EOF
 install_host: $host
 erase_confirmed: $host
-install_verdict: { ok: true, errors: [], target: { id: $drive, device: /dev/nvme1n1 } }
+install_verdict: { ok: true, errors: [], target: { id: $drive, device: /dev/nvme1n1 }, erases: [] }
 install_config:
   stdout: |-
     # installimage config for $host
@@ -258,6 +266,37 @@ failed_install() {
   [ ! -s "$log/installimage" ]
   no_secret_left
   no_files_left
+}
+
+@test "the other drives are erased before installimage runs: arrays stopped, each partition and the table wiped" {
+  linux_only "the install step runs on the Linux rescue system's GNU userland, and this test runs it here"
+  install -e "{\"install_verdict\": {\"ok\": true, \"errors\": [], \"target\": {\"id\": \"$drive\", \"device\": \"/dev/nvme1n1\"}, \"erases\": [{\"id\": \"$other\", \"device\": \"/dev/nvme0n1\"}]}}"
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$(cat "$log/order")" = "mdadm --stop --scan
+vgchange -an
+wipefs -a /dev/nvme0n1p1
+sgdisk --zap-all /dev/nvme0n1
+wipefs -a /dev/nvme0n1
+installimage" ]
+  no_secret_left
+  no_files_left
+}
+
+@test "a drive to erase that resolves to another device refuses before anything is erased or installed" {
+  linux_only "the install step runs on the Linux rescue system's GNU userland, and this test runs it here"
+  STUB_OTHER_DEVICE=/dev/nvme1n1 install -e "{\"install_verdict\": {\"ok\": true, \"errors\": [], \"target\": {\"id\": \"$drive\", \"device\": \"/dev/nvme1n1\"}, \"erases\": [{\"id\": \"$other\", \"device\": \"/dev/nvme0n1\"}]}}"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"the drive $other is /dev/nvme1n1 now, not /dev/nvme0n1"* ]]
+  [ ! -s "$log/order" ]
+  no_secret_left
+  no_files_left
+}
+
+@test "no other drive: nothing is erased" {
+  linux_only "the install step runs on the Linux rescue system's GNU userland, and this test runs it here"
+  install
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$(cat "$log/order")" = installimage ]
 }
 
 @test "the install step refuses without this run's guard verdict and both names" {
