@@ -1,0 +1,28 @@
+# When each runner pod's job started and finished, from the runner's own log lines, with the pod's node.
+# A pod runs one job, so the difference of the two, by pod, is a job's run time on its node.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: arc-runners-job-times
+  namespace: arc-runners
+  labels:
+    autark8s.org/ruler: loki
+spec:
+  groups:
+    - name: arc-runners-job-times
+      interval: 1m
+      rules:
+        - record: ci:runner_job_started_timestamp_seconds
+          expr: |
+            max_over_time({namespace="arc-runners", container="runner"}
+              |~ `^[0-9-]+ [0-9:]+Z: Running job: `
+              | regexp `Running job: (?P<job_name>.+)$`
+              | label_format ts=`{{ __timestamp__ | unixEpoch }}`
+              | unwrap ts | __error__="" [5m]) by (cluster, pod, node, job_name)
+        - record: ci:runner_job_completed_timestamp_seconds
+          expr: |
+            max_over_time({namespace="arc-runners", container="runner"}
+              |~ `^[0-9-]+ [0-9:]+Z: Job .+ completed with result: `
+              | regexp `Job (?P<job_name>.+) completed with result: (?P<result>\S+)`
+              | label_format ts=`{{ __timestamp__ | unixEpoch }}`
+              | unwrap ts | __error__="" [5m]) by (cluster, pod, node, job_name, result)

@@ -1,0 +1,63 @@
+# Zot: a pull-through cache for Docker Hub and ghcr.io, each under its own
+# path (/docker.io, /ghcr.io). Plain HTTP, inside the cluster only. A cluster
+# sets pvc.storage in its overlay.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: zot
+  namespace: zot
+spec:
+  interval: 30m
+  releaseName: zot
+  chartRef:
+    kind: OCIRepository
+    name: zot
+  values:
+    persistence: true
+    service:
+      type: ClusterIP
+      port: 5000
+    # Rendered into a Secret mounted as /etc/zot/config.json. The chart's
+    # default config.json would conflict with it.
+    configFiles:
+      config.json: null
+    config:
+      storage:
+        rootDirectory: /var/lib/registry
+        gc: true
+        gcDelay: 1h
+        gcInterval: 24h
+        # Drop what nobody pulled for two weeks.
+        retention:
+          policies:
+            - repositories: ["**"]
+              keepTags:
+                - pulledWithin: 336h
+              keepUntagged:
+                pulledWithin: 336h
+      http:
+        address: 0.0.0.0
+        port: "5000"
+        # Sync rejects Docker schema 2 images without it.
+        compat: [docker2s2]
+        # Pull-only: on-demand sync still fills the cache, but nobody can push.
+        accessControl:
+          repositories:
+            "**":
+              anonymousPolicy: [read]
+      log:
+        level: info
+      extensions:
+        sync:
+          enable: true
+          registries:
+            - urls: [https://index.docker.io]
+              onDemand: true
+              content:
+                - prefix: "**"
+                  destination: /docker.io
+            - urls: [https://ghcr.io]
+              onDemand: true
+              content:
+                - prefix: "**"
+                  destination: /ghcr.io

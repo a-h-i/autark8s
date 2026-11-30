@@ -14,5 +14,6 @@ Every command is read only unless the page says otherwise. Run them as root on t
 | [public-address-not-answering.md](public-address-not-answering.md) | A cluster's public address times out or resets from outside |
 | [pod-cant-reach.md](pod-cant-reach.md) | A pod's connection to a pod, a Service or a host outside times out or is refused |
 | [pods-short-of-resources.md](pods-short-of-resources.md) | A pod isn't scheduled, pods are evicted, or a container is OOM-killed |
+| [ci-jobs-slow-or-queued.md](ci-jobs-slow-or-queued.md) | A CI job waits long before it starts, or runs much longer than usual |
 
 Keep a page short. Add a cause when one is found and understood, with the command that showed it.

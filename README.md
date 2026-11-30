@@ -48,10 +48,10 @@ Yes. The gain comes from owning the hardware, not from skipping virtualization.
 
 ## Current limitations
 
-- **Still being built.** The servers, the VMs, the clusters' bootstrap, Cilium, storage, ingress, DNS and certificates are here; the rest of what a cluster runs (the observability stack, the CI runners) is being added.
+- **Not run end to end.** Every part is here and checked offline, but the repo as published has not built a server and a cluster from start to finish. Examples ship for the parts that are yours to set (domain, provider, GitHub organisation, secrets).
 - **Hetzner first.** Some of it still assumes Hetzner: installing a server (the rescue system, `installimage` and the Robot API), the vSwitch rules, and helper scripts such as the auction watcher. The aim is to be provider-neutral, and PRs to that end are welcome.
 - **AlmaLinux hosts.** The Ansible roles that set a server up assume AlmaLinux 10.
-- **GitHub only.** Flux fetches the repository from GitHub over SSH with a read-only deploy key, and `scripts/known_hosts.github` holds GitHub's host keys. Another Git host needs its own host keys and URL.
+- **GitHub only.** Flux fetches the repository from GitHub over SSH with a read-only deploy key, and `scripts/known_hosts.github` holds GitHub's host keys. The CI runners are GitHub Actions runners. Another Git host needs its own host keys and URL, and another CI system its own runners.
 - **Nodes are always VMs.** Running a node directly on a server isn't supported yet.
 - **Nothing reconciles the hosts.** Ansible sets a server up when someone runs it; there is no counterpart to Flux for hosts, and no settled design for one.
 

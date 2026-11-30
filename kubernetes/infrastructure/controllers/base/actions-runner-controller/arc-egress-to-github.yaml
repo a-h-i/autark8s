@@ -1,0 +1,18 @@
+# The controller and the listeners it creates here: GitHub's API, and the Actions service it returns.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: arc-egress-to-github
+  namespace: arc-systems
+spec:
+  description: Allow every pod in arc-systems egress to GitHub and the Actions service on 443.
+  endpointSelector: {}
+  egress:
+    - toFQDNs:
+        - matchName: api.github.com
+        - matchName: github.com
+        - matchPattern: "*.actions.githubusercontent.com"
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP

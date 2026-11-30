@@ -1,0 +1,16 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base/zot
+  - networkpolicy.yaml
+  - ./zot-sync-credentials.sops.yaml
+patches:
+  - path: helmrelease-patch.yaml
+  - path: push-patch.yaml
+    target:
+      kind: HelmRelease
+      name: zot
+  - path: sync-credentials-patch.yaml
+    target:
+      kind: HelmRelease
+      name: zot

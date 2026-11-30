@@ -1,0 +1,30 @@
+# dockerd pulls through Zot: one hosts.toml per upstream, and one for Zot's own
+# host. containerd looks up <host>:<port> as <host>_<port>_. The test fails the
+# build if the base's third init container stops being dind.
+- op: test
+  path: /spec/values/template/spec/initContainers/2/name
+  value: dind
+- op: add
+  path: /spec/values/template/spec/initContainers/2/volumeMounts/-
+  value:
+    name: registry-mirrors
+    mountPath: /etc/docker/certs.d/docker.io/hosts.toml
+    subPath: docker.io
+- op: add
+  path: /spec/values/template/spec/initContainers/2/volumeMounts/-
+  value:
+    name: registry-mirrors
+    mountPath: /etc/docker/certs.d/ghcr.io/hosts.toml
+    subPath: ghcr.io
+- op: add
+  path: /spec/values/template/spec/initContainers/2/volumeMounts/-
+  value:
+    name: registry-mirrors
+    mountPath: /etc/docker/certs.d/zot.zot.svc.cluster.local_5000_/hosts.toml
+    subPath: zot.zot.svc.cluster.local_5000
+- op: add
+  path: /spec/values/template/spec/volumes/-
+  value:
+    name: registry-mirrors
+    configMap:
+      name: registry-mirrors

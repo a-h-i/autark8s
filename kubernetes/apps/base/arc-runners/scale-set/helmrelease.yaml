@@ -1,0 +1,135 @@
+# A runner scale set. A cluster sets githubConfigUrl, githubConfigSecret,
+# runnerScaleSetName, the runner counts and the pod's memory
+# (template.spec.resources) in its overlay. The Helm release takes the
+# HelmRelease's name.
+#
+# containerMode is unset: the pod below is the chart's dind layout, copied
+# because dind mode can't be changed. The changes: pinned images, the runners
+# pool, dockerd's MTU, a TopoLVM volume of its own for Docker's data and the
+# workspace, and Docker Compose in the runner. The containers set no memory of their own: they share the pod's,
+# so a job's memory can sit in either the runner or dind.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: autark8s-ci
+  namespace: arc-runners
+spec:
+  interval: 30m
+  chartRef:
+    kind: OCIRepository
+    name: arc-runners
+  values:
+    # Without it, the chart looks the controller up, which fails in helm template.
+    controllerServiceAccount:
+      name: arc-gha-rs-controller
+      namespace: arc-systems
+    template:
+      spec:
+        nodeSelector:
+          autark8s.org/pool: runners
+        tolerations:
+          - key: autark8s.org/pool
+            operator: Equal
+            value: runners
+            effect: NoSchedule
+        initContainers:
+          # The volume's folders, with the workspace owned by the runner's user,
+          # and the Compose plugin for the runner, whose image has none.
+          - name: init-runner-data
+            image: docker:29.10.1-dind@sha256:5d24ae532c4b32bea8fc5714ec34a7db838c9f668d18b6c772b2415196a2cd83
+            command: [sh, -c]
+            args:
+              - >-
+                mkdir -p /runner-data/docker /runner-data/work &&
+                chown 1001:1001 /runner-data/work &&
+                cp /usr/local/libexec/docker/cli-plugins/docker-compose /cli-plugins/
+            volumeMounts:
+              - name: runner-data
+                mountPath: /runner-data
+              - name: cli-plugins
+                mountPath: /cli-plugins
+          - name: init-dind-externals
+            image: ghcr.io/actions/actions-runner:2.338.2
+            command: [cp]
+            args: [-r, /home/runner/externals/., /home/runner/tmpDir/]
+            volumeMounts:
+              - name: dind-externals
+                mountPath: /home/runner/tmpDir
+          # A native sidecar: it starts before the runner and stops after it.
+          - name: dind
+            # The digest pins a rebuild of the tag: nodes keep a cached image under an unchanged tag.
+            image: docker:29.10.1-dind@sha256:5d24ae532c4b32bea8fc5714ec34a7db838c9f668d18b6c772b2415196a2cd83
+            restartPolicy: Always
+            # dockerd takes the pod's MTU, for its default bridge and for every
+            # network a job creates; 1500 would drop packets on the overlay.
+            # A privileged container shares the node's cgroup namespace, so job
+            # containers go under the pod's cgroup, inside its memory limit.
+            # No ${}: Flux's postBuild substitution would replace it.
+            command: [sh, -c]
+            args:
+              - >-
+                read -r mtu < /sys/class/net/eth0/mtu &&
+                pod_cgroup=$(sed -n 's#^0::\(.*\)/[^/]*$#\1#p' /proc/self/cgroup) &&
+                exec dockerd-entrypoint.sh dockerd
+                --host=unix:///var/run/docker.sock
+                --group="$DOCKER_GROUP_GID"
+                --mtu="$mtu"
+                --default-network-opt="bridge=com.docker.network.driver.mtu=$mtu"
+                --cgroup-parent="$pod_cgroup/docker"
+            env:
+              - name: DOCKER_GROUP_GID
+                value: "123"
+            securityContext:
+              privileged: true
+            startupProbe:
+              exec:
+                command: [docker, info]
+              initialDelaySeconds: 0
+              failureThreshold: 24
+              periodSeconds: 5
+            volumeMounts:
+              - name: runner-data
+                mountPath: /var/lib/docker
+                subPath: docker
+              - name: runner-data
+                mountPath: /home/runner/_work
+                subPath: work
+              - name: dind-sock
+                mountPath: /var/run
+              - name: dind-externals
+                mountPath: /home/runner/externals
+        containers:
+          - name: runner
+            image: ghcr.io/actions/actions-runner:2.338.2
+            command: [/home/runner/run.sh]
+            env:
+              - name: DOCKER_HOST
+                value: unix:///var/run/docker.sock
+              - name: RUNNER_WAIT_FOR_DOCKER_IN_SECONDS
+                value: "120"
+            volumeMounts:
+              - name: runner-data
+                mountPath: /home/runner/_work
+                subPath: work
+              - name: dind-sock
+                mountPath: /var/run
+              # Beside the image's buildx plugin.
+              - name: cli-plugins
+                mountPath: /usr/local/lib/docker/cli-plugins/docker-compose
+                subPath: docker-compose
+        volumes:
+          # Created with the pod and deleted with it: a job fills only its own.
+          - name: runner-data
+            ephemeral:
+              volumeClaimTemplate:
+                spec:
+                  accessModes: [ReadWriteOnce]
+                  resources:
+                    requests:
+                      storage: 30Gi
+          - name: dind-sock
+            emptyDir: {}
+          - name: dind-externals
+            emptyDir: {}
+          - name: cli-plugins
+            emptyDir: {}

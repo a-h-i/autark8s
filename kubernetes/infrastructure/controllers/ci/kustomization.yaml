@@ -6,6 +6,7 @@ resources:
   - ../base/gateway-api-crds
   - ../base/cert-manager
   - ../base/prometheus-operator-crds
+  - ../base/actions-runner-controller
   - ../base/kubelet-csr-approver
   - ../base/kube-state-metrics
   - ../base/metrics-server
@@ -15,6 +16,8 @@ resources:
   - alloy
 components:
   - ../base/alloy/signals/metrics
+  # After signals/metrics, or its empty metrics-drop.alloy wins silently.
+  - alloy-metrics-drop
   - ../base/alloy/signals/logs
   - ../base/alloy/signals/audit
   - ../base/alloy/write/remote

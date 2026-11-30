@@ -1349,6 +1349,12 @@ alert_overlay() {
   [[ "$output" == *"PrometheusRule monitoring/r: promtool check rules failed"* ]]
 }
 
+@test "alert-rules leaves the expressions of a rule labelled for Loki's ruler to Loki" {
+  alert_overlay '            severity: critical\n' '            summary: s\n            description: d\n'
+  yq -i '.metadata.labels."autark8s.org/ruler" = "loki" | .spec.groups[0].rules[0].expr = "count_over_time({job=\"x\"} |= `y` [5m])"' "$fx/kubernetes/infrastructure/configs/ci/rule.yaml"
+  run "$repo/scripts/check" --root "$fx" --only alert-rules
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+}
 
 # alertmanager_overlay <route receiver>: an overlay kubernetes/apps/ci with an
 # Alertmanager config ConfigMap holding one tenant's file, whose route sends to

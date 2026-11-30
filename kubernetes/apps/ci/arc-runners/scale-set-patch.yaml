@@ -1,0 +1,8 @@
+# Both runner sizes: the whole organisation, in its default runner group.
+# The organisation's URL is GITHUB_CONFIG_URL in kubernetes/clusters/base/ci-vars.yaml.
+- op: add
+  path: /spec/values/githubConfigUrl
+  value: ${GITHUB_CONFIG_URL}
+- op: add
+  path: /spec/values/githubConfigSecret
+  value: arc-github-app

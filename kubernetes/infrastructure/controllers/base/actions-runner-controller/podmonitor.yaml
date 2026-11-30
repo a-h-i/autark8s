@@ -1,0 +1,17 @@
+# The controller's and the listeners' metrics; both name their port `metrics`.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: arc
+  namespace: arc-systems
+spec:
+  selector:
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: In
+        values:
+          - controller-manager
+          - runner-scale-set-listener
+  podMetricsEndpoints:
+    - port: metrics
+      interval: 60s

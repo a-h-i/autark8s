@@ -6,7 +6,8 @@
 # Every alert an overlay builds has a severity of critical, warning or none, a
 # summary and a description, and a runbook_url, when it has one, that names a
 # file of this repo: the repo's URL is the FluxInstance's sync URL. Every
-# PrometheusRule also passes `promtool check rules`.
+# PrometheusRule also passes `promtool check rules`, except one labelled
+# autark8s.org/ruler: loki, whose expressions are LogQL.
 check_alert_rules() {
   local d built rule alert severity summary description url path repo_url bad=0
   local instance=kubernetes/clusters/base/flux-system/flux-instance.yaml sync ref name tmp out
@@ -49,7 +50,7 @@ check_alert_rules() {
         + strenv(T) + ((.annotations.summary // "") | length | tostring)
         + strenv(T) + ((.annotations.description // "") | length | tostring)
         + strenv(T) + (.annotations.runbook_url // "-")' <<<"$built")
-    for name in $(yq -N 'select(.kind == "PrometheusRule") | (.metadata.namespace // "") + "/" + .metadata.name' <<<"$built"); do
+    for name in $(yq -N 'select(.kind == "PrometheusRule" and .metadata.labels["autark8s.org/ruler"] != "loki") | (.metadata.namespace // "") + "/" + .metadata.name' <<<"$built"); do
       NAME=$name yq -N 'select(.kind == "PrometheusRule" and (.metadata.namespace // "") + "/" + .metadata.name == strenv(NAME)) | .spec' <<<"$built" >"$tmp/rules.yaml"
       if ! out=$(promtool check rules "$tmp/rules.yaml" 2>&1); then
         echo "$d: PrometheusRule $name: promtool check rules failed"

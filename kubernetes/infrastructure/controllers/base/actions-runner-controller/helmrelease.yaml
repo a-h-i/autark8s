@@ -1,0 +1,26 @@
+# Actions Runner Controller: runs the runner scale sets in arc-runners.
+# The chart's CRDs install and update with the release. When a new version
+# changes them, follow ARC's upgrade procedure (uninstall the scale sets and
+# the controller, delete the actions.github.com CRDs, then install again):
+# https://docs.github.com/en/actions/how-tos/manage-runners/use-actions-runner-controller/deploy-runner-scale-sets#upgrading-arc
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: arc
+  namespace: arc-systems
+spec:
+  interval: 30m
+  releaseName: arc
+  chartRef:
+    kind: OCIRepository
+    name: arc
+  install:
+    crds: CreateReplace
+  upgrade:
+    crds: CreateReplace
+  values:
+    # The controller's and the listeners' Prometheus metrics, scraped through podmonitor.yaml.
+    metrics:
+      controllerManagerAddr: ":8080"
+      listenerAddr: ":8080"
+      listenerEndpoint: /metrics

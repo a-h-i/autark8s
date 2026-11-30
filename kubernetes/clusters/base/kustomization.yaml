@@ -9,6 +9,7 @@ resources:
   - object-storage-vars.yaml
   - oidc-vars.yaml
   - alerting-vars.yaml
+  - ci-vars.yaml
   - flux-system/flux-instance.yaml
   - flux-system/flux-operator.yaml
 components:

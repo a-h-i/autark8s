@@ -104,6 +104,7 @@ kubernetes/
 │   │   ├── object-storage-vars.yaml    ConfigMap: the S3 store's endpoint, region and the buckets of Mimir, Loki and Tempo
 │   │   ├── oidc-vars.yaml              ConfigMap: the provider Grafana and Radar sign people in with
 │   │   ├── alerting-vars.yaml          ConfigMap: the host of the dead man's switch
+│   │   ├── ci-vars.yaml                ConfigMap: the GitHub organisation the CI runners serve
 │   │   ├── flux-system/
 │   │   │   ├── flux-instance.yaml      FluxInstance: Flux version, controllers, sync
 │   │   │   └── flux-operator.yaml      ResourceSet that keeps the operator itself up to date
@@ -152,6 +153,7 @@ kubernetes/
     └── <cluster>/
         ├── kustomization.yaml          the apps this cluster runs
         └── <app>/                      this cluster's hostname, sizes and secrets for the app
+                                        (ci: zot, buildkit and arc-runners, sized for its two nodes)
 ```
 
 ### 3.1 The layers
@@ -209,7 +211,7 @@ A cluster that serves HTTPS runs Envoy Gateway (`controllers/base/envoy-gateway`
 - **The address:** `configs/base/lb-ipam` renders one `CiliumLoadBalancerIPPool` for each address block of the cluster's vSwitch (the `lb-pools` ResourceSet reads the inputs in `kubernetes/clusters/<cluster>/lb-pools.yaml`), and a `CiliumL2AnnouncementPolicy` makes the worker nodes answer ARP for them. A pool serves the Services labelled `autark8s.org/public-address`, which the `EnvoyProxy` puts on the proxies' Service. The `lb-pools` check follows that chain, from the topology to the rendered pools and the Service's label.
 - **The Gateway:** `configs/base/gateway` holds the GatewayClass, the `EnvoyProxy`, the Gateway `public` with a plain-HTTP listener that redirects to HTTPS, and the policies that open the proxies to the world on their listener ports and to the controller and labelled backends. It has no hostnames or certificate of its own: an app brings its HTTPS listeners as a `ListenerSet` in its namespace, with its certificate and routes.
 - **The records and the certificate:** external-dns writes the records of the Gateway's HTTPRoutes into the Route 53 zone, below `<cluster>.<DNS_DOMAIN>`, and cert-manager's ClusterIssuer `letsencrypt-dns01` proves the names through DNS-01 in the same zone. Each controller has an IAM user's keys in a Secret and may reach only the Route 53 API (and, for cert-manager, Let's Encrypt and the zone's name servers on port 53).
-- **One place for the settings:** the domain, the zone's ID, the region and the ACME email are in `kubernetes/clusters/base/dns-vars.yaml`, which Flux substitutes into the two infrastructure layers as it does `cluster-vars`. The object store (`object-storage-vars.yaml`), the sign-in (`oidc-vars.yaml`) and the dead man's switch (`alerting-vars.yaml`) are settings the same way: `scripts/cluster-bootstrap`, the `kustomize` check and the `substitution` check read every `kubernetes/clusters/base/*-vars.yaml`. Kustomize `replacements` could not do it here: the issuer is in `infra-configs` and external-dns and Alloy are in `infra-controllers`, two builds that cannot see each other's files. `cluster-vars` is generated from the topology, which holds no DNS domain. The `kustomize` check substitutes the ConfigMaps before it validates, because a field such as a FQDN rule's `matchName` has a pattern a `${...}` does not match.
+- **One place for the settings:** the domain, the zone's ID, the region and the ACME email are in `kubernetes/clusters/base/dns-vars.yaml`, which Flux substitutes into the two infrastructure layers as it does `cluster-vars`. The object store (`object-storage-vars.yaml`), the sign-in (`oidc-vars.yaml`) the dead man's switch (`alerting-vars.yaml`) and the GitHub organisation of the CI runners (`ci-vars.yaml`) are settings the same way: `scripts/cluster-bootstrap`, the `kustomize` check and the `substitution` check read every `kubernetes/clusters/base/*-vars.yaml`. Kustomize `replacements` could not do it here: the issuer is in `infra-configs` and external-dns and Alloy are in `infra-controllers`, two builds that cannot see each other's files. `cluster-vars` is generated from the topology, which holds no DNS domain. The `kustomize` check substitutes the ConfigMaps before it validates, because a field such as a FQDN rule's `matchName` has a pattern a `${...}` does not match.
 
 ## 4. Base and cluster overlays
 

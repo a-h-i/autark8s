@@ -44,10 +44,10 @@ That makes them safe to leave by accident, and useless to keep: you can't decryp
 4. **The example secrets:** the encrypted files in the repo are encrypted to the example key, so nobody can read them, and Ansible stops at the first one. Delete them:
 
    ```
-   git rm -q ansible/inventory/host_vars/*.sops.yaml ansible/inventory/group_vars/hosts.sops.yaml accounts/hetzner-robot.sops.yaml tofu/clusters/*/dns.sops.yaml kubernetes/infrastructure/controllers/ci/alloy/alloy-ingest.sops.yaml kubernetes/infrastructure/controllers/observability/external-dns-aws.sops.yaml kubernetes/infrastructure/configs/observability/cert-manager-route53.sops.yaml kubernetes/apps/observability/lgtm/*.sops.yaml kubernetes/apps/observability/radar/radar-oidc.sops.yaml
+   git rm -q ansible/inventory/host_vars/*.sops.yaml ansible/inventory/group_vars/hosts.sops.yaml accounts/hetzner-robot.sops.yaml tofu/clusters/*/dns.sops.yaml kubernetes/infrastructure/controllers/ci/alloy/alloy-ingest.sops.yaml kubernetes/infrastructure/controllers/observability/external-dns-aws.sops.yaml kubernetes/infrastructure/configs/observability/cert-manager-route53.sops.yaml kubernetes/apps/observability/lgtm/*.sops.yaml kubernetes/apps/observability/radar/radar-oidc.sops.yaml kubernetes/apps/ci/arc-runners/arc-github-app.sops.yaml kubernetes/apps/ci/zot/zot-sync-credentials.sops.yaml
    ```
 
-   Section 7 and section 9 say how to make a real one of each: `alloy-ingest` and the hosts' password (section 7), the ingest's password file `ingest-htpasswd`, `observability-s3`, `grafana-oidc`, `radar-oidc`, `alertmanager-slack` and `alertmanager-dead-mans-switch` (section 9).
+   Section 7 and section 9 say how to make a real one of each: `alloy-ingest` and the hosts' password (section 7), the ingest's password file `ingest-htpasswd`, `observability-s3`, `grafana-oidc`, `radar-oidc`, `alertmanager-slack` and `alertmanager-dead-mans-switch` (section 9), and the CI runners' `arc-github-app` and `zot-sync-credentials` (section 10).
 
 5. **Each server's disk passphrase:** `scripts/host-luks-init` gives every server in `topology/hosts/` that has none a random `luks_passphrase`, in `ansible/inventory/host_vars/<server>.sops.yaml`. It never replaces one, so run it again whenever you add a server.
 
@@ -386,10 +386,33 @@ read -rs ci_pw; read -rs hosts_pw   # paste the two passwords
 
 **The dashboards.** `dashboards/` holds the dashboards; [connect-grafana-to-the-dashboards.md](runbooks/connect-grafana-to-the-dashboards.md) connects Grafana to your repository with a GitHub App.
 
-## 10. Find a server
+## 10. Set up the CI runners
+
+The `ci` cluster runs GitHub Actions runners with Actions Runner Controller (ARC) in `arc-runners`, a pull-through registry cache (Zot, in `zot`, for Docker Hub and ghcr.io) and a shared BuildKit cache (`buildkit`). Two scale sets take jobs: `runs-on: autark8s-ci-lite` and `runs-on: autark8s-ci-heavy`. They are sized for the example nodes `ci-services` (16 GiB, a 200 GiB data disk) and `ci-runners` (48 GiB, 16 vCPUs, a 300 GiB scratch disk); change the sizes in `kubernetes/apps/ci/` when your nodes differ.
+
+**The organisation.** Set `GITHUB_CONFIG_URL` in `kubernetes/clusters/base/ci-vars.yaml` to your organisation (`https://github.com/<org>`), or to one repository (`https://github.com/<org>/<repo>`). Both scale sets read it.
+
+**The GitHub App.** ARC registers runners as a GitHub App. Following ARC's documentation ("Authenticating to the GitHub API", not checked against the version pinned here, so confirm the permissions there):
+
+1. In the organisation's settings, Developer settings, GitHub Apps, create an App with these permissions. Repository: Actions read-only, Administration read and write, Metadata read-only. Organization: Self-hosted runners read and write. No webhook is needed.
+2. Generate a private key (a `.pem` file) and install the App on the organisation, for all the repositories that use the runners. The App ID is on the App's page; the installation ID is the number at the end of the installation's URL.
+3. Write the Secret `arc-github-app` in `arc-runners`, with the private key read from the file:
+
+```
+read -r app_id; read -r installation_id   # paste the two IDs
+{ printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: arc-github-app\n  namespace: arc-runners\nstringData:\n  github_app_id: "%s"\n  github_app_installation_id: "%s"\n  github_app_private_key: |\n' "$app_id" "$installation_id"
+  sed 's/^/    /' <path to the .pem file>; } |
+  sops encrypt --filename-override kubernetes/apps/ci/arc-runners/arc-github-app.sops.yaml /dev/stdin > kubernetes/apps/ci/arc-runners/arc-github-app.sops.yaml
+```
+
+**The Docker Hub credential.** Zot signs in to Docker Hub with an access token, so anonymous pull limits do not stop the runners. Create a read-only access token in Docker Hub and write the Secret `zot-sync-credentials` in `zot`, whose key `credentials.json` holds `{"index.docker.io": {"username": "<user>", "password": "<token>"}}`, the same way as above, with the path `kubernetes/apps/ci/zot/zot-sync-credentials.sops.yaml`. ghcr.io needs no credential.
+
+A workflow then names a size in `runs-on`. [ci-jobs-slow-or-queued.md](troubleshooting/ci-jobs-slow-or-queued.md) says what to check when jobs wait.
+
+## 11. Find a server
 
 If you rent servers at Hetzner, [`scripts/hetzner-auction-watch`](hetzner-auction-watch.md) alerts when the Server Auction lists one that is good value by your own measure.
 
-## 11. Operating it
+## 12. Operating it
 
 Once the first cluster runs, the rest of the work is in three folders: [runbooks](runbooks/README.md) for a goal such as a new person's machine or one more cluster, [procedures](procedures/README.md) for the steps they share, and [troubleshooting](troubleshooting/README.md) for when something isn't as it should be. [runbook-writing-guide.md](runbook-writing-guide.md) says how they are written.

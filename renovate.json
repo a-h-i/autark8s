@@ -166,6 +166,14 @@
       "groupName": "cilium"
     },
     {
+      "description": "The ARC controller and the runner scale set charts must be the same version: one pull request",
+      "matchDepNames": [
+        "ghcr.io/actions/actions-runner-controller-charts/gha-runner-scale-set-controller",
+        "ghcr.io/actions/actions-runner-controller-charts/gha-runner-scale-set"
+      ],
+      "groupName": "actions-runner-controller"
+    },
+    {
       "description": "A Gateway API update means vendoring its standard-install.yaml again by hand: it is listed on the dashboard and gets no pull request",
       "matchDepNames": [
         "kubernetes-sigs/gateway-api"

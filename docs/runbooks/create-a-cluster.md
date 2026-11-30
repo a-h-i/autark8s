@@ -79,6 +79,8 @@ kubectl -n kube-system rollout status ds/cilium
 kubectl -n kube-system rollout status deploy/cilium-operator
 ```
 
+For `ci`, also `kubectl get autoscalingrunnersets -A`: `autark8s-ci-lite` and `autark8s-ci-heavy`, `Running`.
+
 Expected:
 - Every node `Ready`.
 - Every Kustomization and HelmRelease `True`, the Kustomizations at `main`'s latest commit.

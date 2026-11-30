@@ -33,3 +33,5 @@ spec:
         name: oidc-vars
       - kind: ConfigMap
         name: alerting-vars
+      - kind: ConfigMap
+        name: ci-vars

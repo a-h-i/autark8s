@@ -1,0 +1,66 @@
+# One buildkitd with its cache on one volume. A cluster sets the claim's size
+# and buildkitd's memory, and generates the `buildkitd` ConfigMap
+# (buildkitd.toml) in its overlay.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: buildkitd
+  namespace: buildkit
+spec:
+  serviceName: buildkitd
+  replicas: 1
+  selector:
+    matchLabels:
+      app: buildkitd
+  template:
+    metadata:
+      labels:
+        app: buildkitd
+    spec:
+      containers:
+        - name: buildkitd
+          image: moby/buildkit:v0.35.1
+          args:
+            - --addr
+            - unix:///run/buildkit/buildkitd.sock
+            - --addr
+            - tcp://0.0.0.0:1234
+          securityContext:
+            privileged: true
+          ports:
+            - name: buildkitd
+              containerPort: 1234
+          # TCP, not `buildctl debug workers`: under heavy I/O that call can take
+          # longer than a probe allows, and a restart kills every running build.
+          # Liveness gives up after 5 minutes without an answer.
+          readinessProbe:
+            tcpSocket:
+              port: buildkitd
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: buildkitd
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 10
+          volumeMounts:
+            - name: config
+              mountPath: /etc/buildkit
+              readOnly: true
+            - name: cache
+              mountPath: /var/lib/buildkit
+      volumes:
+        - name: config
+          configMap:
+            name: buildkitd
+  volumeClaimTemplates:
+    - metadata:
+        name: cache
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 10Gi

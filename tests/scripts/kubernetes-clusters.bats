@@ -53,7 +53,7 @@ expect_paths() {
 @test "a cluster builds the Flux Operator, the FluxInstance, the three layers and the settings ConfigMaps" {
   run bash -c 'kustomize build "$1" | yq -N "select(.kind != \"ResourceSetInputProvider\") | .kind + \" \" + .metadata.name" | sort' _ "$clusters/ci"
   [ "$status" -eq 0 ]
-  [ "$output" = "$(printf '%s\n' 'ConfigMap alerting-vars' 'ConfigMap cluster-vars' 'ConfigMap dns-vars' 'ConfigMap object-storage-vars' 'ConfigMap oidc-vars' 'FluxInstance flux' 'Kustomization apps' 'Kustomization infra-configs' 'Kustomization infra-controllers' 'ResourceSet flux-operator')" ]
+  [ "$output" = "$(printf '%s\n' 'ConfigMap alerting-vars' 'ConfigMap ci-vars' 'ConfigMap cluster-vars' 'ConfigMap dns-vars' 'ConfigMap object-storage-vars' 'ConfigMap oidc-vars' 'FluxInstance flux' 'Kustomization apps' 'Kustomization infra-configs' 'Kustomization infra-controllers' 'ResourceSet flux-operator')" ]
 }
 
 @test "every cluster folder has the same kustomization.yaml" {
