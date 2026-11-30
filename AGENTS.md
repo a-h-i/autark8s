@@ -27,20 +27,25 @@ Everything a server or a cluster runs is described here:
 - **Never remove a `prevent_destroy`** to get an apply through. Never force-push `main`.
 - **Commit and push only when asked.**
 
-## Read before you change
+## Where to look
 
-Read only the page for what you are about to touch.
+Follow the document for the task. It is scoped to the task and holds the rules that apply to it.
 
-| You are about to | Read first |
+| You are about to | Follow |
 |---|---|
-| Add, move or rename a file | [design/layout.md](design/layout.md) |
-| Touch a secret, a `*.sops.yaml`, `.sops.yaml` or an age key | [design/secrets.md](design/secrets.md) |
-| Add, change or select on a label | [design/labelling-convention.md](design/labelling-convention.md) |
-| Do a task that has a runbook: a new cluster, one more server, a new observability tenant | [docs/runbooks/](docs/runbooks/README.md), and follow it step by step |
+| Do a task that has a runbook: a new cluster, one more server, a new observability tenant | [docs/runbooks/](docs/runbooks/README.md), step by step |
+| Do one step several runbooks share: install a server, upgrade Talos, add an admin | [docs/procedures/](docs/procedures/README.md) |
 | Find out what is wrong | [docs/troubleshooting/](docs/troubleshooting/README.md) |
 | Write a runbook, a procedure or a troubleshooting page | [docs/runbook-writing-guide.md](docs/runbook-writing-guide.md) |
 | Write a dashboard | [docs/dashboard-writing-guide.md](docs/dashboard-writing-guide.md) |
 | Add or change a check | `scripts/check` (its header), and a neighbour in `scripts/check.d/` with its tests in `tests/scripts/check.bats` |
+
+Two pages apply to almost any change:
+
+- **Where a file goes:** [design/layout.md](design/layout.md).
+- **Labels:** a new `autark8s.org/` key gets its row in [design/labelling-convention.md](design/labelling-convention.md) in the same change.
+
+[design/README.md](design/README.md) is the reference for how a part works and why. You don't need it to follow a runbook. Read the page it lists when no document covers the task, or when the change is to the design itself.
 
 A script's header says what it does and how to call it. Read the header, not the whole script.
 

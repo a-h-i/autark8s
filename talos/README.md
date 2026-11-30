@@ -21,22 +21,7 @@ With `issuer_url` empty, as shipped, the API servers trust no OIDC tokens. Fill 
 
 The `oidc-schema` check in `scripts/check` holds the file to `schemas/oidc.schema.json`: no unknown key, so a typo fails; claim names of letters, digits and underscores; no single quote or backslash in a value.
 
-A provider that names people by email needs the verified flag too, or the API server refuses the config:
-
-```yaml
-username_claim: email
-required_claims:
-  email_verified: true
-```
-
-For example, Microsoft Entra ID, with a token's app roles as groups and only your own directory's users let in:
-
-```yaml
-issuer_url: https://login.microsoftonline.com/00000000-0000-0000-0000-000000000000/v2.0
-client_id: 11111111-1111-1111-1111-111111111111
-required_claims:
-  tid: 00000000-0000-0000-0000-000000000000
-```
+[design/sign-in-and-roles.md](../design/sign-in-and-roles.md) says how sign-in is designed, and has examples of the file for two kinds of provider.
 
 ## `<cluster>/patches/`: the cluster's own patches
 
@@ -72,7 +57,7 @@ Labels and taints that a whole node pool shares belong in `topology/clusters/<cl
 | `secrets.sops.yaml` | The Talos secrets bundle, encrypted to the admins. `scripts/talos-secrets-init <cluster>` writes it, for the Talos version in `topology/clusters/<cluster>.yaml`. |
 | `kubernetes-ca.crt` | The Kubernetes CA's certificate, public. `scripts/talos-secrets-init` writes it, and `scripts/kubernetes-ca <cluster>` writes it again from the bundle, after a CA rotation. |
 
-Both scripts refuse to replace a file that exists. [design/secrets.md](../design/secrets.md) has the rest.
+Both scripts refuse to replace a file that exists. [design/secrets.md](../design/secrets.md) says who can decrypt them.
 
 ## Reaching a cluster
 

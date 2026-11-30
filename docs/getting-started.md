@@ -24,9 +24,15 @@ Before the first Ansible run on a machine, `mise run ansible-deps` installs the 
 
 ## 2. Replace the example keys
 
-The repo ships with example keys so that its checks and examples work. They are nothing-up-my-sleeve values: each public key is the hash of a published phrase, so no private key was ever made for it and nobody can use it. `scripts/example-keys` prints them, and [design/secrets.md](../design/secrets.md) explains how they are derived.
+The repo ships with example keys so that its checks and examples work. They are nothing-up-my-sleeve values: nobody holds their private halves, and anyone can check that.
 
-That makes them safe to leave by accident, and useless to keep: you can't decrypt a secret encrypted to them, and you can't log in with the SSH key. Replace both before you encrypt anything or set up a server.
+- **How they are made:** each public key is the SHA-256 hash of a published phrase and a label. No key pair was generated, so there is no private half to leak.
+  - An age public key is any 32 bytes, so the recipient is the hash itself.
+  - An Ed25519 SSH public key is a point on the curve, which about half of all 32-byte values are. A counter is appended to the label, and the first hash that is a point is the key.
+- **How to check:** `scripts/example-keys` holds the phrase and prints the keys: the example admin's age recipient and SSH key, and one age recipient per cluster name. They are the keys in `.sops.yaml` and `ansible/files/admins.pub`.
+- **The example secrets:** the encrypted files the repo ships with are encrypted to these keys, with random or placeholder values. They show where each secret lives and what it is called, and nothing can read them.
+
+That makes them safe to leave by accident, and useless to keep: you can't decrypt a secret encrypted to them, and you can't log in with the SSH key. A copy of the repo that still has them is locked out, not exposed. Replace both before you encrypt anything or set up a server.
 
 1. **Your age key,** which decrypts the repo's secrets:
 

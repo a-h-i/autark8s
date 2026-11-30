@@ -1,0 +1,34 @@
+# Design
+
+How the platform in this repo is designed, and why. This is reference: to do a task, follow its [runbook](../docs/runbooks/README.md). Come here to learn how a part works, or to change the design itself.
+
+The networking pages are split by layer, lowest first. Each builds on the one before it.
+
+## Three kinds of statement
+
+Every page sorts what it says into three kinds, so you know what you may change:
+
+- **A rule** is enforced: by a check in `scripts/check`, or by the platform itself, such as a network policy that drops what breaks it. The page names what enforces it. Break one and something fails.
+- **A choice** is ours, with its reason: Talos, Cilium, default deny. You can replace one, but the rest of the repo assumes it.
+- **A sample** is expected to change in your copy: the DNS provider, the identity provider, the object store, the example servers and clusters. The page says where it is set.
+
+## The pages
+
+| Page | What it covers |
+|---|---|
+| [layout.md](layout.md) | Where each thing lives: the topology, the Flux layers, bases and cluster overlays |
+| [bootstrap.md](bootstrap.md) | What a new cluster needs before Flux can run, in which order, and how Flux takes it over |
+| [secrets.md](secrets.md) | Who can decrypt what, where a secret lives, and how to add one |
+| [networking/cni.md](networking/cni.md) | The cluster network: addresses, routing, encryption between nodes, public addresses, Hubble |
+| [networking/firewalls.md](networking/firewalls.md) | What guards the servers and the nodes themselves, and clusters that share a vSwitch |
+| [networking/network-policies.md](networking/network-policies.md) | What may talk to what: default deny, where an allow lives, what pods may reach outside |
+| [ingress.md](ingress.md) | How outside traffic reaches an app: the Gateway, listeners, certificates and names |
+| [sign-in-and-roles.md](sign-in-and-roles.md) | How people sign in to the clusters, Grafana and Radar, and what each role may do |
+| [labelling-convention.md](labelling-convention.md) | The labels the repo sets, and what selects on each |
+
+## Words
+
+- **Host:** a dedicated server (`topology/hosts/`). Ansible sets it up, and it runs the VMs.
+- **Node:** a Talos VM on a host, and the Kubernetes node it is. A pod with `hostNetwork` runs in its node's network namespace, not the host's.
+- **Base and overlay:** what every cluster shares is in a `base/` folder; a cluster's own folder lists what it takes from base and patches it.
+- **Layer:** one of the three Flux applies in order: `infrastructure/controllers`, `infrastructure/configs`, then `apps`.

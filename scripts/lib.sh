@@ -28,16 +28,16 @@ repo_root() {
 # runtime_dir <cluster>: create $XDG_RUNTIME_DIR/autark8s/<cluster> with mode 0700
 # and print it. Decrypted credentials live only here, so it refuses anything
 # that isn't in memory: tmpfs on Linux, a RAM disk on macOS, which
-# has no tmpfs (scripts/ramdisk; design/secrets.md §8).
+# has no tmpfs (scripts/ramdisk; design/secrets.md).
 runtime_dir() {
   local cluster=${1:?runtime_dir: cluster name required}
   [[ -n ${XDG_RUNTIME_DIR:-} ]] || die "XDG_RUNTIME_DIR is not set"
   if [[ $(uname -s 2>/dev/null) == Darwin ]]; then
     on_ram_disk "$XDG_RUNTIME_DIR" ||
-      die "XDG_RUNTIME_DIR ($XDG_RUNTIME_DIR) is not on a RAM disk: make one with scripts/ramdisk, and set XDG_RUNTIME_DIR to the folder it prints (design/secrets.md §8)"
+      die "XDG_RUNTIME_DIR ($XDG_RUNTIME_DIR) is not on a RAM disk: make one with scripts/ramdisk, and set XDG_RUNTIME_DIR to the folder it prints (design/secrets.md)"
   else
     command -v findmnt >/dev/null 2>&1 ||
-      die "cannot tell whether XDG_RUNTIME_DIR ($XDG_RUNTIME_DIR) is on tmpfs: no findmnt (util-linux). Decrypted credentials live only in memory (design/secrets.md §8)"
+      die "cannot tell whether XDG_RUNTIME_DIR ($XDG_RUNTIME_DIR) is on tmpfs: no findmnt (util-linux). Decrypted credentials live only in memory (design/secrets.md)"
     local fstype
     fstype=$(findmnt -no FSTYPE --target "$XDG_RUNTIME_DIR" 2>/dev/null) || true
     [[ $fstype == tmpfs ]] || die "XDG_RUNTIME_DIR ($XDG_RUNTIME_DIR) is not on tmpfs"

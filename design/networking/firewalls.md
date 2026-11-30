@@ -1,0 +1,53 @@
+# The firewalls
+
+What guards the servers and the nodes themselves, below Cilium's policies: the host's firewall, Talos's firewall, and what does and doesn't separate clusters on a shared vSwitch. Pods and Services are guarded one layer up, in [network-policies.md](network-policies.md).
+
+## 1. The rules
+
+| Rule | Enforced by |
+|---|---|
+| A server answers only SSH and ICMP | The host's nftables rules, from the Ansible role `nftables` |
+| Traffic between clusters never passes through a server | The same rules: forwarding is dropped unless it is a node's way out, or an API port on its way in |
+| A node's own ports answer only the node network | Talos's firewall, with ingress blocked by default, from `tofu/modules/talos-config/patches/` |
+
+The rendered rules have script tests; nothing offline proves them on a running server.
+
+## 2. Choices
+
+- **Each server's own firewall, not the provider's.** Hetzner's Robot firewall is stateless, allows ten rules per direction, and has no mature way to manage it from a repo. The host's nftables rules are a template in this repo, tested, and the same on any provider.
+- **The host filters no ports for workloads.** A Service is reachable from outside only when it asks for a public address, and that address answers only on the Service's ports. Opening and closing host ports per app would add a second list to keep in step, and no boundary.
+- **The APIs are open to the internet, with no address allow-list.** Admins come and go, and work from changing addresses, so certificates and sign-in are the control, not where a request comes from.
+- **Talos's firewall stays beside Cilium,** for the nodes' own ports. It works from the moment a node boots, before the bootstrap installs Cilium, and on a node whose Cilium agent never starts.
+  - The cost: two firewalls to manage. Talos's rules are few, though, and rarely need to change for a cluster.
+- **Cilium's own host firewall stays off.**
+  - It exists only while Cilium runs, and Talos's already guards those ports.
+  - Cilium documents that its host policies don't work on a host's WireGuard interfaces, and every cluster here encrypts node traffic with WireGuard ([cni.md](cni.md#3-encryption-between-nodes)).
+
+## 3. The host
+
+- **Where the rules are set:** the template `ansible/roles/nftables/templates/autark8s.nft.j2`, which the role renders into one nftables table and loads atomically.
+- **In:** SSH and ICMP only. The host has no address in any node network.
+- **Forwarded in:** the Kubernetes and Talos API ports, to the first control plane's way-out address.
+- **Forwarded out:** the nodes' way-out networks, to public destinations only, behind NAT. Private ranges are refused, so a node can't reach another cluster through the host.
+- **`br_netfilter` never loads on a host.** Frames bridged between nodes, on one host or across a vSwitch, therefore skip the host's firewall. That is what lets the host drop everything it forwards by default without cutting a cluster's nodes off from each other.
+
+## 4. Talos
+
+Talos's firewall guards only the nodes' own ports. Cilium handles pod and Service traffic before it.
+
+- **Every node gets the same agent ports,** since the agents run on every node, control planes included: the kubelet, Cilium's health check, Hubble and WireGuard, from the node network.
+- **Control planes** add the Talos API and the API server from anywhere, and etcd and trustd from the node network. **Workers** add the Talos API from the node network.
+- **Two ports also admit the pod range,** because pods call them on a node's address: Hubble's 4244, for Hubble Relay, and OTLP's 4317 and 4318, for the node's Alloy.
+- **Where the rules are set:** as Talos config documents (`NetworkDefaultActionConfig`, and one `NetworkRuleConfig` per rule) in the patches of `tofu/modules/talos-config/patches/`: `common` for every node, `controlplane` and `worker` for each role. They reach a node with its machine config, through `scripts/tofu <cluster> apply`.
+  - A rule every cluster needs is added there.
+  - A rule one cluster needs is a patch in `talos/<cluster>/patches/`, which is merged after the module's ([talos/README.md](../../talos/README.md#clusterpatches-the-clusters-own-patches)).
+- **Cilium's own host firewall is off.** A node's host therefore reaches every pod on that node, whatever the policies say ([network-policies.md](network-policies.md#5-host-network-pods)).
+
+## 5. Clusters that share a vSwitch
+
+Clusters listed in one vSwitch file share a layer-2 network. There:
+
+- **The host doesn't stand between them.** Another cluster's machines reach node and pod addresses directly.
+- **What keeps them apart:** the world deny, since another cluster's machines are `world` even when they claim a pod's address; default deny; and each service's own authentication.
+- **What still gets through:** a machine that claims one of the cluster's node addresses is treated as that node, and any machine on the network can answer ARP for another's addresses.
+- **Only separate vSwitches stop both.** Don't put a cluster that runs untrusted workloads on a vSwitch with one you need to protect.

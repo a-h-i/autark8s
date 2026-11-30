@@ -74,8 +74,6 @@ spec:
       metrics: true
       # Flux owns every release.
       helm: false
-      # Hubble flows aren't filtered by the person's RBAC.
-      traffic: false
       selfUpgrade: false
     # Radar's discovery doesn't recognise Mimir, and Mimir needs a tenant, so
     # without a URL the charts stay empty. A cluster's overlay sets the URL, the

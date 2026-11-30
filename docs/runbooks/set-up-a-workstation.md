@@ -9,8 +9,8 @@ What you set up depends on your role. `scripts/doctor <role>` checks a machine f
 
 | Role | For | Steps |
 |---|---|---|
-| `repo`, the default | Editing the repo, and running `scripts/check` and the tests | 1, 3 and 6, plus podman or Docker: `talos-validate` runs kube-apiserver in a container |
-| `admin` | Also decrypting secrets, and running OpenTofu and the credential scripts against a cluster | All, and `ssh-keygen` (`openssh-client` on Debian and Ubuntu; Fedora and macOS have it). Step 5 is for macOS only: the scripts keep credentials in memory, which needs a RAM disk there |
+| `repo`, the default | Editing the repo, and running `scripts/check` and the tests | 1, 3 and 6, plus podman or Docker: `talos-validate` runs kube-apiserver in a container. Step 7 too, to read a cluster through your identity provider |
+| `admin` | Also decrypting secrets, and running OpenTofu and the credential scripts against a cluster | All, and `ssh-keygen` (`openssh-client` on Debian and Ubuntu; Fedora and macOS have it). Step 5 needs action on macOS only: the scripts keep credentials in memory, which needs a RAM disk there |
 
 The `repo` role works on Linux and on macOS, with Homebrew's bash: the scripts need bash 5 or later, and work with macOS's own tools. The `admin` role works on both too: on macOS, with a RAM disk.
 
@@ -63,22 +63,24 @@ Entering the repo in a shell with `mise activate` installs the git pre-push hook
    ```
 
 2. Send its public key, and your SSH public key, to an admin.
-3. The admin adds them as [design/secrets.md](../../design/secrets.md#9-adding-an-admin) says: the recipient in `.sops.yaml`, the SSH key in `ansible/files/admins.pub`, and `sops updatekeys` on every encrypted file.
+3. The admin adds them as [adding an admin](../procedures/add-an-admin.md) says: the recipient in `.sops.yaml`, the SSH key in `ansible/files/admins.pub`, and `sops updatekeys` on every encrypted file.
 
-## 5. The RAM disk (admin, macOS)
+## 5. A folder in memory (admin)
 
-The scripts keep decrypted files under `$XDG_RUNTIME_DIR`, and refuse unless it is in memory. Linux's `/run/user/<uid>` is tmpfs already. macOS has no tmpfs, so make a RAM disk, without root:
+The scripts keep decrypted files under `$XDG_RUNTIME_DIR/autark8s/<cluster>/`, and refuse unless that folder is in memory.
 
-```
-scripts/ramdisk
-export XDG_RUNTIME_DIR=/Volumes/autark8s-runtime
-```
+- **Linux** needs nothing. `/run/user/<uid>` is a tmpfs of your own, which systemd removes when your last session ends. Nothing reaches the disk as long as swap is in memory or encrypted: Fedora's default zram swap is in memory.
+- **macOS** has no tmpfs, so make a RAM disk, without root:
 
-Put the `export` in your shell's profile. The disk lasts until a reboot: run `scripts/ramdisk` again after each one. Remove it, with everything on it, when you're done:
+  ```
+  scripts/ramdisk
+  export XDG_RUNTIME_DIR=/Volumes/autark8s-runtime
+  ```
 
-```
-diskutil eject /Volumes/autark8s-runtime
-```
+  - Put the `export` in your shell's profile.
+  - The disk lasts until a reboot, not until you log out: run `scripts/ramdisk` again after each reboot.
+  - Remove it, with everything on it, when you're done: `diskutil eject /Volumes/autark8s-runtime`.
+  - Its pages can reach swap, which macOS always encrypts on disk.
 
 ## 6. The check
 
@@ -89,16 +91,24 @@ scripts/doctor admin
 
 On macOS, make the RAM disk (step 5) before `scripts/doctor admin`. Run the one for your role. It prints a header per group, then one `OK` or `FAIL` line per check; every line should say `OK`. It exits 1 if a check failed, and 2 for a role it doesn't know.
 
-## 7. Access to clusters and servers (admin)
+## 7. Access to clusters and servers
 
-- **Clusters:** a sign-in through your identity provider, with the group it assigns you ([talos/README.md](../../talos/README.md#oidcyaml-sign-in-to-the-api-servers) says how the provider is set, and [getting started](../getting-started.md#3-describe-your-servers-and-clusters) which groups get which role).
+- **Clusters, as an admin:** your age key is enough, with no sign-in. The kubeconfig has the admin role and lasts 12 hours:
+
+  ```
+  eval "$(scripts/kubeconfig <cluster>)"
+  ```
+
+- **Clusters, as anyone else:** sign in through your identity provider. It needs no age key, so the `repo` role can use it:
 
   ```
   eval "$(scripts/kubeconfig <cluster> --oidc)"
   ```
 
-  Then any `kubectl` command opens the browser to sign in. Run `kubectl` inside the repo, where mise puts kubelogin (`kubectl oidc-login`) on `PATH`, or install kubelogin yourself to use it elsewhere. Without a provider, `eval "$(scripts/kubeconfig <cluster>)"` gives an admin kubeconfig that lasts 12 hours, from your age key.
-- **Servers:** for the people who run the hardware. Hetzner Robot access, and your SSH public key in `ansible/files/admins.pub`.
+  - Any `kubectl` command then opens the browser to sign in. Run `kubectl` inside the repo, where mise puts kubelogin (`kubectl oidc-login`) on `PATH`, or install kubelogin yourself to use it elsewhere.
+  - Your role is the one your organisation maps your group to. The mapping is in `kubernetes/infrastructure/configs/base/oidc-rbac/`; [design/sign-in-and-roles.md](../../design/sign-in-and-roles.md) says how it works.
+  - It works only once the clusters name a provider. Until then, only admins reach a cluster.
+- **Servers (admin):** for the people who run the hardware. Hetzner Robot access, and your SSH public key in `ansible/files/admins.pub`.
 
 ## Day to day
 

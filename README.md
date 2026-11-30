@@ -34,6 +34,7 @@ Yes. The gain comes from owning the hardware, not from skipping virtualization.
 
 ## Conventions
 
+- **Design:** [design/README.md](design/README.md) lists the design pages, and says what in them is a rule, a choice of ours, or a sample to replace.
 - **Layout:** where each thing lives is in [design/layout.md](design/layout.md).
 - **Secrets:** in the repo, encrypted with SOPS and age; a file's path decides who can decrypt it ([design/secrets.md](design/secrets.md)).
 - **Labels:** Kubernetes' well-known keys first, our own only under `autark8s.org/` ([design/labelling-convention.md](design/labelling-convention.md)).

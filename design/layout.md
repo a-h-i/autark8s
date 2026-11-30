@@ -28,7 +28,7 @@ How this repo is organised so that it can run several clusters on several server
 ├── renovate.json                   where Renovate finds the pinned versions; scripts/outdated runs it
 ├── AGENTS.md                       instructions for coding agents; CLAUDE.md imports it
 ├── dashboards/                     Grafana's dashboards as JSON, one subfolder per Grafana folder, synced by Git Sync
-├── design/                         how the repo is designed: this file, secrets, the labelling convention
+├── design/                         how the repo is designed, one page per area; README.md lists them
 ├── docs/getting-started.md         how to turn a copy of this repo into your own
 ├── docs/runbook-writing-guide.md   what a runbook, a procedure and a troubleshooting page are
 ├── docs/runbooks/                  one per goal: the path to it
@@ -182,18 +182,7 @@ All layers except `flux-system` set `prune: true`, `decryption` with the provide
 
 ### 3.2 Installed before Flux
 
-`scripts/cluster-bootstrap` installs Cilium, because nothing can schedule without a CNI. Flux then adopts it from `infra-controllers`.
-
-The script reads Cilium's chart version and values from the Flux manifests (`controllers/base/cilium/` and `controllers/<cluster>/cilium/`), so the handover changes nothing. It installs the chart with `helm`, waits for the Cilium agents and for every node of the topology to be Ready, and records the DaemonSet's generation.
-
-It then applies the cluster's security policies, before the Flux Operator. Under default deny, no pod reaches DNS or the API server without them, Flux included.
-- **What:** `configs/<cluster>/security`, or `configs/base/security` for a cluster without its own. Never the whole `configs` overlay, whose other objects need CRDs that only `infra-controllers` installs.
-- **How:** rendered with `kustomize build`, with only `cluster-vars` and the settings of `kubernetes/clusters/base/*-vars.yaml` substituted (`flux envsubst --strict`, as `infra-configs`' `postBuild` does), and server-side applied once Cilium's policy CRDs are established.
-- **Under Flux's field manager,** `kustomize-controller`. Flux keeps other managers' fields when it adopts an object, so a field later removed from git would stay under the bootstrap's manager.
-- **Once `infra-configs` exists, the bootstrap leaves the policies alone.** Flux adopts them like the FluxInstance, and a re-run from another checkout would overwrite what Flux applied.
-- **`--force` applies them anyway:** the recovery for a running cluster that has lost DNS or the API server, where Flux can't fetch the fix. Run it from a checkout of what Flux follows.
-
-Last comes Flux (§5). Each phase can be run alone (`--only cni|security|flux`) and re-run: a phase whose objects Flux already manages leaves them alone.
+`scripts/cluster-bootstrap` installs Cilium, the core network policies and Flux, in that order, from the same manifests Flux then manages: `controllers/base/cilium/` and `controllers/<cluster>/cilium/`, `configs/<cluster>/security` or `configs/base/security`, and `kubernetes/clusters/<cluster>`. [bootstrap.md](bootstrap.md) says why, and how Flux takes over.
 
 ### 3.3 Storage
 
@@ -208,11 +197,13 @@ Pods get disks from TopoLVM: one logical volume per claim, in the LVM volume gro
 
 ### 3.4 Ingress, DNS and certificates
 
-A cluster that serves HTTPS runs Envoy Gateway (`controllers/base/envoy-gateway`, with its own CRDs vendored in `crds.yaml` and the Gateway API's standard ones from `gateway-api-crds`), external-dns, and in `infra-configs` the load-balancer pools, the Gateway and a Let's Encrypt issuer. Only `observability` has them.
+A cluster that serves HTTPS runs Envoy Gateway, external-dns and cert-manager's Let's Encrypt issuer. Only `observability` has them. [ingress.md](ingress.md) says how they work together; this is where each part lives:
 
-- **The address:** `configs/base/lb-ipam` renders one `CiliumLoadBalancerIPPool` for each address block of the cluster's vSwitch (the `lb-pools` ResourceSet reads the inputs in `kubernetes/clusters/<cluster>/lb-pools.yaml`), and a `CiliumL2AnnouncementPolicy` makes the worker nodes answer ARP for them. A pool serves the Services labelled `autark8s.org/public-address`, which the `EnvoyProxy` puts on the proxies' Service. The `lb-pools` check follows that chain, from the topology to the rendered pools and the Service's label.
-- **The Gateway:** `configs/base/gateway` holds the GatewayClass, the `EnvoyProxy`, the Gateway `public` with a plain-HTTP listener that redirects to HTTPS, and the policies that open the proxies to the world on their listener ports and to the controller and labelled backends. It has no hostnames or certificate of its own: an app brings its HTTPS listeners as a `ListenerSet` in its namespace, with its certificate and routes.
-- **The records and the certificate:** external-dns writes the records of the Gateway's HTTPRoutes into the Route 53 zone, below `<cluster>.<DNS_DOMAIN>`, and cert-manager's ClusterIssuer `letsencrypt-dns01` proves the names through DNS-01 in the same zone. Each controller has an IAM user's keys in a Secret and may reach only the Route 53 API (and, for cert-manager, Let's Encrypt and the zone's name servers on port 53).
+- **`controllers/base/envoy-gateway`:** Envoy Gateway, with its own CRDs vendored in `crds.yaml`, and the Gateway API's standard ones in `gateway-api-crds`.
+- **`controllers/base/external-dns`:** writes the records of the Gateway's routes.
+- **`configs/base/lb-ipam`:** the address pools and who announces them, rendered from `kubernetes/clusters/<cluster>/lb-pools.yaml`.
+- **`configs/base/gateway`:** the GatewayClass, the `EnvoyProxy`, the Gateway `public` and the proxies' policies.
+- **`configs/base/letsencrypt-dns01`:** the ClusterIssuer.
 - **One place for the settings:** the domain, the zone's ID, the region and the ACME email are in `kubernetes/clusters/base/dns-vars.yaml`, which Flux substitutes into the two infrastructure layers as it does `cluster-vars`. The object store (`object-storage-vars.yaml`), the sign-in (`oidc-vars.yaml`) the dead man's switch (`alerting-vars.yaml`) and the GitHub organisation of the CI runners (`ci-vars.yaml`) are settings the same way: `scripts/cluster-bootstrap`, the `kustomize` check and the `substitution` check read every `kubernetes/clusters/base/*-vars.yaml`. Kustomize `replacements` could not do it here: the issuer is in `infra-configs` and external-dns and Alloy are in `infra-controllers`, two builds that cannot see each other's files. `cluster-vars` is generated from the topology, which holds no DNS domain. The `kustomize` check substitutes the ConfigMaps before it validates, because a field such as a FQDN rule's `matchName` has a pattern a `${...}` does not match.
 
 ## 4. Base and cluster overlays
@@ -294,19 +285,16 @@ Optional parts are opted into rather than deleted from a base. Deleting with pat
 
 ## 5. Installing Flux: the Flux Operator
 
-ResourceSets come from the Flux Operator, so Flux is installed through it instead of `flux bootstrap`.
+ResourceSets come from the Flux Operator, so Flux is installed through it instead of `flux bootstrap`. Everything is in `kubernetes/clusters/base/flux-system/`:
 
-- **The `FluxInstance` declares:**
+- **`flux-instance.yaml`,** the `FluxInstance`, declares:
   - the Flux version;
   - the controllers: source, kustomize, helm and notification;
-  - the sync: this repo, whose URL is in `kubernetes/clusters/base/flux-system/flux-instance.yaml`, path `kubernetes/clusters/<cluster>`, over SSH with a read-only deploy key. The Git host is GitHub: `scripts/deploy-key-init` and `scripts/known_hosts.github` assume it.
-- **Bootstrap,** installed by `scripts/cluster-bootstrap`, after Cilium and the security policies (§3.2):
-  - Install the operator's Helm chart, at the version the cluster folder's ResourceSet names, then apply the cluster's FluxInstance once. Both come from `kustomize build kubernetes/clusters/<cluster>`; the script names no URL or version of its own.
-  - The namespace `flux-system` is created first, with the label `autark8s.org/api-server-access: "true"`: under default deny, that is the operator's only way to the API server until the FluxInstance installs Flux's own network policies.
-  - Also create two secrets that never enter git in plain text: `flux-system`, with the deploy key and GitHub's host keys (`scripts/known_hosts.github`), and `sops-age`, with the cluster's age key. Both are decrypted from `talos/<cluster>/bootstrap.sops.yaml` into the cluster's folder on tmpfs, and applied from there.
-  - From then on Flux manages itself from that folder. The operator upgrades itself through the ResourceSet in `kubernetes/clusters/base/flux-system/flux-operator.yaml`.
-  - Every cluster works this way. The bootstrap applies the FluxInstance as committed, because Flux would undo any change it made.
+  - the sync: this repo, path `kubernetes/clusters/<cluster>`, over SSH with a read-only deploy key.
+- **`flux-operator.yaml`** is the ResourceSet through which the operator upgrades itself.
 - **Upgrades:** by hand, like any other version: Flux's version in the FluxInstance, and the operator's in the ResourceSet's input.
+
+[bootstrap.md](bootstrap.md) says how the first install happens.
 
 ## 6. Secrets by path
 
