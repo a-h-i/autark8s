@@ -69,13 +69,24 @@ The keys the repo ships with are examples, and nothing-up-my-sleeve values: nobo
 | File | Holds | Read by |
 |---|---|---|
 | `talos/<cluster>/bootstrap.sops.yaml` | `cluster_age_key` and `cluster_age_recipient`: the cluster's age key | Kept so the cluster can be rebuilt |
-| `talos/<cluster>/secrets.sops.yaml` | Talos's secrets bundle (`talosctl gen secrets`): the cluster ID and secret, the bootstrap token, the secretbox key that encrypts Secrets in etcd, the trustd token, the CAs for etcd, Kubernetes, the aggregator and the Talos API, and the service-account signing key | `scripts/kubernetes-ca`, which reads only the Kubernetes CA's certificate, `certs.k8s.crt` |
+| `talos/<cluster>/secrets.sops.yaml` | Talos's secrets bundle (`talosctl gen secrets`): the cluster ID and secret, the bootstrap token, the secretbox key that encrypts Secrets in etcd, the trustd token, the CAs for etcd, Kubernetes, the aggregator and the Talos API, and the service-account signing key | The `cluster` module (`tofu/modules/cluster`), through the `sops` provider, which renders the machine configs and bootstraps the cluster from it; `scripts/kubernetes-ca`, which reads only the Kubernetes CA's certificate, `certs.k8s.crt` |
 | `talos/<cluster>/kubernetes-ca.crt` | The Kubernetes CA's certificate. Public, so it isn't encrypted | Anyone who needs to trust the cluster's API server |
+| `tofu/clusters/<cluster>/state.sops.yaml` | `passphrase`: random, encrypts the cluster's OpenTofu state and plans. **A lost passphrase loses the state** | `scripts/tofu`, for every run |
+| `tofu/clusters/<cluster>/backend.sops.yaml` | `access_key_id` and `secret_access_key`: the S3 credentials of the state bucket. Written by hand. Optional: `scripts/tofu` skips a missing file | `scripts/tofu`, which exports them as `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` |
 
 Once per cluster, in this order:
 
 1. **`scripts/cluster-key-init <cluster>`** creates the cluster's age key on tmpfs and stores both halves in `bootstrap.sops.yaml`. It prints the recipient, which you put under `x-cluster-keys` in `.sops.yaml` in place of the example key, and the cluster's creation rules use it.
 2. **`scripts/talos-secrets-init <cluster>`** runs `talosctl gen secrets` for the Talos contract that `talos_version` in `topology/clusters/<cluster>.yaml` names, and stores the bundle in `secrets.sops.yaml`. It also writes the Kubernetes CA's certificate to `kubernetes-ca.crt`. Commit both.
+
+Then, once per cluster, **`scripts/tofu-state-init <cluster>`** writes `tofu/clusters/<cluster>/state.sops.yaml` with a random passphrase (`openssl rand -base64 24`), encrypted to the admins. It refuses to replace the file: the state can't be read without its passphrase. The plain text goes to `sops` on its standard input, never to a file.
+
+**State and plans are encrypted before they leave the machine.** `scripts/tofu <cluster> <tofu args>` decrypts the passphrase and builds OpenTofu's `TF_ENCRYPTION`: a pbkdf2 key and AES-GCM, with `enforced = true` for both state and plans. It then unsets the passphrase and runs `tofu` in `tofu/clusters/<cluster>/`, with the S3 credentials from `backend.sops.yaml` when the file exists.
+
+- `enforced` makes OpenTofu refuse to write state or a plan unencrypted, so the bucket holds only ciphertext.
+- This matters: the `sops_file` data source stores the decrypted Talos secrets bundle in state.
+- Without the wrapper, `tofu state list` fails with "This state file is encrypted".
+- Commands that evaluate the configuration also get a 2-hour Talos client certificate from `scripts/talosconfig` and a build folder under `runtime_dir`.
 
 **`scripts/kubernetes-ca <cluster>`** writes `kubernetes-ca.crt` again from the bundle, after a CA rotation. It decrypts only the certificate.
 

@@ -34,10 +34,10 @@ How this repo is organised so that it can run several clusters on several server
 ├── docs/procedures/                steps that several runbooks share, each written once
 ├── docs/troubleshooting/           what healthy looks like, how to check it, and the causes seen
 ├── docs/observability/             what metrics mean on the hosts and clusters
-├── scripts/                        doctor, check, credentials on tmpfs, the OpenTofu wrapper,
+├── scripts/                        doctor, check, credentials on tmpfs, the OpenTofu wrapper (tofu),
 │                                   cluster-bootstrap, the Hetzner auction watcher, robot,
 │                                   host-capacity, outdated, talosconfig, kubeconfig, example-keys, host-luks-init,
-│                                   cluster-key-init, talos-secrets-init, kubernetes-ca, ramdisk
+│                                   cluster-key-init, talos-secrets-init, tofu-state-init, kubernetes-ca, ramdisk
 ├── images/                         container images built from this repo, one folder each;
 │                                   bsd-userland/ runs the checks and tests on BSD tools
 ├── tests/                          tests for the scripts and the Talos configs
@@ -71,9 +71,10 @@ How this repo is organised so that it can run several clusters on several server
 │   ├── modules/talos-config/       renders machine configs without touching a cluster
 │   ├── modules/talos-vm/           VM, disks and config ISO on one libvirt host
 │   ├── modules/talos-cluster/      applies the configs, bootstrap
-│   ├── modules/cluster/            one cluster's Talos image, configs, bootstrap and DNS
+│   ├── modules/cluster/            one cluster's Talos image, configs, bootstrap and the DNS records a root must create
 │   ├── modules/cluster-host/       one cluster's factory ISO, way-out network and VMs on one host
-│   └── clusters/<cluster>/         thin root: backend, per-host providers, the cluster's name
+│   └── clusters/<cluster>/         thin root: S3 backend, a libvirt provider per host, the cluster's name,
+│                                   dns.tf (the DNS provider and its records), state.sops.yaml and backend.sops.yaml
 ├── talos/
 │   ├── oidc.yaml                   the OpenID Connect provider every API server trusts, if any
 │   ├── schemas/                    the JSON Schema of oidc.yaml (the oidc-schema check)
@@ -274,7 +275,7 @@ ResourceSets come from the Flux Operator, so Flux is installed through it instea
 
 - **A cluster `<name>`:**
   1. `topology/clusters/<name>.yaml`;
-  2. `tofu/clusters/<name>/`, a copy of another root with the cluster's name and state key changed; and `talos/<name>/`;
+  2. `tofu/clusters/<name>/`, a copy of another root with the cluster's name and state key changed, and its `state.sops.yaml` from `scripts/tofu-state-init <name>` ([tofu/clusters/README.md](../tofu/clusters/README.md)); and `talos/<name>/`;
   3. `kubernetes/clusters/<name>/`, `kubernetes/infrastructure/controllers/<name>/`, `kubernetes/infrastructure/configs/<name>/` and `kubernetes/apps/<name>/`;
   4. a new age key, and its rules in `.sops.yaml`.
 - **A server:** `topology/hosts/<server>.yaml`, whose `storage` block gives its installimage config. The Ansible inventory is built from `topology/`.

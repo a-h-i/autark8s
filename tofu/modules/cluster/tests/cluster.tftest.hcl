@@ -1,0 +1,123 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Plans the example ci and observability clusters from topology/ with mocked providers. The
+# secrets bundle is a placeholder in the bundle's shape: the talos provider is
+# mocked, so no value is ever used.
+
+mock_provider "talos" {
+  mock_data "talos_image_factory_urls" {
+    defaults = {
+      urls = {
+        iso       = "https://factory.talos.dev/image/376567988ad370138ad8b2698212367b8edcb69b5fd68c80be1f2ec7d603b4ba/v1.14.7/metal-amd64.iso"
+        installer = "factory.talos.dev/metal-installer/376567988ad370138ad8b2698212367b8edcb69b5fd68c80be1f2ec7d603b4ba:v1.14.7"
+      }
+    }
+  }
+}
+
+mock_provider "sops" {}
+
+override_data {
+  target = data.sops_file.talos_secrets
+  values = {
+    raw = <<-EOT
+      cluster: { id: placeholder, secret: placeholder }
+      secrets: { bootstraptoken: placeholder, secretboxencryptionsecret: placeholder }
+      trustdinfo: { token: placeholder }
+      certs:
+        etcd: { crt: placeholder, key: placeholder }
+        k8s: { crt: placeholder, key: placeholder }
+        k8saggregator: { crt: placeholder, key: placeholder }
+        k8sserviceaccount: { key: placeholder }
+        os: { crt: placeholder, key: placeholder }
+    EOT
+  }
+}
+
+variables {
+  talos_client = {
+    ca_certificate     = "placeholder"
+    client_certificate = "placeholder"
+    client_key         = "placeholder"
+  }
+  vm_ids = {}
+}
+
+run "ci" {
+  command = plan
+
+  variables {
+    cluster = "ci"
+  }
+
+  assert {
+    condition     = endswith(data.sops_file.talos_secrets.source_file, "/talos/ci/secrets.sops.yaml")
+    error_message = "The secrets come from talos/ci/secrets.sops.yaml, not ${data.sops_file.talos_secrets.source_file}."
+  }
+
+  assert {
+    condition     = keys(output.hosts) == ["host-1"]
+    error_message = "ci's VMs all use host-1."
+  }
+
+  assert {
+    condition     = keys(nonsensitive(output.machine_configs)) == ["ci-cp-1", "ci-runners", "ci-services"]
+    error_message = "Every ci VM gets a machine config."
+  }
+
+  # The record points at the host that runs the control plane, which forwards the API ports.
+  assert {
+    condition = output.dns_records == [{
+      name  = "k8s.ci.example.com"
+      type  = "A"
+      value = "198.51.100.10"
+      ttl   = 300
+    }]
+    error_message = "ci's only DNS record is the A record k8s.ci.example.com, 198.51.100.10 (host-1, which runs ci-cp-1), ttl 300; got ${jsonencode(output.dns_records)}."
+  }
+
+  assert {
+    condition     = output.dns_records[0].name == yamldecode(file("../../../topology/clusters/ci.yaml")).api_hostname && output.dns_records[0].value == yamldecode(file("../../../topology/hosts/host-1.yaml")).address
+    error_message = "The record's name and value come from ci's api_hostname and host-1's address in topology/."
+  }
+}
+
+run "observability" {
+  command = plan
+
+  variables {
+    cluster = "observability"
+  }
+
+  assert {
+    condition     = endswith(data.sops_file.talos_secrets.source_file, "/talos/observability/secrets.sops.yaml")
+    error_message = "The secrets come from talos/observability/secrets.sops.yaml, not ${data.sops_file.talos_secrets.source_file}."
+  }
+
+  assert {
+    condition     = keys(output.hosts) == ["host-1", "host-2"]
+    error_message = "observability's VMs use both hosts."
+  }
+
+  assert {
+    condition     = keys(nonsensitive(output.machine_configs)) == ["observability-cp-1", "observability-worker-1", "observability-worker-2"]
+    error_message = "Every observability VM gets a machine config."
+  }
+
+  assert {
+    condition = output.dns_records == [{
+      name  = "k8s.observability.example.com"
+      type  = "A"
+      value = "198.51.100.11"
+      ttl   = 300
+    }]
+    error_message = "observability's only DNS record is the A record k8s.observability.example.com, 198.51.100.11 (host-2, which runs observability-cp-1), ttl 300; got ${jsonencode(output.dns_records)}."
+  }
+
+  assert {
+    condition     = output.dns_records[0].name == yamldecode(file("../../../topology/clusters/observability.yaml")).api_hostname && output.dns_records[0].value == yamldecode(file("../../../topology/hosts/host-2.yaml")).address
+    error_message = "The record's name and value come from observability's api_hostname and host-2's address in topology/."
+  }
+}

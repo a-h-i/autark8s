@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: scripts/outdated [--open-prs [<name>...]]
+#
+# Lists every pinned version that has a newer release: charts, images, OpenTofu
+# providers, mise tools, GitHub Actions, Ansible collections, and each cluster's
+# Talos and Kubernetes versions. Renovate finds them in the working tree with
+# renovate.json, offline from GitHub, and changes nothing. One line per pin:
+# its name, the version pinned, each newer version with its kind (patch, minor,
+# major or digest), and the files that pin it.
+#
+# --open-prs runs Renovate against the repo on GitHub instead, which pushes a
+# renovate/* branch and opens a PR for each update of the named pins (the first
+# column), or of every pin when none is named. An update renovate.json holds
+# back for approval opens only when its pin is named. It reads main on GitHub,
+# not the working tree.
+#
+# The GitHub token comes from GITHUB_COM_TOKEN or `gh auth token`. Listing
+# works without one, but may hit GitHub's rate limit; --open-prs needs one that
+# can push and open PRs.
+set -euo pipefail
+source "$(dirname -- "${BASH_SOURCE[0]}")/lib.sh"
+
+RENOVATE_VERSION=44.261.2
+
+usage="usage: scripts/outdated [--open-prs [<name>...]]"
+open_prs=0
+if (($# > 0)); then
+  [[ $1 == --open-prs ]] || die "$usage"
+  open_prs=1
+  shift
+fi
+names=("$@")
+for name in "${names[@]}"; do [[ $name != -* ]] || die "$usage"; done
+
+root=$(repo_root)
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+
+if [[ -z ${GITHUB_COM_TOKEN:-} ]] && command -v gh >/dev/null; then
+  GITHUB_COM_TOKEN=$(gh auth token 2>/dev/null) || GITHUB_COM_TOKEN=
+fi
+export GITHUB_COM_TOKEN
+
+# renovate <args...>: run the pinned Renovate in the repo root, its log in $work.
+renovate() {
+  (
+    cd "$root"
+    RENOVATE_ONBOARDING=false RENOVATE_REQUIRE_CONFIG=optional LOG_LEVEL=${LOG_LEVEL:-warn} \
+      npx --yes "renovate@$RENOVATE_VERSION" "$@" >"$work/renovate.log" 2>&1
+  ) || { cat "$work/renovate.log" >&2; die "renovate failed"; }
+}
+
+if ((open_prs)); then
+  [[ -n ${GITHUB_COM_TOKEN:-} ]] || die "outdated: --open-prs needs a GitHub token (gh auth login, or GITHUB_COM_TOKEN)"
+  repo=$(git -C "$root" remote get-url origin | sed -E 's#^(git@github\.com:|https://github\.com/)##; s#\.git$##')
+  [[ $repo == */* ]] || die "outdated: origin is not a GitHub repo: $repo"
+  # renovate.json, and over the repo's own config on main: no dashboard issue,
+  # no PR rate limit, and only the named pins.
+  jq --args '
+    . + { force: ({ dependencyDashboard: false, prHourlyLimit: 0, prConcurrentLimit: 0 }
+      + if ($ARGS.positional | length) > 0 then
+          { packageRules: [ { matchDepNames: ["*"], enabled: false },
+                            { matchDepNames: $ARGS.positional, enabled: true,
+                              dependencyDashboardApproval: false } ] }
+        else {} end) }
+  ' "${names[@]}" <"$root/renovate.json" >"$work/config.json"
+  RENOVATE_CONFIG_FILE=$work/config.json RENOVATE_TOKEN=$GITHUB_COM_TOKEN \
+    renovate --platform=github "$repo"
+  echo "outdated: Renovate ran on $repo; its PRs: gh pr list --repo $repo --author @me --search 'head:renovate/'"
+  exit 0
+fi
+
+((${#names[@]} == 0)) || die "$usage"
+[[ -n ${GITHUB_COM_TOKEN:-} ]] || echo "outdated: no GitHub token; GitHub lookups may hit the rate limit" >&2
+RENOVATE_CONFIG_FILE=renovate.json renovate --platform=local \
+  --report-type=file --report-path="$work/report.json"
+
+jq -r '
+  [ .repositories[].packageFiles | to_entries[] | .value[] | .packageFile as $file
+    | .deps[] | select((.skipReason // "") == "" and ((.updates // []) | length) > 0)
+    | { name: .depName, current: (.currentValue // .currentDigest),
+        updates: ([.updates[] | "\(.updateType) \(.newValue // .newDigest)"] | join(", ")),
+        file: $file } ]
+  | group_by([.name, .current, .updates])
+  | map(.[0] + { files: (map(.file) | unique | join(" ")) })
+  | sort_by(.name)
+  | map([.name, .current, .updates, .files])
+  | (map(map(length)) | transpose | map(max)) as $width
+  | .[] | [range(0; 3) as $i | .[$i] + " " * ($width[$i] - (.[$i] | length) + 2)] + [.[3]] | add
+' "$work/report.json"

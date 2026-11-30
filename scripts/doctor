@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Checks that this machine is ready for a role:
+#   scripts/doctor [repo]  edit the repo, run scripts/check and the tests (with podman or docker)
+#   scripts/doctor admin   also decrypt secrets, run OpenTofu and the credential scripts
+# Each role includes the ones before it. Prints a header per group and one
+# indented OK/FAIL line per check. Exits 1 if a check failed, 2 on bad usage.
+# Read-only, apart from `mise install --locked`, which installs nothing that is
+# already present.
+set -uo pipefail
+source "$(dirname -- "${BASH_SOURCE[0]}")/lib.sh"
+
+usage() {
+  echo "usage: scripts/doctor [repo|admin]" >&2
+  exit 2
+}
+(($# <= 1)) || usage
+role=${1:-repo}
+case $role in repo | admin) ;; *) usage ;; esac
+
+cd "$(repo_root)" || die "cannot enter the repo"
+
+failed=0
+group() { printf '%s\n' "$*"; }
+ok() { printf '  OK    %s\n' "$*"; }
+fail() {
+  printf '  FAIL  %s\n' "$*"
+  failed=1
+}
+
+# check <description> <command...>: OK if the command exits 0.
+check() {
+  local desc=$1
+  shift
+  if "$@" >/dev/null 2>&1; then ok "$desc"; else fail "$desc"; fi
+}
+
+# Every tool in mise.toml resolves at its pinned version. `--local` leaves out
+# tools from the user's own mise config, which this repo doesn't pin.
+check_tools() {
+  local listing missing tool version requested
+  if ! listing=$(mise ls --local --current --no-header 2>/dev/null) || [[ -z $listing ]]; then
+    fail "mise lists the tools in mise.toml"
+    return
+  fi
+  missing=$(mise ls --local --current --missing --no-header 2>/dev/null | awk '{print $1}')
+  while read -r tool version _ requested; do
+    requested=${requested##* }
+    if grep -qx -- "$tool" <<<"$missing"; then
+      fail "$tool $requested is not installed"
+    elif [[ $version != "$requested" ]]; then
+      fail "$tool resolves to $version, not $requested"
+    else
+      ok "$tool $version"
+    fi
+  done <<<"$listing"
+}
+
+# `mise install --locked` for the tools in mise.toml only. Naming them keeps
+# the lockfile check, and leaves out the user's own tools.
+install_locked() {
+  local -a tools=()
+  local tool
+  while read -r tool; do
+    tools+=("$tool")
+  done < <(mise ls --local --current --no-header 2>/dev/null | awk '{print $1 "@" $NF}')
+  ((${#tools[@]} > 0)) && mise install --locked "${tools[@]}"
+}
+
+# The bash that `#!/usr/bin/env bash` finds is 5 or later.
+bash_5() {
+  bash -c '((BASH_VERSINFO[0] >= 5))'
+}
+
+runtime_on_tmpfs() {
+  [[ -n ${XDG_RUNTIME_DIR:-} ]] &&
+    [[ $(findmnt -no FSTYPE --target "$XDG_RUNTIME_DIR" 2>/dev/null) == tmpfs ]]
+}
+
+runtime_on_ram_disk() {
+  [[ -n ${XDG_RUNTIME_DIR:-} ]] && on_ram_disk "$XDG_RUNTIME_DIR"
+}
+
+# podman, or else docker, answers: talos-validate runs kube-apiserver in it.
+container_runtime() {
+  local rt
+  rt=$(command -v podman || command -v docker) || return 1
+  "$rt" info
+}
+
+age_key=${SOPS_AGE_KEY_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/sops/age/keys.txt}
+
+group_repo() {
+  group "repo: edit the repo, run scripts/check and the tests"
+  check "bash on PATH is 5 or later (brew install bash)" bash_5
+  check_tools
+  check "mise.lock exists" test -f mise.lock
+  check "mise install --locked" install_locked
+  check "git remote origin is set" git remote get-url origin
+  check "podman or docker runs (talos-validate runs kube-apiserver in it)" container_runtime
+}
+
+group_admin() {
+  group "admin: decrypt secrets, run OpenTofu and the credential scripts"
+  check "admin age key at $age_key" test -f "$age_key"
+  # Decrypted files live in memory: tmpfs on Linux, a RAM disk on macOS.
+  if [[ $(uname -s 2>/dev/null) == Darwin ]]; then
+    check "XDG_RUNTIME_DIR is on a RAM disk (scripts/ramdisk)" runtime_on_ram_disk
+  else
+    check "XDG_RUNTIME_DIR is on tmpfs" runtime_on_tmpfs
+  fi
+  check "xorriso works (OpenTofu builds config ISOs with it)" xorriso -version
+}
+
+group_repo
+[[ $role == repo ]] || group_admin
+exit "$failed"

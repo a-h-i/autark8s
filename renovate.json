@@ -1,0 +1,83 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended"
+  ],
+  "flux": {
+    "managerFilePatterns": [
+      "/^kubernetes/.+\\.ya?ml$/"
+    ]
+  },
+  "kubernetes": {
+    "managerFilePatterns": [
+      "/^kubernetes/.+\\.ya?ml$/"
+    ]
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "A cluster's Talos version",
+      "managerFilePatterns": [
+        "/^topology/clusters/.+\\.yaml$/"
+      ],
+      "matchStrings": [
+        "talos_version: (?<currentValue>v\\S+)"
+      ],
+      "depNameTemplate": "siderolabs/talos",
+      "datasourceTemplate": "github-releases"
+    },
+    {
+      "customType": "regex",
+      "description": "A cluster's Kubernetes version",
+      "managerFilePatterns": [
+        "/^topology/clusters/.+\\.yaml$/"
+      ],
+      "matchStrings": [
+        "kubernetes_version: (?<currentValue>v\\S+)"
+      ],
+      "depNameTemplate": "kubernetes/kubernetes",
+      "datasourceTemplate": "github-releases"
+    },
+    {
+      "customType": "regex",
+      "description": "The Renovate scripts/outdated runs",
+      "managerFilePatterns": [
+        "/^scripts/outdated$/"
+      ],
+      "matchStrings": [
+        "RENOVATE_VERSION=(?<currentValue>\\S+)"
+      ],
+      "depNameTemplate": "renovate",
+      "datasourceTemplate": "npm"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "A new Python minor has few wheels yet: its PR only when asked for by name",
+      "matchManagers": [
+        "mise"
+      ],
+      "matchDepNames": [
+        "python"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "major"
+      ],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "A new Node major may need libraries the runner image lacks: its PR only when asked for by name",
+      "matchManagers": [
+        "mise"
+      ],
+      "matchDepNames": [
+        "node"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "dependencyDashboardApproval": true
+    }
+  ]
+}

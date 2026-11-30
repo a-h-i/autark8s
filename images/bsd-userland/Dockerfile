@@ -5,7 +5,7 @@
 # Built and run by images/bsd-userland/run (`mise run check-bsd`, and CI).
 
 # Chimera publishes only `latest`; the digest pins it.
-ARG CHIMERA=chimeralinux/chimera:latest@sha256:b58ec2b8c80561ba8f41d8852463585d22299b38737ce36d7d926cabf9c94174
+ARG CHIMERA=docker.io/chimeralinux/chimera:latest@sha256:b58ec2b8c80561ba8f41d8852463585d22299b38737ce36d7d926cabf9c94174
 
 # --- glibc's loader and libc, for the two tools mise installs as glibc builds ---
 # alloy and jv link glibc on every Linux platform; gcompat crashes Alloy.
@@ -41,12 +41,15 @@ COPY --from=mise /mise /usr/local/bin/mise
 # The tools of mise.toml, from mise.lock. Readable by any user, so the suite
 # runs as the caller (images/bsd-userland/run); mise's cache and state, and
 # HOME, are under /tmp. /etc/passwd is writable so the suite can name the
-# caller's uid: ssh-keygen refuses a uid with no entry.
+# caller's uid: ssh-keygen refuses a uid with no entry. `mise install --locked`
+# (scripts/doctor) rewrites the shims, so their folder is writable too. No node:
+# its musl build needs GNU libstdc++, and only scripts/outdated runs it.
 ENV MISE_DATA_DIR=/opt/mise \
     MISE_CACHE_DIR=/tmp/mise/cache \
     MISE_STATE_DIR=/tmp/mise/state \
     MISE_TRUSTED_CONFIG_PATHS=/opt/tools:/src \
     MISE_YES=1 \
+    MISE_DISABLE_TOOLS=node \
     HOME=/tmp/home
 WORKDIR /opt/tools
 COPY mise.toml mise.lock ./
@@ -58,6 +61,7 @@ RUN umask 022 \
   && MISE_CACHE_DIR=/var/tmp/mise-cache MISE_STATE_DIR=/var/tmp/mise-state mise cache clear \
   && mkdir -p /tmp/home /tmp/mise \
   && chmod 1777 /tmp/home /tmp/mise \
+  && chmod 777 /opt/mise/shims \
   && chmod 666 /etc/passwd
 
 COPY images/bsd-userland/suite.sh /usr/local/libexec/bsd-userland-suite

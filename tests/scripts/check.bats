@@ -100,6 +100,25 @@ tofu_root() {
   printf 'module "m" {\n  source = "../../modules/m"\n  %s = "x"\n}\n' "$1" > "$fx/tofu/clusters/c/main.tf"
 }
 
+@test "tofu-validate passes for a valid root" {
+  tofu_root a
+  run "$repo/scripts/check" --root "$fx" --only tofu-validate
+  [ "$status" -eq 0 ]
+}
+
+@test "tofu-validate passes when there is no root" {
+  run "$repo/scripts/check" --root "$fx" --only tofu-validate
+  [ "$status" -eq 0 ]
+}
+
+@test "tofu-validate fails for a root with a bad module input, and names the root" {
+  tofu_root b
+  run "$repo/scripts/check" --root "$fx" --only tofu-validate
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"tofu/clusters/c: tofu validate failed"* ]]
+  [[ "$output" == *'An argument named "b" is not expected here'* ]]
+}
+
 # topology: copy the real topology files into the fixture.
 topology() {
   cp -r "$repo/topology" "$fx/"
