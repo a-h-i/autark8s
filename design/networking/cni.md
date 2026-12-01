@@ -24,7 +24,7 @@ The lowest layer: how nodes and pods get addresses and reach each other, how tra
   - **Cilium's host firewall depends on it to work as policy does elsewhere.** Without the replacement, Cilium documents that host policies are enforced on Service addresses, not on the pods behind them. The host firewall is off here for another reason ([firewalls.md](firewalls.md#2-choices)); replacing kube-proxy means this one doesn't stand in its way too.
 - **Native routing, no overlay.** Nodes of one cluster share a layer-2 network, so a pod's packets go straight to its node. An overlay would take bytes from every packet on a link whose MTU is already 1400, to solve a problem this network doesn't have.
 - **Cilium is installed before Flux,** by the bootstrap, because nothing schedules without a pod network. Flux then manages it ([bootstrap.md](../bootstrap.md)).
-- **Every network is derived from the cluster's ID,** a number from 1 to 255 in its topology file. A cluster file holds no addresses.
+- **Every network is derived from the cluster's ID,** a number from 1 to 127 in its topology file. A cluster file holds no addresses.
 
   | Network | Range |
   |---|---|

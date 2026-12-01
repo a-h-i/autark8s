@@ -30,6 +30,7 @@ Every page sorts what it says into three kinds, so you know what you may change:
 | [observability/alerting.md](observability/alerting.md) | Who is notified of what, where alerts are defined, and how fast one can be |
 | [observability/libvirt_exporter.md](observability/libvirt_exporter.md) | What the libvirt exporter's metrics mean, where that isn't obvious |
 | [ingress.md](ingress.md) | How outside traffic reaches an app: the Gateway, listeners, certificates and names |
+| [requirements/requirements.md](requirements/requirements.md) | What a cluster states it needs from its hosts, and how a check holds them to it; [data.md](requirements/data.md) is the one dimension |
 | [hosts.md](hosts.md) | What a host is for, what runs on it, and how to divide its memory and cores between itself and its VMs |
 | [networking/clusters-and-locations.md](networking/clusters-and-locations.md) | What a cluster should span, how clusters reach each other, and what is kept ready for joining them |
 | [control-plane.md](control-plane.md) | What runs on a control-plane node, what its memory goes to, and how big to make it |

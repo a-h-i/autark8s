@@ -37,7 +37,7 @@ Cluster Mesh needs some facts to differ between the clusters it joins, and those
 | What | How a cluster gets it |
 |---|---|
 | A unique name | Its topology file's name |
-| A unique ID, 1 to 255 | `id` in its topology file |
+| A unique ID, 1 to 127 | `id` in its topology file |
 | A pod range that overlaps no other cluster's | From the ID: `10.(128+id).0.0/16` |
 | A node network that overlaps no other cluster's | From the ID: `10.32.<id>.0/24` |
 

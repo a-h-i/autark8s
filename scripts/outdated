@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Usage: scripts/outdated [--open-prs [<name>...]]
+# Usage: scripts/outdated [--open-prs [<name>...] | --scheduled]
 #
 # Lists every pinned version that has a newer release: charts, images, OpenTofu
 # providers, mise tools, GitHub Actions, Ansible collections, and each cluster's
@@ -18,21 +18,31 @@
 # back for approval opens only when its pin is named. It reads main on GitHub,
 # not the working tree.
 #
+# --scheduled is what the renovate workflow runs: Renovate against the repo on
+# GitHub with renovate.json as it stands. It keeps the Dependency Dashboard
+# issue up to date, opens PRs within renovate.json's limits, and leaves a
+# held-back update alone until its box on the dashboard is ticked.
+#
 # The GitHub token comes from GITHUB_COM_TOKEN or `gh auth token`. Listing
-# works without one, but may hit GitHub's rate limit; --open-prs needs one that
-# can push and open PRs.
+# works without one, but may hit GitHub's rate limit; --open-prs and --scheduled
+# need one that can push and open PRs, and --scheduled one that can write issues.
 set -euo pipefail
 source "$(dirname -- "${BASH_SOURCE[0]}")/lib.sh"
 
 RENOVATE_VERSION=44.261.2
 
-usage="usage: scripts/outdated [--open-prs [<name>...]]"
+usage="usage: scripts/outdated [--open-prs [<name>...] | --scheduled]"
 open_prs=0
+scheduled=0
 if (($# > 0)); then
-  [[ $1 == --open-prs ]] || die "$usage"
-  open_prs=1
+  case $1 in
+    --open-prs) open_prs=1 ;;
+    --scheduled) open_prs=1 scheduled=1 ;;
+    *) die "$usage" ;;
+  esac
   shift
 fi
+((!scheduled || $# == 0)) || die "$usage"
 names=("$@")
 for name in "${names[@]}"; do [[ $name != -* ]] || die "$usage"; done
 
@@ -55,12 +65,15 @@ renovate() {
 }
 
 if ((open_prs)); then
-  [[ -n ${GITHUB_COM_TOKEN:-} ]] || die "outdated: --open-prs needs a GitHub token (gh auth login, or GITHUB_COM_TOKEN)"
+  [[ -n ${GITHUB_COM_TOKEN:-} ]] || die "outdated: opening PRs needs a GitHub token (gh auth login, or GITHUB_COM_TOKEN)"
   repo=$(git -C "$root" remote get-url origin | sed -E 's#^(git@github\.com:|https://github\.com/)##; s#\.git$##')
   [[ $repo == */* ]] || die "outdated: origin is not a GitHub repo: $repo"
-  # renovate.json, and over the repo's own config on main: no dashboard issue,
-  # no PR rate limit, and only the named pins.
-  jq --args '
+  if ((scheduled)); then
+    cp "$root/renovate.json" "$work/config.json"
+  else
+    # renovate.json, and over the repo's own config on main: no dashboard issue,
+    # no PR rate limit, and only the named pins.
+    jq --args '
     . + { force: ({ dependencyDashboard: false, prHourlyLimit: 0, prConcurrentLimit: 0 }
       + if ($ARGS.positional | length) > 0 then
           { packageRules: [ { matchDepNames: ["*"], enabled: false },
@@ -68,9 +81,10 @@ if ((open_prs)); then
                               dependencyDashboardApproval: false } ] }
         else {} end) }
   ' "${names[@]}" <"$root/renovate.json" >"$work/config.json"
+  fi
   RENOVATE_CONFIG_FILE=$work/config.json RENOVATE_TOKEN=$GITHUB_COM_TOKEN \
     renovate --platform=github "$repo"
-  echo "outdated: Renovate ran on $repo; its PRs: gh pr list --repo $repo --author @me --search 'head:renovate/'"
+  echo "outdated: Renovate ran on $repo; its PRs: gh pr list --repo $repo --search 'head:renovate/'"
   exit 0
 fi
 

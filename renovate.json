@@ -3,6 +3,9 @@
   "extends": [
     "config:recommended"
   ],
+  "minimumReleaseAge": "3 days",
+  "minimumReleaseAgeBehaviour": "timestamp-optional",
+  "osvVulnerabilityAlerts": true,
   "flux": {
     "managerFilePatterns": [
       "/^kubernetes/.+\\.ya?ml$/"
@@ -146,6 +149,56 @@
       ],
       "depNameTemplate": "nginxinc/nginx-unprivileged",
       "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "The Alloy package a host installs",
+      "managerFilePatterns": [
+        "/^ansible/roles/alloy/defaults/main\\.yml$/"
+      ],
+      "matchStrings": [
+        "alloy_version: (?<currentValue>\\S+)"
+      ],
+      "depNameTemplate": "grafana/alloy",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>.+)$"
+    },
+    {
+      "customType": "regex",
+      "description": "The smartctl exporter a host installs; its tarball's checksum is pinned beside it",
+      "managerFilePatterns": [
+        "/^ansible/roles/smartctl_exporter/defaults/main\\.yml$/"
+      ],
+      "matchStrings": [
+        "smartctl_exporter_version: (?<currentValue>\\S+)"
+      ],
+      "depNameTemplate": "prometheus-community/smartctl_exporter",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>.+)$"
+    },
+    {
+      "customType": "regex",
+      "description": "The libvirt exporter a host installs; its RPM's checksum is pinned beside it",
+      "managerFilePatterns": [
+        "/^ansible/roles/libvirt_exporter/defaults/main\\.yml$/"
+      ],
+      "matchStrings": [
+        "libvirt_exporter_version: (?<currentValue>\\S+)"
+      ],
+      "depNameTemplate": "inovex/prometheus-libvirt-exporter",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>.+)$"
+    },
+    {
+      "customType": "regex",
+      "description": "The PostgreSQL image of a CloudNativePG cluster",
+      "managerFilePatterns": [
+        "/^kubernetes/.+\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "imageName: (?<depName>ghcr\\.io/cloudnative-pg/postgresql):(?<currentValue>\\S+)"
+      ],
+      "datasourceTemplate": "docker"
     }
   ],
   "packageRules": [
@@ -211,6 +264,24 @@
       ],
       "matchDepNames": [
         "node"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "A host exporter's download is checked against a checksum pinned beside its version, which is updated by hand: listed on the dashboard, no pull request",
+      "matchDepNames": [
+        "prometheus-community/smartctl_exporter",
+        "inovex/prometheus-libvirt-exporter"
+      ],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "A new PostgreSQL major needs a database upgrade, not an image change: its PR only when asked for by name",
+      "matchDepNames": [
+        "ghcr.io/cloudnative-pg/postgresql"
       ],
       "matchUpdateTypes": [
         "major"

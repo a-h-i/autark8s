@@ -94,6 +94,24 @@ SH
   [ "$(jq '.force.packageRules' "$BATS_TEST_TMPDIR/config.json")" = null ]
 }
 
+@test "outdated --scheduled runs Renovate on the GitHub repo with renovate.json as it stands" {
+  PATH=$BATS_TEST_TMPDIR/bin:$PATH run "$fx/scripts/outdated" --scheduled
+  [ "$status" -eq 0 ]
+  grep -qx -- --platform=github "$BATS_TEST_TMPDIR/args"
+  grep -qx org/repo "$BATS_TEST_TMPDIR/args"
+  [ "$(cat "$BATS_TEST_TMPDIR/token")" = test ]
+  # Nothing is forced over the repo's config: the dashboard and the PR limits are renovate.json's.
+  [ "$(jq '.force' "$BATS_TEST_TMPDIR/config.json")" = null ]
+  [ "$(jq -c '.packageRules' "$BATS_TEST_TMPDIR/config.json")" = '[{"matchPackageNames":["own/**"],"enabled":false}]' ]
+}
+
+@test "outdated --scheduled takes no names" {
+  PATH=$BATS_TEST_TMPDIR/bin:$PATH run "$fx/scripts/outdated" --scheduled cilium
+  [ "$status" -eq 1 ]
+  [[ $output == *"usage: scripts/outdated"* ]]
+  [ ! -e "$BATS_TEST_TMPDIR/args" ]
+}
+
 @test "outdated --open-prs refuses to run without a GitHub token" {
   printf '#!/usr/bin/env bash\nexit 1\n' >"$BATS_TEST_TMPDIR/bin/gh"
   chmod +x "$BATS_TEST_TMPDIR/bin/gh"

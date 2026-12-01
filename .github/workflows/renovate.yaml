@@ -1,0 +1,43 @@
+name: renovate
+
+# Opens a pull request for each pinned version that has a newer release, and
+# keeps the Dependency Dashboard issue up to date. Runs scripts/outdated
+# --scheduled, so the Renovate version and its rules are the repo's own
+# (scripts/outdated, renovate.json).
+#
+# It acts as a GitHub App, so its pull requests start the check workflow. Set the
+# app's client ID as the repository variable RENOVATE_APP_CLIENT_ID and its
+# private key as the secret RENOVATE_APP_PRIVATE_KEY. Without the variable the
+# job is skipped.
+on:
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: renovate
+  cancel-in-progress: false
+
+jobs:
+  renovate:
+    if: vars.RENOVATE_APP_CLIENT_ID != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@6612f0ef07ed2a736cd1e00a94a065522dd41195 # v5.2.5
+        with:
+          version: 2026.10.24
+          install_args: --locked
+      # A token of the app's installation on this repository; it expires within the hour.
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: app
+        with:
+          client-id: ${{ vars.RENOVATE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RENOVATE_APP_PRIVATE_KEY }}
+      - name: Renovate
+        env:
+          GITHUB_COM_TOKEN: ${{ steps.app.outputs.token }}
+        run: scripts/outdated --scheduled
