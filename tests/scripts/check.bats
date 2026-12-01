@@ -412,7 +412,7 @@ sed_file() {
 
 # network_tree: a tree for network-agreement: the real lib.sh, inventory, topology
 # module and tofu/tests/network, over a topology where clusters a and b share the
-# vSwitch v (VLAN 4001) on hosts h1 and h2, and c is on h1 in no vSwitch.
+# vSwitch v (VLAN 4001) on hosts h1 and h2, and c is on h3 in no vSwitch.
 network_tree() {
   mkdir -p "$fx/scripts" "$fx/ansible/inventory" "$fx/tofu/modules/topology" "$fx/tofu/tests/network" \
     "$fx/topology/hosts" "$fx/topology/clusters" "$fx/topology/vswitches"
@@ -421,7 +421,7 @@ network_tree() {
   cp "$repo"/tofu/modules/topology/*.tf "$fx/tofu/modules/topology/"
   cp "$repo/tofu/tests/network/main.tf" "$fx/tofu/tests/network/"
   local h
-  for h in 1 2; do
+  for h in 1 2 3; do
     cat > "$fx/topology/hosts/h$h.yaml" <<HOST
 name: h$h
 address: 192.0.2.$h
@@ -448,7 +448,7 @@ HOST
   }
   network_cluster a 5 "h1, h2" a-cp-1:h2 a-w-1:h1
   network_cluster b 6 "h2, h1" b-cp-1:h1 b-w-1:h2
-  network_cluster c 7 "h1" c-cp-1:h1
+  network_cluster c 7 "h3" c-cp-1:h3
   printf 'name: v\nvlan: 4001\nclusters:\n  a: { addresses: [] }\n  b: { addresses: [] }\n' > "$fx/topology/vswitches/v.yaml"
 }
 
