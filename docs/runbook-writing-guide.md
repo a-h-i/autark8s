@@ -12,7 +12,7 @@ Three kinds of document live under `docs/`. Each answers one question.
 
 ## A runbook has a goal
 
-Before writing one, ask: when would we want this as the end result? "A new cluster" and "more capacity for a cluster" are goals. "An installed server" isn't: nobody wants a server that no cluster uses, so installing one is a step on the way to a goal.
+Before writing one, ask: when would we want this as the end result? "A new cluster" and "more capacity for a cluster" are goals. "An installed host" isn't: nobody wants a host that no cluster uses, so installing one is a step on the way to a goal.
 
 - **Every runbook opens with its goal and its trigger,** right under the title:
 

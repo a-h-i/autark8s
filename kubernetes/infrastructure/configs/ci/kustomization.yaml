@@ -4,5 +4,7 @@ kind: Kustomization
 resources:
   - ../base/selfsigned-issuer
   - platform-monitoring
+  # The runner controller's metrics, for the controller this cluster lists.
+  - ../base/actions-runner-controller
   - ../base/oidc-rbac
   - ../base/security

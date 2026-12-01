@@ -1,0 +1,28 @@
+# Image automation doesn't deploy a new image
+
+A new image is in the registry, but its tag doesn't reach `main`, or the cluster's `apps` layer stops applying. This covers every cluster that runs Flux's image automation ([image-automation.md](../image-automation.md)); `example-forgejo` is the example. Run `eval "$(scripts/kubeconfig <cluster>)"` first.
+
+## Healthy
+
+```
+kubectl get imagerepository,imagepolicy -A
+flux get sources git repo-write
+flux get image update apps
+flux get kustomizations
+```
+
+- Every ImageRepository and ImagePolicy is Ready, with a tag count and no 401 or 403.
+- The source `repo-write` and the ImageUpdateAutomation `apps` are Ready.
+- `infra-configs` and `apps` are Ready.
+- After a new image, a commit by `Flux image automation`, with `[skip ci]` in its message, changes every line that carries the policy's marker. With the tags already current there is nothing to change, so no commit appears.
+
+## Likely causes
+
+None of these has been confirmed yet; move one up to "Causes seen" when it is.
+
+- **`apps` says its dependency isn't ready:** `infra-configs` is not Ready, often because the image automation in it is not. A wrong GitHub App key, a missing `flux-image-automation` Secret or a GitHub outage stops every `apps` reconcile, other manifest changes included. `flux get sources git repo-write` shows the error.
+- **The ImageRepository can't list tags:** a 401, 403 or 429 in `kubectl describe imagerepository -n <namespace> <name>`. A private registry needs a pull Secret named in the ImageRepository, with read access to each repository it lists. A public one may be limiting requests: lengthen the `interval`.
+- **The policy picks an old tag or none:** the tag it should pick is missing from the registry, or the policy's filter doesn't match it. `kubectl get imagepolicy -A -o wide` shows the tag it chose; compare it with the tags the registry lists.
+- **The tag is chosen but no commit appears:** the line has no marker, the marker names another policy, or the file is outside the automation's path, `kubernetes/apps/<cluster>/`. The marker reads `# {"$imagepolicy": "<namespace>:<policy>:tag"}`, with the policy's own namespace.
+- **A push from the automation is rejected:** another cluster's automation, or a person, pushed to `main` first. It lands at the next run, within 15 minutes. A push that is always rejected points at the branch's protection rules, or at the GitHub App lacking write access to the repo's contents.
+- **The commit lands but the pods don't change:** that is no longer image automation. `flux get kustomizations` and the app's own `HelmRelease` or Deployment show where it stopped.

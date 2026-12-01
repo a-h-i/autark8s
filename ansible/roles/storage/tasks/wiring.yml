@@ -28,7 +28,7 @@
   loop_control:
     label: "{{ item.vg }}"
 
-- name: Make the server's passphrase a key of each encrypted volume group
+- name: Make the host's passphrase a key of each encrypted volume group
   community.crypto.luks_device:
     device: "{{ item.device }}"
     state: present

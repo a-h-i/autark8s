@@ -1,6 +1,6 @@
 ---
 # Makes the host's drives match its `storage` block: observe, plan, refuse or show, apply, wire the boot.
-- name: Refuse encrypted volume groups without the server's passphrase
+- name: Refuse encrypted volume groups without the host's passphrase
   ansible.builtin.assert:
     that: luks_passphrase is defined
     fail_msg: >-

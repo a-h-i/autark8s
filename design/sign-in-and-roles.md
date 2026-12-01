@@ -47,7 +47,7 @@ How people sign in to the clusters, to Grafana and to Radar, and what they may d
 
 ## 5. Grafana
 
-- **Sign-in is the provider's, through Grafana's own client.** There is no password login and no built-in admin: a login form on a public name is a second way in that nobody needs, and Grafana is set up from git, so its server admin is rarely wanted. A cluster opts in to a local admin with `grafana-local-admin.yaml`, for example before the provider works.
+- **Sign-in is the provider's, through Grafana's own client.** There is no password login and no built-in admin: a login form on a public name is a second way in that nobody needs, and Grafana is set up from git, so its host admin is rarely wanted. A cluster opts in to a local admin with `grafana-local-admin.yaml`, for example before the provider works.
 - **The role comes from the groups:** `admin` is Admin, `developer` is Viewer, and anyone else is refused. The mapping is one line in `kubernetes/apps/base/lgtm/grafana/settings.yaml`.
 
 ## 6. Radar

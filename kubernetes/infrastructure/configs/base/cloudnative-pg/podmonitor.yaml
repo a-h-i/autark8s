@@ -1,0 +1,27 @@
+# The metrics of every Postgres instance, in any namespace, from its instance manager's exporter.
+# The Barman Cloud plugin's backup metrics come through the same exporter.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: cnpg-instances
+  namespace: cnpg-system
+spec:
+  namespaceSelector:
+    any: true
+  selector:
+    matchLabels:
+      cnpg.io/podRole: instance
+  podMetricsEndpoints:
+    - port: metrics
+      interval: 60s
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_label_cnpg_io_cluster]
+          targetLabel: cnpg_cluster
+      # Only what the alerts and a health view read; pg_settings keeps max_connections alone.
+      metricRelabelings:
+        - sourceLabels: [__name__, name]
+          regex: (cnpg_collector_(up|replica_mode|pg_wal|pg_wal_archive_status)|cnpg_pg_replication_(lag|in_recovery|is_wal_receiver_up|streaming_replicas)|cnpg_pg_stat_archiver_(archived_count|failed_count|last_archived_time|last_failed_time)|cnpg_backends_total|cnpg_pg_database_(size_bytes|xid_age)|barman_cloud_cloudnative_pg_io_(last_available_backup_timestamp|last_failed_backup_timestamp|first_recoverability_point));.*|cnpg_pg_settings_setting;max_connections
+          action: keep
+        # The exporter's own cluster label repeats cnpg_cluster; cluster is the Kubernetes cluster's name.
+        - regex: cluster
+          action: labeldrop

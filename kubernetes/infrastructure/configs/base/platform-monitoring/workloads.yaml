@@ -1,0 +1,92 @@
+# Workloads that don't run as asked: controllers short of ready pods, containers in a crash loop, and failed Jobs.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: workloads
+  namespace: monitoring
+spec:
+  groups:
+    - name: workloads
+      rules:
+        - alert: WorkloadNotRolledOut
+          expr: |
+            max by (namespace, deployment) (kube_deployment_spec_replicas)
+            - max by (namespace, deployment) (kube_deployment_status_replicas_ready)
+            > 0
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: A workload has had fewer ready pods than it asks for, for 15 minutes.
+            description: 'Deployment {{ $labels.namespace }}/{{ $labels.deployment }} is {{ $value | printf "%.0f" }} ready pods short of its replicas.'
+        - alert: WorkloadNotRolledOut
+          # Progressing turns false when a rollout passes its progressDeadlineSeconds, ten minutes by default.
+          expr: |
+            max by (namespace, deployment) (kube_deployment_status_condition{condition="Progressing", status="false"}) == 1
+            unless on (namespace, deployment)
+            max by (namespace, deployment) (kube_deployment_spec_replicas)
+            - max by (namespace, deployment) (kube_deployment_status_replicas_ready)
+            > 0
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: A workload's rollout has stopped making progress.
+            description: 'Deployment {{ $labels.namespace }}/{{ $labels.deployment }} has passed its progress deadline: its new pods are not becoming ready, and its old ones still run.'
+        - alert: WorkloadNotRolledOut
+          expr: |
+            max by (namespace, statefulset) (kube_statefulset_replicas)
+            - max by (namespace, statefulset) (kube_statefulset_status_replicas_ready)
+            > 0
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: A workload has had fewer ready pods than it asks for, for 15 minutes.
+            description: 'StatefulSet {{ $labels.namespace }}/{{ $labels.statefulset }} is {{ $value | printf "%.0f" }} ready pods short of its replicas.'
+        - alert: WorkloadNotRolledOut
+          expr: |
+            max by (namespace, daemonset) (kube_daemonset_status_desired_number_scheduled)
+            - max by (namespace, daemonset) (kube_daemonset_status_number_ready)
+            > 0
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: A workload has had fewer ready pods than it asks for, for 15 minutes.
+            description: 'DaemonSet {{ $labels.namespace }}/{{ $labels.daemonset }} is {{ $value | printf "%.0f" }} ready pods short of the nodes it should run on.'
+        - alert: ContainerCrashLooping
+          # An OOM-killed container is left to ContainerOOMKilled.
+          expr: |
+            max by (namespace, pod, container) (
+              max_over_time(kube_pod_container_status_waiting_reason{reason="CrashLoopBackOff"}[5m])
+            ) == 1
+            unless on (namespace, pod, container)
+            kube_pod_container_status_last_terminated_reason{reason="OOMKilled"} == 1
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: A container keeps exiting and Kubernetes keeps restarting it.
+            description: 'Container {{ $labels.container }} in {{ $labels.namespace }}/{{ $labels.pod }} has been in CrashLoopBackOff for 15 minutes.'
+        - alert: JobFailed
+          # A Job made in the last day, and none of its CronJob's runs has succeeded since it was made.
+          expr: |
+            max by (namespace, job_name) (kube_job_failed{condition="true"}) == 1
+            and on (namespace, job_name)
+            max by (namespace, job_name) (kube_job_created) > time() - 86400
+            unless on (namespace, job_name)
+            (
+              max by (namespace, job_name, cronjob) (
+                label_replace(kube_job_owner{owner_kind="CronJob"}, "cronjob", "$1", "owner_name", "(.+)")
+              )
+              * on (namespace, cronjob) group_left ()
+              max by (namespace, cronjob) (kube_cronjob_status_last_successful_time)
+              > on (namespace, job_name)
+              max by (namespace, job_name) (kube_job_created)
+            )
+          labels:
+            severity: warning
+          annotations:
+            summary: A Job has failed.
+            description: 'Job {{ $labels.namespace }}/{{ $labels.job_name }} failed in the last day, and its CronJob, if it has one, has not succeeded since.'

@@ -59,7 +59,7 @@ prometheus.relabel "alloy" {
     target_label = "job"
     replacement  = "alloy"
   }
-  // The log writer's `host` is the endpoint it writes to, not a server of ours.
+  // The log writer's `host` is the endpoint it writes to, not a host of ours.
   rule {
     source_labels = ["host"]
     target_label  = "endpoint"

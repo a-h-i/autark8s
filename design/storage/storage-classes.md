@@ -21,7 +21,7 @@ A reminder: Kubernetes doesn't let a StorageClass's parameters, reclaim policy o
 - **A claim for it gets exactly that.** A workload that needs fast disk, or a mirror under its data, names the class that says so.
   - The cost: its pod can run only on nodes that have that type. On a cluster with one NVMe node, an `nvme-encrypted` claim pins the workload to it.
 - **Why the name is the promise.** A claim then says what it needs in words anyone can read, and a class can't quietly mean something else on another cluster.
-- **A class from another storage driver** is written by hand, beside the driver, and follows the same naming and labels where they apply. A property the three labels don't cover, such as replication across servers, goes in the name.
+- **A class from another storage driver** is written by hand, beside the driver, and follows the same naming and labels where they apply. A property the three labels don't cover, such as replication across hosts, goes in the name.
 
 ## 3. `any-disk`
 
@@ -63,8 +63,8 @@ What the example clusters have. Yours follow from your topology.
 
 | Cluster | Its workers' data disks | Classes | Default |
 |---|---|---|---|
-| `ci` | NVMe on one server | `nvme-encrypted`, `any-disk` | `nvme-encrypted` |
-| `observability` | NVMe on two servers | `nvme-encrypted`, `any-disk` | `nvme-encrypted` |
-| `example-forgejo` | An SSD on one server, an NVMe on the other | `nvme-encrypted`, `ssd-encrypted`, `any-disk` | `any-disk` |
+| `ci` | NVMe on one host | `nvme-encrypted`, `any-disk` | `nvme-encrypted` |
+| `observability` | NVMe on two hosts | `nvme-encrypted`, `any-disk` | `nvme-encrypted` |
+| `example-forgejo` | An SSD on one host, an NVMe on the other | `nvme-encrypted`, `ssd-encrypted`, `any-disk` | `any-disk` |
 
 - **`example-forgejo` shows the mixed case.** Its data disks are named `ssd` and `nvme`, since a name means one type. Forgejo's repositories and its database claim `any-disk`, so they run on either worker.

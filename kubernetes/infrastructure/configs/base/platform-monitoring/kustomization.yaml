@@ -4,7 +4,10 @@ kind: Kustomization
 resources:
   - namespace.yaml
   - alloy.yaml
+  - cert-manager.yaml
   - cluster.yaml
   - flux.yaml
+  - nodes.yaml
   - pods.yaml
   - volumes.yaml
+  - workloads.yaml

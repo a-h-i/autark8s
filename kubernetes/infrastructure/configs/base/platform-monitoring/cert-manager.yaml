@@ -1,0 +1,27 @@
+# Certificates cert-manager fails to renew or issue.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: cert-manager
+  namespace: monitoring
+spec:
+  groups:
+    - name: cert-manager
+      rules:
+        - alert: CertificateExpiringSoon
+          # A certificate never issued reports 0; CertificateNotReady covers it.
+          expr: min by (namespace, name) (certmanager_certificate_expiration_timestamp_seconds > 0) - time() < 14 * 24 * 3600
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: cert-manager is failing to renew a certificate.
+            description: 'Certificate {{ $labels.namespace }}/{{ $labels.name }} expires in {{ $value | humanizeDuration }}.'
+        - alert: CertificateNotReady
+          expr: max by (namespace, name) (certmanager_certificate_ready_status{condition="True"}) == 0
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: cert-manager has failed to issue a certificate for an hour.
+            description: 'Certificate {{ $labels.namespace }}/{{ $labels.name }} has not been Ready for an hour, so what serves it may have an old certificate or none.'

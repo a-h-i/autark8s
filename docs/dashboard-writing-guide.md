@@ -22,7 +22,7 @@ That leaves three occasions to open a dashboard:
 
 - **After an alert:** why did it fire, since when, and what else changed?
 - **Before a decision:** capacity, placing a VM, replacing a drive.
-- **After a change:** did the upgrade, migration or new server behave?
+- **After a change:** did the upgrade, migration or new host behave?
 
 So there is no "overview" or "health" dashboard, and no panel that repeats which alerts are firing: Alertmanager shows that.
 

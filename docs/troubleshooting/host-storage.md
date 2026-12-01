@@ -1,6 +1,6 @@
 # A volume group, LUKS volume, mirror or libvirt pool is missing, or the storage plan refuses
 
-The host file's `storage` block says what a server's drives hold. `scripts/ansible storage <server>` is the dry run: it reads the server, prints the plan that would make it match, and changes nothing. An empty `actions` list means the server matches.
+The host file's `storage` block says what a host's drives hold. `scripts/ansible storage <host>` is the dry run: it reads the host, prints the plan that would make it match, and changes nothing. An empty `actions` list means the host matches.
 
 ## Healthy
 
@@ -12,12 +12,12 @@ ssh root@<ip> 'systemctl is-system-running; cat /proc/mdstat; vgs; virsh pool-li
 - Each array with every drive up, `[UU]`, or still syncing. A mirror's first sync takes hours (about 3 for 2 TB), carries on after a reboot, and the pool is usable meanwhile.
 - Each volume group of the `storage` block, and its libvirt pool `active` with autostart `yes`, beside the pool `images`.
 - One `luks-<id>` mapping per encrypted volume, and no failed `systemd-cryptsetup@` unit.
-- On a server with arrays, no `mdraid` in the initramfs: the arrays assemble after the root, and their volumes open by their keyfiles.
+- On a host with arrays, no `mdraid` in the initramfs: the arrays assemble after the root, and their volumes open by their keyfiles.
 
 Under each volume group:
 
 - **The device:** a GPT partition named after the volume group, a whole drive, or the mirror `/dev/md/<array>`, named in `/etc/mdadm.conf`.
-- **When encrypted:** a LUKS volume labelled with the volume group's name, with two keys: the keyfile `/etc/luks/<volume group>.key` (mode 0600) and the server's passphrase. `/etc/crypttab` lists it between `# BEGIN storage role` and `# END storage role`, with `nofail`.
+- **When encrypted:** a LUKS volume labelled with the volume group's name, with two keys: the keyfile `/etc/luks/<volume group>.key` (mode 0600) and the host's passphrase. `/etc/crypttab` lists it between `# BEGIN storage role` and `# END storage role`, with `nofail`.
 - **The boot order:** libvirt's daemons start after the volumes (`/etc/systemd/system/virtqemud.service.d/`), and the kernel command line has `rd.luks.uuid=<the root's LUKS id>`, so the initramfs asks only for the root.
 
 ```
@@ -44,17 +44,17 @@ A real run checks each device again right before removing it: still the planned 
 
 ## Causes seen
 
-- **`degraded` after a reboot, with a volume group missing:** its LUKS volume didn't open. `journalctl -b -u "systemd-cryptsetup@*"` says why; the keyfile or its `crypttab` line is missing. `scripts/ansible host <server> --apply` writes both again.
-- **A server installed over an older install asks for the old volume's passphrase at boot:** see [host-boot-and-unlock.md](host-boot-and-unlock.md).
+- **`degraded` after a reboot, with a volume group missing:** its LUKS volume didn't open. `journalctl -b -u "systemd-cryptsetup@*"` says why; the keyfile or its `crypttab` line is missing. `scripts/ansible host <host> --apply` writes both again.
+- **A host installed over an older install asks for the old volume's passphrase at boot:** see [host-boot-and-unlock.md](host-boot-and-unlock.md).
 
-## Checking the passphrase stays off the server's disk
+## Checking the passphrase stays off the host's disk
 
 A storage run sends the passphrase over SSH's input, never as a file. To see it on a run that formats a LUKS volume:
 
 ```
-scripts/ansible storage <server> --apply -- -vvv > /tmp/storage-run.log 2>&1
+scripts/ansible storage <host> --apply -- -vvv > /tmp/storage-run.log 2>&1
 grep -c 'AnsiballZ_' /tmp/storage-run.log
 rm /tmp/storage-run.log
 ```
 
-The count is `0`. A `PUT … AnsiballZ_` line means a module went to the server as a file, with its arguments: tell an admin. The log itself holds no secret.
+The count is `0`. A `PUT … AnsiballZ_` line means a module went to the host as a file, with its arguments: tell an admin. The log itself holds no secret.

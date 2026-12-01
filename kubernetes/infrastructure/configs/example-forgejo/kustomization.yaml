@@ -6,6 +6,8 @@ resources:
   - gateway
   - ../base/letsencrypt-dns01
   - ../base/platform-monitoring
+  # The Postgres clusters' metrics and alerts, for the operator this cluster lists.
+  - ../base/cloudnative-pg
   - ../base/oidc-rbac
   - ../base/security
   # The IAM user's keys for the DNS-01 solver (access_key_id, secret_access_key); getting-started.md.

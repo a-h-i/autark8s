@@ -1,11 +1,11 @@
-# Describing a server
+# Describing a host
 
 Reads a Hetzner dedicated server's hardware and writes what the repo needs to install it.
 
 - **Needs:** the server in Robot. `scripts/robot host list` shows a new one as `new`, with its main IP.
-- **Leaves:** `topology/hosts/<server>.yaml` with a `storage` block, the server's passphrase, and its name in Robot.
+- **Leaves:** `topology/hosts/<host>.yaml` with a `storage` block, the host's passphrase, and its name in Robot.
 
-Run every command from the repo root. `<server>` is the server's name and `<ip>` its main IPv4 address.
+Run every command from the repo root. `<host>` is the host's name and `<ip>` its main IPv4 address.
 
 ## 1. The rescue system
 
@@ -19,10 +19,10 @@ The keys log you in; Robot's root password for the rescue system isn't shown.
 ## 2. The host file
 
 ```
-scripts/robot host probe <ip> --name <server> --write
+scripts/robot host probe <ip> --name <host> --write
 ```
 
-It writes `topology/hosts/<server>.yaml`: the memory, the CPUs, the region, the Robot number, the uplink's MAC and every drive by its stable name. [topology/README.md](../../topology/README.md) has every field. Review `reserve_mib` and `cpus.exclusive`: the draft gives 8192 and no exclusive cores.
+It writes `topology/hosts/<host>.yaml`: the memory, the CPUs, the region, the Robot number, the uplink's MAC and every drive by its stable name. [topology/README.md](../../topology/README.md) has every field. Review `reserve_mib` and `cpus.exclusive`: the draft gives 8192 and no exclusive cores.
 
 Add the `storage` block: the system drive and the volume groups ([topology/README.md](../../topology/README.md#storage-the-disk-layout)).
 
@@ -39,13 +39,13 @@ Check it: `scripts/check --only topology-schema` and `scripts/check --only host-
 
 ## 3. The passphrase (person)
 
-Every server has one, even with nothing encrypted:
+Every host has one, even with nothing encrypted:
 
 ```
 scripts/host-luks-init
 ```
 
-It gives every server in `topology/hosts/` that has none a random `luks_passphrase`, in `ansible/inventory/host_vars/<server>.sops.yaml`, and never replaces one. By hand, `sops edit ansible/inventory/host_vars/<server>.sops.yaml` with the one key `luks_passphrase`: one line, at least 20 characters, and without `PASSWD` anywhere in it. The install, the `storage` role and `scripts/unlock` all read it from there.
+It gives every host in `topology/hosts/` that has none a random `luks_passphrase`, in `ansible/inventory/host_vars/<host>.sops.yaml`, and never replaces one. By hand, `sops edit ansible/inventory/host_vars/<host>.sops.yaml` with the one key `luks_passphrase`: one line, at least 20 characters, and without `PASSWD` anywhere in it. The install, the `storage` role and `scripts/unlock` all read it from there.
 
 ## 4. Robot's name
 

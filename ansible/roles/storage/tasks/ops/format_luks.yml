@@ -39,7 +39,7 @@
     --key-file /etc/luks/{{ storage_action.vg }}.key {{ storage_action.device }}
   changed_when: true
 
-- name: Add the server's passphrase as a second key
+- name: Add the host's passphrase as a second key
   community.crypto.luks_device:
     device: "{{ storage_action.device }}"
     state: present

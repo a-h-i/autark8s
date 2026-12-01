@@ -1,6 +1,6 @@
 # Repo layout
 
-How this repo is organised so that it can run several clusters on several servers. It applies to every cluster. Examples use `observability`, `ci` and `<cluster>` for any cluster.
+How this repo is organised so that it can run several clusters on several hosts. It applies to every cluster. Examples use `observability`, `ci` and `<cluster>` for any cluster.
 
 **The trees below are examples.** They show the conventions with sample entries. They aren't a listing of every cluster, controller or app, so adding one doesn't change them. Change them only when a convention changes.
 
@@ -12,7 +12,7 @@ How this repo is organised so that it can run several clusters on several server
   2. configs: custom resources that need those CRDs;
   3. apps: workloads.
 - **Secrets live only in cluster folders**, never in a base. Each cluster's secrets are encrypted to that cluster's key.
-- **Servers and clusters are described separately**, so one server can carry VMs from several clusters.
+- **Hosts and clusters are described separately**, so one host can carry VMs from several clusters.
 - **No application code.** A change to an app is built into an image in a repo of its own, and this repo deploys that image.
 
 ## 2. Top level
@@ -34,7 +34,6 @@ How this repo is organised so that it can run several clusters on several server
 ├── docs/runbooks/                  one per goal: the path to it
 ├── docs/procedures/                steps that several runbooks share, each written once
 ├── docs/troubleshooting/           what healthy looks like, how to check it, and the causes seen
-├── docs/observability/             what metrics mean on the hosts and clusters
 ├── scripts/                        doctor, check, credentials on tmpfs, the OpenTofu wrapper (tofu),
 │                                   cluster-bootstrap, the Hetzner auction watcher, robot,
 │                                   host-capacity, outdated, talosconfig, kubeconfig, example-keys, host-luks-init,
@@ -47,7 +46,7 @@ How this repo is organised so that it can run several clusters on several server
 ├── topology/
 │   ├── schemas/                    a JSON Schema per kind of file below (the topology-schema check)
 │   ├── hosts/
-│   │   └── <server>.yaml           per server: libvirt URI, memory and reserve, CPU pools
+│   │   └── <host>.yaml           per host: libvirt URI, memory and reserve, CPU pools
 │   │                               (exclusive and shared), disk layout; its pools derive from it
 │   ├── clusters/
 │   │   └── <cluster>.yaml          per cluster: its node pools, and in each its VMs, placed
@@ -57,14 +56,14 @@ How this repo is organised so that it can run several clusters on several server
 ├── accounts/
 │   └── <service>.sops.yaml         an outside account's credentials, such as hetzner-robot
 ├── ansible/                        run from here; ansible.cfg, requirements.yml (pinned collections)
-│   ├── installimage/               post-install.sh; each server's installimage config is printed
+│   ├── installimage/               post-install.sh; each host's installimage config is printed
 │   │                               by `scripts/robot host installimage`
 │   ├── inventory/
 │   │   ├── topology.sh             the inventory: every host file, with its clusters
 │   │   └── host_vars/              per host with something encrypted: the LUKS passphrase
 │   ├── roles/                      base, resolvers, ssh, storage, libvirt, network, nftables, diagnostics,
 │   │                               libvirt_exporter, smartctl_exporter, alloy; install
-│   ├── playbooks/                  install.yml installs a server from rescue; host.yml sets up a
+│   ├── playbooks/                  install.yml installs a host from rescue; host.yml sets up a
 │   │                               host; storage.yml its drives only (--check: the plan);
 │   │                               update.yml updates its packages; reboot.yml reboots it and
 │   │                               unlocks its root
@@ -172,6 +171,7 @@ All layers except `flux-system` set `prune: true`, `decryption` with the provide
 - **A data service only one app uses is a part of that app:** its own folder under the app's, such as `apps/base/<app>/cache-valkey/`, not a base of its own.
 - **Alerts live next to what they watch.** Dashboards live in `dashboards/`, outside the layers.
   - Platform ones go in `configs/base/platform-monitoring/`.
+  - An operator's go in a configs base named after it, such as `configs/base/cloudnative-pg/`, listed by the clusters that list the operator.
   - The hosts' alerts and `Watchdog` go in the observability cluster's overlay of it, `configs/observability/platform-monitoring/`.
   - An app's own alerts go with the app, in `apps/base/<app>/`.
 - **Observability is an app.** That works only if the Prometheus Operator's CRDs come first: the controllers' charts create ServiceMonitors, and `configs` holds PrometheusRules.
@@ -316,7 +316,7 @@ ResourceSets come from the Flux Operator, so Flux is installed through it instea
   2. `tofu/clusters/<name>/`, a copy of another root with the cluster's name and state key changed, and its `state.sops.yaml` from `scripts/tofu-state-init <name>` ([tofu/clusters/README.md](../tofu/clusters/README.md)); and `talos/<name>/`;
   3. `kubernetes/clusters/<name>/` (`scripts/render-cluster-vars <name>`, and a copy of another cluster's `kustomization.yaml`; [kubernetes/clusters/README.md](../kubernetes/clusters/README.md)), `kubernetes/infrastructure/controllers/<name>/` (with `scripts/render-storage <name>` when a VM has a data disk, §3.3), `kubernetes/infrastructure/configs/<name>/` and `kubernetes/apps/<name>/`;
   4. a new age key, and its rules in `.sops.yaml`.
-- **A server:** `topology/hosts/<server>.yaml`, whose `storage` block gives its installimage config. The Ansible inventory is built from `topology/`.
+- **A host:** `topology/hosts/<host>.yaml`, whose `storage` block gives its installimage config. The Ansible inventory is built from `topology/`.
 - **An app:** `kubernetes/apps/base/<app>/`, then an entry (usually a subfolder) in each cluster that runs it. [Adding an app](../docs/runbooks/add-an-app.md) has the steps.
   - A service only that app uses, such as its database, is a subfolder of the app, named after its role and its technology (`db-postgres`).
   - A service two apps share is an app of its own.

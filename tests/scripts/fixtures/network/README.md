@@ -19,4 +19,4 @@ The network role's filters (`ansible/roles/network/filter_plugins/network.py`) r
 - `host-second-run.json`: the same after it: `br-vlan4000` with no address and its own MAC, and `vlan4000` on the uplink, sharing the uplink's MAC.
 - `host.vars.json`: the host's inventory variables the role reads (`clusters`, `uplink_mac`, `ansible_host`).
 
-The outputs follow the tools' formats as observed with NetworkManager 1.56.1 and iproute2 on a workstation, not as captured from a server. iproute2 prints `permaddr` only when it differs from `address`.
+The outputs follow the tools' formats as observed with NetworkManager 1.56.1 and iproute2 on a workstation, not as captured from a host. iproute2 prints `permaddr` only when it differs from `address`.

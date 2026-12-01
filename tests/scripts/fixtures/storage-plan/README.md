@@ -9,12 +9,12 @@ The storage role's planner (`ansible/roles/storage/filter_plugins/storage_plan.p
 
 ## Files
 
-- `render.py <scenario.json>` prints `observed` for a server described compactly (drives, partitions, what sits on each, arrays, mounts, VMs). The tests edit a copy of a scenario with yq, then render it.
-- `host-a-blank.json`, `host-a-built.json`, `host-b-blank.json`, `host-b-built.json`: two servers, freshly installed and with their storage built.
+- `render.py <scenario.json>` prints `observed` for a host described compactly (drives, partitions, what sits on each, arrays, mounts, VMs). The tests edit a copy of a scenario with yq, then render it.
+- `host-a-blank.json`, `host-a-built.json`, `host-b-blank.json`, `host-b-built.json`: two hosts, freshly installed and with their storage built.
 - `host-a.declared.json`, `host-b.declared.json`: their `storage` blocks, as the role passes them.
 - `invariant.py <observed.json> <plan.json>` checks a plan against the protected set it computes from the raw outputs alone, without the planner's code. Every test plan passes through it.
 
-The outputs `render.py` writes follow the tools' formats as documented, not as captured from a server. The first real runs save real observations (`-e storage_dump=<path>`); add them here as fixtures.
+The outputs `render.py` writes follow the tools' formats as documented, not as captured from a host. The first real runs save real observations (`-e storage_dump=<path>`); add them here as fixtures.
 
 ## Observation keys
 

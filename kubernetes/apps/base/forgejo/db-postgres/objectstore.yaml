@@ -1,0 +1,25 @@
+# Where db-postgres archives WAL and keeps base backups. A cluster's overlay names the bucket
+# and its endpoint, allows the egress to it, and holds the Secret db-postgres-backup
+# (keys access-key-id, secret-access-key, region).
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: db-postgres
+  namespace: forgejo
+spec:
+  retentionPolicy: "30d"
+  configuration:
+    s3Credentials:
+      accessKeyId:
+        name: db-postgres-backup
+        key: access-key-id
+      secretAccessKey:
+        name: db-postgres-backup
+        key: secret-access-key
+      region:
+        name: db-postgres-backup
+        key: region
+    wal:
+      compression: lz4
+    data:
+      compression: gzip

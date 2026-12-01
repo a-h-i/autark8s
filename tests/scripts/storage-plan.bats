@@ -216,7 +216,7 @@ JSON
   refused "the root is on an md array (/dev/md126), which is out of scope"
 }
 
-@test "the planner refuses a drive that resolves to a partition, or isn't on the server" {
+@test "the planner refuses a drive that resolves to a partition, or isn't on the host" {
   use host-a-built host-a
   sc '.override["resolve:" + strenv(s6648)] = {"rc": 0, "stdout": "/dev/nvme1n1p2\n"}'
   plan
@@ -225,7 +225,7 @@ JSON
   use host-a-built host-a
   sc '.override["resolve:" + strenv(s6648)] = {"rc": 1, "stdout": ""}'
   plan
-  refused "the drive $s6648 isn't on the server"
+  refused "the drive $s6648 isn't on the host"
 }
 
 @test "the planner refuses a partition whose size in the kernel differs from the disk's table" {
@@ -328,7 +328,7 @@ create_vg vms" ]
   [ "$(yq -p json '.actions[0].typecode' <<<"$output")" = 8e00 ]
 }
 
-@test "built servers get no action" {
+@test "built hosts get no action" {
   use host-a-built host-a
   plan
   no_errors
@@ -860,7 +860,7 @@ dev-disk-by\\x2dpartuuid-${partuuid//-/\\x2d}.device" ]
   [ "$(yq -p json '.crypttab | length' <<<"$output")" = 0 ]
 }
 
-@test "wiring fails when the server still differs from the host file after the run" {
+@test "wiring fails when the host still differs from the host file after the run" {
   use host-a-blank host-a
   filter wiring
   [[ "$(yq -p json '.errors | join("\n")' <<<"$output")" == *"after the run, the plan still has actions: create_partition vms"* ]]

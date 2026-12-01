@@ -1,6 +1,6 @@
 # VMs can't reach each other across the vSwitch, or can't reach the internet
 
-Clusters on a vSwitch have nodes on several servers. Their traffic crosses Hetzner's vSwitch on a VLAN, at MTU 1400, between the servers' `br-vlan<vlan>` bridges. The examples use VLAN 4000 and the node network `10.32.1.0/24` of `observability`. The hosts have no address in it, so they don't answer a ping there; each host is `10.33.1.1` on its own way-out network. Check each host by itself first: [host-network.md](host-network.md).
+Clusters on a vSwitch have nodes on several hosts. Their traffic crosses Hetzner's vSwitch on a VLAN, at MTU 1400, between the hosts' `br-vlan<vlan>` bridges. The examples use VLAN 4000 and the node network `10.32.1.0/24` of `observability`. The hosts have no address in it, so they don't answer a ping there; each host is `10.33.1.1` on its own way-out network. Check each host by itself first: [host-network.md](host-network.md).
 
 ## Healthy
 

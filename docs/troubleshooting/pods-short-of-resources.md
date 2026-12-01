@@ -35,6 +35,6 @@ For one pod: `kubectl -n <namespace> describe pod <pod>`. Its events say why the
 
 None of these has been confirmed; move one up to "Causes seen" when it is.
 
-- **Requests that outgrew the cluster:** a new workload or more replicas, and every node's requests are near its allocatable. The way out is smaller requests (compare `kubectl top pod -A` with the pods' requests) or another node ([add-a-server-to-a-cluster.md](../runbooks/add-a-server-to-a-cluster.md)).
+- **Requests that outgrew the cluster:** a new workload or more replicas, and every node's requests are near its allocatable. The way out is smaller requests (compare `kubectl top pod -A` with the pods' requests) or another node ([add-a-host-to-a-cluster.md](../runbooks/add-a-host-to-a-cluster.md)).
 - **A volume pinned to a full node:** a TopoLVM claim ties its pod to one node, so the pod waits for that node even when others have room. The pod's events name the volume node affinity.
 - **A memory limit set below what the container needs:** `ContainerOOMKilled` repeats for the same container, and `kubectl top pod` shows its memory at its limit.

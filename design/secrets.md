@@ -35,7 +35,7 @@ The keys and the encrypted files the repo ships with are examples that nobody ca
 
 - **Beside what reads it.** A secret that one tool owns sits in that tool's folder.
   - An app's Secret is one file beside the app, in the cluster's own folder, named after the Secret: `kubernetes/apps/<cluster>/<app>/<secret>.sops.yaml`.
-  - A server's secrets are Ansible variables: `ansible/inventory/host_vars/<server>.sops.yaml`.
+  - A host's secrets are Ansible variables: `ansible/inventory/host_vars/<host>.sops.yaml`.
 - **`accounts/<service>.sops.yaml`** holds the credentials of an outside account that several tools or people use, such as a provider's API user. One file per account, named after the service and the kind of login: `hetzner-robot`, not `hetzner`.
 - **A file's keys are plain text;** only the values are encrypted. `yq 'del(.sops) | keys' <file>` shows what a file holds without a key.
 - **Every cluster has the same three files,** each made once by its own script, in the order the [create a cluster](../docs/runbooks/create-a-cluster.md) runbook gives:
@@ -69,6 +69,6 @@ State and plans are encrypted before they leave the machine. The state holds the
 
 The file in git is the only copy of the first two. Keep the repo and the admins' keys backed up.
 
-- **A server's disk passphrase,** in its `host_vars` file: without it the server's disks can't be unlocked.
+- **A host's disk passphrase,** in its `host_vars` file: without it the host's disks can't be unlocked.
 - **A cluster's state passphrase,** in `state.sops.yaml`: without it the state can't be read.
 - **The admins' keys:** if every admin loses theirs, nothing in the repo can be decrypted.

@@ -71,7 +71,7 @@ Nothing enforces a name. This is the convention the platform's own services foll
 - **An app's name is free:** `foo.example.com`, or a domain of its own, `foo.com`. The name belongs to the product, not to the cluster it happens to run on, and it shouldn't change when the app moves.
   - What it needs: external-dns and the certificate issuer write only in the zones they are given, which as shipped is the platform's. An app's zone is added to both in the cluster's own folder, with a credential allowed to write there.
 - **The APIs' name is not served by the Gateway** ([networking/cni.md](networking/cni.md#4-public-addresses)).
-- **Servers have no DNS names.** Ansible and SSH reach them by the address in `topology/hosts/`.
+- **Hosts have no DNS names.** Ansible and SSH reach them by the address in `topology/hosts/`.
 
 ## 6. Samples
 

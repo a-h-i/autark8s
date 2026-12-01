@@ -1,4 +1,4 @@
-# Updating a server
+# Updating a host
 
 Updates every package on a host with the `update` playbook.
 

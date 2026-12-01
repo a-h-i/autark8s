@@ -2,7 +2,7 @@
 
 The install playbook's guard (`ansible/roles/install/filter_plugins/install_guard.py`) reads two documents:
 
-- `observed`: `{"commands": {<key>: {"rc": <exit code>, "stdout": <raw output>, "stderr": <raw errors>}}}`, one entry per command below. The play runs the first thirteen on the server with `raw` and the last two on this machine. The guard does all the parsing. Output that fails, is empty, is missing or isn't in its format is a refusal naming the command, never "none". The one silence that is an answer: `processes` with exit code 1 (pgrep found nothing).
+- `observed`: `{"commands": {<key>: {"rc": <exit code>, "stdout": <raw output>, "stderr": <raw errors>}}}`, one entry per command below. The play runs the first thirteen on the host with `raw` and the last two on this machine. The guard does all the parsing. Output that fails, is empty, is missing or isn't in its format is a refusal naming the command, never "none". The one silence that is an answer: `processes` with exit code 1 (pgrep found nothing).
 - `declared`: the host's inventory variables (`name`, `ansible_host`, `provider_id`, `hardware_drives`, `uplink_mac`, `storage`), `clusters` (the names of the clusters that list it), `has_passphrase`, and `passphrase_errors` (the names of the rules `luks_passphrase` breaks; the value itself never reaches the guard).
 
 `python3 -I install_guard.py observed.json declared.json` prints `{"ok", "errors", "notes", "target", "destroys", "erases"}`. `ok` is true only when every guard ran and held. `--commands declared.json` prints the commands the play runs, `--passphrase-errors <file>` the rules a value breaks, `--marker <log>` the host key post-install printed, and `--keys` the keys below.
@@ -12,7 +12,7 @@ The install playbook's guard (`ansible/roles/install/filter_plugins/install_guar
 - `render.py <scenario.json>` prints `observed` for a server described compactly: hostname, kernel command line, root mount, the drives by by-id name with what lsblk shows under each, the system drive's wipefs signatures, NICs, PVs, VM processes, Robot's answer and the generated config, plus `rc` and `stderr` maps that override a command's exit code and errors. The tests edit a copy of a scenario with yq, then render it, and may edit the rendered observation too.
 - `host-1-rescue.json`: `host-1` in the rescue system with blank drives.
 - `host-1-rescue-with-signatures.json`: the same after an earlier unencrypted install: GPT, `/boot`, the volume group `system` on the system drive, and a LUKS partition on the other.
-- `host-1-installed.json`: the same server running its installed system.
+- `host-1-installed.json`: the same host running its installed system.
 - `host-1.declared.json`: its inventory variables.
 - `invariant.py <observed.json> <declared.json> <result.json>` checks a result's destroy list against the system drive and what lsblk shows under it, computed from the raw outputs alone. Every test result passes through it.
 

@@ -1,29 +1,29 @@
-# Adding a server to a cluster
+# Adding a host to a cluster
 
-- **The goal:** an existing cluster has VMs on one more server.
-- **Triggered by:** the cluster needs more capacity, which the Cluster capacity dashboard shows (`dashboards/clusters/capacity.json`; its hosts' room is on Host capacity, `dashboards/hosts/capacity.json`), or nodes on a second server.
+- **The goal:** an existing cluster has VMs on one more host.
+- **Triggered by:** the cluster needs more capacity, which the Cluster capacity dashboard shows (`dashboards/clusters/capacity.json`; its hosts' room is on Host capacity, `dashboards/hosts/capacity.json`), or nodes on a second host.
 
-Run every command from the repo root. `<cluster>` is the cluster and `<server>` the new server.
+Run every command from the repo root. `<cluster>` is the cluster and `<host>` the new host.
 
-## 1. The server's description
+## 1. The host's description
 
-[describe-a-server.md](../procedures/describe-a-server.md), every step: the rescue system, the host file with its `storage` block, the passphrase **(person)** and Robot's name.
+[describe-a-host.md](../procedures/describe-a-host.md), every step: the rescue system, the host file with its `storage` block, the passphrase **(person)** and Robot's name.
 
 - The `storage` block holds the volume groups the new VMs' disks go on. A data disk's `storage_pool` names one of them in step 3.
 - Expected: `scripts/check --only topology-schema --only host-capacity` passes.
 
 ## 2. The vSwitch
 
-A cluster on two servers must be in a vSwitch file: the topology module refuses it otherwise, so this comes before step 3.
+A cluster on two hosts must be in a vSwitch file: the topology module refuses it otherwise, so this comes before step 3.
 
-- **The cluster is already on a vSwitch:** nothing to do here. Step 5 connects the new server to it.
+- **The cluster is already on a vSwitch:** nothing to do here. Step 5 connects the new host to it.
 - **The cluster is on no vSwitch:** [put-a-cluster-on-a-vswitch.md](../procedures/put-a-cluster-on-a-vswitch.md), steps 1 and 2, in step 3's commit. Its step 4 moves the running VMs onto the vSwitch, in step 7 here.
 
 ## 3. The topology change
 
 One commit, on `main`, not pushed until step 9: a push deploys the Kubernetes part before the new nodes exist.
 
-1. `topology/clusters/<cluster>.yaml`: `hosts` gains `<server>`, and a pool gains the new nodes, each with `host: <server>` and an `ip_last_octet` unused in the cluster. A data disk's `storage_pool` is a volume group from the server's host file.
+1. `topology/clusters/<cluster>.yaml`: `hosts` gains `<host>`, and a pool gains the new nodes, each with `host: <host>` and an `ip_last_octet` unused in the cluster. A data disk's `storage_pool` is a volume group from the host's host file.
 2. `scripts/render-storage <cluster>`, when a new node has a data disk. It writes the two TopoLVM files: a new type of storage adds a class, and a new set of keys adds an lvmd.
 3. What the cluster's workloads need from the new nodes, such as a node selector or a replica count.
 4. `mise run check` and `mise run test`.
@@ -33,8 +33,8 @@ One commit, on `main`, not pushed until step 9: a push deploys the Kubernetes pa
 
 ## 4. The install
 
-1. [install-a-server.md](../procedures/install-a-server.md), steps 1 to 3: the rescue system, the install, the unlock and the verify.
-2. **Update it:** [update-a-server.md](../procedures/update-a-server.md). The installed image is older than the packages, and the update's reboot costs nothing while the server runs no VMs.
+1. [install-a-host.md](../procedures/install-a-host.md), steps 1 to 3: the rescue system, the install, the unlock and the verify.
+2. **Update it:** [update-a-host.md](../procedures/update-a-host.md). The installed image is older than the packages, and the update's reboot costs nothing while the host runs no VMs.
 
 ## 5. The vSwitch connection
 
@@ -42,7 +42,7 @@ One commit, on `main`, not pushed until step 9: a push deploys the Kubernetes pa
 
 ## 6. The setup
 
-[install-a-server.md](../procedures/install-a-server.md), steps 4 and 5, the setup and the reboot. The setup builds the server's bridge for the cluster from step 3's topology. It needn't wait for step 5's `ready`: the bridge and its VLAN port are the server's own, and its check reads only the server.
+[install-a-host.md](../procedures/install-a-host.md), steps 4 and 5, the setup and the reboot. The setup builds the host's bridge for the cluster from step 3's topology. It needn't wait for step 5's `ready`: the bridge and its VLAN port are the host's own, and its check reads only the host.
 
 ## 7. The VMs
 
@@ -51,9 +51,9 @@ One commit, on `main`, not pushed until step 9: a push deploys the Kubernetes pa
 
 What the new VMs add to the plan:
 
-- Each new VM gets its domain, its system and data volumes and its config ISO on the new server's provider, and a Talos machine. The new server also gets the cluster's way-out network, at the same address as on the other servers, and the Talos ISO.
+- Each new VM gets its domain, its system and data volumes and its config ISO on the new host's provider, and a Talos machine. The new host also gets the cluster's way-out network, at the same address as on the other hosts, and the Talos ISO.
 - `terraform_data.vms` changes in place: it records the VMs' IDs.
-- **Stop** if a volume is destroyed or replaced, or a VM is on another server's provider.
+- **Stop** if a volume is destroyed or replaced, or a VM is on another host's provider.
 - The apply prints the new nodes' addresses in `node_ips`.
 
 ## 8. The nodes

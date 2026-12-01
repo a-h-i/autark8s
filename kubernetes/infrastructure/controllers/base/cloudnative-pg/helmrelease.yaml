@@ -24,3 +24,25 @@ spec:
       create: true
     monitoring:
       podMonitorEnabled: true
+---
+# The Barman Cloud plugin: WAL archiving and backups to an object store, for the Postgres
+# clusters that name it. It runs beside the operator and needs cert-manager for its certificates.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: plugin-barman-cloud
+  namespace: cnpg-system
+spec:
+  interval: 30m
+  releaseName: plugin-barman-cloud
+  dependsOn:
+    - name: cloudnative-pg
+    - name: cert-manager
+      namespace: cert-manager
+  chart:
+    spec:
+      chart: plugin-barman-cloud
+      version: 0.9.0
+      sourceRef:
+        kind: HelmRepository
+        name: cloudnative-pg

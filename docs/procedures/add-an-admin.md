@@ -1,9 +1,9 @@
 # Adding an admin
 
-Gives one more person the right to decrypt every secret in the repo, and to log in to the servers.
+Gives one more person the right to decrypt every secret in the repo, and to log in to the hosts.
 
 - **Needs:** an existing admin, with their age key, and the new admin's age public key and SSH public key. [Setting up a workstation](../runbooks/set-up-a-workstation.md#4-your-age-key-admin-person) says how the new admin makes the age key. Neither public key is a secret.
-- **Leaves:** every encrypted file readable by the new admin, and their SSH key on each server after its next Ansible run.
+- **Leaves:** every encrypted file readable by the new admin, and their SSH key on each host after its next Ansible run.
 
 The existing admin does every step, from the repo root.
 

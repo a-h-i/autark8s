@@ -1,4 +1,4 @@
-# Ceph, for storage that outlives a server
+# Ceph, for storage that outlives a host
 
 A suggested shape for replicated storage, for a cluster that needs it, built on [Ceph](https://ceph.io/), an open-source storage system that keeps data in several copies across servers. The repo ships none of it: every volume here is local ([topolvm.md](topolvm.md)). Read this as a starting point, not as something tested.
 
@@ -8,32 +8,32 @@ Most stateful workloads don't. A data store that replicates itself runs better o
 
 - **Storage that keeps data available and loses almost none of it is expensive,** whoever runs it. The less data you may lose and the sooner you must be back, the more servers, copies, network and people it takes.
 - **So our advice is to meet those targets in the application first.** A data store knows what its data means, and can protect it for less than storage that copies every block. It can also lean on a cloud provider's object storage, which is cheap because of its scale.
-  - An example: Postgres with replicas on other servers, its write-ahead log archived continuously to S3 and base backups shipped there. A lost server costs a failover, and a lost site costs a restore to any point in time.
+  - An example: Postgres with replicas on other hosts, its write-ahead log archived continuously to S3 and base backups shipped there. A lost host costs a failover, and a lost site costs a restore to any point in time.
 - **Replicated storage is for what is left** once that is done.
 - **Fine on local volumes:** Postgres through CloudNativePG, a message broker with quorum queues, anything whose lasting copy is in object storage.
-  - What that needs: each replica on a different server, so the cluster spans at least three, and backups to an object store.
+  - What that needs: each replica on a different host, so the cluster spans at least three, and backups to an object store.
 - **Needs replicated storage:** a workload that
   - holds state it can't replicate itself;
   - needs a volume several pods mount at once (`ReadWriteMany`);
-  - or needs its volume to follow it to another server.
+  - or needs its volume to follow it to another host.
 
 ## 2. The suggested shape
 
-- **Ceph on servers of its own,** outside the servers that run the clusters' VMs.
+- **Ceph on servers of its own,** outside the hosts that run the clusters' VMs.
 - **Each Kubernetes cluster is a client.** It runs Rook in external mode, with Ceph's CSI driver, and holds nothing of Ceph itself.
 - **A pool and a client key per cluster.** The key is limited to that pool, so one cluster can't read another's volumes.
 - **Block volumes first** (RBD, `ReadWriteOnce`): an app asks for one with one line, the class's name. The shared file system (CephFS, `ReadWriteMany`) is added to the same Ceph cluster when a workload needs it.
 - **Object storage from the same cluster** (RGW, an S3-compatible API), for uploads, build artifacts and backups: an object store of your own for the apps that need one.
 - **A second site,** where one is wanted: RBD mirroring, asynchronous and based on snapshots, to a Ceph cluster in another location. A local write never waits for the far copy.
 - **All Ceph traffic encrypted end to end:** inside the Ceph cluster, from the Kubernetes clusters to it, and between sites.
-- **Encrypted at rest as well.** The servers that run the VMs encrypt their drives, and data that moves to Ceph should not lose that: Ceph can encrypt each OSD's drive. Traffic encryption doesn't cover a drive that leaves the datacentre.
+- **Encrypted at rest as well.** The hosts encrypt their drives, and data that moves to Ceph should not lose that: Ceph can encrypt each OSD's drive. Traffic encryption doesn't cover a drive that leaves the datacentre.
 - **How the clusters reach it.** Over the public addresses of the storage servers, through each node's way out. It needs nothing the servers don't already have, which is why it comes first.
   - **Keep the storage servers in the same location as the clusters.** Every write waits for a round trip to them. Within one datacentre that is a fraction of a millisecond; between locations it is the difference between a usable volume and a slow one.
-  - **The servers that run the VMs need the fast uplink too.** A 10 Gbit/s link on the storage side is worth little behind a 1 Gbit/s link on the client side, and storage then shares that link with everything else the clusters send.
+  - **The hosts need the fast uplink too.** A 10 Gbit/s link on the storage side is worth little behind a 1 Gbit/s link on the client side, and storage then shares that link with everything else the clusters send.
   - **Encryption is not optional on this path.**
-  - **A firewall on Ceph's side as one more layer:** the storage servers accept Ceph's ports only from a short list of addresses, those of the servers that run the clusters and of each other. Keys and encryption still do the real work; the list keeps everyone else from trying.
+  - **A firewall on Ceph's side as one more layer:** the storage servers accept Ceph's ports only from a short list of addresses, those of the hosts and of each other. Keys and encryption still do the real work; the list keeps everyone else from trying.
 
-**What a volume on it does that a local one can't.** A pod runs on one server with its volume attached over the network. That server fails: the VM is gone, the data isn't, because Ceph keeps its copies on the storage servers. Kubernetes starts the pod on another server and the driver attaches the same volume, with no restore and no copy. On a local volume the pod waits for its server to come back, or for a restore from backup.
+**What a volume on it does that a local one can't.** A pod runs on one host with its volume attached over the network. That host fails: the VM is gone, the data isn't, because Ceph keeps its copies on the storage servers. Kubernetes starts the pod on another host and the driver attaches the same volume, with no restore and no copy. On a local volume the pod waits for its host to come back, or for a restore from backup.
 
 ### A small cluster: four storage servers
 
@@ -83,12 +83,12 @@ Ceph's daemons should run on the storage servers themselves, not in VMs on them:
 - **The plain way is the smaller system,** and the one most Ceph documentation and experience assume.
 - **Either way the clusters that use it are clients,** through Rook in external mode ([§2](#2-the-suggested-shape)).
 
-## 4. Why not on the servers that run the VMs
+## 4. Why not on the hosts
 
 - **It would put a storage system beneath every VM,** and every VM's disk would depend on it.
-- **It takes most of what a small server can hold:** a server with two drives has little left once data is kept in three copies.
+- **It takes most of what a small host can hold:** a host with two drives has little left once data is kept in three copies.
 - **It slows workloads that write a lot,** which is most of what a cluster's own data stores do.
-- **It opens the servers' firewall to the guests' networks,** which the servers otherwise never listen on ([firewalls.md](../networking/firewalls.md)).
+- **It opens the hosts' firewall to the guests' networks,** which the hosts otherwise never listen on ([firewalls.md](../networking/firewalls.md)).
 
 ## 5. How it fits the rest
 
@@ -127,7 +127,7 @@ None of this is special to servers you run yourself. It comes with any storage t
 
 ## 8. What it costs
 
-- **Servers.** Four more to buy and run, each with a fast uplink, and the same uplink on the servers that run the VMs.
+- **Servers.** Four more to buy and run, each with a fast uplink, and the same uplink on the hosts.
 - **A second system to run:** installing, upgrading and monitoring it, and a procedure each for a full cluster, a slow drive and a lost server.
 - **A network round trip on every write,** and encryption on top of it.
 - **Capacity:** every volume takes its size three times over.

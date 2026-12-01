@@ -4,10 +4,10 @@ Instructions for coding agents working in this repo. People start at [README.md]
 
 ## What this repo is
 
-Everything a server or a cluster runs is described here:
+Everything a host or a cluster runs is described here:
 
-1. `topology/` says what each server offers, and which cluster runs on which servers.
-2. Ansible installs the servers and sets them up to run VMs.
+1. `topology/` says what each host offers, and which cluster runs on which hosts.
+2. Ansible installs the hosts and sets them up to run VMs.
 3. OpenTofu creates the VMs, which run Talos Linux, and bootstraps each cluster.
 4. Flux applies everything under `kubernetes/` from `main`, so every merge to `main` is a deploy.
 
@@ -19,11 +19,11 @@ Everything a server or a cluster runs is described here:
   - A new secret file is yours to create, with `scripts/secret-skeleton`: it writes the file encrypted, with the keys you name and empty values. The person fills them in with the `sops edit` command it prints. Never add a key to an encrypted file with an editor.
   - The repo's scripts may encrypt and decrypt, and you may run them. They keep decrypted values in memory, under `$XDG_RUNTIME_DIR/autark8s/<cluster>/`. Never copy a value out of there.
   - Public keys are not secrets: SSH `authorized_keys` entries and age recipients.
-- **Clusters and servers:** reading is fine. Anything that changes one needs the person's explicit OK first:
+- **Clusters and hosts:** reading is fine. Anything that changes one needs the person's explicit OK first:
   - `tofu apply`;
   - `talosctl apply-config`, `upgrade` or `reset`;
   - `kubectl apply`, `edit` or `delete`, and suspending Flux;
-  - `ansible-playbook` against a server.
+  - `ansible-playbook` against a host.
 - **Never remove a `prevent_destroy`** to get an apply through. Never force-push `main`.
 - **Commit and push only when asked.**
 
@@ -33,8 +33,8 @@ Follow the document for the task. It is scoped to the task and holds the rules t
 
 | You are about to | Follow |
 |---|---|
-| Do a task that has a runbook: a new app, a new cluster, one more server, a new observability tenant | [docs/runbooks/](docs/runbooks/README.md), step by step |
-| Do one step several runbooks share: install a server, upgrade Talos, add an admin | [docs/procedures/](docs/procedures/README.md) |
+| Do a task that has a runbook: a new app, a new cluster, one more host, a new observability tenant | [docs/runbooks/](docs/runbooks/README.md), step by step |
+| Do one step several runbooks share: install a host, upgrade Talos, add an admin | [docs/procedures/](docs/procedures/README.md) |
 | Find out what is wrong | [docs/troubleshooting/](docs/troubleshooting/README.md) |
 | Write a runbook, a procedure or a troubleshooting page | [docs/runbook-writing-guide.md](docs/runbook-writing-guide.md) |
 | Write a dashboard | [docs/dashboard-writing-guide.md](docs/dashboard-writing-guide.md) |
@@ -49,14 +49,14 @@ Two pages apply to almost any change:
 
 A script's header says what it does and how to call it. Read the header, not the whole script.
 
-## Reading a cluster or a server
+## Reading a cluster or a host
 
 Do these yourself; don't ask the person to run them and paste the output.
 
 - **Kubernetes:** `eval "$(scripts/kubeconfig <cluster>)"`, then `mise exec -- kubectl get ...`. Leave out `--oidc`: it opens a browser and waits.
 - **Talos:** `talosctl --talosconfig "$(scripts/talosconfig <cluster>)" ...`, for reads such as `get`, `logs` and `dmesg`.
-- **Capacity:** `scripts/host-capacity` shows what each server has and what its VMs are allocated, from the files alone.
-- **A server:** `ssh root@<host>` uses the person's SSH agent. You never see the key.
+- **Capacity:** `scripts/host-capacity` shows what each host has and what its VMs are allocated, from the files alone.
+- **A host:** `ssh root@<host>` uses the person's SSH agent. You never see the key.
 - **Your setup:** `scripts/doctor` says what is missing on this machine.
 
 If one of these fails for lack of a key or of access, say so once and name the command. Don't work around it.

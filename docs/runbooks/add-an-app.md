@@ -43,6 +43,8 @@ kubernetes/apps/base/<app>/
 
 - **Two examples:** `kubernetes/apps/base/radar/` is a small app in one flat folder. `kubernetes/apps/base/forgejo/` is a chart with a database of its own in `db-postgres/`.
 - **A service only this app uses** is a subfolder of the app, named after its role and then its technology (`db-postgres`, `cache-valkey`). It is created, upgraded and removed with the app.
+  - **A database is backed up from the start.** Its volume is on one node's disk ([why](../../design/storage/topolvm.md#1-why-local-volumes-and-what-they-cost)), so the copy that survives a lost host is the one in an object store. In `forgejo/db-postgres/`, the `ObjectStore` and the `ScheduledBackup` sit beside the `Cluster`, which archives its write-ahead log through the Barman Cloud plugin.
+  - **The base says how, the cluster says where.** In the cluster's folder: a patch with the bucket and its endpoint, the credential as a secret (step 7), and the policy that lets the database's pods reach the object store's host.
 - **A third-party chart** is a `HelmRelease` with its source beside it. Pin the chart's version.
   - Render it before you write its values, to see the labels, ports and Services it makes: `helm template <name> <chart> --version <version> -f <your values>`. The policies and the route name them.
 - **Rule: no encrypted file in a base.** No cluster's key applies there, and the `sops-placement` check fails on one. Secrets come in step 7.
@@ -148,7 +150,7 @@ kubectl kustomize kubernetes/infrastructure/controllers/<cluster> | yq -N 'selec
 ```
 
 - Name the class in the claim. A class's name says what it is: `nvme-encrypted`, `ssd-raid1`.
-- A volume lives on one node's disk, so its pod always runs on that node. Data that must survive a server is replicated by the app or the operator, not by the volume.
+- A volume lives on one node's disk, so its pod always runs on that node. Data that must survive a host is replicated by the app or the operator, not by the volume.
 - Clusters can have different classes. Set the class in each cluster's folder (step 7) when they differ.
 
 ## 7. In each cluster

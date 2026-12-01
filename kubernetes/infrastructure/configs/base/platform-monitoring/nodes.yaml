@@ -1,0 +1,47 @@
+# Nodes in trouble: not ready, under pressure, short of disk, or with a clock that isn't synchronised.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: nodes
+  namespace: monitoring
+spec:
+  groups:
+    - name: nodes
+      rules:
+        - alert: NodeNotReady
+          expr: kube_node_status_condition{condition="Ready", status="true"} == 0
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: A node is down, cut off, or its kubelet has stopped.
+            description: 'Node {{ $labels.node }} has not been Ready for 5 minutes.'
+        - alert: NodeUnderPressure
+          expr: kube_node_status_condition{condition=~"MemoryPressure|DiskPressure|PIDPressure", status="true"} == 1
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: A node is short of memory, disk or process IDs, and its kubelet may evict pods.
+            description: 'Node {{ $labels.node }} has reported {{ $labels.condition }} for 15 minutes.'
+            runbook_url: https://github.com/a-h-i/autark8s/blob/main/docs/troubleshooting/pods-short-of-resources.md
+        - alert: NodeFilesystemFilling
+          # The node's disks only: memory-backed and read-only mounts, and the claims under the kubelet's pods, are left out.
+          expr: |
+            1 - node_filesystem_avail_bytes{job="node-exporter", fstype!~"tmpfs|rootfs|squashfs|overlay", mountpoint!~"/var/lib/kubelet/pods/.+"}
+              / node_filesystem_size_bytes
+            > 0.85
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: A node's disk is nearly full, which soon means evicted pods and failed image pulls.
+            description: '{{ $labels.mountpoint }} on node {{ $labels.node }} is {{ $value | humanizePercentage }} full.'
+        - alert: NodeClockNotSynced
+          expr: node_timex_sync_status{job="node-exporter"} == 0
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: A node's clock is no longer synchronised, so it may drift.
+            description: 'The kernel on node {{ $labels.node }} reports its clock as unsynchronised.'

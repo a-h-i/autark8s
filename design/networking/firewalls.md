@@ -1,20 +1,20 @@
 # The firewalls
 
-What guards the servers and the nodes themselves, below Cilium's policies: the host's firewall, Talos's firewall, and what does and doesn't separate clusters on a shared vSwitch. Pods and Services are guarded one layer up, in [network-policies.md](network-policies.md).
+What guards the hosts and the nodes themselves, below Cilium's policies: the host's firewall, Talos's firewall, and what does and doesn't separate clusters on a shared vSwitch. Pods and Services are guarded one layer up, in [network-policies.md](network-policies.md).
 
 ## 1. The rules
 
 | Rule | Enforced by |
 |---|---|
-| A server answers only SSH and ICMP | The host's nftables rules, from the Ansible role `nftables` |
-| Traffic between clusters never passes through a server | The same rules: forwarding is dropped unless it is a node's way out, or an API port on its way in |
+| A host answers only SSH and ICMP | The host's nftables rules, from the Ansible role `nftables` |
+| Traffic between clusters never passes through a host | The same rules: forwarding is dropped unless it is a node's way out, or an API port on its way in |
 | A node's own ports answer only the node network | Talos's firewall, with ingress blocked by default, from `tofu/modules/talos-config/patches/` |
 
-The rendered rules have script tests; nothing offline proves them on a running server.
+The rendered rules have script tests; nothing offline proves them on a running host.
 
 ## 2. Choices
 
-- **Each server's own firewall, not the provider's.** Hetzner's Robot firewall is stateless, allows ten rules per direction, and has no mature way to manage it from a repo. The host's nftables rules are a template in this repo, tested, and the same on any provider.
+- **Each host's own firewall, not the provider's.** Hetzner's Robot firewall is stateless, allows ten rules per direction, and has no mature way to manage it from a repo. The host's nftables rules are a template in this repo, tested, and the same on any provider.
 - **The host filters no ports for workloads.** A Service is reachable from outside only when it asks for a public address, and that address answers only on the Service's ports. Opening and closing host ports per app would add a second list to keep in step, and no boundary.
 - **The APIs are open to the internet, with no address allow-list.** Admins come and go, and work from changing addresses, so certificates and sign-in are the control, not where a request comes from.
 - **Talos's firewall stays beside Cilium,** for the nodes' own ports. It works from the moment a node boots, before the bootstrap installs Cilium, and on a node whose Cilium agent never starts.

@@ -7,20 +7,20 @@ This is one more cluster in a repo that is already your own: the keys, the state
 
 Run every command from the repo root. Steps marked **(person)** create or decrypt secrets, or change an outside account, so a person runs them.
 
-## 1. The topology and the servers
+## 1. The topology and the hosts
 
-The cluster's file says which servers its VMs run on, and that decides what each server is given.
+The cluster's file says which hosts its VMs run on, and that decides what each host is given.
 
-1. **The cluster:** write `topology/clusters/<cluster>.yaml` ([topology/README.md](../../topology/README.md)), with the next free cluster ID and each VM's server under `hosts`.
-2. **A server the repo doesn't know:** [describe-a-server.md](../procedures/describe-a-server.md) writes its host file.
-3. **A cluster on more than one server, or with a public address:** [put-a-cluster-on-a-vswitch.md](../procedures/put-a-cluster-on-a-vswitch.md).
+1. **The cluster:** write `topology/clusters/<cluster>.yaml` ([topology/README.md](../../topology/README.md)), with the next free cluster ID and each VM's host under `hosts`.
+2. **A host the repo doesn't know:** [describe-a-host.md](../procedures/describe-a-host.md) writes its host file.
+3. **A cluster on more than one host, or with a public address:** [put-a-cluster-on-a-vswitch.md](../procedures/put-a-cluster-on-a-vswitch.md).
 4. **The generated files:**
    1. `scripts/render-cluster-vars <cluster>` writes `cluster-vars.yaml` and `lb-pools.yaml` into `kubernetes/clusters/<cluster>/`.
    2. `scripts/render-storage <cluster>`. For a cluster without data disks it writes nothing, and the rest of this step is skipped. Otherwise it writes `storage-classes.yaml` and `topolvm-nodes-patch.yaml` into `kubernetes/infrastructure/controllers/<cluster>/topolvm/`. A refusal names the node and the disk.
    3. Copy the rest of that folder from another cluster's (`kustomization.yaml`, `helmrelease-patch.yaml`, `default-storage-class-patch.yaml`), and list `topolvm` in the cluster's `kubernetes/infrastructure/controllers/<cluster>/kustomization.yaml`. The default class is a patch that sets `storageclass.kubernetes.io/is-default-class: "true"` on one class, or each app sets a class.
 5. **The cluster's folders,** as [kubernetes/clusters/README.md](../../kubernetes/clusters/README.md#add-a-cluster) says for the Flux side, and [tofu/clusters/README.md](../../tofu/clusters/README.md#adding-a-clusters-root) for the OpenTofu root. The root also takes the state bucket and the DNS zone: [getting started](../getting-started.md#4-set-up-the-cluster-roots) section 4.
 6. Check that the VMs fit, and that the generated files are current: `scripts/check --only topology-schema --only host-capacity --only cluster-vars --only storage-classes --only kustomize`, and `scripts/host-capacity` shows how much of each host the VMs take. Commit.
-7. **Each server:** a new one is installed with [install-a-server.md](../procedures/install-a-server.md). One that already runs gets the cluster's bridge with `scripts/ansible host <server> --apply`.
+7. **Each host:** a new one is installed with [install-a-host.md](../procedures/install-a-host.md). One that already runs gets the cluster's bridge with `scripts/ansible host <host> --apply`.
 
 ## 2. The cluster's secrets
 
@@ -35,7 +35,7 @@ The cluster's file says which servers its VMs run on, and that decides what each
    `cluster-key-init` prints the cluster's age recipient. Put it under `x-cluster-keys` in `.sops.yaml`, and copy another cluster's rule under `creation_rules` for the new cluster's folders, with its recipient. [design/secrets.md](../../design/secrets.md) says what each file holds.
 2. **The deploy key (person):** add the public key `deploy-key-init` printed to your GitHub repository as a read-only deploy key named `flux-<cluster>` ([getting started](../getting-started.md#6-bootstrap-a-cluster), section 6).
 3. **The state's secrets (person):** `scripts/tofu-state-init <cluster>` writes `tofu/clusters/<cluster>/state.sops.yaml`; write `backend.sops.yaml` and `dns.sops.yaml` beside it as [getting started](../getting-started.md#4-set-up-the-cluster-roots) section 4 says.
-4. **Its telemetry credential (person),** for a cluster that sends its metrics and logs to the observability cluster: the Secret `alloy-ingest` in `kubernetes/infrastructure/controllers/<cluster>/alloy/`, with the cluster's name as the user ([getting started](../getting-started.md#7-say-where-the-servers-and-clusters-send-their-telemetry), section 7). The ingest has to know the same pair: [add-an-observability-tenant.md](add-an-observability-tenant.md) adds the cluster's tenant to the observability cluster as well.
+4. **Its telemetry credential (person),** for a cluster that sends its metrics and logs to the observability cluster: the Secret `alloy-ingest` in `kubernetes/infrastructure/controllers/<cluster>/alloy/`, with the cluster's name as the user ([getting started](../getting-started.md#7-say-where-the-hosts-and-clusters-send-their-telemetry), section 7). The ingest has to know the same pair: [add-an-observability-tenant.md](add-an-observability-tenant.md) adds the cluster's tenant to the observability cluster as well.
 5. **The workloads' secrets (person):** each `*.sops.yaml` the cluster's overlays list gets its values with `sops edit`. List them with `find kubernetes -path '*/<cluster>/*' -name '*.sops.yaml'`.
 
 Commit and push them: Flux reads its secrets from git.

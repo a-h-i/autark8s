@@ -32,7 +32,7 @@ The repo ships with example keys so that its checks and examples work. They are 
 - **How to check:** `scripts/example-keys` holds the phrase and prints the keys: the example admin's age recipient and SSH key, and one age recipient per cluster name. They are the keys in `.sops.yaml` and `ansible/files/admins.pub`.
 - **The example secrets:** the encrypted files the repo ships with are encrypted to these keys, with random or placeholder values. They show where each secret lives and what it is called, and nothing can read them.
 
-That makes them safe to leave by accident, and useless to keep: you can't decrypt a secret encrypted to them, and you can't log in with the SSH key. A copy of the repo that still has them is locked out, not exposed. Replace both before you encrypt anything or set up a server.
+That makes them safe to leave by accident, and useless to keep: you can't decrypt a secret encrypted to them, and you can't log in with the SSH key. A copy of the repo that still has them is locked out, not exposed. Replace both before you encrypt anything or set up a host.
 
 1. **Your age key,** which decrypts the repo's secrets:
 
@@ -55,7 +55,7 @@ That makes them safe to leave by accident, and useless to keep: you can't decryp
 
    Section 7 and section 9 say how to make a real one of each: `alloy-ingest` and the hosts' password (section 7), the ingest's password file `ingest-htpasswd`, `observability-s3`, `grafana-oidc`, `radar-oidc`, `alertmanager-slack` and `alertmanager-dead-mans-switch` (section 9), and the CI runners' `arc-github-app` and `zot-sync-credentials` (section 10).
 
-5. **Each server's disk passphrase:** `scripts/host-luks-init` gives every server in `topology/hosts/` that has none a random `luks_passphrase`, in `ansible/inventory/host_vars/<server>.sops.yaml`. It never replaces one, so run it again whenever you add a server.
+5. **Each host's disk passphrase:** `scripts/host-luks-init` gives every host in `topology/hosts/` that has none a random `luks_passphrase`, in `ansible/inventory/host_vars/<host>.sops.yaml`. It never replaces one, so run it again whenever you add a host.
 
 6. **Your Hetzner Robot user,** if you rent servers there. `scripts/robot` reads the webservice user from `accounts/hetzner-robot.sops.yaml`:
 
@@ -89,9 +89,9 @@ That makes them safe to leave by accident, and useless to keep: you can't decryp
 
    Skip `backend.sops.yaml` if your store needs no keys from the wrapper.
 
-## 3. Describe your servers and clusters
+## 3. Describe your hosts and clusters
 
-The files under `topology/` are examples: two made-up servers, one vSwitch, and the clusters `observability` and `ci`. Replace them with your own. [topology/README.md](../topology/README.md) explains every field and every rule, and `mise run check` checks both.
+The files under `topology/` are examples: two made-up hosts, one vSwitch, and the clusters `observability` and `ci`. Replace them with your own. [topology/README.md](../topology/README.md) explains every field and every rule, and `mise run check` checks both.
 
 `tofu/modules/topology/tests/real.tftest.hcl` plans each cluster in `topology/` and asserts a few of its values, such as its hosts and its bridge. Rewrite its runs for your clusters in the same change.
 
@@ -264,11 +264,11 @@ Flux can't install itself, and nothing schedules on a new cluster until it has a
 
    `infra-controllers` becomes Ready first, then `infra-configs`. If a layer stays unready, `kubectl -n flux-system describe kustomization <name>` says why. A fetch error usually means the deploy key isn't on the repository, or the URL is wrong.
 
-## 7. Say where the servers and clusters send their telemetry
+## 7. Say where the hosts and clusters send their telemetry
 
-Every server and every cluster except `observability` runs Alloy, which sends its metrics and logs to the observability cluster's ingest. `observability` writes to its own backends. The ingest's name is `observability.<DNS_DOMAIN>`, with `DNS_DOMAIN` from section 8: `observability.infra.example.com` with the placeholders. The clusters take it from `DNS_DOMAIN`; the servers have it in their own file.
+Every host and every cluster except `observability` runs Alloy, which sends its metrics and logs to the observability cluster's ingest. `observability` writes to its own backends. The ingest's name is `observability.<DNS_DOMAIN>`, with `DNS_DOMAIN` from section 8: `observability.infra.example.com` with the placeholders. The clusters take it from `DNS_DOMAIN`; the hosts have it in their own file.
 
-**The servers.** Ansible reads the address and the password from `ansible/inventory/group_vars/hosts.sops.yaml`:
+**The hosts.** Ansible reads the address and the password from `ansible/inventory/group_vars/hosts.sops.yaml`:
 
 ```
 mkdir -p ansible/inventory/group_vars
@@ -280,7 +280,7 @@ sops encrypt --in-place ansible/inventory/group_vars/hosts.sops.yaml
 ```
 
 - **`alloy_ingest_url_unencrypted`** is the name your observability cluster's ingest answers on: pick it under a domain you control. SOPS leaves a key that ends in `_unencrypted` readable, so the address shows in a diff.
-- **`alloy_ingest_password`** is the one password all servers share, which the ingest expects for the user `hosts`.
+- **`alloy_ingest_password`** is the one password all hosts share, which the ingest expects for the user `hosts`.
 - Change the file later with `sops edit`, never in an editor: the file's integrity check covers the readable value too, and a hand edit makes the file unreadable.
 
 **The clusters.**
@@ -308,9 +308,9 @@ The cluster that runs the Gateway (`observability` here) serves HTTPS through on
 | `AWS_REGION` | `us-east-1`: Route 53 is global, and its API is served from there | external-dns, the issuer's solver |
 | `ACME_EMAIL` | An address you read: Let's Encrypt writes to it about the account and expiring certificates | The ClusterIssuer `letsencrypt-dns01` |
 
-external-dns touches only the records under `<cluster>.<DNS_DOMAIN>` and marks each with a TXT record that holds the cluster's name. The clusters' ingest name of section 7 follows `DNS_DOMAIN` too: it is `observability.<DNS_DOMAIN>`, so `observability.infra.example.com` with the placeholders, and a name your app's listener must serve. Only the servers' `alloy_ingest_url_unencrypted` is set separately.
+external-dns touches only the records under `<cluster>.<DNS_DOMAIN>` and marks each with a TXT record that holds the cluster's name. The clusters' ingest name of section 7 follows `DNS_DOMAIN` too: it is `observability.<DNS_DOMAIN>`, so `observability.infra.example.com` with the placeholders, and a name your app's listener must serve. Only the hosts' `alloy_ingest_url_unencrypted` is set separately.
 
-The issuer uses Let's Encrypt's production server only.
+The issuer uses Let's Encrypt's production host only.
 
 **The secrets.** Bare metal has no IAM role for a pod to assume, so each controller signs in with the keys of an IAM user. The files shipped here are encrypted to the example keys with AWS's documented example keys, so nobody can read them, and you deleted them in section 2. Write your own, one IAM user for each:
 
@@ -381,7 +381,7 @@ Grafana has no password login and no built-in admin. To turn them on, for exampl
 
 **Alert delivery.** Each tenant (`ci`, `observability`, `hosts`) posts to its own Slack incoming webhook, and the Watchdog alert pings a dead man's switch URL, a service that notifies you when the pings stop. Write the Secrets `alertmanager-slack` (one key per tenant) and `alertmanager-dead-mans-switch` (the key `url`) in `lgtm`, the same way as above, and write the host of that URL into `alertmanager-egress.yaml` beside them, which lets Alertmanager reach it.
 
-**The ingest.** The ingest accepts the users `ci` and `hosts`, each with the password that cluster's Alloy or the servers send (section 7). Write the Secret `ingest-htpasswd`, whose key `.htpasswd` holds one `<user>:{SHA}…` line per user: Envoy Gateway reads no other hash. Hash each password without printing it, then encrypt the Secret as above:
+**The ingest.** The ingest accepts the users `ci` and `hosts`, each with the password that cluster's Alloy or the hosts send (section 7). Write the Secret `ingest-htpasswd`, whose key `.htpasswd` holds one `<user>:{SHA}…` line per user: Envoy Gateway reads no other hash. Hash each password without printing it, then encrypt the Secret as above:
 
 ```
 read -rs ci_pw; read -rs hosts_pw   # paste the two passwords
@@ -415,7 +415,7 @@ read -r app_id; read -r installation_id   # paste the two IDs
 
 A workflow then names a size in `runs-on`. [ci-jobs-slow-or-queued.md](troubleshooting/ci-jobs-slow-or-queued.md) says what to check when jobs wait.
 
-## 11. Find a server
+## 11. Find a host
 
 If you rent servers at Hetzner, [`scripts/hetzner-auction-watch`](hetzner-auction-watch.md) alerts when the Server Auction lists one that is good value by your own measure.
 

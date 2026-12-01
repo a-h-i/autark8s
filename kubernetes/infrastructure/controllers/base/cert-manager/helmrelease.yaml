@@ -6,6 +6,9 @@ metadata:
 spec:
   interval: 30m
   releaseName: cert-manager
+  dependsOn:
+    - name: prometheus-operator-crds
+      namespace: prometheus-operator-crds
   chartRef:
     kind: OCIRepository
     name: cert-manager
@@ -32,3 +35,18 @@ spec:
     config:
       gatewayAPI:
         enabled: true
+    # Each Certificate's expiry and readiness, from the controller only, for the cert-manager alerts.
+    prometheus:
+      podmonitor:
+        enabled: true
+        # The certificate's own namespace label wins over the pod's.
+        honorLabels: true
+        endpointAdditionalProperties:
+          relabelings:
+            - sourceLabels: [__meta_kubernetes_pod_label_app_kubernetes_io_component]
+              regex: controller
+              action: keep
+          metricRelabelings:
+            - sourceLabels: [__name__]
+              regex: certmanager_certificate_(expiration_timestamp_seconds|ready_status)
+              action: keep

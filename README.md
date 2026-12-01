@@ -1,6 +1,6 @@
 # autark8s
 
-Kubernetes on servers you run yourself, with everything a server or a cluster runs described in one Git repository.
+Kubernetes on hosts you run yourself, with everything a host or a cluster runs described in one Git repository.
 
 The name joins *autarkeia*, the Greek word for self-sufficiency, with k8s. Say it "autarkes" (aw-TAR-kess), like the Greek for "self-sufficient".
 
@@ -14,23 +14,23 @@ The project was born to cut costs and dependence on cloud providers while stayin
 
 ## Design
 
-- **Self-sufficient.** Everything needed to rebuild a server or a cluster is in this repo: its description, its configuration and its secrets, encrypted.
-- **Git is the only way in.** A change is a commit, applied by Flux in a cluster and by Ansible on a server.
-- **Servers and clusters are described separately,** so one server can carry VMs from several clusters, and a cluster can span servers.
+- **Self-sufficient.** Everything needed to rebuild a host or a cluster is in this repo: its description, its configuration and its secrets, encrypted.
+- **Git is the only way in.** A change is a commit, applied by Flux in a cluster and by Ansible on a host.
+- **Hosts and clusters are described separately,** so one host can carry VMs from several clusters, and a cluster can spa hosts.
 - **One base, one overlay per cluster.** Clusters share what they have in common and never edit each other's folders.
 - **Observable from the first day.** Hosts and clusters send their telemetry to the observability cluster; an alert lives next to what it watches.
 - **Checked before it runs.** Tool versions are pinned, and the checks and tests run offline, locally and in CI.
 
-### Why VMs instead of nodes directly on the servers
+### Why VMs instead of nodes directly on the hosts
 
-A server is usually bigger than one cluster's node. VMs let one server carry nodes of several clusters, each with its own cores, memory and disks, and let a node be rebuilt or resized without reinstalling the server. The host stays a small, plain Linux system that runs nothing but the VMs.
+A host is usually bigger than one cluster's node. VMs let one host carry nodes of several clusters, each with its own cores, memory and disks, and let a node be rebuilt or resized without reinstalling the host. The host stays a small, plain Linux system that runs nothing but the VMs.
 
 ### Is bare metal still faster when the nodes are VMs?
 
 Yes. The gain comes from owning the hardware, not from skipping virtualization.
 
-- **CPU:** no other tenant shares your cores. A VM is pinned to cores of its own, or floats over a shared pool with a weight. You decide how overcommitted a server is, if at all, how SMT siblings are used, and so what a vCPU really is for a node.
-- **Storage:** a node's disks are volumes on the server's own NVMe or SSD drives, attached through virtio, with no network in the path. That is typically much faster than network-attached storage.
+- **CPU:** no other tenant shares your cores. A VM is pinned to cores of its own, or floats over a shared pool with a weight. You decide how overcommitted a host is, if at all, how SMT siblings are used, and so what a vCPU really is for a node.
+- **Storage:** a node's disks are volumes on the host's own NVMe or SSD drives, attached through virtio, with no network in the path. That is typically much faster than network-attached storage.
 
 ## Conventions
 
@@ -41,8 +41,8 @@ Yes. The gain comes from owning the hardware, not from skipping virtualization.
 
 ## Operating it
 
-- **[Runbooks](docs/runbooks/README.md):** one per goal, such as a new cluster or one more server in a cluster.
-- **[Procedures](docs/procedures/README.md):** steps several runbooks share, such as installing a server.
+- **[Runbooks](docs/runbooks/README.md):** one per goal, such as a new cluster or one more host in a cluster.
+- **[Procedures](docs/procedures/README.md):** steps several runbooks share, such as installing a host.
 - **[Troubleshooting](docs/troubleshooting/README.md):** what healthy looks like, how to check it, and the causes seen.
 - **[Image automation](docs/image-automation.md):** how to have a cluster deploy your own images as they are built.
 - **[Writing them](docs/runbook-writing-guide.md):** what makes a runbook, a procedure and a troubleshooting page.
@@ -50,10 +50,10 @@ Yes. The gain comes from owning the hardware, not from skipping virtualization.
 ## Current limitations
 
 - **Hetzner first.** Some of it still assumes Hetzner: installing a server (the rescue system, `installimage` and the Robot API), the vSwitch rules, and helper scripts such as the auction watcher. The aim is to be provider-neutral, and PRs to that end are welcome.
-- **AlmaLinux hosts.** The Ansible roles that set a server up assume AlmaLinux 10.
+- **AlmaLinux hosts.** The Ansible roles that set a host up assume AlmaLinux 10.
 - **GitHub only.** Flux fetches the repository from GitHub over SSH with a read-only deploy key, and `scripts/known_hosts.github` holds GitHub's host keys. The CI runners are GitHub Actions runners. Another Git host needs its own host keys and URL, and another CI system its own runners.
-- **Nodes are always VMs.** Running a node directly on a server isn't supported yet.
-- **Nothing reconciles the hosts.** Ansible sets a server up when someone runs it; there is no counterpart to Flux for hosts, and no settled design for one.
+- **Nodes are always VMs.** Running a node directly on a host isn't supported yet.
+- **Nothing reconciles the hosts.** Ansible sets a host up when someone runs it; there is no counterpart to Flux for hosts, and no settled design for one.
 
 ## Licence
 

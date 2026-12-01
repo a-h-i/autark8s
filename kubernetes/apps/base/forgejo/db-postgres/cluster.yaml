@@ -1,4 +1,5 @@
-# Forgejo's database: one Postgres instance, run by the CloudNativePG operator.
+# Forgejo's database: one Postgres instance, run by the CloudNativePG operator, with WAL
+# archiving and backups to an object store.
 # The operator writes the app's credentials to the Secret db-postgres-app.
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
@@ -25,3 +26,8 @@ spec:
       memory: 512Mi
     limits:
       memory: 512Mi
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: db-postgres

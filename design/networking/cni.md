@@ -45,7 +45,7 @@ The lowest layer: how nodes and pods get addresses and reach each other, how tra
 
 ## 3. Encryption between nodes
 
-Traffic between nodes is treated as if it crossed a public network. The provider's network isn't ours, and nodes of one cluster can sit on different servers, joined by a network that other machines share. Encrypting from the first day also means a cluster's second server needs no rollout.
+Traffic between nodes is treated as if it crossed a public network. The provider's network isn't ours, and nodes of one cluster can sit on different hosts, joined by a network that other machines share. Encrypting from the first day also means a cluster's second host needs no rollout.
 
 - **Encrypted without the pods knowing:** pod and node traffic by Cilium's WireGuard; the control planes' own traffic (etcd, the kubelet, the API server, the Talos API) by mutual TLS. Cilium leaves control-plane nodes out of node encryption.
 - **Strict mode closes the gaps.** Traffic to `10.128.0.0/9` leaves a node only encrypted. Without it, packets to a pod whose address hasn't reached the node yet would leave in plain text. The range covers every cluster, so traffic to another cluster's pod is dropped at the sender. Strict ingress is on too.
@@ -60,8 +60,8 @@ A cluster that serves the public takes addresses from its vSwitch's public subne
 - **Each block is one address pool** (`configs/base/lb-ipam`), rendered from the cluster's `lb-pools.yaml`, which `scripts/render-cluster-vars` writes from the topology.
 - **The worker nodes answer ARP for a pool's addresses** (Cilium's L2 announcements). Control planes don't.
 - **Replies leave by the node NIC,** by a routing rule from the public subnet to its gateway, on every node. The default route is on the other NIC, so without the rule a reply would leave through the host's NAT with the wrong source.
-- **A vSwitch isn't tied to a server,** so a cluster keeps its addresses when it moves to another server or adds one.
-- **The APIs are not on a pool address.** A cluster's API name points at the server of its first control plane, which forwards the Kubernetes and Talos ports to it. That costs one public address less per cluster, puts no public address on a VM, and keeps the API reachable before Cilium runs, and when it doesn't.
+- **A vSwitch isn't tied to a host,** so a cluster keeps its addresses when it moves to another host or adds one.
+- **The APIs are not on a pool address.** A cluster's API name points at the host of its first control plane, which forwards the Kubernetes and Talos ports to it. That costs one public address less per cluster, puts no public address on a VM, and keeps the API reachable before Cilium runs, and when it doesn't.
 
 ## 5. Hubble
 

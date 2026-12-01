@@ -1,0 +1,33 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: db-postgres-backup
+    namespace: forgejo
+stringData:
+    access-key-id: ENC[AES256_GCM,data:FZtonGnCOg6SrYE=,iv:8HpkMni2z5QYrmq/EsskQFg6W+xo6l+GGgddNHcWtmM=,tag:CkTHXr2E/7WxkCOPcJgAGw==,type:str]
+    secret-access-key: ENC[AES256_GCM,data:EpNMc9frE307f90=,iv:C7EyfVHak7IDbW8NT/sLE2mwTQJ4QcyD9oETlT6ITvw=,tag:FjFAIP0/EwdKNjUgtkpjew==,type:str]
+    region: ENC[AES256_GCM,data:4h85DOnnoHc=,iv:CKoNqk2aIzWI4P4i2v3RedFiWrNAGCS+g/7i6Pqa+ms=,tag:LKlGiSINMJCwSRd74l468Q==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBuRitDZmlPQlhPL284UHQ3
+            MTB3clVsN0gxVmdOdUhjekJhQWVCSmJlZUdzCjZ6djdlSkt1Z2dwWlVLSU83VDFm
+            d2pTZnZMWTRZSzl6MlEvNmtOQzFqSFEKLS0tIHV4eVRKLzNhZEFETVJkM01GVGpx
+            TmJZbEwxZC9uNCt1ZURWS2dxNlEvSW8Kl45EmzCaSb03am1mhsEGwzTD1Pk92tfH
+            +4MFyg3qydPKs2oKcUgpM7DStFXLM8Y3MktaKqf7wj5xBIFwb0nbIQ==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1gwwt4a2sqe8hk5ussehhypcphm4urgl7gzreqxxr76jskc2wmanqgzfgvd
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBSN29rZWtKOFd3N240bndH
+            RFdHbTRpUVQ1ajJOMHNQNnlhcnFwcW9wS0NrCjdVUlg3N0pIa2hkTjJkM2JvUDA0
+            UVVaSE5Ob0ttY1VNaFd5TWlUOUx1WUEKLS0tIGZKN2Y4YmR2VXNhaDJ4ZERUQUV3
+            MkpObnFqckZzUERwZG1tTlFla1lyWWsKtQQZvI2EtH6ym6cJJuMzGlmiQnNsLtR6
+            Pp0yYkRm1in73QnsfC0Wtw6sgjAq6On964F5DC0VbWiOEpLphlneSg==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age126kl4dzly0dnjxxqe7nse2x9rxh84p9yu7s3zzfup74xntuve4xsnujr6p
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-01T16:39:58Z"
+    mac: ENC[AES256_GCM,data:PfoUzdt8OOzDCivSMcvjDLWfO7/SAvmwGNhR1xngK/tGp5poa9RKnk9GV+SFxqwbKYRCogTRmu9c68jbk5dgL72lEXXhH9I1+TDcRx/om5KOQxrVNB2x6zz30JuS/Y9TKL1HKiIe3311shgrAgNG4pv0X4/nYaPF7zOsuAjvUAU=,iv:Tz+ERSpuNDdHYnQIwUDuqmwfxcUD6LIW5crfJCsLVXs=,tag:0Ib+bJlhgHG48Vo5RIWSSw==,type:str]
+    version: 3.13.3

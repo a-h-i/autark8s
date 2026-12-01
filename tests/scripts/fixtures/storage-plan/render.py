@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""Renders a server description (a scenario) as the raw command outputs the storage role observes."""
+"""Renders a host description (a scenario) as the raw command outputs the storage role observes."""
 import json
 import os
 import sys

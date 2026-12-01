@@ -1,0 +1,115 @@
+# Postgres clusters run by CloudNativePG, in any namespace: down, behind, short of connections, or without a recent backup.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: cloudnative-pg
+  namespace: cnpg-system
+spec:
+  groups:
+    - name: cloudnative-pg
+      rules:
+        - alert: PostgresNoPrimary
+          # A cluster with instance pods, none of them a primary that answers; a replica cluster has none by design.
+          expr: |
+            group by (namespace, cnpg_cluster) (
+              label_replace(kube_pod_info{created_by_kind="Cluster"}, "cnpg_cluster", "$1", "created_by_name", "(.+)")
+            )
+            and on (namespace, cnpg_cluster)
+            group by (namespace, cnpg_cluster) (max_over_time(cnpg_collector_up[1d]))
+            unless on (namespace, cnpg_cluster)
+            (cnpg_pg_replication_in_recovery == 0 or cnpg_collector_replica_mode == 1)
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: A Postgres cluster has no primary, so its app can't write.
+            description: 'Postgres cluster {{ $labels.namespace }}/{{ $labels.cnpg_cluster }} has had no running primary for 5 minutes.'
+        - alert: PostgresInstanceNotReady
+          # Left to PostgresNoPrimary when the cluster has no primary.
+          expr: |
+            max by (namespace, cnpg_cluster, pod) (
+              label_replace(kube_pod_info{created_by_kind="Cluster"}, "cnpg_cluster", "$1", "created_by_name", "(.+)")
+            )
+            and on (namespace, pod) kube_pod_status_phase{phase=~"Pending|Running"} == 1
+            unless on (namespace, pod) kube_pod_status_ready{condition="true"} == 1
+            and on (namespace, cnpg_cluster)
+            (cnpg_pg_replication_in_recovery == 0 or cnpg_collector_replica_mode == 1)
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: A Postgres instance is not ready, so its cluster runs with less redundancy.
+            description: 'Instance {{ $labels.pod }} of Postgres cluster {{ $labels.namespace }}/{{ $labels.cnpg_cluster }} has not been ready for 15 minutes.'
+        - alert: PostgresWALArchivingFailing
+          # The value is the number of WAL files waiting to be archived.
+          expr: |
+            max by (namespace, cnpg_cluster, pod) (cnpg_collector_pg_wal_archive_status{value="ready"})
+            and on (namespace, pod)
+            (cnpg_pg_stat_archiver_last_failed_time > cnpg_pg_stat_archiver_last_archived_time)
+          for: 30m
+          labels:
+            severity: critical
+          annotations:
+            summary: A Postgres primary can't archive its WAL, so recovery stops at the last archived file and its disk fills.
+            description: 'Primary {{ $labels.pod }} of Postgres cluster {{ $labels.namespace }}/{{ $labels.cnpg_cluster }} has failed to archive WAL for 30 minutes; {{ $value | printf "%.0f" }} WAL files are waiting.'
+        - alert: PostgresBackupTooOld
+          expr: |
+            time() - max by (namespace, cnpg_cluster) (barman_cloud_cloudnative_pg_io_last_available_backup_timestamp > 0)
+            > 36 * 3600
+          labels:
+            severity: warning
+          annotations:
+            summary: A Postgres cluster's scheduled backups have stopped succeeding.
+            description: 'The last backup of Postgres cluster {{ $labels.namespace }}/{{ $labels.cnpg_cluster }} finished {{ $value | humanizeDuration }} ago.'
+        - alert: PostgresNeverBackedUp
+          expr: |
+            max by (namespace, cnpg_cluster) (barman_cloud_cloudnative_pg_io_last_available_backup_timestamp) == 0
+          for: 6h
+          labels:
+            severity: warning
+          annotations:
+            summary: A Postgres cluster archives to an object store but has no base backup to restore from.
+            description: 'Postgres cluster {{ $labels.namespace }}/{{ $labels.cnpg_cluster }} has had no successful backup for 6 hours; its ScheduledBackup and Backup objects say why.'
+        - alert: PostgresReplicationLagging
+          # The lag is zero on a primary, so a single instance never fires.
+          expr: |
+            max by (namespace, cnpg_cluster, pod) (cnpg_pg_replication_lag) > 300
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: A Postgres replica is far behind its primary, so a failover to it would lose recent writes.
+            description: 'Replica {{ $labels.pod }} of Postgres cluster {{ $labels.namespace }}/{{ $labels.cnpg_cluster }} is {{ $value | humanizeDuration }} behind its primary.'
+        - alert: PostgresReplicaNotStreaming
+          expr: |
+            max by (namespace, cnpg_cluster, pod) (
+              cnpg_pg_replication_in_recovery == 1 and cnpg_pg_replication_is_wal_receiver_up == 0
+            )
+            unless on (namespace, pod) cnpg_collector_replica_mode == 1
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: A Postgres replica has lost its stream from the primary and falls further behind.
+            description: 'Replica {{ $labels.pod }} of Postgres cluster {{ $labels.namespace }}/{{ $labels.cnpg_cluster }} has had no WAL receiver for 10 minutes.'
+        - alert: PostgresConnectionsNearLimit
+          expr: |
+            sum by (namespace, cnpg_cluster, pod) (cnpg_backends_total)
+            / max by (namespace, cnpg_cluster, pod) (cnpg_pg_settings_setting{name="max_connections"})
+            > 0.8
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: A Postgres instance is close to refusing new connections.
+            description: 'Instance {{ $labels.pod }} of Postgres cluster {{ $labels.namespace }}/{{ $labels.cnpg_cluster }} uses {{ $value | humanizePercentage }} of its max_connections.'
+        - alert: PostgresTransactionIDWraparound
+          # Autovacuum freezes a database long before 300 million; Postgres stops writes near 2 billion.
+          expr: |
+            max by (namespace, cnpg_cluster, datname) (cnpg_pg_database_xid_age) > 300000000
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: Autovacuum is not freezing a Postgres database, which heads towards refusing writes.
+            description: 'Database {{ $labels.datname }} of Postgres cluster {{ $labels.namespace }}/{{ $labels.cnpg_cluster }} is {{ $value | printf "%.0f" }} transactions past its oldest frozen ID.'

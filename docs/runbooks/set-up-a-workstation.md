@@ -91,7 +91,7 @@ scripts/doctor admin
 
 On macOS, make the RAM disk (step 5) before `scripts/doctor admin`. Run the one for your role. It prints a header per group, then one `OK` or `FAIL` line per check; every line should say `OK`. It exits 1 if a check failed, and 2 for a role it doesn't know.
 
-## 7. Access to clusters and servers
+## 7. Access to clusters and hosts
 
 - **Clusters, as an admin:** your age key is enough, with no sign-in. The kubeconfig has the admin role and lasts 12 hours:
 
@@ -108,7 +108,7 @@ On macOS, make the RAM disk (step 5) before `scripts/doctor admin`. Run the one 
   - Any `kubectl` command then opens the browser to sign in. Run `kubectl` inside the repo, where mise puts kubelogin (`kubectl oidc-login`) on `PATH`, or install kubelogin yourself to use it elsewhere.
   - Your role is the one your organisation maps your group to. The mapping is in `kubernetes/infrastructure/configs/base/oidc-rbac/`; [design/sign-in-and-roles.md](../../design/sign-in-and-roles.md) says how it works.
   - It works only once the clusters name a provider. Until then, only admins reach a cluster.
-- **Servers (admin):** for the people who run the hardware. Hetzner Robot access, and your SSH public key in `ansible/files/admins.pub`.
+- **Hosts (admin):** for the people who run the hardware. Hetzner Robot access, and your SSH public key in `ansible/files/admins.pub`.
 
 ## Day to day
 

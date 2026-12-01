@@ -142,7 +142,7 @@ class Observation:
             dev = r.get("stdout", "").strip() if r.get("rc", 0) == 0 else ""
             info = {"id": did, "dev": dev or None, "table": None}
             if not dev:
-                self.errors.append("the drive %s isn't on the server (/dev/disk/by-id/%s doesn't resolve)" % (did, did))
+                self.errors.append("the drive %s isn't on the host (/dev/disk/by-id/%s doesn't resolve)" % (did, did))
             elif dev not in self.devs:
                 self.errors.append("%s resolves to %s, which lsblk doesn't list" % (did, dev))
             elif self.devs[dev]["type"] != "disk":
@@ -1500,7 +1500,7 @@ def storage_prepare(observed, declared):
 
 
 def storage_wiring(observed, declared):
-    """Returns what the boot wiring needs from the observation after a run, and errors if the server still differs."""
+    """Returns what the boot wiring needs from the observation after a run, and errors if the host still differs."""
     o = Observation(observed, declared)
     p = Planner(o, declared)
     result = p.plan()

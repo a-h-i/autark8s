@@ -1,6 +1,6 @@
 # Topology
 
-What each server offers, and what each cluster runs on it.
+What each host offers, and what each cluster runs on it.
 
 - **Readers:** OpenTofu reads `hosts/`, `clusters/` and `vswitches/` through the module [`tofu/modules/topology`](../tofu/modules/topology/README.md), which derives each cluster's networks and each VM's settings.
   - Ansible reads the same files through its inventory, `ansible/inventory/topology.sh`: every host file is a host, with the bridge, VLAN and MTU of each cluster that lists it. It derives them with the functions in `scripts/lib.sh`.
@@ -13,30 +13,30 @@ What each server offers, and what each cluster runs on it.
   - **Rules:** the module checks the rules below, across fields and files, when OpenTofu plans. Its tests run in `scripts/check`, as the `tofu-test` check, and plan every cluster here.
 - **Every field is required** unless its table says optional. A new field goes into the schema in the same change.
 - **Editors:** each file's first line names its schema (`# yaml-language-server: $schema=…`), so an editor with the YAML language server checks the file as you type. Start a new file with the same line.
-- **The files here are examples:** three made-up servers, `host-1` to `host-3`, one vSwitch, and the clusters `observability`, `ci` and `example-forgejo`. Their addresses are documentation addresses. Replace them with your own.
+- **The files here are examples:** three made-up hosts, `host-1` to `host-3`, one vSwitch, and the clusters `observability`, `ci` and `example-forgejo`. Their addresses are documentation addresses. Replace them with your own.
 
-## `hosts/<name>.yaml`: one per server
+## `hosts/<name>.yaml`: one per host
 
 | Field | Meaning |
 |---|---|
 | `name` | The host's name. VMs refer to it. |
-| `provider_id` | Optional. The server's ID at its provider. |
+| `provider_id` | Optional. The host's ID at its provider. |
 | `region` | The host's region, such as `fsn1.hetzner`. |
 | `address` | The host's main IP. |
-| `libvirt_uri` | How libvirt on the host is reached: `qemu:///system` on a workstation, `qemu+ssh://…/system` on a server. |
+| `libvirt_uri` | How libvirt on the host is reached: `qemu:///system` on a workstation, `qemu+ssh://…/system` on a host. |
 | `reserve_mib` | Memory kept for the host itself, and for each VM's QEMU process beyond the guest's memory: about 1 to 2 GiB per VM, more for a larger one. |
 | `lock_memory` | Whether VMs on this host lock their memory, so it's never swapped. |
 | `cpus.exclusive` | Cores for pinned VMs. Each exclusive vCPU gets one core of its own. |
 | `cpus.shared` | Cores that shared VMs float over. Every VM's emulator and I/O threads also run here. |
 | Pools | Not written: derived from `storage`. `images` is a `dir` pool, a folder on the root (qcow2 disks, and the ISOs), and every host has it. Each `storage.volume_groups` key is a `logical` pool of its name (raw volumes). |
 
-### `hardware`: what the server is made of
+### `hardware`: what the host is made of
 
-Required. These are facts read from the server; the rest of the file holds what you want from them.
+Required. These are facts read from the host; the rest of the file holds what you want from them.
 
 | Field | Meaning |
 |---|---|
-| `memory_mib` | The server's memory, in MiB: what the VMs and `reserve_mib` share. |
+| `memory_mib` | The host's memory, in MiB: what the VMs and `reserve_mib` share. |
 | `uplink.mac` | Optional. The permanent MAC of the NIC that carries the default route. The NIC's name isn't recorded: it can differ between a rescue system and the installed one. |
 | `drives[]` | Optional. Every drive, sorted by `id`. |
 | `drives[].id` | The drive's name under `/dev/disk/by-id`. |
