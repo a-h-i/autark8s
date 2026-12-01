@@ -18,8 +18,12 @@ How traffic from outside reaches an app: one Gateway, HTTPS only, with the app b
   - A cluster has few public addresses, and each one costs.
   - One set of proxies is the only thing in the cluster open to the world, so it is guarded once, and the redirect to HTTPS and HSTS are set once.
   - The cost: every app shares those proxies, so one app's traffic can slow another's.
-- **Envoy Gateway, not Cilium's own Gateway.** Its `SecurityPolicy` adds basic auth, token checks and rate limiting to a route, so an app that has none of its own can still be put behind one. Cilium's would need a separate proxy for that.
+- **Envoy Gateway, not Cilium's own Gateway.** Both implement the standard Gateway API. Envoy Gateway adds what a shared front door needs beyond routing, as resources of its own: sign-in for a route (OIDC, JWT, basic auth, API keys, external authorisation), rate limiting, retries and timeouts per backend, and backends outside the cluster. An app with no sign-in of its own can be put behind one. Cilium's Gateway documents none of these; the alternative there is raw Envoy configuration.
+  - The cost: a second Envoy to run beside the one Cilium has, and its own resource definitions to keep up to date.
 - **The Gateway has no hostnames or certificates of its own; each app brings them.** An app then owns everything about its name in one place, is added or removed without touching shared files, and one app's certificate failing doesn't affect another.
+  - **Why a `ListenerSet`, and not a listener patched onto the Gateway.** A patch would put each app's hostname and certificate into the Gateway, which lives in the `configs` layer, while the app lives in `apps`. Adding an app would then change two layers and a file every app shares, and removing one would leave its listener behind unless someone remembered it. A patch on a list is also tied to the order of the list.
+  - With a `ListenerSet` the listener sits in the app's namespace beside its routes, comes and goes with the app, and is the same in every cluster.
+  - The cost: `ListenerSet` is a newer part of the Gateway API, and cert-manager can't yet read a certificate request from one, so each app writes a `Certificate` of its own.
 - **HTTPS only.** With port 80 holding nothing but a redirect, no app can serve plain HTTP by mistake. HSTS with subdomains covers every name under a domain after one visit.
 - **Certificates come from Let's Encrypt by DNS-01,** so a name gets a certificate before anything answers on it, and wildcard names work. cert-manager proves the name and external-dns writes its record, in the same zone.
 - **A backend opts in twice:** by the label, and by its own policy. The label alone opens nothing, and a broad policy alone opens nothing.
@@ -46,13 +50,26 @@ An app brings three things, all in its own namespace.
   - **The policy opens only the ports of HTTP and HTTPS.** Envoy's proxies run without root and can't open a port below 1024, so a listener on 80 is served in the pod on 10080, and one on 443 on 10443. Policies match the pod's port, so the policy allows those two.
   - **A listener on any other port is dropped until the cluster allows it:** add the port to that policy with a patch in `configs/<cluster>/gateway/`. A port below 1024 is allowed as itself plus 10000; a port from 1024 up as itself.
 - **Envoy's Service allocates no NodePorts,** so it answers only on its announced address. NodePorts would open the Gateway on every node's address as well.
-- **Only Envoy's Service carries the public-address label.** Without that second key, any `LoadBalancer` Service could take the cluster's only address.
+- **A Service takes a public address only with the public-address label,** which the platform puts on Envoy's Service. Public addresses are a limited resource, and without that second key any `LoadBalancer` Service that anyone creates would take one. A cluster with addresses to spare gives the label to another Service the same way.
 - **A backend never carries the world-ingress label,** and a host-network pod can't be a backend: it has its node's identity.
 - **A route to a host outside the cluster** uses Envoy Gateway's `Backend`, beside the route. The proxies reach that host only by a CiliumNetworkPolicy the app writes: namespace `envoy-gateway-system`, the proxies as `endpointSelector`, `toFQDNs` with the exact hosts.
 
 ## 5. Names
 
-- **A cluster's names sit below `<cluster>.<DNS_DOMAIN>`:** what people open in a browser gets a name of its own, such as `grafana.<cluster>.<DNS_DOMAIN>`.
+Nothing enforces a name. This is the convention the platform's own services follow, and what an app needs for a name of its own.
+
+- **The platform's services live in a zone of their own,** `DNS_DOMAIN`: with `example.com` as the organisation's domain, `infra.example.com`.
+
+  | What | Name | Example |
+  |---|---|---|
+  | A cluster's Kubernetes and Talos APIs | `k8s.<cluster>.<DNS_DOMAIN>` | `k8s.ci.infra.example.com` |
+  | A service people open in a browser | `<service>.<cluster>.<DNS_DOMAIN>` | `grafana.observability.infra.example.com`, `radar.ci.infra.example.com` |
+  | A service machines call | The cluster's own name, `<cluster>.<DNS_DOMAIN>` | `observability.infra.example.com`, where the other clusters send their metrics and logs |
+
+  - **Why a zone apart:** the credentials that write these records, the cluster's and OpenTofu's, can then be limited to that zone, and can't touch the organisation's main names.
+  - **Why the cluster is in the name:** it says where a service runs, and the same service on two clusters never collides.
+- **An app's name is free:** `foo.example.com`, or a domain of its own, `foo.com`. The name belongs to the product, not to the cluster it happens to run on, and it shouldn't change when the app moves.
+  - What it needs: external-dns and the certificate issuer write only in the zones they are given, which as shipped is the platform's. An app's zone is added to both in the cluster's own folder, with a credential allowed to write there.
 - **The APIs' name is not served by the Gateway** ([networking/cni.md](networking/cni.md#4-public-addresses)).
 - **Servers have no DNS names.** Ansible and SSH reach them by the address in `topology/hosts/`.
 

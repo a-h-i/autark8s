@@ -53,5 +53,3 @@ spec:
         name: cluster-vars
       - kind: ConfigMap
         name: dns-vars
-      - kind: ConfigMap
-        name: object-storage-vars

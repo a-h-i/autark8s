@@ -5,4 +5,3 @@ resources:
   - dns
   - api-server
   - health
-  - object-storage

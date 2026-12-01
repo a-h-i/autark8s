@@ -1,5 +1,5 @@
-# Mimir with ingest storage through the chart's own Kafka, on the object store of
-# kubernetes/clusters/base/object-storage-vars.yaml.
+# Mimir with ingest storage through the chart's own Kafka, on the object store the
+# cluster's ConfigMap object-storage names.
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
@@ -154,8 +154,6 @@ spec:
           memory: 32Mi
     # The components that read or write the bucket.
     ingester:
-      podLabels:
-        autark8s.org/object-storage-egress: "true"
       resources:
         requests:
           memory: 2Gi
@@ -164,26 +162,18 @@ spec:
       persistentVolume:
         size: 25Gi
     store_gateway:
-      podLabels:
-        autark8s.org/object-storage-egress: "true"
       # A cache: a generic ephemeral volume from the post-renderer.
       persistentVolume:
         enabled: false
     compactor:
-      podLabels:
-        autark8s.org/object-storage-egress: "true"
       # Scratch space: a generic ephemeral volume from the post-renderer.
       persistentVolume:
         enabled: false
     querier:
-      podLabels:
-        autark8s.org/object-storage-egress: "true"
       resources:
         requests:
           memory: 256Mi
     ruler:
-      podLabels:
-        autark8s.org/object-storage-egress: "true"
       resources:
         requests:
           cpu: 10m
@@ -200,8 +190,6 @@ spec:
         requests:
           cpu: 5m
     alertmanager:
-      podLabels:
-        autark8s.org/object-storage-egress: "true"
       resources:
         requests:
           memory: 64Mi

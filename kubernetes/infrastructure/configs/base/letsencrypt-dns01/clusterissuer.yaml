@@ -2,6 +2,8 @@
 # settings in kubernetes/clusters/base/dns-vars.yaml). The Secret
 # cert-manager-route53 (keys access_key_id, secret_access_key) is in the
 # cert-manager namespace.
+# It solves only in that zone: an app's name in another zone needs a solver for that zone, added
+# in the cluster's folder (design/ingress.md, Names).
 apiVersion: cert-manager.io/v1
 kind: ClusterIssuer
 metadata:

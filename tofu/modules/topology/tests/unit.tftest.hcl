@@ -63,7 +63,7 @@ run "valid" {
     error_message = "A VM's address is 10.32.<id>.<ip_last_octet>, and its MAC is 52:54:00 plus the address's last three octets."
   }
   assert {
-    condition     = output.cluster.api_endpoint == "https://k8s.t.example.com:6443" && output.cluster.api_host == "k8s.t.example.com"
+    condition     = output.cluster.api_endpoint == "https://k8s.t.infra.example.com:6443" && output.cluster.api_host == "k8s.t.infra.example.com"
     error_message = "The API endpoint is the cluster's api_hostname."
   }
   assert {

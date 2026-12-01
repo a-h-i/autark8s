@@ -1,4 +1,4 @@
-# Tempo as one process, on the object store of kubernetes/clusters/base/object-storage-vars.yaml.
+# Tempo as one process, on the object store the cluster's ConfigMap object-storage names.
 # Its metrics generator writes span metrics and service graphs to Mimir in the traces' tenant.
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
@@ -40,7 +40,6 @@ spec:
   values:
     podLabels:
       autark8s.org/gateway-backend: "true"
-      autark8s.org/object-storage-egress: "true"
     # The WAL on a TopoLVM volume.
     persistence:
       enabled: true

@@ -2,6 +2,8 @@
 # (the settings in kubernetes/clusters/base/dns-vars.yaml). The Secret
 # external-dns-aws (keys access_key_id, secret_access_key) holds the IAM user's
 # keys: bare metal has no IAM role to assume.
+# It writes only in that zone, below the cluster's own name: an app's name in another zone needs
+# that zone added in the cluster's folder (design/ingress.md, Names).
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:

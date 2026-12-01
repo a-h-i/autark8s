@@ -68,7 +68,7 @@ Optional. The host's storage pools derive from it.
 | `talos_version` | Talos version, such as `v1.14.4`. Its first two parts (`v1.14`) are the config contract. |
 | `kubernetes_version` | Kubernetes version, pinned to a patch. |
 | `extensions` | Official Talos extensions for the Image Factory schematic. |
-| `api_hostname` | DNS name of the Kubernetes and Talos APIs. |
+| `api_hostname` | DNS name of the Kubernetes and Talos APIs: by convention `k8s.<cluster>.<zone>`, such as `k8s.ci.infra.example.com`. |
 | `hosts` | Every host the cluster may run VMs on. Keep a host listed until its last VM has moved off. |
 | `max_pods` | Optional. The kubelet's `maxPods` for every node; a pool's `max_pods` overrides it. Without either, the kubelet's default (110) applies. |
 | `node_pools.<pool>` | One entry per node pool, described below. |

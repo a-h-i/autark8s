@@ -10,12 +10,16 @@ resources:
   - ingest-htpasswd.sops.yaml
   # The client secret of Grafana's client of the OpenID Connect provider (key client-secret).
   - grafana-oidc.sops.yaml
-  # The object store's one credential (keys AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY).
+  # The object store: its endpoint, region and buckets, the policy that lets Mimir, Loki and Tempo
+  # reach it, and its one credential (keys AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY).
+  - object-storage.yaml
+  - object-storage-egress.yaml
   - observability-s3.sops.yaml
   # Each tenant's Slack incoming webhook URL, under a key named after the tenant.
   - alertmanager-slack.sops.yaml
-  # The URL the Watchdog alert pings (key url).
+  # The URL the Watchdog alert pings (key url), and Alertmanager's egress to its host and to Slack.
   - alertmanager-dead-mans-switch.sops.yaml
+  - alertmanager-egress.yaml
 patches:
   - path: alertmanager-patch.yaml
   - path: tempo-patch.yaml

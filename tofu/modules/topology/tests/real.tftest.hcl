@@ -13,7 +13,7 @@ run "ci" {
   }
 
   assert {
-    condition     = output.cluster.api_endpoint == "https://k8s.ci.example.com:6443"
+    condition     = output.cluster.api_endpoint == "https://k8s.ci.infra.example.com:6443"
     error_message = "The ci API endpoint is its api_hostname."
   }
 
@@ -52,7 +52,7 @@ run "observability" {
   }
 
   assert {
-    condition     = output.cluster.api_endpoint == "https://k8s.observability.example.com:6443"
+    condition     = output.cluster.api_endpoint == "https://k8s.observability.infra.example.com:6443"
     error_message = "The observability API endpoint is its api_hostname."
   }
 

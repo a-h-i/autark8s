@@ -8,9 +8,7 @@ base/                  what every cluster shares, as a Kustomize component
   infrastructure.yaml  Flux Kustomizations infra-controllers and infra-configs
   apps.yaml            Flux Kustomization apps
   *-vars.yaml          settings every cluster shares, which Flux substitutes: dns-vars (domain, zone, ACME email),
-                       object-storage-vars (S3 endpoint, region, buckets), oidc-vars (the sign-in of Grafana and
-                       Radar), alerting-vars (the dead man's switch host), ci-vars (the GitHub
-                       organisation of the CI runners)
+                       operator-oidc-vars (the sign-in of Grafana and Radar)
   flux-system/         the FluxInstance and the Flux Operator's own ResourceSet
   helm-defaults/       a component: the HelmReleases' defaults, patched into the three layers
 <cluster>/

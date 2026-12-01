@@ -3,7 +3,7 @@ id: 7
 talos_version: v1.14.4
 kubernetes_version: v1.37.2
 extensions: [siderolabs/qemu-guest-agent]
-api_hostname: k8s.t.example.com
+api_hostname: k8s.t.infra.example.com
 hosts: [h1, h2, h3]
 max_pods: 150
 node_pools:

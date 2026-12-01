@@ -105,7 +105,7 @@ Each cluster's Talos machine configs come from its topology file. Two more place
 Each cluster has an OpenTofu root in `tofu/clusters/<cluster>/`, explained in [tofu/clusters/README.md](../tofu/clusters/README.md). The examples are `ci` and `observability`. For each root:
 
 - **The state bucket:** in `versions.tf`, set the S3 backend's `bucket`, `endpoints`, `region` and the state's `key`. The values shipped are placeholders (`example-tofu-state`, `s3.region-1.example.com`). Any S3-compatible store works, such as AWS S3, MinIO or Hetzner Object Storage. The backend sets no `use_lockfile`, because not every store supports the conditional writes the lock needs.
-- **The DNS zone:** `dns.tf` creates the cluster's API name in AWS Route 53. Set `dns_zone_id` to the ID of the hosted zone that holds the cluster's `api_hostname` (from `topology/clusters/<cluster>.yaml`). The zone must already exist. Route 53 is global; the provider's `region` is `us-east-1`, where its API is served.
+- **The DNS zone:** `dns.tf` creates the cluster's API name in AWS Route 53. Set `dns_zone_id` to the ID of the hosted zone that holds the cluster's `api_hostname` (from `topology/clusters/<cluster>.yaml`), which by [convention](../design/ingress.md#5-names) is `k8s.<cluster>.<zone>`, such as `k8s.ci.infra.example.com`. The zone must already exist. Route 53 is global; the provider's `region` is `us-east-1`, where its API is served.
 - **The Route 53 credentials** are the root's own, in `tofu/clusters/<cluster>/dns.sops.yaml`, which `dns.tf` reads. The state bucket's keys are never used for DNS:
 
   ```
@@ -303,7 +303,7 @@ The cluster that runs the Gateway (`observability` here) serves HTTPS through on
 
 | Key | Set it to | Used by |
 |---|---|---|
-| `DNS_DOMAIN` | The name of your hosted zone (`infra.example.com`). A cluster's names are under `<cluster>.<DNS_DOMAIN>`. | external-dns's domain filter, the clusters' ingest name (`observability.<DNS_DOMAIN>`) |
+| `DNS_DOMAIN` | The name of your hosted zone (`infra.example.com`). The platform's own names are under `<cluster>.<DNS_DOMAIN>`; an app's name is free ([the convention](../design/ingress.md#5-names)). | external-dns's domain filter, the clusters' ingest name (`observability.<DNS_DOMAIN>`) |
 | `ROUTE53_HOSTED_ZONE_ID` | That zone's ID: the `dns_zone_id` of the OpenTofu roots (section 4), when it is the same zone | external-dns's zone filter, the issuer's solver |
 | `AWS_REGION` | `us-east-1`: Route 53 is global, and its API is served from there | external-dns, the issuer's solver |
 | `ACME_EMAIL` | An address you read: Let's Encrypt writes to it about the account and expiring certificates | The ClusterIssuer `letsencrypt-dns01` |
@@ -360,9 +360,9 @@ For cert-manager, the same with `name: cert-manager-route53`, `namespace: cert-m
 
 ## 9. Set up the observability stack
 
-The observability cluster runs Mimir, Loki, Tempo and Grafana in the namespace `lgtm`, and Radar in `radar`. Grafana and Radar answer on `grafana.<cluster>.<DNS_DOMAIN>` and `radar.<cluster>.<DNS_DOMAIN>`. Three files of `kubernetes/clusters/base/` hold what is yours; no manifest names a store, a provider or a host.
+The observability cluster runs Mimir, Loki, Tempo and Grafana in the namespace `lgtm`, and Radar in `radar`. Grafana and Radar answer on `grafana.<cluster>.<DNS_DOMAIN>` and `radar.<cluster>.<DNS_DOMAIN>`. The stack's folder in the cluster, `kubernetes/apps/observability/lgtm/`, and `operator-oidc-vars.yaml` in `kubernetes/clusters/base/` hold what is yours.
 
-**The object store.** `object-storage-vars.yaml` names any S3-compatible store: its endpoint (`S3_ENDPOINT`, a host name without the scheme, with the buckets at `<bucket>.<endpoint>`), its region and one bucket each for Mimir, Loki and Tempo. Create the three buckets, set the values, and write the credential as the Secret `observability-s3`. The network policy `egress-to-object-storage` takes its host from the same file:
+**The object store.** `kubernetes/apps/observability/lgtm/object-storage.yaml` names any S3-compatible store: its endpoint (`S3_ENDPOINT`, a host name without the scheme, with the buckets at `<bucket>.<endpoint>`), its region and one bucket each for Mimir, Loki and Tempo. Create the three buckets, set the values, and write the credential as the Secret `observability-s3`. The network policy beside it, `object-storage-egress.yaml`, lets Mimir, Loki and Tempo reach the store: write the same endpoint there. The store is this stack's own: another app, or another cluster, can use a different one the same way:
 
 ```
 read -r id; read -rs secret   # paste the two values
@@ -370,16 +370,16 @@ printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: observability-s3\n  nam
   sops encrypt --filename-override kubernetes/apps/observability/lgtm/observability-s3.sops.yaml /dev/stdin > kubernetes/apps/observability/lgtm/observability-s3.sops.yaml
 ```
 
-**The sign-in.** Grafana and Radar sign people in through the OpenID Connect provider of `talos/oidc.yaml`, and cannot be switched off: until `oidc-vars.yaml` holds your provider's values, nobody signs in (Radar does not start without a reachable issuer).
+**The sign-in.** Grafana and Radar sign people in through the OpenID Connect provider of `talos/oidc.yaml`, and cannot be switched off: until `operator-oidc-vars.yaml` holds your provider's values, nobody signs in (Radar does not start without a reachable issuer).
 
 1. In your provider, register two clients, `grafana` and `radar`, with the redirect URIs `https://grafana.<cluster>.<DNS_DOMAIN>/login/generic_oauth` and `https://radar.<cluster>.<DNS_DOMAIN>/auth/callback`, and make every token carry the groups in the claim `roles`.
-2. In `oidc-vars.yaml`, set the issuer and its host, Grafana's three endpoints (Grafana does not read them from the issuer), and the client IDs. The claims and the prefix must equal `talos/oidc.yaml`; the `oidc-vars` check holds them equal.
+2. In `kubernetes/clusters/base/operator-oidc-vars.yaml`, set the issuer and its host, and the provider's three endpoints (Grafana does not read them from the issuer). The issuer, the claims and the prefix must equal `talos/oidc.yaml`; the `operator-oidc-vars` check holds them equal. Write each client's ID where the app reads it: Grafana's in `kubernetes/apps/base/lgtm/grafana/settings.yaml`, Radar's in `kubernetes/apps/base/radar/oidc-values.yaml`.
 3. Write each client's secret, for `grafana-oidc` in `lgtm` and `radar-oidc` in `radar`, with the key `client-secret` and the path `kubernetes/apps/observability/lgtm/grafana-oidc.sops.yaml` or `kubernetes/apps/observability/radar/radar-oidc.sops.yaml`, the same way as `observability-s3` above.
 4. The group `admin` is Admin in Grafana, and `developer` is Viewer; no one else signs in. In the clusters the same groups are bound by the `oidc:` bindings of `kubernetes/infrastructure/configs/base/oidc-rbac`, and Radar acts as the person.
 
 Grafana has no password login and no built-in admin. To turn them on, for example before the provider works, list `grafana-local-admin.yaml` under `patches` in `kubernetes/apps/observability/lgtm/kustomization.yaml`, with the target `kind: ConfigMap` and `name: grafana-settings`. The admin's password is then in the Secret `grafana` of `lgtm`.
 
-**Alert delivery.** Each tenant (`ci`, `observability`, `hosts`) posts to its own Slack incoming webhook, and the Watchdog alert pings a dead man's switch URL, a service that notifies you when the pings stop. Write the Secrets `alertmanager-slack` (one key per tenant) and `alertmanager-dead-mans-switch` (the key `url`) in `lgtm`, the same way as above, and set `DEADMAN_HOST` in `alerting-vars.yaml` to the host of that URL.
+**Alert delivery.** Each tenant (`ci`, `observability`, `hosts`) posts to its own Slack incoming webhook, and the Watchdog alert pings a dead man's switch URL, a service that notifies you when the pings stop. Write the Secrets `alertmanager-slack` (one key per tenant) and `alertmanager-dead-mans-switch` (the key `url`) in `lgtm`, the same way as above, and write the host of that URL into `alertmanager-egress.yaml` beside them, which lets Alertmanager reach it.
 
 **The ingest.** The ingest accepts the users `ci` and `hosts`, each with the password that cluster's Alloy or the servers send (section 7). Write the Secret `ingest-htpasswd`, whose key `.htpasswd` holds one `<user>:{SHA}…` line per user: Envoy Gateway reads no other hash. Hash each password without printing it, then encrypt the Secret as above:
 
@@ -396,7 +396,7 @@ read -rs ci_pw; read -rs hosts_pw   # paste the two passwords
 
 The `ci` cluster runs GitHub Actions runners with Actions Runner Controller (ARC) in `arc-runners`, a pull-through registry cache (Zot, in `zot`, for Docker Hub and ghcr.io) and a shared BuildKit cache (`buildkit`). Two scale sets take jobs: `runs-on: autark8s-ci-lite` and `runs-on: autark8s-ci-heavy`. They are sized for the example nodes `ci-services` (16 GiB, a 200 GiB data disk) and `ci-runners` (48 GiB, 16 vCPUs, a 300 GiB scratch disk); change the sizes in `kubernetes/apps/ci/` when your nodes differ.
 
-**The organisation.** Set `GITHUB_CONFIG_URL` in `kubernetes/clusters/base/ci-vars.yaml` to your organisation (`https://github.com/<org>`), or to one repository (`https://github.com/<org>/<repo>`). Both scale sets read it.
+**The organisation.** Set `githubConfigUrl` in `kubernetes/apps/ci/arc-runners/scale-set-patch.yaml` to your organisation (`https://github.com/<org>`), or to one repository (`https://github.com/<org>/<repo>`). The patch applies to both scale sets.
 
 **The GitHub App.** ARC registers runners as a GitHub App. Following ARC's documentation ("Authenticating to the GitHub API", not checked against the version pinned here, so confirm the permissions there):
 

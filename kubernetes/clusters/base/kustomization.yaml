@@ -6,10 +6,7 @@ resources:
   - infrastructure.yaml
   - apps.yaml
   - dns-vars.yaml
-  - object-storage-vars.yaml
-  - oidc-vars.yaml
-  - alerting-vars.yaml
-  - ci-vars.yaml
+  - operator-oidc-vars.yaml
   - flux-system/flux-instance.yaml
   - flux-system/flux-operator.yaml
 components:

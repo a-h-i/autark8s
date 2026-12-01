@@ -28,10 +28,4 @@ spec:
       - kind: ConfigMap
         name: dns-vars
       - kind: ConfigMap
-        name: object-storage-vars
-      - kind: ConfigMap
-        name: oidc-vars
-      - kind: ConfigMap
-        name: alerting-vars
-      - kind: ConfigMap
-        name: ci-vars
+        name: operator-oidc-vars

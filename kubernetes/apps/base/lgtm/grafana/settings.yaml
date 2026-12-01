@@ -1,5 +1,5 @@
 # Grafana's sign-in and address, read as GF_* environment variables; the values come from
-# kubernetes/clusters/base/oidc-vars.yaml and dns-vars.yaml. The role is Admin for the group admin,
+# kubernetes/clusters/base/operator-oidc-vars.yaml and dns-vars.yaml. The role is Admin for the group admin,
 # Viewer for the group developer, and no one else signs in. There is no password login
 # and no built-in admin; observability/lgtm/grafana-local-admin.yaml opts in.
 apiVersion: v1
@@ -9,7 +9,8 @@ metadata:
   namespace: lgtm
 data:
   GF_SERVER_ROOT_URL: https://grafana.${CLUSTER_NAME}.${DNS_DOMAIN}
-  GF_AUTH_GENERIC_OAUTH_CLIENT_ID: ${GRAFANA_OIDC_CLIENT_ID}
+  # Grafana's own client at the provider.
+  GF_AUTH_GENERIC_OAUTH_CLIENT_ID: grafana
   GF_AUTH_GENERIC_OAUTH_AUTH_URL: ${GRAFANA_OIDC_AUTH_URL}
   GF_AUTH_GENERIC_OAUTH_TOKEN_URL: ${GRAFANA_OIDC_TOKEN_URL}
   GF_AUTH_GENERIC_OAUTH_API_URL: ${GRAFANA_OIDC_USERINFO_URL}

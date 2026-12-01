@@ -1,6 +1,10 @@
 # Secrets
 
-Every secret is in the repo, encrypted with SOPS and age. A file's path decides who can decrypt it. So a cluster can be rebuilt from the repo and one admin's key, with no secret store to run first.
+Every secret the platform itself needs is in the repo, encrypted with SOPS and age. A file's path decides who can decrypt it.
+
+- **Why in the repo:** a cluster can be rebuilt from the repo and one admin's key, with no secret store to run first, and nothing extra to maintain. It suits the secrets a cluster starts from and the ones a third party hands you.
+- **The cost:** a secret changes by a commit, nothing rotates on its own, and every admin can decrypt everything.
+- **It doesn't exclude a secret store.** An app whose secrets should be generated, rotated or kept out of git can use one, such as OpenBao. The platform ships none and needs none; the store's own first secrets would still start here.
 
 The keys and the encrypted files the repo ships with are examples that nobody can decrypt. [Getting started](../docs/getting-started.md#2-replace-the-example-keys) says what they are and how to replace them.
 

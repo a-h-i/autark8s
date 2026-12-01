@@ -1,4 +1,4 @@
-# Loki as one process, on the object store of kubernetes/clusters/base/object-storage-vars.yaml,
+# Loki as one process, on the object store the cluster's ConfigMap object-storage names,
 # with retention per tenant and a year for every audit stream.
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
@@ -53,7 +53,6 @@ spec:
           memory: 1Gi
       podLabels:
         autark8s.org/gateway-backend: "true"
-        autark8s.org/object-storage-egress: "true"
       persistence:
         size: 20Gi
       extraEnvFrom:

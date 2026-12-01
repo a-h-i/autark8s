@@ -10,7 +10,7 @@ requirements:
 talos_version: v1.14.7
 kubernetes_version: v1.37.2
 extensions: [siderolabs/qemu-guest-agent]
-api_hostname: k8s.ci.example.com
+api_hostname: k8s.ci.infra.example.com
 # Every host the cluster may run VMs on.
 hosts: [host-1]
 node_pools:

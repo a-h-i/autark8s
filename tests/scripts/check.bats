@@ -901,7 +901,7 @@ overlay_cm() {
 @test "substitution passes on a variable of any settings file in kubernetes/clusters/base" {
   mkdir -p "$fx/kubernetes/clusters/base"
   cp "$repo"/kubernetes/clusters/base/*-vars.yaml "$fx/kubernetes/clusters/base/"
-  overlay_cm "'\${S3_ENDPOINT}-\${OIDC_ISSUER_URL}'"
+  overlay_cm "'\${DNS_DOMAIN}-\${OIDC_ISSUER_URL}'"
   run "$repo/scripts/check" --root "$fx" --only substitution
   [ "$status" -eq 0 ]
 }
@@ -1429,36 +1429,36 @@ alertmanager_overlay() {
   [[ "$output" == *"dashboards/notes.yaml: only dashboards, as .json files, go under dashboards/"* ]]
 }
 
-# oidc_vars_tree: the shipped talos/oidc.yaml and oidc-vars.yaml in the fixture.
+# oidc_vars_tree: the shipped talos/oidc.yaml and operator-oidc-vars.yaml in the fixture.
 oidc_vars_tree() {
   mkdir -p "$fx/talos" "$fx/kubernetes/clusters/base"
   cp "$repo/talos/oidc.yaml" "$fx/talos/"
-  cp "$repo/kubernetes/clusters/base/oidc-vars.yaml" "$fx/kubernetes/clusters/base/"
+  cp "$repo/kubernetes/clusters/base/operator-oidc-vars.yaml" "$fx/kubernetes/clusters/base/"
 }
 
-@test "oidc-vars passes for the files as shipped, and when talos names the same issuer" {
+@test "operator-oidc-vars passes for the files as shipped, and when talos names the same issuer" {
   oidc_vars_tree
-  run "$repo/scripts/check" --root "$fx" --only oidc-vars
+  run "$repo/scripts/check" --root "$fx" --only operator-oidc-vars
   [ "$status" -eq 0 ] || { echo "$output"; return 1; }
   yq -i '.issuer_url = "https://idp.example.com"' "$fx/talos/oidc.yaml"
-  run "$repo/scripts/check" --root "$fx" --only oidc-vars
+  run "$repo/scripts/check" --root "$fx" --only operator-oidc-vars
   [ "$status" -eq 0 ] || { echo "$output"; return 1; }
 }
 
-@test "oidc-vars fails when a claim or the prefix differs from talos/oidc.yaml" {
+@test "operator-oidc-vars fails when a claim or the prefix differs from talos/oidc.yaml" {
   oidc_vars_tree
   yq -i '.groups_claim = "groups" | .prefix = "sso:"' "$fx/talos/oidc.yaml"
-  run "$repo/scripts/check" --root "$fx" --only oidc-vars
+  run "$repo/scripts/check" --root "$fx" --only operator-oidc-vars
   [ "$status" -eq 1 ]
   [[ "$output" == *"OIDC_GROUPS_CLAIM differs from groups_claim"* ]]
   [[ "$output" == *"OIDC_PREFIX differs from prefix"* ]]
 }
 
-@test "oidc-vars fails when the host isn't the issuer's, or the issuer differs from talos/oidc.yaml's" {
+@test "operator-oidc-vars fails when the host isn't the issuer's, or the issuer differs from talos/oidc.yaml's" {
   oidc_vars_tree
   yq -i '.issuer_url = "https://other.example.com"' "$fx/talos/oidc.yaml"
-  yq -i '.data.OIDC_HOST = "elsewhere.example.com"' "$fx/kubernetes/clusters/base/oidc-vars.yaml"
-  run "$repo/scripts/check" --root "$fx" --only oidc-vars
+  yq -i '.data.OIDC_HOST = "elsewhere.example.com"' "$fx/kubernetes/clusters/base/operator-oidc-vars.yaml"
+  run "$repo/scripts/check" --root "$fx" --only operator-oidc-vars
   [ "$status" -eq 1 ]
   [[ "$output" == *"OIDC_HOST isn't the host of OIDC_ISSUER_URL (idp.example.com)"* ]]
   [[ "$output" == *"OIDC_ISSUER_URL differs from issuer_url"* ]]

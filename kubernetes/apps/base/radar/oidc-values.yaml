@@ -1,4 +1,4 @@
-# Radar's sign-in, from kubernetes/clusters/base/oidc-vars.yaml and dns-vars.yaml, as Helm values.
+# Radar's sign-in, from kubernetes/clusters/base/operator-oidc-vars.yaml and dns-vars.yaml, as Helm values.
 # The API server names an OIDC user with the prefix and the username, and each group with the prefix
 # and the group (talos/oidc.yaml). The provider's redirect URI for the client must match redirectURL.
 apiVersion: v1
@@ -11,7 +11,8 @@ data:
     auth:
       oidc:
         issuerURL: "${OIDC_ISSUER_URL}"
-        clientID: "${RADAR_OIDC_CLIENT_ID}"
+        # Radar's own client at the provider: one for every cluster's Radar, with a redirect URI each.
+        clientID: radar
         redirectURL: "https://radar.${CLUSTER_NAME}.${DNS_DOMAIN}/auth/callback"
         usernameClaim: "${OIDC_USERNAME_CLAIM}"
         usernamePrefix: "${OIDC_PREFIX}"

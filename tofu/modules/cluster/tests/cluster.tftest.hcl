@@ -70,12 +70,12 @@ run "ci" {
   # The record points at the host that runs the control plane, which forwards the API ports.
   assert {
     condition = output.dns_records == [{
-      name  = "k8s.ci.example.com"
+      name  = "k8s.ci.infra.example.com"
       type  = "A"
       value = "198.51.100.10"
       ttl   = 300
     }]
-    error_message = "ci's only DNS record is the A record k8s.ci.example.com, 198.51.100.10 (host-1, which runs ci-cp-1), ttl 300; got ${jsonencode(output.dns_records)}."
+    error_message = "ci's only DNS record is the A record k8s.ci.infra.example.com, 198.51.100.10 (host-1, which runs ci-cp-1), ttl 300; got ${jsonencode(output.dns_records)}."
   }
 
   assert {
@@ -108,12 +108,12 @@ run "observability" {
 
   assert {
     condition = output.dns_records == [{
-      name  = "k8s.observability.example.com"
+      name  = "k8s.observability.infra.example.com"
       type  = "A"
       value = "198.51.100.11"
       ttl   = 300
     }]
-    error_message = "observability's only DNS record is the A record k8s.observability.example.com, 198.51.100.11 (host-2, which runs observability-cp-1), ttl 300; got ${jsonencode(output.dns_records)}."
+    error_message = "observability's only DNS record is the A record k8s.observability.infra.example.com, 198.51.100.11 (host-2, which runs observability-cp-1), ttl 300; got ${jsonencode(output.dns_records)}."
   }
 
   assert {

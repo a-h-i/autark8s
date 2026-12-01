@@ -20,7 +20,7 @@ Nothing offline proves that a policy lets the right traffic through. Verify with
   - An allow is written down beside what needs it, so the repo shows who talks to whom.
 - **The world deny stays on top of default deny.** A deny beats every allow, so it still holds when someone writes an allow that is too broad.
 - **A connection between two pods needs two allows:** egress at the sender and ingress at the receiver. Each is written beside its own component, so each side states what it expects.
-- **A label opts a pod or a namespace into a well-known kind of access,** where one cluster-wide policy then grants its side. Where the other end isn't a pod, such as the API server or the object store, the label is all it takes. Where it is a pod, such as a Gateway backend, the label covers one side and the pod's own policy the other. One rule is easier to review than a copy per app. [The labelling convention](../labelling-convention.md) lists them.
+- **A label opts a pod or a namespace into a well-known kind of access,** where one cluster-wide policy then grants its side. Where the other end isn't a pod, such as the API server, the label is all it takes. Where it is a pod, such as a Gateway backend, the label covers one side and the pod's own policy the other. One rule is easier to review than a copy per app. [The labelling convention](../labelling-convention.md) lists them.
 - **API server access is a label on the namespace, not on the pod.** Most components' pods all need it. A namespace label is one line in the repo, where a pod label needs every chart to pass it through, and anyone who can create a pod could give it to themselves.
 
 ## 3. Where an allow lives
@@ -29,7 +29,7 @@ Nothing offline proves that a policy lets the right traffic through. Verify with
   - DNS: every pod may ask CoreDNS, through Cilium's DNS proxy, which is what makes name-based egress work;
   - the API server, for `kube-system` and labelled namespaces;
   - Cilium's health checks between nodes;
-  - the world deny, and the object store opt-in ([§4](#4-what-pods-may-reach-outside)).
+  - the world deny.
   - A cluster adds to it only in its own `configs/<cluster>/security/`, which includes the base's.
 - **Every other allow sits beside the component it serves, in that component's layer.** A controller's allows are in `controllers/`, an app's in `apps/`. The `configs` layer waits for `controllers` to be ready, so a controller whose allows were in `configs` could never become ready.
 - **Flux brings its own policies** for `flux-system` (`networkPolicy: true` on the FluxInstance). The repo writes none for it.
@@ -47,7 +47,7 @@ Nothing offline proves that a policy lets the right traffic through. Verify with
 - **By name where the set of hosts is fixed:** `toFQDNs` on 443 to the hosts the component calls. A name list limits what a compromised pod, a data source's URL or a plugin can reach; pods that hold keys gain most. A host outside the list fails visibly, and is added when it does.
   - `*` matches one DNS label; `**.` matches one or more, but never the bare domain.
 - **`world` on 80 and 443 only where the set is open-ended:** CI runners and BuildKit, whose jobs pull from mirrors and CDNs that change, so a list would break with every new Dockerfile, and cert-manager and external-dns, whose DNS provider is yours to choose.
-- **The object store is an opt-in pod label:** pods labelled `autark8s.org/object-storage-egress: "true"` reach the store's endpoint and its buckets on 443. Its credentials decide which buckets. One rule serves every component that stores data there.
+- **An object store belongs to the app that uses it,** not to the platform. One cluster can use several, hosted or its own, so there is no shared store and no label for one. Each app names its store and writes the egress to it beside itself, in the cluster's folder, by host name on 443. The store's credentials decide which buckets. `kubernetes/apps/observability/lgtm/object-storage-egress.yaml` is the example.
 
 ## 5. Host-network pods
 
@@ -59,5 +59,5 @@ A host-network pod has its node's identity: `host` on its own node, `remote-node
 
 ## 6. Samples
 
-- **The object store's endpoint:** `S3_ENDPOINT` in `kubernetes/clusters/base/object-storage-vars.yaml`.
+- **The observability stack's object store, and where its alerts go:** the ConfigMap and the egress policies in `kubernetes/apps/observability/lgtm/`.
 - **The hosts each component calls by name:** in its own policy, beside it.

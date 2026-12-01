@@ -13,7 +13,8 @@ spec:
   egress:
     - toFQDNs:
         - matchName: hooks.slack.com
-        - matchName: ${DEADMAN_HOST}
+        # The host of the URL in the Secret alertmanager-dead-mans-switch.
+        - matchName: deadman.example.com
       toPorts:
         - ports:
             - port: "443"

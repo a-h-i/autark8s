@@ -139,12 +139,11 @@ cluster_policy() {
   [ "$(applied CiliumClusterwideNetworkPolicy named | yq '.spec.description')" = "for ci" ]
 }
 
-@test "security phase substitutes the settings of kubernetes/clusters/base, such as the object store" {
-  cluster_policy named 'to ${S3_ENDPOINT}'
+@test "security phase substitutes the settings of kubernetes/clusters/base, such as the domain" {
+  cluster_policy named 'to ${DNS_DOMAIN}'
   run "$fx/scripts/cluster-bootstrap" ci --only security
   [ "$status" -eq 0 ]
-  [ "$(applied CiliumClusterwideNetworkPolicy named | yq '.spec.description')" = "to $(yq '.data.S3_ENDPOINT' "$repo/kubernetes/clusters/base/object-storage-vars.yaml")" ]
-  [ "$(applied CiliumClusterwideNetworkPolicy egress-to-object-storage | yq '.spec.egress[0].toFQDNs[0].matchName')" = "$(yq '.data.S3_ENDPOINT' "$repo/kubernetes/clusters/base/object-storage-vars.yaml")" ]
+  [ "$(applied CiliumClusterwideNetworkPolicy named | yq '.spec.description')" = "to $(yq '.data.DNS_DOMAIN' "$repo/kubernetes/clusters/base/dns-vars.yaml")" ]
 }
 
 @test "security phase refuses a variable that cluster-vars lacks, even one set in its environment" {

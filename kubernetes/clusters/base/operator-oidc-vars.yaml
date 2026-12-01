@@ -1,10 +1,11 @@
-# The sign-in of Grafana and Radar: the one place to set it. The issuer, the claims and the
-# prefix are the ones talos/oidc.yaml gives the API servers; the oidc-vars check holds them equal.
+# The OpenID Connect provider the people who operate the platform sign in with, as Grafana and
+# Radar need it. It is the provider talos/oidc.yaml gives the API servers for kubectl: one sign-in
+# for all three is this repo's choice, and the operator-oidc-vars check holds the two files equal.
 # The shipped values are placeholders: until you set your provider's, nobody can sign in.
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: oidc-vars
+  name: operator-oidc-vars
   namespace: flux-system
 data:
   OIDC_ISSUER_URL: https://idp.example.com
@@ -13,10 +14,7 @@ data:
   OIDC_USERNAME_CLAIM: preferred_username
   OIDC_GROUPS_CLAIM: roles
   OIDC_PREFIX: "oidc:"
-  # Grafana's client of the provider, with its three endpoints (Grafana does not read them from the issuer).
-  GRAFANA_OIDC_CLIENT_ID: grafana
+  # The provider's three endpoints, for Grafana, which does not read them from the issuer.
   GRAFANA_OIDC_AUTH_URL: https://idp.example.com/authorize
   GRAFANA_OIDC_TOKEN_URL: https://idp.example.com/token
   GRAFANA_OIDC_USERINFO_URL: https://idp.example.com/userinfo
-  # Radar's client of the provider; Radar reads the endpoints from the issuer.
-  RADAR_OIDC_CLIENT_ID: radar
