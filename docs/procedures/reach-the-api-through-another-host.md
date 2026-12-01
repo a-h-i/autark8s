@@ -52,7 +52,7 @@ ssh root@<host>
 ```
 
 - No role installs `kubectl` on a host. Copying it, as above, needs a Linux binary for the host's architecture, which a Linux workstation has at hand.
-- **From another operating system, install it on the host instead** and copy only the kubeconfig. AlmaLinux's own repositories don't carry `kubectl`: add Kubernetes' package repository and run `dnf install kubectl`, or download the binary, both as [Kubernetes' documentation](https://kubernetes.io/docs/tasks/tools/install-kubectl-linux/) describes. Then run `kubectl` in place of `./kubectl`.
+- **From another operating system, install it on the host instead** and copy only the kubeconfig. Add Kubernetes' package repository and run `dnf install kubectl`, or download the binary, both as [Kubernetes' documentation](https://kubernetes.io/docs/tasks/tools/install-kubectl-linux/) describes. Then run `kubectl` in place of `./kubectl`.
 - **Expect:** the same as version A.
 - **Afterwards:** `rm /root/<kubeconfig> /root/kubectl` on the host, or `dnf remove kubectl` and its repository file if it was installed. A host keeps nothing it doesn't need ([hosts.md](../../design/hosts.md#1-the-idea-a-host-stays-light)).
 

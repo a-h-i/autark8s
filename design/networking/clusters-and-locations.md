@@ -8,8 +8,8 @@ What a cluster should span, how clusters reach each other, and what every cluste
 
 Why we recommend it:
 
-- **etcd is sensitive to latency.** Every write waits for most of the control planes to store it, so the round trip between them is added to each one. With slow or uneven links, heartbeats arrive late, leaders are re-elected, and the API stalls while that happens. etcd's own guidance is to tune its timeouts for the distance, which trades slower failure detection for stability.
-- **Everything talks to the API server.** Kubelets, controllers and operators hold connections to it and react to what it reports. Distance makes each of them slower to notice and to act, and a short break in the link marks distant nodes `NotReady` and starts evicting their pods.
+- **etcd is sensitive to latency.** Every write waits for most of the control planes to store it, so the round trip between them is added to each one. etcd's own documentation says that crossing datacentre boundaries costs higher request latency, and that with longer latencies its default settings may cause frequent leader elections ([etcd's FAQ](https://etcd.io/docs/v3.5/faq/)). The API stalls during each election. etcd can be tuned for the distance, at a price: a longer election timeout takes longer to notice a leader that has failed ([etcd's tuning guide](https://etcd.io/docs/v3.5/tuning/)).
+- **Everything talks to the API server.** Kubelets, controllers and operators hold connections to it and react to what it reports. Distance makes each of them slower to notice and to act. When the link breaks, the control plane stops hearing from the distant nodes, marks them unreachable, and after five minutes by default starts evicting their pods.
 - **A broken link splits the cluster.** The side without most of the control planes can't change anything. Its pods keep running, but nothing there is rescheduled, scaled or rolled out until the link is back.
 - **Traffic between nodes crosses the distance too.** A request can go from a pod at one site to a pod at the other and back several times. Apps that were fast become slow for no reason anyone can see in the app.
 - **Storage assumes short round trips.** A replicated store pays the distance on every write ([ceph.md](../storage/ceph.md)).
@@ -26,8 +26,8 @@ What to do when you need more than one location: run **one cluster per location,
   - The same shape fits a database with a replica at another site, or an object store both sites write to: the app's own replication, over a connection it encrypts.
   - Why first: it needs nothing from the network but a route and a name, each cluster stays independent, and what crosses between them is explicit and small.
   - The cost: every such path is built and secured per app.
-- **With Cilium Cluster Mesh,** when pods in different clusters must reach each other directly: services shared across clusters, with network policy that can name the other cluster's workloads ([Cilium's documentation](https://docs.cilium.io/en/stable/network/clustermesh/)).
-  - The cost: the clusters' nodes must be able to reach each other, the clusters share trust, and a fault in the mesh is now a fault between clusters. It is more to run and to understand than an endpoint.
+- **With Cilium Cluster Mesh,** when pods in different clusters must reach each other directly: services shared across clusters, with network policy that can name the other cluster's workloads ([Cilium's documentation](https://docs.cilium.io/en/stable/network/clustermesh/intro/)).
+  - The cost: the nodes of every cluster must reach each other by address, the clusters must trust each other's certificates and so form one trust domain, and a fault in the mesh is now a fault between clusters. It is more to run and to understand than an endpoint.
   - The repo doesn't set it up. What it needs from each cluster is kept ready ([§3](#3-ready-to-be-joined)).
 
 ## 3. Ready to be joined
@@ -42,5 +42,5 @@ Cluster Mesh needs some facts to differ between the clusters it joins, and those
 | A node network that overlaps no other cluster's | From the ID: `10.32.<id>.0/24` |
 
 - **One range covers every cluster's pods:** `10.128.0.0/9`, which each cluster's Cilium routes without translating addresses.
-- **The service range is the same in every cluster:** Talos's default, `10.96.0.0/12`. A service address means something only inside its own cluster, so the ranges may repeat.
+- **The service range is the same in every cluster:** `10.96.0.0/12`, which Talos sets when the repo names none. A service address means something only inside its own cluster, and Cilium's requirements for joining clusters name pod ranges and node addresses, not service ranges.
 - **Why from the start:** a new ID restarts every workload, and a pod range is fixed once nodes hold their slices of it ([cni.md](cni.md#2-choices)).

@@ -6,7 +6,7 @@ The name joins *autarkeia*, the Greek word for self-sufficiency, with k8s. Say i
 
 ## What it is
 
-A starting point for running Kubernetes on rented or owned bare-metal servers, without a cloud provider's control plane. Each server is a libvirt host set up by Ansible; each cluster is a set of Talos VMs created by OpenTofu and run by Flux. It ships with two example clusters, `observability` and `ci`.
+A starting point for running Kubernetes on rented or owned bare-metal servers, without a cloud provider's control plane. Each server is a libvirt host set up by Ansible; each cluster is a set of Talos VMs created by OpenTofu and run by Flux. It ships with three example clusters: `observability`, `ci`, and `example-forgejo`, which runs an app with a database of its own.
 
 The project was born to cut costs and dependence on cloud providers while staying a reliable and maintainable platform. Maximum performance wasn't the primary goal; the improvement is a bonus.
 
