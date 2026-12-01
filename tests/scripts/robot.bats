@@ -232,18 +232,18 @@ EOF
 }
 
 @test "host probe prints the host file and writes nothing without --write" {
-  run "$fx/scripts/robot" host probe 203.0.113.11 --name host-3
+  run "$fx/scripts/robot" host probe 203.0.113.11 --name host-9
   [ "$status" -eq 0 ]
-  [ "$(yq '.name' <<<"$output")" = host-3 ]
+  [ "$(yq '.name' <<<"$output")" = host-9 ]
   [ "$(yq -o json -I0 '.hardware.uplink' <<<"$output")" = '{"mac":"00:00:5e:00:53:54"}' ]
-  [ ! -e "$fx/topology/hosts/host-3.yaml" ]
+  [ ! -e "$fx/topology/hosts/host-9.yaml" ]
 }
 
 @test "host probe --write writes a host file from the hardware and Robot's datacenter" {
-  run "$fx/scripts/robot" host probe 203.0.113.11 --name host-3 --write
+  run "$fx/scripts/robot" host probe 203.0.113.11 --name host-9 --write
   [ "$status" -eq 0 ]
-  f=$fx/topology/hosts/host-3.yaml
-  [ "$(yq '.name' "$f")" = host-3 ]
+  f=$fx/topology/hosts/host-9.yaml
+  [ "$(yq '.name' "$f")" = host-9 ]
   [ "$(yq '.address' "$f")" = 203.0.113.11 ]
   [ "$(yq '.region' "$f")" = fsn1.hetzner ]
   [ "$(yq '.libvirt_uri' "$f")" = "qemu+ssh://root@203.0.113.11/system" ]
@@ -264,7 +264,7 @@ EOF
 }
 
 @test "host probe trusts the rescue system's host key for its own connection only" {
-  run "$fx/scripts/robot" host probe 203.0.113.11 --name host-3
+  run "$fx/scripts/robot" host probe 203.0.113.11 --name host-9
   [ "$status" -eq 0 ]
   first=$(head -1 "$log/ssh")
   [[ "$first" == *"-o StrictHostKeyChecking=accept-new"* ]]
@@ -557,14 +557,14 @@ add_ax_host() {
 
 # probed: a host file for the new server, as host probe writes it.
 probed() {
-  "$fx/scripts/robot" host probe 203.0.113.11 --name host-3 --write >/dev/null
-  f=$fx/topology/hosts/host-3.yaml
+  "$fx/scripts/robot" host probe 203.0.113.11 --name host-9 --write >/dev/null
+  f=$fx/topology/hosts/host-9.yaml
   : > "$log/ssh"
 }
 
 @test "host verify passes when the server matches the hardware block, over the host's own address" {
   probed
-  run "$fx/scripts/robot" host verify host-3
+  run "$fx/scripts/robot" host verify host-9
   [ "$status" -eq 0 ]
   [[ "$output" == *"matches"* ]]
   grep -q 'root@203.0.113.11 ' "$log/ssh"
@@ -574,7 +574,7 @@ probed() {
   probed
   before=$(cat "$f")
   sed_i 's/ata-EXAMPLE_HDD_2TB_S0000001/ata-EXAMPLE_HDD_2TB_S0000000/' "$STUB_SSH_OUTPUT"
-  run "$fx/scripts/robot" host verify host-3
+  run "$fx/scripts/robot" host verify host-9
   [ "$status" -eq 1 ]
   [[ "$output" == *"-    - id: ata-EXAMPLE_HDD_2TB_S0000001"* ]]
   [[ "$output" == *"+    - id: ata-EXAMPLE_HDD_2TB_S0000000"* ]]
@@ -584,7 +584,7 @@ probed() {
 @test "host verify passes when only the memory differs" {
   probed
   sed_i 's/^  memory_mib: .*/  memory_mib: 1/' "$f"
-  run "$fx/scripts/robot" host verify host-3
+  run "$fx/scripts/robot" host verify host-9
   [ "$status" -eq 0 ]
   [[ "$output" == *"matches"* ]]
 }
@@ -593,11 +593,11 @@ probed() {
   probed
   before=$(cat "$f")
   sed_i 's/ata-EXAMPLE_HDD_2TB_S0000001/ata-EXAMPLE_HDD_2TB_S0000000/' "$STUB_SSH_OUTPUT"
-  run "$fx/scripts/robot" host verify host-3
+  run "$fx/scripts/robot" host verify host-9
   [ "$status" -eq 1 ]
-  [[ "$output" == *"host probe host-3 --write --force"* ]]
+  [[ "$output" == *"host probe host-9 --write --force"* ]]
   [ "$(cat "$f")" = "$before" ]
-  run "$fx/scripts/robot" host verify host-3 --write
+  run "$fx/scripts/robot" host verify host-9 --write
   [ "$status" -ne 0 ]
   [ "$(cat "$f")" = "$before" ]
 }
@@ -606,9 +606,9 @@ probed() {
   probed
   before=$(cat "$f")
   sed_i 's/ata-EXAMPLE_HDD_2TB_S0000001/ata-EXAMPLE_HDD_2TB_S0000000/' "$STUB_SSH_OUTPUT"
-  run "$fx/scripts/robot" host probe host-3 --write
+  run "$fx/scripts/robot" host probe host-9 --write
   [ "$status" -ne 0 ]
-  [[ "$output" == *"host-3.yaml exists, and nothing was written"*"--force"* ]]
+  [[ "$output" == *"host-9.yaml exists, and nothing was written"*"--force"* ]]
   [ "$(cat "$f")" = "$before" ]
   [ ! -s "$log/ssh" ]
 }
@@ -617,7 +617,7 @@ probed() {
   probed
   before=$(cat "$f")
   sed_i 's/ata-EXAMPLE_HDD_2TB_S0000001/ata-EXAMPLE_HDD_2TB_S0000000/' "$STUB_SSH_OUTPUT"
-  run "$fx/scripts/robot" host probe host-3
+  run "$fx/scripts/robot" host probe host-9
   [ "$status" -eq 0 ]
   [ "$(yq '.hardware.drives[0].id' <<<"$output")" = ata-EXAMPLE_HDD_2TB_S0000000 ]
   [ "$(cat "$f")" = "$before" ]
@@ -630,21 +630,21 @@ probed() {
   sed_i 's|^  memory_mib: .*|  memory_mib: 1|; s|^region: .*|region: old.hetzner|; /^provider_id:/d' "$f"
   operator=$(sed '/^hardware:/,$d' "$f" | grep -v '^region:')
   sed_i 's/ata-EXAMPLE_HDD_2TB_S0000001/ata-EXAMPLE_HDD_2TB_S0000000/' "$STUB_SSH_OUTPUT"
-  run "$fx/scripts/robot" host probe host-3 --write --force
+  run "$fx/scripts/robot" host probe host-9 --write --force
   [ "$status" -eq 0 ]
   [ "$(yq '.hardware.drives[0].id' "$f")" = ata-EXAMPLE_HDD_2TB_S0000000 ]
   [ "$(yq '[.provider_id, .region, .hardware.memory_mib] | join(" ")' "$f")" = "202 fsn1.hetzner 64081" ]
   [ "$(sed '/^hardware:/,$d' "$f" | grep -v -e '^region:' -e '^provider_id:')" = "$operator" ]
   # An installed host is reached with the saved host keys, not a throwaway file.
   [[ "$(cat "$log/ssh")" != *"UserKnownHostsFile"* ]]
-  run "$fx/scripts/robot" host verify host-3
+  run "$fx/scripts/robot" host verify host-9
   [ "$status" -eq 0 ]
   "$fx/scripts/check" --root "$fx" --only topology-schema
 }
 
 @test "host probe --force needs --write" {
   probed
-  run "$fx/scripts/robot" host probe host-3 --force
+  run "$fx/scripts/robot" host probe host-9 --force
   [ "$status" -ne 0 ]
   [ ! -s "$log/ssh" ]
 }
@@ -680,11 +680,11 @@ layout() {
 @test "host installimage prints an ESP, /boot and the system volume group from the storage block, with the drive's device name on the server" {
   probed
   layout nvme-EXAMPLE_NVME_512GB_S0000001 60 xfs true
-  STUB_DEVICE=/dev/nvme1n1 run "$fx/scripts/robot" host installimage host-3
+  STUB_DEVICE=/dev/nvme1n1 run "$fx/scripts/robot" host installimage host-9
   [ "$status" -eq 0 ]
   [ "$(grep -v '^#' <<<"$output")" = "DRIVE1 /dev/nvme1n1
 SWRAID 0
-HOSTNAME host-3
+HOSTNAME host-9
 BOOTLOADER grub
 SSHKEYS_URL /root/admins.pub
 FORCE_SIGN 1
@@ -703,7 +703,7 @@ IMAGE /root/.oldroot/nfs/images/Alma-1002-amd64-base.tar.zst" ]
   probed
   layout nvme-EXAMPLE_NVME_512GB_S0000001 40 ext4 false
   yq -i '.storage.system.boot_gib = 2' "$f"
-  STUB_DEVICE=/dev/nvme0n1 run "$fx/scripts/robot" host installimage host-3
+  STUB_DEVICE=/dev/nvme0n1 run "$fx/scripts/robot" host installimage host-9
   [ "$status" -eq 0 ]
   [[ "$output" == *$'\nPART /boot ext4 2G\nPART lvm system 40G\nLV system root / ext4 all\n'* ]]
   [[ "$output" != *"crypt"$'\n'* ]]
@@ -711,13 +711,13 @@ IMAGE /root/.oldroot/nfs/images/Alma-1002-amd64-base.tar.zst" ]
 
 @test "host installimage refuses a host file without a storage block and a drive the server doesn't have" {
   probed
-  run "$fx/scripts/robot" host installimage host-3
+  run "$fx/scripts/robot" host installimage host-9
   [ "$status" -ne 0 ]
   [[ "$output" == *"has no storage block"* ]]
   [ ! -s "$log/ssh" ]
 
   layout nvme-GONE 40 xfs true
-  run "$fx/scripts/robot" host installimage host-3
+  run "$fx/scripts/robot" host installimage host-9
   [ "$status" -ne 0 ]
   [[ "$output" == *"cannot find the drive nvme-GONE"* ]]
   [[ "$output" != *"DRIVE1"* ]]
@@ -726,7 +726,7 @@ IMAGE /root/.oldroot/nfs/images/Alma-1002-amd64-base.tar.zst" ]
 @test "host installimage --device prints the config with that device and makes no SSH connection" {
   probed
   layout nvme-EXAMPLE_NVME_512GB_S0000001 60 xfs true
-  run "$fx/scripts/robot" host installimage host-3 --device /dev/nvme1n1
+  run "$fx/scripts/robot" host installimage host-9 --device /dev/nvme1n1
   [ "$status" -eq 0 ]
   [[ "$output" == *$'\n# DRIVE1 is /dev/disk/by-id/nvme-EXAMPLE_NVME_512GB_S0000001\nDRIVE1 /dev/nvme1n1\n'* ]]
   [[ "$output" == *$'\nPART lvm system 60G crypt\n'* ]]
@@ -736,7 +736,7 @@ IMAGE /root/.oldroot/nfs/images/Alma-1002-amd64-base.tar.zst" ]
 @test "host installimage names the drive's by-id link beside the device it found over SSH" {
   probed
   layout nvme-EXAMPLE_NVME_512GB_S0000001 60 xfs true
-  STUB_DEVICE=/dev/nvme0n1 run "$fx/scripts/robot" host installimage host-3
+  STUB_DEVICE=/dev/nvme0n1 run "$fx/scripts/robot" host installimage host-9
   [ "$status" -eq 0 ]
   [[ "$output" == *$'\n# DRIVE1 is /dev/disk/by-id/nvme-EXAMPLE_NVME_512GB_S0000001\nDRIVE1 /dev/nvme0n1\n'* ]]
 }
@@ -745,12 +745,12 @@ IMAGE /root/.oldroot/nfs/images/Alma-1002-amd64-base.tar.zst" ]
   probed
   layout nvme-EXAMPLE_NVME_512GB_S0000001 60 xfs true
   for bad in nvme1n1 /tmp/x '/dev/nvme1n1 x' '/dev/../tmp' ''; do
-    run "$fx/scripts/robot" host installimage host-3 --device "$bad"
+    run "$fx/scripts/robot" host installimage host-9 --device "$bad"
     [ "$status" -ne 0 ] || { echo "accepted --device '$bad'"; return 1; }
     [[ "$output" == *"--device takes a device path under /dev/"* ]] || { echo "$output"; return 1; }
     [[ "$output" != *"DRIVE1"* ]]
   done
-  run "$fx/scripts/robot" host installimage host-3 --device
+  run "$fx/scripts/robot" host installimage host-9 --device
   [ "$status" -ne 0 ]
   [[ "$output" == *"usage:"* ]]
   [ ! -s "$log/ssh" ]

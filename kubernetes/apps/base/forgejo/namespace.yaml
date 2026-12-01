@@ -1,0 +1,8 @@
+# Forgejo and its database. Its ListenerSet attaches to the shared Gateway.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: forgejo
+  labels:
+    autark8s.org/gateway-attach: "true"
+    pod-security.kubernetes.io/enforce: restricted

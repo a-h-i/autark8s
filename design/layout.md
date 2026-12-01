@@ -186,7 +186,7 @@ All layers except `flux-system` set `prune: true`, `decryption` with the provide
 Pods get disks from TopoLVM: one logical volume per claim, in the LVM volume group that Talos creates on each VM's data disk (`LVMVolumeGroupConfig`, one per entry of the VM's `data_disks`, named after it).
 
 - **`scripts/render-storage <cluster>`** reads the cluster's `data_disks` (`topology/clusters/<cluster>.yaml`) and the host volume group each one sits on (`topology/hosts/`). It writes two files in `controllers/<cluster>/topolvm/`:
-  - `storage-classes.yaml`: one StorageClass per type of storage, named after it (`nvme-encrypted`, `ssd-raid1`), plus `scratch` when a data disk has `scratch: true`.
+  - `storage-classes.yaml`: one StorageClass per type of storage, named after it (`nvme-encrypted`, `ssd-raid1`), plus `any-disk`, which names no type: a volume comes from its node's best data disk ([storage classes](storage/storage-classes.md)).
   - `topolvm-nodes-patch.yaml`: a patch of the HelmRelease with one lvmd per set of nodes that share the same data disk names, and the node plugin, each pinned to its nodes by name.
 - **A data disk's name is its volume group, its device class and its virtio serial.** A name means one type of storage, and a type of storage has one name.
 - **The cluster's folder adds what the script leaves out:** the default StorageClass and the controller's replica count, as patches, and a `kustomization.yaml` that lists the rendered files.
@@ -317,5 +317,7 @@ ResourceSets come from the Flux Operator, so Flux is installed through it instea
   3. `kubernetes/clusters/<name>/` (`scripts/render-cluster-vars <name>`, and a copy of another cluster's `kustomization.yaml`; [kubernetes/clusters/README.md](../kubernetes/clusters/README.md)), `kubernetes/infrastructure/controllers/<name>/` (with `scripts/render-storage <name>` when a VM has a data disk, §3.3), `kubernetes/infrastructure/configs/<name>/` and `kubernetes/apps/<name>/`;
   4. a new age key, and its rules in `.sops.yaml`.
 - **A server:** `topology/hosts/<server>.yaml`, whose `storage` block gives its installimage config. The Ansible inventory is built from `topology/`.
-- **An app:** `kubernetes/apps/base/<app>/`, then an entry (usually a subfolder) in each cluster that runs it.
-- **A controller:** the same, under `kubernetes/infrastructure/controllers/`.
+- **An app:** `kubernetes/apps/base/<app>/`, then an entry (usually a subfolder) in each cluster that runs it. [Adding an app](../docs/runbooks/add-an-app.md) has the steps.
+  - A service only that app uses, such as its database, is a subfolder of the app, named after its role and its technology (`db-postgres`).
+  - A service two apps share is an app of its own.
+- **A controller or an operator:** the same, under `kubernetes/infrastructure/controllers/`, with the policies only it needs. It is never part of an app: it outlives every app that uses it.

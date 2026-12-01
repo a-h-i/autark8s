@@ -1,0 +1,15 @@
+# Git over SSH: plain TCP from the Gateway to Forgejo's own SSH server.
+apiVersion: gateway.networking.k8s.io/v1
+kind: TCPRoute
+metadata:
+  name: forgejo-ssh
+  namespace: forgejo
+spec:
+  parentRefs:
+    - name: forgejo-listeners
+      kind: ListenerSet
+      group: gateway.networking.k8s.io
+      sectionName: ssh-forgejo
+  rules:
+    - backendRefs:
+        - { name: forgejo-ssh, port: 22 }

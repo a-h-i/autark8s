@@ -1,0 +1,32 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: cert-manager-route53
+    namespace: cert-manager
+stringData:
+    access_key_id: ENC[AES256_GCM,data:YIPQd9zz1ZtayPM=,iv:2NziTwnfxVT3CsgOCoX/XrOZl18k5tp05iXxB8JKUS4=,tag:VPfEbiLjQ8FnLg82zI+DJQ==,type:str]
+    secret_access_key: ENC[AES256_GCM,data:hdDqA6rCfLQRhDQ=,iv:w7vpXQl64jeI6KXSzO26wZyT73g9ne+fP7G3s6llth8=,tag:H3TeAhXPSomVZ4jYplcgQQ==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBuU21oYmxDVExKUG1Jcmls
+            NlpCbUdVQTMzSUFld1crWGErUUdVQWRlQXdBCnlFUlVPWlRnbVVrVGErb3ljNlpq
+            ZVpSaHY0WHV4UldabDdISk1SekZ2dEEKLS0tIGhzWDVvYmZGL081bXIwZjVtVmpN
+            NzBHcVhUMDFIcjE2QnBkV0tWeXlndVUKQ5cn0H2wlNq9YKi0BZaKSgg7Zpe6tISP
+            X3FfD5iXPo56QMdeA2YT0tkqPJceKgbGH1yHLvJ4r0QkEOjEI3S34A==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1gwwt4a2sqe8hk5ussehhypcphm4urgl7gzreqxxr76jskc2wmanqgzfgvd
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSByV3NiT0FKUWRRbStGWHdL
+            bWJscUk2WFhJSTBWS1R4NlNha2JML0VIcFVBCjBmd2VKT2xRNFYxREt6WEc4YWor
+            RGlUU3lOUWJORzRDTDB3TzQ0dnFKZlUKLS0tIEsrWHJ4eU1yK1VZNGRNcjZTSVhC
+            MEVnTElOaWl6c05PQW1tU3BqdFdsSW8KsCHgH0SBn7FICgZD0uciRk81sMx6IQBI
+            o+91A2MGfDY1O7zypiFMpBKgMuFmjaBsQgUYp0ZeCWt9Xslg1nJWlQ==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age126kl4dzly0dnjxxqe7nse2x9rxh84p9yu7s3zzfup74xntuve4xsnujr6p
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-01T01:43:38Z"
+    mac: ENC[AES256_GCM,data:nfBGURJZzKcxJ+CXKTQ3yCiWAOI/VnPq1RwXSNYZ8+gUU21/Yjooxjqe+40J1XkqsGTw9LPozk94g3GZD0KyoTTexVs4nIxQetDTH201xxQ3P5bPXFDv/KgZXeMfc9Kmt1trhfTx8pBvNLq10FF1vhzq10HJMVt/ReuogMpKAYo=,iv:nrxypGmaBPz0foCRc5DBzxggKVJlqQBgy1a6BPWYmTk=,tag:rP9LcnX5bS89l+YB3npfwQ==,type:str]
+    version: 3.13.3

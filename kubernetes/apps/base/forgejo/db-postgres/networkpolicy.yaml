@@ -1,0 +1,22 @@
+# The database's pods: Forgejo in, on Postgres's port. What every Postgres cluster needs
+# from the operator and the API server comes with the operator.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: db-postgres-ingress
+  namespace: forgejo
+spec:
+  podSelector:
+    matchLabels:
+      cnpg.io/cluster: db-postgres
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: forgejo
+              app.kubernetes.io/instance: forgejo
+      ports:
+        - protocol: TCP
+          port: 5432

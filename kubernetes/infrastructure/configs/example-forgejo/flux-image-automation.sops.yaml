@@ -1,0 +1,33 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: flux-image-automation
+    namespace: flux-system
+stringData:
+    githubAppID: ENC[AES256_GCM,data:hLiJO2atq4SRz+c=,iv:4BdGaOlMkvokhyq7JkBmfPJ2oJkKLoYkRR0U22NEKyU=,tag:XC25SKO7GUqod8BVf23T5A==,type:str]
+    githubAppInstallationID: ENC[AES256_GCM,data:egvP+HMeWY6zQSw=,iv:yGsfEXhlUac3IxMqxKdEtcvHxR73VqLe9K+iNpPNtAo=,tag:HWPu7czfYrUQQJ994L4vtQ==,type:str]
+    githubAppPrivateKey: ENC[AES256_GCM,data:mbJjdJC85VMrkME=,iv:OYdhtWK0Qka5P8+mqVxbvTLFAwHAiZyEVQdkM9Vll2A=,tag:13FnFxbnMlwX8eqv21yWvw==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBWZlRiTTFQcVZlM3c3UThY
+            Wk9jc0hrUmJTblkrOUFmZmNDb3dsZ2lCeVZzClVWc3M3NWlsZmpDS0l5aTRrQVM2
+            TUF5VGZDenJEV0xHbEl4WkNNaE1vdmsKLS0tIEpoZ0VFNmYzMFByT29KaTBNNTBr
+            R0MrWG5jZGVRdWYrbkpxdG1OSEUrMWMKukrMNHb6IsfUaWAHbzzGWHYbGvYI4jMV
+            snJhDK4YS71a97+5FsW+lA3MmmBEyh5Qbt16fcesfs14Ki3/0TRRIg==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1gwwt4a2sqe8hk5ussehhypcphm4urgl7gzreqxxr76jskc2wmanqgzfgvd
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSB0VXI4ZmJyOGJuYzZBYm9j
+            MW9sMmRldDZuTjZGWGpyenFyT3VIY015SEg0CldhNGRONWpkNDhuTWoveGx2Q1Rr
+            Tm55VXZWVy9MV2o3U3BFcEZvcElOZ0EKLS0tIExaK2lKcEY4YVh4clVPZ2NzdmpI
+            S0ticGxxTUdQd2dJVDFhYjBBQW41aTQK2fPu+/EGmqc+U/dMaqJ8fObRbBXoz2sT
+            BQkub1X5XqA6beEn3UlAmlcjVfu8GYSFgIXbEY8HOgKpkpJJZ95cSw==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age126kl4dzly0dnjxxqe7nse2x9rxh84p9yu7s3zzfup74xntuve4xsnujr6p
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-01T01:54:36Z"
+    mac: ENC[AES256_GCM,data:TBAF/Cm441MQM27QdgIXakGW5fkX3qyfQ5wRMAg1rANvxnw7xJuemwq0A8CNIESfZREoYwa7RqY4aNaXRyxmmqxv3C2/7BANG9MHBsTyhsCgv2MRLQRAzhyNdzNqEfAGlXVm0XRaA1elEs/A3SIB6Z+RnGiyPJuKiWCWXj7c9zE=,iv:9+Q/rdCjemdmbAGkd9RmbzDfh78IA9L9BF7sYx7t8bU=,tag:R9UFS5r9T11P6Np+oPiV3Q==,type:str]
+    version: 3.13.3

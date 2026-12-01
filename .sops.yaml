@@ -17,6 +17,7 @@ x-admins: &admins
 x-cluster-keys:
   ci: &ci age15rsl0atukywgj2zvdddyuykqer4nz4udwrtxw2qu3q977w96lvxqhpx4w3
   observability: &observability age1uwsugjywtucet2zwealrgerxh55yfmlp2zdu6y902dyyufgz8a7shxpgl2
+  example-forgejo: &example-forgejo age126kl4dzly0dnjxxqe7nse2x9rxh84p9yu7s3zzfup74xntuve4xsnujr6p
 
 creation_rules:
   # Cluster secrets in kubernetes/: admins plus that cluster's key.
@@ -34,6 +35,12 @@ creation_rules:
     age:
       - *example-admin
       - *observability
+  # The example-forgejo cluster.
+  - path_regex: kubernetes/(infrastructure/(controllers|configs)/example-forgejo|apps/example-forgejo)/.*\.sops\.ya?ml$
+    encrypted_regex: ^(data|stringData)$
+    age:
+      - *example-admin
+      - *example-forgejo
   # Talos, OpenTofu and Ansible secrets, and the credentials of outside accounts: admins only.
   - path_regex: (talos|tofu|ansible|accounts)/.*\.sops\.ya?ml$
     age: *admins

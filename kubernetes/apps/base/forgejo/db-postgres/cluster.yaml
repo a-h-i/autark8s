@@ -1,0 +1,27 @@
+# Forgejo's database: one Postgres instance, run by the CloudNativePG operator.
+# The operator writes the app's credentials to the Secret db-postgres-app.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: db-postgres
+  namespace: forgejo
+spec:
+  description: Forgejo's database
+  instances: 1
+  imageName: ghcr.io/cloudnative-pg/postgresql:17.12-standard-trixie
+  bootstrap:
+    initdb:
+      database: forgejo
+      owner: forgejo
+      # Acts only when the cluster is created: a running one keeps its locale.
+      localeCollate: en_US.UTF-8
+      localeCType: en_US.UTF-8
+  storage:
+    size: 10Gi
+    storageClass: any-disk
+  resources:
+    requests:
+      cpu: 100m
+      memory: 512Mi
+    limits:
+      memory: 512Mi

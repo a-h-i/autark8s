@@ -1,0 +1,11 @@
+# The listener's certificate. A cluster's overlay sets the name it is for.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: forgejo-tls
+  namespace: forgejo
+spec:
+  secretName: forgejo-tls
+  issuerRef:
+    kind: ClusterIssuer
+    name: letsencrypt-dns01

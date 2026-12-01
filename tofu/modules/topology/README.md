@@ -25,7 +25,7 @@ Reads one cluster's topology file, every host file, and the other cluster files 
 ## Tests
 
 - `tests/unit.tftest.hcl`: `valid` checks the derived values. Each other fixture in `tests/fixtures/` breaks one rule, and must fail on that rule's own precondition.
-- `tests/real.tftest.hcl`: plans every cluster in `topology/`: `ci` and `observability`.
+- `tests/real.tftest.hcl`: plans the clusters `ci` and `observability` from `topology/`.
 - Both run in `scripts/check`, as the `tofu-test` check.
 
 ## Known gaps

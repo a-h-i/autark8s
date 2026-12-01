@@ -1,0 +1,29 @@
+# Writes each image policy's tag into the marked lines under the cluster's own apps, and pushes to main.
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImageUpdateAutomation
+metadata:
+  name: apps
+  namespace: flux-system
+spec:
+  sourceRef:
+    kind: GitRepository
+    name: repo-write
+  interval: 15m
+  git:
+    checkout:
+      ref:
+        branch: main
+    commit:
+      author:
+        name: Flux image automation
+        email: flux@example.com
+      messageTemplate: |
+        ${CLUSTER_NAME}: update images [skip ci]
+
+        {{ range .Changed.Changes }}{{ .OldValue }} -> {{ .NewValue }}
+        {{ end }}
+    push:
+      branch: main
+  update:
+    path: ./kubernetes/apps/${CLUSTER_NAME}
+    strategy: Setters

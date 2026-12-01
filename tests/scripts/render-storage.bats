@@ -95,8 +95,11 @@ $(printf '%s\n' "$@")
 YAML
 }
 
+# render: runs the script, and keeps the classes named after a type in $typed.
 render() {
   run "$fx/scripts/render-storage" t "$@"
+  typed=$BATS_TEST_TMPDIR/typed.yaml
+  [[ ! -e $classes ]] || yq 'select(.metadata.name != "any-disk")' "$classes" > "$typed"
 }
 
 names() {
@@ -107,15 +110,15 @@ names() {
   workers "$(node w1 h1 vms '{ data: { gib: 1 } }')" "$(node w2 h1 vms '{ data: { gib: 1 } }')"
   render
   [ "$status" -eq 0 ]
-  [ "$(names)" = nvme-encrypted ]
-  [ "$(yq '.provisioner' "$classes")" = topolvm.io ]
-  [ "$(yq '.parameters["topolvm.io/device-class"]' "$classes")" = data ]
-  [ "$(yq '.parameters["csi.storage.k8s.io/fstype"]' "$classes")" = xfs ]
-  [ "$(yq '.reclaimPolicy + "/" + .volumeBindingMode + "/" + .allowVolumeExpansion' "$classes")" = Delete/WaitForFirstConsumer/true ]
-  [ "$(yq '.metadata | has("annotations")' "$classes")" = false ]
+  [ "$(names)" = nvme-encrypted,any-disk ]
+  [ "$(yq '.provisioner' "$typed")" = topolvm.io ]
+  [ "$(yq '.parameters["topolvm.io/device-class"]' "$typed")" = data ]
+  [ "$(yq '.parameters["csi.storage.k8s.io/fstype"]' "$typed")" = xfs ]
+  [ "$(yq '.reclaimPolicy + "/" + .volumeBindingMode + "/" + .allowVolumeExpansion' "$typed")" = Delete/WaitForFirstConsumer/true ]
+  [ "$(yq '.metadata | has("annotations")' "$typed")" = false ]
   [ "$(yq "$values.lvmd.deviceClasses | length" "$patch")" -eq 1 ]
   [ "$(yq "$values.lvmd.deviceClasses[0] | .name + \"/\" + .\"volume-group\" + \"/\" + .\"spare-gb\"" "$patch")" = data/data/10 ]
-  [ "$(yq "$values.lvmd.deviceClasses[0] | has(\"default\")" "$patch")" = false ]
+  [ "$(yq "$values.lvmd.deviceClasses[0] | .default" "$patch")" = true ]
   [ "$(yq "$values.lvmd.affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms[0].matchExpressions[0] | .key + \" \" + .operator + \" \" + (.values | join(\",\"))" "$patch")" = "kubernetes.io/hostname In w1,w2" ]
   [ "$(yq "$values.lvmd | has(\"additionalConfigs\")" "$patch")" = false ]
 }
@@ -124,8 +127,8 @@ names() {
   workers "$(node w1 h1 vms '{ data: { gib: 1 }, bulk: { gib: 1, storage_pool: bulk } }')"
   render
   [ "$status" -eq 0 ]
-  [ "$(names)" = hdd-raid1-encrypted,nvme-encrypted ]
-  [ "$(yq -N '.parameters["topolvm.io/device-class"]' "$classes" | paste -sd, -)" = bulk,data ]
+  [ "$(names)" = hdd-raid1-encrypted,nvme-encrypted,any-disk ]
+  [ "$(yq -N '.parameters["topolvm.io/device-class"]' "$typed" | paste -sd, -)" = bulk,data ]
   [ "$(yq "$values.lvmd.deviceClasses | map(.name) | join(\",\")" "$patch")" = bulk,data ]
   [ "$(yq "$values.lvmd | has(\"additionalConfigs\")" "$patch")" = false ]
 }
@@ -134,45 +137,45 @@ names() {
   workers "$(node w1 h1 vms '{ bulk: { gib: 1, storage_pool: bulk } }')"
   render
   [ "$status" -eq 0 ]
-  [ "$(names)" = hdd-raid1-encrypted ]
-  [ "$(yq '.metadata.labels["autark8s.org/storage-drive"]' "$classes")" = hdd ]
-  [ "$(yq '.metadata.labels["autark8s.org/storage-raid"]' "$classes")" = 1 ]
-  [ "$(yq '.metadata.labels["autark8s.org/storage-encrypted"]' "$classes")" = true ]
-  [ "$(yq '.metadata.labels[] | tag' "$classes" | sort -u)" = '!!str' ]
-  grep -qx '    autark8s.org/storage-raid: "1"' "$classes"
+  [ "$(names)" = hdd-raid1-encrypted,any-disk ]
+  [ "$(yq '.metadata.labels["autark8s.org/storage-drive"]' "$typed")" = hdd ]
+  [ "$(yq '.metadata.labels["autark8s.org/storage-raid"]' "$typed")" = 1 ]
+  [ "$(yq '.metadata.labels["autark8s.org/storage-encrypted"]' "$typed")" = true ]
+  [ "$(yq '.metadata.labels[] | tag' "$typed" | sort -u)" = '!!str' ]
+  grep -qx '    autark8s.org/storage-raid: "1"' "$typed"
 }
 
 @test "an unencrypted volume group: no encrypted in the name, and every label value is a quoted string" {
   workers "$(node w1 h1 vms '{ fast: { gib: 1, storage_pool: fast } }')"
   render
   [ "$status" -eq 0 ]
-  [ "$(names)" = nvme ]
-  [ "$(yq '.metadata.labels["autark8s.org/storage-raid"]' "$classes")" = none ]
-  [ "$(yq '.metadata.labels["autark8s.org/storage-encrypted"]' "$classes")" = false ]
-  [ "$(yq '.metadata.labels[] | tag' "$classes" | sort -u)" = '!!str' ]
-  grep -qx '    autark8s.org/storage-encrypted: "false"' "$classes"
+  [ "$(names)" = nvme,any-disk ]
+  [ "$(yq '.metadata.labels["autark8s.org/storage-raid"]' "$typed")" = none ]
+  [ "$(yq '.metadata.labels["autark8s.org/storage-encrypted"]' "$typed")" = false ]
+  [ "$(yq '.metadata.labels[] | tag' "$typed" | sort -u)" = '!!str' ]
+  grep -qx '    autark8s.org/storage-encrypted: "false"' "$typed"
 }
 
 @test "a data disk without storage_pool takes its VM's pool" {
   workers "$(node w1 h1 fast '{ data: { gib: 1 } }')"
   render
   [ "$status" -eq 0 ]
-  [ "$(names)" = nvme ]
+  [ "$(names)" = nvme,any-disk ]
 }
 
 @test "a data disk with its own storage_pool takes that one" {
   workers "$(node w1 h1 vms '{ data: { gib: 1, storage_pool: spin } }')"
   render
   [ "$status" -eq 0 ]
-  [ "$(names)" = ssd ]
+  [ "$(names)" = ssd,any-disk ]
 }
 
 @test "a data disk in images takes the system drive's type and encryption" {
   workers "$(node w1 h1 fast '{ data: { gib: 1, storage_pool: images } }')"
   render
   [ "$status" -eq 0 ]
-  [ "$(names)" = nvme-encrypted ]
-  [ "$(yq '.metadata.labels["autark8s.org/storage-raid"]' "$classes")" = none ]
+  [ "$(names)" = nvme-encrypted,any-disk ]
+  [ "$(yq '.metadata.labels["autark8s.org/storage-raid"]' "$typed")" = none ]
 }
 
 @test "nodes with different sets of keys: one lvmd per group, in the order of their keys" {
@@ -191,7 +194,7 @@ names() {
   [ "$(yq "$values.lvmd.additionalConfigs[1].deviceClasses | map(.name) | join(\",\")" "$patch")" = data ]
   [ "$(yq "$values.lvmd.additionalConfigs[1] | $hostnames" "$patch")" = w1,w4 ]
   [ "$(yq "$values.node | $hostnames" "$patch")" = w1,w2,w3,w4 ]
-  [ "$(names)" = hdd-raid1-encrypted,nvme-encrypted ]
+  [ "$(names)" = hdd-raid1-encrypted,nvme-encrypted,any-disk ]
 }
 
 @test "a node without a data disk is in no group and not in the node plugin's nodes" {
@@ -256,66 +259,55 @@ YAML
   tolerates_everything
 }
 
-@test "scratch disks of two types: one more class with no device class, and each disk is its lvmd's default" {
-  workers "$(node w1 h1 vms '{ data: { gib: 1, scratch: true } }')" \
-    "$(node w2 h1 vms '{ ssd: { gib: 1, storage_pool: spin, scratch: true } }')"
+@test "data disks of two types: any-disk names no device class, and each node's disk is its lvmd's default" {
+  workers "$(node w1 h1 vms '{ data: { gib: 1 } }')" \
+    "$(node w2 h1 vms '{ ssd: { gib: 1, storage_pool: spin } }')"
   render
   [ "$status" -eq 0 ]
-  [ "$(names)" = nvme-encrypted,ssd,scratch ]
-  scratch='select(.metadata.name == "scratch")'
-  [ "$(yq "$scratch | .parameters | has(\"topolvm.io/device-class\")" "$classes")" = false ]
-  [ "$(yq "$scratch | .parameters[\"csi.storage.k8s.io/fstype\"]" "$classes")" = xfs ]
-  [ "$(yq "$scratch | .provisioner + \"/\" + .reclaimPolicy + \"/\" + .volumeBindingMode" "$classes")" = topolvm.io/Delete/WaitForFirstConsumer ]
-  [ "$(yq "$scratch | .metadata.labels[\"autark8s.org/storage-drive\"]" "$classes")" = mixed ]
-  [ "$(yq "$scratch | .metadata.labels[\"autark8s.org/storage-raid\"]" "$classes")" = none ]
-  [ "$(yq "$scratch | .metadata.labels[\"autark8s.org/storage-encrypted\"]" "$classes")" = mixed ]
-  [ "$(yq "$scratch | .metadata.labels[] | tag" "$classes" | sort -u)" = '!!str' ]
+  [ "$(names)" = nvme-encrypted,ssd,any-disk ]
+  any='select(.metadata.name == "any-disk")'
+  [ "$(yq "$any | .parameters | has(\"topolvm.io/device-class\")" "$classes")" = false ]
+  [ "$(yq "$any | .parameters[\"csi.storage.k8s.io/fstype\"]" "$classes")" = xfs ]
+  [ "$(yq "$any | .provisioner + \"/\" + .reclaimPolicy + \"/\" + .volumeBindingMode" "$classes")" = topolvm.io/Delete/WaitForFirstConsumer ]
+  [ "$(yq "$any | .metadata.labels[\"autark8s.org/storage-drive\"]" "$classes")" = mixed ]
+  [ "$(yq "$any | .metadata.labels[\"autark8s.org/storage-raid\"]" "$classes")" = none ]
+  [ "$(yq "$any | .metadata.labels[\"autark8s.org/storage-encrypted\"]" "$classes")" = mixed ]
+  [ "$(yq "$any | .metadata.labels[] | tag" "$classes" | sort -u)" = '!!str' ]
   # The typed classes still name their device class.
-  [ "$(yq -N 'select(.metadata.name != "scratch") | .parameters["topolvm.io/device-class"]' "$classes" | paste -sd, -)" = data,ssd ]
+  [ "$(yq -N 'select(.metadata.name != "any-disk") | .parameters["topolvm.io/device-class"]' "$classes" | paste -sd, -)" = data,ssd ]
   [ "$(yq "$values.lvmd.deviceClasses | map(.name + \"=\" + (.default | tostring)) | join(\",\")" "$patch")" = data=true ]
   [ "$(yq "$values.lvmd.additionalConfigs | length" "$patch")" -eq 1 ]
   [ "$(yq "$values.lvmd.additionalConfigs[0].deviceClasses | map(.name + \"=\" + (.default | tostring)) | join(\",\")" "$patch")" = ssd=true ]
 }
 
-@test "scratch disks of one type: the scratch class carries that type's labels" {
-  workers "$(node w1 h1 vms '{ data: { gib: 1, scratch: true } }')" "$(node w2 h1 vms '{ data: { gib: 1, scratch: true } }')"
+@test "data disks of one type: any-disk carries that type's labels" {
+  workers "$(node w1 h1 vms '{ data: { gib: 1 } }')" "$(node w2 h1 vms '{ data: { gib: 1 } }')"
   render
   [ "$status" -eq 0 ]
-  [ "$(names)" = nvme-encrypted,scratch ]
-  scratch='select(.metadata.name == "scratch")'
-  [ "$(yq "$scratch | .metadata.labels[\"autark8s.org/storage-drive\"]" "$classes")" = nvme ]
-  [ "$(yq "$scratch | .metadata.labels[\"autark8s.org/storage-encrypted\"]" "$classes")" = true ]
+  [ "$(names)" = nvme-encrypted,any-disk ]
+  any='select(.metadata.name == "any-disk")'
+  [ "$(yq "$any | .metadata.labels[\"autark8s.org/storage-drive\"]" "$classes")" = nvme ]
+  [ "$(yq "$any | .metadata.labels[\"autark8s.org/storage-encrypted\"]" "$classes")" = true ]
   [ "$(yq "$values.lvmd | has(\"additionalConfigs\")" "$patch")" = false ]
 }
 
-@test "the same key with and without scratch: two lvmds, and only the scratch one has a default" {
-  workers "$(node w1 h1 vms '{ data: { gib: 1 } }')" "$(node w2 h1 vms '{ data: { gib: 1, scratch: true } }')"
+@test "a node with data disks of several types: its default is the best, nvme before ssd before hdd" {
+  workers "$(node w1 h1 vms '{ bulk: { gib: 1, storage_pool: bulk }, data: { gib: 1 }, ssd: { gib: 1, storage_pool: spin } }')"
   render
   [ "$status" -eq 0 ]
-  hostnames='.affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms[0].matchExpressions[0].values | join(",")'
-  [ "$(yq "$values.lvmd | $hostnames" "$patch")" = w1 ]
-  [ "$(yq "$values.lvmd.deviceClasses[0] | has(\"default\")" "$patch")" = false ]
-  [ "$(yq "$values.lvmd.additionalConfigs | length" "$patch")" -eq 1 ]
-  [ "$(yq "$values.lvmd.additionalConfigs[0] | $hostnames" "$patch")" = w2 ]
-  [ "$(yq "$values.lvmd.additionalConfigs[0].deviceClasses[0].default" "$patch")" = true ]
-  [ "$(yq "$values.node | $hostnames" "$patch")" = w1,w2 ]
-}
-
-@test "a node with two keys and one scratch disk: only that device class is the default" {
-  workers "$(node w1 h1 vms '{ data: { gib: 1 }, bulk: { gib: 1, storage_pool: bulk, scratch: true } }')"
+  [ "$(yq "$values.lvmd.deviceClasses | map(.name + \"=\" + (has(\"default\") | tostring)) | join(\",\")" "$patch")" = bulk=false,data=true,ssd=false ]
+  [ "$(yq 'select(.metadata.name == "any-disk") | .metadata.labels["autark8s.org/storage-drive"]' "$classes")" = nvme ]
+  workers "$(node w1 h1 vms '{ bulk: { gib: 1, storage_pool: bulk }, ssd: { gib: 1, storage_pool: spin } }')"
   render
   [ "$status" -eq 0 ]
-  [ "$(yq "$values.lvmd.deviceClasses | map(.name + \"=\" + (has(\"default\") | tostring)) | join(\",\")" "$patch")" = bulk=true,data=false ]
-  [ "$(yq 'select(.metadata.name == "scratch") | .metadata.labels["autark8s.org/storage-drive"]' "$classes")" = hdd ]
+  [ "$(yq "$values.lvmd.deviceClasses | map(.name + \"=\" + (has(\"default\") | tostring)) | join(\",\")" "$patch")" = bulk=false,ssd=true ]
 }
 
-@test "refuses two scratch disks on one node, naming the node and both disks" {
-  workers "$(node w1 h1 vms '{ data: { gib: 1, scratch: true }, bulk: { gib: 1, storage_pool: bulk, scratch: true } }')"
+@test "a node with two data disks of one drive type: its default is the first by name" {
+  workers "$(node w1 h1 vms '{ quick: { gib: 1, storage_pool: fast }, data: { gib: 1 } }')"
   render
-  [ "$status" -ne 0 ]
-  [[ $output == *"w1 has two scratch disks: bulk, data"* ]]
-  [[ $output == *"mark one"* ]]
-  [ ! -e "$classes" ]
+  [ "$status" -eq 0 ]
+  [ "$(yq "$values.lvmd.deviceClasses | map(.name + \"=\" + (has(\"default\") | tostring)) | join(\",\")" "$patch")" = data=true,quick=false ]
 }
 
 @test "refuses a key with two types, naming both nodes and their types" {

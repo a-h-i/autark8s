@@ -11,6 +11,7 @@ spec:
         - name: data
           volume-group: data
           spare-gb: 10
+          default: true
       affinity:
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:

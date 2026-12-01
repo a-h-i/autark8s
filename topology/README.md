@@ -13,7 +13,7 @@ What each server offers, and what each cluster runs on it.
   - **Rules:** the module checks the rules below, across fields and files, when OpenTofu plans. Its tests run in `scripts/check`, as the `tofu-test` check, and plan every cluster here.
 - **Every field is required** unless its table says optional. A new field goes into the schema in the same change.
 - **Editors:** each file's first line names its schema (`# yaml-language-server: $schema=…`), so an editor with the YAML language server checks the file as you type. Start a new file with the same line.
-- **The files here are examples:** two made-up servers, `host-1` and `host-2`, one vSwitch, and the clusters `observability` and `ci`. Their addresses are documentation addresses. Replace them with your own.
+- **The files here are examples:** three made-up servers, `host-1` to `host-3`, one vSwitch, and the clusters `observability`, `ci` and `example-forgejo`. Their addresses are documentation addresses. Replace them with your own.
 
 ## `hosts/<name>.yaml`: one per server
 
@@ -108,7 +108,7 @@ A pool holds what its nodes share. Each node also gets three labels: `autark8s.o
 | `memory_mib` | Memory, in MiB. |
 | `storage_pool` | Pool for the system disk, and the default for data disks. |
 | `system_disk_gib` | System disk size, in GiB. |
-| `data_disks.<name>` | Optional. `gib`, an optional `storage_pool`, and an optional `scratch: true`, which marks the disk that throwaway volumes come from. The name is the disk's virtio serial, and the name of its LVM volume group and TopoLVM device class, so it matches `^[a-z][a-z0-9-]*$` and isn't `system`. |
+| `data_disks.<name>` | Optional. `gib` and an optional `storage_pool`. A node may have several, on different types of storage. The name is the disk's virtio serial, and the name of its LVM volume group and TopoLVM device class, so it matches `^[a-z][a-z0-9-]*$` and isn't `system`. |
 | `ip_last_octet` | The last number of the VM's address, 10 to 254, unique in the cluster: its address is `10.32.<id>.<ip_last_octet>`. Its MAC is `52:54:00` plus the address's last three numbers in hex, such as `52:54:00:20:02:0a` for `10.32.2.10`. Never change it on a running node. |
 
 ## `vswitches/<name>.yaml`: one per vSwitch

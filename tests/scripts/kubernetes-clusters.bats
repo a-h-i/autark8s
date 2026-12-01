@@ -56,12 +56,12 @@ expect_paths() {
   [ "$output" = "$(printf '%s\n' 'ConfigMap cluster-vars' 'ConfigMap dns-vars' 'ConfigMap operator-oidc-vars' 'FluxInstance flux' 'Kustomization apps' 'Kustomization infra-configs' 'Kustomization infra-controllers' 'ResourceSet flux-operator')" ]
 }
 
-@test "every cluster folder has the same kustomization.yaml" {
+@test "every cluster folder lists its two generated files and the shared base, whatever it patches" {
   local c
   for c in "$clusters"/*/; do
     c=${c%/}
     [ "${c##*/}" != base ] || continue
-    cmp "$c/kustomization.yaml" "$clusters/ci/kustomization.yaml"
+    [ "$(yq -o=json -I0 '[.resources, .components]' "$c/kustomization.yaml")" = '[["cluster-vars.yaml","lb-pools.yaml"],["../base"]]' ]
   done
 }
 

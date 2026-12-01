@@ -48,7 +48,7 @@ The cluster needs its age key and its creation rule in `.sops.yaml` first ([secr
    resources:
      - alloy-ingest.sops.yaml
    ```
-2. **Alloy:** in `kubernetes/infrastructure/controllers/<cluster>/kustomization.yaml`, add the resources `../base/prometheus-operator-crds`, `../base/alloy` and `alloy`, and the components for what the cluster sends: `../base/alloy/signals/metrics`, `signals/logs`, `signals/audit`, `signals/traces` where it opts in, and `../base/alloy/write/remote`. `ci`'s file shows them in place.
+2. **Alloy:** in `kubernetes/infrastructure/controllers/<cluster>/kustomization.yaml`, add the resources `../base/prometheus-operator-crds`, `../base/alloy` and `alloy`, and the components for what the cluster sends: `../base/alloy/signals/metrics`, `signals/logs`, `signals/audit`, `signals/traces` where it opts in, and `../base/alloy/write/remote`. `example-forgejo`'s file shows them all in place; `ci`'s leaves out traces.
 
 **A host:** hosts share the tenant `hosts`, so there is nothing to add here. `ansible/playbooks/host.yml` installs Alloy on every host ([install-a-server.md](../procedures/install-a-server.md)).
 

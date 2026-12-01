@@ -1,0 +1,14 @@
+# Forgejo, a Git host, with its own Postgres database. A cluster's overlay brings
+# the hostname, and the Secret forgejo-admin (keys username, password).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - ocirepository.yaml
+  - helmrelease.yaml
+  - networkpolicy.yaml
+  - db-postgres
+  - listenerset.yaml
+  - certificate.yaml
+  - httproute.yaml
+  - tcproute.yaml

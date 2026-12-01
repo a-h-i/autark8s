@@ -1,0 +1,20 @@
+# The example-forgejo cluster's Cilium values, applied after base/cilium/values.yaml.
+cluster:
+  name: example-forgejo
+  id: 3
+# Workers announce the public addresses of their LoadBalancer Services on the vSwitch.
+l2announcements:
+  enabled: true
+k8sClientRateLimit:
+  qps: 20
+  burst: 40
+# Direct server return: the node of the proxy that serves a connection answers the client itself,
+# so every proxy carries traffic and still sees the client's address (design/networking/direct-server-return.md).
+loadBalancer:
+  mode: dsr
+  # The only dispatch WireGuard encrypts; it travels between node addresses.
+  dsrDispatch: geneve
+tunnelProtocol: geneve
+# A forwarded packet grows by the Geneve header; without this, packets after the first can exceed the MTU.
+pmtuDiscovery:
+  enabled: true

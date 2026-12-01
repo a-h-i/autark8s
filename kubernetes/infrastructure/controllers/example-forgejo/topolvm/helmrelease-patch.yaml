@@ -1,0 +1,10 @@
+# One controller replica.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: topolvm
+  namespace: topolvm-system
+spec:
+  values:
+    controller:
+      replicaCount: 1

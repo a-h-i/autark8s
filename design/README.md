@@ -20,8 +20,12 @@ Every page sorts what it says into three kinds, so you know what you may change:
 | [bootstrap.md](bootstrap.md) | What a new cluster needs before Flux can run, in which order, and how Flux takes it over |
 | [secrets.md](secrets.md) | Who can decrypt what, where a secret lives, and how to add one |
 | [networking/cni.md](networking/cni.md) | The cluster network: addresses, routing, encryption between nodes, public addresses, Hubble |
+| [networking/direct-server-return.md](networking/direct-server-return.md) | An option for a Gateway on several nodes: every proxy serves, and still sees the client's address |
 | [networking/firewalls.md](networking/firewalls.md) | What guards the servers and the nodes themselves, and clusters that share a vSwitch |
 | [networking/network-policies.md](networking/network-policies.md) | What may talk to what: default deny, where an allow lives, what pods may reach outside |
+| [storage/topolvm.md](storage/topolvm.md) | How pods get disk from their own node, and what that can't do |
+| [storage/storage-classes.md](storage/storage-classes.md) | The classes a cluster offers on mixed drives: one per type of storage, and `any-disk` |
+| [storage/ceph.md](storage/ceph.md) | A suggested shape for replicated storage, for a cluster that needs it; the repo ships none |
 | [ingress.md](ingress.md) | How outside traffic reaches an app: the Gateway, listeners, certificates and names |
 | [sign-in-and-roles.md](sign-in-and-roles.md) | How people sign in to the clusters, Grafana and Radar, and what each role may do |
 | [labelling-convention.md](labelling-convention.md) | The labels the repo sets, and what selects on each |

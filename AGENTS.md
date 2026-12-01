@@ -33,7 +33,7 @@ Follow the document for the task. It is scoped to the task and holds the rules t
 
 | You are about to | Follow |
 |---|---|
-| Do a task that has a runbook: a new cluster, one more server, a new observability tenant | [docs/runbooks/](docs/runbooks/README.md), step by step |
+| Do a task that has a runbook: a new app, a new cluster, one more server, a new observability tenant | [docs/runbooks/](docs/runbooks/README.md), step by step |
 | Do one step several runbooks share: install a server, upgrade Talos, add an admin | [docs/procedures/](docs/procedures/README.md) |
 | Find out what is wrong | [docs/troubleshooting/](docs/troubleshooting/README.md) |
 | Write a runbook, a procedure or a troubleshooting page | [docs/runbook-writing-guide.md](docs/runbook-writing-guide.md) |

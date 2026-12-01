@@ -102,7 +102,7 @@ Each cluster's Talos machine configs come from its topology file. Two more place
 
 ## 4. Set up the cluster roots
 
-Each cluster has an OpenTofu root in `tofu/clusters/<cluster>/`, explained in [tofu/clusters/README.md](../tofu/clusters/README.md). The examples are `ci` and `observability`. For each root:
+Each cluster has an OpenTofu root in `tofu/clusters/<cluster>/`, explained in [tofu/clusters/README.md](../tofu/clusters/README.md). The examples are `ci`, `observability` and `example-forgejo`. For each root:
 
 - **The state bucket:** in `versions.tf`, set the S3 backend's `bucket`, `endpoints`, `region` and the state's `key`. The values shipped are placeholders (`example-tofu-state`, `s3.region-1.example.com`). Any S3-compatible store works, such as AWS S3, MinIO or Hetzner Object Storage. The backend sets no `use_lockfile`, because not every store supports the conditional writes the lock needs.
 - **The DNS zone:** `dns.tf` creates the cluster's API name in AWS Route 53. Set `dns_zone_id` to the ID of the hosted zone that holds the cluster's `api_hostname` (from `topology/clusters/<cluster>.yaml`), which by [convention](../design/ingress.md#5-names) is `k8s.<cluster>.<zone>`, such as `k8s.ci.infra.example.com`. The zone must already exist. Route 53 is global; the provider's `region` is `us-east-1`, where its API is served.
@@ -394,7 +394,7 @@ read -rs ci_pw; read -rs hosts_pw   # paste the two passwords
 
 ## 10. Set up the CI runners
 
-The `ci` cluster runs GitHub Actions runners with Actions Runner Controller (ARC) in `arc-runners`, a pull-through registry cache (Zot, in `zot`, for Docker Hub and ghcr.io) and a shared BuildKit cache (`buildkit`). Two scale sets take jobs: `runs-on: autark8s-ci-lite` and `runs-on: autark8s-ci-heavy`. They are sized for the example nodes `ci-services` (16 GiB, a 200 GiB data disk) and `ci-runners` (48 GiB, 16 vCPUs, a 300 GiB scratch disk); change the sizes in `kubernetes/apps/ci/` when your nodes differ.
+The `ci` cluster runs GitHub Actions runners with Actions Runner Controller (ARC) in `arc-runners`, a pull-through registry cache (Zot, in `zot`, for Docker Hub and ghcr.io) and a shared BuildKit cache (`buildkit`). Two scale sets take jobs: `runs-on: autark8s-ci-lite` and `runs-on: autark8s-ci-heavy`. They are sized for the example nodes `ci-services` (16 GiB, a 200 GiB data disk) and `ci-runners` (48 GiB, 16 vCPUs, a 300 GiB data disk); change the sizes in `kubernetes/apps/ci/` when your nodes differ.
 
 **The organisation.** Set `githubConfigUrl` in `kubernetes/apps/ci/arc-runners/scale-set-patch.yaml` to your organisation (`https://github.com/<org>`), or to one repository (`https://github.com/<org>/<repo>`). The patch applies to both scale sets.
 

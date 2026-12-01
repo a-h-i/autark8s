@@ -1,0 +1,66 @@
+# TopoLVM
+
+Pods get their disk from the node they run on: [TopoLVM](https://github.com/topolvm/topolvm), a storage driver for Kubernetes built on LVM, carves one logical volume per claim out of a volume group on that node. This page says why, what that gives and what it costs. [storage-classes.md](storage-classes.md) covers the classes built on it.
+
+## 1. Why local volumes, and what they cost
+
+- **Much of what a cluster stores doesn't need the storage to keep it safe.**
+  - **Data that is thrown away:** caches, build work space, queues that can be refilled.
+  - **Data the app already replicates and backs up:** a Postgres cluster with replicas and backups to an object store, or the observability stack, whose lasting copy is in object storage and whose local disk holds only what hasn't been shipped yet.
+- **For that data, a local volume is the cheap and quick answer.** An operator can offer volumes on the first day, from the drives the servers already have, with no distributed storage system to design, run and recover.
+- **Disk speed stays close to the drive's own.** Nothing sits between a pod and its drive but thin layers on one machine:
+  - The node's data disk is a logical volume in the server's volume group, handed to the VM as a raw block device. There is no image file and no file system on the server in between.
+  - The VM reaches it through virtio, with its own I/O thread, native asynchronous I/O and no caching on the server, so a write the pod was told is on disk is on the drive.
+  - Discards pass through, so space a pod frees is freed on the drive.
+  - No network is in the path. A replicated store pays a network round trip on every write.
+
+**What it costs:**
+
+- **A volume never moves.** It is on one node's disk, so its pod always runs on that node. A pod whose node is unavailable can't be started on another without first deleting its claim by hand, and copying the data over if it is needed.
+- **A lost node is lost data.** Nothing copies a volume to another node. A drive failure under a mirror is survived on the server, below the cluster; the loss of the server isn't. This is why the data on it should be throwaway, or have a copy the app keeps.
+- **No snapshots,** and so no clones or snapshot-based backups.
+- **Free space is per node and per volume group, not one pool for the cluster.** A volume fits only where one volume group on one node has room for all of it. A cluster can have plenty free in total and still be unable to place a volume.
+
+## 2. Why storage on dedicated servers is mixed
+
+- **Servers differ.** Ones bought at different times, or at auction, come with what they have: NVMe, SATA SSD or HDD, one drive or several, small or large.
+- **What you make of the drives differs too.** Whether drives are mirrored, and whether they are encrypted, is the operator's choice for each server, in its host file.
+- **A cluster can span them.** Its nodes on different servers can then have different storage, and so can two data disks of one node.
+- **Such clusters have heterogeneous storage devices.** A cluster can still have one type throughout. The [storage classes](storage-classes.md) are built for both: one class per type, and `any-disk`, which works on every node.
+
+## 3. From a drive to a claim
+
+| Step | What happens | Set in |
+|---|---|---|
+| A server's drives become volume groups | Mirrored or not, encrypted or not | `topology/hosts/<server>.yaml` |
+| A VM gets a data disk | A slice of one of its server's volume groups, as a virtual disk | `data_disks` in `topology/clusters/<cluster>.yaml` |
+| The node makes a volume group of it | Talos turns the whole data disk into an LVM volume group named after it | Talos's machine config, from the topology |
+| TopoLVM offers it | lvmd, on the node, serves the volume group as a device class of the same name | `topolvm-nodes-patch.yaml`, rendered |
+| A class points at it | A StorageClass names a device class, or none | `storage-classes.yaml`, rendered |
+| A pod claims a volume | One logical volume in that volume group, formatted and mounted | The app |
+
+- **A data disk's name is used three times:** it is the disk's serial in the VM, the volume group's name and the device class's name.
+- **Encryption and mirroring happen on the server,** below the VM. The node sees a plain disk.
+
+## 4. The choices
+
+- **Thick volumes, no thin pools.** A volume's size is taken from the volume group when it is made, so a volume group can't be promised twice.
+  - The cost: no snapshots, which TopoLVM offers only on thin pools.
+- **One lvmd per group of nodes with the same data disks,** pinned to them by name. lvmd refuses to start on a node that lacks a volume group it was told about, so each group gets a config that lists only what its nodes have.
+- **TopoLVM's own storage classes are off.** Every class comes from `scripts/render-storage`.
+
+## 5. Facts
+
+Checked for the pinned chart, 17.3.1, which ships TopoLVM 0.42.1.
+
+- **A volume is made when its pod is scheduled,** not when it is claimed. The classes use `WaitForFirstConsumer`, so the pod's needs choose the node and the volume follows.
+- **The scheduler knows each node's free space.** TopoLVM publishes the free bytes of every device class per node, and Kubernetes leaves out a node that can't fit the volume. A node without the device class counts as having none.
+- **A class that names no device class takes each node's default.** lvmd answers such a request with the device class marked as its default. A node with no default has no space for that class.
+  - lvmd accepts one default or none, never two.
+- **10 GiB of every volume group stay free.** lvmd doesn't hand them out (`spare-gb`).
+- **A volume can grow while its pod runs.** It can't shrink.
+- **Volumes are formatted as XFS.**
+- **Each volume group's size and free space are metrics,** which the capacity dashboard shows and the `VolumeFillingUp` alert covers per volume.
+- **A class can't change once it exists.** Kubernetes forbids it ([storage-classes.md](storage-classes.md#1-the-rules)).
+- **A missing volume group stops lvmd on that node.** It exits at start when a device class names a volume group the node doesn't have, and the node then offers no storage at all.
+- **A new group of nodes can restart lvmd elsewhere.** The chart numbers its lvmd DaemonSets in list order, so a group that sorts before existing ones renumbers them and their pods are replaced. Volumes stay mounted; new volumes wait for the restart.

@@ -6,7 +6,12 @@ How to have a cluster deploy your own images as they are built, without a person
 
 Flux can watch an image's tags in a registry, pick the newest by a rule you give it, and commit that tag to this repo. The cluster then applies the commit like any other. The repo stays the record of what runs: a deploy is a commit by Flux, and a rollback is a revert.
 
-No cluster in this repo runs it. It is for images you build yourself, such as your own apps. Versions of the charts and images this repo pins are found by `scripts/outdated`, which opens a pull request for a person to review.
+The `example-forgejo` cluster runs it, to follow Forgejo's patch releases. Use it where a new version should deploy without a person:
+
+- **Images you build yourself,** such as your own apps: each build deploys as it lands in the registry.
+- **A third-party image whose patch releases you trust,** within a version range you chose.
+
+Everything else this repo pins stays with a person: `scripts/outdated` finds the newer versions of the charts and images, and opens a pull request for each to be reviewed. Prefer that for anything whose upgrade can need a change beside the version, such as a chart or a new major version.
 
 Four objects do the work:
 
@@ -47,7 +52,7 @@ If `main` is protected, allow the App to push to it.
 
 ### 3. Add the source and the automation
 
-In a new folder `kubernetes/infrastructure/configs/base/image-automation/`, listed in the cluster's `kubernetes/infrastructure/configs/<cluster>/kustomization.yaml` together with the Secret:
+`kubernetes/infrastructure/configs/base/image-automation/` holds the two objects below. List it in the cluster's `kubernetes/infrastructure/configs/<cluster>/kustomization.yaml`, together with the Secret. The source's URL is this repo's: a fork changes it there, as it does in the FluxInstance.
 
 ```yaml
 apiVersion: source.toolkit.fluxcd.io/v1
@@ -98,7 +103,7 @@ spec:
 
 ### 4. Follow an image
 
-Per image, beside the app that runs it:
+Per image, beside the app that runs it, in the cluster's folder: only a cluster that runs the image controllers knows these kinds. `kubernetes/apps/example-forgejo/forgejo/image-automation.yaml` is a public image followed by version; this one is a private image followed by build time:
 
 ```yaml
 apiVersion: image.toolkit.fluxcd.io/v1
@@ -135,15 +140,17 @@ spec:
 
 - `secretRef` is the pull Secret of a private registry; leave it out for a public image.
 - The policy lives in `flux-system`, where the automation reads it, so the ImageRepository lets that namespace use it with `accessFrom`.
-- This policy takes tags like `main-1a2b3c4-1790000000`, a branch, a commit and a build time, and picks the highest time. Build your tags so that a rule can order them: a commit hash alone can't be ordered.
+- This policy takes tags like `main-1a2b3c4-1790000000`, a branch, a commit and a build time, and picks the highest time. Build your tags so that a rule can order them: a commit hash alone can't be ordered. Alternatively, use semantic version tags (`1.4.2`) and a `semver` policy with a range, as the Forgejo example does.
 
-Then mark the line the automation may change, in the app's `kustomization.yaml`:
+Then mark the line the automation may change. It must be in a file under `kubernetes/apps/<cluster>/`. For plain manifests, in the app's `kustomization.yaml`:
 
 ```yaml
 images:
   - name: registry.example.com/my-app
     newTag: main-1a2b3c4-1790000000 # {"$imagepolicy": "flux-system:my-app:tag"}
 ```
+
+For a chart, in a patch of its `HelmRelease` that sets the value holding the tag, as `kubernetes/apps/example-forgejo/forgejo/image-patch.yaml` does.
 
 ### 5. Check it
 
@@ -159,5 +166,5 @@ Every object is Ready, and after a new build a commit by "Flux image automation"
 
 - **Two clusters, one branch:** each automation pushes to `main`. When two push at once, one is rejected and lands at its next run.
 - **`infra-configs` waits for it:** the automation is in that layer, which the `apps` layer depends on. A wrong App key or a missing Secret holds `apps` back until it is fixed.
-- **Network policy:** the image controllers must be able to reach the registry and GitHub.
+- **Network policy:** nothing to add. Flux's own policies for `flux-system` let its controllers reach the registry and GitHub ([network-policies.md](../design/networking/network-policies.md)).
 - **The checks:** an image tag changed by Flux is a commit like any other, and `mise run check` runs on it in CI unless the message skips it.

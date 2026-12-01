@@ -10,12 +10,14 @@
 # volume groups they sit on (topology/hosts/):
 #   storage-classes.yaml       one StorageClass per type of storage, named after it
 #                              (such as nvme-encrypted), with the type as labels,
-#                              and `scratch` when a data disk has `scratch: true`:
-#                              a class over every such disk, whatever its type;
+#                              and `any-disk`, which names no type: a volume comes
+#                              from its node's best data disk;
 #   topolvm-nodes-patch.yaml   a patch of the topolvm HelmRelease: one lvmd per
-#                              group of nodes with the same data disk keys and
-#                              scratch disk, and the node plugin, each pinned to
-#                              its nodes by name and tolerating every taint.
+#                              group of nodes with the same data disk keys, and
+#                              the node plugin, each pinned to its nodes by name
+#                              and tolerating every taint.
+# A node's best data disk is its first by drive type (nvme, then ssd, then hdd), and
+# by name among disks of one type. It is the node's default device class.
 # A cluster with no data disk renders nothing, and loses its two files if they exist.
 # The script marks no StorageClass as the cluster's default and doesn't touch kustomization.yaml.
 # With --check, writes nothing and exits 1 if a file is missing or out of date.
@@ -81,8 +83,7 @@ collect_disks() {
   rows=$(yq -o=json -I=0 '[.node_pools | to_entries[] | .value as $p | $p.nodes | to_entries[]
     | select(.value.data_disks) | .key as $node | .value as $n | $n.data_disks | to_entries[]
     | {"node": $node, "host": $n.host,
-       "key": .key, "pool": (.value.storage_pool // $n.storage_pool),
-       "scratch": (.value.scratch // false)}] | .[]' "$root/topology/clusters/$cluster.yaml")
+       "key": .key, "pool": (.value.storage_pool // $n.storage_pool)}] | .[]' "$root/topology/clusters/$cluster.yaml")
   while IFS= read -r row; do
     [[ -n $row ]] || continue
     r=$(disk_storage "$(yq -p=json '.node' <<<"$row")" "$(yq -p=json '.host' <<<"$row")" \
@@ -90,11 +91,18 @@ collect_disks() {
     merged=$(R=$r yq -p=json -o=json -I=0 '. * (strenv(R) | from_json)' <<<"$row")
     out+=$merged,
   done <<<"$rows"
-  [[ -z $out ]] || printf '[%s]\n' "${out%,}"
+  [[ -z $out ]] || printf '[%s]\n' "${out%,}" | mark_best
 }
 
-# refuse_conflicts <disks>: a key means one type, a type has one key, and a node
-# has one scratch disk at most.
+# mark_best: adds "best": true to each node's best data disk, false to its others.
+mark_best() {
+  yq -p=json -o=json -I=0 '
+    [group_by(.node)[]
+      | (sort_by((({"nvme": 0, "ssd": 1, "hdd": 2}[.drive] // 3) | tostring) + "|" + .key) | .[0].key) as $b
+      | .[] | .best = (.key == $b)]'
+}
+
+# refuse_conflicts <disks>: a key means one type, and a type has one key.
 refuse_conflicts() {
   local problems
   problems=$(yq -p=json '
@@ -106,10 +114,6 @@ refuse_conflicts() {
       | "the storage type " + .[0].type + " has two data disk keys: "
         + ([.[] | "\"" + .key + "\" on " + .node] | sort | unique | join(", "))
         + "; give those disks one key"]
-    + [group_by(.node)[] | select(([.[] | select(.scratch)] | length) > 1)
-      | .[0].node + " has two scratch disks: "
-        + ([.[] | select(.scratch) | .key] | sort | join(", "))
-        + "; mark one, because a node has one default device class"]
     | .[]' <<<"$1")
   [[ -z $problems ]] || die "$problems"
 }
@@ -119,21 +123,20 @@ affinity_expr() {
   printf '{"nodeAffinity": {"requiredDuringSchedulingIgnoredDuringExecution": {"nodeSelectorTerms": [{"matchExpressions": [{"key": "kubernetes.io/hostname", "operator": "In", "values": %s}]}]}}}' "$1"
 }
 
-# groups <disks>: the nodes with the same set of data disk keys and the same
-# scratch disk, ordered by their comma-joined sorted keys and then the scratch
-# key, each with its device classes and affinity. The scratch disk's device
-# class is the lvmd's default: the class a StorageClass that names none gets.
+# groups <disks>: the nodes with the same set of data disk keys, ordered by their
+# comma-joined sorted keys, each with its device classes and affinity. The best
+# disk's device class is the lvmd's default: the class a StorageClass that names
+# none gets. A key means one type, so such nodes have the same best disk.
 groups() {
   yq -p=json -o=json -I=0 '
     [group_by(.node)[] | {"node": .[0].node,
       "keys": ([.[].key] | unique | sort),
-      "scratch": ([.[] | select(.scratch) | .key] | .[0] // ""),
-      "tail": ([.[] | select(.scratch) | "|" + .key] | .[0] // "")}]
-    | [group_by((.keys | join(",")) + .tail)[] | .[0].scratch as $s | {
-        "id": ((.[0].keys | join(",")) + .[0].tail),
+      "best": ([.[] | select(.best) | .key] | .[0])}]
+    | [group_by(.keys | join(","))[] | .[0].best as $b | {
+        "id": (.[0].keys | join(",")),
         "nodes": ([.[].node] | sort),
         "deviceClasses": [.[0].keys[] | {"name": ., "volume-group": ., "spare-gb": 10}
-          | with(select(.name == $s); .default = true)]}]
+          | with(select(.name == $b); .default = true)]}]
     | sort_by(.id)
     | map(.affinity = '"$(affinity_expr .nodes)"')' <<<"$1"
 }
@@ -165,18 +168,17 @@ render_classes() {
       ... style = "" |
       (... | select(tag == "!!str" and test("^(?i)(y|n|yes|no|on|off|true|false|null)$"))) style = "double"'
   done <<<"$types"
-  render_scratch_class "$1"
+  render_any_disk_class "$1"
 }
 
-# render_scratch_class <disks>: with a scratch disk in the cluster, one more class
-# that names no device class, so a volume comes from its node's scratch disk
-# whatever its type. A label holds the disks' shared value, or "mixed".
-render_scratch_class() {
+# render_any_disk_class <disks>: one more class that names no device class, so a
+# volume comes from its node's best data disk, whatever its type. A label holds
+# those disks' shared value, or "mixed".
+render_any_disk_class() {
   local labels
-  [[ $(yq -p=json '[.[] | select(.scratch)] | length' <<<"$1") -gt 0 ]] || return 0
-  # one <field>: the scratch disks' shared value of the field, or "mixed".
+  # one <field>: the best disks' shared value of the field, or "mixed".
   one() {
-    F=$1 yq -p=json '[.[] | select(.scratch) | .[strenv(F)]] | unique | (select(length == 1) | .[0]) // "mixed"' <<<"$2"
+    F=$1 yq -p=json '[.[] | select(.best) | .[strenv(F)]] | unique | (select(length == 1) | .[0]) // "mixed"' <<<"$2"
   }
   labels=$(D=$(one drive "$1") R=$(one raid "$1") E=$(one encrypted "$1") yq -n -o=json -I=0 \
     '{"drive": strenv(D), "raid": strenv(R), "encrypted": strenv(E)}')
@@ -185,7 +187,7 @@ render_scratch_class() {
     (strenv(L) | from_json) as $l |
     .apiVersion = "storage.k8s.io/v1" |
     .kind = "StorageClass" |
-    .metadata.name = "scratch" |
+    .metadata.name = "any-disk" |
     .metadata.labels["autark8s.org/storage-drive"] = $l.drive |
     .metadata.labels["autark8s.org/storage-raid"] = $l.raid |
     .metadata.labels["autark8s.org/storage-encrypted"] = $l.encrypted |

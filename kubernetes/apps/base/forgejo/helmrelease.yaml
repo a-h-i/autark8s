@@ -1,0 +1,86 @@
+# Forgejo, from its own chart: one pod, with the repositories on a volume and
+# everything else in the database db-postgres. Forgejo runs as one replica only.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: forgejo
+  namespace: forgejo
+spec:
+  interval: 30m
+  releaseName: forgejo
+  chartRef:
+    kind: OCIRepository
+    name: forgejo
+  postRenderers:
+    - kustomize:
+        patches:
+          # A Gateway backend: the label in the Service's selector too. The
+          # chart's selector is its own.
+          - target: { kind: Service, name: forgejo-http }
+            patch: |
+              apiVersion: v1
+              kind: Service
+              metadata: { name: forgejo-http }
+              spec:
+                selector:
+                  autark8s.org/gateway-backend: "true"
+          - target: { kind: Service, name: forgejo-ssh }
+            patch: |
+              apiVersion: v1
+              kind: Service
+              metadata: { name: forgejo-ssh }
+              spec:
+                selector:
+                  autark8s.org/gateway-backend: "true"
+  values:
+    # The chart puts these on the pods too.
+    deployment:
+      labels:
+        autark8s.org/gateway-backend: "true"
+    # What the namespace's restricted pod security level asks for.
+    podSecurityContext:
+      fsGroup: 1000
+      runAsNonRoot: true
+      seccompProfile:
+        type: RuntimeDefault
+    containerSecurityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: [ALL]
+      runAsNonRoot: true
+      runAsUser: 1000
+      runAsGroup: 1000
+    resources:
+      requests:
+        cpu: 100m
+        memory: 512Mi
+      limits:
+        memory: 1Gi
+    # The repositories, on whichever disk the pod's node has.
+    persistence:
+      claimName: forgejo-data
+      storageClass: any-disk
+      size: 50Gi
+    # The chart's test pod only runs under `helm test`.
+    test:
+      enabled: false
+    gitea:
+      admin:
+        existingSecret: forgejo-admin
+      config:
+        database:
+          DB_TYPE: postgres
+          HOST: db-postgres-rw:5432
+          NAME: forgejo
+          USER: forgejo
+        # Git over SSH is served on port 22 by the Gateway; the pod listens on 2222.
+        server:
+          SSH_PORT: 22
+          SSH_LISTEN_PORT: 2222
+      # The operator writes the database's password to the Secret db-postgres-app.
+      additionalConfigFromEnvs:
+        - name: FORGEJO__DATABASE__PASSWD
+          valueFrom:
+            secretKeyRef:
+              name: db-postgres-app
+              key: password

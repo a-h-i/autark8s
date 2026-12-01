@@ -1,0 +1,30 @@
+# Forgejo's listeners on the shared Gateway. A cluster's overlay sets the hostname.
+apiVersion: gateway.networking.k8s.io/v1
+kind: ListenerSet
+metadata:
+  name: forgejo-listeners
+  namespace: forgejo
+spec:
+  parentRef:
+    group: gateway.networking.k8s.io
+    kind: Gateway
+    name: public
+    namespace: gateway
+  listeners:
+    - name: https-forgejo
+      protocol: HTTPS
+      port: 443
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: forgejo-tls
+      allowedRoutes:
+        namespaces:
+          from: Same
+    # Git over SSH. The cluster must allow the port on the Gateway's proxies.
+    - name: ssh-forgejo
+      protocol: TCP
+      port: 22
+      allowedRoutes:
+        namespaces:
+          from: Same

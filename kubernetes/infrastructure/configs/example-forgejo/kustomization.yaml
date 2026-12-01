@@ -1,0 +1,36 @@
+# The example-forgejo cluster's configs layer (infra-configs).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../base/lb-ipam
+  - gateway
+  - ../base/letsencrypt-dns01
+  - ../base/platform-monitoring
+  - ../base/oidc-rbac
+  - ../base/security
+  # The IAM user's keys for the DNS-01 solver (access_key_id, secret_access_key); getting-started.md.
+  - cert-manager-route53.sops.yaml
+  # Flux follows Forgejo's releases and commits each new tag: docs/image-automation.md.
+  # The Secret holds the GitHub App it pushes as (githubAppID, githubAppInstallationID, githubAppPrivateKey).
+  - ../base/image-automation
+  - flux-image-automation.sops.yaml
+patches:
+  # Forgejo's name, git.example.com, is in a zone of its own: a solver for that name, in that zone.
+  # The IAM user must be allowed to change both zones. The same zone is in external-dns's filter.
+  - target: { kind: ClusterIssuer, name: letsencrypt-dns01 }
+    patch: |
+      - op: add
+        path: /spec/acme/solvers/-
+        value:
+          selector:
+            dnsNames: [git.example.com]
+          dns01:
+            route53:
+              region: ${AWS_REGION}
+              hostedZoneID: Z9876543210EXAMPLE
+              accessKeyIDSecretRef:
+                name: cert-manager-route53
+                key: access_key_id
+              secretAccessKeySecretRef:
+                name: cert-manager-route53
+                key: secret_access_key

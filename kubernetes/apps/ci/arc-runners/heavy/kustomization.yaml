@@ -24,10 +24,10 @@ patches:
       - op: test
         path: /spec/values/template/spec/volumes/0/name
         value: runner-data
-      # The volume comes from the node's scratch disk, whatever its type.
+      # The volume comes from the node's best data disk, whatever its type.
       - op: add
         path: /spec/values/template/spec/volumes/0/ephemeral/volumeClaimTemplate/spec/storageClassName
-        value: scratch
+        value: any-disk
       - op: add
         path: /spec/values/template/spec/volumes/0/ephemeral/volumeClaimTemplate/spec/resources/requests/storage
         value: 13Gi

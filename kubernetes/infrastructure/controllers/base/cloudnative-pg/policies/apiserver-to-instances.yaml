@@ -1,0 +1,19 @@
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: kube-apiserver-to-cnpg-instances
+spec:
+  description: Allow the API server to proxy to the status port of every Postgres instance, in any namespace, for kubectl cnpg status.
+  endpointSelector:
+    matchLabels:
+      cnpg.io/podRole: instance
+    matchExpressions:
+      - key: io.kubernetes.pod.namespace
+        operator: Exists
+  ingress:
+    - fromEntities:
+        - kube-apiserver
+      toPorts:
+        - ports:
+            - port: "8000"
+              protocol: TCP

@@ -1,0 +1,26 @@
+# The CloudNativePG operator: it runs the Postgres clusters that apps declare in
+# their own namespaces. The policies here cover what every cluster needs from the operator and
+# the API server; an app writes only who may reach its database.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: cloudnative-pg
+  namespace: cnpg-system
+spec:
+  interval: 30m
+  releaseName: cloudnative-pg
+  dependsOn:
+    - name: prometheus-operator-crds
+      namespace: prometheus-operator-crds
+  chart:
+    spec:
+      chart: cloudnative-pg
+      version: 0.29.2
+      sourceRef:
+        kind: HelmRepository
+        name: cloudnative-pg
+  values:
+    crds:
+      create: true
+    monitoring:
+      podMonitorEnabled: true

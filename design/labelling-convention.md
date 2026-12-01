@@ -22,6 +22,19 @@ On every node. The module `tofu/modules/topology` derives the last three from th
 
 A pool can add its own labels in the topology.
 
+## Apps
+
+A convention for the workloads you write; nothing checks it. [Adding an app](../docs/runbooks/add-an-app.md) uses it.
+
+| Label | Value |
+|---|---|
+| `app.kubernetes.io/name` | The workload's own name: `backend`, `worker`. Services and policies select on it. |
+| `app.kubernetes.io/component` | Its role, when one workload has several: `api`, `scheduler`. |
+| `app.kubernetes.io/part-of` | The app's name. It tells apps apart in metrics and dashboards that span namespaces. |
+
+- **One app, one namespace, named after the app.** The namespace is what groups an app.
+- **Not on what a chart or an operator creates,** such as a database's pods: charts use the same keys with meanings of their own. Select those pods by the labels their chart or operator sets.
+
 ## Our keys
 
 Every `autark8s.org/` key, and what selects on it. A new key gets its row here in the same change.
@@ -41,7 +54,7 @@ Every `autark8s.org/` key, and what selects on it. A new key gets its row here i
 | `autark8s.org/alertmanager-config` | A `ConfigMap` | `"true"`: each key is one tenant's Alertmanager config | The `alertmanager-config` check, which runs `amtool check-config` on every key |
 | `autark8s.org/tenant` | A `PrometheusRule` | `hosts`: a rule about the servers, not the cluster | The observability cluster's Alloy, which syncs such a rule to the ruler tenant of that name; a rule without it goes to the cluster's own tenant |
 | `autark8s.org/ruler` | A `PrometheusRule` | `loki`: a rule written in LogQL | Alloy's rule sync: it sends such a rule to Loki's ruler, and every other one to Mimir's |
-| `autark8s.org/storage-drive` | StorageClasses | `nvme`, `ssd` or `hdd`; `mixed` on `scratch` when its disks differ | Nothing selects on it yet |
+| `autark8s.org/storage-drive` | StorageClasses | `nvme`, `ssd` or `hdd`; `mixed` on `any-disk` when its disks differ | Nothing selects on it yet |
 | `autark8s.org/storage-raid` | StorageClasses | The RAID level, such as `"1"`, or `"none"`; `mixed` as above | Nothing selects on it yet |
 | `autark8s.org/storage-encrypted` | StorageClasses | `"true"` or `"false"`; `mixed` as above | Nothing selects on it yet |
 

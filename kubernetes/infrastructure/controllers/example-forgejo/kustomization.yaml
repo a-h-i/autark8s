@@ -1,0 +1,35 @@
+# The example-forgejo cluster's controllers layer (infra-controllers). The Gateway
+# API CRDs are here for cert-manager, which needs them at startup.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../base/gateway-api-crds
+  - ../base/envoy-gateway
+  - ../base/cert-manager
+  - ../base/prometheus-operator-crds
+  - ../base/kubelet-csr-approver
+  - ../base/kube-state-metrics
+  - ../base/metrics-server
+  - ../base/external-dns
+  # The Postgres operator, for Forgejo's database.
+  - ../base/cloudnative-pg
+  - ../base/alloy
+  - cilium
+  - topolvm
+  - alloy
+  # The IAM user's keys (access_key_id, secret_access_key); getting-started.md.
+  - external-dns-aws.sops.yaml
+components:
+  - ../base/alloy/signals/metrics
+  - ../base/alloy/signals/logs
+  - ../base/alloy/signals/audit
+  # The OpenTelemetry intake: any pod may send its traces to the node's Alloy.
+  - ../base/alloy/signals/traces
+  - ../base/alloy/write/remote
+patches:
+  # Forgejo's name, git.example.com, is in a zone of its own, so external-dns writes there too.
+  # Its IAM user must be allowed to change both zones. The same zone is in the configs layer's solver.
+  - target: { kind: HelmRelease, name: external-dns }
+    patch: |
+      - { op: add, path: /spec/values/domainFilters/-, value: git.example.com }
+      - { op: add, path: /spec/values/extraArgs/-, value: --zone-id-filter=Z9876543210EXAMPLE }

@@ -1,0 +1,14 @@
+# The cluster's Flux entry point: what the FluxInstance's sync applies.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - cluster-vars.yaml
+  - lb-pools.yaml
+components:
+  - ../base
+patches:
+  # The two controllers of image automation: docs/image-automation.md.
+  - target: { kind: FluxInstance, name: flux }
+    patch: |
+      - { op: add, path: /spec/components/-, value: image-reflector-controller }
+      - { op: add, path: /spec/components/-, value: image-automation-controller }

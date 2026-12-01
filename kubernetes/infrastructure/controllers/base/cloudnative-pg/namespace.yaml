@@ -1,0 +1,7 @@
+# The operator watches Postgres clusters in every namespace, so its pods reach the API server.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: cnpg-system
+  labels:
+    autark8s.org/api-server-access: "true"
