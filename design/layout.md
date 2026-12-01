@@ -31,6 +31,7 @@ How this repo is organised so that it can run several clusters on several hosts.
 ├── design/                         how the repo is designed, one page per area; README.md lists them
 ├── docs/getting-started.md         how to turn a copy of this repo into your own
 ├── docs/runbook-writing-guide.md   what a runbook, a procedure and a troubleshooting page are
+├── docs/test-writing-guide.md      how to write a test or a check
 ├── docs/runbooks/                  one per goal: the path to it
 ├── docs/procedures/                steps that several runbooks share, each written once
 ├── docs/troubleshooting/           what healthy looks like, how to check it, and the causes seen

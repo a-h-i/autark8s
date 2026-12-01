@@ -1,0 +1,88 @@
+# Test writing guide
+
+How to write a test or a check in this repo. [design/testing.md](../design/testing.md) says what is tested, where and when, and what the tests can't show.
+
+## 1. Rules for every test
+
+- **Write the test first, and watch it fail.** A test that never failed may not test anything.
+- **Assert the reason.** A test that expects failure also requires the message, or the rule that should fire. Otherwise it passes when the tool can't run at all. The `gitleaks` test requires the rule name `private-key` in the output.
+- **Break the code, or a copy of it,** and see the test fail, then restore it. Each failing fixture must trip its own precondition, not just any one.
+- **Test behaviour.** No test asserts who imports what, and none greps or parses the source to check how it is written. A test runs the code and judges what it does.
+- **No test has a metric as its subject,** neither a definition nor a value. The code around a recording call keeps its normal tests, and the `alert-rules` check holds the alert rules.
+- **No test only proves that a cascade or a key works** in a store we don't implement. A test of our behaviour around one is fine.
+- **A test covers the platform's own machinery,** in the general case. None asserts what one cluster or app was configured to do, such as a cluster's default StorageClass. A test may copy real topology files into its fixture to test generic behaviour.
+
+## 2. Script tests
+
+- **Tests run in parallel** (`bats --jobs`, through rush, in the `test` task of [mise.toml](../mise.toml)). A test shares nothing with another: its files go in its own `$BATS_TEST_TMPDIR` or a `mktemp` folder, never a fixed path.
+- **Tests never touch real state.**
+  - A test builds a fixture tree in `$BATS_TEST_TMPDIR`. A check runs against it with `scripts/check --root <dir> --only <name>`.
+  - Stubs for the tools the code calls (`ssh`, `nmcli`, `kubectl`, `helm`, `sops`, `curl` for the Robot API) go first on `PATH` and record their arguments to a file. The test then asserts what was asked for.
+  - A test that needs the runtime folder uses a fresh tmpfs folder, `mktemp -d /dev/shm/autark8s-test.XXXXXX`, and skips when `/dev/shm` isn't tmpfs.
+  - A git hook exports `GIT_DIR` and its kin for the real repo. The tests of `scripts/check` and `scripts/pre-push` unset them, so tools that find files through git read the fixture.
+  - Never run a network tool such as `nmcli`, `ip` or `sysctl` for real in a test: the workstation's network is real. `nmcli --offline`, and `nft -c` in a private namespace (`unshare -rn`), change nothing.
+- **A stub prints what the real tool prints, where it prints it,** and fails the way the real tool fails. A stub more forgiving than the tool hides the fault the test exists for. Take a fixture from a real run when one exists.
+- **A test that needs a tool, or a capability of the machine, skips and says why:** `skip "xorriso is not installed"`, `skip "/dev/shm is not tmpfs"`. It never fails for a missing one, so a workstation runs more tests than CI does.
+- **A secret a test must hide is a sentinel.** The test plants a known value and asserts it appears in no output, log or file. Secrets in fixtures are throwaway, made by the test.
+- **Never put a `! cmd` line in the middle of a test.** bats runs a test with `set -e`, and bash never stops on a negated command, so the line asserts nothing unless it is the test's last. Write `if cmd; then echo "why it failed"; return 1; fi`.
+- **A time limit in a test leaves room for a busy runner.** Every test file runs at once, so a step that takes a second alone can take several. Only a test of the limit itself sets a short one.
+- **No test runs every check on the real repo.** `mise run pre-push` runs `scripts/check` on it beside the tests, so a new check can't land while the repo fails it.
+
+### Roles and scripts that change a machine
+
+These are tested on rendered scenarios and stubs, on this machine. None reaches a host, and none changes the workstation's network.
+
+- **The storage role's planner** is a pure filter: the raw command output and the host file in, refusals and an ordered action list out ([storage-plan.bats](../tests/scripts/storage-plan.bats)).
+  - [fixtures/storage-plan/render.py](../tests/scripts/fixtures/storage-plan/render.py) turns a compact host description into the raw outputs the role observes, so one edit keeps every tool's output consistent. A test copies a base scenario, edits it with yq and plans it.
+  - Every plan passes an invariant ([invariant.py](../tests/scripts/fixtures/storage-plan/invariant.py)) that works out what must not be touched from the raw outputs alone, never by asking the planner. A test feeds the invariant hand-written bad plans, and each must fail.
+  - A destructive planner is tested with bad observations, not only bad declarations: a command that prints nothing, fails, is missing or isn't in its format must be a refusal. An empty answer read as "nothing there" is how an intact array gets destroyed.
+- **The network role is tested in three parts:** the preflight ([network-preflight.bats](../tests/scripts/network-preflight.bats)) and the keyfiles ([network-render.bats](../tests/scripts/network-render.bats)) run on probe outputs rendered by [fixtures/network/render.py](../tests/scripts/fixtures/network/render.py). The activation ([network-activate.bats](../tests/scripts/network-activate.bats)) runs against stub `nmcli`, `busctl` and `ip` that answer from a "before" scenario until the first change and from an "after" one, and records every call. The test asserts the order of the calls.
+- **The install playbook is tested in three parts:**
+  - the guard ([install-guard.bats](../tests/scripts/install-guard.bats)) is a pure filter, tested like the storage planner, with each guard broken alone and every observation blanked, failed, missing or malformed;
+  - the whole playbook ([install-play.bats](../tests/scripts/install-play.bats)) runs in a fixture repo whose hosts have TEST-NET addresses (RFC 5737), with a stub `ssh` and a stub Robot;
+  - the install step ([install-run.bats](../tests/scripts/install-run.bats)) runs with a local connection, `HOME` in the test's folder and stub `installimage`, and asserts that a sentinel passphrase is in no output or file.
+- **A test of a guard checks which tasks ran,** not only the exit code. A run that stops early can exit 0 having run nothing.
+
+### BSD tools and bash 5
+
+- **Scripts and tests run with bash 5 or later, on GNU tools and on BSD tools.** [scripts/lib.sh](../scripts/lib.sh) refuses an older bash and says how to install one. Write one form of each command that works with both sets of tools, not a branch on the operating system:
+  - bash features are fine: `declare -A`, `mapfile`, `${x,,}`;
+  - no `sed -i`: write to a temp file and copy it back. `paste -sd, -`, with the `-`. `base64 --decode`, not `-d`;
+  - `stat -c %a` exists only in GNU: a test tries it first and falls back to `stat -f %Lp`;
+  - `wc -l` pads its count with spaces on macOS: use it in `$((...))`, never in a string;
+  - `/var` is a symlink to `/private/var` on macOS, so a test that compares paths builds its fixture from `$(cd "$BATS_TEST_TMPDIR" && pwd -P)`.
+- **Code that runs on a host stays Linux:** the probes `scripts/robot` sends over SSH, the Ansible roles, the rescue system's commands. A test that runs such code on this machine skips unless it has Linux and the GNU tools: `load linux-only`, then `linux_only "<why>"` ([tests/scripts/linux-only.bash](../tests/scripts/linux-only.bash)).
+- **The macOS RAM disk is tested with stubs** of `uname`, `df`, `hdiutil` and `diskutil` from [macos-stubs.bash](../tests/scripts/macos-stubs.bash), so those tests run on Linux too.
+- **The BSD job isn't macOS.** It can't see macOS-only behaviour such as the `/var` symlink, `hdiutil` and `diskutil`. A change in those areas still needs a run on a Mac. The job skips `talos-validate`, which needs podman or Docker.
+
+### Bash pitfalls
+
+- `cmd | grep -q` under `pipefail` fails when `grep` exits early and `cmd` gets SIGPIPE. Read the output into a variable first.
+- An EXIT trap can't see a `local` variable once the function has returned. Make the variable global.
+- mise shims pick a tool version by the current folder, so a script run from a fixture loses the repo's pins. `scripts/lib.sh` loads the repo's `mise env` first, and a test that moves `HOME` does the same.
+
+## 3. OpenTofu module tests
+
+- **The providers are mocked,** so a module test pins the shape of what a module builds, not what a provider does with it. Only a real apply shows the second.
+- **A fact found by a real apply goes back into the module test:** an assertion with a comment saying why, and a mock default for any computed attribute the module uses.
+- **An empty plan after an apply is a requirement.** After every real apply, `plan -detailed-exitcode` must exit 0, and again after a VM restart.
+- **A precondition's `error_message` is evaluated even when its condition holds.** Guard every value it reads, as the condition does, or a null value fails every plan.
+- **A test-only root is allowed** when a check needs a module's output without a provider: `tofu/tests/network` and `tofu/tests/render`.
+
+## 4. Writing a check
+
+| Rule | Enforced by |
+|---|---|
+| A check is one file, `scripts/check.d/<name>.sh`, that defines `check_<name>` | The runner, [scripts/check](../scripts/check), which sources every file in the folder |
+| A check writes only to its own `mktemp` folder and depends on no other check having run | Review; the checks run in parallel |
+| A check prints each offending path and returns non-zero to fail | Review |
+| A check has a passing fixture and a failing one that asserts the message | Review, in [tests/scripts/check.bats](../tests/scripts/check.bats) |
+
+- **A check lists files with `check_files`,** which returns what git would commit: tracked files, plus untracked ones that aren't ignored.
+- **A new check is trusted only after it has failed on a case that must fail.** A query that prints nothing makes a check pass on everything.
+## 5. Adding a test with a change
+
+- **A change that adds a check** adds its file in `scripts/check.d/` and its two fixtures in `tests/scripts/check.bats` ([§4](#4-writing-a-check)).
+- **A change to a script** adds or extends a test in `tests/scripts/<script>.bats`, and runs `mise run check-bsd` when the script's behaviour could differ on BSD tools.
+- **A change to a module** adds an assertion to the module's `tests/*.tftest.hcl`.
+- **A change that adds a test layer or a kind of check** updates the layers and what a change must pass in [design/testing.md](../design/testing.md).

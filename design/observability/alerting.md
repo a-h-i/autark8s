@@ -20,7 +20,7 @@ Alert fatigue is real: people who are notified too often stop reading, and then 
   - A condition nobody would act on is not an alert. It belongs on a dashboard.
 - **Every alert has a `summary` and a `description`:**
   - `summary` says what this could mean, in a few words: "Host may be down", "Root filesystem nearly full".
-  - `description` gives the specifics of this firing: which server, VM, unit or disk, and the value that tripped it.
+  - `description` gives the specifics of this firing: which host, VM, unit or disk, and the value that tripped it.
 - **An alert has a `runbook_url` when a page exists for it:** a runbook, a procedure or a troubleshooting page in this repo. An alert without one is allowed; a link to a page that doesn't help is not.
 - **Alerts are written by hand,** a short list, to avoid alert fatigue. The upstream mixins are a reference: a source of expressions, and a list to check against. They aren't installed.
 
@@ -44,7 +44,7 @@ An alert is a `PrometheusRule` in the repo, in the place that matches who should
 | An operator's alerts, for an operator only some clusters run | A configs base named after the operator, such as `kubernetes/infrastructure/configs/base/cloudnative-pg/` | The clusters that list it, beside the operator itself |
 | A cluster's own exceptions: a threshold, an alert it doesn't want | A patch in the cluster's folder | That cluster |
 | An app's alerts | With the app, under `kubernetes/apps/` | Wherever the app runs |
-| Server alerts | `kubernetes/infrastructure/configs/observability/platform-monitoring/hosts/` | Every server |
+| Host alerts | `kubernetes/infrastructure/configs/observability/platform-monitoring/hosts/` | Every host |
 | The observability stack's own, and `Watchdog` | `kubernetes/infrastructure/configs/observability/platform-monitoring/` | The observability cluster alone |
 
 - **A cluster's rules reach Mimir by themselves:** its Alloy syncs every `PrometheusRule` in the cluster to its own tenant. A rule added to the base needs no other wiring.
@@ -53,9 +53,9 @@ An alert is a `PrometheusRule` in the repo, in the place that matches who should
 - **A log rule carries the label `autark8s.org/ruler: loki`.** Its expression is LogQL, which Mimir would reject, so the rule sync sends it to Loki's ruler, in the same tenant. Its alerts reach the same Alertmanager as a metric rule's.
   - Every evaluation scans the rule's whole window of the streams it selects, every minute. Keep the window short and the stream selector narrow.
   - Recorded series count against the tenant's series limit. A label that names something short-lived, such as `pod`, makes new series each time; keep it out of the rule's `by` unless a query joins on it.
-- **Servers have no cluster to hold their rules,** so the observability cluster holds them.
-  - A server rule carries the label `autark8s.org/tenant: hosts`, which the folder's `kustomization.yaml` puts on every file in it.
-  - The observability cluster's Alloy runs two rule syncs: one writes the rules without that label to the tenant `observability`, the other writes the rules with it to `hosts`. Without the label, a server rule would be evaluated against the cluster's data.
+- **Hosts have no cluster to hold their rules,** so the observability cluster holds them.
+  - A host rule carries the label `autark8s.org/tenant: hosts`, which the folder's `kustomization.yaml` puts on every file in it.
+  - The observability cluster's Alloy runs two rule syncs: one writes the rules without that label to the tenant `observability`, the other writes the rules with it to `hosts`. Without the label, a host rule would be evaluated against the cluster's data.
 - **`Watchdog` belongs to the observability cluster alone.** It is the one tenant whose config routes it to the dead man's switch; in any other it would notify people for ever.
 
 ### What is covered
@@ -83,7 +83,7 @@ An alert is a `PrometheusRule` in the repo, in the place that matches who should
 
 | Area | Alerts | Reads |
 |---|---|---|
-| Servers | Silent, out of memory, a file system filling, a unit failed, the clock not synced; a VM or storage pool not running; a drive failing, wearing out or gone, a mirror degraded | The servers' Alloy and its exporters |
+| Hosts | Silent, out of memory, a file system filling, a unit failed, the clock not synced; a VM or storage pool not running; a drive failing, wearing out or gone, a mirror degraded | The hosts' Alloy and its exporters |
 | The stack itself | Samples dropped, rules failing, alerts not delivered, blocks not uploaded, the compactor not running | Mimir's own metrics |
 
 - **Flux's "not ready" and the workload alerts overlap on purpose.** Flux waits for the two infrastructure layers and for each `HelmRelease`'s own workloads, but not for the `apps` layer, so a Deployment written as a plain manifest there can fail to roll out with Flux content. `WorkloadNotRolledOut` reads the workloads themselves and covers it.
@@ -94,22 +94,22 @@ An alert is a `PrometheusRule` in the repo, in the place that matches who should
 - **A log rule that fails to evaluate raises nothing:** the alert on failing rules reads Mimir's ruler only.
 - **The kubelet reports only mounted claims,** so a claim no pod mounts raises nothing.
 
-## 3. Knowing that a cluster or server still reports
+## 3. Knowing that a cluster or host still reports
 
-Rules are evaluated by Mimir's ruler in the observability cluster, not where they come from. So an always-firing alert in a cluster's tenant proves nothing about that cluster: the check has to read data the cluster or server sends.
+Rules are evaluated by Mimir's ruler in the observability cluster, not where they come from. So an always-firing alert in a cluster's tenant proves nothing about that cluster: the check has to read data the cluster or host sends.
 
 - **The check-in is `up`.** Every scrape writes one `up` sample per target each minute. The alert is "no `up` from here lately".
   - A cluster has a tenant to itself, so its alert needs no list of clusters.
-  - Every server writes to the one tenant `hosts`, so the alert has to name the server that went quiet: it compares who reported within the last day with who reports now.
+  - Every host writes to the one tenant `hosts`, so the alert has to name the host that went quiet: it compares who reported within the last day with who reports now.
 - **A rule outlives its sender.** Once synced, a tenant's rules stay in Mimir, so they keep being evaluated after the cluster that sent them is gone. That is what lets a silent cluster raise an alert at all.
   - A cluster that has never synced its rules has no alert.
 - **Logs and metrics leave Alloy through different writers,** so logs can stop while metrics flow. Alloy reports on itself for that, and an alert on those figures is a metric alert like any other.
-- **No log canary.** A heartbeat log line would need something to write it on every cluster and server, and a rule to notice it missing, to learn what `up` and Alloy's own counters already say.
+- **No log canary.** A heartbeat log line would need something to write it on every cluster and host, and a rule to notice it missing, to learn what `up` and Alloy's own counters already say.
 - **The observability cluster can't be watched this way:** when it is down, nothing evaluates anything. That is the dead man's switch's job.
 
 ## 4. Routing
 
-- **Each tenant has its own Alertmanager config and its own webhook,** so alerts can go to a different channel per cluster and for the servers.
+- **Each tenant has its own Alertmanager config and its own webhook,** so alerts can go to a different channel per cluster and for the hosts.
 - **Each config is a file in the observability cluster's folder,** one per tenant, which Mimir's Alertmanager loads. Each reads its webhook from a Secret, keyed by tenant. Pointing a tenant at another channel is a new webhook in its Secret.
 - **A dead man's switch watches the observability cluster itself.** `Watchdog` always fires, and the tenant `observability` sends it every minute to a check-in service outside, through a webhook whose URL is a secret. The service notifies when the pings stop.
   - Give the check a period and a grace of a couple of minutes each: a lost ping or two then raises nothing, and silence is noticed within about four minutes.

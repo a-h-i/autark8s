@@ -30,6 +30,10 @@ Every page sorts what it says into three kinds, so you know what you may change:
 | [observability/alerting.md](observability/alerting.md) | Who is notified of what, where alerts are defined, and how fast one can be |
 | [observability/libvirt_exporter.md](observability/libvirt_exporter.md) | What the libvirt exporter's metrics mean, where that isn't obvious |
 | [ingress.md](ingress.md) | How outside traffic reaches an app: the Gateway, listeners, certificates and names |
+| [hosts.md](hosts.md) | What a host is for, what runs on it, and how to divide its memory and cores between itself and its VMs |
+| [control-plane.md](control-plane.md) | What runs on a control-plane node, what its memory goes to, and how big to make it |
+| [ci.md](ci.md) | A suggested shape for running GitHub Actions jobs on your own hardware, with the `ci` cluster as the worked case |
+| [testing.md](testing.md) | What is tested, where and when, what each check guards, and what the tests can't show |
 | [sign-in-and-roles.md](sign-in-and-roles.md) | How people sign in to the clusters, Grafana and Radar, and what each role may do |
 | [labelling-convention.md](labelling-convention.md) | The labels the repo sets, and what selects on each |
 

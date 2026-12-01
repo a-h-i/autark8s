@@ -1,0 +1,102 @@
+# Hosts
+
+What a host is for, what runs on it and what doesn't, and how to divide its memory and cores between itself and its VMs. [topology/README.md](../topology/README.md) lists every field of a host file; this page says how to choose their values.
+
+## 1. The idea: a host stays light
+
+- **A host does one job: it runs VMs.** Everything a workload needs is in a cluster. Nothing an app depends on runs on the host itself.
+- **It stays out of the way.** A node's disk is a raw volume on the host's drives, its network a bridge, its vCPUs the host's cores: thin layers, with as little of the host in the path as it can manage ([topolvm.md](storage/topolvm.md#1-why-local-volumes-and-what-they-cost)).
+- **Why light:**
+  - **Less to break and to patch.** What isn't installed doesn't fail, and doesn't need an update or a reboot that stops every VM on the host.
+  - **What the host uses, its VMs can't.** Memory and cores are divided once, in the host file ([§4](#4-memory)).
+  - **A host is replaceable.** With nothing of its own to keep, reinstalling one is a procedure, not a migration ([recreate-a-host.md](../docs/runbooks/recreate-a-host.md)).
+- **The cost:** anything that would be convenient to run on the host has to go in a cluster, even a small agent or a one-off tool.
+
+## 2. The rules
+
+| Rule | Enforced by |
+|---|---|
+| On each host, the VMs' memory plus the reserve fits in the host's memory, across every cluster | The topology module, which fails the plan, and the `host-capacity` check |
+| The VMs' disks fit in each of the host's pools | The same two |
+| A core is exclusive or shared, never both, and an exclusive vCPU has a core of its own | The topology module ([topology/README.md](../topology/README.md#rules-the-module-checks)) |
+| The host itself answers SSH and ping, and nothing else; it forwards only what the clusters' networks need | The host's nftables rules ([firewalls.md](networking/firewalls.md)) |
+| A VM's memory is never taken back while it runs | No balloon device, in `tofu/modules/talos-vm/main.tf` |
+
+## 3. What runs on a host
+
+The host playbook installs all of it, in this order (`ansible/playbooks/host.yml`).
+
+| Role | What it leaves |
+|---|---|
+| `base` | Time kept by chrony, pressure stall information on, firewalld removed |
+| `resolvers` | The DNS servers the host asks |
+| `ssh` | The admins' keys, and no password login |
+| `storage` | The mirrors, encrypted volumes and volume groups of the host file's `storage` block |
+| `libvirt` | libvirt with KVM, the storage pools, and VMs shut down cleanly when the host shuts down |
+| `network` | The bridges the clusters' networks need |
+| `nftables` | The host's firewall |
+| `diagnostics` | Tools to look at a host, and a per-process history |
+| `libvirt_exporter`, `smartctl_exporter`, `alloy` | What reports on the host ([observability.md](observability/observability.md#7-what-runs-on-a-host)) |
+
+- **What doesn't run there:** no container runtime, no Kubernetes component, no agent that changes the host by itself, and no app.
+- **Nothing reconciles a host.** Ansible sets it up when someone runs it. A change is a commit and then a run, and a host that drifts stays drifted until the next run.
+- **Updates are a procedure, at a time you choose** ([update-a-host.md](../docs/procedures/update-a-host.md)): the reboot stops every VM on the host until it is back and unlocked.
+- **The diagnosis tools are there before they are needed.** `atop` records every process each minute and keeps two weeks, so what led up to a fault can be replayed afterwards. Installing a tool during an incident is too late for its history.
+
+## 4. Memory
+
+A host's memory is divided once, in its host file, between its VMs and a reserve. Nothing is promised twice.
+
+### What the settings do
+
+- **VM memory is locked** (`lock_memory: true`). The host never swaps a VM's memory out, so a node's speed doesn't depend on what else the host is doing.
+- **There is no overcommit and no balloon.** A VM has all of its memory from the moment it starts, and the host can't take any back.
+  - Why: a node that loses memory it was promised fails in ways that look like application bugs. A plan that doesn't fit is refused when it is made, which is the cheap moment.
+  - The cost: memory a VM doesn't use is idle. Unused memory in one VM can't help another.
+- **`reserve_mib` is everything that isn't a guest's memory.** The VMs get the rest.
+
+### What the reserve has to cover
+
+It is more than the host's own processes. Three things draw on it:
+
+1. **The host itself:** the kernel, libvirt, SSH, Alloy and the exporters, and the page cache that makes the host's own disk usable.
+2. **Each VM's QEMU process, beyond its guest's memory.** This is the one that is easy to miss. A VM's process holds the guest's memory and its own on top: device emulation, the I/O thread's buffers, the tables that map the guest's memory, and the display and firmware it keeps even when unused.
+   - It grows with the size of the guest. As an example, on one host the processes held about 0.9 GiB beyond a 4 GiB guest, 1.4 GiB beyond a 32 GiB guest and 1.9 GiB beyond an 84 GiB guest.
+3. **Headroom,** because the first two are not constant.
+
+### What happens when it is too small
+
+The reserve is the only slack the host has, since the guests' memory is locked and can't be reclaimed. When the QEMU processes' extra memory outgrows it, the host runs out, and the kernel's OOM killer ends the largest process it can: a VM's.
+
+- **It looks like a node that vanished,** not like a full host. The node's cluster sees it go `NotReady`; the cause is in the host's kernel log.
+- **It happens under load, not at start.** A VM's process reaches its full size only once the guest has touched all of its memory, so a host can run for days before it does.
+- **A reserve sized for the host alone invites it.** A figure that looks generous for the host's own processes can be less than what three or four QEMU processes hold between them.
+
+### How to size it
+
+- **Start from 2 GiB for the host itself,** then add 1 to 2 GiB per VM, taking the larger figure for VMs of tens of GiB.
+- **Round up.** A GiB of reserve too many costs one GiB of a node; a GiB too few costs a node.
+- **The examples:** the host with four VMs reserves 8 GiB; the hosts with two and three reserve 6 GiB.
+- **Then measure.** Once the VMs have run under load, compare each `qemu-kvm` process's resident memory with its guest's size:
+  - the host capacity dashboard shows each VM's cgroup against its allocation, and the host's real memory use and pressure ([observability.md](observability/observability.md#7-what-runs-on-a-host));
+  - `HostOutOfMemory` fires when the kernel's OOM killer has ended a process on a host ([alerting.md](observability/alerting.md#2-where-alerts-are-defined)), and the dashboard's pressure figures show the approach;
+  - `atop -r` replays what each process held at a past moment.
+- **`scripts/host-capacity` shows what is allocated, not what is used:** each host's memory, the VMs' share, the reserve and what is free to give out.
+
+## 5. Cores
+
+- **A host's cores are split into two pools,** in its host file: `cpus.exclusive` and `cpus.shared`.
+  - **An exclusive vCPU has a core to itself.** Use it for a VM whose latency must not depend on its neighbours.
+  - **Shared VMs float over the shared cores,** which can be given out more than once. CPU that one VM doesn't use is there for the others.
+- **Every VM's emulator and I/O thread run on the shared pool,** whichever pool its vCPUs use. A host with every core exclusive would leave them nowhere to run.
+- **Keep the shared pool large enough for the host too.** The host's own processes run there, and a starved host is slow to answer SSH and to scrape.
+- **Unlike memory, CPU may be overcommitted.** A busy shared pool makes VMs slow, not dead, and `scripts/host-capacity` shows the ratio without refusing it.
+- **Two threads of one core go to the same pool.** The example host files list them together, since two VMs sharing a core's threads slow each other.
+
+## 6. Disk and network
+
+Both follow the same idea, and have pages of their own.
+
+- **Disk:** a VM's disk is a raw volume in one of the host's volume groups, encrypted and mirrored or not as the host file says ([topolvm.md](storage/topolvm.md#3-from-a-drive-to-a-claim)). The root holds only the operating system and the `images` pool.
+- **Network:** the host bridges and forwards, and filters only its own ports and what crosses between clusters ([firewalls.md](networking/firewalls.md)).
+- **An encrypted host needs unlocking after every boot,** over SSH, before its VMs start ([host-boot-and-unlock.md](../docs/troubleshooting/host-boot-and-unlock.md)). That is the price of drives that can leave the datacentre unreadable.

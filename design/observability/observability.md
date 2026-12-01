@@ -1,14 +1,14 @@
 # Observability
 
-How every cluster and server is observed: one observability cluster that all of them write to, with one Grafana. [alerting.md](alerting.md) covers who is notified of what.
+How every cluster and host is observed: one observability cluster that all of them write to, with one Grafana. [alerting.md](alerting.md) covers who is notified of what.
 
 ## 1. Goals
 
-- **One Grafana** for every cluster and server, with one sign-in, one set of dashboards and one place for saved queries. A Grafana per cluster means a login and a set of dashboards per cluster, and they drift apart.
-- **Every signal says where it came from:** `cluster`, plus the node labels of the [labelling convention](../labelling-convention.md): the VM, the server it runs on and the region.
+- **One Grafana** for every cluster and host, with one sign-in, one set of dashboards and one place for saved queries. A Grafana per cluster means a login and a set of dashboards per cluster, and they drift apart.
+- **Every signal says where it came from:** `cluster`, plus the node labels of the [labelling convention](../labelling-convention.md): the VM, the host it runs on and the region.
   - Logs and a node's own metrics (node exporter, kubelet, cAdvisor) carry all of them.
   - Metrics about the cluster or its pods, such as kube-state-metrics', carry only `cluster` and the region: the node would be the one that scraped them, which says nothing about them and changes when a pod moves. Their `pod` and `namespace` join to `kube_pod_info` for the node.
-- **Retention per writer and per signal,** so a CI cluster's logs can go after two weeks while the servers' stay a year.
+- **Retention per writer and per signal,** so a CI cluster's logs can go after two weeks while the hosts' stay a year.
 - **Data lives in object storage,** so the observability cluster needs no replicated disks ([why](../storage/topolvm.md#1-why-local-volumes-and-what-they-cost)).
 - **Instrumentation follows USE and RED:** utilisation, saturation and errors for hardware; rate, errors and duration for services, as their users see them.
 
@@ -17,11 +17,11 @@ How every cluster and server is observed: one observability cluster that all of 
 - **One cluster for observability, apart from what it watches.** A cluster that is down can't report on itself, and one that is short of memory shouldn't lose its monitoring first.
   - The cost: a cluster to run, and the one thing that can't be watched from inside ([the dead man's switch](alerting.md#4-routing)).
 - **Grafana, Mimir, Loki and Tempo.** Mimir speaks PromQL and accepts Prometheus remote write, so queries, dashboards and apps need nothing special. All three stores keep their data in object storage and separate their writers by tenant.
-- **Each writer is a tenant:** one per cluster, plus `hosts` for every server. Retention, limits, rules and alert routing are all per tenant, so one writer can't use up another's limits or read its alerts.
-- **Writers push; nothing is scraped from outside.** A cluster or a server opens no port for monitoring, and the observability cluster needs no way into them.
-- **Alloy is the one agent,** in clusters and on servers. Its built-in node exporter and cAdvisor replace separate ones, and one config language covers logs, metrics and traces. A server adds two small exporters for what Alloy can't read ([§7](#7-what-runs-on-a-server)).
+- **Each writer is a tenant:** one per cluster, plus `hosts` for every host. Retention, limits, rules and alert routing are all per tenant, so one writer can't use up another's limits or read its alerts.
+- **Writers push; nothing is scraped from outside.** A cluster or a host opens no port for monitoring, and the observability cluster needs no way into them.
+- **Alloy is the one agent,** in clusters and on hosts. Its built-in node exporter and cAdvisor replace separate ones, and one config language covers logs, metrics and traces. A host adds two small exporters for what Alloy can't read ([§7](#7-what-runs-on-a-host)).
 - **One process each for Loki and Tempo, one workload per component for Mimir.** Metrics are the heaviest signal and the one alerts depend on.
-- **One server, and no local redundancy,** in the example. What the stores have uploaded is in the buckets; the rest is lost with a drive. Whether that fits is the operator's call, and [§11](#11-what-a-lost-server-costs) has the alternatives.
+- **One host, and no local redundancy,** in the example. What the stores have uploaded is in the buckets; the rest is lost with a drive. Whether that fits is the operator's call, and [§11](#11-what-a-lost-host-costs) has the alternatives.
 
 ## 3. The observability cluster
 
@@ -44,8 +44,8 @@ How every cluster and server is observed: one observability cluster that all of 
 ### Data sources
 
 - **Mimir and Loki each have two:** `(clusters)` queries the clusters' tenants and `(hosts)` the tenant `hosts`. None queries both. Pick the scope with the data source, then narrow with the `cluster` or `host` label.
-  - Why two: a `host` label alone doesn't mean a server, since the kubelet's metrics carry one too, and the tenant can't be used as a filter in a query.
-- **Tempo has one,** for the clusters' tenants: servers send no traces.
+  - Why two: a `host` label alone doesn't mean a host, since the kubelet's metrics carry one too, and the tenant can't be used as a filter in a query.
+- **Tempo has one,** for the clusters' tenants: hosts send no traces.
 - **Each tenant's Alertmanager is its own data source,** to see what fires and what is silenced. Routing can't be changed from Grafana, because Mimir loads it from the repo; an admin can still add a silence.
 - **Each cluster tenant's rules have their own data source,** which Grafana's alert rules page lists. A ruler answers for one tenant a request.
 
@@ -59,10 +59,10 @@ How every cluster and server is observed: one observability cluster that all of 
 
 ## 5. Authentication of writers
 
-- **Every writer has a username and a password.** The username is its tenant. Each cluster has its own; every server shares the one for `hosts`.
+- **Every writer has a username and a password.** The username is its tenant. Each cluster has its own; every host shares the one for `hosts`.
 - **The gateway checks the password,** then sets the tenant header from the username, replacing whatever the writer sent. A writer can only write to its own tenant.
 - **The observability cluster stores only password hashes.** Envoy Gateway reads only unsalted SHA-1 entries, so every password is long and random.
-- **Each writer keeps its password in its own encrypted secret:** a cluster's in its own folder, the servers' shared one in Ansible's group variables.
+- **Each writer keeps its password in its own encrypted secret:** a cluster's in its own folder, the hosts' shared one in Ansible's group variables.
 - **Adding a writer** is the [observability tenant runbook](../../docs/runbooks/add-an-observability-tenant.md).
 
 ## 6. What runs in a cluster
@@ -82,9 +82,9 @@ How every cluster and server is observed: one observability cluster that all of 
 - **A cluster can drop more of its own.** The metrics and traces components each ship a file of drop rules that drops nothing: `metrics-drop.alloy` for per-pod series, `traces-drop.alloy` for spans. A cluster replaces either with its own file, in a component listed after the signal's.
   - The example: `ci` keeps only a few series of its runner pods, since each runs one job and goes (`kubernetes/infrastructure/controllers/ci/alloy-metrics-drop/`).
 
-## 7. What runs on a server
+## 7. What runs on a host
 
-Alloy is the one agent that sends, here as in a cluster. Beside it on a server are the pieces that give it something to send. Ansible installs them all, with the host playbook, in this order: the two exporters, then Alloy.
+Alloy is the one agent that sends, here as in a cluster. Beside it on a host are the pieces that give it something to send. Ansible installs them all, with the host playbook, in this order: the two exporters, then Alloy.
 
 | Piece | What it is | Role |
 |---|---|---|
@@ -94,26 +94,26 @@ Alloy is the one agent that sends, here as in a cluster. Beside it on a server a
 | Self-test and report timers | Start the drives' self-tests and log their results | `smartctl_exporter` |
 | Pressure stall information | A kernel setting, on at boot | `base` |
 
-- **Alloy only pushes,** so the server's firewall opens no port for it. It is set up the same whether the ingest runs or not, and retries until it answers.
+- **Alloy only pushes,** so the host's firewall opens no port for it. It is set up the same whether the ingest runs or not, and retries until it answers.
 - **What Alloy collects itself:**
   - host metrics, through its built-in node exporter, with each systemd unit's state;
-  - each cgroup's CPU, memory, disk I/O and pressure, through its built-in cAdvisor. A service is one cgroup and so is a VM, so this is what each VM costs its server;
+  - each cgroup's CPU, memory, disk I/O and pressure, through its built-in cAdvisor. A service is one cgroup and so is a VM, so this is what each VM costs its host;
   - its own health;
   - the journal, labelled with the unit that wrote each line;
   - the SELinux audit log. The role lets Alloy's group read that file and nothing else.
-- **The two exporters listen on localhost only,** and Alloy scrapes them there. Nothing outside the server can reach them.
+- **The two exporters listen on localhost only,** and Alloy scrapes them there. Nothing outside the host can reach them.
   - **The libvirt exporter runs unprivileged:** libvirt's read-only socket is open to every user. It comes from upstream's package, which is unsigned, so its checksum is pinned with its version. [What its metrics mean](libvirt_exporter.md).
   - **The smartctl exporter runs as root,** which the kernel requires for SMART commands, and keeps only the two capabilities they use. It asks the drives every 5 minutes. It comes from upstream's release, pinned by version and checksum.
 - **A VM's series carry its name** as `vm`, whichever of the three they come from, so a VM's cost, state and disks join on one label.
 - **Drives test themselves on a schedule:** a short self-test every Sunday at 02:00, a long one on the first Sunday of the month at 03:00.
   - Each drive's SMART data and self-test log is written to the journal daily at 12:00, as one line of JSON, so the history of a drive is in Loki when it fails.
-- **Pressure stall information is on at boot.** The kernel ships it off, and without it neither the server's nor the cgroups' pressure figures exist. A server that was installed before the setting needs one reboot.
+- **Pressure stall information is on at boot.** The kernel ships it off, and without it neither the host's nor the cgroups' pressure figures exist. A host that was installed before the setting needs one reboot.
 - **Why exporters at all, and not only Alloy:** Alloy has no reader for libvirt or SMART. Two small services that do one thing each, on localhost, are less than a second agent.
-- **What reads all this:** the servers' alerts ([alerting.md](alerting.md#2-where-alerts-are-defined)) and the host capacity dashboard, which shows real use per server and per VM against what `scripts/host-capacity` says is allocated.
+- **What reads all this:** the hosts' alerts ([alerting.md](alerting.md#2-where-alerts-are-defined)) and the host capacity dashboard, which shows real use per host and per VM against what `scripts/host-capacity` says is allocated.
 
 ## 8. One sample a minute
 
-- **Alloy scrapes every 60 seconds,** on the servers and in the clusters. The interval is set in both Alloy configs, and Grafana's Mimir data sources repeat it. The three go together: change one, change all.
+- **Alloy scrapes every 60 seconds,** on the hosts and in the clusters. The interval is set in both Alloy configs, and Grafana's Mimir data sources repeat it. The three go together: change one, change all.
 - **So a series has one sample a minute,** and a value on a dashboard is up to a minute old.
   - Why not faster: every halving of the interval doubles the samples the stores take in and keep.
 - **`rate()` and `increase()` need two samples in their window,** so the window is at least 2 minutes. A shorter one returns nothing.
@@ -145,14 +145,14 @@ Per tenant and per signal, enforced by each store's compactor.
 - **Audit streams are for investigations after the fact,** so each keeps a year whatever its tenant keeps.
 - **A new tenant needs no setting** unless it should differ.
 
-## 11. What a lost server costs
+## 11. What a lost host costs
 
-The example runs the stack on one server, with nothing kept twice locally.
+The example runs the stack on one host, with nothing kept twice locally.
 
-- **A dead drive takes the server down.** It loses what the ingesters hadn't uploaded: up to about two hours of logs and metrics and about a minute of traces, plus Grafana's saved queries and Alertmanager's silences. Everything else is in the buckets.
-- **Ingest stops until the server is rebuilt.** Writers buffer for part of that time: metrics for hours, logs and traces for minutes. What they can't hold is a gap in the data.
+- **A dead drive takes the host down.** It loses what the ingesters hadn't uploaded: up to about two hours of logs and metrics and about a minute of traces, plus Grafana's saved queries and Alertmanager's silences. Everything else is in the buckets.
+- **Ingest stops until the host is rebuilt.** Writers buffer for part of that time: metrics for hours, logs and traces for minutes. What they can't hold is a gap in the data.
 - **Whether that is acceptable is the operator's call.** It suits monitoring whose loss for a few hours is an inconvenience. Where it doesn't, the options, cheapest first:
-  - **Mirror the server's drives,** and use the mirrored storage class for the stores' volumes ([storage classes](../storage/storage-classes.md#2-a-class-per-type)). A dead drive then loses nothing; a dead server still does.
-  - **Run the stores on several servers, with their own replication.** Mimir, Loki and Tempo can each keep what they haven't uploaded on several ingesters, placed on different servers. A lost server then loses nothing and ingest goes on. This is the stores doing it themselves, which is our advice for any data store ([why](../storage/ceph.md#1-when-a-cluster-needs-it)).
+  - **Mirror the host's drives,** and use the mirrored storage class for the stores' volumes ([storage classes](../storage/storage-classes.md#2-a-class-per-type)). A dead drive then loses nothing; a dead host still does.
+  - **Run the stores on several hosts, with their own replication.** Mimir, Loki and Tempo can each keep what they haven't uploaded on several ingesters, placed on different hosts. A lost host then loses nothing and ingest goes on. This is the stores doing it themselves, which is our advice for any data store ([why](../storage/ceph.md#1-when-a-cluster-needs-it)).
     - Loki and Tempo run as one process each here, so replicating them means another deployment mode, not one setting. Their own documentation says how: [Loki](https://grafana.com/docs/loki/latest/get-started/deployment-modes/), [Tempo](https://grafana.com/docs/tempo/latest/set-up-for-tracing/setup-tempo/plan/).
   - **Replicated volumes beneath them** ([ceph.md](../storage/ceph.md)), which costs the most and helps least here, since the stores already hold their lasting data in object storage.
