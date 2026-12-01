@@ -157,7 +157,18 @@ locals {
   # --- Inputs to the preconditions on output.cluster ---
 
   same_id_clusters = [for c in local.other_clusters : c.name if local.id != null && try(c.id, null) == local.id]
-  vswitch_vlan     = try(local.vswitch.vlan, null)
+  # A host forwards the API ports to one cluster's first control plane, the first by name.
+  first_controlplane_host = try(local.raw_vms[local.controlplane_names[0]].host, null)
+  other_controlplane_hosts = {
+    for c in local.other_clusters : c.name => merge([
+      for p in values(try(c.node_pools, {})) : { for n, vm in p.nodes : n => vm.host } if p.role == "controlplane"
+    ]...)
+  }
+  same_api_host_clusters = [
+    for name, hosts in local.other_controlplane_hosts : name
+    if local.first_controlplane_host != null && try(hosts[sort(keys(hosts))[0]], null) == local.first_controlplane_host
+  ]
+  vswitch_vlan = try(local.vswitch.vlan, null)
   # Every vSwitch file's vlan; two files with one vlan would give their clusters one bridge.
   vswitch_vlans = [
     for f in fileset("${var.topology_dir}/vswitches", "*.yaml") : tostring(yamldecode(file("${var.topology_dir}/vswitches/${f}")).vlan)

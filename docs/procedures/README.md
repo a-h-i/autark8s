@@ -10,4 +10,5 @@ Steps that several runbooks share, each written once. A procedure does one thing
 | [install-a-host.md](install-a-host.md) | Installs a host from its host file and sets it up | A running host, ready for VMs |
 | [upgrade-talos.md](upgrade-talos.md) | Upgrades a cluster's nodes to a newer Talos, one node at a time | Every node on the new Talos, Ready and schedulable |
 | [update-a-host.md](update-a-host.md) | Updates every package on a host and reboots it | The host on the latest packages |
+| [reach-the-api-through-another-host.md](reach-the-api-through-another-host.md) | Reaches a cluster's API through the host of another control plane, while the host its name points at is down. Untested | `kubectl` working against that control plane |
 | [change-statefulset-volume-claims.md](change-statefulset-volume-claims.md) | Recreates a chart's StatefulSet whose volume claims changed, and moves its pods to the new volumes | The pods on their new volumes, the old claims deleted |

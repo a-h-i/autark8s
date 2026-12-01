@@ -129,6 +129,7 @@ A vSwitch is a provider's private layer-2 network between servers, reached on a 
 Each broken rule fails the plan, with a message naming the VM, host or cluster at fault:
 
 - no other cluster has the same `id`;
+- no other cluster's first control plane, the first by name, is on the same host as this one's: a host forwards the API ports to one cluster only;
 - the cluster is in at most one vSwitch file, and that vSwitch has a `vlan`;
 - no two vSwitch files have the same `vlan`: their clusters would share one host bridge;
 - every VM's host is in `hosts`, and every host in `hosts` has a file in `hosts/`;

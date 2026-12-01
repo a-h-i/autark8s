@@ -53,6 +53,10 @@ Yes. The gain comes from owning the hardware, not from skipping virtualization.
 - **AlmaLinux hosts.** The Ansible roles that set a host up assume AlmaLinux 10.
 - **GitHub only.** Flux fetches the repository from GitHub over SSH with a read-only deploy key, and `scripts/known_hosts.github` holds GitHub's host keys. The CI runners are GitHub Actions runners. Another Git host needs its own host keys and URL, and another CI system its own runners.
 - **Nodes are always VMs.** Running a node directly on a host isn't supported yet.
+- **A cluster's API is reached through one host.** The API name points at the host of the cluster's first control plane, and that host forwards the Kubernetes and Talos ports to it ([why](design/networking/cni.md#4-public-addresses)). We are looking to improve this. Until then:
+  - While that host is down, the API can't be reached from outside the cluster, even when other control planes run on other hosts. Workloads keep running.
+  - Another control plane can probably still be reached through its own host, the same way the forward reaches the first one: [an untested procedure](docs/procedures/reach-the-api-through-another-host.md) has two ways to do it.
+  - A host can forward for one cluster only, since every cluster uses the same two ports on the host's one address. The first control planes of two clusters therefore go on different hosts, and the topology module refuses a plan that puts them on one.
 - **Nothing reconciles the hosts.** Ansible sets a host up when someone runs it; there is no counterpart to Flux for hosts, and no settled design for one.
 
 ## Licence

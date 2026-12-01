@@ -60,6 +60,8 @@ A cluster that serves the public takes addresses from its vSwitch's public subne
 - **Each block is one address pool** (`configs/base/lb-ipam`), rendered from the cluster's `lb-pools.yaml`, which `scripts/render-cluster-vars` writes from the topology.
 - **The worker nodes answer ARP for a pool's addresses** (Cilium's L2 announcements). Control planes don't.
 - **Replies leave by the node NIC,** by a routing rule from the public subnet to its gateway, on every node. The default route is on the other NIC, so without the rule a reply would leave through the host's NAT with the wrong source.
+  - Each public subnet has a routing table of its own on the node, holding one default route to that subnet's gateway. A packet whose source is in the subnet is looked up there; everything else follows the node's main table.
+  - The table's number comes from the subnet's position in the vSwitch file, so keep the order of the subnets in that file ([topology/README.md](../../topology/README.md)).
 - **A vSwitch isn't tied to a host,** so a cluster keeps its addresses when it moves to another host or adds one.
 - **The APIs are not on a pool address.** A cluster's API name points at the host of its first control plane, which forwards the Kubernetes and Talos ports to it. That costs one public address less per cluster, puts no public address on a VM, and keeps the API reachable before Cilium runs, and when it doesn't.
 

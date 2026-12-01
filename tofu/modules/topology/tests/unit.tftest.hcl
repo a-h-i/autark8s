@@ -250,6 +250,17 @@ run "duplicate_cluster_id" {
   expect_failures = [output.cluster]
 }
 
+run "two_apis_one_host" {
+  command = plan
+
+  variables {
+    topology_dir = "tests/fixtures/two_apis_one_host"
+    cluster      = "t"
+  }
+
+  expect_failures = [output.cluster]
+}
+
 run "vswitch" {
   command = plan
 

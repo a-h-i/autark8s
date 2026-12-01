@@ -54,6 +54,7 @@ On a small cluster of this shape, expect the pods to use a few GiB in all, with 
 
 ## 5. How big to make it
 
+- **More control planes don't make the API name more available.** The name points at the host of the first control plane, which forwards the ports to it ([cni.md](networking/cni.md#4-public-addresses)). While that host is down, the API can't be reached from outside the cluster, even when other control planes run. For the same reason the first control planes of two clusters go on different hosts, which the topology module checks. Inside the cluster, components reach the API through KubePrism, Talos's local load balancer on every node, which uses whichever control plane is up.
 - **Start a control plane at 6 GiB and 2 vCPUs,** as the example clusters do. That leaves about 4.2 GiB allocatable.
   - The cost: 6 GiB of a host's memory is not available to workloads. `scripts/host-capacity` shows what each host has left.
 - **Grow it to 8 GiB,** as a rule of thumb, when the pods' peak gets within a quarter of allocatable, or when the cluster holds many objects. The quarter is a margin to act on, not a measured limit.
