@@ -813,10 +813,10 @@ specifiers = ["2.22.0"]
 uv = { path = ".mise/locks/pipx-ansible-core/2.22.0", digest = "sha256:f307006c0c0d271d6e739bd3497c1fb44ac9572c8c2f4a640c9f75ed13ac63d8" }
 
 [[tools."pipx:ansible-lint"]]
-version = "26.11.0"
+version = "26.11.1"
 backend = "pipx:ansible-lint"
-specifiers = ["26.11.0"]
-uv = { path = ".mise/locks/pipx-ansible-lint/26.11.0", digest = "sha256:01f9192d4f144bb58bc801285df8a441c3ffaa5d492942e0fbf237b9a0741d8d" }
+specifiers = ["26.11.1"]
+uv = { path = ".mise/locks/pipx-ansible-lint/26.11.1", digest = "sha256:6cf3ef82b1de205d4ad1371515a5565e0123ae0760329e32fe90cfcd689450cf" }
 
 [[tools.python]]
 version = "3.13.18"
