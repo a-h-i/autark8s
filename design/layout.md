@@ -22,7 +22,7 @@ How this repo is organised so that it can run several clusters on several hosts.
 ├── .sops.yaml                      who can decrypt what, by path (§6)
 ├── .gitleaks.toml                  secret-scan rules for scripts/check
 ├── .editorconfig                   UTF-8, LF, final newline, no trailing whitespace, 2-space indents
-├── .github/workflows/              CI: scripts/check and the script tests, the same on a BSD userland, and Renovate every week
+├── .github/workflows/              CI: scripts/check and the script tests, the same on a BSD userland, and Renovate every day
 ├── mise.toml                       pinned tool versions
 ├── mise.lock                       their download URLs and checksums, written by `mise lock`
 ├── renovate.json                   where Renovate finds the pinned versions; scripts/outdated runs it

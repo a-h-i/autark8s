@@ -7,6 +7,7 @@
   "minimumReleaseAgeBehaviour": "timestamp-optional",
   "osvVulnerabilityAlerts": true,
   "dependencyDashboardTitle": "Dependency Dashboard",
+  "prHourlyLimit": 0,
   "flux": {
     "managerFilePatterns": [
       "/^kubernetes/.+\\.ya?ml$/"

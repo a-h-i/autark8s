@@ -10,11 +10,11 @@ name: renovate
 # private key as the secret RENOVATE_APP_PRIVATE_KEY. Without the variable the
 # job is skipped.
 #
-# It runs every week, on demand, and when someone ticks a box on the Dependency
+# It runs every day, on demand, and when someone ticks a box on the Dependency
 # Dashboard issue, so an update held back for approval opens at once.
 on:
   schedule:
-    - cron: "17 4 * * 1"
+    - cron: "17 4 * * *"
   workflow_dispatch:
   issues:
     types: [edited]

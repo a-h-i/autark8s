@@ -18,7 +18,7 @@ The scripts need bash 5 or later.
 
 `mise run check-bsd` runs the checks and the script tests again on BSD tools, in a container (podman or docker). A Mac's tools are BSD, so it shows what the scripts do there: run it before you change a script.
 
-`scripts/outdated` lists every pinned version that has a newer release, and `scripts/outdated --open-prs` has Renovate open a pull request for each on GitHub. The `renovate` workflow does the same every week once you give it a GitHub App ([its header](../.github/workflows/renovate.yaml) says how); without one it is skipped. `renovate.json` says where the pins are.
+`scripts/outdated` lists every pinned version that has a newer release, and `scripts/outdated --open-prs` has Renovate open a pull request for each on GitHub. The `renovate` workflow does the same every day once you give it a GitHub App ([its header](../.github/workflows/renovate.yaml) says how); without one it is skipped. `renovate.json` says where the pins are.
 
 Before the first Ansible run on a machine, `mise run ansible-deps` installs the collections the playbooks use. [ansible/README.md](../ansible/README.md) says how a playbook is run.
 
