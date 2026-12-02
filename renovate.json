@@ -331,6 +331,13 @@
         "nginxinc/nginx-unprivileged"
       ],
       "allowedVersions": "/^1\\.\\d*[02468]\\./"
+    },
+    {
+      "description": "The Gateway API CRDs are vendored and move only when Envoy Gateway and Cilium support the version: listed on the dashboard, no pull request",
+      "matchDepNames": [
+        "kubernetes-sigs/gateway-api"
+      ],
+      "dependencyDashboardApproval": true
     }
   ]
 }
