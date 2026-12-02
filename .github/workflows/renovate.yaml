@@ -9,10 +9,15 @@ name: renovate
 # app's client ID as the repository variable RENOVATE_APP_CLIENT_ID and its
 # private key as the secret RENOVATE_APP_PRIVATE_KEY. Without the variable the
 # job is skipped.
+#
+# It runs every week, on demand, and when someone ticks a box on the Dependency
+# Dashboard issue, so an update held back for approval opens at once.
 on:
   schedule:
     - cron: "17 4 * * 1"
   workflow_dispatch:
+  issues:
+    types: [edited]
 
 permissions:
   contents: read
@@ -23,7 +28,15 @@ concurrency:
 
 jobs:
   renovate:
-    if: vars.RENOVATE_APP_CLIENT_ID != ''
+    # An issue edit counts only on the dashboard issue the app opened, and only
+    # when a person made it: Renovate's own rewrite of the issue would start the
+    # workflow again. The title is dependencyDashboardTitle in renovate.json.
+    if: >-
+      vars.RENOVATE_APP_CLIENT_ID != '' &&
+      (github.event_name != 'issues' ||
+        (github.event.issue.title == 'Dependency Dashboard' &&
+         github.event.issue.user.type == 'Bot' &&
+         github.event.sender.type != 'Bot'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
