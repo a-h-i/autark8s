@@ -31,7 +31,7 @@ uv = "0.13.10"
 "pipx:ansible-lint" = "26.11.0"
 # flux envsubst renders the security policies the way Flux does (scripts/cluster-bootstrap).
 flux2 = "2.10.1"
-kubectl = "1.37.2"
+kubectl = "1.37.3"
 # kubectl oidc-login: sign-in through the OpenID Connect provider (scripts/kubeconfig --oidc).
 kubelogin = "1.36.4"
 # helm installs Cilium and the Flux Operator before Flux runs (scripts/cluster-bootstrap).
