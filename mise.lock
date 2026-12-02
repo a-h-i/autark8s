@@ -406,72 +406,72 @@ url = "https://github.com/fluxcd/flux2/releases/download/v2.10.1/flux_2.10.1_dar
 url_api = "https://api.github.com/repos/fluxcd/flux2/releases/assets/771871014"
 
 [[tools."github:grafana/loki"]]
-version = "3.7.10"
+version = "3.7.11"
 backend = "github:grafana/loki"
-specifiers = ["3.7.10"]
+specifiers = ["v3.7.11"]
 
 [tools."github:grafana/loki".options]
 asset_pattern = "lokitool-linux-arm64.zip"
 
 [tools."github:grafana/loki"."platforms.linux-arm64"]
-checksum = "sha256:fbbcff372ecc913fe2b4915d67f7ed6ef1b53b39fd2c93bf90df83d3362cb9d2"
+checksum = "sha256:050e3da584063eb6f61cbfb2bd75b204e0180761df3f6e2d9707cd314da51ccd"
 checksum_source = "mise-versions"
-url = "https://github.com/grafana/loki/releases/download/v3.7.10/lokitool-linux-arm64.zip"
-url_api = "https://api.github.com/repos/grafana/loki/releases/assets/742749431"
+url = "https://github.com/grafana/loki/releases/download/v3.7.11/lokitool-linux-arm64.zip"
+url_api = "https://api.github.com/repos/grafana/loki/releases/assets/800886543"
 
 [tools."github:grafana/loki"."platforms.linux-arm64-musl"]
-checksum = "sha256:fbbcff372ecc913fe2b4915d67f7ed6ef1b53b39fd2c93bf90df83d3362cb9d2"
+checksum = "sha256:050e3da584063eb6f61cbfb2bd75b204e0180761df3f6e2d9707cd314da51ccd"
 checksum_source = "mise-versions"
-url = "https://github.com/grafana/loki/releases/download/v3.7.10/lokitool-linux-arm64.zip"
-url_api = "https://api.github.com/repos/grafana/loki/releases/assets/742749431"
+url = "https://github.com/grafana/loki/releases/download/v3.7.11/lokitool-linux-arm64.zip"
+url_api = "https://api.github.com/repos/grafana/loki/releases/assets/800886543"
 
 [[tools."github:grafana/loki"]]
-version = "3.7.10"
+version = "3.7.11"
 backend = "github:grafana/loki"
-specifiers = ["3.7.10"]
+specifiers = ["v3.7.11"]
 
 [tools."github:grafana/loki".options]
 asset_pattern = "lokitool-linux-amd64.zip"
 
 [tools."github:grafana/loki"."platforms.linux-x64"]
-checksum = "sha256:c9bed8adae26a6638b198b7e0c8390bb0f9c8743d37be0af91759d40780d3848"
+checksum = "sha256:7d16c5dc159b412ea5d460cba5623e50f2120152cc508e3e02a724fa057cc079"
 checksum_source = "mise-versions"
-url = "https://github.com/grafana/loki/releases/download/v3.7.10/lokitool-linux-amd64.zip"
-url_api = "https://api.github.com/repos/grafana/loki/releases/assets/742749377"
+url = "https://github.com/grafana/loki/releases/download/v3.7.11/lokitool-linux-amd64.zip"
+url_api = "https://api.github.com/repos/grafana/loki/releases/assets/800886511"
 
 [tools."github:grafana/loki"."platforms.linux-x64-musl"]
-checksum = "sha256:c9bed8adae26a6638b198b7e0c8390bb0f9c8743d37be0af91759d40780d3848"
+checksum = "sha256:7d16c5dc159b412ea5d460cba5623e50f2120152cc508e3e02a724fa057cc079"
 checksum_source = "mise-versions"
-url = "https://github.com/grafana/loki/releases/download/v3.7.10/lokitool-linux-amd64.zip"
-url_api = "https://api.github.com/repos/grafana/loki/releases/assets/742749377"
+url = "https://github.com/grafana/loki/releases/download/v3.7.11/lokitool-linux-amd64.zip"
+url_api = "https://api.github.com/repos/grafana/loki/releases/assets/800886511"
 
 [[tools."github:grafana/loki"]]
-version = "3.7.10"
+version = "3.7.11"
 backend = "github:grafana/loki"
-specifiers = ["3.7.10"]
+specifiers = ["v3.7.11"]
 
 [tools."github:grafana/loki".options]
 asset_pattern = "lokitool-darwin-arm64.zip"
 
 [tools."github:grafana/loki"."platforms.macos-arm64"]
-checksum = "sha256:5f636cd60f15bc8cf7b855a4c3969439f9ce87e41cf58a8962a1c6990e360002"
+checksum = "sha256:c08e091872fd54fa1a669f44f9d30dffd9c8a975ad07a3c61f521dbb9e3d2c65"
 checksum_source = "mise-versions"
-url = "https://github.com/grafana/loki/releases/download/v3.7.10/lokitool-darwin-arm64.zip"
-url_api = "https://api.github.com/repos/grafana/loki/releases/assets/742749364"
+url = "https://github.com/grafana/loki/releases/download/v3.7.11/lokitool-darwin-arm64.zip"
+url_api = "https://api.github.com/repos/grafana/loki/releases/assets/800886498"
 
 [[tools."github:grafana/loki"]]
-version = "3.7.10"
+version = "3.7.11"
 backend = "github:grafana/loki"
-specifiers = ["3.7.10"]
+specifiers = ["v3.7.11"]
 
 [tools."github:grafana/loki".options]
 asset_pattern = "lokitool-darwin-amd64.zip"
 
 [tools."github:grafana/loki"."platforms.macos-x64"]
-checksum = "sha256:5c6c1b62ba31f4b91b8dc9ea419df60845222d988b9e54989f1b714969d33c93"
+checksum = "sha256:045cd4fd27ddafa84626ac1a4740768db071c2817132af1ad359f00d8724d281"
 checksum_source = "mise-versions"
-url = "https://github.com/grafana/loki/releases/download/v3.7.10/lokitool-darwin-amd64.zip"
-url_api = "https://api.github.com/repos/grafana/loki/releases/assets/742749352"
+url = "https://github.com/grafana/loki/releases/download/v3.7.11/lokitool-darwin-amd64.zip"
+url_api = "https://api.github.com/repos/grafana/loki/releases/assets/800886440"
 
 [[tools.gitleaks]]
 version = "8.30.1"
