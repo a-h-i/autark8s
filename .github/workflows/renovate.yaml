@@ -30,7 +30,7 @@ jobs:
   renovate:
     # An issue edit counts only on the dashboard issue the app opened, and only
     # when a person made it: Renovate's own rewrite of the issue would start the
-    # workflow again. The title is dependencyDashboardTitle in renovate.json.
+    # workflow again. The title is Renovate's default.
     if: >-
       vars.RENOVATE_APP_CLIENT_ID != '' &&
       (github.event_name != 'issues' ||
@@ -40,9 +40,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: jdx/mise-action@6612f0ef07ed2a736cd1e00a94a065522dd41195 # v5.2.5
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
-          version: 2026.10.24
+          version: 2026.11.14
           install_args: --locked
       # A token of the app's installation on this repository; it expires within the hour.
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
