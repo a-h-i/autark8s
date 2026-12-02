@@ -1,0 +1,45 @@
+# external-dns (chart 1.23.0, app v0.23.0)
+
+What external-dns reads from Gateway API routes, how it filters, owns and syncs records, and how its chart is set. Gathered on 2026-11-13. **V** is read in the cited source, **I** is inference.
+
+## Release and chart
+
+- **Chart to pin:** `external-dns` 1.23.0, `appVersion` 0.23.0, published 2026-09-30. It is the newest chart release published on or before 2026-10-30. V: https://github.com/kubernetes-sigs/external-dns/releases/tag/external-dns-helm-chart-1.23.0 and V (code): https://github.com/kubernetes-sigs/external-dns/blob/external-dns-helm-chart-1.23.0/charts/external-dns/Chart.yaml
+- **Newer app, no chart yet:** app v0.24.0 and v0.23.1 were published 2026-10-23. No chart release after 1.23.0 existed on 2026-11-13. V: https://github.com/kubernetes-sigs/external-dns/releases
+- **Repository:** `helm repo add external-dns https://kubernetes-sigs.github.io/external-dns/`, chart name `external-dns`. V: https://github.com/kubernetes-sigs/external-dns/blob/external-dns-helm-chart-1.23.0/charts/external-dns/README.md
+- **Replicas:** `replicaCount` is 1 and the schema allows at most 1. external-dns has no leader election, so a second replica would clash. V (code): https://github.com/kubernetes-sigs/external-dns/blob/external-dns-helm-chart-1.23.0/charts/external-dns/values.yaml
+- **Docs for the app:** the Gateway API tutorial and the flag list were read at v0.23.0. V (code): https://github.com/kubernetes-sigs/external-dns/blob/v0.23.0/docs/flags.md
+
+## Gateway API sources
+
+- **Sources:** `gateway-httproute`, `gateway-grpcroute`, `gateway-tlsroute`, `gateway-tcproute`, `gateway-udproute`. The chart default is `sources: [service, ingress]`. V: https://github.com/kubernetes-sigs/external-dns/blob/v0.23.0/docs/flags.md and V (code): https://github.com/kubernetes-sigs/external-dns/blob/external-dns-helm-chart-1.23.0/charts/external-dns/values.yaml
+- **API versions read:** Gateway, HTTPRoute, GRPCRoute and ListenerSet at `v1`; TLSRoute at `v1alpha2`, deprecated; TCPRoute and UDPRoute at `v1alpha2`, experimental channel only. HTTPRoute and Gateway are in the standard channel from Gateway API v1.0.0. V: https://github.com/kubernetes-sigs/external-dns/blob/v0.23.0/docs/sources/gateway-api.md
+- **Hostnames:** they come from the HTTPRoute spec and its Gateway listeners. The `external-dns.kubernetes.io/hostname` annotation also works, but the docs strongly recommend the spec. V: same page
+- **Targets:** from the Gateway's `status.addresses`. The `external-dns.kubernetes.io/target` annotation on the Gateway overrides them. Only `target` is read from a Gateway; other annotations are read from the route. V: same page, and V (code): https://github.com/kubernetes-sigs/external-dns/blob/v0.23.0/source/gateway.go#L523
+- **Flags:** `--gateway-namespace`, `--gateway-name` and `--gateway-label-filter` narrow which Gateways are used. `--gateway-listener-sets` needs Gateway API v1.5 CRDs and is off by default; the repo's base turns it on with the chart's `enableGatewayListenerSets`. V: https://github.com/kubernetes-sigs/external-dns/blob/v0.23.0/docs/flags.md
+- **RBAC the app needs:** get, watch and list on `gateways` and the route kinds in use, and on `namespaces`. V: https://github.com/kubernetes-sigs/external-dns/blob/v0.23.0/docs/sources/gateway-api.md
+- **The chart grants it:** with `rbac.create: true` it creates a ClusterRole with `gateways` and `namespaces`, plus `httproutes` for `gateway-httproute` (and the matching kinds for the other sources). `listenersets` only with `enableGatewayListenerSets`. V (code): https://github.com/kubernetes-sigs/external-dns/blob/external-dns-helm-chart-1.23.0/charts/external-dns/templates/clusterrole.yaml
+- **Namespaced mode:** `namespaced: true` with `gatewayNamespace` set avoids cluster-scoped RBAC for the Gateway sources. V (code): https://github.com/kubernetes-sigs/external-dns/blob/external-dns-helm-chart-1.23.0/charts/external-dns/values.yaml
+- **Missing CRDs:** I couldn't confirm whether the app starts when a watched route CRD is absent. Enable only the sources whose CRDs exist.
+
+## Filters, policy and ownership
+
+- **`domainFilters`:** a list of domain suffixes, passed as repeated `--domain-filter`. It limits which zones are targets. V (code): https://github.com/kubernetes-sigs/external-dns/blob/external-dns-helm-chart-1.23.0/charts/external-dns/values.yaml and https://github.com/kubernetes-sigs/external-dns/blob/v0.23.0/docs/flags.md
+- **`policy`:** required, no default; the chart schema requires it. Values are `sync`, `upsert-only` and `create-only`. V: https://github.com/kubernetes-sigs/external-dns/blob/v0.23.0/docs/flags.md and V (code): https://github.com/kubernetes-sigs/external-dns/blob/external-dns-helm-chart-1.23.0/charts/external-dns/values.yaml
+  - `sync` allows creates, updates and deletes.
+  - `upsert-only` strips deletions, so a removed route leaves its record behind.
+  - `create-only` strips updates and deletions as well.
+  - V (code): https://github.com/kubernetes-sigs/external-dns/blob/v0.23.0/plan/policy.go
+- **`registry`:** `txt` by default. It stores ownership as TXT records in the same zone. V: https://github.com/kubernetes-sigs/external-dns/blob/v0.23.0/docs/registry/registry.md
+- **`txtOwnerId`:** default `default`. It must be unique per external-dns deployment sharing a zone and must not change over the deployment's life. V: https://github.com/kubernetes-sigs/external-dns/blob/v0.23.0/docs/flags.md and https://github.com/kubernetes-sigs/external-dns/blob/v0.23.0/docs/registry/registry.md
+- **Ownership:** an owned record has a TXT record with `heritage=external-dns,external-dns/owner=<id>,external-dns/resource=<kind/ns/name>`. With an owner ID set, the plan only updates and deletes records owned by it. V (code): https://github.com/kubernetes-sigs/external-dns/blob/v0.23.0/endpoint/labels.go and https://github.com/kubernetes-sigs/external-dns/blob/v0.23.0/plan/plan.go#L230-L234
+- **TXT names:** the TXT name carries the record type, e.g. `a-www.example.com` for an A record. `txtPrefix` and `txtSuffix` are mutually exclusive, can use `%{record_type}`, and count toward the 63-byte label limit. For an apex record the prefix must end in a full stop. V: https://github.com/kubernetes-sigs/external-dns/blob/v0.23.0/docs/registry/txt.md
+- **`managedRecordTypes`:** default A, AAAA and CNAME. V: https://github.com/kubernetes-sigs/external-dns/blob/v0.23.0/docs/flags.md
+
+## Chart values
+
+- **Keys:** `sources`, `provider.name`, `policy`, `registry`, `txtOwnerId`, `txtPrefix`, `domainFilters`, `excludeDomains`, `interval` (`1m`), `env`, `extraArgs`, `extraVolumes`, `extraVolumeMounts`, `podLabels`, `serviceAccount`, `rbac`, `resources`. V (code): https://github.com/kubernetes-sigs/external-dns/blob/external-dns-helm-chart-1.23.0/charts/external-dns/values.yaml
+- **`extraArgs`:** a map or a list. In a map, `key: value` becomes `--key=value`. V (code): https://github.com/kubernetes-sigs/external-dns/blob/external-dns-helm-chart-1.23.0/charts/external-dns/templates/deployment.yaml
+- **Default `securityContext`:** `privileged: false`, `allowPrivilegeEscalation: false`, `readOnlyRootFilesystem: true`, `runAsNonRoot: true`, `runAsUser: 65532`, `runAsGroup: 65532`, capabilities drop `ALL`. V (code): https://github.com/kubernetes-sigs/external-dns/blob/external-dns-helm-chart-1.23.0/charts/external-dns/values.yaml
+- **Default `podSecurityContext`:** `runAsNonRoot: true`, `fsGroup: 65534`, `seccompProfile: RuntimeDefault`. V (code): https://github.com/kubernetes-sigs/external-dns/blob/external-dns-helm-chart-1.23.0/charts/external-dns/values.yaml
+- **Pod Security restricted:** those defaults cover the restricted profile's required fields. I: from https://kubernetes.io/docs/concepts/security/pod-security-standards/.

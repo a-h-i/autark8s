@@ -36,6 +36,7 @@ Every page sorts what it says into three kinds, so you know what you may change:
 | [control-plane.md](control-plane.md) | What runs on a control-plane node, what its memory goes to, and how big to make it |
 | [ci.md](ci.md) | A suggested shape for running GitHub Actions jobs on your own hardware, with the `ci` cluster as the worked case |
 | [testing.md](testing.md) | What is tested, where and when, what each check guards, and what the tests can't show |
+| [research/](research/README.md) | The vendor facts behind the design, one file per tool, each fact with its source |
 | [sign-in-and-roles.md](sign-in-and-roles.md) | How people sign in to the clusters, Grafana and Radar, and what each role may do |
 | [labelling-convention.md](labelling-convention.md) | The labels the repo sets, and what selects on each |
 
