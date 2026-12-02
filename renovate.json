@@ -3,10 +3,15 @@
   "extends": [
     "config:recommended"
   ],
+  "ignorePaths": [
+    "**/node_modules/**",
+    ".mise/locks/**",
+    "tests/scripts/**",
+    "tofu/**/tests/**"
+  ],
   "minimumReleaseAge": "3 days",
   "minimumReleaseAgeBehaviour": "timestamp-optional",
   "osvVulnerabilityAlerts": true,
-  "dependencyDashboardTitle": "Dependency Dashboard",
   "prHourlyLimit": 0,
   "flux": {
     "managerFilePatterns": [
@@ -167,38 +172,60 @@
     },
     {
       "customType": "regex",
-      "description": "The smartctl exporter a host installs; its tarball's checksum is pinned beside it",
-      "managerFilePatterns": [
-        "/^ansible/roles/smartctl_exporter/defaults/main\\.yml$/"
-      ],
-      "matchStrings": [
-        "smartctl_exporter_version: (?<currentValue>\\S+)"
-      ],
-      "depNameTemplate": "prometheus-community/smartctl_exporter",
-      "datasourceTemplate": "github-releases",
-      "extractVersionTemplate": "^v(?<version>.+)$"
-    },
-    {
-      "customType": "regex",
-      "description": "The libvirt exporter a host installs; its RPM's checksum is pinned beside it",
-      "managerFilePatterns": [
-        "/^ansible/roles/libvirt_exporter/defaults/main\\.yml$/"
-      ],
-      "matchStrings": [
-        "libvirt_exporter_version: (?<currentValue>\\S+)"
-      ],
-      "depNameTemplate": "inovex/prometheus-libvirt-exporter",
-      "datasourceTemplate": "github-releases",
-      "extractVersionTemplate": "^v(?<version>.+)$"
-    },
-    {
-      "customType": "regex",
       "description": "The PostgreSQL image of a CloudNativePG cluster",
       "managerFilePatterns": [
         "/^kubernetes/.+\\.ya?ml$/"
       ],
       "matchStrings": [
         "imageName: (?<depName>ghcr\\.io/cloudnative-pg/postgresql):(?<currentValue>\\S+)"
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "The smartctl exporter a host installs, and the checksum of its tarball",
+      "managerFilePatterns": [
+        "/^ansible/roles/smartctl_exporter/defaults/main\\.yml$/"
+      ],
+      "matchStrings": [
+        "smartctl_exporter_tag: (?<currentValue>v\\S+)\\n(?:.*\\n)*?smartctl_exporter_tarball_sha256: (?<currentDigest>[a-f0-9]{64})"
+      ],
+      "depNameTemplate": "prometheus-community/smartctl_exporter",
+      "datasourceTemplate": "github-release-attachments"
+    },
+    {
+      "customType": "regex",
+      "description": "The libvirt exporter a host installs, and the checksum of its RPM",
+      "managerFilePatterns": [
+        "/^ansible/roles/libvirt_exporter/defaults/main\\.yml$/"
+      ],
+      "matchStrings": [
+        "libvirt_exporter_tag: (?<currentValue>v\\S+)\\n(?:.*\\n)*?libvirt_exporter_rpm_sha256: (?<currentDigest>[a-f0-9]{64})"
+      ],
+      "depNameTemplate": "inovex/prometheus-libvirt-exporter",
+      "datasourceTemplate": "github-release-attachments"
+    },
+    {
+      "customType": "regex",
+      "description": "The mise the BSD-userland image installs, and the checksum of each build",
+      "managerFilePatterns": [
+        "/^images/bsd-userland/Dockerfile$/"
+      ],
+      "matchStrings": [
+        "--checksum=sha256:(?<currentDigest>[a-f0-9]{64}) --chmod=755 \\\\\\n\\s+https://github\\.com/jdx/mise/releases/download/(?<currentValue>v[0-9.]+)/mise-v[0-9.]+-linux-(?<depType>x64|arm64)-musl"
+      ],
+      "depNameTemplate": "jdx/mise",
+      "datasourceTemplate": "github-release-attachments",
+      "autoReplaceStringTemplate": "--checksum=sha256:{{{newDigest}}} --chmod=755 \\\n  https://github.com/jdx/mise/releases/download/{{{newValue}}}/mise-{{{newValue}}}-linux-{{{depType}}}-musl"
+    },
+    {
+      "customType": "regex",
+      "description": "The kube-apiserver image the Talos validation runs: the clusters' Kubernetes version",
+      "managerFilePatterns": [
+        "/^tests/talos/validate\\.sh$/"
+      ],
+      "matchStrings": [
+        "apiserver_image=(?<depName>registry\\.k8s\\.io/kube-apiserver):(?<currentValue>v[0-9.]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
       ],
       "datasourceTemplate": "docker"
     }
@@ -273,14 +300,6 @@
       "dependencyDashboardApproval": true
     },
     {
-      "description": "A host exporter's download is checked against a checksum pinned beside its version, which is updated by hand: listed on the dashboard, no pull request",
-      "matchDepNames": [
-        "prometheus-community/smartctl_exporter",
-        "inovex/prometheus-libvirt-exporter"
-      ],
-      "dependencyDashboardApproval": true
-    },
-    {
       "description": "A new PostgreSQL major needs a database upgrade, not an image change: its PR only when asked for by name",
       "matchDepNames": [
         "ghcr.io/cloudnative-pg/postgresql"
@@ -289,6 +308,29 @@
         "major"
       ],
       "dependencyDashboardApproval": true
+    },
+    {
+      "description": "The clusters' Kubernetes version, the kube-apiserver image the Talos validation runs, and kubectl: one pull request",
+      "matchDepNames": [
+        "kubernetes/kubernetes",
+        "registry.k8s.io/kube-apiserver",
+        "kubectl"
+      ],
+      "groupName": "kubernetes"
+    },
+    {
+      "description": "mise in the workflows and in the BSD-userland image: one pull request",
+      "matchDepNames": [
+        "jdx/mise"
+      ],
+      "groupName": "mise"
+    },
+    {
+      "description": "nginx's stable line only: an even minor version",
+      "matchDepNames": [
+        "nginxinc/nginx-unprivileged"
+      ],
+      "allowedVersions": "/^1\\.\\d*[02468]\\./"
     }
   ]
 }

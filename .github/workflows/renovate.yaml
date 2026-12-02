@@ -30,7 +30,7 @@ jobs:
   renovate:
     # An issue edit counts only on the dashboard issue the app opened, and only
     # when a person made it: Renovate's own rewrite of the issue would start the
-    # workflow again. The title is dependencyDashboardTitle in renovate.json.
+    # workflow again. The title is Renovate's default.
     if: >-
       vars.RENOVATE_APP_CLIENT_ID != '' &&
       (github.event_name != 'issues' ||

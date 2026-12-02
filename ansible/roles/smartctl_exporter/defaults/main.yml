@@ -1,6 +1,8 @@
 ---
 # The smartctl exporter on every host: each drive's SMART and NVMe health, for
 # Alloy to scrape on localhost. The role also schedules the drives' self-tests.
-smartctl_exporter_version: 0.15.0
+# The release's tag; the version is derived from it.
+smartctl_exporter_tag: v0.15.0
+smartctl_exporter_version: "{{ smartctl_exporter_tag | regex_replace('^v', '') }}"
 smartctl_exporter_tarball_sha256: 32ff269f2ca5708e2aa8209c715192efcc32f87bd575cae50a76d391a484976e
 smartctl_exporter_tarball: smartctl_exporter-{{ smartctl_exporter_version }}.linux-amd64.tar.gz
