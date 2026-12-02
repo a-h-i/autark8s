@@ -46,7 +46,7 @@ flux-operator = "0.63.1"
 # and the Alloy configs the overlays build (scripts/check.d/alloy-syntax.sh).
 "aqua:grafana/alloy" = "1.22.0"
 # promtool checks the alert expressions (scripts/check.d/alert-rules.sh).
-"aqua:prometheus/prometheus" = "3.15.1"
+"aqua:prometheus/prometheus" = "3.16.0"
 # amtool checks the Alertmanager configs (scripts/check.d/alertmanager-config.sh).
 "aqua:prometheus/alertmanager" = "0.35.1"
 
