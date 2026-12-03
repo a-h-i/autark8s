@@ -3,7 +3,7 @@
 
 [tools]
 # node runs Renovate for scripts/outdated.
-node = "24.22.3"
+node = "24.23.0"
 gitleaks = "8.30.1"
 # editorconfig-checker checks every file against .editorconfig (scripts/check.d/editorconfig.sh).
 editorconfig-checker = "4.0.2"
