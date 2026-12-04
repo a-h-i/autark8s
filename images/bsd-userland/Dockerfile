@@ -21,11 +21,11 @@ RUN set -e; \
 
 # --- mise, its musl build, by architecture ---
 FROM scratch AS mise-amd64
-ADD --checksum=sha256:3b2dbc7011bfd96c4b1160db2bca9f0937f226cc61ae5beddfd1fec536e81b2a --chmod=755 \
-  https://github.com/jdx/mise/releases/download/v2026.11.14/mise-v2026.11.14-linux-x64-musl /mise
+ADD --checksum=sha256:4fb39ea870bbbfae968580fcda252bb543305c9b0edff645b05972f752995924 --chmod=755 \
+  https://github.com/jdx/mise/releases/download/v2026.11.16/mise-v2026.11.16-linux-x64-musl /mise
 FROM scratch AS mise-arm64
-ADD --checksum=sha256:7a5252b6a4f30baa96486234e9f217c9f9aaef2343f32b744cd1a54fb4248268 --chmod=755 \
-  https://github.com/jdx/mise/releases/download/v2026.11.14/mise-v2026.11.14-linux-arm64-musl /mise
+ADD --checksum=sha256:839d77ecb7a974d495e4a385016d25895f5aa54c64fe46dcac081837fec261de --chmod=755 \
+  https://github.com/jdx/mise/releases/download/v2026.11.16/mise-v2026.11.16-linux-arm64-musl /mise
 ARG TARGETARCH
 FROM mise-${TARGETARCH} AS mise
 
