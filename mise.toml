@@ -27,7 +27,7 @@ bats = "1.14.0"
 # dependencies in .mise/locks/.
 python = "3.13.18"
 uv = "0.13.10"
-"pipx:ansible-core" = "2.22.0"
+"pipx:ansible-core" = "2.22.1"
 "pipx:ansible-lint" = "26.11.1"
 # flux envsubst renders the security policies the way Flux does (scripts/cluster-bootstrap).
 flux2 = "2.10.1"

@@ -808,10 +808,10 @@ url = "https://github.com/opentofu/opentofu/releases/download/v1.13.10/tofu_1.13
 url_api = "https://api.github.com/repos/opentofu/opentofu/releases/assets/784193908"
 
 [[tools."pipx:ansible-core"]]
-version = "2.22.0"
+version = "2.22.1"
 backend = "pipx:ansible-core"
-specifiers = ["2.22.0"]
-uv = { path = ".mise/locks/pipx-ansible-core/2.22.0", digest = "sha256:f307006c0c0d271d6e739bd3497c1fb44ac9572c8c2f4a640c9f75ed13ac63d8" }
+specifiers = ["2.22.1"]
+uv = { path = ".mise/locks/pipx-ansible-core/2.22.1", digest = "sha256:91f18a9b93b1bf6ceaae330701581e37137bf59c6ec30aa5b6aec6dec45f9c80" }
 
 [[tools."pipx:ansible-lint"]]
 version = "26.11.1"
