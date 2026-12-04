@@ -1,0 +1,30 @@
+# mise
+
+How the repo pins the tools it runs, and why with [mise](https://mise.jdx.dev/): OpenTofu, `talosctl`, `kubectl`, Flux, SOPS, Ansible and the rest, on every workstation and in CI.
+
+## 1. The rules
+
+| Rule | Enforced by |
+|---|---|
+| Everyone runs the same version of every tool | `mise install --locked`, which fails rather than resolve a version `mise.lock` doesn't have |
+| CI installs the same way | `install_args: --locked` in [.github/workflows/check.yaml](../.github/workflows/check.yaml) |
+| A download is the file that was pinned | `mise.lock`, which holds each tool's download URL and checksum for every platform in `lockfile_platforms` |
+
+## 2. Why mise
+
+- **Every tool the repo needs is in its registry,** or reachable by naming its backend: `aqua:` for a tool in the aqua registry, `pipx:` for a Python tool, `github:` for a release's asset.
+- **It verifies what it downloads:** by checksum, and by signature or build attestation where a tool publishes one ([aqua backend](https://mise.jdx.dev/dev-tools/backends/aqua.html)).
+- **The lock file pins what was resolved,** so a version means one file, on every machine ([mise.lock](https://mise.jdx.dev/dev-tools/mise-lock.html)).
+- **It runs the repo's tasks and installs its hook,** so one tool gives a new machine everything: `mise run check`, `mise run test`, and the pre-push hook on entering the repo ([testing.md](testing.md)).
+
+## 3. Working with it
+
+- **A version is changed in two files:** edit it in [mise.toml](../mise.toml), run `mise lock`, and commit both. Renovate opens the same change as a pull request.
+- **In a shell without `mise activate`,** run a tool as `mise exec -- <tool>`.
+- **The lock covers six platforms:** Linux and macOS, on x86-64 and ARM, and Linux with musl, which the BSD-userland image runs.
+- **mise's own version is pinned where it is installed for you:** in the workflows and in the BSD-userland image.
+
+## 4. What it costs
+
+- **One tool to install by hand first** ([getting-started.md](../docs/getting-started.md#1-get-the-tools)).
+- **A tool outside the registry needs its entry spelled out,** as `lokitool` has in `mise.toml`: the release it comes from and the asset for each platform.
