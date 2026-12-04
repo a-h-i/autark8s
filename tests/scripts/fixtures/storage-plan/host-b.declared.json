@@ -10,7 +10,7 @@
    }
   },
   "system": {
-   "drive": "nvme-EXAMPLE_NVME_512GB_S0000003",
+   "on": "nvme-EXAMPLE_NVME_512GB_S0000003",
    "boot_gib": 1,
    "root_gib": 40,
    "encrypted": true,

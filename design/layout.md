@@ -39,7 +39,7 @@ How this repo is organised so that it can run several clusters on several hosts.
 │                                   cluster-bootstrap, the Hetzner auction watcher, robot,
 │                                   host-capacity, outdated, talosconfig, kubeconfig, example-keys, host-luks-init,
 │                                   cluster-key-init, deploy-key-init, talos-secrets-init, tofu-state-init, kubernetes-ca,
-│                                   ramdisk, render-cluster-vars, prove-public-reply, secret-skeleton,
+│                                   ramdisk, render-cluster-vars, prove-public-reply, prove-mirror, secret-skeleton,
 │                                   pre-push (the git hook); known_hosts.github holds GitHub's SSH host keys
 ├── images/                         container images built from this repo, one folder each;
 │                                   bsd-userland/ runs the checks and tests on BSD tools

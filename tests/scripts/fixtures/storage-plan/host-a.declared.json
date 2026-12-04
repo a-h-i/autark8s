@@ -1,7 +1,7 @@
 {
  "storage": {
   "system": {
-   "drive": "nvme-EXAMPLE_NVME_1TB_S0000001",
+   "on": "nvme-EXAMPLE_NVME_1TB_S0000001",
    "boot_gib": 1,
    "root_gib": 40,
    "encrypted": true,

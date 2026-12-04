@@ -53,6 +53,17 @@ Base for the source links, B: https://github.com/topolvm/topolvm/blob/topolvm-ch
 - **On a node with no lvmd it is likely to crash-loop.** It dials the socket lazily, and its metrics exporter returns an error when the watch on lvmd fails, which stops the manager. V (code): B/cmd/topolvm-node/app/run.go#L110-L119 and B/internal/runners/metrics_exporter.go#L193-L197
   - I: the pod exits. Read from source, not run.
 
+## A class limited to some nodes
+
+Checked 2026-12-03, at the same tag.
+
+- **TopoLVM's topology key is `topology.topolvm.io/node`,** and each node reports its own name under it. V (code): B/constants.go (`GetTopologyNodeKey`) and B/internal/driver/node.go (`NodeGetInfo`)
+- **The controller reads only the device class and the node from a request.** With a node in the request's topology it creates the volume there, and it checks capacity itself only when the request names no node. V (code): B/internal/driver/controller.go (`CreateVolume`, `findNodeHavingTopologyNodeKey`)
+  - So two StorageClasses with the same `topolvm.io/device-class` differ only in what Kubernetes sends: a class's `allowedTopologies` on that key limits it to the listed nodes. I, from the above and https://kubernetes.io/docs/concepts/storage/storage-classes/#allowed-topologies
+- **The chart runs csi-provisioner with `--feature-gates=Topology=true`,** and with `--enable-capacity` while storage capacity tracking is on, its default. V (code): B/charts/topolvm/templates/controller/deployment.yaml
+- **A claim whose class has no capacity on an allowed node stays Pending with its pod:** Kubernetes considers only nodes with enough storage, for a class that waits for its first consumer and a driver that publishes capacity. V: https://kubernetes.io/docs/concepts/storage/storage-capacity/#scheduling
+  - That csi-provisioner publishes capacity only for a class's allowed nodes was not read in its source. I. Not yet seen on a cluster.
+
 ## Storage classes
 
 - **The chart's default** is one class named `topolvm-provisioner`, not the default class. V: B/charts/topolvm/values.yaml#L704-L725

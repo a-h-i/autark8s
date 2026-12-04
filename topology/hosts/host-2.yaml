@@ -11,7 +11,7 @@ cpus:
   exclusive: []
   shared: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
 storage:
-  system: { drive: nvme-EXAMPLE_NVME_1TB_S0000003, boot_gib: 1, root_gib: 40, encrypted: true, fs: xfs }
+  system: { on: nvme-EXAMPLE_NVME_1TB_S0000003, boot_gib: 1, root_gib: 40, encrypted: true, fs: xfs }
   volume_groups:
     vms: { on: nvme-EXAMPLE_NVME_1TB_S0000003, encrypted: true }
 hardware:

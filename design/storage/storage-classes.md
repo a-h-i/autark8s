@@ -9,7 +9,7 @@ The storage classes a cluster offers its pods. This page describes the ones back
 | Rule | Enforced by |
 |---|---|
 | A cluster's classes match its topology | The `storage-classes` check, which fails while the files `scripts/render-storage <cluster>` writes are missing or out of date |
-| In a cluster, a data disk's name means one type of storage, and a type has one name | `scripts/render-storage`, which refuses and names the disks |
+| In a cluster, a data disk's name means one type of storage, or types that differ only in RAID, and a class comes from one name | `scripts/render-storage`, which refuses and names the disks |
 | A volume group sits on drives of one type | `scripts/render-storage` |
 
 A reminder: Kubernetes doesn't let a StorageClass's parameters, reclaim policy or binding mode change once the class exists. Flux can't apply such a change to a running cluster: its sync fails until the class is deleted, and Flux then creates it anew. Volumes made from the old class are untouched. Settle a class before the cluster's first sync where you can.
@@ -20,6 +20,11 @@ A reminder: Kubernetes doesn't let a StorageClass's parameters, reclaim policy o
 - **Labelled by the same three:** drive type, RAID level and encryption ([labels](../labelling-convention.md#our-keys)).
 - **A claim for it gets exactly that.** A workload that needs fast disk, or a mirror under its data, names the class that says so.
   - The cost: its pod can run only on nodes that have that type. On a cluster with one NVMe node, an `nvme-encrypted` claim pins the workload to it.
+- **A name on types that differ only in RAID** gets more than one class. Take a single NVMe drive on one node and an NVMe mirror on another, both under the name `data`:
+  - `nvme-encrypted` is named after what every disk offers, and a claim for it lands on either node.
+  - `nvme-raid1-encrypted` is over the same device class and limited to the nodes whose disk is a mirror, by the class's `allowedTopologies` ([how TopoLVM reads it](../research/topolvm.md#a-class-limited-to-some-nodes)). A workload that needs the mirror names that one.
+  - Why: a cluster's hosts can then differ in mirroring under one disk name. Giving the mirror its own name instead would split one pool of volumes into two.
+  - The cost: `nvme-encrypted` no longer says "a single drive". It says "at least that".
 - **Why the name is the promise.** A claim then says what it needs in words anyone can read, and a class can't quietly mean something else on another cluster.
 - **A class from another storage driver** is written by hand, beside the driver, and follows the same naming and labels where they apply. A property the three labels don't cover, such as replication across hosts, goes in the name.
 

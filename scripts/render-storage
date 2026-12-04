@@ -9,7 +9,10 @@
 # from the cluster's data disks (topology/clusters/<cluster>.yaml) and the host
 # volume groups they sit on (topology/hosts/):
 #   storage-classes.yaml       one StorageClass per type of storage, named after it
-#                              (such as nvme-encrypted), with the type as labels,
+#                              (such as nvme-encrypted), with the type as labels;
+#                              a data disk key on types that differ only in RAID
+#                              has a class named after what all of them offer,
+#                              and one per RAID level, limited to its nodes;
 #                              and `any-disk`, which names no type: a volume comes
 #                              from its node's best data disk;
 #   topolvm-nodes-patch.yaml   a patch of the topolvm HelmRelease: one lvmd per
@@ -37,7 +40,9 @@ classes_rel=$dir_rel/storage-classes.yaml
 patch_rel=$dir_rel/topolvm-nodes-patch.yaml
 
 # disk_storage <node> <host> <key> <pool>: print the drive type, RAID level and
-# encryption of the host's volume group <pool> as JSON, or refuse.
+# encryption of the host's volume group <pool> as JSON, or refuse. The pool images
+# is the system's: on a system array it has the array's drives and RAID level, as
+# a volume group on that array has.
 disk_storage() {
   local node=$1 host=$2 key=$3 pool=$4
   local file=$root/topology/hosts/$host.yaml on id type raid=none enc ids=() types=()
@@ -46,19 +51,19 @@ disk_storage() {
   [[ $(yq '.storage != null' "$file") == true ]] ||
     die "$who: host $host has no storage block; add one to topology/hosts/$host.yaml"
   if [[ $pool == images ]]; then
-    ids=("$(yq '.storage.system.drive' "$file")")
+    on=$(yq '.storage.system.on' "$file")
     enc=$(yq '.storage.system.encrypted' "$file")
   else
     [[ $(P=$pool yq '.storage.volume_groups[strenv(P)] != null' "$file") == true ]] ||
       die "$who: host $host's storage block has no volume group $pool; use one of its volume groups, or images"
     on=$(P=$pool yq '.storage.volume_groups[strenv(P)].on' "$file")
     enc=$(P=$pool yq '.storage.volume_groups[strenv(P)].encrypted' "$file")
-    if [[ $(O=$on yq '.storage.arrays[strenv(O)] != null' "$file") == true ]]; then
-      mapfile -t ids < <(O=$on yq '.storage.arrays[strenv(O)].drives[]' "$file")
-      raid=$(O=$on yq '.storage.arrays[strenv(O)].raid' "$file")
-    else
-      ids=("$on")
-    fi
+  fi
+  if [[ $(O=$on yq '.storage.arrays[strenv(O)] != null' "$file") == true ]]; then
+    mapfile -t ids < <(O=$on yq '.storage.arrays[strenv(O)].drives[]' "$file")
+    raid=$(O=$on yq '.storage.arrays[strenv(O)].raid' "$file")
+  else
+    ids=("$on")
   fi
   for id in "${ids[@]}"; do
     type=$(I=$id yq '.hardware.drives[] | select(.id == strenv(I)) | .type // ""' "$file" 2>/dev/null || true)
@@ -69,11 +74,11 @@ disk_storage() {
   [[ $(printf '%s\n' "${types[@]}" | sort -u | wc -l) -eq 1 ]] ||
     die "$who: volume group $pool of host $host is on drives of different types ($(printf '%s\n' "${types[@]}" | sort -u | paste -sd, - | sed 's/,/, /g')); put it on drives of one type"
   [[ $enc == true ]] || enc=false
-  local name=${types[0]}
+  local name=${types[0]} base=${types[0]}
   [[ $raid == none ]] || name+=-raid$raid
-  [[ $enc == false ]] || name+=-encrypted
-  D=${types[0]} R=$raid E=$enc N=$name yq -n -o=json -I=0 \
-    '{"drive": strenv(D), "raid": strenv(R), "encrypted": strenv(E), "type": strenv(N)}'
+  [[ $enc == false ]] || { name+=-encrypted; base+=-encrypted; }
+  D=${types[0]} R=$raid E=$enc N=$name B=$base yq -n -o=json -I=0 \
+    '{"drive": strenv(D), "raid": strenv(R), "encrypted": strenv(E), "type": strenv(N), "base": strenv(B)}'
 }
 
 # collect_disks: every data disk of the cluster, with its storage type, as a JSON array.
@@ -102,17 +107,39 @@ mark_best() {
       | .[] | .best = (.key == $b)]'
 }
 
-# refuse_conflicts <disks>: a key means one type, and a type has one key.
+# classes_expr: the yq expression that turns the disks into the classes, sorted by
+# name. A key on one type of storage has one class, named after the type. A key
+# on types that differ only in RAID has a class named after what every disk
+# offers, the type without a RAID level, and one class more per RAID level,
+# limited to the nodes whose disk has it. Each class has its key, its
+# labels, its nodes, and whether it is limited to them.
+classes_expr='[group_by(.key)[] | . as $d | ([$d[].type] | unique) as $types
+  | (if ($types | length) == 1
+     then [{"name": $types[0], "raid": $d[0].raid, "limit": false, "nodes": ([$d[].node] | unique | sort)}]
+     else [{"name": $d[0].base, "raid": "none", "limit": false, "nodes": ([$d[].node] | unique | sort)}]
+        + [$types[] | select(. != $d[0].base) | . as $t
+           | {"name": $t, "raid": ([$d[] | select(.type == $t) | .raid] | .[0]), "limit": true,
+              "nodes": ([$d[] | select(.type == $t) | .node] | unique | sort)}]
+     end)
+  | .[] | .key = $d[0].key | .drive = $d[0].drive | .encrypted = $d[0].encrypted]
+  | sort_by(.name)'
+
+# refuse_conflicts <disks>: a key's disks differ in RAID at most, and a class
+# comes from one key.
 refuse_conflicts() {
   local problems
   problems=$(yq -p=json '
-    [group_by(.key)[] | select(([.[].type] | unique | length) > 1)
+    [group_by(.key)[] | select(([.[].base] | unique | length) > 1)
       | "the data disk key " + .[0].key + " has two types: "
         + ([.[] | .type + " on " + .node] | sort | unique | join(", "))
-        + "; give those disks different keys, or put them on the same type of storage"]
-    + [group_by(.type)[] | select(([.[].key] | unique | length) > 1)
-      | "the storage type " + .[0].type + " has two data disk keys: "
-        + ([.[] | "\"" + .key + "\" on " + .node] | sort | unique | join(", "))
+        + "; give those disks different keys, or put them on storage that differs in RAID at most"]
+    | .[]' <<<"$1")
+  [[ -z $problems ]] || die "$problems"
+  problems=$(yq -p=json '
+    ('"$classes_expr"') as $classes
+    | [$classes | group_by(.name)[] | select(([.[].key] | unique | length) > 1)
+      | "the storage type " + .[0].name + " has two data disk keys: "
+        + ([.[] | .key as $k | .nodes[] | "\"" + $k + "\" on " + .] | sort | unique | join(", "))
         + "; give those disks one key"]
     | .[]' <<<"$1")
   [[ -z $problems ]] || die "$problems"
@@ -143,10 +170,7 @@ groups() {
 
 render_classes() {
   local types t first=true
-  types=$(yq -p=json -o=json -I=0 '
-    [group_by(.type)[] | {"type": .[0].type, "key": .[0].key, "drive": .[0].drive,
-      "raid": .[0].raid, "encrypted": .[0].encrypted}]
-    | sort_by(.type) | .[]' <<<"$1")
+  types=$(yq -p=json -o=json -I=0 "$classes_expr | .[]" <<<"$1")
   echo "# Generated by scripts/render-storage from topology/clusters/$cluster.yaml and the hosts' storage. Don't edit."
   while IFS= read -r t; do
     $first || echo '---'
@@ -155,7 +179,7 @@ render_classes() {
       (strenv(T) | from_json) as $t |
       .apiVersion = "storage.k8s.io/v1" |
       .kind = "StorageClass" |
-      .metadata.name = $t.type |
+      .metadata.name = $t.name |
       .metadata.labels["autark8s.org/storage-drive"] = $t.drive |
       .metadata.labels["autark8s.org/storage-raid"] = $t.raid |
       .metadata.labels["autark8s.org/storage-encrypted"] = $t.encrypted |
@@ -165,6 +189,7 @@ render_classes() {
       .reclaimPolicy = "Delete" |
       .volumeBindingMode = "WaitForFirstConsumer" |
       .allowVolumeExpansion = true |
+      (if $t.limit then .allowedTopologies = [{"matchLabelExpressions": [{"key": "topology.topolvm.io/node", "values": $t.nodes}]}] else . end) |
       ... style = "" |
       (... | select(tag == "!!str" and test("^(?i)(y|n|yes|no|on|off|true|false|null)$"))) style = "double"'
   done <<<"$types"

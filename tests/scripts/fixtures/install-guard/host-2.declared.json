@@ -1,0 +1,37 @@
+{
+ "name": "host-2",
+ "ansible_host": "198.51.100.75",
+ "provider_id": 2345678,
+ "hardware_drives": [
+  "ata-EXAMPLE_HDD_6TB_S0000001",
+  "ata-EXAMPLE_HDD_6TB_S0000002"
+ ],
+ "uplink_mac": "00:00:5e:00:53:02",
+ "storage": {
+  "arrays": {
+   "system": {
+    "raid": 1,
+    "drives": [
+     "ata-EXAMPLE_HDD_6TB_S0000001",
+     "ata-EXAMPLE_HDD_6TB_S0000002"
+    ]
+   }
+  },
+  "system": {
+   "on": "system",
+   "boot_gib": 1,
+   "root_gib": 40,
+   "encrypted": true,
+   "fs": "xfs"
+  },
+  "volume_groups": {
+   "vms": {
+    "on": "system",
+    "encrypted": true
+   }
+  }
+ },
+ "clusters": [],
+ "has_passphrase": true,
+ "passphrase_errors": []
+}

@@ -22,7 +22,9 @@ setup() {
   [ -d "$real_home" ] || { echo "can't find the account's home folder: '$real_home'"; return 1; }
   real_before=$(home_files "$real_home")
   other=nvme-EXAMPLE_NVME_960GB_S0000002
-  export drive other STUB_OTHER_DEVICE=/dev/nvme0n1
+  # The second drive of a system array, in the tests that install on one.
+  second=ata-EXAMPLE_HDD_6TB_S0000002
+  export drive other second STUB_OTHER_DEVICE=/dev/nvme0n1 STUB_SECOND_DEVICE=/dev/sda
 
   stubs=$BATS_TEST_TMPDIR/stubs
   log=$BATS_TEST_TMPDIR/log
@@ -58,6 +60,7 @@ EOF
   cat > "$stubs/readlink" <<'EOF'
 #!/usr/bin/env bash
 if [[ ${@: -1} == /dev/disk/by-id/$other ]]; then echo "$STUB_OTHER_DEVICE"; exit; fi
+if [[ ${@: -1} == /dev/disk/by-id/$second ]]; then echo "$STUB_SECOND_DEVICE"; exit; fi
 if [[ ${@: -1} == /dev/disk/by-id/* ]]; then echo "$STUB_DEVICE"; exit; fi
 exec /usr/bin/readlink "$@"
 EOF
@@ -91,7 +94,7 @@ EOF
   cat > "$BATS_TEST_TMPDIR/vars.yml" <<EOF
 install_host: $host
 erase_confirmed: $host
-install_verdict: { ok: true, errors: [], target: { id: $drive, device: /dev/nvme1n1 }, erases: [] }
+install_verdict: { ok: true, errors: [], targets: [{ id: $drive, device: /dev/nvme1n1 }], erases: [] }
 install_config:
   stdout: |-
     # installimage config for $host
@@ -116,9 +119,9 @@ EOF
 # encrypted <true|false>: the host's storage block and, when encrypted, the sentinel passphrase as a host variable.
 encrypted() {
   if [ "$1" = true ]; then
-    printf 'storage: { system: { drive: %s, encrypted: true } }\nluks_passphrase: %s\n' "$drive" "$sentinel" > "$inv/host_vars/$host.yml"
+    printf 'storage: { system: { on: %s, encrypted: true } }\nluks_passphrase: %s\n' "$drive" "$sentinel" > "$inv/host_vars/$host.yml"
   else
-    printf 'storage: { system: { drive: %s, encrypted: false } }\n' "$drive" > "$inv/host_vars/$host.yml"
+    printf 'storage: { system: { on: %s, encrypted: false } }\n' "$drive" > "$inv/host_vars/$host.yml"
   fi
 }
 
@@ -268,9 +271,85 @@ failed_install() {
   no_files_left
 }
 
+# mirrored: the verdict and config of a system on two drives, as -e arguments.
+mirrored() {
+  cat > "$BATS_TEST_TMPDIR/mirror.yml" <<EOF2
+install_verdict: { ok: true, errors: [], targets: [{ id: $drive, device: /dev/nvme1n1 }, { id: $second, device: /dev/sda }], erases: [] }
+install_config:
+  stdout: |-
+    # installimage config for $host
+    DRIVE1 /dev/nvme1n1
+    DRIVE2 /dev/sda
+    SWRAID 1
+    SWRAIDLEVEL 1
+    HOSTNAME $host
+    PART lvm system 40G crypt
+    IMAGE /root/.oldroot/nfs/images/Alma-1002-amd64-base.tar.zst
+EOF2
+}
+
+@test "a system on two drives installs when each drive still resolves to its DRIVE line" {
+  linux_only "the install step runs on the Linux rescue system's GNU userland, and this test runs it here"
+  mirrored
+  install -e "@$BATS_TEST_TMPDIR/mirror.yml"
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [[ "$output" == *"SWRAID 1"* ]]
+  [ "$(cat "$log/order")" = installimage ]
+  no_secret_left
+  no_files_left
+}
+
+@test "the install refuses when a system drive's device changed since the guard, for the second drive" {
+  linux_only "the install step runs on the Linux rescue system's GNU userland, and this test runs it here"
+  mirrored
+  STUB_SECOND_DEVICE=/dev/sdc install -e "@$BATS_TEST_TMPDIR/mirror.yml"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"the system drive is /dev/sdc now, not DRIVE2 /dev/sda"* ]]
+  [ ! -s "$log/installimage" ]
+  no_secret_left
+  no_files_left
+}
+
+@test "the install refuses when the config's second DRIVE line isn't the second target" {
+  linux_only "the install step runs on the Linux rescue system's GNU userland, and this test runs it here"
+  mirrored
+  sed 's|DRIVE2 /dev/sda|DRIVE2 /dev/sdc|' "$BATS_TEST_TMPDIR/mirror.yml" > "$BATS_TEST_TMPDIR/mirror2.yml"
+  install -e "@$BATS_TEST_TMPDIR/mirror2.yml"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"the system drive is /dev/sda now, not DRIVE2 /dev/sda"* ]]
+  [ ! -s "$log/installimage" ]
+  no_secret_left
+  no_files_left
+}
+
+@test "the install refuses a config with a DRIVE line more than the targets" {
+  linux_only "the install step runs on the Linux rescue system's GNU userland, and this test runs it here"
+  mirrored
+  sed 's|^    DRIVE2 /dev/sda|    DRIVE2 /dev/sda\n    DRIVE3 /dev/sdc|' "$BATS_TEST_TMPDIR/mirror.yml" > "$BATS_TEST_TMPDIR/mirror3.yml"
+  grep -q 'DRIVE3 /dev/sdc' "$BATS_TEST_TMPDIR/mirror3.yml"
+  install -e "@$BATS_TEST_TMPDIR/mirror3.yml"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"the config has 3 DRIVE lines, not the 2 system drives"* ]]
+  [ ! -s "$log/installimage" ]
+  [ ! -s "$log/order" ]
+  no_secret_left
+  no_files_left
+}
+
+@test "the install step refuses a verdict with no targets" {
+  linux_only "the install step runs on the Linux rescue system's GNU userland, and this test runs it here"
+  install -e "{\"install_verdict\": {\"ok\": true, \"errors\": [], \"targets\": [], \"erases\": [{\"id\": \"$other\", \"device\": \"/dev/nvme0n1\"}]}}"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"The names check or the guard didn't hold in this run"* ]]
+  [ ! -s "$log/installimage" ]
+  [ ! -s "$log/order" ]
+  no_secret_left
+  no_files_left
+}
+
 @test "the other drives are erased before installimage runs: arrays stopped, each partition and the table wiped" {
   linux_only "the install step runs on the Linux rescue system's GNU userland, and this test runs it here"
-  install -e "{\"install_verdict\": {\"ok\": true, \"errors\": [], \"target\": {\"id\": \"$drive\", \"device\": \"/dev/nvme1n1\"}, \"erases\": [{\"id\": \"$other\", \"device\": \"/dev/nvme0n1\"}]}}"
+  install -e "{\"install_verdict\": {\"ok\": true, \"errors\": [], \"targets\": [{\"id\": \"$drive\", \"device\": \"/dev/nvme1n1\"}], \"erases\": [{\"id\": \"$other\", \"device\": \"/dev/nvme0n1\"}]}}"
   [ "$status" -eq 0 ] || { echo "$output"; return 1; }
   [ "$(cat "$log/order")" = "mdadm --stop --scan
 vgchange -an
@@ -284,7 +363,7 @@ installimage" ]
 
 @test "a drive to erase that resolves to another device refuses before anything is erased or installed" {
   linux_only "the install step runs on the Linux rescue system's GNU userland, and this test runs it here"
-  STUB_OTHER_DEVICE=/dev/nvme1n1 install -e "{\"install_verdict\": {\"ok\": true, \"errors\": [], \"target\": {\"id\": \"$drive\", \"device\": \"/dev/nvme1n1\"}, \"erases\": [{\"id\": \"$other\", \"device\": \"/dev/nvme0n1\"}]}}"
+  STUB_OTHER_DEVICE=/dev/nvme1n1 install -e "{\"install_verdict\": {\"ok\": true, \"errors\": [], \"targets\": [{\"id\": \"$drive\", \"device\": \"/dev/nvme1n1\"}], \"erases\": [{\"id\": \"$other\", \"device\": \"/dev/nvme0n1\"}]}}"
   [ "$status" -ne 0 ]
   [[ "$output" == *"the drive $other is /dev/nvme1n1 now, not /dev/nvme0n1"* ]]
   [ ! -s "$log/order" ]

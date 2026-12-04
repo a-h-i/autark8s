@@ -21,7 +21,7 @@ It boots the rescue system with the admins' keys. `--confirm` is needed because 
 
 ## 2. The install
 
-`ansible/playbooks/install.yml` runs installimage on a host in the rescue system. **It erases every drive of the host:** the system drive by installimage, the others just before it, so no earlier install on them boots. It installs only a host that proves it is in the rescue system and matches its host file, and only when you name it twice.
+`ansible/playbooks/install.yml` runs installimage on a host in the rescue system. **It erases every drive of the host:** the system drives by installimage, the others just before it, so no earlier install on them boots. A system on an array has every drive of the array as its target, and installimage mirrors them (`SWRAID 1`). It installs only a host that proves it is in the rescue system and matches its host file, and only when you name it twice.
 
 1. The dry run reads the host and changes nothing:
 
@@ -29,7 +29,7 @@ It boots the rescue system with the admins' keys. `--confirm` is needed because 
    scripts/ansible install <host> -- -e install_host=<host>
    ```
 
-   "Show the plan" prints the installimage config, the target drive, everything on it that is destroyed, and the other drives, which are erased. `refusals` must be empty.
+   "Show the plan" prints the installimage config, the `targets` (every system drive: one, or each drive of the system array, in the order of the host file), everything on them that is destroyed, and the other drives, which are erased. For a mirrored system the config has a `DRIVE<n>` line for each target, in that order, and `SWRAID 1`. `refusals` must be empty.
 2. The install:
 
    ```

@@ -30,6 +30,7 @@ How this repo is tested: what runs where, what a change must pass, and what each
   - `ansible/`: the playbook against a host, twice. The second run reports `changed=0`.
   - `topology/`, `tofu/`, `talos/`: `scripts/tofu <cluster> plan`.
   - anything Flux applies: the sync on the cluster that runs it.
+  - a mirrored host's system: `scripts/prove-mirror <host> [--degraded <drive id>]` reads the host over one SSH connection, never writes, and prints `PASS` or one line naming the first fault: an array with a member down or rebuilding, the root, `/boot` or a volume group off the mirror, a drive without a boot loader or whose core image differs from the other's, an array missing from `mdadm.conf`, `mdmonitor` inactive.
 - **A push that turns on policy enforcement, or narrows the core security set, reaches a cluster only once that cluster has every allow it needs.** Flux applies its layers one after another, so an allow in a later layer arrives too late. Flux can't reach DNS or the API server without the core set. See [networking/network-policies.md](networking/network-policies.md) and [bootstrap.md](bootstrap.md#5-running-it-again-and-recovery).
 
 ## 3. Principles
@@ -41,6 +42,12 @@ How this repo is tested: what runs where, what a change must pass, and what each
 | A test that is meant to catch a fault is shown to catch it | Review |
 | A test checks behaviour, never code structure | Review |
 
+- **A change to the storage planner is dry-run on every existing host,** expecting an empty plan, before the work and after it. It is the only check of new planner code against real hosts.
+- **A capture from a real host becomes a fixture before the code is written.** A real install on a mirror has a third array and two signatures on the members of the EFI array, which a design from the docs misses and the planner then refuses.
+- **A check that proves a property tests each thing on its own,** not two things expected to be equal. `sgdisk --replicate` copies the boot code, so a drive that never had `grub2-install` run on it looks like its twin: `scripts/prove-mirror` checks each drive's marker, the sector its code names and its core image.
+- **A procedure's guards are shell and are exercised like shell:** against a fake device tree with the disk tools stubbed, in an interactive shell without `set -e`, for each mistyped or empty name. A guard that looks only at the arrays the good drive belongs to passes with the two ids swapped.
+- **Review each fix round's diff for new behaviour.** A fix can break the rule it restores: accepting a disagreement between two mdadm listings, meant for the mirrored system, changes what a host with one system drive plans.
+- **A fresh worktree has no `ansible/collections/`:** the sops vars plugin doesn't load, and a play reports a secret as unset. Run `mise run ansible-deps` first.
 - **How to follow them,** with the pitfalls of bats, bash and mocked providers: [docs/test-writing-guide.md](../docs/test-writing-guide.md).
 - **No test has a metric as its subject,** and none asserts what one cluster or app was configured to do. The `alert-rules` check holds the alert rules instead.
 
@@ -67,6 +74,10 @@ One file per check in [scripts/check.d/](../scripts/check.d/); each file's heade
 - **`editorconfig` checks every file against `.editorconfig`:** UTF-8, LF, a final newline, no trailing whitespace, spaces not tabs. Indent size isn't checked, because Markdown lists, continuation lines and vendored files align to other widths.
 - **`tofu-validate` runs `tofu init -backend=false` and `tofu validate` on every root in `tofu/clusters/`,** each with its own `TF_DATA_DIR` and `-lockfile=readonly`, and one shared provider cache per run. It catches a root that passes a module an input it doesn't take. It can't catch wrong provider wiring in a root, such as one host's provider for every VM.
 - **`network-agreement` compares two derivations of the network rules:** the topology module, run through the test-only root `tofu/tests/network` over the real `topology/`, and the bash rules in `scripts/lib.sh`. Both print sorted lines, and a difference prints both sides. Its fixtures break a copy of `lib.sh` with `sed` and name only the lines that rule changes: a `sed` that matches nothing fails the test, and so does one that matches a second rule.
+- **The storage planner and the install guard are pure filters, tested on rendered scenarios** (`tests/scripts/fixtures/storage-plan/`, `tests/scripts/fixtures/install-guard/`): each guard broken alone, every observation blanked, failed, missing or malformed, a system on one drive and on two, and an invariant that the destroy list names only what is declared.
+  - A system on a mirror has its own scenarios: what installimage leaves, the same with a mirrored volume group built, and a capture from a real mirrored host. A test asserts that the rendered scenario and the capture agree in every field the planner reads. The invariant computes the protected set for a root on md from the raw outputs, as for a root on a partition.
+- **The storage role's own task files are tested in part** (`tests/scripts/storage-ops.bats`): `scrub.yml`, `ops/stop_array.yml`, `ops/wipe_drive.yml` and `ops/delete_partition.yml` run through `ansible-playbook` with a local connection and stub disk tools that log their arguments. The test refuses to run unless every disk tool resolves to its stub, so it can't touch a real drive.
+- **`scripts/prove-mirror` is tested against a stub `ssh` that replays captures** (`tests/scripts/prove-mirror.bats`): a healthy host, one drive out under `--degraded`, and a case for each line it can print, as with `prove-public-reply`.
 - **Deliberate exceptions:**
   - `kustomize` skips a folder with no `kustomization.yaml`, and `base` folders, which are components, not overlays.
   - kubeconform skips `CustomResourceDefinition` (`kubeconform_manifests` in `scripts/lib.sh`): the API server validates those.
@@ -76,7 +87,29 @@ One file per check in [scripts/check.d/](../scripts/check.d/); each file's heade
 ## 5. What the tests cannot show
 
 - **Mocks and stubs pin a shape,** and only a real run shows what a provider, a kernel or a tool does with it: a libvirt attribute's canonical form, a stub's output against a tool's, a firewall rule against real packets.
-- **The activation of the network role, the storage role's apply steps and the install playbook's install and reboot** are tested against stubs and scenarios. A real host is their only proof.
+- **The activation of the network role, most of the storage role's apply steps and the install playbook's install and reboot** are tested against stubs and scenarios. A real host is their only proof. Creating a partition and an array, LUKS, the volume group, resizes and the pool have only the planner's tests and lint. Only a real host shows how `partx` treats a held partition, whether `sgdisk` keeps GRUB's boot code ([host-boot-and-unlock.md](../docs/troubleshooting/host-boot-and-unlock.md) has the comparison), the LVM devices file after a reinstall, the tools' exact output formats, and the boot order with an unencrypted volume group.
+- **A mirrored system is covered on BIOS hosts with HDDs, and by an install on NVMe.** No test or run covers:
+  - a degraded boot or a drive replacement on NVMe, where partitions are named `nvme<n>n1p<n>`: the procedure reads the partition number from the kernel, so it should work;
+  - a UEFI host: installimage mirrors the EFI partition with metadata 1.0, whether the firmware has a boot entry for each drive isn't known, and `scripts/prove-mirror` refuses a UEFI host;
+  - a drive that is expected and absent at boot, such as one that died between a shutdown and the boot: dracut waits for it by `rd.retry`, about two minutes by its documentation ([research/host-storage.md](research/host-storage.md)), and the wait isn't measured. Only the root's array assembles in the initramfs. `/boot`, `/boot/efi` and the volume groups' arrays assemble after the root, and a volume group's `crypttab` line has `x-systemd.device-timeout=10s`, so its pool may stay closed after such a boot;
+  - a reinstall of a mirrored host over its old arrays;
+  - a kernel update on a mirrored host: by reading the role, the new boot entry gets `rd.md.uuid` as it gets `rd.luks.uuid`, `99-hetzner.conf` keeps `mdraid` in the new initramfs, and a missing `rd.md.uuid` is harmless and set again by the next run;
+  - a reboot between the replacement procedure's member step and its boot loader step: the new drive then has GRUB's boot code and no core image, and whether the firmware falls through to the good drive isn't known;
+  - two core images that differ, as `scripts/prove-mirror` sees them: it reads each core image's length from its first sector and compares the sectors after it, and a drive with another image is tested on fixtures only;
+  - the replacement procedure's emptying of the new drive's BIOS boot partition, whose guards run against stub tools only;
+  - core images from two versions of GRUB: after a `grub2` update, `grub2-install` on a replaced drive is expected to write a core image that differs from the other drive's, and `scripts/prove-mirror` then fails until `grub2-install` has run on both;
+  - a drive Hetzner swapped: the procedure's path for a new id (the host file's `drives`, then `scripts/robot host probe --write --force`).
+- **The planner's mirrored states are tested on rendered scenarios, and no real tool output backs them:**
+  - a system drive that is present and blank is held;
+  - a failing drive that still answers and reads badly is refused, not held, on a guess of what the tools print for it ([host-storage.md](../docs/troubleshooting/host-storage.md) says so);
+  - a recovering array as the real tools print it: a real capture exists of a first sync, not of a recovery;
+  - a system array of three or more drives: the schema and the guard allow it, and no test or run covers it.
+- **Known faults of a mirrored host:**
+  - While the system's array is held, a volume group's array that is on its partitions and not running is refused in a dry run ("aren't one mirror"). The dry run should go ahead and plan to assemble it. Nothing is deleted, and an apply assembles the array first.
+  - A system drive with no partition table and a whole-disk signature is held with the note "is blank".
+  - `wipefs -a` on a used replacement drive leaves the md superblocks inside its old partitions. They come back after `sgdisk --replicate` when the layout is the same ([replace-a-mirrored-drive.md](../docs/procedures/replace-a-mirrored-drive.md), step 4).
+  - `scripts/prove-mirror` accepts a count with a leading zero from the host.
+- **A StorageClass limited to some nodes** is rendered and tested on fixtures. Not seen live: a claim in a limited class landing only on its nodes, and one staying Pending when they are full ([storage-classes.md](storage/storage-classes.md#2-a-class-per-type)).
 - **The public-address path** is proven by [scripts/prove-public-reply](../scripts/prove-public-reply) on a running cluster: it captures both NICs of the lease holder and of each node behind the Service, and prints `PASS` or one line naming what failed. Its bats test replays captures through stub tools. See [public-address-not-answering.md](../docs/troubleshooting/public-address-not-answering.md).
 - **The SSH unlock at early boot** is proven by hand on a real host ([host-boot-and-unlock.md](../docs/troubleshooting/host-boot-and-unlock.md)). The test of `scripts/unlock` types into a stub prompt.
 - **A container's lifecycle hook** runs only live: no check runs a chart's `postStart` against its image.

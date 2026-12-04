@@ -72,19 +72,19 @@
       failed_when: false
       check_mode: false
 
-    - name: Find the system drive's device
+    - name: Find each system drive's device, in the host file's order
       ansible.builtin.set_fact:
-        install_device: "{{ install_raw.results | install_collect | install_system_device(install_declared) }}"
+        install_devices: "{{ install_raw.results | install_collect | install_system_devices(install_declared) }}"
 
     - name: Generate the installimage config
       ansible.builtin.command:
-        argv: ["{{ role_path }}/../../../scripts/robot", host, installimage, "{{ inventory_hostname }}", --device, "{{ install_device }}"]
+        argv: "{{ [role_path ~ '/../../../scripts/robot', 'host', 'installimage', inventory_hostname] + (install_devices | install_device_args) }}"
       delegate_to: localhost
       register: install_config
       changed_when: false
       failed_when: false
       check_mode: false
-      when: install_device | length > 0
+      when: install_devices | length > 0
 
     - name: Judge the server
       ansible.builtin.set_fact:
@@ -94,7 +94,7 @@
       ansible.builtin.debug:
         msg:
           host: "{{ inventory_hostname }} ({{ ansible_host }})"
-          target: "{{ install_verdict.target }}"
+          targets: "{{ install_verdict.targets }}"
           destroyed: "{{ install_verdict.destroys }}"
           config: >-
             {{ (install_config.stdout_lines | default([])) + (['CRYPTPASSWORD <from luks_passphrase, not shown>']

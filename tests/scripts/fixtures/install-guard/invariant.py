@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""Checks a guard result: its destroy list names only the declared system drive and what lsblk shows under it."""
+"""Checks a guard result: its destroy list names only the declared system drives and what lsblk shows under them, and its erase list names none of them."""
 import json
 import sys
 
@@ -24,29 +24,46 @@ def tree(lsblk_text):
     return out
 
 
+def system_ids(declared):
+    """Returns the declared system drives' ids: every drive of the array system.on names, or the one drive it names."""
+    storage = declared["storage"]
+    on = storage["system"]["on"]
+    array = (storage.get("arrays") or {}).get(on)
+    return list(array["drives"]) if array else [on]
+
+
 def main(observed_path, declared_path, result_path):
     cmds = json.load(open(observed_path))["commands"]
     declared = json.load(open(declared_path))
     result = json.load(open(result_path))
     destroys = result.get("destroys") or []
-    target = (result.get("target") or {}).get("device")
+    erases = [e.get("device") for e in result.get("erases") or []]
+    targets = [t.get("device") for t in result.get("targets") or []]
     problems = []
     try:
         disks = tree(cmds["lsblk"]["stdout"])
         links = dict(l.split(" ", 1) for l in cmds["by-id"]["stdout"].splitlines() if " " in l)
     except (KeyError, ValueError, AttributeError, TypeError):
         disks, links = {}, {}
-    device = links.get(declared["storage"]["system"]["drive"], "").strip()
-    allowed = {device} | disks.get(device, set()) if device in disks else set()
-    if target is not None and target != device:
-        problems.append("the target %s isn't the system drive %s" % (target, device or "(not found)"))
+    devices = [links.get(i, "").strip() for i in system_ids(declared)]
+    found = [d for d in devices if d in disks]
+    allowed = set(found)
+    for d in found:
+        allowed |= disks[d]
+    if targets and targets != devices:
+        problems.append("the targets %s aren't the system drives %s" % (targets, devices))
     for d in destroys:
         if d not in allowed:
-            problems.append("the destroy list names %s, which isn't the system drive or under it" % d)
-    if result.get("ok") and device not in destroys:
-        problems.append("an ok result doesn't list the system drive %s as destroyed" % device)
-    if result.get("ok") and set(destroys) != allowed:
-        problems.append("an ok result's destroy list %s isn't everything on the system drive %s" % (sorted(destroys), sorted(allowed)))
+            problems.append("the destroy list names %s, which isn't a system drive or under one" % d)
+    for d in erases:
+        if d in allowed:
+            problems.append("the erase list names %s, which is a system drive or under one" % d)
+    if result.get("ok"):
+        for d in devices:
+            if d not in destroys:
+                problems.append("an ok result doesn't list the system drive %s as destroyed" % (d or "(not found)"))
+        if set(destroys) != allowed:
+            problems.append("an ok result's destroy list %s isn't everything on the system drives %s" % (sorted(destroys), sorted(allowed)))
     for p in problems:
         print(p, file=sys.stderr)
     return 1 if problems else 0

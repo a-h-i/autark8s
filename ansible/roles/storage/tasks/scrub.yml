@@ -1,5 +1,6 @@
 ---
 # Zeroes the first and last 16 MiB of storage_scrub_device, where LUKS, LVM, md and GPT keep their headers.
+# Its loop has its own variable: a caller may include it from a loop over `item`.
 - name: Read the size of {{ storage_scrub_device }}
   ansible.builtin.command: blockdev --getsize64 {{ storage_scrub_device }}
   register: storage_scrub_size
@@ -7,7 +8,9 @@
 
 - name: Zero the start and the end of {{ storage_scrub_device }}
   ansible.builtin.command: >-
-    blkdiscard --zeroout --offset {{ item }} --length {{ [16777216, storage_scrub_size.stdout | int] | min }}
-    {{ storage_scrub_device }}
+    blkdiscard --zeroout --offset {{ storage_scrub_offset }}
+    --length {{ [16777216, storage_scrub_size.stdout | int] | min }} {{ storage_scrub_device }}
   loop: "{{ [0, [storage_scrub_size.stdout | int - 16777216, 0] | max] | unique }}"
+  loop_control:
+    loop_var: storage_scrub_offset
   changed_when: true

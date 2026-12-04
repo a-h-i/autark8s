@@ -14,7 +14,9 @@ setup() {
   s7n=nvme-EXAMPLE_NVME_512GB_S0000003
   s7a=ata-EXAMPLE_HDD_2TB_S0000001
   s7b=ata-EXAMPLE_HDD_2TB_S0000002
-  export s6646 s6648 s7n s7a s7b
+  hdd1=ata-EXAMPLE_HDD_6TB_S0000001
+  hdd2=ata-EXAMPLE_HDD_6TB_S0000002
+  export s6646 s6648 s7n s7a s7b hdd1 hdd2
 }
 
 # use <scenario> <host>: copies a scenario and a host's declaration into the test's folder.
@@ -142,9 +144,9 @@ JSON
 
 @test "the planner refuses a system drive that isn't the disk under /, saying to reinstall" {
   use host-a-built host-a
-  decl '.storage.system.drive = strenv(s6648) | .storage.volume_groups.data.on = strenv(s6646) | .storage.volume_groups.vms.on = strenv(s6648)'
+  decl '.storage.system.on = strenv(s6648) | .storage.volume_groups.data.on = strenv(s6646) | .storage.volume_groups.vms.on = strenv(s6648)'
   plan
-  refused "the disk under / is /dev/nvme1n1 ($s6646), not storage.system.drive $s6648"
+  refused "the disk under / is /dev/nvme1n1 ($s6646), not storage.system.on $s6648"
   [[ "$(errors)" == *"reinstall"* ]]
 }
 
@@ -207,13 +209,13 @@ JSON
   refused "two volume groups are named system"
 }
 
-@test "the planner refuses a root on an md array as out of scope" {
+@test "a host with one system drive still refuses a root on md" {
   use host-a-blank host-a
   sc '.drives[strenv(s6646)].partitions[2].content = {"md": "r"} |
       .drives[strenv(s6648)].partitions = [{"n": 1, "start": 2048, "size": 83886080, "content": {"md": "r"}}] |
       .arrays.r = {"name": "rescue:r", "dev": "/dev/md126", "content": {"luks": {"uuid": "a0000000-0000-4000-8000-000000006700", "content": {"pv": {"vg": "system", "lvs": [{"name": "root", "extents": 10000, "open": true, "fs": "xfs", "mount": "/"}]}}}}}'
   plan
-  refused "the root is on an md array (/dev/md126), which is out of scope"
+  refused "the root is on an md array (/dev/md126), and storage.system.on $s6646 names a drive, not an array. Changing it is a reinstall"
 }
 
 @test "the planner refuses a drive that resolves to a partition, or isn't on the host" {
@@ -1371,4 +1373,756 @@ create_vg slow" ]
   decl 'del(.storage.volume_groups.hdd)'
   plan
   refused "the array hdd carries no volume group, so nothing can use it: put a volume group on it, or remove it from storage.arrays"
+}
+
+# --- A system on a mirror
+
+# view <observed.json>: prints what the planner's Observation reads from an observation, for a diff.
+view() {
+  python3 -I "$fx/view.py" "$planner" "$1" "$BATS_TEST_TMPDIR/decl.json"
+}
+
+@test "the rendered host-c-installed is the capture in every field the planner reads" {
+  use host-c-installed host-c
+  python3 -I "$fx/render.py" "$BATS_TEST_TMPDIR/sc.json" > "$BATS_TEST_TMPDIR/obs.json"
+  view "$fx/host-c-installed.capture.json" > "$BATS_TEST_TMPDIR/capture-view.json"
+  view "$BATS_TEST_TMPDIR/obs.json" > "$BATS_TEST_TMPDIR/rendered-view.json"
+  [ "$(yq -p json -oy '.devs | length' "$BATS_TEST_TMPDIR/capture-view.json")" -eq 15 ]
+  diff "$BATS_TEST_TMPDIR/capture-view.json" "$BATS_TEST_TMPDIR/rendered-view.json"
+}
+
+# part_uuid <device>: prints the PARTUUID lsblk shows for a partition in the rendered obs.json.
+part_uuid() {
+  yq -p json -oy '.commands.lsblk.stdout' "$BATS_TEST_TMPDIR/obs.json" |
+    yq -p json -oy '.. | select(tag == "!!map") | select(.name == "'"$1"'") | .partuuid' | head -1
+}
+
+# crafted_mirror_plans: prints one action per line, each touching the protected set of the rendered host-c in obs.json.
+crafted_mirror_plans() {
+  local boot2 bios2 esp2 root2 vg
+  boot2=$(part_uuid /dev/sdb2)
+  bios2=$(part_uuid /dev/sdb4)
+  esp2=$(part_uuid /dev/sdb1)
+  root2=$(part_uuid /dev/sdb3)
+  vg=$(yq -p json -oy '.commands.vgs.stdout' "$BATS_TEST_TMPDIR/obs.json" | yq -p json -oy '.report[0].vg[] | select(.vg_name == "system") | .vg_uuid')
+  cat <<JSON
+{"action": "delete_partition", "target": "$hdd2:2", "drive": "$hdd2", "number": 2, "partuuid": "$boot2", "devs": []}
+{"action": "delete_partition", "target": "$hdd2:4", "drive": "$hdd2", "number": 4, "partuuid": "$bios2", "devs": []}
+{"action": "delete_partition", "target": "$hdd2:1", "drive": "$hdd2", "number": 1, "partuuid": "$esp2", "devs": []}
+{"action": "create_partition", "target": "vms", "drive": "$hdd2", "drive_dev": "/dev/sdb", "number": 5, "new_table": true, "devs": []}
+{"action": "wipe_drive", "target": "$hdd2", "drive": "$hdd2", "devs": []}
+{"action": "stop_array", "target": "x", "uuid": "c0c00010:00004000:80000000:00000010", "devs": []}
+{"action": "stop_array", "target": "x", "md_path": "/dev/disk/by-id/md-uuid-c0c0000f:00004000:80000000:0000000f", "devs": []}
+{"action": "erase_luks", "target": "x", "device": "/dev/md2", "devs": []}
+{"action": "format_luks", "target": "vms", "vg": "vms", "device": "/dev/disk/by-partuuid/$root2", "devs": []}
+{"action": "remove_vg", "target": "system", "vg": "system", "vg_uuid": "$vg", "pvs": [], "devs": []}
+{"action": "create_array", "target": "vms", "name": "vms", "members": ["/dev/disk/by-partuuid/$bios2"], "devs": []}
+JSON
+}
+
+@test "the invariant protects a root on md: its arrays, their members and the boot partitions on every drive under /" {
+  use host-c-installed host-c
+  python3 -I "$fx/render.py" "$BATS_TEST_TMPDIR/sc.json" > "$BATS_TEST_TMPDIR/obs.json"
+  output="{\"actions\": [$(crafted_mirror_plans | head -1)]}"
+  run invariant
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"breaks the protected set: delete_partition $hdd2:2 names $(part_uuid /dev/sdb2)"* ]]
+  n=0
+  while read -r a; do
+    n=$((n + 1))
+    output="{\"actions\": [$a]}"
+    run invariant
+    [ "$status" -eq 1 ] || { echo "the invariant passed: $a"; return 1; }
+  done < <(crafted_mirror_plans)
+  [ "$n" -eq 11 ]
+}
+
+@test "the members of the EFI partition's array carry linux_raid_member and vfat, and the host is planned" {
+  use host-c-installed host-c
+  decl 'del(.storage.volume_groups.vms)'
+  cp "$fx/host-c-installed.capture.json" "$BATS_TEST_TMPDIR/obs.json"
+  run python3 -I "$planner" "$BATS_TEST_TMPDIR/obs.json" "$BATS_TEST_TMPDIR/decl.json"
+  no_errors
+  [ "$(actions)" = "" ]
+
+  use host-c-installed host-c
+  decl 'del(.storage.volume_groups.vms)'
+  sc '.override["wipefs:sda2"] = {"rc": 0, "stdout": "linux_raid_member\nvfat\n"}'
+  plan
+  refused "wipefs finds linux_raid_member, vfat on /dev/sda2, and lsblk shows linux_raid_member"
+
+  use host-c-installed host-c
+  decl 'del(.storage.volume_groups.vms)'
+  sc '.override["wipefs:sda1"] = {"rc": 0, "stdout": "linux_raid_member\next4\n"}'
+  plan
+  refused "wipefs finds ext4, linux_raid_member on /dev/sda1, and lsblk shows linux_raid_member"
+
+  use host-c-installed host-c
+  decl 'del(.storage.volume_groups.vms)'
+  sc '.arrays["0"].content.mount = null'
+  plan
+  refused "wipefs finds linux_raid_member, vfat on /dev/sda1, and lsblk shows linux_raid_member"
+}
+
+@test "a mirrored host with nothing declared beside its system plans nothing, whatever the kernel calls its drives" {
+  use host-c-installed host-c
+  decl 'del(.storage.volume_groups.vms)'
+  plan
+  no_errors
+  [ "$(actions)" = "" ]
+
+  sc '.drives[strenv(hdd1)].dev = "/dev/sdb" | .drives[strenv(hdd2)].dev = "/dev/sda"'
+  plan
+  no_errors
+  [ "$(actions)" = "" ]
+}
+
+@test "the plan of a mirrored host protects its arrays, their members and both drives' boot partitions" {
+  use host-c-installed host-c
+  decl 'del(.storage.volume_groups.vms)'
+  plan
+  no_errors
+  [ "$(yq -p json '.protected | join(" ")' <<<"$output")" = "/dev/mapper/luks-c0c0000c-0000-4000-8000-00000000000c /dev/mapper/system-root /dev/md0 /dev/md1 /dev/md2 /dev/sda1 /dev/sda2 /dev/sda3 /dev/sda4 /dev/sdb1 /dev/sdb2 /dev/sdb3 /dev/sdb4" ]
+}
+
+@test "the invariant and the planner's own guard reject each plan that touches a mirrored host's protected set" {
+  use host-c-installed host-c
+  decl 'del(.storage.volume_groups.vms)'
+  python3 -I "$fx/render.py" "$BATS_TEST_TMPDIR/sc.json" > "$BATS_TEST_TMPDIR/obs.json"
+  n=0
+  while read -r a; do
+    n=$((n + 1))
+    printf '%s' "{\"actions\": [$a]}" > "$BATS_TEST_TMPDIR/crafted.json"
+    run python3 -I "$planner" --guard "$BATS_TEST_TMPDIR/obs.json" "$BATS_TEST_TMPDIR/decl.json" "$BATS_TEST_TMPDIR/crafted.json"
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [ "$(yq -p json '.errors | length' <<<"$output")" -gt 0 ] || { echo "the guard passed: $a"; return 1; }
+    [[ "$(yq -p json '.errors | join("\n")' <<<"$output")" == *protected* || "$(yq -p json '.errors | join("\n")' <<<"$output")" == *"re-create"* ]] ||
+      { echo "the guard refused for another reason: $output"; return 1; }
+  done < <(crafted_mirror_plans)
+  [ "$n" -eq 11 ]
+}
+
+@test "a mirrored root refuses each shape installimage doesn't build, saying to reinstall" {
+  use host-c-installed host-c
+  decl 'del(.storage.volume_groups.vms)'
+  sc '.arrays["2"].level = "raid0"'
+  plan
+  refused "the root's array /dev/md2 is raid0, not RAID1. Changing it is a reinstall"
+
+  use host-c-installed host-c
+  decl 'del(.storage.volume_groups.vms) | .hardware_drives += ["ata-X_1"]'
+  sc '.drives["ata-X_1"] = {"dev": "/dev/sdc", "size": 6001175126016, "partitions": [{"n": 1, "start": 2048, "size": 83886080, "content": {"md": "2"}}]}'
+  plan
+  refused "the root's array /dev/md2 has the member /dev/sdc1 on ata-X_1, which isn't a drive of the array system. Changing it is a reinstall"
+
+  use host-c-installed host-c
+  decl 'del(.storage.volume_groups.vms)'
+  sc '.drives[strenv(hdd2)].partitions[2].content = null'
+  plan
+  refused "the root's array /dev/md2 has no member on $hdd2, a drive of the array system, and isn't degraded. Changing it is a reinstall"
+
+  use host-c-installed host-c
+  decl 'del(.storage.volume_groups.vms) | .hardware_drives += ["ata-X_1"]'
+  sc '.drives["ata-X_1"] = {"dev": "/dev/sdc", "size": 2000398934016, "content": {"pv": {"vg": "system", "vg_uuid": "cccc01-0000-0000-0000-0000-0000-cccc01",
+      "lvs": [{"name": "root", "extents": 100, "open": true, "fs": "xfs", "mount": "/"}]}}}'
+  plan
+  refused "the disks under / are /dev/sda, /dev/sdb, /dev/sdc, not the drives of the array system ($hdd1, $hdd2). Changing it is a reinstall"
+
+  use host-c-installed host-c
+  decl 'del(.storage.volume_groups.vms)'
+  sc 'del(.arrays["1"]) | .drives[strenv(hdd1)].partitions[1].content = {"fs": "ext4", "mount": "/boot", "uuid": "c0c0000b-0000-4000-8000-00000000000b"} |
+      .drives[strenv(hdd2)].partitions[1].content = null'
+  plan
+  refused "/boot (/dev/sda2) isn't a RAID1 array of one partition on each drive of the array system. Changing it is a reinstall"
+
+  use host-c-installed host-c
+  decl 'del(.storage.volume_groups.vms)'
+  sc '.drives[strenv(hdd2)].table = "dos"'
+  plan
+  refused "/dev/sdb ($hdd2) has a dos partition table, not GPT. Changing it is a reinstall"
+
+  use host-c-installed host-c
+  decl 'del(.storage.volume_groups.vms) | .storage.system.root_gib = 50'
+  plan
+  refused "the root's partition (/dev/sdb3) is 40.00 GiB, not root_gib 50. Changing it is a reinstall"
+
+  use host-c-installed host-c
+  decl 'del(.storage.volume_groups.vms) | .storage.system.boot_gib = 2'
+  plan
+  refused "/boot (/dev/sda2) is 1.00 GiB, not boot_gib 2. Changing it is a reinstall"
+}
+
+@test "a root that isn't on md is refused when storage.system.on names an array" {
+  use host-a-blank host-a
+  decl '.storage.arrays = {"sys": {"raid": 1, "drives": [strenv(s6646), strenv(s6648)]}} | .storage.system.on = "sys" | del(.storage.volume_groups)'
+  plan
+  refused "the root isn't on an md array, and storage.system.on sys names an array. Changing it is a reinstall"
+}
+
+# --- Volume groups on the system array
+
+# mirror_parts: prints each create_partition as "<drive> <number> <start> <end> <typecode> <name> <new_table>".
+mirror_parts() {
+  yq -p json '.actions[] | select(.action == "create_partition") | [.drive, .number, .start, .end, .typecode, .name, .new_table] | join(" ")' <<<"$output"
+}
+
+@test "a mirrored host fresh from the install gets vms as a partition on each drive, an array, LUKS and a volume group" {
+  use host-c-installed host-c
+  plan
+  no_errors
+  [ "$(actions)" = "create_partition vms
+create_partition vms
+create_array vms
+format_luks vms
+open_luks vms
+create_vg vms" ]
+  [ "$(mirror_parts)" = "$hdd1 5 86511616 128454655 fd00 vms false
+$hdd2 5 86511616 128454655 fd00 vms false" ]
+  members=$(yq -p json '.actions[] | select(.action == "create_array") | .members | join(" ")' <<<"$output")
+  [ "$members" = "$(yq -p json '[.actions[] | select(.action == "create_partition") | "/dev/disk/by-partuuid/" + .partuuid] | join(" ")' <<<"$output")" ]
+  uuid=$(yq -p json '.actions[] | select(.action == "create_array") | .uuid' <<<"$output")
+  [ "$(yq -p json '.actions[] | select(.action == "format_luks") | .device' <<<"$output")" = "/dev/disk/by-id/md-uuid-$uuid" ]
+
+  cp "$fx/host-c-installed.capture.json" "$BATS_TEST_TMPDIR/obs.json"
+  run python3 -I "$planner" "$BATS_TEST_TMPDIR/obs.json" "$BATS_TEST_TMPDIR/decl.json"
+  no_errors
+  invariant
+  [ "$(actions | tr '\n' ' ')" = "create_partition vms create_partition vms create_array vms format_luks vms open_luks vms create_vg vms " ]
+}
+
+@test "size_gib: 20 makes two partitions of 20 GiB; without it, the rest of the smaller drive" {
+  use host-c-installed host-c
+  sc '.drives[strenv(hdd2)].size -= 104857600'
+  plan
+  no_errors
+  [ "$(mirror_parts | cut -d' ' -f2-4)" = "5 86511616 128454655
+5 86511616 128454655" ]
+  [ $(( (128454655 - 86511616 + 1) * 512 )) -eq $((20 << 30)) ]
+
+  decl 'del(.storage.volume_groups.vms.size_gib)'
+  plan
+  no_errors
+  last=$(( (6001175126016 - 104857600) / 512 - 34 ))
+  [ "$(mirror_parts | cut -d' ' -f2-4)" = "5 86511616 $last
+5 86511616 $last" ]
+}
+
+@test "a built mirrored host plans nothing" {
+  use host-c-built host-c
+  plan
+  no_errors
+  [ "$(actions)" = "" ]
+
+  sc '.drives[strenv(hdd1)].dev = "/dev/sdb" | .drives[strenv(hdd2)].dev = "/dev/sda"'
+  plan
+  no_errors
+  [ "$(actions)" = "" ]
+}
+
+@test "a reinstalled mirrored host keeps a vms mirror it finds" {
+  use host-c-built host-c
+  sc '.arrays.vms.name = "localhost:vms" | .arrays.vms.dev = "/dev/md126" | .arrays.vms.examine_name = false | .arrays.vms.content.luks.open = false'
+  python3 -I "$fx/render.py" "$BATS_TEST_TMPDIR/sc.json" > "$BATS_TEST_TMPDIR/obs.json"
+  [[ "$(yq -p json -oy '.commands["mdadm-examine"].stdout' "$BATS_TEST_TMPDIR/obs.json")" != *name=*vms* ]]
+  filter prepare
+  [ "$(yq -p json '.[] | [.vg, .device, .label, .open] | join(" ")' <<<"$output")" = "vms /dev/md126 vms false" ]
+
+  sc '.arrays.vms.content.luks.open = true'
+  plan
+  no_errors
+  [ "$(actions)" = "" ]
+}
+
+@test "a partition named vms on one drive only is replaced on both" {
+  use host-c-installed host-c
+  sc '.drives[strenv(hdd1)].partitions += [{"n": 5, "start": 86511616, "size": 2097152, "type": "A19D880F-05FC-4D3B-A006-743F0F84911E",
+      "name": "vms"}]'
+  plan
+  no_errors
+  [ "$(actions)" = "delete_partition $hdd1:5
+create_partition vms
+create_partition vms
+create_array vms
+format_luks vms
+open_luks vms
+create_vg vms" ]
+  [[ "$(notes)" == *"vms: the partitions named vms ($hdd1 partition 5: nothing) aren't one mirror on every drive of the array system, and nothing is on them; they are deleted and made again"* ]]
+}
+
+@test "volume groups on the system array follow the rules of a system drive's slices" {
+  use host-c-installed host-c
+  decl '.storage.volume_groups.bulk = {"on": "system", "encrypted": true} | del(.storage.volume_groups.vms.size_gib)'
+  plan
+  refused "the system array carries the volume groups bulk and vms without a size_gib: at most one can take the rest of its drives"
+
+  use host-c-installed host-c
+  decl '.storage.volume_groups.vms.on = strenv(hdd2)'
+  plan
+  refused "the volume group vms is on $hdd2, a drive of the system array system: put it on the array"
+
+  use host-c-installed host-c
+  decl '.storage.volume_groups.bulk = {"on": "system", "size_gib": 10, "encrypted": true}'
+  plan
+  no_errors
+  [ "$(mirror_parts | cut -d' ' -f1-4)" = "$hdd1 5 86511616 107483135
+$hdd2 5 86511616 107483135
+$hdd1 6 107483136 149426175
+$hdd2 6 107483136 149426175" ]
+}
+
+@test "a volume group taken off the system array is removed from both drives" {
+  use host-c-built host-c
+  decl 'del(.storage.volume_groups.vms)'
+  plan
+  no_errors
+  [ "$(actions)" = "retire_pool vms
+remove_vg vms
+close_luks luks-c0c0000e-0000-4000-8000-00000000000e
+erase_luks /dev/md127
+stop_array /dev/md127
+delete_partition $hdd1:5
+delete_partition $hdd2:5" ]
+  [ "$(yq -p json '.actions[] | select(.action == "stop_array") | .member_paths | join(" ")' <<<"$output")" = \
+    "/dev/disk/by-partuuid/c0c00005-0000-4000-8000-000000000005 /dev/disk/by-partuuid/c0c0000a-0000-4000-8000-00000000000a" ]
+}
+
+@test "removing it refuses while a VM uses one of its volumes" {
+  use host-c-built host-c
+  sc '.arrays.vms.content.luks.content.pv.lvs = [{"name": "vm1-disk", "extents": 100, "open": true}] |
+      .domains = {"vm1": [{"pool": "vms", "volume": "vm1-disk"}]}'
+  decl 'del(.storage.volume_groups.vms)'
+  plan
+  refused "the volume group vms would be removed, and these logical volumes are open: /dev/vms/vm1-disk (VMs vm1)"
+}
+
+@test "a size_gib change on the system array is refused, naming the volume group and the way round it" {
+  way="Take vms out of the host file and run, then put it back with the new size and run again; its volumes are lost"
+  use host-c-built host-c
+  decl '.storage.volume_groups.vms.size_gib = 30'
+  plan
+  refused "vms: a volume group on the system array can't change size: its partitions are 20.00 GiB, and the host file asks for 30.00 GiB. $way"
+
+  use host-c-built host-c
+  decl '.storage.volume_groups.vms.size_gib = 10'
+  plan
+  refused "vms: a volume group on the system array can't change size: its partitions are 20.00 GiB, and the host file asks for 10.00 GiB. $way"
+
+  use host-c-built host-c
+  decl 'del(.storage.volume_groups.vms.size_gib)'
+  plan
+  refused "vms: a volume group on the system array can't change size: its partitions are 20.00 GiB, and the host file asks for the rest of the drives (5547.78 GiB). $way"
+
+  use host-c-built host-c
+  sc '.drives[].partitions[4].size = 11634533519'
+  plan
+  refused "vms: a volume group on the system array can't change size: its partitions are 5547.78 GiB, and the host file asks for 20.00 GiB. $way"
+
+  decl 'del(.storage.volume_groups.vms.size_gib)'
+  plan
+  no_errors
+  [ "$(actions)" = "" ]
+}
+
+# --- A system array that isn't whole
+
+# unwhole <state>: leaves the second drive of the host-c scenario out of every array, in one of four ways: degraded (its
+# members still listed, failed), recovering (rebuilding into them), member-missing (removed, their superblocks left),
+# drive-missing (the drive gone from the host).
+unwhole() {
+  local each='.arrays["0"].X = ["/dev/sdb1"] | .arrays["1"].X = ["/dev/sdb2"] | .arrays["2"].X = ["/dev/sdb3"] | with(.arrays.vms | select(. != null); .X = ["/dev/sdb5"])'
+  case $1 in
+    degraded) sc '.arrays[].degraded = 1' ;;
+    recovering) sc ".arrays[].degraded = 1 | ${each//X/rebuilding}" ;;
+    member-missing) sc ".arrays[].degraded = 1 | ${each//X/removed}" ;;
+    drive-missing)
+      sc 'del(.drives[strenv(hdd2)]) | .arrays[].degraded = 1 |
+        .override["resolve:" + strenv(hdd2)] = {"rc": 1, "stdout": ""} | .override["sfdisk:" + strenv(hdd2)] = {"rc": 1, "stdout": ""} |
+        .override["md-member:" + strenv(hdd2)] = {"rc": 1, "stdout": ""}' ;;
+    # Not one of $states: the drive is on the host with nothing on it.
+    drive-blank) sc '.drives[strenv(hdd2)] = {"dev": "/dev/sdb", "size": 6001175126016} | .arrays[].degraded = 1' ;;
+  esac
+}
+
+states="degraded recovering member-missing drive-missing"
+
+# held: the plan holds the system array with its note.
+held() {
+  [[ "$(notes)" == *"the system array system isn't whole: "*"rescue:2 (/dev/md2) is degraded, recovering or misses a member (has /dev/sda3"*"docs/procedures/replace-a-mirrored-drive.md"* ]] ||
+    { echo "no hold's note: $output"; return 1; }
+}
+
+@test "nothing asked on the system drives: a note, no refusal, and the other drives are planned" {
+  for state in $states; do
+    use host-c-built host-c
+    unwhole "$state"
+    sc '.drives["ata-X_1"] = {"dev": "/dev/sdc", "size": 2000398934016}'
+    decl '.hardware_drives += ["ata-X_1"] | .storage.volume_groups.data = {"on": "ata-X_1", "encrypted": true}'
+    plan
+    no_errors || { echo "in state $state"; return 1; }
+    held
+    [ "$(actions)" = "format_luks data
+open_luks data
+create_vg data" ] || { echo "in state $state: $(actions)"; return 1; }
+  done
+}
+
+@test "a volume group added or removed on the system drives is refused" {
+  for state in $states; do
+    use host-c-built host-c
+    unwhole "$state"
+    decl '.storage.volume_groups.bulk = {"on": "system", "size_gib": 10, "encrypted": true}'
+    plan
+    refused "the system array system isn't whole, so its drives don't change this run, and the plan would change them (create_partition bulk"
+    refused "docs/procedures/replace-a-mirrored-drive.md"
+
+    use host-c-built host-c
+    unwhole "$state"
+    decl 'del(.storage.volume_groups.vms)'
+    plan
+    refused "the system array system isn't whole, so its drives don't change this run, and the plan would change them (remove_vg vms"
+  done
+}
+
+@test "a second run in that state plans nothing" {
+  for state in $states; do
+    use host-c-built host-c
+    unwhole "$state"
+    plan
+    no_errors || { echo "in state $state"; return 1; }
+    held
+    [ "$(actions)" = "" ] || { echo "in state $state: $(actions)"; return 1; }
+  done
+}
+
+@test "a drive missing from the host that isn't in the system array refuses the plan" {
+  for state in $states; do
+    use host-c-built host-c
+    unwhole "$state"
+    sc '.override["resolve:ata-X_1"] = {"rc": 1, "stdout": ""} | .override["sfdisk:ata-X_1"] = {"rc": 1, "stdout": ""} |
+        .override["md-member:ata-X_1"] = {"rc": 1, "stdout": ""}'
+    decl '.hardware_drives += ["ata-X_1"]'
+    plan
+    refused "the drive ata-X_1 isn't on the host"
+  done
+}
+
+@test "a root's array with no member on any declared drive is refused" {
+  for state in $states; do
+    use host-c-built host-c
+    unwhole "$state"
+    sc '.drives["ata-X_1"] = {"dev": "/dev/sdc", "size": 6001175126016} | .drives["ata-Y_2"] = {"dev": "/dev/sdd", "size": 6001175126016}'
+    decl '.storage.arrays.system.drives = ["ata-X_1", "ata-Y_2"] | .hardware_drives = ["ata-X_1", "ata-Y_2"]'
+    plan
+    if [ "$state" = member-missing ]; then
+      # The removed members' superblocks are off the declared drives, so mdadm's two listings disagree: refused first.
+      refused "mdadm --detail of /dev/md2 names /dev/sda3, and mdadm --examine --scan names /dev/sda3, /dev/sdb3"
+      continue
+    fi
+    refused "the root's array /dev/md2 has no member on a drive of the array system (ata-X_1, ata-Y_2): the running root isn't the system the host file describes. Changing it is a reinstall"
+  done
+}
+
+@test "a degraded data array whose removed member keeps its superblock is still refused, as before" {
+  use host-b-built host-b
+  sc '.arrays.hdd.degraded = 1 | .arrays.hdd.removed = ["/dev/sdb"]'
+  plan
+  refused "mdadm --detail of /dev/md127 names /dev/sda, and mdadm --examine --scan names /dev/sda, /dev/sdb"
+}
+
+# --- The boot wiring of a mirrored host
+
+# wired <fields>: prints the wiring result's fields, joined by spaces, nulls as "null".
+wired() { yq -p json "[$1] | map(tostring) | join(\" \")" <<<"$output"; }
+
+@test "a mirrored host keeps md in the initramfs and names the root's array" {
+  use host-c-built host-c
+  filter wiring
+  [ "$status" -eq 0 ]
+  [ "$(yq -p json '.errors | length' <<<"$output")" = 0 ]
+  [ "$(wired '.root_md_uuid, .omit_mdraid, .arrays')" = "c0c00011:00004000:80000000:00000011 false true" ]
+}
+
+@test "a host with one system drive and a data array still omits md" {
+  use host-b-built host-b
+  filter wiring
+  [ "$(yq -p json '.errors | length' <<<"$output")" = 0 ]
+  [ "$(wired '.root_md_uuid, .omit_mdraid, .arrays')" = "null true true" ]
+
+  use host-a-built host-a
+  filter wiring
+  [ "$(wired '.root_md_uuid, .omit_mdraid, .arrays')" = "null false false" ]
+}
+
+@test "mdadm.conf names every array, the system's included" {
+  use host-c-built host-c
+  filter wiring
+  [ "$(yq -p json '.mdadm | join("\n")' <<<"$output")" = "ARRAY /dev/md/vms metadata=1.2 UUID=c0c00012:00004000:80000000:00000012 name=host-c:vms" ]
+  [ "$(yq -p json '.units | join("\n")' <<<"$output")" = 'systemd-cryptsetup@luks\x2dc0c0000e\x2d0000\x2d4000\x2d8000\x2d00000000000e.service' ]
+  # installimage's lines name the system's arrays outside the role's block, and the wiring checks the root's is there.
+  [ "$(yq '.[] | select(.name == "Refuse an mdadm.conf that doesn'"'"'t name the root'"'"'s array") | .["ansible.builtin.assert"].that' \
+    "$repo/ansible/roles/storage/tasks/wiring.yml")" = "storage_mdadm_conf_text.content | b64decode is search('UUID=' ~ storage_wiring_result.root_md_uuid)" ]
+}
+
+@test "the root's LUKS device is the array, not a partition" {
+  use host-c-built host-c
+  filter wiring
+  [ "$(wired '.root_luks_device, .root_luks_uuid')" = "/dev/md2 c0c0000c-0000-4000-8000-00000000000c" ]
+}
+
+@test "a degraded mirrored host is wired as a whole one" {
+  use host-c-built host-c
+  filter wiring
+  whole=$output
+  for state in $states; do
+    use host-c-built host-c
+    unwhole "$state"
+    filter wiring
+    [ "$output" = "$whole" ] || { echo "in state $state: $output"; return 1; }
+  done
+}
+
+@test "wiring.yml's tasks for the dracut drop-in, the initramfs rebuild and the kernel arguments read those two fields" {
+  w=$repo/ansible/roles/storage/tasks/wiring.yml
+  when() { yq '.[] | select(.name == "'"$1"'") | .when' "$w"; }
+  [ "$(when 'Leave md out of the initramfs, so the arrays assemble after root and open by keyfile')" = "storage_wiring_result.omit_mdraid" ]
+  [ "$(when 'Remove the initramfs setting where md stays in it')" = "not storage_wiring_result.omit_mdraid" ]
+  [ "$(when 'Read whether the initramfs holds md')" = "storage_wiring_result.omit_mdraid or storage_wiring_result.root_md_uuid is truthy" ]
+  rebuild=$(when 'Rebuild the initramfs when what it holds of md is not what is wanted')
+  [[ $rebuild == *"storage_wiring_result.omit_mdraid and 'mdraid' in storage_initramfs.stdout_lines"* ]]
+  [[ $rebuild == *"storage_wiring_result.root_md_uuid is truthy and ('mdraid' not in storage_initramfs.stdout_lines or storage_mdadm_conf is changed)"* ]]
+  [ "$(yq '.[] | select(.name == "Make the initramfs assemble only the root'"'"'s array") | .["ansible.builtin.command"]' "$w")" = \
+    "grubby --update-kernel=ALL --args=rd.md.uuid={{ storage_wiring_result.root_md_uuid }}" ]
+  [[ "$(when 'Make the initramfs assemble only the root'"'"'s array')" == *"reject('search', 'rd.md.uuid=' ~ storage_wiring_result.root_md_uuid)"* ]]
+}
+
+@test "a host with a degraded data array is wired as a whole one" {
+  use host-b-built host-b
+  filter wiring
+  whole=$output
+  sc '.arrays.hdd.degraded = 1'
+  filter wiring
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$output" = "$whole" ]
+}
+
+# --- Review round 1
+
+@test "a degraded array of partitions on a host with one system drive is still refused when mdadm's listings disagree" {
+  use host-a-built host-a
+  sc '.drives[strenv(s6648)] = {"dev": "/dev/nvme0n1", "size": 1024209543168, "partitions": [
+      {"n": 1, "start": 2048, "size": 2097152, "content": {"md": "old"}}, {"n": 2, "start": 2099200, "size": 2097152, "content": {"md": "old"}}]} |
+      .arrays.old = {"name": "rescue:old", "dev": "/dev/md127", "degraded": 1, "removed": ["/dev/nvme0n1p2"]}'
+  decl 'del(.storage.volume_groups.data)'
+  plan
+  refused "mdadm --detail of /dev/md127 names /dev/nvme0n1p1, and mdadm --examine --scan names /dev/nvme0n1p1, /dev/nvme0n1p2"
+}
+
+@test "on a mirrored host, the same disagreement on an array with a member off the system drives is refused" {
+  use host-c-built host-c
+  sc '.drives[strenv(hdd1)].partitions += [{"n": 6, "start": 128454656, "size": 2097152, "content": {"md": "old"}}] |
+      .drives["ata-X_1"] = {"dev": "/dev/sdc", "size": 2000398934016, "partitions": [
+      {"n": 1, "start": 2048, "size": 2097152, "content": {"md": "old"}}]} |
+      .arrays.old = {"name": "rescue:old", "dev": "/dev/md126", "degraded": 1, "removed": ["/dev/sdc1"]}'
+  decl '.hardware_drives += ["ata-X_1"]'
+  plan
+  refused "mdadm --detail of /dev/md126 names /dev/sda6, and mdadm --examine --scan names /dev/sda6, /dev/sdc1"
+}
+
+@test "while the system array isn't whole, a stray partition on a system drive is refused, naming what would change" {
+  for state in $states; do
+    use host-c-built host-c
+    unwhole "$state"
+    sc '.drives[strenv(hdd1)].partitions += [{"n": 6, "start": 128454656, "size": 2097152}]'
+    plan
+    refused "the system array system isn't whole, so its drives don't change this run, and the plan would change them (delete_partition $hdd1:6): make it whole first with docs/procedures/replace-a-mirrored-drive.md"
+  done
+}
+
+@test "a size_gib or encrypted change on the system drives is refused while an array there isn't whole" {
+  for state in $states; do
+    use host-c-built host-c
+    unwhole "$state"
+    decl '.storage.volume_groups.vms.size_gib = 30'
+    plan
+    refused "the system array system isn't whole, so its drives don't change this run, and the plan would change them (vms from 20.00 GiB to 30.00 GiB)"
+    refused "docs/procedures/replace-a-mirrored-drive.md"
+
+    # With a drive gone, the rest of the drives isn't known, so only a size_gib is compared.
+    if [ "$state" != drive-missing ]; then
+      use host-c-built host-c
+      unwhole "$state"
+      decl 'del(.storage.volume_groups.vms.size_gib)'
+      plan
+      refused "the plan would change them (vms from 20.00 GiB to the rest of the drives"
+    fi
+
+    use host-c-built host-c
+    unwhole "$state"
+    decl '.storage.volume_groups.vms.encrypted = false'
+    plan
+    refused "the system array system isn't whole, so its drives don't change this run, and the plan would change them (vms unencrypted)"
+  done
+}
+
+# --- Review round 2
+
+@test "a volume group that takes the rest is held, not refused, when the smaller system drive is the one missing" {
+  use host-c-built host-c
+  rest=$(( (6001175126016 - 104857600) / 512 - 34 - 86511616 + 1 ))
+  export rest
+  sc '.drives[strenv(hdd2)].size -= 104857600 | (.drives[].partitions[] | select(.n == 5) | .size) = env(rest)'
+  decl 'del(.storage.volume_groups.vms.size_gib)'
+  plan
+  no_errors
+  [ "$(actions)" = "" ] || { echo "whole: $(actions)"; return 1; }
+
+  for state in $states; do
+    for run in first second; do
+      use host-c-built host-c
+      sc '.drives[strenv(hdd2)].size -= 104857600 | (.drives[].partitions[] | select(.n == 5) | .size) = env(rest)'
+      decl 'del(.storage.volume_groups.vms.size_gib)'
+      unwhole "$state"
+      plan
+      no_errors || { echo "in state $state, $run run"; return 1; }
+      held
+      [ "$(actions)" = "" ] || { echo "in state $state, $run run: $(actions)"; return 1; }
+    done
+
+    decl '.storage.volume_groups.vms.size_gib = 30'
+    plan
+    refused "the system array system isn't whole, so its drives don't change this run, and the plan would change them (vms from 5547.68 GiB to 30.00 GiB)"
+  done
+}
+
+@test "a volume group declared encrypted is refused while held when its array is plain or carries another label" {
+  for state in $states; do
+    for content in '.arrays.vms.content = .arrays.vms.content.luks.content' '.arrays.vms.content.luks.label = "other"'; do
+      use host-c-built host-c
+      sc "$content"
+      unwhole "$state"
+      plan
+      refused "the system array system isn't whole, so its drives don't change this run, and the plan would change them (vms encrypted)"
+      refused "docs/procedures/replace-a-mirrored-drive.md"
+    done
+  done
+}
+
+# --- The final review
+
+@test "a system drive that is present and blank is held while the root's array runs on the other" {
+  use host-c-built host-c
+  filter wiring
+  whole=$output
+
+  use host-c-built host-c
+  unwhole drive-blank
+  plan
+  no_errors
+  held
+  [[ "$(notes)" == *"the system array system isn't whole: /dev/sdb ($hdd2) is blank, with no partition table; "* ]] ||
+    { echo "the note doesn't name the blank drive: $(notes)"; return 1; }
+  [ "$(actions)" = "" ]
+
+  # A second run, in the same state.
+  plan
+  no_errors
+  held
+  [ "$(actions)" = "" ]
+
+  filter wiring
+  [ "$output" = "$whole" ] || { echo "$output"; return 1; }
+
+  use host-c-built host-c
+  unwhole drive-blank
+  decl '.storage.volume_groups.bulk = {"on": "system", "size_gib": 10, "encrypted": true}'
+  plan
+  refused "the system array system isn't whole, so its drives don't change this run, and the plan would change them (create_partition bulk"
+  refused "docs/procedures/replace-a-mirrored-drive.md"
+}
+
+@test "a blank system drive under a whole root's array is still refused" {
+  use host-c-built host-c
+  sc '.drives["ata-X_1"] = {"dev": "/dev/sdc", "size": 6001175126016}'
+  decl '.hardware_drives += ["ata-X_1"] | .storage.arrays.system.drives += ["ata-X_1"]'
+  plan
+  refused "the root's array /dev/md2 has no member on ata-X_1, a drive of the array system, and isn't degraded. Changing it is a reinstall"
+}
+
+@test "a system drive with a table that isn't GPT is still refused while the root's array runs on the other" {
+  use host-c-built host-c
+  unwhole drive-blank
+  sc '.drives[strenv(hdd2)].table = "dos"'
+  plan
+  refused "/dev/sdb ($hdd2) has a dos partition table, not GPT. Changing it is a reinstall"
+}
+
+# surviving_half: vms isn't assembled, its superblock is on the first drive's partition 5, and the second drive's
+# partition 5 is there and blank.
+surviving_half() { sc 'del(.arrays.vms.dev) | .drives[strenv(hdd2)].partitions[4].content = null'; }
+
+# half_refused: the plan refuses vms's partitions, naming what each drive holds, and the way round it.
+half_refused() {
+  refused "vms: the partitions named vms aren't one mirror on every drive of the array system, and they hold something: $1. Nothing on them is deleted: check them by hand, or take vms out of the host file to have them removed"
+}
+
+@test "the surviving half of a volume group's mirror is refused, not deleted" {
+  use host-c-built host-c
+  surviving_half
+  plan
+  half_refused "$hdd1 partition 5: the md superblock of host-c:vms; $hdd2 partition 5: nothing"
+
+  use host-c-built host-c
+  surviving_half
+  sc 'del(.drives[strenv(hdd2)].partitions[4])'
+  plan
+  half_refused "$hdd1 partition 5: the md superblock of host-c:vms; $hdd2: no partition named vms"
+}
+
+@test "the surviving half of a volume group's mirror is refused when it is a LUKS header labelled vms, with no superblock" {
+  use host-c-built host-c
+  sc 'del(.arrays.vms) | .drives[strenv(hdd2)].partitions[4].content = null |
+      .drives[strenv(hdd1)].partitions[4].content = {"luks": {"uuid": "c0000000-0000-4000-8000-0000000750a6", "label": "vms", "open": false}}'
+  plan
+  half_refused "$hdd1 partition 5: a LUKS header labelled vms; $hdd2 partition 5: nothing"
+}
+
+@test "a partition named vms with another type code and something on it is refused, not made again" {
+  use host-c-installed host-c
+  sc '.drives[strenv(hdd1)].partitions += [{"n": 5, "start": 86511616, "size": 2097152, "type": "E6D6D379-F507-44C2-A23C-238F2A3DF928",
+      "name": "vms", "content": {"fs": "ext4"}}]'
+  plan
+  half_refused "$hdd1 partition 5: ext4; $hdd2: no partition named vms"
+}
+
+@test "a held system array doesn't change that refusal" {
+  for state in $states drive-blank; do
+    use host-c-built host-c
+    surviving_half
+    unwhole "$state"
+    plan
+    case $state in
+      drive-missing | drive-blank) half_refused "$hdd1 partition 5: the md superblock of host-c:vms" ;;
+      *) half_refused "$hdd1 partition 5: the md superblock of host-c:vms; $hdd2 partition 5: nothing" ;;
+    esac
+  done
+}
+
+@test "taking the volume group out of the host file still removes its surviving half" {
+  use host-c-built host-c
+  surviving_half
+  decl 'del(.storage.volume_groups.vms)'
+  plan
+  no_errors
+  [ "$(actions)" = "stop_array host-c:vms
+delete_partition $hdd1:5
+delete_partition $hdd2:5" ] || { echo "$(actions)"; return 1; }
+}
+
+@test "a volume group on the system array with the name of a declared array is refused" {
+  use host-c-installed host-c
+  sc '.drives["ata-X_1"] = {"dev": "/dev/sdc", "size": 2000398934016} | .drives["ata-Y_2"] = {"dev": "/dev/sdd", "size": 2000398934016}'
+  decl '.hardware_drives += ["ata-X_1", "ata-Y_2"] | .storage.arrays.vms = {"raid": 1, "drives": ["ata-X_1", "ata-Y_2"]} |
+        .storage.volume_groups.data = {"on": "vms", "encrypted": true}'
+  plan
+  refused "the volume group vms on the system array has the name of the array vms: its mirror is /dev/md/vms too"
 }

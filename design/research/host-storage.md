@@ -24,3 +24,58 @@ What mdadm, cryptsetup, dracut and systemd do on a host's drives and boot, for t
 - **One typed passphrase opens every volume that shares it:** systemd-cryptsetup caches it in the kernel keyring for 2.5 minutes (`password-cache=`, default `yes`), and the next volume opened with it without asking. V: https://www.freedesktop.org/software/systemd/man/257/crypttab.html (`password-cache=`); the reuse across volumes as built (the boot journal).
 - **systemd names each `crypttab` volume's unit `systemd-cryptsetup@<name>.service`, with each `-` of the name escaped as `\x2d`:** `luks-324736c9-…` becomes `systemd-cryptsetup@luks\x2d324736c9\x2d….service`. An `After=` must use the escaped form, with one backslash: `systemd-escape --template=systemd-cryptsetup@.service <name>` prints it. A name with two backslashes is a unit systemd reports as `not-found`, and the ordering silently does nothing. V (as built: `systemctl list-units --all 'systemd-cryptsetup@*'`).
 - **`nofail` in `crypttab` drops the volume's ordering before `cryptsetup.target`,** so services that need it order themselves after its unit. V: https://www.freedesktop.org/software/systemd/man/257/crypttab.html (`nofail`)
+
+## A root on md
+
+Checked 2026-12-02, on a BIOS host with two HDDs (AlmaLinux 10.2: mdadm 4.4, cryptsetup 2.8.1, dracut 107, systemd 257, grub2-pc 2.12), right after `ansible/playbooks/install.yml` installed it with `SWRAID 1` and `SWRAIDLEVEL 1`. "As built" means read on that host.
+
+### What installimage makes
+
+- **One array per `PART` line, three in all, on a BIOS host too:** `md0` for `/boot/efi` (vfat), `md1` for `/boot` (ext4) and `md2` for the root's LUKS volume, each a RAID1 of the same partition on both drives. V (as built: `lsblk`, `/proc/mdstat`).
+- **The EFI partition's array has metadata 1.0, the others 1.2.** Metadata 1.0 puts the superblock at the end, so each member also reads as a plain vfat file system from its start. V (as built: `mdadm --detail --scan`); V (code): the rescue system's `/root/.oldroot/nfs/install/functions.sh`, "make ESP always RAID1 and use metadata 1.0 (end of partition)".
+  - **So `wipefs` finds two signatures on each member of `md0`,** `linux_raid_member` and `vfat`, where `lsblk` shows one. The storage planner accepts exactly that pair on a member of the `/boot/efi` array, and refuses any other disagreement between the two tools. V (as built: `wipefs` and `lsblk` on the members).
+- **Each drive has four partitions:** 1 the EFI partition (256 MiB), 2 `/boot` (1 GiB), 3 the root (40 GiB), 4 a BIOS boot partition (1 MiB). The rest of each drive is free. V (as built).
+- **The arrays are named after the rescue system:** `rescue:0`, `rescue:1`, `rescue:2` in their superblocks, since they were made while the hostname was `rescue`. V (as built: `mdadm --examine`).
+- **`/etc/mdadm.conf` exists after the install** and names the three arrays by UUID, as `/dev/md/0` to `/dev/md/2`. So `mdmonitor` is enabled and running from the first boot. V (as built).
+- **Every array has an internal write-intent bitmap,** and the first boot runs a check of each in turn. V (as built: `/proc/mdstat`).
+- **The root is one LUKS volume, on `md2`,** and `/etc/crypttab` has one line. `post-install.sh`'s rule of exactly one LUKS volume holds. V (as built).
+- **`/etc/fstab` mounts `/boot` and `/boot/efi` by file system UUID,** and the root as `/dev/system/root`. V (as built).
+
+### The boot
+
+- **installimage's `99-hetzner.conf` adds `mdraid` and sets `mdadmconf="yes"`,** so the initramfs holds a copy of `/etc/mdadm.conf` as it was when the initramfs was built. V (as built: `/etc/dracut.conf.d/99-hetzner.conf`, `lsinitrd --mod`); https://man7.org/linux/man-pages/man5/dracut.conf.5.html (`mdadmconf`)
+- **The kernel command line still has `rd.auto=1`,** and `rd.luks.uuid=` of the root's LUKS volume from `post-install.sh`. It names no array. V (as built: `/proc/cmdline`).
+- **`rd.md.uuid=<uuid>` limits what the initramfs assembles:** "only activate the raid sets with the given UUID. This parameter can be specified multiple times." V: https://man7.org/linux/man-pages/man7/dracut.cmdline.7.html (`rd.md.uuid`)
+  - **It takes mdadm's colon form,** `rd.md.uuid=00000000:00000000:00000000:00000000`, and with it only the root's array assembles in the initramfs, and the other arrays after the root is mounted. V (as built: the kernel log).
+- **A degraded array is started after two thirds of `rd.retry`,** which is 180 seconds by default: "After 2/3 of the time, degraded raids are force started." V: https://man7.org/linux/man-pages/man7/dracut.cmdline.7.html (`rd.retry`)
+  - **The wait is for a member the array expects and that is absent,** such as a drive that died between a shutdown and the boot. Not measured.
+  - **A member removed first (`mdadm --fail --remove`) is not waited for:** with one drive's members removed and that drive wiped, the root's array started 4.5 s into the boot, and the whole boot took 27 s. V (as built: the boot journal).
+- **GRUB finds `/boot` by the array's UUID:** `BOOT_IMAGE=(mduuid/<md1's UUID>)/vmlinuz-…`. V (as built: `/proc/cmdline`).
+- **The boot loader is on both drives.** The first 440 bytes of each drive are the same, and so is the first MiB of each BIOS boot partition, where GRUB's core image sits. V (as built: `dd` of each, compared by checksum).
+- **The installed system has no `sgdisk` and no `strings`** until the storage role installs `gdisk`. V (as built).
+
+### Removing and replacing a drive
+
+Checked 2026-12-02, on the same host, while each drive was failed, wiped and rebuilt in turn, and a volume group on the mirror was grown to the rest of the drives (util-linux 2.40.2, grub2-pc 2.12).
+
+- **`mdadm /dev/<array> --fail <part> --remove <part>` printed only `mdadm: hot removed <part> from <array>`,** with no `set <part> faulty` line. V (as built).
+- **After `--fail --remove`, `mdadm --examine --scan` still lists the removed member, and `mdadm --detail` doesn't.** `--examine` reads the superblocks on the devices, and the removed member's is left as it was; `--detail` asks the running array. V (as built); https://man7.org/linux/man-pages/man8/mdadm.8.html (`--examine`, `--detail`)
+- **The alert `ArrayDegraded` followed the drive:** after `--fail --remove` it went pending, then firing, for all four arrays, and it resolved once they were rebuilt. It stayed quiet during an array's first sync. V (as built: the alert's state in Grafana).
+- **The kernel's names of the two drives swapped between two boots:** `sda` became `sdb`. The ids under `/dev/disk/by-id/` stayed. V (as built).
+- **`sgdisk --replicate` copies the protective MBR's boot code with the partition table.** So the first 440 bytes of a drive made that way carry GRUB's marker although `grub2-install` never ran on it, and a marker alone doesn't show a core image in its BIOS boot partition. V (as built).
+- **`grub2-install --target=i386-pc` run while the arrays rebuilt printed, twice, ``grub2-install: warning: Couldn't find physical volume `(null)'. Some modules may be missing from core image..``,** then `Installation finished. No error reported.` The core image it wrote was byte for byte the one on the other drive. Run after every array was `[UU]`, it printed no warning. V (as built).
+- **A core image's first sector names the rest of it:** its bytes 500 to 507 hold the sector the rest starts at on that drive, and bytes 508 and 509 the number of sectors that follow. Embedded in a BIOS boot partition it is twice the size of `core.img`, the second half being error-correction codes, and the partition is zero after it. With the partition at sector 2048 and at sector 4096, the first sectors differ and every sector after them is the same. V (as built: `grub2-bios-setup` of grub2 2.12 into image files on a workstation, read with `od` and `sha256sum`; and on mirrored hosts with grub2-pc 2.12-56.el10: the partition at sector 2048, the rest named at 2049, 157 sectors, the same on the two drives of a host); V (code): https://cgit.git.savannah.gnu.org/cgit/grub.git/plain/grub-core/boot/i386/pc/diskboot.S?h=grub-2.12 (`blocklist_default_start`, `blocklist_default_len`), https://raw.githubusercontent.com/rhboot/grub2/grub-2.12/util/setup.c (`save_blocklists`, `maxsec`, `grub_reed_solomon_add_redundancy`)
+- **`partx --update` doesn't remove a partition the table no longer has.** For each number up to the larger of the kernel's and the table's count, it skips one that isn't in the table. After `sgdisk --delete=5`, the kernel kept `sda5` and `sdb5`. V (as built); V (code): https://github.com/util-linux/util-linux/blob/v2.40.2/disk-utils/partx.c#L491-L497 (`upd_parts`)
+- **`partx --delete --nr <n> <drive>` removes it, and exits 0 when the kernel doesn't have it:** "It is not error to remove non-existing partitions". Any other error, such as a busy partition, prints "<disk>: error deleting partition <n>" and exits 1. V: https://man7.org/linux/man-pages/man8/partx.8.html (`--delete`); V (code): https://github.com/util-linux/util-linux/blob/v2.40.2/disk-utils/partx.c#L337-L364 (`del_parts`); the removal as built.
+- **A rebuild or a first sync runs at the HDDs' speed:** the four arrays with a 20 GiB volume group, 61 GiB in all, rebuilt in a few minutes; a 5.42 TiB array synced at 112 MB/s at its start and 175 MB/s at 28%, about 9 to 14 hours in all. V (as built: `/proc/mdstat`).
+- **Reading the drives is slow meanwhile:** the storage role's dry run took several minutes where it takes 37 seconds, since `mdadm --examine` of a whole drive waits on the heads. V (as built).
+
+### On NVMe
+
+Checked 2026-12-03, on a BIOS host with two 894 GiB NVMe drives (the same AlmaLinux 10.2 image), installed and set up the same way. No drive was failed on it.
+
+- **The install took six minutes, and the setup matched the HDD host's:** the first `scripts/ansible host --apply` ended with the same `changed=` count, and the second with `changed=0`. V (as built: the plays' recaps).
+- **installimage makes the same shape on NVMe drives:** three arrays (`/boot/efi` with metadata 1.0, `/boot`, the root's LUKS volume), named `rescue:0` to `rescue:2`, a BIOS boot partition as partition 4 of each drive, and GRUB on both, each boot code pointing at sector 2048. The partitions are `nvme<n>n1p<n>`. V (as built: `lsblk`, `/proc/mdstat`, `mdadm --examine`).
+- **The kernel numbered the drives against the host file's order here too:** the first drive of the array was `nvme1n1`. V (as built).
+- **The first sync of an 853 GiB array ran at 200 to 250 MB/s.** A reboot five minutes in did not stop it ("not clean -- starting background reconstruction"), and it ended 1 hour 8 minutes after that ("resync done"). `scripts/prove-mirror` then printed `PASS`, and the storage role planned nothing. V (as built: `/proc/mdstat`, the kernel log).
+- **The boot took 32 seconds,** with the root's array up 3.5 seconds in and the other three after the switch to the root. V (as built: the boot journal).

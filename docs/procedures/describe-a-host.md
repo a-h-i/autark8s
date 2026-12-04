@@ -24,13 +24,24 @@ scripts/robot host probe <ip> --name <host> --write
 
 It writes `topology/hosts/<host>.yaml`: the memory, the CPUs, the region, the Robot number, the uplink's MAC and every drive by its stable name. [topology/README.md](../../topology/README.md) has every field. Review `reserve_mib` and `cpus.exclusive`: the draft gives 8192 and no exclusive cores.
 
-Add the `storage` block: the system drive and the volume groups ([topology/README.md](../../topology/README.md#storage-the-disk-layout)).
+Add the `storage` block: the system drive (or, for a mirrored system, the array) and the volume groups ([topology/README.md](../../topology/README.md#storage-the-disk-layout)).
 
 ```yaml
 storage:
-  system: { drive: <one of hardware.drives, by its id>, boot_gib: 1, root_gib: 40, encrypted: true, fs: xfs }
+  system: { on: <one of hardware.drives, by its id>, boot_gib: 1, root_gib: 40, encrypted: true, fs: xfs }
   volume_groups:
     vms: { on: <the same drive>, size_gib: <what's left>, encrypted: true }
+```
+
+For a system on a mirror of two or more drives, name the array in `system.on` and list its drives in the order installimage is to take them. The volume groups for VMs can sit on the same array:
+
+```yaml
+storage:
+  arrays:
+    system: { raid: 1, drives: [<first drive's id>, <second drive's id>] }
+  system: { on: system, boot_gib: 1, root_gib: 40, encrypted: true, fs: xfs }
+  volume_groups:
+    vms: { on: system, encrypted: true }
 ```
 
 Other drives get a volume group each, or a `storage.arrays` entry with a volume group on it, as `host-1.yaml`'s `data`. **The setup wipes every drive `storage` doesn't use, and everything on a used drive that `storage` doesn't declare.**

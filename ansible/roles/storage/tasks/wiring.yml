@@ -1,5 +1,6 @@
 ---
-# Regenerates the boot wiring from the observation after the run: crypttab, mdadm.conf, initramfs, rd.luks.uuid, libvirt.
+# Regenerates the boot wiring from the observation after the run: crypttab, mdadm.conf, initramfs, rd.luks.uuid,
+# rd.md.uuid, libvirt.
 - name: Read what the boot wiring needs
   ansible.builtin.set_fact:
     storage_wiring_result: "{{ storage_observed | storage_wiring(storage_declared) }}"
@@ -50,7 +51,7 @@
     group: root
     mode: "0600"
 
-- name: Assemble each array under its name at boot
+- name: Assemble each array the role makes under its name at boot
   ansible.builtin.blockinfile:
     path: /etc/mdadm.conf
     marker: "# {mark} storage role"
@@ -60,6 +61,22 @@
     owner: root
     group: root
     mode: "0644"
+  register: storage_mdadm_conf
+
+- name: Read /etc/mdadm.conf on a host whose root is on an array
+  ansible.builtin.slurp:
+    src: /etc/mdadm.conf
+  register: storage_mdadm_conf_text
+  when: storage_wiring_result.root_md_uuid is truthy
+
+- name: Refuse an mdadm.conf that doesn't name the root's array
+  ansible.builtin.assert:
+    that: storage_mdadm_conf_text.content | b64decode is search('UUID=' ~ storage_wiring_result.root_md_uuid)
+    fail_msg: >-
+      /etc/mdadm.conf doesn't name the root's array {{ storage_wiring_result.root_md_uuid }}, which installimage wrote
+      there, outside the storage role's block: add its line back from `mdadm --detail --scan`.
+    quiet: true
+  when: storage_wiring_result.root_md_uuid is truthy
 
 - name: Leave md out of the initramfs, so the arrays assemble after root and open by keyfile
   ansible.builtin.copy:
@@ -69,23 +86,26 @@
     owner: root
     group: root
     mode: "0644"
-  when: storage_wiring_result.arrays
+  when: storage_wiring_result.omit_mdraid
 
-- name: Remove the initramfs setting without arrays
+- name: Remove the initramfs setting where md stays in it
   ansible.builtin.file:
     path: /etc/dracut.conf.d/20-autark8s-storage.conf
     state: absent
-  when: not storage_wiring_result.arrays
+  when: not storage_wiring_result.omit_mdraid
 
-- name: Read whether the initramfs still holds md
+- name: Read whether the initramfs holds md
   ansible.builtin.command: lsinitrd --mod
   register: storage_initramfs
   changed_when: false
-  when: storage_wiring_result.arrays
+  when: storage_wiring_result.omit_mdraid or storage_wiring_result.root_md_uuid is truthy
 
-- name: Rebuild the initramfs without md
+# On a root on an array, the initramfs needs md and holds a copy of /etc/mdadm.conf (mdadmconf="yes").
+- name: Rebuild the initramfs when what it holds of md is not what is wanted
   ansible.builtin.command: dracut --force --regenerate-all
-  when: storage_wiring_result.arrays and 'mdraid' in storage_initramfs.stdout_lines
+  when: >-
+    (storage_wiring_result.omit_mdraid and 'mdraid' in storage_initramfs.stdout_lines) or
+    (storage_wiring_result.root_md_uuid is truthy and ('mdraid' not in storage_initramfs.stdout_lines or storage_mdadm_conf is changed))
   changed_when: true
 
 - name: Report array events to the journal while there are arrays
@@ -113,7 +133,7 @@
   ansible.builtin.command: grubby --info=ALL
   register: storage_grubby
   changed_when: false
-  when: storage_wiring_result.root_luks_uuid is truthy
+  when: storage_wiring_result.root_luks_uuid is truthy or storage_wiring_result.root_md_uuid is truthy
 
 - name: Make the initramfs open only the root's LUKS volume
   ansible.builtin.command: grubby --update-kernel=ALL --args=rd.luks.uuid={{ storage_wiring_result.root_luks_uuid }}
@@ -121,6 +141,14 @@
     storage_wiring_result.root_luks_uuid is truthy and
     storage_grubby.stdout_lines | select('match', '^args=')
     | reject('search', 'rd.luks.uuid=' ~ storage_wiring_result.root_luks_uuid) | list | length > 0
+  changed_when: true
+
+- name: Make the initramfs assemble only the root's array
+  ansible.builtin.command: grubby --update-kernel=ALL --args=rd.md.uuid={{ storage_wiring_result.root_md_uuid }}
+  when: >-
+    storage_wiring_result.root_md_uuid is truthy and
+    storage_grubby.stdout_lines | select('match', '^args=')
+    | reject('search', 'rd.md.uuid=' ~ storage_wiring_result.root_md_uuid) | list | length > 0
   changed_when: true
 
 - name: Create libvirt's drop-in folders

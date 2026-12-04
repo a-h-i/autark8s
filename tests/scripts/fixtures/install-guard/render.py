@@ -22,7 +22,7 @@ def lsblk_node(node):
 
 def render(sc):
     drives = sc.get("drives", {})
-    system = sc["system_drive"]
+    system_ids = sc.get("system_drives") or [sc["system_drive"]]
     disks = []
     for did, d in drives.items():
         disks.append(lsblk_node({"name": d["dev"], "type": "disk", "size": d["size"], "pttype": d.get("pttype"),
@@ -48,10 +48,10 @@ def render(sc):
         addrs.append(link)
     addrs.insert(0, {"ifindex": 1, "ifname": "lo", "link_type": "loopback", "address": "00:00:00:00:00:00",
                      "addr_info": [{"family": "inet", "local": "127.0.0.1", "prefixlen": 8}]})
-    sysd = drives.get(system)
     sigs = []
-    if sysd:
-        for s in sysd.get("signatures", []):
+    for sid in system_ids:
+        sysd = drives.get(sid)
+        for s in (sysd or {}).get("signatures", []):
             sigs.append({"device": sysd["dev"].rsplit("/", 1)[-1], "offset": s.get("offset", "0x0"), "type": s["type"],
                          "uuid": None, "label": None})
     procs = sc.get("processes", [])
@@ -67,16 +67,21 @@ def render(sc):
         "RESCUE        " + robot.get("rescue", "not armed"),
         "SYSTEM        not checked",
     ]) + "\n"
+    # The config has one DRIVE line per entry of config.drives, or the one DRIVE1 of config.drive1.
+    cfg = sc["config"]
+    cfg_drives = cfg.get("drives") or [{"id": cfg.get("drive_id", system_ids[0]), "dev": cfg["drive1"]}]
+    drive_lines = []
+    for n, d in enumerate(cfg_drives, 1):
+        drive_lines += ["# DRIVE%d is /dev/disk/by-id/%s" % (n, d["id"]), "DRIVE%d %s" % (n, d["dev"])]
+    swraid = cfg.get("swraid", 1 if len(cfg_drives) > 1 else 0)
     config = "\n".join([
         "# installimage config for %s, from topology/hosts/%s.yaml (scripts/robot host installimage)." % (sc["name"], sc["name"]),
-        "# DRIVE1 is /dev/disk/by-id/" + sc["config"].get("drive_id", system),
-        "DRIVE1 " + sc["config"]["drive1"],
-        "SWRAID 0",
+    ] + drive_lines + ["SWRAID %d" % swraid] + (["SWRAIDLEVEL 1"] if swraid == 1 else []) + [
         "HOSTNAME " + sc["name"],
         "PART /boot ext4 1G",
-        "PART lvm system 40G" + (" crypt" if sc["config"].get("crypt") else ""),
+        "PART lvm system 40G" + (" crypt" if cfg.get("crypt") else ""),
         "LV system root / xfs all",
-        "IMAGE " + sc["config"]["image"],
+        "IMAGE " + cfg["image"],
     ]) + "\n"
     out = {
         "hostname": {"rc": 0, "stdout": sc["hostname"] + "\n"},

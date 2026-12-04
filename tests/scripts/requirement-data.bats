@@ -15,7 +15,7 @@ name: a
 storage:
   arrays:
     hdd: { raid: 1, drives: [ata-1, ata-2] }
-  system: { drive: nvme-1, boot_gib: 1, root_gib: 40, encrypted: true, fs: xfs }
+  system: { on: nvme-1, boot_gib: 1, root_gib: 40, encrypted: true, fs: xfs }
   volume_groups:
     vms: { on: nvme-1, size_gib: 400, encrypted: true }
     hdd: { on: hdd, encrypted: true }

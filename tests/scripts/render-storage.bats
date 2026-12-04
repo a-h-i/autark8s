@@ -29,7 +29,7 @@ name: h1
 storage:
   arrays:
     mirror: { raid: 1, drives: [hdd-a, hdd-b] }
-  system: { drive: nvme-a, boot_gib: 1, root_gib: 40, encrypted: true, fs: xfs }
+  system: { on: nvme-a, boot_gib: 1, root_gib: 40, encrypted: true, fs: xfs }
   volume_groups:
     vms: { on: nvme-a, size_gib: 100, encrypted: true }
     fast: { on: nvme-b, encrypted: false }
@@ -49,7 +49,7 @@ name: h2
 storage:
   arrays:
     mixed: { raid: 1, drives: [hdd-a, ssd-a] }
-  system: { drive: nvme-a, boot_gib: 1, root_gib: 40, encrypted: true, fs: xfs }
+  system: { on: nvme-a, boot_gib: 1, root_gib: 40, encrypted: true, fs: xfs }
   volume_groups:
     bulk: { on: mixed, encrypted: true }
 hardware:
@@ -63,7 +63,7 @@ YAML
   cat > "$fx/topology/hosts/h4.yaml" <<'YAML'
 name: h4
 storage:
-  system: { drive: nvme-a, boot_gib: 1, root_gib: 40, encrypted: true, fs: xfs }
+  system: { on: nvme-a, boot_gib: 1, root_gib: 40, encrypted: true, fs: xfs }
   volume_groups:
     ghost: { on: nvme-z, encrypted: true }
 hardware:
@@ -327,6 +327,70 @@ YAML
   [ ! -e "$out" ]
 }
 
+# plain_hdd_host <name>: a host with an encrypted volume group vms on one HDD.
+plain_hdd_host() {
+  cat > "$fx/topology/hosts/$1.yaml" <<YAML
+name: $1
+storage:
+  system: { on: nvme-a, boot_gib: 1, root_gib: 40, encrypted: true, fs: xfs }
+  volume_groups:
+    vms: { on: hdd-a, encrypted: true }
+hardware:
+  memory_mib: 1024
+  drives:
+    - { id: nvme-a, capacity_gib: 100, type: nvme, model: m }
+    - { id: hdd-a, capacity_gib: 100, type: hdd, model: m }
+YAML
+}
+
+@test "a key on plain and mirrored storage: a class named after what both offer, and one limited to the mirrored nodes" {
+  plain_hdd_host h6
+  mirrored_host h5 hdd
+  workers "$(node w1 h6 vms '{ data: { gib: 1 } }')" "$(node w2 h5 vms '{ data: { gib: 1 } }')" \
+    "$(node w3 h5 vms '{ data: { gib: 1 } }')"
+  render
+  [ "$status" -eq 0 ]
+  [ "$(names)" = hdd-encrypted,hdd-raid1-encrypted,any-disk ]
+  typed='select(.metadata.name != "any-disk")'
+  [ "$(yq -N "$typed | .parameters[\"topolvm.io/device-class\"]" "$classes" | paste -sd, -)" = data,data ]
+  [ "$(yq -N "$typed | .metadata.labels[\"autark8s.org/storage-raid\"]" "$classes" | paste -sd, -)" = none,1 ]
+  [ "$(yq -N "$typed | .metadata.labels[\"autark8s.org/storage-drive\"]" "$classes" | paste -sd, -)" = hdd,hdd ]
+  [ "$(yq -N "$typed | has(\"allowedTopologies\")" "$classes" | paste -sd, -)" = false,true ]
+  [ "$(yq 'select(.metadata.name == "hdd-raid1-encrypted") | .allowedTopologies | length' "$classes")" -eq 1 ]
+  [ "$(yq 'select(.metadata.name == "hdd-raid1-encrypted") | .allowedTopologies[0].matchLabelExpressions[0] | .key + " " + (.values | join(","))' "$classes")" = "topology.topolvm.io/node w2,w3" ]
+  [ "$(yq "$values.lvmd.deviceClasses | map(.name) | join(\",\")" "$patch")" = data ]
+  [ "$(yq "$values.lvmd | has(\"additionalConfigs\")" "$patch")" = false ]
+}
+
+@test "a key on mirrored storage alone keeps one class, with no limit" {
+  mirrored_host h5 hdd
+  workers "$(node w1 h5 vms '{ data: { gib: 1 } }')"
+  render
+  [ "$status" -eq 0 ]
+  [ "$(names)" = hdd-raid1-encrypted,any-disk ]
+  [ "$(yq 'select(.metadata.name == "hdd-raid1-encrypted") | has("allowedTopologies")' "$classes")" = false ]
+}
+
+@test "refuses a key on encrypted and unencrypted storage of one drive type" {
+  workers "$(node w1 h1 vms '{ data: { gib: 1 } }')" "$(node w2 h1 vms '{ data: { gib: 1, storage_pool: fast } }')"
+  render
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"data disk key data has two types: nvme on w2, nvme-encrypted on w1"* ]]
+  [[ "$output" == *"differs in RAID at most"* ]]
+  [ ! -e "$out" ]
+}
+
+@test "refuses a class that two keys would render, when one of them spans plain and mirrored storage" {
+  plain_hdd_host h6
+  mirrored_host h5 hdd
+  workers "$(node w1 h6 vms '{ a: { gib: 1 } }')" "$(node w2 h5 vms '{ a: { gib: 1 } }')" \
+    "$(node w3 h1 vms '{ b: { gib: 1, storage_pool: bulk } }')"
+  render
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'the storage type hdd-raid1-encrypted has two data disk keys: "a" on w2, "b" on w3'* ]]
+  [ ! -e "$out" ]
+}
+
 @test "refuses a host without a storage block, naming the node and the disk" {
   workers "$(node w1 h3 vms '{ data: { gib: 1 } }')"
   render
@@ -356,6 +420,53 @@ YAML
   render
   [ "$status" -eq 1 ]
   [[ "$output" == *"w1: data disk data in pool bulk: volume group bulk of host h2 is on drives of different types (hdd, ssd)"* ]]
+  [ ! -e "$out" ]
+}
+
+# mirrored_host <name> <type of the second drive>: a host whose system sits on a mirror of two
+# drives, with a volume group vms on the same array.
+mirrored_host() {
+  cat > "$fx/topology/hosts/$1.yaml" <<YAML
+name: $1
+storage:
+  arrays:
+    system: { raid: 1, drives: [hdd-a, hdd-b] }
+  system: { on: system, boot_gib: 1, root_gib: 40, encrypted: true, fs: xfs }
+  volume_groups:
+    vms: { on: system, encrypted: true }
+hardware:
+  memory_mib: 1024
+  drives:
+    - { id: hdd-a, capacity_gib: 100, type: hdd, model: m }
+    - { id: hdd-b, capacity_gib: 100, type: $2, model: m }
+YAML
+}
+
+@test "a data disk on a volume group of the system array has the array's type" {
+  mirrored_host h5 hdd
+  workers "$(node w1 h5 vms '{ data: { gib: 1 } }')"
+  render
+  [ "$status" -eq 0 ]
+  [ "$(names)" = hdd-raid1-encrypted,any-disk ]
+  [ "$(yq '.metadata.labels["autark8s.org/storage-drive"]' "$typed")" = hdd ]
+  [ "$(yq '.metadata.labels["autark8s.org/storage-raid"]' "$typed")" = 1 ]
+}
+
+@test "a data disk in images on a system array takes the array's type, RAID level and encryption" {
+  mirrored_host h5 hdd
+  workers "$(node w1 h5 vms '{ data: { gib: 1, storage_pool: images } }')"
+  render
+  [ "$status" -eq 0 ]
+  [ "$(names)" = hdd-raid1-encrypted,any-disk ]
+  [ "$(yq '.metadata.labels["autark8s.org/storage-raid"]' "$typed")" = 1 ]
+}
+
+@test "refuses a volume group of the system array whose drives are of different types" {
+  mirrored_host h5 ssd
+  workers "$(node w1 h5 vms '{ data: { gib: 1 } }')"
+  render
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"w1: data disk data in pool vms: volume group vms of host h5 is on drives of different types (hdd, ssd)"* ]]
   [ ! -e "$out" ]
 }
 
@@ -431,7 +542,7 @@ YAML
   [[ "$output" == *"; give those disks one key" ]]
   workers "$(node w1 h1 vms '{ data: { gib: 1 } }')" "$(node w2 h1 vms '{ data: { gib: 1, storage_pool: bulk } }')"
   render
-  [[ "$output" == *"; give those disks different keys, or put them on the same type of storage" ]]
+  [[ "$output" == *"; give those disks different keys, or put them on storage that differs in RAID at most" ]]
 }
 
 @test "a key or a node name that a YAML 1.1 parser reads as a boolean is quoted" {

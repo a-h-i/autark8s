@@ -37,25 +37,31 @@ KEYS = {
 SERVER_KEYS = [k for k in KEYS if k not in ("robot", "config")]
 
 
-def _drive(declared):
-    return ((declared.get("storage") or {}).get("system") or {}).get("drive") or ""
+def _drives(declared):
+    """Returns the ids of the system drives, in the host file's order: every drive of the array storage.system.on names, or the one drive."""
+    storage = declared.get("storage") or {}
+    on = (storage.get("system") or {}).get("on") or ""
+    array = (storage.get("arrays") or {}).get(on)
+    if isinstance(array, dict):
+        return [d for d in array.get("drives") or []]
+    return [on] if on else []
 
 
 def install_commands(declared):
     """Returns the commands the play runs on the server, as [{key, cmd}]."""
-    drive = _drive(declared)
     out = []
     for key in SERVER_KEYS:
         cmd = KEYS[key]
         if key == "wipefs":
-            cmd = "wipefs --json " + shlex.quote(BY_ID + drive)
+            cmd = "wipefs --json " + " ".join(shlex.quote(BY_ID + d) for d in _drives(declared))
         out.append({"key": key, "cmd": cmd})
     return out
 
 
-def _command(key, declared, device=None):
+def _command(key, declared, devices=None):
     name = str(declared.get("name") or "<name>")
-    return KEYS[key].replace("<name>", name).replace("<drive>", _drive(declared)).replace("<device>", device or "<device>")
+    return (KEYS[key].replace("<name>", name).replace("<drive>", (" " + BY_ID).join(_drives(declared)))
+            .replace("<device>", " --device ".join(devices) if devices else "<device>"))
 
 
 def install_names(install_host, erase_confirmed, play_hosts, limit, check_mode):
@@ -142,13 +148,19 @@ def _links(text):
     return links
 
 
-def install_system_device(observed, declared):
-    """Returns the device the system drive's by-id link resolves to, or an empty string."""
+def install_system_devices(observed, declared):
+    """Returns the device each system drive's by-id link resolves to, in the host file's order; none unless every one does."""
     c = ((observed or {}).get("commands") or {}).get("by-id") or {}
-    if c.get("rc") != 0:
-        return ""
-    device = _links(c.get("stdout")).get(_drive(declared), "")
-    return device if DEVICE.match(device) and ".." not in device else ""
+    if c.get("rc") != 0 or not _drives(declared):
+        return []
+    links = _links(c.get("stdout"))
+    devices = [links.get(d, "") for d in _drives(declared)]
+    return devices if all(DEVICE.match(d) and ".." not in d for d in devices) else []
+
+
+def install_device_args(devices):
+    """Returns the arguments that give scripts/robot host installimage each device: --device once per drive."""
+    return [a for d in devices or [] for a in ("--device", d)]
 
 
 class Observation:
@@ -158,11 +170,11 @@ class Observation:
         self.cmds = (observed or {}).get("commands") or {}
         self.declared = declared
         self.errors = errors
-        self.device = install_system_device(observed, declared)
+        self.devices = install_system_devices(observed, declared)
 
     def _fail(self, key, why):
         err = ((self.cmds.get(key) or {}).get("stderr") or "").strip().splitlines() if isinstance(self.cmds.get(key), dict) else []
-        self.errors.append("observation %s %s: %s%s" % (key, why, _command(key, self.declared, self.device),
+        self.errors.append("observation %s %s: %s%s" % (key, why, _command(key, self.declared, self.devices),
                                                        " (stderr: %s)" % err[0] if err else ""))
 
     def text(self, key, none_rcs=()):
@@ -216,11 +228,11 @@ class Guard:
         self.errors = []
         self.notes = []
         self.held = set()
-        self.target = None
+        self.targets = []
         self.destroys = []
         self.erases = []
         o = Observation(observed, self.d, self.errors)
-        self.device = o.device
+        self.devices = o.devices
         self.hostname = o.text("hostname")
         self.cmdline = o.text("cmdline")
         self.root = o.text("root")
@@ -336,35 +348,63 @@ class Guard:
 
     def g5(self):
         p = []
-        drive = _drive(self.d)
+        drives = _drives(self.d)
         system = (self.d.get("storage") or {}).get("system") or {}
-        dev = None
-        if not drive:
-            p.append("the host file has no storage.system.drive")
-        elif drive not in (self.d.get("hardware_drives") or []):
-            p.append("the system drive %s isn't in hardware.drives" % drive)
+        targets = []
+        on = system.get("on") or ""
+        shape = []
+        if isinstance((self.d.get("storage") or {}).get("arrays", {}).get(on), dict):
+            for did in dict.fromkeys(d for d in drives if drives.count(d) > 1):
+                shape.append("the system array %s lists the drive %s twice" % (on, did))
+            if len(drives) < 2:
+                shape.append("the system array %s has %d drive%s; a mirror needs two or more" % (on, len(drives), "" if len(drives) == 1 else "s"))
+        p += shape
+        if shape:
+            pass
+        elif not drives:
+            p.append("the host file has no storage.system.on")
         elif self.links is not None and self.disks is not None:
-            dev = self.links.get(drive, "")
-            if not dev:
-                p.append("the system drive %s isn't on the server" % drive)
-            elif dev not in self.disks:
-                p.append("the system drive %s is %s, not a whole disk" % (drive, dev))
-            else:
-                self.target = {"id": drive, "device": dev}
+            for drive in drives:
+                if drive not in (self.d.get("hardware_drives") or []):
+                    p.append("the system drive %s isn't in hardware.drives" % drive)
+                    continue
+                dev = self.links.get(drive, "")
+                if not dev:
+                    p.append("the system drive %s isn't on the server" % drive)
+                elif dev not in self.disks:
+                    p.append("the system drive %s is %s, not a whole disk" % (drive, dev))
+                else:
+                    targets.append({"id": drive, "device": dev})
+            if len(targets) == len(drives):
+                self.targets = targets
+        else:
+            for drive in drives:
+                if drive not in (self.d.get("hardware_drives") or []):
+                    p.append("the system drive %s isn't in hardware.drives" % drive)
         images = None
         if self.images is not None:
             images = {l.strip() for l in self.images.splitlines() if l.strip()}
         config_read = None
         if self.config is not None:
             lines = self.config.splitlines()
-            drive1 = [l.split(None, 1)[1].strip() for l in lines if l.startswith("DRIVE1 ") and len(l.split(None, 1)) == 2]
+            # DRIVE<n> lines by their number; one DRIVE1 and one IMAGE, and the numbers 1 to n, or the config isn't read.
+            numbered = [(int(m.group(1)), m.group(2).strip()) for m in
+                        (re.match(r"^DRIVE([0-9]+) (\S.*)$", l) for l in lines) if m]
             image = [l.split(None, 1)[1].strip() for l in lines if l.startswith("IMAGE ") and len(l.split(None, 1)) == 2]
-            if len(drive1) != 1 or len(image) != 1:
-                self.errors.append("observation config isn't in its format: " + _command("config", self.d, self.device))
+            numbers = sorted(n for n, _ in numbered)
+            if numbers != list(range(1, len(numbers) + 1)) or not numbers or len(image) != 1:
+                self.errors.append("observation config isn't in its format: " + _command("config", self.d, self.devices))
             else:
                 config_read = True
-                if self.target and drive1[0] != self.target["device"]:
-                    p.append("the config's DRIVE1 is %s, not the system drive %s" % (drive1[0], self.target["device"]))
+                config_drives = [dev for _, dev in sorted(numbered)]
+                wanted = [t["device"] for t in self.targets]
+                if self.targets and config_drives != wanted:
+                    if len(config_drives) == 1 and len(wanted) == 1:
+                        p.append("the config's DRIVE1 is %s, not the system drive %s" % (config_drives[0], wanted[0]))
+                    else:
+                        p.append("the config's drives are %s, not the system drives %s" % (", ".join(config_drives), ", ".join(wanted)))
+                if len(config_drives) > 1 and "SWRAID 1" not in [l.strip() for l in lines]:
+                    p.append("the config names %d drives without SWRAID 1" % len(config_drives))
                 if images is not None and image[0] not in images:
                     p.append("the config's IMAGE %s isn't a file on the server" % image[0])
             if any(l.startswith("CRYPTPASSWORD") for l in lines):
@@ -376,7 +416,7 @@ class Guard:
                 p.append("luks_passphrase " + e)
         elif self.d.get("has_passphrase"):
             self.notes.append("luks_passphrase is set and not used: the root isn't encrypted")
-        self.check("G5 target", [self.target, images, config_read], p)
+        self.check("G5 target", [self.targets or None, images, config_read], p)
 
     def g6(self):
         p = []
@@ -394,21 +434,22 @@ class Guard:
     def information(self):
         clusters = self.d.get("clusters") or []
         self.notes.append("listed by the clusters: " + ", ".join(clusters) if clusters else "listed by no cluster")
-        if not self.target:
+        if not self.targets:
             return
-        dev = self.target["device"]
-        disk = self.disks[dev]
-        self.destroys = [n.get("name") for n in _walk(disk)]
+        many = len(self.targets) > 1
+        for t in self.targets:
+            self.destroys += [n.get("name") for n in _walk(self.disks[t["device"]])]
         sigs = (self.wipefs or {}).get("signatures") if isinstance(self.wipefs, dict) else None
         if sigs is None:
             if self.wipefs is not None:
                 self.errors.append("observation wipefs isn't in its format: " + _command("wipefs", self.d))
         else:
             for s in sigs:
-                self.notes.append("signature on the system drive: %s on %s at %s" % (s.get("type"), dev, s.get("offset")))
-        for n in list(_walk(disk))[1:]:
-            if n.get("fstype"):
-                self.notes.append("signature on the system drive: %s on %s" % (n["fstype"], n.get("name")))
+                self.notes.append("signature on the system drive: %s on %s at %s" % (s.get("type"), self._signed(s, many), s.get("offset")))
+        for t in self.targets:
+            for n in list(_walk(self.disks[t["device"]]))[1:]:
+                if n.get("fstype"):
+                    self.notes.append("signature on the system drive: %s on %s" % (n["fstype"], n.get("name")))
         report = (self.pvs or {}).get("report") if isinstance(self.pvs, dict) else None
         if not isinstance(report, list):
             if self.pvs is not None:
@@ -417,18 +458,34 @@ class Guard:
             for pv in [pv for r in report for pv in (r.get("pv") or [])]:
                 if pv.get("pv_name") in self.destroys and pv.get("vg_name"):
                     self.notes.append("volume group %s on %s: destroyed" % (pv["vg_name"], pv["pv_name"]))
+        # A volume group the host file declares on a system drive, or on the system array when the system does. The note
+        # speaks of the declaration, not of anything found: what the drives hold is listed above.
+        on_system = {t["id"] for t in self.targets} | {((self.d.get("storage") or {}).get("system") or {}).get("on")}
         for vg, spec in sorted(((self.d.get("storage") or {}).get("volume_groups") or {}).items()):
-            if (spec or {}).get("on") == self.target["id"]:
-                self.notes.append("%s on this drive: destroyed" % vg)
+            if (spec or {}).get("on") in on_system:
+                self.notes.append("%s is declared on %s: what %s now is erased, and the storage role makes %s after the install"
+                                  % (vg, "these drives" if many else "this drive", "they hold" if many else "it holds", vg))
+        system_ids = {t["id"] for t in self.targets}
+        system_devices = {t["device"] for t in self.targets}
         for did in self.d.get("hardware_drives") or []:
             other = self.links.get(did, "")
-            if did == self.target["id"] or other not in self.disks:
+            # Never a system drive, by its id or by the device it shares with one (G3 refuses that case).
+            if did in system_ids or other in system_devices or other not in self.disks:
                 continue
             node = self.disks[other]
             held = ([node["pttype"]] if node.get("pttype") else []) + \
                 ["%s on %s" % (n["fstype"], n.get("name")) for n in list(_walk(node))[1:] if n.get("fstype")]
             self.erases.append({"id": did, "device": other})
             self.notes.append("erased: %s (%s): %s" % (did, other, ", ".join(held) or "blank"))
+
+    def _signed(self, sig, many):
+        """Returns the system drive's device a wipefs signature is on; wipefs names a disk by the name it was given."""
+        if not many:
+            return self.targets[0]["device"]
+        for t in self.targets:
+            if sig.get("device") in (t["device"], t["device"].rsplit("/", 1)[-1], BY_ID + t["id"]):
+                return t["device"]
+        return sig.get("device")
 
     def run(self):
         self.g2()
@@ -438,12 +495,12 @@ class Guard:
         self.g6()
         self.information()
         ok = not self.errors and self.held == GUARDS
-        return {"ok": ok, "errors": self.errors, "notes": self.notes, "target": self.target,
+        return {"ok": ok, "errors": self.errors, "notes": self.notes, "targets": self.targets,
                 "destroys": self.destroys, "erases": self.erases}
 
 
 def install_guard(observed, declared):
-    """Returns {ok, errors, notes, target, destroys, erases} for one server."""
+    """Returns {ok, errors, notes, targets, destroys, erases} for one server."""
     return Guard(observed, declared).run()
 
 
@@ -454,7 +511,8 @@ class FilterModule:
         return {"install_guard": install_guard, "install_commands": install_commands, "install_names": install_names,
                 "install_collect": install_collect, "install_marker": install_marker,
                 "install_scanned_key": install_scanned_key,
-                "install_passphrase_errors": install_passphrase_errors, "install_system_device": install_system_device}
+                "install_passphrase_errors": install_passphrase_errors, "install_system_devices": install_system_devices,
+                "install_device_args": install_device_args}
 
 
 def main(argv):

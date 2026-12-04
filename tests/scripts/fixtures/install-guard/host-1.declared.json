@@ -9,7 +9,7 @@
  "uplink_mac": "00:00:5e:00:53:01",
  "storage": {
   "system": {
-   "drive": "nvme-EXAMPLE_NVME_960GB_S0000001",
+   "on": "nvme-EXAMPLE_NVME_960GB_S0000001",
    "boot_gib": 1,
    "root_gib": 40,
    "encrypted": true,

@@ -100,6 +100,27 @@ scenario() {
   export STUB_SSH=scenario
 }
 
+# scenario_mirror: the stub ssh and stub Robot answer from the rendered host-2-rescue scenario, and the fixture repo's host-2
+# becomes the mirrored host of host-2.declared.json: its system on an array of two HDDs.
+scenario_mirror() {
+  local host=host-2 file=$fx/topology/hosts/host-2.yaml
+  addr_mirror=192.0.2.50
+  cp "$fx/topology/hosts/host-1.yaml" "$file"
+  A=$addr_mirror yq -i '.name = "host-2" | .provider_id = 2345678 | .address = strenv(A)
+    | .libvirt_uri = "qemu+ssh://root@" + strenv(A) + "/system" | .hardware.uplink.mac = "00:00:5e:00:53:02"
+    | .hardware.drives = [] | del(.storage)' "$file"
+  yq -p json -o yaml '{"storage": .storage, "hardware": {"drives": [.hardware_drives[] | {"id": ., "capacity_gib": 5589, "type": "hdd", "model": "HDD"}]}}' \
+    "$gfx/host-2.declared.json" > "$BATS_TEST_TMPDIR/mirror-parts.yaml"
+  P=$BATS_TEST_TMPDIR/mirror-parts.yaml yq -i '. *= load(strenv(P))' "$file"
+  cp "$gfx/host-2-rescue.json" "$BATS_TEST_TMPDIR/sc.json"
+  A=$addr_mirror yq -i -p json -o json '.robot.address = strenv(A) | .nics[0].addrs = [strenv(A) + "/26"]' "$BATS_TEST_TMPDIR/sc.json"
+  python3 -I "$gfx/render.py" "$BATS_TEST_TMPDIR/sc.json" > "$STUB_OBSERVED"
+  python3 -I "$repo/ansible/roles/install/filter_plugins/install_guard.py" --commands "$gfx/host-2.declared.json" > "$STUB_COMMANDS"
+  yq -p json -o yaml '.commands.robot.stdout' "$STUB_OBSERVED" > "$STUB_ROBOT_STATUS"
+  printf 'luks_passphrase: correct-horse-battery-staple\n' > "$fx/ansible/inventory/host_vars/$host.yml"
+  export STUB_SSH=scenario
+}
+
 # passphrase <value>: the fixture host-1's luks_passphrase, as a plain host variable.
 passphrase() {
   V=$1 yq -n -o yaml '.luks_passphrase = strenv(V)' > "$fx/ansible/inventory/host_vars/host-1.yml"
@@ -268,7 +289,7 @@ nothing_destructive() {
   [[ "$output" == *"listed by the clusters: ci, observability"* ]]
   [[ "$output" == *"signature on the system drive: LVM2_member on /dev/nvme1n1p3"* ]]
   [[ "$output" == *"volume group system on /dev/nvme1n1p3: destroyed"* ]]
-  [[ "$output" == *"vms on this drive: destroyed"* ]]
+  [[ "$output" == *"vms is declared on this drive: what it holds now is erased, and the storage role makes vms after the install"* ]]
   [[ "$output" == *"erased: nvme-EXAMPLE_NVME_960GB_S0000002 (/dev/nvme0n1)"* ]]
   [[ "$output" == *"Dry run: nothing was changed."* ]]
   [[ "$output" != *"correct-horse-battery-staple"* ]]
@@ -321,4 +342,25 @@ nothing_destructive() {
   play -e install_host=host-1 --check
   [ "$status" -eq 0 ] || { echo "$output"; return 1; }
   [[ "$output" == *"volume group system on /dev/nvme1n1p3: destroyed"* ]]
+}
+
+@test "the dry run of a mirrored host shows both target drives" {
+  scenario_mirror
+  play -e install_host=host-2 --check
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ ! -s "$log/ssh-unexpected" ] || { echo "unexpected remote commands:"; cat "$log/ssh-unexpected"; return 1; }
+  grep -q 'host installimage host-2 --device /dev/sdb --device /dev/sda' "$log/robot"
+  [[ "$output" == *'"targets"'* ]]
+  [[ "$output" == *'"id": "ata-EXAMPLE_HDD_6TB_S0000001"'* ]]
+  [[ "$output" == *'"device": "/dev/sdb"'* ]]
+  [[ "$output" == *'"id": "ata-EXAMPLE_HDD_6TB_S0000002"'* ]]
+  [[ "$output" == *'"device": "/dev/sda"'* ]]
+  [[ "$output" == *'"DRIVE1 /dev/sdb"'* ]]
+  [[ "$output" == *'"DRIVE2 /dev/sda"'* ]]
+  [[ "$output" == *'"SWRAID 1"'* ]]
+  [[ "$output" == *'"SWRAIDLEVEL 1"'* ]]
+  [[ "$output" == *"vms is declared on these drives: what they hold now is erased, and the storage role makes vms after the install"* ]]
+  [[ "$output" != *"erased:"* ]]
+  [[ "$output" == *"Dry run: nothing was changed."* ]]
+  nothing_destructive
 }

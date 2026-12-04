@@ -11,11 +11,15 @@ setup() {
   guard=$repo/ansible/roles/install/filter_plugins/install_guard.py
   drive_a=nvme-EXAMPLE_NVME_960GB_S0000001
   drive_b=nvme-EXAMPLE_NVME_960GB_S0000002
-  export drive_a drive_b
+  hdd1=ata-EXAMPLE_HDD_6TB_S0000001
+  hdd2=ata-EXAMPLE_HDD_6TB_S0000002
+  export drive_a drive_b hdd1 hdd2
 }
 
 # use <scenario>: copies a scenario and host-1's declaration; sc, obs and decl edit the scenario, the rendered observation or the declaration with yq.
 use() { cp "$fx/$1.json" "$BATS_TEST_TMPDIR/sc.json"; cp "$fx/host-1.declared.json" "$BATS_TEST_TMPDIR/decl.json"; }
+# use_mirror: the same for host-2, whose system is the array of its two HDDs (/dev/sdb is the first, /dev/sda the second).
+use_mirror() { cp "$fx/host-2-rescue.json" "$BATS_TEST_TMPDIR/sc.json"; cp "$fx/host-2.declared.json" "$BATS_TEST_TMPDIR/decl.json"; }
 sc() { yq -i -p json -o json "$1" "$BATS_TEST_TMPDIR/sc.json"; }
 obs() { yq -i -p json -o json "$1" "$BATS_TEST_TMPDIR/obs.json"; }
 decl() { yq -i -p json -o json "$1" "$BATS_TEST_TMPDIR/decl.json"; }
@@ -107,10 +111,102 @@ refused() {
 @test "host-1 in the rescue system with blank drives holds: the target is its system drive, and only that drive is destroyed" {
   use host-1-rescue; render; judge
   allowed
-  [ "$(yq -p json '.target.id' <<<"$output")" = "$drive_a" ]
-  [ "$(yq -p json '.target.device' <<<"$output")" = /dev/nvme1n1 ]
+  [ "$(yq -p json '.targets | length' <<<"$output")" = 1 ]
+  [ "$(yq -p json '.targets[0].id' <<<"$output")" = "$drive_a" ]
+  [ "$(yq -p json '.targets[0].device' <<<"$output")" = /dev/nvme1n1 ]
   [ "$(yq -p json '.destroys | join(",")' <<<"$output")" = /dev/nvme1n1 ]
   [[ "$(notes)" == *"listed by no cluster"* ]]
+}
+
+@test "a mirrored host in rescue passes, with both drives as targets and nothing erased" {
+  use_mirror; render; judge
+  allowed
+  [ "$(yq -p json -o json -I0 '.targets' <<<"$output")" = "[{\"id\":\"$hdd1\",\"device\":\"/dev/sdb\"},{\"id\":\"$hdd2\",\"device\":\"/dev/sda\"}]" ]
+  [ "$(yq -p json '.erases | length' <<<"$output")" = 0 ]
+  [ "$(yq -p json '.destroys | join(",")' <<<"$output")" = /dev/sdb,/dev/sda ]
+  [[ "$(notes)" != *"erased:"* ]]
+}
+
+@test "a mirrored host's signatures and volume groups on both system drives are listed, and vms on the array is destroyed" {
+  use_mirror
+  sc '.drives[strenv(hdd1)].signatures = [{"type": "gpt", "offset": "0x200"}] | .drives[strenv(hdd2)].signatures = [{"type": "PMBR", "offset": "0x1fe"}]'
+  render; judge
+  allowed
+  n=$(notes)
+  [[ "$n" == *"signature on the system drive: gpt on /dev/sdb at 0x200"* ]]
+  [[ "$n" == *"signature on the system drive: PMBR on /dev/sda at 0x1fe"* ]]
+  [[ "$n" == *"vms is declared on these drives: what they hold now is erased, and the storage role makes vms after the install"* ]]
+  [[ "$n" != *": destroyed"* ]]
+}
+
+@test "the probes name every system drive's by-id link to wipefs, in the host file's order" {
+  run python3 -I "$guard" --commands "$fx/host-2.declared.json"
+  [ "$status" -eq 0 ]
+  [ "$(yq -p json '.[] | select(.key == "wipefs") | .cmd' <<<"$output")" = "wipefs --json /dev/disk/by-id/$hdd1 /dev/disk/by-id/$hdd2" ]
+}
+
+@test "G5: the config's drives must be exactly the system drives, in the host file's order" {
+  use_mirror; sc '.config.drives |= [.[0]]'; render; judge
+  refused "G5 target: the config's drives are /dev/sdb, not the system drives /dev/sdb, /dev/sda"
+  use_mirror; sc '.config.drives += [{"id": "ata-THIRD", "dev": "/dev/sdc"}]'; render; judge
+  refused "G5 target: the config's drives are /dev/sdb, /dev/sda, /dev/sdc, not the system drives /dev/sdb, /dev/sda"
+  use_mirror; sc '.config.drives[1].dev = "/dev/sdc"'; render; judge
+  refused "G5 target: the config's drives are /dev/sdb, /dev/sdc, not the system drives /dev/sdb, /dev/sda"
+  use_mirror; sc '.config.drives |= reverse'; render; judge
+  refused "G5 target: the config's drives are /dev/sda, /dev/sdb, not the system drives /dev/sdb, /dev/sda"
+  # A single system drive whose config names a second.
+  use host-1-rescue; sc '.config.drives = [{"id": strenv(drive_a), "dev": "/dev/nvme1n1"}, {"id": strenv(drive_b), "dev": "/dev/nvme0n1"}]'; render; judge
+  refused "G5 target: the config's drives are /dev/nvme1n1, /dev/nvme0n1, not the system drives /dev/nvme1n1"
+}
+
+@test "G5: a config of two drives without SWRAID 1 refuses" {
+  use_mirror; sc '.config.swraid = 0'; render; judge
+  refused "G5 target: the config names 2 drives without SWRAID 1"
+  [[ "$(errors)" != *"the config's drives are"* ]]
+}
+
+@test "G5: a config whose DRIVE lines skip a number or repeat one isn't in its format" {
+  use_mirror; render; obs '.commands.config.stdout |= sub("DRIVE2 /dev/sda"; "DRIVE3 /dev/sda")'; judge
+  refused "observation config isn't in its format"
+  use_mirror; render; obs '.commands.config.stdout |= sub("DRIVE2 /dev/sda"; "DRIVE1 /dev/sda")'; judge
+  refused "observation config isn't in its format"
+}
+
+@test "G5: each system drive of a mirrored host must be on the server as a whole disk" {
+  use_mirror; sc 'del(.drives[strenv(hdd2)])'; render; judge
+  refused "G5 target: the system drive $hdd2 isn't on the server"
+  use_mirror; sc 'del(.drives[strenv(hdd1)])'; render; judge
+  refused "G5 target: the system drive $hdd1 isn't on the server"
+  use_mirror; render; obs '.commands["by-id"].stdout += strenv(hdd2) + "-part9 /dev/sda9\n"'; decl '.storage.arrays.system.drives[1] = strenv(hdd2) + "-part9" | .hardware_drives[1] = strenv(hdd2) + "-part9"'; judge
+  refused "G5 target: the system drive $hdd2-part9 is /dev/sda9, not a whole disk"
+  use_mirror; render; decl '.storage.arrays.system.drives[1] = "ata-OTHER"'; judge
+  refused "G5 target: the system drive ata-OTHER isn't in hardware.drives"
+}
+
+@test "a system array that lists a drive twice is refused" {
+  use_mirror; render; decl '.storage.arrays.system.drives[1] = strenv(hdd1)'; judge
+  refused "G5 target: the system array system lists the drive $hdd1 twice"
+  [ "$(yq -p json '.erases | length' <<<"$output")" = 0 ]
+  [ "$(yq -p json '.targets | length' <<<"$output")" = 0 ]
+}
+
+@test "a system array with fewer than two drives is refused" {
+  use_mirror; render; decl '.storage.arrays.system.drives = [strenv(hdd1)]'; judge
+  refused "G5 target: the system array system has 1 drive; a mirror needs two or more"
+  [ "$(yq -p json '.erases | length' <<<"$output")" = 0 ]
+  use_mirror; render; decl '.storage.arrays.system.drives = []'; judge
+  refused "G5 target: the system array system has 0 drives; a mirror needs two or more"
+}
+
+@test "a third drive of a mirrored host is erased, and the two system drives are not" {
+  use_mirror
+  sc '.drives["ata-THIRD"] = {"dev": "/dev/sdc", "size": 5995774345216, "pttype": "gpt", "signatures": [], "children": [{"name": "/dev/sdc1", "fstype": "ext4"}]}'
+  render; decl '.hardware_drives += ["ata-THIRD"]'; judge
+  allowed
+  [ "$(yq -p json -o json -I0 '.erases' <<<"$output")" = '[{"id":"ata-THIRD","device":"/dev/sdc"}]' ]
+  [ "$(yq -p json '.destroys | join(",")' <<<"$output")" = /dev/sdb,/dev/sda ]
+  [[ "$(notes)" == *"erased: ata-THIRD (/dev/sdc): gpt, ext4 on /dev/sdc1"* ]]
+  [[ "$(notes)" != *"erased: $hdd1"* && "$(notes)" != *"erased: $hdd2"* ]]
 }
 
 @test "the installed server, named twice by mistake, refuses: not the rescue system, and it runs" {
@@ -173,9 +269,9 @@ refused() {
 }
 
 @test "G5: the target must be the declared system drive, a whole disk, and the config must name it and an image that exists" {
-  use host-1-rescue; render; decl '.storage.system.drive = "nvme-OTHER"'; judge
+  use host-1-rescue; render; decl '.storage.system.on = "nvme-OTHER"'; judge
   refused "G5 target: the system drive nvme-OTHER isn't in hardware.drives"
-  use host-1-rescue; render; obs '.commands["by-id"].stdout += strenv(drive_a) + "-part9 /dev/nvme1n1p9\n"'; decl '.storage.system.drive = strenv(drive_a) + "-part9" | .hardware_drives += [strenv(drive_a) + "-part9"]'; judge
+  use host-1-rescue; render; obs '.commands["by-id"].stdout += strenv(drive_a) + "-part9 /dev/nvme1n1p9\n"'; decl '.storage.system.on = strenv(drive_a) + "-part9" | .hardware_drives += [strenv(drive_a) + "-part9"]'; judge
   refused "G5 target: the system drive $drive_a-part9 is /dev/nvme1n1p9, not a whole disk"
   use host-1-rescue; sc '.config.drive1 = "/dev/nvme0n1"'; render; judge
   refused "G5 target: the config's DRIVE1 is /dev/nvme0n1, not the system drive /dev/nvme1n1"
@@ -269,7 +365,7 @@ refused() {
   [[ "$n" == *"signature on the system drive: LVM2_member on /dev/nvme1n1p3"* ]]
   [[ "$n" == *"signature on the system drive: xfs on /dev/mapper/system-root"* ]]
   [[ "$n" == *"volume group system on /dev/nvme1n1p3: destroyed"* ]]
-  [[ "$n" == *"vms on this drive: destroyed"* ]]
+  [[ "$n" == *"vms is declared on this drive: what it holds now is erased, and the storage role makes vms after the install"* ]]
   [[ "$n" == *"erased: $drive_b (/dev/nvme0n1): gpt, crypto_LUKS on /dev/nvme0n1p1"* ]]
   [ "$(yq -p json -o json -I0 '.erases' <<<"$output")" = "[{\"id\":\"$drive_b\",\"device\":\"/dev/nvme0n1\"}]" ]
   [[ "$n" != *"data on this drive"* ]]
@@ -315,8 +411,35 @@ passphrase() {
       return 1
     fi
   }
-  bad '{"ok": true, "target": {"device": "/dev/nvme0n1"}, "destroys": ["/dev/nvme0n1"]}'
-  bad '{"ok": false, "target": {"device": "/dev/nvme1n1"}, "destroys": ["/dev/nvme1n1", "/dev/nvme0n1p1"]}'
-  bad '{"ok": true, "target": {"device": "/dev/nvme1n1"}, "destroys": ["/dev/nvme1n1p2"]}'
-  bad '{"ok": true, "target": {"device": "/dev/nvme1n1"}, "destroys": ["/dev/nvme1n1"]}'
+  bad '{"ok": true, "targets": [{"device": "/dev/nvme0n1"}], "destroys": ["/dev/nvme0n1"]}'
+  bad '{"ok": false, "targets": [{"device": "/dev/nvme1n1"}], "destroys": ["/dev/nvme1n1", "/dev/nvme0n1p1"]}'
+  bad '{"ok": true, "targets": [{"device": "/dev/nvme1n1"}], "destroys": ["/dev/nvme1n1p2"]}'
+  bad '{"ok": true, "targets": [{"device": "/dev/nvme1n1"}], "destroys": ["/dev/nvme1n1"]}'
+  bad '{"ok": true, "targets": [{"device": "/dev/nvme1n1"}], "destroys": ["/dev/nvme1n1"], "erases": [{"device": "/dev/nvme1n1"}]}'
+  bad '{"ok": true, "targets": [{"device": "/dev/nvme1n1"}], "destroys": ["/dev/nvme1n1"], "erases": [{"device": "/dev/nvme1n1p2"}]}'
+}
+
+@test "the invariant rejects hand-written bad results for a mirrored system" {
+  use_mirror; render
+  bad() {
+    printf '%s' "$1" > "$BATS_TEST_TMPDIR/result.json"
+    if python3 -I "$fx/invariant.py" "$BATS_TEST_TMPDIR/obs.json" "$BATS_TEST_TMPDIR/decl.json" "$BATS_TEST_TMPDIR/result.json" 2>/dev/null; then
+      echo "the invariant passed: $1"
+      return 1
+    fi
+  }
+  good() {
+    printf '%s' "$1" > "$BATS_TEST_TMPDIR/result.json"
+    python3 -I "$fx/invariant.py" "$BATS_TEST_TMPDIR/obs.json" "$BATS_TEST_TMPDIR/decl.json" "$BATS_TEST_TMPDIR/result.json"
+  }
+  good '{"ok": true, "targets": [{"device": "/dev/sdb"}, {"device": "/dev/sda"}], "destroys": ["/dev/sdb", "/dev/sda"], "erases": []}'
+  # One system drive missing from the destroys, or one not a target.
+  bad '{"ok": true, "targets": [{"device": "/dev/sdb"}, {"device": "/dev/sda"}], "destroys": ["/dev/sdb"], "erases": []}'
+  bad '{"ok": true, "targets": [{"device": "/dev/sdb"}], "destroys": ["/dev/sdb", "/dev/sda"], "erases": []}'
+  # An erase naming either system drive, and a destroy naming a drive that isn't one.
+  bad '{"ok": true, "targets": [{"device": "/dev/sdb"}, {"device": "/dev/sda"}], "destroys": ["/dev/sdb", "/dev/sda"], "erases": [{"device": "/dev/sda"}]}'
+  bad '{"ok": true, "targets": [{"device": "/dev/sdb"}, {"device": "/dev/sda"}], "destroys": ["/dev/sdb", "/dev/sda"], "erases": [{"device": "/dev/sdb"}]}'
+  bad '{"ok": false, "targets": [{"device": "/dev/sdb"}, {"device": "/dev/sda"}], "destroys": ["/dev/sdb", "/dev/sda", "/dev/sdc"], "erases": []}'
+  # The targets in the wrong order.
+  bad '{"ok": true, "targets": [{"device": "/dev/sda"}, {"device": "/dev/sdb"}], "destroys": ["/dev/sdb", "/dev/sda"], "erases": []}'
 }

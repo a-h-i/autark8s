@@ -49,13 +49,20 @@ Optional. The host's storage pools derive from it.
 
 | Field | Meaning |
 |---|---|
-| `arrays.<name>` | Optional. A mirror of whole drives: `raid`, which is `1`, and `drives`, two or more of `hardware.drives` by their `id`. |
-| `system.drive`, `.boot_gib` | The drive the system boots from, and the size of `/boot` on it. `/boot` is outside every volume group. |
-| `system.root_gib`, `.encrypted`, `.fs` | The root: the size of the volume group `system` that holds it, on `system.drive`, whether it is inside LUKS, and its file system, `xfs` or `ext4`. |
+| `arrays.<name>` | Optional. A mirror of drives: `raid`, which is `1`, and `drives`, two or more of `hardware.drives` by their `id`. An array is used whole, with one volume group and no `size_gib`, unless it is the system array. |
+| `system.on`, `.boot_gib` | What the system sits on, as a volume group's `on` does: a drive's `id`, or an array's name. And the size of `/boot` on it. `/boot` is outside every volume group. |
+| `system.root_gib`, `.encrypted`, `.fs` | The root: the size of the volume group `system` that holds it, on `system.on`, whether it is inside LUKS, and its file system, `xfs` or `ext4`. |
 | `volume_groups.<name>` | A volume group for VMs. No name may be `system` (the root's volume group) or `images` (the dir pool). |
 | `volume_groups.<name>.on` | What the volume group sits on, exactly one of: an array's name, or a drive's `id`. |
-| `volume_groups.<name>.size_gib` | Optional. The slice of the drive it takes. Without it, the volume group takes the whole drive or array; on the system drive, the rest of the drive after `/boot`, the root and the slices. |
+| `volume_groups.<name>.size_gib` | Optional. The slice of the drive it takes. Without it, the volume group takes the whole drive or array; on the system drive or the system array, the rest of it after `/boot`, the root and the slices. |
 | `volume_groups.<name>.encrypted` | Whether the volume group is inside LUKS. Always said. |
+
+**The system array** is the array `system.on` names. It is partitioned, not used whole:
+
+- Every drive of it gets the same partitions, and each set is a mirror of its own: one for `/boot`, one for the root, one per volume group on it.
+- A volume group on it follows the rules of one on a system drive: a `size_gib` slice, or, for one volume group at most, the rest.
+- It needs no volume group of its own. Every other array still needs one.
+- Its size is its smallest drive. The storage classes of its volume groups, and of the `images` pool, have its drive type and RAID level, such as `hdd-raid1-encrypted`.
 
 ## `clusters/<name>.yaml`: one per cluster
 
@@ -158,6 +165,6 @@ Two checks in `scripts/check` read these files without OpenTofu, and name the fi
 
 - **`host-capacity`:**
   - on each host, the VMs' memory plus `reserve_mib` fits in `hardware.memory_mib`, and the VMs' disks fit in each pool whose size the `storage` block gives: a volume group's, or `images`;
-  - the `storage` block describes a layout that can be built: every drive and array it names is in `hardware.drives`, none is used twice, every array carries a volume group, and `/boot`, the root and the slices fit on their drive.
+  - the `storage` block describes a layout that can be built: every drive and array it names is in `hardware.drives`, none is used twice, every array carries a volume group (the system array needs none), and `/boot`, the root and the slices fit on their drive, or on the smallest drive of the system array.
   - `scripts/host-capacity` prints the same figures for every host, with the share of each taken.
 - **`requirement-data`:** a host with an encrypted volume group has an encrypted system, which holds the volume groups' keyfiles; and every host of a cluster with `requirements.data: customer` has a `storage` block, an encrypted system and no volume group with `encrypted: false`. The whole host is judged, because customer data lands where nobody picks a volume: pod logs and etcd on the nodes' system disks, and the VMs' Talos config ISOs on the host's root.

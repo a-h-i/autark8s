@@ -6,6 +6,7 @@
       - not ansible_check_mode
       - install_verdict.ok is true
       - install_verdict.errors | length == 0
+      - install_verdict.targets | length > 0
       - install_host == inventory_hostname
       - erase_confirmed == install_host
     fail_msg: "The names check or the guard didn't hold in this run. Nothing was changed."
@@ -90,9 +91,16 @@
         set -o pipefail
         trap 'rm -rf --one-file-system "{{ install_files }}.conf" "{{ install_files }}.luks" /autosetup /autosetup.bak-* /installimage.*' EXIT
         export PATH=$PATH:/root/.oldroot/nfs/install
-        device=$(readlink -e "/dev/disk/by-id/{{ install_verdict.target.id }}")
-        if [ "$device" != "{{ install_verdict.target.device }}" ] || ! grep -qx 'DRIVE1 {{ install_verdict.target.device }}' "{{ install_files }}.conf"; then
-          echo "the system drive is ${device:-gone} now, not DRIVE1 {{ install_verdict.target.device }}" > "{{ install_files }}.log"
+        {% for t in install_verdict.targets %}
+        device=$(readlink -e "/dev/disk/by-id/{{ t.id }}")
+        if [ "$device" != "{{ t.device }}" ] || ! grep -qx 'DRIVE{{ loop.index }} {{ t.device }}' "{{ install_files }}.conf"; then
+          echo "the system drive is ${device:-gone} now, not DRIVE{{ loop.index }} {{ t.device }}" > "{{ install_files }}.log"
+          exit 3
+        fi
+        {% endfor %}
+        if [ "$(grep -c '^DRIVE[0-9]' "{{ install_files }}.conf")" != "{{ install_verdict.targets | length }}" ]; then
+          echo "the config has $(grep -c '^DRIVE[0-9]' "{{ install_files }}.conf") DRIVE lines, \
+        not the {{ install_verdict.targets | length }} system drives" > "{{ install_files }}.log"
           exit 3
         fi
         timeout 1800 installimage -a -c "{{ install_files }}.conf" </dev/null 2>&1 |

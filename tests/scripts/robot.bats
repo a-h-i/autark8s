@@ -100,8 +100,16 @@ if [[ $* == *" hostname" ]]; then
   echo "${STUB_HOSTNAME:-rescue}"
   exit
 fi
-# A drive lookup answers with the stub device, and fails without one.
+# A drive lookup answers with the stub device, and fails without one. STUB_DEVICES
+# ("<id>=<device> ..." ) answers per drive, for a system array.
 if [[ $* == *"readlink -e /dev/disk/by-id/"* ]]; then
+  if [[ -n ${STUB_DEVICES:-} ]]; then
+    call=$*
+    for pair in $STUB_DEVICES; do
+      [[ ${pair%%=*} == "${call##*/dev/disk/by-id/}" ]] && { echo "${pair#*=}"; exit; }
+    done
+    exit 1
+  fi
   [[ -n ${STUB_DEVICE:-} ]] || exit 1
   echo "$STUB_DEVICE"
   exit
@@ -673,7 +681,7 @@ probed() {
 
 # layout <drive> <root size_gib> <fs> <encrypted>: gives the probed host file a storage block.
 layout() {
-  D=$1 S=$2 F=$3 E=$4 yq -i '.storage = {"system": {"drive": strenv(D), "boot_gib": 1, "root_gib": env(S), "encrypted": env(E), "fs": strenv(F)},
+  D=$1 S=$2 F=$3 E=$4 yq -i '.storage = {"system": {"on": strenv(D), "boot_gib": 1, "root_gib": env(S), "encrypted": env(E), "fs": strenv(F)},
     "volume_groups": {"vms": {"on": strenv(D), "size_gib": 400, "encrypted": true}}}' "$f"
 }
 
@@ -707,6 +715,108 @@ IMAGE /root/.oldroot/nfs/images/Alma-1002-amd64-base.tar.zst" ]
   [ "$status" -eq 0 ]
   [[ "$output" == *$'\nPART /boot ext4 2G\nPART lvm system 40G\nLV system root / ext4 all\n'* ]]
   [[ "$output" != *"crypt"$'\n'* ]]
+}
+
+# mirror: the probed host's two HDDs become the system array, hdd1 first.
+hdd1=ata-EXAMPLE_HDD_2TB_S0000001
+hdd2=ata-EXAMPLE_HDD_2TB_S0000002
+mirror() {
+  H=$hdd1 T=$hdd2 yq -i '.storage = {"arrays": {"system": {"raid": 1, "drives": [strenv(H), strenv(T)]}},
+    "system": {"on": "system", "boot_gib": 1, "root_gib": 40, "encrypted": true, "fs": "xfs"}}' "$f"
+}
+
+@test "host installimage prints one DRIVE line per drive of a system array, in the host file's order, with SWRAID 1" {
+  probed
+  mirror
+  # The kernel names the drives the other way round to their order in the host file.
+  STUB_DEVICES="$hdd1=/dev/sdb $hdd2=/dev/sda" run "$fx/scripts/robot" host installimage host-9
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$(grep -v '^#' <<<"$output")" = "DRIVE1 /dev/sdb
+DRIVE2 /dev/sda
+SWRAID 1
+SWRAIDLEVEL 1
+HOSTNAME host-9
+BOOTLOADER grub
+SSHKEYS_URL /root/admins.pub
+FORCE_SIGN 1
+FORCE_GPT 2
+PART /boot/efi esp 256M
+PART /boot ext4 1G
+PART lvm system 40G crypt
+LV system root / xfs all
+IMAGE /root/.oldroot/nfs/images/Alma-1002-amd64-base.tar.zst" ]
+  [[ "$output" == *$'\n# DRIVE1 is /dev/disk/by-id/'"$hdd1"$'\nDRIVE1 /dev/sdb\n# DRIVE2 is /dev/disk/by-id/'"$hdd2"$'\nDRIVE2 /dev/sda\n'* ]]
+  [ "$(grep -c 'readlink -e' "$log/ssh")" -eq 2 ]
+}
+
+@test "host installimage takes --device once per drive of a system array and makes no SSH connection" {
+  probed
+  mirror
+  run "$fx/scripts/robot" host installimage host-9 --device /dev/sdb --device /dev/sda
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [[ "$output" == *$'\nDRIVE1 /dev/sdb\n'*$'\nDRIVE2 /dev/sda\nSWRAID 1\nSWRAIDLEVEL 1\n'* ]]
+  [ ! -s "$log/ssh" ]
+  run "$fx/scripts/robot" host installimage host-9 --device /dev/sdb
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"--device was given 1 time, and the system array system has 2 drives: give it once per drive, in the array's order"* ]]
+  [[ "$output" != *"DRIVE1"* ]]
+  run "$fx/scripts/robot" host installimage host-9 --device /dev/sdb --device /dev/sda --device /dev/sdc
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"--device was given 3 times, and the system array system has 2 drives"* ]]
+  [ ! -s "$log/ssh" ]
+}
+
+@test "host installimage refuses a system array's drive the server doesn't have" {
+  probed
+  mirror
+  STUB_DEVICES="$hdd1=/dev/sdb" run "$fx/scripts/robot" host installimage host-9
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"cannot find the drive $hdd2"* ]]
+  [[ "$output" != *"DRIVE1"* ]]
+}
+
+@test "host installimage refuses a system array that lists a drive twice, or has fewer than two drives" {
+  probed
+  mirror
+  H=$hdd1 yq -i '.storage.arrays.system.drives[1] = strenv(H)' "$f"
+  run "$fx/scripts/robot" host installimage host-9 --device /dev/sdb --device /dev/sda
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"the system array system lists the drive $hdd1 twice"* ]]
+  [[ "$output" != *"DRIVE1"* ]]
+  [ ! -s "$log/ssh" ]
+  mirror
+  H=$hdd1 yq -i '.storage.arrays.system.drives = [strenv(H)]' "$f"
+  run "$fx/scripts/robot" host installimage host-9 --device /dev/sdb
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"the system array system has 1 drive; a mirror needs two or more"* ]]
+  [[ "$output" != *"DRIVE1"* ]]
+}
+
+@test "host installimage for one system drive prints SWRAID 0 and no DRIVE2" {
+  probed
+  layout nvme-EXAMPLE_NVME_512GB_S0000001 60 xfs true
+  run "$fx/scripts/robot" host installimage host-9 --device /dev/nvme1n1
+  [ "$status" -eq 0 ]
+  [ "$output" = "# installimage config for host-9, from topology/hosts/host-9.yaml (scripts/robot host installimage).
+# The install play appends the CRYPTPASSWORD line on the rescue system, never here;
+# a config without \"crypt\" needs none.
+# DRIVE1 is /dev/disk/by-id/nvme-EXAMPLE_NVME_512GB_S0000001
+DRIVE1 /dev/nvme1n1
+SWRAID 0
+HOSTNAME host-9
+BOOTLOADER grub
+SSHKEYS_URL /root/admins.pub
+FORCE_SIGN 1
+FORCE_GPT 2
+PART /boot/efi esp 256M
+PART /boot ext4 1G
+PART lvm system 60G crypt
+LV system root / xfs all
+IMAGE /root/.oldroot/nfs/images/Alma-1002-amd64-base.tar.zst" ]
+  run "$fx/scripts/robot" host installimage host-9 --device /dev/nvme1n1 --device /dev/nvme0n1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"--device was given 2 times, and the system drive nvme-EXAMPLE_NVME_512GB_S0000001 is one drive: give it once"* ]]
+  [[ "$output" != *"DRIVE1"* ]]
 }
 
 @test "host installimage refuses a host file without a storage block and a drive the server doesn't have" {

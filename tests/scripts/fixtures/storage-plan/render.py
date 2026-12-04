@@ -27,6 +27,12 @@ def md_uid(*parts):
     return ":".join([h[0:8], h[8:16], h[16:24], h[24:32]])
 
 
+def md_dashed(mu):
+    """Returns an md UUID as lsblk prints it on a member: 8-4-4-4-12 hex digits."""
+    h = mu.replace(":", "")
+    return "-".join([h[0:8], h[8:12], h[12:16], h[16:20], h[20:32]])
+
+
 class Render:
     def __init__(self, sc):
         self.sc = sc
@@ -43,6 +49,7 @@ class Render:
         self.crypt = {}
         self.md_members = {}
         self.member_sb = {}
+        self.member_fs = {}
         self.drive_devs = {}
         self.tables = {}
         self.out = {}
@@ -82,7 +89,7 @@ class Render:
                 name = lk.get("mapper", "luks-" + u)
                 path = "/dev/mapper/" + name
                 msize = lk.get("size", size - offset)
-                self.node(path, "crypt", msize, dev)
+                self.node(path, "crypt", msize, dev, **{"log-sec": sector})
                 self.crypt[name] = dict(device=lk.get("status_device", dev), offset=offset // 512, size=msize // 512,
                                         sector=sector)
                 self.content(path, msize, lk.get("content"), where + ":luks")
@@ -116,7 +123,7 @@ class Render:
             dm = "/dev/mapper/%s-%s" % (vg.replace("-", "--"), lv["name"].replace("-", "--"))
             self.alias["/dev/%s/%s" % (vg, lv["name"])] = dm
             if lv.get("visible", True):
-                self.node(dm, "lvm", sum(n for _, n in ranges) * EXTENT, dev, fstype=lv.get("fs"))
+                self.node(dm, "lvm", sum(n for _, n in ranges) * EXTENT, dev, fstype=lv.get("fs"), uuid=lv.get("uuid"))
                 if lv.get("mount"):
                     self.blk[dm]["mountpoints"] = [lv["mount"]]
                     self.mounts.append((lv["mount"], dm, lv.get("fs", "xfs")))
@@ -181,7 +188,7 @@ class Render:
                               device=dev, unit="sectors", sectorsize=sector,
                               partitions=[])
                     if table == "gpt":
-                        pt["firstlba"] = 2048 if sector == 512 else 256
+                        pt["firstlba"] = d.get("firstlba", 2048 if sector == 512 else 256)
                         pt["lastlba"] = size // sector - (34 if sector == 512 else 6)
                     for p in parts:
                         if p.get("disk_missing"):
@@ -198,28 +205,39 @@ class Render:
                         rc=1, stdout="", stderr="sfdisk: /dev/disk/by-id/%s: does not contain a recognized partition table" % did)
 
     def arrays(self):
+        """Renders each array over its members, whole drives or partitions. An array's `removed` members still carry
+        its superblock and are out of it; its `rebuilding` members are in it as spares; metadata 1.0 shows the
+        filesystem on each member too."""
         lines = []
         for key, a in self.sc.get("arrays", {}).items():
             members = self.md_members.get(key, [])
             mu = a.get("uuid", md_uid(key, "md"))
             name = a.get("name", key)
+            meta = a.get("metadata", "1.2")
             listed = a.get("superblock_members", members)
             for m in members:
                 self.member_sb[m] = (mu, name)
-            lines.append("ARRAY /dev/md/%s  level=raid1 metadata=1.2 num-devices=%d UUID=%s name=%s\n   devices=%s"
-                         % (name.split(":")[-1], len(listed), mu, name, ",".join(listed)))
+                if self.blk[m]["type"] == "part":
+                    self.blk[m]["uuid"] = md_dashed(mu)
+                if meta == "1.0" and "fs" in (a.get("content") or {}):
+                    self.member_fs[m] = a["content"]["fs"]
+            lines.append("ARRAY /dev/md/%s  level=raid1 metadata=%s num-devices=%d UUID=%s%s\n   devices=%s"
+                         % (name.split(":")[-1], meta, a.get("raid_devices", len(listed)), mu,
+                            " name=" + name if a.get("examine_name", True) else "", ",".join(listed)))
             dev = a.get("dev")
             if not dev:
                 continue
+            inside = [m for m in members if m not in a.get("removed", [])]
             size = a.get("size", min(self.blk[m]["size"] for m in members) - 128 * 1024 * 1024)
-            for m in members:
-                self.node(dev, "raid1", size, m)
+            for m in inside:
+                self.node(dev, a.get("level", "raid1"), size, m)
             base = os.path.basename(dev)
-            exp = ["MD_LEVEL=raid1", "MD_DEVICES=%d" % len(members), "MD_METADATA=1.2", "MD_UUID=" + mu,
-                   "MD_DEVNAME=" + name.split(":")[-1], "MD_NAME=" + name]
-            for i, m in enumerate(members):
+            exp = ["MD_LEVEL=" + a.get("level", "raid1"), "MD_DEVICES=%d" % a.get("raid_devices", len(members)),
+                   "MD_METADATA=" + meta, "MD_UUID=" + mu, "MD_DEVNAME=" + name.split(":")[-1], "MD_NAME=" + name]
+            for i, m in enumerate(inside):
                 tag = m.replace("/", "_")[1:]
-                exp += ["MD_DEVICE_%s_ROLE=%d" % (tag, i), "MD_DEVICE_%s_DEV=%s" % (tag, m)]
+                role = "spare" if m in a.get("rebuilding", []) else "%d" % i
+                exp += ["MD_DEVICE_%s_ROLE=%s" % (tag, role), "MD_DEVICE_%s_DEV=%s" % (tag, m)]
             self.out["mdadm-detail:" + base] = dict(rc=0, stdout="\n".join(exp) + "\n")
             self.out["md-degraded:" + base] = dict(rc=0, stdout="%d\n" % a.get("degraded", 0))
             self.content(dev, size, a.get("content"), "md:" + key)
@@ -234,11 +252,13 @@ class Render:
             else:
                 self.out["md-member:" + did] = dict(rc=1, stdout="")
         for name, b in self.blk.items():
-            if b["type"] not in ("disk", "part", "crypt", "raid1"):
+            if b["type"] not in ("disk", "part", "crypt") and not b["type"].startswith("raid"):
                 continue
             types = {"gpt": ["gpt", "PMBR"], "dos": ["dos"]}.get(self.tables.get(name), []) if b["type"] == "disk" else []
             if b["fstype"]:
                 types.append(b["fstype"])
+            if name in self.member_fs:
+                types.append(self.member_fs[name])
             self.out["wipefs:" + os.path.basename(name)] = dict(rc=0, stdout="".join(t + "\n" for t in types))
 
     def tree(self, name):

@@ -60,9 +60,9 @@
         "system": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["drive", "boot_gib", "root_gib", "encrypted", "fs"],
+          "required": ["on", "boot_gib", "root_gib", "encrypted", "fs"],
           "properties": {
-            "drive": { "$ref": "#/$defs/drive" },
+            "on": { "$ref": "#/$defs/drive" },
             "boot_gib": { "type": "integer", "minimum": 1 },
             "root_gib": { "type": "integer", "minimum": 1 },
             "encrypted": { "type": "boolean" },

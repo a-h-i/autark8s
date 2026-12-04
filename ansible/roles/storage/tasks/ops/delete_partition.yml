@@ -32,6 +32,12 @@
   ansible.builtin.command: sgdisk --delete={{ storage_action.number }} /dev/disk/by-id/{{ storage_action.drive }}
   changed_when: true
 
+# partx --update leaves the kernel a partition the table no longer has. --delete exits 0 when the kernel has
+# already dropped it, and 1 on any other error, which stops the run.
+- name: Tell the kernel to drop partition {{ storage_action.number }}
+  ansible.builtin.command: partx --delete --nr {{ storage_action.number }} /dev/disk/by-id/{{ storage_action.drive }}
+  changed_when: true
+
 - name: Tell the kernel about the new partition table
   ansible.builtin.command: partx --update /dev/disk/by-id/{{ storage_action.drive }}
   changed_when: true

@@ -144,6 +144,16 @@ topology() {
   [ "$status" -eq 0 ]
 }
 
+@test "topology-schema fails for storage.system.drive: the field is storage.system.on" {
+  topology
+  yq -i '.storage.system.drive = .storage.system.on | del(.storage.system.on)' \
+    "$fx/topology/hosts/host-1.yaml"
+  run "$repo/scripts/check" --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"topology/hosts/host-1.yaml"* ]]
+  [[ "$output" == *"'drive' not allowed"* ]]
+}
+
 @test "topology-schema fails for a typo of an optional VM field" {
   topology
   yq -i '.node_pools.services.nodes["ci-services"] |= (.data_disk = .data_disks | del(.data_disks))' \
@@ -253,7 +263,7 @@ topology() {
 
 @test "topology-schema fails for a storage array that isn't a mirror" {
   topology
-  yq -i '.storage = {"arrays": {"hdd": {"raid": 5, "drives": ["ata-a", "ata-b"]}}, "system": {"drive": "nvme-a", "boot_gib": 1, "root_gib": 40, "encrypted": true, "fs": "xfs"},
+  yq -i '.storage = {"arrays": {"hdd": {"raid": 5, "drives": ["ata-a", "ata-b"]}}, "system": {"on": "nvme-a", "boot_gib": 1, "root_gib": 40, "encrypted": true, "fs": "xfs"},
     "volume_groups": {"vms": {"on": "nvme-a", "size_gib": 40, "encrypted": true}}}' \
     "$fx/topology/hosts/host-1.yaml"
   run "$repo/scripts/check" --root "$fx" --only topology-schema
@@ -263,7 +273,7 @@ topology() {
 
 @test "topology-schema fails for a volume group that doesn't say whether it's encrypted" {
   topology
-  yq -i '.storage = {"system": {"drive": "nvme-a", "boot_gib": 1, "root_gib": 40, "encrypted": true, "fs": "xfs"},
+  yq -i '.storage = {"system": {"on": "nvme-a", "boot_gib": 1, "root_gib": 40, "encrypted": true, "fs": "xfs"},
     "volume_groups": {"vms": {"on": "nvme-a", "size_gib": 40}}}' \
     "$fx/topology/hosts/host-1.yaml"
   run "$repo/scripts/check" --root "$fx" --only topology-schema
@@ -273,7 +283,7 @@ topology() {
 
 @test "topology-schema fails for a system block without root_gib" {
   topology
-  yq -i '.storage = {"system": {"drive": "nvme-a", "boot_gib": 1, "encrypted": true, "fs": "xfs"},
+  yq -i '.storage = {"system": {"on": "nvme-a", "boot_gib": 1, "encrypted": true, "fs": "xfs"},
     "volume_groups": {"vms": {"on": "nvme-a", "size_gib": 40, "encrypted": true}}}' \
     "$fx/topology/hosts/host-1.yaml"
   run "$repo/scripts/check" --root "$fx" --only topology-schema
@@ -283,7 +293,7 @@ topology() {
 
 @test "topology-schema fails for a volume group named system" {
   topology
-  yq -i '.storage = {"system": {"drive": "nvme-a", "boot_gib": 1, "root_gib": 40, "encrypted": true, "fs": "xfs"},
+  yq -i '.storage = {"system": {"on": "nvme-a", "boot_gib": 1, "root_gib": 40, "encrypted": true, "fs": "xfs"},
     "volume_groups": {"system": {"on": "nvme-a", "size_gib": 40, "encrypted": true}}}' \
     "$fx/topology/hosts/host-1.yaml"
   run "$repo/scripts/check" --root "$fx" --only topology-schema
@@ -293,7 +303,7 @@ topology() {
 
 @test "topology-schema fails for a volume group named images" {
   topology
-  yq -i '.storage = {"system": {"drive": "nvme-a", "boot_gib": 1, "root_gib": 40, "encrypted": true, "fs": "xfs"},
+  yq -i '.storage = {"system": {"on": "nvme-a", "boot_gib": 1, "root_gib": 40, "encrypted": true, "fs": "xfs"},
     "volume_groups": {"images": {"on": "nvme-a", "size_gib": 40, "encrypted": true}}}' \
     "$fx/topology/hosts/host-1.yaml"
   run "$repo/scripts/check" --root "$fx" --only topology-schema

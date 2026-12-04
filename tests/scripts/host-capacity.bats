@@ -20,7 +20,7 @@ cpus: { exclusive: [0, 1], shared: [2, 3, 4, 5] }
 storage:
   arrays:
     hdd: { raid: 1, drives: [ata-1, ata-2] }
-  system: { drive: nvme-1, boot_gib: 1, root_gib: 10, encrypted: true, fs: xfs }
+  system: { on: nvme-1, boot_gib: 1, root_gib: 10, encrypted: true, fs: xfs }
   volume_groups:
     vms: { on: nvme-1, size_gib: 101, encrypted: true }
     hdd: { on: hdd, encrypted: true }
@@ -214,4 +214,105 @@ on_terminal() {
   run "$repo/scripts/check" --root "$fx" --only host-capacity
   [ "$status" -eq 1 ]
   [[ "$output" == *"topology/hosts/a.yaml: the array hdd carries no volume group, so nothing can use it: put a volume group on it, or remove it from storage.arrays"* ]]
+}
+
+# mirrored: host m, whose system sits on a mirror of two HDDs of 5589 and 5600 GiB,
+# with /boot of 1 GiB and a root of 40, and `vms` on the same array.
+mirrored() {
+  cat > "$fx/topology/hosts/m.yaml" <<'YAML'
+name: m
+reserve_mib: 1000
+storage:
+  arrays:
+    system: { raid: 1, drives: [ata-HDD_A, ata-HDD_B] }
+  system: { on: system, boot_gib: 1, root_gib: 40, encrypted: true, fs: xfs }
+  volume_groups:
+    vms: { on: system, encrypted: true }
+hardware:
+  memory_mib: 10000
+  uplink: { mac: "00:00:00:00:00:02" }
+  drives:
+    - { id: ata-HDD_A, capacity_gib: 5589, type: hdd, model: m }
+    - { id: ata-HDD_B, capacity_gib: 5600, type: hdd, model: m }
+YAML
+}
+
+# fault_of_m <fault text>: the check fails with exactly one fault, a line holding that text.
+fault_of_m() {
+  run "$repo/scripts/check" --root "$fx" --only host-capacity
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"topology/hosts/m.yaml: $1"* ]]
+  [ "$(grep -c 'topology/hosts/m.yaml:' <<<"$output")" -eq 1 ]
+}
+
+@test "a volume group that takes the rest of a system array has the smaller drive less /boot, the root and 1 GiB" {
+  mirrored
+  # vms: 5589 - 1 - 40 - 1 = 5547. images: 40 - 1 = 39.
+  [ "$(line m "disk vms")" = "disk vms|5547 GiB|0 allocated|5547 GiB free|0%" ]
+  [ "$(line m "disk images")" = "disk images|39 GiB|0 allocated|39 GiB free|0%" ]
+  run "$repo/scripts/check" --root "$fx" --only host-capacity
+  [ "$status" -eq 0 ]
+}
+
+@test "a sized volume group on a system array has its size less 1 GiB" {
+  mirrored
+  yq -i '.storage.volume_groups.vms.size_gib = 20' "$fx/topology/hosts/m.yaml"
+  [ "$(line m "disk vms")" = "disk vms|19 GiB|0 allocated|19 GiB free|0%" ]
+}
+
+@test "a system array needs no volume group of its own, while a volume group sits whole on a third drive" {
+  mirrored
+  yq -i '.hardware.drives += [{"id": "ata-3", "capacity_gib": 100, "type": "hdd", "model": "m"}] |
+    del(.storage.volume_groups.vms) | .storage.volume_groups.raw = {"on": "ata-3", "encrypted": true}' "$fx/topology/hosts/m.yaml"
+  run "$repo/scripts/check" --root "$fx" --only host-capacity
+  [ "$status" -eq 0 ]
+  # The schema asks for more of a host file than the sums do, and hosts a and b don't meet it: check m alone.
+  mkdir -p "$BATS_TEST_TMPDIR/m/topology/hosts"
+  cp -r "$repo/scripts" "$BATS_TEST_TMPDIR/m/"
+  cp -r "$repo/topology/schemas" "$BATS_TEST_TMPDIR/m/topology/"
+  yq '.region = "fsn1.hetzner" | .address = "192.0.2.1" | .libvirt_uri = "qemu+ssh://root@192.0.2.1/system" |
+    .lock_memory = true | .cpus = {"exclusive": [0], "shared": [1]}' "$fx/topology/hosts/m.yaml" > "$BATS_TEST_TMPDIR/m/topology/hosts/m.yaml"
+  run "$repo/scripts/check" --root "$BATS_TEST_TMPDIR/m" --only topology-schema
+  [ "$status" -eq 0 ]
+}
+
+@test "the host-capacity check fails for a system.on that is neither an array nor a drive the hardware block lists" {
+  mirrored
+  yq -i '.storage.system.on = "raid-9" | del(.storage.volume_groups.vms) | del(.storage.arrays)' "$fx/topology/hosts/m.yaml"
+  fault_of_m "storage.system.on names raid-9, which is neither an array nor a drive its hardware block lists"
+}
+
+@test "the host-capacity check fails for a system drive that is in a second array" {
+  mirrored
+  yq -i '.storage.arrays.other = {"raid": 1, "drives": ["ata-HDD_A", "ata-HDD_B"]} |
+    .storage.volume_groups.bulk = {"on": "other", "encrypted": true}' "$fx/topology/hosts/m.yaml"
+  run "$repo/scripts/check" --root "$fx" --only host-capacity
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"topology/hosts/m.yaml: the drive ata-HDD_A is in the arrays system and other"* ||
+    "$output" == *"topology/hosts/m.yaml: the drive ata-HDD_A is in the arrays other and system"* ]]
+  [[ "$output" != *"over by"* && "$output" != *"carries"* ]]
+}
+
+@test "the host-capacity check fails for two volume groups without a size_gib on a system array" {
+  mirrored
+  yq -i '.storage.volume_groups.more = {"on": "system", "encrypted": true}' "$fx/topology/hosts/m.yaml"
+  run "$repo/scripts/check" --root "$fx" --only host-capacity
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"topology/hosts/m.yaml: the array system carries the volume groups vms and more, and neither has a size_gib"* ||
+    "$output" == *"topology/hosts/m.yaml: the array system carries the volume groups more and vms, and neither has a size_gib"* ]]
+  [ "$(grep -c 'topology/hosts/m.yaml:' <<<"$output")" -eq 1 ]
+}
+
+@test "the host-capacity check fails for slices that don't fit on a system array, by its smaller drive" {
+  mirrored
+  yq -i '.storage.volume_groups.vms.size_gib = 5600' "$fx/topology/hosts/m.yaml"
+  fault_of_m "the array system is over by 52 GiB (/boot, the root and volume groups take 5641 of 5589)"
+}
+
+@test "the host-capacity check fails for a size_gib on an array that isn't the system's" {
+  mirrored
+  yq -i '.hardware.drives += [{"id": "ata-3", "capacity_gib": 100, "type": "hdd", "model": "m"}, {"id": "ata-4", "capacity_gib": 100, "type": "hdd", "model": "m"}] |
+    .storage.arrays.data = {"raid": 1, "drives": ["ata-3", "ata-4"]} |
+    .storage.volume_groups.data = {"on": "data", "size_gib": 10, "encrypted": true}' "$fx/topology/hosts/m.yaml"
+  fault_of_m "the volume group data takes a slice of the array data: an array is used whole"
 }

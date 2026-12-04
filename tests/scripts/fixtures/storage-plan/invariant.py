@@ -2,7 +2,12 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""Checks a plan against the protected set, computed from the raw observation alone; prints each breach, exits 1 on any."""
+"""Checks a plan against the protected set, computed from the raw observation alone; prints each breach, exits 1 on any.
+
+The protected set: the chain under /, /boot, every BIOS boot and EFI partition on every disk under / and what sits on
+them, every PV of the root's volume group, and for each md array among them, the partitions its superblock names. The
+disks under / are one system drive, or every drive of a mirrored system; no action may name one, re-create its table
+or name one of its protected partitions by number."""
 import json
 import re
 import sys
@@ -47,45 +52,27 @@ def main(obs_path, plan_path):
             yield f
             yield from flat(f.get("children") or [])
 
+    def resolve(s):
+        m = re.match(r"/dev/disk/by-(id|partuuid|uuid)/(.+)$", s)
+        if not m:
+            return s
+        if m.group(1) == "id":
+            c = cmds.get("resolve:" + m.group(2), {})
+            return (c.get("stdout") or "").strip() or s
+        key = "partuuid" if m.group(1) == "partuuid" else "uuid"
+        found = [n for n in nodes if (nodes[n].get(key) or "").lower() == m.group(2).lower()]
+        return found[0] if len(found) == 1 else s
+
     mounts = {f["target"]: re.sub(r"\[.*\]$", "", f["source"])
               for f in flat(json.loads(cmds["findmnt"]["stdout"])["filesystems"])}
     if "/" not in mounts:
         return 0
     root = mounts["/"]
     chain = up(root)
-    disk = [n for n in chain if nodes[n]["type"] == "disk"][0]
+    disks = {n for n in chain if nodes[n]["type"] == "disk"}
     root_lv = [lv for lv in report(cmds, "lvs") if root in (lv.get("lv_dm_path"), lv.get("lv_path"))]
     vg_uuid = root_lv[0]["vg_uuid"] if root_lv else None
     vg_name = root_lv[0]["vg_name"] if root_lv else None
-    names = set(chain) - {disk}
-    if "/boot" in mounts:
-        names |= up(mounts["/boot"]) - {disk}
-    for pv in report(cmds, "pvs-all"):
-        if vg_uuid and pv.get("vg_uuid") == vg_uuid:
-            names |= up(pv["pv_name"]) - {disk}
-    partuuids = {(nodes[n].get("partuuid") or "").lower() for n in names if n in nodes} - {""}
-    sys_ids = [k.split(":", 1)[1] for k, c in cmds.items()
-               if k.startswith("resolve:") and (c.get("stdout") or "").strip() == disk]
-    for sid in sys_ids:
-        for p in json.loads(cmds["sfdisk:" + sid]["stdout"])["partitiontable"].get("partitions", []):
-            if (p.get("type") or "").lower() in (BIOS_BOOT, ESP):
-                partuuids.add(p["uuid"].lower())
-    names |= {n for n in nodes if (nodes[n].get("partuuid") or "").lower() in partuuids}
-    numbers = {nodes[n].get("partn") for n in nodes if (nodes[n].get("partuuid") or "").lower() in partuuids
-               and disk in up(n)}
-    forbidden = {s.lower() for s in names | partuuids | {disk} | {vg_uuid, vg_name} - {None}}
-    forbidden |= {s.lower() for sid in sys_ids for s in (sid, "/dev/disk/by-id/" + sid)}
-
-    def strings(v):
-        if isinstance(v, str):
-            yield v
-        elif isinstance(v, dict):
-            for x in v.values():
-                yield from strings(x)
-        elif isinstance(v, list):
-            for x in v:
-                yield from strings(x)
-
     kids = {}
     for n, ps in parents.items():
         for p in ps:
@@ -100,16 +87,46 @@ def main(obs_path, plan_path):
                     todo.append(c)
         return seen
 
-    def resolve(s):
-        m = re.match(r"/dev/disk/by-(id|partuuid|uuid)/(.+)$", s)
-        if not m:
-            return s
-        if m.group(1) == "id":
-            c = cmds.get("resolve:" + m.group(2), {})
-            return (c.get("stdout") or "").strip() or s
-        key = "partuuid" if m.group(1) == "partuuid" else "uuid"
-        found = [n for n in nodes if (nodes[n].get(key) or "").lower() == m.group(2).lower()]
-        return found[0] if len(found) == 1 else s
+    names = set(chain) - disks
+    if "/boot" in mounts:
+        names |= up(mounts["/boot"]) - disks
+    for pv in report(cmds, "pvs-all"):
+        if vg_uuid and pv.get("vg_uuid") == vg_uuid:
+            names |= up(pv["pv_name"]) - disks
+    sys_ids = [k.split(":", 1)[1] for k, c in cmds.items()
+               if k.startswith("resolve:") and (c.get("stdout") or "").strip() in disks]
+    boot_parts = set()
+    for sid in sys_ids:
+        for p in json.loads(cmds["sfdisk:" + sid]["stdout"])["partitiontable"].get("partitions", []):
+            if (p.get("type") or "").lower() in (BIOS_BOOT, ESP):
+                boot_parts.add(p["uuid"].lower())
+    for n in [n for n in nodes if (nodes[n].get("partuuid") or "").lower() in boot_parts]:
+        names |= down(n)
+    md_uuids = set()
+    for n in [n for n in names if n in nodes and nodes[n]["type"].startswith("raid")]:
+        detail = cmds.get("mdadm-detail:" + n.rsplit("/", 1)[-1], {}).get("stdout") or ""
+        md_uuids |= {m.group(1).lower() for m in re.finditer(r"(?m)^MD_UUID=(\S+)$", detail)}
+    for block in re.split(r"(?m)^(?=ARRAY)", cmds["mdadm-examine"].get("stdout") or ""):
+        u = re.search(r"UUID=(\S+)", block)
+        d = re.search(r"devices=(\S+)", block)
+        if u and d and u.group(1).lower() in md_uuids:
+            names |= {resolve(x) for x in d.group(1).split(",") if resolve(x) in nodes}
+    partuuids = {(nodes[n].get("partuuid") or "").lower() for n in names if n in nodes} - {""}
+    numbers = {d: {nodes[n].get("partn") for n in names if n in nodes and nodes[n]["type"] == "part" and d in up(n)}
+               for d in disks}
+    forbidden = {s.lower() for s in names | partuuids | disks | md_uuids | {vg_uuid, vg_name} - {None}}
+    forbidden |= {"/dev/disk/by-id/md-uuid-" + u for u in md_uuids}
+    forbidden |= {s.lower() for sid in sys_ids for s in (sid, "/dev/disk/by-id/" + sid)}
+
+    def strings(v):
+        if isinstance(v, str):
+            yield v
+        elif isinstance(v, dict):
+            for x in v.values():
+                yield from strings(x)
+        elif isinstance(v, list):
+            for x in v:
+                yield from strings(x)
 
     protected = {n.lower() for n in names}
     bad = []
@@ -119,13 +136,13 @@ def main(obs_path, plan_path):
             rest["_mapper"] = "/dev/mapper/" + a["mapper"]
         hits = sorted({s for s in strings(rest) if s.lower() in forbidden})
         hits += sorted({s for s in strings(rest) if s not in hits and resolve(s) in nodes
-                        and {n.lower() for n in down(resolve(s))} & (protected | {disk.lower()})})
+                        and {n.lower() for n in down(resolve(s))} & (protected | {d.lower() for d in disks})})
         if hits:
             bad.append("%s %s names %s" % (a["action"], a.get("target"), ", ".join(hits)))
-        on_sys = a.get("drive") in sys_ids or a.get("drive_dev") == disk
-        if on_sys and (a.get("new_table") or a["action"] == "wipe_drive"):
+        on = {resolve("/dev/disk/by-id/" + a["drive"]) if a.get("drive") else None, a.get("drive_dev")} & disks
+        if on and (a.get("new_table") or a["action"] == "wipe_drive"):
             bad.append("%s %s re-creates or wipes the system drive's table" % (a["action"], a.get("target")))
-        if on_sys and a.get("number") in numbers:
+        if any(a.get("number") in numbers[d] for d in on):
             bad.append("%s %s names the protected partition %s of the system drive" % (a["action"], a.get("target"), a["number"]))
     for b in bad:
         print("the plan breaks the protected set: " + b)

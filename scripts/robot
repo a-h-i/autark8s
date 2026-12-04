@@ -9,7 +9,7 @@
 #   scripts/robot host probe <ip> --name <name> [--write]
 #   scripts/robot host probe <name> [--write --force]
 #   scripts/robot host verify <name>
-#   scripts/robot host installimage <name> [--device <path>]
+#   scripts/robot host installimage <name> [--device <path>]...
 #   scripts/robot host name [--apply]
 #   scripts/robot host rescue <ip|name> [--reset [--confirm <name>] | --off]
 #   scripts/robot keys [--apply]
@@ -48,8 +48,11 @@
 #                   prints the server's installimage config, from the storage
 #                   block of its host file: /boot and the volume group that
 #                   holds the root. It asks the server, in the rescue system,
-#                   for the system drive's current device name, or takes it
-#                   from --device and makes no connection.
+#                   for each system drive's current device name, or takes them
+#                   from --device and makes no connection. A system on an array
+#                   has one DRIVE line per drive of the array, in the host
+#                   file's order, with SWRAID 1 and SWRAIDLEVEL 1, and takes
+#                   --device once per drive, in that order.
 #   host name       sets each known server's name in Robot to its host file's
 #                   name. Without --apply, it shows the changes and makes none.
 #   host rescue     turns on the rescue system with the admins' keys, for the next
@@ -80,7 +83,7 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/lib.sh"
 
 usage() {
   die "usage: scripts/robot host list | host status <name> [--no-ssh] | host probe <ip> --name <name> [--write] | host probe <name> [--write --force]
-       | host verify <name> | host installimage <name> [--device <path>] | host name [--apply]
+       | host verify <name> | host installimage <name> [--device <path>]... | host name [--apply]
        | host rescue <ip|name> [--reset [--confirm <name>] | --off] | keys [--apply]
        | vswitch list | vswitch status <vswitch> | vswitch pull <vswitch> [--force]
        | vswitch sync <vswitch> [--apply] | vswitch create <vswitch> --vlan <4000-4091>
@@ -414,41 +417,67 @@ device_path() {
 }
 
 cmd_installimage() {
-  local name=${1:-} device= given=false
+  local name=${1:-} given=0 value
+  local -a devices=() drives=()
   [[ -n $name && $name != -* ]] || usage
   shift
-  case $# in
-    0) ;;
-    2) [[ $1 == --device ]] || usage; device=$2; given=true ;;
-    *) usage ;;
-  esac
-  ! $given || device_path "$device" || die "--device takes a device path under /dev/, such as /dev/nvme0n1, not '$device'"
+  while (($# > 0)); do
+    [[ $1 == --device && $# -ge 2 ]] || usage
+    value=$2
+    device_path "$value" || die "--device takes a device path under /dev/, such as /dev/nvme0n1, not '$value'"
+    devices+=("$value")
+    given=$((given + 1))
+    shift 2
+  done
   local file=topology/hosts/$name.yaml
   [[ -f $root/$file ]] || die "no host file named $name"
-  local address drive boot_gib root_gib fs crypt known
+  local address on boot_gib root_gib fs crypt known drive device swraid
   address=$(yq '.address' "$root/$file")
-  drive=$(yq '.storage.system.drive // ""' "$root/$file")
-  [[ -n $drive ]] || die "$file has no storage block"
+  on=$(yq '.storage.system.on // ""' "$root/$file")
+  [[ -n $on ]] || die "$file has no storage block"
+  # The system sits on an array (every drive of it, in the host file's order) or on one drive.
+  if [[ $(O=$on yq '(.storage.arrays // {}) | has(strenv(O))' "$root/$file") == true ]]; then
+    while IFS= read -r drive; do drives+=("$drive"); done < <(O=$on yq '.storage.arrays[strenv(O)].drives[]' "$root/$file")
+    swraid=1
+    ((${#drives[@]} >= 2)) || die "the system array $on has ${#drives[@]} drive$( ((${#drives[@]} == 1)) || echo s); a mirror needs two or more"
+    drive=$(printf '%s\n' "${drives[@]}" | sort | uniq -d | head -n 1)
+    [[ -z $drive ]] || die "the system array $on lists the drive $drive twice"
+    ((given == 0 || given == ${#drives[@]})) ||
+      die "--device was given $given time$( ((given == 1)) || echo s), and the system array $on has ${#drives[@]} drives: give it once per drive, in the array's order"
+  else
+    drives=("$on")
+    swraid=0
+    ((given == 0 || given == 1)) ||
+      die "--device was given $given times, and the system drive $on is one drive: give it once"
+  fi
   boot_gib=$(yq '.storage.system.boot_gib' "$root/$file")
   root_gib=$(yq '.storage.system.root_gib' "$root/$file")
   fs=$(yq '.storage.system.fs' "$root/$file")
   crypt=
   [[ $(yq '.storage.system.encrypted' "$root/$file") != true ]] || crypt=" crypt"
-  if ! $given; then
-    # The kernel's drive names differ per boot; the rescue system's key is trusted for this connection only.
-    known=$(mktemp) || die "mktemp failed"
-    device=$(ssh -o UserKnownHostsFile="$known" -o StrictHostKeyChecking=accept-new "root@$address" \
-      "readlink -e /dev/disk/by-id/$drive") || { rm -f -- "$known"; die "cannot find the drive $drive on root@$address"; }
-    rm -f -- "$known"
-    device_path "$device" || die "the drive $drive is $device on root@$address, not a device"
+  if ((given == 0)); then
+    for drive in "${drives[@]}"; do
+      # The kernel's drive names differ per boot; the rescue system's key is trusted for this connection only.
+      known=$(mktemp) || die "mktemp failed"
+      device=$(ssh -o UserKnownHostsFile="$known" -o StrictHostKeyChecking=accept-new "root@$address" \
+        "readlink -e /dev/disk/by-id/$drive") || { rm -f -- "$known"; die "cannot find the drive $drive on root@$address"; }
+      rm -f -- "$known"
+      device_path "$device" || die "the drive $drive is $device on root@$address, not a device"
+      devices+=("$device")
+    done
   fi
   cat <<CONF
 # installimage config for $name, from $file (scripts/robot host installimage).
 # The install play appends the CRYPTPASSWORD line on the rescue system, never here;
 # a config without "crypt" needs none.
-# DRIVE1 is /dev/disk/by-id/$drive
-DRIVE1 $device
-SWRAID 0
+CONF
+  local n
+  for ((n = 0; n < ${#drives[@]}; n++)); do
+    printf '# DRIVE%d is /dev/disk/by-id/%s\nDRIVE%d %s\n' $((n + 1)) "${drives[n]}" $((n + 1)) "${devices[n]}"
+  done
+  printf 'SWRAID %d\n' "$swraid"
+  ((swraid == 0)) || echo "SWRAIDLEVEL 1"
+  cat <<CONF
 HOSTNAME $name
 BOOTLOADER grub
 SSHKEYS_URL /root/admins.pub

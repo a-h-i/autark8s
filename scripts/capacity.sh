@@ -8,6 +8,7 @@
 # host-capacity check fails on a negative figure or a disk layout that can't be built.
 
 # host_rows <topology dir>: the host files' drives and disk layout, one tab-separated line each.
+# The storage line has what storage.system.on names: a drive's id, or an array's name.
 host_rows() {
   local hosts=()
   shopt -s nullglob
@@ -17,7 +18,7 @@ host_rows() {
   yq -N '["host", .name, .hardware.memory_mib, .reserve_mib] | @tsv' "${hosts[@]}"
   yq -N 'select(.cpus) | ["cpus", .name, (.cpus.exclusive // [] | length), (.cpus.shared // [] | length)] | @tsv' "${hosts[@]}"
   yq -N '.name as $h | (.hardware.drives // [])[] | ["drive", $h, .id, .capacity_gib] | @tsv' "${hosts[@]}"
-  yq -N 'select(.storage) | ["storage", .name, .storage.system.drive, .storage.system.boot_gib, .storage.system.root_gib] | @tsv' "${hosts[@]}"
+  yq -N 'select(.storage) | ["storage", .name, .storage.system.on, .storage.system.boot_gib, .storage.system.root_gib] | @tsv' "${hosts[@]}"
   yq -N '.name as $h | (.storage.arrays // {}) | to_entries | .[] | ["array", $h, .key, (.value.drives | join(","))] | @tsv' "${hosts[@]}"
   yq -N '.name as $h | (.storage.volume_groups // {}) | to_entries | .[] |
     ["vg", $h, .key, .value.on, .value.size_gib // ""] | @tsv' "${hosts[@]}"
@@ -26,6 +27,8 @@ host_rows() {
 # A volume group's capacity in GiB comes from the host file's `storage` block,
 # less 1 GiB for partitioning, encryption and LVM: its size_gib; else its array's
 # smallest drive; else its whole drive, less /boot, the root and the slices on the system drive.
+# A system array (the array storage.system.on names) is a system drive whose size is
+# its smallest member: its volume groups take slices of it, and one may take the rest.
 # A host's pools are `images`, a dir pool with the root's capacity less 1 GiB, and
 # one logical pool per volume group, with its capacity. Unknown is -.
 _capacity_awk='
@@ -35,21 +38,25 @@ _capacity_awk='
   $1 == "vg" { vgs[$2 FS $3] = 1; on[$2 FS $3] = $4; slice[$2 FS $3] = $5; if ($5 != "") sliced_gib[$2 FS $4] += $5 }
   $1 == "host" { pools[$2 FS "images"] = "dir" }
   $1 == "vg" { pools[$2 FS $3] = "logical" }
+  # disk_gib(<host>, <drive or array>): the size of a drive, or of the smallest member of an array, in GiB; empty when unknown.
+  function disk_gib(h, name,    n, d, i, min) {
+    if (!((h FS name) in members)) return (h FS name) in size ? size[h FS name] : ""
+    n = split(members[h FS name], d, ",")
+    for (i = 1; i <= n; i++) {
+      if (!((h FS d[i]) in size)) return ""
+      if (min == "" || size[h FS d[i]] < min) min = size[h FS d[i]]
+    }
+    return min
+  }
   # vg_capacity(<host>, <volume group>): its capacity in GiB, or -.
-  function vg_capacity(h, v,    k, n, d, i, min) {
+  function vg_capacity(h, v,    k, s) {
     k = h FS v
     if (!(k in vgs)) return "-"
-    if ((h FS on[k]) in members) {
-      n = split(members[h FS on[k]], d, ",")
-      for (i = 1; i <= n; i++) {
-        if (!((h FS d[i]) in size)) return "-"
-        if (min == "" || size[h FS d[i]] < min) min = size[h FS d[i]]
-      }
-      return min - 1
-    }
+    s = disk_gib(h, on[k])
+    if (on[k] != sysdrive[h] && (h FS on[k]) in members) return s == "" ? "-" : s - 1
     if (slice[k] != "") return slice[k] - 1
-    if (!((h FS on[k]) in size)) return "-"
-    return size[h FS on[k]] - (on[k] == sysdrive[h] ? boot[h] + rootgib[h] + sliced_gib[h FS on[k]] : 0) - 1
+    if (s == "") return "-"
+    return s - (on[k] == sysdrive[h] ? boot[h] + rootgib[h] + sliced_gib[h FS on[k]] : 0) - 1
   }
   END {
     for (k in pools) {
@@ -92,9 +99,12 @@ host_capacity() {
 }
 
 # host_layout_errors <topology dir>: one line per fault in a host file's
-# `storage` block: a drive or array that isn't there, a drive or array used
-# twice, an array no volume group sits on, slices that don't fit on their drive,
-# or a volume group without a size_gib beside slices on a drive other than the system drive.
+# `storage` block: a drive or array that isn't there (storage.system.on included),
+# a drive or array used twice, an array no volume group sits on, slices that don't
+# fit on their drive or on the system array's smallest drive, or a volume group
+# without a size_gib beside slices on a drive other than the system drive. A system
+# array follows the rules of a system drive: it needs no volume group, takes slices,
+# and at most one volume group without a size_gib.
 host_layout_errors() {
   host_rows "$1" | awk -F'\t' "$_capacity_awk"'
     $1 == "drive" { has_drives[$2] = 1 }
@@ -112,38 +122,39 @@ host_layout_errors() {
       }
       for (h in sysdrive) {
         sd = sysdrive[h]
-        if (!known(h, sd)) fault(h, "storage.system names the drive " sd ", which its hardware block doesn\047t list")
+        if (!((h FS sd) in members) && !known(h, sd)) fault(h, "storage.system.on names " sd ", which is neither an array nor a drive its hardware block lists")
         if ((h FS sd) in inarray) fault(h, "the system drive " sd " is in the array " inarray[h FS sd])
         taken[h FS sd] = boot[h] + rootgib[h]
         sysdisk[h FS sd] = 1
       }
       for (k in vgs) {
         split(k, p, FS); h = p[1]; t = h FS on[k]
-        if (t in members) {
+        if ((t in members) && on[k] != sysdrive[h]) {
           if (slice[k] != "") fault(h, "the volume group " p[2] " takes a slice of the array " on[k] ": an array is used whole")
           if (t in whole) fault(h, "the array " on[k] " carries the volume groups " whole[t] " and " p[2])
           whole[t] = p[2]
           continue
         }
         if (t in inarray) fault(h, "the volume group " p[2] " is on the drive " on[k] ", which is in the array " inarray[t])
-        else if (!known(h, on[k])) fault(h, "the volume group " p[2] " is on " on[k] ", which is neither an array nor a drive its hardware block lists")
+        else if (!(t in members) && !known(h, on[k])) fault(h, "the volume group " p[2] " is on " on[k] ", which is neither an array nor a drive its hardware block lists")
         if (slice[k] != "") { taken[t] += slice[k]; sliced[t] = 1 }
         else {
-          if (t in whole) fault(h, "the drive " on[k] " carries the volume groups " whole[t] " and " p[2] ", and neither has a size_gib")
+          if (t in whole) fault(h, "the " ((t in members) ? "array " : "drive ") on[k] " carries the volume groups " whole[t] " and " p[2] ", and neither has a size_gib")
           whole[t] = p[2]
         }
       }
       for (t in members) if (!(t in whole)) {
         split(t, p, FS)
+        if (p[2] == sysdrive[p[1]]) continue
         fault(p[1], "the array " p[2] " carries no volume group, so nothing can use it: put a volume group on it, or remove it from storage.arrays")
       }
       for (t in whole) if ((t in sliced) && !(t in members) && !(t in sysdisk)) {
         split(t, p, FS)
         fault(p[1], "the drive " p[2] " carries " whole[t] " without a size_gib, beside other volume groups")
       }
-      for (t in taken) if ((t in size) && taken[t] > size[t]) {
-        split(t, p, FS)
-        fault(p[1], "the drive " p[2] " is over by " taken[t] - size[t] " GiB (/boot, the root and volume groups take " taken[t] " of " size[t] ")")
+      for (t in taken) {
+        split(t, p, FS); cap = disk_gib(p[1], p[2])
+        if (cap != "" && taken[t] > cap) fault(p[1], "the " ((t in members) ? "array " : "drive ") p[2] " is over by " taken[t] - cap " GiB (/boot, the root and volume groups take " taken[t] " of " cap ")")
       }
     }' | sort
 }

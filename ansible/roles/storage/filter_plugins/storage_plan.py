@@ -47,6 +47,7 @@ BIOS_BOOT = "21686148-6449-6E6F-744E-656564454649"
 ESP = "C12A7328-F81F-11D2-BA4B-00A0C93EC93B"
 TYPE_LUKS = "CA7D7CCB-63ED-4C53-861C-1742536059CC"
 TYPE_LVM = "E6D6D379-F507-44C2-A23C-238F2A3DF928"
+TYPE_RAID = "A19D880F-05FC-4D3B-A006-743F0F84911E"
 TYPECODE = {TYPE_LUKS: "8309", TYPE_LVM: "8e00"}
 CRYPTTAB_BEGIN = "# BEGIN storage role"
 CRYPTTAB_END = "# END storage role"
@@ -57,6 +58,7 @@ ALIGN = 2048
 SAME_SIZE_SECTORS = 2048
 PARTUUID_NS = uuidlib.UUID("1b671a64-40d5-491e-99b0-da01ff1f3341")
 REINSTALL = "Changing it is a reinstall with the current installimage config (FORCE_GPT 2)."
+REPLACE = "docs/procedures/replace-a-mirrored-drive.md"
 REMOVE_ORDER = ["add_to_devices_file", "retire_pool", "remove_vg", "close_luks", "erase_luks", "stop_array",
                 "delete_partition", "wipe_drive"]
 RESIZE_ORDER = ["resume_pvmove", "pvmove", "resize_pv", "resize_luks", "resize_partition"]
@@ -79,6 +81,10 @@ class Observation:
         self.cmds = (observed or {}).get("commands", {})
         self.declared = declared
         self.check_mode = bool(declared.get("check_mode"))
+        storage = declared.get("storage") or {}
+        on = (storage.get("system") or {}).get("on")
+        # The drives of a mirrored system: one of them may be gone, which the planner holds rather than refuses.
+        self.sys_ids = set(((storage.get("arrays") or {}).get(on) or {}).get("drives") or [])
         missing = [k for k in STATIC_KEYS if k not in self.cmds]
         missing += [k + ":" + d for d in declared.get("hardware_drives", []) for k in DRIVE_KEYS
                     if k + ":" + d not in self.cmds]
@@ -87,10 +93,10 @@ class Observation:
         if missing:
             return
         self._block()
-        self._signatures()
         self._mounts()
         self._lvm()
         self._md()
+        self._signatures()
         self._luks()
         self._domains()
 
@@ -142,7 +148,8 @@ class Observation:
             dev = r.get("stdout", "").strip() if r.get("rc", 0) == 0 else ""
             info = {"id": did, "dev": dev or None, "table": None}
             if not dev:
-                self.errors.append("the drive %s isn't on the host (/dev/disk/by-id/%s doesn't resolve)" % (did, did))
+                if did not in self.sys_ids:
+                    self.errors.append("the drive %s isn't on the host (/dev/disk/by-id/%s doesn't resolve)" % (did, did))
             elif dev not in self.devs:
                 self.errors.append("%s resolves to %s, which lsblk doesn't list" % (did, dev))
             elif self.devs[dev]["type"] != "disk":
@@ -163,8 +170,13 @@ class Observation:
                                    % (" and ".join(same), dev))
 
     def _signatures(self):
-        """Refuses a device on a hardware drive whose signatures wipefs reads differently from lsblk and sfdisk."""
+        """Refuses a device on a hardware drive whose signatures wipefs reads differently from lsblk and sfdisk.
+
+        A member of the array mounted at /boot/efi carries two: installimage gives that array metadata 1.0, at the
+        member's end, so its start reads as the vfat filesystem the array holds."""
         hw = {i["dev"] for i in self.drives.values() if i["dev"]}
+        efi = {m["uuid"] for n, m in self.md.items() if "/boot/efi" in self.devs[n]["mounts"]}
+        efi_members = {x for e in self.arrays if e["uuid"] in efi for x in e["devices"]}
         for name, d in sorted(self.devs.items()):
             disks = self.disks_under(name)
             if not disks or not set(disks) <= hw or not (d["type"] in ("disk", "part", "crypt") or d["type"].startswith("raid")):
@@ -177,7 +189,9 @@ class Observation:
             if self.cmds[key].get("rc", 0) != 0:
                 continue
             fs = sorted(found - TABLE_SIGNS)
-            if not d.get("fstype") and len(fs) > 1:
+            if name in efi_members and d.get("fstype") == "linux_raid_member" and fs == ["linux_raid_member", "vfat"]:
+                pass
+            elif not d.get("fstype") and len(fs) > 1:
                 if set(fs) & {"crypto_LUKS", "LVM2_member", "linux_raid_member"}:
                     self.errors.append("%s carries several signatures (%s), one of a kind the role keeps, so lsblk can't "
                                        "name it: check it by hand; `wipefs --all %s` clears it if nothing on it is needed"
@@ -302,6 +316,9 @@ class Observation:
         m = re.match(r"/dev/disk/by-(id|partuuid|uuid)/(.+)$|/dev/md/(.+)$", name or "")
         if not m:
             return name
+        if m.group(1) == "id" and m.group(2).startswith("md-uuid-") and hasattr(self, "md"):
+            found = [n for n, a in self.md.items() if a["uuid"].lower() == m.group(2)[len("md-uuid-"):].lower()]
+            return found[0] if len(found) == 1 else name
         if m.group(1) == "id":
             r = self.cmds.get("resolve:" + m.group(2))
             dev = (r.get("stdout") or "").strip() if r and r.get("rc", 0) == 0 else ""
@@ -346,7 +363,7 @@ class Observation:
                 if not f.get("MD_UUID") or deg is None or not deg.strip().isdigit():
                     self.errors.append("can't read mdadm --detail or the degraded count of %s" % name)
                     continue
-                self.md[name] = {"uuid": f["MD_UUID"], "name": f.get("MD_NAME", ""),
+                self.md[name] = {"uuid": f["MD_UUID"], "name": f.get("MD_NAME", ""), "level": f.get("MD_LEVEL", ""),
                                  "members": [self.canon(v) for k, v in f.items() if k.startswith("MD_DEVICE_") and k.endswith("_DEV")],
                                  "degraded": int(deg.strip())}
         self.member_sb = {}
@@ -385,9 +402,18 @@ class Observation:
             e = [e for e in self.arrays if e["uuid"] == m["uuid"]]
             if not e:
                 self.errors.append("%s (%s) isn't in mdadm --examine --scan" % (n, m["uuid"]))
-            elif set(e[0]["devices"]) != set(m["members"]):
+            elif set(e[0]["devices"]) != set(m["members"]) and not self._removed_members(m, e[0]):
                 self.errors.append("mdadm --detail of %s names %s, and mdadm --examine --scan names %s"
                                    % (n, ", ".join(sorted(m["members"])), ", ".join(sorted(e[0]["devices"]))))
+
+    def _removed_members(self, m, e):
+        """Says whether the disagreement is a member removed from an array on a mirrored system's drives, which keeps its
+        superblock: the array is degraded, mdadm --examine --scan names every member mdadm --detail names and more, and
+        every device it names is a partition of a drive of the system array. A host with one system drive has no such
+        drives, so there, and for any other array, the disagreement stays refused."""
+        sys_devs = {self.drives[d]["dev"] for d in self.sys_ids if self.drives.get(d, {}).get("dev")}
+        return bool(m["degraded"]) and set(m["members"]) < set(e["devices"]) and all(
+            x in self.devs and self.devs[x]["type"] == "part" and set(self.disks_under(x)) <= sys_devs for x in e["devices"])
 
     def _luks(self):
         self.luks = {}
@@ -497,6 +523,12 @@ class Planner:
         self.system = self.storage.get("system") or {}
         self.vgs = self.storage.get("volume_groups") or {}
         self.arrays = self.storage.get("arrays") or {}
+        # A mirrored host's system is on an array; its system drives are that array's, else the one system drive.
+        self.mirrored = self.system.get("on") in self.arrays
+        self.sys_ids = list(self.arrays[self.system["on"]].get("drives") or []) if self.mirrored else [self.system.get("on")]
+        self.sys_arrays = set()
+        self.sys_hold = []
+        self.held_asks = []
         self.errors = list(obs.errors)
         self.notes = []
         self.actions = []
@@ -505,7 +537,8 @@ class Planner:
         if not self.errors:
             self._declaration()
             self._protect()
-        for step in (self._kernel_vs_disk, self._walk_all, self._removals, self._layout, self._resizes, self._creates):
+        for step in (self._kernel_vs_disk, self._walk_all, self._removals, self._layout, self._resizes, self._creates,
+                     self._held_changes):
             if not self.errors:
                 step()
         if not self.errors:
@@ -516,12 +549,12 @@ class Planner:
                 "root_vg_uuid": self.root_vg_uuid}
 
     def guard(self, actions):
-        """Refuses any action that touches the protected set or re-creates the system drive's table."""
+        """Refuses any action that touches the protected set or re-creates a system drive's table."""
         o = self.o
-        sd = self.system.get("drive")
         uuids = {(o.devs[n].get("partuuid") or "").lower() for n in self.protected} - {""}
-        uuids |= {p["uuid"] for p in self.sys_table["parts"] if p["type"] in (BIOS_BOOT, ESP)}
-        numbers = {p["n"] for p in self.sys_table["parts"] if p["uuid"] in uuids}
+        uuids |= {p["uuid"] for t in self.sys_tables.values() for p in t["parts"] if p["type"] in (BIOS_BOOT, ESP)}
+        numbers = {did: {p["n"] for p in t["parts"] if p["uuid"] in uuids} for did, t in self.sys_tables.items()}
+        uuids |= {o.md[n]["uuid"].lower() for n in self.protected if n in o.md}
         root_vg = {self.root_vg_uuid, o.vgs.get(self.root_vg_uuid, {}).get("vg_name")} - {None}
         by_partuuid = {(d.get("partuuid") or "").lower(): n for n, d in o.devs.items() if d.get("partuuid")}
 
@@ -547,9 +580,9 @@ class Planner:
                     self.errors.append("%s names %s, which is protected; nothing was planned" % (what, x))
                 elif dev in o.devs and ({dev} | set(o.descendants(dev))) & self.protected:
                     self.errors.append("%s reaches %s, which is protected; nothing was planned" % (what, x))
-            if a.get("drive") == sd and (a.get("new_table") or a.get("action") == "wipe_drive"):
+            if a.get("drive") in numbers and (a.get("new_table") or a.get("action") == "wipe_drive"):
                 self.errors.append("%s would re-create the system drive's table; nothing was planned" % what)
-            if a.get("drive") == sd and a.get("number") in numbers:
+            if a.get("number") in numbers.get(a.get("drive"), ()):
                 self.errors.append("%s names partition %s of the system drive, which is protected; nothing was planned"
                                    % (what, a["number"]))
 
@@ -570,6 +603,16 @@ class Planner:
                 used.setdefault(m, []).append("the array " + a)
         for v, spec in sorted(self.vgs.items()):
             on = spec.get("on")
+            if self.mirrored and on == self.system.get("on"):
+                # Its mirror is named after it, as a declared array is: both would be /dev/md/<name> in mdadm.conf.
+                if v in self.arrays:
+                    self.errors.append("the volume group %s on the system array has the name of the array %s: its mirror "
+                                       "is /dev/md/%s too" % (v, v, v))
+                continue
+            if self.mirrored and on in self.sys_ids:
+                self.errors.append("the volume group %s is on %s, a drive of the system array %s: put it on the array"
+                                   % (v, on, self.system.get("on")))
+                continue
             if on in self.arrays:
                 if spec.get("size_gib"):
                     self.errors.append("the volume group %s takes a slice of the array %s: an array is used whole" % (v, on))
@@ -577,7 +620,7 @@ class Planner:
                 continue
             if on not in hw:
                 self.errors.append("the volume group %s is on %s, which is neither an array nor a drive in hardware.drives" % (v, on))
-            if not spec.get("size_gib") and on != self.system.get("drive"):
+            if not spec.get("size_gib") and on != self.system.get("on"):
                 used.setdefault(on, []).append("the volume group " + v)
             else:
                 used.setdefault("sliced:" + on, []).append(v)
@@ -588,15 +631,18 @@ class Planner:
                 users = users + ["the slices " + ", ".join(used["sliced:" + m])]
             if len(users) > 1:
                 self.errors.append("%s is used by %s" % (m.replace("array:", "the array "), " and ".join(users)))
-        for a in sorted(set(self.arrays) - {s.get("on") for s in self.vgs.values()}):
+        for a in sorted(set(self.arrays) - {s.get("on") for s in self.vgs.values()} - {self.system.get("on")}):
             self.errors.append("the array %s carries no volume group, so nothing can use it: put a volume group on it, "
                                "or remove it from storage.arrays" % a)
         for m in sorted({m for a in self.arrays.values() for m in a.get("drives", [])}):
             if m not in hw:
                 self.errors.append("the array member %s isn't in hardware.drives" % m)
-        sd = self.system.get("drive")
+        sd = self.system.get("on")
         unsized = [v for v, s in sorted(self.vgs.items()) if s.get("on") == sd and not s.get("size_gib")]
-        if len(unsized) > 1:
+        if len(unsized) > 1 and self.mirrored:
+            self.errors.append("the system array carries the volume groups %s without a size_gib: at most one can take "
+                               "the rest of its drives" % " and ".join(unsized))
+        elif len(unsized) > 1:
             self.errors.append("the system drive carries the volume groups %s without a size_gib: at most one can take "
                                "the rest of the drive" % " and ".join(unsized))
 
@@ -610,21 +656,25 @@ class Planner:
         chain = [self.root_dev] + o.ancestors(self.root_dev)
         types = {n: o.devs[n]["type"] for n in chain}
         raid = [n for n in chain if types[n].startswith("raid")]
+        if self.mirrored:
+            self._protect_mirror(root[0], chain, types, raid)
+            return
         if raid:
-            self.errors.append("the root is on an md array (%s), which is out of scope. %s" % (raid[0], REINSTALL))
+            self.errors.append("the root is on an md array (%s), and storage.system.on %s names a drive, not an array. %s"
+                               % (raid[0], self.system.get("on"), REINSTALL))
             return
         disks = [n for n in chain if types[n] == "disk"]
         if len(disks) != 1:
             self.errors.append("the root sits on %d disks (%s); one is expected. %s" % (len(disks), ", ".join(disks), REINSTALL))
             return
         self.root_disk = disks[0]
-        sd = self.system.get("drive")
+        sd = self.system.get("on")
         sd_dev = o.drives.get(sd, {}).get("dev")
         if sd not in o.drives:
-            self.errors.append("storage.system.drive %s isn't in hardware.drives" % sd)
+            self.errors.append("storage.system.on %s isn't in hardware.drives" % sd)
             return
         if sd_dev != self.root_disk:
-            self.errors.append("the disk under / is %s (%s), not storage.system.drive %s. %s"
+            self.errors.append("the disk under / is %s (%s), not storage.system.on %s. %s"
                                % (self.root_disk, o.drive_of.get(self.root_disk, "not in hardware.drives"), sd, REINSTALL))
             return
         lvm = [n for n in chain if types[n] == "lvm"]
@@ -641,28 +691,17 @@ class Planner:
             return
         self.root_vg_uuid = pv["vg_uuid"]
         self.root_luks = self.root_part if crypt else None
-        if bool(crypt) != bool(self.system.get("encrypted")):
-            self.errors.append("the root is %s, and storage.system.encrypted is %s. %s"
-                               % ("encrypted" if crypt else "not encrypted", str(bool(self.system.get("encrypted"))).lower(), REINSTALL))
-        if root[0]["fstype"] != self.system.get("fs"):
-            self.errors.append("the root's filesystem is %s, not %s. %s" % (root[0]["fstype"], self.system.get("fs"), REINSTALL))
+        self._root_fs(root[0], crypt)
         table = o.drives[sd]["table"]
         if not table or table["label"] != "gpt":
             self.errors.append("%s (%s) has %s, not GPT. %s"
                                % (self.root_disk, sd, "a %s partition table" % table["label"] if table else "no partition table", REINSTALL))
             return
-        self.sys_table = table
-        boot = [f for f in o.fstab if f.get("target") == "/boot"]
-        mounted = [m for m in o.mounts if m["target"] == "/boot"]
-        if not boot:
-            self.errors.append("/boot is not in /etc/fstab: it can't be told from the drive's other partitions")
-            return
-        if not mounted:
-            self.errors.append("/boot is in /etc/fstab but not mounted: mount it, then run again")
-            return
-        self.boot_dev = o.by_tag(boot[0].get("source"))
-        if self.boot_dev != mounted[0]["source"]:
-            self.errors.append("/boot in /etc/fstab (%s) isn't the device mounted there (%s)" % (boot[0].get("source"), mounted[0]["source"]))
+        self.sys_tables = {sd: table}
+        self.sys_present = [sd]
+        self.sys_devs = [self.root_disk]
+        self.boot_dev = self._boot()
+        if not self.boot_dev:
             return
         by_n = {p["n"]: p for p in table["parts"]}
         if not any(p["type"] in (BIOS_BOOT, ESP) for p in table["parts"]):
@@ -683,6 +722,164 @@ class Planner:
         for pvname in o.vg_pvs.get(self.root_vg_uuid, []):
             prot |= {pvname} | set(o.ancestors(pvname))
         self.protected = prot - {self.root_disk}
+
+    def _root_fs(self, root, crypt):
+        if bool(crypt) != bool(self.system.get("encrypted")):
+            self.errors.append("the root is %s, and storage.system.encrypted is %s. %s"
+                               % ("encrypted" if crypt else "not encrypted", str(bool(self.system.get("encrypted"))).lower(), REINSTALL))
+        if root["fstype"] != self.system.get("fs"):
+            self.errors.append("the root's filesystem is %s, not %s. %s" % (root["fstype"], self.system.get("fs"), REINSTALL))
+
+    def _boot(self):
+        """Returns the device mounted at /boot, once /etc/fstab and the mounts agree on it."""
+        o = self.o
+        boot = [f for f in o.fstab if f.get("target") == "/boot"]
+        mounted = [m for m in o.mounts if m["target"] == "/boot"]
+        if not boot:
+            self.errors.append("/boot is not in /etc/fstab: it can't be told from the drive's other partitions")
+            return None
+        if not mounted:
+            self.errors.append("/boot is in /etc/fstab but not mounted: mount it, then run again")
+            return None
+        dev = o.by_tag(boot[0].get("source"))
+        if dev != mounted[0]["source"]:
+            self.errors.append("/boot in /etc/fstab (%s) isn't the device mounted there (%s)" % (boot[0].get("source"), mounted[0]["source"]))
+            return None
+        return dev
+
+    def _members(self, md):
+        """Returns an array's members on each present system drive, and its members anywhere else."""
+        o = self.o
+        on, stray = {}, []
+        for m in sorted(o.md[md]["members"]):
+            disks = o.disks_under(m)
+            did = o.drive_of.get(disks[0]) if len(disks) == 1 else None
+            if o.devs.get(m, {}).get("type") != "part" or did not in self.sys_ids:
+                stray.append(m)
+            else:
+                on.setdefault(did, []).append(m)
+        return on, stray
+
+    def _protect_mirror(self, root, chain, types, raid):
+        """Checks the root, /boot and the boot partitions of a mirrored system are installimage's, and protects them."""
+        o = self.o
+        a = self.system["on"]
+        if any(d not in o.drives for d in self.sys_ids):
+            return
+        present = self.sys_present = [d for d in self.sys_ids if o.drives[d]["dev"]]
+        self.sys_devs = [o.drives[d]["dev"] for d in present]
+        if not raid:
+            self.errors.append("the root isn't on an md array, and storage.system.on %s names an array. %s" % (a, REINSTALL))
+            return
+        if len(raid) != 1:
+            self.errors.append("the root sits on %d md arrays (%s); one is expected. %s" % (len(raid), ", ".join(raid), REINSTALL))
+            return
+        md = self.root_md = raid[0]
+        level = sorted({types[md], o.md[md]["level"]} - {"raid1"})
+        if level:
+            self.errors.append("the root's array %s is %s, not RAID1. %s" % (md, level[0], REINSTALL))
+            return
+        on, stray = self._members(md)
+        if not on:
+            self.errors.append("the root's array %s has no member on a drive of the array %s (%s): the running root isn't "
+                               "the system the host file describes. %s" % (md, a, ", ".join(self.sys_ids), REINSTALL))
+            return
+        for m in stray:
+            disks = o.disks_under(m)
+            self.errors.append("the root's array %s has the member %s on %s, which isn't a drive of the array %s. %s"
+                               % (md, m, o.drive_of.get(disks[0], disks[0]) if disks else "no drive", a, REINSTALL))
+            return
+        for did in present:
+            if len(on.get(did, [])) > 1:
+                self.errors.append("the root's array %s has %d members on %s; one is expected. %s"
+                                   % (md, len(on[did]), did, REINSTALL))
+                return
+            if not on.get(did) and not o.md[md]["degraded"]:
+                self.errors.append("the root's array %s has no member on %s, a drive of the array %s, and isn't degraded. %s"
+                                   % (md, did, a, REINSTALL))
+                return
+        disks = [n for n in chain if types[n] == "disk"]
+        if set(disks) - set(self.sys_devs):
+            self.errors.append("the disks under / are %s, not the drives of the array %s (%s). %s"
+                               % (", ".join(sorted(disks)), a, ", ".join(self.sys_ids), REINSTALL))
+            return
+        lvm = [n for n in chain if types[n] == "lvm"]
+        crypt = [n for n in chain if types[n] == "crypt"]
+        under = crypt[0] if crypt else md
+        if not lvm or len(crypt) > 1 or o.parents[lvm[0]] != [under] or o.parents[under] and under != md and o.parents[under] != [md]:
+            self.errors.append("the root isn't a logical volume on the array %s. %s" % (md, REINSTALL))
+            return
+        self.root_pv = under
+        pv = o.pvs.get(under)
+        if not pv:
+            self.errors.append("the root's physical volume %s isn't in pvs" % under)
+            return
+        self.root_vg_uuid = pv["vg_uuid"]
+        self.root_luks = md if crypt else None
+        self._root_fs(root, crypt)
+        self.sys_tables = {}
+        blank = []
+        for did in present:
+            table = o.drives[did]["table"]
+            if not table and o.md[md]["degraded"]:
+                # A drive with no partition table while the root's array runs without it: a replacement not yet
+                # partitioned. It is held as a drive that isn't there, and nothing plans an action on it.
+                blank.append(did)
+                continue
+            if not table or table["label"] != "gpt":
+                self.errors.append("%s (%s) has %s, not GPT. %s" % (o.drives[did]["dev"], did, "a %s partition table"
+                                                                      % table["label"] if table else "no partition table", REINSTALL))
+                return
+            self.sys_tables[did] = table
+        self.sys_present = [d for d in present if d not in blank]
+        self.boot_dev = self._boot()
+        if not self.boot_dev:
+            return
+        boot_on, boot_stray = self._members(self.boot_dev) if self.boot_dev in o.md else ({}, [self.boot_dev])
+        if (o.devs[self.boot_dev]["type"] != "raid1" or o.md[self.boot_dev]["level"] != "raid1" or boot_stray
+                or any(len(boot_on.get(d, [])) > 1 or not boot_on.get(d) and not o.md[self.boot_dev]["degraded"]
+                       for d in present)):
+            self.errors.append("/boot (%s) isn't a RAID1 array of one partition on each drive of the array %s. %s"
+                               % (self.boot_dev, a, REINSTALL))
+            return
+        for did in self.sys_present:
+            table = self.sys_tables[did]
+            if not any(p["type"] in (BIOS_BOOT, ESP) for p in table["parts"]):
+                self.errors.append("%s (%s) has no BIOS boot partition. %s" % (o.drives[did]["dev"], did, REINSTALL))
+            by_n = {p["n"]: p for p in table["parts"]}
+            for dev, key, what in ((boot_on.get(did), "boot_gib", "/boot (%s)"), (on.get(did), "root_gib", "the root's partition (%s)")):
+                if not dev:
+                    continue
+                size = by_n[o.devs[dev[0]]["partn"]]["size"] * table["sector"]
+                want = _int(self.system.get(key)) * GIB
+                if abs(size - want) > LAYOUT_SLACK:
+                    self.errors.append("%s is %s, not %s %s. %s" % (what % dev[0], gib(size), key, self.system.get(key), REINSTALL))
+        # The protected set: the arrays under /, /boot and /boot/efi with every partition their superblocks name,
+        # the BIOS boot and EFI partitions of every system drive, and the root's volume group's physical volumes.
+        prot = set(chain) | {self.boot_dev} | set(o.ancestors(self.boot_dev))
+        for m in [m for m in o.mounts if m["target"] == "/boot/efi" and m["source"] in o.devs]:
+            prot |= {m["source"]} | set(o.ancestors(m["source"]))
+        for table in self.sys_tables.values():
+            for p in table["parts"]:
+                if p["type"] in (BIOS_BOOT, ESP):
+                    for n in [n for n, d in o.devs.items() if (d.get("partuuid") or "").lower() == p["uuid"]]:
+                        prot |= {n} | set(o.descendants(n))
+        for pvname in o.vg_pvs.get(self.root_vg_uuid, []):
+            prot |= {pvname} | set(o.ancestors(pvname))
+        self.sys_arrays = {o.md[n]["uuid"] for n in prot if n in o.md}
+        prot |= {x for e in o.arrays if e["uuid"] in self.sys_arrays for x in e["devices"] if x in o.devs}
+        self.protected = prot - set(self.sys_devs)
+        # Not whole: a drive gone, or an array on the system drives degraded, recovering or missing a member.
+        self.sys_hold = ["the drive %s isn't on the host" % d for d in self.sys_ids if d not in present]
+        self.sys_hold += ["%s (%s) is blank, with no partition table" % (o.drives[d]["dev"], d) for d in blank]
+        for n, m in sorted(o.md.items()):
+            if m["degraded"] and m["members"] and all(set(o.disks_under(x)) <= set(self.sys_devs) for x in m["members"]):
+                self.sys_hold.append("%s (%s) is degraded, recovering or misses a member (has %s)"
+                                     % (m["name"], n, ", ".join(sorted(m["members"]))))
+        if self.sys_hold:
+            self.notes.append("the system array %s isn't whole: %s. Nothing on its drives changes this run: replace the "
+                              "drive with %s, or let the recovery finish, then run again"
+                              % (a, "; ".join(self.sys_hold), REPLACE))
 
     def _kernel_vs_disk(self):
         o = self.o
@@ -711,7 +908,7 @@ class Planner:
         self.keep = set()
         self.keep_vgs = set()
         self.keep_luks = set()
-        self.keep_arrays = set()
+        self.keep_arrays = set(self.sys_arrays)
         self.wipe = {}
         self.new_table = set()
         self.hw_devs = {i["dev"] for i in o.drives.values() if i["dev"]}
@@ -724,10 +921,13 @@ class Planner:
         for did, info in sorted(o.drives.items()):
             for p in (info["table"] or {}).get("parts", []):
                 if p["name"]:
-                    names.setdefault(p["name"], []).append("%s partition %d" % (did, p["n"]))
+                    names.setdefault(p["name"], []).append((did, p["n"]))
         for name, where in sorted(names.items()):
-            if len(where) > 1:
-                self.errors.append("the GPT name %s is on %s: rename or remove one by hand" % (name, " and ".join(where)))
+            dids = [did for did, n in where]
+            mirror = self.mirrored and set(dids) <= set(self.sys_ids) and len(set(dids)) == len(dids)
+            if len(where) > 1 and not mirror:
+                self.errors.append("the GPT name %s is on %s: rename or remove one by hand"
+                                   % (name, " and ".join("%s partition %d" % w for w in where)))
         self.roles = self._roles()
         for did, role in sorted(self.roles.items()):
             info = o.drives[did]
@@ -742,10 +942,13 @@ class Planner:
         self.stacks = [self._walk(v, s) for v, s in sorted(self.vgs.items())]
 
     def _roles(self):
-        sd = self.system.get("drive")
+        sd = self.system.get("on")
         roles = {did: ("unmentioned",) for did in self.o.drives}
-        roles[sd] = ("system",)
+        for did in self.sys_ids:
+            roles[did] = ("system",)
         for a, spec in self.arrays.items():
+            if a == sd:
+                continue
             for m in spec.get("drives", []):
                 roles[m] = ("member", a)
         for v, spec in self.vgs.items():
@@ -800,10 +1003,13 @@ class Planner:
               "base": None, "kind": None, "skip": False, "create": [], "replaces": [], "top": None, "mapper": None,
               "pv": None, "part": None}
         on = st["on"]
-        if on in self.arrays:
+        if self.mirrored and on == self.system.get("on"):
+            st["kind"] = "mirror"
+            st["base"] = self._mirror_base(v, st)
+        elif on in self.arrays:
             st["kind"] = "array"
             st["base"] = self._array_base(on, st)
-        elif on == self.system.get("drive") or st["size_gib"]:
+        elif on == self.system.get("on") or st["size_gib"]:
             st["kind"] = "slice"
             st["base"] = self._slice_base(v, st)
         else:
@@ -959,8 +1165,90 @@ class Planner:
             self._hold(st, "the array %s (%s) is degraded, recovering or misses a member (has %s): nothing on it "
                            "changes this run; replace the drive by hand or let the recovery finish, then run again"
                        % (a, md[0], ", ".join(sorted(info["members"])) or "none"))
-            return None
         return md[0]
+
+    def _mirror_base(self, v, st):
+        """Returns the array of a volume group on the system array: a partition named <vg> on each system drive, all of
+        them in one array named <vg>. While the system array isn't whole, the one array named <vg> that runs on them
+        is held. Partitions named <vg> that are less than that are deleted and made again only when nothing is on any
+        of them; one that holds a superblock, a LUKS header or a signature may be the only copy left, and is refused."""
+        o = self.o
+        parts = {}
+        for did in self.sys_present:
+            for p in self.sys_tables[did]["parts"]:
+                if p["name"] == v:
+                    parts.setdefault(did, []).append(p)
+        devs = {did: self.part_dev.get((did, ps[0]["n"])) for did, ps in parts.items() if len(ps) == 1}
+        found = [e for e in o.arrays if e["suffix"] == v and set(e["devices"]) & set(devs.values())]
+        running = [n for n, m in o.md.items() if len(found) == 1 and m["uuid"] == found[0]["uuid"]]
+        if self.sys_hold:
+            accepted = bool(running)
+        else:
+            accepted = (set(parts) == set(self.sys_present)
+                        and all(len(ps) == 1 and ps[0]["type"] == TYPE_RAID for ps in parts.values())
+                        and all(devs.values()) and len(found) == 1 and set(found[0]["devices"]) == set(devs.values()))
+        if not accepted:
+            held, named, holding = [], [], False
+            for did in self.sys_present:
+                for p in parts.get(did, []):
+                    what = self._carries(self.part_dev.get((did, p["n"])))
+                    holding = holding or bool(what)
+                    named.append("%s partition %d: %s" % (did, p["n"], what or "nothing"))
+                    held.append(named[-1])
+                if did not in parts:
+                    held.append("%s: no partition named %s" % (did, v))
+            if holding:
+                self.errors.append("%s: the partitions named %s aren't one mirror on every drive of the array %s, and they "
+                                   "hold something: %s. Nothing on them is deleted: check them by hand, or take %s out of "
+                                   "the host file to have them removed" % (v, v, st["on"], "; ".join(held), v))
+                st["skip"] = True
+            elif parts and not self.sys_hold:
+                self.notes.append("%s: the partitions named %s (%s) aren't one mirror on every drive of the array %s, and "
+                                  "nothing is on them; they are deleted and made again"
+                                  % (v, v, "; ".join(named), st["on"]))
+            return None
+        u = found[0]["uuid"]
+        self.keep_arrays.add(u)
+        if self.sys_hold:
+            # The system array isn't whole: keep the mirror of v that runs; a change is refused at the end.
+            self.keep |= set(found[0]["devices"]) & set(devs.values())
+            st["base"] = running[0]
+            self._hold(st, None)
+            luks = o.luks.get(running[0]) if o.devs[running[0]].get("fstype") == "crypto_LUKS" else None
+            if st["enc"] and not (luks and luks["label"] == v):
+                self.held_asks.append("%s encrypted" % v)
+            elif not st["enc"] and luks:
+                self.held_asks.append("%s unencrypted" % v)
+            return running[0]
+        self.keep |= set(devs.values())
+        if not running:
+            self._not_assembled(st)
+            return None
+        return running[0]
+
+    def _carries(self, dev):
+        """Says what is on a partition: an md superblock, a LUKS header, a signature, or "" for nothing."""
+        o = self.o
+        if not dev:
+            return ""
+        arrays = [e["name"] for e in o.arrays if dev in e["devices"]]
+        if arrays:
+            return "the md superblock of " + arrays[0]
+        d = o.devs[dev]
+        if d.get("fstype") == "crypto_LUKS":
+            label = (o.luks.get(dev) or {}).get("label")
+            return "a LUKS header labelled " + label if label else "a LUKS header with no label"
+        if d.get("fstype"):
+            return d["fstype"]
+        if d.get("mixed"):
+            return "mixed signatures (%s)" % ", ".join(d["mixed"])
+        return "something open on it" if o.children.get(dev) else ""
+
+    def _not_assembled(self, st):
+        self._unknown(st, "the array %s is on its partitions but not assembled; would assemble it; its contents are "
+                          "unknown until then" % st["vg"],
+                      "the array %s is on its partitions but still not assembled after prepare: assemble it by hand "
+                      "(mdadm --assemble --scan)" % st["vg"])
 
     # --- Removal: everything on hardware drives that no kept layer accounts for.
     def _on_hw(self, dev):
@@ -972,7 +1260,6 @@ class Planner:
         destroyed = set()
         headers = set()
         gone = set()
-        sd_dev = self.root_disk
         removed_vgs = []
         for uuid, vg in sorted(o.vgs.items(), key=lambda x: x[1]["vg_name"]):
             pvs = o.vg_pvs.get(uuid, [])
@@ -1053,8 +1340,9 @@ class Planner:
             if o.devs[n]["mounts"]:
                 self.errors.append("%s is mounted at %s and would be removed: unmount it, or declare what holds it"
                                    % (n, ", ".join(o.devs[n]["mounts"])))
-        if sd_dev in destroyed:
-            self.errors.append("a removal would reach the system drive %s; nothing was planned" % sd_dev)
+        for dev in self.sys_devs:
+            if dev in destroyed:
+                self.errors.append("a removal would reach the system drive %s; nothing was planned" % dev)
 
     def _stable(self, dev):
         """Returns a by-id path for a whole hardware drive, a by-partuuid path for a partition, else the kernel name."""
@@ -1136,6 +1424,106 @@ class Planner:
     def _layout(self):
         for did in sorted({s["on"] for s in self.stacks if s["kind"] == "slice"}):
             self._place(did)
+        self._mirror_sizes()
+        if not self.errors:
+            self._place_mirror()
+
+    def _mirror_sizes(self):
+        """Refuses a kept volume group on the system array whose partitions aren't the size the host file asks for: a
+        mirror isn't resized in place. While the system array isn't whole, a held one's change is refused with the rest.
+        While a system drive is gone, the rest of the drives can't be known, so only a size_gib is compared."""
+        gone = len(self.sys_present) < len(self.sys_ids)
+        for st in [s for s in self.stacks if s["kind"] == "mirror" and s["base"] and (not s["skip"] or self.sys_hold)]:
+            v = st["vg"]
+            if gone and not st["size_gib"]:
+                continue
+            for did in self.sys_present:
+                table = self.sys_tables[did]
+                p = next((p for p in table["parts"] if p["name"] == v), None)
+                if not p:
+                    continue
+                align = max(1, MIB // table["sector"])
+                if st["size_gib"]:
+                    want = st["size_gib"] * GIB // table["sector"]
+                    asked = gib(st["size_gib"] * GIB)
+                else:
+                    later = [q["start"] for d in self.sys_present for q in self.sys_tables[d]["parts"]
+                             if q["start"] > p["start"] and (self.part_dev.get((d, q["n"])) in self.keep
+                                                            or self.part_dev.get((d, q["n"])) in self.protected)]
+                    end = min(later + [t["last"] + 1 for t in (self.sys_tables[d] for d in self.sys_present)]) - 1
+                    want = end - p["start"] + 1
+                    asked = "the rest of the drives (%s)" % gib(want * table["sector"])
+                if abs(p["size"] - want) >= align and st["skip"]:
+                    self.held_asks.append("%s from %s to %s" % (v, gib(p["size"] * table["sector"]), asked))
+                    break
+                if abs(p["size"] - want) >= align:
+                    self.errors.append("%s: a volume group on the system array can't change size: its partitions are %s, "
+                                       "and the host file asks for %s. Take %s out of the host file and run, then put it "
+                                       "back with the new size and run again; its volumes are lost"
+                                       % (v, gib(p["size"] * table["sector"]), asked, v))
+                    break
+
+    def _place_mirror(self):
+        """Places each new volume group of the system array at the same partition number, start and end on every
+        system drive, in space free on all of them, so the smaller drive sets the end. Nothing kept there moves."""
+        o = self.o
+        new = [s for s in self.stacks if s["kind"] == "mirror" and "base" in s["create"] and not s["skip"]]
+        if not new:
+            return
+        dids = self.sys_present
+        sectors = {o.devs[o.drives[d]["dev"]].get("log-sec") or self.sys_tables[d]["sector"] for d in dids}
+        if len(sectors) != 1:
+            self.errors.append("the drives of the array %s have different sector sizes (%s): mirror drives alike"
+                               % (self.system["on"], ", ".join(str(x) for x in sorted(sectors))))
+            return
+        sector = sectors.pop()
+        align = max(1, MIB // sector)
+        last = min(self.sys_tables[d]["last"] for d in dids)
+        used, numbers = [], set()
+        for d in dids:
+            for p in self.sys_tables[d]["parts"]:
+                pd = self.part_dev.get((d, p["n"]))
+                if pd in self.keep or pd in self.protected:
+                    used.append((p["start"], p["start"] + p["size"] - 1))
+                    numbers.add(p["n"])
+
+        def gaps():
+            cur = align
+            for a, b in sorted(used):
+                if a > cur:
+                    yield cur, a - 1
+                cur = max(cur, b + 1)
+            if cur <= last:
+                yield cur, last
+
+        def put(s, start, end):
+            used.append((start, end))
+            n = min(set(range(1, len(numbers) + 2)) - numbers)
+            numbers.add(n)
+            s["partuuids"] = []
+            for d in dids:
+                pu = str(uuidlib.uuid5(PARTUUID_NS, "%s:%s:%d:%d" % (d, s["vg"], start, end)))
+                s["partuuids"].append(pu)
+                self._act("create_partition", s["vg"], vg=s["vg"], drive=d, drive_dev=o.drives[d]["dev"], number=n,
+                          start=start, end=end, typecode="fd00", name=s["vg"], partuuid=pu, new_table=False, devs=[])
+
+        for s in [s for s in new if s["size_gib"]]:
+            want = s["size_gib"] * GIB // sector
+            spot = next(((a + (-a) % align, b) for a, b in gaps() if b - (a + (-a) % align) + 1 >= want), None)
+            if not spot:
+                free = max((b - a + 1 for a, b in gaps()), default=0)
+                self.errors.append("the volume group %s (%s) doesn't fit on the array %s: its largest free space is %s"
+                                   % (s["vg"], gib(s["size_gib"] * GIB), self.system["on"], gib(free * sector)))
+                continue
+            put(s, spot[0], spot[0] + want - 1)
+        for s in [s for s in new if not s["size_gib"]]:
+            tail = [g for g in gaps() if g[1] == last]
+            start = tail[0][0] + (-tail[0][0]) % align if tail else None
+            if start is None or (last - start + 1) * sector < GIB:
+                self.errors.append("the volume group %s, which takes the rest of the array %s, has less than 1 GiB left"
+                                   % (s["vg"], self.system["on"]))
+                continue
+            put(s, start, last)
 
     def _creates(self):
         o = self.o
@@ -1149,6 +1537,9 @@ class Planner:
                 self._act("create_array", a, name=a, uuid=st["md_uuid"],
                           members=["/dev/disk/by-id/" + m for m in self.arrays[a]["drives"]],
                           devs=[o.drives[m]["dev"] for m in self.arrays[a]["drives"]])
+            if "base" in st["create"] and st["kind"] == "mirror":
+                self._act("create_array", v, name=v, uuid=st["md_uuid"],
+                          members=["/dev/disk/by-partuuid/" + u for u in st["partuuids"]], devs=[])
             existing = [st["base"]] if st["base"] and "base" not in st["create"] else []
             mapper = st["mapper"] if "luks" not in st["create"] else None
             for x in [x for x in existing + [mapper] if x]:
@@ -1165,13 +1556,31 @@ class Planner:
                       encrypted=st["enc"], replaces=[] if "luks" in st["create"] else st["replaces"],
                       devs=[mapper] if mapper else list(existing))
 
+    def _held_changes(self):
+        """Refuses a plan that would change the system drives while the system array isn't whole: an action on them,
+        asked for in the host file or not (a stray partition), or a size or encryption change to a volume group held there."""
+        if not self.sys_hold:
+            return
+        o = self.o
+        vgs = {v for v, s in self.vgs.items() if s.get("on") == self.system.get("on")}
+        changes = [a for a in self.actions if a.get("drive") in self.sys_ids or (a.get("vg") or a["target"]) in vgs
+                   or any(set(o.disks_under(d)) & set(self.sys_devs) for d in a.get("devs") or [] if d in o.devs)]
+        what = ["%s %s" % (a["action"], a["target"]) for a in self._ordered() if a in changes] + self.held_asks
+        if what:
+            self.errors.append("the system array %s isn't whole, so its drives don't change this run, and the plan would "
+                               "change them (%s): make it whole first with %s, then run again"
+                               % (self.system["on"], ", ".join(what), REPLACE))
+
     def _base_path(self, st):
         if st["kind"] == "whole":
             return "/dev/disk/by-id/" + st["on"]
-        if st["kind"] == "array":
+        if st["kind"] in ("array", "mirror"):
             if st["base"] and "base" not in st["create"]:
                 return st["base"]
-            h = uuidlib.uuid5(PARTUUID_NS, "md:%s:%s" % (st["on"], ",".join(self.arrays[st["on"]]["drives"]))).hex
+            if st["kind"] == "mirror":
+                h = uuidlib.uuid5(PARTUUID_NS, "md:%s:%s" % (st["vg"], ",".join(st["partuuids"]))).hex
+            else:
+                h = uuidlib.uuid5(PARTUUID_NS, "md:%s:%s" % (st["on"], ",".join(self.arrays[st["on"]]["drives"]))).hex
             st["md_uuid"] = ":".join(h[i:i + 8] for i in range(0, 32, 8))
             return "/dev/disk/by-id/md-uuid-" + st["md_uuid"]
         return "/dev/disk/by-partuuid/" + st["partuuid"]
@@ -1475,15 +1884,19 @@ def storage_prepare(observed, declared):
     storage = declared.get("storage") or {}
     arrays = storage.get("arrays") or {}
     found = []
+    system_on = (storage.get("system") or {}).get("on")
     for v, spec in sorted((storage.get("volume_groups") or {}).items()):
         on = spec.get("on")
         bases = []
-        if on in arrays:
+        if on in arrays and on == system_on:
+            uuids = {e["uuid"] for e in o.arrays if e["suffix"] == v}
+            bases = [n for n, m in o.md.items() if m["uuid"] in uuids]
+        elif on in arrays:
             uuids = {e["uuid"] for e in o.arrays if e["suffix"] == on}
             bases = [n for n, m in o.md.items() if m["uuid"] in uuids]
         elif on in o.drives and o.drives[on]["dev"]:
             info = o.drives[on]
-            if spec.get("size_gib") or on == (storage.get("system") or {}).get("drive"):
+            if spec.get("size_gib") or on == (storage.get("system") or {}).get("on"):
                 for p in (info["table"] or {}).get("parts", []):
                     if p["name"] == v:
                         bases += [c for c in o.children.get(info["dev"], []) if (o.devs[c].get("partuuid") or "").lower() == p["uuid"]]
@@ -1509,15 +1922,16 @@ def storage_wiring(observed, declared):
         errors.append("after the run, the plan still has actions: %s"
                       % ", ".join("%s %s" % (a["action"], a["target"]) for a in result["actions"]))
     w = {"errors": errors, "crypttab": [], "units": [], "mdadm": [], "luks": [], "arrays": False,
-         "root_luks_uuid": None, "root_luks_device": None}
+         "root_luks_uuid": None, "root_luks_device": None, "root_md_uuid": None, "omit_mdraid": False}
     if errors:
         return w
     for st in p.stacks:
         v = st["vg"]
-        if st["kind"] == "array":
+        if st["kind"] in ("array", "mirror"):
             md = o.md[st["base"]]
             w["arrays"] = True
-            w["mdadm"].append("ARRAY /dev/md/%s metadata=1.2 UUID=%s name=%s" % (st["on"], md["uuid"], md["name"]))
+            w["mdadm"].append("ARRAY /dev/md/%s metadata=1.2 UUID=%s name=%s"
+                              % (st["on"] if st["kind"] == "array" else v, md["uuid"], md["name"]))
         if st["enc"]:
             u = o.luks[st["base"]]["uuid"]
             w["luks"].append({"vg": v, "device": st["base"], "uuid": u})
@@ -1525,13 +1939,19 @@ def storage_wiring(observed, declared):
             w["units"].append("systemd-cryptsetup@%s.service" % systemd_escape_path("luks-" + u))
         elif st["kind"] == "slice":
             w["units"].append(systemd_escape_path("/dev/disk/by-partuuid/" + st["partuuid"]) + ".device")
-        elif st["kind"] == "array":
+        elif st["kind"] in ("array", "mirror"):
             w["units"].append(systemd_escape_path("/dev/disk/by-id/md-uuid-" + o.md[st["base"]]["uuid"]) + ".device")
         else:
             w["units"].append(systemd_escape_path("/dev/disk/by-id/" + st["on"]) + ".device")
     if p.root_luks:
         w["root_luks_device"] = p.root_luks
         w["root_luks_uuid"] = o.luks[p.root_luks]["uuid"]
+    # The initramfs assembles a mirrored root's array, and only it (rd.md.uuid); else md stays out of it, so data
+    # arrays assemble after the root under their names in /etc/mdadm.conf.
+    if p.mirrored:
+        w["arrays"] = True
+        w["root_md_uuid"] = o.md[p.root_md]["uuid"]
+    w["omit_mdraid"] = w["arrays"] and not p.mirrored
     return w
 
 
