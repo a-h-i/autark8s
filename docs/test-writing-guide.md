@@ -43,6 +43,18 @@ These are tested on rendered scenarios and stubs, on this machine. None reaches 
   - the install step ([install-run.bats](../tests/scripts/install-run.bats)) runs with a local connection, `HOME` in the test's folder and stub `installimage`, and asserts that a sentinel passphrase is in no output or file.
 - **A test of a guard checks which tasks ran,** not only the exit code. A run that stops early can exit 0 having run nothing.
 
+### The host VM test
+
+[tests/host-vm/run](../tests/host-vm/run) runs the `host` playbook for real, against a QEMU VM it starts and throws away. Its header lists the options.
+
+- **It needs** KVM (`/dev/kvm` usable by you), `qemu-system-x86_64` and `qemu-img`, the usual `curl`, `cpio`, `ssh` and `python3`, and no root. The first run installs AlmaLinux into a base image, which takes about four minutes and 3 GB under `.cache/host-vm/`; later runs boot a copy of it.
+- **`mise run host-vm`** is `tests/host-vm/run fresh`: the playbook on a host that was just installed, then again, expecting no change. It takes about eight minutes.
+- **`tests/host-vm/run upgrade --base <commit> --no-change`** sets the VM up from that commit's tree, then runs the working tree against it and fails if a task changes. Use it for a change that must not alter a host, such as a refactoring of a role. Without `--no-change` it prints the tasks that changed.
+- **The machine is one host file,** [tests/host-vm/fixture/topology/hosts/vm-1.yaml](../tests/host-vm/fixture/topology/hosts/vm-1.yaml), with two clusters and a vSwitch beside it. The test copies the repo, puts the fixture in place of the topology's hosts, clusters and vSwitches, the admins' keys and the SOPS files, and runs that copy's `scripts/ansible`.
+- **What the playbook must leave** is in [tests/host-vm/verify](../tests/host-vm/verify), one line per expectation. A role that sets up something new gets its line there, and the fixture gets what the role needs to do it.
+- **`--keep`** leaves the VM running after the run and prints how to reach and stop it. A failed run keeps Ansible's logs and the console log under `.cache/host-vm/run/`.
+- **When it finds a fault in a role,** fix the role. Don't teach the test to accept a task that changes on the second run.
+
 ### BSD tools and bash 5
 
 - **Scripts and tests run with bash 5 or later, on GNU tools and on BSD tools.** [scripts/lib.sh](../scripts/lib.sh) refuses an older bash and says how to install one. Write one form of each command that works with both sets of tools, not a branch on the operating system:

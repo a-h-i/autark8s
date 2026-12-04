@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: tests/host-vm/image [--rebuild]
+#
+# Prints the path of the host VM test's base image, building it first when the
+# cache (.cache/host-vm, or $HOST_VM_CACHE) has none for this kickstart. The
+# image is AlmaLinux 10 installed by kickstart.cfg with the layout the install
+# playbook leaves: a BIOS boot partition, /boot, and an encrypted partition with
+# the root in the volume group `system`. A built image is booted and its layout
+# checked before it enters the cache; a build that fails leaves its logs in the
+# cache's image/failed/. --rebuild ignores a cached image. $HOST_VM_TREE names
+# another mirror of AlmaLinux's BaseOS tree, and is trusted as given: the kernel
+# and initrd are checked against that mirror's own .treeinfo.
+set -euo pipefail
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+source "$here/vm.sh"
+
+tree=${HOST_VM_TREE:-https://repo.almalinux.org/almalinux/10/BaseOS/x86_64/os}
+install_minutes=30
+
+usage="usage: tests/host-vm/image [--rebuild]"
+rebuild=false
+case ${1:-} in
+  '') ;;
+  --rebuild) rebuild=true ;;
+  *) vm_die "$usage" ;;
+esac
+[[ $# -le 1 ]] || vm_die "$usage"
+
+cache=${HOST_VM_CACHE:-$(cd -- "$here/../.." && pwd -P)/.cache/host-vm}
+kickstart=$(sed -e "s|@TREE@|$tree|" -e "s|@PASSPHRASE@|$HOST_VM_PASSPHRASE|" -e "s|@MAC@|$HOST_VM_MAC|" \
+  "$here/kickstart.cfg")
+key=$(echo "$kickstart $HOST_VM_SYSTEM_GIB $HOST_VM_SYSTEM_SERIAL" | sha256sum | cut -c1-16)
+image=$cache/image/$key/base.qcow2
+if ! $rebuild && [[ -f $image ]]; then
+  echo "$image"
+  exit 0
+fi
+
+# check_layout: fails unless the running VM has the disk layout and the one network profile of an installed host.
+check_layout() {
+  vm_ssh bash -s -- "nvme-QEMU_NVMe_Ctrl_$HOST_VM_SYSTEM_SERIAL" << 'REMOTE'
+set -euo pipefail
+fail() {
+  echo "host-vm: the image's layout is wrong: $*" >&2
+  exit 1
+}
+drive=$(readlink -f "/dev/disk/by-id/$1")
+[[ -b $drive ]] || fail "no drive /dev/disk/by-id/$1"
+linux=0FC63DAF-8483-4772-8E79-3D69D8477DE4
+want="2048,2048,21686148-6449-6E6F-744E-656564454649;4096,2097152,$linux;2101248,16777216,$linux"
+got=$(sfdisk --json "$drive" | python3 -c '
+import json, sys
+parts = json.load(sys.stdin)["partitiontable"]["partitions"]
+print(";".join("%d,%d,%s" % (p["start"], p["size"], p["type"]) for p in parts))')
+[[ $got == "$want" ]] || fail "the partitions (start,size,type) are $got, not $want"
+[[ $(findmnt -no SOURCE,FSTYPE /boot) == "${drive}p2 ext4" ]] || fail "/boot is $(findmnt -no SOURCE,FSTYPE /boot)"
+awk '$2 == "/boot" && $3 == "ext4"' /etc/fstab | grep -q . || fail "/boot is not in /etc/fstab"
+cryptsetup luksDump "${drive}p3" | grep -Eq '^Version:[[:space:]]+2$' || fail "partition 3 is not LUKS2"
+uuid=$(cryptsetup luksUUID "${drive}p3")
+[[ $(< /etc/crypttab) == "luks-$uuid UUID=$uuid none luks" ]] || fail "/etc/crypttab is: $(< /etc/crypttab)"
+[[ $(pvs --noheadings -o pv_name,vg_name | xargs) == "/dev/mapper/luks-$uuid system" ]] \
+  || fail "the physical volumes are: $(pvs --noheadings -o pv_name,vg_name | xargs)"
+[[ $(lvs --noheadings -o lv_name system | xargs) == root ]] || fail "system's logical volumes are: $(lvs --noheadings -o lv_name system | xargs)"
+[[ $(findmnt -no SOURCE,FSTYPE /) == "/dev/mapper/system-root xfs" ]] || fail "the root is $(findmnt -no SOURCE,FSTYPE /)"
+[[ $(ls /etc/NetworkManager/system-connections) == uplink.nmconnection ]] \
+  || fail "the network profiles are: $(ls /etc/NetworkManager/system-connections | xargs)"
+REMOTE
+}
+
+# fetch <name>: downloads the tree's images/pxeboot/<name> and checks it against the tree's .treeinfo.
+fetch() {
+  local name=$1 want
+  curl -fsS --retry 3 -o "$work/$name" "$tree/images/pxeboot/$name" \
+    || vm_die "can't download $tree/images/pxeboot/$name"
+  want=$(sed -n "s|^images/pxeboot/$name = sha256:||p" "$work/treeinfo")
+  [[ -n $want ]] || vm_die "$tree/.treeinfo has no sha256 for images/pxeboot/$name"
+  echo "$want  $work/$name" | sha256sum --check --status \
+    || vm_die "images/pxeboot/$name does not match its checksum in $tree/.treeinfo"
+}
+
+# build_image <path>: installs AlmaLinux onto a new disk image with the kickstart.
+build_image() {
+  local out=$1
+  echo "host-vm: building the base image from $tree; this takes a few minutes" >&2
+  curl -fsS --retry 3 -o "$work/treeinfo" "$tree/.treeinfo" || vm_die "can't download $tree/.treeinfo"
+  fetch vmlinuz
+  fetch initrd.img
+  echo "$kickstart" > "$work/ks.cfg"
+  (cd "$work" && echo ks.cfg | cpio --quiet -o -H newc > ks.cpio)
+  cat "$work/initrd.img" "$work/ks.cpio" > "$work/initrd-ks.img"
+  qemu-img create -q -f qcow2 "$out" "${HOST_VM_SYSTEM_GIB}G"
+  if ! timeout "$((install_minutes * 60))" "${vm_machine[@]}" -no-reboot \
+    -kernel "$work/vmlinuz" -initrd "$work/initrd-ks.img" \
+    -append "inst.ks=file:/ks.cfg inst.repo=$tree inst.text console=ttyS0,115200" \
+    -drive "file=$out,if=none,id=system,format=qcow2" \
+    -device "nvme,drive=system,serial=$HOST_VM_SYSTEM_SERIAL" \
+    -netdev user,id=uplink -device "virtio-net-pci,netdev=uplink,mac=$HOST_VM_MAC" \
+    -chardev "file,id=console,path=$work/install.log" -serial chardev:console; then
+    echo "--- the last lines of the installer's console:" >&2
+    tail -n 30 "$work/install.log" >&2 || true
+    vm_die "the install did not finish within $install_minutes minutes"
+  fi
+}
+
+vm_require
+for tool in curl cpio sha256sum timeout; do
+  command -v "$tool" > /dev/null || vm_die "$tool is not installed"
+done
+mkdir -p "$cache/image"
+work=$(mktemp -d "$cache/image/build.XXXXXX")
+export HOST_VM_STATE=$work/check
+built=false
+
+finish() {
+  vm_stop
+  if ! $built; then
+    rm -rf "$cache/image/failed"
+    mkdir -p "$cache/image/failed"
+    cp "$work/install.log" "$work/check/console.log" "$cache/image/failed/" 2> /dev/null || true
+    echo "host-vm: no image was built; the logs are in $cache/image/failed" >&2
+  fi
+  rm -rf "$work"
+}
+trap finish EXIT
+
+build_image "$work/base.qcow2"
+
+echo "host-vm: booting the image to check its layout" >&2
+vm_start "$work/base.qcow2"
+check_layout
+vm_ssh poweroff || true
+vm_stop
+rm -rf "$cache/image/$key"
+mkdir -p "$cache/image/$key"
+mv "$work/base.qcow2" "$image"
+built=true
+echo "$image"

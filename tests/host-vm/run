@@ -1,0 +1,197 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: tests/host-vm/run fresh [--keep]
+#        tests/host-vm/run upgrade --base <git-ref> [--no-change] [--keep]
+#
+# Runs the host playbook against a throwaway VM shaped like an installed host
+# (tests/host-vm/image), as the host file tests/host-vm/fixture describes it.
+#   fresh     sets the VM up from the working tree, then runs the playbook again
+#             and fails if that second run changes anything.
+#   upgrade   sets the VM up from the tree at <git-ref>, then runs the working
+#             tree's playbook against it and prints the tasks that changed.
+#             With --no-change, a changed task fails the run.
+# Both end with tests/host-vm/verify on the VM. A tree is a copy of the repo in
+# which a fixture replaces the hosts, clusters and vSwitches of the topology, the
+# admins' keys and the SOPS files; the playbook runs through that tree's own
+# scripts/ansible. A tree uses its own commit's fixture when it has one, and the
+# working tree's otherwise. Every run uses the working tree's tools (mise).
+# --keep leaves the VM running and prints how to reach and stop it. A failed
+# run keeps its logs in .cache/host-vm/run/<pid>/ (or under $HOST_VM_CACHE).
+# Needs KVM, QEMU and the repo's tools (mise); no root.
+set -euo pipefail
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+root=$(cd -- "$here/../.." && pwd -P)
+source "$here/vm.sh"
+
+usage="usage: tests/host-vm/run fresh [--keep] | upgrade --base <git-ref> [--no-change] [--keep]"
+scenario=${1:-}
+[[ $scenario == fresh || $scenario == upgrade ]] || vm_die "$usage"
+shift
+base='' no_change=false keep=false
+while [[ $# -gt 0 ]]; do
+  case $1 in
+    --keep) keep=true; shift ;;
+    --base) [[ $scenario == upgrade && $# -ge 2 ]] || vm_die "$usage"; base=$2; shift 2 ;;
+    --no-change) [[ $scenario == upgrade ]] || vm_die "$usage"; no_change=true; shift ;;
+    *) vm_die "$usage" ;;
+  esac
+done
+[[ $scenario == fresh || -n $base ]] || vm_die "$usage"
+
+if [[ $scenario == upgrade ]]; then
+  git -C "$root" rev-parse --verify --quiet "$base^{commit}" > /dev/null || vm_die "no commit $base in this repository"
+  git -C "$root" cat-file -e "$base:scripts/ansible" 2> /dev/null || vm_die "the tree at $base has no scripts/ansible"
+fi
+
+cache=${HOST_VM_CACHE:-$root/.cache/host-vm}
+mkdir -p "$cache/run"
+HOST_VM_STATE=$(mktemp -d "$cache/run/XXXXXX")
+export HOST_VM_STATE
+passed=false
+
+finish() {
+  if $keep && [[ -s $HOST_VM_STATE/qemu.pid ]]; then
+    echo "host-vm: the VM is still running. Reach it with:" >&2
+    echo "  ssh $(vm_ssh_options | tr '\n' ' ')root@127.0.0.1" >&2
+    echo "host-vm: stop it with: kill $(< "$HOST_VM_STATE/qemu.pid")" >&2
+    return
+  fi
+  vm_stop
+  if $passed; then
+    rm -rf "$HOST_VM_STATE"
+  else
+    rm -rf "$HOST_VM_STATE"/*.qcow2 "$HOST_VM_STATE"/tree-* "$HOST_VM_STATE"/id_ed25519*
+    echo "host-vm: the logs are in $HOST_VM_STATE" >&2
+  fi
+}
+trap finish EXIT
+
+say() {
+  echo "host-vm: $*" >&2
+}
+
+# make_tree <name> <git-ref|WORKTREE>: $HOST_VM_STATE/tree-<name>, the repo at that commit or as it is on disk, with a fixture.
+make_tree() {
+  local name=$1 ref=$2 tree=$HOST_VM_STATE/tree-$1 file collections fixture
+  mkdir -p "$tree"
+  if [[ $ref == WORKTREE ]]; then
+    git -C "$root" ls-files -z --cached --others --exclude-standard \
+      | while IFS= read -r -d '' file; do
+        [[ ! -e $root/$file && ! -L $root/$file ]] || printf '%s\0' "$file"
+      done | tar -C "$root" --null -T - -cf - | tar -C "$tree" -xf -
+  else
+    git -C "$root" archive "$ref" | tar -C "$tree" -xf -
+  fi
+  fixture=$(tree_fixture "$tree")
+  rm -rf "$tree/topology/hosts" "$tree/topology/clusters" "$tree/topology/vswitches"
+  cp -R "$fixture/topology/." "$tree/topology/"
+  cp "$HOST_VM_STATE/id_ed25519.pub" "$tree/ansible/files/admins.pub"
+  rm -f "$tree"/ansible/inventory/group_vars/*.sops.yaml "$tree"/ansible/inventory/host_vars/*.sops.yaml
+  collections=$cache/collections/$(sha256sum < "$tree/ansible/requirements.yml" | cut -c1-16)
+  if [[ ! -d $collections/ansible_collections ]]; then
+    say "installing the Ansible collections of $ref"
+    rm -rf "$collections.new.$$"
+    mise -C "$root" exec -- ansible-galaxy collection install -r "$tree/ansible/requirements.yml" \
+      -p "$collections.new.$$" > "$HOST_VM_STATE/collections-$name.log" 2>&1 \
+      || vm_die "can't install the collections of $ref ($HOST_VM_STATE/collections-$name.log)"
+    mkdir -p "$cache/collections"
+    mv -T "$collections.new.$$" "$collections" 2> /dev/null || rm -rf "$collections.new.$$"
+  fi
+  rm -rf "$tree/ansible/collections"
+  ln -s "$collections" "$tree/ansible/collections"
+}
+
+# tree_fixture <tree>: the fixture that tree uses: its own commit's, or the working tree's.
+tree_fixture() {
+  if [[ -d $1/tests/host-vm/fixture/topology ]]; then
+    echo "$1/tests/host-vm/fixture"
+  else
+    echo "$here/fixture"
+  fi
+}
+
+# play <tree> <log>: the host playbook from that tree against the VM's own address, over the forwarded port.
+play() {
+  local tree=$1 log=$2 name scrub=()
+  while IFS= read -r name; do
+    scrub+=(-u "$name")
+  done < <(compgen -e | grep '^ANSIBLE_')
+  cat > "$HOST_VM_STATE/connection.yml" << VARS
+ansible_port: $VM_PORT
+ansible_ssh_private_key_file: $HOST_VM_STATE/id_ed25519
+ansible_ssh_common_args: >-
+  -F /dev/null -o HostName=127.0.0.1 -o IdentitiesOnly=yes -o IdentityAgent=none
+  -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null
+VARS
+  env "${scrub[@]}" ANSIBLE_NOCOLOR=1 \
+    mise -C "$root" exec -- "$tree/scripts/ansible" host "$HOST_VM_NAME" --apply -- \
+    -e "@$(tree_fixture "$tree")/vars.yml" -e "@$HOST_VM_STATE/connection.yml" > "$log" 2>&1
+}
+
+# changed_count <log>: how many tasks the run in that log changed.
+changed_count() {
+  sed -n "s/^$HOST_VM_NAME .* changed=\([0-9]*\) .*/\1/p" "$1" | tail -n 1
+}
+
+# changed_tasks <log>: the names of the tasks the run in that log changed.
+changed_tasks() {
+  awk '/^(TASK|RUNNING HANDLER) \[/ { task = $0; sub(/ \*+$/, "", task) } /^changed: / { print "  " task }' "$1"
+}
+
+# run_play <what> <tree> <log>: play, and stop with the end of the log when it fails.
+run_play() {
+  local what=$1 tree=$2 log=$3 started=$SECONDS
+  say "$what"
+  if ! play "$tree" "$log"; then
+    tail -n 40 "$log" >&2
+    vm_die "$what: the playbook failed ($log)"
+  fi
+  say "$what: done in $((SECONDS - started)) seconds, $(changed_count "$log") tasks changed"
+}
+
+# report_changes: in a GitHub Actions job, the changed tasks in the job's summary.
+report_changes() {
+  [[ -n ${GITHUB_STEP_SUMMARY:-} ]] || return 0
+  {
+    echo "### Tasks this commit changes on a host that \`$base\` set up"
+    echo
+    changed_tasks "$HOST_VM_STATE/head.log" | sed 's/^ */- /'
+  } >> "$GITHUB_STEP_SUMMARY"
+}
+
+# verify_host: tests/host-vm/verify, on the VM.
+verify_host() {
+  say "checking what the playbook left on the host"
+  vm_ssh "bash -s -- $(printf '%q' "$(< "$HOST_VM_STATE/id_ed25519.pub")")" < "$here/verify" >&2 \
+    || vm_die "the host is not as tests/host-vm/fixture describes it"
+}
+
+image=$("$here/image")
+say "starting the VM"
+vm_start "$image"
+make_tree head WORKTREE
+
+if [[ $scenario == fresh ]]; then
+  run_play "the first run, on a host that was just installed" "$HOST_VM_STATE/tree-head" "$HOST_VM_STATE/first.log"
+  run_play "the second run" "$HOST_VM_STATE/tree-head" "$HOST_VM_STATE/second.log"
+  if [[ $(changed_count "$HOST_VM_STATE/second.log") != 0 ]]; then
+    changed_tasks "$HOST_VM_STATE/second.log" >&2
+    vm_die "the second run changed the tasks above; a run on a host that is already set up must change nothing"
+  fi
+else
+  make_tree base "$base"
+  run_play "setting the host up from $base" "$HOST_VM_STATE/tree-base" "$HOST_VM_STATE/base.log"
+  run_play "this tree, on the host that $base set up" "$HOST_VM_STATE/tree-head" "$HOST_VM_STATE/head.log"
+  if [[ $(changed_count "$HOST_VM_STATE/head.log") != 0 ]]; then
+    say "this tree changed these tasks on the host that $base set up:"
+    changed_tasks "$HOST_VM_STATE/head.log" >&2
+    report_changes
+    ! $no_change || vm_die "--no-change: this tree must change nothing on a host that $base set up"
+  fi
+fi
+verify_host
+passed=true
+say "passed"

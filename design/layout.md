@@ -43,7 +43,8 @@ How this repo is organised so that it can run several clusters on several hosts.
 │                                   pre-push (the git hook); known_hosts.github holds GitHub's SSH host keys
 ├── images/                         container images built from this repo, one folder each;
 │                                   bsd-userland/ runs the checks and tests on BSD tools
-├── tests/                          tests for the scripts and the Talos configs
+├── tests/                          tests for the scripts and the Talos configs; host-vm/ runs the host
+│                                   playbook against a throwaway VM
 ├── topology/
 │   ├── schemas/                    a JSON Schema per kind of file below (the topology-schema check)
 │   ├── hosts/

@@ -11,8 +11,9 @@ How this repo is tested: what runs where, what a change must pass, and what each
 | Config validation | Talos accepts every cluster's rendered configs, and kube-apiserver accepts the authentication config | [tests/talos/validate.sh](../tests/talos/validate.sh), run by the `talos-validate` check | Inside `scripts/check` |
 | Script tests | Each script and Ansible role does what it says, without a cluster or a host | [tests/scripts/](../tests/scripts/), written in [bats](https://bats-core.readthedocs.io/) | Before every push, and in CI |
 | BSD userland | The checks (except `talos-validate`) and the script tests pass on BSD tools, as on macOS with Homebrew's bash | [images/bsd-userland/](../images/bsd-userland/), a Chimera Linux image; `mise run check-bsd` | In CI as the advisory `bsd-userland` job, when scripts, tests or tool pins change; by hand after changing a script |
+| Host VM | The `host` playbook sets up a machine shaped like an installed host, a second run changes nothing, and the host ends up as its host file says | [tests/host-vm/](../tests/host-vm/): `run`, against a QEMU VM it starts | In CI's `host-vm` workflow, when the roles, `scripts/ansible` or the test change; by hand with `mise run host-vm` |
 
-- **None of the layers needs a cluster or a real secret.** Config validation renders the configs from throwaway secrets.
+- **None of the layers needs a cluster, a host or a real secret.** Config validation renders the configs from throwaway secrets. The host VM test makes its own machine, and needs KVM for it.
 - **The static layers can't see a running system.** A mocked provider, a stub tool and a rendered file show the shape of a change, not what a real host or cluster does with it.
 
 ## 2. What a change must pass
@@ -23,11 +24,12 @@ How this repo is tested: what runs where, what a change must pass, and what each
 | The pre-push hook is installed when you enter the repo in a shell with `mise activate` | The `enter` hook in [mise.toml](../mise.toml), which runs `scripts/pre-push --install` |
 | The hook checks what is pushed, not what is in the working tree | [scripts/pre-push](../scripts/pre-push), which runs the task on a copy of each pushed commit's files |
 | CI runs the same task on every pull request and on `main` after each merge | [.github/workflows/check.yaml](../.github/workflows/check.yaml) |
+| A change to the roles, to `scripts/ansible` or to the host VM test runs the `host` playbook against a VM: on one just installed, where a second run must change nothing, and on one the base commit set up, where the tasks the commit changes are listed in the job's summary and only a failed run fails | [.github/workflows/host-vm.yaml](../.github/workflows/host-vm.yaml) |
 
 - **While working, run the part that covers the change:** `scripts/check --only <name>`, or `bats tests/scripts/<file>.bats`. The hook runs the full set, so don't run it by hand before each commit.
 - **A push is never made with `--no-verify`.** If the hook fails, fix the cause.
 - **A change to what a host or cluster runs is proven live by a run,** which only a person starts and which the layers above can't replace:
-  - `ansible/`: the playbook against a host, twice. The second run reports `changed=0`.
+  - `ansible/`: the playbook against a host, twice. The second run reports `changed=0`. The host VM test does the same on a VM, for the `host` playbook and one host file; it does not replace the run on a real host.
   - `topology/`, `tofu/`, `talos/`: `scripts/tofu <cluster> plan`.
   - anything Flux applies: the sync on the cluster that runs it.
   - a mirrored host's system: `scripts/prove-mirror <host> [--degraded <drive id>]` reads the host over one SSH connection, never writes, and prints `PASS` or one line naming the first fault: an array with a member down or rebuilding, the root, `/boot` or a volume group off the mirror, a drive without a boot loader or whose core image differs from the other's, an array missing from `mdadm.conf`, `mdmonitor` inactive.
@@ -87,7 +89,11 @@ One file per check in [scripts/check.d/](../scripts/check.d/); each file's heade
 ## 5. What the tests cannot show
 
 - **Mocks and stubs pin a shape,** and only a real run shows what a provider, a kernel or a tool does with it: a libvirt attribute's canonical form, a stub's output against a tool's, a firewall rule against real packets.
-- **The activation of the network role, most of the storage role's apply steps and the install playbook's install and reboot** are tested against stubs and scenarios. A real host is their only proof. Creating a partition and an array, LUKS, the volume group, resizes and the pool have only the planner's tests and lint. Only a real host shows how `partx` treats a held partition, whether `sgdisk` keeps GRUB's boot code ([host-boot-and-unlock.md](../docs/troubleshooting/host-boot-and-unlock.md) has the comparison), the LVM devices file after a reinstall, the tools' exact output formats, and the boot order with an unencrypted volume group.
+- **The install playbook's install and reboot** are tested against stubs and scenarios. A real host is their only proof.
+- **The network role's activation and the storage role's apply steps run for real only in the host VM test,** and there on one host file: a first setup with a volume group beside the system, another on a new mirror of two drives, a VLAN bridge and a local bridge.
+  - The VM is not a real host: a kickstart installs it with the installer's disk layout ([tests/host-vm/kickstart.cfg](../tests/host-vm/kickstart.cfg)), its drives and network card are QEMU's, and its root is unlocked on the serial console.
+  - The test never reboots the VM after the playbook, so it does not show the next boot: the new volumes opening, or the arguments the role gave the kernel.
+  - Only a real host shows a resize, how `partx` treats a held partition, whether `sgdisk` keeps GRUB's boot code ([host-boot-and-unlock.md](../docs/troubleshooting/host-boot-and-unlock.md) has the comparison), the LVM devices file after a reinstall, the tools' output on real drives, and the boot order with an unencrypted volume group.
 - **A mirrored system is covered on BIOS hosts with HDDs, and by an install on NVMe.** No test or run covers:
   - a degraded boot or a drive replacement on NVMe, where partitions are named `nvme<n>n1p<n>`: the procedure reads the partition number from the kernel, so it should work;
   - a UEFI host: installimage mirrors the EFI partition with metadata 1.0, whether the firmware has a boot entry for each drive isn't known, and `scripts/prove-mirror` refuses a UEFI host;

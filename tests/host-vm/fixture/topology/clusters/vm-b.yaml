@@ -1,0 +1,15 @@
+# A cluster of the host VM test: the host playbook reads its bridge and its first control plane.
+name: vm-b
+id: 62
+requirements:
+  data: internal
+talos_version: v1.14.7
+kubernetes_version: v1.37.3
+extensions: [siderolabs/qemu-guest-agent]
+api_hostname: k8s.vm-b.infra.example.com
+hosts: [vm-1]
+node_pools:
+  controlplane:
+    role: controlplane
+    nodes:
+      vm-b-cp-1: { host: vm-1, vcpu: 1, cpu_pool: shared, cpu_shares: 1024, memory_mib: 1024, storage_pool: vms, system_disk_gib: 1, ip_last_octet: 10 }

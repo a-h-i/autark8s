@@ -1,0 +1,7 @@
+# The vSwitch of the host VM test: it gives cluster vm-a a VLAN bridge on the uplink.
+name: vm
+vlan: 4000
+subnets:
+  - { ip: "192.0.2.0", mask: 29, gateway: "192.0.2.1" }
+clusters:
+  vm-a: { addresses: [{ ip: "192.0.2.2", prefix: 32 }] }

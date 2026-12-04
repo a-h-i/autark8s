@@ -6,8 +6,8 @@ title = "autark8s"
 useDefault = true
 
 [[allowlists]]
-description = "Ansible collections installed by `mise run ansible-deps`, which git ignores."
-paths = ['''(^|/)ansible/collections/''']
+description = "Ansible collections installed by `mise run ansible-deps` and by the host VM test, which git ignores."
+paths = ['''(^|/)ansible/collections/''', '''(^|/)\.cache/host-vm/''']
 
 [[allowlists]]
 description = "SOPS files. The sops-encrypted check guarantees their values are encrypted."

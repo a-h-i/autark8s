@@ -1,0 +1,4 @@
+# What a real host's SOPS files hold, as values for the host VM test's throwaway machine.
+luks_passphrase: host-vm-test-passphrase
+alloy_ingest_url_unencrypted: http://127.0.0.1:9
+alloy_ingest_password: host-vm-test-password

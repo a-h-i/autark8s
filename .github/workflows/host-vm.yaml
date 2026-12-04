@@ -1,0 +1,134 @@
+name: host-vm
+
+# Runs the host playbook against a throwaway VM (tests/host-vm/run): on a host that
+# was just installed, and on one that the base commit set up.
+on:
+  push:
+    branches: [main]
+    paths:
+      - ansible/**
+      - scripts/ansible
+      - scripts/lib.sh
+      - tests/host-vm/**
+      - mise.toml
+      - mise.lock
+      - .github/workflows/host-vm.yaml
+  pull_request:
+    paths:
+      - ansible/**
+      - scripts/ansible
+      - scripts/lib.sh
+      - tests/host-vm/**
+      - mise.toml
+      - mise.lock
+      - .github/workflows/host-vm.yaml
+  workflow_dispatch:
+    inputs:
+      base:
+        description: The commit that sets the host up first in the upgrade run. Empty means the commit before this one.
+        type: string
+        default: ""
+      no_change:
+        description: Fail the upgrade run when this commit changes a host that the base commit set up.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      key: ${{ steps.key.outputs.key }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The image's cache key, new each week so the image follows AlmaLinux
+        id: key
+        run: echo "key=host-vm-image-${{ hashFiles('tests/host-vm/image', 'tests/host-vm/kickstart.cfg', 'tests/host-vm/vm.sh') }}-$(date +%G-%V)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cache
+        with:
+          path: .cache/host-vm/image
+          key: ${{ steps.key.outputs.key }}
+      - name: KVM and QEMU
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          [[ -e /dev/kvm ]] || { echo "::error::this runner has no /dev/kvm, which the host VM test needs"; exit 1; }
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends qemu-system-x86 qemu-utils
+      - name: Build the base image
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: tests/host-vm/image
+      - name: Keep the logs of a failed build
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: host-vm-image-logs
+          path: .cache/host-vm/image/failed/*.log
+          include-hidden-files: true
+
+  run:
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [fresh, upgrade]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          version: 2026.11.14
+          install_args: --locked
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/host-vm/image
+          key: ${{ needs.image.outputs.key }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/host-vm/collections
+          key: host-vm-collections-${{ hashFiles('ansible/requirements.yml') }}
+      - name: KVM and QEMU
+        run: |
+          [[ -e /dev/kvm ]] || { echo "::error::this runner has no /dev/kvm, which the host VM test needs"; exit 1; }
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends qemu-system-x86 qemu-utils
+      - name: Run the host playbook against a VM
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+          BASE: ${{ inputs.base || github.event.pull_request.base.sha || github.event.before }}
+          NO_CHANGE: ${{ inputs.no_change }}
+        run: |
+          if [[ $SCENARIO == fresh ]]; then
+            exec tests/host-vm/run fresh
+          fi
+          # A new branch and a run started by hand name no earlier commit; a rewritten history names one that is gone.
+          if [[ -z $BASE || $BASE == 0000000000000000000000000000000000000000 ]]; then
+            BASE=HEAD^
+          elif ! git cat-file -e "$BASE^{commit}" 2> /dev/null; then
+            echo "::warning::the base commit $BASE is not in this checkout; the host is first set up from the commit before this one"
+            BASE=HEAD^
+          fi
+          args=(upgrade --base "$BASE")
+          [[ $NO_CHANGE != true ]] || args+=(--no-change)
+          exec tests/host-vm/run "${args[@]}"
+      - name: Keep the logs of a failed run
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: host-vm-${{ matrix.scenario }}-logs
+          path: |
+            .cache/host-vm/run/*/*.log
+            .cache/host-vm/image/failed/*.log
+          include-hidden-files: true

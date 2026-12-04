@@ -104,3 +104,9 @@ enter = '"$MISE_PROJECT_ROOT/scripts/pre-push" --install'
 task.output = "keep-order"
 # Platforms `mise lock` records download URLs and checksums for.
 lockfile_platforms = ["linux-x64", "linux-arm64", "linux-x64-musl", "linux-arm64-musl", "macos-x64", "macos-arm64"]
+
+# `mise run host-vm`: the host playbook against a throwaway VM (tests/host-vm/run).
+# Needs KVM and QEMU; CI's host-vm workflow runs the same, and an upgrade from the base commit.
+[tasks.host-vm]
+description = "Run the host playbook against a throwaway VM, twice"
+run = "tests/host-vm/run fresh"

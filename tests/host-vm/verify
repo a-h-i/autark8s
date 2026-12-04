@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage, on the VM: verify <the run's public key>
+#
+# Checks what the host playbook must leave on the host VM test's machine, as
+# tests/host-vm/fixture describes it: the volume groups and what they sit on,
+# the libvirt pools, the bridges, the firewall, the services and SSH's settings.
+# Prints one line for each expectation that fails, and exits 1 if any did.
+# tests/host-vm/run sends it to the VM and runs it there.
+set -uo pipefail
+key=${1:?usage: verify <public key>}
+bad=0
+
+# is <what> <want> <command...>: the command's output is exactly <want>.
+is() {
+  local what=$1 want=$2 got
+  shift 2
+  got=$("$@" 2>&1)
+  [[ $got == "$want" ]] && return
+  echo "not as expected: $what: got '$got', want '$want'"
+  bad=1
+}
+
+# ok <what> <command...>: the command succeeds.
+ok() {
+  local what=$1
+  shift
+  "$@" > /dev/null 2>&1 && return
+  echo "not as expected: $what"
+  bad=1
+}
+
+# under <volume group>: the types of the devices the group's physical volume sits on, top down.
+under() {
+  local pv
+  pv=$(pvs --noheadings -o pv_name -S "vg_name=$1" | xargs)
+  lsblk -slno TYPE "$pv" | sort -u | xargs
+}
+
+uplink=$(ip -o link | awk -F': ' '/52:54:00:00:53:01/ { print $2; exit }')
+system=$(readlink -f /dev/disk/by-id/nvme-QEMU_NVMe_Ctrl_VMSYS0001)
+
+ok "the uplink is the card with the host file's MAC" test -n "$uplink"
+
+is "the volume groups" "data system vms" bash -c "vgs --noheadings -o vg_name | xargs -n 1 | sort | xargs"
+is "what the volume group vms sits on" "crypt disk part" under vms
+is "the partition under the volume group vms" "${system}p4" \
+  bash -c "lsblk -slnpo NAME,TYPE \$(pvs --noheadings -o pv_name -S vg_name=vms) | awk '\$2 == \"part\" { print \$1 }'"
+is "what the volume group data sits on" "crypt disk raid1" under data
+is "the members of the mirror" "2" bash -c "cat /sys/block/md*/md/raid_disks"
+is "the mirror's level" "raid1" bash -c "cat /sys/block/md*/md/level"
+is "the LUKS volumes in /etc/crypttab" "3" bash -c "grep -c '^luks-' /etc/crypttab"
+
+for pool in images vms data; do
+  is "the state of the libvirt pool $pool" "running yes" \
+    bash -c "virsh pool-info $pool | awk '/^State:|^Autostart:/ { print \$2 }' | xargs"
+done
+
+for bridge in br-vlan4000 br-local-62; do
+  ok "the bridge $bridge is up" bash -c "ip -o link show dev $bridge type bridge | grep -q '[<,]UP[,>]'"
+done
+is "the VLAN of the port of br-vlan4000" "4000" \
+  bash -c "ip -d -o link show master br-vlan4000 | sed -n 's/.* vlan protocol 802.1Q id \([0-9]*\) .*/\1/p'"
+ok "the port of br-vlan4000 is on the uplink" bash -c "ip -o link show master br-vlan4000 | grep -q '@$uplink:'"
+is "the device of the default route" "$uplink" bash -c "ip -4 route show default | sed -n 's/.* dev \([^ ]*\).*/\1/p'"
+
+ok "the firewall's table is loaded, with its input chain dropping by default" \
+  bash -c "nft list table inet autark8s | grep -q 'hook input priority filter; policy drop;'"
+is "the firewall's unit" "enabled active" \
+  bash -c "echo \$(systemctl is-enabled autark8s-firewall) \$(systemctl is-active autark8s-firewall)"
+is "nftables.service, whose reload flushes every table" "disabled" systemctl is-enabled nftables
+ok "firewalld is gone" bash -c "! rpm -q firewalld"
+
+for unit in sshd chronyd virtqemud.socket virtnetworkd.socket virtstoraged.socket virtproxyd.socket \
+  libvirt-guests alloy prometheus-libvirt-exporter smartctl-exporter atop atop-rotate.timer mdmonitor \
+  smart-selftest-short.timer smart-selftest-long.timer smart-report.timer; do
+  is "the unit $unit" "active" systemctl is-active "$unit"
+done
+
+is "root's login over SSH" "permitrootlogin without-password" bash -c "sshd -T | grep '^permitrootlogin '"
+is "password logins over SSH" "passwordauthentication no" bash -c "sshd -T | grep '^passwordauthentication '"
+is "root's authorised keys" "$key" cat /root/.ssh/authorized_keys
+
+exit "$bad"
