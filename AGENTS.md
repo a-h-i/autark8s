@@ -18,6 +18,7 @@ Everything a host or a cluster runs is described here:
   - You may write everything around a secret: the manifests that use it, and the keys it must hold. A SOPS file's keys are plain text, so you can see what a file holds without decrypting it.
   - A new secret file is yours to create, with `scripts/secret-skeleton`: it writes the file encrypted, with the keys you name and empty values. The person fills them in with the `sops edit` command it prints. Never add a key to an encrypted file with an editor.
   - The repo's scripts may encrypt and decrypt, and you may run them. They keep decrypted values in memory, under `$XDG_RUNTIME_DIR/autark8s/<cluster>/`. Never copy a value out of there.
+  - Never run `ansible-inventory --list` or print a host's variables: the inventory decrypts each host's secrets into them ([design/secrets.md](design/secrets.md#4-adding-or-changing-a-secret)).
   - Public keys are not secrets: SSH `authorized_keys` entries and age recipients.
 - **Clusters and hosts:** reading is fine. Anything that changes one needs the person's explicit OK first:
   - `tofu apply`;

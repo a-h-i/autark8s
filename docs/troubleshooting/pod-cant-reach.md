@@ -58,4 +58,7 @@ None of these has been seen; move one up to "Causes seen" when it is.
 
 - **An egress rule on the Service's port.** Cilium checks egress after the Service is translated to a pod, so the rule needs the container's port, not the Service's. Shown by: `EGRESS DENIED` with the pod's port.
 - **An egress port given by name.** Cilium resolves a name across every pod in the cluster, so a name two charts use for different ports matches the wrong one; give egress ports as numbers.
+- **A route's backend without the backend label.** The proxies may only reach pods labelled `autark8s.org/gateway-backend: "true"`. Shown by: `EGRESS DENIED` from a proxy in `envoy-gateway-system` to the backend's pod.
+- **A backend's policy on the Service's port.** Its NetworkPolicy must name the pod's port, the Service's `targetPort`. Shown by: `INGRESS DENIED` at the backend, from a proxy.
+- **A Service that selects no pods.** The backend label is in the Service's selector and missing from the pods. Shown by: no drops, and Envoy answers 503 with an empty body.
 - **A pod without the labels its peers select.** A renamed chart label, or a pod the policy's selector doesn't cover. Shown by: `DENIED` on one replica or one Deployment only. Compare `kubectl get pod --show-labels` with the policy's selector.

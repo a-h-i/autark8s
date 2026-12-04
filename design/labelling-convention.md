@@ -59,3 +59,23 @@ Every `autark8s.org/` key, and what selects on it. A new key gets its row here i
 | `autark8s.org/storage-encrypted` | StorageClasses | `"true"` or `"false"`; `mixed` as above | Nothing selects on it yet |
 
 The three storage keys are an exception to "only when something selects on them": a StorageClass's parameters can't be changed on an existing class, so its type is written on it from the start. `scripts/render-storage` sets them, and every value is a string.
+
+## Setting and changing a label
+
+- **An opt-in label's value is `"true"`, quoted.** Unquoted, YAML reads a boolean, and the API refuses it as a label value.
+- **Where a label is set:**
+
+  | On | Where |
+  |---|---|
+  | A node | The pool's `labels` in the cluster's topology file |
+  | A namespace | The app's `namespace.yaml`. `kube-system` is Talos's: select it by name |
+  | A pod you write | The pod template's `metadata.labels` |
+  | A pod from a chart | The chart's value for pod labels. Without one, a post-renderer patch in the `HelmRelease` |
+  | A generated ConfigMap | `options.labels` on the generator, or `generatorOptions.labels` for every generator in the folder |
+
+- **For a whole folder, Kustomize's `labels` with `includeSelectors: false`.** `commonLabels` writes into selectors too, which breaks the next point.
+- **A workload's selector can't be changed** on a Deployment, StatefulSet, DaemonSet or Job. A new label goes on the pod template only; changing the selector means deleting and recreating the workload. A Service's selector can change.
+- **`app.kubernetes.io/version` stays out of every selector:** it changes with each release.
+- **A policy sees labels, never annotations:** a pod's own, and its namespace's. A Cilium policy reads a namespace's label as `k8s:io.cilium.k8s.namespace.labels.<key>`.
+- **A label a policy selects on grants access.** Of our keys: `api-server-access`, `world-ingress`, `gateway-attach`, `gateway-backend` and `public-address`. Adding one to a pod or a namespace is a security change: check what receives it, and that the repo's files set it, not a chart's default.
+- **Before renaming or removing a key,** search `kubernetes/` for what selects on it. A policy that stops matching either cuts traffic or stops guarding it.
