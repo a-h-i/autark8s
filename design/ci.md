@@ -97,12 +97,12 @@ The example copies the chart's Docker-in-Docker pod into its own `template`, wit
 
 ## 5. The image cache
 
-- **A pull-through cache beats pulling from the registries every time.** Jobs and builds pull the same base images over and over; a cache near the runners makes that fast and keeps it going when a registry rate-limits or is slow. The example is Zot, which proxies several registries from one binary, each under its own path: `/docker.io` and `/ghcr.io` (`kubernetes/apps/base/zot/`).
+- **A pull-through cache beats pulling from the registries every time.** Jobs and builds pull the same base images over and over; a cache near the runners makes that fast and keeps it going when a registry rate-limits or is slow. The example is Zot, which proxies several registries from one binary, each under its own path. The base says how Zot runs (`kubernetes/apps/base/zot/`); the cluster's folder says which registries it syncs from, `/docker.io` and `/ghcr.io` in the example (`registries-patch.yaml`).
   - The runners' Docker daemons and BuildKit use it as their mirror, and fall back to the upstream registry when it can't serve.
   - **Zot pulls from Docker Hub with an account,** because Docker Hub limits anonymous pulls per address, and an empty cache, after a first sync or a rebuild, needs the most. The credentials are a SOPS file, `zot-sync-credentials.sops.yaml`.
 - **Pushes only under `ci/`, with no login.** The mirror paths take no pushes, so a job can't replace a cached upstream image. Under `ci/`, anyone who reaches Zot may push and overwrite. A login would add no barrier, since every job would hold it, and the images there are only CI's own, never a release.
   - A network policy alone can't stop a runner from pushing; the access control in Zot's config does.
-- **Zot reaches only its upstreams,** by name on 443: every host under `docker.io` and `ghcr.io`, and the blob hosts those registries redirect to (`zot-egress.yaml`). A new upstream adds its hosts there.
+- **Zot reaches only its upstreams,** by name on 443: every host under `docker.io` and `ghcr.io`, and the blob hosts those registries redirect to (`zot-egress.yaml`, beside the list in the cluster's folder). A new upstream is an entry in the list and its hosts in the policy.
 - **Retention:**
   - Under `ci/`, a tag is kept for 72 hours after its push.
   - Elsewhere, tags and untagged blobs not pulled for two weeks are deleted. An image that comes back into use is pulled from upstream again.

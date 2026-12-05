@@ -1,6 +1,5 @@
-# Zot: a pull-through cache for Docker Hub and ghcr.io, each under its own
-# path (/docker.io, /ghcr.io). Plain HTTP, inside the cluster only. A cluster
-# sets pvc.storage in its overlay.
+# Zot: a pull-through cache, with each upstream under its own path. Plain HTTP, inside the cluster only. A cluster
+# sets pvc.storage, the registries it syncs from and the egress to them in its overlay.
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
@@ -50,14 +49,3 @@ spec:
       extensions:
         sync:
           enable: true
-          registries:
-            - urls: ["https://index.docker.io"]
-              onDemand: true
-              content:
-                - prefix: "**"
-                  destination: /docker.io
-            - urls: ["https://ghcr.io"]
-              onDemand: true
-              content:
-                - prefix: "**"
-                  destination: /ghcr.io

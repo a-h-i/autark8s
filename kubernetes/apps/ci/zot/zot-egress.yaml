@@ -1,4 +1,4 @@
-# Zot syncs from the two upstreams in its HelmRelease; each serves tokens and manifests from one host and blobs from another.
+# Zot syncs from the upstreams in registries-patch.yaml; each serves tokens and manifests from one host and blobs from another.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:

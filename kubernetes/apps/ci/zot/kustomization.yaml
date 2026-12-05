@@ -3,9 +3,14 @@ kind: Kustomization
 resources:
   - ../../base/zot
   - networkpolicy.yaml
+  - zot-egress.yaml
   - ./zot-sync-credentials.sops.yaml
 patches:
   - path: helmrelease-patch.yaml
+  - path: registries-patch.yaml
+    target:
+      kind: HelmRelease
+      name: zot
   - path: push-patch.yaml
     target:
       kind: HelmRelease
