@@ -121,8 +121,9 @@ install_host() {
     [[ ! -d $state || -e $state/stopping ]] || vm_launch
   ) &
   deadline=$((SECONDS + 300))
-  until standin_ssh true 2>/dev/null; do
-    ((SECONDS < deadline)) || vm_fail "the VM's first system did not answer SSH on port $VM_PORT within 300 seconds"
+  until standin_ssh true 2>"$state/standin-ssh.err"; do
+    ((SECONDS < deadline)) \
+      || vm_fail "the VM's first system did not answer SSH on port $VM_PORT within 300 seconds: $(tail -n 1 "$state/standin-ssh.err")"
     sleep 3
   done
   cat >"$state/install-connection.yml" <<VARS

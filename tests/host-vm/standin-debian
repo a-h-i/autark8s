@@ -55,6 +55,19 @@ rm -f /etc/ssh/ssh_host_*
 mkdir -p /etc/systemd/system/ssh.service.d
 printf '[Service]\nExecStartPre=\nExecStartPre=/usr/bin/ssh-keygen -A\n' > /etc/systemd/system/ssh.service.d/keys.conf
 echo rescue > /etc/hostname
+# What the console log needs when SSH never answers: the addresses, the listener and the failed units.
+cat > /etc/systemd/system/report.service <<'UNIT'
+[Unit]
+After=ssh.service systemd-networkd.service
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'sleep 15; ip -brief address; ip route; ss -ltn; systemctl --failed --no-legend'
+StandardOutput=journal+console
+StandardError=journal+console
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl enable report.service
 : > /etc/fstab
 mkdir /out
 cp /boot/vmlinuz-* /out/vmlinuz
