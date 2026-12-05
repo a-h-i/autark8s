@@ -52,54 +52,54 @@ If `main` is protected, allow the App to push to it.
 
 ### 3. Add the source and the automation
 
-`kubernetes/infrastructure/configs/base/image-automation/` holds the two objects below. List it in the cluster's `kubernetes/infrastructure/configs/<cluster>/kustomization.yaml`, together with the Secret. The source's URL is this repo's: a fork changes it there, as it does in the FluxInstance.
+`kubernetes/infrastructure/configs/base/image-automation/` holds the two objects below. List it in the cluster's `kubernetes/infrastructure/configs/<cluster>/kustomization.yaml`, together with the Secret. The source's URL is `REPO_URL` from `kubernetes/clusters/base/repo-vars.yaml`: this repo's, which a fork changes there as it does in the FluxInstance.
 
 ```yaml
 apiVersion: source.toolkit.fluxcd.io/v1
 kind: GitRepository
 metadata:
-  name: repo-write
+  name: autark8s-img-update-automation
   namespace: flux-system
 spec:
-  url: https://github.com/<owner>/<repo>.git
+  url: ${IMAGE_AUTOMATION_REPO_URL:=${REPO_URL}}
   provider: github
   secretRef:
     name: flux-image-automation
   ref:
-    branch: main
+    branch: ${IMAGE_AUTOMATION_BRANCH:=main}
   interval: 1h
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImageUpdateAutomation
 metadata:
-  name: apps
+  name: autark8s-img-update-automation
   namespace: flux-system
 spec:
   sourceRef:
     kind: GitRepository
-    name: repo-write
+    name: autark8s-img-update-automation
   interval: 15m
   git:
     checkout:
       ref:
-        branch: main
+        branch: ${IMAGE_AUTOMATION_BRANCH:=main}
     commit:
       author:
-        name: Flux image automation
-        email: flux@example.com
+        name: ${IMAGE_AUTOMATION_AUTHOR_NAME:=Flux image automation}
+        email: ${IMAGE_AUTOMATION_AUTHOR_EMAIL:=flux@example.com}
       messageTemplate: |
         ${CLUSTER_NAME}: update images [skip ci]
 
-        {{ range .Changed.Changes }}{{ .OldValue }} -> {{ .NewValue }}
+        {{ range .Changed.Changes }}{{ .Setter }}: {{ .OldValue }} -> {{ .NewValue }}
         {{ end }}
     push:
-      branch: main
+      branch: ${IMAGE_AUTOMATION_BRANCH:=main}
   update:
     path: ./kubernetes/apps/${CLUSTER_NAME}
     strategy: Setters
 ```
 
-`${CLUSTER_NAME}` comes from the cluster's `cluster-vars`, so each cluster writes only under its own apps. `[skip ci]` keeps these commits from starting a CI run.
+`${CLUSTER_NAME}` comes from the cluster's `cluster-vars`, so each cluster writes only under its own apps. The message names each policy with its old and new tag. A cluster sets an `IMAGE_AUTOMATION_*` variable only to differ from the default after `:=`: another repo, branch, or commit author. `[skip ci]` keeps these commits from starting a CI run.
 
 ### 4. Follow an image
 
@@ -156,8 +156,8 @@ For a chart, in a patch of its `HelmRelease` that sets the value holding the tag
 
 ```
 kubectl get imagerepository,imagepolicy -A
-flux get sources git repo-write
-flux get image update apps
+flux get sources git autark8s-img-update-automation
+flux get image update autark8s-img-update-automation
 ```
 
 Every object is Ready, and after a new build a commit by "Flux image automation" changes the marked line.

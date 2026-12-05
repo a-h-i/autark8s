@@ -6,13 +6,13 @@ A new image is in the registry, but its tag doesn't reach `main`, or the cluster
 
 ```
 kubectl get imagerepository,imagepolicy -A
-flux get sources git repo-write
-flux get image update apps
+flux get sources git autark8s-img-update-automation
+flux get image update autark8s-img-update-automation
 flux get kustomizations
 ```
 
 - Every ImageRepository and ImagePolicy is Ready, with a tag count and no 401 or 403.
-- The source `repo-write` and the ImageUpdateAutomation `apps` are Ready.
+- The source and the ImageUpdateAutomation, both named `autark8s-img-update-automation`, are Ready.
 - `infra-configs` and `apps` are Ready.
 - After a new image, a commit by `Flux image automation`, with `[skip ci]` in its message, changes every line that carries the policy's marker. With the tags already current there is nothing to change, so no commit appears.
 

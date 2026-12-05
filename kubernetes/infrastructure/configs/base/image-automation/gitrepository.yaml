@@ -1,16 +1,16 @@
 # The repo, through a source that may push: the cluster's own source, flux-system, is read-only.
 # The Secret flux-image-automation holds a GitHub App's ID, installation ID and private key.
-# The URL is this repo's, as in kubernetes/clusters/base/flux-system/flux-instance.yaml.
+# The URL is the repo Flux syncs from, unless the cluster sets another.
 apiVersion: source.toolkit.fluxcd.io/v1
 kind: GitRepository
 metadata:
-  name: repo-write
+  name: autark8s-img-update-automation
   namespace: flux-system
 spec:
-  url: https://github.com/a-h-i/autark8s.git
+  url: ${IMAGE_AUTOMATION_REPO_URL:=${REPO_URL}}
   provider: github
   secretRef:
     name: flux-image-automation
   ref:
-    branch: main
+    branch: ${IMAGE_AUTOMATION_BRANCH:=main}
   interval: 1h

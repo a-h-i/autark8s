@@ -25,6 +25,8 @@ spec:
         name: cluster-vars
       - kind: ConfigMap
         name: dns-vars
+      - kind: ConfigMap
+        name: repo-vars
 ---
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
@@ -53,3 +55,5 @@ spec:
         name: cluster-vars
       - kind: ConfigMap
         name: dns-vars
+      - kind: ConfigMap
+        name: repo-vars

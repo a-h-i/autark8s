@@ -29,3 +29,5 @@ spec:
         name: dns-vars
       - kind: ConfigMap
         name: operator-oidc-vars
+      - kind: ConfigMap
+        name: repo-vars
