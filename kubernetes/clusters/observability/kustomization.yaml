@@ -4,5 +4,5 @@ kind: Kustomization
 resources:
   - cluster-vars.yaml
   - lb-pools.yaml
-components:
-  - ../base
+  - ../settings
+  - autark8s.yaml

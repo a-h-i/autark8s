@@ -19,7 +19,7 @@ setup() {
 # layer's Kustomization. An object that opts out (substitute: disabled) is left as built.
 built() {
   local vars out
-  mapfile -t vars < <(yq -N '.data | to_entries | .[] | .key + "=" + .value' "$fx/kubernetes/clusters/$2/cluster-vars.yaml" "$fx"/kubernetes/clusters/base/*-vars.yaml)
+  mapfile -t vars < <(yq -N '.data | to_entries | .[] | .key + "=" + .value' "$fx/kubernetes/clusters/$2/cluster-vars.yaml" "$fx"/kubernetes/clusters/settings/*-vars.yaml)
   out=$(kustomize build "$fx/kubernetes/$1/$2")
   {
     yq 'select(.metadata.annotations["kustomize.toolkit.fluxcd.io/substitute"] != "disabled")' <<<"$out" | env -i "${vars[@]}" "$(command -v flux)" envsubst --strict
@@ -28,7 +28,7 @@ built() {
   }
 }
 
-set_var() { yq -i ".data.$2 = \"$3\"" "$fx/kubernetes/clusters/base/$1-vars.yaml"; }
+set_var() { yq -i ".data.$2 = \"$3\"" "$fx/kubernetes/clusters/settings/$1-vars.yaml"; }
 
 @test "Mimir, Loki and Tempo take the object store from the ConfigMap" {
   run bash -c "$(declare -f built); fx=$fx; built apps observability | yq -N 'select(.kind == \"HelmRelease\" and (.metadata.name == \"mimir\" or .metadata.name == \"loki\" or .metadata.name == \"tempo\")) | .metadata.name + \" \" + ([.. | select(tag == \"!!map\" and has(\"configMapRef\")) | .configMapRef.name] | join(\",\"))'"

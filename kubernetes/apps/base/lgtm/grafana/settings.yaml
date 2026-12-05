@@ -1,5 +1,5 @@
 # Grafana's sign-in and address, read as GF_* environment variables; the values come from
-# kubernetes/clusters/base/operator-oidc-vars.yaml and dns-vars.yaml. The role is Admin for the group admin,
+# kubernetes/clusters/settings/operator-oidc-vars.yaml and dns-vars.yaml. The role is Admin for the group admin,
 # Viewer for the group developer, and no one else signs in. There is no password login
 # and no built-in admin; observability/lgtm/grafana-local-admin.yaml opts in.
 apiVersion: v1

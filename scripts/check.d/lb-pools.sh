@@ -7,8 +7,8 @@
 # its load-balancer pools right:
 #   - its cluster folder builds one lb-pools ResourceSetInputProvider per
 #     address block of its vSwitch file;
-#   - the Flux Operator version it installs is the version of the flux-operator
-#     CLI that mise.toml pins, which renders ResourceSets offline.
+#   - the Flux Operator version kubernetes/clusters/base installs is the version of
+#     the flux-operator CLI that mise.toml pins, which renders ResourceSets offline.
 # A cluster whose configs overlay builds the ResourceSet lb-pools also gets:
 #   - a CiliumL2AnnouncementPolicy in the overlay and l2announcements on in its
 #     Cilium values (base merged with the cluster's);
@@ -44,9 +44,10 @@ check_lb_pools() {
       echo "$c: kubernetes/clusters/$c builds $got lb-pools providers, but topology has $want address blocks"
       bad=1
     fi
-    operator=$(yq -N 'select(.kind == "ResourceSet" and .metadata.name == "flux-operator") | .spec.inputs[0].version' <<<"$built")
+    operator=$(kustomize build kubernetes/clusters/base 2>/dev/null \
+      | yq -N 'select(.kind == "ResourceSet" and .metadata.name == "flux-operator") | .spec.inputs[0].version')
     if [[ $operator != "$cli" ]]; then
-      echo "$c: the Flux Operator is ${operator:-missing} in kubernetes/clusters/$c, but mise.toml pins the CLI that renders its ResourceSets at $cli"
+      echo "$c: the Flux Operator is ${operator:-missing} in kubernetes/clusters/base, but mise.toml pins the CLI that renders its ResourceSets at $cli"
       bad=1
     fi
     ((want > 0)) || continue

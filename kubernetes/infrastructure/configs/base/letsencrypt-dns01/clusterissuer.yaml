@@ -1,5 +1,5 @@
 # Let's Encrypt certificates through DNS-01 in the Route 53 hosted zone (the
-# settings in kubernetes/clusters/base/dns-vars.yaml). The Secret
+# settings in kubernetes/clusters/settings/dns-vars.yaml). The Secret
 # cert-manager-route53 (keys access_key_id, secret_access_key) is in the
 # cert-manager namespace.
 # It solves only in that zone: an app's name in another zone needs a solver for that zone, added

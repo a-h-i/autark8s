@@ -4,11 +4,5 @@ kind: Kustomization
 resources:
   - cluster-vars.yaml
   - lb-pools.yaml
-components:
-  - ../base
-patches:
-  # The two controllers of image automation: docs/image-automation.md.
-  - target: { kind: FluxInstance, name: flux }
-    patch: |
-      - { op: add, path: /spec/components/-, value: image-reflector-controller }
-      - { op: add, path: /spec/components/-, value: image-automation-controller }
+  - ../settings
+  - autark8s.yaml

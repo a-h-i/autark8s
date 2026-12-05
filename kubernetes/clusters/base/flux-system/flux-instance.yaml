@@ -1,6 +1,6 @@
-# Every cluster's Flux. Flux applies it from git as part of the cluster folder.
+# Every cluster's Flux. Flux applies it from git through the cluster's Kustomization autark8s.
 # Changing it here is how the clusters' Flux is upgraded or pointed elsewhere.
-# CLUSTER in the sync path is replaced by the cluster's name (see ../kustomization.yaml).
+# The sync URL and path are filled in by Flux's substitution from repo-vars and cluster-vars.
 apiVersion: fluxcd.controlplane.io/v1
 kind: FluxInstance
 metadata:
@@ -57,7 +57,7 @@ spec:
     domain: cluster.local
   sync:
     kind: GitRepository
-    url: ssh://git@github.com/a-h-i/autark8s
+    url: ${REPO_SYNC_URL}
     ref: refs/heads/main
-    path: kubernetes/clusters/CLUSTER
+    path: kubernetes/clusters/${CLUSTER_NAME}
     pullSecret: flux-system

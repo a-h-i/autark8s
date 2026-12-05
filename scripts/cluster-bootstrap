@@ -14,11 +14,13 @@
 #   security  The cluster's security policies, which give pods DNS and the API
 #             server under default deny: configs/<cluster>/security, or
 #             configs/base/security, with cluster-vars and the settings of
-#             kubernetes/clusters/base/*-vars.yaml substituted as Flux does.
+#             kubernetes/clusters/settings/*-vars.yaml substituted as Flux does.
 #             Skipped once Flux's infra-configs exists, unless --force: the
 #             recovery for a cluster whose policies Flux can't apply.
 #   flux      The Flux Operator, its secrets and the FluxInstance, as built from
-#             kubernetes/clusters/<cluster>. From then on Flux applies the
+#             kubernetes/clusters/base (with the Components the cluster's
+#             autark8s.yaml lists), with cluster-vars and the settings
+#             substituted as Flux does. From then on Flux applies the
 #             FluxInstance from git.
 set -euo pipefail
 source "$(dirname -- "${BASH_SOURCE[0]}")/lib.sh"
@@ -111,7 +113,7 @@ phase_security() {
   fi
   local configs=$root/kubernetes/infrastructure/configs
   local vars_file=$root/kubernetes/clusters/$cluster/cluster-vars.yaml
-  local settings=("$root"/kubernetes/clusters/base/*-vars.yaml)
+  local settings=("$root"/kubernetes/clusters/settings/*-vars.yaml)
   local dir=$configs/$cluster/security
   [[ -d $dir ]] || dir=$configs/base/security
   [[ -f $vars_file ]] || die "no kubernetes/clusters/$cluster/cluster-vars.yaml"
@@ -142,13 +144,29 @@ phase_flux() {
   local bootstrap=talos/$cluster/bootstrap.sops.yaml
   [[ -f $clusterdir/kustomization.yaml ]] || die "no kubernetes/clusters/$cluster/kustomization.yaml"
 
-  # What Flux applies from git: the cluster folder as built, not its files one by one.
-  local built instance operator_version
-  built=$(kustomize build "$clusterdir")
+  # The private work folder, on tmpfs, removed on exit. `work` is global: the EXIT
+  # trap runs after this function has returned.
+  work=$(mktemp -d "$(runtime_dir "$cluster")/.bootstrap.XXXXXX")
+  trap 'rm -rf -- "$work"' EXIT
+
+  # What Flux applies from git: the cluster's autark8s Kustomization, which builds the base with
+  # the Components it lists and substitutes the cluster's variables and the settings.
+  local autark8s=$clusterdir/autark8s.yaml
+  [[ -f $autark8s ]] || die "no kubernetes/clusters/$cluster/autark8s.yaml"
+  ln -s "$root/kubernetes/clusters/base" "$work/base"
+  {
+    printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - base\ncomponents:\n'
+    yq -N '(.spec.components // [])[] | "  - base/" + .' "$autark8s"
+  } >"$work/kustomization.yaml"
+  local vars built instance operator_version
+  mapfile -t vars < <(yq -N -e '.data | to_entries | .[] | .key + "=" + .value' \
+    "$clusterdir/cluster-vars.yaml" "$root"/kubernetes/clusters/settings/*-vars.yaml)
+  built=$(kustomize build "$work" | env -i "${vars[@]}" "$(command -v flux)" envsubst --strict) \
+    || die "kubernetes/clusters/base does not build and substitute for $cluster"
   instance=$(yq -e 'select(.kind == "FluxInstance" and .metadata.name == "flux")' <<<"$built") \
-    || die "kubernetes/clusters/$cluster builds no FluxInstance named flux"
+    || die "kubernetes/clusters/base builds no FluxInstance named flux"
   operator_version=$(yq -e 'select(.kind == "ResourceSet" and .metadata.name == "flux-operator") | .spec.inputs[0].version' <<<"$built") \
-    || die "kubernetes/clusters/$cluster builds no ResourceSet named flux-operator"
+    || die "kubernetes/clusters/base builds no ResourceSet named flux-operator"
 
   # Under default deny, the label is the operator's only way to the API server
   # until the FluxInstance installs Flux's own network policies.
@@ -166,11 +184,7 @@ phase_flux() {
       --wait --timeout 10m >/dev/null
   fi
 
-  # The deploy key and the cluster's age key, decrypted only into a private
-  # folder on tmpfs that is removed on exit. `work` is global: the EXIT trap
-  # runs after this function has returned.
-  work=$(mktemp -d "$(runtime_dir "$cluster")/.bootstrap.XXXXXX")
-  trap 'rm -rf -- "$work"' EXIT
+  # The deploy key and the cluster's age key, decrypted only into the work folder.
   (
     umask 077
     cd "$root"
@@ -194,7 +208,7 @@ phase_flux() {
     .stringData."age.agekey" = load_str(strenv(AGEKEY))' \
     | kubectl apply --server-side --field-manager=cluster-bootstrap -f - >/dev/null
 
-  # As built from the cluster folder, which includes it, so Flux applies it from git
+  # As built from the base, which includes it, so Flux applies it from git
   # from now on, and would undo any change made here.
   echo "flux: FluxInstance, syncing $(yq -e '.spec.sync.ref' <<<"$instance") from $(yq -e '.spec.sync.url' <<<"$instance")"
   kubectl apply --server-side --field-manager=cluster-bootstrap -f - <<<"$instance" >/dev/null

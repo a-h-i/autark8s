@@ -828,19 +828,19 @@ YAML
   [ "$status" -eq 0 ]
 }
 
-# cluster_tree [name]: the real clusters/base, and one cluster folder (default ci) as the
-# real one is, with its cluster-vars and lb-pools rendered from a topology copy, and the
+# cluster_tree [name]: the real clusters/base and clusters/settings, and one cluster folder
+# (default ci) as the real one is, with its cluster-vars and lb-pools rendered from a topology copy, and the
 # three overlays the base's paths point at.
 cluster_tree() {
   local c=${1:-ci} d
   mkdir -p "$fx/kubernetes/clusters"
   cp -r "$repo/scripts" "$repo/topology" "$fx/"
-  cp -r "$repo/kubernetes/clusters/base" "$fx/kubernetes/clusters/"
+  cp -r "$repo/kubernetes/clusters/base" "$repo/kubernetes/clusters/settings" "$fx/kubernetes/clusters/"
   if [[ $c != ci ]]; then
     yq ".name = \"$c\"" "$repo/topology/clusters/ci.yaml" >"$fx/topology/clusters/$c.yaml"
   fi
   mkdir -p "$fx/kubernetes/clusters/$c"
-  cp "$repo/kubernetes/clusters/ci/kustomization.yaml" "$fx/kubernetes/clusters/$c/"
+  cp "$repo/kubernetes/clusters/ci/kustomization.yaml" "$repo/kubernetes/clusters/ci/autark8s.yaml" "$fx/kubernetes/clusters/$c/"
   (cd "$fx" && scripts/render-cluster-vars "$c" >/dev/null)
   for d in infrastructure/controllers infrastructure/configs apps; do
     mkdir -p "$fx/kubernetes/$d/$c"
@@ -854,13 +854,26 @@ cluster_tree() {
   [ "$status" -eq 0 ]
 }
 
-@test "kustomize fails when a cluster's build still holds the CLUSTER placeholder" {
+@test "kustomize fails when the base references a variable no settings file or cluster-vars defines" {
   cluster_tree
-  yq -i 'del(.replacements[].targets[] | select(.select.name == "apps"))' "$fx/kubernetes/clusters/base/kustomization.yaml"
+  yq -i '.spec.path = "./kubernetes/apps/${NO_SUCH_VARIABLE}"' "$fx/kubernetes/clusters/base/apps.yaml"
   run "$repo/scripts/check" --root "$fx" --only kustomize
   [ "$status" -eq 1 ]
-  [[ "$output" == *"kubernetes/clusters/ci: the build still holds the CLUSTER placeholder"* ]]
-  [[ "$output" == *"path: ./kubernetes/apps/CLUSTER"* ]]
+  [[ "$output" == *"kubernetes/clusters/ci: Flux's variable substitution of kubernetes/clusters/base failed"* ]]
+  [[ "$output" == *"NO_SUCH_VARIABLE"* ]]
+}
+
+@test "kustomize builds the base with the Components the cluster's autark8s.yaml lists" {
+  cluster_tree
+  yq -i '.spec.components = ["flux-system/image-automation"]' "$fx/kubernetes/clusters/ci/autark8s.yaml"
+  run "$repo/scripts/check" --root "$fx" --only kustomize
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  yq -i '.spec.components = ["flux-system/nowhere"]' "$fx/kubernetes/clusters/ci/autark8s.yaml"
+  run "$repo/scripts/check" --root "$fx" --only kustomize
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"kubernetes/clusters/ci: kustomize build of kubernetes/clusters/base failed"* ]]
 }
 
 @test "kustomize fails for a field a Flux Kustomization doesn't have, by its CRD schema" {
@@ -868,7 +881,7 @@ cluster_tree() {
   yq -i '.spec.nosuchfield = true' "$fx/kubernetes/clusters/base/apps.yaml"
   run "$repo/scripts/check" --root "$fx" --only kustomize
   [ "$status" -eq 1 ]
-  [[ "$output" == *"kubernetes/clusters/ci: kubeconform failed"* ]]
+  [[ "$output" == *"kubernetes/clusters/ci: kubeconform failed on kubernetes/clusters/base"* ]]
   [[ "$output" == *"nosuchfield"* ]]
 }
 
@@ -898,25 +911,25 @@ overlay_cm() {
 }
 
 @test "substitution passes on a variable dns-vars sets" {
-  mkdir -p "$fx/kubernetes/clusters/base"
-  cp "$repo/kubernetes/clusters/base/dns-vars.yaml" "$fx/kubernetes/clusters/base/"
+  mkdir -p "$fx/kubernetes/clusters/settings"
+  cp "$repo/kubernetes/clusters/settings/dns-vars.yaml" "$fx/kubernetes/clusters/settings/"
   overlay_cm "'\${DNS_DOMAIN}'"
   run "$repo/scripts/check" --root "$fx" --only substitution
   [ "$status" -eq 0 ]
 }
 
 @test "substitution fails on a variable dns-vars lacks" {
-  mkdir -p "$fx/kubernetes/clusters/base"
-  cp "$repo/kubernetes/clusters/base/dns-vars.yaml" "$fx/kubernetes/clusters/base/"
+  mkdir -p "$fx/kubernetes/clusters/settings"
+  cp "$repo/kubernetes/clusters/settings/dns-vars.yaml" "$fx/kubernetes/clusters/settings/"
   overlay_cm "'\${DNS_DOMIAN}'"
   run "$repo/scripts/check" --root "$fx" --only substitution
   [ "$status" -eq 1 ]
   [[ "$output" == *"DNS_DOMIAN"* ]]
 }
 
-@test "substitution passes on a variable of any settings file in kubernetes/clusters/base" {
-  mkdir -p "$fx/kubernetes/clusters/base"
-  cp "$repo"/kubernetes/clusters/base/*-vars.yaml "$fx/kubernetes/clusters/base/"
+@test "substitution passes on a variable of any settings file in kubernetes/clusters/settings" {
+  mkdir -p "$fx/kubernetes/clusters/settings"
+  cp "$repo"/kubernetes/clusters/settings/*-vars.yaml "$fx/kubernetes/clusters/settings/"
   overlay_cm "'\${DNS_DOMAIN}-\${OIDC_ISSUER_URL}'"
   run "$repo/scripts/check" --root "$fx" --only substitution
   [ "$status" -eq 0 ]
@@ -924,7 +937,7 @@ overlay_cm() {
 
 @test "kustomize validates an overlay after Flux's substitution from cluster-vars and dns-vars" {
   cluster_tree
-  cp "$repo/kubernetes/clusters/base/dns-vars.yaml" "$fx/kubernetes/clusters/base/"
+  cp "$repo/kubernetes/clusters/settings/dns-vars.yaml" "$fx/kubernetes/clusters/settings/"
   printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [gw.yaml]\n' >"$fx/kubernetes/infrastructure/configs/ci/kustomization.yaml"
   cat >"$fx/kubernetes/infrastructure/configs/ci/gw.yaml" <<'YAML'
 apiVersion: gateway.networking.k8s.io/v1
@@ -1025,7 +1038,7 @@ lb_pools_tree() {
   cluster_tree x
   yq '.name = "y"' "$repo/topology/clusters/ci.yaml" >"$fx/topology/clusters/y.yaml"
   mkdir -p "$fx/kubernetes/clusters/y"
-  cp "$repo/kubernetes/clusters/ci/kustomization.yaml" "$fx/kubernetes/clusters/y/"
+  cp "$repo/kubernetes/clusters/ci/kustomization.yaml" "$repo/kubernetes/clusters/ci/autark8s.yaml" "$fx/kubernetes/clusters/y/"
   cat >"$fx/topology/vswitches/sw.yaml" <<'YAML'
 name: sw
 vlan: 4005
@@ -1070,7 +1083,7 @@ YAML
 
 @test "lb-pools fails for a cluster folder that doesn't build, and names it" {
   lb_pools_tree
-  yq -i '.components = ["../nowhere"]' "$fx/kubernetes/clusters/x/kustomization.yaml"
+  yq -i '.resources += ["../nowhere"]' "$fx/kubernetes/clusters/x/kustomization.yaml"
   run "$repo/scripts/check" --root "$fx" --only lb-pools
   [ "$status" -eq 1 ]
   [[ "$output" == *"x: kubernetes/clusters/x does not build"* ]]
@@ -1081,7 +1094,7 @@ YAML
   yq -i '.spec.inputs[0].version = "0.0.1"' "$fx/kubernetes/clusters/base/flux-system/flux-operator.yaml"
   run "$repo/scripts/check" --root "$fx" --only lb-pools
   [ "$status" -eq 1 ]
-  [[ "$output" == *"x: the Flux Operator is 0.0.1 in kubernetes/clusters/x, but mise.toml pins the CLI that renders its ResourceSets at "* ]]
+  [[ "$output" == *"x: the Flux Operator is 0.0.1 in kubernetes/clusters/base, but mise.toml pins the CLI that renders its ResourceSets at "* ]]
 }
 
 @test "lb-pools skips a topology cluster that has no folder under kubernetes/clusters" {
@@ -1322,12 +1335,13 @@ alloy_overlay() {
 
 # alert_overlay <severity line> <annotation lines> [expr]: an overlay
 # kubernetes/infrastructure/configs/ci with one PrometheusRule holding the alert
-# A, with the given severity label line and annotation lines, and a FluxInstance
-# whose sync URL gives the repo's URL.
+# A, with the given severity label line and annotation lines, a FluxInstance for the
+# branch and the settings' REPO_SYNC_URL, which gives the repo's URL.
 alert_overlay() {
   local d=$fx/kubernetes/infrastructure/configs/ci
-  mkdir -p "$d" "$fx/kubernetes/clusters/base/flux-system"
-  printf 'kind: FluxInstance\nspec:\n  sync:\n    url: ssh://git@github.com/example/autark8s\n    ref: refs/heads/main\n' >"$fx/kubernetes/clusters/base/flux-system/flux-instance.yaml"
+  mkdir -p "$d" "$fx/kubernetes/clusters/base/flux-system" "$fx/kubernetes/clusters/settings"
+  printf 'kind: FluxInstance\nspec:\n  sync:\n    ref: refs/heads/main\n' >"$fx/kubernetes/clusters/base/flux-system/flux-instance.yaml"
+  printf 'kind: ConfigMap\ndata:\n  REPO_SYNC_URL: ssh://git@github.com/example/autark8s\n' >"$fx/kubernetes/clusters/settings/repo-vars.yaml"
   printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [rule.yaml]\n' >"$d/kustomization.yaml"
   printf 'apiVersion: monitoring.coreos.com/v1\nkind: PrometheusRule\nmetadata:\n  name: r\n  namespace: monitoring\nspec:\n  groups:\n    - name: g\n      rules:\n        - alert: A\n          expr: %s\n          labels:\n            team: x\n%b          annotations:\n            note: x\n%b' "${3:-vector(1)}" "$1" "$2" >"$d/rule.yaml"
 }
@@ -1455,9 +1469,9 @@ alertmanager_overlay() {
 
 # oidc_vars_tree: the shipped talos/oidc.yaml and operator-oidc-vars.yaml in the fixture.
 oidc_vars_tree() {
-  mkdir -p "$fx/talos" "$fx/kubernetes/clusters/base"
+  mkdir -p "$fx/talos" "$fx/kubernetes/clusters/settings"
   cp "$repo/talos/oidc.yaml" "$fx/talos/"
-  cp "$repo/kubernetes/clusters/base/operator-oidc-vars.yaml" "$fx/kubernetes/clusters/base/"
+  cp "$repo/kubernetes/clusters/settings/operator-oidc-vars.yaml" "$fx/kubernetes/clusters/settings/"
 }
 
 @test "operator-oidc-vars passes for the files as shipped, and when talos names the same issuer" {
@@ -1485,7 +1499,7 @@ oidc_vars_tree() {
 @test "operator-oidc-vars fails when the host isn't the issuer's, or the issuer differs from talos/oidc.yaml's" {
   oidc_vars_tree
   yq -i '.issuer_url = "https://other.example.com"' "$fx/talos/oidc.yaml"
-  yq -i '.data.OIDC_HOST = "elsewhere.example.com"' "$fx/kubernetes/clusters/base/operator-oidc-vars.yaml"
+  yq -i '.data.OIDC_HOST = "elsewhere.example.com"' "$fx/kubernetes/clusters/settings/operator-oidc-vars.yaml"
   run "$repo/scripts/check" --root "$fx" --only operator-oidc-vars
   [ "$status" -eq 1 ]
   [[ "$output" == *"OIDC_HOST isn't the host of OIDC_ISSUER_URL (idp.example.com)"* ]]

@@ -100,19 +100,23 @@ How this repo is organised so that it can run several clusters on several hosts.
 ```
 kubernetes/
 ├── clusters/                           Flux entry points; hold no secrets (kubernetes/clusters/README.md)
-│   ├── base/                           a Kustomize component: what every cluster shares
-│   │   ├── kustomization.yaml          lists the files below and the helm-defaults; copies the
-│   │   │                               cluster's name into the paths that hold CLUSTER
+│   ├── base/                           what every cluster shares, applied by each cluster's autark8s
+│   │   ├── kustomization.yaml          lists the files below and the helm-defaults
 │   │   ├── infrastructure.yaml         Flux Kustomizations infra-controllers and infra-configs
 │   │   ├── apps.yaml                   Flux Kustomization apps
-│   │   ├── dns-vars.yaml               ConfigMap of the DNS settings every cluster shares (§3.4)
-│   │   ├── operator-oidc-vars.yaml     ConfigMap: the provider operators sign in with, for Grafana and Radar
 │   │   ├── flux-system/
 │   │   │   ├── flux-instance.yaml      FluxInstance: Flux version, controllers, sync
-│   │   │   └── flux-operator.yaml      ResourceSet that keeps the operator itself up to date
+│   │   │   ├── flux-operator.yaml      ResourceSet that keeps the operator itself up to date
+│   │   │   └── image-automation/       a component: the two controllers of image automation
 │   │   └── helm-defaults/              the HelmReleases' defaults, as patches on the layers
-│   └── <cluster>/                      the same three files in every cluster
-│       ├── kustomization.yaml          the two files below, and the base as a component
+│   ├── settings/                       the adopter's settings, which Flux substitutes (§3.4)
+│   │   ├── kustomization.yaml          lists the three files below
+│   │   ├── dns-vars.yaml               ConfigMap of the DNS settings every cluster shares
+│   │   ├── operator-oidc-vars.yaml     ConfigMap: the provider operators sign in with, for Grafana and Radar
+│   │   └── repo-vars.yaml              ConfigMap: this repo's HTTPS URL and the URL Flux syncs from
+│   └── <cluster>/                      the same four files in every cluster
+│       ├── kustomization.yaml          the files below, and ../settings
+│       ├── autark8s.yaml               the Flux Kustomization that applies ../base with the cluster's variables
 │       ├── cluster-vars.yaml           ConfigMap of facts about this cluster (§4.2), from scripts/render-cluster-vars
 │       └── lb-pools.yaml               one input per public address block of the cluster, same script
 ├── infrastructure/
@@ -162,12 +166,13 @@ kubernetes/
 
 | Layer (Flux Kustomization)                 | Path                                              | Depends on          | Holds                                                                                                                                                       |
 | ------------------------------------------ | ------------------------------------------------- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `flux-system`, created by the FluxInstance | `kubernetes/clusters/<cluster>`                   | —                   | Flux itself, `cluster-vars`, the load-balancer pool inputs, the layer Kustomizations. No secrets, so it needs no decryption.                                |
+| `flux-system`, created by the FluxInstance | `kubernetes/clusters/<cluster>`                   | —                   | `cluster-vars`, the settings, the load-balancer pool inputs and the Kustomization `autark8s`. No secrets, so it needs no decryption.                        |
+| `autark8s`, in the cluster folder          | `kubernetes/clusters/base`                        | —                   | Flux itself, the Flux Operator's ResourceSet and the three layers below. No secrets, so it needs no decryption.                                             |
 | `infra-controllers`                        | `kubernetes/infrastructure/controllers/<cluster>` | —                   | CRDs, operators and controllers. `wait: true`, so CRDs and webhooks are up before the next layer starts.                                                    |
 | `infra-configs`                            | `kubernetes/infrastructure/configs/<cluster>`     | `infra-controllers` | Cluster-wide custom resources: issuers, the Gateway, the IP pool, platform alerts, RBAC.                                                                    |
 | `apps`                                     | `kubernetes/apps/<cluster>`                       | `infra-configs`     | Workloads, including observability, and the custom resources each app owns. `wait: false`: an app that is slow to become ready doesn't hold the layer back. |
 
-All layers except `flux-system` set `prune: true`, `decryption` with the provider `sops` and the key in the Secret `sops-age`, and `postBuild.substituteFrom` the `cluster-vars` ConfigMap. The two infrastructure layers also substitute from `dns-vars` (§3.4) and `repo-vars`, and `apps` from every settings ConfigMap beside it. They are written once, in `kubernetes/clusters/base/`; each cluster's name fills in the path.
+All layers except `flux-system` set `prune: true`, `decryption` with the provider `sops` and the key in the Secret `sops-age`, and `postBuild.substituteFrom` the `cluster-vars` ConfigMap. The two infrastructure layers also substitute from `dns-vars` (§3.4) and `repo-vars`, and `apps` from every settings ConfigMap beside it. They are written once, in `kubernetes/clusters/base/`; Flux fills in each cluster's name from `cluster-vars`, through the cluster's Kustomization `autark8s`.
 
 **What goes where:**
 
@@ -184,7 +189,7 @@ All layers except `flux-system` set `prune: true`, `decryption` with the provide
 
 ### 3.2 Installed before Flux
 
-`scripts/cluster-bootstrap` installs Cilium, the core network policies and Flux, in that order, from the same manifests Flux then manages: `controllers/base/cilium/` and `controllers/<cluster>/cilium/`, `configs/<cluster>/security` or `configs/base/security`, and `kubernetes/clusters/<cluster>`. [bootstrap.md](bootstrap.md) says why, and how Flux takes over.
+`scripts/cluster-bootstrap` installs Cilium, the core network policies and Flux, in that order, from the same manifests Flux then manages: `controllers/base/cilium/` and `controllers/<cluster>/cilium/`, `configs/<cluster>/security` or `configs/base/security`, and `kubernetes/clusters/base` for the FluxInstance. [bootstrap.md](bootstrap.md) says why, and how Flux takes over.
 
 ### 3.3 Storage
 
@@ -206,7 +211,7 @@ A cluster that serves HTTPS runs Envoy Gateway, external-dns and cert-manager's 
 - **`configs/base/lb-ipam`:** the address pools and who announces them, rendered from `kubernetes/clusters/<cluster>/lb-pools.yaml`.
 - **`configs/base/gateway`:** the GatewayClass, the `EnvoyProxy`, the Gateway `public` and the proxies' policies.
 - **`configs/base/letsencrypt-dns01`:** the ClusterIssuer.
-- **One place for the settings:** the domain, the zone's ID, the region and the ACME email are in `kubernetes/clusters/base/dns-vars.yaml`, which Flux substitutes into the two infrastructure layers as it does `cluster-vars`. The sign-in of Grafana and Radar (`operator-oidc-vars.yaml`) and the repo's own URL (`repo-vars.yaml`) are settings the same way: `scripts/cluster-bootstrap`, the `kustomize` check and the `substitution` check read every `kubernetes/clusters/base/*-vars.yaml`. Kustomize `replacements` could not do it here: the issuer is in `infra-configs` and external-dns and Alloy are in `infra-controllers`, two builds that cannot see each other's files. `cluster-vars` is generated from the topology, which holds no DNS domain. The `kustomize` check substitutes the ConfigMaps before it validates, because a field such as a FQDN rule's `matchName` has a pattern a `${...}` does not match.
+- **One place for the settings:** the domain, the zone's ID, the region and the ACME email are in `kubernetes/clusters/settings/dns-vars.yaml`, which Flux substitutes into the two infrastructure layers as it does `cluster-vars`. The sign-in of Grafana and Radar (`operator-oidc-vars.yaml`) and the repo's two URLs (`repo-vars.yaml`) are settings the same way: `scripts/cluster-bootstrap`, the `kustomize` check and the `substitution` check read every `kubernetes/clusters/settings/*-vars.yaml`. Kustomize `replacements` could not do it here: the issuer is in `infra-configs` and external-dns and Alloy are in `infra-controllers`, two builds that cannot see each other's files. `cluster-vars` is generated from the topology, which holds no DNS domain. The `kustomize` check substitutes the ConfigMaps before it validates, because a field such as a FQDN rule's `matchName` has a pattern a `${...}` does not match.
 
 ## 4. Base and cluster overlays
 
@@ -242,14 +247,14 @@ patches:
 ```
 
 ```yaml
-# kubernetes/clusters/base/apps.yaml, with CLUSTER replaced by the cluster's name
+# kubernetes/clusters/base/apps.yaml
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata: { name: apps, namespace: flux-system }
 spec:
   interval: 10m
   sourceRef: { kind: GitRepository, name: flux-system }
-  path: ./kubernetes/apps/CLUSTER
+  path: ./kubernetes/apps/${CLUSTER_NAME}
   prune: true
   timeout: 45m
   wait: false
@@ -293,7 +298,7 @@ ResourceSets come from the Flux Operator, so Flux is installed through it instea
 - **`flux-instance.yaml`,** the `FluxInstance`, declares:
   - the Flux version;
   - the controllers: source, kustomize, helm and notification;
-  - the sync: this repo, path `kubernetes/clusters/<cluster>`, over SSH with a read-only deploy key.
+  - the sync: `REPO_SYNC_URL` from `kubernetes/clusters/settings/repo-vars.yaml`, path `kubernetes/clusters/<cluster>`, over SSH with a read-only deploy key.
 - **`flux-operator.yaml`** is the ResourceSet through which the operator upgrades itself.
 - **Upgrades:** by hand, like any other version: Flux's version in the FluxInstance, and the operator's in the ResourceSet's input.
 

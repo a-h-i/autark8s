@@ -222,7 +222,7 @@ azurerm = {
 
 Each cluster runs Flux, which applies `kubernetes/` from your repository. [kubernetes/clusters/README.md](../kubernetes/clusters/README.md) explains how the cluster folders are built.
 
-- **The repository Flux syncs from:** in `kubernetes/clusters/base/flux-system/flux-instance.yaml`, change `spec.sync.url` to your own repository's URL: every cluster reads it from there. Flux follows the branch `main`. Set the same repository's HTTPS URL as `REPO_URL` in `kubernetes/clusters/base/repo-vars.yaml`, for what commits to it from a cluster ([image automation](image-automation.md)).
+- **The repository Flux syncs from:** in `kubernetes/clusters/settings/repo-vars.yaml`, set `REPO_SYNC_URL` to your own repository's SSH URL: every cluster reads it from there. Flux follows the branch `main`. Set the same repository's HTTPS URL as `REPO_URL`, for what commits to it from a cluster ([image automation](image-automation.md)).
 - **Each cluster's generated files:** `kubernetes/clusters/<cluster>/cluster-vars.yaml` and `lb-pools.yaml` come from the cluster's topology file and its vSwitch file. Run `scripts/render-cluster-vars <cluster>` for each cluster after you change its name, its `id` or its vSwitch addresses, and commit the result. The `cluster-vars` check fails while they are out of date.
 - **Each cluster's storage files:** `kubernetes/infrastructure/controllers/<cluster>/topolvm/storage-classes.yaml` and `topolvm-nodes-patch.yaml` come from the cluster's `data_disks` and the host volume groups under them. Run `scripts/render-storage <cluster>` next to `render-cluster-vars`, after you change a host's storage or a cluster's VMs, and commit the result. The `storage-classes` check fails while they are out of date. A cluster whose VMs have no data disk has no `topolvm/` folder.
 - **A cluster's overlays:** for each cluster in `topology/clusters/`, `kubernetes/clusters/<cluster>/` and the three overlays its paths name (`kubernetes/infrastructure/controllers/<cluster>/`, `kubernetes/infrastructure/configs/<cluster>/` and `kubernetes/apps/<cluster>/`) must exist. When you rename an example cluster, rename its folders.
@@ -255,7 +255,7 @@ Flux can't install itself, and nothing schedules on a new cluster until it has a
 
    Each step waits for what it needs and prints one line. A re-run changes nothing, and `--only cni|security|flux` runs one step. [design/layout.md](../design/layout.md) section 3.2 explains why they come in this order.
 
-4. **Watch Flux take over.** The FluxInstance syncs `kubernetes/clusters/<cluster>` from the URL in `kubernetes/clusters/base/flux-system/flux-instance.yaml`, and the layers `infra-controllers`, `infra-configs` and `apps` follow. Flux adopts Cilium, the policies and itself:
+4. **Watch Flux take over.** The FluxInstance syncs `kubernetes/clusters/<cluster>` from `REPO_SYNC_URL` in `kubernetes/clusters/settings/repo-vars.yaml`, and the layers `infra-controllers`, `infra-configs` and `apps` follow. Flux adopts Cilium, the policies and itself:
 
    ```
    eval "$(scripts/kubeconfig <cluster>)"
@@ -299,7 +299,7 @@ sops encrypt --in-place ansible/inventory/group_vars/hosts.sops.yaml
 
 The cluster that runs the Gateway (`observability` here) serves HTTPS through one Gateway. external-dns writes the records of its HTTPRoutes into a Route 53 hosted zone, and cert-manager's ClusterIssuer `letsencrypt-dns01` gets Let's Encrypt certificates for the apps' listeners through DNS-01, which writes a TXT record in the same zone. An app brings its own `ListenerSet` and certificate in its namespace, which carries the label `autark8s.org/gateway-attach: "true"`.
 
-**The settings** are in one file, `kubernetes/clusters/base/dns-vars.yaml`, and Flux substitutes them wherever a manifest of the infrastructure layers says `${NAME}`:
+**The settings** are in one file, `kubernetes/clusters/settings/dns-vars.yaml`, and Flux substitutes them wherever a manifest of the infrastructure layers says `${NAME}`:
 
 | Key                      | Set it to                                                                                                                                                                                | Used by                                                                                |
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
@@ -364,7 +364,7 @@ For cert-manager, the same with `name: cert-manager-route53`, `namespace: cert-m
 
 ## 9. Set up the observability stack
 
-The observability cluster runs Mimir, Loki, Tempo and Grafana in the namespace `lgtm`, and Radar in `radar`. Grafana and Radar answer on `grafana.<cluster>.<DNS_DOMAIN>` and `radar.<cluster>.<DNS_DOMAIN>`. The stack's folder in the cluster, `kubernetes/apps/observability/lgtm/`, and `operator-oidc-vars.yaml` in `kubernetes/clusters/base/` hold what is yours.
+The observability cluster runs Mimir, Loki, Tempo and Grafana in the namespace `lgtm`, and Radar in `radar`. Grafana and Radar answer on `grafana.<cluster>.<DNS_DOMAIN>` and `radar.<cluster>.<DNS_DOMAIN>`. The stack's folder in the cluster, `kubernetes/apps/observability/lgtm/`, and `operator-oidc-vars.yaml` in `kubernetes/clusters/settings/` hold what is yours.
 
 **The object store.** `kubernetes/apps/observability/lgtm/object-storage.yaml` names any S3-compatible store: its endpoint (`S3_ENDPOINT`, a host name without the scheme, with the buckets at `<bucket>.<endpoint>`), its region and one bucket each for Mimir, Loki and Tempo. Create the three buckets, set the values, and write the credential as the Secret `observability-s3`. The network policy beside it, `object-storage-egress.yaml`, lets Mimir, Loki and Tempo reach the store: write the same endpoint there. The store is this stack's own: another app, or another cluster, can use a different one the same way:
 
@@ -377,7 +377,7 @@ printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: observability-s3\n  nam
 **The sign-in.** Grafana and Radar sign people in through the OpenID Connect provider of `talos/oidc.yaml`, and cannot be switched off: until `operator-oidc-vars.yaml` holds your provider's values, nobody signs in (Radar does not start without a reachable issuer).
 
 1. In your provider, register two clients, `grafana` and `radar`, with the redirect URIs `https://grafana.<cluster>.<DNS_DOMAIN>/login/generic_oauth` and `https://radar.<cluster>.<DNS_DOMAIN>/auth/callback`, and make every token carry the groups in the claim `roles`.
-2. In `kubernetes/clusters/base/operator-oidc-vars.yaml`, set the issuer and its host, and the provider's three endpoints (Grafana does not read them from the issuer). The issuer, the claims and the prefix must equal `talos/oidc.yaml`; the `operator-oidc-vars` check holds them equal. Write each client's ID where the app reads it: Grafana's in `kubernetes/apps/base/lgtm/grafana/settings.yaml`, Radar's in `kubernetes/apps/base/radar/oidc-values.yaml`.
+2. In `kubernetes/clusters/settings/operator-oidc-vars.yaml`, set the issuer and its host, and the provider's three endpoints (Grafana does not read them from the issuer). The issuer, the claims and the prefix must equal `talos/oidc.yaml`; the `operator-oidc-vars` check holds them equal. Write each client's ID where the app reads it: Grafana's in `kubernetes/apps/base/lgtm/grafana/settings.yaml`, Radar's in `kubernetes/apps/base/radar/oidc-values.yaml`.
 3. Write each client's secret, for `grafana-oidc` in `lgtm` and `radar-oidc` in `radar`, with the key `client-secret` and the path `kubernetes/apps/observability/lgtm/grafana-oidc.sops.yaml` or `kubernetes/apps/observability/radar/radar-oidc.sops.yaml`, the same way as `observability-s3` above.
 4. The group `admin` is Admin in Grafana, and `developer` is Viewer; no one else signs in. In the clusters the same groups are bound by the `oidc:` bindings of `kubernetes/infrastructure/configs/base/oidc-rbac`, and Radar acts as the person.
 

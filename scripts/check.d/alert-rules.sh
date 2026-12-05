@@ -5,16 +5,16 @@
 
 # Every alert an overlay builds has a severity of critical, warning or none, a
 # summary and a description, and a runbook_url, when it has one, that names a
-# file of this repo: the repo's URL is the FluxInstance's sync URL. Every
+# file of this repo: the repo's URL is REPO_SYNC_URL of kubernetes/clusters/settings/repo-vars.yaml. Every
 # PrometheusRule also passes `promtool check rules`, or `lokitool rules lint`
 # when it is labelled autark8s.org/ruler: loki, whose expressions are LogQL.
 check_alert_rules() {
   local d built rule alert severity summary description url path repo_url bad=0
-  local instance=kubernetes/clusters/base/flux-system/flux-instance.yaml sync ref name ruler tool tmp out
-  sync=$(yq -N 'select(.kind == "FluxInstance") | .spec.sync.url' "$instance" 2>/dev/null)
+  local instance=kubernetes/clusters/base/flux-system/flux-instance.yaml settings=kubernetes/clusters/settings/repo-vars.yaml sync ref name ruler tool tmp out
+  sync=$(yq -N '.data.REPO_SYNC_URL' "$settings" 2>/dev/null)
   ref=$(yq -N 'select(.kind == "FluxInstance") | .spec.sync.ref' "$instance" 2>/dev/null)
   if [[ -z $sync || $sync == null ]]; then
-    echo "$instance: no FluxInstance sync url to build the runbook_url prefix from"
+    echo "$settings: no REPO_SYNC_URL to build the runbook_url prefix from"
     return 1
   fi
   sync=${sync#ssh://git@}

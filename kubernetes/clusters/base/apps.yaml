@@ -1,5 +1,4 @@
 # The third layer: apps, once the platform configs are in place.
-# CLUSTER is replaced by the cluster's name (see kustomization.yaml).
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
@@ -8,7 +7,7 @@ metadata:
 spec:
   dependsOn:
     - name: infra-configs
-  path: ./kubernetes/apps/CLUSTER
+  path: ./kubernetes/apps/${CLUSTER_NAME}
   sourceRef:
     kind: GitRepository
     name: flux-system

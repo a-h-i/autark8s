@@ -1,4 +1,4 @@
-# Radar, behind OpenID Connect sign-in with the settings of kubernetes/clusters/base/operator-oidc-vars.yaml.
+# Radar, behind OpenID Connect sign-in with the settings of kubernetes/clusters/settings/operator-oidc-vars.yaml.
 # Radar impersonates the person as the API server names an OIDC user, so the
 # cluster's oidc-rbac bindings decide what they see and may do. The chart is pinned: releases come every few days,
 # and each upgrade is a reviewed change here.

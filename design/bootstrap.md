@@ -29,11 +29,11 @@ A cluster that Talos has just started has an API server and nothing else: no pod
    - Only the agents are waited for, and every node being Ready: under default deny the chart's other pods can't become ready before the next phase.
 2. **The core network policies** (`--only security`). Every pod is in default deny from the moment Cilium runs, so without them no pod reaches DNS or the API server, Flux included ([networking/network-policies.md](networking/network-policies.md#3-where-an-allow-lives)).
    - It applies `configs/<cluster>/security`, or `configs/base/security` for a cluster without its own. Never the whole `configs` layer: its other objects need CRDs that only Flux's `infra-controllers` installs.
-   - The manifests are rendered as Flux renders them, with `cluster-vars` and the settings of `kubernetes/clusters/base/*-vars.yaml` substituted.
+   - The manifests are rendered as Flux renders them, with `cluster-vars` and the settings of `kubernetes/clusters/settings/*-vars.yaml` substituted.
 3. **Flux** (`--only flux`), through the Flux Operator, because the repo uses the operator's ResourceSets.
    - The namespace `flux-system` is created first, with the label `autark8s.org/api-server-access: "true"`: that is the operator's only way to the API server until the FluxInstance installs Flux's own policies.
    - Two Secrets are applied from `talos/<cluster>/bootstrap.sops.yaml`: `flux-system`, with the deploy key and GitHub's host keys, and `sops-age`, with the cluster's age key.
-   - The operator's chart and the cluster's FluxInstance both come from `kustomize build kubernetes/clusters/<cluster>`.
+   - The operator's chart and the cluster's FluxInstance both come from `kustomize build kubernetes/clusters/base`, with the Components the cluster's `autark8s.yaml` lists and `cluster-vars` and the settings substituted as Flux does.
 
 ## 4. The handover to Flux
 
@@ -53,4 +53,4 @@ Flux then applies everything from git, including what the bootstrap installed.
 
 ## 6. Samples
 
-- **The Git host is GitHub:** the sync URL in `kubernetes/clusters/base/flux-system/flux-instance.yaml`, and the host keys in `scripts/known_hosts.github`.
+- **The Git host is GitHub:** `REPO_SYNC_URL` in `kubernetes/clusters/settings/repo-vars.yaml`, and the host keys in `scripts/known_hosts.github`.

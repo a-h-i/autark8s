@@ -89,5 +89,5 @@ Nothing enforces a name. This is the convention the platform's own services foll
 ## 6. Samples
 
 - **The DNS provider is AWS Route 53,** for external-dns and for cert-manager's issuer `letsencrypt-dns01`. Each signs in with an IAM user's keys, in a Secret in the cluster's folder.
-- **The domain, the zone, the region and the ACME email** are in `kubernetes/clusters/base/dns-vars.yaml`.
+- **The domain, the zone, the region and the ACME email** are in `kubernetes/clusters/settings/dns-vars.yaml`.
 - [Getting started](../docs/getting-started.md) walks through each, and shows other providers.

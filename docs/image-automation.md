@@ -26,23 +26,15 @@ The steps use `<cluster>` for the cluster's name and assume the repo is on GitHu
 
 ### 1. Run the two image controllers
 
-Every cluster shares one FluxInstance, in `kubernetes/clusters/base/`. Add the controllers to this cluster only, with a patch in `kubernetes/clusters/<cluster>/kustomization.yaml`:
+Every cluster shares one FluxInstance, in `kubernetes/clusters/base/`. Add the controllers to this cluster only, by listing the base's Component in `kubernetes/clusters/<cluster>/autark8s.yaml`. Its paths are relative to `spec.path`:
 
 ```yaml
-patches:
-  - target:
-      kind: FluxInstance
-      name: flux
-    patch: |
-      - op: add
-        path: /spec/components/-
-        value: image-reflector-controller
-      - op: add
-        path: /spec/components/-
-        value: image-automation-controller
+spec:
+  components:
+    - flux-system/image-automation
 ```
 
-`kustomize build kubernetes/clusters/<cluster>` shows the result.
+The `kustomize` check builds the base with the Components each cluster lists.
 
 ### 2. Give Flux a way to push
 
@@ -52,7 +44,7 @@ If `main` is protected, allow the App to push to it.
 
 ### 3. Add the source and the automation
 
-`kubernetes/infrastructure/configs/base/image-automation/` holds the two objects below. List it in the cluster's `kubernetes/infrastructure/configs/<cluster>/kustomization.yaml`, together with the Secret. The source's URL is `REPO_URL` from `kubernetes/clusters/base/repo-vars.yaml`: this repo's, which a fork changes there as it does in the FluxInstance.
+`kubernetes/infrastructure/configs/base/image-automation/` holds the two objects below. List it in the cluster's `kubernetes/infrastructure/configs/<cluster>/kustomization.yaml`, together with the Secret. The source's URL is `REPO_URL` from `kubernetes/clusters/settings/repo-vars.yaml`: this repo's, which a fork changes there next to `REPO_SYNC_URL`.
 
 ```yaml
 apiVersion: source.toolkit.fluxcd.io/v1
