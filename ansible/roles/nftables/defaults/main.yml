@@ -1,0 +1,5 @@
+---
+# Names an earlier copy of this role ran under, on a host set up under another project name. For each,
+# the role deletes the table inet <name> in the same nft transaction that loads its own, and removes
+# /etc/nftables.d/<name>.nft and <name>-firewall.service.
+nftables_earlier_names: []

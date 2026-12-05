@@ -224,10 +224,16 @@ tmpfs_dir() {
   [ "$output" = 10.32.5.10 ]
 }
 
-@test "first_controlplane_out_ip is the way-out address of the first control plane by name" {
-  run first_controlplane_out_ip v
+@test "controlplanes lists every control plane by name, and no worker" {
+  run controlplanes v
   [ "$status" -eq 0 ]
-  [ "$output" = 10.33.5.10 ]
+  [ "$output" = "$(printf 'v-cp-1\nv-cp-2')" ]
+}
+
+@test "node_out_ip is 10.33.<id>.<ip_last_octet>" {
+  run node_out_ip v v-cp-2
+  [ "$status" -eq 0 ]
+  [ "$output" = 10.33.5.11 ]
 }
 
 @test "cluster_vlan is the VLAN of the cluster's vSwitch, and empty in none" {

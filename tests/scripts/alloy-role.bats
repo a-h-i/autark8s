@@ -34,7 +34,8 @@ PLAY
   [[ "$output" != *"Add Grafana's RPM repository"* ]]
 }
 
-@test "the alloy role's config is valid Alloy" {
+# render_config [extra vars]: renders the role's config into $BATS_TEST_TMPDIR/config.alloy.
+render_config() {
   cat >"$BATS_TEST_TMPDIR/render.yml" <<'PLAY'
 - name: Render
   hosts: localhost
@@ -49,13 +50,31 @@ PLAY
         mode: "0600"
 PLAY
   run ansible-playbook -i localhost, -c local "$BATS_TEST_TMPDIR/render.yml" -e "repo=$repo" -e "out=$BATS_TEST_TMPDIR/config.alloy" \
-    -e alloy_ingest_url_unencrypted=https://ingest.example.com
+    -e alloy_ingest_url_unencrypted=https://ingest.example.com "$@"
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
+}
+
+@test "the alloy role's config is valid Alloy" {
+  render_config
   run alloy validate "$BATS_TEST_TMPDIR/config.alloy"
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
   grep -q 'url = "https://ingest.example.com/mimir/api/v1/push"' "$BATS_TEST_TMPDIR/config.alloy"
+}
+
+@test "a host that runs a control plane scrapes its API proxy on localhost, and valid Alloy; one without does not" {
+  render_config -e '{"clusters": [{"name": "c1", "controlplanes": [{"name": "c1-cp-1", "out_ip": "10.33.1.10"}]}]}'
+  grep -q '"__address__" = "127.0.0.1:8405"' "$BATS_TEST_TMPDIR/config.alloy"
+  run alloy validate "$BATS_TEST_TMPDIR/config.alloy"
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  render_config -e '{"clusters": [{"name": "c1", "controlplanes": []}]}'
+  if grep -q 8405 "$BATS_TEST_TMPDIR/config.alloy"; then
+    echo "a host with no control plane runs no API proxy to scrape"
+    return 1
+  fi
 }

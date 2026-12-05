@@ -3,15 +3,17 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Usage, on the VM: verify <the run's public key>
+# Usage, on the VM: verify <the run's public key> <a certificate and its key, PEM, in base64>
 #
 # Checks what the host playbook must leave on the host VM test's machine, as
 # tests/host-vm/fixture describes it: the volume groups and what they sit on,
-# the libvirt pools, the bridges, the firewall, the services and SSH's settings.
+# the libvirt pools, the bridges, the firewall, the services, SSH's settings,
+# and the API proxy, against stand-ins that use the certificate.
 # Prints one line for each expectation that fails, and exits 1 if any did.
 # tests/host-vm/run sends it to the VM and runs it there.
 set -uo pipefail
-key=${1:?usage: verify <public key>}
+key=${1:?usage: verify <public key> <certificate and key>}
+pem=${2:?usage: verify <public key> <certificate and key>}
 bad=0
 
 # is <what> <want> <command...>: the command's output is exactly <want>.
@@ -30,6 +32,20 @@ ok() {
   shift
   "$@" >/dev/null 2>&1 && return
   echo "not as expected: $what"
+  bad=1
+}
+
+# eventually <what> <pattern> <command...>: within 20 seconds, the command's output matches the glob pattern.
+eventually() {
+  local what=$1 want=$2 got n
+  shift 2
+  for ((n = 0; n < 20; n++)); do
+    got=$("$@" 2>&1)
+    # shellcheck disable=SC2053 # $want is a pattern.
+    [[ $got == $want ]] && return
+    sleep 1
+  done
+  echo "not as expected: $what: got '$got', want '$want'"
   bad=1
 }
 
@@ -75,7 +91,7 @@ is "nftables.service, whose reload flushes every table" "disabled" systemctl is-
 ok "firewalld is gone" bash -c "! rpm -q firewalld"
 
 for unit in sshd chronyd virtqemud.socket virtnetworkd.socket virtstoraged.socket virtproxyd.socket \
-  libvirt-guests alloy prometheus-libvirt-exporter smartctl-exporter atop atop-rotate.timer mdmonitor \
+  libvirt-guests alloy prometheus-libvirt-exporter smartctl-exporter haproxy atop atop-rotate.timer mdmonitor \
   smart-selftest-short.timer smart-selftest-long.timer smart-report.timer; do
   is "the unit $unit" "active" systemctl is-active "$unit"
 done
@@ -83,5 +99,96 @@ done
 is "root's login over SSH" "permitrootlogin without-password" bash -c "sshd -T | grep '^permitrootlogin '"
 is "password logins over SSH" "passwordauthentication no" bash -c "sshd -T | grep '^passwordauthentication '"
 is "root's authorised keys" "$key" cat /root/.ssh/authorized_keys
+
+# The API proxy, against stand-ins on this host: each is an HTTPS server on 6443 and 50000 that
+# answers any request with its name. They stand for vm-a-cp-1, vm-b-cp-1 and vm-b-cp-2 at their
+# way-out addresses, and for vm-2's proxy at vm-2's address, where vm-1's proxy reaches it as a backup.
+address=10.0.2.15 api_a=k8s.vm-a.infra.example.com api_b=k8s.vm-b.infra.example.com peer=198.51.100.2
+standin_code='
+import http.server, ssl, sys, threading
+name, address, pem = sys.argv[1:4]
+class Answer(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = name.encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+    def log_message(self, *args):
+        pass
+context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+context.load_cert_chain(pem)
+for port in (6443, 50000):
+    server = http.server.ThreadingHTTPServer((address, port), Answer)
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+threading.Event().wait()
+'
+standin_addresses=(10.33.61.10 10.33.62.10 10.33.62.11 "$peer")
+work=$(mktemp -d)
+declare -A standins=()
+
+# standin <name> <address>: starts the stand-in.
+standin() {
+  python3 -c "$standin_code" "$1" "$2" "$work/standin.pem" </dev/null >/dev/null 2>&1 &
+  standins[$1]=$!
+}
+
+# stop <name>: stops the stand-in.
+stop() {
+  kill "${standins[$1]}" 2>/dev/null
+  wait "${standins[$1]}" 2>/dev/null
+  unset "standins[$1]"
+}
+
+# reach <API name> <port> [curl options...]: the answer through the proxy to a request for that name, or nothing.
+reach() {
+  curl -sk --max-time 5 --resolve "$1:$2:$address" "${@:3}" "https://$1:$2/"
+}
+
+finish() {
+  local name
+  for name in "${!standins[@]}"; do
+    stop "$name"
+  done
+  for a in "${standin_addresses[@]}"; do
+    ip addr del "$a/32" dev lo 2>/dev/null
+  done
+  rm -rf "$work"
+}
+trap finish EXIT
+
+base64 -d <<<"$pem" >"$work/standin.pem"
+for a in "${standin_addresses[@]}"; do
+  ip addr add "$a/32" dev lo
+done
+standin vm-a-cp-1 10.33.61.10
+standin vm-b-cp-1 10.33.62.10
+standin vm-b-cp-2 10.33.62.11
+standin vm-2 "$peer"
+
+is "SELinux" "Enforcing" getenforce
+for port in 6443 50000; do
+  eventually "vm-a's API name on $port" "vm-a-cp-1" reach "$api_a" "$port"
+  eventually "vm-b's API name on $port" "vm-b-cp-[12]" reach "$api_b" "$port"
+  is "an unknown API name on $port, closed" "" reach k8s.unknown.example.com "$port"
+  is "no server name on $port, closed" "" curl -sk --max-time 5 "https://$address:$port/"
+  is "vm-a's API name on $port, from vm-2" "vm-a-cp-1" reach "$api_a" "$port" --interface "$peer"
+done
+stop vm-b-cp-1
+eventually "vm-b's API name, with vm-b-cp-1 stopped" "vm-b-cp-2" reach "$api_b" 6443
+stop vm-a-cp-1
+for port in 6443 50000; do
+  eventually "vm-a's API name on $port, with vm-a-cp-1 stopped: through vm-2" "vm-2" reach "$api_a" "$port"
+  is "vm-a's API name on $port from vm-2, with vm-a-cp-1 stopped: closed, never back to vm-2" "" \
+    reach "$api_a" "$port" --interface "$peer"
+done
+stop vm-2
+for port in 6443 50000; do
+  eventually "vm-a's API name on $port, with no control plane up: refused or closed" "" reach "$api_a" "$port"
+done
+ok "the proxy's log in the journal" bash -c "journalctl -u haproxy -b | grep -q 'kubernetes_vm-a/vm-a-cp-1'"
+ok "the proxy's metrics on localhost" bash -c "curl -s --max-time 5 http://127.0.0.1:8405/metrics | grep -q '^haproxy_backend_'"
+ok "no SELinux denial for the proxy" bash -c "! grep -q 'denied .*comm=\"haproxy\"' /var/log/audit/audit.log"
 
 exit "$bad"

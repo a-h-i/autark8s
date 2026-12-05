@@ -526,6 +526,9 @@ network_break() {
 
 @test "network-agreement passes when lib.sh and the inventory agree with the topology module" {
   network_tree
+  # a second control plane of a, on the other host.
+  yq -i '.node_pools.p1.nodes."a-cp-2" = .node_pools.p1.nodes."a-cp-1" | .node_pools.p1.nodes."a-cp-2".host = "h1" | .node_pools.p1.nodes."a-cp-2".ip_last_octet = 12' \
+    "$fx/topology/clusters/a.yaml"
   run "$repo/scripts/check" --root "$fx" --only network-agreement
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
@@ -562,7 +565,7 @@ network_break() {
 
 @test "network-agreement names only the inventory's control plane lines when topology.sh puts the control plane on the wrong host" {
   network_tree
-  network_break 's/\[\[ ${cp_host\[$c\]} != "$host" \]\]/[[ ${cp_host[$c]} == "$host" ]]/' ansible/inventory/topology.sh
+  network_break 's/select(.key == strenv(N)) | .value.host'"'"'/select(.key == strenv(N)) | .value.host | sub("2$"; "1")'"'"'/' ansible/inventory/topology.sh
   run "$repo/scripts/check" --root "$fx" --only network-agreement
   [ "$status" -eq 1 ]
   [[ "$output" == *"module: controlplane_out a h2 10.33.5.10"* ]]

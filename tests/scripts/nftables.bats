@@ -3,8 +3,8 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for the nftables role's template, rendered by Ansible on this machine for a host with three clusters, and
-# for a host with none.
+# Tests for the nftables role's template, rendered by Ansible on this machine for a host with three clusters, two
+# with a control plane on it, and for a host with none; and for the earlier names the role cleans up after.
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
@@ -17,9 +17,9 @@ setup() {
   "network_uplink": "eth0",
   "ansible_host": "192.0.2.1",
   "clusters": [
-    { "name": "c1", "bridge": "br-x", "controlplane_ip": "10.33.1.10" },
-    { "name": "c2", "bridge": "br-x", "controlplane_ip": null },
-    { "name": "c3", "bridge": "br-y", "controlplane_ip": "10.33.3.10" }
+    { "name": "c1", "bridge": "br-x", "controlplanes": [{ "name": "c1-cp-1", "out_ip": "10.33.1.10" }] },
+    { "name": "c2", "bridge": "br-x", "controlplanes": [] },
+    { "name": "c3", "bridge": "br-y", "controlplanes": [{ "name": "c3-cp-1", "out_ip": "10.33.3.10" }] }
   ]
 }
 EOF
@@ -72,12 +72,24 @@ admits_ssh() {
   [ "$(grep -c masquerade <<<"$post")" = 1 ]
 }
 
-@test "the API and Talos ports are forwarded to the control plane's way-out address, only on this host" {
+@test "the API and Talos ports are accepted on the host's address from the uplink, once, on a host with control planes" {
   render
-  pre=$(chain prerouting)
-  [[ $pre == *'iifname "eth0" ip daddr 192.0.2.1 tcp dport { 6443, 50000 } dnat ip to 10.33.1.10'* ]]
-  [[ $pre == *'dnat ip to 10.33.3.10'* ]]
-  [ "$(grep -c dnat <<<"$pre")" = 2 ]
+  input=$(chain input)
+  [[ $input == *'iifname "eth0" ip daddr 192.0.2.1 tcp dport { 6443, 50000 } accept'* ]]
+  [ "$(grep -c 6443 <<<"$input")" = 1 ]
+  if grep -q dnat "$out"; then
+    echo "nothing is forwarded to a control plane"
+    return 1
+  fi
+}
+
+@test "a host with no control plane accepts neither API port" {
+  yq -i -p json -o json '.clusters[].controlplanes = []' "$BATS_TEST_TMPDIR/vars.json"
+  render
+  if grep -E -q '6443|50000' "$out"; then
+    grep -E '6443|50000' "$out"
+    return 1
+  fi
 }
 
 @test "the uplink is the network role's, not the default route's fact" {
@@ -103,4 +115,54 @@ admits_ssh() {
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
+}
+
+@test "an earlier name's table is deleted in the same file that loads the role's own, whether or not it exists" {
+  yq -i -p json -o json '.nftables_earlier_names = ["oldname"]' "$BATS_TEST_TMPDIR/vars.json"
+  render
+  [ "$(sed -n '/^table inet autark8s$/,/^$/p' "$out" | xargs)" = "table inet autark8s delete table inet autark8s table inet oldname delete table inet oldname" ]
+  unshare -rn true 2>/dev/null || skip "no unprivileged user and network namespaces for nft -c"
+  run unshare -rn nft -c -f "$out"
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "with no earlier name, the ruleset names no other table" {
+  render
+  [ "$(grep -c '^table inet ' "$out")" = 2 ]
+  [ "$(grep '^table inet \|^delete table' "$out" | grep -vc autark8s)" = 0 ]
+}
+
+# earlier <names as JSON>: runs the role's earlier-name tasks on this machine in check mode.
+earlier() {
+  cat >"$BATS_TEST_TMPDIR/earlier.yml" <<'PLAY'
+- name: Earlier names
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: The role's earlier-name tasks
+      ansible.builtin.include_tasks: "{{ repo }}/ansible/roles/nftables/tasks/earlier.yml"
+PLAY
+  run ansible-playbook --check -i localhost, -c local "$BATS_TEST_TMPDIR/earlier.yml" -e "repo=$repo" \
+    -e "{\"nftables_earlier_names\": $1}"
+}
+
+@test "an earlier name's unit and file are what the tasks remove" {
+  earlier '["oldname"]'
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [[ $output == *"item=/etc/systemd/system/oldname-firewall.service"* ]]
+  [[ $output == *"item=/etc/nftables.d/oldname.nft"* ]]
+  [[ $output == *"Stop and disable the firewall units of earlier names"* ]]
+}
+
+@test "the role's own name, or one that isn't a name, is refused before any change" {
+  for names in '["autark8s"]' '["ok", "../etc"]' '"oldname"'; do
+    earlier "$names"
+    [ "$status" -ne 0 ]
+    [[ $output == *"must not hold autark8s"* ]]
+    [[ $output != *"Find the firewall units"* ]]
+  done
 }

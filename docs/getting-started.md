@@ -127,7 +127,7 @@ It also needs the cluster's Talos secrets, from which `scripts/talosconfig` mint
 
 ### Using another DNS provider
 
-`dns.tf` is the only DNS code in a root: the `cluster` module outputs the records it needs (`dns_records`), and `dns.tf` creates them. To use another provider, replace `dns.tf` and the provider's entry in `required_providers` in `versions.tf`, then run `tofu init -backend=false` and `tofu providers lock` in the root and commit the new lock file. Nothing in `tofu/modules/` changes. Each entry of `dns_records` is `{name, type, value, ttl}`, with `name` a fully qualified name. Two examples follow. Neither has been run against a real zone.
+`dns.tf` is the only DNS code in a root: the `cluster` module outputs the records it needs (`dns_records`), and `dns.tf` creates them. To use another provider, replace `dns.tf` and the provider's entry in `required_providers` in `versions.tf`, then run `tofu init -backend=false` and `tofu providers lock` in the root and commit the new lock file. Nothing in `tofu/modules/` changes. Each entry of `dns_records` is `{name, type, value, ttl}`, with `name` a fully qualified name. Several entries share a name and type when the cluster runs control planes on several hosts: a provider that holds several values in one record set gets one resource per name and type; one that holds one value per record gets one resource per entry. Two examples follow. Neither has been run against a real zone.
 
 **INWX**, from the provider's documentation. The zone must exist at INWX. Credentials are not in the repo: export `INWX_USERNAME`, `INWX_PASSWORD` and, with two-factor login, `INWX_SHARED_SECRET` where you run the wrapper.
 
@@ -142,8 +142,9 @@ variable "dns_zone" {
 
 provider "inwx" {}
 
+# One record per entry: an INWX record holds one value.
 resource "inwx_nameserver_record" "cluster" {
-  for_each = { for r in module.cluster.dns_records : "${r.name} ${r.type}" => r }
+  for_each = { for r in module.cluster.dns_records : "${r.name} ${r.type} ${r.value}" => r }
 
   domain  = var.dns_zone
   name    = each.value.name
@@ -169,7 +170,7 @@ inwx = {
 }
 ```
 
-**Azure DNS**, with the record in an existing zone and resource group. The `example-forgejo` root is this form, with a service principal's credentials in its `dns.sops.yaml` in place of `az login`. The module's only record is an `A` record, which is what `azurerm_dns_a_record` creates. Credentials are not in the repo: sign in with `az login`, or export the `ARM_*` variables the provider reads, and set `ARM_SUBSCRIPTION_ID`.
+**Azure DNS**, with the record in an existing zone and resource group. The `example-forgejo` root is this form, with a service principal's credentials in its `dns.sops.yaml` in place of `az login`. The module's records are `A` records, which is what `azurerm_dns_a_record` creates. Credentials are not in the repo: sign in with `az login`, or export the `ARM_*` variables the provider reads, and set `ARM_SUBSCRIPTION_ID`.
 
 ```hcl
 # This file is the root's DNS: replace it to use another DNS provider.
@@ -190,20 +191,21 @@ provider "azurerm" {
   features {}
 }
 
+# One A record per name, with the values of every entry that shares it.
 resource "azurerm_dns_a_record" "cluster" {
-  for_each = { for r in module.cluster.dns_records : r.name => r }
+  for_each = { for r in module.cluster.dns_records : r.name => r... }
 
-  name                = trimsuffix(each.value.name, ".${var.dns_zone}")
+  name                = trimsuffix(each.value[0].name, ".${var.dns_zone}")
   zone_name           = var.dns_zone
   resource_group_name = var.dns_resource_group
-  ttl                 = each.value.ttl
-  records             = [each.value.value]
+  ttl                 = each.value[0].ttl
+  records             = sort([for r in each.value : r.value])
 
   lifecycle {
     # trimsuffix would otherwise leave the whole name, and create a record named after it inside the zone.
     precondition {
-      condition     = endswith(each.value.name, ".${var.dns_zone}")
-      error_message = "The record name ${each.value.name} is not in the zone ${var.dns_zone}: set dns_zone to the zone that holds it."
+      condition     = endswith(each.value[0].name, ".${var.dns_zone}")
+      error_message = "The record name ${each.value[0].name} is not in the zone ${var.dns_zone}: set dns_zone to the zone that holds it."
     }
   }
 }

@@ -1,0 +1,63 @@
+# {{ ansible_managed }}
+# The API proxy: passes each connection to the Kubernetes and Talos API ports, still in TLS, to a
+# control plane on this host of the cluster whose API name the client sent as server name. While
+# none of them is healthy, it passes the connection on to another host of the cluster, unless it
+# came from one. A connection with no server name, or another name, is closed.
+
+global
+  log stdout format short daemon
+  chroot /var/lib/haproxy
+  user haproxy
+  group haproxy
+  # A reload's old process closes its connections after this long.
+  hard-stop-after 1h
+
+defaults
+  mode tcp
+  log global
+  timeout connect 5s
+  timeout client 1h
+  timeout server 1h
+  default-server inter 2s fall 2 rise 1
+
+# HAProxy's own metrics, for the host's Alloy.
+frontend metrics
+  mode http
+  bind 127.0.0.1:8405
+  http-request use-service prometheus-exporter if { path /metrics }
+  no log
+{% for api, port in [('kubernetes', 6443), ('talos', 50000)] %}
+
+frontend {{ api }}
+  bind {{ ansible_host }}:{{ port }}
+  option tcplog
+  tcp-request inspect-delay 5s
+  tcp-request content accept if { req.ssl_hello_type 1 }
+{% for c in api_proxy_clusters %}
+{% if c.api_peers %}
+  use_backend {{ api }}_{{ c.name }}_here if { req.ssl_sni -i {{ c.api_hostname }} } { src {{ c.api_peers | map(attribute='address') | join(' ') }} }
+{% endif %}
+  use_backend {{ api }}_{{ c.name }} if { req.ssl_sni -i {{ c.api_hostname }} }
+{% endfor %}
+{% for c in api_proxy_clusters %}
+
+backend {{ api }}_{{ c.name }}
+{% if api == 'kubernetes' %}
+  option httpchk GET /readyz
+{% endif %}
+{% for cp in c.controlplanes %}
+  server {{ cp.name }} {{ cp.out_ip }}:{{ port }} check{{ ' check-ssl verify none' if api == 'kubernetes' }}
+{% endfor %}
+{% for peer in c.api_peers %}
+  server {{ peer.name }} {{ peer.address }}:{{ port }} backup check{{ ' check-ssl verify none check-sni ' ~ c.api_hostname if api == 'kubernetes' }}
+{% endfor %}
+{% if c.api_peers %}
+
+# For connections from another host of the cluster: this host's control planes only.
+backend {{ api }}_{{ c.name }}_here
+{% for cp in c.controlplanes %}
+  server {{ cp.name }} {{ cp.out_ip }}:{{ port }} track {{ api }}_{{ c.name }}/{{ cp.name }}
+{% endfor %}
+{% endif %}
+{% endfor %}
+{% endfor %}

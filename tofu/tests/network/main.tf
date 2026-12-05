@@ -22,7 +22,7 @@ module "topology" {
 }
 
 output "clusters" {
-  description = "Per cluster: the node network and its prefix, bridge, MTU, VLAN, first control plane, and each VM's host, node address and way-out address."
+  description = "Per cluster: the node network and its prefix, bridge, MTU, VLAN, first control plane, and each VM's host, role, node address and way-out address."
   value = {
     for c, m in module.topology : c => {
       cidr                  = m.cluster.network.cidr
@@ -30,7 +30,7 @@ output "clusters" {
       mtu                   = m.cluster.network.mtu
       vlan                  = m.cluster.network.vlan
       first_controlplane_ip = m.cluster.first_controlplane_ip
-      vms                   = { for n, vm in m.vms : n => { host = vm.host, ip = vm.ip, out_ip = vm.out_ip } }
+      vms                   = { for n, vm in m.vms : n => { host = vm.host, role = vm.role, ip = vm.ip, out_ip = vm.out_ip } }
     }
   }
 }

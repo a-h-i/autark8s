@@ -1,6 +1,6 @@
 ---
 # Sets up a host from its topology: base, its resolvers, SSH, storage, libvirt, bridges and VLANs,
-# the firewall, diagnosis, the libvirt and SMART exporters, and Alloy.
+# the firewall, the API proxy, diagnosis, the libvirt and SMART exporters, and Alloy.
 - name: Set up a host
   hosts: hosts
   roles:
@@ -11,6 +11,7 @@
     - libvirt
     - network
     - nftables
+    - api_proxy
     - diagnostics
     - libvirt_exporter
     - smartctl_exporter

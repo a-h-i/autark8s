@@ -49,18 +49,18 @@ output "installer_image" {
 }
 
 output "dns_records" {
-  description = "The DNS records a root creates, as a list of {name, type, value, ttl}: name is a fully qualified name without a trailing dot, type the record type, value its single value and ttl seconds. One entry: the API hostname (api_hostname in the topology), an A record whose value is the public address of the host that runs the first control plane, which forwards the API ports."
+  description = "The DNS records a root creates, as a list of {name, type, value, ttl}: name is a fully qualified name without a trailing dot, type the record type, value one value and ttl seconds. Several entries can share a name and type: a root puts their values in one record set. One A record on the API hostname (api_hostname in the topology) per host that runs a control plane, by host name, whose value is the host's public address, where its API proxy listens."
   value = [
-    {
+    for h in local.controlplane_hosts : {
       name  = module.topology.cluster.api_host
       type  = "A"
-      value = module.topology.hosts[local.first_controlplane_host].address
+      value = module.topology.hosts[h].address
       ttl   = 300
-    },
+    }
   ]
 
   precondition {
-    condition     = module.topology.hosts[local.first_controlplane_host].address != null
-    error_message = "The host ${local.first_controlplane_host}, which runs the first control plane, has no address."
+    condition     = alltrue([for h in local.controlplane_hosts : module.topology.hosts[h].address != null])
+    error_message = "Hosts that run a control plane have no address: ${join(", ", [for h in local.controlplane_hosts : h if module.topology.hosts[h].address == null])}."
   }
 }

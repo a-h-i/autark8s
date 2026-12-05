@@ -14,13 +14,13 @@ What a host is for, what runs on it and what doesn't, and how to divide its memo
 
 ## 2. The rules
 
-| Rule                                                                                                      | Enforced by                                                                               |
-| --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| On each host, the VMs' memory plus the reserve fits in the host's memory, across every cluster            | The topology module, which fails the plan, and the `host-capacity` check                  |
-| The VMs' disks fit in each of the host's pools                                                            | The same two                                                                              |
-| A core is exclusive or shared, never both, and an exclusive vCPU has a core of its own                    | The topology module ([topology/README.md](../topology/README.md#rules-the-module-checks)) |
-| The host itself answers SSH and ping, and nothing else; it forwards only what the clusters' networks need | The host's nftables rules ([firewalls.md](networking/firewalls.md))                       |
-| A VM's memory is never taken back while it runs                                                           | No balloon device, in `tofu/modules/talos-vm/main.tf`                                     |
+| Rule                                                                                                                                     | Enforced by                                                                               |
+| ---------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| On each host, the VMs' memory plus the reserve fits in the host's memory, across every cluster                                           | The topology module, which fails the plan, and the `host-capacity` check                  |
+| The VMs' disks fit in each of the host's pools                                                                                           | The same two                                                                              |
+| A core is exclusive or shared, never both, and an exclusive vCPU has a core of its own                                                   | The topology module ([topology/README.md](../topology/README.md#rules-the-module-checks)) |
+| The host itself answers SSH and ping, and the API ports where it runs a control plane; it forwards only what the clusters' networks need | The host's nftables rules ([firewalls.md](networking/firewalls.md))                       |
+| A VM's memory is never taken back while it runs                                                                                          | No balloon device, in `tofu/modules/talos-vm/main.tf`                                     |
 
 ## 3. What runs on a host
 
@@ -35,6 +35,7 @@ The host playbook installs all of it, in this order (`ansible/playbooks/host.yml
 | `libvirt`                                        | libvirt with KVM, the storage pools, and VMs shut down cleanly when the host shuts down             |
 | `network`                                        | The bridges the clusters' networks need                                                             |
 | `nftables`                                       | The host's firewall                                                                                 |
+| `api_proxy`                                      | HAProxy, on a host that runs a control plane ([api-proxy.md](networking/api-proxy.md))              |
 | `diagnostics`                                    | Tools to look at a host, and a per-process history                                                  |
 | `libvirt_exporter`, `smartctl_exporter`, `alloy` | What reports on the host ([observability.md](observability/observability.md#7-what-runs-on-a-host)) |
 

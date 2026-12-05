@@ -100,10 +100,10 @@ apiVersion: v1alpha1
 kind: KubeProxyConfig
 enabled: false
 %{ for rule in [
-  { name = "apid-public", ports = [50000], from = "0.0.0.0/0" },
-  { name = "kube-apiserver-public", ports = [6443], from = "0.0.0.0/0" },
-  { name = "trustd-nodes", ports = [50001], from = network.cidr },
-  { name = "etcd-nodes", ports = ["2379-2380"], from = network.cidr },
+  { name = "apid", ports = [50000], from = ["${network.out_gateway}/32", network.cidr] },
+  { name = "kube-apiserver", ports = [6443], from = ["${network.out_gateway}/32", network.cidr] },
+  { name = "trustd-nodes", ports = [50001], from = [network.cidr] },
+  { name = "etcd-nodes", ports = ["2379-2380"], from = [network.cidr] },
 ] ~}
 ---
 apiVersion: v1alpha1
@@ -113,5 +113,7 @@ portSelector:
   ports: ${jsonencode(rule.ports)}
   protocol: ${try(rule.protocol, "tcp")}
 ingress:
-  - subnet: ${jsonencode(rule.from)}
+%{ for subnet in rule.from ~}
+  - subnet: ${jsonencode(subnet)}
+%{ endfor ~}
 %{ endfor ~}

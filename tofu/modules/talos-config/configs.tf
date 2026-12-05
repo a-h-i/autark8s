@@ -8,12 +8,6 @@
 locals {
   # Talos 1.14 config documents; see patches/*.yaml.tftpl.
   cert_sans = [var.cluster.api_host]
-  # Clients resolve the API hostname to the host, which forwards the API ports;
-  # the nodes map it to the first control plane themselves.
-  api_host_entry = {
-    ip       = var.cluster.first_controlplane_ip
-    hostname = var.cluster.api_host
-  }
 
   extra_all = [
     for f in sort(fileset(var.extra_patches_dir, "all/*.yaml")) : file("${var.extra_patches_dir}/${f}")
@@ -49,13 +43,14 @@ data "talos_machine_configuration" "this" {
 
   config_patches = concat(
     [templatefile("${path.module}/patches/common.yaml.tftpl", {
-      vm              = each.value
-      network         = var.cluster.network
-      installer_image = var.installer_image
-      address         = "${each.value.ip}/${var.cluster.network.prefix_len}"
-      out_address     = "${each.value.out_ip}/24"
-      api_host_entry  = local.api_host_entry
-      pod_cidr        = var.cluster.pod_cidr
+      vm               = each.value
+      network          = var.cluster.network
+      installer_image  = var.installer_image
+      address          = "${each.value.ip}/${var.cluster.network.prefix_len}"
+      out_address      = "${each.value.out_ip}/24"
+      api_host         = var.cluster.api_host
+      controlplane_ips = var.cluster.controlplane_ips
+      pod_cidr         = var.cluster.pod_cidr
     })],
     [templatefile("${path.module}/patches/${each.value.role}.yaml.tftpl", {
       network   = var.cluster.network

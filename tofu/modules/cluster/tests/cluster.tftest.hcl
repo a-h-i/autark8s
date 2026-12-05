@@ -2,7 +2,8 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Plans the example ci and observability clusters from topology/ with mocked providers. The
+# Plans the example ci and observability clusters from topology/, and a cluster
+# with three control planes from tests/fixtures/, with mocked providers. The
 # secrets bundle is a placeholder in the bundle's shape: the talos provider is
 # mocked, so no value is ever used.
 
@@ -68,7 +69,7 @@ run "ci" {
     error_message = "Every ci VM gets a machine config."
   }
 
-  # The record points at the host that runs the control plane, which forwards the API ports.
+  # The record points at the host that runs the control plane, where its API proxy listens.
   assert {
     condition = output.dns_records == [{
       name  = "k8s.ci.infra.example.com"
@@ -120,5 +121,22 @@ run "observability" {
   assert {
     condition     = output.dns_records[0].name == yamldecode(file("../../../topology/clusters/observability.yaml")).api_hostname && output.dns_records[0].value == yamldecode(file("../../../topology/hosts/host-2.yaml")).address
     error_message = "The record's name and value come from observability's api_hostname and host-2's address in topology/."
+  }
+}
+
+run "three_controlplanes" {
+  command = plan
+
+  variables {
+    project_dir = "tests/fixtures/three-controlplanes"
+    cluster     = "t"
+  }
+
+  assert {
+    condition = output.dns_records == [
+      { name = "k8s.t.infra.example.com", type = "A", value = "192.0.2.11", ttl = 300 },
+      { name = "k8s.t.infra.example.com", type = "A", value = "192.0.2.12", ttl = 300 },
+    ]
+    error_message = "t has one A record on its API name per host that runs a control plane, h1 and h2 (two control planes, one record), and none for h3, which runs only a worker; got ${jsonencode(output.dns_records)}."
   }
 }

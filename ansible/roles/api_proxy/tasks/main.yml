@@ -1,0 +1,19 @@
+---
+- name: Refuse a host without its clusters
+  ansible.builtin.assert:
+    that: clusters is defined
+    fail_msg: >-
+      clusters isn't set: the inventory, ansible/inventory/topology.sh, provides it for every host.
+    quiet: true
+
+- name: Read the installed packages
+  ansible.builtin.package_facts:
+    manager: rpm
+
+- name: Run the API proxy
+  ansible.builtin.include_tasks: present.yml
+  when: api_proxy_clusters | length > 0
+
+- name: Remove the API proxy
+  ansible.builtin.include_tasks: absent.yml
+  when: api_proxy_clusters | length == 0

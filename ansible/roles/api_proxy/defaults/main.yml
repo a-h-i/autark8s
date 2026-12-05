@@ -1,0 +1,8 @@
+---
+# The API proxy on every host that runs a control plane: HAProxy routes the Kubernetes
+# and Talos API ports by TLS server name to the control planes on this host, and to
+# the cluster's other control-plane hosts as backups.
+# The clusters with a control plane on this host; none means no proxy.
+api_proxy_clusters: "{{ clusters | selectattr('controlplanes') | list }}"
+# The ports HAProxy binds and connects to, labelled http_port_t for SELinux: the APIs and its metrics.
+api_proxy_selinux_ports: ["6443", "50000", "8405"]

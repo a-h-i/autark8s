@@ -1,0 +1,37 @@
+---
+- name: Refuse an earlier name that isn't one, or is this role's own
+  ansible.builtin.assert:
+    that:
+      - nftables_earlier_names is sequence and nftables_earlier_names is not string
+      - nftables_earlier_names | reject('match', '^[a-z0-9][a-z0-9_-]*$') | list | length == 0
+      - "'autark8s' not in nftables_earlier_names"
+    fail_msg: >-
+      nftables_earlier_names must be a list of earlier names, each lowercase letters, digits, - and _,
+      and must not hold autark8s, this role's own table, file and unit.
+    quiet: true
+
+- name: Find the firewall units of earlier names
+  ansible.builtin.stat:
+    path: /etc/systemd/system/{{ item }}-firewall.service
+  loop: "{{ nftables_earlier_names }}"
+  register: nftables_earlier_units
+
+# Stopping a unit leaves its table loaded: the ruleset this role loads deletes it.
+- name: Stop and disable the firewall units of earlier names
+  ansible.builtin.systemd_service:
+    name: "{{ item.item }}-firewall"
+    enabled: false
+    state: stopped
+  loop: "{{ nftables_earlier_units.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: item.stat.exists
+
+# The daemon reload in main.yml's "Run the firewall" then forgets the removed units.
+- name: Remove the firewall units and the tables' files of earlier names
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: >-
+    {{ nftables_earlier_names | map('regex_replace', '^', '/etc/systemd/system/') | map('regex_replace', '$', '-firewall.service') | list
+    + nftables_earlier_names | map('regex_replace', '^', '/etc/nftables.d/') | map('regex_replace', '$', '.nft') | list }}

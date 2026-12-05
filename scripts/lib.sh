@@ -111,10 +111,15 @@ first_controlplane_ip() {
   node_ip "$1" "$name"
 }
 
-# first_controlplane_out_ip <cluster>: the way-out address of the first control plane by name, 10.33.<id>.<ip_last_octet>.
-first_controlplane_out_ip() {
+# controlplanes <cluster>: the names of the cluster's control planes, sorted, one per line.
+controlplanes() {
+  topo "$1" '[.node_pools[] | select(.role == "controlplane") | .nodes | keys | .[]] | sort | .[]'
+}
+
+# node_out_ip <cluster> <node>: the node's way-out address, 10.33.<id>.<ip_last_octet>.
+node_out_ip() {
   local ip
-  ip=$(first_controlplane_ip "$1") || return 1
+  ip=$(node_ip "$1" "$2") || return 1
   echo "10.33.${ip#10.32.}"
 }
 

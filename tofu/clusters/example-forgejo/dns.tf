@@ -31,20 +31,21 @@ provider "azurerm" {
   client_secret                   = data.sops_file.dns.data["client_secret"]
 }
 
+# One A record per name, with the values of every entry that shares it.
 resource "azurerm_dns_a_record" "cluster" {
-  for_each = { for r in module.cluster.dns_records : "${r.name} ${r.type}" => r }
+  for_each = { for r in module.cluster.dns_records : "${r.name} ${r.type}" => r... }
 
   # Azure names a record relative to its zone.
-  name                = trimsuffix(each.value.name, ".${var.dns_zone_name}")
+  name                = trimsuffix(each.value[0].name, ".${var.dns_zone_name}")
   zone_name           = var.dns_zone_name
   resource_group_name = var.dns_resource_group
-  ttl                 = each.value.ttl
-  records             = [each.value.value]
+  ttl                 = each.value[0].ttl
+  records             = sort([for r in each.value : r.value])
 
   lifecycle {
     precondition {
-      condition     = each.value.type == "A" && endswith(each.value.name, ".${var.dns_zone_name}")
-      error_message = "${each.value.name} (${each.value.type}) must be an A record under ${var.dns_zone_name}."
+      condition     = each.value[0].type == "A" && endswith(each.value[0].name, ".${var.dns_zone_name}")
+      error_message = "${each.value[0].name} (${each.value[0].type}) must be an A record under ${var.dns_zone_name}."
     }
   }
 }

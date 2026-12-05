@@ -146,9 +146,12 @@ provisioning:
   volumeSelector:
     match: ${jsonencode("disk.serial == \"${name}\"")}
 %{ endfor ~}
+%{ for ip in controlplane_ips ~}
 ---
+# The API name on the nodes: every control plane, at its node address.
 apiVersion: v1alpha1
 kind: StaticHostConfig
-name: ${jsonencode(api_host_entry.ip)}
+name: ${jsonencode(ip)}
 hostnames:
-  - ${jsonencode(api_host_entry.hostname)}
+  - ${jsonencode(api_host)}
+%{ endfor ~}

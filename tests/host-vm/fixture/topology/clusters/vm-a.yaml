@@ -1,4 +1,5 @@
-# A cluster of the host VM test: the host playbook reads its bridge and its first control plane.
+# A cluster of the host VM test: the host playbook reads its bridge, its API name and its control planes,
+# one on vm-1 and one on vm-2, whose proxy is a backup of vm-1's.
 name: vm-a
 id: 61
 requirements:
@@ -7,7 +8,7 @@ talos_version: v1.14.7
 kubernetes_version: v1.37.3
 extensions: [siderolabs/qemu-guest-agent]
 api_hostname: k8s.vm-a.infra.example.com
-hosts: [vm-1]
+hosts: [vm-1, vm-2]
 node_pools:
   controlplane:
     role: controlplane
@@ -22,4 +23,15 @@ node_pools:
           storage_pool: vms,
           system_disk_gib: 1,
           ip_last_octet: 10,
+        }
+      vm-a-cp-2:
+        {
+          host: vm-2,
+          vcpu: 1,
+          cpu_pool: shared,
+          cpu_shares: 1024,
+          memory_mib: 1024,
+          storage_pool: vms,
+          system_disk_gib: 1,
+          ip_last_octet: 11,
         }

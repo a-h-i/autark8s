@@ -1,0 +1,59 @@
+# Three control planes: two on h2, one on h1; the worker on h3.
+name: t
+id: 7
+talos_version: v1.14.7
+kubernetes_version: v1.37.3
+extensions: [siderolabs/qemu-guest-agent]
+api_hostname: k8s.t.infra.example.com
+hosts: [h1, h2, h3]
+node_pools:
+  controlplane:
+    role: controlplane
+    nodes:
+      t-cp-1:
+        {
+          host: h2,
+          vcpu: 1,
+          cpu_pool: shared,
+          cpu_shares: 1024,
+          memory_mib: 2048,
+          storage_pool: p1,
+          system_disk_gib: 10,
+          ip_last_octet: 10,
+        }
+      t-cp-2:
+        {
+          host: h1,
+          vcpu: 1,
+          cpu_pool: shared,
+          cpu_shares: 1024,
+          memory_mib: 2048,
+          storage_pool: p1,
+          system_disk_gib: 10,
+          ip_last_octet: 11,
+        }
+      t-cp-3:
+        {
+          host: h2,
+          vcpu: 1,
+          cpu_pool: shared,
+          cpu_shares: 1024,
+          memory_mib: 2048,
+          storage_pool: p1,
+          system_disk_gib: 10,
+          ip_last_octet: 12,
+        }
+  worker:
+    role: worker
+    nodes:
+      t-w-1:
+        {
+          host: h3,
+          vcpu: 1,
+          cpu_pool: shared,
+          cpu_shares: 1024,
+          memory_mib: 2048,
+          storage_pool: p1,
+          system_disk_gib: 10,
+          ip_last_octet: 21,
+        }

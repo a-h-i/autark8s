@@ -27,12 +27,13 @@ provider "aws" {
   secret_key = data.sops_file.dns.data["secret_access_key"]
 }
 
+# One record set per name and type, with the values of every entry that shares them.
 resource "aws_route53_record" "cluster" {
-  for_each = { for r in module.cluster.dns_records : "${r.name} ${r.type}" => r }
+  for_each = { for r in module.cluster.dns_records : "${r.name} ${r.type}" => r... }
 
   zone_id = var.dns_zone_id
-  name    = each.value.name
-  type    = each.value.type
-  ttl     = each.value.ttl
-  records = [each.value.value]
+  name    = each.value[0].name
+  type    = each.value[0].type
+  ttl     = each.value[0].ttl
+  records = sort([for r in each.value : r.value])
 }

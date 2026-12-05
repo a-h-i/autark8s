@@ -41,10 +41,6 @@ output "cluster" {
     error_message = "Cluster ${var.cluster} has the same id as: ${join(", ", local.same_id_clusters)}."
   }
   precondition {
-    condition     = length(local.same_api_host_clusters) == 0
-    error_message = "Cluster ${var.cluster}'s first control plane is on host ${local.first_controlplane_host == null ? "" : local.first_controlplane_host}, as is that of: ${join(", ", local.same_api_host_clusters)}. A host forwards the API ports to one cluster only."
-  }
-  precondition {
     condition     = length(local.vswitches) <= 1
     error_message = "Cluster ${var.cluster} is in more than one vSwitch file: ${join(", ", local.vswitch_names)}."
   }

@@ -20,7 +20,7 @@ The cluster's file says which hosts its VMs run on, and that decides what each h
    3. Copy the rest of that folder from another cluster's (`kustomization.yaml`, `helmrelease-patch.yaml`, `default-storage-class-patch.yaml`), and list `topolvm` in the cluster's `kubernetes/infrastructure/controllers/<cluster>/kustomization.yaml`. The default class is a patch that sets `storageclass.kubernetes.io/is-default-class: "true"` on one class, or each app sets a class.
 5. **The cluster's folders,** as [kubernetes/clusters/README.md](../../kubernetes/clusters/README.md#add-a-cluster) says for the Flux side, and [tofu/clusters/README.md](../../tofu/clusters/README.md#adding-a-clusters-root) for the OpenTofu root. The root also takes the state bucket and the DNS zone: [getting started](../getting-started.md#4-set-up-the-cluster-roots) section 4.
 6. Check that the VMs fit, and that the generated files are current: `scripts/check --only topology-schema --only host-capacity --only cluster-vars --only storage-classes --only kustomize`, and `scripts/host-capacity` shows how much of each host the VMs take. Commit.
-7. **Each host:** a new one is installed with [install-a-host.md](../procedures/install-a-host.md). One that already runs gets the cluster's bridge with `scripts/ansible host <host> --apply`.
+7. **Each host:** a new one is installed with [install-a-host.md](../procedures/install-a-host.md). One that already runs gets the cluster's bridge, and its API proxy the cluster's API name, with `scripts/ansible host <host> --apply`. The apply below reaches the new control planes through that proxy.
 
 ## 2. The cluster's secrets
 
@@ -54,11 +54,11 @@ scripts/tofu <cluster> apply "$XDG_RUNTIME_DIR/autark8s/<cluster>/plan.tfplan"
 - `init` sets up the S3 backend, with no lock.
 - The plan only adds:
   - the cluster's network, and its VMs as the topology sizes them;
-  - the API's A record at the control plane's host, in the hosted zone of `dns.tf`.
+  - the API's A records, one per host that runs a control plane, in the hosted zone of `dns.tf`.
 - The plan's path is absolute, because `scripts/tofu` runs tofu in the root's folder. The plan is encrypted like the state.
 - Apply within 2 hours. The plan holds the Talos client certificate `scripts/tofu` minted for it, which lasts that long.
 
-Check: `dig +short <api_hostname>` gives the host's address.
+Check: `dig +short <api_hostname>` gives the address of each host that runs a control plane.
 
 ## 4. The bootstrap
 

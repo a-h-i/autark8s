@@ -1,0 +1,24 @@
+# The host VM test's other host of cluster vm-a: no VM runs it. Its address is a stand-in's on vm-1
+# (tests/host-vm/verify), where vm-1's API proxy reaches it as a backup.
+name: vm-2
+region: fsn1.hetzner
+address: 198.51.100.2
+libvirt_uri: qemu+ssh://root@198.51.100.2/system
+reserve_mib: 1024
+lock_memory: true
+cpus:
+  exclusive: []
+  shared: [0, 1]
+storage:
+  system: { on: nvme-QEMU_NVMe_Ctrl_VMSYS0002, boot_gib: 1, root_gib: 8, encrypted: true, fs: xfs }
+  volume_groups:
+    vms: { on: nvme-QEMU_NVMe_Ctrl_VMSYS0002, encrypted: true }
+hardware:
+  memory_mib: 4096
+  uplink:
+    mac: "52:54:00:00:53:02"
+  drives:
+    - id: nvme-QEMU_NVMe_Ctrl_VMSYS0002
+      capacity_gib: 14
+      type: nvme
+      model: "QEMU NVMe Ctrl"

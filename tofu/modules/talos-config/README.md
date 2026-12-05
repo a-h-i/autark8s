@@ -39,7 +39,8 @@ Renders each VM's Talos machine config from the topology and the cluster's Talos
    - `serverTLSBootstrap`, so the kubelet's serving certificate is signed by the cluster CA;
    - installation onto the disk with serial `system`;
    - the ingress firewall set to `block`, and seven rules: kubelet (10250), metrics-server (4443), cilium-health (4240), Hubble (4244) and WireGuard (UDP 51871) from the node network; Hubble (4244, for Hubble Relay) and OTLP (4317 and 4318, for the node's Alloy) from the pod range;
-   - one `LVMVolumeGroupConfig` per data disk: the whole disk, as a volume group of the disk's name, for TopoLVM.
+   - one `LVMVolumeGroupConfig` per data disk: the whole disk, as a volume group of the disk's name, for TopoLVM;
+   - the API name (`api_host`) in the node's hosts file: one `StaticHostConfig` per control plane, at its node address (`cluster.controlplane_ips`).
 2. **`patches/<role>.yaml.tftpl`:**
    - **Control plane:**
      - cert SANs (the cluster's `api_host`) for Talos and the API server;
@@ -48,7 +49,7 @@ Renders each VM's Talos machine config from the topology and the cluster's Talos
      - the audit policy;
      - the API server's authentication: anonymous requests reach only `/livez`, `/readyz` and `/healthz`, as in Talos's default. With `oidc.issuer_url`, one JWT authenticator for that issuer and `client_id`: a token needs each of `required_claims` with its value, a non-empty `groups_claim` and a `username_claim`, in that order. The username is `<prefix><username_claim>`, and the groups are the `groups_claim` values, each prefixed;
      - kube-proxy off;
-     - four more firewall rules, eleven in all: apid (50000) and the API (6443) from anywhere, trustd (50001) and etcd (2379-2380) from the node network.
+     - four more firewall rules, eleven in all: apid (50000) and the API (6443) from the host's way-out address (`network.out_gateway`), where the host's API proxy connects from, and from the node network; trustd (50001) and etcd (2379-2380) from the node network.
    - **Worker:** one more firewall rule, eight in all: apid (50000) from the node network. Gateway traffic reaches Envoy Gateway's pods through Cilium.
 3. **The cluster's own patches:** `<extra_patches_dir>/all/*.yaml`, then `<role>/*.yaml`, then `pools/<pool>/*.yaml`, then `nodes/<vm>.yaml`. A missing folder means no patches.
 
@@ -66,6 +67,7 @@ Renders each VM's Talos machine config from the topology and the cluster's Talos
   - `render` renders configs for two VMs given inline, and checks the firewall per role, no Flannel or kube-proxy, the pod range, addresses, the link alias, the install disk, user volumes, host DNS, per-pool and per-node patches, taints, `maxPods`, the kubeconfig lifetime, the audit policy, and the authentication config with an issuer and the defaults: issuer, audience, claim rules, mappings and anonymous paths on control planes, none on workers.
   - `no_issuer`, `custom_claims` and `required_claims` check the authentication config without an issuer, with other claim names and prefix, and with required claims; `required_claims_boolean` checks that a true or false value is compared unquoted; six runs check that the `oidc` variable refuses a claim name or a value that would break an expression.
   - `public_routes` checks the policy routing for a cluster with public subnets.
+  - `two_controlplanes` checks that every node maps the API name to each control plane.
   - All run in `scripts/check`, as the `tofu-test` check.
 - **`tests/talos/validate.sh`,** as the `talos-validate` check:
   - renders every cluster's real configs (`topology/clusters/*.yaml`) through `tofu/tests/render`, from a throwaway bundle per cluster;

@@ -1,4 +1,7 @@
 ---
+- name: Remove what earlier names left
+  ansible.builtin.include_tasks: earlier.yml
+
 - name: Create the firewall's folder
   ansible.builtin.file:
     path: /etc/nftables.d

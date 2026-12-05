@@ -250,15 +250,18 @@ run "duplicate_cluster_id" {
   expect_failures = [output.cluster]
 }
 
-run "two_apis_one_host" {
+run "two_clusters_one_controlplane_host" {
   command = plan
 
   variables {
-    topology_dir = "tests/fixtures/two_apis_one_host"
+    topology_dir = "tests/fixtures/two_clusters_one_controlplane_host"
     cluster      = "t"
   }
 
-  expect_failures = [output.cluster]
+  assert {
+    condition     = output.vms["t-cp-1"].host == "h1" && output.cluster.first_controlplane_ip == "10.32.7.10"
+    error_message = "Two clusters' control planes may share a host: t-cp-1 runs on h1, as does u's."
+  }
 }
 
 run "vswitch" {

@@ -4,11 +4,11 @@ What guards the hosts and the nodes themselves, below Cilium's policies: the hos
 
 ## 1. The rules
 
-| Rule                                                 | Enforced by                                                                                       |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| A host answers only SSH and ICMP                     | The host's nftables rules, from the Ansible role `nftables`                                       |
-| Traffic between clusters never passes through a host | The same rules: forwarding is dropped unless it is a node's way out, or an API port on its way in |
-| A node's own ports answer only the node network      | Talos's firewall, with ingress blocked by default, from `tofu/modules/talos-config/patches/`      |
+| Rule                                                                              | Enforced by                                                                                  |
+| --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| A host answers only SSH and ICMP, and the API ports where it runs a control plane | The host's nftables rules, from the Ansible role `nftables`                                  |
+| Traffic between clusters never passes through a host                              | The same rules: forwarding is dropped unless it is a node's way out                          |
+| A node's own ports answer only the node network                                   | Talos's firewall, with ingress blocked by default, from `tofu/modules/talos-config/patches/` |
 
 The rendered rules have script tests; nothing offline proves them on a running host.
 
@@ -26,8 +26,8 @@ The rendered rules have script tests; nothing offline proves them on a running h
 ## 3. The host
 
 - **Where the rules are set:** the template `ansible/roles/nftables/templates/autark8s.nft.j2`, which the role renders into one nftables table and loads atomically.
-- **In:** SSH and ICMP only. The host has no address in any node network.
-- **Forwarded in:** the Kubernetes and Talos API ports, to the first control plane's way-out address.
+- **Earlier names:** a host set up under another project name holds that name's table, `/etc/nftables.d/<name>.nft` and `<name>-firewall.service`. List the name in `nftables_earlier_names`: the role's ruleset deletes that table in the same `nft -f` that loads its own, and the role removes the file and the unit.
+- **In:** SSH and ICMP. On a host that runs a control plane, also the Kubernetes and Talos API ports, 6443 and 50000, on the host's address from the uplink, for the API proxy ([api-proxy.md](api-proxy.md)). The host has no address in any node network.
 - **Forwarded out:** the nodes' way-out networks, to public destinations only, behind NAT. Private ranges are refused, so a node can't reach another cluster through the host.
 - **`br_netfilter` never loads on a host.** Frames bridged between nodes, on one host or across a vSwitch, therefore skip the host's firewall. That is what lets the host drop everything it forwards by default without cutting a cluster's nodes off from each other.
 
@@ -36,7 +36,7 @@ The rendered rules have script tests; nothing offline proves them on a running h
 Talos's firewall guards only the nodes' own ports. Cilium handles pod and Service traffic before it.
 
 - **Every node gets the same agent ports,** since the agents run on every node, control planes included: the kubelet, Cilium's health check, Hubble and WireGuard, from the node network.
-- **Control planes** add the Talos API and the API server from anywhere, and etcd and trustd from the node network. **Workers** add the Talos API from the node network.
+- **Control planes** add the Talos API and the API server from their host's way-out address, where the API proxy connects from, and from the node network; and etcd and trustd from the node network. **Workers** add the Talos API from the node network.
 - **Two ports also admit the pod range,** because pods call them on a node's address: Hubble's 4244, for Hubble Relay, and OTLP's 4317 and 4318, for the node's Alloy.
 - **Where the rules are set:** as Talos config documents (`NetworkDefaultActionConfig`, and one `NetworkRuleConfig` per rule) in the patches of `tofu/modules/talos-config/patches/`: `common` for every node, `controlplane` and `worker` for each role. They reach a node with its machine config, through `scripts/tofu <cluster> apply`.
   - A rule every cluster needs is added there.

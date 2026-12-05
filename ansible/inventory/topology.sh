@@ -10,9 +10,11 @@
 # null), its storage block, hardware_drives (the by-id names of its hardware
 # block's drives), uplink_mac (its uplink NIC's permanent MAC), and clusters:
 # for each cluster that lists the host, its bridge, vlan (null in no vSwitch),
-# mtu and controlplane_ip, the first control plane's way-out address when that
-# VM runs on this host, and resolvers_servers: [primary, secondary], the host
-# file's `dns`, else `dns.default.host` of the root autark8s.yaml, else Quad9's.
+# mtu, api_hostname, controlplanes (each control plane on this host, as
+# {name, out_ip}, by name) and api_peers (when this host runs one of its control
+# planes: each other host that runs one, as {name, address}, by name), and
+# resolvers_servers: [primary, secondary], the host file's `dns`, else
+# `dns.default.host` of the root autark8s.yaml, else Quad9's.
 # The rules are scripts/lib.sh's.
 set -euo pipefail
 source "$(dirname -- "${BASH_SOURCE[0]}")/../../scripts/lib.sh"
@@ -41,22 +43,46 @@ resolvers() {
 default_resolvers=$(resolvers "$project" .dns.default.host)
 [[ -n $default_resolvers ]] || default_resolvers='["9.9.9.9","149.112.112.112"]'
 
-# What every host of a cluster shares, as the start of a JSON object, and where
-# its first control plane runs.
+# Every host's address, by name.
+declare -A address=()
+for f in "$topology"/hosts/*.yaml; do
+  [[ -e $f ]] || continue
+  address[$(yq '.name' "$f")]=$(yq '.address // ""' "$f")
+done
+
+# What every host of a cluster shares, as the start of a JSON object; the
+# control planes on each host, keyed "<cluster> <host>"; and the hosts that run them.
 clusters=()
-declare -A shared=() cp_host=() cp_ip=()
+declare -A shared=() local_cps=() cp_hosts=()
 for f in "$topology"/clusters/*.yaml; do
   [[ -e $f ]] || continue
   c=${f##*/}
   c=${c%.yaml}
   clusters+=("$c")
   vlan=$(cluster_vlan "$c")
-  shared[$c]=$(printf '"name": "%s", "bridge": "%s", "vlan": %s, "mtu": %s' \
-    "$c" "$(cluster_bridge "$c")" "${vlan:-null}" "$(node_mtu)")
-  cp=$(first_controlplane "$c")
-  cp_host[$c]=$(N=$cp yq '.node_pools[].nodes | to_entries[] | select(.key == strenv(N)) | .value.host' "$f")
-  cp_ip[$c]=$(first_controlplane_out_ip "$c")
+  shared[$c]=$(printf '"name": "%s", "bridge": "%s", "vlan": %s, "mtu": %s, "api_hostname": %s' \
+    "$c" "$(cluster_bridge "$c")" "${vlan:-null}" "$(node_mtu)" "$(yq -o json -I0 '.api_hostname // null' "$f")")
+  cp_hosts[$c]=''
+  while read -r cp; do
+    h=$(N=$cp yq '.node_pools[].nodes | to_entries[] | select(.key == strenv(N)) | .value.host' "$f")
+    local_cps["$c $h"]+="${local_cps["$c $h"]:+,}{\"name\": \"$cp\", \"out_ip\": \"$(node_out_ip "$c" "$cp")\"}"
+    [[ " ${cp_hosts[$c]} " == *" $h "* ]] || cp_hosts[$c]+=" $h"
+  done < <(controlplanes "$c")
 done
+
+# peers <cluster> <host>: the other hosts that run a control plane of the cluster, as JSON objects, by name.
+peers() {
+  local h list=()
+  for h in $(tr ' ' '\n' <<<"${cp_hosts[$1]}" | sort); do
+    [[ $h != "$2" ]] || continue
+    [[ -n ${address[$h]:-} ]] || die "host $h runs a control plane of cluster $1 but has no address"
+    list+=("{\"name\": \"$h\", \"address\": \"${address[$h]}\"}")
+  done
+  (
+    IFS=,
+    echo "${list[*]}"
+  )
+}
 
 names=() vars=()
 for f in "$topology"/hosts/*.yaml; do
@@ -66,9 +92,10 @@ for f in "$topology"/hosts/*.yaml; do
   for c in "${clusters[@]}"; do
     # any_c, not contains(): yq's contains() matches substrings.
     [[ $(H=$host yq '(.hosts // []) | any_c(. == strenv(H))' "$topology/clusters/$c.yaml") == true ]] || continue
-    cp=null
-    [[ ${cp_host[$c]} != "$host" ]] || cp="\"${cp_ip[$c]}\""
-    entries+=("{${shared[$c]}, \"controlplane_ip\": $cp}")
+    cps=${local_cps["$c $host"]:-}
+    api_peers=''
+    [[ -z $cps ]] || api_peers=$(peers "$c" "$host")
+    entries+=("{${shared[$c]}, \"controlplanes\": [$cps], \"api_peers\": [$api_peers]}")
   done
   mac=$(yq '.hardware.uplink.mac // ""' "$f")
   ((${#entries[@]} == 0)) || [[ -n $mac ]] || die "host $host has clusters but no hardware.uplink.mac: ${f#"$(repo_root)"/}"

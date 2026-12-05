@@ -1,0 +1,31 @@
+---
+- name: Install HAProxy, and the tools that label SELinux ports
+  ansible.builtin.dnf:
+    name: [haproxy, policycoreutils-python-utils]
+    state: present
+
+# A dry run on a host without the tools can't read the labels.
+- name: Let HAProxy bind and connect to the API ports and its metrics port
+  community.general.seport:
+    ports: "{{ api_proxy_selinux_ports }}"
+    proto: tcp
+    setype: http_port_t
+    state: present
+  when: not ansible_check_mode or 'python3-policycoreutils' in ansible_facts.packages
+
+- name: Write HAProxy's config
+  ansible.builtin.template:
+    src: haproxy.cfg.j2
+    dest: /etc/haproxy/haproxy.cfg
+    owner: root
+    group: root
+    mode: "0644"
+    validate: haproxy -c -f %s
+  notify: Reload the API proxy
+
+- name: Run the API proxy
+  ansible.builtin.systemd_service:
+    name: haproxy
+    enabled: true
+    state: started
+  when: not ansible_check_mode or 'haproxy' in ansible_facts.packages

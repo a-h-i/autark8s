@@ -9,7 +9,8 @@
 locals {
   talos_dir = "${var.project_dir}/talos/${var.cluster}"
 
-  first_controlplane_host = [for vm in module.topology.vms : vm.host if vm.role == "controlplane"][0]
+  # Every host that runs a control plane, by name: each proxies the API ports.
+  controlplane_hosts = sort(distinct([for vm in values(module.topology.vms) : vm.host if vm.role == "controlplane"]))
 }
 
 module "topology" {

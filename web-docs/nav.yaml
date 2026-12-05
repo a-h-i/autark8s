@@ -30,7 +30,6 @@ sections:
       - docs/procedures/upgrade-talos.md
       - docs/procedures/update-a-host.md
       - docs/procedures/replace-a-mirrored-drive.md
-      - docs/procedures/reach-the-api-through-another-host.md
       - docs/procedures/change-statefulset-volume-claims.md
       - glob: docs/procedures/*.md
   - label: Troubleshooting
@@ -41,6 +40,8 @@ sections:
       - docs/troubleshooting/host-boot-and-unlock.md
       - docs/troubleshooting/host-storage.md
       - docs/troubleshooting/host-network.md
+      - page: docs/troubleshooting/api-unreachable.md
+        was: [procedures/reach-the-api-through-another-host]
       - docs/troubleshooting/cross-vswitch-connectivity.md
       - docs/troubleshooting/public-address-not-answering.md
       - docs/troubleshooting/pod-cant-reach.md
@@ -70,6 +71,7 @@ sections:
         pages:
           - design/networking/cni.md
           - design/networking/direct-server-return.md
+          - design/networking/api-proxy.md
           - design/networking/firewalls.md
           - design/networking/network-policies.md
           - design/networking/clusters-and-locations.md

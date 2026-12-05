@@ -5,7 +5,7 @@
 
 # Tests for ansible/inventory/topology.sh, against a fixture topology: hosts a
 # and b; cluster c1 on both (b listed first) and on the vSwitch sw (VLAN 4000),
-# with its first control plane on b; c2 on a only, in no vSwitch.
+# with a control plane on each; c2 on a only, with two control planes, in no vSwitch.
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
@@ -22,11 +22,13 @@ setup() {
   cat >"$fx/topology/clusters/c1.yaml" <<'EOF'
 name: c1
 id: 1
+api_hostname: k8s.c1.example.com
 hosts: [b, a]
 node_pools:
   cp:
     role: controlplane
     nodes:
+      c1-cp-2: { host: a, ip_last_octet: 11 }
       c1-cp-1: { host: b, ip_last_octet: 10 }
   workers:
     role: worker
@@ -36,6 +38,7 @@ EOF
   cat >"$fx/topology/clusters/c2.yaml" <<'EOF'
 name: c2
 id: 2
+api_hostname: k8s.c2.example.com
 hosts: [a]
 node_pools:
   cp:
@@ -76,7 +79,7 @@ EOF
   [ "$status" -eq 0 ]
   [ "$(yq -p json '[._meta.hostvars.a.clusters[].name] | join(",")' <<<"$output")" = c1,c2 ]
   [ "$(yq -p json '[._meta.hostvars.b.clusters[].name] | join(",")' <<<"$output")" = c1 ]
-  [ "$(yq -p json '[._meta.hostvars[].clusters[] | keys | .[]] | unique | sort | join(",")' <<<"$output")" = bridge,controlplane_ip,mtu,name,vlan ]
+  [ "$(yq -p json '[._meta.hostvars[].clusters[] | keys | .[]] | unique | sort | join(",")' <<<"$output")" = api_hostname,api_peers,bridge,controlplanes,mtu,name,vlan ]
 }
 
 @test "a cluster on a vSwitch gets br-vlan<vlan> and its VLAN; one in none gets br-local-<id> and no VLAN" {
@@ -123,13 +126,42 @@ EOF
   [[ "$output" == *"cluster c1 is in more than one vSwitch file"* ]]
 }
 
-@test "controlplane_ip is the first control plane's way-out address on its own host only" {
+@test "controlplanes are the cluster's control planes on this host, by name, at their way-out addresses" {
   run "$inv" --list
   [ "$status" -eq 0 ]
-  [ "$(yq -p json '._meta.hostvars.b.clusters[0].controlplane_ip' <<<"$output")" = 10.33.1.10 ]
-  [ "$(yq -p json '._meta.hostvars.a.clusters[0].controlplane_ip' <<<"$output")" = null ]
-  # c2's first control plane by name is c2-cp-1.
-  [ "$(yq -p json '._meta.hostvars.a.clusters[1].controlplane_ip' <<<"$output")" = 10.33.2.10 ]
+  [ "$(yq -p json -o json -I0 '._meta.hostvars.b.clusters[0].controlplanes' <<<"$output")" = '[{"name":"c1-cp-1","out_ip":"10.33.1.10"}]' ]
+  [ "$(yq -p json -o json -I0 '._meta.hostvars.a.clusters[0].controlplanes' <<<"$output")" = '[{"name":"c1-cp-2","out_ip":"10.33.1.11"}]' ]
+  [ "$(yq -p json -o json -I0 '._meta.hostvars.a.clusters[1].controlplanes' <<<"$output")" = '[{"name":"c2-cp-1","out_ip":"10.33.2.10"},{"name":"c2-cp-2","out_ip":"10.33.2.11"}]' ]
+}
+
+@test "a cluster with no control plane on a host gets none there, and no peers" {
+  yq -i '.node_pools.cp.nodes."c1-cp-2".host = "b"' "$fx/topology/clusters/c1.yaml"
+  run "$inv" --list
+  [ "$status" -eq 0 ]
+  [ "$(yq -p json -o json -I0 '._meta.hostvars.a.clusters[0] | [.controlplanes, .api_peers]' <<<"$output")" = '[[],[]]' ]
+  [ "$(yq -p json '._meta.hostvars.b.clusters[0].controlplanes | length' <<<"$output")" = 2 ]
+}
+
+@test "api_peers are the other hosts that run a control plane of the cluster, at their addresses" {
+  run "$inv" --list
+  [ "$status" -eq 0 ]
+  [ "$(yq -p json -o json -I0 '._meta.hostvars.a.clusters[0].api_peers' <<<"$output")" = '[{"name":"b","address":"192.0.2.2"}]' ]
+  [ "$(yq -p json -o json -I0 '._meta.hostvars.b.clusters[0].api_peers' <<<"$output")" = '[{"name":"a","address":"192.0.2.1"}]' ]
+  # c2's control planes all run on a.
+  [ "$(yq -p json '._meta.hostvars.a.clusters[1].api_peers | length' <<<"$output")" = 0 ]
+}
+
+@test "api_hostname is the cluster's" {
+  run "$inv" --list
+  [ "$status" -eq 0 ]
+  [ "$(yq -p json '._meta.hostvars.a.clusters[] | .name + " " + .api_hostname' <<<"$output")" = "$(printf 'c1 k8s.c1.example.com\nc2 k8s.c2.example.com')" ]
+}
+
+@test "a host that runs a control plane with peers but has no address fails, naming it" {
+  yq -i 'del(.address)' "$fx/topology/hosts/b.yaml"
+  run "$inv" --list
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"host b runs a control plane of cluster c1 but has no address"* ]]
 }
 
 @test "--list gives every host Quad9's resolvers when there is no project file and no dns in a host file" {

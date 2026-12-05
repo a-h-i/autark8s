@@ -1,5 +1,5 @@
 // {{ ansible_managed }}
-// Host, systemd unit, cgroup, libvirt, drive health and Alloy's own metrics, the journal and the SELinux audit log, pushed to the
+// Host, systemd unit, cgroup, libvirt, drive health, API proxy and Alloy's own metrics, the journal and the SELinux audit log, pushed to the
 // observability cluster's ingest in the tenant `hosts`.
 
 logging {
@@ -148,6 +148,17 @@ prometheus.scrape "smartctl" {
   forward_to = [prometheus.remote_write.default.receiver]
 }
 
+{% if clusters | default([]) | selectattr('controlplanes') | list %}
+// The API proxy (the api_proxy role): HAProxy's connections, bytes, errors and health checks, per cluster and server.
+prometheus.scrape "api_proxy" {
+  // Goes with timeInterval on Grafana's Mimir data source: change both together.
+  scrape_interval = "60s"
+  job_name   = "api-proxy"
+  targets    = [{ "__address__" = "127.0.0.1:8405", "instance" = constants.hostname }]
+  forward_to = [prometheus.remote_write.default.receiver]
+}
+
+{% endif %}
 loki.relabel "journal" {
   forward_to = []
   rule {

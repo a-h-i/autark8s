@@ -107,24 +107,24 @@ run "render" {
     error_message = "hubble-pods and otlp-pods admit the pod range; every other t-w-1 rule only the node network."
   }
 
-  # 3. The control plane has exactly the eleven rules; apid and the API are public.
+  # 3. The control plane has exactly the eleven rules; apid and the API admit the host's way-out address and the node network.
   assert {
     condition = join(",", sort([
       for d in [for d in split("\n---\n", output.machine_configs["t-cp-1"]) : yamldecode(d)] :
       d.name if try(d.kind, "") == "NetworkRuleConfig"
-    ])) == "apid-public,cilium-health-nodes,etcd-nodes,hubble-nodes,hubble-pods,kube-apiserver-public,kubelet-nodes,metrics-server-nodes,otlp-pods,trustd-nodes,wireguard-nodes"
+    ])) == "apid,cilium-health-nodes,etcd-nodes,hubble-nodes,hubble-pods,kube-apiserver,kubelet-nodes,metrics-server-nodes,otlp-pods,trustd-nodes,wireguard-nodes"
     error_message = "t-cp-1 has the wrong NetworkRuleConfig names."
   }
   assert {
     condition = alltrue([
       for d in [for d in split("\n---\n", output.machine_configs["t-cp-1"]) : yamldecode(d)] :
-      [for i in d.ingress : i.subnet] == (
-        contains(["apid-public", "kube-apiserver-public"], d.name) ? ["0.0.0.0/0"] :
+      tolist([for i in d.ingress : i.subnet]) == (
+        contains(["apid", "kube-apiserver"], d.name) ? ["10.98.0.1/32", "10.99.0.0/24"] :
         contains(["hubble-pods", "otlp-pods"], d.name) ? ["10.135.0.0/16"] : ["10.99.0.0/24"]
       )
       if try(d.kind, "") == "NetworkRuleConfig"
     ])
-    error_message = "apid-public and kube-apiserver-public admit 0.0.0.0/0, hubble-pods and otlp-pods the pod range; the other t-cp-1 rules only the node network."
+    error_message = "apid and kube-apiserver admit the host's way-out address and the node network, hubble-pods and otlp-pods the pod range; the other t-cp-1 rules only the node network."
   }
 
   # Cilium's WireGuard: UDP 51871 on every node, from the node network.
@@ -300,15 +300,15 @@ run "render" {
     error_message = "The kubelet's node IP must come from the node network."
   }
 
-  # 12. Every node maps the API name to the first control plane's node address.
+  # 12. Every node maps the API name to the control plane's node address, and to nothing else.
   assert {
     condition = alltrue([
-      for c in values(output.machine_configs) : anytrue([
+      for c in values(output.machine_configs) : [
         for d in [for d in split("\n---\n", c) : yamldecode(d)] :
-        try(d.kind, "") == "StaticHostConfig" && d.name == "10.99.0.10" && d.hostnames == ["api.t.internal"]
-      ])
+        [d.name, d.hostnames] if try(d.kind, "") == "StaticHostConfig"
+      ] == [["10.99.0.10", ["api.t.internal"]]]
     ])
-    error_message = "Every node must map api_host to the first control plane's node address."
+    error_message = "Every node must map api_host to t-cp-1's node address, in one StaticHostConfig."
   }
 
   # 11. Admin kubeconfigs last 12 hours.
@@ -746,5 +746,46 @@ run "public_routes" {
       ]
     ]))
     error_message = "Talos accepts routing tables 1 to 252 only."
+  }
+}
+
+run "two_controlplanes" {
+  command = plan
+
+  variables {
+    secrets_bundle = run.setup.bundle
+    cluster = {
+      name               = "t"
+      id                 = 7
+      pod_cidr           = "10.135.0.0/16"
+      talos_version      = "v1.14.4"
+      talos_contract     = "v1.14"
+      kubernetes_version = "v1.37.2"
+      extensions         = ["siderolabs/qemu-guest-agent"]
+      api_host           = "api.t.internal"
+      api_endpoint       = "https://api.t.internal:6443"
+      network = {
+        bridge        = "br-t"
+        cidr          = "10.99.0.0/24"
+        out_gateway   = "10.98.0.1"
+        prefix_len    = 24
+        mtu           = 1400
+        nameservers   = ["192.0.2.53", "192.0.2.54"]
+        public_routes = []
+      }
+      controlplane_ips      = ["10.99.0.10", "10.99.0.11"]
+      first_controlplane_ip = "10.99.0.10"
+    }
+  }
+
+  # Every node maps the API name to each control plane, one StaticHostConfig per address.
+  assert {
+    condition = alltrue([
+      for c in values(output.machine_configs) : [
+        for d in [for d in split("\n---\n", c) : yamldecode(d)] :
+        [d.name, d.hostnames] if try(d.kind, "") == "StaticHostConfig"
+      ] == [["10.99.0.10", ["api.t.internal"]], ["10.99.0.11", ["api.t.internal"]]]
+    ])
+    error_message = "Every node must map api_host to 10.99.0.10 and 10.99.0.11, one StaticHostConfig each."
   }
 }
