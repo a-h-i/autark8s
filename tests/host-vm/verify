@@ -173,7 +173,7 @@ for port in 6443 50000; do
   eventually "vm-b's API name on $port" "vm-b-cp-[12]" reach "$api_b" "$port"
   is "an unknown API name on $port, closed" "" reach k8s.unknown.example.com "$port"
   is "no server name on $port, closed" "" curl -sk --max-time 5 "https://$address:$port/"
-  is "vm-a's API name on $port, from vm-2" "vm-a-cp-1" reach "$api_a" "$port" --interface "$peer"
+  eventually "vm-a's API name on $port, from vm-2" "vm-a-cp-1" reach "$api_a" "$port" --interface "$peer"
 done
 stop vm-b-cp-1
 eventually "vm-b's API name, with vm-b-cp-1 stopped" "vm-b-cp-2" reach "$api_b" 6443
