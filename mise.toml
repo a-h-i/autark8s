@@ -53,6 +53,8 @@ prettier = "3.10.2"
 shfmt = "3.15.0"
 shellcheck = "0.12.0"
 ruff = "0.17.6"
+cosign = "3.1.6"
+oras = "1.4.0"
 
 # `mise run check`: the static checks.
 # lokitool checks the rules Loki's ruler runs (scripts/check.d/alert-rules.sh). It has the version of the Loki chart's app.
