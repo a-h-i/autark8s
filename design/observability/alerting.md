@@ -62,16 +62,16 @@ An alert is a `PrometheusRule` in the repo, in the place that matches who should
 
 **Alerts every cluster gets,** from the platform base:
 
-| Area                      | Alerts                                                                                                                  | Reads                                             |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
-| The cluster still reports | `ClusterSilent`                                                                                                         | `up`                                              |
-| Alloy                     | Config not loaded, a component unhealthy, data dropped, logs stopped, the rule sync failing                             | Alloy's own metrics                               |
-| Flux                      | A resource not ready for 30 minutes, a resource suspended for a day, the operator not reporting                         | The Flux Operator's metrics                       |
-| Nodes                     | Not ready (`critical`), under memory, disk or PID pressure, its own disk more than 85% full, its clock not synchronised | kube-state-metrics and the node exporter          |
-| Workloads                 | No pod serving (`critical`); fewer ready pods than asked for, or a rollout past its deadline; a container in a crash loop; a failed Job              | kube-state-metrics                                |
-| Pods short of resources   | Not scheduled, evicted, a container OOM-killed                                                                          | kube-state-metrics and the kubelet                |
-| Volumes                   | A mounted claim more than 75% full                                                                                      | The kubelet                                       |
-| Certificates              | Expiring within 14 days, or not ready for an hour                                                                       | cert-manager, scraped through its chart's monitor |
+| Area                      | Alerts                                                                                                                                  | Reads                                             |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| The cluster still reports | `ClusterSilent`                                                                                                                         | `up`                                              |
+| Alloy                     | Config not loaded, a component unhealthy, data dropped, logs stopped, the rule sync failing                                             | Alloy's own metrics                               |
+| Flux                      | A resource not ready for 30 minutes, a resource suspended for a day, the operator not reporting                                         | The Flux Operator's metrics                       |
+| Nodes                     | Not ready (`critical`), under memory, disk or PID pressure, its own disk more than 85% full, its clock not synchronised                 | kube-state-metrics and the node exporter          |
+| Workloads                 | No pod serving (`critical`); fewer ready pods than asked for, or a rollout past its deadline; a container in a crash loop; a failed Job | kube-state-metrics                                |
+| Pods short of resources   | Not scheduled, evicted, a container OOM-killed                                                                                          | kube-state-metrics and the kubelet                |
+| Volumes                   | A mounted claim more than 75% full                                                                                                      | The kubelet                                       |
+| Certificates              | Expiring within 14 days, or not ready for an hour                                                                                       | cert-manager, scraped through its chart's monitor |
 
 **Alerts for optional operators and systems,** which a cluster gets when it lists them:
 
