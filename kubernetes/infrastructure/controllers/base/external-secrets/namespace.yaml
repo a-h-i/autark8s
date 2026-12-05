@@ -1,0 +1,7 @@
+# The operator reads and writes Secrets in every namespace, so its pods reach the API server.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: external-secrets
+  labels:
+    autark8s.org/api-server-access: "true"

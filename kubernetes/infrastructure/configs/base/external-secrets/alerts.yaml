@@ -1,0 +1,30 @@
+# Secrets the External Secrets Operator writes, in any namespace: one it can't sync, or a store it can't use.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: external-secrets
+  namespace: external-secrets
+spec:
+  groups:
+    - name: external-secrets
+      rules:
+        - alert: ExternalSecretNotReady
+          expr: |
+            max by (namespace, name) (externalsecret_status_condition{condition="Ready", status="False"}) == 1
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: A Secret is not being written from its store; its app keeps the last value, or has none.
+            description: "ExternalSecret {{ $labels.namespace }}/{{ $labels.name }} has not been ready for 15 minutes."
+        - alert: SecretStoreNotReady
+          expr: |
+            max by (namespace, name) (secretstore_status_condition{condition="Ready", status="False"}) == 1
+            or
+            max by (name) (clustersecretstore_status_condition{condition="Ready", status="False"}) == 1
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: A secret store can't be used, so nothing that reads from it is refreshed.
+            description: "Store {{ if $labels.namespace }}{{ $labels.namespace }}/{{ end }}{{ $labels.name }} has not been ready for 15 minutes."
