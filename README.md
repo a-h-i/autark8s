@@ -10,23 +10,55 @@ The name joins *autarkeia*, the Greek word for self-sufficiency, with k8s. Say i
 
 ## What it is
 
-A starting point for running Kubernetes on rented or owned bare-metal servers, without a cloud provider's control plane. Each server is a libvirt host set up by Ansible; each cluster is a set of Talos VMs created by OpenTofu and run by Flux. It ships with three example clusters: `observability`, `ci`, and `example-forgejo`, which runs an app with a database of its own.
+autark8s creates and maintains Kubernetes clusters across different servers and providers. In a declarative way, from server disk layout to API gateways and Grafana dashboards. Run your clusters on rented or owned bare-metal servers, without a cloud provider's control plane.
+[Getting started](docs/getting-started.md)
 
-What a host and a cluster run, by layer, with the tool that applies each layer from Git:
-
-![Four layers and their components. Host: AlmaLinux, libvirt and KVM, LVM and LUKS, nftables, Alloy, applied by Ansible. Node, a VM: Talos Linux and Kubernetes, applied by OpenTofu. Platform: Cilium, Envoy, cert-manager, external-dns, TopoLVM, CloudNativePG, Alloy, applied by Flux. Apps: your workloads, the LGTM stack, CI runners, Forgejo, applied by Flux.](design/assets/architecture-layers.svg)
+![Four layers and their components. Host: AlmaLinux, libvirt and KVM, LVM and LUKS, nftables, Alloy, applied by Ansible. Node: Talos Linux and Kubernetes, applied by OpenTofu. Cluster services: Cilium, Envoy, cert-manager, external-dns, TopoLVM, CloudNativePG, Alloy, applied by Flux. Apps: your workloads, the LGTM stack, CI runners, Forgejo, applied by Flux.](design/assets/architecture-layers.svg)
 
 The project was born to cut costs and dependence on cloud providers while staying a reliable and maintainable platform. Maximum performance wasn't the primary goal; the improvement is a bonus.
 
-[Getting started](docs/getting-started.md) says how to turn a copy of this repo into your own.
 
-## Design
 
-- **Self-sufficient.** Everything needed to rebuild a host or a cluster is in this repo: its description, its configuration and its secrets, encrypted.
-- **Hosts and clusters are described separately,** so one host can carry VMs from several clusters, and a cluster can span hosts.
-- **One base, one overlay per cluster.** Clusters share what they have in common and never edit each other's folders.
-- **Observable from the first day.** Hosts and clusters send their telemetry to the observability cluster; an alert lives next to what it watches.
-- **Checked before it runs.** Tool versions are pinned, and the checks and tests run locally and in CI. They need internet access for what they download.
+## What you get
+
+- **Flexible topology.** One host can carry VMs from several clusters, and a cluster can span hosts.
+- **Cluster isolation.** Clusters don't depend on each other to function, nor do they see internals.
+- **Open to extension.** Clusters share what they have in common, but can extend and override to fit their needs.
+- **Observable on day one.** Hosts and clusters send their telemetry to the observability cluster, with sensible default alerts.
+- **Adapts to your budget.** High-performance brand new servers? A patchwork of uneven second-hand servers? Either way, autark8s utilizes them to deliver production-grade clusters with deep observability and flexible layouts.
+- **Automation first.** Reduced operational burden through playbooks and scripts that make daily operations and frequent tasks manageable and consistent.
+- **Clear documentation.** Documented design, runbooks and procedures.
+- **No steep learning curve.** Getting started guides, guided procedures for operations, no esoteric knowledge required.
+
+## Principles
+
+- **Self-sufficient.** Batteries included, without vendor lock-in or pay-gated features.
+- **Security first.** Sensible defaults and practices such as encrypted drives, default-deny network policies, WireGuard.
+- **Rigorous testing.** Everything tested, statically, on VMs, in CI and on real servers.
+- **Updates you control.** New versions and migrations are tested, changes documented, you control when to update.
+- **Not everything is flexible.** We test the core and base layers extensively, to have every component swappable is simply not maintainable at that level of rigor.
+- **The way out stays open.** An autark8s project is plain files for standard tools: Ansible, OpenTofu, Talos, Flux and Kubernetes manifests. Nothing in it needs a service of ours to keep running, and no management cluster sits above your clusters.
+
+
+## What autark8s decides, and what stays yours
+
+autark8s is for people who want independence, so it must never become a tyrant.
+
+| Kind of choice | Examples | What autark8s does |
+|---|---|---|
+| The platform's core | Talos, Cilium, Flux, the repo's layout | Decides. There is one way, and it isn't made configurable. |
+| Defaults and good practice | Encrypted drives, network policies, alerts, dashboards | Turns them on. Overridable, and `autark8s update` keeps your change when it brings a newer version. |
+| Your autonomy | Your identity provider, your object store, your servers, your names | Doesn't take away your choice. It speaks a standard, such as OpenID Connect or S3, not one vendor. |
+
+
+
+This is an early project, built in phases. Where the repo falls short of this today, [Current limitations](#current-limitations) says so.
+
+
+
+
+
+## FAQ
 
 ### Why VMs instead of nodes directly on the hosts
 
@@ -38,6 +70,8 @@ Yes. The gain comes from owning the hardware, not from skipping virtualization.
 
 - **CPU:** no other tenant shares your cores. A VM is pinned to cores of its own, or floats over a shared pool with a weight. You decide how overcommitted a host is, if at all, how SMT siblings are used, and so what a vCPU really is for a node.
 - **Storage:** a node's disks are volumes on the host's own NVMe or SSD drives, attached through virtio, with no network in the path. That is typically much faster than network-attached storage.
+
+
 
 ## Conventions
 
@@ -58,8 +92,11 @@ Yes. The gain comes from owning the hardware, not from skipping virtualization.
 
 ## Current limitations
 
+autark8s is a young project, with limited maintainers. As we grow this list will shrink.
+
 - **AlmaLinux hosts.** The Ansible roles that set a host up assume AlmaLinux 10.
 - **GitHub only.** Flux fetches the repository from GitHub over SSH with a read-only deploy key, and `scripts/known_hosts.github` holds GitHub's host keys. The CI runners are GitHub Actions runners. Another Git host needs its own host keys and URL, and another CI system its own runners.
+- **Route 53 for DNS.** The shared bases for external-dns and for the certificate issuer name Route 53. Another DNS provider means changing those two bases.
 - **Nodes are always VMs.** Running a node directly on a host isn't supported yet.
 - **A cluster's API is reached through one host.** The API name points at the host of the cluster's first control plane, and that host forwards the Kubernetes and Talos ports to it ([why](design/networking/cni.md#4-public-addresses)). We are looking to improve this. Until then:
   - While that host is down, the API can't be reached from outside the cluster, even when other control planes run on other hosts. Workloads keep running.
