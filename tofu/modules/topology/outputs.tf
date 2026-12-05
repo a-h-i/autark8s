@@ -33,6 +33,10 @@ output "cluster" {
   }
 
   precondition {
+    condition     = length(local.dns_problems) == 0
+    error_message = "Cluster ${var.cluster} has bad resolvers: ${join("; ", local.dns_problems)}."
+  }
+  precondition {
     condition     = length(local.same_id_clusters) == 0
     error_message = "Cluster ${var.cluster} has the same id as: ${join(", ", local.same_id_clusters)}."
   }

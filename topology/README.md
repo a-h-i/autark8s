@@ -9,11 +9,32 @@ What each host offers, and what each cluster runs on it.
   - `scripts/render-storage <cluster>` writes the cluster's TopoLVM storage classes and node placement into `kubernetes/infrastructure/controllers/<cluster>/topolvm/`, from the `data_disks` of its VMs and the host volume groups they sit on (`storage`, and each drive's `type` in `hardware.drives`). The `storage-classes` check fails when those files are out of date ([design/layout.md](../design/layout.md) §3.3).
   - The module is the authority. The `network-agreement` check in `scripts/check` fails when the inventory or `scripts/lib.sh` derives a different network from it.
 - **Validation,** in two parts:
-  - **Shape:** the `topology-schema` check in `scripts/check` validates every file against `schemas/host.schema.json`, `schemas/cluster.schema.json` or `schemas/vswitch.schema.json`: required fields, types, allowed values, and no unknown keys. A file's `name` must match its file name.
+  - **Shape:** the `topology-schema` check in `scripts/check` validates every file against `schemas/host.schema.json`, `schemas/cluster.schema.json` or `schemas/vswitch.schema.json`, and the root `autark8s.yaml` against `schemas/project.schema.json`: required fields, types, allowed values, and no unknown keys. A file's `name` must match its file name.
   - **Rules:** the module checks the rules below, across fields and files, when OpenTofu plans. Its tests run in `scripts/check`, as the `tofu-test` check, and plan every cluster here.
 - **Every field is required** unless its table says optional. A new field goes into the schema in the same change.
 - **Editors:** each file's first line names its schema (`# yaml-language-server: $schema=…`), so an editor with the YAML language server checks the file as you type. Start a new file with the same line.
 - **The files here are examples:** three made-up hosts, `host-1` to `host-3`, one vSwitch, and the clusters `observability`, `ci` and `example-forgejo`. Their addresses are documentation addresses. Replace them with your own.
+
+## `autark8s.yaml`: the project's settings
+
+The file sits at the repo root, beside `topology/`. It is optional, and so is each section in it.
+
+```yaml
+dns:
+  default:
+    host: { primary: 9.9.9.9, secondary: 149.112.112.112 }
+    cluster: { primary: 9.9.9.9, secondary: 149.112.112.112 }
+```
+
+The resolvers are a tiered setting, with one chain for hosts and one for clusters. A later tier wins, and a tier always gives both addresses, never one.
+
+| Tier | A host                                            | A cluster, for all its nodes                            |
+| ---- | ------------------------------------------------- | ------------------------------------------------------- |
+| 1    | Quad9: `9.9.9.9` and `149.112.112.112`            | The same                                                |
+| 2    | `dns.default.host` in `autark8s.yaml`             | `dns.default.cluster` in `autark8s.yaml`                |
+| 3    | `dns` in the host's own file, `hosts/<name>.yaml` | `dns` in the cluster's own file, `clusters/<name>.yaml` |
+
+A cluster never takes anything from a host, nor a host from a cluster. Ansible reads the host chain, and the topology module the cluster chain. `primary` and `secondary` are each an IPv4 or IPv6 address.
 
 ## `hosts/<name>.yaml`: one per host
 
@@ -28,6 +49,7 @@ What each host offers, and what each cluster runs on it.
 | `lock_memory`    | Whether VMs on this host lock their memory, so it's never swapped.                                                                                                                                                      |
 | `cpus.exclusive` | Cores for pinned VMs. Each exclusive vCPU gets one core of its own.                                                                                                                                                     |
 | `cpus.shared`    | Cores that shared VMs float over. Every VM's emulator and I/O threads also run here.                                                                                                                                    |
+| `dns`            | Optional. The resolvers this host asks: `primary` and `secondary`, both IPv4 or IPv6 addresses. Without it, `dns.default.host` of [`autark8s.yaml`](#autark8syaml-the-projects-settings) applies.                       |
 | Pools            | Not written: derived from `storage`. `images` is a `dir` pool, a folder on the root (qcow2 disks, and the ISOs), and every host has it. Each `storage.volume_groups` key is a `logical` pool of its name (raw volumes). |
 
 ### `hardware`: what the host is made of
@@ -77,6 +99,7 @@ Optional. The host's storage pools derive from it.
 | `extensions`         | Official Talos extensions for the Image Factory schematic.                                                                                                                                                                         |
 | `api_hostname`       | DNS name of the Kubernetes and Talos APIs: by convention `k8s.<cluster>.<zone>`, such as `k8s.ci.infra.example.com`.                                                                                                               |
 | `hosts`              | Every host the cluster may run VMs on. Keep a host listed until its last VM has moved off.                                                                                                                                         |
+| `dns`                | Optional. The resolvers of every node: `primary` and `secondary`, both IPv4 or IPv6 addresses. Without it, `dns.default.cluster` of [`autark8s.yaml`](#autark8syaml-the-projects-settings) applies.                                |
 | `max_pods`           | Optional. The kubelet's `maxPods` for every node; a pool's `max_pods` overrides it. Without either, the kubelet's default (110) applies.                                                                                           |
 | `node_pools.<pool>`  | One entry per node pool, described below.                                                                                                                                                                                          |
 
@@ -88,7 +111,7 @@ A cluster file has no network settings: they come from the cluster's `id`, its `
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Node network    | `10.32.<id>.0/24`. Every VM's address is in it, from its `ip_last_octet`.                                                                                                                                                 |
 | Way-out network | `10.33.<id>.0/24`, on the bridge `br-out-<id>` on each host. The host is `.1` and a VM is `.<ip_last_octet>`. Each VM's second NIC is on it and carries the default route; its MAC is `52:54:00:21:<id hex>:<octet hex>`. |
-| Nameservers     | `9.9.9.9` and `149.112.112.112`, [Quad9](https://quad9.net/)'s public resolvers, in every cluster.                                                                                                                        |
+| Nameservers     | The cluster's `dns`, else `dns.default.cluster` of `autark8s.yaml`, else Quad9's `9.9.9.9` and `149.112.112.112`. Every node of the cluster has the same two.                                                             |
 | Node bridge     | `br-vlan<vlan>` for a cluster on a vSwitch, from the vSwitch file's `vlan`. Otherwise `br-local-<id>`, which doesn't reach across hosts, so such a cluster has its VMs on one host.                                       |
 | MTU             | 1400, in every cluster.                                                                                                                                                                                                   |
 

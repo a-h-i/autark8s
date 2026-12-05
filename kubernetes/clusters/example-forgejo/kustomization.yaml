@@ -5,4 +5,4 @@ resources:
   - cluster-vars.yaml
   - lb-pools.yaml
   - ../settings
-  - autark8s.yaml
+  - example-forgejo.autark8s.yaml

@@ -5,4 +5,4 @@ resources:
   - cluster-vars.yaml
   - lb-pools.yaml
   - ../settings
-  - autark8s.yaml
+  - ci.autark8s.yaml

@@ -24,7 +24,7 @@ scripts/ansible host <host> -- --diff      # a dry run that shows what each file
 
 - A second run reports `changed=0`.
 - On a host that was just installed, the dry run stops at the first task that needs a package the run only pretends to install. Use `storage` for the dry run there.
-- **Resolvers:** the host asks Quad9's public resolvers, `9.9.9.9` and `149.112.112.112`, for every name. Set `resolvers_servers` to use others.
+- **Resolvers:** the host asks the resolvers the inventory gives it as `resolvers_servers`, for every name. They come from its host file's `dns`, else `dns.default.host` in `autark8s.yaml`, else Quad9's `9.9.9.9` and `149.112.112.112` ([topology/README.md](../topology/README.md#autark8syaml-the-projects-settings)).
 - **Telemetry:** Alloy needs `alloy_ingest_url_unencrypted`, the address of the observability cluster's ingest, and `alloy_ingest_password`, both in `inventory/group_vars/hosts.sops.yaml`. SOPS leaves a key ending in `_unencrypted` readable. [Getting started](../docs/getting-started.md) says how to create the file.
 - **The host OS is AlmaLinux 10:** the roles use `dnf`, NetworkManager and `grubby`.
 

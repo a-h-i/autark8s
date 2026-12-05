@@ -101,7 +101,7 @@ built() {
   w=$(mktemp -d "$BATS_TEST_TMPDIR/built.XXXXXX")
   ln -s "$fx/kubernetes/clusters/base" "$w/base"
   printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - base\ncomponents:\n' >"$w/kustomization.yaml"
-  yq -N '(.spec.components // [])[] | "  - base/" + .' "$fx/kubernetes/clusters/ci/autark8s.yaml" >>"$w/kustomization.yaml"
+  yq -N '(.spec.components // [])[] | "  - base/" + .' "$fx/kubernetes/clusters/ci/ci.autark8s.yaml" >>"$w/kustomization.yaml"
   mapfile -t vars < <(yq -N '.data | to_entries | .[] | .key + "=" + .value' "$fx/kubernetes/clusters/ci/cluster-vars.yaml" "$fx"/kubernetes/clusters/settings/*-vars.yaml)
   kustomize build "$w" | env -i "${vars[@]}" "$(command -v flux)" envsubst --strict | yq "select(.kind == \"$1\" and .metadata.name == \"$2\")"
 }
@@ -251,8 +251,8 @@ cluster_policy() {
   grep -q '^helm upgrade --install flux-operator .* --version 9.8.7 ' "$CALLS"
 }
 
-@test "flux phase applies the FluxInstance with the Components the cluster's autark8s.yaml lists" {
-  yq -i '.spec.components = ["flux-system/image-automation"]' "$fx/kubernetes/clusters/ci/autark8s.yaml"
+@test "flux phase applies the FluxInstance with the Components the cluster's ci.autark8s.yaml lists" {
+  yq -i '.spec.components = ["flux-system/image-automation"]' "$fx/kubernetes/clusters/ci/ci.autark8s.yaml"
   run "$fx/scripts/cluster-bootstrap" ci --only flux
   [ "$status" -eq 0 ]
   [ "$(applied FluxInstance flux | yq '.spec.components | join(",")')" = source-controller,kustomize-controller,helm-controller,notification-controller,image-reflector-controller,image-automation-controller ]

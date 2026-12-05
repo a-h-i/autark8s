@@ -5,4 +5,4 @@ resources:
   - cluster-vars.yaml
   - lb-pools.yaml
   - ../settings
-  - autark8s.yaml
+  - observability.autark8s.yaml

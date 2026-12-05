@@ -29,7 +29,7 @@ The host playbook installs all of it, in this order (`ansible/playbooks/host.yml
 | Role                                             | What it leaves                                                                                      |
 | ------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
 | `base`                                           | Time kept by chrony, pressure stall information on, firewalld removed                               |
-| `resolvers`                                      | The DNS servers the host asks                                                                       |
+| `resolvers`                                      | The DNS servers the host asks: its file's `dns`, else `autark8s.yaml`'s `dns.default.host`          |
 | `ssh`                                            | The admins' keys, and no password login                                                             |
 | `storage`                                        | The mirrors, encrypted volumes and volume groups of the host file's `storage` block                 |
 | `libvirt`                                        | libvirt with KVM, the storage pools, and VMs shut down cleanly when the host shuts down             |

@@ -138,6 +138,12 @@ topology() {
   cp -r "$repo/topology" "$fx/"
 }
 
+# topology_reset: replace the fixture's topology files by the real ones.
+topology_reset() {
+  rm -rf "$fx/topology"
+  topology
+}
+
 @test "topology-schema passes for the real topology files" {
   topology
   run "$repo/scripts/check" --root "$fx" --only topology-schema
@@ -259,6 +265,51 @@ topology() {
   [ "$status" -eq 1 ]
   [[ "$output" == *"topology/hosts/host-1.yaml"* ]]
   [[ "$output" == *"additional properties 'lock_memroy' not allowed"* ]]
+}
+
+@test "topology-schema passes for a project file, and for a host and a cluster file with dns" {
+  topology
+  cp "$repo/autark8s.yaml" "$fx/autark8s.yaml"
+  yq -i '.dns = {"primary": "1.1.1.1", "secondary": "2606:4700:4700::1111"}' "$fx/topology/hosts/host-1.yaml"
+  yq -i '.dns = {"primary": "1.1.1.1", "secondary": "1.0.0.1"}' "$fx/topology/clusters/ci.yaml"
+  run "$repo/scripts/check" --root "$fx" --only topology-schema
+  [ "$status" -eq 0 ]
+}
+
+@test "topology-schema fails for a typo of a project file key" {
+  topology
+  yq '.dns.defualt = .dns.default | del(.dns.default)' "$repo/autark8s.yaml" >"$fx/autark8s.yaml"
+  run "$repo/scripts/check" --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"autark8s.yaml"* ]]
+  [[ "$output" == *"additional properties 'defualt' not allowed"* ]]
+}
+
+@test "topology-schema fails for a project file section with only a primary, or a bad address" {
+  topology
+  yq '.dns.default.host |= del(.secondary)' "$repo/autark8s.yaml" >"$fx/autark8s.yaml"
+  run "$repo/scripts/check" --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"missing property 'secondary'"* ]]
+  yq '.dns.default.cluster.primary = "9.9.9"' "$repo/autark8s.yaml" >"$fx/autark8s.yaml"
+  run "$repo/scripts/check" --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"/dns/default/cluster/primary"* ]]
+}
+
+@test "topology-schema fails for a host or a cluster dns with only a primary" {
+  topology
+  yq -i '.dns = {"primary": "1.1.1.1"}' "$fx/topology/hosts/host-1.yaml"
+  run "$repo/scripts/check" --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"topology/hosts/host-1.yaml"* ]]
+  [[ "$output" == *"missing property 'secondary'"* ]]
+  topology_reset
+  yq -i '.dns = {"primary": "1.1.1.1"}' "$fx/topology/clusters/ci.yaml"
+  run "$repo/scripts/check" --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"topology/clusters/ci.yaml"* ]]
+  [[ "$output" == *"missing property 'secondary'"* ]]
 }
 
 @test "topology-schema fails for a storage array that isn't a mirror" {
@@ -840,7 +891,9 @@ cluster_tree() {
     yq ".name = \"$c\"" "$repo/topology/clusters/ci.yaml" >"$fx/topology/clusters/$c.yaml"
   fi
   mkdir -p "$fx/kubernetes/clusters/$c"
-  cp "$repo/kubernetes/clusters/ci/kustomization.yaml" "$repo/kubernetes/clusters/ci/autark8s.yaml" "$fx/kubernetes/clusters/$c/"
+  cp "$repo/kubernetes/clusters/ci/kustomization.yaml" "$fx/kubernetes/clusters/$c/"
+  cp "$repo/kubernetes/clusters/ci/ci.autark8s.yaml" "$fx/kubernetes/clusters/$c/$c.autark8s.yaml"
+  yq -i "(.resources[] | select(. == \"ci.autark8s.yaml\")) = \"$c.autark8s.yaml\"" "$fx/kubernetes/clusters/$c/kustomization.yaml"
   (cd "$fx" && scripts/render-cluster-vars "$c" >/dev/null)
   for d in infrastructure/controllers infrastructure/configs apps; do
     mkdir -p "$fx/kubernetes/$d/$c"
@@ -863,14 +916,14 @@ cluster_tree() {
   [[ "$output" == *"NO_SUCH_VARIABLE"* ]]
 }
 
-@test "kustomize builds the base with the Components the cluster's autark8s.yaml lists" {
+@test "kustomize builds the base with the Components the cluster's ci.autark8s.yaml lists" {
   cluster_tree
-  yq -i '.spec.components = ["flux-system/image-automation"]' "$fx/kubernetes/clusters/ci/autark8s.yaml"
+  yq -i '.spec.components = ["flux-system/image-automation"]' "$fx/kubernetes/clusters/ci/ci.autark8s.yaml"
   run "$repo/scripts/check" --root "$fx" --only kustomize
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
-  yq -i '.spec.components = ["flux-system/nowhere"]' "$fx/kubernetes/clusters/ci/autark8s.yaml"
+  yq -i '.spec.components = ["flux-system/nowhere"]' "$fx/kubernetes/clusters/ci/ci.autark8s.yaml"
   run "$repo/scripts/check" --root "$fx" --only kustomize
   [ "$status" -eq 1 ]
   [[ "$output" == *"kubernetes/clusters/ci: kustomize build of kubernetes/clusters/base failed"* ]]
@@ -1038,7 +1091,9 @@ lb_pools_tree() {
   cluster_tree x
   yq '.name = "y"' "$repo/topology/clusters/ci.yaml" >"$fx/topology/clusters/y.yaml"
   mkdir -p "$fx/kubernetes/clusters/y"
-  cp "$repo/kubernetes/clusters/ci/kustomization.yaml" "$repo/kubernetes/clusters/ci/autark8s.yaml" "$fx/kubernetes/clusters/y/"
+  cp "$repo/kubernetes/clusters/ci/kustomization.yaml" "$fx/kubernetes/clusters/y/"
+  cp "$repo/kubernetes/clusters/ci/ci.autark8s.yaml" "$fx/kubernetes/clusters/y/y.autark8s.yaml"
+  yq -i '(.resources[] | select(. == "ci.autark8s.yaml")) = "y.autark8s.yaml"' "$fx/kubernetes/clusters/y/kustomization.yaml"
   cat >"$fx/topology/vswitches/sw.yaml" <<'YAML'
 name: sw
 vlan: 4005

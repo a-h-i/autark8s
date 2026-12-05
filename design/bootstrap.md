@@ -33,7 +33,7 @@ A cluster that Talos has just started has an API server and nothing else: no pod
 3. **Flux** (`--only flux`), through the Flux Operator, because the repo uses the operator's ResourceSets.
    - The namespace `flux-system` is created first, with the label `autark8s.org/api-server-access: "true"`: that is the operator's only way to the API server until the FluxInstance installs Flux's own policies.
    - Two Secrets are applied from `talos/<cluster>/bootstrap.sops.yaml`: `flux-system`, with the deploy key and GitHub's host keys, and `sops-age`, with the cluster's age key.
-   - The operator's chart and the cluster's FluxInstance both come from `kustomize build kubernetes/clusters/base`, with the Components the cluster's `autark8s.yaml` lists and `cluster-vars` and the settings substituted as Flux does.
+   - The operator's chart and the cluster's FluxInstance both come from `kustomize build kubernetes/clusters/base`, with the Components the cluster's `<cluster>.autark8s.yaml` lists and `cluster-vars` and the settings substituted as Flux does.
 
 ## 4. The handover to Flux
 

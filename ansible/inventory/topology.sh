@@ -11,7 +11,8 @@
 # block's drives), uplink_mac (its uplink NIC's permanent MAC), and clusters:
 # for each cluster that lists the host, its bridge, vlan (null in no vSwitch),
 # mtu and controlplane_ip, the first control plane's way-out address when that
-# VM runs on this host.
+# VM runs on this host, and resolvers_servers: [primary, secondary], the host
+# file's `dns`, else `dns.default.host` of the root autark8s.yaml, else Quad9's.
 # The rules are scripts/lib.sh's.
 set -euo pipefail
 source "$(dirname -- "${BASH_SOURCE[0]}")/../../scripts/lib.sh"
@@ -25,6 +26,20 @@ case ${1:-} in
 esac
 
 topology=$(repo_root)/topology
+project=$(repo_root)/autark8s.yaml
+
+# resolvers <file> <path>: the [primary, secondary] JSON list at the yq path in the file,
+# nothing when the file or the path is absent; a pair missing an address fails.
+resolvers() {
+  local pair
+  [[ -f $1 ]] || return 0
+  [[ $(yq "($2) == null" "$1") == false ]] || return 0
+  pair=$(yq -o json -I0 "[($2).primary, ($2).secondary]" "$1")
+  [[ $pair != *null* ]] || die "$2 needs a primary and a secondary: ${1#"$(repo_root)"/}"
+  echo "$pair"
+}
+default_resolvers=$(resolvers "$project" .dns.default.host)
+[[ -n $default_resolvers ]] || default_resolvers='["9.9.9.9","149.112.112.112"]'
 
 # What every host of a cluster shares, as the start of a JSON object, and where
 # its first control plane runs.
@@ -57,8 +72,9 @@ for f in "$topology"/hosts/*.yaml; do
   done
   mac=$(yq '.hardware.uplink.mac // ""' "$f")
   ((${#entries[@]} == 0)) || [[ -n $mac ]] || die "host $host has clusters but no hardware.uplink.mac: ${f#"$(repo_root)"/}"
+  servers=$(resolvers "$f" .dns)
   names+=("\"$host\"")
-  vars+=("\"$host\": {\"ansible_host\": $(yq -o json -I0 '.address' "$f"), \"provider_id\": $(yq -o json -I0 '.provider_id // null' "$f"), \"storage\": $(yq -o json -I0 '.storage // {}' "$f"), \"hardware_drives\": $(yq -o json -I0 '[(.hardware.drives // [])[].id]' "$f"), \"uplink_mac\": $(yq -o json -I0 '.hardware.uplink.mac // null' "$f"), \"clusters\": [$(
+  vars+=("\"$host\": {\"ansible_host\": $(yq -o json -I0 '.address' "$f"), \"provider_id\": $(yq -o json -I0 '.provider_id // null' "$f"), \"storage\": $(yq -o json -I0 '.storage // {}' "$f"), \"hardware_drives\": $(yq -o json -I0 '[(.hardware.drives // [])[].id]' "$f"), \"uplink_mac\": $(yq -o json -I0 '.hardware.uplink.mac // null' "$f"), \"resolvers_servers\": ${servers:-$default_resolvers}, \"clusters\": [$(
     IFS=,
     echo "${entries[*]}"
   )]}")

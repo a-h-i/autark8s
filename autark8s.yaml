@@ -1,0 +1,12 @@
+# The project's settings. Every section is optional: what is missing keeps its built-in default.
+#
+# dns.default.host: the resolvers every host asks, unless its topology file has its own `dns`.
+# dns.default.cluster: the resolvers every node of every cluster asks, unless its cluster file has its own `dns`.
+dns:
+  default:
+    host:
+      primary: 9.9.9.9
+      secondary: 149.112.112.112
+    cluster:
+      primary: 9.9.9.9
+      secondary: 149.112.112.112

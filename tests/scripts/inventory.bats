@@ -132,6 +132,46 @@ EOF
   [ "$(yq -p json '._meta.hostvars.a.clusters[1].controlplane_ip' <<<"$output")" = 10.33.2.10 ]
 }
 
+@test "--list gives every host Quad9's resolvers when there is no project file and no dns in a host file" {
+  run "$inv" --list
+  [ "$status" -eq 0 ]
+  [ "$(yq -p json -o json -I0 '._meta.hostvars.a.resolvers_servers' <<<"$output")" = '["9.9.9.9","149.112.112.112"]' ]
+  [ "$(yq -p json -o json -I0 '._meta.hostvars.b.resolvers_servers' <<<"$output")" = '["9.9.9.9","149.112.112.112"]' ]
+}
+
+@test "--list gives every host dns.default.host of the project file" {
+  printf 'dns:\n  default:\n    host: { primary: 8.8.8.8, secondary: 8.8.4.4 }\n' >"$fx/autark8s.yaml"
+  run "$inv" --list
+  [ "$status" -eq 0 ]
+  [ "$(yq -p json -o json -I0 '._meta.hostvars.a.resolvers_servers' <<<"$output")" = '["8.8.8.8","8.8.4.4"]' ]
+  [ "$(yq -p json -o json -I0 '._meta.hostvars.b.resolvers_servers' <<<"$output")" = '["8.8.8.8","8.8.4.4"]' ]
+}
+
+@test "--list gives a host its own dns over the project file's, and the others the project file's" {
+  printf 'dns:\n  default:\n    host: { primary: 8.8.8.8, secondary: 8.8.4.4 }\n' >"$fx/autark8s.yaml"
+  yq -i '.dns = {"primary": "1.1.1.1", "secondary": "2606:4700:4700::1111"}' "$fx/topology/hosts/a.yaml"
+  run "$inv" --list
+  [ "$status" -eq 0 ]
+  [ "$(yq -p json -o json -I0 '._meta.hostvars.a.resolvers_servers' <<<"$output")" = '["1.1.1.1","2606:4700:4700::1111"]' ]
+  [ "$(yq -p json -o json -I0 '._meta.hostvars.b.resolvers_servers' <<<"$output")" = '["8.8.8.8","8.8.4.4"]' ]
+}
+
+@test "--list leaves a host on Quad9 when only dns.default.cluster or a cluster file's dns is set" {
+  printf 'dns:\n  default:\n    cluster: { primary: 8.8.8.8, secondary: 8.8.4.4 }\n' >"$fx/autark8s.yaml"
+  yq -i '.dns = {"primary": "1.1.1.1", "secondary": "1.0.0.1"}' "$fx/topology/clusters/c1.yaml"
+  run "$inv" --list
+  [ "$status" -eq 0 ]
+  [ "$(yq -p json -o json -I0 '._meta.hostvars.a.resolvers_servers' <<<"$output")" = '["9.9.9.9","149.112.112.112"]' ]
+  [ "$(yq -p json -o json -I0 '._meta.hostvars.b.resolvers_servers' <<<"$output")" = '["9.9.9.9","149.112.112.112"]' ]
+}
+
+@test "a host's dns with only a primary fails the inventory, naming the file" {
+  yq -i '.dns = {"primary": "1.1.1.1"}' "$fx/topology/hosts/a.yaml"
+  run "$inv" --list
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"topology/hosts/a.yaml"* ]]
+}
+
 @test "--host prints an empty object" {
   run "$inv" --host a
   [ "$status" -eq 0 ]

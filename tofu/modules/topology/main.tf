@@ -10,6 +10,27 @@
 locals {
   raw = yamldecode(file("${var.topology_dir}/clusters/${var.cluster}.yaml"))
 
+  # The project file's settings; a missing or empty file means the built-in defaults.
+  project_file = coalesce(var.project_file, "${var.topology_dir}/../autark8s.yaml")
+  project      = fileexists(local.project_file) ? yamldecode(file(local.project_file)) : null
+
+  # The resolvers of every node: the cluster file's `dns`, else the project file's
+  # `dns.default.cluster`, else Quad9's. A tier gives both addresses or none.
+  builtin_dns = { primary = "9.9.9.9", secondary = "149.112.112.112" }
+  project_dns = try({
+    primary   = tostring(local.project.dns.default.cluster.primary)
+    secondary = tostring(local.project.dns.default.cluster.secondary)
+  }, null)
+  cluster_dns = try({
+    primary   = tostring(local.raw.dns.primary)
+    secondary = tostring(local.raw.dns.secondary)
+  }, null)
+  dns = local.cluster_dns != null ? local.cluster_dns : (local.project_dns != null ? local.project_dns : local.builtin_dns)
+  dns_problems = concat(
+    try(local.raw.dns, null) != null && local.cluster_dns == null ? ["the cluster file's dns needs a primary and a secondary"] : [],
+    try(local.project.dns.default.cluster, null) != null && local.project_dns == null ? ["${local.project_file}: dns.default.cluster needs a primary and a secondary"] : [],
+  )
+
   # Every host file, keyed by its `name`.
   all_hosts = {
     for f in fileset("${var.topology_dir}/hosts", "*.yaml") :
@@ -63,7 +84,7 @@ locals {
   # The node network comes from the ID: 10.32.<id>.0/24, on the bridge
   # br-vlan<vlan> for a cluster on a vSwitch, or else br-local-<id>. The way-out
   # network is 10.33.<id>.0/24 on every host, with the host at .1. Every
-  # cluster's MTU is 1400. The nameservers are Quad9's public resolvers.
+  # cluster's MTU is 1400.
   node_cidr = local.id == null ? "" : "10.32.${local.id}.0/24"
   out_cidr  = local.id == null ? "" : "10.33.${local.id}.0/24"
   network = {
@@ -74,7 +95,7 @@ locals {
     out_cidr    = local.out_cidr
     out_gateway = local.id == null ? "" : cidrhost(local.out_cidr, 1)
     mtu         = 1400
-    nameservers = ["9.9.9.9", "149.112.112.112"]
+    nameservers = [local.dns.primary, local.dns.secondary]
   }
 
   api_host = try(local.raw.api_hostname, null) == null ? "" : local.raw.api_hostname

@@ -43,7 +43,7 @@ run "valid" {
   }
   assert {
     condition     = output.cluster.network.nameservers == ["9.9.9.9", "149.112.112.112"]
-    error_message = "Every node uses Quad9's resolvers, 9.9.9.9 and 149.112.112.112."
+    error_message = "With no project file and no dns in the cluster file, every node uses Quad9's resolvers."
   }
   assert {
     condition = (
@@ -279,8 +279,121 @@ run "vswitch" {
   }
   assert {
     condition     = output.cluster.network.nameservers == ["9.9.9.9", "149.112.112.112"]
-    error_message = "A cluster on a vSwitch uses the same resolvers."
+    error_message = "A cluster on a vSwitch gets its resolvers the same way."
   }
+}
+
+run "dns_project_file_beside_topology" {
+  command = plan
+
+  variables {
+    topology_dir = "tests/fixtures/dns_beside/topology"
+    cluster      = "t"
+  }
+
+  assert {
+    condition     = output.cluster.network.nameservers == ["1.1.1.1", "1.0.0.1"]
+    error_message = "By default the project file is autark8s.yaml beside the topology folder, and its dns.default.cluster sets the resolvers."
+  }
+}
+
+run "dns_project_file_cluster_default" {
+  command = plan
+
+  variables {
+    topology_dir = "tests/fixtures/valid"
+    project_file = "tests/fixtures/projects/cluster.yaml"
+    cluster      = "t"
+  }
+
+  assert {
+    condition     = output.cluster.network.nameservers == ["8.8.8.8", "8.8.4.4"]
+    error_message = "dns.default.cluster of the project file sets the resolvers."
+  }
+}
+
+run "dns_project_file_missing" {
+  command = plan
+
+  variables {
+    topology_dir = "tests/fixtures/valid"
+    project_file = "tests/fixtures/projects/absent.yaml"
+    cluster      = "t"
+  }
+
+  assert {
+    condition     = output.cluster.network.nameservers == ["9.9.9.9", "149.112.112.112"]
+    error_message = "A project file that does not exist means Quad9's resolvers."
+  }
+}
+
+run "dns_cluster_file_wins" {
+  command = plan
+
+  variables {
+    topology_dir = "tests/fixtures/dns_cluster"
+    project_file = "tests/fixtures/projects/cluster.yaml"
+    cluster      = "t"
+  }
+
+  assert {
+    condition     = output.cluster.network.nameservers == ["4.4.4.4", "4.4.8.8"]
+    error_message = "The cluster file's dns wins over the project file's."
+  }
+}
+
+run "dns_project_file_host_default_only" {
+  command = plan
+
+  variables {
+    topology_dir = "tests/fixtures/valid"
+    project_file = "tests/fixtures/projects/host_only.yaml"
+    cluster      = "t"
+  }
+
+  assert {
+    condition     = output.cluster.network.nameservers == ["9.9.9.9", "149.112.112.112"]
+    error_message = "dns.default.host does not reach a cluster: its nodes stay on Quad9."
+  }
+}
+
+run "dns_host_file_leaves_cluster" {
+  command = plan
+
+  variables {
+    topology_dir = "tests/fixtures/dns_host"
+    project_file = "tests/fixtures/projects/absent.yaml"
+    cluster      = "t"
+  }
+
+  assert {
+    condition     = output.cluster.network.nameservers == ["9.9.9.9", "149.112.112.112"]
+    error_message = "A host file's dns does not reach the cluster's nodes."
+  }
+}
+
+run "dns_cluster_primary_only" {
+  command = plan
+
+  variables {
+    topology_dir = "tests/fixtures/dns_partial"
+    project_file = "tests/fixtures/projects/absent.yaml"
+    cluster      = "t"
+  }
+
+  expect_failures = [output.cluster]
+}
+
+run "dns_project_file_primary_only" {
+  command = plan
+
+  variables {
+    topology_dir = "tests/fixtures/valid"
+    project_file = "tests/fixtures/projects/cluster_primary_only.yaml"
+    cluster      = "t"
+  }
+
+  expect_failures = [output.cluster]
 }
 
 run "two_vswitches" {

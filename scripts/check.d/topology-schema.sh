@@ -5,9 +5,9 @@
 
 # Every topology file matches its JSON Schema in topology/schemas/: hosts/*.yaml
 # host.schema.json, clusters/*.yaml cluster.schema.json, vswitches/*.yaml
-# vswitch.schema.json. A schema covers one
-# file's shape: required fields, types, allowed values, and no unknown keys, so
-# a typo fails. jv checks formats such as ipv4 only with -f. A file's `name`
+# vswitch.schema.json. The root autark8s.yaml, when it exists, matches
+# project.schema.json. A schema covers one file's shape: required fields,
+# types, allowed values, and no unknown keys, so a typo fails. jv checks formats such as ipv4 only with -f. A file's `name`
 # must also match its file name.
 check_topology_schema() {
   local f schema out name bad=0
@@ -15,6 +15,7 @@ check_topology_schema() {
     case $f in
       topology/hosts/*) schema=host ;;
       topology/vswitches/*) schema=vswitch ;;
+      autark8s.yaml) schema=project ;;
       *) schema=cluster ;;
     esac
     if ! out=$(jv -f "$CHECK_HOME/topology/schemas/$schema.schema.json" "$f" 2>&1); then
@@ -23,11 +24,12 @@ check_topology_schema() {
       bad=1
       continue
     fi
+    [[ $schema != project ]] || continue
     name=$(yq '.name' "$f")
     if [[ $name != "$(basename "$f" .yaml)" ]]; then
       echo "$f: name is $name, but the file is ${f##*/}"
       bad=1
     fi
-  done < <(check_files | grep -E '^topology/(hosts|clusters|vswitches)/[^/]+\.yaml$')
+  done < <(check_files | grep -E '^(topology/(hosts|clusters|vswitches)/[^/]+|autark8s)\.yaml$')
   return "$bad"
 }

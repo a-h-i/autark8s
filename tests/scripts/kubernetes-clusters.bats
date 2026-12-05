@@ -31,7 +31,7 @@ base_build() {
   ln -s "$root/base" "$w/base"
   {
     printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - base\ncomponents:\n'
-    yq -N '(.spec.components // [])[] | "  - base/" + .' "$dir/autark8s.yaml"
+    yq -N '(.spec.components // [])[] | "  - base/" + .' "$dir/${dir##*/}.autark8s.yaml"
   } >"$w/kustomization.yaml"
   mapfile -t vars < <(yq -N '.data | to_entries | .[] | .key + "=" + .value' "$dir/cluster-vars.yaml" "$root"/settings/*-vars.yaml)
   kustomize build "$w" | env -i "${vars[@]}" "$(command -v flux)" envsubst --strict
@@ -106,17 +106,17 @@ components() {
   [[ "$(components "$clusters/observability")" != *image-* ]]
 }
 
-@test "every cluster folder lists its two generated files, the settings and its autark8s.yaml" {
+@test "every cluster folder lists its two generated files, the settings and its <cluster>.autark8s.yaml" {
   local c
   for c in $(cluster_dirs); do
-    [ "$(yq -o=json -I0 '[.resources, .components]' "$c/kustomization.yaml")" = '[["cluster-vars.yaml","lb-pools.yaml","../settings","autark8s.yaml"],null]' ]
+    [ "$(yq -o=json -I0 '[.resources, .components]' "$c/kustomization.yaml")" = '[["cluster-vars.yaml","lb-pools.yaml","../settings","'"${c##*/}"'.autark8s.yaml"],null]' ]
   done
 }
 
 @test "every cluster's autark8s Kustomization applies the base with cluster-vars and repo-vars" {
   local c
   for c in $(cluster_dirs); do
-    [ "$(yq -o=json -I0 -N '[.metadata.name, .spec.path, .spec.sourceRef.name, [.spec.postBuild.substituteFrom[].name]]' "$c/autark8s.yaml")" = \
+    [ "$(yq -o=json -I0 -N '[.metadata.name, .spec.path, .spec.sourceRef.name, [.spec.postBuild.substituteFrom[].name]]' "$c/${c##*/}.autark8s.yaml")" = \
       '["autark8s","./kubernetes/clusters/base","flux-system",["cluster-vars","repo-vars"]]' ]
   done
 }
@@ -139,14 +139,16 @@ components() {
 }
 
 # new_cluster <name>: the base, the settings and a cluster folder named <name>, as `scripts/render-cluster-vars`
-# and a copy of another cluster's kustomization.yaml and autark8s.yaml make it, in a fixture.
+# and a copy of another cluster's kustomization.yaml and <cluster>.autark8s.yaml make it, in a fixture.
 new_cluster() {
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx/kubernetes/clusters/$1"
   cp -r "$repo/scripts" "$repo/topology" "$fx/"
   cp -r "$clusters/base" "$clusters/settings" "$fx/kubernetes/clusters/"
   yq ".name = \"$1\"" "$repo/topology/clusters/ci.yaml" >"$fx/topology/clusters/$1.yaml"
-  cp "$clusters/ci/kustomization.yaml" "$clusters/ci/autark8s.yaml" "$fx/kubernetes/clusters/$1/"
+  cp "$clusters/ci/kustomization.yaml" "$fx/kubernetes/clusters/$1/"
+  cp "$clusters/ci/ci.autark8s.yaml" "$fx/kubernetes/clusters/$1/$1.autark8s.yaml"
+  yq -i "(.resources[] | select(. == \"ci.autark8s.yaml\")) = \"$1.autark8s.yaml\"" "$fx/kubernetes/clusters/$1/kustomization.yaml"
   (cd "$fx" && scripts/render-cluster-vars "$1" >/dev/null)
 }
 
@@ -155,12 +157,14 @@ new_cluster() {
   expect_paths "$fx/kubernetes/clusters/edge-1" edge-1
 }
 
-@test "a Component listed in one cluster's autark8s.yaml changes that cluster's FluxInstance only" {
+@test "a Component listed in one cluster's <cluster>.autark8s.yaml changes that cluster's FluxInstance only" {
   new_cluster edge-1
   cp -r "$fx/kubernetes/clusters/edge-1" "$fx/kubernetes/clusters/edge-2"
+  mv "$fx/kubernetes/clusters/edge-2/edge-1.autark8s.yaml" "$fx/kubernetes/clusters/edge-2/edge-2.autark8s.yaml"
+  yq -i '(.resources[] | select(. == "edge-1.autark8s.yaml")) = "edge-2.autark8s.yaml"' "$fx/kubernetes/clusters/edge-2/kustomization.yaml"
   yq '.name = "edge-2"' "$fx/topology/clusters/edge-1.yaml" >"$fx/topology/clusters/edge-2.yaml"
   (cd "$fx" && scripts/render-cluster-vars edge-2 >/dev/null)
-  yq -i '.spec.components = ["flux-system/image-automation"]' "$fx/kubernetes/clusters/edge-2/autark8s.yaml"
+  yq -i '.spec.components = ["flux-system/image-automation"]' "$fx/kubernetes/clusters/edge-2/edge-2.autark8s.yaml"
   [ "$(components "$fx/kubernetes/clusters/edge-1")" = source-controller,kustomize-controller,helm-controller,notification-controller ]
   [ "$(components "$fx/kubernetes/clusters/edge-2")" = source-controller,kustomize-controller,helm-controller,notification-controller,image-reflector-controller,image-automation-controller ]
   [ "$(paths "$fx/kubernetes/clusters/edge-2" | grep '^apps ')" = "apps ./kubernetes/apps/edge-2" ]

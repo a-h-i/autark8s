@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "autark8s.yaml",
+  "description": "The project's settings. Fields: topology/README.md. The topology-schema check validates the file against this.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "dns": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "default": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "host": { "$ref": "#/$defs/resolvers" },
+            "cluster": { "$ref": "#/$defs/resolvers" }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "resolvers": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["primary", "secondary"],
+      "properties": {
+        "primary": { "$ref": "#/$defs/ip" },
+        "secondary": { "$ref": "#/$defs/ip" }
+      }
+    },
+    "ip": { "anyOf": [{ "type": "string", "format": "ipv4" }, { "type": "string", "format": "ipv6" }] }
+  }
+}

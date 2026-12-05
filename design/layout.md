@@ -49,8 +49,10 @@ How this repo is organised so that it can run several clusters on several hosts.
 │                                   bsd-userland/ runs the checks and tests on BSD tools
 ├── tests/                          tests for the scripts and the Talos configs; host-vm/ runs the install
 │                                   and host playbooks against throwaway VMs
+├── autark8s.yaml                   the project's settings: the default DNS resolvers of hosts and of clusters
 ├── topology/
-│   ├── schemas/                    a JSON Schema per kind of file below (the topology-schema check)
+│   ├── schemas/                    a JSON Schema per kind of file below, and project.schema.json for autark8s.yaml
+│   │                               (the topology-schema check)
 │   ├── hosts/
 │   │   └── <host>.yaml           per host: libvirt URI, memory and reserve, CPU pools
 │   │                               (exclusive and shared), disk layout; its pools derive from it
@@ -116,7 +118,7 @@ kubernetes/
 │   │   └── repo-vars.yaml              ConfigMap: this repo's HTTPS URL and the URL Flux syncs from
 │   └── <cluster>/                      the same four files in every cluster
 │       ├── kustomization.yaml          the files below, and ../settings
-│       ├── autark8s.yaml               the Flux Kustomization that applies ../base with the cluster's variables
+│       ├── <cluster>.autark8s.yaml     the Flux Kustomization that applies ../base with the cluster's variables
 │       ├── cluster-vars.yaml           ConfigMap of facts about this cluster (§4.2), from scripts/render-cluster-vars
 │       └── lb-pools.yaml               one input per public address block of the cluster, same script
 ├── infrastructure/

@@ -1,3 +1,0 @@
----
-# The DNS servers the host asks: Quad9's public resolvers.
-resolvers_servers: [9.9.9.9, 149.112.112.112]

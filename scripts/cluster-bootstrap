@@ -19,7 +19,7 @@
 #             recovery for a cluster whose policies Flux can't apply.
 #   flux      The Flux Operator, its secrets and the FluxInstance, as built from
 #             kubernetes/clusters/base (with the Components the cluster's
-#             autark8s.yaml lists), with cluster-vars and the settings
+#             <cluster>.autark8s.yaml lists), with cluster-vars and the settings
 #             substituted as Flux does. From then on Flux applies the
 #             FluxInstance from git.
 set -euo pipefail
@@ -151,8 +151,8 @@ phase_flux() {
 
   # What Flux applies from git: the cluster's autark8s Kustomization, which builds the base with
   # the Components it lists and substitutes the cluster's variables and the settings.
-  local autark8s=$clusterdir/autark8s.yaml
-  [[ -f $autark8s ]] || die "no kubernetes/clusters/$cluster/autark8s.yaml"
+  local autark8s=$clusterdir/$cluster.autark8s.yaml
+  [[ -f $autark8s ]] || die "no kubernetes/clusters/$cluster/$cluster.autark8s.yaml"
   ln -s "$root/kubernetes/clusters/base" "$work/base"
   {
     printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - base\ncomponents:\n'

@@ -1,0 +1,4 @@
+dns:
+  default:
+    cluster:
+      primary: 8.8.8.8

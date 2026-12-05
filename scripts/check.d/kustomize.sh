@@ -9,7 +9,7 @@
 # Overlays: kubernetes/infrastructure/{controllers,configs}/<cluster>,
 # kubernetes/apps/<cluster> and kubernetes/clusters/<cluster>, each holding a
 # kustomization file; `base` folders are components, not overlays. Each cluster
-# folder also builds kubernetes/clusters/base with the Components its autark8s.yaml
+# folder also builds kubernetes/clusters/base with the Components its <cluster>.autark8s.yaml
 # lists, substituted with the cluster's variables as its Flux Kustomization does:
 # that build must validate and hold no ${...} left over.
 # Passes when there are no overlays.
@@ -41,7 +41,7 @@ check_kustomize() {
     fi
   done
   for d in kubernetes/clusters/*; do
-    [[ -f $d/autark8s.yaml ]] || continue
+    [[ -f $d/${d##*/}.autark8s.yaml ]] || continue
     check_kustomize_base "$d" || bad=1
   done
   return "$bad"
@@ -55,7 +55,7 @@ check_kustomize_base() {
   ln -s "$PWD/kubernetes/clusters/base" "$work/base"
   {
     printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - base\ncomponents:\n'
-    while IFS= read -r comp; do printf '  - base/%s\n' "$comp"; done < <(yq -N '(.spec.components // [])[]' "$d/autark8s.yaml")
+    while IFS= read -r comp; do printf '  - base/%s\n' "$comp"; done < <(yq -N '(.spec.components // [])[]' "$d/${d##*/}.autark8s.yaml")
   } >"$work/kustomization.yaml"
   if ! built=$(kustomize build "$work" 2>&1); then
     echo "$d: kustomize build of kubernetes/clusters/base failed"

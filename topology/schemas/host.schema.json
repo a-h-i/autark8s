@@ -87,6 +87,7 @@
       }
     },
     "region": { "$ref": "#/$defs/region" },
+    "dns": { "$ref": "#/$defs/dns" },
     "address": { "type": "string", "format": "ipv4" },
     "libvirt_uri": { "type": "string", "pattern": "^qemu(\\+ssh)?://\\S*/system(\\?\\S*)?$" },
     "reserve_mib": { "type": "integer", "minimum": 0 },
@@ -102,6 +103,16 @@
     }
   },
   "$defs": {
+    "dns": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["primary", "secondary"],
+      "properties": {
+        "primary": { "$ref": "#/$defs/ip" },
+        "secondary": { "$ref": "#/$defs/ip" }
+      }
+    },
+    "ip": { "anyOf": [{ "type": "string", "format": "ipv4" }, { "type": "string", "format": "ipv6" }] },
     "drive": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:+-]*$" },
     "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
     "region": { "type": "string", "pattern": "^[a-z][a-z0-9-.]*$" },

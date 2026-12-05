@@ -26,7 +26,7 @@ The steps use `<cluster>` for the cluster's name and assume the repo is on GitHu
 
 ### 1. Run the two image controllers
 
-Every cluster shares one FluxInstance, in `kubernetes/clusters/base/`. Add the controllers to this cluster only, by listing the base's Component in `kubernetes/clusters/<cluster>/autark8s.yaml`. Its paths are relative to `spec.path`:
+Every cluster shares one FluxInstance, in `kubernetes/clusters/base/`. Add the controllers to this cluster only, by listing the base's Component in `kubernetes/clusters/<cluster>/<cluster>.autark8s.yaml`. Its paths are relative to `spec.path`:
 
 ```yaml
 spec:
