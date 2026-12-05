@@ -15,9 +15,12 @@ PROMPT_WAIT = 30
 QUIET = 0.5
 AFTER_WAIT = 60
 SETTLE = float(os.environ.get("AUTARK8S_UNLOCK_SETTLE", "8"))
+# How long an initramfs that answers SSH may take to ask: it asks once it has found the drives.
+ASK_WAIT = float(os.environ.get("AUTARK8S_UNLOCK_ASK_WAIT", "60"))
 # ssh takes the first value it is given for an option, so these hold whatever follows them.
 CHECKED = ["-o", "StrictHostKeyChecking=yes", "-o", "BatchMode=yes"]
 PENDING = 'test -e /etc/initrd-release && grep -h "^Message=" /run/systemd/ask-password/ask.* 2>/dev/null'
+INITRAMFS = "test -e /etc/initrd-release"
 
 
 def read_until(fd, done, timeout):
@@ -43,6 +46,16 @@ def drain_quiet(fd):
     return seen
 
 
+def in_initramfs(address, options):
+    """Whether the host answers from its initramfs."""
+    check = subprocess.run(
+        ["ssh"] + CHECKED + ["-o", "ConnectTimeout=5"] + options + ["root@" + address, INITRAMFS],
+        capture_output=True,
+        check=False,
+    )
+    return check.returncode == 0
+
+
 def main(address, vars_file, options):
     decrypt = subprocess.run(
         ["sops", "-d", "--extract", '["luks_passphrase"]', vars_file], capture_output=True, check=False
@@ -51,22 +64,30 @@ def main(address, vars_file, options):
         sys.exit(f"cannot decrypt luks_passphrase from {vars_file}")
     passphrase = decrypt.stdout.rstrip(b"\n")
 
-    pid, fd = pty.fork()
-    if pid == 0:
-        os.execvp(
-            "ssh",
-            ["ssh", "-tt"]
-            + CHECKED
-            + ["-o", "ConnectTimeout=10"]
-            + options
-            + ["root@" + address, "systemd-tty-ask-password-agent", "--query"],
-        )
+    deadline = time.monotonic() + ASK_WAIT
+    while True:
+        pid, fd = pty.fork()
+        if pid == 0:
+            os.execvp(
+                "ssh",
+                ["ssh", "-tt"]
+                + CHECKED
+                + ["-o", "ConnectTimeout=10"]
+                + options
+                + ["root@" + address, "systemd-tty-ask-password-agent", "--query"],
+            )
 
-    seen, eof = read_until(fd, lambda s: b"passphrase" in s.lower(), PROMPT_WAIT)
-    if b"passphrase" not in seen.lower():
+        seen, eof = read_until(fd, lambda s: b"passphrase" in s.lower(), PROMPT_WAIT)
+        if b"passphrase" in seen.lower():
+            break
         if not eof:
             os.kill(pid, 15)
-        os.waitpid(pid, 0)
+        _, status = os.waitpid(pid, 0)
+        os.close(fd)
+        answered = eof and os.waitstatus_to_exitcode(status) == 0
+        if answered and time.monotonic() < deadline and in_initramfs(address, options):
+            time.sleep(2)
+            continue
         sys.stderr.write(seen.decode(errors="replace"))
         sys.exit(f"{address} asked for no passphrase: nothing was sent")
     drain_quiet(fd)

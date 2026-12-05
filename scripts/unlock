@@ -7,7 +7,8 @@
 #
 # Unlocks a rebooted host's encrypted root: answers the passphrase prompt of its
 # initramfs over SSH with luks_passphrase from the host's SOPS host vars. The
-# passphrase is held in memory only, and is typed after the prompt appears. It
+# passphrase is held in memory only, and is typed after the prompt appears: an
+# initramfs that answers before it asks is waited for, up to a minute. It
 # fails when the initramfs still asks for a passphrase afterwards. The host must
 # answer with a key in known_hosts: a host with an unknown key gets no
 # passphrase. Options after -- go to ssh as they are.

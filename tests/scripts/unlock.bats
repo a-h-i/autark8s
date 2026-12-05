@@ -21,6 +21,11 @@ echo "fake pass phrase-123"
 STUB
   cat >"$BATS_TEST_TMPDIR/bin/ssh" <<'STUB'
 #!/usr/bin/env bash
+if [[ "$*" == *initrd-release* && "$*" != *ask-password* ]]; then
+  # Whether it answers from its initramfs.
+  [[ ${SSH_MODE:-ok} == late || ${SSH_MODE:-ok} == silent ]] && exit 0
+  exit 255
+fi
 if [[ "$*" == *initrd-release* ]]; then
   printf '%s\n' "$@" > "$ARGS.after"
   [[ ${SSH_AFTER:-gone} == pending ]] || exit 255
@@ -31,7 +36,13 @@ case ${SSH_MODE:-ok} in
   ok) printf 'Please enter passphrase for disk root (luks-1): '; read -rs line; printf '%s' "$line" > "$SENT"; echo ;;
   again) printf 'Please enter passphrase for disk root: '; read -rs line; printf '%s' "$line" > "$SENT"
          printf '\nPlease enter passphrase for disk root: '; read -rs line ;;
-  none) echo "nothing to answer" ;;
+  none | silent) echo "nothing to answer" ;;
+  # An initramfs that has not found its drives yet: nothing to answer the first time, the prompt the second.
+  late) if [[ -e $SENT.asked ]]; then
+          printf 'Please enter passphrase for disk root (luks-1): '; read -rs line; printf '%s' "$line" > "$SENT"; echo
+        else
+          : > "$SENT.asked"; echo "nothing to answer"
+        fi ;;
   refused) echo "ssh: connect to host 192.0.2.7 port 22: Connection refused"; exit 255 ;;
   unknown) echo "No ED25519 host key is known for 192.0.2.7 and you have requested strict checking."; echo "Host key verification failed."; exit 255 ;;
 esac
@@ -72,6 +83,20 @@ STUB
 
 @test "sends nothing when the host asks for no passphrase" {
   SSH_MODE=none run "$fx/scripts/unlock" host-a
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"nothing was sent"* ]]
+  [ ! -e "$SENT" ]
+}
+
+@test "an initramfs that answers before it asks is asked again, and gets the passphrase" {
+  SSH_MODE=late run "$fx/scripts/unlock" host-a
+  [ "$status" -eq 0 ]
+  [ "$(cat "$SENT")" = "fake pass phrase-123" ]
+  [[ "$output" == *"passphrase accepted"* ]]
+}
+
+@test "an initramfs that never asks gets nothing, once the wait is over" {
+  AUTARK8S_UNLOCK_ASK_WAIT=1 SSH_MODE=silent run "$fx/scripts/unlock" host-a
   [ "$status" -eq 1 ]
   [[ "$output" == *"nothing was sent"* ]]
   [ ! -e "$SENT" ]
