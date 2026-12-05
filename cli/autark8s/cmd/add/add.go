@@ -13,6 +13,6 @@ func Command() *cobra.Command {
 		Use:   "add",
 		Short: "Add a part to the project",
 	}
-	cmd.AddCommand(hostCommand(), clusterTopologyCommand())
+	cmd.AddCommand(hostCommand(), clusterTopologyCommand(), vswitchCommand())
 	return cmd
 }

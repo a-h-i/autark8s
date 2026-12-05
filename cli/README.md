@@ -23,7 +23,8 @@ cli/
 │       ├── add/                 a command with subcommands: a folder
 │       │   ├── add.go           the command itself
 │       │   ├── host.go          one file per subcommand
-│       │   └── cluster_topology.go
+│       │   ├── cluster_topology.go
+│       │   └── vswitch.go
 │       └── flags/               the flags every command shares
 └── internal/
     └── project/                 what the commands do to a project
