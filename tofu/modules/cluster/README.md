@@ -3,7 +3,8 @@
 One cluster's parts that don't belong to one host: its topology, the Talos image, the machine configs, the Talos bootstrap, and the DNS records it needs. A root calls it once, and calls `cluster-host` once per host with its outputs.
 
 - **Inputs:**
-  - `cluster`: the cluster's name. It reads `topology/clusters/<cluster>.yaml`, `talos/oidc.yaml`, `talos/<cluster>/secrets.sops.yaml` and `talos/<cluster>/patches/`;
+  - `project_dir`: the project's root folder, which holds `topology/`, `talos/` and `autark8s.yaml`;
+  - `cluster`: the cluster's name. Under `project_dir` it reads `topology/clusters/<cluster>.yaml`, `talos/oidc.yaml`, `talos/<cluster>/secrets.sops.yaml` and `talos/<cluster>/patches/`;
   - `talos_client`: a short-lived Talos client certificate from `scripts/talosconfig --print-client-json`, ephemeral;
   - `vm_ids`: the domain UUIDs from every `cluster-host` call, keyed by VM name, so Talos waits for the VMs.
 - **Outputs:** for the `cluster-host` calls, `cluster`, `hosts`, `vms`, `machine_configs` (sensitive) and `factory_iso_url`; for the root, `api_endpoint`, `node_ips`, `schematic_id`, `installer_image` and `dns_records`.

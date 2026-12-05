@@ -37,6 +37,7 @@ override_data {
 }
 
 variables {
+  project_dir = "../../.."
   talos_client = {
     ca_certificate     = "placeholder"
     client_certificate = "placeholder"

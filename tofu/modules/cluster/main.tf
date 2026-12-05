@@ -7,15 +7,14 @@
 # by the cluster-host module, once per host, from this module's outputs.
 
 locals {
-  repo_dir  = "${path.module}/../../.."
-  talos_dir = "${local.repo_dir}/talos/${var.cluster}"
+  talos_dir = "${var.project_dir}/talos/${var.cluster}"
 
   first_controlplane_host = [for vm in module.topology.vms : vm.host if vm.role == "controlplane"][0]
 }
 
 module "topology" {
   source       = "../topology"
-  topology_dir = "${local.repo_dir}/topology"
+  topology_dir = "${var.project_dir}/topology"
   cluster      = var.cluster
 }
 
@@ -52,7 +51,7 @@ module "talos_config" {
   secrets_bundle    = data.sops_file.talos_secrets.raw
   installer_image   = data.talos_image_factory_urls.this.urls.installer
   extra_patches_dir = "${local.talos_dir}/patches"
-  oidc              = yamldecode(file("${local.repo_dir}/talos/oidc.yaml"))
+  oidc              = yamldecode(file("${var.project_dir}/talos/oidc.yaml"))
 }
 
 module "talos_cluster" {

@@ -23,6 +23,7 @@ variable "build_dir" {
 
 module "cluster" {
   source       = "../../modules/cluster"
+  project_dir  = "${path.module}/../../.."
   cluster      = local.cluster
   talos_client = var.talos_client
   vm_ids       = merge([for h in module.host : h.vm_ids]...)

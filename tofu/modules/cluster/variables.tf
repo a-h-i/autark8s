@@ -2,8 +2,13 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+variable "project_dir" {
+  description = "The project's root folder, which holds topology/, talos/ and autark8s.yaml."
+  type        = string
+}
+
 variable "cluster" {
-  description = "Name of the cluster: reads topology/clusters/<cluster>.yaml and talos/<cluster>/."
+  description = "Name of the cluster: reads topology/clusters/<cluster>.yaml and talos/<cluster>/ under project_dir."
   type        = string
 }
 
