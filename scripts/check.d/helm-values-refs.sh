@@ -6,7 +6,7 @@
 # In each overlay's build output, every ConfigMap a HelmRelease takes values
 # from (spec.valuesFrom, kind ConfigMap) exists in the HelmRelease's namespace.
 # configMapGenerator adds a hash to names; without a kustomizeconfig.yaml
-# nameReference the reference dangles (design/kubernetes-layout.md §7).
+# nameReference the reference dangles (design/settings-and-configuration.md §3).
 check_helm_values_refs() {
   local d built have want ref bad=0
   for d in kubernetes/infrastructure/controllers/* kubernetes/infrastructure/configs/* \

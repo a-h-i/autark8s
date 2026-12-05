@@ -1,0 +1,57 @@
+# Settings and configuration
+
+Where a value is set, and how one cluster is made to differ from another.
+
+## 1. Where a setting lives
+
+A value is set once, in the file for its scope. Nothing else repeats it.
+
+| Scope                        | File                                                   | Holds                                                                                                            |
+| ---------------------------- | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| The project                  | `autark8s.yaml`                                        | the default DNS resolvers of hosts and of clusters ([topology/README.md](../topology/README.md))                 |
+| A host, a cluster, a vSwitch | `topology/{hosts,clusters,vswitches}/<name>.yaml`      | what a host offers, a cluster's nodes and versions, the addresses a cluster may hand out                         |
+| Every API server             | `talos/oidc.yaml`                                      | the provider people sign in to `kubectl` with ([sign-in-and-roles.md](sign-in-and-roles.md))                     |
+| Every cluster, in Kubernetes | `kubernetes/clusters/settings/dns-vars.yaml`           | `DNS_DOMAIN`, `AWS_REGION`, `ACME_EMAIL` ([ingress.md](ingress.md))                                              |
+|                              | `kubernetes/clusters/settings/operator-oidc-vars.yaml` | the provider Grafana and Radar sign in with, each one's client ID, and the prefix of the role bindings' groups   |
+|                              | `kubernetes/clusters/settings/repo-vars.yaml`          | `REPO_URL` and `REPO_SYNC_URL`: the repo's HTTPS URL and the URL Flux syncs from                                 |
+|                              | `kubernetes/clusters/settings/azure-dns-vars.yaml`     | the settings of the Azure DNS provider Components                                                                |
+| One cluster, in Kubernetes   | `kubernetes/clusters/<cluster>/cluster-vars.yaml`      | `CLUSTER_NAME` and `NODE_CIDR`, written by `scripts/render-cluster-vars` from the topology; never edited by hand |
+| One component in one cluster | the component's subfolder in the cluster's overlay     | its patches, values and secrets (§2)                                                                             |
+
+- **Flux substitutes the Kubernetes settings.** Each layer names the ConfigMaps it reads in `postBuild.substituteFrom`, and a manifest uses a value as `${NAME}`. The layers are written once, in `kubernetes/clusters/base/`.
+- **A variable no settings file defines fails the `substitution` check,** because Flux would replace it with an empty string.
+- **Who else reads them:** `scripts/cluster-bootstrap`, the `kustomize` check and the `substitution` check read every `kubernetes/clusters/settings/*-vars.yaml`.
+- **Why substitution and not Kustomize `replacements`:** the issuer is in `infra-configs` and external-dns and Alloy are in `infra-controllers`, two builds that cannot see each other's files. `cluster-vars` is generated from the topology, which holds no DNS domain.
+- **The `kustomize` check substitutes before it validates,** because a field such as a FQDN rule's `matchName` has a pattern a `${...}` does not match.
+- **`operator-oidc-vars.yaml` and `talos/oidc.yaml` name the same provider,** and the `operator-oidc-vars` check holds them equal.
+
+## 2. Which tool for which difference
+
+| Kind of difference                                  | Tool                                                                                       | Example                                                                                                     |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| A fact about the cluster that many components share | `cluster-vars`, substituted by Flux                                                        | cluster name, domain, bucket names                                                                          |
+| A choice about one component                        | a Kustomize patch in the component's subfolder of the overlay                              | an app's sizes, Loki's retention                                                                            |
+| Config files or environment for an app              | `configMapGenerator` in the base, with `behavior: merge` in the overlay                    | an app's settings file                                                                                      |
+| An optional part that also changes other parts      | a Kustomize **component** that the overlay opts into, never touching the security policies | Tempo, for a cluster that needs tracing: adds Tempo and patches Grafana's data sources and Alloy's pipeline |
+| Many near-identical objects from a list             | a Flux Operator **ResourceSet**                                                            | objects that differ only in name and size                                                                   |
+
+Optional parts are opted into rather than deleted from a base. Deleting with patches is brittle, and the base stays a true common core.
+
+- **A patch lives in the subfolder of the component it changes,** never in the cluster folder's own `kustomization.yaml`. So a component's subfolder renders exactly what Flux applies for it.
+- **The cluster folder's `kustomization.yaml` lists resources, secrets and Kustomize components only.** The one exception is `kubernetes/clusters/<cluster>/kustomization.yaml`, where a patch changes that cluster's Flux objects ([kubernetes/clusters/README.md](../kubernetes/clusters/README.md)).
+- **A secret is always per cluster,** in the cluster's overlay, encrypted to that cluster's key ([secrets.md](secrets.md)).
+
+## 3. Gotchas
+
+- **Generated ConfigMaps and HelmReleases.**
+  - `configMapGenerator` appends a hash to the ConfigMap's name. Kustomize rewrites references to it in Deployments, but not in a HelmRelease's `valuesFrom`.
+  - The fix is a `kustomizeconfig.yaml` with a `nameReference` for `spec/valuesFrom/name` on `HelmRelease`. Without it, the HelmRelease points at a name that doesn't exist.
+- **Substitution eats `${…}`.**
+  - Flux replaces `${var}` in everything a layer applies, and unknown variables become empty strings. Grafana's provisioning files use `${…}` themselves.
+  - Mark such objects with the annotation `kustomize.toolkit.fluxcd.io/substitute: disabled`.
+- **A component's ConfigMap merge runs after the overlay's own generators.**
+  - So an overlay can't replace a file a component adds by merging in its own `configMapGenerator`: the component's file wins, and the build still passes.
+  - Replace it from a second component, listed after the first. Components apply in list order.
+- **One bad manifest holds up its whole layer.**
+  - Flux validates a layer before applying it, so an invalid object in one app blocks updates to every app in that cluster.
+  - If it starts to hurt, a ResourceSet can generate one Flux Kustomization per app from the same folders, without moving anything.
