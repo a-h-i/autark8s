@@ -131,13 +131,13 @@ Rules the cluster enforces:
 
 **Where the hostname is written.** A name the platform's settings can build, such as `<app>.${CLUSTER_NAME}.${DNS_DOMAIN}`, goes in the base. A name of the app's own differs per cluster, so the base leaves it out and each cluster's folder sets it (step 7).
 
-**A hostname outside the platform's zone:** as shipped, external-dns and the certificate issuer write only in the platform's zone, under `<cluster>.<DNS_DOMAIN>`. For another zone, add both of these in the cluster's own folders. The `example-forgejo` cluster has each one, for `git.example.com`:
+**A hostname outside the cluster's own domain:** as shipped, external-dns writes only names under `<cluster>.<DNS_DOMAIN>`. For another name, add it in the cluster's own folder. The `example-forgejo` cluster does, for `git.example.com`:
 
-- **external-dns:** the name as one more domain filter and the zone's ID as one more zone filter, as a patch in `kubernetes/infrastructure/controllers/<cluster>/kustomization.yaml`.
-  - **Or a second external-dns** for that zone, when it needs a credential of its own or sits at another DNS provider: its own `HelmRelease` and Secret in the cluster's controllers folder, filters for that zone only, and its own owner ID, so the two don't claim each other's records.
-- **The issuer:** one more solver for that zone, selected by the hostname, as a patch in `kubernetes/infrastructure/configs/<cluster>/kustomization.yaml`. Select by `dnsNames`, not `dnsZones`, when the platform's zone sits below the app's: a zone selector would catch the platform's names too.
-  - **Or a second `ClusterIssuer`** for that zone, beside the patch's place in the cluster's configs folder. The platform's issuer stays untouched, and the app's `Certificate` names the new one.
-  - **Or an `Issuer` in the app's own namespace,** beside the app. It reads its DNS credential from a Secret in that namespace, so the app's zone can have a credential of its own, apart from the platform's.
+- **external-dns:** the name as one more domain filter, as a patch in `kubernetes/infrastructure/controllers/<cluster>/kustomization.yaml`. external-dns and the issuer find the name's zone themselves, so no zone is named.
+- **The credentials:** the IAM users of external-dns and cert-manager must be allowed to change that zone too.
+- **When that zone needs a credential of its own, or sits at another DNS provider:**
+  - **A second external-dns** for it: its own `HelmRelease` and Secret in the cluster's controllers folder, a domain filter for that name only, and its own owner ID, so the two don't claim each other's records.
+  - **A second `ClusterIssuer`** in the cluster's configs folder, or an `Issuer` in the app's own namespace reading its credential from a Secret there. The app's `Certificate` names it.
 - **The credentials:**
   - external-dns has one credential for all its zones, so a patched one must be allowed to change both. A second external-dns has its own.
   - An issuer's solvers each name their own credential, and their own DNS provider. The added solver can reuse the platform's Secret, as the example does, or name another in the `cert-manager` namespace.

@@ -41,7 +41,6 @@ spec:
             key: secret_access_key
     extraArgs:
       - --aws-zone-type=public
-      - --zone-id-filter=${ROUTE53_HOSTED_ZONE_ID}
     sources:
       - gateway-httproute
     # Apps bring their listeners as ListenerSets; this also grants reading them.

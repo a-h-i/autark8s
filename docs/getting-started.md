@@ -301,12 +301,11 @@ The cluster that runs the Gateway (`observability` here) serves HTTPS through on
 
 **The settings** are in one file, `kubernetes/clusters/settings/dns-vars.yaml`, and Flux substitutes them wherever a manifest of the infrastructure layers says `${NAME}`:
 
-| Key                      | Set it to                                                                                                                                                                                | Used by                                                                                |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `DNS_DOMAIN`             | The name of your hosted zone (`infra.example.com`). The platform's own names are under `<cluster>.<DNS_DOMAIN>`; an app's name is free ([the convention](../design/ingress.md#5-names)). | external-dns's domain filter, the clusters' ingest name (`observability.<DNS_DOMAIN>`) |
-| `ROUTE53_HOSTED_ZONE_ID` | That zone's ID: the `dns_zone_id` of the OpenTofu roots (section 4), when it is the same zone                                                                                            | external-dns's zone filter, the issuer's solver                                        |
-| `AWS_REGION`             | `us-east-1`: Route 53 is global, and its API is served from there                                                                                                                        | external-dns, the issuer's solver                                                      |
-| `ACME_EMAIL`             | An address you read: Let's Encrypt writes to it about the account and expiring certificates                                                                                              | The ClusterIssuer `letsencrypt-dns01`                                                  |
+| Key          | Set it to                                                                                                                                                                                | Used by                                                                                |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `DNS_DOMAIN` | The name of your hosted zone (`infra.example.com`). The platform's own names are under `<cluster>.<DNS_DOMAIN>`; an app's name is free ([the convention](../design/ingress.md#5-names)). | external-dns's domain filter, the clusters' ingest name (`observability.<DNS_DOMAIN>`) |
+| `AWS_REGION` | `us-east-1`: Route 53 is global, and its API is served from there                                                                                                                        | external-dns, the issuer's solver                                                      |
+| `ACME_EMAIL` | An address you read: Let's Encrypt writes to it about the account and expiring certificates                                                                                              | The ClusterIssuer `letsencrypt-dns01`                                                  |
 
 external-dns touches only the records under `<cluster>.<DNS_DOMAIN>` and marks each with a TXT record that holds the cluster's name. The clusters' ingest name of section 7 follows `DNS_DOMAIN` too: it is `observability.<DNS_DOMAIN>`, so `observability.infra.example.com` with the placeholders, and a name your app's listener must serve. Only the hosts' `alloy_ingest_url_unencrypted` is set separately.
 
@@ -314,7 +313,9 @@ The issuer uses Let's Encrypt's production host only.
 
 **The secrets.** Bare metal has no IAM role for a pod to assume, so each controller signs in with the keys of an IAM user. The files shipped here are encrypted to the example keys with AWS's documented example keys, so nobody can read them, and you deleted them in section 2. Write your own, one IAM user for each:
 
-- **external-dns:** the Secret `external-dns-aws` in `kubernetes/infrastructure/controllers/observability/external-dns-aws.sops.yaml`. The user's policy (replace `<zone id>`):
+Neither controller is told which zone to use: each finds the zone whose name matches a record's name closest. So one zone for every cluster works, and so does a zone per cluster named `<cluster>.<DNS_DOMAIN>`; the IAM policies below decide which zones a cluster can change.
+
+- **external-dns:** the Secret `external-dns-aws` in `kubernetes/infrastructure/controllers/observability/external-dns-aws.sops.yaml`. The user's policy (replace `<zone id>` with the zone's ID, once per zone the cluster writes):
 
   ```json
   {
@@ -345,7 +346,8 @@ The issuer uses Let's Encrypt's production host only.
         "Effect": "Allow",
         "Action": ["route53:ChangeResourceRecordSets", "route53:ListResourceRecordSets"],
         "Resource": "arn:aws:route53:::hostedzone/<zone id>"
-      }
+      },
+      { "Effect": "Allow", "Action": "route53:ListHostedZonesByName", "Resource": "*" }
     ]
   }
   ```

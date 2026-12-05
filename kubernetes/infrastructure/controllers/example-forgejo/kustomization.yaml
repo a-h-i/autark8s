@@ -27,9 +27,8 @@ components:
   - ../base/alloy/signals/traces
   - ../base/alloy/write/remote
 patches:
-  # Forgejo's name, git.example.com, is in a zone of its own, so external-dns writes there too.
-  # Its IAM user must be allowed to change both zones. The same zone is in the configs layer's solver.
+  # Forgejo's name, git.example.com, is outside the cluster's own domain, so external-dns may write it too.
+  # Its IAM user, and cert-manager's, must be allowed to change that name's zone.
   - target: { kind: HelmRelease, name: external-dns }
     patch: |
       - { op: add, path: /spec/values/domainFilters/-, value: git.example.com }
-      - { op: add, path: /spec/values/extraArgs/-, value: --zone-id-filter=Z9876543210EXAMPLE }

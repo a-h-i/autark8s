@@ -81,7 +81,8 @@ Nothing enforces a name. This is the convention the platform's own services foll
   - **Why the cluster is in the name:** it says where a service runs, and the same service on two clusters never collides.
 
 - **An app's name is free:** `foo.example.com`, or a domain of its own, `foo.com`. The name belongs to the product, not to the cluster it happens to run on, and it shouldn't change when the app moves.
-  - What it needs: external-dns and the certificate issuer write only in the zones they are given, which as shipped is the platform's. An app's zone is added to both in the cluster's own folder, with a credential allowed to write there.
+  - What it needs: external-dns writes only the names it is given, which as shipped are the cluster's own. An app's name is added in the cluster's own folder, and the credentials must be allowed to write its zone.
+- **No zone is named anywhere.** external-dns and the issuer's solver find the zone whose name matches a record's name closest. One zone for every cluster works, and so does a zone per cluster named `<cluster>.<DNS_DOMAIN>`, which lets each cluster's credentials be limited to its own zone.
 - **The repo creates no DNS zones.** Its tools write records into zones you already own: OpenTofu the API's record, external-dns the Gateway's, cert-manager the challenge records. Creating a zone, delegating it and scoping a credential to it are yours to do, at whichever DNS provider you use.
 - **The APIs' name is not served by the Gateway** ([networking/cni.md](networking/cni.md#4-public-addresses)).
 - **Hosts have no DNS names.** Ansible and SSH reach them by the address in `topology/hosts/`.
@@ -89,5 +90,5 @@ Nothing enforces a name. This is the convention the platform's own services foll
 ## 6. Samples
 
 - **The DNS provider is AWS Route 53,** for external-dns and for cert-manager's issuer `letsencrypt-dns01`. Each signs in with an IAM user's keys, in a Secret in the cluster's folder.
-- **The domain, the zone, the region and the ACME email** are in `kubernetes/clusters/settings/dns-vars.yaml`.
+- **The domain, the region and the ACME email** are in `kubernetes/clusters/settings/dns-vars.yaml`.
 - [Getting started](../docs/getting-started.md) walks through each, and shows other providers.

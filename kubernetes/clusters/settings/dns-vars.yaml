@@ -7,10 +7,8 @@ metadata:
   name: dns-vars
   namespace: flux-system
 data:
-  # The Route 53 hosted zone's name. A cluster's names are under <cluster>.<DNS_DOMAIN>.
+  # The platform's domain. A cluster's names are under <cluster>.<DNS_DOMAIN>, in the zone of yours that matches closest.
   DNS_DOMAIN: infra.example.com
-  # That hosted zone's ID.
-  ROUTE53_HOSTED_ZONE_ID: Z0123456789EXAMPLE
   AWS_REGION: us-east-1
   # The address Let's Encrypt writes to about the account and its certificates.
   ACME_EMAIL: admin@example.com

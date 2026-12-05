@@ -43,12 +43,19 @@ names() {
   [ "$(grep -c '^observability.dns.example.net$' <<<"$output")" -eq 4 ]
 }
 
-@test "the zone, the region and the email reach external-dns and the issuer" {
-  yq -i '.data.ROUTE53_HOSTED_ZONE_ID = "ZEXAMPLE2" | .data.AWS_REGION = "eu-west-1" | .data.ACME_EMAIL = "ops@example.net"' "$fx/kubernetes/clusters/settings/dns-vars.yaml"
-  run bash -c "$(declare -f built); fx=$fx; built controllers observability | yq -N 'select(.kind == \"HelmRelease\" and .metadata.name == \"external-dns\") | .spec.values | (.extraArgs[] | select(test(\"zone-id\"))) + \" \" + (.env[] | select(.name == \"AWS_REGION\") | .value)'"
-  [ "$output" = "--zone-id-filter=ZEXAMPLE2 eu-west-1" ]
-  run bash -c "$(declare -f built); fx=$fx; built configs observability | yq -N 'select(.kind == \"ClusterIssuer\") | .spec.acme.email + \" \" + .spec.acme.solvers[0].dns01.route53.hostedZoneID + \" \" + .spec.acme.solvers[0].dns01.route53.region'"
-  [ "$output" = "ops@example.net ZEXAMPLE2 eu-west-1" ]
+@test "the region and the email reach external-dns and the issuer, and neither names a zone" {
+  yq -i '.data.AWS_REGION = "eu-west-1" | .data.ACME_EMAIL = "ops@example.net"' "$fx/kubernetes/clusters/settings/dns-vars.yaml"
+  run bash -c "$(declare -f built); fx=$fx; built controllers observability | yq -N 'select(.kind == \"HelmRelease\" and .metadata.name == \"external-dns\") | .spec.values | (.extraArgs | join(\",\")) + \" \" + (.env[] | select(.name == \"AWS_REGION\") | .value)'"
+  [ "$output" = "--aws-zone-type=public eu-west-1" ]
+  run bash -c "$(declare -f built); fx=$fx; built configs observability | yq -N 'select(.kind == \"ClusterIssuer\") | .spec.acme.email + \" \" + (.spec.acme.solvers[0].dns01.route53 | has(\"hostedZoneID\") | tostring) + \" \" + .spec.acme.solvers[0].dns01.route53.region'"
+  [ "$output" = "ops@example.net false eu-west-1" ]
+}
+
+@test "a cluster with an app on another domain may write that name too, through the one solver" {
+  run bash -c "$(declare -f built); fx=$fx; built controllers example-forgejo | yq -N 'select(.kind == \"HelmRelease\" and .metadata.name == \"external-dns\") | .spec.values.domainFilters | join(\",\")'"
+  [ "$output" = "example-forgejo.infra.example.com,git.example.com" ]
+  run bash -c "$(declare -f built); fx=$fx; built configs example-forgejo | yq -N 'select(.kind == \"ClusterIssuer\" and .metadata.name == \"letsencrypt-dns01\") | .spec.acme.solvers | length'"
+  [ "$output" = 1 ]
 }
 
 @test "both layers substitute from dns-vars" {
