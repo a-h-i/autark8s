@@ -29,7 +29,7 @@
 set -euo pipefail
 source "$(dirname -- "${BASH_SOURCE[0]}")/lib.sh"
 
-RENOVATE_VERSION=45.6.4
+RENOVATE_VERSION=45.12.1
 
 usage="usage: scripts/outdated [--open-prs [<name>...] | --scheduled]"
 open_prs=0
