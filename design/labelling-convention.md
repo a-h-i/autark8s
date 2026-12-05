@@ -58,7 +58,7 @@ Every `autark8s.org/` key, and what selects on it. A new key gets its row here i
 | `autark8s.org/storage-raid`         | StorageClasses                                                                   | The RAID level, such as `"1"`, or `"none"`; `mixed` as above              | Nothing selects on it yet                                                                                                                                           |
 | `autark8s.org/storage-encrypted`    | StorageClasses                                                                   | `"true"` or `"false"`; `mixed` as above                                   | Nothing selects on it yet                                                                                                                                           |
 
-The three storage keys are an exception to "only when something selects on them": a StorageClass's parameters can't be changed on an existing class, so its type is written on it from the start. `scripts/render-storage` sets them, and every value is a string.
+The three storage keys are an exception to "only when something selects on them": a StorageClass's parameters can't be changed on an existing class, so its type is written on it from the start. `autark8s-render-storage` sets them, and every value is a string.
 
 ## Setting and changing a label
 

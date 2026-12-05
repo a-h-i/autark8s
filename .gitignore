@@ -25,10 +25,6 @@ _out/
 kubeconfig
 *.kubeconfig
 
-# ...but not the scripts that mint these configs on tmpfs.
-!scripts/talosconfig
-!scripts/kubeconfig
-
 # SOPS / age: private keys and decrypted files must never be committed
 *.agekey
 keys.txt
@@ -79,5 +75,5 @@ Thumbs.db
 .scratch
 .superpowers
 
-# kubeconform: schemas downloaded by scripts/check
+# kubeconform: schemas downloaded by autark8s-check
 .cache/

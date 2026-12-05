@@ -48,9 +48,9 @@ It is what Flux applies. It holds the cluster's variables, the settings and the 
 ## Add a cluster
 
 1. Write `topology/clusters/<cluster>.yaml`.
-2. Run `scripts/render-cluster-vars <cluster>`: it writes `cluster-vars.yaml` and `lb-pools.yaml` into `kubernetes/clusters/<cluster>/`.
+2. Run `autark8s-render-cluster-vars <cluster>`: it writes `cluster-vars.yaml` and `lb-pools.yaml` into `kubernetes/clusters/<cluster>/`.
 3. Copy `kustomization.yaml` and `<cluster>.autark8s.yaml` from another cluster folder, and rename the second to this cluster's name.
-4. Add the three overlays the paths name: `kubernetes/infrastructure/controllers/<cluster>/`, `kubernetes/infrastructure/configs/<cluster>/` and `kubernetes/apps/<cluster>/`, each with a `kustomization.yaml`. When a VM has a data disk, run `scripts/render-storage <cluster>` and list `topolvm` in the controllers overlay ([design/storage/topolvm.md](../../design/storage/topolvm.md)).
+4. Add the three overlays the paths name: `kubernetes/infrastructure/controllers/<cluster>/`, `kubernetes/infrastructure/configs/<cluster>/` and `kubernetes/apps/<cluster>/`, each with a `kustomization.yaml`. When a VM has a data disk, run `autark8s-render-storage <cluster>` and list `topolvm` in the controllers overlay ([design/storage/topolvm.md](../../design/storage/topolvm.md)).
 
 ## Make one cluster differ
 
@@ -68,4 +68,4 @@ A change every cluster should have goes into `base/` instead.
 
 `settings/repo-vars.yaml` holds the Git URL Flux syncs from, `REPO_SYNC_URL`, and this repo's HTTPS URL, `REPO_URL`. A fork changes both there, once.
 
-`scripts/cluster-bootstrap` takes the FluxInstance, and the Flux Operator's version, from the base's build with the same variables, so the script holds neither. The Git host is GitHub.
+`autark8s-cluster-bootstrap` takes the FluxInstance, and the Flux Operator's version, from the base's build with the same variables, so the script holds neither. The Git host is GitHub.

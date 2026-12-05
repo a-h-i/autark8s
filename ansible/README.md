@@ -3,9 +3,9 @@
 Sets up the hosts that run the clusters' VMs. Every playbook runs through one script, from the repo root, against one host:
 
 ```
-scripts/ansible <playbook> <host>                              # a dry run: nothing changes
-scripts/ansible <playbook> <host> --apply                      # the real run
-scripts/ansible <playbook> <host> [--apply] -- <arguments>     # arguments for ansible-playbook
+autark8s-ansible <playbook> <host>                              # a dry run: nothing changes
+autark8s-ansible <playbook> <host> --apply                      # the real run
+autark8s-ansible <playbook> <host> [--apply] -- <arguments>     # arguments for ansible-playbook
 ```
 
 - Without `--apply` it is always a dry run.
@@ -18,8 +18,8 @@ scripts/ansible <playbook> <host> [--apply] -- <arguments>     # arguments for a
 Sets a host up to run VMs, or brings it back in line after a change: base packages, its DNS resolvers, SSH, its drives, libvirt and its pools, the bridges its clusters' VMs attach to, the firewall, diagnosis tools, the exporters for libvirt's and the drives' metrics, and Alloy, which sends the host's metrics and logs to the observability cluster.
 
 ```
-scripts/ansible host <host> --apply
-scripts/ansible host <host> -- --diff      # a dry run that shows what each file would become
+autark8s-ansible host <host> --apply
+autark8s-ansible host <host> -- --diff      # a dry run that shows what each file would become
 ```
 
 - A second run reports `changed=0`.
@@ -33,8 +33,8 @@ scripts/ansible host <host> -- --diff      # a dry run that shows what each file
 Only the part of `host` that makes a host's drives match what is declared for it.
 
 ```
-scripts/ansible storage <host>             # prints the plan and changes nothing
-scripts/ansible storage <host> --apply
+autark8s-ansible storage <host>             # prints the plan and changes nothing
+autark8s-ansible storage <host> --apply
 ```
 
 - The dry run prints `actions`, what it would erase, resize and create, and `refusals`, why it won't. Read it before a `host` run that touches drives.
@@ -45,8 +45,8 @@ scripts/ansible storage <host> --apply
 Installs a server from a Linux that runs from memory, such as a provider's rescue system: it jumps into AlmaLinux's installer with `kexec`, and the installer follows a kickstart written from the host file. **It erases every drive of the server:** the system drives for the new system, the others so no earlier install on them boots. The server is named twice, so a slip of the hand installs nothing.
 
 ```
-scripts/ansible install <host> -- -e install_host=<host>
-scripts/ansible install <host> --apply -- -e install_host=<host> -e erase_confirmed=<host>
+autark8s-ansible install <host> -- -e install_host=<host>
+autark8s-ansible install <host> --apply -- -e install_host=<host> -e erase_confirmed=<host>
 ```
 
 - The dry run prints the kickstart, the drives it would erase, what they hold, and the other drives, which are erased too.
@@ -59,8 +59,8 @@ scripts/ansible install <host> --apply -- -e install_host=<host> -e erase_confir
 Updates every package on a host. It is apart from `host`, so a configuration change never upgrades the kernel, qemu or libvirt under running VMs.
 
 ```
-scripts/ansible update <host>              # lists what would be updated
-scripts/ansible update <host> --apply
+autark8s-ansible update <host>              # lists what would be updated
+autark8s-ansible update <host> --apply
 ```
 
 - It doesn't reboot the host. A new kernel takes effect at the next reboot.
@@ -70,8 +70,8 @@ scripts/ansible update <host> --apply
 Reboots a host, unlocks its encrypted root, and waits until it answers again. A dry run does nothing.
 
 ```
-scripts/ansible reboot <host> --apply
+autark8s-ansible reboot <host> --apply
 ```
 
-- The unlock is `scripts/unlock <host>`: it answers the passphrase prompt of the initramfs's SSH server with the host's `luks_passphrase`, from `inventory/host_vars/<host>.sops.yaml`.
+- The unlock is `autark8s-unlock <host>`: it answers the passphrase prompt of the initramfs's SSH server with the host's `luks_passphrase`, from `inventory/host_vars/<host>.sops.yaml`.
 - One host at a time.

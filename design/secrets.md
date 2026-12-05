@@ -15,7 +15,7 @@ The keys and the encrypted files the repo ships with are examples that nobody ca
 | Every `*.sops.yaml` file is encrypted, and so is every value in it that SOPS should have encrypted     | The `sops-encrypted` check                                                                                                                        |
 | No encrypted file sits under a `base/` or under `kubernetes/clusters/`, where no cluster's key applies | The `sops-placement` check                                                                                                                        |
 | No secret is in any other file                                                                         | The `gitleaks` check, which skips `*.sops.yaml`                                                                                                   |
-| A decrypted value lives only in memory, under `$XDG_RUNTIME_DIR/autark8s/<cluster>/`, with mode 0700   | `runtime_dir` in `scripts/lib.sh`, which every script that decrypts to a file goes through. It refuses a folder that isn't on tmpfs or a RAM disk |
+| A decrypted value lives only in memory, under `$XDG_RUNTIME_DIR/autark8s/<cluster>/`, with mode 0700   | `runtime_dir` in `autark8s-tools/lib/lib.sh`, which every script that decrypts to a file goes through. It refuses a folder that isn't on tmpfs or a RAM disk |
 | A script never replaces a secret that exists                                                           | Each script that creates one                                                                                                                      |
 
 [Setting up a workstation](../docs/runbooks/set-up-a-workstation.md) says how a machine gets a folder in memory.
@@ -46,18 +46,18 @@ The keys and the encrypted files the repo ships with are examples that nobody ca
   | `talos/<cluster>/secrets.sops.yaml`       | Talos's secrets bundle: the cluster's CAs, tokens and the key that encrypts Secrets in etcd |
   | `tofu/clusters/<cluster>/state.sops.yaml` | The passphrase that encrypts the cluster's OpenTofu state and plans                         |
 
-- **In the cluster,** `scripts/cluster-bootstrap` applies two Secrets from `bootstrap.sops.yaml`: `flux-system`, the deploy key, and `sops-age`, the cluster's age key, which Flux decrypts the cluster's secrets with. Flux doesn't manage either; a rebuilt cluster gets them again from the bootstrap.
+- **In the cluster,** `autark8s-cluster-bootstrap` applies two Secrets from `bootstrap.sops.yaml`: `flux-system`, the deploy key, and `sops-age`, the cluster's age key, which Flux decrypts the cluster's secrets with. Flux doesn't manage either; a rebuilt cluster gets them again from the bootstrap.
 
 ## 4. Adding or changing a secret
 
-- **A new secret:** `scripts/secret-skeleton` creates the file at the path its reader expects, already encrypted, with the keys you name and empty values. Then fill them in with `sops edit <file>`. The value is never on disk in plain text.
-  - A Kubernetes Secret: `scripts/secret-skeleton --secret <namespace>/<name> kubernetes/apps/<cluster>/<app>/<file>.sops.yaml <key>...`. Its type is `Opaque` unless `--type` names another.
-  - A registry pull Secret, as an example of another type: `scripts/secret-skeleton --secret my-app/registry-pull --type kubernetes.io/dockerconfigjson kubernetes/apps/<cluster>/my-app/registry-pull.sops.yaml .dockerconfigjson`.
-  - Any other file: `scripts/secret-skeleton <path> <key>...`, with the keys at the top level.
+- **A new secret:** `autark8s-secret-skeleton` creates the file at the path its reader expects, already encrypted, with the keys you name and empty values. Then fill them in with `sops edit <file>`. The value is never on disk in plain text.
+  - A Kubernetes Secret: `autark8s-secret-skeleton --secret <namespace>/<name> kubernetes/apps/<cluster>/<app>/<file>.sops.yaml <key>...`. Its type is `Opaque` unless `--type` names another.
+  - A registry pull Secret, as an example of another type: `autark8s-secret-skeleton --secret my-app/registry-pull --type kubernetes.io/dockerconfigjson kubernetes/apps/<cluster>/my-app/registry-pull.sops.yaml .dockerconfigjson`.
+  - Any other file: `autark8s-secret-skeleton <path> <key>...`, with the keys at the top level.
   - Until every key has a value, the `sops-encrypted` check fails on the file, so an unfilled secret can't be pushed.
 - **An existing secret:** `sops edit <file>`, which decrypts it into an editor and encrypts it again on save. Never open the file in an editor and add a key yourself: the new value would be plain text.
 - **A value changed by a script:** `sops set`, never `yq -i`, which would write it in plain text.
-- **A script that needs one value** takes that one key, with `sops -d --extract '["<key>"]' <file>`, into the folder `runtime_dir` gives it, as `scripts/cluster-bootstrap` does, or straight into a pipe, as `scripts/kubernetes-ca` does.
+- **A script that needs one value** takes that one key, with `sops -d --extract '["<key>"]' <file>`, into the folder `runtime_dir` gives it, as `autark8s-cluster-bootstrap` does, or straight into a pipe, as `autark8s-kubernetes-ca` does.
 - **An Ansible task that takes a secret** sets `no_log: true` and passes the value in a module's arguments or on `stdin`. Never on a command line, in `copy` with `content` (which writes a temporary file on the workstation), or in a `debug`. The install role's `apply.yml` is the example.
 - **`ansible-inventory --list` prints secrets.** The inventory decrypts `ansible/inventory/host_vars/*.sops.yaml` into each host's variables. To read one variable that isn't secret: `ansible <host> -m ansible.builtin.debug -a var=<name>`.
 - **A value that isn't secret** can stay readable in an encrypted file: SOPS doesn't encrypt a key that ends in `_unencrypted`. The file's integrity check still covers it, so it too is changed with `sops edit`.
@@ -66,7 +66,7 @@ The keys and the encrypted files the repo ships with are examples that nobody ca
 
 State and plans are encrypted before they leave the machine. The state holds the decrypted Talos secrets bundle, so the bucket must hold only ciphertext.
 
-- `scripts/tofu <cluster> <tofu args>` runs OpenTofu with encryption enforced for state and plans, keyed by the passphrase in `state.sops.yaml`. OpenTofu then refuses to write either one unencrypted.
+- `autark8s-tofu <cluster> <tofu args>` runs OpenTofu with encryption enforced for state and plans, keyed by the passphrase in `state.sops.yaml`. OpenTofu then refuses to write either one unencrypted.
 - Without the wrapper, `tofu` can't read the state.
 
 ## 6. What can't be recovered

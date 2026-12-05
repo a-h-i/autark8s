@@ -8,5 +8,5 @@
 What is known:
 
 - The install itself: [install-a-host.md](../procedures/install-a-host.md). It erases every drive of the host; the setup then makes them match the host file.
-- Changed hardware goes into the host file first: `scripts/robot host probe <host> --write --force`.
+- Changed hardware goes into the host file first: `autark8s-robot host probe <host> --write --force`.
 - Not covered: what happens to the VMs on the host before and after, and how their clusters get them back.

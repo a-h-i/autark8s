@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=../schemas/vswitch.schema.json
+# yaml-language-server: $schema=../../autark8s-tools/share/schemas/vswitch.schema.json
 # An example vSwitch: every node of each listed cluster is on it, with the
 # public addresses the cluster may hand out. See topology/README.md.
 name: ingress

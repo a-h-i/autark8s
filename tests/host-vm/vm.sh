@@ -11,7 +11,7 @@
 #   vm_prepare <qcow2...>      the VM's drives: those system drives and two blank data drives
 #   vm_launch [qemu args...]   starts QEMU in the background on VM_PORT
 #   vm_boot_image <image dir>  a copy-on-write copy of a built image, launched
-#   vm_unlock <tree>           opens the encrypted root over SSH with that tree's scripts/unlock
+#   vm_unlock <tree>           opens the encrypted root over SSH with that tree's autark8s-unlock
 #   vm_wait_ssh <seconds>      waits for the installed system's SSH server
 #   vm_reboot <tree>           reboots the installed system, opens its root again, and waits until its boot has ended well
 #   vm_ssh <command...>        runs a command on the VM as root
@@ -158,8 +158,8 @@ vm_unlock() {
     ((SECONDS < deadline)) || vm_fail "the VM's initramfs did not answer SSH on port $VM_PORT within 180 seconds"
     sleep 2
   done
-  SOPS_AGE_KEY_FILE=$HOST_VM_STATE/age.key mise -C "$HOST_VM_TOOLS" exec -- "$tree/scripts/unlock" "$HOST_VM_NAME" -- "${options[@]}" >&2 \
-    || vm_fail "scripts/unlock did not open the VM's root"
+  SOPS_AGE_KEY_FILE=$HOST_VM_STATE/age.key tree_exec "$tree" unlock "$HOST_VM_NAME" -- "${options[@]}" >&2 \
+    || vm_fail "autark8s-unlock did not open the VM's root"
 }
 
 vm_repo_files() {

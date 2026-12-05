@@ -51,7 +51,7 @@ Three things, all in the cluster's own folders. `example-forgejo` has each one.
 
 ## 5. What it costs
 
-- **The reply leaves a different node than the request entered.** Anything that expects both directions on one path, such as a stateful firewall in front of the cluster, must allow that. `scripts/prove-public-reply` captures both nodes to show it.
+- **The reply leaves a different node than the request entered.** Anything that expects both directions on one path, such as a stateful firewall in front of the cluster, must allow that. `autark8s-prove-public-reply` captures both nodes to show it.
 - **The request is still forwarded** whenever its proxy isn't on the announcing node, as in the default mode. Only `Local` forwards nothing.
 - **Known limits in Cilium 1.20,** each an open issue upstream:
   - Geneve dispatch in native routing doesn't skip connection tracking, so it saves no work on the proxy's node.

@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=../schemas/cluster.schema.json
+# yaml-language-server: $schema=../../autark8s-tools/share/schemas/cluster.schema.json
 # The example-forgejo cluster: one app, Forgejo, with its database. Its workers
 # sit on two hosts, so it is on a vSwitch and the Gateway's proxies run on both.
 # The hosts' drives differ, an SSD and an NVMe, so each worker's data disk is named

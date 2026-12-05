@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=../schemas/host.schema.json
+# yaml-language-server: $schema=../../autark8s-tools/share/schemas/host.schema.json
 # An example host: 16 cores and 32 threads, where CPU n and n+16 are one core,
 # 128 GB of memory and two NVMe drives. See topology/README.md.
 name: host-1

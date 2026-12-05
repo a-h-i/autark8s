@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths: &paths
       - scripts/**
+      - autark8s-tools/**
       - tests/**
       - ansible/inventory/**
       - images/bsd-userland/**

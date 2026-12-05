@@ -19,7 +19,7 @@
 # Nothing here touches a cluster or a real secret.
 set -euo pipefail
 root=$(cd "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
-source "$root/scripts/lib.sh"
+source "$root/autark8s-tools/lib/lib.sh"
 
 work=$(mktemp -d)
 cid=""

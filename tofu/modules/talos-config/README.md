@@ -13,7 +13,7 @@ Renders each VM's Talos machine config from the topology and the cluster's Talos
     - `username_claim` (default `preferred_username`) and `groups_claim` (default `roles`): the claims the user name and the groups come from;
     - `prefix` (default `oidc:`): put before every user name and group;
     - `required_claims` (default none): claims a token must carry, each with an exact value, text or `true` or `false`.
-    - The file's shape is checked against `talos/schemas/oidc.schema.json`, as the `oidc-schema` check. The module itself refuses only what would break the expressions it builds: a claim name that isn't letters, digits and underscores, and a prefix or value with a single quote, backslash or control character.
+    - The file's shape is checked against `autark8s-tools/share/schemas/oidc.schema.json`, as the `oidc-schema` check. The module itself refuses only what would break the expressions it builds: a claim name that isn't letters, digits and underscores, and a prefix or value with a single quote, backslash or control character.
 - **Outputs,** both sensitive:
   - `machine_configs`: each VM's config, a multi-document YAML, keyed by VM name;
   - `machine_secrets`: the secrets in the talos provider's `machine_secrets` shape.
@@ -68,7 +68,7 @@ Renders each VM's Talos machine config from the topology and the cluster's Talos
   - `no_issuer`, `custom_claims` and `required_claims` check the authentication config without an issuer, with other claim names and prefix, and with required claims; `required_claims_boolean` checks that a true or false value is compared unquoted; six runs check that the `oidc` variable refuses a claim name or a value that would break an expression.
   - `public_routes` checks the policy routing for a cluster with public subnets.
   - `two_controlplanes` checks that every node maps the API name to each control plane.
-  - All run in `scripts/check`, as the `tofu-test` check.
+  - All run in `autark8s-check`, as the `tofu-test` check.
 - **`tests/talos/validate.sh`,** as the `talos-validate` check:
   - renders every cluster's real configs (`topology/clusters/*.yaml`) through `tofu/tests/render`, from a throwaway bundle per cluster;
   - runs `talosctl validate --mode metal --strict` on each;

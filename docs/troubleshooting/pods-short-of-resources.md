@@ -1,6 +1,6 @@
 # Pods short of resources
 
-A pod waits because no node has room for its requests (`PodNotScheduled`), a kubelet evicts pods to free memory, disk or process IDs (`PodsEvicted`), or a container is killed for using too much memory (`ContainerOOMKilled`). Run `eval "$(scripts/kubeconfig <cluster>)"` first.
+A pod waits because no node has room for its requests (`PodNotScheduled`), a kubelet evicts pods to free memory, disk or process IDs (`PodsEvicted`), or a container is killed for using too much memory (`ContainerOOMKilled`). Run `eval "$(autark8s-kubeconfig <cluster>)"` first.
 
 ## Healthy
 

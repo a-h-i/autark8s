@@ -19,7 +19,7 @@ With `issuer_url` empty, as shipped, the API servers trust no OIDC tokens. Fill 
 | `prefix`          | Put before every user name and group, so RBAC names them as `oidc:<name>`. Default `oidc:`.             |
 | `required_claims` | Claims a token must carry, each with an exact value: text, or `true` or `false`. Default none.          |
 
-The `oidc-schema` check in `scripts/check` holds the file to `schemas/oidc.schema.json`: no unknown key, so a typo fails; claim names of letters, digits and underscores; no single quote or backslash in a value.
+The `oidc-schema` check in `autark8s-check` holds the file to `schemas/oidc.schema.json`: no unknown key, so a typo fails; claim names of letters, digits and underscores; no single quote or backslash in a value.
 
 [design/sign-in-and-roles.md](../design/sign-in-and-roles.md) says how sign-in is designed, and has examples of the file for two kinds of provider.
 
@@ -53,14 +53,14 @@ Labels and taints that a whole node pool shares belong in `topology/clusters/<cl
 
 | File                  | What                                                                                                                                                                         |
 | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `bootstrap.sops.yaml` | The cluster's age key, encrypted to the admins. `scripts/cluster-key-init <cluster>` writes it and prints the recipient for `x-cluster-keys` in `.sops.yaml`.                |
-| `secrets.sops.yaml`   | The Talos secrets bundle, encrypted to the admins. `scripts/talos-secrets-init <cluster>` writes it, for the Talos version in `topology/clusters/<cluster>.yaml`.            |
-| `kubernetes-ca.crt`   | The Kubernetes CA's certificate, public. `scripts/talos-secrets-init` writes it, and `scripts/kubernetes-ca <cluster>` writes it again from the bundle, after a CA rotation. |
+| `bootstrap.sops.yaml` | The cluster's age key, encrypted to the admins. `autark8s-cluster-key-init <cluster>` writes it and prints the recipient for `x-cluster-keys` in `.sops.yaml`.                |
+| `secrets.sops.yaml`   | The Talos secrets bundle, encrypted to the admins. `autark8s-talos-secrets-init <cluster>` writes it, for the Talos version in `topology/clusters/<cluster>.yaml`.            |
+| `kubernetes-ca.crt`   | The Kubernetes CA's certificate, public. `autark8s-talos-secrets-init` writes it, and `autark8s-kubernetes-ca <cluster>` writes it again from the bundle, after a CA rotation. |
 
 Both scripts refuse to replace a file that exists. [design/secrets.md](../design/secrets.md) says who can decrypt them.
 
 ## Reaching a cluster
 
-- **Talos:** `scripts/talosconfig <cluster>` mints a client certificate from the cluster's OS CA, valid 12 hours unless `--hours` says otherwise, and prints the path of a talosconfig on tmpfs.
-- **Kubernetes, as an admin:** `eval "$(scripts/kubeconfig <cluster>)"` fetches an admin kubeconfig with a fresh talosconfig. Its certificate lasts 12 hours. It needs your age key.
-- **Kubernetes, signed in through your provider:** `eval "$(scripts/kubeconfig <cluster> --oidc)"` writes a kubeconfig that signs in with [kubelogin](https://github.com/int128/kubelogin) through the provider in `oidc.yaml`. It holds no secret, only the API's address, the cluster's public CA certificate and the issuer and client ID, so it needs no age key.
+- **Talos:** `autark8s-talosconfig <cluster>` mints a client certificate from the cluster's OS CA, valid 12 hours unless `--hours` says otherwise, and prints the path of a talosconfig on tmpfs.
+- **Kubernetes, as an admin:** `eval "$(autark8s-kubeconfig <cluster>)"` fetches an admin kubeconfig with a fresh talosconfig. Its certificate lasts 12 hours. It needs your age key.
+- **Kubernetes, signed in through your provider:** `eval "$(autark8s-kubeconfig <cluster> --oidc)"` writes a kubeconfig that signs in with [kubelogin](https://github.com/int128/kubelogin) through the provider in `oidc.yaml`. It holds no secret, only the API's address, the cluster's public CA certificate and the issuer and client ID, so it needs no age key.

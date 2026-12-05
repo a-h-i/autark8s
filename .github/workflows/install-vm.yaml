@@ -12,12 +12,12 @@ on:
       - ansible/inventory/**
       - ansible/ansible.cfg
       - ansible/requirements.yml
-      - scripts/ansible
-      - scripts/lib.sh
-      - scripts/unlock
-      - scripts/unlock.py
-      - scripts/prove-mirror
-      - topology/schemas/**
+      - autark8s-tools/bin/autark8s-ansible
+      - autark8s-tools/lib/lib.sh
+      - autark8s-tools/bin/autark8s-unlock
+      - autark8s-tools/lib/unlock.py
+      - autark8s-tools/bin/autark8s-prove-mirror
+      - autark8s-tools/share/schemas/**
       - tests/host-vm/**
       - "!tests/host-vm/run"
       - "!tests/host-vm/verify"
@@ -33,12 +33,12 @@ on:
       - ansible/inventory/**
       - ansible/ansible.cfg
       - ansible/requirements.yml
-      - scripts/ansible
-      - scripts/lib.sh
-      - scripts/unlock
-      - scripts/unlock.py
-      - scripts/prove-mirror
-      - topology/schemas/**
+      - autark8s-tools/bin/autark8s-ansible
+      - autark8s-tools/lib/lib.sh
+      - autark8s-tools/bin/autark8s-unlock
+      - autark8s-tools/lib/unlock.py
+      - autark8s-tools/bin/autark8s-prove-mirror
+      - autark8s-tools/share/schemas/**
       - tests/host-vm/**
       - "!tests/host-vm/run"
       - "!tests/host-vm/verify"

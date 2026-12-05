@@ -11,8 +11,9 @@ setup() {
   unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
   co=$BATS_TEST_TMPDIR/checkout
   seen=$BATS_TEST_TMPDIR/seen
-  mkdir -p "$co/scripts" "$BATS_TEST_TMPDIR/bin"
-  cp "$repo/scripts/pre-push" "$repo/scripts/lib.sh" "$co/scripts/"
+  mkdir -p "$co/scripts" "$co/autark8s-tools/lib" "$BATS_TEST_TMPDIR/bin"
+  cp "$repo/scripts/pre-push" "$co/scripts/"
+  cp "$repo/autark8s-tools/lib/lib.sh" "$co/autark8s-tools/lib/"
   git -C "$co" init -q -b main
   git -C "$co" config user.name test
   git -C "$co" config user.email test@example.com
@@ -23,6 +24,7 @@ setup() {
   # The stub is called as: mise -C <tree> run pre-push
   cat >"$BATS_TEST_TMPDIR/bin/mise" <<STUB
 #!/bin/sh
+echo "project \$AUTARK8S_PROJECT" >> "$seen"
 (cd "\$2" && find . -type f | sort) >> "$seen"
 cat "\$2/a.txt" >> "$seen"
 exit \${STUB_STATUS:-0}
@@ -31,7 +33,7 @@ STUB
   PATH=$BATS_TEST_TMPDIR/bin:$PATH
 }
 
-push() { printf 'refs/heads/main %s refs/heads/main %s\n' "$1" "$2" | "$co/scripts/pre-push"; }
+push() { printf 'refs/heads/main %s refs/heads/main %s\n' "$1" "$2" | (cd "$co" && "$co/scripts/pre-push"); }
 zero=0000000000000000000000000000000000000000
 
 @test "checks the pushed commit's files, not an uncommitted change or an untracked file" {
@@ -44,6 +46,13 @@ zero=0000000000000000000000000000000000000000
   if grep -q untracked "$seen"; then
     echo "checked the untracked file"; return 1
   fi
+}
+
+@test "the hook checks a commit outside \$HOME, as its own project" {
+  mkdir -p "$BATS_TEST_TMPDIR/home"
+  HOME=$BATS_TEST_TMPDIR/home run push "$head" "$zero"
+  [ "$status" -eq 0 ]
+  grep -qE "^project .*/$head\$" "$seen"
 }
 
 @test "fails when the checks fail on the pushed commit" {
@@ -60,10 +69,10 @@ zero=0000000000000000000000000000000000000000
 @test "--install writes the hook, keeps it on a second run, and moves a different hook aside" {
   hook=$co/.git/hooks/pre-push
   echo other >"$hook"
-  "$co/scripts/pre-push" --install
+  cd "$co" && "$co/scripts/pre-push" --install
   [ "$(cat "$hook.old")" = other ]
   [ -x "$hook" ]
   grep -q 'scripts/pre-push' "$hook"
-  "$co/scripts/pre-push" --install
+  cd "$co" && "$co/scripts/pre-push" --install
   [ "$(cat "$hook.old")" = other ]
 }

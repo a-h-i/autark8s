@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=../schemas/cluster.schema.json
+# yaml-language-server: $schema=../../autark8s-tools/share/schemas/cluster.schema.json
 # The CI cluster: GitHub Actions runners, a pull-through registry cache and
 # BuildKit. It runs on one host, so it needs no vSwitch.
 # See topology/README.md for every field.

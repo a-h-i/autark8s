@@ -138,18 +138,19 @@ components() {
   [ "$(base_build "$clusters/ci" | yq -N 'select(.kind == "Kustomization") | .metadata.name + " " + (.spec.dependsOn[0].name // "-") + " wait=" + (.spec.wait | tostring) + " " + .spec.decryption.secretRef.name + " " + .spec.postBuild.substituteFrom[0].name' | sort)" = "$(printf '%s\n' 'apps infra-configs wait=false sops-age cluster-vars' 'infra-configs infra-controllers wait=true sops-age cluster-vars' 'infra-controllers - wait=true sops-age cluster-vars')" ]
 }
 
-# new_cluster <name>: the base, the settings and a cluster folder named <name>, as `scripts/render-cluster-vars`
+# new_cluster <name>: the base, the settings and a cluster folder named <name>, as `autark8s-render-cluster-vars`
 # and a copy of another cluster's kustomization.yaml and <cluster>.autark8s.yaml make it, in a fixture.
 new_cluster() {
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx/kubernetes/clusters/$1"
-  cp -r "$repo/scripts" "$repo/topology" "$fx/"
+  cp -r "$repo/topology" "$fx/"
+  mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
   cp -r "$clusters/base" "$clusters/settings" "$fx/kubernetes/clusters/"
   yq ".name = \"$1\"" "$repo/topology/clusters/ci.yaml" >"$fx/topology/clusters/$1.yaml"
   cp "$clusters/ci/kustomization.yaml" "$fx/kubernetes/clusters/$1/"
   cp "$clusters/ci/ci.autark8s.yaml" "$fx/kubernetes/clusters/$1/$1.autark8s.yaml"
   yq -i "(.resources[] | select(. == \"ci.autark8s.yaml\")) = \"$1.autark8s.yaml\"" "$fx/kubernetes/clusters/$1/kustomization.yaml"
-  (cd "$fx" && scripts/render-cluster-vars "$1" >/dev/null)
+  (cd "$fx" && "$repo/autark8s-tools/bin/autark8s-render-cluster-vars" "$1" >/dev/null)
 }
 
 @test "a new cluster folder gets its own name in the four paths" {
@@ -163,7 +164,7 @@ new_cluster() {
   mv "$fx/kubernetes/clusters/edge-2/edge-1.autark8s.yaml" "$fx/kubernetes/clusters/edge-2/edge-2.autark8s.yaml"
   yq -i '(.resources[] | select(. == "edge-1.autark8s.yaml")) = "edge-2.autark8s.yaml"' "$fx/kubernetes/clusters/edge-2/kustomization.yaml"
   yq '.name = "edge-2"' "$fx/topology/clusters/edge-1.yaml" >"$fx/topology/clusters/edge-2.yaml"
-  (cd "$fx" && scripts/render-cluster-vars edge-2 >/dev/null)
+  (cd "$fx" && "$repo/autark8s-tools/bin/autark8s-render-cluster-vars" edge-2 >/dev/null)
   yq -i '.spec.components = ["flux-system/image-automation"]' "$fx/kubernetes/clusters/edge-2/edge-2.autark8s.yaml"
   [ "$(components "$fx/kubernetes/clusters/edge-1")" = source-controller,kustomize-controller,helm-controller,notification-controller ]
   [ "$(components "$fx/kubernetes/clusters/edge-2")" = source-controller,kustomize-controller,helm-controller,notification-controller,image-reflector-controller,image-automation-controller ]

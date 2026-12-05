@@ -30,7 +30,7 @@ variable "installer_image" {
 }
 
 variable "client_configuration" {
-  description = "A short-lived Talos client certificate (scripts/talosconfig --print-client-json). Never stored."
+  description = "A short-lived Talos client certificate (autark8s-talosconfig --print-client-json). Never stored."
   type = object({
     ca_certificate     = string
     client_certificate = string

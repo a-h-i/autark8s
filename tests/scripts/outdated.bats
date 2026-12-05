@@ -12,7 +12,7 @@ setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx" "$BATS_TEST_TMPDIR/bin"
-  cp -r "$repo/scripts" "$fx/"
+  mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
   echo '{"extends": ["config:recommended"], "packageRules": [{"matchPackageNames": ["own/**"], "enabled": false}]}' >"$fx/renovate.json"
   git -C "$fx" init -q
   git -C "$fx" remote add origin git@github.com:org/repo.git
@@ -49,7 +49,7 @@ SH
 }
 
 @test "outdated lists each pin with a newer version, once, with every file that pins it" {
-  PATH=$BATS_TEST_TMPDIR/bin:$PATH run "$fx/scripts/outdated"
+  PATH=$BATS_TEST_TMPDIR/bin:$PATH run "$repo/scripts/outdated"
   [ "$status" -eq 0 ]
   [ "${#lines[@]}" -eq 2 ]
   [[ ${lines[0]} =~ ^chart-a\ +1\.0\.0\ +minor\ 1\.1\.0,\ major\ 2\.0\.0\ +kubernetes/a/ocirepository\.yaml$ ]]
@@ -57,27 +57,27 @@ SH
 }
 
 @test "outdated leaves out pins Renovate skips and pins that are current" {
-  PATH=$BATS_TEST_TMPDIR/bin:$PATH run "$fx/scripts/outdated"
+  PATH=$BATS_TEST_TMPDIR/bin:$PATH run "$repo/scripts/outdated"
   [ "$status" -eq 0 ]
   [[ $output != *own/image* ]]
   [[ $output != *chart-current* ]]
 }
 
 @test "outdated fails with Renovate's log when Renovate fails" {
-  NPX_FAIL=1 PATH=$BATS_TEST_TMPDIR/bin:$PATH run "$fx/scripts/outdated"
+  NPX_FAIL=1 PATH=$BATS_TEST_TMPDIR/bin:$PATH run "$repo/scripts/outdated"
   [ "$status" -eq 1 ]
   [[ $output == *"renovate broke"* ]]
   [[ $output == *"renovate failed"* ]]
 }
 
 @test "outdated takes no arguments" {
-  run "$fx/scripts/outdated" extra
+  run "$repo/scripts/outdated" extra
   [ "$status" -eq 1 ]
   [[ $output == *"usage: scripts/outdated"* ]]
 }
 
 @test "outdated --open-prs runs Renovate on the GitHub repo with the token, for the named pins only" {
-  PATH=$BATS_TEST_TMPDIR/bin:$PATH run "$fx/scripts/outdated" --open-prs cilium loki
+  PATH=$BATS_TEST_TMPDIR/bin:$PATH run "$repo/scripts/outdated" --open-prs cilium loki
   [ "$status" -eq 0 ]
   grep -qx -- --platform=github "$BATS_TEST_TMPDIR/args"
   grep -qx org/repo "$BATS_TEST_TMPDIR/args"
@@ -89,13 +89,13 @@ SH
 }
 
 @test "outdated --open-prs with no names opens PRs for every pin" {
-  PATH=$BATS_TEST_TMPDIR/bin:$PATH run "$fx/scripts/outdated" --open-prs
+  PATH=$BATS_TEST_TMPDIR/bin:$PATH run "$repo/scripts/outdated" --open-prs
   [ "$status" -eq 0 ]
   [ "$(jq '.force.packageRules' "$BATS_TEST_TMPDIR/config.json")" = null ]
 }
 
 @test "outdated --scheduled runs Renovate on the GitHub repo with renovate.json as it stands" {
-  PATH=$BATS_TEST_TMPDIR/bin:$PATH run "$fx/scripts/outdated" --scheduled
+  PATH=$BATS_TEST_TMPDIR/bin:$PATH run "$repo/scripts/outdated" --scheduled
   [ "$status" -eq 0 ]
   grep -qx -- --platform=github "$BATS_TEST_TMPDIR/args"
   grep -qx org/repo "$BATS_TEST_TMPDIR/args"
@@ -106,7 +106,7 @@ SH
 }
 
 @test "outdated --scheduled takes no names" {
-  PATH=$BATS_TEST_TMPDIR/bin:$PATH run "$fx/scripts/outdated" --scheduled cilium
+  PATH=$BATS_TEST_TMPDIR/bin:$PATH run "$repo/scripts/outdated" --scheduled cilium
   [ "$status" -eq 1 ]
   [[ $output == *"usage: scripts/outdated"* ]]
   [ ! -e "$BATS_TEST_TMPDIR/args" ]
@@ -115,14 +115,14 @@ SH
 @test "outdated --open-prs refuses to run without a GitHub token" {
   printf '#!/usr/bin/env bash\nexit 1\n' >"$BATS_TEST_TMPDIR/bin/gh"
   chmod +x "$BATS_TEST_TMPDIR/bin/gh"
-  GITHUB_COM_TOKEN= PATH=$BATS_TEST_TMPDIR/bin:$PATH run "$fx/scripts/outdated" --open-prs cilium
+  GITHUB_COM_TOKEN= PATH=$BATS_TEST_TMPDIR/bin:$PATH run "$repo/scripts/outdated" --open-prs cilium
   [ "$status" -eq 1 ]
   [[ $output == *"needs a GitHub token"* ]]
   [ ! -e "$BATS_TEST_TMPDIR/args" ]
 }
 
 @test "outdated takes names only with --open-prs" {
-  run "$fx/scripts/outdated" cilium
+  run "$repo/scripts/outdated" cilium
   [ "$status" -eq 1 ]
   [[ $output == *"usage: scripts/outdated"* ]]
 }

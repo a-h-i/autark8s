@@ -1,0 +1,19 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 2
+# shfmt reads the indent above and these two for every shell file.
+switch_case_indent = true
+binary_next_line = true
+
+# A .sh file with no shebang is still bash.
+[*.sh]
+shell_variant = bash
+
+[*.py]
+indent_size = 4

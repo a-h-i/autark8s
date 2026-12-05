@@ -1,5 +1,5 @@
 ---
-# Reboots a host, unlocks its encrypted root with scripts/unlock, and waits until it answers again.
+# Reboots a host, unlocks its encrypted root with autark8s-unlock, and waits until it answers again.
 # A dry run (--check) does nothing.
 - name: Reboot a host and unlock it
   hosts: hosts
@@ -32,7 +32,7 @@
           delegate_to: localhost
 
         - name: Unlock the encrypted root
-          ansible.builtin.command: "{{ playbook_dir }}/../../scripts/unlock {{ inventory_hostname }}"
+          ansible.builtin.command: "autark8s-unlock {{ inventory_hostname }}"
           delegate_to: localhost
           changed_when: true
 

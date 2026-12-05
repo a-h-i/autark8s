@@ -8,9 +8,9 @@ The storage classes a cluster offers its pods. This page describes the ones back
 
 | Rule                                                                                                                           | Enforced by                                                                                                                   |
 | ------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| A cluster's classes match its topology                                                                                         | The `storage-classes` check, which fails while the files `scripts/render-storage <cluster>` writes are missing or out of date |
-| In a cluster, a data disk's name means one type of storage, or types that differ only in RAID, and a class comes from one name | `scripts/render-storage`, which refuses and names the disks                                                                   |
-| A volume group sits on drives of one type                                                                                      | `scripts/render-storage`                                                                                                      |
+| A cluster's classes match its topology                                                                                         | The `storage-classes` check, which fails while the files `autark8s-render-storage <cluster>` writes are missing or out of date |
+| In a cluster, a data disk's name means one type of storage, or types that differ only in RAID, and a class comes from one name | `autark8s-render-storage`, which refuses and names the disks                                                                   |
+| A volume group sits on drives of one type                                                                                      | `autark8s-render-storage`                                                                                                      |
 
 A reminder: Kubernetes doesn't let a StorageClass's parameters, reclaim policy or binding mode change once the class exists. Flux can't apply such a change to a running cluster: its sync fails until the class is deleted, and Flux then creates it anew. Volumes made from the old class are untouched. Settle a class before the cluster's first sync where you can.
 

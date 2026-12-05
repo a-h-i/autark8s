@@ -1,0 +1,238 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: autark8s-cluster-bootstrap <cluster> [--only cni|security|flux] [--force]
+#
+# One-off install of what must exist before Flux can run. Flux then adopts
+# all of it. Every phase can be re-run; a re-run changes nothing. Every phase
+# first waits up to 5 minutes for the API's /readyz.
+#
+#   cni       Cilium with the chart version and values from the Flux manifests,
+#             then wait until every node is Ready.
+#   security  The cluster's security policies, which give pods DNS and the API
+#             server under default deny: configs/<cluster>/security, or
+#             configs/base/security, with cluster-vars and the settings of
+#             kubernetes/clusters/settings/*-vars.yaml substituted as Flux does.
+#             Skipped once Flux's infra-configs exists, unless --force: the
+#             recovery for a cluster whose policies Flux can't apply.
+#   flux      The Flux Operator, its secrets and the FluxInstance, as built from
+#             kubernetes/clusters/base (with the Components the cluster's
+#             <cluster>.autark8s.yaml lists), with cluster-vars and the settings
+#             substituted as Flux does. From then on Flux applies the
+#             FluxInstance from git.
+set -euo pipefail
+_self=${BASH_SOURCE[0]}
+while [[ -L $_self ]]; do
+  _link=$(readlink -- "$_self")
+  [[ $_link == /* ]] && _self=$_link || _self=$(dirname -- "$_self")/$_link
+done
+# shellcheck source=../lib/lib.sh
+source "$(cd -P -- "$(dirname -- "$_self")/../lib" && pwd -P)/lib.sh"
+unset _self _link
+
+usage() { die "usage: autark8s-cluster-bootstrap <cluster> [--only cni|security|flux] [--force]"; }
+[[ $# -ge 1 && $1 != -* ]] || usage
+cluster=$1
+shift
+only=""
+force=false
+while (($#)); do
+  case $1 in
+    --only)
+      [[ $# -ge 2 && $2 =~ ^(cni|security|flux)$ ]] || usage
+      only=$2; shift 2
+      ;;
+    --force)
+      force=true; shift
+      ;;
+    *) usage ;;
+  esac
+done
+
+root=$(project_root) || exit 1
+ctrl=$root/kubernetes/infrastructure/controllers
+ctrl_rel=$(cluster_layer_dir "$cluster" controllers) || exit 1
+[[ -d $root/$ctrl_rel ]] || die "no controllers overlay for $cluster: $ctrl_rel"
+
+KUBECONFIG=$(runtime_dir "$cluster")/kubeconfig
+autark8s-kubeconfig "$cluster" >/dev/null
+export KUBECONFIG
+
+wait_for_api() {
+  local i server
+  server=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')
+  echo "api: waiting for $server"
+  for ((i = 0; i < 60; i++)); do
+    if kubectl get --raw=/readyz >/dev/null 2>&1; then
+      echo "api: done"
+      return 0
+    fi
+    sleep 5
+  done
+  die "the API at $server is not ready after 5 minutes"
+}
+
+# flux_manages <namespace> <name>: true once a Flux HelmRelease manages the
+# release. From then on the release is Flux's: a CLI `helm upgrade` would
+# conflict with helm-controller's server-side fields.
+flux_manages() {
+  kubectl -n "$1" get helmrelease "$2" >/dev/null 2>&1
+}
+
+phase_cni() {
+  # Once Cilium's HelmRelease exists, Flux owns Cilium.
+  if flux_manages kube-system cilium; then
+    echo "cni: Flux manages Cilium; leaving it alone"
+  else
+    local version
+    version=$(yq -e '.spec.chart.spec.version' "$ctrl/base/cilium/helmrelease.yaml")
+    echo "cni: Cilium $version"
+    helm upgrade --install cilium cilium --repo https://helm.cilium.io \
+      --namespace kube-system --version "$version" \
+      -f "$ctrl/base/cilium/values.yaml" -f "$root/$ctrl_rel/cilium/values.yaml" >/dev/null
+    # Only the agents: under default deny the chart's other pods aren't ready before the security phase.
+    echo "cni: waiting for the Cilium agents"
+    kubectl -n kube-system rollout status daemonset/cilium --timeout=10m >/dev/null
+    # The generation Flux must not roll when it adopts Cilium.
+    kubectl -n kube-system get ds cilium -o jsonpath='{.metadata.generation}' \
+      >"$(runtime_dir "$cluster")/cilium-generation"
+  fi
+
+  local expected i
+  expected=$(topo "$cluster" '[.node_pools[].nodes | keys | .[]] | length')
+  echo "cni: waiting for $expected nodes to register"
+  for ((i = 0; i < 60; i++)); do
+    (($(kubectl get nodes -o name 2>/dev/null | wc -l) >= expected)) && break
+    sleep 5
+  done
+  ((i < 60)) || die "fewer than $expected nodes registered after 5 minutes"
+
+  echo "cni: waiting for every node to be Ready"
+  kubectl wait --for=condition=Ready nodes --all --timeout=10m >/dev/null
+  echo "cni: done"
+}
+
+phase_security() {
+  if ! $force && kubectl -n flux-system get kustomization infra-configs >/dev/null 2>&1; then
+    echo "security: Flux's infra-configs applies the policies; leaving them alone"
+    return
+  fi
+  local vars_rel=$(cluster_dir "$cluster")/cluster-vars.yaml
+  local vars_file=$root/$vars_rel
+  local settings=("$root/$(settings_dir)"/*-vars.yaml)
+  local dir=$root/$(cluster_layer_dir "$cluster" configs)/security
+  [[ -d $dir ]] || dir=$root/kubernetes/infrastructure/configs/base/security
+  [[ -f $vars_file ]] || die "no $vars_rel"
+
+  echo "security: waiting for Cilium's policy CRDs"
+  local i
+  for ((i = 0; i < 60; i++)); do
+    kubectl wait --for=condition=Established --timeout=5s \
+      crd/ciliumnetworkpolicies.cilium.io crd/ciliumclusterwidenetworkpolicies.cilium.io \
+      >/dev/null 2>&1 && break
+    sleep 5
+  done
+  ((i < 60)) || die "Cilium's policy CRDs are not established after 10 minutes"
+
+  # Only the settings ConfigMaps, as Flux's postBuild sees them; strict, so a missing one fails here.
+  local vars rendered
+  mapfile -t vars < <(yq -N -e '.data | to_entries | .[] | .key + "=" + .value' "$vars_file" "${settings[@]}")
+  rendered=$(kustomize build "$dir" | env -i "${vars[@]}" "$(command -v flux)" envsubst --strict)
+
+  # Under Flux's own field manager, so Flux owns every field once it adopts them.
+  echo "security: ${dir#"$root/"}"
+  kubectl apply --server-side --field-manager=kustomize-controller -f - <<<"$rendered" >/dev/null
+  echo "security: done"
+}
+
+phase_flux() {
+  local cluster_rel
+  cluster_rel=$(cluster_dir "$cluster")
+  local clusterdir=$root/$cluster_rel
+  local bootstrap=talos/$cluster/bootstrap.sops.yaml
+  [[ -f $clusterdir/kustomization.yaml ]] || die "no $cluster_rel/kustomization.yaml"
+
+  # The private work folder, on tmpfs, removed on exit. `work` is global: the EXIT
+  # trap runs after this function has returned.
+  work=$(mktemp -d "$(runtime_dir "$cluster")/.bootstrap.XXXXXX")
+  trap 'rm -rf -- "$work"' EXIT
+
+  # What Flux applies from git: the cluster's autark8s Kustomization, which builds the base with
+  # the Components it lists and substitutes the cluster's variables and the settings.
+  local autark8s=$clusterdir/$cluster.autark8s.yaml
+  [[ -f $autark8s ]] || die "no $cluster_rel/$cluster.autark8s.yaml"
+  ln -s "$root/kubernetes/clusters/base" "$work/base"
+  {
+    printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - base\ncomponents:\n'
+    yq -N '(.spec.components // [])[] | "  - base/" + .' "$autark8s"
+  } >"$work/kustomization.yaml"
+  local vars built instance operator_version
+  mapfile -t vars < <(yq -N -e '.data | to_entries | .[] | .key + "=" + .value' \
+    "$clusterdir/cluster-vars.yaml" "$root/$(settings_dir)"/*-vars.yaml)
+  built=$(kustomize build "$work" | env -i "${vars[@]}" "$(command -v flux)" envsubst --strict) \
+    || die "kubernetes/clusters/base does not build and substitute for $cluster"
+  instance=$(yq -e 'select(.kind == "FluxInstance" and .metadata.name == "flux")' <<<"$built") \
+    || die "kubernetes/clusters/base builds no FluxInstance named flux"
+  operator_version=$(yq -e 'select(.kind == "ResourceSet" and .metadata.name == "flux-operator") | .spec.inputs[0].version' <<<"$built") \
+    || die "kubernetes/clusters/base builds no ResourceSet named flux-operator"
+
+  # Under default deny, the label is the operator's only way to the API server
+  # until the FluxInstance installs Flux's own network policies.
+  echo "flux: namespace flux-system"
+  yq -n '.apiVersion = "v1" | .kind = "Namespace" | .metadata.name = "flux-system" |
+    .metadata.labels."autark8s.org/api-server-access" = "true"' \
+    | kubectl apply --server-side --field-manager=cluster-bootstrap -f - >/dev/null
+
+  if flux_manages flux-system flux-operator; then
+    echo "flux: the Flux Operator is managed by Flux; leaving it alone"
+  else
+    echo "flux: Flux Operator $operator_version"
+    helm upgrade --install flux-operator oci://ghcr.io/controlplaneio-fluxcd/charts/flux-operator \
+      --namespace flux-system --version "$operator_version" \
+      --wait --timeout 10m >/dev/null
+  fi
+
+  # The deploy key and the cluster's age key, decrypted only into the work folder.
+  (
+    umask 077
+    cd "$root"
+    sops -d --extract '["flux_deploy_key"]' "$bootstrap" >"$work/identity"
+    sops -d --extract '["cluster_age_key"]' "$bootstrap" >"$work/age.agekey"
+  )
+
+  # Server-side apply: unlike client-side apply, it doesn't copy the secret
+  # values into a last-applied-configuration annotation. The values go to
+  # kubectl on stdin, never on a command line.
+  echo "flux: secrets flux-system and sops-age"
+  IDENTITY=$work/identity KNOWN_HOSTS=$(tools_root)/share/known_hosts.github yq -n '
+    .apiVersion = "v1" | .kind = "Secret" | .type = "Opaque" |
+    .metadata.name = "flux-system" | .metadata.namespace = "flux-system" |
+    .stringData.identity = load_str(strenv(IDENTITY)) |
+    .stringData.known_hosts = load_str(strenv(KNOWN_HOSTS))' \
+    | kubectl apply --server-side --field-manager=cluster-bootstrap -f - >/dev/null
+  AGEKEY=$work/age.agekey yq -n '
+    .apiVersion = "v1" | .kind = "Secret" | .type = "Opaque" |
+    .metadata.name = "sops-age" | .metadata.namespace = "flux-system" |
+    .stringData."age.agekey" = load_str(strenv(AGEKEY))' \
+    | kubectl apply --server-side --field-manager=cluster-bootstrap -f - >/dev/null
+
+  # As built from the base, which includes it, so Flux applies it from git
+  # from now on, and would undo any change made here.
+  echo "flux: FluxInstance, syncing $(yq -e '.spec.sync.ref' <<<"$instance") from $(yq -e '.spec.sync.url' <<<"$instance")"
+  kubectl apply --server-side --field-manager=cluster-bootstrap -f - <<<"$instance" >/dev/null
+  echo "flux: done"
+}
+
+wait_for_api
+case $only in
+  cni) phase_cni ;;
+  security) phase_security ;;
+  flux) phase_flux ;;
+  "")
+    phase_cni
+    phase_security
+    phase_flux
+    ;;
+esac

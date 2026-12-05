@@ -28,7 +28,7 @@ YAML
 }
 
 check() {
-  run "$repo/scripts/check" --root "$fx" --only requirement-data
+  run "$repo/autark8s-tools/bin/autark8s-check" --root "$fx" --only requirement-data
 }
 
 @test "a data: customer cluster passes on a host whose volume groups are all encrypted" {

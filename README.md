@@ -84,7 +84,7 @@ Yes. The gain comes from owning the hardware, not from skipping virtualization.
 autark8s is a young project, with limited maintainers. As we grow this list will shrink.
 
 - **AlmaLinux hosts.** The Ansible roles that set a host up assume AlmaLinux 10.
-- **GitHub only.** Flux fetches the repository from GitHub over SSH with a read-only deploy key, and `scripts/known_hosts.github` holds GitHub's host keys. The CI runners are GitHub Actions runners. Another Git host needs its own host keys and URL, and another CI system its own runners.
+- **GitHub only.** Flux fetches the repository from GitHub over SSH with a read-only deploy key, and `autark8s-tools/share/known_hosts.github` holds GitHub's host keys. The CI runners are GitHub Actions runners. Another Git host needs its own host keys and URL, and another CI system its own runners.
 - **Route 53 for DNS.** The shared bases for external-dns and for the certificate issuer name Route 53. Another DNS provider means changing those two bases.
 - **Nodes are always VMs.** Running a node directly on a host isn't supported yet.
 - **The API server doesn't see the client's address.** A cluster's API is reached through a proxy on its control-plane hosts ([api-proxy.md](design/networking/api-proxy.md)), so the Kubernetes audit log names the host. The proxy's log, in Loki, has the client's address and the time.

@@ -42,17 +42,18 @@ COPY --from=mise /mise /usr/local/bin/mise
 # runs as the caller (images/bsd-userland/run); mise's cache and state, and
 # HOME, are under /tmp. /etc/passwd is writable so the suite can name the
 # caller's uid: ssh-keygen refuses a uid with no entry. `mise install --locked`
-# (scripts/doctor) rewrites the shims, so their folder is writable too. No node:
+# (autark8s-doctor) rewrites the shims, so their folder is writable too. No node:
 # its musl build needs GNU libstdc++, and only scripts/outdated runs it.
 ENV MISE_DATA_DIR=/opt/mise \
     MISE_CACHE_DIR=/tmp/mise/cache \
     MISE_STATE_DIR=/tmp/mise/state \
-    MISE_TRUSTED_CONFIG_PATHS=/opt/tools:/src \
+    MISE_TRUSTED_CONFIG_PATHS=/opt/tools:/tmp/home/src \
     MISE_YES=1 \
     MISE_DISABLE_TOOLS=node \
     HOME=/tmp/home
 WORKDIR /opt/tools
 COPY mise.toml mise.lock ./
+COPY autark8s-tools/mise.toml autark8s-tools/mise.toml
 COPY .mise/ .mise/
 # One layer, with no chmod -R after it: that would copy every file into a
 # second layer.
@@ -65,5 +66,5 @@ RUN umask 022 \
   && chmod 666 /etc/passwd
 
 COPY images/bsd-userland/suite.sh /usr/local/libexec/bsd-userland-suite
-WORKDIR /src
+WORKDIR /tmp/home/src
 ENTRYPOINT ["/usr/local/libexec/bsd-userland-suite"]

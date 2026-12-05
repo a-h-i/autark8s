@@ -4,10 +4,10 @@ A pod's connection to another pod, a Service, the API server or a host outside t
 
 ## Seeing the verdicts
 
-Hubble Relay runs in `kube-system`; reaching it is a port-forward, which needs cluster-admin: the admin kubeconfig of `scripts/kubeconfig`, or the group your OIDC settings map to it. The commands below use the `hubble` CLI, which the repo doesn't pin: install it from Cilium's releases. In one terminal:
+Hubble Relay runs in `kube-system`; reaching it is a port-forward, which needs cluster-admin: the admin kubeconfig of `autark8s-kubeconfig`, or the group your OIDC settings map to it. The commands below use the `hubble` CLI, which the repo doesn't pin: install it from Cilium's releases. In one terminal:
 
 ```
-eval "$(scripts/kubeconfig <cluster>)"
+eval "$(autark8s-kubeconfig <cluster>)"
 kubectl -n kube-system port-forward svc/hubble-relay 4245:80
 ```
 

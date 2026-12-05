@@ -8,7 +8,7 @@
 # Usage: images/bsd-userland/run [--tree DIR] [CHECK ARGS...]
 #
 # --tree checks another checkout, such as an older commit's worktree; the image
-# is still built from this one. CHECK ARGS go to scripts/check inside the image
+# is still built from this one. CHECK ARGS go to autark8s-check inside the image
 # (default: --skip talos-validate).
 # BSD_USERLAND_RUNTIME picks podman or docker; otherwise podman, else docker.
 set -euo pipefail
@@ -51,7 +51,7 @@ esac
 
 # A worktree's .git points into the main checkout's; mount that at the same
 # path, so git in the container lists the files as git outside it does.
-mounts=(-v "$tree:/src")
+mounts=(-v "$tree:/tmp/home/src")
 common=$(git -C "$tree" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=
 if [[ -n $common && $common != "$tree"/* ]]; then
   mounts+=(-v "$common:$common")

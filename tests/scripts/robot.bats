@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for scripts/robot. Robot, SSH and SOPS are stubs: curl answers
+# Tests for autark8s-robot. Robot, SSH and SOPS are stubs: curl answers
 # from fixtures and records its arguments and stdin, ssh prints a fixture
 # server's hardware, and sops prints fake credentials.
 
@@ -20,7 +20,8 @@ setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx/accounts" "$fx/ansible/files"
-  cp -r "$repo/scripts" "$repo/topology" "$fx/"
+  cp -r "$repo/topology" "$fx/"
+  mkdir -p "$fx" && cp "$repo/autark8s.yaml" "$fx/" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
   # The stub Robot has its own server numbers, so hosts are found by address unless a test sets a provider_id.
   sed_i '/^provider_id:/d' "$fx"/topology/hosts/*.yaml
   printf 'username: ENC\npassword: ENC\n' >"$fx/accounts/hetzner-robot.sops.yaml"
@@ -197,7 +198,7 @@ EOF
 }
 
 @test "host list sorts Robot's servers against topology: known, new, cancelled, gone" {
-  run "$fx/scripts/robot" host list
+  run "$repo/autark8s-tools/bin/autark8s-robot" host list
   [ "$status" -eq 0 ]
   [[ "$output" == *"known"*"198.51.100.10"*"host-1"* ]]
   [[ "$output" == *"new"*"203.0.113.11"*"AX102"* ]]
@@ -206,24 +207,24 @@ EOF
 }
 
 @test "host list shows each server's last payment date, or - when Robot gives none" {
-  run "$fx/scripts/robot" host list
+  run "$repo/autark8s-tools/bin/autark8s-robot" host list
   [[ "$output" =~ known[^$'\n']*FSN1-DC14\ +2026-12-17\ +-\ +host-1 ]]
   [[ "$output" =~ new[^$'\n']*FSN1-DC18\ +-\ +-\ +- ]]
 }
 
 @test "host list shows what answers SSH on each server: rescue, installed or unreachable" {
-  run "$fx/scripts/robot" host list
+  run "$repo/autark8s-tools/bin/autark8s-robot" host list
   [[ "$output" =~ known[^$'\n']*host-1\ +rescue ]]
   [[ "$output" =~ cancelled[^$'\n']*\ -$'\n' ]]
 
-  STUB_HOSTNAME=host-1 run "$fx/scripts/robot" host list
+  STUB_HOSTNAME=host-1 run "$repo/autark8s-tools/bin/autark8s-robot" host list
   [[ "$output" =~ known[^$'\n']*host-1\ +installed ]]
-  STUB_HOSTNAME=unreachable run "$fx/scripts/robot" host list
+  STUB_HOSTNAME=unreachable run "$repo/autark8s-tools/bin/autark8s-robot" host list
   [[ "$output" =~ known[^$'\n']*host-1\ +unreachable ]]
 }
 
 @test "the password reaches curl only on stdin, quoted for curl's config" {
-  run "$fx/scripts/robot" host list
+  run "$repo/autark8s-tools/bin/autark8s-robot" host list
   [ "$status" -eq 0 ]
   if grep -q 'p@ss' "$log/curl-args"; then
     echo "password on curl's command line"; return 1
@@ -235,13 +236,27 @@ EOF
 @test "a Robot error stops the script with Robot's code and message" {
   export STUB_CURL_CODE=401
   export STUB_CURL_BODY='{"error":{"status":401,"code":"UNAUTHORIZED","message":"Unauthorized"}}'
-  run "$fx/scripts/robot" host list
+  run "$repo/autark8s-tools/bin/autark8s-robot" host list
   [ "$status" -ne 0 ]
   [[ "$output" == *"401"*"UNAUTHORIZED"*"Unauthorized"* ]]
 }
 
+@test "robot writes a \$schema link only inside the project" {
+  cp -r "$repo/autark8s-tools" "$fx/"
+  run "$fx/autark8s-tools/bin/autark8s-robot" host probe 203.0.113.11 --name host-9 --write
+  [ "$status" -eq 0 ]
+  f=$fx/topology/hosts/host-9.yaml
+  link=$(sed -n 's/^# yaml-language-server: \$schema=//p' "$f")
+  [[ -n $link ]]
+  [ -f "$fx/topology/hosts/$link" ]
+  [ "$(cd "$fx/topology/hosts/$(dirname "$link")" && pwd -P)/$(basename "$link")" = "$(cd "$fx" && pwd -P)/autark8s-tools/share/schemas/host.schema.json" ]
+  run "$repo/autark8s-tools/bin/autark8s-robot" host probe 203.0.113.12 --name host-8 --write
+  [ "$status" -eq 0 ]
+  ! grep -q 'yaml-language-server' "$fx/topology/hosts/host-8.yaml"
+}
+
 @test "host probe prints the host file and writes nothing without --write" {
-  run "$fx/scripts/robot" host probe 203.0.113.11 --name host-9
+  run "$repo/autark8s-tools/bin/autark8s-robot" host probe 203.0.113.11 --name host-9
   [ "$status" -eq 0 ]
   [ "$(yq '.name' <<<"$output")" = host-9 ]
   [ "$(yq -o json -I0 '.hardware.uplink' <<<"$output")" = '{"mac":"00:00:5e:00:53:54"}' ]
@@ -249,7 +264,7 @@ EOF
 }
 
 @test "host probe --write writes a host file from the hardware and Robot's datacenter" {
-  run "$fx/scripts/robot" host probe 203.0.113.11 --name host-9 --write
+  run "$repo/autark8s-tools/bin/autark8s-robot" host probe 203.0.113.11 --name host-9 --write
   [ "$status" -eq 0 ]
   f=$fx/topology/hosts/host-9.yaml
   [ "$(yq '.name' "$f")" = host-9 ]
@@ -269,11 +284,11 @@ EOF
   grep -q 'root@203.0.113.11 ' "$log/ssh"
   # The file passes the schema check the script ran.
   [[ "$output" == *"topology-schema"* ]]
-  "$fx/scripts/check" --root "$fx" --only topology-schema
+  "$repo/autark8s-tools/bin/autark8s-check" --root "$fx" --only topology-schema
 }
 
 @test "host probe trusts the rescue system's host key for its own connection only" {
-  run "$fx/scripts/robot" host probe 203.0.113.11 --name host-9
+  run "$repo/autark8s-tools/bin/autark8s-robot" host probe 203.0.113.11 --name host-9
   [ "$status" -eq 0 ]
   first=$(head -1 "$log/ssh")
   [[ "$first" == *"-o StrictHostKeyChecking=accept-new"* ]]
@@ -285,7 +300,7 @@ EOF
 
 @test "host probe refuses a name whose host file has another address" {
   before=$(cat "$fx/topology/hosts/host-1.yaml")
-  run "$fx/scripts/robot" host probe 203.0.113.11 --name host-1 --write --force
+  run "$repo/autark8s-tools/bin/autark8s-robot" host probe 203.0.113.11 --name host-1 --write --force
   [ "$status" -ne 0 ]
   [[ "$output" == *"host-1.yaml exists, with another address"* ]]
   [ "$(cat "$fx/topology/hosts/host-1.yaml")" = "$before" ]
@@ -293,14 +308,14 @@ EOF
 }
 
 @test "host probe refuses an address another host file has" {
-  run "$fx/scripts/robot" host probe 198.51.100.10 --name host-5
+  run "$repo/autark8s-tools/bin/autark8s-robot" host probe 198.51.100.10 --name host-5
   [ "$status" -ne 0 ]
   [[ "$output" == *"198.51.100.10 is already host-1"* ]]
   [ ! -e "$fx/topology/hosts/host-5.yaml" ]
 }
 
 @test "host probe refuses an address Robot doesn't know" {
-  run "$fx/scripts/robot" host probe 203.0.113.99 --name host-5
+  run "$repo/autark8s-tools/bin/autark8s-robot" host probe 203.0.113.99 --name host-5
   [ "$status" -ne 0 ]
   [[ "$output" == *"203.0.113.99 isn't a server in Robot"* ]]
   [ ! -e "$fx/topology/hosts/host-5.yaml" ]
@@ -308,14 +323,14 @@ EOF
 }
 
 @test "host probe refuses a name the schema wouldn't accept" {
-  run "$fx/scripts/robot" host probe 203.0.113.11 --name Bad_Name
+  run "$repo/autark8s-tools/bin/autark8s-robot" host probe 203.0.113.11 --name Bad_Name
   [ "$status" -ne 0 ]
   [[ "$output" == *"Bad_Name"* ]]
   [ ! -e "$log/curl-args" ]
 }
 
 @test "host name without --apply shows the renames and changes nothing" {
-  run "$fx/scripts/robot" host name
+  run "$repo/autark8s-tools/bin/autark8s-robot" host name
   [ "$status" -eq 0 ]
   [[ "$output" == *"101"*"198.51.100.10"*"host-1"* ]]
   [[ "$output" == *"--apply"* ]]
@@ -326,14 +341,14 @@ EOF
 
 @test "host name --apply sets each known server's Robot name, and skips one already right" {
   yq -i -o json '.[0].server.server_name = "old-name"' "$STUB_SERVERS"
-  run "$fx/scripts/robot" host name --apply
+  run "$repo/autark8s-tools/bin/autark8s-robot" host name --apply
   [ "$status" -eq 0 ]
   grep -q -- '--data-urlencode server_name=host-1 .*/server/101$' "$log/curl-args"
   [ "$(grep -c -- '--data-urlencode' "$log/curl-args")" -eq 1 ]
 
   yq -i -o json '.[0].server.server_name = "host-1"' "$STUB_SERVERS"
   : >"$log/curl-args"
-  run "$fx/scripts/robot" host name --apply
+  run "$repo/autark8s-tools/bin/autark8s-robot" host name --apply
   [ "$status" -eq 0 ]
   if grep -q -- '--data-urlencode' "$log/curl-args"; then
     echo "renamed a server already named"; return 1
@@ -346,7 +361,7 @@ store_every_admin_key() {
 }
 
 @test "keys shows the admins' keys Robot lacks and the keys only Robot has, and changes nothing" {
-  run "$fx/scripts/robot" keys
+  run "$repo/autark8s-tools/bin/autark8s-robot" keys
   [ "$status" -eq 0 ]
   [[ "$output" == *"would add bob@example.com ($bob_fp)"* ]]
   if [[ "$output" == *"add alice"* ]]; then
@@ -360,7 +375,7 @@ store_every_admin_key() {
 }
 
 @test "keys --apply adds each admin key Robot lacks, with its name and data" {
-  run "$fx/scripts/robot" keys --apply
+  run "$repo/autark8s-tools/bin/autark8s-robot" keys --apply
   [ "$status" -eq 0 ]
   [[ "$output" == *"added bob@example.com"* ]]
   bob_key=$(cat "$BATS_TEST_TMPDIR/bob.pub")
@@ -370,14 +385,14 @@ store_every_admin_key() {
 
 @test "keys --apply adds every admin key when Robot's key store is empty" {
   : >"$STUB_KEYS"
-  run "$fx/scripts/robot" keys --apply
+  run "$repo/autark8s-tools/bin/autark8s-robot" keys --apply
   [ "$status" -eq 0 ]
   [ "$(grep -c -- '--data-urlencode name=' "$log/curl-args")" -eq 2 ]
 }
 
 @test "host rescue turns the rescue system on with every admin key, and doesn't reset or show the password" {
   store_every_admin_key
-  run "$fx/scripts/robot" host rescue 203.0.113.11
+  run "$repo/autark8s-tools/bin/autark8s-robot" host rescue 203.0.113.11
   [ "$status" -eq 0 ]
   grep -qF -- "--data-urlencode os=linux --data-urlencode authorized_key[]=$alice_fp --data-urlencode authorized_key[]=$bob_fp https://robot-ws.your-server.de/boot/202/rescue" "$log/curl-args"
   if grep -q '/reset/' "$log/curl-args"; then
@@ -392,7 +407,7 @@ store_every_admin_key() {
 @test "host rescue refuses while an admin key is missing from Robot, and names it" {
   store_every_admin_key
   yq -i -o json 'del(.[0])' "$STUB_KEYS"
-  run "$fx/scripts/robot" host rescue 203.0.113.11
+  run "$repo/autark8s-tools/bin/autark8s-robot" host rescue 203.0.113.11
   [ "$status" -ne 0 ]
   [[ "$output" == *"alice@example.com"*"keys --apply"* ]]
   if grep -q '/boot/' "$log/curl-args"; then
@@ -402,7 +417,7 @@ store_every_admin_key() {
 
 @test "host rescue --reset resets a new server after turning rescue on" {
   store_every_admin_key
-  run "$fx/scripts/robot" host rescue 203.0.113.11 --reset
+  run "$repo/autark8s-tools/bin/autark8s-robot" host rescue 203.0.113.11 --reset
   [ "$status" -eq 0 ]
   boot=$(grep -n '/boot/202/rescue$' "$log/curl-args" | cut -d: -f1)
   reset=$(grep -n -- '--data-urlencode type=hw https://robot-ws.your-server.de/reset/202$' "$log/curl-args" | cut -d: -f1)
@@ -411,23 +426,23 @@ store_every_admin_key() {
 
 @test "host rescue --reset refuses a server with a host file unless --confirm names it" {
   store_every_admin_key
-  run "$fx/scripts/robot" host rescue host-1 --reset
+  run "$repo/autark8s-tools/bin/autark8s-robot" host rescue host-1 --reset
   [ "$status" -ne 0 ]
   [[ "$output" == *"--confirm host-1"* ]]
   [ ! -e "$log/curl-args" ]
 
-  run "$fx/scripts/robot" host rescue host-1 --reset --confirm host-2
+  run "$repo/autark8s-tools/bin/autark8s-robot" host rescue host-1 --reset --confirm host-2
   [ "$status" -ne 0 ]
   [ ! -e "$log/curl-args" ]
 
-  run "$fx/scripts/robot" host rescue host-1 --reset --confirm host-1
+  run "$repo/autark8s-tools/bin/autark8s-robot" host rescue host-1 --reset --confirm host-1
   [ "$status" -eq 0 ]
   grep -q '/boot/101/rescue$' "$log/curl-args"
   grep -q '/reset/101$' "$log/curl-args"
 }
 
 @test "host rescue refuses a name that has no host file" {
-  run "$fx/scripts/robot" host rescue host-nope-1
+  run "$repo/autark8s-tools/bin/autark8s-robot" host rescue host-nope-1
   [ "$status" -ne 0 ]
   [[ "$output" == *"host-nope-1"* ]]
   [ ! -e "$log/curl-args" ]
@@ -435,7 +450,7 @@ store_every_admin_key() {
 
 @test "host rescue --off turns the rescue system off" {
   store_every_admin_key
-  run "$fx/scripts/robot" host rescue 203.0.113.11 --off
+  run "$repo/autark8s-tools/bin/autark8s-robot" host rescue 203.0.113.11 --off
   [ "$status" -eq 0 ]
   grep -q -- '-X DELETE https://robot-ws.your-server.de/boot/202/rescue$' "$log/curl-args"
   if grep -q '/reset/' "$log/curl-args"; then
@@ -446,14 +461,14 @@ store_every_admin_key() {
 @test "host rescue prints the host keys Robot returns, to check on the first SSH connection" {
   store_every_admin_key
   yq -i -o json '.rescue.host_key = ["ssh-ed25519 AAAAC3host root@rescue"]' "$STUB_RESCUE"
-  run "$fx/scripts/robot" host rescue 203.0.113.11
+  run "$repo/autark8s-tools/bin/autark8s-robot" host rescue 203.0.113.11
   [ "$status" -eq 0 ]
   [[ "$output" == *"ssh-ed25519 AAAAC3host root@rescue"* ]]
 }
 
 @test "keys reads the last key of admins.pub when the file has no final newline" {
   printf '%s' "$(cat "$fx/ansible/files/admins.pub")" >"$fx/ansible/files/admins.pub"
-  run "$fx/scripts/robot" keys
+  run "$repo/autark8s-tools/bin/autark8s-robot" keys
   [ "$status" -eq 0 ]
   [[ "$output" == *"would add bob@example.com ($bob_fp)"* ]]
 }
@@ -466,7 +481,7 @@ add_ax_host() {
 
 @test "vswitch list shows each vSwitch's VLAN, subnets and servers, by host file name where there is one" {
   add_ax_host
-  run "$fx/scripts/robot" vswitch list
+  run "$repo/autark8s-tools/bin/autark8s-robot" vswitch list
   [ "$status" -eq 0 ]
   [[ "$output" == *"CANCELLED"* ]]
   [[ "$output" == *"vswitch-public-ingress"*"11"*"4000"*"false"*"203.0.113.48/29"*"host-4"* ]]
@@ -476,40 +491,40 @@ add_ax_host() {
 }
 
 @test "vswitch create makes a vSwitch with the name and VLAN" {
-  run "$fx/scripts/robot" vswitch create vswitch-ci --vlan 4003
+  run "$repo/autark8s-tools/bin/autark8s-robot" vswitch create vswitch-ci --vlan 4003
   [ "$status" -eq 0 ]
   [[ "$output" == *"vswitch-ci"*"id 14"*"VLAN 4003"* ]]
   grep -q -- '--data-urlencode name=vswitch-ci --data-urlencode vlan=4003 .*/vswitch$' "$log/curl-args"
 }
 
 @test "vswitch create refuses a name or VLAN an active vSwitch has, and takes a cancelled one's" {
-  run "$fx/scripts/robot" vswitch create vswitch-empty --vlan 4003
+  run "$repo/autark8s-tools/bin/autark8s-robot" vswitch create vswitch-empty --vlan 4003
   [ "$status" -ne 0 ]
   [[ "$output" == *"already has a vSwitch named vswitch-empty"* ]]
-  run "$fx/scripts/robot" vswitch create vswitch-ci --vlan 4001
+  run "$repo/autark8s-tools/bin/autark8s-robot" vswitch create vswitch-ci --vlan 4001
   [ "$status" -ne 0 ]
   [[ "$output" == *"VLAN 4001"*"vswitch-empty"* ]]
   if grep -q -- '--data-urlencode' "$log/curl-args"; then
     echo "created a vSwitch"; return 1
   fi
 
-  run "$fx/scripts/robot" vswitch create vswitch-old --vlan 4002
+  run "$repo/autark8s-tools/bin/autark8s-robot" vswitch create vswitch-old --vlan 4002
   [ "$status" -eq 0 ]
 }
 
 @test "vswitch create refuses a VLAN outside 4000 to 4091, or a name the topology wouldn't take, before calling Robot" {
-  run "$fx/scripts/robot" vswitch create vswitch-ci --vlan 4092
+  run "$repo/autark8s-tools/bin/autark8s-robot" vswitch create vswitch-ci --vlan 4092
   [ "$status" -ne 0 ]
-  run "$fx/scripts/robot" vswitch create vswitch-ci
+  run "$repo/autark8s-tools/bin/autark8s-robot" vswitch create vswitch-ci
   [ "$status" -ne 0 ]
-  run "$fx/scripts/robot" vswitch create "My vSwitch" --vlan 4003
+  run "$repo/autark8s-tools/bin/autark8s-robot" vswitch create "My vSwitch" --vlan 4003
   [ "$status" -ne 0 ]
   [ ! -e "$log/curl-args" ]
 }
 
 @test "vswitch add connects several hosts in one call, by their Robot numbers" {
   add_ax_host
-  run "$fx/scripts/robot" vswitch add vswitch-empty host-1 host-4
+  run "$repo/autark8s-tools/bin/autark8s-robot" vswitch add vswitch-empty host-1 host-4
   [ "$status" -eq 0 ]
   [ "$(grep -c -- '--data-urlencode' "$log/curl-args")" -eq 1 ]
   grep -q -- '--data-urlencode server\[\]=101 --data-urlencode server\[\]=202 .*/vswitch/12/server$' "$log/curl-args"
@@ -517,7 +532,7 @@ add_ax_host() {
 
 @test "vswitch add skips a host already on the vSwitch" {
   add_ax_host
-  run "$fx/scripts/robot" vswitch add vswitch-public-ingress host-4 host-1
+  run "$repo/autark8s-tools/bin/autark8s-robot" vswitch add vswitch-public-ingress host-4 host-1
   [ "$status" -eq 0 ]
   [[ "$output" == *"Already on vswitch-public-ingress: host-4"* ]]
   grep -q -- '--data-urlencode server\[\]=101 .*/vswitch/11/server$' "$log/curl-args"
@@ -526,7 +541,7 @@ add_ax_host() {
   fi
 
   : >"$log/curl-args"
-  run "$fx/scripts/robot" vswitch add vswitch-public-ingress host-4
+  run "$repo/autark8s-tools/bin/autark8s-robot" vswitch add vswitch-public-ingress host-4
   [ "$status" -eq 0 ]
   if grep -q -- '--data-urlencode' "$log/curl-args"; then
     echo "called Robot with nothing to add"; return 1
@@ -534,10 +549,10 @@ add_ax_host() {
 }
 
 @test "vswitch add refuses a host without a host file, or one Robot doesn't have, and changes nothing" {
-  run "$fx/scripts/robot" vswitch add vswitch-empty host-1 host-nope-1
+  run "$repo/autark8s-tools/bin/autark8s-robot" vswitch add vswitch-empty host-1 host-nope-1
   [ "$status" -ne 0 ]
   [[ "$output" == *"no host file named host-nope-1"* ]]
-  run "$fx/scripts/robot" vswitch add vswitch-empty host-1 host-2
+  run "$repo/autark8s-tools/bin/autark8s-robot" vswitch add vswitch-empty host-1 host-2
   [ "$status" -ne 0 ]
   [[ "$output" == *"host-2"*"isn't a server in Robot"* ]]
   if grep -q -- '--data-urlencode' "$log/curl-args"; then
@@ -546,10 +561,10 @@ add_ax_host() {
 }
 
 @test "vswitch add refuses a vSwitch Robot doesn't have, or has only cancelled" {
-  run "$fx/scripts/robot" vswitch add vswitch-nope host-1
+  run "$repo/autark8s-tools/bin/autark8s-robot" vswitch add vswitch-nope host-1
   [ "$status" -ne 0 ]
   [[ "$output" == *"no vSwitch named vswitch-nope"* ]]
-  run "$fx/scripts/robot" vswitch add vswitch-old host-1
+  run "$repo/autark8s-tools/bin/autark8s-robot" vswitch add vswitch-old host-1
   [ "$status" -ne 0 ]
   if grep -q -- '--data-urlencode' "$log/curl-args"; then
     echo "changed a vSwitch"; return 1
@@ -558,7 +573,7 @@ add_ax_host() {
 
 @test "vswitch remove disconnects the hosts on it in one call, and skips the others" {
   add_ax_host
-  run "$fx/scripts/robot" vswitch remove vswitch-public-ingress host-4 host-1
+  run "$repo/autark8s-tools/bin/autark8s-robot" vswitch remove vswitch-public-ingress host-4 host-1
   [ "$status" -eq 0 ]
   [[ "$output" == *"Not on vswitch-public-ingress: host-1"* ]]
   [ "$(grep -c -- '--data-urlencode' "$log/curl-args")" -eq 1 ]
@@ -566,21 +581,21 @@ add_ax_host() {
 }
 
 @test "vswitch delete cancels the vSwitch now, only with --confirm naming it" {
-  run "$fx/scripts/robot" vswitch delete vswitch-empty
+  run "$repo/autark8s-tools/bin/autark8s-robot" vswitch delete vswitch-empty
   [ "$status" -ne 0 ]
   [[ "$output" == *"--confirm vswitch-empty"* ]]
-  run "$fx/scripts/robot" vswitch delete vswitch-empty --confirm vswitch-public-ingress
+  run "$repo/autark8s-tools/bin/autark8s-robot" vswitch delete vswitch-empty --confirm vswitch-public-ingress
   [ "$status" -ne 0 ]
   [ ! -e "$log/curl-args" ]
 
-  run "$fx/scripts/robot" vswitch delete vswitch-empty --confirm vswitch-empty
+  run "$repo/autark8s-tools/bin/autark8s-robot" vswitch delete vswitch-empty --confirm vswitch-empty
   [ "$status" -eq 0 ]
   grep -q -- '-X DELETE --data-urlencode cancellation_date=now .*/vswitch/12$' "$log/curl-args"
 }
 
 @test "vswitch list shows a vSwitch without servers as -, and lines up names longer than the header" {
   yq -i -o json '.[1].name = "example-observability-vswitch"' "$STUB_VSWITCHES"
-  run "$fx/scripts/robot" vswitch list
+  run "$repo/autark8s-tools/bin/autark8s-robot" vswitch list
   [ "$status" -eq 0 ]
   if [[ "$output" == *"bad array subscript"* || "$output" == *"()"* ]]; then
     echo "an empty server list broke the row"; return 1
@@ -594,14 +609,14 @@ add_ax_host() {
 
 # probed: a host file for the new server, as host probe writes it.
 probed() {
-  "$fx/scripts/robot" host probe 203.0.113.11 --name host-9 --write >/dev/null
+  "$repo/autark8s-tools/bin/autark8s-robot" host probe 203.0.113.11 --name host-9 --write >/dev/null
   f=$fx/topology/hosts/host-9.yaml
   : >"$log/ssh"
 }
 
 @test "host verify passes when the server matches the hardware block, over the host's own address" {
   probed
-  run "$fx/scripts/robot" host verify host-9
+  run "$repo/autark8s-tools/bin/autark8s-robot" host verify host-9
   [ "$status" -eq 0 ]
   [[ "$output" == *"matches"* ]]
   grep -q 'root@203.0.113.11 ' "$log/ssh"
@@ -611,7 +626,7 @@ probed() {
   probed
   before=$(cat "$f")
   sed_i 's/ata-EXAMPLE_HDD_2TB_S0000001/ata-EXAMPLE_HDD_2TB_S0000000/' "$STUB_SSH_OUTPUT"
-  run "$fx/scripts/robot" host verify host-9
+  run "$repo/autark8s-tools/bin/autark8s-robot" host verify host-9
   [ "$status" -eq 1 ]
   [[ "$output" == *"-    - id: ata-EXAMPLE_HDD_2TB_S0000001"* ]]
   [[ "$output" == *"+    - id: ata-EXAMPLE_HDD_2TB_S0000000"* ]]
@@ -621,7 +636,7 @@ probed() {
 @test "host verify passes when only the memory differs" {
   probed
   sed_i 's/^  memory_mib: .*/  memory_mib: 1/' "$f"
-  run "$fx/scripts/robot" host verify host-9
+  run "$repo/autark8s-tools/bin/autark8s-robot" host verify host-9
   [ "$status" -eq 0 ]
   [[ "$output" == *"matches"* ]]
 }
@@ -630,11 +645,11 @@ probed() {
   probed
   before=$(cat "$f")
   sed_i 's/ata-EXAMPLE_HDD_2TB_S0000001/ata-EXAMPLE_HDD_2TB_S0000000/' "$STUB_SSH_OUTPUT"
-  run "$fx/scripts/robot" host verify host-9
+  run "$repo/autark8s-tools/bin/autark8s-robot" host verify host-9
   [ "$status" -eq 1 ]
   [[ "$output" == *"host probe host-9 --write --force"* ]]
   [ "$(cat "$f")" = "$before" ]
-  run "$fx/scripts/robot" host verify host-9 --write
+  run "$repo/autark8s-tools/bin/autark8s-robot" host verify host-9 --write
   [ "$status" -ne 0 ]
   [ "$(cat "$f")" = "$before" ]
 }
@@ -643,7 +658,7 @@ probed() {
   probed
   before=$(cat "$f")
   sed_i 's/ata-EXAMPLE_HDD_2TB_S0000001/ata-EXAMPLE_HDD_2TB_S0000000/' "$STUB_SSH_OUTPUT"
-  run "$fx/scripts/robot" host probe host-9 --write
+  run "$repo/autark8s-tools/bin/autark8s-robot" host probe host-9 --write
   [ "$status" -ne 0 ]
   [[ "$output" == *"host-9.yaml exists, and nothing was written"*"--force"* ]]
   [ "$(cat "$f")" = "$before" ]
@@ -654,7 +669,7 @@ probed() {
   probed
   before=$(cat "$f")
   sed_i 's/ata-EXAMPLE_HDD_2TB_S0000001/ata-EXAMPLE_HDD_2TB_S0000000/' "$STUB_SSH_OUTPUT"
-  run "$fx/scripts/robot" host probe host-9
+  run "$repo/autark8s-tools/bin/autark8s-robot" host probe host-9
   [ "$status" -eq 0 ]
   [ "$(yq '.hardware.drives[0].id' <<<"$output")" = ata-EXAMPLE_HDD_2TB_S0000000 ]
   [ "$(cat "$f")" = "$before" ]
@@ -667,27 +682,27 @@ probed() {
   sed_i 's|^  memory_mib: .*|  memory_mib: 1|; s|^region: .*|region: old.hetzner|; /^provider_id:/d' "$f"
   operator=$(sed '/^hardware:/,$d' "$f" | grep -v '^region:')
   sed_i 's/ata-EXAMPLE_HDD_2TB_S0000001/ata-EXAMPLE_HDD_2TB_S0000000/' "$STUB_SSH_OUTPUT"
-  run "$fx/scripts/robot" host probe host-9 --write --force
+  run "$repo/autark8s-tools/bin/autark8s-robot" host probe host-9 --write --force
   [ "$status" -eq 0 ]
   [ "$(yq '.hardware.drives[0].id' "$f")" = ata-EXAMPLE_HDD_2TB_S0000000 ]
   [ "$(yq '[.provider_id, .region, .hardware.memory_mib] | join(" ")' "$f")" = "202 fsn1.hetzner 64081" ]
   [ "$(sed '/^hardware:/,$d' "$f" | grep -v -e '^region:' -e '^provider_id:')" = "$operator" ]
   # An installed host is reached with the saved host keys, not a throwaway file.
   [[ "$(cat "$log/ssh")" != *"UserKnownHostsFile"* ]]
-  run "$fx/scripts/robot" host verify host-9
+  run "$repo/autark8s-tools/bin/autark8s-robot" host verify host-9
   [ "$status" -eq 0 ]
-  "$fx/scripts/check" --root "$fx" --only topology-schema
+  "$repo/autark8s-tools/bin/autark8s-check" --root "$fx" --only topology-schema
 }
 
 @test "host probe --force needs --write" {
   probed
-  run "$fx/scripts/robot" host probe host-9 --force
+  run "$repo/autark8s-tools/bin/autark8s-robot" host probe host-9 --force
   [ "$status" -ne 0 ]
   [ ! -s "$log/ssh" ]
 }
 
 @test "host verify refuses a name that has no host file" {
-  run "$fx/scripts/robot" host verify host-nope-1
+  run "$repo/autark8s-tools/bin/autark8s-robot" host verify host-nope-1
   [ "$status" -ne 0 ]
   [[ "$output" == *"no host file named host-nope-1"* ]]
   [ ! -e "$log/ssh" ]
@@ -695,14 +710,14 @@ probed() {
 
 @test "vswitch add finds a server by its host file's provider_id before its address" {
   yq -i '.provider_id = 202' "$fx/topology/hosts/host-1.yaml"
-  run "$fx/scripts/robot" vswitch add vswitch-empty host-1
+  run "$repo/autark8s-tools/bin/autark8s-robot" vswitch add vswitch-empty host-1
   [ "$status" -eq 0 ]
   grep -q -- '--data-urlencode server\[\]=202 .*/vswitch/12/server$' "$log/curl-args"
 }
 
 @test "vswitch add refuses a host whose provider_id Robot doesn't have" {
   yq -i '.provider_id = 999' "$fx/topology/hosts/host-1.yaml"
-  run "$fx/scripts/robot" vswitch add vswitch-empty host-1
+  run "$repo/autark8s-tools/bin/autark8s-robot" vswitch add vswitch-empty host-1
   [ "$status" -ne 0 ]
   [[ "$output" == *"host-1 (provider_id 999) isn't a server in Robot"* ]]
   if grep -q -- '--data-urlencode' "$log/curl-args"; then
@@ -711,31 +726,31 @@ probed() {
 }
 
 @test "host status --no-ssh reads Robot only, makes no SSH connection, and says the system wasn't checked" {
-  run "$fx/scripts/robot" host status host-1 --no-ssh
+  run "$repo/autark8s-tools/bin/autark8s-robot" host status host-1 --no-ssh
   [ "$status" -eq 0 ]
   [[ "$output" == *"ADDRESS       198.51.100.10"* ]]
   [[ "$output" == *"RESCUE        not armed"* ]]
   [[ "$output" == *"SYSTEM        not checked"* ]]
   [ ! -s "$log/ssh" ]
-  run "$fx/scripts/robot" host status host-1 --ssh
+  run "$repo/autark8s-tools/bin/autark8s-robot" host status host-1 --ssh
   [ "$status" -ne 0 ]
   [[ "$output" == *"usage:"* ]]
 }
 
 @test "vswitch status shows each server on the vSwitch with Robot's status" {
-  run "$fx/scripts/robot" vswitch status vswitch-public-ingress
+  run "$repo/autark8s-tools/bin/autark8s-robot" vswitch status vswitch-public-ingress
   [ "$status" -eq 0 ]
   [[ "$output" == *"202"*"203.0.113.11"*"in process"* ]]
-  run "$fx/scripts/robot" vswitch status vswitch-empty
+  run "$repo/autark8s-tools/bin/autark8s-robot" vswitch status vswitch-empty
   [[ "$output" == *"No server is on vswitch-empty"* ]]
 }
 
 @test "vswitch pull writes a new file with Robot's id, VLAN and subnets, and no clusters" {
-  run "$fx/scripts/robot" vswitch pull vswitch-public-ingress
+  run "$repo/autark8s-tools/bin/autark8s-robot" vswitch pull vswitch-public-ingress
   [ "$status" -eq 0 ]
   f=$fx/topology/vswitches/vswitch-public-ingress.yaml
   [ "$(yq -o json -I0 'del(.name)' "$f")" = '{"provider_id":11,"vlan":4000,"subnets":[{"ip":"203.0.113.48","mask":29,"gateway":"203.0.113.49"}],"clusters":{}}' ]
-  run "$repo/scripts/check" --root "$fx" --only topology-schema
+  run "$repo/autark8s-tools/bin/autark8s-check" --root "$fx" --only topology-schema
   [ "$status" -eq 0 ]
 }
 
@@ -744,18 +759,18 @@ probed() {
   printf '%s\n' '# kept' 'name: vswitch-public-ingress' 'vlan: 4050' 'subnets:' '  - { ip: "10.0.0.0", mask: 24, gateway: "10.0.0.1" }' \
     '# also kept' 'clusters: { ci: { addresses: [] } }' >"$f"
   before=$(<"$f")
-  run "$fx/scripts/robot" vswitch pull vswitch-public-ingress
+  run "$repo/autark8s-tools/bin/autark8s-robot" vswitch pull vswitch-public-ingress
   [ "$status" -eq 1 ]
   [[ "$output" == *"Warning: topology/vswitches/vswitch-public-ingress.yaml exists"*"--force"* ]]
   [ "$(<"$f")" = "$before" ]
 
-  run "$fx/scripts/robot" vswitch pull vswitch-public-ingress --force
+  run "$repo/autark8s-tools/bin/autark8s-robot" vswitch pull vswitch-public-ingress --force
   [ "$status" -eq 0 ]
   [ "$(<"$f")" = '# kept
 name: vswitch-public-ingress
 provider_id: 11
 vlan: 4000
-# Keep the order of subnets: the position of a subnet sets its routing table on the nodes. scripts/robot adds new ones at the end.
+# Keep the order of subnets: the position of a subnet sets its routing table on the nodes. autark8s-robot adds new ones at the end.
 subnets:
   - { ip: "203.0.113.48", mask: 29, gateway: "203.0.113.49" }
 # also kept
@@ -769,29 +784,29 @@ subnets() {
 
 @test "vswitch pull keeps the file's subnet order, adds new subnets at the end and drops the ones Robot lost" {
   f=$fx/topology/vswitches/vswitch-public-ingress.yaml
-  "$fx/scripts/robot" vswitch pull vswitch-public-ingress
+  "$repo/autark8s-tools/bin/autark8s-robot" vswitch pull vswitch-public-ingress
   yq -i -o json '.subnet += [{"ip": "198.51.100.8", "mask": 29, "gateway": "198.51.100.9"}, {"ip": "192.0.2.0", "mask": 29, "gateway": "192.0.2.1"}]' "$STUB_VSWITCH_DIR/11.json"
-  run "$fx/scripts/robot" vswitch pull vswitch-public-ingress --force
+  run "$repo/autark8s-tools/bin/autark8s-robot" vswitch pull vswitch-public-ingress --force
   [ "$status" -eq 0 ]
   [ "$(subnets "$f")" = "203.0.113.48 192.0.2.0 198.51.100.8" ]
   [ "$(grep -c '^# Keep the order of subnets' "$f")" -eq 1 ]
 
   yq -i -o json '.subnet |= map(select(.ip != "192.0.2.0"))' "$STUB_VSWITCH_DIR/11.json"
-  run "$fx/scripts/robot" vswitch pull vswitch-public-ingress --force
+  run "$repo/autark8s-tools/bin/autark8s-robot" vswitch pull vswitch-public-ingress --force
   [ "$status" -eq 0 ]
   [ "$(subnets "$f")" = "203.0.113.48 198.51.100.8" ]
   [ "$(grep -c '^# Keep the order of subnets' "$f")" -eq 1 ]
 }
 
 @test "vswitch pull and sync refuse a cancelled vSwitch, and a file with another vSwitch's provider_id" {
-  run "$fx/scripts/robot" vswitch pull vswitch-old
+  run "$repo/autark8s-tools/bin/autark8s-robot" vswitch pull vswitch-old
   [ "$status" -eq 1 ]
   [[ "$output" == *"vswitch-old is cancelled in Robot"* ]]
   [ ! -e "$fx/topology/vswitches/vswitch-old.yaml" ]
 
   printf 'name: vswitch-empty\nprovider_id: 99\nclusters: {}\n' >"$fx/topology/vswitches/vswitch-empty.yaml"
   for verb in "pull vswitch-empty --force" "sync vswitch-empty --apply"; do
-    run "$fx/scripts/robot" vswitch $verb
+    run "$repo/autark8s-tools/bin/autark8s-robot" vswitch $verb
     [ "$status" -eq 1 ]
     [[ "$output" == *"has provider_id 99, and Robot's vSwitch vswitch-empty has id 12"* ]]
   done
@@ -808,7 +823,7 @@ sync_fixture() {
 @test "vswitch sync shows the file's difference and the servers it would add, keep and remove, and changes nothing" {
   sync_fixture
   before=$(<"$fx/topology/vswitches/vswitch-public-ingress.yaml")
-  run "$fx/scripts/robot" vswitch sync vswitch-public-ingress
+  run "$repo/autark8s-tools/bin/autark8s-robot" vswitch sync vswitch-public-ingress
   [ "$status" -eq 0 ]
   [[ "$output" == *"+provider_id: 11"*"+vlan: 4000"* ]]
   [[ "$output" == *"adds host-1 (101)"* ]]
@@ -820,7 +835,7 @@ sync_fixture() {
 
 @test "vswitch sync --apply writes the file, then removes and adds the servers in one call each" {
   sync_fixture
-  run "$fx/scripts/robot" vswitch sync vswitch-public-ingress --apply
+  run "$repo/autark8s-tools/bin/autark8s-robot" vswitch sync vswitch-public-ingress --apply
   [ "$status" -eq 0 ]
   [ "$(yq -o json -I0 '[.provider_id, .vlan, .clusters]' "$fx/topology/vswitches/vswitch-public-ingress.yaml")" = '[11,4000,{"c1":{"addresses":[]}}]' ]
   [ "$(grep -c -e '--data-urlencode' "$log/curl-args")" -eq 2 ]
@@ -831,7 +846,7 @@ sync_fixture() {
 @test "vswitch sync keeps a server that is wanted and on it, and skips the calls it doesn't need" {
   sync_fixture
   yq -i -o json '.server[0].server_number = 101 | .server[0].server_ip = "198.51.100.10"' "$STUB_VSWITCH_DIR/11.json"
-  run "$fx/scripts/robot" vswitch sync vswitch-public-ingress --apply
+  run "$repo/autark8s-tools/bin/autark8s-robot" vswitch sync vswitch-public-ingress --apply
   [ "$status" -eq 0 ]
   [[ "$output" == *"keeps host-1 (101)"* ]]
   ! grep -q -e '--data-urlencode' -e '-X DELETE' "$log/curl-args"
@@ -840,21 +855,21 @@ sync_fixture() {
 @test "vswitch sync with no clusters removes every server" {
   sync_fixture
   yq -i '.clusters = {}' "$fx/topology/vswitches/vswitch-public-ingress.yaml"
-  run "$fx/scripts/robot" vswitch sync vswitch-public-ingress --apply
+  run "$repo/autark8s-tools/bin/autark8s-robot" vswitch sync vswitch-public-ingress --apply
   [ "$status" -eq 0 ]
   grep -q -- '-X DELETE --data-urlencode server\[\]=202 .*/vswitch/11/server$' "$log/curl-args"
   [ "$(grep -c -e '--data-urlencode' "$log/curl-args")" -eq 1 ]
 }
 
 @test "vswitch sync fails without a vSwitch file, a cluster file, or a probed host file, and changes nothing" {
-  run "$fx/scripts/robot" vswitch sync vswitch-empty --apply
+  run "$repo/autark8s-tools/bin/autark8s-robot" vswitch sync vswitch-empty --apply
   [ "$status" -eq 1 ]
   [[ "$output" == *"no topology/vswitches/vswitch-empty.yaml"* ]]
 
   sync_fixture
   yq -i 'del(.provider_id)' "$fx/topology/hosts/host-1.yaml"
   yq -i '.clusters = {"nope": {"addresses": []}, "ci": {"addresses": []}}' "$fx/topology/vswitches/vswitch-public-ingress.yaml"
-  run "$fx/scripts/robot" vswitch sync vswitch-public-ingress --apply
+  run "$repo/autark8s-tools/bin/autark8s-robot" vswitch sync vswitch-public-ingress --apply
   [ "$status" -eq 1 ]
   [[ "$output" == *"the cluster nope has no file in topology/clusters/"* ]]
   [[ "$output" == *"the host host-1 of the cluster ci has no host file with a provider_id and a hardware block"* ]]
@@ -863,7 +878,7 @@ sync_fixture() {
 }
 
 @test "host status shows one server's state in Robot, and whether rescue is on, without the rescue password" {
-  run "$fx/scripts/robot" host status host-1
+  run "$repo/autark8s-tools/bin/autark8s-robot" host status host-1
   [ "$status" -eq 0 ]
   [[ "$output" == *"HOST          host-1"* ]]
   [[ "$output" == *"SERVER        101 (Server Auction, FSN1-DC14)"* ]]
@@ -872,17 +887,17 @@ sync_fixture() {
   [[ "$output" == *"RESCUE        not armed"* ]]
   [[ "$output" == *"SYSTEM        rescue"* ]]
 
-  STUB_RESCUE_ACTIVE=true STUB_HOSTNAME=host-1 run "$fx/scripts/robot" host status host-1
+  STUB_RESCUE_ACTIVE=true STUB_HOSTNAME=host-1 run "$repo/autark8s-tools/bin/autark8s-robot" host status host-1
   [[ "$output" == *"RESCUE        armed for the next boot"* ]]
   [[ "$output" == *"SYSTEM        installed"* ]]
   [[ "$output" != *"rescue-pw-123"* ]]
 }
 
 @test "host status refuses a name without a host file, or a host Robot doesn't have" {
-  run "$fx/scripts/robot" host status host-nope-1
+  run "$repo/autark8s-tools/bin/autark8s-robot" host status host-nope-1
   [ "$status" -ne 0 ]
   [[ "$output" == *"no host file named host-nope-1"* ]]
-  run "$fx/scripts/robot" host status host-2
+  run "$repo/autark8s-tools/bin/autark8s-robot" host status host-2
   [ "$status" -ne 0 ]
   [[ "$output" == *"isn't a server in Robot"* ]]
 }

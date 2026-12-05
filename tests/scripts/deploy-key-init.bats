@@ -3,8 +3,8 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for scripts/deploy-key-init, in a fixture repo with its own admin key
-# and a cluster key made by scripts/cluster-key-init.
+# Tests for autark8s-deploy-key-init, in a fixture repo with its own admin key
+# and a cluster key made by autark8s-cluster-key-init.
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
@@ -15,9 +15,9 @@ setup() {
   export SOPS_AGE_KEY_FILE=$BATS_TEST_TMPDIR/admin.key
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx"
-  cp -r "$repo/scripts" "$fx/"
+  mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
   printf 'creation_rules:\n  - path_regex: talos/.*\\.sops\\.ya?ml$\n    age: %s\n' "$(age-keygen -y "$SOPS_AGE_KEY_FILE")" >"$fx/.sops.yaml"
-  "$fx/scripts/cluster-key-init" t >/dev/null
+  "$repo/autark8s-tools/bin/autark8s-cluster-key-init" t >/dev/null
 }
 
 teardown() {
@@ -25,7 +25,7 @@ teardown() {
 }
 
 @test "deploy-key-init stores flux_deploy_key and prints its public key" {
-  run "$fx/scripts/deploy-key-init" t
+  run "$repo/autark8s-tools/bin/autark8s-deploy-key-init" t
   [ "$status" -eq 0 ]
   pub=$(grep '^ssh-ed25519 ' <<<"$output")
   [ -n "$pub" ]
@@ -40,13 +40,13 @@ teardown() {
 }
 
 @test "deploy-key-init keeps the public key in plain text, under the file's MAC" {
-  run "$fx/scripts/deploy-key-init" t
+  run "$repo/autark8s-tools/bin/autark8s-deploy-key-init" t
   [ "$status" -eq 0 ]
   pub=$(grep '^ssh-ed25519 ' <<<"$output")
   f=$fx/talos/t/bootstrap.sops.yaml
   [ "$(yq '.flux_deploy_key_pub_unencrypted' "$f")" = "$pub" ]
   (cd "$fx" && sops -d "$f" >/dev/null)
-  (cd "$fx" && scripts/check --only sops-encrypted)
+  (cd "$fx" && "$repo/autark8s-tools/bin/autark8s-check" --only sops-encrypted)
   yq -i '.flux_deploy_key_pub_unencrypted = "ssh-ed25519 AAAAtampered"' "$f"
   run bash -c "cd '$fx' && sops -d '$f'"
   [ "$status" -ne 0 ]
@@ -54,16 +54,16 @@ teardown() {
 }
 
 @test "deploy-key-init refuses when the cluster already has a deploy key" {
-  "$fx/scripts/deploy-key-init" t >/dev/null
+  "$repo/autark8s-tools/bin/autark8s-deploy-key-init" t >/dev/null
   before=$(yq '.flux_deploy_key' "$fx/talos/t/bootstrap.sops.yaml")
-  run "$fx/scripts/deploy-key-init" t
+  run "$repo/autark8s-tools/bin/autark8s-deploy-key-init" t
   [ "$status" -ne 0 ]
   [[ "$output" == *"already"* ]]
   [ "$(yq '.flux_deploy_key' "$fx/talos/t/bootstrap.sops.yaml")" = "$before" ]
 }
 
 @test "deploy-key-init refuses a cluster that has no cluster key yet" {
-  run "$fx/scripts/deploy-key-init" nope
+  run "$repo/autark8s-tools/bin/autark8s-deploy-key-init" nope
   [ "$status" -ne 0 ]
-  [[ "$output" == *"scripts/cluster-key-init nope"* ]]
+  [[ "$output" == *"autark8s-cluster-key-init nope"* ]]
 }

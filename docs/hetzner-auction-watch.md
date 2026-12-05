@@ -1,6 +1,6 @@
 # Watching the Hetzner Server Auction
 
-`scripts/hetzner-auction-watch` polls the [Hetzner Server Auction](https://www.hetzner.com/sb/) and alerts when a listing is good value by your own measure. Cheap listings are gone within a minute or two, so a person watching the page misses them.
+`autark8s-hetzner-auction-watch` polls the [Hetzner Server Auction](https://www.hetzner.com/sb/) and alerts when a listing is good value by your own measure. Cheap listings are gone within a minute or two, so a person watching the page misses them.
 
 It is not affiliated with Hetzner. It never buys anything: a purchase always takes your click on Robot's confirmation page.
 
@@ -10,19 +10,19 @@ It is not affiliated with Hetzner. It never buys anything: a purchase always tak
 
    ```
    mkdir -p ~/.config/hetzner-auction-watch
-   cp scripts/hetzner-auction-watch.example.toml ~/.config/hetzner-auction-watch/config.toml
+   cp autark8s-tools/share/hetzner-auction-watch.example.toml ~/.config/hetzner-auction-watch/config.toml
    ```
 
 2. See what it makes of the auction right now:
 
    ```
-   scripts/hetzner-auction-watch --once
+   autark8s-hetzner-auction-watch --once
    ```
 
 3. Leave it running:
 
    ```
-   scripts/hetzner-auction-watch
+   autark8s-hetzner-auction-watch
    ```
 
 It needs Python 3.11 or later and nothing else. `--config FILE` reads another config, and `--threshold` overrides the config's for one run.
@@ -102,12 +102,12 @@ Only big memory value alerts. `--once` shows fast cores value next to it, for co
 
 ## The userscript
 
-`scripts/hetzner-auction-watch.user.js` does the parts that need your Robot session in the browser. It is only used with `alert.order = "userscript"`. To install it, add Tampermonkey to your browser, open its dashboard and paste the file as a new script. Keep a Robot tab open.
+`autark8s-tools/share/hetzner-auction-watch.user.js` does the parts that need your Robot session in the browser. It is only used with `alert.order = "userscript"`. To install it, add Tampermonkey to your browser, open its dashboard and paste the file as a new script. Keep a Robot tab open.
 
 - **Pressing Order.** The watcher opens the auction page with `#auction-watch-order=<id>`, and the userscript sends the same request as the page's Order button to Robot's order confirmation. Robot's confirmation page then waits for your click.
 - **Staying signed in.** The userscript reloads an open Robot tab every 5 minutes, and tells the watcher on `127.0.0.1:47615` whether Robot let you in. Only the words `signed-in` or `signed-out` are sent. If Robot signed you out, or the userscript has been quiet for 15 minutes, the watcher plays a different sound and opens Robot, which leads to the sign-in page. It reminds you every 30 minutes until you are back. Until the userscript first reports, the watcher runs without it.
 
-`scripts/hetzner-auction-watch --open-order ID` opens the page for one listing, to try the userscript.
+`autark8s-hetzner-auction-watch --open-order ID` opens the page for one listing, to try the userscript.
 
 ## When it polls
 

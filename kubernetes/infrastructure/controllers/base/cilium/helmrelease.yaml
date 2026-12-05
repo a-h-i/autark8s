@@ -1,4 +1,4 @@
-# Cilium, installed once by scripts/cluster-bootstrap and adopted by Flux.
+# Cilium, installed once by autark8s-cluster-bootstrap and adopted by Flux.
 # The bootstrap reads the chart version from here, so there is one source.
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease

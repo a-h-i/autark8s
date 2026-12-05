@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: autark8s-talosconfig <cluster> [--hours N] [--role ROLE] [--print-client-json]
+#
+# Mints a short-lived Talos client certificate from the cluster's OS CA (in
+# talos/<cluster>/secrets.sops.yaml) and writes a talosconfig to
+# $XDG_RUNTIME_DIR/autark8s/<cluster>/talosconfig (mode 0600). Prints its path.
+#
+#   --hours N             certificate lifetime (default 12)
+#   --role ROLE           Talos role (default os:admin)
+#   --print-client-json   print {"ca_certificate","client_certificate","client_key"}
+#                         (base64 PEM) for OpenTofu instead of writing a talosconfig
+#
+# Every intermediate file (the CA key included) lives in a private folder on
+# tmpfs and is deleted on exit.
+set -euo pipefail
+_self=${BASH_SOURCE[0]}
+while [[ -L $_self ]]; do
+  _link=$(readlink -- "$_self")
+  [[ $_link == /* ]] && _self=$_link || _self=$(dirname -- "$_self")/$_link
+done
+# shellcheck source=../lib/lib.sh
+source "$(cd -P -- "$(dirname -- "$_self")/../lib" && pwd -P)/lib.sh"
+unset _self _link
+
+usage() { die "usage: autark8s-talosconfig <cluster> [--hours N] [--role ROLE] [--print-client-json]"; }
+[[ $# -ge 1 && $1 != -* ]] || usage
+cluster=$1
+shift
+hours=12
+role=os:admin
+json=false
+while (($#)); do
+  case $1 in
+    --hours)
+      [[ $# -ge 2 && $2 =~ ^[1-9][0-9]*$ ]] || die "--hours needs a positive number"
+      hours=$2; shift 2
+      ;;
+    --role)
+      [[ $# -ge 2 ]] || die "--role needs a value"
+      role=$2; shift 2
+      ;;
+    --print-client-json)
+      json=true; shift
+      ;;
+    *) usage ;;
+  esac
+done
+
+root=$(project_root) || exit 1
+bundle=talos/$cluster/secrets.sops.yaml
+[[ -f $root/$bundle ]] || die "no Talos secrets for $cluster: $bundle"
+node=$(first_controlplane_ip "$cluster")
+endpoint=$(topo "$cluster" '.api_hostname')
+
+dir=$(runtime_dir "$cluster")
+work=$(mktemp -d "$dir/.talosconfig.XXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+
+# b64 <file>: base64 on one line.
+b64() { base64 <"$1" | tr -d '\n'; }
+
+(
+  cd "$work"
+  umask 077
+  sops -d --extract '["certs"]["os"]["crt"]' "$root/$bundle" | base64 --decode >os.crt
+  sops -d --extract '["certs"]["os"]["key"]' "$root/$bundle" | base64 --decode >os.key
+  talosctl gen key --name client >/dev/null
+  talosctl gen csr --key client.key --ip 127.0.0.1 --roles "$role" >/dev/null
+  talosctl gen crt --ca os --csr client.csr --name client --hours "$hours" >/dev/null
+)
+
+if $json; then
+  printf '{"ca_certificate":"%s","client_certificate":"%s","client_key":"%s"}\n' \
+    "$(b64 "$work/os.crt")" "$(b64 "$work/client.crt")" "$(b64 "$work/client.key")"
+  exit 0
+fi
+
+(
+  umask 077
+  {
+    printf 'context: %s\n' "$cluster"
+    printf 'contexts:\n'
+    printf '  %s:\n' "$cluster"
+    printf '    endpoints:\n      - %s\n' "$endpoint"
+    printf '    nodes:\n      - %s\n' "$node"
+    printf '    ca: %s\n' "$(b64 "$work/os.crt")"
+    printf '    crt: %s\n' "$(b64 "$work/client.crt")"
+    printf '    key: %s\n' "$(b64 "$work/client.key")"
+  } >"$work/talosconfig"
+)
+mv -- "$work/talosconfig" "$dir/talosconfig"
+printf '%s\n' "$dir/talosconfig"

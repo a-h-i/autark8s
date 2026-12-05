@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for scripts/render-storage: a cluster's storage classes, and where TopoLVM
+# Tests for autark8s-render-storage: a cluster's storage classes, and where TopoLVM
 # runs, are rendered from its data disks and the host volume groups under them.
 # Each test builds a fixture repo with its own hosts and cluster.
 
@@ -11,7 +11,7 @@ setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx/topology/clusters" "$fx/topology/hosts"
-  cp -r "$repo/scripts" "$fx/"
+  mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
   out=$fx/kubernetes/infrastructure/controllers/t/topolvm
   classes=$out/storage-classes.yaml
   patch=$out/topolvm-nodes-patch.yaml
@@ -100,7 +100,7 @@ YAML
 
 # render: runs the script, and keeps the classes named after a type in $typed.
 render() {
-  run "$fx/scripts/render-storage" t "$@"
+  run "$repo/autark8s-tools/bin/autark8s-render-storage" t "$@"
   typed=$BATS_TEST_TMPDIR/typed.yaml
   [[ ! -e $classes ]] || yq 'select(.metadata.name != "any-disk")' "$classes" >"$typed"
 }

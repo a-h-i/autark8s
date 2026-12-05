@@ -4,7 +4,7 @@
 
 `nav.schema.json` in this folder is its JSON Schema. It rejects unknown keys, so a typo fails.
 
-The `web-docs` check keeps it true. It runs with `scripts/check`, and it fails when `nav.yaml` and the docs disagree.
+The `web-docs` check keeps it true. It runs with `autark8s-check`, and it fails when `nav.yaml` and the docs disagree.
 
 ## Where pages come from
 
@@ -74,7 +74,7 @@ exclude:
 
 ## The check
 
-`scripts/check --only web-docs` fails, and prints each path, when:
+`autark8s-check --only web-docs` fails, and prints each path, when:
 
 - `nav.yaml` is missing, does not parse, or does not match the schema;
 - a Markdown file under `docs/` or `design/` is neither listed, nor matched by a `glob`, nor matched by `exclude`;

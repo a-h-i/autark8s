@@ -4,14 +4,14 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # The static checks and the script tests, on the BSD tools.
-# Runs inside the bsd-userland image, on the checkout mounted at /src
+# Runs inside the bsd-userland image, on the checkout mounted at /tmp/home/src
 # (images/bsd-userland/run). Usage: bsd-userland-suite [CHECK ARGS...]
-# CHECK ARGS go to scripts/check; the default leaves out talos-validate, which
+# CHECK ARGS go to autark8s-check; the default leaves out talos-validate, which
 # pulls an image and needs podman or Docker.
 # The kustomize check's schemas are cached in the checkout's .cache/, which the container
 # shares; a cold cache needs the network once.
 set -u
-cd /src || exit 1
+cd /tmp/home/src || exit 1
 
 # Refuse an image that drifted: on GNU tools, everything would pass and prove
 # nothing; on a bash older than 5, the scripts refuse to run.
@@ -40,7 +40,7 @@ fi
 mise run ansible-deps || exit 1
 
 out=$(mktemp -d) || exit 1
-mise exec -- scripts/check "$@" >"$out/check" 2>&1 &
+mise exec -- autark8s-check --checks scripts/check.d "$@" >"$out/check" 2>&1 &
 check=$!
 mise run test >"$out/test" 2>&1 &
 test=$!
@@ -49,9 +49,9 @@ check_status=$?
 wait "$test"
 test_status=$?
 
-echo "== scripts/check $*"
+echo "== autark8s-check $*"
 cat "$out/check"
 echo "== bats tests/scripts"
 cat "$out/test"
-echo "== bsd-userland: bash $version; scripts/check exited $check_status, the tests $test_status"
+echo "== bsd-userland: bash $version; autark8s-check exited $check_status, the tests $test_status"
 [ "$check_status" -eq 0 ] && [ "$test_status" -eq 0 ]

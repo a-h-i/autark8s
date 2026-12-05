@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for scripts/talos-secrets-init, in a fixture repo with the scripts,
+# Tests for autark8s-talos-secrets-init, in a fixture repo with the scripts,
 # .sops.yaml and topology.
 
 setup() {
@@ -13,7 +13,8 @@ setup() {
   export XDG_RUNTIME_DIR=$shm_dir
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx"
-  cp -r "$repo/scripts" "$repo/topology" "$fx/"
+  cp -r "$repo/topology" "$fx/"
+  mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
   cp "$repo/.sops.yaml" "$fx/.sops.yaml"
 }
 
@@ -22,7 +23,7 @@ teardown() {
 }
 
 @test "talos-secrets-init encrypts a bundle to admins and leaves nothing on tmpfs" {
-  run "$fx/scripts/talos-secrets-init" ci
+  run "$repo/autark8s-tools/bin/autark8s-talos-secrets-init" ci
   [ "$status" -eq 0 ]
   f=$fx/talos/ci/secrets.sops.yaml
   yq -e '.sops.mac' "$f" >/dev/null
@@ -34,7 +35,7 @@ teardown() {
 @test "talos-secrets-init refuses when the cluster already has secrets" {
   mkdir -p "$fx/talos/ci"
   printf 'keep: me\n' >"$fx/talos/ci/secrets.sops.yaml"
-  run "$fx/scripts/talos-secrets-init" ci
+  run "$repo/autark8s-tools/bin/autark8s-talos-secrets-init" ci
   [ "$status" -ne 0 ]
   [[ "$output" == *"exists"* ]]
   [ "$(cat "$fx/talos/ci/secrets.sops.yaml")" = "keep: me" ]
@@ -46,7 +47,7 @@ teardown() {
   talosctl gen secrets --talos-version v1.14 -o "$BATS_TEST_TMPDIR/bundle.yaml" >/dev/null
   printf '#!/bin/sh\ncat "%s"\n' "$BATS_TEST_TMPDIR/bundle.yaml" >"$BATS_TEST_TMPDIR/bin/talosctl"
   chmod +x "$BATS_TEST_TMPDIR/bin/talosctl"
-  PATH=$BATS_TEST_TMPDIR/bin:$PATH run "$fx/scripts/talos-secrets-init" ci
+  PATH=$BATS_TEST_TMPDIR/bin:$PATH run "$repo/autark8s-tools/bin/autark8s-talos-secrets-init" ci
   [ "$status" -eq 0 ]
   [ "$(cat "$fx/talos/ci/kubernetes-ca.crt")" = "$(yq '.certs.k8s.crt' "$BATS_TEST_TMPDIR/bundle.yaml" | base64 --decode)" ]
   grep -q 'BEGIN CERTIFICATE' "$fx/talos/ci/kubernetes-ca.crt"

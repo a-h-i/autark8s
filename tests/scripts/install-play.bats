@@ -12,7 +12,10 @@ setup() {
   if command -v mise >/dev/null 2>&1; then eval "$(mise -C "$repo" env -s bash 2>/dev/null)" || true; fi
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx"
-  cp -r "$repo/scripts" "$repo/topology" "$fx/"
+  cp -r "$repo/topology" "$fx/"
+  ln -s "$repo/autark8s-tools" "$fx/autark8s-tools"
+  touch "$fx/autark8s.yaml"
+  export AUTARK8S_PROJECT=$fx
   mkdir -p "$fx/ansible"
   (cd "$repo/ansible" && tar --exclude=./collections --exclude='*.sops.yaml' -cf - .) | tar -C "$fx/ansible" -xf -
   ln -s "$repo/ansible/collections" "$fx/ansible/collections"
@@ -57,9 +60,9 @@ EOF
   chmod +x "$stubs"/*
   export PATH=$stubs:$PATH
 
-  # The play must never call scripts/robot: this one records a call and fails.
-  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "$STUB_LOG/robot"\nexit 1\n' >"$fx/scripts/robot"
-  chmod +x "$fx/scripts/robot"
+  # The play must never call autark8s-robot: this one records a call and fails.
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "$STUB_LOG/robot"\nexit 1\n' >"$stubs/autark8s-robot"
+  chmod +x "$stubs/autark8s-robot"
 
   # The scenario stub answers each observation command exactly as the play sends it, and refuses anything else.
   export STUB_SERVER=$BATS_TEST_TMPDIR/server
@@ -203,7 +206,7 @@ play() {
   cd - >/dev/null
 }
 
-# untouched: no ssh connection was attempted, and scripts/robot was never called.
+# untouched: no ssh connection was attempted, and autark8s-robot was never called.
 untouched() {
   if [ -s "$log/ssh" ]; then
     echo "ssh was called:"
@@ -232,7 +235,7 @@ refused_names() {
   untouched
 }
 
-# nothing_destructive: no task of the jump started, nothing was sent to the server, and scripts/robot was never called.
+# nothing_destructive: no task of the jump started, nothing was sent to the server, and autark8s-robot was never called.
 nothing_destructive() {
   if [[ $output == *"TASK [install : Refuse to jump without this run's guard verdict and both names]"* ]]; then
     echo "a task past the guard ran:"
@@ -521,7 +524,7 @@ not_installed() {
   [ -e "$STUB_SERVER/released" ]
   [ "$(cat "$HOME/.ssh/known_hosts")" = "operator-known-hosts-line
 $addr1 ssh-ed25519 AAAAnewsystem" ]
-  [[ "$output" == *"host-1 is installed, and its initramfs waits for the passphrase"*"scripts/unlock host-1"* ]]
+  [[ "$output" == *"host-1 is installed, and its initramfs waits for the passphrase"*"autark8s-unlock host-1"* ]]
   [[ "$output" != *"$sentinel"* ]]
   [ ! -s "$log/robot" ]
   [ ! -s "$log/scp" ]
@@ -676,7 +679,7 @@ $addr1 ssh-ed25519 AAAAnewsystem" ]
   grep -qx "luks_options=''" "$STUB_SERVER/ks.in"
   grep -qx 'encrypted=no' "$STUB_SERVER/ks.in"
   [[ "$output" == *"host-1 is installed, and its system answers"* ]]
-  [[ "$output" != *"scripts/unlock"* ]]
+  [[ "$output" != *"autark8s-unlock host-1"* ]]
 }
 
 @test "the jump refuses without this run's guard verdict and both names" {

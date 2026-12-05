@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for scripts/talosconfig.
+# Tests for autark8s-talosconfig.
 # The talosconfig tests mint certificates from a throwaway bundle and age key.
 
 setup() {
@@ -22,7 +22,7 @@ teardown() {
 throwaway_cluster() {
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx/topology/clusters" "$fx/talos/t"
-  cp -r "$repo/scripts" "$fx/"
+  mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
   cat >"$fx/topology/clusters/t.yaml" <<EOF
 name: t
 id: 7
@@ -61,13 +61,14 @@ epoch_of() {
 fixture_repo() {
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx"
-  cp -r "$repo/scripts" "$repo/topology" "$fx/"
+  cp -r "$repo/topology" "$fx/"
+  mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
   cp "$repo/.sops.yaml" "$fx/.sops.yaml"
 }
 
 @test "the certificate expires within the requested hours" {
   throwaway_cluster
-  run "$fx/scripts/talosconfig" t --hours 1
+  run "$repo/autark8s-tools/bin/autark8s-talosconfig" t --hours 1
   [ "$status" -eq 0 ]
   end=$(cert_of "$output" | openssl x509 -noout -enddate | cut -d= -f2)
   left=$(($(epoch_of "$end") - $(date +%s)))
@@ -77,7 +78,7 @@ fixture_repo() {
 
 @test "the certificate carries the requested role" {
   throwaway_cluster
-  run "$fx/scripts/talosconfig" t --role os:operator
+  run "$repo/autark8s-tools/bin/autark8s-talosconfig" t --role os:operator
   [ "$status" -eq 0 ]
   subject=$(cert_of "$output" | openssl x509 -noout -subject -nameopt sep_multiline)
   [[ "$subject" == *"O=os:operator"* ]]
@@ -85,7 +86,7 @@ fixture_repo() {
 
 @test "the certificate chains to the cluster OS CA" {
   throwaway_cluster
-  run "$fx/scripts/talosconfig" t
+  run "$repo/autark8s-tools/bin/autark8s-talosconfig" t
   [ "$status" -eq 0 ]
   cert_of "$output" >"$BATS_TEST_TMPDIR/client.crt"
   yq '.certs.os.crt' "$BATS_TEST_TMPDIR/bundle.yaml" | base64 --decode >"$BATS_TEST_TMPDIR/os.crt"
@@ -96,7 +97,7 @@ fixture_repo() {
 
 @test "only talosconfig remains in the runtime dir" {
   throwaway_cluster
-  run "$fx/scripts/talosconfig" t
+  run "$repo/autark8s-tools/bin/autark8s-talosconfig" t
   [ "$status" -eq 0 ]
   [ "$output" = "$shm_dir/autark8s/t/talosconfig" ]
   [ "$(ls -A "$shm_dir/autark8s/t")" = "talosconfig" ]
@@ -106,7 +107,7 @@ fixture_repo() {
 
 @test "--print-client-json prints three base64 PEM fields" {
   throwaway_cluster
-  run "$fx/scripts/talosconfig" t --print-client-json
+  run "$repo/autark8s-tools/bin/autark8s-talosconfig" t --print-client-json
   [ "$status" -eq 0 ]
   for field in ca_certificate client_certificate client_key; do
     value=$(yq -p json ".$field" <<<"$output")

@@ -3,14 +3,14 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for scripts/unlock, with a stub sops that prints a fake passphrase and a
+# Tests for autark8s-unlock, with a stub sops that prints a fake passphrase and a
 # stub ssh that plays the initramfs prompt and records what it was sent.
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx/topology/hosts" "$fx/ansible/inventory/host_vars" "$BATS_TEST_TMPDIR/bin"
-  cp -r "$repo/scripts" "$fx/"
+  mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
   printf 'name: host-a\naddress: 192.0.2.7\n' >"$fx/topology/hosts/host-a.yaml"
   printf 'name: host-b\naddress: 192.0.2.8\n' >"$fx/topology/hosts/host-b.yaml"
   printf 'luks_passphrase: ENC[stub]\n' >"$fx/ansible/inventory/host_vars/host-a.sops.yaml"
@@ -52,7 +52,7 @@ STUB
 }
 
 @test "types the passphrase at the prompt of the host's address" {
-  run "$fx/scripts/unlock" host-a
+  run "$repo/autark8s-tools/bin/autark8s-unlock" host-a
   [ "$status" -eq 0 ]
   [ "$(cat "$SENT")" = "fake pass phrase-123" ]
   grep -qx "root@192.0.2.7" "$ARGS"
@@ -60,20 +60,20 @@ STUB
 }
 
 @test "the passphrase is in no output and no argument" {
-  run "$fx/scripts/unlock" host-a
+  run "$repo/autark8s-tools/bin/autark8s-unlock" host-a
   [[ "$output" != *"phrase-123"* ]]
   ! grep -q "phrase-123" "$ARGS"
 }
 
 @test "fails when the host asks again" {
-  SSH_MODE=again run "$fx/scripts/unlock" host-a
+  SSH_MODE=again run "$repo/autark8s-tools/bin/autark8s-unlock" host-a
   [ "$status" -eq 1 ]
   [[ "$output" == *"not accepted"* ]]
   [[ "$output" != *"phrase-123"* ]]
 }
 
 @test "fails when the initramfs still asks afterwards, and names the volume" {
-  SSH_AFTER=pending run "$fx/scripts/unlock" host-a
+  SSH_AFTER=pending run "$repo/autark8s-tools/bin/autark8s-unlock" host-a
   [ "$status" -eq 1 ]
   [[ "$output" == *"still asking"* ]]
   [[ "$output" == *"disk luks-old"* ]]
@@ -82,44 +82,44 @@ STUB
 }
 
 @test "sends nothing when the host asks for no passphrase" {
-  SSH_MODE=none run "$fx/scripts/unlock" host-a
+  SSH_MODE=none run "$repo/autark8s-tools/bin/autark8s-unlock" host-a
   [ "$status" -eq 1 ]
   [[ "$output" == *"nothing was sent"* ]]
   [ ! -e "$SENT" ]
 }
 
 @test "an initramfs that answers before it asks is asked again, and gets the passphrase" {
-  SSH_MODE=late run "$fx/scripts/unlock" host-a
+  SSH_MODE=late run "$repo/autark8s-tools/bin/autark8s-unlock" host-a
   [ "$status" -eq 0 ]
   [ "$(cat "$SENT")" = "fake pass phrase-123" ]
   [[ "$output" == *"passphrase accepted"* ]]
 }
 
 @test "an initramfs that never asks gets nothing, once the wait is over" {
-  AUTARK8S_UNLOCK_ASK_WAIT=1 SSH_MODE=silent run "$fx/scripts/unlock" host-a
+  AUTARK8S_UNLOCK_ASK_WAIT=1 SSH_MODE=silent run "$repo/autark8s-tools/bin/autark8s-unlock" host-a
   [ "$status" -eq 1 ]
   [[ "$output" == *"nothing was sent"* ]]
   [ ! -e "$SENT" ]
 }
 
 @test "shows ssh's error when the host is unreachable" {
-  SSH_MODE=refused run "$fx/scripts/unlock" host-a
+  SSH_MODE=refused run "$repo/autark8s-tools/bin/autark8s-unlock" host-a
   [ "$status" -eq 1 ]
   [[ "$output" == *"Connection refused"* ]]
 }
 
 @test "refuses a host without a host file, or without a passphrase file" {
-  run "$fx/scripts/unlock" host-z
+  run "$repo/autark8s-tools/bin/autark8s-unlock" host-z
   [ "$status" -eq 1 ]
   [[ "$output" == *"no host file for host-z"* ]]
-  run "$fx/scripts/unlock" host-b
+  run "$repo/autark8s-tools/bin/autark8s-unlock" host-b
   [ "$status" -eq 1 ]
   [[ "$output" == *"no passphrase for host-b"* ]]
   [ ! -e "$ARGS" ]
 }
 
 @test "both connections check the host's key strictly, ahead of the options given after --" {
-  run "$fx/scripts/unlock" host-a -- -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null
+  run "$repo/autark8s-tools/bin/autark8s-unlock" host-a -- -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null
   [ "$status" -eq 0 ]
   for f in "$ARGS" "$ARGS.after"; do
     args=$(tr '\n' ' ' <"$f")
@@ -130,7 +130,7 @@ STUB
 }
 
 @test "a host that answers with an unknown key gets no passphrase" {
-  SSH_MODE=unknown run "$fx/scripts/unlock" host-a
+  SSH_MODE=unknown run "$repo/autark8s-tools/bin/autark8s-unlock" host-a
   [ "$status" -ne 0 ]
   [ ! -e "$SENT" ]
   [[ "$output" == *"Host key verification failed"* ]]
@@ -138,7 +138,7 @@ STUB
 }
 
 @test "anything but -- after the host is a usage error" {
-  run "$fx/scripts/unlock" host-a -p 2222
+  run "$repo/autark8s-tools/bin/autark8s-unlock" host-a -p 2222
   [ "$status" -ne 0 ]
-  [[ "$output" == *"usage: scripts/unlock <host> [-- <ssh options...>]"* ]]
+  [[ "$output" == *"usage: autark8s-unlock <host> [-- <ssh options...>]"* ]]
 }

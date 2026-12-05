@@ -16,17 +16,17 @@ How to write a test or a check in this repo. [design/testing.md](../design/testi
 
 - **Tests run in parallel** (`bats --jobs`, through rush, in the `test` task of [mise.toml](../mise.toml)). A test shares nothing with another: its files go in its own `$BATS_TEST_TMPDIR` or a `mktemp` folder, never a fixed path.
 - **Tests never touch real state.**
-  - A test builds a fixture tree in `$BATS_TEST_TMPDIR`. A check runs against it with `scripts/check --root <dir> --only <name>`.
+  - A test builds a fixture tree in `$BATS_TEST_TMPDIR`. A check runs against it with `autark8s-check --root <dir> --only <name>`.
   - Stubs for the tools the code calls (`ssh`, `nmcli`, `kubectl`, `helm`, `sops`, `curl` for the Robot API) go first on `PATH` and record their arguments to a file. The test then asserts what was asked for.
   - A test that needs the runtime folder uses a fresh tmpfs folder, `mktemp -d /dev/shm/autark8s-test.XXXXXX`, and skips when `/dev/shm` isn't tmpfs.
-  - A git hook exports `GIT_DIR` and its kin for the real repo. The tests of `scripts/check` and `scripts/pre-push` unset them, so tools that find files through git read the fixture.
+  - A git hook exports `GIT_DIR` and its kin for the real repo. The tests of `autark8s-check` and `scripts/pre-push` unset them, so tools that find files through git read the fixture.
   - Never run a network tool such as `nmcli`, `ip` or `sysctl` for real in a test: the workstation's network is real. `nmcli --offline`, and `nft -c` in a private namespace (`unshare -rn`), change nothing.
 - **A stub prints what the real tool prints, where it prints it,** and fails the way the real tool fails. A stub more forgiving than the tool hides the fault the test exists for. Take a fixture from a real run when one exists.
 - **A test that needs a tool, or a capability of the machine, skips and says why:** `skip "xorriso is not installed"`, `skip "/dev/shm is not tmpfs"`. It never fails for a missing one, so a workstation runs more tests than CI does.
 - **A secret a test must hide is a sentinel.** The test plants a known value and asserts it appears in no output, log or file. Secrets in fixtures are throwaway, made by the test.
 - **Never put a `! cmd` line in the middle of a test.** bats runs a test with `set -e`, and bash never stops on a negated command, so the line asserts nothing unless it is the test's last. Write `if cmd; then echo "why it failed"; return 1; fi`.
 - **A time limit in a test leaves room for a busy runner.** Every test file runs at once, so a step that takes a second alone can take several. Only a test of the limit itself sets a short one.
-- **No test runs every check on the real repo.** `mise run pre-push` runs `scripts/check` on it beside the tests, so a new check can't land while the repo fails it.
+- **No test runs every check on the real repo.** `mise run pre-push` runs `autark8s-check` on it beside the tests, so a new check can't land while the repo fails it.
 
 ### Roles and scripts that change a machine
 
@@ -51,7 +51,7 @@ These are tested on rendered scenarios and stubs, on this machine. None reaches 
 - **`mise run host-vm`** is `tests/host-vm/run fresh`: the playbook on a host that was just installed, then again, expecting no change; then a reboot, and the checks again. It takes about eight minutes.
 - **`tests/host-vm/run fresh --base <commit>`** is the same on a VM that commit's install playbook installed and nothing has set up: a host installed before an update of the repo and set up after it. It runs nothing when that commit installs the same host as the working tree.
 - **`tests/host-vm/run upgrade --base <commit> --no-change`** starts from a VM that commit's install playbook installed, sets it up from that commit's tree, then runs the working tree against it and fails if a task changes; it reboots and checks again too. A commit whose install can't run in a VM gets the working tree's image. Use it for a change that must not alter a host, such as a refactoring of a role. Without `--no-change` it prints the tasks that changed.
-- **The machine is one host file,** [tests/host-vm/fixture/topology/hosts/vm-1.yaml](../tests/host-vm/fixture/topology/hosts/vm-1.yaml), with two clusters and a vSwitch beside it, and a second host file, `vm-2.yaml`, that no VM runs: its address belongs to a stand-in for its API proxy. The test copies the repo, puts the fixture in place of the topology's hosts, clusters and vSwitches, the admins' keys and the SOPS files, and runs that copy's `scripts/ansible`.
+- **The machine is one host file,** [tests/host-vm/fixture/topology/hosts/vm-1.yaml](../tests/host-vm/fixture/topology/hosts/vm-1.yaml), with two clusters and a vSwitch beside it, and a second host file, `vm-2.yaml`, that no VM runs: its address belongs to a stand-in for its API proxy. The test copies the repo, puts the fixture in place of the topology's hosts, clusters and vSwitches, the admins' keys and the SOPS files, and runs that copy's `autark8s-ansible`.
 - **What the playbook must leave** is in [tests/host-vm/verify](../tests/host-vm/verify), one line per expectation. A role that sets up something new gets its line there, and the fixture gets what the role needs to do it.
 - **`--keep`** leaves the VM running after the run and prints how to reach and stop it. A failed run keeps Ansible's logs and the console log under `.cache/host-vm/run/`.
 - **When it finds a fault in a role,** fix the role. Don't teach the test to accept a task that changes on the second run.
@@ -64,18 +64,18 @@ These are tested on rendered scenarios and stubs, on this machine. None reaches 
 - **It needs** what the host VM test needs, and `podman` or `docker`: `uefi-mirror` first installs from a Debian system that [tests/host-vm/standin-debian](../tests/host-vm/standin-debian) builds in a container.
 - **A variant's machine** is its host file in [tests/host-vm/fixture/variants/](../tests/host-vm/fixture/variants/), which takes the place of `vm-1.yaml`, and its firmware and drives in [tests/host-vm/vm.sh](../tests/host-vm/vm.sh).
 - **What the install must leave** is in [tests/host-vm/check-install](../tests/host-vm/check-install), one line per expectation, for either firmware and for one drive or a mirror. A change to what the kickstart makes gets its line there.
-- **After the check** the storage playbook's dry run must accept the host, the storage playbook runs, and the host reboots. On `bios-mirror`, `scripts/prove-mirror` must pass too.
+- **After the check** the storage playbook's dry run must accept the host, the storage playbook runs, and the host reboots. On `bios-mirror`, `autark8s-prove-mirror` must pass too.
 - **A failed run** keeps the playbooks' logs and the console log under `.cache/host-vm/install/`.
 
 ### BSD tools and bash 5
 
-- **Scripts and tests run with bash 5 or later, on GNU tools and on BSD tools.** [scripts/lib.sh](../scripts/lib.sh) refuses an older bash and says how to install one. Write one form of each command that works with both sets of tools, not a branch on the operating system:
+- **Scripts and tests run with bash 5 or later, on GNU tools and on BSD tools.** [autark8s-tools/lib/lib.sh](../autark8s-tools/lib/lib.sh) refuses an older bash and says how to install one. Write one form of each command that works with both sets of tools, not a branch on the operating system:
   - bash features are fine: `declare -A`, `mapfile`, `${x,,}`;
   - no `sed -i`: write to a temp file and copy it back. `paste -sd, -`, with the `-`. `base64 --decode`, not `-d`;
   - `stat -c %a` exists only in GNU: a test tries it first and falls back to `stat -f %Lp`;
   - `wc -l` pads its count with spaces on macOS: use it in `$((...))`, never in a string;
   - `/var` is a symlink to `/private/var` on macOS, so a test that compares paths builds its fixture from `$(cd "$BATS_TEST_TMPDIR" && pwd -P)`.
-- **Code that runs on a host stays Linux:** the probes `scripts/robot` sends over SSH, the Ansible roles, the rescue system's commands. A test that runs such code on this machine skips unless it has Linux and the GNU tools: `load linux-only`, then `linux_only "<why>"` ([tests/scripts/linux-only.bash](../tests/scripts/linux-only.bash)).
+- **Code that runs on a host stays Linux:** the probes `autark8s-robot` sends over SSH, the Ansible roles, the rescue system's commands. A test that runs such code on this machine skips unless it has Linux and the GNU tools: `load linux-only`, then `linux_only "<why>"` ([tests/scripts/linux-only.bash](../tests/scripts/linux-only.bash)).
 - **The macOS RAM disk is tested with stubs** of `uname`, `df`, `hdiutil` and `diskutil` from [macos-stubs.bash](../tests/scripts/macos-stubs.bash), so those tests run on Linux too.
 - **The BSD job isn't macOS.** It can't see macOS-only behaviour such as the `/var` symlink, `hdiutil` and `diskutil`. A change in those areas still needs a run on a Mac. The job skips `talos-validate`, which needs podman or Docker.
 
@@ -83,7 +83,7 @@ These are tested on rendered scenarios and stubs, on this machine. None reaches 
 
 - `cmd | grep -q` under `pipefail` fails when `grep` exits early and `cmd` gets SIGPIPE. Read the output into a variable first.
 - An EXIT trap can't see a `local` variable once the function has returned. Make the variable global.
-- mise shims pick a tool version by the current folder, so a script run from a fixture loses the repo's pins. `scripts/lib.sh` loads the repo's `mise env` first, and a test that moves `HOME` does the same.
+- mise shims pick a tool version by the current folder, so a script run from a fixture loses the repo's pins. `autark8s-tools/lib/lib.sh` loads the repo's `mise env` first, and a test that moves `HOME` does the same.
 
 ## 3. OpenTofu module tests
 
@@ -97,7 +97,7 @@ These are tested on rendered scenarios and stubs, on this machine. None reaches 
 
 | Rule                                                                                    | Enforced by                                                                           |
 | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| A check is one file, `scripts/check.d/<name>.sh`, that defines `check_<name>`           | The runner, [scripts/check](../scripts/check), which sources every file in the folder |
+| A check is one file, `scripts/check.d/<name>.sh`, that defines `check_<name>`           | The runner, [autark8s-check](../autark8s-tools/bin/autark8s-check), which sources every file in the folder |
 | A check writes only to its own `mktemp` folder and depends on no other check having run | Review; the checks run in parallel                                                    |
 | A check prints each offending path and returns non-zero to fail                         | Review                                                                                |
 | A check has a passing fixture and a failing one that asserts the message                | Review, in [tests/scripts/check.bats](../tests/scripts/check.bats)                    |

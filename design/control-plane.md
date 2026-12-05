@@ -56,7 +56,7 @@ On a small cluster of this shape, expect the pods to use a few GiB in all, with 
 
 - **Control planes on more hosts make the API name more available.** The name points at every host that runs a control plane, and each host's proxy passes a connection on to another host while its own control planes are down ([api-proxy.md](networking/api-proxy.md)). Control planes of several clusters can share a host. Inside the cluster, components reach the API through KubePrism, Talos's local load balancer on every node, which uses whichever control plane is up.
 - **Start a control plane at 6 GiB and 2 vCPUs,** as the example clusters do. That leaves about 4.2 GiB allocatable.
-  - The cost: 6 GiB of a host's memory is not available to workloads. `scripts/host-capacity` shows what each host has left.
+  - The cost: 6 GiB of a host's memory is not available to workloads. `autark8s-host-capacity` shows what each host has left.
 - **Grow it to 8 GiB,** as a rule of thumb, when the pods' peak gets within a quarter of allocatable, or when the cluster holds many objects. The quarter is a margin to act on, not a measured limit.
   - The cost: another 2 GiB per control plane.
 - **Where to look:** the Nodes row of the Cluster capacity dashboard (`dashboards/clusters/capacity.json`) shows a node's memory used against its allocatable. `PodsEvicted` warns when a kubelet starts evicting ([alerting.md](observability/alerting.md#2-where-alerts-are-defined)); [docs/troubleshooting/pods-short-of-resources.md](../docs/troubleshooting/pods-short-of-resources.md) says what to check.

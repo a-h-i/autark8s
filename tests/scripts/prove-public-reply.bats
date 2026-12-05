@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for scripts/prove-public-reply against stub kubectl, talosctl, tcpdump,
+# Tests for autark8s-prove-public-reply against stub kubectl, talosctl, tcpdump,
 # curl and sleep. The stubs replay text captures; nothing touches a cluster.
 
 setup() {
@@ -12,9 +12,9 @@ setup() {
   bin=$BATS_TEST_TMPDIR/bin
   export PCAP_DIR=$BATS_TEST_TMPDIR/pcap
   mkdir -p "$fx" "$bin" "$PCAP_DIR"
-  cp -r "$repo/scripts" "$fx/"
-  printf '#!/bin/sh\necho "export KUBECONFIG=/dev/null"\n' >"$fx/scripts/kubeconfig"
-  printf '#!/bin/sh\necho /dev/null\n' >"$fx/scripts/talosconfig"
+  mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
+  printf '#!/bin/sh\necho "export KUBECONFIG=/dev/null"\n' >"$bin/autark8s-kubeconfig"
+  printf '#!/bin/sh\necho /dev/null\n' >"$bin/autark8s-talosconfig"
   cat >"$bin/kubectl" <<'STUB'
 #!/bin/sh
 case "$*" in
@@ -49,7 +49,7 @@ if grep -q '^# cut mid-frame' "$f"; then
 fi
 STUB
   printf '#!/bin/sh\nexit 0\n' >"$bin/sleep"
-  chmod +x "$bin"/* "$fx/scripts/kubeconfig" "$fx/scripts/talosconfig"
+  chmod +x "$bin"/*
   export PATH=$bin:$PATH
   cat >"$PCAP_DIR/services.json" <<'JSON'
 {"items":[
@@ -82,7 +82,7 @@ good_capture() {
 
 @test "prove-public-reply passes when replies go to the MAC the SYN came from and enp2s0 is quiet" {
   good_capture
-  run "$fx/scripts/prove-public-reply" t grafana.example
+  run "$repo/autark8s-tools/bin/autark8s-prove-public-reply" t grafana.example
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
@@ -93,7 +93,7 @@ good_capture() {
   good_capture
   echo "# cut mid-frame" >>"$a/enp1s0"
   echo "# cut mid-frame" >>"$a/enp2s0"
-  run "$fx/scripts/prove-public-reply" t grafana.example
+  run "$repo/autark8s-tools/bin/autark8s-prove-public-reply" t grafana.example
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
@@ -103,7 +103,7 @@ good_capture() {
 @test "prove-public-reply names the MAC when a reply goes to another MAC" {
   good_capture
   frame 52:54:00:00:00:01 02:00:00:00:00:99 203.0.113.5.443 198.51.100.7.40000 . >>"$a/enp1s0"
-  run "$fx/scripts/prove-public-reply" t grafana.example
+  run "$repo/autark8s-tools/bin/autark8s-prove-public-reply" t grafana.example
   [ "$status" -eq 1 ]
   [[ "$output" == *"went to 02:00:00:00:00:99, the SYN came from 02:00:00:00:00:01"* ]]
 }
@@ -111,7 +111,7 @@ good_capture() {
 @test "prove-public-reply fails when the address shows traffic on enp2s0" {
   good_capture
   frame 52:54:00:21:01:15 02:00:00:00:00:02 203.0.113.5.443 198.51.100.7.40000 S. >"$a/enp2s0"
-  run "$fx/scripts/prove-public-reply" t grafana.example
+  run "$repo/autark8s-tools/bin/autark8s-prove-public-reply" t grafana.example
   [ "$status" -eq 1 ]
   [[ "$output" == *"traffic for 203.0.113.5 on enp2s0"* ]]
 }
@@ -127,7 +127,7 @@ dsr_capture() {
 
 @test "prove-public-reply passes when another node runs the backend and replies to the MAC the SYN came from" {
   dsr_capture
-  run "$fx/scripts/prove-public-reply" t grafana.example
+  run "$repo/autark8s-tools/bin/autark8s-prove-public-reply" t grafana.example
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
@@ -137,7 +137,7 @@ dsr_capture() {
 @test "prove-public-reply names the node when its reply goes to another MAC" {
   dsr_capture
   frame 52:54:00:00:00:02 02:00:00:00:00:99 203.0.113.5.443 198.51.100.7.40000 . >>"$b/enp1s0"
-  run "$fx/scripts/prove-public-reply" t grafana.example
+  run "$repo/autark8s-tools/bin/autark8s-prove-public-reply" t grafana.example
   [ "$status" -eq 1 ]
   [ "$output" = "FAIL: a reply from 203.0.113.5 on enp1s0 of node-b went to 02:00:00:00:00:99, the SYN came from 02:00:00:00:00:01" ]
 }
@@ -145,7 +145,7 @@ dsr_capture() {
 @test "prove-public-reply fails when the backend's node shows traffic on enp2s0" {
   dsr_capture
   frame 52:54:00:21:01:15 02:00:00:00:00:02 203.0.113.5.443 198.51.100.7.40000 S. >"$b/enp2s0"
-  run "$fx/scripts/prove-public-reply" t grafana.example
+  run "$repo/autark8s-tools/bin/autark8s-prove-public-reply" t grafana.example
   [ "$status" -eq 1 ]
   [ "$output" = "FAIL: traffic for 203.0.113.5 on enp2s0 of node-b" ]
 }
@@ -153,7 +153,7 @@ dsr_capture() {
 @test "prove-public-reply fails when no node replies" {
   dsr_capture
   echo "# a pcap with a header and no packets" >"$b/enp1s0"
-  run "$fx/scripts/prove-public-reply" t grafana.example
+  run "$repo/autark8s-tools/bin/autark8s-prove-public-reply" t grafana.example
   [ "$status" -eq 1 ]
   [ "$output" = "FAIL: no reply from 203.0.113.5 on enp1s0 of node-a, node-b" ]
 }
@@ -161,7 +161,7 @@ dsr_capture() {
 @test "prove-public-reply fails when the Service has no ready endpoint" {
   good_capture
   backends
-  run "$fx/scripts/prove-public-reply" t grafana.example
+  run "$repo/autark8s-tools/bin/autark8s-prove-public-reply" t grafana.example
   [ "$status" -eq 1 ]
   [ "$output" = "FAIL: no ready endpoint for envoy-gateway-system/envoy" ]
 }
@@ -169,7 +169,7 @@ dsr_capture() {
 @test "prove-public-reply fails when no lease is found" {
   good_capture
   touch "$PCAP_DIR/no-lease"
-  run "$fx/scripts/prove-public-reply" t grafana.example
+  run "$repo/autark8s-tools/bin/autark8s-prove-public-reply" t grafana.example
   [ "$status" -eq 1 ]
   [[ "$output" == "FAIL: no lease holder for envoy-gateway-system/envoy" ]]
 }
@@ -177,7 +177,7 @@ dsr_capture() {
 @test "prove-public-reply names the NIC when its capture fails" {
   good_capture
   echo "apid: no such interface" >"$a/enp2s0.fail"
-  run "$fx/scripts/prove-public-reply" t grafana.example
+  run "$repo/autark8s-tools/bin/autark8s-prove-public-reply" t grafana.example
   [ "$status" -eq 1 ]
   [[ "$output" == "FAIL: the capture on enp2s0 of node-a failed: apid: no such interface" ]]
 }
@@ -185,7 +185,7 @@ dsr_capture() {
 @test "prove-public-reply names the NIC when its capture is empty" {
   good_capture
   : >"$a/enp1s0"
-  run "$fx/scripts/prove-public-reply" t grafana.example
+  run "$repo/autark8s-tools/bin/autark8s-prove-public-reply" t grafana.example
   [ "$status" -eq 1 ]
   [[ "$output" == "FAIL: cannot read the enp1s0 capture of node-a: tcpdump: truncated dump file" ]]
 }

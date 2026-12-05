@@ -39,7 +39,7 @@ env_of() {
 
 @test "every signal with the local writer is valid Alloy" {
   every_signal local
-  run "$repo/scripts/check" --root "$fx" --only alloy-syntax
+  run "$repo/autark8s-tools/bin/autark8s-check" --checks "$repo/scripts/check.d" --root "$fx" --only alloy-syntax
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
@@ -47,7 +47,7 @@ env_of() {
 
 @test "every signal with the remote writer is valid Alloy" {
   every_signal remote
-  run "$repo/scripts/check" --root "$fx" --only alloy-syntax
+  run "$repo/autark8s-tools/bin/autark8s-check" --checks "$repo/scripts/check.d" --root "$fx" --only alloy-syntax
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }

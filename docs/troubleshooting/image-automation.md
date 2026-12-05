@@ -1,6 +1,6 @@
 # Image automation doesn't deploy a new image
 
-A new image is in the registry, but its tag doesn't reach `main`, or the cluster's `apps` layer stops applying. This covers every cluster that runs Flux's image automation ([image-automation.md](../image-automation.md)); `example-forgejo` is the example. Run `eval "$(scripts/kubeconfig <cluster>)"` first.
+A new image is in the registry, but its tag doesn't reach `main`, or the cluster's `apps` layer stops applying. This covers every cluster that runs Flux's image automation ([image-automation.md](../image-automation.md)); `example-forgejo` is the example. Run `eval "$(autark8s-kubeconfig <cluster>)"` first.
 
 ## Healthy
 

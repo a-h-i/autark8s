@@ -3,8 +3,36 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+# Downloaded schemas are cached in the checked tree's .cache/kubeconform (or $KUBECONFORM_CACHE), so a later
+# run needs no network: delete the folder to fetch them again.
+
+# kubeconform_manifests: validate the manifests on stdin with `kubeconform -strict`.
+# Kubernetes' own kinds are checked against the Kubernetes schemas and every other
+# kind against the CRDs catalog, each in its own run: kubeconform caches only the
+# schemas it finds, so trying both sources for every kind would go online on every
+# run. No CustomResourceDefinition is checked (the API server validates those). A kind
+# without a schema fails.
+kubeconform_manifests() {
+  local cache=${KUBECONFORM_CACHE:-${REPO_ROOT:?kubeconform_manifests: set KUBECONFORM_CACHE or run it from a check}/.cache/kubeconform}
+  local builtin='^(v1|(apps|batch|policy|autoscaling|(admissionregistration|apiextensions|apiregistration|authentication|authorization|certificates|coordination|discovery|events|networking|node|scheduling|storage|rbac.authorization|flowcontrol.apiserver)\.k8s\.io)/.+)$'
+  local k8s="https://raw.githubusercontent.com/yannh/kubernetes-json-schema/master/{{.NormalizedKubernetesVersion}}-standalone{{.StrictSuffix}}/{{.ResourceKind}}{{.KindSuffix}}.json"
+  local crds="https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json"
+  local manifests part bad=0
+  mkdir -p -- "$cache" || return 1
+  manifests=$(cat)
+  part=$(B=$builtin yq 'select(.apiVersion | test(strenv(B)))' <<<"$manifests") || return 1
+  if [[ -n $part ]]; then
+    kubeconform -strict -summary -skip CustomResourceDefinition -cache "$cache" -schema-location "$k8s" - <<<"$part" || bad=1
+  fi
+  part=$(B=$builtin yq 'select(.apiVersion | test(strenv(B)) | not)' <<<"$manifests") || return 1
+  if [[ -n $part ]]; then
+    kubeconform -strict -summary -skip CustomResourceDefinition -cache "$cache" -schema-location "$crds" - <<<"$part" || bad=1
+  fi
+  return "$bad"
+}
+
 # Every overlay builds with kustomize, and its output passes kubeconform -strict
-# (kubeconform_manifests in scripts/lib.sh), after Flux's variable substitution
+# (kubeconform_manifests below), after Flux's variable substitution
 # from the cluster's cluster-vars and the settings in kubernetes/clusters/settings/*-vars.yaml.
 # Overlays: kubernetes/infrastructure/{controllers,configs}/<cluster>,
 # kubernetes/apps/<cluster> and kubernetes/clusters/<cluster>, each holding a

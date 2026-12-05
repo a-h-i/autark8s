@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for scripts/ansible, with a stub ansible-playbook that prints its
+# Tests for autark8s-ansible, with a stub ansible-playbook that prints its
 # working directory and each argument on its own line.
 
 setup() {
@@ -12,7 +12,7 @@ setup() {
   # behind the /var -> /private/var symlink, so compare against the real path.
   fx=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/repo
   mkdir -p "$fx/ansible/playbooks" "$fx/topology/hosts"
-  cp -r "$repo/scripts" "$fx/"
+  mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
   : >"$fx/ansible/playbooks/storage.yml"
   printf 'name: host-a\n' >"$fx/topology/hosts/host-a.yaml"
   printf 'name: host-b\n' >"$fx/topology/hosts/host-b.yaml"
@@ -28,55 +28,55 @@ EOF
 }
 
 @test "runs the playbook for one host as a dry run by default" {
-  output=$("$fx/scripts/ansible" storage host-a 2>"$BATS_TEST_TMPDIR/err")
+  output=$("$repo/autark8s-tools/bin/autark8s-ansible" storage host-a 2>"$BATS_TEST_TMPDIR/err")
   expected=$(printf '%s\n' "cwd=$fx/ansible" arg=playbooks/storage.yml arg=--limit arg=host-a arg=--check)
   [ "$output" = "$expected" ]
   grep -q -- "--apply" "$BATS_TEST_TMPDIR/err"
 }
 
 @test "--apply runs it without --check" {
-  output=$("$fx/scripts/ansible" storage host-a --apply 2>"$BATS_TEST_TMPDIR/err")
+  output=$("$repo/autark8s-tools/bin/autark8s-ansible" storage host-a --apply 2>"$BATS_TEST_TMPDIR/err")
   expected=$(printf '%s\n' "cwd=$fx/ansible" arg=playbooks/storage.yml arg=--limit arg=host-a)
   [ "$output" = "$expected" ]
 }
 
 @test "arguments after -- reach ansible-playbook" {
-  output=$("$fx/scripts/ansible" storage host-a -- --diff -e "a=b c" 2>"$BATS_TEST_TMPDIR/err")
+  output=$("$repo/autark8s-tools/bin/autark8s-ansible" storage host-a -- --diff -e "a=b c" 2>"$BATS_TEST_TMPDIR/err")
   expected=$(printf '%s\n' "cwd=$fx/ansible" arg=playbooks/storage.yml arg=--limit arg=host-a arg=--check arg=--diff arg=-e "arg=a=b c")
   [ "$output" = "$expected" ]
 }
 
 @test "works from another directory" {
-  cd "$BATS_TEST_TMPDIR"
-  output=$("$fx/scripts/ansible" storage host-a 2>"$BATS_TEST_TMPDIR/err")
+  cd "$fx/topology"
+  output=$("$repo/autark8s-tools/bin/autark8s-ansible" storage host-a 2>"$BATS_TEST_TMPDIR/err")
   grep -qx "cwd=$fx/ansible" <<<"$output"
 }
 
 @test "refuses a playbook that doesn't exist" {
-  run "$fx/scripts/ansible" nope host-a
+  run "$repo/autark8s-tools/bin/autark8s-ansible" nope host-a
   [ "$status" -eq 1 ]
   [[ "$output" == *"no playbook nope"* ]]
   [[ "$output" != *"cwd="* ]]
 }
 
 @test "refuses a host without a host file" {
-  run "$fx/scripts/ansible" storage host-z
+  run "$repo/autark8s-tools/bin/autark8s-ansible" storage host-z
   [ "$status" -eq 1 ]
   [[ "$output" == *"no host file for host-z"* ]]
   [[ "$output" != *"cwd="* ]]
 }
 
 @test "refuses a pattern in place of a host" {
-  run "$fx/scripts/ansible" storage 'host-*'
+  run "$repo/autark8s-tools/bin/autark8s-ansible" storage 'host-*'
   [ "$status" -eq 1 ]
   [[ "$output" != *"cwd="* ]]
 }
 
 @test "refuses a missing host, and an unknown option" {
-  run "$fx/scripts/ansible" storage
+  run "$repo/autark8s-tools/bin/autark8s-ansible" storage
   [ "$status" -eq 1 ]
   [[ "$output" == *"usage:"* ]]
-  run "$fx/scripts/ansible" storage host-a --check
+  run "$repo/autark8s-tools/bin/autark8s-ansible" storage host-a --check
   [ "$status" -eq 1 ]
   [[ "$output" == *"usage:"* ]]
   [[ "$output" != *"cwd="* ]]

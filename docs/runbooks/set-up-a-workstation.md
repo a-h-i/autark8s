@@ -5,12 +5,14 @@
 
 The repo is already your team's own, set up as [getting started](../getting-started.md) says. The first admin made their age key there; this page is for everyone after.
 
-What you set up depends on your role. `scripts/doctor <role>` checks a machine for one, and each role includes the ones before it:
+What you set up depends on your role. `autark8s-doctor <role>` checks a machine for one, and each role includes the ones before it:
 
 | Role                | For                                                                                        | Steps                                                                                                                                                                                            |
 | ------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `repo`, the default | Editing the repo, and running `scripts/check` and the tests                                | 1, 3 and 6, plus podman or Docker: `talos-validate` runs kube-apiserver in a container. Step 7 too, to read a cluster through your identity provider                                             |
+| `repo`, the default | Editing the repo, and running `autark8s-check` and the tests                                | 1, 3 and 6. Step 7 too, to read a cluster through your identity provider                                             |
 | `admin`             | Also decrypting secrets, and running OpenTofu and the credential scripts against a cluster | All, and `ssh-keygen` (`openssh-client` on Debian and Ubuntu; Fedora and macOS have it). Step 5 needs action on macOS only: the scripts keep credentials in memory, which needs a RAM disk there |
+
+This repo's `talos-validate` check needs podman or Docker, which runs kube-apiserver in a container; the doctor doesn't check for it.
 
 The `repo` role works on Linux and on macOS, with Homebrew's bash: the scripts need bash 5 or later, and work with macOS's own tools. The `admin` role works on both too: on macOS, with a RAM disk.
 
@@ -73,36 +75,36 @@ The scripts keep decrypted files under `$XDG_RUNTIME_DIR/autark8s/<cluster>/`, a
 - **macOS** has no tmpfs, so make a RAM disk, without root:
 
   ```
-  scripts/ramdisk
+  autark8s-ramdisk
   export XDG_RUNTIME_DIR=/Volumes/autark8s-runtime
   ```
 
   - Put the `export` in your shell's profile.
-  - The disk lasts until a reboot, not until you log out: run `scripts/ramdisk` again after each reboot.
+  - The disk lasts until a reboot, not until you log out: run `autark8s-ramdisk` again after each reboot.
   - Remove it, with everything on it, when you're done: `diskutil eject /Volumes/autark8s-runtime`.
   - Its pages can reach swap, which macOS always encrypts on disk.
 
 ## 6. The check
 
 ```
-scripts/doctor
-scripts/doctor admin
+autark8s-doctor
+autark8s-doctor admin
 ```
 
-On macOS, make the RAM disk (step 5) before `scripts/doctor admin`. Run the one for your role. It prints a header per group, then one `OK` or `FAIL` line per check; every line should say `OK`. It exits 1 if a check failed, and 2 for a role it doesn't know.
+On macOS, make the RAM disk (step 5) before `autark8s-doctor admin`. Run the one for your role. It prints a header per group, then one `OK` or `FAIL` line per check; every line should say `OK`. It exits 1 if a check failed, and 2 for a role it doesn't know.
 
 ## 7. Access to clusters and hosts
 
 - **Clusters, as an admin:** your age key is enough, with no sign-in. The kubeconfig has the admin role and lasts 12 hours:
 
   ```
-  eval "$(scripts/kubeconfig <cluster>)"
+  eval "$(autark8s-kubeconfig <cluster>)"
   ```
 
 - **Clusters, as anyone else:** sign in through your identity provider. It needs no age key, so the `repo` role can use it:
 
   ```
-  eval "$(scripts/kubeconfig <cluster> --oidc)"
+  eval "$(autark8s-kubeconfig <cluster> --oidc)"
   ```
 
   - Any `kubectl` command then opens the browser to sign in. Run `kubectl` inside the repo, where mise puts kubelogin (`kubectl oidc-login`) on `PATH`, or install kubelogin yourself to use it elsewhere.
@@ -113,6 +115,6 @@ On macOS, make the RAM disk (step 5) before `scripts/doctor admin`. Run the one 
 
 ## Day to day
 
-- **The checks:** `mise run check` runs the static checks (`scripts/check`), and `mise run test` the script tests (`bats tests/scripts`), each in parallel. `mise run pre-push` runs both in parallel, and stops both at the first failure. CI runs the same two.
+- **The checks:** `mise run check` runs the static checks (`autark8s-check`), and `mise run test` the script tests (`bats tests/scripts`), each in parallel. `mise run pre-push` runs both in parallel, and stops both at the first failure. CI runs the same two.
 - **The pre-push hook** (`scripts/pre-push`) runs `mise run pre-push` before every push, on a copy of each commit being pushed. An uncommitted change or an untracked file in your checkout does not count. To skip it once, run `git push --no-verify`.
 - **To change a tool version,** edit `mise.toml`, run `mise lock`, and commit both files. `mise lock` records each tool for Linux and macOS, on x64 and arm64.

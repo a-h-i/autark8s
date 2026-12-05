@@ -5,14 +5,14 @@ Gives a host whose system is on a mirror a new drive in place of a failed one, w
 - **Needs:** the host running on its good drive and reachable over SSH, its host file in `topology/hosts/`, and either of these:
   - the drive failed and is still in the host;
   - the drive failed and Hetzner has already replaced it with a blank one.
-- **Leaves:** every array whole on both drives, the boot loader on both, and the host file naming the new drive. `scripts/prove-mirror <host>` prints `PASS`.
-- **Covers a BIOS host.** On a UEFI host the steps refill every array, the EFI partition's included, but none gives the new drive a boot entry in the firmware, and `scripts/prove-mirror` refuses a UEFI host. `Missing: no steps are recorded for a UEFI host's boot entry.`
+- **Leaves:** every array whole on both drives, the boot loader on both, and the host file naming the new drive. `autark8s-prove-mirror <host>` prints `PASS`.
+- **Covers a BIOS host.** On a UEFI host the steps refill every array, the EFI partition's included, but none gives the new drive a boot entry in the firmware, and `autark8s-prove-mirror` refuses a UEFI host. `Missing: no steps are recorded for a UEFI host's boot entry.`
 
 Run the commands marked `ssh` on the host, as root, in one shell kept open from step 1 to step 9: `ssh root@<ip>`. The shell holds names (`GOOD`, `BAD`, `GK`, `BK`, `NEW`) that the steps use. If you lose the shell, for instance in a reboot, open a new one and run the naming lines of step 2 and step 4 again: a step that finds a name empty stops and says so. After step 6, the steps left need only `NEW=` from step 4. If you run step 4's whole block then, its last line prints `STOP: … holds a member of an array`: that is expected, since the new drive now holds the members step 6 added. `<ip>` is the `address` in the host file. Run the rest from the repo root. Steps 2 to 8 change the host or ask Hetzner, so a person runs them, or says OK to each. Steps 1, 9 and 10 only read.
 
 **The host runs on one drive until step 9 ends.** If that drive fails too, the data is lost. A rebuild takes as long as the arrays are big. On HDDs, `/boot`, the root and a 20 GiB volume group together take a few minutes, and a volume group that takes the rest of two 6 TB drives takes 9 to 14 hours: it syncs at 112 MB/s at its start and 175 MB/s at 28%. The pools stay usable meanwhile, and a reboot only pauses the rebuild. Until step 8 is done, though, a reboot may not come back: step 5 copies GRUB's boot code to the new drive and empties its BIOS boot partition, which stays empty until step 8, so if the firmware tries the new drive first it finds no core image. Whether it then falls through to the good drive is untested. Avoid a reboot until step 8; if one happens and the host doesn't come back, boot the rescue system, and step 8 run from there is the way back.
 
-While a big array rebuilds, a `scripts/ansible storage` or `host` run is slow, not hung. The storage dry run takes several minutes where it takes 37 seconds otherwise, because `mdadm --examine` of each whole drive waits on the HDDs' heads.
+While a big array rebuilds, a `autark8s-ansible storage` or `host` run is slow, not hung. The storage dry run takes several minutes where it takes 37 seconds otherwise, because `mdadm --examine` of each whole drive waits on the HDDs' heads.
 
 When a step fails or refuses, [host-storage.md](../troubleshooting/host-storage.md) and [host-boot-and-unlock.md](../troubleshooting/host-boot-and-unlock.md) say what to look at.
 
@@ -78,7 +78,7 @@ Then `cat /proc/mdstat` shows every array with one member, `[2/1]`, and none `(F
 
 Skip this step if Hetzner has already done it. Ask Hetzner support in Robot to replace the drive, naming the host (`provider_id` in the host file) and the drive's serial from step 1. Ask for the same model or a drive at least as big. The host is powered down for it.
 
-- When the host is back, unlock it: `scripts/unlock <host>`. It reaches the unlock as fast as usual, since the members removed in step 2 are not waited for. The initramfs waits only for a member the arrays still expect, such as a drive that died between a shutdown and the boot, and then starts the root's array without it (dracut's `rd.retry`; that wait is not measured).
+- When the host is back, unlock it: `autark8s-unlock <host>`. It reaches the unlock as fast as usual, since the members removed in step 2 are not waited for. The initramfs waits only for a member the arrays still expect, such as a drive that died between a shutdown and the boot, and then starts the root's array without it (dracut's `rd.retry`; that wait is not measured).
 - Open a new shell, and run the naming lines and the check of step 2 again, with the same ids: the check must print `ok`, since `$BAD` is gone and `$GOOD` must still be the drive with the members. Then check that `cat /proc/mdstat` shows every array with one member.
 - The removal commands of step 2 are not needed again.
 
@@ -170,7 +170,7 @@ done
 From the repo root:
 
 ```
-scripts/robot host probe <host> --write --force
+autark8s-robot host probe <host> --write --force
 ```
 
 - It reads the host over SSH and writes the `hardware` block of the host file again. `git diff topology/hosts/<host>.yaml` shows the failed drive's `hardware.drives` entry replaced by the new drive's, with its `id`, size and model.
@@ -178,7 +178,7 @@ scripts/robot host probe <host> --write --force
 Then in the host file, change the `drives` of `storage.arrays.<array>` from the failed drive's id to the new drive's id, in the same place in the list.
 
 ```
-scripts/robot host verify <host>
+autark8s-robot host verify <host>
 ```
 
 - It prints no difference. Commit the host file in a pull request.
@@ -222,7 +222,7 @@ watch -n 60 cat /proc/mdstat
 ## 10. Prove it
 
 ```
-scripts/prove-mirror <host>
+autark8s-prove-mirror <host>
 ```
 
 - It prints `PASS`: every array whole, the root, `/boot` and the volume groups on them, the boot loader on both drives with the same core image, and `mdadm.conf` naming every array.

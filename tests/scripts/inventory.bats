@@ -10,10 +10,11 @@
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   fx=$BATS_TEST_TMPDIR/repo
-  mkdir -p "$fx/scripts" "$fx/ansible/inventory" "$fx/topology/hosts" "$fx/topology/clusters" "$fx/topology/vswitches"
-  cp "$repo/scripts/lib.sh" "$fx/scripts/lib.sh"
-  cp "$repo/ansible/inventory/topology.sh" "$fx/ansible/inventory/topology.sh" 2>/dev/null || true
-  inv=$fx/ansible/inventory/topology.sh
+  mkdir -p "$fx/topology/hosts" "$fx/topology/clusters" "$fx/topology/vswitches"
+  inv=$repo/ansible/inventory/topology.sh
+  export HOME=$BATS_TEST_TMPDIR
+  touch "$fx/autark8s.yaml"
+  cd "$fx"
 
   for h in a b; do
     printf 'name: %s\naddress: 192.0.2.%s\nstorage: { volume_groups: { vms: { on: nvme-1, size_gib: 10, encrypted: true } } }\nhardware: { uplink: { mac: "02:00:00:00:00:0%s" } }\n' \

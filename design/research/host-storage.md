@@ -91,8 +91,8 @@ Checked 2026-12-02, on the same host, while each drive was failed, wiped and reb
 
 Checked 2026-12-03, on a BIOS host with two 894 GiB NVMe drives (the same AlmaLinux 10.2 image), installed and set up the same way. No drive was failed on it.
 
-- **The install took six minutes, and the setup matched the HDD host's:** the first `scripts/ansible host --apply` ended with the same `changed=` count, and the second with `changed=0`. V (as built: the plays' recaps).
+- **The install took six minutes, and the setup matched the HDD host's:** the first `autark8s-ansible host --apply` ended with the same `changed=` count, and the second with `changed=0`. V (as built: the plays' recaps).
 - **installimage makes the same shape on NVMe drives:** three arrays (`/boot/efi` with metadata 1.0, `/boot`, the root's LUKS volume), named `rescue:0` to `rescue:2`, a BIOS boot partition as partition 4 of each drive, and GRUB on both, each boot code pointing at sector 2048. The partitions are `nvme<n>n1p<n>`. V (as built: `lsblk`, `/proc/mdstat`, `mdadm --examine`).
 - **The kernel numbered the drives against the host file's order here too:** the first drive of the array was `nvme1n1`. V (as built).
-- **The first sync of an 853 GiB array ran at 200 to 250 MB/s.** A reboot five minutes in did not stop it ("not clean -- starting background reconstruction"), and it ended 1 hour 8 minutes after that ("resync done"). `scripts/prove-mirror` then printed `PASS`, and the storage role planned nothing. V (as built: `/proc/mdstat`, the kernel log).
+- **The first sync of an 853 GiB array ran at 200 to 250 MB/s.** A reboot five minutes in did not stop it ("not clean -- starting background reconstruction"), and it ended 1 hour 8 minutes after that ("resync done"). `autark8s-prove-mirror` then printed `PASS`, and the storage role planned nothing. V (as built: `/proc/mdstat`, the kernel log).
 - **The boot took 32 seconds,** with the root's array up 3.5 seconds in and the other three after the switch to the root. V (as built: the boot journal).

@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for scripts/cluster-key-init, in a fixture repo with the scripts and
+# Tests for autark8s-cluster-key-init, in a fixture repo with the scripts and
 # .sops.yaml, so it never touches the real talos/ folder.
 
 setup() {
@@ -13,7 +13,7 @@ setup() {
   export XDG_RUNTIME_DIR=$shm_dir
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx"
-  cp -r "$repo/scripts" "$fx/scripts"
+  mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
   cp "$repo/.sops.yaml" "$fx/.sops.yaml"
   admins=$(yq '.["x-admins"] | length' "$repo/.sops.yaml")
 }
@@ -23,7 +23,7 @@ teardown() {
 }
 
 @test "cluster-key-init encrypts a new key to admins and leaves nothing on tmpfs" {
-  run "$fx/scripts/cluster-key-init" t
+  run "$repo/autark8s-tools/bin/autark8s-cluster-key-init" t
   [ "$status" -eq 0 ]
   [[ "$output" == *age1* ]]
   f=$fx/talos/t/bootstrap.sops.yaml
@@ -36,7 +36,7 @@ teardown() {
 @test "cluster-key-init refuses when the cluster already has a key" {
   mkdir -p "$fx/talos/t"
   printf 'keep: me\n' >"$fx/talos/t/bootstrap.sops.yaml"
-  run "$fx/scripts/cluster-key-init" t
+  run "$repo/autark8s-tools/bin/autark8s-cluster-key-init" t
   [ "$status" -ne 0 ]
   [[ "$output" == *"exists"* ]]
   [ "$(cat "$fx/talos/t/bootstrap.sops.yaml")" = "keep: me" ]

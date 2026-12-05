@@ -2,12 +2,12 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# The example-forgejo cluster. Run it through scripts/tofu, which supplies
+# The example-forgejo cluster. Run it through autark8s-tofu, which supplies
 # state encryption, the state bucket's credentials, a short-lived Talos client
 # certificate and the build folder on tmpfs.
 
 variable "talos_client" {
-  description = "Short-lived Talos client certificate from scripts/talosconfig --print-client-json."
+  description = "Short-lived Talos client certificate from autark8s-talosconfig --print-client-json."
   type = object({
     ca_certificate     = string
     client_certificate = string

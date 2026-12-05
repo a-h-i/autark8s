@@ -67,7 +67,7 @@ check_web_docs() {
     echo "web-docs/nav.yaml: does not parse as YAML"
     return 1
   fi
-  if ! out=$(jv -f "$CHECK_HOME/web-docs/nav.schema.json" "$nav" 2>&1); then
+  if ! out=$(jv -f "$REPO_ROOT/web-docs/nav.schema.json" "$nav" 2>&1); then
     echo "web-docs/nav.yaml: does not match web-docs/nav.schema.json"
     { grep -E '^ *- at ' <<<"$out" || echo "$out"; } | sed 's/^/  /'
     return 1

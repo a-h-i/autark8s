@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: autark8s-ansible <playbook> <host> [--apply] [-- <ansible-playbook args...>]
+#
+# Runs ansible/playbooks/<playbook>.yml against one host, named by its file in
+# topology/hosts/. It is a dry run (--check) unless --apply is given. Arguments
+# after -- go to ansible-playbook as they are.
+set -euo pipefail
+_self=${BASH_SOURCE[0]}
+while [[ -L $_self ]]; do
+  _link=$(readlink -- "$_self")
+  [[ $_link == /* ]] && _self=$_link || _self=$(dirname -- "$_self")/$_link
+done
+# shellcheck source=../lib/lib.sh
+source "$(cd -P -- "$(dirname -- "$_self")/../lib" && pwd -P)/lib.sh"
+unset _self _link
+
+usage="usage: autark8s-ansible <playbook> <host> [--apply] [-- <ansible-playbook args...>]"
+[[ $# -ge 2 ]] || die "$usage"
+playbook=$1
+host=$2
+shift 2
+apply=false
+while [[ $# -gt 0 ]]; do
+  case $1 in
+    --apply)
+      apply=true; shift
+      ;;
+    --)
+      shift; break
+      ;;
+    *) die "$usage" ;;
+  esac
+done
+
+root=$(project_root) || exit 1
+[[ $playbook =~ ^[a-z0-9-]+$ && -f $root/ansible/playbooks/$playbook.yml ]] \
+  || die "no playbook $playbook: ansible/playbooks/$playbook.yml"
+[[ $host =~ ^[a-z0-9-]+$ && -f $root/topology/hosts/$host.yaml ]] \
+  || die "no host file for $host: topology/hosts/$host.yaml"
+
+args=("playbooks/$playbook.yml" --limit "$host")
+if ! $apply; then
+  args+=(--check)
+  echo "Dry run: nothing changes. Add --apply to apply." >&2
+fi
+cd "$root/ansible"
+exec ansible-playbook "${args[@]}" "$@"

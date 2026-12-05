@@ -110,7 +110,7 @@ Alloy is the one agent that sends, here as in a cluster. Beside it on a host are
   - Each drive's SMART data and self-test log is written to the journal daily at 12:00, as one line of JSON, so the history of a drive is in Loki when it fails.
 - **Pressure stall information is on at boot.** The kernel ships it off, and without it neither the host's nor the cgroups' pressure figures exist. A host that was installed before the setting needs one reboot.
 - **Why exporters at all, and not only Alloy:** Alloy has no reader for libvirt or SMART. Two small services that do one thing each, on localhost, are less than a second agent.
-- **What reads all this:** the hosts' alerts ([alerting.md](alerting.md#2-where-alerts-are-defined)) and the host capacity dashboard, which shows real use per host and per VM against what `scripts/host-capacity` says is allocated.
+- **What reads all this:** the hosts' alerts ([alerting.md](alerting.md#2-where-alerts-are-defined)) and the host capacity dashboard, which shows real use per host and per VM against what `autark8s-host-capacity` says is allocated.
 
 ## 8. One sample a minute
 

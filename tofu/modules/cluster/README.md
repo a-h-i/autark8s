@@ -5,7 +5,7 @@ One cluster's parts that don't belong to one host: its topology, the Talos image
 - **Inputs:**
   - `project_dir`: the project's root folder, which holds `topology/`, `talos/` and `autark8s.yaml`;
   - `cluster`: the cluster's name. Under `project_dir` it reads `topology/clusters/<cluster>.yaml`, `talos/oidc.yaml`, `talos/<cluster>/secrets.sops.yaml` and `talos/<cluster>/patches/`;
-  - `talos_client`: a short-lived Talos client certificate from `scripts/talosconfig --print-client-json`, ephemeral;
+  - `talos_client`: a short-lived Talos client certificate from `autark8s-talosconfig --print-client-json`, ephemeral;
   - `vm_ids`: the domain UUIDs from every `cluster-host` call, keyed by VM name, so Talos waits for the VMs.
 - **Outputs:** for the `cluster-host` calls, `cluster`, `hosts`, `vms`, `machine_configs` (sensitive) and `factory_iso_url`; for the root, `api_endpoint`, `node_ips`, `schematic_id`, `installer_image` and `dns_records`.
 - **`dns_records`:** a list of `{name, type, value, ttl}`, one per value the cluster needs. It has one entry per host that runs a control plane, by host name: an `A` record on the API hostname (`api_hostname` in the topology), TTL 300, whose value is the host's public `address`, where its API proxy listens ([design/networking/api-proxy.md](../../../design/networking/api-proxy.md)). Entries that share a name and type are one record set. The module has no DNS provider: a root creates the records in the zone of its own DNS provider. The roots' `dns.tf` does it for AWS Route 53 and Azure DNS, and is the one file to replace for another provider ([tofu/clusters/README.md](../../clusters/README.md)). A control-plane host without an `address` fails the plan.
@@ -26,7 +26,7 @@ One cluster's parts that don't belong to one host: its topology, the Talos image
 
 - **`tests/cluster.tftest.hcl`,** with mocked talos and sops providers, plans the example `ci` and `observability` clusters from `topology/`: the secrets file's path, the hosts, one machine config per VM, and `dns_records` (name, type, value and TTL). It also plans `tests/fixtures/three-controlplanes`, whose control planes run on two hosts: one record per host.
 - The secrets bundle is a placeholder in the bundle's shape. The talos provider is mocked, so no config is really rendered: `talos-validate` renders them.
-- It runs in `scripts/check`, as the `tofu-test` check.
+- It runs in `autark8s-check`, as the `tofu-test` check.
 
 ## Known gaps
 

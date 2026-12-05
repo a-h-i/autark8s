@@ -13,7 +13,7 @@ variable "cluster" {
 }
 
 variable "talos_client" {
-  description = "Short-lived Talos client certificate from scripts/talosconfig --print-client-json."
+  description = "Short-lived Talos client certificate from autark8s-talosconfig --print-client-json."
   type = object({
     ca_certificate     = string
     client_certificate = string

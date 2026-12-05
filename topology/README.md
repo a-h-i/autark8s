@@ -3,14 +3,14 @@
 What each host offers, and what each cluster runs on it.
 
 - **Readers:** OpenTofu reads `hosts/`, `clusters/` and `vswitches/` through the module [`tofu/modules/topology`](../tofu/modules/topology/README.md), which derives each cluster's networks and each VM's settings.
-  - Ansible reads the same files through its inventory, `ansible/inventory/topology.sh`: every host file is a host, with the bridge, VLAN and MTU of each cluster that lists it. It derives them with the functions in `scripts/lib.sh`.
+  - Ansible reads the same files through its inventory, `ansible/inventory/topology.sh`: every host file is a host, with the bridge, VLAN and MTU of each cluster that lists it. It derives them with the functions in `autark8s-tools/lib/lib.sh`.
   - The module [`tofu/modules/talos-config`](../tofu/modules/talos-config/README.md) renders each VM's Talos machine config from the topology module's outputs, with the cluster's own patches from `talos/<cluster>/patches/` ([talos/README.md](../talos/README.md)).
-  - `scripts/render-cluster-vars <cluster>` writes the cluster's name and node network, and one entry per address block of its vSwitch file, into `kubernetes/clusters/<cluster>/` ([kubernetes/clusters/README.md](../kubernetes/clusters/README.md)). The `cluster-vars` check fails when those files are out of date.
-  - `scripts/render-storage <cluster>` writes the cluster's TopoLVM storage classes and node placement into `kubernetes/infrastructure/controllers/<cluster>/topolvm/`, from the `data_disks` of its VMs and the host volume groups they sit on (`storage`, and each drive's `type` in `hardware.drives`). The `storage-classes` check fails when those files are out of date ([design/storage/topolvm.md](../design/storage/topolvm.md)).
-  - The module is the authority. The `network-agreement` check in `scripts/check` fails when the inventory or `scripts/lib.sh` derives a different network from it.
+  - `autark8s-render-cluster-vars <cluster>` writes the cluster's name and node network, and one entry per address block of its vSwitch file, into `kubernetes/clusters/<cluster>/` ([kubernetes/clusters/README.md](../kubernetes/clusters/README.md)). The `cluster-vars` check fails when those files are out of date.
+  - `autark8s-render-storage <cluster>` writes the cluster's TopoLVM storage classes and node placement into `kubernetes/infrastructure/controllers/<cluster>/topolvm/`, from the `data_disks` of its VMs and the host volume groups they sit on (`storage`, and each drive's `type` in `hardware.drives`). The `storage-classes` check fails when those files are out of date ([design/storage/topolvm.md](../design/storage/topolvm.md)).
+  - The module is the authority. The `network-agreement` check in `autark8s-check` fails when the inventory or `autark8s-tools/lib/lib.sh` derives a different network from it.
 - **Validation,** in two parts:
-  - **Shape:** the `topology-schema` check in `scripts/check` validates every file against `schemas/host.schema.json`, `schemas/cluster.schema.json` or `schemas/vswitch.schema.json`, and the root `autark8s.yaml` against `schemas/project.schema.json`: required fields, types, allowed values, and no unknown keys. A file's `name` must match its file name.
-  - **Rules:** the module checks the rules below, across fields and files, when OpenTofu plans. Its tests run in `scripts/check`, as the `tofu-test` check, and plan every cluster here.
+  - **Shape:** the `topology-schema` check in `autark8s-check` validates every file against `autark8s-tools/share/schemas/host.schema.json`, `autark8s-tools/share/schemas/cluster.schema.json` or `autark8s-tools/share/schemas/vswitch.schema.json`, and the root `autark8s.yaml` against `autark8s-tools/share/schemas/project.schema.json`: required fields, types, allowed values, and no unknown keys. A file's `name` must match its file name.
+  - **Rules:** the module checks the rules below, across fields and files, when OpenTofu plans. Its tests run in `autark8s-check`, as the `tofu-test` check, and plan every cluster here.
 - **Every field is required** unless its table says optional. A new field goes into the schema in the same change.
 - **Editors:** each file's first line names its schema (`# yaml-language-server: $schema=…`), so an editor with the YAML language server checks the file as you type. Start a new file with the same line.
 - **The files here are examples:** three made-up hosts, `host-1` to `host-3`, one vSwitch, and the clusters `observability`, `ci` and `example-forgejo`. Their addresses are documentation addresses. Replace them with your own.
@@ -179,14 +179,14 @@ Each broken rule fails the plan, with a message naming the VM, host or cluster a
   - A8 the vSwitch has at most 43 IPv4 subnets, so the Talos routing table `210 + index` stays within 1 to 252. `index` is the subnet's position among the file's IPv4 subnets, so keep their order and add a new subnet at the end. Removing one that isn't last renumbers every later subnet, and their clusters' nodes need a new config applied;
   - A9 Hetzner's per-port limit: a host's vSwitch port carries at most 32 MACs (the uplink, the bridge and one per VM of the file's clusters). The way-out NICs are not on the vSwitch.
 
-The rules count one cluster at a time: the module doesn't check that clusters sharing a host fit its memory and exclusive cores together. The `host-capacity` check counts the VMs of every cluster for memory and storage pools; exclusive cores across clusters are only shown by `scripts/host-capacity`.
+The rules count one cluster at a time: the module doesn't check that clusters sharing a host fit its memory and exclusive cores together. The `host-capacity` check counts the VMs of every cluster for memory and storage pools; exclusive cores across clusters are only shown by `autark8s-host-capacity`.
 
 ## Rules the checks enforce
 
-Two checks in `scripts/check` read these files without OpenTofu, and name the file at fault:
+Two checks in `autark8s-check` read these files without OpenTofu, and name the file at fault:
 
 - **`host-capacity`:**
   - on each host, the VMs' memory plus `reserve_mib` fits in `hardware.memory_mib`, and the VMs' disks fit in each pool whose size the `storage` block gives: a volume group's, or `images`;
   - the `storage` block describes a layout that can be built: every drive and array it names is in `hardware.drives`, none is used twice, every array carries a volume group (the system array needs none), and `/boot`, the root and the slices fit on their drive, or on the smallest drive of the system array.
-  - `scripts/host-capacity` prints the same figures for every host, with the share of each taken.
+  - `autark8s-host-capacity` prints the same figures for every host, with the share of each taken.
 - **`requirement-data`:** a host with an encrypted volume group has an encrypted system, which holds the volume groups' keyfiles; and every host of a cluster with `requirements.data: customer` has a `storage` block, an encrypted system and no volume group with `encrypted: false`. The whole host is judged, because customer data lands where nobody picks a volume: pod logs and etcd on the nodes' system disks, and the VMs' Talos config ISOs on the host's root.

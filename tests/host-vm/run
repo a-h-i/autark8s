@@ -8,7 +8,7 @@
 #
 # Runs the host playbook against a throwaway VM shaped like an installed host
 # (tests/host-vm/image, which the install playbook makes), as the host file
-# tests/host-vm/fixture describes it. scripts/unlock opens its root over SSH.
+# tests/host-vm/fixture describes it. autark8s-unlock opens its root over SSH.
 #   fresh     sets the VM up from the working tree, then runs the playbook again
 #             and fails if that second run changes anything. With --base, the
 #             VM is one that the install playbook of <git-ref> installed and
@@ -25,7 +25,7 @@
 # the disks hold (tests/host-vm/check-probed). A tree is a copy of the repo in
 # which a fixture replaces the hosts, clusters and vSwitches of the topology, the
 # admins' keys and the SOPS files (tests/host-vm/tree.sh); the playbook runs through that tree's own
-# scripts/ansible. A tree uses its own commit's fixture when it has one, and the
+# autark8s-ansible. A tree uses its own commit's fixture when it has one, and the
 # working tree's otherwise. Every run uses the working tree's tools (mise).
 # --keep leaves the VM running and prints how to reach and stop it. A failed
 # run keeps its logs in .cache/host-vm/run/<pid>/ (or under $HOST_VM_CACHE).
@@ -61,7 +61,7 @@ done
 
 if [[ -n $base ]]; then
   git -C "$root" rev-parse --verify --quiet "$base^{commit}" >/dev/null || vm_die "no commit $base in this repository"
-  git -C "$root" cat-file -e "$base:scripts/ansible" 2>/dev/null || vm_die "the tree at $base has no scripts/ansible"
+  { git -C "$root" cat-file -e "$base:autark8s-tools/bin/autark8s-ansible" || git -C "$root" cat-file -e "$base:scripts/ansible"; } 2>/dev/null || vm_die "the tree at $base has neither autark8s-tools/bin/autark8s-ansible nor scripts/ansible"
 fi
 
 cache=${HOST_VM_CACHE:-$root/.cache/host-vm}

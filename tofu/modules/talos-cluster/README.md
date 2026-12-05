@@ -6,7 +6,7 @@ Applies each node's machine config, upgrades Talos, and bootstraps etcd and Kube
   - `cluster` and `vms`: the topology module's outputs;
   - `machine_configs` and `machine_secrets`: the talos-config module's outputs, both sensitive;
   - `installer_image`: the Image Factory installer for the Talos version in the topology;
-  - `client_configuration`: a short-lived Talos client certificate from `scripts/talosconfig --print-client-json`, ephemeral;
+  - `client_configuration`: a short-lived Talos client certificate from `autark8s-talosconfig --print-client-json`, ephemeral;
   - `vm_ids`: talos-vm's `domain_id`s, keyed by VM name.
 - **Output:** `cluster_id`.
 - **Provider:** `siderolabs/talos` 0.12.0.
@@ -25,7 +25,7 @@ Applies each node's machine config, upgrades Talos, and bootstraps etcd and Kube
 
 It has no `tofu test`: every resource talks to a live node. Only a live apply exercises it:
 
-- `scripts/tofu <cluster> plan -detailed-exitcode` exits 0 after an apply, and again after a VM restart.
+- `autark8s-tofu <cluster> plan -detailed-exitcode` exits 0 after an apply, and again after a VM restart.
 
 ## Known gaps
 

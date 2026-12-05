@@ -1,0 +1,993 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage:
+#   autark8s-robot host list
+#   autark8s-robot host status <name> [--no-ssh]
+#   autark8s-robot host probe <ip> --name <name> [--write]
+#   autark8s-robot host probe <name> [--write --force]
+#   autark8s-robot host verify <name>
+#   autark8s-robot host name [--apply]
+#   autark8s-robot host rescue <ip|name> [--reset [--confirm <name>] | --off]
+#   autark8s-robot keys [--apply]
+#   autark8s-robot vswitch list
+#   autark8s-robot vswitch status <vswitch>
+#   autark8s-robot vswitch pull <vswitch> [--force]
+#   autark8s-robot vswitch sync <vswitch> [--apply]
+#   autark8s-robot vswitch create <vswitch> --vlan <4000-4091>
+#   autark8s-robot vswitch add|remove <vswitch> <host>...
+#   autark8s-robot vswitch delete <vswitch> --confirm <vswitch>
+#
+# Works on Hetzner Robot through its webservice
+# (https://robot.hetzner.com/doc/webservice/en.html), with the credentials in
+# accounts/hetzner-robot.sops.yaml. A host is named by its file in topology/hosts/, a
+# vSwitch by its Robot name.
+#
+#   host list       every Robot server against the host files, by main IP: known,
+#                   new, or cancelled (not in topology); and each Hetzner host
+#                   file Robot doesn't have: gone. LAST-PAYMENT is Robot's
+#                   paid_until date. SYSTEM is what answers SSH there now: rescue,
+#                   installed or unreachable.
+#   host status     one server's state in Robot, found from its host file: its
+#                   status, whether it is cancelled, whether the rescue system
+#                   is armed for its next boot, and what answers SSH there now.
+#                   --no-ssh reads Robot only.
+#   host probe      reads a server's hardware over SSH and prints its host
+#                   file: a draft for a new server in the rescue system, or the existing
+#                   file with what the probe owns replaced: provider_id, region,
+#                   address and the hardware block. --write writes a
+#                   new topology/hosts/<name>.yaml, and refuses an existing one
+#                   without --force. It is the only command that writes host files.
+#   host verify     reads the host's hardware again and compares it with the
+#                   hardware block in its file, memory excepted: exits 1 and shows
+#                   the difference when they differ. It writes nothing.
+#   host name       sets each known server's name in Robot to its host file's
+#                   name. Without --apply, it shows the changes and makes none.
+#   host rescue     turns on the rescue system with the admins' keys, for the next
+#                   boot. --reset also resets the server; a server with a host
+#                   file needs --confirm <its name>. --off turns rescue off.
+#   keys            adds the keys in ansible/files/admins.pub to Robot's key
+#                   store, and lists keys only Robot has. Without --apply, it
+#                   changes nothing.
+#   vswitch list    every vSwitch in Robot: VLAN, whether it is cancelled, subnets,
+#                   and its servers by host file name.
+#   vswitch status  each server on the vSwitch, with Robot's status for it.
+#   vswitch pull    writes topology/vswitches/<vswitch>.yaml with what Robot owns:
+#                   provider_id, vlan and subnets. Refuses an existing file
+#                   without --force, which replaces those three and keeps the rest.
+#   vswitch sync    pulls into the existing file, then makes the vSwitch's servers
+#                   the hosts of the file's clusters. Without --apply, it shows
+#                   the changes and makes none.
+#   vswitch create  a vSwitch with this name and VLAN; refuses a name or VLAN an
+#                   active vSwitch has.
+#   vswitch add, remove
+#                   connects or disconnects the hosts in one call; skips hosts
+#                   already on it, or not on it.
+#   vswitch delete  cancels the vSwitch now; needs --confirm <its name>.
+#
+# The credentials are decrypted into memory only, and reach curl on stdin.
+set -euo pipefail
+_self=${BASH_SOURCE[0]}
+while [[ -L $_self ]]; do
+  _link=$(readlink -- "$_self")
+  [[ $_link == /* ]] && _self=$_link || _self=$(dirname -- "$_self")/$_link
+done
+# shellcheck source=../lib/lib.sh
+source "$(cd -P -- "$(dirname -- "$_self")/../lib" && pwd -P)/lib.sh"
+unset _self _link
+
+# schema_comment <kind>: the yaml-language-server line for a file two folders below the project root, when the tree is inside the project; else nothing.
+schema_comment() {
+  [[ $tools == "$root"/* ]] || return 0
+  printf '# yaml-language-server: $schema=../../%s/share/schemas/%s.schema.json\n' "${tools#"$root"/}" "$1"
+}
+
+usage() {
+  die "usage: autark8s-robot host list | host status <name> [--no-ssh] | host probe <ip> --name <name> [--write] | host probe <name> [--write --force]
+       | host verify <name> | host name [--apply]
+       | host rescue <ip|name> [--reset [--confirm <name>] | --off] | keys [--apply]
+       | vswitch list | vswitch status <vswitch> | vswitch pull <vswitch> [--force]
+       | vswitch sync <vswitch> [--apply] | vswitch create <vswitch> --vlan <4000-4091>
+       | vswitch add|remove <vswitch> <host>... | vswitch delete <vswitch> --confirm <vswitch>"
+}
+
+api=https://robot-ws.your-server.de
+root=$(project_root) || exit 1
+tools=$(tools_root)
+creds=accounts/hetzner-robot.sops.yaml
+admins=ansible/files/admins.pub
+auth=
+
+# curl_quote <s>: escape a backslash or double quote for a quoted value in curl's config.
+curl_quote() {
+  local s=${1//\\/\\\\}
+  printf '%s' "${s//\"/\\\"}"
+}
+
+load_auth() {
+  [[ -f $root/$creds ]] || die "no Robot credentials: $creds"
+  local user pass
+  user=$(sops -d --extract '["username"]' "$root/$creds") || die "cannot decrypt $creds"
+  pass=$(sops -d --extract '["password"]' "$root/$creds") || die "cannot decrypt $creds"
+  auth="user = \"$(curl_quote "$user"):$(curl_quote "$pass")\""
+}
+
+# robot [-X <method>] [--none-if <code>] <path> [field=value]...: GET the path,
+# or POST the fields form-encoded. Prints the JSON body; dies with Robot's error
+# on any status but 2xx, except Robot's error code <code>, which prints [].
+robot() {
+  local args=(-sS -K - -w '\n%{http_code}') none_if= field out code
+  while [[ $1 == -* ]]; do
+    case $1 in
+      -X)
+        args+=(-X "$2"); shift 2
+        ;;
+      --none-if)
+        none_if=$2; shift 2
+        ;;
+    esac
+  done
+  local path=$1
+  shift
+  for field in "$@"; do args+=(--data-urlencode "$field"); done
+  out=$(printf '%s\n' "$auth" | curl "${args[@]}" "$api$path") || die "Robot: cannot reach $api"
+  code=${out##*$'\n'}
+  out=${out%$'\n'*}
+  if [[ $code != 2?? ]]; then
+    local error
+    error=$(yq -p json '.error.code + ": " + .error.message' <<<"$out" 2>/dev/null) || error=$out
+    [[ -n $none_if && $error == "$none_if: "* ]] && {
+      echo '[]'; return
+    }
+    die "Robot: $code $error"
+  fi
+  printf '%s\n' "$out"
+}
+
+# Robot's servers, one per line: ip|number|name|product|dc|cancelled|paid_until.
+robot_servers() {
+  robot /server | yq -p json '.[].server | [.server_ip, .server_number, .server_name // "", .product, .dc, .cancelled, .paid_until // "-"] | join("|")'
+}
+
+# Robot's key store, one key per line: fingerprint<TAB>name.
+robot_keys() {
+  robot --none-if NOT_FOUND /key | yq -p json '.[].key | .fingerprint + "\t" + .name'
+}
+
+# The keys in admins.pub, one per line: fingerprint<TAB>name<TAB>key, with the
+# MD5 fingerprint Robot shows, and the key's comment as its name.
+admin_keys() {
+  [[ -f $root/$admins ]] || die "no admin keys: $admins"
+  local line fp name
+  while IFS= read -r line || [[ -n $line ]]; do
+    [[ -n $line && $line != \#* ]] || continue
+    fp=$(ssh-keygen -E md5 -lf /dev/stdin <<<"$line" | awk '{print $2}') || die "not an SSH public key in $admins: $line"
+    fp=${fp#MD5:}
+    name=$(cut -d' ' -f3- -s <<<"$line")
+    printf '%s\t%s\t%s\n' "$fp" "${name:-$fp}" "$line"
+  done <"$root/$admins"
+}
+
+# The host files, by main IP.
+declare -A host_name host_region host_provider_id
+load_hosts() {
+  local f
+  for f in "$root"/topology/hosts/*.yaml; do
+    [[ -e $f ]] || continue
+    host_name[$(yq '.address' "$f")]=$(yq '.name' "$f")
+    host_region[$(yq '.address' "$f")]=$(yq '.region' "$f")
+    host_provider_id[$(yq '.name' "$f")]=$(yq '.provider_id // ""' "$f")
+  done
+}
+
+# running_system <ip>: what answers SSH on the server now: rescue, installed or unreachable.
+# The host key isn't checked: the answer is only shown, and a rescue system's key is new at every boot.
+running_system() {
+  local known name
+  known=$(mktemp) || die "mktemp failed"
+  if name=$(ssh -n -o BatchMode=yes -o ConnectTimeout=5 -o UserKnownHostsFile="$known" \
+    -o StrictHostKeyChecking=accept-new "root@$1" hostname 2>/dev/null); then
+    if [[ $name == rescue ]]; then echo rescue; else echo installed; fi
+  else
+    echo unreachable
+  fi
+  rm -f -- "$known"
+}
+
+cmd_list() {
+  (($# == 0)) || usage
+  load_auth
+  load_hosts
+  local servers ip number name product dc cancelled paid state system
+  servers=$(robot_servers)
+  declare -A in_robot
+  printf '%-10s %-16s %-8s %-16s %-11s %-13s %-20s %-18s %s\n' STATE IP NUMBER PRODUCT DC LAST-PAYMENT ROBOT-NAME HOST-FILE SYSTEM
+  while IFS='|' read -r ip number name product dc cancelled paid; do
+    [[ -n $ip ]] || continue
+    in_robot[$ip]=1
+    if [[ -n ${host_name[$ip]:-} ]]; then
+      state=known
+    elif [[ $cancelled == true ]]; then
+      state=cancelled
+    else
+      state=new
+    fi
+    system=-
+    [[ $cancelled == true ]] || system=$(running_system "$ip")
+    printf '%-10s %-16s %-8s %-16s %-11s %-13s %-20s %-18s %s\n' "$state" "$ip" "$number" "$product" "$dc" "$paid" "${name:--}" "${host_name[$ip]:--}" "$system"
+  done <<<"$servers"
+  for ip in "${!host_name[@]}"; do
+    [[ ${host_region[$ip]} == *.hetzner && -z ${in_robot[$ip]:-} ]] || continue
+    printf '%-10s %-16s %-8s %-16s %-11s %-13s %-20s %-18s %s\n' gone "$ip" - - - - - "${host_name[$ip]}" -
+  done
+}
+
+cmd_status() {
+  local name=${1:-} ssh=true
+  [[ -n $name && $name != -* ]] || usage
+  shift
+  case $# in
+    0) ;;
+    1)
+      [[ $1 == --no-ssh ]] || usage
+      ssh=false
+      ;;
+    *) usage ;;
+  esac
+  load_hosts
+  load_auth
+  resolve_servers "$name"
+  local number=${server_number[$name]} server rescue
+  server=$(robot "/server/$number")
+  rescue=$(robot --none-if BOOT_NOT_AVAILABLE "/boot/$number/rescue" | yq -p json '.rescue.active')
+  case $rescue in true) rescue="armed for the next boot" ;; false) rescue="not armed" ;; *) rescue=unknown ;; esac
+  local system="not checked"
+  ! $ssh || system=$(running_system "$(yq -p json '.server.server_ip' <<<"$server")")
+  SYSTEM=$system RESCUE=$rescue NAME=$name yq -p json '.server | (
+    "HOST          " + strenv(NAME),
+    "SERVER        " + (.server_number | tostring) + " (" + .product + ", " + .dc + ")",
+    "ROBOT NAME    " + (.server_name // "" | select(. != "") // "-"),
+    "ADDRESS       " + .server_ip,
+    "STATUS        " + .status,
+    "CANCELLED     " + (.cancelled | tostring),
+    "LAST PAYMENT  " + (.paid_until // "-"),
+    "RESCUE        " + strenv(RESCUE),
+    "SYSTEM        " + strenv(SYSTEM))' <<<"$server"
+}
+
+# What probe reads on the server, in sections.
+read -r -d '' probe_script <<'EOF' || true
+echo '== meminfo'; cat /proc/meminfo
+echo '== cpus'; lscpu -p=CPU,CORE
+echo '== drives'; lsblk -dbJ -e 1,7,11 -o NAME,SIZE,ROTA,MODEL,TYPE,TRAN
+echo '== by-id'
+for l in /dev/disk/by-id/*; do
+  case ${l##*/} in *-part*|wwn-*|scsi-*|dm-*|md-*|lvm-*|nvme-eui.*|nvme-nvme.*|*_[0-9]) continue ;; esac
+  printf '%s %s\n' "${l##*/}" "$(basename "$(readlink -f "$l")")"
+done
+echo '== route'; ip -j route show default
+echo '== links'; ip -j link show
+EOF
+
+# section <name> <text>: the lines of one section of probe's output.
+section() {
+  awk -v s="== $1" '/^== /{on = ($0 == s); next} on' <<<"$2"
+}
+
+# hardware_block <probe output>: the host file's hardware block, as YAML: the
+# memory, the NIC of the default route, and every drive by its /dev/disk/by-id name, sorted.
+hardware_block() {
+  local memory_mib uplink mac drives
+  memory_mib=$(section meminfo "$1" | awk '$1 == "MemTotal:" {print int($2 / 1024)}')
+  [[ -n $memory_mib ]] || die "no MemTotal in /proc/meminfo in the probe's output"
+  uplink=$(section route "$1" | yq -p json '.[0].dev // ""')
+  [[ -n $uplink ]] || die "no default route in the probe's output"
+  mac=$(section links "$1" | DEV=$uplink yq -p json '.[] | select(.ifname == strenv(DEV)) | .address')
+  drives=$(section drives "$1" | yq -p json '.blockdevices[] | select(.type == "disk") | [.name, .size, .rota, .tran // "", .model // ""] | @tsv')
+  [[ -n $drives ]] || die "no drives in the probe's output"
+  printf 'hardware:\n  memory_mib: %s\n  uplink:\n    mac: "%s"\n  drives:\n' "$memory_mib" "$mac"
+  awk -F'\t' '
+    NR == FNR { split($0, f, " "); if (!(f[2] in id)) id[f[2]] = f[1]; next }
+    {
+      type = ($4 == "nvme" ? "nvme" : ($3 == "true" ? "hdd" : "ssd"))
+      printf "%s\t%d\t%s\t%s\n", ($1 in id ? id[$1] : $1), int($2 / 1073741824), type, $5
+    }' <(section by-id "$1") <(printf '%s\n' "$drives") | sort \
+    | awk -F'\t' '{ printf "    - id: %s\n      capacity_gib: %s\n      type: %s\n      model: \"%s\"\n", $1, $2, $3, $4 }'
+}
+
+# with_facts <host file> <provider_id> <region> <address> <hardware block>:
+# the file with those facts replaced, as text, so the rest keeps its layout and
+# comments. A fact the file lacks goes after `name`; the hardware block goes last.
+with_facts() {
+  local text key value
+  text=$(awk '/^hardware:/ { skip = 1; next } skip && /^[^ #]/ { skip = 0 } !skip' "$1")
+  for key in address region provider_id; do
+    case $key in
+      provider_id) value=$2 ;; region) value=$3 ;; address) value=$4 ;;
+    esac
+    if grep -q "^$key:" <<<"$text"; then
+      text=$(K=$key V=$value awk '$0 ~ "^" ENVIRON["K"] ":" { print ENVIRON["K"] ": " ENVIRON["V"]; next } { print }' <<<"$text")
+    else
+      text=$(K=$key V=$value awk '{ print } /^name:/ { print ENVIRON["K"] ": " ENVIRON["V"] }' <<<"$text")
+    fi
+  done
+  printf '%s\n%s\n' "$text" "$5"
+}
+
+cmd_probe() {
+  local target=${1:-} name= write=false force=false
+  [[ -n $target && $target != -* ]] || usage
+  shift
+  while (($#)); do
+    case $1 in
+      --name)
+        [[ $# -ge 2 ]] || usage
+        name=$2; shift 2
+        ;;
+      --write)
+        write=true; shift
+        ;;
+      --force)
+        force=true; shift
+        ;;
+      *) usage ;;
+    esac
+  done
+  ! $force || $write || usage
+  load_hosts
+  # The target is a new server's address with --name, or a host file's name or address.
+  local ip=$target a
+  if [[ ! $target =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    [[ -z $name || $name == "$target" ]] || usage
+    name=$target ip=
+    for a in "${!host_name[@]}"; do [[ ${host_name[$a]} == "$name" ]] && ip=$a; done
+    [[ -n $ip ]] || die "no host file named $name, and $name isn't an IPv4 address"
+  fi
+  [[ -n $name ]] || name=${host_name[$ip]:-}
+  [[ -n $name ]] || usage
+  [[ $name =~ ^[a-z][a-z0-9-]*$ ]] || die "the name $name isn't lowercase letters, digits and dashes, starting with a letter"
+  [[ -z ${host_name[$ip]:-} || ${host_name[$ip]} == "$name" ]] || die "$ip is already ${host_name[$ip]}"
+  local file=topology/hosts/$name.yaml exists=false
+  [[ ! -e $root/$file ]] || exists=true
+  ! $exists || [[ $(yq '.address' "$root/$file") == "$ip" ]] || die "$file exists, with another address than $ip"
+  if $write && $exists && ! $force; then
+    die "$file exists, and nothing was written. To replace what the probe owns in it (provider_id, region, address and hardware), add --force."
+  fi
+
+  load_auth
+  local server number product dc
+  server=$(robot_servers | awk -F'|' -v ip="$ip" '$1 == ip')
+  [[ -n $server ]] || die "$ip isn't a server in Robot"
+  IFS='|' read -r _ number _ product dc _ <<<"$server"
+  local region
+  region=$(tr '[:upper:]' '[:lower:]' <<<"${dc%%-*}").hetzner
+
+  local hw cpus threads cores shared hardware
+  if $exists; then
+    hw=$(ssh -o BatchMode=yes "root@$ip" "$probe_script") || die "cannot read the hardware of root@$ip over SSH"
+  else
+    # A new server is in the rescue system, whose host key changes at every boot, so it's trusted for this connection only.
+    local known
+    known=$(mktemp) || die "mktemp failed"
+    hw=$(ssh -o UserKnownHostsFile="$known" -o StrictHostKeyChecking=accept-new "root@$ip" "$probe_script") \
+      || {
+        rm -f -- "$known"
+        die "cannot read the hardware of root@$ip over SSH"
+      }
+    rm -f -- "$known"
+  fi
+  cpus=$(section cpus "$hw" | grep -v '^#')
+  [[ -n $cpus ]] || die "no CPUs in lscpu's output on $ip"
+  # Arithmetic drops the padding BSD wc puts before the count.
+  threads=$(($(wc -l <<<"$cpus")))
+  cores=$(($(cut -d, -f2 <<<"$cpus" | sort -u | wc -l)))
+  shared=$(cut -d, -f1 <<<"$cpus" | sort -n | paste -sd, - | sed 's/,/, /g')
+  hardware=$(hardware_block "$hw")
+
+  local text
+  if $exists; then
+    text=$(with_facts "$root/$file" "$number" "$region" "$ip" "$hardware")
+  else
+    text=$(
+      schema_comment host
+      printf '# %s: %s cores and %s threads, %s.\n' "$product" "$cores" "$threads" "$(thread_pairs "$cpus")"
+      printf '# See topology/README.md. autark8s-robot host probe owns provider_id, region, address and hardware.\n'
+      printf 'name: %s\nprovider_id: %s\nregion: %s\naddress: %s\n' "$name" "$number" "$region" "$ip"
+      printf 'libvirt_uri: qemu+ssh://root@%s/system\n' "$ip"
+      printf 'reserve_mib: 8192\nlock_memory: true\n'
+      printf 'cpus: { exclusive: [], shared: [%s] }\n' "$shared"
+      printf '%s\n' "$hardware"
+    )
+  fi
+  if ! $write; then
+    printf '%s\n' "$text"
+    return
+  fi
+  printf '%s\n' "$text" >"$root/$file"
+  if $exists; then
+    echo "Replaced provider_id, region, address and hardware in $file."
+  else
+    echo "Wrote $file. Review reserve_mib and cpus.exclusive, and add a storage block."
+  fi
+  local out
+  out=$(autark8s-check --root "$root" --only topology-schema 2>&1) || die "$file fails topology-schema:"$'\n'"$out"
+  echo "topology-schema: OK"
+}
+
+cmd_verify() {
+  local name=${1:-}
+  [[ -n $name && $name != -* && $# -eq 1 ]] || usage
+  local file=topology/hosts/$name.yaml
+  [[ -f $root/$file ]] || die "no host file named $name"
+  local address hw found declared
+  address=$(yq '.address' "$root/$file")
+  hw=$(ssh -o BatchMode=yes "root@$address" "$probe_script") || die "cannot read the hardware of root@$address over SSH"
+  found=$(hardware_block "$hw")
+  found=$(yq 'del(.hardware.memory_mib)' <<<"$found")
+  declared=$(yq '{"hardware": .hardware} | del(.hardware.memory_mib)' "$root/$file")
+  if [[ $(yq -o json -I0 '.hardware' <<<"$found") == "$(yq -o json -I0 '.hardware' <<<"$declared")" ]]; then
+    echo "$name: the hardware block matches the server."
+    return
+  fi
+  echo "$name: the server differs from the hardware block in $file (- file, + server):"
+  diff -u <(printf '%s\n' "$declared") <(printf '%s\n' "$found") | tail -n +3 || true
+  echo "If the hardware changed on purpose, run autark8s-robot host probe $name --write --force."
+  exit 1
+}
+
+# thread_pairs <cpu,core lines>: how the CPUs map to cores, for the file's header.
+thread_pairs() {
+  awk -F, '
+    { n[$2]++; if (!($2 in first)) first[$2] = $1; else off[$2] = $1 - first[$2] }
+    END {
+      k = ""; same = 1; one = 1
+      for (c in n) {
+        if (n[c] != 1) one = 0
+        if (n[c] != 2) { same = 0; continue }
+        if (k == "") k = off[c]; else if (off[c] != k) same = 0
+      }
+      if (one) print "one thread per core"
+      else if (same && k != "") printf "where CPU n and n+%d are one core\n", k
+      else print "with uneven threads per core (lscpu -e)"
+    }' <<<"$1"
+}
+
+cmd_name() {
+  local apply=false
+  case ${1:-} in
+    "") ;;
+    --apply) apply=true ;;
+    *) usage ;;
+  esac
+  load_auth
+  load_hosts
+  local servers ip number name changes=0
+  servers=$(robot_servers)
+  while IFS='|' read -r ip number name _; do
+    local want=${host_name[$ip]:-}
+    [[ -n $want && $name != "$want" ]] || continue
+    changes=$((changes + 1))
+    if $apply; then
+      robot "/server/$number" "server_name=$want" >/dev/null
+      printf 'renamed %s (%s): %s -> %s\n' "$number" "$ip" "${name:-(none)}" "$want"
+    else
+      printf 'would rename %s (%s): %s -> %s\n' "$number" "$ip" "${name:-(none)}" "$want"
+    fi
+  done <<<"$servers"
+  if ((changes == 0)); then
+    echo "Every known server already has its host file's name in Robot."
+  elif ! $apply; then
+    echo "Run again with --apply to rename them in Robot."
+  fi
+}
+
+cmd_keys() {
+  local apply=false
+  case ${1:-} in
+    "") ;;
+    --apply) apply=true ;;
+    *) usage ;;
+  esac
+  load_auth
+  local fp name key changes=0 keys
+  declare -A in_robot ours
+  keys=$(robot_keys)
+  while IFS=$'\t' read -r fp name; do
+    [[ -n $fp ]] && in_robot[$fp]=$name
+  done <<<"$keys"
+  keys=$(admin_keys)
+  while IFS=$'\t' read -r fp name key; do
+    ours[$fp]=1
+    [[ -z ${in_robot[$fp]+x} ]] || continue
+    changes=$((changes + 1))
+    if $apply; then
+      robot /key "name=$name" "data=$key" >/dev/null
+      printf 'added %s (%s)\n' "$name" "$fp"
+    else
+      printf 'would add %s (%s)\n' "$name" "$fp"
+    fi
+  done <<<"$keys"
+  for fp in "${!in_robot[@]}"; do
+    [[ -n ${ours[$fp]:-} ]] || printf 'in Robot only, not in %s: %s (%s)\n' "$admins" "${in_robot[$fp]}" "$fp"
+  done
+  if ((changes == 0)); then
+    echo "Robot's key store has every key in $admins."
+  elif ! $apply; then
+    echo "Run again with --apply to add them to Robot."
+  fi
+}
+
+cmd_rescue() {
+  local target=${1:-} reset=false off=false confirm=
+  [[ -n $target && $target != -* ]] || usage
+  shift
+  while (($#)); do
+    case $1 in
+      --reset)
+        reset=true; shift
+        ;;
+      --off)
+        off=true; shift
+        ;;
+      --confirm)
+        [[ $# -ge 2 ]] || usage
+        confirm=$2; shift 2
+        ;;
+      *) usage ;;
+    esac
+  done
+  ! { $reset && $off; } || usage
+  load_hosts
+  local ip=$target a
+  if [[ ! $target =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    ip=
+    for a in "${!host_name[@]}"; do [[ ${host_name[$a]} == "$target" ]] && ip=$a; done
+    [[ -n $ip ]] || die "no host file named $target, and $target isn't an IPv4 address"
+  fi
+  local known=${host_name[$ip]:-}
+  if $reset && [[ -n $known && $confirm != "$known" ]]; then
+    die "$known has a host file, so resetting it stops what runs on it. To reset it anyway, add --confirm $known."
+  fi
+
+  load_auth
+  local server number
+  server=$(robot_servers | awk -F'|' -v ip="$ip" '$1 == ip')
+  [[ -n $server ]] || die "$ip isn't a server in Robot"
+  IFS='|' read -r _ number _ <<<"$server"
+  local label="$number ($ip${known:+, $known})"
+
+  if $off; then
+    robot -X DELETE "/boot/$number/rescue" >/dev/null
+    echo "Rescue is off for $label: it boots from its disks."
+    return
+  fi
+
+  local fp name keys fields=(os=linux) missing=()
+  declare -A in_robot
+  keys=$(robot_keys)
+  while IFS=$'\t' read -r fp name; do
+    [[ -n $fp ]] && in_robot[$fp]=1
+  done <<<"$keys"
+  keys=$(admin_keys)
+  while IFS=$'\t' read -r fp name _; do
+    if [[ -n ${in_robot[$fp]:-} ]]; then fields+=("authorized_key[]=$fp"); else missing+=("$name"); fi
+  done <<<"$keys"
+  ((${#missing[@]} == 0)) || die "not in Robot's key store: ${missing[*]}. Run autark8s-robot keys --apply first."
+
+  local reply host_keys
+  reply=$(robot "/boot/$number/rescue" "${fields[@]}")
+  echo "Rescue is on for $label, with the keys in $admins."
+  host_keys=$(yq -p json '.rescue.host_key[] | select(tag == "!!str") // to_json(0)' <<<"$reply")
+  [[ -z $host_keys ]] || printf 'Its host keys, to check on the first SSH connection:\n%s\n' "$host_keys"
+  if $reset; then
+    robot "/reset/$number" type=hw >/dev/null
+    echo "Reset $label: it boots into rescue now. Then: ssh root@$ip"
+  else
+    echo "It boots into rescue at its next reset. Add --reset to reset it now."
+  fi
+}
+
+# Robot's vSwitches, one per line: id|name|vlan|cancelled.
+vswitches=
+load_vswitches() {
+  vswitches=$(robot --none-if NOT_FOUND /vswitch | yq -p json '.[] | [.id, .name, .vlan, .cancelled] | join("|")')
+}
+
+# vswitch_id <name>: the ID of the one vSwitch with this name that isn't cancelled.
+vswitch_id() {
+  local ids
+  ids=$(awk -F'|' -v n="$1" '$2 == n && $4 != "true" {print $1}' <<<"$vswitches")
+  [[ -n $ids ]] || ! grep -q "^[^|]*|$1|" <<<"$vswitches" || die "The vSwitch $1 is cancelled in Robot (autark8s-robot vswitch list)"
+  [[ -n $ids ]] || die "Robot has no vSwitch named $1 (autark8s-robot vswitch list)"
+  [[ $ids != *$'\n'* ]] || die "Robot has more than one vSwitch named $1: ids $(paste -sd' ' - <<<"$ids")"
+  printf '%s\n' "$ids"
+}
+
+# resolve_servers <host>...: each host's Robot server number into server_number: its host file's provider_id, else by its address.
+declare -A server_number
+resolve_servers() {
+  local servers ip number h a found id
+  declare -A by_ip numbers
+  servers=$(robot_servers)
+  while IFS='|' read -r ip number _; do
+    [[ -n $ip ]] && by_ip[$ip]=$number && numbers[$number]=1
+  done <<<"$servers"
+  for h in "$@"; do
+    found=
+    for a in "${!host_name[@]}"; do [[ ${host_name[$a]} == "$h" ]] && found=$a; done
+    [[ -n $found ]] || die "no host file named $h"
+    id=${host_provider_id[$h]}
+    if [[ -n $id ]]; then
+      [[ -n ${numbers[$id]:-} ]] || die "$h (provider_id $id) isn't a server in Robot"
+      server_number[$h]=$id
+    else
+      [[ -n ${by_ip[$found]:-} ]] || die "$h ($found) isn't a server in Robot"
+      server_number[$h]=${by_ip[$found]}
+    fi
+  done
+}
+
+cmd_vswitch_list() {
+  (($# == 0)) || usage
+  load_auth
+  load_hosts
+  load_vswitches
+  if [[ -z $vswitches ]]; then
+    echo "Robot has no vSwitches."
+    return
+  fi
+  local id name vlan cancelled detail subnets members width=4 rows=() row
+  while IFS='|' read -r id name vlan cancelled; do
+    detail=$(robot "/vswitch/$id")
+    subnets=$(yq -p json '(.subnet // [])[] | .ip + "/" + (.mask | tostring)' <<<"$detail" | sed '/^$/d' | paste -sd, -)
+    members=$(yq -p json '(.server // [])[] | .server_ip' <<<"$detail" \
+      | while read -r ip; do
+        [[ -n $ip ]] || continue
+        printf '%s\n' "${host_name[$ip]:-$ip}"
+      done | paste -sd, - | sed 's/,/, /g')
+    ((${#name} <= width)) || width=${#name}
+    rows+=("$name|$id|$vlan|$cancelled|${subnets:--}|${members:--}")
+  done <<<"$vswitches"
+  for row in "NAME|ID|VLAN|CANCELLED|SUBNETS|SERVERS" "${rows[@]}"; do
+    IFS='|' read -r name id vlan cancelled subnets members <<<"$row"
+    printf '%-*s  %-8s  %-4s  %-9s  %-18s  %s\n' "$width" "$name" "$id" "$vlan" "$cancelled" "$subnets" "$members"
+  done
+}
+
+cmd_vswitch_status() {
+  local vswitch=${1:-}
+  [[ -n $vswitch && $vswitch != -* && $# -eq 1 ]] || usage
+  load_auth
+  load_hosts
+  load_vswitches
+  local id members ip number status
+  id=$(vswitch_id "$vswitch")
+  members=$(robot "/vswitch/$id" | yq -p json '(.server // [])[] | [.server_ip, .server_number, .status] | join("|")')
+  if [[ -z $members ]]; then
+    echo "No server is on $vswitch."
+    return
+  fi
+  printf '%-18s  %-8s  %-15s  %s\n' HOST SERVER IP STATUS
+  while IFS='|' read -r ip number status; do
+    printf '%-18s  %-8s  %-15s  %s\n' "${host_name[$ip]:--}" "$number" "$ip" "$status"
+  done <<<"$members"
+}
+
+# A subnet's place in the file sets its routing table on the nodes, so the file says so above the list.
+subnets_note="# Keep the order of subnets: the position of a subnet sets its routing table on the nodes. autark8s-robot adds new ones at the end."
+
+# vswitch_facts <Robot's vSwitch as JSON> <vswitch>: what Robot owns of a vSwitch file, as YAML: provider_id, vlan and subnets.
+# Subnets the file already has keep its order; new ones follow, sorted by IP.
+vswitch_facts() {
+  local file=$root/topology/vswitches/$2.yaml have='' subnets
+  [[ ! -e $file ]] || have=$(yq '(.subnets // [])[] | .ip + "/" + (.mask | tostring)' "$file")
+  subnets=$(HAVE=$have yq -p json '(strenv(HAVE) | split("\n")) as $have | (.subnet // [])
+    | ([$have[] as $k | .[] | select(.ip + "/" + (.mask | tostring) == $k)]
+      + ([.[] | select((.ip + "/" + (.mask | tostring)) as $k | $have | contains([$k]) | not)] | sort_by(.ip)))
+    | .[] | "  - { ip: \"" + .ip + "\", mask: " + (.mask | tostring) + ", gateway: \"" + .gateway + "\" }"' <<<"$1")
+  yq -p json '"provider_id: " + (.id | tostring), "vlan: " + (.vlan | tostring)' <<<"$1"
+  if [[ -n $subnets ]]; then printf '%s\nsubnets:\n%s\n' "$subnets_note" "$subnets"; else echo "subnets: []"; fi
+}
+
+# vswitch_file_text <vswitch> <id> <facts>: the vSwitch's file with the facts
+# replaced, as text, so the rest keeps its layout and comments; a new file
+# without one. Dies when the file has another vSwitch's provider_id.
+vswitch_file_text() {
+  local file=$root/topology/vswitches/$1.yaml have
+  if [[ ! -e $file ]]; then
+    {
+      schema_comment vswitch
+      printf '%s\n' '# A Hetzner vSwitch: every node of each listed cluster is on it. See topology/README.md.' \
+        "name: $1" "$3" 'clusters: {}'
+    }
+    return
+  fi
+  have=$(yq '.provider_id // ""' "$file")
+  [[ -z $have || $have == "$2" ]] \
+    || die "topology/vswitches/$1.yaml has provider_id $have, and Robot's vSwitch $1 has id $2: decide which is right, and fix the file or Robot"
+  FACTS=$3 NOTE=$subnets_note awk '
+    /^(provider_id|vlan):/ || $0 == ENVIRON["NOTE"] { next }
+    /^subnets:/ { skip = 1; next }
+    skip && /^[ -]/ { next }
+    { skip = 0; print }
+    /^name:/ { print ENVIRON["FACTS"] }' "$file"
+}
+
+cmd_vswitch_pull() {
+  local vswitch=${1:-} force=
+  [[ -n $vswitch && $vswitch != -* ]] || usage
+  shift
+  while (($#)); do
+    case $1 in
+      --force)
+        force=1; shift
+        ;;
+      *) usage ;;
+    esac
+  done
+  local file=topology/vswitches/$vswitch.yaml id text
+  [[ $vswitch =~ ^[a-z][a-z0-9-]*$ ]] || die "the name $vswitch isn't lowercase letters, digits and dashes, starting with a letter"
+  [[ ! -e $root/$file || -n $force ]] \
+    || die "Warning: $file exists, and nothing was written. To replace its provider_id, vlan and subnets, add --force."
+  load_auth
+  load_vswitches
+  id=$(vswitch_id "$vswitch")
+  text=$(vswitch_file_text "$vswitch" "$id" "$(vswitch_facts "$(robot "/vswitch/$id")" "$vswitch")")
+  mkdir -p "$root/topology/vswitches"
+  printf '%s\n' "$text" >"$root/$file"
+  echo "Wrote $file."
+}
+
+cmd_vswitch_sync() {
+  local vswitch=${1:-} apply=
+  [[ -n $vswitch && $vswitch != -* ]] || usage
+  shift
+  while (($#)); do
+    case $1 in
+      --apply)
+        apply=1; shift
+        ;;
+      *) usage ;;
+    esac
+  done
+  local file=topology/vswitches/$vswitch.yaml
+  [[ -e $root/$file ]] || die "no $file: autark8s-robot vswitch pull $vswitch writes it"
+  load_auth
+  load_hosts
+  load_vswitches
+  local id detail text cluster h f errors=() hosts=() n
+  id=$(vswitch_id "$vswitch")
+  detail=$(robot "/vswitch/$id")
+  text=$(vswitch_file_text "$vswitch" "$id" "$(vswitch_facts "$detail" "$vswitch")")
+
+  declare -A wanted
+  for cluster in $(yq '.clusters | keys | .[]' "$root/$file"); do
+    f=$root/topology/clusters/$cluster.yaml
+    [[ -e $f ]] || {
+      errors+=("the cluster $cluster has no file in topology/clusters/"); continue
+    }
+    for h in $(yq '.hosts[]' "$f"); do
+      [[ -z ${wanted[$h]:-} ]] || continue
+      wanted[$h]=1
+      f=$root/topology/hosts/$h.yaml
+      if [[ -e $f && $(yq '(.provider_id != null) and (.hardware != null)' "$f") == true ]]; then
+        hosts+=("$h")
+      else
+        errors+=("the host $h of the cluster $cluster has no host file with a provider_id and a hardware block (autark8s-robot host probe)")
+      fi
+    done
+  done
+  ((${#errors[@]} == 0)) || die "$(printf "$file: %s\n" "${errors[@]}")"
+  ((${#hosts[@]} == 0)) || resolve_servers "${hosts[@]}"
+
+  declare -A on name_of
+  local add=() remove=() add_names=() lines=()
+  for h in "${!host_provider_id[@]}"; do [[ -z ${host_provider_id[$h]} ]] || name_of[${host_provider_id[$h]}]=$h; done
+  for n in $(yq -p json '(.server // [])[] | .server_number' <<<"$detail"); do on[$n]=1; done
+  for h in "${hosts[@]}"; do
+    n=${server_number[$h]}
+    if [[ -n ${on[$n]:-} ]]; then
+      lines+=("keeps $h ($n)")
+      unset "on[$n]"
+    else
+      lines+=("adds $h ($n)")
+      add+=("server[]=$n")
+      add_names+=("$h")
+    fi
+  done
+  for n in "${!on[@]}"; do
+    lines+=("removes ${name_of[$n]:-a server without a host file} ($n)")
+    remove+=("server[]=$n")
+  done
+
+  if [[ $text == "$(<"$root/$file")" ]]; then
+    echo "$file: matches Robot."
+  else
+    diff -u --label "$file" --label "$file (from Robot)" "$root/$file" <(printf '%s\n' "$text") || true
+  fi
+  echo "Servers on $vswitch:"
+  if ((${#lines[@]})); then printf '  %s\n' "${lines[@]}" | sort; else echo "  none, and none wanted"; fi
+  if [[ -z $apply ]]; then
+    echo "Dry run: nothing was changed. To make these changes, add --apply."
+    return
+  fi
+  printf '%s\n' "$text" >"$root/$file"
+  ((${#remove[@]} == 0)) || robot -X DELETE "/vswitch/$id/server" "${remove[@]}" >/dev/null
+  ((${#add[@]} == 0)) || robot "/vswitch/$id/server" "${add[@]}" >/dev/null
+  echo "Applied. Robot connects and disconnects servers in the background: autark8s-robot vswitch status $vswitch."
+}
+
+cmd_vswitch_create() {
+  local name=${1:-} vlan=
+  [[ -n $name && $name != -* ]] || usage
+  shift
+  while (($#)); do
+    case $1 in
+      --vlan)
+        [[ $# -ge 2 ]] || usage
+        vlan=$2; shift 2
+        ;;
+      *) usage ;;
+    esac
+  done
+  [[ $name =~ ^[a-z][a-z0-9-]*$ ]] || die "the name $name isn't lowercase letters, digits and dashes, starting with a letter"
+  [[ $vlan =~ ^[1-9][0-9]*$ ]] && ((vlan >= 4000 && vlan <= 4091)) || die "--vlan takes a VLAN ID from 4000 to 4091"
+  load_auth
+  load_vswitches
+  local id n v c reply
+  while IFS='|' read -r id n v c; do
+    [[ -n $id && $c != true ]] || continue
+    [[ $n != "$name" ]] || die "Robot already has a vSwitch named $name (id $id)"
+    [[ $v != "$vlan" ]] || die "VLAN $vlan is taken by the vSwitch $n (id $id)"
+  done <<<"$vswitches"
+  reply=$(robot /vswitch "name=$name" "vlan=$vlan")
+  echo "Created the vSwitch $name: id $(yq -p json '.id' <<<"$reply"), VLAN $vlan."
+}
+
+# vswitch_servers add|remove <vswitch> <host>...: connects or disconnects the hosts in one call, skipping
+# hosts already in that state.
+vswitch_servers() {
+  local action=$1 vswitch=${2:-}
+  [[ -n $vswitch && $vswitch != -* ]] && (($# >= 3)) || usage
+  shift 2
+  load_auth
+  load_hosts
+  load_vswitches
+  local id members n h fields=() picked=() skipped=()
+  id=$(vswitch_id "$vswitch")
+  resolve_servers "$@"
+  members=$(robot "/vswitch/$id" | yq -p json '(.server // [])[] | .server_number')
+  declare -A on seen
+  for n in $members; do on[$n]=1; done
+  for h in "$@"; do
+    [[ -z ${seen[$h]:-} ]] || continue
+    seen[$h]=1
+    n=${server_number[$h]}
+    if [[ $action == add && -n ${on[$n]:-} || $action == remove && -z ${on[$n]:-} ]]; then
+      skipped+=("$h")
+    else
+      fields+=("server[]=$n")
+      picked+=("$h")
+    fi
+  done
+  if ((${#skipped[@]})); then
+    if [[ $action == add ]]; then echo "Already on $vswitch: ${skipped[*]}"; else echo "Not on $vswitch: ${skipped[*]}"; fi
+  fi
+  ((${#fields[@]})) || return 0
+  if [[ $action == add ]]; then
+    robot "/vswitch/$id/server" "${fields[@]}" >/dev/null
+    echo "Adding ${picked[*]} to $vswitch. Robot connects them in the background: autark8s-robot vswitch status $vswitch shows each one's status."
+  else
+    robot -X DELETE "/vswitch/$id/server" "${fields[@]}" >/dev/null
+    echo "Removing ${picked[*]} from $vswitch. Robot disconnects them in the background: autark8s-robot vswitch status $vswitch shows the rest."
+  fi
+}
+
+cmd_vswitch_delete() {
+  local vswitch=${1:-} confirm=
+  [[ -n $vswitch && $vswitch != -* ]] || usage
+  shift
+  while (($#)); do
+    case $1 in
+      --confirm)
+        [[ $# -ge 2 ]] || usage
+        confirm=$2; shift 2
+        ;;
+      *) usage ;;
+    esac
+  done
+  [[ $confirm == "$vswitch" ]] \
+    || die "Deleting $vswitch cancels it in Robot now, with every server and subnet on it. To delete it anyway, add --confirm $vswitch."
+  load_auth
+  load_vswitches
+  local id
+  id=$(vswitch_id "$vswitch")
+  robot -X DELETE "/vswitch/$id" cancellation_date=now >/dev/null
+  echo "Cancelled the vSwitch $vswitch (id $id) now."
+}
+
+cmd_vswitch() {
+  case ${1:-} in
+    list)
+      shift
+      cmd_vswitch_list "$@"
+      ;;
+    status)
+      shift
+      cmd_vswitch_status "$@"
+      ;;
+    pull)
+      shift
+      cmd_vswitch_pull "$@"
+      ;;
+    sync)
+      shift
+      cmd_vswitch_sync "$@"
+      ;;
+    create)
+      shift
+      cmd_vswitch_create "$@"
+      ;;
+    add)
+      shift
+      vswitch_servers add "$@"
+      ;;
+    remove)
+      shift
+      vswitch_servers remove "$@"
+      ;;
+    delete)
+      shift
+      cmd_vswitch_delete "$@"
+      ;;
+    *) usage ;;
+  esac
+}
+
+cmd_host() {
+  case ${1:-} in
+    list)
+      shift
+      cmd_list "$@"
+      ;;
+    status)
+      shift
+      cmd_status "$@"
+      ;;
+    probe)
+      shift
+      cmd_probe "$@"
+      ;;
+    verify)
+      shift
+      cmd_verify "$@"
+      ;;
+    name)
+      shift
+      cmd_name "$@"
+      ;;
+    rescue)
+      shift
+      cmd_rescue "$@"
+      ;;
+    *) usage ;;
+  esac
+}
+
+case ${1:-} in
+  host)
+    shift
+    cmd_host "$@"
+    ;;
+  keys)
+    shift
+    cmd_keys "$@"
+    ;;
+  vswitch)
+    shift
+    cmd_vswitch "$@"
+    ;;
+  *) usage ;;
+esac

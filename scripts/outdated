@@ -27,7 +27,8 @@
 # works without one, but may hit GitHub's rate limit; --open-prs and --scheduled
 # need one that can push and open PRs, and --scheduled one that can write issues.
 set -euo pipefail
-source "$(dirname -- "${BASH_SOURCE[0]}")/lib.sh"
+# shellcheck source=../autark8s-tools/lib/lib.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../autark8s-tools/lib/lib.sh"
 
 RENOVATE_VERSION=45.6.4
 
@@ -46,7 +47,7 @@ fi
 names=("$@")
 for name in "${names[@]}"; do [[ $name != -* ]] || die "$usage"; done
 
-root=$(repo_root)
+root=$(project_root) || exit 1
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 

@@ -1,6 +1,6 @@
 # TopoLVM: one LV per PVC in the volume groups Talos creates on each worker's
 # data disks (LVMVolumeGroupConfig). A cluster's StorageClasses and lvmd
-# placement come from scripts/render-storage, listed in its overlay.
+# placement come from autark8s-render-storage, listed in its overlay.
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:

@@ -1,0 +1,14 @@
+# gitleaks config for autark8s-check: the default rules, plus paths that are
+# safe to skip.
+title = "autark8s"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Ansible collections installed by `mise run ansible-deps` and by the host VM test, which git ignores."
+paths = ['''(^|/)ansible/collections/''', '''(^|/)\.cache/host-vm/''']
+
+[[allowlists]]
+description = "SOPS files. The sops-encrypted check guarantees their values are encrypted."
+paths = ['''\.sops\.ya?ml$''']

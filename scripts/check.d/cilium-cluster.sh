@@ -5,7 +5,7 @@
 
 # Each cluster's kubernetes/infrastructure/controllers/<cluster>/cilium/values.yaml
 # sets cluster.name and cluster.id to its topology's name and id. The
-# values are literal, because scripts/cluster-bootstrap installs Cilium from
+# values are literal, because autark8s-cluster-bootstrap installs Cilium from
 # the same files Flux applies. A cluster without the file is skipped.
 check_cilium_cluster() {
   local f cluster values want got bad=0

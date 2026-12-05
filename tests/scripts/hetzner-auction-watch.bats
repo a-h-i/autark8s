@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for scripts/hetzner-auction-watch, reading a fixture feed and a fixture
+# Tests for autark8s-hetzner-auction-watch, reading a fixture feed and a fixture
 # config from files, with stub browser openers and sound players that record
 # their calls.
 
@@ -77,7 +77,7 @@ write_feed() {
 }
 
 watch() {
-  run "$repo/scripts/hetzner-auction-watch" --once --feed "file://$feed" --config "$config" "$@"
+  run "$repo/autark8s-tools/bin/autark8s-hetzner-auction-watch" --once --feed "file://$feed" --config "$config" "$@"
 }
 
 # The opener and the player start in the background, so wait for their calls.
@@ -219,7 +219,7 @@ wait_for_call() {
 }
 
 @test "--open-order presses Order for one listing" {
-  run "$repo/scripts/hetzner-auction-watch" --open-order 3114532
+  run "$repo/autark8s-tools/bin/autark8s-hetzner-auction-watch" --open-order 3114532
   [ "$status" -eq 0 ]
   [[ $output == *"nothing is bought until you confirm it on Robot"* ]]
   wait_for_call "open https://www.hetzner.com/sb/?freetext=#auction-watch-order=3114532"
@@ -254,7 +254,7 @@ wait_for_call() {
 @test "hears the userscript on 127.0.0.1, and takes only signed-in or signed-out" {
   write_feed "$(server 1 'AMD EPYC 7502P' 128 FSN1-DC5 175)"
   port=$((47700 + RANDOM % 1000))
-  "$repo/scripts/hetzner-auction-watch" --feed "file://$feed" --config "$config" --sign-in-port "$port" 3>&- &
+  "$repo/autark8s-tools/bin/autark8s-hetzner-auction-watch" --feed "file://$feed" --config "$config" --sign-in-port "$port" 3>&- &
   pid=$!
   for i in $(seq 50); do
     curl -s -o /dev/null "http://127.0.0.1:$port/" && break
@@ -285,7 +285,7 @@ wait_for_call() {
 }
 
 @test "exits 1 and says why when the feed can't be read" {
-  run "$repo/scripts/hetzner-auction-watch" --once --feed "file://$BATS_TEST_TMPDIR/missing.json" --config "$config"
+  run "$repo/autark8s-tools/bin/autark8s-hetzner-auction-watch" --once --feed "file://$BATS_TEST_TMPDIR/missing.json" --config "$config"
   [ "$status" -eq 1 ]
   [[ $output == *"fetch failed"* ]]
   grep -q FAILED "$XDG_STATE_HOME/hetzner-auction-watch/watch.log"
@@ -293,10 +293,10 @@ wait_for_call() {
 
 @test "exits 1 without a config, naming where it looked and the sample to copy" {
   write_feed "$(server 1 'AMD EPYC 7502P' 256 FSN1-DC5 180)"
-  XDG_CONFIG_HOME=$BATS_TEST_TMPDIR/empty run "$repo/scripts/hetzner-auction-watch" --once --feed "file://$feed"
+  XDG_CONFIG_HOME=$BATS_TEST_TMPDIR/empty run "$repo/autark8s-tools/bin/autark8s-hetzner-auction-watch" --once --feed "file://$feed"
   [ "$status" -eq 1 ]
   [[ $output == *"no config at $BATS_TEST_TMPDIR/empty/hetzner-auction-watch/config.toml"* ]]
-  [[ $output == *"scripts/hetzner-auction-watch.example.toml"* ]]
+  [[ $output == *"hetzner-auction-watch.example.toml"* ]]
 }
 
 @test "exits 1 for a config with a key missing or of the wrong kind, naming the key" {
@@ -318,7 +318,7 @@ wait_for_call() {
 @test "the sample config scores and alerts as it ships" {
   # 2 x 137 / 181.70 = 151%.
   write_feed "$(server 1 'AMD EPYC 7502P' 256 FSN1-DC5 180)"
-  run "$repo/scripts/hetzner-auction-watch" --once --feed "file://$feed" --config "$repo/scripts/hetzner-auction-watch.example.toml"
+  run "$repo/autark8s-tools/bin/autark8s-hetzner-auction-watch" --once --feed "file://$feed" --config "$repo/autark8s-tools/share/hetzner-auction-watch.example.toml"
   [ "$status" -eq 0 ]
   [[ $output == *"HIT #1 AMD EPYC 7502P 256 GB DDR4"*"big memory 151%"* ]]
 }
@@ -349,7 +349,7 @@ wait_for_call() {
   write_config 'cpus = ["epyc"]' none
   write_feed "$(server 1 'Intel Xeon W-2295' 128 FSN1-DC5 120)"
   port=$((48700 + RANDOM % 1000))
-  "$repo/scripts/hetzner-auction-watch" --feed "file://$feed" --config "$config" --sign-in-port "$port" 3>&- &
+  "$repo/autark8s-tools/bin/autark8s-hetzner-auction-watch" --feed "file://$feed" --config "$config" --sign-in-port "$port" 3>&- &
   pid=$!
   for i in $(seq 50); do
     grep -q "^.* ok " "$XDG_STATE_HOME/hetzner-auction-watch/watch.log" 2>/dev/null && break

@@ -8,7 +8,7 @@ The networking pages are split by layer, lowest first. Each builds on the one be
 
 Every page sorts what it says into three kinds, so you know what you may change:
 
-- **A rule** is enforced: by a check in `scripts/check`, or by the platform itself, such as a network policy that drops what breaks it. The page names what enforces it. Break one and something fails.
+- **A rule** is enforced: by a check in `autark8s-check`, or by the platform itself, such as a network policy that drops what breaks it. The page names what enforces it. Break one and something fails.
 - **A choice** is ours, with its reason: Talos, Cilium, default deny. You can replace one, but the rest of the repo assumes it.
 - **A sample** is expected to change in your copy: the DNS provider, the identity provider, the object store, the example hosts and clusters. The page says where it is set.
 

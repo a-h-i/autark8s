@@ -183,7 +183,7 @@ patches:
 3. **Secrets.** Create each file empty and encrypted, then ask for every value in one message:
 
    ```
-   scripts/secret-skeleton --secret <app>/<name> kubernetes/apps/<cluster>/<app>/<name>.sops.yaml <key>...
+   autark8s-secret-skeleton --secret <app>/<name> kubernetes/apps/<cluster>/<app>/<name>.sops.yaml <key>...
    ```
 
    **(person)** Fill each one in with the `sops edit <file>` command the script prints. **Rule:** the `sops-encrypted` check fails while a key has no value, so an unfilled secret can't be pushed.
@@ -196,7 +196,7 @@ patches:
 
    ```
    kubectl kustomize kubernetes/apps/<cluster> > /dev/null
-   scripts/check --only kustomize
+   autark8s-check --only kustomize
    ```
 
    The pre-push hook runs every check on the commit being pushed.
@@ -204,7 +204,7 @@ patches:
 2. **See what would change in the cluster.** Reading is fine; this applies nothing:
 
    ```
-   eval "$(scripts/kubeconfig <cluster>)"
+   eval "$(autark8s-kubeconfig <cluster>)"
    kubectl kustomize kubernetes/apps/<cluster> | kubectl diff -f -
    ```
 

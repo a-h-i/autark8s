@@ -4,7 +4,7 @@ Moves a chart's StatefulSet to new volumes when a change adds, removes, resizes 
 
 A change of size only is shorter: grow each claim in place first, `kubectl -n <namespace> patch pvc <claim> -p '{"spec":{"resources":{"requests":{"storage":"<size>"}}}}'`, when its StorageClass has `allowVolumeExpansion: true`. Then run steps 1 to 3; no pod needs replacing, and no claim is deleted.
 
-- **Needs:** the change merged to `main`, and the cluster's kubeconfig (`eval "$(scripts/kubeconfig <cluster>)"`).
+- **Needs:** the change merged to `main`, and the cluster's kubeconfig (`eval "$(autark8s-kubeconfig <cluster>)"`).
 - **Leaves:** the StatefulSets in their new shape, every pod on its new volume, and the old claims deleted.
 
 1. **Wait until Helm has the new release.** Let Flux apply the change, or `flux reconcile source git flux-system`, then:

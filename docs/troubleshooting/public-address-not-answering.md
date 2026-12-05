@@ -1,6 +1,6 @@
 # A public address doesn't answer
 
-A cluster's public address, one of the blocks on its vSwitch, times out or resets from outside. Every node has two NICs: the node NIC (`enp1s0`, alias `net0`) on the cluster's bridge, which carries the public addresses with a rule and a table, and the way-out NIC (`enp2s0`, alias `net1`), which carries the default route. The examples use `observability` and `app.observability.infra.example.com`. Run `eval "$(scripts/kubeconfig observability)"` first.
+A cluster's public address, one of the blocks on its vSwitch, times out or resets from outside. Every node has two NICs: the node NIC (`enp1s0`, alias `net0`) on the cluster's bridge, which carries the public addresses with a rule and a table, and the way-out NIC (`enp2s0`, alias `net1`), which carries the default route. The examples use `observability` and `app.observability.infra.example.com`. Run `eval "$(autark8s-kubeconfig observability)"` first.
 
 ## Healthy
 
@@ -10,16 +10,16 @@ kubectl -n envoy-gateway-system get pods -o wide
 kubectl -n envoy-gateway-system get svc -o jsonpath='{range .items[*]}{.metadata.name} {.spec.externalTrafficPolicy} {.status.loadBalancer.ingress[*].ip}{"\n"}{end}'
 talosctl -n <holder ip> get routingrules
 talosctl -n <holder ip> get routes | grep -E ' (main|210) '
-scripts/prove-public-reply observability app.observability.infra.example.com
+autark8s-prove-public-reply observability app.observability.infra.example.com
 ```
 
-`talosctl` reads its client certificate from `--talosconfig "$(scripts/talosconfig observability)"`.
+`talosctl` reads its client certificate from `--talosconfig "$(autark8s-talosconfig observability)"`.
 
 - **The lease:** one lease per public address, held by a worker. With `externalTrafficPolicy: Local`, the holder is a node that has a ready Envoy pod.
 - **The policy:** the Service's `externalTrafficPolicy` is the cluster overlay's choice, and the address is in its status.
 - **The rule and table:** `get routingrules` lists priority `2100 + i` from the vSwitch's public subnet to table `210 + i`. `get routes` shows, in that table, a link-scope route to the subnet's gateway and a default via it, on `enp1s0`; in `main`, one default, via `10.33.<id>.1` on `enp2s0`.
 - **The reply:** a request arrives on `enp1s0` and its reply leaves on `enp1s0`, to the MAC the request came from. Nothing for the address is seen on `enp2s0`. The capture below shows it.
-- **The proof:** `scripts/prove-public-reply` prints `PASS`: the SYN reaches the lease holder, every reply on an `enp1s0` goes to the MAC the SYN came from, and no `enp2s0` sees the address. It captures the lease holder and every node that runs the Service's endpoints, because under direct server return the reply leaves Envoy's node. It needs `tcpdump` on the machine it runs from.
+- **The proof:** `autark8s-prove-public-reply` prints `PASS`: the SYN reaches the lease holder, every reply on an `enp1s0` goes to the MAC the SYN came from, and no `enp2s0` sees the address. It captures the lease holder and every node that runs the Service's endpoints, because under direct server return the reply leaves Envoy's node. It needs `tcpdump` on the machine it runs from.
 
 ## Reading a capture
 

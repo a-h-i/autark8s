@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for scripts/cluster-bootstrap, with stub kubectl, helm and sops that
+# Tests for autark8s-cluster-bootstrap, with stub kubectl, helm and sops that
 # record their arguments and what they're asked to apply.
 
 setup() {
@@ -18,7 +18,8 @@ setup() {
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx/kubernetes/infrastructure/controllers" "$fx/kubernetes/infrastructure/configs/base" \
     "$fx/kubernetes/infrastructure/configs/ci" "$fx/talos/ci"
-  cp -r "$repo/scripts" "$repo/topology" "$fx/"
+  cp -r "$repo/topology" "$fx/"
+  mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
   cp -r "$repo/kubernetes/infrastructure/controllers/base" "$repo/kubernetes/infrastructure/controllers/ci" \
     "$fx/kubernetes/infrastructure/controllers/"
   cp -r "$repo/kubernetes/infrastructure/configs/base/security" "$fx/kubernetes/infrastructure/configs/base/"
@@ -26,9 +27,9 @@ setup() {
   printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - ../../base/security\n' >"$fx/kubernetes/infrastructure/configs/ci/security/kustomization.yaml"
   cp -r "$repo/kubernetes/clusters" "$fx/kubernetes/"
   printf 'flux_deploy_key: ENC[x]\ncluster_age_key: ENC[x]\n' >"$fx/talos/ci/bootstrap.sops.yaml"
-  printf '#!/usr/bin/env bash\necho "export KUBECONFIG=$XDG_RUNTIME_DIR/autark8s/ci/kubeconfig"\n' >"$fx/scripts/kubeconfig"
 
   mkdir -p "$BATS_TEST_TMPDIR/bin"
+  printf '#!/usr/bin/env bash\necho "export KUBECONFIG=$XDG_RUNTIME_DIR/autark8s/ci/kubeconfig"\n' >"$BATS_TEST_TMPDIR/bin/autark8s-kubeconfig"
   cat >"$BATS_TEST_TMPDIR/bin/kubectl" <<'EOF'
 #!/usr/bin/env bash
 echo "kubectl $*" >> "$CALLS"
@@ -86,7 +87,7 @@ case "$*" in
   *cluster_age_key*) printf 'AGE-SECRET-KEY-1STUB\n' ;;
 esac
 EOF
-  chmod +x "$BATS_TEST_TMPDIR/bin/"* "$fx/scripts/kubeconfig"
+  chmod +x "$BATS_TEST_TMPDIR/bin/"*
   export PATH=$BATS_TEST_TMPDIR/bin:$PATH
 }
 
@@ -124,7 +125,7 @@ cluster_policy() {
 # policies exist, Flux included.
 @test "security phase applies the cluster's own security folder, base's included" {
   cluster_policy ci-only "ci's own"
-  run "$fx/scripts/cluster-bootstrap" ci --only security
+  run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci --only security
   [ "$status" -eq 0 ]
   [ "$(applied CiliumClusterwideNetworkPolicy ci-only | yq '.spec.description')" = "ci's own" ]
   [ "$(applied CiliumClusterwideNetworkPolicy egress-to-dns | yq '.kind')" = CiliumClusterwideNetworkPolicy ]
@@ -132,7 +133,7 @@ cluster_policy() {
 
 @test "security phase applies base's security folder to a cluster without its own" {
   rm -rf "$fx/kubernetes/infrastructure/configs/ci/security"
-  run "$fx/scripts/cluster-bootstrap" ci --only security
+  run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci --only security
   [ "$status" -eq 0 ]
   [ "$(applied CiliumClusterwideNetworkPolicy egress-to-dns | yq '.kind')" = CiliumClusterwideNetworkPolicy ]
 }
@@ -141,21 +142,21 @@ cluster_policy() {
 # what Flux will, and no other variables.
 @test "security phase substitutes the cluster's variables" {
   cluster_policy named 'for ${CLUSTER_NAME}'
-  run "$fx/scripts/cluster-bootstrap" ci --only security
+  run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci --only security
   [ "$status" -eq 0 ]
   [ "$(applied CiliumClusterwideNetworkPolicy named | yq '.spec.description')" = "for ci" ]
 }
 
 @test "security phase substitutes the settings of kubernetes/clusters/settings, such as the domain" {
   cluster_policy named 'to ${DNS_DOMAIN}'
-  run "$fx/scripts/cluster-bootstrap" ci --only security
+  run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci --only security
   [ "$status" -eq 0 ]
   [ "$(applied CiliumClusterwideNetworkPolicy named | yq '.spec.description')" = "to $(yq '.data.DNS_DOMAIN' "$repo/kubernetes/clusters/settings/dns-vars.yaml")" ]
 }
 
 @test "security phase refuses a variable that cluster-vars lacks, even one set in its environment" {
   cluster_policy stray 'uses ${STRAY_VAR}'
-  STRAY_VAR=x run "$fx/scripts/cluster-bootstrap" ci --only security
+  STRAY_VAR=x run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci --only security
   [ "$status" -ne 0 ]
   [[ "$output" == *STRAY_VAR* ]]
   if grep -q '^kubectl .*apply' "$CALLS"; then
@@ -166,7 +167,7 @@ cluster_policy() {
 # Flux owns every field from the start, so a field later removed from git
 # leaves the object instead of staying under another manager.
 @test "security phase applies under Flux's field manager" {
-  run "$fx/scripts/cluster-bootstrap" ci --only security
+  run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci --only security
   [ "$status" -eq 0 ]
   grep -q '^kubectl apply --server-side --field-manager=kustomize-controller -f -' "$CALLS"
 }
@@ -174,7 +175,7 @@ cluster_policy() {
 # Once infra-configs exists, Flux applies the policies from git; a re-run from
 # another checkout must not overwrite them.
 @test "security phase leaves the policies to Flux once infra-configs exists" {
-  KUSTOMIZATIONS="flux-system/infra-configs" run "$fx/scripts/cluster-bootstrap" ci --only security
+  KUSTOMIZATIONS="flux-system/infra-configs" run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci --only security
   [ "$status" -eq 0 ]
   if grep -q '^kubectl .*apply' "$CALLS"; then
     echo "something was applied"; return 1
@@ -183,14 +184,14 @@ cluster_policy() {
 
 # Recovery: a cluster whose DNS is cut off can't run Flux to apply the fix.
 @test "security phase with --force applies the policies even once infra-configs exists" {
-  KUSTOMIZATIONS="flux-system/infra-configs" run "$fx/scripts/cluster-bootstrap" ci --only security --force
+  KUSTOMIZATIONS="flux-system/infra-configs" run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci --only security --force
   [ "$status" -eq 0 ]
   [ "$(applied CiliumClusterwideNetworkPolicy egress-to-dns | yq '.kind')" = CiliumClusterwideNetworkPolicy ]
 }
 
 # Cilium registers its CRDs after it starts; an apply before then fails.
 @test "security phase waits for Cilium's policy CRDs before applying" {
-  CRD_FAILS=2 run "$fx/scripts/cluster-bootstrap" ci --only security
+  CRD_FAILS=2 run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci --only security
   [ "$status" -eq 0 ]
   [ "$(sed '/^kubectl .*apply/,$d' "$CALLS" | grep -c 'wait --for=condition=Established')" -eq 3 ]
   grep -q 'crd/ciliumclusterwidenetworkpolicies.cilium.io' "$CALLS"
@@ -198,7 +199,7 @@ cluster_policy() {
 }
 
 @test "a full run applies the security policies after Cilium and before the Flux Operator" {
-  run "$fx/scripts/cluster-bootstrap" ci
+  run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci
   [ "$status" -eq 0 ]
   nodes_line=$(grep -n 'wait --for=condition=Ready nodes' "$CALLS" | cut -d: -f1)
   security_line=$(grep -n '^kubectl .*apply' "$CALLS" | head -1 | cut -d: -f1)
@@ -209,7 +210,7 @@ cluster_policy() {
 }
 
 @test "flux phase over SSH: the deploy key secret and the age key secret" {
-  run "$fx/scripts/cluster-bootstrap" ci --only flux
+  run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci --only flux
   [ "$status" -eq 0 ]
   [ "$(applied Secret flux-system | yq '.stringData | keys | join(",")')" = identity,known_hosts ]
   [ "$(applied Secret sops-age | yq '.stringData."age.agekey"')" = AGE-SECRET-KEY-1STUB ]
@@ -218,7 +219,7 @@ cluster_policy() {
 # Under default deny the operator reaches the API server only through the
 # namespace's opt-in label, before Flux's own policies exist.
 @test "flux phase creates flux-system with API server access before installing the operator" {
-  run "$fx/scripts/cluster-bootstrap" ci --only flux
+  run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci --only flux
   [ "$status" -eq 0 ]
   [ "$(applied Namespace flux-system | yq '.metadata.labels."autark8s.org/api-server-access"')" = true ]
   ns_line=$(grep -n '^kubectl .*apply' "$CALLS" | head -1 | cut -d: -f1)
@@ -229,7 +230,7 @@ cluster_policy() {
 # Flux applies the FluxInstance from git, so the bootstrap applies it unchanged:
 # anything it changed, Flux's next sync would undo.
 @test "flux phase applies the FluxInstance exactly as the base builds for the cluster" {
-  run "$fx/scripts/cluster-bootstrap" ci --only flux
+  run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci --only flux
   [ "$status" -eq 0 ]
   [ "$(applied FluxInstance flux | yq -o json -I0 '.')" = "$(built FluxInstance flux | yq -o json -I0 '.')" ]
   [ "$(applied FluxInstance flux | yq '.spec.sync.path')" = kubernetes/clusters/ci ]
@@ -238,7 +239,7 @@ cluster_policy() {
 # The sync URL is whatever the settings hold; the script names none.
 @test "flux phase syncs from the settings' REPO_SYNC_URL, and names no URL of its own" {
   yq -i '.data.REPO_SYNC_URL = "ssh://git@github.com/example/fork"' "$fx/kubernetes/clusters/settings/repo-vars.yaml"
-  run "$fx/scripts/cluster-bootstrap" ci --only flux
+  run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci --only flux
   [ "$status" -eq 0 ]
   [ "$(applied FluxInstance flux | yq '.spec.sync.url')" = ssh://git@github.com/example/fork ]
   [[ "$output" == *"from ssh://git@github.com/example/fork"* ]]
@@ -246,21 +247,21 @@ cluster_policy() {
 
 @test "flux phase installs the operator at the version the base builds" {
   yq -i '.spec.inputs[0].version = "9.8.7"' "$fx/kubernetes/clusters/base/flux-system/flux-operator.yaml"
-  run "$fx/scripts/cluster-bootstrap" ci --only flux
+  run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci --only flux
   [ "$status" -eq 0 ]
   grep -q '^helm upgrade --install flux-operator .* --version 9.8.7 ' "$CALLS"
 }
 
 @test "flux phase applies the FluxInstance with the Components the cluster's ci.autark8s.yaml lists" {
   yq -i '.spec.components = ["flux-system/image-automation"]' "$fx/kubernetes/clusters/ci/ci.autark8s.yaml"
-  run "$fx/scripts/cluster-bootstrap" ci --only flux
+  run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci --only flux
   [ "$status" -eq 0 ]
   [ "$(applied FluxInstance flux | yq '.spec.components | join(",")')" = source-controller,kustomize-controller,helm-controller,notification-controller,image-reflector-controller,image-automation-controller ]
 }
 
 @test "flux phase stops before touching the cluster when the base builds no FluxInstance" {
   yq -i 'del(.resources[] | select(. == "flux-system/flux-instance.yaml"))' "$fx/kubernetes/clusters/base/kustomization.yaml"
-  run "$fx/scripts/cluster-bootstrap" ci --only flux
+  run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci --only flux
   [ "$status" -ne 0 ]
   [[ "$output" == *"builds no FluxInstance"* ]]
   if grep -q '^kubectl .*apply' "$CALLS"; then
@@ -270,16 +271,16 @@ cluster_policy() {
 
 @test "the bootstrap refuses --ref and --url" {
   for flag in --ref --url; do
-    run "$fx/scripts/cluster-bootstrap" ci --only flux "$flag" x
+    run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci --only flux "$flag" x
     if [ "$status" -eq 0 ]; then
       echo "$flag was accepted"; return 1
     fi
-    [[ "$output" == *"usage: scripts/cluster-bootstrap <cluster> [--only cni|security|flux] [--force]"* ]]
+    [[ "$output" == *"usage: autark8s-cluster-bootstrap <cluster> [--only cni|security|flux] [--force]"* ]]
   done
 }
 
 @test "everything is applied server-side" {
-  run "$fx/scripts/cluster-bootstrap" ci
+  run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci
   [ "$status" -eq 0 ]
   ! grep -E '^kubectl .*apply' "$CALLS" | grep -v -q -- '--server-side'
 }
@@ -287,13 +288,13 @@ cluster_policy() {
 # Once Flux manages a release, a CLI `helm upgrade` conflicts with
 # helm-controller's server-side fields, so the bootstrap must leave it alone.
 @test "flux phase installs the operator while no HelmRelease manages it" {
-  run "$fx/scripts/cluster-bootstrap" ci --only flux
+  run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci --only flux
   [ "$status" -eq 0 ]
   grep -q '^helm upgrade --install flux-operator' "$CALLS"
 }
 
 @test "flux phase leaves the operator to Flux once a HelmRelease manages it" {
-  HELMRELEASES="flux-system/flux-operator" run "$fx/scripts/cluster-bootstrap" ci --only flux
+  HELMRELEASES="flux-system/flux-operator" run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci --only flux
   [ "$status" -eq 0 ]
   if grep -q '^helm ' "$CALLS"; then
     echo "helm was called"; return 1
@@ -303,7 +304,7 @@ cluster_policy() {
 
 # Once the Cilium HelmRelease exists, Flux owns Cilium.
 @test "cni phase leaves Cilium to Flux once a HelmRelease manages it" {
-  HELMRELEASES="kube-system/cilium" run "$fx/scripts/cluster-bootstrap" ci --only cni
+  HELMRELEASES="kube-system/cilium" run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci --only cni
   [ "$status" -eq 0 ]
   if grep -q '^helm ' "$CALLS"; then
     echo "helm was called"; return 1
@@ -317,7 +318,7 @@ cluster_policy() {
 # Nothing needs the Gateway API CRDs before Flux, which applies them in
 # infra-controllers.
 @test "cni phase installs Cilium, and no Gateway API CRDs, while Flux doesn't manage it" {
-  run "$fx/scripts/cluster-bootstrap" ci --only cni
+  run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci --only cni
   [ "$status" -eq 0 ]
   grep -q '^helm upgrade --install cilium' "$CALLS"
   if grep -q 'gateway-api-crds/crds.yaml' "$CALLS"; then
@@ -326,7 +327,7 @@ cluster_policy() {
 }
 
 @test "cni phase waits for the Cilium agents and the nodes, not for the chart's other pods" {
-  run "$fx/scripts/cluster-bootstrap" ci --only cni
+  run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci --only cni
   [ "$status" -eq 0 ]
   if grep '^helm upgrade --install cilium' "$CALLS" | grep -q -- '--wait'; then
     echo "helm waits for the whole chart"; return 1
@@ -338,7 +339,7 @@ cluster_policy() {
 }
 
 @test "cni phase waits for the nodes to register before waiting for them to be Ready" {
-  NODE_FAILS=2 run "$fx/scripts/cluster-bootstrap" ci --only cni
+  NODE_FAILS=2 run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci --only cni
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
@@ -346,7 +347,7 @@ cluster_policy() {
 }
 
 @test "cni phase stops when the nodes never register" {
-  NODE_FAILS=1000 run "$fx/scripts/cluster-bootstrap" ci --only cni
+  NODE_FAILS=1000 run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci --only cni
   [ "$status" -eq 1 ]
   [[ "$output" == *"nodes registered after 5 minutes"* ]]
   if grep -q 'wait --for=condition=Ready nodes' "$CALLS"; then
@@ -355,20 +356,20 @@ cluster_policy() {
 }
 
 @test "cni phase records the Cilium DaemonSet's generation when it installs Cilium" {
-  CILIUM_GENERATION=3 run "$fx/scripts/cluster-bootstrap" ci --only cni
+  CILIUM_GENERATION=3 run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci --only cni
   [ "$status" -eq 0 ]
   [ "$(cat "$XDG_RUNTIME_DIR/autark8s/ci/cilium-generation")" = 3 ]
 }
 
 @test "cni phase keeps the recorded generation once Flux manages Cilium" {
   mkdir -p "$XDG_RUNTIME_DIR/autark8s/ci" && echo 1 >"$XDG_RUNTIME_DIR/autark8s/ci/cilium-generation"
-  HELMRELEASES="kube-system/cilium" CILIUM_GENERATION=5 run "$fx/scripts/cluster-bootstrap" ci --only cni
+  HELMRELEASES="kube-system/cilium" CILIUM_GENERATION=5 run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci --only cni
   [ "$status" -eq 0 ]
   [ "$(cat "$XDG_RUNTIME_DIR/autark8s/ci/cilium-generation")" = 1 ]
 }
 
 @test "waits for /readyz before the first phase" {
-  API_FAILS=2 run "$fx/scripts/cluster-bootstrap" ci --only cni
+  API_FAILS=2 run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci --only cni
   [ "$status" -eq 0 ]
   [ "$(sed '/^helm /,$d' "$CALLS" | grep -c 'get --raw=/readyz')" -eq 3 ]
   grep -q '^helm upgrade --install cilium' "$CALLS"
@@ -377,7 +378,7 @@ cluster_policy() {
 }
 
 @test "gives up when the API never answers" {
-  API_FAILS=1000 run "$fx/scripts/cluster-bootstrap" ci
+  API_FAILS=1000 run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci
   [ "$status" -ne 0 ]
   [[ "$output" == *"API at https://api.ci.internal:6443 is not ready"* ]]
   [[ "$output" == *"api: waiting for https://api.ci.internal:6443"* ]]

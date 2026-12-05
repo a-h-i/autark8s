@@ -47,7 +47,7 @@ Pods get their disk from the node they run on: [TopoLVM](https://github.com/topo
 - **Thick volumes, no thin pools.** A volume's size is taken from the volume group when it is made, so a volume group can't be promised twice.
   - The cost: no snapshots, which TopoLVM offers only on thin pools.
 - **One lvmd per group of nodes with the same data disks,** pinned to them by name. lvmd refuses to start on a node that lacks a volume group it was told about, so each group gets a config that lists only what its nodes have.
-- **TopoLVM's own storage classes are off.** Every class comes from `scripts/render-storage`.
+- **TopoLVM's own storage classes are off.** Every class comes from `autark8s-render-storage`.
 
 ## 5. Facts
 

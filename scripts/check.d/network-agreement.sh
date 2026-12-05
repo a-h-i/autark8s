@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# The bash rules in scripts/lib.sh, and the inventory that calls them, derive the
+# The bash rules in autark8s-tools/lib/lib.sh, and the inventory that calls them, derive the
 # same network as the topology module, which is the authority: every cluster's
 # node network, bridge, VLAN and MTU, each VM's address, the first control
 # plane's node address and every control plane's way-out address. The module runs through the test-only
@@ -34,14 +34,14 @@ network_module_lines() {
 # network_lib_lines: the same lines from the lib.sh functions, in a subshell
 # that sources the checked tree's lib.sh. A function that fails gives FAILED.
 network_lib_lines() (
-  source "$PWD/scripts/lib.sh" || exit 1
+  source "$PWD/autark8s-tools/lib/lib.sh" || exit 1
   # value <function> <args>...: the function's output, or FAILED with its message on stderr.
   value() {
     local v
     if v=$("$@" 2>&1); then
       echo "$v"
     else
-      echo "scripts/lib.sh: $* failed: $v" >&2
+      echo "autark8s-tools/lib/lib.sh: $* failed: $v" >&2
       echo FAILED
     fi
   }
@@ -101,7 +101,7 @@ check_network_agreement() {
   module=$(sort -u <<<"$module")
   lib=$(network_lib_lines | sort -u) || bad=1
   inventory=$(network_inventory_lines | sort -u) || bad=1
-  network_differ scripts/lib.sh "$module" "$lib" && bad=1
+  network_differ autark8s-tools/lib/lib.sh "$module" "$lib" && bad=1
   network_differ "ansible/inventory/topology.sh" "$(grep -E '^(cluster [^ ]+ (bridge|vlan|mtu)|controlplane_out) ' <<<"$module")" "$inventory" && bad=1
   return "$bad"
 }

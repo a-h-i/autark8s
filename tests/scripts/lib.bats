@@ -3,17 +3,21 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Unit tests for scripts/lib.sh.
+# Unit tests for autark8s-tools/lib/lib.sh.
 
 load macos-stubs
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
-  # A fixture repo: a copy of lib.sh under scripts/, and a topology: cluster v
+  # A fixture project under a fake home, with a topology: cluster v
   # on hosts h1 and h2 and on the vSwitch sw (VLAN 4001), and solo on h1 only.
-  fx=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/repo
-  mkdir -p "$fx/scripts" "$fx/topology/clusters" "$fx/topology/vswitches"
-  cp "$repo/scripts/lib.sh" "$fx/scripts/lib.sh"
+  home=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/home
+  fx=$home/repo
+  mkdir -p "$fx/topology/clusters" "$fx/topology/vswitches"
+  export HOME=$home
+  unset AUTARK8S_PROJECT
+  touch "$fx/autark8s.yaml"
+  cd "$fx"
   printf 'name: t\nnetwork:\n  gateway: 192.0.2.10\n' >"$fx/topology/clusters/t.yaml"
   cat >"$fx/topology/clusters/v.yaml" <<'EOF'
 name: v
@@ -41,7 +45,7 @@ node_pools:
       solo-cp-1: { host: h1, ip_last_octet: 10 }
 EOF
   printf 'name: sw\nvlan: 4001\nclusters:\n  v: { addresses: [] }\n' >"$fx/topology/vswitches/sw.yaml"
-  source "$fx/scripts/lib.sh"
+  source "$repo/autark8s-tools/lib/lib.sh"
   shm_dir=""
 }
 
@@ -60,10 +64,88 @@ tmpfs_dir() {
   shm_dir=$(mktemp -d /dev/shm/autark8s-test.XXXXXX)
 }
 
-@test "repo_root prints the directory above scripts/" {
-  run repo_root
+@test "project_root finds autark8s.yaml in the working folder" {
+  mkdir "$home/p" && touch "$home/p/autark8s.yaml"
+  cd "$home/p"
+  run project_root
+  [ "$status" -eq 0 ]
+  [ "$output" = "$home/p" ]
+}
+
+@test "project_root walks up to the nearest autark8s.yaml" {
+  mkdir -p "$home/p/a/b" "$home/p/inner/x"
+  touch "$home/p/autark8s.yaml" "$home/p/inner/autark8s.yaml"
+  cd "$home/p/a/b"
+  run project_root
+  [ "$output" = "$home/p" ]
+  cd "$home/p/inner/x"
+  run project_root
+  [ "$output" = "$home/p/inner" ]
+}
+
+@test "project_root ignores <cluster>.autark8s.yaml" {
+  mkdir -p "$home/p/sub"
+  touch "$home/p/autark8s.yaml" "$home/p/sub/ci.autark8s.yaml"
+  cd "$home/p/sub"
+  run project_root
+  [ "$output" = "$home/p" ]
+}
+
+@test "project_root checks \$HOME itself and stops there" {
+  mkdir -p "$home/p"
+  touch "$home/autark8s.yaml"
+  cd "$home/p"
+  run project_root
+  [ "$status" -eq 0 ]
+  [ "$output" = "$home" ]
+  rm "$home/autark8s.yaml"
+  touch "$BATS_TEST_TMPDIR/autark8s.yaml"
+  run project_root
+  [ "$status" -eq 1 ]
+  [[ "$output" == "no autark8s.yaml in $home/p or any folder above it up to \$HOME" ]]
+}
+
+@test "project_root refuses a folder outside \$HOME" {
+  mkdir "$BATS_TEST_TMPDIR/elsewhere"
+  cd "$BATS_TEST_TMPDIR/elsewhere"
+  run project_root
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"is outside \$HOME: run from inside your home folder, or set AUTARK8S_PROJECT" ]]
+}
+
+@test "project_root resolves a symlinked HOME" {
+  mkdir -p "$home/p/a" && touch "$home/p/autark8s.yaml"
+  ln -s "$home" "$BATS_TEST_TMPDIR/link"
+  export HOME=$BATS_TEST_TMPDIR/link
+  cd "$BATS_TEST_TMPDIR/link/p/a"
+  run project_root
+  [ "$status" -eq 0 ]
+  [ "$output" = "$home/p" ]
+}
+
+@test "project_root refuses a missing HOME" {
+  HOME=$BATS_TEST_TMPDIR/nonexistent run timeout 10 bash -c 'source "$1"; project_root' _ "$repo/autark8s-tools/lib/lib.sh"
+  [ "$status" -eq 1 ]
+  [ "$output" = "HOME is not set to an existing folder: set it, or set AUTARK8S_PROJECT" ]
+}
+
+@test "AUTARK8S_PROJECT works without a HOME" {
+  touch "$fx/autark8s.yaml"
+  run env -u HOME AUTARK8S_PROJECT="$fx" bash -c 'source "$1"; project_root' _ "$repo/autark8s-tools/lib/lib.sh"
   [ "$status" -eq 0 ]
   [ "$output" = "$fx" ]
+}
+
+@test "AUTARK8S_PROJECT wins over the walk" {
+  mkdir -p "$BATS_TEST_TMPDIR/proj" "$BATS_TEST_TMPDIR/empty"
+  touch "$BATS_TEST_TMPDIR/proj/autark8s.yaml"
+  cd "$BATS_TEST_TMPDIR/empty"
+  AUTARK8S_PROJECT=$BATS_TEST_TMPDIR/proj run project_root
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(cd "$BATS_TEST_TMPDIR/proj" && pwd -P)" ]
+  AUTARK8S_PROJECT=$BATS_TEST_TMPDIR/empty run project_root
+  [ "$status" -eq 1 ]
+  [[ "$output" == "AUTARK8S_PROJECT ($BATS_TEST_TMPDIR/empty) holds no autark8s.yaml" ]]
 }
 
 # macOS's /bin/bash is 3.2; the scripts need bash 5 or later.
@@ -73,7 +155,7 @@ tmpfs_dir() {
     [ -x "$b" ] && [ "$("$b" -c 'echo "${BASH_VERSINFO[0]}"')" -lt 5 ] && old=$b
   done
   [ -n "$old" ] || skip "no bash older than 5 here"
-  run "$old" -c 'set -euo pipefail; source "$1"; echo sourced' _ "$fx/scripts/lib.sh"
+  run "$old" -c 'set -euo pipefail; source "$1"; echo sourced' _ "$repo/autark8s-tools/lib/lib.sh"
   [ "$status" -eq 1 ]
   [[ "$output" == *"need bash 5 or later"*"install bash 5: brew install bash"* ]]
   [[ "$output" != *sourced* ]]
@@ -108,7 +190,7 @@ tmpfs_dir() {
   # silently, before any message. With no uname on PATH either, it takes the
   # Linux path.
   mkdir "$BATS_TEST_TMPDIR/nopath"
-  XDG_RUNTIME_DIR=$BATS_TEST_TMPDIR run bash -c 'set -euo pipefail; source "$1"; PATH=$2; runtime_dir t' _ "$fx/scripts/lib.sh" "$BATS_TEST_TMPDIR/nopath"
+  XDG_RUNTIME_DIR=$BATS_TEST_TMPDIR run bash -c 'set -euo pipefail; source "$1"; PATH=$2; runtime_dir t' _ "$repo/autark8s-tools/lib/lib.sh" "$BATS_TEST_TMPDIR/nopath"
   [ "$status" -eq 1 ]
   [[ "$output" == *"cannot tell whether XDG_RUNTIME_DIR"*"is on tmpfs: no findmnt"* ]]
   [[ "$output" == *"Decrypted credentials live only in memory"* ]]
@@ -143,14 +225,14 @@ tmpfs_dir() {
   [ "$(mode_of "$STUB_RAM_MOUNT/autark8s")" = 700 ]
 }
 
-@test "runtime_dir on macOS refuses a folder on the system disk, or on a disk image that isn't a RAM disk, and names scripts/ramdisk" {
+@test "runtime_dir on macOS refuses a folder on the system disk, or on a disk image that isn't a RAM disk, and names autark8s-ramdisk" {
   macos_stubs
   export STUB_IMAGE_MOUNT=$BATS_TEST_TMPDIR/image
   mkdir -p "$STUB_IMAGE_MOUNT" "$BATS_TEST_TMPDIR/disk"
   for d in "$BATS_TEST_TMPDIR/disk" "$STUB_IMAGE_MOUNT"; do
     XDG_RUNTIME_DIR=$d PATH=$BATS_TEST_TMPDIR/bin:$PATH run runtime_dir t
     [ "$status" -eq 1 ]
-    [[ "$output" == *"XDG_RUNTIME_DIR ($d) is not on a RAM disk"*"scripts/ramdisk"* ]]
+    [[ "$output" == *"XDG_RUNTIME_DIR ($d) is not on a RAM disk"*"autark8s-ramdisk"* ]]
     [ ! -e "$d/autark8s" ]
   done
 }
@@ -310,4 +392,28 @@ tmpfs_dir() {
   run cluster_addresses v
   [ "$status" -eq 1 ]
   [[ "$output" == *"cluster v is in more than one vSwitch file: "* ]]
+}
+
+@test "tools_root is the absolute path of the tree lib.sh sits in" {
+  [ "$(tools_root)" = "$repo/autark8s-tools" ]
+}
+
+@test "cluster_dir is the cluster's folder, relative to the project root" {
+  [ "$(cluster_dir ci)" = kubernetes/clusters/ci ]
+}
+
+@test "cluster_layer_dir is the cluster's folder in one Flux layer" {
+  [ "$(cluster_layer_dir ci controllers)" = kubernetes/infrastructure/controllers/ci ]
+  [ "$(cluster_layer_dir ci configs)" = kubernetes/infrastructure/configs/ci ]
+  [ "$(cluster_layer_dir ci apps)" = kubernetes/apps/ci ]
+}
+
+@test "cluster_layer_dir refuses another layer, saying so" {
+  run cluster_layer_dir ci base
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"unknown layer base"* ]]
+}
+
+@test "settings_dir is the folder of the settings every cluster shares" {
+  [ "$(settings_dir)" = kubernetes/clusters/settings ]
 }

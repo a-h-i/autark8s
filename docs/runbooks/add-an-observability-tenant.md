@@ -56,10 +56,10 @@ The cluster needs its age key and its creation rule in `.sops.yaml` first ([secr
 ## 4. Check, commit and push
 
 ```
-scripts/check --only kustomize
-scripts/check --only alertmanager-config
-scripts/check --only alloy-syntax
-scripts/check --only sops-encrypted
+autark8s-check --only kustomize
+autark8s-check --only alertmanager-config
+autark8s-check --only alloy-syntax
+autark8s-check --only sops-encrypted
 ```
 
 Commit and push: Flux reads the secrets and the configs from git.

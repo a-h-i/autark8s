@@ -12,15 +12,21 @@
 # Git gives one line per pushed ref on stdin: <local ref> <local commit>
 # <remote ref> <remote commit>. A deleted ref has nothing to check.
 #
+# Each tree is its own project (AUTARK8S_PROJECT), and its tools come first on PATH
+# through its mise.toml.
+#
 # The copy borrows what the checkout has already downloaded: the Ansible
 # collections and the kubeconform schemas.
 #
 # --install writes the hook that runs this script, unless it is there already.
 # A different existing hook is moved to pre-push.old.
 set -uo pipefail
-source "$(dirname -- "${BASH_SOURCE[0]}")/lib.sh"
-
-root=$(repo_root)
+root=$(git rev-parse --show-toplevel) || {
+  echo "not a git checkout" >&2
+  exit 1
+}
+# shellcheck source=../autark8s-tools/lib/lib.sh
+source "$root/autark8s-tools/lib/lib.sh"
 
 if [[ ${1:-} == --install ]]; then
   hook=$(cd -- "$root" && git rev-parse --path-format=absolute --git-path hooks/pre-push) || die "not a git checkout: $root"
@@ -46,7 +52,7 @@ while read -r _ commit _ _; do
   mkdir -- "$tree" || die "mkdir failed"
   git -C "$root" archive --format=tar "$commit" | tar -xf - -C "$tree" || die "can't read commit $commit"
   echo "pre-push: checking commit ${commit:0:12}" >&2
-  ANSIBLE_COLLECTIONS_PATH=${ANSIBLE_COLLECTIONS_PATH:-$root/ansible/collections} \
+  AUTARK8S_PROJECT=$tree ANSIBLE_COLLECTIONS_PATH=${ANSIBLE_COLLECTIONS_PATH:-$root/ansible/collections} \
     KUBECONFORM_CACHE=${KUBECONFORM_CACHE:-$root/.cache/kubeconform} MISE_TRUSTED_CONFIG_PATHS=$tree \
     mise -C "$tree" run pre-push </dev/null || status=1
 done

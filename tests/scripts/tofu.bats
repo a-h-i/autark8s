@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for scripts/tofu, with stubs: sops answers each --extract key and
+# Tests for autark8s-tofu, with stubs: sops answers each --extract key and
 # records it, talosconfig records its calls, and tofu prints its -chdir, its
 # arguments, TF_ENCRYPTION, the AWS_* variables and TF_VAR_build_dir.
 
@@ -17,16 +17,15 @@ setup() {
 
   fx=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/repo
   mkdir -p "$fx/tofu/clusters/c"
-  cp -r "$repo/scripts" "$fx/"
+  mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
   printf 'passphrase: ENC[x]\n' >"$fx/tofu/clusters/c/state.sops.yaml"
-  cat >"$fx/scripts/talosconfig" <<'STUB'
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  cat >"$BATS_TEST_TMPDIR/bin/autark8s-talosconfig" <<'STUB'
 #!/usr/bin/env bash
 echo "talosconfig $*" >> "$CALLS"
 echo '{}'
 STUB
-  chmod +x "$fx/scripts/talosconfig"
-
-  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  chmod +x "$BATS_TEST_TMPDIR/bin/autark8s-talosconfig"
   cat >"$BATS_TEST_TMPDIR/bin/sops" <<'STUB'
 #!/usr/bin/env bash
 echo "sops $*" >> "$CALLS"
@@ -60,14 +59,14 @@ teardown() {
 
 @test "exports the bucket credentials from backend.sops.yaml" {
   printf 'access_key_id: ENC[x]\nsecret_access_key: ENC[x]\n' >"$fx/tofu/clusters/c/backend.sops.yaml"
-  run "$fx/scripts/tofu" c init
+  run "$repo/autark8s-tools/bin/autark8s-tofu" c init
   [ "$status" -eq 0 ]
   [[ "$output" == *"AWS_ACCESS_KEY_ID=stub-key-id"* ]]
   [[ "$output" == *"AWS_SECRET_ACCESS_KEY=stub-secret"* ]]
 }
 
 @test "runs without backend.sops.yaml" {
-  run "$fx/scripts/tofu" c init
+  run "$repo/autark8s-tools/bin/autark8s-tofu" c init
   [ "$status" -eq 0 ]
   if grep -q access_key_id "$CALLS"; then
     echo "sops was asked for the bucket credentials"; return 1
@@ -75,7 +74,7 @@ teardown() {
 }
 
 @test "encrypts state and plans with the passphrase from state.sops.yaml, and does not leave it in the environment" {
-  run "$fx/scripts/tofu" c init
+  run "$repo/autark8s-tools/bin/autark8s-tofu" c init
   [ "$status" -eq 0 ]
   grep -q 'tofu/clusters/c/state.sops.yaml' "$CALLS"
   [[ "$output" == *'passphrase = "stub-passphrase"'* ]]
@@ -85,21 +84,21 @@ teardown() {
 }
 
 @test "passes the tofu arguments through to the cluster's root" {
-  run "$fx/scripts/tofu" c plan -out=x
+  run "$repo/autark8s-tools/bin/autark8s-tofu" c plan -out=x
   [ "$status" -eq 0 ]
   grep -qx "chdir=$fx/tofu/clusters/c" <<<"$output"
   grep -qx 'args=plan -out=x' <<<"$output"
 }
 
 @test "a cluster's root gets a Talos certificate and the build folder" {
-  run "$fx/scripts/tofu" c plan
+  run "$repo/autark8s-tools/bin/autark8s-tofu" c plan
   [ "$status" -eq 0 ]
   grep -qx "TF_VAR_build_dir=$shm_dir/autark8s/c/build" <<<"$output"
   grep -q '^talosconfig c --hours 2 --print-client-json' "$CALLS"
 }
 
 @test "init needs no Talos certificate" {
-  run "$fx/scripts/tofu" c init
+  run "$repo/autark8s-tools/bin/autark8s-tofu" c init
   [ "$status" -eq 0 ]
   if grep -q '^talosconfig' "$CALLS"; then
     echo "talosconfig was called"; return 1
@@ -107,16 +106,16 @@ teardown() {
 }
 
 @test "stops when the passphrase can't be decrypted" {
-  SOPS_FAIL=1 run "$fx/scripts/tofu" c plan
+  SOPS_FAIL=1 run "$repo/autark8s-tools/bin/autark8s-tofu" c plan
   [ "$status" -eq 1 ]
   [[ "$output" == *"cannot decrypt tofu/clusters/c/state.sops.yaml"* ]]
 }
 
 @test "fails for a cluster without a root, and without arguments" {
-  run "$fx/scripts/tofu" nowhere plan
+  run "$repo/autark8s-tools/bin/autark8s-tofu" nowhere plan
   [ "$status" -eq 1 ]
   [[ "$output" == *"no root module for nowhere: tofu/clusters/nowhere"* ]]
-  run "$fx/scripts/tofu" c
+  run "$repo/autark8s-tools/bin/autark8s-tofu" c
   [ "$status" -eq 1 ]
-  [[ "$output" == *"usage: scripts/tofu <cluster> <tofu args...>"* ]]
+  [[ "$output" == *"usage: autark8s-tofu <cluster> <tofu args...>"* ]]
 }

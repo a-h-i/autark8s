@@ -5,7 +5,7 @@
 terraform {
   required_version = ">= 1.11"
 
-  # State in an S3-compatible bucket, encrypted by scripts/tofu, which also
+  # State in an S3-compatible bucket, encrypted by autark8s-tofu, which also
   # exports the bucket's credentials. No use_lockfile: not every S3-compatible
   # store supports the conditional writes the lock needs.
   backend "s3" {

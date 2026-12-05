@@ -3,14 +3,14 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for scripts/tofu-state-init, in a fixture repo with the root c and an
+# Tests for autark8s-tofu-state-init, in a fixture repo with the root c and an
 # admin age key made for the test, so that what it writes can be decrypted.
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   fx=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/repo
   mkdir -p "$fx/tofu/clusters/c"
-  cp -r "$repo/scripts" "$fx/"
+  mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
   age-keygen -o "$BATS_TEST_TMPDIR/admin.key" 2>/dev/null
   export SOPS_AGE_KEY_FILE=$BATS_TEST_TMPDIR/admin.key
   printf 'creation_rules:\n  - path_regex: tofu/.*\\.sops\\.ya?ml$\n    age: %s\n' \
@@ -19,7 +19,7 @@ setup() {
 }
 
 @test "writes a random passphrase of 32 characters, encrypted" {
-  run "$fx/scripts/tofu-state-init" c
+  run "$repo/autark8s-tools/bin/autark8s-tofu-state-init" c
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
@@ -30,9 +30,9 @@ setup() {
 }
 
 @test "refuses to replace the file, and leaves it unchanged" {
-  "$fx/scripts/tofu-state-init" c
+  "$repo/autark8s-tools/bin/autark8s-tofu-state-init" c
   before=$(cat "$state")
-  run "$fx/scripts/tofu-state-init" c
+  run "$repo/autark8s-tools/bin/autark8s-tofu-state-init" c
   [ "$status" -eq 1 ]
   [[ "$output" == *"refusing to replace"* ]]
   [[ "$output" == *"lost passphrase loses the state"* ]]
@@ -45,39 +45,39 @@ setup() {
   for tool in bash env yq sops dirname mktemp mkdir mv rm cat; do
     ln -s "$(command -v "$tool")" "$BATS_TEST_TMPDIR/bin/$tool"
   done
-  PATH=$BATS_TEST_TMPDIR/bin run "$fx/scripts/tofu-state-init" c
+  PATH=$BATS_TEST_TMPDIR/bin run "$repo/autark8s-tools/bin/autark8s-tofu-state-init" c
   [ "$status" -eq 1 ]
   [[ "$output" == *"tofu-state-init needs openssl"* ]]
   [ -z "$(ls "$fx/tofu/clusters/c")" ]
 }
 
 @test "fails naming the root when it does not exist" {
-  run "$fx/scripts/tofu-state-init" nowhere
+  run "$repo/autark8s-tools/bin/autark8s-tofu-state-init" nowhere
   [ "$status" -eq 1 ]
   [[ "$output" == *"tofu/clusters/nowhere does not exist"* ]]
   [ ! -e "$fx/tofu/clusters/nowhere" ]
 }
 
 @test "takes exactly one argument" {
-  run "$fx/scripts/tofu-state-init"
+  run "$repo/autark8s-tools/bin/autark8s-tofu-state-init"
   [ "$status" -eq 1 ]
-  [[ "$output" == *"usage: scripts/tofu-state-init <cluster>"* ]]
-  run "$fx/scripts/tofu-state-init" c d
+  [[ "$output" == *"usage: autark8s-tofu-state-init <cluster>"* ]]
+  run "$repo/autark8s-tools/bin/autark8s-tofu-state-init" c d
   [ "$status" -eq 1 ]
-  [[ "$output" == *"usage: scripts/tofu-state-init <cluster>"* ]]
+  [[ "$output" == *"usage: autark8s-tofu-state-init <cluster>"* ]]
 }
 
 @test "fails, and leaves no file behind, where no rule in .sops.yaml matches" {
   printf 'creation_rules:\n  - path_regex: nowhere/.*\n    age: %s\n' "$(age-keygen -y "$BATS_TEST_TMPDIR/admin.key")" >"$fx/.sops.yaml"
-  run "$fx/scripts/tofu-state-init" c
+  run "$repo/autark8s-tools/bin/autark8s-tofu-state-init" c
   [ "$status" -eq 1 ]
   [[ "$output" == *"cannot encrypt tofu/clusters/c/state.sops.yaml"* ]]
   [ -z "$(ls "$fx/tofu/clusters/c")" ]
 }
 
 @test "what it writes passes the sops-encrypted check" {
-  "$fx/scripts/tofu-state-init" c
-  run "$repo/scripts/check" --root "$fx" --only sops-encrypted
+  "$repo/autark8s-tools/bin/autark8s-tofu-state-init" c
+  run "$repo/autark8s-tools/bin/autark8s-check" --root "$fx" --only sops-encrypted
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }

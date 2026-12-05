@@ -3,14 +3,14 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for scripts/host-luks-init, in a fixture repo with hosts a and b and an
+# Tests for autark8s-host-luks-init, in a fixture repo with hosts a and b and an
 # admin age key made for the test, so that what it writes can be decrypted.
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   fx=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/repo
   mkdir -p "$fx/topology/hosts"
-  cp -r "$repo/scripts" "$fx/"
+  mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
   printf 'name: a\n' >"$fx/topology/hosts/a.yaml"
   printf 'name: b\n' >"$fx/topology/hosts/b.yaml"
   age-keygen -o "$BATS_TEST_TMPDIR/admin.key" 2>/dev/null
@@ -25,7 +25,7 @@ passphrase() {
 }
 
 @test "gives every host a passphrase of its own: 128 hex characters, encrypted" {
-  run "$fx/scripts/host-luks-init"
+  run "$repo/autark8s-tools/bin/autark8s-host-luks-init"
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
@@ -36,10 +36,10 @@ passphrase() {
 }
 
 @test "a second run keeps every passphrase, and a new host gets its own" {
-  "$fx/scripts/host-luks-init"
+  "$repo/autark8s-tools/bin/autark8s-host-luks-init"
   a=$(passphrase a)
   printf 'name: c\n' >"$fx/topology/hosts/c.yaml"
-  run "$fx/scripts/host-luks-init"
+  run "$repo/autark8s-tools/bin/autark8s-host-luks-init"
   [ "$status" -eq 0 ]
   [[ "$output" == *"kept     ansible/inventory/host_vars/a.sops.yaml"* ]]
   [[ "$output" == *"created  ansible/inventory/host_vars/c.sops.yaml"* ]]
@@ -50,7 +50,7 @@ passphrase() {
   mkdir -p "$fx/ansible/inventory/host_vars"
   printf 'other: kept\n' >"$fx/ansible/inventory/host_vars/a.sops.yaml"
   (cd "$fx" && sops encrypt --in-place ansible/inventory/host_vars/a.sops.yaml)
-  run "$fx/scripts/host-luks-init"
+  run "$repo/autark8s-tools/bin/autark8s-host-luks-init"
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
@@ -65,7 +65,7 @@ passphrase() {
   for tool in bash env yq sops dirname mktemp mkdir mv rm cat; do
     ln -s "$(command -v "$tool")" "$BATS_TEST_TMPDIR/bin/$tool"
   done
-  PATH=$BATS_TEST_TMPDIR/bin run "$fx/scripts/host-luks-init"
+  PATH=$BATS_TEST_TMPDIR/bin run "$repo/autark8s-tools/bin/autark8s-host-luks-init"
   [ "$status" -eq 1 ]
   [[ "$output" == *"host-luks-init needs openssl"* ]]
   [ ! -e "$fx/ansible/inventory/host_vars" ]
@@ -73,15 +73,15 @@ passphrase() {
 
 @test "fails, and leaves no file behind, where no rule in .sops.yaml matches" {
   printf 'creation_rules:\n  - path_regex: nowhere/.*\n    age: %s\n' "$(age-keygen -y "$BATS_TEST_TMPDIR/admin.key")" >"$fx/.sops.yaml"
-  run "$fx/scripts/host-luks-init"
+  run "$repo/autark8s-tools/bin/autark8s-host-luks-init"
   [ "$status" -eq 1 ]
   [[ "$output" == *"cannot encrypt ansible/inventory/host_vars/a.sops.yaml"* ]]
   [ -z "$(ls "$fx/ansible/inventory/host_vars")" ]
 }
 
 @test "what it writes passes the sops-encrypted check" {
-  "$fx/scripts/host-luks-init"
-  run "$repo/scripts/check" --root "$fx" --only sops-encrypted
+  "$repo/autark8s-tools/bin/autark8s-host-luks-init"
+  run "$repo/autark8s-tools/bin/autark8s-check" --root "$fx" --only sops-encrypted
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }

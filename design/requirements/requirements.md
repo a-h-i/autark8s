@@ -36,6 +36,6 @@ A class is defined by what it demands of each layer below the cluster. Each dema
 ## 5. Adding a dimension
 
 - **One file per dimension** in this folder: a short definition of each class, and one table per class with the layer, what it must do, and what enforces it.
-- **A new dimension adds three things:** its file here, a field under `requirements` in `topology/schemas/cluster.schema.json`, and a check of its own, `scripts/check.d/requirement-<dimension>.sh`. It changes no existing dimension.
+- **A new dimension adds three things:** its file here, a field under `requirements` in `autark8s-tools/share/schemas/cluster.schema.json`, and a check of its own, `scripts/check.d/requirement-<dimension>.sh`. It changes no existing dimension.
 - **No combined levels,** such as tiers. They hide what is required. If the same combination keeps recurring, it can get a name then.
 - **A tolerance is a requirement's value,** not a separate idea: a recovery point of one hour says how much loss is acceptable.

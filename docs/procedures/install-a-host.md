@@ -7,7 +7,7 @@ Installs a server from its host file and sets it up to run VMs. It is a step of 
 
 Run every command from the repo root. `<host>` is the host's name and `<ip>` its main IPv4 address. Steps marked **(encrypted)** are only for a host with an encrypted root.
 
-`scripts/ansible <playbook> <host>` is a dry run. `--apply` makes it real, and arguments after `--` go to `ansible-playbook`.
+`autark8s-ansible <playbook> <host>` is a dry run. `--apply` makes it real, and arguments after `--` go to `ansible-playbook`.
 
 When a step fails or refuses, the pages in [docs/troubleshooting/](../troubleshooting/README.md) say what to look at.
 
@@ -18,7 +18,7 @@ The install starts from a Linux that runs wholly from memory, as a provider's re
 - **At Hetzner:**
 
   ```
-  scripts/robot host rescue <host> --reset --confirm <host>
+  autark8s-robot host rescue <host> --reset --confirm <host>
   ```
 
   It boots the rescue system with the admins' keys. `--confirm` is needed because the host has a host file: the reset stops whatever runs on it.
@@ -32,7 +32,7 @@ The install starts from a Linux that runs wholly from memory, as a provider's re
 1. The dry run reads the server and changes nothing:
 
    ```
-   scripts/ansible install <host> -- -e install_host=<host>
+   autark8s-ansible install <host> -- -e install_host=<host>
    ```
 
    "Show the plan" prints the `targets` (every system drive: one, or each drive of the system array, in the order of the host file), everything `destroyed` on them, the other drives it erases under `information`, the `installer` it would download, and the `kickstart`, with the passphrase left out. `refusals` must be empty.
@@ -40,7 +40,7 @@ The install starts from a Linux that runs wholly from memory, as a provider's re
 2. The install:
 
    ```
-   scripts/ansible install <host> --apply -- -e install_host=<host> -e erase_confirmed=<host>
+   autark8s-ansible install <host> --apply -- -e install_host=<host> -e erase_confirmed=<host>
    ```
 
    - The server downloads the installer from `install_tree`, AlmaLinux's public mirror unless you set another, checks it against the tree's checksums, and jumps into it. Nothing on a drive has changed until then.
@@ -54,17 +54,17 @@ The install starts from a Linux that runs wholly from memory, as a provider's re
 The install ends when the new system's initramfs asks for the passphrase over SSH:
 
 ```
-scripts/unlock <host>
+autark8s-unlock <host>
 ```
 
 - It prints `<ip>: passphrase accepted`. For about a minute afterwards port 22 refuses connections, until the system's own SSH starts.
 - After every reboot after the install, run it once. Nothing unlocks a host unattended.
-- `scripts/ansible reboot <host> --apply` reboots a host and runs the unlock for you.
+- `autark8s-ansible reboot <host> --apply` reboots a host and runs the unlock for you.
 
 At Hetzner, compare the installed host with its host file:
 
 ```
-scripts/robot host verify <host>
+autark8s-robot host verify <host>
 ```
 
 It prints `<host>: the hardware block matches the server.`
@@ -74,7 +74,7 @@ It prints `<host>: the hardware block matches the server.`
 1. The dry run of the drives prints the plan and changes nothing:
 
    ```
-   scripts/ansible storage <host>
+   autark8s-ansible storage <host>
    ```
 
    Read `actions`: it lists what is erased, resized and created so the host matches the host file's `storage` block. `refusals` must be empty.
@@ -82,7 +82,7 @@ It prints `<host>: the hardware block matches the server.`
 2. The setup:
 
    ```
-   scripts/ansible host <host> --apply
+   autark8s-ansible host <host> --apply
    ```
 
    It installs the base packages, restricts SSH to the admins' keys, makes the drives match the `storage` block, sets up libvirt and its pools, a bridge for each cluster network that lists the host, the firewall, the API proxy when the host runs a control plane, the libvirt exporter, and Alloy, which sends the host's metrics and logs to the observability cluster. Alloy needs `alloy_ingest_url_unencrypted` and `alloy_ingest_password` in `ansible/inventory/group_vars/hosts.sops.yaml` ([getting started](../getting-started.md#7-say-where-the-hosts-and-clusters-send-their-telemetry)); it doesn't need the observability cluster to run, and retries until it does. A second run reports `changed=0`.
@@ -96,7 +96,7 @@ The same two commands apply a change to the host file or to the clusters that li
 The setup opened the volumes itself; only a boot uses the boot wiring it wrote. Reboot once, before any VM depends on the host:
 
 ```
-scripts/ansible reboot <host> --apply      # reboots, unlocks, and waits until the host answers
+autark8s-ansible reboot <host> --apply      # reboots, unlocks, and waits until the host answers
 ssh root@<ip> systemctl is-system-running
 ```
 

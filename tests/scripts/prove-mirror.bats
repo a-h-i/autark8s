@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for scripts/prove-mirror against a stub ssh that answers with a scenario:
+# Tests for autark8s-prove-mirror against a stub ssh that answers with a scenario:
 # the lines the script's one read-only command prints on a mirrored host. Nothing
 # touches a host. The scenario is a healthy host that each test then breaks.
 
@@ -19,7 +19,7 @@ setup() {
   bin=$BATS_TEST_TMPDIR/bin
   export SCENARIO=$BATS_TEST_TMPDIR/scenario SSH_LOG=$BATS_TEST_TMPDIR/ssh.log
   mkdir -p "$fx/topology/hosts" "$bin"
-  cp -r "$repo/scripts" "$fx/"
+  mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
   cat >"$fx/topology/hosts/mirror-a.yaml" <<YAML
 name: mirror-a
 address: 192.0.2.7
@@ -116,7 +116,7 @@ blank_drive() {
 }
 
 @test "prints PASS alone when every array is whole and the boot loader is on both drives" {
-  run "$fx/scripts/prove-mirror" mirror-a
+  run "$repo/autark8s-tools/bin/autark8s-prove-mirror" mirror-a
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
@@ -125,7 +125,7 @@ blank_drive() {
 
 @test "prints PASS when the drives' kernel names are swapped, since nothing finds a drive by its name" {
   healthy sdb sda
-  run "$fx/scripts/prove-mirror" mirror-a
+  run "$repo/autark8s-tools/bin/autark8s-prove-mirror" mirror-a
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
@@ -134,7 +134,7 @@ blank_drive() {
 
 @test "prints PASS on a host with a third array under some other name" {
   edit -e 's/md127/md5/g'
-  run "$fx/scripts/prove-mirror" mirror-a
+  run "$repo/autark8s-tools/bin/autark8s-prove-mirror" mirror-a
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
@@ -143,7 +143,7 @@ blank_drive() {
 
 @test "--degraded passes when the second drive is gone from the host" {
   without_drive "$h2" sdb
-  run "$fx/scripts/prove-mirror" mirror-a --degraded "$h2"
+  run "$repo/autark8s-tools/bin/autark8s-prove-mirror" mirror-a --degraded "$h2"
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
@@ -152,7 +152,7 @@ blank_drive() {
 
 @test "--degraded passes when the drive is on the host and blank" {
   blank_drive "$h2" sdb
-  run "$fx/scripts/prove-mirror" mirror-a --degraded "$h2"
+  run "$repo/autark8s-tools/bin/autark8s-prove-mirror" mirror-a --degraded "$h2"
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
@@ -162,13 +162,13 @@ blank_drive() {
 @test "--degraded checks the boot loader of the other drive only" {
   without_drive "$h2" sdb
   edit "s/^boot440 $h1 1 5000/boot440 $h1 0 5000/"
-  run "$fx/scripts/prove-mirror" mirror-a --degraded "$h2"
+  run "$repo/autark8s-tools/bin/autark8s-prove-mirror" mirror-a --degraded "$h2"
   [ "$status" -eq 1 ]
   [ "$output" = "FAIL: no boot loader in the first 440 bytes of $h1" ]
 }
 
 @test "--degraded fails when the drive still has a member in an array" {
-  run "$fx/scripts/prove-mirror" mirror-a --degraded "$h2"
+  run "$repo/autark8s-tools/bin/autark8s-prove-mirror" mirror-a --degraded "$h2"
   [ "$status" -eq 1 ]
   [ "$output" = "FAIL: array md0 still has the member sdb1 on $h2" ]
 }
@@ -176,56 +176,56 @@ blank_drive() {
 @test "--degraded fails when the member on the other drive is down too" {
   without_drive "$h2" sdb
   edit 's/^member md1 sda2 in_sync/member md1 sda2 faulty/'
-  run "$fx/scripts/prove-mirror" mirror-a --degraded "$h2"
+  run "$repo/autark8s-tools/bin/autark8s-prove-mirror" mirror-a --degraded "$h2"
   [ "$status" -eq 1 ]
   [ "$output" = "FAIL: member sda2 of md1 on $h1 is faulty, not in_sync" ]
 }
 
 @test "without --degraded, a drive gone from the host is named" {
   without_drive "$h2" sdb
-  run "$fx/scripts/prove-mirror" mirror-a
+  run "$repo/autark8s-tools/bin/autark8s-prove-mirror" mirror-a
   [ "$status" -eq 1 ]
   [ "$output" = "FAIL: the drive $h2 is not on the host" ]
 }
 
 @test "names the member that is down" {
   edit "s/^member md2 sdb3 in_sync/member md2 sdb3 faulty/"
-  run "$fx/scripts/prove-mirror" mirror-a
+  run "$repo/autark8s-tools/bin/autark8s-prove-mirror" mirror-a
   [ "$status" -eq 1 ]
   [ "$output" = "FAIL: member sdb3 of md2 on $h2 is faulty, not in_sync" ]
 }
 
 @test "names the array that is missing a member" {
   edit -e '/^slave md127 sdb5$/d' -e '/^member md127 sdb5 /d' -e 's/^\(md md127 .*\)degraded=0/\1degraded=1/'
-  run "$fx/scripts/prove-mirror" mirror-a
+  run "$repo/autark8s-tools/bin/autark8s-prove-mirror" mirror-a
   [ "$status" -eq 1 ]
   [ "$output" = "FAIL: array md127 has no member on $h2" ]
 }
 
 @test "names an array that is rebuilding" {
   edit "s/^\(md md127 .*\)action=idle/\1action=recover/"
-  run "$fx/scripts/prove-mirror" mirror-a
+  run "$repo/autark8s-tools/bin/autark8s-prove-mirror" mirror-a
   [ "$status" -eq 1 ]
   [ "$output" = "FAIL: array md127 is busy with recover: wait for it to end" ]
 }
 
 @test "names an array that is not RAID1" {
   edit "s/^\(md md1 \)level=raid1/\1level=raid0/"
-  run "$fx/scripts/prove-mirror" mirror-a
+  run "$repo/autark8s-tools/bin/autark8s-prove-mirror" mirror-a
   [ "$status" -eq 1 ]
   [ "$output" = "FAIL: array md1 is raid0, not raid1" ]
 }
 
 @test "names an array that is not running" {
   edit "s/^\(md md2 .*\)state=clean/\1state=inactive/"
-  run "$fx/scripts/prove-mirror" mirror-a
+  run "$repo/autark8s-tools/bin/autark8s-prove-mirror" mirror-a
   [ "$status" -eq 1 ]
   [ "$output" = "FAIL: array md2 is inactive, not running" ]
 }
 
 @test "names a root that is not on a mirror" {
   edit -e 's/^slave dm-0 md2$/slave dm-0 sda3/'
-  run "$fx/scripts/prove-mirror" mirror-a
+  run "$repo/autark8s-tools/bin/autark8s-prove-mirror" mirror-a
   [ "$status" -eq 1 ]
   [ "$output" = "FAIL: / does not sit on a mirror: it sits on sda3" ]
 }
@@ -235,63 +235,63 @@ blank_drive() {
   echo "md md9 level=raid1 disks=2 degraded=0 state=clean action=idle uuid=x" >>"$SCENARIO"
   echo "slave md9 sdc1" >>"$SCENARIO"
   echo "part sdc1 sdc" >>"$SCENARIO"
-  run "$fx/scripts/prove-mirror" mirror-a
+  run "$repo/autark8s-tools/bin/autark8s-prove-mirror" mirror-a
   [ "$status" -eq 1 ]
   [ "$output" = "FAIL: /boot sits on md9, which is not an array of the system drives" ]
 }
 
 @test "names a volume group that is not on the arrays" {
   edit 's/^pv vms dm-2/pv vms sda5/'
-  run "$fx/scripts/prove-mirror" mirror-a
+  run "$repo/autark8s-tools/bin/autark8s-prove-mirror" mirror-a
   [ "$status" -eq 1 ]
   [ "$output" = "FAIL: the volume group vms does not sit on a mirror: it sits on sda5" ]
 }
 
 @test "names a volume group that has no physical volume" {
   edit '/^pv vms /d'
-  run "$fx/scripts/prove-mirror" mirror-a
+  run "$repo/autark8s-tools/bin/autark8s-prove-mirror" mirror-a
   [ "$status" -eq 1 ]
   [ "$output" = "FAIL: the volume group vms has no physical volume" ]
 }
 
 @test "names the drive that has no boot loader in its first sector" {
   edit "s/^boot440 $h2 1 5000/boot440 $h2 0 5000/"
-  run "$fx/scripts/prove-mirror" mirror-a
+  run "$repo/autark8s-tools/bin/autark8s-prove-mirror" mirror-a
   [ "$status" -eq 1 ]
   [ "$output" = "FAIL: no boot loader in the first 440 bytes of $h2" ]
 }
 
 @test "names the drive whose BIOS boot partition is empty" {
   edit "s/^biosboot $h2 sdb4 5000 512/biosboot $h2 sdb4 5000 0/"
-  run "$fx/scripts/prove-mirror" mirror-a
+  run "$repo/autark8s-tools/bin/autark8s-prove-mirror" mirror-a
   [ "$status" -eq 1 ]
   [ "$output" = "FAIL: the BIOS boot partition of $h2 holds no GRUB core image" ]
 }
 
 @test "names the drive that has no BIOS boot partition" {
   edit "s/^biosboot $h2 .*/biosboot $h2 none/"
-  run "$fx/scripts/prove-mirror" mirror-a
+  run "$repo/autark8s-tools/bin/autark8s-prove-mirror" mirror-a
   [ "$status" -eq 1 ]
   [ "$output" = "FAIL: the drive $h2 has no BIOS boot partition" ]
 }
 
 @test "names the drive whose core image is not the one on the first drive" {
   edit "s/^coreimage $h2 161 .*/coreimage $h2 161 $stale/"
-  run "$fx/scripts/prove-mirror" mirror-a
+  run "$repo/autark8s-tools/bin/autark8s-prove-mirror" mirror-a
   [ "$status" -eq 1 ]
   [ "$output" = "FAIL: the core image of $h2 differs from the one on $h1" ]
 }
 
 @test "names the drive whose core image names no sectors after its first" {
   edit "s/^coreimage $h2 161 /coreimage $h2 0 /"
-  run "$fx/scripts/prove-mirror" mirror-a
+  run "$repo/autark8s-tools/bin/autark8s-prove-mirror" mirror-a
   [ "$status" -eq 1 ]
   [ "$output" = "FAIL: the BIOS boot partition of $h2 holds no GRUB core image" ]
 }
 
 @test "names the drive whose core image could not be read" {
   edit "s/^coreimage $h2 161 .*/coreimage $h2 ? /"
-  run "$fx/scripts/prove-mirror" mirror-a
+  run "$repo/autark8s-tools/bin/autark8s-prove-mirror" mirror-a
   [ "$status" -eq 1 ]
   [ "$output" = "FAIL: cannot read the core image of $h2" ]
 }
@@ -299,7 +299,7 @@ blank_drive() {
 @test "--degraded compares no core image when one drive is left" {
   without_drive "$h2" sdb
   edit "s/^coreimage $h1 161 .*/coreimage $h1 161 $stale/"
-  run "$fx/scripts/prove-mirror" mirror-a --degraded "$h2"
+  run "$repo/autark8s-tools/bin/autark8s-prove-mirror" mirror-a --degraded "$h2"
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
@@ -308,7 +308,7 @@ blank_drive() {
 
 @test "prints PASS when the drives' boot code and BIOS boot partitions sit at different sectors, each being valid on its own" {
   edit -e "s/^boot440 $h2 1 5000/boot440 $h2 3 7777/" -e "s/^biosboot $h2 sdb4 5000 512/biosboot $h2 sdb4 7777 99/"
-  run "$fx/scripts/prove-mirror" mirror-a
+  run "$repo/autark8s-tools/bin/autark8s-prove-mirror" mirror-a
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
@@ -317,14 +317,14 @@ blank_drive() {
 
 @test "names a boot code whose core image is not at the start of its own BIOS boot partition" {
   edit "s/^boot440 $h2 1 5000/boot440 $h2 1 5000000/"
-  run "$fx/scripts/prove-mirror" mirror-a
+  run "$repo/autark8s-tools/bin/autark8s-prove-mirror" mirror-a
   [ "$status" -eq 1 ]
   [ "$output" = "FAIL: the boot code of $h2 looks for its core image at sector 5000000, and its BIOS boot partition sdb4 starts at sector 5000" ]
 }
 
 @test "names a boot code that has no GRUB marker even when its bytes are not zero" {
   edit "s/^boot440 $h1 1 5000/boot440 $h1 0 5000/"
-  run "$fx/scripts/prove-mirror" mirror-a
+  run "$repo/autark8s-tools/bin/autark8s-prove-mirror" mirror-a
   [ "$status" -eq 1 ]
   [ "$output" = "FAIL: no boot loader in the first 440 bytes of $h1" ]
 }
@@ -333,7 +333,7 @@ blank_drive() {
   value="id[\$(date>$BATS_TEST_TMPDIR/evaluated)]"
   edit "s|^boot440 $h2 1 5000|boot440 $h2 $value 5000|"
   grep -qF "boot440 $h2 $value 5000" "$SCENARIO"
-  run "$fx/scripts/prove-mirror" mirror-a
+  run "$repo/autark8s-tools/bin/autark8s-prove-mirror" mirror-a
   [ "$status" -eq 1 ]
   [ "$output" = "FAIL: cannot read the boot code of $h2: $value is not a number" ]
   [ ! -e "$BATS_TEST_TMPDIR/evaluated" ]
@@ -343,89 +343,89 @@ blank_drive() {
   value="id[\$(date>$BATS_TEST_TMPDIR/evaluated)]"
   edit "s|^biosboot $h2 sdb4 5000 512|biosboot $h2 sdb4 5000 $value|"
   grep -qF "biosboot $h2 sdb4 5000 $value" "$SCENARIO"
-  run "$fx/scripts/prove-mirror" mirror-a
+  run "$repo/autark8s-tools/bin/autark8s-prove-mirror" mirror-a
   [ "$status" -eq 1 ]
   [ "$output" = "FAIL: cannot read the BIOS boot partition of $h2: $value is not a number" ]
   [ ! -e "$BATS_TEST_TMPDIR/evaluated" ]
 }
 
 @test "an unreadable value that is a glob character is shown as it is" {
-  cd "$BATS_TEST_TMPDIR"
+  cd "$fx"
   touch x
   edit "s/^member md2 sdb3 in_sync/member md2 sdb3 ?/"
-  run "$fx/scripts/prove-mirror" mirror-a
+  run "$repo/autark8s-tools/bin/autark8s-prove-mirror" mirror-a
   [ "$status" -eq 1 ]
   [ "$output" = "FAIL: member sdb3 of md2 on $h2 is ?, not in_sync" ]
 }
 
 @test "names an array that mdadm.conf does not hold" {
   edit '/UUID=00000000:00000004/d'
-  run "$fx/scripts/prove-mirror" mirror-a
+  run "$repo/autark8s-tools/bin/autark8s-prove-mirror" mirror-a
   [ "$status" -eq 1 ]
   [ "$output" = "FAIL: /etc/mdadm.conf does not name the array md127 (UUID 00000000:00000004:00000000:00000000)" ]
 }
 
 @test "names a missing mdadm.conf" {
   edit '/^conf /d'
-  run "$fx/scripts/prove-mirror" mirror-a
+  run "$repo/autark8s-tools/bin/autark8s-prove-mirror" mirror-a
   [ "$status" -eq 1 ]
   [ "$output" = "FAIL: /etc/mdadm.conf names no array" ]
 }
 
 @test "names mdmonitor when it is not active" {
   edit 's/^monitor active/monitor inactive/'
-  run "$fx/scripts/prove-mirror" mirror-a
+  run "$repo/autark8s-tools/bin/autark8s-prove-mirror" mirror-a
   [ "$status" -eq 1 ]
   [ "$output" = "FAIL: mdmonitor is inactive, not active" ]
 }
 
 @test "refuses a host that boots in UEFI mode, which it does not prove" {
   edit 's/^firmware bios/firmware uefi/'
-  run "$fx/scripts/prove-mirror" mirror-a
+  run "$repo/autark8s-tools/bin/autark8s-prove-mirror" mirror-a
   [ "$status" -eq 1 ]
-  [ "$output" = "FAIL: mirror-a boots in UEFI mode, and scripts/prove-mirror proves only a BIOS boot loader" ]
+  [ "$output" = "FAIL: mirror-a boots in UEFI mode, and autark8s-prove-mirror proves only a BIOS boot loader" ]
 }
 
 @test "fails the way ssh fails when the host is unreachable" {
   touch "$SCENARIO.unreachable"
-  run "$fx/scripts/prove-mirror" mirror-a
+  run "$repo/autark8s-tools/bin/autark8s-prove-mirror" mirror-a
   [ "$status" -eq 1 ]
   [ "$output" = "FAIL: cannot read mirror-a over SSH: ssh: connect to host 192.0.2.7 port 22: Connection timed out" ]
 }
 
 @test "fails when the answer is cut short" {
   edit '/^end$/d'
-  run "$fx/scripts/prove-mirror" mirror-a
+  run "$repo/autark8s-tools/bin/autark8s-prove-mirror" mirror-a
   [ "$status" -eq 1 ]
   [ "$output" = "FAIL: the answer of mirror-a was cut short" ]
 }
 
 @test "refuses a host whose system is on one drive" {
-  run "$fx/scripts/prove-mirror" single-a
+  run "$repo/autark8s-tools/bin/autark8s-prove-mirror" single-a
   [ "$status" -eq 1 ]
-  [ "$output" = "single-a's system is not on an array: scripts/prove-mirror is for a mirrored host" ]
+  [ "$output" = "single-a's system is not on an array: autark8s-prove-mirror is for a mirrored host" ]
 }
 
 @test "refuses a host with no host file" {
-  run "$fx/scripts/prove-mirror" nope
+  run "$repo/autark8s-tools/bin/autark8s-prove-mirror" nope
   [ "$status" -eq 1 ]
   [ "$output" = "no host file for nope: topology/hosts/nope.yaml" ]
 }
 
 @test "--degraded takes only a drive of the system array" {
-  run "$fx/scripts/prove-mirror" mirror-a --degraded ata-OTHER_123
+  run "$repo/autark8s-tools/bin/autark8s-prove-mirror" mirror-a --degraded ata-OTHER_123
   [ "$status" -eq 1 ]
   [ "$output" = "ata-OTHER_123 is not a drive of mirror-a's system array system: $h1 $h2" ]
 }
 
 @test "--degraded without a drive is a usage error" {
-  run "$fx/scripts/prove-mirror" mirror-a --degraded
+  run "$repo/autark8s-tools/bin/autark8s-prove-mirror" mirror-a --degraded
   [ "$status" -eq 1 ]
-  [ "$output" = "usage: scripts/prove-mirror <host> [--degraded <drive id>]" ]
+  [ "$output" = "usage: autark8s-prove-mirror <host> [--degraded <drive id>]" ]
 }
 
 @test "sends one ssh with read commands only" {
-  run "$fx/scripts/prove-mirror" mirror-a
+  run "$repo/autark8s-tools/bin/autark8s-prove-mirror" mirror-a
   [ "$status" -eq 0 ]
   [ "$(grep -c '^CALL ' "$SSH_LOG")" -eq 1 ]
   grep -q 'root@192.0.2.7' "$SSH_LOG"

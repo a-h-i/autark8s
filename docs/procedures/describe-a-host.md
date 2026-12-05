@@ -2,7 +2,7 @@
 
 Reads a Hetzner dedicated server's hardware and writes what the repo needs to install it.
 
-- **Needs:** the server in Robot. `scripts/robot host list` shows a new one as `new`, with its main IP.
+- **Needs:** the server in Robot. `autark8s-robot host list` shows a new one as `new`, with its main IP.
 - **Leaves:** `topology/hosts/<host>.yaml` with a `storage` block, the host's passphrase, and its name in Robot.
 
 Run every command from the repo root. `<host>` is the host's name and `<ip>` its main IPv4 address.
@@ -10,8 +10,8 @@ Run every command from the repo root. `<host>` is the host's name and `<ip>` its
 ## 1. The rescue system
 
 ```
-scripts/robot keys --apply                 # adds the keys in ansible/files/admins.pub that Robot lacks
-scripts/robot host rescue <ip> --reset     # boots the rescue system, with those keys
+autark8s-robot keys --apply                 # adds the keys in ansible/files/admins.pub that Robot lacks
+autark8s-robot host rescue <ip> --reset     # boots the rescue system, with those keys
 ```
 
 The keys log you in; Robot's root password for the rescue system isn't shown.
@@ -19,7 +19,7 @@ The keys log you in; Robot's root password for the rescue system isn't shown.
 ## 2. The host file
 
 ```
-scripts/robot host probe <ip> --name <host> --write
+autark8s-robot host probe <ip> --name <host> --write
 ```
 
 It writes `topology/hosts/<host>.yaml`: the memory, the CPUs, the region, the Robot number, the uplink's MAC and every drive by its stable name. [topology/README.md](../../topology/README.md) has every field. Review `reserve_mib` and `cpus.exclusive`: the draft gives 8192 and no exclusive cores.
@@ -46,23 +46,23 @@ storage:
 
 Other drives get a volume group each, or a `storage.arrays` entry with a volume group on it, as `host-1.yaml`'s `data`. **The setup wipes every drive `storage` doesn't use, and everything on a used drive that `storage` doesn't declare.**
 
-Check it: `scripts/check --only topology-schema` and `scripts/check --only host-capacity`.
+Check it: `autark8s-check --only topology-schema` and `autark8s-check --only host-capacity`.
 
 ## 3. The passphrase (person)
 
 Every host has one, even with nothing encrypted:
 
 ```
-scripts/host-luks-init
+autark8s-host-luks-init
 ```
 
-It gives every host in `topology/hosts/` that has none a random `luks_passphrase`, in `ansible/inventory/host_vars/<host>.sops.yaml`, and never replaces one. By hand, `sops edit ansible/inventory/host_vars/<host>.sops.yaml` with the one key `luks_passphrase`: one line, at least 20 characters, and without `PASSWD` anywhere in it. The install, the `storage` role and `scripts/unlock` all read it from there.
+It gives every host in `topology/hosts/` that has none a random `luks_passphrase`, in `ansible/inventory/host_vars/<host>.sops.yaml`, and never replaces one. By hand, `sops edit ansible/inventory/host_vars/<host>.sops.yaml` with the one key `luks_passphrase`: one line, at least 20 characters, and without `PASSWD` anywhere in it. The install, the `storage` role and `autark8s-unlock` all read it from there.
 
 ## 4. Robot's name
 
 Robot shows the server by number until it has a name. Once the host file is committed:
 
 ```
-scripts/robot host name           # shows the change
-scripts/robot host name --apply   # makes it
+autark8s-robot host name           # shows the change
+autark8s-robot host name --apply   # makes it
 ```

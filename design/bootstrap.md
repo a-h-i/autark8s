@@ -6,7 +6,7 @@ What must exist in a new cluster before Flux can run, why it is installed in the
 
 | Rule                                                                                               | Enforced by                                                                                                  |
 | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| The bootstrap installs exactly what Flux will manage: the same chart version, values and manifests | `scripts/cluster-bootstrap`, which reads them from the Flux manifests and names no version or URL of its own |
+| The bootstrap installs exactly what Flux will manage: the same chart version, values and manifests | `autark8s-cluster-bootstrap`, which reads them from the Flux manifests and names no version or URL of its own |
 | The bootstrap leaves alone what Flux already manages, unless it is run with `--force`              | The script: each phase checks for Flux's objects first                                                       |
 | The deploy key and the cluster's age key never enter git in plain text                             | The script applies them from memory; in git they exist only encrypted ([secrets.md](secrets.md))             |
 
@@ -22,7 +22,7 @@ What must exist in a new cluster before Flux can run, why it is installed in the
 
 ## 3. The order, and why
 
-A cluster that Talos has just started has an API server and nothing else: no pod network, so no pod can run, Flux included. `scripts/cluster-bootstrap <cluster>` installs three things, each needed by the next.
+A cluster that Talos has just started has an API server and nothing else: no pod network, so no pod can run, Flux included. `autark8s-cluster-bootstrap <cluster>` installs three things, each needed by the next.
 
 1. **Cilium** (`--only cni`). Nothing schedules without a pod network.
    - Installed with `helm`, with the chart version and values from the Flux manifests in `controllers/base/cilium/` and `controllers/<cluster>/cilium/`.
@@ -48,9 +48,9 @@ Flux then applies everything from git, including what the bootstrap installed.
 ## 5. Running it again, and recovery
 
 - **Every phase can be re-run,** alone or together. A phase whose objects Flux already manages does nothing: a re-run from another checkout would otherwise overwrite what Flux applied, without any conflict to warn of it.
-- **A cluster that has lost DNS or the API server can't repair itself,** since Flux needs both to fetch the fix. `scripts/cluster-bootstrap <cluster> --only security --force` applies the core policies again. Run it from a checkout of what Flux follows.
+- **A cluster that has lost DNS or the API server can't repair itself,** since Flux needs both to fetch the fix. `autark8s-cluster-bootstrap <cluster> --only security --force` applies the core policies again. Run it from a checkout of what Flux follows.
 - **So a change that narrows the core policies must reach a running cluster only after the allows it needs.**
 
 ## 6. Samples
 
-- **The Git host is GitHub:** `REPO_SYNC_URL` in `kubernetes/clusters/settings/repo-vars.yaml`, and the host keys in `scripts/known_hosts.github`.
+- **The Git host is GitHub:** `REPO_SYNC_URL` in `kubernetes/clusters/settings/repo-vars.yaml`, and the host keys in `autark8s-tools/share/known_hosts.github`.

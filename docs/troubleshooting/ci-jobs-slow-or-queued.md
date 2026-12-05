@@ -1,6 +1,6 @@
 # CI jobs are slow or queued
 
-A job on `autark8s-ci-lite` or `autark8s-ci-heavy` waits long before it starts, or runs much longer than usual. A job waits at GitHub when its scale set is at its maximum, waits in ARC while its runner pod and volume start, or runs slowly on a loaded node. Run `eval "$(scripts/kubeconfig ci)"` first.
+A job on `autark8s-ci-lite` or `autark8s-ci-heavy` waits long before it starts, or runs much longer than usual. A job waits at GitHub when its scale set is at its maximum, waits in ARC while its runner pod and volume start, or runs slowly on a loaded node. Run `eval "$(autark8s-kubeconfig ci)"` first.
 
 ## Healthy
 

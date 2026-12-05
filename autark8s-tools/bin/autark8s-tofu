@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: autark8s-tofu <cluster> <tofu args...>
+#
+# Runs OpenTofu in tofu/clusters/<cluster> with:
+#   - client-side state and plan encryption (TF_ENCRYPTION), keyed by the
+#     passphrase in the root's state.sops.yaml;
+#   - the state bucket's credentials (AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY)
+#     from the root's backend.sops.yaml, when it has one;
+#   - a 2-hour Talos client certificate (TF_VAR_talos_client), minted fresh on
+#     every run and never written to disk;
+#   - the build folder for config ISOs on tmpfs (TF_VAR_build_dir).
+set -euo pipefail
+_self=${BASH_SOURCE[0]}
+while [[ -L $_self ]]; do
+  _link=$(readlink -- "$_self")
+  [[ $_link == /* ]] && _self=$_link || _self=$(dirname -- "$_self")/$_link
+done
+# shellcheck source=../lib/lib.sh
+source "$(cd -P -- "$(dirname -- "$_self")/../lib" && pwd -P)/lib.sh"
+unset _self _link
+
+[[ $# -ge 2 ]] || die "usage: autark8s-tofu <cluster> <tofu args...>"
+cluster=$1
+shift
+root=$(project_root) || exit 1
+rel=tofu/clusters/$cluster
+dir=$root/$rel
+[[ -d $dir ]] || die "no root module for $cluster: $rel"
+
+secret=$rel/state.sops.yaml
+passphrase=$(sops -d --extract '["passphrase"]' "$root/$secret") || die "cannot decrypt $secret"
+TF_ENCRYPTION=$(
+  cat <<EOT
+key_provider "pbkdf2" "main" {
+  passphrase = "$passphrase"
+}
+method "aes_gcm" "main" {
+  keys = key_provider.pbkdf2.main
+}
+state {
+  method   = method.aes_gcm.main
+  enforced = true
+}
+plan {
+  method   = method.aes_gcm.main
+  enforced = true
+}
+EOT
+)
+unset passphrase
+export TF_ENCRYPTION
+
+backend=$rel/backend.sops.yaml
+if [[ -f $root/$backend ]]; then
+  AWS_ACCESS_KEY_ID=$(sops -d --extract '["access_key_id"]' "$root/$backend") || die "cannot decrypt $backend"
+  AWS_SECRET_ACCESS_KEY=$(sops -d --extract '["secret_access_key"]' "$root/$backend") || die "cannot decrypt $backend"
+  export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+fi
+
+# Commands that don't evaluate the configuration need no Talos certificate.
+case $1 in
+  init | fmt | validate | version | providers | state | output | show) ;;
+  *)
+    TF_VAR_talos_client=$(autark8s-talosconfig "$cluster" --hours 2 --print-client-json)
+    export TF_VAR_talos_client
+    ;;
+esac
+
+build=$(runtime_dir "$cluster")/build
+(umask 077 && mkdir -p -- "$build")
+export TF_VAR_build_dir=$build
+
+exec tofu -chdir="$dir" "$@"

@@ -9,7 +9,7 @@
 #   install_tree_info           sets installer_tree (AlmaLinux's BaseOS tree, or $HOST_VM_TREE) and treeinfo (its .treeinfo)
 #   install_setup               the run's key pair and known_hosts, the VM's blank drives, and the tree the playbook runs from
 #   install_host <alma|debian>  starts the VM in that system, run from memory as a rescue system is, runs the install
-#                               playbook against it, and opens the installed system's root with scripts/unlock;
+#                               playbook against it, and opens the installed system's root with autark8s-unlock;
 #                               alma is AlmaLinux's installer, debian the system tests/host-vm/standin-debian builds
 #   install_check               tests/host-vm/check-install, on the VM
 #   install_power_off           shuts the installed system down and waits for QEMU to end
@@ -146,7 +146,7 @@ VARS
   ) &
   vm_say "running the install playbook"
   started=$SECONDS
-  if ! tree_env "$state/tree-head/scripts/ansible" install "$HOST_VM_NAME" --apply -- \
+  if ! tree_exec "$state/tree-head" ansible install "$HOST_VM_NAME" --apply -- \
     -e "install_host=$HOST_VM_NAME" -e "erase_confirmed=$HOST_VM_NAME" \
     -e "@$here/fixture/vars.yml" -e "@$state/install-connection.yml" >"$state/install.log" 2>&1; then
     touch "$state/install.ended"
@@ -156,7 +156,7 @@ VARS
   touch "$state/install.ended"
   vm_say "the install playbook: done in $((SECONDS - started)) seconds"
   [[ ! -e $state/empty-password-accepted ]] || vm_die "the installer took a login as root with an empty password"
-  vm_say "opening the root with scripts/unlock"
+  vm_say "opening the root with autark8s-unlock"
   vm_unlock "$state/tree-head" 2>"$state/unlock.log" || {
     cat "$state/unlock.log" >&2; exit 1
   }

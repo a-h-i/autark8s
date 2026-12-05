@@ -12,7 +12,7 @@
 #                                        a variant other than uefi (vm.sh) brings its own host file
 #   tree_fixture <tree>                  the fixture that tree uses: its own commit's, or the working tree's
 #   tree_env <command...>                runs a command with the repo's tools and no ANSIBLE_ variable of the caller's
-#   tree_play <tree> <playbook> <log> [--apply]  that tree's playbook against the installed VM, through its scripts/ansible
+#   tree_play <tree> <playbook> <log> [--apply]  that tree's playbook against the installed VM, through its autark8s-ansible
 # A tree's one SOPS file holds the VM's passphrase, encrypted to a key made for this run
 # ($HOST_VM_STATE/age.key), so the tree's scripts read it as they read a real host's.
 
@@ -70,6 +70,20 @@ tree_env() {
   env "${scrub[@]}" ANSIBLE_NOCOLOR=1 SOPS_AGE_KEY_FILE="$HOST_VM_STATE/age.key" mise -C "$HOST_VM_TOOLS" exec -- "$@"
 }
 
+# tree_exec <tree> <name> <args...>: that tree's script <name> (autark8s-<name> in its tools tree, else scripts/<name>), with its tools first on PATH and the tree as the project.
+tree_exec() {
+  local tree=$1 name=$2
+  shift 2
+  tree_env bash -c '
+    tree=$1 name=$2
+    shift 2
+    if [[ -x $tree/autark8s-tools/bin/autark8s-$name ]]; then
+      PATH=$tree/autark8s-tools/bin:$PATH AUTARK8S_PROJECT=$tree exec "$tree/autark8s-tools/bin/autark8s-$name" "$@"
+    fi
+    AUTARK8S_PROJECT=$tree exec "$tree/scripts/$name" "$@"
+  ' _ "$tree" "$name" "$@"
+}
+
 tree_play() {
   local tree=$1 playbook=$2 log=$3
   shift 3
@@ -81,6 +95,6 @@ ansible_ssh_common_args: >-
   -o HostKeyAlias=$HOST_VM_NAME -o StrictHostKeyChecking=yes
   -o UserKnownHostsFile=$HOST_VM_STATE/known_hosts -o GlobalKnownHostsFile=/dev/null
 VARS
-  tree_env "$tree/scripts/ansible" "$playbook" "$HOST_VM_NAME" "$@" -- \
+  tree_exec "$tree" ansible "$playbook" "$HOST_VM_NAME" "$@" -- \
     -e "@$(tree_fixture "$tree")/vars.yml" -e "@$HOST_VM_STATE/connection.yml" >"$log" 2>&1
 }

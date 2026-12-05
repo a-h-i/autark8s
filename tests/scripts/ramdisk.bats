@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for scripts/ramdisk, with stubs of macOS's tools (macos-stubs.bash),
+# Tests for autark8s-ramdisk, with stubs of macOS's tools (macos-stubs.bash),
 # so they run on Linux too.
 
 load macos-stubs
@@ -22,7 +22,7 @@ mode_of() {
 }
 
 @test "ramdisk makes a 64 MiB RAM disk, erases it as HFS+ autark8s-runtime, sets mode 0700, and says how to use and eject it" {
-  run "$repo/scripts/ramdisk"
+  run "$repo/autark8s-tools/bin/autark8s-ramdisk"
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
@@ -34,7 +34,7 @@ mode_of() {
 }
 
 @test "ramdisk takes a size in MiB" {
-  run "$repo/scripts/ramdisk" 256
+  run "$repo/autark8s-tools/bin/autark8s-ramdisk" 256
   [ "$status" -eq 0 ]
   grep -qx 'diskutil image attach --noMount ram://524288' "$BATS_TEST_TMPDIR/calls"
 }
@@ -42,7 +42,7 @@ mode_of() {
 @test "ramdisk refuses a size that isn't a whole number of MiB, or extra arguments, before any call" {
   for args in 0 -5 1.5 abc "64 65"; do
     # shellcheck disable=SC2086
-    run "$repo/scripts/ramdisk" $args
+    run "$repo/autark8s-tools/bin/autark8s-ramdisk" $args
     [ "$status" -eq 2 ] || {
       echo "$args: $status $output"; return 1
     }
@@ -52,7 +52,7 @@ mode_of() {
 
 @test "ramdisk refuses when the volume already exists, naming it and how to eject it, before any call" {
   mkdir "$RAMDISK_VOLUMES/autark8s-runtime"
-  run "$repo/scripts/ramdisk"
+  run "$repo/autark8s-tools/bin/autark8s-ramdisk"
   [ "$status" -eq 1 ]
   [[ "$output" == *"$RAMDISK_VOLUMES/autark8s-runtime already exists"*"diskutil eject"* ]]
   [ ! -e "$BATS_TEST_TMPDIR/calls" ]
@@ -60,21 +60,21 @@ mode_of() {
 
 @test "ramdisk refuses on Linux, where XDG_RUNTIME_DIR is tmpfs already, before any call" {
   printf '#!/bin/sh\necho Linux\n' >"$BATS_TEST_TMPDIR/bin/uname"
-  run "$repo/scripts/ramdisk"
+  run "$repo/autark8s-tools/bin/autark8s-ramdisk"
   [ "$status" -eq 1 ]
   [[ "$output" == *"macOS only"*"tmpfs"* ]]
   [ ! -e "$BATS_TEST_TMPDIR/calls" ]
 }
 
 @test "ramdisk ejects the disk when erasing it fails, and fails" {
-  STUB_ERASE_FAILS=1 run "$repo/scripts/ramdisk"
+  STUB_ERASE_FAILS=1 run "$repo/autark8s-tools/bin/autark8s-ramdisk"
   [ "$status" -eq 1 ]
   grep -qx 'diskutil eject /dev/disk4' "$BATS_TEST_TMPDIR/calls"
   [ ! -e "$STUB_STATE/attached" ]
 }
 
 @test "ramdisk fails when diskutil can't attach, and erases nothing" {
-  STUB_ATTACH_FAILS=1 run "$repo/scripts/ramdisk"
+  STUB_ATTACH_FAILS=1 run "$repo/autark8s-tools/bin/autark8s-ramdisk"
   [ "$status" -eq 1 ]
   if grep -q erasevolume "$BATS_TEST_TMPDIR/calls"; then
     echo "erased"; return 1
@@ -84,9 +84,9 @@ mode_of() {
 # What runtime_dir checks, end to end: the disk ramdisk makes is one it accepts.
 @test "runtime_dir accepts the disk ramdisk makes" {
   export STUB_RAM_MOUNT=$RAMDISK_VOLUMES/autark8s-runtime
-  run "$repo/scripts/ramdisk"
+  run "$repo/autark8s-tools/bin/autark8s-ramdisk"
   [ "$status" -eq 0 ]
-  XDG_RUNTIME_DIR=$STUB_RAM_MOUNT run bash -c 'source "$1"; runtime_dir t' _ "$repo/scripts/lib.sh"
+  XDG_RUNTIME_DIR=$STUB_RAM_MOUNT run bash -c 'source "$1"; runtime_dir t' _ "$repo/autark8s-tools/lib/lib.sh"
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
@@ -95,7 +95,7 @@ mode_of() {
 
 # hdiutil attach and detach are deprecated on recent macOS, and print a warning.
 @test "ramdisk calls no deprecated hdiutil command" {
-  run "$repo/scripts/ramdisk"
-  STUB_ERASE_FAILS=1 RAMDISK_VOLUMES=$BATS_TEST_TMPDIR/other run "$repo/scripts/ramdisk"
+  run "$repo/autark8s-tools/bin/autark8s-ramdisk"
+  STUB_ERASE_FAILS=1 RAMDISK_VOLUMES=$BATS_TEST_TMPDIR/other run "$repo/autark8s-tools/bin/autark8s-ramdisk"
   if grep -E '^hdiutil (attach|detach)' "$BATS_TEST_TMPDIR/calls"; then return 1; fi
 }

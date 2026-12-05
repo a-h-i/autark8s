@@ -4,14 +4,14 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Each cluster's kubernetes/infrastructure/controllers/<cluster>/topolvm/ matches
-# its topology (scripts/render-storage --check), and its kustomization.yaml lists
+# its topology (autark8s-render-storage --check), and its kustomization.yaml lists
 # the rendered files: storage-classes.yaml under resources and
 # topolvm-nodes-patch.yaml under patches. Checked for every cluster on Flux
 # (kubernetes/clusters/<cluster>/ exists), so one with data disks and no topolvm
 # folder fails, and for every cluster that has the folder.
 check_storage_classes() {
   local f d cluster clusters=() bad=0
-  [[ -x scripts/render-storage ]] || return 0
+  command -v autark8s-render-storage >/dev/null || return 0
   for f in topology/clusters/*.yaml; do
     [[ -f $f ]] || continue
     cluster=${f##*/}
@@ -22,7 +22,7 @@ check_storage_classes() {
   done
   for cluster in "${clusters[@]}"; do
     d=kubernetes/infrastructure/controllers/$cluster/topolvm
-    scripts/render-storage "$cluster" --check || bad=1
+    autark8s-render-storage "$cluster" --check || bad=1
     [[ -f $d/storage-classes.yaml ]] || continue
     yq -e '.resources[] | select(. == "storage-classes.yaml")' "$d/kustomization.yaml" >/dev/null 2>&1 \
       || {

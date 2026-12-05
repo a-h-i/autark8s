@@ -82,7 +82,7 @@ The reserve is the only slack the host has, since the guests' memory is locked a
   - the host capacity dashboard shows each VM's cgroup against its allocation, and the host's real memory use and pressure ([observability.md](observability/observability.md#7-what-runs-on-a-host));
   - `HostOutOfMemory` fires when the kernel's OOM killer has ended a process on a host ([alerting.md](observability/alerting.md#2-where-alerts-are-defined)), and the dashboard's pressure figures show the approach;
   - `atop -r` replays what each process held at a past moment.
-- **`scripts/host-capacity` shows what is allocated, not what is used:** each host's memory, the VMs' share, the reserve and what is free to give out.
+- **`autark8s-host-capacity` shows what is allocated, not what is used:** each host's memory, the VMs' share, the reserve and what is free to give out.
 
 ## 5. Cores
 
@@ -91,7 +91,7 @@ The reserve is the only slack the host has, since the guests' memory is locked a
   - **Shared VMs float over the shared cores,** which can be given out more than once. CPU that one VM doesn't use is there for the others.
 - **Every VM's emulator and I/O thread run on the shared pool,** whichever pool its vCPUs use. A host with every core exclusive would leave them nowhere to run.
 - **Keep the shared pool large enough for the host too.** The host's own processes run there, and a starved host is slow to answer SSH and to scrape.
-- **Unlike memory, CPU may be overcommitted.** A busy shared pool makes VMs slow, not dead, and `scripts/host-capacity` shows the ratio without refusing it.
+- **Unlike memory, CPU may be overcommitted.** A busy shared pool makes VMs slow, not dead, and `autark8s-host-capacity` shows the ratio without refusing it.
 - **Two threads of one core go to the same pool.** The example host files list them together, since two VMs sharing a core's threads slow each other.
 
 ## 6. Disk and network

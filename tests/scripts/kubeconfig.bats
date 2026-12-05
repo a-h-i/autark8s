@@ -3,13 +3,13 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for scripts/kubeconfig --oidc, which uses no secret.
+# Tests for autark8s-kubeconfig --oidc, which uses no secret.
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx/talos/t" "$fx/topology/clusters" "$BATS_TEST_TMPDIR/bin"
-  cp -r "$repo/scripts" "$fx/"
+  mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
   cp "$repo/.sops.yaml" "$fx/.sops.yaml"
   printf 'issuer_url: https://issuer.example.com/realm\nclient_id: clusters\n' >"$fx/talos/oidc.yaml"
   talosctl gen secrets --talos-version v1.14 -o "$BATS_TEST_TMPDIR/bundle.yaml" >/dev/null
@@ -36,7 +36,7 @@ EOF
 
 # oidc_kubeconfig: run kubeconfig --oidc t and set $kc to the file it exports.
 oidc_kubeconfig() {
-  run "$fx/scripts/kubeconfig" t --oidc
+  run "$repo/autark8s-tools/bin/autark8s-kubeconfig" t --oidc
   [ "$status" -eq 0 ]
   kc=$(eval "$output" && printf '%s' "$KUBECONFIG")
   [ -f "$kc" ]
@@ -68,20 +68,20 @@ oidc_kubeconfig() {
 
 @test "kubeconfig --oidc fails without the cluster's CA certificate" {
   rm "$fx/talos/t/kubernetes-ca.crt"
-  run "$fx/scripts/kubeconfig" t --oidc
+  run "$repo/autark8s-tools/bin/autark8s-kubeconfig" t --oidc
   [ "$status" -ne 0 ]
   [[ "$output" == *"talos/t/kubernetes-ca.crt"* ]]
 }
 
 @test "kubeconfig rejects an unknown option" {
-  run "$fx/scripts/kubeconfig" t --nope
+  run "$repo/autark8s-tools/bin/autark8s-kubeconfig" t --nope
   [ "$status" -ne 0 ]
-  [[ "$output" == *"usage: scripts/kubeconfig <cluster> [--oidc]"* ]]
+  [[ "$output" == *"usage: autark8s-kubeconfig <cluster> [--oidc]"* ]]
 }
 
 @test "kubeconfig --oidc fails when talos/oidc.yaml names no issuer" {
   printf 'issuer_url: ""\nclient_id: ""\n' >"$fx/talos/oidc.yaml"
-  run "$fx/scripts/kubeconfig" t --oidc
+  run "$repo/autark8s-tools/bin/autark8s-kubeconfig" t --oidc
   [ "$status" -ne 0 ]
   [[ "$output" == *"talos/oidc.yaml names no issuer_url and client_id"* ]]
 }

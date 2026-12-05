@@ -15,9 +15,9 @@
 # planes: each other host that runs one, as {name, address}, by name), and
 # resolvers_servers: [primary, secondary], the host file's `dns`, else
 # `dns.default.host` of the root autark8s.yaml, else Quad9's.
-# The rules are scripts/lib.sh's.
+# The rules are autark8s-tools/lib/lib.sh's.
 set -euo pipefail
-source "$(dirname -- "${BASH_SOURCE[0]}")/../../scripts/lib.sh"
+source "$(dirname -- "${BASH_SOURCE[0]}")/../../autark8s-tools/lib/lib.sh"
 
 case ${1:-} in
   --host)
@@ -27,8 +27,9 @@ case ${1:-} in
   *) die "usage: topology.sh --list | --host <name>" ;;
 esac
 
-topology=$(repo_root)/topology
-project=$(repo_root)/autark8s.yaml
+root=$(project_root) || exit 1
+topology=$root/topology
+project=$root/autark8s.yaml
 
 # resolvers <file> <path>: the [primary, secondary] JSON list at the yq path in the file,
 # nothing when the file or the path is absent; a pair missing an address fails.
@@ -37,7 +38,7 @@ resolvers() {
   [[ -f $1 ]] || return 0
   [[ $(yq "($2) == null" "$1") == false ]] || return 0
   pair=$(yq -o json -I0 "[($2).primary, ($2).secondary]" "$1")
-  [[ $pair != *null* ]] || die "$2 needs a primary and a secondary: ${1#"$(repo_root)"/}"
+  [[ $pair != *null* ]] || die "$2 needs a primary and a secondary: ${1#"$root"/}"
   echo "$pair"
 }
 default_resolvers=$(resolvers "$project" .dns.default.host)
@@ -98,7 +99,7 @@ for f in "$topology"/hosts/*.yaml; do
     entries+=("{${shared[$c]}, \"controlplanes\": [$cps], \"api_peers\": [$api_peers]}")
   done
   mac=$(yq '.hardware.uplink.mac // ""' "$f")
-  ((${#entries[@]} == 0)) || [[ -n $mac ]] || die "host $host has clusters but no hardware.uplink.mac: ${f#"$(repo_root)"/}"
+  ((${#entries[@]} == 0)) || [[ -n $mac ]] || die "host $host has clusters but no hardware.uplink.mac: ${f#"$root"/}"
   servers=$(resolvers "$f" .dns)
   names+=("\"$host\"")
   vars+=("\"$host\": {\"ansible_host\": $(yq -o json -I0 '.address' "$f"), \"provider_id\": $(yq -o json -I0 '.provider_id // null' "$f"), \"storage\": $(yq -o json -I0 '.storage // {}' "$f"), \"hardware_drives\": $(yq -o json -I0 '[(.hardware.drives // [])[].id]' "$f"), \"uplink_mac\": $(yq -o json -I0 '.hardware.uplink.mac // null' "$f"), \"resolvers_servers\": ${servers:-$default_resolvers}, \"clusters\": [$(

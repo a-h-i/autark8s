@@ -1,43 +1,21 @@
 # Pinned tool versions. Everyone, CI included, installs with `mise install --locked`.
 # To change a version: edit it here, run `mise lock`, and commit both files.
 
+include = ["./autark8s-tools/mise.toml"]
+
+[env]
+_.path = ["{{config_root}}/autark8s-tools/bin"]
+
 [tools]
 # node runs Renovate for scripts/outdated.
 node = "24.23.0"
-gitleaks = "8.30.1"
-# editorconfig-checker checks every file against .editorconfig (scripts/check.d/editorconfig.sh).
-editorconfig-checker = "4.0.2"
-opentofu = "1.13.11"
-# talosctl validates the rendered machine configs (tests/talos/validate.sh).
-talosctl = "1.14.7"
-# sops encrypts the secrets in the repo, with age keys.
-sops = "3.13.3"
-age = "1.3.2"
 # jq shapes Renovate's report in scripts/outdated.
 jq = "1.8.2"
-# yq reads YAML and JSON in the checks.
-yq = "4.54.3"
-# jv validates the topology files against topology/schemas/ (scripts/check.d/topology-schema.sh).
-"aqua:santhosh-tekuri/jsonschema" = "6.0.3"
 bats = "1.14.0"
 # rush runs the bats tests in parallel (bats --jobs).
 "aqua:shenwei356/rush" = "0.11.1"
-# python runs scripts/hetzner-auction-watch, which needs 3.11 or later.
-# uv installs the PyPI tools below with this Python, and records their
-# dependencies in .mise/locks/.
-python = "3.13.18"
-uv = "0.13.10"
-"pipx:ansible-core" = "2.22.1"
 "pipx:ansible-lint" = "26.11.1"
-# flux envsubst renders the security policies the way Flux does (scripts/cluster-bootstrap).
-flux2 = "2.10.1"
-kubectl = "1.37.3"
-# kubectl oidc-login: sign-in through the OpenID Connect provider (scripts/kubeconfig --oidc).
-kubelogin = "1.36.5"
-# helm installs Cilium and the Flux Operator before Flux runs (scripts/cluster-bootstrap).
-helm = "4.3.2"
-# kustomize builds the overlays; kubeconform validates them (scripts/check.d/kustomize.sh).
-kustomize = "5.8.3"
+# kubeconform validates the overlays (scripts/check.d/kustomize.sh).
 kubeconform = "0.8.0"
 # flux-operator renders the Flux Operator's ResourceSets offline and its version must equal the one
 # the cluster runs (scripts/check.d/lb-pools.sh).
@@ -72,8 +50,8 @@ macos-x64 = { asset_pattern = "lokitool-darwin-amd64.zip" }
 macos-arm64 = { asset_pattern = "lokitool-darwin-arm64.zip" }
 
 [tasks.check]
-description = "Run the static checks (scripts/check)"
-run = "scripts/check"
+description = "Run the static checks (autark8s-check)"
+run = "autark8s-check --checks scripts/check.d"
 
 # `mise run test`: the script tests, one per CPU at a time.
 [tasks.test]
@@ -108,7 +86,7 @@ run = "prettier --write --log-level warn {{ task_source_files() | join(sep=' ') 
 # shfmt -f keeps the shell files of the list: by extension, or by shebang for a script with none.
 [tasks.format-shell]
 description = "Format shell scripts and Bats tests with shfmt"
-sources = ["**/*.sh", "**/*.bash", "**/*.bats", "scripts/*", "tests/host-vm/*", "images/bsd-userland/*", "!@gitignore"]
+sources = ["**/*.sh", "**/*.bash", "**/*.bats", "scripts/*", "autark8s-tools/bin/*", "tests/host-vm/*", "images/bsd-userland/*", "!@gitignore"]
 run = "shfmt -f {{ task_source_files() | join(sep=' ') }} | xargs shfmt -w"
 
 [tasks.format-python]

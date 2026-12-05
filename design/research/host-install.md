@@ -41,7 +41,7 @@ What Anaconda, kickstart, kexec, UEFI boot entries and QEMU's firmware do, as fa
 - **A mirror can be made in `%pre` and handed over whole.** `mdadm --create /dev/md/<name> --run --level=1 --raid-devices=2 --metadata=<version>` on the partitions, then `raid <mount point> --device=<name> --useexisting --fstype=<type>` in the kickstart, with both drives in `ignoredisk --only-use=`. An EFI system partition on a RAID 1 array with metadata 1.0 installs and boots; `/boot` and an LVM volume group on arrays with metadata 1.2 do too. L (UEFI with two NVMe drives, and BIOS with two virtio drives).
   - `--encrypted --luks-version=luks2 --passphrase=<passphrase>` on that `raid` line puts the LUKS volume on the array and the volume group's physical volume on LUKS. L.
   - `mdadm --create --homehost=<name>` names the arrays `<name>:boot` and so on, whatever the installer's own hostname is. L.
-  - On BIOS, `part biosboot --fstype=biosboot --onpart=<partition>`, once for each drive's BIOS boot partition, and Anaconda installs GRUB's boot code on every drive of the mirror. L: the first sector of each drive; `scripts/prove-mirror`.
+  - On BIOS, `part biosboot --fstype=biosboot --onpart=<partition>`, once for each drive's BIOS boot partition, and Anaconda installs GRUB's boot code on every drive of the mirror. L: the first sector of each drive; `autark8s-prove-mirror`.
   - Anaconda then writes `/etc/mdadm.conf` with the arrays, puts `rd.md.uuid=` for them on the kernel's command line, and writes one UEFI boot entry for each member of the EFI array. L.
 - **The boot loader is installed before the `%post` scripts run** ("Installing boot loader", then "Running post-installation scripts"). L.
 

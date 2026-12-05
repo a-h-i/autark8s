@@ -34,7 +34,7 @@ How people sign in to the clusters, to Grafana and to Radar, and what they may d
 - **RBAC binds groups, never people.**
   - The defaults for every cluster are in `kubernetes/infrastructure/configs/base/oidc-rbac/`: the group `admin` gets `cluster-admin`, and `developer` gets `view`, cluster-wide, each named with the prefix in front (`oidc:admin` as shipped; `OIDC_PREFIX` in the settings). `view` reads workloads but not Secrets, which makes it a safe floor.
   - A cluster's overlay patches or removes a default by its name (`oidc-admin`, `oidc-developer`), and binds further groups.
-- **`kubectl`:** `scripts/kubeconfig <cluster> --oidc` writes a kubeconfig that holds no secret. `kubectl` then signs in through the browser with kubelogin, using PKCE and no client secret.
+- **`kubectl`:** `autark8s-kubeconfig <cluster> --oidc` writes a kubeconfig that holds no secret. `kubectl` then signs in through the browser with kubelogin, using PKCE and no client secret.
   - Each cluster's CA certificate is in the repo in plain text (`talos/<cluster>/kubernetes-ca.crt`), so someone with a role but no age key can still verify the API server. The certificate is public; only its key is secret.
   - Tokens are kept in the OS keyring. kubelogin's default is a plain file holding the token, which is a credential until it expires.
 - **Nobody holds a long-lived credential.** Access ends when the token expires.
@@ -42,7 +42,7 @@ How people sign in to the clusters, to Grafana and to Radar, and what they may d
 
 ## 4. Admins
 
-- **An admin is someone whose age key is in `.sops.yaml`** ([secrets.md](secrets.md)). `scripts/kubeconfig <cluster>`, without `--oidc`, mints a kubeconfig with the admin role from the cluster's secrets, valid 12 hours. Talos's default is a year, and a certificate can't be revoked, so a short life is the only way to end one. `scripts/talosconfig <cluster>` does the same for the Talos API.
+- **An admin is someone whose age key is in `.sops.yaml`** ([secrets.md](secrets.md)). `autark8s-kubeconfig <cluster>`, without `--oidc`, mints a kubeconfig with the admin role from the cluster's secrets, valid 12 hours. Talos's default is a year, and a certificate can't be revoked, so a short life is the only way to end one. `autark8s-talosconfig <cluster>` does the same for the Talos API.
 - Neither involves the provider, and neither leaves a credential behind: both live in memory and expire.
 
 ## 5. Grafana

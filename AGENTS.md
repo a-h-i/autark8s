@@ -16,7 +16,7 @@ Everything a host or a cluster runs is described here:
 - **Root:** never run `sudo`, `su`, `run0` or `pkexec`. Give the person the exact command, then check the result once they have run it.
 - **Secrets:** never generate, write, decrypt, print or read the value of a secret: not from a `*.sops.yaml`, not from a cluster (`kubectl get secret -o yaml`), not from disk (`~/.ssh/`).
   - You may write everything around a secret: the manifests that use it, and the keys it must hold. A SOPS file's keys are plain text, so you can see what a file holds without decrypting it.
-  - A new secret file is yours to create, with `scripts/secret-skeleton`: it writes the file encrypted, with the keys you name and empty values. The person fills them in with the `sops edit` command it prints. Never add a key to an encrypted file with an editor.
+  - A new secret file is yours to create, with `autark8s-secret-skeleton`: it writes the file encrypted, with the keys you name and empty values. The person fills them in with the `sops edit` command it prints. Never add a key to an encrypted file with an editor.
   - The repo's scripts may encrypt and decrypt, and you may run them. They keep decrypted values in memory, under `$XDG_RUNTIME_DIR/autark8s/<cluster>/`. Never copy a value out of there.
   - Never run `ansible-inventory --list` or print a host's variables: the inventory decrypts each host's secrets into them ([design/secrets.md](design/secrets.md#4-adding-or-changing-a-secret)).
   - Public keys are not secrets: SSH `authorized_keys` entries and age recipients.
@@ -40,7 +40,7 @@ Follow the document for the task. It is scoped to the task and holds the rules t
 | Write a runbook, a procedure or a troubleshooting page                                            | [docs/runbook-writing-guide.md](docs/runbook-writing-guide.md)                                                                                                                               |
 | Write a dashboard                                                                                 | [docs/dashboard-writing-guide.md](docs/dashboard-writing-guide.md)                                                                                                                           |
 | Write a test                                                                                      | [docs/test-writing-guide.md](docs/test-writing-guide.md)                                                                                                                                     |
-| Add or change a check                                                                             | [docs/test-writing-guide.md](docs/test-writing-guide.md#4-writing-a-check), `scripts/check` (its header), and a neighbour in `scripts/check.d/` with its tests in `tests/scripts/check.bats` |
+| Add or change a check                                                                             | [docs/test-writing-guide.md](docs/test-writing-guide.md#4-writing-a-check), `autark8s-check` (its header), and a neighbour in `scripts/check.d/` or `autark8s-tools/lib/check.d/` with its tests in `tests/scripts/check.bats` |
 
 Two pages apply to almost any change:
 
@@ -55,11 +55,11 @@ A script's header says what it does and how to call it. Read the header, not the
 
 Do these yourself; don't ask the person to run them and paste the output.
 
-- **Kubernetes:** `eval "$(scripts/kubeconfig <cluster>)"`, then `mise exec -- kubectl get ...`. Leave out `--oidc`: it opens a browser and waits.
-- **Talos:** `talosctl --talosconfig "$(scripts/talosconfig <cluster>)" ...`, for reads such as `get`, `logs` and `dmesg`.
-- **Capacity:** `scripts/host-capacity` shows what each host has and what its VMs are allocated, from the files alone.
+- **Kubernetes:** `eval "$(autark8s-kubeconfig <cluster>)"`, then `mise exec -- kubectl get ...`. Leave out `--oidc`: it opens a browser and waits.
+- **Talos:** `talosctl --talosconfig "$(autark8s-talosconfig <cluster>)" ...`, for reads such as `get`, `logs` and `dmesg`.
+- **Capacity:** `autark8s-host-capacity` shows what each host has and what its VMs are allocated, from the files alone.
 - **A host:** `ssh root@<host>` uses the person's SSH agent. You never see the key.
-- **Your setup:** `scripts/doctor` says what is missing on this machine.
+- **Your setup:** `autark8s-doctor` says what is missing on this machine.
 
 If one of these fails for lack of a key or of access, say so once and name the command. Don't work around it.
 
@@ -67,10 +67,10 @@ If one of these fails for lack of a key or of access, say so once and name the c
 
 - **Look at precedent first.** Before adding an option to a shared module, a base or a script, read how the other clusters and apps already do the same thing. Most needs are already met.
 - **Settle what is hard to reverse before building:** which cluster hosts it, its names, its hostname. Offer two or three options with what each costs, and ask.
-- **Dry runs are yours.** Run the checks, `kustomize build`, `kubectl diff` and `scripts/tofu <cluster> plan -out=<file>` yourself. Then ask for one OK that covers every apply.
-- **Secrets the person must supply:** create every file first with `scripts/secret-skeleton`, then ask for all the values in one message. Per file: its path, its keys, where each value comes from, and the `sops edit` command.
+- **Dry runs are yours.** Run the checks, `kustomize build`, `kubectl diff` and `autark8s-tofu <cluster> plan -out=<file>` yourself. Then ask for one OK that covers every apply.
+- **Secrets the person must supply:** create every file first with `autark8s-secret-skeleton`, then ask for all the values in one message. Per file: its path, its keys, where each value comes from, and the `sops edit` command.
 - **Checks:**
-  - While working, run the one that covers the change: `scripts/check --only <name>`, or `bats tests/scripts/<file>.bats`.
+  - While working, run the one that covers the change: `autark8s-check --only <name>`, or `bats tests/scripts/<file>.bats`.
   - The pre-push hook runs every check and test on the commit being pushed. Don't run the full set by hand before each commit.
   - Don't skip the hook with `--no-verify`. If it fails, fix the cause.
   - A test or a check covers the platform's own machinery, on fixtures. None asserts what one cluster or app was configured to do.

@@ -14,7 +14,7 @@ mise run test
 
 The scripts need bash 5 or later.
 
-`scripts/doctor` checks that the machine is ready: the pinned tools, the lock file, a container runtime. `scripts/doctor admin` also checks what decrypting secrets and running OpenTofu need: your age key, `XDG_RUNTIME_DIR` in memory, and `xorriso`.
+`autark8s-doctor` checks that the machine is ready: the pinned tools, the lock file, a container runtime. `autark8s-doctor admin` also checks what decrypting secrets and running OpenTofu need: your age key, `XDG_RUNTIME_DIR` in memory, and `xorriso`.
 
 `mise run check-bsd` runs the checks and the script tests again on BSD tools, in a container (podman or docker). A Mac's tools are BSD, so it shows what the scripts do there: run it before you change a script.
 
@@ -55,9 +55,9 @@ That makes them safe to leave by accident, and useless to keep: you can't decryp
 
    Section 7 and section 9 say how to make a real one of each: `alloy-ingest` and the hosts' password (section 7), the ingest's password file `ingest-htpasswd`, `observability-s3`, `grafana-oidc`, `radar-oidc`, `alertmanager-slack` and `alertmanager-dead-mans-switch` (section 9), and the CI runners' `arc-github-app` and `zot-sync-credentials` (section 10).
 
-5. **Each host's disk passphrase:** `scripts/host-luks-init` gives every host in `topology/hosts/` that has none a random `luks_passphrase`, in `ansible/inventory/host_vars/<host>.sops.yaml`. It never replaces one, so run it again whenever you add a host.
+5. **Each host's disk passphrase:** `autark8s-host-luks-init` gives every host in `topology/hosts/` that has none a random `luks_passphrase`, in `ansible/inventory/host_vars/<host>.sops.yaml`. It never replaces one, so run it again whenever you add a host.
 
-6. **Your Hetzner Robot user,** if you rent servers there. `scripts/robot` reads the webservice user from `accounts/hetzner-robot.sops.yaml`:
+6. **Your Hetzner Robot user,** if you rent servers there. `autark8s-robot` reads the webservice user from `accounts/hetzner-robot.sops.yaml`:
 
    ```
    mkdir -p accounts
@@ -65,11 +65,11 @@ That makes them safe to leave by accident, and useless to keep: you can't decryp
    sops encrypt --in-place accounts/hetzner-robot.sops.yaml
    ```
 
-7. **Each cluster's keys.** The cluster keys under `x-cluster-keys` are examples too: each cluster needs a key of its own, and its own Talos secrets. For every cluster in `topology/clusters/`, with your age key in place and `XDG_RUNTIME_DIR` on tmpfs (on macOS, make a RAM disk with `scripts/ramdisk`):
+7. **Each cluster's keys.** The cluster keys under `x-cluster-keys` are examples too: each cluster needs a key of its own, and its own Talos secrets. For every cluster in `topology/clusters/`, with your age key in place and `XDG_RUNTIME_DIR` on tmpfs (on macOS, make a RAM disk with `autark8s-ramdisk`):
 
    ```
-   scripts/cluster-key-init <cluster>
-   scripts/talos-secrets-init <cluster>
+   autark8s-cluster-key-init <cluster>
+   autark8s-talos-secrets-init <cluster>
    ```
 
    The first prints the cluster's age recipient: put it into `.sops.yaml` under `x-cluster-keys`, in place of the example key. The second writes `talos/<cluster>/secrets.sops.yaml` and the public `talos/<cluster>/kubernetes-ca.crt`. Commit the new files. [design/secrets.md](../design/secrets.md) says what each one holds.
@@ -77,7 +77,7 @@ That makes them safe to leave by accident, and useless to keep: you can't decryp
 8. **Each cluster's OpenTofu state.** State and plans are encrypted before they leave your machine, with a passphrase per cluster:
 
    ```
-   scripts/tofu-state-init <cluster>
+   autark8s-tofu-state-init <cluster>
    ```
 
    It writes `tofu/clusters/<cluster>/state.sops.yaml` and refuses to replace an existing one: **a lost passphrase loses the state**, so commit the file. The state bucket's S3 keys are written by hand, in `tofu/clusters/<cluster>/backend.sops.yaml`, with the key names the wrapper reads:
@@ -118,12 +118,12 @@ Each cluster has an OpenTofu root in `tofu/clusters/<cluster>/`, explained in [t
 Then run the root through the wrapper, which decrypts the state passphrase and the bucket's keys for you:
 
 ```
-scripts/tofu <cluster> init
-scripts/tofu <cluster> plan
-scripts/tofu <cluster> apply
+autark8s-tofu <cluster> init
+autark8s-tofu <cluster> plan
+autark8s-tofu <cluster> apply
 ```
 
-It also needs the cluster's Talos secrets, from which `scripts/talosconfig` mints the client certificate, and `XDG_RUNTIME_DIR` on tmpfs (step 7 of section 2).
+It also needs the cluster's Talos secrets, from which `autark8s-talosconfig` mints the client certificate, and `XDG_RUNTIME_DIR` on tmpfs (step 7 of section 2).
 
 ### Using another DNS provider
 
@@ -225,31 +225,31 @@ azurerm = {
 Each cluster runs Flux, which applies `kubernetes/` from your repository. [kubernetes/clusters/README.md](../kubernetes/clusters/README.md) explains how the cluster folders are built.
 
 - **The repository Flux syncs from:** in `kubernetes/clusters/settings/repo-vars.yaml`, set `REPO_SYNC_URL` to your own repository's SSH URL: every cluster reads it from there. Flux follows the branch `main`. Set the same repository's HTTPS URL as `REPO_URL`, for what commits to it from a cluster ([image automation](image-automation.md)).
-- **Each cluster's generated files:** `kubernetes/clusters/<cluster>/cluster-vars.yaml` and `lb-pools.yaml` come from the cluster's topology file and its vSwitch file. Run `scripts/render-cluster-vars <cluster>` for each cluster after you change its name, its `id` or its vSwitch addresses, and commit the result. The `cluster-vars` check fails while they are out of date.
-- **Each cluster's storage files:** `kubernetes/infrastructure/controllers/<cluster>/topolvm/storage-classes.yaml` and `topolvm-nodes-patch.yaml` come from the cluster's `data_disks` and the host volume groups under them. Run `scripts/render-storage <cluster>` next to `render-cluster-vars`, after you change a host's storage or a cluster's VMs, and commit the result. The `storage-classes` check fails while they are out of date. A cluster whose VMs have no data disk has no `topolvm/` folder.
+- **Each cluster's generated files:** `kubernetes/clusters/<cluster>/cluster-vars.yaml` and `lb-pools.yaml` come from the cluster's topology file and its vSwitch file. Run `autark8s-render-cluster-vars <cluster>` for each cluster after you change its name, its `id` or its vSwitch addresses, and commit the result. The `cluster-vars` check fails while they are out of date.
+- **Each cluster's storage files:** `kubernetes/infrastructure/controllers/<cluster>/topolvm/storage-classes.yaml` and `topolvm-nodes-patch.yaml` come from the cluster's `data_disks` and the host volume groups under them. Run `autark8s-render-storage <cluster>` next to `render-cluster-vars`, after you change a host's storage or a cluster's VMs, and commit the result. The `storage-classes` check fails while they are out of date. A cluster whose VMs have no data disk has no `topolvm/` folder.
 - **A cluster's overlays:** for each cluster in `topology/clusters/`, `kubernetes/clusters/<cluster>/` and the three overlays its paths name (`kubernetes/infrastructure/controllers/<cluster>/`, `kubernetes/infrastructure/configs/<cluster>/` and `kubernetes/apps/<cluster>/`) must exist. When you rename an example cluster, rename its folders.
 
 ## 6. Bootstrap a cluster
 
-Flux can't install itself, and nothing schedules on a new cluster until it has a network. `scripts/cluster-bootstrap` does the three things in between, once per cluster. Run it after `scripts/tofu <cluster> apply` has made the cluster, once what Flux syncs (section 5) is pushed to GitHub. The Git host is GitHub: Flux fetches your repository over SSH with a deploy key, and `scripts/known_hosts.github` holds GitHub's host keys.
+Flux can't install itself, and nothing schedules on a new cluster until it has a network. `autark8s-cluster-bootstrap` does the three things in between, once per cluster. Run it after `autark8s-tofu <cluster> apply` has made the cluster, once what Flux syncs (section 5) is pushed to GitHub. The Git host is GitHub: Flux fetches your repository over SSH with a deploy key, and `autark8s-tools/share/known_hosts.github` holds GitHub's host keys.
 
 1. **Make the deploy key,** with your age key in place and `XDG_RUNTIME_DIR` on tmpfs:
 
    ```
-   scripts/deploy-key-init <cluster>
+   autark8s-deploy-key-init <cluster>
    ```
 
-   It stores the private key in `talos/<cluster>/bootstrap.sops.yaml`, which only admins can decrypt (run `scripts/cluster-key-init <cluster>` first, section 2), and prints the public key. Commit the file.
+   It stores the private key in `talos/<cluster>/bootstrap.sops.yaml`, which only admins can decrypt (run `autark8s-cluster-key-init <cluster>` first, section 2), and prints the public key. Commit the file.
 
 2. **Add the public key to your GitHub repository** (Settings, Deploy keys) with the title `flux-<cluster>` and _Allow write access_ left off: Flux only reads.
 
 3. **Run the bootstrap:**
 
    ```
-   scripts/cluster-bootstrap <cluster>
+   autark8s-cluster-bootstrap <cluster>
    ```
 
-   It needs `kubectl`, `helm`, `flux`, `kustomize`, `yq` and `sops` from `mise install`, and reaches the API through `scripts/kubeconfig`. It does, in order:
+   It needs `kubectl`, `helm`, `flux`, `kustomize`, `yq` and `sops` from `mise install`, and reaches the API through `autark8s-kubeconfig`. It does, in order:
 
    1. **`cni`:** installs Cilium with the chart version and values Flux will use, waits for the Cilium agents, then for every node of the cluster's topology to register and be Ready.
    2. **`security`:** applies the cluster-wide Cilium policies from `kubernetes/infrastructure/configs/base/security`, which give pods DNS and the API server under default deny.
@@ -260,7 +260,7 @@ Flux can't install itself, and nothing schedules on a new cluster until it has a
 4. **Watch Flux take over.** The FluxInstance syncs `kubernetes/clusters/<cluster>` from `REPO_SYNC_URL` in `kubernetes/clusters/settings/repo-vars.yaml`, and the layers `infra-controllers`, `infra-configs` and `apps` follow. Flux adopts Cilium, the policies and itself:
 
    ```
-   eval "$(scripts/kubeconfig <cluster>)"
+   eval "$(autark8s-kubeconfig <cluster>)"
    kubectl -n flux-system get kustomizations
    ```
 
@@ -433,7 +433,7 @@ A workflow then names a size in `runs-on`. [ci-jobs-slow-or-queued.md](troublesh
 
 ## 11. Find a host
 
-If you rent servers at Hetzner, [`scripts/hetzner-auction-watch`](hetzner-auction-watch.md) alerts when the Server Auction lists one that is good value by your own measure.
+If you rent servers at Hetzner, [`autark8s-hetzner-auction-watch`](hetzner-auction-watch.md) alerts when the Server Auction lists one that is good value by your own measure.
 
 ## 12. Operating it
 

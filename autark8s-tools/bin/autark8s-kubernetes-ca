@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: autark8s-kubernetes-ca <cluster>
+#
+# Writes the cluster's Kubernetes CA certificate, from its Talos secrets bundle,
+# to talos/<cluster>/kubernetes-ca.crt. The certificate is public.
+# Run it after a CA rotation.
+# Only the certificate is decrypted, never the key.
+set -euo pipefail
+_self=${BASH_SOURCE[0]}
+while [[ -L $_self ]]; do
+  _link=$(readlink -- "$_self")
+  [[ $_link == /* ]] && _self=$_link || _self=$(dirname -- "$_self")/$_link
+done
+# shellcheck source=../lib/lib.sh
+source "$(cd -P -- "$(dirname -- "$_self")/../lib" && pwd -P)/lib.sh"
+unset _self _link
+
+[[ $# -eq 1 ]] || die "usage: autark8s-kubernetes-ca <cluster>"
+cluster=$1
+root=$(project_root) || exit 1
+bundle=talos/$cluster/secrets.sops.yaml
+[[ -f $root/$bundle ]] || die "no Talos secrets for $cluster: $bundle"
+sops -d --extract '["certs"]["k8s"]["crt"]' "$root/$bundle" | base64 --decode >"$root/talos/$cluster/kubernetes-ca.crt"
+printf 'Wrote talos/%s/kubernetes-ca.crt\n' "$cluster"

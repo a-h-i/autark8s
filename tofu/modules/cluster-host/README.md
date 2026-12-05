@@ -23,7 +23,7 @@ One cluster's resources on one host: the factory ISO, the libvirt way-out networ
 
 - **`tests/host.tftest.hcl`,** with a mocked libvirt provider, plans the example `ci` and `observability` clusters from `topology/`, one host at a time: the ISO's name, only that host's VMs, the way-out network's mode, DNS, address, bridge name, MTU and autostart, each VM's two NICs, and `vm_ids`.
 - The helper `tests/topology/` reads the topology for the runs.
-- It runs in `scripts/check`, as the `tofu-test` check.
+- It runs in `autark8s-check`, as the `tofu-test` check.
 
 ## Known gaps
 

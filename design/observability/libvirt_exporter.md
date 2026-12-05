@@ -18,7 +18,7 @@ What the sizes mean depends on the pool's type. A host has two:
 ### `libvirt_storage_pool_allocation_bytes`
 
 - **In a `logical` pool, it is space promised, not space used.** A VM's disk is a logical volume, and it counts in full from the moment it is created, however little the VM has written.
-  - So the number moves only when a VM or a disk is added, removed or resized, which is a change to the topology: it is the sum of the `system_disk_gib` and `data_disks` of the VMs that sit in the pool, in `topology/clusters/`. `scripts/host-capacity` checks that plan before anything is created.
+  - So the number moves only when a VM or a disk is added, removed or resized, which is a change to the topology: it is the sum of the `system_disk_gib` and `data_disks` of the VMs that sit in the pool, in `topology/clusters/`. `autark8s-host-capacity` checks that plan before anything is created.
   - How full a VM's disk really is shows only from inside the VM: the node's filesystem metrics and TopoLVM's, in the clusters' own metrics.
   - An alert on "pool almost full" would fire for good on a host that is planned full, and say nothing.
 - **In a `dir` pool, it is the used space of the whole filesystem,** not of the pool's directory, and it lags: it reads a little less than `df`. For `images`, read the root filesystem from the node exporter instead.

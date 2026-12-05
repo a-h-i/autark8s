@@ -22,13 +22,13 @@ setup() {
     rm "$fx/kubernetes/infrastructure/controllers/$k/kustomizeconfig.yaml"
     yq -i 'del(.configurations)' "$fx/kubernetes/infrastructure/controllers/$k/kustomization.yaml"
   done
-  run "$repo/scripts/check" --root "$fx" --only helm-values-refs
+  run "$repo/autark8s-tools/bin/autark8s-check" --checks "$repo/scripts/check.d" --root "$fx" --only helm-values-refs
   [ "$status" -eq 1 ]
   [[ "$output" == *"kube-system/cilium-values"* ]]
   [[ "$output" == *"kube-system/cilium-cluster-values"* ]]
 }
 
 @test "passes on the real repo" {
-  run "$repo/scripts/check" --only helm-values-refs
+  AUTARK8S_PROJECT=$repo run "$repo/autark8s-tools/bin/autark8s-check" --checks "$repo/scripts/check.d" --only helm-values-refs
   [ "$status" -eq 0 ]
 }
