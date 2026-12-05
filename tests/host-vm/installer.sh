@@ -43,7 +43,7 @@ installer_files() {
 
 install_setup() {
   local n files=()
-  for tool in curl cpio sha256sum setsid; do
+  for tool in curl cpio gzip sha256sum setsid; do
     command -v "$tool" >/dev/null || vm_die "$tool is not installed"
   done
   ssh-keygen -q -t ed25519 -N '' -C host-vm-test -f "$HOST_VM_STATE/id_ed25519"
@@ -70,7 +70,8 @@ url --url=$installer_tree
 sleep infinity
 %end
 STANDIN
-  (cd "$HOST_VM_STATE" && echo ks.cfg | cpio --quiet -o -H newc >ks.cpio && cat "$dir/initrd.img" ks.cpio >standin.img && rm -f ks.cfg ks.cpio)
+  # Compressed, because the kernel reads an uncompressed archive only at an offset that is a multiple of four.
+  (cd "$HOST_VM_STATE" && echo ks.cfg | cpio --quiet -o -H newc | gzip -1 >ks.cpio.gz && cat "$dir/initrd.img" ks.cpio.gz >standin.img && rm -f ks.cfg ks.cpio.gz)
   standin_kernel=$dir/vmlinuz
   standin_append="inst.ks=file:/ks.cfg inst.repo=$installer_tree inst.sshd inst.text ip=dhcp console=ttyS0,115200"
 }
@@ -85,9 +86,10 @@ standin_debian() {
   cp "$HOST_VM_STATE/id_ed25519.pub" "$extra/root/.ssh/authorized_keys"
   chmod 600 "$extra/root/.ssh/authorized_keys"
   echo "nameserver 10.0.2.3" >"$extra/etc/resolv.conf"
-  (cd "$extra" && find root etc/resolv.conf | cpio --quiet -o -H newc -R 0:0 >"$HOST_VM_STATE/extra.cpio")
-  cat "$dir/initrd.img" "$HOST_VM_STATE/extra.cpio" >"$HOST_VM_STATE/standin.img"
-  rm -rf "$extra" "$HOST_VM_STATE/extra.cpio"
+  # Compressed, as in standin_alma: the Debian initramfs has whatever length gzip gave it.
+  (cd "$extra" && find root etc/resolv.conf | cpio --quiet -o -H newc -R 0:0 | gzip -1 >"$HOST_VM_STATE/extra.cpio.gz")
+  cat "$dir/initrd.img" "$HOST_VM_STATE/extra.cpio.gz" >"$HOST_VM_STATE/standin.img"
+  rm -rf "$extra" "$HOST_VM_STATE/extra.cpio.gz"
   standin_kernel=$dir/vmlinuz
   standin_append="console=ttyS0,115200"
 }

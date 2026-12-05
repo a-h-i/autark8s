@@ -38,8 +38,14 @@ for file in vmlinuz initrd.img; do
     }
 done
 
+# The kernel reads an uncompressed archive only at an offset that is a multiple of four; zero bytes may precede it.
 echo ks.cfg | cpio --quiet -o -H newc >ks.cpio
-cat initrd.img ks.cpio >initrd-ks.img
+pad=$(((4 - $(wc -c <initrd.img) % 4) % 4))
+{
+  cat initrd.img
+  head -c "$pad" /dev/zero
+  cat ks.cpio
+} >initrd-ks.img
 rm -f ks.cfg ks.cpio initrd.img
 kexec -l vmlinuz --initrd=initrd-ks.img \
   --command-line="inst.ks=file:/ks.cfg inst.repo=$tree inst.sshd inst.nosave=all_ks inst.text inst.noninteractive $arguments"

@@ -6,6 +6,7 @@ What Anaconda, kickstart, kexec, UEFI boot entries and QEMU's firmware do, as fa
 
 - **The installer is a kernel and an initrd** in the tree, under `images/pxeboot/`. The tree's `.treeinfo` lists a SHA-256 for each (`images/pxeboot/vmlinuz = sha256:...`). L: `curl`, `sha256sum --check`.
 - **A kickstart can travel inside the initrd:** append a `newc` cpio archive that holds `ks.cfg` to `initrd.img`, and boot with `inst.ks=file:/ks.cfg`. No server, partition or ISO is needed, and the kickstart only ever exists in memory. L: `echo ks.cfg | cpio -o -H newc`, `cat initrd.img ks.cpio`.
+  - An uncompressed archive is read only at an offset divisible by four, so zero bytes go between the two up to the next multiple of four: [initramfs.md](initramfs.md).
 - **kexec starts the installer from a running Linux:** `kexec -l vmlinuz --initrd=<initrd> --command-line="inst.ks=file:/ks.cfg inst.repo=<tree> inst.text ip=dhcp"`, then `kexec -e`. It works from a system that runs from the very disk the install then erases. L.
 - **The jump works from Debian too.** Debian 13 run from an initramfs, with its `kexec-tools`, `curl`, `cpio` and `ssh-keygen` and `dash` as `/bin/sh`, loaded and started AlmaLinux's installer on UEFI, and the install went through. L: `tests/host-vm/install uefi-mirror`.
 - **After a kexec from a system that booted with UEFI, the installer still sees UEFI** (`/sys/firmware/efi/efivars` is there) and installs for it. L (OVMF, edk2 20261117).
