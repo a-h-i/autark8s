@@ -67,6 +67,15 @@
   ansible.builtin.include_tasks: observe.yml
   when: not ansible_check_mode
 
+- name: Have udev probe again what sits on the host file's drives
+  ansible.builtin.command:
+    argv: "{{ ['udevadm', 'trigger', '--settle'] + storage_observed | storage_reprobe(storage_declared) }}"
+  changed_when: false
+  when:
+    - not ansible_check_mode
+    - storage_plan_result.actions | length > 0
+    - storage_observed | storage_reprobe(storage_declared) | length > 0
+
 - name: Wire the volumes into the boot
   ansible.builtin.include_tasks: wiring.yml
   when: not ansible_check_mode

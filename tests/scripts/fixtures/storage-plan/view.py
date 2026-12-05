@@ -26,7 +26,7 @@ print(json.dumps({
     "lvs": o.lvs, "segments": o.segments, "luks": o.luks, "crypt": o.crypt, "domains": o.domains, "libvirt": o.libvirt,
     "arrays": sorted([dict(e, devices=sorted(e["devices"])) for e in o.arrays], key=lambda e: e["uuid"]),
     "md": {n: dict(m, members=sorted(m["members"])) for n, m in o.md.items()}, "member_sb": o.member_sb,
-    "wipefs": {k: sorted(set(c["stdout"].split())) for k, c in cmds.items() if k.startswith("wipefs:")},
+    "wipefs": {k: sorted(set(sp.wipefs_signatures(c["stdout"]) or [])) for k, c in cmds.items() if k.startswith("wipefs:")},
     "md_detail": {k: sorted(l for l in c["stdout"].splitlines() if not l.startswith("MD_RESHAPE"))
                   for k, c in cmds.items() if k.startswith("mdadm-detail:")},
 }, indent=1, sort_keys=True))

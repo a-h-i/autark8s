@@ -42,6 +42,25 @@ invariant() {
   python3 -I "$fx/invariant.py" "$BATS_TEST_TMPDIR/obs.json" "$BATS_TEST_TMPDIR/plan.json"
 }
 
+# part_uuid <device>: prints the UUID a drive's partition table gives a partition in the rendered obs.json, in lower case.
+part_uuid() {
+  python3 -I -c '
+import json, sys
+for key, c in sorted(json.load(open(sys.argv[1]))["commands"].items()):
+    if key.startswith("sfdisk:") and c["rc"] == 0:
+        for p in json.loads(c["stdout"])["partitiontable"]["partitions"]:
+            if p["node"] == sys.argv[2]:
+                sys.exit(print(p["uuid"].lower()))
+' "$BATS_TEST_TMPDIR/obs.json" "$1"
+}
+
+# signs <type>...: prints what wipefs --json prints for a device that carries those signatures.
+signs() {
+  local t list=
+  for t; do list+="${list:+,}{\"type\":\"$t\",\"uuid\":null}"; done
+  printf '{"signatures":[%s]}' "$list"
+}
+
 # errors, actions, notes: the plan's refusals, its actions as "<action> <target>", or its notes, one per line.
 errors() { yq -p json '.errors | join("\n")' <<<"$output"; }
 actions() { yq -p json '.actions[] | .action + " " + .target' <<<"$output"; }
@@ -89,10 +108,72 @@ no_errors() {
   [[ "$probes" == *"luks-dump:nvme0n1p3 cryptsetup luksDump /dev/nvme0n1p3"* ]]
   [[ "$probes" == *"crypt-status:luks-a0000000-0000-4000-8000-000000007700 cryptsetup status luks-a0000000-0000-4000-8000-000000007700"* ]]
   [[ "$probes" == *"dumpxml:talos-1 virsh dumpxml talos-1"* ]]
-  [[ "$probes" == *"wipefs:luks-a0000000-0000-4000-8000-000000007700 wipefs --noheadings --output TYPE /dev/mapper/luks-a0000000-0000-4000-8000-000000007700"* ]]
-  [[ "$probes" == *"wipefs:sda wipefs --noheadings --output TYPE /dev/sda"* ]]
+  [[ "$probes" == *"wipefs:luks-a0000000-0000-4000-8000-000000007700 wipefs --json --output TYPE,UUID /dev/mapper/luks-a0000000-0000-4000-8000-000000007700"* ]]
+  [[ "$probes" == *"wipefs:sda wipefs --json --output TYPE,UUID /dev/sda"* ]]
   [ "$(grep -c '^wipefs:' <<<"$probes")" -eq 11 ]
   [ "$(wc -l <<<"$probes")" -eq 20 ]
+}
+
+@test "a LUKS header is dumped where wipefs finds one, so the first follow-ups name none" {
+  use host-b-built host-b
+  python3 -I "$fx/render.py" "$BATS_TEST_TMPDIR/sc.json" > "$BATS_TEST_TMPDIR/obs.json"
+  yq -i -p json -o json '.commands |= with_entries(select(.key | test("^wipefs:") | not))' "$BATS_TEST_TMPDIR/obs.json"
+  run python3 -I "$planner" --probes "$BATS_TEST_TMPDIR/obs.json" "$BATS_TEST_TMPDIR/decl.json"
+  [ "$status" -eq 0 ]
+  probes=$(yq -p json '.[] | .key' <<<"$output")
+  [ "$(grep -c '^luks-dump:' <<<"$probes")" -eq 0 ]
+  [ "$(grep -c '^wipefs:' <<<"$probes")" -eq 11 ]
+}
+
+@test "what lsblk would print from udev's database about a device doesn't change the plan" {
+  for host in host-a host-b host-c; do
+    use $host-built $host
+    plan
+    no_errors
+    want=$(actions)
+    python3 -I -c '
+import json, sys
+obs = json.load(open(sys.argv[1]))
+tree = json.loads(obs["commands"]["lsblk"]["stdout"])
+def stale(node):
+    node.update(fstype="ext4", uuid="00000000-0000-4000-8000-000000000000", partuuid="00000000-0000-4000-8000-000000000001",
+                partlabel="stale", partn=9)
+    for child in node.get("children") or []:
+        stale(child)
+for node in tree["blockdevices"]:
+    stale(node)
+obs["commands"]["lsblk"]["stdout"] = json.dumps(tree)
+json.dump(obs, open(sys.argv[1], "w"))
+' "$BATS_TEST_TMPDIR/obs.json"
+    run python3 -I "$planner" "$BATS_TEST_TMPDIR/obs.json" "$BATS_TEST_TMPDIR/decl.json"
+    no_errors
+    [ "$(actions)" = "$want" ]
+    [ "$want" = "" ]
+  done
+}
+
+@test "udev probes again the drives, partitions, arrays and LUKS mappings on the host file's drives, never a logical volume or another drive" {
+  use host-b-built host-b
+  sc '.unlisted["usb-STICK_1"] = {"dev": "/dev/sdz", "size": 16000000000, "content": {"fs": "vfat"}}'
+  filter reprobe
+  [ "$status" -eq 0 ]
+  yq -p json '.[]' <<<"$output" > "$BATS_TEST_TMPDIR/devices"
+  [ "$(wc -l < "$BATS_TEST_TMPDIR/devices")" -eq 11 ]
+  grep -qx /dev/md127 "$BATS_TEST_TMPDIR/devices"
+  grep -qx /dev/mapper/luks-a0000000-0000-4000-8000-000000007700 "$BATS_TEST_TMPDIR/devices"
+  ! grep -qx /dev/sdz "$BATS_TEST_TMPDIR/devices"
+  kinds=$(python3 -I -c '
+import json, sys
+kind = {}
+def walk(node):
+    kind[node["name"]] = node["type"]
+    for child in node.get("children") or []:
+        walk(child)
+for node in json.loads(json.load(open(sys.argv[1]))["commands"]["lsblk"]["stdout"])["blockdevices"]:
+    walk(node)
+print(" ".join(sorted({kind[line.strip()] for line in open(sys.argv[2])})), "of", " ".join(sorted(set(kind.values()))))
+' "$BATS_TEST_TMPDIR/obs.json" "$BATS_TEST_TMPDIR/devices")
+  [ "$kinds" = "crypt disk part raid1 of crypt disk lvm part raid1" ]
 }
 
 @test "the role observes with exactly the keys the planner knows" {
@@ -230,11 +311,34 @@ JSON
   refused "the drive $s6648 isn't on the host"
 }
 
-@test "the planner refuses a partition whose size in the kernel differs from the disk's table" {
+@test "the planner refuses a partition whose size or start in the kernel differs from the disk's table" {
   use host-a-built host-a
   sc '.drives[strenv(s6646)].partitions[3].kernel_size = 1073741824'
   plan
   refused "/dev/nvme1n1p4 is 1.00 GiB in the kernel and 912.00 GiB in the partition table"
+
+  use host-a-built host-a
+  sc '.drives[strenv(s6646)].partitions[3].kernel_start = 4096'
+  plan
+  refused "/dev/nvme1n1p4 starts at byte 2097152 in the kernel and at byte"
+
+  use host-a-built host-a
+  python3 -I -c '
+import json, os, sys
+scenario = json.load(open(sys.argv[1]))
+drive = scenario["drives"][os.environ["s6646"]]
+drive["sector"] = 4096
+for part in drive["partitions"]:
+    part["start"], part["size"] = part["start"] // 8, part["size"] // 8
+json.dump(scenario, open(sys.argv[1], "w"))
+' "$BATS_TEST_TMPDIR/sc.json"
+  plan
+  no_errors
+  [ "$(actions)" = "" ]
+  start=$(yq -p json '.drives[strenv(s6646)].partitions[3].start' "$BATS_TEST_TMPDIR/sc.json")
+  sc '.drives[strenv(s6646)].partitions[3].kernel_start = '$((start + 1))
+  plan
+  refused "/dev/nvme1n1p4 starts at byte $(((start + 1) * 4096)) in the kernel and at byte $((start * 4096)) in the partition table"
 
   use host-a-built host-a
   sc '.drives[strenv(s6646)].partitions[3].disk_missing = true'
@@ -856,7 +960,7 @@ vms /dev/nvme1n1p4" ]
   decl '.storage.volume_groups[].encrypted = false'
   filter wiring
   [ "$(yq -p json '.errors | length' <<<"$output")" = 0 ]
-  partuuid=$(yq -p json '.commands.lsblk.stdout' "$BATS_TEST_TMPDIR/obs.json" | yq -p json '.. | select(tag == "!!map") | select(.name == "/dev/nvme1n1p4") | .partuuid')
+  partuuid=$(part_uuid /dev/nvme1n1p4)
   [ "$(yq -p json '.units | join("\n")' <<<"$output")" = "dev-disk-by\\x2did-nvme\\x2dEXAMPLE_NVME_1TB_S0000002.device
 dev-disk-by\\x2dpartuuid-${partuuid//-/\\x2d}.device" ]
   [ "$(yq -p json '.crypttab | length' <<<"$output")" = 0 ]
@@ -916,11 +1020,11 @@ dev-disk-by\\x2dpartuuid-${partuuid//-/\\x2d}.device" ]
   [ "$(actions)" = "" ]
 }
 
-@test "the planner refuses an array when its member superblocks, lsblk and mdadm --detail disagree" {
+@test "the planner refuses an array when its member superblocks, wipefs and mdadm --detail disagree" {
   use host-b-built host-b
   sc '.override["md-member:" + strenv(s7a)] = {"rc": 1, "stdout": ""}'
   plan
-  refused "lsblk sees an md signature on /dev/sda, and mdadm --examine of $s7a shows no superblock"
+  refused "wipefs finds an md signature on /dev/sda, and mdadm --examine of $s7a shows no superblock"
 
   use host-b-built host-b
   sc '.override["mdadm-detail:md127"] = {"rc": 0, "stdout": "MD_LEVEL=raid1\nMD_UUID=00000000:00000000:00000000:00000000\nMD_NAME=x:hdd\nMD_DEVICE_dev_sda_DEV=/dev/sda\nMD_DEVICE_dev_sdb_DEV=/dev/sdb\n"}'
@@ -960,10 +1064,9 @@ dev-disk-by\\x2dpartuuid-${partuuid//-/\\x2d}.device" ]
 
 # crafted_plans: prints one action per line, each touching the protected set of the rendered scenario in obs.json.
 crafted_plans() {
-  local d=$BATS_TEST_TMPDIR lsblk boot root vg
-  lsblk=$(yq -p json -oy '.commands.lsblk.stdout' "$d/obs.json")
-  boot=$(yq -p json -oy '.. | select(tag == "!!map") | select(.name == "/dev/nvme1n1p2") | .partuuid' <<<"$lsblk")
-  root=$(yq -p json -oy '.. | select(tag == "!!map") | select(.name == "/dev/nvme1n1p3") | .partuuid' <<<"$lsblk")
+  local d=$BATS_TEST_TMPDIR boot root vg
+  boot=$(part_uuid /dev/nvme1n1p2)
+  root=$(part_uuid /dev/nvme1n1p3)
   vg=$(yq -p json -oy '.commands.vgs.stdout' "$d/obs.json" | yq -p json -oy '.report[0].vg[] | select(.vg_name == "system") | .vg_uuid')
   cat <<JSON
 {"action": "create_partition", "target": "vms", "drive": "$s6646", "drive_dev": "/dev/nvme1n1", "number": 5, "new_table": true, "devs": []}
@@ -999,18 +1102,18 @@ JSON
   [ "$n" -eq 12 ]
 }
 
-@test "LVM's report decides what a physical volume is, and lsblk disagreeing with it is refused" {
+@test "LVM's report decides what a physical volume is, and wipefs disagreeing with it is refused" {
   m=/dev/mapper/luks-d0000000-0000-4000-8000-000000006648
   use host-a-built host-a
-  sc '.lsblk_blank = ["'$m'"]'
+  sc '.wipefs_blank = ["'$m'"]'
   plan
-  refused "LVM reports $m as a physical volume of data, and lsblk shows no LVM signature on it"
+  refused "LVM reports $m as a physical volume of data, and wipefs finds no LVM signature on it"
 
   use host-a-built host-a
   sc '.lvm_hidden = ["'$m'"]'
   decl 'del(.storage.volume_groups.data)'
   plan
-  refused "lsblk sees an LVM signature on $m that LVM doesn't report"
+  refused "wipefs finds an LVM signature on $m that LVM doesn't report"
 }
 
 @test "LVM reports that disagree with each other are refused, not read as fewer volume groups" {
@@ -1023,7 +1126,7 @@ JSON
   refused "lvs shows vm1-disk in the volume group data"
 
   use host-a-built host-a
-  sc '.lvm_hidden = ["'$m'"] | .lsblk_blank = ["'$m'"]'
+  sc '.lvm_hidden = ["'$m'"] | .wipefs_blank = ["'$m'"]'
   decl 'del(.storage.volume_groups.data)'
   plan
   refused "vgs counts 1 physical volumes in data, and pvs shows 0"
@@ -1069,19 +1172,19 @@ JSON
   refused "/dev/mapper/luks-d0000000-0000-4000-8000-000000006648 is mounted at /srv and would be overwritten"
 }
 
-@test "a signature or partition table that lsblk or sfdisk misses, and wipefs finds, is refused, not read as a blank device" {
+@test "a wipefs reading that fails, isn't its format, names a second signature or a table sfdisk misses is refused, not read as a blank device" {
   use host-a-built host-a
-  sc '.drives[strenv(s6648)].content.luks.open = false | .lsblk_blank = ["/dev/nvme0n1"]'
+  sc '.override["wipefs:nvme0n1"] = {"rc": 0, "stdout": "crypto_LUKS\n"}'
   plan
-  refused "wipefs finds crypto_LUKS on /dev/nvme0n1, and lsblk shows nothing"
+  refused "wipefs:nvme0n1 isn't wipefs --json output"
 
   use host-a-built host-a
-  sc '.override["wipefs:nvme0n1"] = {"rc": 0, "stdout": "crypto_LUKS\nxfs\n"}'
+  W=$(signs crypto_LUKS xfs) sc '.override["wipefs:nvme0n1"] = {"rc": 0, "stdout": strenv(W)}'
   plan
-  refused "wipefs finds crypto_LUKS, xfs on /dev/nvme0n1, and lsblk shows crypto_LUKS"
+  refused "/dev/nvme0n1 carries several signatures (crypto_LUKS, xfs), one of a kind the role keeps"
 
   use host-a-blank host-a
-  sc '.override["wipefs:nvme0n1"] = {"rc": 0, "stdout": "gpt\nPMBR\n"}'
+  W=$(signs gpt PMBR) sc '.override["wipefs:nvme0n1"] = {"rc": 0, "stdout": strenv(W)}'
   plan
   refused "wipefs finds a partition table (gpt, PMBR) on /dev/nvme0n1, and sfdisk reads none"
 
@@ -1089,6 +1192,38 @@ JSON
   sc '.override["wipefs:nvme0n1"] = {"rc": 1, "stdout": ""}'
   plan
   refused "wipefs:nvme0n1 failed with exit code 1"
+
+  use host-a-built host-a
+  sc '.override["wipefs:nvme1n1p4"] = {"rc": 0, "stdout": ""}'
+  plan
+  refused "wipefs:nvme1n1p4 isn't wipefs --json output"
+}
+
+@test "a device wipefs reads as holding something else than the kernel has open on it is refused, never formatted" {
+  use host-a-built host-a
+  W=$(signs) sc '.override["wipefs:nvme1n1p4"] = {"rc": 0, "stdout": strenv(W)}'
+  plan
+  refused "the kernel has a LUKS mapping on /dev/nvme1n1p4, and wipefs finds nothing on it"
+
+  use host-a-built host-a
+  W=$(signs ext4) sc '.override["wipefs:nvme0n1"] = {"rc": 0, "stdout": strenv(W)}'
+  plan
+  refused "the kernel has a LUKS mapping on /dev/nvme0n1, and wipefs finds ext4 on it"
+
+  use host-b-built host-b
+  W=$(signs) sc '.override["wipefs:sda"] = {"rc": 0, "stdout": strenv(W)}'
+  plan
+  refused "the kernel has an array on /dev/sda, and wipefs finds nothing on it"
+}
+
+@test "a LUKS header inside a logical volume, as a guest that encrypts its disk writes, is never erased" {
+  use host-a-built host-a
+  sc '.drives[strenv(s6648)].content.luks.content.pv.lvs = [{"name": "guest", "extents": 100}]'
+  W='{"signatures":[{"type":"crypto_LUKS","uuid":"0e0e0e0e-0000-4000-8000-00000000000e"}]}' sc '.override["wipefs:data-guest"] = {"rc": 0, "stdout": strenv(W)} |
+      .override["luks-dump:data-guest"] = {"rc": 0, "stdout": "LUKS header information\nVersion: 2\nUUID: 0e0e0e0e-0000-4000-8000-00000000000e\nLabel: (no label)\n"}'
+  plan
+  no_errors
+  [ "$(actions)" = "" ]
 }
 
 @test "a LUKS label that isn't a plain name never names the keyfile to delete" {
@@ -1348,7 +1483,7 @@ create_vg slow" ]
 
 @test "a drive with leftover mixed signatures that holds nothing kept or in use is wiped; one mixing in a kept layer type is refused" {
   use host-a-built host-a
-  sc '.drives["ata-X_1"] = {"dev": "/dev/sda", "size": 2000398934016} | .override["wipefs:sda"] = {"rc": 0, "stdout": "zfs_member\next4\n"}'
+  W=$(signs zfs_member ext4) sc '.drives["ata-X_1"] = {"dev": "/dev/sda", "size": 2000398934016} | .override["wipefs:sda"] = {"rc": 0, "stdout": strenv(W)}'
   decl '.hardware_drives += ["ata-X_1"]'
   plan
   no_errors
@@ -1356,13 +1491,13 @@ create_vg slow" ]
   [ "$(yq -p json '.actions[0].holds | join(",")' <<<"$output")" = "mixed signatures (ext4, zfs_member)" ]
 
   use host-a-blank host-a
-  sc '.override["wipefs:nvme0n1"] = {"rc": 0, "stdout": "zfs_member\next4\n"}'
+  W=$(signs zfs_member ext4) sc '.override["wipefs:nvme0n1"] = {"rc": 0, "stdout": strenv(W)}'
   plan
   no_errors
   [ "$(actions | head -1)" = "wipe_drive $s6648" ]
 
   use host-a-built host-a
-  sc '.drives["ata-X_1"] = {"dev": "/dev/sda", "size": 2000398934016} | .override["wipefs:sda"] = {"rc": 0, "stdout": "crypto_LUKS\next4\n"}'
+  W=$(signs crypto_LUKS ext4) sc '.drives["ata-X_1"] = {"dev": "/dev/sda", "size": 2000398934016} | .override["wipefs:sda"] = {"rc": 0, "stdout": strenv(W)}'
   decl '.hardware_drives += ["ata-X_1"]'
   plan
   refused "/dev/sda carries several signatures (crypto_LUKS, ext4), one of a kind the role keeps"
@@ -1389,12 +1524,6 @@ view() {
   view "$BATS_TEST_TMPDIR/obs.json" > "$BATS_TEST_TMPDIR/rendered-view.json"
   [ "$(yq -p json -oy '.devs | length' "$BATS_TEST_TMPDIR/capture-view.json")" -eq 15 ]
   diff "$BATS_TEST_TMPDIR/capture-view.json" "$BATS_TEST_TMPDIR/rendered-view.json"
-}
-
-# part_uuid <device>: prints the PARTUUID lsblk shows for a partition in the rendered obs.json.
-part_uuid() {
-  yq -p json -oy '.commands.lsblk.stdout' "$BATS_TEST_TMPDIR/obs.json" |
-    yq -p json -oy '.. | select(tag == "!!map") | select(.name == "'"$1"'") | .partuuid' | head -1
 }
 
 # crafted_mirror_plans: prints one action per line, each touching the protected set of the rendered host-c in obs.json.
@@ -1447,21 +1576,21 @@ JSON
 
   use host-c-installed host-c
   decl 'del(.storage.volume_groups.vms)'
-  sc '.override["wipefs:sda2"] = {"rc": 0, "stdout": "linux_raid_member\nvfat\n"}'
+  W=$(signs linux_raid_member vfat) sc '.override["wipefs:sda2"] = {"rc": 0, "stdout": strenv(W)}'
   plan
-  refused "wipefs finds linux_raid_member, vfat on /dev/sda2, and lsblk shows linux_raid_member"
+  refused "/dev/sda2 carries several signatures (linux_raid_member, vfat), one of a kind the role keeps"
 
   use host-c-installed host-c
   decl 'del(.storage.volume_groups.vms)'
-  sc '.override["wipefs:sda1"] = {"rc": 0, "stdout": "linux_raid_member\next4\n"}'
+  W=$(signs linux_raid_member ext4) sc '.override["wipefs:sda1"] = {"rc": 0, "stdout": strenv(W)}'
   plan
-  refused "wipefs finds ext4, linux_raid_member on /dev/sda1, and lsblk shows linux_raid_member"
+  refused "/dev/sda1 carries several signatures (ext4, linux_raid_member), one of a kind the role keeps"
 
   use host-c-installed host-c
   decl 'del(.storage.volume_groups.vms)'
   sc '.arrays["0"].content.mount = null'
   plan
-  refused "wipefs finds linux_raid_member, vfat on /dev/sda1, and lsblk shows linux_raid_member"
+  refused "/dev/sda1 carries several signatures (linux_raid_member, vfat), one of a kind the role keeps"
 }
 
 @test "a mirrored host with nothing declared beside its system plans nothing, whatever the kernel calls its drives" {

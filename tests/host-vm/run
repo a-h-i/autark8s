@@ -21,7 +21,8 @@
 #             With --no-change, a changed task fails the run. A <git-ref>
 #             whose install can't run in a VM gets the working tree's image.
 # Both then check the host with tests/host-vm/verify, reboot it, open its root
-# again, and check it once more. A tree is a copy of the repo in
+# again, and check it once more; fresh also checks that udev's database says what
+# the disks hold (tests/host-vm/check-probed). A tree is a copy of the repo in
 # which a fixture replaces the hosts, clusters and vSwitches of the topology, the
 # admins' keys and the SOPS files (tests/host-vm/tree.sh); the playbook runs through that tree's own
 # scripts/ansible. A tree uses its own commit's fixture when it has one, and the
@@ -113,11 +114,13 @@ report_changes() {
   } >> "$GITHUB_STEP_SUMMARY"
 }
 
-# verify_host: tests/host-vm/verify, on the VM.
+# verify_host: tests/host-vm/verify on the VM, and tests/host-vm/check-probed where this tree's playbook built the storage.
 verify_host() {
   say "checking $1"
   vm_ssh "bash -s -- $(printf '%q' "$(< "$HOST_VM_STATE/id_ed25519.pub")")" < "$here/verify" >&2 \
     || vm_die "the host is not as tests/host-vm/fixture describes it"
+  [[ $scenario != fresh ]] || vm_ssh 'bash -s' < "$here/check-probed" >&2 \
+    || vm_die "udev's database does not say what the disks hold"
 }
 
 # base_image: the image of a host that $base installed, from that commit's own image script.

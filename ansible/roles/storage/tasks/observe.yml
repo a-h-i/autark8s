@@ -1,5 +1,5 @@
 ---
-# Runs the observation commands, then the follow-ups the storage_probes filter names, into storage_observed.
+# Runs the observation commands, then twice the follow-ups the storage_probes filter names, into storage_observed.
 - name: Wait for udev to finish probing devices
   ansible.builtin.command: udevadm settle
   changed_when: false
@@ -24,6 +24,21 @@
   ansible.builtin.command:
     argv: "{{ storage_observe_argv + item.argv }}"
   loop: "{{ storage_observed | storage_probes(storage_declared) }}"
+  loop_control:
+    label: "{{ item.key }}"
+  register: storage_followups
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Collect the follow-ups
+  ansible.builtin.set_fact:
+    storage_observed: "{{ storage_followups.results | storage_collect(storage_observed) }}"
+
+- name: Run the follow-up commands that the first ones call for
+  ansible.builtin.command:
+    argv: "{{ storage_observe_argv + item.argv }}"
+  loop: "{{ storage_observed | storage_probes(storage_declared) | rejectattr('key', 'in', storage_observed.commands) }}"
   loop_control:
     label: "{{ item.key }}"
   register: storage_followups

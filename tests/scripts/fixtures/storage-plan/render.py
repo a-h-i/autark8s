@@ -57,8 +57,8 @@ class Render:
     def node(self, name, typ, size, parent=None, **kw):
         if name not in self.blk:
             sector = self.blk[parent]["log-sec"] if parent else kw.pop("sector", 512)
-            self.blk[name] = dict(name=name, type=typ, size=size, pkname=parent, fstype=None, partlabel=None,
-                                  partn=None, partuuid=None, uuid=None, mountpoints=[None])
+            self.blk[name] = dict(name=name, type=typ, size=size, pkname=parent, start=None, fstype=None, uuid=None,
+                                  mountpoints=[None])
             self.blk[name]["log-sec"] = sector
             self.blk[name].update(kw)
             self.order.append(name)
@@ -170,8 +170,8 @@ class Render:
                     pu = p.get("uuid", uid(did, p["n"], "part"))
                     p["uuid"] = pu
                     psize = p["size"] * sector
-                    self.node(pdev, "part", p.get("kernel_size", psize), dev, partn=p["n"], partuuid=pu,
-                              partlabel=p.get("name") or None)
+                    self.node(pdev, "part", p.get("kernel_size", psize), dev,
+                              start=p.get("kernel_start", p["start"]) * sector // 512)
                     if p.get("kernel_missing"):
                         self.kids[dev].remove(pdev)
                         self.order.remove(pdev)
@@ -220,7 +220,7 @@ class Render:
                 if self.blk[m]["type"] == "part":
                     self.blk[m]["uuid"] = md_dashed(mu)
                 if meta == "1.0" and "fs" in (a.get("content") or {}):
-                    self.member_fs[m] = a["content"]["fs"]
+                    self.member_fs[m] = (a["content"]["fs"], a["content"].get("uuid", uid("md:" + key, "fs")))
             lines.append("ARRAY /dev/md/%s  level=raid1 metadata=%s num-devices=%d UUID=%s%s\n   devices=%s"
                          % (name.split(":")[-1], meta, a.get("raid_devices", len(listed)), mu,
                             " name=" + name if a.get("examine_name", True) else "", ",".join(listed)))
@@ -254,15 +254,17 @@ class Render:
         for name, b in self.blk.items():
             if b["type"] not in ("disk", "part", "crypt") and not b["type"].startswith("raid"):
                 continue
-            types = {"gpt": ["gpt", "PMBR"], "dos": ["dos"]}.get(self.tables.get(name), []) if b["type"] == "disk" else []
-            if b["fstype"]:
-                types.append(b["fstype"])
+            table = {"gpt": ["gpt", "gpt", "PMBR"], "dos": ["dos"]}.get(self.tables.get(name), []) if b["type"] == "disk" else []
+            signs = [dict(type=t, uuid=None) for t in table]
+            if b["fstype"] and name not in self.sc.get("wipefs_blank", []):
+                signs.append(dict(type=b["fstype"], uuid=b["uuid"]))
             if name in self.member_fs:
-                types.append(self.member_fs[name])
-            self.out["wipefs:" + os.path.basename(name)] = dict(rc=0, stdout="".join(t + "\n" for t in types))
+                signs.append(dict(type=self.member_fs[name][0], uuid=self.member_fs[name][1]))
+            self.out["wipefs:" + os.path.basename(name)] = dict(rc=0, stdout=json.dumps({"signatures": signs}, indent=3))
 
     def tree(self, name):
-        n = dict(self.blk[name])
+        """Returns a device as lsblk prints it: the kernel's columns only."""
+        n = {k: v for k, v in self.blk[name].items() if k not in ("fstype", "uuid")}
         ks = self.kids.get(name, [])
         if ks:
             n["children"] = [self.tree(k) for k in ks]
@@ -275,8 +277,6 @@ class Render:
         self.drives()
         self.arrays()
         self.probes()
-        for n in self.sc.get("lsblk_blank", []):
-            self.blk[n]["fstype"] = None
         for n in self.sc.get("lsblk_unmounted", []):
             self.blk[n]["mountpoints"] = [None]
         roots = [n for n in self.order if self.blk[n]["type"] == "disk"]

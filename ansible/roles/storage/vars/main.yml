@@ -3,7 +3,7 @@
 storage_observe_argv: [/bin/sh, -c, 'command -v "$0" >/dev/null 2>&1 || exit 127; exec "$0" "$@"']
 # The commands the role observes a host with, by observation key; the planner parses their output.
 storage_commands:
-  lsblk: [lsblk, --json, --bytes, --paths, -o, "NAME,TYPE,SIZE,PKNAME,FSTYPE,PARTLABEL,PARTN,PARTUUID,UUID,LOG-SEC,MOUNTPOINTS"]
+  lsblk: [lsblk, --json, --bytes, --paths, -o, "NAME,TYPE,SIZE,PKNAME,START,LOG-SEC,MOUNTPOINTS"]
   findmnt: [findmnt, --json, -o, "TARGET,SOURCE,FSTYPE"]
   fstab: [findmnt, --fstab, --json, -o, "TARGET,SOURCE"]
   crypttab: [cat, /etc/crypttab]

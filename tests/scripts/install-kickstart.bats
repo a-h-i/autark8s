@@ -5,6 +5,11 @@
 
 # Tests for the scripts the install's kickstart runs, with stub tools: the drives' erase and partitioning, and the UEFI boot entries.
 
+# sed_i <script> <file>: edits the file in place, as GNU `sed -i` does; BSD sed's -i takes a suffix.
+sed_i() {
+  sed "$1" "$2" > "$2.sed-tmp" && mv "$2.sed-tmp" "$2"
+}
+
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   files=$repo/ansible/roles/install/files
@@ -52,10 +57,10 @@ STUB
 #!/usr/bin/env bash
 if [[ $* == "-q -b "*" -B" ]]; then
   echo "delete $3" >> "$CALLS"
-  sed -i "/^Boot$3[* ]/d" "$STATE/boot"
+  sed "/^Boot$3[* ]/d" "$STATE/boot" > "$STATE/boot.new" && mv "$STATE/boot.new" "$STATE/boot"
 elif [[ $* == "-q -o "* ]]; then
   echo "order $3" >> "$CALLS"
-  sed -i "s/^BootOrder: .*/BootOrder: $3/" "$STATE/boot"
+  sed "s/^BootOrder: .*/BootOrder: $3/" "$STATE/boot" > "$STATE/boot.new" && mv "$STATE/boot.new" "$STATE/boot"
 else
   cat "$STATE/boot"
 fi
@@ -192,7 +197,7 @@ raid pv.system --device=root --useexisting $luks" ]
 }
 
 @test "pre: a drive that is gone, in any place, stops the install before any drive is changed" {
-  sed -i '/^ata-B /d' "$STATE/drives"
+  sed_i '/^ata-B /d' "$STATE/drives"
   pre
   [ "$status" -ne 0 ]
   [[ "$output" == *"install: the drive ata-B isn't on the server"* ]]
@@ -209,12 +214,12 @@ raid pv.system --device=root --useexisting $luks" ]
 }
 
 @test "pre: a name that is a partition now, or two names for one device, stops the install before any drive is changed" {
-  sed -i 's|^nvme-A .*|nvme-A /dev/nvme0n1p2 part|' "$STATE/drives"
+  sed_i 's|^nvme-A .*|nvme-A /dev/nvme0n1p2 part|' "$STATE/drives"
   pre
   [ "$status" -ne 0 ]
   [[ "$output" == *"install: the drive nvme-A is /dev/nvme0n1p2, not a whole disk"* ]]
   changed_nothing
-  sed -i 's|^nvme-A .*|nvme-A /dev/nvme1n1 disk|' "$STATE/drives"
+  sed_i 's|^nvme-A .*|nvme-A /dev/nvme1n1 disk|' "$STATE/drives"
   pre
   [ "$status" -ne 0 ]
   [[ "$output" == *"install: the drives nvme-SYS and nvme-A are both /dev/nvme1n1"* ]]
@@ -363,7 +368,7 @@ order() { sed -n 's/^BootOrder: //p' "$STATE/boot"; }
 
 @test "boot entries: no entry on a system drive is an error, and nothing is changed" {
   entries '' "Boot0004* $net"
-  sed -i '/^BootOrder/d' "$STATE/boot"
+  sed_i '/^BootOrder/d' "$STATE/boot"
   run env PATH="$stubs:$PATH" bash -c 'set -euo pipefail; earlier_order=0004; system_drives=(nvme-SYS); partitions=$STATE/partitions; source "$0"' "$files/kickstart-boot-entries.sh"
   [ "$status" -ne 0 ]
   [[ "$output" == *"install: the installer wrote no boot entry"* ]]

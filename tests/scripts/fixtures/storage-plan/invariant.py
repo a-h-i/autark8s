@@ -37,6 +37,21 @@ def main(obs_path, plan_path):
 
     for n in json.loads(cmds["lsblk"]["stdout"])["blockdevices"]:
         walk(n, None)
+    # A partition's number is its kernel name's, and its UUID the one its drive's table gives that number.
+    for k, c in cmds.items():
+        disk = (cmds.get("resolve:" + k.split(":", 1)[1], {}).get("stdout") or "").strip() if k.startswith("sfdisk:") else ""
+        if not disk or c.get("rc", 0) != 0:
+            continue
+        by_n = {int(re.search(r"(\d+)$", p["node"]).group(1)): p["uuid"]
+                for p in json.loads(c["stdout"])["partitiontable"].get("partitions", [])}
+        for n in [n for n in nodes if nodes[n]["type"] == "part" and disk in parents[n]]:
+            nodes[n]["partn"] = int(re.search(r"(\d+)$", n).group(1))
+            nodes[n]["partuuid"] = (by_n.get(nodes[n]["partn"]) or "").lower()
+    # A device's UUIDs are those of the signatures wipefs reads on it.
+    for n in nodes:
+        c = cmds.get("wipefs:" + n.rsplit("/", 1)[-1], {})
+        if c.get("rc", 0) == 0 and (c.get("stdout") or "").strip():
+            nodes[n]["uuids"] = {(x.get("uuid") or "").lower() for x in json.loads(c["stdout"])["signatures"]} - {""}
 
     def up(name):
         seen, todo = {name}, [name]
@@ -59,8 +74,11 @@ def main(obs_path, plan_path):
         if m.group(1) == "id":
             c = cmds.get("resolve:" + m.group(2), {})
             return (c.get("stdout") or "").strip() or s
-        key = "partuuid" if m.group(1) == "partuuid" else "uuid"
-        found = [n for n in nodes if (nodes[n].get(key) or "").lower() == m.group(2).lower()]
+        want = m.group(2).lower()
+        if m.group(1) == "partuuid":
+            found = [n for n in nodes if nodes[n].get("partuuid") == want]
+        else:
+            found = [n for n in nodes if want in nodes[n].get("uuids", ())]
         return found[0] if len(found) == 1 else s
 
     mounts = {f["target"]: re.sub(r"\[.*\]$", "", f["source"])

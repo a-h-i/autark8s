@@ -16,6 +16,23 @@ What mdadm, cryptsetup, dracut and systemd do on a host's drives and boot, for t
 - **community.crypto's `luks_device` tests the new key before adding it,** and adds it only when it's missing. So the existing key is needed only when the new one is absent. Idempotent since community.crypto 1.4.0. V (code): https://github.com/ansible-collections/community.crypto/blob/3.5.1/plugins/modules/luks_device.py (`luks_add_key`)
 - **`luks_device` with `state: present` formats a device that isn't LUKS.** It doesn't check what else the device holds. V: same page.
 
+## What a device holds: udev's database and the disk
+
+Checked 2026-12-05 on a workstation (util-linux 2.42.4, systemd 262) and in a VM (AlmaLinux 10.3: systemd 257, mdadm 4.4).
+
+- **`lsblk` answers from two places:** the kernel through sysfs, and udev's database. It reads labels, UUIDs and file-system types from the device itself only when the database is unavailable. V: https://man7.org/linux/man-pages/man8/lsblk.8.html
+  - **From udev's database:** `FSTYPE`, `UUID`, `PARTUUID`, `PARTLABEL` and `PARTN`. L: `strings` on `lsblk` names the properties `ID_FS_TYPE`, `ID_PART_ENTRY_UUID`, `ID_PART_ENTRY_NAME` and `PARTN`.
+  - **From the kernel:** a device's name, type, size, parent and mounts, and `START`, a partition's first sector in 512-byte sectors whatever the drive's sector size. L: `lsblk --json --bytes -o NAME,START` against `/sys/class/block/<partition>/start`.
+- **udev's database is what udev read the last time it probed the device.** udev watches a device node, and probes again when the node is closed after being opened for writing. V: https://www.freedesktop.org/software/systemd/man/latest/udev.html (`OPTIONS`, `watch`)
+- **`udevadm settle` waits for udev's event queue to empty.** It doesn't make udev probe anything. `udevadm trigger --settle <device>` asks for a change event on the device and waits until udev has handled it. V: https://www.freedesktop.org/software/systemd/man/latest/udevadm.html
+- **`wipefs` without `--all` reads the device and lists every signature on it.** With `--json --output TYPE,UUID`:
+  - a blank device prints an empty `signatures` list and exits 0, and a GPT drive prints `gpt` twice and `PMBR`, each with a null UUID. L: on image files, with util-linux 2.42.4 and with AlmaLinux 10.3's 2.40.2 for the blank one.
+  - a LUKS2 volume prints `crypto_LUKS` twice, and a member of a metadata-1.0 array that holds a FAT filesystem prints `linux_raid_member` once and `vfat` three times, with the filesystem's UUID. V: observed on a host, 2026-11-17 (`tests/scripts/fixtures/storage-plan/host-c-installed.capture.json`).
+- **The database was once seen behind the disk after `udevadm settle` had returned.** The storage role had made a partition on each drive of a mirrored BIOS host and an array over the two. `wipefs` read `linux_raid_member` on one new member, and `lsblk` showed no file-system type on it. V: observed on a workstation, 2026-12-05, in a VM under QEMU 10.2.1 in an Ubuntu 26.04 container.
+  - **It was not seen again, and its cause is not established.** The same playbook ran 18 more times on a freshly installed host of that kind, 8 under Fedora's QEMU and 10 under Ubuntu 26.04's, and a loop made 120 array members on idle drives: the database was right every time. L.
+  - **A likely cause:** udev stops watching a device node while it handles an event for that node. Making a partition ends with two writes to it, a wipe and a scrub. A write by `mdadm --create` that closes while udev still handles one of those raises no event, the queue empties, and the database keeps the earlier, blank reading. I, from how udev's watch is said to work; not verified in its source.
+- **The storage role doesn't decide from udev's database.** Its planner takes what a device holds and its UUID from `wipefs`, a partition's UUID from `sfdisk --json`, and asks `lsblk` for the kernel's columns only. Once a run has applied all its changes, the role has udev probe again every drive, partition, array and LUKS mapping on the host file's drives, and no logical volume, so the database matches the disks for whoever reads it next. V (code): `ansible/roles/storage/filter_plugins/storage_plan.py` (`_contents`, `storage_reprobe`), `ansible/roles/storage/tasks/main.yml`.
+
 ## Boot
 
 - **Hetzner's installimage builds a generic initramfs:** its `/etc/dracut.conf.d/99-hetzner.conf` sets `hostonly="no"`, so every dracut module goes in, `mdraid` included. dracut's default is host-only, which installs only what this host needs to boot. V (as built); https://man7.org/linux/man-pages/man5/dracut.conf.5.html (`hostonly`)

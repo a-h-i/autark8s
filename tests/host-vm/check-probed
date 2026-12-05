@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage, on the VM: check-probed
+#
+# Checks that udev's database says what the disks hold: for every drive,
+# partition, array and LUKS mapping, the file-system type lsblk shows is the one
+# signature wipefs reads on the device, or none where wipefs reads none. A
+# device with several signatures, as a member of the /boot/efi array has, is
+# left out, and so is compressed memory (zram). Prints one line for each device that differs, and exits 1 if any
+# did. tests/host-vm/run and tests/host-vm/install send it to the VM.
+set -uo pipefail
+bad=0
+while read -r dev; do
+  shown=$(lsblk -dno FSTYPE "$dev")
+  held=$(wipefs --noheadings --output TYPE "$dev" | grep -vxE 'gpt|dos|PMBR' | sort -u | xargs)
+  [[ $held == *" "* || $shown == "$held" ]] && continue
+  echo "not as expected: lsblk shows ${shown:-nothing} on $dev, and wipefs reads ${held:-nothing}"
+  bad=1
+done < <(lsblk -lnpo NAME,TYPE | awk '$2 ~ /^(disk|part|crypt|raid)/ && $1 !~ /zram/ { print $1 }' | sort -u)
+exit "$bad"

@@ -13,7 +13,7 @@ The storage role's planner (`ansible/roles/storage/filter_plugins/storage_plan.p
 - `host-a-blank.json`, `host-a-built.json`, `host-b-blank.json`, `host-b-built.json`: two hosts, freshly installed and with their storage built.
 - `host-c-installed.json`, `host-c-built.json`: a host with its system on a mirror of two HDDs, as Hetzner's installimage left it and with the `vms` mirror beside it.
 - `host-a.declared.json`, `host-b.declared.json`, `host-c.declared.json`: their `storage` blocks, as the role passes them.
-- `host-c-installed.capture.json`: an observation of `host-c` after its install in the tools' own output, as `-e storage_dump=<path>` saves it, with every drive id and UUID an example. A test renders `host-c-installed.json` and compares the two with `view.py`.
+- `host-c-installed.capture.json`: an observation of `host-c` after its install in the tools' own output, as `-e storage_dump=<path>` saves it, with every drive id and UUID an example. Its `lsblk` and `wipefs` entries are rewritten from the capture's own values into what the commands below print: the capture was taken with other columns. A test renders `host-c-installed.json` and compares the two with `view.py`.
 - `view.py <storage_plan.py> <observed.json> <declared.json>` prints what the planner's `Observation` reads from an observation, so a rendered scenario can be diffed against a capture.
 - `invariant.py <observed.json> <plan.json>` checks a plan against the protected set it computes from the raw outputs alone, without the planner's code. Every test plan passes through it. On a system on a mirror, the protected set covers every drive under `/`, every array under the root, `/boot` and the EFI partitions, and every partition those arrays' superblocks name.
 
@@ -25,7 +25,7 @@ The outputs `render.py` writes follow the tools' formats as documented, not as c
 
 | Key | Command |
 |---|---|
-| `lsblk` | `lsblk --json --bytes --paths -o NAME,TYPE,SIZE,PKNAME,FSTYPE,PARTLABEL,PARTN,PARTUUID,UUID,LOG-SEC,MOUNTPOINTS` |
+| `lsblk` | `lsblk --json --bytes --paths -o NAME,TYPE,SIZE,PKNAME,START,LOG-SEC,MOUNTPOINTS` |
 | `findmnt` | `findmnt --json -o TARGET,SOURCE,FSTYPE` |
 | `fstab` | `findmnt --fstab --json -o TARGET,SOURCE` |
 | `crypttab` | `cat /etc/crypttab` |
@@ -44,7 +44,7 @@ The outputs `render.py` writes follow the tools' formats as documented, not as c
 | `luks-dump:<dev>` | `cryptsetup luksDump /dev/<dev>` |
 | `crypt-status:<mapper>` | `cryptsetup status <mapper>` |
 | `dumpxml:<vm>` | `virsh dumpxml <vm>` |
-| `wipefs:<dev>` | `wipefs --noheadings --output TYPE <the device's lsblk path>` |
+| `wipefs:<dev>` | `wipefs --json --output TYPE,UUID <the device's lsblk path>` |
 | `vm-disk:<vm>:<target>` | `lsblk --nodeps --noheadings --paths --output NAME <the block disk's source path>` |
 
-The first eleven and the two per drive are observed first; the planner's `storage_probes` filter names the rest from that first observation.
+The first eleven and the two per drive are observed first; the planner's `storage_probes` filter names the rest from the observation so far, in two rounds: `luks-dump` follows the `wipefs` reading that finds a LUKS header.

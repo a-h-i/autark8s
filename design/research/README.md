@@ -8,7 +8,7 @@ The vendor facts behind the design, one file per vendor or tool. A design page s
 | [talos.md](talos.md) | Talos 1.14: config documents and how a node gets its config, the firewall, policy routing, kube-apiserver settings, KubePrism, and nodes with two NICs |
 | [opentofu-providers.md](opentofu-providers.md) | The Talos, libvirt and sops providers, the S3 backend and its locking, and state encryption |
 | [flux-operator.md](flux-operator.md) | ResourceSets and FluxInstance, SOPS with Flux, and image automation |
-| [host-storage.md](host-storage.md) | mdadm, cryptsetup, dracut and systemd on a host's drives and boot, for the `storage` role, including a root on md as Hetzner's installimage builds it, and removing and replacing a mirrored drive |
+| [host-storage.md](host-storage.md) | mdadm, cryptsetup, dracut and systemd on a host's drives and boot, for the `storage` role, including a root on md as Hetzner's installimage builds it, removing and replacing a mirrored drive, and what `lsblk` reads from udev's database |
 | [host-install.md](host-install.md) | Anaconda and kickstart, starting the installer with kexec, SSH into it, what it leaves behind, UEFI boot entries, and QEMU's firmware (SeaBIOS and OVMF) |
 | [networkmanager.md](networkmanager.md) | Keyfiles, bridges, VLANs and checkpoints, for the `network` role |
 | [chimera.md](chimera.md) | The Chimera Linux image and mise's tools on musl, for the BSD-userland job |

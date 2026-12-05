@@ -29,11 +29,12 @@ installer_files() {
   for name in vmlinuz initrd.img; do
     want=$(sed -n "s|^images/pxeboot/$name = sha256:||p" <<< "$treeinfo")
     [[ -n $want ]] || vm_die "$installer_tree/.treeinfo has no sha256 for images/pxeboot/$name"
-    echo "$want  $dir/$name" | sha256sum --check --status 2> /dev/null && continue
+    # Some builds of sha256sum print a missing file's failure on stdout even with --status.
+    echo "$want  $dir/$name" | sha256sum --check --status > /dev/null 2>&1 && continue
     curl -fsS --retry 3 -o "$dir/$name.$$" "$installer_tree/images/pxeboot/$name" \
       || vm_die "can't download $installer_tree/images/pxeboot/$name"
     mv "$dir/$name.$$" "$dir/$name"
-    echo "$want  $dir/$name" | sha256sum --check --status \
+    echo "$want  $dir/$name" | sha256sum --check --status > /dev/null 2>&1 \
       || vm_die "images/pxeboot/$name does not match its checksum in $installer_tree/.treeinfo"
   done
   find "$cache/installer" -mindepth 1 -maxdepth 1 ! -path "$dir" -mmin +60 -exec rm -rf {} +

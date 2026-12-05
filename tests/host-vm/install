@@ -15,7 +15,8 @@
 #   - scripts/unlock opens the root, and tests/host-vm/check-install checks
 #     what the install left;
 #   - the storage playbook's dry run must accept the host, then the storage
-#     playbook runs, the host reboots, and its boot must end well;
+#     playbook runs, udev's database must say what the disks hold
+#     (tests/host-vm/check-probed), the host reboots, and its boot must end well;
 #   - on a mirror with BIOS, scripts/prove-mirror must pass.
 # uefi-mirror installs twice: first from Debian (tests/host-vm/standin-debian),
 # then, over that host as the storage playbook left it, from AlmaLinux's
@@ -103,6 +104,7 @@ after_install() {
   install_check
   play "the storage playbook's dry run, on the host as installed" "$1-plan.log"
   play "the storage playbook" "$1-storage.log" --apply
+  vm_ssh 'bash -s' < "$here/check-probed" >&2 || vm_die "udev's database does not say what the disks hold after the storage playbook"
   vm_reboot "$HOST_VM_STATE/tree-head"
   play "the storage playbook's dry run, after the reboot" "$1-plan-again.log"
 }

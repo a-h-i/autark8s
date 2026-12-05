@@ -13,7 +13,7 @@ import uuid as uuidlib
 import xml.etree.ElementTree as ET
 
 KEYS = {
-    "lsblk": "lsblk --json --bytes --paths -o NAME,TYPE,SIZE,PKNAME,FSTYPE,PARTLABEL,PARTN,PARTUUID,UUID,LOG-SEC,MOUNTPOINTS",
+    "lsblk": "lsblk --json --bytes --paths -o NAME,TYPE,SIZE,PKNAME,START,LOG-SEC,MOUNTPOINTS",
     "findmnt": "findmnt --json -o TARGET,SOURCE,FSTYPE",
     "fstab": "findmnt --fstab --json -o TARGET,SOURCE",
     "crypttab": "cat /etc/crypttab",
@@ -36,10 +36,14 @@ KEYS = {
     "luks-dump:<dev>": "cryptsetup luksDump /dev/<dev>",
     "crypt-status:<mapper>": "cryptsetup status <mapper>",
     "dumpxml:<vm>": "virsh dumpxml <vm>",
-    "wipefs:<dev>": "wipefs --noheadings --output TYPE <the device's lsblk path>",
+    "wipefs:<dev>": "wipefs --json --output TYPE,UUID <the device's lsblk path>",
     "vm-disk:<vm>:<target>": "lsblk --nodeps --noheadings --paths --output NAME <the block disk's source path>",
 }
 TABLE_SIGNS = {"gpt", "dos", "PMBR"}
+KEPT_SIGNS = {"crypto_LUKS", "LVM2_member", "linux_raid_member"}
+EFI_MEMBER_SIGNS = ["linux_raid_member", "vfat"]
+OPEN_ON = {"cryp": ("a LUKS mapping", "crypto_LUKS"), "lvm": ("a logical volume", "LVM2_member"),
+           "raid": ("an array", "linux_raid_member")}
 STATIC_KEYS = [k for k in KEYS if ":" not in k]
 DRIVE_KEYS = ["resolve", "sfdisk", "md-member"]
 
@@ -73,6 +77,19 @@ def _int(v):
     return int(float(v)) if v not in (None, "") else 0
 
 
+def reads_signatures(kind):
+    """Returns whether wipefs is asked what a device of this lsblk type holds: a drive, partition, array or LUKS mapping."""
+    return kind in ("disk", "part", "crypt") or (kind or "").startswith("raid")
+
+
+def wipefs_signatures(text):
+    """Returns the signatures wipefs --json printed, as [(type, uuid)], or None when the text isn't its output."""
+    try:
+        return [(r["type"], r.get("uuid")) for r in json.loads(text)["signatures"]]
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
 class Observation:
     """The host as observed: block devices, tables, mounts, LVM, md, LUKS and VMs, parsed from raw output."""
 
@@ -93,6 +110,7 @@ class Observation:
         if missing:
             return
         self._block()
+        self._contents()
         self._mounts()
         self._lvm()
         self._md()
@@ -169,38 +187,64 @@ class Observation:
                 self.errors.append("%s in hardware.drives are the same drive %s: list each drive once"
                                    % (" and ".join(same), dev))
 
+    def _contents(self):
+        """Sets what each device holds and its UUID from wipefs, and a partition's number and UUID from its drive's table."""
+        self.signs = {}
+        for name, d in self.devs.items():
+            d["fstype"] = d["uuid"] = d["partn"] = d["partuuid"] = None
+            if d["type"] == "part":
+                m = re.search(r"(\d+)$", name)
+                d["partn"] = int(m.group(1)) if m else None
+                tables = [self.drives[self.drive_of[x]]["table"] for x in self.parents[name] if x in self.drive_of]
+                entry = [e for t in tables if t for e in t["parts"] if e["n"] == d["partn"]]
+                if len(entry) == 1:
+                    d["partuuid"] = entry[0]["uuid"]
+            c = self.cmds.get("wipefs:" + os.path.basename(name))
+            if c is None or c.get("rc", 0) != 0 or not reads_signatures(d["type"]):
+                continue
+            signs = self.signs[name] = wipefs_signatures(c.get("stdout"))
+            fs = sorted({t for t, _ in signs or []} - TABLE_SIGNS)
+            if len(fs) > 1:
+                d["several"] = fs
+            if len(fs) == 1 or fs == EFI_MEMBER_SIGNS:
+                keep = fs[0]
+                d["fstype"] = keep
+                d["uuid"] = [u for t, u in signs if t == keep][0]
+
     def _signatures(self):
-        """Refuses a device on a hardware drive whose signatures wipefs reads differently from lsblk and sfdisk.
+        """Refuses a device on a hardware drive whose wipefs reading fails, is unclear or disagrees with sfdisk or the kernel.
 
         A member of the array mounted at /boot/efi carries two: the install gives that array metadata 1.0, at the
         member's end, so its start reads as the vfat filesystem the array holds."""
-        hw = {i["dev"] for i in self.drives.values() if i["dev"]}
         efi = {m["uuid"] for n, m in self.md.items() if "/boot/efi" in self.devs[n]["mounts"]}
         efi_members = {x for e in self.arrays if e["uuid"] in efi for x in e["devices"]}
         for name, d in sorted(self.devs.items()):
-            disks = self.disks_under(name)
-            if not disks or not set(disks) <= hw or not (d["type"] in ("disk", "part", "crypt") or d["type"].startswith("raid")):
+            if not self.signed(name):
                 continue
             key = "wipefs:" + os.path.basename(name)
             if key not in self.cmds:
                 self.errors.append("the observation has no %s" % key)
                 continue
-            found = {l.strip() for l in self.out(key, empty_rcs=()).splitlines() if l.strip()}
+            self.out(key, empty_rcs=())
             if self.cmds[key].get("rc", 0) != 0:
                 continue
-            fs = sorted(found - TABLE_SIGNS)
-            if name in efi_members and d.get("fstype") == "linux_raid_member" and fs == ["linux_raid_member", "vfat"]:
+            if self.signs[name] is None:
+                self.errors.append("%s isn't wipefs --json output" % key)
+                continue
+            found = {t for t, _ in self.signs[name]}
+            fs = d.get("several")
+            if fs == EFI_MEMBER_SIGNS and name in efi_members:
                 pass
-            elif not d.get("fstype") and len(fs) > 1:
-                if set(fs) & {"crypto_LUKS", "LVM2_member", "linux_raid_member"}:
-                    self.errors.append("%s carries several signatures (%s), one of a kind the role keeps, so lsblk can't "
-                                       "name it: check it by hand; `wipefs --all %s` clears it if nothing on it is needed"
-                                       % (name, ", ".join(fs), name))
-                else:
-                    d["mixed"] = fs
-            elif fs != ([d["fstype"]] if d.get("fstype") else []):
-                self.errors.append("wipefs finds %s on %s, and lsblk shows %s" % (", ".join(fs) or "nothing", name,
-                                                                                d.get("fstype") or "nothing"))
+            elif fs and set(fs) & KEPT_SIGNS:
+                d["fstype"] = d["uuid"] = None
+                self.errors.append("%s carries several signatures (%s), one of a kind the role keeps: check it by hand; "
+                                   "`wipefs --all %s` clears it if nothing on it is needed" % (name, ", ".join(fs), name))
+            elif fs:
+                d["mixed"] = fs
+            for kind, want in sorted({OPEN_ON.get(self.devs[c]["type"][:4]) for c in self.children[name]} - {None}):
+                if d.get("fstype") != want and not (fs and set(fs) & KEPT_SIGNS):
+                    self.errors.append("the kernel has %s on %s, and wipefs finds %s on it"
+                                       % (kind, name, ", ".join(fs or []) or d.get("fstype") or "nothing"))
             if d["type"] == "disk":
                 table = self.drives[self.drive_of[name]]["table"]
                 signs = sorted(found & TABLE_SIGNS, key=str.lower)
@@ -300,12 +344,14 @@ class Observation:
             if d["type"] == "lvm" or not disks or not set(disks) <= hw:
                 continue
             p = self.pvs.get(name)
+            if d.get("several"):
+                continue
             if p and d.get("fstype") != "LVM2_member":
-                self.errors.append("LVM reports %s as a physical volume%s, and lsblk shows %s on it: run `udevadm "
-                                   "settle`, or check it by hand" % (name, " of " + p["vg_name"] if p.get("vg_name") else "",
-                                                                    d.get("fstype") or "no LVM signature"))
+                self.errors.append("LVM reports %s as a physical volume%s, and wipefs finds %s on it: check it by hand"
+                                   % (name, " of " + p["vg_name"] if p.get("vg_name") else "",
+                                      d.get("fstype") or "no LVM signature"))
             elif not p and d.get("fstype") == "LVM2_member":
-                self.errors.append("lsblk sees an LVM signature on %s that LVM doesn't report: check it by hand" % name)
+                self.errors.append("wipefs finds an LVM signature on %s that LVM doesn't report: check it by hand" % name)
         for name in sorted(set(self.pvs) - set(self.devs)):
             self.errors.append("LVM reports %s as a physical volume, which lsblk doesn't list" % name)
 
@@ -380,14 +426,14 @@ class Observation:
             else:
                 self.member_sb[info["dev"]] = None
             dev = info["dev"]
-            lsblk_md = self.devs.get(dev, {}).get("fstype") == "linux_raid_member"
+            signed = self.devs.get(dev, {}).get("fstype") == "linux_raid_member"
             sb = self.member_sb.get(dev)
-            if c.get("rc", 0) == 127:
+            if c.get("rc", 0) == 127 or self.devs.get(dev, {}).get("several"):
                 continue
-            if lsblk_md and not sb:
-                self.errors.append("lsblk sees an md signature on %s, and mdadm --examine of %s shows no superblock" % (dev, did))
-            elif sb and not lsblk_md:
-                self.errors.append("mdadm --examine of %s shows the superblock of %s, and lsblk shows no md signature on %s"
+            if signed and not sb:
+                self.errors.append("wipefs finds an md signature on %s, and mdadm --examine of %s shows no superblock" % (dev, did))
+            elif sb and not signed:
+                self.errors.append("mdadm --examine of %s shows the superblock of %s, and wipefs finds no md signature on %s"
                                    % (did, sb["name"], dev))
         hw = {i["dev"] for i in self.drives.values() if i["dev"]}
         for n in signs:
@@ -431,7 +477,7 @@ class Observation:
                     if m and m.group(1) not in f:
                         f[m.group(1)] = m.group(2)
                 if (f.get("UUID") or "").lower() != (d.get("uuid") or "").lower():
-                    self.errors.append("can't read the LUKS header on %s: luksDump shows UUID %s, lsblk %s"
+                    self.errors.append("can't read the LUKS header on %s: luksDump shows UUID %s, wipefs %s"
                                        % (name, f.get("UUID", "none"), d.get("uuid")))
                     continue
                 label = f.get("Label")
@@ -503,6 +549,12 @@ class Observation:
 
     def disks_under(self, name):
         return [a for a in [name] + self.ancestors(name) if self.devs.get(a, {}).get("type") == "disk"]
+
+    def signed(self, name):
+        """Returns whether a device is a drive, partition, array or LUKS mapping wholly on the host file's drives."""
+        hw = {i["dev"] for i in self.drives.values() if i["dev"]}
+        disks = self.disks_under(name)
+        return bool(disks) and set(disks) <= hw and reads_signatures(self.devs[name]["type"])
 
     def by_tag(self, source):
         m = re.match(r"(UUID|PARTUUID)=(.+)", source or "")
@@ -886,19 +938,24 @@ class Planner:
         for did, info in sorted(o.drives.items()):
             dev = info["dev"]
             table = info["table"]
-            disk = {p["uuid"]: p for p in (table["parts"] if table else [])}
-            kernel = {(o.devs[c].get("partuuid") or "").lower(): c for c in o.children.get(dev, []) if o.devs[c]["type"] == "part"}
-            for u, c in sorted(kernel.items(), key=lambda x: x[1]):
-                if u not in disk:
+            disk = {p["n"]: p for p in (table["parts"] if table else [])}
+            kernel = {o.devs[c]["partn"]: c for c in o.children.get(dev, []) if o.devs[c]["type"] == "part"}
+            for n, c in sorted(kernel.items(), key=lambda x: x[1]):
+                if n not in disk:
                     self.errors.append("%s is in the kernel but not in the partition table of %s: a partition change "
                                        "didn't reach the kernel, or the reverse; reboot, then run again" % (c, did))
                     continue
-                size = disk[u]["size"] * table["sector"]
-                if o.devs[c]["size"] != size:
+                start = disk[n]["start"] * table["sector"]
+                size = disk[n]["size"] * table["sector"]
+                if _int(o.devs[c].get("start")) * 512 != start:
+                    self.errors.append("%s starts at byte %d in the kernel and at byte %d in the partition table; run "
+                                       "`partx -u %s` or reboot, then run again"
+                                       % (c, _int(o.devs[c].get("start")) * 512, start, dev))
+                elif o.devs[c]["size"] != size:
                     self.errors.append("%s is %s in the kernel and %s in the partition table; run `partx -u %s` "
                                        "or reboot, then run again" % (c, gib(o.devs[c]["size"]), gib(size), dev))
-            for u, p in sorted(disk.items(), key=lambda x: x[1]["n"]):
-                if u not in kernel:
+            for n, p in sorted(disk.items()):
+                if n not in kernel:
                     self.errors.append("partition %d of %s is in the partition table but not in the kernel; run "
                                        "`partx -u %s` or reboot, then run again" % (p["n"], did, dev))
 
@@ -1082,11 +1139,11 @@ class Planner:
         o = self.o
         f = o.devs[dev].get("fstype")
         if f == "LVM2_member" and dev not in o.pvs:
-            self.errors.append("lsblk sees an LVM signature on %s that pvs doesn't list: check it by hand" % dev)
+            self.errors.append("wipefs finds an LVM signature on %s that pvs doesn't list: check it by hand" % dev)
         elif f == "LVM2_member" and not o.pvs[dev].get("vg_name"):
             st["replaces"].append("a physical volume in no volume group")
         elif f == "linux_raid_member" and not any(dev in e["devices"] for e in o.arrays):
-            self.errors.append("lsblk sees an md signature on %s that mdadm --examine doesn't list: check it by hand" % dev)
+            self.errors.append("wipefs finds an md signature on %s that mdadm --examine doesn't list: check it by hand" % dev)
         elif f and f not in ("LVM2_member", "linux_raid_member", "crypto_LUKS"):
             st["replaces"].append(f)
         elif o.devs[dev].get("mixed"):
@@ -1831,7 +1888,7 @@ def storage_vm_probes(observed, declared):
 
 
 def storage_probes(observed, declared):
-    """Returns the follow-up commands, as [{key, argv}], that the first observation calls for."""
+    """Returns the follow-up commands, as [{key, argv}], that the observation so far calls for."""
     cmds = (observed or {}).get("commands", {})
     probes = []
     devs = {}
@@ -1850,12 +1907,13 @@ def storage_probes(observed, declared):
         if (d.get("type") or "").startswith("raid"):
             probes.append({"key": "mdadm-detail:" + base, "argv": ["mdadm", "--detail", "--export", "/dev/" + base]})
             probes.append({"key": "md-degraded:" + base, "argv": ["cat", "/sys/block/%s/md/degraded" % base]})
-        if d.get("fstype") == "crypto_LUKS":
-            probes.append({"key": "luks-dump:" + base, "argv": ["cryptsetup", "luksDump", "/dev/" + base]})
         if d.get("type") == "crypt":
             probes.append({"key": "crypt-status:" + base, "argv": ["cryptsetup", "status", base]})
-        if d.get("type") in ("disk", "part", "crypt") or (d.get("type") or "").startswith("raid"):
-            probes.append({"key": "wipefs:" + base, "argv": ["wipefs", "--noheadings", "--output", "TYPE", name]})
+        if reads_signatures(d.get("type")):
+            probes.append({"key": "wipefs:" + base, "argv": ["wipefs", "--json", "--output", "TYPE,UUID", name]})
+            found = cmds.get("wipefs:" + base, {})
+            if found.get("rc", 0) == 0 and "crypto_LUKS" in {t for t, _ in wipefs_signatures(found.get("stdout")) or []}:
+                probes.append({"key": "luks-dump:" + base, "argv": ["cryptsetup", "luksDump", "/dev/" + base]})
     domains = cmds.get("domains", {})
     if domains.get("rc", 0) == 0:
         for vm in sorted({l.strip() for l in domains.get("stdout", "").splitlines() if l.strip()}):
@@ -1910,6 +1968,12 @@ def storage_prepare(observed, declared):
                 found.append({"vg": v, "device": b, "uuid": lk["uuid"], "label": lk["label"],
                               "open": any(o.devs[c]["type"] == "crypt" for c in o.children.get(b, []))})
     return found
+
+
+def storage_reprobe(observed, declared):
+    """Returns the devices on the host file's drives for udev to probe again after a run; no logical volume is one."""
+    o = Observation(observed, declared)
+    return sorted(n for n in getattr(o, "devs", {}) if o.signed(n))
 
 
 def storage_wiring(observed, declared):
@@ -2036,7 +2100,8 @@ class FilterModule:
         return {"storage_plan": storage_plan, "storage_probes": storage_probes, "storage_prepare": storage_prepare,
                 "storage_wiring": storage_wiring, "storage_collect": storage_collect,
                 "storage_drive_commands": storage_drive_commands, "storage_describe": storage_describe,
-                "storage_preflight": storage_preflight, "storage_vm_probes": storage_vm_probes, "storage_dump_safe": storage_dump_safe}
+                "storage_preflight": storage_preflight, "storage_vm_probes": storage_vm_probes, "storage_dump_safe": storage_dump_safe,
+                "storage_reprobe": storage_reprobe}
 
 
 def main(argv):
@@ -2069,12 +2134,12 @@ def main(argv):
         return 0
     fn = storage_plan
     modes = {"--probes": storage_probes, "--vm-probes": storage_vm_probes, "--prepare": storage_prepare,
-             "--wiring": storage_wiring}
+             "--wiring": storage_wiring, "--reprobe": storage_reprobe}
     if argv[1:2] and argv[1] in modes:
         fn = modes[argv[1]]
         argv = argv[1:]
     if len(argv) != 3:
-        print("usage: storage_plan.py [--probes|--vm-probes|--prepare|--wiring] observed.json declared.json | --guard observed.json "
+        print("usage: storage_plan.py [--probes|--vm-probes|--prepare|--wiring|--reprobe] observed.json declared.json | --guard observed.json "
               "declared.json plan.json | --preflight args.json | --dump-safe observed.json | --collect results.json | --keys", file=sys.stderr)
         return 2
     with open(argv[1]) as f:
