@@ -11,6 +11,8 @@ go build -o autark8s ./autark8s
 go test ./...
 ```
 
+The `go` check runs `gofmt`, `go vet` and the tests, with every other check: `mise run check`, the pre-push hook and CI.
+
 ## Layout
 
 ```
