@@ -62,3 +62,5 @@ spec:
         optional: true
       - kind: ConfigMap
         name: repo-vars
+      - kind: ConfigMap
+        name: operator-oidc-vars

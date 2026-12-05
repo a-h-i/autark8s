@@ -57,6 +57,18 @@ set_var() { yq -i ".data.$2 = \"$3\"" "$fx/kubernetes/clusters/settings/$1-vars.
   [ "$output" -eq 2 ]
 }
 
+@test "the prefix reaches the role bindings' groups, and each app signs in as its own client" {
+  set_var operator-oidc OIDC_PREFIX "sentinel:"
+  set_var operator-oidc GRAFANA_OIDC_CLIENT_ID sentinel-grafana
+  set_var operator-oidc RADAR_OIDC_CLIENT_ID sentinel-radar
+  run bash -c "$(declare -f built); fx=$fx; built infrastructure/configs observability | yq -N 'select(.kind == \"ClusterRoleBinding\" and (.metadata.name == \"oidc-admin\" or .metadata.name == \"oidc-developer\")) | .subjects[0].name'"
+  [ "$output" = "$(printf 'sentinel:admin\nsentinel:developer')" ]
+  run bash -c "$(declare -f built); fx=$fx; built apps observability | yq -N 'select(.kind == \"ConfigMap\" and .metadata.name == \"grafana-settings\") | .data.GF_AUTH_GENERIC_OAUTH_CLIENT_ID'"
+  [ "$output" = sentinel-grafana ]
+  run bash -c "$(declare -f built); fx=$fx; built apps observability | yq -N 'select(.kind == \"ConfigMap\" and .metadata.name == \"radar-oidc-values\") | .data[\"values.yaml\"]' | yq '.auth.oidc.clientID'"
+  [ "$output" = sentinel-radar ]
+}
+
 @test "Grafana has no password login unless the opt-in patch is listed, and the patch turns both settings off" {
   run bash -c "$(declare -f built); fx=$fx; built apps observability | yq -N 'select(.kind == \"ConfigMap\" and .metadata.name == \"grafana-settings\") | .data.GF_AUTH_DISABLE_LOGIN_FORM + \" \" + .data.GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION'"
   [ "$output" = "true true" ]

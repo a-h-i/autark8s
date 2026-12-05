@@ -32,7 +32,7 @@ How people sign in to the clusters, to Grafana and to Radar, and what they may d
   - A person's name and groups come from the token's claims, each with the `prefix` in front, such as `oidc:developer`. The prefix keeps them apart from the cluster's own names.
   - `required_claims` narrows who is let in, such as to one directory.
 - **RBAC binds groups, never people.**
-  - The defaults for every cluster are in `kubernetes/infrastructure/configs/base/oidc-rbac/`: `oidc:admin` gets `cluster-admin`, and `oidc:developer` gets `view`, cluster-wide. `view` reads workloads but not Secrets, which makes it a safe floor.
+  - The defaults for every cluster are in `kubernetes/infrastructure/configs/base/oidc-rbac/`: the group `admin` gets `cluster-admin`, and `developer` gets `view`, cluster-wide, each named with the prefix in front (`oidc:admin` as shipped; `OIDC_PREFIX` in the settings). `view` reads workloads but not Secrets, which makes it a safe floor.
   - A cluster's overlay patches or removes a default by its name (`oidc-admin`, `oidc-developer`), and binds further groups.
 - **`kubectl`:** `scripts/kubeconfig <cluster> --oidc` writes a kubeconfig that holds no secret. `kubectl` then signs in through the browser with kubelogin, using PKCE and no client secret.
   - Each cluster's CA certificate is in the repo in plain text (`talos/<cluster>/kubernetes-ca.crt`), so someone with a role but no age key can still verify the API server. The certificate is public; only its key is secret.

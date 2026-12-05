@@ -13,7 +13,11 @@ data:
   OIDC_HOST: idp.example.com
   OIDC_USERNAME_CLAIM: preferred_username
   OIDC_GROUPS_CLAIM: roles
+  # Put before every user name and group. The role bindings of oidc-rbac name their groups with it.
   OIDC_PREFIX: "oidc:"
+  # The client each app is registered as at the provider.
+  GRAFANA_OIDC_CLIENT_ID: grafana
+  RADAR_OIDC_CLIENT_ID: radar
   # The provider's three endpoints, for Grafana, which does not read them from the issuer.
   GRAFANA_OIDC_AUTH_URL: https://idp.example.com/authorize
   GRAFANA_OIDC_TOKEN_URL: https://idp.example.com/token

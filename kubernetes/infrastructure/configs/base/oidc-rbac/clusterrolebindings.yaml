@@ -1,4 +1,5 @@
-# Groups are the values of the groups claim, prefixed by the API server (talos/oidc.yaml, `prefix`).
+# Groups are the values of the groups claim with the API server's prefix in front: OIDC_PREFIX in
+# kubernetes/clusters/settings/operator-oidc-vars.yaml, which the operator-oidc-vars check holds equal to talos/oidc.yaml.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
@@ -10,7 +11,7 @@ roleRef:
 subjects:
   - apiGroup: rbac.authorization.k8s.io
     kind: Group
-    name: oidc:admin
+    name: "${OIDC_PREFIX}admin"
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -23,4 +24,4 @@ roleRef:
 subjects:
   - apiGroup: rbac.authorization.k8s.io
     kind: Group
-    name: oidc:developer
+    name: "${OIDC_PREFIX}developer"

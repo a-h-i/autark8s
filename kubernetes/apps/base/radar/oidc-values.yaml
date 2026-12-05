@@ -12,7 +12,7 @@ data:
       oidc:
         issuerURL: "${OIDC_ISSUER_URL}"
         # Radar's own client at the provider: one for every cluster's Radar, with a redirect URI each.
-        clientID: radar
+        clientID: "${RADAR_OIDC_CLIENT_ID}"
         redirectURL: "https://radar.${CLUSTER_NAME}.${DNS_DOMAIN}/auth/callback"
         usernameClaim: "${OIDC_USERNAME_CLAIM}"
         usernamePrefix: "${OIDC_PREFIX}"
