@@ -4,11 +4,11 @@ What must exist in a new cluster before Flux can run, why it is installed in the
 
 ## 1. The rules
 
-| Rule                                                                                               | Enforced by                                                                                                  |
-| -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Rule                                                                                               | Enforced by                                                                                                   |
+| -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | The bootstrap installs exactly what Flux will manage: the same chart version, values and manifests | `autark8s-cluster-bootstrap`, which reads them from the Flux manifests and names no version or URL of its own |
-| The bootstrap leaves alone what Flux already manages, unless it is run with `--force`              | The script: each phase checks for Flux's objects first                                                       |
-| The deploy key and the cluster's age key never enter git in plain text                             | The script applies them from memory; in git they exist only encrypted ([secrets.md](secrets.md))             |
+| The bootstrap leaves alone what Flux already manages, unless it is run with `--force`              | The script: each phase checks for Flux's objects first                                                        |
+| The deploy key and the cluster's age key never enter git in plain text                             | The script applies them from memory; in git they exist only encrypted ([secrets.md](secrets.md))              |
 
 ## 2. Choices
 

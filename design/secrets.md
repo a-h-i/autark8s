@@ -10,13 +10,13 @@ The keys and the encrypted files the repo ships with are examples that nobody ca
 
 ## 1. The rules
 
-| Rule                                                                                                   | Enforced by                                                                                                                                       |
-| ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Every `*.sops.yaml` file is encrypted, and so is every value in it that SOPS should have encrypted     | The `sops-encrypted` check                                                                                                                        |
-| No encrypted file sits under a `base/` or under `kubernetes/clusters/`, where no cluster's key applies | The `sops-placement` check                                                                                                                        |
-| No secret is in any other file                                                                         | The `gitleaks` check, which skips `*.sops.yaml`                                                                                                   |
+| Rule                                                                                                   | Enforced by                                                                                                                                                  |
+| ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Every `*.sops.yaml` file is encrypted, and so is every value in it that SOPS should have encrypted     | The `sops-encrypted` check                                                                                                                                   |
+| No encrypted file sits under a `base/` or under `kubernetes/clusters/`, where no cluster's key applies | The `sops-placement` check                                                                                                                                   |
+| No secret is in any other file                                                                         | The `gitleaks` check, which skips `*.sops.yaml`                                                                                                              |
 | A decrypted value lives only in memory, under `$XDG_RUNTIME_DIR/autark8s/<cluster>/`, with mode 0700   | `runtime_dir` in `autark8s-tools/lib/lib.sh`, which every script that decrypts to a file goes through. It refuses a folder that isn't on tmpfs or a RAM disk |
-| A script never replaces a secret that exists                                                           | Each script that creates one                                                                                                                      |
+| A script never replaces a secret that exists                                                           | Each script that creates one                                                                                                                                 |
 
 [Setting up a workstation](../docs/runbooks/set-up-a-workstation.md) says how a machine gets a folder in memory.
 

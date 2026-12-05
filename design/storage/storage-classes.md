@@ -6,8 +6,8 @@ The storage classes a cluster offers its pods. This page describes the ones back
 
 ## 1. The rules
 
-| Rule                                                                                                                           | Enforced by                                                                                                                   |
-| ------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| Rule                                                                                                                           | Enforced by                                                                                                                    |
+| ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
 | A cluster's classes match its topology                                                                                         | The `storage-classes` check, which fails while the files `autark8s-render-storage <cluster>` writes are missing or out of date |
 | In a cluster, a data disk's name means one type of storage, or types that differ only in RAID, and a class comes from one name | `autark8s-render-storage`, which refuses and names the disks                                                                   |
 | A volume group sits on drives of one type                                                                                      | `autark8s-render-storage`                                                                                                      |

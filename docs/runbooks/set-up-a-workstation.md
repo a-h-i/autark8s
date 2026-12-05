@@ -9,7 +9,7 @@ What you set up depends on your role. `autark8s-doctor <role>` checks a machine 
 
 | Role                | For                                                                                        | Steps                                                                                                                                                                                            |
 | ------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `repo`, the default | Editing the repo, and running `autark8s-check` and the tests                                | 1, 3 and 6. Step 7 too, to read a cluster through your identity provider                                             |
+| `repo`, the default | Editing the repo, and running `autark8s-check` and the tests                               | 1, 3 and 6. Step 7 too, to read a cluster through your identity provider                                                                                                                         |
 | `admin`             | Also decrypting secrets, and running OpenTofu and the credential scripts against a cluster | All, and `ssh-keygen` (`openssh-client` on Debian and Ubuntu; Fedora and macOS have it). Step 5 needs action on macOS only: the scripts keep credentials in memory, which needs a RAM disk there |
 
 This repo's `talos-validate` check needs podman or Docker, which runs kube-apiserver in a container; the doctor doesn't check for it.
