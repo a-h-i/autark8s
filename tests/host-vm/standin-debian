@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: tests/host-vm/standin-debian [--rebuild]
+#
+# Prints the folder of a Debian system that runs from memory, building it first
+# when the cache (.cache/host-vm, or $HOST_VM_CACHE) has none for this script.
+# The folder holds a kernel (vmlinuz) and an initramfs that is the whole system
+# (initrd.img): Debian with systemd, an SSH server that takes root's keys, a
+# DHCP client, and the tools a rescue system has. The install scenario starts
+# a VM in it to install from a system that is not AlmaLinux. It is built in a
+# container from Debian's image, with podman or docker; no root is needed.
+set -euo pipefail
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+root=$(cd -- "$here/../.." && pwd -P)
+source "$here/vm.sh"
+
+usage="usage: tests/host-vm/standin-debian [--rebuild]"
+rebuild=false
+case ${1:-} in
+  '') ;;
+  --rebuild) rebuild=true ;;
+  *) vm_die "$usage" ;;
+esac
+[[ $# -le 1 ]] || vm_die "$usage"
+
+image=docker.io/library/debian:13
+cache=${HOST_VM_CACHE:-$root/.cache/host-vm}
+dir=$cache/standin-debian/$(sha256sum < "${BASH_SOURCE[0]}" | cut -c1-16)
+if ! $rebuild && [[ -s $dir/vmlinuz && -s $dir/initrd.img ]]; then
+  echo "$dir"
+  exit 0
+fi
+engine=$(command -v podman || command -v docker) || vm_die "building the Debian system needs podman or docker"
+
+rm -rf "$cache/standin-debian"
+mkdir -p "$dir"
+vm_say "building a Debian system that runs from memory, in a container from $image; this takes a few minutes"
+# The container prints a tar of the kernel and the initramfs; everything else it prints goes to the log.
+if ! "$engine" run --rm -i "$image" sh -s > "$dir/out.tar" 2> "$dir/build.log" << 'BUILD'; then
+set -eu
+exec 3>&1 1>&2
+export DEBIAN_FRONTEND=noninteractive
+apt-get update
+apt-get install -y --no-install-recommends linux-image-cloud-amd64 systemd-sysv udev kmod dbus \
+  openssh-server openssh-client kexec-tools curl ca-certificates cpio \
+  util-linux iproute2 lvm2 mdadm efibootmgr procps
+ln -sf /sbin/init /init
+printf '[Match]\nName=en* eth*\n\n[Network]\nDHCP=yes\n' > /etc/systemd/network/80-dhcp.network
+systemctl enable systemd-networkd.service ssh.service
+# Every boot of this system makes its own SSH host keys.
+rm -f /etc/ssh/ssh_host_*
+mkdir -p /etc/systemd/system/ssh.service.d
+printf '[Service]\nExecStartPre=\nExecStartPre=/usr/bin/ssh-keygen -A\n' > /etc/systemd/system/ssh.service.d/keys.conf
+echo rescue > /etc/hostname
+: > /etc/fstab
+mkdir /out
+cp /boot/vmlinuz-* /out/vmlinuz
+apt-get clean
+rm -rf /var/lib/apt/lists/* /boot/initrd.img-* /usr/share/doc /usr/share/man /usr/share/locale
+cd /
+find . -xdev ! -path './out*' ! -path './boot/*' | cpio --quiet -o -H newc | gzip -1 > /out/initrd.img
+tar -C /out -cf - vmlinuz initrd.img >&3
+BUILD
+  tail -n 30 "$dir/build.log" >&2
+  vm_die "the Debian system was not built ($dir/build.log)"
+fi
+tar -C "$dir" -xf "$dir/out.tar"
+rm -f "$dir/out.tar"
+[[ -s $dir/vmlinuz && -s $dir/initrd.img ]] || vm_die "the container printed no kernel or no initramfs ($dir/build.log)"
+echo "$dir"

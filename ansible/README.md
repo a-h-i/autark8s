@@ -42,17 +42,17 @@ scripts/ansible storage <host> --apply
 
 ## `install`
 
-Installs a server from Hetzner's rescue system. **It erases every drive of the server:** the system drive by installimage, the others just before it, so no earlier install on them boots. The server is named twice, so a slip of the hand installs nothing.
+Installs a server from a Linux that runs from memory, such as a provider's rescue system: it jumps into AlmaLinux's installer with `kexec`, and the installer follows a kickstart written from the host file. **It erases every drive of the server:** the system drives for the new system, the others so no earlier install on them boots. The server is named twice, so a slip of the hand installs nothing.
 
 ```
 scripts/ansible install <host> -- -e install_host=<host>
 scripts/ansible install <host> --apply -- -e install_host=<host> -e erase_confirmed=<host>
 ```
 
-- The dry run prints the install config, the drive it would erase, what that drive holds, and the other drives, which are erased too.
-- The real run refuses unless the host is in the rescue system. It ends by rebooting the host.
+- The dry run prints the kickstart, the drives it would erase, what they hold, and the other drives, which are erased too.
+- The real run refuses unless the server runs from memory and matches its host file. It ends by rebooting into the new system and recording its SSH key.
 - One host at a time.
-- It runs Hetzner's `installimage` with the AlmaLinux 10 image, and reads Robot, Hetzner's server API, through `scripts/robot`. Robot's credentials are in `accounts/hetzner-robot.sops.yaml`.
+- It works on UEFI and on BIOS, with the system on one drive or on a RAID 1 mirror. The server needs `kexec`, the tools of a rescue system, and a way to reach `install_tree`, AlmaLinux's public mirror by default.
 
 ## `update`
 

@@ -19,7 +19,7 @@ systemctl show virtqemud.service -p After --value | tr ' ' '\n' | grep network-o
 virsh net-list --all
 ```
 
-- **The uplink:** exactly one physical NIC prints `Permanent address: <mac>`. The default route is on it, and its active profile is installimage's, in `/etc/NetworkManager/system-connections/`. The role never writes that profile.
+- **The uplink:** exactly one physical NIC prints `Permanent address: <mac>`. The default route is on it, and its active profile is the install's, `uplink`, in `/etc/NetworkManager/system-connections/`. The role never writes that profile.
 - **The role's profiles:** `autark8s-br-vlan4000` and `autark8s-vlan4000`, and nothing else named `autark8s-`.
 - **The bridge:** no IPv4 address (`ip -br addr show br-vlan4000`), `mtu 1400` on a vSwitch, `stp_state 0`, and a MAC that isn't `<mac>`.
 - **The VLAN port:** `vlan4000@<uplink>`, `vlan id 4000`, `mtu 1400`, `master br-vlan4000`.

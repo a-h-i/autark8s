@@ -38,9 +38,9 @@ ssh root@<ip> 'cat /etc/crypttab; ls -l /etc/luks/; grubby --info=ALL | grep -c 
 The plan refuses before any change, and names the command and the device:
 
 - **A logical volume it would remove, re-create or shrink is open.** It names the VMs that use it. Remove the VMs with OpenTofu first.
-- **The system drive isn't installimage's GPT layout, or isn't the drive under `/`.** Changing it is a reinstall.
+- **The system drive isn't the install's GPT layout, or isn't the drive under `/`.** Changing it is a reinstall.
 - **A root on md, and `storage.system.on` names a drive:** the host file must name the array. Or the reverse: `system.on` names an array, and the root isn't on one.
-- **A mirrored root that isn't installimage's:** the root's array isn't RAID1, has a member on a drive the array doesn't list, has no member on a listed drive and isn't degraded, or has no member on any listed drive (the running root isn't the system the host file describes). Or `/boot` isn't an array on the same drives, a drive's table isn't GPT, or `root_gib` or `boot_gib` isn't the partitions' size. Changing it is a reinstall.
+- **A mirrored root that isn't the install's:** the root's array isn't RAID1, has a member on a drive the array doesn't list, has no member on a listed drive and isn't degraded, or has no member on any listed drive (the running root isn't the system the host file describes). Or `/boot` isn't an array on the same drives, a drive's table isn't GPT, or `root_gib` or `boot_gib` isn't the partitions' size. Changing it is a reinstall.
 - **A volume group on the system array would change size.** A mirror isn't resized in place: take the volume group out of the host file and run, then put it back with the new size and run again. Its volumes are lost, and the run refuses while a VM uses one.
 - **A change on the system drives while the system array isn't whole:** a volume group added, removed, resized or encrypted differently, or a stray partition to delete. Make it whole first with [replace-a-mirrored-drive.md](../procedures/replace-a-mirrored-drive.md), then run again.
 - **A volume group on a drive of the system array, rather than `on` the array.** Put it on the array.
@@ -53,7 +53,7 @@ A real run checks each device again right before removing it: still the planned 
 
 ## A system on a mirror
 
-A host whose `storage.system.on` names an array has its system on a RAID1 mirror of that array's drives. installimage makes three arrays, each over the same partition of every drive: the EFI partition's (metadata 1.0, mounted at `/boot/efi`), `/boot`'s, and the root's, which holds its LUKS volume and the volume group `system`. Their superblocks are named `rescue:0` to `rescue:2`. The storage role never changes them.
+A host whose `storage.system.on` names an array has its system on a RAID1 mirror of that array's drives. The install makes its arrays over the same partition of every drive: on UEFI the EFI partition's (metadata 1.0, mounted at `/boot/efi`), then `/boot`'s, and the root's, which holds its LUKS volume and the volume group `system`. Their superblocks are named `<host>:esp`, `<host>:boot` and `<host>:root`. On BIOS each drive has a BIOS boot partition and no array for it. The storage role never changes them.
 
 ```
 ssh root@<ip> 'cat /proc/mdstat; cat /etc/mdadm.conf; systemctl is-active mdmonitor; grep -o "rd.md.uuid=[^ ]*" /proc/cmdline; lsinitrd -m | grep -x mdraid; for d in /dev/disk/by-id/<drive>...; do sgdisk -p $d; done'
@@ -62,8 +62,8 @@ ssh root@<ip> 'cat /proc/mdstat; cat /etc/mdadm.conf; systemctl is-active mdmoni
 **Healthy:**
 
 - Every array shows `[UU]`.
-- Each drive has the same partitions, at the same numbers and sectors: 1 the EFI partition, 2 `/boot`, 3 the root, 4 BIOS boot, then one per volume group on the array, named after it.
-- `/etc/mdadm.conf` holds installimage's three `ARRAY` lines, and one per volume group's array between `# BEGIN storage role` and `# END storage role`. `mdmonitor` is `active`.
+- Each drive has the same partitions, at the same numbers and sectors: 1 the EFI partition or, on BIOS, the BIOS boot partition, 2 `/boot`, 3 the root, then one per volume group on the array, named after it.
+- `/etc/mdadm.conf` holds the install's `ARRAY` lines, one per array it made, and one per volume group's array between `# BEGIN storage role` and `# END storage role`. `mdmonitor` is `active`.
 - The kernel command line has `rd.md.uuid=<the root's array>`, and the initramfs holds `mdraid`.
 - `scripts/ansible storage <host>` plans nothing.
 
@@ -76,7 +76,7 @@ ssh root@<ip> 'cat /proc/mdstat; cat /etc/mdadm.conf; systemctl is-active mdmoni
   - a volume group on the system array added, removed, resized, or encrypted differently;
   - a stray partition on a system drive, which the plan would delete.
 - **A failing drive that still answers but reads badly** refuses the whole plan instead of holding it, and the `host` play stops at the storage role. The refusals say two tools disagree about a device on that drive, such as "wipefs finds a partition table (…) on /dev/<drive>, and sfdisk reads none", or "mdadm --detail of /dev/<array> names …, and mdadm --examine --scan names …". The device they name is on the failing drive. Nothing is changed while the plan refuses. Take its members out of the arrays (step 2 of the procedure), and have it swapped or wipe it: once the drive is gone or blank, the plan holds with its note and the play runs.
-- Replace the drive with [replace-a-mirrored-drive.md](../procedures/replace-a-mirrored-drive.md). Afterwards `scripts/prove-mirror <host>` prints `PASS` when every array, the boot loader and `mdadm.conf` are as they should be; `scripts/prove-mirror <host> --degraded <drive id>` proves a host that is meant to be missing that drive.
+- Replace the drive with [replace-a-mirrored-drive.md](../procedures/replace-a-mirrored-drive.md). Afterwards, on a BIOS host, `scripts/prove-mirror <host>` prints `PASS` when every array, the boot loader and `mdadm.conf` are as they should be; `scripts/prove-mirror <host> --degraded <drive id>` proves a host that is meant to be missing that drive.
 
 **Rebuilding:** a member was added back, and the array copies to it.
 

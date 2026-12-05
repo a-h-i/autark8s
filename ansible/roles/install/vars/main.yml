@@ -1,0 +1,7 @@
+---
+# The ssh command of this run, for what Ansible's raw can't do: a command that reads its standard input, and a wait.
+install_ssh: >-
+  {{ ['ssh'] + (ansible_ssh_common_args | split) + ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10',
+  '-p', ansible_port | default(22) | string, '-l', ansible_user | default('root')]
+  + (['-i', ansible_ssh_private_key_file] if ansible_ssh_private_key_file is defined else [])
+  + [ansible_host] }}

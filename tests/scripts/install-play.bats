@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for ansible/playbooks/install.yml in a TEST-NET fixture repo, with a stub ssh answering from scenarios and a stub Robot.
+# Tests for ansible/playbooks/install.yml in a TEST-NET fixture repo, with a stub ssh answering from scenarios.
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
@@ -41,6 +41,7 @@ setup() {
   cat > "$stubs/ssh" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$STUB_LOG/ssh"
+export STUB_SSH_ARGS="$*"
 case $STUB_SSH in
   local) exec /bin/sh -c "${@: -1}" ;;
   scenario)
@@ -50,31 +51,22 @@ case $STUB_SSH in
   *) echo "ssh: connect to host port 22: Network is unreachable" >&2; exit 255 ;;
 esac
 EOF
-  for t in scp sftp installimage; do
+  for t in scp sftp kexec; do
     printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "$STUB_LOG/%s"\nexit 1\n' "$t" > "$stubs/$t"
   done
   chmod +x "$stubs"/*
   export PATH=$stubs:$PATH
 
-  # scripts/robot: host status answers from a fixture; everything else is the real script.
-  mv "$fx/scripts/robot" "$fx/scripts/robot.real"
-  cat > "$fx/scripts/robot" <<'EOF'
-#!/usr/bin/env bash
-printf '%s\n' "$*" >> "$STUB_LOG/robot"
-if [[ "$1 $2" == "host status" ]]; then
-  cat "$STUB_ROBOT_STATUS"
-  exit "${STUB_ROBOT_RC:-0}"
-fi
-exec "$(dirname "$0")/robot.real" "$@"
-EOF
+  # The play must never call scripts/robot: this one records a call and fails.
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "$STUB_LOG/robot"\nexit 1\n' > "$fx/scripts/robot"
   chmod +x "$fx/scripts/robot"
-  export STUB_ROBOT_STATUS=$BATS_TEST_TMPDIR/robot-status
-  printf 'HOST          host-1\n' > "$STUB_ROBOT_STATUS"
 
   # The scenario stub answers each observation command exactly as the play sends it, and refuses anything else.
+  export STUB_SERVER=$BATS_TEST_TMPDIR/server
+  mkdir -p "$STUB_SERVER"
   export STUB_ANSWER=$BATS_TEST_TMPDIR/answer.py STUB_OBSERVED=$BATS_TEST_TMPDIR/obs.json STUB_COMMANDS=$BATS_TEST_TMPDIR/commands.json
   cat > "$STUB_ANSWER" <<'EOF'
-import json, os, sys
+import json, os, re, subprocess, sys
 observed, commands, cmd = json.load(open(sys.argv[1]))["commands"], json.load(open(sys.argv[2])), sys.argv[3]
 for c in commands:
     if c["cmd"] == cmd:
@@ -83,24 +75,98 @@ for c in commands:
         sys.stderr.flush()
         sys.stdout.write(out["stdout"])
         sys.exit(out["rc"])
-with open(os.path.join(os.environ["STUB_LOG"], "ssh-unexpected"), "a") as f:
-    f.write(cmd + "\n")
-sys.exit(255)
+
+# Past the observation: the server as the install changes it. Its state is files in $STUB_SERVER.
+server, args, env = os.environ["STUB_SERVER"], os.environ.get("STUB_SSH_ARGS", ""), os.environ.get
+state = lambda name: os.path.join(server, name)
+mark = lambda name: open(state(name), "a").close()
+INSTALLER, NEW = "ssh-ed25519 AAAAinstaller", "ssh-ed25519 AAAAnewsystem"
+
+# ssh takes the first StrictHostKeyChecking it is given. Before the jump the old system answers anything
+# but a strict check. After it, a connection that checks reaches whatever runs now only when the run's
+# file holds that system's key, and one that doesn't check is recorded.
+checking = re.search(r"StrictHostKeyChecking=(\S+)", args)
+checking = checking.group(1) if checking else "no"
+jumped = os.path.exists(state("jumped"))
+if jumped and checking == "no":
+    with open(os.path.join(os.environ["STUB_LOG"], "ssh-unchecked"), "a") as f:
+        f.write(cmd + "\n")
+elif jumped or checking == "yes":
+    answers = env("STUB_SYSTEM_KEY", NEW) if os.path.exists(state("released")) else INSTALLER
+    known = re.search(r"UserKnownHostsFile=(\S+)", args)
+    try:
+        trusted = open(known.group(1)).read()
+    except (AttributeError, OSError):
+        trusted = ""
+    if not jumped or "autark8s-install %s\n" % answers not in trusted:
+        sys.stderr.write("Host key verification failed.\n")
+        sys.exit(255)
+
+if cmd == "umask 077; rm -rf /run/autark8s-install; mkdir /run/autark8s-install && cat > /run/autark8s-install/ks.in":
+    open(state("ks.in"), "w").write(sys.stdin.read())
+elif cmd.startswith("cd /run/autark8s-install && sh -s -- "):
+    open(state("prepare.cmd"), "w").write(cmd)
+    open(state("prepare.sh"), "w").write(sys.stdin.read())
+    if env("STUB_PREPARE") == "fail":
+        sys.stderr.write("install: images/pxeboot/vmlinuz does not match its checksum in the tree's .treeinfo\n")
+        sys.exit(1)
+    if env("STUB_PREPARE") != "nokey":
+        print("AUTARK8S-INSTALLER-HOSTKEY " + INSTALLER)
+elif cmd == "kexec -e":
+    if env("STUB_JUMP") == "fail":
+        sys.stderr.write("kexec: Nothing has been loaded!\n")
+        sys.exit(1)
+    if env("STUB_JUMP") != "dropped":
+        mark("jumped")
+    sys.exit(255)
+elif cmd == "kexec -u; rm -rf /run/autark8s-install":
+    mark("removed")
+elif cmd == "true":
+    pass
+elif cmd.startswith("test -e /tmp/autark8s-installed -o "):
+    # The play's own command runs here, against an installer's files under $STUB_SERVER/installer.
+    root, how = state("installer"), env("STUB_INSTALL", "installed")
+    for d in ("tmp", "sysroot-tmp", "run"):
+        os.makedirs(os.path.join(root, d), exist_ok=True)
+    open(os.path.join(root, "run/anaconda.pid"), "w").write("999999999" if how == "terminated" else str(os.getppid()))
+    if how in ("installed", "failed"):
+        open(os.path.join(root, "tmp/autark8s-" + how), "w").close()
+    local = cmd.replace("/mnt/sysroot/tmp/", root + "/sysroot-tmp/").replace("/tmp/autark8s", root + "/tmp/autark8s")
+    sys.exit(subprocess.call(["sh", "-c", local.replace("/run/anaconda.pid", root + "/run/anaconda.pid")]))
+elif cmd.startswith("if [ -e /tmp/autark8s-installed ]; then echo installed; else echo failed;"):
+    if env("STUB_INSTALL") == "failed":
+        print("failed\n==> /tmp/ks-script-pre.log <==\ninstall: the drive nvme-GONE isn't on the server\n"
+              "a line with %s in it\npart pv.system --passphrase=%s" % (env("STUB_LEAK", "nothing"), env("STUB_QUOTED", "nothing")))
+    elif env("STUB_INSTALL") == "never":
+        print("failed\n==> /tmp/packaging.log <==\nError: nothing provides a-package-the-tree-lacks")
+    elif env("STUB_INSTALL") == "terminated":
+        print("failed\n==> /tmp/anaconda.log <==\nERR kickstart.parsing: Unknown command: a-word-the-installer-rejects")
+    else:
+        print("installed")
+elif cmd == "cat /mnt/sysroot/etc/ssh/ssh_host_ed25519_key.pub":
+    sys.stdout.write("" if env("STUB_NEW_KEY") == "none" else NEW + " root@host-1\n")
+elif cmd == "touch /tmp/autark8s-release":
+    mark("released")
+elif cmd.startswith("if [ -e /etc/initrd-release ]; then echo initramfs;"):
+    print(env("STUB_ANSWERS", "initramfs"))
+else:
+    with open(os.path.join(os.environ["STUB_LOG"], "ssh-unexpected"), "a") as f:
+        f.write(cmd + "\n")
+    sys.exit(255)
 EOF
 }
 
-# scenario <name> [yq expression]: the stub ssh and stub Robot answer from this rendered scenario for the fixture host-1.
+# scenario <name> [yq expression]: the stub ssh answers from this rendered scenario for the fixture host-1.
 scenario() {
   cp "$gfx/$1.json" "$BATS_TEST_TMPDIR/sc.json"
-  A=$addr1 yq -i -p json -o json '.robot.address = strenv(A) | .nics[0].addrs = [strenv(A) + "/26"]' "$BATS_TEST_TMPDIR/sc.json"
+  A=$addr1 yq -i -p json -o json '.nics[0].addrs = [strenv(A) + "/26"] | .gateway = "192.0.2.1"' "$BATS_TEST_TMPDIR/sc.json"
   [ -z "${2:-}" ] || yq -i -p json -o json "$2" "$BATS_TEST_TMPDIR/sc.json"
   python3 -I "$gfx/render.py" "$BATS_TEST_TMPDIR/sc.json" > "$STUB_OBSERVED"
   python3 -I "$repo/ansible/roles/install/filter_plugins/install_guard.py" --commands "$gfx/host-1.declared.json" > "$STUB_COMMANDS"
-  yq -p json -o yaml '.commands.robot.stdout' "$STUB_OBSERVED" > "$STUB_ROBOT_STATUS"
   export STUB_SSH=scenario
 }
 
-# scenario_mirror: the stub ssh and stub Robot answer from the rendered host-2-rescue scenario, and the fixture repo's host-2
+# scenario_mirror: the stub ssh answers from the rendered host-2-rescue scenario, and the fixture repo's host-2
 # becomes the mirrored host of host-2.declared.json: its system on an array of two HDDs.
 scenario_mirror() {
   local host=host-2 file=$fx/topology/hosts/host-2.yaml
@@ -113,10 +179,9 @@ scenario_mirror() {
     "$gfx/host-2.declared.json" > "$BATS_TEST_TMPDIR/mirror-parts.yaml"
   P=$BATS_TEST_TMPDIR/mirror-parts.yaml yq -i '. *= load(strenv(P))' "$file"
   cp "$gfx/host-2-rescue.json" "$BATS_TEST_TMPDIR/sc.json"
-  A=$addr_mirror yq -i -p json -o json '.robot.address = strenv(A) | .nics[0].addrs = [strenv(A) + "/26"]' "$BATS_TEST_TMPDIR/sc.json"
+  A=$addr_mirror yq -i -p json -o json '.nics[0].addrs = [strenv(A) + "/26"] | .gateway = "192.0.2.1"' "$BATS_TEST_TMPDIR/sc.json"
   python3 -I "$gfx/render.py" "$BATS_TEST_TMPDIR/sc.json" > "$STUB_OBSERVED"
   python3 -I "$repo/ansible/roles/install/filter_plugins/install_guard.py" --commands "$gfx/host-2.declared.json" > "$STUB_COMMANDS"
-  yq -p json -o yaml '.commands.robot.stdout' "$STUB_OBSERVED" > "$STUB_ROBOT_STATUS"
   printf 'luks_passphrase: correct-horse-battery-staple\n' > "$fx/ansible/inventory/host_vars/$host.yml"
   export STUB_SSH=scenario
 }
@@ -136,7 +201,7 @@ play() {
   cd - >/dev/null
 }
 
-# untouched: no ssh connection was attempted, and Robot was never asked.
+# untouched: no ssh connection was attempted, and scripts/robot was never called.
 untouched() {
   if [ -s "$log/ssh" ]; then echo "ssh was called:"; cat "$log/ssh"; return 1; fi
   if [ -s "$log/robot" ]; then echo "robot was called:"; cat "$log/robot"; return 1; fi
@@ -150,12 +215,14 @@ refused_names() {
   untouched
 }
 
-# nothing_destructive: no install task started, and installimage was never called.
+# nothing_destructive: no task of the jump started, nothing was sent to the server, and scripts/robot was never called.
 nothing_destructive() {
-  if [[ $output == *"TASK [install : Refuse unless the names check and the guard held in this run]"* ]]; then
+  if [[ $output == *"TASK [install : Refuse to jump without this run's guard verdict and both names]"* ]]; then
     echo "a task past the guard ran:"; echo "$output"; return 1
   fi
-  if [ -s "$log/installimage" ]; then echo "installimage was called"; return 1; fi
+  if [ -s "$log/ssh-unexpected" ]; then echo "a command beyond the observation was sent:"; cat "$log/ssh-unexpected"; return 1; fi
+  if [ -s "$log/scp" ] || [ -s "$log/sftp" ]; then echo "a file was sent"; return 1; fi
+  if [ -s "$log/robot" ]; then echo "robot was called:"; cat "$log/robot"; return 1; fi
 }
 
 @test "names: no install_host and no limit refuses before any connection" {
@@ -207,7 +274,7 @@ nothing_destructive() {
   play --limit host-1 -e install_host=host-1 -e erase_confirmed=host-1
   [ "$status" -ne 0 ]
   [[ "$output" == *"UNREACHABLE"* ]]
-  [[ "$output" == *"observation hostname failed with exit code 255: hostname"* ]]
+  [[ "$output" == *"observation root failed with exit code 255: findmnt -n -o SOURCE,FSTYPE /"* ]]
   [[ "$output" == *"Nothing was changed."* ]]
   grep -q "$addr1" "$log/ssh"
   nothing_destructive
@@ -222,7 +289,7 @@ nothing_destructive() {
   nothing_destructive
 }
 
-@test "the observation trusts the rescue system's key for this run only, never the operator's known_hosts" {
+@test "the observation trusts the running system's key for this run only, never the operator's known_hosts" {
   play -e install_host=host-1 --check
   [[ "$(cat "$log/ssh")" == *"GlobalKnownHostsFile=/dev/null"* ]]
   [[ "$(cat "$log/ssh")" == *"StrictHostKeyChecking=accept-new"* ]]
@@ -248,7 +315,7 @@ nothing_destructive() {
 }
 
 @test "start-at: naming a task inside the include runs nothing, on any host" {
-  for task in "Run installimage" "Copy the passphrase to the rescue system" "Observe the server, read only" "Refuse before any change"; do
+  for task in "Jump into the installer" "Observe the server, read only" "Refuse before any change"; do
     : > "$log/ssh"
     play --start-at-task "$task" -e install_host=host-1 -e erase_confirmed=host-1
     [[ "$output" == *"No matching task \"$task\" found. Note: --start-at-task can only follow static includes."* ]]
@@ -269,7 +336,7 @@ nothing_destructive() {
   refused_names "install_host isn't set"
 }
 
-@test "check changes nothing: the dry run reads the server, prints the plan, and writes nothing" {
+@test "check changes nothing: the dry run reads the server, prints the plan with the kickstart, and writes nothing" {
   scenario host-1-rescue-with-signatures
   passphrase correct-horse-battery-staple
   before=$(snapshot)
@@ -278,14 +345,16 @@ nothing_destructive() {
   [ "$(snapshot)" = "$before" ]
   [ ! -s "$log/ssh-unexpected" ] || { echo "unexpected remote commands:"; cat "$log/ssh-unexpected"; return 1; }
   [ "$(wc -l < "$log/ssh")" -eq "$(yq -p json 'length' "$STUB_COMMANDS")" ]
-  for t in installimage scp sftp; do [ ! -s "$log/$t" ] || { echo "$t was called"; return 1; }; done
-  [ "$(grep -c 'host status host-1 --no-ssh' "$log/robot")" -eq 1 ]
-  grep -q 'host installimage host-1 --device /dev/nvme1n1' "$log/robot"
   [[ "$output" == *'"device": "/dev/nvme1n1"'* ]]
-  [[ "$output" == *'"# DRIVE1 is /dev/disk/by-id/nvme-EXAMPLE_NVME_960GB_S0000001"'* ]]
-  [[ "$output" == *'"DRIVE1 /dev/nvme1n1"'* ]]
-  [[ "$output" == *'"PART lvm system 40G crypt"'* ]]
-  [[ "$output" == *'"CRYPTPASSWORD <from luks_passphrase, not shown>"'* ]]
+  [[ "$output" == *'"installer": "https://repo.almalinux.org/almalinux/10/BaseOS/x86_64/os"'* ]]
+  [[ "$output" == *"ifname=inst0:00:00:5e:00:53:01 ip=$addr1::192.0.2.1:255.255.255.192:host-1:inst0:none nameserver=192.0.2.53 nameserver=192.0.2.54"* ]]
+  [[ "$output" == *"\"rootpw --iscrypted '*'\""* ]]
+  [[ "$output" == *'"system_drives=(nvme-EXAMPLE_NVME_960GB_S0000001)"'* ]]
+  [[ "$output" == *'"firmware=uefi"'* ]]
+  [[ "$output" == *'"host_name=host-1"'* ]]
+  [[ "$output" == *'"other_drives=(nvme-EXAMPLE_NVME_960GB_S0000002)"'* ]]
+  [[ "$output" == *"luks_options='--encrypted --luks-version=luks2 --passphrase="*"<luks_passphrase, not shown>"* ]]
+  [[ "$output" == *'"earlier_order=0004,0002"'* ]]
   [[ "$output" == *"listed by the clusters: ci, observability"* ]]
   [[ "$output" == *"signature on the system drive: LVM2_member on /dev/nvme1n1p3"* ]]
   [[ "$output" == *"volume group system on /dev/nvme1n1p3: destroyed"* ]]
@@ -301,7 +370,7 @@ nothing_destructive() {
   passphrase correct-horse-battery-staple
   play -e install_host=host-1 --check
   [ "$status" -ne 0 ]
-  [[ "$output" == *"G2 rescue: the hostname is host-1, not rescue"*"G6 running: virtqemud, qemu-system-x86 run"* ]]
+  [[ "$output" == *"G2 running system: / is /dev/mapper/system-root, a block device: the server must run from memory"*"G5 running: qemu-system-x86, virtqemud run"* ]]
   [[ "$output" == *"Nothing was changed."* ]]
   [ ! -s "$log/ssh-unexpected" ]
   nothing_destructive
@@ -311,29 +380,29 @@ nothing_destructive() {
   scenario host-1-rescue
   play -e install_host=host-1 --check
   [ "$status" -ne 0 ]
-  [[ "$output" == *"G5 target: the root is encrypted and luks_passphrase isn't set"* ]]
-  passphrase "short-PASSWD"
+  [[ "$output" == *"G4 target: the root is encrypted and luks_passphrase isn't set"* ]]
+  passphrase "short-secret"
   play -e install_host=host-1 --check
   [ "$status" -ne 0 ]
-  [[ "$output" == *"G5 target: luks_passphrase is shorter than 20 characters"* ]]
-  [[ "$output" == *"G5 target: luks_passphrase contains PASSWD"* ]]
-  [[ "$output" != *"short-PASSWD"* ]]
+  [[ "$output" == *"G4 target: luks_passphrase is shorter than 20 characters"* ]]
+  [[ "$output" != *"short-secret"* ]]
   passphrase "correct-horse-battery-staple"
-  play -e install_host=host-1 -e erase_confirmed=host-1 -e luks_passphrase=short-PASSWD
+  play -e install_host=host-1 -e erase_confirmed=host-1 -e luks_passphrase=short-secret
   [ "$status" -ne 0 ]
-  [[ "$output" == *"G5 target: luks_passphrase is shorter than 20 characters"* ]]
+  [[ "$output" == *"G4 target: luks_passphrase is shorter than 20 characters"* ]]
   nothing_destructive
 }
 
-@test "the dry run refuses on Robot's answer, and when Robot can't be asked" {
-  scenario host-1-rescue '.robot.cancelled = true'
+@test "the dry run of a server that booted with BIOS shows a kickstart for BIOS, with no change to boot entries" {
+  scenario host-1-rescue '.firmware = "bios" | .boot_order = null'
   passphrase correct-horse-battery-staple
   play -e install_host=host-1 --check
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"G4 Robot: server 1234567 is cancelled"* ]]
-  STUB_ROBOT_RC=1 play -e install_host=host-1 --check
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"observation robot failed with exit code 1"* ]]
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [[ "$output" == *'"firmware=bios"'* ]]
+  [[ "$output" != *"earlier_order="* ]]
+  [[ "$output" != *"efibootmgr"* ]]
+  [[ "$output" == *"Dry run: nothing was changed."* ]]
+  nothing_destructive
 }
 
 @test "a tool's warning on stderr doesn't refuse the dry run: the observation runs without a pty" {
@@ -344,23 +413,203 @@ nothing_destructive() {
   [[ "$output" == *"volume group system on /dev/nvme1n1p3: destroyed"* ]]
 }
 
-@test "the dry run of a mirrored host shows both target drives" {
+@test "the dry run of a mirrored host shows both target drives, and a kickstart that names both in the host file's order" {
   scenario_mirror
   play -e install_host=host-2 --check
   [ "$status" -eq 0 ] || { echo "$output"; return 1; }
   [ ! -s "$log/ssh-unexpected" ] || { echo "unexpected remote commands:"; cat "$log/ssh-unexpected"; return 1; }
-  grep -q 'host installimage host-2 --device /dev/sdb --device /dev/sda' "$log/robot"
   [[ "$output" == *'"targets"'* ]]
   [[ "$output" == *'"id": "ata-EXAMPLE_HDD_6TB_S0000001"'* ]]
   [[ "$output" == *'"device": "/dev/sdb"'* ]]
   [[ "$output" == *'"id": "ata-EXAMPLE_HDD_6TB_S0000002"'* ]]
   [[ "$output" == *'"device": "/dev/sda"'* ]]
-  [[ "$output" == *'"DRIVE1 /dev/sdb"'* ]]
-  [[ "$output" == *'"DRIVE2 /dev/sda"'* ]]
-  [[ "$output" == *'"SWRAID 1"'* ]]
-  [[ "$output" == *'"SWRAIDLEVEL 1"'* ]]
-  [[ "$output" == *"vms is declared on these drives: what they hold now is erased, and the storage role makes vms after the install"* ]]
-  [[ "$output" != *"erased:"* ]]
+  [[ "$output" == *'"system_drives=(ata-EXAMPLE_HDD_6TB_S0000001 ata-EXAMPLE_HDD_6TB_S0000002)"'* ]]
+  [[ "$output" == *'"other_drives=()"'* ]]
   [[ "$output" == *"Dry run: nothing was changed."* ]]
   nothing_destructive
+}
+
+sentinel=correct-horse-battery-staple
+
+# real_run [args]: the install of host-1 for real, against the stub server, with one-second waits.
+real_run() {
+  play -e install_host=host-1 -e erase_confirmed=host-1 -e install_installer_wait=1 -e install_install_wait=1 \
+    -e install_reboot_wait=1 "$@"
+}
+
+# not_installed: the run failed, the installer was never told to reboot, and the operator's known_hosts is as it was.
+not_installed() {
+  [ "$status" -ne 0 ] || { echo "the run passed"; echo "$output"; return 1; }
+  [ ! -e "$STUB_SERVER/released" ] || { echo "the installer was released"; return 1; }
+  [ "$(cat "$HOME/.ssh/known_hosts")" = operator-known-hosts-line ]
+  [[ "$output" != *"$sentinel"* ]]
+}
+
+@test "a real run sends the kickstart to the server's memory, jumps, follows the install, and writes the new host's key to known_hosts" {
+  scenario host-1-rescue
+  passphrase "$sentinel"
+  real_run
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ ! -s "$log/ssh-unexpected" ] || { echo "unexpected remote commands:"; cat "$log/ssh-unexpected"; return 1; }
+  ks=$STUB_SERVER/ks.in
+  grep -qx "rootpw --iscrypted '\*'" "$ks"
+  grep -q '^sshpw --username=root --sshkey "ssh-' "$ks"
+  grep -q '^sshkey --username=root "ssh-' "$ks"
+  grep -qx '@INSTALLER_HOST_KEY@' "$ks"
+  grep -qx "luks_options='--encrypted --luks-version=luks2 --passphrase=$sentinel'" "$ks"
+  grep -qx 'system_drives=(nvme-EXAMPLE_NVME_960GB_S0000001)' "$ks"
+  grep -qx 'earlier_order=0004,0002' "$ks"
+  grep -qx 'logvol / --vgname=system --name=root --fstype=xfs --percent=100' "$ks"
+  [[ "$(cat "$STUB_SERVER/prepare.cmd")" == *"sh -s -- https://repo.almalinux.org/almalinux/10/BaseOS/x86_64/os 'ifname=inst0:00:00:5e:00:53:01 ip=$addr1::192.0.2.1:255.255.255.192:host-1:inst0:none nameserver=192.0.2.53 nameserver=192.0.2.54'" ]]
+  cmp -s "$STUB_SERVER/prepare.sh" "$repo/ansible/roles/install/files/prepare-jump.sh" || [ "$(cat "$STUB_SERVER/prepare.sh")" = "$(cat "$repo/ansible/roles/install/files/prepare-jump.sh")" ]
+  [ -e "$STUB_SERVER/jumped" ]
+  [ -e "$STUB_SERVER/released" ]
+  [ "$(cat "$HOME/.ssh/known_hosts")" = "operator-known-hosts-line
+$addr1 ssh-ed25519 AAAAnewsystem" ]
+  [[ "$output" == *"host-1 is installed, and its initramfs waits for the passphrase"*"scripts/unlock host-1"* ]]
+  [[ "$output" != *"$sentinel"* ]]
+  [ ! -s "$log/robot" ]
+  [ ! -s "$log/scp" ]
+  [ ! -s "$log/sftp" ]
+  if ls "$TMPDIR"/*.known_hosts* >/dev/null 2>&1; then echo "the run's known_hosts file is left"; return 1; fi
+}
+
+@test "a real run on a mirrored host jumps with a kickstart that names every drive of the mirror" {
+  scenario_mirror
+  play -e install_host=host-2 -e erase_confirmed=host-2 -e "luks_passphrase=$sentinel" -e install_installer_wait=1 \
+    -e install_install_wait=1 -e install_reboot_wait=1
+  [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; return 1; }
+  grep -qx 'system_drives=(ata-EXAMPLE_HDD_6TB_S0000001 ata-EXAMPLE_HDD_6TB_S0000002)' "$STUB_SERVER/ks.in"
+  [ -e "$STUB_SERVER/jumped" ]
+  [ -e "$STUB_SERVER/released" ]
+}
+
+@test "secret never in output: at -vvvv --diff, the passphrase is in no output and in no file but the kickstart in the server's memory" {
+  scenario host-1-rescue
+  passphrase "$sentinel"
+  real_run -vvvv --diff
+  [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; return 1; }
+  [[ "$output" != *"$sentinel"* ]]
+  hits=$(grep -rlF -- "$sentinel" "$BATS_TEST_TMPDIR" | grep -v -e "^$fx/ansible/inventory/host_vars/" -e "^$STUB_SERVER/ks.in$" || true)
+  [ -z "$hits" ] || { echo "the passphrase is in: $hits"; return 1; }
+  # A module sent as a file holds its arguments; the kickstart's goes down a pipe.
+  sent=$(awk '/^TASK \[install : Send the kickstart/ { on = 1; next } /^TASK \[/ { on = 0 } on' <<< "$output")
+  [ -n "$sent" ]
+  [[ "$sent" != *AnsiballZ* ]] || { echo "the task that sends the kickstart wrote its module to the controller's disk"; return 1; }
+}
+
+@test "a jump that can't be prepared leaves the drives alone: the kickstart is removed from the server, and nothing jumps" {
+  scenario host-1-rescue
+  passphrase "$sentinel"
+  STUB_PREPARE=fail real_run
+  not_installed
+  [[ "$output" == *"does not match its checksum"* ]]
+  [[ "$output" == *"Nothing on the server's drives was changed."* ]]
+  [ -e "$STUB_SERVER/removed" ]
+  [ ! -e "$STUB_SERVER/jumped" ]
+  STUB_PREPARE=nokey real_run
+  not_installed
+  [[ "$output" == *"no AUTARK8S-INSTALLER-HOSTKEY line"* ]]
+  [ ! -e "$STUB_SERVER/jumped" ]
+}
+
+@test "a jump that doesn't happen is cleaned up: the kickstart is removed and the installer unloaded, at once" {
+  scenario host-1-rescue
+  passphrase "$sentinel"
+  STUB_JUMP=fail real_run
+  not_installed
+  [[ "$output" == *"kexec did not start the installer (exit code 1)"*"Nothing has been loaded"* ]]
+  [ -e "$STUB_SERVER/removed" ]
+  rm "$STUB_SERVER/removed"
+  # The connection ends as after a jump, but the old system still answers.
+  STUB_JUMP=dropped real_run -e install_installer_wait=600
+  not_installed
+  [[ "$output" == *"The server did not jump"* ]]
+  [ -e "$STUB_SERVER/removed" ]
+  [[ "$output" != *"Wait for the installer's SSH server"* ]]
+}
+
+@test "the checks of the installer's and the new system's key hold when the environment turns host key checking off" {
+  scenario host-1-rescue
+  passphrase "$sentinel"
+  ANSIBLE_HOST_KEY_CHECKING=False real_run
+  [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; return 1; }
+  [ ! -s "$log/ssh-unchecked" ] || { echo "unchecked after the jump:"; cat "$log/ssh-unchecked"; return 1; }
+}
+
+@test "a failed install is not rebooted: the installer's last lines are shown, without a line that holds the passphrase" {
+  scenario host-1-rescue
+  passphrase "$sentinel"
+  STUB_INSTALL=failed STUB_LEAK=$sentinel STUB_QUOTED=another-form-of-it real_run -vvv
+  not_installed
+  [[ "$output" == *"The install failed, and the server stays in the installer."* ]]
+  [[ "$output" == *"install: the drive nvme-GONE isn't on the server"* ]]
+  [[ "$output" != *another-form-of-it* ]]
+}
+
+@test "an install that doesn't end by its deadline fails, and is not rebooted" {
+  scenario host-1-rescue
+  passphrase "$sentinel"
+  STUB_INSTALL=never real_run
+  not_installed
+  [[ "$output" == *"The install had not ended after 1 seconds, and the server stays in the installer."* ]]
+  [[ "$output" == *"Error: nothing provides a-package-the-tree-lacks"* ]]
+  [[ "$output" != *"did not answer"* ]]
+}
+
+@test "an installer that ends without finishing fails the install at once, with the end of its log" {
+  scenario host-1-rescue
+  passphrase "$sentinel"
+  STUB_INSTALL=terminated real_run -e install_install_wait=20
+  not_installed
+  [[ "$output" == *"The install failed, and the server stays in the installer."* ]]
+  [[ "$output" == *"Unknown command: a-word-the-installer-rejects"* ]]
+}
+
+@test "an install that shows no host key for the new system is not rebooted" {
+  scenario host-1-rescue
+  passphrase "$sentinel"
+  STUB_NEW_KEY=none real_run
+  not_installed
+  [[ "$output" == *"The installer holds no ed25519 host key for the new system."* ]]
+}
+
+@test "a system that answers with another key after the reboot is refused, and known_hosts is left alone" {
+  scenario host-1-rescue
+  passphrase "$sentinel"
+  STUB_SYSTEM_KEY="ssh-ed25519 AAAAsomethingelse" real_run
+  [ "$status" -ne 0 ]
+  [ -e "$STUB_SERVER/released" ]
+  [[ "$output" == *"a provider's rescue system"*"did not answer in 1 seconds"* ]]
+  [[ "$output" == *"Host key verification failed"* ]]
+  [ "$(cat "$HOME/.ssh/known_hosts")" = operator-known-hosts-line ]
+}
+
+@test "an unencrypted root needs no passphrase: the kickstart has no LUKS option, and the system answers after the reboot" {
+  scenario host-1-rescue
+  yq -i '.storage.system.encrypted = false' "$fx/topology/hosts/host-1.yaml"
+  STUB_ANSWERS=system real_run
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  grep -qx "luks_options=''" "$STUB_SERVER/ks.in"
+  grep -qx 'encrypted=no' "$STUB_SERVER/ks.in"
+  [[ "$output" == *"host-1 is installed, and its system answers"* ]]
+  [[ "$output" != *"scripts/unlock"* ]]
+}
+
+@test "the jump refuses without this run's guard verdict and both names" {
+  cat > "$BATS_TEST_TMPDIR/jump.yml" <<EOF
+- hosts: host-1
+  gather_facts: false
+  tasks:
+    - ansible.builtin.include_role: { name: install, tasks_from: jump }
+EOF
+  cd "$fx/ansible"
+  for vars in '{}' '{"install_verdict": {"ok": false, "errors": ["G2 running system: x"], "targets": []}, "install_host": "host-1", "erase_confirmed": "host-1"}' \
+    '{"install_verdict": {"ok": true, "targets": [{"id": "a", "device": "/dev/a"}]}, "install_kickstart_problems": [], "install_host": "host-1"}' \
+    '{"install_verdict": {"ok": true, "targets": [{"id": "a", "device": "/dev/a"}]}, "install_host": "host-1", "erase_confirmed": "host-1"}'; do
+    run ansible-playbook "$BATS_TEST_TMPDIR/jump.yml" -e "$vars"
+    [ "$status" -ne 0 ] || { echo "jumped with $vars"; return 1; }
+    [[ "$output" == *"The jump runs only after the names check and this run's guard."* ]]
+    untouched
+  done
 }

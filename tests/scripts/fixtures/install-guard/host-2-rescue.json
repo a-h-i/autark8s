@@ -1,72 +1,54 @@
 {
-  "name": "host-2",
-  "system_drives": [
-    "ata-EXAMPLE_HDD_6TB_S0000001",
-    "ata-EXAMPLE_HDD_6TB_S0000002"
-  ],
-  "hostname": "rescue",
-  "cmdline": "BOOT_IMAGE=/vmlinuz BOOTIF=01-00-00-5e-00-53-02 ip=198.51.100.75::198.51.100.65:255.255.255.192:rescue:eth0:off nameserver=185.12.64.1",
-  "root": {
-    "source": "none",
-    "fstype": "tmpfs"
+ "name": "host-2",
+ "system_drives": [
+  "ata-EXAMPLE_HDD_6TB_S0000001",
+  "ata-EXAMPLE_HDD_6TB_S0000002"
+ ],
+ "root": {
+  "source": "none",
+  "fstype": "tmpfs"
+ },
+ "drives": {
+  "ata-EXAMPLE_HDD_6TB_S0000001": {
+   "dev": "/dev/sdb",
+   "size": 6001143054336,
+   "pttype": null,
+   "signatures": [],
+   "children": []
   },
-  "installimage": "/root/.oldroot/nfs/install/installimage",
-  "python3": "Python 3.11.2",
-  "images": [
-    "/root/.oldroot/nfs/images/Alma-1002-amd64-base.tar.zst",
-    "/root/.oldroot/nfs/images/Debian-1300-trixie-amd64-base.tar.gz"
-  ],
-  "drives": {
-    "ata-EXAMPLE_HDD_6TB_S0000001": {
-      "dev": "/dev/sdb",
-      "size": 6001143054336,
-      "pttype": null,
-      "signatures": [],
-      "children": []
-    },
-    "ata-EXAMPLE_HDD_6TB_S0000002": {
-      "dev": "/dev/sda",
-      "size": 6001143054336,
-      "pttype": null,
-      "signatures": [],
-      "children": []
-    }
-  },
-  "extra_by_id": [
-    "wwn-0x50000000000000b1 /dev/sdb",
-    "wwn-0x50000000000000b2 /dev/sda"
-  ],
-  "other_disks": [],
-  "nics": [
-    {
-      "name": "eth0",
-      "mac": "00:00:5e:00:53:02",
-      "physical": true,
-      "addrs": [
-        "198.51.100.75/26"
-      ]
-    }
-  ],
-  "pvs": [],
-  "processes": [],
-  "robot": {
-    "server": 2345678,
-    "address": "198.51.100.75",
-    "cancelled": false,
-    "rescue": "not armed"
-  },
-  "config": {
-    "drives": [
-      {
-        "id": "ata-EXAMPLE_HDD_6TB_S0000001",
-        "dev": "/dev/sdb"
-      },
-      {
-        "id": "ata-EXAMPLE_HDD_6TB_S0000002",
-        "dev": "/dev/sda"
-      }
-    ],
-    "image": "/root/.oldroot/nfs/images/Alma-1002-amd64-base.tar.zst",
-    "crypt": true
+  "ata-EXAMPLE_HDD_6TB_S0000002": {
+   "dev": "/dev/sda",
+   "size": 6001143054336,
+   "pttype": null,
+   "signatures": [],
+   "children": []
   }
+ },
+ "extra_by_id": [
+  "wwn-0x50000000000000b1 /dev/sdb",
+  "wwn-0x50000000000000b2 /dev/sda"
+ ],
+ "other_disks": [],
+ "nics": [
+  {
+   "name": "eth0",
+   "mac": "00:00:5e:00:53:02",
+   "physical": true,
+   "addrs": [
+    "198.51.100.75/26"
+   ]
+  }
+ ],
+ "pvs": [],
+ "processes": [],
+ "firmware": "uefi",
+ "boot_order": [
+  4,
+  2
+ ],
+ "gateway": "198.51.100.65",
+ "resolvers": [
+  "192.0.2.53",
+  "192.0.2.54"
+ ]
 }

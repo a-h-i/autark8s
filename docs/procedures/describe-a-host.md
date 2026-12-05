@@ -33,7 +33,7 @@ storage:
     vms: { on: <the same drive>, size_gib: <what's left>, encrypted: true }
 ```
 
-For a system on a mirror of two or more drives, name the array in `system.on` and list its drives in the order installimage is to take them. The volume groups for VMs can sit on the same array:
+For a system on a mirror of two or more drives, name the array in `system.on` and list its drives. The volume groups for VMs can sit on the same array:
 
 ```yaml
 storage:

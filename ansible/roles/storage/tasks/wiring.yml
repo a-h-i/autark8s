@@ -73,7 +73,7 @@
   ansible.builtin.assert:
     that: storage_mdadm_conf_text.content | b64decode is search('UUID=' ~ storage_wiring_result.root_md_uuid)
     fail_msg: >-
-      /etc/mdadm.conf doesn't name the root's array {{ storage_wiring_result.root_md_uuid }}, which installimage wrote
+      /etc/mdadm.conf doesn't name the root's array {{ storage_wiring_result.root_md_uuid }}, which the install wrote
       there, outside the storage role's block: add its line back from `mdadm --detail --scan`.
     quiet: true
   when: storage_wiring_result.root_md_uuid is truthy

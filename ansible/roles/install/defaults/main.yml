@@ -1,0 +1,17 @@
+---
+# The AlmaLinux tree the installer's kernel, its initrd and the packages come from.
+install_tree: https://repo.almalinux.org/almalinux/10/BaseOS/x86_64/os
+# Resolvers for the installer and the installed system, in place of the ones the server uses now.
+install_nameservers: []
+# Extra arguments for the installer's kernel, and for the installed system's.
+install_installer_args: ""
+install_system_args: ""
+# Extra ssh options for every connection of the run.
+install_ssh_args: ""
+# Where the new host's SSH key is written, and the name it is written under.
+install_known_hosts_file: "{{ lookup('ansible.builtin.env', 'HOME') }}/.ssh/known_hosts"
+install_known_hosts_name: "{{ ansible_host }}"
+# Seconds to wait for the installer's SSH server, for the install, and for the installed system.
+install_installer_wait: 600
+install_install_wait: 2400
+install_reboot_wait: 900

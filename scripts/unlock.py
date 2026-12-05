@@ -14,6 +14,8 @@ PROMPT_WAIT = 30
 QUIET = 0.5
 AFTER_WAIT = 60
 SETTLE = float(os.environ.get("AUTARK8S_UNLOCK_SETTLE", "8"))
+# ssh takes the first value it is given for an option, so these hold whatever follows them.
+CHECKED = ["-o", "StrictHostKeyChecking=yes", "-o", "BatchMode=yes"]
 PENDING = 'test -e /etc/initrd-release && grep -h "^Message=" /run/systemd/ask-password/ask.* 2>/dev/null'
 
 
@@ -40,7 +42,7 @@ def drain_quiet(fd):
     return seen
 
 
-def main(address, vars_file):
+def main(address, vars_file, options):
     decrypt = subprocess.run(["sops", "-d", "--extract", '["luks_passphrase"]', vars_file],
                              capture_output=True, check=False)
     if decrypt.returncode != 0 or not decrypt.stdout.strip():
@@ -49,8 +51,8 @@ def main(address, vars_file):
 
     pid, fd = pty.fork()
     if pid == 0:
-        os.execvp("ssh", ["ssh", "-tt", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
-                          "root@" + address, "systemd-tty-ask-password-agent", "--query"])
+        os.execvp("ssh", ["ssh", "-tt"] + CHECKED + ["-o", "ConnectTimeout=10"] + options
+                  + ["root@" + address, "systemd-tty-ask-password-agent", "--query"])
 
     seen, eof = read_until(fd, lambda s: b"passphrase" in s.lower(), PROMPT_WAIT)
     if b"passphrase" not in seen.lower():
@@ -74,7 +76,7 @@ def main(address, vars_file):
     if code != 0:
         sys.exit("ssh to %s ended with exit code %d after the passphrase" % (address, code))
     time.sleep(SETTLE)
-    pending = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "root@" + address, PENDING],
+    pending = subprocess.run(["ssh"] + CHECKED + ["-o", "ConnectTimeout=5"] + options + ["root@" + address, PENDING],
                              capture_output=True, check=False)
     asking = [line[len("Message="):] for line in pending.stdout.decode(errors="replace").splitlines()
               if line.startswith("Message=")]
@@ -85,4 +87,4 @@ def main(address, vars_file):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2])
+    main(sys.argv[1], sys.argv[2], sys.argv[3:])

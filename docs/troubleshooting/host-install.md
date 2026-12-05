@@ -1,47 +1,65 @@
-# The install playbook refuses, or installimage fails
+# The install playbook refuses, or the install fails
 
-`scripts/ansible install <host> -- -e install_host=<host>` is the dry run: it reads the host, prints the plan and every refusal, and changes nothing. Start there.
+`scripts/ansible install <host> -- -e install_host=<host>` is the dry run: it reads the server, prints the plan and every refusal, and changes nothing. Start there.
 
 ## Healthy
 
-- The dry run's plan has an empty `refusals` list, `targets` that are the host file's system drives (one, or each drive of the system array, in the host file's order), and a `config` ending in the `IMAGE` line (and `CRYPTPASSWORD <from luks_passphrase, not shown>` for an encrypted root).
-- The real run prints installimage's output with `INSTALLATION COMPLETE`, reboots the host, and ends with the next commands.
+- The dry run's plan has an empty `refusals` list, `targets` that are the host file's system drives (one, or each drive of the system array, in the host file's order), and a `kickstart` whose `%pre` names those drives in `system_drives` and every other drive of the host in `other_drives`.
+- The real run jumps into the installer, waits for the install, lets the installer reboot, and ends with "`<host>` is installed" and the next commands.
+- The installed host has, on each system drive, an EFI partition (UEFI) or a BIOS boot partition (BIOS), then `/boot` and the root's partition. On a mirror these are RAID 1 arrays named `<host>:esp` (UEFI only), `<host>:boot` and `<host>:root`. An encrypted root is one LUKS2 volume under the volume group `system`.
 
 ## A refusal
 
-The play lists every reason at once. Each belongs to one of these:
+The play lists every reason at once, and has changed nothing. A wrong name on the command line is refused alone, before the server is contacted.
 
-| The play says the host | Look at |
+| The play says | Look at |
 |---|---|
-| isn't named, or is named differently by `install_host`, `erase_confirmed` and `--limit` | The command line: one host, the same name in each place |
-| isn't in the rescue system | `ssh root@<ip> 'hostname; cat /proc/cmdline; findmnt -no SOURCE /'`: the hostname is `rescue`, the command line has `BOOTIF=`, and the root isn't a block device. After a completed install the rescue system carries the server's name: boot it again with `scripts/robot host rescue <host> --reset --confirm <host>` |
-| doesn't match its host file | `scripts/robot host probe <ip> --name <host>` against `hardware` in the host file: the drives by their by-id names, the uplink's MAC, the address |
-| isn't the one Robot knows | `scripts/robot host status <host> --no-ssh`: the Robot number, the address, and not cancelled |
-| has no valid target, image or passphrase | `storage.system.on` is one of `hardware.drives`, or an array of them; the config's image exists (`ls /root/.oldroot/nfs/images/`; Hetzner renames images); `luks_passphrase` is one line, at least 20 characters, without `PASSWD` |
-| says "the root is encrypted and luks_passphrase isn't set", although `ansible/inventory/host_vars/<host>.sops.yaml` holds it | `ls ansible/collections/`: a fresh worktree or checkout has no collections, so the sops vars plugin doesn't load and no `*.sops.yaml` host variable is read. `mise run ansible-deps` installs them |
-| says "the config's drives are ..., not the system drives ..." | The config's `DRIVE<n>` lines aren't the system drives' devices, in the host file's order: a `DRIVE2` missing, one too many, or the wrong device. The drives' kernel names (`sda`, `sdb`) change between boots, so don't read them from an earlier run: `scripts/robot host installimage <host>` asks the host again |
-| says "the config names 2 drives without SWRAID 1" | The config has several `DRIVE` lines and not `SWRAID 1`. Generate it again with `scripts/robot host installimage <host>`; a mirrored system always has `SWRAID 1` |
-| says "the system drive <id> isn't on the host" | One drive of the system array isn't there: a drive that failed or was replaced has a new `id`. `ls /dev/disk/by-id/` on the rescue system, and `scripts/robot host probe <host> --write --force` records the new one. The host file's array must name it too |
-| says "the system array <name> lists the drive <id> twice", or "has <n> drive(s); a mirror needs two or more" | `storage.arrays.<name>.drives` in the host file: each system drive once, and at least two of them. A mirror of one drive, or of a drive with itself, isn't one |
-| is in use | `ssh root@<ip> 'findmnt; pgrep -a "qemu|libvirtd|virtqemud|installimage"'`: nothing on its drives mounted, none of these running. An installimage from a stopped run may still be going |
-| gave no answer to a command | The refusal names the command. Run it by hand over SSH and read its error |
+| `G1 names`: the host isn't named, or is named differently by `install_host`, `erase_confirmed` and `--limit` | The command line: one host, the same name in each place |
+| `G2 running system`: "/ is /dev/..., a block device: the server must run from memory" | The server runs an installed system. Boot its rescue system; at Hetzner, `scripts/robot host rescue <host> --reset --confirm <host>` |
+| `G2 running system`: "`<tool>` isn't on the server" | The running system lacks `kexec`, `curl`, `cpio`, `sha256sum` or `ssh-keygen`. Install it there, or boot another system |
+| `G3 hardware`: a drive "isn't on the server", or a disk "isn't in the host file's hardware.drives" | `ls -l /dev/disk/by-id/` on the server against `hardware.drives` in the host file. Every drive of the server is listed, and nothing else. A replaced drive has a new id. A disk that is the medium the running system booted from, such as a USB stick or virtual media, doesn't belong in the host file: boot the server from the network or its rescue system instead |
+| `G3 hardware`: no NIC, or several, "have the permanent MAC", or the NIC "doesn't hold the host's address" | `ip -br link` and `ip -br addr` on the server against `hardware.uplink.mac` and `address` in the host file |
+| `G3 hardware`: "no default route goes through ..." or "names no resolver the installer could reach" | `ip route` and `/etc/resolv.conf` on the server. The installer gets the address, gateway and resolvers the running system has; set `install_nameservers` when its resolver is one only it can reach, such as `127.0.0.53` |
+| `G4 target`: "the system drive `<id>` isn't on the server", "isn't in hardware.drives" or "not a whole disk" | `storage.system.on` is one of `hardware.drives`, or an array of them |
+| `G4 target`: "the system array `<name>` lists the drive `<id>` twice", or "has `<n>` drive(s); a mirror needs two or more" | `storage.arrays.<name>.drives` in the host file: each system drive once, and at least two of them |
+| `G4 target`: "the system drive `<id>` holds ... MiB, and its partitions need ... MiB" | `boot_gib` and `root_gib` in `storage.system` against the smallest system drive |
+| `G4 target`: "luks_passphrase ..." | `luks_passphrase` is one line of at least 20 characters |
+| `G4 target`: "the root is encrypted and luks_passphrase isn't set", although `ansible/inventory/host_vars/<host>.sops.yaml` holds it | `ls ansible/collections/`: a fresh worktree or checkout has no collections, so the sops vars plugin doesn't load and no `*.sops.yaml` host variable is read. `mise run ansible-deps` installs them |
+| `G5 running`: a device "is mounted at ...", or `qemu`, `libvirtd` or `virtqemud` "run" | `findmnt` and `pgrep -a "qemu|libvirtd|virtqemud"` on the server: nothing on its drives mounted, none of these running |
+| "observation `<name>` isn't in its format", "failed with exit code", "printed nothing" or "is missing" | The refusal names the command. Run it by hand over SSH and read its error; a tool the running system lacks, such as `pvs` or `lsblk`, shows here |
 
-## installimage fails
+## The jump fails
 
-The host stays in the rescue system, and the play has removed the config and the passphrase copy.
+Nothing on the server's drives has changed, and the play removed the kickstart from the server's memory. Likely causes, none seen on a real server:
 
-- **installimage's own log:** `ssh root@<ip> 'tail -40 /root/debug.txt'`.
-- **post-install's output** goes to its own file: `ssh root@<ip> 'cat /root/postinstall_debug.txt'`. An encrypted root needs it to end with one `AUTARK8S-HOSTKEY` line: without it the play won't reboot, because nobody could unlock the root.
-- **"the system drive is X now, not DRIVE<n> Y", or "the config has N DRIVE lines, not the M system drives":** the play checks each system drive and the config once more right before installimage runs, and refused. A drive's kernel name changed since the dry run, or the config isn't the one the dry run judged. installimage didn't run, so the system drives are as they were. The other drives of the host were already erased before this check, as the dry run said. Run the dry run again.
-- **`Cancelled.` right after the config is printed:** installimage rejected the config. `debug.txt` says which line; an invalid `IMAGE` shows as "no valid FILETYPE for images".
-- **Nothing printed for a long time:** the play shows installimage's output only at the end. `ssh root@<ip> tail -f /root/<host>.log` shows it meanwhile.
+- **"The jump was not prepared":** the message carries the failed step's error. The server could not download the installer's kernel or initrd from `install_tree` (`curl -sI <install_tree>/.treeinfo` on the server), a download didn't match the tree's checksum, or `kexec` refused to load the installer: `cat /proc/sys/kernel/kexec_load_disabled` prints `1` on a system that disables it.
+- **"The server did not jump: the connection ended, but its old system still answers", or "kexec did not start the installer (exit code `<n>`)":** the installer was loaded and not started. `dmesg | tail` on the server.
+- **"the installer's SSH server did not answer in 600 seconds":** the server jumped and the installer didn't come up on the network. Look at the server's console. The installer takes its address from the kernel arguments the plan shows as `installer_arguments`; a wrong gateway, or a NIC the installer's kernel has no driver for, shows there.
 
-Running the install again is safe once the cause is fixed. After installimage has completed once, boot the rescue system again first.
+## The install fails
 
-## After installimage
+The play prints the installer's last lines, and the server stays in the installer. Every drive of the host may already be erased.
 
-- **The play refuses to reboot because rescue is armed:** `scripts/robot host rescue <host> --off`, then `ssh root@<ip> reboot`.
-- **The play waits for the rescue system to stop answering:** the reboot didn't happen. `ssh root@<ip> uptime` shows it; `ssh root@<ip> reboot` lets the waiting play carry on.
-- **The key that answers isn't the one post-install printed:** something else answers on that address, or the server booted another system. `scripts/robot host status <host>` shows which system runs. The play wrote nothing to your `known_hosts`.
-- **The play was stopped on your machine:** installimage carries on, and its job removes the config and the passphrase copy when it ends. Its output stays in `/root/<host>.log` until the next run.
-- **On the installed system,** `/installimage.conf` holds the passphrase line until `scripts/ansible host <host> --apply` removes it.
+**Logging in to the installer:** it takes the admins' keys. Its host key was made for that run and is in no file of yours, so check nothing against it: `ssh -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no root@<ip>`, and enter no secret there. The logs are `/tmp/anaconda.log`, `/tmp/packaging.log` and `/tmp/ks-script-*.log`.
+
+Causes seen, in a test VM:
+
+- **"The installer will now terminate" at the end of `anaconda.log`:** the installer could not read the kickstart, and no script of it ran after `%pre`. The lines above it name the command.
+
+Likely causes:
+
+- **A `%post` script failed:** "The install failed", and `/mnt/sysroot/tmp/ks-script-*.log` in the installer has the script's output.
+- **"install: the drive `<id>` isn't on the server", or "the drives `<id>` and `<id>` are both ...":** the installer's kernel sees the drives differently from the system the play observed. No drive was changed. `ls -l /dev/disk/by-id/` in the installer shows its names.
+- **`mdadm` or `wipefs` fails in `ks-script-*.log`:** an array or a volume of an earlier install still holds a drive. `cat /proc/mdstat` and `lsblk` in the installer show which.
+- **A package or the repository can't be read:** the installer can't reach `install_tree`, or the tree changed during the install. Run the install again.
+- **"The install had not ended after ... seconds":** the installer is still working or hangs. Its console and `/tmp/anaconda.log` show where.
+
+Running the install again is safe once the cause is fixed: boot the system that runs from memory again first.
+
+## After the install
+
+Likely causes, none seen on a real server:
+
+- **"The installer holds no ed25519 host key for the new system":** the install ended, and the new system has no `/etc/ssh/ssh_host_ed25519_key.pub` the play can read. The play did not let the installer reboot; `ls /mnt/sysroot/etc/ssh/` in the installer.
+- **The installed system doesn't answer in time:** the play read the new system's key from the installer and accepts no other. Look at the server's console: a boot that stops before the network is up, or a firmware that started something else. On UEFI the install keeps the boot order it found, with the new system in the old system's place, so a server that boots from the network first still does.
+- **The play was stopped on your machine after the jump:** the installer finishes and reboots by itself ten minutes later. No file of yours has the new host's key: install again.

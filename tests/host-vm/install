@@ -1,0 +1,138 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: tests/host-vm/install [--keep] [<variant>...]
+#
+# Runs the install playbook against throwaway VMs, one for each variant; with
+# none named, all four: uefi, uefi-mirror, bios and bios-mirror
+# (tests/host-vm/vm.sh).
+# For each variant:
+#   - the VM starts in a system that runs from memory, as a rescue system does,
+#     and the playbook installs the variant's host file
+#     (tests/host-vm/fixture/variants/) on it through scripts/ansible;
+#   - scripts/unlock opens the root, and tests/host-vm/check-install checks
+#     what the install left;
+#   - the storage playbook's dry run must accept the host, then the storage
+#     playbook runs, the host reboots, and its boot must end well;
+#   - on a mirror with BIOS, scripts/prove-mirror must pass.
+# uefi-mirror installs twice: first from Debian (tests/host-vm/standin-debian),
+# then, over that host as the storage playbook left it, from AlmaLinux's
+# installer, which is what every other install starts from.
+# --keep leaves the last VM running and prints how to reach and stop it. A
+# failed run keeps its logs in .cache/host-vm/install/<variant>.<id>/ (or under
+# $HOST_VM_CACHE). Needs KVM, QEMU (with OVMF for the uefi variants), podman or
+# docker for uefi-mirror, and the repo's tools (mise); no root.
+set -euo pipefail
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+root=$(cd -- "$here/../.." && pwd -P)
+source "$here/vm.sh"
+source "$here/tree.sh"
+source "$here/installer.sh"
+
+usage="usage: tests/host-vm/install [--keep] [uefi|uefi-mirror|bios|bios-mirror]..."
+keep=false
+variants=()
+while [[ $# -gt 0 ]]; do
+  case $1 in
+    --keep) keep=true ;;
+    uefi | uefi-mirror | bios | bios-mirror) variants+=("$1") ;;
+    *) vm_die "$usage" ;;
+  esac
+  shift
+done
+[[ ${#variants[@]} -gt 0 ]] || variants=(uefi uefi-mirror bios bios-mirror)
+
+cache=${HOST_VM_CACHE:-$root/.cache/host-vm}
+mkdir -p "$cache/install"
+passed=false
+
+finish() {
+  [[ -n ${HOST_VM_STATE:-} ]] || return 0
+  touch "$HOST_VM_STATE/install.ended"
+  if $keep && [[ -s $HOST_VM_STATE/qemu.pid ]]; then
+    echo "host-vm: the VM is still running. Reach it with:" >&2
+    echo "  ssh $(vm_ssh_options | tr '\n' ' ')-o StrictHostKeyChecking=yes root@127.0.0.1" >&2
+    echo "host-vm: stop it with: kill $(< "$HOST_VM_STATE/qemu.pid")" >&2
+    return
+  fi
+  vm_stop
+  if $passed; then
+    rm -rf "$HOST_VM_STATE"
+  else
+    rm -rf "$HOST_VM_STATE"/*.qcow2 "$HOST_VM_STATE"/tree-* "$HOST_VM_STATE"/id_ed25519* "$HOST_VM_STATE"/age.key \
+      "$HOST_VM_STATE"/vars.fd "$HOST_VM_STATE"/standin.img
+    echo "host-vm: the logs are in $HOST_VM_STATE" >&2
+  fi
+}
+trap finish EXIT
+
+# play <what> <log> [--apply]: the storage playbook from the working tree, and the end of its log when it fails.
+play() {
+  local what=$1 log=$HOST_VM_STATE/$2
+  shift 2
+  vm_say "$what"
+  if ! tree_play "$HOST_VM_STATE/tree-head" storage "$log" "$@"; then
+    tail -n 40 "$log" >&2
+    vm_die "$what: the playbook failed ($log)"
+  fi
+}
+
+# prove_mirror: scripts/prove-mirror from the working tree, with an ssh that reaches the VM.
+prove_mirror() {
+  local options
+  mapfile -t options < <(vm_ssh_options)
+  mkdir -p "$HOST_VM_STATE/bin"
+  {
+    echo '#!/bin/sh'
+    printf 'exec %q' "$(command -v ssh)"
+    printf ' %q' "${options[@]}" -o StrictHostKeyChecking=yes
+    echo ' "$@"'
+  } > "$HOST_VM_STATE/bin/ssh"
+  chmod +x "$HOST_VM_STATE/bin/ssh"
+  vm_say "proving the mirror with scripts/prove-mirror"
+  vm_ssh 'for m in /dev/md[0-9]*; do mdadm --wait "$m" || true; done'
+  PATH=$HOST_VM_STATE/bin:$PATH tree_env "$HOST_VM_STATE/tree-head/scripts/prove-mirror" "$HOST_VM_NAME" >&2 \
+    || vm_die "scripts/prove-mirror did not pass"
+}
+
+# after_install <name>: what the install left, the storage playbook on it, and the host's next boot.
+after_install() {
+  vm_say "checking what the install left"
+  install_check
+  play "the storage playbook's dry run, on the host as installed" "$1-plan.log"
+  play "the storage playbook" "$1-storage.log" --apply
+  vm_reboot "$HOST_VM_STATE/tree-head"
+  play "the storage playbook's dry run, after the reboot" "$1-plan-again.log"
+}
+
+install_tree_info
+for variant in "${variants[@]}"; do
+  vm_variant "$variant"
+  HOST_VM_STATE=$(mktemp -d "$cache/install/$variant.XXXXXX")
+  export HOST_VM_STATE
+  passed=false
+  vm_say "the variant $variant"
+  install_setup
+  if [[ $variant == uefi-mirror ]]; then
+    install_host debian
+    after_install first
+    install_power_off
+    vm_say "installing again, over the host the storage playbook set up"
+    install_host alma
+    after_install second
+  else
+    install_host alma
+    after_install first
+  fi
+  [[ $variant != bios-mirror ]] || prove_mirror
+  passed=true
+  vm_say "the variant $variant: passed"
+  if $keep && [[ $variant == "${variants[-1]}" ]]; then
+    break
+  fi
+  finish
+  unset HOST_VM_STATE
+done
+vm_say "passed"

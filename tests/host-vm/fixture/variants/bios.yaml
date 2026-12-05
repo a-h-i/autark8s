@@ -1,0 +1,34 @@
+# The host VM test's machine in its bios variant (tests/host-vm/vm.sh): BIOS, the system on one virtio drive.
+name: vm-1
+region: fsn1.hetzner
+address: 10.0.2.15
+libvirt_uri: qemu+ssh://root@10.0.2.15/system
+reserve_mib: 1024
+lock_memory: true
+cpus:
+  exclusive: []
+  shared: [0, 1]
+storage:
+  system: { on: virtio-VMSYS0001, boot_gib: 1, root_gib: 8, encrypted: true, fs: xfs }
+  arrays:
+    mirror: { raid: 1, drives: [virtio-VMDATA0001, virtio-VMDATA0002] }
+  volume_groups:
+    vms: { on: virtio-VMSYS0001, encrypted: true }
+    data: { on: mirror, encrypted: true }
+hardware:
+  memory_mib: 4096
+  uplink:
+    mac: "52:54:00:00:53:01"
+  drives:
+    - id: virtio-VMSYS0001
+      capacity_gib: 14
+      type: ssd
+      model: "QEMU virtio"
+    - id: virtio-VMDATA0001
+      capacity_gib: 2
+      type: ssd
+      model: "QEMU virtio"
+    - id: virtio-VMDATA0002
+      capacity_gib: 2
+      type: ssd
+      model: "QEMU virtio"

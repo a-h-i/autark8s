@@ -1,0 +1,31 @@
+---
+# After the reboot: the system that answers must hold the key the installer showed; then the key goes to known_hosts.
+- name: Wait for the installed system
+  ansible.builtin.include_tasks: wait.yml
+  vars:
+    install_wait_what: >-
+      the installed system, with the host key read in the installer (a server that boots anything else,
+      such as a provider's rescue system, answers with another key)
+    install_wait_command: "true"
+    install_wait_seconds: "{{ install_reboot_wait }}"
+
+- name: Read what answers
+  ansible.builtin.raw: if [ -e /etc/initrd-release ]; then echo initramfs; else echo system; fi
+  register: install_answers
+  changed_when: false
+
+- name: Write the new host key to known_hosts
+  ansible.builtin.known_hosts:
+    path: "{{ install_known_hosts_file }}"
+    name: "{{ install_known_hosts_name }}"
+    key: "{{ install_known_hosts_name }} {{ install_new_key.stdout | install_host_key }}"
+  delegate_to: localhost
+
+- name: Say what comes next
+  ansible.builtin.debug:
+    msg: >-
+      {{ inventory_hostname }} is installed, and
+      {{ 'its initramfs waits for the passphrase' if install_answers.stdout | trim == 'initramfs' else 'its system answers' }}
+      with the key now in {{ install_known_hosts_file }}. Next:
+      {{ 'scripts/unlock ' ~ inventory_hostname ~ ', then ' if install_answers.stdout | trim == 'initramfs' else '' }}scripts/ansible
+      storage {{ inventory_hostname }} for the dry run, then scripts/ansible host {{ inventory_hostname }} --apply.

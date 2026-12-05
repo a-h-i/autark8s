@@ -1,0 +1,73 @@
+---
+# In the installer: waits for the install to end, reads the new system's host key, and lets the installer reboot.
+- name: Wait for the installer's SSH server
+  ansible.builtin.include_tasks: wait.yml
+  vars:
+    install_wait_what: the installer's SSH server
+    install_wait_command: "true"
+    install_wait_seconds: "{{ install_installer_wait }}"
+
+- name: Wait for the install
+  block:
+    - name: Wait for the install to end
+      ansible.builtin.include_tasks: wait.yml
+      vars:
+        install_wait_what: the install
+        # An installer that ends by itself, on a kickstart it can't read, leaves no marker.
+        install_wait_command: >-
+          test -e /tmp/autark8s-installed -o -e /tmp/autark8s-failed -o -e /mnt/sysroot/tmp/autark8s-failed
+          || { test -s /run/anaconda.pid && ! test -d "/proc/$(cat /run/anaconda.pid)"; }
+        install_wait_seconds: "{{ install_install_wait }}"
+        install_wait_failure: "the install had not ended after {{ install_install_wait | int }} seconds"
+  rescue:
+    - name: Note that the install did not end in time
+      ansible.builtin.set_fact:
+        install_timed_out: true
+
+# The installer's logs can quote the kickstart: the output stays out of the run's, and the lines shown are filtered.
+- name: Read how the install ended
+  ansible.builtin.raw: >-
+    if [ -e /tmp/autark8s-installed ]; then echo installed; else echo failed;
+    tail -n 30 /tmp/ks-script-*.log /mnt/sysroot/tmp/ks-script-*.log 2> /dev/null;
+    tail -n 15 /tmp/packaging.log /tmp/anaconda.log 2> /dev/null; fi
+  register: install_ended
+  changed_when: false
+  no_log: true
+
+- name: Refuse to reboot a failed install
+  ansible.builtin.assert:
+    that:
+      - install_timed_out is not defined
+      - install_ended.stdout_lines | first | default('') == 'installed'
+    fail_msg: |-
+      {{ 'The install had not ended after ' ~ (install_install_wait | int) ~ ' seconds' if install_timed_out is defined
+      else 'The install failed' }}, and the server stays in the installer. Its last lines:
+      {{ install_ended.stdout_lines[1:] | reject('search', install_passphrase_lines) | join('\n') }}
+    quiet: true
+  vars:
+    install_passphrase_lines: >-
+      {{ ['--passphrase', luks_passphrase | default('no passphrase') | regex_escape,
+      luks_passphrase | default('no passphrase') | quote | regex_escape] | join('|') }}
+
+- name: Read the new system's host key
+  ansible.builtin.raw: cat /mnt/sysroot/etc/ssh/ssh_host_ed25519_key.pub
+  register: install_new_key
+  changed_when: false
+
+- name: Refuse to reboot without the new system's host key
+  ansible.builtin.assert:
+    that: install_new_key.stdout | install_host_key | length > 0
+    fail_msg: "The installer holds no ed25519 host key for the new system. The server stays in the installer."
+    quiet: true
+
+- name: Let the installer reboot
+  ansible.builtin.raw: touch /tmp/autark8s-release
+  changed_when: true
+
+- name: Trust only the new system's host key from here on
+  ansible.builtin.copy:
+    content: "autark8s-install {{ install_new_key.stdout | install_host_key }}\n"
+    dest: "{{ install_known_hosts.path }}"
+    mode: "0600"
+  delegate_to: localhost
+  changed_when: false

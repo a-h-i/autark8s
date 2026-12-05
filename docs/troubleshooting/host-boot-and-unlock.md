@@ -7,8 +7,6 @@ A host with an encrypted root boots in two stages:
 1. About two minutes after the reboot, the initramfs answers on port 22 with the installed system's host key, and asks for the root's passphrase, and for no other volume.
 2. `scripts/unlock <host>` prints `<ip>: passphrase accepted`. Port 22 then refuses connections for about a minute, until the system's own SSH answers. The other encrypted volume groups open by their keyfiles.
 
-The first boot after an install is different: it relabels the files for SELinux and reboots by itself after about half a minute, so the host asks a second time.
-
 A host whose system is on a mirror (`storage.system.on` names an array) boots the same way:
 
 - The boot loader is on every drive of the mirror, so the firmware boots from either.
@@ -38,7 +36,6 @@ ssh root@<ip> 'grep -h "^Message=" /run/systemd/ask-password/ask.*; ls /dev/mapp
 
 ## Causes seen
 
-- **It asks again a minute after `passphrase accepted`, once, after an install:** the SELinux relabel reboot. Unlock again.
 - **It asks for a volume that isn't the root's, and the root is never asked for:** the command line has no `rd.luks.uuid`, and a LUKS volume on another drive is asked for first. The prompt waits forever. Stopping its unit lets the boot go on (this changes the running initramfs only): `systemctl stop "systemd-cryptsetup@luks\x2d<id with each - written as \x2d>.service"`. Then set the argument for good by running `scripts/ansible host <host> --apply`.
 - **A mirrored host with a drive gone asks for nothing for a few minutes:** the drive went missing without its members being removed from the arrays first, and the initramfs waits for them before it starts the root's array degraded. Wait, then check again.
 - **A mirrored host assembles arrays other than the root's in the initramfs, or asks for their volumes:** the command line has no `rd.md.uuid`. `scripts/ansible host <host> --apply` sets it, beside `rd.luks.uuid`.

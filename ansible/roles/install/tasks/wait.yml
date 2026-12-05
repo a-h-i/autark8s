@@ -1,0 +1,19 @@
+---
+# Waits until a command succeeds on the server over this run's SSH options: install_wait_command, for install_wait_seconds.
+# install_wait_failure replaces the message of a wait that runs out.
+- name: "Wait for {{ install_wait_what }}"
+  ansible.builtin.shell: |
+    end=$(( $(date +%s) + {{ install_wait_seconds | int }} ))
+    until {{ install_ssh | map('quote') | join(' ') }} {{ install_wait_command | quote }} 2> "{{ install_known_hosts.path }}.err"; do
+      if [ "$(date +%s)" -ge "$end" ]; then
+        echo {{ (install_wait_failure | default(install_wait_what ~ ' did not answer in ' ~ (install_wait_seconds | int) ~ ' seconds')) | quote }}.
+        if [ -s "{{ install_known_hosts.path }}.err" ]; then
+          echo "The last error:"
+          tail -n 3 "{{ install_known_hosts.path }}.err"
+        fi
+        exit 1
+      fi
+      sleep 5
+    done
+  delegate_to: localhost
+  changed_when: false

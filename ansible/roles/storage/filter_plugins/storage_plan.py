@@ -57,7 +57,7 @@ LAYOUT_SLACK = 64 * MIB
 ALIGN = 2048
 SAME_SIZE_SECTORS = 2048
 PARTUUID_NS = uuidlib.UUID("1b671a64-40d5-491e-99b0-da01ff1f3341")
-REINSTALL = "Changing it is a reinstall with the current installimage config (FORCE_GPT 2)."
+REINSTALL = "Changing it is a reinstall."
 REPLACE = "docs/procedures/replace-a-mirrored-drive.md"
 REMOVE_ORDER = ["add_to_devices_file", "retire_pool", "remove_vg", "close_luks", "erase_luks", "stop_array",
                 "delete_partition", "wipe_drive"]
@@ -172,7 +172,7 @@ class Observation:
     def _signatures(self):
         """Refuses a device on a hardware drive whose signatures wipefs reads differently from lsblk and sfdisk.
 
-        A member of the array mounted at /boot/efi carries two: installimage gives that array metadata 1.0, at the
+        A member of the array mounted at /boot/efi carries two: the install gives that array metadata 1.0, at the
         member's end, so its start reads as the vfat filesystem the array holds."""
         hw = {i["dev"] for i in self.drives.values() if i["dev"]}
         efi = {m["uuid"] for n, m in self.md.items() if "/boot/efi" in self.devs[n]["mounts"]}
@@ -705,7 +705,7 @@ class Planner:
             return
         by_n = {p["n"]: p for p in table["parts"]}
         if not any(p["type"] in (BIOS_BOOT, ESP) for p in table["parts"]):
-            self.errors.append("%s (%s) has no BIOS boot partition. %s" % (self.root_disk, sd, REINSTALL))
+            self.errors.append("%s (%s) has no BIOS boot or EFI partition. %s" % (self.root_disk, sd, REINSTALL))
         for dev, key, what in ((self.boot_dev, "boot_gib", "/boot (%s)"), (self.root_part, "root_gib", "the root's partition (%s)")):
             if o.disks_under(dev) != [self.root_disk] or o.devs[dev]["type"] != "part":
                 self.errors.append((what % dev) + " isn't a partition of the system drive. " + REINSTALL)
@@ -761,7 +761,7 @@ class Planner:
         return on, stray
 
     def _protect_mirror(self, root, chain, types, raid):
-        """Checks the root, /boot and the boot partitions of a mirrored system are installimage's, and protects them."""
+        """Checks the root, /boot and the boot partitions of a mirrored system are the install's, and protects them."""
         o = self.o
         a = self.system["on"]
         if any(d not in o.drives for d in self.sys_ids):
@@ -845,7 +845,7 @@ class Planner:
         for did in self.sys_present:
             table = self.sys_tables[did]
             if not any(p["type"] in (BIOS_BOOT, ESP) for p in table["parts"]):
-                self.errors.append("%s (%s) has no BIOS boot partition. %s" % (o.drives[did]["dev"], did, REINSTALL))
+                self.errors.append("%s (%s) has no BIOS boot or EFI partition. %s" % (o.drives[did]["dev"], did, REINSTALL))
             by_n = {p["n"]: p for p in table["parts"]}
             for dev, key, what in ((boot_on.get(did), "boot_gib", "/boot (%s)"), (on.get(did), "root_gib", "the root's partition (%s)")):
                 if not dev:

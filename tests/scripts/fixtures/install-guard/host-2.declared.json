@@ -1,7 +1,6 @@
 {
  "name": "host-2",
  "ansible_host": "198.51.100.75",
- "provider_id": 2345678,
  "hardware_drives": [
   "ata-EXAMPLE_HDD_6TB_S0000001",
   "ata-EXAMPLE_HDD_6TB_S0000002"

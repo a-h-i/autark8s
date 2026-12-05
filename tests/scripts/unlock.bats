@@ -22,6 +22,7 @@ STUB
   cat > "$BATS_TEST_TMPDIR/bin/ssh" <<'STUB'
 #!/usr/bin/env bash
 if [[ "$*" == *initrd-release* ]]; then
+  printf '%s\n' "$@" > "$ARGS.after"
   [[ ${SSH_AFTER:-gone} == pending ]] || exit 255
   echo "Message=Please enter passphrase for disk luks-old:"; exit 0
 fi
@@ -32,6 +33,7 @@ case ${SSH_MODE:-ok} in
          printf '\nPlease enter passphrase for disk root: '; read -rs line ;;
   none) echo "nothing to answer" ;;
   refused) echo "ssh: connect to host 192.0.2.7 port 22: Connection refused"; exit 255 ;;
+  unknown) echo "No ED25519 host key is known for 192.0.2.7 and you have requested strict checking."; echo "Host key verification failed."; exit 255 ;;
 esac
 STUB
   chmod +x "$BATS_TEST_TMPDIR/bin/sops" "$BATS_TEST_TMPDIR/bin/ssh"
@@ -89,4 +91,27 @@ STUB
   [ "$status" -eq 1 ]
   [[ "$output" == *"no passphrase for host-b"* ]]
   [ ! -e "$ARGS" ]
+}
+
+@test "both connections check the host's key strictly, ahead of the options given after --" {
+  run "$fx/scripts/unlock" host-a -- -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null
+  [ "$status" -eq 0 ]
+  for f in "$ARGS" "$ARGS.after"; do
+    args=$(tr '\n' ' ' < "$f")
+    [[ $args == *"-o StrictHostKeyChecking=yes -o BatchMode=yes"*"-p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@192.0.2.7 "* ]] || { echo "$args"; return 1; }
+  done
+}
+
+@test "a host that answers with an unknown key gets no passphrase" {
+  SSH_MODE=unknown run "$fx/scripts/unlock" host-a
+  [ "$status" -ne 0 ]
+  [ ! -e "$SENT" ]
+  [[ "$output" == *"Host key verification failed"* ]]
+  [[ "$output" == *"nothing was sent"* ]]
+}
+
+@test "anything but -- after the host is a usage error" {
+  run "$fx/scripts/unlock" host-a -p 2222
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"usage: scripts/unlock <host> [-- <ssh options...>]"* ]]
 }

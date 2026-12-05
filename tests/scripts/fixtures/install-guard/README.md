@@ -2,22 +2,22 @@
 
 The install playbook's guard (`ansible/roles/install/filter_plugins/install_guard.py`) reads two documents:
 
-- `observed`: `{"commands": {<key>: {"rc": <exit code>, "stdout": <raw output>, "stderr": <raw errors>}}}`, one entry per command below. The play runs the first thirteen on the host with `raw` and the last two on this machine. The guard does all the parsing. Output that fails, is empty, is missing or isn't in its format is a refusal naming the command, never "none". The one silence that is an answer: `processes` with exit code 1 (pgrep found nothing).
-- `declared`: the host's inventory variables (`name`, `ansible_host`, `provider_id`, `hardware_drives`, `uplink_mac`, `storage`), `clusters` (the names of the clusters that list it), `has_passphrase`, and `passphrase_errors` (the names of the rules `luks_passphrase` breaks; the value itself never reaches the guard).
+- `observed`: `{"commands": {<key>: {"rc": <exit code>, "stdout": <raw output>, "stderr": <raw errors>}}}`, one entry per command below. The play runs each on the server with `raw`.
+- `declared`: the host's inventory variables (`name`, `ansible_host`, `hardware_drives`, `uplink_mac`, `storage`), `clusters` (the names of the clusters that list it), `has_passphrase`, `passphrase_errors`, and `nameservers` (the role's `install_nameservers`).
 
-`python3 -I install_guard.py observed.json declared.json` prints `{"ok", "errors", "notes", "targets", "destroys", "erases"}`. `targets` is a list of `{id, device}`, one per system drive, in the config's order. `ok` is true only when every guard ran and held. `--commands declared.json` prints the commands the play runs, `--passphrase-errors <file>` the rules a value breaks, `--marker <log>` the host key post-install printed, and `--keys` the keys below.
+`python3 -I install_guard.py observed.json declared.json` prints `{"ok", "errors", "notes", "targets", "destroys", "erases", "facts"}`. `targets` is a list of `{id, device}`, one per system drive, in the host file's order. `facts` is what the kickstart needs from the server: `firmware` (`uefi` or `bios`), `uplink` (the card's `name` and `mac`, and its `address`, `prefix`, `netmask`, `gateway` and `dns`) and `boot_order` (the firmware's boot order as `Boot####` numbers).
 
 ## Files
 
-- `render.py <scenario.json>` prints `observed` for a server described compactly: hostname, kernel command line, root mount, the drives by by-id name with what lsblk shows under each, the system drives' wipefs signatures, NICs, PVs, VM processes, Robot's answer and the generated config, plus `rc` and `stderr` maps that override a command's exit code and errors. The tests edit a copy of a scenario with yq, then render it, and may edit the rendered observation too.
-- `host-1-rescue.json`: `host-1` in the rescue system with blank drives.
+- `render.py <scenario.json>` prints `observed` for a server described compactly: its root mount, the drives by by-id name with what lsblk shows under each, the system drive or drives, the network cards, the gateway and resolvers, the firmware and its boot order, the physical volumes and the VM processes. A scenario's `rc` and `stderr` set a command's exit code and errors; `tools_missing` lists tools the server lacks.
+- `host-1-rescue.json`: `host-1` running from memory, with blank drives.
 - `host-1-rescue-with-signatures.json`: the same after an earlier unencrypted install: GPT, `/boot`, the volume group `system` on the system drive, and a LUKS partition on the other.
 - `host-1-installed.json`: the same host running its installed system.
 - `host-1.declared.json`: its inventory variables.
-- `host-2-rescue.json`, `host-2.declared.json`: `host-2` in the rescue system with two blank HDDs, and its inventory variables. Its system is the array of the two HDDs, so the config has `DRIVE1`, `DRIVE2` and `SWRAID 1`. The kernel names the drives the other way round to their order in the host file (`/dev/sdb` is the first), so no test can pass by sorting device names. A scenario's `system_drives` lists the system drives, and `config.drives` the config's `DRIVE` lines, in order.
-- `invariant.py <observed.json> <declared.json> <result.json>` checks a result's destroy list against the system drives and what lsblk shows under them, and that its erase list names none of them, computed from the raw outputs alone. Every test result passes through it.
+- `host-2-rescue.json`, `host-2.declared.json`: `host-2` running from memory with two blank HDDs, and its inventory variables. Its system is the array of the two HDDs.
+- `invariant.py <observed.json> <declared.json> <result.json>` checks a result's destroy list against the system drives and what lsblk shows under them, and that its erase list names none of them.
 
-The outputs follow the tools' formats as documented and as printed on a workstation (util-linux 2.41, iproute2), not as captured from a rescue system.
+The outputs follow the tools' formats as documented and as printed on a workstation (util-linux 2.41, iproute2), not as captured from a server.
 
 ## Observation keys
 
@@ -25,18 +25,16 @@ The outputs follow the tools' formats as documented and as printed on a workstat
 
 | Key | Command |
 |---|---|
-| `hostname` | `hostname` |
-| `cmdline` | `cat /proc/cmdline` |
 | `root` | `findmnt -n -o SOURCE,FSTYPE /` |
-| `installimage` | `export PATH=$PATH:/root/.oldroot/nfs/install; command -v installimage` |
-| `python3` | `python3 --version` |
-| `images` | `for f in /root/.oldroot/nfs/images/*; do [ -f "$f" ] && printf '%s\n' "$f"; done; true` |
+| `tools` | each of `kexec curl cpio sha256sum ssh-keygen` that `command -v` doesn't find, then `checked` |
+| `firmware` | `uefi` when `/sys/firmware/efi` exists, `bios` otherwise |
+| `bootorder` | `od -An -v -tx1` of the firmware's `BootOrder` variable, or `none` |
 | `lsblk` | `lsblk --json --bytes --paths -o NAME,TYPE,SIZE,FSTYPE,PTTYPE,MOUNTPOINTS` |
 | `by-id` | each link in `/dev/disk/by-id/` and `readlink -e` of it |
-| `nics` | `find /sys/class/net -mindepth 1 -maxdepth 1 -exec test -e {}/device \; -print` |
+| `nics` | each entry of `/sys/class/net` that has a `device` |
 | `addr` | `ip -j -d addr show` |
+| `route` | `ip -j route show default` |
+| `resolv` | `cat /etc/resolv.conf` |
 | `wipefs` | `wipefs --json /dev/disk/by-id/<drive>`, with every system drive named |
 | `pvs` | `pvs --reportformat json -o pv_name,vg_name` |
-| `processes` | `pgrep -a '^(qemu|libvirtd|virtqemud|installimage)'` |
-| `robot` | `scripts/robot host status <name> --no-ssh`, on this machine |
-| `config` | `scripts/robot host installimage <name> --device <the drive's device>`, once per system drive, on this machine |
+| `processes` | the names in `/proc/[0-9]*/comm` that start with `qemu`, `libvirtd` or `virtqemud` |

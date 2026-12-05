@@ -6,7 +6,7 @@ Every command is read only unless the page says otherwise. Run them as root on t
 
 | Page | When |
 |---|---|
-| [host-install.md](host-install.md) | The install playbook refuses, or installimage fails |
+| [host-install.md](host-install.md) | The install playbook refuses, or the install fails |
 | [host-boot-and-unlock.md](host-boot-and-unlock.md) | A host doesn't come back after a reboot, or its unlock doesn't work |
 | [host-storage.md](host-storage.md) | A volume group, LUKS volume, mirror or libvirt pool is missing, or the storage plan refuses |
 | [host-network.md](host-network.md) | A host's bridges, VLAN port, routes or firewall aren't as expected |

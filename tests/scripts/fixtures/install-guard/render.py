@@ -19,7 +19,6 @@ def lsblk_node(node):
 
 
 
-
 def render(sc):
     drives = sc.get("drives", {})
     system_ids = sc.get("system_drives") or [sc["system_drive"]]
@@ -55,51 +54,27 @@ def render(sc):
             sigs.append({"device": sysd["dev"].rsplit("/", 1)[-1], "offset": s.get("offset", "0x0"), "type": s["type"],
                          "uuid": None, "label": None})
     procs = sc.get("processes", [])
-    robot = sc["robot"]
-    robot_out = "\n".join([
-        "HOST          " + sc["name"],
-        "SERVER        %s (Server Auction, FSN1-DC5)" % robot["server"],
-        "ROBOT NAME    -",
-        "ADDRESS       " + robot["address"],
-        "STATUS        ready",
-        "CANCELLED     " + ("true" if robot.get("cancelled") else "false"),
-        "LAST PAYMENT  -",
-        "RESCUE        " + robot.get("rescue", "not armed"),
-        "SYSTEM        not checked",
-    ]) + "\n"
-    # The config has one DRIVE line per entry of config.drives, or the one DRIVE1 of config.drive1.
-    cfg = sc["config"]
-    cfg_drives = cfg.get("drives") or [{"id": cfg.get("drive_id", system_ids[0]), "dev": cfg["drive1"]}]
-    drive_lines = []
-    for n, d in enumerate(cfg_drives, 1):
-        drive_lines += ["# DRIVE%d is /dev/disk/by-id/%s" % (n, d["id"]), "DRIVE%d %s" % (n, d["dev"])]
-    swraid = cfg.get("swraid", 1 if len(cfg_drives) > 1 else 0)
-    config = "\n".join([
-        "# installimage config for %s, from topology/hosts/%s.yaml (scripts/robot host installimage)." % (sc["name"], sc["name"]),
-    ] + drive_lines + ["SWRAID %d" % swraid] + (["SWRAIDLEVEL 1"] if swraid == 1 else []) + [
-        "HOSTNAME " + sc["name"],
-        "PART /boot ext4 1G",
-        "PART lvm system 40G" + (" crypt" if cfg.get("crypt") else ""),
-        "LV system root / xfs all",
-        "IMAGE " + cfg["image"],
-    ]) + "\n"
+    uplink = next((n["name"] for n in sc.get("nics", []) if n.get("addrs")), None)
+    routes = [{"dst": "default", "gateway": sc["gateway"], "dev": uplink, "flags": []}] if sc.get("gateway") and uplink else []
+    order = sc.get("boot_order")
+    # The BootOrder variable: four bytes of attributes, then each number as 16 bits, low byte first.
+    order_out = "none\n" if order is None else " " + " ".join(
+        ["07", "00", "00", "00"] + ["%02x %02x" % (n & 255, n >> 8) for n in order]) + "\n"
     out = {
-        "hostname": {"rc": 0, "stdout": sc["hostname"] + "\n"},
-        "cmdline": {"rc": 0, "stdout": sc["cmdline"] + "\n"},
         "root": {"rc": 0, "stdout": "%s %s\n" % (sc["root"]["source"], sc["root"]["fstype"])},
-        "installimage": {"rc": 0, "stdout": sc["installimage"] + "\n"} if sc.get("installimage") else {"rc": 1, "stdout": ""},
-        "python3": {"rc": 0, "stdout": sc["python3"] + "\n"} if sc.get("python3") else {"rc": 127, "stdout": ""},
-        "images": {"rc": 0, "stdout": "".join(i + "\n" for i in sc.get("images", []))},
+        "tools": {"rc": 0, "stdout": "".join(t + "\n" for t in sc.get("tools_missing", [])) + "checked\n"},
+        "firmware": {"rc": 0, "stdout": sc.get("firmware", "uefi") + "\n"},
+        "bootorder": {"rc": 0, "stdout": order_out},
         "lsblk": {"rc": 0, "stdout": json.dumps({"blockdevices": disks}, indent=1) + "\n"},
         "by-id": {"rc": 0, "stdout": "".join(l + "\n" for l in by_id)},
         "nics": {"rc": 0, "stdout": "".join(n + "\n" for n in nics)},
         "addr": {"rc": 0, "stdout": json.dumps(addrs) + "\n"},
+        "route": {"rc": 0, "stdout": json.dumps(routes) + "\n"},
+        "resolv": {"rc": 0, "stdout": "".join("nameserver %s\n" % n for n in sc.get("resolvers", []))},
         "wipefs": {"rc": 0, "stdout": json.dumps({"signatures": sigs}, indent=3) + "\n"},
         "pvs": {"rc": 0, "stdout": json.dumps({"report": [{"pv": [{"pv_name": p["pv"], "vg_name": p["vg"]}
                                                                  for p in sc.get("pvs", [])]}]}, indent=2) + "\n"},
         "processes": {"rc": 0, "stdout": "".join(p + "\n" for p in procs)} if procs else {"rc": 1, "stdout": ""},
-        "robot": {"rc": robot.get("rc", 0), "stdout": robot_out if robot.get("rc", 0) == 0 else ""},
-        "config": {"rc": 0, "stdout": config},
     }
     for key, rc in (sc.get("rc") or {}).items():
         out[key]["rc"] = rc

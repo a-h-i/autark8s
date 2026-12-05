@@ -1,0 +1,29 @@
+---
+# What the kickstart needs beyond the verdict, and the kickstart as the plan shows it. Changes nothing.
+- name: Read the admins' keys
+  ansible.builtin.set_fact:
+    install_admin_keys: >-
+      {{ lookup('ansible.builtin.file', playbook_dir + '/../files/admins.pub').splitlines() | map('trim')
+      | reject('match', '^(#|$)') | list }}
+
+- name: Check this install can write the kickstart for the host
+  ansible.builtin.set_fact:
+    install_kickstart_problems: >-
+      {{ (['ansible/files/admins.pub holds no key'] if install_admin_keys | length == 0 else [])
+      + (['a key in ansible/files/admins.pub holds a double quote'] if install_admin_keys | select('search', '"') | list | length > 0 else []) }}
+
+- name: Write the installer's kernel arguments
+  ansible.builtin.set_fact:
+    install_installer_cmdline: >-
+      ifname=inst0:{{ install_verdict.facts.uplink.mac }}
+      ip={{ install_verdict.facts.uplink.address }}::{{ install_verdict.facts.uplink.gateway }}:{{
+      install_verdict.facts.uplink.netmask }}:{{ inventory_hostname }}:inst0:none
+      {{ install_verdict.facts.uplink.dns | map('regex_replace', '^', 'nameserver=') | join(' ') }}
+      {{ install_installer_args }}
+
+- name: Write the kickstart without the passphrase
+  ansible.builtin.set_fact:
+    install_kickstart_shown: >-
+      {{ lookup('ansible.builtin.template', 'kickstart.cfg.j2',
+      template_vars={'install_ks_passphrase': '<luks_passphrase, not shown>'}) }}
+  when: install_kickstart_problems | length == 0

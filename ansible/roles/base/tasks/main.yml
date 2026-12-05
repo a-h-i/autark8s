@@ -1,10 +1,4 @@
 ---
-- name: Remove installimage's copies of its config, which holds the LUKS passphrase, and its debug log
-  ansible.builtin.file:
-    path: "{{ item }}"
-    state: absent
-  loop: [/installimage.conf, /installimage.debug]
-
 - name: Install the base packages
   ansible.builtin.dnf:
     name: [chrony, nftables, python3-libvirt, python3-lxml]

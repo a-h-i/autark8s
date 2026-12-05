@@ -1,0 +1,92 @@
+{% set system = install_declared.storage.system %}
+{% set encrypted = system.encrypted is true %}
+{% set uplink = install_verdict.facts.uplink %}
+{% set luks = ('--encrypted --luks-version=luks2 --passphrase=' ~ (install_ks_passphrase | quote)) if encrypted else '' %}
+# Kickstart for {{ install_declared.name }}, from topology/hosts/{{ install_declared.name }}.yaml.
+text
+reboot
+lang en_US.UTF-8
+keyboard us
+timezone UTC --utc
+url --url={{ install_tree }}
+rootpw --iscrypted '*'
+{% for key in install_admin_keys %}
+sshkey --username=root "{{ key }}"
+sshpw --username=root --sshkey "{{ key }}"
+{% endfor %}
+network --hostname={{ install_declared.name }}
+bootloader --timeout=1{% if install_system_args %} --append="{{ install_system_args }}"{% endif %}
+
+%include /tmp/storage.ks
+volgroup system pv.system
+logvol / --vgname=system --name=root --fstype={{ system.fs }} --percent=100
+
+%packages
+@core
+python3
+%end
+
+%pre --interpreter=/bin/bash --erroronfail
+set -euo pipefail
+trap '[[ $? -eq 0 ]] || touch /tmp/autark8s-failed' EXIT
+umask 077
+rm -f /etc/ssh/ssh_host_*
+cat > /etc/ssh/ssh_host_ed25519_key << 'KEY'
+@INSTALLER_HOST_KEY@
+KEY
+ssh-keygen -y -f /etc/ssh/ssh_host_ed25519_key > /etc/ssh/ssh_host_ed25519_key.pub
+systemctl restart anaconda-sshd.service
+storage_ks=/tmp/storage.ks
+system_drives=({{ install_verdict.targets | map(attribute='id') | map('quote') | join(' ') }})
+other_drives=({{ install_verdict.erases | map(attribute='id') | map('quote') | join(' ') }})
+boot_mib={{ (system.boot_gib * 1024) | int }}
+root_mib={{ (system.root_gib * 1024) | int }}
+firmware={{ install_verdict.facts.firmware | quote }}
+host_name={{ install_declared.name | quote }}
+luks_options={{ luks | quote }}
+{{ lookup('ansible.builtin.file', 'kickstart-pre.sh') }}
+%end
+
+%post --nochroot --interpreter=/bin/bash --erroronfail
+set -euo pipefail
+trap '[[ $? -eq 0 ]] || touch /tmp/autark8s-failed' EXIT
+uplink_mac={{ uplink.mac | quote }}
+{{ lookup('ansible.builtin.file', 'kickstart-uplink.sh') }}
+%end
+
+%post --interpreter=/bin/bash --erroronfail
+set -euo pipefail
+trap '[[ $? -eq 0 ]] || touch /tmp/autark8s-failed' EXIT
+encrypted={{ 'yes' if encrypted else 'no' }}
+uplink_mac={{ uplink.mac | quote }}
+address={{ uplink.address | quote }}
+prefix={{ uplink.prefix | int }}
+netmask={{ uplink.netmask | quote }}
+gateway={{ uplink.gateway | quote }}
+resolvers={{ uplink.dns | join(';') | quote }}
+{{ lookup('ansible.builtin.file', 'kickstart-post.sh') }}
+{% if install_verdict.facts.firmware == 'uefi' %}
+
+earlier_order={{ install_verdict.facts.boot_order | join(',') | quote }}
+system_drives=({{ install_verdict.targets | map(attribute='id') | map('quote') | join(' ') }})
+partitions=/dev/disk/by-partuuid
+{{ lookup('ansible.builtin.file', 'kickstart-boot-entries.sh') }}
+{% endif %}
+%end
+
+%onerror
+touch /tmp/autark8s-failed
+%end
+
+%traceback
+touch /tmp/autark8s-failed
+%end
+
+%post --nochroot
+touch /tmp/autark8s-installed
+n=0
+while [ ! -e /tmp/autark8s-release ] && [ "$n" -lt 600 ]; do
+  sleep 1
+  n=$((n + 1))
+done
+%end

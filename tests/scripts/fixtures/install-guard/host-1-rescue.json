@@ -1,18 +1,10 @@
 {
  "name": "host-1",
  "system_drive": "nvme-EXAMPLE_NVME_960GB_S0000001",
- "hostname": "rescue",
- "cmdline": "BOOT_IMAGE=/vmlinuz BOOTIF=01-00-00-5e-00-53-01 ip=198.51.100.70::198.51.100.65:255.255.255.192:rescue:eth0:off nameserver=185.12.64.1",
  "root": {
   "source": "none",
   "fstype": "tmpfs"
  },
- "installimage": "/root/.oldroot/nfs/install/installimage",
- "python3": "Python 3.11.2",
- "images": [
-  "/root/.oldroot/nfs/images/Alma-1002-amd64-base.tar.zst",
-  "/root/.oldroot/nfs/images/Debian-1300-trixie-amd64-base.tar.gz"
- ],
  "drives": {
   "nvme-EXAMPLE_NVME_960GB_S0000001": {
    "dev": "/dev/nvme1n1",
@@ -46,15 +38,14 @@
  ],
  "pvs": [],
  "processes": [],
- "robot": {
-  "server": 1234567,
-  "address": "198.51.100.70",
-  "cancelled": false,
-  "rescue": "not armed"
- },
- "config": {
-  "drive1": "/dev/nvme1n1",
-  "image": "/root/.oldroot/nfs/images/Alma-1002-amd64-base.tar.zst",
-  "crypt": true
- }
+ "firmware": "uefi",
+ "boot_order": [
+  4,
+  2
+ ],
+ "gateway": "198.51.100.65",
+ "resolvers": [
+  "192.0.2.53",
+  "192.0.2.54"
+ ]
 }

@@ -1,7 +1,6 @@
 {
  "name": "host-1",
  "ansible_host": "198.51.100.70",
- "provider_id": 1234567,
  "hardware_drives": [
   "nvme-EXAMPLE_NVME_960GB_S0000001",
   "nvme-EXAMPLE_NVME_960GB_S0000002"

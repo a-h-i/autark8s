@@ -15,7 +15,7 @@ The network role's filters (`ansible/roles/network/filter_plugins/network.py`) r
 ## Files
 
 - `render.py <scenario.json> <connections dir>` prints `network_probe` for a host described compactly: its devices (kind, MACs, MTU, master, lower device, VLAN id, STP, IPv4 addresses, physical or not, the active profile), its profiles (one may name a device of its own, which the links need not list), its checkpoints, the default route's device and the role's files on disk. `@DIR@` in a path stands for the connections dir. The tests edit a copy of a scenario with yq, then render it.
-- `host-first-run.json`: a host before the role's first run: the uplink and installimage's profile.
+- `host-first-run.json`: a host before the role's first run: the uplink and the install's profile.
 - `host-second-run.json`: the same after it: `br-vlan4000` with no address and its own MAC, and `vlan4000` on the uplink, sharing the uplink's MAC.
 - `host.vars.json`: the host's inventory variables the role reads (`clusters`, `uplink_mac`, `ansible_host`).
 

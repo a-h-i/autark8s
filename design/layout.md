@@ -43,8 +43,8 @@ How this repo is organised so that it can run several clusters on several hosts.
 │                                   pre-push (the git hook); known_hosts.github holds GitHub's SSH host keys
 ├── images/                         container images built from this repo, one folder each;
 │                                   bsd-userland/ runs the checks and tests on BSD tools
-├── tests/                          tests for the scripts and the Talos configs; host-vm/ runs the host
-│                                   playbook against a throwaway VM
+├── tests/                          tests for the scripts and the Talos configs; host-vm/ runs the install
+│                                   and host playbooks against throwaway VMs
 ├── topology/
 │   ├── schemas/                    a JSON Schema per kind of file below (the topology-schema check)
 │   ├── hosts/
@@ -58,8 +58,6 @@ How this repo is organised so that it can run several clusters on several hosts.
 ├── accounts/
 │   └── <service>.sops.yaml         an outside account's credentials, such as hetzner-robot
 ├── ansible/                        run from here; ansible.cfg, requirements.yml (pinned collections)
-│   ├── installimage/               post-install.sh; each host's installimage config is printed
-│   │                               by `scripts/robot host installimage`
 │   ├── inventory/
 │   │   ├── topology.sh             the inventory: every host file, with its clusters
 │   │   └── host_vars/              per host with something encrypted: the LUKS passphrase
@@ -318,7 +316,7 @@ ResourceSets come from the Flux Operator, so Flux is installed through it instea
   2. `tofu/clusters/<name>/`, a copy of another root with the cluster's name and state key changed, and its `state.sops.yaml` from `scripts/tofu-state-init <name>` ([tofu/clusters/README.md](../tofu/clusters/README.md)); and `talos/<name>/`;
   3. `kubernetes/clusters/<name>/` (`scripts/render-cluster-vars <name>`, and a copy of another cluster's `kustomization.yaml`; [kubernetes/clusters/README.md](../kubernetes/clusters/README.md)), `kubernetes/infrastructure/controllers/<name>/` (with `scripts/render-storage <name>` when a VM has a data disk, §3.3), `kubernetes/infrastructure/configs/<name>/` and `kubernetes/apps/<name>/`;
   4. a new age key, and its rules in `.sops.yaml`.
-- **A host:** `topology/hosts/<host>.yaml`, whose `storage` block gives its installimage config. The Ansible inventory is built from `topology/`.
+- **A host:** `topology/hosts/<host>.yaml`, whose `storage` block gives the layout the install makes. The Ansible inventory is built from `topology/`.
 - **An app:** `kubernetes/apps/base/<app>/`, then an entry (usually a subfolder) in each cluster that runs it. [Adding an app](../docs/runbooks/add-an-app.md) has the steps.
   - A service only that app uses, such as its database, is a subfolder of the app, named after its role and its technology (`db-postgres`).
   - A service two apps share is an app of its own.

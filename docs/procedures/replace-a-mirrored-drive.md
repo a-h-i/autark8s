@@ -6,6 +6,7 @@ Gives a host whose system is on a mirror a new drive in place of a failed one, w
   - the drive failed and is still in the host;
   - the drive failed and Hetzner has already replaced it with a blank one.
 - **Leaves:** every array whole on both drives, the boot loader on both, and the host file naming the new drive. `scripts/prove-mirror <host>` prints `PASS`.
+- **Covers a BIOS host.** On a UEFI host the steps refill every array, the EFI partition's included, but none gives the new drive a boot entry in the firmware, and `scripts/prove-mirror` refuses a UEFI host. `Missing: no steps are recorded for a UEFI host's boot entry.`
 
 Run the commands marked `ssh` on the host, as root, in one shell kept open from step 1 to step 9: `ssh root@<ip>`. The shell holds names (`GOOD`, `BAD`, `GK`, `BK`, `NEW`) that the steps use. If you lose the shell, for instance in a reboot, open a new one and run the naming lines of step 2 and step 4 again: a step that finds a name empty stops and says so. After step 6, the steps left need only `NEW=` from step 4. If you run step 4's whole block then, its last line prints `STOP: … holds a member of an array`: that is expected, since the new drive now holds the members step 6 added. `<ip>` is the `address` in the host file. Run the rest from the repo root. Steps 2 to 8 change the host or ask Hetzner, so a person runs them, or says OK to each. Steps 1, 9 and 10 only read.
 
@@ -135,7 +136,7 @@ udevadm settle
 sgdisk -p "$GOOD"; sgdisk -p "$NEW"
 ```
 
-- Both list the same partition numbers, start sectors and names: 1 EFI, 2 `/boot`, 3 the root, 4 BIOS boot, then one per volume group on the system array. Only `Disk identifier (GUID)` differs.
+- Both list the same partition numbers, start sectors and names: 1 the BIOS boot partition (on a UEFI host, the EFI partition), 2 `/boot`, 3 the root, then one per volume group on the system array. Only `Disk identifier (GUID)` differs.
 
 Empty the new drive's BIOS boot partition. On a used drive it may hold an old core image:
 
@@ -145,8 +146,8 @@ new_safe && BB=$(lsblk -rno NAME,PARTTYPE "/dev/$NK" | awk 'tolower($2) == "2168
   dd if=/dev/zero of="/dev/$BB" bs=512 count="$(blockdev --getsz "/dev/$BB")" status=none && echo "emptied /dev/$BB"
 ```
 
-- It prints `emptied /dev/<name>`, where `<name>` is partition 4 of the new drive, such as `sdb4` or `nvme1n1p4`. `new_safe` sets the drive it looks on, so it is never a partition of the good drive (`$GK`).
-- It prints nothing when the new drive has no BIOS boot partition: look at the partition list above again.
+- It prints `emptied /dev/<name>`, where `<name>` is partition 1 of the new drive, such as `sdb1` or `nvme1n1p1`. `new_safe` sets the drive it looks on, so it is never a partition of the good drive (`$GK`).
+- It prints nothing when the new drive has no BIOS boot partition. On a UEFI host that is expected; on a BIOS host, look at the partition list above again.
 - This step is untested.
 
 ## 6. Add each member back
@@ -174,7 +175,7 @@ scripts/robot host probe <host> --write --force
 
 - It reads the host over SSH and writes the `hardware` block of the host file again. `git diff topology/hosts/<host>.yaml` shows the failed drive's `hardware.drives` entry replaced by the new drive's, with its `id`, size and model.
 
-Then in the host file, change the `drives` of `storage.arrays.<array>` from the failed drive's id to the new drive's id, in the same place in the list: the order is the order of `installimage`'s `DRIVE` lines.
+Then in the host file, change the `drives` of `storage.arrays.<array>` from the failed drive's id to the new drive's id, in the same place in the list.
 
 ```
 scripts/robot host verify <host>
@@ -184,17 +185,18 @@ scripts/robot host verify <host>
 
 ## 8. Put the boot loader on the new drive
 
-Run it as soon as the arrays under `/boot/efi`, `/boot` and the root are whole again, a few minutes after step 6. Don't wait for the volume groups' arrays: they may still be rebuilding, for hours. The three are found by their mounts, not by their `md<n>` names:
+Run it as soon as the arrays under `/boot`, the root and, on a UEFI host, `/boot/efi` are whole again, a few minutes after step 6. Don't wait for the volume groups' arrays: they may still be rebuilding, for hours. The arrays are found by their mounts, not by their `md<n>` names:
 
 ```
 for t in /boot/efi /boot /; do
-  for md in $(lsblk -rnso NAME,TYPE "$(findmnt -no SOURCE "$t")" | awk '$2 == "raid1" { print $1 }'); do
+  src=$(findmnt -no SOURCE "$t") || continue
+  for md in $(lsblk -rnso NAME,TYPE "$src" | awk '$2 == "raid1" { print $1 }'); do
     echo "$t $md $(grep -A1 "^$md " /proc/mdstat | grep -o '\[[U_]*\]')"
   done
 done
 ```
 
-- It prints three lines, each ending in `[UU]`, such as `/boot md1 [UU]`. A line ending in `[U_]` or `[_U]` is still rebuilding: run it again in a minute.
+- It prints a line for `/boot` and one for `/`, and on a UEFI host one for `/boot/efi`, each ending in `[UU]`, such as `/boot md126 [UU]`. A line ending in `[U_]` or `[_U]` is still rebuilding: run it again in a minute.
 
 Then, on a BIOS host:
 
@@ -205,9 +207,9 @@ Then, on a BIOS host:
 - In a new shell, set only `NEW=` as in step 4. Step 4's check isn't needed here, and stops with "holds a member of an array" now: that is expected.
 - It prints `Installing for i386-pc platform.` and `Installation finished. No error reported.`
 - It may also print, twice, ``grub2-install: warning: Couldn't find physical volume `(null)'. Some modules may be missing from core image..`` It does when run while the arrays are rebuilding, and not when run after every array is whole. Whether it appears with only the volume groups' arrays rebuilding is not known. The core image it writes is the same as the good drive's either way, and step 10 checks that.
-- It writes the boot code into the first 440 bytes of the new drive and GRUB's core image into its BIOS boot partition (partition 4), which step 5 copied.
+- It writes the boot code into the first 440 bytes of the new drive and GRUB's core image into its BIOS boot partition (partition 1), which step 5 copied.
 
-On a UEFI host the EFI partition is one of the arrays and step 6 refills it. Whether the firmware then has a boot entry for the new drive is unproven: `efibootmgr -v` shows the entries, and this procedure has no step for them.
+On a UEFI host the EFI partition is one of the arrays and step 6 refills it. The firmware's boot entries name each drive's EFI partition by its id, and the new drive's partition has a new one, so by the install's scripts the new drive has no entry and the failed drive's entry points at nothing. That isn't proven on a host: `efibootmgr -v` shows the entries, and this procedure has no step for them.
 
 ## 9. Wait for the rebuild
 

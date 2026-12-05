@@ -1,7 +1,11 @@
 name: host-vm
 
-# Runs the host playbook against a throwaway VM (tests/host-vm/run): on a host that
-# was just installed, and on one that the base commit set up.
+# Runs the host playbook against a throwaway VM (tests/host-vm/run): on a host that was
+# just installed, on one that the base commit installed and nothing has set up, and on
+# one that the base commit set up. The VM is the image the install
+# playbook makes (tests/host-vm/image), built here only when no cache holds it. A change
+# to the install runs this workflow too, beside install-vm: the host playbook must still
+# set up what the install makes.
 on:
   push:
     branches: [main]
@@ -9,7 +13,13 @@ on:
       - ansible/**
       - scripts/ansible
       - scripts/lib.sh
+      - scripts/unlock
+      - scripts/unlock.py
+      - topology/schemas/**
       - tests/host-vm/**
+      - "!tests/host-vm/install"
+      - "!tests/host-vm/standin-debian"
+      - "!tests/host-vm/fixture/variants/**"
       - mise.toml
       - mise.lock
       - .github/workflows/host-vm.yaml
@@ -18,7 +28,13 @@ on:
       - ansible/**
       - scripts/ansible
       - scripts/lib.sh
+      - scripts/unlock
+      - scripts/unlock.py
+      - topology/schemas/**
       - tests/host-vm/**
+      - "!tests/host-vm/install"
+      - "!tests/host-vm/standin-debian"
+      - "!tests/host-vm/fixture/variants/**"
       - mise.toml
       - mise.lock
       - .github/workflows/host-vm.yaml
@@ -46,12 +62,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: The image's cache key, new each week so the image follows AlmaLinux
         id: key
-        run: echo "key=host-vm-image-${{ hashFiles('tests/host-vm/image', 'tests/host-vm/kickstart.cfg', 'tests/host-vm/vm.sh') }}-$(date +%G-%V)" >> "$GITHUB_OUTPUT"
+        run: echo "key=host-vm-image-${{ hashFiles('ansible/roles/install/**', 'ansible/playbooks/install.yml', 'ansible/inventory/topology.sh', 'ansible/ansible.cfg', 'ansible/requirements.yml', 'mise.toml', 'mise.lock', 'scripts/ansible', 'scripts/lib.sh', 'scripts/unlock', 'scripts/unlock.py', 'tests/host-vm/image', 'tests/host-vm/installer.sh', 'tests/host-vm/check-install', 'tests/host-vm/vm.sh', 'tests/host-vm/tree.sh', 'tests/host-vm/fixture/topology/**', 'tests/host-vm/fixture/vars.yml') }}-$(date +%G-%V)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: cache
         with:
           path: .cache/host-vm/image
           key: ${{ steps.key.outputs.key }}
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          version: 2026.11.16
+          install_args: --locked
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: .cache/host-vm/collections
+          key: host-vm-collections-${{ hashFiles('ansible/requirements.yml') }}
       - name: KVM and QEMU
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
@@ -60,8 +86,8 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends qemu-system-x86 qemu-utils
-      - name: Build the base image
+          sudo apt-get install --yes --no-install-recommends qemu-system-x86 qemu-utils ovmf
+      - name: Build the image with the install playbook
         if: steps.cache.outputs.cache-hit != 'true'
         run: tests/host-vm/image
       - name: Keep the logs of a failed build
@@ -79,14 +105,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [fresh, upgrade]
+        scenario: [fresh, fresh-base, upgrade]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
-          version: 2026.11.14
+          version: 2026.11.16
           install_args: --locked
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -103,7 +129,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends qemu-system-x86 qemu-utils
+          sudo apt-get install --yes --no-install-recommends qemu-system-x86 qemu-utils ovmf
       - name: Run the host playbook against a VM
         env:
           SCENARIO: ${{ matrix.scenario }}
@@ -117,8 +143,11 @@ jobs:
           if [[ -z $BASE || $BASE == 0000000000000000000000000000000000000000 ]]; then
             BASE=HEAD^
           elif ! git cat-file -e "$BASE^{commit}" 2> /dev/null; then
-            echo "::warning::the base commit $BASE is not in this checkout; the host is first set up from the commit before this one"
+            echo "::warning::the base commit $BASE is not in this checkout; the base is the commit before this one"
             BASE=HEAD^
+          fi
+          if [[ $SCENARIO == fresh-base ]]; then
+            exec tests/host-vm/run fresh --base "$BASE"
           fi
           args=(upgrade --base "$BASE")
           [[ $NO_CHANGE != true ]] || args+=(--no-change)

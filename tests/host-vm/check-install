@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage, on the VM: check-install <uefi|bios> <passphrase> <system drive id>...
+#
+# Checks what the install playbook must leave on the host VM test's machine:
+# the first three partitions of every system drive, for that firmware and for
+# one drive or a mirror; the arrays of a mirror; the root's LUKS volume and
+# volume group; a boot loader for every system drive; the network profile; and
+# that no file holds the passphrase. Prints one line for each expectation that
+# fails, and exits 1 if any did. tests/host-vm/installer.sh sends it to the VM.
+set -uo pipefail
+firmware=${1:?usage: check-install <uefi|bios> <passphrase> <system drive id>...}
+passphrase=${2:?}
+shift 2
+bad=0
+
+fail() {
+  echo "not as expected: $*"
+  bad=1
+}
+
+# part <drive> <n>: the drive's nth partition.
+part() {
+  lsblk -nlpo NAME,TYPE "$1" | awk '$2 == "part" { print $1 }' | sed -n "${2}p"
+}
+
+# array <device> <name> <metadata> <n>: the device is a healthy RAID 1 array of every system drive's nth partition.
+array() {
+  local dev=$1 md=/sys/block/${1##*/}/md detail want
+  [[ -d $md ]] || { fail "$dev ($2) is not an md array"; return; }
+  detail=$(mdadm --detail --export "$dev")
+  [[ $(< "$md/level") == raid1 ]] || fail "$dev ($2) is $(< "$md/level"), not raid1"
+  [[ $(< "$md/degraded") == 0 ]] || fail "$dev ($2) is degraded"
+  grep -qx "MD_NAME=$(hostname):$2" <<< "$detail" || fail "$dev is named $(sed -n 's/^MD_NAME=//p' <<< "$detail"), not $(hostname):$2"
+  grep -qx "MD_METADATA=$3" <<< "$detail" || fail "$dev ($2) has metadata $(sed -n 's/^MD_METADATA=//p' <<< "$detail"), not $3"
+  want=$(for d in "${drives[@]}"; do basename "$(part "$d" "$4")"; done | sort | xargs)
+  [[ $(ls "$md/../slaves" | sort | xargs) == "$want" ]] || fail "$dev ($2) has the members $(ls "$md/../slaves" | xargs), not $want"
+  grep -q "UUID=$(sed -n 's/^MD_UUID=//p' <<< "$detail")" /etc/mdadm.conf || fail "/etc/mdadm.conf doesn't name $dev ($2)"
+}
+
+member=0FC63DAF-8483-4772-8E79-3D69D8477DE4
+[[ $# -eq 1 ]] || member=A19D880F-05FC-4D3B-A006-743F0F84911E
+if [[ $firmware == uefi ]]; then
+  want="2048,524288,C12A7328-F81F-11D2-BA4B-00A0C93EC93B;526336,2097152,$member;2623488,16777216,$member"
+else
+  want="2048,2048,21686148-6449-6E6F-744E-656564454649;4096,2097152,$member;2101248,16777216,$member"
+fi
+drives=()
+for id; do
+  drive=$(readlink -f "/dev/disk/by-id/$id")
+  [[ -b $drive ]] || { fail "no drive /dev/disk/by-id/$id"; continue; }
+  drives+=("$drive")
+  got=$(sfdisk --json "$drive" | python3 -c '
+import json, sys
+parts = json.load(sys.stdin)["partitiontable"]["partitions"][:3]
+print(";".join("%d,%d,%s" % (p["start"], p["size"], p["type"]) for p in parts))')
+  [[ $got == "$want" ]] || fail "the first partitions of $id (start,size,type) are $got, not $want"
+done
+[[ ${#drives[@]} -eq $# ]] || exit 1
+
+boot=$(findmnt -no SOURCE /boot)
+[[ $(findmnt -no FSTYPE /boot) == ext4 ]] || fail "/boot is $(findmnt -no FSTYPE /boot), not ext4"
+awk '$2 == "/boot" && $3 == "ext4"' /etc/fstab | grep -q . || fail "/boot is not in /etc/fstab"
+if [[ $# -eq 1 ]]; then
+  root=$(part "${drives[0]}" 3)
+  [[ $boot == "$(part "${drives[0]}" 2)" ]] || fail "/boot is $boot, not the system drive's second partition"
+else
+  root=$(readlink -f /dev/md/root)
+  array "$boot" boot 1.2 2
+  array "$root" root 1.2 3
+  ls /dev/md/boot /dev/md/root > /dev/null 2>&1 || fail "the arrays are not /dev/md/boot and /dev/md/root: $(ls /dev/md | xargs)"
+fi
+
+if [[ $firmware == uefi ]]; then
+  efi=$(findmnt -no SOURCE /boot/efi)
+  [[ $(findmnt -no FSTYPE /boot/efi) == vfat ]] || fail "/boot/efi is $(findmnt -no FSTYPE /boot/efi), not vfat"
+  if [[ $# -eq 1 ]]; then
+    [[ $efi == "$(part "${drives[0]}" 1)" ]] || fail "/boot/efi is $efi, not the system drive's first partition"
+  else
+    array "$efi" esp 1.0 1
+  fi
+  entries=$(efibootmgr)
+  order=$(sed -n 's/^BootOrder: //p' <<< "$entries")
+  while read -r number partition; do
+    [[ -z $number || -e /dev/disk/by-partuuid/$partition ]] || fail "boot entry $number names the partition $partition, which is gone"
+  done < <(sed -n 's/^Boot\([0-9A-F]\{4\}\)[* ] .*HD([0-9]*,GPT,\([0-9a-f-]*\),.*/\1 \2/p' <<< "$entries")
+  for drive in "${drives[@]}"; do
+    number=$(sed -n "s/^Boot\([0-9A-F]\{4\}\)[* ] .*HD(1,GPT,$(lsblk -dno PARTUUID "$(part "$drive" 1)"),.*/\1/p" <<< "$entries")
+    [[ -n $number ]] || { fail "no boot entry for the EFI partition of $drive"; continue; }
+    [[ ,$order, == *,$number,* ]] || fail "the boot entry of $drive, $number, is not in the boot order $order"
+  done
+else
+  ! findmnt /boot/efi > /dev/null || fail "a BIOS install has a file system at /boot/efi"
+  for drive in "${drives[@]}"; do
+    head -c 440 "$drive" | grep -aq GRUB || fail "$drive has no GRUB boot code in its first sector"
+  done
+fi
+
+cryptsetup luksDump "$root" | grep -Eq '^Version:[[:space:]]+2$' || fail "the root's device $root is not LUKS2"
+uuid=$(cryptsetup luksUUID "$root")
+[[ $(< /etc/crypttab) == "luks-$uuid UUID=$uuid none luks" ]] || fail "/etc/crypttab is: $(< /etc/crypttab)"
+[[ $(pvs --noheadings -o pv_name -S vg_name=system | xargs) == "/dev/mapper/luks-$uuid" ]] \
+  || fail "system's physical volumes are: $(pvs --noheadings -o pv_name -S vg_name=system | xargs)"
+[[ $(lvs --noheadings -o lv_name system | xargs) == root ]] || fail "system's logical volumes are: $(lvs --noheadings -o lv_name system | xargs)"
+[[ $(findmnt -no SOURCE,FSTYPE /) == "/dev/mapper/system-root xfs" ]] || fail "the root is $(findmnt -no SOURCE,FSTYPE /)"
+
+[[ $(ls /etc/NetworkManager/system-connections) == uplink.nmconnection ]] \
+  || fail "the network profiles are: $(ls /etc/NetworkManager/system-connections | xargs)"
+[[ $(hostname) == vm-1 ]] || fail "the hostname is $(hostname)"
+[[ -z $(ls /etc/systemd/network) ]] || fail "/etc/systemd/network holds $(ls /etc/systemd/network | xargs)"
+[[ ! -e /sys/class/net/inst0 ]] || fail "the uplink still has the installer's name, inst0"
+[[ -z $(ls /root/*.cfg 2> /dev/null) ]] || fail "the installer left $(ls /root/*.cfg | xargs)"
+held=$(grep -rlF --exclude-dir=proc --exclude-dir=sys --exclude-dir=dev --exclude-dir=run -e "$passphrase" / 2> /dev/null || true)
+[[ -z $held ]] || fail "these files hold the passphrase: $(xargs <<< "$held")"
+exit "$bad"

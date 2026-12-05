@@ -150,19 +150,19 @@ JSON
   [[ "$(errors)" == *"reinstall"* ]]
 }
 
-@test "the planner refuses a system drive whose table isn't GPT, saying to reinstall with FORCE_GPT 2" {
+@test "the planner refuses a system drive whose table isn't GPT, saying to reinstall" {
   use host-a-blank host-a
   sc '.drives[strenv(s6646)].table = "dos"'
   plan
   refused "/dev/nvme1n1 ($s6646) has a dos partition table, not GPT"
-  [[ "$(errors)" == *"FORCE_GPT 2"* ]]
+  [[ "$(errors)" == *"Changing it is a reinstall."* ]]
 }
 
 @test "the planner refuses a system drive without a BIOS boot partition" {
   use host-a-blank host-a
   sc '.drives[strenv(s6646)].partitions[0].type = "0FC63DAF-8483-4772-8E79-3D69D8477DE4"'
   plan
-  refused "has no BIOS boot partition"
+  refused "has no BIOS boot or EFI partition"
 }
 
 @test "the planner refuses /boot or a root partition whose size isn't the declared one" {
@@ -1502,7 +1502,7 @@ JSON
   [ "$n" -eq 11 ]
 }
 
-@test "a mirrored root refuses each shape installimage doesn't build, saying to reinstall" {
+@test "a mirrored root refuses each shape the install doesn't build, saying to reinstall" {
   use host-c-installed host-c
   decl 'del(.storage.volume_groups.vms)'
   sc '.arrays["2"].level = "raid0"'
@@ -1858,7 +1858,7 @@ wired() { yq -p json "[$1] | map(tostring) | join(\" \")" <<<"$output"; }
   filter wiring
   [ "$(yq -p json '.mdadm | join("\n")' <<<"$output")" = "ARRAY /dev/md/vms metadata=1.2 UUID=c0c00012:00004000:80000000:00000012 name=host-c:vms" ]
   [ "$(yq -p json '.units | join("\n")' <<<"$output")" = 'systemd-cryptsetup@luks\x2dc0c0000e\x2d0000\x2d4000\x2d8000\x2d00000000000e.service' ]
-  # installimage's lines name the system's arrays outside the role's block, and the wiring checks the root's is there.
+  # The install's lines name the system's arrays outside the role's block, and the wiring checks the root's is there.
   [ "$(yq '.[] | select(.name == "Refuse an mdadm.conf that doesn'"'"'t name the root'"'"'s array") | .["ansible.builtin.assert"].that' \
     "$repo/ansible/roles/storage/tasks/wiring.yml")" = "storage_mdadm_conf_text.content | b64decode is search('UUID=' ~ storage_wiring_result.root_md_uuid)" ]
 }

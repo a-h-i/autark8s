@@ -10,31 +10,27 @@ import re
 import shlex
 import sys
 
-INSTALLIMAGE_DIR = "/root/.oldroot/nfs/install"
-IMAGES_DIR = "/root/.oldroot/nfs/images"
 BY_ID = "/dev/disk/by-id/"
-GUARDS = {"G2", "G3", "G4", "G5", "G6"}
-DEVICE = re.compile(r"^/dev/[A-Za-z0-9_][A-Za-z0-9_./:-]*$")
+BOOT_ORDER = "/sys/firmware/efi/efivars/BootOrder-8be4df61-93ca-11d2-aa0d-00e098032b8c"
+GUARDS = {"G2", "G3", "G4", "G5"}
 HOST = re.compile(r"^[a-z][a-z0-9-]*$")
-MARKER = re.compile(r"^AUTARK8S-HOSTKEY (ssh-ed25519 [A-Za-z0-9+/]+={0,2})(?: .*)?$")
+KEY = re.compile(r"^[A-Za-z0-9+/]+={0,2}$")
+MARKER = re.compile(r"^AUTARK8S-INSTALLER-HOSTKEY (ssh-ed25519 [A-Za-z0-9+/]+={0,2})$")
 KEYS = {
-    "hostname": "hostname",
-    "cmdline": "cat /proc/cmdline",
     "root": "findmnt -n -o SOURCE,FSTYPE /",
-    "installimage": "export PATH=$PATH:%s; command -v installimage" % INSTALLIMAGE_DIR,
-    "python3": "python3 --version",
-    "images": "for f in %s/*; do [ -f \"$f\" ] && printf '%%s\\n' \"$f\"; done; true" % IMAGES_DIR,
+    "tools": "for t in kexec curl cpio sha256sum ssh-keygen; do command -v $t >/dev/null 2>&1 || echo $t; done; echo checked",
+    "firmware": "if [ -d /sys/firmware/efi ]; then echo uefi; else echo bios; fi",
+    "bootorder": "if [ -r %s ]; then od -An -v -tx1 %s; else echo none; fi" % (BOOT_ORDER, BOOT_ORDER),
     "lsblk": "lsblk --json --bytes --paths -o NAME,TYPE,SIZE,FSTYPE,PTTYPE,MOUNTPOINTS",
     "by-id": "for l in %s*; do printf '%%s %%s\\n' \"${l##*/}\" \"$(readlink -e \"$l\")\"; done" % BY_ID,
-    "nics": "find /sys/class/net -mindepth 1 -maxdepth 1 -exec test -e {}/device \\; -print",
+    "nics": "for n in /sys/class/net/*; do [ -e \"$n/device\" ] && echo \"$n\"; done; true",
     "addr": "ip -j -d addr show",
+    "route": "ip -j route show default",
+    "resolv": "cat /etc/resolv.conf",
     "wipefs": "wipefs --json %s<drive>" % BY_ID,
     "pvs": "pvs --reportformat json -o pv_name,vg_name",
-    "processes": "pgrep -a '^(qemu|libvirtd|virtqemud|installimage)'",
-    "robot": "scripts/robot host status <name> --no-ssh",
-    "config": "scripts/robot host installimage <name> --device <device>",
+    "processes": "cat /proc/[0-9]*/comm 2>/dev/null | grep -E '^(qemu|libvirtd|virtqemud)'",
 }
-SERVER_KEYS = [k for k in KEYS if k not in ("robot", "config")]
 
 
 def _drives(declared):
@@ -50,7 +46,7 @@ def _drives(declared):
 def install_commands(declared):
     """Returns the commands the play runs on the server, as [{key, cmd}]."""
     out = []
-    for key in SERVER_KEYS:
+    for key in KEYS:
         cmd = KEYS[key]
         if key == "wipefs":
             cmd = "wipefs --json " + " ".join(shlex.quote(BY_ID + d) for d in _drives(declared))
@@ -58,10 +54,8 @@ def install_commands(declared):
     return out
 
 
-def _command(key, declared, devices=None):
-    name = str(declared.get("name") or "<name>")
-    return (KEYS[key].replace("<name>", name).replace("<drive>", (" " + BY_ID).join(_drives(declared)))
-            .replace("<device>", " --device ".join(devices) if devices else "<device>"))
+def _command(key, declared):
+    return KEYS[key].replace("<drive>", (" " + BY_ID).join(_drives(declared)))
 
 
 def install_names(install_host, erase_confirmed, play_hosts, limit, check_mode):
@@ -82,40 +76,36 @@ def install_names(install_host, erase_confirmed, play_hosts, limit, check_mode):
     return problems
 
 
-def install_collect(results, robot=None, config=None):
-    """Returns an observation from the registered raw results, each carrying its key, and the two local commands."""
+def install_collect(results):
+    """Returns an observation from the registered raw results, each carrying its key."""
     commands = {}
     for r in results or []:
         if r.get("unreachable"):
             commands[r["item"]["key"]] = {"rc": 255, "stdout": ""}
         elif "rc" in r:
             commands[r["item"]["key"]] = {"rc": r["rc"], "stdout": r.get("stdout", ""), "stderr": r.get("stderr", "")}
-    for key, r in (("robot", robot), ("config", config)):
-        if r and "rc" in r:
-            commands[key] = {"rc": r["rc"], "stdout": r.get("stdout", ""), "stderr": r.get("stderr", "")}
     return {"commands": commands}
 
 
-def install_marker(log):
-    """Returns {key, errors}: the ed25519 host key post-install printed as its last line, once, or why not."""
+def install_installer_key(output):
+    """Returns {key, errors}: the ed25519 host key the jump's preparation made for the installer, printed once, or why not."""
     keys = []
-    for line in (log or "").splitlines():
+    for line in (output or "").splitlines():
         m = MARKER.match(line.strip())
         if m:
             keys.append(m.group(1))
     if not keys:
-        return {"key": None, "errors": ["no AUTARK8S-HOSTKEY line"]}
+        return {"key": None, "errors": ["no AUTARK8S-INSTALLER-HOSTKEY line"]}
     if len(keys) > 1:
-        return {"key": None, "errors": ["post-install printed AUTARK8S-HOSTKEY %d times" % len(keys)]}
+        return {"key": None, "errors": ["AUTARK8S-INSTALLER-HOSTKEY was printed %d times" % len(keys)]}
     return {"key": keys[0], "errors": []}
 
 
-def install_scanned_key(text, address):
-    """Returns the ed25519 key ssh-keyscan printed for the address, as "ssh-ed25519 <key>", or an empty string."""
-    for line in (text or "").splitlines():
-        parts = line.split()
-        if len(parts) >= 3 and parts[0] == address and parts[1] == "ssh-ed25519":
-            return "ssh-ed25519 " + parts[2]
+def install_host_key(text):
+    """Returns the ed25519 key in a public key file's text, as "ssh-ed25519 <key>", or an empty string."""
+    lines = [l.split() for l in (text or "").splitlines() if l.strip()]
+    if len(lines) == 1 and len(lines[0]) >= 2 and lines[0][0] == "ssh-ed25519" and KEY.match(lines[0][1]):
+        return "ssh-ed25519 " + lines[0][1]
     return ""
 
 
@@ -134,8 +124,7 @@ def install_passphrase_errors(value):
         errors.append("has a NUL")
     if len(value) < 20:
         errors.append("is shorter than 20 characters")
-    if "PASSWD" in value:
-        errors.append("contains PASSWD")
+
     return errors
 
 
@@ -148,19 +137,6 @@ def _links(text):
     return links
 
 
-def install_system_devices(observed, declared):
-    """Returns the device each system drive's by-id link resolves to, in the host file's order; none unless every one does."""
-    c = ((observed or {}).get("commands") or {}).get("by-id") or {}
-    if c.get("rc") != 0 or not _drives(declared):
-        return []
-    links = _links(c.get("stdout"))
-    devices = [links.get(d, "") for d in _drives(declared)]
-    return devices if all(DEVICE.match(d) and ".." not in d for d in devices) else []
-
-
-def install_device_args(devices):
-    """Returns the arguments that give scripts/robot host installimage each device: --device once per drive."""
-    return [a for d in devices or [] for a in ("--device", d)]
 
 
 class Observation:
@@ -170,11 +146,10 @@ class Observation:
         self.cmds = (observed or {}).get("commands") or {}
         self.declared = declared
         self.errors = errors
-        self.devices = install_system_devices(observed, declared)
 
     def _fail(self, key, why):
         err = ((self.cmds.get(key) or {}).get("stderr") or "").strip().splitlines() if isinstance(self.cmds.get(key), dict) else []
-        self.errors.append("observation %s %s: %s%s" % (key, why, _command(key, self.declared, self.devices),
+        self.errors.append("observation %s %s: %s%s" % (key, why, _command(key, self.declared),
                                                        " (stderr: %s)" % err[0] if err else ""))
 
     def text(self, key, none_rcs=()):
@@ -221,7 +196,7 @@ def _mounts(node):
 
 
 class Guard:
-    """Runs the guards G2 to G6 over one observation; ok only when each ran on every input and held."""
+    """Runs the guards G2 to G5 over one observation; ok only when each ran on every input and held."""
 
     def __init__(self, observed, declared):
         self.d = declared or {}
@@ -232,38 +207,51 @@ class Guard:
         self.destroys = []
         self.erases = []
         o = Observation(observed, self.d, self.errors)
-        self.devices = o.devices
-        self.hostname = o.text("hostname")
-        self.cmdline = o.text("cmdline")
+        self.uplink = None
         self.root = o.text("root")
-        self.installimage = self._installimage(o)
-        self.python3 = o.text("python3")
-        self.images = o.text("images")
+        self.tools = o.text("tools")
+        firmware = o.text("firmware")
+        self.firmware = firmware.strip() if firmware is not None else None
+        self.boot_order = self._boot_order(o)
         lsblk = o.json("lsblk")
         self.byid = o.text("by-id")
         self.nics = o.text("nics")
         self.addr = o.json("addr")
+        self.route = o.json("route")
+        self.resolv = o.text("resolv")
         self.wipefs = o.json("wipefs")
         self.pvs = o.json("pvs")
         self.processes = o.text("processes", none_rcs=(1,))
-        self.robot = o.text("robot")
-        self.config = o.text("config")
         self.disks = None
         if isinstance(lsblk, dict) and isinstance(lsblk.get("blockdevices"), list):
-            self.disks = {n.get("name"): n for n in lsblk["blockdevices"] if n.get("type") == "disk"}
+            # A zram device is memory that lsblk lists as a disk.
+            self.disks = {n.get("name"): n for n in lsblk["blockdevices"]
+                          if n.get("type") == "disk" and not str(n.get("name")).startswith("/dev/zram")}
         elif lsblk is not None:
             o._fail("lsblk", "isn't in its format")
         self.links = _links(self.byid) if self.byid is not None else None
         if self.addr is not None and not isinstance(self.addr, list):
             o._fail("addr", "isn't in its format")
             self.addr = None
+        if self.route is not None and not isinstance(self.route, list):
+            o._fail("route", "isn't in its format")
+            self.route = None
 
-    def _installimage(self, o):
-        c = o.cmds.get("installimage")
-        if isinstance(c, dict) and c.get("rc") == 1 and not (c.get("stdout") or "").strip():
-            self.errors.append("G2 rescue: installimage isn't on the server (%s)" % KEYS["installimage"])
+    def _boot_order(self, o):
+        """Returns the firmware's boot order as Boot#### numbers, from the BootOrder variable's bytes; none without one."""
+        text = o.text("bootorder")
+        if text is None:
             return None
-        return o.text("installimage")
+        if text.strip() == "none":
+            return []
+        try:
+            raw = bytes(int(b, 16) for b in text.split())[4:]
+        except ValueError:
+            raw = b"x"
+        if len(raw) % 2:
+            o._fail("bootorder", "isn't in its format")
+            return None
+        return ["%04X" % (raw[i] | raw[i + 1] << 8) for i in range(0, len(raw), 2)]
 
     def check(self, guard, inputs, problems):
         """Records a guard's problems; it holds only when every input was read and it found none."""
@@ -274,17 +262,22 @@ class Guard:
 
     def g2(self):
         p = []
-        if self.hostname is not None and self.hostname.strip() != "rescue":
-            p.append("the hostname is %s, not rescue" % self.hostname.strip())
-        if self.cmdline is not None and not any(t.startswith("BOOTIF=") for t in self.cmdline.split()):
-            p.append("/proc/cmdline has no BOOTIF=")
         if self.root is not None:
             source = self.root.split()[0]
             if source.startswith("/dev/"):
-                p.append("/ is %s, a block device" % source)
-        if self.python3 is not None and not self.python3.startswith("Python 3."):
-            p.append("python3 --version printed %s, not Python 3" % self.python3.strip())
-        self.check("G2 rescue", [self.hostname, self.cmdline, self.root, self.installimage, self.python3], p)
+                p.append("/ is %s, a block device: the server must run from memory" % source)
+        missing = None
+        if self.tools is not None:
+            lines = [l.strip() for l in self.tools.splitlines() if l.strip()]
+            if lines[-1:] != ["checked"]:
+                self.errors.append("observation tools isn't in its format: " + _command("tools", self.d))
+            else:
+                missing = lines[:-1]
+                p += ["%s isn't on the server" % t for t in missing]
+        if self.firmware is not None and self.firmware not in ("uefi", "bios"):
+            self.errors.append("observation firmware isn't in its format: " + _command("firmware", self.d))
+            self.firmware = None
+        self.check("G2 running system", [self.root, missing, self.firmware, self.boot_order], p)
 
     def g3(self):
         p = []
@@ -313,40 +306,38 @@ class Guard:
             physical = {l.strip().rsplit("/", 1)[-1] for l in self.nics.splitlines() if l.strip()}
             found = [l for l in self.addr if isinstance(l, dict) and l.get("ifname") in physical
                      and (l.get("permaddr") or l.get("address") or "").lower() == mac]
+            held = [a for l in found[:1] for a in l.get("addr_info") or [] if a.get("local") == self.d.get("ansible_host")]
             if not found:
                 p.append("no physical NIC has the permanent MAC %s" % mac)
             elif len(found) > 1:
                 p.append("%d physical NICs have the permanent MAC %s: %s" % (len(found), mac, ", ".join(l["ifname"] for l in found)))
-            elif self.d.get("ansible_host") not in [a.get("local") for a in found[0].get("addr_info") or []]:
+            elif not held:
                 p.append("%s doesn't hold the host's address %s" % (found[0]["ifname"], self.d.get("ansible_host")))
-        self.check("G3 hardware", [self.links, self.disks, self.nics, self.addr], p)
+            else:
+                p += self._uplink(found[0]["ifname"], mac, held[0])
+        self.check("G3 hardware", [self.links, self.disks, self.nics, self.addr, self.route, self.resolv], p)
+
+    def _uplink(self, name, mac, held):
+        """Records the uplink's network for the kickstart; returns why it can't be read."""
+        p = []
+        gateways = [r.get("gateway") for r in self.route or [] if isinstance(r, dict) and r.get("dev") == name and r.get("gateway")]
+        if not gateways:
+            p.append("no default route goes through %s" % name)
+        observed = [l.split()[1] for l in (self.resolv or "").splitlines() if l.startswith("nameserver ") and len(l.split()) > 1]
+        dns = self.d.get("nameservers") or [n for n in observed if not n.startswith("127.") and n != "::1"]
+        if not dns:
+            p.append("/etc/resolv.conf names no resolver the installer could reach: set install_nameservers")
+        if not p:
+            prefix = held.get("prefixlen")
+            mask = 0xffffffff << (32 - prefix) & 0xffffffff if isinstance(prefix, int) and 0 <= prefix <= 32 else None
+            if mask is None:
+                return ["%s holds %s without an IPv4 prefix" % (name, held["local"])]
+            self.uplink = {"name": name, "mac": mac, "address": held["local"], "prefix": prefix,
+                           "netmask": ".".join(str(mask >> s & 255) for s in (24, 16, 8, 0)),
+                           "gateway": gateways[0], "dns": dns}
+        return p
 
     def g4(self):
-        p = []
-        fields = None
-        if self.robot is not None:
-            fields = {}
-            for line in self.robot.splitlines():
-                m = re.match(r"^([A-Z][A-Z ]*?)\s{2,}(\S.*)$", line)
-                if m:
-                    fields[m.group(1)] = m.group(2).strip()
-            if not all(k in fields for k in ("SERVER", "ADDRESS", "CANCELLED")) or fields["CANCELLED"] not in ("true", "false"):
-                self.errors.append("observation robot isn't in its format: " + _command("robot", self.d))
-                fields = None
-        pid = self.d.get("provider_id")
-        if pid in (None, ""):
-            p.append("the host file has no provider_id")
-        if fields is not None:
-            server = fields["SERVER"].split()[0]
-            if pid not in (None, "") and server != str(pid):
-                p.append("Robot answered for server %s, not the host file's provider_id %s" % (server, pid))
-            if fields["ADDRESS"] != self.d.get("ansible_host"):
-                p.append("Robot's address for server %s is %s, not %s" % (server, fields["ADDRESS"], self.d.get("ansible_host")))
-            if fields["CANCELLED"] != "false":
-                p.append("server %s is cancelled" % server)
-        self.check("G4 Robot", [fields], p)
-
-    def g5(self):
         p = []
         drives = _drives(self.d)
         system = (self.d.get("storage") or {}).get("system") or {}
@@ -375,40 +366,13 @@ class Guard:
                     p.append("the system drive %s is %s, not a whole disk" % (drive, dev))
                 else:
                     targets.append({"id": drive, "device": dev})
+                    p += self._too_small(drive, dev, system)
             if len(targets) == len(drives):
                 self.targets = targets
         else:
             for drive in drives:
                 if drive not in (self.d.get("hardware_drives") or []):
                     p.append("the system drive %s isn't in hardware.drives" % drive)
-        images = None
-        if self.images is not None:
-            images = {l.strip() for l in self.images.splitlines() if l.strip()}
-        config_read = None
-        if self.config is not None:
-            lines = self.config.splitlines()
-            # DRIVE<n> lines by their number; one DRIVE1 and one IMAGE, and the numbers 1 to n, or the config isn't read.
-            numbered = [(int(m.group(1)), m.group(2).strip()) for m in
-                        (re.match(r"^DRIVE([0-9]+) (\S.*)$", l) for l in lines) if m]
-            image = [l.split(None, 1)[1].strip() for l in lines if l.startswith("IMAGE ") and len(l.split(None, 1)) == 2]
-            numbers = sorted(n for n, _ in numbered)
-            if numbers != list(range(1, len(numbers) + 1)) or not numbers or len(image) != 1:
-                self.errors.append("observation config isn't in its format: " + _command("config", self.d, self.devices))
-            else:
-                config_read = True
-                config_drives = [dev for _, dev in sorted(numbered)]
-                wanted = [t["device"] for t in self.targets]
-                if self.targets and config_drives != wanted:
-                    if len(config_drives) == 1 and len(wanted) == 1:
-                        p.append("the config's DRIVE1 is %s, not the system drive %s" % (config_drives[0], wanted[0]))
-                    else:
-                        p.append("the config's drives are %s, not the system drives %s" % (", ".join(config_drives), ", ".join(wanted)))
-                if len(config_drives) > 1 and "SWRAID 1" not in [l.strip() for l in lines]:
-                    p.append("the config names %d drives without SWRAID 1" % len(config_drives))
-                if images is not None and image[0] not in images:
-                    p.append("the config's IMAGE %s isn't a file on the server" % image[0])
-            if any(l.startswith("CRYPTPASSWORD") for l in lines):
-                p.append("the config holds a CRYPTPASSWORD line")
         if system.get("encrypted") is True:
             if not self.d.get("has_passphrase"):
                 p.append("the root is encrypted and luks_passphrase isn't set")
@@ -416,9 +380,20 @@ class Guard:
                 p.append("luks_passphrase " + e)
         elif self.d.get("has_passphrase"):
             self.notes.append("luks_passphrase is set and not used: the root isn't encrypted")
-        self.check("G5 target", [self.targets or None, images, config_read], p)
+        self.check("G4 target", [self.targets or None], p)
 
-    def g6(self):
+    def _too_small(self, drive, dev, system):
+        """Returns a problem when a system drive can't hold the first megabyte, its boot partition, /boot, the root and the table's copy."""
+        boot, root, size = system.get("boot_gib"), system.get("root_gib"), self.disks[dev].get("size")
+        if not all(isinstance(v, int) and not isinstance(v, bool) for v in (boot, root, size)):
+            return []
+        need = 1 + (1 if self.firmware == "bios" else 256) + (boot + root) * 1024 + 1
+        if size // 2**20 >= need:
+            return []
+        return ["the system drive %s holds %d MiB, and its partitions need %d MiB (boot_gib %d, root_gib %d)"
+                % (drive, size // 2**20, need, boot, root)]
+
+    def g5(self):
         p = []
         if self.links is not None and self.disks is not None:
             for did in self.d.get("hardware_drives") or []:
@@ -427,9 +402,8 @@ class Guard:
                     if _mounts(n):
                         p.append("%s is mounted at %s" % (n.get("name"), ", ".join(_mounts(n))))
         if self.processes:
-            names = [l.split(None, 1)[1].split()[0] if len(l.split()) > 1 else l.strip() for l in self.processes.splitlines() if l.strip()]
-            p.append("%s run" % ", ".join(names))
-        self.check("G6 running", [self.links, self.disks, self.processes], p)
+            p.append("%s run" % ", ".join(sorted({l.strip() for l in self.processes.splitlines() if l.strip()})))
+        self.check("G5 running", [self.links, self.disks, self.processes], p)
 
     def information(self):
         clusters = self.d.get("clusters") or []
@@ -487,16 +461,19 @@ class Guard:
                 return t["device"]
         return sig.get("device")
 
+    def facts(self):
+        """Returns what the kickstart needs from the server: its firmware, the uplink's network, the firmware's boot order."""
+        return {"firmware": self.firmware, "uplink": self.uplink, "boot_order": self.boot_order or []}
+
     def run(self):
         self.g2()
         self.g3()
         self.g4()
         self.g5()
-        self.g6()
         self.information()
         ok = not self.errors and self.held == GUARDS
         return {"ok": ok, "errors": self.errors, "notes": self.notes, "targets": self.targets,
-                "destroys": self.destroys, "erases": self.erases}
+                "destroys": self.destroys, "erases": self.erases, "facts": self.facts()}
 
 
 def install_guard(observed, declared):
@@ -509,10 +486,8 @@ class FilterModule:
 
     def filters(self):
         return {"install_guard": install_guard, "install_commands": install_commands, "install_names": install_names,
-                "install_collect": install_collect, "install_marker": install_marker,
-                "install_scanned_key": install_scanned_key,
-                "install_passphrase_errors": install_passphrase_errors, "install_system_devices": install_system_devices,
-                "install_device_args": install_device_args}
+                "install_collect": install_collect, "install_installer_key": install_installer_key,
+                "install_host_key": install_host_key, "install_passphrase_errors": install_passphrase_errors}
 
 
 def main(argv):
@@ -523,9 +498,9 @@ def main(argv):
         with open(argv[2]) as f:
             print(json.dumps(install_commands(json.load(f)), indent=1))
         return 0
-    if argv[1:2] == ["--marker"] and len(argv) == 3:
+    if argv[1:2] == ["--installer-key"] and len(argv) == 3:
         with open(argv[2], "rb") as f:
-            print(json.dumps(install_marker(f.read().decode("utf-8", "replace"))))
+            print(json.dumps(install_installer_key(f.read().decode("utf-8", "replace"))))
         return 0
     if argv[1:2] == ["--passphrase-errors"] and len(argv) == 3:
         with open(argv[2], "rb") as f:
@@ -533,7 +508,7 @@ def main(argv):
         return 0
     if len(argv) != 3:
         print("usage: install_guard.py observed.json declared.json | --commands declared.json | --passphrase-errors <file> "
-              "| --marker <log> | --keys",
+              "| --installer-key <output> | --keys",
               file=sys.stderr)
         return 2
     with open(argv[1]) as f, open(argv[2]) as g:

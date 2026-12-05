@@ -1,0 +1,112 @@
+---
+# On the server, in memory: the kickstart with the passphrase, the installer's kernel and initrd, and the jump into them.
+- name: Refuse to jump without this run's guard verdict and both names
+  ansible.builtin.assert:
+    that:
+      - install_verdict is defined
+      - install_verdict.ok is true
+      - install_verdict.targets | length > 0
+      - install_kickstart_problems | default(['none written']) | length == 0
+      - install_host | default('') == inventory_hostname
+      - erase_confirmed | default('') == inventory_hostname
+    fail_msg: "The jump runs only after the names check and this run's guard. Nothing was changed."
+    quiet: true
+
+- name: Prepare the jump
+  block:
+    - name: Send the kickstart to a folder in the server's memory
+      ansible.builtin.command:
+        argv: "{{ install_ssh + ['umask 077; rm -rf /run/autark8s-install; mkdir /run/autark8s-install && cat > /run/autark8s-install/ks.in'] }}"
+        stdin: >-
+          {{ lookup('ansible.builtin.template', 'kickstart.cfg.j2',
+          template_vars={'install_ks_passphrase': luks_passphrase | default('')}) }}
+      delegate_to: localhost
+      changed_when: true
+      no_log: true
+      vars:
+        ansible_pipelining: true
+
+    - name: Fetch the installer and load it
+      ansible.builtin.command:
+        argv: >-
+          {{ install_ssh + ['cd /run/autark8s-install && sh -s -- ' ~ (install_tree | quote) ~ ' '
+          ~ (install_installer_cmdline | trim | quote)] }}
+        stdin: "{{ lookup('ansible.builtin.file', 'prepare-jump.sh') }}"
+      delegate_to: localhost
+      register: install_prepared
+      changed_when: true
+
+    - name: Read the installer's host key
+      ansible.builtin.set_fact:
+        install_installer_key: "{{ install_prepared.stdout | install_installer_key }}"
+
+    - name: Refuse to jump without the installer's host key
+      ansible.builtin.assert:
+        that: install_installer_key.key is not none
+        fail_msg: "The jump's preparation printed no host key for the installer: {{ install_installer_key.errors | join('; ') }}."
+        quiet: true
+  rescue:
+    - name: Remove the kickstart from the server and unload the installer
+      ansible.builtin.raw: kexec -u; rm -rf /run/autark8s-install
+      changed_when: false
+      failed_when: false
+      ignore_unreachable: true
+
+    - name: Say the server is as it was
+      ansible.builtin.fail:
+        msg: >-
+          The jump was not prepared: {{ ansible_failed_result.msg | default('see the failed task above') }}
+          {{ ansible_failed_result.stderr | default('') }} Nothing on the server's drives was changed.
+
+# The connection dies with the system it reached, and ssh gives that up as exit code 255.
+- name: Jump into the installer
+  ansible.builtin.command:
+    argv: >-
+      {{ install_ssh[:-1] + ['-o', 'ServerAliveInterval=2', '-o', 'ServerAliveCountMax=3'] + install_ssh[-1:]
+      + ['kexec -e'] }}
+  delegate_to: localhost
+  register: install_jumped
+  changed_when: true
+  failed_when: false
+
+- name: See whether the old system still answers
+  ansible.builtin.command:
+    argv: "{{ install_ssh + ['true'] }}"
+  delegate_to: localhost
+  register: install_old_system
+  changed_when: false
+  failed_when: false
+  when: install_jumped.rc == 255
+
+- name: Stop when the server did not jump
+  when: install_jumped.rc != 255 or install_old_system.rc == 0
+  block:
+    - name: Remove the kickstart from the server and unload the installer
+      ansible.builtin.raw: kexec -u; rm -rf /run/autark8s-install
+      changed_when: false
+      failed_when: false
+      ignore_unreachable: true
+
+    - name: Say the server did not jump
+      ansible.builtin.fail:
+        msg: >-
+          {{ 'The server did not jump: the connection ended, but its old system still answers.'
+          if install_jumped.rc == 255 else
+          'kexec did not start the installer (exit code ' ~ install_jumped.rc ~ '): ' ~ install_jumped.stdout ~ ' '
+          ~ install_jumped.stderr }}
+          The server's drives are unchanged. Where it still answered, the kickstart was removed from its
+          memory and the installer unloaded.
+
+- name: Trust only the installer's host key from here on
+  ansible.builtin.copy:
+    content: "autark8s-install {{ install_installer_key.key }}\n"
+    dest: "{{ install_known_hosts.path }}"
+    mode: "0600"
+  delegate_to: localhost
+  changed_when: false
+
+- name: Check every connection against the key it must answer with
+  ansible.builtin.set_fact:
+    ansible_ssh_common_args: >-
+      -o UserKnownHostsFile={{ install_known_hosts.path }} -o GlobalKnownHostsFile=/dev/null
+      -o HostKeyAlias=autark8s-install -o StrictHostKeyChecking=yes {{ install_ssh_args }}

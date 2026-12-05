@@ -11,7 +11,7 @@ The storage role's planner (`ansible/roles/storage/filter_plugins/storage_plan.p
 
 - `render.py <scenario.json>` prints `observed` for a host described compactly (drives, partitions, what sits on each, arrays, mounts, VMs). An array's members are whole drives or partitions; an array can be degraded, lack a member that still carries its superblock (`removed`), or rebuild one (`rebuilding`). The tests edit a copy of a scenario with yq, then render it.
 - `host-a-blank.json`, `host-a-built.json`, `host-b-blank.json`, `host-b-built.json`: two hosts, freshly installed and with their storage built.
-- `host-c-installed.json`, `host-c-built.json`: a host with its system on a mirror of two HDDs, as installimage left it and with the `vms` mirror beside it.
+- `host-c-installed.json`, `host-c-built.json`: a host with its system on a mirror of two HDDs, as Hetzner's installimage left it and with the `vms` mirror beside it.
 - `host-a.declared.json`, `host-b.declared.json`, `host-c.declared.json`: their `storage` blocks, as the role passes them.
 - `host-c-installed.capture.json`: an observation of `host-c` after its install in the tools' own output, as `-e storage_dump=<path>` saves it, with every drive id and UUID an example. A test renders `host-c-installed.json` and compares the two with `view.py`.
 - `view.py <storage_plan.py> <observed.json> <declared.json>` prints what the planner's `Observation` reads from an observation, so a rendered scenario can be diffed against a capture.
