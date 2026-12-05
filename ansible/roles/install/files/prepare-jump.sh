@@ -43,7 +43,7 @@ echo ks.cfg | cpio --quiet -o -H newc >ks.cpio
 pad=$(((4 - $(wc -c <initrd.img) % 4) % 4))
 {
   cat initrd.img
-  head -c "$pad" /dev/zero
+  [ "$pad" -eq 0 ] || head -c "$pad" /dev/zero
   cat ks.cpio
 } >initrd-ks.img
 rm -f ks.cfg ks.cpio initrd.img

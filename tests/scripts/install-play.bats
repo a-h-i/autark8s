@@ -147,6 +147,8 @@ elif cmd == "cat /mnt/sysroot/etc/ssh/ssh_host_ed25519_key.pub":
     sys.stdout.write("" if env("STUB_NEW_KEY") == "none" else NEW + " root@host-1\n")
 elif cmd == "touch /tmp/autark8s-release":
     mark("released")
+    if env("STUB_RELEASE") == "cut":
+        sys.exit(255)
 elif cmd.startswith("if [ -e /etc/initrd-release ]; then echo initramfs;"):
     print(env("STUB_ANSWERS", "initramfs"))
 else:
@@ -640,6 +642,17 @@ $addr1 ssh-ed25519 AAAAnewsystem" ]
   STUB_NEW_KEY=none real_run
   not_installed
   [[ "$output" == *"The installer holds no ed25519 host key for the new system."* ]]
+}
+
+@test "a reboot that cuts the connection of the release is not a failure: the new system's answer decides" {
+  scenario host-1-rescue
+  passphrase "$sentinel"
+  STUB_RELEASE=cut real_run
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [ -e "$STUB_SERVER/released" ]
+  [[ "$output" == *"host-1 is installed"* ]]
 }
 
 @test "a system that answers with another key after the reboot is refused, and known_hosts is left alone" {

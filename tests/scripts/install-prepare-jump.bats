@@ -49,15 +49,24 @@ prepare() {
   PATH=$stubs:$PATH TREE_DIR=$BATS_TEST_TMPDIR/tree KEPT=$kept run sh "$repo/ansible/roles/install/files/prepare-jump.sh" http://tree ""
 }
 
+# archive_start <file> <initrd bytes>: where the cpio archive after the initrd starts; fails unless only zero bytes lie between.
+archive_start() {
+  python3 -c '
+import sys
+data = open(sys.argv[1], "rb").read()
+size = int(sys.argv[2])
+start = data.index(b"070701", size)
+sys.exit(1) if data[size:start].strip(b"\0") else print(start)' "$1" "$2"
+}
+
 @test "the kickstart's archive starts at a multiple of four, after zero bytes only, whatever the initrd's length" {
   for bytes in 8 9 10 11; do
     printf 'text\n@INSTALLER_HOST_KEY@\n' >"$work/ks.in"
     prepare "$bytes"
     [ "$status" -eq 0 ]
-    start=$(grep -abo 070701 "$kept" | head -n 1 | cut -d: -f1)
+    start=$(archive_start "$kept" "$bytes")
     [ $((start % 4)) -eq 0 ]
     [ "$start" -lt $((bytes + 4)) ]
-    [ "$(tail -c +$((bytes + 1)) "$kept" | head -c $((start - bytes)) | tr -d '\0' | wc -c)" -eq 0 ]
   done
 }
 

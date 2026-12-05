@@ -60,9 +60,14 @@
     fail_msg: "The installer holds no ed25519 host key for the new system. The server stays in the installer."
     quiet: true
 
+# The installer reboots as soon as it sees the file, which can cut this connection before it answers.
+# Whether the new system came up is what the wait after this shows, by its host key.
 - name: Let the installer reboot
-  ansible.builtin.raw: touch /tmp/autark8s-release
+  ansible.builtin.command:
+    argv: "{{ install_ssh + ['touch /tmp/autark8s-release'] }}"
+  delegate_to: localhost
   changed_when: true
+  failed_when: false
 
 - name: Trust only the new system's host key from here on
   ansible.builtin.copy:
