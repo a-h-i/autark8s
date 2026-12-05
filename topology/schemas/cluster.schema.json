@@ -54,7 +54,12 @@
         "secondary": { "$ref": "#/$defs/ip" }
       }
     },
-    "ip": { "anyOf": [{ "type": "string", "format": "ipv4" }, { "type": "string", "format": "ipv6" }] },
+    "ip": {
+      "anyOf": [
+        { "type": "string", "format": "ipv4" },
+        { "type": "string", "format": "ipv6" }
+      ]
+    },
     "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
     "version": { "type": "string", "pattern": "^v[0-9]+\\.[0-9]+\\.[0-9]+$" },
     "strings": { "type": "object", "additionalProperties": { "type": "string" } },

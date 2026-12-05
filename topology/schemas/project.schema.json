@@ -30,6 +30,11 @@
         "secondary": { "$ref": "#/$defs/ip" }
       }
     },
-    "ip": { "anyOf": [{ "type": "string", "format": "ipv4" }, { "type": "string", "format": "ipv6" }] }
+    "ip": {
+      "anyOf": [
+        { "type": "string", "format": "ipv4" },
+        { "type": "string", "format": "ipv6" }
+      ]
+    }
   }
 }
