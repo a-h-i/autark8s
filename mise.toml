@@ -94,12 +94,12 @@ run = [
 
 [tasks.format-json]
 description = "Format JSON with Prettier"
-sources = ["**/*.json", "!@gitignore", "!ansible/**", "!**/*.sops.*", "!.mise/locks/**", "!dashboards/**"]
+sources = ["**/*.json", "!@gitignore", "!**/*.sops.*", "!.mise/locks/**", "!dashboards/**"]
 run = "prettier --write --log-level warn {{ task_source_files() | join(sep=' ') }}"
 
 [tasks.format-markdown]
 description = "Format Markdown with Prettier"
-sources = ["**/*.md", "!@gitignore", "!ansible/**"]
+sources = ["**/*.md", "!@gitignore"]
 run = "prettier --write --log-level warn {{ task_source_files() | join(sep=' ') }}"
 
 # shfmt -f keeps the shell files of the list: by extension, or by shebang for a script with none.

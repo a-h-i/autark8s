@@ -10,4 +10,5 @@ mise.lock
 dashboards/
 
 # Formatted with ansible-lint.
-ansible/
+ansible/**/*.yml
+ansible/**/*.yaml
