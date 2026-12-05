@@ -26,7 +26,7 @@ bats = "1.14.0"
 # uv installs the PyPI tools below with this Python, and records their
 # dependencies in .mise/locks/.
 python = "3.13.18"
-uv = "0.13.10"
+uv = "0.13.12"
 "pipx:ansible-core" = "2.22.1"
 "pipx:ansible-lint" = "26.11.1"
 # flux envsubst renders the security policies the way Flux does (scripts/cluster-bootstrap).
