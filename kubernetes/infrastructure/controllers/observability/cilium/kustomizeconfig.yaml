@@ -1,5 +1,5 @@
 # configMapGenerator adds a hash to the ConfigMap's name. This makes Kustomize
-# rewrite the reference in HelmRelease.spec.valuesFrom too (design/layout.md §4.3).
+# rewrite the reference in HelmRelease.spec.valuesFrom too (design/kubernetes-layout.md §7).
 nameReference:
   - kind: ConfigMap
     version: v1

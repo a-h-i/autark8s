@@ -34,7 +34,7 @@ sections:
   - label: Architecture
     route: architecture
     pages:
-      - design/layout.md
+      - design/bootstrap.md
       - group: Networking
         route: networking
         pages:

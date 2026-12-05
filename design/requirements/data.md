@@ -40,7 +40,7 @@ The system holds the keyfiles that unlock the other volume groups, so an encrypt
 
 ## 4. What it doesn't cover
 
-- **Secrets and credentials** have no class. They are covered by how the repo stores them ([layout.md](../layout.md#6-secrets-by-path)).
+- **Secrets and credentials** have no class. They are covered by how the repo stores them ([secrets.md](../secrets.md#2-who-can-decrypt-what)).
 - **Data that can be rebuilt,** such as caches, has no class either.
 - **Encryption on the wire** is not part of this dimension ([cni.md](../networking/cni.md#3-encryption-between-nodes)).
 

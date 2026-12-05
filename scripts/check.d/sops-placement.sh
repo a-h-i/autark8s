@@ -4,7 +4,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # No encrypted file under kubernetes/**/base/** or kubernetes/clusters/**
-# (design/layout.md §6). A file counts as encrypted when it has top-level SOPS
+# (design/secrets.md §2). A file counts as encrypted when it has top-level SOPS
 # metadata: a `sops:` key in YAML, or `sops_` keys in dotenv files.
 check_sops_placement() {
   local f bad=0

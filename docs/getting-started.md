@@ -255,7 +255,7 @@ Flux can't install itself, and nothing schedules on a new cluster until it has a
    2. **`security`:** applies the cluster-wide Cilium policies from `kubernetes/infrastructure/configs/base/security`, which give pods DNS and the API server under default deny.
    3. **`flux`:** installs the Flux Operator, creates the secrets `flux-system` (the deploy key) and `sops-age` (the cluster's age key), and applies the FluxInstance.
 
-   Each step waits for what it needs and prints one line. A re-run changes nothing, and `--only cni|security|flux` runs one step. [design/layout.md](../design/layout.md) section 3.2 explains why they come in this order.
+   Each step waits for what it needs and prints one line. A re-run changes nothing, and `--only cni|security|flux` runs one step. [design/bootstrap.md](../design/bootstrap.md#3-the-order-and-why) explains why they come in this order.
 
 4. **Watch Flux take over.** The FluxInstance syncs `kubernetes/clusters/<cluster>` from `REPO_SYNC_URL` in `kubernetes/clusters/settings/repo-vars.yaml`, and the layers `infra-controllers`, `infra-configs` and `apps` follow. Flux adopts Cilium, the policies and itself:
 

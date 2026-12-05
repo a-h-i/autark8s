@@ -53,7 +53,7 @@ sections:
     route: architecture
     index: design/README.md
     pages:
-      - design/layout.md
+      - design/kubernetes-layout.md
       - design/bootstrap.md
       - design/secrets.md
       - design/ingress.md
@@ -103,5 +103,6 @@ exclude:
   - docs/runbook-writing-guide.md
   - docs/test-writing-guide.md
   - docs/releases/**
+  - design/layout.md
   - design/assets/**
   - design/research/**

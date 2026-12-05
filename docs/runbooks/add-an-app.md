@@ -169,7 +169,7 @@ patches:
   - path: <workload>-patch.yaml
 ```
 
-1. **Patches** for what this cluster chooses: sizes, replicas, a storage class. [Which tool for which difference](../../design/layout.md#42-which-tool-for-which-difference) covers the other cases.
+1. **Patches** for what this cluster chooses: sizes, replicas, a storage class. [Which tool for which difference](../../design/kubernetes-layout.md#6-which-tool-for-which-difference) covers the other cases.
    - **The app's own hostname** is such a patch: on its `Certificate`, its `ListenerSet` and whatever setting tells the app its own address. `kubernetes/apps/example-forgejo/forgejo/` shows all three.
    - **A list in a custom resource is replaced whole by a merge patch.** A patch file that sets only a listener's `hostname` drops its port and protocol. Name the one field instead:
 

@@ -50,7 +50,7 @@ It is what Flux applies. It holds the cluster's variables, the settings and the 
 1. Write `topology/clusters/<cluster>.yaml`.
 2. Run `scripts/render-cluster-vars <cluster>`: it writes `cluster-vars.yaml` and `lb-pools.yaml` into `kubernetes/clusters/<cluster>/`.
 3. Copy `kustomization.yaml` and `<cluster>.autark8s.yaml` from another cluster folder, and rename the second to this cluster's name.
-4. Add the three overlays the paths name: `kubernetes/infrastructure/controllers/<cluster>/`, `kubernetes/infrastructure/configs/<cluster>/` and `kubernetes/apps/<cluster>/`, each with a `kustomization.yaml`. When a VM has a data disk, run `scripts/render-storage <cluster>` and list `topolvm` in the controllers overlay ([design/layout.md](../../design/layout.md) §3.3).
+4. Add the three overlays the paths name: `kubernetes/infrastructure/controllers/<cluster>/`, `kubernetes/infrastructure/configs/<cluster>/` and `kubernetes/apps/<cluster>/`, each with a `kustomization.yaml`. When a VM has a data disk, run `scripts/render-storage <cluster>` and list `topolvm` in the controllers overlay ([design/storage/topolvm.md](../../design/storage/topolvm.md)).
 
 ## Make one cluster differ
 
