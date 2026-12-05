@@ -95,15 +95,16 @@ These are tested on rendered scenarios and stubs, on this machine. None reaches 
 
 ## 4. Writing a check
 
-| Rule | Enforced by |
-|---|---|
-| A check is one file, `scripts/check.d/<name>.sh`, that defines `check_<name>` | The runner, [scripts/check](../scripts/check), which sources every file in the folder |
-| A check writes only to its own `mktemp` folder and depends on no other check having run | Review; the checks run in parallel |
-| A check prints each offending path and returns non-zero to fail | Review |
-| A check has a passing fixture and a failing one that asserts the message | Review, in [tests/scripts/check.bats](../tests/scripts/check.bats) |
+| Rule                                                                                    | Enforced by                                                                           |
+| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| A check is one file, `scripts/check.d/<name>.sh`, that defines `check_<name>`           | The runner, [scripts/check](../scripts/check), which sources every file in the folder |
+| A check writes only to its own `mktemp` folder and depends on no other check having run | Review; the checks run in parallel                                                    |
+| A check prints each offending path and returns non-zero to fail                         | Review                                                                                |
+| A check has a passing fixture and a failing one that asserts the message                | Review, in [tests/scripts/check.bats](../tests/scripts/check.bats)                    |
 
 - **A check lists files with `check_files`,** which returns what git would commit: tracked files, plus untracked ones that aren't ignored.
 - **A new check is trusted only after it has failed on a case that must fail.** A query that prints nothing makes a check pass on everything.
+
 ## 5. Adding a test with a change
 
 - **A change that adds a check** adds its file in `scripts/check.d/` and its two fixtures in `tests/scripts/check.bats` ([§4](#4-writing-a-check)).

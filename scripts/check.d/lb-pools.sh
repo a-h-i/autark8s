@@ -86,8 +86,8 @@ lb_pools_overlay() {
   fi
   merged=$(yq ea '. as $i ireduce ({}; . * $i)' \
     kubernetes/infrastructure/controllers/base/cilium/values.yaml \
-    "kubernetes/infrastructure/controllers/$c/cilium/values.yaml" 2>/dev/null ||
-    yq '.' kubernetes/infrastructure/controllers/base/cilium/values.yaml)
+    "kubernetes/infrastructure/controllers/$c/cilium/values.yaml" 2>/dev/null \
+    || yq '.' kubernetes/infrastructure/controllers/base/cilium/values.yaml)
   if [[ $(yq '.l2announcements.enabled // false' <<<"$merged") != true ]]; then
     echo "$c: the Cilium values (base and $c) don't set l2announcements.enabled: true"
     bad=1

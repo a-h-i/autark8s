@@ -17,45 +17,45 @@ What each host offers, and what each cluster runs on it.
 
 ## `hosts/<name>.yaml`: one per host
 
-| Field | Meaning |
-|---|---|
-| `name` | The host's name. VMs refer to it. |
-| `provider_id` | Optional. The host's ID at its provider. |
-| `region` | The host's region, such as `fsn1.hetzner`. |
-| `address` | The host's main IP. |
-| `libvirt_uri` | How libvirt on the host is reached: `qemu:///system` on a workstation, `qemu+ssh://…/system` on a host. |
-| `reserve_mib` | Memory kept for the host itself, and for each VM's QEMU process beyond the guest's memory: about 1 to 2 GiB per VM, more for a larger one. |
-| `lock_memory` | Whether VMs on this host lock their memory, so it's never swapped. |
-| `cpus.exclusive` | Cores for pinned VMs. Each exclusive vCPU gets one core of its own. |
-| `cpus.shared` | Cores that shared VMs float over. Every VM's emulator and I/O threads also run here. |
-| Pools | Not written: derived from `storage`. `images` is a `dir` pool, a folder on the root (qcow2 disks, and the ISOs), and every host has it. Each `storage.volume_groups` key is a `logical` pool of its name (raw volumes). |
+| Field            | Meaning                                                                                                                                                                                                                 |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`           | The host's name. VMs refer to it.                                                                                                                                                                                       |
+| `provider_id`    | Optional. The host's ID at its provider.                                                                                                                                                                                |
+| `region`         | The host's region, such as `fsn1.hetzner`.                                                                                                                                                                              |
+| `address`        | The host's main IP.                                                                                                                                                                                                     |
+| `libvirt_uri`    | How libvirt on the host is reached: `qemu:///system` on a workstation, `qemu+ssh://…/system` on a host.                                                                                                                 |
+| `reserve_mib`    | Memory kept for the host itself, and for each VM's QEMU process beyond the guest's memory: about 1 to 2 GiB per VM, more for a larger one.                                                                              |
+| `lock_memory`    | Whether VMs on this host lock their memory, so it's never swapped.                                                                                                                                                      |
+| `cpus.exclusive` | Cores for pinned VMs. Each exclusive vCPU gets one core of its own.                                                                                                                                                     |
+| `cpus.shared`    | Cores that shared VMs float over. Every VM's emulator and I/O threads also run here.                                                                                                                                    |
+| Pools            | Not written: derived from `storage`. `images` is a `dir` pool, a folder on the root (qcow2 disks, and the ISOs), and every host has it. Each `storage.volume_groups` key is a `logical` pool of its name (raw volumes). |
 
 ### `hardware`: what the host is made of
 
 Required. These are facts read from the host; the rest of the file holds what you want from them.
 
-| Field | Meaning |
-|---|---|
-| `memory_mib` | The host's memory, in MiB: what the VMs and `reserve_mib` share. |
-| `uplink.mac` | Optional. The permanent MAC of the NIC that carries the default route. The NIC's name isn't recorded: it can differ between a rescue system and the installed one. |
-| `drives[]` | Optional. Every drive, sorted by `id`. |
-| `drives[].id` | The drive's name under `/dev/disk/by-id`. |
-| `drives[].capacity_gib` | Its size in GiB, rounded down. |
-| `drives[].type`, `.model` | `nvme`, `ssd` or `hdd`, and the model the drive reports. |
+| Field                     | Meaning                                                                                                                                                            |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `memory_mib`              | The host's memory, in MiB: what the VMs and `reserve_mib` share.                                                                                                   |
+| `uplink.mac`              | Optional. The permanent MAC of the NIC that carries the default route. The NIC's name isn't recorded: it can differ between a rescue system and the installed one. |
+| `drives[]`                | Optional. Every drive, sorted by `id`.                                                                                                                             |
+| `drives[].id`             | The drive's name under `/dev/disk/by-id`.                                                                                                                          |
+| `drives[].capacity_gib`   | Its size in GiB, rounded down.                                                                                                                                     |
+| `drives[].type`, `.model` | `nvme`, `ssd` or `hdd`, and the model the drive reports.                                                                                                           |
 
 ### `storage`: the disk layout
 
 Optional. The host's storage pools derive from it.
 
-| Field | Meaning |
-|---|---|
-| `arrays.<name>` | Optional. A mirror of drives: `raid`, which is `1`, and `drives`, two or more of `hardware.drives` by their `id`. An array is used whole, with one volume group and no `size_gib`, unless it is the system array. |
-| `system.on`, `.boot_gib` | What the system sits on, as a volume group's `on` does: a drive's `id`, or an array's name. And the size of `/boot` on it. `/boot` is outside every volume group. |
-| `system.root_gib`, `.encrypted`, `.fs` | The root: the size of the volume group `system` that holds it, on `system.on`, whether it is inside LUKS, and its file system, `xfs` or `ext4`. |
-| `volume_groups.<name>` | A volume group for VMs. No name may be `system` (the root's volume group) or `images` (the dir pool). |
-| `volume_groups.<name>.on` | What the volume group sits on, exactly one of: an array's name, or a drive's `id`. |
-| `volume_groups.<name>.size_gib` | Optional. The slice of the drive it takes. Without it, the volume group takes the whole drive or array; on the system drive or the system array, the rest of it after `/boot`, the root and the slices. |
-| `volume_groups.<name>.encrypted` | Whether the volume group is inside LUKS. Always said. |
+| Field                                  | Meaning                                                                                                                                                                                                           |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `arrays.<name>`                        | Optional. A mirror of drives: `raid`, which is `1`, and `drives`, two or more of `hardware.drives` by their `id`. An array is used whole, with one volume group and no `size_gib`, unless it is the system array. |
+| `system.on`, `.boot_gib`               | What the system sits on, as a volume group's `on` does: a drive's `id`, or an array's name. And the size of `/boot` on it. `/boot` is outside every volume group.                                                 |
+| `system.root_gib`, `.encrypted`, `.fs` | The root: the size of the volume group `system` that holds it, on `system.on`, whether it is inside LUKS, and its file system, `xfs` or `ext4`.                                                                   |
+| `volume_groups.<name>`                 | A volume group for VMs. No name may be `system` (the root's volume group) or `images` (the dir pool).                                                                                                             |
+| `volume_groups.<name>.on`              | What the volume group sits on, exactly one of: an array's name, or a drive's `id`.                                                                                                                                |
+| `volume_groups.<name>.size_gib`        | Optional. The slice of the drive it takes. Without it, the volume group takes the whole drive or array; on the system drive or the system array, the rest of it after `/boot`, the root and the slices.           |
+| `volume_groups.<name>.encrypted`       | Whether the volume group is inside LUKS. Always said.                                                                                                                                                             |
 
 **The system array** is the array `system.on` names. It is partitioned, not used whole:
 
@@ -66,69 +66,69 @@ Optional. The host's storage pools derive from it.
 
 ## `clusters/<name>.yaml`: one per cluster
 
-| Field | Meaning |
-|---|---|
-| `name` | The cluster's name. |
-| `id` | The cluster's number, 1 to 127, unique across clusters: Cilium's cluster ID. Its pods get `10.(128+id).0.0/16`, which is why it stops at 127, and its node network comes from it too, below. Never change it on a running cluster. |
-| `requirements` | What the cluster needs from what runs it, one class per dimension. |
-| `requirements.data` | `customer` or `internal`: whose data the cluster holds. |
-| `talos_version` | Talos version, such as `v1.14.4`. Its first two parts (`v1.14`) are the config contract. |
-| `kubernetes_version` | Kubernetes version, pinned to a patch. |
-| `extensions` | Official Talos extensions for the Image Factory schematic. |
-| `api_hostname` | DNS name of the Kubernetes and Talos APIs: by convention `k8s.<cluster>.<zone>`, such as `k8s.ci.infra.example.com`. |
-| `hosts` | Every host the cluster may run VMs on. Keep a host listed until its last VM has moved off. |
-| `max_pods` | Optional. The kubelet's `maxPods` for every node; a pool's `max_pods` overrides it. Without either, the kubelet's default (110) applies. |
-| `node_pools.<pool>` | One entry per node pool, described below. |
+| Field                | Meaning                                                                                                                                                                                                                            |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`               | The cluster's name.                                                                                                                                                                                                                |
+| `id`                 | The cluster's number, 1 to 127, unique across clusters: Cilium's cluster ID. Its pods get `10.(128+id).0.0/16`, which is why it stops at 127, and its node network comes from it too, below. Never change it on a running cluster. |
+| `requirements`       | What the cluster needs from what runs it, one class per dimension.                                                                                                                                                                 |
+| `requirements.data`  | `customer` or `internal`: whose data the cluster holds.                                                                                                                                                                            |
+| `talos_version`      | Talos version, such as `v1.14.4`. Its first two parts (`v1.14`) are the config contract.                                                                                                                                           |
+| `kubernetes_version` | Kubernetes version, pinned to a patch.                                                                                                                                                                                             |
+| `extensions`         | Official Talos extensions for the Image Factory schematic.                                                                                                                                                                         |
+| `api_hostname`       | DNS name of the Kubernetes and Talos APIs: by convention `k8s.<cluster>.<zone>`, such as `k8s.ci.infra.example.com`.                                                                                                               |
+| `hosts`              | Every host the cluster may run VMs on. Keep a host listed until its last VM has moved off.                                                                                                                                         |
+| `max_pods`           | Optional. The kubelet's `maxPods` for every node; a pool's `max_pods` overrides it. Without either, the kubelet's default (110) applies.                                                                                           |
+| `node_pools.<pool>`  | One entry per node pool, described below.                                                                                                                                                                                          |
 
 ### The node network
 
 A cluster file has no network settings: they come from the cluster's `id`, its `hosts` and the vSwitch file that lists it.
 
-| Setting | Value |
-|---|---|
-| Node network | `10.32.<id>.0/24`. Every VM's address is in it, from its `ip_last_octet`. |
+| Setting         | Value                                                                                                                                                                                                                     |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Node network    | `10.32.<id>.0/24`. Every VM's address is in it, from its `ip_last_octet`.                                                                                                                                                 |
 | Way-out network | `10.33.<id>.0/24`, on the bridge `br-out-<id>` on each host. The host is `.1` and a VM is `.<ip_last_octet>`. Each VM's second NIC is on it and carries the default route; its MAC is `52:54:00:21:<id hex>:<octet hex>`. |
-| Nameservers | `9.9.9.9` and `149.112.112.112`, [Quad9](https://quad9.net/)'s public resolvers, in every cluster. |
-| Node bridge | `br-vlan<vlan>` for a cluster on a vSwitch, from the vSwitch file's `vlan`. Otherwise `br-local-<id>`, which doesn't reach across hosts, so such a cluster has its VMs on one host. |
-| MTU | 1400, in every cluster. |
+| Nameservers     | `9.9.9.9` and `149.112.112.112`, [Quad9](https://quad9.net/)'s public resolvers, in every cluster.                                                                                                                        |
+| Node bridge     | `br-vlan<vlan>` for a cluster on a vSwitch, from the vSwitch file's `vlan`. Otherwise `br-local-<id>`, which doesn't reach across hosts, so such a cluster has its VMs on one host.                                       |
+| MTU             | 1400, in every cluster.                                                                                                                                                                                                   |
 
 ### `node_pools.<pool>`
 
 A pool holds what its nodes share. Each node also gets three labels: `autark8s.org/pool`, the pool's name; `topology.kubernetes.io/zone`, its host's name; and `topology.kubernetes.io/region`, its host's region ([labelling convention](../design/labelling-convention.md)).
 
-| Field | Meaning |
-|---|---|
-| `role` | `controlplane` or `worker`, for every node in the pool. |
-| `labels` | Optional. Kubernetes labels for every node in the pool. |
-| `taints` | Optional. A list of `{key, value, effect}`, where `effect` is `NoSchedule`, `PreferNoSchedule` or `NoExecute`. |
-| `max_pods` | Optional. Overrides the cluster's `max_pods` for this pool. |
-| `nodes.<name>` | One entry per VM, described below. A VM name is unique across pools. |
+| Field          | Meaning                                                                                                        |
+| -------------- | -------------------------------------------------------------------------------------------------------------- |
+| `role`         | `controlplane` or `worker`, for every node in the pool.                                                        |
+| `labels`       | Optional. Kubernetes labels for every node in the pool.                                                        |
+| `taints`       | Optional. A list of `{key, value, effect}`, where `effect` is `NoSchedule`, `PreferNoSchedule` or `NoExecute`. |
+| `max_pods`     | Optional. Overrides the cluster's `max_pods` for this pool.                                                    |
+| `nodes.<name>` | One entry per VM, described below. A VM name is unique across pools.                                           |
 
 ### `node_pools.<pool>.nodes.<name>`
 
-| Field | Meaning |
-|---|---|
-| `host` | Which host it runs on: one of `hosts`. |
-| `vcpu` | Number of vCPUs. |
-| `cpu_pool` | `exclusive`: pinned to the host's next free exclusive cores, in VM-name order. `shared`: floats over the shared cores. |
-| `cpu_shares` | CPU weight against other VMs on the shared cores. |
-| `memory_mib` | Memory, in MiB. |
-| `storage_pool` | Pool for the system disk, and the default for data disks. |
-| `system_disk_gib` | System disk size, in GiB. |
-| `data_disks.<name>` | Optional. `gib` and an optional `storage_pool`. A node may have several, on different types of storage. The name is the disk's virtio serial, and the name of its LVM volume group and TopoLVM device class, so it matches `^[a-z][a-z0-9-]*$` and isn't `system`. |
-| `ip_last_octet` | The last number of the VM's address, 10 to 254, unique in the cluster: its address is `10.32.<id>.<ip_last_octet>`. Its MAC is `52:54:00` plus the address's last three numbers in hex, such as `52:54:00:20:02:0a` for `10.32.2.10`. Never change it on a running node. |
+| Field               | Meaning                                                                                                                                                                                                                                                                  |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `host`              | Which host it runs on: one of `hosts`.                                                                                                                                                                                                                                   |
+| `vcpu`              | Number of vCPUs.                                                                                                                                                                                                                                                         |
+| `cpu_pool`          | `exclusive`: pinned to the host's next free exclusive cores, in VM-name order. `shared`: floats over the shared cores.                                                                                                                                                   |
+| `cpu_shares`        | CPU weight against other VMs on the shared cores.                                                                                                                                                                                                                        |
+| `memory_mib`        | Memory, in MiB.                                                                                                                                                                                                                                                          |
+| `storage_pool`      | Pool for the system disk, and the default for data disks.                                                                                                                                                                                                                |
+| `system_disk_gib`   | System disk size, in GiB.                                                                                                                                                                                                                                                |
+| `data_disks.<name>` | Optional. `gib` and an optional `storage_pool`. A node may have several, on different types of storage. The name is the disk's virtio serial, and the name of its LVM volume group and TopoLVM device class, so it matches `^[a-z][a-z0-9-]*$` and isn't `system`.       |
+| `ip_last_octet`     | The last number of the VM's address, 10 to 254, unique in the cluster: its address is `10.32.<id>.<ip_last_octet>`. Its MAC is `52:54:00` plus the address's last three numbers in hex, such as `52:54:00:20:02:0a` for `10.32.2.10`. Never change it on a running node. |
 
 ## `vswitches/<name>.yaml`: one per vSwitch
 
 A vSwitch is a provider's private layer-2 network between servers, reached on a VLAN of each server's uplink. Hetzner calls it a vSwitch.
 
-| Field | Meaning |
-|---|---|
-| `name` | The vSwitch's name. |
-| `provider_id` | Optional. The provider's ID for the vSwitch. |
-| `vlan` | Optional. Its VLAN ID, 4000 to 4091. |
-| `subnets` | Optional. The subnets the provider routes to it, each `{ip, mask, gateway}`. Keep their order. |
-| `clusters.<name>` | A cluster on it: every node of that cluster is on this vSwitch. `clusters` may be empty. A cluster in no vSwitch file keeps a bridge on its host. |
+| Field                       | Meaning                                                                                                                                                                                                   |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`                      | The vSwitch's name.                                                                                                                                                                                       |
+| `provider_id`               | Optional. The provider's ID for the vSwitch.                                                                                                                                                              |
+| `vlan`                      | Optional. Its VLAN ID, 4000 to 4091.                                                                                                                                                                      |
+| `subnets`                   | Optional. The subnets the provider routes to it, each `{ip, mask, gateway}`. Keep their order.                                                                                                            |
+| `clusters.<name>`           | A cluster on it: every node of that cluster is on this vSwitch. `clusters` may be empty. A cluster in no vSwitch file keeps a bridge on its host.                                                         |
 | `clusters.<name>.addresses` | The public addresses the cluster may hand out, each a block `{ip, prefix}` inside one of `subnets`: `prefix: 32` is one address. It may be empty: the cluster is on the vSwitch without a public address. |
 
 ## Rules the module checks

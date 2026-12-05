@@ -23,7 +23,7 @@ throwaway_cluster() {
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx/topology/clusters" "$fx/talos/t"
   cp -r "$repo/scripts" "$fx/"
-  cat > "$fx/topology/clusters/t.yaml" <<EOF
+  cat >"$fx/topology/clusters/t.yaml" <<EOF
 name: t
 id: 7
 talos_version: v1.14.4
@@ -36,9 +36,9 @@ node_pools:
 EOF
   age-keygen -o "$BATS_TEST_TMPDIR/age.key" 2>/dev/null
   export SOPS_AGE_KEY_FILE=$BATS_TEST_TMPDIR/age.key
-  printf 'creation_rules:\n  - age: %s\n' "$(age-keygen -y "$SOPS_AGE_KEY_FILE")" > "$BATS_TEST_TMPDIR/sops.yaml"
+  printf 'creation_rules:\n  - age: %s\n' "$(age-keygen -y "$SOPS_AGE_KEY_FILE")" >"$BATS_TEST_TMPDIR/sops.yaml"
   talosctl gen secrets --talos-version v1.14 -o "$BATS_TEST_TMPDIR/bundle.yaml" >/dev/null
-  sops --config "$BATS_TEST_TMPDIR/sops.yaml" -e "$BATS_TEST_TMPDIR/bundle.yaml" > "$fx/talos/t/secrets.sops.yaml"
+  sops --config "$BATS_TEST_TMPDIR/sops.yaml" -e "$BATS_TEST_TMPDIR/bundle.yaml" >"$fx/talos/t/secrets.sops.yaml"
 }
 
 # cert_of <talosconfig>: print the client certificate (PEM) of the t context.
@@ -87,8 +87,8 @@ fixture_repo() {
   throwaway_cluster
   run "$fx/scripts/talosconfig" t
   [ "$status" -eq 0 ]
-  cert_of "$output" > "$BATS_TEST_TMPDIR/client.crt"
-  yq '.certs.os.crt' "$BATS_TEST_TMPDIR/bundle.yaml" | base64 --decode > "$BATS_TEST_TMPDIR/os.crt"
+  cert_of "$output" >"$BATS_TEST_TMPDIR/client.crt"
+  yq '.certs.os.crt' "$BATS_TEST_TMPDIR/bundle.yaml" | base64 --decode >"$BATS_TEST_TMPDIR/os.crt"
   run openssl verify -CAfile "$BATS_TEST_TMPDIR/os.crt" "$BATS_TEST_TMPDIR/client.crt"
   [ "$status" -eq 0 ]
   [[ "$output" == *": OK" ]]
@@ -110,7 +110,9 @@ fixture_repo() {
   [ "$status" -eq 0 ]
   for field in ca_certificate client_certificate client_key; do
     value=$(yq -p json ".$field" <<<"$output")
-    [[ $(base64 --decode <<<"$value" | head -1) == "-----BEGIN "* ]] || { echo "bad $field"; return 1; }
+    [[ $(base64 --decode <<<"$value" | head -1) == "-----BEGIN "* ]] || {
+      echo "bad $field"; return 1
+    }
   done
   [ ! -e "$shm_dir/autark8s/t/talosconfig" ]
 }

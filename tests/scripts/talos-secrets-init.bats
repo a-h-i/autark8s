@@ -33,7 +33,7 @@ teardown() {
 
 @test "talos-secrets-init refuses when the cluster already has secrets" {
   mkdir -p "$fx/talos/ci"
-  printf 'keep: me\n' > "$fx/talos/ci/secrets.sops.yaml"
+  printf 'keep: me\n' >"$fx/talos/ci/secrets.sops.yaml"
   run "$fx/scripts/talos-secrets-init" ci
   [ "$status" -ne 0 ]
   [[ "$output" == *"exists"* ]]
@@ -44,7 +44,7 @@ teardown() {
   # talosctl gen secrets prints a known bundle, so the CA is known.
   mkdir "$BATS_TEST_TMPDIR/bin"
   talosctl gen secrets --talos-version v1.14 -o "$BATS_TEST_TMPDIR/bundle.yaml" >/dev/null
-  printf '#!/bin/sh\ncat "%s"\n' "$BATS_TEST_TMPDIR/bundle.yaml" > "$BATS_TEST_TMPDIR/bin/talosctl"
+  printf '#!/bin/sh\ncat "%s"\n' "$BATS_TEST_TMPDIR/bundle.yaml" >"$BATS_TEST_TMPDIR/bin/talosctl"
   chmod +x "$BATS_TEST_TMPDIR/bin/talosctl"
   PATH=$BATS_TEST_TMPDIR/bin:$PATH run "$fx/scripts/talos-secrets-init" ci
   [ "$status" -eq 0 ]

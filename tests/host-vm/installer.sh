@@ -24,17 +24,17 @@ install_tree_info() {
 # installer_files: prints the folder with the tree's installer kernel and initrd, downloaded once and checked against .treeinfo.
 installer_files() {
   local dir name want
-  dir=$cache/installer/$(sha256sum <<< "$installer_tree $treeinfo" | cut -c1-16)
+  dir=$cache/installer/$(sha256sum <<<"$installer_tree $treeinfo" | cut -c1-16)
   mkdir -p "$dir"
   for name in vmlinuz initrd.img; do
-    want=$(sed -n "s|^images/pxeboot/$name = sha256:||p" <<< "$treeinfo")
+    want=$(sed -n "s|^images/pxeboot/$name = sha256:||p" <<<"$treeinfo")
     [[ -n $want ]] || vm_die "$installer_tree/.treeinfo has no sha256 for images/pxeboot/$name"
     # Some builds of sha256sum print a missing file's failure on stdout even with --status.
-    echo "$want  $dir/$name" | sha256sum --check --status > /dev/null 2>&1 && continue
+    echo "$want  $dir/$name" | sha256sum --check --status >/dev/null 2>&1 && continue
     curl -fsS --retry 3 -o "$dir/$name.$$" "$installer_tree/images/pxeboot/$name" \
       || vm_die "can't download $installer_tree/images/pxeboot/$name"
     mv "$dir/$name.$$" "$dir/$name"
-    echo "$want  $dir/$name" | sha256sum --check --status > /dev/null 2>&1 \
+    echo "$want  $dir/$name" | sha256sum --check --status >/dev/null 2>&1 \
       || vm_die "images/pxeboot/$name does not match its checksum in $installer_tree/.treeinfo"
   done
   find "$cache/installer" -mindepth 1 -maxdepth 1 ! -path "$dir" -mmin +60 -exec rm -rf {} +
@@ -44,11 +44,11 @@ installer_files() {
 install_setup() {
   local n files=()
   for tool in curl cpio sha256sum setsid; do
-    command -v "$tool" > /dev/null || vm_die "$tool is not installed"
+    command -v "$tool" >/dev/null || vm_die "$tool is not installed"
   done
   ssh-keygen -q -t ed25519 -N '' -C host-vm-test -f "$HOST_VM_STATE/id_ed25519"
-  : > "$HOST_VM_STATE/known_hosts"
-  printf '#!/bin/sh\necho\n' > "$HOST_VM_STATE/askpass"
+  : >"$HOST_VM_STATE/known_hosts"
+  printf '#!/bin/sh\necho\n' >"$HOST_VM_STATE/askpass"
   chmod +x "$HOST_VM_STATE/askpass"
   for n in "${!HOST_VM_SYSTEM_SERIALS[@]}"; do
     qemu-img create -q -f qcow2 "$HOST_VM_STATE/system$((n + 1)).qcow2" "${HOST_VM_SYSTEM_GIB}G"
@@ -62,15 +62,15 @@ install_setup() {
 standin_alma() {
   local dir
   dir=$(installer_files)
-  cat > "$HOST_VM_STATE/ks.cfg" << STANDIN
+  cat >"$HOST_VM_STATE/ks.cfg" <<STANDIN
 text
-sshpw --username=root --sshkey "$(< "$HOST_VM_STATE/id_ed25519.pub")"
+sshpw --username=root --sshkey "$(<"$HOST_VM_STATE/id_ed25519.pub")"
 url --url=$installer_tree
 %pre
 sleep infinity
 %end
 STANDIN
-  (cd "$HOST_VM_STATE" && echo ks.cfg | cpio --quiet -o -H newc > ks.cpio && cat "$dir/initrd.img" ks.cpio > standin.img && rm -f ks.cfg ks.cpio)
+  (cd "$HOST_VM_STATE" && echo ks.cfg | cpio --quiet -o -H newc >ks.cpio && cat "$dir/initrd.img" ks.cpio >standin.img && rm -f ks.cfg ks.cpio)
   standin_kernel=$dir/vmlinuz
   standin_append="inst.ks=file:/ks.cfg inst.repo=$installer_tree inst.sshd inst.text ip=dhcp console=ttyS0,115200"
 }
@@ -84,9 +84,9 @@ standin_debian() {
   chmod 700 "$extra/root" "$extra/root/.ssh"
   cp "$HOST_VM_STATE/id_ed25519.pub" "$extra/root/.ssh/authorized_keys"
   chmod 600 "$extra/root/.ssh/authorized_keys"
-  echo "nameserver 10.0.2.3" > "$extra/etc/resolv.conf"
-  (cd "$extra" && find root etc/resolv.conf | cpio --quiet -o -H newc -R 0:0 > "$HOST_VM_STATE/extra.cpio")
-  cat "$dir/initrd.img" "$HOST_VM_STATE/extra.cpio" > "$HOST_VM_STATE/standin.img"
+  echo "nameserver 10.0.2.3" >"$extra/etc/resolv.conf"
+  (cd "$extra" && find root etc/resolv.conf | cpio --quiet -o -H newc -R 0:0 >"$HOST_VM_STATE/extra.cpio")
+  cat "$dir/initrd.img" "$HOST_VM_STATE/extra.cpio" >"$HOST_VM_STATE/standin.img"
   rm -rf "$extra" "$HOST_VM_STATE/extra.cpio"
   standin_kernel=$dir/vmlinuz
   standin_append="console=ttyS0,115200"
@@ -105,7 +105,7 @@ empty_password_login() {
     -o PubkeyAuthentication=no -o PreferredAuthentications=none,password,keyboard-interactive \
     -o NumberOfPasswordPrompts=1 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
     -o IdentityAgent=none -o ConnectTimeout=5 -o LogLevel=ERROR root@127.0.0.1 'echo EMPTY-PASSWORD-LOGIN' \
-    2> /dev/null < /dev/null || true
+    2>/dev/null </dev/null || true
 }
 
 install_host() {
@@ -116,16 +116,16 @@ install_host() {
   vm_launch -no-reboot -kernel "$standin_kernel" -initrd "$state/standin.img" -append "$standin_append"
   # QEMU would start that kernel again at a reset, so it exits at the install's reboot, and this starts the VM from its drives.
   (
-    pid=$(< "$state/qemu.pid")
-    while kill -0 "$pid" 2> /dev/null; do sleep 1; done
+    pid=$(<"$state/qemu.pid")
+    while kill -0 "$pid" 2>/dev/null; do sleep 1; done
     [[ ! -d $state || -e $state/stopping ]] || vm_launch
   ) &
   deadline=$((SECONDS + 300))
-  until standin_ssh true 2> /dev/null; do
+  until standin_ssh true 2>/dev/null; do
     ((SECONDS < deadline)) || vm_fail "the VM's first system did not answer SSH on port $VM_PORT within 300 seconds"
     sleep 3
   done
-  cat > "$state/install-connection.yml" << VARS
+  cat >"$state/install-connection.yml" <<VARS
 ansible_port: $VM_PORT
 ansible_ssh_private_key_file: $state/id_ed25519
 install_ssh_args: -F /dev/null -o HostName=127.0.0.1 -o IdentitiesOnly=yes -o IdentityAgent=none
@@ -145,7 +145,7 @@ VARS
   started=$SECONDS
   if ! tree_env "$state/tree-head/scripts/ansible" install "$HOST_VM_NAME" --apply -- \
     -e "install_host=$HOST_VM_NAME" -e "erase_confirmed=$HOST_VM_NAME" \
-    -e "@$here/fixture/vars.yml" -e "@$state/install-connection.yml" > "$state/install.log" 2>&1; then
+    -e "@$here/fixture/vars.yml" -e "@$state/install-connection.yml" >"$state/install.log" 2>&1; then
     touch "$state/install.ended"
     tail -n 60 "$state/install.log" >&2
     vm_fail "the install playbook failed (install.log)"
@@ -154,7 +154,9 @@ VARS
   vm_say "the install playbook: done in $((SECONDS - started)) seconds"
   [[ ! -e $state/empty-password-accepted ]] || vm_die "the installer took a login as root with an empty password"
   vm_say "opening the root with scripts/unlock"
-  vm_unlock "$state/tree-head" 2> "$state/unlock.log" || { cat "$state/unlock.log" >&2; exit 1; }
+  vm_unlock "$state/tree-head" 2>"$state/unlock.log" || {
+    cat "$state/unlock.log" >&2; exit 1
+  }
   vm_wait_ssh 300
 }
 
@@ -163,17 +165,17 @@ install_check() {
   for serial in "${HOST_VM_SYSTEM_SERIALS[@]}"; do
     ids+=("$(vm_drive_id "$serial")")
   done
-  vm_ssh "bash -s -- $HOST_VM_FIRMWARE $(printf '%q' "$HOST_VM_PASSPHRASE") ${ids[*]}" < "$here/check-install" >&2 \
+  vm_ssh "bash -s -- $HOST_VM_FIRMWARE $(printf '%q' "$HOST_VM_PASSPHRASE") ${ids[*]}" <"$here/check-install" >&2 \
     || vm_die "the installed system is not what the install must leave"
 }
 
 install_power_off() {
   local qemu n
   touch "$HOST_VM_STATE/stopping"
-  qemu=$(< "$HOST_VM_STATE/qemu.pid")
+  qemu=$(<"$HOST_VM_STATE/qemu.pid")
   vm_ssh poweroff || true
   for ((n = 0; n < 150; n++)); do
-    kill -0 "$qemu" 2> /dev/null || break
+    kill -0 "$qemu" 2>/dev/null || break
     sleep 0.2
   done
   vm_stop

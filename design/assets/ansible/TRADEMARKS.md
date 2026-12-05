@@ -4,17 +4,15 @@
 
 This document - the "Policy" - outlines the policy of The Ansible Logos Project (the "Project") for the use of our trademarks.
 
-A trademark’s role is to assure consumers about the quality of the associated products or services.  Because an open source license allows you to modify the copyrighted software, we cannot be sure your modified software will not mislead recipients if it is distributed under our trademarks. So, this Policy describes when you may or may not use our trademarks.
+A trademark’s role is to assure consumers about the quality of the associated products or services. Because an open source license allows you to modify the copyrighted software, we cannot be sure your modified software will not mislead recipients if it is distributed under our trademarks. So, this Policy describes when you may or may not use our trademarks.
 
 In this Policy, we are not trying to limit the lawful use of our trademarks, but rather describe what we consider lawful use. Trademark law can be ambiguous, so we hope to clarify whether we will consider your use permitted or non-infringing.
 
 The following sections describe the trademarks this Policy covers, as well as trademark uses we permit. If you want to use our trademarks in ways this Policy doesn’t address, please see "Where to get further information" below for contact information. Any use that does not comply with this Policy, or for which we have not separately provided written permission, is not a use we have approved.
 
-
 ## 2. We are committed to open source principles
 
 We want to encourage and facilitate community use of our trademarks in a way that ensures the trademarks are meaningful source and quality indicators for our software and the associated goods and services and continue to embody the high reputation of the software and its associated community. This Policy therefore balances our need to ensure our trademarks remain reliable quality indicators and our community members’ desire to be full Project participants.
-
 
 ## 3. Trademarks subject to the Policy
 
@@ -105,10 +103,10 @@ See universal considerations for all uses, above, which also apply.
 
 You may use the Word Marks and Logos on your webpage to show your Project support if:
 
-* Your own branding or naming is more prominent than any Project Marks;
-* The Logos hyperlink to the Project website (http://github.com/ansible/logos);
-* The site does not mislead customers into thinking your website, service, or product is our website, service, or product; and
-* The site clearly states the Project does not affiliate with or endorse you.
+- Your own branding or naming is more prominent than any Project Marks;
+- The Logos hyperlink to the Project website (http://github.com/ansible/logos);
+- The site does not mislead customers into thinking your website, service, or product is our website, service, or product; and
+- The site clearly states the Project does not affiliate with or endorse you.
 
 #### 6.1.2 Publishing and presenting
 
@@ -124,10 +122,10 @@ You can use the Logo to promote the software and Project at events.
 
 You can use the Word Marks as part of your meetup or user group name if:
 
-* The group’s main focus is the software;
-* Any software or services the group provides are without cost;
-* The group does not make a profit;
-* Any charge to attend meetings is only to cover the cost of the venue, food and drink.
+- The group’s main focus is the software;
+- Any software or services the group provides are without cost;
+- The group does not make a profit;
+- Any charge to attend meetings is only to cover the cost of the venue, food and drink.
 
 The universal considerations for all uses, above, still apply: specifically, you may not use or register the Marks as part of your own trademark, service mark, domain name, company name, trade name, product name or service name.
 

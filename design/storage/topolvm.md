@@ -30,14 +30,14 @@ Pods get their disk from the node they run on: [TopoLVM](https://github.com/topo
 
 ## 3. From a drive to a claim
 
-| Step | What happens | Set in |
-|---|---|---|
-| A host's drives become volume groups | Mirrored or not, encrypted or not | `topology/hosts/<host>.yaml` |
-| A VM gets a data disk | A slice of one of its host's volume groups, as a virtual disk | `data_disks` in `topology/clusters/<cluster>.yaml` |
-| The node makes a volume group of it | Talos turns the whole data disk into an LVM volume group named after it | Talos's machine config, from the topology |
-| TopoLVM offers it | lvmd, on the node, serves the volume group as a device class of the same name | `topolvm-nodes-patch.yaml`, rendered |
-| A class points at it | A StorageClass names a device class, or none | `storage-classes.yaml`, rendered |
-| A pod claims a volume | One logical volume in that volume group, formatted and mounted | The app |
+| Step                                 | What happens                                                                  | Set in                                             |
+| ------------------------------------ | ----------------------------------------------------------------------------- | -------------------------------------------------- |
+| A host's drives become volume groups | Mirrored or not, encrypted or not                                             | `topology/hosts/<host>.yaml`                       |
+| A VM gets a data disk                | A slice of one of its host's volume groups, as a virtual disk                 | `data_disks` in `topology/clusters/<cluster>.yaml` |
+| The node makes a volume group of it  | Talos turns the whole data disk into an LVM volume group named after it       | Talos's machine config, from the topology          |
+| TopoLVM offers it                    | lvmd, on the node, serves the volume group as a device class of the same name | `topolvm-nodes-patch.yaml`, rendered               |
+| A class points at it                 | A StorageClass names a device class, or none                                  | `storage-classes.yaml`, rendered                   |
+| A pod claims a volume                | One logical volume in that volume group, formatted and mounted                | The app                                            |
 
 - **A data disk's name is used three times:** it is the disk's serial in the VM, the volume group's name and the device class's name.
 - **Encryption and mirroring happen on the host,** below the VM. The node sees a plain disk.

@@ -19,8 +19,12 @@ shift 2
 apply=false
 while [[ $# -gt 0 ]]; do
   case $1 in
-    --apply) apply=true; shift ;;
-    --) shift; break ;;
+    --apply)
+      apply=true; shift
+      ;;
+    --)
+      shift; break
+      ;;
     *) die "$usage" ;;
   esac
 done

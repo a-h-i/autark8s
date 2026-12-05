@@ -10,26 +10,26 @@ Alert fatigue is real: people who are notified too often stop reading, and then 
 - **An alert that should be checked is sent once,** and not again the same day while it keeps firing.
 - **Every alert has a `severity` label** that says which of the two it is:
 
-  | `severity` | Meaning | Notification |
-  |---|---|---|
-  | `critical` | Act now: something is down or about to be lost | Repeated every 30 minutes |
-  | `warning` | Check it today: nothing is lost yet | Once; again after 24 hours if it still fires |
-  | `none` | Not for people | `Watchdog` only, which feeds the dead man's switch |
-
+  | `severity` | Meaning                                        | Notification                                       |
+  | ---------- | ---------------------------------------------- | -------------------------------------------------- |
+  | `critical` | Act now: something is down or about to be lost | Repeated every 30 minutes                          |
+  | `warning`  | Check it today: nothing is lost yet            | Once; again after 24 hours if it still fires       |
+  | `none`     | Not for people                                 | `Watchdog` only, which feeds the dead man's switch |
   - Pick by what the reader must do, not by how bad the number looks. If nobody would get up for it, it is a `warning`.
   - A condition nobody would act on is not an alert. It belongs on a dashboard.
+
 - **Every alert has a `summary` and a `description`:**
   - `summary` says what this could mean, in a few words: "Host may be down", "Root filesystem nearly full".
   - `description` gives the specifics of this firing: which host, VM, unit or disk, and the value that tripped it.
 - **An alert has a `runbook_url` when a page exists for it:** a runbook, a procedure or a troubleshooting page in this repo. An alert without one is allowed; a link to a page that doesn't help is not.
 - **Alerts are written by hand,** a short list, to avoid alert fatigue. The upstream mixins are a reference: a source of expressions, and a list to check against. They aren't installed.
 
-| Rule | Enforced by |
-|---|---|
-| Every alert has a severity of `critical`, `warning` or `none`, a `summary` and a `description` | The `alert-rules` check |
-| A `runbook_url` names a file of this repo | The `alert-rules` check |
-| Every rule's expression parses | The `alert-rules` check, with the stores' own linters |
-| Every tenant's Alertmanager config loads | The `alertmanager-config` check |
+| Rule                                                                                           | Enforced by                                           |
+| ---------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| Every alert has a severity of `critical`, `warning` or `none`, a `summary` and a `description` | The `alert-rules` check                               |
+| A `runbook_url` names a file of this repo                                                      | The `alert-rules` check                               |
+| Every rule's expression parses                                                                 | The `alert-rules` check, with the stores' own linters |
+| Every tenant's Alertmanager config loads                                                       | The `alertmanager-config` check                       |
 
 - **The two repeat intervals** are set in each tenant's Alertmanager config, and its message shows all three annotations.
 - **A `warning` that resolves and comes back does notify again** within the day: the daily limit covers only an alert that keeps firing. A rule's `for:` is what keeps a flapping condition quiet.
@@ -38,14 +38,14 @@ Alert fatigue is real: people who are notified too often stop reading, and then 
 
 An alert is a `PrometheusRule` in the repo, in the place that matches who should get it.
 
-| Kind of alert | Lives in | Who gets it |
-|---|---|---|
-| Platform alerts every cluster needs | `kubernetes/infrastructure/configs/base/platform-monitoring/`, one file per area | Every cluster, by listing the base |
-| An operator's alerts, for an operator only some clusters run | A configs base named after the operator, such as `kubernetes/infrastructure/configs/base/cloudnative-pg/` | The clusters that list it, beside the operator itself |
-| A cluster's own exceptions: a threshold, an alert it doesn't want | A patch in the cluster's folder | That cluster |
-| An app's alerts | With the app, under `kubernetes/apps/` | Wherever the app runs |
-| Host alerts | `kubernetes/infrastructure/configs/observability/platform-monitoring/hosts/` | Every host |
-| The observability stack's own, and `Watchdog` | `kubernetes/infrastructure/configs/observability/platform-monitoring/` | The observability cluster alone |
+| Kind of alert                                                     | Lives in                                                                                                  | Who gets it                                           |
+| ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| Platform alerts every cluster needs                               | `kubernetes/infrastructure/configs/base/platform-monitoring/`, one file per area                          | Every cluster, by listing the base                    |
+| An operator's alerts, for an operator only some clusters run      | A configs base named after the operator, such as `kubernetes/infrastructure/configs/base/cloudnative-pg/` | The clusters that list it, beside the operator itself |
+| A cluster's own exceptions: a threshold, an alert it doesn't want | A patch in the cluster's folder                                                                           | That cluster                                          |
+| An app's alerts                                                   | With the app, under `kubernetes/apps/`                                                                    | Wherever the app runs                                 |
+| Host alerts                                                       | `kubernetes/infrastructure/configs/observability/platform-monitoring/hosts/`                              | Every host                                            |
+| The observability stack's own, and `Watchdog`                     | `kubernetes/infrastructure/configs/observability/platform-monitoring/`                                    | The observability cluster alone                       |
 
 - **A cluster's rules reach Mimir by themselves:** its Alloy syncs every `PrometheusRule` in the cluster to its own tenant. A rule added to the base needs no other wiring.
 - **Rules and monitors written as manifests go in the configs layer,** never beside an operator in the controllers layer. Their kinds are installed by a chart in that layer, and Flux checks every object of a layer before it applies any, so one there would stop a new cluster's first sync. A monitor that an operator's own chart creates is fine where the chart is.
@@ -62,29 +62,29 @@ An alert is a `PrometheusRule` in the repo, in the place that matches who should
 
 **Alerts every cluster gets,** from the platform base:
 
-| Area | Alerts | Reads |
-|---|---|---|
-| The cluster still reports | `ClusterSilent` | `up` |
-| Alloy | Config not loaded, a component unhealthy, data dropped, logs stopped, the rule sync failing | Alloy's own metrics |
-| Flux | A resource not ready for 30 minutes, a resource suspended for a day, the operator not reporting | The Flux Operator's metrics |
-| Nodes | Not ready (`critical`), under memory, disk or PID pressure, its own disk more than 85% full, its clock not synchronised | kube-state-metrics and the node exporter |
-| Workloads | Fewer ready pods than asked for, or a rollout past its deadline; a container in a crash loop; a failed Job | kube-state-metrics |
-| Pods short of resources | Not scheduled, evicted, a container OOM-killed | kube-state-metrics and the kubelet |
-| Volumes | A mounted claim more than 75% full | The kubelet |
-| Certificates | Expiring within 14 days, or not ready for an hour | cert-manager, scraped through its chart's monitor |
+| Area                      | Alerts                                                                                                                  | Reads                                             |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| The cluster still reports | `ClusterSilent`                                                                                                         | `up`                                              |
+| Alloy                     | Config not loaded, a component unhealthy, data dropped, logs stopped, the rule sync failing                             | Alloy's own metrics                               |
+| Flux                      | A resource not ready for 30 minutes, a resource suspended for a day, the operator not reporting                         | The Flux Operator's metrics                       |
+| Nodes                     | Not ready (`critical`), under memory, disk or PID pressure, its own disk more than 85% full, its clock not synchronised | kube-state-metrics and the node exporter          |
+| Workloads                 | Fewer ready pods than asked for, or a rollout past its deadline; a container in a crash loop; a failed Job              | kube-state-metrics                                |
+| Pods short of resources   | Not scheduled, evicted, a container OOM-killed                                                                          | kube-state-metrics and the kubelet                |
+| Volumes                   | A mounted claim more than 75% full                                                                                      | The kubelet                                       |
+| Certificates              | Expiring within 14 days, or not ready for an hour                                                                       | cert-manager, scraped through its chart's monitor |
 
 **Alerts for optional operators and systems,** which a cluster gets when it lists them:
 
-| Area | Alerts | Reads |
-|---|---|---|
+| Area              | Alerts                                                                                                                                                                                                                        | Reads                                                             |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
 | Postgres clusters | No primary, WAL archiving failing (both `critical`); an instance not ready, the last backup older than 36 hours or none yet, a replica lagging or not streaming, connections near the limit, transaction IDs not being frozen | Every instance's exporter, through one monitor for all namespaces |
 
 **Alerts on the observability cluster alone:**
 
-| Area | Alerts | Reads |
-|---|---|---|
-| Hosts | Silent, out of memory, a file system filling, a unit failed, the clock not synced; a VM or storage pool not running; a drive failing, wearing out or gone, a mirror degraded | The hosts' Alloy and its exporters |
-| The stack itself | Samples dropped, rules failing, alerts not delivered, blocks not uploaded, the compactor not running | Mimir's own metrics |
+| Area             | Alerts                                                                                                                                                                       | Reads                              |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| Hosts            | Silent, out of memory, a file system filling, a unit failed, the clock not synced; a VM or storage pool not running; a drive failing, wearing out or gone, a mirror degraded | The hosts' Alloy and its exporters |
+| The stack itself | Samples dropped, rules failing, alerts not delivered, blocks not uploaded, the compactor not running                                                                         | Mimir's own metrics                |
 
 - **Flux's "not ready" and the workload alerts overlap on purpose.** Flux waits for the two infrastructure layers and for each `HelmRelease`'s own workloads, but not for the `apps` layer, so a Deployment written as a plain manifest there can fail to roll out with Flux content. `WorkloadNotRolledOut` reads the workloads themselves and covers it.
 - **A crash loop caused by an OOM kill raises one alert,** the OOM one.
@@ -119,12 +119,12 @@ Rules are evaluated by Mimir's ruler in the observability cluster, not where the
 
 A series has one sample a minute ([observability.md](observability.md#8-one-sample-a-minute)), and that bounds how soon an alert notifies. A notification follows the fault by the sum of these:
 
-| Step | Delay |
-|---|---|
-| The next scrape sees it | up to 60 s |
+| Step                                     | Delay                           |
+| ---------------------------------------- | ------------------------------- |
+| The next scrape sees it                  | up to 60 s                      |
 | The next rule evaluation sees the sample | up to 60 s, the ruler's default |
-| The rule's `for:` | as written |
-| Alertmanager's `group_wait` | 30 s, its default |
+| The rule's `for:`                        | as written                      |
+| Alertmanager's `group_wait`              | 30 s, its default               |
 
 - **An alert with `for: 2m` notifies about 3 to 4.5 minutes after the fault starts.** `for: 0` still takes up to 2.5 minutes.
 - **`for:` counts evaluations, not samples.** With one sample a minute, `for: 2m` rests on two or three samples: one bad scrape is enough to start it, and one good one resets it.

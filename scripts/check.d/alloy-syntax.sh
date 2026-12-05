@@ -23,8 +23,8 @@ check_alloy_syntax() {
       tmp=$(mktemp -d)
       # --decode: GNU and every macOS base64 take it; older macOS has no -d.
       CM=$cm yq -N 'select(.kind == "ConfigMap" and (.metadata.namespace // "") + "/" + .metadata.name == strenv(CM))
-        | .data | to_entries | .[] | .key + "\t" + (.value | @base64)' <<<"$built" |
-        while IFS=$'\t' read -r key value; do base64 --decode <<<"$value" > "$tmp/$key"; done
+        | .data | to_entries | .[] | .key + "\t" + (.value | @base64)' <<<"$built" \
+        | while IFS=$'\t' read -r key value; do base64 --decode <<<"$value" >"$tmp/$key"; done
       if ! out=$(alloy validate "$tmp" 2>&1); then
         echo "$d: ConfigMap $cm: alloy validate failed"
         sed 's/^/  /' <<<"$out"

@@ -4,12 +4,12 @@ What may talk to what: default deny for every pod, where an allow lives, which k
 
 ## 1. The rules
 
-| Rule | Enforced by |
-|---|---|
-| Every pod is in default deny, in both directions: it reaches, and is reached by, only what a policy allows | Cilium, with `policyEnforcementMode: always` in the base values |
-| Traffic from outside the cluster reaches only pods labelled `autark8s.org/world-ingress: "true"` | The cluster-wide policy `deny-world-ingress`. In Cilium a deny beats every allow, so no allow policy can exempt a pod |
-| Pods reach the API server only from `kube-system` and from namespaces labelled `autark8s.org/api-server-access: "true"` | The two policies in `configs/base/security/api-server/` |
-| A policy names only kinds and fields that exist | The `kustomize` check |
+| Rule                                                                                                                    | Enforced by                                                                                                           |
+| ----------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Every pod is in default deny, in both directions: it reaches, and is reached by, only what a policy allows              | Cilium, with `policyEnforcementMode: always` in the base values                                                       |
+| Traffic from outside the cluster reaches only pods labelled `autark8s.org/world-ingress: "true"`                        | The cluster-wide policy `deny-world-ingress`. In Cilium a deny beats every allow, so no allow policy can exempt a pod |
+| Pods reach the API server only from `kube-system` and from namespaces labelled `autark8s.org/api-server-access: "true"` | The two policies in `configs/base/security/api-server/`                                                               |
+| A policy names only kinds and fields that exist                                                                         | The `kustomize` check                                                                                                 |
 
 Nothing offline proves that a policy lets the right traffic through. Verify with Hubble, which shows every verdict ([cni.md](cni.md#5-hubble)).
 

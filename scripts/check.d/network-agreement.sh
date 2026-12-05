@@ -12,8 +12,8 @@
 # network_module_lines <work dir>: the module's lines, from tofu/tests/network.
 network_module_lines() {
   local work=$1 root=tofu/tests/network out
-  if ! out=$(TF_DATA_DIR=$work/tf tofu -chdir="$root" init -backend=false -input=false -no-color 2>&1 &&
-    TF_DATA_DIR=$work/tf tofu -chdir="$root" apply -auto-approve -input=false -no-color \
+  if ! out=$(TF_DATA_DIR=$work/tf tofu -chdir="$root" init -backend=false -input=false -no-color 2>&1 \
+    && TF_DATA_DIR=$work/tf tofu -chdir="$root" apply -auto-approve -input=false -no-color \
       -state="$work/state" -var "topology_dir=$PWD/topology" 2>&1); then
     echo "$root: the topology module failed" >&2
     sed 's/^/  /' <<<"$out" >&2

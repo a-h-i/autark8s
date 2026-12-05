@@ -73,7 +73,7 @@ finish() {
   if ! $built; then
     rm -rf "$cache/image/failed"
     mkdir -p "$cache/image/failed"
-    cp "$work/console.log" "$work/install.log" "$work/unlock.log" "$cache/image/failed/" 2> /dev/null || true
+    cp "$work/console.log" "$work/install.log" "$work/unlock.log" "$cache/image/failed/" 2>/dev/null || true
     echo "host-vm: no image was built; the logs are in $cache/image/failed" >&2
   fi
   rm -rf "$work"
@@ -93,6 +93,6 @@ built=true
 touch "$image/used"
 kept=$(ls -t "$cache"/image/*/used | head -n 2)
 for old in "$cache"/image/*/base.qcow2; do
-  grep -qxF "${old%/base.qcow2}/used" <<< "$kept" || rm -rf "${old%/base.qcow2}"
+  grep -qxF "${old%/base.qcow2}/used" <<<"$kept" || rm -rf "${old%/base.qcow2}"
 done
 echo "$image"

@@ -33,22 +33,22 @@ make_tree() {
   [[ $HOST_VM_VARIANT == uefi ]] || cp "$fixture/variants/$HOST_VM_VARIANT.yaml" "$tree/topology/hosts/$HOST_VM_NAME.yaml"
   cp "$HOST_VM_STATE/id_ed25519.pub" "$tree/ansible/files/admins.pub"
   rm -f "$tree"/ansible/inventory/group_vars/*.sops.yaml "$tree"/ansible/inventory/host_vars/*.sops.yaml
-  [[ -s $HOST_VM_STATE/age.key ]] || mise -C "$HOST_VM_TOOLS" exec -- age-keygen -o "$HOST_VM_STATE/age.key" 2> /dev/null
+  [[ -s $HOST_VM_STATE/age.key ]] || mise -C "$HOST_VM_TOOLS" exec -- age-keygen -o "$HOST_VM_STATE/age.key" 2>/dev/null
   recipient=$(mise -C "$HOST_VM_TOOLS" exec -- age-keygen -y "$HOST_VM_STATE/age.key")
   vars=ansible/inventory/host_vars/$HOST_VM_NAME.sops.yaml
-  printf 'creation_rules:\n  - path_regex: ansible/inventory/host_vars/.*\\.sops\\.yaml$\n    age: %s\n' "$recipient" > "$tree/.sops.yaml"
+  printf 'creation_rules:\n  - path_regex: ansible/inventory/host_vars/.*\\.sops\\.yaml$\n    age: %s\n' "$recipient" >"$tree/.sops.yaml"
   sed -n 's/^luks_passphrase: /luks_passphrase: /p' "$fixture/vars.yml" \
     | mise -C "$HOST_VM_TOOLS" exec -- sops --config "$tree/.sops.yaml" encrypt --filename-override "$vars" \
-      --input-type yaml --output-type yaml /dev/stdin > "$tree/$vars"
-  collections=$cache/collections/$(sha256sum < "$tree/ansible/requirements.yml" | cut -c1-16)
+      --input-type yaml --output-type yaml /dev/stdin >"$tree/$vars"
+  collections=$cache/collections/$(sha256sum <"$tree/ansible/requirements.yml" | cut -c1-16)
   if [[ ! -d $collections/ansible_collections ]]; then
     echo "host-vm: installing the Ansible collections of $ref" >&2
     rm -rf "$collections.new.$$"
     mise -C "$HOST_VM_TOOLS" exec -- ansible-galaxy collection install -r "$tree/ansible/requirements.yml" \
-      -p "$collections.new.$$" > "$HOST_VM_STATE/collections-$name.log" 2>&1 \
+      -p "$collections.new.$$" >"$HOST_VM_STATE/collections-$name.log" 2>&1 \
       || vm_die "can't install the collections of $ref ($HOST_VM_STATE/collections-$name.log)"
     mkdir -p "$cache/collections"
-    mv -T "$collections.new.$$" "$collections" 2> /dev/null || rm -rf "$collections.new.$$"
+    mv -T "$collections.new.$$" "$collections" 2>/dev/null || rm -rf "$collections.new.$$"
   fi
   rm -rf "$tree/ansible/collections"
   ln -s "$collections" "$tree/ansible/collections"
@@ -73,7 +73,7 @@ tree_env() {
 tree_play() {
   local tree=$1 playbook=$2 log=$3
   shift 3
-  cat > "$HOST_VM_STATE/connection.yml" << VARS
+  cat >"$HOST_VM_STATE/connection.yml" <<VARS
 ansible_port: $VM_PORT
 ansible_ssh_private_key_file: $HOST_VM_STATE/id_ed25519
 ansible_ssh_common_args: >-
@@ -82,5 +82,5 @@ ansible_ssh_common_args: >-
   -o UserKnownHostsFile=$HOST_VM_STATE/known_hosts -o GlobalKnownHostsFile=/dev/null
 VARS
   tree_env "$tree/scripts/ansible" "$playbook" "$HOST_VM_NAME" "$@" -- \
-    -e "@$(tree_fixture "$tree")/vars.yml" -e "@$HOST_VM_STATE/connection.yml" > "$log" 2>&1
+    -e "@$(tree_fixture "$tree")/vars.yml" -e "@$HOST_VM_STATE/connection.yml" >"$log" 2>&1
 }

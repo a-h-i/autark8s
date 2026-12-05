@@ -55,7 +55,7 @@ finish() {
   if $keep && [[ -s $HOST_VM_STATE/qemu.pid ]]; then
     echo "host-vm: the VM is still running. Reach it with:" >&2
     echo "  ssh $(vm_ssh_options | tr '\n' ' ')-o StrictHostKeyChecking=yes root@127.0.0.1" >&2
-    echo "host-vm: stop it with: kill $(< "$HOST_VM_STATE/qemu.pid")" >&2
+    echo "host-vm: stop it with: kill $(<"$HOST_VM_STATE/qemu.pid")" >&2
     return
   fi
   vm_stop
@@ -90,7 +90,7 @@ prove_mirror() {
     printf 'exec %q' "$(command -v ssh)"
     printf ' %q' "${options[@]}" -o StrictHostKeyChecking=yes
     echo ' "$@"'
-  } > "$HOST_VM_STATE/bin/ssh"
+  } >"$HOST_VM_STATE/bin/ssh"
   chmod +x "$HOST_VM_STATE/bin/ssh"
   vm_say "proving the mirror with scripts/prove-mirror"
   vm_ssh 'for m in /dev/md[0-9]*; do mdadm --wait "$m" || true; done'
@@ -104,7 +104,7 @@ after_install() {
   install_check
   play "the storage playbook's dry run, on the host as installed" "$1-plan.log"
   play "the storage playbook" "$1-storage.log" --apply
-  vm_ssh 'bash -s' < "$here/check-probed" >&2 || vm_die "udev's database does not say what the disks hold after the storage playbook"
+  vm_ssh 'bash -s' <"$here/check-probed" >&2 || vm_die "udev's database does not say what the disks hold after the storage playbook"
   vm_reboot "$HOST_VM_STATE/tree-head"
   play "the storage playbook's dry run, after the reboot" "$1-plan-again.log"
 }

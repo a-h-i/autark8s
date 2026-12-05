@@ -9,8 +9,8 @@ setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   export ANSIBLE_CONFIG=$BATS_TEST_TMPDIR/ansible.cfg ANSIBLE_LOCAL_TEMP=$BATS_TEST_TMPDIR/tmp ANSIBLE_PYTHON_INTERPRETER=$(command -v python3)
   export ANSIBLE_ROLES_PATH=$repo/ansible/roles
-  : > "$ANSIBLE_CONFIG"
-  cat > "$BATS_TEST_TMPDIR/play.yml" <<'PLAY'
+  : >"$ANSIBLE_CONFIG"
+  cat >"$BATS_TEST_TMPDIR/play.yml" <<'PLAY'
 - name: Alloy
   hosts: localhost
   gather_facts: false
@@ -35,7 +35,7 @@ PLAY
 }
 
 @test "the alloy role's config is valid Alloy" {
-  cat > "$BATS_TEST_TMPDIR/render.yml" <<'PLAY'
+  cat >"$BATS_TEST_TMPDIR/render.yml" <<'PLAY'
 - name: Render
   hosts: localhost
   gather_facts: false
@@ -50,8 +50,12 @@ PLAY
 PLAY
   run ansible-playbook -i localhost, -c local "$BATS_TEST_TMPDIR/render.yml" -e "repo=$repo" -e "out=$BATS_TEST_TMPDIR/config.alloy" \
     -e alloy_ingest_url_unencrypted=https://ingest.example.com
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
   run alloy validate "$BATS_TEST_TMPDIR/config.alloy"
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
   grep -q 'url = "https://ingest.example.com/mimir/api/v1/push"' "$BATS_TEST_TMPDIR/config.alloy"
 }

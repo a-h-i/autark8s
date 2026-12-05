@@ -1,54 +1,40 @@
 {
- "name": "host-2",
- "system_drives": [
-  "ata-EXAMPLE_HDD_6TB_S0000001",
-  "ata-EXAMPLE_HDD_6TB_S0000002"
- ],
- "root": {
-  "source": "none",
-  "fstype": "tmpfs"
- },
- "drives": {
-  "ata-EXAMPLE_HDD_6TB_S0000001": {
-   "dev": "/dev/sdb",
-   "size": 6001143054336,
-   "pttype": null,
-   "signatures": [],
-   "children": []
+  "name": "host-2",
+  "system_drives": ["ata-EXAMPLE_HDD_6TB_S0000001", "ata-EXAMPLE_HDD_6TB_S0000002"],
+  "root": {
+    "source": "none",
+    "fstype": "tmpfs"
   },
-  "ata-EXAMPLE_HDD_6TB_S0000002": {
-   "dev": "/dev/sda",
-   "size": 6001143054336,
-   "pttype": null,
-   "signatures": [],
-   "children": []
-  }
- },
- "extra_by_id": [
-  "wwn-0x50000000000000b1 /dev/sdb",
-  "wwn-0x50000000000000b2 /dev/sda"
- ],
- "other_disks": [],
- "nics": [
-  {
-   "name": "eth0",
-   "mac": "00:00:5e:00:53:02",
-   "physical": true,
-   "addrs": [
-    "198.51.100.75/26"
-   ]
-  }
- ],
- "pvs": [],
- "processes": [],
- "firmware": "uefi",
- "boot_order": [
-  4,
-  2
- ],
- "gateway": "198.51.100.65",
- "resolvers": [
-  "192.0.2.53",
-  "192.0.2.54"
- ]
+  "drives": {
+    "ata-EXAMPLE_HDD_6TB_S0000001": {
+      "dev": "/dev/sdb",
+      "size": 6001143054336,
+      "pttype": null,
+      "signatures": [],
+      "children": []
+    },
+    "ata-EXAMPLE_HDD_6TB_S0000002": {
+      "dev": "/dev/sda",
+      "size": 6001143054336,
+      "pttype": null,
+      "signatures": [],
+      "children": []
+    }
+  },
+  "extra_by_id": ["wwn-0x50000000000000b1 /dev/sdb", "wwn-0x50000000000000b2 /dev/sda"],
+  "other_disks": [],
+  "nics": [
+    {
+      "name": "eth0",
+      "mac": "00:00:5e:00:53:02",
+      "physical": true,
+      "addrs": ["198.51.100.75/26"]
+    }
+  ],
+  "pvs": [],
+  "processes": [],
+  "firmware": "uefi",
+  "boot_order": [4, 2],
+  "gateway": "198.51.100.65",
+  "resolvers": ["192.0.2.53", "192.0.2.54"]
 }

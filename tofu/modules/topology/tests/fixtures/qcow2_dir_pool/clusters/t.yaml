@@ -10,6 +10,13 @@ node_pools:
     role: controlplane
     nodes:
       t-cp-1:
-        { host: h1, vcpu: 2, cpu_pool: exclusive, cpu_shares: 2048,
-          memory_mib: 4096, storage_pool: images, system_disk_gib: 20,
-          ip_last_octet: 10 }
+        {
+          host: h1,
+          vcpu: 2,
+          cpu_pool: exclusive,
+          cpu_shares: 2048,
+          memory_mib: 4096,
+          storage_pool: images,
+          system_disk_gib: 20,
+          ip_last_octet: 10,
+        }

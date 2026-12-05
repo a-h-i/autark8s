@@ -10,13 +10,13 @@ The keys and the encrypted files the repo ships with are examples that nobody ca
 
 ## 1. The rules
 
-| Rule | Enforced by |
-|---|---|
-| Every `*.sops.yaml` file is encrypted, and so is every value in it that SOPS should have encrypted | The `sops-encrypted` check |
-| No encrypted file sits under a `base/` or under `kubernetes/clusters/`, where no cluster's key applies | The `sops-placement` check |
-| No secret is in any other file | The `gitleaks` check, which skips `*.sops.yaml` |
-| A decrypted value lives only in memory, under `$XDG_RUNTIME_DIR/autark8s/<cluster>/`, with mode 0700 | `runtime_dir` in `scripts/lib.sh`, which every script that decrypts to a file goes through. It refuses a folder that isn't on tmpfs or a RAM disk |
-| A script never replaces a secret that exists | Each script that creates one |
+| Rule                                                                                                   | Enforced by                                                                                                                                       |
+| ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Every `*.sops.yaml` file is encrypted, and so is every value in it that SOPS should have encrypted     | The `sops-encrypted` check                                                                                                                        |
+| No encrypted file sits under a `base/` or under `kubernetes/clusters/`, where no cluster's key applies | The `sops-placement` check                                                                                                                        |
+| No secret is in any other file                                                                         | The `gitleaks` check, which skips `*.sops.yaml`                                                                                                   |
+| A decrypted value lives only in memory, under `$XDG_RUNTIME_DIR/autark8s/<cluster>/`, with mode 0700   | `runtime_dir` in `scripts/lib.sh`, which every script that decrypts to a file goes through. It refuses a folder that isn't on tmpfs or a RAM disk |
+| A script never replaces a secret that exists                                                           | Each script that creates one                                                                                                                      |
 
 [Setting up a workstation](../docs/runbooks/set-up-a-workstation.md) says how a machine gets a folder in memory.
 
@@ -40,11 +40,11 @@ The keys and the encrypted files the repo ships with are examples that nobody ca
 - **A file's keys are plain text;** only the values are encrypted. `yq 'del(.sops) | keys' <file>` shows what a file holds without a key.
 - **Every cluster has the same three files,** each made once by its own script, in the order the [create a cluster](../docs/runbooks/create-a-cluster.md) runbook gives:
 
-  | File | Holds |
-  |---|---|
-  | `talos/<cluster>/bootstrap.sops.yaml` | The cluster's age key, and the deploy key Flux fetches this repo with |
-  | `talos/<cluster>/secrets.sops.yaml` | Talos's secrets bundle: the cluster's CAs, tokens and the key that encrypts Secrets in etcd |
-  | `tofu/clusters/<cluster>/state.sops.yaml` | The passphrase that encrypts the cluster's OpenTofu state and plans |
+  | File                                      | Holds                                                                                       |
+  | ----------------------------------------- | ------------------------------------------------------------------------------------------- |
+  | `talos/<cluster>/bootstrap.sops.yaml`     | The cluster's age key, and the deploy key Flux fetches this repo with                       |
+  | `talos/<cluster>/secrets.sops.yaml`       | Talos's secrets bundle: the cluster's CAs, tokens and the key that encrypts Secrets in etcd |
+  | `tofu/clusters/<cluster>/state.sops.yaml` | The passphrase that encrypts the cluster's OpenTofu state and plans                         |
 
 - **In the cluster,** `scripts/cluster-bootstrap` applies two Secrets from `bootstrap.sops.yaml`: `flux-system`, the deploy key, and `sops-age`, the cluster's age key, which Flux decrypts the cluster's secrets with. Flux doesn't manage either; a rebuilt cluster gets them again from the bootstrap.
 

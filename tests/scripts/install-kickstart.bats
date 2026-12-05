@@ -7,7 +7,7 @@
 
 # sed_i <script> <file>: edits the file in place, as GNU `sed -i` does; BSD sed's -i takes a suffix.
 sed_i() {
-  sed "$1" "$2" > "$2.sed-tmp" && mv "$2.sed-tmp" "$2"
+  sed "$1" "$2" >"$2.sed-tmp" && mv "$2.sed-tmp" "$2"
 }
 
 setup() {
@@ -17,18 +17,18 @@ setup() {
   mkdir -p "$stubs"
   export CALLS=$BATS_TEST_TMPDIR/calls STATE=$BATS_TEST_TMPDIR/state
   mkdir -p "$STATE/partitions"
-  : > "$CALLS"
+  : >"$CALLS"
 
   # The drives: by-id name, device, type. A test edits this file.
-  printf '%s\n' 'nvme-SYS /dev/nvme1n1 disk' 'nvme-A /dev/nvme0n1 disk' 'ata-B /dev/sda disk' > "$STATE/drives"
-  cat > "$stubs/readlink" <<'STUB'
+  printf '%s\n' 'nvme-SYS /dev/nvme1n1 disk' 'nvme-A /dev/nvme0n1 disk' 'ata-B /dev/sda disk' >"$STATE/drives"
+  cat >"$stubs/readlink" <<'STUB'
 #!/usr/bin/env bash
 dev=$(awk -v id="${@: -1}" '"/dev/disk/by-id/" $1 == id { print $2 }' "$STATE/drives")
 [[ -n $dev ]] || exit 1
 echo "$dev"
 STUB
   # lsblk: a drive's type; its names (itself and one partition, or the count in $STATE/parts once sfdisk ran).
-  cat > "$stubs/lsblk" <<'STUB'
+  cat >"$stubs/lsblk" <<'STUB'
 #!/usr/bin/env bash
 dev=${@: -1}
 case "$*" in
@@ -42,9 +42,9 @@ esac
 STUB
   for t in mdadm vgchange udevadm wipefs; do
     # FAIL_ON is a pattern: a call of one of these tools that matches it fails.
-    printf '#!/usr/bin/env bash\necho "%s $*" >> "$CALLS"\n[[ -z ${FAIL_ON:-} || "%s $*" != $FAIL_ON ]]\n' "$t" "$t" > "$stubs/$t"
+    printf '#!/usr/bin/env bash\necho "%s $*" >> "$CALLS"\n[[ -z ${FAIL_ON:-} || "%s $*" != $FAIL_ON ]]\n' "$t" "$t" >"$stubs/$t"
   done
-  cat > "$stubs/sfdisk" <<'STUB'
+  cat >"$stubs/sfdisk" <<'STUB'
 #!/usr/bin/env bash
 echo "sfdisk $*" >> "$CALLS"
 dev=${@: -1}
@@ -53,7 +53,7 @@ echo "${SFDISK_PARTS:-3}" > "$STATE/parts"
 STUB
 
   # efibootmgr: prints $STATE/boot; -b <n> -B deletes an entry, -o <order> sets the order.
-  cat > "$stubs/efibootmgr" <<'STUB'
+  cat >"$stubs/efibootmgr" <<'STUB'
 #!/usr/bin/env bash
 if [[ $* == "-q -b "*" -B" ]]; then
   echo "delete $3" >> "$CALLS"
@@ -85,7 +85,10 @@ source "$0"' "$files/kickstart-pre.sh"
 
 # changed_nothing: no drive was erased or partitioned, no array was made, and no storage command was written.
 changed_nothing() {
-  if grep -qE '^(wipefs|sfdisk|mdadm --create)' "$CALLS"; then echo "a drive was changed:"; cat "$CALLS"; return 1; fi
+  if grep -qE '^(wipefs|sfdisk|mdadm --create)' "$CALLS"; then
+    echo "a drive was changed:"
+    cat "$CALLS"; return 1
+  fi
   [ ! -e "$STATE/storage.ks" ]
 }
 
@@ -97,7 +100,9 @@ luks="--encrypted --luks-version=luks2 --passphrase=secret-of-the-test"
 
 @test "pre: volume groups and arrays are stopped, then the other drives and the system drive are erased, each partition before its drive" {
   pre
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
   [ "$(cat "$CALLS")" = "vgchange -an
 mdadm --stop --scan
 udevadm settle
@@ -126,7 +131,9 @@ part pv.system --onpart=nvme1n1p3 $luks" ]
 
 @test "pre: one drive on BIOS gets a BIOS boot partition in the EFI partition's place" {
   pre 'firmware=bios'
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
   [ "$(sed -n 3p "$STATE/table.nvme1n1")" = "size=1MiB, type=$bios_boot" ]
   ! grep -q "$esp" "$STATE/table.nvme1n1"
   [ "$(cat "$STATE/storage.ks")" = "ignoredisk --only-use=nvme1n1
@@ -138,7 +145,9 @@ part pv.system --onpart=nvme1n1p3 $luks" ]
 
 @test "pre: a mirror on UEFI partitions every system drive alike and makes one array for the EFI partitions, /boot and the root" {
   pre 'system_drives=(nvme-SYS nvme-A); other_drives=(ata-B)'
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
   [ "$(cat "$STATE/table.nvme1n1")" = "label: gpt
 first-lba: 2048
 size=256MiB, type=$esp
@@ -168,7 +177,9 @@ raid pv.system --device=root --useexisting $luks" ]
 
 @test "pre: a mirror on BIOS has a BIOS boot partition on every system drive, and no array for them" {
   pre 'system_drives=(nvme-SYS nvme-A); other_drives=(ata-B); firmware=bios'
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
   [ "$(sed -n 3p "$STATE/table.nvme0n1")" = "size=1MiB, type=$bios_boot" ]
   [ "$(grep -c '^mdadm --create' "$CALLS")" -eq 2 ]
   ! grep -q 'md/esp' "$CALLS"
@@ -181,18 +192,24 @@ raid pv.system --device=root --useexisting $luks" ]
 
 @test "pre: a mirror of three drives has three members in every array" {
   pre 'system_drives=(nvme-SYS nvme-A ata-B); other_drives=()'
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
   grep -qx 'mdadm --create /dev/md/root --run --homehost=host-1 --level=1 --raid-devices=3 --metadata=1.2 /dev/nvme1n1p3 /dev/nvme0n1p3 /dev/sdap3' "$CALLS"
   [ "$(sed -n 1p "$STATE/storage.ks")" = "ignoredisk --only-use=nvme1n1,nvme0n1,sda" ]
 }
 
 @test "pre: an unencrypted root has no LUKS options, on one drive and on a mirror, and no other drive means none is erased" {
   pre 'luks_options=; other_drives=()'
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
   [ "$(sed -n 4p "$STATE/storage.ks")" = "part pv.system --onpart=nvme1n1p3 " ]
   [ "$(grep -c '^wipefs' "$CALLS")" -eq 2 ]
   pre 'luks_options=; system_drives=(nvme-SYS nvme-A); other_drives=()'
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
   [ "$(sed -n 4p "$STATE/storage.ks")" = "raid pv.system --device=root --useexisting " ]
 }
 
@@ -206,7 +223,7 @@ raid pv.system --device=root --useexisting $luks" ]
   [ "$status" -ne 0 ]
   [[ "$output" == *"install: the drive ata-B isn't on the server"* ]]
   changed_nothing
-  printf '%s\n' 'nvme-A /dev/nvme0n1 disk' > "$STATE/drives"
+  printf '%s\n' 'nvme-A /dev/nvme0n1 disk' >"$STATE/drives"
   pre
   [ "$status" -ne 0 ]
   [[ "$output" == *"install: the drive nvme-SYS isn't on the server"* ]]
@@ -264,7 +281,12 @@ raid pv.system --device=root --useexisting $luks" ]
 
 # entries <order> <line>...: the firmware's entries as efibootmgr prints them. A partition id that exists has a file in $STATE/partitions.
 entries() {
-  { echo "BootCurrent: 0004"; echo "Timeout: 0 seconds"; echo "BootOrder: $1"; shift; printf '%s\n' "$@"; } > "$STATE/boot"
+  {
+    echo "BootCurrent: 0004"
+    echo "Timeout: 0 seconds"
+    echo "BootOrder: $1"; shift
+    printf '%s\n' "$@"
+  } >"$STATE/boot"
 }
 net='UEFI PXEv4 (MAC:525400005301)	PciRoot(0x0)/Pci(0x2,0x0)/MAC(525400005301,1)/IPv4(0.0.0.0,0,DHCP,0.0.0.0,0.0.0.0,0.0.0.0)'
 disk() { printf '%s\tHD(1,GPT,%s,0x800,0x80000)/\\EFI\\%s\\shimx64.efi' "$1" "$2" "$1"; }
@@ -274,14 +296,16 @@ disk() { printf '%s\tHD(1,GPT,%s,0x800,0x80000)/\\EFI\\%s\\shimx64.efi' "$1" "$2
 boot_entries() {
   local earlier=$1
   shift
-  echo aaaa-1111 > "$STATE/partuuids.nvme-SYS"
+  echo aaaa-1111 >"$STATE/partuuids.nvme-SYS"
   run env PATH="$stubs:$PATH" bash -c 'set -euo pipefail
 earlier_order=$1
 shift
 system_drives=("$@")
 partitions=$STATE/partitions
 source "$0"' "$files/kickstart-boot-entries.sh" "$earlier" "${@:-nvme-SYS}"
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
 }
 
 order() { sed -n 's/^BootOrder: //p' "$STATE/boot"; }
@@ -332,7 +356,7 @@ order() { sed -n 's/^BootOrder: //p' "$STATE/boot"; }
 
 @test "boot entries: a mirror keeps the entry of every member, in the installer's order, in the erased system's place" {
   touch "$STATE/partitions/aaaa-1111" "$STATE/partitions/dddd-4444"
-  echo dddd-4444 > "$STATE/partuuids.nvme-A"
+  echo dddd-4444 >"$STATE/partuuids.nvme-A"
   entries 0003,0002,0004,0005 "Boot0002* $(disk AlmaLinux aaaa-1111)" "Boot0003* $(disk AlmaLinux dddd-4444)" "Boot0004* $net" "Boot0005* $(disk debian bbbb-2222)"
   boot_entries 0004,0005 nvme-SYS nvme-A
   [ "$(order)" = 0004,0003,0002 ]
@@ -341,7 +365,7 @@ order() { sed -n 's/^BootOrder: //p' "$STATE/boot"; }
 
 @test "boot entries: a mirror installed over a mirror keeps both entries once each" {
   touch "$STATE/partitions/aaaa-1111" "$STATE/partitions/dddd-4444"
-  echo dddd-4444 > "$STATE/partuuids.nvme-A"
+  echo dddd-4444 >"$STATE/partuuids.nvme-A"
   entries 0003,0002,0004 "Boot0002* $(disk AlmaLinux aaaa-1111)" "Boot0003* $(disk AlmaLinux dddd-4444)" "Boot0004* $net"
   boot_entries 0002,0003,0004 nvme-SYS nvme-A
   [ "$(order)" = 0003,0002,0004 ]

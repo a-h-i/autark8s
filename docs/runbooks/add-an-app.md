@@ -53,21 +53,21 @@ kubernetes/apps/base/<app>/
 
 `namespace.yaml` names the namespace after the app. Its labels switch on what the app needs, and each one is a rule the cluster enforces:
 
-| Label | Add it when |
-|---|---|
+| Label                                            | Add it when                                                                                                                                                                                                                                            |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `pod-security.kubernetes.io/enforce: restricted` | Always, unless a pod truly needs more. Kubernetes then refuses a pod that runs as root or asks for privileges. Most charts need their security context set in values to pass: `kubernetes/apps/base/forgejo/helmrelease.yaml` shows the four settings. |
-| `autark8s.org/gateway-attach: "true"` | The app is exposed through the Gateway (step 5). |
-| `autark8s.org/api-server-access: "true"` | A pod calls the Kubernetes API. Most apps don't. |
+| `autark8s.org/gateway-attach: "true"`            | The app is exposed through the Gateway (step 5).                                                                                                                                                                                                       |
+| `autark8s.org/api-server-access: "true"`         | A pod calls the Kubernetes API. Most apps don't.                                                                                                                                                                                                       |
 
 ### Labels on what you write
 
 A convention, from Kubernetes' recommended labels. Put them on the workloads you write, and select on them in the app's Services and policies:
 
-| Label | Value |
-|---|---|
-| `app.kubernetes.io/name` | The workload's own name: `backend`, `worker`. |
-| `app.kubernetes.io/component` | Its role, when one workload has several: `api`, `scheduler`. |
-| `app.kubernetes.io/part-of` | The app's name. It tells apps apart in metrics and dashboards that span namespaces. |
+| Label                         | Value                                                                               |
+| ----------------------------- | ----------------------------------------------------------------------------------- |
+| `app.kubernetes.io/name`      | The workload's own name: `backend`, `worker`.                                       |
+| `app.kubernetes.io/component` | Its role, when one workload has several: `api`, `scheduler`.                        |
+| `app.kubernetes.io/part-of`   | The app's name. It tells apps apart in metrics and dashboards that span namespaces. |
 
 Don't force these onto what a chart or an operator creates, such as a database's pods. Charts already use the same keys with meanings of their own. Select such pods by the labels their chart or operator sets, and rely on the namespace to group the app.
 
@@ -107,6 +107,7 @@ Everything else is yours to allow, beside the workload it concerns:
 
   - **Between two namespaces** the same works with a `namespaceSelector` on `kubernetes.io/metadata.name`. Each namespace still needs its own policy naming the other: one for the egress, one for the ingress.
   - The cost: any pod that lands in the namespace can reach every other one, on any port. Per-pair allows are worth their length where one pod is more exposed than the rest, such as the backend the Gateway reaches.
+
 - Use a Kubernetes `NetworkPolicy` unless you need a host name or a cluster-wide rule ([which kind, and why](../../design/networking/network-policies.md)).
 
 ## 5. Exposing it
@@ -186,6 +187,7 @@ patches:
    ```
 
    **(person)** Fill each one in with the `sops edit <file>` command the script prints. **Rule:** the `sops-encrypted` check fails while a key has no value, so an unfilled secret can't be pushed.
+
 4. **Switch it on:** add `<app>` to `resources` in `kubernetes/apps/<cluster>/kustomization.yaml`.
 
 ## 8. Check, merge, verify
@@ -198,6 +200,7 @@ patches:
    ```
 
    The pre-push hook runs every check on the commit being pushed.
+
 2. **See what would change in the cluster.** Reading is fine; this applies nothing:
 
    ```
@@ -206,6 +209,7 @@ patches:
    ```
 
    Secrets show as encrypted, and `${NAME}` settings as unfilled: Flux decrypts and fills them in when it applies.
+
 3. **Merge to `main`.** That is the deploy: Flux applies it within minutes. One invalid manifest holds up every app in the cluster's `apps` layer, so step 1 matters.
 4. **Verify what a user would see.** A green build proves nothing live.
    - `flux get kustomization apps` is ready at the new revision.

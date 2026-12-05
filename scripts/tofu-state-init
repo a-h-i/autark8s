@@ -23,8 +23,8 @@ rel=$dir/state.sops.yaml
 [[ ! -e $root/$rel ]] || die "$rel exists; refusing to replace it: a lost passphrase loses the state"
 
 tmp=$(mktemp "$root/$rel.XXXXXX")
-if ! printf 'passphrase: %s\n' "$(openssl rand -base64 24)" |
-  sops --config "$root/.sops.yaml" encrypt --filename-override "$rel" \
+if ! printf 'passphrase: %s\n' "$(openssl rand -base64 24)" \
+  | sops --config "$root/.sops.yaml" encrypt --filename-override "$rel" \
     --input-type yaml --output-type yaml --output "$tmp" /dev/stdin; then
   rm -f -- "$tmp"
   die "cannot encrypt $rel"

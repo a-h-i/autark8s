@@ -1,33 +1,27 @@
 {
- "storage": {
-  "arrays": {
-   "system": {
-    "raid": 1,
-    "drives": [
-     "ata-EXAMPLE_HDD_6TB_S0000001",
-     "ata-EXAMPLE_HDD_6TB_S0000002"
-    ]
-   }
+  "storage": {
+    "arrays": {
+      "system": {
+        "raid": 1,
+        "drives": ["ata-EXAMPLE_HDD_6TB_S0000001", "ata-EXAMPLE_HDD_6TB_S0000002"]
+      }
+    },
+    "system": {
+      "on": "system",
+      "boot_gib": 1,
+      "root_gib": 40,
+      "encrypted": true,
+      "fs": "xfs"
+    },
+    "volume_groups": {
+      "vms": {
+        "on": "system",
+        "size_gib": 20,
+        "encrypted": true
+      }
+    }
   },
-  "system": {
-   "on": "system",
-   "boot_gib": 1,
-   "root_gib": 40,
-   "encrypted": true,
-   "fs": "xfs"
-  },
-  "volume_groups": {
-   "vms": {
-    "on": "system",
-    "size_gib": 20,
-    "encrypted": true
-   }
-  }
- },
- "hardware_drives": [
-  "ata-EXAMPLE_HDD_6TB_S0000001",
-  "ata-EXAMPLE_HDD_6TB_S0000002"
- ],
- "has_passphrase": true,
- "check_mode": false
+  "hardware_drives": ["ata-EXAMPLE_HDD_6TB_S0000001", "ata-EXAMPLE_HDD_6TB_S0000002"],
+  "has_passphrase": true,
+  "check_mode": false
 }

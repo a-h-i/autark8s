@@ -12,7 +12,7 @@ sed_i() {
   local script=$1 file
   shift
   for file in "$@"; do
-    sed "$script" "$file" > "$file.sed-tmp" && mv "$file.sed-tmp" "$file"
+    sed "$script" "$file" >"$file.sed-tmp" && mv "$file.sed-tmp" "$file"
   done
 }
 
@@ -23,13 +23,13 @@ setup() {
   cp -r "$repo/scripts" "$repo/topology" "$fx/"
   # The stub Robot has its own server numbers, so hosts are found by address unless a test sets a provider_id.
   sed_i '/^provider_id:/d' "$fx"/topology/hosts/*.yaml
-  printf 'username: ENC\npassword: ENC\n' > "$fx/accounts/hetzner-robot.sops.yaml"
+  printf 'username: ENC\npassword: ENC\n' >"$fx/accounts/hetzner-robot.sops.yaml"
 
   # Two admins' public keys, and their fingerprints as Robot shows them.
   local who
   for who in alice bob; do
     ssh-keygen -q -t ed25519 -N '' -C "$who@example.com" -f "$BATS_TEST_TMPDIR/$who"
-    cat "$BATS_TEST_TMPDIR/$who.pub" >> "$fx/ansible/files/admins.pub"
+    cat "$BATS_TEST_TMPDIR/$who.pub" >>"$fx/ansible/files/admins.pub"
   done
   alice_fp=$(ssh-keygen -E md5 -lf "$BATS_TEST_TMPDIR/alice.pub" | awk '{print substr($2, 5)}')
   bob_fp=$(ssh-keygen -E md5 -lf "$BATS_TEST_TMPDIR/bob.pub" | awk '{print substr($2, 5)}')
@@ -47,7 +47,7 @@ setup() {
   export STUB_CURL_CODE=200
   export STUB_CURL_BODY=
 
-  cat > "$stubs/sops" <<'EOF'
+  cat >"$stubs/sops" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$STUB_LOG/sops"
 case $* in
@@ -58,7 +58,7 @@ esac
 EOF
   # curl: records each call's arguments (one line) and its stdin config, then
   # answers like Robot: the body, a newline, and the HTTP code (-w).
-  cat > "$stubs/curl" <<'EOF'
+  cat >"$stubs/curl" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$STUB_LOG/curl-args"
 cat >> "$STUB_LOG/curl-stdin"
@@ -91,7 +91,7 @@ case "$method $path" in
   *) printf '{"error":{"status":404,"code":"NOT_FOUND","message":"stub: no route %s"}}\n404' "$method $path" ;;
 esac
 EOF
-  cat > "$stubs/ssh" <<'EOF'
+  cat >"$stubs/ssh" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$STUB_LOG/ssh"
 # A hostname read answers with the stub name, and fails for an unreachable server.
@@ -121,7 +121,7 @@ EOF
 
   # Robot knows host-1 (unnamed), a new server, and a cancelled one.
   # host-2 is in topology but not in Robot.
-  cat > "$STUB_SERVERS" <<'EOF'
+  cat >"$STUB_SERVERS" <<'EOF'
 [
   {"server": {"server_ip": "198.51.100.10", "server_number": 101, "server_name": "", "product": "Server Auction", "dc": "FSN1-DC14", "status": "ready", "cancelled": false, "paid_until": "2026-12-17"}},
   {"server": {"server_ip": "203.0.113.11", "server_number": 202, "server_name": "", "product": "AX102", "dc": "FSN1-DC18", "status": "ready", "cancelled": false}},
@@ -130,7 +130,7 @@ EOF
 EOF
 
   # Robot's key store has alice's key and an old one that isn't an admin's.
-  cat > "$STUB_KEYS" <<EOF
+  cat >"$STUB_KEYS" <<EOF
 [
   {"key": {"name": "alice@example.com", "fingerprint": "$alice_fp", "type": "ED25519", "size": 256, "data": "x"}},
   {"key": {"name": "old-laptop", "fingerprint": "00:11:22:33:44:55:66:77:88:99:aa:bb:cc:dd:ee:ff", "type": "RSA", "size": 4096, "data": "y"}}
@@ -139,30 +139,30 @@ EOF
   # Robot's vSwitches: public-ingress holds the new server (still connecting) and a
   # subnet, empty holds nothing, and old is cancelled.
   mkdir -p "$STUB_VSWITCH_DIR"
-  cat > "$STUB_VSWITCHES" <<'EOF'
+  cat >"$STUB_VSWITCHES" <<'EOF'
 [
   {"id": 11, "name": "vswitch-public-ingress", "vlan": 4000, "cancelled": false},
   {"id": 12, "name": "vswitch-empty", "vlan": 4001, "cancelled": false},
   {"id": 13, "name": "vswitch-old", "vlan": 4002, "cancelled": true}
 ]
 EOF
-  cat > "$STUB_VSWITCH_DIR/11.json" <<'EOF'
+  cat >"$STUB_VSWITCH_DIR/11.json" <<'EOF'
 {"id": 11, "name": "vswitch-public-ingress", "vlan": 4000, "cancelled": false,
  "server": [{"server_ip": "203.0.113.11", "server_ipv6_net": "2001:db8::", "server_number": 202, "status": "in process"}],
  "subnet": [{"ip": "203.0.113.48", "mask": 29, "gateway": "203.0.113.49"}], "cloud_network": []}
 EOF
-  cat > "$STUB_VSWITCH_DIR/12.json" <<'EOF'
+  cat >"$STUB_VSWITCH_DIR/12.json" <<'EOF'
 {"id": 12, "name": "vswitch-empty", "vlan": 4001, "cancelled": false, "server": [], "subnet": [], "cloud_network": []}
 EOF
-  cat > "$STUB_VSWITCH_DIR/13.json" <<'EOF'
+  cat >"$STUB_VSWITCH_DIR/13.json" <<'EOF'
 {"id": 13, "name": "vswitch-old", "vlan": 4002, "cancelled": true, "server": [], "subnet": [], "cloud_network": []}
 EOF
-  cat > "$STUB_RESCUE" <<'EOF'
+  cat >"$STUB_RESCUE" <<'EOF'
 {"rescue": {"server_ip": "203.0.113.11", "server_number": 202, "os": "linux", "active": true, "password": "rescue-pw-123", "authorized_key": [], "host_key": []}}
 EOF
 
   # Four cores of two threads (CPU n and n+4), and three drives: one NVMe and two empty HDDs.
-  cat > "$STUB_SSH_OUTPUT" <<'EOF'
+  cat >"$STUB_SSH_OUTPUT" <<'EOF'
 == meminfo
 MemTotal:       65619156 kB
 MemFree:        64000000 kB
@@ -225,7 +225,9 @@ EOF
 @test "the password reaches curl only on stdin, quoted for curl's config" {
   run "$fx/scripts/robot" host list
   [ "$status" -eq 0 ]
-  if grep -q 'p@ss' "$log/curl-args"; then echo "password on curl's command line"; return 1; fi
+  if grep -q 'p@ss' "$log/curl-args"; then
+    echo "password on curl's command line"; return 1
+  fi
   grep -qxF 'user = "ws-user:p@ss\"wo\\rd"' "$log/curl-stdin"
   grep -q '"password"' "$log/sops"
 }
@@ -317,7 +319,9 @@ EOF
   [ "$status" -eq 0 ]
   [[ "$output" == *"101"*"198.51.100.10"*"host-1"* ]]
   [[ "$output" == *"--apply"* ]]
-  if grep -q -- '--data-urlencode' "$log/curl-args"; then echo "posted without --apply"; return 1; fi
+  if grep -q -- '--data-urlencode' "$log/curl-args"; then
+    echo "posted without --apply"; return 1
+  fi
 }
 
 @test "host name --apply sets each known server's Robot name, and skips one already right" {
@@ -328,10 +332,12 @@ EOF
   [ "$(grep -c -- '--data-urlencode' "$log/curl-args")" -eq 1 ]
 
   yq -i -o json '.[0].server.server_name = "host-1"' "$STUB_SERVERS"
-  : > "$log/curl-args"
+  : >"$log/curl-args"
   run "$fx/scripts/robot" host name --apply
   [ "$status" -eq 0 ]
-  if grep -q -- '--data-urlencode' "$log/curl-args"; then echo "renamed a server already named"; return 1; fi
+  if grep -q -- '--data-urlencode' "$log/curl-args"; then
+    echo "renamed a server already named"; return 1
+  fi
 }
 
 # Robot's key store gets bob's key too, so it holds every admin key.
@@ -343,10 +349,14 @@ store_every_admin_key() {
   run "$fx/scripts/robot" keys
   [ "$status" -eq 0 ]
   [[ "$output" == *"would add bob@example.com ($bob_fp)"* ]]
-  if [[ "$output" == *"add alice"* ]]; then echo "would add a key Robot has"; return 1; fi
+  if [[ "$output" == *"add alice"* ]]; then
+    echo "would add a key Robot has"; return 1
+  fi
   [[ "$output" == *"old-laptop"* ]]
   [[ "$output" == *"--apply"* ]]
-  if grep -q -- '--data-urlencode' "$log/curl-args"; then echo "posted without --apply"; return 1; fi
+  if grep -q -- '--data-urlencode' "$log/curl-args"; then
+    echo "posted without --apply"; return 1
+  fi
 }
 
 @test "keys --apply adds each admin key Robot lacks, with its name and data" {
@@ -359,7 +369,7 @@ store_every_admin_key() {
 }
 
 @test "keys --apply adds every admin key when Robot's key store is empty" {
-  : > "$STUB_KEYS"
+  : >"$STUB_KEYS"
   run "$fx/scripts/robot" keys --apply
   [ "$status" -eq 0 ]
   [ "$(grep -c -- '--data-urlencode name=' "$log/curl-args")" -eq 2 ]
@@ -370,8 +380,12 @@ store_every_admin_key() {
   run "$fx/scripts/robot" host rescue 203.0.113.11
   [ "$status" -eq 0 ]
   grep -qF -- "--data-urlencode os=linux --data-urlencode authorized_key[]=$alice_fp --data-urlencode authorized_key[]=$bob_fp https://robot-ws.your-server.de/boot/202/rescue" "$log/curl-args"
-  if grep -q '/reset/' "$log/curl-args"; then echo "reset without --reset"; return 1; fi
-  if [[ "$output" == *"rescue-pw-123"* ]]; then echo "printed the rescue password"; return 1; fi
+  if grep -q '/reset/' "$log/curl-args"; then
+    echo "reset without --reset"; return 1
+  fi
+  if [[ "$output" == *"rescue-pw-123"* ]]; then
+    echo "printed the rescue password"; return 1
+  fi
   [[ "$output" == *"--reset"* ]]
 }
 
@@ -381,7 +395,9 @@ store_every_admin_key() {
   run "$fx/scripts/robot" host rescue 203.0.113.11
   [ "$status" -ne 0 ]
   [[ "$output" == *"alice@example.com"*"keys --apply"* ]]
-  if grep -q '/boot/' "$log/curl-args"; then echo "turned rescue on anyway"; return 1; fi
+  if grep -q '/boot/' "$log/curl-args"; then
+    echo "turned rescue on anyway"; return 1
+  fi
 }
 
 @test "host rescue --reset resets a new server after turning rescue on" {
@@ -422,7 +438,9 @@ store_every_admin_key() {
   run "$fx/scripts/robot" host rescue 203.0.113.11 --off
   [ "$status" -eq 0 ]
   grep -q -- '-X DELETE https://robot-ws.your-server.de/boot/202/rescue$' "$log/curl-args"
-  if grep -q '/reset/' "$log/curl-args"; then echo "reset with --off"; return 1; fi
+  if grep -q '/reset/' "$log/curl-args"; then
+    echo "reset with --off"; return 1
+  fi
 }
 
 @test "host rescue prints the host keys Robot returns, to check on the first SSH connection" {
@@ -434,7 +452,7 @@ store_every_admin_key() {
 }
 
 @test "keys reads the last key of admins.pub when the file has no final newline" {
-  printf '%s' "$(cat "$fx/ansible/files/admins.pub")" > "$fx/ansible/files/admins.pub"
+  printf '%s' "$(cat "$fx/ansible/files/admins.pub")" >"$fx/ansible/files/admins.pub"
   run "$fx/scripts/robot" keys
   [ "$status" -eq 0 ]
   [[ "$output" == *"would add bob@example.com ($bob_fp)"* ]]
@@ -443,7 +461,7 @@ store_every_admin_key() {
 # The new server (203.0.113.11, Robot 202) gets a host file, host-4.
 add_ax_host() {
   sed -e 's/^name: .*/name: host-4/' -e 's/^address: .*/address: 203.0.113.11/' \
-    "$fx/topology/hosts/host-1.yaml" > "$fx/topology/hosts/host-4.yaml"
+    "$fx/topology/hosts/host-1.yaml" >"$fx/topology/hosts/host-4.yaml"
 }
 
 @test "vswitch list shows each vSwitch's VLAN, subnets and servers, by host file name where there is one" {
@@ -471,7 +489,9 @@ add_ax_host() {
   run "$fx/scripts/robot" vswitch create vswitch-ci --vlan 4001
   [ "$status" -ne 0 ]
   [[ "$output" == *"VLAN 4001"*"vswitch-empty"* ]]
-  if grep -q -- '--data-urlencode' "$log/curl-args"; then echo "created a vSwitch"; return 1; fi
+  if grep -q -- '--data-urlencode' "$log/curl-args"; then
+    echo "created a vSwitch"; return 1
+  fi
 
   run "$fx/scripts/robot" vswitch create vswitch-old --vlan 4002
   [ "$status" -eq 0 ]
@@ -501,12 +521,16 @@ add_ax_host() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"Already on vswitch-public-ingress: host-4"* ]]
   grep -q -- '--data-urlencode server\[\]=101 .*/vswitch/11/server$' "$log/curl-args"
-  if grep -q 'server\[\]=202' "$log/curl-args"; then echo "added a server already on it"; return 1; fi
+  if grep -q 'server\[\]=202' "$log/curl-args"; then
+    echo "added a server already on it"; return 1
+  fi
 
-  : > "$log/curl-args"
+  : >"$log/curl-args"
   run "$fx/scripts/robot" vswitch add vswitch-public-ingress host-4
   [ "$status" -eq 0 ]
-  if grep -q -- '--data-urlencode' "$log/curl-args"; then echo "called Robot with nothing to add"; return 1; fi
+  if grep -q -- '--data-urlencode' "$log/curl-args"; then
+    echo "called Robot with nothing to add"; return 1
+  fi
 }
 
 @test "vswitch add refuses a host without a host file, or one Robot doesn't have, and changes nothing" {
@@ -516,7 +540,9 @@ add_ax_host() {
   run "$fx/scripts/robot" vswitch add vswitch-empty host-1 host-2
   [ "$status" -ne 0 ]
   [[ "$output" == *"host-2"*"isn't a server in Robot"* ]]
-  if grep -q -- '--data-urlencode' "$log/curl-args"; then echo "changed a vSwitch"; return 1; fi
+  if grep -q -- '--data-urlencode' "$log/curl-args"; then
+    echo "changed a vSwitch"; return 1
+  fi
 }
 
 @test "vswitch add refuses a vSwitch Robot doesn't have, or has only cancelled" {
@@ -525,7 +551,9 @@ add_ax_host() {
   [[ "$output" == *"no vSwitch named vswitch-nope"* ]]
   run "$fx/scripts/robot" vswitch add vswitch-old host-1
   [ "$status" -ne 0 ]
-  if grep -q -- '--data-urlencode' "$log/curl-args"; then echo "changed a vSwitch"; return 1; fi
+  if grep -q -- '--data-urlencode' "$log/curl-args"; then
+    echo "changed a vSwitch"; return 1
+  fi
 }
 
 @test "vswitch remove disconnects the hosts on it in one call, and skips the others" {
@@ -554,7 +582,9 @@ add_ax_host() {
   yq -i -o json '.[1].name = "example-observability-vswitch"' "$STUB_VSWITCHES"
   run "$fx/scripts/robot" vswitch list
   [ "$status" -eq 0 ]
-  if [[ "$output" == *"bad array subscript"* || "$output" == *"()"* ]]; then echo "an empty server list broke the row"; return 1; fi
+  if [[ "$output" == *"bad array subscript"* || "$output" == *"()"* ]]; then
+    echo "an empty server list broke the row"; return 1
+  fi
   [[ "$output" =~ example-observability-vswitch\ +12\ +4001\ +false\ +-\ +-$'\n' ]]
   local header row
   header=$(sed -n 1p <<<"$output")
@@ -566,7 +596,7 @@ add_ax_host() {
 probed() {
   "$fx/scripts/robot" host probe 203.0.113.11 --name host-9 --write >/dev/null
   f=$fx/topology/hosts/host-9.yaml
-  : > "$log/ssh"
+  : >"$log/ssh"
 }
 
 @test "host verify passes when the server matches the hardware block, over the host's own address" {
@@ -675,7 +705,9 @@ probed() {
   run "$fx/scripts/robot" vswitch add vswitch-empty host-1
   [ "$status" -ne 0 ]
   [[ "$output" == *"host-1 (provider_id 999) isn't a server in Robot"* ]]
-  if grep -q -- '--data-urlencode' "$log/curl-args"; then echo "changed a vSwitch"; return 1; fi
+  if grep -q -- '--data-urlencode' "$log/curl-args"; then
+    echo "changed a vSwitch"; return 1
+  fi
 }
 
 @test "host status --no-ssh reads Robot only, makes no SSH connection, and says the system wasn't checked" {
@@ -710,7 +742,7 @@ probed() {
 @test "vswitch pull refuses an existing file, and with --force replaces only what Robot owns" {
   f=$fx/topology/vswitches/vswitch-public-ingress.yaml
   printf '%s\n' '# kept' 'name: vswitch-public-ingress' 'vlan: 4050' 'subnets:' '  - { ip: "10.0.0.0", mask: 24, gateway: "10.0.0.1" }' \
-    '# also kept' 'clusters: { ci: { addresses: [] } }' > "$f"
+    '# also kept' 'clusters: { ci: { addresses: [] } }' >"$f"
   before=$(<"$f")
   run "$fx/scripts/robot" vswitch pull vswitch-public-ingress
   [ "$status" -eq 1 ]
@@ -757,7 +789,7 @@ subnets() {
   [[ "$output" == *"vswitch-old is cancelled in Robot"* ]]
   [ ! -e "$fx/topology/vswitches/vswitch-old.yaml" ]
 
-  printf 'name: vswitch-empty\nprovider_id: 99\nclusters: {}\n' > "$fx/topology/vswitches/vswitch-empty.yaml"
+  printf 'name: vswitch-empty\nprovider_id: 99\nclusters: {}\n' >"$fx/topology/vswitches/vswitch-empty.yaml"
   for verb in "pull vswitch-empty --force" "sync vswitch-empty --apply"; do
     run "$fx/scripts/robot" vswitch $verb
     [ "$status" -eq 1 ]
@@ -769,8 +801,8 @@ subnets() {
 # sync_fixture: vswitch-public-ingress, which holds server 202, declares the cluster c1 on host-1 (server 101).
 sync_fixture() {
   yq -i '.provider_id = 101' "$fx/topology/hosts/host-1.yaml"
-  printf 'name: c1\nhosts: [host-1]\n' > "$fx/topology/clusters/c1.yaml"
-  printf 'name: vswitch-public-ingress\nclusters: { c1: { addresses: [] } }\n' > "$fx/topology/vswitches/vswitch-public-ingress.yaml"
+  printf 'name: c1\nhosts: [host-1]\n' >"$fx/topology/clusters/c1.yaml"
+  printf 'name: vswitch-public-ingress\nclusters: { c1: { addresses: [] } }\n' >"$fx/topology/vswitches/vswitch-public-ingress.yaml"
 }
 
 @test "vswitch sync shows the file's difference and the servers it would add, keep and remove, and changes nothing" {

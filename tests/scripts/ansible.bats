@@ -13,12 +13,12 @@ setup() {
   fx=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/repo
   mkdir -p "$fx/ansible/playbooks" "$fx/topology/hosts"
   cp -r "$repo/scripts" "$fx/"
-  : > "$fx/ansible/playbooks/storage.yml"
-  printf 'name: host-a\n' > "$fx/topology/hosts/host-a.yaml"
-  printf 'name: host-b\n' > "$fx/topology/hosts/host-b.yaml"
+  : >"$fx/ansible/playbooks/storage.yml"
+  printf 'name: host-a\n' >"$fx/topology/hosts/host-a.yaml"
+  printf 'name: host-b\n' >"$fx/topology/hosts/host-b.yaml"
 
   mkdir -p "$BATS_TEST_TMPDIR/bin"
-  cat > "$BATS_TEST_TMPDIR/bin/ansible-playbook" <<'EOF'
+  cat >"$BATS_TEST_TMPDIR/bin/ansible-playbook" <<'EOF'
 #!/usr/bin/env bash
 echo "cwd=$PWD"
 printf 'arg=%s\n' "$@"
@@ -28,27 +28,27 @@ EOF
 }
 
 @test "runs the playbook for one host as a dry run by default" {
-  output=$("$fx/scripts/ansible" storage host-a 2> "$BATS_TEST_TMPDIR/err")
+  output=$("$fx/scripts/ansible" storage host-a 2>"$BATS_TEST_TMPDIR/err")
   expected=$(printf '%s\n' "cwd=$fx/ansible" arg=playbooks/storage.yml arg=--limit arg=host-a arg=--check)
   [ "$output" = "$expected" ]
   grep -q -- "--apply" "$BATS_TEST_TMPDIR/err"
 }
 
 @test "--apply runs it without --check" {
-  output=$("$fx/scripts/ansible" storage host-a --apply 2> "$BATS_TEST_TMPDIR/err")
+  output=$("$fx/scripts/ansible" storage host-a --apply 2>"$BATS_TEST_TMPDIR/err")
   expected=$(printf '%s\n' "cwd=$fx/ansible" arg=playbooks/storage.yml arg=--limit arg=host-a)
   [ "$output" = "$expected" ]
 }
 
 @test "arguments after -- reach ansible-playbook" {
-  output=$("$fx/scripts/ansible" storage host-a -- --diff -e "a=b c" 2> "$BATS_TEST_TMPDIR/err")
+  output=$("$fx/scripts/ansible" storage host-a -- --diff -e "a=b c" 2>"$BATS_TEST_TMPDIR/err")
   expected=$(printf '%s\n' "cwd=$fx/ansible" arg=playbooks/storage.yml arg=--limit arg=host-a arg=--check arg=--diff arg=-e "arg=a=b c")
   [ "$output" = "$expected" ]
 }
 
 @test "works from another directory" {
   cd "$BATS_TEST_TMPDIR"
-  output=$("$fx/scripts/ansible" storage host-a 2> "$BATS_TEST_TMPDIR/err")
+  output=$("$fx/scripts/ansible" storage host-a 2>"$BATS_TEST_TMPDIR/err")
   grep -qx "cwd=$fx/ansible" <<<"$output"
 }
 

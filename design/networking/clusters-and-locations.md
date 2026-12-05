@@ -34,12 +34,12 @@ What to do when you need more than one location: run **one cluster per location,
 
 Cluster Mesh needs some facts to differ between the clusters it joins, and those facts can't change once a cluster runs. So every cluster has them from its first day, whether or not it is ever joined.
 
-| What | How a cluster gets it |
-|---|---|
-| A unique name | Its topology file's name |
-| A unique ID, 1 to 127 | `id` in its topology file |
-| A pod range that overlaps no other cluster's | From the ID: `10.(128+id).0.0/16` |
-| A node network that overlaps no other cluster's | From the ID: `10.32.<id>.0/24` |
+| What                                            | How a cluster gets it             |
+| ----------------------------------------------- | --------------------------------- |
+| A unique name                                   | Its topology file's name          |
+| A unique ID, 1 to 127                           | `id` in its topology file         |
+| A pod range that overlaps no other cluster's    | From the ID: `10.(128+id).0.0/16` |
+| A node network that overlaps no other cluster's | From the ID: `10.32.<id>.0/24`    |
 
 - **One range covers every cluster's pods:** `10.128.0.0/9`, which each cluster's Cilium routes without translating addresses.
 - **The service range is the same in every cluster:** `10.96.0.0/12`, which Talos sets when the repo names none. A service address means something only inside its own cluster, and Cilium's requirements for joining clusters name pod ranges and node addresses, not service ranges.

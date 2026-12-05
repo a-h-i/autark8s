@@ -1,0 +1,13 @@
+# Encrypted files: only sops writes them.
+*.sops.*
+
+# Written by tools.
+mise.lock
+.mise/locks/
+.terraform.lock.hcl
+
+# Saved by Grafana as it exports them.
+dashboards/
+
+# Formatted with ansible-lint.
+ansible/

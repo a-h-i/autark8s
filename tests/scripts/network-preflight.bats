@@ -12,11 +12,11 @@ setup() {
   fx=$repo/tests/scripts/fixtures/network
   export ANSIBLE_CONFIG=$BATS_TEST_TMPDIR/ansible.cfg ANSIBLE_LOCAL_TEMP=$BATS_TEST_TMPDIR/tmp ANSIBLE_PYTHON_INTERPRETER=$(command -v python3)
   export ANSIBLE_ROLES_PATH=$repo/ansible/roles
-  : > "$ANSIBLE_CONFIG"
+  : >"$ANSIBLE_CONFIG"
   conn=$BATS_TEST_TMPDIR/conn
   mkdir -p "$conn"
   cp "$fx/host.vars.json" "$BATS_TEST_TMPDIR/vars.json"
-  cat > "$BATS_TEST_TMPDIR/play.yml" <<'EOF'
+  cat >"$BATS_TEST_TMPDIR/play.yml" <<'EOF'
 - name: Preflight
   hosts: localhost
   gather_facts: false
@@ -42,8 +42,8 @@ vars() { yq -i -p json -o json "$1" "$BATS_TEST_TMPDIR/vars.json"; }
 
 # preflight: renders the scenario's probe and runs the preflight; $output is Ansible's, result.json its result.
 preflight() {
-  python3 -I "$fx/render.py" "$BATS_TEST_TMPDIR/sc.json" "$conn" > "$BATS_TEST_TMPDIR/probe.json"
-  yq -p json -o json '{"network_probe": .}' "$BATS_TEST_TMPDIR/probe.json" > "$BATS_TEST_TMPDIR/probe-vars.json"
+  python3 -I "$fx/render.py" "$BATS_TEST_TMPDIR/sc.json" "$conn" >"$BATS_TEST_TMPDIR/probe.json"
+  yq -p json -o json '{"network_probe": .}' "$BATS_TEST_TMPDIR/probe.json" >"$BATS_TEST_TMPDIR/probe-vars.json"
   run ansible-playbook -i localhost, -c local "$BATS_TEST_TMPDIR/play.yml" \
     -e "@$BATS_TEST_TMPDIR/vars.json" -e "@$BATS_TEST_TMPDIR/probe-vars.json" \
     -e "network_connections_dir=$conn" -e "result=$BATS_TEST_TMPDIR/result.json"
@@ -52,7 +52,7 @@ preflight() {
 # filters: runs the role's filters on the scenario and vars.json directly, without Ansible. $output is
 # {"problems": [...], "steps": ["<action> <target>", ...]}, steps only when there is no problem.
 filters() {
-  python3 -I "$fx/render.py" "$BATS_TEST_TMPDIR/sc.json" "$conn" > "$BATS_TEST_TMPDIR/probe.json"
+  python3 -I "$fx/render.py" "$BATS_TEST_TMPDIR/sc.json" "$conn" >"$BATS_TEST_TMPDIR/probe.json"
   run python3 -I - "$repo/ansible/roles/network/filter_plugins" "$BATS_TEST_TMPDIR/probe.json" "$BATS_TEST_TMPDIR/vars.json" "$conn" <<'PY'
 import json, sys
 sys.path.insert(0, sys.argv[1])
@@ -68,14 +68,18 @@ if not preflight["problems"]:
     out["steps"] = [s["action"] + " " + s["target"] for s in network.network_plan(observed, declared, preflight)["steps"]]
 print(json.dumps(out))
 PY
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
 }
 
 # steps: the planned steps, one per line.
 steps() { yq -p json '.steps | join("\n")' <<<"$output"; }
 
 # passes: the preflight passed; result <expression> reads its result.
-passes() { [ "$status" -eq 0 ] || { echo "$output"; return 1; }; }
+passes() { [ "$status" -eq 0 ] || {
+  echo "$output"; return 1
+}; }
 result() { yq -p json "$1" "$BATS_TEST_TMPDIR/result.json"; }
 
 # refused <text>: the preflight failed with a message containing text, and said nothing was changed.
@@ -208,7 +212,7 @@ refused() {
   sc '(.profiles[] | select(.name == "enp0s31f6")) |= (.name = "autark8s-uplink" | .file = "@DIR@/autark8s-uplink.nmconnection")
     | (.devices[] | select(.name == "enp0s31f6")).profile = "autark8s-uplink"
     | .profiles += [{"name": "autark8s-team", "uuid": "00000000-0000-4000-8000-0000000000aa", "type": "team", "file": "@DIR@/autark8s-team.nmconnection"}]'
-  python3 -I "$fx/render.py" "$BATS_TEST_TMPDIR/sc.json" "$conn" > "$BATS_TEST_TMPDIR/probe.json"
+  python3 -I "$fx/render.py" "$BATS_TEST_TMPDIR/sc.json" "$conn" >"$BATS_TEST_TMPDIR/probe.json"
   run python3 -I - "$repo/ansible/roles/network/filter_plugins" "$BATS_TEST_TMPDIR/probe.json" "$conn" <<'PY'
 import json, sys
 sys.path.insert(0, sys.argv[1])
@@ -219,7 +223,9 @@ declared = {"bridges": [], "uplink_mac": None, "ansible_host": "198.51.100.70",
 preflight = {"uplink": "enp0s31f6", "uplink_uuid": None, "kept": [], "problems": []}
 print(json.dumps(network.network_plan(observed, declared, preflight)["steps"]))
 PY
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
   [ "$output" = "[]" ]
 }
 

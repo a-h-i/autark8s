@@ -23,28 +23,28 @@ The outputs `render.py` writes follow the tools' formats as documented, not as c
 
 `<id>` is a by-id name from `hardware_drives`; `<md>`, `<dev>` are kernel names without `/dev/` (`md127`, `nvme0n1p4`; for `wipefs`, a mapping is its device-mapper name); `<mapper>` is a device-mapper name; `<vm>` a libvirt domain.
 
-| Key | Command |
-|---|---|
-| `lsblk` | `lsblk --json --bytes --paths -o NAME,TYPE,SIZE,PKNAME,START,LOG-SEC,MOUNTPOINTS` |
-| `findmnt` | `findmnt --json -o TARGET,SOURCE,FSTYPE` |
-| `fstab` | `findmnt --fstab --json -o TARGET,SOURCE` |
-| `crypttab` | `cat /etc/crypttab` |
-| `pvs` | `pvs --reportformat json --units b --nosuffix -o pv_name,vg_name,pv_uuid,vg_uuid,dev_size,pv_size,pe_start,pv_pe_count,pv_pe_alloc_count` |
-| `pvs-all` | the same, with `--devicesfile ""` |
-| `vgs` | `vgs --devicesfile "" --reportformat json --units b --nosuffix -o vg_name,vg_uuid,vg_extent_size,pv_count` |
-| `lvs` | `lvs -a --devicesfile "" --reportformat json --units b --nosuffix -o lv_name,vg_name,vg_uuid,lv_path,lv_dm_path,lv_attr,lv_size` |
-| `pvs-segments` | `pvs --devicesfile "" --segments --reportformat json --units b --nosuffix -o pv_name,vg_uuid,pvseg_start,pvseg_size,lv_name` |
-| `mdadm-examine` | `mdadm --examine --scan --verbose` |
-| `domains` | `virsh list --all --name` |
-| `resolve:<id>` | `readlink -e /dev/disk/by-id/<id>` |
-| `sfdisk:<id>` | `sfdisk --json /dev/disk/by-id/<id>` |
-| `md-member:<id>` | `mdadm --examine --export /dev/disk/by-id/<id>` |
-| `mdadm-detail:<md>` | `mdadm --detail --export /dev/<md>` |
-| `md-degraded:<md>` | `cat /sys/block/<md>/md/degraded` |
-| `luks-dump:<dev>` | `cryptsetup luksDump /dev/<dev>` |
-| `crypt-status:<mapper>` | `cryptsetup status <mapper>` |
-| `dumpxml:<vm>` | `virsh dumpxml <vm>` |
-| `wipefs:<dev>` | `wipefs --json --output TYPE,UUID <the device's lsblk path>` |
-| `vm-disk:<vm>:<target>` | `lsblk --nodeps --noheadings --paths --output NAME <the block disk's source path>` |
+| Key                     | Command                                                                                                                                   |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `lsblk`                 | `lsblk --json --bytes --paths -o NAME,TYPE,SIZE,PKNAME,START,LOG-SEC,MOUNTPOINTS`                                                         |
+| `findmnt`               | `findmnt --json -o TARGET,SOURCE,FSTYPE`                                                                                                  |
+| `fstab`                 | `findmnt --fstab --json -o TARGET,SOURCE`                                                                                                 |
+| `crypttab`              | `cat /etc/crypttab`                                                                                                                       |
+| `pvs`                   | `pvs --reportformat json --units b --nosuffix -o pv_name,vg_name,pv_uuid,vg_uuid,dev_size,pv_size,pe_start,pv_pe_count,pv_pe_alloc_count` |
+| `pvs-all`               | the same, with `--devicesfile ""`                                                                                                         |
+| `vgs`                   | `vgs --devicesfile "" --reportformat json --units b --nosuffix -o vg_name,vg_uuid,vg_extent_size,pv_count`                                |
+| `lvs`                   | `lvs -a --devicesfile "" --reportformat json --units b --nosuffix -o lv_name,vg_name,vg_uuid,lv_path,lv_dm_path,lv_attr,lv_size`          |
+| `pvs-segments`          | `pvs --devicesfile "" --segments --reportformat json --units b --nosuffix -o pv_name,vg_uuid,pvseg_start,pvseg_size,lv_name`              |
+| `mdadm-examine`         | `mdadm --examine --scan --verbose`                                                                                                        |
+| `domains`               | `virsh list --all --name`                                                                                                                 |
+| `resolve:<id>`          | `readlink -e /dev/disk/by-id/<id>`                                                                                                        |
+| `sfdisk:<id>`           | `sfdisk --json /dev/disk/by-id/<id>`                                                                                                      |
+| `md-member:<id>`        | `mdadm --examine --export /dev/disk/by-id/<id>`                                                                                           |
+| `mdadm-detail:<md>`     | `mdadm --detail --export /dev/<md>`                                                                                                       |
+| `md-degraded:<md>`      | `cat /sys/block/<md>/md/degraded`                                                                                                         |
+| `luks-dump:<dev>`       | `cryptsetup luksDump /dev/<dev>`                                                                                                          |
+| `crypt-status:<mapper>` | `cryptsetup status <mapper>`                                                                                                              |
+| `dumpxml:<vm>`          | `virsh dumpxml <vm>`                                                                                                                      |
+| `wipefs:<dev>`          | `wipefs --json --output TYPE,UUID <the device's lsblk path>`                                                                              |
+| `vm-disk:<vm>:<target>` | `lsblk --nodeps --noheadings --paths --output NAME <the block disk's source path>`                                                        |
 
 The first eleven and the two per drive are observed first; the planner's `storage_probes` filter names the rest from the observation so far, in two rounds: `luks-dump` follows the `wipefs` reading that finds a LUKS header.

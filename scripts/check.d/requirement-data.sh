@@ -30,7 +30,10 @@ check_requirement_data() {
       [[ -n $name ]] || continue
       if [[ $encrypted == true ]]; then some=true; else open+=("volume group $name"); fi
     done <<<"$groups"
-    plain[$host]=$(IFS=,; echo "${open[*]}")
+    plain[$host]=$(
+      IFS=,
+      echo "${open[*]}"
+    )
     if $some && [[ $system == false ]]; then
       echo "$f: the system isn't encrypted, but a volume group is; an encrypted volume group needs an encrypted system"
       bad=1

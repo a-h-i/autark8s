@@ -6,10 +6,10 @@ OpenTofu is the open-source fork of Terraform, run by the Linux Foundation. The 
 
 ## 1. The rules
 
-| Rule | Enforced by |
-|---|---|
+| Rule                                          | Enforced by                                                                                       |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------- |
 | State and plans are never written unencrypted | `scripts/tofu`, which sets `enforced = true` for both ([secrets.md](secrets.md#5-opentofu-state)) |
-| A root needs OpenTofu 1.11 or later | `required_version` in each `tofu/clusters/<cluster>/versions.tf` |
+| A root needs OpenTofu 1.11 or later           | `required_version` in each `tofu/clusters/<cluster>/versions.tf`                                  |
 
 ## 2. The reason: state encryption
 

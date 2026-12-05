@@ -17,9 +17,9 @@ setup() {
 
   for h in a b; do
     printf 'name: %s\naddress: 192.0.2.%s\nstorage: { volume_groups: { vms: { on: nvme-1, size_gib: 10, encrypted: true } } }\nhardware: { uplink: { mac: "02:00:00:00:00:0%s" } }\n' \
-      "$h" "$([[ $h == a ]] && echo 1 || echo 2)" "$([[ $h == a ]] && echo 1 || echo 2)" > "$fx/topology/hosts/$h.yaml"
+      "$h" "$([[ $h == a ]] && echo 1 || echo 2)" "$([[ $h == a ]] && echo 1 || echo 2)" >"$fx/topology/hosts/$h.yaml"
   done
-  cat > "$fx/topology/clusters/c1.yaml" <<'EOF'
+  cat >"$fx/topology/clusters/c1.yaml" <<'EOF'
 name: c1
 id: 1
 hosts: [b, a]
@@ -33,7 +33,7 @@ node_pools:
     nodes:
       c1-w-1: { host: a, ip_last_octet: 21 }
 EOF
-  cat > "$fx/topology/clusters/c2.yaml" <<'EOF'
+  cat >"$fx/topology/clusters/c2.yaml" <<'EOF'
 name: c2
 id: 2
 hosts: [a]
@@ -44,7 +44,7 @@ node_pools:
       c2-cp-2: { host: a, ip_last_octet: 11 }
       c2-cp-1: { host: a, ip_last_octet: 10 }
 EOF
-  printf 'name: sw\nvlan: 4000\nclusters:\n  c1: { addresses: [] }\n' > "$fx/topology/vswitches/sw.yaml"
+  printf 'name: sw\nvlan: 4000\nclusters:\n  c1: { addresses: [] }\n' >"$fx/topology/vswitches/sw.yaml"
 }
 
 @test "--list puts every host file in group hosts with its address" {
@@ -109,7 +109,7 @@ EOF
 }
 
 @test "a host with no cluster needs no uplink MAC" {
-  printf 'name: z\naddress: 192.0.2.9\n' > "$fx/topology/hosts/z.yaml"
+  printf 'name: z\naddress: 192.0.2.9\n' >"$fx/topology/hosts/z.yaml"
   run "$inv" --list
   [ "$status" -eq 0 ]
   [ "$(yq -p json '._meta.hostvars.z.clusters | length' <<<"$output")" = 0 ]
@@ -117,7 +117,7 @@ EOF
 }
 
 @test "a topology the module refuses fails the inventory: a cluster in two vSwitch files" {
-  printf 'name: sw2\nvlan: 4001\nclusters:\n  c1: { addresses: [] }\n' > "$fx/topology/vswitches/sw2.yaml"
+  printf 'name: sw2\nvlan: 4001\nclusters:\n  c1: { addresses: [] }\n' >"$fx/topology/vswitches/sw2.yaml"
   run "$inv" --list
   [ "$status" -ne 0 ]
   [[ "$output" == *"cluster c1 is in more than one vSwitch file"* ]]
@@ -141,8 +141,8 @@ EOF
 # yq's contains() matches substrings: host a must not get a cluster that lists
 # only host ab.
 @test "a host doesn't get a cluster that lists a host whose name contains its own" {
-  printf 'name: ab\naddress: 192.0.2.3\nhardware: { uplink: { mac: "02:00:00:00:00:03" } }\n' > "$fx/topology/hosts/ab.yaml"
-  cat > "$fx/topology/clusters/c3.yaml" <<'CLUSTER'
+  printf 'name: ab\naddress: 192.0.2.3\nhardware: { uplink: { mac: "02:00:00:00:00:03" } }\n' >"$fx/topology/hosts/ab.yaml"
+  cat >"$fx/topology/clusters/c3.yaml" <<'CLUSTER'
 name: c3
 id: 3
 hosts: [ab]

@@ -6,10 +6,10 @@ metadata:
 spec:
   endpointSelector:
     matchLabels:
-      'reserved:health': ''
+      "reserved:health": ""
   ingress:
     - fromEntities:
-      - remote-node
+        - remote-node
   egress:
     - toEntities:
-      - remote-node
+        - remote-node

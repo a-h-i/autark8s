@@ -20,7 +20,7 @@ setup() {
   export SCENARIO=$BATS_TEST_TMPDIR/scenario SSH_LOG=$BATS_TEST_TMPDIR/ssh.log
   mkdir -p "$fx/topology/hosts" "$bin"
   cp -r "$repo/scripts" "$fx/"
-  cat > "$fx/topology/hosts/mirror-a.yaml" <<YAML
+  cat >"$fx/topology/hosts/mirror-a.yaml" <<YAML
 name: mirror-a
 address: 192.0.2.7
 storage:
@@ -30,7 +30,7 @@ storage:
   volume_groups:
     vms: { on: system, size_gib: 20, encrypted: true }
 YAML
-  cat > "$fx/topology/hosts/single-a.yaml" <<YAML
+  cat >"$fx/topology/hosts/single-a.yaml" <<YAML
 name: single-a
 address: 192.0.2.8
 storage:
@@ -38,7 +38,7 @@ storage:
 YAML
   # The stub ssh logs what it was asked and replays the scenario. An unreachable
   # host fails the way ssh does: exit 255 and a message on stderr.
-  cat > "$bin/ssh" <<'STUB'
+  cat >"$bin/ssh" <<'STUB'
 #!/bin/sh
 printf 'CALL %s\n' "$*" >> "$SSH_LOG"
 if [ -f "$SCENARIO.unreachable" ]; then
@@ -94,7 +94,7 @@ healthy() {
     echo "conf ARRAY /dev/md/vms metadata=1.2 UUID=00000000:00000004:00000000:00000000"
     echo "monitor active"
     echo "end"
-  } > "$SCENARIO"
+  } >"$SCENARIO"
 }
 
 # edit <sed expression>...: change the scenario.
@@ -111,41 +111,51 @@ without_drive() {
 blank_drive() {
   without_drive "$1" "$2"
   edit -e "s/^drive $1 absent/drive $1 $2/"
-  echo "boot440 $1 0 0" >> "$SCENARIO"
-  echo "biosboot $1 none" >> "$SCENARIO"
+  echo "boot440 $1 0 0" >>"$SCENARIO"
+  echo "biosboot $1 none" >>"$SCENARIO"
 }
 
 @test "prints PASS alone when every array is whole and the boot loader is on both drives" {
   run "$fx/scripts/prove-mirror" mirror-a
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
   [ "$output" = "PASS" ]
 }
 
 @test "prints PASS when the drives' kernel names are swapped, since nothing finds a drive by its name" {
   healthy sdb sda
   run "$fx/scripts/prove-mirror" mirror-a
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
   [ "$output" = "PASS" ]
 }
 
 @test "prints PASS on a host with a third array under some other name" {
   edit -e 's/md127/md5/g'
   run "$fx/scripts/prove-mirror" mirror-a
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
   [ "$output" = "PASS" ]
 }
 
 @test "--degraded passes when the second drive is gone from the host" {
   without_drive "$h2" sdb
   run "$fx/scripts/prove-mirror" mirror-a --degraded "$h2"
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
   [ "$output" = "PASS" ]
 }
 
 @test "--degraded passes when the drive is on the host and blank" {
   blank_drive "$h2" sdb
   run "$fx/scripts/prove-mirror" mirror-a --degraded "$h2"
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
   [ "$output" = "PASS" ]
 }
 
@@ -222,9 +232,9 @@ blank_drive() {
 
 @test "names a /boot that sits on another array" {
   edit 's/^mount \/boot md1/mount \/boot md9/'
-  echo "md md9 level=raid1 disks=2 degraded=0 state=clean action=idle uuid=x" >> "$SCENARIO"
-  echo "slave md9 sdc1" >> "$SCENARIO"
-  echo "part sdc1 sdc" >> "$SCENARIO"
+  echo "md md9 level=raid1 disks=2 degraded=0 state=clean action=idle uuid=x" >>"$SCENARIO"
+  echo "slave md9 sdc1" >>"$SCENARIO"
+  echo "part sdc1 sdc" >>"$SCENARIO"
   run "$fx/scripts/prove-mirror" mirror-a
   [ "$status" -eq 1 ]
   [ "$output" = "FAIL: /boot sits on md9, which is not an array of the system drives" ]
@@ -290,14 +300,18 @@ blank_drive() {
   without_drive "$h2" sdb
   edit "s/^coreimage $h1 161 .*/coreimage $h1 161 $stale/"
   run "$fx/scripts/prove-mirror" mirror-a --degraded "$h2"
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
   [ "$output" = "PASS" ]
 }
 
 @test "prints PASS when the drives' boot code and BIOS boot partitions sit at different sectors, each being valid on its own" {
   edit -e "s/^boot440 $h2 1 5000/boot440 $h2 3 7777/" -e "s/^biosboot $h2 sdb4 5000 512/biosboot $h2 sdb4 7777 99/"
   run "$fx/scripts/prove-mirror" mirror-a
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
   [ "$output" = "PASS" ]
 }
 

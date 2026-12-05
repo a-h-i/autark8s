@@ -129,8 +129,8 @@ validate_cluster() {
     "$(yq '.secrets.secretboxencryptionsecret' "$b")"
 
   k8s_version=$(yq '.kubernetes_version' "$file")
-  [[ $apiserver_image == *":$k8s_version@"* ]] ||
-    die "FAIL: the $c cluster runs Kubernetes $k8s_version; bump apiserver_image in ${BASH_SOURCE[0]##*/}"
+  [[ $apiserver_image == *":$k8s_version@"* ]] \
+    || die "FAIL: the $c cluster runs Kubernetes $k8s_version; bump apiserver_image in ${BASH_SOURCE[0]##*/}"
   if [[ $(yq 'select(.kind == "KubeAuthenticationConfig") | .configuration | has("jwt")' "$cp") == true ]]; then
     authn_compiles "$name" "$cp" "$b" "$dir"
   fi

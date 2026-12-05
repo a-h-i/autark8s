@@ -23,18 +23,18 @@ The outputs follow the tools' formats as documented and as printed on a workstat
 
 `<drive>` is every system drive: `storage.system.on`, or each drive of the array it names, by its by-id name.
 
-| Key | Command |
-|---|---|
-| `root` | `findmnt -n -o SOURCE,FSTYPE /` |
-| `tools` | each of `kexec curl cpio sha256sum ssh-keygen` that `command -v` doesn't find, then `checked` |
-| `firmware` | `uefi` when `/sys/firmware/efi` exists, `bios` otherwise |
-| `bootorder` | `od -An -v -tx1` of the firmware's `BootOrder` variable, or `none` |
-| `lsblk` | `lsblk --json --bytes --paths -o NAME,TYPE,SIZE,FSTYPE,PTTYPE,MOUNTPOINTS` |
-| `by-id` | each link in `/dev/disk/by-id/` and `readlink -e` of it |
-| `nics` | each entry of `/sys/class/net` that has a `device` |
-| `addr` | `ip -j -d addr show` |
-| `route` | `ip -j route show default` |
-| `resolv` | `cat /etc/resolv.conf` |
-| `wipefs` | `wipefs --json /dev/disk/by-id/<drive>`, with every system drive named |
-| `pvs` | `pvs --reportformat json -o pv_name,vg_name` |
-| `processes` | the names in `/proc/[0-9]*/comm` that start with `qemu`, `libvirtd` or `virtqemud` |
+| Key         | Command                                                                                       |
+| ----------- | --------------------------------------------------------------------------------------------- |
+| `root`      | `findmnt -n -o SOURCE,FSTYPE /`                                                               |
+| `tools`     | each of `kexec curl cpio sha256sum ssh-keygen` that `command -v` doesn't find, then `checked` |
+| `firmware`  | `uefi` when `/sys/firmware/efi` exists, `bios` otherwise                                      |
+| `bootorder` | `od -An -v -tx1` of the firmware's `BootOrder` variable, or `none`                            |
+| `lsblk`     | `lsblk --json --bytes --paths -o NAME,TYPE,SIZE,FSTYPE,PTTYPE,MOUNTPOINTS`                    |
+| `by-id`     | each link in `/dev/disk/by-id/` and `readlink -e` of it                                       |
+| `nics`      | each entry of `/sys/class/net` that has a `device`                                            |
+| `addr`      | `ip -j -d addr show`                                                                          |
+| `route`     | `ip -j route show default`                                                                    |
+| `resolv`    | `cat /etc/resolv.conf`                                                                        |
+| `wipefs`    | `wipefs --json /dev/disk/by-id/<drive>`, with every system drive named                        |
+| `pvs`       | `pvs --reportformat json -o pv_name,vg_name`                                                  |
+| `processes` | the names in `/proc/[0-9]*/comm` that start with `qemu`, `libvirtd` or `virtqemud`            |

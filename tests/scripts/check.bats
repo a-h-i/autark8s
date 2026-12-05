@@ -24,21 +24,21 @@ setup() {
 }
 
 @test "gitleaks passes on a tree with no secret" {
-  printf 'a: 1\n' > "$fx/ok.yaml"
+  printf 'a: 1\n' >"$fx/ok.yaml"
   run "$repo/scripts/check" --root "$fx" --only gitleaks
   [ "$status" -eq 0 ]
   [ "$output" = "PASS gitleaks" ]
 }
 
 @test "conflict-markers fails on a file left with merge conflict markers, and names the lines" {
-  printf 'a: 1\n<<<<<<< HEAD\nb: 2\n=======\nb: 3\n>>>>>>> other\n' > "$fx/values.yaml"
+  printf 'a: 1\n<<<<<<< HEAD\nb: 2\n=======\nb: 3\n>>>>>>> other\n' >"$fx/values.yaml"
   run "$repo/scripts/check" --root "$fx" --only conflict-markers
   [ "$status" -eq 1 ]
   [[ "$output" == *"values.yaml: conflict marker on line 2,6"* ]]
 }
 
 @test "conflict-markers passes on a Markdown heading underlined with equals signs" {
-  printf 'Title\n=======\n\ntext\n' > "$fx/page.md"
+  printf 'Title\n=======\n\ntext\n' >"$fx/page.md"
   run "$repo/scripts/check" --root "$fx" --only conflict-markers
   [ "$status" -eq 0 ]
   [ "$output" = "PASS conflict-markers" ]
@@ -46,9 +46,9 @@ setup() {
 
 @test "editorconfig passes for files that follow .editorconfig" {
   cp "$repo/.editorconfig" "$fx/"
-  printf 'a:\n  b: 1\n' > "$fx/ok.yaml"
+  printf 'a:\n  b: 1\n' >"$fx/ok.yaml"
   # A list item's text sits under its marker, three spaces in: indent size isn't checked.
-  printf '1. Step:\n\n   ```\n   run\n   ```\n' > "$fx/ok.md"
+  printf '1. Step:\n\n   ```\n   run\n   ```\n' >"$fx/ok.md"
   run "$repo/scripts/check" --root "$fx" --only editorconfig
   [ "$status" -eq 0 ]
   [[ "$output" == *"PASS editorconfig"* ]]
@@ -56,9 +56,9 @@ setup() {
 
 @test "editorconfig fails on a tab indent, a missing final newline and trailing whitespace" {
   cp "$repo/.editorconfig" "$fx/"
-  printf 'a:\n\tb: 1\n' > "$fx/tab.yaml"
-  printf 'echo x' > "$fx/no-newline.sh"
-  printf 'text  \n' > "$fx/spaces.md"
+  printf 'a:\n\tb: 1\n' >"$fx/tab.yaml"
+  printf 'echo x' >"$fx/no-newline.sh"
+  printf 'text  \n' >"$fx/spaces.md"
   run "$repo/scripts/check" --root "$fx" --only editorconfig
   [ "$status" -eq 1 ]
   [[ "$output" == *"tab.yaml"*"tabs instead of spaces"* ]]
@@ -68,7 +68,7 @@ setup() {
 
 @test "tofu-fmt fails on an unformatted .tf file" {
   mkdir -p "$fx/tofu/modules/x"
-  printf 'variable "a" {\ntype=string\n}\n' > "$fx/tofu/modules/x/main.tf"
+  printf 'variable "a" {\ntype=string\n}\n' >"$fx/tofu/modules/x/main.tf"
   run "$repo/scripts/check" --root "$fx" --only tofu-fmt
   [ "$status" -eq 1 ]
   [[ "$output" == *"main.tf"* ]]
@@ -79,9 +79,9 @@ setup() {
 tofu_module() {
   local d=$fx/tofu/${2:-modules/x}
   mkdir -p "$d/tests"
-  printf 'output "a" {\n  value = 1\n}\n' > "$d/main.tf"
+  printf 'output "a" {\n  value = 1\n}\n' >"$d/main.tf"
   printf 'run "a" {\n  command = plan\n\n  assert {\n    condition     = output.a == %s\n    error_message = "a is wrong"\n  }\n}\n' "$1" \
-    > "$d/tests/a.tftest.hcl"
+    >"$d/tests/a.tftest.hcl"
 }
 
 @test "tofu-test passes when every module test passes" {
@@ -110,8 +110,8 @@ tofu_module() {
 # tofu/clusters/c that calls it, passing <input name>.
 tofu_root() {
   mkdir -p "$fx/tofu/modules/m" "$fx/tofu/clusters/c"
-  printf 'variable "a" {\n  type = string\n}\n' > "$fx/tofu/modules/m/main.tf"
-  printf 'module "m" {\n  source = "../../modules/m"\n  %s = "x"\n}\n' "$1" > "$fx/tofu/clusters/c/main.tf"
+  printf 'variable "a" {\n  type = string\n}\n' >"$fx/tofu/modules/m/main.tf"
+  printf 'module "m" {\n  source = "../../modules/m"\n  %s = "x"\n}\n' "$1" >"$fx/tofu/clusters/c/main.tf"
 }
 
 @test "tofu-validate passes for a valid root" {
@@ -321,7 +321,7 @@ topology() {
 
 @test "topology-schema checks a host file that no cluster lists" {
   topology
-  yq '.name = "spare" | .hardware.memory_mib = "lots"' "$fx/topology/hosts/host-1.yaml" > "$fx/topology/hosts/spare.yaml"
+  yq '.name = "spare" | .hardware.memory_mib = "lots"' "$fx/topology/hosts/host-1.yaml" >"$fx/topology/hosts/spare.yaml"
   run "$repo/scripts/check" --root "$fx" --only topology-schema
   [ "$status" -eq 1 ]
   [[ "$output" == *"topology/hosts/spare.yaml"* ]]
@@ -367,7 +367,7 @@ check_home() {
   mkdir -p "$home/scripts/check.d"
   cp "$repo/scripts/check" "$repo/scripts/lib.sh" "$home/scripts/"
   for n in alpha beta; do
-    printf 'check_%s() { return 0; }\n' "$n" > "$home/scripts/check.d/$n.sh"
+    printf 'check_%s() { return 0; }\n' "$n" >"$home/scripts/check.d/$n.sh"
   done
 }
 
@@ -408,7 +408,7 @@ check_home() {
 
 @test "a failing check prints FAIL with its output, and the run exits 1" {
   check_home
-  printf 'check_beta() { echo bad/file; return 1; }\n' > "$home/scripts/check.d/beta.sh"
+  printf 'check_beta() { echo bad/file; return 1; }\n' >"$home/scripts/check.d/beta.sh"
   run "$home/scripts/check" --root "$fx"
   [ "$status" -eq 1 ]
   [ "$output" = $'PASS alpha\nFAIL beta\n  bad/file' ]
@@ -417,7 +417,7 @@ check_home() {
 # sed_file <expression> <file>: edit the file in place, as `sed -i` does, which
 # BSD sed (macOS) spells differently. Writing through cat keeps the file's mode.
 sed_file() {
-  sed "$1" "$2" > "$BATS_TEST_TMPDIR/sed_file.out" && cat "$BATS_TEST_TMPDIR/sed_file.out" > "$2"
+  sed "$1" "$2" >"$BATS_TEST_TMPDIR/sed_file.out" && cat "$BATS_TEST_TMPDIR/sed_file.out" >"$2"
 }
 
 # network_tree: a tree for network-agreement: the real lib.sh, inventory, topology
@@ -432,7 +432,7 @@ network_tree() {
   cp "$repo/tofu/tests/network/main.tf" "$fx/tofu/tests/network/"
   local h
   for h in 1 2 3; do
-    cat > "$fx/topology/hosts/h$h.yaml" <<HOST
+    cat >"$fx/topology/hosts/h$h.yaml" <<HOST
 name: h$h
 address: 192.0.2.$h
 libvirt_uri: qemu:///system
@@ -448,18 +448,18 @@ HOST
     local name=$1 id=$2 hosts=$3 n=0 node
     shift 3
     printf 'name: %s\nid: %s\ntalos_version: v1.14.6\nkubernetes_version: v1.37.2\nextensions: []\nhosts: [%s]\nnode_pools:\n' \
-      "$name" "$id" "$hosts" > "$fx/topology/clusters/$name.yaml"
+      "$name" "$id" "$hosts" >"$fx/topology/clusters/$name.yaml"
     for node in "$@"; do
       n=$((n + 1))
       printf '  p%s:\n    role: %s\n    nodes:\n      %s: { host: %s, vcpu: 1, cpu_pool: shared, cpu_shares: 1024, memory_mib: 1024, storage_pool: vms, system_disk_gib: 10, ip_last_octet: %s }\n' \
         "$n" "$([[ $n == 1 ]] && echo controlplane || echo worker)" "${node%%:*}" "${node#*:}" "$((9 + n))" \
-        >> "$fx/topology/clusters/$name.yaml"
+        >>"$fx/topology/clusters/$name.yaml"
     done
   }
   network_cluster a 5 "h1, h2" a-cp-1:h2 a-w-1:h1
   network_cluster b 6 "h2, h1" b-cp-1:h1 b-w-1:h2
   network_cluster c 7 "h3" c-cp-1:h3
-  printf 'name: v\nvlan: 4001\nclusters:\n  a: { addresses: [] }\n  b: { addresses: [] }\n' > "$fx/topology/vswitches/v.yaml"
+  printf 'name: v\nvlan: 4001\nclusters:\n  a: { addresses: [] }\n  b: { addresses: [] }\n' >"$fx/topology/vswitches/v.yaml"
 }
 
 # network_break <sed expression> [file]: edit the tree's lib.sh (or another file), failing if nothing changed.
@@ -476,7 +476,9 @@ network_break() {
 @test "network-agreement passes when lib.sh and the inventory agree with the topology module" {
   network_tree
   run "$repo/scripts/check" --root "$fx" --only network-agreement
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
   [ "$output" = "PASS network-agreement" ]
 }
 
@@ -524,7 +526,7 @@ network_break() {
 # the given YAML.
 role() {
   mkdir -p "$fx/ansible/roles/$1/tasks"
-  printf '%s\n' '---' "$2" > "$fx/ansible/roles/$1/tasks/main.yml"
+  printf '%s\n' '---' "$2" >"$fx/ansible/roles/$1/tasks/main.yml"
 }
 
 @test "ansible-lint passes on a clean role" {
@@ -549,8 +551,8 @@ role() {
   role bad '- ansible.builtin.debug:
     msg: hello'
   mkdir -p "$fx/ansible/vendor"
-  printf 'exclude_paths:\n  - vendor/\n' > "$fx/ansible/.ansible-lint"
-  for i in $(seq 1 4000); do : > "$fx/ansible/vendor/file-$i.yml"; done
+  printf 'exclude_paths:\n  - vendor/\n' >"$fx/ansible/.ansible-lint"
+  for i in $(seq 1 4000); do : >"$fx/ansible/vendor/file-$i.yml"; done
   run "$repo/scripts/check" --root "$fx" --only ansible-lint
   [ "$status" -eq 1 ]
   [[ "$output" == *"name[missing]"* ]]
@@ -560,7 +562,7 @@ role() {
 # stringData encrypted (encrypted_regex), the rest in plain text, and sops.mac.
 encrypted() {
   mkdir -p "$fx/$(dirname "$1")"
-  cat > "$fx/$1" <<'EOF'
+  cat >"$fx/$1" <<'EOF'
 apiVersion: v1
 kind: Secret
 metadata:
@@ -578,7 +580,7 @@ EOF
 # talos/<cluster>/*.sops.yaml.
 encrypted_bundle() {
   mkdir -p "$fx/$(dirname "$1")"
-  cat > "$fx/$1" <<'EOF'
+  cat >"$fx/$1" <<'EOF'
 cluster_age_key: ENC[AES256_GCM,data:Zm9v,iv:YmFy,tag:YmF6,type:str]
 certs:
   os:
@@ -593,7 +595,7 @@ EOF
 # plaintext <path>: write a secret with no sops metadata.
 plaintext() {
   mkdir -p "$fx/$(dirname "$1")"
-  printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: x\nstringData:\n  password: hunter2\n' > "$fx/$1"
+  printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: x\nstringData:\n  password: hunter2\n' >"$fx/$1"
 }
 
 @test "sops-placement fails for an encrypted file under kubernetes/apps/base" {
@@ -655,7 +657,7 @@ plaintext() {
 }
 
 @test "sops-encrypted ignores the .sops.yaml creation rules file" {
-  printf 'creation_rules:\n  - path_regex: talos/.*\n    age: age1example\n' > "$fx/.sops.yaml"
+  printf 'creation_rules:\n  - path_regex: talos/.*\n    age: age1example\n' >"$fx/.sops.yaml"
   run "$repo/scripts/check" --root "$fx" --only sops-encrypted
   [ "$status" -eq 0 ]
 }
@@ -683,7 +685,7 @@ plaintext() {
 
 @test "talos-validate fails with the output of a failing tests/talos/validate.sh" {
   mkdir -p "$fx/tests/talos"
-  printf '#!/usr/bin/env bash\necho "FAIL: talosctl validate ci/ci-cp-1.yaml" >&2\nexit 1\n' > "$fx/tests/talos/validate.sh"
+  printf '#!/usr/bin/env bash\necho "FAIL: talosctl validate ci/ci-cp-1.yaml" >&2\nexit 1\n' >"$fx/tests/talos/validate.sh"
   chmod +x "$fx/tests/talos/validate.sh"
   run "$repo/scripts/check" --root "$fx" --only talos-validate
   [ "$status" -eq 1 ]
@@ -694,19 +696,23 @@ plaintext() {
 # oidc <yaml>: the tree's talos/oidc.yaml.
 oidc() {
   mkdir -p "$fx/talos"
-  printf '%s\n' "$1" > "$fx/talos/oidc.yaml"
+  printf '%s\n' "$1" >"$fx/talos/oidc.yaml"
 }
 
 @test "oidc-schema passes for the file as shipped, and for one with an issuer and a boolean claim" {
   cp -r "$repo/talos" "$fx/"
   run "$repo/scripts/check" --root "$fx" --only oidc-schema
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
   oidc 'issuer_url: https://issuer.example.com
 client_id: clusters
 username_claim: email
 required_claims: { email_verified: true, tid: abc }'
   run "$repo/scripts/check" --root "$fx" --only oidc-schema
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
 }
 
 @test "oidc-schema fails for a misspelled key" {
@@ -744,15 +750,15 @@ client_id: clusters'
 
 @test "kustomize passes for a valid overlay" {
   mkdir -p "$fx/kubernetes/apps/ci"
-  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [cm.yaml]\n' > "$fx/kubernetes/apps/ci/kustomization.yaml"
-  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\ndata:\n  a: "1"\n' > "$fx/kubernetes/apps/ci/cm.yaml"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [cm.yaml]\n' >"$fx/kubernetes/apps/ci/kustomization.yaml"
+  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\ndata:\n  a: "1"\n' >"$fx/kubernetes/apps/ci/cm.yaml"
   run "$repo/scripts/check" --root "$fx" --only kustomize
   [ "$status" -eq 0 ]
 }
 
 @test "kustomize passes for an overlay with nothing in it" {
   mkdir -p "$fx/kubernetes/apps/ci"
-  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: []\n' > "$fx/kubernetes/apps/ci/kustomization.yaml"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: []\n' >"$fx/kubernetes/apps/ci/kustomization.yaml"
   run "$repo/scripts/check" --root "$fx" --only kustomize
   [ "$status" -eq 0 ]
 }
@@ -761,8 +767,8 @@ client_id: clusters'
 # (vendored from upstream, and validated by the API server) are skipped.
 @test "kustomize passes for an overlay holding a CustomResourceDefinition" {
   mkdir -p "$fx/kubernetes/infrastructure/controllers/ci"
-  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [crd.yaml]\n' > "$fx/kubernetes/infrastructure/controllers/ci/kustomization.yaml"
-  cat > "$fx/kubernetes/infrastructure/controllers/ci/crd.yaml" <<'YAML'
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [crd.yaml]\n' >"$fx/kubernetes/infrastructure/controllers/ci/kustomization.yaml"
+  cat >"$fx/kubernetes/infrastructure/controllers/ci/crd.yaml" <<'YAML'
 apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
@@ -785,15 +791,15 @@ YAML
 # allows; Flux decrypts it before applying, so the check validates without it.
 @test "kustomize passes for an overlay holding a SOPS-encrypted Secret" {
   encrypted kubernetes/apps/ci/x/secret.sops.yaml
-  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [x/secret.sops.yaml]\n' > "$fx/kubernetes/apps/ci/kustomization.yaml"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [x/secret.sops.yaml]\n' >"$fx/kubernetes/apps/ci/kustomization.yaml"
   run "$repo/scripts/check" --root "$fx" --only kustomize
   [ "$status" -eq 0 ]
 }
 
 @test "kustomize fails for an overlay with an unknown field" {
   mkdir -p "$fx/kubernetes/apps/ci"
-  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [cm.yaml]\n' > "$fx/kubernetes/apps/ci/kustomization.yaml"
-  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\nspec:\n  a: "1"\n' > "$fx/kubernetes/apps/ci/cm.yaml"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [cm.yaml]\n' >"$fx/kubernetes/apps/ci/kustomization.yaml"
+  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\nspec:\n  a: "1"\n' >"$fx/kubernetes/apps/ci/cm.yaml"
   run "$repo/scripts/check" --root "$fx" --only kustomize
   [ "$status" -eq 1 ]
   [[ "$output" == *"kubernetes/apps/ci"* ]]
@@ -802,7 +808,7 @@ YAML
 
 @test "kustomize fails for an overlay that doesn't build, and names it" {
   mkdir -p "$fx/kubernetes/apps/ci"
-  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [missing.yaml]\n' > "$fx/kubernetes/apps/ci/kustomization.yaml"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [missing.yaml]\n' >"$fx/kubernetes/apps/ci/kustomization.yaml"
   run "$repo/scripts/check" --root "$fx" --only kustomize
   [ "$status" -eq 1 ]
   [[ "$output" == *"kubernetes/apps/ci: kustomize build failed"* ]]
@@ -817,7 +823,7 @@ YAML
 
 @test "kustomize doesn't build a base folder on its own" {
   mkdir -p "$fx/kubernetes/clusters/base"
-  printf 'apiVersion: kustomize.config.k8s.io/v1alpha1\nkind: Component\nresources: [missing.yaml]\n' > "$fx/kubernetes/clusters/base/kustomization.yaml"
+  printf 'apiVersion: kustomize.config.k8s.io/v1alpha1\nkind: Component\nresources: [missing.yaml]\n' >"$fx/kubernetes/clusters/base/kustomization.yaml"
   run "$repo/scripts/check" --root "$fx" --only kustomize
   [ "$status" -eq 0 ]
 }
@@ -831,14 +837,14 @@ cluster_tree() {
   cp -r "$repo/scripts" "$repo/topology" "$fx/"
   cp -r "$repo/kubernetes/clusters/base" "$fx/kubernetes/clusters/"
   if [[ $c != ci ]]; then
-    yq ".name = \"$c\"" "$repo/topology/clusters/ci.yaml" > "$fx/topology/clusters/$c.yaml"
+    yq ".name = \"$c\"" "$repo/topology/clusters/ci.yaml" >"$fx/topology/clusters/$c.yaml"
   fi
   mkdir -p "$fx/kubernetes/clusters/$c"
   cp "$repo/kubernetes/clusters/ci/kustomization.yaml" "$fx/kubernetes/clusters/$c/"
   (cd "$fx" && scripts/render-cluster-vars "$c" >/dev/null)
   for d in infrastructure/controllers infrastructure/configs apps; do
     mkdir -p "$fx/kubernetes/$d/$c"
-    printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: []\n' > "$fx/kubernetes/$d/$c/kustomization.yaml"
+    printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: []\n' >"$fx/kubernetes/$d/$c/kustomization.yaml"
   done
 }
 
@@ -868,8 +874,8 @@ cluster_tree() {
 
 @test "kustomize fails for a custom resource whose kind has no schema" {
   mkdir -p "$fx/kubernetes/apps/ci"
-  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [w.yaml]\n' > "$fx/kubernetes/apps/ci/kustomization.yaml"
-  printf 'apiVersion: widgets.example.com/v1\nkind: Widget\nmetadata:\n  name: x\n' > "$fx/kubernetes/apps/ci/w.yaml"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [w.yaml]\n' >"$fx/kubernetes/apps/ci/kustomization.yaml"
+  printf 'apiVersion: widgets.example.com/v1\nkind: Widget\nmetadata:\n  name: x\n' >"$fx/kubernetes/apps/ci/w.yaml"
   run "$repo/scripts/check" --root "$fx" --only kustomize
   [ "$status" -eq 1 ]
   [[ "$output" == *"kubernetes/apps/ci: kubeconform failed"* ]]
@@ -879,8 +885,8 @@ cluster_tree() {
 # data key `a` holds <data>, and <extra> metadata lines after the name.
 overlay_cm() {
   mkdir -p "$fx/kubernetes/apps/ci"
-  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [cm.yaml]\n' > "$fx/kubernetes/apps/ci/kustomization.yaml"
-  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\n  namespace: n\n%s\ndata:\n  a: %s\n' "${2:-}" "$1" > "$fx/kubernetes/apps/ci/cm.yaml"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [cm.yaml]\n' >"$fx/kubernetes/apps/ci/kustomization.yaml"
+  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\n  namespace: n\n%s\ndata:\n  a: %s\n' "${2:-}" "$1" >"$fx/kubernetes/apps/ci/cm.yaml"
 }
 
 @test "substitution fails on a variable cluster-vars doesn't have" {
@@ -919,8 +925,8 @@ overlay_cm() {
 @test "kustomize validates an overlay after Flux's substitution from cluster-vars and dns-vars" {
   cluster_tree
   cp "$repo/kubernetes/clusters/base/dns-vars.yaml" "$fx/kubernetes/clusters/base/"
-  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [gw.yaml]\n' > "$fx/kubernetes/infrastructure/configs/ci/kustomization.yaml"
-  cat > "$fx/kubernetes/infrastructure/configs/ci/gw.yaml" <<'YAML'
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [gw.yaml]\n' >"$fx/kubernetes/infrastructure/configs/ci/kustomization.yaml"
+  cat >"$fx/kubernetes/infrastructure/configs/ci/gw.yaml" <<'YAML'
 apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway
 metadata:
@@ -935,7 +941,9 @@ spec:
       hostname: "*.${CLUSTER_NAME}.${DNS_DOMAIN}"
 YAML
   run "$repo/scripts/check" --root "$fx" --only kustomize
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
   sed_file 's/DNS_DOMAIN}"/DNS_DOMAIN}.UP"/' "$fx/kubernetes/infrastructure/configs/ci/gw.yaml"
   run "$repo/scripts/check" --root "$fx" --only kustomize
   [ "$status" -eq 1 ]
@@ -1007,7 +1015,7 @@ YAML
 
 @test "cluster-vars skips a cluster that has no folder under kubernetes/clusters" {
   cluster_tree
-  yq '.name = "off"' "$repo/topology/clusters/ci.yaml" > "$fx/topology/clusters/off.yaml"
+  yq '.name = "off"' "$repo/topology/clusters/ci.yaml" >"$fx/topology/clusters/off.yaml"
   run "$repo/scripts/check" --root "$fx" --only cluster-vars
   [ "$status" -eq 0 ]
 }
@@ -1015,10 +1023,10 @@ YAML
 # lb_pools_tree: a cluster x with two address blocks on a vSwitch, and y with none.
 lb_pools_tree() {
   cluster_tree x
-  yq '.name = "y"' "$repo/topology/clusters/ci.yaml" > "$fx/topology/clusters/y.yaml"
+  yq '.name = "y"' "$repo/topology/clusters/ci.yaml" >"$fx/topology/clusters/y.yaml"
   mkdir -p "$fx/kubernetes/clusters/y"
   cp "$repo/kubernetes/clusters/ci/kustomization.yaml" "$fx/kubernetes/clusters/y/"
-  cat > "$fx/topology/vswitches/sw.yaml" <<'YAML'
+  cat >"$fx/topology/vswitches/sw.yaml" <<'YAML'
 name: sw
 vlan: 4005
 subnets:
@@ -1078,7 +1086,7 @@ YAML
 
 @test "lb-pools skips a topology cluster that has no folder under kubernetes/clusters" {
   cluster_tree
-  yq '.name = "off"' "$repo/topology/clusters/ci.yaml" > "$fx/topology/clusters/off.yaml"
+  yq '.name = "off"' "$repo/topology/clusters/ci.yaml" >"$fx/topology/clusters/off.yaml"
   run "$repo/scripts/check" --root "$fx" --only lb-pools
   [ "$status" -eq 0 ]
 }
@@ -1091,16 +1099,18 @@ lb_pools_overlay_tree() {
   mkdir -p "$fx/$i/configs/base/gateway" "$fx/$i/controllers/base/cilium" "$fx/$i/controllers/x/cilium"
   cp -r "$repo/$i/configs/base/lb-ipam" "$fx/$i/configs/base/"
   cp "$repo/$i/configs/base/gateway/envoyproxy.yaml" "$fx/$i/configs/base/gateway/"
-  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [envoyproxy.yaml]\n' > "$fx/$i/configs/base/gateway/kustomization.yaml"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [envoyproxy.yaml]\n' >"$fx/$i/configs/base/gateway/kustomization.yaml"
   cp "$repo/$i/controllers/base/cilium/values.yaml" "$fx/$i/controllers/base/cilium/"
-  printf 'l2announcements:\n  enabled: true\n' > "$fx/$i/controllers/x/cilium/values.yaml"
-  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - ../base/lb-ipam\n  - ../base/gateway\n' > "$fx/$i/configs/x/kustomization.yaml"
+  printf 'l2announcements:\n  enabled: true\n' >"$fx/$i/controllers/x/cilium/values.yaml"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - ../base/lb-ipam\n  - ../base/gateway\n' >"$fx/$i/configs/x/kustomization.yaml"
 }
 
 @test "lb-pools passes for a cluster whose overlay builds the ResourceSet and the EnvoyProxy" {
   lb_pools_overlay_tree
   run "$repo/scripts/check" --root "$fx" --only lb-pools
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
 }
 
 @test "lb-pools fails for a template typo, naming the missing key" {
@@ -1147,7 +1157,7 @@ lb_pools_overlay_tree() {
 
 @test "lb-pools fails when the overlay builds no L2 announcement policy" {
   lb_pools_overlay_tree
-  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [pools.yaml]\n' > "$fx/kubernetes/infrastructure/configs/base/lb-ipam/kustomization.yaml"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [pools.yaml]\n' >"$fx/kubernetes/infrastructure/configs/base/lb-ipam/kustomization.yaml"
   run "$repo/scripts/check" --root "$fx" --only lb-pools
   [ "$status" -eq 1 ]
   [[ "$output" == *"x: kubernetes/infrastructure/configs/x builds no CiliumL2AnnouncementPolicy"* ]]
@@ -1172,7 +1182,7 @@ lb_pools_overlay_tree() {
 # cilium_values <cluster> <name> <id>: the cluster's own Cilium values.
 cilium_values() {
   mkdir -p "$fx/kubernetes/infrastructure/controllers/$1/cilium"
-  printf 'cluster:\n  name: %s\n  id: %s\n' "$2" "$3" > "$fx/kubernetes/infrastructure/controllers/$1/cilium/values.yaml"
+  printf 'cluster:\n  name: %s\n  id: %s\n' "$2" "$3" >"$fx/kubernetes/infrastructure/controllers/$1/cilium/values.yaml"
 }
 
 @test "cilium-cluster passes when a cluster's Cilium name and id match its topology" {
@@ -1211,7 +1221,7 @@ storage_fixture() {
   mkdir -p "$d"
   cp -r "$repo/scripts" "$repo/topology" "$fx/"
   (cd "$fx" && scripts/render-storage observability >/dev/null)
-  cat > "$d/kustomization.yaml" <<'YAML'
+  cat >"$d/kustomization.yaml" <<'YAML'
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
@@ -1230,7 +1240,7 @@ YAML
 
 @test "storage-classes fails on an edited file, naming it" {
   storage_fixture
-  echo '# edited' >> "$d/storage-classes.yaml"
+  echo '# edited' >>"$d/storage-classes.yaml"
   run "$repo/scripts/check" --root "$fx" --only storage-classes
   [ "$status" -eq 1 ]
   [[ "$output" == *"storage-classes.yaml is out of date"* ]]
@@ -1286,8 +1296,8 @@ YAML
 alloy_overlay() {
   local d=$fx/kubernetes/infrastructure/controllers/ci
   mkdir -p "$d"
-  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [cm.yaml]\n' > "$d/kustomization.yaml"
-  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: alloy\n  namespace: alloy\n  labels:\n    autark8s.org/alloy-config: "true"\ndata:\n  a.alloy: |\n    %s\n' "$1" > "$d/cm.yaml"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [cm.yaml]\n' >"$d/kustomization.yaml"
+  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: alloy\n  namespace: alloy\n  labels:\n    autark8s.org/alloy-config: "true"\ndata:\n  a.alloy: |\n    %s\n' "$1" >"$d/cm.yaml"
 }
 
 @test "alloy-syntax passes on a valid Alloy config" {
@@ -1317,17 +1327,19 @@ alloy_overlay() {
 alert_overlay() {
   local d=$fx/kubernetes/infrastructure/configs/ci
   mkdir -p "$d" "$fx/kubernetes/clusters/base/flux-system"
-  printf 'kind: FluxInstance\nspec:\n  sync:\n    url: ssh://git@github.com/example/autark8s\n    ref: refs/heads/main\n' > "$fx/kubernetes/clusters/base/flux-system/flux-instance.yaml"
-  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [rule.yaml]\n' > "$d/kustomization.yaml"
-  printf 'apiVersion: monitoring.coreos.com/v1\nkind: PrometheusRule\nmetadata:\n  name: r\n  namespace: monitoring\nspec:\n  groups:\n    - name: g\n      rules:\n        - alert: A\n          expr: %s\n          labels:\n            team: x\n%b          annotations:\n            note: x\n%b' "${3:-vector(1)}" "$1" "$2" > "$d/rule.yaml"
+  printf 'kind: FluxInstance\nspec:\n  sync:\n    url: ssh://git@github.com/example/autark8s\n    ref: refs/heads/main\n' >"$fx/kubernetes/clusters/base/flux-system/flux-instance.yaml"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [rule.yaml]\n' >"$d/kustomization.yaml"
+  printf 'apiVersion: monitoring.coreos.com/v1\nkind: PrometheusRule\nmetadata:\n  name: r\n  namespace: monitoring\nspec:\n  groups:\n    - name: g\n      rules:\n        - alert: A\n          expr: %s\n          labels:\n            team: x\n%b          annotations:\n            note: x\n%b' "${3:-vector(1)}" "$1" "$2" >"$d/rule.yaml"
 }
 
 @test "alert-rules passes on an alert with a severity, a summary, a description and a runbook in the repo" {
   mkdir -p "$fx/docs/troubleshooting"
-  : > "$fx/docs/troubleshooting/page.md"
+  : >"$fx/docs/troubleshooting/page.md"
   alert_overlay '            severity: warning\n' '            summary: s\n            description: d\n            runbook_url: https://github.com/example/autark8s/blob/main/docs/troubleshooting/page.md#causes\n'
   run "$repo/scripts/check" --root "$fx" --only alert-rules
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
 }
 
 @test "alert-rules fails on an alert without a severity" {
@@ -1377,7 +1389,9 @@ alert_overlay() {
   alert_overlay '            severity: critical\n' '            summary: s\n            description: d\n'
   yq -i '.metadata.labels."autark8s.org/ruler" = "loki" | .spec.groups[0].rules[0].expr = "count_over_time({job=\"x\"} |= `y` [5m])"' "$fx/kubernetes/infrastructure/configs/ci/rule.yaml"
   run "$repo/scripts/check" --root "$fx" --only alert-rules
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
 }
 
 @test "alert-rules fails on a LogQL expression lokitool can't parse, in a rule labelled for Loki's ruler" {
@@ -1394,8 +1408,8 @@ alert_overlay() {
 alertmanager_overlay() {
   local d=$fx/kubernetes/apps/ci
   mkdir -p "$d"
-  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [cm.yaml]\n' > "$d/kustomization.yaml"
-  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: alertmanager-configs\n  namespace: lgtm\n  labels:\n    autark8s.org/alertmanager-config: "true"\ndata:\n  ci.yaml: |\n    route:\n      receiver: %s\n    receivers:\n      - name: slack\n' "$1" > "$d/cm.yaml"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [cm.yaml]\n' >"$d/kustomization.yaml"
+  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: alertmanager-configs\n  namespace: lgtm\n  labels:\n    autark8s.org/alertmanager-config: "true"\ndata:\n  ci.yaml: |\n    route:\n      receiver: %s\n    receivers:\n      - name: slack\n' "$1" >"$d/cm.yaml"
 }
 
 @test "alertmanager-config passes on a valid tenant config" {
@@ -1414,9 +1428,9 @@ alertmanager_overlay() {
 
 @test "dashboards passes a classic dashboard and a dashboard resource, each with a uid and a title" {
   mkdir -p "$fx/dashboards/hosts"
-  printf '{"uid": "a", "title": "A"}\n' > "$fx/dashboards/hosts/a.json"
+  printf '{"uid": "a", "title": "A"}\n' >"$fx/dashboards/hosts/a.json"
   printf '{"apiVersion": "dashboard.grafana.app/v1", "kind": "Dashboard", "metadata": {"name": "b"}, "spec": {"title": "B"}}\n' \
-    > "$fx/dashboards/b.json"
+    >"$fx/dashboards/b.json"
   run "$repo/scripts/check" --root "$fx" --only dashboards
   [ "$status" -eq 0 ]
   [[ "$output" == *"PASS dashboards"* ]]
@@ -1424,12 +1438,12 @@ alertmanager_overlay() {
 
 @test "dashboards fails on a file that isn't JSON, a dashboard without a uid or title, and a uid used twice" {
   mkdir -p "$fx/dashboards/hosts"
-  printf '{"uid": "a", "title": "A"}\n' > "$fx/dashboards/hosts/a.json"
-  printf '{"uid": "a", "title": "Again"}\n' > "$fx/dashboards/again.json"
-  printf '{"title": "No uid"}\n' > "$fx/dashboards/no-uid.json"
-  printf '{"uid": 7, "title": "Number"}\n' > "$fx/dashboards/number.json"
-  printf '{"uid": \n' > "$fx/dashboards/broken.json"
-  printf 'title: yaml\n' > "$fx/dashboards/notes.yaml"
+  printf '{"uid": "a", "title": "A"}\n' >"$fx/dashboards/hosts/a.json"
+  printf '{"uid": "a", "title": "Again"}\n' >"$fx/dashboards/again.json"
+  printf '{"title": "No uid"}\n' >"$fx/dashboards/no-uid.json"
+  printf '{"uid": 7, "title": "Number"}\n' >"$fx/dashboards/number.json"
+  printf '{"uid": \n' >"$fx/dashboards/broken.json"
+  printf 'title: yaml\n' >"$fx/dashboards/notes.yaml"
   run "$repo/scripts/check" --root "$fx" --only dashboards
   [ "$status" -eq 1 ]
   [[ "$output" == *"dashboards/hosts/a.json: uid a is also the uid of dashboards/again.json"* ]]
@@ -1449,10 +1463,14 @@ oidc_vars_tree() {
 @test "operator-oidc-vars passes for the files as shipped, and when talos names the same issuer" {
   oidc_vars_tree
   run "$repo/scripts/check" --root "$fx" --only operator-oidc-vars
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
   yq -i '.issuer_url = "https://idp.example.com"' "$fx/talos/oidc.yaml"
   run "$repo/scripts/check" --root "$fx" --only operator-oidc-vars
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
 }
 
 @test "operator-oidc-vars fails when a claim or the prefix differs from talos/oidc.yaml" {

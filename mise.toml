@@ -49,6 +49,10 @@ flux-operator = "0.64.0"
 "aqua:prometheus/prometheus" = "3.16.0"
 # amtool checks the Alertmanager configs (scripts/check.d/alertmanager-config.sh).
 "aqua:prometheus/alertmanager" = "0.35.1"
+prettier = "3.10.2"
+shfmt = "3.15.0"
+shellcheck = "0.12.0"
+ruff = "0.17.6"
 
 # `mise run check`: the static checks.
 # lokitool checks the rules Loki's ruler runs (scripts/check.d/alert-rules.sh). It has the version of the Loki chart's app.
@@ -72,6 +76,49 @@ run = "scripts/check"
 [tasks.test]
 description = "Run the script tests in parallel (bats tests/scripts)"
 run = 'bats --jobs "$(getconf _NPROCESSORS_ONLN)" --parallel-binary-name rush tests/scripts'
+
+# `mise run format`: every formatter below, each on its `sources`.
+# `mise run --affected --affected-uncommitted --affected-untracked 'format-*'`: only the kinds with an uncommitted change.
+[tasks.format]
+description = "Format YAML, JSON, Markdown, shell, Python and the Ansible YAML in place"
+depends = ["format-yaml", "format-json", "format-markdown", "format-shell", "format-python", "format-ansible"]
+
+# yq first: Prettier alone breaks a block text with an explicit indent when it moves the key.
+[tasks.format-yaml]
+description = "Format YAML: yq, then Prettier"
+sources = ["**/*.yaml", "**/*.yml", "!@gitignore", "!ansible/**", "!**/*.sops.*", "!.mise/locks/**"]
+run = [
+  "echo {{ task_source_files() | join(sep=' ') }} | xargs -n 1 -P 8 yq -i .",
+  "prettier --write --log-level warn {{ task_source_files() | join(sep=' ') }}",
+]
+
+[tasks.format-json]
+description = "Format JSON with Prettier"
+sources = ["**/*.json", "!@gitignore", "!ansible/**", "!**/*.sops.*", "!.mise/locks/**", "!dashboards/**"]
+run = "prettier --write --log-level warn {{ task_source_files() | join(sep=' ') }}"
+
+[tasks.format-markdown]
+description = "Format Markdown with Prettier"
+sources = ["**/*.md", "!@gitignore", "!ansible/**"]
+run = "prettier --write --log-level warn {{ task_source_files() | join(sep=' ') }}"
+
+# shfmt -f keeps the shell files of the list: by extension, or by shebang for a script with none.
+[tasks.format-shell]
+description = "Format shell scripts and Bats tests with shfmt"
+sources = ["**/*.sh", "**/*.bash", "**/*.bats", "scripts/*", "tests/host-vm/*", "images/bsd-userland/*", "!@gitignore"]
+run = "shfmt -f {{ task_source_files() | join(sep=' ') }} | xargs shfmt -w"
+
+[tasks.format-python]
+description = "Format Python with ruff"
+sources = ["**/*.py", "!@gitignore"]
+run = "ruff format --quiet {{ task_source_files() | join(sep=' ') }}"
+
+# ansible-lint formats what it lints, and applies its rules' own fixes. It exits 8 when it fixed something.
+[tasks.format-ansible]
+description = "Format the Ansible YAML with ansible-lint"
+sources = ["ansible/**/*.yml", "ansible/**/*.yaml", "!@gitignore"]
+dir = "{{ config_root }}/ansible"
+run = "ansible-lint --offline --nocolor -q --fix . || [ $? -eq 8 ]"
 
 # `mise run ansible-deps`: the Ansible collections pinned in ansible/requirements.yml.
 [tasks.ansible-deps]

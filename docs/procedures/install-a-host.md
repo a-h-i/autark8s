@@ -22,6 +22,7 @@ The install starts from a Linux that runs wholly from memory, as a provider's re
   ```
 
   It boots the rescue system with the admins' keys. `--confirm` is needed because the host has a host file: the reset stops whatever runs on it.
+
 - **Anywhere else:** boot the provider's rescue system, or a Linux from the network, with your SSH key for root.
 
 ## 2. The install
@@ -35,6 +36,7 @@ The install starts from a Linux that runs wholly from memory, as a provider's re
    ```
 
    "Show the plan" prints the `targets` (every system drive: one, or each drive of the system array, in the order of the host file), everything `destroyed` on them, the other drives it erases under `information`, the `installer` it would download, and the `kickstart`, with the passphrase left out. `refusals` must be empty.
+
 2. The install:
 
    ```
@@ -76,6 +78,7 @@ It prints `<host>: the hardware block matches the server.`
    ```
 
    Read `actions`: it lists what is erased, resized and created so the host matches the host file's `storage` block. `refusals` must be empty.
+
 2. The setup:
 
    ```

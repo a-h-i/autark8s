@@ -26,14 +26,14 @@ size=${1:-64}
 name=autark8s-runtime
 mnt=${RAMDISK_VOLUMES:-/Volumes}/$name
 
-[[ $(uname -s 2>/dev/null) == Darwin ]] ||
-  die "scripts/ramdisk is for macOS only: on Linux, XDG_RUNTIME_DIR (/run/user/<uid>) is tmpfs already"
-[[ ! -e $mnt ]] ||
-  die "$mnt already exists: a RAM disk is mounted there. Use it, or remove it with: diskutil eject $mnt"
+[[ $(uname -s 2>/dev/null) == Darwin ]] \
+  || die "scripts/ramdisk is for macOS only: on Linux, XDG_RUNTIME_DIR (/run/user/<uid>) is tmpfs already"
+[[ ! -e $mnt ]] \
+  || die "$mnt already exists: a RAM disk is mounted there. Use it, or remove it with: diskutil eject $mnt"
 
 # 512-byte sectors. The attached disk is the first /dev/diskN it prints.
-out=$(diskutil image attach --noMount "ram://$((size * 2048))") ||
-  die "diskutil could not make a ${size} MiB RAM disk"
+out=$(diskutil image attach --noMount "ram://$((size * 2048))") \
+  || die "diskutil could not make a ${size} MiB RAM disk"
 dev=$(printf '%s\n' "$out" | awk 'match($0, /\/dev\/disk[0-9]+/) {print substr($0, RSTART, RLENGTH); exit}')
 [[ $dev == /dev/disk* ]] || die "diskutil image attach printed no device: $out"
 

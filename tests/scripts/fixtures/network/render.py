@@ -29,10 +29,16 @@ def render(sc, conn_dir):
 
     links, blocks, physical = [], [], []
     for d in sc["devices"]:
-        link = {"ifindex": len(links) + 1, "ifname": d["name"], "mtu": d.get("mtu", 1500),
-                "address": d.get("mac", "00:00:00:00:00:00"),
-                "addr_info": [{"family": "inet", "local": a.split("/")[0], "prefixlen": int(a.split("/")[1])}
-                              for a in d.get("inet", [])]}
+        link = {
+            "ifindex": len(links) + 1,
+            "ifname": d["name"],
+            "mtu": d.get("mtu", 1500),
+            "address": d.get("mac", "00:00:00:00:00:00"),
+            "addr_info": [
+                {"family": "inet", "local": a.split("/")[0], "prefixlen": int(a.split("/")[1])}
+                for a in d.get("inet", [])
+            ],
+        }
         if d.get("perm_mac"):
             link["permaddr"] = d["perm_mac"]
         if d.get("master"):
@@ -48,22 +54,28 @@ def render(sc, conn_dir):
             link["linkinfo"] = {"info_kind": d["kind"], "info_data": data}
         links.append(link)
         nm_type = d.get("nm_type") or KIND_TYPE.get(d.get("kind"), d.get("kind"))
-        blocks.append("GENERAL.DEVICE:%s\nGENERAL.TYPE:%s\nGENERAL.CON-UUID:%s\n"
-                      % (d["name"], nm_type, uuid(d.get("profile"))))
+        blocks.append(
+            f"GENERAL.DEVICE:{d['name']}\nGENERAL.TYPE:{nm_type}\nGENERAL.CON-UUID:{uuid(d.get('profile'))}\n"
+        )
         if d.get("physical"):
-            physical.append("/sys/class/net/%s" % d["name"])
+            physical.append(f"/sys/class/net/{d['name']}")
     active = {d["profile"]: d["name"] for d in sc["devices"] if d.get("profile")}
     # A profile may name a device the links don't list, as when the two tools disagree.
     active.update({p["name"]: p["device"] for p in sc.get("profiles", []) if p.get("device")})
-    connections = ["%s:%s:%s:%s:%s" % (escape(p["name"]), p["uuid"], p.get("type", ""), escape(active.get(p["name"], "")),
-                                        escape(path(p))) for p in sc.get("profiles", [])]
+    connections = [
+        f"{escape(p['name'])}:{p['uuid']}:{p.get('type', '')}:{escape(active.get(p['name'], ''))}:{escape(path(p))}"
+        for p in sc.get("profiles", [])
+    ]
     checkpoints = sc.get("checkpoints", [])
-    routes = [{"dst": "default", "gateway": "203.0.113.1", "dev": sc["default_dev"], "flags": ["onlink"]}] \
-        if sc.get("default_dev") else []
+    routes = (
+        [{"dst": "default", "gateway": "203.0.113.1", "dev": sc["default_dev"], "flags": ["onlink"]}]
+        if sc.get("default_dev")
+        else []
+    )
     return {
         "devices": "\n".join(blocks),
         "connections": "\n".join(connections),
-        "checkpoints": "ao %d%s" % (len(checkpoints), "".join(' "%s"' % c for c in checkpoints)),
+        "checkpoints": f"ao {len(checkpoints)}{''.join(f' "{c}"' for c in checkpoints)}",
         "links": json.dumps(links),
         "routes": json.dumps(routes),
         "physical": "\n".join(physical),

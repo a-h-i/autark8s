@@ -31,8 +31,8 @@ trap 'rm -rf -- "$work"' EXIT
 
 ssh-keygen -q -t ed25519 -N '' -C "flux-$cluster" -f "$work/key"
 # sops set reads a JSON value; encode the key as a JSON string.
-KEY="$work/key" yq -n -o json 'load_str(strenv(KEY))' > "$work/key.json"
-KEY="$work/key.pub" yq -n -o json 'load_str(strenv(KEY)) | sub("\n$"; "")' > "$work/pub.json"
+KEY="$work/key" yq -n -o json 'load_str(strenv(KEY))' >"$work/key.json"
+KEY="$work/key.pub" yq -n -o json 'load_str(strenv(KEY)) | sub("\n$"; "")' >"$work/pub.json"
 (cd "$root" && sops --config "$root/.sops.yaml" set --value-file "$rel" '["flux_deploy_key"]' "$work/key.json")
 # The file's unencrypted_suffix leaves this one plain; the MAC still covers it.
 (cd "$root" && sops --config "$root/.sops.yaml" set --value-file "$rel" '["flux_deploy_key_pub_unencrypted"]' "$work/pub.json")

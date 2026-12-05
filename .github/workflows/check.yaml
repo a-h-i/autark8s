@@ -1,15 +1,12 @@
 name: check
-
 # Once per change: on its pull request, and on main after the merge. Other
 # branches' pushes are checked by the pre-push hook.
 on:
   push:
     branches: [main]
   pull_request:
-
 permissions:
   contents: read
-
 jobs:
   check:
     runs-on: ubuntu-latest

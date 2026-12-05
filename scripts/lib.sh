@@ -33,11 +33,11 @@ runtime_dir() {
   local cluster=${1:?runtime_dir: cluster name required}
   [[ -n ${XDG_RUNTIME_DIR:-} ]] || die "XDG_RUNTIME_DIR is not set"
   if [[ $(uname -s 2>/dev/null) == Darwin ]]; then
-    on_ram_disk "$XDG_RUNTIME_DIR" ||
-      die "XDG_RUNTIME_DIR ($XDG_RUNTIME_DIR) is not on a RAM disk: make one with scripts/ramdisk, and set XDG_RUNTIME_DIR to the folder it prints (design/secrets.md)"
+    on_ram_disk "$XDG_RUNTIME_DIR" \
+      || die "XDG_RUNTIME_DIR ($XDG_RUNTIME_DIR) is not on a RAM disk: make one with scripts/ramdisk, and set XDG_RUNTIME_DIR to the folder it prints (design/secrets.md)"
   else
-    command -v findmnt >/dev/null 2>&1 ||
-      die "cannot tell whether XDG_RUNTIME_DIR ($XDG_RUNTIME_DIR) is on tmpfs: no findmnt (util-linux). Decrypted credentials live only in memory (design/secrets.md)"
+    command -v findmnt >/dev/null 2>&1 \
+      || die "cannot tell whether XDG_RUNTIME_DIR ($XDG_RUNTIME_DIR) is on tmpfs: no findmnt (util-linux). Decrypted credentials live only in memory (design/secrets.md)"
     local fstype
     fstype=$(findmnt -no FSTYPE --target "$XDG_RUNTIME_DIR" 2>/dev/null) || true
     [[ $fstype == tmpfs ]] || die "XDG_RUNTIME_DIR ($XDG_RUNTIME_DIR) is not on tmpfs"
@@ -94,8 +94,8 @@ node_cidr() {
 # node_ip <cluster> <node>: the node's address, 10.32.<id>.<ip_last_octet>.
 node_ip() {
   local cluster=${1:?node_ip: cluster name required} node=${2:?node_ip: node name required} octet
-  octet=$(N=$node topo "$cluster" '[.node_pools[].nodes | to_entries[] | select(.key == strenv(N)) | .value.ip_last_octet] | .[0]' 2>/dev/null) ||
-    die "no node $node in cluster $cluster"
+  octet=$(N=$node topo "$cluster" '[.node_pools[].nodes | to_entries[] | select(.key == strenv(N)) | .value.ip_last_octet] | .[0]' 2>/dev/null) \
+    || die "no node $node in cluster $cluster"
   echo "$(topo "$cluster" '"10.32.\(.id)"').$octet"
 }
 

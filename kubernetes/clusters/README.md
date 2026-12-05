@@ -21,12 +21,12 @@ base/                  what every cluster shares, as a Kustomize component
 
 The base names no cluster: its paths end in `CLUSTER`, such as `./kubernetes/apps/CLUSTER`. `base/kustomization.yaml` has one `replacements` block that copies `data.CLUSTER_NAME` of the cluster's `cluster-vars` ConfigMap into four fields:
 
-| Object | Field | Result |
-|---|---|---|
-| Kustomization `infra-controllers` | `spec.path` | `./kubernetes/infrastructure/controllers/<cluster>` |
-| Kustomization `infra-configs` | `spec.path` | `./kubernetes/infrastructure/configs/<cluster>` |
-| Kustomization `apps` | `spec.path` | `./kubernetes/apps/<cluster>` |
-| FluxInstance | `spec.sync.path` | `kubernetes/clusters/<cluster>` |
+| Object                            | Field            | Result                                              |
+| --------------------------------- | ---------------- | --------------------------------------------------- |
+| Kustomization `infra-controllers` | `spec.path`      | `./kubernetes/infrastructure/controllers/<cluster>` |
+| Kustomization `infra-configs`     | `spec.path`      | `./kubernetes/infrastructure/configs/<cluster>`     |
+| Kustomization `apps`              | `spec.path`      | `./kubernetes/apps/<cluster>`                       |
+| FluxInstance                      | `spec.sync.path` | `kubernetes/clusters/<cluster>`                     |
 
 Each replacement splits the path at `/` and replaces one segment. The infrastructure paths and the apps path have the cluster at different positions, so each has its own entry. The `kustomize` check fails if a build still holds `CLUSTER`.
 
@@ -51,7 +51,7 @@ Add a patch to that cluster's `kustomization.yaml`. For example, to give the `ap
 
 ```yaml
 patches:
-  - target: {kind: Kustomization, name: apps}
+  - target: { kind: Kustomization, name: apps }
     patch: |
       - {op: replace, path: /spec/timeout, value: 90m}
 ```

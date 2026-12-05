@@ -8,17 +8,17 @@ A suggested shape for running GitHub Actions jobs on your own hardware, with the
 - **Fast is the second goal.** Local NVMe, a warm BuildKit and a local image cache save most of what a job spends on pulling and building.
 - **A limit, stated plainly.** A cluster on one host is down when its host is down. The caches live on local volumes ([topolvm.md](storage/topolvm.md)), so a rebuilt cluster starts with empty ones and refills them over the next runs. The example accepts this; a second host with a second runner node narrows it.
 
-| Rule | Enforced by |
-|---|---|
-| Every pod is in default deny, so each flow below needs its own allow | Cilium ([network-policies.md](networking/network-policies.md#1-the-rules)) |
-| Runner pods reach the internet on 80 and 443, and in the cluster BuildKit on 1234 and Zot on 5000 | `kubernetes/apps/ci/arc-runners/arc-runners-egress.yaml` |
-| Only runner pods reach BuildKit | `kubernetes/apps/ci/buildkit/networkpolicy.yaml` |
-| Only runner pods and BuildKit reach Zot | `kubernetes/apps/ci/zot/networkpolicy.yaml` |
-| Zot takes pushes only under `ci/` | Zot's access control: read-only for every path in `kubernetes/apps/base/zot/helmrelease.yaml`, writable for `ci/**` in `kubernetes/apps/ci/zot/push-patch.yaml` |
-| The controller and the listeners reach the internet only at GitHub, by name on 443 | `kubernetes/infrastructure/controllers/base/actions-runner-controller/arc-egress-to-github.yaml` |
-| Runner pods can't reach the API server | The `arc-runners` namespace lacks `autark8s.org/api-server-access` ([network-policies.md](networking/network-policies.md#1-the-rules)) |
-| Nothing from outside the cluster reaches a runner, BuildKit or Zot | `deny-world-ingress`: none of them carries `autark8s.org/world-ingress` ([network-policies.md](networking/network-policies.md#1-the-rules)) |
-| A scale set's patch fails the build when the base's first volume stops being the runner's data volume | The `test` operations in `kubernetes/apps/ci/arc-runners/lite/kustomization.yaml` and `heavy/kustomization.yaml`, run by the `kustomize` check |
+| Rule                                                                                                  | Enforced by                                                                                                                                                     |
+| ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Every pod is in default deny, so each flow below needs its own allow                                  | Cilium ([network-policies.md](networking/network-policies.md#1-the-rules))                                                                                      |
+| Runner pods reach the internet on 80 and 443, and in the cluster BuildKit on 1234 and Zot on 5000     | `kubernetes/apps/ci/arc-runners/arc-runners-egress.yaml`                                                                                                        |
+| Only runner pods reach BuildKit                                                                       | `kubernetes/apps/ci/buildkit/networkpolicy.yaml`                                                                                                                |
+| Only runner pods and BuildKit reach Zot                                                               | `kubernetes/apps/ci/zot/networkpolicy.yaml`                                                                                                                     |
+| Zot takes pushes only under `ci/`                                                                     | Zot's access control: read-only for every path in `kubernetes/apps/base/zot/helmrelease.yaml`, writable for `ci/**` in `kubernetes/apps/ci/zot/push-patch.yaml` |
+| The controller and the listeners reach the internet only at GitHub, by name on 443                    | `kubernetes/infrastructure/controllers/base/actions-runner-controller/arc-egress-to-github.yaml`                                                                |
+| Runner pods can't reach the API server                                                                | The `arc-runners` namespace lacks `autark8s.org/api-server-access` ([network-policies.md](networking/network-policies.md#1-the-rules))                          |
+| Nothing from outside the cluster reaches a runner, BuildKit or Zot                                    | `deny-world-ingress`: none of them carries `autark8s.org/world-ingress` ([network-policies.md](networking/network-policies.md#1-the-rules))                     |
+| A scale set's patch fails the build when the base's first volume stops being the runner's data volume | The `test` operations in `kubernetes/apps/ci/arc-runners/lite/kustomization.yaml` and `heavy/kustomization.yaml`, run by the `kustomize` check                  |
 
 ## 2. The cluster
 
@@ -44,6 +44,7 @@ A suggested shape for running GitHub Actions jobs on your own hardware, with the
   - `autark8s-ci-heavy`, for test suites and anything that runs many containers: 10 GiB and 3.5 CPUs requested, a 13 GiB volume.
 
   Both are in `kubernetes/apps/ci/arc-runners/` (`lite/`, `heavy/`).
+
 - **Authenticate ARC with a GitHub App,** through a key of its own, so it can be revoked without touching other runners. The example reads it from `arc-github-app.sops.yaml` and points the scale sets at an organisation in `scale-set-patch.yaml`.
 - **Take ARC's CRDs from the chart** (`crds: CreateReplace` in the controller's HelmRelease), so they stay in step with its version. When a chart version changes them, follow ARC's upgrade procedure, which the HelmRelease's header links.
 
@@ -127,11 +128,11 @@ The example copies the chart's Docker-in-Docker pod into its own `template`, wit
 
 ## 8. How jobs use it
 
-| What | Value in the example |
-|---|---|
-| `runs-on` | `autark8s-ci-lite` or `autark8s-ci-heavy` |
-| BuildKit | `tcp://buildkitd.buildkit.svc.cluster.local:1234`, with no client certificate |
-| Zot | `zot.zot.svc.cluster.local:5000`, with no login; pushes only under `ci/` |
+| What      | Value in the example                                                          |
+| --------- | ----------------------------------------------------------------------------- |
+| `runs-on` | `autark8s-ci-lite` or `autark8s-ci-heavy`                                     |
+| BuildKit  | `tcp://buildkitd.buildkit.svc.cluster.local:1234`, with no client certificate |
+| Zot       | `zot.zot.svc.cluster.local:5000`, with no login; pushes only under `ci/`      |
 
 - **Cap a test runner's parallelism** to what a heavy pod's memory holds. A tool that sizes its workers from the node's CPU count sees all of the node's vCPUs, not the pod's share.
 - **Cancel a superseded run and filter by path.** A new push cancels the PR's previous run, and a check runs only when the files it builds from change. Both leave runners free for the jobs that matter.

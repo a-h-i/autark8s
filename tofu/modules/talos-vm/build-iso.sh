@@ -14,8 +14,12 @@ if [ "${BASH_VERSINFO[0]}" -lt 5 ]; then
 fi
 set -euo pipefail
 
-[[ $# -eq 1 ]] || { echo "usage: build-iso.sh <dir>" >&2; exit 1; }
-[[ -n ${TALOS_CONFIG:-} ]] || { echo "build-iso.sh: TALOS_CONFIG is empty" >&2; exit 1; }
+[[ $# -eq 1 ]] || {
+  echo "usage: build-iso.sh <dir>" >&2; exit 1
+}
+[[ -n ${TALOS_CONFIG:-} ]] || {
+  echo "build-iso.sh: TALOS_CONFIG is empty" >&2; exit 1
+}
 dir=$1
 
 umask 077
@@ -23,6 +27,6 @@ mkdir -p -- "$dir"
 root=$(mktemp -d "$dir/iso-root.XXXXXX")
 trap 'rm -rf -- "$root"' EXIT
 
-printf '%s' "$TALOS_CONFIG" > "$root/config.yaml"
+printf '%s' "$TALOS_CONFIG" >"$root/config.yaml"
 xorriso -as mkisofs -V metal-iso -J -R -quiet -o "$dir/config.iso.tmp" "$root"
 mv -- "$dir/config.iso.tmp" "$dir/config.iso"

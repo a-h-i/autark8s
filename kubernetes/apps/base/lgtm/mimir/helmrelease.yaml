@@ -22,7 +22,11 @@ spec:
     # Every emptyDir the chart renders gets a size limit.
     - kustomize:
         patches:
-          - target: { kind: Deployment, name: "mimir-(distributor|overrides-exporter|querier|query-frontend|query-scheduler|ruler)" }
+          - target:
+              {
+                kind: Deployment,
+                name: "mimir-(distributor|overrides-exporter|querier|query-frontend|query-scheduler|ruler)",
+              }
             patch: |
               apiVersion: apps/v1
               kind: Deployment
@@ -78,7 +82,7 @@ spec:
                       - { name: tmp, emptyDir: { sizeLimit: 1Gi } }
           # A cache and scratch space: the volume is created on the pod's node and
           # deleted with the pod, so the pod is free to move.
-          - target: {kind: StatefulSet, name: "mimir-(compactor|store-gateway-zone-[abc])"}
+          - target: { kind: StatefulSet, name: "mimir-(compactor|store-gateway-zone-[abc])" }
             patch: |
               apiVersion: apps/v1
               kind: StatefulSet

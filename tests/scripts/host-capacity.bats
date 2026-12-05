@@ -12,7 +12,7 @@ setup() {
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx/topology/hosts" "$fx/topology/clusters"
   cp -r "$repo/scripts" "$fx/"
-  cat > "$fx/topology/hosts/a.yaml" <<'YAML'
+  cat >"$fx/topology/hosts/a.yaml" <<'YAML'
 name: a
 reserve_mib: 1000
 cpus: { exclusive: [0, 1], shared: [2, 3, 4, 5] }
@@ -32,14 +32,14 @@ hardware:
     - { id: ata-2, capacity_gib: 600, type: hdd, model: m }
     - { id: nvme-1, capacity_gib: 112, type: nvme, model: m }
 YAML
-  cat > "$fx/topology/hosts/b.yaml" <<'YAML'
+  cat >"$fx/topology/hosts/b.yaml" <<'YAML'
 name: b
 reserve_mib: 2000
 cpus: { exclusive: [], shared: [0, 1] }
 hardware: { memory_mib: 8000 }
 YAML
   # c1 has a VM on each host; c2 has a second VM on host a.
-  cat > "$fx/topology/clusters/c1.yaml" <<'YAML'
+  cat >"$fx/topology/clusters/c1.yaml" <<'YAML'
 name: c1
 node_pools:
   cp:
@@ -48,7 +48,7 @@ node_pools:
                  data_disks: { data: { gib: 30 }, cold: { gib: 200, storage_pool: hdd } } }
       c1-w-1: { host: b, vcpu: 1, cpu_pool: shared, memory_mib: 5000, storage_pool: vms, system_disk_gib: 40 }
 YAML
-  cat > "$fx/topology/clusters/c2.yaml" <<'YAML'
+  cat >"$fx/topology/clusters/c2.yaml" <<'YAML'
 name: c2
 node_pools:
   cp:
@@ -219,7 +219,7 @@ on_terminal() {
 # mirrored: host m, whose system sits on a mirror of two HDDs of 5589 and 5600 GiB,
 # with /boot of 1 GiB and a root of 40, and `vms` on the same array.
 mirrored() {
-  cat > "$fx/topology/hosts/m.yaml" <<'YAML'
+  cat >"$fx/topology/hosts/m.yaml" <<'YAML'
 name: m
 reserve_mib: 1000
 storage:
@@ -271,7 +271,7 @@ fault_of_m() {
   cp -r "$repo/scripts" "$BATS_TEST_TMPDIR/m/"
   cp -r "$repo/topology/schemas" "$BATS_TEST_TMPDIR/m/topology/"
   yq '.region = "fsn1.hetzner" | .address = "192.0.2.1" | .libvirt_uri = "qemu+ssh://root@192.0.2.1/system" |
-    .lock_memory = true | .cpus = {"exclusive": [0], "shared": [1]}' "$fx/topology/hosts/m.yaml" > "$BATS_TEST_TMPDIR/m/topology/hosts/m.yaml"
+    .lock_memory = true | .cpus = {"exclusive": [0], "shared": [1]}' "$fx/topology/hosts/m.yaml" >"$BATS_TEST_TMPDIR/m/topology/hosts/m.yaml"
   run "$repo/scripts/check" --root "$BATS_TEST_TMPDIR/m" --only topology-schema
   [ "$status" -eq 0 ]
 }
@@ -288,8 +288,8 @@ fault_of_m() {
     .storage.volume_groups.bulk = {"on": "other", "encrypted": true}' "$fx/topology/hosts/m.yaml"
   run "$repo/scripts/check" --root "$fx" --only host-capacity
   [ "$status" -eq 1 ]
-  [[ "$output" == *"topology/hosts/m.yaml: the drive ata-HDD_A is in the arrays system and other"* ||
-    "$output" == *"topology/hosts/m.yaml: the drive ata-HDD_A is in the arrays other and system"* ]]
+  [[ "$output" == *"topology/hosts/m.yaml: the drive ata-HDD_A is in the arrays system and other"*
+    || "$output" == *"topology/hosts/m.yaml: the drive ata-HDD_A is in the arrays other and system"* ]]
   [[ "$output" != *"over by"* && "$output" != *"carries"* ]]
 }
 
@@ -298,8 +298,8 @@ fault_of_m() {
   yq -i '.storage.volume_groups.more = {"on": "system", "encrypted": true}' "$fx/topology/hosts/m.yaml"
   run "$repo/scripts/check" --root "$fx" --only host-capacity
   [ "$status" -eq 1 ]
-  [[ "$output" == *"topology/hosts/m.yaml: the array system carries the volume groups vms and more, and neither has a size_gib"* ||
-    "$output" == *"topology/hosts/m.yaml: the array system carries the volume groups more and vms, and neither has a size_gib"* ]]
+  [[ "$output" == *"topology/hosts/m.yaml: the array system carries the volume groups vms and more, and neither has a size_gib"*
+    || "$output" == *"topology/hosts/m.yaml: the array system carries the volume groups more and vms, and neither has a size_gib"* ]]
   [ "$(grep -c 'topology/hosts/m.yaml:' <<<"$output")" -eq 1 ]
 }
 

@@ -25,7 +25,7 @@ setup() {
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx/kubernetes/clusters"
   cp -r "$repo/scripts" "$repo/topology" "$fx/"
-  yq '.name = "bare"' "$repo/topology/clusters/ci.yaml" > "$fx/topology/clusters/bare.yaml"
+  yq '.name = "bare"' "$repo/topology/clusters/ci.yaml" >"$fx/topology/clusters/bare.yaml"
   run "$fx/scripts/render-cluster-vars" bare
   [ "$status" -eq 0 ]
   f=$fx/kubernetes/clusters/bare/cluster-vars.yaml
@@ -38,8 +38,8 @@ blocks_fixture() {
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx/kubernetes/clusters"
   cp -r "$repo/scripts" "$repo/topology" "$fx/"
-  yq '.name = "bare"' "$repo/topology/clusters/ci.yaml" > "$fx/topology/clusters/bare.yaml"
-  cat > "$fx/topology/vswitches/sw.yaml" <<'YAML'
+  yq '.name = "bare"' "$repo/topology/clusters/ci.yaml" >"$fx/topology/clusters/bare.yaml"
+  cat >"$fx/topology/vswitches/sw.yaml" <<'YAML'
 name: sw
 vlan: 4005
 subnets:

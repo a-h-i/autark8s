@@ -19,7 +19,7 @@ check_alertmanager_config() {
       for key in $(CM=$cm yq -N 'select(.kind == "ConfigMap" and (.metadata.namespace // "") + "/" + .metadata.name == strenv(CM))
         | .data | keys | .[]' <<<"$built"); do
         CM=$cm KEY=$key yq -N 'select(.kind == "ConfigMap" and (.metadata.namespace // "") + "/" + .metadata.name == strenv(CM))
-          | .data[strenv(KEY)]' <<<"$built" > "$tmp/$key"
+          | .data[strenv(KEY)]' <<<"$built" >"$tmp/$key"
         if ! out=$(amtool check-config "$tmp/$key" 2>&1); then
           echo "$d: ConfigMap $cm, key $key: amtool check-config failed"
           sed 's/^/  /' <<<"$out"

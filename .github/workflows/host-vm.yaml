@@ -1,5 +1,4 @@
 name: host-vm
-
 # Runs the host playbook against a throwaway VM (tests/host-vm/run): on a host that was
 # just installed, on one that the base commit installed and nothing has set up, and on
 # one that the base commit set up. The VM is the image the install
@@ -48,10 +47,8 @@ on:
         description: Fail the upgrade run when this commit changes a host that the base commit set up.
         type: boolean
         default: false
-
 permissions:
   contents: read
-
 jobs:
   image:
     runs-on: ubuntu-latest
@@ -97,7 +94,6 @@ jobs:
           name: host-vm-image-logs
           path: .cache/host-vm/image/failed/*.log
           include-hidden-files: true
-
   run:
     needs: image
     runs-on: ubuntu-latest

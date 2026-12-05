@@ -10,14 +10,28 @@ node_pools:
     role: controlplane
     nodes:
       t-cp-1:
-        { host: h1, vcpu: 3, cpu_pool: exclusive, cpu_shares: 2048,
-          memory_mib: 4096, storage_pool: images, system_disk_gib: 20,
-          ip_last_octet: 10 }
+        {
+          host: h1,
+          vcpu: 3,
+          cpu_pool: exclusive,
+          cpu_shares: 2048,
+          memory_mib: 4096,
+          storage_pool: images,
+          system_disk_gib: 20,
+          ip_last_octet: 10,
+        }
   worker:
     role: worker
     nodes:
       t-w-1:
-        { host: h1, vcpu: 2, cpu_pool: shared, cpu_shares: 1024,
-          memory_mib: 4096, storage_pool: images, system_disk_gib: 20,
+        {
+          host: h1,
+          vcpu: 2,
+          cpu_pool: shared,
+          cpu_shares: 1024,
+          memory_mib: 4096,
+          storage_pool: images,
+          system_disk_gib: 20,
           data_disks: { data: { gib: 20, storage_pool: images } },
-          ip_last_octet: 21 }
+          ip_last_octet: 21,
+        }

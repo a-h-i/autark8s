@@ -18,7 +18,7 @@ spec:
             severity: critical
           annotations:
             summary: A host may be down, cut off, or waiting for its unlock after a reboot.
-            description: 'Host {{ $labels.host }} has sent no metrics for several minutes. Its VMs are probably down with it.'
+            description: "Host {{ $labels.host }} has sent no metrics for several minutes. Its VMs are probably down with it."
             runbook_url: https://github.com/a-h-i/autark8s/blob/main/docs/troubleshooting/host-boot-and-unlock.md
         - alert: ArrayDegraded
           expr: |
@@ -30,7 +30,7 @@ spec:
             severity: critical
           annotations:
             summary: A mirror has lost a drive; a second failure loses its data.
-            description: 'Array {{ $labels.device }} on host {{ $labels.host }} has a failed or missing drive.'
+            description: "Array {{ $labels.device }} on host {{ $labels.host }} has a failed or missing drive."
             runbook_url: https://github.com/a-h-i/autark8s/blob/main/docs/troubleshooting/host-storage.md
         - alert: HostOutOfMemory
           expr: increase(node_vmstat_oom_kill[10m]) > 0
@@ -38,7 +38,7 @@ spec:
             severity: critical
           annotations:
             summary: The host ran out of memory and killed a process, most likely a VM.
-            description: 'The kernel on host {{ $labels.host }} killed {{ $value | humanize }} process(es) for memory in the last 10 minutes.'
+            description: "The kernel on host {{ $labels.host }} killed {{ $value | humanize }} process(es) for memory in the last 10 minutes."
         - alert: HostFilesystemFilling
           expr: |
             node_filesystem_avail_bytes{mountpoint=~"/|/boot"} / node_filesystem_size_bytes < 0.15
@@ -47,7 +47,7 @@ spec:
             severity: warning
           annotations:
             summary: A host's root or boot filesystem is nearly full.
-            description: '{{ $labels.mountpoint }} on host {{ $labels.host }} has {{ $value | humanizePercentage }} free.'
+            description: "{{ $labels.mountpoint }} on host {{ $labels.host }} has {{ $value | humanizePercentage }} free."
         - alert: HostUnitFailed
           expr: node_systemd_unit_state{state="failed"} == 1
           for: 10m
@@ -55,7 +55,7 @@ spec:
             severity: warning
           annotations:
             summary: A systemd unit on a host has failed.
-            description: 'Unit {{ $labels.name }} on host {{ $labels.host }} is in the failed state.'
+            description: "Unit {{ $labels.name }} on host {{ $labels.host }} is in the failed state."
         - alert: HostClockNotSynced
           expr: node_timex_sync_status == 0
           for: 15m
@@ -63,4 +63,4 @@ spec:
             severity: warning
           annotations:
             summary: A host's clock is no longer synchronised, so it may drift.
-            description: 'The kernel on host {{ $labels.host }} reports its clock as unsynchronised.'
+            description: "The kernel on host {{ $labels.host }} reports its clock as unsynchronised."

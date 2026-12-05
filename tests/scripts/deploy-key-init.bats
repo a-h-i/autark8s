@@ -16,7 +16,7 @@ setup() {
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx"
   cp -r "$repo/scripts" "$fx/"
-  printf 'creation_rules:\n  - path_regex: talos/.*\\.sops\\.ya?ml$\n    age: %s\n' "$(age-keygen -y "$SOPS_AGE_KEY_FILE")" > "$fx/.sops.yaml"
+  printf 'creation_rules:\n  - path_regex: talos/.*\\.sops\\.ya?ml$\n    age: %s\n' "$(age-keygen -y "$SOPS_AGE_KEY_FILE")" >"$fx/.sops.yaml"
   "$fx/scripts/cluster-key-init" t >/dev/null
 }
 
@@ -33,7 +33,7 @@ teardown() {
   yq -e '.flux_deploy_key' "$f" >/dev/null
   yq -e '.cluster_age_key' "$f" >/dev/null
   key=$BATS_TEST_TMPDIR/key
-  (cd "$fx" && sops -d --extract '["flux_deploy_key"]' "$f") > "$key"
+  (cd "$fx" && sops -d --extract '["flux_deploy_key"]' "$f") >"$key"
   chmod 0600 "$key"
   [ "$(ssh-keygen -y -f "$key" | cut -d' ' -f1,2)" = "$(cut -d' ' -f1,2 <<<"$pub")" ]
   [ -z "$(ls -A "$shm_dir/autark8s/t")" ]

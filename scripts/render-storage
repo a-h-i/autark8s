@@ -48,14 +48,14 @@ disk_storage() {
   local file=$root/topology/hosts/$host.yaml on id type raid=none enc ids=() types=()
   local who="$node: data disk $key in pool $pool"
   [[ -f $file ]] || die "$who: no host file topology/hosts/$host.yaml"
-  [[ $(yq '.storage != null' "$file") == true ]] ||
-    die "$who: host $host has no storage block; add one to topology/hosts/$host.yaml"
+  [[ $(yq '.storage != null' "$file") == true ]] \
+    || die "$who: host $host has no storage block; add one to topology/hosts/$host.yaml"
   if [[ $pool == images ]]; then
     on=$(yq '.storage.system.on' "$file")
     enc=$(yq '.storage.system.encrypted' "$file")
   else
-    [[ $(P=$pool yq '.storage.volume_groups[strenv(P)] != null' "$file") == true ]] ||
-      die "$who: host $host's storage block has no volume group $pool; use one of its volume groups, or images"
+    [[ $(P=$pool yq '.storage.volume_groups[strenv(P)] != null' "$file") == true ]] \
+      || die "$who: host $host's storage block has no volume group $pool; use one of its volume groups, or images"
     on=$(P=$pool yq '.storage.volume_groups[strenv(P)].on' "$file")
     enc=$(P=$pool yq '.storage.volume_groups[strenv(P)].encrypted' "$file")
   fi
@@ -67,16 +67,19 @@ disk_storage() {
   fi
   for id in "${ids[@]}"; do
     type=$(I=$id yq '.hardware.drives[] | select(.id == strenv(I)) | .type // ""' "$file" 2>/dev/null || true)
-    [[ -n $type ]] ||
-      die "$who: the drive $id has no type in the hardware.drives of host $host; run scripts/robot host probe $host --write --force"
+    [[ -n $type ]] \
+      || die "$who: the drive $id has no type in the hardware.drives of host $host; run scripts/robot host probe $host --write --force"
     types+=("$type")
   done
-  [[ $(printf '%s\n' "${types[@]}" | sort -u | wc -l) -eq 1 ]] ||
-    die "$who: volume group $pool of host $host is on drives of different types ($(printf '%s\n' "${types[@]}" | sort -u | paste -sd, - | sed 's/,/, /g')); put it on drives of one type"
+  [[ $(printf '%s\n' "${types[@]}" | sort -u | wc -l) -eq 1 ]] \
+    || die "$who: volume group $pool of host $host is on drives of different types ($(printf '%s\n' "${types[@]}" | sort -u | paste -sd, - | sed 's/,/, /g')); put it on drives of one type"
   [[ $enc == true ]] || enc=false
   local name=${types[0]} base=${types[0]}
   [[ $raid == none ]] || name+=-raid$raid
-  [[ $enc == false ]] || { name+=-encrypted; base+=-encrypted; }
+  [[ $enc == false ]] || {
+    name+=-encrypted
+    base+=-encrypted
+  }
   D=${types[0]} R=$raid E=$enc N=$name B=$base yq -n -o=json -I=0 \
     '{"drive": strenv(D), "raid": strenv(R), "encrypted": strenv(E), "type": strenv(N), "base": strenv(B)}'
 }
@@ -254,7 +257,7 @@ write_or_check() {
     return 0
   fi
   mkdir -p -- "$(dirname -- "$root/$rel")"
-  printf '%s\n' "$rendered" > "$root/$rel"
+  printf '%s\n' "$rendered" >"$root/$rel"
   echo "wrote $rel"
 }
 

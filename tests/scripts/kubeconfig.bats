@@ -11,16 +11,16 @@ setup() {
   mkdir -p "$fx/talos/t" "$fx/topology/clusters" "$BATS_TEST_TMPDIR/bin"
   cp -r "$repo/scripts" "$fx/"
   cp "$repo/.sops.yaml" "$fx/.sops.yaml"
-  printf 'issuer_url: https://issuer.example.com/realm\nclient_id: clusters\n' > "$fx/talos/oidc.yaml"
+  printf 'issuer_url: https://issuer.example.com/realm\nclient_id: clusters\n' >"$fx/talos/oidc.yaml"
   talosctl gen secrets --talos-version v1.14 -o "$BATS_TEST_TMPDIR/bundle.yaml" >/dev/null
-  yq '.certs.k8s.crt' "$BATS_TEST_TMPDIR/bundle.yaml" | base64 --decode > "$fx/talos/t/kubernetes-ca.crt"
+  yq '.certs.k8s.crt' "$BATS_TEST_TMPDIR/bundle.yaml" | base64 --decode >"$fx/talos/t/kubernetes-ca.crt"
   topology api.t.example
   export XDG_CONFIG_HOME=$BATS_TEST_TMPDIR/config
 }
 
 # topology <api_hostname>: a cluster t with two control planes.
 topology() {
-  cat > "$fx/topology/clusters/t.yaml" <<EOF
+  cat >"$fx/topology/clusters/t.yaml" <<EOF
 name: t
 id: 7
 talos_version: v1.14.4
@@ -57,11 +57,13 @@ oidc_kubeconfig() {
 
 @test "kubeconfig --oidc uses no secret" {
   for tool in sops talosctl; do
-    printf '#!/bin/sh\necho "%s $*" >> "%s"\nexit 1\n' "$tool" "$BATS_TEST_TMPDIR/calls" > "$BATS_TEST_TMPDIR/bin/$tool"
+    printf '#!/bin/sh\necho "%s $*" >> "%s"\nexit 1\n' "$tool" "$BATS_TEST_TMPDIR/calls" >"$BATS_TEST_TMPDIR/bin/$tool"
     chmod +x "$BATS_TEST_TMPDIR/bin/$tool"
   done
   PATH=$BATS_TEST_TMPDIR/bin:$PATH oidc_kubeconfig
-  if [[ -e $BATS_TEST_TMPDIR/calls ]]; then cat "$BATS_TEST_TMPDIR/calls"; return 1; fi
+  if [[ -e $BATS_TEST_TMPDIR/calls ]]; then
+    cat "$BATS_TEST_TMPDIR/calls"; return 1
+  fi
 }
 
 @test "kubeconfig --oidc fails without the cluster's CA certificate" {
@@ -78,7 +80,7 @@ oidc_kubeconfig() {
 }
 
 @test "kubeconfig --oidc fails when talos/oidc.yaml names no issuer" {
-  printf 'issuer_url: ""\nclient_id: ""\n' > "$fx/talos/oidc.yaml"
+  printf 'issuer_url: ""\nclient_id: ""\n' >"$fx/talos/oidc.yaml"
   run "$fx/scripts/kubeconfig" t --oidc
   [ "$status" -ne 0 ]
   [[ "$output" == *"talos/oidc.yaml names no issuer_url and client_id"* ]]

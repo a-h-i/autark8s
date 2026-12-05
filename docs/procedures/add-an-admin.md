@@ -17,6 +17,7 @@ The existing admin does every step, from the repo root.
 
    - It covers only the files git tracks. Run `sops updatekeys -y <path>` on any untracked one.
    - Every file changes: only its list of recipients, not its values.
+
 4. **Add the SSH public key** to `ansible/files/admins.pub`, one line per admin.
 5. **Check and commit:**
 

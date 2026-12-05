@@ -32,7 +32,7 @@ spec:
             severity: warning
           annotations:
             summary: A workload's rollout has stopped making progress.
-            description: 'Deployment {{ $labels.namespace }}/{{ $labels.deployment }} has passed its progress deadline: its new pods are not becoming ready, and its old ones still run.'
+            description: "Deployment {{ $labels.namespace }}/{{ $labels.deployment }} has passed its progress deadline: its new pods are not becoming ready, and its old ones still run."
         - alert: WorkloadNotRolledOut
           expr: |
             max by (namespace, statefulset) (kube_statefulset_replicas)
@@ -68,7 +68,7 @@ spec:
             severity: warning
           annotations:
             summary: A container keeps exiting and Kubernetes keeps restarting it.
-            description: 'Container {{ $labels.container }} in {{ $labels.namespace }}/{{ $labels.pod }} has been in CrashLoopBackOff for 15 minutes.'
+            description: "Container {{ $labels.container }} in {{ $labels.namespace }}/{{ $labels.pod }} has been in CrashLoopBackOff for 15 minutes."
         - alert: JobFailed
           # A Job made in the last day, and none of its CronJob's runs has succeeded since it was made.
           expr: |
@@ -89,4 +89,4 @@ spec:
             severity: warning
           annotations:
             summary: A Job has failed.
-            description: 'Job {{ $labels.namespace }}/{{ $labels.job_name }} failed in the last day, and its CronJob, if it has one, has not succeeded since.'
+            description: "Job {{ $labels.namespace }}/{{ $labels.job_name }} failed in the last day, and its CronJob, if it has one, has not succeeded since."

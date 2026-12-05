@@ -6,11 +6,11 @@ The storage classes a cluster offers its pods. This page describes the ones back
 
 ## 1. The rules
 
-| Rule | Enforced by |
-|---|---|
-| A cluster's classes match its topology | The `storage-classes` check, which fails while the files `scripts/render-storage <cluster>` writes are missing or out of date |
-| In a cluster, a data disk's name means one type of storage, or types that differ only in RAID, and a class comes from one name | `scripts/render-storage`, which refuses and names the disks |
-| A volume group sits on drives of one type | `scripts/render-storage` |
+| Rule                                                                                                                           | Enforced by                                                                                                                   |
+| ------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| A cluster's classes match its topology                                                                                         | The `storage-classes` check, which fails while the files `scripts/render-storage <cluster>` writes are missing or out of date |
+| In a cluster, a data disk's name means one type of storage, or types that differ only in RAID, and a class comes from one name | `scripts/render-storage`, which refuses and names the disks                                                                   |
+| A volume group sits on drives of one type                                                                                      | `scripts/render-storage`                                                                                                      |
 
 A reminder: Kubernetes doesn't let a StorageClass's parameters, reclaim policy or binding mode change once the class exists. Flux can't apply such a change to a running cluster: its sync fails until the class is deleted, and Flux then creates it anew. Volumes made from the old class are untouched. Settle a class before the cluster's first sync where you can.
 
@@ -66,10 +66,10 @@ A reminder: Kubernetes doesn't let a StorageClass's parameters, reclaim policy o
 
 What the example clusters have. Yours follow from your topology.
 
-| Cluster | Its workers' data disks | Classes | Default |
-|---|---|---|---|
-| `ci` | NVMe on one host | `nvme-encrypted`, `any-disk` | `nvme-encrypted` |
-| `observability` | NVMe on two hosts | `nvme-encrypted`, `any-disk` | `nvme-encrypted` |
-| `example-forgejo` | An SSD on one host, an NVMe on the other | `nvme-encrypted`, `ssd-encrypted`, `any-disk` | `any-disk` |
+| Cluster           | Its workers' data disks                  | Classes                                       | Default          |
+| ----------------- | ---------------------------------------- | --------------------------------------------- | ---------------- |
+| `ci`              | NVMe on one host                         | `nvme-encrypted`, `any-disk`                  | `nvme-encrypted` |
+| `observability`   | NVMe on two hosts                        | `nvme-encrypted`, `any-disk`                  | `nvme-encrypted` |
+| `example-forgejo` | An SSD on one host, an NVMe on the other | `nvme-encrypted`, `ssd-encrypted`, `any-disk` | `any-disk`       |
 
 - **`example-forgejo` shows the mixed case.** Its data disks are named `ssd` and `nvme`, since a name means one type. Forgejo's repositories and its database claim `any-disk`, so they run on either worker.

@@ -6,7 +6,7 @@ Kubernetes on hosts you run yourself, with everything a host or a cluster runs d
 
 The picture shows the examples the repo ships: three clusters on three hosts.
 
-The name joins *autarkeia*, the Greek word for self-sufficiency, with k8s. Say it "autarkes" (aw-TAR-kess), like the Greek for "self-sufficient".
+The name joins _autarkeia_, the Greek word for self-sufficiency, with k8s. Say it "autarkes" (aw-TAR-kess), like the Greek for "self-sufficient".
 
 ## What it is
 
@@ -16,8 +16,6 @@ autark8s creates and maintains Kubernetes clusters across different servers and 
 ![Four layers and their components. Host: AlmaLinux, libvirt and KVM, LVM and LUKS, nftables, Alloy, applied by Ansible. Node: Talos Linux and Kubernetes, applied by OpenTofu. Cluster services: Cilium, Envoy, cert-manager, external-dns, TopoLVM, CloudNativePG, Alloy, applied by Flux. Apps: your workloads, the LGTM stack, CI runners, Forgejo, applied by Flux.](design/assets/architecture-layers.svg)
 
 The project was born to cut costs and dependence on cloud providers while staying a reliable and maintainable platform. Maximum performance wasn't the primary goal; the improvement is a bonus.
-
-
 
 ## What you get
 
@@ -39,24 +37,17 @@ The project was born to cut costs and dependence on cloud providers while stayin
 - **Not everything is flexible.** We test the core and base layers extensively, to have every component swappable is simply not maintainable at that level of rigor.
 - **The way out stays open.** An autark8s project is plain files for standard tools: Ansible, OpenTofu, Talos, Flux and Kubernetes manifests. Nothing in it needs a service of ours to keep running, and no management cluster sits above your clusters.
 
-
 ## What autark8s decides, and what stays yours
 
 autark8s is for people who want independence, so it must never become a tyrant.
 
-| Kind of choice | Examples | What autark8s does |
-|---|---|---|
-| The platform's core | Talos, Cilium, Flux, the repo's layout | Decides. There is one way, and it isn't made configurable. |
-| Defaults and good practice | Encrypted drives, network policies, alerts, dashboards | Turns them on. Overridable, and `autark8s update` keeps your change when it brings a newer version. |
-| Your autonomy | Your identity provider, your object store, your servers, your names | Doesn't take away your choice. It speaks a standard, such as OpenID Connect or S3, not one vendor. |
-
-
+| Kind of choice             | Examples                                                            | What autark8s does                                                                                  |
+| -------------------------- | ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| The platform's core        | Talos, Cilium, Flux, the repo's layout                              | Decides. There is one way, and it isn't made configurable.                                          |
+| Defaults and good practice | Encrypted drives, network policies, alerts, dashboards              | Turns them on. Overridable, and `autark8s update` keeps your change when it brings a newer version. |
+| Your autonomy              | Your identity provider, your object store, your servers, your names | Doesn't take away your choice. It speaks a standard, such as OpenID Connect or S3, not one vendor.  |
 
 This is an early project, built in phases. Where the repo falls short of this today, [Current limitations](#current-limitations) says so.
-
-
-
-
 
 ## FAQ
 
@@ -70,8 +61,6 @@ Yes. The gain comes from owning the hardware, not from skipping virtualization.
 
 - **CPU:** no other tenant shares your cores. A VM is pinned to cores of its own, or floats over a shared pool with a weight. You decide how overcommitted a host is, if at all, how SMT siblings are used, and so what a vCPU really is for a node.
 - **Storage:** a node's disks are volumes on the host's own NVMe or SSD drives, attached through virtio, with no network in the path. That is typically much faster than network-attached storage.
-
-
 
 ## Conventions
 

@@ -1,5 +1,4 @@
 name: renovate
-
 # Opens a pull request for each pinned version that has a newer release, and
 # keeps the Dependency Dashboard issue up to date. Runs scripts/outdated
 # --scheduled, so the Renovate version and its rules are the repo's own
@@ -18,22 +17,18 @@ on:
   workflow_dispatch:
   issues:
     types: [edited]
-
 permissions:
   contents: read
-
 concurrency:
   group: renovate
   cancel-in-progress: false
-
 jobs:
   renovate:
     # An issue edit counts only on the dashboard issue the app opened, and only
     # when a person made it: Renovate's own rewrite of the issue would start the
     # workflow again. The title is Renovate's default.
     if: >-
-      vars.RENOVATE_APP_CLIENT_ID != '' &&
-      (github.event_name != 'issues' ||
+      vars.RENOVATE_APP_CLIENT_ID != '' && (github.event_name != 'issues' ||
         (github.event.issue.title == 'Dependency Dashboard' &&
          github.event.issue.user.type == 'Bot' &&
          github.event.sender.type != 'Bot'))

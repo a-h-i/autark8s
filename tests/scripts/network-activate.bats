@@ -13,7 +13,7 @@ setup() {
   fx=$repo/tests/scripts/fixtures/network
   export ANSIBLE_CONFIG=$BATS_TEST_TMPDIR/ansible.cfg ANSIBLE_LOCAL_TEMP=$BATS_TEST_TMPDIR/tmp ANSIBLE_PYTHON_INTERPRETER=$(command -v python3)
   export ANSIBLE_ROLES_PATH=$repo/ansible/roles
-  : > "$ANSIBLE_CONFIG"
+  : >"$ANSIBLE_CONFIG"
   conn=$BATS_TEST_TMPDIR/conn
   stub=$BATS_TEST_TMPDIR/stub
   sys=$BATS_TEST_TMPDIR/sys
@@ -26,7 +26,7 @@ setup() {
   br4000=a179803e-274c-525b-9225-abd557b7538a vlan4000=72c6eb5c-964a-5742-9c08-888ad53c535e
   br3=2fcc13ed-765e-561d-a049-a62c59f9eb17 br4=23438508-ac46-5b2f-a970-de1c0511808a
   write_stubs
-  cat > "$BATS_TEST_TMPDIR/play.yml" <<'EOF'
+  cat >"$BATS_TEST_TMPDIR/play.yml" <<'EOF'
 - name: Network
   hosts: localhost
   gather_facts: false
@@ -40,7 +40,7 @@ EOF
 }
 
 write_stubs() {
-  cat > "$stub/bin/nmcli" <<'EOF'
+  cat >"$stub/bin/nmcli" <<'EOF'
 #!/usr/bin/env bash
 echo "nmcli $*" >> "$STUB/calls"
 state=$(cat "$STUB/state")
@@ -62,7 +62,7 @@ case "$*" in
   *) echo "stub nmcli: unexpected arguments: $*" >&2; exit 2 ;;
 esac
 EOF
-  cat > "$stub/bin/busctl" <<'EOF'
+  cat >"$stub/bin/busctl" <<'EOF'
 #!/usr/bin/env bash
 echo "busctl $*" >> "$STUB/calls"
 nm="org.freedesktop.NetworkManager /org/freedesktop/NetworkManager org.freedesktop.NetworkManager"
@@ -75,7 +75,7 @@ case "$*" in
   *) echo "stub busctl: unexpected arguments: $*" >&2; exit 2 ;;
 esac
 EOF
-  cat > "$stub/bin/ip" <<'EOF'
+  cat >"$stub/bin/ip" <<'EOF'
 #!/usr/bin/env bash
 echo "ip $*" >> "$STUB/calls"
 case "$*" in
@@ -94,10 +94,10 @@ vars() { yq -i -p json -o json "$1" "$BATS_TEST_TMPDIR/vars.json"; }
 # stage <name> <scenario>: renders a scenario's probe outputs into the stub's folder <name>.
 stage() {
   local key
-  python3 -I "$fx/render.py" "$2" "$conn" > "$stub/$1.json"
+  python3 -I "$fx/render.py" "$2" "$conn" >"$stub/$1.json"
   mkdir -p "$stub/$1"
   for key in devices connections checkpoints links routes; do
-    yq -p json -r ".$key" "$stub/$1.json" > "$stub/$1/$key"
+    yq -p json -r ".$key" "$stub/$1.json" >"$stub/$1/$key"
   done
 }
 
@@ -105,8 +105,8 @@ stage() {
 play() {
   stage before "$BATS_TEST_TMPDIR/before.json"
   stage after "$BATS_TEST_TMPDIR/after.json"
-  echo before > "$stub/state"
-  : > "$stub/calls"
+  echo before >"$stub/state"
+  : >"$stub/calls"
   PATH="$stub/bin:$PATH" run ansible-playbook -i localhost, -c local "$BATS_TEST_TMPDIR/play.yml" "$@" \
     -e "@$BATS_TEST_TMPDIR/vars.json" -e "network_connections_dir=$conn" -e "network_sysfs_dir=$sys"
 }
@@ -118,8 +118,14 @@ last() { { grep -nE -- "$1" "$stub/calls" || echo 0; } | tail -1 | cut -d: -f1; 
 # calls <pattern>: how many recorded commands match it.
 calls() { grep -cE -- "$1" "$stub/calls" || true; }
 
-passes() { [ "$status" -eq 0 ] || { echo "$output"; cat "$stub/calls"; return 1; }; }
-fails() { [ "$status" -ne 0 ] || { echo "the play should have failed"; cat "$stub/calls"; return 1; }; }
+passes() { [ "$status" -eq 0 ] || {
+  echo "$output"
+  cat "$stub/calls"; return 1
+}; }
+fails() { [ "$status" -ne 0 ] || {
+  echo "the play should have failed"
+  cat "$stub/calls"; return 1
+}; }
 
 @test "a first run creates the checkpoint with flags 6 before any change, and destroys it only after a verify that passed" {
   play
@@ -289,7 +295,7 @@ fails() { [ "$status" -ne 0 ] || { echo "the play should have failed"; cat "$stu
 }
 
 @test "a leftover file NetworkManager never loaded doesn't fail the verify, and is removed after the activation" {
-  printf '[connection]\nid=autark8s-br-old\ntype=bridge\n' > "$conn/autark8s-br-old.nmconnection"
+  printf '[connection]\nid=autark8s-br-old\ntype=bridge\n' >"$conn/autark8s-br-old.nmconnection"
   play
   passes
   [ "$(calls 'CheckpointDestroy')" = 1 ]

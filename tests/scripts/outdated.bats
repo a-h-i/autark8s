@@ -16,7 +16,7 @@ setup() {
   echo '{"extends": ["config:recommended"], "packageRules": [{"matchPackageNames": ["own/**"], "enabled": false}]}' >"$fx/renovate.json"
   git -C "$fx" init -q
   git -C "$fx" remote add origin git@github.com:org/repo.git
-  cat > "$BATS_TEST_TMPDIR/report.json" <<'JSON'
+  cat >"$BATS_TEST_TMPDIR/report.json" <<'JSON'
 {"repositories": {"local": {"packageFiles": {
   "flux": [
     {"packageFile": "kubernetes/a/ocirepository.yaml", "deps": [
@@ -35,7 +35,7 @@ setup() {
 JSON
   # The stub records its arguments, config and token, copies the report to the
   # path in --report-path=, or fails when told to.
-  cat > "$BATS_TEST_TMPDIR/bin/npx" <<SH
+  cat >"$BATS_TEST_TMPDIR/bin/npx" <<SH
 #!/usr/bin/env bash
 [[ -z \${NPX_FAIL:-} ]] || { echo "renovate broke"; exit 1; }
 printf '%s\\n' "\$@" >"$BATS_TEST_TMPDIR/args"

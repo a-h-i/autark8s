@@ -73,7 +73,7 @@ write_or_check() {
     return 0
   fi
   mkdir -p -- "$(dirname -- "$root/$rel")"
-  printf '%s\n' "$rendered" > "$root/$rel"
+  printf '%s\n' "$rendered" >"$root/$rel"
   echo "wrote $rel"
 }
 

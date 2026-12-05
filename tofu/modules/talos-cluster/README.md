@@ -24,6 +24,7 @@ Applies each node's machine config, upgrades Talos, and bootstraps etcd and Kube
 ## Tests
 
 It has no `tofu test`: every resource talks to a live node. Only a live apply exercises it:
+
 - `scripts/tofu <cluster> plan -detailed-exitcode` exits 0 after an apply, and again after a VM restart.
 
 ## Known gaps

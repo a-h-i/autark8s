@@ -16,12 +16,12 @@ setup() {
   git -C "$co" init -q -b main
   git -C "$co" config user.name test
   git -C "$co" config user.email test@example.com
-  echo committed > "$co/a.txt"
+  echo committed >"$co/a.txt"
   git -C "$co" add -A
   git -C "$co" commit -q -m first
   head=$(git -C "$co" rev-parse HEAD)
   # The stub is called as: mise -C <tree> run pre-push
-  cat > "$BATS_TEST_TMPDIR/bin/mise" <<STUB
+  cat >"$BATS_TEST_TMPDIR/bin/mise" <<STUB
 #!/bin/sh
 (cd "\$2" && find . -type f | sort) >> "$seen"
 cat "\$2/a.txt" >> "$seen"
@@ -35,13 +35,15 @@ push() { printf 'refs/heads/main %s refs/heads/main %s\n' "$1" "$2" | "$co/scrip
 zero=0000000000000000000000000000000000000000
 
 @test "checks the pushed commit's files, not an uncommitted change or an untracked file" {
-  echo changed > "$co/a.txt"
-  echo junk > "$co/untracked.txt"
+  echo changed >"$co/a.txt"
+  echo junk >"$co/untracked.txt"
   run push "$head" "$zero"
   [ "$status" -eq 0 ]
   grep -qx committed "$seen"
   grep -qx ./a.txt "$seen"
-  if grep -q untracked "$seen"; then echo "checked the untracked file"; return 1; fi
+  if grep -q untracked "$seen"; then
+    echo "checked the untracked file"; return 1
+  fi
 }
 
 @test "fails when the checks fail on the pushed commit" {
@@ -57,7 +59,7 @@ zero=0000000000000000000000000000000000000000
 
 @test "--install writes the hook, keeps it on a second run, and moves a different hook aside" {
   hook=$co/.git/hooks/pre-push
-  echo other > "$hook"
+  echo other >"$hook"
   "$co/scripts/pre-push" --install
   [ "$(cat "$hook.old")" = other ]
   [ -x "$hook" ]

@@ -23,7 +23,9 @@ mode_of() {
 
 @test "ramdisk makes a 64 MiB RAM disk, erases it as HFS+ autark8s-runtime, sets mode 0700, and says how to use and eject it" {
   run "$repo/scripts/ramdisk"
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
   grep -qx 'diskutil image attach --noMount ram://131072' "$BATS_TEST_TMPDIR/calls"
   grep -qx 'diskutil erasevolume HFS+ autark8s-runtime /dev/disk4' "$BATS_TEST_TMPDIR/calls"
   [ "$(mode_of "$RAMDISK_VOLUMES/autark8s-runtime")" = 700 ]
@@ -41,7 +43,9 @@ mode_of() {
   for args in 0 -5 1.5 abc "64 65"; do
     # shellcheck disable=SC2086
     run "$repo/scripts/ramdisk" $args
-    [ "$status" -eq 2 ] || { echo "$args: $status $output"; return 1; }
+    [ "$status" -eq 2 ] || {
+      echo "$args: $status $output"; return 1
+    }
   done
   [ ! -e "$BATS_TEST_TMPDIR/calls" ]
 }
@@ -55,7 +59,7 @@ mode_of() {
 }
 
 @test "ramdisk refuses on Linux, where XDG_RUNTIME_DIR is tmpfs already, before any call" {
-  printf '#!/bin/sh\necho Linux\n' > "$BATS_TEST_TMPDIR/bin/uname"
+  printf '#!/bin/sh\necho Linux\n' >"$BATS_TEST_TMPDIR/bin/uname"
   run "$repo/scripts/ramdisk"
   [ "$status" -eq 1 ]
   [[ "$output" == *"macOS only"*"tmpfs"* ]]
@@ -72,7 +76,9 @@ mode_of() {
 @test "ramdisk fails when diskutil can't attach, and erases nothing" {
   STUB_ATTACH_FAILS=1 run "$repo/scripts/ramdisk"
   [ "$status" -eq 1 ]
-  if grep -q erasevolume "$BATS_TEST_TMPDIR/calls"; then echo "erased"; return 1; fi
+  if grep -q erasevolume "$BATS_TEST_TMPDIR/calls"; then
+    echo "erased"; return 1
+  fi
 }
 
 # What runtime_dir checks, end to end: the disk ramdisk makes is one it accepts.
@@ -81,7 +87,9 @@ mode_of() {
   run "$repo/scripts/ramdisk"
   [ "$status" -eq 0 ]
   XDG_RUNTIME_DIR=$STUB_RAM_MOUNT run bash -c 'source "$1"; runtime_dir t' _ "$repo/scripts/lib.sh"
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
   [ "$output" = "$STUB_RAM_MOUNT/autark8s/t" ]
 }
 

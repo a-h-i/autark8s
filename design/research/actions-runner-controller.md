@@ -202,6 +202,7 @@ Facts about ARC's runner scale set mode (`actions.github.com` resources, gha-run
   ```
 
   Without it, the controller passes empty metrics flags to itself and the listeners. `controllerManagerAddr: "0"` turns off only the controller's metrics. V: https://docs.github.com/en/actions/how-tos/manage-runners/use-actions-runner-controller/deploy-runner-scale-sets#enabling-metrics and V (code): https://github.com/actions/actions-runner-controller/blob/gha-runner-scale-set-0.15.1/charts/gha-runner-scale-set-controller/values.yaml#L90-L101
+
 - **What scrapes them:** the controller-manager and listener pods serve Prometheus metrics on the configured port and endpoint. The listener container gets a container port named `metrics`. The charts create no Service, ServiceMonitor or PodMonitor. V: same docs page, and V (code): https://github.com/actions/actions-runner-controller/blob/gha-runner-scale-set-0.15.1/controllers/actions.github.com/resourcebuilder.go#L231-L245 and https://github.com/actions/actions-runner-controller/tree/gha-runner-scale-set-0.15.1/charts/gha-runner-scale-set-controller/templates
 - **Controller metrics:** `gha_controller_pending_ephemeral_runners`, `gha_controller_running_ephemeral_runners`, `gha_controller_failed_ephemeral_runners`, `gha_controller_running_listeners`. V: same docs page
 - **Listener metrics:**

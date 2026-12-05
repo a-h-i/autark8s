@@ -14,7 +14,9 @@
 set -euo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 repo=$(cd -- "$here/../.." && pwd -P)
-die() { echo "$*" >&2; exit 1; }
+die() {
+  echo "$*" >&2; exit 1
+}
 
 tree=$repo
 if [[ ${1-} == --tree ]]; then
@@ -25,8 +27,8 @@ fi
 
 runtime=${BSD_USERLAND_RUNTIME:-}
 if [[ -z $runtime ]]; then
-  runtime=$(command -v podman || command -v docker) ||
-    die "the BSD-userland suite needs podman or docker"
+  runtime=$(command -v podman || command -v docker) \
+    || die "the BSD-userland suite needs podman or docker"
   runtime=$(basename "$runtime")
 fi
 image=autark8s-bsd-userland:local
@@ -37,11 +39,13 @@ case $runtime in
     docker buildx build --load -t "$image" -f "$here/Dockerfile" "$repo"
     # The caller's uid, so what the suite writes into the checkout stays theirs
     # and git sees no "dubious ownership".
-    user=(--user "$(id -u):$(id -g)") ;;
+    user=(--user "$(id -u):$(id -g)")
+    ;;
   podman)
     podman build -t "$image" -f "$here/Dockerfile" "$repo"
     # label=disable: on SELinux hosts the mounted checkout is unreadable otherwise.
-    user=(--userns=keep-id --security-opt label=disable) ;;
+    user=(--userns=keep-id --security-opt label=disable)
+    ;;
   *) die "unknown runtime: $runtime (podman or docker)" ;;
 esac
 

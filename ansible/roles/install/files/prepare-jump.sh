@@ -22,20 +22,24 @@ while IFS= read -r line; do
   else
     printf '%s\n' "$line"
   fi
-done < ks.in > ks.cfg
+done <ks.in >ks.cfg
 rm -f ks.in installer_key
 
 curl -fsS --retry 3 -o treeinfo "$tree/.treeinfo"
 for file in vmlinuz initrd.img; do
   curl -fsS --retry 3 -o "$file" "$tree/images/pxeboot/$file"
   sum=$(sed -n "s|^images/pxeboot/$file = sha256:||p" treeinfo)
-  [ -n "$sum" ] || { echo "install: $tree/.treeinfo has no sha256 for images/pxeboot/$file" >&2; exit 1; }
-  echo "$sum  $file" | sha256sum -c - > /dev/null \
-    || { echo "install: images/pxeboot/$file does not match its checksum in $tree/.treeinfo" >&2; exit 1; }
+  [ -n "$sum" ] || {
+    echo "install: $tree/.treeinfo has no sha256 for images/pxeboot/$file" >&2; exit 1
+  }
+  echo "$sum  $file" | sha256sum -c - >/dev/null \
+    || {
+      echo "install: images/pxeboot/$file does not match its checksum in $tree/.treeinfo" >&2; exit 1
+    }
 done
 
-echo ks.cfg | cpio --quiet -o -H newc > ks.cpio
-cat initrd.img ks.cpio > initrd-ks.img
+echo ks.cfg | cpio --quiet -o -H newc >ks.cpio
+cat initrd.img ks.cpio >initrd-ks.img
 rm -f ks.cfg ks.cpio initrd.img
 kexec -l vmlinuz --initrd=initrd-ks.img \
   --command-line="inst.ks=file:/ks.cfg inst.repo=$tree inst.sshd inst.nosave=all_ks inst.text inst.noninteractive $arguments"

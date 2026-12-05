@@ -28,7 +28,7 @@ esac
 
 image=docker.io/library/debian:13
 cache=${HOST_VM_CACHE:-$root/.cache/host-vm}
-dir=$cache/standin-debian/$(sha256sum < "${BASH_SOURCE[0]}" | cut -c1-16)
+dir=$cache/standin-debian/$(sha256sum <"${BASH_SOURCE[0]}" | cut -c1-16)
 if ! $rebuild && [[ -s $dir/vmlinuz && -s $dir/initrd.img ]]; then
   echo "$dir"
   exit 0
@@ -39,7 +39,7 @@ rm -rf "$cache/standin-debian"
 mkdir -p "$dir"
 vm_say "building a Debian system that runs from memory, in a container from $image; this takes a few minutes"
 # The container prints a tar of the kernel and the initramfs; everything else it prints goes to the log.
-if ! "$engine" run --rm -i "$image" sh -s > "$dir/out.tar" 2> "$dir/build.log" << 'BUILD'; then
+if ! "$engine" run --rm -i "$image" sh -s >"$dir/out.tar" 2>"$dir/build.log" <<'BUILD'
 set -eu
 exec 3>&1 1>&2
 export DEBIAN_FRONTEND=noninteractive
@@ -64,6 +64,7 @@ cd /
 find . -xdev ! -path './out*' ! -path './boot/*' | cpio --quiet -o -H newc | gzip -1 > /out/initrd.img
 tar -C /out -cf - vmlinuz initrd.img >&3
 BUILD
+then
   tail -n 30 "$dir/build.log" >&2
   vm_die "the Debian system was not built ($dir/build.log)"
 fi

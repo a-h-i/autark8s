@@ -51,12 +51,12 @@ spec:
         sync:
           enable: true
           registries:
-            - urls: [https://index.docker.io]
+            - urls: ["https://index.docker.io"]
               onDemand: true
               content:
                 - prefix: "**"
                   destination: /docker.io
-            - urls: [https://ghcr.io]
+            - urls: ["https://ghcr.io"]
               onDemand: true
               content:
                 - prefix: "**"

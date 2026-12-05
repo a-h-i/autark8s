@@ -4,13 +4,13 @@ What runs on a cluster's control-plane node, how its memory is divided, and how 
 
 ## 1. The rules
 
-| Rule | Enforced by |
-|---|---|
-| A cluster has at least one control-plane node | The topology module, which fails the plan ([topology/README.md](../topology/README.md#rules-the-module-checks)) |
-| Every node holds back memory for Talos and the kubelet, and evicts pods before its memory runs out: `systemReserved` 512Mi, `kubeReserved` 768Mi, `evictionHard` `memory.available` 300Mi | The kubelet config in `tofu/modules/talos-config/patches/common.yaml.tftpl` |
-| The API server writes an audit log under this repo's policy | `KubeAuditPolicyConfig` in `tofu/modules/talos-config/patches/controlplane.yaml.tftpl` |
-| The cluster runs no kube-proxy: Cilium replaces it | `KubeProxyConfig` in the same file, a setting Talos reads on control planes |
-| A pod runs on a control plane only if it tolerates its taint | The taint Talos puts on control planes. No file here changes it |
+| Rule                                                                                                                                                                                      | Enforced by                                                                                                     |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| A cluster has at least one control-plane node                                                                                                                                             | The topology module, which fails the plan ([topology/README.md](../topology/README.md#rules-the-module-checks)) |
+| Every node holds back memory for Talos and the kubelet, and evicts pods before its memory runs out: `systemReserved` 512Mi, `kubeReserved` 768Mi, `evictionHard` `memory.available` 300Mi | The kubelet config in `tofu/modules/talos-config/patches/common.yaml.tftpl`                                     |
+| The API server writes an audit log under this repo's policy                                                                                                                               | `KubeAuditPolicyConfig` in `tofu/modules/talos-config/patches/controlplane.yaml.tftpl`                          |
+| The cluster runs no kube-proxy: Cilium replaces it                                                                                                                                        | `KubeProxyConfig` in the same file, a setting Talos reads on control planes                                     |
+| A pod runs on a control plane only if it tolerates its taint                                                                                                                              | The taint Talos puts on control planes. No file here changes it                                                 |
 
 ## 2. What runs there
 
@@ -35,10 +35,10 @@ From the VM's `memory_mib`, in order:
 3. **What is left is allocatable:** what pods may use before the kubelet evicts some of them. Static pods count against it.
 
 | VM memory | Allocatable, estimated |
-|---|---|
-| 4 GiB | about 2.3 GiB |
-| 6 GiB | about 4.2 GiB |
-| 8 GiB | about 6.2 GiB |
+| --------- | ---------------------- |
+| 4 GiB     | about 2.3 GiB          |
+| 6 GiB     | about 4.2 GiB          |
+| 8 GiB     | about 6.2 GiB          |
 
 `kubectl describe node <node>` shows the real figure.
 

@@ -19,7 +19,7 @@ check_dashboards() {
     fi
     if ! uid=$(yq -p json -o yaml -e '[.uid // .metadata.name, .title // .spec.title] |
         select((.[0] | type) == "!!str" and .[0] != "" and (.[1] | type) == "!!str" and .[1] != "") | .[0]' \
-        "$REPO_ROOT/$f" 2>/dev/null); then
+      "$REPO_ROOT/$f" 2>/dev/null); then
       echo "$f: not a JSON dashboard with a uid and a title"
       bad=1
       continue

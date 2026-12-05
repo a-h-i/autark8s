@@ -23,11 +23,11 @@ macos_stubs() {
   mkdir -p "$bin"
   export STUB_STATE=$BATS_TEST_TMPDIR/stub-state
   mkdir -p "$STUB_STATE"
-  cat > "$bin/uname" <<'EOF'
+  cat >"$bin/uname" <<'EOF'
 #!/bin/sh
 echo Darwin
 EOF
-  cat > "$bin/hdiutil" <<'EOF'
+  cat >"$bin/hdiutil" <<'EOF'
 #!/bin/sh
 echo "hdiutil $*" >> "$BATS_TEST_TMPDIR/calls"
 case $1 in
@@ -43,7 +43,7 @@ case $1 in
   *) exit 1 ;;
 esac
 EOF
-  cat > "$bin/diskutil" <<'EOF'
+  cat >"$bin/diskutil" <<'EOF'
 #!/bin/sh
 echo "diskutil $*" >> "$BATS_TEST_TMPDIR/calls"
 case $1 in
@@ -62,7 +62,7 @@ case $1 in
   *) exit 1 ;;
 esac
 EOF
-  cat > "$bin/df" <<'EOF'
+  cat >"$bin/df" <<'EOF'
 #!/bin/sh
 for p; do :; done
 dev=/dev/disk1s1
@@ -72,6 +72,6 @@ case $p in
 esac
 printf 'Filesystem 512-blocks Used Available Capacity Mounted on\n%s 131072 100 130972 1%% %s\n' "$dev" "$p"
 EOF
-  printf '#!/bin/sh\necho "findmnt: not on macOS" >&2\nexit 127\n' > "$bin/findmnt"
+  printf '#!/bin/sh\necho "findmnt: not on macOS" >&2\nexit 127\n' >"$bin/findmnt"
   chmod +x "$bin/uname" "$bin/hdiutil" "$bin/diskutil" "$bin/df" "$bin/findmnt"
 }

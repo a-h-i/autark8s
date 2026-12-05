@@ -40,8 +40,8 @@ service=$(kubectl get svc -A -o json | yq -p json -r \
 [[ -n $service ]] || fail "no Service holds $ip"
 holder=$(kubectl -n kube-system get lease "cilium-l2announce-${service%/*}.${service#*/}" -o jsonpath='{.spec.holderIdentity}') || holder=
 [[ -n $holder ]] || fail "no lease holder for $service"
-backends=$(kubectl -n "${service%/*}" get endpointslices -l "kubernetes.io/service-name=${service#*/}" -o json |
-  yq -p json -r '[.items[].endpoints[]? | select(.conditions.ready) | .nodeName] | unique | .[]')
+backends=$(kubectl -n "${service%/*}" get endpointslices -l "kubernetes.io/service-name=${service#*/}" -o json \
+  | yq -p json -r '[.items[].endpoints[]? | select(.conditions.ready) | .nodeName] | unique | .[]')
 [[ -n $backends ]] || fail "no ready endpoint for $service"
 mapfile -t nodes < <(printf '%s\n' "$holder" $backends | awk '!seen[$0]++')
 
@@ -68,9 +68,9 @@ done
 # frames <node> <nic>: writes tcpdump's link-level lines for the address to $work/<node>-<nic>.txt, or fails naming the capture.
 # talosctl ends a capture mid-frame, so a truncated end is not a failure.
 frames() {
-  tcpdump -nn -e -r "$work/$1-$2.pcap" ip host "$ip" >"$work/$1-$2.txt" 2>"$work/$1-$2.tcpdump" ||
-    grep -q 'truncated dump file; tried to read [0-9]* captured bytes' "$work/$1-$2.tcpdump" ||
-    fail "cannot read the $2 capture of $1: $(tail -n 1 "$work/$1-$2.tcpdump")"
+  tcpdump -nn -e -r "$work/$1-$2.pcap" ip host "$ip" >"$work/$1-$2.txt" 2>"$work/$1-$2.tcpdump" \
+    || grep -q 'truncated dump file; tried to read [0-9]* captured bytes' "$work/$1-$2.tcpdump" \
+    || fail "cannot read the $2 capture of $1: $(tail -n 1 "$work/$1-$2.tcpdump")"
 }
 for i in "${!names[@]}"; do frames ${names[$i]}; done
 
@@ -88,6 +88,9 @@ for node in "${nodes[@]}"; do
   fi
   [[ ! -s $work/$node-enp2s0.txt ]] || fail "traffic for $ip on enp2s0 of $node"
 done
-list() { local IFS=,; sed 's/,/, /g' <<<"$*"; }
+list() {
+  local IFS=,
+  sed 's/,/, /g' <<<"$*"
+}
 [[ ${#repliers[@]} -gt 0 ]] || fail "no reply from $ip on enp1s0 of $(list "${nodes[@]}")"
 echo "PASS public reply on $holder: replies from $ip leave enp1s0 of $(list "${repliers[@]}") to $syn_mac, enp2s0 saw none"

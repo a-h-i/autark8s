@@ -14,13 +14,15 @@ setup() {
   age-keygen -o "$BATS_TEST_TMPDIR/admin.key" 2>/dev/null
   export SOPS_AGE_KEY_FILE=$BATS_TEST_TMPDIR/admin.key
   printf 'creation_rules:\n  - path_regex: tofu/.*\\.sops\\.ya?ml$\n    age: %s\n' \
-    "$(age-keygen -y "$BATS_TEST_TMPDIR/admin.key")" > "$fx/.sops.yaml"
+    "$(age-keygen -y "$BATS_TEST_TMPDIR/admin.key")" >"$fx/.sops.yaml"
   state=$fx/tofu/clusters/c/state.sops.yaml
 }
 
 @test "writes a random passphrase of 32 characters, encrypted" {
   run "$fx/scripts/tofu-state-init" c
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
   [[ "$output" == *"created  tofu/clusters/c/state.sops.yaml"* ]]
   [[ "$(sops decrypt --extract '["passphrase"]' "$state")" =~ ^[A-Za-z0-9+/]{32}$ ]]
   [[ "$(yq '.passphrase' "$state")" == "ENC["* ]]
@@ -66,7 +68,7 @@ setup() {
 }
 
 @test "fails, and leaves no file behind, where no rule in .sops.yaml matches" {
-  printf 'creation_rules:\n  - path_regex: nowhere/.*\n    age: %s\n' "$(age-keygen -y "$BATS_TEST_TMPDIR/admin.key")" > "$fx/.sops.yaml"
+  printf 'creation_rules:\n  - path_regex: nowhere/.*\n    age: %s\n' "$(age-keygen -y "$BATS_TEST_TMPDIR/admin.key")" >"$fx/.sops.yaml"
   run "$fx/scripts/tofu-state-init" c
   [ "$status" -eq 1 ]
   [[ "$output" == *"cannot encrypt tofu/clusters/c/state.sops.yaml"* ]]
@@ -76,5 +78,7 @@ setup() {
 @test "what it writes passes the sops-encrypted check" {
   "$fx/scripts/tofu-state-init" c
   run "$repo/scripts/check" --root "$fx" --only sops-encrypted
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
 }

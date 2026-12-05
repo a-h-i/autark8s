@@ -40,12 +40,14 @@ while (($#)); do
     --degraded)
       [[ $# -ge 2 ]] || die "$usage"
       degraded=$2
-      shift 2 ;;
+      shift 2
+      ;;
     -*) die "$usage" ;;
     *)
       [[ -z $host ]] || die "$usage"
       host=$1
-      shift ;;
+      shift
+      ;;
   esac
 done
 [[ -n $host ]] || die "$usage"
@@ -57,8 +59,8 @@ on=$(yq '.storage.system.on // ""' "$file")
 mapfile -t drives < <(ON=$on yq '.storage.arrays[strenv(ON)].drives[]' "$file" 2>/dev/null || true)
 ((${#drives[@]} > 0)) || die "$host's system is not on an array: scripts/prove-mirror is for a mirrored host"
 if [[ -n $degraded ]]; then
-  [[ " ${drives[*]} " == *" $degraded "* ]] ||
-    die "$degraded is not a drive of $host's system array $on: ${drives[*]}"
+  [[ " ${drives[*]} " == *" $degraded "* ]] \
+    || die "$degraded is not a drive of $host's system array $on: ${drives[*]}"
 fi
 mapfile -t vgs < <(ON=$on yq '(.storage.volume_groups // {}) | to_entries | .[] | select(.value.on == strenv(ON)) | .key' "$file")
 for word in "${drives[@]}" "${vgs[@]}"; do
@@ -123,8 +125,8 @@ remote="ids='${drives[*]}'"$'\n'"$remote_body"
 
 err=$(mktemp)
 trap 'rm -f -- "$err"' EXIT
-answer=$(ssh -o BatchMode=yes -o ConnectTimeout=10 "root@$address" "$remote" 2>"$err") ||
-  fail "cannot read $host over SSH: $(head -n 1 "$err")"
+answer=$(ssh -o BatchMode=yes -o ConnectTimeout=10 "root@$address" "$remote" 2>"$err") \
+  || fail "cannot read $host over SSH: $(head -n 1 "$err")"
 grep -qx end <<<"$answer" || fail "the answer of $host was cut short"
 
 firmware=
@@ -142,17 +144,21 @@ while read -r kind rest; do
     firmware) firmware=$1 ;;
     drive)
       drive_kernel[$1]=$2
-      [[ $2 == absent ]] || disk_id[$2]=$1 ;;
+      [[ $2 == absent ]] || disk_id[$2]=$1
+      ;;
     boot440)
       boot_marker[$1]=$2
-      boot_sector[$1]=${3:-} ;;
+      boot_sector[$1]=${3:-}
+      ;;
     biosboot)
       bios_part[$1]=$2
       bios_start[$1]=${3:-}
-      bios_nz[$1]=${4:-0} ;;
+      bios_nz[$1]=${4:-0}
+      ;;
     coreimage)
       core_sectors[$1]=${2:-}
-      core_sum[$1]=${3:-} ;;
+      core_sum[$1]=${3:-}
+      ;;
     mount) mount_dev[$1]=$2 ;;
     pv) pv_devs[$1]+=" $2" ;;
     slave) slaves[$1]+=" $2" ;;
@@ -170,10 +176,12 @@ while read -r kind rest; do
           action) md_action[$dev]=$value ;;
           uuid) md_uuid[$dev]=$value ;;
         esac
-      done ;;
+      done
+      ;;
     member)
       members[$1]+=" $2"
-      member_state[$1,$2]=$3 ;;
+      member_state[$1,$2]=$3
+      ;;
     conf) conf+=("$rest") ;;
     monitor) monitor=${1:-} ;;
   esac
@@ -187,8 +195,8 @@ done
 for id in "${want[@]}"; do
   [[ -n ${drive_kernel[$id]:-} && ${drive_kernel[$id]} != absent ]] || fail "the drive $id is not on the host"
 done
-[[ $firmware == bios ]] ||
-  fail "$host boots in ${firmware^^} mode, and scripts/prove-mirror proves only a BIOS boot loader"
+[[ $firmware == bios ]] \
+  || fail "$host boots in ${firmware^^} mode, and scripts/prove-mirror proves only a BIOS boot loader"
 
 # The arrays on the system drives: those with a member on one of them. Sorted, so
 # the first fault named is the same on every run.
@@ -209,8 +217,8 @@ done
 missing=$((${#drives[@]} - ${#want[@]}))
 for a in "${mirrors[@]}"; do
   [[ ${md_level[$a]} == raid1 ]] || fail "array $a is ${md_level[$a]}, not raid1"
-  [[ ${md_disks[$a]} == "${#drives[@]}" ]] ||
-    fail "array $a has ${md_disks[$a]} member slots, and the system array has ${#drives[@]} drives"
+  [[ ${md_disks[$a]} == "${#drives[@]}" ]] \
+    || fail "array $a has ${md_disks[$a]} member slots, and the system array has ${#drives[@]} drives"
   case ${md_state[$a]} in
     clean | active | active-idle | write-pending | read-auto) ;;
     *) fail "array $a is ${md_state[$a]}, not running" ;;
@@ -227,14 +235,14 @@ for a in "${mirrors[@]}"; do
     [[ -z ${on_drive[$id]:-} ]] || fail "array $a has two members on $id"
     on_drive[$id]=$m
     state=${member_state[$a,$m]}
-    [[ ,$state, == *,in_sync,* && ,$state, != *,faulty,* ]] ||
-      fail "member $m of $a on $id is $state, not in_sync"
+    [[ ,$state, == *,in_sync,* && ,$state, != *,faulty,* ]] \
+      || fail "member $m of $a on $id is $state, not in_sync"
   done
   for id in "${want[@]}"; do
     [[ -n ${on_drive[$id]:-} ]] || fail "array $a has no member on $id"
   done
-  [[ ${md_degraded[$a]} == "$missing" ]] ||
-    fail "array $a is missing ${md_degraded[$a]} members, expected $missing"
+  [[ ${md_degraded[$a]} == "$missing" ]] \
+    || fail "array $a is missing ${md_degraded[$a]} members, expected $missing"
 done
 
 # sits_on <label> <device>: the device sits on a mirror of the system drives, all the way down.
@@ -264,7 +272,7 @@ for target in / /boot; do
   [[ ${mount_dev[$target]:-none} != none ]] || fail "nothing is mounted at $target"
   sits_on "$target" "${mount_dev[$target]}"
 done
-[[ ${mount_dev[/boot/efi]:-none} == none ]] || sits_on /boot/efi "${mount_dev[/boot/efi]}"
+[[ ${mount_dev["/boot/efi"]:-none} == none ]] || sits_on /boot/efi "${mount_dev["/boot/efi"]}"
 for vg in "${vgs[@]}"; do
   [[ -n ${pv_devs[$vg]:-} ]] || fail "the volume group $vg has no physical volume"
   for pv in ${pv_devs[$vg]}; do sits_on "the volume group $vg" "$pv"; done
@@ -285,8 +293,8 @@ for id in "${want[@]}"; do
   [[ ${bios_nz[$id]:-0} =~ ^[0-9]+$ ]] || fail "cannot read the BIOS boot partition of $id: ${bios_nz[$id]} is not a number"
   [[ ${boot_marker[$id]:-0} -gt 0 ]] || fail "no boot loader in the first 440 bytes of $id"
   [[ -n ${bios_part[$id]:-} && ${bios_part[$id]} != none ]] || fail "the drive $id has no BIOS boot partition"
-  [[ ${boot_sector[$id]:-} == "${bios_start[$id]}" ]] ||
-    fail "the boot code of $id looks for its core image at sector ${boot_sector[$id]:-?}, and its BIOS boot partition ${bios_part[$id]} starts at sector ${bios_start[$id]:-?}"
+  [[ ${boot_sector[$id]:-} == "${bios_start[$id]}" ]] \
+    || fail "the boot code of $id looks for its core image at sector ${boot_sector[$id]:-?}, and its BIOS boot partition ${bios_part[$id]} starts at sector ${bios_start[$id]:-?}"
   [[ ${core_sectors[$id]:-} =~ ^[0-9]+$ && ${core_sum[$id]:-} =~ ^[0-9a-f]{64}$ ]] || fail "cannot read the core image of $id"
   [[ ${bios_nz[$id]} -gt 0 && ${core_sectors[$id]} =~ [1-9] ]] || fail "the BIOS boot partition of $id holds no GRUB core image"
   first=${first:-$id}

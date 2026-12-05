@@ -12,4 +12,4 @@
   path: /spec/groups/0/rules/0/annotations
   value:
     summary: Alloy retries its log batches and none gets through.
-    description: 'Alloy on {{ $labels.node }} has sent no log line for 15 minutes and keeps retrying.'
+    description: "Alloy on {{ $labels.node }} has sent no log line for 15 minutes and keeps retrying."

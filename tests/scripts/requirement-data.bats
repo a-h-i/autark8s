@@ -10,7 +10,7 @@ setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx/topology/hosts" "$fx/topology/clusters"
-  cat > "$fx/topology/hosts/a.yaml" <<'YAML'
+  cat >"$fx/topology/hosts/a.yaml" <<'YAML'
 name: a
 storage:
   arrays:
@@ -20,7 +20,7 @@ storage:
     vms: { on: nvme-1, size_gib: 400, encrypted: true }
     hdd: { on: hdd, encrypted: true }
 YAML
-  cat > "$fx/topology/clusters/c.yaml" <<'YAML'
+  cat >"$fx/topology/clusters/c.yaml" <<'YAML'
 name: c
 requirements: { data: customer }
 hosts: [a]

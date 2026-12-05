@@ -17,5 +17,5 @@ cluster=$1
 root=$(repo_root)
 bundle=talos/$cluster/secrets.sops.yaml
 [[ -f $root/$bundle ]] || die "no Talos secrets for $cluster: $bundle"
-sops -d --extract '["certs"]["k8s"]["crt"]' "$root/$bundle" | base64 --decode > "$root/talos/$cluster/kubernetes-ca.crt"
+sops -d --extract '["certs"]["k8s"]["crt"]' "$root/$bundle" | base64 --decode >"$root/talos/$cluster/kubernetes-ca.crt"
 printf 'Wrote talos/%s/kubernetes-ca.crt\n' "$cluster"

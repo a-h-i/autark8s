@@ -29,7 +29,7 @@ setup() {
 
   export HOME=$BATS_TEST_TMPDIR/home TMPDIR=$BATS_TEST_TMPDIR/tmp
   mkdir -p "$HOME/.ssh" "$TMPDIR"
-  printf 'operator-known-hosts-line\n' > "$HOME/.ssh/known_hosts"
+  printf 'operator-known-hosts-line\n' >"$HOME/.ssh/known_hosts"
   export ANSIBLE_LOCAL_TEMP=$BATS_TEST_TMPDIR/ansible-tmp
   unset ANSIBLE_CONFIG ANSIBLE_INVENTORY ANSIBLE_LOG_PATH
   export ANSIBLE_FORCE_COLOR=0 ANSIBLE_NOCOLOR=1
@@ -38,7 +38,7 @@ setup() {
   log=$BATS_TEST_TMPDIR/log
   mkdir -p "$stubs" "$log"
   export STUB_LOG=$log STUB_SSH=unreachable
-  cat > "$stubs/ssh" <<'EOF'
+  cat >"$stubs/ssh" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$STUB_LOG/ssh"
 export STUB_SSH_ARGS="$*"
@@ -52,20 +52,20 @@ case $STUB_SSH in
 esac
 EOF
   for t in scp sftp kexec; do
-    printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "$STUB_LOG/%s"\nexit 1\n' "$t" > "$stubs/$t"
+    printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "$STUB_LOG/%s"\nexit 1\n' "$t" >"$stubs/$t"
   done
   chmod +x "$stubs"/*
   export PATH=$stubs:$PATH
 
   # The play must never call scripts/robot: this one records a call and fails.
-  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "$STUB_LOG/robot"\nexit 1\n' > "$fx/scripts/robot"
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "$STUB_LOG/robot"\nexit 1\n' >"$fx/scripts/robot"
   chmod +x "$fx/scripts/robot"
 
   # The scenario stub answers each observation command exactly as the play sends it, and refuses anything else.
   export STUB_SERVER=$BATS_TEST_TMPDIR/server
   mkdir -p "$STUB_SERVER"
   export STUB_ANSWER=$BATS_TEST_TMPDIR/answer.py STUB_OBSERVED=$BATS_TEST_TMPDIR/obs.json STUB_COMMANDS=$BATS_TEST_TMPDIR/commands.json
-  cat > "$STUB_ANSWER" <<'EOF'
+  cat >"$STUB_ANSWER" <<'EOF'
 import json, os, re, subprocess, sys
 observed, commands, cmd = json.load(open(sys.argv[1]))["commands"], json.load(open(sys.argv[2])), sys.argv[3]
 for c in commands:
@@ -161,8 +161,8 @@ scenario() {
   cp "$gfx/$1.json" "$BATS_TEST_TMPDIR/sc.json"
   A=$addr1 yq -i -p json -o json '.nics[0].addrs = [strenv(A) + "/26"] | .gateway = "192.0.2.1"' "$BATS_TEST_TMPDIR/sc.json"
   [ -z "${2:-}" ] || yq -i -p json -o json "$2" "$BATS_TEST_TMPDIR/sc.json"
-  python3 -I "$gfx/render.py" "$BATS_TEST_TMPDIR/sc.json" > "$STUB_OBSERVED"
-  python3 -I "$repo/ansible/roles/install/filter_plugins/install_guard.py" --commands "$gfx/host-1.declared.json" > "$STUB_COMMANDS"
+  python3 -I "$gfx/render.py" "$BATS_TEST_TMPDIR/sc.json" >"$STUB_OBSERVED"
+  python3 -I "$repo/ansible/roles/install/filter_plugins/install_guard.py" --commands "$gfx/host-1.declared.json" >"$STUB_COMMANDS"
   export STUB_SSH=scenario
 }
 
@@ -176,19 +176,19 @@ scenario_mirror() {
     | .libvirt_uri = "qemu+ssh://root@" + strenv(A) + "/system" | .hardware.uplink.mac = "00:00:5e:00:53:02"
     | .hardware.drives = [] | del(.storage)' "$file"
   yq -p json -o yaml '{"storage": .storage, "hardware": {"drives": [.hardware_drives[] | {"id": ., "capacity_gib": 5589, "type": "hdd", "model": "HDD"}]}}' \
-    "$gfx/host-2.declared.json" > "$BATS_TEST_TMPDIR/mirror-parts.yaml"
+    "$gfx/host-2.declared.json" >"$BATS_TEST_TMPDIR/mirror-parts.yaml"
   P=$BATS_TEST_TMPDIR/mirror-parts.yaml yq -i '. *= load(strenv(P))' "$file"
   cp "$gfx/host-2-rescue.json" "$BATS_TEST_TMPDIR/sc.json"
   A=$addr_mirror yq -i -p json -o json '.nics[0].addrs = [strenv(A) + "/26"] | .gateway = "192.0.2.1"' "$BATS_TEST_TMPDIR/sc.json"
-  python3 -I "$gfx/render.py" "$BATS_TEST_TMPDIR/sc.json" > "$STUB_OBSERVED"
-  python3 -I "$repo/ansible/roles/install/filter_plugins/install_guard.py" --commands "$gfx/host-2.declared.json" > "$STUB_COMMANDS"
-  printf 'luks_passphrase: correct-horse-battery-staple\n' > "$fx/ansible/inventory/host_vars/$host.yml"
+  python3 -I "$gfx/render.py" "$BATS_TEST_TMPDIR/sc.json" >"$STUB_OBSERVED"
+  python3 -I "$repo/ansible/roles/install/filter_plugins/install_guard.py" --commands "$gfx/host-2.declared.json" >"$STUB_COMMANDS"
+  printf 'luks_passphrase: correct-horse-battery-staple\n' >"$fx/ansible/inventory/host_vars/$host.yml"
   export STUB_SSH=scenario
 }
 
 # passphrase <value>: the fixture host-1's luks_passphrase, as a plain host variable.
 passphrase() {
-  V=$1 yq -n -o yaml '.luks_passphrase = strenv(V)' > "$fx/ansible/inventory/host_vars/host-1.yml"
+  V=$1 yq -n -o yaml '.luks_passphrase = strenv(V)' >"$fx/ansible/inventory/host_vars/host-1.yml"
 }
 
 # snapshot: every file under HOME except Ansible's own folder, with its checksum.
@@ -203,26 +203,50 @@ play() {
 
 # untouched: no ssh connection was attempted, and scripts/robot was never called.
 untouched() {
-  if [ -s "$log/ssh" ]; then echo "ssh was called:"; cat "$log/ssh"; return 1; fi
-  if [ -s "$log/robot" ]; then echo "robot was called:"; cat "$log/robot"; return 1; fi
+  if [ -s "$log/ssh" ]; then
+    echo "ssh was called:"
+    cat "$log/ssh"; return 1
+  fi
+  if [ -s "$log/robot" ]; then
+    echo "robot was called:"
+    cat "$log/robot"; return 1
+  fi
 }
 
 # refused_names <text>: the run failed on the names check with this text, before any connection.
 refused_names() {
-  [ "$status" -ne 0 ] || { echo "the run passed"; echo "$output"; return 1; }
-  [[ "$output" == *"$1"* ]] || { echo "expected: $1"; echo "$output"; return 1; }
-  [[ "$output" == *"G1 names"* ]] || { echo "not refused by G1"; echo "$output"; return 1; }
+  [ "$status" -ne 0 ] || {
+    echo "the run passed"
+    echo "$output"; return 1
+  }
+  [[ "$output" == *"$1"* ]] || {
+    echo "expected: $1"
+    echo "$output"; return 1
+  }
+  [[ "$output" == *"G1 names"* ]] || {
+    echo "not refused by G1"
+    echo "$output"; return 1
+  }
   untouched
 }
 
 # nothing_destructive: no task of the jump started, nothing was sent to the server, and scripts/robot was never called.
 nothing_destructive() {
   if [[ $output == *"TASK [install : Refuse to jump without this run's guard verdict and both names]"* ]]; then
-    echo "a task past the guard ran:"; echo "$output"; return 1
+    echo "a task past the guard ran:"
+    echo "$output"; return 1
   fi
-  if [ -s "$log/ssh-unexpected" ]; then echo "a command beyond the observation was sent:"; cat "$log/ssh-unexpected"; return 1; fi
-  if [ -s "$log/scp" ] || [ -s "$log/sftp" ]; then echo "a file was sent"; return 1; fi
-  if [ -s "$log/robot" ]; then echo "robot was called:"; cat "$log/robot"; return 1; fi
+  if [ -s "$log/ssh-unexpected" ]; then
+    echo "a command beyond the observation was sent:"
+    cat "$log/ssh-unexpected"; return 1
+  fi
+  if [ -s "$log/scp" ] || [ -s "$log/sftp" ]; then
+    echo "a file was sent"; return 1
+  fi
+  if [ -s "$log/robot" ]; then
+    echo "robot was called:"
+    cat "$log/robot"; return 1
+  fi
 }
 
 @test "names: no install_host and no limit refuses before any connection" {
@@ -285,7 +309,10 @@ nothing_destructive() {
   [ "$status" -ne 0 ]
   [[ "$output" == *"UNREACHABLE"* ]]
   grep -q "$addr1" "$log/ssh"
-  if grep -v "$addr1" "$log/ssh" | grep -q .; then echo "another host was contacted"; cat "$log/ssh"; return 1; fi
+  if grep -v "$addr1" "$log/ssh" | grep -q .; then
+    echo "another host was contacted"
+    cat "$log/ssh"; return 1
+  fi
   nothing_destructive
 }
 
@@ -293,7 +320,9 @@ nothing_destructive() {
   play -e install_host=host-1 --check
   [[ "$(cat "$log/ssh")" == *"GlobalKnownHostsFile=/dev/null"* ]]
   [[ "$(cat "$log/ssh")" == *"StrictHostKeyChecking=accept-new"* ]]
-  if grep -q -- "UserKnownHostsFile=$HOME/.ssh/known_hosts" "$log/ssh"; then echo "used the operator's file"; return 1; fi
+  if grep -q -- "UserKnownHostsFile=$HOME/.ssh/known_hosts" "$log/ssh"; then
+    echo "used the operator's file"; return 1
+  fi
   [ "$(cat "$HOME/.ssh/known_hosts")" = operator-known-hosts-line ]
   file=$(grep -o 'UserKnownHostsFile=[^ ]*' "$log/ssh" | head -1 | cut -d= -f2)
   [[ $file == "$TMPDIR"/* ]]
@@ -306,7 +335,7 @@ nothing_destructive() {
   [[ "$output" == *"TASK [Gathering Facts]"*"UNREACHABLE"* ]]
   nothing_destructive
   # The stub ssh runs fact gathering on this machine.
-  : > "$log/ssh"
+  : >"$log/ssh"
   STUB_SSH=local play --start-at-task "Install the named host" --limit host-1 -e install_host=host-2 -e erase_confirmed=host-2 -e ansible_python_interpreter="$(command -v python3)"
   [ "$status" -ne 0 ]
   [[ "$output" == *"G1 names: install_host host-2 isn't a host in this play"* ]]
@@ -316,7 +345,7 @@ nothing_destructive() {
 
 @test "start-at: naming a task inside the include runs nothing, on any host" {
   for task in "Jump into the installer" "Observe the server, read only" "Refuse before any change"; do
-    : > "$log/ssh"
+    : >"$log/ssh"
     play --start-at-task "$task" -e install_host=host-1 -e erase_confirmed=host-1
     [[ "$output" == *"No matching task \"$task\" found. Note: --start-at-task can only follow static includes."* ]]
     nothing_destructive
@@ -341,10 +370,15 @@ nothing_destructive() {
   passphrase correct-horse-battery-staple
   before=$(snapshot)
   play -e install_host=host-1 --check
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
   [ "$(snapshot)" = "$before" ]
-  [ ! -s "$log/ssh-unexpected" ] || { echo "unexpected remote commands:"; cat "$log/ssh-unexpected"; return 1; }
-  [ "$(wc -l < "$log/ssh")" -eq "$(yq -p json 'length' "$STUB_COMMANDS")" ]
+  [ ! -s "$log/ssh-unexpected" ] || {
+    echo "unexpected remote commands:"
+    cat "$log/ssh-unexpected"; return 1
+  }
+  [ "$(wc -l <"$log/ssh")" -eq "$(yq -p json 'length' "$STUB_COMMANDS")" ]
   [[ "$output" == *'"device": "/dev/nvme1n1"'* ]]
   [[ "$output" == *'"installer": "https://repo.almalinux.org/almalinux/10/BaseOS/x86_64/os"'* ]]
   [[ "$output" == *"ifname=inst0:00:00:5e:00:53:01 ip=$addr1::192.0.2.1:255.255.255.192:host-1:inst0:none nameserver=192.0.2.53 nameserver=192.0.2.54"* ]]
@@ -397,7 +431,9 @@ nothing_destructive() {
   scenario host-1-rescue '.firmware = "bios" | .boot_order = null'
   passphrase correct-horse-battery-staple
   play -e install_host=host-1 --check
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
   [[ "$output" == *'"firmware=bios"'* ]]
   [[ "$output" != *"earlier_order="* ]]
   [[ "$output" != *"efibootmgr"* ]]
@@ -409,15 +445,22 @@ nothing_destructive() {
   scenario host-1-rescue-with-signatures '.stderr = {"pvs": "  WARNING: File descriptor 3 (pipe:[1]) leaked on pvs invocation.\n", "lsblk": "lsblk: warning\n"}'
   passphrase correct-horse-battery-staple
   play -e install_host=host-1 --check
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
   [[ "$output" == *"volume group system on /dev/nvme1n1p3: destroyed"* ]]
 }
 
 @test "the dry run of a mirrored host shows both target drives, and a kickstart that names both in the host file's order" {
   scenario_mirror
   play -e install_host=host-2 --check
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
-  [ ! -s "$log/ssh-unexpected" ] || { echo "unexpected remote commands:"; cat "$log/ssh-unexpected"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [ ! -s "$log/ssh-unexpected" ] || {
+    echo "unexpected remote commands:"
+    cat "$log/ssh-unexpected"; return 1
+  }
   [[ "$output" == *'"targets"'* ]]
   [[ "$output" == *'"id": "ata-EXAMPLE_HDD_6TB_S0000001"'* ]]
   [[ "$output" == *'"device": "/dev/sdb"'* ]]
@@ -439,8 +482,13 @@ real_run() {
 
 # not_installed: the run failed, the installer was never told to reboot, and the operator's known_hosts is as it was.
 not_installed() {
-  [ "$status" -ne 0 ] || { echo "the run passed"; echo "$output"; return 1; }
-  [ ! -e "$STUB_SERVER/released" ] || { echo "the installer was released"; return 1; }
+  [ "$status" -ne 0 ] || {
+    echo "the run passed"
+    echo "$output"; return 1
+  }
+  [ ! -e "$STUB_SERVER/released" ] || {
+    echo "the installer was released"; return 1
+  }
   [ "$(cat "$HOME/.ssh/known_hosts")" = operator-known-hosts-line ]
   [[ "$output" != *"$sentinel"* ]]
 }
@@ -449,8 +497,13 @@ not_installed() {
   scenario host-1-rescue
   passphrase "$sentinel"
   real_run
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
-  [ ! -s "$log/ssh-unexpected" ] || { echo "unexpected remote commands:"; cat "$log/ssh-unexpected"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [ ! -s "$log/ssh-unexpected" ] || {
+    echo "unexpected remote commands:"
+    cat "$log/ssh-unexpected"; return 1
+  }
   ks=$STUB_SERVER/ks.in
   grep -qx "rootpw --iscrypted '\*'" "$ks"
   grep -q '^sshpw --username=root --sshkey "ssh-' "$ks"
@@ -471,14 +524,18 @@ $addr1 ssh-ed25519 AAAAnewsystem" ]
   [ ! -s "$log/robot" ]
   [ ! -s "$log/scp" ]
   [ ! -s "$log/sftp" ]
-  if ls "$TMPDIR"/*.known_hosts* >/dev/null 2>&1; then echo "the run's known_hosts file is left"; return 1; fi
+  if ls "$TMPDIR"/*.known_hosts* >/dev/null 2>&1; then
+    echo "the run's known_hosts file is left"; return 1
+  fi
 }
 
 @test "a real run on a mirrored host jumps with a kickstart that names every drive of the mirror" {
   scenario_mirror
   play -e install_host=host-2 -e erase_confirmed=host-2 -e "luks_passphrase=$sentinel" -e install_installer_wait=1 \
     -e install_install_wait=1 -e install_reboot_wait=1
-  [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output" | tail -n 30; return 1
+  }
   grep -qx 'system_drives=(ata-EXAMPLE_HDD_6TB_S0000001 ata-EXAMPLE_HDD_6TB_S0000002)' "$STUB_SERVER/ks.in"
   [ -e "$STUB_SERVER/jumped" ]
   [ -e "$STUB_SERVER/released" ]
@@ -488,14 +545,20 @@ $addr1 ssh-ed25519 AAAAnewsystem" ]
   scenario host-1-rescue
   passphrase "$sentinel"
   real_run -vvvv --diff
-  [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output" | tail -n 30; return 1
+  }
   [[ "$output" != *"$sentinel"* ]]
   hits=$(grep -rlF -- "$sentinel" "$BATS_TEST_TMPDIR" | grep -v -e "^$fx/ansible/inventory/host_vars/" -e "^$STUB_SERVER/ks.in$" || true)
-  [ -z "$hits" ] || { echo "the passphrase is in: $hits"; return 1; }
+  [ -z "$hits" ] || {
+    echo "the passphrase is in: $hits"; return 1
+  }
   # A module sent as a file holds its arguments; the kickstart's goes down a pipe.
-  sent=$(awk '/^TASK \[install : Send the kickstart/ { on = 1; next } /^TASK \[/ { on = 0 } on' <<< "$output")
+  sent=$(awk '/^TASK \[install : Send the kickstart/ { on = 1; next } /^TASK \[/ { on = 0 } on' <<<"$output")
   [ -n "$sent" ]
-  [[ "$sent" != *AnsiballZ* ]] || { echo "the task that sends the kickstart wrote its module to the controller's disk"; return 1; }
+  [[ "$sent" != *AnsiballZ* ]] || {
+    echo "the task that sends the kickstart wrote its module to the controller's disk"; return 1
+  }
 }
 
 @test "a jump that can't be prepared leaves the drives alone: the kickstart is removed from the server, and nothing jumps" {
@@ -533,8 +596,13 @@ $addr1 ssh-ed25519 AAAAnewsystem" ]
   scenario host-1-rescue
   passphrase "$sentinel"
   ANSIBLE_HOST_KEY_CHECKING=False real_run
-  [ "$status" -eq 0 ] || { echo "$output" | tail -n 30; return 1; }
-  [ ! -s "$log/ssh-unchecked" ] || { echo "unchecked after the jump:"; cat "$log/ssh-unchecked"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output" | tail -n 30; return 1
+  }
+  [ ! -s "$log/ssh-unchecked" ] || {
+    echo "unchecked after the jump:"
+    cat "$log/ssh-unchecked"; return 1
+  }
 }
 
 @test "a failed install is not rebooted: the installer's last lines are shown, without a line that holds the passphrase" {
@@ -589,7 +657,9 @@ $addr1 ssh-ed25519 AAAAnewsystem" ]
   scenario host-1-rescue
   yq -i '.storage.system.encrypted = false' "$fx/topology/hosts/host-1.yaml"
   STUB_ANSWERS=system real_run
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
   grep -qx "luks_options=''" "$STUB_SERVER/ks.in"
   grep -qx 'encrypted=no' "$STUB_SERVER/ks.in"
   [[ "$output" == *"host-1 is installed, and its system answers"* ]]
@@ -597,7 +667,7 @@ $addr1 ssh-ed25519 AAAAnewsystem" ]
 }
 
 @test "the jump refuses without this run's guard verdict and both names" {
-  cat > "$BATS_TEST_TMPDIR/jump.yml" <<EOF
+  cat >"$BATS_TEST_TMPDIR/jump.yml" <<EOF
 - hosts: host-1
   gather_facts: false
   tasks:
@@ -608,7 +678,9 @@ EOF
     '{"install_verdict": {"ok": true, "targets": [{"id": "a", "device": "/dev/a"}]}, "install_kickstart_problems": [], "install_host": "host-1"}' \
     '{"install_verdict": {"ok": true, "targets": [{"id": "a", "device": "/dev/a"}]}, "install_host": "host-1", "erase_confirmed": "host-1"}'; do
     run ansible-playbook "$BATS_TEST_TMPDIR/jump.yml" -e "$vars"
-    [ "$status" -ne 0 ] || { echo "jumped with $vars"; return 1; }
+    [ "$status" -ne 0 ] || {
+      echo "jumped with $vars"; return 1
+    }
     [[ "$output" == *"The jump runs only after the names check and this run's guard."* ]]
     untouched
   done

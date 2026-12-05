@@ -1,5 +1,4 @@
 name: bsd-userland
-
 # The static checks and the script tests on BSD tools, in a Chimera Linux container (images/bsd-userland/).
 # Advisory: a red run shows but doesn't block a merge unless the branch rules require it.
 on:
@@ -16,15 +15,12 @@ on:
       - .github/workflows/bsd-userland.yaml
   pull_request:
     paths: *paths
-
 permissions:
   contents: read
-
 # A new push cancels the PR's previous run.
 concurrency:
   group: bsd-userland-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 jobs:
   bsd-userland:
     runs-on: ubuntu-latest

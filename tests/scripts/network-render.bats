@@ -11,13 +11,13 @@ setup() {
   fx=$repo/tests/scripts/fixtures/network
   export ANSIBLE_CONFIG=$BATS_TEST_TMPDIR/ansible.cfg ANSIBLE_LOCAL_TEMP=$BATS_TEST_TMPDIR/tmp ANSIBLE_PYTHON_INTERPRETER=$(command -v python3)
   export ANSIBLE_ROLES_PATH=$repo/ansible/roles
-  : > "$ANSIBLE_CONFIG"
+  : >"$ANSIBLE_CONFIG"
   conn=$BATS_TEST_TMPDIR/conn
   mkdir -p "$conn"
   cp "$fx/host.vars.json" "$BATS_TEST_TMPDIR/vars.json"
   cp "$fx/host-first-run.json" "$BATS_TEST_TMPDIR/sc.json"
   uuid=2b7e1f1c-6a4b-4d6e-9a51-0c6a3f5e7d10
-  cat > "$BATS_TEST_TMPDIR/play.yml" <<'EOF'
+  cat >"$BATS_TEST_TMPDIR/play.yml" <<'EOF'
 - name: Render
   hosts: localhost
   gather_facts: false
@@ -43,12 +43,14 @@ vars() { yq -i -p json -o json "$1" "$BATS_TEST_TMPDIR/vars.json"; }
 
 # render: runs the preflight and the render; the keyfiles land in $conn, the changed profiles in result.json.
 render() {
-  python3 -I "$fx/render.py" "$BATS_TEST_TMPDIR/sc.json" "$conn" > "$BATS_TEST_TMPDIR/probe.json"
-  yq -p json -o json '{"network_probe": .}' "$BATS_TEST_TMPDIR/probe.json" > "$BATS_TEST_TMPDIR/probe-vars.json"
+  python3 -I "$fx/render.py" "$BATS_TEST_TMPDIR/sc.json" "$conn" >"$BATS_TEST_TMPDIR/probe.json"
+  yq -p json -o json '{"network_probe": .}' "$BATS_TEST_TMPDIR/probe.json" >"$BATS_TEST_TMPDIR/probe-vars.json"
   run ansible-playbook -i localhost, -c local "$BATS_TEST_TMPDIR/play.yml" \
     -e "@$BATS_TEST_TMPDIR/vars.json" -e "@$BATS_TEST_TMPDIR/probe-vars.json" \
     -e "network_connections_dir=$conn" -e "result=$BATS_TEST_TMPDIR/result.json"
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
 }
 
 # value <file> <group> <key>: the key's value in a keyfile group.
@@ -58,7 +60,7 @@ value() { awk -F= -v g="[$2]" -v k="$3" '/^\[/ { in_g = ($0 == g) } in_g && $1 =
 mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 
 # offline <file>: nmcli validates the keyfile without a daemon and prints it back.
-offline() { nmcli --offline connection modify connection.autoconnect yes < "$1"; }
+offline() { nmcli --offline connection modify connection.autoconnect yes <"$1"; }
 
 @test "two clusters on one vSwitch give one bridge file with no IPv4 and one VLAN file on the uplink's profile" {
   render
@@ -128,14 +130,16 @@ offline() { nmcli --offline connection modify connection.autoconnect yes < "$1";
   render
   for f in "$conn"/*; do
     run offline "$f"
-    [ "$status" -eq 0 ] || { echo "$f: $output"; return 1; }
+    [ "$status" -eq 0 ] || {
+      echo "$f: $output"; return 1
+    }
   done
 }
 
 @test "nmcli rejects the VLAN file without its parent, so the offline check can fail" {
   command -v nmcli >/dev/null || skip "no nmcli"
   render
-  grep -v '^parent=' "$conn/autark8s-vlan4000.nmconnection" > "$BATS_TEST_TMPDIR/no-parent.nmconnection"
+  grep -v '^parent=' "$conn/autark8s-vlan4000.nmconnection" >"$BATS_TEST_TMPDIR/no-parent.nmconnection"
   run offline "$BATS_TEST_TMPDIR/no-parent.nmconnection"
   [ "$status" -ne 0 ]
   [[ "$output" == *"vlan.parent: property is not specified"* ]]

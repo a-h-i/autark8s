@@ -1,0 +1,4 @@
+# Prettier formats YAML, JSON and Markdown. Indent and line endings come from .editorconfig.
+printWidth: 120
+# A paragraph keeps the line breaks it was written with.
+proseWrap: preserve

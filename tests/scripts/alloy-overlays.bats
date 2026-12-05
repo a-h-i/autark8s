@@ -18,7 +18,7 @@ setup() {
 # every_signal <write>: an overlay "all-<write>" with every signal and the given way to write.
 every_signal() {
   mkdir -p "$c/all-$1"
-  cat > "$c/all-$1/kustomization.yaml" <<YAML
+  cat >"$c/all-$1/kustomization.yaml" <<YAML
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
@@ -40,13 +40,17 @@ env_of() {
 @test "every signal with the local writer is valid Alloy" {
   every_signal local
   run "$repo/scripts/check" --root "$fx" --only alloy-syntax
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
 }
 
 @test "every signal with the remote writer is valid Alloy" {
   every_signal remote
   run "$repo/scripts/check" --root "$fx" --only alloy-syntax
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
 }
 
 @test "ci's two Alloy releases read the ingest address, under DNS_DOMAIN, from the egress policy" {

@@ -12,6 +12,7 @@ Before building one, ask: who opens this, and what do they want to know when the
   The question: <what the reader wants to know>
   Opened when: <what makes someone open it>
   ```
+
 - **The panels follow the question.** Start from what answers it, and the layout falls into place. A panel that answers a different question is a sign it belongs on another dashboard, or nowhere.
 
 ## Alerts detect, dashboards explain

@@ -56,6 +56,7 @@ scripts/robot vswitch status <vswitch>
    - **Stop** if a volume is destroyed or replaced, or a VM is on another host's provider.
 
    Then `scripts/tofu <cluster> apply "$XDG_RUNTIME_DIR/autark8s/<cluster>/plan.tfplan"`.
+
 4. **The check:** on each host, `ssh root@<ip> virsh domiflist <vm>` shows each VM's node NIC on `br-vlan<vlan>`. The running VMs move without a restart. When one still shows the old bridge, restart the VMs one at a time, the control plane first.
 5. **The nodes:**
 
@@ -68,6 +69,7 @@ scripts/robot vswitch status <vswitch>
 
    - Expected: every node `Ready` and both DaemonSets rolled out. The workers showed `NotReady` for about a minute while their NICs moved; that is the downtime.
    - `kubectl -n kube-system exec <cilium pod> -c cilium-agent -- cilium-dbg status` shows WireGuard with one peer for each other node.
+
 6. **The old bridge:** `scripts/ansible host <each host> --apply` deletes it, as no VM uses it any more. Without this, it stays, empty.
 7. **Public addresses,** when the cluster takes them from the vSwitch: `scripts/prove-public-reply <cluster> <hostname>` prints `PASS` for each; [public-address-not-answering.md](../troubleshooting/public-address-not-answering.md) says what a healthy address looks like and how to read a capture.
 

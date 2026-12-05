@@ -4,12 +4,12 @@ How people sign in to the clusters, to Grafana and to Radar, and what they may d
 
 ## 1. The rules
 
-| Rule | Enforced by |
-|---|---|
-| `talos/oidc.yaml` has only known keys, and values the API server accepts | The `oidc-schema` check |
+| Rule                                                                        | Enforced by                                                                                                              |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `talos/oidc.yaml` has only known keys, and values the API server accepts    | The `oidc-schema` check                                                                                                  |
 | Grafana and Radar use the same issuer, claims and prefix as the API servers | The `operator-oidc-vars` check, which compares `kubernetes/clusters/base/operator-oidc-vars.yaml` with `talos/oidc.yaml` |
-| A token with no group is refused, and so is one that lacks a required claim | Each API server, from the config the `talos-config` module renders |
-| Someone whose group no binding names can do nothing | Kubernetes RBAC: nothing is granted by default |
+| A token with no group is refused, and so is one that lacks a required claim | Each API server, from the config the `talos-config` module renders                                                       |
+| Someone whose group no binding names can do nothing                         | Kubernetes RBAC: nothing is granted by default                                                                           |
 
 ## 2. The convention: one provider, one set of roles, a client per app
 

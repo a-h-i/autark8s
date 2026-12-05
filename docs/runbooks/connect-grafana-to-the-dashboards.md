@@ -31,6 +31,7 @@ Grafana's Git Sync wizard sends the repository with webhooks on before it shows 
    curl -s -H "Authorization: Bearer $GRAFANA_TOKEN" $G/apis/provisioning.grafana.app/v0alpha1/namespaces/default/connections \
      | jq '.items[] | {name: .metadata.name, title: .spec.title, webhook: .spec.webhook}'
    ```
+
 4. The repository, with that name in place of `<connection>`:
 
    ```
@@ -61,6 +62,7 @@ Grafana's Git Sync wizard sends the repository with webhooks on before it shows 
    yq -o json . repository.yaml | curl -s -X POST -H "Authorization: Bearer $GRAFANA_TOKEN" -H 'Content-Type: application/json' \
      --data-binary @- $G/apis/provisioning.grafana.app/v0alpha1/namespaces/default/repositories
    ```
+
 5. Delete the service account `git-sync-setup`.
 
 Expect: under **Provisioning**, the repository syncs, and the folder `Dashboards` holds a subfolder per folder under `dashboards/`, with every dashboard in it.

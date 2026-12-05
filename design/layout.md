@@ -21,9 +21,13 @@ How this repo is organised so that it can run several clusters on several hosts.
 .
 ├── .sops.yaml                      who can decrypt what, by path (§6)
 ├── .gitleaks.toml                  secret-scan rules for scripts/check
-├── .editorconfig                   UTF-8, LF, final newline, no trailing whitespace, 2-space indents
+├── .editorconfig                   UTF-8, LF, final newline, no trailing whitespace, 2-space indents; shfmt's options
+├── .prettierrc.yaml                Prettier's settings for YAML, JSON and Markdown
+├── .prettierignore                 the files Prettier and `mise run format-yaml` leave alone
+├── ruff.toml                       ruff's settings for Python
+├── .shellcheckrc                   shellcheck's settings
 ├── .github/workflows/              CI: scripts/check and the script tests, the same on a BSD userland, and Renovate every day
-├── mise.toml                       pinned tool versions
+├── mise.toml                       pinned tool versions, and the tasks: check, test, format
 ├── mise.lock                       their download URLs and checksums, written by `mise lock`
 ├── renovate.json                   where Renovate finds the pinned versions; scripts/outdated runs it
 ├── AGENTS.md                       instructions for coding agents; CLAUDE.md imports it
@@ -156,16 +160,17 @@ kubernetes/
 
 ### 3.1 The layers
 
-| Layer (Flux Kustomization) | Path | Depends on | Holds |
-|---|---|---|---|
-| `flux-system`, created by the FluxInstance | `kubernetes/clusters/<cluster>` | — | Flux itself, `cluster-vars`, the load-balancer pool inputs, the layer Kustomizations. No secrets, so it needs no decryption. |
-| `infra-controllers` | `kubernetes/infrastructure/controllers/<cluster>` | — | CRDs, operators and controllers. `wait: true`, so CRDs and webhooks are up before the next layer starts. |
-| `infra-configs` | `kubernetes/infrastructure/configs/<cluster>` | `infra-controllers` | Cluster-wide custom resources: issuers, the Gateway, the IP pool, platform alerts, RBAC. |
-| `apps` | `kubernetes/apps/<cluster>` | `infra-configs` | Workloads, including observability, and the custom resources each app owns. `wait: false`: an app that is slow to become ready doesn't hold the layer back. |
+| Layer (Flux Kustomization)                 | Path                                              | Depends on          | Holds                                                                                                                                                       |
+| ------------------------------------------ | ------------------------------------------------- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `flux-system`, created by the FluxInstance | `kubernetes/clusters/<cluster>`                   | —                   | Flux itself, `cluster-vars`, the load-balancer pool inputs, the layer Kustomizations. No secrets, so it needs no decryption.                                |
+| `infra-controllers`                        | `kubernetes/infrastructure/controllers/<cluster>` | —                   | CRDs, operators and controllers. `wait: true`, so CRDs and webhooks are up before the next layer starts.                                                    |
+| `infra-configs`                            | `kubernetes/infrastructure/configs/<cluster>`     | `infra-controllers` | Cluster-wide custom resources: issuers, the Gateway, the IP pool, platform alerts, RBAC.                                                                    |
+| `apps`                                     | `kubernetes/apps/<cluster>`                       | `infra-configs`     | Workloads, including observability, and the custom resources each app owns. `wait: false`: an app that is slow to become ready doesn't hold the layer back. |
 
 All layers except `flux-system` set `prune: true`, `decryption` with the provider `sops` and the key in the Secret `sops-age`, and `postBuild.substituteFrom` the `cluster-vars` ConfigMap. The two infrastructure layers also substitute from `dns-vars` (§3.4), and `apps` from every settings ConfigMap beside it. They are written once, in `kubernetes/clusters/base/`; each cluster's name fills in the path.
 
 **What goes where:**
+
 - **An operator and the things it manages are split.** The operator is a controller. Each instance it manages goes with whoever uses it.
   - For example, the CloudNativePG operator goes in `controllers`, and an app's Postgres `Cluster` goes with the app, in `apps/base/<app>/`.
 - **A data service only one app uses is a part of that app:** its own folder under the app's, such as `apps/base/<app>/cache-valkey/`, not a base of its own.
@@ -208,6 +213,7 @@ A cluster that serves HTTPS runs Envoy Gateway, external-dns and cert-manager's 
 ### 4.1 How a cluster picks and customises
 
 A cluster folder lists what it runs. Each entry either:
+
 - points at the base directly, when the cluster changes nothing; or
 - is a subfolder of its own that extends the base.
 
@@ -218,8 +224,8 @@ Every patch lives in the subfolder of the component it changes, never in the clu
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
-  - ../base/gateway-api-crds        # the base, unchanged
-  - cilium                          # subfolder: this cluster's values
+  - ../base/gateway-api-crds # the base, unchanged
+  - cilium # subfolder: this cluster's values
 ```
 
 Apps nearly always get a subfolder, because their secrets and hostnames are per cluster. The base holds what every cluster shares, and the overlay adds this cluster's secrets, hostname and sizes:
@@ -230,38 +236,38 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - ../../base/<app>
-  - secrets.sops.yaml               # encrypted to admins + the observability key
+  - secrets.sops.yaml # encrypted to admins + the observability key
 patches:
-  - path: helmrelease-patch.yaml    # hostname, sizes, retention
+  - path: helmrelease-patch.yaml # hostname, sizes, retention
 ```
 
 ```yaml
 # kubernetes/clusters/base/apps.yaml, with CLUSTER replaced by the cluster's name
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
-metadata: {name: apps, namespace: flux-system}
+metadata: { name: apps, namespace: flux-system }
 spec:
   interval: 10m
-  sourceRef: {kind: GitRepository, name: flux-system}
+  sourceRef: { kind: GitRepository, name: flux-system }
   path: ./kubernetes/apps/CLUSTER
   prune: true
   timeout: 45m
   wait: false
-  dependsOn: [{name: infra-configs}]
-  decryption: {provider: sops, secretRef: {name: sops-age}}
+  dependsOn: [{ name: infra-configs }]
+  decryption: { provider: sops, secretRef: { name: sops-age } }
   postBuild:
-    substituteFrom: [{kind: ConfigMap, name: cluster-vars}]
+    substituteFrom: [{ kind: ConfigMap, name: cluster-vars }]
 ```
 
 ### 4.2 Which tool for which difference
 
-| Kind of difference | Tool | Example |
-|---|---|---|
-| A fact about the cluster that many components share | `cluster-vars`, substituted by Flux | cluster name, domain, bucket names |
-| A choice about one component | a Kustomize patch in the component's subfolder of the overlay | an app's sizes, Loki's retention |
-| Config files or environment for an app | `configMapGenerator` in the base, with `behavior: merge` in the overlay | an app's settings file |
-| An optional part that also changes other parts | a Kustomize **component** that the overlay opts into, never touching the security policies | Tempo, for a cluster that needs tracing: adds Tempo and patches Grafana's data sources and Alloy's pipeline |
-| Many near-identical objects from a list | a Flux Operator **ResourceSet** | objects that differ only in name and size |
+| Kind of difference                                  | Tool                                                                                       | Example                                                                                                     |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| A fact about the cluster that many components share | `cluster-vars`, substituted by Flux                                                        | cluster name, domain, bucket names                                                                          |
+| A choice about one component                        | a Kustomize patch in the component's subfolder of the overlay                              | an app's sizes, Loki's retention                                                                            |
+| Config files or environment for an app              | `configMapGenerator` in the base, with `behavior: merge` in the overlay                    | an app's settings file                                                                                      |
+| An optional part that also changes other parts      | a Kustomize **component** that the overlay opts into, never touching the security policies | Tempo, for a cluster that needs tracing: adds Tempo and patches Grafana's data sources and Alloy's pipeline |
+| Many near-identical objects from a list             | a Flux Operator **ResourceSet**                                                            | objects that differ only in name and size                                                                   |
 
 Optional parts are opted into rather than deleted from a base. Deleting with patches is brittle, and the base stays a true common core.
 
@@ -297,11 +303,11 @@ ResourceSets come from the Flux Operator, so Flux is installed through it instea
 
 `.sops.yaml` creation rules, explained in [secrets.md](secrets.md):
 
-| Path | Recipients |
-|---|---|
-| `kubernetes/infrastructure/*/<cluster>/**`, `kubernetes/apps/<cluster>/**` | admins + that cluster's key |
-| `talos/**`, `tofu/**`, `ansible/**`, `accounts/**` | admins only |
-| `kubernetes/**/base/**`, `kubernetes/clusters/**` | none: no secrets allowed here |
+| Path                                                                       | Recipients                    |
+| -------------------------------------------------------------------------- | ----------------------------- |
+| `kubernetes/infrastructure/*/<cluster>/**`, `kubernetes/apps/<cluster>/**` | admins + that cluster's key   |
+| `talos/**`, `tofu/**`, `ansible/**`, `accounts/**`                         | admins only                   |
+| `kubernetes/**/base/**`, `kubernetes/clusters/**`                          | none: no secrets allowed here |
 
 - A base is shared by clusters with different keys, so it can't hold a secret any one cluster can decrypt.
 - The `sops-placement` check in `scripts/check` fails if an encrypted file appears under a `base/` or `kubernetes/clusters/`.

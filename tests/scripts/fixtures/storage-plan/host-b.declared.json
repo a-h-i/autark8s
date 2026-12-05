@@ -1,38 +1,35 @@
 {
- "storage": {
-  "arrays": {
-   "hdd": {
-    "raid": 1,
-    "drives": [
-     "ata-EXAMPLE_HDD_2TB_S0000001",
-     "ata-EXAMPLE_HDD_2TB_S0000002"
-    ]
-   }
+  "storage": {
+    "arrays": {
+      "hdd": {
+        "raid": 1,
+        "drives": ["ata-EXAMPLE_HDD_2TB_S0000001", "ata-EXAMPLE_HDD_2TB_S0000002"]
+      }
+    },
+    "system": {
+      "on": "nvme-EXAMPLE_NVME_512GB_S0000003",
+      "boot_gib": 1,
+      "root_gib": 40,
+      "encrypted": true,
+      "fs": "xfs"
+    },
+    "volume_groups": {
+      "vms": {
+        "on": "nvme-EXAMPLE_NVME_512GB_S0000003",
+        "size_gib": 435,
+        "encrypted": true
+      },
+      "hdd": {
+        "on": "hdd",
+        "encrypted": true
+      }
+    }
   },
-  "system": {
-   "on": "nvme-EXAMPLE_NVME_512GB_S0000003",
-   "boot_gib": 1,
-   "root_gib": 40,
-   "encrypted": true,
-   "fs": "xfs"
-  },
-  "volume_groups": {
-   "vms": {
-    "on": "nvme-EXAMPLE_NVME_512GB_S0000003",
-    "size_gib": 435,
-    "encrypted": true
-   },
-   "hdd": {
-    "on": "hdd",
-    "encrypted": true
-   }
-  }
- },
- "hardware_drives": [
-  "ata-EXAMPLE_HDD_2TB_S0000001",
-  "ata-EXAMPLE_HDD_2TB_S0000002",
-  "nvme-EXAMPLE_NVME_512GB_S0000003"
- ],
- "has_passphrase": true,
- "check_mode": false
+  "hardware_drives": [
+    "ata-EXAMPLE_HDD_2TB_S0000001",
+    "ata-EXAMPLE_HDD_2TB_S0000002",
+    "nvme-EXAMPLE_NVME_512GB_S0000003"
+  ],
+  "has_passphrase": true,
+  "check_mode": false
 }

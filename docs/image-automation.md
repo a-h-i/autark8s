@@ -131,8 +131,8 @@ spec:
     name: my-app
     namespace: my-app
   filterTags:
-    pattern: '^main-[a-f0-9]{7}-(?P<ts>[0-9]+)$'
-    extract: '$ts'
+    pattern: "^main-[a-f0-9]{7}-(?P<ts>[0-9]+)$"
+    extract: "$ts"
   policy:
     numerical:
       order: asc

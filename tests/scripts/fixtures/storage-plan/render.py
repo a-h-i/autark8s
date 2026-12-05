@@ -4,6 +4,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 """Renders a host description (a scenario) as the raw command outputs the storage role observes."""
+
 import json
 import os
 import sys
@@ -57,8 +58,9 @@ class Render:
     def node(self, name, typ, size, parent=None, **kw):
         if name not in self.blk:
             sector = self.blk[parent]["log-sec"] if parent else kw.pop("sector", 512)
-            self.blk[name] = dict(name=name, type=typ, size=size, pkname=parent, start=None, fstype=None, uuid=None,
-                                  mountpoints=[None])
+            self.blk[name] = dict(
+                name=name, type=typ, size=size, pkname=parent, start=None, fstype=None, uuid=None, mountpoints=[None]
+            )
             self.blk[name]["log-sec"] = sector
             self.blk[name].update(kw)
             self.order.append(name)
@@ -90,8 +92,9 @@ class Render:
                 path = "/dev/mapper/" + name
                 msize = lk.get("size", size - offset)
                 self.node(path, "crypt", msize, dev, **{"log-sec": sector})
-                self.crypt[name] = dict(device=lk.get("status_device", dev), offset=offset // 512, size=msize // 512,
-                                        sector=sector)
+                self.crypt[name] = dict(
+                    device=lk.get("status_device", dev), offset=offset // 512, size=msize // 512, sector=sector
+                )
                 self.content(path, msize, lk.get("content"), where + ":luks")
         elif "pv" in c:
             self.pv(dev, size, c["pv"], where)
@@ -120,8 +123,8 @@ class Render:
                 pos = max(pos, start + n)
             if lv["name"].startswith("[") or lv.get("hidden"):
                 continue
-            dm = "/dev/mapper/%s-%s" % (vg.replace("-", "--"), lv["name"].replace("-", "--"))
-            self.alias["/dev/%s/%s" % (vg, lv["name"])] = dm
+            dm = f"/dev/mapper/{vg.replace('-', '--')}-{lv['name'].replace('-', '--')}"
+            self.alias[f"/dev/{vg}/{lv['name']}"] = dm
             if lv.get("visible", True):
                 self.node(dm, "lvm", sum(n for _, n in ranges) * EXTENT, dev, fstype=lv.get("fs"), uuid=lv.get("uuid"))
                 if lv.get("mount"):
@@ -130,11 +133,18 @@ class Render:
         for lv in p.get("lvs", []):
             if any(x["lv_name"] == lv["name"] and x["vg_uuid"] == vg_uuid for x in self.lvs):
                 continue
-            attr = lv.get("attr") or ("-wi-a%s----" % ("o" if lv.get("open") else "-"))
-            self.lvs.append(dict(lv_name=lv["name"], vg_name=vg, vg_uuid=vg_uuid,
-                                 lv_path="" if lv["name"].startswith("[") else "/dev/%s/%s" % (vg, lv["name"]),
-                                 lv_dm_path="/dev/mapper/%s-%s" % (vg.replace("-", "--"), lv["name"].strip("[]").replace("-", "--")),
-                                 lv_attr=attr, lv_size=str(sum(n for _, n in (lv.get("segments") or [[0, lv["extents"]]])) * EXTENT)))
+            attr = lv.get("attr") or (f"-wi-a{'o' if lv.get('open') else '-'}----")
+            self.lvs.append(
+                dict(
+                    lv_name=lv["name"],
+                    vg_name=vg,
+                    vg_uuid=vg_uuid,
+                    lv_path="" if lv["name"].startswith("[") else f"/dev/{vg}/{lv['name']}",
+                    lv_dm_path=f"/dev/mapper/{vg.replace('-', '--')}-{lv['name'].strip('[]').replace('-', '--')}",
+                    lv_attr=attr,
+                    lv_size=str(sum(n for _, n in (lv.get("segments") or [[0, lv["extents"]]])) * EXTENT),
+                )
+            )
         segs.sort()
         free = []
         cur = 0
@@ -145,11 +155,23 @@ class Render:
         if cur < count:
             free.append((cur, count - cur))
         for start, n, name in sorted(segs + [(s, n, "") for s, n in free]):
-            self.segs.append(dict(pv_name=dev, vg_uuid=vg_uuid, pvseg_start=str(start), pvseg_size=str(n), lv_name=name))
-        self.pvs.append(dict(pv_name=dev, vg_name=vg, pv_uuid=self.blk[dev]["uuid"], vg_uuid=vg_uuid,
-                             dev_size=str(dev_size), pv_size=str(count * EXTENT), pe_start=str(pe_start),
-                             pv_pe_count=str(count), pv_pe_alloc_count=str(used),
-                             _listed=p.get("in_devices_file", True)))
+            self.segs.append(
+                dict(pv_name=dev, vg_uuid=vg_uuid, pvseg_start=str(start), pvseg_size=str(n), lv_name=name)
+            )
+        self.pvs.append(
+            dict(
+                pv_name=dev,
+                vg_name=vg,
+                pv_uuid=self.blk[dev]["uuid"],
+                vg_uuid=vg_uuid,
+                dev_size=str(dev_size),
+                pv_size=str(count * EXTENT),
+                pe_start=str(pe_start),
+                pv_pe_count=str(count),
+                pv_pe_alloc_count=str(used),
+                _listed=p.get("in_devices_file", True),
+            )
+        )
         if vg:
             self.vgs.setdefault(vg_uuid, dict(vg_name=vg, vg_uuid=vg_uuid, vg_extent_size=str(EXTENT), pv_count=0))
             self.vgs[vg_uuid]["pv_count"] += 1
@@ -166,43 +188,60 @@ class Render:
                 parts = d.get("partitions", [])
                 for p in parts:
                     sep = "p" if dev[-1].isdigit() else ""
-                    pdev = "%s%s%d" % (dev, sep, p["n"])
+                    pdev = f"{dev}{sep}{p['n']}"
                     pu = p.get("uuid", uid(did, p["n"], "part"))
                     p["uuid"] = pu
                     psize = p["size"] * sector
-                    self.node(pdev, "part", p.get("kernel_size", psize), dev,
-                              start=p.get("kernel_start", p["start"]) * sector // 512)
+                    self.node(
+                        pdev,
+                        "part",
+                        p.get("kernel_size", psize),
+                        dev,
+                        start=p.get("kernel_start", p["start"]) * sector // 512,
+                    )
                     if p.get("kernel_missing"):
                         self.kids[dev].remove(pdev)
                         self.order.remove(pdev)
                         del self.blk[pdev]
                         continue
-                    self.content(pdev, psize, p.get("content"), "%s:%d" % (did, p["n"]))
+                    self.content(pdev, psize, p.get("content"), f"{did}:{p['n']}")
                 self.content(dev, size, d.get("content"), did)
                 if key == "drives" or d.get("by_id", True):
                     self.out["resolve:" + did] = dict(rc=0, stdout=dev + "\n")
                 table = d.get("table", "gpt" if parts else None)
                 self.tables[dev] = table
                 if table:
-                    pt = dict(label=table, id=uid(did, "table").upper() if table == "gpt" else "0x1234abcd",
-                              device=dev, unit="sectors", sectorsize=sector,
-                              partitions=[])
+                    pt = dict(
+                        label=table,
+                        id=uid(did, "table").upper() if table == "gpt" else "0x1234abcd",
+                        device=dev,
+                        unit="sectors",
+                        sectorsize=sector,
+                        partitions=[],
+                    )
                     if table == "gpt":
                         pt["firstlba"] = d.get("firstlba", 2048 if sector == 512 else 256)
                         pt["lastlba"] = size // sector - (34 if sector == 512 else 6)
                     for p in parts:
                         if p.get("disk_missing"):
                             continue
-                        e = dict(node="%s%s%d" % (dev, "p" if dev[-1].isdigit() else "", p["n"]), start=p["start"],
-                                 size=p.get("disk_size", p["size"]), type=p.get("type", "E6D6D379-F507-44C2-A23C-238F2A3DF928"),
-                                 uuid=p["uuid"].upper())
+                        e = dict(
+                            node=f"{dev}{'p' if dev[-1].isdigit() else ''}{p['n']}",
+                            start=p["start"],
+                            size=p.get("disk_size", p["size"]),
+                            type=p.get("type", "E6D6D379-F507-44C2-A23C-238F2A3DF928"),
+                            uuid=p["uuid"].upper(),
+                        )
                         if p.get("name"):
                             e["name"] = p["name"]
                         pt["partitions"].append(e)
                     self.out["sfdisk:" + did] = dict(rc=0, stdout=json.dumps({"partitiontable": pt}, indent=3))
                 else:
                     self.out["sfdisk:" + did] = dict(
-                        rc=1, stdout="", stderr="sfdisk: /dev/disk/by-id/%s: does not contain a recognized partition table" % did)
+                        rc=1,
+                        stdout="",
+                        stderr=f"sfdisk: /dev/disk/by-id/{did}: does not contain a recognized partition table",
+                    )
 
     def arrays(self):
         """Renders each array over its members, whole drives or partitions. An array's `removed` members still carry
@@ -221,9 +260,9 @@ class Render:
                     self.blk[m]["uuid"] = md_dashed(mu)
                 if meta == "1.0" and "fs" in (a.get("content") or {}):
                     self.member_fs[m] = (a["content"]["fs"], a["content"].get("uuid", uid("md:" + key, "fs")))
-            lines.append("ARRAY /dev/md/%s  level=raid1 metadata=%s num-devices=%d UUID=%s%s\n   devices=%s"
-                         % (name.split(":")[-1], meta, a.get("raid_devices", len(listed)), mu,
-                            " name=" + name if a.get("examine_name", True) else "", ",".join(listed)))
+            lines.append(
+                f"ARRAY /dev/md/{name.split(':')[-1]}  level=raid1 metadata={meta} num-devices={a.get('raid_devices', len(listed))} UUID={mu}{' name=' + name if a.get('examine_name', True) else ''}\n   devices={','.join(listed)}"
+            )
             dev = a.get("dev")
             if not dev:
                 continue
@@ -232,14 +271,20 @@ class Render:
             for m in inside:
                 self.node(dev, a.get("level", "raid1"), size, m)
             base = os.path.basename(dev)
-            exp = ["MD_LEVEL=" + a.get("level", "raid1"), "MD_DEVICES=%d" % a.get("raid_devices", len(members)),
-                   "MD_METADATA=" + meta, "MD_UUID=" + mu, "MD_DEVNAME=" + name.split(":")[-1], "MD_NAME=" + name]
+            exp = [
+                "MD_LEVEL=" + a.get("level", "raid1"),
+                f"MD_DEVICES={a.get('raid_devices', len(members))}",
+                "MD_METADATA=" + meta,
+                "MD_UUID=" + mu,
+                "MD_DEVNAME=" + name.split(":")[-1],
+                "MD_NAME=" + name,
+            ]
             for i, m in enumerate(inside):
                 tag = m.replace("/", "_")[1:]
-                role = "spare" if m in a.get("rebuilding", []) else "%d" % i
-                exp += ["MD_DEVICE_%s_ROLE=%s" % (tag, role), "MD_DEVICE_%s_DEV=%s" % (tag, m)]
+                role = "spare" if m in a.get("rebuilding", []) else f"{i}"
+                exp += [f"MD_DEVICE_{tag}_ROLE={role}", f"MD_DEVICE_{tag}_DEV={m}"]
             self.out["mdadm-detail:" + base] = dict(rc=0, stdout="\n".join(exp) + "\n")
-            self.out["md-degraded:" + base] = dict(rc=0, stdout="%d\n" % a.get("degraded", 0))
+            self.out["md-degraded:" + base] = dict(rc=0, stdout=f"{a.get('degraded', 0)}\n")
             self.content(dev, size, a.get("content"), "md:" + key)
         self.out["mdadm-examine"] = dict(rc=0, stdout="\n".join(lines) + ("\n" if lines else ""))
 
@@ -247,20 +292,29 @@ class Render:
         for did, dev in self.drive_devs.items():
             if dev in self.member_sb:
                 mu, name = self.member_sb[dev]
-                self.out["md-member:" + did] = dict(rc=0, stdout="MD_LEVEL=raid1\nMD_DEVICES=2\nMD_NAME=%s\nMD_UUID=%s\n"
-                                                    "MD_UPDATE_TIME=1763500000\nMD_EVENTS=42\n" % (name, mu))
+                self.out["md-member:" + did] = dict(
+                    rc=0,
+                    stdout=f"MD_LEVEL=raid1\nMD_DEVICES=2\nMD_NAME={name}\nMD_UUID={mu}\n"
+                    "MD_UPDATE_TIME=1763500000\nMD_EVENTS=42\n",
+                )
             else:
                 self.out["md-member:" + did] = dict(rc=1, stdout="")
         for name, b in self.blk.items():
             if b["type"] not in ("disk", "part", "crypt") and not b["type"].startswith("raid"):
                 continue
-            table = {"gpt": ["gpt", "gpt", "PMBR"], "dos": ["dos"]}.get(self.tables.get(name), []) if b["type"] == "disk" else []
+            table = (
+                {"gpt": ["gpt", "gpt", "PMBR"], "dos": ["dos"]}.get(self.tables.get(name), [])
+                if b["type"] == "disk"
+                else []
+            )
             signs = [dict(type=t, uuid=None) for t in table]
             if b["fstype"] and name not in self.sc.get("wipefs_blank", []):
                 signs.append(dict(type=b["fstype"], uuid=b["uuid"]))
             if name in self.member_fs:
                 signs.append(dict(type=self.member_fs[name][0], uuid=self.member_fs[name][1]))
-            self.out["wipefs:" + os.path.basename(name)] = dict(rc=0, stdout=json.dumps({"signatures": signs}, indent=3))
+            self.out["wipefs:" + os.path.basename(name)] = dict(
+                rc=0, stdout=json.dumps({"signatures": signs}, indent=3)
+            )
 
     def tree(self, name):
         """Returns a device as lsblk prints it: the kernel's columns only."""
@@ -306,47 +360,63 @@ class Render:
         allpvs = [{k: v for k, v in p.items() if k != "_listed"} for p in self.pvs]
         self.out["pvs"] = dict(rc=0, stdout=self.lvm_report("pv", listed))
         self.out["pvs-all"] = dict(rc=0, stdout=self.lvm_report("pv", allpvs))
-        vgs = [dict(v, pv_count=str(v["pv_count"])) for v in self.vgs.values() if v["vg_name"] not in self.sc.get("vgs_hidden", [])]
+        vgs = [
+            dict(v, pv_count=str(v["pv_count"]))
+            for v in self.vgs.values()
+            if v["vg_name"] not in self.sc.get("vgs_hidden", [])
+        ]
         self.out["vgs"] = dict(rc=0, stdout=self.lvm_report("vg", vgs))
         self.out["lvs"] = dict(rc=0, stdout=self.lvm_report("lv", self.lvs))
         self.out["pvs-segments"] = dict(rc=0, stdout=self.lvm_report("pvseg", self.segs))
         for dev, l in self.luks.items():
-            self.out["luks-dump:" + os.path.basename(dev)] = dict(rc=0, stdout=(
-                "LUKS header information\nVersion:       \t2\nEpoch:         \t3\nMetadata area: \t16384 [bytes]\n"
-                "Keyslots area: \t16744448 [bytes]\nUUID:          \t%s\nLabel:         \t%s\n"
-                "Subsystem:     \t(no subsystem)\nFlags:       \t(no flags)\n\nData segments:\n  0: crypt\n"
-                "\toffset: %d [bytes]\n\tlength: (whole device)\n\tcipher: aes-xts-plain64\n\tsector: %d [bytes]\n\n"
-                "Keyslots:\n  0: luks2\n\tKey:        512 bits\n\tPBKDF:      argon2id\n"
-                "\tSalt:       3a 1f 00 9c 5e 2b 77 41 d0 aa 13 6f 82 c4 19 e5\n\tArea offset:32768 [bytes]\n"
-                "\tDigest ID:  0\nTokens:\nDigests:\n  0: pbkdf2\n\tHash:       sha256\n"
-                "\tSalt:       9b 02 4c 11 e8 5d 3f a6 70 2e c9 84 1b 66 d3 0a\n"
-                "\tDigest:     4f 8a 21 c3 9e 07 b5 66 12 d8 3c 90 af 41 7e 25\n"
-                % (l["uuid"], l["label"] or "(no label)", l["offset"], l["sector"])))
+            self.out["luks-dump:" + os.path.basename(dev)] = dict(
+                rc=0,
+                stdout=(
+                    "LUKS header information\nVersion:       \t2\nEpoch:         \t3\nMetadata area: \t16384 [bytes]\n"
+                    f"Keyslots area: \t16744448 [bytes]\nUUID:          \t{l['uuid']}\nLabel:         \t{l['label'] or '(no label)'}\n"
+                    "Subsystem:     \t(no subsystem)\nFlags:       \t(no flags)\n\nData segments:\n  0: crypt\n"
+                    f"\toffset: {l['offset']} [bytes]\n\tlength: (whole device)\n\tcipher: aes-xts-plain64\n\tsector: {l['sector']} [bytes]\n\n"
+                    "Keyslots:\n  0: luks2\n\tKey:        512 bits\n\tPBKDF:      argon2id\n"
+                    "\tSalt:       3a 1f 00 9c 5e 2b 77 41 d0 aa 13 6f 82 c4 19 e5\n\tArea offset:32768 [bytes]\n"
+                    "\tDigest ID:  0\nTokens:\nDigests:\n  0: pbkdf2\n\tHash:       sha256\n"
+                    "\tSalt:       9b 02 4c 11 e8 5d 3f a6 70 2e c9 84 1b 66 d3 0a\n"
+                    "\tDigest:     4f 8a 21 c3 9e 07 b5 66 12 d8 3c 90 af 41 7e 25\n"
+                ),
+            )
         for name, c in self.crypt.items():
-            self.out["crypt-status:" + name] = dict(rc=0, stdout=(
-                "/dev/mapper/%s is active and is in use.\n  type:    LUKS2\n  cipher:  aes-xts-plain64\n"
-                "  keysize: 512 bits\n  key location: keyring\n  device:  %s\n  sector size:  %d\n"
-                "  offset:  %d sectors\n  size:    %d sectors\n  mode:    read/write\n"
-                % (name, c["device"], c["sector"], c["offset"], c["size"])))
+            self.out["crypt-status:" + name] = dict(
+                rc=0,
+                stdout=(
+                    f"/dev/mapper/{name} is active and is in use.\n  type:    LUKS2\n  cipher:  aes-xts-plain64\n"
+                    f"  keysize: 512 bits\n  key location: keyring\n  device:  {c['device']}\n  sector size:  {c['sector']}\n"
+                    f"  offset:  {c['offset']} sectors\n  size:    {c['size']} sectors\n  mode:    read/write\n"
+                ),
+            )
         doms = self.sc.get("domains")
         if doms is None:
             self.out["domains"] = dict(rc=127, stdout="")
         else:
             self.out["domains"] = dict(rc=0, stdout="".join(d + "\n" for d in doms) + "\n")
             for d, disks in doms.items():
-                xml = ["<domain type='kvm'>", "  <name>%s</name>" % d, "  <devices>"]
+                xml = ["<domain type='kvm'>", f"  <name>{d}</name>", "  <devices>"]
                 for i, disk in enumerate(disks):
                     target = "vd" + chr(ord("a") + i)
                     if "pool" in disk:
-                        xml.append("    <disk type='volume' device='disk'>\n      <driver name='qemu' type='raw'/>\n"
-                                   "      <source pool='%s' volume='%s'/>\n      <target dev='%s' bus='virtio'/>\n    </disk>"
-                                   % (disk["pool"], disk["volume"], target))
+                        xml.append(
+                            "    <disk type='volume' device='disk'>\n      <driver name='qemu' type='raw'/>\n"
+                            f"      <source pool='{disk['pool']}' volume='{disk['volume']}'/>\n      <target dev='{target}' bus='virtio'/>\n    </disk>"
+                        )
                     else:
-                        xml.append("    <disk type='block' device='disk'>\n      <source dev='%s'/>\n"
-                                   "      <target dev='%s' bus='virtio'/>\n    </disk>" % (disk["dev"], target))
-                        name = disk.get("resolves_to", self.alias.get(disk["dev"], disk["dev"] if disk["dev"] in self.blk else None))
-                        self.out["vm-disk:%s:%s" % (d, target)] = (dict(rc=0, stdout=name + "\n") if name
-                                                                   else dict(rc=32, stdout=""))
+                        xml.append(
+                            f"    <disk type='block' device='disk'>\n      <source dev='{disk['dev']}'/>\n"
+                            f"      <target dev='{target}' bus='virtio'/>\n    </disk>"
+                        )
+                        name = disk.get(
+                            "resolves_to", self.alias.get(disk["dev"], disk["dev"] if disk["dev"] in self.blk else None)
+                        )
+                        self.out[f"vm-disk:{d}:{target}"] = (
+                            dict(rc=0, stdout=name + "\n") if name else dict(rc=32, stdout="")
+                        )
                 xml += ["  </devices>", "</domain>"]
                 self.out["dumpxml:" + d] = dict(rc=0, stdout="\n".join(xml) + "\n")
         for alias, did in self.sc.get("aliases", {}).items():

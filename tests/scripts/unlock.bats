@@ -11,15 +11,15 @@ setup() {
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx/topology/hosts" "$fx/ansible/inventory/host_vars" "$BATS_TEST_TMPDIR/bin"
   cp -r "$repo/scripts" "$fx/"
-  printf 'name: host-a\naddress: 192.0.2.7\n' > "$fx/topology/hosts/host-a.yaml"
-  printf 'name: host-b\naddress: 192.0.2.8\n' > "$fx/topology/hosts/host-b.yaml"
-  printf 'luks_passphrase: ENC[stub]\n' > "$fx/ansible/inventory/host_vars/host-a.sops.yaml"
+  printf 'name: host-a\naddress: 192.0.2.7\n' >"$fx/topology/hosts/host-a.yaml"
+  printf 'name: host-b\naddress: 192.0.2.8\n' >"$fx/topology/hosts/host-b.yaml"
+  printf 'luks_passphrase: ENC[stub]\n' >"$fx/ansible/inventory/host_vars/host-a.sops.yaml"
   export SENT=$BATS_TEST_TMPDIR/sent ARGS=$BATS_TEST_TMPDIR/args AUTARK8S_UNLOCK_SETTLE=0
-  cat > "$BATS_TEST_TMPDIR/bin/sops" <<'STUB'
+  cat >"$BATS_TEST_TMPDIR/bin/sops" <<'STUB'
 #!/usr/bin/env bash
 echo "fake pass phrase-123"
 STUB
-  cat > "$BATS_TEST_TMPDIR/bin/ssh" <<'STUB'
+  cat >"$BATS_TEST_TMPDIR/bin/ssh" <<'STUB'
 #!/usr/bin/env bash
 if [[ "$*" == *initrd-release* ]]; then
   printf '%s\n' "$@" > "$ARGS.after"
@@ -97,8 +97,10 @@ STUB
   run "$fx/scripts/unlock" host-a -- -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null
   [ "$status" -eq 0 ]
   for f in "$ARGS" "$ARGS.after"; do
-    args=$(tr '\n' ' ' < "$f")
-    [[ $args == *"-o StrictHostKeyChecking=yes -o BatchMode=yes"*"-p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@192.0.2.7 "* ]] || { echo "$args"; return 1; }
+    args=$(tr '\n' ' ' <"$f")
+    [[ $args == *"-o StrictHostKeyChecking=yes -o BatchMode=yes"*"-p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@192.0.2.7 "* ]] || {
+      echo "$args"; return 1
+    }
   done
 }
 

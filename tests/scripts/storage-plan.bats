@@ -31,14 +31,14 @@ decl() { yq -i -p json -o json "$1" "$BATS_TEST_TMPDIR/decl.json"; }
 
 # plan: renders the scenario and plans it; $output holds the plan as JSON. Every plan must pass the invariant.
 plan() {
-  python3 -I "$fx/render.py" "$BATS_TEST_TMPDIR/sc.json" > "$BATS_TEST_TMPDIR/obs.json"
+  python3 -I "$fx/render.py" "$BATS_TEST_TMPDIR/sc.json" >"$BATS_TEST_TMPDIR/obs.json"
   run python3 -I "$planner" "$BATS_TEST_TMPDIR/obs.json" "$BATS_TEST_TMPDIR/decl.json"
   if [ "$status" -eq 0 ]; then invariant; fi
 }
 
 # invariant: the plan never touches the protected set, which fixtures/storage-plan/invariant.py computes from the raw observation alone.
 invariant() {
-  printf '%s' "$output" > "$BATS_TEST_TMPDIR/plan.json"
+  printf '%s' "$output" >"$BATS_TEST_TMPDIR/plan.json"
   python3 -I "$fx/invariant.py" "$BATS_TEST_TMPDIR/obs.json" "$BATS_TEST_TMPDIR/plan.json"
 }
 
@@ -80,8 +80,12 @@ refused() {
 
 # no_errors: the plan refuses nothing.
 no_errors() {
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
-  [ "$(errors)" = "" ] || { echo "unexpected refusal: $(errors)"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [ "$(errors)" = "" ] || {
+    echo "unexpected refusal: $(errors)"; return 1
+  }
 }
 
 # --- Input contract, parsing, the protected set and the system drive (task 3)
@@ -90,7 +94,7 @@ no_errors() {
   run python3 -I "$planner" --keys
   [ "$status" -eq 0 ]
   known=$(sort <<<"$output")
-  listed=$(sed -n 's/^| `\([^`]*\)` |.*/\1/p' "$fx/README.md" | sort)
+  listed=$(sed -n 's/^| `\([^`]*\)` *|.*/\1/p' "$fx/README.md" | sort)
   [ -n "$listed" ]
   [ "$known" = "$listed" ]
 }
@@ -98,7 +102,7 @@ no_errors() {
 @test "the probes name the follow-up commands from the first observation, and the planner accepts the result" {
   use host-b-built host-b
   sc '.domains = {"talos-1": [{"pool": "vms", "volume": "talos-1-system"}]}'
-  python3 -I "$fx/render.py" "$BATS_TEST_TMPDIR/sc.json" > "$BATS_TEST_TMPDIR/obs.json"
+  python3 -I "$fx/render.py" "$BATS_TEST_TMPDIR/sc.json" >"$BATS_TEST_TMPDIR/obs.json"
   run python3 -I "$planner" --probes "$BATS_TEST_TMPDIR/obs.json" "$BATS_TEST_TMPDIR/decl.json"
   [ "$status" -eq 0 ]
   probes=$(yq -p json '.[] | .key + " " + (.argv | join(" "))' <<<"$output")
@@ -116,7 +120,7 @@ no_errors() {
 
 @test "a LUKS header is dumped where wipefs finds one, so the first follow-ups name none" {
   use host-b-built host-b
-  python3 -I "$fx/render.py" "$BATS_TEST_TMPDIR/sc.json" > "$BATS_TEST_TMPDIR/obs.json"
+  python3 -I "$fx/render.py" "$BATS_TEST_TMPDIR/sc.json" >"$BATS_TEST_TMPDIR/obs.json"
   yq -i -p json -o json '.commands |= with_entries(select(.key | test("^wipefs:") | not))' "$BATS_TEST_TMPDIR/obs.json"
   run python3 -I "$planner" --probes "$BATS_TEST_TMPDIR/obs.json" "$BATS_TEST_TMPDIR/decl.json"
   [ "$status" -eq 0 ]
@@ -157,8 +161,8 @@ json.dump(obs, open(sys.argv[1], "w"))
   sc '.unlisted["usb-STICK_1"] = {"dev": "/dev/sdz", "size": 16000000000, "content": {"fs": "vfat"}}'
   filter reprobe
   [ "$status" -eq 0 ]
-  yq -p json '.[]' <<<"$output" > "$BATS_TEST_TMPDIR/devices"
-  [ "$(wc -l < "$BATS_TEST_TMPDIR/devices")" -eq 11 ]
+  yq -p json '.[]' <<<"$output" >"$BATS_TEST_TMPDIR/devices"
+  [ "$(wc -l <"$BATS_TEST_TMPDIR/devices")" -eq 11 ]
   grep -qx /dev/md127 "$BATS_TEST_TMPDIR/devices"
   grep -qx /dev/mapper/luks-a0000000-0000-4000-8000-000000007700 "$BATS_TEST_TMPDIR/devices"
   ! grep -qx /dev/sdz "$BATS_TEST_TMPDIR/devices"
@@ -198,7 +202,7 @@ print(" ".join(sorted({kind[line.strip()] for line in open(sys.argv[2])})), "of"
 }
 
 @test "collecting keeps each command's exit code and output" {
-  cat > "$BATS_TEST_TMPDIR/results.json" <<'JSON'
+  cat >"$BATS_TEST_TMPDIR/results.json" <<'JSON'
 [{"item": {"key": "domains"}, "rc": 127, "stdout": ""},
  {"item": {"key": "mdadm-examine"}, "rc": 2, "stdout": "", "msg": "Error executing command."},
  {"item": {"key": "lsblk"}, "rc": 0, "stdout": "{}"}]
@@ -886,7 +890,7 @@ delete_partition $s6646:4" ]
 
 # filter <mode>: renders the scenario and runs the planner's --<mode> filter on it.
 filter() {
-  python3 -I "$fx/render.py" "$BATS_TEST_TMPDIR/sc.json" > "$BATS_TEST_TMPDIR/obs.json"
+  python3 -I "$fx/render.py" "$BATS_TEST_TMPDIR/sc.json" >"$BATS_TEST_TMPDIR/obs.json"
   run python3 -I "$planner" "--$1" "$BATS_TEST_TMPDIR/obs.json" "$BATS_TEST_TMPDIR/decl.json"
 }
 
@@ -926,8 +930,8 @@ create_vg bulk" ]
 @test "prepare finds an array that mdadm lists without a name, by its device path" {
   use host-b-built host-b
   sc '.arrays.hdd.content.luks.open = false'
-  python3 -I "$fx/render.py" "$BATS_TEST_TMPDIR/sc.json" |
-    yq -p json -o json '.commands["mdadm-examine"].stdout |= sub(" name=[^\n]*", "")' > "$BATS_TEST_TMPDIR/obs.json"
+  python3 -I "$fx/render.py" "$BATS_TEST_TMPDIR/sc.json" \
+    | yq -p json -o json '.commands["mdadm-examine"].stdout |= sub(" name=[^\n]*", "")' >"$BATS_TEST_TMPDIR/obs.json"
   [[ "$(yq -p json '.commands["mdadm-examine"].stdout' "$BATS_TEST_TMPDIR/obs.json")" != *name=* ]]
   run python3 -I "$planner" --prepare "$BATS_TEST_TMPDIR/obs.json" "$BATS_TEST_TMPDIR/decl.json"
   [ "$(yq -p json '.[] | select(.vg == "hdd") | [.label, .open] | join(" ")' <<<"$output")" = "hdd false" ]
@@ -1087,17 +1091,23 @@ JSON
 @test "the invariant and the planner's own guard reject each plan that touches the protected set" {
   use host-a-built host-a
   sc '.drives[strenv(s6648)].content = {"pv": {"vg": "system", "lvs": []}}'
-  python3 -I "$fx/render.py" "$BATS_TEST_TMPDIR/sc.json" > "$BATS_TEST_TMPDIR/obs.json"
+  python3 -I "$fx/render.py" "$BATS_TEST_TMPDIR/sc.json" >"$BATS_TEST_TMPDIR/obs.json"
   n=0
   while read -r a; do
     n=$((n + 1))
     output="{\"actions\": [$a]}"
     run invariant
-    [ "$status" -eq 1 ] || { echo "the invariant passed: $a"; return 1; }
-    printf '%s' "{\"actions\": [$a]}" > "$BATS_TEST_TMPDIR/crafted.json"
+    [ "$status" -eq 1 ] || {
+      echo "the invariant passed: $a"; return 1
+    }
+    printf '%s' "{\"actions\": [$a]}" >"$BATS_TEST_TMPDIR/crafted.json"
     run python3 -I "$planner" --guard "$BATS_TEST_TMPDIR/obs.json" "$BATS_TEST_TMPDIR/decl.json" "$BATS_TEST_TMPDIR/crafted.json"
-    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
-    [ "$(yq -p json '.errors | length' <<<"$output")" -gt 0 ] || { echo "the guard passed: $a"; return 1; }
+    [ "$status" -eq 0 ] || {
+      echo "$output"; return 1
+    }
+    [ "$(yq -p json '.errors | length' <<<"$output")" -gt 0 ] || {
+      echo "the guard passed: $a"; return 1
+    }
   done < <(crafted_plans)
   [ "$n" -eq 12 ]
 }
@@ -1279,7 +1289,7 @@ preflight() {
   local protected='["/dev/nvme1n1p2", "/dev/nvme1n1p3", "/dev/mapper/system-root"]'
   printf '{"tree": %s, "ident": %s, "protected": %s, "below": %s, "mounts": %s}' \
     "$(yq -n -oj -I0 "{\"blockdevices\": $1} | tojson")" "$(yq -n -oj -I0 "{\"blockdevices\": [$2]} | tojson")" \
-    "$protected" "$3" "$4" > "$BATS_TEST_TMPDIR/pf.json"
+    "$protected" "$3" "$4" >"$BATS_TEST_TMPDIR/pf.json"
   run python3 -I "$planner" --preflight "$BATS_TEST_TMPDIR/pf.json"
 }
 
@@ -1320,10 +1330,10 @@ preflight() {
   use host-a-built host-a
   plan
   no_errors
-  python3 -I "$fx/render.py" "$BATS_TEST_TMPDIR/sc.json" > "$BATS_TEST_TMPDIR/full.json"
+  python3 -I "$fx/render.py" "$BATS_TEST_TMPDIR/sc.json" >"$BATS_TEST_TMPDIR/full.json"
   run python3 -I "$planner" --dump-safe "$BATS_TEST_TMPDIR/full.json"
   [ "$status" -eq 0 ]
-  printf '%s' "$output" > "$BATS_TEST_TMPDIR/obs.json"
+  printf '%s' "$output" >"$BATS_TEST_TMPDIR/obs.json"
   dump=$(yq -p json -oy '.commands["luks-dump:nvme0n1"].stdout' "$BATS_TEST_TMPDIR/obs.json")
   [[ $dump == *"UUID:"*"d0000000-0000-4000-8000-000000006648"* ]]
   [[ $dump == *"Label:"*"data"* ]]
@@ -1384,7 +1394,7 @@ preflight() {
   [ "$(actions)" = "" ]
 
   use host-b-built host-b
-  python3 -I "$fx/render.py" "$BATS_TEST_TMPDIR/sc.json" | yq -p json -o json '.commands["mdadm-examine"].rc = 1' > "$BATS_TEST_TMPDIR/obs.json"
+  python3 -I "$fx/render.py" "$BATS_TEST_TMPDIR/sc.json" | yq -p json -o json '.commands["mdadm-examine"].rc = 1' >"$BATS_TEST_TMPDIR/obs.json"
   run python3 -I "$planner" "$BATS_TEST_TMPDIR/obs.json" "$BATS_TEST_TMPDIR/decl.json"
   no_errors
   [ "$(actions)" = "" ]
@@ -1436,7 +1446,7 @@ create_vg slow" ]
   plan
   refused "/dev/nvme0n1 is used by the VM vm1 and would be removed"
 
-  python3 -I "$fx/render.py" "$BATS_TEST_TMPDIR/sc.json" > "$BATS_TEST_TMPDIR/obs.json"
+  python3 -I "$fx/render.py" "$BATS_TEST_TMPDIR/sc.json" >"$BATS_TEST_TMPDIR/obs.json"
   run python3 -I "$planner" --vm-probes "$BATS_TEST_TMPDIR/obs.json" "$BATS_TEST_TMPDIR/decl.json"
   [ "$status" -eq 0 ]
   [ "$(yq -p json '.[] | .key + " " + (.argv | join(" "))' <<<"$output")" = \
@@ -1471,7 +1481,7 @@ create_vg slow" ]
   use host-b-built host-b
   sc '.arrays.hdd.content = {"pv": {"vg": "hdd", "lvs": []}}'
   decl '.storage.volume_groups.hdd.encrypted = false'
-  python3 -I "$fx/render.py" "$BATS_TEST_TMPDIR/sc.json" > "$BATS_TEST_TMPDIR/obs.json"
+  python3 -I "$fx/render.py" "$BATS_TEST_TMPDIR/sc.json" >"$BATS_TEST_TMPDIR/obs.json"
   for k in pvs pvs-all pvs-segments; do
     K=$k yq -i -p json -o json '.commands[strenv(K)].stdout |= sub("\"/dev/md127\"", "\"/dev/md/hdd\"")' "$BATS_TEST_TMPDIR/obs.json"
   done
@@ -1519,9 +1529,9 @@ view() {
 
 @test "the rendered host-c-installed is the capture in every field the planner reads" {
   use host-c-installed host-c
-  python3 -I "$fx/render.py" "$BATS_TEST_TMPDIR/sc.json" > "$BATS_TEST_TMPDIR/obs.json"
-  view "$fx/host-c-installed.capture.json" > "$BATS_TEST_TMPDIR/capture-view.json"
-  view "$BATS_TEST_TMPDIR/obs.json" > "$BATS_TEST_TMPDIR/rendered-view.json"
+  python3 -I "$fx/render.py" "$BATS_TEST_TMPDIR/sc.json" >"$BATS_TEST_TMPDIR/obs.json"
+  view "$fx/host-c-installed.capture.json" >"$BATS_TEST_TMPDIR/capture-view.json"
+  view "$BATS_TEST_TMPDIR/obs.json" >"$BATS_TEST_TMPDIR/rendered-view.json"
   [ "$(yq -p json -oy '.devs | length' "$BATS_TEST_TMPDIR/capture-view.json")" -eq 15 ]
   diff "$BATS_TEST_TMPDIR/capture-view.json" "$BATS_TEST_TMPDIR/rendered-view.json"
 }
@@ -1551,7 +1561,7 @@ JSON
 
 @test "the invariant protects a root on md: its arrays, their members and the boot partitions on every drive under /" {
   use host-c-installed host-c
-  python3 -I "$fx/render.py" "$BATS_TEST_TMPDIR/sc.json" > "$BATS_TEST_TMPDIR/obs.json"
+  python3 -I "$fx/render.py" "$BATS_TEST_TMPDIR/sc.json" >"$BATS_TEST_TMPDIR/obs.json"
   output="{\"actions\": [$(crafted_mirror_plans | head -1)]}"
   run invariant
   [ "$status" -eq 1 ]
@@ -1561,7 +1571,9 @@ JSON
     n=$((n + 1))
     output="{\"actions\": [$a]}"
     run invariant
-    [ "$status" -eq 1 ] || { echo "the invariant passed: $a"; return 1; }
+    [ "$status" -eq 1 ] || {
+      echo "the invariant passed: $a"; return 1
+    }
   done < <(crafted_mirror_plans)
   [ "$n" -eq 11 ]
 }
@@ -1617,16 +1629,22 @@ JSON
 @test "the invariant and the planner's own guard reject each plan that touches a mirrored host's protected set" {
   use host-c-installed host-c
   decl 'del(.storage.volume_groups.vms)'
-  python3 -I "$fx/render.py" "$BATS_TEST_TMPDIR/sc.json" > "$BATS_TEST_TMPDIR/obs.json"
+  python3 -I "$fx/render.py" "$BATS_TEST_TMPDIR/sc.json" >"$BATS_TEST_TMPDIR/obs.json"
   n=0
   while read -r a; do
     n=$((n + 1))
-    printf '%s' "{\"actions\": [$a]}" > "$BATS_TEST_TMPDIR/crafted.json"
+    printf '%s' "{\"actions\": [$a]}" >"$BATS_TEST_TMPDIR/crafted.json"
     run python3 -I "$planner" --guard "$BATS_TEST_TMPDIR/obs.json" "$BATS_TEST_TMPDIR/decl.json" "$BATS_TEST_TMPDIR/crafted.json"
-    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
-    [ "$(yq -p json '.errors | length' <<<"$output")" -gt 0 ] || { echo "the guard passed: $a"; return 1; }
-    [[ "$(yq -p json '.errors | join("\n")' <<<"$output")" == *protected* || "$(yq -p json '.errors | join("\n")' <<<"$output")" == *"re-create"* ]] ||
-      { echo "the guard refused for another reason: $output"; return 1; }
+    [ "$status" -eq 0 ] || {
+      echo "$output"; return 1
+    }
+    [ "$(yq -p json '.errors | length' <<<"$output")" -gt 0 ] || {
+      echo "the guard passed: $a"; return 1
+    }
+    [[ "$(yq -p json '.errors | join("\n")' <<<"$output")" == *protected* || "$(yq -p json '.errors | join("\n")' <<<"$output")" == *"re-create"* ]] \
+      || {
+        echo "the guard refused for another reason: $output"; return 1
+      }
   done < <(crafted_mirror_plans)
   [ "$n" -eq 11 ]
 }
@@ -1726,12 +1744,12 @@ $hdd2 5 86511616 128454655 fd00 vms false" ]
   no_errors
   [ "$(mirror_parts | cut -d' ' -f2-4)" = "5 86511616 128454655
 5 86511616 128454655" ]
-  [ $(( (128454655 - 86511616 + 1) * 512 )) -eq $((20 << 30)) ]
+  [ $(((128454655 - 86511616 + 1) * 512)) -eq $((20 << 30)) ]
 
   decl 'del(.storage.volume_groups.vms.size_gib)'
   plan
   no_errors
-  last=$(( (6001175126016 - 104857600) / 512 - 34 ))
+  last=$(((6001175126016 - 104857600) / 512 - 34))
   [ "$(mirror_parts | cut -d' ' -f2-4)" = "5 86511616 $last
 5 86511616 $last" ]
 }
@@ -1751,7 +1769,7 @@ $hdd2 5 86511616 128454655 fd00 vms false" ]
 @test "a reinstalled mirrored host keeps a vms mirror it finds" {
   use host-c-built host-c
   sc '.arrays.vms.name = "localhost:vms" | .arrays.vms.dev = "/dev/md126" | .arrays.vms.examine_name = false | .arrays.vms.content.luks.open = false'
-  python3 -I "$fx/render.py" "$BATS_TEST_TMPDIR/sc.json" > "$BATS_TEST_TMPDIR/obs.json"
+  python3 -I "$fx/render.py" "$BATS_TEST_TMPDIR/sc.json" >"$BATS_TEST_TMPDIR/obs.json"
   [[ "$(yq -p json -oy '.commands["mdadm-examine"].stdout' "$BATS_TEST_TMPDIR/obs.json")" != *name=*vms* ]]
   filter prepare
   [ "$(yq -p json '.[] | [.vg, .device, .label, .open] | join(" ")' <<<"$output")" = "vms /dev/md126 vms false" ]
@@ -1866,7 +1884,8 @@ unwhole() {
     drive-missing)
       sc 'del(.drives[strenv(hdd2)]) | .arrays[].degraded = 1 |
         .override["resolve:" + strenv(hdd2)] = {"rc": 1, "stdout": ""} | .override["sfdisk:" + strenv(hdd2)] = {"rc": 1, "stdout": ""} |
-        .override["md-member:" + strenv(hdd2)] = {"rc": 1, "stdout": ""}' ;;
+        .override["md-member:" + strenv(hdd2)] = {"rc": 1, "stdout": ""}'
+      ;;
     # Not one of $states: the drive is on the host with nothing on it.
     drive-blank) sc '.drives[strenv(hdd2)] = {"dev": "/dev/sdb", "size": 6001175126016} | .arrays[].degraded = 1' ;;
   esac
@@ -1876,8 +1895,10 @@ states="degraded recovering member-missing drive-missing"
 
 # held: the plan holds the system array with its note.
 held() {
-  [[ "$(notes)" == *"the system array system isn't whole: "*"rescue:2 (/dev/md2) is degraded, recovering or misses a member (has /dev/sda3"*"docs/procedures/replace-a-mirrored-drive.md"* ]] ||
-    { echo "no hold's note: $output"; return 1; }
+  [[ "$(notes)" == *"the system array system isn't whole: "*"rescue:2 (/dev/md2) is degraded, recovering or misses a member (has /dev/sda3"*"docs/procedures/replace-a-mirrored-drive.md"* ]] \
+    || {
+      echo "no hold's note: $output"; return 1
+    }
 }
 
 @test "nothing asked on the system drives: a note, no refusal, and the other drives are planned" {
@@ -1887,11 +1908,15 @@ held() {
     sc '.drives["ata-X_1"] = {"dev": "/dev/sdc", "size": 2000398934016}'
     decl '.hardware_drives += ["ata-X_1"] | .storage.volume_groups.data = {"on": "ata-X_1", "encrypted": true}'
     plan
-    no_errors || { echo "in state $state"; return 1; }
+    no_errors || {
+      echo "in state $state"; return 1
+    }
     held
     [ "$(actions)" = "format_luks data
 open_luks data
-create_vg data" ] || { echo "in state $state: $(actions)"; return 1; }
+create_vg data" ] || {
+      echo "in state $state: $(actions)"; return 1
+    }
   done
 }
 
@@ -1917,9 +1942,13 @@ create_vg data" ] || { echo "in state $state: $(actions)"; return 1; }
     use host-c-built host-c
     unwhole "$state"
     plan
-    no_errors || { echo "in state $state"; return 1; }
+    no_errors || {
+      echo "in state $state"; return 1
+    }
     held
-    [ "$(actions)" = "" ] || { echo "in state $state: $(actions)"; return 1; }
+    [ "$(actions)" = "" ] || {
+      echo "in state $state: $(actions)"; return 1
+    }
   done
 }
 
@@ -2006,7 +2035,9 @@ wired() { yq -p json "[$1] | map(tostring) | join(\" \")" <<<"$output"; }
     use host-c-built host-c
     unwhole "$state"
     filter wiring
-    [ "$output" = "$whole" ] || { echo "in state $state: $output"; return 1; }
+    [ "$output" = "$whole" ] || {
+      echo "in state $state: $output"; return 1
+    }
   done
 }
 
@@ -2030,7 +2061,9 @@ wired() { yq -p json "[$1] | map(tostring) | join(\" \")" <<<"$output"; }
   whole=$output
   sc '.arrays.hdd.degraded = 1'
   filter wiring
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
   [ "$output" = "$whole" ]
 }
 
@@ -2097,13 +2130,15 @@ wired() { yq -p json "[$1] | map(tostring) | join(\" \")" <<<"$output"; }
 
 @test "a volume group that takes the rest is held, not refused, when the smaller system drive is the one missing" {
   use host-c-built host-c
-  rest=$(( (6001175126016 - 104857600) / 512 - 34 - 86511616 + 1 ))
+  rest=$(((6001175126016 - 104857600) / 512 - 34 - 86511616 + 1))
   export rest
   sc '.drives[strenv(hdd2)].size -= 104857600 | (.drives[].partitions[] | select(.n == 5) | .size) = env(rest)'
   decl 'del(.storage.volume_groups.vms.size_gib)'
   plan
   no_errors
-  [ "$(actions)" = "" ] || { echo "whole: $(actions)"; return 1; }
+  [ "$(actions)" = "" ] || {
+    echo "whole: $(actions)"; return 1
+  }
 
   for state in $states; do
     for run in first second; do
@@ -2112,9 +2147,13 @@ wired() { yq -p json "[$1] | map(tostring) | join(\" \")" <<<"$output"; }
       decl 'del(.storage.volume_groups.vms.size_gib)'
       unwhole "$state"
       plan
-      no_errors || { echo "in state $state, $run run"; return 1; }
+      no_errors || {
+        echo "in state $state, $run run"; return 1
+      }
       held
-      [ "$(actions)" = "" ] || { echo "in state $state, $run run: $(actions)"; return 1; }
+      [ "$(actions)" = "" ] || {
+        echo "in state $state, $run run: $(actions)"; return 1
+      }
     done
 
     decl '.storage.volume_groups.vms.size_gib = 30'
@@ -2148,8 +2187,10 @@ wired() { yq -p json "[$1] | map(tostring) | join(\" \")" <<<"$output"; }
   plan
   no_errors
   held
-  [[ "$(notes)" == *"the system array system isn't whole: /dev/sdb ($hdd2) is blank, with no partition table; "* ]] ||
-    { echo "the note doesn't name the blank drive: $(notes)"; return 1; }
+  [[ "$(notes)" == *"the system array system isn't whole: /dev/sdb ($hdd2) is blank, with no partition table; "* ]] \
+    || {
+      echo "the note doesn't name the blank drive: $(notes)"; return 1
+    }
   [ "$(actions)" = "" ]
 
   # A second run, in the same state.
@@ -2159,7 +2200,9 @@ wired() { yq -p json "[$1] | map(tostring) | join(\" \")" <<<"$output"; }
   [ "$(actions)" = "" ]
 
   filter wiring
-  [ "$output" = "$whole" ] || { echo "$output"; return 1; }
+  [ "$output" = "$whole" ] || {
+    echo "$output"; return 1
+  }
 
   use host-c-built host-c
   unwhole drive-blank
@@ -2244,7 +2287,9 @@ half_refused() {
   no_errors
   [ "$(actions)" = "stop_array host-c:vms
 delete_partition $hdd1:5
-delete_partition $hdd2:5" ] || { echo "$(actions)"; return 1; }
+delete_partition $hdd2:5" ] || {
+    echo "$(actions)"; return 1
+  }
 }
 
 @test "a volume group on the system array with the name of a declared array is refused" {

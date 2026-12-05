@@ -96,7 +96,7 @@ new_cluster() {
   mkdir -p "$fx/kubernetes/clusters/$1"
   cp -r "$repo/scripts" "$repo/topology" "$fx/"
   cp -r "$clusters/base" "$fx/kubernetes/clusters/"
-  yq ".name = \"$1\"" "$repo/topology/clusters/ci.yaml" > "$fx/topology/clusters/$1.yaml"
+  yq ".name = \"$1\"" "$repo/topology/clusters/ci.yaml" >"$fx/topology/clusters/$1.yaml"
   cp "$clusters/ci/kustomization.yaml" "$fx/kubernetes/clusters/$1/"
   (cd "$fx" && scripts/render-cluster-vars "$1" >/dev/null)
 }
@@ -109,9 +109,9 @@ new_cluster() {
 @test "a patch in one cluster's kustomization.yaml changes that cluster only" {
   new_cluster edge-1
   cp -r "$fx/kubernetes/clusters/edge-1" "$fx/kubernetes/clusters/edge-2"
-  yq '.name = "edge-2"' "$fx/topology/clusters/edge-1.yaml" > "$fx/topology/clusters/edge-2.yaml"
+  yq '.name = "edge-2"' "$fx/topology/clusters/edge-1.yaml" >"$fx/topology/clusters/edge-2.yaml"
   (cd "$fx" && scripts/render-cluster-vars edge-2 >/dev/null)
-  cat >> "$fx/kubernetes/clusters/edge-2/kustomization.yaml" <<'YAML'
+  cat >>"$fx/kubernetes/clusters/edge-2/kustomization.yaml" <<'YAML'
 patches:
   - target: {kind: Kustomization, name: apps}
     patch: |

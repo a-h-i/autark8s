@@ -15,7 +15,7 @@ spec:
             severity: critical
           annotations:
             summary: A node is down, cut off, or its kubelet has stopped.
-            description: 'Node {{ $labels.node }} has not been Ready for 5 minutes.'
+            description: "Node {{ $labels.node }} has not been Ready for 5 minutes."
         - alert: NodeUnderPressure
           expr: kube_node_status_condition{condition=~"MemoryPressure|DiskPressure|PIDPressure", status="true"} == 1
           for: 15m
@@ -23,7 +23,7 @@ spec:
             severity: warning
           annotations:
             summary: A node is short of memory, disk or process IDs, and its kubelet may evict pods.
-            description: 'Node {{ $labels.node }} has reported {{ $labels.condition }} for 15 minutes.'
+            description: "Node {{ $labels.node }} has reported {{ $labels.condition }} for 15 minutes."
             runbook_url: https://github.com/a-h-i/autark8s/blob/main/docs/troubleshooting/pods-short-of-resources.md
         - alert: NodeFilesystemFilling
           # The node's disks only: memory-backed and read-only mounts, and the claims under the kubelet's pods, are left out.
@@ -36,7 +36,7 @@ spec:
             severity: warning
           annotations:
             summary: A node's disk is nearly full, which soon means evicted pods and failed image pulls.
-            description: '{{ $labels.mountpoint }} on node {{ $labels.node }} is {{ $value | humanizePercentage }} full.'
+            description: "{{ $labels.mountpoint }} on node {{ $labels.node }} is {{ $value | humanizePercentage }} full."
         - alert: NodeClockNotSynced
           expr: node_timex_sync_status{job="node-exporter"} == 0
           for: 15m
@@ -44,4 +44,4 @@ spec:
             severity: warning
           annotations:
             summary: A node's clock is no longer synchronised, so it may drift.
-            description: 'The kernel on node {{ $labels.node }} reports its clock as unsynchronised.'
+            description: "The kernel on node {{ $labels.node }} reports its clock as unsynchronised."

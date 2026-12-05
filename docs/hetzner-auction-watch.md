@@ -38,18 +38,18 @@ For each hit the watcher prints a `HIT` line, plays a sound and opens the auctio
 
 Prices are EUR per month with one IPv4 address, without VAT, as the auction page shows them.
 
-| Key | Meaning |
-|---|---|
-| `listings.datacenters` | Datacenter name prefixes whose listings are scored: `FSN` (Falkenstein), `NBG` (Nuremberg), `HEL` (Helsinki) |
-| `listings.min_ram_gb` | Listings with less RAM are ignored |
-| `alert.cpus` | Parts of the CPU name, any case. A listing can alert when its CPU name contains one of them. Leave the key out for any CPU |
-| `alert.min_ram_gb` | A hit has at least this much RAM |
-| `alert.max_price` | A hit costs at most this |
-| `alert.threshold` | A hit's big memory value is at least 100% minus this: `0.15` alerts from 85% |
-| `alert.order` | `"userscript"`: the opened page asks the userscript to press Order. `"none"`: alert only |
-| `baseline.big_memory` | The server that scores 100% on big memory value: `cpu_mark`, `ram_gb`, `price` |
-| `baseline.fast_cores` | The server that scores 100% on fast cores value: `single_thread`, `price`, `ddr5_bonus` |
-| `passmark` | Each CPU's scores: `"CPU name" = [CPU Mark, single thread]` |
+| Key                    | Meaning                                                                                                                    |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `listings.datacenters` | Datacenter name prefixes whose listings are scored: `FSN` (Falkenstein), `NBG` (Nuremberg), `HEL` (Helsinki)               |
+| `listings.min_ram_gb`  | Listings with less RAM are ignored                                                                                         |
+| `alert.cpus`           | Parts of the CPU name, any case. A listing can alert when its CPU name contains one of them. Leave the key out for any CPU |
+| `alert.min_ram_gb`     | A hit has at least this much RAM                                                                                           |
+| `alert.max_price`      | A hit costs at most this                                                                                                   |
+| `alert.threshold`      | A hit's big memory value is at least 100% minus this: `0.15` alerts from 85%                                               |
+| `alert.order`          | `"userscript"`: the opened page asks the userscript to press Order. `"none"`: alert only                                   |
+| `baseline.big_memory`  | The server that scores 100% on big memory value: `cpu_mark`, `ram_gb`, `price`                                             |
+| `baseline.fast_cores`  | The server that scores 100% on fast cores value: `single_thread`, `price`, `ddr5_bonus`                                    |
+| `passmark`             | Each CPU's scores: `"CPU name" = [CPU Mark, single thread]`                                                                |
 
 A good baseline is a server you already run, or the new server you would buy if the auction had nothing: an auction server is only worth chasing if it beats it.
 
@@ -57,14 +57,14 @@ A good baseline is a server you already run, or the new server you would buy if 
 
 Each entry of `alert.cpus` is a piece of text. A listing's CPU is wanted when its name, as the auction lists it, contains one of the entries. Case doesn't matter; spaces do.
 
-| Entry | Matches |
-|---|---|
-| `"ryzen"` | Every Ryzen, including Threadripper ("AMD Ryzen Threadripper 2950X") |
-| `"ryzen 9"` | Only Ryzen 9 models |
-| `"epyc"` | Every EPYC |
-| `"7502"` | EPYC 7502 and 7502P |
-| `"amd"` | Every AMD CPU |
-| `"xeon gold"` | Only Xeon Gold models |
+| Entry         | Matches                                                              |
+| ------------- | -------------------------------------------------------------------- |
+| `"ryzen"`     | Every Ryzen, including Threadripper ("AMD Ryzen Threadripper 2950X") |
+| `"ryzen 9"`   | Only Ryzen 9 models                                                  |
+| `"epyc"`      | Every EPYC                                                           |
+| `"7502"`      | EPYC 7502 and 7502P                                                  |
+| `"amd"`       | Every AMD CPU                                                        |
+| `"xeon gold"` | Only Xeon Gold models                                                |
 
 - The auction doesn't spell every name the same way: it lists "Intel XEON E-2176G" and "Xeon E3-1270V3". `--once` prints the names as listed.
 - A wanted CPU is not yet a hit. The listing must also have `alert.min_ram_gb` or more, cost at most `alert.max_price`, and reach the threshold on big memory value.

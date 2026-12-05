@@ -4,6 +4,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 """Checks a guard result: its destroy list names only the declared system drives and what lsblk shows under them, and its erase list names none of them."""
+
 import json
 import sys
 
@@ -51,19 +52,21 @@ def main(observed_path, declared_path, result_path):
     for d in found:
         allowed |= disks[d]
     if targets and targets != devices:
-        problems.append("the targets %s aren't the system drives %s" % (targets, devices))
+        problems.append(f"the targets {targets} aren't the system drives {devices}")
     for d in destroys:
         if d not in allowed:
-            problems.append("the destroy list names %s, which isn't a system drive or under one" % d)
+            problems.append(f"the destroy list names {d}, which isn't a system drive or under one")
     for d in erases:
         if d in allowed:
-            problems.append("the erase list names %s, which is a system drive or under one" % d)
+            problems.append(f"the erase list names {d}, which is a system drive or under one")
     if result.get("ok"):
         for d in devices:
             if d not in destroys:
-                problems.append("an ok result doesn't list the system drive %s as destroyed" % (d or "(not found)"))
+                problems.append(f"an ok result doesn't list the system drive {d or '(not found)'} as destroyed")
         if set(destroys) != allowed:
-            problems.append("an ok result's destroy list %s isn't everything on the system drives %s" % (sorted(destroys), sorted(allowed)))
+            problems.append(
+                f"an ok result's destroy list {sorted(destroys)} isn't everything on the system drives {sorted(allowed)}"
+            )
     for p in problems:
         print(p, file=sys.stderr)
     return 1 if problems else 0

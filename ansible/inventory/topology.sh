@@ -17,7 +17,9 @@ set -euo pipefail
 source "$(dirname -- "${BASH_SOURCE[0]}")/../../scripts/lib.sh"
 
 case ${1:-} in
-  --host) echo '{}'; exit 0 ;;
+  --host)
+    echo '{}'; exit 0
+    ;;
   --list) ;;
   *) die "usage: topology.sh --list | --host <name>" ;;
 esac
@@ -56,8 +58,17 @@ for f in "$topology"/hosts/*.yaml; do
   mac=$(yq '.hardware.uplink.mac // ""' "$f")
   ((${#entries[@]} == 0)) || [[ -n $mac ]] || die "host $host has clusters but no hardware.uplink.mac: ${f#"$(repo_root)"/}"
   names+=("\"$host\"")
-  vars+=("\"$host\": {\"ansible_host\": $(yq -o json -I0 '.address' "$f"), \"provider_id\": $(yq -o json -I0 '.provider_id // null' "$f"), \"storage\": $(yq -o json -I0 '.storage // {}' "$f"), \"hardware_drives\": $(yq -o json -I0 '[(.hardware.drives // [])[].id]' "$f"), \"uplink_mac\": $(yq -o json -I0 '.hardware.uplink.mac // null' "$f"), \"clusters\": [$(IFS=,; echo "${entries[*]}")]}")
+  vars+=("\"$host\": {\"ansible_host\": $(yq -o json -I0 '.address' "$f"), \"provider_id\": $(yq -o json -I0 '.provider_id // null' "$f"), \"storage\": $(yq -o json -I0 '.storage // {}' "$f"), \"hardware_drives\": $(yq -o json -I0 '[(.hardware.drives // [])[].id]' "$f"), \"uplink_mac\": $(yq -o json -I0 '.hardware.uplink.mac // null' "$f"), \"clusters\": [$(
+    IFS=,
+    echo "${entries[*]}"
+  )]}")
 done
 
-printf '{"hosts": {"hosts": [%s]}, "_meta": {"hostvars": {%s}}}\n' "$(IFS=,; echo "${names[*]}")" "$(IFS=,; echo "${vars[*]}")" |
-  yq -p json -o json
+printf '{"hosts": {"hosts": [%s]}, "_meta": {"hostvars": {%s}}}\n' "$(
+  IFS=,
+  echo "${names[*]}"
+)" "$(
+  IFS=,
+  echo "${vars[*]}"
+)" \
+  | yq -p json -o json

@@ -30,7 +30,7 @@
 - name: Let the alloy group read the audit log
   ansible.builtin.lineinfile:
     path: /etc/audit/auditd.conf
-    regexp: '^log_group\s*='
+    regexp: "^log_group\\s*="
     line: log_group = alloy
   notify: Restart auditd
 

@@ -16,7 +16,7 @@ spec:
             severity: warning
           annotations:
             summary: Logs have stopped arriving while metrics still do.
-            description: 'Alloy on {{ $labels.node }} has sent no log line for 15 minutes.'
+            description: "Alloy on {{ $labels.node }} has sent no log line for 15 minutes."
         - alert: AlloyDroppingData
           expr: |
             sum by (node) (increase(loki_write_dropped_entries_total[10m])) > 0
@@ -27,7 +27,7 @@ spec:
             severity: warning
           annotations:
             summary: Alloy is dropping log lines or metric samples it could not send.
-            description: 'Alloy on {{ $labels.node }} dropped {{ $value | humanize }} log lines or samples in the last 10 minutes.'
+            description: "Alloy on {{ $labels.node }} dropped {{ $value | humanize }} log lines or samples in the last 10 minutes."
         - alert: AlloyConfigNotLoaded
           expr: alloy_config_last_load_successful == 0
           for: 5m
@@ -35,7 +35,7 @@ spec:
             severity: warning
           annotations:
             summary: Alloy rejected its latest config and runs on the previous one.
-            description: 'Alloy on {{ $labels.node }} failed to load its config.'
+            description: "Alloy on {{ $labels.node }} failed to load its config."
         - alert: AlloyComponentUnhealthy
           expr: alloy_component_controller_running_components{health_type="unhealthy"} > 0
           for: 10m
@@ -43,7 +43,7 @@ spec:
             severity: warning
           annotations:
             summary: Part of Alloy's pipeline is unhealthy, so some signal may be missing.
-            description: 'Alloy on {{ $labels.node }} has {{ $value }} unhealthy component(s).'
+            description: "Alloy on {{ $labels.node }} has {{ $value }} unhealthy component(s)."
         - alert: AlloyRuleSyncFailing
           # The periodic resync rewrites every rule, so only failures that keep coming leave rules stale.
           expr: sum by (component_id) (increase(mimir_rules_events_failed_total[15m]) or increase(loki_rules_events_failed_total[15m])) > 0
@@ -52,4 +52,4 @@ spec:
             severity: warning
           annotations:
             summary: Alloy keeps failing to write rules to Mimir or Loki, so the rules there may be stale.
-            description: '{{ $labels.component_id }} has abandoned rule sync events in every 15 minutes for the last 30 minutes.'
+            description: "{{ $labels.component_id }} has abandoned rule sync events in every 15 minutes for the last 30 minutes."

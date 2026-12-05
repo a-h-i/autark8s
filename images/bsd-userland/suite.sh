@@ -18,7 +18,9 @@ cd /src || exit 1
 version=$(bash -c 'echo "$BASH_VERSION"' 2>/dev/null)
 case $version in
   [5-9].* | [1-9][0-9].*) ;;
-  *) echo "bsd-userland: bash on PATH is ${version:-missing}, not 5 or later: install bash 5" >&2; exit 2 ;;
+  *)
+    echo "bsd-userland: bash on PATH is ${version:-missing}, not 5 or later: install bash 5" >&2; exit 2
+    ;;
 esac
 if sed --version >/dev/null 2>&1; then
   echo "bsd-userland: sed on PATH is GNU sed, not BSD sed" >&2
@@ -42,8 +44,10 @@ mise exec -- scripts/check "$@" >"$out/check" 2>&1 &
 check=$!
 mise run test >"$out/test" 2>&1 &
 test=$!
-wait "$check"; check_status=$?
-wait "$test"; test_status=$?
+wait "$check"
+check_status=$?
+wait "$test"
+test_status=$?
 
 echo "== scripts/check $*"
 cat "$out/check"

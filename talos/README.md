@@ -10,14 +10,14 @@ The settings the Talos machine configs are rendered from, beyond `topology/`. Th
 
 With `issuer_url` empty, as shipped, the API servers trust no OIDC tokens. Fill in the file to let your identity provider's users in:
 
-| Key | Meaning |
-|---|---|
-| `issuer_url` | The issuer, an `https://` URL with no query or fragment. Empty: no OIDC sign-in. |
-| `client_id` | The token audience: the client ID your provider gave the clusters. Required with `issuer_url`. |
-| `username_claim` | The claim the user name comes from. Default `preferred_username`. |
-| `groups_claim` | The claim the groups come from, a list of strings. Default `roles`. A token without a group is refused. |
-| `prefix` | Put before every user name and group, so RBAC names them as `oidc:<name>`. Default `oidc:`. |
-| `required_claims` | Claims a token must carry, each with an exact value: text, or `true` or `false`. Default none. |
+| Key               | Meaning                                                                                                 |
+| ----------------- | ------------------------------------------------------------------------------------------------------- |
+| `issuer_url`      | The issuer, an `https://` URL with no query or fragment. Empty: no OIDC sign-in.                        |
+| `client_id`       | The token audience: the client ID your provider gave the clusters. Required with `issuer_url`.          |
+| `username_claim`  | The claim the user name comes from. Default `preferred_username`.                                       |
+| `groups_claim`    | The claim the groups come from, a list of strings. Default `roles`. A token without a group is refused. |
+| `prefix`          | Put before every user name and group, so RBAC names them as `oidc:<name>`. Default `oidc:`.             |
+| `required_claims` | Claims a token must carry, each with an exact value: text, or `true` or `false`. Default none.          |
 
 The `oidc-schema` check in `scripts/check` holds the file to `schemas/oidc.schema.json`: no unknown key, so a typo fails; claim names of letters, digits and underscores; no single quote or backslash in a value.
 
@@ -51,11 +51,11 @@ Labels and taints that a whole node pool shares belong in `topology/clusters/<cl
 
 ## `<cluster>/`: the cluster's secrets
 
-| File | What |
-|---|---|
-| `bootstrap.sops.yaml` | The cluster's age key, encrypted to the admins. `scripts/cluster-key-init <cluster>` writes it and prints the recipient for `x-cluster-keys` in `.sops.yaml`. |
-| `secrets.sops.yaml` | The Talos secrets bundle, encrypted to the admins. `scripts/talos-secrets-init <cluster>` writes it, for the Talos version in `topology/clusters/<cluster>.yaml`. |
-| `kubernetes-ca.crt` | The Kubernetes CA's certificate, public. `scripts/talos-secrets-init` writes it, and `scripts/kubernetes-ca <cluster>` writes it again from the bundle, after a CA rotation. |
+| File                  | What                                                                                                                                                                         |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bootstrap.sops.yaml` | The cluster's age key, encrypted to the admins. `scripts/cluster-key-init <cluster>` writes it and prints the recipient for `x-cluster-keys` in `.sops.yaml`.                |
+| `secrets.sops.yaml`   | The Talos secrets bundle, encrypted to the admins. `scripts/talos-secrets-init <cluster>` writes it, for the Talos version in `topology/clusters/<cluster>.yaml`.            |
+| `kubernetes-ca.crt`   | The Kubernetes CA's certificate, public. `scripts/talos-secrets-init` writes it, and `scripts/kubernetes-ca <cluster>` writes it again from the bundle, after a CA rotation. |
 
 Both scripts refuse to replace a file that exists. [design/secrets.md](../design/secrets.md) says who can decrypt them.
 

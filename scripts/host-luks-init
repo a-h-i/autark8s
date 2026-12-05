@@ -24,8 +24,8 @@ for f in topology/hosts/*.yaml; do
   if [[ ! -e $rel ]]; then
     mkdir -p -- "$(dirname -- "$rel")"
     tmp=$(mktemp "$rel.XXXXXX")
-    if ! printf 'luks_passphrase: %s\n' "$(openssl rand -hex 64)" |
-      sops --config "$root/.sops.yaml" encrypt --filename-override "$rel" \
+    if ! printf 'luks_passphrase: %s\n' "$(openssl rand -hex 64)" \
+      | sops --config "$root/.sops.yaml" encrypt --filename-override "$rel" \
         --input-type yaml --output-type yaml --output "$tmp" /dev/stdin; then
       rm -f -- "$tmp"
       die "cannot encrypt $rel"
@@ -35,8 +35,8 @@ for f in topology/hosts/*.yaml; do
   elif [[ $(yq 'has("luks_passphrase")' "$rel") == true ]]; then
     echo "kept     $rel"
   else
-    sops --config "$root/.sops.yaml" set "$rel" '["luks_passphrase"]' "\"$(openssl rand -hex 64)\"" ||
-      die "cannot add luks_passphrase to $rel"
+    sops --config "$root/.sops.yaml" set "$rel" '["luks_passphrase"]' "\"$(openssl rand -hex 64)\"" \
+      || die "cannot add luks_passphrase to $rel"
     echo "added    $rel"
   fi
 done

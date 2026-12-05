@@ -12,16 +12,16 @@ A class is defined by what it demands of each layer below the cluster. Each dema
 
 ## 2. The rules
 
-| Rule | Enforced by |
-|---|---|
+| Rule                                            | Enforced by                                                                              |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | Every cluster states a class in every dimension | The `topology-schema` check: `requirements` and each dimension in it are required fields |
-| A class is one of those its dimension defines | The same check |
-| What a class demands of the hosts holds | A check per dimension, `requirement-<dimension>` |
+| A class is one of those its dimension defines   | The same check                                                                           |
+| What a class demands of the hosts holds         | A check per dimension, `requirement-<dimension>`                                         |
 
 ## 3. The dimensions
 
-| Dimension | Says | Classes | Enforced by |
-|---|---|---|---|
+| Dimension         | Says                         | Classes                | Enforced by                  |
+| ----------------- | ---------------------------- | ---------------------- | ---------------------------- |
 | [`data`](data.md) | Whose data the cluster holds | `customer`, `internal` | The `requirement-data` check |
 
 - **`data` is the only one.** How much data may be lost and how long a recovery may take, how much downtime is acceptable, how long data is kept and where it may be stored are real requirements with no dimension here. Nothing in the repo states or checks them: they are yours to decide per cluster and per app.

@@ -157,6 +157,7 @@ These are facts about `dockerd` (Docker Engine v29.9.3, published 2026-11-03), a
   ```
 
   `override_path = true` is needed when `destination` isn't `/`; `server` is the fallback when the mirror fails. V: same page
+
 - **Docker's docs don't mention `hosts.toml`** (docker/docs searched on 2026-11-09). **not found**.
 - **containerd's `hosts.toml` reference** (dockerd vendors containerd v2.4.2):
   - `[host."http://..."]` entries use plain HTTP; `skip_verify` skips certificate checks.

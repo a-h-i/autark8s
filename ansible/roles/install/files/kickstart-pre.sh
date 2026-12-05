@@ -58,7 +58,7 @@ member=0FC63DAF-8483-4772-8E79-3D69D8477DE4
 [[ ${#systems[@]} -eq 1 ]] || member=A19D880F-05FC-4D3B-A006-743F0F84911E
 firsts=() boots=() roots=()
 for dev in "${systems[@]}"; do
-  sfdisk --wipe always --wipe-partitions always "$dev" << TABLE
+  sfdisk --wipe always --wipe-partitions always "$dev" <<TABLE
 label: gpt
 first-lba: 2048
 $first
@@ -95,4 +95,4 @@ else
   udevadm settle
   commands+=("raid /boot --device=boot --useexisting --fstype=ext4" "raid pv.system --device=root --useexisting $luks_options")
 fi
-printf '%s\n' "${commands[@]}" > "$storage_ks"
+printf '%s\n' "${commands[@]}" >"$storage_ks"

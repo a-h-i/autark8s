@@ -4,11 +4,11 @@ What guards the hosts and the nodes themselves, below Cilium's policies: the hos
 
 ## 1. The rules
 
-| Rule | Enforced by |
-|---|---|
-| A host answers only SSH and ICMP | The host's nftables rules, from the Ansible role `nftables` |
+| Rule                                                 | Enforced by                                                                                       |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| A host answers only SSH and ICMP                     | The host's nftables rules, from the Ansible role `nftables`                                       |
 | Traffic between clusters never passes through a host | The same rules: forwarding is dropped unless it is a node's way out, or an API port on its way in |
-| A node's own ports answer only the node network | Talos's firewall, with ingress blocked by default, from `tofu/modules/talos-config/patches/` |
+| A node's own ports answer only the node network      | Talos's firewall, with ingress blocked by default, from `tofu/modules/talos-config/patches/`      |
 
 The rendered rules have script tests; nothing offline proves them on a running host.
 

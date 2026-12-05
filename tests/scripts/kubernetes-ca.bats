@@ -16,8 +16,8 @@ setup() {
 }
 
 @test "kubernetes-ca writes the bundle's Kubernetes CA certificate" {
-  printf 'creation_rules:\n  - age: %s\n' "$(age-keygen -y "$BATS_TEST_TMPDIR/age.key")" > "$BATS_TEST_TMPDIR/sops.yaml"
-  sops --config "$BATS_TEST_TMPDIR/sops.yaml" -e "$BATS_TEST_TMPDIR/bundle.yaml" > "$fx/talos/t/secrets.sops.yaml"
+  printf 'creation_rules:\n  - age: %s\n' "$(age-keygen -y "$BATS_TEST_TMPDIR/age.key")" >"$BATS_TEST_TMPDIR/sops.yaml"
+  sops --config "$BATS_TEST_TMPDIR/sops.yaml" -e "$BATS_TEST_TMPDIR/bundle.yaml" >"$fx/talos/t/secrets.sops.yaml"
   run "$fx/scripts/kubernetes-ca" t
   [ "$status" -eq 0 ]
   [ "$(cat "$fx/talos/t/kubernetes-ca.crt")" = "$(yq '.certs.k8s.crt' "$BATS_TEST_TMPDIR/bundle.yaml" | base64 --decode)" ]

@@ -24,7 +24,7 @@ spec:
             severity: warning
           annotations:
             summary: A libvirt storage pool isn't running; a VM whose disk is in it can't start.
-            description: 'Pool {{ $labels.storage_pool }} on host {{ $labels.host }} is in libvirt state {{ $value }} (2 is running).'
+            description: "Pool {{ $labels.storage_pool }} on host {{ $labels.host }} is in libvirt state {{ $value }} (2 is running)."
             runbook_url: https://github.com/a-h-i/autark8s/blob/main/docs/troubleshooting/host-storage.md
         - alert: LibvirtExporterDown
           expr: |
@@ -36,4 +36,4 @@ spec:
             severity: warning
           annotations:
             summary: Nothing reports on a host's VMs, so a stopped VM would go unnoticed.
-            description: 'The libvirt exporter on host {{ $labels.host }} is not answering, or cannot reach libvirt.'
+            description: "The libvirt exporter on host {{ $labels.host }} is not answering, or cannot reach libvirt."

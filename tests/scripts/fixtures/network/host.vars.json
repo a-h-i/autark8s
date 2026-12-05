@@ -2,7 +2,7 @@
   "ansible_host": "198.51.100.70",
   "uplink_mac": "00:00:5e:00:53:d1",
   "clusters": [
-    {"name": "ci", "bridge": "br-vlan4000", "vlan": 4000, "mtu": 1400, "controlplane_ip": null},
-    {"name": "observability", "bridge": "br-vlan4000", "vlan": 4000, "mtu": 1400, "controlplane_ip": "10.33.3.10"}
+    { "name": "ci", "bridge": "br-vlan4000", "vlan": 4000, "mtu": 1400, "controlplane_ip": null },
+    { "name": "observability", "bridge": "br-vlan4000", "vlan": 4000, "mtu": 1400, "controlplane_ip": "10.33.3.10" }
   ]
 }

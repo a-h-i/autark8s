@@ -12,8 +12,8 @@ check_tofu_validate() {
     d=${d%/}
     [[ -d $d ]] || continue
     data=$(mktemp -d) || return 1
-    if ! out=$(TF_DATA_DIR=$data TF_PLUGIN_CACHE_DIR=$cache tofu -chdir="$d" init -backend=false -input=false -lockfile=readonly -no-color 2>&1 &&
-      TF_DATA_DIR=$data tofu -chdir="$d" validate -no-color 2>&1); then
+    if ! out=$(TF_DATA_DIR=$data TF_PLUGIN_CACHE_DIR=$cache tofu -chdir="$d" init -backend=false -input=false -lockfile=readonly -no-color 2>&1 \
+      && TF_DATA_DIR=$data tofu -chdir="$d" validate -no-color 2>&1); then
       echo "$d: tofu validate failed"
       sed 's/^/  /' <<<"$out"
       bad=1

@@ -32,15 +32,15 @@ Everything a host or a cluster runs is described here:
 
 Follow the document for the task. It is scoped to the task and holds the rules that apply to it.
 
-| You are about to | Follow |
-|---|---|
-| Do a task that has a runbook: a new app, a new cluster, one more host, a new observability tenant | [docs/runbooks/](docs/runbooks/README.md), step by step |
-| Do one step several runbooks share: install a host, upgrade Talos, add an admin | [docs/procedures/](docs/procedures/README.md) |
-| Find out what is wrong | [docs/troubleshooting/](docs/troubleshooting/README.md) |
-| Write a runbook, a procedure or a troubleshooting page | [docs/runbook-writing-guide.md](docs/runbook-writing-guide.md) |
-| Write a dashboard | [docs/dashboard-writing-guide.md](docs/dashboard-writing-guide.md) |
-| Write a test | [docs/test-writing-guide.md](docs/test-writing-guide.md) |
-| Add or change a check | [docs/test-writing-guide.md](docs/test-writing-guide.md#4-writing-a-check), `scripts/check` (its header), and a neighbour in `scripts/check.d/` with its tests in `tests/scripts/check.bats` |
+| You are about to                                                                                  | Follow                                                                                                                                                                                       |
+| ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Do a task that has a runbook: a new app, a new cluster, one more host, a new observability tenant | [docs/runbooks/](docs/runbooks/README.md), step by step                                                                                                                                      |
+| Do one step several runbooks share: install a host, upgrade Talos, add an admin                   | [docs/procedures/](docs/procedures/README.md)                                                                                                                                                |
+| Find out what is wrong                                                                            | [docs/troubleshooting/](docs/troubleshooting/README.md)                                                                                                                                      |
+| Write a runbook, a procedure or a troubleshooting page                                            | [docs/runbook-writing-guide.md](docs/runbook-writing-guide.md)                                                                                                                               |
+| Write a dashboard                                                                                 | [docs/dashboard-writing-guide.md](docs/dashboard-writing-guide.md)                                                                                                                           |
+| Write a test                                                                                      | [docs/test-writing-guide.md](docs/test-writing-guide.md)                                                                                                                                     |
+| Add or change a check                                                                             | [docs/test-writing-guide.md](docs/test-writing-guide.md#4-writing-a-check), `scripts/check` (its header), and a neighbour in `scripts/check.d/` with its tests in `tests/scripts/check.bats` |
 
 Two pages apply to almost any change:
 

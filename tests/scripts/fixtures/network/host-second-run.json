@@ -1,14 +1,52 @@
 {
   "devices": [
-    {"name": "lo", "nm_type": "loopback", "mac": "00:00:00:00:00:00", "mtu": 65536, "inet": ["127.0.0.1/8"]},
-    {"name": "enp0s31f6", "physical": true, "mac": "00:00:5e:00:53:d1", "mtu": 1500, "inet": ["198.51.100.70/32"], "profile": "enp0s31f6"},
-    {"name": "br-vlan4000", "kind": "bridge", "mac": "6a:00:00:00:00:27", "mtu": 1400, "stp": 0, "profile": "autark8s-br-vlan4000"},
-    {"name": "vlan4000", "kind": "vlan", "vlan_id": 4000, "link": "enp0s31f6", "master": "br-vlan4000", "mac": "00:00:5e:00:53:d1", "mtu": 1400, "profile": "autark8s-vlan4000"}
+    { "name": "lo", "nm_type": "loopback", "mac": "00:00:00:00:00:00", "mtu": 65536, "inet": ["127.0.0.1/8"] },
+    {
+      "name": "enp0s31f6",
+      "physical": true,
+      "mac": "00:00:5e:00:53:d1",
+      "mtu": 1500,
+      "inet": ["198.51.100.70/32"],
+      "profile": "enp0s31f6"
+    },
+    {
+      "name": "br-vlan4000",
+      "kind": "bridge",
+      "mac": "6a:00:00:00:00:27",
+      "mtu": 1400,
+      "stp": 0,
+      "profile": "autark8s-br-vlan4000"
+    },
+    {
+      "name": "vlan4000",
+      "kind": "vlan",
+      "vlan_id": 4000,
+      "link": "enp0s31f6",
+      "master": "br-vlan4000",
+      "mac": "00:00:5e:00:53:d1",
+      "mtu": 1400,
+      "profile": "autark8s-vlan4000"
+    }
   ],
   "profiles": [
-    {"name": "enp0s31f6", "uuid": "2b7e1f1c-6a4b-4d6e-9a51-0c6a3f5e7d10", "type": "802-3-ethernet", "file": "/etc/NetworkManager/system-connections/enp0s31f6.nmconnection"},
-    {"name": "autark8s-br-vlan4000", "uuid": "a179803e-274c-525b-9225-abd557b7538a", "type": "bridge", "file": "@DIR@/autark8s-br-vlan4000.nmconnection"},
-    {"name": "autark8s-vlan4000", "uuid": "72c6eb5c-964a-5742-9c08-888ad53c535e", "type": "vlan", "file": "@DIR@/autark8s-vlan4000.nmconnection"}
+    {
+      "name": "enp0s31f6",
+      "uuid": "2b7e1f1c-6a4b-4d6e-9a51-0c6a3f5e7d10",
+      "type": "802-3-ethernet",
+      "file": "/etc/NetworkManager/system-connections/enp0s31f6.nmconnection"
+    },
+    {
+      "name": "autark8s-br-vlan4000",
+      "uuid": "a179803e-274c-525b-9225-abd557b7538a",
+      "type": "bridge",
+      "file": "@DIR@/autark8s-br-vlan4000.nmconnection"
+    },
+    {
+      "name": "autark8s-vlan4000",
+      "uuid": "72c6eb5c-964a-5742-9c08-888ad53c535e",
+      "type": "vlan",
+      "file": "@DIR@/autark8s-vlan4000.nmconnection"
+    }
   ],
   "checkpoints": [],
   "default_dev": "enp0s31f6",

@@ -24,20 +24,20 @@ replacements:
           kind: Kustomization
           name: infra-controllers
         fieldPaths: [spec.path]
-        options: {delimiter: "/", index: 4}
+        options: { delimiter: "/", index: 4 }
       - select:
           group: kustomize.toolkit.fluxcd.io
           kind: Kustomization
           name: infra-configs
         fieldPaths: [spec.path]
-        options: {delimiter: "/", index: 4}
+        options: { delimiter: "/", index: 4 }
       - select:
           group: kustomize.toolkit.fluxcd.io
           kind: Kustomization
           name: apps
         fieldPaths: [spec.path]
-        options: {delimiter: "/", index: 3}
+        options: { delimiter: "/", index: 3 }
       - select:
           kind: FluxInstance
         fieldPaths: [spec.sync.path]
-        options: {delimiter: "/", index: 2}
+        options: { delimiter: "/", index: 2 }

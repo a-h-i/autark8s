@@ -1,0 +1,5 @@
+# shellcheck follows the files a script sources, looked up from the script's own folder.
+external-sources=true
+source-path=SCRIPTDIR
+# jq, yq and awk programs are written in single quotes on purpose.
+disable=SC2016

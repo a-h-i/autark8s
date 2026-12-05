@@ -76,8 +76,8 @@ bash_5() {
 }
 
 runtime_on_tmpfs() {
-  [[ -n ${XDG_RUNTIME_DIR:-} ]] &&
-    [[ $(findmnt -no FSTYPE --target "$XDG_RUNTIME_DIR" 2>/dev/null) == tmpfs ]]
+  [[ -n ${XDG_RUNTIME_DIR:-} ]] \
+    && [[ $(findmnt -no FSTYPE --target "$XDG_RUNTIME_DIR" 2>/dev/null) == tmpfs ]]
 }
 
 runtime_on_ram_disk() {

@@ -2,15 +2,15 @@
 
 The network role's filters (`ansible/roles/network/filter_plugins/network.py`) read `network_probe`, the raw outputs of the probe (`tasks/probe.yml`):
 
-| Key | Command |
-|---|---|
-| `devices` | `nmcli -t -f GENERAL.DEVICE,GENERAL.TYPE,GENERAL.CON-UUID device show` |
-| `connections` | `nmcli -t -f NAME,UUID,TYPE,DEVICE,FILENAME connection show` |
+| Key           | Command                                                                                                                         |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `devices`     | `nmcli -t -f GENERAL.DEVICE,GENERAL.TYPE,GENERAL.CON-UUID device show`                                                          |
+| `connections` | `nmcli -t -f NAME,UUID,TYPE,DEVICE,FILENAME connection show`                                                                    |
 | `checkpoints` | `busctl get-property org.freedesktop.NetworkManager /org/freedesktop/NetworkManager org.freedesktop.NetworkManager Checkpoints` |
-| `links` | `ip -j -d addr show` |
-| `routes` | `ip -j -4 route show default` |
-| `physical` | `find -L /sys/class/net -mindepth 2 -maxdepth 2 -name device -printf '%h\n'` |
-| `files` | the role's `autark8s-*.nmconnection` files in `network_connections_dir` |
+| `links`       | `ip -j -d addr show`                                                                                                            |
+| `routes`      | `ip -j -4 route show default`                                                                                                   |
+| `physical`    | `find -L /sys/class/net -mindepth 2 -maxdepth 2 -name device -printf '%h\n'`                                                    |
+| `files`       | the role's `autark8s-*.nmconnection` files in `network_connections_dir`                                                         |
 
 ## Files
 

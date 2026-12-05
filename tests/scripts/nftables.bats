@@ -10,8 +10,8 @@ setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   out=$BATS_TEST_TMPDIR/autark8s.nft
   export ANSIBLE_CONFIG=$BATS_TEST_TMPDIR/ansible.cfg ANSIBLE_LOCAL_TEMP=$BATS_TEST_TMPDIR/tmp ANSIBLE_PYTHON_INTERPRETER=$(command -v python3)
-  : > "$ANSIBLE_CONFIG"
-  cat > "$BATS_TEST_TMPDIR/vars.json" <<'EOF'
+  : >"$ANSIBLE_CONFIG"
+  cat >"$BATS_TEST_TMPDIR/vars.json" <<'EOF'
 {
   "ansible_facts": { "default_ipv4": { "interface": "eth9" } },
   "network_uplink": "eth0",
@@ -30,7 +30,9 @@ render() {
   run ansible localhost -i localhost, -c local -m ansible.builtin.template \
     -a "src=$repo/ansible/roles/nftables/templates/autark8s.nft.j2 dest=$out" \
     -e "@$BATS_TEST_TMPDIR/vars.json"
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
 }
 
 # chain <name>: the rules of one chain in the rendered file.
@@ -98,5 +100,7 @@ admits_ssh() {
   unshare -rn true 2>/dev/null || skip "no unprivileged user and network namespaces for nft -c"
   render
   run unshare -rn nft -c -f "$out"
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
 }

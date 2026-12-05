@@ -1,160 +1,160 @@
 {
-    "commands": {
-        "crypt-status:luks-c0c0000c-0000-4000-8000-00000000000c": {
-            "rc": 0,
-            "stdout": "/dev/mapper/luks-c0c0000c-0000-4000-8000-00000000000c is active and is in use.\n  type:    LUKS2\n  cipher:  aes-xts-plain64\n  keysize: 256 [bits]\n  key location: keyring\n  device:  /dev/md2\n  sector size:  4096 [bytes]\n  offset:  32768 [512-byte units] (16777216 [bytes])\n  size:    83785728 [512-byte units] (42898292736 [bytes])\n  mode:    read/write"
-        },
-        "crypttab": {
-            "rc": 0,
-            "stdout": "luks-c0c0000c-0000-4000-8000-00000000000c UUID=c0c0000c-0000-4000-8000-00000000000c none luks"
-        },
-        "domains": {
-            "rc": 127,
-            "stdout": ""
-        },
-        "findmnt": {
-            "rc": 0,
-            "stdout": "{\n   \"filesystems\": [\n      {\n         \"target\": \"/\",\n         \"source\": \"/dev/mapper/system-root\",\n         \"fstype\": \"xfs\",\n         \"children\": [\n            {\n               \"target\": \"/boot\",\n               \"source\": \"/dev/md1\",\n               \"fstype\": \"ext4\",\n               \"children\": [\n                  {\n                     \"target\": \"/boot/efi\",\n                     \"source\": \"/dev/md0\",\n                     \"fstype\": \"vfat\"\n                  }\n               ]\n            },{\n               \"target\": \"/dev\",\n               \"source\": \"devtmpfs\",\n               \"fstype\": \"devtmpfs\",\n               \"children\": [\n                  {\n                     \"target\": \"/dev/shm\",\n                     \"source\": \"tmpfs\",\n                     \"fstype\": \"tmpfs\"\n                  },{\n                     \"target\": \"/dev/pts\",\n                     \"source\": \"devpts\",\n                     \"fstype\": \"devpts\"\n                  },{\n                     \"target\": \"/dev/mqueue\",\n                     \"source\": \"mqueue\",\n                     \"fstype\": \"mqueue\"\n                  },{\n                     \"target\": \"/dev/hugepages\",\n                     \"source\": \"hugetlbfs\",\n                     \"fstype\": \"hugetlbfs\"\n                  }\n               ]\n            },{\n               \"target\": \"/sys\",\n               \"source\": \"sysfs\",\n               \"fstype\": \"sysfs\",\n               \"children\": [\n                  {\n                     \"target\": \"/sys/fs/selinux\",\n                     \"source\": \"selinuxfs\",\n                     \"fstype\": \"selinuxfs\"\n                  },{\n                     \"target\": \"/sys/fs/fuse/connections\",\n                     \"source\": \"fusectl\",\n                     \"fstype\": \"fusectl\"\n                  },{\n                     \"target\": \"/sys/kernel/security\",\n                     \"source\": \"securityfs\",\n                     \"fstype\": \"securityfs\"\n                  },{\n                     \"target\": \"/sys/fs/cgroup\",\n                     \"source\": \"cgroup2\",\n                     \"fstype\": \"cgroup2\"\n                  },{\n                     \"target\": \"/sys/fs/pstore\",\n                     \"source\": \"pstore\",\n                     \"fstype\": \"pstore\"\n                  },{\n                     \"target\": \"/sys/fs/bpf\",\n                     \"source\": \"bpf\",\n                     \"fstype\": \"bpf\"\n                  },{\n                     \"target\": \"/sys/kernel/config\",\n                     \"source\": \"configfs\",\n                     \"fstype\": \"configfs\"\n                  },{\n                     \"target\": \"/sys/kernel/debug\",\n                     \"source\": \"debugfs\",\n                     \"fstype\": \"debugfs\"\n                  },{\n                     \"target\": \"/sys/kernel/tracing\",\n                     \"source\": \"tracefs\",\n                     \"fstype\": \"tracefs\"\n                  }\n               ]\n            },{\n               \"target\": \"/proc\",\n               \"source\": \"proc\",\n               \"fstype\": \"proc\",\n               \"children\": [\n                  {\n                     \"target\": \"/proc/sys/fs/binfmt_misc\",\n                     \"source\": \"systemd-1\",\n                     \"fstype\": \"autofs\"\n                  }\n               ]\n            },{\n               \"target\": \"/run\",\n               \"source\": \"tmpfs\",\n               \"fstype\": \"tmpfs\",\n               \"children\": [\n                  {\n                     \"target\": \"/run/credentials/systemd-cryptsetup@luks\\\\x2dc0c0000c\\\\x2d0000\\\\x2d4000\\\\x2d8000\\\\x2d00000000000c.service\",\n                     \"source\": \"tmpfs\",\n                     \"fstype\": \"tmpfs\"\n                  },{\n                     \"target\": \"/run/credentials/systemd-journald.service\",\n                     \"source\": \"tmpfs\",\n                     \"fstype\": \"tmpfs\"\n                  },{\n                     \"target\": \"/run/user/0\",\n                     \"source\": \"tmpfs\",\n                     \"fstype\": \"tmpfs\"\n                  },{\n                     \"target\": \"/run/credentials/getty@tty1.service\",\n                     \"source\": \"tmpfs\",\n                     \"fstype\": \"tmpfs\"\n                  }\n               ]\n            }\n         ]\n      }\n   ]\n}"
-        },
-        "fstab": {
-            "rc": 0,
-            "stdout": "{\n   \"filesystems\": [\n      {\n         \"target\": \"/proc\",\n         \"source\": \"proc\"\n      },{\n         \"target\": \"/boot/efi\",\n         \"source\": \"UUID=CC00-0001\"\n      },{\n         \"target\": \"/boot\",\n         \"source\": \"UUID=c0c0000b-0000-4000-8000-00000000000b\"\n      },{\n         \"target\": \"/\",\n         \"source\": \"/dev/system/root\"\n      }\n   ]\n}"
-        },
-        "lsblk": {
-            "rc": 0,
-            "stdout": "{\n   \"blockdevices\": [\n      {\n         \"name\": \"/dev/sda\",\n         \"type\": \"disk\",\n         \"size\": 6001175126016,\n         \"pkname\": null,\n         \"start\": null,\n         \"log-sec\": 512,\n         \"mountpoints\": [\n            null\n         ],\n         \"children\": [\n            {\n               \"name\": \"/dev/sda1\",\n               \"type\": \"part\",\n               \"size\": 268435456,\n               \"pkname\": \"/dev/sda\",\n               \"start\": 4096,\n               \"log-sec\": 512,\n               \"mountpoints\": [\n                  null\n               ],\n               \"children\": [\n                  {\n                     \"name\": \"/dev/md0\",\n                     \"type\": \"raid1\",\n                     \"size\": 268369920,\n                     \"pkname\": \"/dev/sda1\",\n                     \"start\": null,\n                     \"log-sec\": 512,\n                     \"mountpoints\": [\n                        \"/boot/efi\"\n                     ]\n                  }\n               ]\n            },\n            {\n               \"name\": \"/dev/sda2\",\n               \"type\": \"part\",\n               \"size\": 1073741824,\n               \"pkname\": \"/dev/sda\",\n               \"start\": 528384,\n               \"log-sec\": 512,\n               \"mountpoints\": [\n                  null\n               ],\n               \"children\": [\n                  {\n                     \"name\": \"/dev/md1\",\n                     \"type\": \"raid1\",\n                     \"size\": 1071644672,\n                     \"pkname\": \"/dev/sda2\",\n                     \"start\": null,\n                     \"log-sec\": 512,\n                     \"mountpoints\": [\n                        \"/boot\"\n                     ]\n                  }\n               ]\n            },\n            {\n               \"name\": \"/dev/sda3\",\n               \"type\": \"part\",\n               \"size\": 42949672960,\n               \"pkname\": \"/dev/sda\",\n               \"start\": 2625536,\n               \"log-sec\": 512,\n               \"mountpoints\": [\n                  null\n               ],\n               \"children\": [\n                  {\n                     \"name\": \"/dev/md2\",\n                     \"type\": \"raid1\",\n                     \"size\": 42915069952,\n                     \"pkname\": \"/dev/sda3\",\n                     \"start\": null,\n                     \"log-sec\": 512,\n                     \"mountpoints\": [\n                        null\n                     ],\n                     \"children\": [\n                        {\n                           \"name\": \"/dev/mapper/luks-c0c0000c-0000-4000-8000-00000000000c\",\n                           \"type\": \"crypt\",\n                           \"size\": 42898292736,\n                           \"pkname\": \"/dev/md2\",\n                           \"start\": null,\n                           \"log-sec\": 4096,\n                           \"mountpoints\": [\n                              null\n                           ],\n                           \"children\": [\n                              {\n                                 \"name\": \"/dev/mapper/system-root\",\n                                 \"type\": \"lvm\",\n                                 \"size\": 42895147008,\n                                 \"pkname\": \"/dev/dm-0\",\n                                 \"start\": null,\n                                 \"log-sec\": 4096,\n                                 \"mountpoints\": [\n                                    \"/\"\n                                 ]\n                              }\n                           ]\n                        }\n                     ]\n                  }\n               ]\n            },\n            {\n               \"name\": \"/dev/sda4\",\n               \"type\": \"part\",\n               \"size\": 1048576,\n               \"pkname\": \"/dev/sda\",\n               \"start\": 2048,\n               \"log-sec\": 512,\n               \"mountpoints\": [\n                  null\n               ]\n            }\n         ]\n      },\n      {\n         \"name\": \"/dev/sdb\",\n         \"type\": \"disk\",\n         \"size\": 6001175126016,\n         \"pkname\": null,\n         \"start\": null,\n         \"log-sec\": 512,\n         \"mountpoints\": [\n            null\n         ],\n         \"children\": [\n            {\n               \"name\": \"/dev/sdb1\",\n               \"type\": \"part\",\n               \"size\": 268435456,\n               \"pkname\": \"/dev/sdb\",\n               \"start\": 4096,\n               \"log-sec\": 512,\n               \"mountpoints\": [\n                  null\n               ],\n               \"children\": [\n                  {\n                     \"name\": \"/dev/md0\",\n                     \"type\": \"raid1\",\n                     \"size\": 268369920,\n                     \"pkname\": \"/dev/sdb1\",\n                     \"start\": null,\n                     \"log-sec\": 512,\n                     \"mountpoints\": [\n                        \"/boot/efi\"\n                     ]\n                  }\n               ]\n            },\n            {\n               \"name\": \"/dev/sdb2\",\n               \"type\": \"part\",\n               \"size\": 1073741824,\n               \"pkname\": \"/dev/sdb\",\n               \"start\": 528384,\n               \"log-sec\": 512,\n               \"mountpoints\": [\n                  null\n               ],\n               \"children\": [\n                  {\n                     \"name\": \"/dev/md1\",\n                     \"type\": \"raid1\",\n                     \"size\": 1071644672,\n                     \"pkname\": \"/dev/sdb2\",\n                     \"start\": null,\n                     \"log-sec\": 512,\n                     \"mountpoints\": [\n                        \"/boot\"\n                     ]\n                  }\n               ]\n            },\n            {\n               \"name\": \"/dev/sdb3\",\n               \"type\": \"part\",\n               \"size\": 42949672960,\n               \"pkname\": \"/dev/sdb\",\n               \"start\": 2625536,\n               \"log-sec\": 512,\n               \"mountpoints\": [\n                  null\n               ],\n               \"children\": [\n                  {\n                     \"name\": \"/dev/md2\",\n                     \"type\": \"raid1\",\n                     \"size\": 42915069952,\n                     \"pkname\": \"/dev/sdb3\",\n                     \"start\": null,\n                     \"log-sec\": 512,\n                     \"mountpoints\": [\n                        null\n                     ],\n                     \"children\": [\n                        {\n                           \"name\": \"/dev/mapper/luks-c0c0000c-0000-4000-8000-00000000000c\",\n                           \"type\": \"crypt\",\n                           \"size\": 42898292736,\n                           \"pkname\": \"/dev/md2\",\n                           \"start\": null,\n                           \"log-sec\": 4096,\n                           \"mountpoints\": [\n                              null\n                           ],\n                           \"children\": [\n                              {\n                                 \"name\": \"/dev/mapper/system-root\",\n                                 \"type\": \"lvm\",\n                                 \"size\": 42895147008,\n                                 \"pkname\": \"/dev/dm-0\",\n                                 \"start\": null,\n                                 \"log-sec\": 4096,\n                                 \"mountpoints\": [\n                                    \"/\"\n                                 ]\n                              }\n                           ]\n                        }\n                     ]\n                  }\n               ]\n            },\n            {\n               \"name\": \"/dev/sdb4\",\n               \"type\": \"part\",\n               \"size\": 1048576,\n               \"pkname\": \"/dev/sdb\",\n               \"start\": 2048,\n               \"log-sec\": 512,\n               \"mountpoints\": [\n                  null\n               ]\n            }\n         ]\n      }\n   ]\n}\n"
-        },
-        "luks-dump:md2": {
-            "rc": 0,
-            "stdout": "LUKS header information\nVersion:       \t2\nUUID:          \tc0c0000c-0000-4000-8000-00000000000c\nLabel:         \t(no label)\nData segments:\n  0: crypt\n\toffset: 16777216 [bytes]\n\tlength: (whole device)\n\tcipher: aes-xts-plain64\n\tsector: 4096 [bytes]\n"
-        },
-        "lvs": {
-            "rc": 0,
-            "stdout": "  {\n      \"report\": [\n          {\n              \"lv\": [\n                  {\"lv_name\":\"root\", \"vg_name\":\"system\", \"vg_uuid\":\"cccc01-0000-0000-0000-0000-0000-cccc01\", \"lv_path\":\"/dev/system/root\", \"lv_dm_path\":\"/dev/mapper/system-root\", \"lv_attr\":\"-wi-ao----\", \"lv_size\":\"42895147008\"}\n              ]\n          }\n      ]\n      ,\n      \"log\": [\n      ]\n  }"
-        },
-        "md-degraded:md0": {
-            "rc": 0,
-            "stdout": "0"
-        },
-        "md-degraded:md1": {
-            "rc": 0,
-            "stdout": "0"
-        },
-        "md-degraded:md2": {
-            "rc": 0,
-            "stdout": "0"
-        },
-        "md-member:ata-EXAMPLE_HDD_6TB_S0000001": {
-            "rc": 0,
-            "stdout": ""
-        },
-        "md-member:ata-EXAMPLE_HDD_6TB_S0000002": {
-            "rc": 0,
-            "stdout": ""
-        },
-        "mdadm-detail:md0": {
-            "rc": 0,
-            "stdout": "MD_LEVEL=raid1\nMD_DEVICES=2\nMD_METADATA=1.0\nMD_UUID=c0c0000f:00004000:80000000:0000000f\nMD_DEVNAME=0\nMD_RESHAPE_ACTIVE=False\nMD_NAME=rescue:0\nMD_DEVICE_dev_sda1_ROLE=0\nMD_DEVICE_dev_sda1_DEV=/dev/sda1\nMD_DEVICE_dev_sdb1_ROLE=1\nMD_DEVICE_dev_sdb1_DEV=/dev/sdb1"
-        },
-        "mdadm-detail:md1": {
-            "rc": 0,
-            "stdout": "MD_LEVEL=raid1\nMD_DEVICES=2\nMD_METADATA=1.2\nMD_UUID=c0c00010:00004000:80000000:00000010\nMD_DEVNAME=1\nMD_RESHAPE_ACTIVE=False\nMD_NAME=rescue:1\nMD_DEVICE_dev_sdb2_ROLE=1\nMD_DEVICE_dev_sdb2_DEV=/dev/sdb2\nMD_DEVICE_dev_sda2_ROLE=0\nMD_DEVICE_dev_sda2_DEV=/dev/sda2"
-        },
-        "mdadm-detail:md2": {
-            "rc": 0,
-            "stdout": "MD_LEVEL=raid1\nMD_DEVICES=2\nMD_METADATA=1.2\nMD_UUID=c0c00011:00004000:80000000:00000011\nMD_DEVNAME=2\nMD_RESHAPE_ACTIVE=False\nMD_NAME=rescue:2\nMD_DEVICE_dev_sdb3_ROLE=1\nMD_DEVICE_dev_sdb3_DEV=/dev/sdb3\nMD_DEVICE_dev_sda3_ROLE=0\nMD_DEVICE_dev_sda3_DEV=/dev/sda3"
-        },
-        "mdadm-examine": {
-            "rc": 0,
-            "stdout": "ARRAY /dev/md/0  level=raid1 metadata=1.0 num-devices=2 UUID=c0c0000f:00004000:80000000:0000000f\n   devices=/dev/sdb1,/dev/sda1\nARRAY /dev/md/1  level=raid1 metadata=1.2 num-devices=2 UUID=c0c00010:00004000:80000000:00000010\n   devices=/dev/sdb2,/dev/sda2\nARRAY /dev/md/2  level=raid1 metadata=1.2 num-devices=2 UUID=c0c00011:00004000:80000000:00000011\n   devices=/dev/sdb3,/dev/sda3"
-        },
-        "pvs": {
-            "rc": 0,
-            "stdout": "  {\n      \"report\": [\n          {\n              \"pv\": [\n                  {\"pv_name\":\"/dev/mapper/luks-c0c0000c-0000-4000-8000-00000000000c\", \"vg_name\":\"system\", \"pv_uuid\":\"cccc02-0000-0000-0000-0000-0000-cccc02\", \"vg_uuid\":\"cccc01-0000-0000-0000-0000-0000-cccc01\", \"dev_size\":\"42898292736\", \"pv_size\":\"42895147008\", \"pe_start\":\"1048576\", \"pv_pe_count\":\"10227\", \"pv_pe_alloc_count\":\"10227\"}\n              ]\n          }\n      ]\n      ,\n      \"log\": [\n      ]\n  }"
-        },
-        "pvs-all": {
-            "rc": 0,
-            "stdout": "  {\n      \"report\": [\n          {\n              \"pv\": [\n                  {\"pv_name\":\"/dev/mapper/luks-c0c0000c-0000-4000-8000-00000000000c\", \"vg_name\":\"system\", \"pv_uuid\":\"cccc02-0000-0000-0000-0000-0000-cccc02\", \"vg_uuid\":\"cccc01-0000-0000-0000-0000-0000-cccc01\", \"dev_size\":\"42898292736\", \"pv_size\":\"42895147008\", \"pe_start\":\"1048576\", \"pv_pe_count\":\"10227\", \"pv_pe_alloc_count\":\"10227\"}\n              ]\n          }\n      ]\n      ,\n      \"log\": [\n      ]\n  }"
-        },
-        "pvs-segments": {
-            "rc": 0,
-            "stdout": "  {\n      \"report\": [\n          {\n              \"pvseg\": [\n                  {\"pv_name\":\"/dev/mapper/luks-c0c0000c-0000-4000-8000-00000000000c\", \"vg_uuid\":\"cccc01-0000-0000-0000-0000-0000-cccc01\", \"pvseg_start\":\"0\", \"pvseg_size\":\"10227\", \"lv_name\":\"root\"}\n              ]\n          }\n      ]\n      ,\n      \"log\": [\n      ]\n  }"
-        },
-        "resolve:ata-EXAMPLE_HDD_6TB_S0000001": {
-            "rc": 0,
-            "stdout": "/dev/sda"
-        },
-        "resolve:ata-EXAMPLE_HDD_6TB_S0000002": {
-            "rc": 0,
-            "stdout": "/dev/sdb"
-        },
-        "sfdisk:ata-EXAMPLE_HDD_6TB_S0000001": {
-            "rc": 0,
-            "stdout": "{\n   \"partitiontable\": {\n      \"label\": \"gpt\",\n      \"id\": \"C0C00013-0000-4000-8000-000000000013\",\n      \"device\": \"/dev/disk/by-id/ata-EXAMPLE_HDD_6TB_S0000001\",\n      \"unit\": \"sectors\",\n      \"firstlba\": 34,\n      \"lastlba\": 11721045134,\n      \"sectorsize\": 512,\n      \"partitions\": [\n         {\n            \"node\": \"/dev/disk/by-id/ata-EXAMPLE_HDD_6TB_S0000001-part1\",\n            \"start\": 4096,\n            \"size\": 524288,\n            \"type\": \"C12A7328-F81F-11D2-BA4B-00A0C93EC93B\",\n            \"uuid\": \"C0C00001-0000-4000-8000-000000000001\"\n         },{\n            \"node\": \"/dev/disk/by-id/ata-EXAMPLE_HDD_6TB_S0000001-part2\",\n            \"start\": 528384,\n            \"size\": 2097152,\n            \"type\": \"A19D880F-05FC-4D3B-A006-743F0F84911E\",\n            \"uuid\": \"C0C00002-0000-4000-8000-000000000002\"\n         },{\n            \"node\": \"/dev/disk/by-id/ata-EXAMPLE_HDD_6TB_S0000001-part3\",\n            \"start\": 2625536,\n            \"size\": 83886080,\n            \"type\": \"A19D880F-05FC-4D3B-A006-743F0F84911E\",\n            \"uuid\": \"C0C00003-0000-4000-8000-000000000003\"\n         },{\n            \"node\": \"/dev/disk/by-id/ata-EXAMPLE_HDD_6TB_S0000001-part4\",\n            \"start\": 2048,\n            \"size\": 2048,\n            \"type\": \"21686148-6449-6E6F-744E-656564454649\",\n            \"uuid\": \"C0C00004-0000-4000-8000-000000000004\"\n         }\n      ]\n   }\n}"
-        },
-        "sfdisk:ata-EXAMPLE_HDD_6TB_S0000002": {
-            "rc": 0,
-            "stdout": "{\n   \"partitiontable\": {\n      \"label\": \"gpt\",\n      \"id\": \"C0C00014-0000-4000-8000-000000000014\",\n      \"device\": \"/dev/disk/by-id/ata-EXAMPLE_HDD_6TB_S0000002\",\n      \"unit\": \"sectors\",\n      \"firstlba\": 34,\n      \"lastlba\": 11721045134,\n      \"sectorsize\": 512,\n      \"partitions\": [\n         {\n            \"node\": \"/dev/disk/by-id/ata-EXAMPLE_HDD_6TB_S0000002-part1\",\n            \"start\": 4096,\n            \"size\": 524288,\n            \"type\": \"C12A7328-F81F-11D2-BA4B-00A0C93EC93B\",\n            \"uuid\": \"C0C00006-0000-4000-8000-000000000006\"\n         },{\n            \"node\": \"/dev/disk/by-id/ata-EXAMPLE_HDD_6TB_S0000002-part2\",\n            \"start\": 528384,\n            \"size\": 2097152,\n            \"type\": \"A19D880F-05FC-4D3B-A006-743F0F84911E\",\n            \"uuid\": \"C0C00007-0000-4000-8000-000000000007\"\n         },{\n            \"node\": \"/dev/disk/by-id/ata-EXAMPLE_HDD_6TB_S0000002-part3\",\n            \"start\": 2625536,\n            \"size\": 83886080,\n            \"type\": \"A19D880F-05FC-4D3B-A006-743F0F84911E\",\n            \"uuid\": \"C0C00008-0000-4000-8000-000000000008\"\n         },{\n            \"node\": \"/dev/disk/by-id/ata-EXAMPLE_HDD_6TB_S0000002-part4\",\n            \"start\": 2048,\n            \"size\": 2048,\n            \"type\": \"21686148-6449-6E6F-744E-656564454649\",\n            \"uuid\": \"C0C00009-0000-4000-8000-000000000009\"\n         }\n      ]\n   }\n}"
-        },
-        "vgs": {
-            "rc": 0,
-            "stdout": "  {\n      \"report\": [\n          {\n              \"vg\": [\n                  {\"vg_name\":\"system\", \"vg_uuid\":\"cccc01-0000-0000-0000-0000-0000-cccc01\", \"vg_extent_size\":\"4194304\", \"pv_count\":\"1\"}\n              ]\n          }\n      ]\n      ,\n      \"log\": [\n      ]\n  }"
-        },
-        "wipefs:luks-c0c0000c-0000-4000-8000-00000000000c": {
-            "rc": 0,
-            "stdout": "{\n   \"signatures\": [\n      {\n         \"type\": \"LVM2_member\",\n         \"uuid\": \"cccc02-0000-0000-0000-0000-0000-cccc02\"\n      }\n   ]\n}\n"
-        },
-        "wipefs:md0": {
-            "rc": 0,
-            "stdout": "{\n   \"signatures\": [\n      {\n         \"type\": \"vfat\",\n         \"uuid\": \"CC00-0001\"\n      },\n      {\n         \"type\": \"vfat\",\n         \"uuid\": \"CC00-0001\"\n      },\n      {\n         \"type\": \"vfat\",\n         \"uuid\": \"CC00-0001\"\n      }\n   ]\n}\n"
-        },
-        "wipefs:md1": {
-            "rc": 0,
-            "stdout": "{\n   \"signatures\": [\n      {\n         \"type\": \"ext4\",\n         \"uuid\": \"c0c0000b-0000-4000-8000-00000000000b\"\n      }\n   ]\n}\n"
-        },
-        "wipefs:md2": {
-            "rc": 0,
-            "stdout": "{\n   \"signatures\": [\n      {\n         \"type\": \"crypto_LUKS\",\n         \"uuid\": \"c0c0000c-0000-4000-8000-00000000000c\"\n      },\n      {\n         \"type\": \"crypto_LUKS\",\n         \"uuid\": \"c0c0000c-0000-4000-8000-00000000000c\"\n      }\n   ]\n}\n"
-        },
-        "wipefs:sda": {
-            "rc": 0,
-            "stdout": "{\n   \"signatures\": [\n      {\n         \"type\": \"gpt\",\n         \"uuid\": null\n      },\n      {\n         \"type\": \"gpt\",\n         \"uuid\": null\n      },\n      {\n         \"type\": \"PMBR\",\n         \"uuid\": null\n      }\n   ]\n}\n"
-        },
-        "wipefs:sda1": {
-            "rc": 0,
-            "stdout": "{\n   \"signatures\": [\n      {\n         \"type\": \"linux_raid_member\",\n         \"uuid\": \"c0c0000f-0000-4000-8000-00000000000f\"\n      },\n      {\n         \"type\": \"vfat\",\n         \"uuid\": \"CC00-0001\"\n      },\n      {\n         \"type\": \"vfat\",\n         \"uuid\": \"CC00-0001\"\n      },\n      {\n         \"type\": \"vfat\",\n         \"uuid\": \"CC00-0001\"\n      }\n   ]\n}\n"
-        },
-        "wipefs:sda2": {
-            "rc": 0,
-            "stdout": "{\n   \"signatures\": [\n      {\n         \"type\": \"linux_raid_member\",\n         \"uuid\": \"c0c00010-0000-4000-8000-000000000010\"\n      }\n   ]\n}\n"
-        },
-        "wipefs:sda3": {
-            "rc": 0,
-            "stdout": "{\n   \"signatures\": [\n      {\n         \"type\": \"linux_raid_member\",\n         \"uuid\": \"c0c00011-0000-4000-8000-000000000011\"\n      }\n   ]\n}\n"
-        },
-        "wipefs:sda4": {
-            "rc": 0,
-            "stdout": "{\n   \"signatures\": []\n}\n"
-        },
-        "wipefs:sdb": {
-            "rc": 0,
-            "stdout": "{\n   \"signatures\": [\n      {\n         \"type\": \"gpt\",\n         \"uuid\": null\n      },\n      {\n         \"type\": \"gpt\",\n         \"uuid\": null\n      },\n      {\n         \"type\": \"PMBR\",\n         \"uuid\": null\n      }\n   ]\n}\n"
-        },
-        "wipefs:sdb1": {
-            "rc": 0,
-            "stdout": "{\n   \"signatures\": [\n      {\n         \"type\": \"linux_raid_member\",\n         \"uuid\": \"c0c0000f-0000-4000-8000-00000000000f\"\n      },\n      {\n         \"type\": \"vfat\",\n         \"uuid\": \"CC00-0001\"\n      },\n      {\n         \"type\": \"vfat\",\n         \"uuid\": \"CC00-0001\"\n      },\n      {\n         \"type\": \"vfat\",\n         \"uuid\": \"CC00-0001\"\n      }\n   ]\n}\n"
-        },
-        "wipefs:sdb2": {
-            "rc": 0,
-            "stdout": "{\n   \"signatures\": [\n      {\n         \"type\": \"linux_raid_member\",\n         \"uuid\": \"c0c00010-0000-4000-8000-000000000010\"\n      }\n   ]\n}\n"
-        },
-        "wipefs:sdb3": {
-            "rc": 0,
-            "stdout": "{\n   \"signatures\": [\n      {\n         \"type\": \"linux_raid_member\",\n         \"uuid\": \"c0c00011-0000-4000-8000-000000000011\"\n      }\n   ]\n}\n"
-        },
-        "wipefs:sdb4": {
-            "rc": 0,
-            "stdout": "{\n   \"signatures\": []\n}\n"
-        }
+  "commands": {
+    "crypt-status:luks-c0c0000c-0000-4000-8000-00000000000c": {
+      "rc": 0,
+      "stdout": "/dev/mapper/luks-c0c0000c-0000-4000-8000-00000000000c is active and is in use.\n  type:    LUKS2\n  cipher:  aes-xts-plain64\n  keysize: 256 [bits]\n  key location: keyring\n  device:  /dev/md2\n  sector size:  4096 [bytes]\n  offset:  32768 [512-byte units] (16777216 [bytes])\n  size:    83785728 [512-byte units] (42898292736 [bytes])\n  mode:    read/write"
+    },
+    "crypttab": {
+      "rc": 0,
+      "stdout": "luks-c0c0000c-0000-4000-8000-00000000000c UUID=c0c0000c-0000-4000-8000-00000000000c none luks"
+    },
+    "domains": {
+      "rc": 127,
+      "stdout": ""
+    },
+    "findmnt": {
+      "rc": 0,
+      "stdout": "{\n   \"filesystems\": [\n      {\n         \"target\": \"/\",\n         \"source\": \"/dev/mapper/system-root\",\n         \"fstype\": \"xfs\",\n         \"children\": [\n            {\n               \"target\": \"/boot\",\n               \"source\": \"/dev/md1\",\n               \"fstype\": \"ext4\",\n               \"children\": [\n                  {\n                     \"target\": \"/boot/efi\",\n                     \"source\": \"/dev/md0\",\n                     \"fstype\": \"vfat\"\n                  }\n               ]\n            },{\n               \"target\": \"/dev\",\n               \"source\": \"devtmpfs\",\n               \"fstype\": \"devtmpfs\",\n               \"children\": [\n                  {\n                     \"target\": \"/dev/shm\",\n                     \"source\": \"tmpfs\",\n                     \"fstype\": \"tmpfs\"\n                  },{\n                     \"target\": \"/dev/pts\",\n                     \"source\": \"devpts\",\n                     \"fstype\": \"devpts\"\n                  },{\n                     \"target\": \"/dev/mqueue\",\n                     \"source\": \"mqueue\",\n                     \"fstype\": \"mqueue\"\n                  },{\n                     \"target\": \"/dev/hugepages\",\n                     \"source\": \"hugetlbfs\",\n                     \"fstype\": \"hugetlbfs\"\n                  }\n               ]\n            },{\n               \"target\": \"/sys\",\n               \"source\": \"sysfs\",\n               \"fstype\": \"sysfs\",\n               \"children\": [\n                  {\n                     \"target\": \"/sys/fs/selinux\",\n                     \"source\": \"selinuxfs\",\n                     \"fstype\": \"selinuxfs\"\n                  },{\n                     \"target\": \"/sys/fs/fuse/connections\",\n                     \"source\": \"fusectl\",\n                     \"fstype\": \"fusectl\"\n                  },{\n                     \"target\": \"/sys/kernel/security\",\n                     \"source\": \"securityfs\",\n                     \"fstype\": \"securityfs\"\n                  },{\n                     \"target\": \"/sys/fs/cgroup\",\n                     \"source\": \"cgroup2\",\n                     \"fstype\": \"cgroup2\"\n                  },{\n                     \"target\": \"/sys/fs/pstore\",\n                     \"source\": \"pstore\",\n                     \"fstype\": \"pstore\"\n                  },{\n                     \"target\": \"/sys/fs/bpf\",\n                     \"source\": \"bpf\",\n                     \"fstype\": \"bpf\"\n                  },{\n                     \"target\": \"/sys/kernel/config\",\n                     \"source\": \"configfs\",\n                     \"fstype\": \"configfs\"\n                  },{\n                     \"target\": \"/sys/kernel/debug\",\n                     \"source\": \"debugfs\",\n                     \"fstype\": \"debugfs\"\n                  },{\n                     \"target\": \"/sys/kernel/tracing\",\n                     \"source\": \"tracefs\",\n                     \"fstype\": \"tracefs\"\n                  }\n               ]\n            },{\n               \"target\": \"/proc\",\n               \"source\": \"proc\",\n               \"fstype\": \"proc\",\n               \"children\": [\n                  {\n                     \"target\": \"/proc/sys/fs/binfmt_misc\",\n                     \"source\": \"systemd-1\",\n                     \"fstype\": \"autofs\"\n                  }\n               ]\n            },{\n               \"target\": \"/run\",\n               \"source\": \"tmpfs\",\n               \"fstype\": \"tmpfs\",\n               \"children\": [\n                  {\n                     \"target\": \"/run/credentials/systemd-cryptsetup@luks\\\\x2dc0c0000c\\\\x2d0000\\\\x2d4000\\\\x2d8000\\\\x2d00000000000c.service\",\n                     \"source\": \"tmpfs\",\n                     \"fstype\": \"tmpfs\"\n                  },{\n                     \"target\": \"/run/credentials/systemd-journald.service\",\n                     \"source\": \"tmpfs\",\n                     \"fstype\": \"tmpfs\"\n                  },{\n                     \"target\": \"/run/user/0\",\n                     \"source\": \"tmpfs\",\n                     \"fstype\": \"tmpfs\"\n                  },{\n                     \"target\": \"/run/credentials/getty@tty1.service\",\n                     \"source\": \"tmpfs\",\n                     \"fstype\": \"tmpfs\"\n                  }\n               ]\n            }\n         ]\n      }\n   ]\n}"
+    },
+    "fstab": {
+      "rc": 0,
+      "stdout": "{\n   \"filesystems\": [\n      {\n         \"target\": \"/proc\",\n         \"source\": \"proc\"\n      },{\n         \"target\": \"/boot/efi\",\n         \"source\": \"UUID=CC00-0001\"\n      },{\n         \"target\": \"/boot\",\n         \"source\": \"UUID=c0c0000b-0000-4000-8000-00000000000b\"\n      },{\n         \"target\": \"/\",\n         \"source\": \"/dev/system/root\"\n      }\n   ]\n}"
+    },
+    "lsblk": {
+      "rc": 0,
+      "stdout": "{\n   \"blockdevices\": [\n      {\n         \"name\": \"/dev/sda\",\n         \"type\": \"disk\",\n         \"size\": 6001175126016,\n         \"pkname\": null,\n         \"start\": null,\n         \"log-sec\": 512,\n         \"mountpoints\": [\n            null\n         ],\n         \"children\": [\n            {\n               \"name\": \"/dev/sda1\",\n               \"type\": \"part\",\n               \"size\": 268435456,\n               \"pkname\": \"/dev/sda\",\n               \"start\": 4096,\n               \"log-sec\": 512,\n               \"mountpoints\": [\n                  null\n               ],\n               \"children\": [\n                  {\n                     \"name\": \"/dev/md0\",\n                     \"type\": \"raid1\",\n                     \"size\": 268369920,\n                     \"pkname\": \"/dev/sda1\",\n                     \"start\": null,\n                     \"log-sec\": 512,\n                     \"mountpoints\": [\n                        \"/boot/efi\"\n                     ]\n                  }\n               ]\n            },\n            {\n               \"name\": \"/dev/sda2\",\n               \"type\": \"part\",\n               \"size\": 1073741824,\n               \"pkname\": \"/dev/sda\",\n               \"start\": 528384,\n               \"log-sec\": 512,\n               \"mountpoints\": [\n                  null\n               ],\n               \"children\": [\n                  {\n                     \"name\": \"/dev/md1\",\n                     \"type\": \"raid1\",\n                     \"size\": 1071644672,\n                     \"pkname\": \"/dev/sda2\",\n                     \"start\": null,\n                     \"log-sec\": 512,\n                     \"mountpoints\": [\n                        \"/boot\"\n                     ]\n                  }\n               ]\n            },\n            {\n               \"name\": \"/dev/sda3\",\n               \"type\": \"part\",\n               \"size\": 42949672960,\n               \"pkname\": \"/dev/sda\",\n               \"start\": 2625536,\n               \"log-sec\": 512,\n               \"mountpoints\": [\n                  null\n               ],\n               \"children\": [\n                  {\n                     \"name\": \"/dev/md2\",\n                     \"type\": \"raid1\",\n                     \"size\": 42915069952,\n                     \"pkname\": \"/dev/sda3\",\n                     \"start\": null,\n                     \"log-sec\": 512,\n                     \"mountpoints\": [\n                        null\n                     ],\n                     \"children\": [\n                        {\n                           \"name\": \"/dev/mapper/luks-c0c0000c-0000-4000-8000-00000000000c\",\n                           \"type\": \"crypt\",\n                           \"size\": 42898292736,\n                           \"pkname\": \"/dev/md2\",\n                           \"start\": null,\n                           \"log-sec\": 4096,\n                           \"mountpoints\": [\n                              null\n                           ],\n                           \"children\": [\n                              {\n                                 \"name\": \"/dev/mapper/system-root\",\n                                 \"type\": \"lvm\",\n                                 \"size\": 42895147008,\n                                 \"pkname\": \"/dev/dm-0\",\n                                 \"start\": null,\n                                 \"log-sec\": 4096,\n                                 \"mountpoints\": [\n                                    \"/\"\n                                 ]\n                              }\n                           ]\n                        }\n                     ]\n                  }\n               ]\n            },\n            {\n               \"name\": \"/dev/sda4\",\n               \"type\": \"part\",\n               \"size\": 1048576,\n               \"pkname\": \"/dev/sda\",\n               \"start\": 2048,\n               \"log-sec\": 512,\n               \"mountpoints\": [\n                  null\n               ]\n            }\n         ]\n      },\n      {\n         \"name\": \"/dev/sdb\",\n         \"type\": \"disk\",\n         \"size\": 6001175126016,\n         \"pkname\": null,\n         \"start\": null,\n         \"log-sec\": 512,\n         \"mountpoints\": [\n            null\n         ],\n         \"children\": [\n            {\n               \"name\": \"/dev/sdb1\",\n               \"type\": \"part\",\n               \"size\": 268435456,\n               \"pkname\": \"/dev/sdb\",\n               \"start\": 4096,\n               \"log-sec\": 512,\n               \"mountpoints\": [\n                  null\n               ],\n               \"children\": [\n                  {\n                     \"name\": \"/dev/md0\",\n                     \"type\": \"raid1\",\n                     \"size\": 268369920,\n                     \"pkname\": \"/dev/sdb1\",\n                     \"start\": null,\n                     \"log-sec\": 512,\n                     \"mountpoints\": [\n                        \"/boot/efi\"\n                     ]\n                  }\n               ]\n            },\n            {\n               \"name\": \"/dev/sdb2\",\n               \"type\": \"part\",\n               \"size\": 1073741824,\n               \"pkname\": \"/dev/sdb\",\n               \"start\": 528384,\n               \"log-sec\": 512,\n               \"mountpoints\": [\n                  null\n               ],\n               \"children\": [\n                  {\n                     \"name\": \"/dev/md1\",\n                     \"type\": \"raid1\",\n                     \"size\": 1071644672,\n                     \"pkname\": \"/dev/sdb2\",\n                     \"start\": null,\n                     \"log-sec\": 512,\n                     \"mountpoints\": [\n                        \"/boot\"\n                     ]\n                  }\n               ]\n            },\n            {\n               \"name\": \"/dev/sdb3\",\n               \"type\": \"part\",\n               \"size\": 42949672960,\n               \"pkname\": \"/dev/sdb\",\n               \"start\": 2625536,\n               \"log-sec\": 512,\n               \"mountpoints\": [\n                  null\n               ],\n               \"children\": [\n                  {\n                     \"name\": \"/dev/md2\",\n                     \"type\": \"raid1\",\n                     \"size\": 42915069952,\n                     \"pkname\": \"/dev/sdb3\",\n                     \"start\": null,\n                     \"log-sec\": 512,\n                     \"mountpoints\": [\n                        null\n                     ],\n                     \"children\": [\n                        {\n                           \"name\": \"/dev/mapper/luks-c0c0000c-0000-4000-8000-00000000000c\",\n                           \"type\": \"crypt\",\n                           \"size\": 42898292736,\n                           \"pkname\": \"/dev/md2\",\n                           \"start\": null,\n                           \"log-sec\": 4096,\n                           \"mountpoints\": [\n                              null\n                           ],\n                           \"children\": [\n                              {\n                                 \"name\": \"/dev/mapper/system-root\",\n                                 \"type\": \"lvm\",\n                                 \"size\": 42895147008,\n                                 \"pkname\": \"/dev/dm-0\",\n                                 \"start\": null,\n                                 \"log-sec\": 4096,\n                                 \"mountpoints\": [\n                                    \"/\"\n                                 ]\n                              }\n                           ]\n                        }\n                     ]\n                  }\n               ]\n            },\n            {\n               \"name\": \"/dev/sdb4\",\n               \"type\": \"part\",\n               \"size\": 1048576,\n               \"pkname\": \"/dev/sdb\",\n               \"start\": 2048,\n               \"log-sec\": 512,\n               \"mountpoints\": [\n                  null\n               ]\n            }\n         ]\n      }\n   ]\n}\n"
+    },
+    "luks-dump:md2": {
+      "rc": 0,
+      "stdout": "LUKS header information\nVersion:       \t2\nUUID:          \tc0c0000c-0000-4000-8000-00000000000c\nLabel:         \t(no label)\nData segments:\n  0: crypt\n\toffset: 16777216 [bytes]\n\tlength: (whole device)\n\tcipher: aes-xts-plain64\n\tsector: 4096 [bytes]\n"
+    },
+    "lvs": {
+      "rc": 0,
+      "stdout": "  {\n      \"report\": [\n          {\n              \"lv\": [\n                  {\"lv_name\":\"root\", \"vg_name\":\"system\", \"vg_uuid\":\"cccc01-0000-0000-0000-0000-0000-cccc01\", \"lv_path\":\"/dev/system/root\", \"lv_dm_path\":\"/dev/mapper/system-root\", \"lv_attr\":\"-wi-ao----\", \"lv_size\":\"42895147008\"}\n              ]\n          }\n      ]\n      ,\n      \"log\": [\n      ]\n  }"
+    },
+    "md-degraded:md0": {
+      "rc": 0,
+      "stdout": "0"
+    },
+    "md-degraded:md1": {
+      "rc": 0,
+      "stdout": "0"
+    },
+    "md-degraded:md2": {
+      "rc": 0,
+      "stdout": "0"
+    },
+    "md-member:ata-EXAMPLE_HDD_6TB_S0000001": {
+      "rc": 0,
+      "stdout": ""
+    },
+    "md-member:ata-EXAMPLE_HDD_6TB_S0000002": {
+      "rc": 0,
+      "stdout": ""
+    },
+    "mdadm-detail:md0": {
+      "rc": 0,
+      "stdout": "MD_LEVEL=raid1\nMD_DEVICES=2\nMD_METADATA=1.0\nMD_UUID=c0c0000f:00004000:80000000:0000000f\nMD_DEVNAME=0\nMD_RESHAPE_ACTIVE=False\nMD_NAME=rescue:0\nMD_DEVICE_dev_sda1_ROLE=0\nMD_DEVICE_dev_sda1_DEV=/dev/sda1\nMD_DEVICE_dev_sdb1_ROLE=1\nMD_DEVICE_dev_sdb1_DEV=/dev/sdb1"
+    },
+    "mdadm-detail:md1": {
+      "rc": 0,
+      "stdout": "MD_LEVEL=raid1\nMD_DEVICES=2\nMD_METADATA=1.2\nMD_UUID=c0c00010:00004000:80000000:00000010\nMD_DEVNAME=1\nMD_RESHAPE_ACTIVE=False\nMD_NAME=rescue:1\nMD_DEVICE_dev_sdb2_ROLE=1\nMD_DEVICE_dev_sdb2_DEV=/dev/sdb2\nMD_DEVICE_dev_sda2_ROLE=0\nMD_DEVICE_dev_sda2_DEV=/dev/sda2"
+    },
+    "mdadm-detail:md2": {
+      "rc": 0,
+      "stdout": "MD_LEVEL=raid1\nMD_DEVICES=2\nMD_METADATA=1.2\nMD_UUID=c0c00011:00004000:80000000:00000011\nMD_DEVNAME=2\nMD_RESHAPE_ACTIVE=False\nMD_NAME=rescue:2\nMD_DEVICE_dev_sdb3_ROLE=1\nMD_DEVICE_dev_sdb3_DEV=/dev/sdb3\nMD_DEVICE_dev_sda3_ROLE=0\nMD_DEVICE_dev_sda3_DEV=/dev/sda3"
+    },
+    "mdadm-examine": {
+      "rc": 0,
+      "stdout": "ARRAY /dev/md/0  level=raid1 metadata=1.0 num-devices=2 UUID=c0c0000f:00004000:80000000:0000000f\n   devices=/dev/sdb1,/dev/sda1\nARRAY /dev/md/1  level=raid1 metadata=1.2 num-devices=2 UUID=c0c00010:00004000:80000000:00000010\n   devices=/dev/sdb2,/dev/sda2\nARRAY /dev/md/2  level=raid1 metadata=1.2 num-devices=2 UUID=c0c00011:00004000:80000000:00000011\n   devices=/dev/sdb3,/dev/sda3"
+    },
+    "pvs": {
+      "rc": 0,
+      "stdout": "  {\n      \"report\": [\n          {\n              \"pv\": [\n                  {\"pv_name\":\"/dev/mapper/luks-c0c0000c-0000-4000-8000-00000000000c\", \"vg_name\":\"system\", \"pv_uuid\":\"cccc02-0000-0000-0000-0000-0000-cccc02\", \"vg_uuid\":\"cccc01-0000-0000-0000-0000-0000-cccc01\", \"dev_size\":\"42898292736\", \"pv_size\":\"42895147008\", \"pe_start\":\"1048576\", \"pv_pe_count\":\"10227\", \"pv_pe_alloc_count\":\"10227\"}\n              ]\n          }\n      ]\n      ,\n      \"log\": [\n      ]\n  }"
+    },
+    "pvs-all": {
+      "rc": 0,
+      "stdout": "  {\n      \"report\": [\n          {\n              \"pv\": [\n                  {\"pv_name\":\"/dev/mapper/luks-c0c0000c-0000-4000-8000-00000000000c\", \"vg_name\":\"system\", \"pv_uuid\":\"cccc02-0000-0000-0000-0000-0000-cccc02\", \"vg_uuid\":\"cccc01-0000-0000-0000-0000-0000-cccc01\", \"dev_size\":\"42898292736\", \"pv_size\":\"42895147008\", \"pe_start\":\"1048576\", \"pv_pe_count\":\"10227\", \"pv_pe_alloc_count\":\"10227\"}\n              ]\n          }\n      ]\n      ,\n      \"log\": [\n      ]\n  }"
+    },
+    "pvs-segments": {
+      "rc": 0,
+      "stdout": "  {\n      \"report\": [\n          {\n              \"pvseg\": [\n                  {\"pv_name\":\"/dev/mapper/luks-c0c0000c-0000-4000-8000-00000000000c\", \"vg_uuid\":\"cccc01-0000-0000-0000-0000-0000-cccc01\", \"pvseg_start\":\"0\", \"pvseg_size\":\"10227\", \"lv_name\":\"root\"}\n              ]\n          }\n      ]\n      ,\n      \"log\": [\n      ]\n  }"
+    },
+    "resolve:ata-EXAMPLE_HDD_6TB_S0000001": {
+      "rc": 0,
+      "stdout": "/dev/sda"
+    },
+    "resolve:ata-EXAMPLE_HDD_6TB_S0000002": {
+      "rc": 0,
+      "stdout": "/dev/sdb"
+    },
+    "sfdisk:ata-EXAMPLE_HDD_6TB_S0000001": {
+      "rc": 0,
+      "stdout": "{\n   \"partitiontable\": {\n      \"label\": \"gpt\",\n      \"id\": \"C0C00013-0000-4000-8000-000000000013\",\n      \"device\": \"/dev/disk/by-id/ata-EXAMPLE_HDD_6TB_S0000001\",\n      \"unit\": \"sectors\",\n      \"firstlba\": 34,\n      \"lastlba\": 11721045134,\n      \"sectorsize\": 512,\n      \"partitions\": [\n         {\n            \"node\": \"/dev/disk/by-id/ata-EXAMPLE_HDD_6TB_S0000001-part1\",\n            \"start\": 4096,\n            \"size\": 524288,\n            \"type\": \"C12A7328-F81F-11D2-BA4B-00A0C93EC93B\",\n            \"uuid\": \"C0C00001-0000-4000-8000-000000000001\"\n         },{\n            \"node\": \"/dev/disk/by-id/ata-EXAMPLE_HDD_6TB_S0000001-part2\",\n            \"start\": 528384,\n            \"size\": 2097152,\n            \"type\": \"A19D880F-05FC-4D3B-A006-743F0F84911E\",\n            \"uuid\": \"C0C00002-0000-4000-8000-000000000002\"\n         },{\n            \"node\": \"/dev/disk/by-id/ata-EXAMPLE_HDD_6TB_S0000001-part3\",\n            \"start\": 2625536,\n            \"size\": 83886080,\n            \"type\": \"A19D880F-05FC-4D3B-A006-743F0F84911E\",\n            \"uuid\": \"C0C00003-0000-4000-8000-000000000003\"\n         },{\n            \"node\": \"/dev/disk/by-id/ata-EXAMPLE_HDD_6TB_S0000001-part4\",\n            \"start\": 2048,\n            \"size\": 2048,\n            \"type\": \"21686148-6449-6E6F-744E-656564454649\",\n            \"uuid\": \"C0C00004-0000-4000-8000-000000000004\"\n         }\n      ]\n   }\n}"
+    },
+    "sfdisk:ata-EXAMPLE_HDD_6TB_S0000002": {
+      "rc": 0,
+      "stdout": "{\n   \"partitiontable\": {\n      \"label\": \"gpt\",\n      \"id\": \"C0C00014-0000-4000-8000-000000000014\",\n      \"device\": \"/dev/disk/by-id/ata-EXAMPLE_HDD_6TB_S0000002\",\n      \"unit\": \"sectors\",\n      \"firstlba\": 34,\n      \"lastlba\": 11721045134,\n      \"sectorsize\": 512,\n      \"partitions\": [\n         {\n            \"node\": \"/dev/disk/by-id/ata-EXAMPLE_HDD_6TB_S0000002-part1\",\n            \"start\": 4096,\n            \"size\": 524288,\n            \"type\": \"C12A7328-F81F-11D2-BA4B-00A0C93EC93B\",\n            \"uuid\": \"C0C00006-0000-4000-8000-000000000006\"\n         },{\n            \"node\": \"/dev/disk/by-id/ata-EXAMPLE_HDD_6TB_S0000002-part2\",\n            \"start\": 528384,\n            \"size\": 2097152,\n            \"type\": \"A19D880F-05FC-4D3B-A006-743F0F84911E\",\n            \"uuid\": \"C0C00007-0000-4000-8000-000000000007\"\n         },{\n            \"node\": \"/dev/disk/by-id/ata-EXAMPLE_HDD_6TB_S0000002-part3\",\n            \"start\": 2625536,\n            \"size\": 83886080,\n            \"type\": \"A19D880F-05FC-4D3B-A006-743F0F84911E\",\n            \"uuid\": \"C0C00008-0000-4000-8000-000000000008\"\n         },{\n            \"node\": \"/dev/disk/by-id/ata-EXAMPLE_HDD_6TB_S0000002-part4\",\n            \"start\": 2048,\n            \"size\": 2048,\n            \"type\": \"21686148-6449-6E6F-744E-656564454649\",\n            \"uuid\": \"C0C00009-0000-4000-8000-000000000009\"\n         }\n      ]\n   }\n}"
+    },
+    "vgs": {
+      "rc": 0,
+      "stdout": "  {\n      \"report\": [\n          {\n              \"vg\": [\n                  {\"vg_name\":\"system\", \"vg_uuid\":\"cccc01-0000-0000-0000-0000-0000-cccc01\", \"vg_extent_size\":\"4194304\", \"pv_count\":\"1\"}\n              ]\n          }\n      ]\n      ,\n      \"log\": [\n      ]\n  }"
+    },
+    "wipefs:luks-c0c0000c-0000-4000-8000-00000000000c": {
+      "rc": 0,
+      "stdout": "{\n   \"signatures\": [\n      {\n         \"type\": \"LVM2_member\",\n         \"uuid\": \"cccc02-0000-0000-0000-0000-0000-cccc02\"\n      }\n   ]\n}\n"
+    },
+    "wipefs:md0": {
+      "rc": 0,
+      "stdout": "{\n   \"signatures\": [\n      {\n         \"type\": \"vfat\",\n         \"uuid\": \"CC00-0001\"\n      },\n      {\n         \"type\": \"vfat\",\n         \"uuid\": \"CC00-0001\"\n      },\n      {\n         \"type\": \"vfat\",\n         \"uuid\": \"CC00-0001\"\n      }\n   ]\n}\n"
+    },
+    "wipefs:md1": {
+      "rc": 0,
+      "stdout": "{\n   \"signatures\": [\n      {\n         \"type\": \"ext4\",\n         \"uuid\": \"c0c0000b-0000-4000-8000-00000000000b\"\n      }\n   ]\n}\n"
+    },
+    "wipefs:md2": {
+      "rc": 0,
+      "stdout": "{\n   \"signatures\": [\n      {\n         \"type\": \"crypto_LUKS\",\n         \"uuid\": \"c0c0000c-0000-4000-8000-00000000000c\"\n      },\n      {\n         \"type\": \"crypto_LUKS\",\n         \"uuid\": \"c0c0000c-0000-4000-8000-00000000000c\"\n      }\n   ]\n}\n"
+    },
+    "wipefs:sda": {
+      "rc": 0,
+      "stdout": "{\n   \"signatures\": [\n      {\n         \"type\": \"gpt\",\n         \"uuid\": null\n      },\n      {\n         \"type\": \"gpt\",\n         \"uuid\": null\n      },\n      {\n         \"type\": \"PMBR\",\n         \"uuid\": null\n      }\n   ]\n}\n"
+    },
+    "wipefs:sda1": {
+      "rc": 0,
+      "stdout": "{\n   \"signatures\": [\n      {\n         \"type\": \"linux_raid_member\",\n         \"uuid\": \"c0c0000f-0000-4000-8000-00000000000f\"\n      },\n      {\n         \"type\": \"vfat\",\n         \"uuid\": \"CC00-0001\"\n      },\n      {\n         \"type\": \"vfat\",\n         \"uuid\": \"CC00-0001\"\n      },\n      {\n         \"type\": \"vfat\",\n         \"uuid\": \"CC00-0001\"\n      }\n   ]\n}\n"
+    },
+    "wipefs:sda2": {
+      "rc": 0,
+      "stdout": "{\n   \"signatures\": [\n      {\n         \"type\": \"linux_raid_member\",\n         \"uuid\": \"c0c00010-0000-4000-8000-000000000010\"\n      }\n   ]\n}\n"
+    },
+    "wipefs:sda3": {
+      "rc": 0,
+      "stdout": "{\n   \"signatures\": [\n      {\n         \"type\": \"linux_raid_member\",\n         \"uuid\": \"c0c00011-0000-4000-8000-000000000011\"\n      }\n   ]\n}\n"
+    },
+    "wipefs:sda4": {
+      "rc": 0,
+      "stdout": "{\n   \"signatures\": []\n}\n"
+    },
+    "wipefs:sdb": {
+      "rc": 0,
+      "stdout": "{\n   \"signatures\": [\n      {\n         \"type\": \"gpt\",\n         \"uuid\": null\n      },\n      {\n         \"type\": \"gpt\",\n         \"uuid\": null\n      },\n      {\n         \"type\": \"PMBR\",\n         \"uuid\": null\n      }\n   ]\n}\n"
+    },
+    "wipefs:sdb1": {
+      "rc": 0,
+      "stdout": "{\n   \"signatures\": [\n      {\n         \"type\": \"linux_raid_member\",\n         \"uuid\": \"c0c0000f-0000-4000-8000-00000000000f\"\n      },\n      {\n         \"type\": \"vfat\",\n         \"uuid\": \"CC00-0001\"\n      },\n      {\n         \"type\": \"vfat\",\n         \"uuid\": \"CC00-0001\"\n      },\n      {\n         \"type\": \"vfat\",\n         \"uuid\": \"CC00-0001\"\n      }\n   ]\n}\n"
+    },
+    "wipefs:sdb2": {
+      "rc": 0,
+      "stdout": "{\n   \"signatures\": [\n      {\n         \"type\": \"linux_raid_member\",\n         \"uuid\": \"c0c00010-0000-4000-8000-000000000010\"\n      }\n   ]\n}\n"
+    },
+    "wipefs:sdb3": {
+      "rc": 0,
+      "stdout": "{\n   \"signatures\": [\n      {\n         \"type\": \"linux_raid_member\",\n         \"uuid\": \"c0c00011-0000-4000-8000-000000000011\"\n      }\n   ]\n}\n"
+    },
+    "wipefs:sdb4": {
+      "rc": 0,
+      "stdout": "{\n   \"signatures\": []\n}\n"
     }
+  }
 }

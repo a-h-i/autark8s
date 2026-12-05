@@ -35,7 +35,7 @@ teardown() {
 
 @test "cluster-key-init refuses when the cluster already has a key" {
   mkdir -p "$fx/talos/t"
-  printf 'keep: me\n' > "$fx/talos/t/bootstrap.sops.yaml"
+  printf 'keep: me\n' >"$fx/talos/t/bootstrap.sops.yaml"
   run "$fx/scripts/cluster-key-init" t
   [ "$status" -ne 0 ]
   [[ "$output" == *"exists"* ]]

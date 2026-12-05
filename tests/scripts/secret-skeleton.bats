@@ -46,7 +46,7 @@ setup() {
 
 @test "refuses a file that exists, and leaves it as it is" {
   mkdir -p "$fx/tofu/clusters/ci"
-  echo kept > "$fx/tofu/clusters/ci/dns.sops.yaml"
+  echo kept >"$fx/tofu/clusters/ci/dns.sops.yaml"
   run "$fx/scripts/secret-skeleton" tofu/clusters/ci/dns.sops.yaml access_key
   [ "$status" -eq 1 ]
   [[ "$output" == *"exists"* ]]

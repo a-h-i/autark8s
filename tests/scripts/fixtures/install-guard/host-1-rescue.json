@@ -1,51 +1,40 @@
 {
- "name": "host-1",
- "system_drive": "nvme-EXAMPLE_NVME_960GB_S0000001",
- "root": {
-  "source": "none",
-  "fstype": "tmpfs"
- },
- "drives": {
-  "nvme-EXAMPLE_NVME_960GB_S0000001": {
-   "dev": "/dev/nvme1n1",
-   "size": 1024209543168,
-   "pttype": null,
-   "signatures": [],
-   "children": []
+  "name": "host-1",
+  "system_drive": "nvme-EXAMPLE_NVME_960GB_S0000001",
+  "root": {
+    "source": "none",
+    "fstype": "tmpfs"
   },
-  "nvme-EXAMPLE_NVME_960GB_S0000002": {
-   "dev": "/dev/nvme0n1",
-   "size": 1024209543168,
-   "pttype": null,
-   "signatures": [],
-   "children": []
-  }
- },
- "extra_by_id": [
-  "nvme-eui.00000000000000a1 /dev/nvme1n1",
-  "nvme-eui.00000000000000a2 /dev/nvme0n1"
- ],
- "other_disks": [],
- "nics": [
-  {
-   "name": "eth0",
-   "mac": "00:00:5e:00:53:01",
-   "physical": true,
-   "addrs": [
-    "198.51.100.70/26"
-   ]
-  }
- ],
- "pvs": [],
- "processes": [],
- "firmware": "uefi",
- "boot_order": [
-  4,
-  2
- ],
- "gateway": "198.51.100.65",
- "resolvers": [
-  "192.0.2.53",
-  "192.0.2.54"
- ]
+  "drives": {
+    "nvme-EXAMPLE_NVME_960GB_S0000001": {
+      "dev": "/dev/nvme1n1",
+      "size": 1024209543168,
+      "pttype": null,
+      "signatures": [],
+      "children": []
+    },
+    "nvme-EXAMPLE_NVME_960GB_S0000002": {
+      "dev": "/dev/nvme0n1",
+      "size": 1024209543168,
+      "pttype": null,
+      "signatures": [],
+      "children": []
+    }
+  },
+  "extra_by_id": ["nvme-eui.00000000000000a1 /dev/nvme1n1", "nvme-eui.00000000000000a2 /dev/nvme0n1"],
+  "other_disks": [],
+  "nics": [
+    {
+      "name": "eth0",
+      "mac": "00:00:5e:00:53:01",
+      "physical": true,
+      "addrs": ["198.51.100.70/26"]
+    }
+  ],
+  "pvs": [],
+  "processes": [],
+  "firmware": "uefi",
+  "boot_order": [4, 2],
+  "gateway": "198.51.100.65",
+  "resolvers": ["192.0.2.53", "192.0.2.54"]
 }

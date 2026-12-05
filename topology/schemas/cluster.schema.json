@@ -5,8 +5,15 @@
   "type": "object",
   "additionalProperties": false,
   "required": [
-    "name", "id", "requirements", "talos_version", "kubernetes_version", "extensions", "api_hostname",
-    "hosts", "node_pools"
+    "name",
+    "id",
+    "requirements",
+    "talos_version",
+    "kubernetes_version",
+    "extensions",
+    "api_hostname",
+    "hosts",
+    "node_pools"
   ],
   "properties": {
     "name": { "$ref": "#/$defs/name" },
@@ -72,8 +79,14 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "host", "vcpu", "cpu_pool", "cpu_shares", "memory_mib", "storage_pool",
-        "system_disk_gib", "ip_last_octet"
+        "host",
+        "vcpu",
+        "cpu_pool",
+        "cpu_shares",
+        "memory_mib",
+        "storage_pool",
+        "system_disk_gib",
+        "ip_last_octet"
       ],
       "properties": {
         "host": { "$ref": "#/$defs/name" },

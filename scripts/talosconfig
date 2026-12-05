@@ -28,9 +28,17 @@ role=os:admin
 json=false
 while (($#)); do
   case $1 in
-    --hours) [[ $# -ge 2 && $2 =~ ^[1-9][0-9]*$ ]] || die "--hours needs a positive number"; hours=$2; shift 2 ;;
-    --role) [[ $# -ge 2 ]] || die "--role needs a value"; role=$2; shift 2 ;;
-    --print-client-json) json=true; shift ;;
+    --hours)
+      [[ $# -ge 2 && $2 =~ ^[1-9][0-9]*$ ]] || die "--hours needs a positive number"
+      hours=$2; shift 2
+      ;;
+    --role)
+      [[ $# -ge 2 ]] || die "--role needs a value"
+      role=$2; shift 2
+      ;;
+    --print-client-json)
+      json=true; shift
+      ;;
     *) usage ;;
   esac
 done
@@ -46,13 +54,13 @@ work=$(mktemp -d "$dir/.talosconfig.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 
 # b64 <file>: base64 on one line.
-b64() { base64 < "$1" | tr -d '\n'; }
+b64() { base64 <"$1" | tr -d '\n'; }
 
 (
   cd "$work"
   umask 077
-  sops -d --extract '["certs"]["os"]["crt"]' "$root/$bundle" | base64 --decode > os.crt
-  sops -d --extract '["certs"]["os"]["key"]' "$root/$bundle" | base64 --decode > os.key
+  sops -d --extract '["certs"]["os"]["crt"]' "$root/$bundle" | base64 --decode >os.crt
+  sops -d --extract '["certs"]["os"]["key"]' "$root/$bundle" | base64 --decode >os.key
   talosctl gen key --name client >/dev/null
   talosctl gen csr --key client.key --ip 127.0.0.1 --roles "$role" >/dev/null
   talosctl gen crt --ca os --csr client.csr --name client --hours "$hours" >/dev/null
@@ -75,7 +83,7 @@ fi
     printf '    ca: %s\n' "$(b64 "$work/os.crt")"
     printf '    crt: %s\n' "$(b64 "$work/client.crt")"
     printf '    key: %s\n' "$(b64 "$work/client.key")"
-  } > "$work/talosconfig"
+  } >"$work/talosconfig"
 )
 mv -- "$work/talosconfig" "$dir/talosconfig"
 printf '%s\n' "$dir/talosconfig"

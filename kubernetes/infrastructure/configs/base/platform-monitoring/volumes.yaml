@@ -18,4 +18,4 @@ spec:
             severity: warning
           annotations:
             summary: A volume has been more than 75% full for 15 minutes.
-            description: 'Volume {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} is {{ $value | humanizePercentage }} full.'
+            description: "Volume {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} is {{ $value | humanizePercentage }} full."

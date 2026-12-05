@@ -37,12 +37,12 @@ Most stateful workloads don't. A data store that replicates itself runs better o
 
 ### A small cluster: four storage servers
 
-| Server | Monitor | Manager | Object gateway | Data |
-|---|---|---|---|---|
-| 1 | Yes | Yes | | One OSD per drive |
-| 2 | Yes | Yes | | One OSD per drive |
-| 3 | Yes | | Yes | One OSD per drive |
-| 4 | | | Yes | One OSD per drive |
+| Server | Monitor | Manager | Object gateway | Data              |
+| ------ | ------- | ------- | -------------- | ----------------- |
+| 1      | Yes     | Yes     |                | One OSD per drive |
+| 2      | Yes     | Yes     |                | One OSD per drive |
+| 3      | Yes     |         | Yes            | One OSD per drive |
+| 4      |         |         | Yes            | One OSD per drive |
 
 - **Three monitors** keep the cluster's map. They survive the loss of one, since two of three are a majority.
 - **Two managers,** one active and one standing by, for metrics and orchestration.
@@ -72,12 +72,12 @@ A common assumption is that distributed storage runs fine on old, cheap servers 
 
 Ceph's daemons should run on the storage servers themselves, not in VMs on them: the drives and the network card are then used directly. Two ways do that.
 
-| | Ceph installed on the servers | Ceph in a Kubernetes cluster of its own, with Talos on the servers |
-|---|---|---|
-| What runs it | Ceph's own installer and orchestrator | Rook, as the operator of that cluster |
-| How it is changed | A tool of its own: this repo has none, so it means new roles beside the ones that set a server up | The same way as everything else here: a commit that Flux applies |
-| What the repo lacks for it | Those roles, and a way to keep them applied | Nodes that run on a server directly. Every node here is a VM today |
-| What it adds to run | Nothing beside Ceph | One more Kubernetes cluster, whose only job is storage |
+|                            | Ceph installed on the servers                                                                     | Ceph in a Kubernetes cluster of its own, with Talos on the servers |
+| -------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| What runs it               | Ceph's own installer and orchestrator                                                             | Rook, as the operator of that cluster                              |
+| How it is changed          | A tool of its own: this repo has none, so it means new roles beside the ones that set a server up | The same way as everything else here: a commit that Flux applies   |
+| What the repo lacks for it | Those roles, and a way to keep them applied                                                       | Nodes that run on a server directly. Every node here is a VM today |
+| What it adds to run        | Nothing beside Ceph                                                                               | One more Kubernetes cluster, whose only job is storage             |
 
 - **The Kubernetes way fits this repo better** once a node can run on a server directly: upgrades, settings and monitoring arrive as they do for every other cluster.
 - **The plain way is the smaller system,** and the one most Ceph documentation and experience assume.
@@ -113,12 +113,12 @@ Ceph's daemons should run on the storage servers themselves, not in VMs on them:
 
 None of this is special to servers you run yourself. It comes with any storage that sits across a network. AWS's block storage, EBS, is an example: a volume lives on storage servers, and every write crosses a network to reach them.
 
-| The limit | How EBS handles it |
-|---|---|
-| Storage has to be near what uses it | A volume belongs to one availability zone, and attaches only to machines in that zone |
-| Storage competes with other traffic for the link | "EBS-optimized" instances have network capacity set aside for storage |
-| The path between the two | A private network inside the zone, built for storage |
-| Every write pays a round trip | Latency is stated per volume type: single-digit milliseconds for the general type, less than a millisecond only for the top one |
+| The limit                                        | How EBS handles it                                                                                                              |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| Storage has to be near what uses it              | A volume belongs to one availability zone, and attaches only to machines in that zone                                           |
+| Storage competes with other traffic for the link | "EBS-optimized" instances have network capacity set aside for storage                                                           |
+| The path between the two                         | A private network inside the zone, built for storage                                                                            |
+| Every write pays a round trip                    | Latency is stated per volume type: single-digit milliseconds for the general type, less than a millisecond only for the top one |
 
 - **Volumes that span zones exist, at a price.** An EBS volume keeps its copies inside its one zone. Other providers offer disks copied across zones as they are written, such as Google Cloud's regional disks and Azure's zone-redundant disks, and they cost more and write more slowly than the one-zone kind. The second site suggested here is the looser version of that: a copy that lags, so that local writes don't wait for it.
 - **The local alternative exists there too.** "Instance store" volumes are drives in the machine itself: faster, and lost with the machine. That is the trade a local volume makes here ([topolvm.md](topolvm.md#1-why-local-volumes-and-what-they-cost)).

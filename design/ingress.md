@@ -4,12 +4,12 @@ How traffic from outside reaches an app: one Gateway, HTTPS only, with the app b
 
 ## 1. The rules
 
-| Rule | Enforced by |
-|---|---|
-| Outside traffic reaches a pod only through a Gateway's proxies | The world deny: only the proxies carry the world-ingress label |
-| The proxies reach only pods labelled `autark8s.org/gateway-backend: "true"` | The cluster-wide policy `envoy-proxy-egress` |
-| Only namespaces labelled `autark8s.org/gateway-attach: "true"` add listeners to the Gateway | The Gateway `public`, in `allowedListeners` |
-| A listener takes routes from its own namespace only | Each listener's `allowedRoutes` |
+| Rule                                                                                                      | Enforced by                                                                         |
+| --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Outside traffic reaches a pod only through a Gateway's proxies                                            | The world deny: only the proxies carry the world-ingress label                      |
+| The proxies reach only pods labelled `autark8s.org/gateway-backend: "true"`                               | The cluster-wide policy `envoy-proxy-egress`                                        |
+| Only namespaces labelled `autark8s.org/gateway-attach: "true"` add listeners to the Gateway               | The Gateway `public`, in `allowedListeners`                                         |
+| A listener takes routes from its own namespace only                                                       | Each listener's `allowedRoutes`                                                     |
 | Plain HTTP is never served: port 80 answers with a redirect to HTTPS, and responses carry HSTS for a year | The Gateway's port-80 listener and the policies beside it in `configs/base/gateway` |
 
 ## 2. Choices
@@ -72,14 +72,14 @@ Nothing enforces a name. This is the convention the platform's own services foll
 
 - **The platform's services live in a zone of their own,** `DNS_DOMAIN`: with `example.com` as the organisation's domain, `infra.example.com`.
 
-  | What | Name | Example |
-  |---|---|---|
-  | A cluster's Kubernetes and Talos APIs | `k8s.<cluster>.<DNS_DOMAIN>` | `k8s.ci.infra.example.com` |
-  | A service people open in a browser | `<service>.<cluster>.<DNS_DOMAIN>` | `grafana.observability.infra.example.com`, `radar.ci.infra.example.com` |
-  | A service machines call | The cluster's own name, `<cluster>.<DNS_DOMAIN>` | `observability.infra.example.com`, where the other clusters send their metrics and logs |
-
+  | What                                  | Name                                             | Example                                                                                 |
+  | ------------------------------------- | ------------------------------------------------ | --------------------------------------------------------------------------------------- |
+  | A cluster's Kubernetes and Talos APIs | `k8s.<cluster>.<DNS_DOMAIN>`                     | `k8s.ci.infra.example.com`                                                              |
+  | A service people open in a browser    | `<service>.<cluster>.<DNS_DOMAIN>`               | `grafana.observability.infra.example.com`, `radar.ci.infra.example.com`                 |
+  | A service machines call               | The cluster's own name, `<cluster>.<DNS_DOMAIN>` | `observability.infra.example.com`, where the other clusters send their metrics and logs |
   - **Why a zone apart:** the credentials that write these records, the cluster's and OpenTofu's, can then be limited to that zone, and can't touch the organisation's main names.
   - **Why the cluster is in the name:** it says where a service runs, and the same service on two clusters never collides.
+
 - **An app's name is free:** `foo.example.com`, or a domain of its own, `foo.com`. The name belongs to the product, not to the cluster it happens to run on, and it shouldn't change when the app moves.
   - What it needs: external-dns and the certificate issuer write only in the zones they are given, which as shipped is the platform's. An app's zone is added to both in the cluster's own folder, with a credential allowed to write there.
 - **The repo creates no DNS zones.** Its tools write records into zones you already own: OpenTofu the API's record, external-dns the Gateway's, cert-manager the challenge records. Creating a zone, delegating it and scoping a credential to it are yours to do, at whichever DNS provider you use.

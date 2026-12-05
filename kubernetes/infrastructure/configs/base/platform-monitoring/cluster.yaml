@@ -16,4 +16,4 @@ spec:
             cluster: ${CLUSTER_NAME}
           annotations:
             summary: A cluster may be down, or cut off from observability.
-            description: 'No kubelet of cluster ${CLUSTER_NAME} has reported for several minutes.'
+            description: "No kubelet of cluster ${CLUSTER_NAME} has reported for several minutes."

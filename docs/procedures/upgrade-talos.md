@@ -14,6 +14,7 @@ Each node is drained, upgraded and rebooted. Upgrade one node per apply, with `-
    ```
 
    It updates each node's `talos_machine` in place (its `image`) and replaces each host's `libvirt_volume.talos_iso`. Stop on anything else, above all a VM or a disk being replaced. After a provider bump, run `scripts/tofu <cluster> init` first.
+
 2. **Check what would block a drain:**
 
    ```
@@ -27,6 +28,7 @@ Each node is drained, upgraded and rebooted. Upgrade one node per apply, with `-
    - a component whose replicas sit on node volumes and whose budgets allow one replica down at a time: a worker that holds two of its replicas never drains.
 
    For those, suspend Flux (`flux suspend kustomization --all -n flux-system`, and `flux suspend helmrelease <name> -n <namespace>` for a chart's own objects), then delete the budget or webhook, or turn the PDB off. The pods stop while their node reboots.
+
 3. **Replace the ISOs, then upgrade one node at a time,** the control plane first:
 
    ```
@@ -35,6 +37,7 @@ Each node is drained, upgraded and rebooted. Upgrade one node per apply, with `-
    ```
 
    Before the next node, wait until every node is schedulable and every pod is ready again: `kubectl get nodes -o wide`, `kubectl get pods -A`.
+
 4. **Resume Flux,** if step 2 suspended it. It puts back what was deleted.
 
 It worked when every node shows the new version in `OS-IMAGE` and none shows `SchedulingDisabled`.

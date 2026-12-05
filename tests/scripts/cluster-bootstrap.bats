@@ -12,7 +12,7 @@ setup() {
   shm_dir=$(mktemp -d /dev/shm/autark8s-test.XXXXXX)
   export XDG_RUNTIME_DIR=$shm_dir
   export CALLS=$BATS_TEST_TMPDIR/calls APPLIED=$BATS_TEST_TMPDIR/applied READYZ=$BATS_TEST_TMPDIR/readyz CRDS=$BATS_TEST_TMPDIR/crds NODES=$BATS_TEST_TMPDIR/nodes
-  : > "$CALLS"
+  : >"$CALLS"
   mkdir -p "$APPLIED"
 
   fx=$BATS_TEST_TMPDIR/repo
@@ -23,13 +23,13 @@ setup() {
     "$fx/kubernetes/infrastructure/controllers/"
   cp -r "$repo/kubernetes/infrastructure/configs/base/security" "$fx/kubernetes/infrastructure/configs/base/"
   mkdir -p "$fx/kubernetes/infrastructure/configs/ci/security"
-  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - ../../base/security\n' > "$fx/kubernetes/infrastructure/configs/ci/security/kustomization.yaml"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - ../../base/security\n' >"$fx/kubernetes/infrastructure/configs/ci/security/kustomization.yaml"
   cp -r "$repo/kubernetes/clusters" "$fx/kubernetes/"
-  printf 'flux_deploy_key: ENC[x]\ncluster_age_key: ENC[x]\n' > "$fx/talos/ci/bootstrap.sops.yaml"
-  printf '#!/usr/bin/env bash\necho "export KUBECONFIG=$XDG_RUNTIME_DIR/autark8s/ci/kubeconfig"\n' > "$fx/scripts/kubeconfig"
+  printf 'flux_deploy_key: ENC[x]\ncluster_age_key: ENC[x]\n' >"$fx/talos/ci/bootstrap.sops.yaml"
+  printf '#!/usr/bin/env bash\necho "export KUBECONFIG=$XDG_RUNTIME_DIR/autark8s/ci/kubeconfig"\n' >"$fx/scripts/kubeconfig"
 
   mkdir -p "$BATS_TEST_TMPDIR/bin"
-  cat > "$BATS_TEST_TMPDIR/bin/kubectl" <<'EOF'
+  cat >"$BATS_TEST_TMPDIR/bin/kubectl" <<'EOF'
 #!/usr/bin/env bash
 echo "kubectl $*" >> "$CALLS"
 # The API answers /readyz after failing the first API_FAILS times.
@@ -73,12 +73,12 @@ if [[ " $* " == *" -f - "* ]]; then
   cat > "$APPLIED/$n.yaml"
 fi
 EOF
-  printf '#!/usr/bin/env bash\n' > "$BATS_TEST_TMPDIR/bin/sleep"
-  cat > "$BATS_TEST_TMPDIR/bin/helm" <<'EOF'
+  printf '#!/usr/bin/env bash\n' >"$BATS_TEST_TMPDIR/bin/sleep"
+  cat >"$BATS_TEST_TMPDIR/bin/helm" <<'EOF'
 #!/usr/bin/env bash
 echo "helm $*" >> "$CALLS"
 EOF
-  cat > "$BATS_TEST_TMPDIR/bin/sops" <<'EOF'
+  cat >"$BATS_TEST_TMPDIR/bin/sops" <<'EOF'
 #!/usr/bin/env bash
 echo "sops $*" >> "$CALLS"
 case "$*" in
@@ -109,7 +109,7 @@ applied() {
 cluster_policy() {
   local dir=$fx/kubernetes/infrastructure/configs/ci/security
   printf 'apiVersion: cilium.io/v2\nkind: CiliumClusterwideNetworkPolicy\nmetadata:\n  name: %s\nspec:\n  description: "%s"\n  endpointSelector: {}\n' \
-    "$1" "$2" > "$dir/$1.yaml"
+    "$1" "$2" >"$dir/$1.yaml"
   yq -i ".resources += [\"$1.yaml\"]" "$dir/kustomization.yaml"
 }
 
@@ -151,7 +151,9 @@ cluster_policy() {
   STRAY_VAR=x run "$fx/scripts/cluster-bootstrap" ci --only security
   [ "$status" -ne 0 ]
   [[ "$output" == *STRAY_VAR* ]]
-  if grep -q '^kubectl .*apply' "$CALLS"; then echo "something was applied"; return 1; fi
+  if grep -q '^kubectl .*apply' "$CALLS"; then
+    echo "something was applied"; return 1
+  fi
 }
 
 # Flux owns every field from the start, so a field later removed from git
@@ -167,7 +169,9 @@ cluster_policy() {
 @test "security phase leaves the policies to Flux once infra-configs exists" {
   KUSTOMIZATIONS="flux-system/infra-configs" run "$fx/scripts/cluster-bootstrap" ci --only security
   [ "$status" -eq 0 ]
-  if grep -q '^kubectl .*apply' "$CALLS"; then echo "something was applied"; return 1; fi
+  if grep -q '^kubectl .*apply' "$CALLS"; then
+    echo "something was applied"; return 1
+  fi
 }
 
 # Recovery: a cluster whose DNS is cut off can't run Flux to apply the fix.
@@ -245,13 +249,17 @@ cluster_policy() {
   run "$fx/scripts/cluster-bootstrap" ci --only flux
   [ "$status" -ne 0 ]
   [[ "$output" == *"builds no FluxInstance"* ]]
-  if grep -q '^kubectl .*apply' "$CALLS"; then echo "something was applied"; return 1; fi
+  if grep -q '^kubectl .*apply' "$CALLS"; then
+    echo "something was applied"; return 1
+  fi
 }
 
 @test "the bootstrap refuses --ref and --url" {
   for flag in --ref --url; do
     run "$fx/scripts/cluster-bootstrap" ci --only flux "$flag" x
-    if [ "$status" -eq 0 ]; then echo "$flag was accepted"; return 1; fi
+    if [ "$status" -eq 0 ]; then
+      echo "$flag was accepted"; return 1
+    fi
     [[ "$output" == *"usage: scripts/cluster-bootstrap <cluster> [--only cni|security|flux] [--force]"* ]]
   done
 }
@@ -273,7 +281,9 @@ cluster_policy() {
 @test "flux phase leaves the operator to Flux once a HelmRelease manages it" {
   HELMRELEASES="flux-system/flux-operator" run "$fx/scripts/cluster-bootstrap" ci --only flux
   [ "$status" -eq 0 ]
-  if grep -q '^helm ' "$CALLS"; then echo "helm was called"; return 1; fi
+  if grep -q '^helm ' "$CALLS"; then
+    echo "helm was called"; return 1
+  fi
   [ "$(applied FluxInstance flux | yq '.kind')" = FluxInstance ]
 }
 
@@ -281,8 +291,12 @@ cluster_policy() {
 @test "cni phase leaves Cilium to Flux once a HelmRelease manages it" {
   HELMRELEASES="kube-system/cilium" run "$fx/scripts/cluster-bootstrap" ci --only cni
   [ "$status" -eq 0 ]
-  if grep -q '^helm ' "$CALLS"; then echo "helm was called"; return 1; fi
-  if grep -q 'gateway-api-crds/crds.yaml' "$CALLS"; then echo "the CRDs were applied"; return 1; fi
+  if grep -q '^helm ' "$CALLS"; then
+    echo "helm was called"; return 1
+  fi
+  if grep -q 'gateway-api-crds/crds.yaml' "$CALLS"; then
+    echo "the CRDs were applied"; return 1
+  fi
   grep -q 'wait --for=condition=Ready nodes' "$CALLS"
 }
 
@@ -292,13 +306,17 @@ cluster_policy() {
   run "$fx/scripts/cluster-bootstrap" ci --only cni
   [ "$status" -eq 0 ]
   grep -q '^helm upgrade --install cilium' "$CALLS"
-  if grep -q 'gateway-api-crds/crds.yaml' "$CALLS"; then echo "the CRDs were applied"; return 1; fi
+  if grep -q 'gateway-api-crds/crds.yaml' "$CALLS"; then
+    echo "the CRDs were applied"; return 1
+  fi
 }
 
 @test "cni phase waits for the Cilium agents and the nodes, not for the chart's other pods" {
   run "$fx/scripts/cluster-bootstrap" ci --only cni
   [ "$status" -eq 0 ]
-  if grep '^helm upgrade --install cilium' "$CALLS" | grep -q -- '--wait'; then echo "helm waits for the whole chart"; return 1; fi
+  if grep '^helm upgrade --install cilium' "$CALLS" | grep -q -- '--wait'; then
+    echo "helm waits for the whole chart"; return 1
+  fi
   helm_line=$(grep -n '^helm upgrade --install cilium' "$CALLS" | cut -d: -f1)
   agents_line=$(grep -n 'rollout status daemonset/cilium' "$CALLS" | cut -d: -f1)
   nodes_line=$(grep -n 'wait --for=condition=Ready nodes' "$CALLS" | cut -d: -f1)
@@ -307,7 +325,9 @@ cluster_policy() {
 
 @test "cni phase waits for the nodes to register before waiting for them to be Ready" {
   NODE_FAILS=2 run "$fx/scripts/cluster-bootstrap" ci --only cni
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
   [ "$(sed '/wait --for=condition=Ready nodes/,$d' "$CALLS" | grep -c 'get nodes -o name')" -eq 3 ]
 }
 
@@ -315,7 +335,9 @@ cluster_policy() {
   NODE_FAILS=1000 run "$fx/scripts/cluster-bootstrap" ci --only cni
   [ "$status" -eq 1 ]
   [[ "$output" == *"nodes registered after 5 minutes"* ]]
-  if grep -q 'wait --for=condition=Ready nodes' "$CALLS"; then echo "it waited for Ready"; return 1; fi
+  if grep -q 'wait --for=condition=Ready nodes' "$CALLS"; then
+    echo "it waited for Ready"; return 1
+  fi
 }
 
 @test "cni phase records the Cilium DaemonSet's generation when it installs Cilium" {
@@ -325,7 +347,7 @@ cluster_policy() {
 }
 
 @test "cni phase keeps the recorded generation once Flux manages Cilium" {
-  mkdir -p "$XDG_RUNTIME_DIR/autark8s/ci" && echo 1 > "$XDG_RUNTIME_DIR/autark8s/ci/cilium-generation"
+  mkdir -p "$XDG_RUNTIME_DIR/autark8s/ci" && echo 1 >"$XDG_RUNTIME_DIR/autark8s/ci/cilium-generation"
   HELMRELEASES="kube-system/cilium" CILIUM_GENERATION=5 run "$fx/scripts/cluster-bootstrap" ci --only cni
   [ "$status" -eq 0 ]
   [ "$(cat "$XDG_RUNTIME_DIR/autark8s/ci/cilium-generation")" = 1 ]
@@ -346,5 +368,7 @@ cluster_policy() {
   [[ "$output" == *"API at https://api.ci.internal:6443 is not ready"* ]]
   [[ "$output" == *"api: waiting for https://api.ci.internal:6443"* ]]
   [[ "$output" != *"api: done"* ]]
-  if grep -q '^helm ' "$CALLS"; then echo "helm was called"; return 1; fi
+  if grep -q '^helm ' "$CALLS"; then
+    echo "helm was called"; return 1
+  fi
 }

@@ -16,14 +16,14 @@ spec:
             severity: warning
           annotations:
             summary: Mimir is dropping a tenant's samples, and its writer sees no error.
-            description: 'Mimir dropped {{ $value | humanize }} samples of tenant {{ $labels.user }} in the last 10 minutes, for {{ $labels.reason }}.'
+            description: "Mimir dropped {{ $value | humanize }} samples of tenant {{ $labels.user }} in the last 10 minutes, for {{ $labels.reason }}."
         - alert: MimirRulesFailing
           expr: sum by (user, rule_group) (increase(cortex_prometheus_rule_evaluation_failures_total[10m])) > 0
           labels:
             severity: warning
           annotations:
             summary: Rules fail to evaluate, so their alerts can't fire.
-            description: 'Rule group {{ $labels.rule_group }} of tenant {{ $labels.user }} failed {{ $value | humanize }} evaluation(s) in the last 10 minutes.'
+            description: "Rule group {{ $labels.rule_group }} of tenant {{ $labels.user }} failed {{ $value | humanize }} evaluation(s) in the last 10 minutes."
         - alert: MimirAlertsNotDelivered
           # A failure series appears with its first failure, so a new series counts as one.
           expr: |
@@ -36,7 +36,7 @@ spec:
             severity: warning
           annotations:
             summary: Alerts aren't reaching Alertmanager or its receivers, so some may never be seen.
-            description: 'Tenant {{ $labels.user }} had {{ $value | humanize }} failed notification(s) in the last 30 minutes{{ with $labels.integration }}, to {{ . }}{{ end }}.'
+            description: "Tenant {{ $labels.user }} had {{ $value | humanize }} failed notification(s) in the last 30 minutes{{ with $labels.integration }}, to {{ . }}{{ end }}."
         - alert: MimirBlocksNotUploaded
           # An ingester uploads a block about every 2 hours; until then its samples are only on its disk.
           expr: |
@@ -47,7 +47,7 @@ spec:
             severity: warning
           annotations:
             summary: An ingester isn't uploading blocks, so recent metrics exist only on its disk.
-            description: 'Ingester {{ $labels.pod }} has uploaded no block to object storage for 4 hours, or failed an upload in the last hour.'
+            description: "Ingester {{ $labels.pod }} has uploaded no block to object storage for 4 hours, or failed an upload in the last hour."
         - alert: MimirCompactorNotRunning
           # The compactor runs hourly: it merges blocks and deletes those past their tenant's retention.
           expr: |
@@ -58,4 +58,4 @@ spec:
             severity: warning
           annotations:
             summary: The compactor isn't completing runs, so blocks pile up and retention isn't enforced.
-            description: 'The compactor {{ $labels.pod }} has completed no run for 3 hours, or a run failed in the last 3 hours.'
+            description: "The compactor {{ $labels.pod }} has completed no run for 3 hours, or a run failed in the last 3 hours."

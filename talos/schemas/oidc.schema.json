@@ -25,10 +25,7 @@
       "type": "object",
       "propertyNames": { "$ref": "#/$defs/claim" },
       "additionalProperties": {
-        "oneOf": [
-          { "type": "boolean" },
-          { "type": "string", "minLength": 1, "pattern": "^[^'\\\\\\x00-\\x1f\\x7f]+$" }
-        ]
+        "oneOf": [{ "type": "boolean" }, { "type": "string", "minLength": 1, "pattern": "^[^'\\\\\\x00-\\x1f\\x7f]+$" }]
       }
     }
   },

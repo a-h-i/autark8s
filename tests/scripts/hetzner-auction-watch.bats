@@ -11,10 +11,10 @@ setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   export XDG_STATE_HOME=$BATS_TEST_TMPDIR/state
   export CALLS=$BATS_TEST_TMPDIR/calls
-  : > "$CALLS"
+  : >"$CALLS"
   mkdir -p "$BATS_TEST_TMPDIR/bin"
   for cmd in open xdg-open afplay pw-play paplay aplay; do
-    printf '#!/usr/bin/env bash\necho "%s $*" >> "$CALLS"\n' "$cmd" > "$BATS_TEST_TMPDIR/bin/$cmd"
+    printf '#!/usr/bin/env bash\necho "%s $*" >> "$CALLS"\n' "$cmd" >"$BATS_TEST_TMPDIR/bin/$cmd"
     chmod +x "$BATS_TEST_TMPDIR/bin/$cmd"
   done
   PATH=$BATS_TEST_TMPDIR/bin:$PATH
@@ -27,7 +27,7 @@ setup() {
 # Alerts on an EPYC, pressing Order, unless told otherwise. "Test Fast CPU" is a made-up CPU with quick cores.
 write_config() {
   local cpus=${1-'cpus = ["epyc"]'}
-  cat > "$config" <<EOF
+  cat >"$config" <<EOF
 [listings]
 datacenters = ["FSN", "NBG"]
 min_ram_gb = 64
@@ -73,7 +73,7 @@ EOF
 
 write_feed() {
   local IFS=,
-  printf '{"server": [%s]}' "$*" > "$feed"
+  printf '{"server": [%s]}' "$*" >"$feed"
 }
 
 watch() {
@@ -98,7 +98,9 @@ wait_for_call() {
   watch
   [ "$status" -eq 0 ]
   [[ $output == *"HIT #1 AMD EPYC 7502P 256 GB DDR4"*"FSN1-DC5: 181.70 EUR/month, big memory 151%, fast cores 23%"* ]]
-  [[ $output != *"HIT #2"* ]] || { echo "alerted on a server in Helsinki"; return 1; }
+  [[ $output != *"HIT #2"* ]] || {
+    echo "alerted on a server in Helsinki"; return 1
+  }
   # The auction page, filtered to the CPU, asking the userscript to press Order for #1.
   wait_for_call "open https://www.hetzner.com/sb/?freetext=EPYC%207502P#auction-watch-order=1"
 }
@@ -112,10 +114,15 @@ wait_for_call() {
   [ "$status" -eq 0 ]
   [[ $output == *"#1 Test Fast CPU 64 GB DDR4, 67.70 EUR: big memory 59%, fast cores 118%"* ]]
   [[ $output == *"HIT #3 AMD EPYC 7502P 128 GB DDR4"*"156.70 EUR/month, big memory 87%"* ]]
-  [ "$(grep -c HIT <<< "$output")" -eq 1 ] || { echo "alerted on more than the EPYC with 128 GB: $output"; return 1; }
+  [ "$(grep -c HIT <<<"$output")" -eq 1 ] || {
+    echo "alerted on more than the EPYC with 128 GB: $output"; return 1
+  }
   wait_for_call "auction-watch-order=3"
   sleep 1
-  [ "$(grep -c open "$CALLS")" -eq 1 ] || { echo "opened more than one page:"; cat "$CALLS"; return 1; }
+  [ "$(grep -c open "$CALLS")" -eq 1 ] || {
+    echo "opened more than one page:"
+    cat "$CALLS"; return 1
+  }
 }
 
 @test "does not alert when nothing qualifies" {
@@ -123,9 +130,14 @@ wait_for_call() {
   write_feed "$(server 1 'Intel Xeon W-2295' 512 FSN1-DC18 306)" "$(server 2 'AMD EPYC 7502P' 128 FSN1-DC5 194)"
   watch
   [ "$status" -eq 0 ]
-  [[ $output != *HIT* ]] || { echo "alerted: $output"; return 1; }
+  [[ $output != *HIT* ]] || {
+    echo "alerted: $output"; return 1
+  }
   sleep 1
-  [ ! -s "$CALLS" ] || { echo "alert ran:"; cat "$CALLS"; return 1; }
+  [ ! -s "$CALLS" ] || {
+    echo "alert ran:"
+    cat "$CALLS"; return 1
+  }
 }
 
 @test "presses Order for the best value first" {
@@ -133,7 +145,10 @@ wait_for_call() {
   write_feed "$(server 1 'AMD EPYC 7502P' 256 FSN1-DC5 250)" "$(server 2 'AMD EPYC 7502P' 256 FSN1-DC5 180)"
   watch
   wait_for_call "auction-watch-order=1"
-  [ "$(grep -o 'order=[0-9]*' "$CALLS" | tr '\n' ' ')" = "order=2 order=1 " ] || { echo "wrong order:"; cat "$CALLS"; return 1; }
+  [ "$(grep -o 'order=[0-9]*' "$CALLS" | tr '\n' ' ')" = "order=2 order=1 " ] || {
+    echo "wrong order:"
+    cat "$CALLS"; return 1
+  }
 }
 
 @test "alerts on a big EPYC at a good value with any disks, or with no scores, but not when overpriced" {
@@ -143,7 +158,9 @@ wait_for_call() {
   watch
   [[ $output == *"HIT #1 AMD EPYC 7502P 256 GB DDR4"*"281.70 EUR/month, big memory 97%"* ]]
   [[ $output == *"HIT #2 AMD EPYC 7443P 256 GB DDR4"*"no PassMark scores yet"* ]]
-  [[ $output != *"HIT #3"* ]] || { echo "alerted on an overpriced EPYC: $output"; return 1; }
+  [[ $output != *"HIT #3"* ]] || {
+    echo "alerted on an overpriced EPYC: $output"; return 1
+  }
   wait_for_call "open https://www.hetzner.com/sb/?freetext=EPYC%207502P#auction-watch-order=1"
   wait_for_call "open https://www.hetzner.com/sb/?freetext=EPYC%207443P#auction-watch-order=2"
 }
@@ -155,8 +172,12 @@ wait_for_call() {
     "$(server 3 'AMD EPYC 9354P' 512 FSN1-DC5 500)"
   watch
   [[ $output == *"HIT #2 AMD EPYC 7502P 1024 GB"*"400.00 EUR/month"* ]]
-  [[ $output != *"HIT #1"* ]] || { echo "alerted over the cap: $output"; return 1; }
-  [[ $output != *"HIT #3"* ]] || { echo "alerted on an unknown EPYC over the cap: $output"; return 1; }
+  [[ $output != *"HIT #1"* ]] || {
+    echo "alerted over the cap: $output"; return 1
+  }
+  [[ $output != *"HIT #3"* ]] || {
+    echo "alerted on an unknown EPYC over the cap: $output"; return 1
+  }
 }
 
 @test "the threshold sets how far below 100% it alerts" {
@@ -166,7 +187,9 @@ wait_for_call() {
   [[ $output == *"HIT #1"*"big memory 87%"* ]]
   watch --threshold 0.1
   [[ $output == *"up to 400 EUR alerts at 90% big memory"* ]]
-  [[ $output != *HIT* ]] || { echo "alerted below the threshold: $output"; return 1; }
+  [[ $output != *HIT* ]] || {
+    echo "alerted below the threshold: $output"; return 1
+  }
 }
 
 @test "names each EPYC it has no scores for once, and alerts on it only with 128 GB or more" {
@@ -176,13 +199,22 @@ wait_for_call() {
   watch
   [ "$status" -eq 0 ]
   [[ $output == *"NEW CPU AMD EPYC 9354P, no PassMark scores (add them to [passmark] in the config): #1 64 GB, FSN1-DC5, 151.70 EUR/month"* ]]
-  [ "$(grep -c "NEW CPU AMD EPYC 9354P" <<< "$output")" -eq 1 ] || { echo "not once per model: $output"; return 1; }
+  [ "$(grep -c "NEW CPU AMD EPYC 9354P" <<<"$output")" -eq 1 ] || {
+    echo "not once per model: $output"; return 1
+  }
   [[ $output == *"HIT #2 AMD EPYC 9354P 128 GB"* ]]
-  [[ $output != *"HIT #1"* ]] || { echo "alerted on an EPYC with 64 GB: $output"; return 1; }
-  [[ $output != *"Xeon Gold 6338"* ]] || { echo "named a CPU other than an EPYC: $output"; return 1; }
+  [[ $output != *"HIT #1"* ]] || {
+    echo "alerted on an EPYC with 64 GB: $output"; return 1
+  }
+  [[ $output != *"Xeon Gold 6338"* ]] || {
+    echo "named a CPU other than an EPYC: $output"; return 1
+  }
   wait_for_call "auction-watch-order=2"
   sleep 1
-  [ "$(grep -c open "$CALLS")" -eq 1 ] || { echo "opened more than one page:"; cat "$CALLS"; return 1; }
+  [ "$(grep -c open "$CALLS")" -eq 1 ] || {
+    echo "opened more than one page:"
+    cat "$CALLS"; return 1
+  }
   grep -q "NEW CPU AMD EPYC 9354P" "$XDG_STATE_HOME/hetzner-auction-watch/watch.log"
 }
 
@@ -196,7 +228,7 @@ wait_for_call() {
 @test "alerts with its own sound and opens Robot when the userscript says signed out" {
   write_feed "$(server 1 'AMD EPYC 7502P' 128 FSN1-DC5 175)"
   mkdir -p "$XDG_STATE_HOME/hetzner-auction-watch"
-  echo signed-out > "$XDG_STATE_HOME/hetzner-auction-watch/robot-sign-in"
+  echo signed-out >"$XDG_STATE_HOME/hetzner-auction-watch/robot-sign-in"
   watch
   [[ $output == *"SIGNED OUT: Robot signed you out. Opening Robot to sign in."* ]]
   wait_for_call "open https://robot.hetzner.com/server"
@@ -207,11 +239,16 @@ wait_for_call() {
 @test "stays quiet while the userscript says signed in" {
   write_feed "$(server 1 'Intel Xeon W-2295' 128 FSN1-DC5 120)"
   mkdir -p "$XDG_STATE_HOME/hetzner-auction-watch"
-  echo signed-in > "$XDG_STATE_HOME/hetzner-auction-watch/robot-sign-in"
+  echo signed-in >"$XDG_STATE_HOME/hetzner-auction-watch/robot-sign-in"
   watch
-  [[ $output != *"SIGNED OUT"* ]] || { echo "$output"; return 1; }
+  [[ $output != *"SIGNED OUT"* ]] || {
+    echo "$output"; return 1
+  }
   sleep 1
-  [ ! -s "$CALLS" ] || { echo "alert ran:"; cat "$CALLS"; return 1; }
+  [ ! -s "$CALLS" ] || {
+    echo "alert ran:"
+    cat "$CALLS"; return 1
+  }
 }
 
 @test "hears the userscript on 127.0.0.1, and takes only signed-in or signed-out" {
@@ -219,13 +256,18 @@ wait_for_call() {
   port=$((47700 + RANDOM % 1000))
   "$repo/scripts/hetzner-auction-watch" --feed "file://$feed" --config "$config" --sign-in-port "$port" 3>&- &
   pid=$!
-  for i in $(seq 50); do curl -s -o /dev/null "http://127.0.0.1:$port/" && break; sleep 0.1; done
+  for i in $(seq 50); do
+    curl -s -o /dev/null "http://127.0.0.1:$port/" && break
+    sleep 0.1
+  done
   run curl -s -o /dev/null -w '%{http_code}' --data signed-out "http://127.0.0.1:$port/"
   junk=$(curl -s -o /dev/null -w '%{http_code}' --data 'robot=abc123' "http://127.0.0.1:$port/")
   kill "$pid"
   [ "$output" = 204 ]
   [ "$(cat "$XDG_STATE_HOME/hetzner-auction-watch/robot-sign-in")" = signed-out ]
-  [ "$junk" = 400 ] || { echo "took $junk"; return 1; }
+  [ "$junk" = 400 ] || {
+    echo "took $junk"; return 1
+  }
 }
 
 @test "records each listing once per price, with its RAM generation" {
@@ -235,7 +277,7 @@ wait_for_call() {
   write_feed "$(server 1 'AMD EPYC 7502P' 128 FSN1-DC5 205)" "$(server 2 'AMD Ryzen 7 7700' 64 NBG1-DC3 130 5)"
   watch
   sightings=$XDG_STATE_HOME/hetzner-auction-watch/sightings.jsonl
-  [ "$(wc -l < "$sightings")" -eq 3 ]
+  [ "$(wc -l <"$sightings")" -eq 3 ]
   run grep -c '"ddr": 5' "$sightings"
   [ "$output" -eq 1 ]
   run grep -c '"id": 1, .*"price": 206.7' "$sightings"
@@ -259,7 +301,7 @@ wait_for_call() {
 
 @test "exits 1 for a config with a key missing or of the wrong kind, naming the key" {
   write_feed "$(server 1 'AMD EPYC 7502P' 256 FSN1-DC5 180)"
-  grep -v '^max_price' "$config" > "$config.cut" && mv "$config.cut" "$config"
+  grep -v '^max_price' "$config" >"$config.cut" && mv "$config.cut" "$config"
   watch
   [ "$status" -eq 1 ]
   [[ $output == *"alert.max_price is missing"* ]]
@@ -285,14 +327,22 @@ wait_for_call() {
   write_config 'cpus = ["epyc"]' none
   write_feed "$(server 1 'AMD EPYC 7502P' 256 FSN1-DC5 180)"
   mkdir -p "$XDG_STATE_HOME/hetzner-auction-watch"
-  echo signed-out > "$XDG_STATE_HOME/hetzner-auction-watch/robot-sign-in"
+  echo signed-out >"$XDG_STATE_HOME/hetzner-auction-watch/robot-sign-in"
   watch
   [[ $output == *"HIT #1"* ]]
-  [[ $output != *"SIGNED OUT"* ]] || { echo "$output"; return 1; }
+  [[ $output != *"SIGNED OUT"* ]] || {
+    echo "$output"; return 1
+  }
   wait_for_call "open https://www.hetzner.com/sb/?freetext=EPYC%207502P"
   sleep 1
-  ! grep -q "order=" "$CALLS" || { echo "asked for Order:"; cat "$CALLS"; return 1; }
-  ! grep -q "robot.hetzner.com" "$CALLS" || { echo "opened Robot:"; cat "$CALLS"; return 1; }
+  ! grep -q "order=" "$CALLS" || {
+    echo "asked for Order:"
+    cat "$CALLS"; return 1
+  }
+  ! grep -q "robot.hetzner.com" "$CALLS" || {
+    echo "opened Robot:"
+    cat "$CALLS"; return 1
+  }
 }
 
 @test "with order none, nothing listens for the userscript" {
@@ -301,10 +351,15 @@ wait_for_call() {
   port=$((48700 + RANDOM % 1000))
   "$repo/scripts/hetzner-auction-watch" --feed "file://$feed" --config "$config" --sign-in-port "$port" 3>&- &
   pid=$!
-  for i in $(seq 50); do grep -q "^.* ok " "$XDG_STATE_HOME/hetzner-auction-watch/watch.log" 2>/dev/null && break; sleep 0.1; done
+  for i in $(seq 50); do
+    grep -q "^.* ok " "$XDG_STATE_HOME/hetzner-auction-watch/watch.log" 2>/dev/null && break
+    sleep 0.1
+  done
   run curl -s -o /dev/null --data signed-in "http://127.0.0.1:$port/"
   kill "$pid"
-  [ "$status" -ne 0 ] || { echo "something answered on port $port"; return 1; }
+  [ "$status" -ne 0 ] || {
+    echo "something answered on port $port"; return 1
+  }
 }
 
 @test "alerts on every CPU family the config names, and on no other" {
@@ -315,7 +370,9 @@ wait_for_call() {
   watch
   [[ $output == *"HIT #1 AMD Ryzen Threadripper 2950X 256 GB"* ]]
   [[ $output == *"HIT #2 AMD EPYC 7502P 256 GB"* ]]
-  [[ $output != *"HIT #3"* ]] || { echo "alerted on a family the config doesn't name: $output"; return 1; }
+  [[ $output != *"HIT #3"* ]] || {
+    echo "alerted on a family the config doesn't name: $output"; return 1
+  }
 }
 
 @test "without alert.cpus, any CPU with scores alerts, and one without scores is only named" {
@@ -325,5 +382,7 @@ wait_for_call() {
   watch
   [[ $output == *"HIT #1 Intel Xeon W-2295 512 GB"*"big memory 103%"* ]]
   [[ $output == *"NEW CPU Intel Xeon Gold 6338"* ]]
-  [[ $output != *"HIT #2"* ]] || { echo "alerted on a CPU without scores: $output"; return 1; }
+  [[ $output != *"HIT #2"* ]] || {
+    echo "alerted on a CPU without scores: $output"; return 1
+  }
 }

@@ -43,17 +43,25 @@ shift
 base='' no_change=false keep=false
 while [[ $# -gt 0 ]]; do
   case $1 in
-    --keep) keep=true; shift ;;
-    --base) [[ $# -ge 2 ]] || vm_die "$usage"; base=$2; shift 2 ;;
-    --no-change) [[ $scenario == upgrade ]] || vm_die "$usage"; no_change=true; shift ;;
+    --keep)
+      keep=true; shift
+      ;;
+    --base)
+      [[ $# -ge 2 ]] || vm_die "$usage"
+      base=$2; shift 2
+      ;;
+    --no-change)
+      [[ $scenario == upgrade ]] || vm_die "$usage"
+      no_change=true; shift
+      ;;
     *) vm_die "$usage" ;;
   esac
 done
 [[ $scenario == fresh || -n $base ]] || vm_die "$usage"
 
 if [[ -n $base ]]; then
-  git -C "$root" rev-parse --verify --quiet "$base^{commit}" > /dev/null || vm_die "no commit $base in this repository"
-  git -C "$root" cat-file -e "$base:scripts/ansible" 2> /dev/null || vm_die "the tree at $base has no scripts/ansible"
+  git -C "$root" rev-parse --verify --quiet "$base^{commit}" >/dev/null || vm_die "no commit $base in this repository"
+  git -C "$root" cat-file -e "$base:scripts/ansible" 2>/dev/null || vm_die "the tree at $base has no scripts/ansible"
 fi
 
 cache=${HOST_VM_CACHE:-$root/.cache/host-vm}
@@ -66,7 +74,7 @@ finish() {
   if $keep && [[ -s $HOST_VM_STATE/qemu.pid ]]; then
     echo "host-vm: the VM is still running. Reach it with:" >&2
     echo "  ssh $(vm_ssh_options | tr '\n' ' ')-o StrictHostKeyChecking=yes root@127.0.0.1" >&2
-    echo "host-vm: stop it with: kill $(< "$HOST_VM_STATE/qemu.pid")" >&2
+    echo "host-vm: stop it with: kill $(<"$HOST_VM_STATE/qemu.pid")" >&2
     return
   fi
   vm_stop
@@ -111,22 +119,22 @@ report_changes() {
     echo "### Tasks this commit changes on a host that \`$base\` set up"
     echo
     changed_tasks "$HOST_VM_STATE/head.log" | sed 's/^ */- /'
-  } >> "$GITHUB_STEP_SUMMARY"
+  } >>"$GITHUB_STEP_SUMMARY"
 }
 
 # verify_host: tests/host-vm/verify on the VM, and tests/host-vm/check-probed where this tree's playbook built the storage.
 verify_host() {
   say "checking $1"
-  vm_ssh "bash -s -- $(printf '%q' "$(< "$HOST_VM_STATE/id_ed25519.pub")")" < "$here/verify" >&2 \
+  vm_ssh "bash -s -- $(printf '%q' "$(<"$HOST_VM_STATE/id_ed25519.pub")")" <"$here/verify" >&2 \
     || vm_die "the host is not as tests/host-vm/fixture describes it"
-  [[ $scenario != fresh ]] || vm_ssh 'bash -s' < "$here/check-probed" >&2 \
+  [[ $scenario != fresh ]] || vm_ssh 'bash -s' <"$here/check-probed" >&2 \
     || vm_die "udev's database does not say what the disks hold"
 }
 
 # base_image: the image of a host that $base installed, from that commit's own image script.
 base_image() {
   local source=$HOST_VM_STATE/source-base
-  if ! git -C "$root" cat-file -e "$base:tests/host-vm/tree.sh" 2> /dev/null; then
+  if ! git -C "$root" cat-file -e "$base:tests/host-vm/tree.sh" 2>/dev/null; then
     say "the install playbook of $base can't run in a VM: this tree installs the host"
     "$here/image"
     return

@@ -7,14 +7,50 @@ storage_commands:
   findmnt: [findmnt, --json, -o, "TARGET,SOURCE,FSTYPE"]
   fstab: [findmnt, --fstab, --json, -o, "TARGET,SOURCE"]
   crypttab: [cat, /etc/crypttab]
-  pvs: [pvs, --reportformat, json, --units, b, --nosuffix, -o,
-        "pv_name,vg_name,pv_uuid,vg_uuid,dev_size,pv_size,pe_start,pv_pe_count,pv_pe_alloc_count"]
-  pvs-all: [pvs, --devicesfile, "", --reportformat, json, --units, b, --nosuffix, -o,
-            "pv_name,vg_name,pv_uuid,vg_uuid,dev_size,pv_size,pe_start,pv_pe_count,pv_pe_alloc_count"]
+  pvs:
+    - pvs
+    - --reportformat
+    - json
+    - --units
+    - b
+    - --nosuffix
+    - -o
+    - "pv_name,vg_name,pv_uuid,vg_uuid,dev_size,pv_size,pe_start,pv_pe_count,pv_pe_alloc_count"
+  pvs-all:
+    - pvs
+    - --devicesfile
+    - ""
+    - --reportformat
+    - json
+    - --units
+    - b
+    - --nosuffix
+    - -o
+    - "pv_name,vg_name,pv_uuid,vg_uuid,dev_size,pv_size,pe_start,pv_pe_count,pv_pe_alloc_count"
   vgs: [vgs, --devicesfile, "", --reportformat, json, --units, b, --nosuffix, -o, "vg_name,vg_uuid,vg_extent_size,pv_count"]
-  lvs: [lvs, -a, --devicesfile, "", --reportformat, json, --units, b, --nosuffix, -o,
-        "lv_name,vg_name,vg_uuid,lv_path,lv_dm_path,lv_attr,lv_size"]
-  pvs-segments: [pvs, --devicesfile, "", --segments, --reportformat, json, --units, b, --nosuffix, -o,
-                 "pv_name,vg_uuid,pvseg_start,pvseg_size,lv_name"]
+  lvs:
+    - lvs
+    - -a
+    - --devicesfile
+    - ""
+    - --reportformat
+    - json
+    - --units
+    - b
+    - --nosuffix
+    - -o
+    - "lv_name,vg_name,vg_uuid,lv_path,lv_dm_path,lv_attr,lv_size"
+  pvs-segments:
+    - pvs
+    - --devicesfile
+    - ""
+    - --segments
+    - --reportformat
+    - json
+    - --units
+    - b
+    - --nosuffix
+    - -o
+    - "pv_name,vg_uuid,pvseg_start,pvseg_size,lv_name"
   mdadm-examine: [mdadm, --examine, --scan, --verbose]
   domains: [virsh, list, --all, --name]

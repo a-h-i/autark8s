@@ -2,11 +2,11 @@
 
 Three kinds of document live under `docs/`. Each answers one question.
 
-| Folder | Answers | A file is |
-|---|---|---|
-| `runbooks/` | What do we want? | A goal, and the path to it |
-| `procedures/` | How is this one thing done? | A step that several runbooks share |
-| `troubleshooting/` | What is wrong? | What healthy looks like, and how to check it |
+| Folder             | Answers                     | A file is                                    |
+| ------------------ | --------------------------- | -------------------------------------------- |
+| `runbooks/`        | What do we want?            | A goal, and the path to it                   |
+| `procedures/`      | How is this one thing done? | A step that several runbooks share           |
+| `troubleshooting/` | What is wrong?              | What healthy looks like, and how to check it |
 
 [Getting started](getting-started.md) is the other kind of page: how to turn a copy of the repo into your own. The runbooks assume that is done.
 
@@ -20,6 +20,7 @@ Before writing one, ask: when would we want this as the end result? "A new clust
   - **The goal:** <what is true when it is done>
   - **Triggered by:** <what makes us do it>
   ```
+
 - **The path follows the goal.** Start from what the goal needs first, and the steps fall into order. A step in the wrong place is a sign the runbook has the wrong goal.
 - **A goal repeats.** Work done once, such as a first build, a migration or a proof, isn't a runbook: follow it once and keep what it taught.
 - **Write it from a real run.** A goal nobody has reached gets a file that says so, and what is known: `Missing: no steps are recorded for this goal.` The files that say so are the list of what is left to write.

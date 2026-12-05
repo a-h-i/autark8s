@@ -40,9 +40,7 @@ spec:
             command: [sh, -c]
             args:
               - >-
-                mkdir -p /runner-data/docker /runner-data/work &&
-                chown 1001:1001 /runner-data/work &&
-                cp /usr/local/libexec/docker/cli-plugins/docker-compose /cli-plugins/
+                mkdir -p /runner-data/docker /runner-data/work && chown 1001:1001 /runner-data/work && cp /usr/local/libexec/docker/cli-plugins/docker-compose /cli-plugins/
             volumeMounts:
               - name: runner-data
                 mountPath: /runner-data
@@ -68,14 +66,7 @@ spec:
             command: [sh, -c]
             args:
               - >-
-                read -r mtu < /sys/class/net/eth0/mtu &&
-                pod_cgroup=$(sed -n 's#^0::\(.*\)/[^/]*$#\1#p' /proc/self/cgroup) &&
-                exec dockerd-entrypoint.sh dockerd
-                --host=unix:///var/run/docker.sock
-                --group="$DOCKER_GROUP_GID"
-                --mtu="$mtu"
-                --default-network-opt="bridge=com.docker.network.driver.mtu=$mtu"
-                --cgroup-parent="$pod_cgroup/docker"
+                read -r mtu < /sys/class/net/eth0/mtu && pod_cgroup=$(sed -n 's#^0::\(.*\)/[^/]*$#\1#p' /proc/self/cgroup) && exec dockerd-entrypoint.sh dockerd --host=unix:///var/run/docker.sock --group="$DOCKER_GROUP_GID" --mtu="$mtu" --default-network-opt="bridge=com.docker.network.driver.mtu=$mtu" --cgroup-parent="$pod_cgroup/docker"
             env:
               - name: DOCKER_GROUP_GID
                 value: "123"

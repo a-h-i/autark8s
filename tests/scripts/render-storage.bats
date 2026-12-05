@@ -24,7 +24,7 @@ setup() {
 # an SSD (spin, not encrypted). h2 has an array of an HDD and an SSD. h3 has no storage
 # block. h4 has a volume group on a drive that hardware.drives doesn't list.
 hosts() {
-  cat > "$fx/topology/hosts/h1.yaml" <<'YAML'
+  cat >"$fx/topology/hosts/h1.yaml" <<'YAML'
 name: h1
 storage:
   arrays:
@@ -44,7 +44,7 @@ hardware:
     - { id: nvme-b, capacity_gib: 100, type: nvme, model: m }
     - { id: ssd-a, capacity_gib: 100, type: ssd, model: m }
 YAML
-  cat > "$fx/topology/hosts/h2.yaml" <<'YAML'
+  cat >"$fx/topology/hosts/h2.yaml" <<'YAML'
 name: h2
 storage:
   arrays:
@@ -59,8 +59,8 @@ hardware:
     - { id: ssd-a, capacity_gib: 100, type: ssd, model: m }
     - { id: nvme-a, capacity_gib: 100, type: nvme, model: m }
 YAML
-  printf 'name: h3\nhardware:\n  memory_mib: 1024\n' > "$fx/topology/hosts/h3.yaml"
-  cat > "$fx/topology/hosts/h4.yaml" <<'YAML'
+  printf 'name: h3\nhardware:\n  memory_mib: 1024\n' >"$fx/topology/hosts/h3.yaml"
+  cat >"$fx/topology/hosts/h4.yaml" <<'YAML'
 name: h4
 storage:
   system: { on: nvme-a, boot_gib: 1, root_gib: 40, encrypted: true, fs: xfs }
@@ -82,7 +82,10 @@ node() {
 
 # write_cluster: the cluster t, from the pools on stdin.
 write_cluster() {
-  { printf 'name: t\nnode_pools:\n'; cat; } > "$fx/topology/clusters/t.yaml"
+  {
+    printf 'name: t\nnode_pools:\n'
+    cat
+  } >"$fx/topology/clusters/t.yaml"
 }
 
 # workers <nodes...>: one untainted worker pool holding the given node lines.
@@ -99,7 +102,7 @@ YAML
 render() {
   run "$fx/scripts/render-storage" t "$@"
   typed=$BATS_TEST_TMPDIR/typed.yaml
-  [[ ! -e $classes ]] || yq 'select(.metadata.name != "any-disk")' "$classes" > "$typed"
+  [[ ! -e $classes ]] || yq 'select(.metadata.name != "any-disk")' "$classes" >"$typed"
 }
 
 names() {
@@ -329,7 +332,7 @@ YAML
 
 # plain_hdd_host <name>: a host with an encrypted volume group vms on one HDD.
 plain_hdd_host() {
-  cat > "$fx/topology/hosts/$1.yaml" <<YAML
+  cat >"$fx/topology/hosts/$1.yaml" <<YAML
 name: $1
 storage:
   system: { on: nvme-a, boot_gib: 1, root_gib: 40, encrypted: true, fs: xfs }
@@ -426,7 +429,7 @@ YAML
 # mirrored_host <name> <type of the second drive>: a host whose system sits on a mirror of two
 # drives, with a volume group vms on the same array.
 mirrored_host() {
-  cat > "$fx/topology/hosts/$1.yaml" <<YAML
+  cat >"$fx/topology/hosts/$1.yaml" <<YAML
 name: $1
 storage:
   arrays:
@@ -476,9 +479,9 @@ YAML
   [ "$status" -eq 0 ]
   [ ! -e "$out" ]
   mkdir -p "$out"
-  echo x > "$classes"
-  echo x > "$patch"
-  echo keep > "$out/kustomization.yaml"
+  echo x >"$classes"
+  echo x >"$patch"
+  echo keep >"$out/kustomization.yaml"
   render
   [ "$status" -eq 0 ]
   [ ! -e "$classes" ]
@@ -491,7 +494,7 @@ YAML
   render --check
   [ "$status" -eq 0 ]
   mkdir -p "$out"
-  echo x > "$patch"
+  echo x >"$patch"
   render --check
   [ "$status" -eq 1 ]
   [[ "$output" == *"topolvm-nodes-patch.yaml"* ]]
@@ -504,12 +507,12 @@ YAML
   [ "$status" -eq 0 ]
   render --check
   [ "$status" -eq 0 ]
-  echo '# edited' >> "$classes"
-  before=$(cksum < "$classes")
+  echo '# edited' >>"$classes"
+  before=$(cksum <"$classes")
   render --check
   [ "$status" -eq 1 ]
   [[ "$output" == *"storage-classes.yaml is out of date"* ]]
-  [ "$(cksum < "$classes")" = "$before" ]
+  [ "$(cksum <"$classes")" = "$before" ]
   rm "$patch"
   render --check
   [ "$status" -eq 1 ]

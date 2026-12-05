@@ -42,7 +42,7 @@ if (($# > 0)); then
   esac
   shift
 fi
-((!scheduled || $# == 0)) || die "$usage"
+((! scheduled || $# == 0)) || die "$usage"
 names=("$@")
 for name in "${names[@]}"; do [[ $name != -* ]] || die "$usage"; done
 
@@ -61,7 +61,10 @@ renovate() {
     cd "$root"
     RENOVATE_ONBOARDING=false RENOVATE_REQUIRE_CONFIG=optional LOG_LEVEL=${LOG_LEVEL:-warn} \
       npx --yes "renovate@$RENOVATE_VERSION" "$@" >"$work/renovate.log" 2>&1
-  ) || { cat "$work/renovate.log" >&2; die "renovate failed"; }
+  ) || {
+    cat "$work/renovate.log" >&2
+    die "renovate failed"
+  }
 }
 
 if ((open_prs)); then

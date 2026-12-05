@@ -6,11 +6,11 @@ An option for a cluster whose Gateway proxies run on more than one node. Every p
 
 A public address is announced by one node at a time ([cni.md](cni.md#4-public-addresses)). What happens to a connection that arrives there depends on the Service's `externalTrafficPolicy` and on Cilium's load-balancer mode:
 
-| | Which proxies serve | The client's address | The request's path | The reply's path |
-|---|---|---|---|---|
-| `Local` | Only those on the announcing node | Kept | Announcing node | Announcing node |
-| `Cluster`, Cilium's default mode | All of them | Lost: the proxy sees the announcing node | Announcing node, then the proxy's node | The proxy's node, then back through the announcing node |
-| `Cluster`, with direct server return | All of them | Kept | Announcing node, then the proxy's node | The proxy's node, straight to the client |
+|                                      | Which proxies serve               | The client's address                     | The request's path                     | The reply's path                                        |
+| ------------------------------------ | --------------------------------- | ---------------------------------------- | -------------------------------------- | ------------------------------------------------------- |
+| `Local`                              | Only those on the announcing node | Kept                                     | Announcing node                        | Announcing node                                         |
+| `Cluster`, Cilium's default mode     | All of them                       | Lost: the proxy sees the announcing node | Announcing node, then the proxy's node | The proxy's node, then back through the announcing node |
+| `Cluster`, with direct server return | All of them                       | Kept                                     | Announcing node, then the proxy's node | The proxy's node, straight to the client                |
 
 - **Under `Local`,** nothing is forwarded, but proxies on other nodes are idle spares, and the address moves to a node that has a proxy.
 - **Under `Cluster` by default,** the announcing node forwards the connection to a proxy on any node and rewrites its source to its own address, so that the reply comes back to it. Every reply takes two hops, and logs, rate limits and allow-lists by address see one node's address for every client.
@@ -18,8 +18,8 @@ A public address is announced by one node at a time ([cni.md](cni.md#4-public-ad
 
 ## 2. The rules
 
-| Rule | Enforced by |
-|---|---|
+| Rule                                                   | Enforced by                                                                                                                                                   |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Geneve from the node network reaches every node's host | The Talos firewall rule in `talos/<cluster>/patches/all/geneve-nodes.yaml`. Without it a connection is answered only when its proxy is on the announcing node |
 
 Nothing checks that a cluster with the Cilium values has the firewall rule: they are two files, added together.

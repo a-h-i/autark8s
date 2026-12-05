@@ -8,6 +8,7 @@ The protected set: the chain under /, /boot, every BIOS boot and EFI partition o
 them, every PV of the root's volume group, and for each md array among them, the partitions its superblock names. The
 disks under / are one system drive, or every drive of a mirrored system; no action may name one, re-create its table
 or name one of its protected partitions by number."""
+
 import json
 import re
 import sys
@@ -39,11 +40,17 @@ def main(obs_path, plan_path):
         walk(n, None)
     # A partition's number is its kernel name's, and its UUID the one its drive's table gives that number.
     for k, c in cmds.items():
-        disk = (cmds.get("resolve:" + k.split(":", 1)[1], {}).get("stdout") or "").strip() if k.startswith("sfdisk:") else ""
+        disk = (
+            (cmds.get("resolve:" + k.split(":", 1)[1], {}).get("stdout") or "").strip()
+            if k.startswith("sfdisk:")
+            else ""
+        )
         if not disk or c.get("rc", 0) != 0:
             continue
-        by_n = {int(re.search(r"(\d+)$", p["node"]).group(1)): p["uuid"]
-                for p in json.loads(c["stdout"])["partitiontable"].get("partitions", [])}
+        by_n = {
+            int(re.search(r"(\d+)$", p["node"]).group(1)): p["uuid"]
+            for p in json.loads(c["stdout"])["partitiontable"].get("partitions", [])
+        }
         for n in [n for n in nodes if nodes[n]["type"] == "part" and disk in parents[n]]:
             nodes[n]["partn"] = int(re.search(r"(\d+)$", n).group(1))
             nodes[n]["partuuid"] = (by_n.get(nodes[n]["partn"]) or "").lower()
@@ -81,8 +88,10 @@ def main(obs_path, plan_path):
             found = [n for n in nodes if want in nodes[n].get("uuids", ())]
         return found[0] if len(found) == 1 else s
 
-    mounts = {f["target"]: re.sub(r"\[.*\]$", "", f["source"])
-              for f in flat(json.loads(cmds["findmnt"]["stdout"])["filesystems"])}
+    mounts = {
+        f["target"]: re.sub(r"\[.*\]$", "", f["source"])
+        for f in flat(json.loads(cmds["findmnt"]["stdout"])["filesystems"])
+    }
     if "/" not in mounts:
         return 0
     root = mounts["/"]
@@ -111,8 +120,11 @@ def main(obs_path, plan_path):
     for pv in report(cmds, "pvs-all"):
         if vg_uuid and pv.get("vg_uuid") == vg_uuid:
             names |= up(pv["pv_name"]) - disks
-    sys_ids = [k.split(":", 1)[1] for k, c in cmds.items()
-               if k.startswith("resolve:") and (c.get("stdout") or "").strip() in disks]
+    sys_ids = [
+        k.split(":", 1)[1]
+        for k, c in cmds.items()
+        if k.startswith("resolve:") and (c.get("stdout") or "").strip() in disks
+    ]
     boot_parts = set()
     for sid in sys_ids:
         for p in json.loads(cmds["sfdisk:" + sid]["stdout"])["partitiontable"].get("partitions", []):
@@ -130,8 +142,10 @@ def main(obs_path, plan_path):
         if u and d and u.group(1).lower() in md_uuids:
             names |= {resolve(x) for x in d.group(1).split(",") if resolve(x) in nodes}
     partuuids = {(nodes[n].get("partuuid") or "").lower() for n in names if n in nodes} - {""}
-    numbers = {d: {nodes[n].get("partn") for n in names if n in nodes and nodes[n]["type"] == "part" and d in up(n)}
-               for d in disks}
+    numbers = {
+        d: {nodes[n].get("partn") for n in names if n in nodes and nodes[n]["type"] == "part" and d in up(n)}
+        for d in disks
+    }
     forbidden = {s.lower() for s in names | partuuids | disks | md_uuids | {vg_uuid, vg_name} - {None}}
     forbidden |= {"/dev/disk/by-id/md-uuid-" + u for u in md_uuids}
     forbidden |= {s.lower() for sid in sys_ids for s in (sid, "/dev/disk/by-id/" + sid)}
@@ -153,15 +167,24 @@ def main(obs_path, plan_path):
         if a.get("mapper"):
             rest["_mapper"] = "/dev/mapper/" + a["mapper"]
         hits = sorted({s for s in strings(rest) if s.lower() in forbidden})
-        hits += sorted({s for s in strings(rest) if s not in hits and resolve(s) in nodes
-                        and {n.lower() for n in down(resolve(s))} & (protected | {d.lower() for d in disks})})
+        hits += sorted(
+            {
+                s
+                for s in strings(rest)
+                if s not in hits
+                and resolve(s) in nodes
+                and {n.lower() for n in down(resolve(s))} & (protected | {d.lower() for d in disks})
+            }
+        )
         if hits:
-            bad.append("%s %s names %s" % (a["action"], a.get("target"), ", ".join(hits)))
+            bad.append(f"{a['action']} {a.get('target')} names {', '.join(hits)}")
         on = {resolve("/dev/disk/by-id/" + a["drive"]) if a.get("drive") else None, a.get("drive_dev")} & disks
         if on and (a.get("new_table") or a["action"] == "wipe_drive"):
-            bad.append("%s %s re-creates or wipes the system drive's table" % (a["action"], a.get("target")))
+            bad.append(f"{a['action']} {a.get('target')} re-creates or wipes the system drive's table")
         if any(a.get("number") in numbers[d] for d in on):
-            bad.append("%s %s names the protected partition %s of the system drive" % (a["action"], a.get("target"), a["number"]))
+            bad.append(
+                f"{a['action']} {a.get('target')} names the protected partition {a['number']} of the system drive"
+            )
     for b in bad:
         print("the plan breaks the protected set: " + b)
     return 1 if bad else 0

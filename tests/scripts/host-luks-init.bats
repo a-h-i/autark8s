@@ -11,12 +11,12 @@ setup() {
   fx=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/repo
   mkdir -p "$fx/topology/hosts"
   cp -r "$repo/scripts" "$fx/"
-  printf 'name: a\n' > "$fx/topology/hosts/a.yaml"
-  printf 'name: b\n' > "$fx/topology/hosts/b.yaml"
+  printf 'name: a\n' >"$fx/topology/hosts/a.yaml"
+  printf 'name: b\n' >"$fx/topology/hosts/b.yaml"
   age-keygen -o "$BATS_TEST_TMPDIR/admin.key" 2>/dev/null
   export SOPS_AGE_KEY_FILE=$BATS_TEST_TMPDIR/admin.key
   printf 'creation_rules:\n  - path_regex: ansible/.*\\.sops\\.ya?ml$\n    age: %s\n' \
-    "$(age-keygen -y "$BATS_TEST_TMPDIR/admin.key")" > "$fx/.sops.yaml"
+    "$(age-keygen -y "$BATS_TEST_TMPDIR/admin.key")" >"$fx/.sops.yaml"
 }
 
 # passphrase <host>: the host's decrypted passphrase.
@@ -26,7 +26,9 @@ passphrase() {
 
 @test "gives every host a passphrase of its own: 128 hex characters, encrypted" {
   run "$fx/scripts/host-luks-init"
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
   a=$(passphrase a)
   [[ "$a" =~ ^[0-9a-f]{128}$ ]]
   [ "$a" != "$(passphrase b)" ]
@@ -36,7 +38,7 @@ passphrase() {
 @test "a second run keeps every passphrase, and a new host gets its own" {
   "$fx/scripts/host-luks-init"
   a=$(passphrase a)
-  printf 'name: c\n' > "$fx/topology/hosts/c.yaml"
+  printf 'name: c\n' >"$fx/topology/hosts/c.yaml"
   run "$fx/scripts/host-luks-init"
   [ "$status" -eq 0 ]
   [[ "$output" == *"kept     ansible/inventory/host_vars/a.sops.yaml"* ]]
@@ -46,10 +48,12 @@ passphrase() {
 
 @test "a host whose file holds other values gets a passphrase added, and keeps them" {
   mkdir -p "$fx/ansible/inventory/host_vars"
-  printf 'other: kept\n' > "$fx/ansible/inventory/host_vars/a.sops.yaml"
+  printf 'other: kept\n' >"$fx/ansible/inventory/host_vars/a.sops.yaml"
   (cd "$fx" && sops encrypt --in-place ansible/inventory/host_vars/a.sops.yaml)
   run "$fx/scripts/host-luks-init"
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
   [[ "$output" == *"added    ansible/inventory/host_vars/a.sops.yaml"* ]]
   [[ "$(passphrase a)" =~ ^[0-9a-f]{128}$ ]]
   [ "$(sops decrypt --extract '["other"]' "$fx/ansible/inventory/host_vars/a.sops.yaml")" = kept ]
@@ -68,7 +72,7 @@ passphrase() {
 }
 
 @test "fails, and leaves no file behind, where no rule in .sops.yaml matches" {
-  printf 'creation_rules:\n  - path_regex: nowhere/.*\n    age: %s\n' "$(age-keygen -y "$BATS_TEST_TMPDIR/admin.key")" > "$fx/.sops.yaml"
+  printf 'creation_rules:\n  - path_regex: nowhere/.*\n    age: %s\n' "$(age-keygen -y "$BATS_TEST_TMPDIR/admin.key")" >"$fx/.sops.yaml"
   run "$fx/scripts/host-luks-init"
   [ "$status" -eq 1 ]
   [[ "$output" == *"cannot encrypt ansible/inventory/host_vars/a.sops.yaml"* ]]
@@ -78,5 +82,7 @@ passphrase() {
 @test "what it writes passes the sops-encrypted check" {
   "$fx/scripts/host-luks-init"
   run "$repo/scripts/check" --root "$fx" --only sops-encrypted
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
 }

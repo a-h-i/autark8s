@@ -18,7 +18,7 @@ setup() {
 # secret <path>: a Secret with a placeholder value, to encrypt.
 secret() {
   mkdir -p "$(dirname "$1")"
-  printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: x\nstringData:\n  password: placeholder\n' > "$1"
+  printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: x\nstringData:\n  password: placeholder\n' >"$1"
 }
 
 @test "the admins in .sops.yaml are the derived example admin, and nobody else" {
@@ -29,8 +29,10 @@ secret() {
 @test "every cluster key in .sops.yaml is the one derived for that cluster" {
   local name
   for name in $(yq '.x-cluster-keys | keys | .[]' "$repo/.sops.yaml"); do
-    [ "$(N=$name yq '.x-cluster-keys[strenv(N)]' "$repo/.sops.yaml")" = "$("$repo/scripts/example-keys" cluster-age "$name")" ] ||
-      { echo "the key of $name is not the derived one"; return 1; }
+    [ "$(N=$name yq '.x-cluster-keys[strenv(N)]' "$repo/.sops.yaml")" = "$("$repo/scripts/example-keys" cluster-age "$name")" ] \
+      || {
+        echo "the key of $name is not the derived one"; return 1
+      }
   done
   [ -n "$name" ]
 }
@@ -64,7 +66,7 @@ secret() {
 
 @test "sops encrypts a Talos secret to the admins only, the whole file" {
   mkdir -p talos/ci
-  printf 'token: placeholder\n' > talos/ci/bootstrap.sops.yaml
+  printf 'token: placeholder\n' >talos/ci/bootstrap.sops.yaml
   run sops encrypt --in-place talos/ci/bootstrap.sops.yaml
   [ "$status" -eq 0 ]
   [ "$(yq '.sops.age[].recipient' talos/ci/bootstrap.sops.yaml)" = "$("$repo/scripts/example-keys" admin-age)" ]
@@ -73,7 +75,7 @@ secret() {
 
 @test "sops encrypts an outside account's credentials to the admins only" {
   mkdir -p accounts
-  printf 'username: placeholder\npassword: placeholder\n' > accounts/hetzner-robot.sops.yaml
+  printf 'username: placeholder\npassword: placeholder\n' >accounts/hetzner-robot.sops.yaml
   run sops encrypt --in-place accounts/hetzner-robot.sops.yaml
   [ "$status" -eq 0 ]
   [ "$(yq '.sops.age[].recipient' accounts/hetzner-robot.sops.yaml)" = "$("$repo/scripts/example-keys" admin-age)" ]
@@ -82,7 +84,7 @@ secret() {
 
 @test "in the hosts' group variables, a key ending in _unencrypted stays readable and the rest is encrypted" {
   mkdir -p ansible/inventory/group_vars
-  printf 'alloy_ingest_url_unencrypted: https://ingest.example.com\nalloy_ingest_password: placeholder\n' > ansible/inventory/group_vars/hosts.sops.yaml
+  printf 'alloy_ingest_url_unencrypted: https://ingest.example.com\nalloy_ingest_password: placeholder\n' >ansible/inventory/group_vars/hosts.sops.yaml
   run sops encrypt --in-place ansible/inventory/group_vars/hosts.sops.yaml
   [ "$status" -eq 0 ]
   [ "$(yq '.alloy_ingest_url_unencrypted' ansible/inventory/group_vars/hosts.sops.yaml)" = https://ingest.example.com ]

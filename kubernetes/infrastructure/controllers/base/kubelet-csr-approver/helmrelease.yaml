@@ -15,7 +15,7 @@ spec:
       requests:
         cpu: 5m
     # Node names have no DNS records; the CSR's node identity and IPs are checked instead.
-    providerRegex: '^[a-z][a-z0-9-]*$'
+    providerRegex: "^[a-z][a-z0-9-]*$"
     providerIpPrefixes:
       - ${NODE_CIDR}
     bypassDnsResolution: true

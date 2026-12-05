@@ -7,10 +7,10 @@ The repo is already your team's own, set up as [getting started](../getting-star
 
 What you set up depends on your role. `scripts/doctor <role>` checks a machine for one, and each role includes the ones before it:
 
-| Role | For | Steps |
-|---|---|---|
-| `repo`, the default | Editing the repo, and running `scripts/check` and the tests | 1, 3 and 6, plus podman or Docker: `talos-validate` runs kube-apiserver in a container. Step 7 too, to read a cluster through your identity provider |
-| `admin` | Also decrypting secrets, and running OpenTofu and the credential scripts against a cluster | All, and `ssh-keygen` (`openssh-client` on Debian and Ubuntu; Fedora and macOS have it). Step 5 needs action on macOS only: the scripts keep credentials in memory, which needs a RAM disk there |
+| Role                | For                                                                                        | Steps                                                                                                                                                                                            |
+| ------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `repo`, the default | Editing the repo, and running `scripts/check` and the tests                                | 1, 3 and 6, plus podman or Docker: `talos-validate` runs kube-apiserver in a container. Step 7 too, to read a cluster through your identity provider                                             |
+| `admin`             | Also decrypting secrets, and running OpenTofu and the credential scripts against a cluster | All, and `ssh-keygen` (`openssh-client` on Debian and Ubuntu; Fedora and macOS have it). Step 5 needs action on macOS only: the scripts keep credentials in memory, which needs a RAM disk there |
 
 The `repo` role works on Linux and on macOS, with Homebrew's bash: the scripts need bash 5 or later, and work with macOS's own tools. The `admin` role works on both too: on macOS, with a RAM disk.
 
@@ -108,6 +108,7 @@ On macOS, make the RAM disk (step 5) before `scripts/doctor admin`. Run the one 
   - Any `kubectl` command then opens the browser to sign in. Run `kubectl` inside the repo, where mise puts kubelogin (`kubectl oidc-login`) on `PATH`, or install kubelogin yourself to use it elsewhere.
   - Your role is the one your organisation maps your group to. The mapping is in `kubernetes/infrastructure/configs/base/oidc-rbac/`; [design/sign-in-and-roles.md](../../design/sign-in-and-roles.md) says how it works.
   - It works only once the clusters name a provider. Until then, only admins reach a cluster.
+
 - **Hosts (admin):** for the people who run the hardware. Hetzner Robot access, and your SSH public key in `ansible/files/admins.pub`.
 
 ## Day to day

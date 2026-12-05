@@ -24,10 +24,16 @@ check_storage_classes() {
     d=kubernetes/infrastructure/controllers/$cluster/topolvm
     scripts/render-storage "$cluster" --check || bad=1
     [[ -f $d/storage-classes.yaml ]] || continue
-    yq -e '.resources[] | select(. == "storage-classes.yaml")' "$d/kustomization.yaml" >/dev/null 2>&1 ||
-      { echo "$d/kustomization.yaml doesn't list storage-classes.yaml under resources"; bad=1; }
-    yq -e '.patches[] | select(.path == "topolvm-nodes-patch.yaml")' "$d/kustomization.yaml" >/dev/null 2>&1 ||
-      { echo "$d/kustomization.yaml doesn't list topolvm-nodes-patch.yaml under patches"; bad=1; }
+    yq -e '.resources[] | select(. == "storage-classes.yaml")' "$d/kustomization.yaml" >/dev/null 2>&1 \
+      || {
+        echo "$d/kustomization.yaml doesn't list storage-classes.yaml under resources"
+        bad=1
+      }
+    yq -e '.patches[] | select(.path == "topolvm-nodes-patch.yaml")' "$d/kustomization.yaml" >/dev/null 2>&1 \
+      || {
+        echo "$d/kustomization.yaml doesn't list topolvm-nodes-patch.yaml under patches"
+        bad=1
+      }
   done
   return "$bad"
 }

@@ -29,11 +29,23 @@ check_alert_rules() {
       [[ -n $rule ]] || continue
       case $severity in
         critical | warning | none) ;;
-        -) echo "$d: $rule, alert $alert: no severity label"; bad=1 ;;
-        *) echo "$d: $rule, alert $alert: severity \"$severity\" is not critical, warning or none"; bad=1 ;;
+        -)
+          echo "$d: $rule, alert $alert: no severity label"
+          bad=1
+          ;;
+        *)
+          echo "$d: $rule, alert $alert: severity \"$severity\" is not critical, warning or none"
+          bad=1
+          ;;
       esac
-      [[ $summary != 0 ]] || { echo "$d: $rule, alert $alert: no summary annotation"; bad=1; }
-      [[ $description != 0 ]] || { echo "$d: $rule, alert $alert: no description annotation"; bad=1; }
+      [[ $summary != 0 ]] || {
+        echo "$d: $rule, alert $alert: no summary annotation"
+        bad=1
+      }
+      [[ $description != 0 ]] || {
+        echo "$d: $rule, alert $alert: no description annotation"
+        bad=1
+      }
       [[ $url == - ]] && continue
       path=${url#"$repo_url"}
       if [[ $path == "$url" ]]; then

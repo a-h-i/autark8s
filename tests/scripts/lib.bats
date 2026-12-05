@@ -14,8 +14,8 @@ setup() {
   fx=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/repo
   mkdir -p "$fx/scripts" "$fx/topology/clusters" "$fx/topology/vswitches"
   cp "$repo/scripts/lib.sh" "$fx/scripts/lib.sh"
-  printf 'name: t\nnetwork:\n  gateway: 192.0.2.10\n' > "$fx/topology/clusters/t.yaml"
-  cat > "$fx/topology/clusters/v.yaml" <<'EOF'
+  printf 'name: t\nnetwork:\n  gateway: 192.0.2.10\n' >"$fx/topology/clusters/t.yaml"
+  cat >"$fx/topology/clusters/v.yaml" <<'EOF'
 name: v
 id: 5
 hosts: [h1, h2]
@@ -30,7 +30,7 @@ node_pools:
     nodes:
       v-w-1: { host: h1, ip_last_octet: 21 }
 EOF
-  cat > "$fx/topology/clusters/solo.yaml" <<'EOF'
+  cat >"$fx/topology/clusters/solo.yaml" <<'EOF'
 name: solo
 id: 6
 hosts: [h1]
@@ -40,7 +40,7 @@ node_pools:
     nodes:
       solo-cp-1: { host: h1, ip_last_octet: 10 }
 EOF
-  printf 'name: sw\nvlan: 4001\nclusters:\n  v: { addresses: [] }\n' > "$fx/topology/vswitches/sw.yaml"
+  printf 'name: sw\nvlan: 4001\nclusters:\n  v: { addresses: [] }\n' >"$fx/topology/vswitches/sw.yaml"
   source "$fx/scripts/lib.sh"
   shm_dir=""
 }
@@ -118,8 +118,8 @@ tmpfs_dir() {
   # A stub findmnt lets this run without a tmpfs, on macOS too: the chmod is
   # what's under test. GNU chmod took "0700 --", BSD chmod read -- as a path.
   mkdir "$BATS_TEST_TMPDIR/bin" "$BATS_TEST_TMPDIR/run"
-  printf '#!/bin/sh\necho tmpfs\n' > "$BATS_TEST_TMPDIR/bin/findmnt"
-  printf '#!/bin/sh\necho Linux\n' > "$BATS_TEST_TMPDIR/bin/uname"
+  printf '#!/bin/sh\necho tmpfs\n' >"$BATS_TEST_TMPDIR/bin/findmnt"
+  printf '#!/bin/sh\necho Linux\n' >"$BATS_TEST_TMPDIR/bin/uname"
   chmod +x "$BATS_TEST_TMPDIR/bin/findmnt" "$BATS_TEST_TMPDIR/bin/uname"
   PATH=$BATS_TEST_TMPDIR/bin:$PATH XDG_RUNTIME_DIR=$BATS_TEST_TMPDIR/run run runtime_dir t
   [ "$status" -eq 0 ]
@@ -135,7 +135,9 @@ tmpfs_dir() {
   mkdir -p "$STUB_RAM_MOUNT"
   "$BATS_TEST_TMPDIR/bin/diskutil" image attach --noMount ram://131072 >/dev/null
   XDG_RUNTIME_DIR=$STUB_RAM_MOUNT PATH=$BATS_TEST_TMPDIR/bin:$PATH run runtime_dir t
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
   [ "$output" = "$STUB_RAM_MOUNT/autark8s/t" ]
   [ "$(mode_of "$STUB_RAM_MOUNT/autark8s/t")" = 700 ]
   [ "$(mode_of "$STUB_RAM_MOUNT/autark8s")" = 700 ]
@@ -253,7 +255,7 @@ tmpfs_dir() {
 }
 
 @test "cluster_vlan and cluster_bridge fail for a cluster in two vSwitch files, naming both" {
-  printf 'name: sw2\nvlan: 4002\nclusters:\n  v: { addresses: [] }\n' > "$fx/topology/vswitches/sw2.yaml"
+  printf 'name: sw2\nvlan: 4002\nclusters:\n  v: { addresses: [] }\n' >"$fx/topology/vswitches/sw2.yaml"
   run cluster_vlan v
   [ "$status" -eq 1 ]
   [[ "$output" == *"cluster v is in more than one vSwitch file: "* ]]
@@ -271,7 +273,7 @@ tmpfs_dir() {
 }
 
 @test "cluster_vlan and cluster_bridge fail when another vSwitch file has the same vlan, naming it" {
-  printf 'name: other\nvlan: 4001\nclusters: {}\n' > "$fx/topology/vswitches/other.yaml"
+  printf 'name: other\nvlan: 4001\nclusters: {}\n' >"$fx/topology/vswitches/other.yaml"
   run cluster_vlan v
   [ "$status" -eq 1 ]
   [[ "$output" == *"more than one vSwitch file has the vlan 4001"* ]]
@@ -280,7 +282,7 @@ tmpfs_dir() {
 }
 
 @test "cluster_addresses prints the cluster's blocks as JSON lines, in file order, not another cluster's, and nothing in no vSwitch" {
-  printf 'name: sw\nvlan: 4001\nclusters:\n  v: { addresses: [{ ip: "198.51.100.2", prefix: 32 }, { ip: "198.51.100.4", prefix: 31 }] }\n  w: { addresses: [{ ip: "198.51.100.6", prefix: 32 }] }\n' > "$fx/topology/vswitches/sw.yaml"
+  printf 'name: sw\nvlan: 4001\nclusters:\n  v: { addresses: [{ ip: "198.51.100.2", prefix: 32 }, { ip: "198.51.100.4", prefix: 31 }] }\n  w: { addresses: [{ ip: "198.51.100.6", prefix: 32 }] }\n' >"$fx/topology/vswitches/sw.yaml"
   run cluster_addresses v
   [ "$status" -eq 0 ]
   [ "${lines[0]}" = '{"ip":"198.51.100.2","prefix":32}' ]
@@ -298,7 +300,7 @@ tmpfs_dir() {
 }
 
 @test "cluster_addresses fails for a cluster in two vSwitch files, naming both" {
-  printf 'name: sw2\nvlan: 4002\nclusters:\n  v: { addresses: [] }\n' > "$fx/topology/vswitches/sw2.yaml"
+  printf 'name: sw2\nvlan: 4002\nclusters:\n  v: { addresses: [] }\n' >"$fx/topology/vswitches/sw2.yaml"
   run cluster_addresses v
   [ "$status" -eq 1 ]
   [[ "$output" == *"cluster v is in more than one vSwitch file: "* ]]

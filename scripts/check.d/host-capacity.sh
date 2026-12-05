@@ -14,12 +14,24 @@ check_host_capacity() {
   local kind host a b c d bad=0
   while IFS=$'\t' read -r kind host a b c d; do
     case $kind in
-      memory) ((d >= 0)) || { echo "topology/hosts/$host.yaml: memory is over by $((-d)) MiB (VMs $b, reserve $c, of $a)"; bad=1; } ;;
-      pool) [[ $d == - ]] || ((d >= 0)) || { echo "topology/hosts/$host.yaml: pool $a is over by $((-d)) GiB (VMs $c of $b)"; bad=1; } ;;
+      memory) ((d >= 0)) || {
+        echo "topology/hosts/$host.yaml: memory is over by $((-d)) MiB (VMs $b, reserve $c, of $a)"
+        bad=1
+      } ;;
+      pool) [[ $d == - ]] || ((d >= 0)) || {
+        echo "topology/hosts/$host.yaml: pool $a is over by $((-d)) GiB (VMs $c of $b)"
+        bad=1
+      } ;;
     esac
   done < <(host_capacity topology)
   local errors
-  errors=$(set -o pipefail && host_layout_errors topology) || { echo "host-capacity: reading the disk layouts failed"; bad=1; }
-  [[ -z $errors ]] || { echo "$errors"; bad=1; }
+  errors=$(set -o pipefail && host_layout_errors topology) || {
+    echo "host-capacity: reading the disk layouts failed"
+    bad=1
+  }
+  [[ -z $errors ]] || {
+    echo "$errors"
+    bad=1
+  }
   return "$bad"
 }

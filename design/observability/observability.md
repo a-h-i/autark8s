@@ -86,13 +86,13 @@ How every cluster and host is observed: one observability cluster that all of th
 
 Alloy is the one agent that sends, here as in a cluster. Beside it on a host are the pieces that give it something to send. Ansible installs them all, with the host playbook, in this order: the two exporters, then Alloy.
 
-| Piece | What it is | Role |
-|---|---|---|
-| Alloy | A systemd service, from Grafana's package repository at a pinned version | `alloy` |
-| The libvirt exporter | Reads what libvirt knows of each VM and storage pool | `libvirt_exporter` |
-| The smartctl exporter | Reads each drive's SMART and NVMe health | `smartctl_exporter` |
-| Self-test and report timers | Start the drives' self-tests and log their results | `smartctl_exporter` |
-| Pressure stall information | A kernel setting, on at boot | `base` |
+| Piece                       | What it is                                                               | Role                |
+| --------------------------- | ------------------------------------------------------------------------ | ------------------- |
+| Alloy                       | A systemd service, from Grafana's package repository at a pinned version | `alloy`             |
+| The libvirt exporter        | Reads what libvirt knows of each VM and storage pool                     | `libvirt_exporter`  |
+| The smartctl exporter       | Reads each drive's SMART and NVMe health                                 | `smartctl_exporter` |
+| Self-test and report timers | Start the drives' self-tests and log their results                       | `smartctl_exporter` |
+| Pressure stall information  | A kernel setting, on at boot                                             | `base`              |
 
 - **Alloy only pushes,** so the host's firewall opens no port for it. It is set up the same whether the ingest runs or not, and retries until it answers.
 - **What Alloy collects itself:**
@@ -136,11 +136,11 @@ Alloy is the one agent that sends, here as in a cluster. Beside it on a host are
 
 Per tenant and per signal, enforced by each store's compactor.
 
-| | Logs | Metrics | Traces | Audit stream |
-|---|---|---|---|---|
-| A tenant with no setting | 30 days | 30 days | 14 days | 1 year |
-| `ci` | 14 days | 14 days | none sent | 1 year |
-| `hosts` | 1 year | 1 year | none sent | 1 year |
+|                          | Logs    | Metrics | Traces    | Audit stream |
+| ------------------------ | ------- | ------- | --------- | ------------ |
+| A tenant with no setting | 30 days | 30 days | 14 days   | 1 year       |
+| `ci`                     | 14 days | 14 days | none sent | 1 year       |
+| `hosts`                  | 1 year  | 1 year  | none sent | 1 year       |
 
 - **Audit streams are for investigations after the fact,** so each keeps a year whatever its tenant keeps.
 - **A new tenant needs no setting** unless it should differ.

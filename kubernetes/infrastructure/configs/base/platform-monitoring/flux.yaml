@@ -35,7 +35,7 @@ spec:
             severity: warning
           annotations:
             summary: A Flux resource has not been ready for 30 minutes.
-            description: '{{ $labels.kind }} {{ $labels.exported_namespace }}/{{ $labels.name }} is not ready, so what it manages may be out of date or unhealthy.'
+            description: "{{ $labels.kind }} {{ $labels.exported_namespace }}/{{ $labels.name }} is not ready, so what it manages may be out of date or unhealthy."
         - alert: FluxResourceSuspended
           expr: |
             count by (kind, exported_namespace, name) (
@@ -46,7 +46,7 @@ spec:
             severity: warning
           annotations:
             summary: A Flux resource has been suspended for a day.
-            description: '{{ $labels.kind }} {{ $labels.exported_namespace }}/{{ $labels.name }} is suspended, so changes in Git no longer reach it.'
+            description: "{{ $labels.kind }} {{ $labels.exported_namespace }}/{{ $labels.name }} is suspended, so changes in Git no longer reach it."
         - alert: FluxNotReporting
           expr: absent(flux_instance_info)
           for: 15m
@@ -55,4 +55,4 @@ spec:
             cluster: ${CLUSTER_NAME}
           annotations:
             summary: The Flux Operator's metrics have stopped arriving.
-            description: 'Cluster ${CLUSTER_NAME} sends no Flux metrics, so the other Flux alerts cannot fire.'
+            description: "Cluster ${CLUSTER_NAME} sends no Flux metrics, so the other Flux alerts cannot fire."

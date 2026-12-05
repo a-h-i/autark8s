@@ -4,7 +4,7 @@ ssh-keygen -A
 rm -f /etc/NetworkManager/system-connections/*.nmconnection
 # Anaconda keeps the installer's name for the card, from its ifname= argument.
 rm -f /etc/systemd/network/10-anaconda-ifname-*.link
-cat > /etc/NetworkManager/system-connections/uplink.nmconnection << PROFILE
+cat >/etc/NetworkManager/system-connections/uplink.nmconnection <<PROFILE
 [connection]
 id=uplink
 type=ethernet
@@ -22,24 +22,26 @@ method=auto
 PROFILE
 chmod 600 /etc/NetworkManager/system-connections/uplink.nmconnection
 
-ifname=$(< /root/.autark8s-uplink)
+ifname=$(</root/.autark8s-uplink)
 rm -f /root/.autark8s-uplink
 
 if [[ $encrypted == yes ]]; then
   sed -i -E 's/^(luks-[^[:space:]]+)[[:space:]]+(UUID=[^[:space:]]+)[[:space:]]+none.*$/\1 \2 none luks/' /etc/crypttab
   # The initramfs asks for the root's volume only, whatever other LUKS volumes the drives come to hold.
   mapfile -t luks < <(awk '$2 ~ /^UUID=/ { sub(/^UUID=/, "", $2); print $2 }' /etc/crypttab)
-  [[ ${#luks[@]} -eq 1 ]] || { echo "install: /etc/crypttab names ${#luks[@]} LUKS volumes, not the root's one" >&2; exit 1; }
+  [[ ${#luks[@]} -eq 1 ]] || {
+    echo "install: /etc/crypttab names ${#luks[@]} LUKS volumes, not the root's one" >&2; exit 1
+  }
   args="rd.neednet=1 ip=${address}::${gateway}:${netmask}::${ifname}:none rd.luks.uuid=${luks[0]}"
 
   dnf install -y epel-release
   dnf install -y dracut-sshd
 
-  printf 'add_dracutmodules+=" crypt lvm network sshd "\n' > /etc/dracut.conf.d/90-autark8s-unlock.conf
+  printf 'add_dracutmodules+=" crypt lvm network sshd "\n' >/etc/dracut.conf.d/90-autark8s-unlock.conf
 
   # The initramfs's profile stays in /run after boot; the system uses its own.
   # dracut doesn't copy this file into the initramfs.
-  cat > /etc/NetworkManager/conf.d/90-autark8s.conf << 'CONF'
+  cat >/etc/NetworkManager/conf.d/90-autark8s.conf <<'CONF'
 [main]
 no-auto-default=*
 

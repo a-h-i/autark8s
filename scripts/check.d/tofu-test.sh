@@ -10,8 +10,8 @@ check_tofu_test() {
   for d in tofu/modules/*/ tofu/*/; do
     d=${d%/}
     [[ -d $d/tests ]] || continue
-    if ! out=$(tofu -chdir="$d" init -backend=false -input=false -no-color 2>&1 &&
-      tofu -chdir="$d" test -no-color 2>&1); then
+    if ! out=$(tofu -chdir="$d" init -backend=false -input=false -no-color 2>&1 \
+      && tofu -chdir="$d" test -no-color 2>&1); then
       echo "$d: tofu test failed"
       sed 's/^/  /' <<<"$out"
       bad=1

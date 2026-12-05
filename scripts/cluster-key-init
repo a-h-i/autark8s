@@ -33,7 +33,7 @@ recipient=$(age-keygen -y "$key")
   umask 077
   printf 'cluster_age_key: %s\n' "$(grep '^AGE-SECRET-KEY-' "$key")"
   printf 'cluster_age_recipient: %s\n' "$recipient"
-) > "$plain"
+) >"$plain"
 
 mkdir -p -- "$(dirname -- "$file")"
 tmp=$(mktemp "$file.XXXXXX")

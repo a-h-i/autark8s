@@ -74,7 +74,7 @@ vm_require() {
   [[ -r /dev/kvm && -w /dev/kvm ]] \
     || vm_die "/dev/kvm is missing or not usable by $(id -un): the test needs KVM and never falls back to emulation"
   for tool in qemu-system-x86_64 qemu-img ssh ssh-keygen python3; do
-    command -v "$tool" > /dev/null || vm_die "$tool is not installed"
+    command -v "$tool" >/dev/null || vm_die "$tool is not installed"
   done
   # OVMF's code and its variables, as Fedora and as Debian and Ubuntu package them.
   for pair in /usr/share/edk2/ovmf/OVMF_CODE.fd:/usr/share/edk2/ovmf/OVMF_VARS.fd \
@@ -154,7 +154,7 @@ vm_ssh() {
 vm_unlock() {
   local tree=$1 options deadline=$((SECONDS + 180))
   mapfile -t options < <(vm_ssh_options)
-  until vm_ssh test -e /etc/initrd-release 2> /dev/null; do
+  until vm_ssh test -e /etc/initrd-release 2>/dev/null; do
     ((SECONDS < deadline)) || vm_fail "the VM's initramfs did not answer SSH on port $VM_PORT within 180 seconds"
     sleep 2
   done
@@ -165,10 +165,10 @@ vm_unlock() {
 vm_repo_files() {
   local root=$1
   shift
-  if [[ $(git -C "$root" rev-parse --show-toplevel 2> /dev/null) == "$root" ]]; then
+  if [[ $(git -C "$root" rev-parse --show-toplevel 2>/dev/null) == "$root" ]]; then
     git -C "$root" ls-files -z --cached --others --exclude-standard -- "$@"
   elif (($#)); then
-    (cd "$root" && find "$@" -type f -print0 2> /dev/null)
+    (cd "$root" && find "$@" -type f -print0 2>/dev/null)
   else
     (cd "$root" && find . -path ./.cache -prune -o -type f -printf '%P\0')
   fi
@@ -176,7 +176,7 @@ vm_repo_files() {
 
 vm_wait_ssh() {
   local deadline=$((SECONDS + $1))
-  until vm_ssh test ! -e /etc/initrd-release 2> /dev/null; do
+  until vm_ssh test ! -e /etc/initrd-release 2>/dev/null; do
     ((SECONDS < deadline)) || vm_fail "the VM's system did not answer SSH on port $VM_PORT within $1 seconds"
     sleep 2
   done
@@ -185,11 +185,11 @@ vm_wait_ssh() {
 vm_reboot() {
   local state
   vm_say "rebooting the host"
-  vm_ssh systemctl reboot 2> /dev/null || true
+  vm_ssh systemctl reboot 2>/dev/null || true
   vm_unlock "$1"
   vm_wait_ssh 300
   # SSH answers before the boot has opened the other volumes.
-  state=$(vm_ssh systemctl is-system-running --wait 2> /dev/null || true)
+  state=$(vm_ssh systemctl is-system-running --wait 2>/dev/null || true)
   if [[ $state != running ]]; then
     vm_ssh systemctl --failed --no-legend >&2 || true
     vm_die "after the reboot the host's state is '$state', not 'running'"
@@ -199,15 +199,15 @@ vm_reboot() {
 vm_stop() {
   local pid n
   [[ -n ${HOST_VM_STATE:-} ]] || return 0
-  touch "$HOST_VM_STATE/stopping" 2> /dev/null || return 0
+  touch "$HOST_VM_STATE/stopping" 2>/dev/null || return 0
   [[ -s $HOST_VM_STATE/qemu.pid ]] || return 0
-  pid=$(< "$HOST_VM_STATE/qemu.pid")
+  pid=$(<"$HOST_VM_STATE/qemu.pid")
   rm -f "$HOST_VM_STATE/qemu.pid"
-  [[ $(tr '\0' ' ' < "/proc/$pid/cmdline" 2> /dev/null) == *"host-vm-$HOST_VM_NAME"* ]] || return 0
-  kill "$pid" 2> /dev/null || return 0
+  [[ $(tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null) == *"host-vm-$HOST_VM_NAME"* ]] || return 0
+  kill "$pid" 2>/dev/null || return 0
   for ((n = 0; n < 50; n++)); do
-    kill -0 "$pid" 2> /dev/null || return 0
+    kill -0 "$pid" 2>/dev/null || return 0
     sleep 0.2
   done
-  kill -9 "$pid" 2> /dev/null || true
+  kill -9 "$pid" 2>/dev/null || true
 }

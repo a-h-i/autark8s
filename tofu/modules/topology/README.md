@@ -31,5 +31,6 @@ Reads one cluster's topology file, every host file, and the other cluster files 
 ## Known gaps
 
 The module doesn't yet check:
+
 - that data-disk names fit a virtio serial (20 characters);
 - that clusters sharing a host fit its memory and exclusive cores together. It checks one cluster at a time.

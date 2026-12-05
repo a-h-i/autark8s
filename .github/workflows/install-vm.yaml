@@ -1,5 +1,4 @@
 name: install-vm
-
 # Runs the install playbook against throwaway VMs, one for each shape of host: UEFI or
 # BIOS, the system on one drive or on a mirror (tests/host-vm/install).
 on:
@@ -47,10 +46,8 @@ on:
       - mise.lock
       - .github/workflows/install-vm.yaml
   workflow_dispatch:
-
 permissions:
   contents: read
-
 jobs:
   install:
     runs-on: ubuntu-latest

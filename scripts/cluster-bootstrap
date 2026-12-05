@@ -31,8 +31,13 @@ only=""
 force=false
 while (($#)); do
   case $1 in
-    --only) [[ $# -ge 2 && $2 =~ ^(cni|security|flux)$ ]] || usage; only=$2; shift 2 ;;
-    --force) force=true; shift ;;
+    --only)
+      [[ $# -ge 2 && $2 =~ ^(cni|security|flux)$ ]] || usage
+      only=$2; shift 2
+      ;;
+    --force)
+      force=true; shift
+      ;;
     *) usage ;;
   esac
 done
@@ -140,17 +145,17 @@ phase_flux() {
   # What Flux applies from git: the cluster folder as built, not its files one by one.
   local built instance operator_version
   built=$(kustomize build "$clusterdir")
-  instance=$(yq -e 'select(.kind == "FluxInstance" and .metadata.name == "flux")' <<<"$built") ||
-    die "kubernetes/clusters/$cluster builds no FluxInstance named flux"
-  operator_version=$(yq -e 'select(.kind == "ResourceSet" and .metadata.name == "flux-operator") | .spec.inputs[0].version' <<<"$built") ||
-    die "kubernetes/clusters/$cluster builds no ResourceSet named flux-operator"
+  instance=$(yq -e 'select(.kind == "FluxInstance" and .metadata.name == "flux")' <<<"$built") \
+    || die "kubernetes/clusters/$cluster builds no FluxInstance named flux"
+  operator_version=$(yq -e 'select(.kind == "ResourceSet" and .metadata.name == "flux-operator") | .spec.inputs[0].version' <<<"$built") \
+    || die "kubernetes/clusters/$cluster builds no ResourceSet named flux-operator"
 
   # Under default deny, the label is the operator's only way to the API server
   # until the FluxInstance installs Flux's own network policies.
   echo "flux: namespace flux-system"
   yq -n '.apiVersion = "v1" | .kind = "Namespace" | .metadata.name = "flux-system" |
-    .metadata.labels."autark8s.org/api-server-access" = "true"' |
-    kubectl apply --server-side --field-manager=cluster-bootstrap -f - >/dev/null
+    .metadata.labels."autark8s.org/api-server-access" = "true"' \
+    | kubectl apply --server-side --field-manager=cluster-bootstrap -f - >/dev/null
 
   if flux_manages flux-system flux-operator; then
     echo "flux: the Flux Operator is managed by Flux; leaving it alone"
@@ -169,8 +174,8 @@ phase_flux() {
   (
     umask 077
     cd "$root"
-    sops -d --extract '["flux_deploy_key"]' "$bootstrap" > "$work/identity"
-    sops -d --extract '["cluster_age_key"]' "$bootstrap" > "$work/age.agekey"
+    sops -d --extract '["flux_deploy_key"]' "$bootstrap" >"$work/identity"
+    sops -d --extract '["cluster_age_key"]' "$bootstrap" >"$work/age.agekey"
   )
 
   # Server-side apply: unlike client-side apply, it doesn't copy the secret
@@ -181,13 +186,13 @@ phase_flux() {
     .apiVersion = "v1" | .kind = "Secret" | .type = "Opaque" |
     .metadata.name = "flux-system" | .metadata.namespace = "flux-system" |
     .stringData.identity = load_str(strenv(IDENTITY)) |
-    .stringData.known_hosts = load_str(strenv(KNOWN_HOSTS))' |
-    kubectl apply --server-side --field-manager=cluster-bootstrap -f - >/dev/null
+    .stringData.known_hosts = load_str(strenv(KNOWN_HOSTS))' \
+    | kubectl apply --server-side --field-manager=cluster-bootstrap -f - >/dev/null
   AGEKEY=$work/age.agekey yq -n '
     .apiVersion = "v1" | .kind = "Secret" | .type = "Opaque" |
     .metadata.name = "sops-age" | .metadata.namespace = "flux-system" |
-    .stringData."age.agekey" = load_str(strenv(AGEKEY))' |
-    kubectl apply --server-side --field-manager=cluster-bootstrap -f - >/dev/null
+    .stringData."age.agekey" = load_str(strenv(AGEKEY))' \
+    | kubectl apply --server-side --field-manager=cluster-bootstrap -f - >/dev/null
 
   # As built from the cluster folder, which includes it, so Flux applies it from git
   # from now on, and would undo any change made here.
@@ -201,5 +206,9 @@ case $only in
   cni) phase_cni ;;
   security) phase_security ;;
   flux) phase_flux ;;
-  "") phase_cni; phase_security; phase_flux ;;
+  "")
+    phase_cni
+    phase_security
+    phase_flux
+    ;;
 esac

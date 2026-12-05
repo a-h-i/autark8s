@@ -4,12 +4,12 @@ The lowest layer: how nodes and pods get addresses and reach each other, how tra
 
 ## 1. The rules
 
-| Rule | Enforced by |
-|---|---|
-| A cluster's name and ID in its Cilium values are the ones in its topology file | The `cilium-cluster` check |
-| The scripts and the inventory derive the same networks as the `topology` module | The `network-agreement` check |
-| Each address block of a cluster's vSwitch becomes one address pool, and only a Service labelled `autark8s.org/public-address: "true"` takes an address from it | The `lb-pools` check |
-| Pod traffic leaves a node only encrypted | Cilium's WireGuard, in strict mode |
+| Rule                                                                                                                                                           | Enforced by                        |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| A cluster's name and ID in its Cilium values are the ones in its topology file                                                                                 | The `cilium-cluster` check         |
+| The scripts and the inventory derive the same networks as the `topology` module                                                                                | The `network-agreement` check      |
+| Each address block of a cluster's vSwitch becomes one address pool, and only a Service labelled `autark8s.org/public-address: "true"` takes an address from it | The `lb-pools` check               |
+| Pod traffic leaves a node only encrypted                                                                                                                       | Cilium's WireGuard, in strict mode |
 
 ## 2. Choices
 
@@ -26,22 +26,22 @@ The lowest layer: how nodes and pods get addresses and reach each other, how tra
 - **Cilium is installed before Flux,** by the bootstrap, because nothing schedules without a pod network. Flux then manages it ([bootstrap.md](../bootstrap.md)).
 - **Every network is derived from the cluster's ID,** a number from 1 to 127 in its topology file. A cluster file holds no addresses.
 
-  | Network | Range |
-  |---|---|
-  | Nodes | `10.32.<id>.0/24` |
-  | Way out | `10.33.<id>.0/24` |
-  | Pods | `10.(128+id).0.0/16` |
-
+  | Network | Range                |
+  | ------- | -------------------- |
+  | Nodes   | `10.32.<id>.0/24`    |
+  | Way out | `10.33.<id>.0/24`    |
+  | Pods    | `10.(128+id).0.0/16` |
   - **Why from the start:** these can't change later. A new ID restarts every workload, and a pod range is fixed once nodes hold their slices. Unique names, IDs and ranges are also what Cilium Cluster Mesh needs, should two clusters ever be joined.
   - `10.128.0.0/9` holds every cluster's pod range, and is what Cilium routes natively.
+
 - **Every node has two NICs.** The node NIC carries traffic between nodes and pods. The way-out NIC carries the default route, through the host's NAT.
   - **Why two:** with one, a reply from a public address would follow the default route to the host, which drops it. On a NIC of its own, the public subnet gets its own route out ([§4](#4-public-addresses)). It also keeps the host out of the node network: the host has no address there.
 
-  | Traffic | Leaves by |
-  |---|---|
-  | Node to node and pod to pod, on one host or across hosts | The node NIC |
-  | A node's or a pod's own connections to the internet | The way-out NIC, through the host's NAT |
-  | Replies from a public address | The node NIC, to the vSwitch's gateway |
+  | Traffic                                                  | Leaves by                               |
+  | -------------------------------------------------------- | --------------------------------------- |
+  | Node to node and pod to pod, on one host or across hosts | The node NIC                            |
+  | A node's or a pod's own connections to the internet      | The way-out NIC, through the host's NAT |
+  | Replies from a public address                            | The node NIC, to the vSwitch's gateway  |
 
 ## 3. Encryption between nodes
 

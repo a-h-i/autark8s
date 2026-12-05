@@ -1,32 +1,29 @@
 {
- "name": "host-1",
- "ansible_host": "198.51.100.70",
- "hardware_drives": [
-  "nvme-EXAMPLE_NVME_960GB_S0000001",
-  "nvme-EXAMPLE_NVME_960GB_S0000002"
- ],
- "uplink_mac": "00:00:5e:00:53:01",
- "storage": {
-  "system": {
-   "on": "nvme-EXAMPLE_NVME_960GB_S0000001",
-   "boot_gib": 1,
-   "root_gib": 40,
-   "encrypted": true,
-   "fs": "xfs"
+  "name": "host-1",
+  "ansible_host": "198.51.100.70",
+  "hardware_drives": ["nvme-EXAMPLE_NVME_960GB_S0000001", "nvme-EXAMPLE_NVME_960GB_S0000002"],
+  "uplink_mac": "00:00:5e:00:53:01",
+  "storage": {
+    "system": {
+      "on": "nvme-EXAMPLE_NVME_960GB_S0000001",
+      "boot_gib": 1,
+      "root_gib": 40,
+      "encrypted": true,
+      "fs": "xfs"
+    },
+    "volume_groups": {
+      "vms": {
+        "on": "nvme-EXAMPLE_NVME_960GB_S0000001",
+        "size_gib": 912,
+        "encrypted": true
+      },
+      "data": {
+        "on": "nvme-EXAMPLE_NVME_960GB_S0000002",
+        "encrypted": true
+      }
+    }
   },
-  "volume_groups": {
-   "vms": {
-    "on": "nvme-EXAMPLE_NVME_960GB_S0000001",
-    "size_gib": 912,
-    "encrypted": true
-   },
-   "data": {
-    "on": "nvme-EXAMPLE_NVME_960GB_S0000002",
-    "encrypted": true
-   }
-  }
- },
- "clusters": [],
- "has_passphrase": true,
- "passphrase_errors": []
+  "clusters": [],
+  "has_passphrase": true,
+  "passphrase_errors": []
 }
