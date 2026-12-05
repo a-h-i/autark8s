@@ -1,0 +1,58 @@
+# The example-forgejo cluster: one app, Forgejo, with its database. Its workers
+# sit on two hosts, so it is on a vSwitch and the Gateway's proxies run on both.
+# The hosts' drives differ, an SSD and an NVMe, so each worker's data disk is named
+# after its type, and Forgejo's volumes use the class any-disk.
+# See topology/README.md for every field.
+# Unique per cluster: Cilium's cluster ID, pods in 10.(128+id).0.0/16 and nodes in 10.32.<id>.0/24.
+name: example-forgejo
+id: 3
+requirements:
+  data: internal
+talos_version: v1.14.7
+kubernetes_version: v1.37.3
+extensions: [siderolabs/qemu-guest-agent]
+api_hostname: k8s.example-forgejo.infra.example.com
+# Every host the cluster may run VMs on.
+hosts: [host-2, host-3]
+node_pools:
+  controlplane:
+    role: controlplane
+    nodes:
+      example-forgejo-cp-1:
+        {
+          host: host-3,
+          vcpu: 2,
+          cpu_pool: shared,
+          cpu_shares: 2048,
+          memory_mib: 6144,
+          storage_pool: vms,
+          system_disk_gib: 20,
+          ip_last_octet: 10,
+        }
+  workers:
+    role: worker
+    nodes:
+      example-forgejo-worker-1:
+        {
+          host: host-3,
+          vcpu: 4,
+          cpu_pool: shared,
+          cpu_shares: 1024,
+          memory_mib: 12288,
+          storage_pool: vms,
+          system_disk_gib: 40,
+          data_disks: { ssd: { gib: 200, storage_pool: vms } },
+          ip_last_octet: 21,
+        }
+      example-forgejo-worker-2:
+        {
+          host: host-2,
+          vcpu: 4,
+          cpu_pool: shared,
+          cpu_shares: 1024,
+          memory_mib: 12288,
+          storage_pool: vms,
+          system_disk_gib: 40,
+          data_disks: { nvme: { gib: 200, storage_pool: vms } },
+          ip_last_octet: 22,
+        }

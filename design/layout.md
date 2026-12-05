@@ -31,8 +31,10 @@ How this repo is organised so that it can run several clusters on several hosts.
 ├── mise.lock                       their download URLs and checksums, written by `mise lock`
 ├── renovate.json                   where Renovate finds the pinned versions; scripts/outdated runs it
 ├── AGENTS.md                       instructions for coding agents; CLAUDE.md imports it
+├── cli/                            the autark8s command, a Go module; cli/README.md says where its code goes
 ├── dashboards/                     Grafana's dashboards as JSON, one subfolder per Grafana folder, synced by Git Sync
 ├── design/                         how the repo is designed, one page per area; README.md lists them
+├── examples/reference/             an example autark8s project: what an adopter's repository holds
 ├── docs/getting-started.md         how to turn a copy of this repo into your own
 ├── docs/runbook-writing-guide.md   what a runbook, a procedure and a troubleshooting page are
 ├── docs/test-writing-guide.md      how to write a test or a check

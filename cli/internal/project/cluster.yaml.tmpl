@@ -1,0 +1,25 @@
+# A cluster: its versions, the hosts it runs on, and its nodes.
+name: {{ .Name }}
+# Unique per cluster: Cilium's cluster ID, pods in 10.(128+id).0.0/16 and nodes in 10.32.<id>.0/24.
+id: {{ .ID }}
+requirements:
+  data: {{ .Data }}
+talos_version: {{ .TalosVersion }}
+kubernetes_version: {{ .KubernetesVersion }}
+extensions: [siderolabs/qemu-guest-agent]
+api_hostname: {{ .APIHostname }}
+# Every host the cluster may run VMs on.
+hosts: [{{ range $i, $host := .Hosts }}{{ if $i }}, {{ end }}{{ $host }}{{ end }}]
+node_pools:
+  controlplane:
+    role: controlplane
+    nodes:
+      {{ .Name }}-cp-1:
+        host: {{ index .Hosts 0 }}
+        vcpu: 2
+        cpu_pool: shared
+        cpu_shares: 1024
+        memory_mib: 6144
+        storage_pool: {{ .StoragePool }}
+        system_disk_gib: 20
+        ip_last_octet: 10

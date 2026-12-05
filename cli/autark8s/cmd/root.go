@@ -1,0 +1,28 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Package cmd holds the autark8s command and its commands, one per file. A command with subcommands
+// has a folder of its own.
+package cmd
+
+import (
+	"github.com/spf13/cobra"
+
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/add"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
+)
+
+// New returns the autark8s command, reporting version as its own.
+func New(version string) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:           "autark8s",
+		Short:         "Create and maintain autark8s projects",
+		Version:       version,
+		SilenceUsage:  true,
+		SilenceErrors: true,
+	}
+	flags.AddProject(cmd)
+	cmd.AddCommand(initCommand(), add.Command())
+	return cmd
+}
