@@ -12,7 +12,7 @@ opentofu = "1.13.11"
 talosctl = "1.14.7"
 # sops encrypts the secrets in the repo, with age keys.
 sops = "3.13.3"
-age = "1.3.2"
+age = "1.4.0"
 # jq shapes Renovate's report in scripts/outdated.
 jq = "1.8.2"
 # yq reads YAML and JSON in the checks.
