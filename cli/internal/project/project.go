@@ -1,0 +1,49 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Package project creates an autark8s project and finds the one a path is in.
+package project
+
+import (
+	_ "embed"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+)
+
+// File is the name of the file that marks a project's root.
+const File = "autark8s.yaml"
+
+//go:embed autark8s.yaml
+var settings []byte
+
+// ErrExists says the file a command would write is already there.
+var ErrExists = errors.New("already exists")
+
+// ErrNotFound says no folder from the start upwards holds the project file.
+var ErrNotFound = errors.New("not inside an autark8s project")
+
+// Init makes dir a project's root, creating it if needed, and never overwrites a project file.
+func Init(dir string) error {
+	return writeNew(filepath.Join(dir, File), settings)
+}
+
+// Root returns the nearest folder, from start upwards, that holds the project file.
+func Root(start string) (string, error) {
+	dir, err := filepath.Abs(start)
+	if err != nil {
+		return "", err
+	}
+	for {
+		if info, err := os.Stat(filepath.Join(dir, File)); err == nil && info.Mode().IsRegular() {
+			return dir, nil
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return "", fmt.Errorf("%s: %w", start, ErrNotFound)
+		}
+		dir = parent
+	}
+}

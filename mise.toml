@@ -55,6 +55,7 @@ shellcheck = "0.12.0"
 ruff = "0.17.6"
 cosign = "3.1.6"
 oras = "1.4.0"
+go = "1.27.4"
 
 # `mise run check`: the static checks.
 # lokitool checks the rules Loki's ruler runs (scripts/check.d/alert-rules.sh). It has the version of the Loki chart's app.
@@ -82,8 +83,8 @@ run = 'bats --jobs "$(getconf _NPROCESSORS_ONLN)" --parallel-binary-name rush te
 # `mise run format`: every formatter below, each on its `sources`.
 # `mise run --affected --affected-uncommitted --affected-untracked 'format-*'`: only the kinds with an uncommitted change.
 [tasks.format]
-description = "Format YAML, JSON, Markdown, shell, Python and the Ansible YAML in place"
-depends = ["format-yaml", "format-json", "format-markdown", "format-shell", "format-python", "format-ansible"]
+description = "Format YAML, JSON, Markdown, shell, Python, Go and the Ansible YAML in place"
+depends = ["format-yaml", "format-json", "format-markdown", "format-shell", "format-python", "format-go", "format-ansible"]
 
 # yq first: Prettier alone breaks a block text with an explicit indent when it moves the key.
 [tasks.format-yaml]
@@ -114,6 +115,11 @@ run = "shfmt -f {{ task_source_files() | join(sep=' ') }} | xargs shfmt -w"
 description = "Format Python with ruff"
 sources = ["**/*.py", "!@gitignore"]
 run = "ruff format --quiet {{ task_source_files() | join(sep=' ') }}"
+
+[tasks.format-go]
+description = "Format Go with gofmt"
+sources = ["**/*.go", "!@gitignore"]
+run = "gofmt -w {{ task_source_files() | join(sep=' ') }}"
 
 # ansible-lint formats what it lints, and applies its rules' own fixes. It exits 8 when it fixed something.
 [tasks.format-ansible]

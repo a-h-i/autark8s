@@ -1,0 +1,29 @@
+# An example host: 16 cores and 32 threads, where CPU n and n+16 are one core,
+# 128 GB of memory and two NVMe drives. See topology/README.md.
+name: host-1
+region: fsn1.hetzner
+address: 198.51.100.10
+libvirt_uri: qemu+ssh://root@198.51.100.10/system
+reserve_mib: 8192
+lock_memory: true
+cpus:
+  exclusive: [0, 1, 16, 17]
+  shared: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
+storage:
+  system: { on: nvme-EXAMPLE_NVME_960GB_S0000001, boot_gib: 1, root_gib: 40, encrypted: true, fs: xfs }
+  volume_groups:
+    vms: { on: nvme-EXAMPLE_NVME_960GB_S0000001, size_gib: 853, encrypted: true }
+    data: { on: nvme-EXAMPLE_NVME_960GB_S0000002, encrypted: true }
+hardware:
+  memory_mib: 128636
+  uplink:
+    mac: "00:00:5e:00:53:01"
+  drives:
+    - id: nvme-EXAMPLE_NVME_960GB_S0000001
+      capacity_gib: 894
+      type: nvme
+      model: "EXAMPLE NVME 960GB"
+    - id: nvme-EXAMPLE_NVME_960GB_S0000002
+      capacity_gib: 894
+      type: nvme
+      model: "EXAMPLE NVME 960GB"

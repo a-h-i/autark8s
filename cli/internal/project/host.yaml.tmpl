@@ -1,0 +1,14 @@
+# A host: what the server is, and what it offers the VMs.
+name: {{ .Name }}
+region: {{ .Region }}
+address: {{ .Address }}
+libvirt_uri: qemu+ssh://root@{{ .Address }}/system
+# Memory the host keeps for itself, in MiB.
+reserve_mib: 8192
+lock_memory: true
+# exclusive: CPUs a VM can have to itself. shared: the CPUs every other VM runs on.
+cpus:
+  exclusive: []
+  shared: [{{ range $i, $cpu := .Shared }}{{ if $i }}, {{ end }}{{ $cpu }}{{ end }}]
+hardware:
+  memory_mib: {{ .MemoryMiB }}
