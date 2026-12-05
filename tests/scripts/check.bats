@@ -1607,3 +1607,189 @@ oidc_vars_tree() {
   [[ "$output" == *"OIDC_HOST isn't the host of OIDC_ISSUER_URL (idp.example.com)"* ]]
   [[ "$output" == *"OIDC_ISSUER_URL differs from issuer_url"* ]]
 }
+
+# web_docs_tree: a layout that passes the web-docs check, in the fixture.
+web_docs_tree() {
+  mkdir -p "$fx/web-docs" "$fx/docs/runbooks" "$fx/design/assets" "$fx/design/networking"
+  touch "$fx/docs/getting-started.md" "$fx/docs/runbooks/README.md" "$fx/docs/runbooks/one.md" \
+    "$fx/docs/runbooks/two.md" "$fx/docs/writing-guide.md" "$fx/design/README.md" \
+    "$fx/design/layout.md" "$fx/design/networking/cni.md" "$fx/design/assets/LICENSE.md"
+  cat >"$fx/web-docs/nav.yaml" <<'YAML'
+index: docs/getting-started.md
+sections:
+  - label: Quickstart
+    pages:
+      - page: docs/getting-started.md
+        route: quickstart
+  - label: Runbooks
+    route: runbooks
+    index: docs/runbooks/README.md
+    pages:
+      - page: docs/runbooks/two.md
+        was: [runbooks/old-two]
+      - glob: docs/runbooks/*.md
+  - label: Architecture
+    route: architecture
+    index: design/README.md
+    pages:
+      - design/layout.md
+      - group: Networking
+        route: networking
+        pages:
+          - glob: design/networking/*.md
+exclude:
+  - docs/*.md
+  - design/assets/**
+YAML
+}
+
+@test "web-docs passes for a layout that reaches or excludes every page" {
+  web_docs_tree
+  run "$repo/scripts/check" --root "$fx" --only web-docs
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "web-docs fails for a Markdown file that is neither reached nor excluded, and names it" {
+  web_docs_tree
+  touch "$fx/design/new-page.md"
+  mkdir -p "$fx/docs/procedures"
+  touch "$fx/docs/procedures/lost.md"
+  run "$repo/scripts/check" --root "$fx" --only web-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"design/new-page.md: not in web-docs/nav.yaml"* ]]
+  [[ "$output" == *"docs/procedures/lost.md: not in web-docs/nav.yaml"* ]]
+}
+
+@test "web-docs fails for a listed page or index that does not exist" {
+  web_docs_tree
+  yq -i '.sections[2].pages += ["design/gone.md"] | .sections[1].index = "docs/runbooks/missing.md"' "$fx/web-docs/nav.yaml"
+  run "$repo/scripts/check" --root "$fx" --only web-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"design/gone.md is listed but does not exist"* ]]
+  [[ "$output" == *"docs/runbooks/missing.md is listed but does not exist"* ]]
+}
+
+@test "web-docs fails when two pages resolve to the same route, by default or by route:" {
+  web_docs_tree
+  yq -i '.sections[1].pages[0].route = "one"' "$fx/web-docs/nav.yaml"
+  run "$repo/scripts/check" --root "$fx" --only web-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"route runbooks/one is used by docs/runbooks/two.md and docs/runbooks/one.md"* ]]
+}
+
+@test "web-docs fails when a was: is the route of a live page" {
+  web_docs_tree
+  yq -i '.sections[1].pages[0].was = ["runbooks/one"]' "$fx/web-docs/nav.yaml"
+  run "$repo/scripts/check" --root "$fx" --only web-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"was: runbooks/one"*"docs/runbooks/one.md"* ]]
+}
+
+@test "web-docs fails when index is not a listed page, or a file is listed twice" {
+  web_docs_tree
+  yq -i '.index = "docs/writing-guide.md" | .sections[2].pages += ["design/layout.md"]' "$fx/web-docs/nav.yaml"
+  run "$repo/scripts/check" --root "$fx" --only web-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"index docs/writing-guide.md is not a listed page"* ]]
+  [[ "$output" == *"design/layout.md is listed twice"* ]]
+}
+
+@test "web-docs fails when web-docs/nav.yaml is missing" {
+  web_docs_tree
+  rm "$fx/web-docs/nav.yaml"
+  run "$repo/scripts/check" --root "$fx" --only web-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"web-docs/nav.yaml: missing"* ]]
+}
+
+@test "web-docs fails for a nav.yaml that does not parse" {
+  web_docs_tree
+  printf 'index: [unclosed\n' >"$fx/web-docs/nav.yaml"
+  run "$repo/scripts/check" --root "$fx" --only web-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"web-docs/nav.yaml: does not parse as YAML"* ]]
+}
+
+@test "web-docs fails for a typo of a key, with the schema message and no coverage noise" {
+  web_docs_tree
+  yq -i '.sections[1].lable = "x" | .sections[0].pages[0].rotue = "y"' "$fx/web-docs/nav.yaml"
+  run "$repo/scripts/check" --root "$fx" --only web-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"does not match web-docs/nav.schema.json"* ]]
+  [[ "$output" != *"not in web-docs/nav.yaml"* ]]
+}
+
+@test "web-docs fails for sections that is not a list" {
+  web_docs_tree
+  yq -i '.sections = "hello"' "$fx/web-docs/nav.yaml"
+  run "$repo/scripts/check" --root "$fx" --only web-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"does not match web-docs/nav.schema.json"* ]]
+  [[ "$output" != *"not in web-docs/nav.yaml"* ]]
+}
+
+@test "web-docs fails for a route with a slash, and for a was: with a trailing slash" {
+  web_docs_tree
+  yq -i '.sections[1].pages[0].route = "a/b"' "$fx/web-docs/nav.yaml"
+  run "$repo/scripts/check" --root "$fx" --only web-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"does not match web-docs/nav.schema.json"* ]]
+  web_docs_tree
+  yq -i '.sections[1].pages[0].was = ["runbooks/one/"]' "$fx/web-docs/nav.yaml"
+  run "$repo/scripts/check" --root "$fx" --only web-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"does not match web-docs/nav.schema.json"* ]]
+}
+
+@test "web-docs fails when two pages have the same was:" {
+  web_docs_tree
+  yq -i '.sections[2].pages[0] = {"page": "design/layout.md", "was": ["runbooks/old-two"]}' "$fx/web-docs/nav.yaml"
+  run "$repo/scripts/check" --root "$fx" --only web-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"was: runbooks/old-two is on both"* ]]
+}
+
+@test "web-docs fails when a glob takes a file that a later entry lists explicitly" {
+  web_docs_tree
+  yq -i '.sections[0].pages += [{"glob": "design/*.md"}]' "$fx/web-docs/nav.yaml"
+  run "$repo/scripts/check" --root "$fx" --only web-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"design/layout.md is listed twice"* ]]
+}
+
+@test "web-docs: a glob never takes an excluded file, so listing it later is not a duplicate" {
+  web_docs_tree
+  yq -i '.exclude += ["docs/runbooks/two.md"] | .sections[1].pages = [{"glob": "docs/runbooks/*.md"}]' "$fx/web-docs/nav.yaml"
+  run "$repo/scripts/check" --root "$fx" --only web-docs
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  yq -i '.sections[1].pages += [{"page": "docs/runbooks/two.md", "route": "x", "was": ["runbooks/two"]}]' "$fx/web-docs/nav.yaml"
+  run "$repo/scripts/check" --root "$fx" --only web-docs
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "web-docs fails for a route or a was: that is releases or under it" {
+  web_docs_tree
+  yq -i '.sections[1].route = "releases"' "$fx/web-docs/nav.yaml"
+  run "$repo/scripts/check" --root "$fx" --only web-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"reserved for the generated releases"* ]]
+  web_docs_tree
+  yq -i '.sections[1].pages[0].was = ["releases/v0-1"]' "$fx/web-docs/nav.yaml"
+  run "$repo/scripts/check" --root "$fx" --only web-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"was: releases/v0-1"*"reserved"* ]]
+}
+
+@test "web-docs fails for a section with an index and no route" {
+  web_docs_tree
+  yq -i 'del(.sections[1].route)' "$fx/web-docs/nav.yaml"
+  run "$repo/scripts/check" --root "$fx" --only web-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"does not match web-docs/nav.schema.json"* ]]
+}

@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "web-docs/nav.yaml",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["index", "sections"],
+  "properties": {
+    "index": { "$ref": "#/$defs/path" },
+    "sections": { "type": "array", "items": { "$ref": "#/$defs/section" } },
+    "exclude": { "type": "array", "items": { "$ref": "#/$defs/path" } }
+  },
+  "$defs": {
+    "path": { "type": "string", "minLength": 1 },
+    "label": { "type": "string", "minLength": 1 },
+    "segment": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_.-]*$" },
+    "route": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_.-]*(/[a-z0-9][a-z0-9_.-]*)*$"
+    },
+    "pages": { "type": "array", "items": { "$ref": "#/$defs/entry" } },
+    "section": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "pages"],
+      "dependentRequired": { "index": ["route"] },
+      "properties": {
+        "label": { "$ref": "#/$defs/label" },
+        "route": { "$ref": "#/$defs/segment" },
+        "index": { "$ref": "#/$defs/path" },
+        "pages": { "$ref": "#/$defs/pages" }
+      }
+    },
+    "entry": {
+      "oneOf": [
+        { "$ref": "#/$defs/path" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["page"],
+          "properties": {
+            "page": { "$ref": "#/$defs/path" },
+            "route": { "$ref": "#/$defs/segment" },
+            "label": { "$ref": "#/$defs/label" },
+            "was": { "type": "array", "items": { "$ref": "#/$defs/route" } }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["glob"],
+          "properties": { "glob": { "$ref": "#/$defs/path" } }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["group", "pages"],
+          "properties": {
+            "group": { "$ref": "#/$defs/label" },
+            "route": { "$ref": "#/$defs/segment" },
+            "index": { "$ref": "#/$defs/path" },
+            "pages": { "$ref": "#/$defs/pages" }
+          }
+        }
+      ]
+    }
+  }
+}

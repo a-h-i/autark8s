@@ -1,0 +1,105 @@
+# yaml-language-server: $schema=nav.schema.json
+index: docs/getting-started.md
+sections:
+  - label: Quickstart
+    pages:
+      - page: docs/getting-started.md
+        route: quickstart
+  - label: Runbooks
+    route: runbooks
+    index: docs/runbooks/README.md
+    pages:
+      - docs/runbooks/set-up-a-workstation.md
+      - docs/runbooks/create-a-cluster.md
+      - docs/runbooks/add-a-host-to-a-cluster.md
+      - docs/runbooks/add-an-app.md
+      - docs/runbooks/add-an-observability-tenant.md
+      - docs/runbooks/connect-grafana-to-the-dashboards.md
+      - docs/runbooks/recreate-a-cluster.md
+      - docs/runbooks/recreate-a-host.md
+      - docs/runbooks/retire-a-host.md
+      - glob: docs/runbooks/*.md
+  - label: Procedures
+    route: procedures
+    index: docs/procedures/README.md
+    pages:
+      - docs/procedures/describe-a-host.md
+      - docs/procedures/add-an-admin.md
+      - docs/procedures/put-a-cluster-on-a-vswitch.md
+      - docs/procedures/install-a-host.md
+      - docs/procedures/upgrade-talos.md
+      - docs/procedures/update-a-host.md
+      - docs/procedures/replace-a-mirrored-drive.md
+      - docs/procedures/reach-the-api-through-another-host.md
+      - docs/procedures/change-statefulset-volume-claims.md
+      - glob: docs/procedures/*.md
+  - label: Troubleshooting
+    route: troubleshooting
+    index: docs/troubleshooting/README.md
+    pages:
+      - docs/troubleshooting/host-install.md
+      - docs/troubleshooting/host-boot-and-unlock.md
+      - docs/troubleshooting/host-storage.md
+      - docs/troubleshooting/host-network.md
+      - docs/troubleshooting/cross-vswitch-connectivity.md
+      - docs/troubleshooting/public-address-not-answering.md
+      - docs/troubleshooting/pod-cant-reach.md
+      - docs/troubleshooting/pods-short-of-resources.md
+      - docs/troubleshooting/ci-jobs-slow-or-queued.md
+      - docs/troubleshooting/image-automation.md
+      - glob: docs/troubleshooting/*.md
+  - label: Architecture
+    route: architecture
+    index: design/README.md
+    pages:
+      - design/layout.md
+      - design/bootstrap.md
+      - design/secrets.md
+      - design/ingress.md
+      - design/hosts.md
+      - design/control-plane.md
+      - design/ci.md
+      - design/testing.md
+      - design/opentofu.md
+      - design/mise.md
+      - design/sign-in-and-roles.md
+      - design/labelling-convention.md
+      - glob: design/*.md
+      - group: Networking
+        route: networking
+        pages:
+          - design/networking/cni.md
+          - design/networking/direct-server-return.md
+          - design/networking/firewalls.md
+          - design/networking/network-policies.md
+          - design/networking/clusters-and-locations.md
+          - glob: design/networking/*.md
+      - group: Storage
+        route: storage
+        pages:
+          - design/storage/topolvm.md
+          - design/storage/storage-classes.md
+          - design/storage/ceph.md
+          - glob: design/storage/*.md
+      - group: Observability
+        route: observability
+        pages:
+          - design/observability/observability.md
+          - design/observability/alerting.md
+          - design/observability/libvirt_exporter.md
+          - glob: design/observability/*.md
+      - group: Requirements
+        route: requirements
+        pages:
+          - design/requirements/requirements.md
+          - design/requirements/data.md
+          - glob: design/requirements/*.md
+exclude:
+  - docs/dashboard-writing-guide.md
+  - docs/hetzner-auction-watch.md
+  - docs/image-automation.md
+  - docs/runbook-writing-guide.md
+  - docs/test-writing-guide.md
+  - docs/releases/**
+  - design/assets/**
+  - design/research/**

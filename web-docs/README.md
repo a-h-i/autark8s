@@ -1,0 +1,87 @@
+# Web layout
+
+`nav.yaml` is the layout of the website's documentation. The site reads it at each release tag. It sets which pages the site shows, their order, their labels and their URLs.
+
+`nav.schema.json` in this folder is its JSON Schema. It rejects unknown keys, so a typo fails.
+
+The `web-docs` check keeps it true. It runs with `scripts/check`, and it fails when `nav.yaml` and the docs disagree.
+
+## Where pages come from
+
+- Pages are Markdown files under `docs/` and `design/`.
+- A page that exists only on the website goes under `web-docs/`. It follows the same rules as a page in `docs/`.
+- A page's default label is its first `#` heading.
+- Releases are not in `nav.yaml`. The site generates them from `docs/releases/` and puts them last.
+
+## `nav.yaml`
+
+```yaml
+index: docs/getting-started.md
+sections:
+  - label: Quickstart
+    pages:
+      - page: docs/getting-started.md
+        route: quickstart
+  - label: Runbooks
+    route: runbooks
+    index: docs/runbooks/README.md
+    pages:
+      - docs/runbooks/create-a-cluster.md
+      - page: docs/runbooks/add-an-app.md
+        label: Add an app
+        was: [runbooks/new-app]
+      - glob: docs/runbooks/*.md
+  - label: Architecture
+    route: architecture
+    pages:
+      - design/layout.md
+      - group: Networking
+        route: networking
+        pages:
+          - glob: design/networking/*.md
+exclude:
+  - docs/runbook-writing-guide.md
+  - design/assets/**
+```
+
+### Keys
+
+- `index`: the page the docs open on. It must be a page listed in the file, or a section's `index`.
+- `sections`: the sections of the sidebar, in order.
+  - `label`: the section's name in the sidebar.
+  - `route`: one lowercase segment, the section's URL folder. A section without one has no folder.
+  - `index`: a page shown at the section's own URL. Optional. A section with an `index` must have a `route`.
+  - `pages`: what the section holds, in order.
+- A page is a path, or a `page:` entry with these keys:
+  - `page`: the path of the Markdown file.
+  - `route`: the last part of its URL, one lowercase segment without `/`. The default is the file name without `.md`, in lower case.
+  - `label`: its name in the sidebar. The default is its first `#` heading.
+  - `was`: URLs it used to have, as full routes, with no `/` at either end. The site redirects them here.
+- `glob`: adds every file the pattern matches, ordered by file name, at its own place in the list. It skips files listed before it or matched by `exclude`. A page listed after a glob that took its file is listed twice, which fails. `*` stays inside a folder. `**` crosses folders.
+- `group`: a named set of pages in the sidebar.
+  - `route`: a URL folder inside its section. Optional.
+  - `index`: a page shown at the group's URL. Optional.
+  - `pages`: its pages, as in a section.
+- `exclude`: patterns for files that are deliberately not on the site. A `glob` never takes a file it matches. Same patterns as `glob`.
+
+### Routes
+
+- A page's route is its parent's route and its last part, joined with `/`. The parents are the section and the group.
+- A section's or group's `index` takes the route of its parent.
+- A file appears once. Two pages cannot share a route.
+- A `was:` cannot be the route of a live page, and cannot be on two pages.
+- `releases` and every route under it are reserved for the generated releases. No page route or `was:` may be one.
+
+## The check
+
+`scripts/check --only web-docs` fails, and prints each path, when:
+
+- `nav.yaml` is missing, does not parse, or does not match the schema;
+- a Markdown file under `docs/` or `design/` is neither listed, nor matched by a `glob`, nor matched by `exclude`;
+- a page or an index listed in `nav.yaml` does not exist;
+- a file is listed twice, or two pages have the same route;
+- a `was:` is the route of a live page or is on two pages;
+- a route or a `was:` is `releases` or under it;
+- the top-level `index` is not a listed page.
+
+When you add a doc, add it to `nav.yaml`, or add a pattern to `exclude`. A folder listed with a `glob` needs nothing.

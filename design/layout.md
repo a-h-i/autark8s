@@ -39,6 +39,7 @@ How this repo is organised so that it can run several clusters on several hosts.
 ├── docs/runbooks/                  one per goal: the path to it
 ├── docs/procedures/                steps that several runbooks share, each written once
 ├── docs/troubleshooting/           what healthy looks like, how to check it, and the causes seen
+├── web-docs/                       the website's layout, nav.yaml, and a README that describes it (the web-docs check)
 ├── scripts/                        doctor, check, credentials on tmpfs, the OpenTofu wrapper (tofu),
 │                                   cluster-bootstrap, the Hetzner auction watcher, robot,
 │                                   host-capacity, outdated, talosconfig, kubeconfig, example-keys, host-luks-init,
