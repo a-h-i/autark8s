@@ -1359,6 +1359,53 @@ YAML
   [ "$status" -eq 0 ]
 }
 
+# dns_fixture: a controllers and a configs layer of cluster a, each listing the DNS base and its
+# provider Component.
+dns_fixture() {
+  local k=$fx/kubernetes/infrastructure
+  mkdir -p "$k/controllers/a" "$k/configs/a"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - ../base/external-dns\ncomponents:\n  - ../base/external-dns/provider/route53\n' >"$k/controllers/a/kustomization.yaml"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - ../base/letsencrypt-dns01\ncomponents:\n  - ../base/letsencrypt-dns01/provider/route53\n' >"$k/configs/a/kustomization.yaml"
+}
+
+@test "dns-provider passes on the repo" {
+  run "$repo/scripts/check" --only dns-provider
+  [ "$status" -eq 0 ]
+}
+
+@test "dns-provider passes on a cluster with one provider in each layer" {
+  dns_fixture
+  run "$repo/scripts/check" --root "$fx" --only dns-provider
+  [ "$status" -eq 0 ]
+}
+
+@test "dns-provider fails on a cluster that lists the external-dns base and no provider, naming it" {
+  dns_fixture
+  yq -i 'del(.components)' "$fx/kubernetes/infrastructure/controllers/a/kustomization.yaml"
+  run "$repo/scripts/check" --root "$fx" --only dns-provider
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"a: the controllers layer lists the external-dns base and 0 of its provider Components"* ]]
+}
+
+@test "dns-provider fails on a cluster whose external-dns lists two providers" {
+  dns_fixture
+  yq -i '.components += ["../base/external-dns/provider/azure-dns"]' "$fx/kubernetes/infrastructure/controllers/a/kustomization.yaml"
+  run "$repo/scripts/check" --root "$fx" --only dns-provider
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"a: the controllers layer lists the external-dns base and 2 of its provider Components"* ]]
+}
+
+@test "dns-provider fails on a cluster that lists the issuer base and no provider, and accepts two" {
+  dns_fixture
+  yq -i 'del(.components)' "$fx/kubernetes/infrastructure/configs/a/kustomization.yaml"
+  run "$repo/scripts/check" --root "$fx" --only dns-provider
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"a: the configs layer lists the letsencrypt-dns01 base and none of its provider Components"* ]]
+  yq -i '.components = ["../base/letsencrypt-dns01/provider/route53", "../base/letsencrypt-dns01/provider/azure-dns"]' "$fx/kubernetes/infrastructure/configs/a/kustomization.yaml"
+  run "$repo/scripts/check" --root "$fx" --only dns-provider
+  [ "$status" -eq 0 ]
+}
+
 # alloy_overlay <file content>: an overlay kubernetes/infrastructure/controllers/ci
 # with an Alloy config ConfigMap holding one file, a.alloy.
 alloy_overlay() {

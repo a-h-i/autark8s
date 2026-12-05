@@ -1,0 +1,19 @@
+# The DNS-01 solver for Azure DNS, which finds the zone by name in the resource group. The Secret
+# cert-manager-azure-dns (key client_secret) is in the cert-manager namespace.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  - target: { kind: ClusterIssuer, name: letsencrypt-dns01 }
+    patch: |
+      - op: add
+        path: /spec/acme/solvers/-
+        value:
+          dns01:
+            azureDNS:
+              subscriptionID: ${AZURE_SUBSCRIPTION_ID}
+              tenantID: ${AZURE_TENANT_ID}
+              resourceGroupName: ${AZURE_DNS_RESOURCE_GROUP}
+              clientID: ${AZURE_DNS_CLIENT_ID}
+              clientSecretSecretRef:
+                name: cert-manager-azure-dns
+                key: client_secret

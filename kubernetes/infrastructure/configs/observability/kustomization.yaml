@@ -10,3 +10,5 @@ resources:
   - ../base/security
   # The IAM user's keys for the DNS-01 solver (access_key_id, secret_access_key); getting-started.md.
   - cert-manager-route53.sops.yaml
+components:
+  - ../base/letsencrypt-dns01/provider/route53

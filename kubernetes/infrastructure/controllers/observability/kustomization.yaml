@@ -17,6 +17,7 @@ resources:
   # The IAM user's keys (access_key_id, secret_access_key); getting-started.md.
   - external-dns-aws.sops.yaml
 components:
+  - ../base/external-dns/provider/route53
   - ../base/alloy/signals/metrics
   - ../base/alloy/signals/logs
   - ../base/alloy/signals/audit

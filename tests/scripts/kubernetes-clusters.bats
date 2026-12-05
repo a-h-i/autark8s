@@ -85,7 +85,7 @@ components() {
 @test "a cluster folder builds its variables, the settings and the Kustomization autark8s" {
   run bash -c 'kustomize build "$1" | yq -N "select(.kind != \"ResourceSetInputProvider\") | .kind + \" \" + .metadata.name" | sort' _ "$clusters/ci"
   [ "$status" -eq 0 ]
-  [ "$output" = "$(printf '%s\n' 'ConfigMap cluster-vars' 'ConfigMap dns-vars' 'ConfigMap operator-oidc-vars' 'ConfigMap repo-vars' 'Kustomization autark8s')" ]
+  [ "$output" = "$(printf '%s\n' 'ConfigMap azure-dns-vars' 'ConfigMap cluster-vars' 'ConfigMap dns-vars' 'ConfigMap operator-oidc-vars' 'ConfigMap repo-vars' 'Kustomization autark8s')" ]
 }
 
 @test "a cluster's base build holds the Flux Operator, the FluxInstance and the three layers" {

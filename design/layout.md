@@ -112,7 +112,8 @@ kubernetes/
 │   │   │   └── image-automation/       a component: the two controllers of image automation
 │   │   └── helm-defaults/              the HelmReleases' defaults, as patches on the layers
 │   ├── settings/                       the adopter's settings, which Flux substitutes (§3.4)
-│   │   ├── kustomization.yaml          lists the three files below
+│   │   ├── kustomization.yaml          lists the four files below
+│   │   ├── azure-dns-vars.yaml         ConfigMap: the settings of the Azure DNS provider Components
 │   │   ├── dns-vars.yaml               ConfigMap of the DNS settings every cluster shares
 │   │   ├── operator-oidc-vars.yaml     ConfigMap: the provider operators sign in with, for Grafana and Radar
 │   │   └── repo-vars.yaml              ConfigMap: this repo's HTTPS URL and the URL Flux syncs from
@@ -128,7 +129,7 @@ kubernetes/
 │   │   │   ├── cilium/
 │   │   │   ├── cert-manager/
 │   │   │   ├── envoy-gateway/          Envoy Gateway, with its own CRDs vendored
-│   │   │   ├── external-dns/           records for the Gateway's routes in Route 53
+│   │   │   ├── external-dns/           records for the Gateway's routes; provider/route53 and provider/azure-dns are Components
 │   │   │   ├── prometheus-operator-crds/
 │   │   │   ├── kubelet-csr-approver/
 │   │   │   ├── kube-state-metrics/
@@ -147,7 +148,7 @@ kubernetes/
 │       ├── base/                       one folder per config, such as issuers, the Gateway, IP pools
 │       │   ├── security/               cluster-wide Cilium policies, applied by the bootstrap before Flux
 │       │   ├── selfsigned-issuer/      the cert-manager ClusterIssuer `selfsigned`
-│       │   ├── letsencrypt-dns01/      the ClusterIssuer `letsencrypt-dns01`: Let's Encrypt through DNS-01 in Route 53
+│       │   ├── letsencrypt-dns01/      the ClusterIssuer `letsencrypt-dns01`: Let's Encrypt through DNS-01; provider/route53 and provider/azure-dns add the solver
 │       │   ├── lb-ipam/                the load-balancer address pools and the policy that announces them
 │       │   ├── gateway/                the GatewayClass, the Gateway `public`, and its policies
 │       │   ├── platform-monitoring/    the alerts every cluster gets: Alloy, the cluster, Flux, pods, volumes
@@ -209,11 +210,11 @@ Pods get disks from TopoLVM: one logical volume per claim, in the LVM volume gro
 A cluster that serves HTTPS runs Envoy Gateway, external-dns and cert-manager's Let's Encrypt issuer. Only `observability` has them. [ingress.md](ingress.md) says how they work together; this is where each part lives:
 
 - **`controllers/base/envoy-gateway`:** Envoy Gateway, with its own CRDs vendored in `crds.yaml`, and the Gateway API's standard ones in `gateway-api-crds`.
-- **`controllers/base/external-dns`:** writes the records of the Gateway's routes.
+- **`controllers/base/external-dns`:** writes the records of the Gateway's routes. A cluster lists one `provider/<name>` Component.
 - **`configs/base/lb-ipam`:** the address pools and who announces them, rendered from `kubernetes/clusters/<cluster>/lb-pools.yaml`.
 - **`configs/base/gateway`:** the GatewayClass, the `EnvoyProxy`, the Gateway `public` and the proxies' policies.
-- **`configs/base/letsencrypt-dns01`:** the ClusterIssuer.
-- **One place for the settings:** the domain, the zone's ID, the region and the ACME email are in `kubernetes/clusters/settings/dns-vars.yaml`, which Flux substitutes into the two infrastructure layers as it does `cluster-vars`. The sign-in of Grafana and Radar (`operator-oidc-vars.yaml`) and the repo's two URLs (`repo-vars.yaml`) are settings the same way: `scripts/cluster-bootstrap`, the `kustomize` check and the `substitution` check read every `kubernetes/clusters/settings/*-vars.yaml`. Kustomize `replacements` could not do it here: the issuer is in `infra-configs` and external-dns and Alloy are in `infra-controllers`, two builds that cannot see each other's files. `cluster-vars` is generated from the topology, which holds no DNS domain. The `kustomize` check substitutes the ConfigMaps before it validates, because a field such as a FQDN rule's `matchName` has a pattern a `${...}` does not match.
+- **`configs/base/letsencrypt-dns01`:** the ClusterIssuer. A cluster lists a `provider/<name>` Component, which adds the solver.
+- **One place for the settings:** the domain, the region and the ACME email are in `kubernetes/clusters/settings/dns-vars.yaml`, which Flux substitutes into the two infrastructure layers as it does `cluster-vars`. The sign-in of Grafana and Radar (`operator-oidc-vars.yaml`) and the repo's two URLs (`repo-vars.yaml`) are settings the same way: `scripts/cluster-bootstrap`, the `kustomize` check and the `substitution` check read every `kubernetes/clusters/settings/*-vars.yaml`. Kustomize `replacements` could not do it here: the issuer is in `infra-configs` and external-dns and Alloy are in `infra-controllers`, two builds that cannot see each other's files. `cluster-vars` is generated from the topology, which holds no DNS domain. The `kustomize` check substitutes the ConfigMaps before it validates, because a field such as a FQDN rule's `matchName` has a pattern a `${...}` does not match.
 
 ## 4. Base and cluster overlays
 

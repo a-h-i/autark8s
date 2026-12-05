@@ -1,9 +1,7 @@
-# external-dns: the Gateway's HTTPRoutes' records, in the Route 53 hosted zone
-# (the settings in kubernetes/clusters/settings/dns-vars.yaml). The Secret
-# external-dns-aws (keys access_key_id, secret_access_key) holds the IAM user's
-# keys: bare metal has no IAM role to assume.
-# It writes only in that zone, below the cluster's own name: an app's name in another zone needs
-# that zone added in the cluster's folder (design/ingress.md, Names).
+# external-dns: the Gateway's HTTPRoutes' records, in the DNS provider's zone. The provider
+# Component a cluster lists (provider/) sets the provider and its credentials.
+# It writes only below the cluster's own name: an app's name in another zone needs that zone
+# added in the cluster's folder (design/ingress.md, Names).
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
@@ -24,23 +22,6 @@ spec:
       requests:
         cpu: 5m
         memory: 256Mi
-    provider:
-      name: aws
-    env:
-      - name: AWS_REGION
-        value: ${AWS_REGION}
-      - name: AWS_ACCESS_KEY_ID
-        valueFrom:
-          secretKeyRef:
-            name: external-dns-aws
-            key: access_key_id
-      - name: AWS_SECRET_ACCESS_KEY
-        valueFrom:
-          secretKeyRef:
-            name: external-dns-aws
-            key: secret_access_key
-    extraArgs:
-      - --aws-zone-type=public
     sources:
       - gateway-httproute
     # Apps bring their listeners as ListenerSets; this also grants reading them.

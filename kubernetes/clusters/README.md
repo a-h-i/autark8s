@@ -12,7 +12,8 @@ base/                  what every cluster shares, applied by each cluster's Kust
   helm-defaults/       a component: the HelmReleases' defaults, patched into the three layers
 settings/              the adopter's settings, which Flux substitutes
   kustomization.yaml   the files below
-  dns-vars.yaml        domain, zone, region, ACME email
+  dns-vars.yaml        domain, region, ACME email
+  azure-dns-vars.yaml  the Azure DNS provider's tenant, subscription, resource group and client
   operator-oidc-vars.yaml  the sign-in of Grafana and Radar
   repo-vars.yaml       this repo's two URLs: REPO_URL (HTTPS) and REPO_SYNC_URL (what Flux syncs from)
 <cluster>/

@@ -1,0 +1,6 @@
+# external-dns on Route 53. The Secret external-dns-aws (keys access_key_id, secret_access_key)
+# holds the IAM user's keys: bare metal has no IAM role to assume.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  - path: helmrelease-patch.yaml

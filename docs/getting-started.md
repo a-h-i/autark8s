@@ -169,7 +169,7 @@ inwx = {
 }
 ```
 
-**Azure DNS**, with the record in an existing zone and resource group. The module's only record is an `A` record, which is what `azurerm_dns_a_record` creates. Credentials are not in the repo: sign in with `az login`, or export the `ARM_*` variables the provider reads, and set `ARM_SUBSCRIPTION_ID`.
+**Azure DNS**, with the record in an existing zone and resource group. The `example-forgejo` root is this form, with a service principal's credentials in its `dns.sops.yaml` in place of `az login`. The module's only record is an `A` record, which is what `azurerm_dns_a_record` creates. Credentials are not in the repo: sign in with `az login`, or export the `ARM_*` variables the provider reads, and set `ARM_SUBSCRIPTION_ID`.
 
 ```hcl
 # This file is the root's DNS: replace it to use another DNS provider.
@@ -297,7 +297,7 @@ sops encrypt --in-place ansible/inventory/group_vars/hosts.sops.yaml
 
 ## 8. Set up the cluster's DNS and certificates
 
-The cluster that runs the Gateway (`observability` here) serves HTTPS through one Gateway. external-dns writes the records of its HTTPRoutes into a Route 53 hosted zone, and cert-manager's ClusterIssuer `letsencrypt-dns01` gets Let's Encrypt certificates for the apps' listeners through DNS-01, which writes a TXT record in the same zone. An app brings its own `ListenerSet` and certificate in its namespace, which carries the label `autark8s.org/gateway-attach: "true"`.
+The cluster that runs the Gateway (`observability` here) serves HTTPS through one Gateway. external-dns writes the records of its HTTPRoutes into a DNS zone, and cert-manager's ClusterIssuer `letsencrypt-dns01` gets Let's Encrypt certificates for the apps' listeners through DNS-01, which writes a TXT record in the same zone. A cluster picks its DNS provider by listing that provider's Component: `../base/external-dns/provider/<provider>` in its controllers layer, exactly one, and `../base/letsencrypt-dns01/provider/<provider>` in its configs layer. The two providers shipped are `route53` and `azure-dns`; the example clusters list `route53`, and the `dns-provider` check fails a cluster that lists a base with no provider. The rest of this section is the Route 53 walk-through; the Azure DNS part is at its end. An app brings its own `ListenerSet` and certificate in its namespace, which carries the label `autark8s.org/gateway-attach: "true"`.
 
 **The settings** are in one file, `kubernetes/clusters/settings/dns-vars.yaml`, and Flux substitutes them wherever a manifest of the infrastructure layers says `${NAME}`:
 
@@ -362,7 +362,15 @@ printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: external-dns-aws\n  nam
 
 For cert-manager, the same with `name: cert-manager-route53`, `namespace: cert-manager` and the path `kubernetes/infrastructure/configs/observability/cert-manager-route53.sops.yaml`.
 
-**Another DNS provider.** Replace two files: the HelmRelease of external-dns (`kubernetes/infrastructure/controllers/base/external-dns/helmrelease.yaml`: its `provider`, credentials and filters, and the egress policy next to it) and the ClusterIssuer (`kubernetes/infrastructure/configs/base/letsencrypt-dns01/clusterissuer.yaml`: the `dns01` solver of your provider, with its credentials Secret), and the two secrets with them. external-dns supports many providers and cert-manager has solvers for several; each project's documentation has the settings. The cert-manager controller's egress policy (`controllers/base/cert-manager/policies/controller.yaml`) names the Route 53 API, so name your provider's API there.
+**Azure DNS,** as the `example-forgejo` cluster uses it. In the cluster's two layers, list `../base/external-dns/provider/azure-dns` and `../base/letsencrypt-dns01/provider/azure-dns` in place of the `route53` Components, and use the Secrets below in place of the two AWS ones. `AWS_REGION` is then unused.
+
+- **Settings:** `kubernetes/clusters/settings/azure-dns-vars.yaml` holds `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_DNS_RESOURCE_GROUP` (the resource group that holds the zones) and `AZURE_DNS_CLIENT_ID` (the service principal's application ID). They read only the issuer's solver. A project on Route 53 only may delete the file and its line in `settings/kustomization.yaml`.
+- **external-dns:** the Secret `external-dns-azure` in the namespace `external-dns`, with one key, `azure.json`. Its content is the JSON that external-dns documents for the Azure provider: `tenantId`, `subscriptionId`, `resourceGroup`, `aadClientId` and `aadClientSecret`. The Component mounts it at `/etc/kubernetes`.
+- **cert-manager:** the Secret `cert-manager-azure-dns` in the namespace `cert-manager`, with one key, `client_secret`: the service principal's secret.
+- **The zone:** neither tool is given a zone name. external-dns lists the zones of the resource group and filters them by the domain filter. The issuer's solver omits `hostedZoneName`, so cert-manager looks up the zone of each name and checks that it is in the resource group. One shared zone and a zone per cluster both work, as long as the zones are in that resource group.
+- **Not checked against Azure:** the Components build and render, and the chart accepts their values, but nothing here ran against Azure DNS. The roles the service principals need are not stated here: read the permissions in the [external-dns Azure tutorial](https://github.com/kubernetes-sigs/external-dns/blob/v0.24.0/docs/tutorials/azure.md) and [cert-manager's Azure DNS page](https://cert-manager.io/docs/configuration/acme/dns01/azuredns/).
+
+**Another DNS provider.** Add a Component beside the two shipped ones in each base (`provider/<name>`): in external-dns's, a patch of the HelmRelease with its `provider` and credentials; in the issuer's, a JSON patch that adds the `dns01` solver of your provider to `/spec/acme/solvers`. Then list them in the cluster and write the Secrets they read. external-dns supports many providers and cert-manager has solvers for several; each project's documentation has the settings.
 
 ## 9. Set up the observability stack
 

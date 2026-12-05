@@ -4,35 +4,47 @@
 
 # This file is the root's DNS: replace it to use another DNS provider.
 
-variable "dns_zone_id" {
-  description = "The ID of the Route 53 hosted zone that holds the cluster's API name; it must exist."
+variable "dns_zone_name" {
+  description = "The Azure DNS zone that holds the cluster's API name; it must exist."
   type        = string
-  default     = "Z0123456789EXAMPLE"
-
-  validation {
-    condition     = can(regex("^Z[A-Z0-9]+$", var.dns_zone_id))
-    error_message = "dns_zone_id is the hosted zone's ID (it starts with Z), not its name."
-  }
+  default     = "infra.example.com"
 }
 
-# The Route 53 credentials, in this root's dns.sops.yaml.
+variable "dns_resource_group" {
+  description = "The resource group of that zone."
+  type        = string
+  default     = "example-dns"
+}
+
+# The service principal that may change the zone, in this root's dns.sops.yaml.
 data "sops_file" "dns" {
   source_file = "${path.module}/dns.sops.yaml"
 }
 
-# Route 53 is global; us-east-1 is the region its API is served from.
-provider "aws" {
-  region     = "us-east-1"
-  access_key = data.sops_file.dns.data["access_key_id"]
-  secret_key = data.sops_file.dns.data["secret_access_key"]
+# It registers no resource providers: the service principal only changes DNS records.
+provider "azurerm" {
+  features {}
+  resource_provider_registrations = "none"
+  tenant_id                       = data.sops_file.dns.data["tenant_id"]
+  subscription_id                 = data.sops_file.dns.data["subscription_id"]
+  client_id                       = data.sops_file.dns.data["client_id"]
+  client_secret                   = data.sops_file.dns.data["client_secret"]
 }
 
-resource "aws_route53_record" "cluster" {
+resource "azurerm_dns_a_record" "cluster" {
   for_each = { for r in module.cluster.dns_records : "${r.name} ${r.type}" => r }
 
-  zone_id = var.dns_zone_id
-  name    = each.value.name
-  type    = each.value.type
-  ttl     = each.value.ttl
-  records = [each.value.value]
+  # Azure names a record relative to its zone.
+  name                = trimsuffix(each.value.name, ".${var.dns_zone_name}")
+  zone_name           = var.dns_zone_name
+  resource_group_name = var.dns_resource_group
+  ttl                 = each.value.ttl
+  records             = [each.value.value]
+
+  lifecycle {
+    precondition {
+      condition     = each.value.type == "A" && endswith(each.value.name, ".${var.dns_zone_name}")
+      error_message = "${each.value.name} (${each.value.type}) must be an A record under ${var.dns_zone_name}."
+    }
+  }
 }

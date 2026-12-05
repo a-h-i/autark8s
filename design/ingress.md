@@ -89,6 +89,6 @@ Nothing enforces a name. This is the convention the platform's own services foll
 
 ## 6. Samples
 
-- **The DNS provider is AWS Route 53,** for external-dns and for cert-manager's issuer `letsencrypt-dns01`. Each signs in with an IAM user's keys, in a Secret in the cluster's folder.
-- **The domain, the region and the ACME email** are in `kubernetes/clusters/settings/dns-vars.yaml`.
+- **The DNS provider is a Component a cluster lists,** for external-dns (`controllers/base/external-dns/provider/<name>`) and for cert-manager's issuer `letsencrypt-dns01` (`configs/base/letsencrypt-dns01/provider/<name>`). `route53` and `azure-dns` ship. Each signs in with keys in a Secret in the cluster's folder, and the `dns-provider` check holds a cluster to one provider for external-dns and at least one for the issuer.
+- **The domain, the region and the ACME email** are in `kubernetes/clusters/settings/dns-vars.yaml`; the Azure DNS provider's settings are in `azure-dns-vars.yaml` beside it.
 - [Getting started](../docs/getting-started.md) walks through each, and shows other providers.

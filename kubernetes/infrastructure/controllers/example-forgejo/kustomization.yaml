@@ -17,9 +17,10 @@ resources:
   - cilium
   - topolvm
   - alloy
-  # The IAM user's keys (access_key_id, secret_access_key); getting-started.md.
-  - external-dns-aws.sops.yaml
+  # Azure's config file for external-dns (azure.json); getting-started.md.
+  - external-dns-azure.sops.yaml
 components:
+  - ../base/external-dns/provider/azure-dns
   - ../base/alloy/signals/metrics
   - ../base/alloy/signals/logs
   - ../base/alloy/signals/audit
@@ -28,7 +29,7 @@ components:
   - ../base/alloy/write/remote
 patches:
   # Forgejo's name, git.example.com, is outside the cluster's own domain, so external-dns may write it too.
-  # Its IAM user, and cert-manager's, must be allowed to change that name's zone.
+  # Its service principal, and cert-manager's, must be allowed to change that name's zone.
   - target: { kind: HelmRelease, name: external-dns }
     patch: |
       - { op: add, path: /spec/values/domainFilters/-, value: git.example.com }

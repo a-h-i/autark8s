@@ -62,3 +62,55 @@ names() {
   run yq -N '.spec.postBuild.substituteFrom[].name' "$fx/kubernetes/clusters/base/infrastructure.yaml"
   [ "$(grep -c '^dns-vars$' <<<"$output")" -eq 2 ]
 }
+
+# use_provider <name>: the observability cluster's two layers list the provider Component <name>.
+use_provider() {
+  local layer
+  for layer in controllers configs; do
+    yq -i '.components |= map(sub("provider/[^/]+$", "provider/'"$1"'"))' "$fx/kubernetes/infrastructure/$layer/observability/kustomization.yaml"
+  done
+}
+
+# external_dns <values path>: a path in the external-dns HelmRelease of the observability cluster, as JSON.
+external_dns() {
+  built controllers observability | yq -N -o=json -I=0 "select(.kind == \"HelmRelease\" and .metadata.name == \"external-dns\") | .spec.values | $1"
+}
+
+# solvers: the observability issuer's solvers, as JSON.
+solvers() {
+  built configs observability | yq -N -o=json -I=0 'select(.kind == "ClusterIssuer") | .spec.acme.solvers | sort_keys(..)'
+}
+
+@test "the Route 53 Components give external-dns the aws provider with its keys, and the issuer one route53 solver" {
+  run external_dns '.provider.name'
+  [ "$output" = '"aws"' ]
+  run external_dns '.env[].valueFrom.secretKeyRef.name // ""'
+  [[ "$output" == *external-dns-aws* ]]
+  run solvers
+  [ "$output" = '[{"dns01":{"route53":{"accessKeyIDSecretRef":{"key":"access_key_id","name":"cert-manager-route53"},"region":"us-east-1","secretAccessKeySecretRef":{"key":"secret_access_key","name":"cert-manager-route53"}}}}]' ]
+}
+
+@test "the Azure DNS Components give external-dns the azure provider with azure.json mounted, and the issuer one azureDNS solver with the settings, and no zone" {
+  use_provider azure-dns
+  run external_dns '.provider.name'
+  [ "$output" = '"azure"' ]
+  run external_dns '.extraVolumes[0].secret.secretName + " " + .extraVolumeMounts[0].mountPath + " " + (has("env") | tostring) + " " + (has("extraArgs") | tostring)'
+  [ "$output" = '"external-dns-azure /etc/kubernetes false false"' ]
+  run solvers
+  [ "$output" = '[{"dns01":{"azureDNS":{"clientID":"00000000-0000-0000-0000-000000000003","clientSecretSecretRef":{"key":"client_secret","name":"cert-manager-azure-dns"},"resourceGroupName":"example-dns","subscriptionID":"00000000-0000-0000-0000-000000000002","tenantID":"00000000-0000-0000-0000-000000000001"}}}]' ]
+}
+
+@test "the Azure settings reach the solver, and the issuer lists both solvers when a cluster lists both Components" {
+  use_provider azure-dns
+  yq -i '.data.AZURE_DNS_RESOURCE_GROUP = "dns-rg"' "$fx/kubernetes/clusters/settings/azure-dns-vars.yaml"
+  yq -i '.components += ["../base/letsencrypt-dns01/provider/route53"]' "$fx/kubernetes/infrastructure/configs/observability/kustomization.yaml"
+  run built configs observability
+  [ "$status" -eq 0 ]
+  [ "$(yq -N 'select(.kind == "ClusterIssuer") | .spec.acme.solvers[0].dns01.azureDNS.resourceGroupName' <<<"$output")" = dns-rg ]
+  [ "$(yq -N 'select(.kind == "ClusterIssuer") | .spec.acme.solvers | length' <<<"$output")" = 2 ]
+}
+
+@test "the infrastructure layers read the Azure settings only when they exist" {
+  run yq -N '.spec.postBuild.substituteFrom[] | select(.name == "azure-dns-vars") | .optional' "$fx/kubernetes/clusters/base/infrastructure.yaml"
+  [ "$(grep -c '^true$' <<<"$output")" -eq 2 ]
+}

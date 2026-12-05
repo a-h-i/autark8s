@@ -134,7 +134,7 @@ Rules the cluster enforces:
 **A hostname outside the cluster's own domain:** as shipped, external-dns writes only names under `<cluster>.<DNS_DOMAIN>`. For another name, add it in the cluster's own folder. The `example-forgejo` cluster does, for `git.example.com`:
 
 - **external-dns:** the name as one more domain filter, as a patch in `kubernetes/infrastructure/controllers/<cluster>/kustomization.yaml`. external-dns and the issuer find the name's zone themselves, so no zone is named.
-- **The credentials:** the IAM users of external-dns and cert-manager must be allowed to change that zone too.
+- **The credentials:** the credentials of external-dns and cert-manager (the IAM users, on Route 53) must be allowed to change that zone too.
 - **When that zone needs a credential of its own, or sits at another DNS provider:**
   - **A second external-dns** for it: its own `HelmRelease` and Secret in the cluster's controllers folder, a domain filter for that name only, and its own owner ID, so the two don't claim each other's records.
   - **A second `ClusterIssuer`** in the cluster's configs folder, or an `Issuer` in the app's own namespace reading its credential from a Secret there. The app's `Certificate` names it.

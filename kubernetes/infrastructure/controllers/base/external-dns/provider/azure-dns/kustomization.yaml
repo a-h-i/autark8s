@@ -1,0 +1,6 @@
+# external-dns on Azure DNS. The Secret external-dns-azure holds the key azure.json: the tenant,
+# subscription, resource group and service principal that external-dns reads from /etc/kubernetes.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  - path: helmrelease-patch.yaml

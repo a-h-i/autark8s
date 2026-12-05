@@ -1,0 +1,19 @@
+# The DNS-01 solver for Route 53. The Secret cert-manager-route53 (keys access_key_id,
+# secret_access_key) is in the cert-manager namespace.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  - target: { kind: ClusterIssuer, name: letsencrypt-dns01 }
+    patch: |
+      - op: add
+        path: /spec/acme/solvers/-
+        value:
+          dns01:
+            route53:
+              region: ${AWS_REGION}
+              accessKeyIDSecretRef:
+                name: cert-manager-route53
+                key: access_key_id
+              secretAccessKeySecretRef:
+                name: cert-manager-route53
+                key: secret_access_key
