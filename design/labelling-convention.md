@@ -79,3 +79,18 @@ The three storage keys are an exception to "only when something selects on them"
 - **A policy sees labels, never annotations:** a pod's own, and its namespace's. A Cilium policy reads a namespace's label as `k8s:io.cilium.k8s.namespace.labels.<key>`.
 - **A label a policy selects on grants access.** Of our keys: `api-server-access`, `world-ingress`, `gateway-attach`, `gateway-backend` and `public-address`. Adding one to a pod or a namespace is a security change: check what receives it, and that the repo's files set it, not a chart's default.
 - **Before renaming or removing a key,** search `kubernetes/` for what selects on it. A policy that stops matching either cuts traffic or stops guarding it.
+- **Moving a selected object onto a new key takes three pushes,** because the selector and what it selects are applied by different layers, minutes apart: the selectors sit in `configs`, most of what they select in `apps`.
+  1. Add the new key beside the old one on everything selected, and let it apply.
+  2. Change the selector.
+  3. Remove the old key.
+
+  This is the order for a cluster that used other keys and is moving onto the platform's. What each selector waits on:
+
+  | Key                 | Add it first to                                                         | Or else                                          |
+  | ------------------- | ----------------------------------------------------------------------- | ------------------------------------------------ |
+  | `gateway-attach`    | The namespaces with a `ListenerSet`                                     | Their routes detach from the Gateway             |
+  | `gateway-backend`   | The pods behind a route                                                 | Envoy's proxies can't reach them                 |
+  | `world-ingress`     | The pods that take traffic from outside, Envoy's proxies among them     | That traffic is dropped                          |
+  | `public-address`    | The Service of the Envoy proxies                                        | It loses its public address                      |
+  | `api-server-access` | The namespaces whose pods call the API server, `flux-system` among them | Those pods can't reach the API server            |
+  | `resourceset`       | The `ResourceSetInputProvider`s in `kubernetes/<cluster>/lb-pools.yaml` | The load-balancer pools are built from no inputs |
