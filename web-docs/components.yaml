@@ -28,7 +28,7 @@ components:
   actions-runner-controller: { label: CI runners, layer: apps }
   zot: { label: Zot registry, layer: apps }
   buildkit: { label: BuildKit, layer: apps }
-  radar: { label: Flux Radar, layer: apps, logo: flux/icon-color.svg }
+  radar: { label: Flux Radar, layer: apps, logo: radar/icon.svg }
   # Cluster services
   cilium: { label: Cilium, layer: services, logo: cilium/icon-color.svg }
   envoy-gateway: { label: Envoy Gateway, layer: services, logo: envoy/icon-color.svg }
