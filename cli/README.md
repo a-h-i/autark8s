@@ -54,6 +54,6 @@ The help is the command's reference: `--help` prints it, and `mise run cli-docs`
 
 ## What every command holds to
 
-- **It never overwrites a file.** A command that would write a file that exists stops and says so.
+- **It never replaces a file that exists.** A command that would write a new file where one exists stops and says so. The project's shared files it edits in place: `autark8s.yaml` gains or loses the entries the command is about, a cluster's `kustomization.yaml` files gain a component's entries and keep the rest, and `.sops.yaml` is rewritten from `autark8s.yaml`.
 - **What it writes is valid.** A starter file passes its schema as written, and names only hosts, volume groups and IDs the project has. A command asks for the facts it cannot write a valid file without.
 - **It finds the project by itself:** the nearest folder, from the working folder upwards, that holds `autark8s.yaml`. `--project <folder>` starts the search elsewhere.
