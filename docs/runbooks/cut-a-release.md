@@ -22,7 +22,7 @@ Read `vX.Y.Z.md` and edit it if a line is unclear. Then run the commands it prin
 ```
 git add docs/releases/next.md docs/releases/vX.Y.Z.md
 git commit -m "Prepare vX.Y.Z"
-git tag vX.Y.Z-rc.1
+git tag -s vX.Y.Z-rc.1 -m vX.Y.Z-rc.1
 ```
 
 When it changed nothing (a later candidate with an empty `next.md`), there is nothing to commit: tag the current head of `main`.
@@ -48,7 +48,7 @@ To tag another candidate, run `scripts/prepare-release vX.Y.Z` again, commit its
 Run `scripts/prepare-release vX.Y.Z` once more, commit its output (or, when it changed nothing, use the current head of `main`), and tag that commit. Push `main`, wait until its CI is green, then push the tag.
 
 ```
-git tag vX.Y.Z
+git tag -s vX.Y.Z -m vX.Y.Z
 git push origin main
 gh run watch    # or: gh run list --commit "$(git rev-parse HEAD)"
 git push origin vX.Y.Z

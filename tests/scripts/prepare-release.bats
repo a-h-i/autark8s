@@ -99,7 +99,7 @@ MD
   run prepare v0.2.0
   [[ $output == *"git add docs/releases/next.md docs/releases/v0.2.0.md"* ]]
   [[ $output == *'git commit -m "Prepare v0.2.0"'* ]]
-  [[ $output == *"git tag v0.2.0-rc.1"* ]]
+  [[ $output == *"git tag -s v0.2.0-rc.1 -m v0.2.0-rc.1"* ]]
 }
 
 @test "says so when no pin changed" {
@@ -262,7 +262,7 @@ MD
 @test "prints the next candidate tag after the highest existing one" {
   git -C "$co" tag v0.2.0-rc.1
   run prepare v0.2.0
-  [[ $output == *"git tag v0.2.0-rc.2"* ]]
+  [[ $output == *"git tag -s v0.2.0-rc.2 -m v0.2.0-rc.2"* ]]
 }
 
 @test "refuses uncommitted changes" {

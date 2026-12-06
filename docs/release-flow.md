@@ -27,7 +27,7 @@ scripts/prepare-release vX.Y.Z
 - **What it writes:** `docs/releases/vX.Y.Z.md`, from the sections of `next.md` as written, plus a Dependencies section: the pins added, removed or changed since the last published full release, or `First release.` when there is none. It then empties `next.md`.
 - **Run again for the same version,** it appends the new lines of `next.md` to the file's sections and rebuilds Dependencies. That is how notes written between two candidates reach the version's file.
 - **What it refuses:** a version that is already tagged, uncommitted changes, and a `next.md` with a heading other than the four, or with none of them on the first run.
-- **What it leaves to you:** it commits and tags nothing. It prints the `git add`, `git commit` and `git tag` commands, with the next candidate's number.
+- **What it leaves to you:** it commits and tags nothing. It prints the `git add`, `git commit` and `git tag -s` commands, the tag signed, with the next candidate's number.
 
 The commit goes to `main` like any other, and its CI runs. The tag goes on that commit or a later one of `main`, whose CI is green: the workflow reads the notes from the tag's commit.
 
@@ -81,6 +81,6 @@ Started by hand with `publish` off, the workflow runs the gate, builds, runs the
 
 1. `scripts/prepare-release vX.Y.Z`, review the file it wrote, commit and push.
 2. Wait for that commit's CI. If the newest `host-vm` or `install-vm` run is not green, start one by hand, as in section 3.
-3. Tag the commit and push the tag: `git tag vX.Y.Z-rc.1 && git push origin vX.Y.Z-rc.1`.
+3. Tag the commit and push the tag: `git tag -s vX.Y.Z-rc.1 -m vX.Y.Z-rc.1 && git push origin vX.Y.Z-rc.1`.
 4. Watch the `release` workflow. If it fails, after a fix make a new tag.
 5. After a release, update the example projects in `examples/` to depend on the latest released version
