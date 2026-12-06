@@ -67,7 +67,7 @@ The release workflow first checks that the tag's commit was tested. It refuses t
 | `website`   | Tells the website's repository that a release was published.                                                                                                                                                                    |
 
 - **The order of the last step is deliberate.** The OCI artifacts get their version only after they are signed, and the GitHub release is published last. A failure before that is fixed by running the workflow again.
-- **After a release is published it is not withdrawn.** A broken release is followed by a patch release.
+- **A published release is never withdrawn.** A broken release is followed by a patch release.
 
 ### A dry run
 
