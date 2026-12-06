@@ -1,11 +1,9 @@
 #!/bin/sh
-# Prints the flag that loads initialize.hcl: on openbao-0 only, when each other replica is absent or uninitialised.
-# A peer it can't settle within 60 seconds counts as initialised, so a doubt never starts a second Raft cluster.
+# Prints the flag that loads initialize.hcl, on openbao-0 when no other replica is initialised (design/openbao.md §3).
 
 log() { echo "flags.sh: $*" >&2; }
 
-# Prints absent, uninitialised or initialised; returns 1 while it can't tell. The headless Service lists pods that
-# aren't ready, so a name with no record is a pod that doesn't exist.
+# Prints absent (no pod, or a Pending one with no address), uninitialised or initialised; returns 1 while it can't tell.
 peer_state() {
   name=$1.openbao-internal.openbao.svc.cluster.local.
   dns=$(nslookup -type=a "$name" 2>&1)

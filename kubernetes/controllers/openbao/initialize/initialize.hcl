@@ -1,5 +1,4 @@
-# What OpenBao sets up on its first start, as the root token it then revokes. It runs once: later
-# changes are made by an admin signed in through OIDC.
+# What OpenBao sets up on its first start only; later changes are an admin's, by hand.
 
 initialize "audit" {
   request "stdout" {

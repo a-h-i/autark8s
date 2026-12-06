@@ -1,6 +1,4 @@
-# OpenBao, the secret store external-secrets reads and writes. Three replicas share one Raft cluster,
-# one per node, each on its own volume. The KMS behind the kmip seal unseals them, and the first
-# replica's first start runs initialize/initialize.hcl.
+# OpenBao: three replicas on one Raft cluster, one per node, unsealed by the KMS behind the kmip seal.
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:

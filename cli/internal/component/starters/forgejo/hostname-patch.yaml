@@ -1,4 +1,4 @@
-# The name Forgejo is served at: its certificate, and the links Forgejo writes.
+# The name Forgejo is served at, in its certificate and links; kustomization.yaml sets the listener's hostname.
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:

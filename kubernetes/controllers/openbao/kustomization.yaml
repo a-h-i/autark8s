@@ -1,6 +1,4 @@
-# OpenBao: three replicas on Raft, unsealed through KMIP, set up on first start. A cluster that lists it
-# supplies the ConfigMap openbao-cluster, the Secrets openbao-kmip, openbao-oidc and openbao-snapshot-s3,
-# and the egress to its KMS and object store (design/openbao.md).
+# OpenBao; a cluster that lists it supplies its ConfigMap, Secrets and egress, listed in design/openbao.md.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
