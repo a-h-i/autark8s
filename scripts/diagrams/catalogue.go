@@ -46,8 +46,19 @@ type CatComponent struct {
 
 func loadCatalogue(path string) (Catalogue, error) {
 	var c Catalogue
-	if err := readYAML(path, &c); err != nil {
+	data, err := os.ReadFile(path)
+	if err != nil {
 		return c, err
+	}
+	if err := decodeStrict(data, &c); err != nil {
+		return c, fmt.Errorf("%s: %w", path, err)
+	}
+	var doc yaml.Node
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return c, fmt.Errorf("%s: %w", path, err)
+	}
+	if err := strictComponents(&doc); err != nil {
+		return c, fmt.Errorf("%s: %w", path, err)
 	}
 	for file, s := range c.Logos {
 		if s.Backing != "" && s.Backing != "light" {
@@ -57,17 +68,56 @@ func loadCatalogue(path string) (Catalogue, error) {
 	return c, nil
 }
 
-var platformPath = regexp.MustCompile(`autark8s/(?:controllers|configs|apps)/([^/]+)`)
+func decodeStrict(data []byte, into any) error {
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	return dec.Decode(into)
+}
+
+// strictComponents decodes each entry of the document's components mapping with unknown keys rejected, which the ordered mapping does not do itself.
+func strictComponents(doc *yaml.Node) error {
+	if len(doc.Content) == 0 {
+		return nil
+	}
+	top := doc.Content[0]
+	for i := 0; i+1 < len(top.Content); i += 2 {
+		if top.Content[i].Value != "components" {
+			continue
+		}
+		list := top.Content[i+1]
+		for j := 0; j+1 < len(list.Content); j += 2 {
+			data, err := yaml.Marshal(list.Content[j+1])
+			if err != nil {
+				return err
+			}
+			var cc CatComponent
+			if err := decodeStrict(data, &cc); err != nil {
+				return fmt.Errorf("component %s: %w", list.Content[j].Value, err)
+			}
+		}
+	}
+	return nil
+}
+
+var platformPath = regexp.MustCompile(`(?:^|/)autark8s/(?:controllers|configs|apps)/([^/]+)`)
+
+// checkID rejects an id that is empty, a dot segment, or holds a character no component name has.
+func checkID(id, entry string) (string, error) {
+	if id == "" || id == "." || id == ".." || strings.ContainsAny(id, ":?") {
+		return "", fmt.Errorf("cannot derive a component id from %s", entry)
+	}
+	return id, nil
+}
 
 // idOf is the component id of a kustomization entry, or "" for a file.
-func idOf(entry string) string {
+func idOf(entry string) (string, error) {
 	if strings.HasSuffix(entry, ".yaml") || strings.HasSuffix(entry, ".yml") {
-		return ""
+		return "", nil
 	}
 	if m := platformPath.FindStringSubmatch(entry); m != nil {
-		return m[1]
+		return checkID(m[1], entry)
 	}
-	return strings.SplitN(strings.TrimPrefix(entry, "./"), "/", 2)[0]
+	return checkID(strings.SplitN(strings.TrimPrefix(entry, "./"), "/", 2)[0], entry)
 }
 
 type kustomizationFile struct {
@@ -84,7 +134,11 @@ func clusterIDs(dir, name string) ([]string, error) {
 			return nil, err
 		}
 		for _, e := range append(k.Resources, k.Components...) {
-			if id := idOf(e); id != "" {
+			id, err := idOf(e)
+			if err != nil {
+				return nil, fmt.Errorf("%s/%s/kustomization.yaml: %w", dir, kind, err)
+			}
+			if id != "" {
 				set[id] = true
 			}
 		}
@@ -110,7 +164,11 @@ func clusterIDs(dir, name string) ([]string, error) {
 			continue
 		}
 		for _, c := range doc.Spec.Components {
-			set[c[strings.LastIndex(c, "/")+1:]] = true
+			id, err := checkID(c[strings.LastIndex(c, "/")+1:], c)
+			if err != nil {
+				return nil, fmt.Errorf("%s.autark8s.yaml: %w", name, err)
+			}
+			set[id] = true
 		}
 	}
 	ids := make([]string, 0, len(set))

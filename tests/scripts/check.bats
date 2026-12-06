@@ -1980,12 +1980,14 @@ diagrams_tree() {
   (cd "$fx/scripts/diagrams" && go run . --root "$fx")
 }
 
-@test "diagrams passes when the committed SVGs are what the generator writes, and a tree with no generator" {
+@test "diagrams passes for a tree with no generator, and for the reference clusters with the catalogue" {
   run autark8s_check --root "$fx" --only diagrams
   [ "$status" -eq 0 ]
   diagrams_tree
   run autark8s_check --root "$fx" --only diagrams
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
 }
 
 @test "diagrams fails when the topology changed and an SVG did not, and names the file" {
@@ -2003,14 +2005,6 @@ diagrams_tree() {
   run autark8s_check --root "$fx" --only diagrams
   [ "$status" -eq 1 ]
   [[ "$output" == *"cluster ci has no caption"* ]]
-}
-
-@test "diagrams passes for the reference clusters and the catalogue" {
-  diagrams_tree
-  run autark8s_check --root "$fx" --only diagrams
-  [ "$status" -eq 0 ] || {
-    echo "$output"; return 1
-  }
 }
 
 @test "diagrams fails for a deployed component with no catalogue entry, and names it" {

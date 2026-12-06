@@ -342,6 +342,8 @@ func TestIDOfTakesTheSegmentAfterThePlatformKindFolder(t *testing.T) {
 		"../../autark8s/configs/oidc-rbac":                         "oidc-rbac",
 		"../../../autark8s/apps/radar":                             "radar",
 		"gateway":                                                  "gateway",
+		"./zot":                                                    "zot",
+		"my-autark8s/controllers/cilium":                           "my-autark8s",
 		"platform-monitoring/extra":                                "platform-monitoring",
 		"alloy-metrics-drop":                                       "alloy-metrics-drop",
 		"topolvm/storage-classes.yaml":                             "",
@@ -349,8 +351,8 @@ func TestIDOfTakesTheSegmentAfterThePlatformKindFolder(t *testing.T) {
 		"patch.yml":                                                "",
 	}
 	for entry, want := range cases {
-		if got := idOf(entry); got != want {
-			t.Errorf("idOf(%q) = %q, want %q", entry, got, want)
+		if got, err := idOf(entry); err != nil || got != want {
+			t.Errorf("idOf(%q) = %q, %v, want %q", entry, got, err, want)
 		}
 	}
 }
@@ -464,4 +466,24 @@ func writeCatalogueTree(t *testing.T, root string) {
 	write(t, filepath.Join(k, "configs", "kustomization.yaml"), "resources: []\n")
 	write(t, filepath.Join(k, "apps", "kustomization.yaml"), "resources: [a]\n")
 	write(t, filepath.Join(k, "x.autark8s.yaml"), "kind: Kustomization\n")
+}
+
+func TestAnEntryWithNoUsableIDFailsAndNamesIt(t *testing.T) {
+	for _, entry := range []string{"..", "../..", ".", "./", "git::https://x/y", "a?ref=v1", "../../autark8s/controllers/.."} {
+		if _, err := idOf(entry); err == nil || !strings.Contains(err.Error(), "cannot derive a component id from "+entry) {
+			t.Errorf("idOf(%q): got %v", entry, err)
+		}
+	}
+	dir := clusterDir(t, []string{".."}, nil, nil)
+	if _, err := clusterIDs(dir, "x"); err == nil || !strings.Contains(err.Error(), "cannot derive a component id from ..") {
+		t.Errorf("clusterIDs: got %v", err)
+	}
+}
+
+func TestACatalogueWithAnUnknownKeyFails(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "components.yaml")
+	write(t, path, "layers: []\ncomponents: {a: {label: A, layer: apps, plumbng: true}}\n")
+	if _, err := loadCatalogue(path); err == nil || !strings.Contains(err.Error(), "plumbng") {
+		t.Fatalf("got %v", err)
+	}
 }

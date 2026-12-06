@@ -120,9 +120,11 @@ A cluster's components are the ids found in `examples/reference/kubernetes/<clus
 
 - `controllers/`, `configs/` and `apps/` each have a `kustomization.yaml`. Each entry of its `resources:` and `components:` lists gives an id.
   - An entry that ends in `.yaml` or `.yml` is skipped.
-  - A path through `autark8s/controllers/`, `autark8s/configs/` or `autark8s/apps/` gives the segment after that folder: `../../autark8s/controllers/external-dns/provider/route53` is `external-dns`.
+  - A leading `./` is dropped.
+  - A path with the segment `autark8s` followed by the segment `controllers`, `configs` or `apps` gives the segment after them: `../../autark8s/controllers/external-dns/provider/route53` is `external-dns`.
   - Any other entry gives its first segment: `platform-monitoring`, `zot`.
-- The `components:` of the Flux `Kustomization` in `<cluster>.autark8s.yaml` give their last segment: `flux-system/image-automation` is `image-automation`.
+  - An id that is empty, `.` or `..`, or holds `:` or `?`, is an error that names the entry: `cannot derive a component id from <entry>`.
+- The `components:` of the Flux `Kustomization` in `<cluster>.autark8s.yaml` give their last segment, under the same error: `flux-system/image-automation` is `image-automation`.
 
 ### The check
 
