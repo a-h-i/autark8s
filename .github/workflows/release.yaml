@@ -2,7 +2,9 @@ name: release
 # Publishes a release when a tag vX.Y.Z or vX.Y.Z-rc.N is pushed. The tag's commit already ran its
 # own tests on its push to main: every run on that commit must have succeeded, and so must the newest
 # push run at or before it of bsd-userland, host-vm and install-vm (path filters skip some), and
-# check, which has no filter, must have run on that commit itself.
+# check, which has no filter, must have run on that commit itself. For host-vm and install-vm a run
+# started by hand on the tag's commit counts as well, and is the newest when it is the last one:
+# gh workflow run host-vm.yaml --ref main, with no inputs: the gate cannot see a base chosen by hand.
 # The two OCI artifacts go to ghcr.io/<this repo>/kubernetes and /tofu (scripts/publish-oci): pushed under the commit,
 # signed with cosign as this workflow, and given the version just before the release is published.
 # The tag adds the upgrade test from the last full release (host-vm with release: true). Started by hand with a tag and `publish` off, it builds and attests a draft
@@ -61,19 +63,24 @@ jobs:
           fi
           for workflow in check bsd-userland host-vm install-vm; do
             found=
-            while IFS=$'\t' read -r head status conclusion; do
+            while IFS=$'\t' read -r head event status conclusion; do
+              # A run started by hand counts for the two VM workflows, on the tag's commit only.
+              if [[ $event == workflow_dispatch ]] && { [[ $head != "$sha" ]] || [[ $workflow != host-vm && $workflow != install-vm ]]; }; then
+                continue
+              fi
               if [[ $head == "$sha" ]] || { [[ $workflow != check ]] && git merge-base --is-ancestor "$head" "$sha" 2> /dev/null; }; then
                 found=1
                 if [[ $status != completed || $conclusion != success ]]; then
-                  echo "::error::the newest run of $workflow at or before $sha is $status $conclusion"
+                  echo "::error::the newest run of $workflow at or before $sha ($event, on ${head:0:7}) is $status $conclusion"
                   exit 1
                 fi
                 break
               fi
-            done < <(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$workflow.yaml" --branch main --event push --limit 100 \
-              --json headSha,status,conclusion --jq '.[] | [.headSha, .status, .conclusion] | @tsv')
+            done < <(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$workflow.yaml" --branch main --limit 100 \
+              --json headSha,event,status,conclusion \
+              --jq '.[] | select(.event == "push" or .event == "workflow_dispatch") | [.headSha, .event, .status, .conclusion] | @tsv')
             if [[ -z $found ]]; then
-              echo "::error::no run of $workflow from a push to main at or before $sha; tag a commit whose push to main ran CI"
+              echo "::error::no run of $workflow from a push to main at or before $sha; tag a commit whose push to main ran CI, or start $workflow on main at that commit"
               exit 1
             fi
           done
