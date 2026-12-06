@@ -106,7 +106,7 @@ spec:
           port: 5432
 ```
 
-- **`instances`:** 3 is a primary and two replicas, the usual shape for production: either replica can take over. 1 is a single Postgres with no failover, enough for a small app whose backups are its safety net.
+- **`instances`:** 3 is a primary and two replicas: either replica can take over. Running fewer than three is not recommended for production.
 - **`affinity`:** `required` keeps two instances off one host, as the caution above explains. `preferred` lets them share one when no other host has room, trading the protection for scheduling ([CloudNativePG's scheduling guide](https://cloudnative-pg.io/documentation/current/scheduling/)).
 - **Synchronous replication,** for no lost writes on a failover, is `spec.postgresql.synchronous` ([CloudNativePG's replication guide](https://cloudnative-pg.io/documentation/current/replication/)).
 - **`storageClass`:** `any-disk` takes the node's best data disk. [Storage classes](../../design/storage/storage-classes.md) lists the others.
