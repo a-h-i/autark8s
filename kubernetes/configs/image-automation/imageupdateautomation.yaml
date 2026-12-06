@@ -26,5 +26,5 @@ spec:
     push:
       branch: ${IMAGE_AUTOMATION_BRANCH:=main}
   update:
-    path: ./kubernetes/apps/${CLUSTER_NAME}
+    path: ./kubernetes/${CLUSTER_NAME}/apps
     strategy: Setters

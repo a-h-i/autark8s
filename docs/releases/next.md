@@ -6,6 +6,7 @@
 ## Fixed
 
 - `autark8s init --tools <release>` pins the tools archive as well as the CLI: it pinned only the CLI, so the scripts and checks were not installed.
+- Image automation updates the files under `kubernetes/<cluster>/apps`: it looked in `kubernetes/apps/<cluster>`, a folder a project does not have.
 
 ## Changed
 
