@@ -186,6 +186,7 @@ jobs:
           # shellcheck disable=SC2086
           mise exec -- scripts/publish-oci tag "$TAG" --plain-http $refs
           pulled=$(mktemp -d)
+          mkdir "$pulled/kubernetes" "$pulled/tofu"
           mise exec -- flux pull artifact "oci://$registry/kubernetes:$TAG" --insecure-registry --output "$pulled/kubernetes"
           test -f "$pulled/kubernetes/cluster/kustomization.yaml"
           mise exec -- oras pull --plain-http --output "$pulled/tofu" "$registry/tofu:$TAG"
