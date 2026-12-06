@@ -71,7 +71,7 @@ All layers except `flux-system` set `prune: true`, `decryption` with the provide
 | An OpenTofu module, or an input of one                     | `tofu/modules/<name>/`                                                                                     | its tests in `tests/` beside it                                                                                                                            |
 | An Ansible role                                            | `ansible/ansible_collections/autark8s/host/roles/<name>/`, listed in the collection's `playbooks/host.yml` | its checks in `tests/host-vm/verify`                                                                                                                       |
 | A command of the CLI                                       | `cli/autark8s/cmd/`: a file, or a folder for a command with subcommands                                    | what it does in `cli/internal/`, with tests ([cli/README.md](../../cli/README.md))                                                                         |
-| A script a project runs                                    | `autark8s-tools/bin/autark8s-<name>`, with a header that says what it does and how to call it              | `tests/scripts/<name>.bats`                                                                                                                                |
+| A script a project runs                                    | `autark8s-tools/bin/autark8s-<name>`, with a header in the format of [§4](#4-a-tools-header)               | `tests/scripts/<name>.bats`                                                                                                                                |
 | A check                                                    | `autark8s-tools/lib/check.d/<name>.sh` when a project's files need it, else `scripts/check.d/<name>.sh`    | its tests in `tests/scripts/check.bats` ([test guide](test-writing-guide.md#4-writing-a-check))                                                            |
 | A pinned tool                                              | `mise.toml`, then `mise lock`                                                                              | a Renovate rule in `renovate.json` when Renovate does not find it by itself                                                                                |
 | A label key under `autark8s.org/`                          | where it is set                                                                                            | its row in [labelling-convention.md](../../design/labelling-convention.md)                                                                                 |
@@ -80,3 +80,22 @@ All layers except `flux-system` set `prune: true`, `decryption` with the provide
 | A design page                                              | `design/`, with a row in [design/README.md](../../design/README.md)                                        | its entry in `web-docs/nav.yaml`, or a pattern under `exclude`                                                                                             |
 | Something learned about a tool or a provider               | `design/research/<subject>.md`                                                                             | its source, and whether it was verified                                                                                                                    |
 | An example cluster                                         | [Creating a cluster](../runbooks/create-a-cluster.md) has the steps                                        |                                                                                                                                                            |
+
+## 4. A tool's header
+
+Every tool in `autark8s-tools/bin/` opens, after its licence and a blank line, with a header that says what it does and how to call it. The tool's `--help` prints it, and the website's reference of the tools is built from it, so it reads as plain text in a terminal and as Markdown on a page.
+
+```sh
+# Usage: autark8s-talosconfig <cluster> [--hours N] [--role ROLE] [--print-client-json]
+#
+# Mints a short-lived Talos client certificate from the cluster's OS CA (in
+# `talos/<cluster>/secrets.sops.yaml`) and writes a talosconfig. Prints its path.
+#
+# - `--hours N`: certificate lifetime (default 12)
+# - `--role ROLE`: Talos role (default `os:admin`)
+```
+
+- **Usage first:** one or more `# Usage:` lines, one per form of the command.
+- **Then a `#` line, then Markdown** to the end of the comment block: paragraphs split by a `#` line, lists as `- ` with continuation lines indented two spaces, and paths, commands, variables and values in backticks.
+- **No columns lined up with spaces:** an option, a file or a subcommand is a `- ` item, its name in backticks, then a colon.
+- **The header ends at the first line that isn't a comment.** Comments after it, such as `# shellcheck` directives, are not part of it.

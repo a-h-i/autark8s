@@ -6,9 +6,10 @@
 # Usage: autark8s-deploy-key-init <cluster>
 #
 # Creates the cluster's Flux deploy key (ed25519) and stores it as
-# `flux_deploy_key` in talos/<cluster>/bootstrap.sops.yaml, encrypted to
+# `flux_deploy_key` in `talos/<cluster>/bootstrap.sops.yaml`, encrypted to
 # admins, with its public half in plain text as `flux_deploy_key_pub_unencrypted`.
 # Prints the public key: add it to the GitHub repo as a READ-ONLY deploy key.
+#
 # Refuses if the cluster already has one. The private key exists only on tmpfs,
 # and only while the script runs.
 set -euo pipefail

@@ -7,24 +7,24 @@
 #
 # One-off install of what must exist before Flux can run. Flux then adopts
 # all of it. Every phase can be re-run; a re-run changes nothing. Every phase
-# first waits up to 5 minutes for the API's /readyz.
+# first waits up to 5 minutes for the API's `/readyz`.
 #
-#   cni       Cilium with the chart version and values from the Flux manifests,
-#             then wait until every node is Ready.
-#   security  The cluster's security policies, which give pods DNS and the API
-#             server under default deny: the cluster's configs/security, or the
-#             platform's, with cluster-vars and the settings of
-#             kubernetes/settings/*-vars.yaml substituted as Flux does.
-#             Skipped once Flux's infra-configs exists, unless --force: the
-#             recovery for a cluster whose policies Flux can't apply.
-#   flux      The Flux Operator, its secrets and the FluxInstance, as built from
-#             the platform's cluster/ folder (with the Components the cluster's
-#             <cluster>.autark8s.yaml lists), with cluster-vars and the settings
-#             substituted as Flux does. From then on Flux applies the
-#             FluxInstance from git.
+# - `cni`: Cilium with the chart version and values from the Flux manifests,
+#   then wait until every node is Ready.
+# - `security`: the cluster's security policies, which give pods DNS and the API
+#   server under default deny: the cluster's `configs/security`, or the
+#   platform's, with `cluster-vars` and the settings of
+#   `kubernetes/settings/*-vars.yaml` substituted as Flux does.
+#   Skipped once Flux's `infra-configs` exists, unless `--force`: the
+#   recovery for a cluster whose policies Flux can't apply.
+# - `flux`: the Flux Operator, its secrets and the FluxInstance, as built from
+#   the platform's `cluster/` folder (with the Components the cluster's
+#   `<cluster>.autark8s.yaml` lists), with `cluster-vars` and the settings
+#   substituted as Flux does. From then on Flux applies the
+#   FluxInstance from git.
 #
-# The platform's files are the release kubernetes/<cluster>/<cluster>.autark8s.yaml pins,
-# pulled once into the cache, or the folder in $AUTARK8S_PLATFORM.
+# The platform's files are the release `kubernetes/<cluster>/<cluster>.autark8s.yaml` pins,
+# pulled once into the cache, or the folder in `$AUTARK8S_PLATFORM`.
 set -euo pipefail
 _self=${BASH_SOURCE[0]}
 while [[ -L $_self ]]; do

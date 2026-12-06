@@ -3,9 +3,14 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+# Usage: autark8s-doctor [repo]
+# Usage: autark8s-doctor admin
+#
 # Checks that this machine is ready for a role:
-#   autark8s-doctor [repo]  edit the project and run autark8s-check
-#   autark8s-doctor admin   also decrypt secrets, run OpenTofu and the credential scripts
+#
+# - `repo` (the default): edit the project and run `autark8s-check`
+# - `admin`: also decrypt secrets, run OpenTofu and the credential scripts
+#
 # Each role includes the ones before it. Prints a header per group and one
 # indented OK/FAIL line per check. Exits 1 if a check failed, 2 on bad usage.
 # Read-only, apart from `mise install --locked`, which installs nothing that is

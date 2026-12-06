@@ -5,20 +5,21 @@
 
 # Usage: autark8s-ansible <playbook> <host> [--apply] [-- <ansible-playbook args...>]
 #
-# Runs the playbook autark8s.host.<playbook> against one host, named by its file in
-# topology/hosts/. It is a dry run (--check) unless --apply is given. Arguments
-# after -- go to ansible-playbook as they are.
+# Runs the playbook `autark8s.host.<playbook>` against one host, named by its file in
+# `topology/hosts/`. It is a dry run (`--check`) unless `--apply` is given. Arguments
+# after `--` go to `ansible-playbook` as they are.
 #
 # Ansible's settings are set here, each only when the caller's environment leaves it unset, so a
-# project's own ansible/ansible.cfg or environment can replace one:
-#   the inventory         the tools' own, from topology/, beside the project's
-#                         ansible/inventory/group_vars and host_vars
-#   the collections path  ansible/ (a checkout of the platform holds the collection's source
-#                         there), then ansible/collections/, where `ansible-galaxy collection
-#                         install -r ansible/requirements.yml -p ansible/collections` puts them
-#   the vars plugins      host_group_vars and community.sops.sops, which decrypts *.sops.yaml
-#   the remote user       root
-#   SSH pipelining        on, which keeps module arguments, such as a LUKS passphrase, off the host's disk
+# project's own `ansible/ansible.cfg` or environment can replace one:
+#
+# - the inventory: the tools' own, from `topology/`, beside the project's
+#   `ansible/inventory/group_vars` and `host_vars`
+# - the collections path: `ansible/` (a checkout of the platform holds the collection's source
+#   there), then `ansible/collections/`, where `ansible-galaxy collection install -r
+#   ansible/requirements.yml -p ansible/collections` puts them
+# - the vars plugins: `host_group_vars` and `community.sops.sops`, which decrypts `*.sops.yaml`
+# - the remote user: `root`
+# - SSH pipelining: on, which keeps module arguments, such as a LUKS passphrase, off the host's disk
 set -euo pipefail
 _self=${BASH_SOURCE[0]}
 while [[ -L $_self ]]; do

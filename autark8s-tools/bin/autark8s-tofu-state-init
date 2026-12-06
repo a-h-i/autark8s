@@ -5,10 +5,10 @@
 
 # Usage: autark8s-tofu-state-init <cluster>
 #
-# Creates tofu/clusters/<cluster>/state.sops.yaml with a random `passphrase`,
-# encrypted by the rules in .sops.yaml. autark8s-tofu encrypts the cluster's
+# Creates `tofu/clusters/<cluster>/state.sops.yaml` with a random `passphrase`,
+# encrypted by the rules in `.sops.yaml`. `autark8s-tofu` encrypts the cluster's
 # state and plans with it. It refuses to replace the file: with the passphrase
-# lost, the state can't be read. Plain text goes to sops on its standard input,
+# lost, the state can't be read. Plain text goes to `sops` on its standard input,
 # never to a file.
 set -euo pipefail
 _self=${BASH_SOURCE[0]}

@@ -5,25 +5,27 @@
 
 # Usage: autark8s-render-storage <cluster> [--check]
 #
-# Writes two files in kubernetes/<cluster>/controllers/topolvm/,
-# from the cluster's data disks (topology/clusters/<cluster>.yaml) and the host
-# volume groups they sit on (topology/hosts/):
-#   storage-classes.yaml       one StorageClass per type of storage, named after it
-#                              (such as nvme-encrypted), with the type as labels;
-#                              a data disk key on types that differ only in RAID
-#                              has a class named after what all of them offer,
-#                              and one per RAID level, limited to its nodes;
-#                              and `any-disk`, which names no type: a volume comes
-#                              from its node's best data disk;
-#   topolvm-nodes-patch.yaml   a patch of the topolvm HelmRelease: one lvmd per
-#                              group of nodes with the same data disk keys, and
-#                              the node plugin, each pinned to its nodes by name
-#                              and tolerating every taint.
+# Writes two files in `kubernetes/<cluster>/controllers/topolvm/`,
+# from the cluster's data disks (`topology/clusters/<cluster>.yaml`) and the host
+# volume groups they sit on (`topology/hosts/`):
+#
+# - `storage-classes.yaml`: one StorageClass per type of storage, named after it
+#   (such as `nvme-encrypted`), with the type as labels;
+#   a data disk key on types that differ only in RAID
+#   has a class named after what all of them offer,
+#   and one per RAID level, limited to its nodes;
+#   and `any-disk`, which names no type: a volume comes
+#   from its node's best data disk;
+# - `topolvm-nodes-patch.yaml`: a patch of the topolvm HelmRelease: one lvmd per
+#   group of nodes with the same data disk keys, and
+#   the node plugin, each pinned to its nodes by name
+#   and tolerating every taint.
+#
 # A node's best data disk is its first by drive type (nvme, then ssd, then hdd), and
 # by name among disks of one type. It is the node's default device class.
 # A cluster with no data disk renders nothing, and loses its two files if they exist.
-# The script marks no StorageClass as the cluster's default and doesn't touch kustomization.yaml.
-# With --check, writes nothing and exits 1 if a file is missing or out of date.
+# The script marks no StorageClass as the cluster's default and doesn't touch `kustomization.yaml`.
+# With `--check`, writes nothing and exits 1 if a file is missing or out of date.
 set -euo pipefail
 _self=${BASH_SOURCE[0]}
 while [[ -L $_self ]]; do

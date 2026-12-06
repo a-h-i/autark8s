@@ -5,12 +5,14 @@
 
 # Usage: autark8s-render-cluster-vars <cluster> [--check]
 #
-# Writes two files in kubernetes/<cluster>/:
-#   cluster-vars.yaml  the ConfigMap every Flux layer substitutes ${VARS} from,
-#                      generated from topology/clusters/<cluster>.yaml;
-#   lb-pools.yaml      one ResourceSetInputProvider per address block of the
-#                      cluster's vSwitch file, labelled for the ResourceSet lb-pools.
-# With --check, writes nothing and exits 1 if a file is missing or out of date.
+# Writes two files in `kubernetes/<cluster>/`:
+#
+# - `cluster-vars.yaml`: the ConfigMap every Flux layer substitutes `${VARS}` from,
+#   generated from `topology/clusters/<cluster>.yaml`;
+# - `lb-pools.yaml`: one ResourceSetInputProvider per address block of the
+#   cluster's vSwitch file, labelled for the ResourceSet `lb-pools`.
+#
+# With `--check`, writes nothing and exits 1 if a file is missing or out of date.
 set -euo pipefail
 _self=${BASH_SOURCE[0]}
 while [[ -L $_self ]]; do

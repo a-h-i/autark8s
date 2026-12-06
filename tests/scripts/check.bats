@@ -2052,3 +2052,11 @@ diagrams_tree() {
   [ "$status" -eq 1 ]
   [[ "$output" == *"web-docs/components.yaml: does not match web-docs/components.schema.json"* ]]
 }
+
+@test "autark8s-check --help prints its whole header" {
+  run "$repo/autark8s-tools/bin/autark8s-check" --help
+  [ "$status" -eq 0 ]
+  [[ "${lines[0]}" == "Usage: autark8s-check"* ]]
+  last=$(sed -n '5,/^[^#]/p' "$repo/autark8s-tools/bin/autark8s-check" | grep '^#' | tail -1 | sed 's/^# \{0,1\}//')
+  [ "${lines[${#lines[@]} - 1]}" = "$last" ]
+}

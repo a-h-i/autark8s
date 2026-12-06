@@ -6,12 +6,12 @@
 # Usage: autark8s-ramdisk [SIZE_MIB]
 #
 # macOS only. Makes a RAM disk for decrypted files, which macOS can't keep on
-# tmpfs (design/secrets.md): `diskutil image attach --noMount ram://`,
-# erased as HFS+ autark8s-runtime, mounted at /Volumes/autark8s-runtime with mode
-# 0700. No root needed. SIZE_MIB is 64 by default. It lasts until
-# `diskutil eject /Volumes/autark8s-runtime` or a reboot. Point XDG_RUNTIME_DIR
-# at it; runtime_dir (lib/lib.sh) refuses anything else on macOS.
-# RAMDISK_VOLUMES replaces /Volumes, for the tests.
+# tmpfs (`design/secrets.md`): `diskutil image attach --noMount ram://`,
+# erased as HFS+ `autark8s-runtime`, mounted at `/Volumes/autark8s-runtime` with mode
+# 0700. No root needed. `SIZE_MIB` is 64 by default. It lasts until
+# `diskutil eject /Volumes/autark8s-runtime` or a reboot. Point `XDG_RUNTIME_DIR`
+# at it; `runtime_dir` (`lib/lib.sh`) refuses anything else on macOS.
+# `RAMDISK_VOLUMES` replaces `/Volumes`, for the tests.
 set -euo pipefail
 _self=${BASH_SOURCE[0]}
 while [[ -L $_self ]]; do

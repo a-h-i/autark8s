@@ -6,13 +6,13 @@
 # Usage: autark8s-talosconfig <cluster> [--hours N] [--role ROLE] [--print-client-json]
 #
 # Mints a short-lived Talos client certificate from the cluster's OS CA (in
-# talos/<cluster>/secrets.sops.yaml) and writes a talosconfig to
-# $XDG_RUNTIME_DIR/autark8s/<cluster>/talosconfig (mode 0600). Prints its path.
+# `talos/<cluster>/secrets.sops.yaml`) and writes a talosconfig to
+# `$XDG_RUNTIME_DIR/autark8s/<cluster>/talosconfig` (mode 0600). Prints its path.
 #
-#   --hours N             certificate lifetime (default 12)
-#   --role ROLE           Talos role (default os:admin)
-#   --print-client-json   print {"ca_certificate","client_certificate","client_key"}
-#                         (base64 PEM) for OpenTofu instead of writing a talosconfig
+# - `--hours N`: certificate lifetime (default 12)
+# - `--role ROLE`: Talos role (default `os:admin`)
+# - `--print-client-json`: print `{"ca_certificate","client_certificate","client_key"}`
+#   (base64 PEM) for OpenTofu instead of writing a talosconfig
 #
 # Every intermediate file (the CA key included) lives in a private folder on
 # tmpfs and is deleted on exit.

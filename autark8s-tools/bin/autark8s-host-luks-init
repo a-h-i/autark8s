@@ -5,10 +5,10 @@
 
 # Usage: autark8s-host-luks-init
 #
-# Gives every host in topology/hosts/ that has no luks_passphrase a random one,
-# in ansible/inventory/host_vars/<host>.sops.yaml, encrypted by the rules in
-# .sops.yaml. It never replaces a passphrase: one can't be recovered once lost.
-# Plain text goes to sops on its standard input or as an argument, never to a file.
+# Gives every host in `topology/hosts/` that has no `luks_passphrase` a random one,
+# in `ansible/inventory/host_vars/<host>.sops.yaml`, encrypted by the rules in
+# `.sops.yaml`. It never replaces a passphrase: one can't be recovered once lost.
+# Plain text goes to `sops` on its standard input or as an argument, never to a file.
 set -euo pipefail
 _self=${BASH_SOURCE[0]}
 while [[ -L $_self ]]; do

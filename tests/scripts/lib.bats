@@ -417,3 +417,24 @@ tmpfs_dir() {
 @test "settings_dir is the folder of the settings every cluster shares" {
   [ "$(settings_dir)" = kubernetes/settings ]
 }
+
+@test "print_header prints the comment block after the licence, up to the first line that isn't a comment" {
+  cat >"$BATS_TEST_TMPDIR/tool" <<'TOOL'
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: tool <thing>
+#
+# Does `one` thing to <thing>.
+#
+# - `--flag`: a flag
+set -euo pipefail
+# shellcheck disable=SC2034
+x=1
+TOOL
+  run print_header "$BATS_TEST_TMPDIR/tool"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf 'Usage: tool <thing>\n\nDoes `one` thing to <thing>.\n\n- `--flag`: a flag')" ]
+}

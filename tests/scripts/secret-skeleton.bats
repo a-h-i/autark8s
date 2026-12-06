@@ -74,3 +74,11 @@ setup() {
   [ "$status" -eq 1 ]
   [[ "$output" == *"--secret NAMESPACE/NAME"* ]]
 }
+
+@test "autark8s-secret-skeleton --help prints its whole header" {
+  run "$repo/autark8s-tools/bin/autark8s-secret-skeleton" --help
+  [ "$status" -eq 0 ]
+  [[ "${lines[0]}" == "Usage: autark8s-secret-skeleton"* ]]
+  last=$(sed -n '5,/^[^#]/p' "$repo/autark8s-tools/bin/autark8s-secret-skeleton" | grep '^#' | tail -1 | sed 's/^# \{0,1\}//')
+  [ "${lines[${#lines[@]} - 1]}" = "$last" ]
+}

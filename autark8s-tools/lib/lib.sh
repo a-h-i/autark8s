@@ -20,6 +20,14 @@ die() {
   exit 1
 }
 
+# print_header <file>: print a tool's header, the comments after its licence up to the first line that isn't one, without the leading "# ".
+print_header() {
+  awk 'NR == 1 || /^# (This Source Code Form|License, v\. 2\.0|file, You can obtain)/ { next }
+    !started && /^$/ { next }
+    /^#/ { started = 1; sub(/^# ?/, ""); print; next }
+    started { exit }' "$1"
+}
+
 # tools_root: print the absolute path of the autark8s-tools tree this file belongs to.
 tools_root() {
   cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P

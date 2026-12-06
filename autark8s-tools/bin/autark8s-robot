@@ -3,71 +3,69 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Usage:
-#   autark8s-robot host list
-#   autark8s-robot host status <name> [--no-ssh]
-#   autark8s-robot host probe <ip> --name <name> [--write]
-#   autark8s-robot host probe <name> [--write --force]
-#   autark8s-robot host verify <name>
-#   autark8s-robot host name [--apply]
-#   autark8s-robot host rescue <ip|name> [--reset [--confirm <name>] | --off]
-#   autark8s-robot keys [--apply]
-#   autark8s-robot vswitch list
-#   autark8s-robot vswitch status <vswitch>
-#   autark8s-robot vswitch pull <vswitch> [--force]
-#   autark8s-robot vswitch sync <vswitch> [--apply]
-#   autark8s-robot vswitch create <vswitch> --vlan <4000-4091>
-#   autark8s-robot vswitch add|remove <vswitch> <host>...
-#   autark8s-robot vswitch delete <vswitch> --confirm <vswitch>
+# Usage: autark8s-robot host list
+# Usage: autark8s-robot host status <name> [--no-ssh]
+# Usage: autark8s-robot host probe <ip> --name <name> [--write]
+# Usage: autark8s-robot host probe <name> [--write --force]
+# Usage: autark8s-robot host verify <name>
+# Usage: autark8s-robot host name [--apply]
+# Usage: autark8s-robot host rescue <ip|name> [--reset [--confirm <name>] | --off]
+# Usage: autark8s-robot keys [--apply]
+# Usage: autark8s-robot vswitch list
+# Usage: autark8s-robot vswitch status <vswitch>
+# Usage: autark8s-robot vswitch pull <vswitch> [--force]
+# Usage: autark8s-robot vswitch sync <vswitch> [--apply]
+# Usage: autark8s-robot vswitch create <vswitch> --vlan <4000-4091>
+# Usage: autark8s-robot vswitch add|remove <vswitch> <host>...
+# Usage: autark8s-robot vswitch delete <vswitch> --confirm <vswitch>
 #
 # Works on Hetzner Robot through its webservice
 # (https://robot.hetzner.com/doc/webservice/en.html), with the credentials in
-# accounts/hetzner-robot.sops.yaml. A host is named by its file in topology/hosts/, a
+# `accounts/hetzner-robot.sops.yaml`. A host is named by its file in `topology/hosts/`, a
 # vSwitch by its Robot name.
 #
-#   host list       every Robot server against the host files, by main IP: known,
-#                   new, or cancelled (not in topology); and each Hetzner host
-#                   file Robot doesn't have: gone. LAST-PAYMENT is Robot's
-#                   paid_until date. SYSTEM is what answers SSH there now: rescue,
-#                   installed or unreachable.
-#   host status     one server's state in Robot, found from its host file: its
-#                   status, whether it is cancelled, whether the rescue system
-#                   is armed for its next boot, and what answers SSH there now.
-#                   --no-ssh reads Robot only.
-#   host probe      reads a server's hardware over SSH and prints its host
-#                   file: a draft for a new server in the rescue system, or the existing
-#                   file with what the probe owns replaced: provider_id, region,
-#                   address and the hardware block. --write writes a
-#                   new topology/hosts/<name>.yaml, and refuses an existing one
-#                   without --force. It is the only command that writes host files.
-#   host verify     reads the host's hardware again and compares it with the
-#                   hardware block in its file, memory excepted: exits 1 and shows
-#                   the difference when they differ. It writes nothing.
-#   host name       sets each known server's name in Robot to its host file's
-#                   name. Without --apply, it shows the changes and makes none.
-#   host rescue     turns on the rescue system with the admins' keys, for the next
-#                   boot. --reset also resets the server; a server with a host
-#                   file needs --confirm <its name>. --off turns rescue off.
-#   keys            adds the admins' SSH keys in autark8s.yaml to Robot's key
-#                   store, and lists keys only Robot has. Without --apply, it
-#                   changes nothing.
-#   vswitch list    every vSwitch in Robot: VLAN, whether it is cancelled, subnets,
-#                   and its servers by host file name.
-#   vswitch status  each server on the vSwitch, with Robot's status for it.
-#   vswitch pull    writes topology/vswitches/<vswitch>.yaml with what Robot owns:
-#                   provider_id, vlan and subnets. Refuses an existing file
-#                   without --force, which replaces those three and keeps the rest.
-#   vswitch sync    pulls into the existing file, then makes the vSwitch's servers
-#                   the hosts of the file's clusters. Without --apply, it shows
-#                   the changes and makes none.
-#   vswitch create  a vSwitch with this name and VLAN; refuses a name or VLAN an
-#                   active vSwitch has.
-#   vswitch add, remove
-#                   connects or disconnects the hosts in one call; skips hosts
-#                   already on it, or not on it.
-#   vswitch delete  cancels the vSwitch now; needs --confirm <its name>.
+# - `host list`: every Robot server against the host files, by main IP: known,
+#   new, or cancelled (not in topology); and each Hetzner host
+#   file Robot doesn't have: gone. LAST-PAYMENT is Robot's
+#   `paid_until` date. SYSTEM is what answers SSH there now: rescue,
+#   installed or unreachable.
+# - `host status`: one server's state in Robot, found from its host file: its
+#   status, whether it is cancelled, whether the rescue system
+#   is armed for its next boot, and what answers SSH there now.
+#   `--no-ssh` reads Robot only.
+# - `host probe`: reads a server's hardware over SSH and prints its host
+#   file: a draft for a new server in the rescue system, or the existing
+#   file with what the probe owns replaced: `provider_id`, `region`,
+#   `address` and the `hardware` block. `--write` writes a
+#   new `topology/hosts/<name>.yaml`, and refuses an existing one
+#   without `--force`. It is the only command that writes host files.
+# - `host verify`: reads the host's hardware again and compares it with the
+#   `hardware` block in its file, memory excepted: exits 1 and shows
+#   the difference when they differ. It writes nothing.
+# - `host name`: sets each known server's name in Robot to its host file's
+#   name. Without `--apply`, it shows the changes and makes none.
+# - `host rescue`: turns on the rescue system with the admins' keys, for the next
+#   boot. `--reset` also resets the server; a server with a host
+#   file needs `--confirm <its name>`. `--off` turns rescue off.
+# - `keys`: adds the admins' SSH keys in `autark8s.yaml` to Robot's key
+#   store, and lists keys only Robot has. Without `--apply`, it
+#   changes nothing.
+# - `vswitch list`: every vSwitch in Robot: VLAN, whether it is cancelled, subnets,
+#   and its servers by host file name.
+# - `vswitch status`: each server on the vSwitch, with Robot's status for it.
+# - `vswitch pull`: writes `topology/vswitches/<vswitch>.yaml` with what Robot owns:
+#   `provider_id`, `vlan` and `subnets`. Refuses an existing file
+#   without `--force`, which replaces those three and keeps the rest.
+# - `vswitch sync`: pulls into the existing file, then makes the vSwitch's servers
+#   the hosts of the file's clusters. Without `--apply`, it shows
+#   the changes and makes none.
+# - `vswitch create`: a vSwitch with this name and VLAN; refuses a name or VLAN an
+#   active vSwitch has.
+# - `vswitch add`, `vswitch remove`: connects or disconnects the hosts in one call; skips hosts
+#   already on it, or not on it.
+# - `vswitch delete`: cancels the vSwitch now; needs `--confirm <its name>`.
 #
-# The credentials are decrypted into memory only, and reach curl on stdin.
+# The credentials are decrypted into memory only, and reach `curl` on stdin.
 set -euo pipefail
 _self=${BASH_SOURCE[0]}
 while [[ -L $_self ]]; do
