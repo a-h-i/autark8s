@@ -5,14 +5,15 @@
 
 # Usage: autark8s-tofu <cluster> <tofu args...>
 #
-# Runs OpenTofu in tofu/clusters/<cluster> with:
-#   - client-side state and plan encryption (TF_ENCRYPTION), keyed by the
-#     passphrase in the root's state.sops.yaml;
-#   - the state bucket's credentials (AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY)
-#     from the root's backend.sops.yaml, when it has one;
-#   - a 2-hour Talos client certificate (TF_VAR_talos_client), minted fresh on
-#     every run and never written to disk;
-#   - the build folder for config ISOs on tmpfs (TF_VAR_build_dir).
+# Runs OpenTofu in `tofu/clusters/<cluster>` with:
+#
+# - client-side state and plan encryption (`TF_ENCRYPTION`), keyed by the
+#   passphrase in the root's `state.sops.yaml`;
+# - the state bucket's credentials (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`)
+#   from the root's `backend.sops.yaml`, when it has one;
+# - a 2-hour Talos client certificate (`TF_VAR_talos_client`), minted fresh on
+#   every run and never written to disk;
+# - the build folder for config ISOs on tmpfs (`TF_VAR_build_dir`).
 set -euo pipefail
 _self=${BASH_SOURCE[0]}
 while [[ -L $_self ]]; do

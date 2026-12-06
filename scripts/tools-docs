@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: scripts/tools-docs [--bin DIR]
+#
+# Writes `docs/cli/autark8s-tools.md`, the reference of the tools in `autark8s-tools/bin/`, to
+# stdout: one section per group below, and per tool its usage lines and the rest of its header.
+# `--bin DIR` reads the tools from `DIR` instead.
+#
+# Fails, naming the tool, when a tool in the folder is in no group, a group names a tool the
+# folder lacks, or a header has no `# Usage:` line.
+set -euo pipefail
+repo=$(cd "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+# shellcheck source=../autark8s-tools/lib/lib.sh
+source "$repo/autark8s-tools/lib/lib.sh"
+
+bin=$repo/autark8s-tools/bin
+while [[ $# -gt 0 ]]; do
+  case $1 in
+    --bin)
+      [[ $# -ge 2 ]] || die "--bin needs a folder"
+      bin=$2
+      shift 2
+      ;;
+    *) die "unknown argument: $1" ;;
+  esac
+done
+
+# The page's groups, in order: a "## " line names a group, the lines after it are its tools.
+groups='## This machine
+autark8s-doctor
+autark8s-ramdisk
+## Hosts
+autark8s-robot
+autark8s-host-capacity
+autark8s-host-luks-init
+autark8s-ansible
+autark8s-unlock
+autark8s-prove-mirror
+autark8s-hetzner-auction-watch
+## A cluster'"'"'s keys and secrets
+autark8s-cluster-key-init
+autark8s-talos-secrets-init
+autark8s-tofu-state-init
+autark8s-deploy-key-init
+autark8s-kubernetes-ca
+autark8s-secret-skeleton
+## Creating a cluster
+autark8s-tofu
+autark8s-render-cluster-vars
+autark8s-render-storage
+autark8s-cluster-bootstrap
+autark8s-prove-public-reply
+## Reaching a cluster
+autark8s-kubeconfig
+autark8s-talosconfig
+## Checks
+autark8s-check'
+
+listed=$(grep -v '^## ' <<<"$groups" | sort)
+present=$(for f in "$bin"/autark8s-*; do [[ -f $f ]] && printf '%s\n' "${f##*/}"; done | sort)
+missing=$(comm -13 <(printf "%s\n" "$listed") <(printf "%s\n" "$present"))
+[[ -z $missing ]] || die "in $bin but in no group of scripts/tools-docs: $(tr '\n' ' ' <<<"$missing")"
+gone=$(comm -23 <(printf "%s\n" "$listed") <(printf "%s\n" "$present"))
+[[ -z $gone ]] || die "in a group of scripts/tools-docs but not in $bin: $(tr '\n' ' ' <<<"$gone")"
+
+# tool <name>: the tool's section: its usage lines in a sh block, then the rest of its header.
+tool() {
+  local name=$1 header
+  printf '\n### %s\n\n' "$name"
+  if [[ $name == autark8s-hetzner-auction-watch ]]; then
+    sed -n '/^"""/{s/^"""//;p;q;}' "$bin/$name"
+    printf '\nIts guide: [%s](%s.md).\n' "$name" "$name"
+    return
+  fi
+  header=$(print_header "$bin/$name")
+  [[ $header == "Usage: "* ]] || die "$name: its header has no '# Usage:' line first"
+  [[ -z $(sed -n '/^Usage: /d; p; q' <<<"$header") ]] || die "$name: its header needs a '#' line after its '# Usage:' lines"
+  printf '```sh\n'
+  sed -n '/^Usage: /!q; s/^Usage: //p' <<<"$header"
+  printf '```\n\n'
+  sed '1,/^$/d' <<<"$header"
+}
+
+page() {
+  cat <<'EOF'
+# autark8s-tools
+
+The commands that come with autark8s beside the `autark8s` command. `autark8s init` adds them to the project's `mise.toml`, so they are on the path in the project's folder. Each entry here is the header at the top of the tool's script.
+EOF
+  local line
+  while IFS= read -r line; do
+    if [[ $line == "## "* ]]; then
+      printf '\n%s\n' "$line"
+    else
+      tool "$line"
+    fi
+  done <<<"$groups"
+}
+
+out=$(page)
+printf '%s\n' "$out"

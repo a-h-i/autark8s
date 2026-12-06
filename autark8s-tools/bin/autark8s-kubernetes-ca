@@ -6,9 +6,8 @@
 # Usage: autark8s-kubernetes-ca <cluster>
 #
 # Writes the cluster's Kubernetes CA certificate, from its Talos secrets bundle,
-# to talos/<cluster>/kubernetes-ca.crt. The certificate is public.
-# Run it after a CA rotation.
-# Only the certificate is decrypted, never the key.
+# to `talos/<cluster>/kubernetes-ca.crt`. The certificate is public.
+# Run it after a CA rotation. Only the certificate is decrypted, never the key.
 set -euo pipefail
 _self=${BASH_SOURCE[0]}
 while [[ -L $_self ]]; do

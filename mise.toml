@@ -38,6 +38,11 @@ description = "Generate the README's architecture diagrams"
 dir = "scripts/diagrams"
 run = "go run . --root ../.."
 
+# `mise run tools-docs`: writes docs/cli/autark8s-tools.md, the reference of the autark8s-tools commands, from their headers.
+[tasks.tools-docs]
+description = "Generate the autark8s-tools reference"
+run = "scripts/tools-docs > docs/cli/autark8s-tools.md"
+
 # `mise run cli-docs`: writes docs/cli/autark8s.md, the reference of the autark8s command, from its help.
 [tasks.cli-docs]
 description = "Generate the autark8s command's reference"

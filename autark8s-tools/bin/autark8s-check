@@ -3,11 +3,12 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Static checks. Usage: autark8s-check [--root DIR] [--checks DIR]... [--only NAME]... [--skip NAME]...
+# Usage: autark8s-check [--root DIR] [--checks DIR]... [--only NAME]... [--skip NAME]...
 #
-# --only runs only the named checks; --skip then leaves the named ones out.
-# Sources every <name>.sh in the tools tree's lib/check.d and in each --checks DIR.
-# Each defines check_<name> ('-' becomes '_'), which runs from the root of the
+# Runs the static checks. `--only` runs only the named checks; `--skip` then leaves the named ones out.
+#
+# Sources every `<name>.sh` in the tools tree's `lib/check.d` and in each `--checks DIR`.
+# Each defines `check_<name>` (`-` becomes `_`), which runs from the root of the
 # tree being checked, prints the offending paths, and returns non-zero when the
 # check fails. A name in two folders is an error. To add a check, add a file.
 set -uo pipefail
@@ -49,7 +50,7 @@ while (($#)); do
       shift 2
       ;;
     -h | --help)
-      sed -n '6,12p' "$0" | sed 's/^# \{0,1\}//'
+      print_header "$0"
       exit 0
       ;;
     *) die "unknown argument: $1" ;;
