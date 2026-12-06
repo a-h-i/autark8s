@@ -1,18 +1,45 @@
 # Observability
 
-One cluster holds every cluster's and every host's metrics, logs and traces: Mimir, Loki, Tempo, Grafana and Alertmanager, with their data in an object store. Every other cluster, and every host, runs Alloy and sends to that cluster's ingest.
+See every cluster's and every host's metrics, logs and traces in one Grafana, with alerts sent where your team looks. One cluster holds the stack; every other cluster, and every host, sends to it.
+
+**Built from:**
+
+- [Mimir](https://grafana.com/oss/mimir/), [Loki](https://grafana.com/oss/loki/) and [Tempo](https://grafana.com/oss/tempo/). They store the metrics, logs and traces, in an object store.
+- [Grafana](https://grafana.com/oss/grafana/). It shows them, with the platform's dashboards.
+- [Alertmanager](https://prometheus.io/docs/alerting/latest/alertmanager/). It sends the alerts, to Slack by default.
+- [Alloy](https://grafana.com/docs/alloy/latest/). It collects on every cluster and every host, and sends to the stack.
+
+**Optional:** [Radar](https://radarhq.io), a web view of a cluster: what is broken, why, and what changed. It reads the stack's metrics, so it runs on the cluster that holds the stack.
+
+**Use it when** you want to know that a cluster or a host is in trouble before the people who use it tell you, and to have one place to look when they do.
+
+**Skip it when** you already run an observability stack you would rather keep. This one has its own storage and its own upkeep.
+
+**You need:**
+
+- [DNS and certificates](dns-and-certificates.md), with the shared Gateway, and volumes (`infra:topolvm`) on the cluster that holds the stack (step 1);
+- an S3-compatible object store, with three buckets (step 2);
+- an OpenID Connect provider, for signing in to Grafana, and Radar if you add it (step 3);
+- somewhere to send the alerts, a Slack workspace by default, and a dead man's switch service that notices when they stop (step 4).
+
+## How it works
 
 - **The ingest's name** is `observability.<DNS_DOMAIN>`, with `DNS_DOMAIN` from `kubernetes/settings/dns-vars.yaml` ([DNS and certificates](dns-and-certificates.md)).
-- **Tenants:** each cluster is a tenant, named after it, and the hosts share the tenant `hosts`. A tenant has its own alerts and its own Slack channel.
-- **Grafana and Radar** answer on `grafana.<cluster>.<DNS_DOMAIN>` and `radar.<cluster>.<DNS_DOMAIN>`, and sign people in through your OpenID Connect provider.
+- **Tenants:** each cluster is a tenant, named after it, and the hosts share the tenant `hosts`. A tenant has its own alerts, sent to its own receiver: a Slack channel by default.
+- **Grafana**, and Radar if you add it, answer on `grafana.<cluster>.<DNS_DOMAIN>` and `radar.<cluster>.<DNS_DOMAIN>`, and sign people in through your OpenID Connect provider.
 
 ## 1. Add the stack to its cluster
 
-The cluster needs a Gateway with DNS and certificates first ([DNS and certificates](dns-and-certificates.md)), and volumes (`infra:topolvm`).
+The cluster needs the shared Gateway, `infra:envoy-gateway`, with DNS and certificates first ([DNS and certificates](dns-and-certificates.md)), and volumes (`infra:topolvm`). The ingest's sign-in runs on the shared Gateway, so a gateway of your own doesn't take its place.
 
 ```sh
 autark8s add component <cluster> infra:alloy:write-local
 autark8s add component <cluster> app:lgtm
+```
+
+Radar is optional. To add it:
+
+```sh
 autark8s add component <cluster> app:radar
 ```
 
@@ -30,18 +57,19 @@ Any S3-compatible store works. Create one bucket each for Mimir, Loki and Tempo,
 
 ## 3. Sign-in
 
-Grafana and Radar have no password login. Until the settings hold your provider's values, nobody signs in, and Radar does not start without a reachable issuer.
+By default, Grafana and Radar sign people in only through your OpenID Connect provider: until the settings hold its values, nobody signs in, and Radar does not start without a reachable issuer. Grafana's own admin login is there for when the provider isn't, below.
 
-1. In your provider, register two clients, `grafana` and `radar`, with the redirect URIs `https://grafana.<cluster>.<DNS_DOMAIN>/login/generic_oauth` and `https://radar.<cluster>.<DNS_DOMAIN>/auth/callback`. Make every token carry the person's groups in the claim `roles`.
-2. In `kubernetes/settings/operator-oidc-vars.yaml`, set the issuer and its host, the two client IDs, and the provider's three endpoints for Grafana. The issuer, the claims and the prefix must equal `talos/oidc.yaml` ([Talos](../project/talos.md#oidcyaml-sign-in-to-the-api-servers)); the `operator-oidc-vars` check holds them equal.
-3. Write each client's secret, with the key `client-secret`: the Secret `lgtm/grafana-oidc` in `apps/lgtm/grafana-oidc.sops.yaml`, and `radar/radar-oidc` in `apps/radar/radar-oidc.sops.yaml`.
+1. In your provider, register a client `grafana`, and `radar` if you added Radar, with the redirect URIs `https://grafana.<cluster>.<DNS_DOMAIN>/login/generic_oauth` and `https://radar.<cluster>.<DNS_DOMAIN>/auth/callback`. Make every token carry the person's groups in the claim `roles`.
+2. In `kubernetes/settings/operator-oidc-vars.yaml`, set the issuer and its host, the client IDs, and the provider's three endpoints for Grafana. The issuer, the claims and the prefix must equal `talos/oidc.yaml` ([Talos](../project/talos.md#oidcyaml-sign-in-to-the-api-servers)); the `operator-oidc-vars` check holds them equal.
+3. Write each client's secret, with the key `client-secret`: the Secret `lgtm/grafana-oidc` in `apps/lgtm/grafana-oidc.sops.yaml`, and for Radar `radar/radar-oidc` in `apps/radar/radar-oidc.sops.yaml`.
 
 The group `admin` is Admin in Grafana and `developer` is Viewer; no one else signs in. In the clusters the same two groups are cluster-admin and read-only, and Radar acts as the person ([design/sign-in-and-roles.md](../../design/sign-in-and-roles.md)).
 
-To turn on Grafana's own admin, for example before the provider works, list `grafana-local-admin.yaml` under `patches` in `apps/lgtm/kustomization.yaml`, with the target `kind: ConfigMap` and `name: grafana-settings`. The admin's password is then in the Secret `grafana` of `lgtm`.
+To turn on Grafana's own admin login, for example before the provider works or when it is down, list `grafana-local-admin.yaml` under `patches` in `apps/lgtm/kustomization.yaml`, with the target `kind: ConfigMap` and `name: grafana-settings`. The admin's password is then in the Secret `grafana` of `lgtm`.
 
 ## 4. Alert delivery
 
+- **Where alerts go:** each tenant's routing is a starter file, `apps/lgtm/alertmanager/<tenant>.yaml`, yours to change. It sends to Slack by default; Alertmanager's other receivers, such as email, PagerDuty or a webhook, can take its place there, with the receiver's host in `alertmanager-egress.yaml`.
 - **Slack:** each tenant posts to its own incoming webhook. The Secret `lgtm/alertmanager-slack`, in `alertmanager-slack.sops.yaml`, has one key per tenant, with the webhook's URL.
 - **The dead man's switch:** the Watchdog alert pings a URL at a service that notifies you when the pings stop, so a silent Alertmanager is noticed. The Secret `lgtm/alertmanager-dead-mans-switch` has the key `url`. Write that URL's host into `alertmanager-egress.yaml`, which lets Alertmanager reach it.
 

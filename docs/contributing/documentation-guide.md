@@ -51,3 +51,14 @@ The releases' notes in `docs/releases/` are not in `nav.yaml` either: the websit
 - A section lists its pages in the order a reader takes them: the common case first, then the rest.
 - A section ends with a `glob` over its folder, so a new page is on the website even before it is placed in the list.
 - A section with an index page (`README.md`) lists every page in a table, with one line on what each is for. A page added to the section gets its row in the same change.
+
+## 6. A capability page
+
+A capability is shipped with autark8s, for adopters to switch on with little effort. Its page opens for a reader deciding whether to use it, then shows how:
+
+1. **One or two sentences** on what it gives you, in the reader's terms, not the parts' names.
+2. **Built from:** each project it uses, its name linking to the project's website, with one line on its part.
+3. **Use it when** and **Skip it when:** the cases for it, and the honest cases against it.
+4. **You need:** what the reader must bring that autark8s cannot, such as an account, a credential, a DNS zone or room on a node, each with the step that uses it.
+5. **How it works:** how the parts fit together in a cluster, for the reader who has decided to use it.
+6. **The steps,** numbered: add the components with `autark8s add component`, set the settings, write the credentials, then push and check.

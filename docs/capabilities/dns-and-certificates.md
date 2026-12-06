@@ -1,11 +1,30 @@
 # DNS and certificates
 
-How a cluster serves HTTPS: one Gateway, DNS records written for its routes, and Let's Encrypt certificates for its apps' names.
+Serve a cluster's apps over HTTPS at names in your own DNS zone, with no record or certificate to manage by hand: each route gets its DNS record and its certificate on its own.
 
-- **The Gateway** is Envoy Gateway's, on addresses from the cluster's load-balancer pool, which come from its vSwitch file ([Topology](../project/topology.md#vswitchesnameyaml-one-per-vswitch)).
+**Built from:**
+
+- [Envoy Gateway](https://gateway.envoyproxy.io), an implementation of Kubernetes' Gateway API. It is the cluster's shared Gateway, which the apps autark8s ships attach to.
+- [external-dns](https://kubernetes-sigs.github.io/external-dns/). It writes a DNS record for each route.
+- [cert-manager](https://cert-manager.io). It gets and renews a certificate from [Let's Encrypt](https://letsencrypt.org) for each name.
+
+**Use it when** a cluster serves anything that people or other systems reach by name. Most clusters do, and [Observability](observability.md) needs it on the cluster that holds the stack.
+
+**Skip it when** a cluster serves nothing outside itself. Such a cluster takes the self-signed issuer and no external-dns (step 1).
+
+**You need:**
+
+- a DNS zone at AWS Route 53 or Azure DNS. The Azure DNS parts have not run against Azure (step 3);
+- credentials that may change records in that zone, one for each controller (step 3);
+- an email address Let's Encrypt can write to (step 2).
+
+## How it works
+
+- **One Gateway by default:** autark8s gives a cluster one shared Gateway, so its apps are reached, named and given certificates the same way. It is Envoy Gateway's, on addresses from the cluster's load-balancer pool, which come from its vSwitch file ([Topology](../project/topology.md#vswitchesnameyaml-one-per-vswitch)).
 - **external-dns** writes the records of the cluster's HTTPRoutes into your DNS zone.
 - **cert-manager's** ClusterIssuer `letsencrypt-dns01` proves each name to Let's Encrypt with a TXT record in the same zone, so no name has to be reachable first.
 - **An app** brings its own `ListenerSet` and certificate, in a namespace with the label `autark8s.org/gateway-attach: "true"` ([Adding an app](../runbooks/add-an-app.md)).
+- **Your own gateways:** the shared Gateway is a default, not the only way in. A cluster can run gateways, ingress controllers and traffic policies of your own beside it, or leave `infra:envoy-gateway` out. The apps autark8s ships attach to the shared Gateway, so a cluster without it reaches them another way.
 
 ## 1. Add the parts to the cluster
 

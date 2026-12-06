@@ -1,8 +1,35 @@
 # CI runners
 
-GitHub Actions runners on your own cluster: Actions Runner Controller (ARC) starts a runner pod per job, a pull-through registry cache (Zot) keeps image pulls off the public registries' limits, and BuildKit builds images with a shared cache.
+Run your GitHub Actions jobs on your own cluster instead of on GitHub's hosted runners, in runner sets you size for your jobs. A workflow names a set in `runs-on`.
 
-A workflow then names a size in `runs-on`: `autark8s-ci-lite` or `autark8s-ci-heavy`.
+**Built from:**
+
+- [Actions Runner Controller](https://github.com/actions/actions-runner-controller) (ARC), GitHub's operator for self-hosted runners. It starts a runner pod for each job.
+- [Zot](https://zotregistry.dev), an OCI registry, here a pull-through cache. It keeps the runners' image pulls off the public registries' limits.
+- [BuildKit](https://github.com/moby/buildkit), the engine behind `docker build`. It builds images with a cache that every job shares.
+
+**Use it when:**
+
+- jobs are long or heavy, and hosted runners' minutes cost more than a node of your own;
+- jobs need to reach what only your network reaches;
+- builds pull the same images and layers again and again, and a warm cache saves the time.
+
+**Skip it when:**
+
+- hosted runners are fast and cheap enough for your jobs: self-hosted runners are one more thing to keep running;
+- the repositories are public: GitHub advises against self-hosted runners there, because a pull request from anyone runs its code on them.
+
+**You need:**
+
+- a GitHub organisation or repository, and the right to register a GitHub App on it (step 2);
+- a Docker Hub account, for a read-only access token (step 3);
+- a node pool named `runners` in the cluster's topology, for the runners to run on. The starters' sizes assume a runners node with 48 GiB and 16 vCPUs (step 1).
+
+## How it works
+
+- **A runner set** is one size of runner, with a name a workflow puts in `runs-on`. ARC keeps between its least and its most runners, and starts one pod per job.
+- **Two sets to start from:** `autark8s-ci-lite`, 4 GiB, for jobs that only build or check, and `autark8s-ci-heavy`, 10 GiB, for test suites and other heavy jobs. They are starter files: resize them, rename them, remove one, or add sets of your own ([Runner sets](#runner-sets)).
+- **Every set** registers with the same organisation or repository, and runs on the nodes of the `runners` pool (`autark8s.org/pool: runners`, [Topology](../project/topology.md#node_poolspool)).
 
 ## 1. Add the parts to the cluster
 
@@ -18,10 +45,26 @@ Each app gets a folder of starter files under `kubernetes/<cluster>/apps/`. They
 | File, under `kubernetes/<cluster>/apps/`      | Change                                                                               |
 | --------------------------------------------- | ------------------------------------------------------------------------------------ |
 | `arc-runners/scale-set-patch.yaml`            | `githubConfigUrl`: your organisation (`https://github.com/<org>`), or one repository |
-| `arc-runners/{lite,heavy}/kustomization.yaml` | How many runners, and their memory and CPU, for your nodes                           |
+| `arc-runners/{lite,heavy}/kustomization.yaml` | One runner set each: its name, how many runners, and their memory, CPU and disk      |
 | `zot/registries-patch.yaml`                   | The registries the cache serves                                                      |
 | `zot/helmrelease-patch.yaml`                  | The cache's volume size                                                              |
 | `buildkit/kustomization.yaml`                 | The cache's volume size and the memory limit                                         |
+
+### Runner sets
+
+Each set is a folder under `kubernetes/<cluster>/apps/arc-runners/`, listed under `resources` in that folder's `kustomization.yaml`. In the set's own `kustomization.yaml`:
+
+| Value                      | What it sets                                              |
+| -------------------------- | --------------------------------------------------------- |
+| `nameSuffix`               | The suffix of the set's objects, unique to the set        |
+| `runnerScaleSetName`       | The name a workflow puts in `runs-on`                     |
+| `minRunners`, `maxRunners` | How many runners wait idle, and the most that run at once |
+| the volume's `storage`     | Each runner's work disk                                   |
+| `resources`                | Each runner's memory and CPU                              |
+
+- **Add a set:** copy `lite/` to a folder of its own, change its `nameSuffix`, its `runnerScaleSetName` and its sizes, and list the folder under `resources`.
+- **Remove a set:** take its folder out of `resources`, and delete it.
+- **Size them together:** the sets share the `runners` pool's memory. Each set's `maxRunners` times its memory, added up, must fit in what the pool's nodes have for pods, or jobs wait for room.
 
 ## 2. Register a GitHub App
 
