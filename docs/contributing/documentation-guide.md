@@ -34,7 +34,7 @@ Two tests settle most pages:
 `exclude` in `web-docs/nav.yaml` lists these:
 
 - `docs/contributing/`: pages for people who work on autark8s itself.
-- A runbook with no steps recorded: it stays out until its steps are written, and no page on the website links to it.
+- A runbook with no steps recorded, or a runbook or procedure whose steps have not been run: it stays out until its steps are written and run, and no page on the website links to it. A page whose steps have not been run says so at its top.
 - `design/research/`: notes on tools and providers, with their sources.
 - `design/assets/`: images and diagrams the pages use.
 
