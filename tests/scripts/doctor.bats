@@ -38,6 +38,14 @@ setup() {
   [[ "$output" == *"  OK    mise install --locked"* ]]
 }
 
+# The reference project pins tools as their releases are tagged, with a leading v, and mise resolves some without it.
+@test "doctor accepts a tool pinned with a leading v" {
+  run "$repo/autark8s-tools/bin/autark8s-doctor"
+  if [[ "$output" == *"resolves to"* ]]; then
+    echo "$output"; return 1
+  fi
+}
+
 # A project includes the tree's mise.toml, so most of its pins sit in the included file.
 @test "doctor checks the tools pinned in an included mise file" {
   mkdir -p "$BATS_TEST_TMPDIR/project"
