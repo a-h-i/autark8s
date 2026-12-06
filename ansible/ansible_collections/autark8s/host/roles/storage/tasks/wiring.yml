@@ -3,7 +3,7 @@
 # rd.md.uuid, libvirt.
 - name: Read what the boot wiring needs
   ansible.builtin.set_fact:
-    storage_wiring_result: "{{ storage_observed | storage_wiring(storage_declared) }}"
+    storage_wiring_result: "{{ storage_observed | autark8s.host.storage_wiring(storage_declared) }}"
 
 - name: Fail when the drives still differ from the host file
   ansible.builtin.fail:

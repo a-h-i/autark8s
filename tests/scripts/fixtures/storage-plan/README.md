@@ -1,6 +1,6 @@
 # Storage planner fixtures
 
-The storage role's planner (`ansible/roles/storage/filter_plugins/storage_plan.py`) reads two documents:
+The storage role's planner (`ansible/ansible_collections/autark8s/host/plugins/filter/storage_plan.py`) reads two documents:
 
 - `observed`: `{"commands": {<key>: {"rc": <exit code>, "stdout": <raw output>}}}`, one entry per command below, run on the host. The planner does all the parsing. A missing tool is `rc` 127. Output that fails, is empty or isn't in its format is a refusal, never "none", except where the tool's silence is itself the answer: `fstab` and `crypttab` (rc 1 or 127), `domains` (no libvirt), a drive's `md-member` (no superblock, checked against lsblk), and `mdadm-examine` printing nothing when no device carries an md signature.
 - `declared`: `{"storage": <the host file's storage block>, "hardware_drives": [<by-id names>], "has_passphrase": <bool>, "check_mode": <bool>}`. The passphrase itself never reaches the planner.

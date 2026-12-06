@@ -1,0 +1,25 @@
+---
+# The host collection: the roles, playbooks and filters that install a host and set it up to run VMs.
+namespace: autark8s
+name: host
+# The release build writes the tag's version here.
+version: 0.0.0
+readme: README.md
+authors:
+  - The autark8s authors
+description: Installs a host and sets it up to run the VMs of autark8s clusters.
+license:
+  - MPL-2.0
+repository: https://github.com/a-h-i/autark8s
+tags:
+  - infrastructure
+  - linux
+# At least the versions ansible/requirements.yml pins, which are the ones tested.
+dependencies:
+  ansible.posix: ">=2.2.2"
+  community.general: ">=14.0.1"
+  community.crypto: ">=3.6.0"
+  community.libvirt: ">=2.4.0"
+build_ignore:
+  - .ansible
+  - .ansible-lint

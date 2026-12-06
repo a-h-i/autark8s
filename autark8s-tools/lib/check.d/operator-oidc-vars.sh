@@ -4,11 +4,11 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Operators sign in to kubectl, Grafana and Radar through one provider, so
-# kubernetes/clusters/settings/operator-oidc-vars.yaml agrees with talos/oidc.yaml: the same claims and
+# kubernetes/settings/operator-oidc-vars.yaml agrees with talos/oidc.yaml: the same claims and
 # prefix, and, once talos/oidc.yaml names an issuer, the same issuer. OIDC_HOST is the host of
 # OIDC_ISSUER_URL, which the apps' network policies allow.
 check_operator_oidc_vars() {
-  local v=kubernetes/clusters/settings/operator-oidc-vars.yaml t=talos/oidc.yaml bad=0 issuer host files
+  local v=kubernetes/settings/operator-oidc-vars.yaml t=talos/oidc.yaml bad=0 issuer host files
   files=$(check_files)
   grep -qxE "$v|$t" <<<"$files" || return 0
   [[ -f $v && -f $t ]] || return 0

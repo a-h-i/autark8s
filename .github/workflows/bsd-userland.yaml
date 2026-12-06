@@ -8,7 +8,6 @@ on:
       - scripts/**
       - autark8s-tools/**
       - tests/**
-      - ansible/inventory/**
       - images/bsd-userland/**
       - mise.toml
       - mise.lock

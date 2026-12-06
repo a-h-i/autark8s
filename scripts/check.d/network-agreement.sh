@@ -64,11 +64,11 @@ network_lib_lines() (
   done
 )
 
-# network_inventory_lines: the inventory's lines, from topology.sh --list.
+# network_inventory_lines: the inventory's lines, from the tools' inventory script.
 network_inventory_lines() {
   local out
-  out=$(ansible/inventory/topology.sh --list) || {
-    echo "ansible/inventory/topology.sh --list failed" >&2
+  out=$("$CHECK_HOME/lib/inventory" --list) || {
+    echo "autark8s-tools/lib/inventory --list failed" >&2
     return 1
   }
   yq -p json '
@@ -102,6 +102,6 @@ check_network_agreement() {
   lib=$(network_lib_lines | sort -u) || bad=1
   inventory=$(network_inventory_lines | sort -u) || bad=1
   network_differ autark8s-tools/lib/lib.sh "$module" "$lib" && bad=1
-  network_differ "ansible/inventory/topology.sh" "$(grep -E '^(cluster [^ ]+ (bridge|vlan|mtu)|controlplane_out) ' <<<"$module")" "$inventory" && bad=1
+  network_differ "autark8s-tools/lib/inventory" "$(grep -E '^(cluster [^ ]+ (bridge|vlan|mtu)|controlplane_out) ' <<<"$module")" "$inventory" && bad=1
   return "$bad"
 }

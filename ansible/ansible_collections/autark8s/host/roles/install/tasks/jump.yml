@@ -38,7 +38,7 @@
 
     - name: Read the installer's host key
       ansible.builtin.set_fact:
-        install_installer_key: "{{ install_prepared.stdout | install_installer_key }}"
+        install_installer_key: "{{ install_prepared.stdout | autark8s.host.install_installer_key }}"
 
     - name: Refuse to jump without the installer's host key
       ansible.builtin.assert:

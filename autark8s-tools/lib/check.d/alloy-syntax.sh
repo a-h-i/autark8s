@@ -3,16 +3,13 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Every Alloy config an overlay builds is valid: each ConfigMap labelled
+# Every Alloy config a cluster's folders build is valid: each ConfigMap labelled
 # autark8s.org/alloy-config=true is written out as a directory of files and
 # checked with `alloy validate`, the way `alloy run` combines them.
 check_alloy_syntax() {
-  local d built cm tmp out bad=0
-  for d in kubernetes/infrastructure/controllers/* kubernetes/infrastructure/configs/* \
-    kubernetes/apps/* kubernetes/clusters/*; do
-    [[ -d $d && ${d##*/} != base ]] || continue
-    [[ -f $d/kustomization.yaml || -f $d/kustomization.yml || -f $d/Kustomization ]] || continue
-    if ! built=$(kustomize build "$d" 2>&1); then
+  local d dir built cm tmp out bad=0
+  while IFS=$'\t' read -r _ d dir; do
+    if ! built=$(kustomize build "$dir" 2>&1); then
       echo "$d: kustomize build failed"
       sed 's/^/  /' <<<"$built"
       bad=1
@@ -32,6 +29,6 @@ check_alloy_syntax() {
       fi
       rm -rf "$tmp"
     done
-  done
+  done < <(cluster_builds)
   return "$bad"
 }

@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for ansible/roles/install/files/prepare-jump.sh: the initrd it hands to kexec.
+# Tests for ansible/ansible_collections/autark8s/host/roles/install/files/prepare-jump.sh: the initrd it hands to kexec.
 # curl and kexec are stubs: curl serves a tree with an initrd of the length a test asks for,
 # and kexec keeps the initrd it was given.
 
@@ -46,7 +46,7 @@ prepare() {
   tree "$1"
   kept=$BATS_TEST_TMPDIR/kept.img
   cd "$work"
-  PATH=$stubs:$PATH TREE_DIR=$BATS_TEST_TMPDIR/tree KEPT=$kept run sh "$repo/ansible/roles/install/files/prepare-jump.sh" http://tree ""
+  PATH=$stubs:$PATH TREE_DIR=$BATS_TEST_TMPDIR/tree KEPT=$kept run sh "$repo/ansible/ansible_collections/autark8s/host/roles/install/files/prepare-jump.sh" http://tree ""
 }
 
 # archive_start <file> <initrd bytes>: where the cpio archive after the initrd starts; fails unless only zero bytes lie between.

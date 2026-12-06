@@ -2,15 +2,13 @@
 # What the kickstart needs beyond the verdict, and the kickstart as the plan shows it. Changes nothing.
 - name: Read the admins' keys
   ansible.builtin.set_fact:
-    install_admin_keys: >-
-      {{ lookup('ansible.builtin.file', playbook_dir + '/../files/admins.pub').splitlines() | map('trim')
-      | reject('match', '^(#|$)') | list }}
+    install_admin_keys: "{{ admin_ssh_keys | default([]) }}"
 
 - name: Check this install can write the kickstart for the host
   ansible.builtin.set_fact:
     install_kickstart_problems: >-
-      {{ (['ansible/files/admins.pub holds no key'] if install_admin_keys | length == 0 else [])
-      + (['a key in ansible/files/admins.pub holds a double quote'] if install_admin_keys | select('search', '"') | list | length > 0 else []) }}
+      {{ (['no admin has an SSH key in autark8s.yaml'] if install_admin_keys | length == 0 else [])
+      + (['an admin SSH key in autark8s.yaml holds a double quote'] if install_admin_keys | select('search', '"') | list | length > 0 else []) }}
 
 - name: Write the installer's kernel arguments
   ansible.builtin.set_fact:

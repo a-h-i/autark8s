@@ -7,7 +7,8 @@
 #
 # Creates the cluster's age key and stores it in talos/<cluster>/bootstrap.sops.yaml,
 # encrypted to admins only, as `cluster_age_key` and `cluster_age_recipient`.
-# Prints the recipient, which you add to .sops.yaml as the cluster key.
+# Adds the recipient to the project with `autark8s cluster add:age`; without the autark8s CLI
+# installed, prints that command.
 # Refuses if the file already exists. The plaintext key exists only on tmpfs,
 # and only while the script runs.
 set -euo pipefail
@@ -50,4 +51,8 @@ mv -- "$tmp" "$file"
 tmp=""
 
 printf 'Wrote %s, encrypted to admins.\n' "$rel"
-printf 'Add the %s cluster key to .sops.yaml:\n%s\n' "$cluster" "$recipient"
+if command -v autark8s >/dev/null 2>&1; then
+  autark8s --project "$root" cluster add:age "$cluster" "$recipient"
+else
+  printf 'Add the %s cluster key to the project:\nautark8s cluster add:age %s %s\n' "$cluster" "$cluster" "$recipient"
+fi

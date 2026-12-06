@@ -19,6 +19,6 @@
     quiet: true
   vars:
     storage_pf_problems: >-
-      {{ storage_pf_tree.stdout | storage_preflight(storage_pf_ident.stdout, storage_plan_result.protected,
+      {{ storage_pf_tree.stdout | autark8s.host.storage_preflight(storage_pf_ident.stdout, storage_plan_result.protected,
       storage_pf_below | default([]), storage_pf_mounts | default(true)) }}
   when: storage_pf_ident.rc == 0

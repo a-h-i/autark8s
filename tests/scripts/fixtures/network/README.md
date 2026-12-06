@@ -1,6 +1,6 @@
 # Network role fixtures
 
-The network role's filters (`ansible/roles/network/filter_plugins/network.py`) read `network_probe`, the raw outputs of the probe (`tasks/probe.yml`):
+The network role's filters (`ansible/ansible_collections/autark8s/host/plugins/filter/network.py`) read `network_probe`, the raw outputs of the probe (`tasks/probe.yml`):
 
 | Key           | Command                                                                                                                         |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------- |

@@ -29,7 +29,7 @@ The repo ships with example keys so that its checks and examples work. They are 
 - **How they are made:** each public key is the SHA-256 hash of a published phrase and a label. No key pair was generated, so there is no private half to leak.
   - An age public key is any 32 bytes, so the recipient is the hash itself.
   - An Ed25519 SSH public key is a point on the curve, which about half of all 32-byte values are. A counter is appended to the label, and the first hash that is a point is the key.
-- **How to check:** `scripts/example-keys` holds the phrase and prints the keys: the example admin's age recipient and SSH key, and one age recipient per cluster name. They are the keys in `.sops.yaml` and `ansible/files/admins.pub`.
+- **How to check:** `scripts/example-keys` holds the phrase and prints the keys: the example admin's age recipient and SSH key, and one age recipient per cluster name. They are the keys in `.sops.yaml` and under `admins` in `autark8s.yaml`.
 - **The example secrets:** the encrypted files the repo ships with are encrypted to these keys, with random or placeholder values. They show where each secret lives and what it is called, and nothing can read them.
 
 That makes them safe to leave by accident, and useless to keep: you can't decrypt a secret encrypted to them, and you can't log in with the SSH key. A copy of the repo that still has them is locked out, not exposed. Replace both before you encrypt anything or set up a host.
@@ -43,9 +43,13 @@ That makes them safe to leave by accident, and useless to keep: you can't decryp
 
    It prints your public key, which starts with `age1`. Keep the file private and backed up.
 
-2. **`.sops.yaml`:** under `x-admins`, replace `example-admin` and its key with a name for you and your public key. Use that name in every rule under `creation_rules`.
+2. **`autark8s.yaml`:** under `admins`, replace `example-admin` with a name for you, its `age_key` with your public key and its `ssh_key` with your SSH public key, one entry per admin. Delete the `clusters` section: its keys are examples too.
 
-3. **`ansible/files/admins.pub`:** replace the example line with your SSH public key, one line per admin.
+3. **`.sops.yaml`:** write it from the project file. It is never edited by hand.
+
+   ```
+   autark8s sops render
+   ```
 
 4. **The example secrets:** the encrypted files in the repo are encrypted to the example key, so nobody can read them, and Ansible stops at the first one. Delete them:
 
@@ -65,14 +69,14 @@ That makes them safe to leave by accident, and useless to keep: you can't decryp
    sops encrypt --in-place accounts/hetzner-robot.sops.yaml
    ```
 
-7. **Each cluster's keys.** The cluster keys under `x-cluster-keys` are examples too: each cluster needs a key of its own, and its own Talos secrets. For every cluster in `topology/clusters/`, with your age key in place and `XDG_RUNTIME_DIR` on tmpfs (on macOS, make a RAM disk with `autark8s-ramdisk`):
+7. **Each cluster's keys.** Each cluster needs a key of its own, and its own Talos secrets. For every cluster in `topology/clusters/`, with your age key in place and `XDG_RUNTIME_DIR` on tmpfs (on macOS, make a RAM disk with `autark8s-ramdisk`):
 
    ```
    autark8s-cluster-key-init <cluster>
    autark8s-talos-secrets-init <cluster>
    ```
 
-   The first prints the cluster's age recipient: put it into `.sops.yaml` under `x-cluster-keys`, in place of the example key. The second writes `talos/<cluster>/secrets.sops.yaml` and the public `talos/<cluster>/kubernetes-ca.crt`. Commit the new files. [design/secrets.md](../design/secrets.md) says what each one holds.
+   The first adds the cluster's age recipient to `autark8s.yaml`, which gives the cluster its rule in `.sops.yaml`. Without the `autark8s` CLI installed it prints the `autark8s cluster add:age` command instead: run it. The second writes `talos/<cluster>/secrets.sops.yaml` and the public `talos/<cluster>/kubernetes-ca.crt`. Commit the new files. [design/secrets.md](../design/secrets.md) says what each one holds.
 
 8. **Each cluster's OpenTofu state.** State and plans are encrypted before they leave your machine, with a passphrase per cluster:
 

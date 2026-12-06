@@ -46,6 +46,13 @@ encryption:
       cidr: 10.128.0.0/9
     ingress:
       enabled: true
+# Nodes announce the addresses of LoadBalancer Services on their L2 network, where a pool gives a Service one.
+l2announcements:
+  enabled: true
+# The announcements' leases need more API requests than the default allows.
+k8sClientRateLimit:
+  qps: 20
+  burst: 40
 # Default deny for every pod, both directions: a pod gets only what a policy allows.
 policyEnforcementMode: always
 # A change to cilium-config rolls the agents and the operator; without these it waits for a restart.

@@ -5,12 +5,13 @@ on:
   push:
     branches: [main]
     paths:
-      - ansible/roles/install/**
-      - ansible/roles/storage/**
-      - ansible/playbooks/install.yml
-      - ansible/playbooks/storage.yml
-      - ansible/inventory/**
-      - ansible/ansible.cfg
+      - ansible/ansible_collections/autark8s/host/roles/install/**
+      - ansible/ansible_collections/autark8s/host/roles/storage/**
+      - ansible/ansible_collections/autark8s/host/plugins/filter/**
+      - ansible/ansible_collections/autark8s/host/playbooks/install.yml
+      - ansible/ansible_collections/autark8s/host/playbooks/storage.yml
+      - autark8s-tools/lib/inventory
+      - autark8s-tools/bin/autark8s-ansible
       - ansible/requirements.yml
       - autark8s-tools/bin/autark8s-ansible
       - autark8s-tools/lib/lib.sh
@@ -26,12 +27,13 @@ on:
       - .github/workflows/install-vm.yaml
   pull_request:
     paths:
-      - ansible/roles/install/**
-      - ansible/roles/storage/**
-      - ansible/playbooks/install.yml
-      - ansible/playbooks/storage.yml
-      - ansible/inventory/**
-      - ansible/ansible.cfg
+      - ansible/ansible_collections/autark8s/host/roles/install/**
+      - ansible/ansible_collections/autark8s/host/roles/storage/**
+      - ansible/ansible_collections/autark8s/host/plugins/filter/**
+      - ansible/ansible_collections/autark8s/host/playbooks/install.yml
+      - ansible/ansible_collections/autark8s/host/playbooks/storage.yml
+      - autark8s-tools/lib/inventory
+      - autark8s-tools/bin/autark8s-ansible
       - ansible/requirements.yml
       - autark8s-tools/bin/autark8s-ansible
       - autark8s-tools/lib/lib.sh

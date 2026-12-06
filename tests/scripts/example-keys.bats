@@ -4,7 +4,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Tests for scripts/example-keys, and for the example keys in .sops.yaml and
-# ansible/files/admins.pub being the ones it derives.
+# autark8s.yaml being the ones it derives.
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
@@ -37,12 +37,12 @@ secret() {
   [ -n "$name" ]
 }
 
-@test "admins.pub holds the derived example SSH key, and nothing else" {
-  [ "$(cat "$repo/ansible/files/admins.pub")" = "$("$repo/scripts/example-keys" admin-ssh)" ]
+@test "the project's only admin SSH key is the derived example key" {
+  [ "$(yq '.admins[].ssh_key' "$repo/autark8s.yaml")" = "$("$repo/scripts/example-keys" admin-ssh | cut -d' ' -f1,2)" ]
 }
 
 @test "the example SSH key is a key OpenSSH reads" {
-  run ssh-keygen -lf "$repo/ansible/files/admins.pub"
+  run ssh-keygen -lf /dev/stdin <<<"$(yq '.admins[].ssh_key' "$repo/autark8s.yaml")"
   [ "$status" -eq 0 ]
   [[ "$output" == *"ED25519"* ]]
 }
@@ -55,13 +55,13 @@ secret() {
 }
 
 @test "sops encrypts a cluster's secret to the example admin and that cluster's key, values only" {
-  secret kubernetes/apps/ci/x/secret.sops.yaml
-  run sops encrypt --in-place kubernetes/apps/ci/x/secret.sops.yaml
+  secret kubernetes/ci/apps/x/secret.sops.yaml
+  run sops encrypt --in-place kubernetes/ci/apps/x/secret.sops.yaml
   [ "$status" -eq 0 ]
-  run yq '[.sops.age[].recipient] | sort | join(" ")' kubernetes/apps/ci/x/secret.sops.yaml
+  run yq '[.sops.age[].recipient] | sort | join(" ")' kubernetes/ci/apps/x/secret.sops.yaml
   [ "$output" = "$(printf '%s\n' "$("$repo/scripts/example-keys" admin-age)" "$("$repo/scripts/example-keys" cluster-age ci)" | sort | tr '\n' ' ' | sed 's/ $//')" ]
-  [ "$(yq '.metadata.name' kubernetes/apps/ci/x/secret.sops.yaml)" = x ]
-  [[ "$(yq '.stringData.password' kubernetes/apps/ci/x/secret.sops.yaml)" == "ENC["* ]]
+  [ "$(yq '.metadata.name' kubernetes/ci/apps/x/secret.sops.yaml)" = x ]
+  [[ "$(yq '.stringData.password' kubernetes/ci/apps/x/secret.sops.yaml)" == "ENC["* ]]
 }
 
 @test "sops encrypts a Talos secret to the admins only, the whole file" {

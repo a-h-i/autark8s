@@ -25,7 +25,7 @@ The rendered rules have script tests; nothing offline proves them on a running h
 
 ## 3. The host
 
-- **Where the rules are set:** the template `ansible/roles/nftables/templates/autark8s.nft.j2`, which the role renders into one nftables table and loads atomically.
+- **Where the rules are set:** the template `ansible/ansible_collections/autark8s/host/roles/nftables/templates/autark8s.nft.j2`, which the role renders into one nftables table and loads atomically.
 - **Earlier names:** a host set up under another project name holds that name's table, `/etc/nftables.d/<name>.nft` and `<name>-firewall.service`. List the name in `nftables_earlier_names`: the role's ruleset deletes that table in the same `nft -f` that loads its own, and the role removes the file and the unit.
 - **In:** SSH and ICMP. On a host that runs a control plane, also the Kubernetes and Talos API ports, 6443 and 50000, on the host's address from the uplink, for the API proxy ([api-proxy.md](api-proxy.md)). The host has no address in any node network.
 - **Forwarded out:** the nodes' way-out networks, to public destinations only, behind NAT. Private ranges are refused, so a node can't reach another cluster through the host.

@@ -52,7 +52,7 @@ while read -r _ commit _ _; do
   mkdir -- "$tree" || die "mkdir failed"
   git -C "$root" archive --format=tar "$commit" | tar -xf - -C "$tree" || die "can't read commit $commit"
   echo "pre-push: checking commit ${commit:0:12}" >&2
-  AUTARK8S_PROJECT=$tree ANSIBLE_COLLECTIONS_PATH=${ANSIBLE_COLLECTIONS_PATH:-$root/ansible/collections} \
+  AUTARK8S_PROJECT=$tree ANSIBLE_COLLECTIONS_PATH=${ANSIBLE_COLLECTIONS_PATH:-$tree/ansible:$root/ansible/collections} \
     KUBECONFORM_CACHE=${KUBECONFORM_CACHE:-$root/.cache/kubeconform} MISE_TRUSTED_CONFIG_PATHS=$tree \
     mise -C "$tree" run pre-push </dev/null || status=1
 done

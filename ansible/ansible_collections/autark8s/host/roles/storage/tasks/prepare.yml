@@ -11,7 +11,7 @@
 
 - name: Find the LUKS volumes the run keeps
   ansible.builtin.set_fact:
-    storage_found_luks: "{{ storage_observed | storage_prepare(storage_declared) }}"
+    storage_found_luks: "{{ storage_observed | autark8s.host.storage_prepare(storage_declared) }}"
 
 - name: Look for each LUKS volume's keyfile
   ansible.builtin.stat:

@@ -9,18 +9,24 @@
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
-  fx=$BATS_TEST_TMPDIR/repo
-  mkdir -p "$fx"
-  cp -r "$repo/kubernetes" "$fx/"
+  source "$repo/autark8s-tools/lib/lib.sh"
+  project=$BATS_TEST_TMPDIR/project
+  mkdir "$project"
+  cp -r "$repo/examples/reference/autark8s.yaml" "$repo/examples/reference/kubernetes" "$project/"
+  export AUTARK8S_PLATFORM=$repo/kubernetes REPO_ROOT=$project HOME=$BATS_TEST_TMPDIR project
+  export -f built compose_cluster platform_dir project_root die
   unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
+  cd "$project"
 }
 
-# built <layer> <cluster>: the layer's build with Flux's substitution, from the settings of the
-# layer's Kustomization. An object that opts out (substitute: disabled) is left as built.
+# built <layer> <cluster>: the cluster's layer folder, composed with the platform, built with Flux's substitution from the
+# settings of the layer's Kustomization. An object that opts out (substitute: disabled) is left as built.
 built() {
-  local vars out
-  mapfile -t vars < <(yq -N '.data | to_entries | .[] | .key + "=" + .value' "$fx/kubernetes/clusters/$2/cluster-vars.yaml" "$fx"/kubernetes/clusters/settings/*-vars.yaml)
-  out=$(kustomize build "$fx/kubernetes/$1/$2")
+  local vars out w
+  w=$(mktemp -d "$BATS_TEST_TMPDIR/tree.XXXXXX")
+  compose_cluster "$2" "$w" || return 1
+  mapfile -t vars < <(yq -N '.data | to_entries | .[] | .key + "=" + .value' "$project/kubernetes/$2/cluster-vars.yaml" "$project"/kubernetes/settings/*-vars.yaml)
+  out=$(kustomize build "$w/kubernetes/$2/$1")
   {
     yq 'select(.metadata.annotations["kustomize.toolkit.fluxcd.io/substitute"] != "disabled")' <<<"$out" | env -i "${vars[@]}" "$(command -v flux)" envsubst --strict
     echo '---'
@@ -28,19 +34,19 @@ built() {
   }
 }
 
-set_var() { yq -i ".data.$2 = \"$3\"" "$fx/kubernetes/clusters/settings/$1-vars.yaml"; }
+set_var() { yq -i ".data.$2 = \"$3\"" "$project/kubernetes/settings/$1-vars.yaml"; }
 
 @test "Mimir, Loki and Tempo take the object store from the ConfigMap" {
-  run bash -c "$(declare -f built); fx=$fx; built apps observability | yq -N 'select(.kind == \"HelmRelease\" and (.metadata.name == \"mimir\" or .metadata.name == \"loki\" or .metadata.name == \"tempo\")) | .metadata.name + \" \" + ([.. | select(tag == \"!!map\" and has(\"configMapRef\")) | .configMapRef.name] | join(\",\"))'"
+  run bash -c "built apps observability | yq -N 'select(.kind == \"HelmRelease\" and (.metadata.name == \"mimir\" or .metadata.name == \"loki\" or .metadata.name == \"tempo\")) | .metadata.name + \" \" + ([.. | select(tag == \"!!map\" and has(\"configMapRef\")) | .configMapRef.name] | join(\",\"))'"
   [ "$status" -eq 0 ]
   [ "$(grep -c ' object-storage$' <<<"$output")" -eq 3 ]
 }
 
 @test "the domain reaches the ingest and Grafana listeners, their certificates, Grafana's address and Radar's callback" {
   set_var dns DNS_DOMAIN sentinel.example.org
-  run bash -c "$(declare -f built); fx=$fx; built apps observability | yq -N '[select(.kind == \"ListenerSet\").spec.listeners[].hostname, select(.kind == \"Certificate\").spec.dnsNames[], select(.kind == \"ConfigMap\" and .metadata.name == \"grafana-settings\").data.GF_SERVER_ROOT_URL, select(.kind == \"ConfigMap\" and .metadata.name == \"radar-oidc-values\").data[\"values.yaml\"]] | .[]' | grep -c 'sentinel.example.org'"
+  run bash -c "built apps observability | yq -N '[select(.kind == \"ListenerSet\").spec.listeners[].hostname, select(.kind == \"Certificate\").spec.dnsNames[], select(.kind == \"ConfigMap\" and .metadata.name == \"grafana-settings\").data.GF_SERVER_ROOT_URL, select(.kind == \"ConfigMap\" and .metadata.name == \"radar-oidc-values\").data[\"values.yaml\"]] | .[]' | grep -c 'sentinel.example.org'"
   [ "$output" -eq 8 ]
-  run bash -c "$(declare -f built); fx=$fx; built apps observability | grep -c 'infra.example.com'"
+  run bash -c "built apps observability | grep -c 'infra.example.com'"
   [ "$output" = 0 ]
 }
 
@@ -49,11 +55,11 @@ set_var() { yq -i ".data.$2 = \"$3\"" "$fx/kubernetes/clusters/settings/$1-vars.
   set_var operator-oidc OIDC_HOST sentinel.example.org
   set_var operator-oidc GRAFANA_OIDC_AUTH_URL https://sentinel.example.org/authorize
   set_var operator-oidc OIDC_GROUPS_CLAIM sentinel-groups
-  run bash -c "$(declare -f built); fx=$fx; built apps observability | yq -N 'select(.kind == \"ConfigMap\" and .metadata.name == \"grafana-settings\") | .data | .GF_AUTH_GENERIC_OAUTH_AUTH_URL + \" \" + .GF_AUTH_GENERIC_OAUTH_GROUPS_ATTRIBUTE_PATH'"
+  run bash -c "built apps observability | yq -N 'select(.kind == \"ConfigMap\" and .metadata.name == \"grafana-settings\") | .data | .GF_AUTH_GENERIC_OAUTH_AUTH_URL + \" \" + .GF_AUTH_GENERIC_OAUTH_GROUPS_ATTRIBUTE_PATH'"
   [ "$output" = "https://sentinel.example.org/authorize sentinel-groups" ]
-  run bash -c "$(declare -f built); fx=$fx; built apps observability | yq -N 'select(.kind == \"ConfigMap\" and .metadata.name == \"radar-oidc-values\") | .data[\"values.yaml\"]' | yq '.auth.oidc | .issuerURL + \" \" + .groupsClaim'"
+  run bash -c "built apps observability | yq -N 'select(.kind == \"ConfigMap\" and .metadata.name == \"radar-oidc-values\") | .data[\"values.yaml\"]' | yq '.auth.oidc | .issuerURL + \" \" + .groupsClaim'"
   [ "$output" = "https://sentinel.example.org sentinel-groups" ]
-  run bash -c "$(declare -f built); fx=$fx; built apps observability | yq -N 'select(.kind == \"CiliumNetworkPolicy\" and (.metadata.name == \"grafana\" or .metadata.name == \"radar-egress\")) | .spec.egress[].toFQDNs[].matchName' | grep -c '^sentinel.example.org$'"
+  run bash -c "built apps observability | yq -N 'select(.kind == \"CiliumNetworkPolicy\" and (.metadata.name == \"grafana\" or .metadata.name == \"radar-egress\")) | .spec.egress[].toFQDNs[].matchName' | grep -c '^sentinel.example.org$'"
   [ "$output" -eq 2 ]
 }
 
@@ -61,18 +67,18 @@ set_var() { yq -i ".data.$2 = \"$3\"" "$fx/kubernetes/clusters/settings/$1-vars.
   set_var operator-oidc OIDC_PREFIX "sentinel:"
   set_var operator-oidc GRAFANA_OIDC_CLIENT_ID sentinel-grafana
   set_var operator-oidc RADAR_OIDC_CLIENT_ID sentinel-radar
-  run bash -c "$(declare -f built); fx=$fx; built infrastructure/configs observability | yq -N 'select(.kind == \"ClusterRoleBinding\" and (.metadata.name == \"oidc-admin\" or .metadata.name == \"oidc-developer\")) | .subjects[0].name'"
+  run bash -c "built configs observability | yq -N 'select(.kind == \"ClusterRoleBinding\" and (.metadata.name == \"oidc-admin\" or .metadata.name == \"oidc-developer\")) | .subjects[0].name'"
   [ "$output" = "$(printf 'sentinel:admin\nsentinel:developer')" ]
-  run bash -c "$(declare -f built); fx=$fx; built apps observability | yq -N 'select(.kind == \"ConfigMap\" and .metadata.name == \"grafana-settings\") | .data.GF_AUTH_GENERIC_OAUTH_CLIENT_ID'"
+  run bash -c "built apps observability | yq -N 'select(.kind == \"ConfigMap\" and .metadata.name == \"grafana-settings\") | .data.GF_AUTH_GENERIC_OAUTH_CLIENT_ID'"
   [ "$output" = sentinel-grafana ]
-  run bash -c "$(declare -f built); fx=$fx; built apps observability | yq -N 'select(.kind == \"ConfigMap\" and .metadata.name == \"radar-oidc-values\") | .data[\"values.yaml\"]' | yq '.auth.oidc.clientID'"
+  run bash -c "built apps observability | yq -N 'select(.kind == \"ConfigMap\" and .metadata.name == \"radar-oidc-values\") | .data[\"values.yaml\"]' | yq '.auth.oidc.clientID'"
   [ "$output" = sentinel-radar ]
 }
 
 @test "Grafana has no password login unless the opt-in patch is listed, and the patch turns both settings off" {
-  run bash -c "$(declare -f built); fx=$fx; built apps observability | yq -N 'select(.kind == \"ConfigMap\" and .metadata.name == \"grafana-settings\") | .data.GF_AUTH_DISABLE_LOGIN_FORM + \" \" + .data.GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION'"
+  run bash -c "built apps observability | yq -N 'select(.kind == \"ConfigMap\" and .metadata.name == \"grafana-settings\") | .data.GF_AUTH_DISABLE_LOGIN_FORM + \" \" + .data.GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION'"
   [ "$output" = "true true" ]
-  yq -i '.patches += [{"path": "grafana-local-admin.yaml", "target": {"kind": "ConfigMap", "name": "grafana-settings"}}]' "$fx/kubernetes/apps/observability/lgtm/kustomization.yaml"
-  run bash -c "$(declare -f built); fx=$fx; built apps observability | yq -N 'select(.kind == \"ConfigMap\" and .metadata.name == \"grafana-settings\") | .data.GF_AUTH_DISABLE_LOGIN_FORM + \" \" + .data.GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION'"
+  yq -i '.patches += [{"path": "grafana-local-admin.yaml", "target": {"kind": "ConfigMap", "name": "grafana-settings"}}]' "$project/kubernetes/observability/apps/lgtm/kustomization.yaml"
+  run bash -c "built apps observability | yq -N 'select(.kind == \"ConfigMap\" and .metadata.name == \"grafana-settings\") | .data.GF_AUTH_DISABLE_LOGIN_FORM + \" \" + .data.GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION'"
   [ "$output" = "false false" ]
 }

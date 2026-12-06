@@ -8,14 +8,14 @@
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   export ANSIBLE_CONFIG=$BATS_TEST_TMPDIR/ansible.cfg ANSIBLE_LOCAL_TEMP=$BATS_TEST_TMPDIR/tmp ANSIBLE_PYTHON_INTERPRETER=$(command -v python3)
-  export ANSIBLE_ROLES_PATH=$repo/ansible/roles
+  export ANSIBLE_COLLECTIONS_PATH=$repo/ansible:$repo/ansible/collections
   : >"$ANSIBLE_CONFIG"
   cat >"$BATS_TEST_TMPDIR/play.yml" <<'PLAY'
 - name: Alloy
   hosts: localhost
   gather_facts: false
   roles:
-    - alloy
+    - autark8s.host.alloy
 PLAY
 }
 
@@ -42,10 +42,10 @@ render_config() {
   gather_facts: false
   tasks:
     - name: Load the role's defaults
-      ansible.builtin.include_vars: "{{ repo }}/ansible/roles/alloy/defaults/main.yml"
+      ansible.builtin.include_vars: "{{ repo }}/ansible/ansible_collections/autark8s/host/roles/alloy/defaults/main.yml"
     - name: Render the config
       ansible.builtin.template:
-        src: "{{ repo }}/ansible/roles/alloy/templates/config.alloy.j2"
+        src: "{{ repo }}/ansible/ansible_collections/autark8s/host/roles/alloy/templates/config.alloy.j2"
         dest: "{{ out }}"
         mode: "0600"
 PLAY

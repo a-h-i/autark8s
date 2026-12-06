@@ -48,7 +48,7 @@
 #   host rescue     turns on the rescue system with the admins' keys, for the next
 #                   boot. --reset also resets the server; a server with a host
 #                   file needs --confirm <its name>. --off turns rescue off.
-#   keys            adds the keys in ansible/files/admins.pub to Robot's key
+#   keys            adds the admins' SSH keys in autark8s.yaml to Robot's key
 #                   store, and lists keys only Robot has. Without --apply, it
 #                   changes nothing.
 #   vswitch list    every vSwitch in Robot: VLAN, whether it is cancelled, subnets,
@@ -97,7 +97,7 @@ api=https://robot-ws.your-server.de
 root=$(project_root) || exit 1
 tools=$(tools_root)
 creds=accounts/hetzner-robot.sops.yaml
-admins=ansible/files/admins.pub
+admins="admins in autark8s.yaml"
 auth=
 
 # curl_quote <s>: escape a backslash or double quote for a quoted value in curl's config.
@@ -156,18 +156,16 @@ robot_keys() {
   robot --none-if NOT_FOUND /key | yq -p json '.[].key | .fingerprint + "\t" + .name'
 }
 
-# The keys in admins.pub, one per line: fingerprint<TAB>name<TAB>key, with the
-# MD5 fingerprint Robot shows, and the key's comment as its name.
+# The admins' SSH keys in autark8s.yaml, one per line: fingerprint<TAB>name<TAB>key, with the
+# MD5 fingerprint Robot shows, and the admin's name.
 admin_keys() {
-  [[ -f $root/$admins ]] || die "no admin keys: $admins"
-  local line fp name
-  while IFS= read -r line || [[ -n $line ]]; do
-    [[ -n $line && $line != \#* ]] || continue
-    fp=$(ssh-keygen -E md5 -lf /dev/stdin <<<"$line" | awk '{print $2}') || die "not an SSH public key in $admins: $line"
-    fp=${fp#MD5:}
-    name=$(cut -d' ' -f3- -s <<<"$line")
-    printf '%s\t%s\t%s\n' "$fp" "${name:-$fp}" "$line"
-  done <"$root/$admins"
+  local name key fp found=
+  while IFS=$'\t' read -r name key; do
+    fp=$(ssh-keygen -E md5 -lf /dev/stdin <<<"$key" | awk '{print $2}') || die "not an SSH public key in $admins: $name"
+    printf '%s\t%s\t%s\n' "${fp#MD5:}" "$name" "$key"
+    found=1
+  done < <(yq '(.admins // {}) | to_entries[] | select(.value.ssh_key != null) | .key + "\t" + .value.ssh_key' "$root/autark8s.yaml")
+  [[ -n $found ]] || die "no admin has an SSH key: $admins"
 }
 
 # The host files, by main IP.

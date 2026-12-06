@@ -3,16 +3,19 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# No encrypted file under kubernetes/**/base/** or kubernetes/clusters/**
+# Under kubernetes/, an encrypted file sits only in a cluster's controllers, configs or apps: not in
+# the settings, not directly in a cluster's folder, and not in the platform's own folders
 # (design/secrets.md §2). A file counts as encrypted when it has top-level SOPS
 # metadata: a `sops:` key in YAML, or `sops_` keys in dotenv files.
 check_sops_placement() {
   local f bad=0
   while IFS= read -r f; do
     if grep -qE '^sops(:|_)' "$f" 2>/dev/null; then
-      echo "$f: encrypted files may not sit under a base or kubernetes/clusters"
+      echo "$f: an encrypted file under kubernetes/ belongs in a cluster's controllers, configs or apps"
       bad=1
     fi
-  done < <(check_files | grep -E '^kubernetes/((.+/)?base/|clusters/)')
+  done < <(check_files | grep -E '^kubernetes/' \
+    | grep -E -v '^kubernetes/[^/]+/(controllers|configs|apps)/.|^$' \
+    | cat - <(check_files | grep -E '^kubernetes/(cluster|controllers|configs|apps|settings)/') | sort -u)
   return "$bad"
 }

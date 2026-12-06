@@ -8,7 +8,7 @@
 - name: Run the observation commands
   ansible.builtin.command:
     argv: "{{ storage_observe_argv + item.argv }}"
-  loop: "{{ storage_commands | dict2items(key_name='key', value_name='argv') + hardware_drives | storage_drive_commands }}"
+  loop: "{{ storage_commands | dict2items(key_name='key', value_name='argv') + hardware_drives | autark8s.host.storage_drive_commands }}"
   loop_control:
     label: "{{ item.key }}"
   register: storage_first
@@ -18,12 +18,12 @@
 
 - name: Collect the first observation
   ansible.builtin.set_fact:
-    storage_observed: "{{ storage_first.results | storage_collect }}"
+    storage_observed: "{{ storage_first.results | autark8s.host.storage_collect }}"
 
 - name: Run the follow-up commands
   ansible.builtin.command:
     argv: "{{ storage_observe_argv + item.argv }}"
-  loop: "{{ storage_observed | storage_probes(storage_declared) }}"
+  loop: "{{ storage_observed | autark8s.host.storage_probes(storage_declared) }}"
   loop_control:
     label: "{{ item.key }}"
   register: storage_followups
@@ -33,12 +33,12 @@
 
 - name: Collect the follow-ups
   ansible.builtin.set_fact:
-    storage_observed: "{{ storage_followups.results | storage_collect(storage_observed) }}"
+    storage_observed: "{{ storage_followups.results | autark8s.host.storage_collect(storage_observed) }}"
 
 - name: Run the follow-up commands that the first ones call for
   ansible.builtin.command:
     argv: "{{ storage_observe_argv + item.argv }}"
-  loop: "{{ storage_observed | storage_probes(storage_declared) | rejectattr('key', 'in', storage_observed.commands) }}"
+  loop: "{{ storage_observed | autark8s.host.storage_probes(storage_declared) | rejectattr('key', 'in', storage_observed.commands) }}"
   loop_control:
     label: "{{ item.key }}"
   register: storage_followups
@@ -48,12 +48,12 @@
 
 - name: Collect the whole observation
   ansible.builtin.set_fact:
-    storage_observed: "{{ storage_followups.results | storage_collect(storage_observed) }}"
+    storage_observed: "{{ storage_followups.results | autark8s.host.storage_collect(storage_observed) }}"
 
 - name: Name each VM block disk's device as lsblk does
   ansible.builtin.command:
     argv: "{{ storage_observe_argv + item.argv }}"
-  loop: "{{ storage_observed | storage_vm_probes(storage_declared) }}"
+  loop: "{{ storage_observed | autark8s.host.storage_vm_probes(storage_declared) }}"
   loop_control:
     label: "{{ item.key }}"
   register: storage_vm_disks
@@ -63,4 +63,4 @@
 
 - name: Add the VM disks to the observation
   ansible.builtin.set_fact:
-    storage_observed: "{{ storage_vm_disks.results | storage_collect(storage_observed) }}"
+    storage_observed: "{{ storage_vm_disks.results | autark8s.host.storage_collect(storage_observed) }}"

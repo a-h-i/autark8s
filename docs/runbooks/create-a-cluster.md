@@ -32,7 +32,7 @@ The cluster's file says which hosts its VMs run on, and that decides what each h
    autark8s-deploy-key-init <cluster>
    ```
 
-   `cluster-key-init` prints the cluster's age recipient. Put it under `x-cluster-keys` in `.sops.yaml`, and copy another cluster's rule under `creation_rules` for the new cluster's folders, with its recipient. [design/secrets.md](../../design/secrets.md) says what each file holds.
+   `cluster-key-init` adds the cluster's age recipient to `autark8s.yaml`, which gives the cluster its rule in `.sops.yaml`. Without the `autark8s` CLI installed it prints the `autark8s cluster add:age <cluster> <recipient>` command instead: run it. [design/secrets.md](../../design/secrets.md) says what each file holds.
 
 2. **The deploy key (person):** add the public key `deploy-key-init` printed to your GitHub repository as a read-only deploy key named `flux-<cluster>` ([getting started](../getting-started.md#6-bootstrap-a-cluster), section 6).
 3. **The state's secrets (person):** `autark8s-tofu-state-init <cluster>` writes `tofu/clusters/<cluster>/state.sops.yaml`; write `backend.sops.yaml` and `dns.sops.yaml` beside it as [getting started](../getting-started.md#4-set-up-the-cluster-roots) section 4 says.

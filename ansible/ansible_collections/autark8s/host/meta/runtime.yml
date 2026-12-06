@@ -1,0 +1,3 @@
+---
+# The oldest ansible-core the collection is tested on.
+requires_ansible: ">=2.22.0"

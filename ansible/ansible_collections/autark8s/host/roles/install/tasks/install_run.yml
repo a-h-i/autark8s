@@ -3,7 +3,7 @@
 - name: Check that one host is named twice (G1)
   ansible.builtin.set_fact:
     install_name_problems: >-
-      {{ install_host | default(none) | install_names(erase_confirmed | default(none), ansible_play_hosts_all,
+      {{ install_host | default(none) | autark8s.host.install_names(erase_confirmed | default(none), ansible_play_hosts_all,
       ansible_limit | default('all'), ansible_check_mode) }}
 
 - name: Refuse unless one host is named twice
@@ -37,7 +37,7 @@
 
     - name: Check luks_passphrase against the rules for a passphrase
       ansible.builtin.set_fact:
-        install_passphrase_problems: "{{ luks_passphrase | default(none) | install_passphrase_errors }}"
+        install_passphrase_problems: "{{ luks_passphrase | default(none) | autark8s.host.install_passphrase_errors }}"
       no_log: true
 
     - name: Describe the host as its host file declares it
@@ -55,7 +55,7 @@
 
     - name: Observe the server, read only
       ansible.builtin.raw: "{{ item.cmd }}"
-      loop: "{{ install_declared | install_commands }}"
+      loop: "{{ install_declared | autark8s.host.install_commands }}"
       loop_control:
         label: "{{ item.key }}"
       register: install_raw
@@ -68,7 +68,7 @@
 
     - name: Judge the server
       ansible.builtin.set_fact:
-        install_verdict: "{{ install_raw.results | install_collect | install_guard(install_declared) }}"
+        install_verdict: "{{ install_raw.results | autark8s.host.install_collect | autark8s.host.install_guard(install_declared) }}"
 
     - name: Write the kickstart, as the plan shows it
       ansible.builtin.include_tasks: kickstart.yml

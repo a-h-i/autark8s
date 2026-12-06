@@ -14,7 +14,7 @@ setup() {
   mkdir -p "$HOME" "$TMPDIR"
   export ANSIBLE_CONFIG=$BATS_TEST_TMPDIR/ansible.cfg ANSIBLE_LOCAL_TEMP=$BATS_TEST_TMPDIR/ansible-local
   export ANSIBLE_REMOTE_TEMP=$BATS_TEST_TMPDIR/ansible-remote ANSIBLE_PYTHON_INTERPRETER=$(command -v python3)
-  export ANSIBLE_ROLES_PATH=$repo/ansible/roles ANSIBLE_NOCOLOR=1
+  export ANSIBLE_COLLECTIONS_PATH=$repo/ansible:$repo/ansible/collections ANSIBLE_NOCOLOR=1
   : >"$ANSIBLE_CONFIG"
   stub=$BATS_TEST_TMPDIR/stub
   mkdir -p "$stub/bin"
@@ -33,7 +33,7 @@ setup() {
   tasks:
     - name: Run one of the storage role's apply steps
       ansible.builtin.include_role:
-        name: storage
+        name: autark8s.host.storage
         tasks_from: "{{ storage_test_op }}"
 EOF
 }

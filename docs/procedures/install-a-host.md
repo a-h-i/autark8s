@@ -27,7 +27,7 @@ The install starts from a Linux that runs wholly from memory, as a provider's re
 
 ## 2. The install
 
-`ansible/playbooks/install.yml` jumps from that system into AlmaLinux's installer with `kexec`, and the installer installs the host from a kickstart the play writes from the host file. **It erases every drive of the host:** the system drives for the new system, the others so no earlier install on them boots. A system on an array has every drive of the array as its target, as a RAID 1 mirror. It installs only a server that runs from memory, matches its host file and has nothing in use, and you name the host twice.
+`ansible/ansible_collections/autark8s/host/playbooks/install.yml` jumps from that system into AlmaLinux's installer with `kexec`, and the installer installs the host from a kickstart the play writes from the host file. **It erases every drive of the host:** the system drives for the new system, the others so no earlier install on them boots. A system on an array has every drive of the array as its target, as a RAID 1 mirror. It installs only a server that runs from memory, matches its host file and has nothing in use, and you name the host twice.
 
 1. The dry run reads the server and changes nothing:
 

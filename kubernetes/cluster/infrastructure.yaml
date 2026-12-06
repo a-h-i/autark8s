@@ -7,8 +7,8 @@ metadata:
 spec:
   path: ./kubernetes/${CLUSTER_NAME}/controllers
   sourceRef:
-    kind: GitRepository
-    name: flux-system
+    kind: ExternalArtifact
+    name: autark8s
   interval: 10m
   retryInterval: 2m
   timeout: 10m
@@ -40,8 +40,8 @@ spec:
     - name: infra-controllers
   path: ./kubernetes/${CLUSTER_NAME}/configs
   sourceRef:
-    kind: GitRepository
-    name: flux-system
+    kind: ExternalArtifact
+    name: autark8s
   interval: 10m
   retryInterval: 2m
   timeout: 10m

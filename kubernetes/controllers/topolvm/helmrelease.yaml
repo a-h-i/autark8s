@@ -46,8 +46,10 @@ spec:
         requests:
           cpu: 5m
           memory: 64Mi
-    # The controller's required anti-affinity leaves no node for a surge pod.
+    # One replica, which a cluster with several workers can raise. The controller's required
+    # anti-affinity leaves no node for a surge pod.
     controller:
+      replicaCount: 1
       updateStrategy:
         type: RollingUpdate
         rollingUpdate:

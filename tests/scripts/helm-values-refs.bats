@@ -11,24 +11,25 @@
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   fx=$BATS_TEST_TMPDIR/fx
-  mkdir -p "$fx/kubernetes/infrastructure"
-  cp -r "$repo/kubernetes/infrastructure/controllers" "$fx/kubernetes/infrastructure/"
+  platform=$BATS_TEST_TMPDIR/platform
+  mkdir "$fx"
+  cp -r "$repo/examples/reference/autark8s.yaml" "$repo/examples/reference/topology" "$repo/examples/reference/kubernetes" "$fx/"
+  cp -r "$repo/kubernetes" "$platform"
+  export AUTARK8S_PLATFORM=$platform
 }
 
 # Kustomize carries a base's nameReference configuration up to its overlays, so
 # a reference dangles only when no kustomizeconfig.yaml is in the chain.
-@test "fails when the overlay and its base omit kustomizeconfig.yaml" {
-  for k in base/cilium ci/cilium; do
-    rm "$fx/kubernetes/infrastructure/controllers/$k/kustomizeconfig.yaml"
-    yq -i 'del(.configurations)' "$fx/kubernetes/infrastructure/controllers/$k/kustomization.yaml"
-  done
-  run "$repo/autark8s-tools/bin/autark8s-check" --checks "$repo/scripts/check.d" --root "$fx" --only helm-values-refs
+@test "fails when the platform's cilium omits kustomizeconfig.yaml" {
+  rm "$platform/controllers/cilium/kustomizeconfig.yaml"
+  yq -i 'del(.configurations)' "$platform/controllers/cilium/kustomization.yaml"
+  run "$repo/autark8s-tools/bin/autark8s-check" --root "$fx" --only helm-values-refs
   [ "$status" -eq 1 ]
   [[ "$output" == *"kube-system/cilium-values"* ]]
   [[ "$output" == *"kube-system/cilium-cluster-values"* ]]
 }
 
-@test "passes on the real repo" {
-  AUTARK8S_PROJECT=$repo run "$repo/autark8s-tools/bin/autark8s-check" --checks "$repo/scripts/check.d" --only helm-values-refs
+@test "passes on the reference project" {
+  run "$repo/autark8s-tools/bin/autark8s-check" --root "$fx" --only helm-values-refs
   [ "$status" -eq 0 ]
 }

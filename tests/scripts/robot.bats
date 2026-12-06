@@ -19,9 +19,9 @@ sed_i() {
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   fx=$BATS_TEST_TMPDIR/repo
-  mkdir -p "$fx/accounts" "$fx/ansible/files"
+  mkdir -p "$fx/accounts"
   cp -r "$repo/topology" "$fx/"
-  mkdir -p "$fx" && cp "$repo/autark8s.yaml" "$fx/" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
+  mkdir -p "$fx" && cp "$repo/autark8s.yaml" "$fx/" && yq -i 'del(.admins)' "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
   # The stub Robot has its own server numbers, so hosts are found by address unless a test sets a provider_id.
   sed_i '/^provider_id:/d' "$fx"/topology/hosts/*.yaml
   printf 'username: ENC\npassword: ENC\n' >"$fx/accounts/hetzner-robot.sops.yaml"
@@ -30,7 +30,7 @@ setup() {
   local who
   for who in alice bob; do
     ssh-keygen -q -t ed25519 -N '' -C "$who@example.com" -f "$BATS_TEST_TMPDIR/$who"
-    cat "$BATS_TEST_TMPDIR/$who.pub" >>"$fx/ansible/files/admins.pub"
+    W="$who@example.com" K=$(cut -d' ' -f1,2 "$BATS_TEST_TMPDIR/$who.pub") yq -i '.admins[strenv(W)].ssh_key = strenv(K)' "$fx/autark8s.yaml"
   done
   alice_fp=$(ssh-keygen -E md5 -lf "$BATS_TEST_TMPDIR/alice.pub" | awk '{print substr($2, 5)}')
   bob_fp=$(ssh-keygen -E md5 -lf "$BATS_TEST_TMPDIR/bob.pub" | awk '{print substr($2, 5)}')
@@ -378,7 +378,7 @@ store_every_admin_key() {
   run "$repo/autark8s-tools/bin/autark8s-robot" keys --apply
   [ "$status" -eq 0 ]
   [[ "$output" == *"added bob@example.com"* ]]
-  bob_key=$(cat "$BATS_TEST_TMPDIR/bob.pub")
+  bob_key=$(cut -d' ' -f1,2 "$BATS_TEST_TMPDIR/bob.pub")
   grep -qF -- "--data-urlencode name=bob@example.com --data-urlencode data=$bob_key https://robot-ws.your-server.de/key" "$log/curl-args"
   [ "$(grep -c -- '--data-urlencode' "$log/curl-args")" -eq 1 ]
 }
@@ -466,11 +466,11 @@ store_every_admin_key() {
   [[ "$output" == *"ssh-ed25519 AAAAC3host root@rescue"* ]]
 }
 
-@test "keys reads the last key of admins.pub when the file has no final newline" {
-  printf '%s' "$(cat "$fx/ansible/files/admins.pub")" >"$fx/ansible/files/admins.pub"
+@test "keys stops when no admin has an SSH key" {
+  yq -i 'del(.admins)' "$fx/autark8s.yaml"
   run "$repo/autark8s-tools/bin/autark8s-robot" keys
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"would add bob@example.com ($bob_fp)"* ]]
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no admin has an SSH key"* ]]
 }
 
 # The new server (203.0.113.11, Robot 202) gets a host file, host-4.

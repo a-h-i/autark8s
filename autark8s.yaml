@@ -2,6 +2,10 @@
 #
 # dns.default.host: the resolvers every host asks, unless its topology file has its own `dns`.
 # dns.default.cluster: the resolvers every node of every cluster asks, unless its cluster file has its own `dns`.
+# admins.<name>.ssh_key: an admin's SSH public key; `autark8s admin add:ssh` sets it.
+# admins.<name>.age_key: an admin's age recipient; `autark8s admin add:age` sets it.
+# clusters.<name>.age_key: a cluster's age recipient; `autark8s cluster add:age` sets it.
+# .sops.yaml is written from the age keys: `autark8s sops render`.
 dns:
   default:
     host:
@@ -10,3 +14,14 @@ dns:
     cluster:
       primary: 9.9.9.9
       secondary: 149.112.112.112
+admins:
+  example-admin:
+    ssh_key: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDxDCZpDPp5gmbsAMM37S8Kdlom46Wcbnw2LEOrDjgtZ
+    age_key: age1gwwt4a2sqe8hk5ussehhypcphm4urgl7gzreqxxr76jskc2wmanqgzfgvd
+clusters:
+  ci:
+    age_key: age15rsl0atukywgj2zvdddyuykqer4nz4udwrtxw2qu3q977w96lvxqhpx4w3
+  observability:
+    age_key: age1uwsugjywtucet2zwealrgerxh55yfmlp2zdu6y902dyyufgz8a7shxpgl2
+  example-forgejo:
+    age_key: age126kl4dzly0dnjxxqe7nse2x9rxh84p9yu7s3zzfup74xntuve4xsnujr6p

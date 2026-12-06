@@ -3,32 +3,30 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Each cluster on Flux (a kubernetes/clusters/<cluster>/kustomization.yaml) gets
+# Each cluster on Flux (a kubernetes/<cluster>/<cluster>.autark8s.yaml) gets
 # its load-balancer pools right:
 #   - its cluster folder builds one lb-pools ResourceSetInputProvider per
 #     address block of its vSwitch file;
-#   - the Flux Operator version kubernetes/cluster installs is the version of
+#   - the Flux Operator version the platform's cluster/ installs is the version of
 #     the flux-operator CLI that mise.toml pins, which renders ResourceSets offline.
-# A cluster whose configs overlay builds the ResourceSet lb-pools also gets:
-#   - a CiliumL2AnnouncementPolicy in the overlay and l2announcements on in its
-#     Cilium values (base merged with the cluster's);
+# A cluster whose configs build the ResourceSet lb-pools also gets:
+#   - a CiliumL2AnnouncementPolicy in its configs and l2announcements on in its
+#     Cilium values (the platform's merged with the cluster's);
 #   - `flux-operator build rset` renders one pool per block, with the block as its
 #     cidr, and the pools pass kubeconform;
 #   - each pool's serviceSelector labels are on the EnvoyProxy's Service, both
 #     read from rendered output.
 # A cluster with no block is never rendered: the CLI fails on an empty input.
 check_lb_pools() {
-  local f c built want got operator cli bad=0 blocks work
+  local c built want got operator cli bad=0 blocks work tree
   work=$(mktemp -d) || return 1
   trap 'rm -rf -- "$work"' RETURN
   cli=$(flux-operator version --client 2>/dev/null | sed -n 's/^client: //p')
-  for f in topology/clusters/*.yaml; do
-    [[ -f $f ]] || continue
-    c=${f##*/}
-    c=${c%.yaml}
-    [[ -f kubernetes/clusters/$c/kustomization.yaml ]] || continue
-    if ! built=$(kustomize build "kubernetes/clusters/$c" 2>&1); then
-      echo "$c: kubernetes/clusters/$c does not build"
+  for c in $(flux_clusters); do
+    [[ -f topology/clusters/$c.yaml && -f kubernetes/$c/kustomization.yaml ]] || continue
+    tree=$(cluster_tree "$c") || continue # the kustomize check reports it
+    if ! built=$(kustomize build "$tree/kubernetes/$c" 2>&1); then
+      echo "$c: kubernetes/$c does not build"
       sed 's/^/  /' <<<"$built"
       bad=1
       continue
@@ -41,17 +39,17 @@ check_lb_pools() {
     want=$([[ -z $blocks ]] && echo 0 || wc -l <<<"$blocks" | tr -d ' ')
     got=$(yq -N 'select(.kind == "ResourceSetInputProvider" and .metadata.labels["autark8s.org/resourceset"] == "lb-pools") | .metadata.name' <<<"$built" | grep -c . || true)
     if ((got != want)); then
-      echo "$c: kubernetes/clusters/$c builds $got lb-pools providers, but topology has $want address blocks"
+      echo "$c: kubernetes/$c builds $got lb-pools providers, but topology has $want address blocks"
       bad=1
     fi
-    operator=$(kustomize build kubernetes/cluster 2>/dev/null \
+    operator=$(kustomize build "$tree/kubernetes/autark8s/cluster" 2>/dev/null \
       | yq -N 'select(.kind == "ResourceSet" and .metadata.name == "flux-operator") | .spec.inputs[0].version')
     if [[ $operator != "$cli" ]]; then
-      echo "$c: the Flux Operator is ${operator:-missing} in kubernetes/cluster, but mise.toml pins the CLI that renders its ResourceSets at $cli"
+      echo "$c: the Flux Operator is ${operator:-missing} in the platform's cluster/, but mise.toml pins the CLI that renders its ResourceSets at $cli"
       bad=1
     fi
     ((want > 0)) || continue
-    lb_pools_overlay "$c" "$blocks" "$built" "$work" || bad=1
+    lb_pools_overlay "$c" "$blocks" "$built" "$work" "$tree" || bad=1
   done
   return "$bad"
 }
@@ -66,14 +64,14 @@ lb_pools_blocks() {
   )
 }
 
-# lb_pools_overlay <cluster> <blocks> <cluster folder build> <work dir>: the checks on the
-# cluster's configs overlay, when it builds the ResourceSet lb-pools; prints each problem.
+# lb_pools_overlay <cluster> <blocks> <cluster folder build> <work dir> <tree>: the checks on the
+# cluster's configs, when it builds the ResourceSet lb-pools; prints each problem.
 lb_pools_overlay() {
-  local c=$1 blocks=$2 cluster_built=$3 work=$4 configs built rset providers out merged pools got
+  local c=$1 blocks=$2 cluster_built=$3 work=$4 tree=$5 configs built rset providers out merged pools got
   local crds='https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
-  configs=kubernetes/infrastructure/configs/$c
+  configs=kubernetes/$c/configs
   [[ -f $configs/kustomization.yaml ]] || return 0
-  built=$(kustomize build "$configs" 2>/dev/null) || return 0
+  built=$(kustomize build "$tree/$configs" 2>/dev/null) || return 0
   rset=$work/rset.yaml
   yq 'select(.kind == "ResourceSet" and .metadata.name == "lb-pools")' <<<"$built" >"$rset"
   [[ -s $rset ]] || return 0
@@ -86,11 +84,11 @@ lb_pools_overlay() {
     bad=1
   fi
   merged=$(yq ea '. as $i ireduce ({}; . * $i)' \
-    kubernetes/controllers/cilium/values.yaml \
-    "kubernetes/infrastructure/controllers/$c/cilium/values.yaml" 2>/dev/null \
-    || yq '.' kubernetes/controllers/cilium/values.yaml)
+    "$tree/kubernetes/autark8s/controllers/cilium/values.yaml" \
+    "kubernetes/$c/controllers/cilium/values.yaml" 2>/dev/null \
+    || yq '.' "$tree/kubernetes/autark8s/controllers/cilium/values.yaml")
   if [[ $(yq '.l2announcements.enabled // false' <<<"$merged") != true ]]; then
-    echo "$c: the Cilium values (base and $c) don't set l2announcements.enabled: true"
+    echo "$c: the Cilium values (the platform's and $c's) don't set l2announcements.enabled: true"
     bad=1
   fi
 

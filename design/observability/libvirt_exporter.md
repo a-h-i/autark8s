@@ -59,7 +59,7 @@ The pool's state as a number, from libvirt's [`virStoragePoolState`](https://lib
 
 ## Metrics Alloy drops
 
-Alloy drops these before they leave the host (`prometheus.relabel "libvirt"` in the Alloy role's config, `ansible/roles/alloy/templates/config.alloy.j2`).
+Alloy drops these before they leave the host (`prometheus.relabel "libvirt"` in the Alloy role's config, `ansible/ansible_collections/autark8s/host/roles/alloy/templates/config.alloy.j2`).
 
 ### `libvirt_domain_vcpu_*`
 

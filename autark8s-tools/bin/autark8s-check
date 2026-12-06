@@ -63,13 +63,52 @@ export CHECK_HOME REPO_ROOT
 # such as a test fixture, every file except .git/.
 check_files() {
   local top
-  if top=$(git -C "$REPO_ROOT" rev-parse --show-toplevel 2>/dev/null) && [[ $top == "$REPO_ROOT" ]]; then
+  if git -C "$REPO_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     git -C "$REPO_ROOT" ls-files --cached --others --exclude-standard
   else
     (cd "$REPO_ROOT" && find . -path ./.git -prune -o -type f -print | sed 's|^\./||')
   fi | while IFS= read -r f; do
     [[ -f $REPO_ROOT/$f ]] && printf '%s\n' "$f"
   done
+}
+
+# cluster_tree <cluster>: the folder that holds the cluster's tree as Flux builds it (compose_cluster),
+# laid out once for this run. When it could not be laid out, prints why and returns 1.
+cluster_tree() {
+  if [[ -d $CHECK_TREES/$1 ]]; then
+    printf '%s\n' "$CHECK_TREES/$1"
+  else
+    echo "$1: its tree cannot be laid out: $(cat "$CHECK_TREES/$1.err" 2>/dev/null)"
+    return 1
+  fi
+}
+
+# cluster_builds: every folder Flux builds for every cluster on Flux whose tree is laid out, as
+# "<cluster>\t<the folder in the project>\t<the folder in the tree>": the cluster's own folder and
+# its controllers, configs and apps.
+cluster_builds() {
+  local c tree layer d
+  for c in $(flux_clusters); do
+    tree=$(cluster_tree "$c") || continue
+    for layer in "" /controllers /configs /apps; do
+      d=kubernetes/$c$layer
+      [[ -f $tree/$d/kustomization.yaml ]] && printf '%s\t%s\t%s\n' "$c" "$d" "$tree/$d"
+    done
+  done
+  return 0
+}
+
+# cluster_substitute <cluster>: stdin with ${VARS} replaced as the layers' postBuild does, from the
+# cluster's cluster-vars.yaml and the settings in kubernetes/settings/*-vars.yaml. Extra arguments go to
+# `flux envsubst`, such as --strict.
+cluster_substitute() {
+  local c=$1 vars=() f
+  shift
+  for f in "kubernetes/$c/cluster-vars.yaml" kubernetes/settings/*-vars.yaml; do
+    [[ -f $f ]] || continue
+    mapfile -t -O "${#vars[@]}" vars < <(yq '.data | to_entries | .[] | .key + "=" + .value' "$f")
+  done
+  env -i ${vars[@]+"${vars[@]}"} "$(command -v flux)" envsubst "$@"
 }
 
 names=()
@@ -103,6 +142,12 @@ names=("${kept[@]}")
 # The checks run in parallel; results print in name order once all are done.
 results=$(mktemp -d) || die "mktemp failed"
 trap 'rm -rf -- "$results"' EXIT
+# Each cluster's tree, laid out once for every check that builds it.
+export CHECK_TREES=$results/trees
+mkdir "$CHECK_TREES"
+for c in $(cd "$REPO_ROOT" && flux_clusters); do
+  (cd "$REPO_ROOT" && compose_cluster "$c" "$CHECK_TREES/$c") >/dev/null 2>"$CHECK_TREES/$c.err" || rm -rf -- "$CHECK_TREES/$c"
+done
 for n in "${names[@]}"; do
   (
     cd "$REPO_ROOT" && "check_${n//-/_}" >"$results/$n.out" 2>&1

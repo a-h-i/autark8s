@@ -21,6 +21,45 @@ setup() {
   unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
   PATH=$repo/autark8s-tools/bin:$PATH
   export KUBECONFORM_CACHE=${KUBECONFORM_CACHE:-$repo/.cache/kubeconform}
+  platform=$BATS_FILE_TMPDIR/platform
+  export AUTARK8S_PLATFORM=$platform
+}
+
+setup_file() {
+  repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
+  cp -r "$repo/kubernetes" "$BATS_FILE_TMPDIR/platform"
+}
+
+# own_platform: give the test its own copy of the platform's files, to edit.
+own_platform() {
+  platform=$BATS_TEST_TMPDIR/platform
+  cp -r "$repo/kubernetes" "$platform"
+  export AUTARK8S_PLATFORM=$platform
+}
+
+# cluster_folder <cluster>: kubernetes/<cluster>/ as the reference's ci is, with its topology, cluster-vars and lb-pools
+# rendered, and no controllers, configs or apps.
+cluster_folder() {
+  local c=$1 ref=$repo/examples/reference/kubernetes/ci
+  mkdir -p "$fx/kubernetes/$c"
+  if [[ $c != ci ]]; then
+    yq ".name = \"$c\"" "$repo/examples/reference/topology/clusters/ci.yaml" >"$fx/topology/clusters/$c.yaml"
+  fi
+  cp "$ref/kustomization.yaml" "$fx/kubernetes/$c/"
+  cp "$ref/ci.autark8s.yaml" "$fx/kubernetes/$c/$c.autark8s.yaml"
+  yq -i "(.resources[] | select(. == \"ci.autark8s.yaml\")) = \"$c.autark8s.yaml\"" "$fx/kubernetes/$c/kustomization.yaml"
+  (cd "$fx" && autark8s-render-cluster-vars "$c" >/dev/null)
+}
+
+# project [cluster]: a project whose one cluster (default ci) is on Flux and builds nothing of its own, over the
+# platform in $AUTARK8S_PLATFORM.
+project() {
+  local ref=$repo/examples/reference
+  mkdir -p "$fx/kubernetes"
+  cp -r "$ref/topology" "$fx/"
+  cp "$ref/autark8s.yaml" "$fx/"
+  cp -r "$ref/kubernetes/settings" "$fx/kubernetes/"
+  cluster_folder "${1:-ci}"
 }
 
 # autark8s_check <args>: autark8s-check with the repo's own checks added, as `mise run check` runs it.
@@ -580,11 +619,10 @@ sed_file() {
 # module and tofu/tests/network, over a topology where clusters a and b share the
 # vSwitch v (VLAN 4001) on hosts h1 and h2, and c is on h3 in no vSwitch.
 network_tree() {
-  mkdir -p "$fx/autark8s-tools/lib" "$fx/ansible/inventory" "$fx/tofu/modules/topology" "$fx/tofu/tests/network" \
+  mkdir -p "$fx/autark8s-tools" "$fx/tofu/modules/topology" "$fx/tofu/tests/network" \
     "$fx/topology/hosts" "$fx/topology/clusters" "$fx/topology/vswitches"
-  cp "$repo/autark8s-tools/lib/lib.sh" "$fx/autark8s-tools/lib/"
+  cp -r "$repo/autark8s-tools/." "$fx/autark8s-tools/"
   printf "{}\n" >"$fx/autark8s.yaml"
-  cp "$repo/ansible/inventory/topology.sh" "$fx/ansible/inventory/"
   cp "$repo"/tofu/modules/topology/*.tf "$fx/tofu/modules/topology/"
   cp "$repo/tofu/tests/network/main.tf" "$fx/tofu/tests/network/"
   local h
@@ -619,6 +657,11 @@ HOST
   printf 'name: v\nvlan: 4001\nclusters:\n  a: { addresses: [] }\n  b: { addresses: [] }\n' >"$fx/topology/vswitches/v.yaml"
 }
 
+# network_check: the checks of the tree's own copy of the tools, so a break in its lib.sh or inventory is what runs.
+network_check() {
+  "$fx/autark8s-tools/bin/autark8s-check" --checks "$repo/scripts/check.d" --root "$fx" --only network-agreement
+}
+
 # network_break <sed expression> [file]: edit the tree's lib.sh (or another file), failing if nothing changed.
 network_break() {
   local f=$fx/${2:-autark8s-tools/lib/lib.sh}
@@ -635,7 +678,7 @@ network_break() {
   # a second control plane of a, on the other host.
   yq -i '.node_pools.p1.nodes."a-cp-2" = .node_pools.p1.nodes."a-cp-1" | .node_pools.p1.nodes."a-cp-2".host = "h1" | .node_pools.p1.nodes."a-cp-2".ip_last_octet = 12' \
     "$fx/topology/clusters/a.yaml"
-  run autark8s_check --root "$fx" --only network-agreement
+  run network_check
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
@@ -645,11 +688,11 @@ network_break() {
 @test "network-agreement names the vSwitch clusters' bridge lines when lib.sh names every bridge br-local-<id>" {
   network_tree
   network_break 's/if \[\[ -n \$vlan \]\]/if false/'
-  run autark8s_check --root "$fx" --only network-agreement
+  run network_check
   [ "$status" -eq 1 ]
   [[ "$output" == *"module: cluster a bridge br-vlan4001"* ]]
   [[ "$output" == *"autark8s-tools/lib/lib.sh: cluster a bridge br-local-5"* ]]
-  [[ "$output" == *"ansible/inventory/topology.sh: cluster b bridge br-local-6"* ]]
+  [[ "$output" == *"autark8s-tools/lib/inventory: cluster b bridge br-local-6"* ]]
   if [[ "$output" == *"cluster c bridge"* ]]; then
     echo "only the bridge lines of a and b should differ"
     return 1
@@ -659,7 +702,7 @@ network_break() {
 @test "network-agreement names only the controlplane_out lines when lib.sh derives the way-out address from the wrong network" {
   network_tree
   network_break 's/echo "10.33.${ip#10.32.}"/echo "10.34.${ip#10.32.}"/'
-  run autark8s_check --root "$fx" --only network-agreement
+  run network_check
   [ "$status" -eq 1 ]
   [[ "$output" == *"module: controlplane_out a h2 10.33.5.10"* ]]
   [[ "$output" == *"autark8s-tools/lib/lib.sh: controlplane_out a h2 10.34.5.10"* ]]
@@ -669,24 +712,26 @@ network_break() {
   fi
 }
 
-@test "network-agreement names only the inventory's control plane lines when topology.sh puts the control plane on the wrong host" {
+@test "network-agreement names only the inventory's control plane lines when the inventory puts the control plane on the wrong host" {
   network_tree
-  network_break 's/select(.key == strenv(N)) | .value.host'"'"'/select(.key == strenv(N)) | .value.host | sub("2$"; "1")'"'"'/' ansible/inventory/topology.sh
-  run autark8s_check --root "$fx" --only network-agreement
+  network_break 's/select(.key == strenv(N)) | .value.host'"'"'/select(.key == strenv(N)) | .value.host | sub("2$"; "1")'"'"'/' autark8s-tools/lib/inventory
+  run network_check
   [ "$status" -eq 1 ]
   [[ "$output" == *"module: controlplane_out a h2 10.33.5.10"* ]]
-  [[ "$output" == *"ansible/inventory/topology.sh: controlplane_out a h1 10.33.5.10"* ]]
+  [[ "$output" == *"autark8s-tools/lib/inventory: controlplane_out a h1 10.33.5.10"* ]]
   if [[ "$output" == *"autark8s-tools/lib/lib.sh disagrees"* || "$output" == *" bridge "* ]]; then
     echo "only the inventory's controlplane_out lines should differ"
     return 1
   fi
 }
 
-# role <name> <task yaml>: an Ansible role under ansible/roles/ whose tasks are
-# the given YAML.
+# role <name> <task yaml>: a role of the autark8s.host collection whose tasks are the given YAML.
 role() {
-  mkdir -p "$fx/ansible/roles/$1/tasks"
-  printf '%s\n' '---' "$2" >"$fx/ansible/roles/$1/tasks/main.yml"
+  local c=$fx/ansible/ansible_collections/autark8s/host
+  mkdir -p "$c/roles/$1/tasks"
+  [[ -e $c/galaxy.yml ]] || cp -r "$repo/ansible/ansible_collections/autark8s/host/galaxy.yml" "$repo/ansible/ansible_collections/autark8s/host/meta" "$c/"
+  [[ -e $c/.ansible-lint ]] || cp "$repo/ansible/ansible_collections/autark8s/host/.ansible-lint" "$c/"
+  printf '%s\n' '---' "$2" >"$c/roles/$1/tasks/main.yml"
 }
 
 @test "ansible-lint passes on a clean role" {
@@ -710,9 +755,10 @@ role() {
 @test "ansible-lint fails on a task without a name in a tree with many files" {
   role bad '- ansible.builtin.debug:
     msg: hello'
-  mkdir -p "$fx/ansible/vendor"
-  printf 'exclude_paths:\n  - vendor/\n' >"$fx/ansible/.ansible-lint"
-  for i in $(seq 1 4000); do : >"$fx/ansible/vendor/file-$i.yml"; done
+  local c=$fx/ansible/ansible_collections/autark8s/host
+  mkdir -p "$c/vendor"
+  printf 'exclude_paths:\n  - vendor/\n' >"$c/.ansible-lint"
+  for i in $(seq 1 4000); do : >"$c/vendor/file-$i.yml"; done
   run autark8s_check --root "$fx" --only ansible-lint
   [ "$status" -eq 1 ]
   [[ "$output" == *"name[missing]"* ]]
@@ -765,15 +811,22 @@ plaintext() {
   [[ "$output" == *"kubernetes/apps/x/secret.sops.yaml"* ]]
 }
 
-@test "sops-placement fails for an encrypted file under kubernetes/clusters" {
-  encrypted kubernetes/clusters/ci/secret.sops.yaml
+@test "sops-placement fails for an encrypted file directly in a cluster's folder" {
+  encrypted kubernetes/ci/secret.sops.yaml
   run autark8s_check --root "$fx" --only sops-placement
   [ "$status" -eq 1 ]
-  [[ "$output" == *"kubernetes/clusters/ci/secret.sops.yaml"* ]]
+  [[ "$output" == *"kubernetes/ci/secret.sops.yaml"* ]]
 }
 
-@test "sops-placement passes for kubernetes/apps/ci/x/secret.sops.yaml" {
-  encrypted kubernetes/apps/ci/x/secret.sops.yaml
+@test "sops-placement fails for an encrypted file under kubernetes/settings" {
+  encrypted kubernetes/settings/secret.sops.yaml
+  run autark8s_check --root "$fx" --only sops-placement
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"kubernetes/settings/secret.sops.yaml"* ]]
+}
+
+@test "sops-placement passes for kubernetes/ci/apps/x/secret.sops.yaml" {
+  encrypted kubernetes/ci/apps/x/secret.sops.yaml
   run autark8s_check --root "$fx" --only sops-placement
   [ "$status" -eq 0 ]
   [[ "$output" == *"PASS sops-placement"* ]]
@@ -909,16 +962,18 @@ client_id: clusters'
 }
 
 @test "kustomize passes for a valid overlay" {
-  mkdir -p "$fx/kubernetes/apps/ci"
-  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [cm.yaml]\n' >"$fx/kubernetes/apps/ci/kustomization.yaml"
-  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\ndata:\n  a: "1"\n' >"$fx/kubernetes/apps/ci/cm.yaml"
+  project
+  mkdir -p "$fx/kubernetes/ci/apps"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [cm.yaml]\n' >"$fx/kubernetes/ci/apps/kustomization.yaml"
+  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\ndata:\n  a: "1"\n' >"$fx/kubernetes/ci/apps/cm.yaml"
   run autark8s_check --root "$fx" --only kustomize
   [ "$status" -eq 0 ]
 }
 
 @test "kustomize passes for an overlay with nothing in it" {
-  mkdir -p "$fx/kubernetes/apps/ci"
-  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: []\n' >"$fx/kubernetes/apps/ci/kustomization.yaml"
+  project
+  mkdir -p "$fx/kubernetes/ci/apps"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: []\n' >"$fx/kubernetes/ci/apps/kustomization.yaml"
   run autark8s_check --root "$fx" --only kustomize
   [ "$status" -eq 0 ]
 }
@@ -926,9 +981,10 @@ client_id: clusters'
 # kubeconform's schemas have none for CustomResourceDefinition, so CRDs
 # (vendored from upstream, and validated by the API server) are skipped.
 @test "kustomize passes for an overlay holding a CustomResourceDefinition" {
-  mkdir -p "$fx/kubernetes/infrastructure/controllers/ci"
-  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [crd.yaml]\n' >"$fx/kubernetes/infrastructure/controllers/ci/kustomization.yaml"
-  cat >"$fx/kubernetes/infrastructure/controllers/ci/crd.yaml" <<'YAML'
+  project
+  mkdir -p "$fx/kubernetes/ci/controllers"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [crd.yaml]\n' >"$fx/kubernetes/ci/controllers/kustomization.yaml"
+  cat >"$fx/kubernetes/ci/controllers/crd.yaml" <<'YAML'
 apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
@@ -950,119 +1006,107 @@ YAML
 # A SOPS-encrypted Secret carries a top-level `sops:` block, which no schema
 # allows; Flux decrypts it before applying, so the check validates without it.
 @test "kustomize passes for an overlay holding a SOPS-encrypted Secret" {
-  encrypted kubernetes/apps/ci/x/secret.sops.yaml
-  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [x/secret.sops.yaml]\n' >"$fx/kubernetes/apps/ci/kustomization.yaml"
+  project
+  encrypted kubernetes/ci/apps/x/secret.sops.yaml
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [x/secret.sops.yaml]\n' >"$fx/kubernetes/ci/apps/kustomization.yaml"
   run autark8s_check --root "$fx" --only kustomize
   [ "$status" -eq 0 ]
 }
 
 @test "kustomize fails for an overlay with an unknown field" {
-  mkdir -p "$fx/kubernetes/apps/ci"
-  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [cm.yaml]\n' >"$fx/kubernetes/apps/ci/kustomization.yaml"
-  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\nspec:\n  a: "1"\n' >"$fx/kubernetes/apps/ci/cm.yaml"
+  project
+  mkdir -p "$fx/kubernetes/ci/apps"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [cm.yaml]\n' >"$fx/kubernetes/ci/apps/kustomization.yaml"
+  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\nspec:\n  a: "1"\n' >"$fx/kubernetes/ci/apps/cm.yaml"
   run autark8s_check --root "$fx" --only kustomize
   [ "$status" -eq 1 ]
-  [[ "$output" == *"kubernetes/apps/ci"* ]]
+  [[ "$output" == *"kubernetes/ci/apps"* ]]
   [[ "$output" == *"is invalid"* ]]
 }
 
 @test "kustomize fails for an overlay that doesn't build, and names it" {
-  mkdir -p "$fx/kubernetes/apps/ci"
-  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [missing.yaml]\n' >"$fx/kubernetes/apps/ci/kustomization.yaml"
+  project
+  mkdir -p "$fx/kubernetes/ci/apps"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [missing.yaml]\n' >"$fx/kubernetes/ci/apps/kustomization.yaml"
   run autark8s_check --root "$fx" --only kustomize
   [ "$status" -eq 1 ]
-  [[ "$output" == *"kubernetes/apps/ci: kustomize build failed"* ]]
+  [[ "$output" == *"kubernetes/ci/apps: kustomize build failed"* ]]
 }
 
 @test "kustomize skips a cluster folder with no kustomization file yet" {
-  mkdir -p "$fx/kubernetes/apps/ci"
-  touch "$fx/kubernetes/apps/ci/.gitkeep"
+  project
+  mkdir -p "$fx/kubernetes/ci/apps"
+  touch "$fx/kubernetes/ci/apps/.gitkeep"
   run autark8s_check --root "$fx" --only kustomize
   [ "$status" -eq 0 ]
 }
 
-@test "kustomize doesn't build a base folder on its own" {
-  mkdir -p "$fx/kubernetes/cluster"
-  printf 'apiVersion: kustomize.config.k8s.io/v1alpha1\nkind: Component\nresources: [missing.yaml]\n' >"$fx/kubernetes/cluster/kustomization.yaml"
+@test "kustomize doesn't build a folder of kubernetes/ that is no cluster's" {
+  project
+  mkdir -p "$fx/kubernetes/shared"
+  printf 'apiVersion: kustomize.config.k8s.io/v1alpha1\nkind: Component\nresources: [missing.yaml]\n' >"$fx/kubernetes/shared/kustomization.yaml"
   run autark8s_check --root "$fx" --only kustomize
   [ "$status" -eq 0 ]
 }
 
-# cluster_tree [name]: the real clusters/base and clusters/settings, and one cluster folder
-# (default ci) as the real one is, with its cluster-vars and lb-pools rendered from a topology copy, and the
-# three overlays the base's paths point at.
-cluster_tree() {
-  local c=${1:-ci} d
-  mkdir -p "$fx/kubernetes/clusters"
-  cp -r "$repo/topology" "$fx/"
-  printf "{}\n" >"$fx/autark8s.yaml"
-  cp -r "$repo/kubernetes/cluster" "$repo/kubernetes/clusters/settings" "$fx/kubernetes/clusters/"
-  if [[ $c != ci ]]; then
-    yq ".name = \"$c\"" "$repo/topology/clusters/ci.yaml" >"$fx/topology/clusters/$c.yaml"
-  fi
-  mkdir -p "$fx/kubernetes/clusters/$c"
-  cp "$repo/kubernetes/clusters/ci/kustomization.yaml" "$fx/kubernetes/clusters/$c/"
-  cp "$repo/kubernetes/clusters/ci/ci.autark8s.yaml" "$fx/kubernetes/clusters/$c/$c.autark8s.yaml"
-  yq -i "(.resources[] | select(. == \"ci.autark8s.yaml\")) = \"$c.autark8s.yaml\"" "$fx/kubernetes/clusters/$c/kustomization.yaml"
-  (cd "$fx" && autark8s-render-cluster-vars "$c" >/dev/null)
-  for d in infrastructure/controllers infrastructure/configs apps; do
-    mkdir -p "$fx/kubernetes/$d/$c"
-    printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: []\n' >"$fx/kubernetes/$d/$c/kustomization.yaml"
-  done
-}
-
-@test "kustomize passes for a cluster folder on the shared base" {
-  cluster_tree
-  run autark8s_check --root "$fx" --only kustomize
-  [ "$status" -eq 0 ]
-}
-
-@test "kustomize fails when the base references a variable no settings file or cluster-vars defines" {
-  cluster_tree
-  yq -i '.spec.path = "./kubernetes/apps/${NO_SUCH_VARIABLE}"' "$fx/kubernetes/cluster/apps.yaml"
-  run autark8s_check --root "$fx" --only kustomize
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"kubernetes/clusters/ci: Flux's variable substitution of kubernetes/cluster failed"* ]]
-  [[ "$output" == *"NO_SUCH_VARIABLE"* ]]
-}
-
-@test "kustomize builds the base with the Components the cluster's ci.autark8s.yaml lists" {
-  cluster_tree
-  yq -i '.spec.components = ["flux-system/image-automation"]' "$fx/kubernetes/clusters/ci/ci.autark8s.yaml"
+@test "kustomize passes for a cluster folder on the platform" {
+  project
   run autark8s_check --root "$fx" --only kustomize
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
-  yq -i '.spec.components = ["flux-system/nowhere"]' "$fx/kubernetes/clusters/ci/ci.autark8s.yaml"
+}
+
+@test "kustomize fails when the platform's cluster/ references a variable no settings file or cluster-vars defines" {
+  own_platform
+  project
+  yq -i '.spec.path = "./kubernetes/apps/${NO_SUCH_VARIABLE}"' "$platform/cluster/apps.yaml"
   run autark8s_check --root "$fx" --only kustomize
   [ "$status" -eq 1 ]
-  [[ "$output" == *"kubernetes/clusters/ci: kustomize build of kubernetes/cluster failed"* ]]
+  [[ "$output" == *"ci: Flux's variable substitution of the platform's cluster/ failed"* ]]
+  [[ "$output" == *"NO_SUCH_VARIABLE"* ]]
+}
+
+@test "kustomize builds the platform's cluster/ with the Components the cluster's ci.autark8s.yaml lists" {
+  project
+  yq -i '(select(.kind == "Kustomization") | .spec.components) = ["flux-system/image-automation"]' "$fx/kubernetes/ci/ci.autark8s.yaml"
+  run autark8s_check --root "$fx" --only kustomize
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  yq -i '(select(.kind == "Kustomization") | .spec.components) = ["flux-system/nowhere"]' "$fx/kubernetes/ci/ci.autark8s.yaml"
+  run autark8s_check --root "$fx" --only kustomize
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"ci: kustomize build of the platform's cluster/ failed"* ]]
 }
 
 @test "kustomize fails for a field a Flux Kustomization doesn't have, by its CRD schema" {
-  cluster_tree
-  yq -i '.spec.nosuchfield = true' "$fx/kubernetes/cluster/apps.yaml"
+  own_platform
+  project
+  yq -i '.spec.nosuchfield = true' "$platform/cluster/apps.yaml"
   run autark8s_check --root "$fx" --only kustomize
   [ "$status" -eq 1 ]
-  [[ "$output" == *"kubernetes/clusters/ci: kubeconform failed on kubernetes/cluster"* ]]
+  [[ "$output" == *"ci: kubeconform failed on the platform's cluster/"* ]]
   [[ "$output" == *"nosuchfield"* ]]
 }
 
 @test "kustomize fails for a custom resource whose kind has no schema" {
-  mkdir -p "$fx/kubernetes/apps/ci"
-  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [w.yaml]\n' >"$fx/kubernetes/apps/ci/kustomization.yaml"
-  printf 'apiVersion: widgets.example.com/v1\nkind: Widget\nmetadata:\n  name: x\n' >"$fx/kubernetes/apps/ci/w.yaml"
+  project
+  mkdir -p "$fx/kubernetes/ci/apps"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [w.yaml]\n' >"$fx/kubernetes/ci/apps/kustomization.yaml"
+  printf 'apiVersion: widgets.example.com/v1\nkind: Widget\nmetadata:\n  name: x\n' >"$fx/kubernetes/ci/apps/w.yaml"
   run autark8s_check --root "$fx" --only kustomize
   [ "$status" -eq 1 ]
-  [[ "$output" == *"kubernetes/apps/ci: kubeconform failed"* ]]
+  [[ "$output" == *"kubernetes/ci/apps: kubeconform failed"* ]]
 }
 
-# overlay_cm <data>: an overlay kubernetes/apps/ci with one ConfigMap whose
-# data key `a` holds <data>, and <extra> metadata lines after the name.
+# overlay_cm <data> [extra]: a project whose cluster ci has an apps layer with one ConfigMap whose
+# data key `a` holds <data>, and <extra> metadata lines after the namespace.
 overlay_cm() {
-  mkdir -p "$fx/kubernetes/apps/ci"
-  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [cm.yaml]\n' >"$fx/kubernetes/apps/ci/kustomization.yaml"
-  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\n  namespace: n\n%s\ndata:\n  a: %s\n' "${2:-}" "$1" >"$fx/kubernetes/apps/ci/cm.yaml"
+  project
+  mkdir -p "$fx/kubernetes/ci/apps"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [cm.yaml]\n' >"$fx/kubernetes/ci/apps/kustomization.yaml"
+  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\n  namespace: n\n%s\ndata:\n  a: %s\n' "${2:-}" "$1" >"$fx/kubernetes/ci/apps/cm.yaml"
 }
 
 @test "substitution fails on a variable cluster-vars doesn't have" {
@@ -1074,35 +1118,29 @@ overlay_cm() {
 }
 
 @test "substitution passes on a variable dns-vars sets" {
-  mkdir -p "$fx/kubernetes/clusters/settings"
-  cp "$repo/kubernetes/clusters/settings/dns-vars.yaml" "$fx/kubernetes/clusters/settings/"
   overlay_cm "'\${DNS_DOMAIN}'"
   run autark8s_check --root "$fx" --only substitution
   [ "$status" -eq 0 ]
 }
 
 @test "substitution fails on a variable dns-vars lacks" {
-  mkdir -p "$fx/kubernetes/clusters/settings"
-  cp "$repo/kubernetes/clusters/settings/dns-vars.yaml" "$fx/kubernetes/clusters/settings/"
   overlay_cm "'\${DNS_DOMIAN}'"
   run autark8s_check --root "$fx" --only substitution
   [ "$status" -eq 1 ]
   [[ "$output" == *"DNS_DOMIAN"* ]]
 }
 
-@test "substitution passes on a variable of any settings file in kubernetes/clusters/settings" {
-  mkdir -p "$fx/kubernetes/clusters/settings"
-  cp "$repo"/kubernetes/clusters/settings/*-vars.yaml "$fx/kubernetes/clusters/settings/"
+@test "substitution passes on a variable of any settings file in kubernetes/settings" {
   overlay_cm "'\${DNS_DOMAIN}-\${OIDC_ISSUER_URL}'"
   run autark8s_check --root "$fx" --only substitution
   [ "$status" -eq 0 ]
 }
 
 @test "kustomize validates an overlay after Flux's substitution from cluster-vars and dns-vars" {
-  cluster_tree
-  cp "$repo/kubernetes/clusters/settings/dns-vars.yaml" "$fx/kubernetes/clusters/settings/"
-  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [gw.yaml]\n' >"$fx/kubernetes/infrastructure/configs/ci/kustomization.yaml"
-  cat >"$fx/kubernetes/infrastructure/configs/ci/gw.yaml" <<'YAML'
+  project
+  mkdir -p "$fx/kubernetes/ci/configs"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [gw.yaml]\n' >"$fx/kubernetes/ci/configs/kustomization.yaml"
+  cat >"$fx/kubernetes/ci/configs/gw.yaml" <<'YAML'
 apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway
 metadata:
@@ -1120,7 +1158,7 @@ YAML
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
-  sed_file 's/DNS_DOMAIN}"/DNS_DOMAIN}.UP"/' "$fx/kubernetes/infrastructure/configs/ci/gw.yaml"
+  sed_file 's/DNS_DOMAIN}"/DNS_DOMAIN}.UP"/' "$fx/kubernetes/ci/configs/gw.yaml"
   run autark8s_check --root "$fx" --only kustomize
   [ "$status" -eq 1 ]
   [[ "$output" == *"does not match pattern"* ]]
@@ -1161,36 +1199,36 @@ YAML
   [ "$status" -eq 0 ]
 }
 
-@test "substitution passes for a cluster folder on the shared base" {
-  cluster_tree
+@test "substitution passes for a cluster folder on the platform" {
+  project
   run autark8s_check --root "$fx" --only substitution
   [ "$status" -eq 0 ]
 }
 
 @test "cluster-vars passes when the committed files match the topology" {
-  cluster_tree
+  project
   run autark8s_check --root "$fx" --only cluster-vars
   [ "$status" -eq 0 ]
 }
 
 @test "cluster-vars fails for a wrong NODE_CIDR, naming the file" {
-  cluster_tree
-  yq -i '.data.NODE_CIDR = "10.99.9.0/24"' "$fx/kubernetes/clusters/ci/cluster-vars.yaml"
+  project
+  yq -i '.data.NODE_CIDR = "10.99.9.0/24"' "$fx/kubernetes/ci/cluster-vars.yaml"
   run autark8s_check --root "$fx" --only cluster-vars
   [ "$status" -eq 1 ]
-  [[ "$output" == *"kubernetes/clusters/ci/cluster-vars.yaml is out of date with topology; run autark8s-render-cluster-vars ci"* ]]
+  [[ "$output" == *"kubernetes/ci/cluster-vars.yaml is out of date with topology; run autark8s-render-cluster-vars ci"* ]]
 }
 
 @test "cluster-vars fails for a cluster folder with no cluster-vars file" {
-  cluster_tree
-  rm "$fx/kubernetes/clusters/ci/cluster-vars.yaml"
+  project
+  rm "$fx/kubernetes/ci/cluster-vars.yaml"
   run autark8s_check --root "$fx" --only cluster-vars
   [ "$status" -eq 1 ]
-  [[ "$output" == *"kubernetes/clusters/ci/cluster-vars.yaml is out of date"* ]]
+  [[ "$output" == *"kubernetes/ci/cluster-vars.yaml is out of date"* ]]
 }
 
-@test "cluster-vars skips a cluster that has no folder under kubernetes/clusters" {
-  cluster_tree
+@test "cluster-vars skips a topology cluster that is not on Flux" {
+  project
   yq '.name = "off"' "$repo/topology/clusters/ci.yaml" >"$fx/topology/clusters/off.yaml"
   run autark8s_check --root "$fx" --only cluster-vars
   [ "$status" -eq 0 ]
@@ -1198,12 +1236,8 @@ YAML
 
 # lb_pools_tree: a cluster x with two address blocks on a vSwitch, and y with none.
 lb_pools_tree() {
-  cluster_tree x
-  yq '.name = "y"' "$repo/topology/clusters/ci.yaml" >"$fx/topology/clusters/y.yaml"
-  mkdir -p "$fx/kubernetes/clusters/y"
-  cp "$repo/kubernetes/clusters/ci/kustomization.yaml" "$fx/kubernetes/clusters/y/"
-  cp "$repo/kubernetes/clusters/ci/ci.autark8s.yaml" "$fx/kubernetes/clusters/y/y.autark8s.yaml"
-  yq -i '(.resources[] | select(. == "ci.autark8s.yaml")) = "y.autark8s.yaml"' "$fx/kubernetes/clusters/y/kustomization.yaml"
+  project x
+  cluster_folder y
   cat >"$fx/topology/vswitches/sw.yaml" <<'YAML'
 name: sw
 vlan: 4005
@@ -1224,63 +1258,58 @@ YAML
 
 @test "lb-pools fails when the cluster folder doesn't list the providers file" {
   lb_pools_tree
-  yq -i 'del(.resources[] | select(. == "lb-pools.yaml"))' "$fx/kubernetes/clusters/x/kustomization.yaml"
+  yq -i 'del(.resources[] | select(. == "lb-pools.yaml"))' "$fx/kubernetes/x/kustomization.yaml"
   run autark8s_check --root "$fx" --only lb-pools
   [ "$status" -eq 1 ]
-  [[ "$output" == *"x: kubernetes/clusters/x builds 0 lb-pools providers, but topology has 2 address blocks"* ]]
+  [[ "$output" == *"x: kubernetes/x builds 0 lb-pools providers, but topology has 2 address blocks"* ]]
 }
 
 @test "lb-pools fails for a cluster with no block that has a provider" {
   lb_pools_tree
-  cp "$fx/kubernetes/clusters/x/lb-pools.yaml" "$fx/kubernetes/clusters/y/lb-pools.yaml"
+  cp "$fx/kubernetes/x/lb-pools.yaml" "$fx/kubernetes/y/lb-pools.yaml"
   run autark8s_check --root "$fx" --only lb-pools
   [ "$status" -eq 1 ]
-  [[ "$output" == *"y: kubernetes/clusters/y builds 2 lb-pools providers, but topology has 0 address blocks"* ]]
+  [[ "$output" == *"y: kubernetes/y builds 2 lb-pools providers, but topology has 0 address blocks"* ]]
 }
 
 @test "lb-pools fails when a provider's label isn't the one the ResourceSet selects" {
   lb_pools_tree
-  sed_file 's#autark8s.org/resourceset#autark8s.org/resource-set#' "$fx/kubernetes/clusters/x/lb-pools.yaml"
+  sed_file 's#autark8s.org/resourceset#autark8s.org/resource-set#' "$fx/kubernetes/x/lb-pools.yaml"
   run autark8s_check --root "$fx" --only lb-pools
   [ "$status" -eq 1 ]
-  [[ "$output" == *"x: kubernetes/clusters/x builds 0 lb-pools providers, but topology has 2 address blocks"* ]]
+  [[ "$output" == *"x: kubernetes/x builds 0 lb-pools providers, but topology has 2 address blocks"* ]]
 }
 
 @test "lb-pools fails for a cluster folder that doesn't build, and names it" {
   lb_pools_tree
-  yq -i '.resources += ["../nowhere"]' "$fx/kubernetes/clusters/x/kustomization.yaml"
+  yq -i '.resources += ["../nowhere"]' "$fx/kubernetes/x/kustomization.yaml"
   run autark8s_check --root "$fx" --only lb-pools
   [ "$status" -eq 1 ]
-  [[ "$output" == *"x: kubernetes/clusters/x does not build"* ]]
+  [[ "$output" == *"x: kubernetes/x does not build"* ]]
 }
 
 @test "lb-pools fails when the Flux Operator a cluster installs differs from the pinned CLI's version" {
+  own_platform
   lb_pools_tree
-  yq -i '.spec.inputs[0].version = "0.0.1"' "$fx/kubernetes/cluster/flux-system/flux-operator.yaml"
+  yq -i '.spec.inputs[0].version = "0.0.1"' "$platform/cluster/flux-system/flux-operator.yaml"
   run autark8s_check --root "$fx" --only lb-pools
   [ "$status" -eq 1 ]
-  [[ "$output" == *"x: the Flux Operator is 0.0.1 in kubernetes/cluster, but mise.toml pins the CLI that renders its ResourceSets at "* ]]
+  [[ "$output" == *"x: the Flux Operator is 0.0.1 in the platform's cluster/, but mise.toml pins the CLI that renders its ResourceSets at "* ]]
 }
 
-@test "lb-pools skips a topology cluster that has no folder under kubernetes/clusters" {
-  cluster_tree
+@test "lb-pools skips a topology cluster that is not on Flux" {
+  project
   yq '.name = "off"' "$repo/topology/clusters/ci.yaml" >"$fx/topology/clusters/off.yaml"
   run autark8s_check --root "$fx" --only lb-pools
   [ "$status" -eq 0 ]
 }
 
-# lb_pools_overlay_tree: lb_pools_tree, and x's configs overlay builds the real ResourceSet
-# and EnvoyProxy, with Cilium values that turn L2 announcements on.
+# lb_pools_overlay_tree: lb_pools_tree, and x's configs layer builds the platform's lb-ipam and gateway.
 lb_pools_overlay_tree() {
+  own_platform
   lb_pools_tree
-  local i=kubernetes/infrastructure
-  mkdir -p "$fx/$i/configs/base/gateway" "$fx/$i/controllers/base/cilium" "$fx/$i/controllers/x/cilium"
-  cp -r "$repo/$i/configs/base/lb-ipam" "$fx/$i/configs/base/"
-  cp "$repo/$i/configs/base/gateway/envoyproxy.yaml" "$fx/$i/configs/base/gateway/"
-  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [envoyproxy.yaml]\n' >"$fx/$i/configs/base/gateway/kustomization.yaml"
-  cp "$repo/$i/controllers/base/cilium/values.yaml" "$fx/$i/controllers/base/cilium/"
-  printf 'l2announcements:\n  enabled: true\n' >"$fx/$i/controllers/x/cilium/values.yaml"
-  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - ../base/lb-ipam\n  - ../base/gateway\n' >"$fx/$i/configs/x/kustomization.yaml"
+  mkdir -p "$fx/kubernetes/x/configs"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - ../../autark8s/configs/lb-ipam\n  - ../../autark8s/configs/gateway\n' >"$fx/kubernetes/x/configs/kustomization.yaml"
 }
 
 @test "lb-pools passes for a cluster whose overlay builds the ResourceSet and the EnvoyProxy" {
@@ -1293,7 +1322,7 @@ lb_pools_overlay_tree() {
 
 @test "lb-pools fails for a template typo, naming the missing key" {
   lb_pools_overlay_tree
-  sed_file 's/inputs\.ip | replace/inputs.adress | replace/' "$fx/kubernetes/configs/lb-ipam/pools.yaml"
+  sed_file 's/inputs\.ip | replace/inputs.adress | replace/' "$platform/configs/lb-ipam/pools.yaml"
   run autark8s_check --root "$fx" --only lb-pools
   [ "$status" -eq 1 ]
   [[ "$output" == *"x: flux-operator build rset failed"* ]]
@@ -1302,15 +1331,15 @@ lb_pools_overlay_tree() {
 
 @test "lb-pools fails when the Cilium values leave L2 announcements off" {
   lb_pools_overlay_tree
-  yq -i '.l2announcements.enabled = false' "$fx/kubernetes/infrastructure/controllers/x/cilium/values.yaml"
+  yq -i '.l2announcements.enabled = false' "$platform/controllers/cilium/values.yaml"
   run autark8s_check --root "$fx" --only lb-pools
   [ "$status" -eq 1 ]
-  [[ "$output" == *"x: the Cilium values (base and x) don't set l2announcements.enabled: true"* ]]
+  [[ "$output" == *"x: the Cilium values (the platform's and x's) don't set l2announcements.enabled: true"* ]]
 }
 
 @test "lb-pools fails when a pool's cidr differs from its block" {
   lb_pools_overlay_tree
-  sed_file 's#cidr: "<< inputs.ip >>/<< inputs.prefix >>"#cidr: "<< inputs.ip >>/32"#' "$fx/kubernetes/configs/lb-ipam/pools.yaml"
+  sed_file 's#cidr: "<< inputs.ip >>/<< inputs.prefix >>"#cidr: "<< inputs.ip >>/32"#' "$platform/configs/lb-ipam/pools.yaml"
   run autark8s_check --root "$fx" --only lb-pools
   [ "$status" -eq 1 ]
   [[ "$output" == *"x: the pools' cidrs differ from the address blocks"* ]]
@@ -1319,7 +1348,7 @@ lb_pools_overlay_tree() {
 
 @test "lb-pools fails when the EnvoyProxy's Service label is misspelt" {
   lb_pools_overlay_tree
-  sed_file 's#autark8s.org/public-address#autark8s.org/public-adress#' "$fx/kubernetes/configs/gateway/envoyproxy.yaml"
+  sed_file 's#autark8s.org/public-address#autark8s.org/public-adress#' "$platform/configs/gateway/envoyproxy.yaml"
   run autark8s_check --root "$fx" --only lb-pools
   [ "$status" -eq 1 ]
   [[ "$output" == *"x: pool public-198-51-100-2-32 selects Services labelled autark8s.org/public-address=true, but no EnvoyProxy"* ]]
@@ -1327,7 +1356,7 @@ lb_pools_overlay_tree() {
 
 @test "lb-pools fails when the EnvoyProxy's Service label has another value" {
   lb_pools_overlay_tree
-  sed_file 's#autark8s.org/public-address: "true"#autark8s.org/public-address: "yes"#' "$fx/kubernetes/configs/gateway/envoyproxy.yaml"
+  sed_file 's#autark8s.org/public-address: "true"#autark8s.org/public-address: "yes"#' "$platform/configs/gateway/envoyproxy.yaml"
   run autark8s_check --root "$fx" --only lb-pools
   [ "$status" -eq 1 ]
   [[ "$output" == *"x: pool public-198-51-100-2-32 selects Services labelled autark8s.org/public-address=true, but no EnvoyProxy"* ]]
@@ -1335,15 +1364,15 @@ lb_pools_overlay_tree() {
 
 @test "lb-pools fails when the overlay builds no L2 announcement policy" {
   lb_pools_overlay_tree
-  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [pools.yaml]\n' >"$fx/kubernetes/configs/lb-ipam/kustomization.yaml"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [pools.yaml]\n' >"$platform/configs/lb-ipam/kustomization.yaml"
   run autark8s_check --root "$fx" --only lb-pools
   [ "$status" -eq 1 ]
-  [[ "$output" == *"x: kubernetes/infrastructure/configs/x builds no CiliumL2AnnouncementPolicy"* ]]
+  [[ "$output" == *"x: kubernetes/x/configs builds no CiliumL2AnnouncementPolicy"* ]]
 }
 
 @test "lb-pools fails when the pool has no serviceSelector" {
   lb_pools_overlay_tree
-  yq -i 'del(.spec.resources[0].spec.serviceSelector)' "$fx/kubernetes/configs/lb-ipam/pools.yaml"
+  yq -i 'del(.spec.resources[0].spec.serviceSelector)' "$platform/configs/lb-ipam/pools.yaml"
   run autark8s_check --root "$fx" --only lb-pools
   [ "$status" -eq 1 ]
   [[ "$output" == *"x: pool public-198-51-100-2-32 has no serviceSelector.matchLabels"* ]]
@@ -1351,7 +1380,7 @@ lb_pools_overlay_tree() {
 
 @test "lb-pools fails when a rendered pool breaks the CRD schema" {
   lb_pools_overlay_tree
-  yq -i '.spec.resources[0].spec.disabled = "yes"' "$fx/kubernetes/configs/lb-ipam/pools.yaml"
+  yq -i '.spec.resources[0].spec.disabled = "yes"' "$platform/configs/lb-ipam/pools.yaml"
   run autark8s_check --root "$fx" --only lb-pools
   [ "$status" -eq 1 ]
   [[ "$output" == *"x: the rendered pools fail kubeconform"* ]]
@@ -1359,8 +1388,8 @@ lb_pools_overlay_tree() {
 
 # cilium_values <cluster> <name> <id>: the cluster's own Cilium values.
 cilium_values() {
-  mkdir -p "$fx/kubernetes/infrastructure/controllers/$1/cilium"
-  printf 'cluster:\n  name: %s\n  id: %s\n' "$2" "$3" >"$fx/kubernetes/infrastructure/controllers/$1/cilium/values.yaml"
+  mkdir -p "$fx/kubernetes/$1/controllers/cilium"
+  printf 'cluster:\n  name: %s\n  id: %s\n' "$2" "$3" >"$fx/kubernetes/$1/controllers/cilium/values.yaml"
 }
 
 @test "cilium-cluster passes when a cluster's Cilium name and id match its topology" {
@@ -1375,7 +1404,7 @@ cilium_values() {
   cilium_values ci ci 3
   run autark8s_check --root "$fx" --only cilium-cluster
   [ "$status" -eq 1 ]
-  [[ "$output" == *"controllers/ci/cilium/values.yaml"* ]]
+  [[ "$output" == *"ci/controllers/cilium/values.yaml"* ]]
   [[ "$output" == *"ci 2"* ]]
 }
 
@@ -1395,19 +1424,20 @@ cilium_values() {
 
 # storage_fixture: the real observability topology, with its rendered storage files and a kustomization listing them.
 storage_fixture() {
-  d=$fx/kubernetes/infrastructure/controllers/observability/topolvm
+  d=$fx/kubernetes/observability/controllers/topolvm
+  list=$fx/kubernetes/observability/controllers/kustomization.yaml
   mkdir -p "$d"
   cp -r "$repo/topology" "$fx/"
   printf "{}\n" >"$fx/autark8s.yaml"
   (cd "$fx" && autark8s-render-storage observability >/dev/null)
-  cat >"$d/kustomization.yaml" <<'YAML'
+  cat >"$list" <<'YAML'
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
-  - ../../base/topolvm
-  - storage-classes.yaml
+  - ../../autark8s/controllers/topolvm
+  - topolvm/storage-classes.yaml
 patches:
-  - path: topolvm-nodes-patch.yaml
+  - path: topolvm/topolvm-nodes-patch.yaml
 YAML
 }
 
@@ -1427,18 +1457,18 @@ YAML
 
 @test "storage-classes fails when the kustomization doesn't list the storage classes" {
   storage_fixture
-  yq -i 'del(.resources[] | select(. == "storage-classes.yaml"))' "$d/kustomization.yaml"
+  yq -i 'del(.resources[] | select(. == "topolvm/storage-classes.yaml"))' "$list"
   run autark8s_check --root "$fx" --only storage-classes
   [ "$status" -eq 1 ]
-  [[ "$output" == *"doesn't list storage-classes.yaml under resources"* ]]
+  [[ "$output" == *"doesn't list topolvm/storage-classes.yaml under resources"* ]]
 }
 
 @test "storage-classes fails when the kustomization doesn't list the nodes patch" {
   storage_fixture
-  yq -i 'del(.patches)' "$d/kustomization.yaml"
+  yq -i 'del(.patches)' "$list"
   run autark8s_check --root "$fx" --only storage-classes
   [ "$status" -eq 1 ]
-  [[ "$output" == *"doesn't list topolvm-nodes-patch.yaml under patches"* ]]
+  [[ "$output" == *"doesn't list topolvm/topolvm-nodes-patch.yaml under patches"* ]]
 }
 
 @test "storage-classes skips a cluster that isn't on Flux and has no folder" {
@@ -1451,7 +1481,7 @@ YAML
 @test "storage-classes fails for a cluster on Flux that has data disks and no folder" {
   storage_fixture
   rm -r "$d"
-  mkdir -p "$fx/kubernetes/clusters/observability"
+  touch "$fx/kubernetes/observability/observability.autark8s.yaml"
   run autark8s_check --root "$fx" --only storage-classes
   [ "$status" -eq 1 ]
   [[ "$output" == *"storage-classes.yaml is out of date"* ]]
@@ -1460,9 +1490,9 @@ YAML
 @test "storage-classes passes for a cluster on Flux with no data disk, with or without the folder" {
   storage_fixture
   yq -i 'del(.node_pools[].nodes[].data_disks)' "$fx/topology/clusters/observability.yaml"
-  mkdir -p "$fx/kubernetes/clusters/observability"
+  touch "$fx/kubernetes/observability/observability.autark8s.yaml"
   rm "$d/storage-classes.yaml" "$d/topolvm-nodes-patch.yaml"
-  yq -i 'del(.resources[] | select(. == "storage-classes.yaml")) | del(.patches)' "$d/kustomization.yaml"
+  yq -i 'del(.resources[] | select(. == "topolvm/storage-classes.yaml")) | del(.patches)' "$list"
   run autark8s_check --root "$fx" --only storage-classes
   [ "$status" -eq 0 ]
   rm -r "$d"
@@ -1470,17 +1500,19 @@ YAML
   [ "$status" -eq 0 ]
 }
 
-# dns_fixture: a controllers and a configs layer of cluster a, each listing the DNS base and its
-# provider Component.
+# dns_fixture: a cluster a on Flux whose controllers and configs layers each list the platform's DNS folder and
+# its provider Component.
 dns_fixture() {
-  local k=$fx/kubernetes/infrastructure
-  mkdir -p "$k/controllers/a" "$k/configs/a"
-  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - ../base/external-dns\ncomponents:\n  - ../base/external-dns/provider/route53\n' >"$k/controllers/a/kustomization.yaml"
-  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - ../base/letsencrypt-dns01\ncomponents:\n  - ../base/letsencrypt-dns01/provider/route53\n' >"$k/configs/a/kustomization.yaml"
+  local k=$fx/kubernetes/a
+  mkdir -p "$k/controllers" "$k/configs"
+  touch "$k/a.autark8s.yaml"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - ../../autark8s/controllers/external-dns\ncomponents:\n  - ../../autark8s/controllers/external-dns/provider/route53\n' >"$k/controllers/kustomization.yaml"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - ../../autark8s/configs/letsencrypt-dns01\ncomponents:\n  - ../../autark8s/configs/letsencrypt-dns01/provider/route53\n' >"$k/configs/kustomization.yaml"
 }
 
-@test "dns-provider passes on the repo" {
-  AUTARK8S_PROJECT=$repo run autark8s_check --only dns-provider
+@test "dns-provider passes on the reference project" {
+  cp -r "$repo/examples/reference/autark8s.yaml" "$repo/examples/reference/kubernetes" "$fx/"
+  run autark8s_check --root "$fx" --only dns-provider
   [ "$status" -eq 0 ]
 }
 
@@ -1490,37 +1522,38 @@ dns_fixture() {
   [ "$status" -eq 0 ]
 }
 
-@test "dns-provider fails on a cluster that lists the external-dns base and no provider, naming it" {
+@test "dns-provider fails on a cluster that lists the external-dns folder and no provider, naming it" {
   dns_fixture
-  yq -i 'del(.components)' "$fx/kubernetes/infrastructure/controllers/a/kustomization.yaml"
+  yq -i 'del(.components)' "$fx/kubernetes/a/controllers/kustomization.yaml"
   run autark8s_check --root "$fx" --only dns-provider
   [ "$status" -eq 1 ]
-  [[ "$output" == *"a: the controllers layer lists the external-dns base and 0 of its provider Components"* ]]
+  [[ "$output" == *"a: the controllers list external-dns and 0 of its provider Components"* ]]
 }
 
 @test "dns-provider fails on a cluster whose external-dns lists two providers" {
   dns_fixture
-  yq -i '.components += ["../base/external-dns/provider/azure-dns"]' "$fx/kubernetes/infrastructure/controllers/a/kustomization.yaml"
+  yq -i '.components += ["../../autark8s/controllers/external-dns/provider/azure-dns"]' "$fx/kubernetes/a/controllers/kustomization.yaml"
   run autark8s_check --root "$fx" --only dns-provider
   [ "$status" -eq 1 ]
-  [[ "$output" == *"a: the controllers layer lists the external-dns base and 2 of its provider Components"* ]]
+  [[ "$output" == *"a: the controllers list external-dns and 2 of its provider Components"* ]]
 }
 
-@test "dns-provider fails on a cluster that lists the issuer base and no provider, and accepts two" {
+@test "dns-provider fails on a cluster that lists letsencrypt-dns01 and no provider, and accepts two" {
   dns_fixture
-  yq -i 'del(.components)' "$fx/kubernetes/infrastructure/configs/a/kustomization.yaml"
+  yq -i 'del(.components)' "$fx/kubernetes/a/configs/kustomization.yaml"
   run autark8s_check --root "$fx" --only dns-provider
   [ "$status" -eq 1 ]
-  [[ "$output" == *"a: the configs layer lists the letsencrypt-dns01 base and none of its provider Components"* ]]
-  yq -i '.components = ["../base/letsencrypt-dns01/provider/route53", "../base/letsencrypt-dns01/provider/azure-dns"]' "$fx/kubernetes/infrastructure/configs/a/kustomization.yaml"
+  [[ "$output" == *"a: the configs list letsencrypt-dns01 and none of its provider Components"* ]]
+  yq -i '.components = ["../../autark8s/configs/letsencrypt-dns01/provider/route53", "../../autark8s/configs/letsencrypt-dns01/provider/azure-dns"]' "$fx/kubernetes/a/configs/kustomization.yaml"
   run autark8s_check --root "$fx" --only dns-provider
   [ "$status" -eq 0 ]
 }
 
-# alloy_overlay <file content>: an overlay kubernetes/infrastructure/controllers/ci
+# alloy_overlay <file content>: a project whose cluster ci has a controllers layer
 # with an Alloy config ConfigMap holding one file, a.alloy.
 alloy_overlay() {
-  local d=$fx/kubernetes/infrastructure/controllers/ci
+  local d=$fx/kubernetes/ci/controllers
+  project
   mkdir -p "$d"
   printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [cm.yaml]\n' >"$d/kustomization.yaml"
   printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: alloy\n  namespace: alloy\n  labels:\n    autark8s.org/alloy-config: "true"\ndata:\n  a.alloy: |\n    %s\n' "$1" >"$d/cm.yaml"
@@ -1546,15 +1579,14 @@ alloy_overlay() {
   [[ "$output" == *"ConfigMap alloy/alloy"* ]]
 }
 
-# alert_overlay <severity line> <annotation lines> [expr]: an overlay
-# kubernetes/infrastructure/configs/ci with one PrometheusRule holding the alert
-# A, with the given severity label line and annotation lines, a FluxInstance for the
-# branch and the settings' REPO_SYNC_URL, which gives the repo's URL.
+# alert_overlay <severity line> <annotation lines> [expr]: a project whose cluster ci has a configs layer
+# with one PrometheusRule holding the alert A, with the given severity label line and annotation lines,
+# and settings whose REPO_SYNC_URL gives the project's URL; the platform's FluxInstance syncs main.
 alert_overlay() {
-  local d=$fx/kubernetes/infrastructure/configs/ci
-  mkdir -p "$d" "$fx/kubernetes/cluster/flux-system" "$fx/kubernetes/clusters/settings"
-  printf 'kind: FluxInstance\nspec:\n  sync:\n    ref: refs/heads/main\n' >"$fx/kubernetes/cluster/flux-system/flux-instance.yaml"
-  printf 'kind: ConfigMap\ndata:\n  REPO_SYNC_URL: ssh://git@github.com/example/autark8s\n' >"$fx/kubernetes/clusters/settings/repo-vars.yaml"
+  local d=$fx/kubernetes/ci/configs
+  project
+  mkdir -p "$d"
+  printf 'kind: ConfigMap\ndata:\n  REPO_SYNC_URL: ssh://git@github.com/example/autark8s\n' >"$fx/kubernetes/settings/repo-vars.yaml"
   printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [rule.yaml]\n' >"$d/kustomization.yaml"
   printf 'apiVersion: monitoring.coreos.com/v1\nkind: PrometheusRule\nmetadata:\n  name: r\n  namespace: monitoring\nspec:\n  groups:\n    - name: g\n      rules:\n        - alert: A\n          expr: %s\n          labels:\n            team: x\n%b          annotations:\n            note: x\n%b' "${3:-vector(1)}" "$1" "$2" >"$d/rule.yaml"
 }
@@ -1602,7 +1634,26 @@ alert_overlay() {
   alert_overlay '            severity: critical\n' '            summary: s\n            description: d\n            runbook_url: https://runbooks.example.com/a\n'
   run autark8s_check --root "$fx" --only alert-rules
   [ "$status" -eq 1 ]
-  [[ "$output" == *"runbook_url doesn't start with https://github.com/example/autark8s/blob/main/"* ]]
+  [[ "$output" == *"runbook_url is not a file's URL in a repository"* ]]
+}
+
+@test "alert-rules passes a runbook_url of another repository when the platform's sources have the file" {
+  own_platform
+  mkdir -p "$BATS_TEST_TMPDIR/docs/troubleshooting"
+  : >"$BATS_TEST_TMPDIR/docs/troubleshooting/page.md"
+  alert_overlay '            severity: critical\n' '            summary: s\n            description: d\n            runbook_url: https://github.com/platform/autark8s/blob/main/docs/troubleshooting/page.md#causes\n'
+  run autark8s_check --root "$fx" --only alert-rules
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "alert-rules fails on a runbook_url of another repository when the platform's sources lack the file" {
+  own_platform
+  alert_overlay '            severity: critical\n' '            summary: s\n            description: d\n            runbook_url: https://github.com/platform/autark8s/blob/main/docs/troubleshooting/gone.md\n'
+  run autark8s_check --root "$fx" --only alert-rules
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"runbook_url names docs/troubleshooting/gone.md, which the platform's sources lack"* ]]
 }
 
 @test "alert-rules fails on an expression that isn't PromQL" {
@@ -1614,7 +1665,7 @@ alert_overlay() {
 
 @test "alert-rules passes a LogQL expression in a rule labelled for Loki's ruler" {
   alert_overlay '            severity: critical\n' '            summary: s\n            description: d\n'
-  yq -i '.metadata.labels."autark8s.org/ruler" = "loki" | .spec.groups[0].rules[0].expr = "count_over_time({job=\"x\"} |= `y` [5m])"' "$fx/kubernetes/infrastructure/configs/ci/rule.yaml"
+  yq -i '.metadata.labels."autark8s.org/ruler" = "loki" | .spec.groups[0].rules[0].expr = "count_over_time({job=\"x\"} |= `y` [5m])"' "$fx/kubernetes/ci/configs/rule.yaml"
   run autark8s_check --root "$fx" --only alert-rules
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
@@ -1623,17 +1674,18 @@ alert_overlay() {
 
 @test "alert-rules fails on a LogQL expression lokitool can't parse, in a rule labelled for Loki's ruler" {
   alert_overlay '            severity: critical\n' '            summary: s\n            description: d\n'
-  yq -i '.metadata.labels."autark8s.org/ruler" = "loki" | .spec.groups[0].rules[0].expr = "count_over_time({job=\"x\"} |= `y`)"' "$fx/kubernetes/infrastructure/configs/ci/rule.yaml"
+  yq -i '.metadata.labels."autark8s.org/ruler" = "loki" | .spec.groups[0].rules[0].expr = "count_over_time({job=\"x\"} |= `y`)"' "$fx/kubernetes/ci/configs/rule.yaml"
   run autark8s_check --root "$fx" --only alert-rules
   [ "$status" -eq 1 ]
   [[ "$output" == *"PrometheusRule monitoring/r: lokitool rules lint failed"* ]]
 }
 
-# alertmanager_overlay <route receiver>: an overlay kubernetes/apps/ci with an
+# alertmanager_overlay <route receiver>: a project whose cluster ci has an apps layer with an
 # Alertmanager config ConfigMap holding one tenant's file, whose route sends to
 # the given receiver and whose only receiver is "slack".
 alertmanager_overlay() {
-  local d=$fx/kubernetes/apps/ci
+  local d=$fx/kubernetes/ci/apps
+  project
   mkdir -p "$d"
   printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [cm.yaml]\n' >"$d/kustomization.yaml"
   printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: alertmanager-configs\n  namespace: lgtm\n  labels:\n    autark8s.org/alertmanager-config: "true"\ndata:\n  ci.yaml: |\n    route:\n      receiver: %s\n    receivers:\n      - name: slack\n' "$1" >"$d/cm.yaml"
@@ -1682,9 +1734,9 @@ alertmanager_overlay() {
 
 # oidc_vars_tree: the shipped talos/oidc.yaml and operator-oidc-vars.yaml in the fixture.
 oidc_vars_tree() {
-  mkdir -p "$fx/talos" "$fx/kubernetes/clusters/settings"
-  cp "$repo/talos/oidc.yaml" "$fx/talos/"
-  cp "$repo/kubernetes/clusters/settings/operator-oidc-vars.yaml" "$fx/kubernetes/clusters/settings/"
+  mkdir -p "$fx/talos" "$fx/kubernetes/settings"
+  cp "$repo/examples/reference/talos/oidc.yaml" "$fx/talos/"
+  cp "$repo/examples/reference/kubernetes/settings/operator-oidc-vars.yaml" "$fx/kubernetes/settings/"
 }
 
 @test "operator-oidc-vars passes for the files as shipped, and when talos names the same issuer" {
@@ -1712,7 +1764,7 @@ oidc_vars_tree() {
 @test "operator-oidc-vars fails when the host isn't the issuer's, or the issuer differs from talos/oidc.yaml's" {
   oidc_vars_tree
   yq -i '.issuer_url = "https://other.example.com"' "$fx/talos/oidc.yaml"
-  yq -i '.data.OIDC_HOST = "elsewhere.example.com"' "$fx/kubernetes/clusters/settings/operator-oidc-vars.yaml"
+  yq -i '.data.OIDC_HOST = "elsewhere.example.com"' "$fx/kubernetes/settings/operator-oidc-vars.yaml"
   run autark8s_check --root "$fx" --only operator-oidc-vars
   [ "$status" -eq 1 ]
   [[ "$output" == *"OIDC_HOST isn't the host of OIDC_ISSUER_URL (idp.example.com)"* ]]

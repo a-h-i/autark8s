@@ -33,6 +33,22 @@ teardown() {
   [ -z "$(ls -A "$shm_dir/autark8s/t")" ]
 }
 
+@test "cluster-key-init hands the recipient to the autark8s CLI when it is installed" {
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  printf '#!/bin/sh\necho "$@" >"%s/cli-args"\n' "$BATS_TEST_TMPDIR" >"$BATS_TEST_TMPDIR/bin/autark8s"
+  chmod +x "$BATS_TEST_TMPDIR/bin/autark8s"
+  PATH=$BATS_TEST_TMPDIR/bin:$PATH run "$repo/autark8s-tools/bin/autark8s-cluster-key-init" t
+  [ "$status" -eq 0 ]
+  [[ "$(cat "$BATS_TEST_TMPDIR/cli-args")" == "--project $fx cluster add:age t age1"* ]]
+  [[ "$output" != *"Add the t cluster key"* ]]
+}
+
+@test "cluster-key-init prints the command to run when the autark8s CLI is not installed" {
+  run "$repo/autark8s-tools/bin/autark8s-cluster-key-init" t
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"autark8s cluster add:age t age1"* ]]
+}
+
 @test "cluster-key-init refuses when the cluster already has a key" {
   mkdir -p "$fx/talos/t"
   printf 'keep: me\n' >"$fx/talos/t/bootstrap.sops.yaml"

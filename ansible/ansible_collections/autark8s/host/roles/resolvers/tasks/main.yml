@@ -3,7 +3,7 @@
   ansible.builtin.assert:
     that: resolvers_servers is defined
     fail_msg: >-
-      resolvers_servers isn't set: the inventory, ansible/inventory/topology.sh, provides it for every host.
+      resolvers_servers isn't set: the inventory provides it for every host.
     quiet: true
 
 - name: Have NetworkManager use the resolvers for every name, whatever a connection's profile lists

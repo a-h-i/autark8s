@@ -15,18 +15,6 @@ bats = "1.14.0"
 # rush runs the bats tests in parallel (bats --jobs).
 "aqua:shenwei356/rush" = "0.11.1"
 "pipx:ansible-lint" = "26.11.1"
-# kubeconform validates the overlays (scripts/check.d/kustomize.sh).
-kubeconform = "0.8.0"
-# flux-operator renders the Flux Operator's ResourceSets offline and its version must equal the one
-# the cluster runs (scripts/check.d/lb-pools.sh).
-flux-operator = "0.64.0"
-# alloy validates the config the alloy role renders (tests/scripts/alloy-role.bats)
-# and the Alloy configs the overlays build (scripts/check.d/alloy-syntax.sh).
-"aqua:grafana/alloy" = "1.22.0"
-# promtool checks the alert expressions (scripts/check.d/alert-rules.sh).
-"aqua:prometheus/prometheus" = "3.16.0"
-# amtool checks the Alertmanager configs (scripts/check.d/alertmanager-config.sh).
-"aqua:prometheus/alertmanager" = "0.35.1"
 prettier = "3.10.2"
 shfmt = "3.15.0"
 shellcheck = "0.12.0"
@@ -36,18 +24,6 @@ oras = "1.4.0"
 go = "1.27.4"
 
 # `mise run check`: the static checks.
-# lokitool checks the rules Loki's ruler runs (scripts/check.d/alert-rules.sh). It has the version of the Loki chart's app.
-[tools."github:grafana/loki"]
-version = "v3.7.11"
-bin = "lokitool"
-
-[tools."github:grafana/loki".platforms]
-linux-x64 = { asset_pattern = "lokitool-linux-amd64.zip" }
-linux-x64-musl = { asset_pattern = "lokitool-linux-amd64.zip" }
-linux-arm64 = { asset_pattern = "lokitool-linux-arm64.zip" }
-linux-arm64-musl = { asset_pattern = "lokitool-linux-arm64.zip" }
-macos-x64 = { asset_pattern = "lokitool-darwin-amd64.zip" }
-macos-arm64 = { asset_pattern = "lokitool-darwin-arm64.zip" }
 
 [tasks.check]
 description = "Run the static checks (autark8s-check)"
@@ -103,8 +79,14 @@ run = "gofmt -w {{ task_source_files() | join(sep=' ') }}"
 [tasks.format-ansible]
 description = "Format the Ansible YAML with ansible-lint"
 sources = ["ansible/**/*.yml", "ansible/**/*.yaml", "!@gitignore"]
-dir = "{{ config_root }}/ansible"
+dir = "{{ config_root }}/ansible/ansible_collections/autark8s/host"
+env = { ANSIBLE_COLLECTIONS_PATH = "{{ config_root }}/ansible:{{ config_root }}/ansible/collections" }
 run = "ansible-lint --offline --nocolor -q --fix . || [ $? -eq 8 ]"
+
+# `mise run collection-build`: the host collection as a tarball, dist/autark8s-host-<version>.tar.gz.
+[tasks.collection-build]
+description = "Build the host collection's tarball into dist/"
+run = "ansible-galaxy collection build ansible/ansible_collections/autark8s/host --output-path dist --force"
 
 # `mise run ansible-deps`: the Ansible collections pinned in ansible/requirements.yml.
 [tasks.ansible-deps]

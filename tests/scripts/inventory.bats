@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for ansible/inventory/topology.sh, against a fixture topology: hosts a
+# Tests for autark8s-tools/lib/inventory, against a fixture topology: hosts a
 # and b; cluster c1 on both (b listed first) and on the vSwitch sw (VLAN 4000),
 # with a control plane on each; c2 on a only, with two control planes, in no vSwitch.
 
@@ -11,7 +11,7 @@ setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx/topology/hosts" "$fx/topology/clusters" "$fx/topology/vswitches"
-  inv=$repo/ansible/inventory/topology.sh
+  inv=$repo/autark8s-tools/lib/inventory
   export HOME=$BATS_TEST_TMPDIR
   touch "$fx/autark8s.yaml"
   cd "$fx"

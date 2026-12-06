@@ -10,7 +10,7 @@ Run every command from the repo root. `<host>` is the host's name and `<ip>` its
 ## 1. The rescue system
 
 ```
-autark8s-robot keys --apply                 # adds the keys in ansible/files/admins.pub that Robot lacks
+autark8s-robot keys --apply                 # adds the admins' SSH keys in autark8s.yaml that Robot lacks
 autark8s-robot host rescue <ip> --reset     # boots the rescue system, with those keys
 ```
 

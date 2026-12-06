@@ -5,7 +5,7 @@
 
 # Usage: autark8s-render-cluster-vars <cluster> [--check]
 #
-# Writes two files in kubernetes/clusters/<cluster>/:
+# Writes two files in kubernetes/<cluster>/:
 #   cluster-vars.yaml  the ConfigMap every Flux layer substitutes ${VARS} from,
 #                      generated from topology/clusters/<cluster>.yaml;
 #   lb-pools.yaml      one ResourceSetInputProvider per address block of the

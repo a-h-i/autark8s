@@ -11,7 +11,7 @@ setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   fx=$repo/tests/scripts/fixtures/network
   export ANSIBLE_CONFIG=$BATS_TEST_TMPDIR/ansible.cfg ANSIBLE_LOCAL_TEMP=$BATS_TEST_TMPDIR/tmp ANSIBLE_PYTHON_INTERPRETER=$(command -v python3)
-  export ANSIBLE_ROLES_PATH=$repo/ansible/roles
+  export ANSIBLE_COLLECTIONS_PATH=$repo/ansible:$repo/ansible/collections
   : >"$ANSIBLE_CONFIG"
   conn=$BATS_TEST_TMPDIR/conn
   mkdir -p "$conn"
@@ -23,7 +23,7 @@ setup() {
   tasks:
     - name: Run the preflight
       ansible.builtin.include_role:
-        name: network
+        name: autark8s.host.network
         tasks_from: preflight
     - name: Save the result
       ansible.builtin.copy:
@@ -53,7 +53,7 @@ preflight() {
 # {"problems": [...], "steps": ["<action> <target>", ...]}, steps only when there is no problem.
 filters() {
   python3 -I "$fx/render.py" "$BATS_TEST_TMPDIR/sc.json" "$conn" >"$BATS_TEST_TMPDIR/probe.json"
-  run python3 -I - "$repo/ansible/roles/network/filter_plugins" "$BATS_TEST_TMPDIR/probe.json" "$BATS_TEST_TMPDIR/vars.json" "$conn" <<'PY'
+  run python3 -I - "$repo/ansible/ansible_collections/autark8s/host/plugins/filter" "$BATS_TEST_TMPDIR/probe.json" "$BATS_TEST_TMPDIR/vars.json" "$conn" <<'PY'
 import json, sys
 sys.path.insert(0, sys.argv[1])
 import network
@@ -213,7 +213,7 @@ refused() {
     | (.devices[] | select(.name == "enp0s31f6")).profile = "autark8s-uplink"
     | .profiles += [{"name": "autark8s-team", "uuid": "00000000-0000-4000-8000-0000000000aa", "type": "team", "file": "@DIR@/autark8s-team.nmconnection"}]'
   python3 -I "$fx/render.py" "$BATS_TEST_TMPDIR/sc.json" "$conn" >"$BATS_TEST_TMPDIR/probe.json"
-  run python3 -I - "$repo/ansible/roles/network/filter_plugins" "$BATS_TEST_TMPDIR/probe.json" "$conn" <<'PY'
+  run python3 -I - "$repo/ansible/ansible_collections/autark8s/host/plugins/filter" "$BATS_TEST_TMPDIR/probe.json" "$conn" <<'PY'
 import json, sys
 sys.path.insert(0, sys.argv[1])
 import network

@@ -8,7 +8,7 @@
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   fx=$repo/tests/scripts/fixtures/storage-plan
-  planner=$repo/ansible/roles/storage/filter_plugins/storage_plan.py
+  planner=$repo/ansible/ansible_collections/autark8s/host/plugins/filter/storage_plan.py
   s6646=nvme-EXAMPLE_NVME_1TB_S0000001
   s6648=nvme-EXAMPLE_NVME_1TB_S0000002
   s7n=nvme-EXAMPLE_NVME_512GB_S0000003
@@ -181,14 +181,14 @@ print(" ".join(sorted({kind[line.strip()] for line in open(sys.argv[2])})), "of"
 }
 
 @test "the role observes with exactly the keys the planner knows" {
-  role=$(yq '.storage_commands | keys | .[]' "$repo/ansible/roles/storage/vars/main.yml" | sort)
+  role=$(yq '.storage_commands | keys | .[]' "$repo/ansible/ansible_collections/autark8s/host/roles/storage/vars/main.yml" | sort)
   known=$(python3 -I "$planner" --keys | grep -v : | sort)
   [ -n "$role" ]
   [ "$role" = "$known" ]
 }
 
 @test "the observation wrapper reports a missing tool as exit code 127, and runs a present one as it is" {
-  mapfile -t wrap < <(yq '.storage_observe_argv[]' "$repo/ansible/roles/storage/vars/main.yml")
+  mapfile -t wrap < <(yq '.storage_observe_argv[]' "$repo/ansible/ansible_collections/autark8s/host/roles/storage/vars/main.yml")
   [ "${#wrap[@]}" -gt 0 ]
   status=0
   output=$("${wrap[@]}" virsh-is-not-installed list --all 2>&1) || status=$?
@@ -2018,7 +2018,7 @@ wired() { yq -p json "[$1] | map(tostring) | join(\" \")" <<<"$output"; }
   [ "$(yq -p json '.units | join("\n")' <<<"$output")" = 'systemd-cryptsetup@luks\x2dc0c0000e\x2d0000\x2d4000\x2d8000\x2d00000000000e.service' ]
   # The install's lines name the system's arrays outside the role's block, and the wiring checks the root's is there.
   [ "$(yq '.[] | select(.name == "Refuse an mdadm.conf that doesn'"'"'t name the root'"'"'s array") | .["ansible.builtin.assert"].that' \
-    "$repo/ansible/roles/storage/tasks/wiring.yml")" = "storage_mdadm_conf_text.content | b64decode is search('UUID=' ~ storage_wiring_result.root_md_uuid)" ]
+    "$repo/ansible/ansible_collections/autark8s/host/roles/storage/tasks/wiring.yml")" = "storage_mdadm_conf_text.content | b64decode is search('UUID=' ~ storage_wiring_result.root_md_uuid)" ]
 }
 
 @test "the root's LUKS device is the array, not a partition" {
@@ -2042,7 +2042,7 @@ wired() { yq -p json "[$1] | map(tostring) | join(\" \")" <<<"$output"; }
 }
 
 @test "wiring.yml's tasks for the dracut drop-in, the initramfs rebuild and the kernel arguments read those two fields" {
-  w=$repo/ansible/roles/storage/tasks/wiring.yml
+  w=$repo/ansible/ansible_collections/autark8s/host/roles/storage/tasks/wiring.yml
   when() { yq '.[] | select(.name == "'"$1"'") | .when' "$w"; }
   [ "$(when 'Leave md out of the initramfs, so the arrays assemble after root and open by keyfile')" = "storage_wiring_result.omit_mdraid" ]
   [ "$(when 'Remove the initramfs setting where md stays in it')" = "not storage_wiring_result.omit_mdraid" ]

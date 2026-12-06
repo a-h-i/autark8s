@@ -3,22 +3,34 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for the DNS and certificate settings (kubernetes/clusters/settings/dns-vars.yaml)
-# and what the observability cluster builds from them. They run on a copy of kubernetes/.
+# Tests for the DNS and certificate settings (kubernetes/settings/dns-vars.yaml of a project)
+# and what the observability cluster builds from them. They run on copies of the reference project and of the platform.
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
-  fx=$BATS_TEST_TMPDIR/fx
-  mkdir -p "$fx"
-  cp -r "$repo/kubernetes" "$fx/"
+  source "$repo/autark8s-tools/lib/lib.sh"
+  project=$BATS_TEST_TMPDIR/project
+  platform=$BATS_TEST_TMPDIR/platform
+  mkdir "$project"
+  cp -r "$repo/examples/reference/autark8s.yaml" "$repo/examples/reference/kubernetes" "$project/"
+  cp -r "$repo/kubernetes" "$platform"
+  export AUTARK8S_PLATFORM=$platform REPO_ROOT=$project HOME=$BATS_TEST_TMPDIR
   unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
+  cd "$project"
 }
 
-# built <layer> <cluster>: the layer's build with Flux's substitution from cluster-vars and the settings of clusters/settings.
+# built <layer> <cluster>: the cluster's layer folder, composed with the platform, built with Flux's substitution from cluster-vars and the settings.
 built() {
-  local vars
-  mapfile -t vars < <(yq -N '.data | to_entries | .[] | .key + "=" + .value' "$fx/kubernetes/clusters/$2/cluster-vars.yaml" "$fx"/kubernetes/clusters/settings/*-vars.yaml)
-  kustomize build "$fx/kubernetes/infrastructure/$1/$2" | env -i "${vars[@]}" "$(command -v flux)" envsubst --strict
+  local vars w
+  w=$(mktemp -d "$BATS_TEST_TMPDIR/tree.XXXXXX")
+  compose_cluster "$2" "$w" || return 1
+  mapfile -t vars < <(yq -N '.data | to_entries | .[] | .key + "=" + .value' "$project/kubernetes/$2/cluster-vars.yaml" "$project"/kubernetes/settings/*-vars.yaml)
+  kustomize build "$w/kubernetes/$2/$1" | env -i "${vars[@]}" "$(command -v flux)" envsubst --strict
+}
+
+# q <layer> <cluster> <yq expression>: the expression on the layer's build.
+q() {
+  built "$1" "$2" | yq -N "$3"
 }
 
 # names: external-dns's domain filter and the ingest name Alloy writes to, from ci's layer.
@@ -36,7 +48,7 @@ names() {
 }
 
 @test "changing DNS_DOMAIN changes external-dns's filter, the ingest policy and both Alloy releases together" {
-  yq -i '.data.DNS_DOMAIN = "dns.example.net"' "$fx/kubernetes/clusters/settings/dns-vars.yaml"
+  yq -i '.data.DNS_DOMAIN = "dns.example.net"' "$project/kubernetes/settings/dns-vars.yaml"
   run names
   [ "$status" -eq 0 ]
   [[ "$output" != *infra.example.com* ]]
@@ -44,22 +56,22 @@ names() {
 }
 
 @test "the region and the email reach external-dns and the issuer, and neither names a zone" {
-  yq -i '.data.AWS_REGION = "eu-west-1" | .data.ACME_EMAIL = "ops@example.net"' "$fx/kubernetes/clusters/settings/dns-vars.yaml"
-  run bash -c "$(declare -f built); fx=$fx; built controllers observability | yq -N 'select(.kind == \"HelmRelease\" and .metadata.name == \"external-dns\") | .spec.values | (.extraArgs | join(\",\")) + \" \" + (.env[] | select(.name == \"AWS_REGION\") | .value)'"
+  yq -i '.data.AWS_REGION = "eu-west-1" | .data.ACME_EMAIL = "ops@example.net"' "$project/kubernetes/settings/dns-vars.yaml"
+  run q controllers observability 'select(.kind == "HelmRelease" and .metadata.name == "external-dns") | .spec.values | (.extraArgs | join(",")) + " " + (.env[] | select(.name == "AWS_REGION") | .value)'
   [ "$output" = "--aws-zone-type=public eu-west-1" ]
-  run bash -c "$(declare -f built); fx=$fx; built configs observability | yq -N 'select(.kind == \"ClusterIssuer\") | .spec.acme.email + \" \" + (.spec.acme.solvers[0].dns01.route53 | has(\"hostedZoneID\") | tostring) + \" \" + .spec.acme.solvers[0].dns01.route53.region'"
+  run q configs observability 'select(.kind == "ClusterIssuer") | .spec.acme.email + " " + (.spec.acme.solvers[0].dns01.route53 | has("hostedZoneID") | tostring) + " " + .spec.acme.solvers[0].dns01.route53.region'
   [ "$output" = "ops@example.net false eu-west-1" ]
 }
 
 @test "a cluster with an app on another domain may write that name too, through the one solver" {
-  run bash -c "$(declare -f built); fx=$fx; built controllers example-forgejo | yq -N 'select(.kind == \"HelmRelease\" and .metadata.name == \"external-dns\") | .spec.values.domainFilters | join(\",\")'"
+  run q controllers example-forgejo 'select(.kind == "HelmRelease" and .metadata.name == "external-dns") | .spec.values.domainFilters | join(",")'
   [ "$output" = "example-forgejo.infra.example.com,git.example.com" ]
-  run bash -c "$(declare -f built); fx=$fx; built configs example-forgejo | yq -N 'select(.kind == \"ClusterIssuer\" and .metadata.name == \"letsencrypt-dns01\") | .spec.acme.solvers | length'"
+  run q configs example-forgejo 'select(.kind == "ClusterIssuer" and .metadata.name == "letsencrypt-dns01") | .spec.acme.solvers | length'
   [ "$output" = 1 ]
 }
 
 @test "both layers substitute from dns-vars" {
-  run yq -N '.spec.postBuild.substituteFrom[].name' "$fx/kubernetes/cluster/infrastructure.yaml"
+  run yq -N '.spec.postBuild.substituteFrom[].name' "$platform/cluster/infrastructure.yaml"
   [ "$(grep -c '^dns-vars$' <<<"$output")" -eq 2 ]
 }
 
@@ -67,7 +79,7 @@ names() {
 use_provider() {
   local layer
   for layer in controllers configs; do
-    yq -i '.components |= map(sub("provider/[^/]+$", "provider/'"$1"'"))' "$fx/kubernetes/infrastructure/$layer/observability/kustomization.yaml"
+    yq -i '.components |= map(sub("provider/[^/]+$", "provider/'"$1"'"))' "$project/kubernetes/observability/$layer/kustomization.yaml"
   done
 }
 
@@ -102,8 +114,8 @@ solvers() {
 
 @test "the Azure settings reach the solver, and the issuer lists both solvers when a cluster lists both Components" {
   use_provider azure-dns
-  yq -i '.data.AZURE_DNS_RESOURCE_GROUP = "dns-rg"' "$fx/kubernetes/clusters/settings/azure-dns-vars.yaml"
-  yq -i '.components += ["../base/letsencrypt-dns01/provider/route53"]' "$fx/kubernetes/infrastructure/configs/observability/kustomization.yaml"
+  yq -i '.data.AZURE_DNS_RESOURCE_GROUP = "dns-rg"' "$project/kubernetes/settings/azure-dns-vars.yaml"
+  yq -i '.components += ["../../autark8s/configs/letsencrypt-dns01/provider/route53"]' "$project/kubernetes/observability/configs/kustomization.yaml"
   run built configs observability
   [ "$status" -eq 0 ]
   [ "$(yq -N 'select(.kind == "ClusterIssuer") | .spec.acme.solvers[0].dns01.azureDNS.resourceGroupName' <<<"$output")" = dns-rg ]
@@ -111,6 +123,6 @@ solvers() {
 }
 
 @test "the infrastructure layers read the Azure settings only when they exist" {
-  run yq -N '.spec.postBuild.substituteFrom[] | select(.name == "azure-dns-vars") | .optional' "$fx/kubernetes/cluster/infrastructure.yaml"
+  run yq -N '.spec.postBuild.substituteFrom[] | select(.name == "azure-dns-vars") | .optional' "$platform/cluster/infrastructure.yaml"
   [ "$(grep -c '^true$' <<<"$output")" -eq 2 ]
 }

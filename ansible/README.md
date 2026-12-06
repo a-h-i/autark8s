@@ -11,7 +11,7 @@ autark8s-ansible <playbook> <host> [--apply] -- <arguments>     # arguments for 
 - Without `--apply` it is always a dry run.
 - Everything after `--` goes to `ansible-playbook` as it is, such as `--diff` or `-e name=value`.
 - Before the first run on a machine, `mise run ansible-deps` installs the collections the playbooks use, pinned in `requirements.yml`.
-- A host is named by its file in `topology/hosts/`. The inventory, `inventory/topology.sh`, is built from [the topology](../topology/README.md).
+- A host is named by its file in `topology/hosts/`. The inventory, [autark8s-tools/lib/inventory](../autark8s-tools/lib/inventory), is built from [the topology](../topology/README.md).
 
 ## `host`
 
@@ -25,7 +25,7 @@ autark8s-ansible host <host> -- --diff      # a dry run that shows what each fil
 - A second run reports `changed=0`.
 - On a host that was just installed, the dry run stops at the first task that needs a package the run only pretends to install. Use `storage` for the dry run there.
 - **Resolvers:** the host asks the resolvers the inventory gives it as `resolvers_servers`, for every name. They come from its host file's `dns`, else `dns.default.host` in `autark8s.yaml`, else Quad9's `9.9.9.9` and `149.112.112.112` ([topology/README.md](../topology/README.md#autark8syaml-the-projects-settings)).
-- **Telemetry:** Alloy needs `alloy_ingest_url_unencrypted`, the address of the observability cluster's ingest, and `alloy_ingest_password`, both in `inventory/group_vars/hosts.sops.yaml`. SOPS leaves a key ending in `_unencrypted` readable. [Getting started](../docs/getting-started.md) says how to create the file.
+- **Telemetry:** Alloy needs `alloy_ingest_url_unencrypted`, the address of the observability cluster's ingest, and `alloy_ingest_password`, both in the project's `ansible/inventory/group_vars/hosts.sops.yaml`. SOPS leaves a key ending in `_unencrypted` readable. [Getting started](../docs/getting-started.md) says how to create the file.
 - **The host OS is AlmaLinux 10:** the roles use `dnf`, NetworkManager and `grubby`.
 
 ## `storage`
@@ -38,7 +38,7 @@ autark8s-ansible storage <host> --apply
 ```
 
 - The dry run prints `actions`, what it would erase, resize and create, and `refusals`, why it won't. Read it before a `host` run that touches drives.
-- An encrypted volume needs the host's `luks_passphrase`, in `inventory/host_vars/<host>.sops.yaml`.
+- An encrypted volume needs the host's `luks_passphrase`, in the project's `ansible/inventory/host_vars/<host>.sops.yaml`.
 
 ## `install`
 

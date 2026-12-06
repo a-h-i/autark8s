@@ -44,9 +44,9 @@ mkdir -p "$cache/image"
 install_tree_info
 key=$({
   cd "$root"
-  vm_repo_files "$root" ansible/roles/install ansible/playbooks/install.yml \
-    ansible/inventory/topology.sh autark8s-tools/bin/autark8s-ansible autark8s-tools/lib/lib.sh autark8s-tools/bin/autark8s-unlock autark8s-tools/lib/unlock.py \
-    ansible/ansible.cfg ansible/requirements.yml \
+  vm_repo_files "$root" ansible/ansible_collections/autark8s/host/roles/install ansible/ansible_collections/autark8s/host/playbooks/install.yml ansible/ansible_collections/autark8s/host/plugins/filter ansible/ansible_collections/autark8s/host/galaxy.yml \
+    autark8s-tools/lib/inventory autark8s-tools/bin/autark8s-ansible autark8s-tools/lib/lib.sh autark8s-tools/bin/autark8s-unlock autark8s-tools/lib/unlock.py \
+    ansible/requirements.yml \
     tests/host-vm/image tests/host-vm/installer.sh tests/host-vm/check-install tests/host-vm/vm.sh tests/host-vm/tree.sh \
     tests/host-vm/fixture/topology tests/host-vm/fixture/vars.yml \
     | sort -z | xargs -0 sha256sum

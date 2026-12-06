@@ -10,6 +10,7 @@ setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   out=$BATS_TEST_TMPDIR/autark8s.nft
   export ANSIBLE_CONFIG=$BATS_TEST_TMPDIR/ansible.cfg ANSIBLE_LOCAL_TEMP=$BATS_TEST_TMPDIR/tmp ANSIBLE_PYTHON_INTERPRETER=$(command -v python3)
+  export ANSIBLE_COLLECTIONS_PATH=$repo/ansible:$repo/ansible/collections
   : >"$ANSIBLE_CONFIG"
   cat >"$BATS_TEST_TMPDIR/vars.json" <<'EOF'
 {
@@ -28,7 +29,7 @@ EOF
 # render: renders the template with vars.json into $out.
 render() {
   run ansible localhost -i localhost, -c local -m ansible.builtin.template \
-    -a "src=$repo/ansible/roles/nftables/templates/autark8s.nft.j2 dest=$out" \
+    -a "src=$repo/ansible/ansible_collections/autark8s/host/roles/nftables/templates/autark8s.nft.j2 dest=$out" \
     -e "@$BATS_TEST_TMPDIR/vars.json"
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
@@ -142,7 +143,7 @@ earlier() {
   gather_facts: false
   tasks:
     - name: The role's earlier-name tasks
-      ansible.builtin.include_tasks: "{{ repo }}/ansible/roles/nftables/tasks/earlier.yml"
+      ansible.builtin.include_tasks: "{{ repo }}/ansible/ansible_collections/autark8s/host/roles/nftables/tasks/earlier.yml"
 PLAY
   run ansible-playbook --check -i localhost, -c local "$BATS_TEST_TMPDIR/earlier.yml" -e "repo=$repo" \
     -e "{\"nftables_earlier_names\": $1}"

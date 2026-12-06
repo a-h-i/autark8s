@@ -13,7 +13,7 @@
 
 - name: Compare it with the declared network
   ansible.builtin.set_fact:
-    network_left: "{{ network_probe | network_observe | network_verify(network_declared, network_preflight) }}"
+    network_left: "{{ network_probe | autark8s.host.network_observe | autark8s.host.network_verify(network_declared, network_preflight) }}"
 
 - name: Verify nothing differs and the default route is on the uplink
   ansible.builtin.assert:

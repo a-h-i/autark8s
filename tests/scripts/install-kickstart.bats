@@ -12,7 +12,7 @@ sed_i() {
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
-  files=$repo/ansible/roles/install/files
+  files=$repo/ansible/ansible_collections/autark8s/host/roles/install/files
   stubs=$BATS_TEST_TMPDIR/stubs
   mkdir -p "$stubs"
   export CALLS=$BATS_TEST_TMPDIR/calls STATE=$BATS_TEST_TMPDIR/state

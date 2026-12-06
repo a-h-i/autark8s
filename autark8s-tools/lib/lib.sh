@@ -83,6 +83,66 @@ settings_dir() {
   echo kubernetes/settings
 }
 
+# flux_clusters: the clusters of the project in the current folder that Flux runs, one per line:
+# those with a kubernetes/<cluster>/<cluster>.autark8s.yaml.
+flux_clusters() {
+  local d c
+  for d in kubernetes/*/; do
+    c=${d%/}
+    c=${c##*/}
+    [[ -f kubernetes/$c/$c.autark8s.yaml ]] && printf '%s\n' "$c"
+  done
+  return 0
+}
+
+# platform_dir <cluster>: the folder that holds the platform's Kubernetes files for the cluster:
+# $AUTARK8S_PLATFORM when it is set, else the release that kubernetes/<cluster>/<cluster>.autark8s.yaml
+# pins by digest, pulled once into ${XDG_CACHE_HOME:-$HOME/.cache}/autark8s/kubernetes/<digest>/.
+platform_dir() {
+  local cluster=${1:?platform_dir: cluster name required}
+  if [[ -n ${AUTARK8S_PLATFORM:-} ]]; then
+    [[ -d $AUTARK8S_PLATFORM/cluster ]] || die "AUTARK8S_PLATFORM ($AUTARK8S_PLATFORM) is not the platform's kubernetes folder: it has no cluster/"
+    (cd -- "$AUTARK8S_PLATFORM" && pwd -P)
+    return
+  fi
+  local root file url digest insecure cache tmp q='select(.kind == "OCIRepository") | '
+  root=${REPO_ROOT:-$(project_root)} || return 1
+  file=$root/$(cluster_dir "$cluster")/$cluster.autark8s.yaml
+  [[ -f $file ]] || die "no ${file#"$root/"}"
+  url=$(yq -N "$q.spec.url" "$file")
+  digest=$(yq -N "$q.spec.ref.digest // \"\"" "$file")
+  insecure=$(yq -N "$q.spec.insecure // false" "$file")
+  [[ $url == oci://* && $digest == sha256:* ]] || die "${file#"$root/"} pins no release by digest"
+  cache=${XDG_CACHE_HOME:-$HOME/.cache}/autark8s/kubernetes/${digest#sha256:}
+  if [[ ! -d $cache ]]; then
+    mkdir -p -- "${cache%/*}" || return 1
+    tmp=$(mktemp -d "$cache.XXXXXX") || return 1
+    local args=()
+    [[ $insecure == true ]] && args+=(--insecure-registry)
+    local said
+    if ! said=$(flux pull artifact "$url@$digest" ${args[@]+"${args[@]}"} --output "$tmp" 2>&1); then
+      rm -rf -- "$tmp"
+      die "cannot pull $url@$digest: $said"
+    fi
+    # Two runs may pull at once: the first to finish keeps the name.
+    mv -T -- "$tmp" "$cache" 2>/dev/null || rm -rf -- "$tmp"
+  fi
+  printf '%s\n' "$cache"
+}
+
+# compose_cluster <cluster> <dir>: lay out in the empty folder <dir> the tree Flux builds the cluster
+# from: the project's kubernetes/ folder, with the platform's files (platform_dir) as kubernetes/autark8s/.
+compose_cluster() {
+  local cluster=${1:?compose_cluster: cluster name required}
+  local out=${2:?compose_cluster: folder required}
+  local root platform
+  root=${REPO_ROOT:-$(project_root)} || return 1
+  platform=$(platform_dir "$cluster") || return 1
+  mkdir -p -- "$out/kubernetes/autark8s" || return 1
+  cp -R -- "$root/kubernetes/." "$out/kubernetes/" || return 1
+  cp -R -- "$platform/." "$out/kubernetes/autark8s/"
+}
+
 # runtime_dir <cluster>: create $XDG_RUNTIME_DIR/autark8s/<cluster> with mode 0700
 # and print it. Decrypted credentials live only here, so it refuses anything
 # that isn't in memory: tmpfs on Linux, a RAM disk on macOS, which

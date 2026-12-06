@@ -4,7 +4,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Ansible inventory from topology/: every host file is a host in group `hosts`.
-# Usage: topology.sh --list | --host <name>
+# Usage: inventory --list | --host <name>
 #
 # Each host gets ansible_host (its address), provider_id (its ID at its provider, or
 # null), its storage block, hardware_drives (the by-id names of its hardware
@@ -15,16 +15,24 @@
 # planes: each other host that runs one, as {name, address}, by name), and
 # resolvers_servers: [primary, secondary], the host file's `dns`, else
 # `dns.default.host` of the root autark8s.yaml, else Quad9's.
+# Every host gets admin_ssh_keys: each admin's `ssh_key` in autark8s.yaml, followed by the admin's name.
 # The rules are autark8s-tools/lib/lib.sh's.
 set -euo pipefail
-source "$(dirname -- "${BASH_SOURCE[0]}")/../../autark8s-tools/lib/lib.sh"
+_self=${BASH_SOURCE[0]}
+while [[ -L $_self ]]; do
+  _link=$(readlink -- "$_self")
+  [[ $_link == /* ]] && _self=$_link || _self=$(dirname -- "$_self")/$_link
+done
+# shellcheck source=lib.sh
+source "$(cd -P -- "$(dirname -- "$_self")" && pwd -P)/lib.sh"
+unset _self _link
 
 case ${1:-} in
   --host)
     echo '{}'; exit 0
     ;;
   --list) ;;
-  *) die "usage: topology.sh --list | --host <name>" ;;
+  *) die "usage: inventory --list | --host <name>" ;;
 esac
 
 root=$(project_root) || exit 1
@@ -85,6 +93,9 @@ peers() {
   )
 }
 
+admin_ssh_keys='[]'
+[[ ! -f $project ]] || admin_ssh_keys=$(yq -o json -I0 '[(.admins // {}) | to_entries[] | select(.value.ssh_key != null) | .value.ssh_key + " " + .key]' "$project")
+
 names=() vars=()
 for f in "$topology"/hosts/*.yaml; do
   [[ -e $f ]] || continue
@@ -108,10 +119,10 @@ for f in "$topology"/hosts/*.yaml; do
   )]}")
 done
 
-printf '{"hosts": {"hosts": [%s]}, "_meta": {"hostvars": {%s}}}\n' "$(
+printf '{"hosts": {"hosts": [%s], "vars": {"admin_ssh_keys": %s}}, "_meta": {"hostvars": {%s}}}\n' "$(
   IFS=,
   echo "${names[*]}"
-)" "$(
+)" "$admin_ssh_keys" "$(
   IFS=,
   echo "${vars[*]}"
 )" \

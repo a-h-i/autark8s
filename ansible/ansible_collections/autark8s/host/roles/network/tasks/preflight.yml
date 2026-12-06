@@ -2,16 +2,16 @@
 # Finds the uplink and refuses, before any change, on anything the role must not act on. Reads network_probe.
 - name: Describe the declared network
   ansible.builtin.set_fact:
-    network_observed: "{{ network_probe | network_observe }}"
+    network_observed: "{{ network_probe | autark8s.host.network_observe }}"
     network_declared:
-      bridges: "{{ clusters | network_bridges }}"
+      bridges: "{{ clusters | autark8s.host.network_bridges }}"
       uplink_mac: "{{ uplink_mac | default(none) }}"
       ansible_host: "{{ ansible_host }}"
       connections_dir: "{{ network_connections_dir }}"
 
 - name: Check the host
   ansible.builtin.set_fact:
-    network_preflight: "{{ network_observed | network_preflight(network_declared) }}"
+    network_preflight: "{{ network_observed | autark8s.host.network_preflight(network_declared) }}"
 
 - name: Refuse before any change
   ansible.builtin.assert:

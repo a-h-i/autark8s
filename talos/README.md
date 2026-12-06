@@ -53,7 +53,7 @@ Labels and taints that a whole node pool shares belong in `topology/clusters/<cl
 
 | File                  | What                                                                                                                                                                           |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `bootstrap.sops.yaml` | The cluster's age key, encrypted to the admins. `autark8s-cluster-key-init <cluster>` writes it and prints the recipient for `x-cluster-keys` in `.sops.yaml`.                 |
+| `bootstrap.sops.yaml` | The cluster's age key, encrypted to the admins. `autark8s-cluster-key-init <cluster>` writes it and adds the recipient to `autark8s.yaml`.                                     |
 | `secrets.sops.yaml`   | The Talos secrets bundle, encrypted to the admins. `autark8s-talos-secrets-init <cluster>` writes it, for the Talos version in `topology/clusters/<cluster>.yaml`.             |
 | `kubernetes-ca.crt`   | The Kubernetes CA's certificate, public. `autark8s-talos-secrets-init` writes it, and `autark8s-kubernetes-ca <cluster>` writes it again from the bundle, after a CA rotation. |
 

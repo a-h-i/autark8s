@@ -3,7 +3,7 @@
 # rolls back unless a new SSH session and the verify step pass. Decided from observed state; skipped in --check.
 - name: Decide from observed state and the profiles this run changed
   ansible.builtin.set_fact:
-    network_activation: "{{ network_observed | network_plan(network_declared, network_preflight, network_changed) }}"
+    network_activation: "{{ network_observed | autark8s.host.network_plan(network_declared, network_preflight, network_changed) }}"
 
 - name: Show what differs and the steps that fix it
   ansible.builtin.debug:
@@ -34,7 +34,7 @@
 
     - name: Note the checkpoint
       ansible.builtin.set_fact:
-        network_checkpoint: "{{ network_checkpoint_created.stdout | network_checkpoint }}"
+        network_checkpoint: "{{ network_checkpoint_created.stdout | autark8s.host.network_checkpoint }}"
 
     - name: Apply and verify, or roll back
       block:

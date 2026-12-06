@@ -5,7 +5,7 @@
 
 # Usage: autark8s-render-storage <cluster> [--check]
 #
-# Writes two files in kubernetes/infrastructure/controllers/<cluster>/topolvm/,
+# Writes two files in kubernetes/<cluster>/controllers/topolvm/,
 # from the cluster's data disks (topology/clusters/<cluster>.yaml) and the host
 # volume groups they sit on (topology/hosts/):
 #   storage-classes.yaml       one StorageClass per type of storage, named after it

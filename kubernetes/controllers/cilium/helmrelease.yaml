@@ -24,3 +24,7 @@ spec:
     - kind: ConfigMap
       name: cilium-values
       valuesKey: values.yaml
+    # The cluster's own values, which win: its controllers layer generates this ConfigMap from cilium/values.yaml.
+    - kind: ConfigMap
+      name: cilium-cluster-values
+      valuesKey: values.yaml

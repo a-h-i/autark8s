@@ -1,46 +1,41 @@
-# Who can decrypt what, by path (design/secrets.md).
+# Managed by the autark8s CLI from autark8s.yaml: who can decrypt what, by path. `autark8s sops render`
+# rewrites it; do not edit by hand.
 #
-# - The first rule that matches a file's path wins. There's no catch-all, so
-#   encrypting anywhere else fails.
+# - The first rule that matches a file's path wins. There's no catch-all, so encrypting anywhere else fails.
 # - Rules use unanchored path_regex, so relative and absolute paths both match.
-# - Every key here is an example, and a nothing-up-my-sleeve value: nobody holds
-#   its private half (scripts/example-keys prints them). Replace them with your
-#   own before you encrypt anything: docs/getting-started.md.
-# - Adding an admin: add their recipient to x-admins, add their alias to every
-#   cluster rule, then run `sops updatekeys` on every *.sops.yaml file.
 
-# Admins: one age recipient per person, in alphabetical order by person.
+# Admins: one age recipient per person.
 x-admins: &admins
-  - &example-admin age1gwwt4a2sqe8hk5ussehhypcphm4urgl7gzreqxxr76jskc2wmanqgzfgvd
+  - &admin-example-admin age1gwwt4a2sqe8hk5ussehhypcphm4urgl7gzreqxxr76jskc2wmanqgzfgvd
 
 # Cluster keys: one per cluster.
 x-cluster-keys:
-  ci: &ci age15rsl0atukywgj2zvdddyuykqer4nz4udwrtxw2qu3q977w96lvxqhpx4w3
-  observability: &observability age1uwsugjywtucet2zwealrgerxh55yfmlp2zdu6y902dyyufgz8a7shxpgl2
-  example-forgejo: &example-forgejo age126kl4dzly0dnjxxqe7nse2x9rxh84p9yu7s3zzfup74xntuve4xsnujr6p
+  ci: &cluster-ci age15rsl0atukywgj2zvdddyuykqer4nz4udwrtxw2qu3q977w96lvxqhpx4w3
+  example-forgejo: &cluster-example-forgejo age126kl4dzly0dnjxxqe7nse2x9rxh84p9yu7s3zzfup74xntuve4xsnujr6p
+  observability: &cluster-observability age1uwsugjywtucet2zwealrgerxh55yfmlp2zdu6y902dyyufgz8a7shxpgl2
 
 creation_rules:
-  # Cluster secrets in kubernetes/: admins plus that cluster's key.
-  # Only data and stringData are encrypted: Flux can't decrypt a manifest whose
-  # apiVersion, kind or metadata is encrypted.
-  # The ci cluster.
-  - path_regex: kubernetes/(infrastructure/(controllers|configs)/ci|apps/ci)/.*\.sops\.ya?ml$
+  # The ci cluster's secrets: admins plus the cluster's key. Only data and stringData are
+  # encrypted: Flux can't decrypt a manifest whose apiVersion, kind or metadata is encrypted.
+  - path_regex: kubernetes/ci/.*\.sops\.ya?ml$
     encrypted_regex: ^(data|stringData)$
     age:
-      - *example-admin
-      - *ci
-  # The observability cluster.
-  - path_regex: kubernetes/(infrastructure/(controllers|configs)/observability|apps/observability)/.*\.sops\.ya?ml$
+      - *admin-example-admin
+      - *cluster-ci
+  # The example-forgejo cluster's secrets: admins plus the cluster's key. Only data and stringData are
+  # encrypted: Flux can't decrypt a manifest whose apiVersion, kind or metadata is encrypted.
+  - path_regex: kubernetes/example-forgejo/.*\.sops\.ya?ml$
     encrypted_regex: ^(data|stringData)$
     age:
-      - *example-admin
-      - *observability
-  # The example-forgejo cluster.
-  - path_regex: kubernetes/(infrastructure/(controllers|configs)/example-forgejo|apps/example-forgejo)/.*\.sops\.ya?ml$
+      - *admin-example-admin
+      - *cluster-example-forgejo
+  # The observability cluster's secrets: admins plus the cluster's key. Only data and stringData are
+  # encrypted: Flux can't decrypt a manifest whose apiVersion, kind or metadata is encrypted.
+  - path_regex: kubernetes/observability/.*\.sops\.ya?ml$
     encrypted_regex: ^(data|stringData)$
     age:
-      - *example-admin
-      - *example-forgejo
+      - *admin-example-admin
+      - *cluster-observability
   # Talos, OpenTofu and Ansible secrets, and the credentials of outside accounts: admins only.
   - path_regex: (talos|tofu|ansible|accounts)/.*\.sops\.ya?ml$
     age: *admins

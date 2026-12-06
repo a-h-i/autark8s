@@ -8,7 +8,7 @@
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   fx=$repo/tests/scripts/fixtures/install-guard
-  guard=$repo/ansible/roles/install/filter_plugins/install_guard.py
+  guard=$repo/ansible/ansible_collections/autark8s/host/plugins/filter/install_guard.py
   drive_a=nvme-EXAMPLE_NVME_960GB_S0000001
   drive_b=nvme-EXAMPLE_NVME_960GB_S0000002
   hdd1=ata-EXAMPLE_HDD_6TB_S0000001

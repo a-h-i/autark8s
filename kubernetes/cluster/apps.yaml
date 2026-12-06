@@ -9,8 +9,8 @@ spec:
     - name: infra-configs
   path: ./kubernetes/${CLUSTER_NAME}/apps
   sourceRef:
-    kind: GitRepository
-    name: flux-system
+    kind: ExternalArtifact
+    name: autark8s
   interval: 10m
   retryInterval: 2m
   timeout: 45m

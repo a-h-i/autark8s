@@ -65,7 +65,7 @@ Entering the repo in a shell with `mise activate` installs the git pre-push hook
    ```
 
 2. Send its public key, and your SSH public key, to an admin.
-3. The admin adds them as [adding an admin](../procedures/add-an-admin.md) says: the recipient in `.sops.yaml`, the SSH key in `ansible/files/admins.pub`, and `sops updatekeys` on every encrypted file.
+3. The admin adds them as [adding an admin](../procedures/add-an-admin.md) says: the recipient in `.sops.yaml`, the SSH key under `admins` in `autark8s.yaml`, and `sops updatekeys` on every encrypted file.
 
 ## 5. A folder in memory (admin)
 
@@ -111,7 +111,7 @@ On macOS, make the RAM disk (step 5) before `autark8s-doctor admin`. Run the one
   - Your role is the one your organisation maps your group to. The mapping is in `kubernetes/configs/oidc-rbac/`; [design/sign-in-and-roles.md](../../design/sign-in-and-roles.md) says how it works.
   - It works only once the clusters name a provider. Until then, only admins reach a cluster.
 
-- **Hosts (admin):** for the people who run the hardware. Hetzner Robot access, and your SSH public key in `ansible/files/admins.pub`.
+- **Hosts (admin):** for the people who run the hardware. Hetzner Robot access, and your SSH public key under `admins` in `autark8s.yaml`.
 
 ## Day to day
 

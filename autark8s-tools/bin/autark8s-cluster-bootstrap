@@ -12,16 +12,19 @@
 #   cni       Cilium with the chart version and values from the Flux manifests,
 #             then wait until every node is Ready.
 #   security  The cluster's security policies, which give pods DNS and the API
-#             server under default deny: configs/<cluster>/security, or
-#             configs/base/security, with cluster-vars and the settings of
-#             kubernetes/clusters/settings/*-vars.yaml substituted as Flux does.
+#             server under default deny: the cluster's configs/security, or the
+#             platform's, with cluster-vars and the settings of
+#             kubernetes/settings/*-vars.yaml substituted as Flux does.
 #             Skipped once Flux's infra-configs exists, unless --force: the
 #             recovery for a cluster whose policies Flux can't apply.
 #   flux      The Flux Operator, its secrets and the FluxInstance, as built from
-#             kubernetes/cluster (with the Components the cluster's
+#             the platform's cluster/ folder (with the Components the cluster's
 #             <cluster>.autark8s.yaml lists), with cluster-vars and the settings
 #             substituted as Flux does. From then on Flux applies the
 #             FluxInstance from git.
+#
+# The platform's files are the release kubernetes/<cluster>/<cluster>.autark8s.yaml pins,
+# pulled once into the cache, or the folder in $AUTARK8S_PLATFORM.
 set -euo pipefail
 _self=${BASH_SOURCE[0]}
 while [[ -L $_self ]]; do
@@ -52,9 +55,15 @@ while (($#)); do
 done
 
 root=$(project_root) || exit 1
-ctrl=$root/kubernetes/infrastructure/controllers
 ctrl_rel=$(cluster_layer_dir "$cluster" controllers) || exit 1
-[[ -d $root/$ctrl_rel ]] || die "no controllers overlay for $cluster: $ctrl_rel"
+[[ -d $root/$ctrl_rel ]] || die "no controllers folder for $cluster: $ctrl_rel"
+
+# The private work folder, on tmpfs, removed on exit. $work/tree is what Flux builds the cluster
+# from: the project's kubernetes/ with the platform's files as kubernetes/autark8s/.
+work=$(mktemp -d "$(runtime_dir "$cluster")/.bootstrap.XXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+compose_cluster "$cluster" "$work/tree" || exit 1
+platform=$work/tree/kubernetes/autark8s
 
 KUBECONFIG=$(runtime_dir "$cluster")/kubeconfig
 autark8s-kubeconfig "$cluster" >/dev/null
@@ -87,11 +96,11 @@ phase_cni() {
     echo "cni: Flux manages Cilium; leaving it alone"
   else
     local version
-    version=$(yq -e '.spec.chart.spec.version' "$ctrl/base/cilium/helmrelease.yaml")
+    version=$(yq -e '.spec.chart.spec.version' "$platform/controllers/cilium/helmrelease.yaml")
     echo "cni: Cilium $version"
     helm upgrade --install cilium cilium --repo https://helm.cilium.io \
       --namespace kube-system --version "$version" \
-      -f "$ctrl/base/cilium/values.yaml" -f "$root/$ctrl_rel/cilium/values.yaml" >/dev/null
+      -f "$platform/controllers/cilium/values.yaml" -f "$root/$ctrl_rel/cilium/values.yaml" >/dev/null
     # Only the agents: under default deny the chart's other pods aren't ready before the security phase.
     echo "cni: waiting for the Cilium agents"
     kubectl -n kube-system rollout status daemonset/cilium --timeout=10m >/dev/null
@@ -122,8 +131,8 @@ phase_security() {
   local vars_rel=$(cluster_dir "$cluster")/cluster-vars.yaml
   local vars_file=$root/$vars_rel
   local settings=("$root/$(settings_dir)"/*-vars.yaml)
-  local dir=$root/$(cluster_layer_dir "$cluster" configs)/security
-  [[ -d $dir ]] || dir=$root/kubernetes/configs/security
+  local dir=$work/tree/$(cluster_layer_dir "$cluster" configs)/security
+  [[ -d $dir ]] || dir=$platform/configs/security
   [[ -f $vars_file ]] || die "no $vars_rel"
 
   echo "security: waiting for Cilium's policy CRDs"
@@ -142,7 +151,7 @@ phase_security() {
   rendered=$(kustomize build "$dir" | env -i "${vars[@]}" "$(command -v flux)" envsubst --strict)
 
   # Under Flux's own field manager, so Flux owns every field once it adopts them.
-  echo "security: ${dir#"$root/"}"
+  echo "security: ${dir#"$work/tree/"}"
   kubectl apply --server-side --field-manager=kustomize-controller -f - <<<"$rendered" >/dev/null
   echo "security: done"
 }
@@ -154,29 +163,24 @@ phase_flux() {
   local bootstrap=talos/$cluster/bootstrap.sops.yaml
   [[ -f $clusterdir/kustomization.yaml ]] || die "no $cluster_rel/kustomization.yaml"
 
-  # The private work folder, on tmpfs, removed on exit. `work` is global: the EXIT
-  # trap runs after this function has returned.
-  work=$(mktemp -d "$(runtime_dir "$cluster")/.bootstrap.XXXXXX")
-  trap 'rm -rf -- "$work"' EXIT
-
-  # What Flux applies from git: the cluster's autark8s Kustomization, which builds the base with
-  # the Components it lists and substitutes the cluster's variables and the settings.
+  # What Flux applies: the cluster's autark8s Kustomization, which builds the platform's cluster/
+  # folder with the Components it lists and substitutes the cluster's variables and the settings.
   local autark8s=$clusterdir/$cluster.autark8s.yaml
   [[ -f $autark8s ]] || die "no $cluster_rel/$cluster.autark8s.yaml"
-  ln -s "$root/kubernetes/cluster" "$work/base"
+  mkdir "$work/tree/kubernetes/.bootstrap"
   {
-    printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - base\ncomponents:\n'
-    yq -N '(.spec.components // [])[] | "  - base/" + .' "$autark8s"
-  } >"$work/kustomization.yaml"
+    printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - ../autark8s/cluster\ncomponents:\n'
+    yq -N 'select(.kind == "Kustomization") | (.spec.components // [])[] | "  - ../autark8s/cluster/" + .' "$autark8s"
+  } >"$work/tree/kubernetes/.bootstrap/kustomization.yaml"
   local vars built instance operator_version
   mapfile -t vars < <(yq -N -e '.data | to_entries | .[] | .key + "=" + .value' \
     "$clusterdir/cluster-vars.yaml" "$root/$(settings_dir)"/*-vars.yaml)
-  built=$(kustomize build "$work" | env -i "${vars[@]}" "$(command -v flux)" envsubst --strict) \
-    || die "kubernetes/cluster does not build and substitute for $cluster"
+  built=$(kustomize build "$work/tree/kubernetes/.bootstrap" | env -i "${vars[@]}" "$(command -v flux)" envsubst --strict) \
+    || die "the platform's cluster/ does not build and substitute for $cluster"
   instance=$(yq -e 'select(.kind == "FluxInstance" and .metadata.name == "flux")' <<<"$built") \
-    || die "kubernetes/cluster builds no FluxInstance named flux"
+    || die "the platform's cluster/ builds no FluxInstance named flux"
   operator_version=$(yq -e 'select(.kind == "ResourceSet" and .metadata.name == "flux-operator") | .spec.inputs[0].version' <<<"$built") \
-    || die "kubernetes/cluster builds no ResourceSet named flux-operator"
+    || die "the platform's cluster/ builds no ResourceSet named flux-operator"
 
   # Under default deny, the label is the operator's only way to the API server
   # until the FluxInstance installs Flux's own network policies.

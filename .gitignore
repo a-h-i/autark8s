@@ -77,3 +77,6 @@ Thumbs.db
 
 # kubeconform: schemas downloaded by autark8s-check
 .cache/
+
+# Built by `mise run collection-build`.
+dist/

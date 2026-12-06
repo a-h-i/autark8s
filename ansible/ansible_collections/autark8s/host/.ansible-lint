@@ -1,5 +1,9 @@
 ---
-# ansible-lint settings; autark8s-check runs it in ansible/.
+# ansible-lint settings; autark8s-check runs it in this folder.
 exclude_paths:
-  - collections/
   - "**/*.sops.yaml"
+skip_list:
+  # The changelog is the repo's, at its root.
+  - galaxy[no-changelog]
+  # ansible-lint's list of supported versions lags the ansible-core this repo pins.
+  - meta-runtime[unsupported-version]

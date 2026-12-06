@@ -3,7 +3,7 @@
   ansible.builtin.assert:
     that: clusters is defined
     fail_msg: >-
-      clusters isn't set: the inventory, ansible/inventory/topology.sh, provides it for every host.
+      clusters isn't set: the inventory provides it for every host.
     quiet: true
 
 - name: Read the installed packages

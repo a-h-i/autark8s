@@ -4,13 +4,13 @@ How a cluster's Kubernetes and Talos APIs are reached from outside it: through a
 
 ## 1. The rules
 
-| Rule                                                                                            | Enforced by                                                                                  |
-| ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| A cluster's API name has one A record per host that runs one of its control planes              | The `cluster` module's `dns_records` output, which each root's `dns.tf` creates              |
-| Every host that runs a control plane runs the proxy, on its own address, ports 6443 and 50000   | The Ansible role `api_proxy`, from the inventory's `clusters`; a host with none has no proxy |
-| A connection goes only to a cluster whose API name it sent as TLS server name; any other closes | The proxy's config, `ansible/roles/api_proxy/templates/haproxy.cfg.j2`                       |
-| A connection that comes from another control-plane host of the cluster never leaves this host   | The same config: such connections use a backend with no backup                               |
-| A control plane admits the two ports only from its host's way-out address and the node network  | Talos's firewall, `tofu/modules/talos-config/patches/controlplane.yaml.tftpl`                |
+| Rule                                                                                            | Enforced by                                                                                              |
+| ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| A cluster's API name has one A record per host that runs one of its control planes              | The `cluster` module's `dns_records` output, which each root's `dns.tf` creates                          |
+| Every host that runs a control plane runs the proxy, on its own address, ports 6443 and 50000   | The Ansible role `api_proxy`, from the inventory's `clusters`; a host with none has no proxy             |
+| A connection goes only to a cluster whose API name it sent as TLS server name; any other closes | The proxy's config, `ansible/ansible_collections/autark8s/host/roles/api_proxy/templates/haproxy.cfg.j2` |
+| A connection that comes from another control-plane host of the cluster never leaves this host   | The same config: such connections use a backend with no backup                                           |
+| A control plane admits the two ports only from its host's way-out address and the node network  | Talos's firewall, `tofu/modules/talos-config/patches/controlplane.yaml.tftpl`                            |
 
 The rendered config has script tests (`tests/scripts/api-proxy.bats`), and the host VM test runs the proxy against stand-ins ([testing.md](../testing.md)).
 

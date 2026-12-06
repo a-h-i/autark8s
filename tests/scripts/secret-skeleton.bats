@@ -12,15 +12,16 @@ setup() {
   mkdir -p "$fx"
   cp "$repo/.sops.yaml" "$fx/"
   touch "$fx/autark8s.yaml"
+  mkdir -p "$fx/topology/clusters" && touch "$fx/topology/clusters/ci.yaml"
   export HOME=$BATS_TEST_TMPDIR
   cd "$fx"
 }
 
 @test "writes a Kubernetes Secret with empty values, readable metadata and SOPS's integrity check" {
-  run "$repo/autark8s-tools/bin/autark8s-secret-skeleton" --secret my-app/db kubernetes/apps/ci/my-app/db.sops.yaml user password
+  run "$repo/autark8s-tools/bin/autark8s-secret-skeleton" --secret my-app/db kubernetes/ci/apps/my-app/db.sops.yaml user password
   [ "$status" -eq 0 ]
-  [[ "$output" == *"sops edit kubernetes/apps/ci/my-app/db.sops.yaml"* ]]
-  f=$fx/kubernetes/apps/ci/my-app/db.sops.yaml
+  [[ "$output" == *"sops edit kubernetes/ci/apps/my-app/db.sops.yaml"* ]]
+  f=$fx/kubernetes/ci/apps/my-app/db.sops.yaml
   [ "$(yq '.kind + " " + .metadata.namespace + "/" + .metadata.name + " " + .type' "$f")" = "Secret my-app/db Opaque" ]
   [ "$(yq '.stringData | keys | join(",")' "$f")" = "user,password" ]
   [ "$(yq '.stringData.password' "$f")" = "" ]
@@ -28,8 +29,8 @@ setup() {
 }
 
 @test "--type sets the Secret's type" {
-  "$repo/autark8s-tools/bin/autark8s-secret-skeleton" --secret my-app/pull --type kubernetes.io/dockerconfigjson kubernetes/apps/ci/my-app/pull.sops.yaml .dockerconfigjson
-  f=$fx/kubernetes/apps/ci/my-app/pull.sops.yaml
+  "$repo/autark8s-tools/bin/autark8s-secret-skeleton" --secret my-app/pull --type kubernetes.io/dockerconfigjson kubernetes/ci/apps/my-app/pull.sops.yaml .dockerconfigjson
+  f=$fx/kubernetes/ci/apps/my-app/pull.sops.yaml
   [ "$(yq '.type' "$f")" = "kubernetes.io/dockerconfigjson" ]
   [ "$(yq '.stringData | keys | .[0]' "$f")" = ".dockerconfigjson" ]
 }
@@ -40,7 +41,7 @@ setup() {
 }
 
 @test "the sops-encrypted check fails on the file until its keys have values" {
-  "$repo/autark8s-tools/bin/autark8s-secret-skeleton" --secret my-app/db kubernetes/apps/ci/my-app/db.sops.yaml password
+  "$repo/autark8s-tools/bin/autark8s-secret-skeleton" --secret my-app/db kubernetes/ci/apps/my-app/db.sops.yaml password
   run "$repo/autark8s-tools/bin/autark8s-check" --root "$fx" --only sops-encrypted
   [ "$status" -eq 1 ]
   [[ "$output" == *"db.sops.yaml: stringData.password is not encrypted"* ]]
@@ -69,7 +70,7 @@ setup() {
 }
 
 @test "under kubernetes/ it asks for --secret" {
-  run "$repo/autark8s-tools/bin/autark8s-secret-skeleton" kubernetes/apps/ci/my-app/db.sops.yaml password
+  run "$repo/autark8s-tools/bin/autark8s-secret-skeleton" kubernetes/ci/apps/my-app/db.sops.yaml password
   [ "$status" -eq 1 ]
   [[ "$output" == *"--secret NAMESPACE/NAME"* ]]
 }

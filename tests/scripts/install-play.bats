@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for ansible/playbooks/install.yml in a TEST-NET fixture repo, with a stub ssh answering from scenarios.
+# Tests for ansible/ansible_collections/autark8s/host/playbooks/install.yml in a TEST-NET fixture repo, with a stub ssh answering from scenarios.
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
@@ -14,7 +14,7 @@ setup() {
   mkdir -p "$fx"
   cp -r "$repo/topology" "$fx/"
   ln -s "$repo/autark8s-tools" "$fx/autark8s-tools"
-  touch "$fx/autark8s.yaml"
+  K=$(yq '.admins[].ssh_key' "$repo/autark8s.yaml") yq -n '.admins.example-admin.ssh_key = strenv(K)' >"$fx/autark8s.yaml"
   export AUTARK8S_PROJECT=$fx
   mkdir -p "$fx/ansible"
   (cd "$repo/ansible" && tar --exclude=./collections --exclude='*.sops.yaml' -cf - .) | tar -C "$fx/ansible" -xf -
@@ -34,7 +34,13 @@ setup() {
   mkdir -p "$HOME/.ssh" "$TMPDIR"
   printf 'operator-known-hosts-line\n' >"$HOME/.ssh/known_hosts"
   export ANSIBLE_LOCAL_TEMP=$BATS_TEST_TMPDIR/ansible-tmp
-  unset ANSIBLE_CONFIG ANSIBLE_INVENTORY ANSIBLE_LOG_PATH
+  unset ANSIBLE_CONFIG ANSIBLE_LOG_PATH
+  mkdir -p "$fx/inventory"
+  ln -s "$repo/autark8s-tools/lib/inventory" "$fx/inventory/hosts"
+  ln -s "$fx/ansible/inventory/host_vars" "$fx/inventory/host_vars"
+  ln -s "$fx/ansible/inventory/group_vars" "$fx/inventory/group_vars"
+  export ANSIBLE_INVENTORY=$fx/inventory ANSIBLE_COLLECTIONS_PATH=$fx/ansible:$fx/ansible/collections
+  export ANSIBLE_VARS_ENABLED=host_group_vars,community.sops.sops ANSIBLE_REMOTE_USER=root ANSIBLE_PIPELINING=True
   export ANSIBLE_FORCE_COLOR=0 ANSIBLE_NOCOLOR=1
 
   stubs=$BATS_TEST_TMPDIR/stubs
@@ -167,7 +173,7 @@ scenario() {
   A=$addr1 yq -i -p json -o json '.nics[0].addrs = [strenv(A) + "/26"] | .gateway = "192.0.2.1"' "$BATS_TEST_TMPDIR/sc.json"
   [ -z "${2:-}" ] || yq -i -p json -o json "$2" "$BATS_TEST_TMPDIR/sc.json"
   python3 -I "$gfx/render.py" "$BATS_TEST_TMPDIR/sc.json" >"$STUB_OBSERVED"
-  python3 -I "$repo/ansible/roles/install/filter_plugins/install_guard.py" --commands "$gfx/host-1.declared.json" >"$STUB_COMMANDS"
+  python3 -I "$repo/ansible/ansible_collections/autark8s/host/plugins/filter/install_guard.py" --commands "$gfx/host-1.declared.json" >"$STUB_COMMANDS"
   export STUB_SSH=scenario
 }
 
@@ -186,7 +192,7 @@ scenario_mirror() {
   cp "$gfx/host-2-rescue.json" "$BATS_TEST_TMPDIR/sc.json"
   A=$addr_mirror yq -i -p json -o json '.nics[0].addrs = [strenv(A) + "/26"] | .gateway = "192.0.2.1"' "$BATS_TEST_TMPDIR/sc.json"
   python3 -I "$gfx/render.py" "$BATS_TEST_TMPDIR/sc.json" >"$STUB_OBSERVED"
-  python3 -I "$repo/ansible/roles/install/filter_plugins/install_guard.py" --commands "$gfx/host-2.declared.json" >"$STUB_COMMANDS"
+  python3 -I "$repo/ansible/ansible_collections/autark8s/host/plugins/filter/install_guard.py" --commands "$gfx/host-2.declared.json" >"$STUB_COMMANDS"
   printf 'luks_passphrase: correct-horse-battery-staple\n' >"$fx/ansible/inventory/host_vars/$host.yml"
   export STUB_SSH=scenario
 }
@@ -199,10 +205,10 @@ passphrase() {
 # snapshot: every file under HOME except Ansible's own folder, with its checksum.
 snapshot() { (cd "$HOME" && find . -path ./.ansible -prune -o -type f -print0 | sort -z | xargs -0 -r sha256sum); }
 
-# play <args>...: runs the real install playbook from the fixture's ansible/.
+# play <args>...: runs the real install playbook of the fixture's collection.
 play() {
   cd "$fx/ansible"
-  run ansible-playbook playbooks/install.yml "$@"
+  run ansible-playbook autark8s.host.install "$@"
   cd - >/dev/null
 }
 
@@ -237,7 +243,7 @@ refused_names() {
 
 # nothing_destructive: no task of the jump started, nothing was sent to the server, and autark8s-robot was never called.
 nothing_destructive() {
-  if [[ $output == *"TASK [install : Refuse to jump without this run's guard verdict and both names]"* ]]; then
+  if [[ $output == *"TASK [autark8s.host.install : Refuse to jump without this run's guard verdict and both names]"* ]]; then
     echo "a task past the guard ran:"
     echo "$output"; return 1
   fi
@@ -519,7 +525,7 @@ not_installed() {
   grep -qx 'earlier_order=0004,0002' "$ks"
   grep -qx 'logvol / --vgname=system --name=root --fstype=xfs --percent=100' "$ks"
   [[ "$(cat "$STUB_SERVER/prepare.cmd")" == *"sh -s -- https://repo.almalinux.org/almalinux/10/BaseOS/x86_64/os 'ifname=inst0:00:00:5e:00:53:01 ip=$addr1::192.0.2.1:255.255.255.192:host-1:inst0:none nameserver=192.0.2.53 nameserver=192.0.2.54'" ]]
-  cmp -s "$STUB_SERVER/prepare.sh" "$repo/ansible/roles/install/files/prepare-jump.sh" || [ "$(cat "$STUB_SERVER/prepare.sh")" = "$(cat "$repo/ansible/roles/install/files/prepare-jump.sh")" ]
+  cmp -s "$STUB_SERVER/prepare.sh" "$repo/ansible/ansible_collections/autark8s/host/roles/install/files/prepare-jump.sh" || [ "$(cat "$STUB_SERVER/prepare.sh")" = "$(cat "$repo/ansible/ansible_collections/autark8s/host/roles/install/files/prepare-jump.sh")" ]
   [ -e "$STUB_SERVER/jumped" ]
   [ -e "$STUB_SERVER/released" ]
   [ "$(cat "$HOME/.ssh/known_hosts")" = "operator-known-hosts-line
@@ -559,7 +565,7 @@ $addr1 ssh-ed25519 AAAAnewsystem" ]
     echo "the passphrase is in: $hits"; return 1
   }
   # A module sent as a file holds its arguments; the kickstart's goes down a pipe.
-  sent=$(awk '/^TASK \[install : Send the kickstart/ { on = 1; next } /^TASK \[/ { on = 0 } on' <<<"$output")
+  sent=$(awk '/^TASK \[autark8s\.host\.install : Send the kickstart/ { on = 1; next } /^TASK \[/ { on = 0 } on' <<<"$output")
   [ -n "$sent" ]
   [[ "$sent" != *AnsiballZ* ]] || {
     echo "the task that sends the kickstart wrote its module to the controller's disk"; return 1
@@ -687,7 +693,7 @@ $addr1 ssh-ed25519 AAAAnewsystem" ]
 - hosts: host-1
   gather_facts: false
   tasks:
-    - ansible.builtin.include_role: { name: install, tasks_from: jump }
+    - ansible.builtin.include_role: { name: autark8s.host.install, tasks_from: jump }
 EOF
   cd "$fx/ansible"
   for vars in '{}' '{"install_verdict": {"ok": false, "errors": ["G2 running system: x"], "targets": []}, "install_host": "host-1", "erase_confirmed": "host-1"}' \

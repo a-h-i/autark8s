@@ -58,7 +58,7 @@ How this repo is tested: what runs where, what a change must pass, and what each
 
 ## 4. What the checks guard
 
-One file per check in [scripts/check.d/](../scripts/check.d/); each file's header says what it holds. The ones whose reason isn't obvious:
+One file per check: in [autark8s-tools/lib/check.d/](../autark8s-tools/lib/check.d/) the checks of a project's files, which every project runs, and in [scripts/check.d/](../scripts/check.d/) the checks of this repo's own. Each file's header says what it holds. The ones whose reason isn't obvious:
 
 - **Two checks depend on each other.** `autark8s-tools/share/.gitleaks.toml` skips `*.sops.yaml`. That is safe only because `sops-encrypted` fails on any value SOPS should have encrypted but didn't. Don't remove or loosen one without the other.
 - **`sops-encrypted` looks at untracked files too** (those `check_files` lists), so a new `*.sops.yaml` that isn't fully encrypted blocks the pre-push hook until it is.
@@ -86,7 +86,7 @@ One file per check in [scripts/check.d/](../scripts/check.d/); each file's heade
 - **`autark8s-prove-mirror` is tested against a stub `ssh` that replays captures** (`tests/scripts/prove-mirror.bats`): a healthy host, one drive out under `--degraded`, and a case for each line it can print, as with `prove-public-reply`.
 - **Deliberate exceptions:**
   - `kustomize` skips a folder with no `kustomization.yaml`, and `base` folders, which are components, not overlays.
-  - kubeconform skips `CustomResourceDefinition` (`kubeconform_manifests` in `scripts/check.d/kustomize.sh`): the API server validates those.
+  - kubeconform skips `CustomResourceDefinition` (`kubeconform_manifests` in `autark8s-tools/lib/check.d/kustomize.sh`): the API server validates those.
   - The SOPS metadata block is dropped before kubeconform.
   - `ansible-lint` runs with `--offline`, so it never installs `ansible/requirements.yml` itself. `mise run ansible-deps` does.
 

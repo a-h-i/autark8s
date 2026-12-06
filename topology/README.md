@@ -3,7 +3,7 @@
 What each host offers, and what each cluster runs on it.
 
 - **Readers:** OpenTofu reads `hosts/`, `clusters/` and `vswitches/` through the module [`tofu/modules/topology`](../tofu/modules/topology/README.md), which derives each cluster's networks and each VM's settings.
-  - Ansible reads the same files through its inventory, `ansible/inventory/topology.sh`: every host file is a host, with the bridge, VLAN and MTU of each cluster that lists it. It derives them with the functions in `autark8s-tools/lib/lib.sh`.
+  - Ansible reads the same files through its inventory, `autark8s-tools/lib/inventory`: every host file is a host, with the bridge, VLAN and MTU of each cluster that lists it. It derives them with the functions in `autark8s-tools/lib/lib.sh`.
   - The module [`tofu/modules/talos-config`](../tofu/modules/talos-config/README.md) renders each VM's Talos machine config from the topology module's outputs, with the cluster's own patches from `talos/<cluster>/patches/` ([talos/README.md](../talos/README.md)).
   - `autark8s-render-cluster-vars <cluster>` writes the cluster's name and node network, and one entry per address block of its vSwitch file, into `kubernetes/<cluster>/` ([kubernetes/README.md](../kubernetes/README.md)). The `cluster-vars` check fails when those files are out of date.
   - `autark8s-render-storage <cluster>` writes the cluster's TopoLVM storage classes and node placement into `kubernetes/<cluster>/controllers/topolvm/`, from the `data_disks` of its VMs and the host volume groups they sit on (`storage`, and each drive's `type` in `hardware.drives`). The `storage-classes` check fails when those files are out of date ([design/storage/topolvm.md](../design/storage/topolvm.md)).

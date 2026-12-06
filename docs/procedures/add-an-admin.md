@@ -7,9 +7,8 @@ Gives one more person the right to decrypt every secret in the repo, and to log 
 
 The existing admin does every step, from the repo root.
 
-1. **Add the age public key** to `x-admins` in `.sops.yaml`, with an anchor of its own, in alphabetical order by person.
-2. **Add the new anchor to every cluster's rule** under `creation_rules`. A YAML anchor can't append to a list, so each of those rules lists the admins one by one.
-3. **Re-encrypt every file to the new list (person):**
+1. **Add the age public key** to `autark8s.yaml`: `autark8s admin add:age <name> <age public key>`. It rewrites `.sops.yaml`, with the new admin in every rule.
+2. **Re-encrypt every file to the new list (person):**
 
    ```
    git ls-files -z '*.sops.yaml' ':!:.sops.yaml' | xargs -0 -n1 sops updatekeys -y
@@ -18,8 +17,8 @@ The existing admin does every step, from the repo root.
    - It covers only the files git tracks. Run `sops updatekeys -y <path>` on any untracked one.
    - Every file changes: only its list of recipients, not its values.
 
-4. **Add the SSH public key** to `ansible/files/admins.pub`, one line per admin.
-5. **Check and commit:**
+3. **Add the SSH public key** to `autark8s.yaml`: `autark8s admin add:ssh <name> <public key or the path to its file>`.
+4. **Check and commit:**
 
    ```
    autark8s-check --only sops-encrypted

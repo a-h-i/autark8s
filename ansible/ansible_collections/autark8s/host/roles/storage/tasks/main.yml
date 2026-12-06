@@ -32,11 +32,11 @@
 
 - name: Plan the changes
   ansible.builtin.set_fact:
-    storage_plan_result: "{{ storage_observed | storage_plan(storage_declared) }}"
+    storage_plan_result: "{{ storage_observed | autark8s.host.storage_plan(storage_declared) }}"
 
 - name: Save the observation for test fixtures
   ansible.builtin.copy:
-    content: "{{ storage_observed | storage_dump_safe | to_nice_json }}\n"
+    content: "{{ storage_observed | autark8s.host.storage_dump_safe | to_nice_json }}\n"
     dest: "{{ storage_dump }}"
     mode: "0600"
   delegate_to: localhost
@@ -48,7 +48,7 @@
     msg:
       refusals: "{{ storage_plan_result.errors }}"
       notes: "{{ storage_plan_result.notes }}"
-      actions: "{{ storage_plan_result.actions | map('storage_describe') | list }}"
+      actions: "{{ storage_plan_result.actions | map('autark8s.host.storage_describe') | list }}"
 
 - name: Refuse before any change
   ansible.builtin.fail:
@@ -69,12 +69,12 @@
 
 - name: Have udev probe again what sits on the host file's drives
   ansible.builtin.command:
-    argv: "{{ ['udevadm', 'trigger', '--settle'] + storage_observed | storage_reprobe(storage_declared) }}"
+    argv: "{{ ['udevadm', 'trigger', '--settle'] + storage_observed | autark8s.host.storage_reprobe(storage_declared) }}"
   changed_when: false
   when:
     - not ansible_check_mode
     - storage_plan_result.actions | length > 0
-    - storage_observed | storage_reprobe(storage_declared) | length > 0
+    - storage_observed | autark8s.host.storage_reprobe(storage_declared) | length > 0
 
 - name: Wire the volumes into the boot
   ansible.builtin.include_tasks: wiring.yml

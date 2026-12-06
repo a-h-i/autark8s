@@ -56,7 +56,7 @@
 
 - name: Refuse to reboot without the new system's host key
   ansible.builtin.assert:
-    that: install_new_key.stdout | install_host_key | length > 0
+    that: install_new_key.stdout | autark8s.host.install_host_key | length > 0
     fail_msg: "The installer holds no ed25519 host key for the new system. The server stays in the installer."
     quiet: true
 
@@ -71,7 +71,7 @@
 
 - name: Trust only the new system's host key from here on
   ansible.builtin.copy:
-    content: "autark8s-install {{ install_new_key.stdout | install_host_key }}\n"
+    content: "autark8s-install {{ install_new_key.stdout | autark8s.host.install_host_key }}\n"
     dest: "{{ install_known_hosts.path }}"
     mode: "0600"
   delegate_to: localhost

@@ -13,8 +13,12 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "host": { "$ref": "#/$defs/resolvers" },
-            "cluster": { "$ref": "#/$defs/resolvers" }
+            "host": {
+              "$ref": "#/$defs/resolvers"
+            },
+            "cluster": {
+              "$ref": "#/$defs/resolvers"
+            }
           }
         }
       }
@@ -24,9 +28,54 @@
       "additionalProperties": false,
       "required": ["bucket", "region", "endpoint"],
       "properties": {
-        "bucket": { "type": "string", "pattern": "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$" },
-        "region": { "type": "string", "pattern": "^[a-z][a-z0-9.-]*$" },
-        "endpoint": { "type": "string", "pattern": "^https://[^/\\s\"$]+" }
+        "bucket": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
+        },
+        "region": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9.-]*$"
+        },
+        "endpoint": {
+          "type": "string",
+          "pattern": "^https://[^/\\s\"$]+"
+        }
+      }
+    },
+    "admins": {
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": {
+        "^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ssh_key": {
+              "type": "string",
+              "pattern": "^(ssh-ed25519|sk-ssh-ed25519@openssh\\.com|ecdsa-sha2-nistp(256|384|521)|sk-ecdsa-sha2-nistp256@openssh\\.com|ssh-rsa) [A-Za-z0-9+/]+={0,2}$"
+            },
+            "age_key": {
+              "type": "string",
+              "pattern": "^age1[0-9a-z]{58,}$"
+            }
+          }
+        }
+      }
+    },
+    "clusters": {
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": {
+        "^[a-z0-9][a-z0-9-]*$": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "age_key": {
+              "type": "string",
+              "pattern": "^age1[0-9a-z]{58,}$"
+            }
+          }
+        }
       }
     }
   },
@@ -36,14 +85,24 @@
       "additionalProperties": false,
       "required": ["primary", "secondary"],
       "properties": {
-        "primary": { "$ref": "#/$defs/ip" },
-        "secondary": { "$ref": "#/$defs/ip" }
+        "primary": {
+          "$ref": "#/$defs/ip"
+        },
+        "secondary": {
+          "$ref": "#/$defs/ip"
+        }
       }
     },
     "ip": {
       "anyOf": [
-        { "type": "string", "format": "ipv4" },
-        { "type": "string", "format": "ipv6" }
+        {
+          "type": "string",
+          "format": "ipv4"
+        },
+        {
+          "type": "string",
+          "format": "ipv6"
+        }
       ]
     }
   }

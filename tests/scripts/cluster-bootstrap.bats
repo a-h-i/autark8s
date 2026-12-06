@@ -15,17 +15,16 @@ setup() {
   : >"$CALLS"
   mkdir -p "$APPLIED"
 
+  # The project is a copy of the reference; the platform's files are a copy of this repo's kubernetes/.
   fx=$BATS_TEST_TMPDIR/repo
-  mkdir -p "$fx/kubernetes/infrastructure/controllers" "$fx/kubernetes/configs" \
-    "$fx/kubernetes/infrastructure/configs/ci" "$fx/talos/ci"
-  cp -r "$repo/topology" "$fx/"
-  mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
-  cp -r "$repo/kubernetes/controllers" "$repo/kubernetes/infrastructure/controllers/ci" \
-    "$fx/kubernetes/infrastructure/controllers/"
-  cp -r "$repo/kubernetes/configs/security" "$fx/kubernetes/configs/"
-  mkdir -p "$fx/kubernetes/infrastructure/configs/ci/security"
-  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - ../../base/security\n' >"$fx/kubernetes/infrastructure/configs/ci/security/kustomization.yaml"
-  cp -r "$repo/kubernetes/clusters" "$fx/kubernetes/"
+  platform=$BATS_TEST_TMPDIR/platform
+  mkdir "$fx"
+  cp -r "$repo/examples/reference/autark8s.yaml" "$repo/examples/reference/topology" "$repo/examples/reference/kubernetes" "$fx/"
+  cp -r "$repo/kubernetes" "$platform"
+  export AUTARK8S_PLATFORM=$platform HOME=$BATS_TEST_TMPDIR
+  cd "$fx"
+  mkdir -p "$fx/kubernetes/ci/configs/security" "$fx/talos/ci"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - ../../../autark8s/configs/security\n' >"$fx/kubernetes/ci/configs/security/kustomization.yaml"
   printf 'flux_deploy_key: ENC[x]\ncluster_age_key: ENC[x]\n' >"$fx/talos/ci/bootstrap.sops.yaml"
 
   mkdir -p "$BATS_TEST_TMPDIR/bin"
@@ -95,16 +94,17 @@ teardown() {
   [[ -z ${shm_dir:-} ]] || rm -rf -- "$shm_dir"
 }
 
-# built <kind> <name>: print the object of that kind and name that Flux builds for ci from
-# kubernetes/cluster: the base with ci's Components, and cluster-vars and the settings substituted.
+# built <kind> <name>: print the object of that kind and name that Flux builds for ci from the
+# platform's cluster/ folder: with ci's Components, and cluster-vars and the settings substituted.
 built() {
   local w vars
   w=$(mktemp -d "$BATS_TEST_TMPDIR/built.XXXXXX")
-  ln -s "$fx/kubernetes/cluster" "$w/base"
-  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - base\ncomponents:\n' >"$w/kustomization.yaml"
-  yq -N '(.spec.components // [])[] | "  - base/" + .' "$fx/kubernetes/clusters/ci/ci.autark8s.yaml" >>"$w/kustomization.yaml"
-  mapfile -t vars < <(yq -N '.data | to_entries | .[] | .key + "=" + .value' "$fx/kubernetes/clusters/ci/cluster-vars.yaml" "$fx"/kubernetes/clusters/settings/*-vars.yaml)
-  kustomize build "$w" | env -i "${vars[@]}" "$(command -v flux)" envsubst --strict | yq "select(.kind == \"$1\" and .metadata.name == \"$2\")"
+  mkdir -p "$w/kubernetes/build"
+  cp -r "$platform" "$w/kubernetes/autark8s"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - ../autark8s/cluster\ncomponents:\n' >"$w/kubernetes/build/kustomization.yaml"
+  yq -N 'select(.kind == "Kustomization") | (.spec.components // [])[] | "  - ../autark8s/cluster/" + .' "$fx/kubernetes/ci/ci.autark8s.yaml" >>"$w/kubernetes/build/kustomization.yaml"
+  mapfile -t vars < <(yq -N '.data | to_entries | .[] | .key + "=" + .value' "$fx/kubernetes/ci/cluster-vars.yaml" "$fx"/kubernetes/settings/*-vars.yaml)
+  kustomize build "$w/kubernetes/build" | env -i "${vars[@]}" "$(command -v flux)" envsubst --strict | yq "select(.kind == \"$1\" and .metadata.name == \"$2\")"
 }
 
 # applied <kind> <name>: print the object of that kind and name that was applied.
@@ -115,7 +115,7 @@ applied() {
 # cluster_policy <name> <value>: add a cluster-wide policy to ci's security folder,
 # with <value> as its description.
 cluster_policy() {
-  local dir=$fx/kubernetes/infrastructure/configs/ci/security
+  local dir=$fx/kubernetes/ci/configs/security
   printf 'apiVersion: cilium.io/v2\nkind: CiliumClusterwideNetworkPolicy\nmetadata:\n  name: %s\nspec:\n  description: "%s"\n  endpointSelector: {}\n' \
     "$1" "$2" >"$dir/$1.yaml"
   yq -i ".resources += [\"$1.yaml\"]" "$dir/kustomization.yaml"
@@ -123,7 +123,7 @@ cluster_policy() {
 
 # Under default deny, nothing reaches DNS or the API server until these
 # policies exist, Flux included.
-@test "security phase applies the cluster's own security folder, base's included" {
+@test "security phase applies the cluster's own security folder, the platform's included" {
   cluster_policy ci-only "ci's own"
   run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci --only security
   [ "$status" -eq 0 ]
@@ -131,8 +131,8 @@ cluster_policy() {
   [ "$(applied CiliumClusterwideNetworkPolicy egress-to-dns | yq '.kind')" = CiliumClusterwideNetworkPolicy ]
 }
 
-@test "security phase applies base's security folder to a cluster without its own" {
-  rm -rf "$fx/kubernetes/infrastructure/configs/ci/security"
+@test "security phase applies the platform's security folder to a cluster without its own" {
+  rm -rf "$fx/kubernetes/ci/configs/security"
   run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci --only security
   [ "$status" -eq 0 ]
   [ "$(applied CiliumClusterwideNetworkPolicy egress-to-dns | yq '.kind')" = CiliumClusterwideNetworkPolicy ]
@@ -147,11 +147,11 @@ cluster_policy() {
   [ "$(applied CiliumClusterwideNetworkPolicy named | yq '.spec.description')" = "for ci" ]
 }
 
-@test "security phase substitutes the settings of kubernetes/clusters/settings, such as the domain" {
+@test "security phase substitutes the settings of kubernetes/settings, such as the domain" {
   cluster_policy named 'to ${DNS_DOMAIN}'
   run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci --only security
   [ "$status" -eq 0 ]
-  [ "$(applied CiliumClusterwideNetworkPolicy named | yq '.spec.description')" = "to $(yq '.data.DNS_DOMAIN' "$repo/kubernetes/clusters/settings/dns-vars.yaml")" ]
+  [ "$(applied CiliumClusterwideNetworkPolicy named | yq '.spec.description')" = "to $(yq '.data.DNS_DOMAIN' "$fx/kubernetes/settings/dns-vars.yaml")" ]
 }
 
 @test "security phase refuses a variable that cluster-vars lacks, even one set in its environment" {
@@ -233,12 +233,12 @@ cluster_policy() {
   run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci --only flux
   [ "$status" -eq 0 ]
   [ "$(applied FluxInstance flux | yq -o json -I0 '.')" = "$(built FluxInstance flux | yq -o json -I0 '.')" ]
-  [ "$(applied FluxInstance flux | yq '.spec.sync.path')" = kubernetes/clusters/ci ]
+  [ "$(applied FluxInstance flux | yq '.spec.sync.path')" = kubernetes/ci ]
 }
 
 # The sync URL is whatever the settings hold; the script names none.
 @test "flux phase syncs from the settings' REPO_SYNC_URL, and names no URL of its own" {
-  yq -i '.data.REPO_SYNC_URL = "ssh://git@github.com/example/fork"' "$fx/kubernetes/clusters/settings/repo-vars.yaml"
+  yq -i '.data.REPO_SYNC_URL = "ssh://git@github.com/example/fork"' "$fx/kubernetes/settings/repo-vars.yaml"
   run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci --only flux
   [ "$status" -eq 0 ]
   [ "$(applied FluxInstance flux | yq '.spec.sync.url')" = ssh://git@github.com/example/fork ]
@@ -246,21 +246,21 @@ cluster_policy() {
 }
 
 @test "flux phase installs the operator at the version the base builds" {
-  yq -i '.spec.inputs[0].version = "9.8.7"' "$fx/kubernetes/cluster/flux-system/flux-operator.yaml"
+  yq -i '.spec.inputs[0].version = "9.8.7"' "$platform/cluster/flux-system/flux-operator.yaml"
   run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci --only flux
   [ "$status" -eq 0 ]
   grep -q '^helm upgrade --install flux-operator .* --version 9.8.7 ' "$CALLS"
 }
 
 @test "flux phase applies the FluxInstance with the Components the cluster's ci.autark8s.yaml lists" {
-  yq -i '.spec.components = ["flux-system/image-automation"]' "$fx/kubernetes/clusters/ci/ci.autark8s.yaml"
+  yq -i '(select(.kind == "Kustomization") | .spec.components) = ["flux-system/image-automation"]' "$fx/kubernetes/ci/ci.autark8s.yaml"
   run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci --only flux
   [ "$status" -eq 0 ]
-  [ "$(applied FluxInstance flux | yq '.spec.components | join(",")')" = source-controller,kustomize-controller,helm-controller,notification-controller,image-reflector-controller,image-automation-controller ]
+  [ "$(applied FluxInstance flux | yq '.spec.components | join(",")')" = source-controller,kustomize-controller,helm-controller,notification-controller,source-watcher,image-reflector-controller,image-automation-controller ]
 }
 
 @test "flux phase stops before touching the cluster when the base builds no FluxInstance" {
-  yq -i 'del(.resources[] | select(. == "flux-system/flux-instance.yaml"))' "$fx/kubernetes/cluster/kustomization.yaml"
+  yq -i 'del(.resources[] | select(. == "flux-system/flux-instance.yaml"))' "$platform/cluster/kustomization.yaml"
   run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci --only flux
   [ "$status" -ne 0 ]
   [[ "$output" == *"builds no FluxInstance"* ]]

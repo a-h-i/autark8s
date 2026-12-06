@@ -12,6 +12,7 @@ setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   out=$BATS_TEST_TMPDIR/haproxy.cfg
   export ANSIBLE_CONFIG=$BATS_TEST_TMPDIR/ansible.cfg ANSIBLE_LOCAL_TEMP=$BATS_TEST_TMPDIR/tmp ANSIBLE_PYTHON_INTERPRETER=$(command -v python3)
+  export ANSIBLE_COLLECTIONS_PATH=$repo/ansible:$repo/ansible/collections
   : >"$ANSIBLE_CONFIG"
   cat >"$BATS_TEST_TMPDIR/render.yml" <<'PLAY'
 - name: Render
@@ -19,7 +20,7 @@ setup() {
   gather_facts: false
   tasks:
     - name: Load the role's defaults
-      ansible.builtin.include_vars: "{{ repo }}/ansible/roles/api_proxy/defaults/main.yml"
+      ansible.builtin.include_vars: "{{ repo }}/ansible/ansible_collections/autark8s/host/roles/api_proxy/defaults/main.yml"
     - name: Say which clusters the proxy serves
       ansible.builtin.copy:
         content: "{{ api_proxy_clusters | map(attribute='name') | join(' ') }}"
@@ -27,7 +28,7 @@ setup() {
         mode: "0600"
     - name: Render the config
       ansible.builtin.template:
-        src: "{{ repo }}/ansible/roles/api_proxy/templates/haproxy.cfg.j2"
+        src: "{{ repo }}/ansible/ansible_collections/autark8s/host/roles/api_proxy/templates/haproxy.cfg.j2"
         dest: "{{ out }}"
         mode: "0600"
       when: api_proxy_clusters | length > 0

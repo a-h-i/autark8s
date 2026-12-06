@@ -24,7 +24,7 @@ What a host is for, what runs on it and what doesn't, and how to divide its memo
 
 ## 3. What runs on a host
 
-The host playbook installs all of it, in this order (`ansible/playbooks/host.yml`).
+The host playbook installs all of it, in this order (`ansible/ansible_collections/autark8s/host/playbooks/host.yml`).
 
 | Role                                             | What it leaves                                                                                      |
 | ------------------------------------------------ | --------------------------------------------------------------------------------------------------- |

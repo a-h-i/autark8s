@@ -4,42 +4,69 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Tests for the Alloy base, its signal and write components, and the ingest
-# address a writer cluster reads. They run on a copy of the controllers tree.
+# address a writer cluster reads. They run on a copy of the reference project and of the platform.
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
-  fx=$BATS_TEST_TMPDIR/fx
-  mkdir -p "$fx/kubernetes/infrastructure"
-  cp -r "$repo/kubernetes/infrastructure/controllers" "$fx/kubernetes/infrastructure/"
-  c=$fx/kubernetes/infrastructure/controllers
+  source "$repo/autark8s-tools/lib/lib.sh"
+  project=$BATS_TEST_TMPDIR/project
+  platform=$BATS_TEST_TMPDIR/platform
+  mkdir "$project"
+  cp -r "$repo/examples/reference/autark8s.yaml" "$repo/examples/reference/kubernetes" "$project/"
+  cp -r "$repo/kubernetes" "$platform"
+  export AUTARK8S_PLATFORM=$platform REPO_ROOT=$project HOME=$BATS_TEST_TMPDIR
   unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
+  cd "$project"
 }
 
-# every_signal <write>: an overlay "all-<write>" with every signal and the given way to write.
+# every_signal <write>: a cluster "all-<write>" alone in the project, with every signal and the given way to write.
 every_signal() {
-  mkdir -p "$c/all-$1"
-  cat >"$c/all-$1/kustomization.yaml" <<YAML
+  local d=$project/kubernetes/all-$1
+  find "$project/kubernetes" -mindepth 1 -maxdepth 1 -not -name settings -exec rm -rf {} +
+  mkdir -p "$d/controllers"
+  cat >"$d/kustomization.yaml" <<YAML
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
-  - ../base/alloy
+  - cluster-vars.yaml
+  - ../settings
+  - all-$1.autark8s.yaml
+YAML
+  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: cluster-vars\n  namespace: flux-system\ndata:\n  CLUSTER_NAME: all-%s\n' "$1" >"$d/cluster-vars.yaml"
+  cp "$repo/examples/reference/kubernetes/ci/ci.autark8s.yaml" "$d/all-$1.autark8s.yaml"
+  cat >"$d/controllers/kustomization.yaml" <<YAML
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../autark8s/controllers/alloy
 components:
-  - ../base/alloy/signals/metrics
-  - ../base/alloy/signals/logs
-  - ../base/alloy/signals/audit
-  - ../base/alloy/signals/traces
-  - ../base/alloy/write/$1
+  - ../../autark8s/controllers/alloy/signals/metrics
+  - ../../autark8s/controllers/alloy/signals/logs
+  - ../../autark8s/controllers/alloy/signals/audit
+  - ../../autark8s/controllers/alloy/signals/traces
+  - ../../autark8s/controllers/alloy/write/$1
 YAML
 }
 
-# env_of <overlay> <release> <variable>: the variable's value in the release's built values.
+# env_of <cluster> <release> <variable>: the variable's value in the release's built values.
 env_of() {
-  kustomize build "$c/$1" | yq -N "select(.kind == \"HelmRelease\" and .metadata.name == \"$2\") | .spec.values.alloy.extraEnv[] | select(.name == \"$3\") | .value"
+  local w
+  w=$BATS_TEST_TMPDIR/tree.$1
+  [ -d "$w" ] || compose_cluster "$1" "$w"
+  kustomize build "$w/kubernetes/$1/controllers" | yq -N "select(.kind == \"HelmRelease\" and .metadata.name == \"$2\") | .spec.values.alloy.extraEnv[] | select(.name == \"$3\") | .value"
+}
+
+# built <cluster> <kind> <name> <yq expression>: the expression on the object in the cluster's controllers build.
+built() {
+  local w
+  w=$BATS_TEST_TMPDIR/tree.$1
+  [ -d "$w" ] || compose_cluster "$1" "$w"
+  kustomize build "$w/kubernetes/$1/controllers" | yq -N "select(.kind == \"$2\" and .metadata.name == \"$3\") | $4"
 }
 
 @test "every signal with the local writer is valid Alloy" {
   every_signal local
-  run "$repo/autark8s-tools/bin/autark8s-check" --checks "$repo/scripts/check.d" --root "$fx" --only alloy-syntax
+  run "$repo/autark8s-tools/bin/autark8s-check" --root "$project" --only alloy-syntax
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
@@ -47,36 +74,30 @@ env_of() {
 
 @test "every signal with the remote writer is valid Alloy" {
   every_signal remote
-  run "$repo/autark8s-tools/bin/autark8s-check" --checks "$repo/scripts/check.d" --root "$fx" --only alloy-syntax
+  run "$repo/autark8s-tools/bin/autark8s-check" --root "$project" --only alloy-syntax
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
 }
 
 @test "ci's two Alloy releases read the ingest address, under DNS_DOMAIN, from the egress policy" {
-  [ "$(yq '.spec.egress[0].toFQDNs[0].matchName' "$c/base/alloy/write/remote/egress-to-ingest.yaml")" = 'observability.${DNS_DOMAIN}' ]
-  addr=$(yq '.spec.egress[0].toFQDNs[0].matchName' "$c/base/alloy/write/remote/egress-to-ingest.yaml")
+  addr=$(yq '.spec.egress[0].toFQDNs[0].matchName' "$platform/controllers/alloy/write/remote/egress-to-ingest.yaml")
+  [ "$addr" = 'observability.${DNS_DOMAIN}' ]
   [ "$(env_of ci alloy ALLOY_INGEST_HOST)" = "$addr" ]
   [ "$(env_of ci alloy-rules ALLOY_INGEST_HOST)" = "$addr" ]
 }
 
 @test "changing the egress policy's host changes the address ci's Alloy writes to" {
-  yq -i '.spec.egress[0].toFQDNs[0].matchName = "ingest.${DNS_DOMAIN}"' "$c/base/alloy/write/remote/egress-to-ingest.yaml"
+  yq -i '.spec.egress[0].toFQDNs[0].matchName = "ingest.${DNS_DOMAIN}"' "$platform/controllers/alloy/write/remote/egress-to-ingest.yaml"
   [ "$(env_of ci alloy ALLOY_INGEST_HOST)" = 'ingest.${DNS_DOMAIN}' ]
   [ "$(env_of ci alloy-rules ALLOY_INGEST_HOST)" = 'ingest.${DNS_DOMAIN}' ]
-  run bash -c 'kustomize build "$1" | yq -N "select(.kind == \"CiliumNetworkPolicy\" and .metadata.name == \"alloy-egress-to-ingest\") | .spec.egress[0].toFQDNs[0].matchName"' _ "$c/ci"
-  [ "$output" = 'ingest.${DNS_DOMAIN}' ]
-}
-
-@test "ci's Alloy takes its credential from the Secret alloy-ingest" {
-  run bash -c 'kustomize build "$1" | yq -N "select(.kind == \"Secret\" and .metadata.name == \"alloy-ingest\") | .metadata.namespace + \" \" + (.stringData | keys | join(\",\"))"' _ "$c/ci"
-  [ "$output" = "alloy password,username" ]
+  [ "$(built ci CiliumNetworkPolicy alloy-egress-to-ingest '.spec.egress[0].toFQDNs[0].matchName')" = 'ingest.${DNS_DOMAIN}' ]
 }
 
 @test "observability's Alloy writes to its own backends, with no ingest address or credential" {
   [ -z "$(env_of observability alloy ALLOY_INGEST_HOST)" ]
   [ -z "$(env_of observability alloy ALLOY_INGEST_USERNAME)" ]
-  run bash -c 'kustomize build "$1" | yq -N "select(.kind == \"ConfigMap\" and .metadata.name == \"alloy-node\") | .data[\"write.alloy\"]"' _ "$c/observability"
+  run built observability ConfigMap alloy-node '.data["write.alloy"]'
   [[ "$output" == *"mimir-gateway.lgtm.svc.cluster.local"* ]]
   [[ "$output" != *ALLOY_INGEST* ]]
 }

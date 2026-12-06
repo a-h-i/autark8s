@@ -12,7 +12,7 @@ setup() {
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx/topology/clusters" "$fx/topology/hosts"
   mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
-  out=$fx/kubernetes/infrastructure/controllers/t/topolvm
+  out=$fx/kubernetes/t/controllers/topolvm
   classes=$out/storage-classes.yaml
   patch=$out/topolvm-nodes-patch.yaml
   values='.spec.values'

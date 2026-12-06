@@ -1,6 +1,6 @@
 # Install guard fixtures
 
-The install playbook's guard (`ansible/roles/install/filter_plugins/install_guard.py`) reads two documents:
+The install playbook's guard (`ansible/ansible_collections/autark8s/host/plugins/filter/install_guard.py`) reads two documents:
 
 - `observed`: `{"commands": {<key>: {"rc": <exit code>, "stdout": <raw output>, "stderr": <raw errors>}}}`, one entry per command below. The play runs each on the server with `raw`.
 - `declared`: the host's inventory variables (`name`, `ansible_host`, `hardware_drives`, `uplink_mac`, `storage`), `clusters` (the names of the clusters that list it), `has_passphrase`, `passphrase_errors`, and `nameservers` (the role's `install_nameservers`).

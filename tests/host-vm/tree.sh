@@ -31,7 +31,10 @@ make_tree() {
   rm -rf "$tree/topology/hosts" "$tree/topology/clusters" "$tree/topology/vswitches"
   cp -R "$fixture/topology/." "$tree/topology/"
   [[ $HOST_VM_VARIANT == uefi ]] || cp "$fixture/variants/$HOST_VM_VARIANT.yaml" "$tree/topology/hosts/$HOST_VM_NAME.yaml"
-  cp "$HOST_VM_STATE/id_ed25519.pub" "$tree/ansible/files/admins.pub"
+  # A tree from before the admins moved to the project file reads the first, a later one the second.
+  mkdir -p "$tree/ansible/files" && cp "$HOST_VM_STATE/id_ed25519.pub" "$tree/ansible/files/admins.pub"
+  [[ -f $tree/autark8s.yaml ]] || echo '{}' >"$tree/autark8s.yaml"
+  K=$(cut -d' ' -f1,2 "$HOST_VM_STATE/id_ed25519.pub") mise -C "$HOST_VM_TOOLS" exec -- yq -i '.admins = {"host-vm": {"ssh_key": strenv(K)}}' "$tree/autark8s.yaml"
   rm -f "$tree"/ansible/inventory/group_vars/*.sops.yaml "$tree"/ansible/inventory/host_vars/*.sops.yaml
   [[ -s $HOST_VM_STATE/age.key ]] || mise -C "$HOST_VM_TOOLS" exec -- age-keygen -o "$HOST_VM_STATE/age.key" 2>/dev/null
   recipient=$(mise -C "$HOST_VM_TOOLS" exec -- age-keygen -y "$HOST_VM_STATE/age.key")
