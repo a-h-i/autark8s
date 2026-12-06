@@ -9,7 +9,7 @@ The repo root is the platform: what Ansible, OpenTofu and Flux use to run hosts 
 1. `topology/` says what each host offers, and which cluster runs on which hosts.
 2. Ansible installs the hosts and sets them up to run VMs.
 3. OpenTofu creates the VMs, which run Talos Linux, and bootstraps each cluster.
-4. Flux applies the project's `kubernetes/` folder from `main`, so every merge to `main` is a deploy.
+4. Flux applies the project's `kubernetes/` folder.
 
 ## Safety rules
 
