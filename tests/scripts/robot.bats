@@ -27,8 +27,11 @@ setup() {
   mv "$fx/topology/hosts/ryzen-8700.yaml" "$fx/topology/hosts/host-2.yaml"
   yq -i '.name = "host-1"' "$fx/topology/hosts/host-1.yaml"
   yq -i '.name = "host-2"' "$fx/topology/hosts/host-2.yaml"
-  sed -i -e 's/xeon-w2145\|xeon-e3-1275v6/host-1/g' -e 's/ryzen-8700\|epyc-7502/host-2/g' "$fx"/topology/clusters/*.yaml
-  for f in "$fx"/topology/clusters/*.yaml; do yq -i '.hosts |= unique' "$f"; done
+  for f in "$fx"/topology/clusters/*.yaml; do
+    sed -E -e 's/xeon-w2145|xeon-e3-1275v6/host-1/g' -e 's/ryzen-8700|epyc-7502/host-2/g' "$f" >"$f.new"
+    mv "$f.new" "$f"
+    yq -i '.hosts |= unique' "$f"
+  done
   mkdir -p "$fx" && cp "$repo/examples/reference/autark8s.yaml" "$fx/" && yq -i 'del(.admins)' "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
   # The stub Robot has its own server numbers, so hosts are found by address unless a test sets a provider_id.
   sed_i '/^provider_id:/d' "$fx"/topology/hosts/*.yaml

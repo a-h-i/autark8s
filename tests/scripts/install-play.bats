@@ -19,8 +19,11 @@ setup() {
   mv "$fx/topology/hosts/ryzen-8700.yaml" "$fx/topology/hosts/host-2.yaml"
   yq -i '.name = "host-1"' "$fx/topology/hosts/host-1.yaml"
   yq -i '.name = "host-2"' "$fx/topology/hosts/host-2.yaml"
-  sed -i -e 's/xeon-w2145\|xeon-e3-1275v6/host-1/g' -e 's/ryzen-8700\|epyc-7502/host-2/g' "$fx"/topology/clusters/*.yaml
-  for f in "$fx"/topology/clusters/*.yaml; do yq -i '.hosts |= unique' "$f"; done
+  for f in "$fx"/topology/clusters/*.yaml; do
+    sed -E -e 's/xeon-w2145|xeon-e3-1275v6/host-1/g' -e 's/ryzen-8700|epyc-7502/host-2/g' "$f" >"$f.new"
+    mv "$f.new" "$f"
+    yq -i '.hosts |= unique' "$f"
+  done
   ln -s "$repo/autark8s-tools" "$fx/autark8s-tools"
   K=$(yq '.admins[].ssh_key' "$repo/examples/reference/autark8s.yaml") yq -n '.admins.example-admin.ssh_key = strenv(K)' >"$fx/autark8s.yaml"
   export AUTARK8S_PROJECT=$fx
