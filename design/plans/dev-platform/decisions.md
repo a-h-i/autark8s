@@ -1,0 +1,74 @@
+# The dev platform: decisions
+
+Append-only. Each entry: what was decided, why, what was rejected, who decided.
+
+## 2026-12-06: a dev platform in `dev-platform/`
+
+- **Decided (Ahmed):** a development platform in a new top-level folder, `dev-platform/`, for end-to-end tests and dev environments on a workstation. Not for CI.
+- **Its interface is an ordinary project**, applied to an engine through a common engine interface. The local engine is the first and, for now, only implementation.
+- **The local engine provides:** host creation as local VMs, a DNS server with TSIG dynamic updates limited to `.internal`, split DNS on the workstation, a local ACME CA, and its root certificate.
+
+## 2026-12-06: no modified cert-manager chart
+
+- **Decided (Ahmed, on the lead's finding):** clusters reach the local DNS server and CA through a DNS provider variant `rfc2136` and an issuer whose ACME server and CA bundle are settings.
+- **Rejected:** a local Helm repository serving a cert-manager chart with the root certificate patched in. `caBundle` is a field of the ClusterIssuer, not of the chart.
+- **Not verified** against the pinned cert-manager and external-dns.
+
+## 2026-12-06: a one-time privileged setup, held in one root daemon
+
+- **Decided (Ahmed):** privileged work on the workstation is acceptable, and it goes in one small daemon that runs as root and listens on a Unix domain socket, open to the group `autark8s-dev`. No other part of the local engine runs as root.
+- **Why:** one place to enforce limits and safety.
+- **Rejected:** staying rootless like the VM tests, which can't give hosts real addresses or a real VLAN between them.
+
+## 2026-12-06: small tools, a CLI and a web server
+
+- **Decided (Ahmed):** the dev platform is a collection of small tools that each do one thing. The engine is operated through a CLI. A web server shows the platform's state through the same interface the CLI uses.
+
+## 2026-12-06: where the plan lives
+
+- **Decided (Ahmed):** the plan is tracked, in `design/plans/dev-platform/`, and `design/plans/` stays off the website. Planning work is committed directly on `main`.
+
+## 2026-12-06: three rules for the components
+
+- **Decided (Ahmed, on the lead's proposal):**
+  - The root daemon takes narrow verbs, never commands, and checks each one's limits itself: only interfaces it named, only `.internal` domains, only address ranges on an allow-list.
+  - systemd owns the sockets: socket activation creates each with its group and mode, and the root daemon runs only while a request is open.
+  - One versioned protocol, defined once, which the CLI and the web server both speak. The engine side is a daemon, not a library the CLI links.
+- **Cost accepted:** more processes, and a protocol to keep compatible between them.
+
+## 2026-12-06: the first target is the whole fixture project
+
+- **Decided (Ahmed):** the first thing the dev platform must do is bring up the whole fixture project, with any number of clusters. The number of clusters does not change the scope: every cluster uses the same mechanisms.
+- **Consequence (lead):** what limits it is the workstation, not the design. See Q7.
+
+## 2026-12-06: declared hardware, overcommitted
+
+- **Decided (Ahmed):** the dev platform presents the hardware a host file declares and overcommits the workstation. Fixtures with smaller hosts can still be written: a host's size matters little, as long as it fits a couple of nodes.
+- **Rejected as the platform's rule:** sizing every project to the workstation.
+
+## 2026-12-06: what must be real
+
+- **Decided (Ahmed):** fidelity matters most where autark8s has mechanisms of its own:
+  - the vSwitch;
+  - HAProxy routing to the Kubernetes and Talos APIs;
+  - mismatched hardware, with SSD, NVMe and HDD drives, which autark8s turns into arrays and encrypts;
+  - every remote writer of a project reaching a central observability cluster.
+
+## 2026-12-06: the network model
+
+- **Decided (Ahmed):** the engine plays the provider on one bridge of the workstation: host uplinks as taps the user owns, the workstation holding each host's gateway and each vSwitch subnet's gateway on a VLAN interface, outbound traffic NATed, and only allow-listed address ranges. The pseudo-public addresses are reachable from the workstation directly, with no port forwarded.
+- **Rejected:** an isolated network namespace for the provider's network, which would need forwarding to reach an ingress from the workstation.
+
+## 2026-12-06: a Robot stand-in
+
+- **Decided (Ahmed):** the dev platform answers the provider's API. One more small daemon speaks the Robot calls `autark8s-robot` makes (servers, rescue, reset, keys, vSwitches), backed by the engine, so the real path runs unchanged. A host gets a vSwitch's VLAN only once it has been added to that vSwitch.
+- **The engine interface stays provider-neutral;** the stand-in translates.
+- **Needs:** the API's address in `autark8s-robot` becomes a setting.
+- **Rejected:** rescue and VLAN attachment as verbs of the dev CLI, which would leave `autark8s-robot` untested.
+- **Consequence (lead):** applying a project to the dev platform is ordering its hardware: the servers exist and can be rescued, and nothing is installed or attached yet.
+
+## 2026-12-06: the OIDC stand-in is in the first iteration
+
+- **Decided (Ahmed):** sign-in cannot wait. Observability and Kubernetes ship with OIDC, and it is how the first downstream uses them, so a dev platform without an issuer would leave the default path untested.
+- **Rejected:** the lead's proposal to defer it because a project can leave `issuer_url` empty.
+- **What the stand-in must do (lead, from the platform's settings):** the authorization code flow with PKCE; a public client for `kubectl` through kubelogin, and clients for Grafana, Radar, OpenBao and Forgejo; the claims `preferred_username`, `roles` as a list, `email` and `email_verified`; a userinfo endpoint; at least an admin, a developer and a user with no role, since a token without a group is refused.
