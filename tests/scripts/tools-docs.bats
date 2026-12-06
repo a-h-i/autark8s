@@ -80,3 +80,12 @@ tools_docs() {
   tools_docs >"$BATS_TEST_TMPDIR/b.md"
   cmp "$BATS_TEST_TMPDIR/a.md" "$BATS_TEST_TMPDIR/b.md"
 }
+
+@test "fails naming a tool whose Usage lines are not followed by a # line" {
+  awk '{print} /^# Usage: autark8s-ramdisk/{getline; if ($0 != "#") print}' "$bin/autark8s-ramdisk" >"$BATS_TEST_TMPDIR/r"
+  cat "$BATS_TEST_TMPDIR/r" >"$bin/autark8s-ramdisk"
+  ! grep -qx '#' <(sed -n '6,7p' "$bin/autark8s-ramdisk")
+  run tools_docs
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"autark8s-ramdisk"* ]]
+}

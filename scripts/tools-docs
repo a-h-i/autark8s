@@ -77,6 +77,7 @@ tool() {
   fi
   header=$(print_header "$bin/$name")
   [[ $header == "Usage: "* ]] || die "$name: its header has no '# Usage:' line first"
+  [[ -z $(sed -n '/^Usage: /d; p; q' <<<"$header") ]] || die "$name: its header needs a '#' line after its '# Usage:' lines"
   printf '```sh\n'
   sed -n '/^Usage: /!q; s/^Usage: //p' <<<"$header"
   printf '```\n\n'
