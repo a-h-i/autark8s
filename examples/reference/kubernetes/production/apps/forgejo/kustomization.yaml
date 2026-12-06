@@ -1,10 +1,9 @@
-# Forgejo on the production cluster, at git.example.com, with its secrets in OpenBao and its cache,
-# sessions and queues in Valkey. In git only db-postgres-backup.sops.yaml, the bucket's credential
-# (keys access-key-id, secret-access-key, region).
+# Forgejo on the production cluster, at git.example.com, with its secrets in OpenBao and its cache in Valkey.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - ../../../autark8s/apps/forgejo
+  # The backup bucket's credential (keys access-key-id, secret-access-key, region).
   - db-postgres-backup.sops.yaml
   - db-postgres-backup-egress.yaml
   - image-automation.yaml
@@ -25,8 +24,7 @@ patches:
   - target: { kind: ListenerSet, name: forgejo-listeners }
     patch: |
       - { op: add, path: /spec/listeners/0/hostname, value: git.example.com }
-  # The database password from forgejo-db, read from OpenBao, and the generated and Valkey settings.
-  # A JSON patch, since a merge patch would replace the platform's whole list.
+  # Forgejo's env from forgejo-db, forgejo-security and forgejo-valkey, appended to the platform's list.
   - target: { kind: HelmRelease, name: forgejo }
     patch: |
       - { op: test, path: /spec/values/gitea/additionalConfigFromEnvs/0/name, value: FORGEJO__DATABASE__PASSWD }

@@ -44,13 +44,14 @@ A folder that holds `autark8s.yaml` is a project's root. Every path above is rel
 
 `production` runs Forgejo with its database, OpenBao, and a Valkey of the project's own (`kubernetes/production/apps/valkey/`). Secrets made in the cluster, entered by a person or written by an operator live in OpenBao, never in git. Apps read them through external-secrets: each app namespace has a `SecretStore` named `openbao` that reaches only its own `secret/<namespace>/` path.
 
-| Kind                | Example                                                                     | How it gets there                                                                                                 |
-| ------------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Generated           | Valkey's password; Forgejo's admin password, `INTERNAL_TOKEN`, `SECRET_KEY` | A `Password` generator, a `PushSecret` that writes it once (`IfNotExists`), and an `ExternalSecret` the app reads |
-| Entered by a person | Forgejo's OpenID Connect client secret, at `secret/forgejo/oidc`            | An admin writes it once; an `ExternalSecret` reads it                                                             |
-| From an operator    | Forgejo's database credentials, at `secret/forgejo/db`                      | A `PushSecret` copies CloudNativePG's `db-postgres-app`; an `ExternalSecret` gives Forgejo `forgejo-db`           |
+| Kind                | Example                                                                                                                                              | How it gets there                                                                                                 |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Generated           | Valkey's password at `secret/valkey/auth`; Forgejo's admin password, `INTERNAL_TOKEN` and `SECRET_KEY`, each at its own path under `secret/forgejo/` | A `Password` generator, a `PushSecret` that writes it once (`IfNotExists`), and an `ExternalSecret` the app reads |
+| Entered by a person | Forgejo's OpenID Connect client secret, at `secret/forgejo/oidc`                                                                                     | An admin writes it once; an `ExternalSecret` reads it                                                             |
+| From an operator    | Forgejo's database credentials, at `secret/forgejo/db`                                                                                               | A `PushSecret` copies CloudNativePG's `db-postgres-app`; an `ExternalSecret` gives Forgejo `forgejo-db`           |
 
 - **A generated value never changes.** Its `PushSecret` writes only when the path has no value, and no `ExternalSecret` generates one. It exists only in OpenBao, so OpenBao's snapshots are its backup.
+- **A new database password reaches Forgejo when its pod restarts,** up to about 20 minutes after CloudNativePG changes it: the `PushSecret` and the `ExternalSecret` each refresh every 10 minutes.
 - **Forgejo reads Valkey's password from Valkey's namespace,** since its own store reaches only `secret/forgejo/`. The Role `forgejo-reader` in `valkey` lets Forgejo's second store, `valkey`, read the one Secret `valkey-auth`.
 - **SOPS keeps what must exist before OpenBao:** its access certificate at the KMS, its OpenID Connect client secret and its snapshot bucket's credential, in `kubernetes/production/controllers/openbao/`, and the database backup bucket's credential.
 
@@ -63,6 +64,14 @@ A folder that holds `autark8s.yaml` is a project's root. Every path above is rel
 - **The OpenID Connect clients.** The provider in `kubernetes/settings/operator-oidc-vars.yaml` needs a client for OpenBao (`OPENBAO_OIDC_CLIENT_ID`) and one for Forgejo (`FORGEJO_OIDC_CLIENT_ID`).
   - OpenBao's client allows the callbacks `http://localhost:8250/oidc/callback` and `http://localhost:8200/ui/vault/auth/oidc/oidc/callback`.
   - Forgejo's client allows `https://git.example.com/user/oauth2/oidc/callback`.
+
+### Rebuilding the cluster
+
+Restore OpenBao before any app starts. An app that starts first takes values the new OpenBao has just generated, and Forgejo writes its `SECRET_KEY` into its config for good, so its restored database can't be decrypted.
+
+1. As soon as Flux has created the `apps` Kustomization, suspend it: `flux suspend kustomization apps -n flux-system`.
+2. Restore OpenBao's latest snapshot ([restore-openbao.md](../../docs/procedures/restore-openbao.md)).
+3. Resume the apps: `flux resume kustomization apps -n flux-system`.
 
 ### The one manual step
 

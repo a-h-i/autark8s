@@ -1,5 +1,4 @@
-# Forgejo's cache, sessions and queues in Valkey, one database each. The connection strings carry
-# Valkey's password, so they are built here from valkey-auth rather than written in the values.
+# Forgejo's connection strings to Valkey, one database each for its cache, sessions and queues.
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:

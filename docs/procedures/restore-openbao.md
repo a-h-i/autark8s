@@ -9,6 +9,7 @@ After a first start that failed half way, OpenBao stays sealed and has no admin,
   - the `admin` role at the operators' OpenID Connect provider;
   - read access to the snapshot bucket, and the `aws` and `bao` CLIs;
   - the cluster's kubeconfig (`eval "$(autark8s-kubeconfig <cluster>)"`).
+- **After a rebuild:** keep the `apps` Kustomization suspended until the restore is done (`flux suspend kustomization apps -n flux-system`, then `flux resume`), so no app starts with values the new OpenBao generated.
 - **Leaves:** OpenBao holding the snapshot's data, on all three replicas, and every `ExternalSecret` synced from it.
 
 1. **Pick the snapshot** (person). The endpoint and bucket are in `kubernetes/<cluster>/controllers/openbao/cluster.yaml`:

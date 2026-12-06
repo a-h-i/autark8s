@@ -1,5 +1,4 @@
-# Sign-in with the operators' OpenID Connect provider. An admin writes the client secret once, with
-# bao kv put secret/forgejo/oidc client-secret=...; the chart's oauth existingSecret reads keys key and secret.
+# The OpenID Connect client id, and the client secret an admin writes to secret/forgejo/oidc.
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
