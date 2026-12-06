@@ -58,7 +58,7 @@ depends = ["format-yaml", "format-json", "format-markdown", "format-shell", "for
 # yq first: Prettier alone breaks a block text with an explicit indent when it moves the key.
 [tasks.format-yaml]
 description = "Format YAML: yq, then Prettier"
-sources = ["**/*.yaml", "**/*.yml", "!@gitignore", "!ansible/**", "!**/*.sops.*", "!.mise/locks/**"]
+sources = ["**/*.yaml", "**/*.yml", "!@gitignore", "!ansible/**", "!**/*.sops.*", "!**/.mise/locks/**"]
 run = [
   "echo {{ task_source_files() | join(sep=' ') }} | xargs -n 1 -P 8 yq -i .",
   "prettier --write --log-level warn {{ task_source_files() | join(sep=' ') }}",
