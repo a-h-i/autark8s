@@ -1990,6 +1990,42 @@ cli_docs_tree() {
   [[ "$output" == *"docs/cli/autark8s.md: not what cli/gendocs writes; run 'mise run cli-docs'"* ]]
 }
 
+# tools_docs_tree: the tools, their generator and the page it writes in the fixture.
+tools_docs_tree() {
+  cp -r "$repo/autark8s-tools" "$fx/autark8s-tools"
+  mkdir -p "$fx/scripts" "$fx/docs/cli"
+  cp "$repo/scripts/tools-docs" "$fx/scripts/"
+  "$fx/scripts/tools-docs" >"$fx/docs/cli/autark8s-tools.md"
+}
+
+@test "tools-docs passes for a tree with no generator, and when the page is what the generator writes" {
+  run autark8s_check --root "$fx" --only tools-docs
+  [ "$status" -eq 0 ]
+  tools_docs_tree
+  run autark8s_check --root "$fx" --only tools-docs
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "tools-docs fails when the page differs from the generator's output, and names mise run tools-docs" {
+  tools_docs_tree
+  sed 's/^## Hosts$/## Machines/' "$fx/docs/cli/autark8s-tools.md" >"$fx/page.md"
+  mv "$fx/page.md" "$fx/docs/cli/autark8s-tools.md"
+  run autark8s_check --root "$fx" --only tools-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"docs/cli/autark8s-tools.md: not what scripts/tools-docs writes; run 'mise run tools-docs'"* ]]
+}
+
+@test "tools-docs fails when the generator fails, and shows why" {
+  tools_docs_tree
+  printf '#!/usr/bin/env bash\n# a\n# b\n# c\n\n# Usage: autark8s-new\n#\n# New.\ntrue\n' >"$fx/autark8s-tools/bin/autark8s-new"
+  run autark8s_check --root "$fx" --only tools-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"scripts/tools-docs: the generator failed"* ]]
+  [[ "$output" == *"autark8s-new"* ]]
+}
+
 # diagrams_tree: the generator, the example topology and clusters, the catalogue and the logos in the fixture, with the SVGs generated.
 diagrams_tree() {
   export GOMODCACHE=$DIAGRAMS_GOMODCACHE GOCACHE=$DIAGRAMS_GOCACHE
