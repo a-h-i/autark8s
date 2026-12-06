@@ -1,0 +1,134 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+package project
+
+import (
+	"encoding/base64"
+	"encoding/binary"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// testKey is a made-up public key of the kind, well formed; fill tells two apart.
+func testKey(kind string, fill byte) string {
+	blob := binary.BigEndian.AppendUint32(nil, uint32(len(kind)))
+	blob = append(blob, kind...)
+	blob = binary.BigEndian.AppendUint32(blob, 32)
+	for i := 0; i < 32; i++ {
+		blob = append(blob, fill)
+	}
+	return kind + " " + base64.StdEncoding.EncodeToString(blob)
+}
+
+func TestAddAdminSSHKeyAddsTheKeyWithoutItsCommentAndKeepsTheFile(t *testing.T) {
+	root := tofuProject(t)
+	path := filepath.Join(root, File)
+	before, _ := os.ReadFile(path)
+	key := testKey("ssh-ed25519", 1)
+	changed, err := AddAdminSSHKey(root, "ada", key+" ada@laptop")
+	if err != nil || !changed {
+		t.Fatalf("changed %v, %v", changed, err)
+	}
+	if changed, err := AddAdminSSHKey(root, "grace", testKey("ssh-ed25519", 2)); err != nil || !changed {
+		t.Fatalf("second admin: changed %v, %v", changed, err)
+	}
+	after, _ := os.ReadFile(path)
+	if !strings.HasPrefix(string(after), strings.TrimRight(string(before), "\n")) {
+		t.Errorf("the file's earlier content changed:\n%s", after)
+	}
+	want := "admins:\n  ada:\n    ssh_key: " + key + "\n  grace:\n    ssh_key: "
+	if !strings.Contains(string(after), want) || strings.Contains(string(after), "ada@laptop") {
+		t.Errorf("no %q in:\n%s", want, after)
+	}
+}
+
+func TestAddAdminSSHKeyTwiceChangesNothingTheSecondTime(t *testing.T) {
+	root := tofuProject(t)
+	key := testKey("ssh-ed25519", 1)
+	if _, err := AddAdminSSHKey(root, "ada", key); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.ReadFile(filepath.Join(root, File))
+	changed, err := AddAdminSSHKey(root, "ada", key+" another comment")
+	after, _ := os.ReadFile(filepath.Join(root, File))
+	if err != nil || changed || string(before) != string(after) {
+		t.Fatalf("changed %v, %v", changed, err)
+	}
+}
+
+func TestAddAdminSSHKeyTakesTheKeysFileAndReadsOnlyThePublicOne(t *testing.T) {
+	root := tofuProject(t)
+	dir := t.TempDir()
+	key := testKey("ssh-ed25519", 1)
+	// The file beside the public key stands for the private key: reading it would fail the run.
+	if err := os.WriteFile(filepath.Join(dir, "id"), []byte("not for reading\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "id.pub"), []byte(key+" ada@laptop\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := AddAdminSSHKey(root, "ada", filepath.Join(dir, "id")); err != nil || !changed {
+		t.Fatalf("the name without .pub: changed %v, %v", changed, err)
+	}
+	if changed, err := AddAdminSSHKey(root, "ada", filepath.Join(dir, "id.pub")); err != nil || changed {
+		t.Fatalf("the name with .pub, the same key: changed %v, %v", changed, err)
+	}
+	raw, _ := os.ReadFile(filepath.Join(root, File))
+	if !strings.Contains(string(raw), "  ada:\n    ssh_key: "+key+"\n") {
+		t.Errorf("no key in:\n%s", raw)
+	}
+	if _, err := AddAdminSSHKey(root, "eve", filepath.Join(dir, "absent")); err == nil || !strings.Contains(err.Error(), "absent.pub") {
+		t.Errorf("a file that is not there: %v", err)
+	}
+}
+
+func TestAddAdminSSHKeyRefusesWhatIsNotANewNamedPublicKey(t *testing.T) {
+	root := tofuProject(t)
+	key := testKey("ssh-ed25519", 1)
+	if _, err := AddAdminSSHKey(root, "ada", key); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.ReadFile(filepath.Join(root, File))
+	for name, c := range map[string][2]string{
+		"a name with a space":          {"ada l", testKey("ssh-ed25519", 3)},
+		"no name":                      {"", testKey("ssh-ed25519", 3)},
+		"a private key's first line":   {"eve", "-----BEGIN OPENSSH PRIVATE KEY-----"},
+		"a kind it does not take":      {"eve", testKey("ssh-dss", 3)},
+		"data that is not base64":      {"eve", "ssh-ed25519 not*base64"},
+		"data of another kind":         {"eve", "ssh-rsa " + strings.Fields(key)[1]},
+		"an admin who has another key": {"ada", testKey("ssh-ed25519", 3)},
+		"a key another admin has":      {"eve", key},
+	} {
+		if changed, err := AddAdminSSHKey(root, c[0], c[1]); err == nil || changed {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if after, _ := os.ReadFile(filepath.Join(root, File)); string(after) != string(before) {
+		t.Error("a refused run changed the file")
+	}
+}
+
+func TestSetStateWritesTheBucketAndRefusesWhatTheSchemaWould(t *testing.T) {
+	root := t.TempDir()
+	if _, err := Init(root, Tools{Release: "v0.1.0"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetState(root, "tofu-state", "region-1", "https://s3.region-1.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetState(root, "other-state", "region-2", "https://s3.region-2.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	s, err := ReadSettings(root)
+	if err != nil || s.State.Bucket != "other-state" || s.State.Region != "region-2" || s.State.Endpoint != "https://s3.region-2.example.com" {
+		t.Errorf("%+v, %v", s.State, err)
+	}
+	for _, bad := range [][3]string{{"Tofu_State", "region-1", "https://s3.example.com"}, {"tofu-state", "Region 1", "https://s3.example.com"}, {"tofu-state", "region-1", "http://s3.example.com"}} {
+		if err := SetState(root, bad[0], bad[1], bad[2]); err == nil {
+			t.Errorf("%v was accepted", bad)
+		}
+	}
+}

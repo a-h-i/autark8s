@@ -6,28 +6,51 @@ package cmd
 
 import (
 	"fmt"
+	"path/filepath"
 
 	"github.com/spf13/cobra"
 
 	"github.com/a-h-i/autark8s/cli/internal/project"
 )
 
-func initCommand() *cobra.Command {
-	return &cobra.Command{
+func initCommand(version string) *cobra.Command {
+	var tools string
+	cmd := &cobra.Command{
 		Use:   "init [directory]",
 		Short: "Make a folder an autark8s project",
-		Long:  "Writes " + project.File + " into the folder, which marks it as a project's root. The folder is created if it does not exist; nothing in it is overwritten.",
-		Args:  cobra.MaximumNArgs(1),
+		Long: "Makes the folder a git repository if it is not in one, and writes " + project.File + ", which marks it as a project's root, mise.toml with the autark8s tools, .gitignore, .editorconfig, Prettier's two files, talos/oidc.yaml, ansible/requirements.yml and kubernetes/settings/ with placeholder values. " +
+			"The folder is created if it does not exist. A file already there is kept; a project file already there stops it.",
+		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			dir := "."
 			if len(args) == 1 {
 				dir = args[0]
 			}
-			if err := project.Init(dir); err != nil {
+			if tools == "" && version != "dev" {
+				tools = version
+			}
+			from, err := project.ParseTools(tools)
+			if err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "created %s in %s\n", project.File, dir)
+			created, err := project.Init(dir, from)
+			for _, name := range created {
+				fmt.Fprintf(cmd.OutOrStdout(), "created %s\n", filepath.Join(dir, name))
+			}
+			if err != nil {
+				return err
+			}
+			out := cmd.OutOrStdout()
+			fmt.Fprintln(out, "the settings are placeholders; before a cluster is made, change:")
+			fmt.Fprintln(out, "  autark8s.yaml: the bucket that holds the OpenTofu state, with `autark8s state set`")
+			fmt.Fprintln(out, "  kubernetes/settings/repo-vars.yaml: this repository's two URLs")
+			fmt.Fprintln(out, "  kubernetes/settings/dns-vars.yaml: your domain and the certificates' contact address")
+			fmt.Fprintln(out, "  kubernetes/settings/operator-oidc-vars.yaml and talos/oidc.yaml: your OpenID Connect provider")
+			fmt.Fprintln(out, "  kubernetes/settings/azure-dns-vars.yaml: only when a cluster's DNS is at Azure")
+			fmt.Fprintln(out, "next: run `mise trust && mise install && mise lock` in the project")
 			return nil
 		},
 	}
+	cmd.Flags().StringVar(&tools, "tools", "", "the autark8s tools to pin: a release's tag, or a folder that holds the tree (default: this CLI's release)")
+	return cmd
 }

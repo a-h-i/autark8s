@@ -27,13 +27,15 @@ var ErrExists = errors.New("already exists")
 // ErrNotFound says no folder from the start upwards holds the project file.
 var ErrNotFound = errors.New("not inside an autark8s project")
 
-// Init makes dir a project's root, creating it if needed, and never overwrites a project file.
-func Init(dir string) error {
-	return writeNew(filepath.Join(dir, File), settings)
-}
-
 // Settings is what a command reads from the project file.
 type Settings struct {
+	Admins map[string]struct {
+		SSHKey string `yaml:"ssh_key"`
+		AgeKey string `yaml:"age_key"`
+	} `yaml:"admins"`
+	Clusters map[string]struct {
+		AgeKey string `yaml:"age_key"`
+	} `yaml:"clusters"`
 	State struct {
 		Bucket   string `yaml:"bucket"`
 		Region   string `yaml:"region"`

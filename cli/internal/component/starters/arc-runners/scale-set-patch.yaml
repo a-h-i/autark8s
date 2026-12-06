@@ -1,0 +1,8 @@
+# Both runner sizes: the whole organisation, in its default runner group.
+# githubConfigUrl is the organisation (https://github.com/<org>), or one repository (https://github.com/<org>/<repo>).
+- op: add
+  path: /spec/values/githubConfigUrl
+  value: https://github.com/example-org
+- op: add
+  path: /spec/values/githubConfigSecret
+  value: arc-github-app

@@ -1,0 +1,22 @@
+# The controllers this cluster runs: the platform's, then the cluster's own folders and secrets.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../autark8s/controllers/gateway-api-crds
+  - ../../autark8s/controllers/cert-manager
+  - ../../autark8s/controllers/prometheus-operator-crds
+  - ../../autark8s/controllers/kubelet-csr-approver
+  - ../../autark8s/controllers/kube-state-metrics
+  - ../../autark8s/controllers/metrics-server
+  - ../../autark8s/controllers/alloy
+  - ../../autark8s/controllers/cilium
+# This cluster's Cilium values, applied after the platform's.
+configMapGenerator:
+  - name: cilium-cluster-values
+    namespace: kube-system
+    files:
+      - values.yaml=cilium/values.yaml
+components:
+  - ../../autark8s/controllers/alloy/signals/metrics
+  - ../../autark8s/controllers/alloy/signals/logs
+  - ../../autark8s/controllers/alloy/signals/audit

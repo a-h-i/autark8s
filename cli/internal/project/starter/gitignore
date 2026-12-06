@@ -1,0 +1,65 @@
+# OpenTofu / Terraform
+# (.terraform.lock.hcl is committed on purpose: it pins provider checksums)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfplan.json
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+
+# Talos: generated machine configs and client configs (secrets live in *.sops.yaml)
+talosconfig
+**/talos/**/controlplane.yaml
+**/talos/**/worker.yaml
+secrets.yaml
+_out/
+
+# Kubernetes client configs
+kubeconfig
+*.kubeconfig
+
+# SOPS / age: private keys and decrypted files must never be committed
+*.agekey
+keys.txt
+*.dec
+*.dec.*
+*.decrypted
+*.decrypted.*
+.decrypted~*
+
+# Boot media and disk images
+*.iso
+*.qcow2
+*.raw
+*.raw.xz
+*.img
+
+# Ansible
+*.retry
+.ansible/
+ansible/collections/ansible_collections/
+
+# Environment and local overrides
+.env
+.env.*
+!.env.example
+*.local.yaml
+
+# Editors and OS
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# kubeconform: schemas downloaded by autark8s-check
+.cache/

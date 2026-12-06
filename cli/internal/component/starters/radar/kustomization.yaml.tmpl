@@ -1,0 +1,12 @@
+# Radar on the [[ .Cluster ]] cluster. radar-oidc.sops.yaml is its client secret (key client-secret).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../autark8s/apps/radar
+  - radar-oidc.sops.yaml
+  - egress-to-mimir.yaml
+patches:
+  - path: helmrelease-patch.yaml
+    target:
+      kind: HelmRelease
+      name: radar

@@ -1,0 +1,10 @@
+# Opt-in, off by default: Grafana's login form and its built-in admin, with the password in the Secret grafana.
+# To turn it on, list this file under patches in kustomization.yaml, with target kind ConfigMap and name grafana-settings.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-settings
+  namespace: lgtm
+data:
+  GF_AUTH_DISABLE_LOGIN_FORM: "false"
+  GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION: "false"

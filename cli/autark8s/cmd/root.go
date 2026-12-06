@@ -10,7 +10,11 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/add"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/admin"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/cluster"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/sops"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/state"
 )
 
 // New returns the autark8s command, reporting version as its own.
@@ -23,6 +27,6 @@ func New(version string) *cobra.Command {
 		SilenceErrors: true,
 	}
 	flags.AddProject(cmd)
-	cmd.AddCommand(initCommand(), add.Command())
+	cmd.AddCommand(initCommand(version), add.Command(), admin.Command(), cluster.Command(), state.Command(), sops.Command())
 	return cmd
 }

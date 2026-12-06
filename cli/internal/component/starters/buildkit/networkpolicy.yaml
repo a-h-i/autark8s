@@ -1,0 +1,20 @@
+# Only runner pods reach buildkitd. No TLS: every job would hold a client
+# certificate anyway, so mTLS would add no barrier.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: buildkitd
+  namespace: buildkit
+spec:
+  podSelector:
+    matchLabels:
+      app: buildkitd
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: arc-runners
+      ports:
+        - port: 1234
+          protocol: TCP

@@ -1,0 +1,8 @@
+# The settings every cluster is configured with: the ConfigMaps Flux substitutes from.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - azure-dns-vars.yaml
+  - dns-vars.yaml
+  - operator-oidc-vars.yaml
+  - repo-vars.yaml

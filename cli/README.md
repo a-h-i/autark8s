@@ -39,6 +39,7 @@ cli/
 - **A command with subcommands is a folder in `cmd/`,** named after it: the command in `<name>.go`, and each subcommand in a file of its own. A subcommand that gets subcommands becomes a folder inside it, the same way.
 - **A command's file holds its wiring only:** its name, its help, its flags, and one call into `internal/`. What the command does to a project is in `internal/`, where it is tested without a command line.
 - **A flag more than one command takes** is in `cmd/flags/`.
+- **A component a cluster can add is one file in `internal/component/`,** named after it, and a line in that package's list. It says what it adds to which layer; `internal/kustomization/` does the editing, and `internal/topology/` answers what the topology says about a cluster.
 
 ## What every command holds to
 

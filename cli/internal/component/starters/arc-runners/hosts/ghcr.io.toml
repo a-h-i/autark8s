@@ -1,0 +1,6 @@
+# dockerd's pulls of ghcr.io go through Zot first, then upstream.
+server = "https://ghcr.io"
+
+[host."http://zot.zot.svc.cluster.local:5000/v2/ghcr.io"]
+  capabilities = ["pull", "resolve"]
+  override_path = true

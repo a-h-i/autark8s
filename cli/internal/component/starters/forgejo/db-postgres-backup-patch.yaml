@@ -1,0 +1,11 @@
+# This cluster's bucket for the database's backups. The host is also in db-postgres-backup-egress.yaml:
+# change both together.
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: db-postgres
+  namespace: forgejo
+spec:
+  configuration:
+    destinationPath: s3://example-forgejo-db/
+    endpointURL: https://s3.region-1.example.com

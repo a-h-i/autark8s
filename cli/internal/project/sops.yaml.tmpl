@@ -1,0 +1,33 @@
+# Managed by the autark8s CLI from autark8s.yaml: who can decrypt what, by path. `autark8s sops render`
+# rewrites it; do not edit by hand.
+#
+# - The first rule that matches a file's path wins. There's no catch-all, so encrypting anywhere else fails.
+# - Rules use unanchored path_regex, so relative and absolute paths both match.
+
+# Admins: one age recipient per person.
+x-admins: &admins
+{{- range .Admins }}
+  - &admin-{{ .Name }} {{ .Key }}
+{{- end }}
+{{ if .Clusters }}
+# Cluster keys: one per cluster.
+x-cluster-keys:
+{{- range .Clusters }}
+  {{ .Name }}: &cluster-{{ .Name }} {{ .Key }}
+{{- end }}
+{{ end }}
+creation_rules:
+{{- range $c := .Clusters }}
+  # The {{ $c.Name }} cluster's secrets: admins plus the cluster's key. Only data and stringData are
+  # encrypted: Flux can't decrypt a manifest whose apiVersion, kind or metadata is encrypted.
+  - path_regex: kubernetes/{{ $c.Name }}/.*\.sops\.ya?ml$
+    encrypted_regex: ^(data|stringData)$
+    age:
+{{- range $.Admins }}
+      - *admin-{{ .Name }}
+{{- end }}
+      - *cluster-{{ $c.Name }}
+{{- end }}
+  # Talos, OpenTofu and Ansible secrets, and the credentials of outside accounts: admins only.
+  - path_regex: (talos|tofu|ansible|accounts)/.*\.sops\.ya?ml$
+    age: *admins

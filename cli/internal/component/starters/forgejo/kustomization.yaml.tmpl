@@ -1,0 +1,19 @@
+# Forgejo on the [[ .Cluster ]] cluster, at git.example.com.
+# forgejo-admin.sops.yaml is its first admin account (keys username, password).
+# db-postgres-backup.sops.yaml is the bucket's credential (keys access-key-id, secret-access-key, region).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../autark8s/apps/forgejo
+  - forgejo-admin.sops.yaml
+  - db-postgres-backup.sops.yaml
+  - db-postgres-backup-egress.yaml
+  - image-automation.yaml
+patches:
+  - path: hostname-patch.yaml
+  - path: db-postgres-backup-patch.yaml
+  - path: image-patch.yaml
+  # A merge patch would replace the whole list of listeners, so this names the one field.
+  - target: { kind: ListenerSet, name: forgejo-listeners }
+    patch: |
+      - { op: add, path: /spec/listeners/0/hostname, value: git.example.com }

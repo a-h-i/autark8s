@@ -1,0 +1,22 @@
+---
+# The Ansible collections the host playbooks need, pinned.
+collections:
+[[- if .Folder ]]
+  # The platform's own, from the tarball `mise run collection-build` writes in the platform's checkout.
+  - name: [[ .Collection ]]
+    type: file
+[[- else ]]
+  # The platform's own, from its release.
+  - name: [[ .Collection ]]
+    type: url
+[[- end ]]
+  - name: ansible.posix
+    version: 2.2.2
+  - name: community.general
+    version: 14.0.1
+  - name: community.crypto
+    version: 3.6.0
+  - name: community.libvirt
+    version: 2.4.0
+  - name: community.sops
+    version: 2.5.1

@@ -21,7 +21,7 @@ func goodTofuRoot() TofuRoot {
 // tofuProject is a project with a project file and the clusters a and b.
 func tofuProject(t *testing.T) string {
 	root := projectWithClusters(t)
-	if err := Init(root); err != nil {
+	if _, err := Init(root, Tools{Release: "v0.1.0"}); err != nil {
 		t.Fatal(err)
 	}
 	return root
