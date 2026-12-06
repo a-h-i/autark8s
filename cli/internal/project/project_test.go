@@ -181,3 +181,26 @@ func TestInitListsTheObservabilitySettingsAndLeavesThemToTheFirstRender(t *testi
 		t.Error("init wrote observability-vars.yaml")
 	}
 }
+
+func TestInitLinksTheAgentsToTheDocsOfItsToolsVersion(t *testing.T) {
+	for _, c := range []struct {
+		tools Tools
+		want  string
+	}{
+		{Tools{Release: "v0.1.2"}, "https://autark8s.org/docs/v0.1/runbooks/"},
+		{Tools{Release: "v0.0.1-rc.5"}, "https://autark8s.org/docs/v0.0/runbooks/"},
+		{Tools{Folder: "../autark8s/autark8s-tools"}, "https://autark8s.org/docs/dev/runbooks/"},
+	} {
+		dir := t.TempDir()
+		if _, err := Init(dir, c.tools); err != nil {
+			t.Fatal(err)
+		}
+		agents, _ := os.ReadFile(filepath.Join(dir, "AGENTS.md"))
+		if !strings.Contains(string(agents), "("+c.want+")") {
+			t.Errorf("%+v: AGENTS.md lacks a link to %s:\n%s", c.tools, c.want, agents)
+		}
+		if strings.Contains(string(agents), "github.com/a-h-i/autark8s/blob") {
+			t.Errorf("%+v: AGENTS.md still links to GitHub", c.tools)
+		}
+	}
+}
