@@ -5,8 +5,9 @@
       - alloy_ingest_url_unencrypted is defined
       - alloy_ingest_password is defined
     fail_msg: >-
-      alloy_ingest_url_unencrypted or alloy_ingest_password isn't set: an admin adds both to
-      ansible/inventory/group_vars/hosts.sops.yaml.
+      alloy_ingest_url_unencrypted or alloy_ingest_password isn't set: an admin sets
+      observability.base_remote_url in autark8s.yaml or DNS_DOMAIN in kubernetes/settings/dns-vars.yaml,
+      and adds alloy_ingest_password to ansible/inventory/group_vars/hosts.sops.yaml.
     quiet: true
 
 # The repo excludes alloy, so update.yml never moves it; only alloy_version does.
