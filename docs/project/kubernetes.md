@@ -84,4 +84,4 @@ It builds every cluster as Flux would, validates the result against its schemas,
 
 ## The repository Flux syncs from
 
-`settings/repo-vars.yaml` holds the Git URL Flux syncs from, `REPO_SYNC_URL`, and the repository's HTTPS URL, `REPO_URL`, for what commits to it from a cluster ([image automation](../image-automation.md)). Flux follows the branch `main`. The Git host is GitHub: Flux fetches over SSH with the cluster's deploy key ([Quickstart](../quickstart.md#7-hand-the-cluster-to-flux)).
+`settings/repo-vars.yaml` holds the Git URL Flux syncs from, `REPO_SYNC_URL`, and the repository's HTTPS URL, `REPO_URL`, for what commits to it from a cluster ([image automation](../guides/image-automation.md)). Flux follows the branch `main`. The Git host is GitHub: Flux fetches over SSH with the cluster's deploy key ([Quickstart](../quickstart.md#7-hand-the-cluster-to-flux)).

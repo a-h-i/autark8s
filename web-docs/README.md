@@ -40,7 +40,7 @@ sections:
         pages:
           - glob: design/networking/*.md
 exclude:
-  - docs/runbook-writing-guide.md
+  - docs/contributing/runbook-writing-guide.md
   - design/assets/**
 ```
 

@@ -3,7 +3,7 @@
 - **The goal:** a host holds none of your data and is out of the repo, ready to be cancelled or reused.
 - **Triggered by:** a server is cancelled at Hetzner, or leaves every cluster.
 
-**Missing:** no steps are recorded for this goal. A runbook is written from a real run ([runbook-writing-guide.md](../runbook-writing-guide.md)).
+**Missing:** no steps are recorded for this goal. A runbook is written from a real run ([runbook-writing-guide.md](../contributing/runbook-writing-guide.md)).
 
 What is known:
 

@@ -1,7 +1,7 @@
 # A config for autark8s-hetzner-auction-watch. Copy it to
 # ~/.config/hetzner-auction-watch/config.toml, or name it with --config, and
 # make the baselines and the alert rule your own.
-# docs/hetzner-auction-watch.md explains every key.
+# docs/cli/autark8s-hetzner-auction-watch.md explains every key.
 # Prices are EUR per month with one IPv4 address, without VAT.
 
 # Which listings are scored, and shown by --once.

@@ -8,7 +8,7 @@ Three kinds of document live under `docs/`. Each answers one question.
 | `procedures/`      | How is this one thing done? | A step that several runbooks share           |
 | `troubleshooting/` | What is wrong?              | What healthy looks like, and how to check it |
 
-[Quickstart](quickstart.md) is the other kind of page: from an empty folder to a first cluster. The runbooks assume that is done.
+[Quickstart](../quickstart.md) is the other kind of page: from an empty folder to a first cluster. The runbooks assume that is done.
 
 ## A runbook has a goal
 
@@ -23,7 +23,7 @@ Before writing one, ask: when would we want this as the end result? "A new clust
 
 - **The path follows the goal.** Start from what the goal needs first, and the steps fall into order. A step in the wrong place is a sign the runbook has the wrong goal.
 - **A goal repeats.** Work done once, such as a first build, a migration or a proof, isn't a runbook: follow it once and keep what it taught.
-- **Write it from a real run.** A goal nobody has reached gets a file that says so, and what is known: `Missing: no steps are recorded for this goal.` The files that say so are the list of what is left to write.
+- **Write it from a real run.** A goal nobody has reached gets a file that says so, and what is known: `Missing: no steps are recorded for this goal.` The files that say so are the list of what is left to write. Such a file is in `web-docs/nav.yaml`'s `exclude`, and no published page links to it, until its steps are written.
 
 ## A procedure does one thing to one thing
 

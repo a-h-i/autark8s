@@ -14,7 +14,7 @@
 What counts as a hit comes from the config, by default
 ${XDG_CONFIG_HOME:-~/.config}/hetzner-auction-watch/config.toml. Copy
 share/hetzner-auction-watch.example.toml, in the tools tree, there to start.
-docs/hetzner-auction-watch.md has the setup, the config's keys, how the two
+docs/cli/autark8s-hetzner-auction-watch.md has the setup, the config's keys, how the two
 values are calculated, and what the userscript does.
 
 For a hit it prints a HIT line, plays a sound and opens the auction page for

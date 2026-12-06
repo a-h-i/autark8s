@@ -103,7 +103,7 @@ Alloy is the one agent that sends, here as in a cluster. Beside it on a host are
   - the journal, labelled with the unit that wrote each line;
   - the SELinux audit log. The role lets Alloy's group read that file and nothing else.
 - **The two exporters and the API proxy's metrics listen on localhost only,** and Alloy scrapes them there. Nothing outside the host can reach them.
-  - **The libvirt exporter runs unprivileged:** libvirt's read-only socket is open to every user. It comes from upstream's package, which is unsigned, so its checksum is pinned with its version. [What its metrics mean](libvirt_exporter.md).
+  - **The libvirt exporter runs unprivileged:** libvirt's read-only socket is open to every user. It comes from upstream's package, which is unsigned, so its checksum is pinned with its version. [What its metrics mean](libvirt-exporter.md).
   - **The smartctl exporter runs as root,** which the kernel requires for SMART commands, and keeps only the two capabilities they use. It asks the drives every 5 minutes. It comes from upstream's release, pinned by version and checksum.
 - **A VM's series carry its name** as `vm`, whichever of the three they come from, so a VM's cost, state and disks join on one label.
 - **Drives test themselves on a schedule:** a short self-test every Sunday at 02:00, a long one on the first Sunday of the month at 03:00.

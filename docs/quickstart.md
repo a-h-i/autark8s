@@ -197,13 +197,13 @@ From here, a push to `main` is a deploy.
 
 ## Where to go next
 
-| You want                                               | Read                                                                  |
-| ------------------------------------------------------ | --------------------------------------------------------------------- |
-| HTTPS for your apps, with DNS records and certificates | [DNS and certificates](guides/dns-and-certificates.md)                |
-| Dashboards, logs, traces and alerts for every cluster  | [Observability](guides/observability.md)                              |
-| GitHub Actions runners on your own hardware            | [CI runners](guides/ci-runners.md)                                    |
-| People signing in with your identity provider          | [Talos](project/talos.md#oidcyaml-sign-in-to-the-api-servers)         |
-| Your first app                                         | [Adding an app](runbooks/add-an-app.md)                               |
-| One more cluster, host or admin                        | [Runbooks](runbooks/README.md) and [procedures](procedures/README.md) |
-| To find out what is wrong                              | [Troubleshooting](troubleshooting/README.md)                          |
-| A server to rent, when you use Hetzner                 | [`autark8s-hetzner-auction-watch`](hetzner-auction-watch.md)          |
+| You want                                               | Read                                                                      |
+| ------------------------------------------------------ | ------------------------------------------------------------------------- |
+| HTTPS for your apps, with DNS records and certificates | [DNS and certificates](guides/dns-and-certificates.md)                    |
+| Dashboards, logs, traces and alerts for every cluster  | [Observability](guides/observability.md)                                  |
+| GitHub Actions runners on your own hardware            | [CI runners](guides/ci-runners.md)                                        |
+| People signing in with your identity provider          | [Talos](project/talos.md#oidcyaml-sign-in-to-the-api-servers)             |
+| Your first app                                         | [Adding an app](runbooks/add-an-app.md)                                   |
+| One more cluster, host or admin                        | [Runbooks](runbooks/README.md) and [procedures](procedures/README.md)     |
+| To find out what is wrong                              | [Troubleshooting](troubleshooting/README.md)                              |
+| A server to rent, when you use Hetzner                 | [`autark8s-hetzner-auction-watch`](cli/autark8s-hetzner-auction-watch.md) |
