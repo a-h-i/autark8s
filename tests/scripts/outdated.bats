@@ -58,6 +58,15 @@ SH
   [[ ${lines[1]} =~ ^siderolabs/talos\ +v1\.0\.0\ +patch\ v1\.0\.1\ +topology/clusters/x\.yaml\ topology/clusters/y\.yaml$ ]]
 }
 
+@test "outdated runs in a checkout that is not a project" {
+  rm "$fx/autark8s.yaml"
+  PATH=$BATS_TEST_TMPDIR/bin:$PATH run "$repo/scripts/outdated"
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [ "${#lines[@]}" -eq 2 ]
+}
+
 @test "outdated leaves out pins Renovate skips and pins that are current" {
   PATH=$BATS_TEST_TMPDIR/bin:$PATH run "$repo/scripts/outdated"
   [ "$status" -eq 0 ]

@@ -53,7 +53,9 @@ fi
 names=("$@")
 for name in "${names[@]}"; do [[ $name != -* ]] || die "$usage"; done
 
-root=$(project_root) || exit 1
+# The checkout to read: this is the platform's own script, and its repository is not a project.
+root=${AUTARK8S_PROJECT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)}
+[[ -d $root ]] || die "no such folder: $root"
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 
