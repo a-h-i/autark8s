@@ -85,3 +85,54 @@ exclude:
 - the top-level `index` is not a listed page.
 
 When you add a doc, add it to `nav.yaml`, or add a pattern to `exclude`. A folder listed with a `glob` needs nothing.
+
+## `components.yaml`
+
+`components.yaml` names and places every component the reference clusters run. The architecture diagram in the README and the website's component strip both read it. `components.schema.json` is its JSON Schema, and rejects unknown keys.
+
+```yaml
+layers:
+  - { id: apps, title: Apps, tool: { name: Flux, logo: flux/icon-color.svg } }
+fixed:
+  host: [{ label: AlmaLinux, logo: almalinux/icon-circle.svg }]
+  node: [{ label: Talos Linux, logo: talos/logo.svg }]
+logos:
+  topolvm/logo.svg: { backing: light }
+components:
+  lgtm: { label: LGTM stack, layer: apps, logo: grafana/icon.svg }
+  metrics-server: { label: metrics-server, layer: services, plumbing: true }
+  gateway-api-crds: { hidden: true }
+```
+
+### Keys
+
+- `layers`: the rows, top to bottom. `id` is `apps`, `services`, `node` or `host`. `tool` is what applies the row, with an optional `logo`.
+- `fixed`: the parts of the `host` and `node` rows. Every host and every node has them, and no kustomization lists them.
+- `logos`: how a logo file is drawn. `backing: light` puts a light tile under a dark logo in dark mode. `crop` shows part of the file.
+- `components`: one entry per component id.
+  - A shown component has a `label`, a `layer` (`apps` or `services`) and an optional `logo`, a path under `design/assets/`. Entries that share a label and a layer show as one.
+  - `plumbing: true` marks supporting work. The diagram lists it by label in a muted line under the services.
+  - `hidden: true` shows nothing. It needs no other key.
+
+### Ids
+
+A cluster's components are the ids found in `examples/reference/kubernetes/<cluster>/`:
+
+- `controllers/`, `configs/` and `apps/` each have a `kustomization.yaml`. Each entry of its `resources:` and `components:` lists gives an id.
+  - An entry that ends in `.yaml` or `.yml` is skipped.
+  - A leading `./` is dropped.
+  - A path with the segment `autark8s` followed by the segment `controllers`, `configs` or `apps` gives the segment after them: `../../autark8s/controllers/external-dns/provider/route53` is `external-dns`.
+  - Any other entry gives its first segment: `platform-monitoring`, `zot`.
+  - An id that is empty, `.` or `..`, or holds `:` or `?`, is an error that names the entry: `cannot derive a component id from <entry>`.
+- The `components:` of the Flux `Kustomization` in `<cluster>.autark8s.yaml` give their last segment, under the same error: `flux-system/image-automation` is `image-automation`.
+
+### The check
+
+`autark8s-check --root . --checks scripts/check.d --only diagrams` fails when:
+
+- `components.yaml` does not match the schema;
+- a cluster deploys an id with no entry, and the message names the id and the cluster;
+- a logo file named in the catalogue is missing under `design/assets/`;
+- a committed diagram differs from what `scripts/diagrams` generates.
+
+When you add a component to a cluster, add its entry here and run `mise run diagrams`.

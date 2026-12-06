@@ -1,5 +1,5 @@
-# The text and layers of the README's two diagrams that the topology does not hold.
-# The overview's hosts, clusters and nodes come from examples/reference/topology/.
+# The text of the README's two diagrams that the topology and the catalogue do not hold.
+# The overview's hosts, clusters and nodes come from examples/reference/topology/; the layers' components from web-docs/components.yaml.
 overview:
   title: Hosts and clusters
   description: One Git repository describes {hosts} and {clusters}. Each cluster is a set of Talos virtual machines. A cluster can span hosts, and a host can carry several clusters.
@@ -21,42 +21,5 @@ layers:
   title: The layers
   description: "The layers and the components in each: the host, the node, the cluster services and the apps. Ansible applies the host, OpenTofu the nodes, and Flux the cluster services and the apps."
   applied_by: applied from Git by
-  # Top to bottom. A logo is a file under design/assets/.
-  layers:
-    - title: Apps
-      tool: { name: Flux, logo: flux/icon-color.svg }
-      components:
-        - { name: Your workloads, slot: true }
-        - { name: LGTM stack, logo: grafana/icon.svg }
-        - { name: CI runners }
-        - { name: Forgejo, logo: forgejo/logo.svg }
-    - title: "Cluster\nservices"
-      tool: { name: Flux, logo: flux/icon-color.svg }
-      components:
-        - { name: Cilium, logo: cilium/icon-color.svg }
-        - { name: Envoy, logo: envoy/icon-color.svg }
-        - { name: cert-manager, logo: cert-manager/icon-color.svg }
-        - { name: external-dns, logo: external-dns/logo-96.png }
-        - { name: TopoLVM, logo: topolvm/logo.svg }
-        - { name: CloudNativePG, logo: cloudnativepg/icon-color.svg }
-        - { name: Alloy, logo: alloy/logo.svg }
-    - title: Node
-      tool: { name: OpenTofu, logo: opentofu/icon-color.svg }
-      components:
-        - { name: Talos Linux, logo: talos/logo.svg }
-        - { name: Kubernetes, logo: kubernetes/logo.svg }
-    - title: Host
-      tool: { name: Ansible, logo: ansible/community-mark-black.svg }
-      components:
-        - { name: AlmaLinux, logo: almalinux/icon-circle.svg }
-        - { name: "libvirt, KVM", logo: libvirt/logo-square.svg }
-        - { name: "LVM, LUKS" }
-        - { name: nftables }
-        - { name: Alloy, logo: alloy/logo.svg }
-# How a logo file is drawn. crop shows part of the file; backing: light puts a light tile under a dark logo in dark mode.
-logos:
-  ansible/community-mark-black.svg: { backing: light }
-  cloudnativepg/icon-color.svg: { backing: light }
-  topolvm/logo.svg:
-    backing: light
-    crop: { x: 28, y: 23.3, w: 104, h: 104, image_width: 419.72, image_height: 158.11 }
+  also_prefix: "Also:"
+  apps_slot: Your workloads

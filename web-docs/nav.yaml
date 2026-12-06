@@ -117,6 +117,7 @@ exclude:
   - docs/dashboard-writing-guide.md
   - docs/hetzner-auction-watch.md
   - docs/image-automation.md
+  - docs/release-flow.md
   - docs/runbook-writing-guide.md
   - docs/test-writing-guide.md
   - docs/releases/**

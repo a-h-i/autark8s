@@ -6,11 +6,10 @@ metadata:
   namespace: flux-system
 spec:
   interval: 1h
-  url: oci://localhost:5050/autark8s/kubernetes
+  url: oci://ghcr.io/a-h-i/autark8s/kubernetes
   ref:
-    tag: dev
-    digest: sha256:5d3edcdb1afd718b4abb88f67217760ddad318071f8d6c3355c820c9114d3061
-  insecure: true
+    tag: v0.0.1-rc.2
+    digest: sha256:42b5ed508606b30bc46c338bc97f1d5240c69518f07a2d026294608298b05312
 ---
 # One tree from the project's files and the release: the release as kubernetes/autark8s/.
 apiVersion: source.extensions.fluxcd.io/v1beta1

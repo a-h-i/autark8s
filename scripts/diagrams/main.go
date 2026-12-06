@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 func main() {
@@ -38,8 +39,23 @@ func runDiagrams(root, out string) error {
 	if err != nil {
 		return err
 	}
-	logos := logoSource{assets: filepath.Join(root, "design", "assets"), styles: cfg.Logos}
-	layers, err := renderLayers(cfg.Layers, logos)
+	cat, err := loadCatalogue(filepath.Join(root, "web-docs", "components.yaml"))
+	if err != nil {
+		return err
+	}
+	assets := filepath.Join(root, "design", "assets")
+	if missing := missingLogos(cat, assets); len(missing) > 0 {
+		return fmt.Errorf("web-docs/components.yaml: logo file missing under design/assets/: %s", strings.Join(missing, ", "))
+	}
+	deployed, err := deployedIDs(filepath.Join(root, "examples", "reference", "kubernetes"))
+	if err != nil {
+		return err
+	}
+	view, err := layersView(cat, cfg.Layers, deployed)
+	if err != nil {
+		return err
+	}
+	layers, err := renderLayers(view, logoSource{assets: assets, styles: cat.Logos})
 	if err != nil {
 		return err
 	}

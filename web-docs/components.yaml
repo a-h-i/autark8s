@@ -1,0 +1,55 @@
+# The components the reference clusters run, and where the architecture diagrams place them. web-docs/README.md describes it.
+layers:
+  - { id: apps, title: Apps, tool: { name: Flux, logo: flux/icon-color.svg } }
+  - { id: services, title: Cluster services, tool: { name: Flux, logo: flux/icon-color.svg } }
+  - { id: node, title: Node, tool: { name: OpenTofu, logo: opentofu/icon-color.svg } }
+  - { id: host, title: Host, tool: { name: Ansible, logo: ansible/community-mark-black.svg } }
+fixed:
+  host:
+    - { label: AlmaLinux, logo: almalinux/icon-circle.svg }
+    - { label: "libvirt, KVM", logo: libvirt/logo-square.svg }
+    - { label: "LVM, LUKS" }
+    - { label: nftables }
+    - { label: Alloy, logo: alloy/logo.svg }
+  node:
+    - { label: Talos Linux, logo: talos/logo.svg }
+    - { label: Kubernetes, logo: kubernetes/logo.svg }
+logos:
+  ansible/community-mark-black.svg: { backing: light }
+  cloudnativepg/icon-color.svg: { backing: light }
+  topolvm/logo.svg:
+    backing: light
+    crop: { x: 28, y: 23.3, w: 104, h: 104, image_width: 419.72, image_height: 158.11 }
+components:
+  # Apps
+  lgtm: { label: LGTM stack, layer: apps, logo: grafana/icon.svg }
+  forgejo: { label: Forgejo, layer: apps, logo: forgejo/logo.svg }
+  arc-runners: { label: CI runners, layer: apps }
+  actions-runner-controller: { label: CI runners, layer: apps }
+  zot: { label: Zot registry, layer: apps }
+  buildkit: { label: BuildKit, layer: apps }
+  radar: { label: Radar, layer: apps, logo: radar/icon.svg }
+  # Cluster services
+  cilium: { label: Cilium, layer: services, logo: cilium/icon-color.svg }
+  envoy-gateway: { label: Envoy Gateway, layer: services, logo: envoy/icon-color.svg }
+  cert-manager: { label: cert-manager, layer: services, logo: cert-manager/icon-color.svg }
+  external-dns: { label: external-dns, layer: services, logo: external-dns/logo-96.png }
+  topolvm: { label: TopoLVM, layer: services, logo: topolvm/logo.svg }
+  cloudnative-pg: { label: CloudNativePG, layer: services, logo: cloudnativepg/icon-color.svg }
+  alloy: { label: Alloy, layer: services, logo: alloy/logo.svg }
+  # Supporting work, shown as a line of its own
+  kube-state-metrics: { label: kube-state-metrics, layer: services, plumbing: true }
+  metrics-server: { label: metrics-server, layer: services, plumbing: true }
+  kubelet-csr-approver: { label: kubelet-csr-approver, layer: services, plumbing: true }
+  platform-monitoring: { label: platform monitoring, layer: services, plumbing: true }
+  oidc-rbac: { label: OIDC RBAC, layer: services, plumbing: true }
+  security: { label: security policies, layer: services, plumbing: true }
+  lb-ipam: { label: load-balancer IPs, layer: services, plumbing: true }
+  image-automation: { label: image automation, layer: services, plumbing: true }
+  # Not shown
+  gateway-api-crds: { hidden: true }
+  prometheus-operator-crds: { hidden: true }
+  selfsigned-issuer: { hidden: true }
+  gateway: { hidden: true }
+  alloy-metrics-drop: { hidden: true }
+  letsencrypt-dns01: { hidden: true }

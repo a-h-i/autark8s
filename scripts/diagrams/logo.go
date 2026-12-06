@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-const iconSize = 16
+const iconSize = 18
 
 // logoSource draws logos from the files under assets, embedded so the SVG needs no other file.
 type logoSource struct {
