@@ -4,11 +4,10 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Every alert a cluster's folders build has a severity of critical, warning or none, a summary and a
-# description. A runbook_url, when it has one, names a file that exists: under the project's own
-# URL (REPO_SYNC_URL of kubernetes/settings/repo-vars.yaml, at the branch Flux syncs), a file of
-# the project; under another URL of the same form, a file of the platform's sources, checked when
-# they are at hand ($AUTARK8S_PLATFORM is their kubernetes/ folder). A page of https://autark8s.org/
-# is accepted as it is. Every PrometheusRule also passes
+# description. A runbook_url may be any link. One that names a file in a repository is checked: under
+# the project's own URL (REPO_SYNC_URL of kubernetes/settings/repo-vars.yaml, at the branch Flux
+# syncs), a file of the project; under another URL of the same form, a file of the platform's
+# sources, when they are at hand ($AUTARK8S_PLATFORM is their kubernetes/ folder). Every PrometheusRule also passes
 # `promtool check rules`, or `lokitool rules lint` when it is labelled autark8s.org/ruler: loki,
 # whose expressions are LogQL. Passes when the project has no cluster on Flux.
 check_alert_rules() {
@@ -63,9 +62,6 @@ check_alert_rules() {
           echo "$d: $rule, alert $alert: runbook_url names ${path%%#*}, which the platform's sources lack"
           bad=1
         }
-      elif [[ $url != https://autark8s.org/?* ]]; then
-        echo "$d: $rule, alert $alert: runbook_url is neither a page of https://autark8s.org/ nor a file's URL in a repository (https://<host>/<owner>/<repo>/blob/<branch>/<path>)"
-        bad=1
       fi
     done < <(T=$'\t' yq -N 'select(.kind == "PrometheusRule")
       | ((.metadata.namespace // "") + "/" + .metadata.name) as $rule

@@ -46,7 +46,7 @@ check() {
   if "$@" >/dev/null 2>&1; then ok "$desc"; else fail "$desc"; fi
 }
 
-# Every tool in mise.toml and the files it includes resolves at its pinned version. `--local` leaves out
+# Every tool in mise.toml and the files it includes resolves at its pinned version, a leading `v` aside. `--local` leaves out
 # tools from the user's own mise config, which this repo doesn't pin.
 check_tools() {
   local listing missing tool version requested
@@ -59,7 +59,7 @@ check_tools() {
     requested=${requested##* }
     if grep -qx -- "$tool" <<<"$missing"; then
       fail "$tool $requested is not installed"
-    elif [[ $version != "$requested" ]]; then
+    elif [[ ${version#v} != "${requested#v}" ]]; then
       fail "$tool resolves to $version, not $requested"
     else
       ok "$tool $version"
