@@ -375,3 +375,19 @@ func TestLabelsThatFitAreKept(t *testing.T) {
 		t.Fatalf("labels that fit were shortened:\n%s", out)
 	}
 }
+
+func TestLabelsThatShortenToTheSameLabelFail(t *testing.T) {
+	nodes := ""
+	for _, n := range []string{"cp-1", "compute-1", "worker-1", "worker-2"} {
+		nodes += "      x-" + n + ": { host: host-1 }\n"
+	}
+	dir := topologyDir(t, map[string]string{"x": "name: x\nid: 1\nnode_pools:\n  p:\n    nodes:\n" + nodes})
+	topo, err := loadTopology(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = renderOverview(overviewConfig("x"), topo)
+	if err == nil || !strings.Contains(err.Error(), "cp-1") || !strings.Contains(err.Error(), "compute-1") {
+		t.Fatalf("want an error naming the clashing labels, got %v", err)
+	}
+}

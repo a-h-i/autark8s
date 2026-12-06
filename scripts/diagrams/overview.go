@@ -98,6 +98,21 @@ func (b band) needsShortLabels(hostWidth float64) bool {
 	return false
 }
 
+// shortLabelClash returns two labels of the band that shorten to the same label.
+func (b band) shortLabelClash() ([2]string, bool) {
+	seen := map[string]string{}
+	for col := b.first; col <= b.last; col++ {
+		for _, label := range b.nodes[col] {
+			short := shortLabel(label)
+			if other, ok := seen[short]; ok {
+				return [2]string{other, label}, true
+			}
+			seen[short] = label
+		}
+	}
+	return [2]string{}, false
+}
+
 // shortLabel is a numbered label's first letter and its number, "worker-2" as "w2"; any other label stays.
 func shortLabel(label string) string {
 	i := strings.LastIndex(label, "-")
@@ -161,6 +176,11 @@ func renderOverview(cfg OverviewConfig, t Topology) ([]byte, error) {
 				c.text(bx+bw-12, y+21, cfg.Captions[cl.Name], textOpts{size: 13, anchor: "end", fill: v("text-2")})
 			}
 			short := b.needsShortLabels(hostWidth)
+			if short {
+				if full, ok := b.shortLabelClash(); ok {
+					return nil, fmt.Errorf("cluster %s: the labels %q and %q both shorten to %q; rename a node", cl.Name, full[0], full[1], shortLabel(full[0]))
+				}
+			}
 			for col := b.first; col <= b.last; col++ {
 				nodeWidth := nodeBoxWidth(hostWidth, len(b.nodes[col]))
 				for k, label := range b.nodes[col] {

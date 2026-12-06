@@ -72,4 +72,4 @@ What the example clusters have. Yours follow from your topology.
 | `observability` | An SSD on one host, NVMe on three        | `nvme-encrypted`, `ssd-encrypted`, `any-disk` | `nvme-encrypted` |
 | `production`    | NVMe on two hosts                        | `nvme-encrypted`, `any-disk`                  | `any-disk`       |
 
-- **`ci` shows the mixed case.** Its data disks are named `ssd` and `nvme`, since a name means one type. The runners' volumes claim `any-disk`, so each comes from the best data disk of the node it runs on.
+- **`ci` and `observability` show the mixed case.** Each has a data disk name for an SSD and another for an NVMe, since a name means one type. `ci`'s runners claim `any-disk`, so each volume comes from the best data disk of the node it runs on.
