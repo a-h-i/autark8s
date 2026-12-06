@@ -1,12 +1,10 @@
-# Valkey, this project's own: one server for Forgejo's cache, sessions and queues.
+# Valkey, this project's own: one server in the forgejo namespace for Forgejo's cache, sessions and queues.
+# It reads its password through the namespace's store openbao, in ../forgejo/secretstores.yaml.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
-  - namespace.yaml
-  - secretstore.yaml
   - password.yaml
   - statefulset.yaml
   - service.yaml
   - networkpolicy.yaml
   - podmonitor.yaml
-  - forgejo-reader.yaml

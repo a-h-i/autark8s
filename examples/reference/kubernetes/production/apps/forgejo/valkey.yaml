@@ -7,19 +7,19 @@ metadata:
 spec:
   refreshInterval: 1h
   secretStoreRef:
-    name: valkey
+    name: openbao
     kind: SecretStore
   target:
     name: forgejo-valkey
     template:
       data:
-        cache: "redis://:{{ .password }}@valkey.valkey.svc:6379/0"
-        session: "redis://:{{ .password }}@valkey.valkey.svc:6379/1"
-        queue: "redis://:{{ .password }}@valkey.valkey.svc:6379/2"
+        cache: "redis://:{{ .password }}@valkey:6379/0"
+        session: "redis://:{{ .password }}@valkey:6379/1"
+        queue: "redis://:{{ .password }}@valkey:6379/2"
   data:
     - secretKey: password
       remoteRef:
-        key: valkey-auth
+        key: forgejo/valkey-auth
         property: password
 ---
 apiVersion: networking.k8s.io/v1
@@ -36,10 +36,7 @@ spec:
     - Egress
   egress:
     - to:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: valkey
-          podSelector:
+        - podSelector:
             matchLabels:
               app.kubernetes.io/name: valkey
       ports:

@@ -3,7 +3,7 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: valkey
-  namespace: valkey
+  namespace: forgejo
 spec:
   serviceName: valkey
   replicas: 1

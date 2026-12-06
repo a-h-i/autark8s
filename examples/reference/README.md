@@ -42,17 +42,17 @@ A folder that holds `autark8s.yaml` is a project's root. Every path above is rel
 
 ## The production cluster's secrets
 
-`production` runs Forgejo with its database, OpenBao, and a Valkey of the project's own (`kubernetes/production/apps/valkey/`). Secrets made in the cluster, entered by a person or written by an operator live in OpenBao, never in git. Apps read them through external-secrets: each app namespace has a `SecretStore` named `openbao` that reaches only its own `secret/<namespace>/` path.
+`production` runs Forgejo with its database, OpenBao, and a Valkey of the project's own (`kubernetes/production/apps/valkey/`), in Forgejo's namespace `forgejo`. Secrets made in the cluster, entered by a person or written by an operator live in OpenBao, never in git. Apps read them through external-secrets: each app namespace has a `SecretStore` named `openbao` that reaches only its own `secret/<namespace>/` path.
 
-| Kind                | Example                                                                                                                                              | How it gets there                                                                                                 |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Generated           | Valkey's password at `secret/valkey/auth`; Forgejo's admin password, `INTERNAL_TOKEN` and `SECRET_KEY`, each at its own path under `secret/forgejo/` | A `Password` generator, a `PushSecret` that writes it once (`IfNotExists`), and an `ExternalSecret` the app reads |
-| Entered by a person | Forgejo's OpenID Connect client secret, at `secret/forgejo/oidc`                                                                                     | An admin writes it once; an `ExternalSecret` reads it                                                             |
-| From an operator    | Forgejo's database credentials, at `secret/forgejo/db`                                                                                               | A `PushSecret` copies CloudNativePG's `db-postgres-app`; an `ExternalSecret` gives Forgejo `forgejo-db`           |
+| Kind                | Example                                                                                                                      | How it gets there                                                                                                 |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Generated           | Valkey's password; Forgejo's admin password, `INTERNAL_TOKEN` and `SECRET_KEY`; each at its own path under `secret/forgejo/` | A `Password` generator, a `PushSecret` that writes it once (`IfNotExists`), and an `ExternalSecret` the app reads |
+| Entered by a person | Forgejo's OpenID Connect client secret, at `secret/forgejo/oidc`                                                             | An admin writes it once; an `ExternalSecret` reads it                                                             |
+| From an operator    | Forgejo's database credentials, at `secret/forgejo/db`                                                                       | A `PushSecret` copies CloudNativePG's `db-postgres-app`; an `ExternalSecret` gives Forgejo `forgejo-db`           |
 
 - **A generated value never changes.** Its `PushSecret` writes only when the path has no value, and no `ExternalSecret` generates one. It exists only in OpenBao, so OpenBao's snapshots are its backup.
 - **A new database password reaches Forgejo when its pod restarts,** up to about 20 minutes after CloudNativePG changes it: the `PushSecret` and the `ExternalSecret` each refresh every 10 minutes.
-- **Forgejo reads Valkey's password from Valkey's namespace,** since its own store reaches only `secret/forgejo/`. The Role `forgejo-reader` in `valkey` lets Forgejo's second store, `valkey`, read the one Secret `valkey-auth`.
+- **Valkey and Forgejo both read Valkey's password** from `secret/forgejo/valkey-auth`, through the namespace's one store: Valkey for its config, Forgejo for its connection strings.
 - **SOPS keeps what must exist before OpenBao:** its access certificate at the KMS, its OpenID Connect client secret and its snapshot bucket's credential, in `kubernetes/production/controllers/openbao/`, and the database backup bucket's credential.
 
 ### Before the first start

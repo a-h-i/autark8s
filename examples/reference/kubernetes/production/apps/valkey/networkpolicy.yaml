@@ -3,7 +3,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: valkey-from-forgejo
-  namespace: valkey
+  namespace: forgejo
 spec:
   podSelector:
     matchLabels:
@@ -12,10 +12,7 @@ spec:
     - Ingress
   ingress:
     - from:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: forgejo
-          podSelector:
+        - podSelector:
             matchLabels:
               app.kubernetes.io/name: forgejo
               app.kubernetes.io/instance: forgejo
