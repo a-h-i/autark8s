@@ -89,13 +89,13 @@ render_observability() {
     .data.OBSERVABILITY_REMOTE_HOST = (strenv(URL) | sub("^https://", "") | sub("/.*$", ""))'
 }
 
-# write_or_check <relative path> <rendered content>: with --check, report a stale file; else write it.
+# write_or_check <relative path> <rendered content> <its sources>: with --check, report a stale file; else write it.
 stale=0
 write_or_check() {
-  local rel=$1 rendered=$2
+  local rel=$1 rendered=$2 sources=$3
   if $check; then
     if [[ ! -f $root/$rel ]] || [[ $(cat "$root/$rel") != "$rendered" ]]; then
-      echo "$rel is out of date with topology; run autark8s-render-cluster-vars $cluster"
+      echo "$rel is out of date with $sources; run autark8s-render-cluster-vars $cluster"
       stale=1
     fi
     return 0
@@ -108,7 +108,7 @@ write_or_check() {
 vars=$(render_vars)
 pools=$(render_pools)
 obs=$(render_observability)
-write_or_check "$vars_rel" "$vars"
-write_or_check "$pools_rel" "$pools"
-write_or_check "$obs_rel" "$obs"
+write_or_check "$vars_rel" "$vars" topology
+write_or_check "$pools_rel" "$pools" topology
+write_or_check "$obs_rel" "$obs" "autark8s.yaml and dns-vars.yaml"
 exit "$stale"

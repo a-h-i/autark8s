@@ -88,8 +88,8 @@ render_ci() {
 
 @test "both layers substitute from observability-vars, which every cluster must have" {
   for f in infrastructure apps; do
-    run yq -N '.spec.postBuild.substituteFrom[] | select(.name == "observability-vars") | .optional // false' "$platform/cluster/$f.yaml"
-    [ "$output" = "$(printf 'false\nfalse')" ] || [ "$output" = false ]
+    run yq -N '.spec.postBuild.substituteFrom[] | select(.name == "observability-vars" and (.optional // false) == false) | .name' "$platform/cluster/$f.yaml"
+    [ "$(grep -c . <<<"$output")" -eq "$(yq -N '.metadata.name' "$platform/cluster/$f.yaml" | grep -c .)" ]
   done
 }
 

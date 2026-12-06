@@ -468,3 +468,19 @@ TOOL
     [[ "$output" == *"observability.base_remote_url"* ]]
   done
 }
+
+@test "observability_remote_url refuses a path with a dollar sign or a space" {
+  for url in 'https://x.example.com/a$b' 'https://x.example.com/a b'; do
+    printf 'observability:\n  base_remote_url: "%s"\n' "$url" >"$fx/autark8s.yaml"
+    run observability_remote_url "$fx"
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"observability.base_remote_url"* ]]
+  done
+}
+
+@test "observability_remote_url fails on a project file it can't read, naming it" {
+  printf 'observability: [\n' >"$fx/autark8s.yaml"
+  run observability_remote_url "$fx"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *autark8s.yaml* ]]
+}

@@ -33,9 +33,9 @@ print_header() {
 # Dies on a value that isn't https://<host>[/<path>] with no port, query or trailing slash.
 observability_remote_url() {
   local root=$1 url domain
-  url=$(yq '.observability.base_remote_url // ""' "$root/autark8s.yaml" 2>/dev/null) || url=""
+  url=$(yq '.observability.base_remote_url // ""' "$root/autark8s.yaml") || die "can't read $root/autark8s.yaml"
   if [[ -n $url ]]; then
-    [[ $url =~ ^https://[A-Za-z0-9.-]+(/[^/?#:]+)*$ ]] \
+    [[ $url =~ ^https://[A-Za-z0-9.-]+(/[A-Za-z0-9._~-]+)*$ ]] \
       || die "observability.base_remote_url in autark8s.yaml: $url isn't https://<host>[/<path>], with no port, query or trailing slash"
     echo "$url"
     return

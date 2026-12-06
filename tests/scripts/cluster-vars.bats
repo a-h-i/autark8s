@@ -49,7 +49,7 @@ obs_fixture() {
   yq -i '.data.DNS_DOMAIN = "dns.example.net"' "$fx/kubernetes/settings/dns-vars.yaml"
   run "$repo/autark8s-tools/bin/autark8s-render-cluster-vars" ci --check
   [ "$status" -eq 1 ]
-  [[ "$output" == *"kubernetes/settings/observability-vars.yaml is out of date"*"autark8s-render-cluster-vars ci"* ]]
+  [ "$output" = "kubernetes/settings/observability-vars.yaml is out of date with autark8s.yaml and dns-vars.yaml; run autark8s-render-cluster-vars ci" ]
 }
 
 @test "a cluster with neither observability.base_remote_url nor DNS_DOMAIN fails naming both" {

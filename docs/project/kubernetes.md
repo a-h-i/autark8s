@@ -8,7 +8,8 @@ kubernetes/
 │   ├── repo-vars.yaml           this repository's two URLs
 │   ├── dns-vars.yaml            your domain, the DNS region, the certificates' contact address
 │   ├── azure-dns-vars.yaml      only when a cluster's DNS is at Azure
-│   └── operator-oidc-vars.yaml  the sign-in of Grafana, Radar and OpenBao
+│   ├── operator-oidc-vars.yaml  the sign-in of Grafana, Radar and OpenBao
+│   └── observability-vars.yaml  generated: the ingest every cluster sends to
 └── <cluster>/
     ├── kustomization.yaml       the cluster's entry: the files below, and ../settings
     ├── <cluster>.autark8s.yaml  the platform's release, and what applies it
