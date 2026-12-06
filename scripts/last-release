@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: scripts/last-release
+#
+# Prints the tag of the newest published full release of the repo it runs in,
+# leaving out drafts and pre-releases, or nothing when there is none. It needs
+# `gh` signed in, or GH_TOKEN set. A `gh` failure ends it with status 1 and gh's message.
+set -euo pipefail
+
+gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[].tagName'

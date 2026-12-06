@@ -21,7 +21,9 @@ setup() {
   "flux": [
     {"packageFile": "kubernetes/a/ocirepository.yaml", "deps": [
       {"depName": "chart-a", "currentValue": "1.0.0", "updates": [{"updateType": "minor", "newValue": "1.1.0"}, {"updateType": "major", "newValue": "2.0.0"}]},
-      {"depName": "chart-current", "currentValue": "3.0.0", "updates": []}
+      {"depName": "chart-current", "currentValue": "3.0.0", "updates": []},
+      {"depName": "Deployment", "currentValue": "apps/v1", "datasource": "kubernetes-api", "updates": []},
+      {"depName": "pinned/image", "currentDigest": "sha256:abc", "updates": []}
     ]}
   ],
   "regex": [
@@ -125,4 +127,28 @@ SH
   run "$repo/scripts/outdated" cilium
   [ "$status" -eq 1 ]
   [[ $output == *"usage: scripts/outdated"* ]]
+}
+
+@test "outdated --pins prints every pin, sorted and once, with a digest where there is no version" {
+  PATH=$BATS_TEST_TMPDIR/bin:$PATH run "$repo/scripts/outdated" --pins
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf 'chart-a\t1.0.0\nchart-current\t3.0.0\npinned/image\tsha256:abc\nsiderolabs/talos\tv1.0.0')" ]
+}
+
+@test "outdated --pins runs Renovate on extraction only" {
+  PATH=$BATS_TEST_TMPDIR/bin:$PATH run "$repo/scripts/outdated" --pins
+  [ "$status" -eq 0 ]
+  grep -qx -- --dry-run=extract "$BATS_TEST_TMPDIR/args"
+}
+
+@test "outdated --pins takes no names" {
+  run "$repo/scripts/outdated" --pins chart-a
+  [ "$status" -eq 1 ]
+  [[ $output == *usage:* ]]
+}
+
+@test "outdated --pins fails with Renovate's log when Renovate fails" {
+  NPX_FAIL=1 PATH=$BATS_TEST_TMPDIR/bin:$PATH run "$repo/scripts/outdated" --pins
+  [ "$status" -eq 1 ]
+  [[ $output == *"renovate failed"* ]]
 }

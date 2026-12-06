@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Usage: scripts/outdated [--open-prs [<name>...] | --scheduled]
+# Usage: scripts/outdated [--pins | --open-prs [<name>...] | --scheduled]
 #
 # Lists every pinned version that has a newer release: charts, images, OpenTofu
 # providers, mise tools, GitHub Actions, Ansible collections, and each cluster's
@@ -11,6 +11,10 @@
 # renovate.json, offline from GitHub, and changes nothing. One line per pin:
 # its name, the version pinned, each newer version with its kind (patch, minor,
 # major or digest), and the files that pin it.
+#
+# --pins lists every pin of the working tree, newer release or not, without
+# looking anything up: one `name<TAB>version` line each, sorted, a digest in
+# place of the version for a pin that has none, and no Kubernetes API versions.
 #
 # --open-prs runs Renovate against the repo on GitHub instead, which pushes a
 # renovate/* branch and opens a PR for each update of the named pins (the first
@@ -32,18 +36,20 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/../autark8s-tools/lib/lib.sh"
 
 RENOVATE_VERSION=45.6.4
 
-usage="usage: scripts/outdated [--open-prs [<name>...] | --scheduled]"
+usage="usage: scripts/outdated [--pins | --open-prs [<name>...] | --scheduled]"
 open_prs=0
+pins=0
 scheduled=0
 if (($# > 0)); then
   case $1 in
+    --pins) pins=1 ;;
     --open-prs) open_prs=1 ;;
     --scheduled) open_prs=1 scheduled=1 ;;
     *) die "$usage" ;;
   esac
   shift
 fi
-((! scheduled || $# == 0)) || die "$usage"
+((! scheduled && ! pins || $# == 0)) || die "$usage"
 names=("$@")
 for name in "${names[@]}"; do [[ $name != -* ]] || die "$usage"; done
 
@@ -93,6 +99,17 @@ if ((open_prs)); then
 fi
 
 ((${#names[@]} == 0)) || die "$usage"
+if ((pins)); then
+  RENOVATE_CONFIG_FILE=renovate.json renovate --platform=local --dry-run=extract \
+    --report-type=file --report-path="$work/report.json"
+  jq -r '
+    [ .repositories[].packageFiles | to_entries[] | .value[] | .deps[]
+      | select((.skipReason // "") == "" and .datasource != "kubernetes-api"
+               and (.currentValue // .currentDigest) != null)
+      | [.depName, (.currentValue // .currentDigest)] | join("\t") ] | unique | .[]
+  ' "$work/report.json"
+  exit 0
+fi
 [[ -n ${GITHUB_COM_TOKEN:-} ]] || echo "outdated: no GitHub token; GitHub lookups may hit the rate limit" >&2
 RENOVATE_CONFIG_FILE=renovate.json renovate --platform=local \
   --report-type=file --report-path="$work/report.json"

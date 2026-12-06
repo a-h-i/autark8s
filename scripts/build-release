@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: scripts/build-release <tag> <out-dir>
+#
+# Builds the assets of release <tag> (vX.Y.Z or vX.Y.Z-rc.N) into <out-dir>.
+# <version> is the tag without its `v`.
+#
+#   autark8s-<version>-<os>-<arch>.tar.gz   the CLI, as bin/autark8s, for linux
+#                                           and darwin on amd64 and arm64
+#   autark8s-tools-<version>.tar.gz         bin/, lib/, share/ and mise.toml of
+#                                           autark8s-tools/
+#   SHA256SUMS                              the checksum of each archive
+#
+# An archive's files are sorted, owned by 0:0 and dated at the tag's commit (a
+# fixed date when git has no such tag), so two builds of one tag give the same
+# archive on one tar. Needs go and tar.
+set -euo pipefail
+
+usage="usage: scripts/build-release <tag> <out-dir>"
+[[ $# -eq 2 ]] || { echo "$usage" >&2; exit 1; }
+tag=$1
+out=$2
+if [[ ! $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]; then
+  echo "build-release: $tag is not vX.Y.Z or vX.Y.Z-rc.N" >&2
+  exit 1
+fi
+version=${tag#v}
+root=$(cd "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+
+epoch=$(git -C "$root" log -1 --format=%ct "$tag^{commit}" 2>/dev/null || echo 946684800)
+touch_stamp=$(date -u -d "@$epoch" +%Y%m%d%H%M.%S 2>/dev/null || date -u -r "$epoch" +%Y%m%d%H%M.%S)
+if tar --version 2>/dev/null | grep -q 'GNU tar'; then
+  owner=(--owner=0 --group=0 --numeric-owner)
+else
+  owner=(--format ustar --uid 0 --gid 0 --uname '' --gname '' --numeric-owner)
+fi
+
+mkdir -p "$out"
+out=$(cd "$out" && pwd -P)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+# pack <dir> <archive>: the contents of <dir>, sorted, owned by 0:0, dated at the commit.
+pack() {
+  (
+    cd "$1"
+    find . -exec touch -h -t "$touch_stamp" {} +
+    find . -mindepth 1 | LC_ALL=C sort | sed 's|^\./||' >"$work/list"
+    tar -c --no-recursion "${owner[@]}" -T "$work/list" -f "$work/archive.tar"
+    gzip -n <"$work/archive.tar" >"$2"
+  )
+}
+
+for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
+  stage=$work/cli-${target//\//-}
+  mkdir -p "$stage/bin"
+  (
+    cd "$root/cli"
+    GOOS=${target%/*} GOARCH=${target#*/} CGO_ENABLED=0 \
+      go build -trimpath -ldflags "-s -w -X main.version=$version" -o "$stage/bin/autark8s" ./autark8s
+  )
+  chmod 755 "$stage/bin/autark8s"
+  pack "$stage" "$out/autark8s-$version-${target//\//-}.tar.gz"
+done
+
+mkdir "$work/tools"
+cp -R "$root/autark8s-tools/bin" "$root/autark8s-tools/lib" "$root/autark8s-tools/share" \
+  "$root/autark8s-tools/mise.toml" "$work/tools/"
+pack "$work/tools" "$out/autark8s-tools-$version.tar.gz"
+
+(
+  cd "$out"
+  if command -v sha256sum >/dev/null; then sum=(sha256sum); else sum=(shasum -a 256); fi
+  "${sum[@]}" autark8s-*.tar.gz >SHA256SUMS
+)

@@ -1,0 +1,137 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: scripts/prepare-release vX.Y.Z
+#
+# Turns docs/releases/next.md into docs/releases/vX.Y.Z.md and empties next.md.
+# The new file is a title, next.md's sections as written, and a Dependencies
+# section: the pins added, removed or changed since the last published release
+# (scripts/last-release), or `First release.` when there is none; it compares the
+# pins as Renovate tracked them in each tree. next.md may
+# hold only the headings Breaking, Added, Changed and Fixed, at least one.
+# Run again for a version whose file exists, it appends next.md's lines to the
+# file's sections, adds the sections the file lacks in that order, and rebuilds
+# Dependencies; next.md may then be empty. It first fetches the tags of origin, when there is one. It refuses a version already tagged
+# and uncommitted changes, and commits and tags nothing: it prints the commands
+# that do.
+set -euo pipefail
+# shellcheck source=../autark8s-tools/lib/lib.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../autark8s-tools/lib/lib.sh"
+
+here=$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+root=$(dirname -- "$here")
+
+(($# == 1)) || die "usage: scripts/prepare-release vX.Y.Z"
+version=$1
+[[ $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "prepare-release: $version is not of the form vX.Y.Z"
+
+if git -C "$root" remote get-url origin >/dev/null 2>&1; then
+  git -C "$root" fetch --tags --quiet origin || echo "prepare-release: warning: could not fetch the tags of origin" >&2
+fi
+
+notes=docs/releases/next.md
+target=docs/releases/$version.md
+git -C "$root" rev-parse -q --verify "refs/tags/$version" >/dev/null && die "prepare-release: $version is already tagged"
+rerun=0
+[[ ! -e $root/$target ]] || rerun=1
+[[ -f $root/$notes ]] || die "prepare-release: $notes is missing"
+[[ -z $(git -C "$root" status --porcelain) ]] || die "prepare-release: uncommitted changes: commit or stash them first"
+
+bad=$(grep -nE '^#([[:space:]]|$)|^#+[^#[:space:]]' "$root/$notes" | head -1 || true)
+[[ -z $bad ]] || die "prepare-release: $notes line ${bad%%:*} is not a ## heading with a space after it: \"${bad#*:}\""
+
+allowed=(Breaking Added Changed Fixed)
+
+# check_layout <file> <title>: refuse text above the first heading, other than the title, and, with a title, any other heading than the sections and Dependencies.
+check_layout() {
+  local bad
+  bad=$(awk -v title="$2" '
+    /^## / { name = substr($0, 4); sub(/[[:space:]]+$/, "", name); seen = 1
+             if (title != "" && name !~ /^(Breaking|Added|Changed|Fixed|Dependencies)$/) { print NR ": " $0; exit }
+             next }
+    !seen && NF && !(title != "" && $0 == title) { print NR ": " $0; exit }' "$1")
+  [[ -z $bad ]] || die "prepare-release: ${1#"$root"/} line ${bad%%:*} is not allowed: \"${bad#*: }\""
+}
+check_layout "$root/$notes" ""
+((! rerun)) || check_layout "$root/$target" "# $version"
+
+found=0
+while IFS= read -r heading; do
+  heading=${heading%"${heading##*[![:space:]]}"}
+  name=${heading#\#\# }
+  if [[ " ${allowed[*]} " == *" $name "* ]]; then
+    found=1
+  else
+    die "prepare-release: $notes has the heading \"$heading\"; only ## Breaking, ## Added, ## Changed and ## Fixed are allowed"
+  fi
+done < <(grep -E '^##([[:space:]]|$)' "$root/$notes" || true)
+((found || rerun)) || die "prepare-release: $notes has none of ## Breaking, ## Added, ## Changed, ## Fixed"
+
+last=$(cd "$root" && "$here/last-release") || die "prepare-release: could not find the last release"
+
+tmp=$(mktemp -d)
+trap 'git -C "$root" worktree remove --force "$tmp/old" 2>/dev/null || true; rm -rf -- "$tmp"' EXIT
+
+# collapse: one line per pin name, its versions joined, sorted by name.
+collapse() {
+  LC_ALL=C sort -u | awk -F'\t' '{ v[$1] = ($1 in v) ? v[$1] ", " $2 : $2 } END { for (n in v) print n "\t" v[n] }' | LC_ALL=C sort
+}
+
+dependencies="First release."
+if [[ -n $last ]]; then
+  git -C "$root" rev-parse -q --verify "refs/tags/$last^{commit}" >/dev/null ||
+    die "prepare-release: the last release $last is not a tag here: git fetch --tags"
+  git -C "$root" worktree add -q --detach "$tmp/old" "$last"
+  AUTARK8S_PROJECT=$tmp/old "$here/outdated" --pins | collapse >"$tmp/old.txt"
+  AUTARK8S_PROJECT=$root "$here/outdated" --pins | collapse >"$tmp/new.txt"
+  changed=$(LC_ALL=C join -t $'\t' -a1 -a2 -e - -o 0,1.2,2.2 "$tmp/old.txt" "$tmp/new.txt" |
+    awk -F'\t' '$2 != $3 { print "| " $1 " | " $2 " | " $3 " |" }')
+  if [[ -n $changed ]]; then
+    dependencies=$(printf '| Pin | From | To |\n| --- | --- | --- |\n%s' "$changed")
+  else
+    dependencies="No pin changed."
+  fi
+fi
+
+# split <file> <dir>: write each allowed section's lines to <dir>/<name>.
+split() {
+  mkdir -p "$2"
+  awk -v dir="$2" '
+    /^## / { name = substr($0, 4); sub(/[[:space:]]+$/, "", name)
+             out = (name ~ /^(Breaking|Added|Changed|Fixed)$/) ? dir "/" name : ""; next }
+    /^# /  { out = ""; next }
+    out    { print >> out }' "$1"
+}
+# trim: drop the blank lines around its input.
+trim() { awk 'NF { p = 1 } p { buf[n++] = $0 } NF { last = n } END { for (i = 0; i < last; i++) print buf[i] }'; }
+
+split "$root/$notes" "$tmp/new"
+if ((rerun)); then split "$root/$target" "$tmp/old-notes"; else mkdir -p "$tmp/old-notes"; fi
+{
+  printf '# %s\n' "$version"
+  for name in "${allowed[@]}"; do
+    old=
+    new=
+    [[ ! -f $tmp/old-notes/$name ]] || old=$(trim <"$tmp/old-notes/$name")
+    [[ ! -f $tmp/new/$name ]] || new=$(trim <"$tmp/new/$name")
+    sep=$'\n'
+    [[ ${old##*$'\n'} =~ ^[[:space:]]*([-*+]|[0-9]+\.)[[:space:]] ]] || sep=$'\n\n'
+    body=$old${old:+${new:+$sep}}$new
+    [[ -z $body ]] || printf '\n## %s\n\n%s\n' "$name" "$body"
+  done
+  printf '\n## Dependencies\n\n%s\n' "$dependencies"
+} >"$tmp/result.md"
+mv "$tmp/result.md" "$root/$target"
+: >"$root/$notes"
+
+rc=$(git -C "$root" tag -l "$version-rc.*" | sed -n -E 's/.*-rc\.([0-9]+)$/\1/p' | sort -n | tail -1)
+next_tag=$version-rc.$((${rc:-0} + 1))
+
+cat <<MSG
+Wrote $target and emptied $notes. Review $target, then:
+  git add $notes $target
+  git commit -m "Prepare $version"
+  git tag $next_tag    (or $version for the release)
+MSG
