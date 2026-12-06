@@ -88,7 +88,7 @@ func TestInitWritesTheToolsOfARelease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{File, "mise.toml", "ansible/requirements.yml", ".gitignore", ".editorconfig", ".prettierrc.yaml", ".prettierignore", "talos/oidc.yaml", "kubernetes/settings/kustomization.yaml", "kubernetes/settings/dns-vars.yaml", "kubernetes/settings/azure-dns-vars.yaml", "kubernetes/settings/operator-oidc-vars.yaml", "kubernetes/settings/repo-vars.yaml", ".git/"}
+	want := []string{File, "mise.toml", "ansible/requirements.yml", "AGENTS.md", ".gitignore", ".editorconfig", ".prettierrc.yaml", ".prettierignore", "talos/oidc.yaml", "kubernetes/settings/kustomization.yaml", "kubernetes/settings/dns-vars.yaml", "kubernetes/settings/azure-dns-vars.yaml", "kubernetes/settings/operator-oidc-vars.yaml", "kubernetes/settings/repo-vars.yaml", ".git/"}
 	if strings.Join(created, " ") != strings.Join(want, " ") {
 		t.Errorf("created %v, want %v", created, want)
 	}
@@ -179,5 +179,28 @@ func TestInitListsTheObservabilitySettingsAndLeavesThemToTheFirstRender(t *testi
 	}
 	if _, err := os.Stat(filepath.Join(dir, "kubernetes/settings/observability-vars.yaml")); err == nil {
 		t.Error("init wrote observability-vars.yaml")
+	}
+}
+
+func TestInitLinksTheAgentsToTheDocsOfItsToolsVersion(t *testing.T) {
+	for _, c := range []struct {
+		tools Tools
+		want  string
+	}{
+		{Tools{Release: "v0.1.2"}, "https://autark8s.org/docs/v0.1/runbooks/"},
+		{Tools{Release: "v0.0.1-rc.5"}, "https://autark8s.org/docs/v0.0/runbooks/"},
+		{Tools{Folder: "../autark8s/autark8s-tools"}, "https://autark8s.org/docs/dev/runbooks/"},
+	} {
+		dir := t.TempDir()
+		if _, err := Init(dir, c.tools); err != nil {
+			t.Fatal(err)
+		}
+		agents, _ := os.ReadFile(filepath.Join(dir, "AGENTS.md"))
+		if !strings.Contains(string(agents), "("+c.want+")") {
+			t.Errorf("%+v: AGENTS.md lacks a link to %s:\n%s", c.tools, c.want, agents)
+		}
+		if strings.Contains(string(agents), "github.com/a-h-i/autark8s/blob") {
+			t.Errorf("%+v: AGENTS.md still links to GitHub", c.tools)
+		}
 	}
 }

@@ -47,6 +47,18 @@ func (t Tools) Collection() string {
 	return "https://github.com/a-h-i/autark8s/releases/download/" + t.Release + "/autark8s-host-" + strings.TrimPrefix(t.Release, "v") + ".tar.gz"
 }
 
+// Docs is the website's documentation for the tools' version: a release's minor, or dev for a folder.
+func (t Tools) Docs() string {
+	if t.Folder != "" {
+		return "https://autark8s.org/docs/dev"
+	}
+	parts := strings.SplitN(strings.TrimPrefix(t.Release, "v"), ".", 3)
+	if len(parts) < 2 {
+		return "https://autark8s.org/docs/dev"
+	}
+	return "https://autark8s.org/docs/v" + parts[0] + "." + parts[1]
+}
+
 // ParseTools reads the --tools value: a path is a folder, anything else a release.
 func ParseTools(value string) (Tools, error) {
 	switch {
@@ -59,7 +71,7 @@ func ParseTools(value string) (Tools, error) {
 }
 
 // Init makes dir a project: a git repository if it is not in one, the project file, mise.toml with
-// the tools, the ignore and format files, the API servers' sign-in file, the Ansible collections and the
+// the tools, the coding agents' instructions, the ignore and format files, the API servers' sign-in file, the Ansible collections and the
 // settings every cluster shares. It returns what it created; a file already there is
 // kept, except the project file, which makes it fail with ErrExists.
 func Init(dir string, tools Tools) ([]string, error) {
@@ -77,7 +89,7 @@ func Init(dir string, tools Tools) ([]string, error) {
 		}
 		return err
 	}
-	for _, name := range []string{"mise.toml", "ansible/requirements.yml"} {
+	for _, name := range []string{"mise.toml", "ansible/requirements.yml", "AGENTS.md"} {
 		tmpl, err := template.New(filepath.Base(name)+".tmpl").Delims("[[", "]]").ParseFS(starter, "starter/"+name+".tmpl")
 		if err != nil {
 			return created, err
