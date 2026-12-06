@@ -1,0 +1,48 @@
+# Forgejo's cache, sessions and queues in Valkey, one database each. The connection strings carry
+# Valkey's password, so they are built here from valkey-auth rather than written in the values.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: forgejo-valkey
+  namespace: forgejo
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: valkey
+    kind: SecretStore
+  target:
+    name: forgejo-valkey
+    template:
+      data:
+        cache: "redis://:{{ .password }}@valkey.valkey.svc:6379/0"
+        session: "redis://:{{ .password }}@valkey.valkey.svc:6379/1"
+        queue: "redis://:{{ .password }}@valkey.valkey.svc:6379/2"
+  data:
+    - secretKey: password
+      remoteRef:
+        key: valkey-auth
+        property: password
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: forgejo-to-valkey
+  namespace: forgejo
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: forgejo
+      app.kubernetes.io/instance: forgejo
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: valkey
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: valkey
+      ports:
+        - protocol: TCP
+          port: 6379

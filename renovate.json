@@ -10,7 +10,10 @@
     "managerFilePatterns": ["/^kubernetes/.+\\.ya?ml$/"]
   },
   "kubernetes": {
-    "managerFilePatterns": ["/^kubernetes/.+\\.ya?ml$/"]
+    "managerFilePatterns": [
+      "/^kubernetes/.+\\.ya?ml$/",
+      "/^examples/reference/kubernetes/[^/]+/apps/valkey/.+\\.ya?ml$/"
+    ]
   },
   "customManagers": [
     {

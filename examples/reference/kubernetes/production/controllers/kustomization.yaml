@@ -20,6 +20,9 @@ resources:
   # Azure's config file for external-dns (azure.json).
   - external-dns-azure.sops.yaml
   - ../../autark8s/controllers/cloudnative-pg
+  - ../../autark8s/controllers/external-secrets
+  # OpenBao, with this cluster's KMS, object store and their credentials.
+  - openbao
 # This cluster's Cilium values, applied after the platform's.
 configMapGenerator:
   - name: cilium-cluster-values

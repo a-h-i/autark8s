@@ -1,5 +1,5 @@
-# The production cluster: Forgejo and its database. Its control planes and workers sit on
-# three hosts, so it is on a vSwitch and the Gateway's proxies run on all three.
+# The production cluster: Forgejo and its database, OpenBao, and Valkey. Its control planes and workers
+# sit on three hosts, so it is on a vSwitch and the Gateway's proxies run on all three.
 # Every worker's data disk is on an NVMe drive, so Forgejo's volumes use the class any-disk.
 # See docs/project/topology.md of autark8s for every field.
 # Unique per cluster: Cilium's cluster ID, pods in 10.(128+id).0.0/16 and nodes in 10.32.<id>.0/24.

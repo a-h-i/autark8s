@@ -1,19 +1,48 @@
-# Forgejo on the production cluster, at git.example.com.
-# forgejo-admin.sops.yaml is its first admin account (keys username, password).
-# db-postgres-backup.sops.yaml is the bucket's credential (keys access-key-id, secret-access-key, region).
+# Forgejo on the production cluster, at git.example.com, with its secrets in OpenBao and its cache,
+# sessions and queues in Valkey. In git only db-postgres-backup.sops.yaml, the bucket's credential
+# (keys access-key-id, secret-access-key, region).
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - ../../../autark8s/apps/forgejo
-  - forgejo-admin.sops.yaml
   - db-postgres-backup.sops.yaml
   - db-postgres-backup-egress.yaml
   - image-automation.yaml
+  - secretstores.yaml
+  # Generated into OpenBao: the admin's password, INTERNAL_TOKEN and SECRET_KEY.
+  - generated-secrets.yaml
+  # From CloudNativePG, through OpenBao: the database credentials.
+  - database-credentials.yaml
+  # Entered by a person into OpenBao: the OpenID Connect client secret.
+  - oidc.yaml
+  - valkey.yaml
 patches:
   - path: hostname-patch.yaml
   - path: db-postgres-backup-patch.yaml
   - path: image-patch.yaml
+  - path: secrets-patch.yaml
   # A merge patch would replace the whole list of listeners, so this names the one field.
   - target: { kind: ListenerSet, name: forgejo-listeners }
     patch: |
       - { op: add, path: /spec/listeners/0/hostname, value: git.example.com }
+  # The database password from forgejo-db, read from OpenBao, and the generated and Valkey settings.
+  # A JSON patch, since a merge patch would replace the platform's whole list.
+  - target: { kind: HelmRelease, name: forgejo }
+    patch: |
+      - { op: test, path: /spec/values/gitea/additionalConfigFromEnvs/0/name, value: FORGEJO__DATABASE__PASSWD }
+      - { op: replace, path: /spec/values/gitea/additionalConfigFromEnvs/0/valueFrom/secretKeyRef/name, value: forgejo-db }
+      - op: add
+        path: /spec/values/gitea/additionalConfigFromEnvs/-
+        value: { name: FORGEJO__SECURITY__INTERNAL_TOKEN, valueFrom: { secretKeyRef: { name: forgejo-security, key: internal-token } } }
+      - op: add
+        path: /spec/values/gitea/additionalConfigFromEnvs/-
+        value: { name: FORGEJO__SECURITY__SECRET_KEY, valueFrom: { secretKeyRef: { name: forgejo-security, key: secret-key } } }
+      - op: add
+        path: /spec/values/gitea/additionalConfigFromEnvs/-
+        value: { name: FORGEJO__CACHE__HOST, valueFrom: { secretKeyRef: { name: forgejo-valkey, key: cache } } }
+      - op: add
+        path: /spec/values/gitea/additionalConfigFromEnvs/-
+        value: { name: FORGEJO__SESSION__PROVIDER_CONFIG, valueFrom: { secretKeyRef: { name: forgejo-valkey, key: session } } }
+      - op: add
+        path: /spec/values/gitea/additionalConfigFromEnvs/-
+        value: { name: FORGEJO__QUEUE__CONN_STR, valueFrom: { secretKeyRef: { name: forgejo-valkey, key: queue } } }

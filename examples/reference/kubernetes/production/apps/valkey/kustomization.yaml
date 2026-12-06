@@ -1,0 +1,13 @@
+# Valkey, this project's own: one server that Forgejo uses for its cache, sessions and queues.
+# Its password is generated into OpenBao and read back by an ExternalSecret; nothing secret is in git.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - secretstore.yaml
+  - password.yaml
+  - statefulset.yaml
+  - service.yaml
+  - networkpolicy.yaml
+  - podmonitor.yaml
+  - forgejo-reader.yaml

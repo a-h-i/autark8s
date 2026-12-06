@@ -40,6 +40,40 @@ reference/
 
 A folder that holds `autark8s.yaml` is a project's root. Every path above is relative to it.
 
+## The production cluster's secrets
+
+`production` runs Forgejo with its database, OpenBao, and a Valkey of the project's own (`kubernetes/production/apps/valkey/`). Secrets made in the cluster, entered by a person or written by an operator live in OpenBao, never in git. Apps read them through external-secrets: each app namespace has a `SecretStore` named `openbao` that reaches only its own `secret/<namespace>/` path.
+
+| Kind                | Example                                                                     | How it gets there                                                                                                 |
+| ------------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Generated           | Valkey's password; Forgejo's admin password, `INTERNAL_TOKEN`, `SECRET_KEY` | A `Password` generator, a `PushSecret` that writes it once (`IfNotExists`), and an `ExternalSecret` the app reads |
+| Entered by a person | Forgejo's OpenID Connect client secret, at `secret/forgejo/oidc`            | An admin writes it once; an `ExternalSecret` reads it                                                             |
+| From an operator    | Forgejo's database credentials, at `secret/forgejo/db`                      | A `PushSecret` copies CloudNativePG's `db-postgres-app`; an `ExternalSecret` gives Forgejo `forgejo-db`           |
+
+- **A generated value never changes.** Its `PushSecret` writes only when the path has no value, and no `ExternalSecret` generates one. It exists only in OpenBao, so OpenBao's snapshots are its backup.
+- **Forgejo reads Valkey's password from Valkey's namespace,** since its own store reaches only `secret/forgejo/`. The Role `forgejo-reader` in `valkey` lets Forgejo's second store, `valkey`, read the one Secret `valkey-auth`.
+- **SOPS keeps what must exist before OpenBao:** its access certificate at the KMS, its OpenID Connect client secret and its snapshot bucket's credential, in `kubernetes/production/controllers/openbao/`, and the database backup bucket's credential.
+
+### Before the first start
+
+- **The KMS key and its access certificate.** OpenBao unseals through OVHcloud KMS, over KMIP at `eu-west-par.okms.ovh.net:5696`. Create both by hand, in the OVHcloud Control Panel or its API, before OpenBao first starts:
+  1. In the KMS domain in `eu-west-par`, create an access certificate for OpenBao. Save its certificate and private key into `openbao-kmip.sops.yaml` (`client.crt`, `client.key`); the private key can't be downloaded again.
+  2. Create a symmetric AES-256 key in the same domain and make sure it is active. Its id is `KMIP_KEY_ID` in `kubernetes/production/controllers/openbao/cluster.yaml`.
+  3. The key outlives the cluster: OpenBao's snapshots are sealed with it.
+- **The OpenID Connect clients.** The provider in `kubernetes/settings/operator-oidc-vars.yaml` needs a client for OpenBao (`OPENBAO_OIDC_CLIENT_ID`) and one for Forgejo (`FORGEJO_OIDC_CLIENT_ID`).
+  - OpenBao's client allows the callbacks `http://localhost:8250/oidc/callback` and `http://localhost:8200/ui/vault/auth/oidc/oidc/callback`.
+  - Forgejo's client allows `https://git.example.com/user/oauth2/oidc/callback`.
+
+### The one manual step
+
+Forgejo starts once its client secret is in OpenBao. An admin signs in to OpenBao and writes it:
+
+```sh
+kubectl -n openbao port-forward svc/openbao-active 8200
+BAO_ADDR=http://127.0.0.1:8200 bao login -method=oidc role=admin
+BAO_ADDR=http://127.0.0.1:8200 bao kv put secret/forgejo/oidc client-secret=<Forgejo's client secret>
+```
+
 ## The example keys
 
 This project ships with example keys, so that the checks and the examples work. They are nothing-up-my-sleeve values: nobody holds their private halves, and anyone can check that.

@@ -11,7 +11,7 @@ overview:
   captions:
     observability: Grafana, Loki, Mimir, Tempo
     ci: CI runners
-    production: an app and its database
+    production: Forgejo, OpenBao, Valkey
   legend:
     host: a host, set up by Ansible
     node: "a node: a Talos VM, created by OpenTofu"

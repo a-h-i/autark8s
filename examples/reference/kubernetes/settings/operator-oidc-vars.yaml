@@ -1,7 +1,7 @@
-# The OpenID Connect provider the people who operate the platform sign in with, as Grafana, Radar and
-# OpenBao need it. It is the provider talos/oidc.yaml gives the API servers for kubectl: one sign-in
-# for all of them is this repo's choice, and the operator-oidc-vars check holds the two files equal.
-# The shipped values are placeholders: until you set your provider's, nobody can sign in.
+# The OpenID Connect provider the people who operate the platform sign in with, as Grafana, Radar,
+# OpenBao and Forgejo need it. It is the provider talos/oidc.yaml gives the API servers for kubectl:
+# one sign-in for all of them is this repo's choice, and the operator-oidc-vars check holds the two
+# files equal. The shipped values are placeholders: until you set your provider's, nobody can sign in.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -9,7 +9,7 @@ metadata:
   namespace: flux-system
 data:
   OIDC_ISSUER_URL: https://idp.example.com
-  # The issuer's host name: the Cilium policies of Grafana, Radar and OpenBao allow it.
+  # The issuer's host name: the Cilium policies of Grafana, Radar, OpenBao and Forgejo allow it.
   OIDC_HOST: idp.example.com
   OIDC_USERNAME_CLAIM: preferred_username
   OIDC_GROUPS_CLAIM: roles
@@ -19,6 +19,7 @@ data:
   GRAFANA_OIDC_CLIENT_ID: grafana
   RADAR_OIDC_CLIENT_ID: radar
   OPENBAO_OIDC_CLIENT_ID: openbao
+  FORGEJO_OIDC_CLIENT_ID: forgejo
   # The provider's three endpoints, for Grafana, which does not read them from the issuer.
   GRAFANA_OIDC_AUTH_URL: https://idp.example.com/authorize
   GRAFANA_OIDC_TOKEN_URL: https://idp.example.com/token

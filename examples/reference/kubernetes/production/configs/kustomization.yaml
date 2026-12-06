@@ -11,6 +11,8 @@ resources:
   # The service principal's secret for the DNS-01 solver.
   - cert-manager-azure-dns.sops.yaml
   - ../../autark8s/configs/cloudnative-pg
+  - ../../autark8s/configs/external-secrets
+  - ../../autark8s/configs/openbao
   - ../../autark8s/configs/image-automation
   # The GitHub App Flux pushes as.
   - flux-image-automation.sops.yaml
