@@ -71,13 +71,13 @@ The dev platform is a collection of small tools. Each does one thing.
 
 A project talks to parties outside itself. The engine provides a stand-in for each, reachable under an `.internal` name.
 
-| Outside party         | Stand-in                                                | Why a project needs it                                          |
-| --------------------- | ------------------------------------------------------- | --------------------------------------------------------------- |
-| The provider's API    | A Robot stand-in, backed by the engine                  | `autark8s-robot`: servers, rescue, reset, keys, vSwitches       |
-| The DNS provider      | The local DNS server, with TSIG dynamic updates         | external-dns and the issuer's DNS-01 solver                     |
-| The public CA         | The local ACME CA                                       | Certificates for every ingress                                  |
-| Object storage        | An S3 stand-in, named by the project's `state.endpoint` | The OpenTofu state bucket and the observability stack's buckets |
-| The identity provider | An OIDC stand-in                                        | Sign-in to the clusters, Grafana, Radar, OpenBao and Forgejo    |
+| Outside party         | Stand-in                                                    | Why a project needs it                                          |
+| --------------------- | ----------------------------------------------------------- | --------------------------------------------------------------- |
+| The provider's API    | A Robot stand-in, backed by the engine                      | `autark8s-robot`: servers, rescue, reset, keys, vSwitches       |
+| The DNS provider      | The local DNS server, with TSIG dynamic updates             | external-dns and the issuer's DNS-01 solver                     |
+| The public CA         | The local ACME CA                                           | Certificates for every ingress                                  |
+| Object storage        | An S3 stand-in, named by the project's `state.endpoint`     | The OpenTofu state bucket and the observability stack's buckets |
+| The identity provider | A mock OIDC server, with claims per user from a config file | Sign-in to the clusters, Grafana, Radar, OpenBao and Forgejo    |
 
 Applying a project to the dev platform is ordering its hardware: the servers exist and can be rescued, and nothing is installed or attached to a vSwitch yet. From there the documented path runs unchanged, starting with `autark8s-robot`.
 
@@ -93,6 +93,6 @@ Applying a project to the dev platform is ordering its hardware: the servers exi
 | Robot stand-in | Translates Robot calls into engine requests                                                                 | Yes             |
 | CLI            | Operates the engine                                                                                         | Yes             |
 | Web server     | Shows the platform's state                                                                                  | Later           |
-| OIDC stand-in  | An issuer for sign-in, with users, roles and clients from a file                                            | Yes             |
+| OIDC stand-in  | A ready-made mock OIDC server; one config file per claim shape                                              | Yes             |
 
 Written in Go, like the `autark8s` CLI, on one shared protocol package. The daemons are systemd units: the root daemon a system unit, the rest user units.

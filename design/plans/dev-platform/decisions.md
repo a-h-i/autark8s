@@ -72,3 +72,10 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
 - **Decided (Ahmed):** sign-in cannot wait. Observability and Kubernetes ship with OIDC, and it is how the first downstream uses them, so a dev platform without an issuer would leave the default path untested.
 - **Rejected:** the lead's proposal to defer it because a project can leave `issuer_url` empty.
 - **What the stand-in must do (lead, from the platform's settings):** the authorization code flow with PKCE; a public client for `kubectl` through kubelogin, and clients for Grafana, Radar, OpenBao and Forgejo; the claims `preferred_username`, `roles` as a list, `email` and `email_verified`; a userinfo endpoint; at least an admin, a developer and a user with no role, since a token without a group is refused.
+
+## 2026-12-06: the OIDC stand-in is a ready-made mock server
+
+- **Decided (Ahmed):** a library of our own is named only if the effort is small, it can imitate variable claim shapes and it needs little code; otherwise Keycloak. He then agreed to a spike of a third option the lead raised, `navikt/mock-oauth2-server`.
+- **Outcome:** the library route failed his rule (about 22 storage methods and a login page to write). The spike of the mock server passed: HTTPS with our certificate, kubelogin, claims per user from a config file, userinfo, PKCE. See [findings.md](findings.md).
+- **So the stand-in is the mock server,** with one config file per claim shape. Keycloak stays the fallback if a Kubernetes API server or Grafana turns out not to accept it.
+- **Rejected:** an issuer of our own on `zitadel/oidc`.
