@@ -11,15 +11,17 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
+	"github.com/a-h-i/autark8s/cli/internal/component"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 )
 
 func componentCommand() *cobra.Command {
 	return &cobra.Command{
-		Use:   "component <cluster> <component>",
-		Short: "Add an optional part of the platform to a cluster",
-		Long:  "Adds the component's entries to the cluster's kustomization.yaml files under kubernetes/<cluster>/, keeping what is there. An app also gets a folder of starter files under kubernetes/<cluster>/apps/, which the cluster owns from then on. Secrets are not written: the command says which files to add and which values to change. A cluster that already has the component is left as it is.\n\nComponents:\n  " + strings.Join(project.Components(), "\n  "),
-		Args:  cobra.ExactArgs(2),
+		Use:     "component <cluster> <component>",
+		Short:   "Add an optional part of the platform to a cluster",
+		Long:    "Adds the component's entries to the cluster's `kustomization.yaml` files under `kubernetes/<cluster>/`, keeping what is there. An app also gets a folder of starter files under `kubernetes/<cluster>/apps/`, which the cluster owns from then on. A cluster that already has the component is left as it is.\n\nSecrets are not written: the command says which files to add and which values to change.\n\nComponents:\n\n" + componentList(),
+		Example: "  autark8s add component production infra:envoy-gateway\n  autark8s add component production app:zot",
+		Args:    cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			root, err := flags.ProjectRoot(cmd)
 			if err != nil {
@@ -58,4 +60,13 @@ func componentCommand() *cobra.Command {
 			return nil
 		},
 	}
+}
+
+// componentList is the components as a Markdown list, one line each.
+func componentList() string {
+	var lines []string
+	for _, c := range component.List() {
+		lines = append(lines, fmt.Sprintf("- `%s`: %s", c.Name, c.Summary))
+	}
+	return strings.Join(lines, "\n")
 }

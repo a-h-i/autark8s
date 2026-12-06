@@ -15,10 +15,11 @@ import (
 func renderCommand() *cobra.Command {
 	var check bool
 	cmd := &cobra.Command{
-		Use:   "render",
-		Short: "Write .sops.yaml from autark8s.yaml",
-		Long:  "Writes .sops.yaml from the admins' and the clusters' age keys in autark8s.yaml: a rule per cluster that has a key, and one for what only admins read. With --check it writes nothing and fails when the file is not what it would write.",
-		Args:  cobra.NoArgs,
+		Use:     "render",
+		Short:   "Write .sops.yaml from autark8s.yaml",
+		Long:    "Writes `.sops.yaml` from the admins' and the clusters' age keys in `autark8s.yaml`: a rule per cluster that has a key, and one for what only admins read.\n\nWith `--check` it writes nothing and fails when the file is not what it would write.",
+		Example: "  autark8s sops render\n  autark8s sops render --check",
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			root, err := flags.ProjectRoot(cmd)
 			if err != nil {

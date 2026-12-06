@@ -27,10 +27,11 @@ func Command() *cobra.Command {
 func setCommand() *cobra.Command {
 	var bucket, region, endpoint string
 	cmd := &cobra.Command{
-		Use:   "set",
-		Short: "Set the bucket that holds every cluster's OpenTofu state",
-		Long:  "Writes state in " + project.File + ": an S3-compatible bucket, its region and its endpoint. `autark8s add cluster:tofu` writes them into each root it adds; a root already there keeps what it has. The bucket is not created.",
-		Args:  cobra.NoArgs,
+		Use:     "set",
+		Short:   "Set the bucket that holds every cluster's OpenTofu state",
+		Long:    "Writes `state` in `" + project.File + "`: an S3-compatible bucket, its region and its endpoint. `autark8s add cluster:tofu` writes them into each root it adds; a root already there keeps what it has. The bucket is not created.",
+		Example: "  autark8s state set --bucket example-tofu-state --region region-1 --endpoint https://s3.region-1.example.com",
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			root, err := flags.ProjectRoot(cmd)
 			if err != nil {

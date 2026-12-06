@@ -16,10 +16,11 @@ import (
 func clusterTopologyCommand() *cobra.Command {
 	var cluster project.Cluster
 	cmd := &cobra.Command{
-		Use:   "cluster:topology <name>",
-		Short: "Add a cluster's starter file to the topology",
-		Long:  "Writes topology/clusters/<name>.yaml with one control plane node on the first host. Edit it to add nodes and pools.",
-		Args:  cobra.ExactArgs(1),
+		Use:     "cluster:topology <name>",
+		Short:   "Add a cluster's starter file to the topology",
+		Long:    "Writes `topology/clusters/<name>.yaml` with one control plane node on the first host. Edit it to add nodes and pools.",
+		Example: "  autark8s add cluster:topology production --host xeon-w2145 --host ryzen-8700 --host epyc-7502 --api-hostname k8s.production.infra.example.com\n  autark8s add cluster:topology ci --host xeon-w2145 --api-hostname k8s.ci.infra.example.com",
+		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			root, err := flags.ProjectRoot(cmd)
 			if err != nil {

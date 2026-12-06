@@ -16,10 +16,11 @@ import (
 func hostCommand() *cobra.Command {
 	var host project.Host
 	cmd := &cobra.Command{
-		Use:   "host <name>",
-		Short: "Add a host's starter file to the topology",
-		Long:  "Writes topology/hosts/<name>.yaml with every CPU shared and no storage. Edit it to say which CPUs are exclusive and how the drives are used.",
-		Args:  cobra.ExactArgs(1),
+		Use:     "host <name>",
+		Short:   "Add a host's starter file to the topology",
+		Long:    "Writes `topology/hosts/<name>.yaml` with every CPU shared and no storage. Edit it to say which CPUs are exclusive and how the drives are used.",
+		Example: "  autark8s add host epyc-7502 --address 198.51.100.13 --region fsn1.hetzner --cpus 64 --memory-mib 262144",
+		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			root, err := flags.ProjectRoot(cmd)
 			if err != nil {

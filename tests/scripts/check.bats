@@ -27,7 +27,7 @@ setup() {
 
 setup_file() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
-  # setup replaces HOME; the diagrams check builds a Go module that needs the real caches.
+  # setup replaces HOME; the diagrams and cli-docs checks build Go modules that need the real caches.
   DIAGRAMS_GOMODCACHE=$(go env GOMODCACHE)
   DIAGRAMS_GOCACHE=$(go env GOCACHE)
   export DIAGRAMS_GOMODCACHE DIAGRAMS_GOCACHE
@@ -1961,6 +1961,33 @@ YAML
   run autark8s_check --root "$fx" --only web-docs
   [ "$status" -eq 1 ]
   [[ "$output" == *"does not match web-docs/nav.schema.json"* ]]
+}
+
+# cli_docs_tree: the CLI's module and the page it generates in the fixture.
+cli_docs_tree() {
+  export GOMODCACHE=$DIAGRAMS_GOMODCACHE GOCACHE=$DIAGRAMS_GOCACHE
+  cp -r "$repo/cli" "$fx/cli"
+  mkdir -p "$fx/docs/cli"
+  (cd "$fx/cli" && go run ./gendocs >"$fx/docs/cli/autark8s.md")
+}
+
+@test "cli-docs passes for a tree with no generator, and when the page is what the generator writes" {
+  run autark8s_check --root "$fx" --only cli-docs
+  [ "$status" -eq 0 ]
+  cli_docs_tree
+  run autark8s_check --root "$fx" --only cli-docs
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "cli-docs fails when the page differs from the generator's output, and names mise run cli-docs" {
+  cli_docs_tree
+  sed 's/Create and maintain autark8s projects/Something else/' "$fx/docs/cli/autark8s.md" >"$fx/page.md"
+  mv "$fx/page.md" "$fx/docs/cli/autark8s.md"
+  run autark8s_check --root "$fx" --only cli-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"docs/cli/autark8s.md: not what cli/gendocs writes; run 'mise run cli-docs'"* ]]
 }
 
 # diagrams_tree: the generator, the example topology and clusters, the catalogue and the logos in the fixture, with the SVGs generated.

@@ -18,9 +18,14 @@ func initCommand(version string) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "init [directory]",
 		Short: "Make a folder an autark8s project",
-		Long: "Makes the folder a git repository if it is not in one, and writes " + project.File + ", which marks it as a project's root, mise.toml with the autark8s tools, .gitignore, .editorconfig, Prettier's two files, talos/oidc.yaml, ansible/requirements.yml and kubernetes/settings/ with placeholder values. " +
+		Long: "Makes the folder a git repository if it is not in one, and writes:\n\n" +
+			"- `" + project.File + "`, which marks it as a project's root;\n" +
+			"- `mise.toml`, with the autark8s tools;\n" +
+			"- `.gitignore`, `.editorconfig` and Prettier's two files;\n" +
+			"- `talos/oidc.yaml`, `ansible/requirements.yml` and `kubernetes/settings/`, with placeholder values.\n\n" +
 			"The folder is created if it does not exist. A file already there is kept; a project file already there stops it.",
-		Args: cobra.MaximumNArgs(1),
+		Example: "  autark8s init infra\n  autark8s init --tools v0.0.1",
+		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			dir := "."
 			if len(args) == 1 {

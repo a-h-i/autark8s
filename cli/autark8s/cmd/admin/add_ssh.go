@@ -17,8 +17,8 @@ func addSSHCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:     "add:ssh <name> <public key | path to its file>",
 		Short:   "Add an admin's SSH public key to the project",
-		Long:    "Sets admins.<name>.ssh_key in autark8s.yaml. The key is given itself, as a .pub file holds it, or as the path of that file: a path that does not end in .pub gets it, so the private key is never read. The key's comment is dropped; the name says whose it is. An admin has one key: a second key of the same person gets a name of its own.",
-		Example: "  autark8s admin add:ssh ada ~/.ssh/id_ed25519\n  autark8s admin add:ssh ada \"ssh-ed25519 AAAA...\"",
+		Long:    "Sets `admins.<name>.ssh_key` in `autark8s.yaml`. The key is given itself, as a `.pub` file holds it, or as the path of that file: a path that does not end in `.pub` gets it, so the private key is never read.\n\nThe key's comment is dropped; the name says whose it is. An admin has one key: a second key of the same person gets a name of its own.",
+		Example: "  autark8s admin add:ssh ada ~/.ssh/id_ed25519\n  autark8s admin add:ssh bob \"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl\"",
 		Args:    cobra.MinimumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			root, err := flags.ProjectRoot(cmd)

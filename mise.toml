@@ -38,6 +38,12 @@ description = "Generate the README's architecture diagrams"
 dir = "scripts/diagrams"
 run = "go run . --root ../.."
 
+# `mise run cli-docs`: writes docs/cli/autark8s.md, the reference of the autark8s command, from its help.
+[tasks.cli-docs]
+description = "Generate the autark8s command's reference"
+dir = "cli"
+run = "go run ./gendocs > ../docs/cli/autark8s.md"
+
 # `mise run test`: the script tests, one per CPU at a time.
 [tasks.test]
 description = "Run the script tests in parallel (bats tests/scripts)"

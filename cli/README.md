@@ -29,6 +29,7 @@ cli/
 │       │   ├── cluster_tofu.go
 │       │   └── vswitch.go
 │       └── flags/               the flags every command shares
+├── gendocs/                    writes docs/cli/autark8s.md from the commands' help: `mise run cli-docs`
 └── internal/
     └── project/                 what the commands do to a project
 ```
@@ -40,6 +41,16 @@ cli/
 - **A command's file holds its wiring only:** its name, its help, its flags, and one call into `internal/`. What the command does to a project is in `internal/`, where it is tested without a command line.
 - **A flag more than one command takes** is in `cmd/flags/`.
 - **A component a cluster can add is one file in `internal/component/`,** named after it, and a line in that package's list. It says what it adds to which layer; `internal/kustomization/` does the editing, and `internal/topology/` answers what the topology says about a cluster.
+
+## A command's help
+
+The help is the command's reference: `--help` prints it, and `mise run cli-docs` writes it into [docs/cli/autark8s.md](../docs/cli/autark8s.md), which the `cli-docs` check keeps current.
+
+- **`Short`:** one line, on every command.
+- **`Long`, on every command that runs:** what it changes in the project, which files, and what it leaves to the person. A command that only groups others has `Short` alone.
+- **`Long` is Markdown that reads well in a terminal:** paragraphs split by a blank line, lists as `- ` lines, file names, commands and values in backticks. No columns lined up with spaces.
+- **`Example`, on every command that runs:** one to three invocations, each on one line, indented two spaces, with the reference project's names (`production`, `ci`, `epyc-7502`). Each runs as written, in order, in a project that has what the command needs.
+- **A flag's description:** lowercase, no full stop, the default in parentheses when it is computed.
 
 ## What every command holds to
 

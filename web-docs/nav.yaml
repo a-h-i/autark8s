@@ -13,6 +13,11 @@ sections:
       - docs/project/opentofu.md
       - docs/project/talos.md
       - docs/project/kubernetes.md
+  - label: CLI
+    route: cli
+    pages:
+      - docs/cli/autark8s.md
+      - glob: docs/cli/*.md
   - label: Guides
     route: guides
     pages:

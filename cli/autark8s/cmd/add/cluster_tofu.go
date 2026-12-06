@@ -17,10 +17,11 @@ import (
 func clusterTofuCommand() *cobra.Command {
 	var tofu project.TofuRoot
 	cmd := &cobra.Command{
-		Use:   "cluster:tofu <name>",
-		Short: "Add a cluster's OpenTofu root",
-		Long:  "Writes tofu/clusters/<name>/: the state's backend, a libvirt provider per host of the cluster, and the autark8s modules. The cluster must be in the topology. With --dns it also writes dns.tf, which creates the cluster's records at that provider from the credentials in the root's dns.sops.yaml; without it the root only outputs the records.",
-		Args:  cobra.ExactArgs(1),
+		Use:     "cluster:tofu <name>",
+		Short:   "Add a cluster's OpenTofu root",
+		Long:    "Writes `tofu/clusters/<name>/`: the state's backend, a libvirt provider per host of the cluster, and the autark8s modules. The cluster must be in the topology.\n\nWith `--dns` it also writes `dns.tf`, which creates the cluster's records at that provider from the credentials in the root's `dns.sops.yaml`; without it the root only outputs the records.",
+		Example: "  autark8s add cluster:tofu production --modules \"oci://ghcr.io/a-h-i/autark8s/tofu?tag=v0.0.1\"\n  autark8s add cluster:tofu ci --modules \"oci://ghcr.io/a-h-i/autark8s/tofu?tag=v0.0.1\" --dns route53 --dns-zone-id Z0123456789ABCDEFGHIJ",
+		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			root, err := flags.ProjectRoot(cmd)
 			if err != nil {

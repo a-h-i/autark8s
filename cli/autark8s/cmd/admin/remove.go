@@ -14,10 +14,11 @@ import (
 
 func removeCommand() *cobra.Command {
 	return &cobra.Command{
-		Use:   "remove <name>",
-		Short: "Remove an admin from the project",
-		Long:  "Removes admins.<name> from autark8s.yaml, with the admin's SSH key and age key, and rewrites .sops.yaml when the admin had an age key. The last admin with an age key is not removed.",
-		Args:  cobra.ExactArgs(1),
+		Use:     "remove <name>",
+		Short:   "Remove an admin from the project",
+		Long:    "Removes `admins.<name>` from `autark8s.yaml`, with the admin's SSH key and age key, and rewrites `.sops.yaml` when the admin had an age key. The last admin with an age key is not removed.",
+		Example: "  autark8s admin remove bob",
+		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			root, err := flags.ProjectRoot(cmd)
 			if err != nil {

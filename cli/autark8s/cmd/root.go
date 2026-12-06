@@ -20,8 +20,16 @@ import (
 // New returns the autark8s command, reporting version as its own.
 func New(version string) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:           "autark8s",
-		Short:         "Create and maintain autark8s projects",
+		Use:   "autark8s",
+		Short: "Create and maintain autark8s projects",
+		Long: "Creates an autark8s project and adds its parts to it: hosts, clusters, vSwitches, components and admins. " +
+			"Starter files pass their schemas, and a command never replaces a file that exists: it stops instead. " +
+			"The project's shared files, such as `autark8s.yaml`, `.sops.yaml` and a cluster's `kustomization.yaml` files, it edits in place.\n\n" +
+			"A command works on the nearest folder, from the working folder upwards, that holds `autark8s.yaml`. " +
+			"`--project` starts the search in another folder.\n\n" +
+			"`autark8s init` pins this command and the autark8s tools in the project's `mise.toml`, " +
+			"so `mise install` gives everyone on the project the same versions.",
+		Example:       "  autark8s init infra\n  autark8s --project infra add host epyc-7502 --address 198.51.100.13 --region fsn1.hetzner --cpus 64 --memory-mib 262144",
 		Version:       version,
 		SilenceUsage:  true,
 		SilenceErrors: true,
