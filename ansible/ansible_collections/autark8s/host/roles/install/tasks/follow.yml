@@ -29,7 +29,8 @@
   ansible.builtin.raw: >-
     if [ -e /tmp/autark8s-installed ]; then echo installed; else echo failed;
     tail -n 30 /tmp/ks-script-*.log /mnt/sysroot/tmp/ks-script-*.log 2> /dev/null;
-    tail -n 15 /tmp/packaging.log /tmp/anaconda.log 2> /dev/null; fi
+    tail -n 15 /tmp/packaging.log /tmp/anaconda.log 2> /dev/null;
+    tail -v -n 60 /tmp/storage.log 2> /dev/null; fi
   register: install_ended
   changed_when: false
   no_log: true
