@@ -122,11 +122,11 @@ run = [{ tasks = ["check", "test"] }]
 description = "Run the checks and script tests on BSD tools, in a container"
 run = "images/bsd-userland/run"
 
-# Entering the repo in a shell with `mise activate` installs the git pre-push
-# hook, unless it is there already. A different existing hook is moved to
-# pre-push.old.
+# Entering the repo in a shell with `mise activate` installs the git pre-commit
+# and pre-push hooks, unless they are there already. A different existing hook
+# is moved to <hook>.old.
 [hooks]
-enter = '"$MISE_PROJECT_ROOT/scripts/pre-push" --install'
+enter = '"$MISE_PROJECT_ROOT/scripts/pre-commit" --install && "$MISE_PROJECT_ROOT/scripts/pre-push" --install'
 
 [settings]
 # Tasks run in parallel print each task's output whole, in order, every line

@@ -73,8 +73,10 @@ If one of these fails for lack of a key or of access, say so once and name the c
 - **Checks:**
   - While working, run the one that covers the change: `autark8s-check --root . --checks scripts/check.d --only <name>` for the platform's own files, `AUTARK8S_PLATFORM=$PWD/kubernetes autark8s-check --root fixture-projects/forgejo --only <name>` for a project's, on the fixture, or `bats tests/scripts/<file>.bats`.
   - The pre-push hook runs every check and test on the commit being pushed. Don't run the full set by hand before each commit.
-  - Don't skip the hook with `--no-verify`. If it fails, fix the cause.
+  - The pre-commit hook refuses a commit whose staged files `mise run format` would change. It formats them in place: stage them and commit again.
+  - Don't skip a hook with `--no-verify`. If it fails, fix the cause.
   - A test or a check covers the platform's own machinery, on fixtures. None asserts what one cluster or app was configured to do.
+- **Commit messages and pull request titles:** [Conventional Commits](https://www.conventionalcommits.org/): `<type>(<scope>): <summary>`, with the scope optional. Types: `feat`, `fix`, `docs`, `test`, `refactor`, `ci`, `build`, `chore`. A breaking change has `!` before the colon and a `BREAKING CHANGE:` footer.
 - **Release notes:** `docs/releases/next.md` is for what an adopter needs to know, not a history of changes: git holds that. Add a line only when an adopter must act to take the release, or their project, hosts or clusters behave differently after it. Tests, CI, refactors, diagnostics and fixes to something never released get none ([docs/release-flow.md](docs/release-flow.md#2-the-notes-and-scriptsprepare-release)).
 - **Nothing here proves a change live.** The checks and tests are static. After an apply, verify what a user would see, for every kind of user: the admin's path, a plain member's, and no sign-in at all. Look at logs, public URLs and Flux's status before you say it works.
 - **A breaking merge:** say when a merge to `main` would break a running cluster the moment Flux applies it.
