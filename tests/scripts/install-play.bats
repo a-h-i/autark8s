@@ -99,6 +99,15 @@ for c in commands:
 # Past the observation: the server as the install changes it. Its state is files in $STUB_SERVER.
 server, args, env = os.environ["STUB_SERVER"], os.environ.get("STUB_SSH_ARGS", ""), os.environ.get
 state = lambda name: os.path.join(server, name)
+
+
+def closes(what, limit):
+    """Counts a call of one command, and says whether the server closes it: the first $limit calls."""
+    path = state(what)
+    n = int(open(path).read()) + 1 if os.path.exists(path) else 1
+    open(path, "w").write(str(n))
+    return n <= int(env(limit, "0"))
+
 mark = lambda name: open(state(name), "a").close()
 INSTALLER, NEW = "ssh-ed25519 AAAAinstaller", "ssh-ed25519 AAAAnewsystem"
 
@@ -154,7 +163,7 @@ elif cmd.startswith("test -e /tmp/autark8s-installed -o "):
     local = cmd.replace("/mnt/sysroot/tmp/", root + "/sysroot-tmp/").replace("/tmp/autark8s", root + "/tmp/autark8s")
     sys.exit(subprocess.call(["sh", "-c", local.replace("/run/anaconda.pid", root + "/run/anaconda.pid")]))
 elif cmd.startswith("if [ -e /tmp/autark8s-installed ]; then echo installed; else echo failed;"):
-    if env("STUB_INSTALL") == "gone":
+    if env("STUB_INSTALL") == "gone" or closes("reads", "STUB_CLOSED_READS"):
         sys.exit(255)
     elif env("STUB_INSTALL") == "failed":
         print("failed\n==> /tmp/ks-script-pre.log <==\ninstall: the drive nvme-GONE isn't on the server\n"
@@ -170,6 +179,8 @@ elif cmd.startswith("tail -n 200 -F /tmp/anaconda.log "):
     print("==> /tmp/packaging.log <==\nInstalling a-package-the-stream-saw\na streamed line with %s in it\n"
           "part pv.system --passphrase=%s" % (env("STUB_LEAK", "nothing"), env("STUB_QUOTED", "nothing")))
 elif cmd == "cat /mnt/sysroot/etc/ssh/ssh_host_ed25519_key.pub":
+    if closes("key-reads", "STUB_CLOSED_KEY_READS"):
+        sys.exit(255)
     sys.stdout.write("" if env("STUB_NEW_KEY") == "none" else NEW + " root@host-1\n")
 elif cmd == "touch /tmp/autark8s-release":
     mark("released")
@@ -505,7 +516,7 @@ sentinel=correct-horse-battery-staple
 # real_run [args]: the install of host-1 for real, against the stub server, with one-second waits.
 real_run() {
   play -e install_host=host-1 -e erase_confirmed=host-1 -e install_installer_wait=1 -e install_install_wait=1 \
-    -e install_reboot_wait=1 "$@"
+    -e install_reboot_wait=1 -e install_read_wait=1 "$@"
 }
 
 # not_installed: the run failed, the installer was never told to reboot, and the operator's known_hosts is as it was.
@@ -651,6 +662,25 @@ $addr1 ssh-ed25519 AAAAnewsystem" ]
   [[ "$output" == *"The install ended and the installer no longer answers."* ]]
   [[ "$output" == *"Installing a-package-the-stream-saw"* ]]
   [[ "$output" != *another-form-of-it* ]]
+}
+
+@test "a connection the installer closes once the install has ended is tried again, and the install goes on" {
+  scenario host-1-rescue
+  passphrase "$sentinel"
+  STUB_CLOSED_READS=1 STUB_CLOSED_KEY_READS=1 real_run -e install_read_wait=2
+  [ "$status" -eq 0 ] || {
+    echo "$output" | tail -n 30; return 1
+  }
+  [ -e "$STUB_SERVER/released" ]
+}
+
+@test "an installer that stops answering before its host key is read is not rebooted, and the lines streamed are shown" {
+  scenario host-1-rescue
+  passphrase "$sentinel"
+  STUB_CLOSED_KEY_READS=99 STUB_LEAK=$sentinel real_run -vvv
+  not_installed
+  [[ "$output" == *"the installer stopped answering before the new system's host key was read"* ]]
+  [[ "$output" == *"Installing a-package-the-stream-saw"* ]]
 }
 
 @test "an install that doesn't end by its deadline fails, and is not rebooted" {

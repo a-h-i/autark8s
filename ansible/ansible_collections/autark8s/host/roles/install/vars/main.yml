@@ -5,3 +5,9 @@ install_ssh: >-
   '-p', ansible_port | default(22) | string, '-l', ansible_user | default('root')]
   + (['-i', ansible_ssh_private_key_file] if ansible_ssh_private_key_file is defined else [])
   + [ansible_host] }}
+# Matches a line that holds the passphrase, as the kickstart writes it or in its shell-quoted form.
+install_passphrase_lines: >-
+  {{ ['--passphrase', luks_passphrase | default('no passphrase') | regex_escape,
+  luks_passphrase | default('no passphrase') | quote | regex_escape] | join('|') }}
+install_read_delay: "{{ [install_read_wait | int, 5] | min }}"
+install_read_retries: "{{ (install_read_wait | int / (install_read_delay | int)) | round(0, 'ceil') | int }}"

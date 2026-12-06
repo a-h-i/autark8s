@@ -18,8 +18,8 @@ n=\$(wc -l < "$calls" | tr -d ' ')
 case \${STUB_MODE:-ends} in
   ends) echo "stream \$n: \$*" ;;
   fails) exit 255 ;;
-  fails-once) [ "\$n" -gt 1 ] || exit 255; echo "stream \$n"; exec sleep "\${STUB_SLEEP:-60}" ;;
-  stays) echo "stream \$n"; exec sleep "\${STUB_SLEEP:-60}" ;;
+  fails-once) [ "\$n" -gt 1 ] || exit 255; echo "stream \$n"; exec sleep 60 ;;
+  stays) echo "stream \$n"; echo \$\$ > "$out.stream"; exec sleep 60 ;;
   secrets)
     echo "stream \$n"
     echo "logvol / --passphrase=anything"
@@ -86,10 +86,10 @@ called() { [[ -e $calls && $(wc -l <"$calls") -ge $1 ]]; }
 }
 
 @test "killed by the process ID it wrote, it stops and takes its open stream with it" {
-  STUB_MODE=stays STUB_SLEEP=61.7 follow
+  STUB_MODE=stays follow
   until_true 5 streams 1
   pid=$(cat "$out.pid")
-  stream=$(pgrep -x -f "sleep 61.7")
+  stream=$(cat "$out.stream")
   kill "$pid"
   until_true 5 bash -c "! kill -0 $pid 2>/dev/null"
   n=$(wc -l <"$calls")
