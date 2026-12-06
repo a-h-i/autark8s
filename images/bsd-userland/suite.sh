@@ -6,8 +6,9 @@
 # The static checks and the script tests, on the BSD tools.
 # Runs inside the bsd-userland image, on the checkout mounted at /tmp/home/src
 # (images/bsd-userland/run). Usage: bsd-userland-suite [CHECK ARGS...]
-# CHECK ARGS go to autark8s-check; the default leaves out talos-validate, which
-# pulls an image and needs podman or Docker.
+# CHECK ARGS go to autark8s-check for the platform's own files; the default leaves out
+# talos-validate, which pulls an image and needs podman or Docker. The example project's
+# checks run after them.
 # The kustomize check's schemas are cached in the checkout's .cache/, which the container
 # shares; a cold cache needs the network once.
 set -u
@@ -40,7 +41,10 @@ fi
 mise run ansible-deps || exit 1
 
 out=$(mktemp -d) || exit 1
-mise exec -- autark8s-check --checks scripts/check.d "$@" >"$out/check" 2>&1 &
+{
+  mise exec -- autark8s-check --root . --checks scripts/check.d "$@" \
+    && AUTARK8S_PLATFORM=$PWD/kubernetes mise exec -- autark8s-check --root examples/reference
+} >"$out/check" 2>&1 &
 check=$!
 mise run test >"$out/test" 2>&1 &
 test=$!
