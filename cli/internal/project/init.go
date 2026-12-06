@@ -20,6 +20,7 @@ var starter embed.FS
 
 // starterFiles are the files init writes beside the project file: the name in starter/, and in the project.
 var starterFiles = [][2]string{
+	{"AGENTS.md", "AGENTS.md"},
 	{"gitignore", ".gitignore"},
 	{"editorconfig", ".editorconfig"},
 	{"prettierrc.yaml", ".prettierrc.yaml"},
@@ -59,7 +60,7 @@ func ParseTools(value string) (Tools, error) {
 }
 
 // Init makes dir a project: a git repository if it is not in one, the project file, mise.toml with
-// the tools, the ignore and format files, the API servers' sign-in file, the Ansible collections and the
+// the tools, the coding agents' instructions, the ignore and format files, the API servers' sign-in file, the Ansible collections and the
 // settings every cluster shares. It returns what it created; a file already there is
 // kept, except the project file, which makes it fail with ErrExists.
 func Init(dir string, tools Tools) ([]string, error) {

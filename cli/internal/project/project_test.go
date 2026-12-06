@@ -88,7 +88,7 @@ func TestInitWritesTheToolsOfARelease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{File, "mise.toml", "ansible/requirements.yml", ".gitignore", ".editorconfig", ".prettierrc.yaml", ".prettierignore", "talos/oidc.yaml", "kubernetes/settings/kustomization.yaml", "kubernetes/settings/dns-vars.yaml", "kubernetes/settings/azure-dns-vars.yaml", "kubernetes/settings/operator-oidc-vars.yaml", "kubernetes/settings/repo-vars.yaml", ".git/"}
+	want := []string{File, "mise.toml", "ansible/requirements.yml", "AGENTS.md", ".gitignore", ".editorconfig", ".prettierrc.yaml", ".prettierignore", "talos/oidc.yaml", "kubernetes/settings/kustomization.yaml", "kubernetes/settings/dns-vars.yaml", "kubernetes/settings/azure-dns-vars.yaml", "kubernetes/settings/operator-oidc-vars.yaml", "kubernetes/settings/repo-vars.yaml", ".git/"}
 	if strings.Join(created, " ") != strings.Join(want, " ") {
 		t.Errorf("created %v, want %v", created, want)
 	}

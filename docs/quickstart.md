@@ -24,7 +24,7 @@ A project is your own repository. It holds what is yours: the hosts, the cluster
    mise trust && mise install && mise lock
    ```
 
-   `init` writes `autark8s.yaml` (the project's settings), `mise.toml` (the tools of the CLI's release, pinned), the settings under `kubernetes/settings/` and `talos/oidc.yaml` with placeholder values, and makes the folder a git repository. `mise install` brings the `autark8s-*` commands and every tool they call.
+   `init` writes `autark8s.yaml` (the project's settings), `mise.toml` (the tools of the CLI's release, pinned), `AGENTS.md` (the rules for coding agents working in the project), the settings under `kubernetes/settings/` and `talos/oidc.yaml` with placeholder values, and makes the folder a git repository. `mise install` brings the `autark8s-*` commands and every tool they call.
 
 3. Set your domain and the certificates' contact address in `kubernetes/settings/dns-vars.yaml`. Hosts and clusters send their metrics and logs to `https://observability.<your domain>`; if your ingest is elsewhere, set `observability.base_remote_url` in `autark8s.yaml` ([the project's settings](project/topology.md#autark8syaml-the-projects-settings)).
 4. Check the machine:
