@@ -1,0 +1,42 @@
+# Runners for the test suites and anything that needs more memory and CPU: `runs-on: autark8s-ci-heavy`.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../../autark8s/apps/arc-runners/scale-set
+nameSuffix: -heavy
+patches:
+  - target:
+      kind: HelmRelease
+    patch: |-
+      - op: add
+        path: /spec/values/runnerScaleSetName
+        value: autark8s-ci-heavy
+      # One idle runner, so the next job starts at once.
+      - op: add
+        path: /spec/values/minRunners
+        value: 1
+      # Two 10 GiB pods and five lite ones fill the memory ci-runners has for pods.
+      - op: add
+        path: /spec/values/maxRunners
+        value: 2
+      # The test fails the build if the base's first volume stops being runner-data,
+      # instead of sizing the wrong volume.
+      - op: test
+        path: /spec/values/template/spec/volumes/0/name
+        value: runner-data
+      # The volume comes from the node's best data disk, whatever its type.
+      - op: add
+        path: /spec/values/template/spec/volumes/0/ephemeral/volumeClaimTemplate/spec/storageClassName
+        value: any-disk
+      - op: add
+        path: /spec/values/template/spec/volumes/0/ephemeral/volumeClaimTemplate/spec/resources/requests/storage
+        value: 13Gi
+      # No CPU limit, so a job may use an idle node.
+      - op: add
+        path: /spec/values/template/spec/resources
+        value:
+          requests:
+            cpu: 3500m
+            memory: 10Gi
+          limits:
+            memory: 10Gi

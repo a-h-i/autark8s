@@ -1,0 +1,32 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: observability-s3
+    namespace: lgtm
+stringData:
+    AWS_ACCESS_KEY_ID: ENC[AES256_GCM,data:ZEKJ+K8dhzTMgHhbRus+0QC9,iv:G7WKi5nqUOhhcjgvXj5aERWCO411/JYQx5gTPg8odLg=,tag:42PDIwIjll3ZD+6v1I9OzA==,type:str]
+    AWS_SECRET_ACCESS_KEY: ENC[AES256_GCM,data:IS1aylMCHwSHdtwbx1THxe8fSokdCgb9bA==,iv:ohSEXsX/78RXyhCMJ3v9JqRPgdKpBjeTWwmEoxYfTIw=,tag:FjBnle442XhXfG0Q3mIUyQ==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSByMW83czNmVVJhaisyYTRv
+            dUhYZVA0QzhFR1pkSHJIc3M2dHBwZ3FJT3l3CnVXUyt6bGlCeXVoWWtyeS9IaUxy
+            R1pQVEkzRC9DNUlFRVpPT2tVc1dMWkEKLS0tIDdWVVJuc1pkemZ6NzZFNUJqQmdr
+            MElPeC9HR3Z1eU5KM1BzaTcyRGRBMFkKwWe9VWUXY9HSzs1gmLyXn6JAjd29ikq+
+            spys5UTSRiS/0LgRvR2s5Eu1PPMckJkSCGreV/GlHU87MMlU42n65w==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1gwwt4a2sqe8hk5ussehhypcphm4urgl7gzreqxxr76jskc2wmanqgzfgvd
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSA0UGo0Q0RRazhBK3oxTUdM
+            Q1JYWkdTK2JkdTNVK2pYbU56dnBQM3QrRXprCmNSNWM0SzZjTnFJM0JNQVFXbWdS
+            QURaQXdjMExyVHhXR0RmSGJrVndBVkEKLS0tIGxUb0xUdVBoTXlhS2hpZlFxQmFN
+            U0lRZitDem9YZmxMSUQrbksrRzEzbk0K5aJgyCp8wK2dNhLyJikXGPGfbM4bX0dp
+            9P88jbdrD6Uv/TMCfEGjg7jAMhCt9ZMCseZLatWlm6/YbRW9/9yu/A==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1uwsugjywtucet2zwealrgerxh55yfmlp2zdu6y902dyyufgz8a7shxpgl2
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-11-30T15:01:17Z"
+    mac: ENC[AES256_GCM,data:RdMb40Q+HJQwLye4TNc8JAMza5YcVdKDKUSq+m362aWev406z1hC8LD/IIxYVnS9HUPMNw6/Lnx2YjDfCZzTkQJBO7cDvbxbz3rgcVqAVgRgP4VIHiaDw8HXaFty7EQ3LmZBCkouJtqpmcH7elgOiLIhEPEJcWAQdd3XiQCKKEE=,iv:kxK2Uzh4dagQ0/KPUEtpkcGo9oaPCoyxZ557cqqfnQY=,tag:POHVNNp+nHl6RIniR+a+dA==,type:str]
+    version: 3.13.3

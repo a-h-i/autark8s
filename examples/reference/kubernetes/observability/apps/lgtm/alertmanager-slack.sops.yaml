@@ -1,0 +1,34 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: alertmanager-slack
+    namespace: lgtm
+stringData:
+    ci: ENC[AES256_GCM,data:ULitNFIa2sdnLL9xVfWwBLPELs+iMrwtY8aVbxyIRPdNnLFfHFQtbN3m9R4=,iv:FoZ3g/zmOOb8sZ/XL3yXaLJRT8UTD4qC/n1rDOE91wQ=,tag:kcx9HUGS0+J4Lq3Odk4M9w==,type:str]
+    example-forgejo: ENC[AES256_GCM,data:yh9z73wpVe004frat0xF+I90Sf6jFE0v4xkcPQFymybyf0+W2dEPLgwoWLg=,iv:WFOvl+J98+ZV7u/yhllSl9hfqd1Q8TkTtE80/cgd5Lo=,tag:KcIZGifgNeVrFDUhM4763A==,type:str]
+    hosts: ENC[AES256_GCM,data:PPrAeqaGyv7lPK8eCBOqF3AaRsjDNTeWALZbeIZhZxM1JIAs5RU/cQim9rI=,iv:qa8DfeNn20PLTzd0L40/sD2enF/gBa85gEvpV+LRfho=,tag:tkaufbD+gsEEXbFFm9tOzQ==,type:str]
+    observability: ENC[AES256_GCM,data:hnbMizdTVgviLLa3+6Jxzf31KdsK/qTsyTv8Ywi9BwqzHQ2nvAWVRnCbVHQ=,iv:eTW8cwpESc56QgXS3Awx89mslK5PcD6dBc8M/aWG1gE=,tag:UORgC2aWz+TuA0twR/feXQ==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSB6NU9UOUV0WEtQNWc2VEhF
+            T2VHVzJtdm1DNFhUOWVmcGZKQzRzQUt5SWdzCnE3endHNjhJUldFNC9tMVZsdUR3
+            R2duclFnYnRManBSY0x1QmxybEcyM0kKLS0tIGtza3crVnF2TXRSYVVxeThkNWVt
+            eHN5eXJ2elNtTjN1cXcyTmI1RHhxSDAKeig9Sz6nYcE1r/LE13QYoRqgrmeEz4jb
+            KIPVZ3Z7uVzT2Tg0S/1mTPO/qEZb6gy/5vJN/+REaFzyuu7tb9E4WA==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1gwwt4a2sqe8hk5ussehhypcphm4urgl7gzreqxxr76jskc2wmanqgzfgvd
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBDZUt2MU9DSnZTV3NWbXhB
+            UXQzN0FLRkoyZFVXait3NnZpNDFaTjR0K3drClpGcHh3a2dIZVF3dkJZSTFJUDVp
+            WW5vSk8rOTR0ZlI2TVhIdnYzV1A3c2cKLS0tIFhpa3VXSy9Uam5XYk9mUmZGWXRm
+            Z2hYUlpCRUpEcEJhQ2ZMOUR5V25xZUkKGfDZeja/DcDOLkYsP0UaPpt+t9Txv7W4
+            PdGKGeuXwnQQWm2MSv+9uDfRFSTCLs8ULk33Nni9ztUS0Cb7BfAU1Q==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1uwsugjywtucet2zwealrgerxh55yfmlp2zdu6y902dyyufgz8a7shxpgl2
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-01T01:46:43Z"
+    mac: ENC[AES256_GCM,data:zdYQieU1KepFn1QCPKAtBvCVTX0TM14+OlRZOS4imqUPG1aLAoV73Z8O5BuIzYWcg9TcmKMrel7cAWh52KIbqWiqYZGTBJshzJVj2aQijQ237gHgYZOXZLiLdq54n2lohOpCJblGPZTCkLHVKS0wncMeNbwmf/K+qXBw1CfXe80=,iv:Hix8CfM2PcIyzJ6qwILQCjOkfkxACqO5IEePpSfxtr8=,tag:Tz3DAdFzu4RTLaN1Xsuz5Q==,type:str]
+    version: 3.13.3

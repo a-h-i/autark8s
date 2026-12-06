@@ -1,0 +1,12 @@
+# How this cluster's proxies run. Local: only the node that holds a proxy answers for the Service's
+# address, and the proxy sees the client's address.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata:
+  name: default
+  namespace: envoy-gateway-system
+spec:
+  provider:
+    kubernetes:
+      envoyService:
+        externalTrafficPolicy: Local

@@ -1,0 +1,16 @@
+---
+# The Ansible collections the host playbooks need, pinned.
+collections:
+  # The platform's own, from the tarball `mise run collection-build` writes in the platform's checkout.
+  - name: ../../dist/autark8s-host-0.0.0.tar.gz
+    type: file
+  - name: ansible.posix
+    version: 2.2.2
+  - name: community.general
+    version: 14.0.1
+  - name: community.crypto
+    version: 3.6.0
+  - name: community.libvirt
+    version: 2.4.0
+  - name: community.sops
+    version: 2.5.1

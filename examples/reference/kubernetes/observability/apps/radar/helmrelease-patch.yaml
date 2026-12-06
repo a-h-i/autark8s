@@ -1,0 +1,12 @@
+# Charts from this cluster's tenant in Mimir. Discovery doesn't
+# recognise Mimir, and sends no header to what it finds, so the URL is set.
+- op: add
+  path: /spec/values/traffic
+  value:
+    prometheusUrl: http://mimir-gateway.lgtm.svc.cluster.local/prometheus
+    # The tenant, not a credential: this cluster writes there itself.
+    prometheusHeaders:
+      X-Scope-OrgID: observability
+    # Every chart keeps to this cluster's series; a tenant alone doesn't prove it.
+    prometheusClusterLabels:
+      cluster: observability

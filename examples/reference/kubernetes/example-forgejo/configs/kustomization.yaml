@@ -1,0 +1,18 @@
+# The configuration of this cluster's controllers.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - platform-monitoring
+  - ../../autark8s/configs/oidc-rbac
+  - ../../autark8s/configs/security
+  - ../../autark8s/configs/lb-ipam
+  - gateway
+  - ../../autark8s/configs/letsencrypt-dns01
+  # The service principal's secret for the DNS-01 solver.
+  - cert-manager-azure-dns.sops.yaml
+  - ../../autark8s/configs/cloudnative-pg
+  - ../../autark8s/configs/image-automation
+  # The GitHub App Flux pushes as.
+  - flux-image-automation.sops.yaml
+components:
+  - ../../autark8s/configs/letsencrypt-dns01/provider/azure-dns

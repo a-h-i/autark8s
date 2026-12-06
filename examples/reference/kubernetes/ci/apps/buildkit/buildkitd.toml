@@ -1,0 +1,21 @@
+# Two policies: drop anything unused for two weeks, and stay under 80%
+# of the volume. One policy can't do both: with a space limit set, it stops
+# once usage is under the limit.
+[[worker.oci.gcpolicy]]
+  all = true
+  keepDuration = "336h"
+
+[[worker.oci.gcpolicy]]
+  all = true
+  maxUsedSpace = "80%"
+
+# Pull base images through Zot, each upstream under its own path.
+[registry."docker.io"]
+  mirrors = ["zot.zot.svc.cluster.local:5000/docker.io"]
+
+[registry."ghcr.io"]
+  mirrors = ["zot.zot.svc.cluster.local:5000/ghcr.io"]
+
+# A mirror's own entry decides how to reach it: Zot serves plain HTTP.
+[registry."zot.zot.svc.cluster.local:5000"]
+  http = true

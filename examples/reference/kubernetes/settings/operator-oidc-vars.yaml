@@ -1,0 +1,24 @@
+# The OpenID Connect provider the people who operate the platform sign in with, as Grafana and
+# Radar need it. It is the provider talos/oidc.yaml gives the API servers for kubectl: one sign-in
+# for all three is this repo's choice, and the operator-oidc-vars check holds the two files equal.
+# The shipped values are placeholders: until you set your provider's, nobody can sign in.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: operator-oidc-vars
+  namespace: flux-system
+data:
+  OIDC_ISSUER_URL: https://idp.example.com
+  # The issuer's host name: the Cilium policies of Grafana and Radar allow it.
+  OIDC_HOST: idp.example.com
+  OIDC_USERNAME_CLAIM: preferred_username
+  OIDC_GROUPS_CLAIM: roles
+  # Put before every user name and group. The role bindings of oidc-rbac name their groups with it.
+  OIDC_PREFIX: "oidc:"
+  # The client each app is registered as at the provider.
+  GRAFANA_OIDC_CLIENT_ID: grafana
+  RADAR_OIDC_CLIENT_ID: radar
+  # The provider's three endpoints, for Grafana, which does not read them from the issuer.
+  GRAFANA_OIDC_AUTH_URL: https://idp.example.com/authorize
+  GRAFANA_OIDC_TOKEN_URL: https://idp.example.com/token
+  GRAFANA_OIDC_USERINFO_URL: https://idp.example.com/userinfo

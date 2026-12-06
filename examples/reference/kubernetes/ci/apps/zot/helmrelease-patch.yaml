@@ -1,0 +1,10 @@
+# The cache's volume, on the data disk ci-services shares with BuildKit's.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: zot
+  namespace: zot
+spec:
+  values:
+    pvc:
+      storage: 40Gi

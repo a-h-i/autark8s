@@ -1,0 +1,55 @@
+# Managed by the autark8s CLI: the platform release this cluster runs. `autark8s update` changes it; do not edit by hand.
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata:
+  name: autark8s
+  namespace: flux-system
+spec:
+  interval: 1h
+  url: oci://localhost:5050/autark8s/kubernetes
+  ref:
+    tag: dev
+    digest: sha256:5d3edcdb1afd718b4abb88f67217760ddad318071f8d6c3355c820c9114d3061
+  insecure: true
+---
+# One tree from the project's files and the release: the release as kubernetes/autark8s/.
+apiVersion: source.extensions.fluxcd.io/v1beta1
+kind: ArtifactGenerator
+metadata:
+  name: autark8s
+  namespace: flux-system
+spec:
+  sources:
+    - alias: project
+      kind: GitRepository
+      name: flux-system
+    - alias: platform
+      kind: OCIRepository
+      name: autark8s
+  artifacts:
+    - name: autark8s
+      copy:
+        - from: "@project/kubernetes/**"
+          to: "@artifact/kubernetes/"
+        - from: "@platform/**"
+          to: "@artifact/kubernetes/autark8s/"
+---
+# Flux, the three layers and their defaults, with this cluster's variables.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: autark8s
+  namespace: flux-system
+spec:
+  path: ./kubernetes/autark8s/cluster
+  sourceRef:
+    kind: ExternalArtifact
+    name: autark8s
+  interval: 10m
+  prune: true
+  postBuild:
+    substituteFrom:
+      - kind: ConfigMap
+        name: cluster-vars
+      - kind: ConfigMap
+        name: repo-vars

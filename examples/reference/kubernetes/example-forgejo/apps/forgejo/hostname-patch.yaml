@@ -1,0 +1,24 @@
+# The name Forgejo is served at: its certificate, and the links Forgejo writes.
+# The listener's hostname is set in kustomization.yaml.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: forgejo-tls
+  namespace: forgejo
+spec:
+  dnsNames:
+    - git.example.com
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: forgejo
+  namespace: forgejo
+spec:
+  values:
+    gitea:
+      config:
+        server:
+          DOMAIN: git.example.com
+          SSH_DOMAIN: git.example.com
+          ROOT_URL: https://git.example.com/

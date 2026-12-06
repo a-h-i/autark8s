@@ -1,0 +1,46 @@
+# The tools this project runs, pinned. Install them with `mise install`; after a change here, run `mise lock`.
+include = ["../../autark8s-tools/mise.toml"]
+
+[env]
+_.path = ["{{config_root}}/../../autark8s-tools/bin"]
+
+[tools]
+prettier = "3.10.2"
+
+[settings]
+# Platforms `mise lock` records download URLs and checksums for.
+lockfile_platforms = ["linux-x64", "linux-arm64", "linux-x64-musl", "linux-arm64-musl", "macos-x64", "macos-arm64"]
+
+# `mise run check`: the static checks.
+[tasks.check]
+description = "Run the static checks (autark8s-check)"
+run = "autark8s-check"
+
+# `mise run ansible-deps`: the Ansible collections pinned in ansible/requirements.yml, which autark8s-ansible runs.
+[tasks.ansible-deps]
+description = "Install the Ansible collections into ansible/collections"
+run = "ansible-galaxy collection install -r ansible/requirements.yml -p ansible/collections"
+
+# `mise run format`: every formatter below, each on its `sources`.
+[tasks.format]
+description = "Format YAML, JSON and Markdown in place"
+depends = ["format-yaml", "format-json", "format-markdown"]
+
+# yq first: Prettier alone breaks a block text with an explicit indent when it moves the key.
+[tasks.format-yaml]
+description = "Format YAML: yq, then Prettier"
+sources = ["**/*.yaml", "**/*.yml", "!@gitignore", "!ansible/**", "!**/*.sops.*", "!.mise/locks/**"]
+run = [
+  "echo {{ task_source_files() | join(sep=' ') }} | xargs -n 1 -P 8 yq -i .",
+  "prettier --write --log-level warn {{ task_source_files() | join(sep=' ') }}",
+]
+
+[tasks.format-json]
+description = "Format JSON with Prettier"
+sources = ["**/*.json", "!@gitignore", "!**/*.sops.*", "!.mise/locks/**"]
+run = "prettier --write --log-level warn {{ task_source_files() | join(sep=' ') }}"
+
+[tasks.format-markdown]
+description = "Format Markdown with Prettier"
+sources = ["**/*.md", "!@gitignore"]
+run = "prettier --write --log-level warn {{ task_source_files() | join(sep=' ') }}"

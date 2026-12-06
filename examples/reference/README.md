@@ -18,7 +18,6 @@ reference/
 │   └── vswitches/
 ├── ansible/
 │   ├── requirements.yml         the collections, pinned
-│   ├── files/admins.pub         the admins' public keys
 │   └── inventory/
 │       ├── group_vars/          what every host shares, encrypted
 │       └── host_vars/           one encrypted file per host

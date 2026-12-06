@@ -1,0 +1,31 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: external-dns-azure
+    namespace: external-dns
+stringData:
+    azure.json: ENC[AES256_GCM,data:uQnOup9M3Zuq9qUi7mGf82HrvuXbL80zEH7p1Go8oLoXvYx8r2FAtR+E9KrcGHL84svP3brDHaq1nR/6F6WHRzVR3Tt2vyCCXbsNrczYQdg17phVbetCqoxSiPAziR5NcDhVVqDcsuVfqNbnACafDiE/aoaBa/BF607zu5vJpDgAXyjIMu8xbBWw4sz+ED+Rtl5b7Jjs5y7ybm/d0Dre38Rl/5fkYV/qMEBUqZtfIxWT4HPrtd8RcKWPUY5oc9gH5tgeOr4WzD+nypQi2Xs9IIsIROtNSpsenXRX57fSZZ/OJCaweamv+fmlc4ynG+rYCXJmytVScGP1q18NokI=,iv:PcmDCc1d70CYAnWMslL+Rj3U7WOnL9NfFbuY1DsTLV4=,tag:PNADj3DAi3rZ57BmweJFcQ==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBpTUprRXQweWlkS1luMnh5
+            cmk0a2RaRDJtTllBdDFVVXdOSnFFYVd4VUY4CndUM21jWWZVcEYxeGI0eXlCaWdC
+            MC90UzM1NVhDME55aFoyT3RHZ2JFZW8KLS0tIENsd3NwdkNnaDNzdWFhT3ltN2F5
+            elFDVnlubDZZck9ZaVdNa0wvb3VodGMKlk21UEGLsND7s/KdJWzpwbjjt6q2MnVW
+            4G16KyYE3bI7oxCU1ilk/aiOg2plduyU4KuA80jhYfTBkrJ9wbd/Rw==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1gwwt4a2sqe8hk5ussehhypcphm4urgl7gzreqxxr76jskc2wmanqgzfgvd
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBaVUEwN1k3dDQwdGtqYnlD
+            ejN6R2gzTmVYNXF4aHdLcTZiTDJlU01YTEQ0CnUvbUdxVDExUEh2cTVCVkp5emxQ
+            QmJqYXgxWEZjbGd5UTlTVVJLQUxIeWMKLS0tIFNVM0d1SllyemdoMnQ4VU0raDNF
+            b29JY3FMY21wY1QyaG1SV2pCQWRMUVEKzzOnnSqR87Gymjyqxqt7sT3cTWVOzHpN
+            Z4A2Su6FuJYk5neUlUTgiDBR4ch7ORm8S+lRceRVD1BHIjlcGtlPAA==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age126kl4dzly0dnjxxqe7nse2x9rxh84p9yu7s3zzfup74xntuve4xsnujr6p
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-05T19:35:10Z"
+    mac: ENC[AES256_GCM,data:1gvfmJRrgIOI0m6WmQaQ7/xUF57r9ZhN2C0oKraZdwgvbgmOu/BQ02ioAwCBvyg/iFDbs8LFh+kgbO+pMmUn0VPHhdUBJws4JhmMKFz7ofBIqO787fK2Vas9zxue2E/0Qm58h7UtJnkFf96w/mr6KEQDr1Nhi9YH7O4XEnTwGrA=,iv:6XnVr9uEsIkJI6cT0MuAaK4ecQpqF9wFItVhFDTrxRo=,tag:m/iBokxglgs8IPmTiL5OVg==,type:str]
+    version: 3.13.3

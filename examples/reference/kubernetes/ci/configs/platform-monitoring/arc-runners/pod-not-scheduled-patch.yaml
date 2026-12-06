@@ -1,0 +1,7 @@
+# Runner pods wait for room by design: the scale sets' maximum is more runners than the nodes fit.
+- op: test
+  path: /spec/groups/0/rules/0/alert
+  value: PodNotScheduled
+- op: replace
+  path: /spec/groups/0/rules/0/expr
+  value: kube_pod_status_unschedulable{namespace!="arc-runners"} == 1

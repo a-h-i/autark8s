@@ -1,0 +1,31 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: radar-oidc
+    namespace: radar
+stringData:
+    client-secret: ENC[AES256_GCM,data:T9XFn5yFMDy+bgW/nk7Sm2ZflssbCifWAJKZ,iv:m1MXBNmULAdlUFIPE1RmXnC9prmOoqq2CgHK7vXMrBM=,tag:1AEbeHooCedyCCSIcmqK0A==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSArSkpFWnBWUUdITXVLdmI1
+            VndPNEhUTHdrM0dLeDZRdEFBdlczL1NCR2tVCk83SEtPZUVPemp4YUZkZUpPbGRD
+            eERyWWRDcWNRdFN6eEVldUxNdnNMRE0KLS0tIG5QNFFZK05IZktHTzVHSGxGUmFD
+            WjZ1TUNVTGlvcFUxWDNzWVlBSjVmdm8KiFghHqnrq3HRl5sIbaYHcUv5CRBo+LND
+            goPupms2elnyhCyOab10MlJCLGOTwZ/X+qZ4JJW/oZny0c/QDy/A4A==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1gwwt4a2sqe8hk5ussehhypcphm4urgl7gzreqxxr76jskc2wmanqgzfgvd
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBtNitmV2dTOGtmby95WFM0
+            S1VteHRONk9JcW9HRzFya0t6QW9yK3RMSW13CmFZSDZVUWR3Sys5S254RWpUNSs5
+            V1AydXY3eXd1Zzg5WHo4L3Q1ejNrcVkKLS0tIEpDM1hmWDBBMDB4YzdYR2IvdEJY
+            SUxxakpSNjI3UEV3enpYakM4SDJUY2sKrDh6OGOg9d+FzHgmiHaQ7I9FCm6yEV65
+            lG9jKp/h9oGNEip2uELjeOdv560TlqpJpOZ+E9nm01vfACrW/eGcHw==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1uwsugjywtucet2zwealrgerxh55yfmlp2zdu6y902dyyufgz8a7shxpgl2
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-11-30T15:01:17Z"
+    mac: ENC[AES256_GCM,data:jiI8AF5UF+Hp1S86cdfwQtzEVaypkdOV8k8P+TUrxHT3xvsZfWCZ9+nN04MdWSFDn2lIwD+BU3HzqKw2LnRlDuUsn2VCO0ZL1JWFY65XmbLpCl5RQp4Fa9pY9e+uqHY9UFQmniHSYQNfjJnZryDo1dosSswzxKhK++gTWKquG5E=,iv:EavBcsl5+6M22IXkG9fOGtnoYJWxgydmFtQtB3AnuW8=,tag:u2M/CGehkLDRBA+zabcVAw==,type:str]
+    version: 3.13.3

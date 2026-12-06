@@ -1,0 +1,10 @@
+# This project's repository. REPO_URL is the HTTPS URL for what commits to it from a cluster (image
+# automation); REPO_SYNC_URL is the URL every cluster's Flux syncs from.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: repo-vars
+  namespace: flux-system
+data:
+  REPO_URL: https://github.com/a-h-i/autark8s.git
+  REPO_SYNC_URL: ssh://git@github.com/a-h-i/autark8s
