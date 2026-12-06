@@ -124,8 +124,7 @@ func renderOverview(cfg OverviewConfig, t Topology) ([]byte, error) {
 
 	y := hostsTop + hostHead
 	for i, cl := range t.Clusters {
-		colour := clusterVars[i%len(clusterVars)][2:]
-		bandStyle := fmt.Sprintf("fill:var(--%s);fill-opacity:0.12;stroke:var(--%s)", colour, colour)
+		colour := clusterVars[i%len(clusterVars)]
 		for _, b := range bandsOf(i, cl, t.Hosts) {
 			bx := hostX(b.first) + 8
 			bw := hostX(b.last) + hostWidth - hostX(b.first) - 16
@@ -136,7 +135,7 @@ func renderOverview(cfg OverviewConfig, t Topology) ([]byte, error) {
 			if need := 24 + bandGapText + nameWidth + textWidth(cfg.Captions[cl.Name], 13); need > bw {
 				return nil, fmt.Errorf("cluster %s: name and caption need %.0fpx, its band is %.0fpx; shorten its caption in diagrams.yaml", cl.Name, need, bw)
 			}
-			c.rect(bx, y, bw, bandHeight, 8, 1.5, "", bandStyle)
+			c.rect(bx, y, bw, bandHeight, 8, 1.5, "", tint(colour))
 			c.text(bx+12, y+21, cl.Name, textOpts{size: 14.5, weight: 600, fill: v("text")})
 			c.text(bx+bw-12, y+21, cfg.Captions[cl.Name], textOpts{size: 13, anchor: "end", fill: v("text-2")})
 			for col := b.first; col <= b.last; col++ {
@@ -175,8 +174,8 @@ func legend(c *canvas, l Legend, clusters int, y float64) {
 	c.text(x+36, y+14, l.Node, textOpts{size: textSize, fill: v("text")})
 	x += widths[1] + gap
 	for i := 0; i < clusters; i++ {
-		colour := clusterVars[i][2:]
-		c.rect(x+float64(i)*20, y, 16, 18, 4, 1.5, "", fmt.Sprintf("fill:var(--%s);fill-opacity:0.12;stroke:var(--%s)", colour, colour))
+		colour := clusterVars[i]
+		c.rect(x+float64(i)*20, y, 16, 18, 4, 1.5, "", tint(colour))
 	}
 	c.text(x+clusterLead, y+14, l.Cluster, textOpts{size: textSize, fill: v("text")})
 }

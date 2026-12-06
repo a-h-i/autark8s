@@ -2,63 +2,75 @@
   <title id="t">Hosts and clusters</title>
   <desc id="d">One Git repository describes three hosts and three clusters. Each cluster is a set of Talos virtual machines. A cluster can span hosts, and a host can carry several clusters.</desc>
   <style>
-    svg { --canvas: #faf9f6; --surface: #ffffff; --elevated: #f4f2ec; --border-subtle: #e4e2da; --border-strong: #cfcbc0; --border-control: #857f72;
-      --text: #18181b; --text-2: #52525b; --text-3: #6b6b74; --accent: #c2410c; --accent-surface: rgba(194, 65, 12, 0.1);
-      --c-a: #0e7490; --c-b: #7c3aed; --c-c: #a21caf; --tile: none; }
     @media (prefers-color-scheme: dark) {
-      svg { --canvas: #090b0e; --surface: #11141a; --elevated: #161b24; --border-subtle: #22262e; --border-strong: #303642; --border-control: #636a78;
-        --text: #f4f4f5; --text-2: #a1a1aa; --text-3: #82828c; --accent: #e07a38; --accent-surface: rgba(224, 122, 56, 0.14);
-        --c-a: #38bdf8; --c-b: #8b5cf6; --c-c: #f472b6; --tile: #f4f4f5; }
+      .f-canvas { fill: #090b0e }
+      .f-surface { fill: #11141a }
+      .f-elevated { fill: #161b24 }
+      .f-text { fill: #f4f4f5 }
+      .f-text-2 { fill: #a1a1aa }
+      .f-text-3 { fill: #82828c }
+      .f-accent-surface { fill: rgba(224, 122, 56, 0.14) }
+      .f-tile { fill: #f4f4f5 }
+      .s-border-subtle { stroke: #22262e }
+      .s-border-strong { stroke: #303642 }
+      .s-border-control { stroke: #636a78 }
+      .s-accent { stroke: #e07a38 }
+      .f-c-a { fill: #38bdf8 }
+      .s-c-a { stroke: #38bdf8 }
+      .f-c-b { fill: #8b5cf6 }
+      .s-c-b { stroke: #8b5cf6 }
+      .f-c-c { fill: #f472b6 }
+      .s-c-c { stroke: #f472b6 }
     }
   </style>
-  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" style="fill:var(--text-3)"/></marker></defs>
-  <rect x="0.5" y="0.5" width="879" height="499" rx="10" stroke-width="1" style="fill:var(--canvas);stroke:var(--border-subtle)"/>
-  <rect x="20" y="20" width="840" height="66" rx="8" stroke-width="1" style="fill:var(--elevated);stroke:var(--accent)"/>
-  <text x="40" y="48" font-size="17" font-weight="600" style="fill:var(--text)">One Git repository</text>
-  <text x="40" y="70" font-size="13.5" style="fill:var(--text-2)">hosts, clusters, configuration and encrypted secrets, as files</text>
-  <rect x="20" y="102" width="268" height="298" rx="8" stroke-width="1" style="fill:var(--surface);stroke:var(--border-strong)"/>
-  <text x="34" y="127" font-size="15" font-weight="600" style="fill:var(--text)">host-1</text>
-  <text x="274" y="127" font-size="13" text-anchor="end" style="fill:var(--text-3)">libvirt, KVM</text>
-  <rect x="306" y="102" width="268" height="298" rx="8" stroke-width="1" style="fill:var(--surface);stroke:var(--border-strong)"/>
-  <text x="320" y="127" font-size="15" font-weight="600" style="fill:var(--text)">host-2</text>
-  <text x="560" y="127" font-size="13" text-anchor="end" style="fill:var(--text-3)">libvirt, KVM</text>
-  <rect x="592" y="102" width="268" height="298" rx="8" stroke-width="1" style="fill:var(--surface);stroke:var(--border-strong)"/>
-  <text x="606" y="127" font-size="15" font-weight="600" style="fill:var(--text)">host-3</text>
-  <text x="846" y="127" font-size="13" text-anchor="end" style="fill:var(--text-3)">libvirt, KVM</text>
-  <rect x="28" y="140" width="538" height="78" rx="8" stroke-width="1.5" style="fill:var(--c-a);fill-opacity:0.12;stroke:var(--c-a)"/>
-  <text x="40" y="161" font-size="14.5" font-weight="600" style="fill:var(--text)">observability</text>
-  <text x="554" y="161" font-size="13" text-anchor="end" style="fill:var(--text-2)">Grafana, Loki, Mimir, Tempo</text>
-  <rect x="40" y="172" width="70.6667" height="36" rx="5" stroke-width="1" style="fill:var(--surface);stroke:var(--c-a)"/>
-  <text x="75.3333" y="194.5" font-size="13" text-anchor="middle" style="fill:var(--text)">worker-2</text>
-  <rect x="326" y="172" width="70.6667" height="36" rx="5" stroke-width="1" style="fill:var(--surface);stroke:var(--c-a)"/>
-  <text x="361.333" y="194.5" font-size="13" text-anchor="middle" style="fill:var(--text)">cp-1</text>
-  <rect x="404.667" y="172" width="70.6667" height="36" rx="5" stroke-width="1" style="fill:var(--surface);stroke:var(--c-a)"/>
-  <text x="440" y="194.5" font-size="13" text-anchor="middle" style="fill:var(--text)">worker-1</text>
-  <rect x="28" y="226" width="252" height="78" rx="8" stroke-width="1.5" style="fill:var(--c-b);fill-opacity:0.12;stroke:var(--c-b)"/>
-  <text x="40" y="247" font-size="14.5" font-weight="600" style="fill:var(--text)">ci</text>
-  <text x="268" y="247" font-size="13" text-anchor="end" style="fill:var(--text-2)">CI runners</text>
-  <rect x="40" y="258" width="70.6667" height="36" rx="5" stroke-width="1" style="fill:var(--surface);stroke:var(--c-b)"/>
-  <text x="75.3333" y="280.5" font-size="13" text-anchor="middle" style="fill:var(--text)">cp-1</text>
-  <rect x="118.667" y="258" width="70.6667" height="36" rx="5" stroke-width="1" style="fill:var(--surface);stroke:var(--c-b)"/>
-  <text x="154" y="280.5" font-size="13" text-anchor="middle" style="fill:var(--text)">services</text>
-  <rect x="197.333" y="258" width="70.6667" height="36" rx="5" stroke-width="1" style="fill:var(--surface);stroke:var(--c-b)"/>
-  <text x="232.667" y="280.5" font-size="13" text-anchor="middle" style="fill:var(--text)">runners</text>
-  <rect x="314" y="312" width="538" height="78" rx="8" stroke-width="1.5" style="fill:var(--c-c);fill-opacity:0.12;stroke:var(--c-c)"/>
-  <text x="326" y="333" font-size="14.5" font-weight="600" style="fill:var(--text)">forgejo</text>
-  <text x="840" y="333" font-size="13" text-anchor="end" style="fill:var(--text-2)">an app and its database</text>
-  <rect x="326" y="344" width="70.6667" height="36" rx="5" stroke-width="1" style="fill:var(--surface);stroke:var(--c-c)"/>
-  <text x="361.333" y="366.5" font-size="13" text-anchor="middle" style="fill:var(--text)">worker-2</text>
-  <rect x="612" y="344" width="70.6667" height="36" rx="5" stroke-width="1" style="fill:var(--surface);stroke:var(--c-c)"/>
-  <text x="647.333" y="366.5" font-size="13" text-anchor="middle" style="fill:var(--text)">cp-1</text>
-  <rect x="690.667" y="344" width="70.6667" height="36" rx="5" stroke-width="1" style="fill:var(--surface);stroke:var(--c-c)"/>
-  <text x="726" y="366.5" font-size="13" text-anchor="middle" style="fill:var(--text)">worker-1</text>
-  <rect x="13.625" y="422" width="26" height="18" rx="4" stroke-width="1" style="fill:var(--surface);stroke:var(--border-strong)"/>
-  <text x="49.625" y="436" font-size="13.5" style="fill:var(--text)">a host, set up by Ansible</text>
-  <rect x="248.375" y="422" width="26" height="18" rx="4" stroke-width="1" style="fill:var(--surface);stroke:var(--border-control)"/>
-  <text x="284.375" y="436" font-size="13.5" style="fill:var(--text)">a node: a Talos VM, created by OpenTofu</text>
-  <rect x="577.625" y="422" width="16" height="18" rx="4" stroke-width="1.5" style="fill:var(--c-a);fill-opacity:0.12;stroke:var(--c-a)"/>
-  <rect x="597.625" y="422" width="16" height="18" rx="4" stroke-width="1.5" style="fill:var(--c-b);fill-opacity:0.12;stroke:var(--c-b)"/>
-  <rect x="617.625" y="422" width="16" height="18" rx="4" stroke-width="1.5" style="fill:var(--c-c);fill-opacity:0.12;stroke:var(--c-c)"/>
-  <text x="643.625" y="436" font-size="13.5" style="fill:var(--text)">a k8s cluster, reconciled by Flux</text>
-  <text x="440" y="478" font-size="14" text-anchor="middle" style="fill:var(--text-3)">A cluster spans hosts. A host carries several clusters. Every cluster is isolated, and all report to one.</text>
+  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#6b6b74" class="f-text-3"/></marker></defs>
+  <rect x="0.5" y="0.5" width="879" height="499" rx="10" stroke-width="1" fill="#faf9f6" stroke="#e4e2da" class="f-canvas s-border-subtle"/>
+  <rect x="20" y="20" width="840" height="66" rx="8" stroke-width="1" fill="#f4f2ec" stroke="#c2410c" class="f-elevated s-accent"/>
+  <text x="40" y="48" font-size="17" font-weight="600" fill="#18181b" class="f-text">One Git repository</text>
+  <text x="40" y="70" font-size="13.5" fill="#52525b" class="f-text-2">hosts, clusters, configuration and encrypted secrets, as files</text>
+  <rect x="20" y="102" width="268" height="298" rx="8" stroke-width="1" fill="#ffffff" stroke="#cfcbc0" class="f-surface s-border-strong"/>
+  <text x="34" y="127" font-size="15" font-weight="600" fill="#18181b" class="f-text">host-1</text>
+  <text x="274" y="127" font-size="13" text-anchor="end" fill="#6b6b74" class="f-text-3">libvirt, KVM</text>
+  <rect x="306" y="102" width="268" height="298" rx="8" stroke-width="1" fill="#ffffff" stroke="#cfcbc0" class="f-surface s-border-strong"/>
+  <text x="320" y="127" font-size="15" font-weight="600" fill="#18181b" class="f-text">host-2</text>
+  <text x="560" y="127" font-size="13" text-anchor="end" fill="#6b6b74" class="f-text-3">libvirt, KVM</text>
+  <rect x="592" y="102" width="268" height="298" rx="8" stroke-width="1" fill="#ffffff" stroke="#cfcbc0" class="f-surface s-border-strong"/>
+  <text x="606" y="127" font-size="15" font-weight="600" fill="#18181b" class="f-text">host-3</text>
+  <text x="846" y="127" font-size="13" text-anchor="end" fill="#6b6b74" class="f-text-3">libvirt, KVM</text>
+  <rect x="28" y="140" width="538" height="78" rx="8" stroke-width="1.5" fill="#0e7490" fill-opacity="0.12" stroke="#0e7490" class="f-c-a s-c-a"/>
+  <text x="40" y="161" font-size="14.5" font-weight="600" fill="#18181b" class="f-text">observability</text>
+  <text x="554" y="161" font-size="13" text-anchor="end" fill="#52525b" class="f-text-2">Grafana, Loki, Mimir, Tempo</text>
+  <rect x="40" y="172" width="70.6667" height="36" rx="5" stroke-width="1" fill="#ffffff" stroke="#0e7490" class="f-surface s-c-a"/>
+  <text x="75.3333" y="194.5" font-size="13" text-anchor="middle" fill="#18181b" class="f-text">worker-2</text>
+  <rect x="326" y="172" width="70.6667" height="36" rx="5" stroke-width="1" fill="#ffffff" stroke="#0e7490" class="f-surface s-c-a"/>
+  <text x="361.333" y="194.5" font-size="13" text-anchor="middle" fill="#18181b" class="f-text">cp-1</text>
+  <rect x="404.667" y="172" width="70.6667" height="36" rx="5" stroke-width="1" fill="#ffffff" stroke="#0e7490" class="f-surface s-c-a"/>
+  <text x="440" y="194.5" font-size="13" text-anchor="middle" fill="#18181b" class="f-text">worker-1</text>
+  <rect x="28" y="226" width="252" height="78" rx="8" stroke-width="1.5" fill="#7c3aed" fill-opacity="0.12" stroke="#7c3aed" class="f-c-b s-c-b"/>
+  <text x="40" y="247" font-size="14.5" font-weight="600" fill="#18181b" class="f-text">ci</text>
+  <text x="268" y="247" font-size="13" text-anchor="end" fill="#52525b" class="f-text-2">CI runners</text>
+  <rect x="40" y="258" width="70.6667" height="36" rx="5" stroke-width="1" fill="#ffffff" stroke="#7c3aed" class="f-surface s-c-b"/>
+  <text x="75.3333" y="280.5" font-size="13" text-anchor="middle" fill="#18181b" class="f-text">cp-1</text>
+  <rect x="118.667" y="258" width="70.6667" height="36" rx="5" stroke-width="1" fill="#ffffff" stroke="#7c3aed" class="f-surface s-c-b"/>
+  <text x="154" y="280.5" font-size="13" text-anchor="middle" fill="#18181b" class="f-text">services</text>
+  <rect x="197.333" y="258" width="70.6667" height="36" rx="5" stroke-width="1" fill="#ffffff" stroke="#7c3aed" class="f-surface s-c-b"/>
+  <text x="232.667" y="280.5" font-size="13" text-anchor="middle" fill="#18181b" class="f-text">runners</text>
+  <rect x="314" y="312" width="538" height="78" rx="8" stroke-width="1.5" fill="#a21caf" fill-opacity="0.12" stroke="#a21caf" class="f-c-c s-c-c"/>
+  <text x="326" y="333" font-size="14.5" font-weight="600" fill="#18181b" class="f-text">forgejo</text>
+  <text x="840" y="333" font-size="13" text-anchor="end" fill="#52525b" class="f-text-2">an app and its database</text>
+  <rect x="326" y="344" width="70.6667" height="36" rx="5" stroke-width="1" fill="#ffffff" stroke="#a21caf" class="f-surface s-c-c"/>
+  <text x="361.333" y="366.5" font-size="13" text-anchor="middle" fill="#18181b" class="f-text">worker-2</text>
+  <rect x="612" y="344" width="70.6667" height="36" rx="5" stroke-width="1" fill="#ffffff" stroke="#a21caf" class="f-surface s-c-c"/>
+  <text x="647.333" y="366.5" font-size="13" text-anchor="middle" fill="#18181b" class="f-text">cp-1</text>
+  <rect x="690.667" y="344" width="70.6667" height="36" rx="5" stroke-width="1" fill="#ffffff" stroke="#a21caf" class="f-surface s-c-c"/>
+  <text x="726" y="366.5" font-size="13" text-anchor="middle" fill="#18181b" class="f-text">worker-1</text>
+  <rect x="13.625" y="422" width="26" height="18" rx="4" stroke-width="1" fill="#ffffff" stroke="#cfcbc0" class="f-surface s-border-strong"/>
+  <text x="49.625" y="436" font-size="13.5" fill="#18181b" class="f-text">a host, set up by Ansible</text>
+  <rect x="248.375" y="422" width="26" height="18" rx="4" stroke-width="1" fill="#ffffff" stroke="#857f72" class="f-surface s-border-control"/>
+  <text x="284.375" y="436" font-size="13.5" fill="#18181b" class="f-text">a node: a Talos VM, created by OpenTofu</text>
+  <rect x="577.625" y="422" width="16" height="18" rx="4" stroke-width="1.5" fill="#0e7490" fill-opacity="0.12" stroke="#0e7490" class="f-c-a s-c-a"/>
+  <rect x="597.625" y="422" width="16" height="18" rx="4" stroke-width="1.5" fill="#7c3aed" fill-opacity="0.12" stroke="#7c3aed" class="f-c-b s-c-b"/>
+  <rect x="617.625" y="422" width="16" height="18" rx="4" stroke-width="1.5" fill="#a21caf" fill-opacity="0.12" stroke="#a21caf" class="f-c-c s-c-c"/>
+  <text x="643.625" y="436" font-size="13.5" fill="#18181b" class="f-text">a k8s cluster, reconciled by Flux</text>
+  <text x="440" y="478" font-size="14" text-anchor="middle" fill="#6b6b74" class="f-text-3">A cluster spans hosts. A host carries several clusters. Every cluster is isolated, and all report to one.</text>
 </svg>

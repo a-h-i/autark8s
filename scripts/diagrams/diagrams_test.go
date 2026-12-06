@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -87,8 +88,8 @@ func TestClustersTakeColoursByIDInOrderAndCycle(t *testing.T) {
 	}
 	// The fourth cluster, by id, takes the first colour again.
 	band := strings.LastIndex(out[:strings.Index(out, ">a</text>")], "<rect")
-	if !strings.Contains(out[band:], "fill:var(--c-a);fill-opacity") {
-		t.Fatalf("fourth cluster does not cycle to --c-a:\n%s", out[band:])
+	if !strings.Contains(out[band:], `class="f-c-a s-c-a"`) {
+		t.Fatalf("fourth cluster does not cycle to c-a:\n%s", out[band:])
 	}
 }
 
@@ -249,7 +250,7 @@ func TestLogoStylesCropAndBackALogo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`viewBox="1 2 3 4"`, `fill:var(--tile)`} {
+	for _, want := range []string{`viewBox="1 2 3 4"`, `class="f-tile"`} {
 		if !strings.Contains(string(out), want) {
 			t.Fatalf("missing %s", want)
 		}
@@ -278,6 +279,54 @@ func TestRunWritesTheSameBytesTwice(t *testing.T) {
 				first[i] = data
 			} else if !bytes.Equal(first[i], data) {
 				t.Fatalf("%s differs between runs", name)
+			}
+		}
+	}
+}
+
+// bothDiagrams renders the overview of a small topology and a layers diagram with a logo on a tile.
+func bothDiagrams(t *testing.T) []string {
+	t.Helper()
+	dir := topologyDir(t, map[string]string{"a": cluster("a", 1, "host-1", "host-2"), "b": cluster("b", 2, "host-3")})
+	assets := t.TempDir()
+	write(t, filepath.Join(assets, "l.svg"), "<svg/>")
+	styles := map[string]LogoStyle{"l.svg": {Backing: "light"}}
+	layers, err := renderLayers(layersConfig("l.svg"), logoSource{assets: assets, styles: styles})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return []string{mustOverview(t, dir, overviewConfig("a", "b")), string(layers)}
+}
+
+func TestOutputUsesNoCSSVariables(t *testing.T) {
+	for _, out := range bothDiagrams(t) {
+		if strings.Contains(out, "var(") {
+			t.Fatal("output has a var(")
+		}
+	}
+}
+
+func TestEveryShapeAndTextHasAFillOrAStrokeAttribute(t *testing.T) {
+	shape := regexp.MustCompile(`<(rect|text|path)[ >][^>]*>`)
+	paintAttr := regexp.MustCompile(` (fill|stroke)="`)
+	for _, out := range bothDiagrams(t) {
+		for _, m := range shape.FindAllString(out, -1) {
+			if !paintAttr.MatchString(m) {
+				t.Fatalf("shape draws in the default black: %s", m)
+			}
+		}
+	}
+}
+
+func TestEveryColourClassUsedHasADarkRule(t *testing.T) {
+	class := regexp.MustCompile(`class="([^"]+)"`)
+	for _, out := range bothDiagrams(t) {
+		style := out[strings.Index(out, "<style>"):strings.Index(out, "</style>")]
+		for _, m := range class.FindAllStringSubmatch(out, -1) {
+			for _, c := range strings.Fields(m[1]) {
+				if !strings.Contains(style, "."+c+" {") {
+					t.Fatalf("class %s has no dark rule", c)
+				}
 			}
 		}
 	}
