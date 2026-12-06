@@ -1181,6 +1181,22 @@ YAML
   [ "$status" -eq 0 ]
 }
 
+@test "kustomize leaves an object that opts out of substitution as built, as Flux does" {
+  overlay_cm "'site=\${SITE_NAME?SITE_NAME is not set}'" '  annotations:
+    kustomize.toolkit.fluxcd.io/substitute: disabled'
+  run autark8s_check --root "$fx" --only kustomize
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "kustomize still fails on the same text in an object that does not opt out" {
+  overlay_cm "'site=\${SITE_NAME?SITE_NAME is not set}'"
+  run autark8s_check --root "$fx" --only kustomize
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Flux's variable substitution failed"* ]]
+}
+
 # Flux also rewrites the braced operator forms, so each is flagged.
 @test "substitution fails on a braced operator form such as \${HOSTNAME%%.*}" {
   for ref in '${HOSTNAME%%.*}' '${X/a/b}' '${1}' '${#X}'; do
