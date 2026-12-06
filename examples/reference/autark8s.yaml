@@ -28,5 +28,5 @@ clusters:
     age_key: age15rsl0atukywgj2zvdddyuykqer4nz4udwrtxw2qu3q977w96lvxqhpx4w3
   observability:
     age_key: age1uwsugjywtucet2zwealrgerxh55yfmlp2zdu6y902dyyufgz8a7shxpgl2
-  example-forgejo:
-    age_key: age126kl4dzly0dnjxxqe7nse2x9rxh84p9yu7s3zzfup74xntuve4xsnujr6p
+  forgejo:
+    age_key: age10stk0g7fslk7ed8ukecwqj75c37flnlx8pz00km6fmm2cnzq03eqapxu7w

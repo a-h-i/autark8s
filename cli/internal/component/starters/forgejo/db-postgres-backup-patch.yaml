@@ -7,5 +7,5 @@ metadata:
   namespace: forgejo
 spec:
   configuration:
-    destinationPath: s3://example-forgejo-db/
+    destinationPath: s3://forgejo-db/
     endpointURL: https://s3.region-1.example.com

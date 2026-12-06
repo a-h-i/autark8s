@@ -207,7 +207,7 @@ func TestLGTMGetsATenantPerClusterOfTheProjectAndOneForTheHosts(t *testing.T) {
 			t.Errorf("no %q in Grafana's patch", want)
 		}
 	}
-	if strings.Contains(grafana, "mimir-rules-hosts") || strings.Contains(grafana+read("kustomization.yaml"), "example-forgejo") {
+	if strings.Contains(grafana, "mimir-rules-hosts") || strings.Contains(grafana+read("kustomization.yaml"), "forgejo") {
 		t.Error("a rules data source for the hosts, or an example cluster's name")
 	}
 	if _, err := os.Stat(filepath.Join(lgtm, "alertmanager", "TENANT.yaml")); err == nil {

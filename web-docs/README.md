@@ -74,7 +74,7 @@ exclude:
 
 ## The check
 
-`autark8s-check --only web-docs` fails, and prints each path, when:
+`autark8s-check --root . --checks scripts/check.d --only web-docs` fails, and prints each path, when:
 
 - `nav.yaml` is missing, does not parse, or does not match the schema;
 - a Markdown file under `docs/` or `design/` is neither listed, nor matched by a `glob`, nor matched by `exclude`;

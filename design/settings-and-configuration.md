@@ -38,7 +38,7 @@ A value is set once, in the file for its scope. Nothing else repeats it.
 Optional parts are opted into rather than deleted from a base. Deleting with patches is brittle, and the base stays a true common core.
 
 - **A patch lives in the subfolder of the component it changes,** never in the cluster folder's own `kustomization.yaml`. So a component's subfolder renders exactly what Flux applies for it.
-- **The cluster folder's `kustomization.yaml` lists resources, secrets and Kustomize components only.** The one exception is `kubernetes/<cluster>/kustomization.yaml`, where a patch changes that cluster's Flux objects ([kubernetes/README.md](../kubernetes/README.md)).
+- **The cluster folder's `kustomization.yaml` lists resources, secrets and Kustomize components only.** The one exception is `kubernetes/<cluster>/kustomization.yaml`, where a patch changes that cluster's Flux objects ([kubernetes/cluster/README.md](../kubernetes/cluster/README.md)).
 - **A secret is always per cluster,** in the cluster's overlay, encrypted to that cluster's key ([secrets.md](secrets.md)).
 
 ## 3. Gotchas

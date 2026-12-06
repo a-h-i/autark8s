@@ -11,7 +11,7 @@ x-admins: &admins
 # Cluster keys: one per cluster.
 x-cluster-keys:
   ci: &cluster-ci age15rsl0atukywgj2zvdddyuykqer4nz4udwrtxw2qu3q977w96lvxqhpx4w3
-  example-forgejo: &cluster-example-forgejo age126kl4dzly0dnjxxqe7nse2x9rxh84p9yu7s3zzfup74xntuve4xsnujr6p
+  forgejo: &cluster-forgejo age10stk0g7fslk7ed8ukecwqj75c37flnlx8pz00km6fmm2cnzq03eqapxu7w
   observability: &cluster-observability age1uwsugjywtucet2zwealrgerxh55yfmlp2zdu6y902dyyufgz8a7shxpgl2
 
 creation_rules:
@@ -22,13 +22,13 @@ creation_rules:
     age:
       - *admin-example-admin
       - *cluster-ci
-  # The example-forgejo cluster's secrets: admins plus the cluster's key. Only data and stringData are
+  # The forgejo cluster's secrets: admins plus the cluster's key. Only data and stringData are
   # encrypted: Flux can't decrypt a manifest whose apiVersion, kind or metadata is encrypted.
-  - path_regex: kubernetes/example-forgejo/.*\.sops\.ya?ml$
+  - path_regex: kubernetes/forgejo/.*\.sops\.ya?ml$
     encrypted_regex: ^(data|stringData)$
     age:
       - *admin-example-admin
-      - *cluster-example-forgejo
+      - *cluster-forgejo
   # The observability cluster's secrets: admins plus the cluster's key. Only data and stringData are
   # encrypted: Flux can't decrypt a manifest whose apiVersion, kind or metadata is encrypted.
   - path_regex: kubernetes/observability/.*\.sops\.ya?ml$

@@ -7,7 +7,7 @@
 # host, move its VMs off it in the topology and apply. That destroys its VMs
 # and ISO, while its provider still exists. Then remove it from `hosts`.
 locals {
-  cluster      = "example-forgejo"
+  cluster      = "forgejo"
   topology_dir = "${path.module}/../../../topology"
   topo_cluster = yamldecode(file("${local.topology_dir}/clusters/${local.cluster}.yaml"))
   host_uris = {

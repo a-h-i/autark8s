@@ -66,10 +66,10 @@ A reminder: Kubernetes doesn't let a StorageClass's parameters, reclaim policy o
 
 What the example clusters have. Yours follow from your topology.
 
-| Cluster           | Its workers' data disks                  | Classes                                       | Default          |
-| ----------------- | ---------------------------------------- | --------------------------------------------- | ---------------- |
-| `ci`              | NVMe on one host                         | `nvme-encrypted`, `any-disk`                  | `nvme-encrypted` |
-| `observability`   | NVMe on two hosts                        | `nvme-encrypted`, `any-disk`                  | `nvme-encrypted` |
-| `example-forgejo` | An SSD on one host, an NVMe on the other | `nvme-encrypted`, `ssd-encrypted`, `any-disk` | `any-disk`       |
+| Cluster         | Its workers' data disks                  | Classes                                       | Default          |
+| --------------- | ---------------------------------------- | --------------------------------------------- | ---------------- |
+| `ci`            | NVMe on one host                         | `nvme-encrypted`, `any-disk`                  | `nvme-encrypted` |
+| `observability` | NVMe on two hosts                        | `nvme-encrypted`, `any-disk`                  | `nvme-encrypted` |
+| `forgejo`       | An SSD on one host, an NVMe on the other | `nvme-encrypted`, `ssd-encrypted`, `any-disk` | `any-disk`       |
 
-- **`example-forgejo` shows the mixed case.** Its data disks are named `ssd` and `nvme`, since a name means one type. Forgejo's repositories and its database claim `any-disk`, so they run on either worker.
+- **`forgejo` shows the mixed case.** Its data disks are named `ssd` and `nvme`, since a name means one type. Forgejo's repositories and its database claim `any-disk`, so they run on either worker.

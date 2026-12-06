@@ -64,9 +64,9 @@ names() {
 }
 
 @test "a cluster with an app on another domain may write that name too, through the one solver" {
-  run q controllers example-forgejo 'select(.kind == "HelmRelease" and .metadata.name == "external-dns") | .spec.values.domainFilters | join(",")'
-  [ "$output" = "example-forgejo.infra.example.com,git.example.com" ]
-  run q configs example-forgejo 'select(.kind == "ClusterIssuer" and .metadata.name == "letsencrypt-dns01") | .spec.acme.solvers | length'
+  run q controllers forgejo 'select(.kind == "HelmRelease" and .metadata.name == "external-dns") | .spec.values.domainFilters | join(",")'
+  [ "$output" = "forgejo.infra.example.com,git.example.com" ]
+  run q configs forgejo 'select(.kind == "ClusterIssuer" and .metadata.name == "letsencrypt-dns01") | .spec.acme.solvers | length'
   [ "$output" = 1 ]
 }
 

@@ -131,7 +131,7 @@ Rules the cluster enforces:
 
 **Where the hostname is written.** A name the platform's settings can build, such as `<app>.${CLUSTER_NAME}.${DNS_DOMAIN}`, goes in the base. A name of the app's own differs per cluster, so the base leaves it out and each cluster's folder sets it (step 7).
 
-**A hostname outside the cluster's own domain:** as shipped, external-dns writes only names under `<cluster>.<DNS_DOMAIN>`. For another name, add it in the cluster's own folder. The `example-forgejo` cluster does, for `git.example.com`:
+**A hostname outside the cluster's own domain:** as shipped, external-dns writes only names under `<cluster>.<DNS_DOMAIN>`. For another name, add it in the cluster's own folder. The `forgejo` cluster does, for `git.example.com`:
 
 - **external-dns:** the name as one more domain filter, as a patch in `kubernetes/<cluster>/controllers/kustomization.yaml`. external-dns and the issuer find the name's zone themselves, so no zone is named.
 - **The credentials:** the credentials of external-dns and cert-manager (the IAM users, on Route 53) must be allowed to change that zone too.
@@ -170,7 +170,7 @@ patches:
 ```
 
 1. **Patches** for what this cluster chooses: sizes, replicas, a storage class. [Which tool for which difference](../../design/settings-and-configuration.md#2-which-tool-for-which-difference) covers the other cases.
-   - **The app's own hostname** is such a patch: on its `Certificate`, its `ListenerSet` and whatever setting tells the app its own address. `kubernetes/example-forgejo/apps/forgejo/` shows all three.
+   - **The app's own hostname** is such a patch: on its `Certificate`, its `ListenerSet` and whatever setting tells the app its own address. `kubernetes/forgejo/apps/forgejo/` shows all three.
    - **A list in a custom resource is replaced whole by a merge patch.** A patch file that sets only a listener's `hostname` drops its port and protocol. Name the one field instead:
 
      ```yaml

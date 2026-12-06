@@ -8,7 +8,7 @@ metadata:
 spec:
   values:
     env:
-      OBSERVABILITY_CLUSTER_TENANTS: ci|example-forgejo|observability
+      OBSERVABILITY_CLUSTER_TENANTS: ci|forgejo|observability
     datasources:
       # One Alertmanager per tenant: its API takes one tenant a request.
       alertmanagers.yaml:
@@ -24,8 +24,8 @@ spec:
               httpHeaderName1: X-Scope-OrgID
             secureJsonData:
               httpHeaderValue1: ci
-          - name: Alertmanager (example-forgejo)
-            uid: alertmanager-example-forgejo
+          - name: Alertmanager (forgejo)
+            uid: alertmanager-forgejo
             type: alertmanager
             url: http://mimir-gateway.lgtm.svc.cluster.local
             jsonData:
@@ -33,7 +33,7 @@ spec:
               handleGrafanaManagedAlerts: false
               httpHeaderName1: X-Scope-OrgID
             secureJsonData:
-              httpHeaderValue1: example-forgejo
+              httpHeaderValue1: forgejo
           - name: Alertmanager (hosts)
             uid: alertmanager-hosts
             type: alertmanager
@@ -69,8 +69,8 @@ spec:
               timeInterval: 60s
             secureJsonData:
               httpHeaderValue1: ci
-          - name: Mimir rules (example-forgejo)
-            uid: mimir-rules-example-forgejo
+          - name: Mimir rules (forgejo)
+            uid: mimir-rules-forgejo
             type: prometheus
             url: http://mimir-gateway.lgtm.svc.cluster.local/prometheus
             jsonData:
@@ -79,7 +79,7 @@ spec:
               manageAlerts: true
               timeInterval: 60s
             secureJsonData:
-              httpHeaderValue1: example-forgejo
+              httpHeaderValue1: forgejo
           - name: Mimir rules (observability)
             uid: mimir-rules-observability
             type: prometheus

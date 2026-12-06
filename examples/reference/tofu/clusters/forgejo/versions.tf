@@ -6,7 +6,7 @@ terraform {
   # store supports the conditional writes the lock needs.
   backend "s3" {
     bucket                      = "example-tofu-state"
-    key                         = "example-forgejo/terraform.tfstate"
+    key                         = "forgejo/terraform.tfstate"
     region                      = "region-1"
     endpoints                   = { s3 = "https://s3.region-1.example.com" }
     skip_region_validation      = true

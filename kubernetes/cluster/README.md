@@ -54,7 +54,7 @@ It is what Flux applies. It holds the cluster's variables, the settings and the 
 
 ## Make one cluster differ
 
-List a component of the base in that cluster's `<cluster>.autark8s.yaml`, under `spec.components`. Its paths are relative to `spec.path`. For example, `example-forgejo` adds the two controllers of image automation:
+List a component of the base in that cluster's `<cluster>.autark8s.yaml`, under `spec.components`. Its paths are relative to `spec.path`. For example, `forgejo` adds the two controllers of image automation:
 
 ```yaml
 spec:

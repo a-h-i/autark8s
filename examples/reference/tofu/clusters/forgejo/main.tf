@@ -1,4 +1,4 @@
-# The example-forgejo cluster. Run it through autark8s-tofu, which supplies
+# The forgejo cluster. Run it through autark8s-tofu, which supplies
 # state encryption, the state bucket's credentials, a short-lived Talos client
 # certificate and the build folder on tmpfs.
 
@@ -13,7 +13,7 @@ variable "talos_client" {
 }
 
 variable "build_dir" {
-  description = "Folder on tmpfs for config ISOs ($XDG_RUNTIME_DIR/autark8s/example-forgejo/build)."
+  description = "Folder on tmpfs for config ISOs ($XDG_RUNTIME_DIR/autark8s/forgejo/build)."
   type        = string
 }
 

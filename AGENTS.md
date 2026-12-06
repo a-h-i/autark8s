@@ -70,7 +70,7 @@ If one of these fails for lack of a key or of access, say so once and name the c
 - **Dry runs are yours.** Run the checks, `kustomize build`, `kubectl diff` and `autark8s-tofu <cluster> plan -out=<file>` yourself. Then ask for one OK that covers every apply.
 - **Secrets the person must supply:** create every file first with `autark8s-secret-skeleton`, then ask for all the values in one message. Per file: its path, its keys, where each value comes from, and the `sops edit` command.
 - **Checks:**
-  - While working, run the one that covers the change: `autark8s-check --only <name>`, or `bats tests/scripts/<file>.bats`.
+  - While working, run the one that covers the change: `autark8s-check --root . --checks scripts/check.d --only <name>` for the platform's own files, `AUTARK8S_PLATFORM=$PWD/kubernetes autark8s-check --root examples/reference --only <name>` for the example project's, or `bats tests/scripts/<file>.bats`.
   - The pre-push hook runs every check and test on the commit being pushed. Don't run the full set by hand before each commit.
   - Don't skip the hook with `--no-verify`. If it fails, fix the cause.
   - A test or a check covers the platform's own machinery, on fixtures. None asserts what one cluster or app was configured to do.

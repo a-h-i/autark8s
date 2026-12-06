@@ -1,6 +1,6 @@
 # The reference project
 
-An example autark8s project: what an adopter's repository holds. It has three clusters, `ci`, `observability` and `example-forgejo`, on three hosts.
+An example autark8s project: what an adopter's repository holds. It has three clusters, `ci`, `observability` and `forgejo`, on three hosts.
 
 A project holds only what is its own. The platform's parts (the Kubernetes bases, the OpenTofu modules, the Ansible roles, the scripts) are not copied into it: it refers to them.
 

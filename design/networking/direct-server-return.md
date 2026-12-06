@@ -1,6 +1,6 @@
 # Direct server return
 
-An option for a cluster whose Gateway proxies run on more than one node. Every proxy carries traffic, each still sees the client's address, and a reply goes from the proxy's node straight to the client. The `example-forgejo` cluster runs it; the others run Cilium's default.
+An option for a cluster whose Gateway proxies run on more than one node. Every proxy carries traffic, each still sees the client's address, and a reply goes from the proxy's node straight to the client. The `forgejo` cluster runs it; the others run Cilium's default.
 
 ## 1. What it solves
 
@@ -26,7 +26,7 @@ Nothing checks that a cluster with the Cilium values has the firewall rule: they
 
 ## 3. What a cluster needs
 
-Three things, all in the cluster's own folders. `example-forgejo` has each one.
+Three things, all in the cluster's own folders. `forgejo` has each one.
 
 - **Cilium's values,** in `kubernetes/<cluster>/controllers/cilium/values.yaml`:
 
@@ -60,5 +60,5 @@ Three things, all in the cluster's own folders. `example-forgejo` has each one.
 
 ## 6. Samples
 
-- **Which cluster runs it:** `example-forgejo`, to show the option. Take the three files out and its Gateway works under Cilium's default mode.
+- **Which cluster runs it:** `forgejo`, to show the option. Take the three files out and its Gateway works under Cilium's default mode.
 - **Two proxies, one per worker:** set in the same `envoyproxy-patch.yaml`.

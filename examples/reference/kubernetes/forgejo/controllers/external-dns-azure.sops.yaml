@@ -1,0 +1,31 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: external-dns-azure
+    namespace: external-dns
+stringData:
+    azure.json: ENC[AES256_GCM,data:1tQUxQ==,iv:gaZtrFN3JBr2aHNFfc8ZBwRys5t/vBgGwKbA2xdb8dc=,tag:VeXPlzvsuYwO/iIZGGqxDw==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBZanpmTFh3Q2xKSWJqSzdt
+            YmNXWk5YRU1rNEZFNkpWcndUakV4ekV3eUNFClhsWlhGNTZhL2M2MWU1eElTQ3Na
+            OHJjL3FoL3RyM2Zrb216KzNKWVlvUDgKLS0tIEdrVWQra0w4U2dWZ0FTVDJzNlY1
+            Z3BoN0taOUxBdWpoeUo4UXJaVXVBOEkKS5NFZkp8M4uy6EIUA7NyN9C6rpTPDasj
+            TocCjXjru+RNgvhtRFXdU1tv7jtLqIPdHELF6Gk8xMeWJSaH8fwNUA==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1gwwt4a2sqe8hk5ussehhypcphm4urgl7gzreqxxr76jskc2wmanqgzfgvd
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBQZUtKMTJMQTZoM1pPaXVI
+            bXc3d1JpRk85VnhjKy9tZExFU01kTmJnc0VFCk05bEpTZ2U1U0ZYWVh0M2YwQ2xZ
+            VnZrQTR6c3EvTFBDU2xOcDRZR043RDQKLS0tIEt1NTVMb084UmhqeEdjc1EwQjMx
+            aFlmS2VpQkZlNHZiQkpZc2xUaG9zZncKECt/GcjfQIMowGNFJdYNH6K8R9TFq4KQ
+            p7UfaaMb8sE4lsR8wlcGTN+JLkByAtTSdRi2agbY3kvqzfOMg8Zw8Q==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age10stk0g7fslk7ed8ukecwqj75c37flnlx8pz00km6fmm2cnzq03eqapxu7w
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-06T04:24:17Z"
+    mac: ENC[AES256_GCM,data:vtYaKYKp98Iod1GtBCntYvwhz4+7HOjJEFf+M5GmA01hMJxBNXz9W8jG5djC5TsJNOuR/Q5iGo2KccYJxj3uV4JB2CfkBvLOIaIiDHXveWuwGzonxEqDM7eF1fBOpIMXwyB14SW00jEcGBSqNRS7OCEwweyukwAXXRNLDgzZp7I=,iv:tjyYAW/H1TRdg3livpBdfA3tOLxxOOII3+DOosZMM+o=,tag:LfOsQp+oR0w+s7E2B6q0pQ==,type:str]
+    version: 3.13.3

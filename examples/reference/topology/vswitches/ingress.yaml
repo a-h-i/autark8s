@@ -7,4 +7,4 @@ subnets:
   - { ip: "192.0.2.0", mask: 29, gateway: "192.0.2.1" }
 clusters:
   observability: { addresses: [{ ip: "192.0.2.2", prefix: 32 }] }
-  example-forgejo: { addresses: [{ ip: "192.0.2.3", prefix: 32 }] }
+  forgejo: { addresses: [{ ip: "192.0.2.3", prefix: 32 }] }

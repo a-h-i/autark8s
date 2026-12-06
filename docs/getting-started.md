@@ -106,7 +106,7 @@ Each cluster's Talos machine configs come from its topology file. Two more place
 
 ## 4. Set up the cluster roots
 
-Each cluster has an OpenTofu root in `tofu/clusters/<cluster>/`, explained in [tofu/clusters/README.md](../tofu/clusters/README.md). The examples are `ci`, `observability` and `example-forgejo`. For each root:
+Each cluster has an OpenTofu root in `tofu/clusters/<cluster>/`, explained in [tofu/clusters/README.md](../tofu/clusters/README.md). The examples are `ci`, `observability` and `forgejo`. For each root:
 
 - **The state bucket:** in `versions.tf`, set the S3 backend's `bucket`, `endpoints`, `region` and the state's `key`. The values shipped are placeholders (`example-tofu-state`, `s3.region-1.example.com`). Any S3-compatible store works, such as AWS S3, MinIO or Hetzner Object Storage. The backend sets no `use_lockfile`, because not every store supports the conditional writes the lock needs.
 - **The DNS zone:** `dns.tf` creates the cluster's API name in AWS Route 53. Set `dns_zone_id` to the ID of the hosted zone that holds the cluster's `api_hostname` (from `topology/clusters/<cluster>.yaml`), which by [convention](../design/ingress.md#5-names) is `k8s.<cluster>.<zone>`, such as `k8s.ci.infra.example.com`. The zone must already exist. Route 53 is global; the provider's `region` is `us-east-1`, where its API is served.
@@ -174,7 +174,7 @@ inwx = {
 }
 ```
 
-**Azure DNS**, with the record in an existing zone and resource group. The `example-forgejo` root is this form, with a service principal's credentials in its `dns.sops.yaml` in place of `az login`. The module's records are `A` records, which is what `azurerm_dns_a_record` creates. Credentials are not in the repo: sign in with `az login`, or export the `ARM_*` variables the provider reads, and set `ARM_SUBSCRIPTION_ID`.
+**Azure DNS**, with the record in an existing zone and resource group. The `forgejo` root is this form, with a service principal's credentials in its `dns.sops.yaml` in place of `az login`. The module's records are `A` records, which is what `azurerm_dns_a_record` creates. Credentials are not in the repo: sign in with `az login`, or export the `ARM_*` variables the provider reads, and set `ARM_SUBSCRIPTION_ID`.
 
 ```hcl
 # This file is the root's DNS: replace it to use another DNS provider.
@@ -226,7 +226,7 @@ azurerm = {
 
 ## 5. Set up what Flux syncs
 
-Each cluster runs Flux, which applies `kubernetes/` from your repository. [kubernetes/README.md](../kubernetes/README.md) explains how the cluster folders are built.
+Each cluster runs Flux, which applies `kubernetes/` from your repository. [kubernetes/cluster/README.md](../kubernetes/cluster/README.md) explains how the cluster folders are built.
 
 - **The repository Flux syncs from:** in `kubernetes/settings/repo-vars.yaml`, set `REPO_SYNC_URL` to your own repository's SSH URL: every cluster reads it from there. Flux follows the branch `main`. Set the same repository's HTTPS URL as `REPO_URL`, for what commits to it from a cluster ([image automation](image-automation.md)).
 - **Each cluster's generated files:** `kubernetes/<cluster>/cluster-vars.yaml` and `lb-pools.yaml` come from the cluster's topology file and its vSwitch file. Run `autark8s-render-cluster-vars <cluster>` for each cluster after you change its name, its `id` or its vSwitch addresses, and commit the result. The `cluster-vars` check fails while they are out of date.
@@ -368,7 +368,7 @@ printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: external-dns-aws\n  nam
 
 For cert-manager, the same with `name: cert-manager-route53`, `namespace: cert-manager` and the path `kubernetes/observability/configs/cert-manager-route53.sops.yaml`.
 
-**Azure DNS,** as the `example-forgejo` cluster uses it. In the cluster's two layers, list `../base/external-dns/provider/azure-dns` and `../base/letsencrypt-dns01/provider/azure-dns` in place of the `route53` Components, and use the Secrets below in place of the two AWS ones. `AWS_REGION` is then unused.
+**Azure DNS,** as the `forgejo` cluster uses it. In the cluster's two layers, list `../base/external-dns/provider/azure-dns` and `../base/letsencrypt-dns01/provider/azure-dns` in place of the `route53` Components, and use the Secrets below in place of the two AWS ones. `AWS_REGION` is then unused.
 
 - **Settings:** `kubernetes/settings/azure-dns-vars.yaml` holds `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_DNS_RESOURCE_GROUP` (the resource group that holds the zones) and `AZURE_DNS_CLIENT_ID` (the service principal's application ID). They read only the issuer's solver. A project on Route 53 only may delete the file and its line in `settings/kustomization.yaml`.
 - **external-dns:** the Secret `external-dns-azure` in the namespace `external-dns`, with one key, `azure.json`. Its content is the JSON that external-dns documents for the Azure provider: `tenantId`, `subscriptionId`, `resourceGroup`, `aadClientId` and `aadClientSecret`. The Component mounts it at `/etc/kubernetes`.

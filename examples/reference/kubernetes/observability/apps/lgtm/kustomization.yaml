@@ -35,6 +35,6 @@ configMapGenerator:
         autark8s.org/alertmanager-config: "true"
     files:
       - alertmanager/ci.yaml
-      - alertmanager/example-forgejo.yaml
+      - alertmanager/forgejo.yaml
       - alertmanager/hosts.yaml
       - alertmanager/observability.yaml

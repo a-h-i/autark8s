@@ -5,7 +5,7 @@ What each host offers, and what each cluster runs on it.
 - **Readers:** OpenTofu reads `hosts/`, `clusters/` and `vswitches/` through the module [`tofu/modules/topology`](../tofu/modules/topology/README.md), which derives each cluster's networks and each VM's settings.
   - Ansible reads the same files through its inventory, `autark8s-tools/lib/inventory`: every host file is a host, with the bridge, VLAN and MTU of each cluster that lists it. It derives them with the functions in `autark8s-tools/lib/lib.sh`.
   - The module [`tofu/modules/talos-config`](../tofu/modules/talos-config/README.md) renders each VM's Talos machine config from the topology module's outputs, with the cluster's own patches from `talos/<cluster>/patches/` ([talos/README.md](../talos/README.md)).
-  - `autark8s-render-cluster-vars <cluster>` writes the cluster's name and node network, and one entry per address block of its vSwitch file, into `kubernetes/<cluster>/` ([kubernetes/README.md](../kubernetes/README.md)). The `cluster-vars` check fails when those files are out of date.
+  - `autark8s-render-cluster-vars <cluster>` writes the cluster's name and node network, and one entry per address block of its vSwitch file, into `kubernetes/<cluster>/` ([kubernetes/cluster/README.md](../kubernetes/cluster/README.md)). The `cluster-vars` check fails when those files are out of date.
   - `autark8s-render-storage <cluster>` writes the cluster's TopoLVM storage classes and node placement into `kubernetes/<cluster>/controllers/topolvm/`, from the `data_disks` of its VMs and the host volume groups they sit on (`storage`, and each drive's `type` in `hardware.drives`). The `storage-classes` check fails when those files are out of date ([design/storage/topolvm.md](../design/storage/topolvm.md)).
   - The module is the authority. The `network-agreement` check in `autark8s-check` fails when the inventory or `autark8s-tools/lib/lib.sh` derives a different network from it.
 - **Validation,** in two parts:
@@ -13,7 +13,7 @@ What each host offers, and what each cluster runs on it.
   - **Rules:** the module checks the rules below, across fields and files, when OpenTofu plans. Its tests run in `autark8s-check`, as the `tofu-test` check, and plan every cluster here.
 - **Every field is required** unless its table says optional. A new field goes into the schema in the same change.
 - **Editors:** each file's first line names its schema (`# yaml-language-server: $schema=…`), so an editor with the YAML language server checks the file as you type. Start a new file with the same line.
-- **The files here are examples:** three made-up hosts, `host-1` to `host-3`, one vSwitch, and the clusters `observability`, `ci` and `example-forgejo`. Their addresses are documentation addresses. Replace them with your own.
+- **The files here are examples:** three made-up hosts, `host-1` to `host-3`, one vSwitch, and the clusters `observability`, `ci` and `forgejo`. Their addresses are documentation addresses. Replace them with your own.
 
 ## `autark8s.yaml`: the project's settings
 

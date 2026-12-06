@@ -1,4 +1,4 @@
-# Tenant example-forgejo's alerts, to its Slack channel.
+# Tenant forgejo's alerts, to its Slack channel.
 route:
   receiver: slack
   group_by: [alertname, namespace]
@@ -10,9 +10,9 @@ route:
 receivers:
   - name: slack
     slack_configs:
-      - api_url_file: /etc/mimir/alertmanager-slack/example-forgejo
+      - api_url_file: /etc/mimir/alertmanager-slack/forgejo
         send_resolved: true
-        title: '[example-forgejo] {{ template "slack.default.title" . }}'
+        title: '[forgejo] {{ template "slack.default.title" . }}'
         text: |-
           {{ range .Alerts -}}
           {{ with .Annotations.summary }}*{{ . }}*{{ "\n" }}{{ end -}}
