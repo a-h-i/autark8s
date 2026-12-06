@@ -144,6 +144,19 @@ jobs:
           mkdir cli
           tar -xzf "$RUNNER_TEMP/assets/autark8s-$version-linux-amd64.tar.gz" -C cli
           cli/bin/autark8s --version | grep -F "$version"
+      - name: The collection installs from its release URL, with the ansible-core the tools pin
+        run: |
+          version=${TAG#v}
+          tools=$(mktemp -d)
+          tar -xzf "$RUNNER_TEMP/assets/autark8s-tools-$version.tar.gz" -C "$tools" mise.toml
+          core=$(sed -n 's/^"pipx:ansible-core" = "\(.*\)"$/\1/p' "$tools/mise.toml")
+          python3 -m http.server --bind 127.0.0.1 --directory "$RUNNER_TEMP/assets" 8000 &
+          for _ in $(seq 20); do curl -fsI http://127.0.0.1:8000/ >/dev/null && break; sleep 0.5; done
+          project=$(mktemp -d)
+          cd "$project"
+          printf 'collections:\n  - name: http://127.0.0.1:8000/autark8s-host-%s.tar.gz\n    type: url\n' "$version" >requirements.yml
+          pipx run --spec "ansible-core==$core" ansible-galaxy collection install -r requirements.yml -p collections
+          jq -e --arg v "$version" '.collection_info.version == $v' collections/ansible_collections/autark8s/host/MANIFEST.json
   release:
     needs: smoke
     runs-on: ubuntu-latest

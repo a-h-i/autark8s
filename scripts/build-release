@@ -12,11 +12,12 @@
 #                                           and darwin on amd64 and arm64
 #   autark8s-tools-<version>.tar.gz         bin/, lib/, share/ and mise.toml of
 #                                           autark8s-tools/
+#   autark8s-host-<version>.tar.gz          the host collection, at <version>
 #   SHA256SUMS                              the checksum of each archive
 #
 # An archive's files are sorted, owned by 0:0 and dated at the tag's commit (a
 # fixed date when git has no such tag), so two builds of one tag give the same
-# archive on one tar. Needs go and tar.
+# archive on one tar. Needs go, tar and ansible-galaxy.
 set -euo pipefail
 
 usage="usage: scripts/build-release <tag> <out-dir>"
@@ -70,6 +71,11 @@ mkdir "$work/tools"
 cp -R "$root/autark8s-tools/bin" "$root/autark8s-tools/lib" "$root/autark8s-tools/share" \
   "$root/autark8s-tools/mise.toml" "$work/tools/"
 pack "$work/tools" "$out/autark8s-tools-$version.tar.gz"
+
+cp -R "$root/ansible/ansible_collections/autark8s/host" "$work/collection"
+sed "s/^version: .*/version: $version/" "$root/ansible/ansible_collections/autark8s/host/galaxy.yml" \
+  >"$work/collection/galaxy.yml"
+ansible-galaxy collection build "$work/collection" --output-path "$out" >/dev/null
 
 (
   cd "$out"

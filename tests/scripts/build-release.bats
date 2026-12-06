@@ -3,7 +3,8 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for scripts/build-release, with a stub `go` that writes a file at its -o.
+# Tests for scripts/build-release, with a stub `go` that writes a file at its -o, and a stub
+# `ansible-galaxy` that writes the collection's tarball at the version in its galaxy.yml.
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
@@ -19,6 +20,12 @@ while [ \$# -gt 0 ]; do
 done
 STUB
   chmod +x "$BATS_TEST_TMPDIR/bin/go"
+  cat >"$BATS_TEST_TMPDIR/bin/ansible-galaxy" <<'STUB'
+#!/bin/sh
+version=$(sed -n 's/^version: //p' "$3/galaxy.yml")
+echo "collection $version" >"$5/autark8s-host-$version.tar.gz"
+STUB
+  chmod +x "$BATS_TEST_TMPDIR/bin/ansible-galaxy"
   PATH=$BATS_TEST_TMPDIR/bin:$PATH
 }
 
@@ -30,7 +37,8 @@ STUB
     [ "$(tar -tzf "$out/autark8s-0.1.0-rc.1-$t.tar.gz" | sed 's|/$||' | grep -v '^bin$')" = bin/autark8s ]
   done
   [ -f "$out/autark8s-tools-0.1.0-rc.1.tar.gz" ]
-  [ "$(ls "$out" | wc -l)" -eq 6 ]
+  [ -f "$out/autark8s-host-0.1.0-rc.1.tar.gz" ]
+  [ "$(ls "$out" | wc -l)" -eq 7 ]
 }
 
 @test "builds statically with the version set" {
@@ -61,7 +69,7 @@ STUB
 
 @test "SHA256SUMS verifies every asset" {
   "$repo/scripts/build-release" v1.2.3 "$out"
-  [ "$(wc -l <"$out/SHA256SUMS")" -eq 5 ]
+  [ "$(wc -l <"$out/SHA256SUMS")" -eq 6 ]
   cd "$out"
   if command -v sha256sum >/dev/null; then sha256sum -c SHA256SUMS; else shasum -a 256 -c SHA256SUMS; fi
 }
@@ -85,4 +93,11 @@ STUB
   run "$repo/scripts/build-release"
   [ "$status" -eq 1 ]
   [[ "$output" == usage:* ]]
+}
+
+@test "builds the collection at the tag's version and leaves its source at 0.0.0" {
+  "$repo/scripts/build-release" v1.2.3-rc.4 "$out"
+  grep -qx 'collection 1.2.3-rc.4' "$out/autark8s-host-1.2.3-rc.4.tar.gz"
+  grep -qx 'version: 0.0.0' "$repo/ansible/ansible_collections/autark8s/host/galaxy.yml"
+  grep -q ' autark8s-host-1.2.3-rc.4.tar.gz$' "$out/SHA256SUMS"
 }
