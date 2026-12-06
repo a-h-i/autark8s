@@ -113,11 +113,16 @@
       when: not ansible_check_mode
 
   always:
-    - name: Remove this run's known_hosts file
+    - name: Stop the stream of the installer's logs
+      ansible.builtin.include_tasks: unfollow.yml
+
+    - name: Remove this run's known_hosts file and what it streamed
       ansible.builtin.file:
         path: "{{ item }}"
         state: absent
-      loop: ["{{ install_known_hosts.path }}", "{{ install_known_hosts.path }}.err"]
+      loop: >-
+        {{ [install_known_hosts.path, install_known_hosts.path ~ '.err']
+        + ([install_stream.path, install_stream.path ~ '.pid'] if install_stream.path is defined else []) }}
       delegate_to: localhost
       changed_when: false
       check_mode: false

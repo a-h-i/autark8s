@@ -48,7 +48,8 @@ Causes seen, in a test VM:
 
 Likely causes:
 
-- **A `%post` script failed:** "The install failed", and `/mnt/sysroot/tmp/ks-script-*.log` in the installer has the script's output.
+- **A `%post` script failed:** "The install failed", and `/mnt/sysroot/tmp/autark8s-post.log` in the installer has the script's output.
+- **"The install ended and the installer no longer answers":** the installer went away before the play could read it. The lines shown are the last ones the play streamed from the installer's logs while it ran.
 - **"install: the drive `<id>` isn't on the server", or "the drives `<id>` and `<id>` are both ...":** the installer's kernel sees the drives differently from the system the play observed. No drive was changed. `ls -l /dev/disk/by-id/` in the installer shows its names.
 - **`mdadm` or `wipefs` fails in `ks-script-*.log`:** an array or a volume of an earlier install still holds a drive. `cat /proc/mdstat` and `lsblk` in the installer show which.
 - **A package or the repository can't be read:** the installer can't reach `install_tree`, or the tree changed during the install. Run the install again.

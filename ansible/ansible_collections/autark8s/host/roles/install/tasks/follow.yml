@@ -7,6 +7,28 @@
     install_wait_command: "true"
     install_wait_seconds: "{{ install_installer_wait }}"
 
+- name: Create the file this run streams the installer's logs into
+  ansible.builtin.tempfile:
+    suffix: .install-log
+  delegate_to: localhost
+  register: install_stream
+  changed_when: false
+
+# The installer can be gone by the time the install is read as ended; the stream holds what it logged until then,
+# without the lines that hold the passphrase.
+- name: Stream the installer's logs, starting the stream again whenever it ends
+  ansible.builtin.shell: >-
+    nohup bash {{ (role_path ~ '/files/follow-logs.sh') | quote }} {{ install_stream.path | quote }}
+    {{ (install_ssh[:-1] + ['-o', 'ServerAliveInterval=5', '-o', 'ServerAliveCountMax=2'] + install_ssh[-1:]) | map('quote') | join(' ') }}
+    < /dev/null > /dev/null 2>&1 &
+  environment:
+    AUTARK8S_FOLLOW_DROP: >-
+      {{ [luks_passphrase, luks_passphrase | quote] | join('
+      ') if luks_passphrase is defined else '' }}
+  delegate_to: localhost
+  changed_when: false
+  no_log: true
+
 - name: Wait for the install
   block:
     - name: Wait for the install to end
@@ -28,10 +50,23 @@
 - name: Read how the install ended
   ansible.builtin.raw: >-
     if [ -e /tmp/autark8s-installed ]; then echo installed; else echo failed;
-    tail -n 30 /tmp/ks-script-*.log /mnt/sysroot/tmp/ks-script-*.log 2> /dev/null;
+    tail -n 30 /tmp/ks-script-*.log /mnt/sysroot/tmp/ks-script-*.log /mnt/sysroot/tmp/autark8s-post.log 2> /dev/null;
     tail -n 15 /tmp/packaging.log /tmp/anaconda.log 2> /dev/null;
     tail -v -n 60 /tmp/storage.log 2> /dev/null; fi
   register: install_ended
+  changed_when: false
+  failed_when: false
+  no_log: true
+  ignore_unreachable: true
+
+- name: Stop the stream
+  ansible.builtin.include_tasks: unfollow.yml
+
+- name: Read the last lines the installer streamed
+  ansible.builtin.command:
+    argv: [tail, -n, "80", "{{ install_stream.path }}"]
+  delegate_to: localhost
+  register: install_streamed
   changed_when: false
   no_log: true
 
@@ -39,11 +74,15 @@
   ansible.builtin.assert:
     that:
       - install_timed_out is not defined
-      - install_ended.stdout_lines | first | default('') == 'installed'
+      - install_ended.stdout_lines | default([]) | first | default('') == 'installed'
     fail_msg: |-
-      {{ 'The install had not ended after ' ~ (install_install_wait | int) ~ ' seconds' if install_timed_out is defined
-      else 'The install failed' }}, and the server stays in the installer. Its last lines:
-      {{ install_ended.stdout_lines[1:] | reject('search', install_passphrase_lines) | join('\n') }}
+      {{ 'The install had not ended after ' ~ (install_install_wait | int) ~ ' seconds, and the server stays in the installer'
+      if install_timed_out is defined
+      else 'The install failed, and the server stays in the installer'
+      if install_ended.stdout_lines | default([]) | length > 0
+      else 'The install ended and the installer no longer answers' }}. Its last lines:
+      {{ ((install_ended.stdout_lines | default([]))[1:] or install_streamed.stdout_lines)
+      | reject('search', install_passphrase_lines) | join('\n') }}
     quiet: true
   vars:
     install_passphrase_lines: >-

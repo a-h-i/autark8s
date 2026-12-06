@@ -1,0 +1,7 @@
+---
+- name: Stop streaming the installer's logs
+  ansible.builtin.shell: kill "$(cat {{ (install_stream.path ~ '.pid') | quote }})" 2> /dev/null || true
+  delegate_to: localhost
+  changed_when: false
+  check_mode: false
+  when: install_stream.path is defined
