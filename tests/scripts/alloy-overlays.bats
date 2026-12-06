@@ -4,7 +4,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Tests for the Alloy base, its signal and write components, and the ingest
-# address a writer cluster reads. They run on a copy of the reference project and of the platform.
+# URL a writer cluster reads. They run on a copy of the reference project and of the platform.
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
@@ -80,22 +80,14 @@ built() {
   }
 }
 
-@test "ci's two Alloy releases read the ingest address, under DNS_DOMAIN, from the egress policy" {
-  addr=$(yq '.spec.egress[0].toFQDNs[0].matchName' "$platform/controllers/alloy/write/remote/egress-to-ingest.yaml")
-  [ "$addr" = 'observability.${DNS_DOMAIN}' ]
-  [ "$(env_of ci alloy ALLOY_INGEST_HOST)" = "$addr" ]
-  [ "$(env_of ci alloy-rules ALLOY_INGEST_HOST)" = "$addr" ]
-}
-
-@test "changing the egress policy's host changes the address ci's Alloy writes to" {
-  yq -i '.spec.egress[0].toFQDNs[0].matchName = "ingest.${DNS_DOMAIN}"' "$platform/controllers/alloy/write/remote/egress-to-ingest.yaml"
-  [ "$(env_of ci alloy ALLOY_INGEST_HOST)" = 'ingest.${DNS_DOMAIN}' ]
-  [ "$(env_of ci alloy-rules ALLOY_INGEST_HOST)" = 'ingest.${DNS_DOMAIN}' ]
-  [ "$(built ci CiliumNetworkPolicy alloy-egress-to-ingest '.spec.egress[0].toFQDNs[0].matchName')" = 'ingest.${DNS_DOMAIN}' ]
+@test "ci's two Alloy releases read the ingest URL, and the egress policy its host, from the common settings" {
+  [ "$(env_of ci alloy ALLOY_INGEST_URL)" = '${OBSERVABILITY_REMOTE_URL}' ]
+  [ "$(env_of ci alloy-rules ALLOY_INGEST_URL)" = '${OBSERVABILITY_REMOTE_URL}' ]
+  [ "$(built ci CiliumNetworkPolicy alloy-egress-to-ingest '.spec.egress[0].toFQDNs[0].matchName')" = '${OBSERVABILITY_REMOTE_HOST}' ]
 }
 
 @test "observability's Alloy writes to its own backends, with no ingest address or credential" {
-  [ -z "$(env_of observability alloy ALLOY_INGEST_HOST)" ]
+  [ -z "$(env_of observability alloy ALLOY_INGEST_URL)" ]
   [ -z "$(env_of observability alloy ALLOY_INGEST_USERNAME)" ]
   run built observability ConfigMap alloy-node '.data["write.alloy"]'
   [[ "$output" == *"mimir-gateway.lgtm.svc.cluster.local"* ]]

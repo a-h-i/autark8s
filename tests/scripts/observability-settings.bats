@@ -42,8 +42,10 @@ set_var() { yq -i ".data.$2 = \"$3\"" "$project/kubernetes/settings/$1-vars.yaml
   [ "$(grep -c ' object-storage$' <<<"$output")" -eq 3 ]
 }
 
-@test "the domain reaches the ingest and Grafana listeners, their certificates, Grafana's address and Radar's callback" {
+@test "the domain, and the ingest host rendered from it, reach the ingest and Grafana listeners, their certificates, Grafana's address and Radar's callback" {
   set_var dns DNS_DOMAIN sentinel.example.org
+  set_var observability OBSERVABILITY_REMOTE_URL https://observability.sentinel.example.org
+  set_var observability OBSERVABILITY_REMOTE_HOST observability.sentinel.example.org
   run bash -c "built apps observability | yq -N '[select(.kind == \"ListenerSet\").spec.listeners[].hostname, select(.kind == \"Certificate\").spec.dnsNames[], select(.kind == \"ConfigMap\" and .metadata.name == \"grafana-settings\").data.GF_SERVER_ROOT_URL, select(.kind == \"ConfigMap\" and .metadata.name == \"radar-oidc-values\").data[\"values.yaml\"]] | .[]' | grep -c 'sentinel.example.org'"
   [ "$output" -eq 8 ]
   run bash -c "built apps observability | grep -c 'infra.example.com'"

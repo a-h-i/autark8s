@@ -29,7 +29,7 @@ autark8s-render-cluster-vars <cluster>
 ```
 
 - `--digest sha256:...` pins the release's content as well as its tag.
-- The second command writes `cluster-vars.yaml` and `lb-pools.yaml` from the cluster's topology file and its vSwitch file. Run it again after you change the cluster's name, its `id` or its vSwitch addresses. The `cluster-vars` check fails while they are out of date.
+- The second command writes `cluster-vars.yaml` and `lb-pools.yaml` from the cluster's topology file and its vSwitch file, and `kubernetes/settings/observability-vars.yaml` from `observability.base_remote_url` of `autark8s.yaml` or `DNS_DOMAIN`. Run it again after you change the cluster's name, its `id`, its vSwitch addresses, `observability.base_remote_url` or `DNS_DOMAIN`. The `cluster-vars` check fails while they are out of date.
 
 ## How the platform and your files meet
 

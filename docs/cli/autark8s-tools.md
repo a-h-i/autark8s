@@ -315,12 +315,15 @@ Runs OpenTofu in `tofu/clusters/<cluster>` with:
 autark8s-render-cluster-vars <cluster> [--check]
 ```
 
-Writes two files in `kubernetes/<cluster>/`:
+Writes two files in `kubernetes/<cluster>/`, and one every cluster shares:
 
 - `cluster-vars.yaml`: the ConfigMap every Flux layer substitutes `${VARS}` from,
   generated from `topology/clusters/<cluster>.yaml`;
 - `lb-pools.yaml`: one ResourceSetInputProvider per address block of the
-  cluster's vSwitch file, labelled for the ResourceSet `lb-pools`.
+  cluster's vSwitch file, labelled for the ResourceSet `lb-pools`;
+- `kubernetes/settings/observability-vars.yaml`: the ConfigMap with the ingest's
+  `OBSERVABILITY_REMOTE_URL` and `OBSERVABILITY_REMOTE_HOST`, from
+  `observability.base_remote_url` of `autark8s.yaml`, else `https://observability.<DNS_DOMAIN>`.
 
 With `--check`, writes nothing and exits 1 if a file is missing or out of date.
 

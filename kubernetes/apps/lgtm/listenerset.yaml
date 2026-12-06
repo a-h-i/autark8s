@@ -15,7 +15,7 @@ spec:
     - name: https-observability
       protocol: HTTPS
       port: 443
-      hostname: observability.${DNS_DOMAIN}
+      hostname: ${OBSERVABILITY_REMOTE_HOST}
       tls:
         mode: Terminate
         certificateRefs:
