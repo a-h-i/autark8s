@@ -34,7 +34,7 @@ func clusterTofuCommand() *cobra.Command {
 			return err
 		},
 	}
-	cmd.Flags().StringVar(&tofu.Modules, "modules", "", "where the autark8s modules are: an oci:// address of the module package, or a folder")
+	cmd.Flags().StringVar(&tofu.Modules, "modules", "", "where the autark8s modules are: an oci:// address of the module package, with ?tag=<release> for one release, or a folder")
 	cmd.Flags().StringVar(&tofu.StateBucket, "state-bucket", "", "the S3-compatible bucket that holds the state (default: state.bucket in autark8s.yaml)")
 	cmd.Flags().StringVar(&tofu.StateRegion, "state-region", "", "the bucket's region (default: state.region)")
 	cmd.Flags().StringVar(&tofu.StateEndpoint, "state-endpoint", "", "the https URL of the bucket's S3 endpoint (default: state.endpoint)")

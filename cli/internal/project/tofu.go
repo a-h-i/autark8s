@@ -65,7 +65,12 @@ func (t TofuRoot) files() [][2]string {
 // Module returns the source of one module of the package.
 func (t TofuRoot) Module(name string) string {
 	if strings.Contains(t.Modules, "://") {
-		return strings.TrimRight(t.Modules, "/") + "//" + name
+		address, query, pinned := strings.Cut(t.Modules, "?")
+		source := strings.TrimRight(address, "/") + "//" + name
+		if pinned {
+			source += "?" + query
+		}
+		return source
 	}
 	return strings.TrimRight(filepath.ToSlash(t.Modules), "/") + "/" + name
 }

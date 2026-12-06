@@ -11,7 +11,7 @@ A project is your own repository. It holds what is yours: the hosts, the cluster
 - **A repository on GitHub** for the project. Flux reads it with a deploy key.
 - **An S3-compatible bucket** for the OpenTofu state, such as AWS S3, MinIO or Hetzner Object Storage.
 - **A DNS zone** at AWS Route 53 or Azure DNS, for each cluster's API name and for the names its apps answer on.
-- **An OCI registry your clusters can pull from,** which holds the platform's Kubernetes artifact and its OpenTofu module package.
+- **Access to `ghcr.io` from your machine and your clusters.** Each release publishes the platform's Kubernetes artifact and its OpenTofu module package there, under the release's tag, such as `v0.1.0`.
 
 ## 1. Start a project
 
@@ -113,7 +113,7 @@ An admin can decrypt the project's secrets and log in to its hosts.
 
    ```sh
    autark8s state set --bucket <bucket> --endpoint <https URL> --region <region>
-   autark8s add cluster:tofu <cluster> --dns route53 --dns-zone-id <zone ID> --modules <oci:// address of the module package>
+   autark8s add cluster:tofu <cluster> --dns route53 --dns-zone-id <zone ID> --modules "oci://ghcr.io/a-h-i/autark8s/tofu?tag=<release>"
    autark8s-tofu-state-init <cluster>
    ```
 
@@ -124,7 +124,7 @@ An admin can decrypt the project's secrets and log in to its hosts.
 1. Make the cluster's Kubernetes folder, pinned to a release of the platform:
 
    ```sh
-   autark8s add cluster:kubernetes <cluster> --artifact <oci:// address of the Kubernetes artifact> --tag <release>
+   autark8s add cluster:kubernetes <cluster> --artifact oci://ghcr.io/a-h-i/autark8s/kubernetes --tag <release>
    autark8s-render-cluster-vars <cluster>
    ```
 

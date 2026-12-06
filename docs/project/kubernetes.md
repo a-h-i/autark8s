@@ -24,7 +24,7 @@ kubernetes/
 For a cluster that is in the topology:
 
 ```sh
-autark8s add cluster:kubernetes <cluster> --artifact <oci:// address of the Kubernetes artifact> --tag <release>
+autark8s add cluster:kubernetes <cluster> --artifact oci://ghcr.io/a-h-i/autark8s/kubernetes --tag <release>
 autark8s-render-cluster-vars <cluster>
 ```
 

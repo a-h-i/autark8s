@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+# Usage:
+#   scripts/publish-oci push <tag> <repository> [--plain-http]
+#   scripts/publish-oci tag <tag> [--plain-http] <reference@digest>...
+#
+# Publishes the two OCI artifacts of release <tag> (vX.Y.Z or vX.Y.Z-rc.N) under <repository>,
+# such as ghcr.io/a-h-i/autark8s, in two steps, so that a version is given only to what was signed:
+#
+#   push   packs both from the tag's commit and pushes each under sha-<commit>, never under the
+#          version. Prints one line per artifact, <reference>@<digest>, for the signing and for tag.
+#            <repository>/kubernetes   the content of kubernetes/, as a Flux artifact
+#            <repository>/tofu         every module of tofu/modules/ without its tests, as one
+#                                      OpenTofu module package; a root names a module by folder:
+#                                      oci://<repository>/tofu//cluster?tag=<tag>
+#   tag    gives each <reference@digest> the version <tag>.
+#
+# --plain-http is for a registry without TLS, as in a test. The registry's credentials are the
+# ones `docker login` stored. Needs git, flux, oras and zip.
+set -euo pipefail
+
+die() {
+  echo "publish-oci: $*" >&2
+  exit 1
+}
+usage() {
+  sed -n '5,7p' "$0" | sed 's/^# \{0,1\}//' >&2
+  exit 1
+}
+
+command=${1-}
+tag=${2-}
+[[ $command == push || $command == tag ]] || usage
+[[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] || die "${tag:-no tag} is not vX.Y.Z or vX.Y.Z-rc.N"
+shift 2
+plain=false
+args=()
+for arg in "$@"; do
+  if [[ $arg == --plain-http ]]; then plain=true; else args+=("$arg"); fi
+done
+oras_flags=()
+flux_flags=()
+if $plain; then
+  oras_flags=(--plain-http)
+  flux_flags=(--insecure-registry)
+fi
+
+if [[ $command == tag ]]; then
+  [[ ${#args[@]} -gt 0 ]] || usage
+  for ref in "${args[@]}"; do
+    [[ $ref =~ ^[^@[:space:]]+@sha256:[a-f0-9]+$ ]] || die "$ref is not <reference>@<digest>"
+  done
+  for ref in "${args[@]}"; do
+    oras tag "${oras_flags[@]}" "$ref" "$tag" >&2
+  done
+  exit 0
+fi
+
+[[ ${#args[@]} -eq 1 ]] || usage
+repository=${args[0]}
+[[ $repository != *://* && $repository != */ ]] || die "$repository: a repository without a scheme, as ghcr.io/a-h-i/autark8s"
+root=$(cd "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+sha=$(git -C "$root" rev-parse -q --verify "refs/tags/$tag^{commit}") || die "$tag is not a tag here"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+git -C "$root" archive "$sha" kubernetes tofu/modules | tar -x -C "$work"
+find "$work/tofu/modules" -type d -name tests -prune -exec rm -rf {} +
+(cd "$work/tofu/modules" && zip -q -X -r "$work/modules.zip" .)
+
+source=$(git -C "$root" config --get remote.origin.url || echo "$repository")
+kubernetes=$(flux push artifact "oci://$repository/kubernetes:sha-$sha" "${flux_flags[@]}" --path "$work/kubernetes" \
+  --source "$source" --revision "$tag@sha1:$sha" --output json | sed -n 's/.*"digest": *"\(sha256:[a-f0-9]*\)".*/\1/p')
+[[ -n $kubernetes ]] || die "flux gave no digest for $repository/kubernetes"
+tofu=$(cd "$work" && oras push "${oras_flags[@]}" --no-tty --artifact-type application/vnd.opentofu.modulepkg \
+  --annotation "org.opencontainers.image.revision=$sha" --annotation "org.opencontainers.image.version=$tag" \
+  --format 'go-template={{.digest}}' "$repository/tofu:sha-$sha" modules.zip:archive/zip)
+[[ $tofu == sha256:* ]] || die "oras gave no digest for $repository/tofu"
+printf '%s/kubernetes@%s\n%s/tofu@%s\n' "$repository" "$kubernetes" "$repository" "$tofu"

@@ -65,10 +65,12 @@ func TestAddClusterTofuWritesTheRootOfACluster(t *testing.T) {
 
 func TestAModuleInAFolderIsAPathAndInAPackageASubfolder(t *testing.T) {
 	for modules, want := range map[string]string{
-		"../../../modules":                     "../../../modules/cluster",
-		"../../../modules/":                    "../../../modules/cluster",
-		"oci://registry.example.com/modules":   "oci://registry.example.com/modules//cluster",
-		"oci://registry.example.com/modules//": "oci://registry.example.com/modules//cluster",
+		"../../../modules":                                   "../../../modules/cluster",
+		"../../../modules/":                                  "../../../modules/cluster",
+		"oci://registry.example.com/modules":                 "oci://registry.example.com/modules//cluster",
+		"oci://registry.example.com/modules//":               "oci://registry.example.com/modules//cluster",
+		"oci://registry.example.com/modules?tag=v0.1.0":      "oci://registry.example.com/modules//cluster?tag=v0.1.0",
+		"oci://registry.example.com/modules?digest=sha256:a": "oci://registry.example.com/modules//cluster?digest=sha256:a",
 	} {
 		if got := (TofuRoot{Modules: modules}).Module("cluster"); got != want {
 			t.Errorf("%s: got %s, want %s", modules, got, want)
