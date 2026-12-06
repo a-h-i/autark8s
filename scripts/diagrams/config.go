@@ -1,15 +1,9 @@
 package main
 
-import (
-	"fmt"
-	"path/filepath"
-)
-
-// Config is diagrams.yaml: the text and the layers the topology does not hold.
+// Config is diagrams.yaml: the text the topology and the component catalogue do not hold.
 type Config struct {
-	Overview OverviewConfig       `yaml:"overview"`
-	Layers   LayersConfig         `yaml:"layers"`
-	Logos    map[string]LogoStyle `yaml:"logos"`
+	Overview OverviewConfig `yaml:"overview"`
+	Layers   LayersConfig   `yaml:"layers"`
 }
 
 type OverviewConfig struct {
@@ -34,23 +28,32 @@ type Legend struct {
 }
 
 type LayersConfig struct {
-	Title       string  `yaml:"title"`
-	Description string  `yaml:"description"`
-	AppliedBy   string  `yaml:"applied_by"`
-	Layers      []Layer `yaml:"layers"`
+	Title       string `yaml:"title"`
+	Description string `yaml:"description"`
+	AppliedBy   string `yaml:"applied_by"`
+	AlsoPrefix  string `yaml:"also_prefix"`
+	AppsSlot    string `yaml:"apps_slot"`
 }
 
+// Layer is one row of the layers diagram: its boxes, the tool that applies it, and the supporting work listed under them.
 type Layer struct {
-	Title      string      `yaml:"title"`
-	Tool       Component   `yaml:"tool"`
-	Components []Component `yaml:"components"`
+	Title      string
+	Tool       Component
+	Components []Component
+	Also       []string
+}
+
+// LayersView is what the layers diagram draws.
+type LayersView struct {
+	Title, Description, AppliedBy, AlsoPrefix string
+	Layers                                    []Layer
 }
 
 // Component is a box: a name, the logo file under design/assets/ it shows, and whether it marks a place for the reader's own.
 type Component struct {
-	Name string `yaml:"name"`
-	Logo string `yaml:"logo"`
-	Slot bool   `yaml:"slot"`
+	Name string
+	Logo string
+	Slot bool
 }
 
 // LogoStyle is how one logo file is drawn: cropped to its symbol, and on a light tile in dark mode.
@@ -71,13 +74,6 @@ type Crop struct {
 
 func loadConfig(path string) (Config, error) {
 	var c Config
-	if err := readYAML(path, &c); err != nil {
-		return c, err
-	}
-	for file, s := range c.Logos {
-		if s.Backing != "" && s.Backing != "light" {
-			return c, fmt.Errorf("%s: logo %s: backing %q is not light", filepath.Base(path), file, s.Backing)
-		}
-	}
-	return c, nil
+	err := readYAML(path, &c)
+	return c, err
 }
