@@ -57,6 +57,8 @@ while (($#)); do
 done
 [[ -n $REPO_ROOT ]] || REPO_ROOT=$(project_root) || exit 1
 export CHECK_HOME REPO_ROOT
+# The tools a check runs find the checked project by this, wherever it is.
+[[ ! -f $REPO_ROOT/autark8s.yaml ]] || export AUTARK8S_PROJECT=$REPO_ROOT
 
 # check_files: the files of the tree that git would commit (tracked, or
 # untracked and not ignored), relative to REPO_ROOT. Outside a git work tree,
