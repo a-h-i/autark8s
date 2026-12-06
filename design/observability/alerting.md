@@ -21,13 +21,13 @@ Alert fatigue is real: people who are notified too often stop reading, and then 
 - **Every alert has a `summary` and a `description`:**
   - `summary` says what this could mean, in a few words: "Host may be down", "Root filesystem nearly full".
   - `description` gives the specifics of this firing: which host, VM, unit or disk, and the value that tripped it.
-- **An alert has a `runbook_url` when a page exists for it:** a runbook, a procedure or a troubleshooting page in this repo. An alert without one is allowed; a link to a page that doesn't help is not.
+- **An alert has a `runbook_url` when a page exists for it:** a runbook, a procedure or a troubleshooting page. The platform's alerts link to its own pages; a project's alerts may link anywhere, such as a wiki. An alert without one is allowed; a link to a page that doesn't help is not.
 - **Alerts are written by hand,** a short list, to avoid alert fatigue. The upstream mixins are a reference: a source of expressions, and a list to check against. They aren't installed.
 
 | Rule                                                                                           | Enforced by                                           |
 | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
 | Every alert has a severity of `critical`, `warning` or `none`, a `summary` and a `description` | The `alert-rules` check                               |
-| A `runbook_url` names a file of this repo                                                      | The `alert-rules` check                               |
+| A `runbook_url` that names a file of a repository names one that exists                        | The `alert-rules` check                               |
 | Every rule's expression parses                                                                 | The `alert-rules` check, with the stores' own linters |
 | Every tenant's Alertmanager config loads                                                       | The `alertmanager-config` check                       |
 

@@ -1634,17 +1634,12 @@ alert_overlay() {
   [[ "$output" == *"runbook_url names docs/troubleshooting/gone.md, which doesn't exist"* ]]
 }
 
-@test "alert-rules fails on a runbook_url outside the repo" {
-  alert_overlay '            severity: critical\n' '            summary: s\n            description: d\n            runbook_url: https://runbooks.example.com/a\n'
+@test "alert-rules passes a runbook_url that is no file of a repository" {
+  alert_overlay '            severity: critical\n' '            summary: s\n            description: d\n            runbook_url: https://wiki.example.com/spaces/OPS/pages/42/Disk+full\n'
   run autark8s_check --root "$fx" --only alert-rules
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"runbook_url is neither a page of https://autark8s.org/ nor a file's URL in a repository"* ]]
-}
-
-@test "alert-rules passes a runbook_url that is a page of autark8s.org" {
-  alert_overlay '            severity: critical\n' '            summary: s\n            description: d\n            runbook_url: https://autark8s.org/troubleshooting/pods-short-of-resources\n'
-  run autark8s_check --root "$fx" --only alert-rules
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
 }
 
 @test "alert-rules passes a runbook_url of another repository when the platform's sources have the file" {
