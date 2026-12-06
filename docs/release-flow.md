@@ -1,0 +1,85 @@
+# The release flow
+
+For the people who release autark8s: what a release is made of, the script that prepares one, the workflow that publishes it, and the gate a tag has to pass.
+
+A release is a tag, `vX.Y.Z`, or `vX.Y.Z-rc.N` for a candidate. A candidate is a candidate for a version: it uses that version's notes, goes everywhere a release does, and its GitHub release is marked as a pre-release.
+
+## 1. What a release publishes
+
+| Part                    | Where it goes                                                               | Built by                  |
+| ----------------------- | --------------------------------------------------------------------------- | ------------------------- |
+| The `autark8s` CLI      | `autark8s-<version>-<os>-<arch>.tar.gz` on the GitHub release               | `scripts/build-release`   |
+| The tools               | `autark8s-tools-<version>.tar.gz` on the GitHub release                     | `scripts/build-release`   |
+| The host collection     | `autark8s-host-<version>.tar.gz` on the GitHub release                      | `scripts/build-release`   |
+| The checksums           | `SHA256SUMS` on the GitHub release                                          | `scripts/build-release`   |
+| The Kubernetes artifact | `ghcr.io/a-h-i/autark8s/kubernetes:<tag>`, a Flux artifact of `kubernetes/` | `scripts/publish-oci`     |
+| The OpenTofu modules    | `ghcr.io/a-h-i/autark8s/tofu:<tag>`, one module package of `tofu/modules/`  | `scripts/publish-oci`     |
+| The notes               | The GitHub release's description, from `docs/releases/vX.Y.Z.md`            | `scripts/prepare-release` |
+
+## 2. The notes, and `scripts/prepare-release`
+
+A change an adopter would notice adds its line to `docs/releases/next.md` as it lands, under `## Breaking`, `## Added`, `## Changed` or `## Fixed`.
+
+```sh
+scripts/prepare-release vX.Y.Z
+```
+
+- **What it writes:** `docs/releases/vX.Y.Z.md`, from the sections of `next.md` as written, plus a Dependencies section: the pins added, removed or changed since the last published full release, or `First release.` when there is none. It then empties `next.md`.
+- **Run again for the same version,** it appends the new lines of `next.md` to the file's sections and rebuilds Dependencies. That is how notes written between two candidates reach the version's file.
+- **What it refuses:** a version that is already tagged, uncommitted changes, and a `next.md` with a heading other than the four, or with none of them on the first run.
+- **What it leaves to you:** it commits and tags nothing. It prints the `git add`, `git commit` and `git tag` commands, with the next candidate's number.
+
+The commit goes to `main` like any other, and its CI runs. The tag goes on that commit or a later one of `main`, whose CI is green: the workflow reads the notes from the tag's commit.
+
+## 3. The gate
+
+The release workflow first checks that the tag's commit was tested. It refuses the release unless all of these hold:
+
+- **The workflow runs on the tag.** A run started by hand must be started on the tag itself.
+- **Every push run on the tag's commit succeeded,** whatever the workflow.
+- **`check` ran on that commit.** It has no path filter, so every commit has a run.
+- **For `bsd-userland`, `host-vm` and `install-vm`, the newest run at or before the tag's commit succeeded.** Their path filters skip most commits, so the run that counts is often on an earlier commit.
+
+"Newest" means the last run started, and only that one run is judged. A failed run on the tag's commit is not rescued by a green run on the commit before it. What replaces a failed newest run is a newer one that passes:
+
+- a later push that starts the workflow;
+- a rerun of the failed run that turns it green;
+- for `host-vm` and `install-vm` only, a run started by hand on `main`, which counts like a push run:
+
+  ```sh
+  gh workflow run host-vm.yaml --ref main
+  ```
+
+  Start it with no inputs. `host-vm` takes a `base` input, and the gate cannot see a base chosen by hand.
+
+## 4. The release workflow
+
+`.github/workflows/release.yaml` starts when a tag `v*` is pushed. Its jobs run in this order, and each needs the one before it:
+
+| Job         | What it does                                                                                                                                                                                                                    |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `commit-ci` | The gate of section 3.                                                                                                                                                                                                          |
+| `host-vm`   | The upgrade test from the newest published full release to the tag. With no full release yet, it runs nothing.                                                                                                                  |
+| `notes`     | Fails when the tag is not a version, or `docs/releases/vX.Y.Z.md` is missing.                                                                                                                                                   |
+| `build`     | Builds the release's archives and checksums from the tag.                                                                                                                                                                       |
+| `smoke`     | Uses what was built as an adopter would: the tools and the CLI in a fresh project, the collection installed from a URL. Pushes both OCI artifacts to a throwaway registry and pulls them back.                                  |
+| `release`   | Attests the archives, creates a draft GitHub release with them, pushes the two OCI artifacts under `sha-<commit>` and signs each digest with cosign as this workflow. Then it gives them the version and publishes the release. |
+| `website`   | Tells the website's repository that a release was published.                                                                                                                                                                    |
+
+- **The order of the last step is deliberate.** The OCI artifacts get their version only after they are signed, and the GitHub release is published last. A failure before that is fixed by running the workflow again.
+- **After a release is published it is not withdrawn.** A broken release is followed by a patch release.
+
+### A dry run
+
+```sh
+gh workflow run release.yaml --ref <tag> -f tag=<tag>
+```
+
+Started by hand with `publish` off, the workflow runs the gate, builds, runs the smoke test and makes the draft release, then deletes the draft. It pushes nothing to the registry and tells the website nothing.
+
+## 5. Releasing, step by step
+
+1. `scripts/prepare-release vX.Y.Z`, review the file it wrote, commit and push.
+2. Wait for that commit's CI. If the newest `host-vm` or `install-vm` run is not green, start one by hand, as in section 3.
+3. Tag the commit and push the tag: `git tag vX.Y.Z-rc.1 && git push origin vX.Y.Z-rc.1`.
+4. Watch the `release` workflow. When a job fails before the release is published, fix the cause and run the workflow again on the same tag.
