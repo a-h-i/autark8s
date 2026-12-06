@@ -1,6 +1,6 @@
 # Control plane
 
-What runs on a cluster's control-plane node, how its memory is divided, and how big to make it. Every example cluster has one control-plane node, with 2 vCPUs and 6 GiB of memory (`topology/clusters/<cluster>.yaml`, pool `controlplane`).
+What runs on a cluster's control-plane node, how its memory is divided, and how big to make it. Every example cluster has one control-plane node, with 2 vCPUs and 6 GiB of memory (`examples/reference/topology/clusters/<cluster>.yaml`, pool `controlplane`).
 
 ## 1. The rules
 

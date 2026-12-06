@@ -44,7 +44,7 @@ Checked 2026-12-05 on a workstation (util-linux 2.42.4, systemd 262) and in a VM
 
 ## A root on md
 
-Checked 2026-12-02, on a BIOS host with two HDDs (AlmaLinux 10.2: mdadm 4.4, cryptsetup 2.8.1, dracut 107, systemd 257, grub2-pc 2.12), right after `ansible/playbooks/install.yml` installed it with `SWRAID 1` and `SWRAIDLEVEL 1`. "As built" means read on that host.
+Checked 2026-12-02, on a BIOS host with two HDDs (AlmaLinux 10.2: mdadm 4.4, cryptsetup 2.8.1, dracut 107, systemd 257, grub2-pc 2.12), right after `ansible/playbooks/install.yml` (now `ansible/ansible_collections/autark8s/host/playbooks/install.yml`) installed it with `SWRAID 1` and `SWRAIDLEVEL 1`. "As built" means read on that host.
 
 ### What installimage makes
 

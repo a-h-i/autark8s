@@ -44,8 +44,8 @@ An alert is a `PrometheusRule` in the repo, in the place that matches who should
 | An operator's alerts, for an operator only some clusters run      | A configs base named after the operator, such as `kubernetes/configs/cloudnative-pg/` | The clusters that list it, beside the operator itself |
 | A cluster's own exceptions: a threshold, an alert it doesn't want | A patch in the cluster's folder                                                       | That cluster                                          |
 | An app's alerts                                                   | With the app, under `kubernetes/apps/`                                                | Wherever the app runs                                 |
-| Host alerts                                                       | `kubernetes/observability/configs/platform-monitoring/hosts/`                         | Every host                                            |
-| The observability stack's own, and `Watchdog`                     | `kubernetes/observability/configs/platform-monitoring/`                               | The observability cluster alone                       |
+| Host alerts                                                       | `examples/reference/kubernetes/observability/configs/platform-monitoring/hosts/`      | Every host                                            |
+| The observability stack's own, and `Watchdog`                     | `examples/reference/kubernetes/observability/configs/platform-monitoring/`            | The observability cluster alone                       |
 
 - **A cluster's rules reach Mimir by themselves:** its Alloy syncs every `PrometheusRule` in the cluster to its own tenant. A rule added to the base needs no other wiring.
 - **Rules and monitors written as manifests go in the configs layer,** never beside an operator in the controllers layer. Their kinds are installed by a chart in that layer, and Flux checks every object of a layer before it applies any, so one there would stop a new cluster's first sync. A monitor that an operator's own chart creates is fine where the chart is.

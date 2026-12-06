@@ -47,7 +47,7 @@ Nothing offline proves that a policy lets the right traffic through. Verify with
 - **By name where the set of hosts is fixed:** `toFQDNs` on 443 to the hosts the component calls. A name list limits what a compromised pod, a data source's URL or a plugin can reach; pods that hold keys gain most. A host outside the list fails visibly, and is added when it does.
   - `*` matches one DNS label; `**.` matches one or more, but never the bare domain.
 - **`world` on 80 and 443 only where the set is open-ended:** CI runners and BuildKit, whose jobs pull from mirrors and CDNs that change, so a list would break with every new Dockerfile, and cert-manager and external-dns, whose DNS provider is yours to choose.
-- **An object store belongs to the app that uses it,** not to the platform. One cluster can use several, hosted or its own, so there is no shared store and no label for one. Each app names its store and writes the egress to it beside itself, in the cluster's folder, by host name on 443. The store's credentials decide which buckets. `kubernetes/observability/apps/lgtm/object-storage-egress.yaml` is the example.
+- **An object store belongs to the app that uses it,** not to the platform. One cluster can use several, hosted or its own, so there is no shared store and no label for one. Each app names its store and writes the egress to it beside itself, in the cluster's folder, by host name on 443. The store's credentials decide which buckets. `examples/reference/kubernetes/observability/apps/lgtm/object-storage-egress.yaml` is the example.
 
 ## 5. Host-network pods
 
@@ -59,5 +59,5 @@ A host-network pod has its node's identity: `host` on its own node, `remote-node
 
 ## 6. Samples
 
-- **The observability stack's object store, and where its alerts go:** the ConfigMap and the egress policies in `kubernetes/observability/apps/lgtm/`.
+- **The observability stack's object store, and where its alerts go:** the ConfigMap and the egress policies in `examples/reference/kubernetes/observability/apps/lgtm/`.
 - **The hosts each component calls by name:** in its own policy, beside it.

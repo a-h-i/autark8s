@@ -13,7 +13,7 @@ Once, not again after a lost volume: reuse the app, and make a new private key o
    - Homepage URL: Grafana's URL. Webhook: untick **Active**.
    - Repository permissions: **Contents** read and write, **Pull requests** read and write, **Administration** read, **Metadata** read. Nothing else, and no webhook permission: the connection polls.
    - Where it can be installed: **Only on this account**.
-2. Install it on the repository `a-h-i/autark8s` only (your fork's, in a fork).
+2. Install it on your project's repository only.
 3. Keep it off the bypass list of the ruleset `main`: its changes reach `main` only as reviewed pull requests.
 4. Note the **App ID**, and the **installation ID** (the number at the end of the installation's settings URL). Generate a **private key**: the `.pem` downloads once. Keep it in your password manager, never in the repo.
 

@@ -51,5 +51,5 @@ Every page sorts what it says into three kinds, so you know what you may change:
   - Write _server_ where the sentence is about getting one or about the provider's view of it, and when in doubt.
   - _Server_ keeps its usual meaning for software: the API server, a DNS server.
 - **Node:** a Talos VM on a host, and the Kubernetes node it is. A pod with `hostNetwork` runs in its node's network namespace, not the host's.
-- **Base and overlay:** what every cluster shares is in a `base/` folder; a cluster's own folder lists what it takes from base and patches it.
-- **Layer:** one of the three Flux applies in order: `infrastructure/controllers`, `infrastructure/configs`, then `apps`.
+- **Base and overlay:** what every cluster shares is in the platform's `kubernetes/{cluster,controllers,configs,apps}/`; a cluster's own folder, `kubernetes/<cluster>/{controllers,configs,apps}`, lists what it takes from the platform and patches it.
+- **Layer:** one of the three Flux applies in order: `controllers`, `configs`, then `apps`.

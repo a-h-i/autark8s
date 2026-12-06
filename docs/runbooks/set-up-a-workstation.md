@@ -115,6 +115,6 @@ On macOS, make the RAM disk (step 5) before `autark8s-doctor admin`. Run the one
 
 ## Day to day
 
-- **The checks:** `mise run check` runs the static checks (`autark8s-check`), and `mise run test` the script tests (`bats tests/scripts`), each in parallel. `mise run pre-push` runs both in parallel, and stops both at the first failure. CI runs the same two.
+- **The checks:** `mise run check` runs the static checks (`autark8s-check`), on the platform and on the `forgejo` fixture project, and `mise run test` the script tests (`bats tests/scripts`), each in parallel. `mise run pre-push` runs both in parallel, and stops both at the first failure. CI runs the same two.
 - **The pre-push hook** (`scripts/pre-push`) runs `mise run pre-push` before every push, on a copy of each commit being pushed. An uncommitted change or an untracked file in your checkout does not count. To skip it once, run `git push --no-verify`.
 - **To change a tool version,** edit `mise.toml`, run `mise lock`, and commit both files. `mise lock` records each tool for Linux and macOS, on x64 and arm64.

@@ -22,13 +22,13 @@ An operator outlives every app that uses it, so it isn't part of an app.
 
 - **An operator** (such as CloudNativePG for PostgreSQL, or valkey-operator for a Valkey cluster) lives in `kubernetes/controllers/<operator>/`, with its own namespace and every policy that comes from using it: its webhook, its reach to the API server, and both sides of its reach to the instances it manages, in whatever namespace they are.
   `kubernetes/controllers/cloudnative-pg/` is the example.
-- **A cluster opts in** by listing `../base/<operator>` in `kubernetes/<cluster>/controllers/kustomization.yaml`. Check that every cluster from step 1 lists each operator your app needs, and add it where it is missing.
+- **A cluster opts in** by listing `../../autark8s/controllers/<operator>` in `kubernetes/<cluster>/controllers/kustomization.yaml`. Check that every cluster from step 1 lists each operator your app needs, and add it where it is missing.
 - Flux applies the infrastructure layers before the apps, so an operator's resource kinds exist before your app uses them.
 - **A service two apps share,** such as one database server for both, is an app of its own, with its own folder and namespace. It is not part of either.
 
 ## 3. The base
 
-The app's manifests, the same for every cluster, in `kubernetes/apps/<app>/`:
+The base is the app's manifests, the same for every cluster, in the platform's `kubernetes/apps/<app>/`:
 
 ```
 kubernetes/apps/<app>/
@@ -85,7 +85,7 @@ Everything else is yours to allow, beside the workload it concerns:
 
 - **Between two pods, both sides.** The caller needs an egress allow and the receiver an ingress allow, each selecting the other. This also holds inside one namespace: the backend's egress to the database, and the database's ingress from the backend.
 - **A pod an operator manages** also needs the operator, and often the API server. Those allows come with the operator (step 2), for every instance in any namespace. The app writes only who may reach its instance.
-- **A host outside the cluster,** by name and port, as a `CiliumNetworkPolicy` with `toFQDNs`. `kubernetes/observability/apps/lgtm/object-storage-egress.yaml` is an example.
+- **A host outside the cluster,** by name and port, as a `CiliumNetworkPolicy` with `toFQDNs`. `examples/reference/kubernetes/observability/apps/lgtm/object-storage-egress.yaml` is an example.
 - **Or open a whole namespace to itself,** when an app's pods all talk to each other and listing every pair adds nothing. One policy covers both sides of every connection inside it:
 
   ```yaml
@@ -163,14 +163,14 @@ What differs per cluster, in `kubernetes/<cluster>/apps/<app>/`:
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
-  - ../../base/<app>
+  - ../../../autark8s/apps/<app>
   - <secret>.sops.yaml
 patches:
   - path: <workload>-patch.yaml
 ```
 
 1. **Patches** for what this cluster chooses: sizes, replicas, a storage class. [Which tool for which difference](../../design/settings-and-configuration.md#2-which-tool-for-which-difference) covers the other cases.
-   - **The app's own hostname** is such a patch: on its `Certificate`, its `ListenerSet` and whatever setting tells the app its own address. `kubernetes/production/apps/forgejo/` shows all three.
+   - **The app's own hostname** is such a patch: on its `Certificate`, its `ListenerSet` and whatever setting tells the app its own address. `examples/reference/kubernetes/production/apps/forgejo/` shows all three.
    - **A list in a custom resource is replaced whole by a merge patch.** A patch file that sets only a listener's `hostname` drops its port and protocol. Name the one field instead:
 
      ```yaml

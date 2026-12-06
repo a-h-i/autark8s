@@ -48,9 +48,9 @@ None of these has been seen on a running host; move one up to "Causes seen" when
 
 When no proxy passes connections on, a host still reaches the control planes it runs at their way-out addresses, and Talos admits the host there. From your workstation, with a kubeconfig you fetched earlier (an admin kubeconfig lasts 12 hours) or the sign-in one, `autark8s-kubeconfig ci --oidc`:
 
-```
+```sh
 ssh -N -L 6443:10.33.<id>.<ip_last_octet>:6443 root@<host>
-kubectl --server https://127.0.0.1:6443 --tls-server-name k8s.ci.infra.example.com get nodes
+kubectl --server https://127.0.0.1:6443 --tls-server-name k8s.<cluster>.<DNS_DOMAIN> get nodes
 ```
 
-`<id>` is the cluster's `id` and `<ip_last_octet>` the control plane's, both in `topology/clusters/ci.yaml`; `<host>` is that control plane's `host`. `--tls-server-name` is needed because the certificate carries the API name, not `127.0.0.1`.
+`<id>` is the cluster's `id` and `<ip_last_octet>` the control plane's, both in `topology/clusters/<cluster>.yaml`; `<host>` is that control plane's `host`. `--tls-server-name` is needed because the certificate carries the API name, not `127.0.0.1`.
