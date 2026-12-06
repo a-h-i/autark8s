@@ -1,5 +1,5 @@
 # An example host: 16 cores and 32 threads, where CPU n and n+16 are one core,
-# 128 GB of memory and two NVMe drives. See topology/README.md.
+# 128 GB of memory and two NVMe drives. See docs/project/topology.md of autark8s.
 name: host-1
 region: fsn1.hetzner
 address: 198.51.100.10

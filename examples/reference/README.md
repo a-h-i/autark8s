@@ -40,6 +40,14 @@ reference/
 
 A folder that holds `autark8s.yaml` is a project's root. Every path above is relative to it.
 
-## What is where today
+## The example keys
 
-The files of these three clusters are still at the repository's root, in the folders the platform's own sources share with them: `topology/`, `accounts/`, `ansible/inventory/`, `talos/`, `tofu/clusters/` and the per-cluster folders under `kubernetes/`. This folder holds the layout they move into.
+This project ships with example keys, so that the checks and the examples work. They are nothing-up-my-sleeve values: nobody holds their private halves, and anyone can check that.
+
+- **How they are made:** each public key is the SHA-256 hash of a published phrase and a label. No key pair was generated, so there is no private half to leak.
+  - An age public key is any 32 bytes, so the recipient is the hash itself.
+  - An Ed25519 SSH public key is a point on the curve, which about half of all 32-byte values are. A counter is appended to the label, and the first hash that is a point is the key.
+- **How to check:** [`scripts/example-keys`](../../scripts/example-keys) holds the phrase and prints the keys: the example admin's age recipient and SSH key, and one age recipient per cluster name. They are the keys in `.sops.yaml` and under `admins` in `autark8s.yaml`.
+- **The example secrets:** the encrypted files here are encrypted to these keys, with random or placeholder values. They show where each secret lives and what it is called, and nothing can read them.
+
+A project made with `autark8s init` has none of them: it starts with your own keys ([Quickstart](../../docs/quickstart.md#2-add-yourself-as-an-admin)).

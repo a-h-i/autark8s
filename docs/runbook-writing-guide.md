@@ -8,7 +8,7 @@ Three kinds of document live under `docs/`. Each answers one question.
 | `procedures/`      | How is this one thing done? | A step that several runbooks share           |
 | `troubleshooting/` | What is wrong?              | What healthy looks like, and how to check it |
 
-[Getting started](getting-started.md) is the other kind of page: how to turn a copy of the repo into your own. The runbooks assume that is done.
+[Quickstart](quickstart.md) is the other kind of page: from an empty folder to a first cluster. The runbooks assume that is done.
 
 ## A runbook has a goal
 

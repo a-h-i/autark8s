@@ -16,11 +16,11 @@ The `web-docs` check keeps it true. It runs with `autark8s-check`, and it fails 
 ## `nav.yaml`
 
 ```yaml
-index: docs/getting-started.md
+index: docs/quickstart.md
 sections:
   - label: Quickstart
     pages:
-      - page: docs/getting-started.md
+      - page: docs/quickstart.md
         route: quickstart
   - label: Runbooks
     route: runbooks

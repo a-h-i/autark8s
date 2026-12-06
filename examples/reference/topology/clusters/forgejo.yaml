@@ -2,7 +2,7 @@
 # sit on two hosts, so it is on a vSwitch and the Gateway's proxies run on both.
 # The hosts' drives differ, an SSD and an NVMe, so each worker's data disk is named
 # after its type, and Forgejo's volumes use the class any-disk.
-# See topology/README.md for every field.
+# See docs/project/topology.md of autark8s for every field.
 # Unique per cluster: Cilium's cluster ID, pods in 10.(128+id).0.0/16 and nodes in 10.32.<id>.0/24.
 name: forgejo
 id: 3

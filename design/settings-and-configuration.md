@@ -8,7 +8,7 @@ A value is set once, in the file for its scope. Nothing else repeats it.
 
 | Scope                        | File                                               | Holds                                                                                                             |
 | ---------------------------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| The project                  | `autark8s.yaml`                                    | the default DNS resolvers of hosts and of clusters ([topology/README.md](../topology/README.md))                  |
+| The project                  | `autark8s.yaml`                                    | the default DNS resolvers of hosts and of clusters ([docs/project/topology.md](../docs/project/topology.md))      |
 | A host, a cluster, a vSwitch | `topology/{hosts,clusters,vswitches}/<name>.yaml`  | what a host offers, a cluster's nodes and versions, the addresses a cluster may hand out                          |
 | Every API server             | `talos/oidc.yaml`                                  | the provider people sign in to `kubectl` with ([sign-in-and-roles.md](sign-in-and-roles.md))                      |
 | Every cluster, in Kubernetes | `kubernetes/settings/dns-vars.yaml`                | `DNS_DOMAIN`, `AWS_REGION`, `ACME_EMAIL` ([ingress.md](ingress.md))                                               |
@@ -38,7 +38,7 @@ A value is set once, in the file for its scope. Nothing else repeats it.
 Optional parts are opted into rather than deleted from a base. Deleting with patches is brittle, and the base stays a true common core.
 
 - **A patch lives in the subfolder of the component it changes,** never in the cluster folder's own `kustomization.yaml`. So a component's subfolder renders exactly what Flux applies for it.
-- **The cluster folder's `kustomization.yaml` lists resources, secrets and Kustomize components only.** The one exception is `kubernetes/<cluster>/kustomization.yaml`, where a patch changes that cluster's Flux objects ([kubernetes/cluster/README.md](../kubernetes/cluster/README.md)).
+- **The cluster folder's `kustomization.yaml` lists resources, secrets and Kustomize components only.** The one exception is `kubernetes/<cluster>/kustomization.yaml`, where a patch changes that cluster's Flux objects ([docs/project/kubernetes.md](../docs/project/kubernetes.md)).
 - **A secret is always per cluster,** in the cluster's overlay, encrypted to that cluster's key ([secrets.md](secrets.md)).
 
 ## 3. Gotchas

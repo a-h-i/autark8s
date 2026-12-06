@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "topology/vswitches/<name>.yaml",
-  "description": "One vSwitch. Fields: topology/README.md. The topology-schema check validates every vSwitch file against this.",
+  "description": "One vSwitch. Fields: docs/project/topology.md of autark8s. The topology-schema check validates every vSwitch file against this.",
   "type": "object",
   "additionalProperties": false,
   "required": ["name", "clusters"],

@@ -1,5 +1,5 @@
 # An example vSwitch: every node of each listed cluster is on it, with the
-# public addresses the cluster may hand out. See topology/README.md.
+# public addresses the cluster may hand out. See docs/project/topology.md of autark8s.
 name: ingress
 vlan: 4000
 # Keep the order of subnets: the position of a subnet sets its routing table on the nodes.

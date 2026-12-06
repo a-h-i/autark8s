@@ -3,7 +3,7 @@
 - **The goal:** a person can work on the repo from their machine, with the access their role needs.
 - **Triggered by:** a new person, or a new machine.
 
-The repo is already your team's own, set up as [getting started](../getting-started.md) says. The first admin made their age key there; this page is for everyone after.
+The repo is already your team's own, set up as [the quickstart](../quickstart.md) says. The first admin made their age key there; this page is for everyone after.
 
 What you set up depends on your role. `autark8s-doctor <role>` checks a machine for one, and each role includes the ones before it:
 
@@ -51,7 +51,7 @@ mise trust
 mise install --locked
 ```
 
-`--locked` installs only what `mise.lock` records, and checks each download against its checksum. [Getting started](../getting-started.md#1-get-the-tools) says what else the pinned tools give you.
+`--locked` installs only what `mise.lock` records, and checks each download against its checksum. [Quickstart](../quickstart.md#1-start-a-project) says what else the pinned tools give you.
 
 Entering the repo in a shell with `mise activate` installs the git pre-push hook. A different existing hook is moved to `.git/hooks/pre-push.old`.
 

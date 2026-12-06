@@ -6,7 +6,7 @@ Connects a cluster's hosts through a Hetzner vSwitch, so its nodes on different 
 - **Leaves:** `topology/vswitches/<vswitch>.yaml` naming the cluster, every host of the cluster connected to the vSwitch, and, for a running cluster, its VMs on the vSwitch's bridge.
 - **A new cluster** stops after step 3: each host's bridge appears with its next `autark8s-ansible host <host> --apply`, before any VM exists. **A running cluster** also takes step 4, which moves its VMs off their old bridge, and is down for about a minute in it.
 
-Run every command from the repo root. `<cluster>` is the cluster, `<id>` its ID, `<vswitch>` the vSwitch and `<vlan>` its VLAN. [topology/README.md](../../topology/README.md#vswitchesnameyaml-one-per-vswitch) has every field of the file.
+Run every command from the repo root. `<cluster>` is the cluster, `<id>` its ID, `<vswitch>` the vSwitch and `<vlan>` its VLAN. [docs/project/topology.md](../project/topology.md#vswitchesnameyaml-one-per-vswitch) has every field of the file.
 
 ## 1. The vSwitch
 

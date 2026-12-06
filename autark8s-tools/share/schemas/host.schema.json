@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "topology/hosts/<name>.yaml",
-  "description": "One server. Fields: topology/README.md. The topology-schema check validates every host file against this.",
+  "description": "One server. Fields: docs/project/topology.md of autark8s. The topology-schema check validates every host file against this.",
   "type": "object",
   "additionalProperties": false,
   "required": ["name", "region", "address", "libvirt_uri", "hardware", "reserve_mib", "lock_memory", "cpus"],

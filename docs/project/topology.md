@@ -1,23 +1,22 @@
 # Topology
 
-What each host offers, and what each cluster runs on it.
+A project's `topology/` folder: what each host offers, and what each cluster runs on it.
 
-- **Readers:** OpenTofu reads `hosts/`, `clusters/` and `vswitches/` through the module [`tofu/modules/topology`](../tofu/modules/topology/README.md), which derives each cluster's networks and each VM's settings.
-  - Ansible reads the same files through its inventory, `autark8s-tools/lib/inventory`: every host file is a host, with the bridge, VLAN and MTU of each cluster that lists it. It derives them with the functions in `autark8s-tools/lib/lib.sh`.
-  - The module [`tofu/modules/talos-config`](../tofu/modules/talos-config/README.md) renders each VM's Talos machine config from the topology module's outputs, with the cluster's own patches from `talos/<cluster>/patches/` ([talos/README.md](../talos/README.md)).
-  - `autark8s-render-cluster-vars <cluster>` writes the cluster's name and node network, and one entry per address block of its vSwitch file, into `kubernetes/<cluster>/` ([kubernetes/cluster/README.md](../kubernetes/cluster/README.md)). The `cluster-vars` check fails when those files are out of date.
-  - `autark8s-render-storage <cluster>` writes the cluster's TopoLVM storage classes and node placement into `kubernetes/<cluster>/controllers/topolvm/`, from the `data_disks` of its VMs and the host volume groups they sit on (`storage`, and each drive's `type` in `hardware.drives`). The `storage-classes` check fails when those files are out of date ([design/storage/topolvm.md](../design/storage/topolvm.md)).
-  - The module is the authority. The `network-agreement` check in `autark8s-check` fails when the inventory or `autark8s-tools/lib/lib.sh` derives a different network from it.
+- **Readers:** OpenTofu reads `hosts/`, `clusters/` and `vswitches/` through the module [`tofu/modules/topology`](../../tofu/modules/topology/README.md), which derives each cluster's networks and each VM's settings.
+  - Ansible reads the same files through its inventory: every host file is a host, with the bridge, VLAN and MTU of each cluster that lists it.
+  - The module [`tofu/modules/talos-config`](../../tofu/modules/talos-config/README.md) renders each VM's Talos machine config from the topology module's outputs, with the cluster's own patches from `talos/<cluster>/patches/` ([docs/project/talos.md](talos.md)).
+  - `autark8s-render-cluster-vars <cluster>` writes the cluster's name and node network, and one entry per address block of its vSwitch file, into `kubernetes/<cluster>/` ([kubernetes.md](kubernetes.md)). The `cluster-vars` check fails when those files are out of date.
+  - `autark8s-render-storage <cluster>` writes the cluster's TopoLVM storage classes and node placement into `kubernetes/<cluster>/controllers/topolvm/`, from the `data_disks` of its VMs and the host volume groups they sit on (`storage`, and each drive's `type` in `hardware.drives`). The `storage-classes` check fails when those files are out of date ([design/storage/topolvm.md](../../design/storage/topolvm.md)).
 - **Validation,** in two parts:
   - **Shape:** the `topology-schema` check in `autark8s-check` validates every file against `autark8s-tools/share/schemas/host.schema.json`, `autark8s-tools/share/schemas/cluster.schema.json` or `autark8s-tools/share/schemas/vswitch.schema.json`, and the root `autark8s.yaml` against `autark8s-tools/share/schemas/project.schema.json`: required fields, types, allowed values, and no unknown keys. A file's `name` must match its file name.
-  - **Rules:** the module checks the rules below, across fields and files, when OpenTofu plans. Its tests run in `autark8s-check`, as the `tofu-test` check, and plan every cluster here.
-- **Every field is required** unless its table says optional. A new field goes into the schema in the same change.
+  - **Rules:** the module checks the rules below, across fields and files, when OpenTofu plans. Its tests run in `autark8s-check`, as the `tofu-test` check, and plan every cluster of the reference project.
+- **Every field is required** unless its table says optional.
 - **Editors:** each file's first line names its schema (`# yaml-language-server: $schema=…`), so an editor with the YAML language server checks the file as you type. Start a new file with the same line.
-- **The files here are examples:** three made-up hosts, `host-1` to `host-3`, one vSwitch, and the clusters `observability`, `ci` and `forgejo`. Their addresses are documentation addresses. Replace them with your own.
+- **The files in [examples/reference/topology/](../../examples/reference/topology/) are examples:** three made-up hosts, `host-1` to `host-3`, one vSwitch, and the clusters `observability`, `ci` and `forgejo`. Their addresses are documentation addresses. Replace them with your own.
 
 ## `autark8s.yaml`: the project's settings
 
-The file sits at the repo root, beside `topology/`. It is optional, and so is each section in it.
+The file sits at the project's root, beside `topology/`. `autark8s init` writes it, and the CLI's commands change it. It is optional, and so is each section in it.
 
 ```yaml
 dns:
@@ -119,7 +118,7 @@ A cluster file has no network settings: they come from the cluster's `id`, its `
 
 ### `node_pools.<pool>`
 
-A pool holds what its nodes share. Each node also gets three labels: `autark8s.org/pool`, the pool's name; `topology.kubernetes.io/zone`, its host's name; and `topology.kubernetes.io/region`, its host's region ([labelling convention](../design/labelling-convention.md)).
+A pool holds what its nodes share. Each node also gets three labels: `autark8s.org/pool`, the pool's name; `topology.kubernetes.io/zone`, its host's name; and `topology.kubernetes.io/region`, its host's region ([labelling convention](../../design/labelling-convention.md)).
 
 | Field          | Meaning                                                                                                        |
 | -------------- | -------------------------------------------------------------------------------------------------------------- |

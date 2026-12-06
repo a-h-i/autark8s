@@ -6,9 +6,9 @@ Reads one cluster's topology file, every host file, and the other cluster files 
 - **Outputs:**
   - `cluster`: the cluster-wide settings, plus `pod_cidr` (`10.(128+id).0.0/16`), `talos_contract`, `api_host` (`api_hostname`, required), `api_endpoint`, the node network derived from the ID (`10.32.<id>.0/24`) with its `prefix_len`, bridge, MTU and `vlan` (null for a cluster in no vSwitch file), the way-out network (`out_name` `<cluster>-out`, `out_bridge` `br-out-<id>`, `out_cidr` `10.33.<id>.0/24`, `out_gateway` its `.1`), each VM's `out_ip` and `out_mac`, the control-plane IPs, and `network.public_routes`: one `{subnet, gateway, table, priority}` per IPv4 subnet of the vSwitch that holds an address block of this cluster (table `210 + i`, priority `2100 + i`, `i` the subnet's index among the file's IPv4 subnets);
   - `hosts`: the listed hosts that have VMs, each with its shared cpuset. The per-host resources iterate these, and the providers every listed host, so a provider outlives its resources;
-  - `address_problems`: the messages of every address-block rule the vSwitch file breaks (A1 to A8, in `topology/README.md`); the same list feeds a precondition on `cluster`;
+  - `address_problems`: the messages of every address-block rule the vSwitch file breaks (A1 to A8, in `docs/project/topology.md`); the same list feeds a precondition on `cluster`;
   - `vms`: every VM from every pool, keyed by name, with pinning and addresses resolved.
-- **Fields and rules:** [topology/README.md](../../../topology/README.md) describes every field, and the rules this module checks.
+- **Fields and rules:** [docs/project/topology.md](../../../docs/project/topology.md) describes every field, and the rules this module checks.
 
 ## What it derives
 

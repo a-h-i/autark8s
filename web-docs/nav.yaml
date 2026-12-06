@@ -1,10 +1,24 @@
 # yaml-language-server: $schema=nav.schema.json
-index: docs/getting-started.md
+index: docs/quickstart.md
 sections:
   - label: Quickstart
     pages:
-      - page: docs/getting-started.md
+      - page: docs/quickstart.md
         route: quickstart
+  - label: Project
+    route: project
+    pages:
+      - docs/project/topology.md
+      - docs/project/hosts.md
+      - docs/project/opentofu.md
+      - docs/project/talos.md
+      - docs/project/kubernetes.md
+  - label: Guides
+    route: guides
+    pages:
+      - docs/guides/dns-and-certificates.md
+      - docs/guides/observability.md
+      - docs/guides/ci-runners.md
   - label: Runbooks
     route: runbooks
     index: docs/runbooks/README.md

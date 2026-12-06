@@ -1,6 +1,6 @@
 # Talos
 
-The settings the Talos machine configs are rendered from, beyond `topology/`. The module [`tofu/modules/talos-config`](../tofu/modules/talos-config/README.md) renders one config per VM; its README lists what every node gets.
+A project's `talos/` folder: the settings the Talos machine configs are rendered from, beyond `topology/`. The module [`tofu/modules/talos-config`](../../tofu/modules/talos-config/README.md) renders one config per VM; its README lists what every node gets.
 
 - `oidc.yaml`: the OpenID Connect provider every cluster's API server trusts, for signing in with your identity provider.
 - `<cluster>/patches/`: the cluster's own patches, on top of what the module renders.
@@ -19,9 +19,9 @@ With `issuer_url` empty, as shipped, the API servers trust no OIDC tokens. Fill 
 | `prefix`          | Put before every user name and group, so RBAC names them as `oidc:<name>`. Default `oidc:`.             |
 | `required_claims` | Claims a token must carry, each with an exact value: text, or `true` or `false`. Default none.          |
 
-The `oidc-schema` check in `autark8s-check` holds the file to `schemas/oidc.schema.json`: no unknown key, so a typo fails; claim names of letters, digits and underscores; no single quote or backslash in a value.
+The `oidc-schema` check in `autark8s-check` holds the file to `autark8s-tools/share/schemas/oidc.schema.json`: no unknown key, so a typo fails; claim names of letters, digits and underscores; no single quote or backslash in a value.
 
-[design/sign-in-and-roles.md](../design/sign-in-and-roles.md) says how sign-in is designed, and has examples of the file for two kinds of provider.
+[design/sign-in-and-roles.md](../../design/sign-in-and-roles.md) says how sign-in is designed, and has examples of the file for two kinds of provider.
 
 ## `<cluster>/patches/`: the cluster's own patches
 
@@ -57,7 +57,7 @@ Labels and taints that a whole node pool shares belong in `topology/clusters/<cl
 | `secrets.sops.yaml`   | The Talos secrets bundle, encrypted to the admins. `autark8s-talos-secrets-init <cluster>` writes it, for the Talos version in `topology/clusters/<cluster>.yaml`.             |
 | `kubernetes-ca.crt`   | The Kubernetes CA's certificate, public. `autark8s-talos-secrets-init` writes it, and `autark8s-kubernetes-ca <cluster>` writes it again from the bundle, after a CA rotation. |
 
-Both scripts refuse to replace a file that exists. [design/secrets.md](../design/secrets.md) says who can decrypt them.
+Both scripts refuse to replace a file that exists. [design/secrets.md](../../design/secrets.md) says who can decrypt them.
 
 ## Reaching a cluster
 

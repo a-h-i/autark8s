@@ -64,9 +64,9 @@ Radar shows a cluster's workloads, events and logs to everyone who holds a group
 
 ## 7. Samples
 
-All of these are placeholders until you set them. [Getting started](../docs/getting-started.md) walks through each.
+All of these are placeholders until you set them. [Quickstart](../docs/quickstart.md) walks through each.
 
-- **The provider,** in two files the `operator-oidc-vars` check holds equal: `talos/oidc.yaml` for the API servers ([talos/README.md](../talos/README.md#oidcyaml-sign-in-to-the-api-servers) lists its keys), and `kubernetes/settings/operator-oidc-vars.yaml` for Grafana and Radar.
+- **The provider,** in two files the `operator-oidc-vars` check holds equal: `talos/oidc.yaml` for the API servers ([docs/project/talos.md](../docs/project/talos.md#oidcyaml-sign-in-to-the-api-servers) lists its keys), and `kubernetes/settings/operator-oidc-vars.yaml` for Grafana and Radar.
   - To give Grafana or Radar a provider of their own, change the second file and drop the comparison from the check. Radar's prefix must stay the API servers': it acts on the cluster under the names it builds with it.
 - **Each app's client ID:** in the app's own base file, `kubernetes/apps/lgtm/grafana/settings.yaml` and `kubernetes/apps/radar/oidc-values.yaml`.
 - **The role names** `admin` and `developer`: in the bindings under `oidc-rbac/`, and in Grafana's mapping.

@@ -26,5 +26,5 @@ How the repo pins the tools it runs, and why with [mise](https://mise.jdx.dev/):
 
 ## 4. What it costs
 
-- **One tool to install by hand first** ([getting-started.md](../docs/getting-started.md#1-get-the-tools)).
+- **One tool to install by hand first** ([quickstart.md](../docs/quickstart.md#1-start-a-project)).
 - **A tool outside the registry needs its entry spelled out,** as `lokitool` has in `mise.toml`: the release it comes from and the asset for each platform.

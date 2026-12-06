@@ -11,7 +11,7 @@ The labels this repo sets, so that observability and other tools can aggregate b
 
 ## Nodes
 
-On every node. The module `tofu/modules/topology` derives the last three from the [topology](../topology/README.md):
+On every node. The module `tofu/modules/topology` derives the last three from the [topology](../docs/project/topology.md):
 
 | Label                           | Value                                        |
 | ------------------------------- | -------------------------------------------- |

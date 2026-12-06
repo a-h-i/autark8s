@@ -85,7 +85,7 @@ It prints `<host>: the hardware block matches the server.`
    autark8s-ansible host <host> --apply
    ```
 
-   It installs the base packages, restricts SSH to the admins' keys, makes the drives match the `storage` block, sets up libvirt and its pools, a bridge for each cluster network that lists the host, the firewall, the API proxy when the host runs a control plane, the libvirt exporter, and Alloy, which sends the host's metrics and logs to the observability cluster. Alloy needs `alloy_ingest_url_unencrypted` and `alloy_ingest_password` in `ansible/inventory/group_vars/hosts.sops.yaml` ([getting started](../getting-started.md#7-say-where-the-hosts-and-clusters-send-their-telemetry)); it doesn't need the observability cluster to run, and retries until it does. A second run reports `changed=0`.
+   It installs the base packages, restricts SSH to the admins' keys, makes the drives match the `storage` block, sets up libvirt and its pools, a bridge for each cluster network that lists the host, the firewall, the API proxy when the host runs a control plane, the libvirt exporter, and Alloy, which sends the host's metrics and logs to the observability cluster. Alloy needs `alloy_ingest_url_unencrypted` and `alloy_ingest_password` in `ansible/inventory/group_vars/hosts.sops.yaml` ([the observability page](../guides/observability.md#6-what-sends-to-the-ingest)); it doesn't need the observability cluster to run, and retries until it does. A second run reports `changed=0`.
 
    Only `storage` has a useful dry run on a new host: a dry run of `host` stops at the first task that needs a package the run only pretends to install.
 

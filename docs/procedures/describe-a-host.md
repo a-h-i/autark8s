@@ -22,9 +22,9 @@ The keys log you in; Robot's root password for the rescue system isn't shown.
 autark8s-robot host probe <ip> --name <host> --write
 ```
 
-It writes `topology/hosts/<host>.yaml`: the memory, the CPUs, the region, the Robot number, the uplink's MAC and every drive by its stable name. [topology/README.md](../../topology/README.md) has every field. Review `reserve_mib` and `cpus.exclusive`: the draft gives 8192 and no exclusive cores.
+It writes `topology/hosts/<host>.yaml`: the memory, the CPUs, the region, the Robot number, the uplink's MAC and every drive by its stable name. [docs/project/topology.md](../project/topology.md) has every field. Review `reserve_mib` and `cpus.exclusive`: the draft gives 8192 and no exclusive cores.
 
-Add the `storage` block: the system drive (or, for a mirrored system, the array) and the volume groups ([topology/README.md](../../topology/README.md#storage-the-disk-layout)).
+Add the `storage` block: the system drive (or, for a mirrored system, the array) and the volume groups ([docs/project/topology.md](../project/topology.md#storage-the-disk-layout)).
 
 ```yaml
 storage:

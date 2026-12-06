@@ -40,7 +40,7 @@ Talos's firewall guards only the nodes' own ports. Cilium handles pod and Servic
 - **Two ports also admit the pod range,** because pods call them on a node's address: Hubble's 4244, for Hubble Relay, and OTLP's 4317 and 4318, for the node's Alloy.
 - **Where the rules are set:** as Talos config documents (`NetworkDefaultActionConfig`, and one `NetworkRuleConfig` per rule) in the patches of `tofu/modules/talos-config/patches/`: `common` for every node, `controlplane` and `worker` for each role. They reach a node with its machine config, through `autark8s-tofu <cluster> apply`.
   - A rule every cluster needs is added there.
-  - A rule one cluster needs is a patch in `talos/<cluster>/patches/`, which is merged after the module's ([talos/README.md](../../talos/README.md#clusterpatches-the-clusters-own-patches)).
+  - A rule one cluster needs is a patch in `talos/<cluster>/patches/`, which is merged after the module's ([docs/project/talos.md](../../docs/project/talos.md#clusterpatches-the-clusters-own-patches)).
 - **Cilium's own host firewall is off.** A node's host therefore reaches every pod on that node, whatever the policies say ([network-policies.md](network-policies.md#5-host-network-pods)).
 
 ## 5. Clusters that share a vSwitch

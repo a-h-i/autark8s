@@ -1,0 +1,208 @@
+# Quickstart
+
+From an empty folder to a first cluster that Flux keeps in line with your repository. Each step is short, and names the page that has the details. The Project pages describe each folder of a project, and the Guides add the optional parts.
+
+A project is your own repository. It holds what is yours: the hosts, the clusters, the settings and the secrets. The platform's parts arrive by version: the `autark8s` CLI and tools, the host collection for Ansible, the OpenTofu modules, and the Kubernetes artifact Flux applies. [examples/reference/](../examples/reference/README.md) is a whole project to read beside this page.
+
+## What you need
+
+- **One or more servers** you can reinstall. A host runs AlmaLinux 10, which the install playbook puts on it from a rescue system.
+- **A workstation** with Linux or macOS, bash 5 or later, git and [mise](https://mise.jdx.dev/).
+- **A repository on GitHub** for the project. Flux reads it with a deploy key.
+- **An S3-compatible bucket** for the OpenTofu state, such as AWS S3, MinIO or Hetzner Object Storage.
+- **A DNS zone** at AWS Route 53 or Azure DNS, for each cluster's API name and for the names its apps answer on.
+- **An OCI registry your clusters can pull from,** which holds the platform's Kubernetes artifact and its OpenTofu module package.
+
+## 1. Start a project
+
+1. Get the CLI from the [releases](https://github.com/a-h-i/autark8s/releases): the archive `autark8s-<version>-<os>-<arch>.tar.gz` holds `bin/autark8s`. Put it on your `PATH`.
+2. Make the project and install its tools:
+
+   ```sh
+   autark8s init my-infra
+   cd my-infra
+   mise trust && mise install && mise lock
+   ```
+
+   `init` writes `autark8s.yaml` (the project's settings), `mise.toml` (the tools of the CLI's release, pinned), the settings under `kubernetes/settings/` and `talos/oidc.yaml` with placeholder values, and makes the folder a git repository. `mise install` brings the `autark8s-*` commands and every tool they call.
+
+3. Check the machine:
+
+   ```sh
+   autark8s-doctor admin
+   ```
+
+   It says what is missing to decrypt secrets and run OpenTofu: your age key, `XDG_RUNTIME_DIR` in memory, `xorriso`. On macOS, `autark8s-ramdisk` makes the in-memory folder.
+
+## 2. Add yourself as an admin
+
+An admin can decrypt the project's secrets and log in to its hosts.
+
+1. Make your age key, and keep the file private and backed up:
+
+   ```sh
+   mkdir -p ~/.config/sops/age
+   age-keygen -o ~/.config/sops/age/keys.txt
+   ```
+
+   It prints your public key, which starts with `age1`.
+
+2. Add both of your public keys to the project:
+
+   ```sh
+   autark8s admin add:age <your name> <age1...>
+   autark8s admin add:ssh <your name> ~/.ssh/id_ed25519.pub
+   ```
+
+   They go into `autark8s.yaml`, and the CLI writes `.sops.yaml` from it: who can decrypt what, by path. Never edit `.sops.yaml` by hand.
+
+[design/secrets.md](../design/secrets.md) says which key opens which file. [Adding an admin](procedures/add-an-admin.md) is the same step for the next person.
+
+## 3. Describe and install a host
+
+1. Write the host's file:
+
+   ```sh
+   autark8s add host host-1 --address <public IPv4> --cpus <threads> --memory-mib <MiB> --region <region>
+   ```
+
+   It writes `topology/hosts/host-1.yaml` with every CPU shared and no storage. Edit it to say which CPUs VMs may pin, what drives the host has and how they are used. [Topology](project/topology.md) explains every field. At Hetzner, `autark8s-robot host probe <name> --write` fills in the hardware from the server itself.
+
+2. Give the host its disk passphrase:
+
+   ```sh
+   autark8s-host-luks-init
+   ```
+
+   It writes `ansible/inventory/host_vars/<host>.sops.yaml`. Commit it: a lost passphrase loses the host's encrypted drives.
+
+3. Say where hosts send their metrics and logs, once for all hosts. [Observability](guides/observability.md#the-hosts) has the two values.
+4. Install the host and set it up:
+
+   ```sh
+   mise run ansible-deps
+   autark8s-ansible install host-1 -- -e install_host=host-1
+   autark8s-ansible install host-1 --apply -- -e install_host=host-1 -e erase_confirmed=host-1
+   autark8s-ansible host host-1 --apply
+   ```
+
+   The first `install` is a dry run that prints what it would erase. **The real run erases every drive of the server.** [Hosts](project/hosts.md) describes each playbook, and [Installing a host](procedures/install-a-host.md) the whole procedure.
+
+## 4. Describe a cluster
+
+1. Write the cluster's file, and its vSwitch's if it has public addresses:
+
+   ```sh
+   autark8s add cluster:topology <cluster> --host host-1 --api-hostname k8s.<cluster>.<your zone>
+   autark8s add vswitch <name> --cluster <cluster>
+   ```
+
+   The cluster starts with one control plane node on the first host. Edit `topology/clusters/<cluster>.yaml` to add nodes, node pools and data disks ([Topology](project/topology.md)).
+
+2. Make the cluster's Talos folder, its key and its Talos secrets:
+
+   ```sh
+   autark8s add cluster:talos <cluster>
+   autark8s-cluster-key-init <cluster>
+   autark8s-talos-secrets-init <cluster>
+   ```
+
+   The cluster's key lets it decrypt its own secrets and nobody else's. [Talos](project/talos.md) covers the folder, patches of the machine configs, and sign-in to the API through your identity provider.
+
+3. Make the cluster's OpenTofu root:
+
+   ```sh
+   autark8s state set --bucket <bucket> --endpoint <https URL> --region <region>
+   autark8s add cluster:tofu <cluster> --dns route53 --dns-zone-id <zone ID> --modules <oci:// address of the module package>
+   autark8s-tofu-state-init <cluster>
+   ```
+
+   `state set` is once per project. `autark8s-tofu-state-init` makes the passphrase that encrypts the cluster's state: commit `state.sops.yaml`, because **a lost passphrase loses the state**. [OpenTofu](project/opentofu.md) has the bucket's and the DNS provider's credentials, Azure DNS, and other DNS providers.
+
+## 5. Say what the cluster runs
+
+1. Make the cluster's Kubernetes folder, pinned to a release of the platform:
+
+   ```sh
+   autark8s add cluster:kubernetes <cluster> --artifact <oci:// address of the Kubernetes artifact> --tag <release>
+   autark8s-render-cluster-vars <cluster>
+   ```
+
+   Every cluster gets Cilium, cert-manager, metrics and Alloy. The second command writes the cluster's name, node network and address pools from the topology; run it again after you change them.
+
+2. Set the project's settings, once, in `kubernetes/settings/`: your repository's two URLs in `repo-vars.yaml`, and your domain and the certificates' contact address in `dns-vars.yaml`.
+3. Add the optional parts the cluster needs:
+
+   ```sh
+   autark8s add component <cluster> <component>
+   ```
+
+   | To get                                              | Add                                                                                        |
+   | --------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+   | Volumes from the nodes' data disks                  | `infra:topolvm`, then `autark8s-render-storage <cluster>`                                  |
+   | HTTPS routes, DNS records and public certificates   | `infra:envoy-gateway`, `infra:external-dns:<provider>` and `infra:cert-manager:<provider>` |
+   | Metrics and logs sent to your observability cluster | `infra:alloy:write-remote`                                                                 |
+   | Postgres                                            | `infra:cloudnative-pg`                                                                     |
+
+   `autark8s add component --help` lists them all. Each prints the secrets it needs and the values to change. [Kubernetes](project/kubernetes.md) explains the folder.
+
+4. Check, commit and push:
+
+   ```sh
+   mise run check
+   git add -A && git commit -m "Add the <cluster> cluster" && git push
+   ```
+
+## 6. Build the cluster
+
+```sh
+autark8s-tofu <cluster> init
+autark8s-tofu <cluster> plan
+autark8s-tofu <cluster> apply
+```
+
+The wrapper decrypts the state's passphrase and the bucket's keys, and mints a short-lived Talos certificate. The apply creates the VMs on the hosts, boots Talos, forms the cluster and writes the API's DNS record.
+
+## 7. Hand the cluster to Flux
+
+Flux can't install itself, and nothing schedules on a new cluster until it has a network. The bootstrap does what comes in between, once per cluster.
+
+1. Make the cluster's deploy key, and add the public key it prints to your GitHub repository (Settings, Deploy keys), read-only, with the title `flux-<cluster>`:
+
+   ```sh
+   autark8s-deploy-key-init <cluster>
+   ```
+
+   Commit `talos/<cluster>/bootstrap.sops.yaml`.
+
+2. Run the bootstrap:
+
+   ```sh
+   autark8s-cluster-bootstrap <cluster>
+   ```
+
+   It installs Cilium, applies the cluster-wide network policies, then installs Flux with the deploy key and the cluster's age key. A second run changes nothing. [design/bootstrap.md](../design/bootstrap.md#3-the-order-and-why) explains the order.
+
+3. Watch Flux take over:
+
+   ```sh
+   eval "$(autark8s-kubeconfig <cluster>)"
+   kubectl -n flux-system get kustomizations
+   ```
+
+   `infra-controllers` becomes Ready first, then `infra-configs`, then `apps`. If a layer stays unready, `kubectl -n flux-system describe kustomization <name>` says why. A fetch error usually means the deploy key isn't on the repository, or `REPO_SYNC_URL` is wrong.
+
+From here, a push to `main` is a deploy.
+
+## Where to go next
+
+| You want                                               | Read                                                                  |
+| ------------------------------------------------------ | --------------------------------------------------------------------- |
+| HTTPS for your apps, with DNS records and certificates | [DNS and certificates](guides/dns-and-certificates.md)                |
+| Dashboards, logs, traces and alerts for every cluster  | [Observability](guides/observability.md)                              |
+| GitHub Actions runners on your own hardware            | [CI runners](guides/ci-runners.md)                                    |
+| People signing in with your identity provider          | [Talos](project/talos.md#oidcyaml-sign-in-to-the-api-servers)         |
+| Your first app                                         | [Adding an app](runbooks/add-an-app.md)                               |
+| One more cluster, host or admin                        | [Runbooks](runbooks/README.md) and [procedures](procedures/README.md) |
+| To find out what is wrong                              | [Troubleshooting](troubleshooting/README.md)                          |
+| A server to rent, when you use Hetzner                 | [`autark8s-hetzner-auction-watch`](hetzner-auction-watch.md)          |

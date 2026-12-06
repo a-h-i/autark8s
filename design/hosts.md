@@ -1,6 +1,6 @@
 # Hosts
 
-What a host is for, what runs on it and what doesn't, and how to divide its memory and cores between itself and its VMs. [topology/README.md](../topology/README.md) lists every field of a host file; this page says how to choose their values.
+What a host is for, what runs on it and what doesn't, and how to divide its memory and cores between itself and its VMs. [docs/project/topology.md](../docs/project/topology.md) lists every field of a host file; this page says how to choose their values.
 
 ## 1. The idea: a host stays light
 
@@ -14,13 +14,13 @@ What a host is for, what runs on it and what doesn't, and how to divide its memo
 
 ## 2. The rules
 
-| Rule                                                                                                                                     | Enforced by                                                                               |
-| ---------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| On each host, the VMs' memory plus the reserve fits in the host's memory, across every cluster                                           | The topology module, which fails the plan, and the `host-capacity` check                  |
-| The VMs' disks fit in each of the host's pools                                                                                           | The same two                                                                              |
-| A core is exclusive or shared, never both, and an exclusive vCPU has a core of its own                                                   | The topology module ([topology/README.md](../topology/README.md#rules-the-module-checks)) |
-| The host itself answers SSH and ping, and the API ports where it runs a control plane; it forwards only what the clusters' networks need | The host's nftables rules ([firewalls.md](networking/firewalls.md))                       |
-| A VM's memory is never taken back while it runs                                                                                          | No balloon device, in `tofu/modules/talos-vm/main.tf`                                     |
+| Rule                                                                                                                                     | Enforced by                                                                                           |
+| ---------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| On each host, the VMs' memory plus the reserve fits in the host's memory, across every cluster                                           | The topology module, which fails the plan, and the `host-capacity` check                              |
+| The VMs' disks fit in each of the host's pools                                                                                           | The same two                                                                                          |
+| A core is exclusive or shared, never both, and an exclusive vCPU has a core of its own                                                   | The topology module ([docs/project/topology.md](../docs/project/topology.md#rules-the-module-checks)) |
+| The host itself answers SSH and ping, and the API ports where it runs a control plane; it forwards only what the clusters' networks need | The host's nftables rules ([firewalls.md](networking/firewalls.md))                                   |
+| A VM's memory is never taken back while it runs                                                                                          | No balloon device, in `tofu/modules/talos-vm/main.tf`                                                 |
 
 ## 3. What runs on a host
 

@@ -6,7 +6,7 @@ Every secret the platform itself needs is in the repo, encrypted with SOPS and a
 - **The cost:** a secret changes by a commit, nothing rotates on its own, and every admin can decrypt everything.
 - **It doesn't exclude a secret store.** An app whose secrets should be generated, rotated or kept out of git can use one, such as OpenBao. The platform ships none and needs none; the store's own first secrets would still start here.
 
-The keys and the encrypted files the repo ships with are examples that nobody can decrypt. [Getting started](../docs/getting-started.md#2-replace-the-example-keys) says what they are and how to replace them.
+The keys and the encrypted files the repo ships with are examples that nobody can decrypt. [The reference project's README](../examples/reference/README.md#the-example-keys) says what they are.
 
 ## 1. The rules
 

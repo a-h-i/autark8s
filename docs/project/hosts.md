@@ -1,8 +1,8 @@
-# Ansible
+# Hosts
 
-Sets up the hosts that run the clusters' VMs. Every playbook runs through one script, from the repo root, against one host:
+Ansible installs the hosts that run the clusters' VMs and sets them up, with the playbooks of the platform's host collection, `autark8s.host`. Every playbook runs through one script, from the project's root, against one host:
 
-```
+```sh
 autark8s-ansible <playbook> <host>                              # a dry run: nothing changes
 autark8s-ansible <playbook> <host> --apply                      # the real run
 autark8s-ansible <playbook> <host> [--apply] -- <arguments>     # arguments for ansible-playbook
@@ -10,29 +10,29 @@ autark8s-ansible <playbook> <host> [--apply] -- <arguments>     # arguments for 
 
 - Without `--apply` it is always a dry run.
 - Everything after `--` goes to `ansible-playbook` as it is, such as `--diff` or `-e name=value`.
-- Before the first run on a machine, `mise run ansible-deps` installs the collections the playbooks use, pinned in `requirements.yml`.
-- A host is named by its file in `topology/hosts/`. The inventory, [autark8s-tools/lib/inventory](../autark8s-tools/lib/inventory), is built from [the topology](../topology/README.md).
+- Before the first run on a machine, `mise run ansible-deps` installs the collections the playbooks use, pinned in `ansible/requirements.yml`.
+- A host is named by its file in `topology/hosts/`. The inventory is built from [the topology](topology.md): there is no inventory file to keep.
 
 ## `host`
 
 Sets a host up to run VMs, or brings it back in line after a change: base packages, its DNS resolvers, SSH, its drives, libvirt and its pools, the bridges its clusters' VMs attach to, the firewall, diagnosis tools, the exporters for libvirt's and the drives' metrics, and Alloy, which sends the host's metrics and logs to the observability cluster.
 
-```
+```sh
 autark8s-ansible host <host> --apply
 autark8s-ansible host <host> -- --diff      # a dry run that shows what each file would become
 ```
 
 - A second run reports `changed=0`.
 - On a host that was just installed, the dry run stops at the first task that needs a package the run only pretends to install. Use `storage` for the dry run there.
-- **Resolvers:** the host asks the resolvers the inventory gives it as `resolvers_servers`, for every name. They come from its host file's `dns`, else `dns.default.host` in `autark8s.yaml`, else Quad9's `9.9.9.9` and `149.112.112.112` ([topology/README.md](../topology/README.md#autark8syaml-the-projects-settings)).
-- **Telemetry:** Alloy needs `alloy_ingest_url_unencrypted`, the address of the observability cluster's ingest, and `alloy_ingest_password`, both in the project's `ansible/inventory/group_vars/hosts.sops.yaml`. SOPS leaves a key ending in `_unencrypted` readable. [Getting started](../docs/getting-started.md) says how to create the file.
+- **Resolvers:** the host asks the resolvers the inventory gives it as `resolvers_servers`, for every name. They come from its host file's `dns`, else `dns.default.host` in `autark8s.yaml`, else Quad9's `9.9.9.9` and `149.112.112.112` ([topology.md](topology.md#autark8syaml-the-projects-settings)).
+- **Telemetry:** Alloy needs `alloy_ingest_url_unencrypted`, the address of the observability cluster's ingest, and `alloy_ingest_password`, both in the project's `ansible/inventory/group_vars/hosts.sops.yaml`. SOPS leaves a key ending in `_unencrypted` readable. [Observability](../guides/observability.md#the-hosts) says how to create the file.
 - **The host OS is AlmaLinux 10:** the roles use `dnf`, NetworkManager and `grubby`.
 
 ## `storage`
 
 Only the part of `host` that makes a host's drives match what is declared for it.
 
-```
+```sh
 autark8s-ansible storage <host>             # prints the plan and changes nothing
 autark8s-ansible storage <host> --apply
 ```
@@ -44,7 +44,7 @@ autark8s-ansible storage <host> --apply
 
 Installs a server from a Linux that runs from memory, such as a provider's rescue system: it jumps into AlmaLinux's installer with `kexec`, and the installer follows a kickstart written from the host file. **It erases every drive of the server:** the system drives for the new system, the others so no earlier install on them boots. The server is named twice, so a slip of the hand installs nothing.
 
-```
+```sh
 autark8s-ansible install <host> -- -e install_host=<host>
 autark8s-ansible install <host> --apply -- -e install_host=<host> -e erase_confirmed=<host>
 ```
@@ -58,7 +58,7 @@ autark8s-ansible install <host> --apply -- -e install_host=<host> -e erase_confi
 
 Updates every package on a host. It is apart from `host`, so a configuration change never upgrades the kernel, qemu or libvirt under running VMs.
 
-```
+```sh
 autark8s-ansible update <host>              # lists what would be updated
 autark8s-ansible update <host> --apply
 ```
@@ -69,9 +69,9 @@ autark8s-ansible update <host> --apply
 
 Reboots a host, unlocks its encrypted root, and waits until it answers again. A dry run does nothing.
 
-```
+```sh
 autark8s-ansible reboot <host> --apply
 ```
 
-- The unlock is `autark8s-unlock <host>`: it answers the passphrase prompt of the initramfs's SSH server with the host's `luks_passphrase`, from `inventory/host_vars/<host>.sops.yaml`.
+- The unlock is `autark8s-unlock <host>`: it answers the passphrase prompt of the initramfs's SSH server with the host's `luks_passphrase`, from `ansible/inventory/host_vars/<host>.sops.yaml`.
 - One host at a time.

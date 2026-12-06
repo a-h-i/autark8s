@@ -1,6 +1,6 @@
 # Runbooks
 
-One per goal: the path to it. A runbook opens with its goal and what triggers it, and builds on the [procedures](../procedures/README.md) it shares with the others. [runbook-writing-guide.md](../runbook-writing-guide.md) says what makes a goal. To turn a copy of the repo into your own, start with [getting started](../getting-started.md); the runbooks assume it is done.
+One per goal: the path to it. A runbook opens with its goal and what triggers it, and builds on the [procedures](../procedures/README.md) it shares with the others. [runbook-writing-guide.md](../runbook-writing-guide.md) says what makes a goal. To turn a copy of the repo into your own, start with [the quickstart](../quickstart.md); the runbooks assume it is done.
 
 | Runbook                                                                      | Goal                                                                                               |
 | ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
