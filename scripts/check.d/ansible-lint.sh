@@ -11,5 +11,5 @@ check_ansible_lint() {
   files=$(check_files)
   grep -qE '^ansible/ansible_collections/.*\.ya?ml$' <<<"$files" || return 0
   (cd "$REPO_ROOT/ansible/ansible_collections/autark8s/host" \
-    && ANSIBLE_COLLECTIONS_PATH=$REPO_ROOT/ansible:$REPO_ROOT/ansible/collections ansible-lint --offline --nocolor -q . 2>&1)
+    && ANSIBLE_COLLECTIONS_PATH=${ANSIBLE_COLLECTIONS_PATH:-$REPO_ROOT/ansible:$REPO_ROOT/ansible/collections} ansible-lint --offline --nocolor -q . 2>&1)
 }

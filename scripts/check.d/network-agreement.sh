@@ -36,6 +36,7 @@ network_module_lines() {
 # that sources the checked tree's lib.sh. A function that fails gives FAILED.
 network_lib_lines() (
   source "$REPO_ROOT/autark8s-tools/lib/lib.sh" || exit 1
+  export AUTARK8S_PROJECT=$PWD
   # value <function> <args>...: the function's output, or FAILED with its message on stderr.
   value() {
     local v
