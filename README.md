@@ -13,7 +13,7 @@ The name joins _autarkeia_, the Greek word for self-sufficiency, with k8s. Say i
 autark8s creates and maintains Kubernetes clusters across different servers and providers. In a declarative way, from server disk layout to API gateways and Grafana dashboards. Run your clusters on rented or owned bare-metal servers, without a cloud provider's control plane.
 [Quickstart](docs/quickstart.md)
 
-![Four layers and their components. Host: AlmaLinux, libvirt and KVM, LVM and LUKS, nftables, Alloy, applied by Ansible. Node: Talos Linux and Kubernetes, applied by OpenTofu. Cluster services: Cilium, Envoy Gateway, cert-manager, external-dns, TopoLVM, CloudNativePG, Alloy, applied by Flux, with the supporting services listed beneath. Apps: your workloads, the LGTM stack, Forgejo, CI runners, Zot registry, BuildKit, Radar, applied by Flux.](design/assets/architecture-layers.svg)
+![Four layers and their components. Host: AlmaLinux, libvirt and KVM, LVM and LUKS, nftables, Alloy, applied by Ansible. Node: Talos Linux and Kubernetes, applied by OpenTofu. Cluster services: Cilium, Envoy Gateway, cert-manager, external-dns, TopoLVM, CloudNativePG, Alloy, applied by Flux, with the supporting services listed beneath. Apps: your workloads, the LGTM stack, Forgejo, CI runners, Zot registry, BuildKit, Flux Radar, applied by Flux.](design/assets/architecture-layers.svg)
 
 The project was born to cut costs and dependence on cloud providers while staying a reliable and maintainable platform. Maximum performance wasn't the primary goal; the improvement is a bonus.
 
