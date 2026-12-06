@@ -93,7 +93,7 @@ func TestInitWritesTheToolsOfARelease(t *testing.T) {
 		t.Errorf("created %v, want %v", created, want)
 	}
 	mise, _ := os.ReadFile(filepath.Join(dir, "mise.toml"))
-	for _, line := range []string{`//autark8s-tools/mise.toml?ref=v0.1.0"]`, `"github:a-h-i/autark8s" = "v0.1.0"`} {
+	for _, line := range []string{`//autark8s-tools/mise.toml?ref=v0.1.0"]`, "[tools.autark8s]\nversion = \"v0.1.0\"\nmatching_regex = \"^autark8s-[0-9]\"", "[tools.autark8s-tools]\nversion = \"v0.1.0\"\nmatching_regex = \"^autark8s-tools-\""} {
 		if !strings.Contains(string(mise), line) {
 			t.Errorf("mise.toml lacks %s:\n%s", line, mise)
 		}
