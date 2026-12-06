@@ -4,11 +4,18 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # The README's diagrams in design/assets/ are what scripts/diagrams generates from
-# the example topology: each committed SVG equals the generator's output.
+# the example topology and web-docs/components.yaml: each committed SVG equals the generator's output.
+# - components.yaml matches web-docs/components.schema.json.
+# - Every component the reference clusters deploy has an entry, and every logo file exists.
 # Passes when the tree has no scripts/diagrams module.
 check_diagrams() {
   local dir=$REPO_ROOT/scripts/diagrams tmp out bad=0 name
   [[ -f $dir/go.mod ]] || return 0
+  if ! out=$(jv -f "$REPO_ROOT/web-docs/components.schema.json" "$REPO_ROOT/web-docs/components.yaml" 2>&1); then
+    echo "web-docs/components.yaml: does not match web-docs/components.schema.json"
+    { grep -E '^ *- at ' <<<"$out" || echo "$out"; } | sed 's/^/  /'
+    return 1
+  fi
   tmp=$(mktemp -d)
   # shellcheck disable=SC2064
   trap "rm -rf '$tmp'" RETURN

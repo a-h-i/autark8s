@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "web-docs/components.yaml",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["layers", "fixed", "components"],
+  "properties": {
+    "layers": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/layer" } },
+    "fixed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["host", "node"],
+      "properties": {
+        "host": { "$ref": "#/$defs/parts" },
+        "node": { "$ref": "#/$defs/parts" }
+      }
+    },
+    "logos": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/logoStyle" }
+    },
+    "components": {
+      "type": "object",
+      "additionalProperties": {
+        "oneOf": [{ "$ref": "#/$defs/shown" }, { "$ref": "#/$defs/hidden" }]
+      }
+    }
+  },
+  "$defs": {
+    "text": { "type": "string", "minLength": 1 },
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+    "number": { "type": "number" },
+    "layer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "tool"],
+      "properties": {
+        "id": { "enum": ["apps", "services", "node", "host"] },
+        "title": { "$ref": "#/$defs/text" },
+        "tool": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name"],
+          "properties": {
+            "name": { "$ref": "#/$defs/text" },
+            "logo": { "$ref": "#/$defs/text" }
+          }
+        }
+      }
+    },
+    "parts": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["label"],
+        "properties": {
+          "label": { "$ref": "#/$defs/text" },
+          "logo": { "$ref": "#/$defs/text" }
+        }
+      }
+    },
+    "logoStyle": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "backing": { "const": "light" },
+        "crop": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["x", "y", "w", "h", "image_width", "image_height"],
+          "properties": {
+            "x": { "$ref": "#/$defs/number" },
+            "y": { "$ref": "#/$defs/number" },
+            "w": { "$ref": "#/$defs/number" },
+            "h": { "$ref": "#/$defs/number" },
+            "image_width": { "$ref": "#/$defs/number" },
+            "image_height": { "$ref": "#/$defs/number" }
+          }
+        }
+      }
+    },
+    "shown": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "layer"],
+      "properties": {
+        "label": { "$ref": "#/$defs/text" },
+        "layer": { "enum": ["apps", "services"] },
+        "logo": { "$ref": "#/$defs/text" },
+        "plumbing": { "type": "boolean" }
+      }
+    },
+    "hidden": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hidden"],
+      "properties": { "hidden": { "const": true } }
+    }
+  }
+}

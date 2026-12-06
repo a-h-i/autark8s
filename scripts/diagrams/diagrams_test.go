@@ -170,7 +170,8 @@ func TestTheDescriptionTakesItsCountsFromTheTopology(t *testing.T) {
 
 func TestTheOutputFolderIsCreated(t *testing.T) {
 	root := t.TempDir()
-	write(t, filepath.Join(root, "scripts", "diagrams", "diagrams.yaml"), "overview: {title: T, captions: {x: c}}\nlayers: {title: T, layers: [{title: L, tool: {name: Tool}, components: [{name: a}]}]}\n")
+	write(t, filepath.Join(root, "scripts", "diagrams", "diagrams.yaml"), "overview: {title: T, captions: {x: c}}\nlayers: {title: T}\n")
+	writeCatalogueTree(t, root)
 	topo := filepath.Join(root, "examples", "reference", "topology")
 	write(t, filepath.Join(topo, "hosts", "host-1.yaml"), "name: host-1\n")
 	write(t, filepath.Join(topo, "clusters", "x.yaml"), cluster("x", 1, "host-1"))
@@ -212,8 +213,8 @@ func TestANodeOnAnUnknownHostFails(t *testing.T) {
 	}
 }
 
-func layersConfig(logo string) LayersConfig {
-	return LayersConfig{Title: "T", Description: "D", AppliedBy: "by", Layers: []Layer{{
+func layersConfig(logo string) LayersView {
+	return LayersView{Title: "T", Description: "D", AppliedBy: "by", Layers: []Layer{{
 		Title: "One\ntwo",
 		Tool:  Component{Name: "Tool", Logo: logo},
 		Components: []Component{
@@ -260,7 +261,8 @@ func TestLogoStylesCropAndBackALogo(t *testing.T) {
 func TestRunWritesTheSameBytesTwice(t *testing.T) {
 	root := t.TempDir()
 	write(t, filepath.Join(root, "design", "assets", "l.svg"), "<svg/>")
-	write(t, filepath.Join(root, "scripts", "diagrams", "diagrams.yaml"), "overview: {title: T, description: D, captions: {x: cap}}\nlayers: {title: T, layers: [{title: L, tool: {name: Tool, logo: l.svg}, components: [{name: a}]}]}\n")
+	write(t, filepath.Join(root, "scripts", "diagrams", "diagrams.yaml"), "overview: {title: T, description: D, captions: {x: cap}}\nlayers: {title: T}\n")
+	writeCatalogueTree(t, root)
 	topo := filepath.Join(root, "examples", "reference", "topology")
 	write(t, filepath.Join(topo, "hosts", "host-1.yaml"), "name: host-1\n")
 	write(t, filepath.Join(topo, "clusters", "x.yaml"), cluster("x", 1, "host-1"))
@@ -330,4 +332,136 @@ func TestEveryColourClassUsedHasADarkRule(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestIDOfTakesTheSegmentAfterThePlatformKindFolder(t *testing.T) {
+	cases := map[string]string{
+		"../../autark8s/controllers/cilium":                        "cilium",
+		"../../autark8s/controllers/external-dns/provider/route53": "external-dns",
+		"../../autark8s/controllers/alloy/signals/metrics":         "alloy",
+		"../../autark8s/configs/oidc-rbac":                         "oidc-rbac",
+		"../../../autark8s/apps/radar":                             "radar",
+		"gateway":                                                  "gateway",
+		"platform-monitoring/extra":                                "platform-monitoring",
+		"alloy-metrics-drop":                                       "alloy-metrics-drop",
+		"topolvm/storage-classes.yaml":                             "",
+		"alloy/alloy-ingest.sops.yaml":                             "",
+		"patch.yml":                                                "",
+	}
+	for entry, want := range cases {
+		if got := idOf(entry); got != want {
+			t.Errorf("idOf(%q) = %q, want %q", entry, got, want)
+		}
+	}
+}
+
+// clusterDir writes a cluster folder with the given resources and components in each kustomization, and Flux components in its Kustomization.
+func clusterDir(t *testing.T, resources, components, flux []string) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "x")
+	list := func(key string, items []string) string {
+		out := key + ":\n"
+		for _, i := range items {
+			out += "  - " + i + "\n"
+		}
+		return out
+	}
+	write(t, filepath.Join(dir, "controllers", "kustomization.yaml"), list("resources", resources)+list("components", components))
+	write(t, filepath.Join(dir, "configs", "kustomization.yaml"), "resources: []\n")
+	write(t, filepath.Join(dir, "apps", "kustomization.yaml"), "resources: [zot]\n")
+	write(t, filepath.Join(dir, "x.autark8s.yaml"), "kind: OCIRepository\nspec: {components: [ignored/one]}\n---\n"+list("kind: Kustomization\nspec:\n  components", flux))
+	return dir
+}
+
+func TestClusterIDsReadResourcesComponentsAndTheFluxKustomization(t *testing.T) {
+	dir := clusterDir(t,
+		[]string{"../../autark8s/controllers/cilium", "topolvm/storage-classes.yaml"},
+		[]string{"../../autark8s/controllers/alloy/signals/logs", "local-glue"},
+		[]string{"flux-system/image-automation"})
+	got, err := clusterIDs(dir, "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "alloy,cilium,image-automation,local-glue,zot"; strings.Join(got, ",") != want {
+		t.Fatalf("got %v, want %s", got, want)
+	}
+}
+
+func testCatalogue() Catalogue {
+	return Catalogue{
+		Layers: []CatLayer{{ID: "apps", Title: "Apps"}, {ID: "services", Title: "Cluster services"}, {ID: "host", Title: "Host"}},
+		Fixed:  map[string][]Part{"host": {{Label: "AlmaLinux"}}},
+		Components: ordered[CatComponent]{
+			{Key: "a", Val: CatComponent{Label: "A", Layer: "apps"}},
+			{Key: "b", Val: CatComponent{Label: "B", Layer: "services"}},
+			{Key: "b2", Val: CatComponent{Label: "B", Layer: "services"}},
+			{Key: "p", Val: CatComponent{Label: "P", Layer: "services", Plumbing: true}},
+			{Key: "h", Val: CatComponent{Hidden: true}},
+			{Key: "unused", Val: CatComponent{Label: "U", Layer: "apps"}},
+		},
+	}
+}
+
+func TestTheViewUnitesClustersAndSplitsOutPlumbingAndHidden(t *testing.T) {
+	view, err := layersView(testCatalogue(), LayersConfig{}, map[string][]string{"one": {"b", "a", "h"}, "two": {"b2", "p", "a"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := func(cs []Component) string {
+		var n []string
+		for _, c := range cs {
+			n = append(n, c.Name)
+		}
+		return strings.Join(n, ",")
+	}
+	if got := names(view.Layers[0].Components); got != "A" {
+		t.Errorf("apps: %s", got)
+	}
+	if got := names(view.Layers[1].Components); got != "B" {
+		t.Errorf("services: %s", got)
+	}
+	if got := strings.Join(view.Layers[1].Also, ","); got != "P" {
+		t.Errorf("also: %s", got)
+	}
+	if got := names(view.Layers[2].Components); got != "AlmaLinux" {
+		t.Errorf("host: %s", got)
+	}
+}
+
+func TestADeployedIDWithoutAnEntryFailsAndNamesItAndTheCluster(t *testing.T) {
+	_, err := layersView(testCatalogue(), LayersConfig{}, map[string][]string{"ci": {"a", "mystery"}})
+	if err == nil || !strings.Contains(err.Error(), "mystery") || !strings.Contains(err.Error(), "ci") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestMissingLogosNamesTheFiles(t *testing.T) {
+	cat := testCatalogue()
+	cat.Components[0].Val.Logo = "gone/logo.svg"
+	assets := t.TempDir()
+	if got := missingLogos(cat, assets); len(got) != 1 || got[0] != "gone/logo.svg" {
+		t.Fatalf("got %v", got)
+	}
+}
+
+func TestAlsoLinesWrapAndAFlowTooWideFails(t *testing.T) {
+	lines, err := wrapAlso("Also:", []string{"aaaa", "bbbb", "cccc"}, 60)
+	if err != nil || len(lines) < 2 {
+		t.Fatalf("got %v, %v", lines, err)
+	}
+	if _, err := wrapAlso("Also:", []string{strings.Repeat("x", 80)}, 60); err == nil {
+		t.Fatal("want a width error")
+	}
+}
+
+// writeCatalogueTree writes a catalogue with one app, the logo it names, and a cluster that deploys it.
+func writeCatalogueTree(t *testing.T, root string) {
+	t.Helper()
+	write(t, filepath.Join(root, "design", "assets", "l.svg"), "<svg/>")
+	write(t, filepath.Join(root, "web-docs", "components.yaml"), "layers: [{id: apps, title: Apps, tool: {name: Tool, logo: l.svg}}]\nfixed: {host: [], node: []}\ncomponents: {a: {label: A, layer: apps}}\n")
+	k := filepath.Join(root, "examples", "reference", "kubernetes", "x")
+	write(t, filepath.Join(k, "controllers", "kustomization.yaml"), "resources: []\n")
+	write(t, filepath.Join(k, "configs", "kustomization.yaml"), "resources: []\n")
+	write(t, filepath.Join(k, "apps", "kustomization.yaml"), "resources: [a]\n")
+	write(t, filepath.Join(k, "x.autark8s.yaml"), "kind: Kustomization\n")
 }

@@ -1968,12 +1968,14 @@ YAML
   [[ "$output" == *"does not match web-docs/nav.schema.json"* ]]
 }
 
-# diagrams_tree: the generator, the example topology and the logos in the fixture, with the SVGs generated.
+# diagrams_tree: the generator, the example topology and clusters, the catalogue and the logos in the fixture, with the SVGs generated.
 diagrams_tree() {
   export GOMODCACHE=$DIAGRAMS_GOMODCACHE GOCACHE=$DIAGRAMS_GOCACHE
   mkdir -p "$fx/scripts" "$fx/examples/reference"
   cp -r "$repo/scripts/diagrams" "$fx/scripts/"
-  cp -r "$repo/examples/reference/topology" "$fx/examples/reference/"
+  cp -r "$repo/examples/reference/topology" "$repo/examples/reference/kubernetes" "$fx/examples/reference/"
+  mkdir -p "$fx/web-docs"
+  cp "$repo/web-docs/components.yaml" "$repo/web-docs/components.schema.json" "$fx/web-docs/"
   cp -r "$repo/design" "$fx/design"
   (cd "$fx/scripts/diagrams" && go run . --root "$fx")
 }
@@ -2001,4 +2003,36 @@ diagrams_tree() {
   run autark8s_check --root "$fx" --only diagrams
   [ "$status" -eq 1 ]
   [[ "$output" == *"cluster ci has no caption"* ]]
+}
+
+@test "diagrams passes for the reference clusters and the catalogue" {
+  diagrams_tree
+  run autark8s_check --root "$fx" --only diagrams
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "diagrams fails for a deployed component with no catalogue entry, and names it" {
+  diagrams_tree
+  yq -i '.resources += ["../../autark8s/controllers/mystery-tool"]' "$fx/examples/reference/kubernetes/ci/controllers/kustomization.yaml"
+  run autark8s_check --root "$fx" --only diagrams
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"component mystery-tool (cluster ci) has no entry in web-docs/components.yaml"* ]]
+}
+
+@test "diagrams fails for a catalogue logo file that does not exist, and names it" {
+  diagrams_tree
+  yq -i '.components.cilium.logo = "cilium/gone.svg"' "$fx/web-docs/components.yaml"
+  run autark8s_check --root "$fx" --only diagrams
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"logo file missing"*"cilium/gone.svg"* ]]
+}
+
+@test "diagrams fails for a catalogue that does not match its schema" {
+  diagrams_tree
+  yq -i '.components.cilium.colour = "red"' "$fx/web-docs/components.yaml"
+  run autark8s_check --root "$fx" --only diagrams
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"web-docs/components.yaml: does not match web-docs/components.schema.json"* ]]
 }
