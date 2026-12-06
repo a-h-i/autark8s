@@ -1,6 +1,27 @@
 # Observability
 
-One cluster holds every cluster's and every host's metrics, logs and traces: Mimir, Loki, Tempo, Grafana and Alertmanager, with their data in an object store. Every other cluster, and every host, runs Alloy and sends to that cluster's ingest.
+See every cluster's and every host's metrics, logs and traces in one Grafana, with alerts in Slack. One cluster holds the stack; every other cluster, and every host, sends to it.
+
+**Built from:**
+
+- [Mimir](https://grafana.com/oss/mimir/), [Loki](https://grafana.com/oss/loki/) and [Tempo](https://grafana.com/oss/tempo/). They store the metrics, logs and traces, in an object store.
+- [Grafana](https://grafana.com/oss/grafana/). It shows them, with the platform's dashboards.
+- [Alertmanager](https://prometheus.io/docs/alerting/latest/alertmanager/). It sends the alerts.
+- [Alloy](https://grafana.com/docs/alloy/latest/). It collects on every cluster and every host, and sends to the stack.
+- [Radar](https://radarhq.io), a web view of a cluster: what is broken, why, and what changed.
+
+**Use it when** you want to know that a cluster or a host is in trouble before the people who use it tell you, and to have one place to look when they do.
+
+**Skip it when** you already run an observability stack you would rather keep. This one has its own storage and its own upkeep.
+
+**You need:**
+
+- [DNS and certificates](dns-and-certificates.md) and volumes (`infra:topolvm`) on the cluster that holds the stack (step 1);
+- an S3-compatible object store, with three buckets (step 2);
+- an OpenID Connect provider, for signing in to Grafana and Radar (step 3);
+- a Slack workspace for the alerts, and a dead man's switch service that notices when they stop (step 4).
+
+## How it works
 
 - **The ingest's name** is `observability.<DNS_DOMAIN>`, with `DNS_DOMAIN` from `kubernetes/settings/dns-vars.yaml` ([DNS and certificates](dns-and-certificates.md)).
 - **Tenants:** each cluster is a tenant, named after it, and the hosts share the tenant `hosts`. A tenant has its own alerts and its own Slack channel.

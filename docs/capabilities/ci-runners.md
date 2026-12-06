@@ -1,8 +1,29 @@
 # CI runners
 
-GitHub Actions runners on your own cluster: Actions Runner Controller (ARC) starts a runner pod per job, a pull-through registry cache (Zot) keeps image pulls off the public registries' limits, and BuildKit builds images with a shared cache.
+Run your GitHub Actions jobs on your own cluster instead of on GitHub's hosted runners. A workflow picks a size in `runs-on`: `autark8s-ci-lite` or `autark8s-ci-heavy`.
 
-A workflow then names a size in `runs-on`: `autark8s-ci-lite` or `autark8s-ci-heavy`.
+**Built from:**
+
+- [Actions Runner Controller](https://github.com/actions/actions-runner-controller) (ARC), GitHub's operator for self-hosted runners. It starts a runner pod for each job.
+- [Zot](https://zotregistry.dev), an OCI registry, here a pull-through cache. It keeps the runners' image pulls off the public registries' limits.
+- [BuildKit](https://github.com/moby/buildkit), the engine behind `docker build`. It builds images with a cache that every job shares.
+
+**Use it when:**
+
+- jobs are long or heavy, and hosted runners' minutes cost more than a node of your own;
+- jobs need to reach what only your network reaches;
+- builds pull the same images and layers again and again, and a warm cache saves the time.
+
+**Skip it when:**
+
+- hosted runners are fast and cheap enough for your jobs: self-hosted runners are one more thing to keep running;
+- the repositories are public: GitHub advises against self-hosted runners there, because a pull request from anyone runs its code on them.
+
+**You need:**
+
+- a GitHub organisation or repository, and the right to register a GitHub App on it (step 2);
+- a Docker Hub account, for a read-only access token (step 3);
+- room for the runners: the starters assume a runners node with 48 GiB and 16 vCPUs (step 1).
 
 ## 1. Add the parts to the cluster
 

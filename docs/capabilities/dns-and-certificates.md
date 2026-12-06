@@ -1,6 +1,24 @@
 # DNS and certificates
 
-How a cluster serves HTTPS: one Gateway, DNS records written for its routes, and Let's Encrypt certificates for its apps' names.
+Serve a cluster's apps over HTTPS at names in your own DNS zone, with no record or certificate to manage by hand: each route gets its DNS record and its certificate on its own.
+
+**Built from:**
+
+- [Envoy Gateway](https://gateway.envoyproxy.io), an implementation of Kubernetes' Gateway API. It is the cluster's one way in.
+- [external-dns](https://kubernetes-sigs.github.io/external-dns/). It writes a DNS record for each route.
+- [cert-manager](https://cert-manager.io). It gets and renews a certificate from [Let's Encrypt](https://letsencrypt.org) for each name.
+
+**Use it when** a cluster serves anything that people or other systems reach by name. Most clusters do, and [Observability](observability.md) needs it on the cluster that holds the stack.
+
+**Skip it when** a cluster serves nothing outside itself. Such a cluster takes the self-signed issuer and no external-dns (step 1).
+
+**You need:**
+
+- a DNS zone at AWS Route 53 or Azure DNS. The Azure DNS parts have not run against Azure (step 3);
+- credentials that may change records in that zone, one for each controller (step 3);
+- an email address Let's Encrypt can write to (step 2).
+
+## How it works
 
 - **The Gateway** is Envoy Gateway's, on addresses from the cluster's load-balancer pool, which come from its vSwitch file ([Topology](../project/topology.md#vswitchesnameyaml-one-per-vswitch)).
 - **external-dns** writes the records of the cluster's HTTPRoutes into your DNS zone.

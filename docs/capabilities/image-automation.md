@@ -1,17 +1,22 @@
 # Image automation
 
-How to have a cluster deploy your own images as they are built, without a person changing a tag.
+Have a cluster deploy new versions of an image as they are published, without a person changing a tag. Flux commits each new tag to your repository, so the repository stays the record of what runs: a deploy is a commit by Flux, and a rollback is a revert.
 
-## What it is
+**Built from:** [Flux's image automation](https://fluxcd.io/flux/guides/image-update/), two Flux controllers that watch an image's tags in a registry, pick the newest by a rule you give, and commit it.
 
-Flux can watch an image's tags in a registry, pick the newest by a rule you give it, and commit that tag to this repo. The cluster then applies the commit like any other. The repo stays the record of what runs: a deploy is a commit by Flux, and a rollback is a revert.
+**Use it when** a new version should deploy without a person:
 
-The `production` cluster runs it, to follow Forgejo's patch releases. Use it where a new version should deploy without a person:
+- **images you build yourself,** such as your own apps: each build deploys as it lands in the registry;
+- **a third-party image whose patch releases you trust,** within a version range you chose. The reference project's `production` cluster follows Forgejo's patch releases this way.
 
-- **Images you build yourself,** such as your own apps: each build deploys as it lands in the registry.
-- **A third-party image whose patch releases you trust,** within a version range you chose.
+**Skip it when** an upgrade can need a change beside the version, such as a chart or a new major version. Keep those for a person to review.
 
-Everything else this repo pins stays with a person: `scripts/outdated` finds the newer versions of the charts and images, and opens a pull request for each to be reviewed. Prefer that for anything whose upgrade can need a change beside the version, such as a chart or a new major version.
+**You need:**
+
+- the repository on GitHub, and a GitHub App that may push to it (step 2);
+- a registry Flux can list the image's tags in.
+
+## How it works
 
 Four objects do the work:
 
