@@ -4,12 +4,12 @@ Instructions for coding agents working in this repo. People start at [README.md]
 
 ## What this repo is
 
-Everything a host or a cluster runs is described here:
+The repo root is the platform: what Ansible, OpenTofu and Flux use to run hosts and clusters. A project is an adopter's repo, or `examples/reference/` here. It describes what runs:
 
 1. `topology/` says what each host offers, and which cluster runs on which hosts.
 2. Ansible installs the hosts and sets them up to run VMs.
 3. OpenTofu creates the VMs, which run Talos Linux, and bootstraps each cluster.
-4. Flux applies everything under `kubernetes/` from `main`, so every merge to `main` is a deploy.
+4. Flux applies the project's `kubernetes/` folder from `main`, so every merge to `main` is a deploy.
 
 ## Safety rules
 
