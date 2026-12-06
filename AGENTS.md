@@ -75,7 +75,7 @@ If one of these fails for lack of a key or of access, say so once and name the c
   - The pre-push hook runs every check and test on the commit being pushed. Don't run the full set by hand before each commit.
   - Don't skip the hook with `--no-verify`. If it fails, fix the cause.
   - A test or a check covers the platform's own machinery, on fixtures. None asserts what one cluster or app was configured to do.
-- **Release notes:** a change an adopter would notice adds its line to `docs/releases/next.md`, under `## Breaking`, `## Added`, `## Changed` or `## Fixed`.
+- **Release notes:** `docs/releases/next.md` is for what an adopter needs to know, not a history of changes: git holds that. Add a line only when an adopter must act to take the release, or their project, hosts or clusters behave differently after it. Tests, CI, refactors, diagnostics and fixes to something never released get none ([docs/release-flow.md](docs/release-flow.md#2-the-notes-and-scriptsprepare-release)).
 - **Nothing here proves a change live.** The checks and tests are static. After an apply, verify what a user would see, for every kind of user: the admin's path, a plain member's, and no sign-in at all. Look at logs, public URLs and Flux's status before you say it works.
 - **A breaking merge:** say when a merge to `main` would break a running cluster the moment Flux applies it.
 - **Keep your context small.** Search for the line you need instead of reading a long file. Send a large read, such as an upstream chart or source tree, to a subagent with a narrow question.

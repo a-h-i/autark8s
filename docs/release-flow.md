@@ -18,7 +18,22 @@ A release is a tag, `vX.Y.Z`, or `vX.Y.Z-rc.N` for a candidate. A candidate is a
 
 ## 2. The notes, and `scripts/prepare-release`
 
-A change an adopter would notice adds its line to `docs/releases/next.md` as it lands, under `## Breaking`, `## Added`, `## Changed` or `## Fixed`.
+The notes tell an adopter what a release changes for them. They are not a history of changes: git holds that.
+
+- **A change gets a line when** an adopter must do something to take the release, or their project, hosts or clusters behave differently once they have.
+- **A change gets no line when** an adopter would never meet it: tests, fixtures and CI, a refactor, the wording of a page, what a failure prints, a fix to something no release has shipped, the tooling of this repository.
+- **In doubt, ask what the adopter would do with the line.** If the answer is nothing, leave it out.
+
+The line goes into `docs/releases/next.md` in the same change, under one of four headings:
+
+| Heading       | What goes under it                                                             |
+| ------------- | ------------------------------------------------------------------------------ |
+| `## Breaking` | Something the adopter must do before or after the upgrade, with the step       |
+| `## Added`    | A component, command, setting or check they can now use                        |
+| `## Changed`  | A default, a behaviour or a check's rule they will meet, different from before |
+| `## Fixed`    | A fault of a published release that they could have hit, and what happens now  |
+
+A line says what changes for the adopter and what to do about it, in their terms: the command, the setting, the file in their project. It does not say how the change was made.
 
 ```sh
 scripts/prepare-release vX.Y.Z

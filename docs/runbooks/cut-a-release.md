@@ -7,7 +7,7 @@ Run every command from the repo root, on `main`, with everything committed and `
 
 ## 1. While you work
 
-A change an adopter would notice adds a line to `docs/releases/next.md`, under one of four headings: `## Breaking`, `## Added`, `## Changed` or `## Fixed`. Leave out a heading with nothing under it. No other heading is allowed.
+A change an adopter needs to know about adds a line to `docs/releases/next.md`, under one of four headings: `## Breaking`, `## Added`, `## Changed` or `## Fixed`. [The release flow](../release-flow.md#2-the-notes-and-scriptsprepare-release) says which changes those are. Leave out a heading with nothing under it. No other heading is allowed.
 
 ## 2. Prepare the release
 
