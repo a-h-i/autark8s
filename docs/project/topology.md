@@ -35,6 +35,8 @@ The resolvers are a tiered setting, with one chain for hosts and one for cluster
 
 A cluster never takes anything from a host, nor a host from a cluster. Ansible reads the host chain, and the topology module the cluster chain. `primary` and `secondary` are each an IPv4 or IPv6 address.
 
+`observability.base_remote_url` is optional: the base URL every host and cluster sends its metrics, logs and traces to, as `https://<host>` or `https://<host>/<path>`, with no port, query or trailing slash. Without it, they send to `https://observability.<DNS_DOMAIN>`, with `DNS_DOMAIN` from `kubernetes/settings/dns-vars.yaml`: the ingest of the [Observability](../capabilities/observability.md) capability.
+
 `state` is optional: the S3-compatible bucket that holds every cluster's OpenTofu state, as `bucket`, `region` and `endpoint` (an `https` URL), all three together. `autark8s add cluster:tofu` writes them into a new cluster's root.
 
 ## `hosts/<name>.yaml`: one per host

@@ -33,7 +33,7 @@ func hostCommand() *cobra.Command {
 				return err
 			}
 			report.Created(cmd.OutOrStdout(), root, path)
-			fmt.Fprintln(cmd.OutOrStdout(), "next, once the file describes the host:\n  autark8s-host-luks-init: gives the host its disk passphrase, in ansible/inventory/host_vars/"+args[0]+".sops.yaml\n  add ansible/inventory/group_vars/hosts.sops.yaml once, for every host: alloy_ingest_url_unencrypted alloy_ingest_password")
+			fmt.Fprintln(cmd.OutOrStdout(), "next, once the file describes the host:\n  autark8s-host-luks-init: gives the host its disk passphrase, in ansible/inventory/host_vars/"+args[0]+".sops.yaml\n  add ansible/inventory/group_vars/hosts.sops.yaml once, for every host: alloy_ingest_password")
 			return nil
 		},
 	}

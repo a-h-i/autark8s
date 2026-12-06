@@ -99,14 +99,14 @@ autark8s-secret-skeleton --secret alloy/alloy-ingest kubernetes/<cluster>/contro
 
 ### The hosts
 
-Ansible reads the address and the password from `ansible/inventory/group_vars/hosts.sops.yaml`, once for every host:
+Ansible reads the password from `ansible/inventory/group_vars/hosts.sops.yaml`, once for every host:
 
 ```sh
-autark8s-secret-skeleton ansible/inventory/group_vars/hosts.sops.yaml alloy_ingest_url_unencrypted alloy_ingest_password
+autark8s-secret-skeleton ansible/inventory/group_vars/hosts.sops.yaml alloy_ingest_password
 ```
 
-- **`alloy_ingest_url_unencrypted`** is the ingest's address, `https://observability.<DNS_DOMAIN>`. SOPS leaves a key that ends in `_unencrypted` readable, so the address shows in a diff.
 - **`alloy_ingest_password`** is the one password all hosts share, for the user `hosts`.
+- **The address** is `observability.base_remote_url` of `autark8s.yaml`, else `https://observability.<DNS_DOMAIN>` ([the project's settings](../project/topology.md#autark8syaml-the-projects-settings)). An `alloy_ingest_url_unencrypted` key in the file takes its place.
 - Change the file with `sops edit`, never in an editor: its integrity check covers the readable value too.
 
 ## 7. Dashboards

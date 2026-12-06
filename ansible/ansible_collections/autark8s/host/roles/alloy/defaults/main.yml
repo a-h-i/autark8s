@@ -2,6 +2,6 @@
 # Alloy on every host: host, systemd unit and cgroup metrics, the journal
 # and the SELinux audit log, pushed to the observability cluster's ingest.
 alloy_version: 1.22.0
-# Every host shares the `hosts` credential. alloy_ingest_url_unencrypted and
-# alloy_ingest_password come from ansible/inventory/group_vars/hosts.sops.yaml.
+# Every host shares the `hosts` credential. alloy_ingest_url_unencrypted comes from the inventory, and
+# alloy_ingest_password from ansible/inventory/group_vars/hosts.sops.yaml.
 alloy_ingest_username: hosts
