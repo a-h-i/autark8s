@@ -15,7 +15,7 @@ How the repo pins the tools it runs, and why with [mise](https://mise.jdx.dev/):
 - **Every tool the repo needs is in its registry,** or reachable by naming its backend: `aqua:` for a tool in the aqua registry, `pipx:` for a Python tool, `github:` for a release's asset.
 - **It verifies what it downloads:** by checksum, and by signature or build attestation where a tool publishes one ([aqua backend](https://mise.jdx.dev/dev-tools/backends/aqua.html)).
 - **The lock file pins what was resolved,** so a version means one file, on every machine ([mise.lock](https://mise.jdx.dev/dev-tools/mise-lock.html)).
-- **It runs the repo's tasks and installs its hook,** so one tool gives a new machine everything: `mise run check`, `mise run test`, `mise run format`, `mise run diagrams`, and the pre-push hook on entering the repo ([testing.md](testing.md)).
+- **It runs the repo's tasks and installs its hook,** so one tool gives a new machine everything: `mise run check`, `mise run test`, `mise run format`, `mise run diagrams`, and the pre-push hook on entering the repo ([testing.md](../docs/contributing/testing.md)).
 
 ## 3. Working with it
 

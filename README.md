@@ -66,7 +66,7 @@ Yes. The gain comes from owning the hardware, not from skipping virtualization.
 
 - **Design:** [design/README.md](design/README.md) lists the design pages, and says what in them is a rule, a choice of ours, or a sample to replace.
 - **Research:** [design/research/](design/research/README.md) holds the vendor facts behind the design, each with its source.
-- **Layout:** the map of this repo is in [design/layout.md](design/layout.md), and where a value is set in [design/settings-and-configuration.md](design/settings-and-configuration.md).
+- **Layout:** the map of this repo is in [docs/contributing/layout.md](docs/contributing/layout.md), and where a value is set in [design/settings-and-configuration.md](design/settings-and-configuration.md).
 - **Secrets:** in the repo, encrypted with SOPS and age; a file's path decides who can decrypt it ([design/secrets.md](design/secrets.md)).
 - **Labels:** Kubernetes' well-known keys first, our own only under `autark8s.org/` ([design/labelling-convention.md](design/labelling-convention.md)).
 
@@ -75,8 +75,8 @@ Yes. The gain comes from owning the hardware, not from skipping virtualization.
 - **[Runbooks](docs/runbooks/README.md):** one per goal, such as a new cluster or one more host in a cluster.
 - **[Procedures](docs/procedures/README.md):** steps several runbooks share, such as installing a host.
 - **[Troubleshooting](docs/troubleshooting/README.md):** what healthy looks like, how to check it, and the causes seen.
-- **[Image automation](docs/image-automation.md):** how to have a cluster deploy your own images as they are built.
-- **[Writing them](docs/runbook-writing-guide.md):** what makes a runbook, a procedure and a troubleshooting page. Dashboards and tests have guides too: [dashboards](docs/dashboard-writing-guide.md), [tests](docs/test-writing-guide.md).
+- **[Image automation](docs/capabilities/image-automation.md):** how to have a cluster deploy your own images as they are built.
+- **[Writing them](docs/contributing/runbook-writing-guide.md):** what makes a runbook, a procedure and a troubleshooting page. Dashboards and tests have guides too: [dashboards](docs/contributing/dashboard-writing-guide.md), [tests](docs/contributing/test-writing-guide.md).
 - **[AGENTS.md](AGENTS.md):** instructions for coding agents working in the repo.
 
 ## Current limitations

@@ -3,7 +3,7 @@
 - **The goal:** a host that runs clusters' VMs has a fresh system and is back in service.
 - **Triggered by:** a change to the layout or encryption of the system's drive or array, a new major OS version, a broken or compromised system, hardware Hetzner replaced or added, or a new use for the host.
 
-**Missing:** no steps are recorded for this goal. A runbook is written from a real run ([runbook-writing-guide.md](../runbook-writing-guide.md)).
+**Missing:** no steps are recorded for this goal. A runbook is written from a real run ([runbook-writing-guide.md](../contributing/runbook-writing-guide.md)).
 
 What is known:
 

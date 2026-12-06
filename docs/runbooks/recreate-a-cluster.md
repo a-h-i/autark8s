@@ -3,7 +3,7 @@
 - **The goal:** a cluster that existed runs again from nothing, with its data back.
 - **Triggered by:** a cluster lost beyond repair, a rebuild on other hosts, or a rebuild to change something that can't change in place.
 
-**Missing:** no steps are recorded for this goal. A runbook is written from a real run ([runbook-writing-guide.md](../runbook-writing-guide.md)).
+**Missing:** no steps are recorded for this goal. A runbook is written from a real run ([runbook-writing-guide.md](../contributing/runbook-writing-guide.md)).
 
 What is known:
 

@@ -158,6 +158,6 @@ Every object is Ready, and after a new build a commit by "Flux image automation"
 
 - **Two clusters, one branch:** each automation pushes to `main`. When two push at once, one is rejected and lands at its next run.
 - **`infra-configs` waits for it:** the automation is in that layer, which the `apps` layer depends on. A wrong App key or a missing Secret holds `apps` back until it is fixed.
-- **When it doesn't deploy:** [troubleshooting/image-automation.md](troubleshooting/image-automation.md).
-- **Network policy:** nothing to add. Flux's own policies for `flux-system` let its controllers reach the registry and GitHub ([network-policies.md](../design/networking/network-policies.md)).
+- **When it doesn't deploy:** [troubleshooting/image-automation.md](../troubleshooting/image-automation.md).
+- **Network policy:** nothing to add. Flux's own policies for `flux-system` let its controllers reach the registry and GitHub ([network-policies.md](../../design/networking/network-policies.md)).
 - **The checks:** an image tag changed by Flux is a commit like any other, and `mise run check` runs on it in CI unless the message skips it.

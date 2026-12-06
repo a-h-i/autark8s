@@ -17,13 +17,16 @@ sections:
     route: cli
     pages:
       - docs/cli/autark8s.md
+      - page: docs/cli/autark8s-hetzner-auction-watch.md
+        label: autark8s-hetzner-auction-watch
       - glob: docs/cli/*.md
-  - label: Guides
-    route: guides
+  - label: Capabilities
+    route: capabilities
     pages:
-      - docs/guides/dns-and-certificates.md
-      - docs/guides/observability.md
-      - docs/guides/ci-runners.md
+      - docs/capabilities/dns-and-certificates.md
+      - docs/capabilities/observability.md
+      - docs/capabilities/ci-runners.md
+      - docs/capabilities/image-automation.md
   - label: Runbooks
     route: runbooks
     index: docs/runbooks/README.md
@@ -34,10 +37,6 @@ sections:
       - docs/runbooks/add-an-app.md
       - docs/runbooks/add-an-observability-tenant.md
       - docs/runbooks/connect-grafana-to-the-dashboards.md
-      - docs/runbooks/cut-a-release.md
-      - docs/runbooks/recreate-a-cluster.md
-      - docs/runbooks/recreate-a-host.md
-      - docs/runbooks/retire-a-host.md
       - glob: docs/runbooks/*.md
   - label: Procedures
     route: procedures
@@ -61,8 +60,7 @@ sections:
       - docs/troubleshooting/host-boot-and-unlock.md
       - docs/troubleshooting/host-storage.md
       - docs/troubleshooting/host-network.md
-      - page: docs/troubleshooting/api-unreachable.md
-        was: [procedures/reach-the-api-through-another-host]
+      - docs/troubleshooting/api-unreachable.md
       - docs/troubleshooting/cross-vswitch-connectivity.md
       - docs/troubleshooting/public-address-not-answering.md
       - docs/troubleshooting/pod-cant-reach.md
@@ -82,7 +80,6 @@ sections:
       - design/hosts.md
       - design/control-plane.md
       - design/ci.md
-      - design/testing.md
       - design/opentofu.md
       - design/mise.md
       - design/sign-in-and-roles.md
@@ -110,7 +107,7 @@ sections:
         pages:
           - design/observability/observability.md
           - design/observability/alerting.md
-          - design/observability/libvirt_exporter.md
+          - design/observability/libvirt-exporter.md
           - glob: design/observability/*.md
       - group: Requirements
         route: requirements
@@ -119,13 +116,10 @@ sections:
           - design/requirements/data.md
           - glob: design/requirements/*.md
 exclude:
-  - docs/dashboard-writing-guide.md
-  - docs/hetzner-auction-watch.md
-  - docs/image-automation.md
-  - docs/release-flow.md
-  - docs/runbook-writing-guide.md
-  - docs/test-writing-guide.md
+  - docs/contributing/**
+  - docs/runbooks/recreate-a-cluster.md
+  - docs/runbooks/recreate-a-host.md
+  - docs/runbooks/retire-a-host.md
   - docs/releases/**
-  - design/layout.md
   - design/assets/**
   - design/research/**

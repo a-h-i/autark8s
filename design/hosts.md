@@ -9,7 +9,7 @@ What a host is for, what runs on it and what doesn't, and how to divide its memo
 - **Why light:**
   - **Less to break and to patch.** What isn't installed doesn't fail, and doesn't need an update or a reboot that stops every VM on the host.
   - **What the host uses, its VMs can't.** Memory and cores are divided once, in the host file ([§4](#4-memory)).
-  - **A host is replaceable.** With nothing of its own to keep, reinstalling one is a procedure, not a migration ([recreate-a-host.md](../docs/runbooks/recreate-a-host.md)).
+  - **A host is replaceable.** With nothing of its own to keep, reinstalling one is a procedure, not a migration ([install-a-host.md](../docs/procedures/install-a-host.md)).
 - **The cost:** anything that would be convenient to run on the host has to go in a cluster, even a small agent or a one-off tool.
 
 ## 2. The rules

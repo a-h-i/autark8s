@@ -1,6 +1,6 @@
 # Writing dashboards
 
-Dashboards live in `dashboards/`, one subfolder per area, and reach Grafana through Git Sync ([connect-grafana-to-the-dashboards.md](runbooks/connect-grafana-to-the-dashboards.md)). Each one answers a question.
+Dashboards live in `dashboards/`, one subfolder per area, and reach Grafana through Git Sync ([connect-grafana-to-the-dashboards.md](../runbooks/connect-grafana-to-the-dashboards.md)). Each one answers a question.
 
 ## A dashboard answers a question
 

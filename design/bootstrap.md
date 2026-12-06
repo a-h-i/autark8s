@@ -18,7 +18,7 @@ What must exist in a new cluster before Flux can run, why it is installed in the
 - **Flux is installed through the Flux Operator, not `flux bootstrap`.** The repo uses the operator's ResourceSets, and starting with it avoids a migration later.
 - **No separate first Flux layer for the policies.** The script applies the one folder a new cluster needs, so the three layers stay as they are.
 - **Flux reads the repo with a read-only deploy key.** Applying the repo never needs to write to it. The key's public half is kept readable beside the encrypted private half, so anyone can check it against the Git host without a key.
-  - A cluster that runs image automation does commit to the repo. It pushes through a second source with a credential of its own, and this key stays read-only ([image automation](../docs/image-automation.md)).
+  - A cluster that runs image automation does commit to the repo. It pushes through a second source with a credential of its own, and this key stays read-only ([image automation](../docs/capabilities/image-automation.md)).
 
 ## 3. The order, and why
 

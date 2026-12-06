@@ -1,4 +1,4 @@
-# The two controllers of image automation, added to the FluxInstance: docs/image-automation.md.
+# The two controllers of image automation, added to the FluxInstance: docs/capabilities/image-automation.md.
 apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 patches:

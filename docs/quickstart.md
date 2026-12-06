@@ -1,6 +1,6 @@
 # Quickstart
 
-From an empty folder to a first cluster that Flux keeps in line with your repository. Each step is short, and names the page that has the details. The Project pages describe each folder of a project, and the Guides add the optional parts.
+From an empty folder to a first cluster that Flux keeps in line with your repository. Each step is short, and names the page that has the details. The Project pages describe each folder of a project, and the Capabilities pages add what a cluster can do beyond the base.
 
 A project is your own repository. It holds what is yours: the hosts, the clusters, the settings and the secrets. The platform's parts arrive by version: the `autark8s` CLI and tools, the host collection for Ansible, the OpenTofu modules, and the Kubernetes artifact Flux applies. [examples/reference/](../examples/reference/README.md) is a whole project to read beside this page.
 
@@ -76,7 +76,7 @@ An admin can decrypt the project's secrets and log in to its hosts.
 
    It writes `ansible/inventory/host_vars/<host>.sops.yaml`. Commit it: a lost passphrase loses the host's encrypted drives.
 
-3. Say where hosts send their metrics and logs, once for all hosts. [Observability](guides/observability.md#the-hosts) has the two values.
+3. Say where hosts send their metrics and logs, once for all hosts. [Observability](capabilities/observability.md#the-hosts) has the two values.
 4. Install the host and set it up:
 
    ```sh
@@ -197,13 +197,13 @@ From here, a push to `main` is a deploy.
 
 ## Where to go next
 
-| You want                                               | Read                                                                  |
-| ------------------------------------------------------ | --------------------------------------------------------------------- |
-| HTTPS for your apps, with DNS records and certificates | [DNS and certificates](guides/dns-and-certificates.md)                |
-| Dashboards, logs, traces and alerts for every cluster  | [Observability](guides/observability.md)                              |
-| GitHub Actions runners on your own hardware            | [CI runners](guides/ci-runners.md)                                    |
-| People signing in with your identity provider          | [Talos](project/talos.md#oidcyaml-sign-in-to-the-api-servers)         |
-| Your first app                                         | [Adding an app](runbooks/add-an-app.md)                               |
-| One more cluster, host or admin                        | [Runbooks](runbooks/README.md) and [procedures](procedures/README.md) |
-| To find out what is wrong                              | [Troubleshooting](troubleshooting/README.md)                          |
-| A server to rent, when you use Hetzner                 | [`autark8s-hetzner-auction-watch`](hetzner-auction-watch.md)          |
+| You want                                               | Read                                                                      |
+| ------------------------------------------------------ | ------------------------------------------------------------------------- |
+| HTTPS for your apps, with DNS records and certificates | [DNS and certificates](capabilities/dns-and-certificates.md)              |
+| Dashboards, logs, traces and alerts for every cluster  | [Observability](capabilities/observability.md)                            |
+| GitHub Actions runners on your own hardware            | [CI runners](capabilities/ci-runners.md)                                  |
+| People signing in with your identity provider          | [Talos](project/talos.md#oidcyaml-sign-in-to-the-api-servers)             |
+| Your first app                                         | [Adding an app](runbooks/add-an-app.md)                                   |
+| One more cluster, host or admin                        | [Runbooks](runbooks/README.md) and [procedures](procedures/README.md)     |
+| To find out what is wrong                              | [Troubleshooting](troubleshooting/README.md)                              |
+| A server to rent, when you use Hetzner                 | [`autark8s-hetzner-auction-watch`](cli/autark8s-hetzner-auction-watch.md) |

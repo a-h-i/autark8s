@@ -16,7 +16,6 @@ Every page sorts what it says into three kinds, so you know what you may change:
 
 | Page                                                                         | What it covers                                                                                                                        |
 | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| [layout.md](layout.md)                                                       | The map of this repo: what each folder is, and where a new thing goes                                                                 |
 | [settings-and-configuration.md](settings-and-configuration.md)               | Where a value is set, which tool makes one cluster differ from another, and the gotchas                                               |
 | [bootstrap.md](bootstrap.md)                                                 | What a new cluster needs before Flux can run, in which order, and how Flux takes it over                                              |
 | [secrets.md](secrets.md)                                                     | Who can decrypt what, where a secret lives, and how to add one                                                                        |
@@ -31,14 +30,13 @@ Every page sorts what it says into three kinds, so you know what you may change:
 | [storage/ceph.md](storage/ceph.md)                                           | A suggested shape for replicated storage, for a cluster that needs it; the repo ships none                                            |
 | [observability/observability.md](observability/observability.md)             | One observability cluster that every cluster and host writes to: the stack, tenants, writers and retention                            |
 | [observability/alerting.md](observability/alerting.md)                       | Who is notified of what, where alerts are defined, and how fast one can be                                                            |
-| [observability/libvirt_exporter.md](observability/libvirt_exporter.md)       | What the libvirt exporter's metrics mean, where that isn't obvious                                                                    |
+| [observability/libvirt-exporter.md](observability/libvirt-exporter.md)       | What the libvirt exporter's metrics mean, where that isn't obvious                                                                    |
 | [ingress.md](ingress.md)                                                     | How outside traffic reaches an app: the Gateway, listeners, certificates and names                                                    |
 | [requirements/requirements.md](requirements/requirements.md)                 | What a cluster states it needs from its hosts, and how a check holds them to it; [data.md](requirements/data.md) is the one dimension |
 | [hosts.md](hosts.md)                                                         | What a host is for, what runs on it, and how to divide its memory and cores between itself and its VMs                                |
 | [networking/clusters-and-locations.md](networking/clusters-and-locations.md) | What a cluster should span, how clusters reach each other, and what is kept ready for joining them                                    |
 | [control-plane.md](control-plane.md)                                         | What runs on a control-plane node, what its memory goes to, and how big to make it                                                    |
 | [ci.md](ci.md)                                                               | A suggested shape for running GitHub Actions jobs on your own hardware, with the `ci` cluster as the worked case                      |
-| [testing.md](testing.md)                                                     | What is tested, where and when, what each check guards, and what the tests can't show                                                 |
 | [opentofu.md](opentofu.md)                                                   | Why OpenTofu and not Terraform, what the repo uses of it, and what that costs                                                         |
 | [mise.md](mise.md)                                                           | How the tools are pinned and verified, and why with mise                                                                              |
 | [research/](research/README.md)                                              | The vendor facts behind the design, one file per tool, each fact with its source                                                      |

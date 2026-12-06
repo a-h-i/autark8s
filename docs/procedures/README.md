@@ -1,6 +1,6 @@
 # Procedures
 
-Steps that several runbooks share, each written once. A procedure does one thing to one thing, says what it needs and what it leaves, and can be followed by itself. [runbook-writing-guide.md](../runbook-writing-guide.md) says when a step belongs here.
+Steps that several runbooks share, each written once. A procedure does one thing to one thing, says what it needs and what it leaves, and can be followed by itself. [runbook-writing-guide.md](../contributing/runbook-writing-guide.md) says when a step belongs here.
 
 | Procedure                                                                  | Does                                                                                               | Leaves                                                                                |
 | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |

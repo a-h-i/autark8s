@@ -12,7 +12,7 @@ How a cluster's Kubernetes and Talos APIs are reached from outside it: through a
 | A connection that comes from another control-plane host of the cluster never leaves this host   | The same config: such connections use a backend with no backup                                           |
 | A control plane admits the two ports only from its host's way-out address and the node network  | Talos's firewall, `tofu/modules/talos-config/patches/controlplane.yaml.tftpl`                            |
 
-The rendered config has script tests (`tests/scripts/api-proxy.bats`), and the host VM test runs the proxy against stand-ins ([testing.md](../testing.md)).
+The rendered config has script tests (`tests/scripts/api-proxy.bats`), and the host VM test runs the proxy against stand-ins ([testing.md](../../docs/contributing/testing.md)).
 
 ## 2. How a connection goes
 
