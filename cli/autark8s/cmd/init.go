@@ -10,6 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 )
 
@@ -39,8 +40,11 @@ func initCommand(version string) *cobra.Command {
 				return err
 			}
 			created, err := project.Init(dir, from)
+			if len(created) > 0 {
+				fmt.Fprintf(cmd.OutOrStdout(), "made %s an autark8s project\n", dir)
+			}
 			for _, name := range created {
-				fmt.Fprintf(cmd.OutOrStdout(), "created %s\n", filepath.Join(dir, name))
+				report.Created(cmd.OutOrStdout(), dir, filepath.Join(dir, name))
 			}
 			if err != nil {
 				return err

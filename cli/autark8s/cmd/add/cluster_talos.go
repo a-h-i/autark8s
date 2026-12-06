@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 )
 
@@ -27,7 +28,7 @@ func clusterTalosCommand() *cobra.Command {
 			}
 			made, err := project.AddClusterTalos(root, args[0])
 			for _, path := range made {
-				fmt.Fprintf(cmd.OutOrStdout(), "created %s/\n", path)
+				fmt.Fprintf(cmd.OutOrStdout(), "created %s/\n", report.Path(root, path))
 			}
 			if err != nil {
 				return err

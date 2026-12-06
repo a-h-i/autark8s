@@ -5,12 +5,12 @@
 package add
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 )
 
@@ -29,9 +29,7 @@ func clusterTofuCommand() *cobra.Command {
 			}
 			tofu.Cluster = args[0]
 			paths, err := project.AddClusterTofu(root, tofu)
-			for _, path := range paths {
-				fmt.Fprintf(cmd.OutOrStdout(), "created %s\n", path)
-			}
+			report.Created(cmd.OutOrStdout(), root, paths...)
 			return err
 		},
 	}

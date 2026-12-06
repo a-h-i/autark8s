@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 )
 
@@ -31,7 +32,7 @@ func hostCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "created %s\n", path)
+			report.Created(cmd.OutOrStdout(), root, path)
 			fmt.Fprintln(cmd.OutOrStdout(), "next, once the file describes the host:\n  autark8s-host-luks-init: gives the host its disk passphrase, in ansible/inventory/host_vars/"+args[0]+".sops.yaml\n  add ansible/inventory/group_vars/hosts.sops.yaml once, for every host: alloy_ingest_url_unencrypted alloy_ingest_password")
 			return nil
 		},

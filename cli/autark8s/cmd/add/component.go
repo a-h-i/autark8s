@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/component"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 )
@@ -28,12 +29,8 @@ func componentCommand() *cobra.Command {
 				return err
 			}
 			added, err := project.AddComponent(root, args[0], args[1])
-			for _, path := range added.Created {
-				fmt.Fprintf(cmd.OutOrStdout(), "created %s\n", path)
-			}
-			for _, path := range added.Changed {
-				fmt.Fprintf(cmd.OutOrStdout(), "changed %s\n", path)
-			}
+			report.Created(cmd.OutOrStdout(), root, added.Created...)
+			report.Changed(cmd.OutOrStdout(), root, added.Changed...)
 			if err != nil {
 				return err
 			}
@@ -46,7 +43,7 @@ func componentCommand() *cobra.Command {
 				fmt.Fprintf(out, "before %s applies it:\n", args[0])
 			}
 			for _, s := range added.Secrets {
-				fmt.Fprintf(out, "  add     %s: the Secret %s, with %s\n", s.File, s.Name, s.Keys)
+				fmt.Fprintf(out, "  add     kubernetes/%s/%s: the Secret %s, with %s\n", args[0], s.File, s.Name, s.Keys)
 			}
 			for _, ch := range added.Changes {
 				fmt.Fprintf(out, "  change  %s: %s\n", ch.File, ch.What)

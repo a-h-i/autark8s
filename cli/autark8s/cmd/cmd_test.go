@@ -38,12 +38,78 @@ func TestACommandFindsTheProjectFromAFolderInsideIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := filepath.Join(root, "topology", "hosts", "host-1.yaml")
-	if !strings.Contains(out, want) {
-		t.Errorf("output %q does not name %s", out, want)
+	if !strings.Contains(out, "created topology/hosts/host-1.yaml\n") {
+		t.Errorf("output %q does not name topology/hosts/host-1.yaml", out)
 	}
-	if _, err := os.Stat(want); err != nil {
+	if _, err := os.Stat(filepath.Join(root, "topology", "hosts", "host-1.yaml")); err != nil {
 		t.Error(err)
+	}
+}
+
+// pathsUnderRoot fails for each path after "created " or "changed " that is not relative to root or not there.
+func pathsUnderRoot(t *testing.T, root, out string) {
+	t.Helper()
+	for _, line := range strings.Split(out, "\n") {
+		var path string
+		switch {
+		case strings.HasPrefix(line, "created "), strings.HasPrefix(line, "changed "):
+			path = strings.TrimSuffix(strings.Fields(line)[1], ":")
+		default:
+			continue
+		}
+		path = strings.TrimSuffix(path, "/")
+		if filepath.IsAbs(path) {
+			t.Errorf("%q names an absolute path", line)
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(root, path)); err != nil {
+			t.Errorf("%q names a path that is not under the project's root: %v", line, err)
+		}
+	}
+}
+
+func TestEveryCommandNamesFilesRelativeToTheProjectRoot(t *testing.T) {
+	root := t.TempDir()
+	out, err := run(t, "init", root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "created autark8s.yaml\n") {
+		t.Errorf("init's output %q does not name autark8s.yaml", out)
+	}
+	pathsUnderRoot(t, root, out)
+	inside := filepath.Join(root, "kubernetes")
+	if _, err := run(t, "--project", inside, "add", "host", "host-1",
+		"--address", "198.51.100.10", "--region", "fsn1.hetzner", "--cpus", "4", "--memory-mib", "65536"); err != nil {
+		t.Fatal(err)
+	}
+	host := filepath.Join(root, "topology", "hosts", "host-1.yaml")
+	if err := os.WriteFile(host, []byte("name: host-1\nstorage:\n  volume_groups:\n    vms: { on: a }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"add", "host", "host-2", "--address", "198.51.100.11", "--region", "fsn1.hetzner", "--cpus", "4", "--memory-mib", "65536"},
+		{"add", "cluster:topology", "ci", "--host", "host-1", "--api-hostname", "k8s.ci.infra.example.com"},
+		{"add", "vswitch", "ingress", "--cluster", "ci"},
+		{"add", "cluster:talos", "ci"},
+		{"state", "set", "--bucket", "state", "--region", "region-1", "--endpoint", "https://s3.example.com"},
+		{"add", "cluster:tofu", "ci", "--modules", "oci://ghcr.io/a-h-i/autark8s/tofu?tag=v0.0.1"},
+		{"add", "cluster:kubernetes", "ci", "--artifact", "oci://ghcr.io/a-h-i/autark8s/kubernetes", "--tag", "v0.0.1"},
+		{"add", "component", "ci", "app:zot"},
+	} {
+		out, err := run(t, append([]string{"--project", inside}, args...)...)
+		if err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+		if !strings.Contains(out, "created ") && !strings.Contains(out, "changed ") {
+			t.Errorf("%v: output %q names no file", args, out)
+		}
+		pathsUnderRoot(t, root, out)
+		for _, line := range strings.Split(out, "\n") {
+			if strings.HasPrefix(line, "  add     ") && !strings.HasPrefix(line, "  add     kubernetes/ci/") {
+				t.Errorf("%v: %q does not name the secret's file from the project's root", args, line)
+			}
+		}
 	}
 }
 
