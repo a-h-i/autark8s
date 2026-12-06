@@ -1,0 +1,34 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: db-postgres-backup
+    namespace: forgejo
+type: Opaque
+stringData:
+    access-key-id: ""
+    secret-access-key: ""
+    region: ""
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBmcXVlUFV1cUZyYlNKNFU1
+            VWx6SDFZN1lQSEFlTGVnQkdSRDVpRmVtVzNJCjdUL2RvQ0xYdE9UaDc5dzlXd2pV
+            M3VLMXJwM0hLM3BHbjlRTnVHclRETnMKLS0tIFVoVGh6NENQZVNGQjV2eFBPSmt2
+            SnU2cmhjRGMzalFYN1VqdHVBTEtyV0EKVfuZj6SRajbq0EDCgWnNZZZuVY/Jy9yw
+            NSuIKKck7lt6dnhBMQvuYxb1pQudOyo4k1qZPpXTBbRMf73zuLDzsg==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1gwwt4a2sqe8hk5ussehhypcphm4urgl7gzreqxxr76jskc2wmanqgzfgvd
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBIS3hpYW8wNGd2em9RM2Zp
+            UzVqaTVDYlkybzdNWjFnVmxFTDNNL0ZHL3lRCnUrUzZWemZpZi9lNEtEcWFWSUVY
+            c0FaVmp1a3A4YlNoL3VOZm5uekx6c1kKLS0tIDFPVWRuelNIMzJ5QTJwaitQbW5t
+            WXBLRFdZSGo5VElNemJScjc0dzlCNmcKpKp/oL8boYZi00vTLGEGPhA1phQ9EqiL
+            0vXYdIi8y7EGhgNx2jv3JFWFY5ySKVTSwgqqW4p4EXWwdlFmbre25Q==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1rvwkzxhduqrq23n842ng9ull2me0pq3wu99es9xajzxe6gk54q4qq44q2u
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-06T11:29:47Z"
+    mac: ENC[AES256_GCM,data:BsTj9a4lgMD37nbR2LdSy1ZRI/065J2CykeQz5E7rP4I+ldaI2eQoVY2zwXreHpr2klY+vzr14TV3FLU0ZT/KqBp9d01XFXCVios/ACyR5hpCxg/7Y1K3VhUg+6a/Pvn6aORMW1OxmDp4x7GcADVoWvSXjuuLeXe+q1UY7cf5W0=,iv:kJvsxKiQid0QPwl6Wd2bdU07Oc1f0ArK9JbpWWtoXu4=,tag:xtmxdcJ//3F4AXktLgHzpw==,type:str]
+    version: 3.13.3

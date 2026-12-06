@@ -12,7 +12,7 @@ A project's `topology/` folder: what each host offers, and what each cluster run
   - **Rules:** the module checks the rules below, across fields and files, when OpenTofu plans. Its tests run in `autark8s-check`, as the `tofu-test` check, and plan every cluster of the reference project.
 - **Every field is required** unless its table says optional.
 - **Editors:** each file's first line names its schema (`# yaml-language-server: $schema=…`), so an editor with the YAML language server checks the file as you type. Start a new file with the same line.
-- **The files in [examples/reference/topology/](../../examples/reference/topology/) are examples:** three made-up hosts, `host-1` to `host-3`, one vSwitch, and the clusters `observability`, `ci` and `forgejo`. Their addresses are documentation addresses. Replace them with your own.
+- **The files in [examples/reference/topology/](../../examples/reference/topology/) are examples:** three made-up hosts, `host-1` to `host-3`, one vSwitch, and the clusters `observability`, `ci` and `production`. Their addresses are documentation addresses. Replace them with your own.
 
 ## `autark8s.yaml`: the project's settings
 

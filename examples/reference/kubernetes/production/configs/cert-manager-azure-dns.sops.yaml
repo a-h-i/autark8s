@@ -1,0 +1,32 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: cert-manager-azure-dns
+    namespace: cert-manager
+type: Opaque
+stringData:
+    client_secret: ""
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBOTERUbmZtK0Y2RGQ4UVgr
+            bTF1NTIyL1EyY3plQkw3TTFpc21jQ1lNMFZBCmt1UXROcWVTcWdOdUhKWUFidTlW
+            NFNjZURQSmhwSzNSbWJ1U0VPVjRVejAKLS0tIFJDOGhvOXA1bWoyWVpWdkVyYWRU
+            c1pOeTF4UWsvRUxxdjFJL3dTM1VXMzQK/JgMyj2nmgG8h1C/Geo5UuOO0Zrs819V
+            epTTQmLxQtN1zE9n4yOJJwIxv2SvGGelQ/u9Nv/rjSuTSETlsPjz2w==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1gwwt4a2sqe8hk5ussehhypcphm4urgl7gzreqxxr76jskc2wmanqgzfgvd
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSB0QW9qSXprOXZjc1h6NWQ3
+            b0NXN2FKQUNoZ1FLdVZjSURLYlBIYUtKam1BCmRRRDFpYkdzZnRnYWJqTGNrQjYw
+            UXM0dEFPTXUxcXIzVzlGendOUFgxSkkKLS0tIHBWY2V2Ync5YkY4ZjZoTy9kekpq
+            M1h2UEF0MmtrZ3N6TW5QSzc1M0JmczQKHwzsVK76M3+SZoiMwZHu6x2dLtuo+gZx
+            dCFsigRMX03NtFo1ZIwSu6Uqkw6+ZZd9xC5KVdqdQI7RwVDw4SsOAQ==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1rvwkzxhduqrq23n842ng9ull2me0pq3wu99es9xajzxe6gk54q4qq44q2u
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-06T11:29:47Z"
+    mac: ENC[AES256_GCM,data:O3rBUekr3Ftj4CjwjKw9uek9e0nh8FcfqUfxhSuXdgwXai79pnXWt8b+36D04VZMtaHxZB0tF1Qd9Zo0mbGESAa5gajOI7VI2cRFcjoAjs4w97QLFiKCI1ALrN/amgMjnSAj8EQoPXuGZWHbEo6uBXjqwPiy0gcL4t+lpqyGJdE=,iv:2Id9SheJPiSnNiMYn54Qw9+Yc4wioCFEeJwMriFSeHA=,tag:KSENBE33CZYT2x065zy3vg==,type:str]
+    version: 3.13.3

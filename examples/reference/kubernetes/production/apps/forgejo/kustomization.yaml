@@ -1,4 +1,4 @@
-# Forgejo on the forgejo cluster, at git.example.com.
+# Forgejo on the production cluster, at git.example.com.
 # forgejo-admin.sops.yaml is its first admin account (keys username, password).
 # db-postgres-backup.sops.yaml is the bucket's credential (keys access-key-id, secret-access-key, region).
 apiVersion: kustomize.config.k8s.io/v1beta1

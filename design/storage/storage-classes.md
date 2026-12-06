@@ -70,6 +70,6 @@ What the example clusters have. Yours follow from your topology.
 | --------------- | ---------------------------------------- | --------------------------------------------- | ---------------- |
 | `ci`            | NVMe on one host                         | `nvme-encrypted`, `any-disk`                  | `nvme-encrypted` |
 | `observability` | NVMe on two hosts                        | `nvme-encrypted`, `any-disk`                  | `nvme-encrypted` |
-| `forgejo`       | An SSD on one host, an NVMe on the other | `nvme-encrypted`, `ssd-encrypted`, `any-disk` | `any-disk`       |
+| `production`    | An SSD on one host, an NVMe on the other | `nvme-encrypted`, `ssd-encrypted`, `any-disk` | `any-disk`       |
 
-- **`forgejo` shows the mixed case.** Its data disks are named `ssd` and `nvme`, since a name means one type. Forgejo's repositories and its database claim `any-disk`, so they run on either worker.
+- **`production` shows the mixed case.** Its data disks are named `ssd` and `nvme`, since a name means one type. Forgejo's repositories and its database claim `any-disk`, so they run on either worker.

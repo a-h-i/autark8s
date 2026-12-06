@@ -11,8 +11,8 @@ x-admins: &admins
 # Cluster keys: one per cluster.
 x-cluster-keys:
   ci: &cluster-ci age15rsl0atukywgj2zvdddyuykqer4nz4udwrtxw2qu3q977w96lvxqhpx4w3
-  forgejo: &cluster-forgejo age10stk0g7fslk7ed8ukecwqj75c37flnlx8pz00km6fmm2cnzq03eqapxu7w
   observability: &cluster-observability age1uwsugjywtucet2zwealrgerxh55yfmlp2zdu6y902dyyufgz8a7shxpgl2
+  production: &cluster-production age1rvwkzxhduqrq23n842ng9ull2me0pq3wu99es9xajzxe6gk54q4qq44q2u
 
 creation_rules:
   # The ci cluster's secrets: admins plus the cluster's key. Only data and stringData are
@@ -22,13 +22,6 @@ creation_rules:
     age:
       - *admin-example-admin
       - *cluster-ci
-  # The forgejo cluster's secrets: admins plus the cluster's key. Only data and stringData are
-  # encrypted: Flux can't decrypt a manifest whose apiVersion, kind or metadata is encrypted.
-  - path_regex: kubernetes/forgejo/.*\.sops\.ya?ml$
-    encrypted_regex: ^(data|stringData)$
-    age:
-      - *admin-example-admin
-      - *cluster-forgejo
   # The observability cluster's secrets: admins plus the cluster's key. Only data and stringData are
   # encrypted: Flux can't decrypt a manifest whose apiVersion, kind or metadata is encrypted.
   - path_regex: kubernetes/observability/.*\.sops\.ya?ml$
@@ -36,6 +29,13 @@ creation_rules:
     age:
       - *admin-example-admin
       - *cluster-observability
+  # The production cluster's secrets: admins plus the cluster's key. Only data and stringData are
+  # encrypted: Flux can't decrypt a manifest whose apiVersion, kind or metadata is encrypted.
+  - path_regex: kubernetes/production/.*\.sops\.ya?ml$
+    encrypted_regex: ^(data|stringData)$
+    age:
+      - *admin-example-admin
+      - *cluster-production
   # Talos, OpenTofu and Ansible secrets, and the credentials of outside accounts: admins only.
   - path_regex: (talos|tofu|ansible|accounts)/.*\.sops\.ya?ml$
     age: *admins
