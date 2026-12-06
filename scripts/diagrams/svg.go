@@ -1,0 +1,71 @@
+package main
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+const canvasWidth = 880
+
+const fontStack = "Inter, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif"
+
+// num formats a coordinate with six significant digits, so output is stable.
+func num(v float64) string { return strconv.FormatFloat(v, 'g', 6, 64) }
+
+func escape(s string) string {
+	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;").Replace(s)
+}
+
+// style builds a style attribute value from a fill and a stroke token.
+func style(fill, stroke string) string {
+	return "fill:" + fill + ";stroke:" + stroke
+}
+
+func v(token string) string { return "var(--" + token + ")" }
+
+type canvas struct{ b strings.Builder }
+
+func newCanvas(height float64, title, desc string) *canvas {
+	c := &canvas{}
+	h := num(height)
+	fmt.Fprintf(&c.b, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %s" width="%d" height="%s" role="img" aria-labelledby="t d" font-family="%s">`+"\n",
+		canvasWidth, h, canvasWidth, h, fontStack)
+	fmt.Fprintf(&c.b, "  <title id=\"t\">%s</title>\n  <desc id=\"d\">%s</desc>\n", escape(title), escape(desc))
+	c.b.WriteString(styleBlock())
+	c.b.WriteString(`  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" style="fill:var(--text-3)"/></marker></defs>` + "\n")
+	c.rect(0.5, 0.5, canvasWidth-1, height-1, 10, 1, "", style(v("canvas"), v("border-subtle")))
+	return c
+}
+
+func (c *canvas) rect(x, y, w, h, r, sw float64, dash, st string) {
+	d := ""
+	if dash != "" {
+		d = ` stroke-dasharray="` + dash + `"`
+	}
+	fmt.Fprintf(&c.b, `  <rect x="%s" y="%s" width="%s" height="%s" rx="%s" stroke-width="%s"%s style="%s"/>`+"\n",
+		num(x), num(y), num(w), num(h), num(r), num(sw), d, st)
+}
+
+type textOpts struct {
+	size   float64
+	weight int
+	anchor string
+	fill   string
+}
+
+func (c *canvas) text(x, y float64, s string, o textOpts) {
+	attrs := ""
+	if o.weight != 0 {
+		attrs += fmt.Sprintf(` font-weight="%d"`, o.weight)
+	}
+	if o.anchor != "" {
+		attrs += ` text-anchor="` + o.anchor + `"`
+	}
+	fmt.Fprintf(&c.b, `  <text x="%s" y="%s" font-size="%s"%s style="fill:%s">%s</text>`+"\n",
+		num(x), num(y), strconv.FormatFloat(o.size, 'g', 4, 64), attrs, o.fill, escape(s))
+}
+
+func (c *canvas) raw(s string) { c.b.WriteString(s + "\n") }
+
+func (c *canvas) bytes() []byte { return []byte(c.b.String() + "</svg>\n") }

@@ -27,6 +27,10 @@ setup() {
 
 setup_file() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
+  # setup replaces HOME; the diagrams check builds a Go module that needs the real caches.
+  DIAGRAMS_GOMODCACHE=$(go env GOMODCACHE)
+  DIAGRAMS_GOCACHE=$(go env GOCACHE)
+  export DIAGRAMS_GOMODCACHE DIAGRAMS_GOCACHE
   cp -r "$repo/kubernetes" "$BATS_FILE_TMPDIR/platform"
 }
 
@@ -1962,4 +1966,39 @@ YAML
   run autark8s_check --root "$fx" --only web-docs
   [ "$status" -eq 1 ]
   [[ "$output" == *"does not match web-docs/nav.schema.json"* ]]
+}
+
+# diagrams_tree: the generator, the example topology and the logos in the fixture, with the SVGs generated.
+diagrams_tree() {
+  export GOMODCACHE=$DIAGRAMS_GOMODCACHE GOCACHE=$DIAGRAMS_GOCACHE
+  mkdir -p "$fx/scripts" "$fx/examples/reference"
+  cp -r "$repo/scripts/diagrams" "$fx/scripts/"
+  cp -r "$repo/examples/reference/topology" "$fx/examples/reference/"
+  cp -r "$repo/design" "$fx/design"
+  (cd "$fx/scripts/diagrams" && go run . --root "$fx")
+}
+
+@test "diagrams passes when the committed SVGs are what the generator writes, and a tree with no generator" {
+  run autark8s_check --root "$fx" --only diagrams
+  [ "$status" -eq 0 ]
+  diagrams_tree
+  run autark8s_check --root "$fx" --only diagrams
+  [ "$status" -eq 0 ]
+}
+
+@test "diagrams fails when the topology changed and an SVG did not, and names the file" {
+  diagrams_tree
+  yq -i '.node_pools.workers.nodes.observability-worker-2.host = "host-3"' "$fx/examples/reference/topology/clusters/observability.yaml"
+  run autark8s_check --root "$fx" --only diagrams
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"design/assets/architecture-overview.svg: not what scripts/diagrams generates"* ]]
+  [[ "$output" != *"architecture-layers.svg"* ]]
+}
+
+@test "diagrams fails when a cluster has no caption" {
+  diagrams_tree
+  yq -i 'del(.overview.captions.ci)' "$fx/scripts/diagrams/diagrams.yaml"
+  run autark8s_check --root "$fx" --only diagrams
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"cluster ci has no caption"* ]]
 }

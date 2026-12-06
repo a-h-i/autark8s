@@ -32,6 +32,12 @@ run = [
   "AUTARK8S_PLATFORM={{ config_root }}/kubernetes autark8s-check --root examples/reference",
 ]
 
+# `mise run diagrams`: writes the README's two architecture diagrams to design/assets/.
+[tasks.diagrams]
+description = "Generate the README's architecture diagrams"
+dir = "scripts/diagrams"
+run = "go run . --root ../.."
+
 # `mise run test`: the script tests, one per CPU at a time.
 [tasks.test]
 description = "Run the script tests in parallel (bats tests/scripts)"

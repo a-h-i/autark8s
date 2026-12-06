@@ -1,0 +1,182 @@
+package main
+
+import (
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+)
+
+const (
+	hostsLeft, hostsWidth = 20.0, 840.0
+	hostGap               = 18.0
+	hostsTop              = 102.0
+	hostHead              = 38.0
+	bandHeight            = 78.0
+	bandGap               = 8.0
+	nodeHeight            = 36.0
+	nodeSlots             = 3
+	bandGapText           = 16.0
+)
+
+// textWidth estimates the width of s at the font size, as label does.
+func textWidth(s string, size float64) float64 {
+	return float64(utf8.RuneCountInString(s)) * size * 0.55
+}
+
+var numberWords = []string{"zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"}
+
+func numberWord(n int) string {
+	if n < len(numberWords) {
+		return numberWords[n]
+	}
+	return strconv.Itoa(n)
+}
+
+// counted is "three hosts" or "one host".
+func counted(n int, noun string) string {
+	if n == 1 {
+		return numberWord(n) + " " + noun
+	}
+	return numberWord(n) + " " + noun + "s"
+}
+
+// describe fills {hosts} and {clusters} in the description with the counts, as words.
+func describe(desc string, hosts, clusters int) string {
+	return strings.NewReplacer("{hosts}", counted(hosts, "host"), "{clusters}", counted(clusters, "cluster")).Replace(desc)
+}
+
+// band is a cluster's run of adjacent hosts: the first and last column, and its nodes per column.
+type band struct {
+	cluster     int
+	first, last int
+	nodes       map[int][]string
+}
+
+// bandsOf splits a cluster into one band per run of adjacent hosts it has nodes on.
+func bandsOf(index int, c Cluster, hosts []string) []band {
+	column := map[string]int{}
+	for i, h := range hosts {
+		column[h] = i
+	}
+	nodes := map[int][]string{}
+	for _, n := range c.Nodes {
+		nodes[column[n.Host]] = append(nodes[column[n.Host]], c.label(n))
+	}
+	var cols []int
+	for col := range nodes {
+		cols = append(cols, col)
+	}
+	sort.Ints(cols)
+	var bands []band
+	for _, col := range cols {
+		if last := len(bands) - 1; last >= 0 && bands[last].last == col-1 {
+			bands[last].last = col
+			bands[last].nodes[col] = nodes[col]
+			continue
+		}
+		bands = append(bands, band{cluster: index, first: col, last: col, nodes: map[int][]string{col: nodes[col]}})
+	}
+	return bands
+}
+
+// renderOverview draws the hosts, and each cluster as bands across the hosts it runs on.
+func renderOverview(cfg OverviewConfig, t Topology) ([]byte, error) {
+	if len(t.Hosts) == 0 || len(t.Clusters) == 0 {
+		return nil, fmt.Errorf("the topology has no hosts or no clusters")
+	}
+	for _, c := range t.Clusters {
+		if cfg.Captions[c.Name] == "" {
+			return nil, fmt.Errorf("cluster %s has no caption in diagrams.yaml", c.Name)
+		}
+		if len(c.Nodes) == 0 {
+			return nil, fmt.Errorf("cluster %s has no nodes", c.Name)
+		}
+	}
+	nHosts := float64(len(t.Hosts))
+	hostWidth := (hostsWidth - hostGap*(nHosts-1)) / nHosts
+	hostX := func(i int) float64 { return hostsLeft + float64(i)*(hostWidth+hostGap) }
+
+	slots := nodeSlots
+	for i, c := range t.Clusters {
+		for _, b := range bandsOf(i, c, t.Hosts) {
+			for _, ns := range b.nodes {
+				slots = max(slots, len(ns))
+			}
+		}
+	}
+	nodeWidth := (hostWidth - 40 - 8*float64(slots-1)) / float64(slots)
+
+	bottom := hostsTop + hostHead + float64(len(t.Clusters))*(bandHeight+bandGap) + 2
+	c := newCanvas(bottom+100, cfg.Title, describe(cfg.Description, len(t.Hosts), len(t.Clusters)))
+
+	c.rect(20, 20, 840, 66, 8, 1, "", style(v("elevated"), v("accent")))
+	c.text(40, 48, cfg.Repository.Title, textOpts{size: 17, weight: 600, fill: v("text")})
+	c.text(40, 70, cfg.Repository.Text, textOpts{size: 13.5, fill: v("text-2")})
+
+	for i, h := range t.Hosts {
+		x := hostX(i)
+		c.rect(x, hostsTop, hostWidth, bottom-hostsTop, 8, 1, "", style(v("surface"), v("border-strong")))
+		c.text(x+14, hostsTop+25, h, textOpts{size: 15, weight: 600, fill: v("text")})
+		c.text(x+hostWidth-14, hostsTop+25, cfg.HostCaption, textOpts{size: 13, anchor: "end", fill: v("text-3")})
+	}
+
+	y := hostsTop + hostHead
+	for i, cl := range t.Clusters {
+		colour := clusterVars[i%len(clusterVars)][2:]
+		bandStyle := fmt.Sprintf("fill:var(--%s);fill-opacity:0.12;stroke:var(--%s)", colour, colour)
+		for _, b := range bandsOf(i, cl, t.Hosts) {
+			bx := hostX(b.first) + 8
+			bw := hostX(b.last) + hostWidth - hostX(b.first) - 16
+			nameWidth := textWidth(cl.Name, 14.5)
+			if need := 24 + nameWidth; need > bw {
+				return nil, fmt.Errorf("cluster %s: its name needs %.0fpx, its band is %.0fpx; the name does not fit its host span, shorten the cluster name", cl.Name, need, bw)
+			}
+			if need := 24 + bandGapText + nameWidth + textWidth(cfg.Captions[cl.Name], 13); need > bw {
+				return nil, fmt.Errorf("cluster %s: name and caption need %.0fpx, its band is %.0fpx; shorten its caption in diagrams.yaml", cl.Name, need, bw)
+			}
+			c.rect(bx, y, bw, bandHeight, 8, 1.5, "", bandStyle)
+			c.text(bx+12, y+21, cl.Name, textOpts{size: 14.5, weight: 600, fill: v("text")})
+			c.text(bx+bw-12, y+21, cfg.Captions[cl.Name], textOpts{size: 13, anchor: "end", fill: v("text-2")})
+			for col := b.first; col <= b.last; col++ {
+				for k, label := range b.nodes[col] {
+					if need := textWidth(label, 13) + 8; need > nodeWidth {
+						return nil, fmt.Errorf("cluster %s: node label %q needs %.0fpx, a node box is %.0fpx", cl.Name, label, need, nodeWidth)
+					}
+					nx := hostX(col) + 20 + float64(k)*(nodeWidth+8)
+					c.rect(nx, y+32, nodeWidth, nodeHeight, 5, 1, "", style(v("surface"), v(colour)))
+					c.text(nx+nodeWidth/2, y+32+nodeHeight/2+4.5, label, textOpts{size: 13, anchor: "middle", fill: v("text")})
+				}
+			}
+		}
+		y += bandHeight + bandGap
+	}
+
+	legend(c, cfg.Legend, min(len(t.Clusters), len(clusterVars)), bottom+22)
+	c.text(canvasWidth/2, bottom+22+56, cfg.Footer, textOpts{size: 14, anchor: "middle", fill: v("text-3")})
+	return c.bytes(), nil
+}
+
+// legend draws the three swatches and their labels, centred, with the top of the swatches at y.
+func legend(c *canvas, l Legend, clusters int, y float64) {
+	const textSize, gap = 13.5, 30.0
+	width := func(label string, lead float64) float64 {
+		return lead + float64(utf8.RuneCountInString(label))*textSize*0.5
+	}
+	clusterLead := 20*float64(clusters-1) + 26
+	widths := []float64{width(l.Host, 36), width(l.Node, 36), width(l.Cluster, clusterLead)}
+	x := (canvasWidth - (widths[0] + widths[1] + widths[2]) - 2*gap) / 2
+
+	c.rect(x, y, 26, 18, 4, 1, "", style(v("surface"), v("border-strong")))
+	c.text(x+36, y+14, l.Host, textOpts{size: textSize, fill: v("text")})
+	x += widths[0] + gap
+	c.rect(x, y, 26, 18, 4, 1, "", style(v("surface"), v("border-control")))
+	c.text(x+36, y+14, l.Node, textOpts{size: textSize, fill: v("text")})
+	x += widths[1] + gap
+	for i := 0; i < clusters; i++ {
+		colour := clusterVars[i][2:]
+		c.rect(x+float64(i)*20, y, 16, 18, 4, 1.5, "", fmt.Sprintf("fill:var(--%s);fill-opacity:0.12;stroke:var(--%s)", colour, colour))
+	}
+	c.text(x+clusterLead, y+14, l.Cluster, textOpts{size: textSize, fill: v("text")})
+}
