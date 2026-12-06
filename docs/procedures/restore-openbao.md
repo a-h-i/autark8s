@@ -9,10 +9,11 @@ After a first start that failed half way, OpenBao stays sealed and has no admin,
   - the `admin` role at the operators' OpenID Connect provider;
   - read access to the snapshot bucket, and the `aws` and `bao` CLIs;
   - the cluster's kubeconfig (`eval "$(autark8s-kubeconfig <cluster>)"`).
-- **After a rebuild:** keep the `apps` Kustomization suspended until the restore is done (`flux suspend kustomization apps -n flux-system`, then `flux resume`), so no app starts with values the new OpenBao generated.
 - **Leaves:** OpenBao holding the snapshot's data, on all three replicas, and every `ExternalSecret` synced from it.
 
-1. **Pick the snapshot** (person). The endpoint and bucket are in `kubernetes/<cluster>/controllers/openbao/cluster.yaml`:
+1. **After a rebuild, keep the apps stopped** (person). A project whose apps generate secrets suspends `apps` through its cluster's `kustomization.yaml` before the rebuild, so no app starts with values the new OpenBao generated; see the reference project's README ([Rebuilding the cluster](../../examples/reference/README.md#rebuilding-the-cluster)). Revert that change after step 6.
+
+2. **Pick the snapshot** (person). The endpoint and bucket are in `kubernetes/<cluster>/controllers/openbao/cluster.yaml`:
 
    ```sh
    aws s3 ls s3://<bucket>/openbao/ --endpoint-url <endpoint>
@@ -21,7 +22,7 @@ After a first start that failed half way, OpenBao stays sealed and has no admin,
 
    The newest is last; the name is the time it was taken, in UTC.
 
-2. **Reach the active replica and sign in:**
+3. **Reach the active replica and sign in:**
 
    ```sh
    kubectl -n openbao port-forward svc/openbao-active 8200
@@ -31,15 +32,15 @@ After a first start that failed half way, OpenBao stays sealed and has no admin,
 
    A browser opens at the provider. `bao status` then shows `Sealed false` and `HA Mode active`.
 
-3. **Restore:**
+4. **Restore:**
 
    ```sh
    bao operator raft snapshot restore -force openbao.snap
    ```
 
-   `-force` is needed when the snapshot comes from an earlier cluster, as after a rebuild; leave it out to restore this cluster's own snapshot. A `permission denied` means the sign-in is not `admin`. The token from step 2 belongs to the replaced data and stops working.
+   `-force` is needed when the snapshot comes from an earlier cluster, as after a rebuild; leave it out to restore this cluster's own snapshot. A `permission denied` means the sign-in is not `admin`. The token from step 3 belongs to the replaced data and stops working.
 
-4. **Check every replica holds it:**
+5. **Check every replica holds it:**
 
    ```sh
    for i in 0 1 2; do kubectl -n openbao exec openbao-$i -- bao status -format=json | jq '{sealed, initialized}'; done
@@ -49,7 +50,7 @@ After a first start that failed half way, OpenBao stays sealed and has no admin,
 
    Each replica is `initialized` and not `sealed`, and `list-peers` shows three voters, one the leader. A sealed replica: `kubectl -n openbao logs openbao-<n>` names the KMS error.
 
-5. **Let external-secrets read again:**
+6. **Let external-secrets read again:**
 
    ```sh
    kubectl get externalsecrets -A

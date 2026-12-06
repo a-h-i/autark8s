@@ -69,9 +69,30 @@ A folder that holds `autark8s.yaml` is a project's root. Every path above is rel
 
 Restore OpenBao before any app starts. An app that starts first takes values the new OpenBao has just generated, and Forgejo writes its `SECRET_KEY` into its config for good, so its restored database can't be decrypted.
 
-1. As soon as Flux has created the `apps` Kustomization, suspend it: `flux suspend kustomization apps -n flux-system`.
-2. Restore OpenBao's latest snapshot ([restore-openbao.md](../../docs/procedures/restore-openbao.md)).
-3. Resume the apps: `flux resume kustomization apps -n flux-system`.
+1. Before the rebuild, commit this to `kubernetes/production/kustomization.yaml`, so Flux creates the `apps` Kustomization already suspended:
+
+   ```yaml
+   patches:
+     # Rebuild only: the apps layer starts suspended, until OpenBao is restored.
+     - target:
+         group: kustomize.toolkit.fluxcd.io
+         kind: Kustomization
+         name: autark8s
+       patch: |
+         - op: add
+           path: /spec/patches
+           value:
+             - target:
+                 kind: Kustomization
+                 name: apps
+               patch: |
+                 - { op: add, path: /spec/suspend, value: true }
+   ```
+
+2. Rebuild the cluster, then restore OpenBao's latest snapshot ([restore-openbao.md](../../docs/procedures/restore-openbao.md)).
+3. Revert the commit. Flux then applies `apps` without `suspend`. Don't `flux resume` instead: the next reconcile would suspend it again.
+
+If an app started before the restore anyway, delete Forgejo's `/data/gitea/conf/app.ini`, or recreate its volume, after the restore, so Forgejo writes the restored keys.
 
 ### The one manual step
 
