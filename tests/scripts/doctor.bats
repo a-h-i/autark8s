@@ -12,7 +12,7 @@ load macos-stubs
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   export SOPS_AGE_KEY_FILE=$BATS_TEST_TMPDIR/no-such-keys.txt
-  export AUTARK8S_PROJECT=$repo
+  export AUTARK8S_PROJECT=$repo/examples/reference
   mkdir -p "$BATS_TEST_TMPDIR/bin"
 }
 

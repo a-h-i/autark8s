@@ -21,7 +21,7 @@ variable "cluster" {
 
 module "topology" {
   source       = "../../../topology"
-  topology_dir = "${path.module}/../../../../../topology"
+  topology_dir = "${path.module}/../../../../../examples/reference/topology"
   cluster      = var.cluster
 }
 

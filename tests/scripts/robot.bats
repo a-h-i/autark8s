@@ -20,8 +20,8 @@ setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx/accounts"
-  cp -r "$repo/topology" "$fx/"
-  mkdir -p "$fx" && cp "$repo/autark8s.yaml" "$fx/" && yq -i 'del(.admins)' "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
+  cp -r "$repo/examples/reference/topology" "$fx/"
+  mkdir -p "$fx" && cp "$repo/examples/reference/autark8s.yaml" "$fx/" && yq -i 'del(.admins)' "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
   # The stub Robot has its own server numbers, so hosts are found by address unless a test sets a provider_id.
   sed_i '/^provider_id:/d' "$fx"/topology/hosts/*.yaml
   printf 'username: ENC\npassword: ENC\n' >"$fx/accounts/hetzner-robot.sops.yaml"

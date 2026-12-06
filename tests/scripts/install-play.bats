@@ -12,9 +12,9 @@ setup() {
   if command -v mise >/dev/null 2>&1; then eval "$(mise -C "$repo" env -s bash 2>/dev/null)" || true; fi
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx"
-  cp -r "$repo/topology" "$fx/"
+  cp -r "$repo/examples/reference/topology" "$fx/"
   ln -s "$repo/autark8s-tools" "$fx/autark8s-tools"
-  K=$(yq '.admins[].ssh_key' "$repo/autark8s.yaml") yq -n '.admins.example-admin.ssh_key = strenv(K)' >"$fx/autark8s.yaml"
+  K=$(yq '.admins[].ssh_key' "$repo/examples/reference/autark8s.yaml") yq -n '.admins.example-admin.ssh_key = strenv(K)' >"$fx/autark8s.yaml"
   export AUTARK8S_PROJECT=$fx
   mkdir -p "$fx/ansible"
   (cd "$repo/ansible" && tar --exclude=./collections --exclude='*.sops.yaml' -cf - .) | tar -C "$fx/ansible" -xf -

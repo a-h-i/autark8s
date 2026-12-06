@@ -36,14 +36,14 @@ variable "out_dir" {
 }
 
 variable "oidc_file" {
-  description = "The OIDC settings file to render with; the repo's talos/oidc.yaml when null."
+  description = "The OIDC settings file to render with; the reference project's talos/oidc.yaml when null."
   type        = string
   default     = null
 }
 
 module "topology" {
   source       = "../../modules/topology"
-  topology_dir = "${path.module}/../../../topology"
+  topology_dir = "${path.module}/../../../examples/reference/topology"
   cluster      = var.cluster
 }
 
@@ -53,8 +53,8 @@ module "talos_config" {
   vms               = module.topology.vms
   secrets_bundle    = file(var.bundle_file)
   installer_image   = "factory.talos.dev/metal-installer/376567988ad370138ad8b2698212367b8edcb69b5fd68c80be1f2ec7d603b4ba:${module.topology.cluster.talos_version}"
-  extra_patches_dir = "${path.module}/../../../talos/${var.cluster}/patches"
-  oidc              = yamldecode(file(coalesce(var.oidc_file, "${path.module}/../../../talos/oidc.yaml")))
+  extra_patches_dir = "${path.module}/../../../examples/reference/talos/${var.cluster}/patches"
+  oidc              = yamldecode(file(coalesce(var.oidc_file, "${path.module}/../../../examples/reference/talos/oidc.yaml")))
 }
 
 resource "local_sensitive_file" "config" {

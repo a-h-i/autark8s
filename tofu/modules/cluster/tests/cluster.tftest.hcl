@@ -38,7 +38,7 @@ override_data {
 }
 
 variables {
-  project_dir = "../../.."
+  project_dir = "../../../examples/reference"
   talos_client = {
     ca_certificate     = "placeholder"
     client_certificate = "placeholder"
@@ -81,7 +81,7 @@ run "ci" {
   }
 
   assert {
-    condition     = output.dns_records[0].name == yamldecode(file("../../../topology/clusters/ci.yaml")).api_hostname && output.dns_records[0].value == yamldecode(file("../../../topology/hosts/host-1.yaml")).address
+    condition     = output.dns_records[0].name == yamldecode(file("../../../examples/reference/topology/clusters/ci.yaml")).api_hostname && output.dns_records[0].value == yamldecode(file("../../../examples/reference/topology/hosts/host-1.yaml")).address
     error_message = "The record's name and value come from ci's api_hostname and host-1's address in topology/."
   }
 }
@@ -119,7 +119,7 @@ run "observability" {
   }
 
   assert {
-    condition     = output.dns_records[0].name == yamldecode(file("../../../topology/clusters/observability.yaml")).api_hostname && output.dns_records[0].value == yamldecode(file("../../../topology/hosts/host-2.yaml")).address
+    condition     = output.dns_records[0].name == yamldecode(file("../../../examples/reference/topology/clusters/observability.yaml")).api_hostname && output.dns_records[0].value == yamldecode(file("../../../examples/reference/topology/hosts/host-2.yaml")).address
     error_message = "The record's name and value come from observability's api_hostname and host-2's address in topology/."
   }
 }

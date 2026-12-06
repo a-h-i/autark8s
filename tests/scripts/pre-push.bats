@@ -24,7 +24,7 @@ setup() {
   # The stub is called as: mise -C <tree> run pre-push
   cat >"$BATS_TEST_TMPDIR/bin/mise" <<STUB
 #!/bin/sh
-echo "project \$AUTARK8S_PROJECT" >> "$seen"
+echo "tree \$2" >> "$seen"
 (cd "\$2" && find . -type f | sort) >> "$seen"
 cat "\$2/a.txt" >> "$seen"
 exit \${STUB_STATUS:-0}
@@ -48,11 +48,11 @@ zero=0000000000000000000000000000000000000000
   fi
 }
 
-@test "the hook checks a commit outside \$HOME, as its own project" {
+@test "the hook checks a commit outside \$HOME, in its own folder" {
   mkdir -p "$BATS_TEST_TMPDIR/home"
   HOME=$BATS_TEST_TMPDIR/home run push "$head" "$zero"
   [ "$status" -eq 0 ]
-  grep -qE "^project .*/$head\$" "$seen"
+  grep -qE "^tree .*/$head\$" "$seen"
 }
 
 @test "fails when the checks fail on the pushed commit" {

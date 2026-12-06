@@ -11,7 +11,7 @@ setup() {
   # A copy of the repo's SOPS rules, so that sops writes into the test's folder.
   fx=$BATS_TEST_TMPDIR/fx
   mkdir -p "$fx"
-  cp "$repo/.sops.yaml" "$fx/"
+  cp "$repo/examples/reference/.sops.yaml" "$fx/"
   cd "$fx"
 }
 
@@ -22,14 +22,14 @@ secret() {
 }
 
 @test "the admins in .sops.yaml are the derived example admin, and nobody else" {
-  run yq '.x-admins[]' "$repo/.sops.yaml"
+  run yq '.x-admins[]' "$repo/examples/reference/.sops.yaml"
   [ "$output" = "$("$repo/scripts/example-keys" admin-age)" ]
 }
 
 @test "every cluster key in .sops.yaml is the one derived for that cluster" {
   local name
-  for name in $(yq '.x-cluster-keys | keys | .[]' "$repo/.sops.yaml"); do
-    [ "$(N=$name yq '.x-cluster-keys[strenv(N)]' "$repo/.sops.yaml")" = "$("$repo/scripts/example-keys" cluster-age "$name")" ] \
+  for name in $(yq '.x-cluster-keys | keys | .[]' "$repo/examples/reference/.sops.yaml"); do
+    [ "$(N=$name yq '.x-cluster-keys[strenv(N)]' "$repo/examples/reference/.sops.yaml")" = "$("$repo/scripts/example-keys" cluster-age "$name")" ] \
       || {
         echo "the key of $name is not the derived one"; return 1
       }
@@ -38,11 +38,11 @@ secret() {
 }
 
 @test "the project's only admin SSH key is the derived example key" {
-  [ "$(yq '.admins[].ssh_key' "$repo/autark8s.yaml")" = "$("$repo/scripts/example-keys" admin-ssh | cut -d' ' -f1,2)" ]
+  [ "$(yq '.admins[].ssh_key' "$repo/examples/reference/autark8s.yaml")" = "$("$repo/scripts/example-keys" admin-ssh | cut -d' ' -f1,2)" ]
 }
 
 @test "the example SSH key is a key OpenSSH reads" {
-  run ssh-keygen -lf /dev/stdin <<<"$(yq '.admins[].ssh_key' "$repo/autark8s.yaml")"
+  run ssh-keygen -lf /dev/stdin <<<"$(yq '.admins[].ssh_key' "$repo/examples/reference/autark8s.yaml")"
   [ "$status" -eq 0 ]
   [[ "$output" == *"ED25519"* ]]
 }

@@ -11,8 +11,8 @@ setup() {
   export HOME=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/home
   fx=$HOME/project
   mkdir -p "$fx/topology/hosts"
-  cp "$repo/autark8s.yaml" "$fx/"
-  cp "$repo/topology/hosts/host-1.yaml" "$repo/topology/hosts/host-2.yaml" "$fx/topology/hosts/"
+  cp "$repo/examples/reference/autark8s.yaml" "$fx/"
+  cp "$repo/examples/reference/topology/hosts/host-1.yaml" "$repo/examples/reference/topology/hosts/host-2.yaml" "$fx/topology/hosts/"
   install=$BATS_TEST_TMPDIR/install
   cp -R "$repo/autark8s-tools" "$install"
   PATH=$install/bin:$PATH

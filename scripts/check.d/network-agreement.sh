@@ -7,15 +7,16 @@
 # same network as the topology module, which is the authority: every cluster's
 # node network, bridge, VLAN and MTU, each VM's address, the first control
 # plane's node address and every control plane's way-out address. The module runs through the test-only
-# root tofu/tests/network over topology/. Passes when there is no cluster.
+# root tofu/tests/network over the topology/ of the reference project, examples/reference, or of
+# the checked tree itself when it has no such folder. Passes when there is no cluster.
 
 # network_module_lines <work dir>: the module's lines, from tofu/tests/network.
 network_module_lines() {
-  local work=$1 root=tofu/tests/network out
+  local work=$1 root=$REPO_ROOT/tofu/tests/network out
   if ! out=$(TF_DATA_DIR=$work/tf tofu -chdir="$root" init -backend=false -input=false -no-color 2>&1 \
     && TF_DATA_DIR=$work/tf tofu -chdir="$root" apply -auto-approve -input=false -no-color \
       -state="$work/state" -var "topology_dir=$PWD/topology" 2>&1); then
-    echo "$root: the topology module failed" >&2
+    echo "tofu/tests/network: the topology module failed" >&2
     sed 's/^/  /' <<<"$out" >&2
     return 1
   fi
@@ -34,7 +35,7 @@ network_module_lines() {
 # network_lib_lines: the same lines from the lib.sh functions, in a subshell
 # that sources the checked tree's lib.sh. A function that fails gives FAILED.
 network_lib_lines() (
-  source "$PWD/autark8s-tools/lib/lib.sh" || exit 1
+  source "$REPO_ROOT/autark8s-tools/lib/lib.sh" || exit 1
   # value <function> <args>...: the function's output, or FAILED with its message on stderr.
   value() {
     local v
@@ -67,7 +68,7 @@ network_lib_lines() (
 # network_inventory_lines: the inventory's lines, from the tools' inventory script.
 network_inventory_lines() {
   local out
-  out=$("$CHECK_HOME/lib/inventory" --list) || {
+  out=$(AUTARK8S_PROJECT=$PWD "$CHECK_HOME/lib/inventory" --list) || {
     echo "autark8s-tools/lib/inventory --list failed" >&2
     return 1
   }
@@ -91,6 +92,7 @@ network_differ() {
 
 check_network_agreement() {
   local work module lib inventory bad=0
+  [[ ! -d examples/reference/topology ]] || cd examples/reference || return 1
   compgen -G 'topology/clusters/*.yaml' >/dev/null || return 0
   work=$(mktemp -d) || return 1
   if ! module=$(network_module_lines "$work"); then

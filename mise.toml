@@ -27,7 +27,10 @@ go = "1.27.4"
 
 [tasks.check]
 description = "Run the static checks (autark8s-check)"
-run = "autark8s-check --checks scripts/check.d"
+run = [
+  "autark8s-check --root . --checks scripts/check.d",
+  "AUTARK8S_PLATFORM={{ config_root }}/kubernetes autark8s-check --root examples/reference",
+]
 
 # `mise run test`: the script tests, one per CPU at a time.
 [tasks.test]

@@ -267,7 +267,7 @@ tofu_root() {
 
 # topology: copy the real topology files into the fixture.
 topology() {
-  cp -r "$repo/topology" "$fx/"
+  cp -r "$repo/examples/reference/topology" "$fx/"
 }
 
 # topology_reset: replace the fixture's topology files by the real ones.
@@ -401,7 +401,7 @@ topology_reset() {
 
 @test "topology-schema passes for a project file, and for a host and a cluster file with dns" {
   topology
-  cp "$repo/autark8s.yaml" "$fx/autark8s.yaml"
+  cp "$repo/examples/reference/autark8s.yaml" "$fx/autark8s.yaml"
   yq -i '.dns = {"primary": "1.1.1.1", "secondary": "2606:4700:4700::1111"}' "$fx/topology/hosts/host-1.yaml"
   yq -i '.dns = {"primary": "1.1.1.1", "secondary": "1.0.0.1"}' "$fx/topology/clusters/ci.yaml"
   run autark8s_check --root "$fx" --only topology-schema
@@ -410,7 +410,7 @@ topology_reset() {
 
 @test "topology-schema passes a project file with the state bucket, and fails when it lacks its endpoint" {
   topology
-  yq '.state = {"bucket": "example-state", "region": "region-1", "endpoint": "https://s3.example.com"}' "$repo/autark8s.yaml" >"$fx/autark8s.yaml"
+  yq '.state = {"bucket": "example-state", "region": "region-1", "endpoint": "https://s3.example.com"}' "$repo/examples/reference/autark8s.yaml" >"$fx/autark8s.yaml"
   run autark8s_check --root "$fx" --only topology-schema
   [ "$status" -eq 0 ]
   yq -i 'del(.state.endpoint)' "$fx/autark8s.yaml"
@@ -421,7 +421,7 @@ topology_reset() {
 
 @test "topology-schema fails for a typo of a project file key" {
   topology
-  yq '.dns.defualt = .dns.default | del(.dns.default)' "$repo/autark8s.yaml" >"$fx/autark8s.yaml"
+  yq '.dns.defualt = .dns.default | del(.dns.default)' "$repo/examples/reference/autark8s.yaml" >"$fx/autark8s.yaml"
   run autark8s_check --root "$fx" --only topology-schema
   [ "$status" -eq 1 ]
   [[ "$output" == *"autark8s.yaml"* ]]
@@ -430,11 +430,11 @@ topology_reset() {
 
 @test "topology-schema fails for a project file section with only a primary, or a bad address" {
   topology
-  yq '.dns.default.host |= del(.secondary)' "$repo/autark8s.yaml" >"$fx/autark8s.yaml"
+  yq '.dns.default.host |= del(.secondary)' "$repo/examples/reference/autark8s.yaml" >"$fx/autark8s.yaml"
   run autark8s_check --root "$fx" --only topology-schema
   [ "$status" -eq 1 ]
   [[ "$output" == *"missing property 'secondary'"* ]]
-  yq '.dns.default.cluster.primary = "9.9.9"' "$repo/autark8s.yaml" >"$fx/autark8s.yaml"
+  yq '.dns.default.cluster.primary = "9.9.9"' "$repo/examples/reference/autark8s.yaml" >"$fx/autark8s.yaml"
   run autark8s_check --root "$fx" --only topology-schema
   [ "$status" -eq 1 ]
   [[ "$output" == *"/dns/default/cluster/primary"* ]]
@@ -543,7 +543,7 @@ topology_reset() {
   # outside the repo. Leave only mise, bash and the base system on PATH: a
   # Mac's /bin/bash is 3.2, which the scripts refuse.
   ssh-keygen -q -t ed25519 -N '' -C '' -f "$fx/leak"
-  AUTARK8S_PROJECT=$repo PATH="$(dirname "$(command -v mise)"):$(dirname "$(command -v bash)"):/usr/bin:/bin" run autark8s_check --root "$fx" --only gitleaks
+  AUTARK8S_PROJECT=$repo/examples/reference PATH="$(dirname "$(command -v mise)"):$(dirname "$(command -v bash)"):/usr/bin:/bin" run autark8s_check --root "$fx" --only gitleaks
   [ "$status" -eq 1 ]
   [[ "$output" == *"private-key"* ]]
 }
@@ -913,7 +913,7 @@ oidc() {
 }
 
 @test "oidc-schema passes for the file as shipped, and for one with an issuer and a boolean claim" {
-  cp -r "$repo/talos" "$fx/"
+  cp -r "$repo/examples/reference/talos" "$fx/"
   run autark8s_check --root "$fx" --only oidc-schema
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
@@ -1229,7 +1229,7 @@ YAML
 
 @test "cluster-vars skips a topology cluster that is not on Flux" {
   project
-  yq '.name = "off"' "$repo/topology/clusters/ci.yaml" >"$fx/topology/clusters/off.yaml"
+  yq '.name = "off"' "$repo/examples/reference/topology/clusters/ci.yaml" >"$fx/topology/clusters/off.yaml"
   run autark8s_check --root "$fx" --only cluster-vars
   [ "$status" -eq 0 ]
 }
@@ -1299,7 +1299,7 @@ YAML
 
 @test "lb-pools skips a topology cluster that is not on Flux" {
   project
-  yq '.name = "off"' "$repo/topology/clusters/ci.yaml" >"$fx/topology/clusters/off.yaml"
+  yq '.name = "off"' "$repo/examples/reference/topology/clusters/ci.yaml" >"$fx/topology/clusters/off.yaml"
   run autark8s_check --root "$fx" --only lb-pools
   [ "$status" -eq 0 ]
 }
@@ -1427,7 +1427,7 @@ storage_fixture() {
   d=$fx/kubernetes/observability/controllers/topolvm
   list=$fx/kubernetes/observability/controllers/kustomization.yaml
   mkdir -p "$d"
-  cp -r "$repo/topology" "$fx/"
+  cp -r "$repo/examples/reference/topology" "$fx/"
   printf "{}\n" >"$fx/autark8s.yaml"
   (cd "$fx" && autark8s-render-storage observability >/dev/null)
   cat >"$list" <<'YAML'

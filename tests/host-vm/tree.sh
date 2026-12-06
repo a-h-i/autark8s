@@ -40,6 +40,7 @@ make_tree() {
   recipient=$(mise -C "$HOST_VM_TOOLS" exec -- age-keygen -y "$HOST_VM_STATE/age.key")
   vars=ansible/inventory/host_vars/$HOST_VM_NAME.sops.yaml
   printf 'creation_rules:\n  - path_regex: ansible/inventory/host_vars/.*\\.sops\\.yaml$\n    age: %s\n' "$recipient" >"$tree/.sops.yaml"
+  mkdir -p "$tree/ansible/inventory/host_vars"
   sed -n 's/^luks_passphrase: /luks_passphrase: /p' "$fixture/vars.yml" \
     | mise -C "$HOST_VM_TOOLS" exec -- sops --config "$tree/.sops.yaml" encrypt --filename-override "$vars" \
       --input-type yaml --output-type yaml /dev/stdin >"$tree/$vars"

@@ -1,9 +1,0 @@
-# Cilium's DSR dispatch: Geneve (UDP 6081) from the node network, decrypted out of WireGuard.
-apiVersion: v1alpha1
-kind: NetworkRuleConfig
-name: geneve-nodes
-portSelector:
-  ports: [6081]
-  protocol: udp
-ingress:
-  - subnet: 10.32.3.0/24

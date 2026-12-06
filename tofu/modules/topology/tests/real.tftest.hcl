@@ -8,7 +8,7 @@ run "ci" {
   command = plan
 
   variables {
-    topology_dir = "../../../topology"
+    topology_dir = "../../../examples/reference/topology"
     cluster      = "ci"
   }
 
@@ -47,7 +47,7 @@ run "observability" {
   command = plan
 
   variables {
-    topology_dir = "../../../topology"
+    topology_dir = "../../../examples/reference/topology"
     cluster      = "observability"
   }
 
@@ -81,7 +81,7 @@ run "observability_public_routes" {
   command = plan
 
   variables {
-    topology_dir = "../../../topology"
+    topology_dir = "../../../examples/reference/topology"
     cluster      = "observability"
   }
 
