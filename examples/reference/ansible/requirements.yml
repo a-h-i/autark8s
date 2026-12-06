@@ -1,9 +1,9 @@
 ---
 # The Ansible collections the host playbooks need, pinned.
 collections:
-  # The platform's own, from the tarball `mise run collection-build` writes in the platform's checkout.
-  - name: ../../dist/autark8s-host-0.0.0.tar.gz
-    type: file
+  # The platform's own, from its release.
+  - name: https://github.com/a-h-i/autark8s/releases/download/v0.0.1-rc.2/autark8s-host-0.0.1-rc.2.tar.gz
+    type: url
   - name: ansible.posix
     version: 2.2.2
   - name: community.general
