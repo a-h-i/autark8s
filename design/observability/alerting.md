@@ -75,9 +75,10 @@ An alert is a `PrometheusRule` in the repo, in the place that matches who should
 
 **Alerts for optional operators and systems,** which a cluster gets when it lists them:
 
-| Area              | Alerts                                                                                                                                                                                                                        | Reads                                                             |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| Postgres clusters | No primary, WAL archiving failing (both `critical`); an instance not ready, the last backup older than 36 hours or none yet, a replica lagging or not streaming, connections near the limit, transaction IDs not being frozen | Every instance's exporter, through one monitor for all namespaces |
+| Area              | Alerts                                                                                                                                                                                                                        | Reads                                                                |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| OpenBao           | No active replica (`critical`); a replica sealed, no snapshot in 26 hours                                                                                                                                                     | Every replica's metrics, through one monitor, and kube-state-metrics |
+| Postgres clusters | No primary, WAL archiving failing (both `critical`); an instance not ready, the last backup older than 36 hours or none yet, a replica lagging or not streaming, connections near the limit, transaction IDs not being frozen | Every instance's exporter, through one monitor for all namespaces    |
 
 **Alerts on the observability cluster alone:**
 

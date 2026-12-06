@@ -267,6 +267,46 @@ func TestAnAppThatNeedsAControllerIsRefusedWithoutIt(t *testing.T) {
 	}
 }
 
+func TestAControllerWithAStarterGetsItsOwnFolderInTheControllersLayer(t *testing.T) {
+	root := clusterWithLayers(t, editedKustomization)
+	configs := filepath.Join(root, "kubernetes", "a", "configs", "kustomization.yaml")
+	if err := writeNew(configs, []byte("apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: []\n")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := AddComponent(root, "a", "infra:openbao"); err == nil || !strings.Contains(err.Error(), "infra:external-secrets") {
+		t.Fatalf("without the store's operator: %v", err)
+	}
+	for _, name := range []string{"infra:external-secrets", "infra:topolvm"} {
+		if _, err := AddComponent(root, "a", name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	added, err := AddComponent(root, "a", "infra:openbao")
+	if err != nil || len(added.Created) == 0 {
+		t.Fatalf("got %+v, %v", added, err)
+	}
+	for _, s := range added.Secrets {
+		if !strings.HasPrefix(s.File, "kubernetes/a/controllers/openbao/") {
+			t.Errorf("a secret outside the cluster's folder: %+v", s)
+		}
+	}
+	own, err := os.ReadFile(filepath.Join(root, "kubernetes", "a", "controllers", "openbao", "kustomization.yaml"))
+	if err != nil || !strings.Contains(string(own), "  - ../../../autark8s/controllers/openbao\n") {
+		t.Fatalf("the starter does not build on the platform's controller: %v\n%s", err, own)
+	}
+	for _, s := range added.Secrets {
+		if !strings.Contains(string(own), "  - "+filepath.Base(s.File)+"\n") {
+			t.Errorf("the starter does not list %s", s.File)
+		}
+	}
+	if list, _ := os.ReadFile(filepath.Join(root, "kubernetes", "a", "controllers", "kustomization.yaml")); !strings.Contains(string(list), "  - openbao\n") {
+		t.Errorf("the controllers layer does not list the cluster's folder:\n%s", list)
+	}
+	if list, _ := os.ReadFile(configs); !strings.Contains(string(list), "  - ../../autark8s/configs/openbao\n") {
+		t.Errorf("the configs layer does not list the alerts:\n%s", list)
+	}
+}
+
 func TestAddComponentRefusesWhatWouldNotWork(t *testing.T) {
 	root := clusterWithLayers(t, editedKustomization)
 	path := filepath.Join(root, "kubernetes", "a", "controllers", "kustomization.yaml")

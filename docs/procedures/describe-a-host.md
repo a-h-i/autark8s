@@ -44,7 +44,7 @@ storage:
     vms: { on: system, encrypted: true }
 ```
 
-Other drives get a volume group each, or a `storage.arrays` entry with a volume group on it, as `host-1.yaml`'s `data`. **The setup wipes every drive `storage` doesn't use, and everything on a used drive that `storage` doesn't declare.**
+Other drives get a volume group each, or a `storage.arrays` entry with a volume group on it, as `xeon-w2145.yaml`'s `data`. **The setup wipes every drive `storage` doesn't use, and everything on a used drive that `storage` doesn't declare.**
 
 Check it: `autark8s-check --only topology-schema` and `autark8s-check --only host-capacity`.
 

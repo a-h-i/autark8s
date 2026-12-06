@@ -46,6 +46,7 @@ sections:
       - docs/procedures/update-a-host.md
       - docs/procedures/replace-a-mirrored-drive.md
       - docs/procedures/change-statefulset-volume-claims.md
+      - docs/procedures/restore-openbao.md
       - glob: docs/procedures/*.md
   - label: Troubleshooting
     route: troubleshooting
@@ -71,6 +72,7 @@ sections:
       - design/settings-and-configuration.md
       - design/bootstrap.md
       - design/secrets.md
+      - design/openbao.md
       - design/ingress.md
       - design/hosts.md
       - design/control-plane.md

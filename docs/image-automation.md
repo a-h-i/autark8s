@@ -6,7 +6,7 @@ How to have a cluster deploy your own images as they are built, without a person
 
 Flux can watch an image's tags in a registry, pick the newest by a rule you give it, and commit that tag to this repo. The cluster then applies the commit like any other. The repo stays the record of what runs: a deploy is a commit by Flux, and a rollback is a revert.
 
-The `forgejo` cluster runs it, to follow Forgejo's patch releases. Use it where a new version should deploy without a person:
+The `production` cluster runs it, to follow Forgejo's patch releases. Use it where a new version should deploy without a person:
 
 - **Images you build yourself,** such as your own apps: each build deploys as it lands in the registry.
 - **A third-party image whose patch releases you trust,** within a version range you chose.
@@ -95,7 +95,7 @@ spec:
 
 ### 4. Follow an image
 
-Per image, beside the app that runs it, in the cluster's folder: only a cluster that runs the image controllers knows these kinds. `kubernetes/forgejo/apps/forgejo/image-automation.yaml` is a public image followed by version; this one is a private image followed by build time:
+Per image, beside the app that runs it, in the cluster's folder: only a cluster that runs the image controllers knows these kinds. `kubernetes/production/apps/forgejo/image-automation.yaml` is a public image followed by version; this one is a private image followed by build time:
 
 ```yaml
 apiVersion: image.toolkit.fluxcd.io/v1
@@ -142,7 +142,7 @@ images:
     newTag: main-1a2b3c4-1790000000 # {"$imagepolicy": "flux-system:my-app:tag"}
 ```
 
-For a chart, in a patch of its `HelmRelease` that sets the value holding the tag, as `kubernetes/forgejo/apps/forgejo/image-patch.yaml` does.
+For a chart, in a patch of its `HelmRelease` that sets the value holding the tag, as `kubernetes/production/apps/forgejo/image-patch.yaml` does.
 
 ### 5. Check it
 

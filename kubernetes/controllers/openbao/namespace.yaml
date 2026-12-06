@@ -1,0 +1,7 @@
+# OpenBao reviews service account tokens for Kubernetes auth, so its pods reach the API server.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: openbao
+  labels:
+    autark8s.org/api-server-access: "true"

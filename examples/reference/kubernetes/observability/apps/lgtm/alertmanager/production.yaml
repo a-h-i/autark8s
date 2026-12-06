@@ -1,0 +1,21 @@
+# Tenant production's alerts, to its Slack channel.
+route:
+  receiver: slack
+  group_by: [alertname, namespace]
+  # A warning is sent once a day while it fires; a critical alert every 30 minutes.
+  repeat_interval: 24h
+  routes:
+    - matchers: ['severity="critical"']
+      repeat_interval: 30m
+receivers:
+  - name: slack
+    slack_configs:
+      - api_url_file: /etc/mimir/alertmanager-slack/production
+        send_resolved: true
+        title: '[production] {{ template "slack.default.title" . }}'
+        text: |-
+          {{ range .Alerts -}}
+          {{ with .Annotations.summary }}*{{ . }}*{{ "\n" }}{{ end -}}
+          {{ with .Annotations.description }}{{ . }}{{ "\n" }}{{ end -}}
+          {{ with .Annotations.runbook_url }}<{{ . }}|Runbook>{{ "\n" }}{{ end -}}
+          {{ end }}

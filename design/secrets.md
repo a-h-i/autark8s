@@ -4,7 +4,7 @@ Every secret the platform itself needs is in the repo, encrypted with SOPS and a
 
 - **Why in the repo:** a cluster can be rebuilt from the repo and one admin's key, with no secret store to run first, and nothing extra to maintain. It suits the secrets a cluster starts from and the ones a third party hands you.
 - **The cost:** a secret changes by a commit, nothing rotates on its own, and every admin can decrypt everything.
-- **It doesn't exclude a secret store.** An app whose secrets should be generated, rotated or kept out of git can use one, such as OpenBao. The platform ships none and needs none; the store's own first secrets would still start here.
+- **It doesn't exclude a secret store.** An app whose secrets should be generated, rotated or kept out of git can use one. The platform offers OpenBao as an optional part ([openbao.md](openbao.md)) and needs none; the store's own first secrets still start here.
 
 The keys and the encrypted files the repo ships with are examples that nobody can decrypt. [The reference project's README](../examples/reference/README.md#the-example-keys) says what they are.
 

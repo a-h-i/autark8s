@@ -17,9 +17,12 @@ fixed:
 logos:
   ansible/community-mark-black.svg: { backing: light }
   cloudnativepg/icon-color.svg: { backing: light }
+  external-secrets/icon-color.svg: { backing: light }
+  openbao/icon.svg: { backing: light }
   topolvm/logo.svg:
     backing: light
     crop: { x: 28, y: 23.3, w: 104, h: 104, image_width: 419.72, image_height: 158.11 }
+  valkey/icon.svg: { backing: light }
 components:
   # Apps
   lgtm: { label: LGTM stack, layer: apps, logo: grafana/icon.svg }
@@ -29,6 +32,7 @@ components:
   zot: { label: Zot registry, layer: apps }
   buildkit: { label: BuildKit, layer: apps }
   radar: { label: Radar, layer: apps, logo: radar/icon.svg }
+  valkey: { label: Valkey, layer: apps, logo: valkey/icon.svg }
   # Cluster services
   cilium: { label: Cilium, layer: services, logo: cilium/icon-color.svg }
   envoy-gateway: { label: Envoy Gateway, layer: services, logo: envoy/icon-color.svg }
@@ -37,6 +41,8 @@ components:
   topolvm: { label: TopoLVM, layer: services, logo: topolvm/logo.svg }
   cloudnative-pg: { label: CloudNativePG, layer: services, logo: cloudnativepg/icon-color.svg }
   alloy: { label: Alloy, layer: services, logo: alloy/logo.svg }
+  openbao: { label: OpenBao, layer: services, logo: openbao/icon.svg }
+  external-secrets: { label: external-secrets, layer: services, logo: external-secrets/icon-color.svg }
   # Supporting work, shown as a line of its own
   kube-state-metrics: { label: kube-state-metrics, layer: services, plumbing: true }
   metrics-server: { label: metrics-server, layer: services, plumbing: true }

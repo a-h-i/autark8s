@@ -1,0 +1,14 @@
+# OpenBao on the [[ .Cluster ]] cluster, with what only this cluster knows: its KMS and object store.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../autark8s/controllers/openbao
+  # The KMS endpoint and key id, and where snapshots go; the egress policy names the same hosts.
+  - cluster.yaml
+  - egress.yaml
+  # OpenBao's client certificate at the KMS (keys client.crt, client.key).
+  - openbao-kmip.sops.yaml
+  # The client secret of OpenBao's client of the OpenID Connect provider (key client-secret).
+  - openbao-oidc.sops.yaml
+  # The object store credential the snapshot job writes with (keys access-key-id, secret-access-key).
+  - openbao-snapshot-s3.sops.yaml

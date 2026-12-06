@@ -1,0 +1,17 @@
+# Valkey's health, memory and load, from the exporter beside it.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: valkey
+  namespace: forgejo
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: valkey
+  podMetricsEndpoints:
+    - port: metrics
+      interval: 60s
+      metricRelabelings:
+        - sourceLabels: [__name__]
+          regex: redis_up|redis_memory_(used|max)_bytes|redis_connected_clients|redis_commands_processed_total|redis_keyspace_(hits|misses)_total|redis_rejected_connections_total
+          action: keep

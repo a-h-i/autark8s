@@ -1,0 +1,41 @@
+# The OpenID Connect client id, and the client secret an admin writes to secret/forgejo/oidc.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: forgejo-oidc
+  namespace: forgejo
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: openbao
+    kind: SecretStore
+  target:
+    name: forgejo-oidc
+    template:
+      data:
+        key: ${FORGEJO_OIDC_CLIENT_ID}
+        secret: "{{ .clientSecret }}"
+  data:
+    - secretKey: clientSecret
+      remoteRef:
+        key: forgejo/oidc
+        property: client-secret
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: forgejo-to-oidc-issuer
+  namespace: forgejo
+spec:
+  description: Allow Forgejo to sign people in with the OpenID Connect provider (discovery, keys and the code exchange).
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: forgejo
+      app.kubernetes.io/instance: forgejo
+  egress:
+    - toFQDNs:
+        - matchName: ${OIDC_HOST}
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP

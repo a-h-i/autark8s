@@ -18,13 +18,13 @@ run "ci" {
   }
 
   assert {
-    condition     = keys(output.hosts) == ["host-1"]
-    error_message = "The ci VMs are all on host-1."
+    condition     = keys(output.hosts) == ["xeon-e3-1275v6", "xeon-w2145"]
+    error_message = "The ci VMs are on its two hosts."
   }
 
   assert {
-    condition     = output.cluster.network.bridge == "br-local-2" && output.cluster.network.vlan == null
-    error_message = "ci is in no vSwitch file, so its bridge is br-local-2 and it has no VLAN."
+    condition     = output.cluster.network.bridge == "br-vlan4000" && output.cluster.network.vlan == 4000
+    error_message = "ci is on the vSwitch with VLAN 4000, so its bridge is br-vlan4000."
   }
 
   assert {
@@ -33,12 +33,12 @@ run "ci" {
   }
 
   assert {
-    condition     = output.vms["ci-cp-1"].vcpu_pins == ["0", "1"]
-    error_message = "ci-cp-1 is pinned to host-1's first two exclusive cores."
+    condition     = output.vms["ci-cp-1"].vcpu_pins == ["0", "4"]
+    error_message = "ci-cp-1 is pinned to xeon-e3-1275v6's first two exclusive cores."
   }
 
   assert {
-    condition     = output.vms["ci-runners"].labels["autark8s.org/pool"] == "runners" && output.vms["ci-runners"].labels["topology.kubernetes.io/zone"] == "host-1"
+    condition     = output.vms["ci-runners"].labels["autark8s.org/pool"] == "runners" && output.vms["ci-runners"].labels["topology.kubernetes.io/zone"] == "xeon-w2145"
     error_message = "ci-runners carries its pool and its host as labels."
   }
 }
@@ -57,8 +57,8 @@ run "observability" {
   }
 
   assert {
-    condition     = keys(output.hosts) == ["host-1", "host-2"]
-    error_message = "The observability VMs use both hosts."
+    condition     = keys(output.hosts) == ["epyc-7502", "ryzen-8700", "xeon-e3-1275v6", "xeon-w2145"]
+    error_message = "The observability VMs use all four hosts."
   }
 
   assert {

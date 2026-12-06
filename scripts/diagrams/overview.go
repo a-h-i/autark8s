@@ -16,7 +16,6 @@ const (
 	bandHeight            = 78.0
 	bandGap               = 8.0
 	nodeHeight            = 36.0
-	nodeSlots             = 3
 	bandGapText           = 16.0
 )
 
@@ -81,6 +80,51 @@ func bandsOf(index int, c Cluster, hosts []string) []band {
 	return bands
 }
 
+// nodeBoxWidth is the width of one node box on a host that holds n nodes of a cluster.
+func nodeBoxWidth(hostWidth float64, n int) float64 {
+	slots := max(2, n)
+	return (hostWidth - 40 - 8*float64(slots-1)) / float64(slots)
+}
+
+// needsShortLabels reports whether a label in the band is wider than its node box.
+func (b band) needsShortLabels(hostWidth float64) bool {
+	for _, labels := range b.nodes {
+		for _, label := range labels {
+			if textWidth(label, 13)+8 > nodeBoxWidth(hostWidth, len(labels)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// shortLabelClash returns two labels of the band that shorten to the same label.
+func (b band) shortLabelClash() ([2]string, bool) {
+	seen := map[string]string{}
+	for col := b.first; col <= b.last; col++ {
+		for _, label := range b.nodes[col] {
+			short := shortLabel(label)
+			if other, ok := seen[short]; ok {
+				return [2]string{other, label}, true
+			}
+			seen[short] = label
+		}
+	}
+	return [2]string{}, false
+}
+
+// shortLabel is a numbered label's first letter and its number, "worker-2" as "w2"; any other label stays.
+func shortLabel(label string) string {
+	i := strings.LastIndex(label, "-")
+	if i < 1 {
+		return label
+	}
+	if _, err := strconv.Atoi(label[i+1:]); err != nil {
+		return label
+	}
+	return label[:1] + label[i+1:]
+}
+
 // renderOverview draws the hosts, and each cluster as bands across the hosts it runs on.
 func renderOverview(cfg OverviewConfig, t Topology) ([]byte, error) {
 	if len(t.Hosts) == 0 || len(t.Clusters) == 0 {
@@ -97,16 +141,6 @@ func renderOverview(cfg OverviewConfig, t Topology) ([]byte, error) {
 	nHosts := float64(len(t.Hosts))
 	hostWidth := (hostsWidth - hostGap*(nHosts-1)) / nHosts
 	hostX := func(i int) float64 { return hostsLeft + float64(i)*(hostWidth+hostGap) }
-
-	slots := nodeSlots
-	for i, c := range t.Clusters {
-		for _, b := range bandsOf(i, c, t.Hosts) {
-			for _, ns := range b.nodes {
-				slots = max(slots, len(ns))
-			}
-		}
-	}
-	nodeWidth := (hostWidth - 40 - 8*float64(slots-1)) / float64(slots)
 
 	bottom := hostsTop + hostHead + float64(len(t.Clusters))*(bandHeight+bandGap) + 2
 	c := newCanvas(bottom+100, cfg.Title, describe(cfg.Description, len(t.Hosts), len(t.Clusters)))
@@ -125,21 +159,34 @@ func renderOverview(cfg OverviewConfig, t Topology) ([]byte, error) {
 	y := hostsTop + hostHead
 	for i, cl := range t.Clusters {
 		colour := clusterVars[i%len(clusterVars)]
-		for _, b := range bandsOf(i, cl, t.Hosts) {
+		for n, b := range bandsOf(i, cl, t.Hosts) {
 			bx := hostX(b.first) + 8
 			bw := hostX(b.last) + hostWidth - hostX(b.first) - 16
 			nameWidth := textWidth(cl.Name, 14.5)
 			if need := 24 + nameWidth; need > bw {
 				return nil, fmt.Errorf("cluster %s: its name needs %.0fpx, its band is %.0fpx; the name does not fit its host span, shorten the cluster name", cl.Name, need, bw)
 			}
-			if need := 24 + bandGapText + nameWidth + textWidth(cfg.Captions[cl.Name], 13); need > bw {
+			captioned := n == 0
+			if need := 24 + bandGapText + nameWidth + textWidth(cfg.Captions[cl.Name], 13); captioned && need > bw {
 				return nil, fmt.Errorf("cluster %s: name and caption need %.0fpx, its band is %.0fpx; shorten its caption in diagrams.yaml", cl.Name, need, bw)
 			}
 			c.rect(bx, y, bw, bandHeight, 8, 1.5, "", tint(colour))
 			c.text(bx+12, y+21, cl.Name, textOpts{size: 14.5, weight: 600, fill: v("text")})
-			c.text(bx+bw-12, y+21, cfg.Captions[cl.Name], textOpts{size: 13, anchor: "end", fill: v("text-2")})
+			if captioned {
+				c.text(bx+bw-12, y+21, cfg.Captions[cl.Name], textOpts{size: 13, anchor: "end", fill: v("text-2")})
+			}
+			short := b.needsShortLabels(hostWidth)
+			if short {
+				if full, ok := b.shortLabelClash(); ok {
+					return nil, fmt.Errorf("cluster %s: the labels %q and %q both shorten to %q; rename a node", cl.Name, full[0], full[1], shortLabel(full[0]))
+				}
+			}
 			for col := b.first; col <= b.last; col++ {
+				nodeWidth := nodeBoxWidth(hostWidth, len(b.nodes[col]))
 				for k, label := range b.nodes[col] {
+					if short {
+						label = shortLabel(label)
+					}
 					if need := textWidth(label, 13) + 8; need > nodeWidth {
 						return nil, fmt.Errorf("cluster %s: node label %q needs %.0fpx, a node box is %.0fpx", cl.Name, label, need, nodeWidth)
 					}

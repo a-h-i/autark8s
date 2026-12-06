@@ -1,0 +1,31 @@
+# The hosts are those of the ConfigMap openbao-cluster, beside this file: change both together.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: openbao-egress
+  namespace: openbao
+specs:
+  - description: Allow OpenBao to reach the KMS that unseals it.
+    endpointSelector:
+      matchLabels:
+        app.kubernetes.io/name: openbao
+        component: server
+    egress:
+      - toFQDNs:
+          - matchName: kms.region-1.example.com
+        toPorts:
+          - ports:
+              - port: "5696"
+                protocol: TCP
+  - description: Allow the snapshot job to reach the object store, in any bucket.
+    endpointSelector:
+      matchLabels:
+        app.kubernetes.io/name: openbao-snapshot
+    egress:
+      - toFQDNs:
+          - matchName: s3.region-1.example.com
+          - matchPattern: "*.s3.region-1.example.com"
+        toPorts:
+          - ports:
+              - port: "443"
+                protocol: TCP
