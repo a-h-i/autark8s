@@ -24,6 +24,23 @@ spec:
                       - observability-worker-2
       tolerations:
         - operator: Exists
+      additionalConfigs:
+        - deviceClasses:
+            - name: ssd
+              volume-group: ssd
+              spare-gb: 10
+              default: true
+          affinity:
+            nodeAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                nodeSelectorTerms:
+                  - matchExpressions:
+                      - key: kubernetes.io/hostname
+                        operator: In
+                        values:
+                          - observability-worker-3
+          tolerations:
+            - operator: Exists
     node:
       affinity:
         nodeAffinity:
@@ -35,5 +52,6 @@ spec:
                     values:
                       - observability-worker-1
                       - observability-worker-2
+                      - observability-worker-3
       tolerations:
         - operator: Exists

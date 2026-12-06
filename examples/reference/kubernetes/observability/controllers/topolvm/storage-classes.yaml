@@ -18,9 +18,25 @@ allowVolumeExpansion: true
 apiVersion: storage.k8s.io/v1
 kind: StorageClass
 metadata:
+  name: ssd-encrypted
+  labels:
+    autark8s.org/storage-drive: ssd
+    autark8s.org/storage-raid: none
+    autark8s.org/storage-encrypted: "true"
+provisioner: topolvm.io
+parameters:
+  csi.storage.k8s.io/fstype: xfs
+  topolvm.io/device-class: ssd
+reclaimPolicy: Delete
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: true
+---
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
   name: any-disk
   labels:
-    autark8s.org/storage-drive: nvme
+    autark8s.org/storage-drive: mixed
     autark8s.org/storage-raid: none
     autark8s.org/storage-encrypted: "true"
 provisioner: topolvm.io

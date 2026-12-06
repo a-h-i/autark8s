@@ -99,12 +99,12 @@ run "observability" {
   }
 
   assert {
-    condition     = keys(output.hosts) == ["epyc-7502", "ryzen-8700", "xeon-w2145"]
-    error_message = "observability's VMs use all three of its hosts."
+    condition     = keys(output.hosts) == ["epyc-7502", "ryzen-8700", "xeon-e3-1275v6", "xeon-w2145"]
+    error_message = "observability's VMs use all four of its hosts."
   }
 
   assert {
-    condition     = keys(nonsensitive(output.machine_configs)) == ["observability-cp-1", "observability-worker-1", "observability-worker-2"]
+    condition     = keys(nonsensitive(output.machine_configs)) == ["observability-cp-1", "observability-worker-1", "observability-worker-2", "observability-worker-3"]
     error_message = "Every observability VM gets a machine config."
   }
 

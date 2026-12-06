@@ -57,8 +57,8 @@ run "observability" {
   }
 
   assert {
-    condition     = keys(output.hosts) == ["epyc-7502", "ryzen-8700", "xeon-w2145"]
-    error_message = "The observability VMs use all three hosts."
+    condition     = keys(output.hosts) == ["epyc-7502", "ryzen-8700", "xeon-e3-1275v6", "xeon-w2145"]
+    error_message = "The observability VMs use all four hosts."
   }
 
   assert {

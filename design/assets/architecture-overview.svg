@@ -40,15 +40,15 @@
   <rect x="663.5" y="102" width="196.5" height="298" rx="8" stroke-width="1" fill="#ffffff" stroke="#cfcbc0" class="f-surface s-border-strong"/>
   <text x="677.5" y="127" font-size="15" font-weight="600" fill="#18181b" class="f-text">xeon-w2145</text>
   <text x="846" y="127" font-size="13" text-anchor="end" fill="#6b6b74" class="f-text-3">libvirt, KVM</text>
-  <rect x="28" y="140" width="395" height="78" rx="8" stroke-width="1.5" fill="#0e7490" fill-opacity="0.12" stroke="#0e7490" class="f-c-a s-c-a"/>
+  <rect x="28" y="140" width="824" height="78" rx="8" stroke-width="1.5" fill="#0e7490" fill-opacity="0.12" stroke="#0e7490" class="f-c-a s-c-a"/>
   <text x="40" y="161" font-size="14.5" font-weight="600" fill="#18181b" class="f-text">observability</text>
-  <text x="411" y="161" font-size="13" text-anchor="end" fill="#52525b" class="f-text-2">Grafana, Loki, Mimir, Tempo</text>
+  <text x="840" y="161" font-size="13" text-anchor="end" fill="#52525b" class="f-text-2">Grafana, Loki, Mimir, Tempo</text>
   <rect x="40" y="172" width="74.25" height="36" rx="5" stroke-width="1" fill="#ffffff" stroke="#0e7490" class="f-surface s-c-a"/>
   <text x="77.125" y="194.5" font-size="13" text-anchor="middle" fill="#18181b" class="f-text">worker-2</text>
   <rect x="254.5" y="172" width="74.25" height="36" rx="5" stroke-width="1" fill="#ffffff" stroke="#0e7490" class="f-surface s-c-a"/>
   <text x="291.625" y="194.5" font-size="13" text-anchor="middle" fill="#18181b" class="f-text">worker-1</text>
-  <rect x="671.5" y="140" width="180.5" height="78" rx="8" stroke-width="1.5" fill="#0e7490" fill-opacity="0.12" stroke="#0e7490" class="f-c-a s-c-a"/>
-  <text x="683.5" y="161" font-size="14.5" font-weight="600" fill="#18181b" class="f-text">observability</text>
+  <rect x="469" y="172" width="74.25" height="36" rx="5" stroke-width="1" fill="#ffffff" stroke="#0e7490" class="f-surface s-c-a"/>
+  <text x="506.125" y="194.5" font-size="13" text-anchor="middle" fill="#18181b" class="f-text">worker-3</text>
   <rect x="683.5" y="172" width="74.25" height="36" rx="5" stroke-width="1" fill="#ffffff" stroke="#0e7490" class="f-surface s-c-a"/>
   <text x="720.625" y="194.5" font-size="13" text-anchor="middle" fill="#18181b" class="f-text">cp-1</text>
   <rect x="457" y="226" width="395" height="78" rx="8" stroke-width="1.5" fill="#7c3aed" fill-opacity="0.12" stroke="#7c3aed" class="f-c-b s-c-b"/>
@@ -64,15 +64,15 @@
   <text x="40" y="333" font-size="14.5" font-weight="600" fill="#18181b" class="f-text">production</text>
   <text x="411" y="333" font-size="13" text-anchor="end" fill="#52525b" class="f-text-2">an app and its database</text>
   <rect x="40" y="344" width="46.8333" height="36" rx="5" stroke-width="1" fill="#ffffff" stroke="#a21caf" class="f-surface s-c-c"/>
-  <text x="63.4167" y="366.5" font-size="13" text-anchor="middle" fill="#18181b" class="f-text">cp-2</text>
+  <text x="63.4167" y="366.5" font-size="13" text-anchor="middle" fill="#18181b" class="f-text">c2</text>
   <rect x="94.8333" y="344" width="46.8333" height="36" rx="5" stroke-width="1" fill="#ffffff" stroke="#a21caf" class="f-surface s-c-c"/>
   <text x="118.25" y="366.5" font-size="13" text-anchor="middle" fill="#18181b" class="f-text">w2</text>
   <rect x="149.667" y="344" width="46.8333" height="36" rx="5" stroke-width="1" fill="#ffffff" stroke="#a21caf" class="f-surface s-c-c"/>
   <text x="173.083" y="366.5" font-size="13" text-anchor="middle" fill="#18181b" class="f-text">w3</text>
   <rect x="254.5" y="344" width="74.25" height="36" rx="5" stroke-width="1" fill="#ffffff" stroke="#a21caf" class="f-surface s-c-c"/>
-  <text x="291.625" y="366.5" font-size="13" text-anchor="middle" fill="#18181b" class="f-text">cp-1</text>
+  <text x="291.625" y="366.5" font-size="13" text-anchor="middle" fill="#18181b" class="f-text">c1</text>
   <rect x="336.75" y="344" width="74.25" height="36" rx="5" stroke-width="1" fill="#ffffff" stroke="#a21caf" class="f-surface s-c-c"/>
-  <text x="373.875" y="366.5" font-size="13" text-anchor="middle" fill="#18181b" class="f-text">worker-1</text>
+  <text x="373.875" y="366.5" font-size="13" text-anchor="middle" fill="#18181b" class="f-text">w1</text>
   <rect x="671.5" y="312" width="180.5" height="78" rx="8" stroke-width="1.5" fill="#a21caf" fill-opacity="0.12" stroke="#a21caf" class="f-c-c s-c-c"/>
   <text x="683.5" y="333" font-size="14.5" font-weight="600" fill="#18181b" class="f-text">production</text>
   <rect x="683.5" y="344" width="74.25" height="36" rx="5" stroke-width="1" fill="#ffffff" stroke="#a21caf" class="f-surface s-c-c"/>

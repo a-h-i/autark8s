@@ -349,3 +349,29 @@ func TestASplitClusterCaptionsOnlyItsFirstBand(t *testing.T) {
 		t.Fatalf("want one caption, got %d", got)
 	}
 }
+
+func TestLabelsThatDoNotFitAreAllShortenedByOneRule(t *testing.T) {
+	nodes := ""
+	for _, n := range []string{"cp-1", "worker-1", "worker-2", "worker-3"} {
+		nodes += "      x-" + n + ": { host: host-1 }\n"
+	}
+	nodes += "      x-worker-4: { host: host-2 }\n"
+	dir := topologyDir(t, map[string]string{"x": "name: x\nid: 1\nnode_pools:\n  p:\n    nodes:\n" + nodes})
+	out := mustOverview(t, dir, overviewConfig("x"))
+	for _, want := range []string{">c1</text>", ">w1</text>", ">w2</text>", ">w3</text>", ">w4</text>"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("want %s in the band:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, ">worker-") {
+		t.Fatalf("a band mixes short and full labels:\n%s", out)
+	}
+}
+
+func TestLabelsThatFitAreKept(t *testing.T) {
+	dir := topologyDir(t, map[string]string{"x": cluster("x", 1, "host-1", "host-2")})
+	out := mustOverview(t, dir, overviewConfig("x"))
+	if !strings.Contains(out, ">worker-1</text>") || !strings.Contains(out, ">worker-2</text>") {
+		t.Fatalf("labels that fit were shortened:\n%s", out)
+	}
+}

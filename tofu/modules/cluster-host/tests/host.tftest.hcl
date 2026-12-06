@@ -153,3 +153,19 @@ run "observability_epyc_7502" {
     error_message = "The VM on the other host has the same node bridge name and the same way-out address, 10.33.1.1."
   }
 }
+
+run "observability_xeon_e3_1275v6" {
+  command = plan
+
+  variables {
+    cluster         = run.observability_topology.cluster
+    host            = run.observability_topology.hosts["xeon-e3-1275v6"]
+    vms             = run.observability_topology.vms
+    machine_configs = { for name in keys(run.observability_topology.vms) : name => "version: v1alpha1\n" }
+  }
+
+  assert {
+    condition     = keys(module.vm) == ["observability-worker-3"]
+    error_message = "Only observability-worker-3 is built on xeon-e3-1275v6."
+  }
+}

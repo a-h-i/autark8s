@@ -80,6 +80,36 @@ func bandsOf(index int, c Cluster, hosts []string) []band {
 	return bands
 }
 
+// nodeBoxWidth is the width of one node box on a host that holds n nodes of a cluster.
+func nodeBoxWidth(hostWidth float64, n int) float64 {
+	slots := max(2, n)
+	return (hostWidth - 40 - 8*float64(slots-1)) / float64(slots)
+}
+
+// needsShortLabels reports whether a label in the band is wider than its node box.
+func (b band) needsShortLabels(hostWidth float64) bool {
+	for _, labels := range b.nodes {
+		for _, label := range labels {
+			if textWidth(label, 13)+8 > nodeBoxWidth(hostWidth, len(labels)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// shortLabel is a numbered label's first letter and its number, "worker-2" as "w2"; any other label stays.
+func shortLabel(label string) string {
+	i := strings.LastIndex(label, "-")
+	if i < 1 {
+		return label
+	}
+	if _, err := strconv.Atoi(label[i+1:]); err != nil {
+		return label
+	}
+	return label[:1] + label[i+1:]
+}
+
 // renderOverview draws the hosts, and each cluster as bands across the hosts it runs on.
 func renderOverview(cfg OverviewConfig, t Topology) ([]byte, error) {
 	if len(t.Hosts) == 0 || len(t.Clusters) == 0 {
@@ -130,12 +160,12 @@ func renderOverview(cfg OverviewConfig, t Topology) ([]byte, error) {
 			if captioned {
 				c.text(bx+bw-12, y+21, cfg.Captions[cl.Name], textOpts{size: 13, anchor: "end", fill: v("text-2")})
 			}
+			short := b.needsShortLabels(hostWidth)
 			for col := b.first; col <= b.last; col++ {
-				slots := max(2, len(b.nodes[col]))
-				nodeWidth := (hostWidth - 40 - 8*float64(slots-1)) / float64(slots)
+				nodeWidth := nodeBoxWidth(hostWidth, len(b.nodes[col]))
 				for k, label := range b.nodes[col] {
-					if textWidth(label, 13)+8 > nodeWidth {
-						label = strings.Replace(label, "worker-", "w", 1)
+					if short {
+						label = shortLabel(label)
 					}
 					if need := textWidth(label, 13) + 8; need > nodeWidth {
 						return nil, fmt.Errorf("cluster %s: node label %q needs %.0fpx, a node box is %.0fpx", cl.Name, label, need, nodeWidth)
