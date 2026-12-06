@@ -289,10 +289,10 @@ topology_reset() {
 @test "topology-schema fails for storage.system.drive: the field is storage.system.on" {
   topology
   yq -i '.storage.system.drive = .storage.system.on | del(.storage.system.on)' \
-    "$fx/topology/hosts/host-1.yaml"
+    "$fx/topology/hosts/xeon-w2145.yaml"
   run autark8s_check --root "$fx" --only topology-schema
   [ "$status" -eq 1 ]
-  [[ "$output" == *"topology/hosts/host-1.yaml"* ]]
+  [[ "$output" == *"topology/hosts/xeon-w2145.yaml"* ]]
   [[ "$output" == *"'drive' not allowed"* ]]
 }
 
@@ -396,17 +396,17 @@ topology_reset() {
 
 @test "topology-schema fails for a typo of a host field" {
   topology
-  yq -i '.lock_memroy = .lock_memory | del(.lock_memory)' "$fx/topology/hosts/host-1.yaml"
+  yq -i '.lock_memroy = .lock_memory | del(.lock_memory)' "$fx/topology/hosts/xeon-w2145.yaml"
   run autark8s_check --root "$fx" --only topology-schema
   [ "$status" -eq 1 ]
-  [[ "$output" == *"topology/hosts/host-1.yaml"* ]]
+  [[ "$output" == *"topology/hosts/xeon-w2145.yaml"* ]]
   [[ "$output" == *"additional properties 'lock_memroy' not allowed"* ]]
 }
 
 @test "topology-schema passes for a project file, and for a host and a cluster file with dns" {
   topology
   cp "$repo/examples/reference/autark8s.yaml" "$fx/autark8s.yaml"
-  yq -i '.dns = {"primary": "1.1.1.1", "secondary": "2606:4700:4700::1111"}' "$fx/topology/hosts/host-1.yaml"
+  yq -i '.dns = {"primary": "1.1.1.1", "secondary": "2606:4700:4700::1111"}' "$fx/topology/hosts/xeon-w2145.yaml"
   yq -i '.dns = {"primary": "1.1.1.1", "secondary": "1.0.0.1"}' "$fx/topology/clusters/ci.yaml"
   run autark8s_check --root "$fx" --only topology-schema
   [ "$status" -eq 0 ]
@@ -446,10 +446,10 @@ topology_reset() {
 
 @test "topology-schema fails for a host or a cluster dns with only a primary" {
   topology
-  yq -i '.dns = {"primary": "1.1.1.1"}' "$fx/topology/hosts/host-1.yaml"
+  yq -i '.dns = {"primary": "1.1.1.1"}' "$fx/topology/hosts/xeon-w2145.yaml"
   run autark8s_check --root "$fx" --only topology-schema
   [ "$status" -eq 1 ]
-  [[ "$output" == *"topology/hosts/host-1.yaml"* ]]
+  [[ "$output" == *"topology/hosts/xeon-w2145.yaml"* ]]
   [[ "$output" == *"missing property 'secondary'"* ]]
   topology_reset
   yq -i '.dns = {"primary": "1.1.1.1"}' "$fx/topology/clusters/ci.yaml"
@@ -463,7 +463,7 @@ topology_reset() {
   topology
   yq -i '.storage = {"arrays": {"hdd": {"raid": 5, "drives": ["ata-a", "ata-b"]}}, "system": {"on": "nvme-a", "boot_gib": 1, "root_gib": 40, "encrypted": true, "fs": "xfs"},
     "volume_groups": {"vms": {"on": "nvme-a", "size_gib": 40, "encrypted": true}}}' \
-    "$fx/topology/hosts/host-1.yaml"
+    "$fx/topology/hosts/xeon-w2145.yaml"
   run autark8s_check --root "$fx" --only topology-schema
   [ "$status" -eq 1 ]
   [[ "$output" == *"/storage/arrays/hdd/raid"* ]]
@@ -473,7 +473,7 @@ topology_reset() {
   topology
   yq -i '.storage = {"system": {"on": "nvme-a", "boot_gib": 1, "root_gib": 40, "encrypted": true, "fs": "xfs"},
     "volume_groups": {"vms": {"on": "nvme-a", "size_gib": 40}}}' \
-    "$fx/topology/hosts/host-1.yaml"
+    "$fx/topology/hosts/xeon-w2145.yaml"
   run autark8s_check --root "$fx" --only topology-schema
   [ "$status" -eq 1 ]
   [[ "$output" == *"missing property 'encrypted'"* ]]
@@ -483,7 +483,7 @@ topology_reset() {
   topology
   yq -i '.storage = {"system": {"on": "nvme-a", "boot_gib": 1, "encrypted": true, "fs": "xfs"},
     "volume_groups": {"vms": {"on": "nvme-a", "size_gib": 40, "encrypted": true}}}' \
-    "$fx/topology/hosts/host-1.yaml"
+    "$fx/topology/hosts/xeon-w2145.yaml"
   run autark8s_check --root "$fx" --only topology-schema
   [ "$status" -eq 1 ]
   [[ "$output" == *"missing property 'root_gib'"* ]]
@@ -493,7 +493,7 @@ topology_reset() {
   topology
   yq -i '.storage = {"system": {"on": "nvme-a", "boot_gib": 1, "root_gib": 40, "encrypted": true, "fs": "xfs"},
     "volume_groups": {"system": {"on": "nvme-a", "size_gib": 40, "encrypted": true}}}' \
-    "$fx/topology/hosts/host-1.yaml"
+    "$fx/topology/hosts/xeon-w2145.yaml"
   run autark8s_check --root "$fx" --only topology-schema
   [ "$status" -eq 1 ]
   [[ "$output" == *"invalid propertyName 'system'"* ]]
@@ -503,7 +503,7 @@ topology_reset() {
   topology
   yq -i '.storage = {"system": {"on": "nvme-a", "boot_gib": 1, "root_gib": 40, "encrypted": true, "fs": "xfs"},
     "volume_groups": {"images": {"on": "nvme-a", "size_gib": 40, "encrypted": true}}}' \
-    "$fx/topology/hosts/host-1.yaml"
+    "$fx/topology/hosts/xeon-w2145.yaml"
   run autark8s_check --root "$fx" --only topology-schema
   [ "$status" -eq 1 ]
   [[ "$output" == *"invalid propertyName 'images'"* ]]
@@ -511,7 +511,7 @@ topology_reset() {
 
 @test "topology-schema fails for a host file with storage_pools" {
   topology
-  yq -i '.storage_pools = [{"name": "images", "type": "dir"}]' "$fx/topology/hosts/host-1.yaml"
+  yq -i '.storage_pools = [{"name": "images", "type": "dir"}]' "$fx/topology/hosts/xeon-w2145.yaml"
   run autark8s_check --root "$fx" --only topology-schema
   [ "$status" -eq 1 ]
   [[ "$output" == *"additional properties 'storage_pools' not allowed"* ]]
@@ -519,7 +519,7 @@ topology_reset() {
 
 @test "topology-schema checks a host file that no cluster lists" {
   topology
-  yq '.name = "spare" | .hardware.memory_mib = "lots"' "$fx/topology/hosts/host-1.yaml" >"$fx/topology/hosts/spare.yaml"
+  yq '.name = "spare" | .hardware.memory_mib = "lots"' "$fx/topology/hosts/xeon-w2145.yaml" >"$fx/topology/hosts/spare.yaml"
   run autark8s_check --root "$fx" --only topology-schema
   [ "$status" -eq 1 ]
   [[ "$output" == *"topology/hosts/spare.yaml"* ]]
@@ -528,10 +528,10 @@ topology_reset() {
 
 @test "topology-schema fails when a file's name doesn't match its file name" {
   topology
-  cp "$fx/topology/hosts/host-1.yaml" "$fx/topology/hosts/ws2.yaml"
+  cp "$fx/topology/hosts/xeon-w2145.yaml" "$fx/topology/hosts/ws2.yaml"
   run autark8s_check --root "$fx" --only topology-schema
   [ "$status" -eq 1 ]
-  [[ "$output" == *"topology/hosts/ws2.yaml: name is host-1, but the file is ws2.yaml"* ]]
+  [[ "$output" == *"topology/hosts/ws2.yaml: name is xeon-w2145, but the file is ws2.yaml"* ]]
 }
 
 @test "topology-schema fails for a cluster id above 127" {
@@ -1988,7 +1988,7 @@ diagrams_tree() {
 
 @test "diagrams fails when the topology changed and an SVG did not, and names the file" {
   diagrams_tree
-  yq -i '.node_pools.workers.nodes.observability-worker-2.host = "host-3"' "$fx/examples/reference/topology/clusters/observability.yaml"
+  yq -i '.node_pools.workers.nodes.observability-worker-2.host = "xeon-e3-1275v6"' "$fx/examples/reference/topology/clusters/observability.yaml"
   run autark8s_check --root "$fx" --only diagrams
   [ "$status" -eq 1 ]
   [[ "$output" == *"design/assets/architecture-overview.svg: not what scripts/diagrams generates"* ]]

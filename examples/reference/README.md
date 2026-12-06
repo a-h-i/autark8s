@@ -1,6 +1,6 @@
 # The reference project
 
-An example autark8s project: what an adopter's repository holds. It has three clusters, `ci`, `observability` and `production`, on three hosts.
+An example autark8s project: what an adopter's repository holds. It has three clusters, `ci`, `observability` and `production`, on four hosts.
 
 A project holds only what is its own. The platform's parts (the Kubernetes bases, the OpenTofu modules, the Ansible roles, the scripts) are not copied into it: it refers to them.
 

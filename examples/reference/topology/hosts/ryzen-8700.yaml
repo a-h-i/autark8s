@@ -1,0 +1,29 @@
+# An example host: 8 cores and 16 threads, where CPU n and n+8 are one core,
+# 64 GB of memory and two NVMe drives. See docs/project/topology.md of autark8s.
+name: ryzen-8700
+region: fsn1.hetzner
+address: 198.51.100.11
+libvirt_uri: qemu+ssh://root@198.51.100.11/system
+reserve_mib: 6144
+lock_memory: true
+cpus:
+  exclusive: [0, 1, 8, 9]
+  shared: [2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15]
+storage:
+  system: { on: nvme-EXAMPLE_NVME_960GB_S0000003, boot_gib: 1, root_gib: 40, encrypted: true, fs: xfs }
+  volume_groups:
+    vms: { on: nvme-EXAMPLE_NVME_960GB_S0000003, size_gib: 853, encrypted: true }
+    data: { on: nvme-EXAMPLE_NVME_960GB_S0000004, encrypted: true }
+hardware:
+  memory_mib: 63953
+  uplink:
+    mac: "00:00:5e:00:53:02"
+  drives:
+    - id: nvme-EXAMPLE_NVME_960GB_S0000003
+      capacity_gib: 894
+      type: nvme
+      model: "EXAMPLE NVME 960GB"
+    - id: nvme-EXAMPLE_NVME_960GB_S0000004
+      capacity_gib: 894
+      type: nvme
+      model: "EXAMPLE NVME 960GB"

@@ -8,8 +8,8 @@ spec:
   values:
     lvmd:
       deviceClasses:
-        - name: data
-          volume-group: data
+        - name: nvme
+          volume-group: nvme
           spare-gb: 10
           default: true
       affinity:
@@ -21,9 +21,25 @@ spec:
                     operator: In
                     values:
                       - ci-runners
-                      - ci-services
       tolerations:
         - operator: Exists
+      additionalConfigs:
+        - deviceClasses:
+            - name: ssd
+              volume-group: ssd
+              spare-gb: 10
+              default: true
+          affinity:
+            nodeAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                nodeSelectorTerms:
+                  - matchExpressions:
+                      - key: kubernetes.io/hostname
+                        operator: In
+                        values:
+                          - ci-services
+          tolerations:
+            - operator: Exists
     node:
       affinity:
         nodeAffinity:

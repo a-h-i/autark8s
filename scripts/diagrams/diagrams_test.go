@@ -331,3 +331,21 @@ func TestEveryColourClassUsedHasADarkRule(t *testing.T) {
 		}
 	}
 }
+
+func TestASplitClusterCaptionsOnlyItsFirstBand(t *testing.T) {
+	dir := topologyDir(t, map[string]string{"x": cluster("x", 1, "host-1", "host-3")})
+	topo, err := loadTopology(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := renderOverview(overviewConfig("x"), topo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Count(string(out), ">x</text>"); got != 2 {
+		t.Fatalf("want the name on both bands, got %d", got)
+	}
+	if got := strings.Count(string(out), ">caption of x</text>"); got != 1 {
+		t.Fatalf("want one caption, got %d", got)
+	}
+}

@@ -68,8 +68,8 @@ What the example clusters have. Yours follow from your topology.
 
 | Cluster         | Its workers' data disks                  | Classes                                       | Default          |
 | --------------- | ---------------------------------------- | --------------------------------------------- | ---------------- |
-| `ci`            | NVMe on one host                         | `nvme-encrypted`, `any-disk`                  | `nvme-encrypted` |
-| `observability` | NVMe on two hosts                        | `nvme-encrypted`, `any-disk`                  | `nvme-encrypted` |
-| `production`    | An SSD on one host, an NVMe on the other | `nvme-encrypted`, `ssd-encrypted`, `any-disk` | `any-disk`       |
+| `ci`            | An SSD on one host, an NVMe on the other | `nvme-encrypted`, `ssd-encrypted`, `any-disk` | `nvme-encrypted` |
+| `observability` | NVMe on three hosts                      | `nvme-encrypted`, `any-disk`                  | `nvme-encrypted` |
+| `production`    | NVMe on two hosts                        | `nvme-encrypted`, `any-disk`                  | `any-disk`       |
 
-- **`production` shows the mixed case.** Its data disks are named `ssd` and `nvme`, since a name means one type. Forgejo's repositories and its database claim `any-disk`, so they run on either worker.
+- **`ci` shows the mixed case.** Its data disks are named `ssd` and `nvme`, since a name means one type. The runners' volumes claim `any-disk`, so each comes from the best data disk of the node it runs on.

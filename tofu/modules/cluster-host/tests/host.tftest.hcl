@@ -29,31 +29,31 @@ run "ci_topology" {
   }
 }
 
-run "ci_host_1" {
+run "ci_xeon_e3_1275v6" {
   command = plan
 
   variables {
     cluster         = run.ci_topology.cluster
-    host            = run.ci_topology.hosts["host-1"]
+    host            = run.ci_topology.hosts["xeon-e3-1275v6"]
     vms             = run.ci_topology.vms
     machine_configs = { for name in keys(run.ci_topology.vms) : name => "version: v1alpha1\n" }
   }
 
   assert {
     condition     = libvirt_volume.talos_iso.name == "talos-ci.iso" && libvirt_volume.talos_iso.pool == "images"
-    error_message = "The factory ISO is talos-ci.iso, in host-1's images pool."
+    error_message = "The factory ISO is talos-ci.iso, in xeon-e3-1275v6's images pool."
   }
 
   assert {
-    condition     = keys(module.vm) == ["ci-cp-1", "ci-runners", "ci-services"]
-    error_message = "Every ci VM is placed on host-1, so all three are built there."
+    condition     = keys(module.vm) == ["ci-cp-1", "ci-services"]
+    error_message = "Only the ci VMs placed on xeon-e3-1275v6 are built there."
   }
 
   assert {
     condition = alltrue([
-      for m in module.vm : m.interfaces[0] == { bridge = "br-local-2", network = null }
+      for m in module.vm : m.interfaces[0] == { bridge = "br-vlan4000", network = null }
     ])
-    error_message = "Every ci VM's node NIC is a bridge interface on br-local-2."
+    error_message = "Every ci VM's node NIC is a bridge interface on br-vlan4000."
   }
 
   assert {
@@ -79,7 +79,6 @@ run "ci_host_1" {
   assert {
     condition = output.vm_ids == {
       "ci-cp-1"     = "6f1c0a8e-0000-4000-8000-000000000001"
-      "ci-runners"  = "6f1c0a8e-0000-4000-8000-000000000001"
       "ci-services" = "6f1c0a8e-0000-4000-8000-000000000001"
     }
     error_message = "vm_ids holds the domain UUID of each ci VM."
@@ -96,12 +95,12 @@ run "observability_topology" {
   }
 }
 
-run "observability_host_2" {
+run "observability_xeon_w2145" {
   command = plan
 
   variables {
     cluster         = run.observability_topology.cluster
-    host            = run.observability_topology.hosts["host-2"]
+    host            = run.observability_topology.hosts["xeon-w2145"]
     vms             = run.observability_topology.vms
     machine_configs = { for name in keys(run.observability_topology.vms) : name => "version: v1alpha1\n" }
   }
@@ -112,8 +111,8 @@ run "observability_host_2" {
   }
 
   assert {
-    condition     = keys(module.vm) == ["observability-cp-1", "observability-worker-1"]
-    error_message = "Only the observability VMs placed on host-2 are built there."
+    condition     = keys(module.vm) == ["observability-cp-1"]
+    error_message = "Only the observability VMs placed on xeon-w2145 are built there."
   }
 
   assert {
@@ -129,24 +128,24 @@ run "observability_host_2" {
   }
 
   assert {
-    condition     = output.vm_ids == { "observability-cp-1" = "6f1c0a8e-0000-4000-8000-000000000001", "observability-worker-1" = "6f1c0a8e-0000-4000-8000-000000000001" }
+    condition     = output.vm_ids == { "observability-cp-1" = "6f1c0a8e-0000-4000-8000-000000000001" }
     error_message = "vm_ids holds the domain UUID of each VM on the host."
   }
 }
 
-run "observability_host_1" {
+run "observability_epyc_7502" {
   command = plan
 
   variables {
     cluster         = run.observability_topology.cluster
-    host            = run.observability_topology.hosts["host-1"]
+    host            = run.observability_topology.hosts["epyc-7502"]
     vms             = run.observability_topology.vms
     machine_configs = { for name in keys(run.observability_topology.vms) : name => "version: v1alpha1\n" }
   }
 
   assert {
     condition     = keys(module.vm) == ["observability-worker-2"]
-    error_message = "Only observability-worker-2 is built on host-1."
+    error_message = "Only observability-worker-2 is built on epyc-7502."
   }
 
   assert {

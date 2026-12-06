@@ -16,7 +16,6 @@ const (
 	bandHeight            = 78.0
 	bandGap               = 8.0
 	nodeHeight            = 36.0
-	nodeSlots             = 3
 	bandGapText           = 16.0
 )
 
@@ -98,16 +97,6 @@ func renderOverview(cfg OverviewConfig, t Topology) ([]byte, error) {
 	hostWidth := (hostsWidth - hostGap*(nHosts-1)) / nHosts
 	hostX := func(i int) float64 { return hostsLeft + float64(i)*(hostWidth+hostGap) }
 
-	slots := nodeSlots
-	for i, c := range t.Clusters {
-		for _, b := range bandsOf(i, c, t.Hosts) {
-			for _, ns := range b.nodes {
-				slots = max(slots, len(ns))
-			}
-		}
-	}
-	nodeWidth := (hostWidth - 40 - 8*float64(slots-1)) / float64(slots)
-
 	bottom := hostsTop + hostHead + float64(len(t.Clusters))*(bandHeight+bandGap) + 2
 	c := newCanvas(bottom+100, cfg.Title, describe(cfg.Description, len(t.Hosts), len(t.Clusters)))
 
@@ -125,21 +114,29 @@ func renderOverview(cfg OverviewConfig, t Topology) ([]byte, error) {
 	y := hostsTop + hostHead
 	for i, cl := range t.Clusters {
 		colour := clusterVars[i%len(clusterVars)]
-		for _, b := range bandsOf(i, cl, t.Hosts) {
+		for n, b := range bandsOf(i, cl, t.Hosts) {
 			bx := hostX(b.first) + 8
 			bw := hostX(b.last) + hostWidth - hostX(b.first) - 16
 			nameWidth := textWidth(cl.Name, 14.5)
 			if need := 24 + nameWidth; need > bw {
 				return nil, fmt.Errorf("cluster %s: its name needs %.0fpx, its band is %.0fpx; the name does not fit its host span, shorten the cluster name", cl.Name, need, bw)
 			}
-			if need := 24 + bandGapText + nameWidth + textWidth(cfg.Captions[cl.Name], 13); need > bw {
+			captioned := n == 0
+			if need := 24 + bandGapText + nameWidth + textWidth(cfg.Captions[cl.Name], 13); captioned && need > bw {
 				return nil, fmt.Errorf("cluster %s: name and caption need %.0fpx, its band is %.0fpx; shorten its caption in diagrams.yaml", cl.Name, need, bw)
 			}
 			c.rect(bx, y, bw, bandHeight, 8, 1.5, "", tint(colour))
 			c.text(bx+12, y+21, cl.Name, textOpts{size: 14.5, weight: 600, fill: v("text")})
-			c.text(bx+bw-12, y+21, cfg.Captions[cl.Name], textOpts{size: 13, anchor: "end", fill: v("text-2")})
+			if captioned {
+				c.text(bx+bw-12, y+21, cfg.Captions[cl.Name], textOpts{size: 13, anchor: "end", fill: v("text-2")})
+			}
 			for col := b.first; col <= b.last; col++ {
+				slots := max(2, len(b.nodes[col]))
+				nodeWidth := (hostWidth - 40 - 8*float64(slots-1)) / float64(slots)
 				for k, label := range b.nodes[col] {
+					if textWidth(label, 13)+8 > nodeWidth {
+						label = strings.Replace(label, "worker-", "w", 1)
+					}
 					if need := textWidth(label, 13) + 8; need > nodeWidth {
 						return nil, fmt.Errorf("cluster %s: node label %q needs %.0fpx, a node box is %.0fpx", cl.Name, label, need, nodeWidth)
 					}

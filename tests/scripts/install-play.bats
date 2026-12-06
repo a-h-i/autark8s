@@ -13,6 +13,14 @@ setup() {
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx"
   cp -r "$repo/examples/reference/topology" "$fx/"
+  # The two hosts these tests use are the reference's xeon-w2145 and ryzen-8700, under the names host-1 and host-2.
+  rm "$fx/topology/hosts/epyc-7502.yaml" "$fx/topology/hosts/xeon-e3-1275v6.yaml"
+  mv "$fx/topology/hosts/xeon-w2145.yaml" "$fx/topology/hosts/host-1.yaml"
+  mv "$fx/topology/hosts/ryzen-8700.yaml" "$fx/topology/hosts/host-2.yaml"
+  yq -i '.name = "host-1"' "$fx/topology/hosts/host-1.yaml"
+  yq -i '.name = "host-2"' "$fx/topology/hosts/host-2.yaml"
+  sed -i -e 's/xeon-w2145\|xeon-e3-1275v6/host-1/g' -e 's/ryzen-8700\|epyc-7502/host-2/g' "$fx"/topology/clusters/*.yaml
+  for f in "$fx"/topology/clusters/*.yaml; do yq -i '.hosts |= unique' "$f"; done
   ln -s "$repo/autark8s-tools" "$fx/autark8s-tools"
   K=$(yq '.admins[].ssh_key' "$repo/examples/reference/autark8s.yaml") yq -n '.admins.example-admin.ssh_key = strenv(K)' >"$fx/autark8s.yaml"
   export AUTARK8S_PROJECT=$fx
@@ -400,7 +408,7 @@ nothing_destructive() {
   [[ "$output" == *'"other_drives=(nvme-EXAMPLE_NVME_960GB_S0000002)"'* ]]
   [[ "$output" == *"luks_options='--encrypted --luks-version=luks2 --passphrase="*"<luks_passphrase, not shown>"* ]]
   [[ "$output" == *'"earlier_order=0004,0002"'* ]]
-  [[ "$output" == *"listed by the clusters: ci, observability"* ]]
+  [[ "$output" == *"listed by the clusters: ci, observability, production"* ]]
   [[ "$output" == *"signature on the system drive: LVM2_member on /dev/nvme1n1p3"* ]]
   [[ "$output" == *"volume group system on /dev/nvme1n1p3: destroyed"* ]]
   [[ "$output" == *"vms is declared on this drive: what it holds now is erased, and the storage role makes vms after the install"* ]]

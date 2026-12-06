@@ -12,7 +12,7 @@ setup() {
   fx=$HOME/project
   mkdir -p "$fx/topology/hosts"
   cp "$repo/examples/reference/autark8s.yaml" "$fx/"
-  cp "$repo/examples/reference/topology/hosts/host-1.yaml" "$repo/examples/reference/topology/hosts/host-2.yaml" "$fx/topology/hosts/"
+  cp "$repo/examples/reference/topology/hosts/xeon-w2145.yaml" "$repo/examples/reference/topology/hosts/ryzen-8700.yaml" "$fx/topology/hosts/"
   install=$BATS_TEST_TMPDIR/install
   cp -R "$repo/autark8s-tools" "$install"
   PATH=$install/bin:$PATH
@@ -22,8 +22,8 @@ setup() {
 @test "the tree runs from outside the repo" {
   run autark8s-host-capacity
   [ "$status" -eq 0 ]
-  [[ "$output" == *host-1* ]]
-  [[ "$output" == *host-2* ]]
+  [[ "$output" == *xeon-w2145* ]]
+  [[ "$output" == *ryzen-8700* ]]
   run autark8s-check --only topology-schema
   [ "$status" -eq 0 ]
   [ "$output" = "PASS topology-schema" ]

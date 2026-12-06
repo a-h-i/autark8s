@@ -60,8 +60,8 @@ run "ci" {
   }
 
   assert {
-    condition     = keys(output.hosts) == ["host-1"]
-    error_message = "ci's VMs all use host-1."
+    condition     = keys(output.hosts) == ["xeon-e3-1275v6", "xeon-w2145"]
+    error_message = "ci's VMs use both of its hosts."
   }
 
   assert {
@@ -74,15 +74,15 @@ run "ci" {
     condition = output.dns_records == [{
       name  = "k8s.ci.infra.example.com"
       type  = "A"
-      value = "198.51.100.10"
+      value = "198.51.100.12"
       ttl   = 300
     }]
-    error_message = "ci's only DNS record is the A record k8s.ci.infra.example.com, 198.51.100.10 (host-1, which runs ci-cp-1), ttl 300; got ${jsonencode(output.dns_records)}."
+    error_message = "ci's only DNS record is the A record k8s.ci.infra.example.com, 198.51.100.12 (xeon-e3-1275v6, which runs ci-cp-1), ttl 300; got ${jsonencode(output.dns_records)}."
   }
 
   assert {
-    condition     = output.dns_records[0].name == yamldecode(file("../../../examples/reference/topology/clusters/ci.yaml")).api_hostname && output.dns_records[0].value == yamldecode(file("../../../examples/reference/topology/hosts/host-1.yaml")).address
-    error_message = "The record's name and value come from ci's api_hostname and host-1's address in topology/."
+    condition     = output.dns_records[0].name == yamldecode(file("../../../examples/reference/topology/clusters/ci.yaml")).api_hostname && output.dns_records[0].value == yamldecode(file("../../../examples/reference/topology/hosts/xeon-e3-1275v6.yaml")).address
+    error_message = "The record's name and value come from ci's api_hostname and xeon-e3-1275v6's address in topology/."
   }
 }
 
@@ -99,8 +99,8 @@ run "observability" {
   }
 
   assert {
-    condition     = keys(output.hosts) == ["host-1", "host-2"]
-    error_message = "observability's VMs use both hosts."
+    condition     = keys(output.hosts) == ["epyc-7502", "ryzen-8700", "xeon-w2145"]
+    error_message = "observability's VMs use all three of its hosts."
   }
 
   assert {
@@ -112,15 +112,15 @@ run "observability" {
     condition = output.dns_records == [{
       name  = "k8s.observability.infra.example.com"
       type  = "A"
-      value = "198.51.100.11"
+      value = "198.51.100.10"
       ttl   = 300
     }]
-    error_message = "observability's only DNS record is the A record k8s.observability.infra.example.com, 198.51.100.11 (host-2, which runs observability-cp-1), ttl 300; got ${jsonencode(output.dns_records)}."
+    error_message = "observability's only DNS record is the A record k8s.observability.infra.example.com, 198.51.100.10 (xeon-w2145, which runs observability-cp-1), ttl 300; got ${jsonencode(output.dns_records)}."
   }
 
   assert {
-    condition     = output.dns_records[0].name == yamldecode(file("../../../examples/reference/topology/clusters/observability.yaml")).api_hostname && output.dns_records[0].value == yamldecode(file("../../../examples/reference/topology/hosts/host-2.yaml")).address
-    error_message = "The record's name and value come from observability's api_hostname and host-2's address in topology/."
+    condition     = output.dns_records[0].name == yamldecode(file("../../../examples/reference/topology/clusters/observability.yaml")).api_hostname && output.dns_records[0].value == yamldecode(file("../../../examples/reference/topology/hosts/xeon-w2145.yaml")).address
+    error_message = "The record's name and value come from observability's api_hostname and xeon-w2145's address in topology/."
   }
 }
 

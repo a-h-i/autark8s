@@ -20,26 +20,11 @@ spec:
                   - key: kubernetes.io/hostname
                     operator: In
                     values:
+                      - production-worker-1
                       - production-worker-2
+                      - production-worker-3
       tolerations:
         - operator: Exists
-      additionalConfigs:
-        - deviceClasses:
-            - name: ssd
-              volume-group: ssd
-              spare-gb: 10
-              default: true
-          affinity:
-            nodeAffinity:
-              requiredDuringSchedulingIgnoredDuringExecution:
-                nodeSelectorTerms:
-                  - matchExpressions:
-                      - key: kubernetes.io/hostname
-                        operator: In
-                        values:
-                          - production-worker-1
-          tolerations:
-            - operator: Exists
     node:
       affinity:
         nodeAffinity:
@@ -51,5 +36,6 @@ spec:
                     values:
                       - production-worker-1
                       - production-worker-2
+                      - production-worker-3
       tolerations:
         - operator: Exists
