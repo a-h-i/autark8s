@@ -35,6 +35,7 @@ A drop shows as two lines for the same packet:
 ```
 
 - **`EGRESS DENIED`:** the caller's policies have no allow for this destination and port. The fix is on the caller: its egress policy, or its `toFQDNs` list.
+- **Flux's own pods are denied the API server, on a cluster `autark8s-cluster-bootstrap` did not bootstrap:** the namespace `flux-system` lacks the label `autark8s.org/api-server-access`. The bootstrap sets it, and nothing in `kubernetes/` does, so a cluster that already ran Flux needs it once: `kubectl label namespace flux-system autark8s.org/api-server-access=true`.
 - **`INGRESS DENIED`:** the caller may send, but the target admits nothing from it. The fix is on the target: its ingress policy.
 - **`policy-verdict:none`** means no rule matched, so default deny dropped it. An allowed packet shows `L3-Only` or `L3-L4` with `ALLOWED`.
 - **A destination of `world`** is an address outside the cluster. The DNS query before it (`--protocol dns`) names the host the pod asked for, which is the name to allow.

@@ -63,6 +63,8 @@ By default, Grafana and Radar sign people in only through your OpenID Connect pr
 2. In `kubernetes/settings/operator-oidc-vars.yaml`, set the issuer and its host, the client IDs, and the provider's three endpoints for Grafana. The issuer, the claims and the prefix must equal `talos/oidc.yaml` ([Talos](../project/talos.md#oidcyaml-sign-in-to-the-api-servers)); the `operator-oidc-vars` check holds them equal.
 3. Write each client's secret, with the key `client-secret`: the Secret `lgtm/grafana-oidc` in `apps/lgtm/grafana-oidc.sops.yaml`, and for Radar `radar/radar-oidc` in `apps/radar/radar-oidc.sops.yaml`.
 
+Flux's variables don't reach a patch of Grafana's values: its `HelmRelease` opts out of substitution, because Grafana expands the `${...}` in its provisioning files itself. A `${GRAFANA_OIDC_CLIENT_ID}` written in `grafana-patch.yaml` stays as it is, and sign-in then fails on an empty client ID. Write the value out in the patch, or set it as an environment variable in the ConfigMap `grafana-settings`, which is substituted.
+
 The group `admin` is Admin in Grafana and `developer` is Viewer; no one else signs in. In the clusters the same two groups are cluster-admin and read-only, and Radar acts as the person ([design/sign-in-and-roles.md](../../design/sign-in-and-roles.md)).
 
 To turn on Grafana's own admin login, for example before the provider works or when it is down, list `grafana-local-admin.yaml` under `patches` in `apps/lgtm/kustomization.yaml`, with the target `kind: ConfigMap` and `name: grafana-settings`. The admin's password is then in the Secret `grafana` of `lgtm`.
