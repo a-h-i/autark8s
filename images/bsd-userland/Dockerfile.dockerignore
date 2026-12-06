@@ -1,7 +1,10 @@
-# The build reads only the tool pins and this folder.
+# The build reads only the tool pins, the reference project's included, and this folder.
 *
 !mise.toml
 !mise.lock
 !autark8s-tools/mise.toml
 !.mise/
 !images/bsd-userland/
+!examples/reference/mise.toml
+!examples/reference/mise.lock
+!examples/reference/.mise/
