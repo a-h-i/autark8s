@@ -38,7 +38,7 @@ override_data {
 }
 
 variables {
-  project_dir = "../../../examples/reference"
+  project_dir = "../../../fixture-projects/forgejo"
   talos_client = {
     ca_certificate     = "placeholder"
     client_certificate = "placeholder"
@@ -81,7 +81,7 @@ run "ci" {
   }
 
   assert {
-    condition     = output.dns_records[0].name == yamldecode(file("../../../examples/reference/topology/clusters/ci.yaml")).api_hostname && output.dns_records[0].value == yamldecode(file("../../../examples/reference/topology/hosts/xeon-e3-1275v6.yaml")).address
+    condition     = output.dns_records[0].name == yamldecode(file("../../../fixture-projects/forgejo/topology/clusters/ci.yaml")).api_hostname && output.dns_records[0].value == yamldecode(file("../../../fixture-projects/forgejo/topology/hosts/xeon-e3-1275v6.yaml")).address
     error_message = "The record's name and value come from ci's api_hostname and xeon-e3-1275v6's address in topology/."
   }
 }
@@ -119,7 +119,7 @@ run "observability" {
   }
 
   assert {
-    condition     = output.dns_records[0].name == yamldecode(file("../../../examples/reference/topology/clusters/observability.yaml")).api_hostname && output.dns_records[0].value == yamldecode(file("../../../examples/reference/topology/hosts/xeon-w2145.yaml")).address
+    condition     = output.dns_records[0].name == yamldecode(file("../../../fixture-projects/forgejo/topology/clusters/observability.yaml")).api_hostname && output.dns_records[0].value == yamldecode(file("../../../fixture-projects/forgejo/topology/hosts/xeon-w2145.yaml")).address
     error_message = "The record's name and value come from observability's api_hostname and xeon-w2145's address in topology/."
   }
 }

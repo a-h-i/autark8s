@@ -13,9 +13,9 @@ setup() {
   export XDG_RUNTIME_DIR=$shm_dir
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx"
-  cp -r "$repo/examples/reference/topology" "$fx/"
+  cp -r "$repo/fixture-projects/forgejo/topology" "$fx/"
   mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
-  cp "$repo/examples/reference/.sops.yaml" "$fx/.sops.yaml"
+  cp "$repo/fixture-projects/forgejo/.sops.yaml" "$fx/.sops.yaml"
 }
 
 teardown() {

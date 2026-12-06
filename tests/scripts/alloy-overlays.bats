@@ -12,7 +12,7 @@ setup() {
   project=$BATS_TEST_TMPDIR/project
   platform=$BATS_TEST_TMPDIR/platform
   mkdir "$project"
-  cp -r "$repo/examples/reference/autark8s.yaml" "$repo/examples/reference/kubernetes" "$project/"
+  cp -r "$repo/fixture-projects/forgejo/autark8s.yaml" "$repo/fixture-projects/forgejo/kubernetes" "$project/"
   cp -r "$repo/kubernetes" "$platform"
   export AUTARK8S_PLATFORM=$platform REPO_ROOT=$project HOME=$BATS_TEST_TMPDIR
   unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
@@ -33,7 +33,7 @@ resources:
   - all-$1.autark8s.yaml
 YAML
   printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: cluster-vars\n  namespace: flux-system\ndata:\n  CLUSTER_NAME: all-%s\n' "$1" >"$d/cluster-vars.yaml"
-  cp "$repo/examples/reference/kubernetes/ci/ci.autark8s.yaml" "$d/all-$1.autark8s.yaml"
+  cp "$repo/fixture-projects/forgejo/kubernetes/ci/ci.autark8s.yaml" "$d/all-$1.autark8s.yaml"
   cat >"$d/controllers/kustomization.yaml" <<YAML
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization

@@ -43,7 +43,7 @@ mise run ansible-deps || exit 1
 out=$(mktemp -d) || exit 1
 {
   mise exec -- autark8s-check --root . --checks scripts/check.d "$@" \
-    && AUTARK8S_PLATFORM=$PWD/kubernetes mise exec -- autark8s-check --root examples/reference
+    && AUTARK8S_PLATFORM=$PWD/kubernetes mise exec -- autark8s-check --root fixture-projects/forgejo
 } >"$out/check" 2>&1 &
 check=$!
 mise run test >"$out/test" 2>&1 &

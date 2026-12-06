@@ -13,9 +13,9 @@ setup() {
 @test "--check fails after a topology change without re-rendering" {
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx/kubernetes/ci"
-  cp -r "$repo/examples/reference/topology" "$fx/"
+  cp -r "$repo/fixture-projects/forgejo/topology" "$fx/"
   mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
-  cp "$repo/examples/reference/kubernetes/ci/cluster-vars.yaml" "$fx/kubernetes/ci/"
+  cp "$repo/fixture-projects/forgejo/kubernetes/ci/cluster-vars.yaml" "$fx/kubernetes/ci/"
   yq -i '.id = 99' "$fx/topology/clusters/ci.yaml"
   run "$repo/autark8s-tools/bin/autark8s-render-cluster-vars" ci --check
   [ "$status" -eq 1 ]
@@ -25,9 +25,9 @@ setup() {
 @test "a cluster renders only the name and node CIDR keys" {
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx/kubernetes"
-  cp -r "$repo/examples/reference/topology" "$fx/"
+  cp -r "$repo/fixture-projects/forgejo/topology" "$fx/"
   mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
-  yq '.name = "bare"' "$repo/examples/reference/topology/clusters/ci.yaml" >"$fx/topology/clusters/bare.yaml"
+  yq '.name = "bare"' "$repo/fixture-projects/forgejo/topology/clusters/ci.yaml" >"$fx/topology/clusters/bare.yaml"
   run "$repo/autark8s-tools/bin/autark8s-render-cluster-vars" bare
   [ "$status" -eq 0 ]
   f=$fx/kubernetes/bare/cluster-vars.yaml
@@ -39,9 +39,9 @@ setup() {
 blocks_fixture() {
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx/kubernetes"
-  cp -r "$repo/examples/reference/topology" "$fx/"
+  cp -r "$repo/fixture-projects/forgejo/topology" "$fx/"
   mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
-  yq '.name = "bare"' "$repo/examples/reference/topology/clusters/ci.yaml" >"$fx/topology/clusters/bare.yaml"
+  yq '.name = "bare"' "$repo/fixture-projects/forgejo/topology/clusters/ci.yaml" >"$fx/topology/clusters/bare.yaml"
   cat >"$fx/topology/vswitches/sw.yaml" <<'YAML'
 name: sw
 vlan: 4005
@@ -67,7 +67,7 @@ YAML
 @test "a cluster on no vSwitch gets a lb-pools.yaml with only the header" {
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx/kubernetes"
-  cp -r "$repo/examples/reference/topology" "$fx/"
+  cp -r "$repo/fixture-projects/forgejo/topology" "$fx/"
   mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
   run "$repo/autark8s-tools/bin/autark8s-render-cluster-vars" ci
   [ "$status" -eq 0 ]

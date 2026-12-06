@@ -43,7 +43,7 @@ variable "oidc_file" {
 
 module "topology" {
   source       = "../../modules/topology"
-  topology_dir = "${path.module}/../../../examples/reference/topology"
+  topology_dir = "${path.module}/../../../fixture-projects/forgejo/topology"
   cluster      = var.cluster
 }
 
@@ -53,8 +53,8 @@ module "talos_config" {
   vms               = module.topology.vms
   secrets_bundle    = file(var.bundle_file)
   installer_image   = "factory.talos.dev/metal-installer/376567988ad370138ad8b2698212367b8edcb69b5fd68c80be1f2ec7d603b4ba:${module.topology.cluster.talos_version}"
-  extra_patches_dir = "${path.module}/../../../examples/reference/talos/${var.cluster}/patches"
-  oidc              = yamldecode(file(coalesce(var.oidc_file, "${path.module}/../../../examples/reference/talos/oidc.yaml")))
+  extra_patches_dir = "${path.module}/../../../fixture-projects/forgejo/talos/${var.cluster}/patches"
+  oidc              = yamldecode(file(coalesce(var.oidc_file, "${path.module}/../../../fixture-projects/forgejo/talos/oidc.yaml")))
 }
 
 resource "local_sensitive_file" "config" {

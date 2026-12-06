@@ -29,7 +29,7 @@ go = "1.27.4"
 description = "Run the static checks (autark8s-check)"
 run = [
   "autark8s-check --root . --checks scripts/check.d",
-  "AUTARK8S_PLATFORM={{ config_root }}/kubernetes autark8s-check --root examples/reference",
+  "AUTARK8S_PLATFORM={{ config_root }}/kubernetes autark8s-check --root fixture-projects/forgejo",
 ]
 
 # `mise run diagrams`: writes the README's two architecture diagrams to design/assets/.

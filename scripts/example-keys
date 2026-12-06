@@ -11,8 +11,8 @@
 
 No private key was ever made for them. Each public key is the SHA-256 hash of
 PHRASE and a label, so its private half is the discrete logarithm of a hash
-output, which nobody can compute. Run this to see that the keys in the reference project's .sops.yaml and
-autark8s.yaml (examples/reference) are these and nothing else.
+output, which nobody can compute. Run this to see that the keys in .sops.yaml and autark8s.yaml of the fixture
+project (fixture-projects/forgejo) and of the example (examples/reference) are these and nothing else.
 
 - age: an X25519 public key is any 32 bytes, so the recipient is the hash itself.
 - SSH: an Ed25519 public key is a point on the curve, which about half of all

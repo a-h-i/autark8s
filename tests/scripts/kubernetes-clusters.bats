@@ -12,7 +12,7 @@ setup() {
   source "$repo/autark8s-tools/lib/lib.sh"
   project=$BATS_TEST_TMPDIR/project
   mkdir "$project"
-  cp -r "$repo/examples/reference/autark8s.yaml" "$repo/examples/reference/topology" "$repo/examples/reference/kubernetes" "$project/"
+  cp -r "$repo/fixture-projects/forgejo/autark8s.yaml" "$repo/fixture-projects/forgejo/topology" "$repo/fixture-projects/forgejo/kubernetes" "$project/"
   export AUTARK8S_PLATFORM=$repo/kubernetes REPO_ROOT=$project HOME=$BATS_TEST_TMPDIR
   clusters=$project/kubernetes
   cd "$project"

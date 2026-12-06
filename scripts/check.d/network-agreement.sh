@@ -7,7 +7,7 @@
 # same network as the topology module, which is the authority: every cluster's
 # node network, bridge, VLAN and MTU, each VM's address, the first control
 # plane's node address and every control plane's way-out address. The module runs through the test-only
-# root tofu/tests/network over the topology/ of the reference project, examples/reference, or of
+# root tofu/tests/network over the topology/ of the fixture project, fixture-projects/forgejo, or of
 # the checked tree itself when it has no such folder. Passes when there is no cluster.
 
 # network_module_lines <work dir>: the module's lines, from tofu/tests/network.
@@ -93,7 +93,7 @@ network_differ() {
 
 check_network_agreement() {
   local work module lib inventory bad=0
-  [[ ! -d examples/reference/topology ]] || cd examples/reference || return 1
+  [[ ! -d fixture-projects/forgejo/topology ]] || cd fixture-projects/forgejo || return 1
   compgen -G 'topology/clusters/*.yaml' >/dev/null || return 0
   work=$(mktemp -d) || return 1
   if ! module=$(network_module_lines "$work"); then

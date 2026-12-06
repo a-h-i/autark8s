@@ -67,14 +67,6 @@ RUN umask 022 \
   && chmod 1777 /tmp/home /tmp/mise \
   && chmod 777 /opt/mise/shims \
   && chmod 666 /etc/passwd
-# The tools the reference project pins on top, from its own lock: the suite's user cannot install into /opt/mise.
-WORKDIR /opt/reference
-COPY examples/reference/mise.toml examples/reference/mise.lock ./
-COPY examples/reference/.mise/ .mise/
-RUN umask 022 \
-  && MISE_TRUSTED_CONFIG_PATHS=/opt/reference MISE_CACHE_DIR=/var/tmp/mise-cache MISE_STATE_DIR=/var/tmp/mise-state mise install --locked \
-  && MISE_CACHE_DIR=/var/tmp/mise-cache MISE_STATE_DIR=/var/tmp/mise-state mise cache clear \
-  && chmod 777 /opt/mise/shims
 
 COPY images/bsd-userland/suite.sh /usr/local/libexec/bsd-userland-suite
 WORKDIR /tmp/home/src

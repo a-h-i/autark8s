@@ -10,7 +10,7 @@ setup() {
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx/talos/t" "$fx/topology/clusters" "$BATS_TEST_TMPDIR/bin"
   mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
-  cp "$repo/examples/reference/.sops.yaml" "$fx/.sops.yaml"
+  cp "$repo/fixture-projects/forgejo/.sops.yaml" "$fx/.sops.yaml"
   printf 'issuer_url: https://issuer.example.com/realm\nclient_id: clusters\n' >"$fx/talos/oidc.yaml"
   talosctl gen secrets --talos-version v1.14 -o "$BATS_TEST_TMPDIR/bundle.yaml" >/dev/null
   yq '.certs.k8s.crt' "$BATS_TEST_TMPDIR/bundle.yaml" | base64 --decode >"$fx/talos/t/kubernetes-ca.crt"

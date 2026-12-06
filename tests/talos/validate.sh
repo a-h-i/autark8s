@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Renders every cluster's machine configs (examples/reference/topology/clusters/*.yaml) from a
+# Renders every cluster's machine configs (fixture-projects/forgejo/topology/clusters/*.yaml) from a
 # throwaway secrets bundle, through the test-only root tofu/tests/render, and
 # checks each cluster's configs:
 #   - `talosctl validate --mode metal --strict` on every config;
@@ -98,7 +98,7 @@ authn_compiles() {
 # validate_cluster <cluster> [<name> <OIDC settings file>]: the name labels the
 # output and the work folder; the file replaces talos/oidc.yaml.
 validate_cluster() {
-  local c=$1 name=${2:-$1} file=$root/examples/reference/topology/clusters/$1.yaml cp="" k8s_version contract
+  local c=$1 name=${2:-$1} file=$root/fixture-projects/forgejo/topology/clusters/$1.yaml cp="" k8s_version contract
   local dir=$work/$name oidc=()
   [[ -z ${3:-} ]] || oidc=(-var "oidc_file=$3")
   mkdir -p "$dir"
@@ -139,10 +139,10 @@ validate_cluster() {
 
 shopt -s nullglob
 clusters=()
-for f in "$root"/examples/reference/topology/clusters/*.yaml; do
+for f in "$root"/fixture-projects/forgejo/topology/clusters/*.yaml; do
   clusters+=("$(basename "$f" .yaml)")
 done
-((${#clusters[@]} > 0)) || die "FAIL: no cluster files in examples/reference/topology/clusters/"
+((${#clusters[@]} > 0)) || die "FAIL: no cluster files in fixture-projects/forgejo/topology/clusters/"
 rendered=0
 for c in "${clusters[@]}"; do
   validate_cluster "$c"

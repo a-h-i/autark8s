@@ -12,7 +12,8 @@
   "kubernetes": {
     "managerFilePatterns": [
       "/^kubernetes/.+\\.ya?ml$/",
-      "/^examples/reference/kubernetes/[^/]+/apps/valkey/.+\\.ya?ml$/"
+      "/^examples/reference/kubernetes/[^/]+/apps/valkey/.+\\.ya?ml$/",
+      "/^fixture-projects/[^/]+/kubernetes/[^/]+/apps/valkey/.+\\.ya?ml$/"
     ]
   },
   "customManagers": [

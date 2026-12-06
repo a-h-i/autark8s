@@ -12,7 +12,7 @@ setup() {
   if command -v mise >/dev/null 2>&1; then eval "$(mise -C "$repo" env -s bash 2>/dev/null)" || true; fi
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx"
-  cp -r "$repo/examples/reference/topology" "$fx/"
+  cp -r "$repo/fixture-projects/forgejo/topology" "$fx/"
   # The two hosts these tests use are the reference's xeon-w2145 and ryzen-8700, under the names host-1 and host-2.
   rm "$fx/topology/hosts/epyc-7502.yaml" "$fx/topology/hosts/xeon-e3-1275v6.yaml"
   mv "$fx/topology/hosts/xeon-w2145.yaml" "$fx/topology/hosts/host-1.yaml"
@@ -25,7 +25,7 @@ setup() {
     yq -i '.hosts |= unique' "$f"
   done
   ln -s "$repo/autark8s-tools" "$fx/autark8s-tools"
-  K=$(yq '.admins[].ssh_key' "$repo/examples/reference/autark8s.yaml") yq -n '.admins.example-admin.ssh_key = strenv(K)' >"$fx/autark8s.yaml"
+  K=$(yq '.admins[].ssh_key' "$repo/fixture-projects/forgejo/autark8s.yaml") yq -n '.admins.example-admin.ssh_key = strenv(K)' >"$fx/autark8s.yaml"
   export AUTARK8S_PROJECT=$fx
   mkdir -p "$fx/ansible"
   (cd "$repo/ansible" && tar --exclude=./collections --exclude='*.sops.yaml' -cf - .) | tar -C "$fx/ansible" -xf -

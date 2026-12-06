@@ -11,8 +11,8 @@ setup() {
   export HOME=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/home
   fx=$HOME/project
   mkdir -p "$fx/topology/hosts"
-  cp "$repo/examples/reference/autark8s.yaml" "$fx/"
-  cp "$repo/examples/reference/topology/hosts/xeon-w2145.yaml" "$repo/examples/reference/topology/hosts/ryzen-8700.yaml" "$fx/topology/hosts/"
+  cp "$repo/fixture-projects/forgejo/autark8s.yaml" "$fx/"
+  cp "$repo/fixture-projects/forgejo/topology/hosts/xeon-w2145.yaml" "$repo/fixture-projects/forgejo/topology/hosts/ryzen-8700.yaml" "$fx/topology/hosts/"
   install=$BATS_TEST_TMPDIR/install
   cp -R "$repo/autark8s-tools" "$install"
   PATH=$install/bin:$PATH

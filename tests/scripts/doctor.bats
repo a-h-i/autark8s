@@ -12,7 +12,7 @@ load macos-stubs
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   export SOPS_AGE_KEY_FILE=$BATS_TEST_TMPDIR/no-such-keys.txt
-  export AUTARK8S_PROJECT=$repo/examples/reference
+  export AUTARK8S_PROJECT=$repo/fixture-projects/forgejo
   mkdir -p "$BATS_TEST_TMPDIR/bin"
 }
 
@@ -38,7 +38,7 @@ setup() {
   [[ "$output" == *"  OK    mise install --locked"* ]]
 }
 
-# The reference project pins tools as their releases are tagged, with a leading v, and mise resolves some without it.
+# A project may pin a tool as its release is tagged, with a leading v, and mise resolves some without it.
 @test "doctor accepts a tool pinned with a leading v" {
   run "$repo/autark8s-tools/bin/autark8s-doctor"
   if [[ "$output" == *"resolves to"* ]]; then

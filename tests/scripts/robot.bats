@@ -20,7 +20,7 @@ setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx/accounts"
-  cp -r "$repo/examples/reference/topology" "$fx/"
+  cp -r "$repo/fixture-projects/forgejo/topology" "$fx/"
   # The two hosts these tests use are the reference's xeon-w2145 and ryzen-8700, under the names host-1 and host-2.
   rm "$fx/topology/hosts/epyc-7502.yaml" "$fx/topology/hosts/xeon-e3-1275v6.yaml"
   mv "$fx/topology/hosts/xeon-w2145.yaml" "$fx/topology/hosts/host-1.yaml"
@@ -32,7 +32,7 @@ setup() {
     mv "$f.new" "$f"
     yq -i '.hosts |= unique' "$f"
   done
-  mkdir -p "$fx" && cp "$repo/examples/reference/autark8s.yaml" "$fx/" && yq -i 'del(.admins)' "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
+  mkdir -p "$fx" && cp "$repo/fixture-projects/forgejo/autark8s.yaml" "$fx/" && yq -i 'del(.admins)' "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
   # The stub Robot has its own server numbers, so hosts are found by address unless a test sets a provider_id.
   sed_i '/^provider_id:/d' "$fx"/topology/hosts/*.yaml
   printf 'username: ENC\npassword: ENC\n' >"$fx/accounts/hetzner-robot.sops.yaml"

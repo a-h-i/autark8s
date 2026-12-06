@@ -10,7 +10,7 @@ setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   fx=$BATS_TEST_TMPDIR/fx
   mkdir -p "$fx"
-  cp "$repo/examples/reference/.sops.yaml" "$fx/"
+  cp "$repo/fixture-projects/forgejo/.sops.yaml" "$fx/"
   touch "$fx/autark8s.yaml"
   mkdir -p "$fx/topology/clusters" && touch "$fx/topology/clusters/ci.yaml"
   export HOME=$BATS_TEST_TMPDIR

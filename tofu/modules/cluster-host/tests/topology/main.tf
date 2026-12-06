@@ -21,7 +21,7 @@ variable "cluster" {
 
 module "topology" {
   source       = "../../../topology"
-  topology_dir = "${path.module}/../../../../../examples/reference/topology"
+  topology_dir = "${path.module}/../../../../../fixture-projects/forgejo/topology"
   cluster      = var.cluster
 }
 
