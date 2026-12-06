@@ -8,6 +8,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -222,6 +223,10 @@ func TestAClusterThatRenamedItsGatewayFolderStillHasTheGateway(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	entry := "apiVersion: kustomize.toolkit.fluxcd.io/v1\nkind: Kustomization\nmetadata:\n  name: autark8s\nspec:\n  path: ./kubernetes/autark8s/cluster\n"
+	if err := writeNew(filepath.Join(root, "kubernetes", "a", "a.autark8s.yaml"), []byte(entry)); err != nil {
+		t.Fatal(err)
+	}
 	for _, name := range []string{"infra:envoy-gateway", "infra:cloudnative-pg", "infra:image-automation"} {
 		if _, err := AddComponent(root, "a", name); err != nil {
 			t.Fatal(err)
@@ -395,5 +400,33 @@ func TestAddClusterTalosMakesAFolderPerPlaceAPatchCanGo(t *testing.T) {
 	}
 	if _, err := AddClusterTalos(root, "none"); err == nil {
 		t.Error("a cluster the topology lacks was accepted")
+	}
+}
+
+func TestImageAutomationTurnsOnFluxsControllersInTheClustersEntry(t *testing.T) {
+	root := tofuProject(t)
+	k := KubernetesFolder{Cluster: "a", Artifact: "oci://registry.example.com/autark8s/kubernetes", Tag: "v0.1.0"}
+	if _, err := AddClusterKubernetes(root, k); err != nil {
+		t.Fatal(err)
+	}
+	entry := filepath.Join(root, "kubernetes", "a", "a.autark8s.yaml")
+	before, _ := os.ReadFile(entry)
+	added, err := AddComponent(root, "a", "infra:image-automation")
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, _ := os.ReadFile(entry)
+	if want := string(before) + "  components:\n    - flux-system/image-automation\n"; string(after) != want {
+		t.Errorf("the entry is:\n%s\nwant:\n%s", after, want)
+	}
+	if !slices.Contains(added.Changed, entry) {
+		t.Errorf("does not report the entry as changed: %v", added.Changed)
+	}
+	again, err := AddComponent(root, "a", "infra:image-automation")
+	if err != nil || len(again.Changed) != 0 {
+		t.Errorf("a second add: %v, changed %v", err, again.Changed)
+	}
+	if twice, _ := os.ReadFile(entry); string(twice) != string(after) {
+		t.Error("a second add changed the entry")
 	}
 }

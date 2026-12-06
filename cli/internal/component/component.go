@@ -25,6 +25,9 @@ type Component struct {
 	Requires func(root, cluster string) error
 	// Entries are what it adds to the cluster's kustomization.yaml of each layer: controllers, configs or apps.
 	Entries map[string][]kustomization.Entry
+	// Flux are the components of the platform's cluster base that the cluster's entry lists, as
+	// flux-system/image-automation.
+	Flux []string
 	// Mark is the layer whose entries show a cluster has the component, when a cluster may replace
 	// the others with folders of its own; empty means every layer's.
 	Mark string

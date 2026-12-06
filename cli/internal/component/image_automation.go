@@ -12,5 +12,6 @@ var imageAutomation = Component{
 		{List: "resources", Value: "../../autark8s/configs/image-automation"},
 		{List: "resources", Value: "flux-image-automation.sops.yaml", Comment: "The GitHub App Flux pushes as."},
 	}},
+	Flux:    []string{"flux-system/image-automation"},
 	Secrets: []Secret{{File: "configs/flux-image-automation.sops.yaml", Name: "flux-system/flux-image-automation", Keys: "githubAppID githubAppInstallationID githubAppPrivateKey"}},
 }

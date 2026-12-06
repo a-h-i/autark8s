@@ -53,3 +53,5 @@ spec:
         name: cluster-vars
       - kind: ConfigMap
         name: repo-vars
+  components:
+    - flux-system/image-automation

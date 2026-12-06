@@ -123,6 +123,16 @@ func AddComponent(root, cluster, name string) (Added, error) {
 			added.Changed = append(added.Changed, path)
 		}
 	}
+	if len(c.Flux) > 0 {
+		entry := filepath.Join(dir, cluster+".autark8s.yaml")
+		n, err := addFluxComponents(entry, c.Flux)
+		if err != nil {
+			return added, err
+		}
+		if n > 0 {
+			added.Changed = append(added.Changed, entry)
+		}
+	}
 	added.Next = strings.ReplaceAll(c.Next, "%s", cluster)
 	for _, s := range c.Secrets {
 		s.File = filepath.Join("kubernetes", cluster, s.File)
