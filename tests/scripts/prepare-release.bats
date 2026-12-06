@@ -98,7 +98,7 @@ MD
 @test "prints the commands that commit and tag" {
   run prepare v0.2.0
   [[ $output == *"git add docs/releases/next.md docs/releases/v0.2.0.md"* ]]
-  [[ $output == *'git commit -m "Prepare v0.2.0"'* ]]
+  [[ $output == *'git commit -m "docs: prepare v0.2.0 release notes"'* ]]
   [[ $output == *"git tag -s v0.2.0-rc.1 -m v0.2.0-rc.1"* ]]
 }
 

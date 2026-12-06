@@ -132,6 +132,6 @@ next_tag=$version-rc.$((${rc:-0} + 1))
 cat <<MSG
 Wrote $target and emptied $notes. Review $target, then:
   git add $notes $target
-  git commit -m "Prepare $version"
+  git commit -m "docs: prepare $version release notes"
   git tag -s $next_tag -m $next_tag    (or $version for the release)
 MSG
