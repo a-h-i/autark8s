@@ -4,13 +4,13 @@ How traffic from outside reaches an app: one Gateway, HTTPS only, with the app b
 
 ## 1. The rules
 
-| Rule                                                                                                      | Enforced by                                                                         |
-| --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| Outside traffic reaches a pod only through a Gateway's proxies                                            | The world deny: only the proxies carry the world-ingress label                      |
-| The proxies reach only pods labelled `autark8s.org/gateway-backend: "true"`                               | The cluster-wide policy `envoy-proxy-egress`                                        |
-| Only namespaces labelled `autark8s.org/gateway-attach: "true"` add listeners to the Gateway               | The Gateway `public`, in `allowedListeners`                                         |
-| A listener takes routes from its own namespace only                                                       | Each listener's `allowedRoutes`                                                     |
-| Plain HTTP is never served: port 80 answers with a redirect to HTTPS, and responses carry HSTS for a year | The Gateway's port-80 listener and the policies beside it in `configs/base/gateway` |
+| Rule                                                                                                      | Enforced by                                                                    |
+| --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Outside traffic reaches a pod only through a Gateway's proxies                                            | The world deny: only the proxies carry the world-ingress label                 |
+| The proxies reach only pods labelled `autark8s.org/gateway-backend: "true"`                               | The cluster-wide policy `envoy-proxy-egress`                                   |
+| Only namespaces labelled `autark8s.org/gateway-attach: "true"` add listeners to the Gateway               | The Gateway `public`, in `allowedListeners`                                    |
+| A listener takes routes from its own namespace only                                                       | Each listener's `allowedRoutes`                                                |
+| Plain HTTP is never served: port 80 answers with a redirect to HTTPS, and responses carry HSTS for a year | The Gateway's port-80 listener and the policies beside it in `configs/gateway` |
 
 ## 2. Choices
 
@@ -39,7 +39,7 @@ An app brings three things, all in its own namespace.
   - Two ListenerSets must not claim one hostname: Gateway API serves the older one and says so only in the other's status.
   - Each listener has a `hostname`, terminates TLS with a Secret in its own namespace, and takes routes from that namespace only (`allowedRoutes.namespaces.from: Same`).
   - The `Certificate` is an object of its own. No cert-manager annotation goes on a Gateway or a ListenerSet.
-  - **A policy for one listener** (a `SecurityPolicy` or a `ClientTrafficPolicy`) sits in the app's namespace and targets the `ListenerSet`, with `sectionName` for one listener of several. A `ClientTrafficPolicy` there replaces the Gateway's, so it repeats the HSTS header (`kubernetes/apps/base/lgtm/ingest/clienttrafficpolicy.yaml`).
+  - **A policy for one listener** (a `SecurityPolicy` or a `ClientTrafficPolicy`) sits in the app's namespace and targets the `ListenerSet`, with `sectionName` for one listener of several. A `ClientTrafficPolicy` there replaces the Gateway's, so it repeats the HSTS header (`kubernetes/apps/lgtm/ingest/clienttrafficpolicy.yaml`).
   - **A backend in a namespace the repo can't label,** such as `flux-system`: the listener, certificate and route go in a namespace of their own, the route names the Service's namespace, and a `ReferenceGrant` in the backend's namespace admits that route to that one Service by name. No app here needs it.
 - **The backend label,** `autark8s.org/gateway-backend: "true"`:
   - on its pods;
@@ -48,15 +48,15 @@ An app brings three things, all in its own namespace.
   - **The proxies are selected by three labels:** `app.kubernetes.io/name: envoy`, `app.kubernetes.io/component: proxy` and `app.kubernetes.io/managed-by: envoy-gateway`. To admit one Gateway's proxies only, add `gateway.envoyproxy.io/owning-gateway-name` and `owning-gateway-namespace`.
   - **The port is the pod's, never the Service's.** The proxies dial pod addresses, so a Service that maps 80 to 3000 needs `port: 3000`, and one with `targetPort: http` needs `port: http`. A range is a numeric `port` with `endPort`.
   - **The protocol follows the route:** UDP for a `UDPRoute`, TCP for every other kind.
-  - **The backend writes ingress only.** The proxies' own egress to labelled backends is the platform's (`configs/base/gateway/policies/proxy-egress.yaml`).
+  - **The backend writes ingress only.** The proxies' own egress to labelled backends is the platform's (`configs/gateway/policies/proxy-egress.yaml`).
 
-`kubernetes/apps/base/radar/` is a small complete example: namespace, listener, certificate, route and both policies.
+`kubernetes/apps/radar/` is a small complete example: namespace, listener, certificate, route and both policies.
 
 ## 4. What the platform does
 
-- **Envoy's proxies** all run in `envoy-gateway-system`, whatever namespace a listener is in, and answer the world only on their listener ports (`configs/base/gateway/policies/world-ingress.yaml`).
+- **Envoy's proxies** all run in `envoy-gateway-system`, whatever namespace a listener is in, and answer the world only on their listener ports (`configs/gateway/policies/world-ingress.yaml`).
   - **The policy opens only the ports of HTTP and HTTPS.** Envoy's proxies run without root and can't open a port below 1024, so a listener on 80 is served in the pod on 10080, and one on 443 on 10443. Policies match the pod's port, so the policy allows those two.
-  - **A listener on any other port is dropped until the cluster allows it:** add the port to that policy with a patch in `configs/<cluster>/gateway/`. A port below 1024 is allowed as itself plus 10000; a port from 1024 up as itself.
+  - **A listener on any other port is dropped until the cluster allows it:** add the port to that policy with a patch in `<cluster>/configs/gateway/`. A port below 1024 is allowed as itself plus 10000; a port from 1024 up as itself.
   - **The proxies' own ports stay out of it:** stats, readiness and the shutdown manager answer the cluster only ([research/envoy-gateway.md](research/envoy-gateway.md)).
 - **Envoy's Service allocates no NodePorts,** so it answers only on its announced address. NodePorts would open the Gateway on every node's address as well.
 - **A Service takes a public address only with the public-address label,** which the platform puts on Envoy's Service. Public addresses are a limited resource, and without that second key any `LoadBalancer` Service that anyone creates would take one. A cluster with addresses to spare gives the label to another Service the same way. Nothing pins an address by annotation: the pools decide.
@@ -89,6 +89,6 @@ Nothing enforces a name. This is the convention the platform's own services foll
 
 ## 6. Samples
 
-- **The DNS provider is a Component a cluster lists,** for external-dns (`controllers/base/external-dns/provider/<name>`) and for cert-manager's issuer `letsencrypt-dns01` (`configs/base/letsencrypt-dns01/provider/<name>`). `route53` and `azure-dns` ship. Each signs in with keys in a Secret in the cluster's folder, and the `dns-provider` check holds a cluster to one provider for external-dns and at least one for the issuer.
-- **The domain, the region and the ACME email** are in `kubernetes/clusters/settings/dns-vars.yaml`; the Azure DNS provider's settings are in `azure-dns-vars.yaml` beside it.
+- **The DNS provider is a Component a cluster lists,** for external-dns (`controllers/external-dns/provider/<name>`) and for cert-manager's issuer `letsencrypt-dns01` (`configs/letsencrypt-dns01/provider/<name>`). `route53` and `azure-dns` ship. Each signs in with keys in a Secret in the cluster's folder, and the `dns-provider` check holds a cluster to one provider for external-dns and at least one for the issuer.
+- **The domain, the region and the ACME email** are in `kubernetes/settings/dns-vars.yaml`; the Azure DNS provider's settings are in `azure-dns-vars.yaml` beside it.
 - [Getting started](../docs/getting-started.md) walks through each, and shows other providers.

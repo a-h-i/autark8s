@@ -43,7 +43,7 @@ A reminder: Kubernetes doesn't let a StorageClass's parameters, reclaim policy o
 ## 4. The cluster's default class
 
 - **The script marks no class as the default.** Which one is the operator's choice, and nothing requires one.
-- **To make a class the default,** add a patch in `kubernetes/infrastructure/controllers/<cluster>/topolvm/`, listed in that folder's `kustomization.yaml`:
+- **To make a class the default,** add a patch in `kubernetes/<cluster>/controllers/topolvm/`, listed in that folder's `kustomization.yaml`:
 
   ```yaml
   apiVersion: storage.k8s.io/v1

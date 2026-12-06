@@ -80,7 +80,7 @@ How every cluster and host is observed: one observability cluster that all of th
 - **Each Alloy scrapes only its own node,** so scraping needs no network policy between nodes.
 - **Series that churn without telling anyone anything are dropped** at the source, before they are sent. On every cluster: the node exporter's series for the CNI's per-pod interfaces, one per pod.
 - **A cluster can drop more of its own.** The metrics and traces components each ship a file of drop rules that drops nothing: `metrics-drop.alloy` for per-pod series, `traces-drop.alloy` for spans. A cluster replaces either with its own file, in a component listed after the signal's.
-  - The example: `ci` keeps only a few series of its runner pods, since each runs one job and goes (`kubernetes/infrastructure/controllers/ci/alloy-metrics-drop/`).
+  - The example: `ci` keeps only a few series of its runner pods, since each runs one job and goes (`kubernetes/ci/controllers/alloy-metrics-drop/`).
 
 ## 7. What runs on a host
 

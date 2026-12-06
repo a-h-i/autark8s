@@ -117,7 +117,7 @@ components() {
   local c
   for c in $(cluster_dirs); do
     [ "$(yq -o=json -I0 -N '[.metadata.name, .spec.path, .spec.sourceRef.name, [.spec.postBuild.substituteFrom[].name]]' "$c/${c##*/}.autark8s.yaml")" = \
-      '["autark8s","./kubernetes/clusters/base","flux-system",["cluster-vars","repo-vars"]]' ]
+      '["autark8s","./kubernetes/cluster","flux-system",["cluster-vars","repo-vars"]]' ]
   done
 }
 

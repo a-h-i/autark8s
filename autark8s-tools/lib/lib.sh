@@ -63,15 +63,14 @@ project_root() {
 
 # cluster_dir <cluster>: a cluster's own folder, relative to the project root.
 cluster_dir() {
-  printf 'kubernetes/clusters/%s\n' "${1:?cluster_dir: cluster name required}"
+  printf 'kubernetes/%s\n' "${1:?cluster_dir: cluster name required}"
 }
 
 # cluster_layer_dir <cluster> <controllers|configs|apps>: the cluster's folder for one Flux layer, relative to the project root.
 cluster_layer_dir() {
   local cluster=${1:?cluster_layer_dir: cluster name required}
   case ${2:?cluster_layer_dir: layer required} in
-    controllers | configs) printf 'kubernetes/infrastructure/%s/%s\n' "$2" "$cluster" ;;
-    apps) printf 'kubernetes/apps/%s\n' "$cluster" ;;
+    controllers | configs | apps) printf 'kubernetes/%s/%s\n' "$cluster" "$2" ;;
     *)
       printf 'cluster_layer_dir: unknown layer %s (controllers, configs or apps)\n' "$2" >&2
       return 1
@@ -81,7 +80,7 @@ cluster_layer_dir() {
 
 # settings_dir: the folder of the settings every cluster shares, relative to the project root.
 settings_dir() {
-  echo kubernetes/clusters/settings
+  echo kubernetes/settings
 }
 
 # runtime_dir <cluster>: create $XDG_RUNTIME_DIR/autark8s/<cluster> with mode 0700

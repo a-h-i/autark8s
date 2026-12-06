@@ -16,13 +16,13 @@ setup() {
   mkdir -p "$APPLIED"
 
   fx=$BATS_TEST_TMPDIR/repo
-  mkdir -p "$fx/kubernetes/infrastructure/controllers" "$fx/kubernetes/infrastructure/configs/base" \
+  mkdir -p "$fx/kubernetes/infrastructure/controllers" "$fx/kubernetes/configs" \
     "$fx/kubernetes/infrastructure/configs/ci" "$fx/talos/ci"
   cp -r "$repo/topology" "$fx/"
   mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
-  cp -r "$repo/kubernetes/infrastructure/controllers/base" "$repo/kubernetes/infrastructure/controllers/ci" \
+  cp -r "$repo/kubernetes/controllers" "$repo/kubernetes/infrastructure/controllers/ci" \
     "$fx/kubernetes/infrastructure/controllers/"
-  cp -r "$repo/kubernetes/infrastructure/configs/base/security" "$fx/kubernetes/infrastructure/configs/base/"
+  cp -r "$repo/kubernetes/configs/security" "$fx/kubernetes/configs/"
   mkdir -p "$fx/kubernetes/infrastructure/configs/ci/security"
   printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - ../../base/security\n' >"$fx/kubernetes/infrastructure/configs/ci/security/kustomization.yaml"
   cp -r "$repo/kubernetes/clusters" "$fx/kubernetes/"
@@ -96,11 +96,11 @@ teardown() {
 }
 
 # built <kind> <name>: print the object of that kind and name that Flux builds for ci from
-# kubernetes/clusters/base: the base with ci's Components, and cluster-vars and the settings substituted.
+# kubernetes/cluster: the base with ci's Components, and cluster-vars and the settings substituted.
 built() {
   local w vars
   w=$(mktemp -d "$BATS_TEST_TMPDIR/built.XXXXXX")
-  ln -s "$fx/kubernetes/clusters/base" "$w/base"
+  ln -s "$fx/kubernetes/cluster" "$w/base"
   printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - base\ncomponents:\n' >"$w/kustomization.yaml"
   yq -N '(.spec.components // [])[] | "  - base/" + .' "$fx/kubernetes/clusters/ci/ci.autark8s.yaml" >>"$w/kustomization.yaml"
   mapfile -t vars < <(yq -N '.data | to_entries | .[] | .key + "=" + .value' "$fx/kubernetes/clusters/ci/cluster-vars.yaml" "$fx"/kubernetes/clusters/settings/*-vars.yaml)
@@ -246,7 +246,7 @@ cluster_policy() {
 }
 
 @test "flux phase installs the operator at the version the base builds" {
-  yq -i '.spec.inputs[0].version = "9.8.7"' "$fx/kubernetes/clusters/base/flux-system/flux-operator.yaml"
+  yq -i '.spec.inputs[0].version = "9.8.7"' "$fx/kubernetes/cluster/flux-system/flux-operator.yaml"
   run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci --only flux
   [ "$status" -eq 0 ]
   grep -q '^helm upgrade --install flux-operator .* --version 9.8.7 ' "$CALLS"
@@ -260,7 +260,7 @@ cluster_policy() {
 }
 
 @test "flux phase stops before touching the cluster when the base builds no FluxInstance" {
-  yq -i 'del(.resources[] | select(. == "flux-system/flux-instance.yaml"))' "$fx/kubernetes/clusters/base/kustomization.yaml"
+  yq -i 'del(.resources[] | select(. == "flux-system/flux-instance.yaml"))' "$fx/kubernetes/cluster/kustomization.yaml"
   run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci --only flux
   [ "$status" -ne 0 ]
   [[ "$output" == *"builds no FluxInstance"* ]]

@@ -10,7 +10,7 @@
 # when it is labelled autark8s.org/ruler: loki, whose expressions are LogQL.
 check_alert_rules() {
   local d built rule alert severity summary description url path repo_url bad=0
-  local instance=kubernetes/clusters/base/flux-system/flux-instance.yaml settings=kubernetes/clusters/settings/repo-vars.yaml sync ref name ruler tool tmp out
+  local instance=kubernetes/cluster/flux-system/flux-instance.yaml settings=kubernetes/clusters/settings/repo-vars.yaml sync ref name ruler tool tmp out
   sync=$(yq -N '.data.REPO_SYNC_URL' "$settings" 2>/dev/null)
   ref=$(yq -N 'select(.kind == "FluxInstance") | .spec.sync.ref' "$instance" 2>/dev/null)
   if [[ -z $sync || $sync == null ]]; then

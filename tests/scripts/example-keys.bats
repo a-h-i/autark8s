@@ -92,8 +92,8 @@ secret() {
 }
 
 @test "sops refuses to encrypt where no rule matches" {
-  secret kubernetes/apps/base/x/secret.sops.yaml
-  run sops encrypt --in-place kubernetes/apps/base/x/secret.sops.yaml
+  secret kubernetes/apps/x/secret.sops.yaml
+  run sops encrypt --in-place kubernetes/apps/x/secret.sops.yaml
   [ "$status" -ne 0 ]
   [[ "$output" == *"no matching creation rules found"* ]]
 }

@@ -21,11 +21,11 @@ read -r pw < <(openssl rand -hex 32)
 
 A tenant needs all of these. Without its Alertmanager config, a tenant falls back to the chart's receiver, which sends nothing, so its alerts are lost.
 
-1. **Its line in the ingest's password file (person):** the file holds one `<tenant>:{SHA}…` line per tenant, and Envoy Gateway reads only `{SHA}` hashes. `sops edit kubernetes/apps/observability/lgtm/ingest-htpasswd.sops.yaml` opens it; add the line that `htpasswd -sbn <tenant> "$pw"` prints under `.htpasswd`. The whole file is encrypted, usernames included.
-2. **Its Slack webhook (person):** create an incoming webhook of its own, in the channel its alerts go to. Then `sops edit kubernetes/apps/observability/lgtm/alertmanager-slack.sops.yaml`, and add the URL under the key `<tenant>`.
-3. **Its Alertmanager config:** `kubernetes/apps/observability/lgtm/alertmanager/<tenant>.yaml`, copied from `ci.yaml` with the tenant's name in the comment, in `api_url_file` and in `title`. Add the file to `alertmanager-configs` in `kubernetes/apps/observability/lgtm/kustomization.yaml`.
-4. **Grafana's tenant list:** add the tenant to `OBSERVABILITY_CLUSTER_TENANTS` in `kubernetes/apps/observability/lgtm/grafana-patch.yaml`, separated by `|`. The `(clusters)` data sources and Tempo's query only the tenants listed there. In the same file, copy the tenant's entries under `alertmanagers.yaml` and `mimir-rules.yaml` from `ci`'s, with the tenant's name in `name`, `uid` and `httpHeaderValue1`.
-5. **Its retention,** only where it differs from 30 days of logs and metrics and 14 days of traces: its entry in the per-tenant overrides of each backend that differs (`kubernetes/apps/base/lgtm/<backend>/helmrelease.yaml`).
+1. **Its line in the ingest's password file (person):** the file holds one `<tenant>:{SHA}…` line per tenant, and Envoy Gateway reads only `{SHA}` hashes. `sops edit kubernetes/observability/apps/lgtm/ingest-htpasswd.sops.yaml` opens it; add the line that `htpasswd -sbn <tenant> "$pw"` prints under `.htpasswd`. The whole file is encrypted, usernames included.
+2. **Its Slack webhook (person):** create an incoming webhook of its own, in the channel its alerts go to. Then `sops edit kubernetes/observability/apps/lgtm/alertmanager-slack.sops.yaml`, and add the URL under the key `<tenant>`.
+3. **Its Alertmanager config:** `kubernetes/observability/apps/lgtm/alertmanager/<tenant>.yaml`, copied from `ci.yaml` with the tenant's name in the comment, in `api_url_file` and in `title`. Add the file to `alertmanager-configs` in `kubernetes/observability/apps/lgtm/kustomization.yaml`.
+4. **Grafana's tenant list:** add the tenant to `OBSERVABILITY_CLUSTER_TENANTS` in `kubernetes/observability/apps/lgtm/grafana-patch.yaml`, separated by `|`. The `(clusters)` data sources and Tempo's query only the tenants listed there. In the same file, copy the tenant's entries under `alertmanagers.yaml` and `mimir-rules.yaml` from `ci`'s, with the tenant's name in `name`, `uid` and `httpHeaderValue1`.
+5. **Its retention,** only where it differs from 30 days of logs and metrics and 14 days of traces: its entry in the per-tenant overrides of each backend that differs (`kubernetes/apps/lgtm/<backend>/helmrelease.yaml`).
 
 ## 3. In the writer
 
@@ -37,10 +37,10 @@ The cluster needs its age key and its creation rule in `.sops.yaml` first ([secr
 
    ```
    printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: alloy-ingest\n  namespace: alloy\nstringData:\n  username: <tenant>\n  password: %s\n' "$pw" |
-     sops encrypt --filename-override kubernetes/infrastructure/controllers/<cluster>/alloy/alloy-ingest.sops.yaml /dev/stdin > kubernetes/infrastructure/controllers/<cluster>/alloy/alloy-ingest.sops.yaml
+     sops encrypt --filename-override kubernetes/<cluster>/controllers/alloy/alloy-ingest.sops.yaml /dev/stdin > kubernetes/<cluster>/controllers/alloy/alloy-ingest.sops.yaml
    ```
 
-   List it in `kubernetes/infrastructure/controllers/<cluster>/alloy/kustomization.yaml`:
+   List it in `kubernetes/<cluster>/controllers/alloy/kustomization.yaml`:
 
    ```yaml
    apiVersion: kustomize.config.k8s.io/v1beta1
@@ -49,7 +49,7 @@ The cluster needs its age key and its creation rule in `.sops.yaml` first ([secr
      - alloy-ingest.sops.yaml
    ```
 
-2. **Alloy:** in `kubernetes/infrastructure/controllers/<cluster>/kustomization.yaml`, add the resources `../base/prometheus-operator-crds`, `../base/alloy` and `alloy`, and the components for what the cluster sends: `../base/alloy/signals/metrics`, `signals/logs`, `signals/audit`, `signals/traces` where it opts in, and `../base/alloy/write/remote`. `example-forgejo`'s file shows them all in place; `ci`'s leaves out traces.
+2. **Alloy:** in `kubernetes/<cluster>/controllers/kustomization.yaml`, add the resources `../base/prometheus-operator-crds`, `../base/alloy` and `alloy`, and the components for what the cluster sends: `../base/alloy/signals/metrics`, `signals/logs`, `signals/audit`, `signals/traces` where it opts in, and `../base/alloy/write/remote`. `example-forgejo`'s file shows them all in place; `ci`'s leaves out traces.
 
 **A host:** hosts share the tenant `hosts`, so there is nothing to add here. `ansible/playbooks/host.yml` installs Alloy on every host ([install-a-host.md](../procedures/install-a-host.md)).
 

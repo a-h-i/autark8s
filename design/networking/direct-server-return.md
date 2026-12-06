@@ -28,7 +28,7 @@ Nothing checks that a cluster with the Cilium values has the firewall rule: they
 
 Three things, all in the cluster's own folders. `example-forgejo` has each one.
 
-- **Cilium's values,** in `kubernetes/infrastructure/controllers/<cluster>/cilium/values.yaml`:
+- **Cilium's values,** in `kubernetes/<cluster>/controllers/cilium/values.yaml`:
 
   ```yaml
   loadBalancer:
@@ -40,7 +40,7 @@ Three things, all in the cluster's own folders. `example-forgejo` has each one.
   ```
 
 - **The Talos firewall rule,** in `talos/<cluster>/patches/all/geneve-nodes.yaml`: UDP 6081 from the cluster's node network, `10.32.<id>.0/24`.
-- **The Gateway's Service under `Cluster`,** with proxies on more than one node, in `kubernetes/infrastructure/configs/<cluster>/gateway/envoyproxy-patch.yaml`.
+- **The Gateway's Service under `Cluster`,** with proxies on more than one node, in `kubernetes/<cluster>/configs/gateway/envoyproxy-patch.yaml`.
 
 ## 4. The choices
 

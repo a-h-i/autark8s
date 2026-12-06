@@ -26,7 +26,7 @@ The steps use `<cluster>` for the cluster's name and assume the repo is on GitHu
 
 ### 1. Run the two image controllers
 
-Every cluster shares one FluxInstance, in `kubernetes/clusters/base/`. Add the controllers to this cluster only, by listing the base's Component in `kubernetes/clusters/<cluster>/<cluster>.autark8s.yaml`. Its paths are relative to `spec.path`:
+Every cluster shares one FluxInstance, in `kubernetes/cluster/`. Add the controllers to this cluster only, by listing the base's Component in `kubernetes/<cluster>/<cluster>.autark8s.yaml`. Its paths are relative to `spec.path`:
 
 ```yaml
 spec:
@@ -38,13 +38,13 @@ The `kustomize` check builds the base with the Components each cluster lists.
 
 ### 2. Give Flux a way to push
 
-Create a GitHub App that may write the repo's contents, install it on the repo, and note its App ID, its installation ID and its private key. Put them in a Secret named `flux-image-automation` in `flux-system`, with the keys `githubAppID`, `githubAppInstallationID` and `githubAppPrivateKey`, as `kubernetes/infrastructure/configs/<cluster>/flux-image-automation.sops.yaml`, encrypted with `sops`.
+Create a GitHub App that may write the repo's contents, install it on the repo, and note its App ID, its installation ID and its private key. Put them in a Secret named `flux-image-automation` in `flux-system`, with the keys `githubAppID`, `githubAppInstallationID` and `githubAppPrivateKey`, as `kubernetes/<cluster>/configs/flux-image-automation.sops.yaml`, encrypted with `sops`.
 
 If `main` is protected, allow the App to push to it.
 
 ### 3. Add the source and the automation
 
-`kubernetes/infrastructure/configs/base/image-automation/` holds the two objects below. List it in the cluster's `kubernetes/infrastructure/configs/<cluster>/kustomization.yaml`, together with the Secret. The source's URL is `REPO_URL` from `kubernetes/clusters/settings/repo-vars.yaml`: this repo's, which a fork changes there next to `REPO_SYNC_URL`.
+`kubernetes/configs/image-automation/` holds the two objects below. List it in the cluster's `kubernetes/<cluster>/configs/kustomization.yaml`, together with the Secret. The source's URL is `REPO_URL` from `kubernetes/settings/repo-vars.yaml`: this repo's, which a fork changes there next to `REPO_SYNC_URL`.
 
 ```yaml
 apiVersion: source.toolkit.fluxcd.io/v1
@@ -87,7 +87,7 @@ spec:
     push:
       branch: ${IMAGE_AUTOMATION_BRANCH:=main}
   update:
-    path: ./kubernetes/apps/${CLUSTER_NAME}
+    path: ./kubernetes/${CLUSTER_NAME}/apps
     strategy: Setters
 ```
 
@@ -95,7 +95,7 @@ spec:
 
 ### 4. Follow an image
 
-Per image, beside the app that runs it, in the cluster's folder: only a cluster that runs the image controllers knows these kinds. `kubernetes/apps/example-forgejo/forgejo/image-automation.yaml` is a public image followed by version; this one is a private image followed by build time:
+Per image, beside the app that runs it, in the cluster's folder: only a cluster that runs the image controllers knows these kinds. `kubernetes/example-forgejo/apps/forgejo/image-automation.yaml` is a public image followed by version; this one is a private image followed by build time:
 
 ```yaml
 apiVersion: image.toolkit.fluxcd.io/v1
@@ -134,7 +134,7 @@ spec:
 - The policy lives in `flux-system`, where the automation reads it, so the ImageRepository lets that namespace use it with `accessFrom`.
 - This policy takes tags like `main-1a2b3c4-1790000000`, a branch, a commit and a build time, and picks the highest time. Build your tags so that a rule can order them: a commit hash alone can't be ordered. Alternatively, use semantic version tags (`1.4.2`) and a `semver` policy with a range, as the Forgejo example does.
 
-Then mark the line the automation may change. It must be in a file under `kubernetes/apps/<cluster>/`. For plain manifests, in the app's `kustomization.yaml`:
+Then mark the line the automation may change. It must be in a file under `kubernetes/<cluster>/apps/`. For plain manifests, in the app's `kustomization.yaml`:
 
 ```yaml
 images:
@@ -142,7 +142,7 @@ images:
     newTag: main-1a2b3c4-1790000000 # {"$imagepolicy": "flux-system:my-app:tag"}
 ```
 
-For a chart, in a patch of its `HelmRelease` that sets the value holding the tag, as `kubernetes/apps/example-forgejo/forgejo/image-patch.yaml` does.
+For a chart, in a patch of its `HelmRelease` that sets the value holding the tag, as `kubernetes/example-forgejo/apps/forgejo/image-patch.yaml` does.
 
 ### 5. Check it
 

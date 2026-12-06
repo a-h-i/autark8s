@@ -48,6 +48,6 @@ Make a dashboard the second time a question is answered by hand in Explore, from
 
 ## Queries
 
-- **Intervals:** use `$__rate_interval`. Alloy scrapes every 60 seconds, and each Mimir data source says so in `timeInterval` (`kubernetes/apps/base/lgtm/grafana/helmrelease.yaml`).
+- **Intervals:** use `$__rate_interval`. Alloy scrapes every 60 seconds, and each Mimir data source says so in `timeInterval` (`kubernetes/apps/lgtm/grafana/helmrelease.yaml`).
 - **Data sources:** one per tenant, narrowed with a `cluster` or `host` variable.
 - **Changes:** they reach Grafana only through a pull request to `main`, including saves made in the UI.

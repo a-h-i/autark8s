@@ -1,0 +1,63 @@
+# Every cluster's Flux. Flux applies it from git through the cluster's Kustomization autark8s.
+# Changing it here is how the clusters' Flux is upgraded or pointed elsewhere.
+# The sync URL and path are filled in by Flux's substitution from repo-vars and cluster-vars.
+apiVersion: fluxcd.controlplane.io/v1
+kind: FluxInstance
+metadata:
+  name: flux
+  namespace: flux-system
+  annotations:
+    # Flux applies this file itself: if it's ever removed from git, don't let
+    # the sync prune the FluxInstance, which would uninstall Flux.
+    kustomize.toolkit.fluxcd.io/prune: disabled
+spec:
+  distribution:
+    version: "2.10.1"
+    registry: ghcr.io/fluxcd
+  components:
+    - source-controller
+    - kustomize-controller
+    - helm-controller
+    - notification-controller
+  # Memory requests at what each controller uses here.
+  kustomize:
+    patches:
+      - target:
+          kind: Deployment
+          name: source-controller
+        patch: |
+          - op: replace
+            path: /spec/template/spec/containers/0/resources/requests/memory
+            value: 256Mi
+      - target:
+          kind: Deployment
+          name: kustomize-controller
+        patch: |
+          - op: replace
+            path: /spec/template/spec/containers/0/resources/requests/memory
+            value: 320Mi
+      - target:
+          kind: Deployment
+          name: helm-controller
+        patch: |
+          - op: replace
+            path: /spec/template/spec/containers/0/resources/requests/memory
+            value: 256Mi
+      - target:
+          kind: Deployment
+          name: notification-controller
+        patch: |
+          - op: replace
+            path: /spec/template/spec/containers/0/resources/requests/memory
+            value: 128Mi
+  cluster:
+    type: kubernetes
+    multitenant: false
+    networkPolicy: true
+    domain: cluster.local
+  sync:
+    kind: GitRepository
+    url: ${REPO_SYNC_URL}
+    ref: refs/heads/main
+    path: kubernetes/${CLUSTER_NAME}
+    pullSecret: flux-system

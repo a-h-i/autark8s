@@ -18,7 +18,7 @@
 #             Skipped once Flux's infra-configs exists, unless --force: the
 #             recovery for a cluster whose policies Flux can't apply.
 #   flux      The Flux Operator, its secrets and the FluxInstance, as built from
-#             kubernetes/clusters/base (with the Components the cluster's
+#             kubernetes/cluster (with the Components the cluster's
 #             <cluster>.autark8s.yaml lists), with cluster-vars and the settings
 #             substituted as Flux does. From then on Flux applies the
 #             FluxInstance from git.
@@ -123,7 +123,7 @@ phase_security() {
   local vars_file=$root/$vars_rel
   local settings=("$root/$(settings_dir)"/*-vars.yaml)
   local dir=$root/$(cluster_layer_dir "$cluster" configs)/security
-  [[ -d $dir ]] || dir=$root/kubernetes/infrastructure/configs/base/security
+  [[ -d $dir ]] || dir=$root/kubernetes/configs/security
   [[ -f $vars_file ]] || die "no $vars_rel"
 
   echo "security: waiting for Cilium's policy CRDs"
@@ -163,7 +163,7 @@ phase_flux() {
   # the Components it lists and substitutes the cluster's variables and the settings.
   local autark8s=$clusterdir/$cluster.autark8s.yaml
   [[ -f $autark8s ]] || die "no $cluster_rel/$cluster.autark8s.yaml"
-  ln -s "$root/kubernetes/clusters/base" "$work/base"
+  ln -s "$root/kubernetes/cluster" "$work/base"
   {
     printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - base\ncomponents:\n'
     yq -N '(.spec.components // [])[] | "  - base/" + .' "$autark8s"
@@ -172,11 +172,11 @@ phase_flux() {
   mapfile -t vars < <(yq -N -e '.data | to_entries | .[] | .key + "=" + .value' \
     "$clusterdir/cluster-vars.yaml" "$root/$(settings_dir)"/*-vars.yaml)
   built=$(kustomize build "$work" | env -i "${vars[@]}" "$(command -v flux)" envsubst --strict) \
-    || die "kubernetes/clusters/base does not build and substitute for $cluster"
+    || die "kubernetes/cluster does not build and substitute for $cluster"
   instance=$(yq -e 'select(.kind == "FluxInstance" and .metadata.name == "flux")' <<<"$built") \
-    || die "kubernetes/clusters/base builds no FluxInstance named flux"
+    || die "kubernetes/cluster builds no FluxInstance named flux"
   operator_version=$(yq -e 'select(.kind == "ResourceSet" and .metadata.name == "flux-operator") | .spec.inputs[0].version' <<<"$built") \
-    || die "kubernetes/clusters/base builds no ResourceSet named flux-operator"
+    || die "kubernetes/cluster builds no ResourceSet named flux-operator"
 
   # Under default deny, the label is the operator's only way to the API server
   # until the FluxInstance installs Flux's own network policies.

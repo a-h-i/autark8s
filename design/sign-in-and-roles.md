@@ -4,12 +4,12 @@ How people sign in to the clusters, to Grafana and to Radar, and what they may d
 
 ## 1. The rules
 
-| Rule                                                                        | Enforced by                                                                                                                  |
-| --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `talos/oidc.yaml` has only known keys, and values the API server accepts    | The `oidc-schema` check                                                                                                      |
-| Grafana and Radar use the same issuer, claims and prefix as the API servers | The `operator-oidc-vars` check, which compares `kubernetes/clusters/settings/operator-oidc-vars.yaml` with `talos/oidc.yaml` |
-| A token with no group is refused, and so is one that lacks a required claim | Each API server, from the config the `talos-config` module renders                                                           |
-| Someone whose group no binding names can do nothing                         | Kubernetes RBAC: nothing is granted by default                                                                               |
+| Rule                                                                        | Enforced by                                                                                                         |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `talos/oidc.yaml` has only known keys, and values the API server accepts    | The `oidc-schema` check                                                                                             |
+| Grafana and Radar use the same issuer, claims and prefix as the API servers | The `operator-oidc-vars` check, which compares `kubernetes/settings/operator-oidc-vars.yaml` with `talos/oidc.yaml` |
+| A token with no group is refused, and so is one that lacks a required claim | Each API server, from the config the `talos-config` module renders                                                  |
+| Someone whose group no binding names can do nothing                         | Kubernetes RBAC: nothing is granted by default                                                                      |
 
 ## 2. The convention: one provider, one set of roles, a client per app
 
@@ -32,7 +32,7 @@ How people sign in to the clusters, to Grafana and to Radar, and what they may d
   - A person's name and groups come from the token's claims, each with the `prefix` in front, such as `oidc:developer`. The prefix keeps them apart from the cluster's own names.
   - `required_claims` narrows who is let in, such as to one directory.
 - **RBAC binds groups, never people.**
-  - The defaults for every cluster are in `kubernetes/infrastructure/configs/base/oidc-rbac/`: the group `admin` gets `cluster-admin`, and `developer` gets `view`, cluster-wide, each named with the prefix in front (`oidc:admin` as shipped; `OIDC_PREFIX` in the settings). `view` reads workloads but not Secrets, which makes it a safe floor.
+  - The defaults for every cluster are in `kubernetes/configs/oidc-rbac/`: the group `admin` gets `cluster-admin`, and `developer` gets `view`, cluster-wide, each named with the prefix in front (`oidc:admin` as shipped; `OIDC_PREFIX` in the settings). `view` reads workloads but not Secrets, which makes it a safe floor.
   - A cluster's overlay patches or removes a default by its name (`oidc-admin`, `oidc-developer`), and binds further groups.
 - **`kubectl`:** `autark8s-kubeconfig <cluster> --oidc` writes a kubeconfig that holds no secret. `kubectl` then signs in through the browser with kubelogin, using PKCE and no client secret.
   - Each cluster's CA certificate is in the repo in plain text (`talos/<cluster>/kubernetes-ca.crt`), so someone with a role but no age key can still verify the API server. The certificate is public; only its key is secret.
@@ -48,7 +48,7 @@ How people sign in to the clusters, to Grafana and to Radar, and what they may d
 ## 5. Grafana
 
 - **Sign-in is the provider's, through Grafana's own client.** There is no password login and no built-in admin: a login form on a public name is a second way in that nobody needs, and Grafana is set up from git, so its host admin is rarely wanted. A cluster opts in to a local admin with `grafana-local-admin.yaml`, for example before the provider works.
-- **The role comes from the groups:** `admin` is Admin, `developer` is Viewer, and anyone else is refused. The mapping is one line in `kubernetes/apps/base/lgtm/grafana/settings.yaml`.
+- **The role comes from the groups:** `admin` is Admin, `developer` is Viewer, and anyone else is refused. The mapping is one line in `kubernetes/apps/lgtm/grafana/settings.yaml`.
 
 ## 6. Radar
 
@@ -66,9 +66,9 @@ Radar shows a cluster's workloads, events and logs to everyone who holds a group
 
 All of these are placeholders until you set them. [Getting started](../docs/getting-started.md) walks through each.
 
-- **The provider,** in two files the `operator-oidc-vars` check holds equal: `talos/oidc.yaml` for the API servers ([talos/README.md](../talos/README.md#oidcyaml-sign-in-to-the-api-servers) lists its keys), and `kubernetes/clusters/settings/operator-oidc-vars.yaml` for Grafana and Radar.
+- **The provider,** in two files the `operator-oidc-vars` check holds equal: `talos/oidc.yaml` for the API servers ([talos/README.md](../talos/README.md#oidcyaml-sign-in-to-the-api-servers) lists its keys), and `kubernetes/settings/operator-oidc-vars.yaml` for Grafana and Radar.
   - To give Grafana or Radar a provider of their own, change the second file and drop the comparison from the check. Radar's prefix must stay the API servers': it acts on the cluster under the names it builds with it.
-- **Each app's client ID:** in the app's own base file, `kubernetes/apps/base/lgtm/grafana/settings.yaml` and `kubernetes/apps/base/radar/oidc-values.yaml`.
+- **Each app's client ID:** in the app's own base file, `kubernetes/apps/lgtm/grafana/settings.yaml` and `kubernetes/apps/radar/oidc-values.yaml`.
 - **The role names** `admin` and `developer`: in the bindings under `oidc-rbac/`, and in Grafana's mapping.
 - **The client secrets** of Grafana and Radar: one encrypted Secret each, beside the app in the cluster's folder.
 

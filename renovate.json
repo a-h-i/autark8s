@@ -40,7 +40,7 @@
     {
       "customType": "regex",
       "description": "The Flux version a FluxInstance installs",
-      "managerFilePatterns": ["/^kubernetes/clusters/.+\\.ya?ml$/"],
+      "managerFilePatterns": ["/^kubernetes/cluster/.+\\.ya?ml$/"],
       "matchStrings": ["version: \"(?<currentValue>[0-9.]+)\"\\n\\s+registry: ghcr\\.io/fluxcd"],
       "depNameTemplate": "fluxcd/flux2",
       "datasourceTemplate": "github-releases"
@@ -48,7 +48,7 @@
     {
       "customType": "regex",
       "description": "The Flux Operator version its own ResourceSet installs",
-      "managerFilePatterns": ["/^kubernetes/clusters/.+/flux-operator\\.yaml$/"],
+      "managerFilePatterns": ["/^kubernetes/cluster/.+/flux-operator\\.yaml$/"],
       "matchStrings": ["- version: \"(?<currentValue>[0-9.]+)\""],
       "depNameTemplate": "controlplaneio-fluxcd/flux-operator",
       "datasourceTemplate": "github-releases"
@@ -56,7 +56,7 @@
     {
       "customType": "regex",
       "description": "The Cilium release whose values schema the base values name",
-      "managerFilePatterns": ["/^kubernetes/infrastructure/controllers/base/cilium/values\\.yaml$/"],
+      "managerFilePatterns": ["/^kubernetes/controllers/cilium/values\\.yaml$/"],
       "matchStrings": ["raw\\.githubusercontent\\.com/cilium/cilium/(?<currentValue>[0-9.]+)/"],
       "depNameTemplate": "cilium/cilium",
       "datasourceTemplate": "github-tags",
@@ -65,7 +65,7 @@
     {
       "customType": "regex",
       "description": "The Gateway API release whose standard-install.yaml is vendored as crds.yaml",
-      "managerFilePatterns": ["/^kubernetes/infrastructure/controllers/base/gateway-api-crds/crds\\.yaml$/"],
+      "managerFilePatterns": ["/^kubernetes/controllers/gateway-api-crds/crds\\.yaml$/"],
       "matchStrings": ["releases/download/(?<currentValue>v[0-9.]+)/standard-install\\.yaml"],
       "depNameTemplate": "kubernetes-sigs/gateway-api",
       "datasourceTemplate": "github-releases"
@@ -73,7 +73,7 @@
     {
       "customType": "regex",
       "description": "The Envoy Gateway release whose CRDs (gateway-crds-helm) are vendored as crds.yaml",
-      "managerFilePatterns": ["/^kubernetes/infrastructure/controllers/base/envoy-gateway/crds\\.yaml$/"],
+      "managerFilePatterns": ["/^kubernetes/controllers/envoy-gateway/crds\\.yaml$/"],
       "matchStrings": ["gateway-crds-helm --version (?<currentValue>v[0-9.]+)"],
       "depNameTemplate": "envoyproxy/gateway",
       "datasourceTemplate": "github-releases"
@@ -81,7 +81,7 @@
     {
       "customType": "regex",
       "description": "Mimir chart's memcached image tag",
-      "managerFilePatterns": ["/^kubernetes/apps/base/lgtm/mimir/helmrelease\\.yaml$/"],
+      "managerFilePatterns": ["/^kubernetes/apps/lgtm/mimir/helmrelease\\.yaml$/"],
       "matchStrings": ["\\n\\s+memcached:\\n\\s+image:\\n\\s+tag: (?<currentValue>\\S+)"],
       "depNameTemplate": "memcached",
       "datasourceTemplate": "docker"
@@ -89,7 +89,7 @@
     {
       "customType": "regex",
       "description": "Mimir chart's Kafka image tag",
-      "managerFilePatterns": ["/^kubernetes/apps/base/lgtm/mimir/helmrelease\\.yaml$/"],
+      "managerFilePatterns": ["/^kubernetes/apps/lgtm/mimir/helmrelease\\.yaml$/"],
       "matchStrings": ["\\n\\s+kafka:\\n\\s+image:\\n\\s+tag: (?<currentValue>\\S+)"],
       "depNameTemplate": "apache/kafka-native",
       "datasourceTemplate": "docker"
@@ -97,7 +97,7 @@
     {
       "customType": "regex",
       "description": "Mimir gateway's nginx image tag",
-      "managerFilePatterns": ["/^kubernetes/apps/base/lgtm/mimir/helmrelease\\.yaml$/"],
+      "managerFilePatterns": ["/^kubernetes/apps/lgtm/mimir/helmrelease\\.yaml$/"],
       "matchStrings": ["\\n\\s+nginx:\\n\\s+image:\\n\\s+tag: (?<currentValue>\\S+)"],
       "depNameTemplate": "nginxinc/nginx-unprivileged",
       "datasourceTemplate": "docker"

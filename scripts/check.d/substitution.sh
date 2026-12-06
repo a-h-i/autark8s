@@ -23,7 +23,7 @@ check_substitution() {
   done
   for d in kubernetes/infrastructure/controllers/* kubernetes/infrastructure/configs/* \
     kubernetes/apps/* kubernetes/clusters/*; do
-    [[ -d $d && (${d##*/} != base || $d == kubernetes/clusters/base) ]] || continue
+    [[ -d $d && (${d##*/} != base || $d == kubernetes/cluster) ]] || continue
     [[ -f $d/kustomization.yaml || -f $d/kustomization.yml || -f $d/Kustomization ]] || continue
     built=$(kustomize build "$d" 2>/dev/null) || continue # the kustomize check reports it
     while IFS=$'\t' read -r id line; do

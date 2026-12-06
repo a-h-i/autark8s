@@ -57,7 +57,7 @@ Traffic between nodes is treated as if it crossed a public network. The provider
 
 A cluster that serves the public takes addresses from its vSwitch's public subnet. A cluster with no address block takes none. Cilium assigns and announces them: there is no managed load balancer, and nothing extra to run.
 
-- **Each block is one address pool** (`configs/base/lb-ipam`), rendered from the cluster's `lb-pools.yaml`, which `autark8s-render-cluster-vars` writes from the topology.
+- **Each block is one address pool** (`configs/lb-ipam`), rendered from the cluster's `lb-pools.yaml`, which `autark8s-render-cluster-vars` writes from the topology.
 - **The worker nodes answer ARP for a pool's addresses** (Cilium's L2 announcements). Control planes don't.
 - **Replies leave by the node NIC,** by a routing rule from the public subnet to its gateway, on every node. The default route is on the other NIC, so without the rule a reply would leave through the host's NAT with the wrong source.
   - Each public subnet has a routing table of its own on the node, holding one default route to that subnet's gateway. A packet whose source is in the subnet is looked up there; everything else follows the node's main table.
@@ -72,4 +72,4 @@ Hubble's relay and UI run on every cluster, and show every flow and every policy
 ## 6. Samples
 
 - **The addresses in `topology/`** are documentation addresses. Your vSwitch file holds your own subnet and blocks.
-- **A cluster's Cilium overrides** are in `controllers/<cluster>/cilium/values.yaml`: its name and ID, and L2 announcements where it has public addresses.
+- **A cluster's Cilium overrides** are in `<cluster>/controllers/cilium/values.yaml`: its name and ID, and L2 announcements where it has public addresses.

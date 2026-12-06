@@ -1,8 +1,0 @@
-# The cluster's Flux entry point: what the FluxInstance's sync applies.
-apiVersion: kustomize.config.k8s.io/v1beta1
-kind: Kustomization
-resources:
-  - cluster-vars.yaml
-  - lb-pools.yaml
-  - ../settings
-  - example-forgejo.autark8s.yaml

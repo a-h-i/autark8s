@@ -8,7 +8,7 @@ What may talk to what: default deny for every pod, where an allow lives, which k
 | ----------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | Every pod is in default deny, in both directions: it reaches, and is reached by, only what a policy allows              | Cilium, with `policyEnforcementMode: always` in the base values                                                       |
 | Traffic from outside the cluster reaches only pods labelled `autark8s.org/world-ingress: "true"`                        | The cluster-wide policy `deny-world-ingress`. In Cilium a deny beats every allow, so no allow policy can exempt a pod |
-| Pods reach the API server only from `kube-system` and from namespaces labelled `autark8s.org/api-server-access: "true"` | The two policies in `configs/base/security/api-server/`                                                               |
+| Pods reach the API server only from `kube-system` and from namespaces labelled `autark8s.org/api-server-access: "true"` | The two policies in `configs/security/api-server/`                                                                    |
 | A policy names only kinds and fields that exist                                                                         | The `kustomize` check                                                                                                 |
 
 Nothing offline proves that a policy lets the right traffic through. Verify with Hubble, which shows every verdict ([cni.md](cni.md#5-hubble)).
@@ -25,12 +25,12 @@ Nothing offline proves that a policy lets the right traffic through. Verify with
 
 ## 3. Where an allow lives
 
-- **The core set is cluster-wide, in `kubernetes/infrastructure/configs/base/security/`.** It holds what every pod, or the system itself, needs before anything else can run:
+- **The core set is cluster-wide, in `kubernetes/configs/security/`.** It holds what every pod, or the system itself, needs before anything else can run:
   - DNS: every pod may ask CoreDNS, through Cilium's DNS proxy, which is what makes name-based egress work;
   - the API server, for `kube-system` and labelled namespaces;
   - Cilium's health checks between nodes;
   - the world deny.
-  - A cluster adds to it only in its own `configs/<cluster>/security/`, which includes the base's.
+  - A cluster adds to it only in its own `<cluster>/configs/security/`, which includes the base's.
 - **Every other allow sits beside the component it serves, in that component's layer.** A controller's allows are in `controllers/`, an app's in `apps/`. The `configs` layer waits for `controllers` to be ready, so a controller whose allows were in `configs` could never become ready.
 - **Flux brings its own policies** for `flux-system` (`networkPolicy: true` on the FluxInstance). The repo writes none for it.
 - **The core set is applied before Flux exists,** by the bootstrap: Flux can't reach DNS or the API server without it. [bootstrap.md](../bootstrap.md) has the order, and the recovery for a cluster that has lost either.
@@ -47,7 +47,7 @@ Nothing offline proves that a policy lets the right traffic through. Verify with
 - **By name where the set of hosts is fixed:** `toFQDNs` on 443 to the hosts the component calls. A name list limits what a compromised pod, a data source's URL or a plugin can reach; pods that hold keys gain most. A host outside the list fails visibly, and is added when it does.
   - `*` matches one DNS label; `**.` matches one or more, but never the bare domain.
 - **`world` on 80 and 443 only where the set is open-ended:** CI runners and BuildKit, whose jobs pull from mirrors and CDNs that change, so a list would break with every new Dockerfile, and cert-manager and external-dns, whose DNS provider is yours to choose.
-- **An object store belongs to the app that uses it,** not to the platform. One cluster can use several, hosted or its own, so there is no shared store and no label for one. Each app names its store and writes the egress to it beside itself, in the cluster's folder, by host name on 443. The store's credentials decide which buckets. `kubernetes/apps/observability/lgtm/object-storage-egress.yaml` is the example.
+- **An object store belongs to the app that uses it,** not to the platform. One cluster can use several, hosted or its own, so there is no shared store and no label for one. Each app names its store and writes the egress to it beside itself, in the cluster's folder, by host name on 443. The store's credentials decide which buckets. `kubernetes/observability/apps/lgtm/object-storage-egress.yaml` is the example.
 
 ## 5. Host-network pods
 
@@ -59,5 +59,5 @@ A host-network pod has its node's identity: `host` on its own node, `remote-node
 
 ## 6. Samples
 
-- **The observability stack's object store, and where its alerts go:** the ConfigMap and the egress policies in `kubernetes/apps/observability/lgtm/`.
+- **The observability stack's object store, and where its alerts go:** the ConfigMap and the egress policies in `kubernetes/observability/apps/lgtm/`.
 - **The hosts each component calls by name:** in its own policy, beside it.

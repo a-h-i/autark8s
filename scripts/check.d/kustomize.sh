@@ -37,7 +37,7 @@ kubeconform_manifests() {
 # Overlays: kubernetes/infrastructure/{controllers,configs}/<cluster>,
 # kubernetes/apps/<cluster> and kubernetes/clusters/<cluster>, each holding a
 # kustomization file; `base` folders are components, not overlays. Each cluster
-# folder also builds kubernetes/clusters/base with the Components its <cluster>.autark8s.yaml
+# folder also builds kubernetes/cluster with the Components its <cluster>.autark8s.yaml
 # lists, substituted with the cluster's variables as its Flux Kustomization does:
 # that build must validate and hold no ${...} left over.
 # Passes when there are no overlays.
@@ -80,13 +80,13 @@ check_kustomize() {
 check_kustomize_base() {
   local d=$1 work comp built out vars=() f ok=0
   work=$(mktemp -d) || return 1
-  ln -s "$PWD/kubernetes/clusters/base" "$work/base"
+  ln -s "$PWD/kubernetes/cluster" "$work/base"
   {
     printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - base\ncomponents:\n'
     while IFS= read -r comp; do printf '  - base/%s\n' "$comp"; done < <(yq -N '(.spec.components // [])[]' "$d/${d##*/}.autark8s.yaml")
   } >"$work/kustomization.yaml"
   if ! built=$(kustomize build "$work" 2>&1); then
-    echo "$d: kustomize build of kubernetes/clusters/base failed"
+    echo "$d: kustomize build of kubernetes/cluster failed"
     sed 's/^/  /' <<<"$built"
     ok=1
   else
@@ -95,11 +95,11 @@ check_kustomize_base() {
       mapfile -t -O "${#vars[@]}" vars < <(yq '.data | to_entries | .[] | .key + "=" + .value' "$f")
     done
     if ! built=$(env -i "${vars[@]}" "$(command -v flux)" envsubst --strict <<<"$built" 2>&1); then
-      echo "$d: Flux's variable substitution of kubernetes/clusters/base failed"
+      echo "$d: Flux's variable substitution of kubernetes/cluster failed"
       sed 's/^/  /' <<<"$built"
       ok=1
     elif ! out=$(kubeconform_manifests <<<"$built" 2>&1); then
-      echo "$d: kubeconform failed on kubernetes/clusters/base"
+      echo "$d: kubeconform failed on kubernetes/cluster"
       sed 's/^/  /' <<<"$out"
       ok=1
     fi

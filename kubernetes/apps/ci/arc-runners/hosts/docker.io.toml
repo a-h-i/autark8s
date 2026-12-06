@@ -1,6 +1,0 @@
-# dockerd's pulls of docker.io go through Zot first, then upstream.
-server = "https://registry-1.docker.io"
-
-[host."http://zot.zot.svc.cluster.local:5000/v2/docker.io"]
-  capabilities = ["pull", "resolve"]
-  override_path = true

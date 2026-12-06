@@ -94,7 +94,7 @@ Ceph's daemons should run on the storage servers themselves, not in VMs on them:
 
 - **Storage classes follow the same convention** ([storage-classes.md](storage-classes.md)): written by hand beside the driver, with names that say what they promise, such as the number of copies.
 - **Local classes stay.** A cluster with Ceph still has its TopoLVM classes, and each workload names the one it needs.
-- **In a cluster that uses Ceph, Rook is an operator like any other:** it lives in `kubernetes/infrastructure/controllers/base/`, and a cluster opts in ([adding an app](../../docs/runbooks/add-an-app.md), step 2).
+- **In a cluster that uses Ceph, Rook is an operator like any other:** it lives in `kubernetes/controllers/`, and a cluster opts in ([adding an app](../../docs/runbooks/add-an-app.md), step 2).
 - **Network policy:** the CSI driver's pods and the nodes reach the Ceph cluster's addresses; nothing else does.
 - **Moving an app onto it:** a new claim from the Ceph class, and a copy of the data, or a rebuild for data that can be rebuilt.
 

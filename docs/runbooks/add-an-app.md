@@ -20,18 +20,18 @@ Decide these first. Each is cheap now and costly once the app has data or users.
 
 An operator outlives every app that uses it, so it isn't part of an app.
 
-- **An operator** (such as CloudNativePG for PostgreSQL, or valkey-operator for a Valkey cluster) lives in `kubernetes/infrastructure/controllers/base/<operator>/`, with its own namespace and every policy that comes from using it: its webhook, its reach to the API server, and both sides of its reach to the instances it manages, in whatever namespace they are.
-  `kubernetes/infrastructure/controllers/base/cloudnative-pg/` is the example.
-- **A cluster opts in** by listing `../base/<operator>` in `kubernetes/infrastructure/controllers/<cluster>/kustomization.yaml`. Check that every cluster from step 1 lists each operator your app needs, and add it where it is missing.
+- **An operator** (such as CloudNativePG for PostgreSQL, or valkey-operator for a Valkey cluster) lives in `kubernetes/controllers/<operator>/`, with its own namespace and every policy that comes from using it: its webhook, its reach to the API server, and both sides of its reach to the instances it manages, in whatever namespace they are.
+  `kubernetes/controllers/cloudnative-pg/` is the example.
+- **A cluster opts in** by listing `../base/<operator>` in `kubernetes/<cluster>/controllers/kustomization.yaml`. Check that every cluster from step 1 lists each operator your app needs, and add it where it is missing.
 - Flux applies the infrastructure layers before the apps, so an operator's resource kinds exist before your app uses them.
 - **A service two apps share,** such as one database server for both, is an app of its own, with its own folder and namespace. It is not part of either.
 
 ## 3. The base
 
-The app's manifests, the same for every cluster, in `kubernetes/apps/base/<app>/`:
+The app's manifests, the same for every cluster, in `kubernetes/apps/<app>/`:
 
 ```
-kubernetes/apps/base/<app>/
+kubernetes/apps/<app>/
   kustomization.yaml    lists everything below
   namespace.yaml
   <workload>/           one folder per workload you write: its Deployment or StatefulSet,
@@ -41,7 +41,7 @@ kubernetes/apps/base/<app>/
   listeners/ routes/    only for an app that is exposed (step 5)
 ```
 
-- **Two examples:** `kubernetes/apps/base/radar/` is a small app in one flat folder. `kubernetes/apps/base/forgejo/` is a chart with a database of its own in `db-postgres/`.
+- **Two examples:** `kubernetes/apps/radar/` is a small app in one flat folder. `kubernetes/apps/forgejo/` is a chart with a database of its own in `db-postgres/`.
 - **A service only this app uses** is a subfolder of the app, named after its role and then its technology (`db-postgres`, `cache-valkey`). It is created, upgraded and removed with the app.
   - **A database is backed up from the start.** Its volume is on one node's disk ([why](../../design/storage/topolvm.md#1-why-local-volumes-and-what-they-cost)), so the copy that survives a lost host is the one in an object store. In `forgejo/db-postgres/`, the `ObjectStore` and the `ScheduledBackup` sit beside the `Cluster`, which archives its write-ahead log through the Barman Cloud plugin.
   - **The base says how, the cluster says where.** In the cluster's folder: a patch with the bucket and its endpoint, the credential as a secret (step 7), and the policy that lets the database's pods reach the object store's host.
@@ -53,11 +53,11 @@ kubernetes/apps/base/<app>/
 
 `namespace.yaml` names the namespace after the app. Its labels switch on what the app needs, and each one is a rule the cluster enforces:
 
-| Label                                            | Add it when                                                                                                                                                                                                                                            |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `pod-security.kubernetes.io/enforce: restricted` | Always, unless a pod truly needs more. Kubernetes then refuses a pod that runs as root or asks for privileges. Most charts need their security context set in values to pass: `kubernetes/apps/base/forgejo/helmrelease.yaml` shows the four settings. |
-| `autark8s.org/gateway-attach: "true"`            | The app is exposed through the Gateway (step 5).                                                                                                                                                                                                       |
-| `autark8s.org/api-server-access: "true"`         | A pod calls the Kubernetes API. Most apps don't.                                                                                                                                                                                                       |
+| Label                                            | Add it when                                                                                                                                                                                                                                       |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pod-security.kubernetes.io/enforce: restricted` | Always, unless a pod truly needs more. Kubernetes then refuses a pod that runs as root or asks for privileges. Most charts need their security context set in values to pass: `kubernetes/apps/forgejo/helmrelease.yaml` shows the four settings. |
+| `autark8s.org/gateway-attach: "true"`            | The app is exposed through the Gateway (step 5).                                                                                                                                                                                                  |
+| `autark8s.org/api-server-access: "true"`         | A pod calls the Kubernetes API. Most apps don't.                                                                                                                                                                                                  |
 
 ### Labels on what you write
 
@@ -85,7 +85,7 @@ Everything else is yours to allow, beside the workload it concerns:
 
 - **Between two pods, both sides.** The caller needs an egress allow and the receiver an ingress allow, each selecting the other. This also holds inside one namespace: the backend's egress to the database, and the database's ingress from the backend.
 - **A pod an operator manages** also needs the operator, and often the API server. Those allows come with the operator (step 2), for every instance in any namespace. The app writes only who may reach its instance.
-- **A host outside the cluster,** by name and port, as a `CiliumNetworkPolicy` with `toFQDNs`. `kubernetes/apps/observability/lgtm/object-storage-egress.yaml` is an example.
+- **A host outside the cluster,** by name and port, as a `CiliumNetworkPolicy` with `toFQDNs`. `kubernetes/observability/apps/lgtm/object-storage-egress.yaml` is an example.
 - **Or open a whole namespace to itself,** when an app's pods all talk to each other and listing every pair adds nothing. One policy covers both sides of every connection inside it:
 
   ```yaml
@@ -112,9 +112,9 @@ Everything else is yours to allow, beside the workload it concerns:
 
 ## 5. Exposing it
 
-Skip this for an app nothing outside the cluster calls. The cluster must run the Gateway: its `kubernetes/infrastructure/configs/<cluster>/` lists `gateway`.
+Skip this for an app nothing outside the cluster calls. The cluster must run the Gateway: its `kubernetes/<cluster>/configs/` lists `gateway`.
 
-The app brings all of these, in its own namespace. `kubernetes/apps/base/radar/` has each one as a file to copy from.
+The app brings all of these, in its own namespace. `kubernetes/apps/radar/` has each one as a file to copy from.
 
 1. **A `Certificate`** for the hostname, from the issuer `letsencrypt-dns01`.
 2. **A `ListenerSet`** with an HTTPS listener for the hostname, using that certificate, attached to the Gateway `public`.
@@ -133,7 +133,7 @@ Rules the cluster enforces:
 
 **A hostname outside the cluster's own domain:** as shipped, external-dns writes only names under `<cluster>.<DNS_DOMAIN>`. For another name, add it in the cluster's own folder. The `example-forgejo` cluster does, for `git.example.com`:
 
-- **external-dns:** the name as one more domain filter, as a patch in `kubernetes/infrastructure/controllers/<cluster>/kustomization.yaml`. external-dns and the issuer find the name's zone themselves, so no zone is named.
+- **external-dns:** the name as one more domain filter, as a patch in `kubernetes/<cluster>/controllers/kustomization.yaml`. external-dns and the issuer find the name's zone themselves, so no zone is named.
 - **The credentials:** the credentials of external-dns and cert-manager (the IAM users, on Route 53) must be allowed to change that zone too.
 - **When that zone needs a credential of its own, or sits at another DNS provider:**
   - **A second external-dns** for it: its own `HelmRelease` and Secret in the cluster's controllers folder, a domain filter for that name only, and its own owner ID, so the two don't claim each other's records.
@@ -147,7 +147,7 @@ Rules the cluster enforces:
 A workload that keeps data claims a volume from one of the cluster's StorageClasses. List them:
 
 ```
-kubectl kustomize kubernetes/infrastructure/controllers/<cluster> | yq -N 'select(.kind == "StorageClass") | .metadata.name'
+kubectl kustomize kubernetes/<cluster>/controllers | yq -N 'select(.kind == "StorageClass") | .metadata.name'
 ```
 
 - Name the class in the claim. A class's name says what it is: `nvme-encrypted`, `ssd-raid1`.
@@ -156,10 +156,10 @@ kubectl kustomize kubernetes/infrastructure/controllers/<cluster> | yq -N 'selec
 
 ## 7. In each cluster
 
-What differs per cluster, in `kubernetes/apps/<cluster>/<app>/`:
+What differs per cluster, in `kubernetes/<cluster>/apps/<app>/`:
 
 ```yaml
-# kubernetes/apps/<cluster>/<app>/kustomization.yaml
+# kubernetes/<cluster>/apps/<app>/kustomization.yaml
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
@@ -170,7 +170,7 @@ patches:
 ```
 
 1. **Patches** for what this cluster chooses: sizes, replicas, a storage class. [Which tool for which difference](../../design/settings-and-configuration.md#2-which-tool-for-which-difference) covers the other cases.
-   - **The app's own hostname** is such a patch: on its `Certificate`, its `ListenerSet` and whatever setting tells the app its own address. `kubernetes/apps/example-forgejo/forgejo/` shows all three.
+   - **The app's own hostname** is such a patch: on its `Certificate`, its `ListenerSet` and whatever setting tells the app its own address. `kubernetes/example-forgejo/apps/forgejo/` shows all three.
    - **A list in a custom resource is replaced whole by a merge patch.** A patch file that sets only a listener's `hostname` drops its port and protocol. Name the one field instead:
 
      ```yaml
@@ -183,19 +183,19 @@ patches:
 3. **Secrets.** Create each file empty and encrypted, then ask for every value in one message:
 
    ```
-   autark8s-secret-skeleton --secret <app>/<name> kubernetes/apps/<cluster>/<app>/<name>.sops.yaml <key>...
+   autark8s-secret-skeleton --secret <app>/<name> kubernetes/<cluster>/apps/<app>/<name>.sops.yaml <key>...
    ```
 
    **(person)** Fill each one in with the `sops edit <file>` command the script prints. **Rule:** the `sops-encrypted` check fails while a key has no value, so an unfilled secret can't be pushed.
 
-4. **Switch it on:** add `<app>` to `resources` in `kubernetes/apps/<cluster>/kustomization.yaml`.
+4. **Switch it on:** add `<app>` to `resources` in `kubernetes/<cluster>/apps/kustomization.yaml`.
 
 ## 8. Check, merge, verify
 
 1. **Build it and run the checks:**
 
    ```
-   kubectl kustomize kubernetes/apps/<cluster> > /dev/null
+   kubectl kustomize kubernetes/<cluster>/apps > /dev/null
    autark8s-check --only kustomize
    ```
 
@@ -205,7 +205,7 @@ patches:
 
    ```
    eval "$(autark8s-kubeconfig <cluster>)"
-   kubectl kustomize kubernetes/apps/<cluster> | kubectl diff -f -
+   kubectl kustomize kubernetes/<cluster>/apps | kubectl diff -f -
    ```
 
    Secrets show as encrypted, and `${NAME}` settings as unfilled: Flux decrypts and fills them in when it applies.
@@ -220,4 +220,4 @@ patches:
 
 ## Removing it
 
-Take `<app>` out of `kubernetes/apps/<cluster>/kustomization.yaml` and merge. Flux deletes what it applied, the namespace and its volumes with it: the data is gone unless you copied it first.
+Take `<app>` out of `kubernetes/<cluster>/apps/kustomization.yaml` and merge. Flux deletes what it applied, the namespace and its volumes with it: the data is gone unless you copied it first.

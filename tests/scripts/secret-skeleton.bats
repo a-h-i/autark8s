@@ -56,7 +56,7 @@ setup() {
 }
 
 @test "refuses a path under a base, where no cluster's key applies" {
-  run "$repo/autark8s-tools/bin/autark8s-secret-skeleton" --secret my-app/db kubernetes/apps/base/my-app/db.sops.yaml password
+  run "$repo/autark8s-tools/bin/autark8s-secret-skeleton" --secret my-app/db kubernetes/apps/my-app/db.sops.yaml password
   [ "$status" -eq 1 ]
   [[ "$output" == *"no cluster's key applies"* ]]
 }

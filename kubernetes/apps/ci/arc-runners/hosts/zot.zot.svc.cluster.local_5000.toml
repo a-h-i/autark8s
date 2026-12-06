@@ -1,2 +1,0 @@
-# dockerd pulls CI images straight from Zot over plain HTTP.
-server = "http://zot.zot.svc.cluster.local:5000"

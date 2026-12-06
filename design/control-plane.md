@@ -20,11 +20,11 @@ What runs on a cluster's control-plane node, how its memory is divided, and how 
   - `kube-apiserver` is most of the node's memory. It caches the objects the cluster watches, so it grows with the number of objects and CRDs, not with load.
   - It writes the audit log ([observability.md](observability/observability.md#9-the-kubernetes-audit-log)), which Alloy ships to Loki.
 - **DaemonSets that run on every node:** the Cilium agent and Cilium's Envoy ([cni.md](networking/cni.md)), and the node Alloy.
-  - Alloy tolerates every taint (`kubernetes/infrastructure/controllers/base/alloy/helmrelease-node.yaml`).
+  - Alloy tolerates every taint (`kubernetes/controllers/alloy/helmrelease-node.yaml`).
 - **Deployments that tolerate the control-plane taint:** CoreDNS, and controllers whose charts allow it, such as the Cilium operator.
-  - metrics-server tolerates it and prefers workers: it takes the second replica on the control plane only when the cluster has one schedulable worker (`controllers/base/metrics-server/helmrelease.yaml`).
-- **Everything else stays off.** TopoLVM's node pods tolerate every taint but are pinned by hostname to the nodes with data disks (`controllers/<cluster>/topolvm/topolvm-nodes-patch.yaml`).
-  - The public-address announcements skip control planes (`configs/base/lb-ipam/l2-policy.yaml`).
+  - metrics-server tolerates it and prefers workers: it takes the second replica on the control plane only when the cluster has one schedulable worker (`controllers/metrics-server/helmrelease.yaml`).
+- **Everything else stays off.** TopoLVM's node pods tolerate every taint but are pinned by hostname to the nodes with data disks (`<cluster>/controllers/topolvm/topolvm-nodes-patch.yaml`).
+  - The public-address announcements skip control planes (`configs/lb-ipam/l2-policy.yaml`).
 
 ## 3. How its memory is divided
 
@@ -46,7 +46,7 @@ From the VM's `memory_mib`, in order:
 
 - **`kube-apiserver` grows with the number of objects.** Every CRD and every object the controllers watch is held in its cache. A cluster with many CRDs, such as the Gateway, Cilium and cert-manager ones, needs more than a bare one.
 - **Alloy grows with what its node produces:** the log streams it tails, the series it scrapes and, on a control plane, the audit log. Its request is 1 GiB (`helmrelease-node.yaml`).
-- **The Cilium agent** requests 704Mi, and the operator 256Mi (`controllers/base/cilium/values.yaml`). The agent grows with the node's pods, policies and connections.
+- **The Cilium agent** requests 704Mi, and the operator 256Mi (`controllers/cilium/values.yaml`). The agent grows with the node's pods, policies and connections.
 - **The controller manager, the scheduler, CoreDNS and Cilium's Envoy** are small beside these. The controller manager grows with the number of objects it reconciles.
 - **CPU is small.** Pods on a control plane rarely use a fraction of a core; 2 vCPUs leave 1.5 allocatable after the 250m reservations of `systemReserved` and `kubeReserved`.
 

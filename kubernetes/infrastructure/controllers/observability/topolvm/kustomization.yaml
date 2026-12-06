@@ -1,9 +1,0 @@
-apiVersion: kustomize.config.k8s.io/v1beta1
-kind: Kustomization
-resources:
-  - ../../base/topolvm
-  - storage-classes.yaml
-patches:
-  - path: helmrelease-patch.yaml
-  - path: topolvm-nodes-patch.yaml
-  - path: default-storage-class-patch.yaml

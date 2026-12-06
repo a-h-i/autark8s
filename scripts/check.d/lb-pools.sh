@@ -7,7 +7,7 @@
 # its load-balancer pools right:
 #   - its cluster folder builds one lb-pools ResourceSetInputProvider per
 #     address block of its vSwitch file;
-#   - the Flux Operator version kubernetes/clusters/base installs is the version of
+#   - the Flux Operator version kubernetes/cluster installs is the version of
 #     the flux-operator CLI that mise.toml pins, which renders ResourceSets offline.
 # A cluster whose configs overlay builds the ResourceSet lb-pools also gets:
 #   - a CiliumL2AnnouncementPolicy in the overlay and l2announcements on in its
@@ -44,10 +44,10 @@ check_lb_pools() {
       echo "$c: kubernetes/clusters/$c builds $got lb-pools providers, but topology has $want address blocks"
       bad=1
     fi
-    operator=$(kustomize build kubernetes/clusters/base 2>/dev/null \
+    operator=$(kustomize build kubernetes/cluster 2>/dev/null \
       | yq -N 'select(.kind == "ResourceSet" and .metadata.name == "flux-operator") | .spec.inputs[0].version')
     if [[ $operator != "$cli" ]]; then
-      echo "$c: the Flux Operator is ${operator:-missing} in kubernetes/clusters/base, but mise.toml pins the CLI that renders its ResourceSets at $cli"
+      echo "$c: the Flux Operator is ${operator:-missing} in kubernetes/cluster, but mise.toml pins the CLI that renders its ResourceSets at $cli"
       bad=1
     fi
     ((want > 0)) || continue
@@ -86,9 +86,9 @@ lb_pools_overlay() {
     bad=1
   fi
   merged=$(yq ea '. as $i ireduce ({}; . * $i)' \
-    kubernetes/infrastructure/controllers/base/cilium/values.yaml \
+    kubernetes/controllers/cilium/values.yaml \
     "kubernetes/infrastructure/controllers/$c/cilium/values.yaml" 2>/dev/null \
-    || yq '.' kubernetes/infrastructure/controllers/base/cilium/values.yaml)
+    || yq '.' kubernetes/controllers/cilium/values.yaml)
   if [[ $(yq '.l2announcements.enabled // false' <<<"$merged") != true ]]; then
     echo "$c: the Cilium values (base and $c) don't set l2announcements.enabled: true"
     bad=1

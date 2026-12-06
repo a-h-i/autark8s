@@ -399,13 +399,13 @@ tmpfs_dir() {
 }
 
 @test "cluster_dir is the cluster's folder, relative to the project root" {
-  [ "$(cluster_dir ci)" = kubernetes/clusters/ci ]
+  [ "$(cluster_dir ci)" = kubernetes/ci ]
 }
 
 @test "cluster_layer_dir is the cluster's folder in one Flux layer" {
-  [ "$(cluster_layer_dir ci controllers)" = kubernetes/infrastructure/controllers/ci ]
-  [ "$(cluster_layer_dir ci configs)" = kubernetes/infrastructure/configs/ci ]
-  [ "$(cluster_layer_dir ci apps)" = kubernetes/apps/ci ]
+  [ "$(cluster_layer_dir ci controllers)" = kubernetes/ci/controllers ]
+  [ "$(cluster_layer_dir ci configs)" = kubernetes/ci/configs ]
+  [ "$(cluster_layer_dir ci apps)" = kubernetes/ci/apps ]
 }
 
 @test "cluster_layer_dir refuses another layer, saying so" {
@@ -415,5 +415,5 @@ tmpfs_dir() {
 }
 
 @test "settings_dir is the folder of the settings every cluster shares" {
-  [ "$(settings_dir)" = kubernetes/clusters/settings ]
+  [ "$(settings_dir)" = kubernetes/settings ]
 }

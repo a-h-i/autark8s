@@ -108,7 +108,7 @@ On macOS, make the RAM disk (step 5) before `autark8s-doctor admin`. Run the one
   ```
 
   - Any `kubectl` command then opens the browser to sign in. Run `kubectl` inside the repo, where mise puts kubelogin (`kubectl oidc-login`) on `PATH`, or install kubelogin yourself to use it elsewhere.
-  - Your role is the one your organisation maps your group to. The mapping is in `kubernetes/infrastructure/configs/base/oidc-rbac/`; [design/sign-in-and-roles.md](../../design/sign-in-and-roles.md) says how it works.
+  - Your role is the one your organisation maps your group to. The mapping is in `kubernetes/configs/oidc-rbac/`; [design/sign-in-and-roles.md](../../design/sign-in-and-roles.md) says how it works.
   - It works only once the clusters name a provider. Until then, only admins reach a cluster.
 
 - **Hosts (admin):** for the people who run the hardware. Hetzner Robot access, and your SSH public key in `ansible/files/admins.pub`.

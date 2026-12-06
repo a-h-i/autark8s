@@ -24,8 +24,8 @@ kubectl -n arc-runners get pvc
 
 ## Causes seen
 
-- **The maximum was reached.** Several pushes in one minute kept a job queued at GitHub. Busy runners sits at the maximum while it lasts. The way out is a higher `maxRunners` in `kubernetes/apps/ci/arc-runners/lite` or `heavy`, which needs the memory for the extra pods on the runner nodes.
-- **One node ran heavy jobs much slower.** Many heavy jobs sharing one node's vCPUs ran several times slower than on a node with fewer. The run time table shows it per node, and Runner node CPU sits at the node's vCPUs. A heavy pod's CPU request in `kubernetes/apps/ci/arc-runners/heavy/kustomization.yaml` caps how many fit on a node; check it is on the pods: `kubectl -n arc-runners get pods -o wide` and the pod's `spec.resources`.
+- **The maximum was reached.** Several pushes in one minute kept a job queued at GitHub. Busy runners sits at the maximum while it lasts. The way out is a higher `maxRunners` in `kubernetes/ci/apps/arc-runners/lite` or `heavy`, which needs the memory for the extra pods on the runner nodes.
+- **One node ran heavy jobs much slower.** Many heavy jobs sharing one node's vCPUs ran several times slower than on a node with fewer. The run time table shows it per node, and Runner node CPU sits at the node's vCPUs. A heavy pod's CPU request in `kubernetes/ci/apps/arc-runners/heavy/kustomization.yaml` caps how many fit on a node; check it is on the pods: `kubectl -n arc-runners get pods -o wide` and the pod's `spec.resources`.
 
 ## Likely causes
 

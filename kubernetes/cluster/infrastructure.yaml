@@ -1,0 +1,66 @@
+# The first two layers: controllers (CRDs and operators), then their configs.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: infra-controllers
+  namespace: flux-system
+spec:
+  path: ./kubernetes/${CLUSTER_NAME}/controllers
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
+  interval: 10m
+  retryInterval: 2m
+  timeout: 10m
+  wait: true
+  prune: true
+  decryption:
+    provider: sops
+    secretRef:
+      name: sops-age
+  postBuild:
+    substituteFrom:
+      - kind: ConfigMap
+        name: cluster-vars
+      - kind: ConfigMap
+        name: dns-vars
+      - kind: ConfigMap
+        name: azure-dns-vars
+        optional: true
+      - kind: ConfigMap
+        name: repo-vars
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: infra-configs
+  namespace: flux-system
+spec:
+  dependsOn:
+    - name: infra-controllers
+  path: ./kubernetes/${CLUSTER_NAME}/configs
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
+  interval: 10m
+  retryInterval: 2m
+  timeout: 10m
+  wait: true
+  prune: true
+  decryption:
+    provider: sops
+    secretRef:
+      name: sops-age
+  postBuild:
+    substituteFrom:
+      - kind: ConfigMap
+        name: cluster-vars
+      - kind: ConfigMap
+        name: dns-vars
+      - kind: ConfigMap
+        name: azure-dns-vars
+        optional: true
+      - kind: ConfigMap
+        name: repo-vars
+      - kind: ConfigMap
+        name: operator-oidc-vars

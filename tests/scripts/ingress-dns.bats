@@ -59,7 +59,7 @@ names() {
 }
 
 @test "both layers substitute from dns-vars" {
-  run yq -N '.spec.postBuild.substituteFrom[].name' "$fx/kubernetes/clusters/base/infrastructure.yaml"
+  run yq -N '.spec.postBuild.substituteFrom[].name' "$fx/kubernetes/cluster/infrastructure.yaml"
   [ "$(grep -c '^dns-vars$' <<<"$output")" -eq 2 ]
 }
 
@@ -111,6 +111,6 @@ solvers() {
 }
 
 @test "the infrastructure layers read the Azure settings only when they exist" {
-  run yq -N '.spec.postBuild.substituteFrom[] | select(.name == "azure-dns-vars") | .optional' "$fx/kubernetes/clusters/base/infrastructure.yaml"
+  run yq -N '.spec.postBuild.substituteFrom[] | select(.name == "azure-dns-vars") | .optional' "$fx/kubernetes/cluster/infrastructure.yaml"
   [ "$(grep -c '^true$' <<<"$output")" -eq 2 ]
 }
