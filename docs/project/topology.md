@@ -128,6 +128,8 @@ A pool holds what its nodes share. Each node also gets three labels: `autark8s.o
 | `max_pods`     | Optional. Overrides the cluster's `max_pods` for this pool.                                                    |
 | `nodes.<name>` | One entry per VM, described below. A VM name is unique across pools.                                           |
 
+A change to `taints` does not reach a node that is already running: Kubernetes lets a node set its taints only when it registers. After the apply, set the new taint on each node with `kubectl taint node <node> <key>=<value>:<effect>` and remove the old one with `kubectl taint node <node> <old key>-`. A node that is rebuilt registers with the new taints.
+
 ### `node_pools.<pool>.nodes.<name>`
 
 | Field               | Meaning                                                                                                                                                                                                                                                                  |

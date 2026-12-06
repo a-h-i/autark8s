@@ -7,7 +7,7 @@
 # two throwaway keys, of which only the listed ones count.
 
 setup_file() {
-  command -v gpg > /dev/null || skip "gpg is not installed"
+  command -v gpg >/dev/null || skip "gpg is not installed"
   export SIGNER_HOME=$BATS_FILE_TMPDIR/signer
   mkdir -m 700 "$SIGNER_HOME"
   for who in one two; do
@@ -17,7 +17,7 @@ setup_file() {
 }
 
 teardown_file() {
-  GNUPGHOME=$SIGNER_HOME gpgconf --kill all 2> /dev/null || true
+  GNUPGHOME=$SIGNER_HOME gpgconf --kill all 2>/dev/null || true
 }
 
 setup() {
@@ -32,7 +32,7 @@ setup() {
 
 # list <who>: puts <who>'s public key in the keys folder.
 list() {
-  GNUPGHOME=$SIGNER_HOME gpg --armor --export "$1@example.invalid" > "$keys/$1.asc"
+  GNUPGHOME=$SIGNER_HOME gpg --armor --export "$1@example.invalid" >"$keys/$1.asc"
 }
 
 # sign <who> <tag> [<name in the tag object>]: tags HEAD, signed by <who>.
@@ -41,7 +41,7 @@ sign() {
     -c user.signingkey="$1@example.invalid" tag -s "${3:-$2}" -m "$2"
   if [[ -n ${3:-} ]]; then
     git update-ref "refs/tags/$2" "refs/tags/$3"
-    git tag -d "$3" > /dev/null
+    git tag -d "$3" >/dev/null
   fi
 }
 

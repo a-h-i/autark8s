@@ -27,14 +27,14 @@ shopt -s nullglob
 files=("$keys"/*.asc)
 ((${#files[@]})) || fail "no *.asc key in $keys"
 
-[[ $(git cat-file -t "refs/tags/$tag" 2> /dev/null) == tag ]] || fail "$tag is not an annotated tag"
+[[ $(git cat-file -t "refs/tags/$tag" 2>/dev/null) == tag ]] || fail "$tag is not an annotated tag"
 name=$(git cat-file tag "refs/tags/$tag" | sed -n '/^$/q; s/^tag //p')
 [[ $name == "$tag" ]] || fail "the tag object $tag points to is named $name"
 
 GNUPGHOME=$(mktemp -d)
 export GNUPGHOME
 trap 'gpgconf --kill all 2> /dev/null; rm -rf "$GNUPGHOME"' EXIT
-gpg --batch --quiet --import "${files[@]}" 2> /dev/null || fail "a key in $keys does not import"
+gpg --batch --quiet --import "${files[@]}" 2>/dev/null || fail "a key in $keys does not import"
 
 if ! out=$(git -c gpg.format=openpgp -c gpg.program=gpg verify-tag "refs/tags/$tag" 2>&1); then
   echo "$out" >&2
