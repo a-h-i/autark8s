@@ -20,13 +20,13 @@ sections:
       - page: docs/cli/autark8s-hetzner-auction-watch.md
         label: autark8s-hetzner-auction-watch
       - glob: docs/cli/*.md
-  - label: Guides
-    route: guides
+  - label: Capabilities
+    route: capabilities
     pages:
-      - docs/guides/dns-and-certificates.md
-      - docs/guides/observability.md
-      - docs/guides/ci-runners.md
-      - docs/guides/image-automation.md
+      - docs/capabilities/dns-and-certificates.md
+      - docs/capabilities/observability.md
+      - docs/capabilities/ci-runners.md
+      - docs/capabilities/image-automation.md
   - label: Runbooks
     route: runbooks
     index: docs/runbooks/README.md

@@ -75,7 +75,7 @@ Yes. The gain comes from owning the hardware, not from skipping virtualization.
 - **[Runbooks](docs/runbooks/README.md):** one per goal, such as a new cluster or one more host in a cluster.
 - **[Procedures](docs/procedures/README.md):** steps several runbooks share, such as installing a host.
 - **[Troubleshooting](docs/troubleshooting/README.md):** what healthy looks like, how to check it, and the causes seen.
-- **[Image automation](docs/guides/image-automation.md):** how to have a cluster deploy your own images as they are built.
+- **[Image automation](docs/capabilities/image-automation.md):** how to have a cluster deploy your own images as they are built.
 - **[Writing them](docs/contributing/runbook-writing-guide.md):** what makes a runbook, a procedure and a troubleshooting page. Dashboards and tests have guides too: [dashboards](docs/contributing/dashboard-writing-guide.md), [tests](docs/contributing/test-writing-guide.md).
 - **[AGENTS.md](AGENTS.md):** instructions for coding agents working in the repo.
 

@@ -25,7 +25,7 @@ autark8s-ansible host <host> -- --diff      # a dry run that shows what each fil
 - A second run reports `changed=0`.
 - On a host that was just installed, the dry run shows each role up to the first package or unit it only pretends to install, says so, and goes on to the next role. The `storage` dry run is complete there.
 - **Resolvers:** the host asks the resolvers the inventory gives it as `resolvers_servers`, for every name. They come from its host file's `dns`, else `dns.default.host` in `autark8s.yaml`, else Quad9's `9.9.9.9` and `149.112.112.112` ([topology.md](topology.md#autark8syaml-the-projects-settings)).
-- **Telemetry:** Alloy needs `alloy_ingest_url_unencrypted`, the address of the observability cluster's ingest, and `alloy_ingest_password`, both in the project's `ansible/inventory/group_vars/hosts.sops.yaml`. SOPS leaves a key ending in `_unencrypted` readable. [Observability](../guides/observability.md#the-hosts) says how to create the file.
+- **Telemetry:** Alloy needs `alloy_ingest_url_unencrypted`, the address of the observability cluster's ingest, and `alloy_ingest_password`, both in the project's `ansible/inventory/group_vars/hosts.sops.yaml`. SOPS leaves a key ending in `_unencrypted` readable. [Observability](../capabilities/observability.md#the-hosts) says how to create the file.
 - **The host OS is AlmaLinux 10:** the roles use `dnf`, NetworkManager and `grubby`.
 
 ## `storage`
