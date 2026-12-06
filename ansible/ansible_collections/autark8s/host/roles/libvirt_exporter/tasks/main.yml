@@ -7,6 +7,16 @@
     owner: root
     group: root
     mode: "0644"
+  register: libvirt_exporter_download
+
+- name: Say what a dry run can't show before the exporter's RPM is downloaded
+  ansible.builtin.debug:
+    msg: A dry run installs nothing, so the rest of this role is not shown until the exporter's RPM is downloaded.
+  when: ansible_check_mode and libvirt_exporter_download is changed
+
+- name: End the role in a dry run before the exporter's RPM is downloaded
+  ansible.builtin.meta: end_role
+  when: ansible_check_mode and libvirt_exporter_download is changed
 
 - name: Install the libvirt exporter
   ansible.builtin.dnf:
@@ -14,6 +24,16 @@
     state: present
     disable_gpg_check: true
     allow_downgrade: true
+  register: libvirt_exporter_install
+
+- name: Say what a dry run can't show before the exporter is installed
+  ansible.builtin.debug:
+    msg: A dry run installs nothing, so the rest of this role is not shown until the exporter is installed.
+  when: ansible_check_mode and libvirt_exporter_install is changed
+
+- name: End the role in a dry run before the exporter is installed
+  ansible.builtin.meta: end_role
+  when: ansible_check_mode and libvirt_exporter_install is changed
 
 - name: Create the folder for the exporter's unit settings
   ansible.builtin.file:

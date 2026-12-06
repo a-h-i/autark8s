@@ -12,6 +12,16 @@
     owner: root
     group: root
     mode: "0644"
+  register: smartctl_exporter_download
+
+- name: Say what a dry run can't show before the exporter is downloaded
+  ansible.builtin.debug:
+    msg: A dry run installs nothing, so the rest of this role is not shown until the exporter is downloaded.
+  when: ansible_check_mode and smartctl_exporter_download is changed
+
+- name: End the role in a dry run before the exporter is downloaded
+  ansible.builtin.meta: end_role
+  when: ansible_check_mode and smartctl_exporter_download is changed
 
 - name: Unpack the smartctl exporter
   ansible.builtin.unarchive:

@@ -43,12 +43,22 @@
     owner: root
     group: root
     mode: "0644"
+  register: nftables_unit
 
 - name: Keep nftables.service off, since its reload flushes every table
   ansible.builtin.systemd_service:
     name: nftables
     enabled: false
     state: stopped
+
+- name: Say what a dry run can't show before the firewall's unit is installed
+  ansible.builtin.debug:
+    msg: A dry run installs nothing, so the rest of this role is not shown until the firewall's unit is installed.
+  when: ansible_check_mode and nftables_unit is changed
+
+- name: End the role in a dry run before the firewall's unit is installed
+  ansible.builtin.meta: end_role
+  when: ansible_check_mode and nftables_unit is changed
 
 - name: Run the firewall
   ansible.builtin.systemd_service:

@@ -3,6 +3,16 @@
   ansible.builtin.dnf:
     name: epel-release
     state: present
+  register: diagnostics_epel
+
+- name: Say what a dry run can't show before EPEL is enabled
+  ansible.builtin.debug:
+    msg: A dry run installs nothing, so the rest of this role is not shown until EPEL is enabled.
+  when: ansible_check_mode and diagnostics_epel is changed
+
+- name: End the role in a dry run before EPEL is enabled
+  ansible.builtin.meta: end_role
+  when: ansible_check_mode and diagnostics_epel is changed
 
 - name: Install the diagnosis tools
   ansible.builtin.dnf:
@@ -27,6 +37,16 @@
       - ncdu
       - tmux
     state: present
+  register: diagnostics_tools
+
+- name: Say what a dry run can't show before the diagnosis tools are installed
+  ansible.builtin.debug:
+    msg: A dry run installs nothing, so the rest of this role is not shown until the diagnosis tools are installed.
+  when: ansible_check_mode and diagnostics_tools is changed
+
+- name: End the role in a dry run before the diagnosis tools are installed
+  ansible.builtin.meta: end_role
+  when: ansible_check_mode and diagnostics_tools is changed
 
 - name: Have atop sample every minute and keep two weeks of logs
   ansible.builtin.lineinfile:

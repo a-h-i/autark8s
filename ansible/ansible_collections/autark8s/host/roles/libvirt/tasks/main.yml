@@ -4,6 +4,16 @@
     name: [qemu-kvm, libvirt-daemon-kvm, libvirt-client]
     state: present
     install_weak_deps: false
+  register: libvirt_install
+
+- name: Say what a dry run can't show before libvirt is installed
+  ansible.builtin.debug:
+    msg: A dry run installs nothing, so the rest of this role is not shown until libvirt is installed.
+  when: ansible_check_mode and libvirt_install is changed
+
+- name: End the role in a dry run before libvirt is installed
+  ansible.builtin.meta: end_role
+  when: ansible_check_mode and libvirt_install is changed
 
 - name: Enable libvirt's modular daemons
   ansible.builtin.systemd_service:

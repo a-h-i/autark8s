@@ -9,8 +9,9 @@
 # Runs the host playbook against a throwaway VM shaped like an installed host
 # (tests/host-vm/image, which the install playbook makes), as the host file
 # tests/host-vm/fixture describes it. autark8s-unlock opens its root over SSH.
-#   fresh     sets the VM up from the working tree, then runs the playbook again
-#             and fails if that second run changes anything. With --base, the
+#   fresh     runs the playbook as a dry run, which must not fail, sets the VM up
+#             from the working tree, then runs the playbook again and fails if
+#             that second run changes anything. With --base, the
 #             VM is one that the install playbook of <git-ref> installed and
 #             nothing has set up: a host installed before an update of the
 #             repo, and set up after it. It runs nothing when <git-ref>
@@ -172,6 +173,11 @@ vm_wait_ssh 180
 if [[ $scenario == fresh ]]; then
   first="the first run, on a host that was just installed"
   [[ -z $base ]] || first="the first run, on a host that the install playbook of $base installed"
+  say "a dry run before the first run"
+  if ! tree_play "$HOST_VM_STATE/tree-head" host "$HOST_VM_STATE/dry.log"; then
+    tail -n 40 "$HOST_VM_STATE/dry.log" >&2
+    vm_die "a dry run on a host nothing has set up failed ($HOST_VM_STATE/dry.log)"
+  fi
   run_play "$first" "$HOST_VM_STATE/tree-head" "$HOST_VM_STATE/first.log"
   run_play "the second run" "$HOST_VM_STATE/tree-head" "$HOST_VM_STATE/second.log"
   if [[ $(changed_count "$HOST_VM_STATE/second.log") != 0 ]]; then

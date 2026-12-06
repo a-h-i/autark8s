@@ -19,6 +19,16 @@
     repo_gpgcheck: true
     gpgkey: https://rpm.grafana.com/gpg.key
     exclude: alloy
+  register: alloy_repository
+
+- name: Say what a dry run can't show before Grafana's repository is added
+  ansible.builtin.debug:
+    msg: A dry run installs nothing, so the rest of this role is not shown until Grafana's repository is added.
+  when: ansible_check_mode and alloy_repository is changed
+
+- name: End the role in a dry run before Grafana's repository is added
+  ansible.builtin.meta: end_role
+  when: ansible_check_mode and alloy_repository is changed
 
 - name: Install Alloy
   ansible.builtin.dnf:
@@ -26,6 +36,16 @@
     state: present
     disable_excludes: grafana
     allow_downgrade: true
+  register: alloy_install
+
+- name: Say what a dry run can't show before Alloy is installed
+  ansible.builtin.debug:
+    msg: A dry run installs nothing, so the rest of this role is not shown until Alloy is installed.
+  when: ansible_check_mode and alloy_install is changed
+
+- name: End the role in a dry run before Alloy is installed
+  ansible.builtin.meta: end_role
+  when: ansible_check_mode and alloy_install is changed
 
 - name: Let the alloy group read the audit log
   ansible.builtin.lineinfile:
