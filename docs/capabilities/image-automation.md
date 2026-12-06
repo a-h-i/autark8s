@@ -9,7 +9,7 @@ Have a cluster deploy new versions of an image as they are published, without a 
 - **images you build yourself,** such as your own apps: each build deploys as it lands in the registry;
 - **a third-party image whose patch releases you trust,** within a version range you chose. The reference project's `production` cluster follows Forgejo's patch releases this way.
 
-**Skip it when** an upgrade can need a change beside the version, such as a chart or a new major version. Keep those for a person to review.
+**Skip it when** you don't trust the image's source: every tag the policy picks goes live without a person seeing it first. The ImagePolicy decides which tags it takes, such as patch or minor releases only within a range, but not what is in them.
 
 **You need:**
 
