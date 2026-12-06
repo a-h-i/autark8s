@@ -15,3 +15,5 @@ install_known_hosts_name: "{{ ansible_host }}"
 install_installer_wait: 600
 install_install_wait: 2400
 install_reboot_wait: 900
+# Seconds over which a read of the installer is tried again, once the install has ended.
+install_read_wait: 60

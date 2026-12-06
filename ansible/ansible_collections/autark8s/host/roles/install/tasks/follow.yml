@@ -46,17 +46,34 @@
         install_timed_out: true
 
 # The installer's logs can quote the kickstart: the output stays out of the run's, and the lines shown are filtered.
+# The installer's SSH server can close a connection once the install has ended: a read is tried again.
 - name: Read how the install ended
-  ansible.builtin.raw: >-
-    if [ -e /tmp/autark8s-installed ]; then echo installed; else echo failed;
-    tail -n 30 /tmp/ks-script-*.log /mnt/sysroot/tmp/ks-script-*.log /mnt/sysroot/tmp/autark8s-post.log 2> /dev/null;
-    tail -n 15 /tmp/packaging.log /tmp/anaconda.log 2> /dev/null;
-    tail -v -n 60 /tmp/storage.log 2> /dev/null; fi
+  ansible.builtin.command:
+    argv: >-
+      {{ install_ssh + ['if [ -e /tmp/autark8s-installed ]; then echo installed; else echo failed;
+      tail -n 30 /tmp/ks-script-*.log /mnt/sysroot/tmp/ks-script-*.log /mnt/sysroot/tmp/autark8s-post.log 2> /dev/null;
+      tail -n 15 /tmp/packaging.log /tmp/anaconda.log 2> /dev/null;
+      tail -v -n 60 /tmp/storage.log 2> /dev/null; fi'] }}
+  delegate_to: localhost
   register: install_ended
+  until: install_ended.rc == 0
+  retries: "{{ install_read_retries }}"
+  delay: "{{ install_read_delay }}"
   changed_when: false
   failed_when: false
   no_log: true
-  ignore_unreachable: true
+
+- name: Read the new system's host key
+  ansible.builtin.command:
+    argv: "{{ install_ssh + ['cat /mnt/sysroot/etc/ssh/ssh_host_ed25519_key.pub'] }}"
+  delegate_to: localhost
+  register: install_new_key
+  until: install_new_key.rc != 255
+  retries: "{{ install_read_retries }}"
+  delay: "{{ install_read_delay }}"
+  changed_when: false
+  failed_when: false
+  when: install_ended.rc == 0 and install_ended.stdout_lines | first | default('') == 'installed'
 
 - name: Stop the stream
   ansible.builtin.include_tasks: unfollow.yml
@@ -73,25 +90,23 @@
   ansible.builtin.assert:
     that:
       - install_timed_out is not defined
-      - install_ended.stdout_lines | default([]) | first | default('') == 'installed'
+      - install_ended.stdout_lines | first | default('') == 'installed'
     fail_msg: |-
       {{ 'The install had not ended after ' ~ (install_install_wait | int) ~ ' seconds, and the server stays in the installer'
       if install_timed_out is defined
-      else 'The install failed, and the server stays in the installer'
-      if install_ended.stdout_lines | default([]) | length > 0
+      else 'The install failed, and the server stays in the installer' if install_ended.rc == 0
       else 'The install ended and the installer no longer answers' }}. Its last lines:
-      {{ ((install_ended.stdout_lines | default([]))[1:] or install_streamed.stdout_lines)
+      {{ (install_ended.stdout_lines[1:] or install_streamed.stdout_lines)
       | reject('search', install_passphrase_lines) | join('\n') }}
     quiet: true
-  vars:
-    install_passphrase_lines: >-
-      {{ ['--passphrase', luks_passphrase | default('no passphrase') | regex_escape,
-      luks_passphrase | default('no passphrase') | quote | regex_escape] | join('|') }}
 
-- name: Read the new system's host key
-  ansible.builtin.raw: cat /mnt/sysroot/etc/ssh/ssh_host_ed25519_key.pub
-  register: install_new_key
-  changed_when: false
+- name: Refuse to reboot an installer that stopped answering
+  ansible.builtin.assert:
+    that: install_new_key.rc != 255
+    fail_msg: |-
+      The install ended, and the installer stopped answering before the new system's host key was read. The server was not told to reboot. Its last lines:
+      {{ install_streamed.stdout_lines | reject('search', install_passphrase_lines) | join('\n') }}
+    quiet: true
 
 - name: Refuse to reboot without the new system's host key
   ansible.builtin.assert:
