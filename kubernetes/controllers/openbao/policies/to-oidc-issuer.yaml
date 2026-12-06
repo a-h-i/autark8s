@@ -1,0 +1,18 @@
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: openbao-to-oidc-issuer
+  namespace: openbao
+spec:
+  description: Allow OpenBao to reach the operators' OpenID Connect provider, for admin sign-in.
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: openbao
+      component: server
+  egress:
+    - toFQDNs:
+        - matchName: ${OIDC_HOST}
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP

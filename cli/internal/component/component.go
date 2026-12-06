@@ -159,6 +159,7 @@ var all = []Component{
 	forgejo,
 	imageAutomation,
 	lgtm,
+	openBao,
 	radar,
 	topolvm,
 	zot,

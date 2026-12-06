@@ -29,6 +29,10 @@ spec:
         optional: true
       - kind: ConfigMap
         name: repo-vars
+      # OpenBao's admin sign-in, set up on its first start.
+      - kind: ConfigMap
+        name: operator-oidc-vars
+        optional: true
 ---
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization

@@ -143,6 +143,7 @@ An admin can decrypt the project's secrets and log in to its hosts.
    | HTTPS routes, DNS records and public certificates   | `infra:envoy-gateway`, `infra:external-dns:<provider>` and `infra:cert-manager:<provider>` |
    | Metrics and logs sent to your observability cluster | `infra:alloy:write-remote`                                                                 |
    | Postgres                                            | `infra:cloudnative-pg`                                                                     |
+   | A secret store, with a path per namespace           | `infra:external-secrets`, then `infra:openbao`                                             |
 
    `autark8s add component --help` lists them all. Each prints the secrets it needs and the values to change. [Kubernetes](project/kubernetes.md) explains the folder.
 

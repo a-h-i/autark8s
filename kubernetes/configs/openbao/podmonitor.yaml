@@ -1,0 +1,21 @@
+# Every replica's seal and leader state; the chart's own monitor would scrape the active replica alone.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: openbao
+  namespace: openbao
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: openbao
+      component: server
+  podMetricsEndpoints:
+    - port: http
+      path: /v1/sys/metrics
+      params:
+        format: [prometheus]
+      interval: 60s
+      metricRelabelings:
+        - sourceLabels: [__name__]
+          regex: vault_core_(unsealed|active)
+          action: keep

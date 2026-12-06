@@ -20,6 +20,7 @@ Every page sorts what it says into three kinds, so you know what you may change:
 | [settings-and-configuration.md](settings-and-configuration.md)               | Where a value is set, which tool makes one cluster differ from another, and the gotchas                                               |
 | [bootstrap.md](bootstrap.md)                                                 | What a new cluster needs before Flux can run, in which order, and how Flux takes it over                                              |
 | [secrets.md](secrets.md)                                                     | Who can decrypt what, where a secret lives, and how to add one                                                                        |
+| [openbao.md](openbao.md)                                                     | The optional secret store: its unseal, first start, one path per namespace, and snapshots                                             |
 | [networking/cni.md](networking/cni.md)                                       | The cluster network: addresses, routing, encryption between nodes, public addresses, Hubble                                           |
 | [networking/direct-server-return.md](networking/direct-server-return.md)     | An option for a Gateway on several nodes: every proxy serves, and still sees the client's address                                     |
 | [networking/api-proxy.md](networking/api-proxy.md)                           | How a cluster's APIs are reached from outside: a proxy on every control-plane host, by TLS server name                                |
@@ -41,7 +42,7 @@ Every page sorts what it says into three kinds, so you know what you may change:
 | [opentofu.md](opentofu.md)                                                   | Why OpenTofu and not Terraform, what the repo uses of it, and what that costs                                                         |
 | [mise.md](mise.md)                                                           | How the tools are pinned and verified, and why with mise                                                                              |
 | [research/](research/README.md)                                              | The vendor facts behind the design, one file per tool, each fact with its source                                                      |
-| [sign-in-and-roles.md](sign-in-and-roles.md)                                 | How people sign in to the clusters, Grafana and Radar, and what each role may do                                                      |
+| [sign-in-and-roles.md](sign-in-and-roles.md)                                 | How people sign in to the clusters, Grafana, Radar and OpenBao, and what each role may do                                             |
 | [labelling-convention.md](labelling-convention.md)                           | The labels the repo sets, and what selects on each                                                                                    |
 
 ## Words

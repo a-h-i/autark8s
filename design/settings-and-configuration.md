@@ -6,17 +6,17 @@ Where a value is set, and how one cluster is made to differ from another.
 
 A value is set once, in the file for its scope. Nothing else repeats it.
 
-| Scope                        | File                                               | Holds                                                                                                             |
-| ---------------------------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| The project                  | `autark8s.yaml`                                    | the default DNS resolvers of hosts and of clusters ([docs/project/topology.md](../docs/project/topology.md))      |
-| A host, a cluster, a vSwitch | `topology/{hosts,clusters,vswitches}/<name>.yaml`  | what a host offers, a cluster's nodes and versions, the addresses a cluster may hand out                          |
-| Every API server             | `talos/oidc.yaml`                                  | the provider people sign in to `kubectl` with ([sign-in-and-roles.md](sign-in-and-roles.md))                      |
-| Every cluster, in Kubernetes | `kubernetes/settings/dns-vars.yaml`                | `DNS_DOMAIN`, `AWS_REGION`, `ACME_EMAIL` ([ingress.md](ingress.md))                                               |
-|                              | `kubernetes/settings/operator-oidc-vars.yaml`      | the provider Grafana and Radar sign in with, each one's client ID, and the prefix of the role bindings' groups    |
-|                              | `kubernetes/settings/repo-vars.yaml`               | `REPO_URL` and `REPO_SYNC_URL`: the repo's HTTPS URL and the URL Flux syncs from                                  |
-|                              | `kubernetes/settings/azure-dns-vars.yaml`          | the settings of the Azure DNS provider Components                                                                 |
-| One cluster, in Kubernetes   | `kubernetes/<cluster>/cluster-vars.yaml`           | `CLUSTER_NAME` and `NODE_CIDR`, written by `autark8s-render-cluster-vars` from the topology; never edited by hand |
-| One component in one cluster | the component's subfolder in the cluster's overlay | its patches, values and secrets (§2)                                                                              |
+| Scope                        | File                                               | Holds                                                                                                                   |
+| ---------------------------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| The project                  | `autark8s.yaml`                                    | the default DNS resolvers of hosts and of clusters ([docs/project/topology.md](../docs/project/topology.md))            |
+| A host, a cluster, a vSwitch | `topology/{hosts,clusters,vswitches}/<name>.yaml`  | what a host offers, a cluster's nodes and versions, the addresses a cluster may hand out                                |
+| Every API server             | `talos/oidc.yaml`                                  | the provider people sign in to `kubectl` with ([sign-in-and-roles.md](sign-in-and-roles.md))                            |
+| Every cluster, in Kubernetes | `kubernetes/settings/dns-vars.yaml`                | `DNS_DOMAIN`, `AWS_REGION`, `ACME_EMAIL` ([ingress.md](ingress.md))                                                     |
+|                              | `kubernetes/settings/operator-oidc-vars.yaml`      | the provider Grafana, Radar and OpenBao sign in with, each one's client ID, and the prefix of the role bindings' groups |
+|                              | `kubernetes/settings/repo-vars.yaml`               | `REPO_URL` and `REPO_SYNC_URL`: the repo's HTTPS URL and the URL Flux syncs from                                        |
+|                              | `kubernetes/settings/azure-dns-vars.yaml`          | the settings of the Azure DNS provider Components                                                                       |
+| One cluster, in Kubernetes   | `kubernetes/<cluster>/cluster-vars.yaml`           | `CLUSTER_NAME` and `NODE_CIDR`, written by `autark8s-render-cluster-vars` from the topology; never edited by hand       |
+| One component in one cluster | the component's subfolder in the cluster's overlay | its patches, values and secrets (§2)                                                                                    |
 
 - **Flux substitutes the Kubernetes settings.** Each layer names the ConfigMaps it reads in `postBuild.substituteFrom`, and a manifest uses a value as `${NAME}`. The layers are written once, in `kubernetes/cluster/`.
 - **A variable no settings file defines fails the `substitution` check,** because Flux would replace it with an empty string.

@@ -1,0 +1,91 @@
+# OpenBao, the secret store external-secrets reads and writes. Three replicas share one Raft cluster,
+# one per node, each on its own volume. The KMS behind the kmip seal unseals them, and the first
+# replica's first start runs initialize/initialize.hcl.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: openbao
+  namespace: openbao
+spec:
+  interval: 30m
+  releaseName: openbao
+  chart:
+    spec:
+      chart: openbao
+      version: 0.30.8
+      sourceRef:
+        kind: HelmRepository
+        name: openbao
+  valuesFrom:
+    # The cluster's KMS: its endpoint (host:port) and the id of the key that wraps OpenBao's root key.
+    - kind: ConfigMap
+      name: openbao-cluster
+      valuesKey: KMIP_ENDPOINT
+      targetPath: server.extraEnvironmentVars.BAO_KMIP_ENDPOINT
+    - kind: ConfigMap
+      name: openbao-cluster
+      valuesKey: KMIP_KEY_ID
+      targetPath: server.extraEnvironmentVars.BAO_KMIP_WRAPPER_KEY_ID
+  values:
+    injector:
+      enabled: false
+    server:
+      ha:
+        enabled: true
+        replicas: 3
+        raft:
+          enabled: true
+          setNodeId: true
+          config: |
+            ui = true
+
+            listener "tcp" {
+              tls_disable = 1
+              address = "[::]:8200"
+              cluster_address = "[::]:8201"
+              telemetry {
+                unauthenticated_metrics_access = true
+              }
+            }
+
+            storage "raft" {
+              path = "/openbao/data"
+              retry_join {
+                leader_api_addr = "http://openbao-0.openbao-internal:8200"
+              }
+              retry_join {
+                leader_api_addr = "http://openbao-1.openbao-internal:8200"
+              }
+              retry_join {
+                leader_api_addr = "http://openbao-2.openbao-internal:8200"
+              }
+            }
+
+            seal "kmip" {
+              client_cert = "/openbao/userconfig/openbao-kmip/client.crt"
+              client_key = "/openbao/userconfig/openbao-kmip/client.key"
+            }
+
+            telemetry {
+              prometheus_retention_time = "30s"
+              disable_hostname = true
+            }
+
+            service_registration "kubernetes" {}
+      # The chart's default anti-affinity already keeps the replicas on different nodes.
+      dataStorage:
+        size: 10Gi
+        storageClass: any-disk
+      updateStrategyType: RollingUpdate
+      configAnnotation: true
+      extraVolumes:
+        - type: secret
+          name: openbao-kmip
+        - type: configMap
+          name: openbao-initialize
+      # Runs in the chart's start script: it adds initialize.hcl on the first replica of a new cluster only.
+      extraArgs: $(sh /openbao/userconfig/openbao-initialize/flags.sh)
+      extraSecretEnvironmentVars:
+        - envName: OPENBAO_OIDC_CLIENT_SECRET
+          secretName: openbao-oidc
+          secretKey: client-secret

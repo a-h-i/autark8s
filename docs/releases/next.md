@@ -1,0 +1,4 @@
+## Added
+
+- `infra:openbao`: OpenBao as an optional secret store, three replicas on Raft, unsealed through a KMS that speaks KMIP, set up on first start with a path per namespace for external-secrets, admin sign-in through the operators' OpenID Connect provider, daily snapshots to an object store, and its alerts. [restore-openbao.md](../procedures/restore-openbao.md) restores a snapshot.
+- `operator-oidc-vars` gains `OPENBAO_OIDC_CLIENT_ID`, and the `infra-controllers` layer substitutes `operator-oidc-vars` when it exists.

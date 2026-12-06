@@ -1,0 +1,43 @@
+# OpenBao: a sealed replica, no active replica, or no snapshot for a day. A failed snapshot Job is JobFailed's.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: openbao
+  namespace: openbao
+spec:
+  groups:
+    - name: openbao
+      rules:
+        - alert: OpenBaoSealed
+          expr: |
+            max by (namespace, pod) (vault_core_unsealed) == 0
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: An OpenBao replica is sealed; it serves nothing until the KMS unseals it.
+            description: "OpenBao {{ $labels.namespace }}/{{ $labels.pod }} has been sealed for 10 minutes."
+        - alert: OpenBaoNoLeader
+          expr: |
+            max by (namespace) (vault_core_active) == 0
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: No OpenBao replica is active, so no secret can be read or written.
+            description: "OpenBao in {{ $labels.namespace }} has had no active replica for 5 minutes."
+        - alert: OpenBaoSnapshotMissing
+          # None for 26 hours, or none since a CronJob made more than 26 hours ago.
+          expr: |
+            time() - max by (namespace, cronjob) (kube_cronjob_status_last_successful_time{cronjob="openbao-snapshot"}) > 26 * 3600
+            or
+            (
+              max by (namespace, cronjob) (kube_cronjob_created{cronjob="openbao-snapshot"}) < time() - 26 * 3600
+              unless on (namespace, cronjob)
+              max by (namespace, cronjob) (kube_cronjob_status_last_successful_time{cronjob="openbao-snapshot"})
+            )
+          labels:
+            severity: warning
+          annotations:
+            summary: OpenBao has no snapshot from the last 26 hours; a rebuilt cluster would lose what changed since.
+            description: "CronJob {{ $labels.namespace }}/{{ $labels.cronjob }} has not succeeded in 26 hours."

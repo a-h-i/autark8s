@@ -1,0 +1,15 @@
+# The cluster's KMS and the object store OpenBao's snapshots go to. egress.yaml, beside this file,
+# names the same hosts: change both together.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: openbao-cluster
+  namespace: openbao
+data:
+  # The KMIP endpoint, host:port. Create the key there first and activate it; OpenBao won't create one.
+  KMIP_ENDPOINT: kms.region-1.example.com:5696
+  KMIP_KEY_ID: 00000000-0000-0000-0000-000000000000
+  # The store's URL, with the scheme. Snapshots go under openbao/ in the bucket; its lifecycle rules expire them.
+  SNAPSHOT_S3_ENDPOINT: https://s3.region-1.example.com
+  SNAPSHOT_S3_BUCKET: example-openbao-snapshots
+  SNAPSHOT_S3_REGION: region-1

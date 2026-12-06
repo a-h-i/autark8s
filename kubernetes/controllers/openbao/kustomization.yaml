@@ -1,0 +1,20 @@
+# OpenBao: three replicas on Raft, unsealed through KMIP, set up on first start. A cluster that lists it
+# supplies the ConfigMap openbao-cluster, the Secrets openbao-kmip, openbao-oidc and openbao-snapshot-s3,
+# and the egress to its KMS and object store (design/openbao.md).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - helmrepository.yaml
+  - helmrelease.yaml
+  - snapshot-cronjob.yaml
+  - policies
+generatorOptions:
+  # The HelmRelease's values name it, so it keeps a fixed name.
+  disableNameSuffixHash: true
+configMapGenerator:
+  - name: openbao-initialize
+    namespace: openbao
+    files:
+      - initialize/initialize.hcl
+      - initialize/flags.sh
