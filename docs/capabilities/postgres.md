@@ -19,7 +19,7 @@ Run production-grade Postgres clusters beside your apps: replicated, highly avai
 
 **Skip it when:**
 
-- a managed Postgres service suits you better: CloudNativePG does much of a database administrator's work, but the clusters, their storage and their backups are still yours to watch;
+- you'd rather keep databases off your own nodes altogether, and a managed Postgres service suits you better;
 - the app needs a database other than Postgres.
 
 **You need:**
