@@ -24,6 +24,7 @@ sections:
     route: capabilities
     pages:
       - docs/capabilities/dns-and-certificates.md
+      - docs/capabilities/postgres.md
       - docs/capabilities/observability.md
       - docs/capabilities/ci-runners.md
       - docs/capabilities/image-automation.md
