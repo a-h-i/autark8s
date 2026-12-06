@@ -1,0 +1,21 @@
+# The ci cluster's alerts: the platform's, with this cluster's patches to them and its own rules.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../autark8s/configs/platform-monitoring
+patches:
+  - path: arc-runners/alloy-logs-stopped-patch.yaml
+    target:
+      kind: PrometheusRule
+      name: alloy
+      namespace: monitoring
+  - path: arc-runners/pod-not-scheduled-patch.yaml
+    target:
+      kind: PrometheusRule
+      name: pods
+      namespace: monitoring
+  - path: arc-runners/volume-filling-up-patch.yaml
+    target:
+      kind: PrometheusRule
+      name: volumes
+      namespace: monitoring

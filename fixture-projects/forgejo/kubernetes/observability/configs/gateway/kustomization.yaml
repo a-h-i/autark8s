@@ -1,0 +1,10 @@
+# This cluster's Gateway: the platform's, with how the cluster's proxies run and what they listen on.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../autark8s/configs/gateway
+patches:
+  - path: envoyproxy-patch.yaml
+    target:
+      kind: EnvoyProxy
+      name: default

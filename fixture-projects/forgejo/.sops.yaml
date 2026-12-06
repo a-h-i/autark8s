@@ -1,0 +1,41 @@
+# Managed by the autark8s CLI from autark8s.yaml: who can decrypt what, by path. `autark8s sops render`
+# rewrites it; do not edit by hand.
+#
+# - The first rule that matches a file's path wins. There's no catch-all, so encrypting anywhere else fails.
+# - Rules use unanchored path_regex, so relative and absolute paths both match.
+
+# Admins: one age recipient per person.
+x-admins: &admins
+  - &admin-example-admin age1gwwt4a2sqe8hk5ussehhypcphm4urgl7gzreqxxr76jskc2wmanqgzfgvd
+
+# Cluster keys: one per cluster.
+x-cluster-keys:
+  ci: &cluster-ci age15rsl0atukywgj2zvdddyuykqer4nz4udwrtxw2qu3q977w96lvxqhpx4w3
+  observability: &cluster-observability age1uwsugjywtucet2zwealrgerxh55yfmlp2zdu6y902dyyufgz8a7shxpgl2
+  production: &cluster-production age1rvwkzxhduqrq23n842ng9ull2me0pq3wu99es9xajzxe6gk54q4qq44q2u
+
+creation_rules:
+  # The ci cluster's secrets: admins plus the cluster's key. Only data and stringData are
+  # encrypted: Flux can't decrypt a manifest whose apiVersion, kind or metadata is encrypted.
+  - path_regex: kubernetes/ci/.*\.sops\.ya?ml$
+    encrypted_regex: ^(data|stringData)$
+    age:
+      - *admin-example-admin
+      - *cluster-ci
+  # The observability cluster's secrets: admins plus the cluster's key. Only data and stringData are
+  # encrypted: Flux can't decrypt a manifest whose apiVersion, kind or metadata is encrypted.
+  - path_regex: kubernetes/observability/.*\.sops\.ya?ml$
+    encrypted_regex: ^(data|stringData)$
+    age:
+      - *admin-example-admin
+      - *cluster-observability
+  # The production cluster's secrets: admins plus the cluster's key. Only data and stringData are
+  # encrypted: Flux can't decrypt a manifest whose apiVersion, kind or metadata is encrypted.
+  - path_regex: kubernetes/production/.*\.sops\.ya?ml$
+    encrypted_regex: ^(data|stringData)$
+    age:
+      - *admin-example-admin
+      - *cluster-production
+  # Talos, OpenTofu and Ansible secrets, and the credentials of outside accounts: admins only.
+  - path_regex: (talos|tofu|ansible|accounts)/.*\.sops\.ya?ml$
+    age: *admins

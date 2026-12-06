@@ -1,0 +1,60 @@
+# The CI cluster: GitHub Actions runners, a pull-through registry cache and
+# BuildKit. It runs on two hosts, so it is on a vSwitch.
+# See docs/project/topology.md of autark8s for every field.
+name: ci
+# Unique per cluster: Cilium's cluster ID, pods in 10.(128+id).0.0/16 and nodes in 10.32.<id>.0/24.
+id: 2
+requirements:
+  data: internal
+talos_version: v1.14.7
+kubernetes_version: v1.37.3
+extensions: [siderolabs/qemu-guest-agent]
+api_hostname: k8s.ci.infra.example.com
+# Every host the cluster may run VMs on.
+hosts: [xeon-e3-1275v6, xeon-w2145]
+node_pools:
+  controlplane:
+    role: controlplane
+    nodes:
+      ci-cp-1:
+        {
+          host: xeon-e3-1275v6,
+          vcpu: 2,
+          cpu_pool: exclusive,
+          cpu_shares: 1024,
+          memory_mib: 6144,
+          storage_pool: vms,
+          system_disk_gib: 20,
+          ip_last_octet: 10,
+        }
+  services:
+    role: worker
+    nodes:
+      ci-services:
+        {
+          host: xeon-e3-1275v6,
+          vcpu: 8,
+          cpu_pool: shared,
+          cpu_shares: 1024,
+          memory_mib: 16384,
+          storage_pool: vms,
+          system_disk_gib: 20,
+          data_disks: { ssd: { gib: 200, storage_pool: vms } },
+          ip_last_octet: 21,
+        }
+  runners:
+    role: worker
+    taints: [{ key: autark8s.org/pool, value: runners, effect: NoSchedule }]
+    nodes:
+      ci-runners:
+        {
+          host: xeon-w2145,
+          vcpu: 16,
+          cpu_pool: shared,
+          cpu_shares: 1024,
+          memory_mib: 49152,
+          storage_pool: vms,
+          system_disk_gib: 40,
+          data_disks: { nvme: { gib: 300, storage_pool: data } },
+          ip_last_octet: 31,
+        }

@@ -1,0 +1,37 @@
+# Runners for jobs that only build or check: `runs-on: autark8s-ci-lite`.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../../autark8s/apps/arc-runners/scale-set
+nameSuffix: -lite
+patches:
+  - target:
+      kind: HelmRelease
+    patch: |-
+      - op: add
+        path: /spec/values/runnerScaleSetName
+        value: autark8s-ci-lite
+      # One idle runner, so the next job starts at once.
+      - op: add
+        path: /spec/values/minRunners
+        value: 1
+      # Five 4 GiB pods and two heavy ones fill the memory ci-runners has for pods.
+      - op: add
+        path: /spec/values/maxRunners
+        value: 5
+      # The test fails the build if the base's first volume stops being runner-data,
+      # instead of sizing the wrong volume.
+      - op: test
+        path: /spec/values/template/spec/volumes/0/name
+        value: runner-data
+      # No class, so the cluster's default.
+      - op: add
+        path: /spec/values/template/spec/volumes/0/ephemeral/volumeClaimTemplate/spec/resources/requests/storage
+        value: 10Gi
+      - op: add
+        path: /spec/values/template/spec/resources
+        value:
+          requests:
+            memory: 4Gi
+          limits:
+            memory: 4Gi

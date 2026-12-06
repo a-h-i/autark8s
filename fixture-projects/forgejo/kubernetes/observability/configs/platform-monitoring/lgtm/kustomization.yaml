@@ -1,0 +1,7 @@
+# The alerts only the cluster that runs LGTM holds: Watchdog, Mimir's and the hosts'.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - watchdog.yaml
+  - mimir.yaml
+  - hosts

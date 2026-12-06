@@ -1,0 +1,40 @@
+# The observability cluster's LGTM stack: the tenants' Grafana data sources
+# and each tenant's Alertmanager config. The Secrets below are examples to replace.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../autark8s/apps/lgtm
+  # Mimir's gateway admits this cluster's Radar, which reads the tenant observability.
+  - mimir-from-radar.yaml
+  # The ingest's writers and their password hashes (key .htpasswd).
+  - ingest-htpasswd.sops.yaml
+  # The client secret of Grafana's client of the OpenID Connect provider (key client-secret).
+  - grafana-oidc.sops.yaml
+  # The object store: its endpoint, region and buckets, the policy that lets Mimir, Loki and Tempo
+  # reach it, and its one credential (keys AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY).
+  - object-storage.yaml
+  - object-storage-egress.yaml
+  - observability-s3.sops.yaml
+  # Each tenant's Slack incoming webhook URL, under a key named after the tenant.
+  - alertmanager-slack.sops.yaml
+  # The URL the Watchdog alert pings (key url), and Alertmanager's egress to its host and to Slack.
+  - alertmanager-dead-mans-switch.sops.yaml
+  - alertmanager-egress.yaml
+patches:
+  - path: alertmanager-patch.yaml
+  - path: tempo-patch.yaml
+  - path: grafana-patch.yaml
+generatorOptions:
+  # Mimir's values name it, so it keeps a fixed name.
+  disableNameSuffixHash: true
+configMapGenerator:
+  - name: alertmanager-configs
+    namespace: lgtm
+    options:
+      labels:
+        autark8s.org/alertmanager-config: "true"
+    files:
+      - alertmanager/ci.yaml
+      - alertmanager/hosts.yaml
+      - alertmanager/observability.yaml
+      - alertmanager/production.yaml

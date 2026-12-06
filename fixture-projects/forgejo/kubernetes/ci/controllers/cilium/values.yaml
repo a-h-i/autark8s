@@ -1,0 +1,9 @@
+# The ci cluster's Cilium configuration: Helm values for the Cilium chart, applied after the
+# platform's own, so a value set here wins. Add what this cluster needs below, for example direct
+# server return.
+
+# The cluster's name and ID, as in topology/clusters/ci.yaml. Do not change them here:
+# Cilium identifies the cluster by them, and the cilium-cluster check holds them equal to the topology.
+cluster:
+  name: ci
+  id: 2

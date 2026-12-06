@@ -1,0 +1,12 @@
+# Fixture projects
+
+Projects used for testing the autark8s platform. The checks and tests of this repository run on them.
+
+- **They follow the tree, not a release.** A fixture takes the OpenTofu modules from `tofu/modules/`, the host collection from `ansible/`, the tools from `autark8s-tools/` and the Kubernetes bases from `kubernetes/`, all of this checkout. A change to the platform is tested here before it is released.
+- **A change to the platform that a project must follow is made here in the same change:** a renamed setting, a new required file, a moved path.
+- **They are not examples, and are not kept in step with [examples/](../examples/).** An example shows a project on a published release; a fixture holds whatever a test needs.
+- **Every value in them is made up,** and every secret is a mock, encrypted to keys derived by `scripts/example-keys`.
+
+| Fixture              | What it holds                                                     |
+| -------------------- | ----------------------------------------------------------------- |
+| [forgejo/](forgejo/) | The `ci`, `observability` and `production` clusters on four hosts |

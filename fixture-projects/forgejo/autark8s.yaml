@@ -1,0 +1,32 @@
+# The project's settings. Every section is optional: what is missing keeps its built-in default.
+#
+# dns.default.host: the resolvers every host asks, unless its topology file has its own `dns`.
+# dns.default.cluster: the resolvers every node of every cluster asks, unless its cluster file has its own `dns`.
+# state: the S3-compatible bucket that holds every cluster's OpenTofu state; `autark8s state set` sets it.
+# admins.<name>.ssh_key: an admin's SSH public key; `autark8s admin add:ssh` sets it.
+# admins.<name>.age_key: an admin's age recipient; `autark8s admin add:age` sets it.
+# clusters.<name>.age_key: a cluster's age recipient; `autark8s cluster add:age` sets it.
+# .sops.yaml is written from the age keys: `autark8s sops render`.
+dns:
+  default:
+    host:
+      primary: 9.9.9.9
+      secondary: 149.112.112.112
+    cluster:
+      primary: 9.9.9.9
+      secondary: 149.112.112.112
+state:
+  bucket: example-tofu-state
+  region: region-1
+  endpoint: https://s3.region-1.example.com
+admins:
+  example-admin:
+    ssh_key: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDxDCZpDPp5gmbsAMM37S8Kdlom46Wcbnw2LEOrDjgtZ
+    age_key: age1gwwt4a2sqe8hk5ussehhypcphm4urgl7gzreqxxr76jskc2wmanqgzfgvd
+clusters:
+  ci:
+    age_key: age15rsl0atukywgj2zvdddyuykqer4nz4udwrtxw2qu3q977w96lvxqhpx4w3
+  observability:
+    age_key: age1uwsugjywtucet2zwealrgerxh55yfmlp2zdu6y902dyyufgz8a7shxpgl2
+  production:
+    age_key: age1rvwkzxhduqrq23n842ng9ull2me0pq3wu99es9xajzxe6gk54q4qq44q2u

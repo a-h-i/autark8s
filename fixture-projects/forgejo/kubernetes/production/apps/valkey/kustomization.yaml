@@ -1,0 +1,9 @@
+# Valkey for Forgejo's cache, sessions and queues; its password comes through the store in ../forgejo/secretstores.yaml.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - password.yaml
+  - statefulset.yaml
+  - service.yaml
+  - networkpolicy.yaml
+  - podmonitor.yaml

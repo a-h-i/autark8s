@@ -1,0 +1,35 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: alertmanager-slack
+    namespace: lgtm
+type: Opaque
+stringData:
+    ci: ENC[AES256_GCM,data:jF2y3DiH0VlbkVegXgoIszf7jak=,iv:EYM/InBFgBrkjETkz/IYCgcgs/1UAxFq5rTBirxyqX4=,tag:pNXo3O9GkOnYoOkd1zL8dQ==,type:str]
+    hosts: ENC[AES256_GCM,data:G+3oubNIjorBVM0qMZrzXLx91LA=,iv:9vGALoHa3HPYcZrmxR1isBgqn7TEJTHOM5KhwalzlnA=,tag:+XDSmMn48Ks+S8kXTKlJkw==,type:str]
+    observability: ENC[AES256_GCM,data:T2hdYqkmNgIcRrdaNpOObft51vc=,iv:NbBcvx2drm8h1vsXvo0ZgcXmWJFWYCMsHMy8xw0C2VA=,tag:WTN8Ie/z0uQTi9R8MMmgdQ==,type:str]
+    production: ENC[AES256_GCM,data:VnoiDepvTFxM6gIBAADq3H+/zTs=,iv:1mTilEdSZtoBU5efYOSAN1O91PrviKi+BkdweaetwIc=,tag:EY4npVST4VdHkv05YvfHVw==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBTVFZjYTkyNWJIUVc4enVX
+            TG5uWE5Lbk50eGRaeGg5UW16UzFacnM2bkdzCksxNG4rQTAyYmd1cmdRRFliWFJa
+            VVBVcXV4K0R5RmVPRURKZFNaUVVxOGsKLS0tIHJjSzZTRStxaExOcUJKQWFnSVpG
+            VnY5cDBBb0NKRlE3bmtRRWZUZU5HSFEKtpMwY1ab3xgxOPoLR1WPhE7Zr3QWQ+Dn
+            siQPXkJfSm8bF8EAMOb3wuRZvuT+QPzVSBOqSaX/ZpLWTKp98M4czA==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1gwwt4a2sqe8hk5ussehhypcphm4urgl7gzreqxxr76jskc2wmanqgzfgvd
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBYcy91czMvS0NaUlhqNlVm
+            di9XTzI5VytLUHMzc2dMY3VHUXNDVVVvdEd3Cm5XU2p0YUdwNldHZ3N4OFc0ajZn
+            bG51azJqWko4dTZNbjA2NlZRWGs0bDQKLS0tIGhhd2FhMFBBR1lMK0V0WUtlVGVD
+            Z1h2TkdOUnF1M1pIaGpvTVk2d21OMEkK8D/81NS4czBPx9nSZ3fZldJ/qTlFprtd
+            zgTT+nxsNVA3O9LJkNfaaIj05YlHCGOpatioUkTnr71sHHTqtBiUcg==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1uwsugjywtucet2zwealrgerxh55yfmlp2zdu6y902dyyufgz8a7shxpgl2
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-06T11:33:35Z"
+    mac: ENC[AES256_GCM,data:G6tPCr+kKT7RaTk3ErY/+IAzopeUNAsOwjk0zyYwpbkhvoQeYbadiU/JzBrNuLWcX3wxKbW/6y0mnn6r904Vmh84DqdHsZFFmxuGSPeWQ9ygO6W3ZD84vNKcU4+6SmgIJUhZtWvV8tdhBOqoJaBtBg68jeGLiGqUliYl7UTTeX0=,iv:CR6YDJZ4acC/xiwR40KMc5vVbnLS6qaagl4OsoATJAg=,tag:PTgKs+sA07E6Sb4Z9q3tlQ==,type:str]
+    version: 3.13.3

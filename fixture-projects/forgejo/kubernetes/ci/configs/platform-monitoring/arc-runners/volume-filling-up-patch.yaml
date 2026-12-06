@@ -1,0 +1,10 @@
+# A runner's volume lives as long as its job, and a job that fills it fails on its own.
+- op: test
+  path: /spec/groups/0/rules/0/alert
+  value: VolumeFillingUp
+- op: replace
+  path: /spec/groups/0/rules/0/expr
+  value: |
+    max by (namespace, persistentvolumeclaim) (
+      kubelet_volume_stats_used_bytes{namespace!="arc-runners"} / kubelet_volume_stats_capacity_bytes{namespace!="arc-runners"}
+    ) > 0.75
