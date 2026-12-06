@@ -33,8 +33,8 @@ FROM mise-${TARGETARCH} AS mise
 FROM ${CHIMERA}
 # findmnt (util-linux-mount): runtime_dir and the tests that need tmpfs.
 # libarchive-progs: tar. curl: macOS ships it, and the auction watcher's test
-# posts to its listener with it.
-RUN apk add --no-interactive bash curl git libarchive-progs openssh util-linux-mount
+# posts to its listener with it. gnupg: verify-release-tag and its tests.
+RUN apk add --no-interactive bash curl git gnupg libarchive-progs openssh util-linux-mount
 COPY --from=glibc /out/ /
 COPY --from=mise /mise /usr/local/bin/mise
 

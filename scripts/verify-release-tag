@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: scripts/verify-release-tag <tag> <keys-dir>
+#
+# Succeeds when <tag> is an annotated tag that names itself <tag> and carries an
+# OpenPGP signature by one of the public keys in <keys-dir>/*.asc. The keys go into
+# a keyring of this run's own, so the caller's keyring plays no part. Each refusal
+# ends it with status 1 and a line that says why.
+set -euo pipefail
+
+fail() {
+  echo "verify-release-tag: $*" >&2
+  exit 1
+}
+
+[[ $# -eq 2 ]] || {
+  echo "usage: scripts/verify-release-tag <tag> <keys-dir>" >&2
+  exit 2
+}
+tag=$1
+keys=$2
+
+shopt -s nullglob
+files=("$keys"/*.asc)
+((${#files[@]})) || fail "no *.asc key in $keys"
+
+[[ $(git cat-file -t "refs/tags/$tag" 2> /dev/null) == tag ]] || fail "$tag is not an annotated tag"
+name=$(git cat-file tag "refs/tags/$tag" | sed -n '/^$/q; s/^tag //p')
+[[ $name == "$tag" ]] || fail "the tag object $tag points to is named $name"
+
+GNUPGHOME=$(mktemp -d)
+export GNUPGHOME
+trap 'gpgconf --kill all 2> /dev/null; rm -rf "$GNUPGHOME"' EXIT
+gpg --batch --quiet --import "${files[@]}" 2> /dev/null || fail "a key in $keys does not import"
+
+if ! out=$(git -c gpg.format=openpgp -c gpg.program=gpg verify-tag "refs/tags/$tag" 2>&1); then
+  echo "$out" >&2
+  fail "$tag has no good signature by a key in $keys"
+fi
+echo "$tag is signed by a key in $keys"

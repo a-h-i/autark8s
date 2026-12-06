@@ -51,6 +51,7 @@ The commit goes to `main` like any other, and its CI runs. The tag goes on that 
 The release workflow first checks that the tag's commit was tested. It refuses the release unless all of these hold:
 
 - **The workflow runs on the tag.** A run started by hand must be started on the tag itself.
+- **The tag is signed by a release signing key.** It is an annotated tag, signed with OpenPGP by a key in `.github/release-signing-keys/` on `main` (see [Release signing keys](#release-signing-keys)).
 - **Every push run on the tag's commit succeeded,** whatever the workflow.
 - **`check` ran on that commit.** It has no path filter, so every commit has a run.
 - **For `bsd-userland`, `host-vm` and `install-vm`, the newest run at or before the tag's commit succeeded.** Their path filters skip most commits, so the run that counts is often on an earlier commit.
@@ -66,6 +67,23 @@ The release workflow first checks that the tag's commit was tested. It refuses t
   ```
 
   Start it with no inputs. `host-vm` takes a `base` input, and the gate cannot see a base chosen by hand.
+
+### Release signing keys
+
+Each `*.asc` file in `.github/release-signing-keys/` is the public key of one person who may tag a release. The gate reads the folder, and `scripts/verify-release-tag`, as they stand on `main`, not at the tag's commit.
+
+- **Adding a signer:** commit their exported public key as `.github/release-signing-keys/<github-login>.asc`:
+
+  ```sh
+  gpg --armor --export --export-options export-minimal <key-id> > .github/release-signing-keys/<github-login>.asc
+  ```
+
+- **Removing a signer:** delete their file. From then on their key counts for no new release, whatever commit the tag is on.
+- **Checking a tag before pushing it:** the same check the gate runs, with no key of your own needed:
+
+  ```sh
+  scripts/verify-release-tag vX.Y.Z .github/release-signing-keys
+  ```
 
 ## 4. The release workflow
 
@@ -96,6 +114,6 @@ Started by hand with `publish` off, the workflow runs the gate, builds, runs the
 
 1. `scripts/prepare-release vX.Y.Z`, review the file it wrote, commit and push.
 2. Wait for that commit's CI. If the newest `host-vm` or `install-vm` run is not green, start one by hand, as in section 3.
-3. Tag the commit and push the tag: `git tag -s vX.Y.Z-rc.1 -m vX.Y.Z-rc.1 && git push origin vX.Y.Z-rc.1`.
+3. Tag the commit with a signed tag, using a key in `.github/release-signing-keys/`, and push the tag: `git tag -s vX.Y.Z-rc.1 -m vX.Y.Z-rc.1 && git push origin vX.Y.Z-rc.1`.
 4. Watch the `release` workflow. If it fails, after a fix make a new tag.
 5. After a release, update the example projects in `examples/` to depend on the latest released version
