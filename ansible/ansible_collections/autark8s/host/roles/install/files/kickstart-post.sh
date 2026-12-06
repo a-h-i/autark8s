@@ -37,19 +37,11 @@ if [[ $encrypted == yes ]]; then
   dnf install -y epel-release
   dnf install -y dracut-sshd
 
-  printf 'add_dracutmodules+=" crypt lvm network sshd "\n' >/etc/dracut.conf.d/90-autark8s-unlock.conf
-
+  # Both are the storage role's files, which the host playbook keeps.
+  printf '%s\n' "$dracut_unlock" >/etc/dracut.conf.d/90-autark8s-unlock.conf
   # The initramfs's profile stays in /run after boot; the system uses its own.
   # dracut doesn't copy this file into the initramfs.
-  cat >/etc/NetworkManager/conf.d/90-autark8s.conf <<'CONF'
-[main]
-no-auto-default=*
-
-[device-autark8s]
-match-device=*
-keep-configuration=no
-allowed-connections=except:origin:nm-initrd-generator
-CONF
+  printf '%s\n' "$networkmanager_unlock" >/etc/NetworkManager/conf.d/90-autark8s.conf
 
   # kdump can't open a LUKS volume unlocked by hand.
   systemctl disable kdump.service

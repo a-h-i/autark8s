@@ -9,8 +9,8 @@
 # Runs the host playbook against a throwaway VM shaped like an installed host
 # (tests/host-vm/image, which the install playbook makes), as the host file
 # tests/host-vm/fixture describes it. autark8s-unlock opens its root over SSH.
-#   fresh     runs the playbook as a dry run, which must not fail, sets the VM up
-#             from the working tree, then runs the playbook again and fails if
+#   fresh     takes away the unlock settings the install wrote, runs the playbook
+#             as a dry run, which must not fail, sets the VM up from the working tree, then runs the playbook again and fails if
 #             that second run changes anything. With --base, the
 #             VM is one that the install playbook of <git-ref> installed and
 #             nothing has set up: a host installed before an update of the
@@ -173,6 +173,9 @@ vm_wait_ssh 180
 if [[ $scenario == fresh ]]; then
   first="the first run, on a host that was just installed"
   [[ -z $base ]] || first="the first run, on a host that the install playbook of $base installed"
+  say "the host loses the unlock settings its install wrote, and its initramfs is rebuilt without them"
+  vm_ssh 'rm -f /etc/dracut.conf.d/90-autark8s-unlock.conf /etc/NetworkManager/conf.d/90-autark8s.conf && dracut --force --regenerate-all' >&2 \
+    || vm_die "can't take the unlock settings away"
   say "a dry run before the first run"
   if ! tree_play "$HOST_VM_STATE/tree-head" host "$HOST_VM_STATE/dry.log"; then
     tail -n 40 "$HOST_VM_STATE/dry.log" >&2

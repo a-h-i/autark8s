@@ -1,6 +1,6 @@
 ---
-# Regenerates the boot wiring from the observation after the run: crypttab, mdadm.conf, initramfs, rd.luks.uuid,
-# rd.md.uuid, libvirt.
+# Regenerates the boot wiring from the observation after the run: crypttab, mdadm.conf, initramfs, the SSH unlock,
+# rd.luks.uuid, rd.md.uuid, libvirt.
 - name: Read what the boot wiring needs
   ansible.builtin.set_fact:
     storage_wiring_result: "{{ storage_observed | autark8s.host.storage_wiring(storage_declared) }}"
@@ -94,18 +94,42 @@
     state: absent
   when: not storage_wiring_result.omit_mdraid
 
-- name: Read whether the initramfs holds md
+- name: Put the SSH unlock of an encrypted root in the initramfs
+  ansible.builtin.copy:
+    src: dracut-unlock.conf
+    dest: /etc/dracut.conf.d/90-autark8s-unlock.conf
+    owner: root
+    group: root
+    mode: "0644"
+  when: storage_wiring_result.root_luks_uuid is truthy
+
+# The initramfs's profile stays in /run after boot.
+- name: Keep the initramfs's network profile off the booted system
+  ansible.builtin.copy:
+    src: networkmanager-unlock.conf
+    dest: /etc/NetworkManager/conf.d/90-autark8s.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload NetworkManager's configuration
+  when: storage_wiring_result.root_luks_uuid is truthy
+
+- name: Read what the initramfs holds
   ansible.builtin.command: lsinitrd --mod
   register: storage_initramfs
   changed_when: false
-  when: storage_wiring_result.omit_mdraid or storage_wiring_result.root_md_uuid is truthy
+  when: >-
+    storage_wiring_result.omit_mdraid or storage_wiring_result.root_md_uuid is truthy or
+    storage_wiring_result.root_luks_uuid is truthy
 
 # On a root on an array, the initramfs needs md and holds a copy of /etc/mdadm.conf (mdadmconf="yes").
-- name: Rebuild the initramfs when what it holds of md is not what is wanted
+- name: Rebuild the initramfs when what it holds of md or of the SSH unlock is not what is wanted
   ansible.builtin.command: dracut --force --regenerate-all
   when: >-
     (storage_wiring_result.omit_mdraid and 'mdraid' in storage_initramfs.stdout_lines) or
-    (storage_wiring_result.root_md_uuid is truthy and ('mdraid' not in storage_initramfs.stdout_lines or storage_mdadm_conf is changed))
+    (storage_wiring_result.root_md_uuid is truthy and ('mdraid' not in storage_initramfs.stdout_lines or storage_mdadm_conf is changed)) or
+    (storage_wiring_result.root_luks_uuid is truthy and
+     ['crypt', 'lvm', 'network', 'sshd'] | difference(storage_initramfs.stdout_lines) | length > 0)
   changed_when: true
 
 - name: Report array events to the journal while there are arrays

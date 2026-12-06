@@ -100,6 +100,7 @@ One file per check: in [autark8s-tools/lib/check.d/](../../autark8s-tools/lib/ch
   - A mirror has two drives in the test, and an unencrypted root is installed nowhere.
 - **The network role's activation and the storage role's apply steps run for real only in the host VM test,** and there on one host file: a first setup with a volume group beside the system, another on a new mirror of two drives, a VLAN bridge and a local bridge.
   - The VM is not a real host: the install starts from the installer's own system in memory, or from Debian in memory, which stand in for a rescue system ([tests/host-vm/installer.sh](../../tests/host-vm/installer.sh)), its firmware is OVMF or SeaBIOS, and its drives and network card are QEMU's.
+  - Before the first run the test deletes the two settings of the SSH unlock that the install wrote and rebuilds the initramfs, so the reboot shows that the playbook puts them back.
   - The test reboots the VM once after the playbook, opens its root with `autark8s-unlock`, and checks the host again. It does not show a second kernel, or a boot after a package update.
   - Only a real host shows a resize, how `partx` treats a held partition, whether `sgdisk` keeps GRUB's boot code ([host-boot-and-unlock.md](../troubleshooting/host-boot-and-unlock.md) has the comparison), the LVM devices file after a reinstall, the tools' output on real drives, and the boot order with an unencrypted volume group.
 - **A mirrored system is covered on BIOS hosts with HDDs, and by an install on NVMe.** No test or run covers:

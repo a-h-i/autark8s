@@ -54,7 +54,7 @@ uplink_mac={{ uplink.mac | quote }}
 {{ lookup('ansible.builtin.file', 'kickstart-uplink.sh') }}
 %end
 
-%post --interpreter=/bin/bash --erroronfail
+%post --interpreter=/bin/bash --erroronfail --log=/tmp/autark8s-post.log
 set -euo pipefail
 trap '[[ $? -eq 0 ]] || touch /tmp/autark8s-failed' EXIT
 encrypted={{ 'yes' if encrypted else 'no' }}
@@ -64,6 +64,8 @@ prefix={{ uplink.prefix | int }}
 netmask={{ uplink.netmask | quote }}
 gateway={{ uplink.gateway | quote }}
 resolvers={{ uplink.dns | join(';') | quote }}
+dracut_unlock={{ lookup('ansible.builtin.file', role_path ~ '/../storage/files/dracut-unlock.conf') | quote }}
+networkmanager_unlock={{ lookup('ansible.builtin.file', role_path ~ '/../storage/files/networkmanager-unlock.conf') | quote }}
 {{ lookup('ansible.builtin.file', 'kickstart-post.sh') }}
 {% if install_verdict.facts.firmware == 'uefi' %}
 
@@ -89,4 +91,5 @@ while [ ! -e /tmp/autark8s-release ] && [ "$n" -lt 600 ]; do
   sleep 1
   n=$((n + 1))
 done
+rm -f /mnt/sysroot/tmp/autark8s-post.log
 %end

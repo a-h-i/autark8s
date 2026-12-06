@@ -2,3 +2,7 @@
 - name: Reload systemd
   ansible.builtin.systemd_service:
     daemon_reload: true
+
+- name: Reload NetworkManager's configuration
+  ansible.builtin.command: nmcli general reload conf
+  changed_when: true
