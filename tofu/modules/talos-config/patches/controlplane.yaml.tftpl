@@ -101,7 +101,8 @@ kind: KubeProxyConfig
 enabled: false
 %{ for rule in [
   { name = "apid", ports = [50000], from = ["${network.out_gateway}/32", network.cidr] },
-  { name = "kube-apiserver", ports = [6443], from = ["${network.out_gateway}/32", network.cidr] },
+  # Pods on a control plane reach the API server on their node's address, from the pod range.
+  { name = "kube-apiserver", ports = [6443], from = ["${network.out_gateway}/32", network.cidr, pod_cidr] },
   { name = "trustd-nodes", ports = [50001], from = [network.cidr] },
   { name = "etcd-nodes", ports = ["2379-2380"], from = [network.cidr] },
 ] ~}

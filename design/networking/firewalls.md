@@ -37,7 +37,7 @@ Talos's firewall guards only the nodes' own ports. Cilium handles pod and Servic
 
 - **Every node gets the same agent ports,** since the agents run on every node, control planes included: the kubelet, Cilium's health check, Hubble and WireGuard, from the node network.
 - **Control planes** add the Talos API and the API server from their host's way-out address, where the API proxy connects from, and from the node network; and etcd and trustd from the node network. **Workers** add the Talos API from the node network.
-- **Two ports also admit the pod range,** because pods call them on a node's address: Hubble's 4244, for Hubble Relay, and OTLP's 4317 and 4318, for the node's Alloy.
+- **Three ports also admit the pod range,** because pods call them on a node's address: Hubble's 4244, for Hubble Relay; OTLP's 4317 and 4318, for the node's Alloy; and on a control plane the API server's 6443, for pods that run there, such as CoreDNS on a cluster with no workers for it.
 - **Where the rules are set:** as Talos config documents (`NetworkDefaultActionConfig`, and one `NetworkRuleConfig` per rule) in the patches of `tofu/modules/talos-config/patches/`: `common` for every node, `controlplane` and `worker` for each role. They reach a node with its machine config, through `autark8s-tofu <cluster> apply`.
   - A rule every cluster needs is added there.
   - A rule one cluster needs is a patch in `talos/<cluster>/patches/`, which is merged after the module's ([docs/project/talos.md](../../docs/project/talos.md#clusterpatches-the-clusters-own-patches)).

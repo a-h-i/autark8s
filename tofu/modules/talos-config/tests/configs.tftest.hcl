@@ -107,7 +107,7 @@ run "render" {
     error_message = "hubble-pods and otlp-pods admit the pod range; every other t-w-1 rule only the node network."
   }
 
-  # 3. The control plane has exactly the eleven rules; apid and the API admit the host's way-out address and the node network.
+  # 3. The control plane has exactly the eleven rules; apid and the API admit the host's way-out address and the node network, the API also the pod range.
   assert {
     condition = join(",", sort([
       for d in [for d in split("\n---\n", output.machine_configs["t-cp-1"]) : yamldecode(d)] :
@@ -119,12 +119,13 @@ run "render" {
     condition = alltrue([
       for d in [for d in split("\n---\n", output.machine_configs["t-cp-1"]) : yamldecode(d)] :
       tolist([for i in d.ingress : i.subnet]) == (
-        contains(["apid", "kube-apiserver"], d.name) ? ["10.98.0.1/32", "10.99.0.0/24"] :
+        d.name == "apid" ? ["10.98.0.1/32", "10.99.0.0/24"] :
+        d.name == "kube-apiserver" ? ["10.98.0.1/32", "10.99.0.0/24", "10.135.0.0/16"] :
         contains(["hubble-pods", "otlp-pods"], d.name) ? ["10.135.0.0/16"] : ["10.99.0.0/24"]
       )
       if try(d.kind, "") == "NetworkRuleConfig"
     ])
-    error_message = "apid and kube-apiserver admit the host's way-out address and the node network, hubble-pods and otlp-pods the pod range; the other t-cp-1 rules only the node network."
+    error_message = "apid and kube-apiserver admit the host's way-out address and the node network, kube-apiserver also the pod range, hubble-pods and otlp-pods the pod range; the other t-cp-1 rules only the node network."
   }
 
   # Cilium's WireGuard: UDP 51871 on every node, from the node network.
