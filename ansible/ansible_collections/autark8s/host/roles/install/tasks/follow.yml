@@ -17,17 +17,16 @@
 # The installer can be gone by the time the install is read as ended; the stream holds what it logged until then,
 # without the lines that hold the passphrase.
 - name: Stream the installer's logs, starting the stream again whenever it ends
-  ansible.builtin.shell: >-
-    nohup bash {{ (role_path ~ '/files/follow-logs.sh') | quote }} {{ install_stream.path | quote }}
-    {{ (install_ssh[:-1] + ['-o', 'ServerAliveInterval=5', '-o', 'ServerAliveCountMax=2'] + install_ssh[-1:]) | map('quote') | join(' ') }}
-    < /dev/null > /dev/null 2>&1 &
-  environment:
-    AUTARK8S_FOLLOW_DROP: >-
-      {{ [luks_passphrase, luks_passphrase | quote] | join('
-      ') if luks_passphrase is defined else '' }}
+  ansible.builtin.command:
+    argv: >-
+      {{ ['bash', role_path ~ '/files/follow-logs.sh', install_stream.path]
+      + install_ssh[:-1] + ['-o', 'ServerAliveInterval=5', '-o', 'ServerAliveCountMax=2'] + install_ssh[-1:] }}
+    stdin: "{{ [luks_passphrase, luks_passphrase | quote] | join('\n') if luks_passphrase is defined else '' }}"
   delegate_to: localhost
   changed_when: false
   no_log: true
+  vars:
+    ansible_pipelining: true
 
 - name: Wait for the install
   block:

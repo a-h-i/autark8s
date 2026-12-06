@@ -2046,8 +2046,8 @@ wired() { yq -p json "[$1] | map(tostring) | join(\" \")" <<<"$output"; }
   when() { yq '.[] | select(.name == "'"$1"'") | .when' "$w"; }
   [ "$(when 'Leave md out of the initramfs, so the arrays assemble after root and open by keyfile')" = "storage_wiring_result.omit_mdraid" ]
   [ "$(when 'Remove the initramfs setting where md stays in it')" = "not storage_wiring_result.omit_mdraid" ]
-  [ "$(when 'Read whether the initramfs holds md')" = "storage_wiring_result.omit_mdraid or storage_wiring_result.root_md_uuid is truthy" ]
-  rebuild=$(when 'Rebuild the initramfs when what it holds of md is not what is wanted')
+  [[ "$(when 'Read what the initramfs holds')" == "storage_wiring_result.omit_mdraid or storage_wiring_result.root_md_uuid is truthy or"* ]]
+  rebuild=$(when 'Rebuild the initramfs when what it holds of md or of the SSH unlock is not what is wanted')
   [[ $rebuild == *"storage_wiring_result.omit_mdraid and 'mdraid' in storage_initramfs.stdout_lines"* ]]
   [[ $rebuild == *"storage_wiring_result.root_md_uuid is truthy and ('mdraid' not in storage_initramfs.stdout_lines or storage_mdadm_conf is changed)"* ]]
   [ "$(yq '.[] | select(.name == "Make the initramfs assemble only the root'"'"'s array") | .["ansible.builtin.command"]' "$w")" = \

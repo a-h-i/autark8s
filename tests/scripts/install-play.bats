@@ -149,12 +149,14 @@ elif cmd.startswith("test -e /tmp/autark8s-installed -o "):
     for d in ("tmp", "sysroot-tmp", "run"):
         os.makedirs(os.path.join(root, d), exist_ok=True)
     open(os.path.join(root, "run/anaconda.pid"), "w").write("999999999" if how == "terminated" else str(os.getppid()))
-    if how in ("installed", "failed"):
-        open(os.path.join(root, "tmp/autark8s-" + how), "w").close()
+    if how in ("installed", "failed", "gone"):
+        open(os.path.join(root, "tmp/autark8s-" + how.replace("gone", "failed")), "w").close()
     local = cmd.replace("/mnt/sysroot/tmp/", root + "/sysroot-tmp/").replace("/tmp/autark8s", root + "/tmp/autark8s")
     sys.exit(subprocess.call(["sh", "-c", local.replace("/run/anaconda.pid", root + "/run/anaconda.pid")]))
 elif cmd.startswith("if [ -e /tmp/autark8s-installed ]; then echo installed; else echo failed;"):
-    if env("STUB_INSTALL") == "failed":
+    if env("STUB_INSTALL") == "gone":
+        sys.exit(255)
+    elif env("STUB_INSTALL") == "failed":
         print("failed\n==> /tmp/ks-script-pre.log <==\ninstall: the drive nvme-GONE isn't on the server\n"
               "a line with %s in it\npart pv.system --passphrase=%s" % (env("STUB_LEAK", "nothing"), env("STUB_QUOTED", "nothing")))
     elif env("STUB_INSTALL") == "never":
@@ -163,6 +165,10 @@ elif cmd.startswith("if [ -e /tmp/autark8s-installed ]; then echo installed; els
         print("failed\n==> /tmp/anaconda.log <==\nERR kickstart.parsing: Unknown command: a-word-the-installer-rejects")
     else:
         print("installed")
+elif cmd.startswith("tail -n 200 -F /tmp/anaconda.log "):
+    # One stream of the installer's logs, which ends at once.
+    print("==> /tmp/packaging.log <==\nInstalling a-package-the-stream-saw\na streamed line with %s in it\n"
+          "part pv.system --passphrase=%s" % (env("STUB_LEAK", "nothing"), env("STUB_QUOTED", "nothing")))
 elif cmd == "cat /mnt/sysroot/etc/ssh/ssh_host_ed25519_key.pub":
     sys.stdout.write("" if env("STUB_NEW_KEY") == "none" else NEW + " root@host-1\n")
 elif cmd == "touch /tmp/autark8s-release":
@@ -634,6 +640,16 @@ $addr1 ssh-ed25519 AAAAnewsystem" ]
   not_installed
   [[ "$output" == *"The install failed, and the server stays in the installer."* ]]
   [[ "$output" == *"install: the drive nvme-GONE isn't on the server"* ]]
+  [[ "$output" != *another-form-of-it* ]]
+}
+
+@test "an installer that is gone when the install has ended: the lines streamed until then are shown, without a line that holds the passphrase" {
+  scenario host-1-rescue
+  passphrase "$sentinel"
+  STUB_INSTALL=gone STUB_LEAK=$sentinel STUB_QUOTED=another-form-of-it real_run -vvv
+  not_installed
+  [[ "$output" == *"The install ended and the installer no longer answers."* ]]
+  [[ "$output" == *"Installing a-package-the-stream-saw"* ]]
   [[ "$output" != *another-form-of-it* ]]
 }
 

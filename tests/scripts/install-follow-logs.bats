@@ -37,8 +37,8 @@ teardown() {
   [[ ! -s $out.pid ]] || kill "$(cat "$out.pid")" 2>/dev/null || true
 }
 
-# follow: starts the script in the background, as the role does.
-follow() { "$script" "$out" "$BATS_TEST_TMPDIR/ssh" -o Some=option host </dev/null >/dev/null 2>&1 & }
+# follow [texts to drop]: starts the stream, as the role does.
+follow() { printf '%s' "${1:-}" | "$script" "$out" "$BATS_TEST_TMPDIR/ssh" -o Some=option host; }
 
 # until_true <seconds> <command...>: waits until the command succeeds.
 until_true() {
@@ -99,7 +99,7 @@ called() { [[ -e $calls && $(wc -l <"$calls") -ge $1 ]]; }
 }
 
 @test "never writes a line that holds --passphrase or one of the texts to drop" {
-  STUB_MODE=secrets AUTARK8S_FOLLOW_DROP=$'hunter2\n\'it\'"\'"\'s\'' follow
+  STUB_MODE=secrets follow $'hunter2\n\'it\'"\'"\'s\''
   until_true 5 grep -q '^a plain line' "$out"
   [ "$(cat "$out")" = $'stream 1\na plain line' ]
 }
