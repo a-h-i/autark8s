@@ -13,8 +13,9 @@ Have a cluster deploy new versions of an image as they are published, without a 
 
 **You need:**
 
-- the repository on GitHub, and a GitHub App that may push to it (step 2);
-- a registry Flux can list the image's tags in.
+- the project's repository on GitHub, and a GitHub App that may push to it (step 2);
+- a registry Flux can list the image's tags in, with a pull Secret if it is private (step 3);
+- image tags a rule can order: semantic versions, or a build time in the tag (step 3).
 
 ## How it works
 
@@ -25,82 +26,45 @@ Four objects do the work:
 - **ImageUpdateAutomation:** writes each policy's tag into the files that carry its marker, commits and pushes.
 - **A second GitRepository,** through which Flux may push. The cluster's own source, `flux-system`, uses a read-only deploy key.
 
-## Add it to a cluster
+## 1. Add it to the cluster
 
-The steps use `<cluster>` for the cluster's name and assume the repo is on GitHub.
-
-### 1. Run the two image controllers
-
-Every cluster shares one FluxInstance, in `kubernetes/cluster/`. `autark8s add component <cluster> infra:image-automation` adds the controllers to this cluster only: it lists the base's Component in `kubernetes/<cluster>/<cluster>.autark8s.yaml`, with a path relative to `spec.path`, and lists the objects of step 3 in the cluster's configs:
-
-```yaml
-spec:
-  components:
-    - flux-system/image-automation
+```sh
+autark8s add component <cluster> infra:image-automation
 ```
 
-The `kustomize` check builds the base with the Components each cluster lists.
+It changes two files of the cluster:
 
-### 2. Give Flux a way to push
+- **`kubernetes/<cluster>/<cluster>.autark8s.yaml`** lists the Flux component `flux-system/image-automation`, which runs the two image controllers on this cluster only.
+- **`kubernetes/<cluster>/configs/kustomization.yaml`** lists the platform's `configs/image-automation`, which holds the source Flux pushes through and the automation, and the Secret of step 2.
 
-Create a GitHub App that may write the repo's contents, install it on the repo, and note its App ID, its installation ID and its private key. Put them in a Secret named `flux-image-automation` in `flux-system`, with the keys `githubAppID`, `githubAppInstallationID` and `githubAppPrivateKey`, as `kubernetes/<cluster>/configs/flux-image-automation.sops.yaml`, encrypted with `sops`.
+The automation commits to `REPO_URL`, from `kubernetes/settings/repo-vars.yaml`, on the branch `main`. It changes only files under `kubernetes/<cluster>/apps/`, so a cluster never changes another's. Each commit is by "Flux image automation", names every image with its old and new tag, and carries `[skip ci]`, which keeps it from starting a CI run where the CI honours it, as GitHub Actions does.
 
-If `main` is protected, allow the App to push to it.
+To differ from those defaults, set any of these in `kubernetes/settings/repo-vars.yaml`. Every cluster reads them:
 
-### 3. Add the source and the automation
+| Key                             | Default                 |
+| ------------------------------- | ----------------------- |
+| `IMAGE_AUTOMATION_REPO_URL`     | `REPO_URL`              |
+| `IMAGE_AUTOMATION_BRANCH`       | `main`                  |
+| `IMAGE_AUTOMATION_AUTHOR_NAME`  | `Flux image automation` |
+| `IMAGE_AUTOMATION_AUTHOR_EMAIL` | `flux@example.com`      |
 
-`kubernetes/configs/image-automation/` holds the two objects below. List it in the cluster's `kubernetes/<cluster>/configs/kustomization.yaml`, together with the Secret. The source's URL is `REPO_URL` from `kubernetes/settings/repo-vars.yaml`: this repo's, which a fork changes there next to `REPO_SYNC_URL`.
+## 2. Give Flux a way to push
 
-```yaml
-apiVersion: source.toolkit.fluxcd.io/v1
-kind: GitRepository
-metadata:
-  name: autark8s-img-update-automation
-  namespace: flux-system
-spec:
-  url: ${IMAGE_AUTOMATION_REPO_URL:=${REPO_URL}}
-  provider: github
-  secretRef:
-    name: flux-image-automation
-  ref:
-    branch: ${IMAGE_AUTOMATION_BRANCH:=main}
-  interval: 1h
----
-apiVersion: image.toolkit.fluxcd.io/v1
-kind: ImageUpdateAutomation
-metadata:
-  name: autark8s-img-update-automation
-  namespace: flux-system
-spec:
-  sourceRef:
-    kind: GitRepository
-    name: autark8s-img-update-automation
-  interval: 15m
-  git:
-    checkout:
-      ref:
-        branch: ${IMAGE_AUTOMATION_BRANCH:=main}
-    commit:
-      author:
-        name: ${IMAGE_AUTOMATION_AUTHOR_NAME:=Flux image automation}
-        email: ${IMAGE_AUTOMATION_AUTHOR_EMAIL:=flux@example.com}
-      messageTemplate: |
-        ${CLUSTER_NAME}: update images [skip ci]
+1. Create a GitHub App with the repository permission Contents read and write. Install it on the project's repository.
+2. Note its App ID, its installation ID (the number at the end of the installation's URL) and a private key (a `.pem` file).
+3. Write the Secret:
 
-        {{ range .Changed.Changes }}{{ .Setter }}: {{ .OldValue }} -> {{ .NewValue }}
-        {{ end }}
-    push:
-      branch: ${IMAGE_AUTOMATION_BRANCH:=main}
-  update:
-    path: ./kubernetes/${CLUSTER_NAME}/apps
-    strategy: Setters
-```
+   ```sh
+   autark8s-secret-skeleton --secret flux-system/flux-image-automation kubernetes/<cluster>/configs/flux-image-automation.sops.yaml githubAppID githubAppInstallationID githubAppPrivateKey
+   ```
 
-`${CLUSTER_NAME}` comes from the cluster's `cluster-vars`, so each cluster writes only under its own apps. The message names each policy with its old and new tag. A cluster sets an `IMAGE_AUTOMATION_*` variable only to differ from the default after `:=`: another repo, branch, or commit author. `[skip ci]` keeps these commits from starting a CI run.
+   Fill in the three values with the `sops edit` command it prints.
 
-### 4. Follow an image
+If the branch is protected, allow the App to push to it.
 
-Per image, beside the app that runs it, in the cluster's folder: only a cluster that runs the image controllers knows these kinds. `kubernetes/production/apps/forgejo/image-automation.yaml` is a public image followed by version; this one is a private image followed by build time:
+## 3. Follow an image
+
+Per image, beside the app that runs it, under `kubernetes/<cluster>/apps/`: only a cluster that runs the image controllers knows these kinds. The reference project's [`forgejo/image-automation.yaml`](../../examples/reference/kubernetes/production/apps/forgejo/image-automation.yaml) follows a public image by version. This one follows a private image by build time:
 
 ```yaml
 apiVersion: image.toolkit.fluxcd.io/v1
@@ -137,9 +101,9 @@ spec:
 
 - `secretRef` is the pull Secret of a private registry; leave it out for a public image.
 - The policy lives in `flux-system`, where the automation reads it, so the ImageRepository lets that namespace use it with `accessFrom`.
-- This policy takes tags like `main-1a2b3c4-1790000000`, a branch, a commit and a build time, and picks the highest time. Build your tags so that a rule can order them: a commit hash alone can't be ordered. Alternatively, use semantic version tags (`1.4.2`) and a `semver` policy with a range, as the Forgejo example does.
+- This policy takes tags like `main-1a2b3c4-1790000000`, a branch, a commit and a build time, and picks the highest time. Build your tags so that a rule can order them: a commit hash alone can't be ordered. Or use semantic version tags (`1.4.2`) and a `semver` policy with a range, as the Forgejo example does.
 
-Then mark the line the automation may change. It must be in a file under `kubernetes/<cluster>/apps/`. For plain manifests, in the app's `kustomization.yaml`:
+Then mark the line the automation may change. For plain manifests, in the app's `kustomization.yaml`:
 
 ```yaml
 images:
@@ -147,11 +111,14 @@ images:
     newTag: main-1a2b3c4-1790000000 # {"$imagepolicy": "flux-system:my-app:tag"}
 ```
 
-For a chart, in a patch of its `HelmRelease` that sets the value holding the tag, as `kubernetes/production/apps/forgejo/image-patch.yaml` does.
+For a chart, in a patch of its `HelmRelease` that sets the value holding the tag, as the reference project's [`forgejo/image-patch.yaml`](../../examples/reference/kubernetes/production/apps/forgejo/image-patch.yaml) does.
 
-### 5. Check it
+## 4. Push and check
 
-```
+Commit and push. Once the cluster's `infra-configs` layer is Ready:
+
+```sh
+eval "$(autark8s-kubeconfig <cluster>)"
 kubectl get imagerepository,imagepolicy -A
 flux get sources git autark8s-img-update-automation
 flux get image update autark8s-img-update-automation
@@ -161,8 +128,8 @@ Every object is Ready, and after a new build a commit by "Flux image automation"
 
 ## What to know
 
-- **Two clusters, one branch:** each automation pushes to `main`. When two push at once, one is rejected and lands at its next run.
+- **Two clusters, one branch:** each cluster's automation pushes to the same branch. When two push at once, one is rejected and lands at its next run.
 - **`infra-configs` waits for it:** the automation is in that layer, which the `apps` layer depends on. A wrong App key or a missing Secret holds `apps` back until it is fixed.
-- **When it doesn't deploy:** [troubleshooting/image-automation.md](../troubleshooting/image-automation.md).
+- **Pull the automation's commits before you push:** they land on the branch while you work.
 - **Network policy:** nothing to add. Flux's own policies for `flux-system` let its controllers reach the registry and GitHub ([network-policies.md](../../design/networking/network-policies.md)).
-- **The checks:** an image tag changed by Flux is a commit like any other, and `mise run check` runs on it in CI unless the message skips it.
+- **When it doesn't deploy:** [Image automation doesn't deploy a new image](../troubleshooting/image-automation.md).
