@@ -73,6 +73,8 @@ spec:
 
             service_registration "kubernetes" {}
       # The chart's default anti-affinity already keeps the replicas on different nodes.
+      # All three start together, so openbao-0 can ask the others whether a cluster exists (initialize/flags.sh).
+      podManagementPolicy: Parallel
       dataStorage:
         size: 10Gi
         storageClass: any-disk

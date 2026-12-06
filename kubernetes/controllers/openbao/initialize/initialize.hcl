@@ -95,13 +95,14 @@ initialize "policies" {
 }
 
 initialize "roles" {
-  # The service account openbao-store of any namespace, as a SecretStore signs in.
+  # The service account openbao-store of any namespace, with a token issued for the audience openbao.
   request "namespace-store" {
     operation = "update"
     path = "auth/kubernetes/role/namespace-store"
     data = {
       bound_service_account_names = ["openbao-store"]
       bound_service_account_namespaces = ["*"]
+      audience = "openbao"
       token_policies = ["namespace-store"]
       token_ttl = "1h"
     }

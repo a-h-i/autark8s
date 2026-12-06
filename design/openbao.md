@@ -42,9 +42,13 @@ OpenBao sets itself up from `kubernetes/controllers/openbao/initialize/initializ
   - the policies `namespace-store`, `snapshot` and `admin`;
   - OIDC auth at `auth/oidc`, from `operator-oidc-vars`, with the role `admin` (§4).
 - **It then revokes its root token.** It makes no recovery keys.
-- **Only `openbao-0` runs it, and only while no other replica is initialised.** `initialize/flags.sh` decides, in the chart's start script. A replica given the file while it waits to join another builds a Raft cluster of its own instead of joining, so the file reaches one replica and never one that has peers.
+- **Only `openbao-0` runs it, and only when each other replica is absent or answers that it is uninitialised.** `initialize/flags.sh` decides, in the chart's start script, and logs why. A replica given the file while it waits to join another builds a Raft cluster of its own instead of joining, so the file reaches one replica and never one that has peers.
+  - The three replicas start together (`podManagementPolicy: Parallel`), so the others can answer. The headless Service `openbao-internal` lists pods that aren't ready, so a name with no DNS record is a pod that doesn't exist.
+  - A replica that resolves but doesn't answer within 60 seconds counts as initialised: `openbao-0` then starts without the file and waits to join. On a new cluster that leaves all three uninitialised; delete the pod `openbao-0` to ask again.
+  - **If `openbao-0` is rebuilt after losing its volume, it must start while `openbao-1` and `openbao-2` are running,** so it finds them initialised and joins them.
 - **It never runs again.** A change to `initialize.hcl` does nothing on a running cluster; an admin makes the same change by hand (§4). The file describes a new cluster's starting state.
-- **A failure stops it half way.** OpenBao is then initialised, without what came after the failed request, and with no root token. The way back is a fresh start: delete the three volume claims and their pods. With data worth keeping, restore a snapshot instead ([restore-openbao.md](../docs/procedures/restore-openbao.md)).
+- **Check `openbao-0`'s log after the first start.** OpenBao logs `beginning post-unseal configuration` when it starts the requests, and prints no line when they finish; a failure logs `failed to initialize` with the request that failed, and the server exits.
+- **A failure stops it half way.** OpenBao keeps a marker of the unfinished run, and from then on refuses to unseal (`self-initialization failed: refusing to unseal`), so the replicas stay sealed and `OpenBaoSealed` fires. There is no root token and no admin to repair it. The way back: delete the three volume claims and their pods, fix the cause, and let OpenBao start again. With data worth keeping, then restore a snapshot ([restore-openbao.md](../docs/procedures/restore-openbao.md)).
 
 ## 4. Admins
 
@@ -63,6 +67,7 @@ OpenBao sets itself up from `kubernetes/controllers/openbao/initialize/initializ
 ## 5. One path per namespace
 
 - **A namespace's `SecretStore` signs in as its service account `openbao-store`,** through the role `namespace-store`, which admits that name in any namespace.
+  - The token must be issued for the audience `openbao`: the store requests it (external-secrets' `serviceAccountRef.audiences: [openbao]`). A token for another audience, such as the API server's, is refused.
 - **The policy `namespace-store` grants `secret/data/<namespace>/*` and `secret/metadata/<namespace>/*`,** where `<namespace>` is the signed-in service account's own. It is one templated policy, so a new namespace needs no change in OpenBao.
 - **Creating the service account is the namespace's choice.** Anyone who can create a service account named `openbao-store` in a namespace can read that namespace's secrets, which is the same as being able to read its Kubernetes Secrets.
 

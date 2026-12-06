@@ -1,6 +1,8 @@
 # Restoring OpenBao from a snapshot
 
-Replaces everything a cluster's OpenBao holds with a snapshot from the object store: after a rebuild, after a lost Raft cluster, or after a first start that failed half way. Every secret written since the snapshot is lost.
+Replaces everything a cluster's OpenBao holds with a snapshot from the object store: after a rebuild, or after a lost Raft cluster. Every secret written since the snapshot is lost.
+
+After a first start that failed half way, OpenBao stays sealed and has no admin, so it can't restore yet: delete its three volume claims and pods, fix the cause, let it start again, then follow these steps ([openbao.md](../../design/openbao.md#3-the-first-start)).
 
 - **Needs:**
   - the cluster's OpenBao running and unsealed, through the same KMS key the snapshot was sealed with ([openbao.md](../../design/openbao.md#2-unseal));
