@@ -83,3 +83,4 @@ If one of these fails for lack of a key or of access, say so once and name the c
   - On a rename, list every name derived from it (DNS zone, buckets, branch, credentials) and confirm them in one question.
   - End with at most one explicit question.
 - **Writing:** plain English, short sentences, bullets. A tracked file describes the repo as it is, for its reader: no history, no plans.
+- **Code blocks:** name the language on every fenced block in `docs/` and `design/` (` ```yaml `, ` ```sh `, ` ```hcl `). The website highlights a block by it, and shows an unnamed one as plain text.
