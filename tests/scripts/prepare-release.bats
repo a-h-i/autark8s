@@ -242,7 +242,8 @@ MD
   git -C "$co" commit -qam notes
   want='docs/releases/v0.2.0.md line 20 is not allowed: "## Notes"' refused v0.2.0
   git -C "$co" reset -q --hard HEAD~1
-  sed -i '1a Stray text.' "$co/docs/releases/v0.2.0.md"
+  notes=$co/docs/releases/v0.2.0.md
+  { sed -n 1p "$notes" && echo 'Stray text.' && sed 1d "$notes"; } >"$notes.new" && mv "$notes.new" "$notes"
   git -C "$co" commit -qam stray
   want='docs/releases/v0.2.0.md line 2 is not allowed: "Stray text."' refused v0.2.0
 }
