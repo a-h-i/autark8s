@@ -82,4 +82,5 @@ Started by hand with `publish` off, the workflow runs the gate, builds, runs the
 1. `scripts/prepare-release vX.Y.Z`, review the file it wrote, commit and push.
 2. Wait for that commit's CI. If the newest `host-vm` or `install-vm` run is not green, start one by hand, as in section 3.
 3. Tag the commit and push the tag: `git tag vX.Y.Z-rc.1 && git push origin vX.Y.Z-rc.1`.
-4. Watch the `release` workflow. When a job fails before the release is published, fix the cause and run the workflow again on the same tag.
+4. Watch the `release` workflow. If it fails, after a fix make a new tag.
+5. After a release, update the example projects in `examples/` to depend on the latest released version
