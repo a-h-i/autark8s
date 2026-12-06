@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"gopkg.in/yaml.v3"
 )
 
 // File is the name of the file that marks a project's root.
@@ -28,6 +30,28 @@ var ErrNotFound = errors.New("not inside an autark8s project")
 // Init makes dir a project's root, creating it if needed, and never overwrites a project file.
 func Init(dir string) error {
 	return writeNew(filepath.Join(dir, File), settings)
+}
+
+// Settings is what a command reads from the project file.
+type Settings struct {
+	State struct {
+		Bucket   string `yaml:"bucket"`
+		Region   string `yaml:"region"`
+		Endpoint string `yaml:"endpoint"`
+	} `yaml:"state"`
+}
+
+// ReadSettings reads the project file of the project at root.
+func ReadSettings(root string) (Settings, error) {
+	var s Settings
+	raw, err := os.ReadFile(filepath.Join(root, File))
+	if err != nil {
+		return s, err
+	}
+	if err := yaml.Unmarshal(raw, &s); err != nil {
+		return s, fmt.Errorf("%s: %w", filepath.Join(root, File), err)
+	}
+	return s, nil
 }
 
 // Root returns the nearest folder, from start upwards, that holds the project file.

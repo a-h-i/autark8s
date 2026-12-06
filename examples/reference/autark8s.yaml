@@ -2,6 +2,7 @@
 #
 # dns.default.host: the resolvers every host asks, unless its topology file has its own `dns`.
 # dns.default.cluster: the resolvers every node of every cluster asks, unless its cluster file has its own `dns`.
+# state: the S3-compatible bucket that holds every cluster's OpenTofu state.
 dns:
   default:
     host:
@@ -10,3 +11,7 @@ dns:
     cluster:
       primary: 9.9.9.9
       secondary: 149.112.112.112
+state:
+  bucket: example-tofu-state
+  region: region-1
+  endpoint: https://s3.region-1.example.com

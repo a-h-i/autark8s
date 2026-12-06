@@ -26,6 +26,7 @@ cli/
 │       │   ├── add.go           the command itself
 │       │   ├── host.go          one file per subcommand
 │       │   ├── cluster_topology.go
+│       │   ├── cluster_tofu.go
 │       │   └── vswitch.go
 │       └── flags/               the flags every command shares
 └── internal/

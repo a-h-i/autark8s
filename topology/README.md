@@ -36,6 +36,8 @@ The resolvers are a tiered setting, with one chain for hosts and one for cluster
 
 A cluster never takes anything from a host, nor a host from a cluster. Ansible reads the host chain, and the topology module the cluster chain. `primary` and `secondary` are each an IPv4 or IPv6 address.
 
+`state` is optional: the S3-compatible bucket that holds every cluster's OpenTofu state, as `bucket`, `region` and `endpoint` (an `https` URL), all three together. `autark8s add cluster:tofu` writes them into a new cluster's root.
+
 ## `hosts/<name>.yaml`: one per host
 
 | Field            | Meaning                                                                                                                                                                                                                 |

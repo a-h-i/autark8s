@@ -369,6 +369,17 @@ topology_reset() {
   [ "$status" -eq 0 ]
 }
 
+@test "topology-schema passes a project file with the state bucket, and fails when it lacks its endpoint" {
+  topology
+  yq '.state = {"bucket": "example-state", "region": "region-1", "endpoint": "https://s3.example.com"}' "$repo/autark8s.yaml" >"$fx/autark8s.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 0 ]
+  yq -i 'del(.state.endpoint)' "$fx/autark8s.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"missing property 'endpoint'"* ]]
+}
+
 @test "topology-schema fails for a typo of a project file key" {
   topology
   yq '.dns.defualt = .dns.default | del(.dns.default)' "$repo/autark8s.yaml" >"$fx/autark8s.yaml"
