@@ -121,7 +121,9 @@
     {
       "customType": "regex",
       "description": "The smartctl exporter a host installs, and the checksum of its tarball",
-      "managerFilePatterns": ["/^ansible/ansible_collections/autark8s/host/roles/smartctl_exporter/defaults/main\\.yml$/"],
+      "managerFilePatterns": [
+        "/^ansible/ansible_collections/autark8s/host/roles/smartctl_exporter/defaults/main\\.yml$/"
+      ],
       "matchStrings": [
         "smartctl_exporter_tag: (?<currentValue>v\\S+)\\n(?:.*\\n)*?smartctl_exporter_tarball_sha256: (?<currentDigest>[a-f0-9]{64})"
       ],
@@ -131,7 +133,9 @@
     {
       "customType": "regex",
       "description": "The libvirt exporter a host installs, and the checksum of its RPM",
-      "managerFilePatterns": ["/^ansible/ansible_collections/autark8s/host/roles/libvirt_exporter/defaults/main\\.yml$/"],
+      "managerFilePatterns": [
+        "/^ansible/ansible_collections/autark8s/host/roles/libvirt_exporter/defaults/main\\.yml$/"
+      ],
       "matchStrings": [
         "libvirt_exporter_tag: (?<currentValue>v\\S+)\\n(?:.*\\n)*?libvirt_exporter_rpm_sha256: (?<currentDigest>[a-f0-9]{64})"
       ],

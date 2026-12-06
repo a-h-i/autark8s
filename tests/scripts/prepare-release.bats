@@ -54,7 +54,9 @@ refused() {
   before=$(cd "$co" && find . -path ./.git -prune -o -type f -print | sort | xargs sha256sum)
   run prepare "$@"
   [ "$status" -eq 1 ]
-  [[ $output == *"$want"* ]] || { echo "$output"; return 1; }
+  [[ $output == *"$want"* ]] || {
+    echo "$output"; return 1
+  }
   after=$(cd "$co" && find . -path ./.git -prune -o -type f -print | sort | xargs sha256sum)
   [ "$before" = "$after" ]
 }
@@ -82,7 +84,7 @@ refused() {
 | chart-d | - | sha256:abc |
 | talos | v1.0.0, v1.1.0 | v1.0.0, v1.2.0 |
 MD
-)" ]
+  )" ]
 }
 
 @test "leaves next.md empty and commits nothing" {
@@ -174,7 +176,7 @@ prepare_twice() {
 | chart-d | - | sha256:abc |
 | talos | v1.0.0, v1.1.0 | v1.0.0, v1.2.0 |
 MD
-)" ]
+  )" ]
   [ ! -s "$co/docs/releases/next.md" ]
 }
 

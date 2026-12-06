@@ -81,13 +81,13 @@ collapse() {
 
 dependencies="First release."
 if [[ -n $last ]]; then
-  git -C "$root" rev-parse -q --verify "refs/tags/$last^{commit}" >/dev/null ||
-    die "prepare-release: the last release $last is not a tag here: git fetch --tags"
+  git -C "$root" rev-parse -q --verify "refs/tags/$last^{commit}" >/dev/null \
+    || die "prepare-release: the last release $last is not a tag here: git fetch --tags"
   git -C "$root" worktree add -q --detach "$tmp/old" "$last"
   AUTARK8S_PROJECT=$tmp/old "$here/outdated" --pins | collapse >"$tmp/old.txt"
   AUTARK8S_PROJECT=$root "$here/outdated" --pins | collapse >"$tmp/new.txt"
-  changed=$(LC_ALL=C join -t $'\t' -a1 -a2 -e - -o 0,1.2,2.2 "$tmp/old.txt" "$tmp/new.txt" |
-    awk -F'\t' '$2 != $3 { print "| " $1 " | " $2 " | " $3 " |" }')
+  changed=$(LC_ALL=C join -t $'\t' -a1 -a2 -e - -o 0,1.2,2.2 "$tmp/old.txt" "$tmp/new.txt" \
+    | awk -F'\t' '$2 != $3 { print "| " $1 " | " $2 " | " $3 " |" }')
   if [[ -n $changed ]]; then
     dependencies=$(printf '| Pin | From | To |\n| --- | --- | --- |\n%s' "$changed")
   else
