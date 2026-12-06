@@ -46,10 +46,10 @@ components:
   security: { label: security policies, layer: services, plumbing: true }
   lb-ipam: { label: load-balancer IPs, layer: services, plumbing: true }
   image-automation: { label: image automation, layer: services, plumbing: true }
-  letsencrypt-dns01: { label: Let's Encrypt, layer: services, plumbing: true }
   # Not shown
   gateway-api-crds: { hidden: true }
   prometheus-operator-crds: { hidden: true }
   selfsigned-issuer: { hidden: true }
   gateway: { hidden: true }
   alloy-metrics-drop: { hidden: true }
+  letsencrypt-dns01: { hidden: true }
