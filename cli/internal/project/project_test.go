@@ -167,3 +167,17 @@ func TestInitListsTheHostCollectionOfItsTools(t *testing.T) {
 		}
 	}
 }
+
+func TestInitListsTheObservabilitySettingsAndLeavesThemToTheFirstRender(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := Init(dir, Tools{Release: "v0.1.0"}); err != nil {
+		t.Fatal(err)
+	}
+	k, _ := os.ReadFile(filepath.Join(dir, "kubernetes/settings/kustomization.yaml"))
+	if !strings.Contains(string(k), "\n  - observability-vars.yaml\n") {
+		t.Errorf("the settings kustomization lacks observability-vars.yaml:\n%s", k)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "kubernetes/settings/observability-vars.yaml")); err == nil {
+		t.Error("init wrote observability-vars.yaml")
+	}
+}

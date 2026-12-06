@@ -230,3 +230,16 @@ CLUSTER
   [ "$(yq -p json '[._meta.hostvars.a.clusters[].name] | join(",")' <<<"$output")" = c1,c2 ]
   [ "$(yq -p json '[._meta.hostvars.ab.clusters[].name] | join(",")' <<<"$output")" = c3 ]
 }
+
+@test "--list gives every host the ingest URL from observability.base_remote_url" {
+  printf 'observability:\n  base_remote_url: https://ingest.example.com\n' >"$fx/autark8s.yaml"
+  run "$inv" --list
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.hosts.vars.alloy_ingest_url_unencrypted' <<<"$output")" = https://ingest.example.com ]
+}
+
+@test "--list sets no ingest URL with neither the setting nor DNS_DOMAIN" {
+  run "$inv" --list
+  [ "$status" -eq 0 ]
+  [ "$(jq '.hosts.vars | has("alloy_ingest_url_unencrypted")' <<<"$output")" = false ]
+}

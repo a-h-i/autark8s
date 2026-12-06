@@ -85,7 +85,7 @@ It prints `<host>: the hardware block matches the server.`
    autark8s-ansible host <host> --apply
    ```
 
-   It installs the base packages, restricts SSH to the admins' keys, makes the drives match the `storage` block, sets up libvirt and its pools, a bridge for each cluster network that lists the host, the firewall, the API proxy when the host runs a control plane, the libvirt exporter, and Alloy, which sends the host's metrics and logs to the observability cluster. Alloy needs `alloy_ingest_url_unencrypted` and `alloy_ingest_password` in `ansible/inventory/group_vars/hosts.sops.yaml` ([the observability page](../capabilities/observability.md#6-what-sends-to-the-ingest)); it doesn't need the observability cluster to run, and retries until it does. A second run reports `changed=0`.
+   It installs the base packages, restricts SSH to the admins' keys, makes the drives match the `storage` block, sets up libvirt and its pools, a bridge for each cluster network that lists the host, the firewall, the API proxy when the host runs a control plane, the libvirt exporter, and Alloy, which sends the host's metrics and logs to the observability cluster. Alloy needs `alloy_ingest_password` in `ansible/inventory/group_vars/hosts.sops.yaml`, and sends to `observability.base_remote_url` of `autark8s.yaml` or its default ([the observability page](../capabilities/observability.md#6-what-sends-to-the-ingest)); it doesn't need the observability cluster to run, and retries until it does. A second run reports `changed=0`.
 
    On a new host a dry run of `host` shows each role up to the first package or unit the run only pretends to install, says so, and goes on to the next role. `storage` has a full dry run there.
 

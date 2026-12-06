@@ -11,8 +11,8 @@ spec:
       app.kubernetes.io/name: alloy
   egress:
     - toFQDNs:
-        # The ingest address, under DNS_DOMAIN (kubernetes/settings/dns-vars.yaml). kustomization.yaml copies it into Alloy's environment.
-        - matchName: observability.${DNS_DOMAIN}
+        # The ingest's host, from kubernetes/settings/observability-vars.yaml.
+        - matchName: ${OBSERVABILITY_REMOTE_HOST}
       toPorts:
         - ports:
             - port: "443"

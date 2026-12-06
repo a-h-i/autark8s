@@ -4,7 +4,7 @@
 
 prometheus.remote_write "default" {
   endpoint {
-    url = "https://" + sys.env("ALLOY_INGEST_HOST") + "/mimir/api/v1/push"
+    url = sys.env("ALLOY_INGEST_URL") + "/mimir/api/v1/push"
     basic_auth {
       username = sys.env("ALLOY_INGEST_USERNAME")
       password = sys.env("ALLOY_INGEST_PASSWORD")
@@ -18,7 +18,7 @@ prometheus.remote_write "default" {
 
 loki.write "default" {
   endpoint {
-    url = "https://" + sys.env("ALLOY_INGEST_HOST") + "/loki/api/v1/push"
+    url = sys.env("ALLOY_INGEST_URL") + "/loki/api/v1/push"
     basic_auth {
       username = sys.env("ALLOY_INGEST_USERNAME")
       password = sys.env("ALLOY_INGEST_PASSWORD")
@@ -39,7 +39,7 @@ otelcol.auth.basic "ingest" {
 
 otelcol.exporter.otlphttp "default" {
   client {
-    endpoint = "https://" + sys.env("ALLOY_INGEST_HOST") + "/tempo"
+    endpoint = sys.env("ALLOY_INGEST_URL") + "/tempo"
     auth     = otelcol.auth.basic.ingest.handler
   }
 }

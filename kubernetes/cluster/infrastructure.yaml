@@ -25,6 +25,8 @@ spec:
       - kind: ConfigMap
         name: dns-vars
       - kind: ConfigMap
+        name: observability-vars
+      - kind: ConfigMap
         name: azure-dns-vars
         optional: true
       - kind: ConfigMap
@@ -61,6 +63,8 @@ spec:
         name: cluster-vars
       - kind: ConfigMap
         name: dns-vars
+      - kind: ConfigMap
+        name: observability-vars
       - kind: ConfigMap
         name: azure-dns-vars
         optional: true

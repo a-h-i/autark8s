@@ -24,8 +24,8 @@ patches:
       - op: add
         path: /spec/values/alloy/extraEnv/-
         value:
-          name: ALLOY_INGEST_HOST
-          value: set by the replacement below
+          name: ALLOY_INGEST_URL
+          value: ${OBSERVABILITY_REMOTE_URL}
       - op: add
         path: /spec/values/alloy/extraEnv/-
         value:
@@ -36,14 +36,3 @@ patches:
         value:
           name: ALLOY_INGEST_PASSWORD
           valueFrom: { secretKeyRef: { name: alloy-ingest, key: password } }
-replacements:
-  - source:
-      kind: CiliumNetworkPolicy
-      name: alloy-egress-to-ingest
-      fieldPath: spec.egress.0.toFQDNs.0.matchName
-    targets:
-      - select:
-          kind: HelmRelease
-          namespace: alloy
-        fieldPaths:
-          - spec.values.alloy.extraEnv.[name=ALLOY_INGEST_HOST].value

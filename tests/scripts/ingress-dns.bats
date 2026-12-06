@@ -33,26 +33,42 @@ q() {
   built "$1" "$2" | yq -N "$3"
 }
 
-# names: external-dns's domain filter and the ingest name Alloy writes to, from ci's layer.
+# names: external-dns's domain filter, the ingest host ci's egress policy allows, and the ingest URL both of ci's Alloy releases write to.
 names() {
   built controllers observability | yq -N 'select(.kind == "HelmRelease" and .metadata.name == "external-dns") | .spec.values.domainFilters[]'
   built controllers ci | yq -N 'select(.kind == "CiliumNetworkPolicy" and .metadata.name == "alloy-egress-to-ingest") | .spec.egress[0].toFQDNs[0].matchName'
-  built controllers ci | yq -N 'select(.kind == "HelmRelease") | .spec.values.alloy.extraEnv[] | select(.name == "ALLOY_INGEST_HOST") | .value'
+  built controllers ci | yq -N 'select(.kind == "HelmRelease") | .spec.values.alloy.extraEnv[] | select(.name == "ALLOY_INGEST_URL") | .value'
+}
+
+# render_ci: re-renders ci's variables and the common settings, from the fixture's topology.
+render_ci() {
+  cp -r "$repo/fixture-projects/forgejo/topology" "$project/"
+  "$repo/autark8s-tools/bin/autark8s-render-cluster-vars" ci >/dev/null
 }
 
 @test "the placeholder domain gives external-dns's filter and the ingest name" {
   run names
   [ "$status" -eq 0 ]
-  [ "$(sed -n 1p <<<"$output")" = observability.infra.example.com ]
-  [ "$(grep -c '^observability.infra.example.com$' <<<"$output")" -eq 4 ]
+  [ "$output" = "$(printf '%s\n' observability.infra.example.com observability.infra.example.com https://observability.infra.example.com https://observability.infra.example.com)" ]
 }
 
-@test "changing DNS_DOMAIN changes external-dns's filter, the ingest policy and both Alloy releases together" {
+@test "changing DNS_DOMAIN and rendering changes external-dns's filter, the ingest policy and both Alloy releases together" {
   yq -i '.data.DNS_DOMAIN = "dns.example.net"' "$project/kubernetes/settings/dns-vars.yaml"
+  render_ci
   run names
   [ "$status" -eq 0 ]
-  [[ "$output" != *infra.example.com* ]]
-  [ "$(grep -c '^observability.dns.example.net$' <<<"$output")" -eq 4 ]
+  [ "$output" = "$(printf '%s\n' observability.dns.example.net observability.dns.example.net https://observability.dns.example.net https://observability.dns.example.net)" ]
+}
+
+@test "observability.base_remote_url with a path reaches every sender's address before its own path, and the egress policy as its host" {
+  yq -i '.observability.base_remote_url = "https://ingest.example.com/acme"' "$project/autark8s.yaml"
+  render_ci
+  run names
+  [ "$(sed -n 2,4p <<<"$output")" = "$(printf '%s\n' ingest.example.com https://ingest.example.com/acme https://ingest.example.com/acme)" ]
+  run q controllers ci 'select(.kind == "ConfigMap" and .metadata.name == "alloy-node") | .data["write.alloy"]'
+  [[ "$output" == *'sys.env("ALLOY_INGEST_URL") + "/mimir/api/v1/push"'* ]]
+  [[ "$output" == *'sys.env("ALLOY_INGEST_URL") + "/loki/api/v1/push"'* ]]
+  [[ "$output" == *'sys.env("ALLOY_INGEST_URL") + "/tempo"'* ]]
 }
 
 @test "the region and the email reach external-dns and the issuer, and neither names a zone" {
@@ -68,6 +84,22 @@ names() {
   [ "$output" = "production.infra.example.com,git.example.com" ]
   run q configs production 'select(.kind == "ClusterIssuer" and .metadata.name == "letsencrypt-dns01") | .spec.acme.solvers | length'
   [ "$output" = 1 ]
+}
+
+@test "both layers substitute from observability-vars, which every cluster must have" {
+  for f in infrastructure apps; do
+    run yq -N '.spec.postBuild.substituteFrom[] | select(.name == "observability-vars" and (.optional // false) == false) | .name' "$platform/cluster/$f.yaml"
+    [ "$(grep -c . <<<"$output")" -eq "$(yq -N '.metadata.name' "$platform/cluster/$f.yaml" | grep -c .)" ]
+  done
+}
+
+@test "the observability cluster's ingest listener and certificate name the ingest host" {
+  yq -i '.observability.base_remote_url = "https://ingest.example.com/acme"' "$project/autark8s.yaml"
+  render_ci
+  run q apps observability 'select(.kind == "ListenerSet") | .spec.listeners[].hostname'
+  [[ "$output" == *ingest.example.com* ]]
+  run q apps observability 'select(.kind == "Certificate") | .spec.dnsNames[]'
+  [[ "$output" == *ingest.example.com* ]]
 }
 
 @test "both layers substitute from dns-vars" {

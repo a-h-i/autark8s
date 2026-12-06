@@ -24,7 +24,7 @@ See every cluster's and every host's metrics, logs and traces in one Grafana, wi
 
 ## How it works
 
-- **The ingest's name** is `observability.<DNS_DOMAIN>`, with `DNS_DOMAIN` from `kubernetes/settings/dns-vars.yaml` ([DNS and certificates](dns-and-certificates.md)).
+- **The ingest's address** is `observability.base_remote_url` of `autark8s.yaml`, else `https://observability.<DNS_DOMAIN>`, with `DNS_DOMAIN` from `kubernetes/settings/dns-vars.yaml` ([the project's settings](../project/topology.md#autark8syaml-the-projects-settings), [DNS and certificates](dns-and-certificates.md)). The observability cluster's listener and certificate take its host.
 - **Tenants:** each cluster is a tenant, named after it, and the hosts share the tenant `hosts`. A tenant has its own alerts, sent to its own receiver: a Slack channel by default.
 - **Grafana**, and Radar if you add it, answer on `grafana.<cluster>.<DNS_DOMAIN>` and `radar.<cluster>.<DNS_DOMAIN>`, and sign people in through your OpenID Connect provider.
 
@@ -95,18 +95,18 @@ autark8s-secret-skeleton --secret alloy/alloy-ingest kubernetes/<cluster>/contro
 ```
 
 - `username` is the cluster's name, which the ingest takes as its tenant. `password` is a random one, such as `openssl rand -hex 32`, and its hash goes into `ingest-htpasswd` (above).
-- The address needs no setting: Alloy sends to `observability.<DNS_DOMAIN>`.
+- The address needs no setting of the cluster's own: Alloy sends to `OBSERVABILITY_REMOTE_URL` of `kubernetes/settings/observability-vars.yaml`, which `autark8s-render-cluster-vars` writes.
 
 ### The hosts
 
-Ansible reads the address and the password from `ansible/inventory/group_vars/hosts.sops.yaml`, once for every host:
+Ansible reads the password from `ansible/inventory/group_vars/hosts.sops.yaml`, once for every host:
 
 ```sh
-autark8s-secret-skeleton ansible/inventory/group_vars/hosts.sops.yaml alloy_ingest_url_unencrypted alloy_ingest_password
+autark8s-secret-skeleton ansible/inventory/group_vars/hosts.sops.yaml alloy_ingest_password
 ```
 
-- **`alloy_ingest_url_unencrypted`** is the ingest's address, `https://observability.<DNS_DOMAIN>`. SOPS leaves a key that ends in `_unencrypted` readable, so the address shows in a diff.
 - **`alloy_ingest_password`** is the one password all hosts share, for the user `hosts`.
+- **The address** is `observability.base_remote_url` of `autark8s.yaml`, else `https://observability.<DNS_DOMAIN>` ([the project's settings](../project/topology.md#autark8syaml-the-projects-settings)). An `alloy_ingest_url_unencrypted` key in the file takes its place.
 - Change the file with `sops edit`, never in an editor: its integrity check covers the readable value too.
 
 ## 7. Dashboards

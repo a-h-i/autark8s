@@ -15,7 +15,8 @@
 # planes: each other host that runs one, as {name, address}, by name), and
 # resolvers_servers: [primary, secondary], the host file's `dns`, else
 # `dns.default.host` of the root autark8s.yaml, else Quad9's.
-# Every host gets admin_ssh_keys: each admin's `ssh_key` in autark8s.yaml, followed by the admin's name.
+# Every host gets admin_ssh_keys: each admin's `ssh_key` in autark8s.yaml, followed by the admin's name, and
+# alloy_ingest_url_unencrypted: observability_remote_url, when it gives one; a group_vars file overrides it.
 # The rules are autark8s-tools/lib/lib.sh's.
 set -euo pipefail
 _self=${BASH_SOURCE[0]}
@@ -52,6 +53,10 @@ resolvers() {
 default_resolvers=$(resolvers "$project" .dns.default.host)
 [[ -n $default_resolvers ]] || default_resolvers='["9.9.9.9","149.112.112.112"]'
 
+# The hosts' ingest URL (observability_remote_url), as a group var that group_vars files override.
+ingest_url_var=""
+ingest_url=$(observability_remote_url "$root")
+[[ -z $ingest_url ]] || ingest_url_var=", \"alloy_ingest_url_unencrypted\": $(U=$ingest_url yq -n -o json -I0 'strenv(U)')"
 # Every host's address, by name.
 declare -A address=()
 for f in "$topology"/hosts/*.yaml; do
@@ -119,10 +124,10 @@ for f in "$topology"/hosts/*.yaml; do
   )]}")
 done
 
-printf '{"hosts": {"hosts": [%s], "vars": {"admin_ssh_keys": %s}}, "_meta": {"hostvars": {%s}}}\n' "$(
+printf '{"hosts": {"hosts": [%s], "vars": {"admin_ssh_keys": %s%s}}, "_meta": {"hostvars": {%s}}}\n' "$(
   IFS=,
   echo "${names[*]}"
-)" "$admin_ssh_keys" "$(
+)" "$admin_ssh_keys" "$ingest_url_var" "$(
   IFS=,
   echo "${vars[*]}"
 )" \

@@ -5,7 +5,7 @@ A project's `topology/` folder: what each host offers, and what each cluster run
 - **Readers:** OpenTofu reads `hosts/`, `clusters/` and `vswitches/` through the module [`tofu/modules/topology`](../../tofu/modules/topology/README.md), which derives each cluster's networks and each VM's settings.
   - Ansible reads the same files through its inventory: every host file is a host, with the bridge, VLAN and MTU of each cluster that lists it.
   - The module [`tofu/modules/talos-config`](../../tofu/modules/talos-config/README.md) renders each VM's Talos machine config from the topology module's outputs, with the cluster's own patches from `talos/<cluster>/patches/` ([docs/project/talos.md](talos.md)).
-  - `autark8s-render-cluster-vars <cluster>` writes the cluster's name and node network, and one entry per address block of its vSwitch file, into `kubernetes/<cluster>/` ([kubernetes.md](kubernetes.md)). The `cluster-vars` check fails when those files are out of date.
+  - `autark8s-render-cluster-vars <cluster>` writes the cluster's name and node network, and one entry per address block of its vSwitch file, into `kubernetes/<cluster>/`, and the ingest every cluster sends to into `kubernetes/settings/observability-vars.yaml` ([kubernetes.md](kubernetes.md)). The `cluster-vars` check fails when those files are out of date.
   - `autark8s-render-storage <cluster>` writes the cluster's TopoLVM storage classes and node placement into `kubernetes/<cluster>/controllers/topolvm/`, from the `data_disks` of its VMs and the host volume groups they sit on (`storage`, and each drive's `type` in `hardware.drives`). The `storage-classes` check fails when those files are out of date ([design/storage/topolvm.md](../../design/storage/topolvm.md)).
 - **Validation,** in two parts:
   - **Shape:** the `topology-schema` check in `autark8s-check` validates every file against `autark8s-tools/share/schemas/host.schema.json`, `autark8s-tools/share/schemas/cluster.schema.json` or `autark8s-tools/share/schemas/vswitch.schema.json`, and the root `autark8s.yaml` against `autark8s-tools/share/schemas/project.schema.json`: required fields, types, allowed values, and no unknown keys. A file's `name` must match its file name.
@@ -34,6 +34,8 @@ The resolvers are a tiered setting, with one chain for hosts and one for cluster
 | 3    | `dns` in the host's own file, `hosts/<name>.yaml` | `dns` in the cluster's own file, `clusters/<name>.yaml` |
 
 A cluster never takes anything from a host, nor a host from a cluster. Ansible reads the host chain, and the topology module the cluster chain. `primary` and `secondary` are each an IPv4 or IPv6 address.
+
+`observability.base_remote_url` is optional: the base URL every host and cluster sends its metrics, logs and traces to, as `https://<host>` or `https://<host>/<path>`, with no port, query or trailing slash. Without it, they send to `https://observability.<DNS_DOMAIN>`, with `DNS_DOMAIN` from `kubernetes/settings/dns-vars.yaml`: the ingest of the [Observability](../capabilities/observability.md) capability. Hosts read it from the inventory; clusters read it from `kubernetes/settings/observability-vars.yaml`, which `autark8s-render-cluster-vars` writes.
 
 `state` is optional: the S3-compatible bucket that holds every cluster's OpenTofu state, as `bucket`, `region` and `endpoint` (an `https` URL), all three together. `autark8s add cluster:tofu` writes them into a new cluster's root.
 

@@ -15,7 +15,7 @@ The cluster's file says which hosts its VMs run on, and that decides what each h
 2. **A host the repo doesn't know:** [describe-a-host.md](../procedures/describe-a-host.md) writes its host file.
 3. **A cluster on more than one host, or with a public address:** [put-a-cluster-on-a-vswitch.md](../procedures/put-a-cluster-on-a-vswitch.md).
 4. **The generated files:**
-   1. `autark8s-render-cluster-vars <cluster>` writes `cluster-vars.yaml` and `lb-pools.yaml` into `kubernetes/<cluster>/`.
+   1. `autark8s-render-cluster-vars <cluster>` writes `cluster-vars.yaml` and `lb-pools.yaml` into `kubernetes/<cluster>/`, and `kubernetes/settings/observability-vars.yaml`, the ingest every cluster sends to.
    2. `autark8s-render-storage <cluster>`. For a cluster without data disks it writes nothing, and the rest of this step is skipped. Otherwise it writes `storage-classes.yaml` and `topolvm-nodes-patch.yaml` into `kubernetes/<cluster>/controllers/topolvm/`. A refusal names the node and the disk.
    3. Copy the rest of that folder from another cluster's (`kustomization.yaml`, `helmrelease-patch.yaml`, `default-storage-class-patch.yaml`), and list `topolvm` in the cluster's `kubernetes/<cluster>/controllers/kustomization.yaml`. The default class is a patch that sets `storageclass.kubernetes.io/is-default-class: "true"` on one class, or each app sets a class.
 5. **The cluster's folders,** as [docs/project/kubernetes.md](../project/kubernetes.md#making-a-clusters-folder) says for the Flux side, and [docs/project/opentofu.md](../project/opentofu.md#making-a-clusters-root) for the OpenTofu root. The root also takes the state bucket and the DNS zone: [the OpenTofu page](../project/opentofu.md) section 4.

@@ -438,3 +438,49 @@ TOOL
   [ "$status" -eq 0 ]
   [ "$output" = "$(printf 'Usage: tool <thing>\n\nDoes `one` thing to <thing>.\n\n- `--flag`: a flag')" ]
 }
+
+@test "observability_remote_url is observability.base_remote_url as written" {
+  printf 'observability:\n  base_remote_url: https://ingest.example.com/acme\n' >"$fx/autark8s.yaml"
+  run observability_remote_url "$fx"
+  [ "$status" -eq 0 ]
+  [ "$output" = https://ingest.example.com/acme ]
+}
+
+@test "observability_remote_url defaults to observability under DNS_DOMAIN" {
+  mkdir -p "$fx/kubernetes/settings"
+  printf 'kind: ConfigMap\nmetadata:\n  name: dns-vars\ndata:\n  DNS_DOMAIN: infra.example.com\n' >"$fx/kubernetes/settings/dns-vars.yaml"
+  run observability_remote_url "$fx"
+  [ "$status" -eq 0 ]
+  [ "$output" = https://observability.infra.example.com ]
+}
+
+@test "observability_remote_url prints nothing with neither the setting nor DNS_DOMAIN" {
+  run observability_remote_url "$fx"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "observability_remote_url refuses a trailing slash, a port and http, naming the setting" {
+  for url in https://x.example.com/ https://x.example.com:8443 http://x.example.com; do
+    printf 'observability:\n  base_remote_url: %s\n' "$url" >"$fx/autark8s.yaml"
+    run observability_remote_url "$fx"
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"observability.base_remote_url"* ]]
+  done
+}
+
+@test "observability_remote_url refuses a path with a dollar sign or a space" {
+  for url in 'https://x.example.com/a$b' 'https://x.example.com/a b'; do
+    printf 'observability:\n  base_remote_url: "%s"\n' "$url" >"$fx/autark8s.yaml"
+    run observability_remote_url "$fx"
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"observability.base_remote_url"* ]]
+  done
+}
+
+@test "observability_remote_url fails on a project file it can't read, naming it" {
+  printf 'observability: [\n' >"$fx/autark8s.yaml"
+  run observability_remote_url "$fx"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *autark8s.yaml* ]]
+}

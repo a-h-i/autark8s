@@ -74,4 +74,4 @@ In the observability cluster:
 In the writer cluster:
 
 - `kubectl -n alloy get pods`: every pod `Running`.
-- `kubectl -n alloy logs` of an Alloy pod shows no `401` from `observability.<DNS_DOMAIN>`. A `401` means the password and its hash don't match.
+- `kubectl -n alloy logs` of an Alloy pod shows no `401` from the ingest. A `401` means the password and its hash don't match.

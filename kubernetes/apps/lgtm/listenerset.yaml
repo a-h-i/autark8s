@@ -1,5 +1,5 @@
 # The stack's own listeners on the shared Gateway: the ingest, behind basic
-# auth, and Grafana. The ingest is observability.<DNS_DOMAIN>, Grafana grafana.<cluster>.<DNS_DOMAIN>.
+# auth, and Grafana. The ingest is OBSERVABILITY_REMOTE_HOST, Grafana grafana.<cluster>.<DNS_DOMAIN>.
 apiVersion: gateway.networking.k8s.io/v1
 kind: ListenerSet
 metadata:
@@ -15,7 +15,7 @@ spec:
     - name: https-observability
       protocol: HTTPS
       port: 443
-      hostname: observability.${DNS_DOMAIN}
+      hostname: ${OBSERVABILITY_REMOTE_HOST}
       tls:
         mode: Terminate
         certificateRefs:

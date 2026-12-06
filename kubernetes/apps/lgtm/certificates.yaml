@@ -7,7 +7,7 @@ metadata:
 spec:
   secretName: observability-tls
   dnsNames:
-    - observability.${DNS_DOMAIN}
+    - ${OBSERVABILITY_REMOTE_HOST}
   issuerRef:
     kind: ClusterIssuer
     name: letsencrypt-dns01

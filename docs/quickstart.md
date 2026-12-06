@@ -26,7 +26,8 @@ A project is your own repository. It holds what is yours: the hosts, the cluster
 
    `init` writes `autark8s.yaml` (the project's settings), `mise.toml` (the tools of the CLI's release, pinned), the settings under `kubernetes/settings/` and `talos/oidc.yaml` with placeholder values, and makes the folder a git repository. `mise install` brings the `autark8s-*` commands and every tool they call.
 
-3. Check the machine:
+3. Set your domain and the certificates' contact address in `kubernetes/settings/dns-vars.yaml`. Hosts and clusters send their metrics and logs to `https://observability.<your domain>`; if your ingest is elsewhere, set `observability.base_remote_url` in `autark8s.yaml` ([the project's settings](project/topology.md#autark8syaml-the-projects-settings)).
+4. Check the machine:
 
    ```sh
    autark8s-doctor admin
@@ -76,7 +77,7 @@ An admin can decrypt the project's secrets and log in to its hosts.
 
    It writes `ansible/inventory/host_vars/<host>.sops.yaml`. Commit it: a lost passphrase loses the host's encrypted drives.
 
-3. Say where hosts send their metrics and logs, once for all hosts. [Observability](capabilities/observability.md#the-hosts) has the two values.
+3. Give the hosts their password for the ingest, once for all hosts. [Observability](capabilities/observability.md#the-hosts) has the command.
 4. Install the host and set it up:
 
    ```sh
@@ -128,9 +129,9 @@ An admin can decrypt the project's secrets and log in to its hosts.
    autark8s-render-cluster-vars <cluster>
    ```
 
-   Every cluster gets Cilium, cert-manager, metrics and Alloy. The second command writes the cluster's name, node network and address pools from the topology; run it again after you change them.
+   Every cluster gets Cilium, cert-manager, metrics and Alloy. The second command writes the cluster's name, node network and address pools from the topology, and the ingest every cluster sends to into `kubernetes/settings/observability-vars.yaml`; run it again after you change them, the domain or `observability.base_remote_url`.
 
-2. Set the project's settings, once, in `kubernetes/settings/`: your repository's two URLs in `repo-vars.yaml`, and your domain and the certificates' contact address in `dns-vars.yaml`.
+2. Set your repository's two URLs, once, in `kubernetes/settings/repo-vars.yaml`.
 3. Add the optional parts the cluster needs:
 
    ```sh
