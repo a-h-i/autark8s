@@ -18,7 +18,8 @@ KEY = re.compile(r"^[A-Za-z0-9+/]+={0,2}$")
 MARKER = re.compile(r"^AUTARK8S-INSTALLER-HOSTKEY (ssh-ed25519 [A-Za-z0-9+/]+={0,2})$")
 KEYS = {
     "root": "findmnt -n -o SOURCE,FSTYPE /",
-    "tools": "for t in kexec curl cpio sha256sum ssh-keygen; do command -v $t >/dev/null 2>&1 || echo $t; done; echo checked",
+    "tools": "for t in kexec curl cpio sha256sum ssh-keygen; do command -v $t >/dev/null 2>&1 || echo $t; done; "
+    "if command -v apt-get >/dev/null 2>&1; then echo +apt-get; fi; echo checked",
     "firmware": "if [ -d /sys/firmware/efi ]; then echo uefi; else echo bios; fi",
     "bootorder": f"if [ -r {BOOT_ORDER} ]; then od -An -v -tx1 {BOOT_ORDER}; else echo none; fi",
     "lsblk": "lsblk --json --bytes --paths -o NAME,TYPE,SIZE,FSTYPE,PTTYPE,MOUNTPOINTS",
@@ -280,7 +281,11 @@ class Guard:
             if lines[-1:] != ["checked"]:
                 self.errors.append("observation tools isn't in its format: " + _command("tools", self.d))
             else:
-                missing = lines[:-1]
+                missing = [l for l in lines[:-1] if not l.startswith("+")]
+                # The jump's preparation installs kexec-tools where apt-get is there.
+                if "kexec" in missing and "+apt-get" in lines:
+                    missing.remove("kexec")
+                    self.notes.append("kexec isn't on the server: the install adds kexec-tools with apt-get")
                 p += [f"{t} isn't on the server" for t in missing]
         if self.firmware is not None and self.firmware not in ("uefi", "bios"):
             self.errors.append("observation firmware isn't in its format: " + _command("firmware", self.d))
@@ -348,6 +353,12 @@ class Guard:
             l.split()[1] for l in (self.resolv or "").splitlines() if l.startswith("nameserver ") and len(l.split()) > 1
         ]
         dns = self.d.get("nameservers") or [n for n in observed if not n.startswith("127.") and n != "::1"]
+        if not dns and self.d.get("project_nameservers"):
+            dns = self.d["project_nameservers"]
+            self.notes.append(
+                "the running system names no resolver the installer could reach: it gets the host's own, "
+                + " and ".join(dns)
+            )
         if not dns:
             p.append("/etc/resolv.conf names no resolver the installer could reach: set install_nameservers")
         if not p:

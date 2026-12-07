@@ -2,6 +2,7 @@
 # The AlmaLinux tree the installer's kernel, its initrd and the packages come from.
 install_tree: https://repo.almalinux.org/almalinux/10/BaseOS/x86_64/os
 # Resolvers for the installer and the installed system, in place of the ones the server uses now.
+# Empty: the server's own, or the host's resolvers from the project where the server's are only its loopback.
 install_nameservers: []
 # Extra arguments for the installer's kernel, and for the installed system's.
 install_installer_args: ""
