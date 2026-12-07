@@ -8,8 +8,8 @@ spec:
   interval: 1h
   url: oci://ghcr.io/a-h-i/autark8s/kubernetes
   ref:
-    tag: v0.0.1-rc.4
-    digest: sha256:96d1db2f0d372a5c08fa8147a592cd5744d23031947baa47d1ddfbcdcceee898
+    tag: v0.0.2
+    digest: sha256:7ff009abea9243749ed9fd36e94792ee4962c25b781307b3d2148525c97fe4c0
 ---
 # One tree from the project's files and the release: the release as kubernetes/autark8s/.
 apiVersion: source.extensions.fluxcd.io/v1beta1
