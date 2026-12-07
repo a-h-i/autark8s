@@ -1844,12 +1844,12 @@ web_docs_alert() {
 
 @test "web-docs passes for a platform alert that links to a page's route under the site's dev docs" {
   web_docs_tree
-  web_docs_alert https://autark8s.org/docs/dev/runbooks/two/
+  web_docs_alert https://autark8s.org/docs/latest/runbooks/two/
   run autark8s_check --root "$fx" --only web-docs
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
-  web_docs_alert 'https://autark8s.org/docs/dev/architecture/networking/cni/#a-heading'
+  web_docs_alert 'https://autark8s.org/docs/latest/architecture/networking/cni/#a-heading'
   run autark8s_check --root "$fx" --only web-docs
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
@@ -1858,7 +1858,7 @@ web_docs_alert() {
 
 @test "web-docs fails for a platform alert that links to a route the layout lacks, naming the file and the route" {
   web_docs_tree
-  web_docs_alert https://autark8s.org/docs/dev/runbooks/three/
+  web_docs_alert https://autark8s.org/docs/latest/runbooks/three/
   run autark8s_check --root "$fx" --only web-docs
   [ "$status" -eq 1 ]
   [[ "$output" == *"kubernetes/configs/demo/alerts.yaml: runbook_url names runbooks/three, which web-docs/nav.yaml has no page for"* ]]
@@ -1870,7 +1870,7 @@ web_docs_alert() {
     web_docs_alert "$url"
     run autark8s_check --root "$fx" --only web-docs
     [ "$status" -eq 1 ]
-    [[ "$output" == *"kubernetes/configs/demo/alerts.yaml: runbook_url $url isn't https://autark8s.org/docs/dev/<route>/"* ]]
+    [[ "$output" == *"kubernetes/configs/demo/alerts.yaml: runbook_url $url isn't https://autark8s.org/docs/latest/<route>/"* ]]
   done
 }
 

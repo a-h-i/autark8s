@@ -17,7 +17,7 @@
 #                                      oci://<repository>/tofu//cluster?tag=<tag>
 #   tag    gives each <reference@digest> the version <tag>.
 #
-# In the Kubernetes artifact, every link to https://autark8s.org/docs/dev/ becomes one to the docs of
+# In the Kubernetes artifact, every link to https://autark8s.org/docs/latest/ becomes one to the docs of
 # the tag's minor, https://autark8s.org/docs/vX.Y/.
 #
 # --plain-http is for a registry without TLS, as in a test. The registry's credentials are the
@@ -71,8 +71,8 @@ trap 'rm -rf "$work"' EXIT
 git -C "$root" archive "$sha" kubernetes tofu/modules | tar -x -C "$work"
 find "$work/tofu/modules" -type d -name tests -prune -exec rm -rf {} +
 minor=$(cut -d. -f1-2 <<<"$tag")
-{ grep -rlF 'https://autark8s.org/docs/dev/' "$work/kubernetes" || true; } | while IFS= read -r f; do
-  sed "s|https://autark8s.org/docs/dev/|https://autark8s.org/docs/$minor/|g" "$f" >"$f.tmp" && mv "$f.tmp" "$f"
+{ grep -rlF 'https://autark8s.org/docs/latest/' "$work/kubernetes" || true; } | while IFS= read -r f; do
+  sed "s|https://autark8s.org/docs/latest/|https://autark8s.org/docs/$minor/|g" "$f" >"$f.tmp" && mv "$f.tmp" "$f"
 done
 (cd "$work/tofu/modules" && zip -q -X -r "$work/modules.zip" .)
 
