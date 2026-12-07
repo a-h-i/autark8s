@@ -105,7 +105,12 @@ def render(sc):
     )
     out = {
         "root": {"rc": 0, "stdout": f"{sc['root']['source']} {sc['root']['fstype']}\n"},
-        "tools": {"rc": 0, "stdout": "".join(t + "\n" for t in sc.get("tools_missing", [])) + "checked\n"},
+        "tools": {
+            "rc": 0,
+            "stdout": "".join(t + "\n" for t in sc.get("tools_missing", []))
+            + ("+apt-get\n" if sc.get("apt") else "")
+            + "checked\n",
+        },
         "firmware": {"rc": 0, "stdout": sc.get("firmware", "uefi") + "\n"},
         "bootorder": {"rc": 0, "stdout": order_out},
         "lsblk": {"rc": 0, "stdout": json.dumps({"blockdevices": disks}, indent=1) + "\n"},

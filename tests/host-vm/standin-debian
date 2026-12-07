@@ -9,7 +9,8 @@
 # when the cache (.cache/host-vm, or $HOST_VM_CACHE) has none for this script.
 # The folder holds a kernel (vmlinuz) and an initramfs that is the whole system
 # (initrd.img): Debian with systemd, an SSH server that takes root's keys, a
-# DHCP client, and the tools a rescue system has. The install scenario starts
+# DHCP client, and the tools a rescue system has, but no kexec and no package
+# lists, as a provider's rescue system can be. The install scenario starts
 # a VM in it to install from a system that is not AlmaLinux. It is built in a
 # container from Debian's image, with podman or docker; no root is needed.
 set -euo pipefail
@@ -45,7 +46,7 @@ exec 3>&1 1>&2
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y --no-install-recommends linux-image-cloud-amd64 systemd-sysv udev kmod dbus \
-  openssh-server openssh-client kexec-tools curl ca-certificates cpio \
+  openssh-server openssh-client curl ca-certificates cpio \
   util-linux iproute2 lvm2 mdadm efibootmgr procps
 ln -sf /sbin/init /init
 printf '[Match]\nName=en* eth*\n\n[Network]\nDHCP=yes\n' > /etc/systemd/network/80-dhcp.network

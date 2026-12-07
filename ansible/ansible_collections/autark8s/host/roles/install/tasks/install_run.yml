@@ -52,6 +52,7 @@
           has_passphrase: "{{ luks_passphrase is defined }}"
           passphrase_errors: "{{ install_passphrase_problems }}"
           nameservers: "{{ install_nameservers }}"
+          project_nameservers: "{{ resolvers_servers | default([]) }}"
 
     - name: Observe the server, read only
       ansible.builtin.raw: "{{ item.cmd }}"

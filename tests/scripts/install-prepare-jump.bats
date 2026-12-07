@@ -78,3 +78,46 @@ sys.exit(1) if data[size:start].strip(b"\0") else print(start)' "$1" "$2"
   (cd "$BATS_TEST_TMPDIR/out" && tail -c +9 "$kept" | cpio --quiet -i)
   grep -q 'BEGIN OPENSSH PRIVATE KEY' "$BATS_TEST_TMPDIR/out/ks.cfg"
 }
+
+# without_kexec: the stubs without kexec, on a PATH that has none, and an apt-get that records its calls
+# and, unless APT_FAILS is set, installs the kexec stub.
+without_kexec() {
+  mv "$stubs/kexec" "$BATS_TEST_TMPDIR/kexec.pkg"
+  bare=$BATS_TEST_TMPDIR/bare
+  mkdir -p "$bare"
+  for t in sh cat rm cp mv head tr cut sed grep printf dd cpio find sha256sum ssh-keygen stat wc mkdir gzip awk; do
+    p=$(command -v "$t") && ln -sf "$p" "$bare/$t"
+  done
+  cat >"$stubs/apt-get" <<STUB
+#!/bin/sh
+echo "\$DEBIAN_FRONTEND \$*" >> "$BATS_TEST_TMPDIR/apt.log"
+[ -z "\${APT_FAILS:-}" ] || exit 100
+[ "\$1" != install ] || cp "$BATS_TEST_TMPDIR/kexec.pkg" "$stubs/kexec"
+STUB
+  chmod +x "$stubs/apt-get"
+}
+
+@test "a system without kexec and with apt-get gets kexec-tools, after an update, and then jumps" {
+  without_kexec
+  tree 1000
+  kept=$BATS_TEST_TMPDIR/kept.img
+  cd "$work"
+  PATH=$stubs:$bare TREE_DIR=$BATS_TEST_TMPDIR/tree KEPT=$kept run sh "$repo/ansible/ansible_collections/autark8s/host/roles/install/files/prepare-jump.sh" http://tree ""
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [ "$(sed -n 1p "$BATS_TEST_TMPDIR/apt.log")" = "noninteractive update -q" ]
+  [ "$(sed -n 2p "$BATS_TEST_TMPDIR/apt.log")" = "noninteractive install -y -q kexec-tools" ]
+  [ -s "$kept" ]
+  [[ "${lines[-1]}" == "AUTARK8S-INSTALLER-HOSTKEY ssh-ed25519 "* ]]
+}
+
+@test "when kexec-tools can't be installed, the jump is not prepared and the message says so" {
+  without_kexec
+  tree 1000
+  cd "$work"
+  APT_FAILS=1 PATH=$stubs:$bare TREE_DIR=$BATS_TEST_TMPDIR/tree KEPT=$BATS_TEST_TMPDIR/kept.img run sh "$repo/ansible/ansible_collections/autark8s/host/roles/install/files/prepare-jump.sh" http://tree ""
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"kexec isn't on the server, and apt-get could not install kexec-tools"* ]]
+  [ ! -e "$BATS_TEST_TMPDIR/kept.img" ]
+}

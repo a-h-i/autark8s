@@ -276,6 +276,18 @@ refused() {
   judge
   refused "G2 running system: kexec isn't on the server" "G2 running system: cpio isn't on the server"
   use host-1-rescue
+  sc '.tools_missing = ["kexec"] | .apt = true'
+  render
+  judge
+  allowed
+  [[ "$(notes)" == *"kexec isn't on the server: the install adds kexec-tools with apt-get"* ]]
+  use host-1-rescue
+  sc '.tools_missing = ["kexec", "cpio"] | .apt = true'
+  render
+  judge
+  refused "G2 running system: cpio isn't on the server"
+  [[ "$(errors)" != *kexec* ]]
+  use host-1-rescue
   render
   obs '.commands.tools.stdout = "kexec\n"'
   judge
@@ -339,6 +351,20 @@ refused() {
   judge
   allowed
   [ "$(yq -p json -o json -I0 '.facts.uplink.dns' <<<"$output")" = '["192.0.2.9"]' ]
+  use host-1-rescue
+  sc '.resolvers = ["127.0.0.53"]'
+  render
+  decl '.project_nameservers = ["192.0.2.53", "192.0.2.54"]'
+  judge
+  allowed
+  [ "$(yq -p json -o json -I0 '.facts.uplink.dns' <<<"$output")" = '["192.0.2.53","192.0.2.54"]' ]
+  [[ "$(notes)" == *"the running system names no resolver the installer could reach: it gets the host's own, 192.0.2.53 and 192.0.2.54"* ]]
+  use host-1-rescue
+  render
+  decl '.project_nameservers = ["192.0.2.99"]'
+  judge
+  allowed
+  [ "$(yq -p json -o json -I0 '.facts.uplink.dns' <<<"$output")" = '["192.0.2.53","192.0.2.54"]' ]
 }
 
 @test "G3: the drives must be exactly the host file's, by their by-id names" {
