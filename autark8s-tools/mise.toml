@@ -15,7 +15,7 @@ opentofu = "1.13.11"
 talosctl = "1.14.7"
 # sops encrypts the secrets in the repo, with age keys (autark8s-secret-skeleton, autark8s-unlock).
 sops = "3.13.3"
-age = "1.3.2"
+age = "1.4.0"
 # yq reads YAML and JSON in the scripts and the checks.
 yq = "4.54.3"
 # jv validates the topology files against share/schemas/ (the topology-schema check).
