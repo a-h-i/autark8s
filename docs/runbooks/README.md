@@ -4,7 +4,7 @@ One per goal: the path to it. A runbook opens with its goal and what triggers it
 
 | Runbook                                                                      | Goal                                                                                               |
 | ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| [set-up-a-workstation.md](set-up-a-workstation.md)                           | A person can work on the repo from their machine, with the access their role needs                 |
+| [set-up-a-workstation.md](set-up-a-workstation.md)                           | A person can work on the project's repository from their machine, with the access their role needs |
 | [create-a-cluster.md](create-a-cluster.md)                                   | A new cluster that Flux manages                                                                    |
 | [add-a-host-to-a-cluster.md](add-a-host-to-a-cluster.md)                     | An existing cluster has VMs on one more host                                                       |
 | [add-an-app.md](add-an-app.md)                                               | An app runs on a cluster, reachable by those who use it and by nothing else                        |
