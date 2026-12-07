@@ -5,6 +5,11 @@
 # The config ISO: volume label `metal-iso`, holding config.yaml. Talos reads it
 # on first boot only; later config changes go through talos_machine.
 
+# Follows the VM's system disk, whichever of the two resources holds it: its id is known only once it is created.
+resource "terraform_data" "system_disk" {
+  input = one(concat(libvirt_volume.system[*].id, libvirt_volume.system_controlplane[*].id))
+}
+
 resource "terraform_data" "config_iso" {
   triggers_replace = sha256(var.machine_config)
 
@@ -18,6 +23,8 @@ resource "terraform_data" "config_iso" {
   lifecycle {
     # First boot only: a config change must not rebuild the ISO.
     ignore_changes = [triggers_replace]
+    # A VM whose system disk is created again boots for the first time again, and needs its ISO's file.
+    replace_triggered_by = [terraform_data.system_disk]
   }
 }
 

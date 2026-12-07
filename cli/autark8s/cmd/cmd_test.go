@@ -149,3 +149,29 @@ func TestAddClusterTopologyTakesSeveralHosts(t *testing.T) {
 		t.Errorf("both hosts are not listed:\n%s", raw)
 	}
 }
+
+func TestSOPSRenderTellsToReEncryptOnlyWhenRecipientsChange(t *testing.T) {
+	root := t.TempDir()
+	if _, err := run(t, "init", root); err != nil {
+		t.Fatal(err)
+	}
+	key := "age1" + strings.Repeat("a", 58)
+	out, err := run(t, "--project", root, "admin", "add:age", "ada", key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "sops updatekeys") {
+		t.Errorf("a new recipient, and no word about re-encrypting: %q", out)
+	}
+	byHand := "creation_rules:\n  - path_regex: (talos|tofu|ansible|accounts)/.*\\.sops\\.ya?ml$\n    age: " + key + "\n"
+	if err := os.WriteFile(filepath.Join(root, ".sops.yaml"), []byte(byHand), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err = run(t, "--project", root, "sops", "render")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "sops updatekeys") || !strings.Contains(out, "every path keeps its recipients") {
+		t.Errorf("the same recipients written by hand: %q", out)
+	}
+}

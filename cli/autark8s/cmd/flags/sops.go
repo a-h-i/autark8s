@@ -12,12 +12,16 @@ import (
 
 // RenderSOPS rewrites the project's SOPS configuration and tells out what a person does next.
 func RenderSOPS(out io.Writer, root string) error {
-	changed, err := project.RenderSOPS(root)
+	change, err := project.RenderSOPS(root)
 	if err != nil {
 		return err
 	}
-	if !changed {
+	switch change {
+	case project.SOPSUnchanged:
 		fmt.Fprintf(out, "%s is current\n", project.SOPSFile)
+		return nil
+	case project.SOPSRewritten:
+		fmt.Fprintf(out, "wrote %s: every path keeps its recipients, so no secret needs re-encrypting\n", project.SOPSFile)
 		return nil
 	}
 	fmt.Fprintf(out, "wrote %s\n", project.SOPSFile)

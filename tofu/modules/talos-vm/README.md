@@ -32,7 +32,7 @@ One libvirt VM for a Talos node, with its disks and its first-boot config ISO.
 - **Canonical cpusets:** libvirt stores a cpuset sorted, with consecutive cores as ranges (`0,1,2,3` becomes `0-3`), and the provider fails when the value comes back different. The module converts the topology's lists to that form.
 - **ISO volumes declare format `iso`, not `raw`:** libvirt detects an ISO file's format as `iso`, and the provider fails when the declared format differs.
 - **Serial console without a `source`:** the provider requires `source.pty.path` if a pty source is given, but libvirt allocates that path at boot. So the serial device sets only `target.port = 0`.
-- **The config ISO is built once:** `terraform_data.config_iso` ignores changes to its `triggers_replace` (a hash of the config). A config change then reaches the node only through `talos_machine`, and leaves the VM and its ISO alone. A rebuilt VM gets a fresh ISO, because the `terraform_data` is created with it.
+- **The config ISO is built once:** `terraform_data.config_iso` ignores changes to its `triggers_replace` (a hash of the config). A config change then reaches the node only through `talos_machine`, and leaves the VM and its ISO alone. A rebuilt VM gets a fresh ISO: the `terraform_data` is replaced whenever the VM's system disk is created again (`replace_triggered_by`, through `terraform_data.system_disk`, which follows the disk's id), so a VM that lost its volumes, as on a reinstalled host, has its ISO's file built again before the upload.
 
 ## Tests
 
@@ -51,7 +51,7 @@ One libvirt VM for a Talos node, with its disks and its first-boot config ISO.
   - The volume `<vm>-config.iso` stays in the storage pool, attached as `sdb`, for the VM's life.
   - It holds the node's whole machine config, secrets included. Root and `qemu` on the host can read it.
   - The node's system disk holds the same config.
-- **Re-creating a config ISO volume after the build folder is gone:**
+- **Re-creating only a config ISO volume after the build folder is gone:**
   - The build folder is on tmpfs, so it's empty after a reboot.
-  - If `libvirt_volume.config_iso` must be created again then, the upload fails: `terraform_data.config_iso` ignores changes, so it doesn't rebuild the ISO.
-  - Replacing `terraform_data.config_iso` at the same time should rebuild it, with `-replace` on that VM's `terraform_data.config_iso`. This hasn't been tried.
+  - A VM that is rebuilt gets its ISO's file again, with its system disk. If only `libvirt_volume.config_iso` must be created again, while the system disk stays, nothing rebuilds the file and the upload fails.
+  - Then replace the build with the volume: `-replace` on that VM's `terraform_data.config_iso`. This worked on a real cluster.

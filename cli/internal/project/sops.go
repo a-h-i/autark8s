@@ -9,8 +9,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
+	"strings"
 	"text/template"
+
+	"gopkg.in/yaml.v3"
 )
 
 // SOPSFile is the name of the file that says who can decrypt what.
@@ -49,18 +53,74 @@ func sopsConfig(root string) ([]byte, error) {
 	return out.Bytes(), err
 }
 
+// SOPSChange is what a render did to the SOPS configuration.
+type SOPSChange int
+
+const (
+	// SOPSUnchanged: the file was already what the project file gives.
+	SOPSUnchanged SOPSChange = iota
+	// SOPSRewritten: the file's text changed, and every path keeps its recipients.
+	SOPSRewritten
+	// SOPSRecipientsChanged: some path has other recipients than before, so secrets need re-encrypting.
+	SOPSRecipientsChanged
+)
+
 // RenderSOPS writes the SOPS configuration of the project at root from its project file, and says
-// whether the file changed.
-func RenderSOPS(root string) (bool, error) {
+// what changed.
+func RenderSOPS(root string) (SOPSChange, error) {
 	want, err := sopsConfig(root)
 	if err != nil {
-		return false, err
+		return SOPSUnchanged, err
 	}
 	path := filepath.Join(root, SOPSFile)
-	if have, err := os.ReadFile(path); err == nil && bytes.Equal(have, want) {
-		return false, nil
+	have, err := os.ReadFile(path)
+	if err == nil && bytes.Equal(have, want) {
+		return SOPSUnchanged, nil
 	}
-	return true, os.WriteFile(path, want, 0o644)
+	change := SOPSRecipientsChanged
+	if before, ok := sopsRecipients(have); err == nil && ok {
+		if after, ok := sopsRecipients(want); ok && reflect.DeepEqual(before, after) {
+			change = SOPSRewritten
+		}
+	}
+	return change, os.WriteFile(path, want, 0o644)
+}
+
+// sopsRecipients reads a SOPS configuration's rules in order, each as its path pattern followed by its
+// age recipients, sorted. It says false for a file it can't read that way.
+func sopsRecipients(config []byte) ([][]string, bool) {
+	var file struct {
+		Rules []struct {
+			Path string `yaml:"path_regex"`
+			Age  any    `yaml:"age"`
+		} `yaml:"creation_rules"`
+	}
+	if yaml.Unmarshal(config, &file) != nil || len(file.Rules) == 0 {
+		return nil, false
+	}
+	var rules [][]string
+	for _, r := range file.Rules {
+		var keys []string
+		switch age := r.Age.(type) {
+		case string:
+			for _, k := range strings.Split(age, ",") {
+				keys = append(keys, strings.TrimSpace(k))
+			}
+		case []any:
+			for _, k := range age {
+				s, ok := k.(string)
+				if !ok {
+					return nil, false
+				}
+				keys = append(keys, s)
+			}
+		default:
+			return nil, false
+		}
+		sort.Strings(keys)
+		rules = append(rules, append([]string{r.Path}, keys...))
+	}
+	return rules, true
 }
 
 // SOPSIsCurrent says whether the SOPS configuration of the project at root is what its project file gives.
