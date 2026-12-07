@@ -14,7 +14,7 @@ setup() {
     "$co/tofu/modules/topology" "$co/docs" "$seen" "$BATS_TEST_TMPDIR/bin"
   cp "$repo/scripts/publish-oci" "$co/scripts/"
   echo flux >"$co/kubernetes/cluster/kustomization.yaml"
-  printf 'zot\nrunbook_url: https://autark8s.org/docs/dev/troubleshooting/zot/\n' >"$co/kubernetes/apps/zot/helmrelease.yaml"
+  printf 'zot\nrunbook_url: https://autark8s.org/docs/latest/troubleshooting/zot/\n' >"$co/kubernetes/apps/zot/helmrelease.yaml"
   echo main >"$co/tofu/modules/cluster/main.tf"
   echo test >"$co/tofu/modules/cluster/tests/cluster.tftest.hcl"
   echo fixture >"$co/tofu/modules/cluster/tests/fixtures/host.yaml"
@@ -79,7 +79,7 @@ STUB
   run "$co/scripts/publish-oci" push v0.2.0-rc.1 registry.example.com/org/autark8s
   [ "$status" -eq 0 ]
   [ "$(sed -n 2p "$seen/flux-tree/apps/zot/helmrelease.yaml")" = "runbook_url: https://autark8s.org/docs/v0.2/troubleshooting/zot/" ]
-  [ "$(git -C "$co" show v0.1.0:kubernetes/apps/zot/helmrelease.yaml | sed -n 2p)" = "runbook_url: https://autark8s.org/docs/dev/troubleshooting/zot/" ]
+  [ "$(git -C "$co" show v0.1.0:kubernetes/apps/zot/helmrelease.yaml | sed -n 2p)" = "runbook_url: https://autark8s.org/docs/latest/troubleshooting/zot/" ]
 }
 
 @test "the module package is every module at the tag, without its tests" {

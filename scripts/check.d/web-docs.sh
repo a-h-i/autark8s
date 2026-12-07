@@ -13,7 +13,7 @@
 # - No `was:` is a live route, and none is on two pages.
 # - `releases` and routes under it are reserved; a glob never takes an excluded file.
 # - The top-level `index` is a listed page or section index.
-# - Every runbook_url under kubernetes/ is https://autark8s.org/docs/dev/<route>/, a route of a page
+# - Every runbook_url under kubernetes/ is https://autark8s.org/docs/latest/<route>/, a route of a page
 #   or index; scripts/publish-oci gives a release its own docs in place of dev.
 
 # _web_docs_regex GLOB: an anchored regex; `*` stops at `/`, `**` does not.
@@ -175,8 +175,8 @@ check_web_docs() {
     url=${line#*runbook_url:}
     url=${url#"${url%%[![:space:]\"\']*}"}
     url=${url%%[\"\' ]*}
-    if [[ ! $url =~ ^https://autark8s\.org/docs/dev/([a-z0-9/-]+)/(#.*)?$ ]]; then
-      echo "$f: runbook_url $url isn't https://autark8s.org/docs/dev/<route>/"
+    if [[ ! $url =~ ^https://autark8s\.org/docs/latest/([a-z0-9/-]+)/(#.*)?$ ]]; then
+      echo "$f: runbook_url $url isn't https://autark8s.org/docs/latest/<route>/"
       bad=1
     elif [[ -z ${routes[${BASH_REMATCH[1]}]:-} ]]; then
       echo "$f: runbook_url names ${BASH_REMATCH[1]}, which web-docs/nav.yaml has no page for"
