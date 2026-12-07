@@ -189,7 +189,7 @@ func TestInitLinksTheAgentsToTheDocsOfItsToolsVersion(t *testing.T) {
 	}{
 		{Tools{Release: "v0.1.2"}, "https://autark8s.org/docs/v0.1/runbooks/"},
 		{Tools{Release: "v0.0.1-rc.5"}, "https://autark8s.org/docs/v0.0/runbooks/"},
-		{Tools{Folder: "../autark8s/autark8s-tools"}, "https://autark8s.org/docs/dev/runbooks/"},
+		{Tools{Folder: "../autark8s/autark8s-tools"}, "https://autark8s.org/docs/latest/runbooks/"},
 	} {
 		dir := t.TempDir()
 		if _, err := Init(dir, c.tools); err != nil {

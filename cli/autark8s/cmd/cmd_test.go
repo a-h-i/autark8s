@@ -175,3 +175,28 @@ func TestSOPSRenderTellsToReEncryptOnlyWhenRecipientsChange(t *testing.T) {
 		t.Errorf("the same recipients written by hand: %q", out)
 	}
 }
+
+func TestInitWithoutToolsPinsTheReleaseOfTheCLIItself(t *testing.T) {
+	for version, docs := range map[string]string{"0.0.1": "v0.0", "1.4.2-rc.3": "v1.4"} {
+		root := t.TempDir()
+		var out bytes.Buffer
+		cmd := New(version)
+		cmd.SetOut(&out)
+		cmd.SetErr(&out)
+		cmd.SetArgs([]string{"init", root})
+		if err := cmd.Execute(); err != nil {
+			t.Fatalf("%s: %v\n%s", version, err, out.String())
+		}
+		mise, _ := os.ReadFile(filepath.Join(root, "mise.toml"))
+		if !strings.Contains(string(mise), "v"+version) {
+			t.Errorf("%s: mise.toml does not pin the release v%s:\n%s", version, version, mise)
+		}
+		if strings.Contains(string(mise), version+"/mise.toml") || strings.Contains(string(mise), version+"/bin") {
+			t.Errorf("%s: mise.toml takes the version for a folder:\n%s", version, mise)
+		}
+		agents, _ := os.ReadFile(filepath.Join(root, "AGENTS.md"))
+		if !strings.Contains(string(agents), "https://autark8s.org/docs/"+docs+"/") {
+			t.Errorf("%s: AGENTS.md does not link the docs of %s", version, docs)
+		}
+	}
+}

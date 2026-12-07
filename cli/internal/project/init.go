@@ -47,14 +47,14 @@ func (t Tools) Collection() string {
 	return "https://github.com/a-h-i/autark8s/releases/download/" + t.Release + "/autark8s-host-" + strings.TrimPrefix(t.Release, "v") + ".tar.gz"
 }
 
-// Docs is the website's documentation for the tools' version: a release's minor, or dev for a folder.
+// Docs is the website's documentation for the tools' version: a release's minor, or latest for a folder.
 func (t Tools) Docs() string {
 	if t.Folder != "" {
-		return "https://autark8s.org/docs/dev"
+		return "https://autark8s.org/docs/latest"
 	}
 	parts := strings.SplitN(strings.TrimPrefix(t.Release, "v"), ".", 3)
 	if len(parts) < 2 {
-		return "https://autark8s.org/docs/dev"
+		return "https://autark8s.org/docs/latest"
 	}
 	return "https://autark8s.org/docs/v" + parts[0] + "." + parts[1]
 }

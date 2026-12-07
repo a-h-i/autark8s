@@ -7,6 +7,7 @@ package cmd
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -32,12 +33,13 @@ func initCommand(version string) *cobra.Command {
 			if len(args) == 1 {
 				dir = args[0]
 			}
-			if tools == "" && version != "dev" {
-				tools = version
-			}
-			from, err := project.ParseTools(tools)
-			if err != nil {
-				return err
+			// A release's binary carries its tag without the v.
+			from := project.Tools{Release: "v" + strings.TrimPrefix(version, "v")}
+			if tools != "" || version == "dev" {
+				var err error
+				if from, err = project.ParseTools(tools); err != nil {
+					return err
+				}
 			}
 			created, err := project.Init(dir, from)
 			if len(created) > 0 {
