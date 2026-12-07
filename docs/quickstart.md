@@ -33,7 +33,7 @@ A project is your own repository. It holds what is yours: the hosts, the cluster
    autark8s-doctor admin
    ```
 
-   It says what is missing to decrypt secrets and run OpenTofu: your age key, `XDG_RUNTIME_DIR` in memory, `xorriso`. On macOS, `autark8s-ramdisk` makes the in-memory folder.
+   It says what is missing to decrypt secrets and run OpenTofu: your age key, `XDG_RUNTIME_DIR` in memory, `xorriso`. On macOS, `autark8s-ramdisk` makes the in-memory folder. [Setting up a workstation](runbooks/set-up-a-workstation.md) has the commands for each: [`xorriso`](runbooks/set-up-a-workstation.md#2-the-root-step-admin), [bash 5 on macOS](runbooks/set-up-a-workstation.md#3-the-tools) and [the folder in memory](runbooks/set-up-a-workstation.md#5-a-folder-in-memory-admin).
 
 ## 2. Add yourself as an admin
 
