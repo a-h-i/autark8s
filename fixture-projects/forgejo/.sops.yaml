@@ -1,5 +1,5 @@
-# Managed by the autark8s CLI from autark8s.yaml: who can decrypt what, by path. `autark8s sops render`
-# rewrites it; do not edit by hand.
+# Managed by the autark8s CLI from autark8s.yaml: who can decrypt what, by path.
+# `autark8s sops render` rewrites it; do not edit by hand.
 #
 # - The first rule that matches a file's path wins. There's no catch-all, so encrypting anywhere else fails.
 # - Rules use unanchored path_regex, so relative and absolute paths both match.

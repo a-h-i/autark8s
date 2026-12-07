@@ -32,8 +32,8 @@ func TestTheSOPSConfigGivesEachClusterTheAdminsAndItsOwnKey(t *testing.T) {
 	if _, err := SetClusterAgeKey(root, "b", testAge("b")); err != nil {
 		t.Fatal(err)
 	}
-	if changed, err := RenderSOPS(root); err != nil || !changed {
-		t.Fatalf("changed %v, %v", changed, err)
+	if change, err := RenderSOPS(root); err != nil || change != SOPSRecipientsChanged {
+		t.Fatalf("change %v, %v", change, err)
 	}
 	got := readSOPS(t, root)
 	for _, want := range []string{
@@ -49,8 +49,8 @@ func TestTheSOPSConfigGivesEachClusterTheAdminsAndItsOwnKey(t *testing.T) {
 	if strings.Contains(got, "kubernetes/a/") {
 		t.Error("a rule for a cluster with no key")
 	}
-	if changed, err := RenderSOPS(root); err != nil || changed {
-		t.Errorf("a second render: changed %v, %v", changed, err)
+	if change, err := RenderSOPS(root); err != nil || change != SOPSUnchanged {
+		t.Errorf("a second render: change %v, %v", change, err)
 	}
 	if current, err := SOPSIsCurrent(root); err != nil || !current {
 		t.Errorf("current %v, %v", current, err)
@@ -134,5 +134,48 @@ func TestRemoveAdminTakesTheWholeEntryButNotTheLastWhoCanDecrypt(t *testing.T) {
 	}
 	if _, err := RemoveAdmin(root, "nobody"); err == nil {
 		t.Error("removed an admin who is not there")
+	}
+}
+
+func TestRenderingOverAHandWrittenFileSaysWhetherTheRecipientsChanged(t *testing.T) {
+	root := tofuProject(t)
+	if _, err := AddAdminAgeKey(root, "ada", testAge("a")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SetClusterAgeKey(root, "b", testAge("b")); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, SOPSFile)
+	write := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rules := func(cluster, admins string) string {
+		return "# written by hand\ncreation_rules:\n" +
+			"  - path_regex: kubernetes/b/.*\\.sops\\.ya?ml$\n    encrypted_regex: ^(data|stringData)$\n    age: " + cluster + "\n" +
+			"  - path_regex: (talos|tofu|ansible|accounts)/.*\\.sops\\.ya?ml$\n    age: " + admins + "\n"
+	}
+
+	// The same recipients for the same paths, written another way and in another order.
+	write(rules(testAge("b")+","+testAge("a"), "["+testAge("a")+"]"))
+	if change, err := RenderSOPS(root); err != nil || change != SOPSRewritten {
+		t.Errorf("the same recipients: change %v, %v", change, err)
+	}
+	// One recipient more than the project file gives.
+	write(rules(testAge("b")+","+testAge("a")+","+testAge("x"), testAge("a")))
+	if change, err := RenderSOPS(root); err != nil || change != SOPSRecipientsChanged {
+		t.Errorf("another recipient: change %v, %v", change, err)
+	}
+	// Another path for the same recipients.
+	write(strings.Replace(rules(testAge("b")+","+testAge("a"), testAge("a")), "kubernetes/b/", "kubernetes/other/", 1))
+	if change, err := RenderSOPS(root); err != nil || change != SOPSRecipientsChanged {
+		t.Errorf("another path: change %v, %v", change, err)
+	}
+	// A file that can't be read as rules.
+	write("creation_rules: [unclosed\n")
+	if change, err := RenderSOPS(root); err != nil || change != SOPSRecipientsChanged {
+		t.Errorf("an unreadable file: change %v, %v", change, err)
 	}
 }
