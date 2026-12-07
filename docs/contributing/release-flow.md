@@ -6,15 +6,15 @@ A release is a tag, `vX.Y.Z`, or `vX.Y.Z-rc.N` for a candidate. A candidate is a
 
 ## 1. What a release publishes
 
-| Part                    | Where it goes                                                               | Built by                  |
-| ----------------------- | --------------------------------------------------------------------------- | ------------------------- |
-| The `autark8s` CLI      | `autark8s-<version>-<os>-<arch>.tar.gz` on the GitHub release               | `scripts/build-release`   |
-| The tools               | `autark8s-tools-<version>.tar.gz` on the GitHub release                     | `scripts/build-release`   |
-| The host collection     | `autark8s-host-<version>.tar.gz` on the GitHub release                      | `scripts/build-release`   |
-| The checksums           | `SHA256SUMS` on the GitHub release                                          | `scripts/build-release`   |
-| The Kubernetes artifact | `ghcr.io/a-h-i/autark8s/kubernetes:<tag>`, a Flux artifact of `kubernetes/` | `scripts/publish-oci`     |
-| The OpenTofu modules    | `ghcr.io/a-h-i/autark8s/tofu:<tag>`, one module package of `tofu/modules/`  | `scripts/publish-oci`     |
-| The notes               | The GitHub release's description, from `docs/releases/vX.Y.Z.md`            | `scripts/prepare-release` |
+| Part                    | Where it goes                                                                                                                    | Built by                  |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
+| The `autark8s` CLI      | `autark8s-<version>-<os>-<arch>.tar.gz` on the GitHub release                                                                    | `scripts/build-release`   |
+| The tools               | `autark8s-tools-<version>.tar.gz` on the GitHub release                                                                          | `scripts/build-release`   |
+| The host collection     | `autark8s-host-<version>.tar.gz` on the GitHub release                                                                           | `scripts/build-release`   |
+| The checksums           | `SHA256SUMS` on the GitHub release                                                                                               | `scripts/build-release`   |
+| The Kubernetes artifact | `ghcr.io/a-h-i/autark8s/kubernetes:<tag>`, a Flux artifact of `kubernetes/`, its links to `docs/dev/` pointed at the tag's minor | `scripts/publish-oci`     |
+| The OpenTofu modules    | `ghcr.io/a-h-i/autark8s/tofu:<tag>`, one module package of `tofu/modules/`                                                       | `scripts/publish-oci`     |
+| The notes               | The GitHub release's description, from `docs/releases/vX.Y.Z.md`                                                                 | `scripts/prepare-release` |
 
 ## 2. The notes, and `scripts/prepare-release`
 

@@ -24,7 +24,7 @@ spec:
           annotations:
             summary: A node is short of memory, disk or process IDs, and its kubelet may evict pods.
             description: "Node {{ $labels.node }} has reported {{ $labels.condition }} for 15 minutes."
-            runbook_url: https://github.com/a-h-i/autark8s/blob/main/docs/troubleshooting/pods-short-of-resources.md
+            runbook_url: https://autark8s.org/docs/dev/troubleshooting/pods-short-of-resources/
         - alert: NodeFilesystemFilling
           # The node's disks only: memory-backed and read-only mounts, and the claims under the kubelet's pods, are left out.
           expr: |

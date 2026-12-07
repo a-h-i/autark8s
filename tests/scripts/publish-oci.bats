@@ -14,7 +14,7 @@ setup() {
     "$co/tofu/modules/topology" "$co/docs" "$seen" "$BATS_TEST_TMPDIR/bin"
   cp "$repo/scripts/publish-oci" "$co/scripts/"
   echo flux >"$co/kubernetes/cluster/kustomization.yaml"
-  echo zot >"$co/kubernetes/apps/zot/helmrelease.yaml"
+  printf 'zot\nrunbook_url: https://autark8s.org/docs/dev/troubleshooting/zot/\n' >"$co/kubernetes/apps/zot/helmrelease.yaml"
   echo main >"$co/tofu/modules/cluster/main.tf"
   echo test >"$co/tofu/modules/cluster/tests/cluster.tftest.hcl"
   echo fixture >"$co/tofu/modules/cluster/tests/fixtures/host.yaml"
@@ -34,7 +34,7 @@ setup() {
 #!/bin/sh
 echo "\$*" >"$seen/flux-args"
 while [ \$# -gt 0 ]; do
-  if [ "\$1" = --path ]; then (cd "\$2" && find . -type f | LC_ALL=C sort) >"$seen/flux-files"; fi
+  if [ "\$1" = --path ]; then (cd "\$2" && find . -type f | LC_ALL=C sort) >"$seen/flux-files"; rm -rf "$seen/flux-tree"; cp -R "\$2" "$seen/flux-tree"; fi
   shift
 done
 echo '{"digest": "sha256:aaaa", "repository": "x"}'
@@ -69,6 +69,17 @@ STUB
   run "$co/scripts/publish-oci" push v0.1.0 registry.example.com/org/autark8s
   [ "$status" -eq 0 ]
   [ "$(cat "$seen/flux-files")" = "$(printf './apps/zot/helmrelease.yaml\n./cluster/kustomization.yaml')" ]
+}
+
+@test "the Kubernetes artifact links to the docs of the release's minor, not dev" {
+  run "$co/scripts/publish-oci" push v0.1.0 registry.example.com/org/autark8s
+  [ "$status" -eq 0 ]
+  [ "$(sed -n 2p "$seen/flux-tree/apps/zot/helmrelease.yaml")" = "runbook_url: https://autark8s.org/docs/v0.1/troubleshooting/zot/" ]
+  git -C "$co" tag v0.2.0-rc.1 v0.1.0
+  run "$co/scripts/publish-oci" push v0.2.0-rc.1 registry.example.com/org/autark8s
+  [ "$status" -eq 0 ]
+  [ "$(sed -n 2p "$seen/flux-tree/apps/zot/helmrelease.yaml")" = "runbook_url: https://autark8s.org/docs/v0.2/troubleshooting/zot/" ]
+  [ "$(git -C "$co" show v0.1.0:kubernetes/apps/zot/helmrelease.yaml | sed -n 2p)" = "runbook_url: https://autark8s.org/docs/dev/troubleshooting/zot/" ]
 }
 
 @test "the module package is every module at the tag, without its tests" {
