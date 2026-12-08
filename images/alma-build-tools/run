@@ -4,11 +4,13 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Build this folder's image and run a command in it, in the checkout, as the caller.
-# Usage: images/<name>-build-tools/run [--build] [COMMAND [ARGS...]]
+# Usage: images/<name>-build-tools/run [--build | --root] [COMMAND [ARGS...]]
 #
 # The image is tagged autark8s-<name>-build-tools:<release>, the release taken
 # from the BASE tag in the folder's Dockerfile, so each release's image is kept.
 # --build builds the image, prints its name and runs nothing.
+# --root runs the command as root in the container, such as dnf in a package test;
+# with podman that is still the caller outside it.
 # With no COMMAND it runs bash.
 # The checkout is mounted at /src, the working directory.
 # IMAGE_RUNTIME picks podman or docker; otherwise podman, else docker.
@@ -23,9 +25,13 @@ die() {
   exit 1
 }
 
-build_only=
+build_only=''
+as_root=''
 if [[ ${1-} == --build ]]; then
   build_only=1
+  shift
+elif [[ ${1-} == --root ]]; then
+  as_root=1
   shift
 fi
 
@@ -45,11 +51,13 @@ case $runtime in
     docker buildx build --load -q -t "$image" -f "$here/Dockerfile" "$repo" >/dev/null
     # The caller's uid, so what the command writes into the checkout stays theirs.
     user=(--user "$(id -u):$(id -g)")
+    [[ -z $as_root ]] || user=()
     ;;
   podman)
     podman build -q -t "$image" -f "$here/Dockerfile" "$repo" >/dev/null
     # label=disable: on SELinux hosts the mounted checkout is unreadable otherwise.
     user=(--userns=keep-id --security-opt label=disable)
+    [[ -z $as_root ]] || user=(--security-opt label=disable)
     ;;
   *) die "unknown runtime: $runtime (podman or docker)" ;;
 esac

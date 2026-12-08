@@ -4,16 +4,17 @@ The SELinux policy for the collectors autark8s runs on a host, in refpolicy's la
 
 ## What is here
 
-| File                         | What it holds                                                                                                                              |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `autark8s.te`, `autark8s.if` | The base module: the `autark8s_collector` attribute, what every collector does, and the template that makes a collector's domain and types |
-| `<module>.te`, `.if`, `.fc`  | A collector's module, which calls `autark8s_collector_template`                                                                            |
-| `<module>_port.cil`          | A collector's metrics port label, a module in CIL: a refpolicy module can't label a port                                                   |
-| `autark8s-selinux.spec`      | The packages: `autark8s-selinux` with the base module, and `autark8s-selinux-<collector>` with each collector's modules                    |
-| `<module>.checks`            | The permissions the module's job needs, which `make check` requires the policy to grant                                                    |
-| `delta`                      | What this checkout changes in the policy against a git ref                                                                                 |
-| `check-rules`                | Checks that a compiled policy grants each permission a `.checks` file lists, unconditionally, with `sesearch`                              |
-| `Makefile`                   | Builds, diffs and checks, in the distribution's build-tools image                                                                          |
+| File                         | What it holds                                                                                                                                                                                                    |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `autark8s.te`, `autark8s.if` | The base module: the `autark8s_collector` attribute, what every collector does, and the template that makes a collector's domain and types                                                                       |
+| `<module>.te`, `.if`, `.fc`  | A collector's module, which calls `autark8s_collector_template`                                                                                                                                                  |
+| `<module>_port.cil`          | A collector's metrics port label, a module in CIL: a refpolicy module can't label a port                                                                                                                         |
+| `autark8s-selinux.spec`      | The packages: `autark8s-selinux` with the base module, and `autark8s-selinux-<collector>` with each collector's modules                                                                                          |
+| `<module>.checks`            | The permissions the module's job needs, which `make check` requires the policy to grant                                                                                                                          |
+| `delta`                      | What this checkout changes in the policy against a git ref                                                                                                                                                       |
+| `test-rpm`                   | Installs, upgrades and erases the packages as root in the image, and checks the modules, port labels and file labels after each step. SELinux is off in a container, so no file is relabelled: a host shows that |
+| `check-rules`                | Checks that a compiled policy grants each permission a `.checks` file lists, unconditionally, with `sesearch`                                                                                                    |
+| `Makefile`                   | Builds, diffs and checks, in the distribution's build-tools image                                                                                                                                                |
 
 ## Build, diff and check
 
@@ -24,6 +25,7 @@ make DIST=alma          # each module's .pp
 make diff DIST=alma     # sediff.txt: the release's policy with the modules, against it as shipped
 make check DIST=alma    # the policy with the modules grants what each .checks file lists
 make rpm DIST=alma      # the packages from autark8s-selinux.spec, linted with rpmlint
+make test-rpm DIST=alma # install, upgrade and erase them in the image, checking the policy store
 make clean
 ```
 
