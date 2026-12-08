@@ -7,11 +7,31 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+
+	"filippo.io/age"
 )
 
-// testAge is a made-up age recipient; fill tells two apart.
-func testAge(fill string) string { return "age1" + strings.Repeat(fill, 58) }
+var (
+	testAgesMu sync.Mutex
+	testAges   = map[string]string{}
+)
+
+// testAge is a generated age recipient, the same for the same fill; fill tells two apart.
+func testAge(fill string) string {
+	testAgesMu.Lock()
+	defer testAgesMu.Unlock()
+	if r, ok := testAges[fill]; ok {
+		return r
+	}
+	id, err := age.GenerateX25519Identity()
+	if err != nil {
+		panic(err)
+	}
+	testAges[fill] = id.Recipient().String()
+	return testAges[fill]
+}
 
 func readSOPS(t *testing.T, root string) string {
 	t.Helper()

@@ -382,6 +382,8 @@ Manage the project's admins
 * [autark8s](#autark8s)	 - Create and maintain autark8s projects
 * [autark8s admin add:age](#autark8s-admin-addage)	 - Let an admin decrypt the project's secrets
 * [autark8s admin add:ssh](#autark8s-admin-addssh)	 - Add an admin's SSH public key to the project
+* [autark8s admin check:age](#autark8s-admin-checkage)	 - Check the admins' age keys in the project
+* [autark8s admin check:ssh](#autark8s-admin-checkssh)	 - Check the admins' SSH public keys in the project
 * [autark8s admin remove](#autark8s-admin-remove)	 - Remove an admin from the project
 
 ## autark8s admin add:age
@@ -445,6 +447,74 @@ autark8s admin add:ssh <name> <public key | path to its file> [flags]
 
 ```text
   -h, --help   help for add:ssh
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s admin](#autark8s-admin)	 - Manage the project's admins
+
+## autark8s admin check:age
+
+Check the admins' age keys in the project
+
+**Synopsis**
+
+Reads every `admins.<name>.age_key` in `autark8s.yaml` and prints each admin whose key is not one `add:age` would write: a key that does not parse as an age recipient, or another admin or a cluster has. It changes nothing, and fails when a key is wrong.
+
+```text
+autark8s admin check:age [flags]
+```
+
+**Examples**
+
+```text
+  autark8s admin check:age
+```
+
+**Options**
+
+```text
+  -h, --help   help for check:age
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s admin](#autark8s-admin)	 - Manage the project's admins
+
+## autark8s admin check:ssh
+
+Check the admins' SSH public keys in the project
+
+**Synopsis**
+
+Reads every `admins.<name>.ssh_key` in `autark8s.yaml` and prints each admin whose key is not one `add:ssh` would write: a key that does not parse as its kind, has a comment, or another admin has. It changes nothing, and fails when a key is wrong.
+
+```text
+autark8s admin check:ssh [flags]
+```
+
+**Examples**
+
+```text
+  autark8s admin check:ssh
+```
+
+**Options**
+
+```text
+  -h, --help   help for check:ssh
 ```
 
 **Options inherited from parent commands**

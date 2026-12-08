@@ -24,7 +24,7 @@ The notes tell an adopter what a release changes for them. They are not a histor
 - **A change gets no line when** an adopter would never meet it: tests, fixtures and CI, a refactor, the wording of a page, what a failure prints, a fix to something no release has shipped, the tooling of this repository.
 - **In doubt, ask what the adopter would do with the line.** If the answer is nothing, leave it out.
 
-The line goes into `docs/releases/next.md` in the same change, under one of four headings:
+The line goes into `docs/releases/next.md` in the same change, under one of five headings:
 
 | Heading       | What goes under it                                                             |
 | ------------- | ------------------------------------------------------------------------------ |
@@ -32,6 +32,7 @@ The line goes into `docs/releases/next.md` in the same change, under one of four
 | `## Added`    | A component, command, setting or check they can now use                        |
 | `## Changed`  | A default, a behaviour or a check's rule they will meet, different from before |
 | `## Fixed`    | A fault of a published release that they could have hit, and what happens now  |
+| `## Notes`    | Anything else about the release the adopter should know                        |
 
 A line says what changes for the adopter and what to do about it, in their terms: the command, the setting, the file in their project. It does not say how the change was made.
 
@@ -41,7 +42,7 @@ scripts/prepare-release vX.Y.Z
 
 - **What it writes:** `docs/releases/vX.Y.Z.md`, from the sections of `next.md` as written, plus a Dependencies section: the pins added, removed or changed since the last published full release, or `First release.` when there is none. It then empties `next.md`.
 - **Run again for the same version,** it appends the new lines of `next.md` to the file's sections and rebuilds Dependencies. That is how notes written between two candidates reach the version's file.
-- **What it refuses:** a version that is already tagged, uncommitted changes, and a `next.md` with a heading other than the four, or with none of them on the first run.
+- **What it refuses:** a version that is already tagged, uncommitted changes, and a `next.md` with a heading other than the five, or with none of them on the first run.
 - **What it leaves to you:** it commits and tags nothing. It prints the `git add`, `git commit` and `git tag -s` commands, the tag signed, with the next candidate's number.
 
 The commit goes to `main` like any other, and its CI runs. The tag goes on that commit or a later one of `main`, whose CI is green: the workflow reads the notes from the tag's commit.

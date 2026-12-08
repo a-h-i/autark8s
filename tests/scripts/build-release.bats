@@ -59,7 +59,6 @@ STUB
   "$repo/scripts/build-release" v1.2.3 "$out"
   list=$(tar -tzf "$out/autark8s-tools-1.2.3.tar.gz" | sed 's|^\./||')
   grep -qx share/.editorconfig <<<"$list"
-  grep -qx share/.gitleaks.toml <<<"$list"
   grep -qx bin/autark8s-check <<<"$list"
   grep -qx mise.toml <<<"$list"
   if grep -q '^autark8s-tools' <<<"$list"; then

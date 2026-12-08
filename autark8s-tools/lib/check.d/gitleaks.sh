@@ -3,12 +3,12 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# No secret in the tree, by gitleaks' default rules (the project's .gitleaks.toml, else the tree's).
+# No secret in the tree, by the tree's .gitleaks.toml, else gitleaks' default rules.
 check_gitleaks() {
-  local report rc config=$CHECK_HOME/share/.gitleaks.toml
-  [[ ! -f $REPO_ROOT/.gitleaks.toml ]] || config=$REPO_ROOT/.gitleaks.toml
+  local report rc config=()
+  [[ ! -f $REPO_ROOT/.gitleaks.toml ]] || config=(--config "$REPO_ROOT/.gitleaks.toml")
   report=$(mktemp) || return 1
-  gitleaks dir . --config "$config" --no-banner --redact \
+  gitleaks dir . ${config[@]+"${config[@]}"} --no-banner --redact \
     --log-level error --report-format json --report-path "$report"
   rc=$?
   if ((rc != 0)) && [[ -s $report ]]; then

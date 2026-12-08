@@ -5,14 +5,16 @@ package project
 
 import (
 	"bytes"
-	"encoding/base64"
-	"encoding/binary"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
+	"filippo.io/age"
+	"golang.org/x/crypto/ssh"
 	"gopkg.in/yaml.v3"
 )
 
@@ -39,13 +41,8 @@ func publicKey(key string) (string, error) {
 	if !sshKeyTypes[kind] {
 		return "", fmt.Errorf("%q is not a kind of SSH public key this takes", kind)
 	}
-	blob, err := base64.StdEncoding.DecodeString(data)
-	if err != nil {
-		return "", fmt.Errorf("the key's data is not base64")
-	}
-	// The data starts with the key's type again, as a length and the text.
-	if len(blob) < 4 || int(binary.BigEndian.Uint32(blob)) != len(kind) || !bytes.HasPrefix(blob[4:], []byte(kind)) {
-		return "", fmt.Errorf("the key's data is not a %s key", kind)
+	if _, _, _, _, err := ssh.ParseAuthorizedKey([]byte(kind + " " + data)); err != nil {
+		return "", fmt.Errorf("the key's data is not a %s key: %w", kind, err)
 	}
 	return kind + " " + data, nil
 }
@@ -99,7 +96,78 @@ func AddAdminSSHKey(root, name, key string) (bool, error) {
 	return true, setValue(root, []string{"admins", name, "ssh_key"}, key)
 }
 
-var ageRecipient = regexp.MustCompile(`^age1[0-9a-z]{58,}$`)
+// CheckAdminSSHKeys returns what is wrong with the admins' SSH keys in the project file of the project
+// at root, one line per admin, by name: a key that does not parse, has a comment, or another admin has.
+func CheckAdminSSHKeys(root string) ([]string, error) {
+	have, err := ReadSettings(root)
+	if err != nil {
+		return nil, err
+	}
+	names := slices.Sorted(maps.Keys(have.Admins))
+	owner := map[string]string{}
+	var problems []string
+	for _, name := range names {
+		key := have.Admins[name].SSHKey
+		if key == "" {
+			continue
+		}
+		parsed, err := publicKey(key)
+		switch {
+		case err != nil:
+			problems = append(problems, fmt.Sprintf("%s: %v", name, err))
+		case parsed != key:
+			problems = append(problems, fmt.Sprintf("%s: the key has more than its type and data, such as a comment", name))
+		case owner[parsed] != "":
+			problems = append(problems, fmt.Sprintf("%s: the key is %s's too", name, owner[parsed]))
+		default:
+			owner[parsed] = name
+		}
+	}
+	return problems, nil
+}
+
+// ageRecipient returns why the text is not an age recipient: an X25519 or hybrid post-quantum public key.
+func ageRecipient(recipient string) error {
+	var err error
+	if strings.HasPrefix(recipient, "age1pq1") {
+		_, err = age.ParseHybridRecipient(recipient)
+	} else {
+		_, err = age.ParseX25519Recipient(recipient)
+	}
+	return err
+}
+
+// CheckAdminAgeKeys returns what is wrong with the admins' age keys in the project file of the project
+// at root, one line per admin, by name: a key that does not parse, or another admin or a cluster has.
+func CheckAdminAgeKeys(root string) ([]string, error) {
+	have, err := ReadSettings(root)
+	if err != nil {
+		return nil, err
+	}
+	cluster := map[string]string{}
+	for name, c := range have.Clusters {
+		cluster[c.AgeKey] = name
+	}
+	owner := map[string]string{}
+	var problems []string
+	for _, name := range slices.Sorted(maps.Keys(have.Admins)) {
+		key := have.Admins[name].AgeKey
+		if key == "" {
+			continue
+		}
+		switch err := ageRecipient(key); {
+		case err != nil:
+			problems = append(problems, fmt.Sprintf("%s: the key is not an age recipient: %v", name, err))
+		case owner[key] != "":
+			problems = append(problems, fmt.Sprintf("%s: the key is %s's too", name, owner[key]))
+		case cluster[key] != "":
+			problems = append(problems, fmt.Sprintf("%s: the key is the %s cluster's too", name, cluster[key]))
+		default:
+			owner[key] = name
+		}
+	}
+	return problems, nil
+}
 
 // AddAdminAgeKey sets admins.<name>.age_key in the project file of the project at root to the age
 // recipient, and says whether the file changed: an admin who has this recipient changes nothing.
@@ -107,8 +175,8 @@ func AddAdminAgeKey(root, name, recipient string) (bool, error) {
 	if !adminName.MatchString(name) {
 		return false, fmt.Errorf("the name %q must be letters, digits, dots, dashes, underscores or @, at most 64", name)
 	}
-	if !ageRecipient.MatchString(recipient) {
-		return false, fmt.Errorf("%q is not an age recipient: it starts with age1, as `age-keygen -y` prints it", recipient)
+	if err := ageRecipient(recipient); err != nil {
+		return false, fmt.Errorf("not an age recipient, as `age-keygen -y` prints it: %w", err)
 	}
 	have, err := ReadSettings(root)
 	if err != nil {
@@ -175,8 +243,8 @@ func SetClusterAgeKey(root, cluster, recipient string) (bool, error) {
 	if _, err := os.Stat(filepath.Join(root, "topology", "clusters", cluster+".yaml")); err != nil {
 		return false, fmt.Errorf("the project has no cluster %s (topology/clusters/%s.yaml)", cluster, cluster)
 	}
-	if !ageRecipient.MatchString(recipient) {
-		return false, fmt.Errorf("%q is not an age recipient: it starts with age1, as autark8s-cluster-key-init prints it", recipient)
+	if err := ageRecipient(recipient); err != nil {
+		return false, fmt.Errorf("not an age recipient, as autark8s-cluster-key-init prints it: %w", err)
 	}
 	have, err := ReadSettings(root)
 	if err != nil {

@@ -10,7 +10,7 @@
 # section: the pins added, removed or changed since the last published release
 # (scripts/last-release), or `First release.` when there is none; it compares the
 # pins as Renovate tracked them in each tree. next.md may
-# hold only the headings Breaking, Added, Changed and Fixed, at least one.
+# hold only the headings Breaking, Added, Changed, Fixed and Notes, at least one.
 # Run again for a version whose file exists, it appends next.md's lines to the
 # file's sections, adds the sections the file lacks in that order, and rebuilds
 # Dependencies; next.md may then be empty. It first fetches the tags of origin, when there is one. It refuses a version already tagged
@@ -42,14 +42,17 @@ rerun=0
 bad=$(grep -nE '^#([[:space:]]|$)|^#+[^#[:space:]]' "$root/$notes" | head -1 || true)
 [[ -z $bad ]] || die "prepare-release: $notes line ${bad%%:*} is not a ## heading with a space after it: \"${bad#*:}\""
 
-allowed=(Breaking Added Changed Fixed)
+allowed=(Breaking Added Changed Fixed Notes)
+sections=$(IFS='|' && printf '%s' "${allowed[*]}")
+headings=$(printf '## %s, ' "${allowed[@]}")
+headings=${headings%, }
 
 # check_layout <file> <title>: refuse text above the first heading, other than the title, and, with a title, any other heading than the sections and Dependencies.
 check_layout() {
   local bad
-  bad=$(awk -v title="$2" '
+  bad=$(awk -v title="$2" -v sections="^($sections|Dependencies)$" '
     /^## / { name = substr($0, 4); sub(/[[:space:]]+$/, "", name); seen = 1
-             if (title != "" && name !~ /^(Breaking|Added|Changed|Fixed|Dependencies)$/) { print NR ": " $0; exit }
+             if (title != "" && name !~ sections) { print NR ": " $0; exit }
              next }
     !seen && NF && !(title != "" && $0 == title) { print NR ": " $0; exit }' "$1")
   [[ -z $bad ]] || die "prepare-release: ${1#"$root"/} line ${bad%%:*} is not allowed: \"${bad#*: }\""
@@ -64,10 +67,10 @@ while IFS= read -r heading; do
   if [[ " ${allowed[*]} " == *" $name "* ]]; then
     found=1
   else
-    die "prepare-release: $notes has the heading \"$heading\"; only ## Breaking, ## Added, ## Changed and ## Fixed are allowed"
+    die "prepare-release: $notes has the heading \"$heading\"; only $headings are allowed"
   fi
 done < <(grep -E '^##([[:space:]]|$)' "$root/$notes" || true)
-((found || rerun)) || die "prepare-release: $notes has none of ## Breaking, ## Added, ## Changed, ## Fixed"
+((found || rerun)) || die "prepare-release: $notes has none of $headings"
 
 last=$(cd "$root" && "$here/last-release") || die "prepare-release: could not find the last release"
 
@@ -98,9 +101,9 @@ fi
 # split <file> <dir>: write each allowed section's lines to <dir>/<name>.
 split() {
   mkdir -p "$2"
-  awk -v dir="$2" '
+  awk -v dir="$2" -v sections="^($sections)$" '
     /^## / { name = substr($0, 4); sub(/[[:space:]]+$/, "", name)
-             out = (name ~ /^(Breaking|Added|Changed|Fixed)$/) ? dir "/" name : ""; next }
+             out = (name ~ sections) ? dir "/" name : ""; next }
     /^# /  { out = ""; next }
     out    { print >> out }' "$1"
 }

@@ -1,0 +1,13 @@
+# gitleaks config for this repo's gitleaks check: what a project skips, plus what only this repo has.
+title = "autark8s platform"
+
+[extend]
+path = "cli/internal/project/starter/gitleaks.toml"
+
+[[allowlists]]
+description = "The host VM test's images and logs, which git ignores."
+paths = ['''^\.cache/host-vm/''']
+
+[[allowlists]]
+description = "The CLI's key tests. They hold made-up keys and a private key's first line, with no key after it."
+paths = ['''^cli/internal/project/admin_test\.go$''']

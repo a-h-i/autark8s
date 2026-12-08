@@ -24,6 +24,7 @@ var starterFiles = [][2]string{
 	{"editorconfig", ".editorconfig"},
 	{"prettierrc.yaml", ".prettierrc.yaml"},
 	{"prettierignore", ".prettierignore"},
+	{"gitleaks.toml", ".gitleaks.toml"},
 	{"talos/oidc.yaml", "talos/oidc.yaml"},
 	{"kubernetes/settings/kustomization.yaml", "kubernetes/settings/kustomization.yaml"},
 	{"kubernetes/settings/dns-vars.yaml", "kubernetes/settings/dns-vars.yaml"},

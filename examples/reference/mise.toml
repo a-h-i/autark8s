@@ -1,6 +1,8 @@
 # The tools this project runs, pinned. Install them with `mise install`; after a change here, run `mise lock`.
 # The tools the autark8s scripts run, as release v0.0.2 pins them. A pin in [tools] below wins.
-include = ["git::https://github.com/a-h-i/autark8s.git//autark8s-tools/mise.toml?ref=v0.0.2"]
+include = [
+  "git::https://github.com/a-h-i/autark8s.git//autark8s-tools/mise.toml?ref=v0.0.2",
+]
 
 # The autark8s CLI and the autark8s scripts and checks: two archives of one release.
 [tool_alias]
@@ -20,13 +22,38 @@ matching_regex = "^autark8s-tools-"
 prettier = "3.10.2"
 
 [settings]
+# Tasks run in parallel print each task's output whole, in order, every line
+# prefixed with the task's name.
+task.output = "keep-order"
 # Platforms `mise lock` records download URLs and checksums for.
-lockfile_platforms = ["linux-x64", "linux-arm64", "linux-x64-musl", "linux-arm64-musl", "macos-x64", "macos-arm64"]
+lockfile_platforms = [
+  "linux-x64",
+  "linux-arm64",
+  "linux-x64-musl",
+  "linux-arm64-musl",
+  "macos-x64",
+  "macos-arm64",
+]
 
 # `mise run check`: the static checks.
 [tasks.check]
 description = "Run the static checks (autark8s-check)"
 run = "autark8s-check"
+
+# `mise run autark8s-admin-checks`: the admins' SSH and age keys, checked in parallel. Each check runs again only when autark8s.yaml changed.
+[tasks.autark8s-admin-checks]
+description = "Run the admin validity key checks"
+run = [{ tasks = ["autark8s-admin-check-ssh", "autark8s-admin-check-age"] }]
+
+[tasks.autark8s-admin-check-ssh]
+description = "Check the admins' SSH keys (autark8s admin check:ssh)"
+sources = ["autark8s.yaml"]
+run = "autark8s admin check:ssh"
+
+[tasks.autark8s-admin-check-age]
+description = "Check the admins' age keys (autark8s admin check:age)"
+sources = ["autark8s.yaml"]
+run = "autark8s admin check:age"
 
 # `mise run ansible-deps`: the Ansible collections pinned in ansible/requirements.yml, which autark8s-ansible runs.
 [tasks.ansible-deps]
@@ -41,7 +68,14 @@ depends = ["format-yaml", "format-json", "format-markdown"]
 # yq first: Prettier alone breaks a block text with an explicit indent when it moves the key.
 [tasks.format-yaml]
 description = "Format YAML: yq, then Prettier"
-sources = ["**/*.yaml", "**/*.yml", "!@gitignore", "!ansible/**", "!**/*.sops.*", "!.mise/locks/**"]
+sources = [
+  "**/*.yaml",
+  "**/*.yml",
+  "!@gitignore",
+  "!ansible/**",
+  "!**/*.sops.*",
+  "!.mise/locks/**",
+]
 run = [
   "echo {{ task_source_files() | join(sep=' ') }} | xargs -n 1 -P 8 yq -i .",
   "prettier --write --log-level warn {{ task_source_files() | join(sep=' ') }}",
