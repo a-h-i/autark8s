@@ -75,6 +75,10 @@ These are tested on rendered scenarios and stubs, on this machine. None reaches 
   - `stat -c %a` exists only in GNU: a test tries it first and falls back to `stat -f %Lp`;
   - `wc -l` pads its count with spaces on macOS: use it in `$((...))`, never in a string;
   - `/var` is a symlink to `/private/var` on macOS, so a test that compares paths builds its fixture from `$(cd "$BATS_TEST_TMPDIR" && pwd -P)`.
+- **`rg` and `fd` aren't in the shipped tools.** The root `mise.toml` pins them for contributors, but adopters don't have them, so code under `autark8s-tools/` can't use them. By default both skip hidden files and what `.gitignore`, `.ignore` and the user's global gitignore exclude:
+  - `rg --hidden` and `fd --hidden` (`-H`) include hidden files;
+  - `rg --no-ignore --hidden` (`-uu`) and `fd --no-ignore --hidden` (`-u`) include ignored files too, such as `ansible/collections/` and `.cache/`;
+  - the files git would commit still come from `git ls-files`, since both tools also read ignore files git doesn't.
 - **Code that runs on a host stays Linux:** the probes `autark8s-robot` sends over SSH, the Ansible roles, the rescue system's commands. A test that runs such code on this machine skips unless it has Linux and the GNU tools: `load linux-only`, then `linux_only "<why>"` ([tests/scripts/linux-only.bash](../../tests/scripts/linux-only.bash)).
 - **The macOS RAM disk is tested with stubs** of `uname`, `df`, `hdiutil` and `diskutil` from [macos-stubs.bash](../../tests/scripts/macos-stubs.bash), so those tests run on Linux too.
 - **The BSD job isn't macOS.** It can't see macOS-only behaviour such as the `/var` symlink, `hdiutil` and `diskutil`. A change in those areas still needs a run on a Mac. The job skips `talos-validate`, which needs podman or Docker.

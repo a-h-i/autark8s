@@ -22,6 +22,9 @@ ruff = "0.17.6"
 cosign = "3.1.6"
 oras = "1.4.0"
 go = "1.27.4"
+# rg and fd search files; adopters don't have them (docs/contributing/test-writing-guide.md).
+ripgrep = "16.0.0"
+fd = "10.5.2"
 
 # `mise run check`: the static checks.
 
