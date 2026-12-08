@@ -102,3 +102,10 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
 - **Decided (Ahmed):** autark8s needs a flow for describing, installing, recreating and retiring a host that assumes no provider specifics, only that the adopter can get the machine into rescue and reach it over SSH. `autark8s-robot` stays as a convenience for Hetzner on top of it.
 - **For the dev platform (Ahmed, on the lead's proposal):** it runs that flow, with the engine's CLI putting a host into rescue as a person or a BMC would, beside the Hetzner flow through the Robot stand-in. This narrows the 2026-12-06 rejection of rescue as a dev CLI verb: the Robot path still goes through the stand-in.
 - **Why:** the runbooks today reach rescue only through Robot, so an adopter outside Hetzner has no documented path. See findings.md.
+
+## 2026-12-08: rescue is for recovery only
+
+- **Decided (Ahmed):** the provider-neutral flow starts from whatever Linux a server runs, reached over SSH. The install `kexec`s into the installer from it, and where `kexec` is refused it boots the installer once through a one-shot GRUB or `BootNext` entry. Rescue is needed only to recover a stuck server or a failed install.
+- **For the dev platform:** a host VM in the provider-neutral flow boots an ordinary Linux image with the admins' SSH keys. The engine's CLI resets a host into a system running from memory only for recovery. This replaces the rescue step of the provider-neutral flow in the entry above.
+- **Why:** the install required a system running from memory only because of how it was first built around Hetzner's rescue. Starting from the installed system leaves it untouched until the installer writes, so a power cycle brings it back.
+- **Dropped:** shrinking a partition to bootstrap a second OS, and a distribution's rescue kernel entry. See issue #76.

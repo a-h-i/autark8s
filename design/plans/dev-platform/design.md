@@ -82,13 +82,17 @@ A project talks to parties outside itself. The engine provides a stand-in for ea
 | Object storage        | An S3 stand-in, named by the project's `state.endpoint`     | The OpenTofu state bucket and the observability stack's buckets |
 | The identity provider | A mock OIDC server, with claims per user from a config file | Sign-in to the clusters, Grafana, Radar, OpenBao and Forgejo    |
 
-Every path to a host needs a step that resets the machine and boots it into a system running from memory: Robot's rescue at Hetzner, a BMC, PXE or a person with a USB stick. The provider holds the hands either way. The engine interface keeps that step provider-neutral, and each stand-in translates one provider's API to it.
+**autark8s needs a flow that assumes no provider.** It assumes only that the adopter can reach the machine over SSH, on whatever Linux it runs. From there autark8s starts the install itself: it `kexec`s into the installer, as the install already does from a rescue system, and where `kexec` is refused it boots the installer once through a one-shot GRUB or `BootNext` entry. Describing the host, installing it, recreating and retiring it all follow that flow. `autark8s-robot` is a convenience for Hetzner on top of it, not the flow itself. The runbooks do not have this flow yet: issue #76, and [findings.md](findings.md).
 
-**autark8s needs a flow that assumes no provider.** It assumes only that the adopter can get a machine into rescue, by whatever means their provider offers, and reach it over SSH. Everything after that is autark8s's: describing the host, installing it, recreating and retiring it. `autark8s-robot` is a convenience for Hetzner on top of that flow, not the flow itself. The runbooks do not have this flow yet: issue #76, and [findings.md](findings.md).
+**Rescue is for recovery only.** Resetting a machine and booting it into a system running from memory is needed when a server is stuck or an install failed: Robot's rescue at Hetzner, a BMC, PXE or a person with a USB stick. The provider holds those hands. The engine interface keeps that step provider-neutral, and each stand-in translates one provider's API to it.
 
-**The dev platform runs both:** the provider-neutral flow, with the engine's CLI putting a host into rescue as a person or a BMC would, and the Hetzner flow through the Robot stand-in.
+**The dev platform runs both flows:**
 
-Applying a project to the dev platform is ordering its hardware: the servers exist and can be rescued, and nothing is installed or attached to a vSwitch yet. From there the documented path runs unchanged, starting with `autark8s-robot`.
+- **Provider-neutral:** a host VM boots an ordinary Linux image with the admins' SSH keys, and autark8s takes over through SSH. No rescue is involved.
+- **Hetzner:** through the Robot stand-in, as `autark8s-robot` does today.
+- **Recovery:** the engine's CLI resets a host and boots it into a system running from memory, as a person or a BMC would, for a stuck host or a failed install.
+
+Applying a project to the dev platform is ordering its hardware: the servers exist, and nothing is installed or attached to a vSwitch yet. In the provider-neutral flow they run an ordinary Linux reached over SSH; in the Hetzner flow they wait in Robot. From there the documented path runs unchanged.
 
 ## 8. The pieces (proposed, not decided)
 
