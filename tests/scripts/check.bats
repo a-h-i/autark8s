@@ -275,32 +275,43 @@ with_cli() {
   PATH=$BATS_FILE_TMPDIR/bin:$PATH
 }
 
-@test "admin-ssh-keys passes for the fixture's admins" {
+@test "admin-keys passes for the fixture's admins" {
   with_cli
   cp "$repo/fixture-projects/forgejo/autark8s.yaml" "$fx/"
-  run autark8s_check --root "$fx" --only admin-ssh-keys
+  run autark8s_check --root "$fx" --only admin-keys
   [ "$status" -eq 0 ]
 }
 
-@test "admin-ssh-keys fails for a key with a comment, naming its admin" {
+@test "admin-keys fails for a key with a comment, naming its admin" {
   with_cli
   yq '(.admins[] | select(has("ssh_key")) | .ssh_key) += " someone@laptop"' \
     "$repo/fixture-projects/forgejo/autark8s.yaml" >"$fx/autark8s.yaml"
   name=$(yq '.admins | to_entries | .[] | select(.value | has("ssh_key")) | .key' "$fx/autark8s.yaml" | head -1)
-  run autark8s_check --root "$fx" --only admin-ssh-keys
+  run autark8s_check --root "$fx" --only admin-keys
   [ "$status" -eq 1 ]
   [[ "$output" == *"autark8s.yaml: $name: the key has more than its type and data"* ]]
 }
 
-@test "admin-ssh-keys checks the project at the root, not the one around it" {
+@test "admin-keys fails for an age key with a typo, naming its admin" {
+  with_cli
+  name=$(yq '.admins | to_entries | .[] | select(.value | has("age_key")) | .key' \
+    "$repo/fixture-projects/forgejo/autark8s.yaml" | head -1)
+  yq ".admins[\"$name\"].age_key |= sub(\"^age1.\", \"age1\")" \
+    "$repo/fixture-projects/forgejo/autark8s.yaml" >"$fx/autark8s.yaml"
+  run autark8s_check --root "$fx" --only admin-keys
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"autark8s.yaml: $name: the key is not an age recipient"* ]]
+}
+
+@test "admin-keys checks the project at the root, not the one around it" {
   with_cli
   yq '(.admins[] | select(has("ssh_key")) | .ssh_key) += " someone@laptop"' \
     "$repo/fixture-projects/forgejo/autark8s.yaml" >"$BATS_TEST_TMPDIR/autark8s.yaml"
   cd "$BATS_TEST_TMPDIR"
-  run autark8s_check --root "$fx" --only admin-ssh-keys
+  run autark8s_check --root "$fx" --only admin-keys
   [ "$status" -eq 0 ]
   cp "$repo/fixture-projects/forgejo/autark8s.yaml" "$fx/"
-  run autark8s_check --root "$fx" --only admin-ssh-keys
+  run autark8s_check --root "$fx" --only admin-keys
   [ "$status" -eq 0 ]
 }
 
