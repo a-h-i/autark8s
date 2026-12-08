@@ -58,6 +58,8 @@ A script's header says what it does and how to call it. Read the header, not the
 - **Breaking changes:** say when a change makes an adopter act to take the release, or makes their project, hosts or clusters behave differently after it, and what they must do.
 - **Release notes:** `docs/releases/next.md` is for what an adopter needs to know, not a history of changes: git holds that. Add a line only for a breaking change as above. Tests, CI, refactors, diagnostics and fixes to something never released get none ([docs/contributing/release-flow.md](docs/contributing/release-flow.md#2-the-notes-and-scriptsprepare-release)).
 - **Nothing here proves a change live.** The checks and tests are static. Say so when a change needs a run on a real cluster or host to be trusted.
+- **Watch a VM run.** When a VM install, boot or test runs in the background, also start a watcher that wakes you within 5 minutes to check the VM's state: its console, address and disk writes. Don't wait only for the run to exit.
+- **Stop a process by its PID.** Find it with an exact match (`pgrep -x <name>`, or the PID the starting tool gave), check what it is, then `kill <pid>`. Never `pkill -f <pattern>`: the pattern also matches the shell running the command, and kills it.
 - **Keep your context small.** Search for the line you need instead of reading a long file. Send a large read, such as an upstream chart or source tree, to a subagent with a narrow question.
 - **Reports:**
   - The first line says what state the work is in: uncommitted, committed, or pushed.
