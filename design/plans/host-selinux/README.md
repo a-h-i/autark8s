@@ -16,10 +16,10 @@ A plan, not a description of the repo: nothing here is built yet.
 
 ## The design
 
-The policy is written in the refpolicy language (`.te`, `.if`, `.fc`), built with `selinux-policy-devel` against each release's interfaces, and shipped as RPMs from an autark8s dnf repo, which every host gets, as it gets EPEL and Grafana's. The package loads the modules and relabels what they cover; removing it removes them. The host playbook installs the version the autark8s release names, then sets the mode.
+The policy is written in the refpolicy language (`.te`, `.if`, `.fc`), built with `selinux-policy-devel` against each release's interfaces, and shipped as RPMs from an autark8s dnf repo, which every host gets, as it gets EPEL and Grafana's. The package loads the modules and relabels what they cover; removing it removes them. The host playbook installs the packages, and the install and host playbooks both set the mode.
 
-- **The repo is used as the Alloy role uses Grafana's:** GPG checks on the packages and the repo's metadata, the packages excluded so `update.yml` never moves them, and the exact version installed. A host's policy changes only with an autark8s release.
-- **The repo is our own:** packages built in our CI with `mock` in the maintainer image, against the AlmaLinux release itself; signed with our own key, packages and repo metadata both; every version kept, so each autark8s release's pin stays installable; served as a static tree under a domain the project controls.
+- **The repo is used as the Alloy role uses Grafana's:** GPG checks on the packages and the repo's metadata, but the packages are not excluded: `update.yml` updates them with the rest of the system. They follow what libvirt, AlmaLinux and Fedora keep stable within a release, which moves less than autark8s itself.
+- **The repo is our own:** packages built in our CI with `mock` in the maintainer image, against the AlmaLinux release itself; signed with our own key, packages and repo metadata both; every version kept, so a host can go back to an earlier one; served as a static tree under a domain the project controls.
 - **The signing key** is the project's, not a person's, and separate from the tag-signing keys in `.github/release-signing-keys/`:
   - **The primary** is kept in this repository, encrypted with SOPS to the maintainers' post-quantum age keys only; never to CI. A new `.sops.yaml` at the root holds rules for this repository's own maintenance files alone, apart from the example and fixture projects' rules, with no catch-all.
   - **A signing subkey** is the CI's secret; the build signs the packages and the repo's metadata with it.
@@ -39,10 +39,11 @@ The policy is written in the refpolicy language (`.te`, `.if`, `.fc`), built wit
 - **One domain per collector,** each declaring its types, calling the base and adding the access its job requires, so a collector gets nothing another needs, and an AVC names the collector.
 - **Rules come from the job, not from a run.** Each rule answers what the collector must do to do its job, on any system the platform supports, whether or not the lab happened to hit it. The lab checks that nothing is missing; it doesn't decide what is granted.
 - **Rules on types a system may lack go in `optional_policy` blocks,** so one module loads everywhere.
-- **The host playbook sets SELinux to enforcing** once the module is loaded, so the mode no longer depends on how the host was installed. There is no setting for it: a problem on a host is met by making the one denied domain permissive (`semanage permissive -a <domain>`), which the playbook leaves alone.
+- **The install and host playbooks set SELinux to enforcing explicitly,** so the mode no longer depends on how the host was installed. A problem on a host is met by making the one denied domain permissive (`semanage permissive -a <domain>`), which the playbooks leave alone. A per-host opt-out of enforcing is a later follow-up.
 - **Each new domain starts permissive (`permissive <domain>;`)** in the lab, until a run under enforcing with `dontaudit` off shows it denied nothing; then it ships enforcing.
+- **Tested in the existing host playbook runs** (`tests/host-vm/`), with no new run or variant: targeted asserts that the packages are installed and that no `autark8s_*` domain was denied.
 - **Proven on a lab VM per AlmaLinux minor release:** install from the hosts' tree, run the roles, enforce, reboot with a guest running, and read the denials with `dontaudit` off. The checks are static and can't prove a policy.
-- **Release notes say** that hosts load the module, the collectors change domain, and hosts switch to enforcing: a host left permissive changes behaviour with the release.
+- **Not a breaking change:** it fixes what adopters' hosts already have, a collector that fails under enforcing. No release note asks them to act.
 
 ### The libvirt exporter's job
 
@@ -94,7 +95,7 @@ For maintainers of autark8s developing the policy on a workstation, as a normal 
 
 ## Phases
 
-1. **The policy.** The autark8s repo, its signing and one build per AlmaLinux release, proven on the policy packages alone: `autark8s-selinux` (the base) and a subpackage per collector. The host playbook installs them and sets enforcing. The collectors stay where they are now, and the policy labels them there.
+1. **The policy.** The autark8s repo, its signing and one build per AlmaLinux release, proven on the policy packages alone: `autark8s-selinux` (the base) and a subpackage per collector. The host playbook installs them; the install and host playbooks set enforcing. The collectors stay where they are now, and the policy labels them there.
 2. **Packaging the rest.** The software Ansible installs on a host from outside AlmaLinux's repos moves into the autark8s repo as signed packages: smartctl_exporter (a tarball copied to `/usr/local/bin`), the libvirt exporter (an unsigned upstream RPM), and the rest of that list, settled when the phase starts. Each package depends on its policy subpackage.
 
 ## Out of scope
@@ -123,7 +124,9 @@ For maintainers of autark8s developing the policy on a workstation, as a normal 
 
 - **COPR.** Rejected (Ahmed): it keeps one build per package and project and deletes the rest after 14 days, so a release's pinned version disappears two weeks after the next build. COPR prunes per package name, so one project per release, or the version in the package's name (`autark8s-selinux-0.0.3`), would work around it; the second makes each version a separate package, so moving a release is an install and a removal with `Obsoletes`, not an upgrade.
 
-- **A per-host setting for the mode.** Rejected (Ahmed): hosts always enforce; issues will be found and fixed.
+- **A per-host setting for the mode.** Deferred (Ahmed): hosts enforce; a per-host opt-out is a later follow-up.
+
+- **The packages excluded from `update.yml`, the exact version pinned per autark8s release.** Rejected (Ahmed): the policy follows what libvirt and the distribution keep stable within a release, which is stabler than autark8s; `update.yml` updates it.
 
 - **The primary kept offline by one person, or in a private repo.** Rejected (Ahmed): it stays in this public repo, encrypted; we practice what we preach.
 
