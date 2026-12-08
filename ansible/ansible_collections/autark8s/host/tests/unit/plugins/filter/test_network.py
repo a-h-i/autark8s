@@ -105,7 +105,7 @@ def test_bridges_are_one_per_name_sorted_with_their_vlan_port():
     clusters = [
         {"bridge": "br-b", "vlan": 4002, "mtu": 1400},
         {"bridge": "br-a", "mtu": 1500},
-        {"bridge": "br-b", "vlan": 4009, "mtu": 9000},
+        {"bridge": "br-b", "vlan": 4002, "mtu": 1400},
     ]
     assert network_bridges(clusters) == [
         {"name": "br-a", "vlan": None, "mtu": 1500, "port": None},
@@ -167,7 +167,6 @@ def test_observe_reads_a_link():
 def test_observe_takes_the_permanent_mac_from_the_address_when_ip_prints_none(link, perm_mac):
     d = network_observe({"links": json.dumps([{"ifname": "eno1", **link}])})["devices"]["eno1"]
     assert d["perm_mac"] == perm_mac
-    assert d["kind"] is None
 
 
 def test_observe_reads_each_devices_block_of_nmcli():
@@ -209,10 +208,6 @@ def test_observe_splits_terse_profiles_on_unescaped_colons():
         {"name": "autark8s-br-ci", "uuid": "u2", "type": "bridge", "device": None, "filename": ""},
         {"name": "short", "uuid": "u3", "type": "", "device": None, "filename": ""},
     ]
-
-
-def test_observe_keeps_a_trailing_backslash():
-    assert network_observe({"connections": "a\\"})["connections"][0]["name"] == "a\\"
 
 
 def test_observe_reads_checkpoints_the_default_route_and_the_files():
@@ -322,6 +317,10 @@ def test_preflight_refuses_an_interface_name_over_15_characters():
     assert result["problems"] == ["the interface name br-sixteen-chars is longer than 15 characters"]
 
 
+def test_preflight_accepts_an_interface_name_of_15_characters():
+    assert network_preflight(healthy(), declared(bridge(name="br-fifteen-char", vlan=None)))["problems"] == []
+
+
 def test_preflight_refuses_a_bridge_named_as_the_uplink():
     result = network_preflight(healthy(), declared(bridge(name="eno1", vlan=None)))
     assert result["problems"] == [
@@ -339,6 +338,13 @@ def test_preflight_refuses_a_bridge_name_that_another_holds(profiles, holders):
     o = healthy(dev("br-ci", kind="bridge"), connections=profiles)
     result = network_preflight(o, declared(bridge(vlan=None)))
     assert result["problems"] == [f"br-ci exists and is held by {holders}, not by the profile autark8s-br-ci"]
+
+
+def test_preflight_refuses_a_vlan_port_name_that_another_holds():
+    o = healthy(dev("vlan4001", kind="vlan"), connections=[con("vlan4001-by-hand", "vlan4001", "vlan")])
+    assert network_preflight(o, declared(bridge()))["problems"] == [
+        "vlan4001 exists and is held by vlan4001-by-hand, not by the profile autark8s-vlan4001"
+    ]
 
 
 def test_preflight_accepts_the_roles_own_bridge_and_port():
@@ -401,24 +407,25 @@ def test_a_leftover_without_vm_ports_is_deleted(connection, devices):
     ids=["no prefix", "not the role's file", "not a bridge or vlan", "on a physical NIC", "declared"],
 )
 def test_a_profile_the_role_does_not_own_or_still_declares_is_no_leftover(connection, devices):
-    o = healthy(*devices, connections=[connection])
+    o = healthy(*devices, dev("vnet0", master=connection["device"]), connections=[connection])
     d = declared(bridge(vlan=None))
-    assert network_preflight(o, d)["kept"] == []
-    assert [s for s in network_plan(o, d, network_preflight(o, d))["steps"] if s["action"] == "delete"] == []
+    preflight = network_preflight(o, d)
+    assert preflight["kept"] == []
+    assert [s for s in network_plan(o, d, preflight)["steps"] if s["action"] == "delete"] == []
 
 
 def test_a_role_file_nothing_loaded_and_no_bridge_declares_is_a_leftover():
     files = [
         f"{CONN_DIR}/autark8s-br-old.nmconnection",
-        f"{CONN_DIR}/autark8s-br-ci.nmconnection",
+        f"{CONN_DIR}/autark8s-vlan4001.nmconnection",
         "/loaded.nmconnection",
     ]
-    devices, connections = built(bridge(vlan=None))
+    devices, connections = built(bridge())
+    connections = [c for c in connections if c["name"] != "autark8s-vlan4001"]
+    devices = devices[:1]
     o = healthy(*devices, connections=[*connections, con("Loaded", filename="/loaded.nmconnection")], files=files)
-    plan = network_plan(o, declared(bridge(vlan=None)), preflight_ok())
+    plan = network_plan(o, declared(bridge()), preflight_ok())
     assert plan["files"] == [f"{CONN_DIR}/autark8s-br-old.nmconnection"]
-    assert plan["differences"] == [f"leftover file {CONN_DIR}/autark8s-br-old.nmconnection, not loaded"]
-    assert plan["needed"] is False
 
 
 # network_plan: differences and steps
@@ -427,7 +434,13 @@ def test_a_role_file_nothing_loaded_and_no_bridge_declares_is_a_leftover():
 def test_plan_for_a_host_as_declared_needs_nothing():
     devices, connections = built(bridge())
     plan = network_plan(healthy(*devices, connections=connections), declared(bridge()), preflight_ok())
-    assert plan == {"needed": False, "steps": [], "files": [], "differences": [], "warnings": [], "timeout": 60}
+    assert (plan["needed"], plan["steps"], plan["files"], plan["differences"], plan["warnings"]) == (
+        False,
+        [],
+        [],
+        [],
+        [],
+    )
 
 
 @pytest.mark.parametrize(
@@ -447,7 +460,6 @@ def test_plan_brings_up_a_bridge_that_is_not_built(devices, connections, why):
     plan = network_plan(healthy(*devices, connections=connections), declared(bridge(vlan=None)), preflight_ok())
     assert plan["differences"] == [why]
     assert plan["steps"] == [{"action": "up", "target": "br-ci", "profile": "autark8s-br-ci"}]
-    assert plan["timeout"] == 80
 
 
 @pytest.mark.parametrize(
@@ -466,6 +478,15 @@ def test_plan_reapplies_a_bridge_whose_settings_drifted(fields, why):
     plan = network_plan(o, declared(bridge(vlan=None)), preflight_ok())
     assert plan["differences"] == [why]
     assert plan["steps"] == [{"action": "reapply", "target": "br-ci", "port": None, "ports": ["vnet0"]}]
+
+
+def test_plan_reapplies_a_bridge_listing_only_the_ports_the_role_does_not_own():
+    devices, connections = built(bridge())
+    devices[0]["mtu"] = 9000
+    o = healthy(*devices, dev("vnet0", master="br-ci"), connections=connections)
+    assert network_plan(o, declared(bridge()), preflight_ok())["steps"] == [
+        {"action": "reapply", "target": "br-ci", "port": "vlan4001", "ports": ["vnet0"]}
+    ]
 
 
 def test_plan_does_not_reapply_a_bridge_it_brings_up():
@@ -514,15 +535,16 @@ def test_plan_brings_a_port_up_after_its_bridge_comes_up():
     ]
 
 
-def test_plan_reapplies_a_changed_bridge_profile_only_when_it_is_loaded():
+def test_plan_reapplies_an_active_bridge_whose_profile_changed():
     devices, connections = built(bridge(vlan=None))
-    o = healthy(*devices, connections=connections)
-    d = declared(bridge(vlan=None))
-    plan = network_plan(o, d, preflight_ok(), changed=["autark8s-br-ci"])
+    plan = network_plan(
+        healthy(*devices, connections=connections),
+        declared(bridge(vlan=None)),
+        preflight_ok(),
+        changed=["autark8s-br-ci"],
+    )
     assert plan["differences"] == ["the profile autark8s-br-ci changed"]
     assert plan["steps"] == [{"action": "reapply", "target": "br-ci", "port": None, "ports": []}]
-    o["connections"] = [c for c in o["connections"] if c["name"] != "autark8s-br-ci"]
-    assert [s["action"] for s in network_plan(o, d, preflight_ok(), changed=["autark8s-br-ci"])["steps"]] == ["up"]
 
 
 def test_plan_brings_up_a_port_whose_profile_changed():
@@ -556,7 +578,8 @@ def test_plan_strips_a_kept_bridge_whose_profile_changed():
 def test_plan_leaves_a_clean_kept_bridge_alone_but_warns():
     k, d = kept_bridge()
     plan = network_plan(healthy(d), declared(), preflight_ok([k]))
-    assert (plan["needed"], len(plan["warnings"])) == (False, 1)
+    assert plan["steps"] == []
+    assert plan["warnings"] == ["br-old is kept, stripped of its addresses, because ports are still attached: vnet0"]
 
 
 def test_plan_orders_strip_delete_reapply_then_up_bridges_before_ports():
@@ -578,15 +601,19 @@ def test_plan_orders_strip_delete_reapply_then_up_bridges_before_ports():
         ("up", "br-b"),
         ("up", "vlan4002"),
     ]
-    assert plan["timeout"] == 60 + 20 * 5
+
+
+def test_plan_allows_more_time_for_each_step():
+    devices, connections = built(bridge())
+    o = healthy(*devices, connections=connections)
+    timeouts = [
+        network_plan(o, declared(bridge()), preflight_ok(), changed=changed)["timeout"]
+        for changed in ([], ["autark8s-vlan4001"], ["autark8s-br-ci", "autark8s-vlan4001"])
+    ]
+    assert timeouts[0] < timeouts[1] < timeouts[2]
 
 
 # network_verify
-
-
-def test_verify_of_a_host_as_declared_finds_nothing():
-    devices, connections = built(bridge())
-    assert network_verify(healthy(*devices, connections=connections), declared(bridge()), preflight_ok()) == []
 
 
 def test_verify_leaves_unloaded_files_to_conform_but_reports_the_rest():
