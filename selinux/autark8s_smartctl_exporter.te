@@ -18,6 +18,8 @@ fstools_domtrans(autark8s_smartctl_exporter_t)
 allow autark8s_smartctl_exporter_t fsadm_t:process2 nnp_transition;
 # A smartctl run past its timeout is killed.
 allow autark8s_smartctl_exporter_t fsadm_t:process sigkill;
+# smartctl starts with a clean environment, rlimits and signal state.
+dontaudit autark8s_smartctl_exporter_t fsadm_t:process { noatsecure rlimitinh siginh };
 
 # The drives to scan, by their names under /dev/disk/by-id.
 dev_list_all_dev_nodes(autark8s_smartctl_exporter_t)
