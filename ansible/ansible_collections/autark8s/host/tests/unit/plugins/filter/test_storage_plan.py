@@ -895,6 +895,27 @@ def test_a_command_that_fails_or_prints_no_report_is_refused_never_read_as_none(
 
 
 @pytest.mark.parametrize(
+    "key, stdout, error",
+    [
+        ("lsblk", "not json", "lsblk isn't lsblk --json output"),
+        ("lsblk", "[]", "lsblk isn't lsblk --json output"),
+        ("findmnt", "not json", "findmnt isn't findmnt --json output"),
+        ("fstab", "not json", "fstab isn't findmnt --fstab --json output"),
+        (f"sfdisk:{B}", "not json", f"sfdisk:{B} isn't sfdisk --json output"),
+        (f"sfdisk:{B}", "{}", f"sfdisk:{B} isn't sfdisk --json output"),
+        ("dumpxml:web", "<domain", "dumpxml:web isn't virsh dumpxml output"),
+    ],
+    ids=["lsblk not json", "lsblk not an object", "findmnt", "fstab", "sfdisk not json", "sfdisk no table", "dumpxml"],
+)
+def test_output_that_isnt_in_its_commands_format_is_refused_naming_it(key, stdout, error):
+    sc = built()
+    sc["domains"] = {"web": []}
+    result = plan(edit(sc, key, stdout))
+    assert error in result["errors"]
+    assert result["actions"] == []
+
+
+@pytest.mark.parametrize(
     "key, expected",
     [
         ("fstab", ["/boot is not in /etc/fstab: it can't be told from the drive's other partitions"]),
@@ -1977,6 +1998,15 @@ def test_an_efi_array_whose_partitions_arent_typed_esp_is_protected_as_mounted_a
     assert {"/dev/md0", pnode(DEV_H1, 1), pnode(DEV_H2, 1)} <= set(plan(sc, no_vms())["protected"])
 
 
+def test_an_efi_array_with_its_superblock_at_the_start_and_not_mounted_is_protected_through_its_partitions():
+    sc = mirrored()
+    sc["arrays"]["0"]["metadata"] = "1.2"
+    del sc["arrays"]["0"]["content"]["mount"]
+    result = plan(sc, no_vms())
+    assert (result["errors"], result["actions"]) == ([], [])
+    assert "/dev/md0" in result["protected"]
+
+
 # The kernel's partitions against the drive's table
 
 
@@ -2253,6 +2283,18 @@ def test_a_renamed_volume_group_is_removed_under_its_old_name_and_created_under_
         "devs": [DEV_B],
     }
     assert by["format_luks"]["device"] == f"/dev/disk/by-id/{B}"
+
+
+def test_a_declared_volume_group_spread_over_another_drive_is_made_again_on_its_own_device_saying_so():
+    sc = built()
+    sc["drives"][C] = {"dev": DEV_C, "size": 512 * GIB, "content": {"pv": {"vg": "data", "lvs": []}}}
+    decl = declared()
+    decl["hardware_drives"].append(C)
+    result = plan(sc, decl)
+    assert steps(result) == ["retire_pool data", "remove_vg data", f"wipe_drive {C}", "create_vg data"]
+    assert result["notes"] == [
+        f"data: the volume group also spans {DEV_C}, beyond {B}: it is removed with its volumes and made again on {B}"
+    ]
 
 
 def test_a_volume_group_inside_a_kept_luks_volume_under_another_name_is_made_anew_inside_it():
@@ -2717,16 +2759,46 @@ def test_the_invariant_refuses_an_action_that_reaches_a_drive_outside_hardware_d
 
 
 @pytest.mark.parametrize(
-    "line",
-    [f"old UUID={DATA_LUKS} none luks", f"old /dev/disk/by-uuid/{DATA_LUKS} none", f"old {DEV_B} none"],
-    ids=["UUID=", "by-uuid", "device"],
+    "source, shown, kept",
+    [
+        (f"UUID={DATA_LUKS}", DATA_LUKS, VMS_DECL),
+        (f"UUID={DATA_LUKS.upper()}", DATA_LUKS.upper(), VMS_DECL),
+        (f"/dev/disk/by-uuid/{DATA_LUKS}", DATA_LUKS, VMS_DECL),
+        (f"/dev/disk/by-uuid/{DATA_LUKS.upper()}", DATA_LUKS.upper(), VMS_DECL),
+        (f"/dev/disk/by-id/{B}", f"/dev/disk/by-id/{B}", VMS_DECL),
+        (DEV_B, DEV_B, VMS_DECL),
+        (f"/dev/disk/by-id/{A}-part4", f"/dev/disk/by-id/{A}-part4", ("data", {"on": B, "encrypted": True})),
+        (
+            f"PARTUUID={uid(A, 4, 'part').upper()}",
+            f"PARTUUID={uid(A, 4, 'part').upper()}",
+            ("data", {"on": B, "encrypted": True}),
+        ),
+        (
+            f"/dev/disk/by-partuuid/{uid(A, 4, 'part')}",
+            f"/dev/disk/by-partuuid/{uid(A, 4, 'part')}",
+            ("data", {"on": B, "encrypted": True}),
+        ),
+        (A4, A4, ("data", {"on": B, "encrypted": True})),
+    ],
+    ids=[
+        "UUID=",
+        "UUID= in upper case",
+        "by-uuid",
+        "by-uuid in upper case",
+        "the drive by id",
+        "the drive's kernel name",
+        "the partition by id",
+        "PARTUUID=",
+        "by-partuuid",
+        "the partition's kernel name",
+    ],
 )
-def test_a_luks_volume_a_crypttab_line_outside_the_roles_block_names_is_never_erased(line):
+def test_a_luks_volume_a_crypttab_line_outside_the_roles_block_names_is_never_erased(source, shown, kept):
     sc = built()
-    sc["crypttab"] += line + "\n"
-    assert errors(sc, declared(VMS_DECL)) == [
-        f"/etc/crypttab names {line.split()[1].split('=')[-1].replace('/dev/disk/by-uuid/', '')} outside the storage "
-        "role's block, and the run would erase it: remove that line by hand"
+    sc["crypttab"] += f"old {source} none luks\n"
+    assert errors(sc, declared(kept)) == [
+        f"/etc/crypttab names {shown} outside the storage role's block, and the run would erase it: remove that line "
+        "by hand"
     ]
 
 
@@ -2886,6 +2958,17 @@ def test_slices_that_dont_fit_the_drives_free_space_are_refused():
     assert errors(decl=declared(vms(1000))) == [
         f"the slice vms (1000.00 GiB) doesn't fit on {A}: its largest free space is {free / GIB:.2f} GiB"
     ]
+
+
+@pytest.mark.parametrize("spare, fits", [(33, True), (32, False)], ids=["fits", "one sector short"])
+def test_a_slice_on_a_blank_drive_ends_before_the_backup_gpt(spare, fits):
+    sc = host()
+    sc["drives"][B] = {"dev": DEV_B, "size": (2048 + 100 * GIB // 512 + spare) * 512}
+    result = plan(sc, declared(VMS_DECL, ("data", {"on": B, "size_gib": 100, "encrypted": True})))
+    assert ("create_partition data" in steps(result)) == fits
+    assert result["errors"] == (
+        [] if fits else [f"the slice data (100.00 GiB) doesn't fit on {B}: its largest free space is 100.00 GiB"]
+    )
 
 
 def test_an_unsized_slice_with_less_than_a_gib_left_is_refused():
@@ -3390,6 +3473,31 @@ def test_the_surviving_half_of_a_mirror_is_refused_not_deleted(content, type_, w
     ]
 
 
+def vms_on_third_partition(sc):
+    sc["drives"][H1]["partitions"].append(
+        {"n": 6, "start": VMS_PART_START + 20 * GIB // 512, "size": 20 * GIB // 512, "type": T_RAID, "name": "spare"}
+    )
+    sc["drives"][H1]["partitions"][-1]["content"] = {"md": "vms"}
+    return sc
+
+
+def vms_typed_linux(sc):
+    for did in (H1, H2):
+        sc["drives"][did]["partitions"][4]["type"] = LINUX
+    return sc
+
+
+@pytest.mark.parametrize(
+    "change", [vms_on_third_partition, vms_typed_linux], ids=["a third member", "another type code"]
+)
+def test_a_mirror_that_isnt_exactly_its_two_raid_partitions_is_refused_not_kept(change):
+    assert errors(change(mirror_built()), mirror_declared()) == [
+        f"vms: the partitions named vms aren't one mirror on every drive of the array system, and they hold something: "
+        f"{H1} partition 5: the md superblock of host:vms; {H2} partition 5: the md superblock of host:vms. Nothing "
+        "on them is deleted: check them by hand, or take vms out of the host file to have them removed"
+    ]
+
+
 def open_on(observation, dev):
     """The observation with a device-mapper device lsblk shows open on dev, and no signature under it."""
     tree = json.loads(observation["commands"]["lsblk"]["stdout"])
@@ -3617,6 +3725,15 @@ def test_an_array_that_isnt_degraded_with_a_member_its_detail_doesnt_name_is_ref
     ]
 
 
+def test_a_removed_member_that_is_a_whole_system_drive_is_refused():
+    sc = mirror_built()
+    sc["arrays"]["vms"].update(degraded=1, removed=[pnode(DEV_H2, 5)], superblock_members=[pnode(DEV_H1, 5), DEV_H2])
+    assert (
+        f"mdadm --detail of /dev/md127 names {pnode(DEV_H1, 5)}, and mdadm --examine --scan names {pnode(DEV_H1, 5)}, "
+        f"{DEV_H2}"
+    ) in errors(sc, mirror_declared())
+
+
 # The planner's own guard: no action touches the protected set
 
 
@@ -3802,8 +3919,13 @@ def test_each_probe_runs_the_command_its_key_names():
 
 @pytest.mark.parametrize(
     "key, result",
-    [("lsblk", {"rc": 1, "stdout": ""}), ("lsblk", {"rc": 0, "stdout": " "}), ("domains", {"rc": 127, "stdout": ""})],
-    ids=["lsblk fails", "lsblk prints nothing", "no libvirt"],
+    [
+        ("lsblk", {"rc": 1, "stdout": ""}),
+        ("lsblk", {"rc": 0, "stdout": " "}),
+        ("lsblk", {"rc": 0, "stdout": "not json"}),
+        ("domains", {"rc": 127, "stdout": ""}),
+    ],
+    ids=["lsblk fails", "lsblk prints nothing", "lsblk not json", "no libvirt"],
 )
 def test_the_probes_name_nothing_a_failed_listing_doesnt_show(key, result):
     sc = built()
@@ -3819,6 +3941,7 @@ def test_vm_probes_name_each_block_disks_device_and_skip_volumes_and_unreadable_
     sc["domains"] = {"web": [{"pool": "vms", "volume": "x"}, {"dev": "/dev/data/disk"}], "db": [{"dev": DEV_B}]}
     obs = render(sc)
     obs["commands"]["dumpxml:db"]["rc"] = 1
+    obs["commands"]["dumpxml:bad"] = {"rc": 0, "stdout": "<domain"}
     assert storage_vm_probes(obs, {}) == [
         {
             "key": "vm-disk:web:vdb",
