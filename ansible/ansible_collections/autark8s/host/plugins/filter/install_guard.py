@@ -549,31 +549,12 @@ class FilterModule:
 
 
 def main(argv):
-    if argv[1:] == ["--keys"]:
-        print("\n".join(KEYS))
-        return 0
     if argv[1:2] == ["--commands"] and len(argv) == 3:
         with open(argv[2]) as f:
             print(json.dumps(install_commands(json.load(f)), indent=1))
         return 0
-    if argv[1:2] == ["--installer-key"] and len(argv) == 3:
-        with open(argv[2], "rb") as f:
-            print(json.dumps(install_installer_key(f.read().decode("utf-8", "replace"))))
-        return 0
-    if argv[1:2] == ["--passphrase-errors"] and len(argv) == 3:
-        with open(argv[2], "rb") as f:
-            print(json.dumps(install_passphrase_errors(f.read().decode("utf-8", "surrogateescape"))))
-        return 0
-    if len(argv) != 3:
-        print(
-            "usage: install_guard.py observed.json declared.json | --commands declared.json | --passphrase-errors <file> "
-            "| --installer-key <output> | --keys",
-            file=sys.stderr,
-        )
-        return 2
-    with open(argv[1]) as f, open(argv[2]) as g:
-        print(json.dumps(install_guard(json.load(f), json.load(g)), indent=1))
-    return 0
+    print("usage: install_guard.py --commands declared.json", file=sys.stderr)
+    return 2
 
 
 if __name__ == "__main__":
