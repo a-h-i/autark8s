@@ -87,10 +87,15 @@ sources = ["plugins/**/*.py", "tests/unit/**"]
 dir = "{{ config_root }}/ansible/ansible_collections/autark8s/host"
 env = { PYTHONDONTWRITEBYTECODE = "1" }
 # The environment and the coverage data go in a temporary folder: the checks read every file of a tree they run on.
+# With COVERAGE_MARKDOWN set, the report is also written there as a Markdown table.
 run = """
+set -e
 work=$(mktemp -d) && trap 'rm -rf -- "$work"' EXIT
-UV_PROJECT_ENVIRONMENT=$work/venv COVERAGE_FILE=$work/coverage \
-  uv run --quiet --locked --project tests/unit pytest -q --cov=plugins --cov-branch --cov-report=term-missing tests/unit
+export UV_PROJECT_ENVIRONMENT=$work/venv COVERAGE_FILE=$work/coverage
+uv run --quiet --locked --project tests/unit pytest -q --cov=plugins --cov-branch --cov-report=term-missing tests/unit
+if [ -n "${COVERAGE_MARKDOWN:-}" ]; then
+  uv run --quiet --locked --project tests/unit coverage report --format=markdown --show-missing >"$COVERAGE_MARKDOWN"
+fi
 """
 
 # `mise run format`: every formatter below, each on its `sources`.
