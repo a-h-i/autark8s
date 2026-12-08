@@ -23,13 +23,14 @@ cosign = "3.1.6"
 oras = "1.4.0"
 go = "1.27.4"
 
-# `mise run check`: the static checks.
+# `mise run check`: the static checks. The fixture's are checked with the autark8s command built from cli/.
 
 [tasks.check]
 description = "Run the static checks (autark8s-check)"
 run = [
   "autark8s-check --root . --checks scripts/check.d",
-  "AUTARK8S_PLATFORM={{ config_root }}/kubernetes autark8s-check --root fixture-projects/forgejo",
+  "go -C cli build -o {{ config_root }}/.cache/bin/autark8s ./autark8s",
+  "PATH={{ config_root }}/.cache/bin:$PATH AUTARK8S_PLATFORM={{ config_root }}/kubernetes autark8s-check --root fixture-projects/forgejo",
 ]
 
 # `mise run diagrams`: writes the README's two architecture diagrams to design/assets/.
