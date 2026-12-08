@@ -19,8 +19,11 @@ import (
 	"github.com/spf13/cobra/doc"
 )
 
+// tagMarker stands for the release's tag; the website replaces it with the tag of the docs it builds.
+const tagMarker = "@AUTARK8S_TAG@"
+
 func main() {
-	if err := write(os.Stdout, cmd.New("dev")); err != nil {
+	if err := write(os.Stdout, cmd.New(tagMarker)); err != nil {
 		fmt.Fprintln(os.Stderr, "gendocs:", err)
 		os.Exit(1)
 	}

@@ -6,7 +6,7 @@ package flags
 
 import (
 	"errors"
-	"strings"
+	"unicode"
 
 	"github.com/spf13/cobra"
 
@@ -18,9 +18,9 @@ const dev = "dev"
 
 // AddTools gives cmd the --tools flag, defaulting to version, this CLI's own release.
 func AddTools(cmd *cobra.Command, version string) {
-	if version != dev {
+	if version != "" && unicode.IsDigit(rune(version[0])) {
 		// A release's binary carries its tag without the v.
-		version = "v" + strings.TrimPrefix(version, "v")
+		version = "v" + version
 	}
 	cmd.Flags().String("tools", version, "the autark8s tools to pin: a release's tag, or a folder that holds the tree")
 }

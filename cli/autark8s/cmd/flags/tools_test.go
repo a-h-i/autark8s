@@ -18,7 +18,7 @@ func TestToolsAreTheCLIsReleaseUnlessTheFlagNamesOthers(t *testing.T) {
 		want          project.Tools
 	}{
 		{"0.0.1", "", project.Tools{Release: "v0.0.1"}},
-		{"v1.4.2-rc.3", "", project.Tools{Release: "v1.4.2-rc.3"}},
+		{"1.4.2-rc.3", "", project.Tools{Release: "v1.4.2-rc.3"}},
 		{"dev", "../tools", project.Tools{Folder: "../tools"}},
 	} {
 		cmd := &cobra.Command{}
