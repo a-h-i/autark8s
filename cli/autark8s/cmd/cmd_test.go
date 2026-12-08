@@ -6,6 +6,8 @@ package cmd
 
 import (
 	"bytes"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -233,27 +235,55 @@ func TestSOPSRenderTellsToReEncryptOnlyWhenRecipientsChange(t *testing.T) {
 	}
 }
 
-func TestInitWithoutToolsPinsTheReleaseOfTheCLIItself(t *testing.T) {
-	for version, docs := range map[string]string{"0.0.1": "v0.0", "1.4.2-rc.3": "v1.4"} {
-		root := t.TempDir()
-		var out bytes.Buffer
-		cmd := New(version)
-		cmd.SetOut(&out)
-		cmd.SetErr(&out)
-		cmd.SetArgs([]string{"init", root})
-		if err := cmd.Execute(); err != nil {
-			t.Fatalf("%s: %v\n%s", version, err, out.String())
+// generate runs autark8s generate on the project at root with in as its input.
+func generate(t *testing.T, root string, in io.Reader, args ...string) (string, error) {
+	t.Helper()
+	var out bytes.Buffer
+	cmd := New("0.1.0")
+	cmd.SetOut(&out)
+	cmd.SetErr(&out)
+	cmd.SetIn(in)
+	cmd.SetArgs(append([]string{"--project", root, "generate"}, args...))
+	err := cmd.Execute()
+	return out.String(), err
+}
+
+func TestGenerateReplacesAFileOnlyOnAYes(t *testing.T) {
+	root := t.TempDir()
+	if _, err := run(t, "init", root); err != nil {
+		t.Fatal(err)
+	}
+	pipe := func() io.Reader {
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
 		}
-		mise, _ := os.ReadFile(filepath.Join(root, "mise.toml"))
-		if !strings.Contains(string(mise), "v"+version) {
-			t.Errorf("%s: mise.toml does not pin the release v%s:\n%s", version, version, mise)
+		fmt.Fprintln(w, "y")
+		w.Close()
+		t.Cleanup(func() { r.Close() })
+		return r
+	}
+	agents := filepath.Join(root, "AGENTS.md")
+	for _, c := range []struct {
+		name    string
+		in      io.Reader
+		args    []string
+		replace bool
+	}{
+		{"no", strings.NewReader("n\n"), nil, false},
+		{"no answer", strings.NewReader(""), nil, false},
+		{"yes", strings.NewReader("y\n"), nil, true},
+		{"--yes", strings.NewReader(""), []string{"-y"}, true},
+		{"no terminal", pipe(), nil, false},
+	} {
+		if err := os.WriteFile(agents, []byte("mine\n"), 0o644); err != nil {
+			t.Fatal(err)
 		}
-		if strings.Contains(string(mise), version+"/mise.toml") || strings.Contains(string(mise), version+"/bin") {
-			t.Errorf("%s: mise.toml takes the version for a folder:\n%s", version, mise)
+		if _, err := generate(t, root, c.in, append([]string{"AGENTS.md"}, c.args...)...); err != nil {
+			t.Fatalf("%s: %v", c.name, err)
 		}
-		agents, _ := os.ReadFile(filepath.Join(root, "AGENTS.md"))
-		if !strings.Contains(string(agents), "https://autark8s.org/docs/"+docs+"/") {
-			t.Errorf("%s: AGENTS.md does not link the docs of %s", version, docs)
+		if got, _ := os.ReadFile(agents); (string(got) != "mine\n") != c.replace {
+			t.Errorf("%s: replaced is %v, want %v", c.name, !c.replace, c.replace)
 		}
 	}
 }

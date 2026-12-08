@@ -23,7 +23,7 @@ func New(version string) *cobra.Command {
 		Use:   "autark8s",
 		Short: "Create and maintain autark8s projects",
 		Long: "Creates an autark8s project and adds its parts to it: hosts, clusters, vSwitches, components and admins. " +
-			"Starter files pass their schemas, and a command never replaces a file that exists: it stops instead. " +
+			"Starter files pass their schemas, and a command never replaces a file that exists: it stops instead. `autark8s generate` is the one exception, and asks first. " +
 			"The project's shared files, such as `autark8s.yaml`, `.sops.yaml` and a cluster's `kustomization.yaml` files, it edits in place.\n\n" +
 			"A command works on the nearest folder, from the working folder upwards, that holds `autark8s.yaml`. " +
 			"`--project` starts the search in another folder.\n\n" +
@@ -35,6 +35,6 @@ func New(version string) *cobra.Command {
 		SilenceErrors: true,
 	}
 	flags.AddProject(cmd)
-	cmd.AddCommand(initCommand(version), add.Command(), admin.Command(), cluster.Command(), state.Command(), sops.Command())
+	cmd.AddCommand(initCommand(version), generateCommand(version), add.Command(), admin.Command(), cluster.Command(), state.Command(), sops.Command())
 	return cmd
 }
