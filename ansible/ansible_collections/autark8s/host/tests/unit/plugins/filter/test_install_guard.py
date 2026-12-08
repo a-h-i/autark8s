@@ -1,0 +1,768 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""Unit tests of the install playbook's filters: the guards that decide whether a server may be erased and installed."""
+
+import copy
+import json
+
+import pytest
+
+from ansible_collections.autark8s.host.plugins.filter.install_guard import (
+    install_collect,
+    install_commands,
+    install_guard,
+    install_host_key,
+    install_installer_key,
+    install_names,
+    install_passphrase_errors,
+)
+
+MAC = "aa:bb:cc:dd:ee:01"
+HOST = "198.51.100.10"
+GIB = 2**30
+A, B = "nvme-A", "nvme-B"
+DEV_A, DEV_B = "/dev/nvme0n1", "/dev/nvme1n1"
+KEY = "AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
+
+
+def disk(name, size=512 * GIB, children=(), **kw):
+    return {"name": name, "type": "disk", "size": size, "children": list(children), **kw}
+
+
+def part(name, **kw):
+    return {"name": name, "type": "part", "mountpoints": [None], **kw}
+
+
+def outputs():
+    """What a server ready to install prints: running from memory, two drives, one uplink."""
+    return {
+        "root": "rootfs rootfs",
+        "tools": "checked",
+        "firmware": "uefi",
+        "bootorder": " 07 00 00 00 01 00 02 00\n",
+        "lsblk": {
+            "blockdevices": [
+                disk(DEV_A, children=[part(DEV_A + "p1", fstype="ext4"), part(DEV_A + "p2")], pttype="gpt"),
+                disk(DEV_B),
+            ]
+        },
+        "by-id": f"{A} {DEV_A}\n\n{B} {DEV_B}\n",
+        "nics": "/sys/class/net/eno1\n",
+        "addr": [{"ifname": "eno1", "address": MAC, "addr_info": [{"family": "inet", "local": HOST, "prefixlen": 26}]}],
+        "route": [{"dev": "eno1", "gateway": "198.51.100.1"}],
+        "resolv": "nameserver 185.12.64.1\n",
+        "wipefs": {"signatures": []},
+        "pvs": {"report": [{"pv": []}]},
+        "processes": {"rc": 1, "stdout": ""},
+    }
+
+
+def observed(**changes):
+    """An observation of outputs() with changes; a value is the stdout of a command that exits 0, or its whole result."""
+    out = outputs()
+    out.update(changes)
+    commands = {}
+    for key, value in out.items():
+        if isinstance(value, dict) and "rc" in value:
+            commands[key] = value
+        elif value is not None:
+            commands[key] = {"rc": 0, "stdout": value if isinstance(value, str) else json.dumps(value)}
+    return {"commands": commands}
+
+
+def declared(**changes):
+    """A host file with two drives, the system on the first."""
+    d = {
+        "hardware_drives": [A, B],
+        "uplink_mac": MAC,
+        "ansible_host": HOST,
+        "storage": {"system": {"on": A, "boot_gib": 1, "root_gib": 30}},
+        "clusters": [],
+    }
+    d.update(changes)
+    return d
+
+
+def mirror(**system):
+    return {
+        "arrays": {"md-sys": {"drives": [A, B]}},
+        "system": {"on": "md-sys", "boot_gib": 1, "root_gib": 30, **system},
+    }
+
+
+def guard(observation=None, host=None):
+    return install_guard(observation or observed(), host or declared())
+
+
+def errors(observation=None, host=None):
+    return guard(observation, host)["errors"]
+
+
+def notes(observation=None, host=None):
+    return guard(observation, host)["notes"]
+
+
+# A server ready to install
+
+
+def test_a_server_ready_to_install_passes_every_guard():
+    result = guard()
+    assert (result["ok"], result["errors"]) == (True, [])
+    assert result["targets"] == [{"id": A, "device": DEV_A}]
+    assert result["destroys"] == [DEV_A, DEV_A + "p1", DEV_A + "p2"]
+    assert result["erases"] == [{"id": B, "device": DEV_B}]
+
+
+def test_the_facts_are_what_the_kickstart_needs():
+    assert guard()["facts"] == {
+        "firmware": "uefi",
+        "uplink": {
+            "name": "eno1",
+            "mac": MAC,
+            "address": HOST,
+            "prefix": 26,
+            "netmask": "255.255.255.192",
+            "gateway": "198.51.100.1",
+            "dns": ["185.12.64.1"],
+        },
+        "boot_order": ["0001", "0002"],
+    }
+
+
+# Reading the observation
+
+
+def test_a_missing_observation_fails_naming_its_command():
+    commands = observed()
+    del commands["commands"]["root"]
+    result = guard(commands)
+    assert result["ok"] is False
+    assert result["errors"] == ["observation root is missing: findmnt -n -o SOURCE,FSTYPE /"]
+
+
+def test_a_failed_command_fails_with_its_exit_code_and_first_stderr_line():
+    result = errors(observed(resolv={"rc": 1, "stdout": "", "stderr": "cat: /etc/resolv.conf: No such file\nmore"}))
+    assert (
+        "observation resolv failed with exit code 1: cat /etc/resolv.conf (stderr: cat: /etc/resolv.conf: No such file)"
+        in result
+    )
+
+
+@pytest.mark.parametrize("key", list(outputs()))
+def test_a_command_that_failed_never_lets_the_install_through(key):
+    result = guard(observed(**{key: {"rc": 2, "stdout": ""}}))
+    assert result["ok"] is False
+    assert any(e.startswith(f"observation {key} failed with exit code 2: ") for e in result["errors"])
+
+
+@pytest.mark.parametrize(
+    "result, why",
+    [
+        ({"rc": 0, "stdout": "  \n"}, "printed nothing"),
+        ({"rc": "0", "stdout": "rootfs rootfs"}, "isn't in its format"),
+        ({"rc": 0}, "isn't in its format"),
+    ],
+    ids=["blank", "rc not a number", "no stdout"],
+)
+def test_an_unreadable_output_fails(result, why):
+    assert errors(observed(root=result)) == [f"observation root {why}: findmnt -n -o SOURCE,FSTYPE /"]
+
+
+@pytest.mark.parametrize("stdout", ["not json", '"a string"'], ids=["not json", "a scalar"])
+def test_a_json_output_that_is_not_an_object_or_list_fails(stdout):
+    result = guard(observed(route=stdout))
+    assert result["ok"] is False
+    assert "observation route isn't in its format: ip -j route show default" in result["errors"]
+
+
+@pytest.mark.parametrize(
+    "key, value, command",
+    [
+        ("lsblk", {"devices": []}, "lsblk --json --bytes --paths -o NAME,TYPE,SIZE,FSTYPE,PTTYPE,MOUNTPOINTS"),
+        ("addr", {"ifname": "eno1"}, "ip -j -d addr show"),
+        ("route", {"dev": "eno1"}, "ip -j route show default"),
+    ],
+)
+def test_json_of_the_wrong_shape_fails(key, value, command):
+    assert f"observation {key} isn't in its format: {command}" in errors(observed(**{key: value}))
+
+
+def test_windows_line_endings_are_read_as_unix_ones():
+    assert guard(observed(resolv="nameserver 185.12.64.1\r\n"))["facts"]["uplink"]["dns"] == ["185.12.64.1"]
+
+
+# G2: the running system
+
+
+def test_a_server_running_from_a_drive_is_refused():
+    assert errors(observed(root="/dev/sda2 ext4")) == [
+        "G2 running system: / is /dev/sda2, a block device: the server must run from memory"
+    ]
+
+
+def test_missing_tools_are_refused():
+    assert errors(observed(tools="curl\ncpio\nchecked")) == [
+        "G2 running system: curl isn't on the server",
+        "G2 running system: cpio isn't on the server",
+    ]
+
+
+def test_missing_kexec_is_a_note_where_apt_get_can_add_it():
+    result = guard(observed(tools="kexec\n+apt-get\nchecked"))
+    assert result["errors"] == []
+    assert "kexec isn't on the server: the install adds kexec-tools with apt-get" in result["notes"]
+
+
+def test_missing_kexec_without_apt_get_is_refused():
+    assert errors(observed(tools="kexec\nchecked")) == ["G2 running system: kexec isn't on the server"]
+
+
+def test_a_tools_check_that_did_not_finish_fails():
+    result = guard(observed(tools="curl"))
+    assert result["ok"] is False
+    assert result["errors"][0].startswith("observation tools isn't in its format: for t in kexec")
+
+
+def test_a_firmware_other_than_uefi_or_bios_fails():
+    assert errors(observed(firmware="coreboot")) == [
+        "observation firmware isn't in its format: if [ -d /sys/firmware/efi ]; then echo uefi; else echo bios; fi"
+    ]
+
+
+@pytest.mark.parametrize(
+    "stdout, order",
+    [("none", []), (" 07 00 00 00 03 00 01 00 10 00\n", ["0003", "0001", "0010"]), (" 07 00 00 00\n", [])],
+    ids=["no variable", "three entries", "empty"],
+)
+def test_the_boot_order_is_read_from_the_variables_bytes_after_its_attributes(stdout, order):
+    assert guard(observed(bootorder=stdout))["facts"]["boot_order"] == order
+
+
+@pytest.mark.parametrize("stdout", [" 07 00 00 00 01\n", " 07 00 00 00 zz 00\n"], ids=["odd bytes", "not hex"])
+def test_a_boot_order_that_is_not_whole_entries_fails(stdout):
+    result = guard(observed(bootorder=stdout))
+    assert result["ok"] is False
+    assert result["errors"][0].startswith("observation bootorder isn't in its format")
+
+
+# G3: the hardware matches the host file
+
+
+def test_a_host_file_without_drives_is_refused():
+    result = errors(host=declared(hardware_drives=[]))
+    assert "G3 hardware: the host file lists no drives" in result
+
+
+def test_a_drive_the_server_lacks_is_refused():
+    assert errors(observed(**{"by-id": f"{A} {DEV_A}\n"})) == [
+        f"G3 hardware: the drive {B} isn't on the server",
+        f"G3 hardware: the disk {DEV_B} isn't in the host file's hardware.drives",
+    ]
+
+
+def test_two_ids_for_one_disk_are_refused():
+    result = errors(observed(**{"by-id": f"{A} {DEV_A}\n{B} {DEV_A}\n"}), declared())
+    assert f"G3 hardware: the drives {A} and {B} are both {DEV_A}" in result
+
+
+def test_a_drive_that_is_not_a_disk_is_refused():
+    result = errors(observed(**{"by-id": f"{A} {DEV_A}\n{B} {DEV_A}p1\n"}))
+    assert f"G3 hardware: the drive {B} is {DEV_A}p1, not a disk lsblk lists" in result
+
+
+def test_a_disk_the_host_file_does_not_list_is_refused():
+    lsblk = outputs()["lsblk"]
+    lsblk["blockdevices"].append(disk("/dev/sda"))
+    assert errors(observed(lsblk=lsblk)) == ["G3 hardware: the disk /dev/sda isn't in the host file's hardware.drives"]
+
+
+def test_zram_is_memory_not_a_disk():
+    lsblk = outputs()["lsblk"]
+    lsblk["blockdevices"].append(disk("/dev/zram0"))
+    assert errors(observed(lsblk=lsblk)) == []
+
+
+def test_a_host_file_without_an_uplink_mac_is_refused():
+    assert errors(host=declared(uplink_mac=None)) == ["G3 hardware: the host file has no hardware.uplink.mac"]
+
+
+@pytest.mark.parametrize(
+    "nics, addr",
+    [
+        ("/sys/class/net/eno2\n", None),
+        (None, [{"ifname": "eno1", "address": "aa:bb:cc:dd:ee:99", "permaddr": "aa:bb:cc:dd:ee:02"}]),
+    ],
+    ids=["not physical", "another permanent MAC"],
+)
+def test_no_physical_nic_with_the_mac_is_refused(nics, addr):
+    changes = {k: v for k, v in (("nics", nics), ("addr", addr)) if v is not None}
+    assert errors(observed(**changes)) == [f"G3 hardware: no physical NIC has the permanent MAC {MAC}"]
+
+
+def test_the_permanent_mac_finds_the_uplink_when_the_current_one_differs():
+    addr = outputs()["addr"]
+    addr[0].update(address="02:00:00:00:00:01", permaddr=MAC.upper())
+    assert guard(observed(addr=addr))["facts"]["uplink"]["name"] == "eno1"
+
+
+def test_two_physical_nics_with_the_mac_are_refused():
+    addr = outputs()["addr"] + [{"ifname": "eno2", "address": MAC}]
+    assert errors(observed(nics="/sys/class/net/eno1\n/sys/class/net/eno2\n", addr=addr)) == [
+        f"G3 hardware: 2 physical NICs have the permanent MAC {MAC}: eno1, eno2"
+    ]
+
+
+def test_an_uplink_without_the_hosts_address_is_refused():
+    assert errors(host=declared(ansible_host="198.51.100.11")) == [
+        "G3 hardware: eno1 doesn't hold the host's address 198.51.100.11"
+    ]
+
+
+def test_an_uplink_without_a_default_route_is_refused():
+    result = guard(observed(route=[{"dev": "eno2", "gateway": "198.51.100.1"}, {"dev": "eno1"}]))
+    assert result["errors"] == ["G3 hardware: no default route goes through eno1"]
+    assert result["facts"]["uplink"] is None
+
+
+def test_an_address_without_an_ipv4_prefix_is_refused():
+    addr = outputs()["addr"]
+    del addr[0]["addr_info"][0]["prefixlen"]
+    assert errors(observed(addr=addr)) == [f"G3 hardware: eno1 holds {HOST} without an IPv4 prefix"]
+
+
+# G3: the resolvers the installer gets
+
+
+def test_the_host_files_nameservers_win_over_the_running_systems():
+    host = declared(nameservers=["9.9.9.9"])
+    assert guard(host=host)["facts"]["uplink"]["dns"] == ["9.9.9.9"]
+
+
+def test_loopback_resolvers_are_left_out():
+    resolv = "nameserver 127.0.0.53\nnameserver ::1\nnameserver 185.12.64.2\nnameserver\n"
+    assert guard(observed(resolv=resolv))["facts"]["uplink"]["dns"] == ["185.12.64.2"]
+
+
+def test_only_loopback_resolvers_fall_back_to_the_projects_with_a_note():
+    result = guard(observed(resolv="nameserver 127.0.0.53\n"), declared(project_nameservers=["9.9.9.9", "1.1.1.1"]))
+    assert result["facts"]["uplink"]["dns"] == ["9.9.9.9", "1.1.1.1"]
+    assert (
+        "the running system names no resolver the installer could reach: it gets the host's own, 9.9.9.9 and 1.1.1.1"
+        in result["notes"]
+    )
+
+
+def test_no_reachable_resolver_at_all_is_refused():
+    assert errors(observed(resolv="nameserver 127.0.0.53\n")) == [
+        "G3 hardware: /etc/resolv.conf names no resolver the installer could reach: set install_nameservers"
+    ]
+
+
+# G4: the system drive
+
+
+def test_a_host_file_without_a_system_drive_is_refused():
+    assert errors(host=declared(storage={})) == ["G4 target: the host file has no storage.system.on"]
+
+
+def test_a_system_drive_outside_hardware_drives_is_refused():
+    host = declared(storage={"system": {"on": "nvme-C", "boot_gib": 1, "root_gib": 30}})
+    assert errors(host=host) == ["G4 target: the system drive nvme-C isn't in hardware.drives"]
+
+
+def test_a_system_drive_the_server_lacks_is_refused():
+    result = errors(observed(**{"by-id": f"{B} {DEV_B}\n"}), declared())
+    assert f"G4 target: the system drive {A} isn't on the server" in result
+
+
+def test_a_system_drive_that_is_a_partition_is_refused():
+    result = errors(observed(**{"by-id": f"{A} {DEV_A}p1\n{B} {DEV_B}\n"}))
+    assert f"G4 target: the system drive {A} is {DEV_A}p1, not a whole disk" in result
+
+
+@pytest.mark.parametrize(
+    "firmware, need",
+    [("uefi", 1 + 256 + 31 * 1024 + 1), ("bios", 1 + 1 + 31 * 1024 + 1)],
+)
+def test_a_system_drive_must_hold_its_partitions(firmware, need):
+    def with_size(mib):
+        lsblk = outputs()["lsblk"]
+        lsblk["blockdevices"][0]["size"] = mib * 2**20
+        return guard(observed(firmware=firmware, lsblk=lsblk))["errors"]
+
+    assert with_size(need) == []
+    assert with_size(need - 1) == [
+        f"G4 target: the system drive {A} holds {need - 1} MiB, and its partitions need {need} MiB (boot_gib 1, root_gib 30)"
+    ]
+
+
+def test_a_size_the_host_file_does_not_give_is_not_checked():
+    host = declared(storage={"system": {"on": A}})
+    lsblk = outputs()["lsblk"]
+    lsblk["blockdevices"][0]["size"] = 2**20
+    assert errors(observed(lsblk=lsblk), host) == []
+
+
+def test_a_mirror_targets_every_drive_of_its_array():
+    result = guard(host=declared(storage=mirror()))
+    assert (result["ok"], result["errors"]) == (True, [])
+    assert result["targets"] == [{"id": A, "device": DEV_A}, {"id": B, "device": DEV_B}]
+    assert result["erases"] == []
+
+
+@pytest.mark.parametrize(
+    "drives, problems",
+    [
+        ([A], ["the system array md-sys has 1 drive; a mirror needs two or more"]),
+        ([], ["the system array md-sys has 0 drives; a mirror needs two or more"]),
+        (
+            [A, A],
+            ["the system array md-sys lists the drive nvme-A twice"],
+        ),
+    ],
+    ids=["one drive", "no drive", "a drive twice"],
+)
+def test_a_system_array_that_is_not_a_mirror_is_refused(drives, problems):
+    storage = mirror()
+    storage["arrays"]["md-sys"]["drives"] = drives
+    result = guard(host=declared(storage=storage))
+    assert [e for e in result["errors"] if e.startswith("G4")] == [f"G4 target: {p}" for p in problems]
+    assert result["targets"] == []
+
+
+def test_a_mirror_with_one_drive_missing_targets_neither():
+    result = guard(observed(**{"by-id": f"{A} {DEV_A}\n"}), declared(hardware_drives=[A, B], storage=mirror()))
+    assert result["targets"] == []
+    assert f"G4 target: the system drive {B} isn't on the server" in result["errors"]
+
+
+def test_a_system_drive_outside_hardware_drives_is_refused_even_when_the_drives_were_not_read():
+    host = declared(storage={"system": {"on": "nvme-C", "boot_gib": 1, "root_gib": 30}})
+    result = errors(observed(**{"by-id": {"rc": 1, "stdout": ""}}), host)
+    assert "G4 target: the system drive nvme-C isn't in hardware.drives" in result
+
+
+# G4: the passphrase of an encrypted root
+
+
+def encrypted(**kw):
+    return declared(storage={"system": {"on": A, "boot_gib": 1, "root_gib": 30, "encrypted": True}}, **kw)
+
+
+def test_an_encrypted_root_without_a_passphrase_is_refused():
+    assert errors(host=encrypted()) == ["G4 target: the root is encrypted and luks_passphrase isn't set"]
+
+
+def test_an_encrypted_root_with_a_weak_passphrase_is_refused_naming_the_rules():
+    host = encrypted(has_passphrase=True, passphrase_errors=["is shorter than 20 characters", "has a NUL"])
+    assert errors(host=host) == [
+        "G4 target: luks_passphrase is shorter than 20 characters",
+        "G4 target: luks_passphrase has a NUL",
+    ]
+
+
+def test_an_encrypted_root_with_a_good_passphrase_passes():
+    assert errors(host=encrypted(has_passphrase=True)) == []
+
+
+def test_a_passphrase_for_an_unencrypted_root_is_a_note():
+    result = guard(host=declared(has_passphrase=True))
+    assert result["ok"] is True
+    assert "luks_passphrase is set and not used: the root isn't encrypted" in result["notes"]
+
+
+# G5: nothing runs from the drives
+
+
+def test_a_mounted_partition_on_a_host_drive_is_refused():
+    lsblk = outputs()["lsblk"]
+    lsblk["blockdevices"][1]["children"] = [part(DEV_B + "p1", mountpoints=["/srv", None, "/mnt"])]
+    assert errors(observed(lsblk=lsblk)) == [f"G5 running: {DEV_B}p1 is mounted at /srv, /mnt"]
+
+
+def test_virtual_machines_still_running_are_refused():
+    result = errors(observed(processes="qemu-kvm\nvirtqemud\nqemu-kvm\n"))
+    assert result == ["G5 running: qemu-kvm, virtqemud run"]
+
+
+def test_a_failed_process_listing_is_not_read_as_none_running():
+    result = guard(observed(processes={"rc": 2, "stdout": ""}))
+    assert result["ok"] is False
+    assert result["errors"][0].startswith("observation processes failed with exit code 2")
+
+
+# What the install destroys and erases
+
+
+def test_the_notes_name_the_clusters_that_list_the_host():
+    assert notes(host=declared(clusters=["ci", "observability"]))[0] == "listed by the clusters: ci, observability"
+    assert notes()[0] == "listed by no cluster"
+
+
+def test_signatures_and_filesystems_on_the_system_drive_are_noted():
+    wipefs = {"signatures": [{"device": "nvme0n1", "type": "gpt", "offset": "0x200"}]}
+    result = notes(observed(wipefs=wipefs))
+    assert f"signature on the system drive: gpt on {DEV_A} at 0x200" in result
+    assert f"signature on the system drive: ext4 on {DEV_A}p1" in result
+
+
+@pytest.mark.parametrize(
+    "device, named",
+    [("nvme1n1", DEV_B), (DEV_B, DEV_B), (f"/dev/disk/by-id/{B}", DEV_B), ("sdz", "sdz")],
+    ids=["short name", "path", "by-id", "unknown"],
+)
+def test_a_signature_on_a_mirror_is_noted_on_the_drive_wipefs_names(device, named):
+    wipefs = {"signatures": [{"device": device, "type": "linux_raid_member", "offset": "0x1000"}]}
+    result = notes(observed(wipefs=wipefs), declared(storage=mirror()))
+    assert f"signature on the system drive: linux_raid_member on {named} at 0x1000" in result
+
+
+def test_a_volume_group_on_a_destroyed_drive_is_noted():
+    pvs = {"report": [{"pv": [{"pv_name": DEV_A + "p1", "vg_name": "vg0"}, {"pv_name": DEV_B, "vg_name": "data"}]}]}
+    result = notes(observed(pvs=pvs))
+    assert f"volume group vg0 on {DEV_A}p1: destroyed" in result
+    assert not any("data" in n for n in result)
+
+
+@pytest.mark.parametrize(
+    "storage, text",
+    [
+        (
+            {
+                "system": {"on": A, "boot_gib": 1, "root_gib": 30},
+                "volume_groups": {"vms": {"on": A}, "data": {"on": B}},
+            },
+            "vms is declared on this drive: what it holds now is erased, and the storage role makes vms after the install",
+        ),
+        (
+            {**mirror(), "volume_groups": {"vms": {"on": "md-sys"}}},
+            "vms is declared on these drives: what they hold now is erased, and the storage role makes vms after the install",
+        ),
+    ],
+    ids=["one drive", "the system array"],
+)
+def test_a_volume_group_the_host_file_puts_on_the_system_is_noted(storage, text):
+    result = notes(host=declared(storage=storage))
+    assert text in result
+    assert not any(n.startswith("data is declared") for n in result)
+
+
+def test_every_other_host_drive_is_erased_with_what_it_holds():
+    lsblk = outputs()["lsblk"]
+    lsblk["blockdevices"][1].update(pttype="gpt", children=[part(DEV_B + "p1", fstype="xfs")])
+    result = guard(observed(lsblk=lsblk))
+    assert result["erases"] == [{"id": B, "device": DEV_B}]
+    assert f"erased: {B} ({DEV_B}): gpt, xfs on {DEV_B}p1" in result["notes"]
+
+
+def test_a_blank_drive_is_erased_as_blank():
+    assert f"erased: {B} ({DEV_B}): blank" in notes()
+
+
+def test_a_drive_id_that_names_the_system_disk_is_never_erased():
+    result = guard(observed(**{"by-id": f"{A} {DEV_A}\n{B} {DEV_A}\n"}))
+    assert result["erases"] == []
+    assert result["ok"] is False
+
+
+@pytest.mark.parametrize(
+    "key, value, command",
+    [
+        ("wipefs", ["sig"], f"wipefs --json /dev/disk/by-id/{A}"),
+        ("pvs", ["pv"], "pvs --reportformat json -o pv_name,vg_name"),
+    ],
+)
+def test_wipefs_or_pvs_of_the_wrong_shape_fails(key, value, command):
+    result = guard(observed(**{key: value}))
+    assert result["ok"] is False
+    assert f"observation {key} isn't in its format: {command}" in result["errors"]
+
+
+def test_nothing_is_destroyed_without_a_target():
+    result = guard(host=declared(storage={}))
+    assert (result["targets"], result["destroys"], result["erases"]) == ([], [], [])
+
+
+# ok
+
+
+def test_a_guard_whose_input_could_not_be_read_does_not_hold():
+    result = guard(observed(processes={"rc": 0, "stdout": ""}))
+    assert result["ok"] is False
+    assert result["errors"] == [
+        "observation processes printed nothing: cat /proc/[0-9]*/comm 2>/dev/null | grep -E '^(qemu|libvirtd|virtqemud)'"
+    ]
+
+
+# install_names: G1
+
+
+def names(
+    install_host="host-1", erase_confirmed="host-1", play_hosts=("host-1", "host-2"), limit="host-1", check=False
+):
+    return install_names(install_host, erase_confirmed, list(play_hosts), limit, check)
+
+
+def test_a_real_run_with_every_name_agreeing_passes():
+    assert names() == []
+
+
+def test_a_dry_run_needs_no_erase_confirmation():
+    assert names(erase_confirmed=None, check=True) == []
+
+
+def test_a_real_run_without_the_erase_confirmation_is_refused():
+    assert names(erase_confirmed=None) == [
+        "a real run erases the system drive: add -e erase_confirmed=host-1, or --check for the dry run"
+    ]
+
+
+def test_an_erase_confirmation_for_another_host_is_refused():
+    assert names(erase_confirmed="host-2") == ["erase_confirmed host-2 isn't install_host host-1"]
+
+
+@pytest.mark.parametrize("limit", [None, "all", "host-1"])
+def test_a_limit_of_all_or_the_host_passes(limit):
+    assert names(limit=limit) == []
+
+
+def test_a_limit_naming_other_hosts_is_refused():
+    assert names(limit="host-*") == ["--limit host-* isn't the host's name: give --limit host-1, or none"]
+
+
+def test_a_host_outside_the_play_is_refused():
+    assert names(play_hosts=["host-2"]) == [
+        "install_host host-1 isn't a host in this play (the inventory, after --limit)"
+    ]
+
+
+def test_no_install_host_is_refused():
+    assert names(install_host=None) == ["install_host isn't set: name the host with -e install_host=<name>"]
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["Host-1", "host_1", "1host", "all", 7],
+    ids=["capital", "underscore", "digit first", "pattern-free word", "number"],
+)
+def test_an_install_host_that_is_not_one_host_name_is_refused(value):
+    result = names(install_host=value)
+    if value == "all":
+        assert result[0] == "install_host all isn't a host in this play (the inventory, after --limit)"
+    else:
+        assert result == [f"install_host '{value}' isn't a host name"]
+
+
+# install_commands
+
+
+def test_wipefs_reads_every_system_drive_by_id():
+    commands = {c["key"]: c["cmd"] for c in install_commands(declared(storage=mirror()))}
+    assert commands["wipefs"] == f"wipefs --json /dev/disk/by-id/{A} /dev/disk/by-id/{B}"
+
+
+def test_a_drive_id_is_quoted_for_the_shell():
+    host = declared(storage={"system": {"on": "nvme-A; reboot"}})
+    commands = {c["key"]: c["cmd"] for c in install_commands(host)}
+    assert commands["wipefs"] == "wipefs --json '/dev/disk/by-id/nvme-A; reboot'"
+
+
+def test_every_observation_the_guards_read_has_a_command():
+    keys = [c["key"] for c in install_commands(declared())]
+    assert set(observed()["commands"]) == set(keys)
+
+
+# install_collect
+
+
+def test_collect_keeps_each_commands_result_by_its_key():
+    results = [
+        {"item": {"key": "root"}, "rc": 0, "stdout": "rootfs rootfs", "stderr": ""},
+        {"item": {"key": "addr"}, "unreachable": True},
+        {"item": {"key": "skipped"}, "skipped": True},
+    ]
+    assert install_collect(results) == {
+        "commands": {"root": {"rc": 0, "stdout": "rootfs rootfs", "stderr": ""}, "addr": {"rc": 255, "stdout": ""}}
+    }
+
+
+def test_collect_of_nothing_is_empty():
+    assert install_collect(None) == {"commands": {}}
+
+
+# install_installer_key
+
+
+def test_the_installer_key_is_the_one_marked_line():
+    output = f"preparing\n  AUTARK8S-INSTALLER-HOSTKEY ssh-ed25519 {KEY}  \ndone\n"
+    assert install_installer_key(output) == {"key": f"ssh-ed25519 {KEY}", "errors": []}
+
+
+@pytest.mark.parametrize(
+    "output, error",
+    [
+        ("", "no AUTARK8S-INSTALLER-HOSTKEY line"),
+        (f"AUTARK8S-INSTALLER-HOSTKEY ssh-rsa {KEY}", "no AUTARK8S-INSTALLER-HOSTKEY line"),
+        (f"AUTARK8S-INSTALLER-HOSTKEY ssh-ed25519 {KEY} comment", "no AUTARK8S-INSTALLER-HOSTKEY line"),
+        (f"AUTARK8S-INSTALLER-HOSTKEY ssh-ed25519 {KEY}\n" * 2, "AUTARK8S-INSTALLER-HOSTKEY was printed 2 times"),
+    ],
+    ids=["none", "not ed25519", "trailing text", "twice"],
+)
+def test_no_single_marked_ed25519_key_is_an_error(output, error):
+    assert install_installer_key(output) == {"key": None, "errors": [error]}
+
+
+# install_host_key
+
+
+def test_a_public_key_file_gives_its_key_without_the_comment():
+    assert install_host_key(f"\nssh-ed25519 {KEY} root@host\n") == f"ssh-ed25519 {KEY}"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [None, "", f"ssh-rsa {KEY}", "ssh-ed25519 not*base64", f"ssh-ed25519 {KEY}\nssh-ed25519 {KEY}", "ssh-ed25519"],
+    ids=["none", "empty", "rsa", "not base64", "two keys", "no key"],
+)
+def test_anything_but_one_ed25519_key_gives_nothing(text):
+    assert install_host_key(text) == ""
+
+
+# install_passphrase_errors
+
+
+def test_no_passphrase_breaks_no_rule():
+    assert install_passphrase_errors(None) == []
+
+
+def test_a_passphrase_of_20_characters_passes():
+    assert install_passphrase_errors("x" * 20) == []
+
+
+@pytest.mark.parametrize(
+    "value, rules",
+    [
+        ("x" * 19, ["is shorter than 20 characters"]),
+        ("x" * 20 + "\n", ["has a line break"]),
+        ("x" * 20 + "\r", ["has a carriage return"]),
+        ("x" * 20 + "\0", ["has a NUL"]),
+        ("x\r\n", ["has a line break", "has a carriage return", "is shorter than 20 characters"]),
+        (12345678901234567890, ["isn't a string"]),
+    ],
+    ids=["19 characters", "line break", "carriage return", "NUL", "several", "number"],
+)
+def test_a_passphrase_names_each_rule_it_breaks(value, rules):
+    assert install_passphrase_errors(value) == rules
+
+
+def test_a_passphrase_is_never_in_its_errors():
+    assert all("correct-horse" not in e for e in install_passphrase_errors("correct-horse\n"))
+
+
+def test_the_guard_never_changes_its_inputs():
+    observation, host = observed(), declared(storage=mirror())
+    before = copy.deepcopy((observation, host))
+    install_guard(observation, host)
+    assert (observation, host) == before
