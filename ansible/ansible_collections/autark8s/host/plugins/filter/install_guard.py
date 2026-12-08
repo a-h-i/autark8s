@@ -175,7 +175,7 @@ class Observation:
         if not out.strip():
             self._fail(key, "printed nothing")
             return None
-        return out.replace("\r\n", "\n")
+        return out
 
     def json(self, key):
         text = self.text(key)
@@ -335,7 +335,7 @@ class Guard:
                 )
             elif not held:
                 p.append(f"{found[0]['ifname']} doesn't hold the host's address {self.d.get('ansible_host')}")
-            else:
+            elif self.route is not None and self.resolv is not None:
                 p += self._uplink(found[0]["ifname"], mac, held[0])
         self.check("G3 hardware", [self.links, self.disks, self.nics, self.addr, self.route, self.resolv], p)
 
@@ -343,14 +343,12 @@ class Guard:
         """Records the uplink's network for the kickstart; returns why it can't be read."""
         p = []
         gateways = [
-            r.get("gateway")
-            for r in self.route or []
-            if isinstance(r, dict) and r.get("dev") == name and r.get("gateway")
+            r.get("gateway") for r in self.route if isinstance(r, dict) and r.get("dev") == name and r.get("gateway")
         ]
         if not gateways:
             p.append(f"no default route goes through {name}")
         observed = [
-            l.split()[1] for l in (self.resolv or "").splitlines() if l.startswith("nameserver ") and len(l.split()) > 1
+            l.split()[1] for l in self.resolv.splitlines() if l.startswith("nameserver ") and len(l.split()) > 1
         ]
         dns = self.d.get("nameservers") or [n for n in observed if not n.startswith("127.") and n != "::1"]
         if not dns and self.d.get("project_nameservers"):

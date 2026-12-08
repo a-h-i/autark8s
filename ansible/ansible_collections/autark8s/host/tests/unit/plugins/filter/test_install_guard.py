@@ -144,10 +144,9 @@ def test_a_missing_observation_fails_naming_its_command():
 
 def test_a_failed_command_fails_with_its_exit_code_and_first_stderr_line():
     result = errors(observed(resolv={"rc": 1, "stdout": "", "stderr": "cat: /etc/resolv.conf: No such file\nmore"}))
-    assert (
+    assert result == [
         "observation resolv failed with exit code 1: cat /etc/resolv.conf (stderr: cat: /etc/resolv.conf: No such file)"
-        in result
-    )
+    ]
 
 
 @pytest.mark.parametrize("key", list(outputs()))
@@ -172,9 +171,7 @@ def test_an_unreadable_output_fails(result, why):
 
 @pytest.mark.parametrize("stdout", ["not json", '"a string"'], ids=["not json", "a scalar"])
 def test_a_json_output_that_is_not_an_object_or_list_fails(stdout):
-    result = guard(observed(route=stdout))
-    assert result["ok"] is False
-    assert "observation route isn't in its format: ip -j route show default" in result["errors"]
+    assert errors(observed(route=stdout)) == ["observation route isn't in its format: ip -j route show default"]
 
 
 @pytest.mark.parametrize(
