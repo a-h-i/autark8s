@@ -115,4 +115,15 @@ These are tested on rendered scenarios and stubs, on this machine. None reaches 
 - **A change that adds a check** adds its file in one of the two folders and its two fixtures in `tests/scripts/check.bats` ([§4](#4-writing-a-check)).
 - **A change to a script** adds or extends a test in `tests/scripts/<script>.bats`, and runs `mise run check-bsd` when the script's behaviour could differ on BSD tools.
 - **A change to a module** adds an assertion to the module's `tests/*.tftest.hcl`.
+- **A change to a filter plugin** of the host collection adds or extends its unit test in `tests/unit/plugins/filter/test_<plugin>.py` ([§6](#6-python-unit-tests)).
 - **A change that adds a test layer or a kind of check** updates the layers and what a change must pass in [docs/contributing/testing.md](testing.md).
+
+## 6. Python unit tests
+
+The host collection's filter plugins decide what the roles do, so each has unit tests in `ansible/ansible_collections/autark8s/host/tests/unit/plugins/filter/`, run by `mise run test-python`.
+
+- **A test gives the function the values it needs,** built in the test from small helpers, not a rendered fixture. Values given directly reach the paths a fixture never does: each refusal, each branch of a plan.
+- **One behaviour per test, named for it.** Cases of one behaviour are a `pytest.mark.parametrize` table with `ids`.
+- **A test asserts the whole result it is about,** such as the full list of problems or steps, so an extra or a missing item fails it.
+- **The coverage report finds untested paths.** It is not a target: a line is covered by a test of what it does, not by a call made to reach it.
+- **The script tests keep only what the units can't show:** the role's tasks around a filter, the order of calls to stubbed tools, the playbook's wiring.

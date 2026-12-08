@@ -1053,6 +1053,15 @@ backend = "pipx:ansible-lint"
 specifiers = ["26.11.1"]
 uv = { path = ".mise/locks/pipx-ansible-lint/26.11.1", digest = "sha256:6cf3ef82b1de205d4ad1371515a5565e0123ae0760329e32fe90cfcd689450cf" }
 
+[[tools."pipx:pytest"]]
+version = "9.2.0"
+backend = "pipx:pytest"
+specifiers = ["9.2.0"]
+
+[tools."pipx:pytest".options]
+pipx_args = "--preinstall pytest-cov==7.1.0"
+uvx_args = "--with pytest-cov==7.1.0"
+
 [[tools.prettier]]
 version = "3.10.2"
 aube = { path = ".mise/locks/prettier/3.10.2", digest = "sha256:209c0e8400414cc9892572f8300eacebc8f0fb37c406e8e664dc523dc6c240b4" }
