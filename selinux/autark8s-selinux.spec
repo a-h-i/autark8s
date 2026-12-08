@@ -134,5 +134,5 @@ fi
 %ghost %attr(0644,root,root) %verify(not md5 size mode mtime) %{_sharedstatedir}/selinux/%{selinuxtype}/active/modules/200/autark8s_smartctl_exporter_port
 
 %changelog
-* Tue Dec 08 2026 autark8s maintainers - 0.1.0-1
+* Tue Dec 08 2026 autark8s maintainers <maintainers@autark8s.org> - 0.1.0-1
 - The base module, and the libvirt and smartctl exporters' modules.
