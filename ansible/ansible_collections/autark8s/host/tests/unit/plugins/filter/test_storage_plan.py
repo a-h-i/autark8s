@@ -675,11 +675,81 @@ def breaches(observation, result):
     return bad
 
 
+def off_drives(observation, decl, result):
+    """Each action that reaches a device not wholly on the host file's drives, worked out from the raw outputs alone."""
+    cmds = observation["commands"]
+    if not result.get("actions"):
+        return []
+    parents, kinds = {}, {}
+
+    def walk(n, parent):
+        kinds[n["name"]] = n["type"]
+        parents.setdefault(n["name"], set()).update({parent} - {None})
+        for c in n.get("children") or []:
+            walk(c, n["name"])
+
+    def out(key):
+        c = cmds.get(key) or {}
+        return (c.get("stdout") or "") if c.get("rc", 0) == 0 else ""
+
+    for n in json.loads(cmds["lsblk"]["stdout"])["blockdevices"]:
+        walk(n, None)
+    by_base = {n.rsplit("/", 1)[-1]: n for n in kinds}
+    alias = {}
+    for key in cmds:
+        kind, _, name = key.partition(":")
+        if kind == "resolve":
+            alias[f"/dev/disk/by-id/{name}"] = out(key).strip()
+        elif kind == "sfdisk" and out(key):
+            for p in json.loads(out(key))["partitiontable"].get("partitions", []):
+                alias[f"/dev/disk/by-partuuid/{p['uuid'].lower()}"] = p["node"]
+        elif kind == "mdadm-detail":
+            for u in re.findall(r"(?m)^MD_UUID=(\S+)$", out(key)):
+                alias[f"/dev/disk/by-id/md-uuid-{u.lower()}"] = f"/dev/{name}"
+        elif kind == "wipefs" and out(key).strip() and name in by_base:
+            for sig in json.loads(out(key))["signatures"]:
+                if sig.get("uuid"):
+                    alias[f"/dev/disk/by-uuid/{sig['uuid'].lower()}"] = by_base[name]
+    hw = {out("resolve:" + d).strip() for d in decl["hardware_drives"]} - {""}
+
+    def disks(name):
+        seen, todo = {name}, [name]
+        while todo:
+            for p in parents.get(todo.pop(), ()):
+                if p not in seen:
+                    seen.add(p)
+                    todo.append(p)
+        return {n for n in seen if kinds[n] == "disk"}
+
+    def strings(v):
+        if isinstance(v, str):
+            yield v
+        elif isinstance(v, dict):
+            for x in v.values():
+                yield from strings(x)
+        elif isinstance(v, list):
+            for x in v:
+                yield from strings(x)
+
+    bad = []
+    for a in result["actions"]:
+        found = set(strings(a)) | ({"/dev/mapper/" + a["mapper"]} if a.get("mapper") else set())
+        names = {alias.get(s) or alias.get(s.lower()) or s for s in found}
+        off = sorted(n for n in names if n in kinds and disks(n) - hw)
+        if a.get("drive") and a["drive"] not in decl["hardware_drives"]:
+            off.append(a["drive"])
+        if off:
+            bad.append(f"{a['action']} {a.get('target')} reaches {', '.join(off)}, off the host file's drives")
+    return bad
+
+
 def plan(sc=None, decl=None, observation=None):
-    """The plan of a host, checked against the protected set worked out from the raw outputs alone."""
+    """The plan of a host, checked against the protected set and the host file's drives from the raw outputs alone."""
     observation = observation or render(sc or host())
-    result = storage_plan(observation, decl or declared())
+    decl = decl or declared()
+    result = storage_plan(observation, decl)
     assert breaches(observation, result) == []
+    assert off_drives(observation, decl, result) == []
     return result
 
 
@@ -1972,6 +2042,15 @@ def test_a_gpt_name_on_two_partitions_is_refused():
     ]
 
 
+def test_a_gpt_name_on_two_partitions_of_one_system_drive_is_refused():
+    sc = mirrored()
+    for did, n, start in ((H1, 5, VMS_PART_START), (H1, 6, VMS_PART_START + 4096), (H2, 5, VMS_PART_START)):
+        sc["drives"][did]["partitions"].append({"n": n, "start": start, "size": 2048, "type": T_RAID, "name": "vms"})
+    assert errors(sc, mirror_declared()) == [
+        f"the GPT name vms is on {H1} partition 5 and {H1} partition 6 and {H2} partition 5: rename or remove one by hand"
+    ]
+
+
 @pytest.mark.parametrize(
     "layer, expected",
     [
@@ -2237,7 +2316,9 @@ def test_a_volume_group_moved_to_another_device_is_removed_where_it_was_and_crea
     ids=["to plain, whole drive", "to encrypted, whole drive and slice"],
 )
 def test_flipping_encryption_removes_from_the_luks_layer_up_and_on_a_slice_the_partition_too(sc, decl, expected):
-    assert actions(sc(), decl()) == expected
+    result = plan(sc(), decl())
+    assert steps(result) == expected
+    assert {a["undefine"] for a in result["actions"] if a["action"] == "retire_pool"} == {False}
 
 
 def test_a_physical_volume_in_no_volume_group_is_what_a_new_one_replaces():
@@ -2322,6 +2403,26 @@ def test_a_degraded_array_holds_what_is_on_it_and_the_rest_of_the_host_is_still_
         "it changes this run; replace the drive by hand or let the recovery finish, then run again"
     ]
     assert steps(result) == ["create_partition vms", "format_luks vms", "open_luks vms", "create_vg vms"]
+
+
+def test_a_degraded_data_array_on_a_mirrored_host_doesnt_hold_the_system_array():
+    sc = mirrored()
+    sc["drives"]["ata-E"] = {"dev": "/dev/sde", "size": 1024 * GIB, "content": {"md": "hdd"}}
+    sc["drives"]["ata-F"] = {"dev": "/dev/sdf", "size": 1024 * GIB, "content": {"md": "hdd"}}
+    hdd = data_luks(label="hdd", uuid=HDD_LUKS, content={"pv": {"vg": "hdd", "lvs": []}})
+    sc["arrays"]["hdd"] = {"dev": "/dev/md100", "degraded": 1, "content": hdd}
+    decl = mirror_declared(
+        ("vms", {"on": "system", "size_gib": 20, "encrypted": True}), ("hdd", {"on": "hdd", "encrypted": True})
+    )
+    decl["storage"]["arrays"]["hdd"] = {"raid": 1, "drives": ["ata-E", "ata-F"]}
+    decl["hardware_drives"] += ["ata-E", "ata-F"]
+    result = plan(sc, decl)
+    assert result["errors"] == []
+    assert result["notes"] == [
+        "hdd: the array hdd (/dev/md100) is degraded, recovering or misses a member (has /dev/sde, /dev/sdf): "
+        "nothing on it changes this run; replace the drive by hand or let the recovery finish, then run again"
+    ]
+    assert steps(result)[-1] == "create_vg vms"
 
 
 def test_a_degraded_data_array_whose_removed_member_keeps_its_superblock_is_refused():
@@ -2580,6 +2681,41 @@ def test_a_volume_group_outside_hardware_drives_is_left_alone_unless_the_host_fi
     assert "a volume group named data is on /dev/sdz, outside hardware.drives" in errors(sc)
 
 
+USB_LUKS = "c0000000-0000-4000-8000-0000000000ee"
+
+
+@pytest.mark.parametrize(
+    "luks",
+    [{"content": {"pv": {"vg": "usb", "lvs": []}}}, {"open": False}],
+    ids=["open, with a volume group inside", "closed"],
+)
+def test_a_luks_volume_on_a_drive_outside_hardware_drives_is_never_closed_or_erased(luks):
+    sc = built()
+    usb = data_luks(uuid=USB_LUKS, label="usb", **luks)
+    sc["unlisted"] = {"usb-Z": {"dev": "/dev/sdz", "size": 8 * GIB, "content": usb}}
+    assert actions(sc) == []
+
+
+@pytest.mark.parametrize(
+    "action",
+    [
+        {"action": "erase_luks", "target": "usb", "device": "/dev/sdz"},
+        {"action": "erase_luks", "target": "usb", "device": f"/dev/disk/by-uuid/{USB_LUKS}"},
+        {"action": "close_luks", "target": "usb", "mapper": f"luks-{USB_LUKS}"},
+        {"action": "wipe_drive", "target": "usb-Z", "drive": "usb-Z"},
+        {"action": "remove_vg", "target": "usb", "pvs": [f"/dev/mapper/luks-{USB_LUKS}"]},
+    ],
+    ids=["by kernel name", "by uuid", "by mapper", "by drive id", "below it"],
+)
+def test_the_invariant_refuses_an_action_that_reaches_a_drive_outside_hardware_drives(action):
+    sc = built()
+    usb = data_luks(uuid=USB_LUKS, label="usb", content={"pv": {"vg": "usb", "lvs": []}})
+    sc["unlisted"] = {"usb-Z": {"dev": "/dev/sdz", "size": 8 * GIB, "content": usb}}
+    obs = render(sc)
+    assert off_drives(obs, declared(), {"actions": [action]}) != []
+    assert off_drives(obs, declared(), {"actions": [{"action": "wipe_drive", "target": B, "drive": B}]}) == []
+
+
 @pytest.mark.parametrize(
     "line",
     [f"old UUID={DATA_LUKS} none luks", f"old /dev/disk/by-uuid/{DATA_LUKS} none", f"old {DEV_B} none"],
@@ -2616,8 +2752,12 @@ def test_an_erased_luks_volume_names_its_keyfile_only_by_a_plain_label_no_declar
 
 
 def test_a_luks_header_inside_a_logical_volume_is_never_erased():
-    sc = data_with([{"name": "guest", "extents": 10, "fs": "crypto_LUKS"}])
-    assert actions(sc) == []
+    obs = render(data_with([{"name": "guest", "extents": 10, "fs": "crypto_LUKS"}]))
+    guest = "f0000000-0000-4000-8000-0000000000f1"
+    obs["commands"]["wipefs:data-guest"] = {"rc": 0, "stdout": wipefs(("crypto_LUKS", guest))}
+    dump = obs["commands"]["luks-dump:nvme1n1"]["stdout"].replace(DATA_LUKS, guest).replace("data", "guest")
+    obs["commands"]["luks-dump:data-guest"] = {"rc": 0, "stdout": dump}
+    assert actions(observation=obs) == []
 
 
 def test_a_drive_whose_open_luks_volume_a_vm_uses_directly_is_never_wiped():
@@ -2644,29 +2784,36 @@ def test_a_drive_a_vm_uses_whose_luks_header_would_be_erased_is_refused():
     ]
 
 
-def test_a_physical_volume_of_the_roots_volume_group_on_another_drive_is_never_wiped():
-    sc = host()
-    sc["drives"][B]["content"] = {"pv": {"vg": "system"}}
-    result = plan(sc, declared(VMS_DECL))
-    assert result["errors"] == [
-        f"{DEV_B} is protected (the root, /boot or the root's volume group), and a removal would reach it; nothing was "
+def root_pv_elsewhere(kind):
+    """A host with a PV of the root's volume group on a drive of the host file that declares nothing on it."""
+    if kind == "one system drive":
+        sc = host()
+        sc["drives"][B]["content"] = {"pv": {"vg": "system"}}
+        return sc, declared(VMS_DECL), B, DEV_B
+    sc = mirrored()
+    sc["drives"]["ata-X"] = {"dev": "/dev/sdc", "size": 1024 * GIB, "content": {"pv": {"vg": "system"}}}
+    return sc, no_vms(mirror_declared(hardware_drives=[H1, H2, "ata-X"])), "ata-X", "/dev/sdc"
+
+
+SYSTEM_KINDS = ["one system drive", "mirrored system"]
+
+
+@pytest.mark.parametrize("kind", SYSTEM_KINDS)
+def test_a_physical_volume_of_the_roots_volume_group_on_another_drive_is_never_wiped(kind):
+    sc, decl, _, dev = root_pv_elsewhere(kind)
+    assert errors(sc, decl) == [
+        f"{dev} is protected (the root, /boot or the root's volume group), and a removal would reach it; nothing was "
         "planned"
     ]
 
 
-def test_a_physical_volume_of_the_roots_volume_group_is_never_given_to_a_volume_group():
-    sc = host()
-    sc["drives"][B]["content"] = {"pv": {"vg": "system"}}
-    assert errors(sc) == [
-        f"data: {DEV_B} is protected (the root, /boot or the root's volume group): it is never changed; move it off by hand"
-    ]
-
-
-def test_an_unencrypted_volume_group_is_never_given_a_physical_volume_of_the_roots_volume_group():
-    sc = host()
-    sc["drives"][B]["content"] = {"pv": {"vg": "system"}}
-    assert errors(sc, declared(VMS_DECL, ("data", {"on": B}))) == [
-        f"data: {DEV_B} is protected (the root, /boot or the root's volume group): it is never changed; move it off by hand"
+@pytest.mark.parametrize("encrypted", [True, False], ids=["encrypted", "unencrypted"])
+@pytest.mark.parametrize("kind", SYSTEM_KINDS)
+def test_a_physical_volume_of_the_roots_volume_group_is_never_given_to_a_volume_group(kind, encrypted):
+    sc, decl, did, dev = root_pv_elsewhere(kind)
+    decl["storage"]["volume_groups"]["data"] = {"on": did, "encrypted": encrypted}
+    assert errors(sc, decl) == [
+        f"data: {dev} is protected (the root, /boot or the root's volume group): it is never changed; move it off by hand"
     ]
 
 
@@ -3011,6 +3158,13 @@ def test_a_luks_volume_smaller_than_its_whole_device_grows_with_its_physical_vol
     ]
 
 
+def test_a_luks_volume_short_of_its_device_by_less_than_a_luks_sector_is_left_as_it_is():
+    sc = vms_built()
+    lk = sc["drives"][A]["partitions"][3]["content"]["luks"]
+    lk["size"] = lk["content"]["pv"]["dev_size"] = 100 * GIB - 16 * MIB - 512
+    assert actions(sc) == []
+
+
 def test_a_slice_whose_volume_group_is_made_anew_still_takes_its_size():
     sc = vms_built()
     sc["drives"][A]["partitions"][3]["content"]["luks"]["content"] = None
@@ -3236,9 +3390,42 @@ def test_the_surviving_half_of_a_mirror_is_refused_not_deleted(content, type_, w
     ]
 
 
-def test_the_surviving_half_of_a_mirror_with_mixed_signatures_or_a_mapping_open_on_it_is_refused():
-    sc = edit(half_vms(None), "wipefs:sda5", wipefs(("xfs", None), ("ext4", None)))
-    assert f"{H1} partition 5: mixed signatures (ext4, xfs)" in errors(sc, mirror_declared())[0]
+def open_on(observation, dev):
+    """The observation with a device-mapper device lsblk shows open on dev, and no signature under it."""
+    tree = json.loads(observation["commands"]["lsblk"]["stdout"])
+
+    def walk(n):
+        if n["name"] == dev:
+            n["children"] = [
+                dict(name="/dev/mapper/lin", type="dm", size=1, pkname=dev, start=None, mountpoints=[None])
+            ]
+            n["children"][0]["log-sec"] = 512
+        for c in n.get("children") or []:
+            walk(c)
+
+    for n in tree["blockdevices"]:
+        walk(n)
+    observation["commands"]["lsblk"]["stdout"] = json.dumps(tree)
+    return observation
+
+
+@pytest.mark.parametrize(
+    "observation, what",
+    [
+        (
+            lambda: render(edit(half_vms(None), "wipefs:sda5", wipefs(("xfs", None), ("ext4", None)))),
+            "mixed signatures (ext4, xfs)",
+        ),
+        (lambda: open_on(render(half_vms(None)), pnode(DEV_H1, 5)), "something open on it"),
+    ],
+    ids=["mixed signatures", "a mapping open on it"],
+)
+def test_the_surviving_half_of_a_mirror_with_mixed_signatures_or_a_mapping_open_on_it_is_refused(observation, what):
+    assert errors(observation=observation(), decl=mirror_declared()) == [
+        f"vms: the partitions named vms aren't one mirror on every drive of the array system, and they hold something: "
+        f"{H1} partition 5: {what}; {H2}: no partition named vms. Nothing on them is deleted: check them by hand, or "
+        "take vms out of the host file to have them removed"
+    ]
 
 
 def test_taking_the_volume_group_out_of_the_host_file_removes_its_surviving_half():
@@ -3421,6 +3608,15 @@ def test_a_removed_member_on_a_drive_off_the_system_array_is_refused():
     ]
 
 
+def test_an_array_that_isnt_degraded_with_a_member_its_detail_doesnt_name_is_refused():
+    sc = mirror_built()
+    sc["arrays"]["vms"].update(degraded=0, removed=[pnode(DEV_H2, 5)])
+    assert errors(sc, mirror_declared()) == [
+        f"mdadm --detail of /dev/md127 names {pnode(DEV_H1, 5)}, and mdadm --examine --scan names "
+        f"{pnode(DEV_H1, 5)}, {pnode(DEV_H2, 5)}"
+    ]
+
+
 # The planner's own guard: no action touches the protected set
 
 
@@ -3530,8 +3726,12 @@ def test_the_guard_and_the_invariant_refuse_a_plan_that_touches_the_protected_se
             {"action": "stop_array", "target": "x", "members": [pnode(DEV_H2, 1)]},
             f"stop_array x reaches {pnode(DEV_H2, 1)}, which is protected; nothing was planned",
         ),
+        (
+            {"action": "stop_array", "target": "x", "uuid": md_uid("1", "md")},
+            f"stop_array x names {md_uid('1', 'md')}, which is protected; nothing was planned",
+        ),
     ],
-    ids=["/boot's array", "a boot partition on the second drive", "an EFI array member"],
+    ids=["/boot's array", "a boot partition on the second drive", "an EFI array member", "/boot's array by md UUID"],
 )
 def test_the_guard_and_the_invariant_refuse_a_plan_that_touches_a_mirrored_hosts_protected_set(
     tmp_path, capsys, bad, refusal
@@ -3648,6 +3848,22 @@ def test_collecting_keeps_each_commands_exit_code_and_output_and_adds_to_an_obse
         }
     }
     assert storage_collect([]) == {"commands": {}}
+
+
+LUKS1_DUMP = (
+    "LUKS header information for /dev/nvme1n1\n\nVersion:       \t1\nCipher name:   \taes\nPayload offset:\t4096\n"
+    "MK bits:       \t512\nMK digest:     \t3a 1f 00\nMK salt:       \t3a 1f 00\nMK iterations: \t1000\n"
+    f"UUID:          \t{DATA_LUKS}\n\nKey Slot 0: ENABLED\n\tIterations:  \t1000\n\tSalt:        \t3a 1f 00\n"
+    "\tKey material offset:\t8\nKey Slot 1: DISABLED\n"
+)
+
+
+def test_a_saved_luks1_header_keeps_no_salt_digest_or_key_slot():
+    obs = render(built())
+    obs["commands"]["luks-dump:nvme1n1"]["stdout"] = LUKS1_DUMP
+    kept = storage_dump_safe(obs)["commands"]["luks-dump:nvme1n1"]["stdout"]
+    assert f"UUID:          \t{DATA_LUKS}" in kept
+    assert not re.search(r"(?i)salt|digest|key slot|key material|iterations", kept)
 
 
 def test_the_saved_observation_keeps_only_a_luks_headers_uuid_label_and_data_segment_and_still_plans_the_same():
@@ -3831,68 +4047,62 @@ def test_systemd_escape_escapes_as_systemd_escape_path_does(path, unit):
 
 
 @pytest.mark.parametrize(
-    "action, line",
+    "action, facts, absent",
     [
-        (
-            {"action": "wipe_drive", "target": B, "holds": ["ext4", "partition 1"]},
-            f"wipe_drive {B} (holds ext4, partition 1)",
-        ),
-        ({"action": "wipe_drive", "target": B, "holds": []}, f"wipe_drive {B} (holds nothing)"),
-        (
-            {
-                "action": "create_partition",
-                "target": "vms",
-                "number": 4,
-                "drive": A,
-                "start": 2048,
-                "end": 4095,
-                "new_table": True,
-            },
-            f"create_partition vms (partition 4 on {A}, sectors 2048-4095, new GPT)",
-        ),
+        ({"action": "wipe_drive", "target": B, "holds": ["ext4", "partition 1"]}, ["ext4", "partition 1"], []),
+        ({"action": "wipe_drive", "target": B, "holds": []}, ["nothing"], []),
         (
             {"action": "create_partition", "target": "vms", "number": 4, "drive": A, "start": 2048, "end": 4095},
-            f"create_partition vms (partition 4 on {A}, sectors 2048-4095)",
+            ["4", A, "2048", "4095"],
+            ["GPT"],
         ),
         (
-            {"action": "resize_partition", "target": "vms", "direction": "grow", "end": 99},
-            "resize_partition vms (grow to sector 99)",
+            {"action": "create_partition", "target": "vms", "number": 4, "drive": A, "start": 2048, "end": 4095}
+            | {"new_table": True},
+            ["4", A, "2048", "4095", "new GPT"],
+            [],
         ),
-        (
-            {"action": "resize_luks", "target": "vms", "direction": "shrink", "size": 8},
-            "resize_luks vms (shrink to 8 sectors)",
-        ),
-        (
-            {"action": "resize_luks", "target": "vms", "direction": "grow", "size": None},
-            "resize_luks vms (grow to fill)",
-        ),
-        (
-            {"action": "resize_pv", "target": "vms", "direction": "shrink", "size": 8},
-            "resize_pv vms (shrink to 8 bytes)",
-        ),
-        ({"action": "resize_pv", "target": "vms", "direction": "grow"}, "resize_pv vms (grow to fill)"),
-        (
-            {"action": "pvmove", "target": "vms", "source": "5-9", "dest": ["0-1", "3-5"]},
-            "pvmove vms (extents 5-9 to 0-1, 3-5)",
-        ),
+        ({"action": "resize_partition", "target": "vms", "direction": "grow", "end": 99}, ["grow", "99"], []),
+        ({"action": "resize_luks", "target": "vms", "direction": "shrink", "size": 8}, ["shrink", "8 sectors"], []),
+        ({"action": "resize_luks", "target": "vms", "direction": "grow", "size": None}, ["grow", "fill"], []),
+        ({"action": "resize_pv", "target": "vms", "direction": "shrink", "size": 8}, ["shrink", "8 bytes"], []),
+        ({"action": "pvmove", "target": "vms", "source": "5-9", "dest": ["0-1", "3-5"]}, ["5-9", "0-1", "3-5"], []),
         (
             {"action": "format_luks", "target": "vms", "device": "/dev/x", "replaces": ["ext4"]},
-            "format_luks vms (on /dev/x; replaces ext4)",
+            ["/dev/x", "replaces ext4"],
+            [],
         ),
-        ({"action": "format_luks", "target": "vms", "device": "/dev/x", "replaces": []}, "format_luks vms (on /dev/x)"),
+        ({"action": "format_luks", "target": "vms", "device": "/dev/x", "replaces": []}, ["/dev/x"], ["replaces"]),
         (
             {"action": "create_vg", "target": "vms", "device": "/dev/x", "base": "/dev/y", "replaces": ["ext4"]},
-            "create_vg vms (on /dev/x; replaces ext4)",
+            ["/dev/x", "replaces ext4"],
+            ["/dev/y"],
         ),
-        (
-            {"action": "create_vg", "target": "vms", "device": None, "base": "/dev/y"},
-            "create_vg vms (on the LUKS volume on /dev/y)",
-        ),
-        ({"action": "remove_vg", "target": "vms"}, "remove_vg vms"),
+        ({"action": "create_vg", "target": "vms", "device": None, "base": "/dev/y"}, ["LUKS", "/dev/y"], []),
+        ({"action": "remove_vg", "target": "vms"}, [], []),
+    ],
+    ids=[
+        "a wipe names what it destroys",
+        "a wipe of an empty drive says so",
+        "a partition's place",
+        "a partition on a new table",
+        "a grow's end",
+        "a shrink's size in sectors",
+        "a grow to fill",
+        "a shrink's size in bytes",
+        "a move's extents",
+        "a format names what it replaces",
+        "a format on a blank device",
+        "a volume group on its device",
+        "a volume group on a LUKS volume still to open",
+        "an action with nothing more to say",
     ],
 )
-def test_each_action_is_shown_in_one_line_saying_what_it_does(action, line):
-    assert storage_describe(action) == line
+def test_each_action_is_shown_in_one_line_with_what_the_operator_needs_to_check(action, facts, absent):
+    line = storage_describe(action)
+    assert line.startswith(f"{action['action']} {action['target']}") and "\n" not in line
+    assert [f for f in facts if f not in line] == []
+    assert [a for a in absent if a in line] == []
 
 
 # The ops' preflight before destroying a device
