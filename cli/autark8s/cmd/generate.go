@@ -37,7 +37,7 @@ func generateCommand(version string) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			tools, err := flags.Tools(cmd, version)
+			tools, err := flags.Tools(cmd)
 			if err != nil {
 				return err
 			}
@@ -68,7 +68,7 @@ func generateCommand(version string) *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "replace a file already there without asking")
-	flags.AddTools(cmd)
+	flags.AddTools(cmd, version)
 	return cmd
 }
 

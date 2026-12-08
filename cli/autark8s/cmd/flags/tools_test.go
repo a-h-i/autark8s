@@ -19,18 +19,20 @@ func TestToolsAreTheCLIsReleaseUnlessTheFlagNamesOthers(t *testing.T) {
 	}{
 		{"0.0.1", "", project.Tools{Release: "v0.0.1"}},
 		{"v1.4.2-rc.3", "", project.Tools{Release: "v1.4.2-rc.3"}},
-		{"0.0.1", "../tools", project.Tools{Folder: "../tools"}},
+		{"dev", "../tools", project.Tools{Folder: "../tools"}},
 	} {
 		cmd := &cobra.Command{}
-		AddTools(cmd)
-		_ = cmd.Flags().Set("tools", c.flag)
-		if got, err := Tools(cmd, c.version); err != nil || got != c.want {
+		AddTools(cmd, c.version)
+		if c.flag != "" {
+			_ = cmd.Flags().Set("tools", c.flag)
+		}
+		if got, err := Tools(cmd); err != nil || got != c.want {
 			t.Errorf("%s --tools %q: got %+v, %v", c.version, c.flag, got, err)
 		}
 	}
 	cmd := &cobra.Command{}
-	AddTools(cmd)
-	if _, err := Tools(cmd, "dev"); err == nil {
+	AddTools(cmd, "dev")
+	if _, err := Tools(cmd); err == nil {
 		t.Error("a dev build without --tools was given tools")
 	}
 }

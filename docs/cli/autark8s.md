@@ -642,7 +642,7 @@ autark8s generate <file>... [flags]
 
 ```text
   -h, --help           help for generate
-      --tools string   the autark8s tools to pin: a release's tag, or a folder that holds the tree (default: this CLI's release)
+      --tools string   the autark8s tools to pin: a release's tag, or a folder that holds the tree (default "dev")
   -y, --yes            replace a file already there without asking
 ```
 
@@ -686,7 +686,7 @@ autark8s init [directory] [flags]
 
 ```text
   -h, --help           help for init
-      --tools string   the autark8s tools to pin: a release's tag, or a folder that holds the tree (default: this CLI's release)
+      --tools string   the autark8s tools to pin: a release's tag, or a folder that holds the tree (default "dev")
 ```
 
 **Options inherited from parent commands**

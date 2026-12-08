@@ -5,6 +5,7 @@
 package flags
 
 import (
+	"errors"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -12,20 +13,26 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/project"
 )
 
-// AddTools gives cmd the --tools flag.
-func AddTools(cmd *cobra.Command) {
-	cmd.Flags().String("tools", "", "the autark8s tools to pin: a release's tag, or a folder that holds the tree (default: this CLI's release)")
+// dev is the version of a build that is not a release.
+const dev = "dev"
+
+// AddTools gives cmd the --tools flag, defaulting to version, this CLI's own release.
+func AddTools(cmd *cobra.Command, version string) {
+	if version != dev {
+		// A release's binary carries its tag without the v.
+		version = "v" + strings.TrimPrefix(version, "v")
+	}
+	cmd.Flags().String("tools", version, "the autark8s tools to pin: a release's tag, or a folder that holds the tree")
 }
 
-// Tools reads the --tools flag; without it, the tools are the release of version, this CLI's own.
-func Tools(cmd *cobra.Command, version string) (project.Tools, error) {
+// Tools reads the --tools flag.
+func Tools(cmd *cobra.Command) (project.Tools, error) {
 	value, err := cmd.Flags().GetString("tools")
 	if err != nil {
 		return project.Tools{}, err
 	}
-	if value == "" && version != "dev" {
-		// A release's binary carries its tag without the v.
-		return project.Tools{Release: "v" + strings.TrimPrefix(version, "v")}, nil
+	if value == dev {
+		return project.Tools{}, errors.New("this build of autark8s is not a release: pass --tools <release tag | folder>")
 	}
 	return project.ParseTools(value)
 }

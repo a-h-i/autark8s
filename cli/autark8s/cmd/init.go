@@ -32,7 +32,7 @@ func initCommand(version string) *cobra.Command {
 			if len(args) == 1 {
 				dir = args[0]
 			}
-			from, err := flags.Tools(cmd, version)
+			from, err := flags.Tools(cmd)
 			if err != nil {
 				return err
 			}
@@ -57,6 +57,6 @@ func initCommand(version string) *cobra.Command {
 			return nil
 		},
 	}
-	flags.AddTools(cmd)
+	flags.AddTools(cmd, version)
 	return cmd
 }
