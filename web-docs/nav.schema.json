@@ -1,6 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "web-docs/nav.yaml",
+  "description": "The layout of the website's documentation: which pages it shows, their order, labels and URLs. The web-docs check validates the file against this",
   "type": "object",
   "additionalProperties": false,
   "required": ["index", "sections"],
@@ -63,5 +64,11 @@
         }
       ]
     }
-  }
+  },
+  "examples": [
+    {
+      "index": "docs/quickstart.md",
+      "sections": [{ "label": "Quickstart", "pages": [{ "page": "docs/quickstart.md", "route": "quickstart" }] }]
+    }
+  ]
 }

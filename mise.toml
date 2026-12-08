@@ -25,15 +25,28 @@ go = "1.27.4"
 # rg and fd search files; adopters don't have them (docs/contributing/test-writing-guide.md).
 ripgrep = "16.0.0"
 fd = "10.5.2"
+# jsonschema lints the JSON Schemas (the schema-lint task).
+jsonschema = "17.3.3"
 
-# `mise run check`: the static checks.
+# `mise run check`: the static checks, each part in parallel.
 
 [tasks.check]
-description = "Run the static checks (autark8s-check)"
-run = [
-  "autark8s-check --root . --checks scripts/check.d",
-  "AUTARK8S_PLATFORM={{ config_root }}/kubernetes autark8s-check --root fixture-projects/forgejo",
-]
+description = "Run the checks in parallel"
+run = [{ tasks = ["check-platform", "check-fixture", "schema-lint"] }]
+
+[tasks.check-platform]
+description = "Run autark8s-check on this repo"
+run = "autark8s-check --root . --checks scripts/check.d"
+
+[tasks.check-fixture]
+description = "Run autark8s-check on the fixture project"
+run = "AUTARK8S_PLATFORM={{ config_root }}/kubernetes autark8s-check --root fixture-projects/forgejo"
+
+# `mise run schema-lint`: lints the JSON Schemas, only when one changed since its last run.
+[tasks.schema-lint]
+description = "Lint the JSON Schemas (jsonschema lint)"
+sources = ["autark8s-tools/share/schemas/*.json", "web-docs/*.schema.json"]
+run = "jsonschema lint {{ task_source_files() | join(sep=' ') }}"
 
 # `mise run diagrams`: writes the README's two architecture diagrams to design/assets/.
 [tasks.diagrams]
