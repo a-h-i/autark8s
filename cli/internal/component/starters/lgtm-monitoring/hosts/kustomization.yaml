@@ -10,3 +10,4 @@ resources:
   - host.yaml
   - drives.yaml
   - vms.yaml
+  - api-proxy.yaml

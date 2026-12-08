@@ -1,0 +1,18 @@
+# The API proxy on each host that runs a control plane: HAProxy's metrics, which Alloy scrapes on localhost.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: hosts-api-proxy
+spec:
+  groups:
+    - name: api-proxy
+      rules:
+        - alert: K8APIProxyExporterDown
+          expr: up{job="api-proxy"} == 0
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: Nothing reports on a host's API proxy, so a lost route to a Kubernetes or Talos API would go unnoticed.
+            description: "The API proxy's metrics on host {{ $labels.host }} are not answering."
+            runbook_url: https://github.com/a-h-i/autark8s/blob/main/docs/troubleshooting/api-unreachable.md
