@@ -28,5 +28,5 @@ Not tried: a Kubernetes API server accepting its tokens, Grafana's sign-in again
 
 ## The rescue step in the documented path (2026-12-08)
 
-- **The runbooks reach a host's rescue only through Robot.** `docs/procedures/describe-a-host.md` boots it with `autark8s-robot host rescue <ip> --reset`, and `docs/runbooks/retire-a-host.md` and `recreate-a-host.md` do the same. A host outside Hetzner has no documented way into rescue.
+- **The runbooks reach a host's rescue only through Robot.** `docs/procedures/describe-a-host.md` boots it with `autark8s-robot host rescue <ip> --reset`, and `docs/runbooks/retire-a-host.md` and `recreate-a-host.md` do the same. A host outside Hetzner has no documented way into rescue. Needed: the same steps with no provider specifics, assuming only that the adopter gets the machine into rescue and reaches it over SSH.
 - **A lead to verify, not checked:** OpenStack's `sushy-tools` emulates a Redfish BMC for libvirt VMs, which a Redfish stand-in could build on.

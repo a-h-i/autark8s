@@ -84,6 +84,10 @@ A project talks to parties outside itself. The engine provides a stand-in for ea
 
 Every path to a host needs a step that resets the machine and boots it into a system running from memory: Robot's rescue at Hetzner, a BMC, PXE or a person with a USB stick. The provider holds the hands either way. The engine interface keeps that step provider-neutral, and each stand-in translates one provider's API to it.
 
+**autark8s needs a flow that assumes no provider.** It assumes only that the adopter can get a machine into rescue, by whatever means their provider offers, and reach it over SSH. Everything after that is autark8s's: describing the host, installing it, recreating and retiring it. `autark8s-robot` is a convenience for Hetzner on top of that flow, not the flow itself. The runbooks do not have this flow yet: issue #76, and [findings.md](findings.md).
+
+**Proposed, not decided: the dev platform runs both:** the provider-neutral flow, with the engine's CLI putting a host into rescue as a person or a BMC would, and the Hetzner flow through the Robot stand-in.
+
 Applying a project to the dev platform is ordering its hardware: the servers exist and can be rescued, and nothing is installed or attached to a vSwitch yet. From there the documented path runs unchanged, starting with `autark8s-robot`.
 
 ## 8. The pieces (proposed, not decided)
