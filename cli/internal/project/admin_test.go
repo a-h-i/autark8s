@@ -45,7 +45,7 @@ func TestCheckAdminSSHKeysNamesEachAdminWhoseKeyIsWrong(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := AddAdminAgeKey(root, "hal", "age1"+strings.Repeat("a", 58)); err != nil {
+	if _, err := AddAdminAgeKey(root, "hal", testAge("h")); err != nil {
 		t.Fatal(err)
 	}
 	problems, err := CheckAdminSSHKeys(root)
@@ -61,6 +61,47 @@ func TestCheckAdminSSHKeysNamesEachAdminWhoseKeyIsWrong(t *testing.T) {
 	}
 	if len(problems) == 4 && !strings.Contains(problems[3], "ada") {
 		t.Errorf("a shared key does not name its other admin: %s", problems[3])
+	}
+}
+
+func TestCheckAdminAgeKeysNamesEachAdminWhoseKeyIsWrong(t *testing.T) {
+	root := tofuProject(t)
+	if _, err := SetClusterAgeKey(root, "b", testAge("b")); err != nil {
+		t.Fatal(err)
+	}
+	good := testAge("a")
+	typo := "q"
+	if strings.HasSuffix(good, typo) {
+		typo = "p"
+	}
+	for name, key := range map[string]string{
+		"ada":   good,
+		"bob":   good[:len(good)-1] + typo,
+		"cy":    good,
+		"dee":   testAge("b"),
+		"grace": testAge("g"),
+		"hal":   "age1" + strings.Repeat("a", 58),
+	} {
+		if err := setValue(root, []string{"admins", name, "age_key"}, key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := setValue(root, []string{"admins", "ivy", "ssh_key"}, testKey("ssh-ed25519", 1)); err != nil {
+		t.Fatal(err)
+	}
+	problems, err := CheckAdminAgeKeys(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var named []string
+	for _, p := range problems {
+		named = append(named, strings.SplitN(p, ":", 2)[0])
+	}
+	if strings.Join(named, " ") != "bob cy dee hal" {
+		t.Errorf("wrong keys named %v, want bob cy dee hal:\n%s", named, strings.Join(problems, "\n"))
+	}
+	if len(problems) == 4 && (!strings.Contains(problems[1], "ada") || !strings.Contains(problems[2], "the b cluster")) {
+		t.Errorf("a shared key does not name its other owner:\n%s", strings.Join(problems, "\n"))
 	}
 }
 

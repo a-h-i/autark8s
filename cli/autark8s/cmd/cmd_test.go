@@ -178,12 +178,41 @@ func TestAdminCheckSSHFailsOnAWrongKeyAndPassesOnceItIsGone(t *testing.T) {
 	}
 }
 
+func TestAdminCheckAgeFailsOnAWrongKeyAndPassesOnceItIsGone(t *testing.T) {
+	root := t.TempDir()
+	if _, err := run(t, "init", root); err != nil {
+		t.Fatal(err)
+	}
+	key := "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p"
+	if _, err := run(t, "--project", root, "admin", "add:age", "ada", key); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "autark8s.yaml")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	typo := strings.Replace(key, "ql3z", "ql3x", 1)
+	if err := os.WriteFile(path, []byte(strings.Replace(string(raw), key, typo, 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := run(t, "--project", root, "admin", "check:age"); err == nil || !strings.Contains(out, "ada:") {
+		t.Errorf("a key with a typo passed: %q, %v", out, err)
+	}
+	if err := os.WriteFile(path, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := run(t, "--project", root, "admin", "check:age"); err != nil {
+		t.Errorf("a valid key failed: %q, %v", out, err)
+	}
+}
+
 func TestSOPSRenderTellsToReEncryptOnlyWhenRecipientsChange(t *testing.T) {
 	root := t.TempDir()
 	if _, err := run(t, "init", root); err != nil {
 		t.Fatal(err)
 	}
-	key := "age1" + strings.Repeat("a", 58)
+	key := "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p"
 	out, err := run(t, "--project", root, "admin", "add:age", "ada", key)
 	if err != nil {
 		t.Fatal(err)

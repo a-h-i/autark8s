@@ -12,6 +12,6 @@ func Command() *cobra.Command {
 		Use:   "admin",
 		Short: "Manage the project's admins",
 	}
-	cmd.AddCommand(addSSHCommand(), addAgeCommand(), checkSSHCommand(), removeCommand())
+	cmd.AddCommand(addSSHCommand(), addAgeCommand(), checkSSHCommand(), checkAgeCommand(), removeCommand())
 	return cmd
 }
