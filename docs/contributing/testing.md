@@ -62,7 +62,7 @@ How this repo is tested: what runs where, what a change must pass, and what each
 
 One file per check: in [autark8s-tools/lib/check.d/](../../autark8s-tools/lib/check.d/) the checks of a project's files, which every project runs, and in [scripts/check.d/](../../scripts/check.d/) the checks of this repo's own. Each file's header says what it holds. The ones whose reason isn't obvious:
 
-- **Two checks depend on each other.** `autark8s-tools/share/.gitleaks.toml` skips `*.sops.yaml`. That is safe only because `sops-encrypted` fails on any value SOPS should have encrypted but didn't. Don't remove or loosen one without the other.
+- **Two checks depend on each other.** A project's `.gitleaks.toml` (`cli/internal/project/starter/gitleaks.toml`, which this repo's `.gitleaks.toml` extends) skips `*.sops.yaml`. That is safe only because `sops-encrypted` fails on any value SOPS should have encrypted but didn't. Don't remove or loosen one without the other.
 - **`sops-encrypted` looks at untracked files too** (those `check_files` lists), so a new `*.sops.yaml` that isn't fully encrypted blocks the pre-push hook until it is.
 - **`gitleaks` scans the whole working tree,** git-ignored folders included (`gitleaks dir .`). Keep rendered charts and other scratch output outside the repo.
 - **`talosctl validate` doesn't compile CEL.** A `KubeAuthenticationConfig` with a broken claim expression passes it, and kube-apiserver then refuses to start. `talos-validate` therefore runs kube-apiserver offline on the rendered config, in a container.
