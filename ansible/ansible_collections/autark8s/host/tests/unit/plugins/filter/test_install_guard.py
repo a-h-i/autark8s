@@ -24,7 +24,7 @@ HOST = "198.51.100.10"
 GIB = 2**30
 A, B = "nvme-A", "nvme-B"
 DEV_A, DEV_B = "/dev/nvme0n1", "/dev/nvme1n1"
-KEY = "AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
+KEY = "AAAAC3NzaC1lZDI1NTE5AAAAI" + "A" * 43
 
 
 def disk(name, size=512 * GIB, children=(), **kw):
