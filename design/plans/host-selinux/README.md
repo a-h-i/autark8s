@@ -4,7 +4,7 @@ A plan, not a description of the repo: nothing here is built yet.
 
 **Goal:** hosts enforce SELinux, set by the platform, and each collector Alloy scrapes on a host from outside AlmaLinux runs in a domain of its own with the access its job requires, on every system the platform supports.
 
-**State:** decided in outline (below); the open questions are at the end.
+**State:** decided in outline (below); the open questions are at the end. Phase 1's iterations: [iterations.md](iterations.md).
 
 ## The problem
 
