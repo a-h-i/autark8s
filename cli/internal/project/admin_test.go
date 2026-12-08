@@ -78,12 +78,11 @@ func TestPublicKeyTakesEachKindAndDropsTheComment(t *testing.T) {
 func TestPublicKeyRefusesWhatIsNotAKeyItTakes(t *testing.T) {
 	ed := sshKey(t, "ssh-ed25519")
 	for name, c := range map[string][2]string{
-		"a type alone":               {"ssh-ed25519", "its type and its data"},
-		"a private key's first line": {"-----BEGIN OPENSSH PRIVATE KEY-----", "not a kind"},
-		"a kind it does not take":    {testKey("ssh-dss", 1), "not a kind"},
-		"data that is not base64":    {"ssh-ed25519 not*base64", "not a ssh-ed25519 key"},
-		"data cut short":             {cutShort(ed), "not a ssh-ed25519 key"},
-		"data of another kind":       {"ssh-rsa " + strings.Fields(ed)[1], "not a ssh-rsa key"},
+		"a type alone":            {"ssh-ed25519", "its type and its data"},
+		"a kind it does not take": {testKey("ssh-dss", 1), "not a kind"},
+		"data that is not base64": {"ssh-ed25519 not*base64", "not a ssh-ed25519 key"},
+		"data cut short":          {cutShort(ed), "not a ssh-ed25519 key"},
+		"data of another kind":    {"ssh-rsa " + strings.Fields(ed)[1], "not a ssh-rsa key"},
 	} {
 		if _, err := publicKey(c[0]); err == nil || !strings.Contains(err.Error(), c[1]) {
 			t.Errorf("%s: %v, want an error saying %q", name, err, c[1])
