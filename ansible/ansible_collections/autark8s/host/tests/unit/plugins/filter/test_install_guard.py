@@ -93,7 +93,36 @@ def mirror(**system):
 
 
 def guard(observation=None, host=None):
-    return install_guard(observation or observed(), host or declared())
+    """The guard's result, checked against the invariant on what it may destroy and erase."""
+    observation, host = observation or observed(), host or declared()
+    result = install_guard(observation, host)
+    assert_destroys_only_the_system(observation, host, result)
+    return result
+
+
+def assert_destroys_only_the_system(observation, host, result):
+    """The targets are the system drives in order, the destroys only they and what is under them, and no erase is one."""
+    cmds = observation["commands"]
+    try:
+        disks = {d["name"]: d for d in json.loads(cmds["lsblk"]["stdout"])["blockdevices"]}
+        links = dict(line.split(" ", 1) for line in cmds["by-id"]["stdout"].splitlines() if " " in line)
+    except (KeyError, TypeError, ValueError):
+        disks, links = {}, {}
+    storage = host.get("storage") or {}
+    on = (storage.get("system") or {}).get("on")
+    array = (storage.get("arrays") or {}).get(on)
+    devices = [links.get(i, "").strip() for i in (array["drives"] if isinstance(array, dict) else [on] if on else [])]
+
+    def tree(node):
+        return [node["name"]] + [n for c in node.get("children") or [] for n in tree(c)]
+
+    system = {n for d in devices if d in disks for n in tree(disks[d])}
+    targets = [t["device"] for t in result["targets"]]
+    assert not targets or targets == devices
+    assert set(result["destroys"]) <= system
+    assert not {e["device"] for e in result["erases"]} & system
+    if result["ok"]:
+        assert set(result["destroys"]) == system and all(d in system for d in devices)
 
 
 def errors(observation=None, host=None):
