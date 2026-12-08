@@ -626,6 +626,47 @@ url = "https://dl.google.com/go/go1.27.4.darwin-arm64.tar.gz"
 checksum = "sha256:2b799377704ef12db39bd254995d5c348c9cc8d86562ca817724390e56c38f43"
 url = "https://dl.google.com/go/go1.27.4.darwin-amd64.tar.gz"
 
+[[tools.hadolint]]
+version = "2.16.1"
+backend = "aqua:hadolint/hadolint"
+specifiers = ["2.16.1"]
+
+[tools.hadolint."platforms.linux-arm64"]
+checksum = "sha256:1456de767eff1cdd566a4a2f73d600f98d9f7af7e010212de98b40a02e02802e"
+url = "https://github.com/hadolint/hadolint/releases/download/v2.16.1/hadolint-linux-arm64"
+url_api = "https://api.github.com/repos/hadolint/hadolint/releases/assets/845529324"
+provenance = "github-attestations"
+
+[tools.hadolint."platforms.linux-arm64-musl"]
+checksum = "sha256:1456de767eff1cdd566a4a2f73d600f98d9f7af7e010212de98b40a02e02802e"
+url = "https://github.com/hadolint/hadolint/releases/download/v2.16.1/hadolint-linux-arm64"
+url_api = "https://api.github.com/repos/hadolint/hadolint/releases/assets/845529324"
+provenance = "github-attestations"
+
+[tools.hadolint."platforms.linux-x64"]
+checksum = "sha256:a61d39d96e6567f80066a978f37374116392ebae7024f1e09130eb1c96402244"
+url = "https://github.com/hadolint/hadolint/releases/download/v2.16.1/hadolint-linux-x86_64"
+url_api = "https://api.github.com/repos/hadolint/hadolint/releases/assets/845529322"
+provenance = "github-attestations"
+
+[tools.hadolint."platforms.linux-x64-musl"]
+checksum = "sha256:a61d39d96e6567f80066a978f37374116392ebae7024f1e09130eb1c96402244"
+url = "https://github.com/hadolint/hadolint/releases/download/v2.16.1/hadolint-linux-x86_64"
+url_api = "https://api.github.com/repos/hadolint/hadolint/releases/assets/845529322"
+provenance = "github-attestations"
+
+[tools.hadolint."platforms.macos-arm64"]
+checksum = "sha256:9c04539bd0eb6306b07bb42431013ddc2099f3d3e2363449df11709008d61712"
+url = "https://github.com/hadolint/hadolint/releases/download/v2.16.1/hadolint-macos-arm64"
+url_api = "https://api.github.com/repos/hadolint/hadolint/releases/assets/845529327"
+provenance = "github-attestations"
+
+[tools.hadolint."platforms.macos-x64"]
+checksum = "sha256:a92fe0bfefe1d4aa5082c54ad051f1e9c8b5b21f0a9cfa475867ee1cd5882672"
+url = "https://github.com/hadolint/hadolint/releases/download/v2.16.1/hadolint-macos-x86_64"
+url_api = "https://api.github.com/repos/hadolint/hadolint/releases/assets/845529323"
+provenance = "github-attestations"
+
 [[tools.helm]]
 version = "4.3.2"
 backend = "aqua:helm/helm"
@@ -1295,6 +1336,47 @@ provenance = "cosign"
 checksum = "sha256:a3e375d001ea04e9b4161eb9976ab14abd4e77957e9b6d33e894a41a7c6152eb"
 url = "https://github.com/siderolabs/talos/releases/download/v1.14.7/talosctl-darwin-amd64"
 url_api = "https://api.github.com/repos/siderolabs/talos/releases/assets/786944098"
+provenance = "cosign"
+
+[[tools.trivy]]
+version = "0.77.0"
+backend = "aqua:aquasecurity/trivy"
+specifiers = ["0.77.0"]
+
+[tools.trivy."platforms.linux-arm64"]
+checksum = "sha256:fd74c0251b136a68532f1cdbe38c3a52c2da1b4f11b0b81f643babfbc36ca595"
+url = "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-ARM64.tar.gz"
+url_api = "https://api.github.com/repos/aquasecurity/trivy/releases/assets/816999478"
+provenance = "cosign"
+
+[tools.trivy."platforms.linux-arm64-musl"]
+checksum = "sha256:fd74c0251b136a68532f1cdbe38c3a52c2da1b4f11b0b81f643babfbc36ca595"
+url = "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-ARM64.tar.gz"
+url_api = "https://api.github.com/repos/aquasecurity/trivy/releases/assets/816999478"
+provenance = "cosign"
+
+[tools.trivy."platforms.linux-x64"]
+checksum = "sha256:c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6"
+url = "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz"
+url_api = "https://api.github.com/repos/aquasecurity/trivy/releases/assets/816999499"
+provenance = "cosign"
+
+[tools.trivy."platforms.linux-x64-musl"]
+checksum = "sha256:c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6"
+url = "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz"
+url_api = "https://api.github.com/repos/aquasecurity/trivy/releases/assets/816999499"
+provenance = "cosign"
+
+[tools.trivy."platforms.macos-arm64"]
+checksum = "sha256:83a0ed9b360e31c07b9bdfed3dadea01136f83fbe3b7f6f57112b2aa033783c5"
+url = "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_macOS-ARM64.tar.gz"
+url_api = "https://api.github.com/repos/aquasecurity/trivy/releases/assets/816999200"
+provenance = "cosign"
+
+[tools.trivy."platforms.macos-x64"]
+checksum = "sha256:80418b41b3371b2013a28d438f6051e0d430ba6619a71efb4bcb423b367fdfd7"
+url = "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_macOS-64bit.tar.gz"
+url_api = "https://api.github.com/repos/aquasecurity/trivy/releases/assets/816999204"
 provenance = "cosign"
 
 [[tools.uv]]

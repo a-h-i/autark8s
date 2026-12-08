@@ -16,7 +16,7 @@ The outline of phase 1 of [the plan](README.md), in the order it is built. Nothi
 | 6   | Playbooks           | The repo file and its public key in the host collection; the host playbook installs the packages, and `update.yml` updates them; the install and host playbooks set enforcing                                         | The existing host playbook runs in `tests/host-vm/` pass with targeted asserts: the packages are installed, and no `autark8s_*` domain was denied. No new run or variant                                            |
 | 7   | Release and rollout | The stack merged and released; the live host moved to it, and its `semanage permissive -a virtproxyd_t` removed                                                                                                       | The live host enforces, and `LibvirtExporterDown` stays quiet                                                                                                                                                       |
 
-- **Iteration 5 needs hosting:** a domain and a place to serve the tree. Iterations 1 to 4 don't, and the lab installs from a local tree until then.
+- **Iteration 5 publishes to Cloudflare R2,** under a subdomain of `autark8s.org`. Iterations 1 to 4 don't need it: the lab installs from a local tree.
 - **Not a breaking change:** it fixes what adopters' hosts already have, so its release note is a minor fix, under `## Fixed` in `docs/releases/next.md`, added with iteration 6.
 - **Later follow-up:** a per-host opt-out of enforcing.
 - **Phase 2** (`feat/host-packages`) gets its iterations when it starts. Each collector's package reuses iterations 4 and 5.

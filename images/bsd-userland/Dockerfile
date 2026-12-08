@@ -16,7 +16,7 @@ RUN set -e; \
   multiarch="$(uname -m)-linux-gnu"; \
   mkdir -p "/out/usr/lib/$multiarch"; \
   for f in libc.so.6 libdl.so.2 libpthread.so.0; do cp -L "/usr/lib/$multiarch/$f" "/out/usr/lib/$multiarch/"; done; \
-  for f in $(find /usr/lib /usr/lib64 -maxdepth 1 -name 'ld-linux-*.so.*'); do cp -L "$f" /out/usr/lib/; done; \
+  find /usr/lib /usr/lib64 -maxdepth 1 -name 'ld-linux-*.so.*' -exec cp -L {} /out/usr/lib/ \; ; \
   ls /out/usr/lib/ld-linux-*
 
 # --- mise, its musl build, by architecture ---
@@ -27,6 +27,8 @@ FROM scratch AS mise-arm64
 ADD --checksum=sha256:590b46a1cf5df193861be875e047cdc280a9381ee10a2cee5daf67b7c94bebb8 --chmod=755 \
   https://github.com/jdx/mise/releases/download/v2026.12.3/mise-v2026.12.3-linux-arm64-musl /mise
 ARG TARGETARCH
+# A stage of this file, picked by architecture, not an image to tag.
+# hadolint ignore=DL3006
 FROM mise-${TARGETARCH} AS mise
 
 # --- the image ---
@@ -34,7 +36,7 @@ FROM ${CHIMERA}
 # findmnt (util-linux-mount): runtime_dir and the tests that need tmpfs.
 # libarchive-progs: tar. curl: macOS ships it, and the auction watcher's test
 # posts to its listener with it. gnupg: verify-release-tag and its tests.
-RUN apk add --no-interactive bash curl git gnupg libarchive-progs openssh util-linux-mount
+RUN apk add --no-cache --no-interactive bash curl git gnupg libarchive-progs openssh util-linux-mount
 COPY --from=glibc /out/ /
 COPY --from=mise /mise /usr/local/bin/mise
 

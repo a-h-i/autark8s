@@ -1,0 +1,59 @@
+name: images
+# Builds every image under images/ and scans it with trivy (scripts/scan-image): on pull requests
+# that touch one, and daily, since advisories appear for an unchanged image.
+# Every finding goes to code scanning; a finding with a fixed version fails the job, except in
+# bsd-userland, which tests compatibility and is never released.
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - images/**
+      - scripts/scan-image
+      - .github/workflows/images.yaml
+  pull_request:
+    paths: *paths
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    outputs:
+      images: ${{ steps.list.outputs.images }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: list
+        run: echo "images=$(ls images | jq -Rnc '[inputs]')" >>"$GITHUB_OUTPUT"
+  scan:
+    needs: list
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ${{ fromJSON(needs.list.outputs.images) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          version: 2026.12.3
+          install: false
+      - name: Trivy
+        run: mise install --locked trivy
+      - name: Build and scan
+        env:
+          IMAGE_RUNTIME: docker
+          IMAGE: ${{ matrix.image }}
+        run: mise exec -- scripts/scan-image --sarif sarif "$IMAGE"
+      - if: ${{ !cancelled() && hashFiles(format('sarif/{0}.sarif', matrix.image)) != '' }}
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: sarif/${{ matrix.image }}.sarif
+          category: image-${{ matrix.image }}

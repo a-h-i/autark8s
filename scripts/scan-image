@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Build each named image under images/ and scan it for vulnerabilities with trivy.
+# Usage: scripts/scan-image [--sarif DIR] [NAME...]
+#
+# With no NAME it scans every folder of images/. `mise run scan-images` and CI run this.
+# Fails when any finding has a fixed version, whatever its severity; findings
+# without a fix are printed only. bsd-userland, which tests compatibility and is
+# never released, is scanned but never fails.
+# --sarif DIR also writes every finding, fixed or not, to DIR/<name>.sarif.
+# IMAGE_RUNTIME picks podman or docker; otherwise podman, else docker.
+set -euo pipefail
+repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+die() {
+  echo "$*" >&2
+  exit 1
+}
+
+sarif=
+if [[ ${1-} == --sarif ]]; then
+  [[ $# -ge 2 ]] || die "--sarif needs a directory"
+  sarif=$2
+  mkdir -p "$sarif"
+  shift 2
+fi
+if [[ $# -eq 0 ]]; then
+  for d in "$repo"/images/*/; do
+    set -- "$@" "$(basename "$d")"
+  done
+fi
+
+runtime=${IMAGE_RUNTIME:-}
+if [[ -z $runtime ]]; then
+  runtime=$(command -v podman || command -v docker) || die "scanning needs podman or docker"
+  runtime=$(basename "$runtime")
+fi
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+failed=0
+for name in "$@"; do
+  [[ -f $repo/images/$name/Dockerfile ]] || die "no image: images/$name/Dockerfile"
+  image=autark8s-$name:scan
+  case $runtime in
+    docker) docker buildx build --load -q -t "$image" -f "$repo/images/$name/Dockerfile" "$repo" >/dev/null ;;
+    podman) podman build -q -t "$image" -f "$repo/images/$name/Dockerfile" "$repo" >/dev/null ;;
+    *) die "unknown runtime: $runtime (podman or docker)" ;;
+  esac
+  "$runtime" save -o "$tmp/$name.tar" "$image"
+  if [[ -n $sarif ]]; then
+    trivy image --quiet --scanners vuln --input "$tmp/$name.tar" --format sarif --output "$sarif/$name.sarif"
+  fi
+  echo "== $name"
+  trivy image --quiet --scanners vuln --input "$tmp/$name.tar" --format table
+  [[ $name == bsd-userland ]] \
+    || trivy image --quiet --scanners vuln --input "$tmp/$name.tar" --ignore-unfixed --exit-code 1 --format table >/dev/null \
+    || {
+      echo "$name: a finding has a fixed version" >&2
+      failed=1
+    }
+  rm -f "$tmp/$name.tar"
+done
+exit "$failed"
