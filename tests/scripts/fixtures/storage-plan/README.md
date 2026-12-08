@@ -9,13 +9,10 @@ The storage role's planner (`ansible/ansible_collections/autark8s/host/plugins/f
 
 ## Files
 
-- `render.py <scenario.json>` prints `observed` for a host described compactly (drives, partitions, what sits on each, arrays, mounts, VMs). An array's members are whole drives or partitions; an array can be degraded, lack a member that still carries its superblock (`removed`), or rebuild one (`rebuilding`). A test renders `host-c-installed.json` to compare it with the capture.
-- `host-c-installed.json`: a host with its system on a mirror of two HDDs, as Hetzner's installimage left it.
-- `host-c.declared.json`: its `storage` block, as the role passes it.
-- `host-c-installed.capture.json`: an observation of `host-c` after its install in the tools' own output, as `-e storage_dump=<path>` saves it, with every drive id and UUID an example. Its `lsblk` and `wipefs` entries are rewritten from the capture's own values into what the commands below print: the capture was taken with other columns. A test renders `host-c-installed.json` and compares the two with `view.py`.
-- `view.py <storage_plan.py> <observed.json> <declared.json>` prints what the planner's `Observation` reads from an observation, so a rendered scenario can be diffed against a capture.
+- `host-c.declared.json`: the `storage` block of `host-c`, a host with its system on a mirror of two HDDs, as the role passes it.
+- `host-c-installed.capture.json`: an observation of `host-c` after its install in the tools' own output, as `-e storage_dump=<path>` saves it, with every drive id and UUID an example. Its `lsblk` and `wipefs` entries are rewritten from the capture's own values into what the commands below print: the capture was taken with other columns.
 
-The outputs `render.py` writes follow the tools' formats as documented, not as captured from a host. The first real runs save real observations (`-e storage_dump=<path>`); add them here as fixtures.
+Real runs save observations with `-e storage_dump=<path>`; add them here as fixtures.
 
 ## Observation keys
 
