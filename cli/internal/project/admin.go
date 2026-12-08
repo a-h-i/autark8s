@@ -5,14 +5,15 @@ package project
 
 import (
 	"bytes"
-	"encoding/base64"
-	"encoding/binary"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
+	"golang.org/x/crypto/ssh"
 	"gopkg.in/yaml.v3"
 )
 
@@ -39,13 +40,12 @@ func publicKey(key string) (string, error) {
 	if !sshKeyTypes[kind] {
 		return "", fmt.Errorf("%q is not a kind of SSH public key this takes", kind)
 	}
-	blob, err := base64.StdEncoding.DecodeString(data)
+	parsed, _, _, _, err := ssh.ParseAuthorizedKey([]byte(kind + " " + data))
 	if err != nil {
-		return "", fmt.Errorf("the key's data is not base64")
+		return "", fmt.Errorf("the key's data is not a %s key: %w", kind, err)
 	}
-	// The data starts with the key's type again, as a length and the text.
-	if len(blob) < 4 || int(binary.BigEndian.Uint32(blob)) != len(kind) || !bytes.HasPrefix(blob[4:], []byte(kind)) {
-		return "", fmt.Errorf("the key's data is not a %s key", kind)
+	if parsed.Type() != kind {
+		return "", fmt.Errorf("the key's data is a %s key, not a %s key", parsed.Type(), kind)
 	}
 	return kind + " " + data, nil
 }
@@ -97,6 +97,36 @@ func AddAdminSSHKey(root, name, key string) (bool, error) {
 		}
 	}
 	return true, setValue(root, []string{"admins", name, "ssh_key"}, key)
+}
+
+// CheckAdminSSHKeys returns what is wrong with the admins' SSH keys in the project file of the project
+// at root, one line per admin, by name: a key that does not parse, has a comment, or another admin has.
+func CheckAdminSSHKeys(root string) ([]string, error) {
+	have, err := ReadSettings(root)
+	if err != nil {
+		return nil, err
+	}
+	names := slices.Sorted(maps.Keys(have.Admins))
+	owner := map[string]string{}
+	var problems []string
+	for _, name := range names {
+		key := have.Admins[name].SSHKey
+		if key == "" {
+			continue
+		}
+		parsed, err := publicKey(key)
+		switch {
+		case err != nil:
+			problems = append(problems, fmt.Sprintf("%s: %v", name, err))
+		case parsed != key:
+			problems = append(problems, fmt.Sprintf("%s: the key has more than its type and data, such as a comment", name))
+		case owner[parsed] != "":
+			problems = append(problems, fmt.Sprintf("%s: the key is %s's too", name, owner[parsed]))
+		default:
+			owner[parsed] = name
+		}
+	}
+	return problems, nil
 }
 
 var ageRecipient = regexp.MustCompile(`^age1[0-9a-z]{58,}$`)

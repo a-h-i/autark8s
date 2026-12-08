@@ -23,6 +23,47 @@ func testKey(kind string, fill byte) string {
 	return kind + " " + base64.StdEncoding.EncodeToString(blob)
 }
 
+// cutShort is the key with the end of its data missing, still base64.
+func cutShort(key string) string {
+	kind, data, _ := strings.Cut(key, " ")
+	blob, _ := base64.StdEncoding.DecodeString(data)
+	return kind + " " + base64.StdEncoding.EncodeToString(blob[:len(blob)-8])
+}
+
+func TestCheckAdminSSHKeysNamesEachAdminWhoseKeyIsWrong(t *testing.T) {
+	root := tofuProject(t)
+	good := testKey("ssh-ed25519", 1)
+	for name, key := range map[string]string{
+		"ada":   good,
+		"bob":   cutShort(testKey("ssh-ed25519", 2)),
+		"cy":    "ssh-rsa " + strings.Fields(testKey("ssh-ed25519", 3))[1],
+		"dee":   testKey("ssh-ed25519", 4) + " dee@laptop",
+		"eve":   good,
+		"grace": testKey("ssh-ed25519", 5),
+	} {
+		if err := setValue(root, []string{"admins", name, "ssh_key"}, key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := AddAdminAgeKey(root, "hal", "age1"+strings.Repeat("a", 58)); err != nil {
+		t.Fatal(err)
+	}
+	problems, err := CheckAdminSSHKeys(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var named []string
+	for _, p := range problems {
+		named = append(named, strings.SplitN(p, ":", 2)[0])
+	}
+	if strings.Join(named, " ") != "bob cy dee eve" {
+		t.Errorf("wrong keys named %v, want bob cy dee eve:\n%s", named, strings.Join(problems, "\n"))
+	}
+	if len(problems) == 4 && !strings.Contains(problems[3], "ada") {
+		t.Errorf("a shared key does not name its other admin: %s", problems[3])
+	}
+}
+
 func TestAddAdminSSHKeyAddsTheKeyWithoutItsCommentAndKeepsTheFile(t *testing.T) {
 	root := tofuProject(t)
 	path := filepath.Join(root, File)
@@ -99,6 +140,7 @@ func TestAddAdminSSHKeyRefusesWhatIsNotANewNamedPublicKey(t *testing.T) {
 		"a kind it does not take":      {"eve", testKey("ssh-dss", 3)},
 		"data that is not base64":      {"eve", "ssh-ed25519 not*base64"},
 		"data of another kind":         {"eve", "ssh-rsa " + strings.Fields(key)[1]},
+		"data cut short":               {"eve", cutShort(testKey("ssh-ed25519", 3))},
 		"an admin who has another key": {"ada", testKey("ssh-ed25519", 3)},
 		"a key another admin has":      {"eve", key},
 	} {
