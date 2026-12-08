@@ -8,7 +8,7 @@ A machine for autark8s itself needs what a project's `repo` role needs ([setting
 - **The hooks:** entering the repo in a shell with `mise activate` installs the pre-commit and pre-push hooks. A different existing hook is moved to `<hook>.old`.
   - The pre-commit hook refuses a commit whose staged files `mise run format` would change, and formats them.
   - The pre-push hook (`scripts/pre-push`) runs `mise run pre-push` on a copy of each commit being pushed. An uncommitted change or an untracked file does not count.
-- **The checks:** `mise run check` runs `autark8s-check` on the platform and on the `forgejo` fixture project, and `mise run test` the script tests (`bats tests/scripts`). `mise run pre-push` runs both in parallel, and stops both at the first failure. CI runs the same two.
+- **The checks:** `mise run check` runs, in parallel, `autark8s-check` on the platform and on the `forgejo` fixture project, and `jsonschema lint` on the JSON Schemas when one changed. `mise run test` runs the script tests (`bats tests/scripts`). `mise run pre-push` runs both in parallel, and stops both at the first failure. CI runs the same two.
 
 ## Branches
 

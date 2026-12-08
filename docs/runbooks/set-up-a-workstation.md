@@ -111,5 +111,5 @@ On macOS, make the RAM disk (step 5) before `autark8s-doctor admin`. Run the one
 
 ## Day to day
 
-- **The checks:** `mise run check` runs `autark8s-check` on the project. Run it before you push.
+- **The checks:** `mise run check` runs `autark8s-check` on the project and checks the admins' keys, in parallel. Run it before you push.
 - **To change a tool version,** edit `mise.toml`, run `mise lock`, and commit both files. `mise lock` records each tool for Linux and macOS, on x64 and arm64.

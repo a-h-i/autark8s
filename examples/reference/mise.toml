@@ -35,8 +35,12 @@ lockfile_platforms = [
   "macos-arm64",
 ]
 
-# `mise run check`: the static checks.
+# `mise run check`: the static checks and the admin key checks, in parallel.
 [tasks.check]
+description = "Run the checks in parallel"
+run = [{ tasks = ["autark8s-check", "autark8s-admin-checks"] }]
+
+[tasks.autark8s-check]
 description = "Run the static checks (autark8s-check)"
 run = "autark8s-check"
 
