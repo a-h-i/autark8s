@@ -19,10 +19,11 @@ A plan, not a description of the repo: nothing here is built yet.
 The policy is written in the refpolicy language (`.te`, `.if`, `.fc`), built with `selinux-policy-devel` against each release's interfaces, and shipped as RPMs from an autark8s dnf repo, which every host gets, as it gets EPEL and Grafana's. The package loads the modules and relabels what they cover; removing it removes them. The host playbook installs the packages, and the install and host playbooks both set the mode.
 
 - **The repo is used as the Alloy role uses Grafana's:** GPG checks on the packages and the repo's metadata, but the packages are not excluded: `update.yml` updates them with the rest of the system. They follow what libvirt, AlmaLinux and Fedora keep stable within a release, which moves less than autark8s itself.
-- **The repo is our own:** packages built in our CI with `mock` in the maintainer image, against the AlmaLinux release itself; signed with our own key, packages and repo metadata both; every version kept, so a host can go back to an earlier one; served as a static tree from Cloudflare R2, under a subdomain of `autark8s.org`.
+- **The repo is our own:** packages built in our CI with `mock` in the maintainer image, against the AlmaLinux release itself; signed with our own key, packages and repo metadata both; every version kept, so a host can go back to an earlier one; served as a static tree from Cloudflare R2, at `rpm.autark8s.org`.
 - **Published files are immutable,** so they are served with long cache times. A package's file name (its name, version, release and architecture) is never published twice with different content: a rebuild of the same version bumps `Release`. The repo's metadata files carry their checksum in their names (`createrepo_c`'s default); only `repodata/repomd.xml` and its signature change in place, and they get a short cache time.
-- **The signing key** is the project's, not a person's, and separate from the tag-signing keys in `.github/release-signing-keys/`:
-  - **The primary** is kept in this repository, encrypted with SOPS to the maintainers' post-quantum age keys only; never to CI. A new `.sops.yaml` at the root holds rules for this repository's own maintenance files alone, apart from the example and fixture projects' rules, with no catch-all.
+- **The signing key** is the project's, not a person's, and separate from the tag-signing keys in `.github/release-signing-keys/`: Ed25519 (OpenPGP v4), primary `A734F363EC0E729E58E8C2650E4A66D49F2CE235`, signing subkey `17E389DFCBBF649E5D6BB4D5CD3E4E507C9804A9`, both expiring 2029-12-08. Its public certificate is `packaging/package-signing-key.pub.asc`.
+  - **Ed25519, not post-quantum:** on AlmaLinux 10 and Fedora 45, librepo rejects a post-quantum (ML-DSA-65+Ed25519) signature on `repomd.xml`, and RPM can carry one only in a v6-format package, which AlmaLinux's `rpmbuild` doesn't make. The move to post-quantum is a rotation, once librepo verifies those signatures.
+  - **The primary** is kept in this repository, encrypted with age to the maintainers' post-quantum recipients only (`packaging/package-signing-key.asc.age`, to `packaging/maintainers.age.recipients`); never to CI. Adding or removing a maintainer is an edit to the recipients and a re-encryption by one who can decrypt.
   - **A signing subkey** is the CI's secret; the build signs the packages and the repo's metadata with it.
   - **Hosts get the public key from the host collection,** which the host playbook writes: it reaches them through the signed release tag, not from the server that serves the packages.
   - **Rotation:** a new subkey under the same primary needs nothing on hosts. A new primary comes in a release that ships both public keys, listed both in the repo file; the packages are rebuilt with a bumped `Release` and signed with the new key, never re-signed in place, and a later release drops the old key.
@@ -132,6 +133,10 @@ For maintainers of autark8s developing the policy on a workstation, as a normal 
 
 - **The packages excluded from `update.yml`, the exact version pinned per autark8s release.** Rejected (Ahmed): the policy follows what libvirt and the distribution keep stable within a release, which is stabler than autark8s; `update.yml` updates it.
 
+- **The primary in SOPS, with a root `.sops.yaml`.** Rejected (Ahmed): SOPS wraps a single opaque file in a JSON document and needs a creation rule matched by the input's path; age encrypts the file as it is.
+
+- **A post-quantum signing key now.** Rejected: repo metadata can't carry a post-quantum signature that dnf accepts on either system yet (tested 2026-12-08).
+
 - **The primary kept offline by one person, or in a private repo.** Rejected (Ahmed): it stays in this public repo, encrypted; we practice what we preach.
 
 - **An image named for SELinux, or published to `ghcr.io` now.** Rejected (Ahmed): the images are the build bases for each distribution, built locally for now.
@@ -144,5 +149,4 @@ For maintainers of autark8s developing the policy on a workstation, as a normal 
 
 ## Open questions
 
-- **To check when built:** that the pinned SOPS encrypts to age's post-quantum recipients; and that SOPS picks the root `.sops.yaml` by the working directory, so a maintainer's command elsewhere in the tree matches no root rule.
 - **A published, ready-to-go variant of the build images:** to study later.
