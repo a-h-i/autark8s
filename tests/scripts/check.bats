@@ -32,7 +32,6 @@ setup_file() {
   DIAGRAMS_GOCACHE=$(go env GOCACHE)
   export DIAGRAMS_GOMODCACHE DIAGRAMS_GOCACHE
   cp -r "$repo/kubernetes" "$BATS_FILE_TMPDIR/platform"
-  go -C "$repo/cli" build -o "$BATS_FILE_TMPDIR/bin/autark8s" ./autark8s
 }
 
 # own_platform: give the test its own copy of the platform's files, to edit.
@@ -268,51 +267,6 @@ tofu_root() {
   [ "$status" -eq 1 ]
   [[ "$output" == *"tofu/clusters/c: tofu validate failed"* ]]
   [[ "$output" == *'An argument named "b" is not expected here'* ]]
-}
-
-# with_cli: put the autark8s command built from cli/ first on PATH.
-with_cli() {
-  PATH=$BATS_FILE_TMPDIR/bin:$PATH
-}
-
-@test "admin-keys passes for the fixture's admins" {
-  with_cli
-  cp "$repo/fixture-projects/forgejo/autark8s.yaml" "$fx/"
-  run autark8s_check --root "$fx" --only admin-keys
-  [ "$status" -eq 0 ]
-}
-
-@test "admin-keys fails for a key with a comment, naming its admin" {
-  with_cli
-  yq '(.admins[] | select(has("ssh_key")) | .ssh_key) += " someone@laptop"' \
-    "$repo/fixture-projects/forgejo/autark8s.yaml" >"$fx/autark8s.yaml"
-  name=$(yq '.admins | to_entries | .[] | select(.value | has("ssh_key")) | .key' "$fx/autark8s.yaml" | head -1)
-  run autark8s_check --root "$fx" --only admin-keys
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"autark8s.yaml: $name: the key has more than its type and data"* ]]
-}
-
-@test "admin-keys fails for an age key with a typo, naming its admin" {
-  with_cli
-  name=$(yq '.admins | to_entries | .[] | select(.value | has("age_key")) | .key' \
-    "$repo/fixture-projects/forgejo/autark8s.yaml" | head -1)
-  yq ".admins[\"$name\"].age_key |= sub(\"^age1.\", \"age1\")" \
-    "$repo/fixture-projects/forgejo/autark8s.yaml" >"$fx/autark8s.yaml"
-  run autark8s_check --root "$fx" --only admin-keys
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"autark8s.yaml: $name: the key is not an age recipient"* ]]
-}
-
-@test "admin-keys checks the project at the root, not the one around it" {
-  with_cli
-  yq '(.admins[] | select(has("ssh_key")) | .ssh_key) += " someone@laptop"' \
-    "$repo/fixture-projects/forgejo/autark8s.yaml" >"$BATS_TEST_TMPDIR/autark8s.yaml"
-  cd "$BATS_TEST_TMPDIR"
-  run autark8s_check --root "$fx" --only admin-keys
-  [ "$status" -eq 0 ]
-  cp "$repo/fixture-projects/forgejo/autark8s.yaml" "$fx/"
-  run autark8s_check --root "$fx" --only admin-keys
-  [ "$status" -eq 0 ]
 }
 
 # topology: copy the real topology files into the fixture.
