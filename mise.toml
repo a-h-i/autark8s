@@ -15,8 +15,8 @@ bats = "1.14.0"
 # rush runs the bats tests in parallel (bats --jobs).
 "aqua:shenwei356/rush" = "0.11.1"
 "pipx:ansible-lint" = "26.11.1"
-# pytest runs the Python unit tests with pytest-cov (the test-python task).
-"pipx:pytest" = { version = "9.2.0", uvx_args = "--with pytest-cov==7.1.0", pipx_args = "--preinstall pytest-cov==7.1.0" }
+# uv runs the Python unit tests from their own locked project (the test-python task).
+uv = "0.13.10"
 prettier = "3.10.2"
 shfmt = "3.15.0"
 shellcheck = "0.12.0"
@@ -83,10 +83,10 @@ run = 'bats --jobs "$(getconf _NPROCESSORS_ONLN)" --parallel-binary-name rush te
 # `mise run test-python`: the Python unit tests, with a line and branch coverage report.
 [tasks.test-python]
 description = "Run the Python unit tests with a coverage report"
-sources = ["plugins/**/*.py", "tests/unit/**/*.py"]
+sources = ["plugins/**/*.py", "tests/unit/**"]
 dir = "{{ config_root }}/ansible/ansible_collections/autark8s/host"
-env = { COVERAGE_FILE = "{{ config_root }}/.cache/coverage-python", PYTHONDONTWRITEBYTECODE = "1" }
-run = "mkdir -p {{ config_root }}/.cache && pytest -q -p no:cacheprovider --import-mode=importlib -o pythonpath={{ config_root }}/ansible --cov=plugins --cov-branch --cov-report=term-missing tests/unit"
+env = { COVERAGE_FILE = "{{ config_root }}/.cache/coverage-python", PYTHONDONTWRITEBYTECODE = "1", UV_PROJECT_ENVIRONMENT = "{{ config_root }}/.cache/python-tests" }
+run = "mkdir -p {{ config_root }}/.cache && uv run --quiet --locked --project tests/unit pytest -q --cov=plugins --cov-branch --cov-report=term-missing tests/unit"
 
 # `mise run format`: every formatter below, each on its `sources`.
 # `mise run --affected --affected-uncommitted --affected-untracked 'format-*'`: only the kinds with an uncommitted change.
