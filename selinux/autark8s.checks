@@ -1,0 +1,10 @@
+# Rules the policy must have (allow) or must not have (deny), checked with sesearch by `make check`.
+# <allow|deny> <source> <target> <class> <permission>. The attribute matches every collector,
+# the test fixture's included.
+allow autark8s_collector autark8s_collector tcp_socket listen
+allow autark8s_collector node_t tcp_socket node_bind
+allow autark8s_collector proc_t file read
+deny autark8s_collector shadow_t file read
+deny autark8s_collector user_home_t file read
+deny autark8s_collector autark8s_collector capability sys_admin
+deny autark8s_collector autark8s_collector process execmem

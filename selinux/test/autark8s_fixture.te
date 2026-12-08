@@ -1,0 +1,4 @@
+policy_module(autark8s_fixture, 1.0.0)
+
+# A collector made by the template alone, for `make check`; never shipped.
+autark8s_collector_template(fixture)

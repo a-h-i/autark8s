@@ -1,0 +1,7 @@
+# What the template gives a collector, on the fixture.
+allow init_t autark8s_fixture_exec_t file execute
+allow autark8s_fixture_t autark8s_fixture_exec_t file entrypoint
+allow autark8s_fixture_t autark8s_fixture_conf_t file read
+allow autark8s_fixture_t autark8s_fixture_port_t tcp_socket name_bind
+deny autark8s_fixture_t autark8s_fixture_conf_t file write
+deny autark8s_fixture_t http_port_t tcp_socket name_connect

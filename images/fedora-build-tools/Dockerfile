@@ -20,3 +20,5 @@ RUN dnf -y upgrade --refresh \
     setools-console \
     setools-console-analyses \
   && dnf clean all
+# The policy store, readable by the caller the tools run as, so `make diff` can copy it.
+RUN chmod -R a+rX /var/lib/selinux

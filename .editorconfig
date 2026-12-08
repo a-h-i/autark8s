@@ -21,3 +21,10 @@ indent_size = 4
 [{*.go,go.mod}]
 indent_style = tab
 indent_size = 4
+
+[Makefile]
+indent_style = tab
+
+# SELinux policy sources, indented with tabs as refpolicy is.
+[*.{te,if,fc}]
+indent_style = tab
