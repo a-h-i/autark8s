@@ -25,6 +25,8 @@ template(`autark8s_collector_template',`
 	type autark8s_$1_t, autark8s_collector;
 	type autark8s_$1_exec_t;
 	init_daemon_domain(autark8s_$1_t, autark8s_$1_exec_t)
+	# Its unit may set NoNewPrivileges.
+	init_nnp_daemon_domain(autark8s_$1_t)
 
 	type autark8s_$1_conf_t;
 	files_config_file(autark8s_$1_conf_t)
