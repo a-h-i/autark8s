@@ -1,6 +1,7 @@
 name: selinux
 # Builds the SELinux policy modules for each distribution, in its build-tools image, and checks
-# that the policy grants what each module's .checks file lists (selinux/Makefile, `make check`).
+# that the policy grants what each module's .checks file lists (selinux/Makefile, `make check`), and
+# builds and lints the packages (`make rpm`).
 # The run keeps sediff's report of the policy against the release's (`make diff`) as an artifact.
 # On a pull request it also keeps what the pull request changes in the policy (selinux/delta),
 # and shows it in the job summary.
@@ -35,7 +36,7 @@ jobs:
         env:
           IMAGE_RUNTIME: docker
           DIST: ${{ matrix.dist }}
-        run: make -C selinux check diff DIST="$DIST"
+        run: make -C selinux check diff rpm DIST="$DIST"
       - name: What the pull request changes in the policy
         if: github.event_name == 'pull_request'
         env:
@@ -64,4 +65,5 @@ jobs:
           path: |
             selinux/build/*/sediff.txt
             selinux/build/delta-*.txt
+            selinux/build/*/rpm/RPMS/noarch/*.rpm
           if-no-files-found: ignore

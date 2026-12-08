@@ -1,0 +1,2 @@
+;; The smartctl exporter's metrics port, as the smartctl_exporter role sets it.
+(portcon tcp 9633 (system_u object_r autark8s_smartctl_exporter_port_t ((s0) (s0))))
