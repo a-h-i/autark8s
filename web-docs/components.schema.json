@@ -1,6 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "web-docs/components.yaml",
+  "description": "The components the reference clusters run, and where the architecture diagrams place them. The diagrams check validates the file against this",
   "type": "object",
   "additionalProperties": false,
   "required": ["layers", "fixed", "components"],
@@ -110,5 +111,20 @@
       "required": ["hidden"],
       "properties": { "hidden": { "const": true } }
     }
-  }
+  },
+  "examples": [
+    {
+      "layers": [
+        { "id": "apps", "title": "Apps", "tool": { "name": "Flux", "logo": "flux/icon-color.svg" } },
+        { "id": "services", "title": "Cluster services", "tool": { "name": "Flux", "logo": "flux/icon-color.svg" } },
+        { "id": "node", "title": "Node", "tool": { "name": "OpenTofu", "logo": "opentofu/icon-color.svg" } },
+        { "id": "host", "title": "Host", "tool": { "name": "Ansible", "logo": "ansible/community-mark-black.svg" } }
+      ],
+      "fixed": {
+        "host": [{ "label": "AlmaLinux", "logo": "almalinux/icon-circle.svg" }],
+        "node": [{ "label": "Talos Linux", "logo": "talos/logo.svg" }]
+      },
+      "components": { "lgtm": { "label": "LGTM stack", "layer": "apps", "logo": "grafana/icon.svg" } }
+    }
+  ]
 }

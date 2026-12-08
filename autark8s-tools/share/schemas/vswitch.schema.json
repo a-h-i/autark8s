@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "topology/vswitches/<name>.yaml",
-  "description": "One vSwitch. Fields: docs/project/topology.md of autark8s. The topology-schema check validates every vSwitch file against this.",
+  "description": "One vSwitch. Fields: docs/project/topology.md of autark8s. The topology-schema check validates every vSwitch file against this",
   "type": "object",
   "additionalProperties": false,
   "required": ["name", "clusters"],
@@ -51,5 +51,15 @@
   },
   "$defs": {
     "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" }
-  }
+  },
+  "examples": [
+    {
+      "name": "ingress",
+      "clusters": {
+        "ci": { "addresses": [] },
+        "observability": { "addresses": [{ "ip": "192.0.2.2", "prefix": 32 }] },
+        "production": { "addresses": [{ "ip": "192.0.2.3", "prefix": 32 }] }
+      }
+    }
+  ]
 }

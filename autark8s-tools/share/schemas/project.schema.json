@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "autark8s.yaml",
-  "description": "The project's settings. Fields: docs/project/topology.md of autark8s. The topology-schema check validates the file against this.",
+  "description": "The project's settings. Fields: docs/project/topology.md of autark8s. The topology-schema check validates the file against this",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -10,7 +10,7 @@
       "additionalProperties": false,
       "properties": {
         "base_remote_url": {
-          "description": "The base URL hosts and clusters send metrics, logs and traces to: https://<host>[/<path>], no port, query or trailing slash. Unset: https://observability.<DNS_DOMAIN>.",
+          "description": "The base URL hosts and clusters send metrics, logs and traces to: https://<host>[/<path>], no port, query or trailing slash. Unset: https://observability.<DNS_DOMAIN>",
           "type": "string",
           "pattern": "^https://[A-Za-z0-9.-]+(/[A-Za-z0-9._~-]+)*$"
         }
@@ -116,5 +116,27 @@
         }
       ]
     }
-  }
+  },
+  "examples": [
+    {
+      "dns": {
+        "default": {
+          "host": { "primary": "9.9.9.9", "secondary": "149.112.112.112" },
+          "cluster": { "primary": "9.9.9.9", "secondary": "149.112.112.112" }
+        }
+      },
+      "state": { "bucket": "example-tofu-state", "region": "region-1", "endpoint": "https://s3.region-1.example.com" },
+      "admins": {
+        "example-admin": {
+          "ssh_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDxDCZpDPp5gmbsAMM37S8Kdlom46Wcbnw2LEOrDjgtZ",
+          "age_key": "age1gwwt4a2sqe8hk5ussehhypcphm4urgl7gzreqxxr76jskc2wmanqgzfgvd"
+        }
+      },
+      "clusters": {
+        "ci": { "age_key": "age15rsl0atukywgj2zvdddyuykqer4nz4udwrtxw2qu3q977w96lvxqhpx4w3" },
+        "observability": { "age_key": "age1uwsugjywtucet2zwealrgerxh55yfmlp2zdu6y902dyyufgz8a7shxpgl2" },
+        "production": { "age_key": "age1rvwkzxhduqrq23n842ng9ull2me0pq3wu99es9xajzxe6gk54q4qq44q2u" }
+      }
+    }
+  ]
 }
