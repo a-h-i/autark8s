@@ -17,6 +17,6 @@ The outline of phase 1 of [the plan](README.md), in the order it is built. Nothi
 | 7   | Release and rollout | The stack merged and released; the live host moved to it, and its `semanage permissive -a virtproxyd_t` removed                                                                                                       | The live host enforces, and `LibvirtExporterDown` stays quiet                                                                                                                                                       |
 
 - **Iteration 5 needs hosting:** a domain and a place to serve the tree. Iterations 1 to 4 don't, and the lab installs from a local tree until then.
-- **Not a breaking change:** it fixes what adopters' hosts already have, so it gets no release note.
+- **Not a breaking change:** it fixes what adopters' hosts already have, so its release note is a minor fix, under `## Fixed` in `docs/releases/next.md`, added with iteration 6.
 - **Later follow-up:** a per-host opt-out of enforcing.
 - **Phase 2** (`feat/host-packages`) gets its iterations when it starts. Each collector's package reuses iterations 4 and 5.
