@@ -43,7 +43,7 @@ The policy is written in the refpolicy language (`.te`, `.if`, `.fc`), built wit
 - **Each new domain starts permissive (`permissive <domain>;`)** in the lab, until a run under enforcing with `dontaudit` off shows it denied nothing; then it ships enforcing.
 - **Tested in the existing host playbook runs** (`tests/host-vm/`), with no new run or variant: targeted asserts that the packages are installed and that no `autark8s_*` domain was denied.
 - **Proven on a lab VM per AlmaLinux minor release:** install from the hosts' tree, run the roles, enforce, reboot with a guest running, and read the denials with `dontaudit` off. The checks are static and can't prove a policy.
-- **Not a breaking change:** it fixes what adopters' hosts already have, a collector that fails under enforcing. No release note asks them to act.
+- **Not a breaking change:** it fixes what adopters' hosts already have, a collector that fails under enforcing. Its release note is a minor fix, under `## Fixed`: the collectors no longer fail under enforcing.
 
 ### The libvirt exporter's job
 
