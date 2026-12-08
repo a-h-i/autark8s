@@ -27,6 +27,7 @@ ripgrep = "16.0.0"
 fd = "10.5.2"
 # jsonschema lints the JSON Schemas (the schema-lint task).
 jsonschema = "17.3.3"
+age = "1.4.0"
 
 # `mise run check`: the static checks, each part in parallel.
 
