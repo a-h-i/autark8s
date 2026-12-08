@@ -21,11 +21,11 @@ RUN set -e; \
 
 # --- mise, its musl build, by architecture ---
 FROM scratch AS mise-amd64
-ADD --checksum=sha256:d5fb8e67b90dcb2554a949e211fd1d875e191d33f8cd3b772e07c18dbd01b9b1 --chmod=755 \
-  https://github.com/jdx/mise/releases/download/v2026.12.3/mise-v2026.12.3-linux-x64-musl /mise
+ADD --checksum=sha256:a3c6367e05302bb28650da1937ea0c1f3aeef252a74bb1df84cb1c2bb670e1d8 --chmod=755 \
+  https://github.com/jdx/mise/releases/download/v2026.12.5/mise-v2026.12.5-linux-x64-musl /mise
 FROM scratch AS mise-arm64
-ADD --checksum=sha256:590b46a1cf5df193861be875e047cdc280a9381ee10a2cee5daf67b7c94bebb8 --chmod=755 \
-  https://github.com/jdx/mise/releases/download/v2026.12.3/mise-v2026.12.3-linux-arm64-musl /mise
+ADD --checksum=sha256:9a3e30e5dbfe6a46fbba02e87d01a80b0ad0d078dfab5d35ced41373d0ca9388 --chmod=755 \
+  https://github.com/jdx/mise/releases/download/v2026.12.5/mise-v2026.12.5-linux-arm64-musl /mise
 ARG TARGETARCH
 # A stage of this file, picked by architecture, not an image to tag.
 # hadolint ignore=DL3006
