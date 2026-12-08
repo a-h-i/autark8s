@@ -8,6 +8,8 @@ import copy
 import json
 import os
 import re
+import shlex
+import subprocess
 import uuid as uuidlib
 
 import pytest
@@ -2759,26 +2761,18 @@ def test_the_invariant_refuses_an_action_that_reaches_a_drive_outside_hardware_d
 
 
 @pytest.mark.parametrize(
-    "source, shown, kept",
+    "source, kept",
     [
-        (f"UUID={DATA_LUKS}", DATA_LUKS, VMS_DECL),
-        (f"UUID={DATA_LUKS.upper()}", DATA_LUKS.upper(), VMS_DECL),
-        (f"/dev/disk/by-uuid/{DATA_LUKS}", DATA_LUKS, VMS_DECL),
-        (f"/dev/disk/by-uuid/{DATA_LUKS.upper()}", DATA_LUKS.upper(), VMS_DECL),
-        (f"/dev/disk/by-id/{B}", f"/dev/disk/by-id/{B}", VMS_DECL),
-        (DEV_B, DEV_B, VMS_DECL),
-        (f"/dev/disk/by-id/{A}-part4", f"/dev/disk/by-id/{A}-part4", ("data", {"on": B, "encrypted": True})),
-        (
-            f"PARTUUID={uid(A, 4, 'part').upper()}",
-            f"PARTUUID={uid(A, 4, 'part').upper()}",
-            ("data", {"on": B, "encrypted": True}),
-        ),
-        (
-            f"/dev/disk/by-partuuid/{uid(A, 4, 'part')}",
-            f"/dev/disk/by-partuuid/{uid(A, 4, 'part')}",
-            ("data", {"on": B, "encrypted": True}),
-        ),
-        (A4, A4, ("data", {"on": B, "encrypted": True})),
+        (f"UUID={DATA_LUKS}", VMS_DECL),
+        (f"UUID={DATA_LUKS.upper()}", VMS_DECL),
+        (f"/dev/disk/by-uuid/{DATA_LUKS}", VMS_DECL),
+        (f"/dev/disk/by-uuid/{DATA_LUKS.upper()}", VMS_DECL),
+        (f"/dev/disk/by-id/{B}", VMS_DECL),
+        (DEV_B, VMS_DECL),
+        (f"/dev/disk/by-id/{A}-part4", ("data", {"on": B, "encrypted": True})),
+        (f"PARTUUID={uid(A, 4, 'part').upper()}", ("data", {"on": B, "encrypted": True})),
+        (f"/dev/disk/by-partuuid/{uid(A, 4, 'part')}", ("data", {"on": B, "encrypted": True})),
+        (A4, ("data", {"on": B, "encrypted": True})),
     ],
     ids=[
         "UUID=",
@@ -2793,13 +2787,26 @@ def test_the_invariant_refuses_an_action_that_reaches_a_drive_outside_hardware_d
         "the partition's kernel name",
     ],
 )
-def test_a_luks_volume_a_crypttab_line_outside_the_roles_block_names_is_never_erased(source, shown, kept):
+def test_a_luks_volume_a_crypttab_line_outside_the_roles_block_names_is_never_erased(source, kept):
     sc = built()
     sc["crypttab"] += f"old {source} none luks\n"
+    device = DEV_B if kept is VMS_DECL else A4
     assert errors(sc, declared(kept)) == [
-        f"/etc/crypttab names {shown} outside the storage role's block, and the run would erase it: remove that line "
-        "by hand"
+        f'/etc/crypttab line "old {source} none luks" outside the storage role\'s block opens {device}, which the run '
+        "would erase. If nothing needs that volume, delete the line on the host and run again: "
+        "sed -i '/^old[[:space:]]/d' /etc/crypttab"
     ]
+
+
+def test_the_crypttab_refusals_command_deletes_only_that_volumes_line(tmp_path):
+    sc = built()
+    sc["crypttab"] += f"old.vol UUID={DATA_LUKS} none luks\n"
+    command = errors(sc, declared(VMS_DECL))[0].split("run again: ", 1)[1]
+    crypttab = tmp_path / "crypttab"
+    others = ["oldXvol UUID=a none luks", "old.vol2 UUID=b none luks", "# BEGIN storage role", "# END storage role"]
+    crypttab.write_text("\n".join([others[0], f"old.vol UUID={DATA_LUKS} none luks", *others[1:]]) + "\n")
+    subprocess.run(command.replace("/etc/crypttab", shlex.quote(str(crypttab))), shell=True, check=True)
+    assert crypttab.read_text().splitlines() == others
 
 
 def test_crypttab_lines_inside_the_roles_block_comments_and_short_lines_never_stop_an_erase():

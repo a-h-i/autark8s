@@ -8,6 +8,7 @@
 import json
 import os
 import re
+import shlex
 import sys
 import uuid as uuidlib
 import xml.etree.ElementTree as ET
@@ -1730,11 +1731,13 @@ class Planner:
                     continue
                 src = re.sub(r"^(UUID=|/dev/disk/by-uuid/)", "", fields[1])
                 dev = self.o.by_tag(fields[1]) if "=" in fields[1] else self.o.canon(fields[1])
+                drop = shlex.quote("/^" + re.sub(r"([\\.\[\]*^$/])", r"\\\1", fields[0]) + "[[:space:]]/d")
                 for a in erased:
                     if dev == a["device"] or src.lower() == (a["uuid"] or "").lower():
                         self.errors.append(
-                            f"/etc/crypttab names {src} outside the storage role's block, and the run would "
-                            "erase it: remove that line by hand"
+                            f'/etc/crypttab line "{line.strip()}" outside the storage role\'s block opens '
+                            f"{a['device']}, which the run would erase. If nothing needs that volume, delete the line "
+                            f"on the host and run again: sed -i {drop} /etc/crypttab"
                         )
 
     def _encrypted_names(self):
