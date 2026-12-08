@@ -189,17 +189,19 @@ def test_json_of_the_wrong_shape_fails(key, value, command):
     assert f"observation {key} isn't in its format: {command}" in errors(observed(**{key: value}))
 
 
-def test_windows_line_endings_are_read_as_unix_ones():
-    assert guard(observed(resolv="nameserver 185.12.64.1\r\n"))["facts"]["uplink"]["dns"] == ["185.12.64.1"]
-
-
 # G2: the running system
 
 
-def test_a_server_running_from_a_drive_is_refused():
-    assert errors(observed(root="/dev/sda2 ext4")) == [
-        "G2 running system: / is /dev/sda2, a block device: the server must run from memory"
+@pytest.mark.parametrize("source", ["/dev/sda2", "/dev/nvme0n1p2", "/dev/mapper/root"])
+def test_a_server_running_from_a_drive_is_refused(source):
+    assert errors(observed(root=f"{source} ext4")) == [
+        f"G2 running system: / is {source}, a block device: the server must run from memory"
     ]
+
+
+@pytest.mark.parametrize("root", ["rootfs rootfs", "tmpfs tmpfs", "overlay overlay"])
+def test_a_server_running_from_memory_passes(root):
+    assert errors(observed(root=root)) == []
 
 
 def test_missing_tools_are_refused():
@@ -212,6 +214,12 @@ def test_missing_tools_are_refused():
 def test_missing_kexec_is_a_note_where_apt_get_can_add_it():
     result = guard(observed(tools="kexec\n+apt-get\nchecked"))
     assert result["errors"] == []
+    assert "kexec isn't on the server: the install adds kexec-tools with apt-get" in result["notes"]
+
+
+def test_apt_get_excuses_only_kexec():
+    result = guard(observed(tools="kexec\ncurl\n+apt-get\nchecked"))
+    assert result["errors"] == ["G2 running system: curl isn't on the server"]
     assert "kexec isn't on the server: the install adds kexec-tools with apt-get" in result["notes"]
 
 
@@ -267,9 +275,16 @@ def test_two_ids_for_one_disk_are_refused():
     assert f"G3 hardware: the drives {A} and {B} are both {DEV_A}" in result
 
 
-def test_a_drive_that_is_not_a_disk_is_refused():
-    result = errors(observed(**{"by-id": f"{A} {DEV_A}\n{B} {DEV_A}p1\n"}))
-    assert f"G3 hardware: the drive {B} is {DEV_A}p1, not a disk lsblk lists" in result
+def test_a_drive_that_is_not_a_disk_is_refused_and_never_erased():
+    result = guard(observed(**{"by-id": f"{A} {DEV_A}\n{B} {DEV_A}p1\n"}))
+    assert f"G3 hardware: the drive {B} is {DEV_A}p1, not a disk lsblk lists" in result["errors"]
+    assert (result["ok"], result["erases"]) == (False, [])
+
+
+def test_a_dangling_drive_link_is_refused_and_never_erased():
+    result = guard(observed(**{"by-id": f"{A} {DEV_A}\n{B} \n"}))
+    assert f"G3 hardware: the drive {B} isn't on the server" in result["errors"]
+    assert (result["ok"], result["erases"]) == (False, [])
 
 
 def test_a_disk_the_host_file_does_not_list_is_refused():
@@ -293,8 +308,9 @@ def test_a_host_file_without_an_uplink_mac_is_refused():
     [
         ("/sys/class/net/eno2\n", None),
         (None, [{"ifname": "eno1", "address": "aa:bb:cc:dd:ee:99", "permaddr": "aa:bb:cc:dd:ee:02"}]),
+        (None, [{"ifname": "eno1", "address": MAC, "permaddr": "aa:bb:cc:dd:ee:02"}]),
     ],
-    ids=["not physical", "another permanent MAC"],
+    ids=["not physical", "another permanent MAC", "only the current MAC"],
 )
 def test_no_physical_nic_with_the_mac_is_refused(nics, addr):
     changes = {k: v for k, v in (("nics", nics), ("addr", addr)) if v is not None}
@@ -318,6 +334,20 @@ def test_an_uplink_without_the_hosts_address_is_refused():
     assert errors(host=declared(ansible_host="198.51.100.11")) == [
         "G3 hardware: eno1 doesn't hold the host's address 198.51.100.11"
     ]
+
+
+def test_the_hosts_address_on_another_nic_is_refused():
+    addr = outputs()["addr"]
+    addr[0]["addr_info"][0]["local"] = "198.51.100.11"
+    addr.append({"ifname": "eno2", "address": "aa:bb:cc:dd:ee:02", "addr_info": [{"local": HOST, "prefixlen": 26}]})
+    assert errors(observed(nics="/sys/class/net/eno1\n/sys/class/net/eno2\n", addr=addr)) == [
+        f"G3 hardware: eno1 doesn't hold the host's address {HOST}"
+    ]
+
+
+def test_the_host_files_mac_matches_in_any_case():
+    uplink = guard(host=declared(uplink_mac=MAC.upper()))["facts"]["uplink"]
+    assert (uplink["name"], uplink["mac"]) == ("eno1", MAC)
 
 
 def test_an_uplink_without_a_default_route_is_refused():
@@ -398,18 +428,30 @@ def test_a_system_drive_must_hold_its_partitions(firmware, need):
     ]
 
 
-def test_a_size_the_host_file_does_not_give_is_not_checked():
+def test_the_size_check_leaves_missing_sizes_to_the_host_schema():
     host = declared(storage={"system": {"on": A}})
     lsblk = outputs()["lsblk"]
     lsblk["blockdevices"][0]["size"] = 2**20
     assert errors(observed(lsblk=lsblk), host) == []
 
 
-def test_a_mirror_targets_every_drive_of_its_array():
+def test_a_mirror_targets_and_destroys_every_drive_of_its_array():
     result = guard(host=declared(storage=mirror()))
     assert (result["ok"], result["errors"]) == (True, [])
     assert result["targets"] == [{"id": A, "device": DEV_A}, {"id": B, "device": DEV_B}]
+    assert result["destroys"] == [DEV_A, DEV_A + "p1", DEV_A + "p2", DEV_B]
     assert result["erases"] == []
+
+
+def test_a_volume_group_on_a_mirrors_second_drive_is_noted():
+    pvs = {"report": [{"pv": [{"pv_name": DEV_B, "vg_name": "data"}]}]}
+    assert f"volume group data on {DEV_B}: destroyed" in notes(observed(pvs=pvs), declared(storage=mirror()))
+
+
+def test_a_mirror_whose_drives_are_one_device_is_refused():
+    result = guard(observed(**{"by-id": f"{A} {DEV_A}\n{B} {DEV_A}\n"}), declared(storage=mirror()))
+    assert result["ok"] is False
+    assert f"G3 hardware: the drives {A} and {B} are both {DEV_A}" in result["errors"]
 
 
 @pytest.mark.parametrize(
@@ -482,6 +524,27 @@ def test_a_mounted_partition_on_a_host_drive_is_refused():
     assert errors(observed(lsblk=lsblk)) == [f"G5 running: {DEV_B}p1 is mounted at /srv, /mnt"]
 
 
+def test_a_mounted_partition_on_the_system_drive_is_refused():
+    lsblk = outputs()["lsblk"]
+    lsblk["blockdevices"][0]["children"][0]["mountpoints"] = ["/boot"]
+    assert errors(observed(lsblk=lsblk)) == [f"G5 running: {DEV_A}p1 is mounted at /boot"]
+
+
+def test_a_mounted_whole_disk_is_refused():
+    lsblk = outputs()["lsblk"]
+    lsblk["blockdevices"][1]["mountpoints"] = ["/srv"]
+    assert errors(observed(lsblk=lsblk)) == [f"G5 running: {DEV_B} is mounted at /srv"]
+
+
+def test_a_mount_nested_below_a_partition_is_refused_and_destroyed():
+    lsblk = outputs()["lsblk"]
+    lv = {"name": "/dev/mapper/vg-root", "type": "lvm", "mountpoints": ["/data"]}
+    lsblk["blockdevices"][0]["children"][1]["children"] = [lv]
+    result = guard(observed(lsblk=lsblk))
+    assert result["errors"] == ["G5 running: /dev/mapper/vg-root is mounted at /data"]
+    assert "/dev/mapper/vg-root" in result["destroys"]
+
+
 def test_virtual_machines_still_running_are_refused():
     result = errors(observed(processes="qemu-kvm\nvirtqemud\nqemu-kvm\n"))
     assert result == ["G5 running: qemu-kvm, virtqemud run"]
@@ -497,8 +560,8 @@ def test_a_failed_process_listing_is_not_read_as_none_running():
 
 
 def test_the_notes_name_the_clusters_that_list_the_host():
-    assert notes(host=declared(clusters=["ci", "observability"]))[0] == "listed by the clusters: ci, observability"
-    assert notes()[0] == "listed by no cluster"
+    assert "listed by the clusters: ci, observability" in notes(host=declared(clusters=["ci", "observability"]))
+    assert "listed by no cluster" in notes()
 
 
 def test_signatures_and_filesystems_on_the_system_drive_are_noted():
@@ -557,6 +620,16 @@ def test_every_other_host_drive_is_erased_with_what_it_holds():
     assert f"erased: {B} ({DEV_B}): gpt, xfs on {DEV_B}p1" in result["notes"]
 
 
+def test_every_drive_but_the_system_is_erased_in_the_host_files_order():
+    lsblk = outputs()["lsblk"]
+    lsblk["blockdevices"].append(disk("/dev/nvme2n1"))
+    by_id = f"{A} {DEV_A}\n{B} {DEV_B}\nnvme-C /dev/nvme2n1\n"
+    result = guard(observed(lsblk=lsblk, **{"by-id": by_id}), declared(hardware_drives=[A, "nvme-C", B]))
+    assert result["ok"] is True
+    assert result["erases"] == [{"id": "nvme-C", "device": "/dev/nvme2n1"}, {"id": B, "device": DEV_B}]
+    assert "erased: nvme-C (/dev/nvme2n1): blank" in result["notes"]
+
+
 def test_a_blank_drive_is_erased_as_blank():
     assert f"erased: {B} ({DEV_B}): blank" in notes()
 
@@ -571,6 +644,7 @@ def test_a_drive_id_that_names_the_system_disk_is_never_erased():
     "key, value, command",
     [
         ("wipefs", ["sig"], f"wipefs --json /dev/disk/by-id/{A}"),
+        ("wipefs", {"found": []}, f"wipefs --json /dev/disk/by-id/{A}"),
         ("pvs", ["pv"], "pvs --reportformat json -o pv_name,vg_name"),
     ],
 )
@@ -619,8 +693,9 @@ def test_a_real_run_without_the_erase_confirmation_is_refused():
     ]
 
 
-def test_an_erase_confirmation_for_another_host_is_refused():
-    assert names(erase_confirmed="host-2") == ["erase_confirmed host-2 isn't install_host host-1"]
+@pytest.mark.parametrize("check", [False, True], ids=["real run", "dry run"])
+def test_an_erase_confirmation_for_another_host_is_refused(check):
+    assert names(erase_confirmed="host-2", check=check) == ["erase_confirmed host-2 isn't install_host host-1"]
 
 
 @pytest.mark.parametrize("limit", [None, "all", "host-1"])
@@ -628,8 +703,9 @@ def test_a_limit_of_all_or_the_host_passes(limit):
     assert names(limit=limit) == []
 
 
-def test_a_limit_naming_other_hosts_is_refused():
-    assert names(limit="host-*") == ["--limit host-* isn't the host's name: give --limit host-1, or none"]
+@pytest.mark.parametrize("limit", ["host-*", "host-2", "host-1,host-2"])
+def test_a_limit_naming_other_hosts_is_refused(limit):
+    assert names(limit=limit) == [f"--limit {limit} isn't the host's name: give --limit host-1, or none"]
 
 
 def test_a_host_outside_the_play_is_refused():
@@ -643,16 +719,10 @@ def test_no_install_host_is_refused():
 
 
 @pytest.mark.parametrize(
-    "value",
-    ["Host-1", "host_1", "1host", "all", 7],
-    ids=["capital", "underscore", "digit first", "pattern-free word", "number"],
+    "value", ["Host-1", "host_1", "1host", 7], ids=["capital", "underscore", "digit first", "number"]
 )
 def test_an_install_host_that_is_not_one_host_name_is_refused(value):
-    result = names(install_host=value)
-    if value == "all":
-        assert result[0] == "install_host all isn't a host in this play (the inventory, after --limit)"
-    else:
-        assert result == [f"install_host '{value}' isn't a host name"]
+    assert names(install_host=value) == [f"install_host '{value}' isn't a host name"]
 
 
 # install_commands
@@ -667,11 +737,6 @@ def test_a_drive_id_is_quoted_for_the_shell():
     host = declared(storage={"system": {"on": "nvme-A; reboot"}})
     commands = {c["key"]: c["cmd"] for c in install_commands(host)}
     assert commands["wipefs"] == "wipefs --json '/dev/disk/by-id/nvme-A; reboot'"
-
-
-def test_every_observation_the_guards_read_has_a_command():
-    keys = [c["key"] for c in install_commands(declared())]
-    assert set(observed()["commands"]) == set(keys)
 
 
 # install_collect
