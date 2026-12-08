@@ -11,6 +11,8 @@ go build -o autark8s ./autark8s
 go test ./...
 ```
 
+Go tools find the module from `cli/`: open your editor there, or run its Go linters and language server from there. From the repo root, which has no `go.mod`, they report every import of the module as missing.
+
 The `go` check runs `gofmt`, `go vet` and the tests, with every other check: `mise run check`, the pre-push hook and CI.
 
 ## Layout
