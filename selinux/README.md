@@ -19,7 +19,7 @@ Run from this folder. Each target runs in `images/<DIST>-build-tools`, against t
 
 ```sh
 make DIST=alma          # each module's .pp
-make diff DIST=alma     # sediff.txt: what the modules add to the release's policy
+make diff DIST=alma     # sediff.txt: the release's policy with the modules, against it as shipped
 make check DIST=alma    # the .checks files against the policy with the modules and fixtures
 make clean
 ```

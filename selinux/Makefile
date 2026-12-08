@@ -3,8 +3,8 @@
 # (images/<DIST>-build-tools), against the release that image pins.
 #
 #   make [DIST=alma|fedora]        build every module (<module>.te) into build/<dist><release>/
-#   make diff [DIST=alma|fedora]   load them into a copy of the release's policy store and
-#                                  write sediff's report of what they add: sediff.txt
+#   make diff [DIST=alma|fedora]   load them into a copy of the release's policy store and write
+#                                  sediff.txt: what differs from the release's policy as shipped
 #   make check [DIST=alma|fedora]  load them with the fixtures in test/ into another copy, and check
 #                                  each <module>.checks with sesearch
 #   make clean                     remove build/
@@ -58,19 +58,13 @@ $(OUT)/test/%.pp: test/%.te $(wildcard *.if) $(wildcard test/*.fc)
 	$(MAKE) -C $(OUT)/test/src -f $(DEVEL) NAME=$(POLICY_NAME) $*.pp
 	mv $(OUT)/test/src/$*.pp $@
 
-# The release's policy store, copied, then built as it is (without/) and with the modules (with/),
-# so both policies come from the same build.
-$(OUT)/without/$(POLICY_FILE): $(STOCK_FILE)
-	rm -rf $(OUT)/without
-	mkdir -p $(OUT)/without/var/lib/selinux $(OUT)/without/etc/selinux
-	cp -a /var/lib/selinux/$(POLICY_NAME) $(OUT)/without/var/lib/selinux/
-	cp -a /etc/selinux/$(POLICY_NAME) /etc/selinux/config /etc/selinux/semanage.conf $(OUT)/without/etc/selinux/
-	semodule -p $(abspath $(OUT)/without) -n -B 2>&1 | { grep -v 'Could not set ownership' || true; }
-	cp $(OUT)/without/etc/selinux/$(POLICY_NAME)/policy/$(POLICY_FILE) $@
-
-$(OUT)/with/$(POLICY_FILE): $(OUT)/without/$(POLICY_FILE) $(PACKAGES)
+# A copy of the release's policy store with the modules installed. The diff is against the
+# release's policy as shipped, so anything else that differs shows too.
+$(OUT)/with/$(POLICY_FILE): $(STOCK_FILE) $(PACKAGES)
 	rm -rf $(OUT)/with
-	cp -a $(OUT)/without $(OUT)/with
+	mkdir -p $(OUT)/with/var/lib/selinux $(OUT)/with/etc/selinux
+	cp -a /var/lib/selinux/$(POLICY_NAME) $(OUT)/with/var/lib/selinux/
+	cp -a /etc/selinux/$(POLICY_NAME) /etc/selinux/config /etc/selinux/semanage.conf $(OUT)/with/etc/selinux/
 	semodule -p $(abspath $(OUT)/with) -n $(PACKAGES:%=-i %) 2>&1 | { grep -v 'Could not set ownership' || true; }
 	cp $(OUT)/with/etc/selinux/$(POLICY_NAME)/policy/$(POLICY_FILE) $@
 
@@ -80,7 +74,7 @@ $(OUT)/checked/$(POLICY_FILE): $(OUT)/with/$(POLICY_FILE) $(FIXTURE_PACKAGES)
 	semodule -p $(abspath $(OUT)/checked) -n $(FIXTURE_PACKAGES:%=-i %) 2>&1 | { grep -v 'Could not set ownership' || true; }
 	cp $(OUT)/checked/etc/selinux/$(POLICY_NAME)/policy/$(POLICY_FILE) $@
 
-$(OUT)/sediff.txt: $(OUT)/without/$(POLICY_FILE) $(OUT)/with/$(POLICY_FILE)
+$(OUT)/sediff.txt: $(STOCK_FILE) $(OUT)/with/$(POLICY_FILE)
 	sediff $^ >$@
 	sediff --stats $^ | { grep -E '^[A-Z].*\(' | grep -vE '\(0 Added, 0 Removed, 0 Modified\)' || true; }
 
