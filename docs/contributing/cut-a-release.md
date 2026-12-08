@@ -7,7 +7,7 @@ Run every command from the repo root, on `main`, with everything committed and `
 
 ## 1. While you work
 
-A change an adopter needs to know about adds a line to `docs/releases/next.md`, under one of four headings: `## Breaking`, `## Added`, `## Changed` or `## Fixed`. [The release flow](release-flow.md#2-the-notes-and-scriptsprepare-release) says which changes those are. Leave out a heading with nothing under it. No other heading is allowed.
+A change an adopter needs to know about adds a line to `docs/releases/next.md`, under one of five headings: `## Breaking`, `## Added`, `## Changed`, `## Fixed` or `## Notes`. [The release flow](release-flow.md#2-the-notes-and-scriptsprepare-release) says which changes those are. Leave out a heading with nothing under it. No other heading is allowed.
 
 ## 2. Prepare the release
 
@@ -15,7 +15,7 @@ A change an adopter needs to know about adds a line to `docs/releases/next.md`, 
 scripts/prepare-release vX.Y.Z
 ```
 
-It writes `docs/releases/vX.Y.Z.md`: the title, the sections of `next.md` in the order Breaking, Added, Changed, Fixed, and a `## Dependencies` table of the pins added, removed or changed since the last published release. It then empties `next.md`. It refuses a version that is not `vX.Y.Z`, a version already tagged `vX.Y.Z` (a `-rc.N` tag is fine), a `next.md` with a wrong or no heading, and uncommitted changes.
+It writes `docs/releases/vX.Y.Z.md`: the title, the sections of `next.md` in the order Breaking, Added, Changed, Fixed, Notes, and a `## Dependencies` table of the pins added, removed or changed since the last published release. It then empties `next.md`. It refuses a version that is not `vX.Y.Z`, a version already tagged `vX.Y.Z` (a `-rc.N` tag is fine), a `next.md` with a wrong or no heading, and uncommitted changes.
 
 Read `vX.Y.Z.md` and edit it if a line is unclear. Then run the commands it prints:
 

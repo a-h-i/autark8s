@@ -205,10 +205,18 @@ MD
   want="none of ## Breaking, ## Added, ## Changed, ## Fixed" refused v0.2.0
 }
 
-@test "refuses a Notes heading" {
-  printf '\n## Notes\n\n- x\n' >>"$co/docs/releases/next.md"
+@test "keeps a Notes section last, before the dependencies" {
+  printf '\n## Notes\n\n- A note.\n' | cat - "$co/docs/releases/next.md" >"$BATS_TEST_TMPDIR/n" && cp "$BATS_TEST_TMPDIR/n" "$co/docs/releases/next.md"
   git -C "$co" commit -qam notes
-  want="## Notes" refused v0.2.0
+  run prepare v0.2.0
+  [ "$status" -eq 0 ]
+  [ "$(sed -n '/^## Fixed/,/^## Dependencies/p' "$co/docs/releases/v0.2.0.md")" = "$(printf '## Fixed\n\n- A fix.\n\n## Notes\n\n- A note.\n\n## Dependencies')" ]
+}
+
+@test "refuses an unknown heading" {
+  printf '\n## Other\n\n- x\n' >>"$co/docs/releases/next.md"
+  git -C "$co" commit -qam other
+  want='has the heading "## Other"' refused v0.2.0
 }
 
 @test "refuses a Dependencies heading" {
@@ -238,9 +246,9 @@ MD
 @test "run again, refuses an unknown heading or stray text in the existing notes" {
   prepare v0.2.0 >/dev/null
   git -C "$co" add -A && git -C "$co" commit -q -m rc1
-  printf '\n## Notes\n\n- x\n' >>"$co/docs/releases/v0.2.0.md"
-  git -C "$co" commit -qam notes
-  want='docs/releases/v0.2.0.md line 20 is not allowed: "## Notes"' refused v0.2.0
+  printf '\n## Other\n\n- x\n' >>"$co/docs/releases/v0.2.0.md"
+  git -C "$co" commit -qam other
+  want='docs/releases/v0.2.0.md line 20 is not allowed: "## Other"' refused v0.2.0
   git -C "$co" reset -q --hard HEAD~1
   notes=$co/docs/releases/v0.2.0.md
   { sed -n 1p "$notes" && echo 'Stray text.' && sed 1d "$notes"; } >"$notes.new" && mv "$notes.new" "$notes"
