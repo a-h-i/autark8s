@@ -10,6 +10,8 @@ The dev platform takes an ordinary autark8s project, as `autark8s init` creates 
 
 **First target:** the whole fixture project, with any number of clusters.
 
+**Who uses it:** the platform's developers, and people evaluating autark8s. An evaluator brings a project of their own; it does not need the fixture's hosts. autark8s needs little memory or CPU, so a project of 4 GiB hosts runs on a workstation.
+
 ## 2. The engine interface
 
 The dev platform works through one engine interface. The local engine is its first implementation, and the only one in the first iteration.
@@ -32,6 +34,7 @@ A host VM presents what its host file declares.
 - **Drives** by type, model, serial and capacity, as sparse files: NVMe, SATA SSD and HDD. The QEMU on this workstation (11.1) lets an NVMe drive carry a model and a serial, and a SATA drive a model, a serial and a rotation rate, which is what a drive's ID in a host file is made of. Not yet tried end to end.
 - **The uplink** with the MAC address the host file declares.
 - **Size is not what matters.** A fixture's hosts can be small, as long as each fits a couple of nodes.
+- **Fixtures are small.** Maintainers do not run 128 GiB hosts for local fixtures and end-to-end tests. The fixtures the dev platform runs declare small hosts, sized for a workstation; fidelity comes from the mechanisms in the list below, not from size.
 
 What must be real, because autark8s has mechanisms of its own there: the vSwitch, HAProxy routing to the Kubernetes and Talos APIs, mixed drive types that become arrays and are encrypted, and every remote writer reaching a central observability cluster.
 
@@ -78,6 +81,8 @@ A project talks to parties outside itself. The engine provides a stand-in for ea
 | The public CA         | The local ACME CA                                           | Certificates for every ingress                                  |
 | Object storage        | An S3 stand-in, named by the project's `state.endpoint`     | The OpenTofu state bucket and the observability stack's buckets |
 | The identity provider | A mock OIDC server, with claims per user from a config file | Sign-in to the clusters, Grafana, Radar, OpenBao and Forgejo    |
+
+Every path to a host needs a step that resets the machine and boots it into a system running from memory: Robot's rescue at Hetzner, a BMC, PXE or a person with a USB stick. The provider holds the hands either way. The engine interface keeps that step provider-neutral, and each stand-in translates one provider's API to it.
 
 Applying a project to the dev platform is ordering its hardware: the servers exist and can be rescued, and nothing is installed or attached to a vSwitch yet. From there the documented path runs unchanged, starting with `autark8s-robot`.
 

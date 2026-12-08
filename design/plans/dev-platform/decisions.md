@@ -79,3 +79,20 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
 - **Outcome:** the library route failed his rule (about 22 storage methods and a login page to write). The spike of the mock server passed: HTTPS with our certificate, kubelogin, claims per user from a config file, userinfo, PKCE. See [findings.md](findings.md).
 - **So the stand-in is the mock server,** with one config file per claim shape. Keycloak stays the fallback if a Kubernetes API server or Grafana turns out not to accept it.
 - **Rejected:** an issuer of our own on `zitadel/oidc`.
+
+## 2026-12-08: the dev platform is also the sandbox
+
+- **Decided (Ahmed):** the dev platform is the way someone evaluating autark8s tries it, not only a tool for its developers. An evaluator writes a project of their own with small hosts; the fixture project is not the only target.
+- **Why:** autark8s needs little memory or CPU, so a whole project fits a workstation.
+- **Consequence (lead):** a stranger installs and runs it, not only the team. See Q12 and Q13.
+
+## 2026-12-08: the rescue step stays
+
+- **Decided (Ahmed):** the dev platform keeps a stand-in for the provider's rescue and reset. Every path to a host needs that step, at Hetzner or not: the provider has the hands that restart a stuck server.
+- **Rejected:** the lead's proposal to make a plain SSH path the sandbox's default, without a rescue stand-in.
+- **Still open:** which providers' APIs the stand-ins speak beyond Robot. See Q14.
+
+## 2026-12-08: fixtures are small
+
+- **Decided (Ahmed):** the fixtures and end-to-end tests the dev platform runs declare small hosts. Maintainers do not run 128 GiB hosts on a workstation.
+- **Why:** autark8s needs little memory or CPU; what a test must exercise is the mechanisms in "what must be real", not the size of production hardware.
