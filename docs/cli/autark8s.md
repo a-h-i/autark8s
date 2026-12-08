@@ -679,7 +679,7 @@ autark8s init [directory] [flags]
 
 ```text
   autark8s init infra
-  autark8s init --tools v0.0.1
+  autark8s init --tools @AUTARK8S_TAG@
 ```
 
 **Options**

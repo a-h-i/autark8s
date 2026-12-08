@@ -16,13 +16,18 @@ import (
 // dev is the version of a build that is not a release.
 const dev = "dev"
 
-// AddTools gives cmd the --tools flag, defaulting to version, this CLI's own release.
-func AddTools(cmd *cobra.Command, version string) {
+// Tag is the release tag of version, this CLI's own; a version that is not a number stays as it is.
+func Tag(version string) string {
 	if version != "" && unicode.IsDigit(rune(version[0])) {
 		// A release's binary carries its tag without the v.
-		version = "v" + version
+		return "v" + version
 	}
-	cmd.Flags().String("tools", version, "the autark8s tools to pin: a release's tag, or a folder that holds the tree")
+	return version
+}
+
+// AddTools gives cmd the --tools flag, defaulting to this CLI's own release.
+func AddTools(cmd *cobra.Command, version string) {
+	cmd.Flags().String("tools", Tag(version), "the autark8s tools to pin: a release's tag, or a folder that holds the tree")
 }
 
 // Tools reads the --tools flag.

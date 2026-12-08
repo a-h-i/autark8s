@@ -25,7 +25,7 @@ func initCommand(version string) *cobra.Command {
 			"- `.gitignore`, `.editorconfig` and Prettier's two files;\n" +
 			"- `talos/oidc.yaml`, `ansible/requirements.yml` and `kubernetes/settings/`, with placeholder values.\n\n" +
 			"The folder is created if it does not exist. A file already there is kept; a project file already there stops it. `autark8s generate` writes a starter file again.",
-		Example: "  autark8s init infra\n  autark8s init --tools v0.0.1",
+		Example: "  autark8s init infra\n  autark8s init --tools " + flags.Tag(version),
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			dir := "."
