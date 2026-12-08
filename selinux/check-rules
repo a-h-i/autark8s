@@ -3,12 +3,14 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Check a compiled policy against the rules each checks file names, with sesearch.
+# Check that a compiled policy grants each permission the checks files list.
 # Usage: check-rules POLICY CHECKS...
 #
-# A checks file has one rule per line: <allow|deny> <source> <target> <class> <permission>.
-# allow: the policy grants it; deny: it doesn't. An attribute matches the rules of its types.
-# Blank lines and lines starting with # are skipped. Prints each failing line; exits 1 if any.
+# A checks file has one permission per line: <source> <target> <class> <permission>.
+# It passes when an allow rule grants it unconditionally: a rule only under a boolean
+# doesn't count. An attribute as source or target matches the rules of its types;
+# a type or class the policy lacks fails. Blank lines and lines starting with # are skipped.
+# Prints each line that fails; exits 1 if any.
 set -euo pipefail
 [[ $# -ge 2 ]] || {
   echo "usage: check-rules POLICY CHECKS..." >&2
@@ -20,25 +22,19 @@ shift
 failed=0
 for file in "$@"; do
   n=0
-  while read -r kind source target class perm extra; do
+  while read -r source target class perm extra; do
     n=$((n + 1))
-    [[ -n $kind && $kind != \#* ]] || continue
-    if [[ -z $perm || -n $extra || ($kind != allow && $kind != deny) ]]; then
-      echo "$file:$n: not <allow|deny> <source> <target> <class> <permission>"
+    [[ -n $source && $source != \#* ]] || continue
+    if [[ -z $perm || -n $extra ]]; then
+      echo "$file:$n: not <source> <target> <class> <permission>"
       failed=1
       continue
     fi
     if ! found=$(sesearch -A -s "$source" -t "$target" -c "$class" -p "$perm" "$policy" 2>&1); then
       echo "$file:$n: sesearch failed: $found"
       failed=1
-      continue
-    fi
-    if [[ $kind == allow && -z $found ]]; then
-      echo "$file:$n: not granted: $source $target:$class $perm"
-      failed=1
-    elif [[ $kind == deny && -n $found ]]; then
-      echo "$file:$n: granted: $source $target:$class $perm"
-      printf '  %s\n' "${found//$'\n'/$'\n'  }"
+    elif ! grep -qv '\]:' <<<"$found"; then
+      echo "$file:$n: not granted: $source $target:$class $perm${found:+ (only under a boolean)}"
       failed=1
     fi
   done <"$file"

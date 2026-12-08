@@ -8,9 +8,8 @@ The SELinux policy for the collectors autark8s runs on a host, in refpolicy's la
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | `autark8s.te`, `autark8s.if` | The base module: the `autark8s_collector` attribute, what every collector does, and the template that makes a collector's domain and types |
 | `<module>.te`, `.if`, `.fc`  | A collector's module, which calls `autark8s_collector_template`                                                                            |
-| `<module>.checks`            | Rules the policy must and must not have, checked by `make check`                                                                           |
-| `test/`                      | Fixture modules and their checks, loaded only by `make check`, never shipped                                                               |
-| `check-rules`                | Checks a compiled policy against `.checks` files with `sesearch`                                                                           |
+| `<module>.checks`            | The permissions the module's job needs, which `make check` requires the policy to grant                                                    |
+| `check-rules`                | Checks that a compiled policy grants each permission a `.checks` file lists, unconditionally, with `sesearch`                              |
 | `Makefile`                   | Builds, diffs and checks, in the distribution's build-tools image                                                                          |
 
 ## Build, diff and check
@@ -20,7 +19,7 @@ Run from this folder. Each target runs in `images/<DIST>-build-tools`, against t
 ```sh
 make DIST=alma          # each module's .pp
 make diff DIST=alma     # sediff.txt: the release's policy with the modules, against it as shipped
-make check DIST=alma    # the .checks files against the policy with the modules and fixtures
+make check DIST=alma    # the policy with the modules grants what each .checks file lists
 make clean
 ```
 

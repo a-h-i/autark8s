@@ -1,0 +1,32 @@
+name: selinux
+# Builds the SELinux policy modules for each distribution, in its build-tools image, and checks
+# that the policy grants what each module's .checks file lists (selinux/Makefile, `make check`).
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - selinux/**
+      - images/alma-build-tools/**
+      - images/fedora-build-tools/**
+      - .github/workflows/selinux.yaml
+  pull_request:
+    paths: *paths
+permissions:
+  contents: read
+concurrency:
+  group: selinux-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        dist: [alma, fedora]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build and check
+        env:
+          IMAGE_RUNTIME: docker
+          DIST: ${{ matrix.dist }}
+        run: make -C selinux check DIST="$DIST"
