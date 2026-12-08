@@ -85,8 +85,13 @@ run = 'bats --jobs "$(getconf _NPROCESSORS_ONLN)" --parallel-binary-name rush te
 description = "Run the Python unit tests with a coverage report"
 sources = ["plugins/**/*.py", "tests/unit/**"]
 dir = "{{ config_root }}/ansible/ansible_collections/autark8s/host"
-env = { COVERAGE_FILE = "{{ config_root }}/.cache/coverage-python", PYTHONDONTWRITEBYTECODE = "1", UV_PROJECT_ENVIRONMENT = "{{ config_root }}/.cache/python-tests" }
-run = "mkdir -p {{ config_root }}/.cache && uv run --quiet --locked --project tests/unit pytest -q --cov=plugins --cov-branch --cov-report=term-missing tests/unit"
+env = { PYTHONDONTWRITEBYTECODE = "1" }
+# The environment and the coverage data go in a temporary folder: the checks read every file of a tree they run on.
+run = """
+work=$(mktemp -d) && trap 'rm -rf -- "$work"' EXIT
+UV_PROJECT_ENVIRONMENT=$work/venv COVERAGE_FILE=$work/coverage \
+  uv run --quiet --locked --project tests/unit pytest -q --cov=plugins --cov-branch --cov-report=term-missing tests/unit
+"""
 
 # `mise run format`: every formatter below, each on its `sources`.
 # `mise run --affected --affected-uncommitted --affected-untracked 'format-*'`: only the kinds with an uncommitted change.
