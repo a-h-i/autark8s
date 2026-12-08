@@ -48,6 +48,7 @@ How this repo is tested: what runs where, what a change must pass, and what each
 | A test asserts the reason for a failure, not only the exit code | Review      |
 | A test that is meant to catch a fault is shown to catch it      | Review      |
 | A test checks behaviour, never code structure                   | Review      |
+| A test covers what no other test does, not a count of asserts   | Review      |
 
 - **A change to the storage planner is dry-run on every existing host,** expecting an empty plan, before the work and after it. It is the only check of new planner code against real hosts.
 - **A capture from a real host becomes a fixture before the code is written.** A real install on a mirror has a third array and two signatures on the members of the EFI array, which a design from the docs misses and the planner then refuses.

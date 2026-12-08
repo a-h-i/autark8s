@@ -1,0 +1,36 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package flags
+
+import (
+	"testing"
+
+	"github.com/spf13/cobra"
+
+	"github.com/a-h-i/autark8s/cli/internal/project"
+)
+
+func TestToolsAreTheCLIsReleaseUnlessTheFlagNamesOthers(t *testing.T) {
+	for _, c := range []struct {
+		version, flag string
+		want          project.Tools
+	}{
+		{"0.0.1", "", project.Tools{Release: "v0.0.1"}},
+		{"v1.4.2-rc.3", "", project.Tools{Release: "v1.4.2-rc.3"}},
+		{"0.0.1", "../tools", project.Tools{Folder: "../tools"}},
+	} {
+		cmd := &cobra.Command{}
+		AddTools(cmd)
+		_ = cmd.Flags().Set("tools", c.flag)
+		if got, err := Tools(cmd, c.version); err != nil || got != c.want {
+			t.Errorf("%s --tools %q: got %+v, %v", c.version, c.flag, got, err)
+		}
+	}
+	cmd := &cobra.Command{}
+	AddTools(cmd)
+	if _, err := Tools(cmd, "dev"); err == nil {
+		t.Error("a dev build without --tools was given tools")
+	}
+}
