@@ -41,12 +41,8 @@ func publicKey(key string) (string, error) {
 	if !sshKeyTypes[kind] {
 		return "", fmt.Errorf("%q is not a kind of SSH public key this takes", kind)
 	}
-	parsed, _, _, _, err := ssh.ParseAuthorizedKey([]byte(kind + " " + data))
-	if err != nil {
+	if _, _, _, _, err := ssh.ParseAuthorizedKey([]byte(kind + " " + data)); err != nil {
 		return "", fmt.Errorf("the key's data is not a %s key: %w", kind, err)
-	}
-	if parsed.Type() != kind {
-		return "", fmt.Errorf("the key's data is a %s key, not a %s key", parsed.Type(), kind)
 	}
 	return kind + " " + data, nil
 }

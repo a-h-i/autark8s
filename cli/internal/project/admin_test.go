@@ -4,12 +4,20 @@
 package project
 
 import (
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/rsa"
 	"encoding/base64"
 	"encoding/binary"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"filippo.io/age"
+	"golang.org/x/crypto/ssh"
 )
 
 // testKey is a made-up public key of the kind, well formed; fill tells two apart.
@@ -30,13 +38,106 @@ func cutShort(key string) string {
 	return kind + " " + base64.StdEncoding.EncodeToString(blob[:len(blob)-8])
 }
 
+// sshKey is a generated public key of the kind, without a comment.
+func sshKey(t *testing.T, kind string) string {
+	t.Helper()
+	var pub any
+	switch kind {
+	case "ssh-ed25519":
+		pub, _, _ = ed25519.GenerateKey(rand.Reader)
+	case "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521":
+		curve := map[string]elliptic.Curve{"ecdsa-sha2-nistp256": elliptic.P256(), "ecdsa-sha2-nistp384": elliptic.P384(), "ecdsa-sha2-nistp521": elliptic.P521()}[kind]
+		k, err := ecdsa.GenerateKey(curve, rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pub = &k.PublicKey
+	case "ssh-rsa":
+		k, err := rsa.GenerateKey(rand.Reader, 2048)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pub = &k.PublicKey
+	}
+	key, err := ssh.NewPublicKey(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key)))
+}
+
+func TestPublicKeyTakesEachKindAndDropsTheComment(t *testing.T) {
+	for _, kind := range []string{"ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521", "ssh-rsa"} {
+		key := sshKey(t, kind)
+		if got, err := publicKey(key + " someone@laptop"); err != nil || got != key {
+			t.Errorf("%s: %q, %v", kind, got, err)
+		}
+	}
+}
+
+func TestPublicKeyRefusesWhatIsNotAKeyItTakes(t *testing.T) {
+	ed := sshKey(t, "ssh-ed25519")
+	for name, c := range map[string][2]string{
+		"a type alone":               {"ssh-ed25519", "its type and its data"},
+		"a private key's first line": {"-----BEGIN OPENSSH PRIVATE KEY-----", "not a kind"},
+		"a kind it does not take":    {testKey("ssh-dss", 1), "not a kind"},
+		"data that is not base64":    {"ssh-ed25519 not*base64", "not a ssh-ed25519 key"},
+		"data cut short":             {cutShort(ed), "not a ssh-ed25519 key"},
+		"data of another kind":       {"ssh-rsa " + strings.Fields(ed)[1], "not a ssh-rsa key"},
+	} {
+		if _, err := publicKey(c[0]); err == nil || !strings.Contains(err.Error(), c[1]) {
+			t.Errorf("%s: %v, want an error saying %q", name, err, c[1])
+		}
+	}
+}
+
+func TestAgeRecipientTakesX25519AndHybridRecipients(t *testing.T) {
+	x, err := age.GenerateX25519Identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pq, err := age.GenerateHybridIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []string{x.Recipient().String(), pq.Recipient().String()} {
+		if err := ageRecipient(r); err != nil {
+			t.Errorf("%.20s...: %v", r, err)
+		}
+	}
+}
+
+func TestAgeRecipientRefusesWhatIsNotARecipient(t *testing.T) {
+	id, err := age.GenerateX25519Identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := id.Recipient().String()
+	typo := "q"
+	if strings.HasSuffix(r, typo) {
+		typo = "p"
+	}
+	for name, s := range map[string]string{
+		"empty":                        "",
+		"a typo":                       r[:len(r)-1] + typo,
+		"cut short":                    r[:len(r)-1],
+		"the right shape, no checksum": "age1" + strings.Repeat("a", 58),
+		"the secret key":               id.String(),
+		"an SSH key":                   sshKey(t, "ssh-ed25519"),
+		"a hybrid prefix on X25519":    "age1pq1" + r[len("age1"):],
+	} {
+		if err := ageRecipient(s); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
 func TestCheckAdminSSHKeysNamesEachAdminWhoseKeyIsWrong(t *testing.T) {
 	root := tofuProject(t)
 	good := testKey("ssh-ed25519", 1)
 	for name, key := range map[string]string{
 		"ada":   good,
 		"bob":   cutShort(testKey("ssh-ed25519", 2)),
-		"cy":    "ssh-rsa " + strings.Fields(testKey("ssh-ed25519", 3))[1],
 		"dee":   testKey("ssh-ed25519", 4) + " dee@laptop",
 		"eve":   good,
 		"grace": testKey("ssh-ed25519", 5),
@@ -56,11 +157,11 @@ func TestCheckAdminSSHKeysNamesEachAdminWhoseKeyIsWrong(t *testing.T) {
 	for _, p := range problems {
 		named = append(named, strings.SplitN(p, ":", 2)[0])
 	}
-	if strings.Join(named, " ") != "bob cy dee eve" {
-		t.Errorf("wrong keys named %v, want bob cy dee eve:\n%s", named, strings.Join(problems, "\n"))
+	if strings.Join(named, " ") != "bob dee eve" {
+		t.Errorf("wrong keys named %v, want bob dee eve:\n%s", named, strings.Join(problems, "\n"))
 	}
-	if len(problems) == 4 && !strings.Contains(problems[3], "ada") {
-		t.Errorf("a shared key does not name its other admin: %s", problems[3])
+	if len(problems) == 3 && !strings.Contains(problems[2], "ada") {
+		t.Errorf("a shared key does not name its other admin: %s", problems[2])
 	}
 }
 
@@ -80,7 +181,6 @@ func TestCheckAdminAgeKeysNamesEachAdminWhoseKeyIsWrong(t *testing.T) {
 		"cy":    good,
 		"dee":   testAge("b"),
 		"grace": testAge("g"),
-		"hal":   "age1" + strings.Repeat("a", 58),
 	} {
 		if err := setValue(root, []string{"admins", name, "age_key"}, key); err != nil {
 			t.Fatal(err)
@@ -97,10 +197,10 @@ func TestCheckAdminAgeKeysNamesEachAdminWhoseKeyIsWrong(t *testing.T) {
 	for _, p := range problems {
 		named = append(named, strings.SplitN(p, ":", 2)[0])
 	}
-	if strings.Join(named, " ") != "bob cy dee hal" {
-		t.Errorf("wrong keys named %v, want bob cy dee hal:\n%s", named, strings.Join(problems, "\n"))
+	if strings.Join(named, " ") != "bob cy dee" {
+		t.Errorf("wrong keys named %v, want bob cy dee:\n%s", named, strings.Join(problems, "\n"))
 	}
-	if len(problems) == 4 && (!strings.Contains(problems[1], "ada") || !strings.Contains(problems[2], "the b cluster")) {
+	if len(problems) == 3 && (!strings.Contains(problems[1], "ada") || !strings.Contains(problems[2], "the b cluster")) {
 		t.Errorf("a shared key does not name its other owner:\n%s", strings.Join(problems, "\n"))
 	}
 }
@@ -181,7 +281,6 @@ func TestAddAdminSSHKeyRefusesWhatIsNotANewNamedPublicKey(t *testing.T) {
 		"a kind it does not take":      {"eve", testKey("ssh-dss", 3)},
 		"data that is not base64":      {"eve", "ssh-ed25519 not*base64"},
 		"data of another kind":         {"eve", "ssh-rsa " + strings.Fields(key)[1]},
-		"data cut short":               {"eve", cutShort(testKey("ssh-ed25519", 3))},
 		"an admin who has another key": {"ada", testKey("ssh-ed25519", 3)},
 		"a key another admin has":      {"eve", key},
 	} {
