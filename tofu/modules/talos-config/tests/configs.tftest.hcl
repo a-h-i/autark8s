@@ -107,12 +107,12 @@ run "render" {
     error_message = "hubble-pods and otlp-pods admit the pod range; every other t-w-1 rule only the node network."
   }
 
-  # 3. The control plane has exactly the eleven rules; apid and the API admit the host's way-out address and the node network, the API also the pod range.
+  # 3. The control plane has exactly the twelve rules; apid and the API admit the host's way-out address and the node network, the API also the pod range.
   assert {
     condition = join(",", sort([
       for d in [for d in split("\n---\n", output.machine_configs["t-cp-1"]) : yamldecode(d)] :
       d.name if try(d.kind, "") == "NetworkRuleConfig"
-    ])) == "apid,cilium-health-nodes,etcd-nodes,hubble-nodes,hubble-pods,kube-apiserver,kubelet-nodes,metrics-server-nodes,otlp-pods,trustd-nodes,wireguard-nodes"
+    ])) == "apid,cilium-health-nodes,etcd-metrics-nodes,etcd-nodes,hubble-nodes,hubble-pods,kube-apiserver,kubelet-nodes,metrics-server-nodes,otlp-pods,trustd-nodes,wireguard-nodes"
     error_message = "t-cp-1 has the wrong NetworkRuleConfig names."
   }
   assert {
@@ -290,6 +290,21 @@ run "render" {
       d.cluster.etcd.advertisedSubnets if try(d.version, "") == "v1alpha1"
     ] == [["10.99.0.0/24"]]
     error_message = "etcd must advertise the node network."
+  }
+  # etcd serves its metrics on 2381, which only the node network reaches (etcd-metrics-nodes).
+  assert {
+    condition = [
+      for d in [for d in split("\n---\n", output.machine_configs["t-cp-1"]) : yamldecode(d)] :
+      d.cluster.etcd.extraArgs["listen-metrics-urls"] if try(d.version, "") == "v1alpha1"
+    ] == ["http://0.0.0.0:2381"]
+    error_message = "etcd must serve its metrics on port 2381."
+  }
+  assert {
+    condition = [
+      for d in [for d in split("\n---\n", output.machine_configs["t-cp-1"]) : yamldecode(d)] :
+      d.portSelector.ports if try(d.kind, "") == "NetworkRuleConfig" && try(d.name, "") == "etcd-metrics-nodes"
+    ] == [[2381]]
+    error_message = "etcd-metrics-nodes must open port 2381."
   }
   assert {
     condition = alltrue([

@@ -73,6 +73,7 @@ How every cluster and host is observed: one observability cluster that all of th
   - pod and node logs;
   - node metrics, through its built-in node exporter;
   - each kubelet on its own node: the kubelet's metrics and cAdvisor's per-container usage;
+  - etcd, on each control plane: its metrics port, 2381, in plain HTTP on the node's address, which Talos's firewall admits only from the node network;
   - kube-state-metrics, for the state of Kubernetes objects. One Alloy scrapes it, the one on its node, so its series aren't duplicated;
   - whatever a `PodMonitor` or `ServiceMonitor` in the cluster names: cert-manager's certificates and every Postgres instance, among others. Each monitor keeps only the series something reads;
   - its own health: whether its config loaded, and what its writers sent, retried and dropped;
