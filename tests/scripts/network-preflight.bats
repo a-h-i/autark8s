@@ -5,7 +5,8 @@
 
 # Tests for the network role's preflight (tasks/preflight.yml), run by Ansible on this machine with the probe's
 # raw outputs rendered from a scenario in fixtures/network/ and injected as network_probe. Nothing touches the
-# machine's network.
+# machine's network. The filters' rules are unit-tested in the collection's tests/unit/plugins/filter/test_network.py;
+# these tests cover the role's tasks around them.
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
@@ -49,33 +50,6 @@ preflight() {
     -e "network_connections_dir=$conn" -e "result=$BATS_TEST_TMPDIR/result.json"
 }
 
-# filters: runs the role's filters on the scenario and vars.json directly, without Ansible. $output is
-# {"problems": [...], "steps": ["<action> <target>", ...]}, steps only when there is no problem.
-filters() {
-  python3 -I "$fx/render.py" "$BATS_TEST_TMPDIR/sc.json" "$conn" >"$BATS_TEST_TMPDIR/probe.json"
-  run python3 -I - "$repo/ansible/ansible_collections/autark8s/host/plugins/filter" "$BATS_TEST_TMPDIR/probe.json" "$BATS_TEST_TMPDIR/vars.json" "$conn" <<'PY'
-import json, sys
-sys.path.insert(0, sys.argv[1])
-import network
-v = json.load(open(sys.argv[3]))
-observed = network.network_observe(json.load(open(sys.argv[2])))
-declared = {"bridges": network.network_bridges(v["clusters"]), "uplink_mac": v.get("uplink_mac"),
-            "ansible_host": v["ansible_host"],
-            "connections_dir": sys.argv[4]}
-preflight = network.network_preflight(observed, declared)
-out = {"problems": preflight["problems"]}
-if not preflight["problems"]:
-    out["steps"] = [s["action"] + " " + s["target"] for s in network.network_plan(observed, declared, preflight)["steps"]]
-print(json.dumps(out))
-PY
-  [ "$status" -eq 0 ] || {
-    echo "$output"; return 1
-  }
-}
-
-# steps: the planned steps, one per line.
-steps() { yq -p json '.steps | join("\n")' <<<"$output"; }
-
 # passes: the preflight passed; result <expression> reads its result.
 passes() { [ "$status" -eq 0 ] || {
   echo "$output"; return 1
@@ -112,61 +86,11 @@ refused() {
   [ "$(result '.kept | length')" = 0 ]
 }
 
-@test "the uplink is found by its permanent MAC when its current MAC differs" {
-  use host-first-run
-  sc '(.devices[] | select(.name == "enp0s31f6")) |= (.mac = "02:11:22:33:44:55" | .perm_mac = "00:00:5e:00:53:d1")'
-  preflight
-  passes
-  [ "$(result '.uplink')" = enp0s31f6 ]
-}
-
-@test "a MAC on no physical NIC is refused, even when a VLAN port carries it" {
-  use host-second-run
-  sc '(.devices[] | select(.name == "enp0s31f6")).physical = false'
-  preflight
-  refused "no physical ethernet NIC has the permanent MAC 00:00:5e:00:53:d1"
-}
-
-@test "two physical NICs with the MAC are refused" {
-  use host-first-run
-  sc '.devices += [{"name": "enp1s0", "physical": true, "mac": "00:00:5e:00:53:d1", "mtu": 1500}]'
-  preflight
-  refused "2 physical NICs have the permanent MAC 00:00:5e:00:53:d1: enp0s31f6, enp1s0"
-}
-
-@test "an uplink that isn't the default route's interface is refused" {
-  use host-first-run
-  sc '.devices += [{"name": "enp1s0", "physical": true, "mac": "02:00:00:00:00:09", "mtu": 1500}] | .default_dev = "enp1s0"'
-  preflight
-  refused "the uplink enp0s31f6 is not the default route's interface (enp1s0)"
-}
-
 @test "an uplink that doesn't hold ansible_host is refused" {
   use host-first-run
   vars '.ansible_host = "192.0.2.99"'
   preflight
   refused "the uplink enp0s31f6 does not hold ansible_host 192.0.2.99"
-}
-
-@test "an existing checkpoint is refused and printed" {
-  use host-first-run
-  sc '.checkpoints = ["/org/freedesktop/NetworkManager/Checkpoint/3"]'
-  preflight
-  refused "a NetworkManager checkpoint exists (/org/freedesktop/NetworkManager/Checkpoint/3)"
-}
-
-@test "a target name held by a device no profile holds is refused: a leftover libvirt bridge" {
-  use host-first-run
-  sc '.devices += [{"name": "br-vlan4000", "kind": "bridge", "mac": "52:54:00:00:00:01", "mtu": 1500}]'
-  preflight
-  refused "br-vlan4000 exists and is held by no profile, not by the profile autark8s-br-vlan4000"
-}
-
-@test "a target name held by a profile without the role's prefix is refused" {
-  use host-second-run
-  sc '(.profiles[] | select(.name == "autark8s-vlan4000")).name = "vlan4000-by-hand" | (.devices[] | select(.name == "vlan4000")).profile = "vlan4000-by-hand"'
-  preflight
-  refused "vlan4000 exists and is held by vlan4000-by-hand, not by the profile autark8s-vlan4000"
 }
 
 @test "a host in no cluster passes with an empty desired set, and needs no uplink MAC" {
@@ -175,75 +99,4 @@ refused() {
   preflight
   passes
   [ "$(result '.uplink')" = enp0s31f6 ]
-}
-
-@test "an uplink whose active profile has the role's prefix is refused" {
-  use host-first-run
-  sc '(.profiles[] | select(.name == "enp0s31f6")) |= (.name = "autark8s-uplink" | .file = "@DIR@/autark8s-uplink.nmconnection")
-    | (.devices[] | select(.name == "enp0s31f6")).profile = "autark8s-uplink"'
-  preflight
-  refused "the uplink's active profile autark8s-uplink has the role's prefix autark8s-"
-}
-
-@test "an uplink with no active profile is refused" {
-  use host-first-run
-  sc 'del((.devices[] | select(.name == "enp0s31f6")).profile)'
-  preflight
-  refused "the uplink enp0s31f6 has 0 active profiles; it needs exactly one"
-}
-
-@test "an interface name over 15 characters is refused" {
-  use host-first-run
-  vars '.clusters[0].bridge = "br-much-too-long-1" | .clusters[1].bridge = "br-much-too-long-1"'
-  preflight
-  refused "the interface name br-much-too-long-1 is longer than 15 characters"
-}
-
-@test "a host in no cluster and no default route is refused" {
-  use host-first-run
-  vars '.clusters = [] | del(.uplink_mac)'
-  sc 'del(.default_dev)'
-  preflight
-  refused "no default route"
-}
-
-@test "the plan never deletes a prefixed profile on the uplink or a physical NIC, nor one that isn't a bridge or VLAN" {
-  use host-first-run
-  sc '(.profiles[] | select(.name == "enp0s31f6")) |= (.name = "autark8s-uplink" | .file = "@DIR@/autark8s-uplink.nmconnection")
-    | (.devices[] | select(.name == "enp0s31f6")).profile = "autark8s-uplink"
-    | .profiles += [{"name": "autark8s-team", "uuid": "00000000-0000-4000-8000-0000000000aa", "type": "team", "file": "@DIR@/autark8s-team.nmconnection"}]'
-  python3 -I "$fx/render.py" "$BATS_TEST_TMPDIR/sc.json" "$conn" >"$BATS_TEST_TMPDIR/probe.json"
-  run python3 -I - "$repo/ansible/ansible_collections/autark8s/host/plugins/filter" "$BATS_TEST_TMPDIR/probe.json" "$conn" <<'PY'
-import json, sys
-sys.path.insert(0, sys.argv[1])
-import network
-observed = network.network_observe(json.load(open(sys.argv[2])))
-declared = {"bridges": [], "uplink_mac": None, "ansible_host": "198.51.100.70",
-            "connections_dir": sys.argv[3]}
-preflight = {"uplink": "enp0s31f6", "uplink_uuid": None, "kept": [], "problems": []}
-print(json.dumps(network.network_plan(observed, declared, preflight)["steps"]))
-PY
-  [ "$status" -eq 0 ] || {
-    echo "$output"; return 1
-  }
-  [ "$output" = "[]" ]
-}
-
-@test "the plan never deletes a prefixed bridge stored outside the role's folder, or in a file not named after it" {
-  use host-first-run
-  vars '.clusters = [] | del(.uplink_mac)'
-  sc '.profiles += [
-      {"name": "autark8s-br-run", "uuid": "00000000-0000-4000-8000-0000000000b1", "type": "bridge", "file": "/run/NetworkManager/system-connections/autark8s-br-run.nmconnection"},
-      {"name": "autark8s-br-other", "uuid": "00000000-0000-4000-8000-0000000000b2", "type": "bridge", "file": "@DIR@/other-name.nmconnection"}]'
-  filters
-  [ "$(yq -p json '.problems | length' <<<"$output")" = 0 ]
-  [ "$(steps)" = "" ]
-}
-
-@test "a profile active on a device ip doesn't list is refused, naming both" {
-  use host-second-run
-  sc '.devices += [{"name": "vnet0", "kind": "tun", "mac": "fe:54:00:20:03:0a", "mtu": 1400, "master": "br-gone"}]
-    | .profiles += [{"name": "autark8s-br-gone", "uuid": "00000000-0000-4000-8000-0000000000d1", "type": "bridge", "file": "@DIR@/autark8s-br-gone.nmconnection", "device": "br-gone"}]'
-  preflight
-  refused "the profile autark8s-br-gone is active on br-gone, which ip doesn't list"
 }

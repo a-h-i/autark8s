@@ -37,7 +37,7 @@ These are tested on rendered scenarios and stubs, on this machine. None reaches 
   - [fixtures/storage-plan/render.py](../../tests/scripts/fixtures/storage-plan/render.py) turns a compact host description into the raw outputs the role observes, so one edit keeps every tool's output consistent. A test copies a base scenario, edits it with yq and plans it.
   - Every plan passes an invariant ([invariant.py](../../tests/scripts/fixtures/storage-plan/invariant.py)) that works out what must not be touched from the raw outputs alone, never by asking the planner. A test feeds the invariant hand-written bad plans, and each must fail.
   - A destructive planner is tested with bad observations, not only bad declarations: a command that prints nothing, fails, is missing or isn't in its format must be a refusal. An empty answer read as "nothing there" is how an intact array gets destroyed.
-- **The network role is tested in three parts:** the preflight ([network-preflight.bats](../../tests/scripts/network-preflight.bats)) and the keyfiles ([network-render.bats](../../tests/scripts/network-render.bats)) run on probe outputs rendered by [fixtures/network/render.py](../../tests/scripts/fixtures/network/render.py). The activation ([network-activate.bats](../../tests/scripts/network-activate.bats)) runs against stub `nmcli`, `busctl` and `ip` that answer from a "before" scenario until the first change and from an "after" one, and records every call. The test asserts the order of the calls.
+- **The network role's filters are unit-tested** ([§6](#6-python-unit-tests)); its tasks are tested in three parts: the preflight's wiring ([network-preflight.bats](../../tests/scripts/network-preflight.bats)) and the keyfiles ([network-render.bats](../../tests/scripts/network-render.bats)) run on probe outputs rendered by [fixtures/network/render.py](../../tests/scripts/fixtures/network/render.py). The activation ([network-activate.bats](../../tests/scripts/network-activate.bats)) runs against stub `nmcli`, `busctl` and `ip` that answer from a "before" scenario until the first change and from an "after" one, and records every call. The test asserts the order of the calls.
 - **The install playbook is tested in three parts:**
   - the guard ([install-guard.bats](../../tests/scripts/install-guard.bats)) is a pure filter, tested like the storage planner, with each guard broken alone and every observation blanked, failed, missing or malformed;
   - the whole playbook ([install-play.bats](../../tests/scripts/install-play.bats)) runs in a fixture repo whose hosts have TEST-NET addresses (RFC 5737), with a stub `ssh` that plays the server, the installer and the installed system, and asserts that a sentinel passphrase is in no output or file;
@@ -115,4 +115,15 @@ These are tested on rendered scenarios and stubs, on this machine. None reaches 
 - **A change that adds a check** adds its file in one of the two folders and its two fixtures in `tests/scripts/check.bats` ([§4](#4-writing-a-check)).
 - **A change to a script** adds or extends a test in `tests/scripts/<script>.bats`, and runs `mise run check-bsd` when the script's behaviour could differ on BSD tools.
 - **A change to a module** adds an assertion to the module's `tests/*.tftest.hcl`.
+- **A change to a filter plugin** of the host collection adds or extends its unit test in `tests/unit/plugins/filter/test_<plugin>.py` ([§6](#6-python-unit-tests)).
 - **A change that adds a test layer or a kind of check** updates the layers and what a change must pass in [docs/contributing/testing.md](testing.md).
+
+## 6. Python unit tests
+
+The host collection's filter plugins decide what the roles do, so each has unit tests in `ansible/ansible_collections/autark8s/host/tests/unit/plugins/filter/`, run by `mise run test-python`.
+
+- **A test gives the function the values it needs,** built in the test from small helpers, not a rendered fixture. Values given directly reach the paths a fixture never does: each refusal, each branch of a plan.
+- **One behaviour per test, named for it.** Cases of one behaviour are a `pytest.mark.parametrize` table with `ids`.
+- **A test asserts the whole result it is about,** such as the full list of problems or steps, so an extra or a missing item fails it.
+- **The coverage report finds untested paths.** It is not a target: a line is covered by a test of what it does, not by a call made to reach it.
+- **The script tests keep only what the units can't show:** the role's tasks around a filter, the order of calls to stubbed tools, the playbook's wiring.
