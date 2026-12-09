@@ -595,3 +595,56 @@ verify_block() {
   [[ "$output" == *"not keyless cosign"* ]]
   [ ! -e "$BATS_TEST_TMPDIR/pulls" ]
 }
+
+# ghcr_release <tag> <compare status>: cluster p pins <tag> of oci://ghcr.io/o/r/kubernetes, verify block ^good$;
+# the curl stub answers GitHub's compare of main with <tag> by <compare status>, or fails for "down".
+ghcr_release() {
+  platform_fixture
+  printf 'kind: OCIRepository\nspec:\n  url: oci://ghcr.io/o/r/kubernetes\n  ref:\n    tag: %s\n    digest: sha256:abc\n' "$1" >"$fx/kubernetes/p/p.autark8s.yaml"
+  verify_block '^good$'
+  export STUB_COMPARE=$2
+  cat >"$BATS_TEST_TMPDIR/bin/curl" <<'STUB'
+#!/usr/bin/env bash
+echo "curl ${*: -1}" >>"$BATS_TEST_TMPDIR/asks"
+[[ $STUB_COMPARE == down ]] && { echo "curl: (6) Could not resolve host" >&2; exit 6; }
+printf '{"status":"%s","merge_base_commit":{"sha":"%s"}}\n' "$STUB_COMPARE" 0123456789abcdef0123456789abcdef01234567
+STUB
+  chmod +x "$BATS_TEST_TMPDIR/bin/curl"
+}
+
+@test "platform_dir binds a ghcr release's signature to the workflow run on its tag, at that tag's commit on main" {
+  ghcr_release v1.2.3 behind
+  run platform_dir p
+  [ "$status" -eq 0 ]
+  [ "$(cat "$BATS_TEST_TMPDIR/asks")" = 'curl https://api.github.com/repos/o/r/compare/main...v1.2.3?per_page=1' ]
+  [ "$(cat "$BATS_TEST_TMPDIR/verifies")" = 'cosign verify --certificate-oidc-issuer-regexp ^https://issuer$ --certificate-identity-regexp ^good$ --certificate-github-workflow-repository o/r --certificate-github-workflow-ref refs/tags/v1.2.3 --certificate-github-workflow-sha 0123456789abcdef0123456789abcdef01234567 ghcr.io/o/r/kubernetes@sha256:abc' ]
+}
+
+@test "platform_dir takes a ghcr release tagged on main's tip" {
+  ghcr_release v1.2.3-rc.1 identical
+  run platform_dir p
+  [ "$status" -eq 0 ]
+}
+
+@test "platform_dir refuses a ghcr release whose tag is not on main, and neither verifies nor pulls it" {
+  for compare in diverged ahead down; do
+    ghcr_release v1.2.3 "$compare"
+    rm -f "$BATS_TEST_TMPDIR/verifies" "$BATS_TEST_TMPDIR/pulls"
+    run platform_dir p
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"must name a commit on main"* ]]
+    [ ! -e "$BATS_TEST_TMPDIR/verifies" ]
+    [ ! -e "$BATS_TEST_TMPDIR/pulls" ]
+  done
+}
+
+@test "platform_dir refuses a ghcr release whose tag is not vX.Y.Z or vX.Y.Z-rc.N, without asking GitHub" {
+  for tag in main v1 'v1.2.3/../x' v1.2.3-evil; do
+    ghcr_release "$tag" behind
+    rm -f "$BATS_TEST_TMPDIR/asks"
+    run platform_dir p
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"is not a release"* ]]
+    [ ! -e "$BATS_TEST_TMPDIR/asks" ]
+  done
+}
