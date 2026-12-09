@@ -4,6 +4,8 @@ A plan, not a description of the repo: nothing here is built yet.
 
 **Goal:** end-to-end tests and development environments for autark8s on a workstation, with practically no limit on how closely they simulate a real environment. For local development and testing, not for CI.
 
+**It is also the sandbox:** the way someone evaluating autark8s tries it on a workstation, with a project of their own whose hosts are small.
+
 **Where it will live:** `dev-platform/`, a new top-level folder.
 
 **State:** being designed. Nothing is decided beyond [decisions.md](decisions.md).

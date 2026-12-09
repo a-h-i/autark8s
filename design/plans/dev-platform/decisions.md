@@ -79,3 +79,33 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
 - **Outcome:** the library route failed his rule (about 22 storage methods and a login page to write). The spike of the mock server passed: HTTPS with our certificate, kubelogin, claims per user from a config file, userinfo, PKCE. See [findings.md](findings.md).
 - **So the stand-in is the mock server,** with one config file per claim shape. Keycloak stays the fallback if a Kubernetes API server or Grafana turns out not to accept it.
 - **Rejected:** an issuer of our own on `zitadel/oidc`.
+
+## 2026-12-08: the dev platform is also the sandbox
+
+- **Decided (Ahmed):** the dev platform is the way someone evaluating autark8s tries it, not only a tool for its developers. An evaluator writes a project of their own with small hosts; the fixture project is not the only target.
+- **Why:** autark8s needs little memory or CPU, so a whole project fits a workstation.
+- **Consequence (lead):** a stranger installs and runs it, not only the team. See Q12 and Q13.
+
+## 2026-12-08: the rescue step stays
+
+- **Decided (Ahmed):** the dev platform keeps a stand-in for the provider's rescue and reset. Every path to a host needs that step, at Hetzner or not: the provider has the hands that restart a stuck server.
+- **Rejected:** the lead's proposal to make a plain SSH path the sandbox's default, without a rescue stand-in.
+- **Still open:** which providers' APIs the stand-ins speak beyond Robot. See Q14.
+
+## 2026-12-08: fixtures are small
+
+- **Decided (Ahmed):** the fixtures and end-to-end tests the dev platform runs declare small hosts. Maintainers do not run 128 GiB hosts on a workstation.
+- **Why:** autark8s needs little memory or CPU; what a test must exercise is the mechanisms in "what must be real", not the size of production hardware.
+
+## 2026-12-08: a flow that assumes no provider
+
+- **Decided (Ahmed):** autark8s needs a flow for describing, installing, recreating and retiring a host that assumes no provider specifics, only that the adopter can get the machine into rescue and reach it over SSH. `autark8s-robot` stays as a convenience for Hetzner on top of it.
+- **For the dev platform (Ahmed, on the lead's proposal):** it runs that flow, with the engine's CLI putting a host into rescue as a person or a BMC would, beside the Hetzner flow through the Robot stand-in. This narrows the 2026-12-06 rejection of rescue as a dev CLI verb: the Robot path still goes through the stand-in.
+- **Why:** the runbooks today reach rescue only through Robot, so an adopter outside Hetzner has no documented path. See findings.md.
+
+## 2026-12-08: rescue is for recovery only
+
+- **Decided (Ahmed):** the provider-neutral flow starts from whatever Linux a server runs, reached over SSH. The install `kexec`s into the installer from it, and where `kexec` is refused it boots the installer once through a one-shot GRUB or `BootNext` entry. Rescue is needed only to recover a stuck server or a failed install.
+- **For the dev platform:** a host VM in the provider-neutral flow boots an ordinary Linux image with the admins' SSH keys. The engine's CLI resets a host into a system running from memory only for recovery. This replaces the rescue step of the provider-neutral flow in the entry above.
+- **Why:** the install required a system running from memory only because of how it was first built around Hetzner's rescue. Starting from the installed system leaves it untouched until the installer writes, so a power cycle brings it back.
+- **Dropped:** shrinking a partition to bootstrap a second OS, and a distribution's rescue kernel entry. See issue #76.

@@ -25,3 +25,8 @@ A spike on the workstation, in a temp folder: `ghcr.io/navikt/mock-oauth2-server
 What it does not do, by design: it knows no clients and no passwords. Any client ID and any redirect address are accepted, and the login page takes a user name only.
 
 Not tried: a Kubernetes API server accepting its tokens, Grafana's sign-in against it, and whether its signing key survives a restart.
+
+## The rescue step in the documented path (2026-12-08)
+
+- **The runbooks reach a host's rescue only through Robot.** `docs/procedures/describe-a-host.md` boots it with `autark8s-robot host rescue <ip> --reset`, and `docs/runbooks/retire-a-host.md` and `recreate-a-host.md` do the same. A host outside Hetzner has no documented way into rescue. Needed: the same steps with no provider specifics, assuming only that the adopter gets the machine into rescue and reaches it over SSH.
+- **A lead to verify, not checked:** OpenStack's `sushy-tools` emulates a Redfish BMC for libvirt VMs, which a Redfish stand-in could build on.

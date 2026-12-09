@@ -10,6 +10,8 @@ The dev platform takes an ordinary autark8s project, as `autark8s init` creates 
 
 **First target:** the whole fixture project, with any number of clusters.
 
+**Who uses it:** the platform's developers, and people evaluating autark8s. An evaluator brings a project of their own; it does not need the fixture's hosts. autark8s needs little memory or CPU, so a project of 4 GiB hosts runs on a workstation.
+
 ## 2. The engine interface
 
 The dev platform works through one engine interface. The local engine is its first implementation, and the only one in the first iteration.
@@ -32,6 +34,7 @@ A host VM presents what its host file declares.
 - **Drives** by type, model, serial and capacity, as sparse files: NVMe, SATA SSD and HDD. The QEMU on this workstation (11.1) lets an NVMe drive carry a model and a serial, and a SATA drive a model, a serial and a rotation rate, which is what a drive's ID in a host file is made of. Not yet tried end to end.
 - **The uplink** with the MAC address the host file declares.
 - **Size is not what matters.** A fixture's hosts can be small, as long as each fits a couple of nodes.
+- **Fixtures are small.** Maintainers do not run 128 GiB hosts for local fixtures and end-to-end tests. The fixtures the dev platform runs declare small hosts, sized for a workstation; fidelity comes from the mechanisms in the list below, not from size.
 
 What must be real, because autark8s has mechanisms of its own there: the vSwitch, HAProxy routing to the Kubernetes and Talos APIs, mixed drive types that become arrays and are encrypted, and every remote writer reaching a central observability cluster.
 
@@ -79,7 +82,17 @@ A project talks to parties outside itself. The engine provides a stand-in for ea
 | Object storage        | An S3 stand-in, named by the project's `state.endpoint`     | The OpenTofu state bucket and the observability stack's buckets |
 | The identity provider | A mock OIDC server, with claims per user from a config file | Sign-in to the clusters, Grafana, Radar, OpenBao and Forgejo    |
 
-Applying a project to the dev platform is ordering its hardware: the servers exist and can be rescued, and nothing is installed or attached to a vSwitch yet. From there the documented path runs unchanged, starting with `autark8s-robot`.
+**autark8s needs a flow that assumes no provider.** It assumes only that the adopter can reach the machine over SSH, on whatever Linux it runs. From there autark8s starts the install itself: it `kexec`s into the installer, as the install already does from a rescue system, and where `kexec` is refused it boots the installer once through a one-shot GRUB or `BootNext` entry. Describing the host, installing it, recreating and retiring it all follow that flow. `autark8s-robot` is a convenience for Hetzner on top of it, not the flow itself. The runbooks do not have this flow yet: issue #76, and [findings.md](findings.md).
+
+**Rescue is for recovery only.** Resetting a machine and booting it into a system running from memory is needed when a server is stuck or an install failed: Robot's rescue at Hetzner, a BMC, PXE or a person with a USB stick. The provider holds those hands. The engine interface keeps that step provider-neutral, and each stand-in translates one provider's API to it.
+
+**The dev platform runs both flows:**
+
+- **Provider-neutral:** a host VM boots an ordinary Linux image with the admins' SSH keys, and autark8s takes over through SSH. No rescue is involved.
+- **Hetzner:** through the Robot stand-in, as `autark8s-robot` does today.
+- **Recovery:** the engine's CLI resets a host and boots it into a system running from memory, as a person or a BMC would, for a stuck host or a failed install.
+
+Applying a project to the dev platform is ordering its hardware: the servers exist, and nothing is installed or attached to a vSwitch yet. In the provider-neutral flow they run an ordinary Linux reached over SSH; in the Hetzner flow they wait in Robot. From there the documented path runs unchanged.
 
 ## 8. The pieces (proposed, not decided)
 
