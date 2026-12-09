@@ -6,6 +6,8 @@ A plan, not a description of the repo: nothing here is built yet.
 
 **State:** decided in outline (below); the open questions are at the end. The iterations: [iterations.md](iterations.md).
 
+**Built for what releases need now, designed to extend.** A snapshot is an ordered list of steps behind one interface. Moving the pins and adding a missing file are built now; a stop for the operator, a default written in place and the three-way merge are each one more kind of step, built when a release first needs it.
+
 ## The problem
 
 - **The release is pinned in many places,** each written once by `autark8s init` or an `autark8s add cluster:*` command:
@@ -42,7 +44,7 @@ A plan, not a description of the repo: nothing here is built yet.
 ## The first update
 
 - **A v0.0.2 project's CLI has no `update`.** The first one is started with the new CLI by hand: `mise exec autark8s@<release> -- autark8s update`. Its release notes say so.
-- **Its snapshot adds `.gitleaks.toml`.**
+- **Its snapshot adds `.gitleaks.toml`,** and nothing else: the other starter changes since v0.0.2 (the admin key checks' tasks and `task.output` in `mise.toml`) are left to the adopter.
 
 ## Out of scope
 
