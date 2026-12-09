@@ -7,6 +7,8 @@
 #                                  sediff.txt: what differs from the release's policy as shipped
 #   make check [DIST=alma|fedora]  load them into a copy of the release's policy store, and check
 #                                  that it grants what each <module>.checks lists (check-rules)
+#   make rpm [DIST=alma|fedora]    build the packages from autark8s-selinux.spec, and rpmlint them
+#   make test-rpm [DIST=alma|fedora]  install, upgrade and erase them in the image, as root (test-rpm)
 #   make clean                     remove build/
 #
 # DIST defaults to alma.
@@ -16,13 +18,20 @@ SHELL := bash
 .SHELLFLAGS := -euo pipefail -c
 .DELETE_ON_ERROR:
 MODULES := $(basename $(wildcard *.te))
+# Modules in CIL, such as a collector's port label.
+CIL_MODULES := $(wildcard *.cil)
 
 ifeq ($(AUTARK8S_BUILD_TOOLS),)
 
 .DEFAULT_GOAL := all
-.PHONY: all diff check
-all diff check:
+.PHONY: all diff check rpm
+all diff check rpm:
 	../images/$(DIST)-build-tools/run make -C selinux AUTARK8S_BUILD_TOOLS=1 DIST=$(DIST) $@
+
+.PHONY: test-rpm
+test-rpm:
+	../images/$(DIST)-build-tools/run make -C selinux AUTARK8S_BUILD_TOOLS=1 DIST=$(DIST) rpm rpm-next
+	../images/$(DIST)-build-tools/run --root selinux/test-rpm $(DIST)
 
 else
 
@@ -36,7 +45,7 @@ POLICY_FILE := $(notdir $(STOCK_FILE))
 PACKAGES := $(MODULES:%=$(OUT)/%.pp)
 
 .DEFAULT_GOAL := all
-.PHONY: all diff check
+.PHONY: all diff check rpm rpm-next
 all: $(PACKAGES)
 diff: $(OUT)/sediff.txt
 check: $(OUT)/with/$(POLICY_FILE)
@@ -52,17 +61,33 @@ $(OUT)/%.pp: %.te $(wildcard *.if) $(wildcard *.fc)
 
 # A copy of the release's policy store with the modules installed. The diff is against the
 # release's policy as shipped, so anything else that differs shows too.
-$(OUT)/with/$(POLICY_FILE): $(STOCK_FILE) $(PACKAGES)
+$(OUT)/with/$(POLICY_FILE): $(STOCK_FILE) $(PACKAGES) $(CIL_MODULES)
 	rm -rf $(OUT)/with
 	mkdir -p $(OUT)/with/var/lib/selinux $(OUT)/with/etc/selinux
 	cp -a /var/lib/selinux/$(POLICY_NAME) $(OUT)/with/var/lib/selinux/
 	cp -a /etc/selinux/$(POLICY_NAME) /etc/selinux/config /etc/selinux/semanage.conf $(OUT)/with/etc/selinux/
-	semodule -p $(abspath $(OUT)/with) -n $(PACKAGES:%=-i %) 2>&1 | { grep -v 'Could not set ownership' || true; }
+	semodule -p $(abspath $(OUT)/with) -n $(PACKAGES:%=-i %) $(CIL_MODULES:%=-i %) 2>&1 | { grep -v 'Could not set ownership' || true; }
 	cp $(OUT)/with/etc/selinux/$(POLICY_NAME)/policy/$(POLICY_FILE) $@
 
 $(OUT)/sediff.txt: $(STOCK_FILE) $(OUT)/with/$(POLICY_FILE)
 	sediff $^ >$@
 	sediff --stats $^ | { grep -E '^[A-Z].*\(' | grep -vE '\(0 Added, 0 Removed, 0 Modified\)' || true; }
+
+# The packages, built from the spec with its sources gathered in one folder, as rpmbuild wants.
+rpm:
+	rm -rf $(OUT)/rpm
+	mkdir -p $(OUT)/rpm/SOURCES
+	cp ../LICENSE $(wildcard *.te *.if *.fc *.cil) $(OUT)/rpm/SOURCES/
+	rpmbuild -bb --define '_topdir $(abspath $(OUT)/rpm)' autark8s-selinux.spec
+	rpmlint autark8s-selinux.spec $(OUT)/rpm/RPMS/noarch/*.rpm
+
+# The same packages one Release on, for test-rpm to upgrade to.
+rpm-next:
+	rm -rf $(OUT)/rpm-next
+	mkdir -p $(OUT)/rpm-next/SOURCES
+	cp ../LICENSE $(wildcard *.te *.if *.fc *.cil) $(OUT)/rpm-next/SOURCES/
+	awk '/^Release:/ { sub(/[0-9]+/, $$2 + 1) } 1' autark8s-selinux.spec >$(OUT)/rpm-next/next.spec
+	rpmbuild -bb --define '_topdir $(abspath $(OUT)/rpm-next)' $(OUT)/rpm-next/next.spec >/dev/null
 
 endif
 

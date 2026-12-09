@@ -10,3 +10,4 @@ fsadm_t autark8s_smartctl_exporter_t fd use
 fsadm_t autark8s_smartctl_exporter_t process sigchld
 autark8s_smartctl_exporter_t device_t lnk_file read
 autark8s_smartctl_exporter_t fixed_disk_device_t blk_file getattr
+portcon tcp 9633 autark8s_smartctl_exporter_port_t

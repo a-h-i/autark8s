@@ -12,3 +12,4 @@ virtproxyd_t autark8s_libvirt_exporter_t file read
 virtproxyd_t autark8s_libvirt_exporter_t lnk_file read
 virtproxyd_t autark8s_libvirt_exporter_t process getattr
 virtqemud_t autark8s_libvirt_exporter_t file read
+portcon tcp 9177 autark8s_libvirt_exporter_port_t

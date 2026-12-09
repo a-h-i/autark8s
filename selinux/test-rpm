@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Install, upgrade and erase the packages `make rpm` and `make rpm-next` built, as root in
+# the distribution's build-tools image, and check the policy store after each step.
+# Usage: selinux/test-rpm DIST, from the repository's root; `make test-rpm` runs it.
+#
+# The expected modules, port labels and file labels are read from selinux/: each .te and
+# .cil is a module at priority 200, each .cil's portcon a port label, each .fc line a file
+# label. SELinux is off in a container, so the scriptlets relabel no file: only a host
+# shows that.
+set -euo pipefail
+[[ $# -eq 1 ]] || {
+  echo "usage: selinux/test-rpm alma|fedora" >&2
+  exit 2
+}
+dist=$1
+rpms=(selinux/build/"$dist"*/rpm/RPMS/noarch/*.rpm)
+next=(selinux/build/"$dist"*/rpm-next/RPMS/noarch/*.rpm)
+[[ -f ${rpms[0]} && -f ${next[0]} ]] || {
+  echo "no packages built for $dist: run make rpm rpm-next" >&2
+  exit 1
+}
+contexts=/etc/selinux/targeted/contexts/files/file_contexts
+
+modules=$(for f in selinux/*.te selinux/*.cil; do basename "${f%.*}"; done | sort)
+# protocol port type, from each .cil's portcon.
+ports=$(sed -nE 's/^\(portcon ([a-z]+) ([0-9]+) \(system_u object_r ([a-z0-9_]+) .*/\1 \2 \3/p' selinux/*.cil)
+# path type, from each .fc line.
+files=$(sed -nE 's/^([^#[:space:]]+)[[:space:]].*gen_context\(system_u:object_r:([a-z0-9_]+),s0\).*/\1 \2/p' selinux/*.fc)
+
+failed=0
+fail() {
+  echo "FAIL $step: $*"
+  failed=1
+}
+loaded() {
+  semodule --list-modules=full | awk '$2 ~ /^autark8s/ { print $1, $2 }' | sort -k2
+}
+policy() {
+  local p=(/etc/selinux/targeted/policy/policy.*)
+  echo "${p[0]}"
+}
+
+# installed: every module at priority 200, every port and file labelled.
+installed() {
+  local want got
+  want=$(awk '{ print 200, $0 }' <<<"$modules")
+  got=$(loaded)
+  [[ $got == "$want" ]] || fail "modules are"$'\n'"$got"$'\n'"not"$'\n'"$want"
+  while read -r proto port type; do
+    seinfo --portcon="$port" "$(policy)" | grep -qE "^ *portcon $proto $port [^:]*:[^:]*:$type:" \
+      || fail "port $proto $port is not $type"
+  done <<<"$ports"
+  while read -r path type; do
+    [[ $(matchpathcon -f "$contexts" "$path" | awk '{ print $2 }') == *:"$type":* ]] \
+      || fail "$path would not be labelled $type"
+  done <<<"$files"
+}
+
+# erased: no module, no port or file label of ours left.
+erased() {
+  local got
+  got=$(loaded)
+  [[ -z $got ]] || fail "modules left:"$'\n'"$got"
+  while read -r proto port type; do
+    ! seinfo --portcon="$port" "$(policy)" | grep -q ":$type:" || fail "port $proto $port is still $type"
+  done <<<"$ports"
+  while read -r path type; do
+    [[ $(matchpathcon -f "$contexts" "$path" | awk '{ print $2 }') != *:"$type":* ]] \
+      || fail "$path would still be labelled $type"
+  done <<<"$files"
+}
+
+step=install
+dnf -y -q --disablerepo='*' install "${rpms[@]}"
+installed
+step=upgrade
+dnf -y -q --disablerepo='*' upgrade "${next[@]}"
+[[ $(rpm -q --qf '%{RELEASE}\n' autark8s-selinux) == "$(rpm -qp --qf '%{RELEASE}\n' "${next[0]}")" ]] \
+  || fail "autark8s-selinux was not upgraded"
+installed
+step=erase
+dnf -y -q --disablerepo='*' remove 'autark8s-selinux*'
+erased
+
+if [[ $failed -eq 0 ]]; then
+  echo "PASS $dist: install, upgrade and erase"
+fi
+exit "$failed"

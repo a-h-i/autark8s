@@ -19,6 +19,7 @@ RUN dnf -y upgrade --refresh \
     selinux-policy-targeted \
     setools-console \
     setools-console-analyses \
+    systemd-devel \
   && dnf clean all
 # The policy store, readable by the caller the tools run as, so `make diff` can copy it.
 RUN chmod -R a+rX /var/lib/selinux
