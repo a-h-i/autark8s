@@ -1,0 +1,9 @@
+---
+# The SELinux policy of each collector this collection runs; each pulls in autark8s-selinux.
+selinux_packages:
+  - autark8s-selinux-libvirt-exporter
+  - autark8s-selinux-smartctl-exporter
+# The collectors' units, restarted when their policy changes so that a running one moves into its domain.
+selinux_collector_units:
+  - prometheus-libvirt-exporter.service
+  - smartctl-exporter.service

@@ -8,6 +8,7 @@
 
 ## Fixed
 
+- Hosts enforce SELinux, and the libvirt exporter no longer fails under it (`LibvirtExporterDown`). The host playbook adds the autark8s package repository, `rpm.autark8s.org`, installs the collectors' SELinux policy from it, and sets SELinux to enforcing; the install playbook installs hosts enforcing. Each collector runs in its own SELinux domain. A host with SELinux disabled stops the run, with the steps to turn it on.
 - The storage role now keeps any LUKS volume that an `/etc/crypttab` line outside its own block unlocks, however the line names it: by UUID in any case, by-id, by-partuuid, `PARTUUID=` or kernel name. It used to recognise only a few of those spellings. When a host file change would erase such a volume, the run stops before touching it, quotes the line, and gives the command to remove it once you have checked the volume isn't needed.
 
 ## Notes

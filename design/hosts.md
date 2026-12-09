@@ -26,18 +26,20 @@ What a host is for, what runs on it and what doesn't, and how to divide its memo
 
 The host playbook installs all of it, in this order (`ansible/ansible_collections/autark8s/host/playbooks/host.yml`).
 
-| Role                                             | What it leaves                                                                                      |
-| ------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
-| `base`                                           | Time kept by chrony, pressure stall information on, firewalld removed                               |
-| `resolvers`                                      | The DNS servers the host asks: its file's `dns`, else `autark8s.yaml`'s `dns.default.host`          |
-| `ssh`                                            | The admins' keys, and no password login                                                             |
-| `storage`                                        | The mirrors, encrypted volumes and volume groups of the host file's `storage` block                 |
-| `libvirt`                                        | libvirt with KVM, the storage pools, and VMs shut down cleanly when the host shuts down             |
-| `network`                                        | The bridges the clusters' networks need                                                             |
-| `nftables`                                       | The host's firewall                                                                                 |
-| `api_proxy`                                      | HAProxy, on a host that runs a control plane ([api-proxy.md](networking/api-proxy.md))              |
-| `diagnostics`                                    | Tools to look at a host, and a per-process history                                                  |
-| `libvirt_exporter`, `smartctl_exporter`, `alloy` | What reports on the host ([observability.md](observability/observability.md#7-what-runs-on-a-host)) |
+| Role                                             | What it leaves                                                                                              |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| `autark8s_repo`                                  | The autark8s package repository, `rpm.autark8s.org`, with the key its packages and metadata are signed with |
+| `base`                                           | Time kept by chrony, pressure stall information on, firewalld removed                                       |
+| `resolvers`                                      | The DNS servers the host asks: its file's `dns`, else `autark8s.yaml`'s `dns.default.host`                  |
+| `ssh`                                            | The admins' keys, and no password login                                                                     |
+| `storage`                                        | The mirrors, encrypted volumes and volume groups of the host file's `storage` block                         |
+| `libvirt`                                        | libvirt with KVM, the storage pools, and VMs shut down cleanly when the host shuts down                     |
+| `network`                                        | The bridges the clusters' networks need                                                                     |
+| `nftables`                                       | The host's firewall                                                                                         |
+| `api_proxy`                                      | HAProxy, on a host that runs a control plane ([api-proxy.md](networking/api-proxy.md))                      |
+| `diagnostics`                                    | Tools to look at a host, and a per-process history                                                          |
+| `libvirt_exporter`, `smartctl_exporter`, `alloy` | What reports on the host ([observability.md](observability/observability.md#7-what-runs-on-a-host))         |
+| `selinux`                                        | The collectors' SELinux policy, and SELinux enforcing ([plans/host-selinux](plans/host-selinux/README.md))  |
 
 - **What doesn't run there:** no container runtime, no Kubernetes component, no agent that changes the host by itself, and no app.
 - **Nothing reconciles a host.** Ansible sets it up when someone runs it. A change is a commit and then a run, and a host that drifts stays drifted until the next run.

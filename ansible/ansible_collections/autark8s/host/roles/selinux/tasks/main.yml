@@ -1,0 +1,34 @@
+---
+- name: Refuse a host with SELinux disabled
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.selinux.status != 'disabled'
+    fail_msg: >-
+      SELinux is disabled on {{ inventory_hostname }}. Turning it on takes a full relabel and a reboot:
+      set SELINUX=permissive in /etc/selinux/config, run `touch /.autorelabel`, reboot, and run this playbook again.
+    quiet: true
+
+- name: Install the collectors' SELinux policy
+  ansible.builtin.dnf:
+    name: "{{ selinux_packages }}"
+    state: present
+  register: selinux_policy
+  notify: Restart the collectors in their domains
+
+- name: Say what a dry run can't show before the policy is installed
+  ansible.builtin.debug:
+    msg: A dry run installs nothing, so the rest of this role is not shown until the collectors' SELinux policy is installed.
+  when: ansible_check_mode and selinux_policy is changed
+
+- name: End the role in a dry run before the policy is installed
+  ansible.builtin.meta: end_role
+  when: ansible_check_mode and selinux_policy is changed
+
+# Before enforcing, so that no collector runs outside its domain under it.
+- name: Restart the collectors in their domains before enforcing
+  ansible.builtin.meta: flush_handlers
+
+- name: Enforce SELinux
+  ansible.posix.selinux:
+    policy: targeted
+    state: enforcing

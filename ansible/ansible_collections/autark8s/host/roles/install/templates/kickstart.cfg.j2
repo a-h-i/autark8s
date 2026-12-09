@@ -8,6 +8,7 @@ reboot
 lang en_US.UTF-8
 keyboard us
 timezone UTC --utc
+selinux --enforcing
 url --url={{ install_tree }}
 rootpw --iscrypted '*'
 {% for key in install_admin_keys %}
