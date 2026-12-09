@@ -8,8 +8,8 @@ Only the latest release gets security fixes. A fix ships in a new release; earli
 
 Report it privately, never in a public issue, pull request or discussion:
 
-- **GitHub:** [report a vulnerability](https://github.com/a-h-i/autark8s/security/advisories/new) on the repository's Security tab. Use this for anything you want kept encrypted.
-- **Email:** security@autark8s.org.
+- **GitHub:** [report a vulnerability](https://github.com/a-h-i/autark8s/security/advisories/new) on the repository's Security tab.
+- **Email:** security@autark8s.org. To encrypt it, use the OpenPGP key in [.github/security-key.asc](.github/security-key.asc), fingerprint `6274 6855 4F71 71FB 7C1F B16B C9DF 19FD 8B08 6E29`.
 
 Include what is affected (the component, file or release), how to reproduce it, and what an attacker gains.
 
