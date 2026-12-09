@@ -14,6 +14,8 @@
 # With no COMMAND it runs bash.
 # The checkout is mounted at /src, the working directory.
 # IMAGE_RUNTIME picks podman or docker; otherwise podman, else docker.
+# IMAGE_ENV names caller environment variables to pass in, space-separated; their
+# values go through the runtime's environment, never its command line.
 # fedora-build-tools/run is a link to alma-build-tools/run: the folder it is
 # called through picks the image.
 set -euo pipefail
@@ -74,7 +76,12 @@ if [[ -n $common && $common != "$repo"/* ]]; then
   mounts+=(-v "$common:$common")
 fi
 
+env=()
+for name in ${IMAGE_ENV:-}; do
+  env+=(-e "$name")
+done
+
 tty=()
 [[ ! -t 0 || ! -t 1 ]] || tty=(-it)
 [[ $# -gt 0 ]] || set -- bash
-exec "$runtime" run --rm "${tty[@]}" "${user[@]}" "${mounts[@]}" -e HOME=/tmp -w /src "$image" "$@"
+exec "$runtime" run --rm "${tty[@]}" "${user[@]}" "${mounts[@]}" "${env[@]}" -e HOME=/tmp -w /src "$image" "$@"

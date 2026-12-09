@@ -5,6 +5,7 @@ name: selinux
 # The run keeps sediff's report of the policy against the release's (`make diff`) as an artifact.
 # On a pull request it also keeps what the pull request changes in the policy (selinux/delta),
 # and shows it in the job summary.
+# On main, it publishes each package version rpm.autark8s.org doesn't have yet, signed (selinux/publish).
 on:
   push:
     branches: [main]
@@ -17,12 +18,13 @@ on:
     paths: *paths
 permissions:
   contents: read
-concurrency:
-  group: selinux-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   check:
     runs-on: ubuntu-latest
+    # A newer run cancels an older one of the same event and ref; publish has its own group, never cancelled.
+    concurrency:
+      group: selinux-check-${{ matrix.dist }}-${{ github.event_name }}-${{ github.ref }}
+      cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
     strategy:
       fail-fast: false
       matrix:
@@ -67,3 +69,31 @@ jobs:
             selinux/build/delta-*.txt
             selinux/build/*/rpm/RPMS/noarch/*.rpm
           if-no-files-found: ignore
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: check
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        dist: [alma, fedora]
+    # One publish per tree at a time; a queued one runs after, never cancels it.
+    concurrency:
+      group: rpm-publish-${{ matrix.dist }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build
+        env:
+          IMAGE_RUNTIME: docker
+          DIST: ${{ matrix.dist }}
+        run: make -C selinux rpm DIST="$DIST"
+      - name: Publish what is new
+        env:
+          IMAGE_RUNTIME: docker
+          DIST: ${{ matrix.dist }}
+          RPM_SIGNING_KEY: ${{ secrets.RPM_SIGNING_KEY }}
+          R2_ENDPOINT: ${{ vars.R2_ENDPOINT }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: selinux/publish "$DIST"

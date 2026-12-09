@@ -56,6 +56,10 @@ on:
         default: false
 permissions:
   contents: read
+# A newer run cancels an older one of the same event and ref; a tag's runs are never cancelled.
+concurrency:
+  group: host-vm-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 jobs:
   base:
     runs-on: ubuntu-latest

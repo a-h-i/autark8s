@@ -33,9 +33,9 @@ How to write a test or a check in this repo. [docs/contributing/testing.md](test
 
 These are tested on rendered scenarios and stubs, on this machine. None reaches a host, and none changes the workstation's network.
 
-- **The storage role's planner** is a pure filter: the raw command output and the host file in, refusals and an ordered action list out ([storage-plan.bats](../../tests/scripts/storage-plan.bats)).
-  - [fixtures/storage-plan/render.py](../../tests/scripts/fixtures/storage-plan/render.py) turns a compact host description into the raw outputs the role observes, so one edit keeps every tool's output consistent. A test copies a base scenario, edits it with yq and plans it.
-  - Every plan passes an invariant ([invariant.py](../../tests/scripts/fixtures/storage-plan/invariant.py)) that works out what must not be touched from the raw outputs alone, never by asking the planner. A test feeds the invariant hand-written bad plans, and each must fail.
+- **The storage role's planner** is a pure filter: the raw command output and the host file in, refusals and an ordered action list out. Its rules are unit-tested ([§6](#6-python-unit-tests)).
+  - Every plan in the unit tests passes an invariant that works out what must not be touched from the raw outputs alone, never by asking the planner.
+  - [storage-plan.bats](../../tests/scripts/storage-plan.bats) checks what the unit tests can't: the role's observation keys and wrapper, and a real capture of a host.
   - A destructive planner is tested with bad observations, not only bad declarations: a command that prints nothing, fails, is missing or isn't in its format must be a refusal. An empty answer read as "nothing there" is how an intact array gets destroyed.
 - **The network role's filters are unit-tested** ([§6](#6-python-unit-tests)); its tasks are tested in three parts: the preflight's wiring ([network-preflight.bats](../../tests/scripts/network-preflight.bats)) and the keyfiles ([network-render.bats](../../tests/scripts/network-render.bats)) run on probe outputs rendered by [fixtures/network/render.py](../../tests/scripts/fixtures/network/render.py). The activation ([network-activate.bats](../../tests/scripts/network-activate.bats)) runs against stub `nmcli`, `busctl` and `ip` that answer from a "before" scenario until the first change and from an "after" one, and records every call. The test asserts the order of the calls.
 - **The install playbook is tested in three parts:**

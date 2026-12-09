@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Sign packages, then update a repo tree's metadata and sign its repomd.xml, in a
+# build-tools image. selinux/publish runs it.
+# Usage: selinux/sign-repo TREE [RPM...]
+#
+# RPM_SIGNING_KEY holds the signing subkey as `gpg --export-secret-subkeys` writes
+# it. The key lives only in a gpg home under /tmp for the run. Each RPM is signed in place; TREE gets
+# createrepo_c's metadata, kept for packages already there, and repomd.xml.asc.
+# With no RPM, the metadata is rebuilt from the tree and kept as it was when it
+# already lists every package there, so a run that adds nothing changes nothing.
+set -euo pipefail
+[[ $# -ge 1 ]] || {
+  echo "usage: selinux/sign-repo TREE [RPM...]" >&2
+  exit 2
+}
+tree=$1
+shift
+: "${RPM_SIGNING_KEY:?the signing subkey, from gpg --export-secret-subkeys}"
+
+GNUPGHOME=$(mktemp -d)
+export GNUPGHOME
+trap 'gpgconf --kill all 2>/dev/null; rm -rf "$GNUPGHOME"' EXIT
+gpg --batch --quiet --import <<<"$RPM_SIGNING_KEY"
+keys=$(gpg --list-secret-keys --with-colons)
+primary=$(awk -F: '$1 == "fpr" { print $10 }' <<<"$keys" | head -1)
+
+# The checksum of the package list as the metadata has it, or nothing for a new tree.
+packages() {
+  [[ -f $tree/repodata/repomd.xml ]] || return 0
+  sed -n '/<data type="primary">/,/<\/data>/s/.*<open-checksum[^>]*>\([0-9a-f]*\)<.*/\1/p' "$tree/repodata/repomd.xml"
+}
+
+if [[ $# -gt 0 ]]; then
+  rpmsign --define "_gpg_name $primary" --addsign "$@" >/dev/null
+fi
+before=$(packages)
+kept=$(mktemp -d)
+[[ ! -d $tree/repodata ]] || cp -a "$tree/repodata/." "$kept/"
+createrepo_c --quiet --update "$tree"
+if [[ $# -eq 0 && -n $before && $(packages) == "$before" ]]; then
+  rm -rf "$tree/repodata"
+  mkdir "$tree/repodata"
+  cp -a "$kept/." "$tree/repodata/"
+  echo "$tree: the metadata already lists every package; unchanged"
+  exit 0
+fi
+gpg --batch --yes --local-user "$primary" --detach-sign --armor "$tree/repodata/repomd.xml"
