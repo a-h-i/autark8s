@@ -87,6 +87,11 @@ sections:
       - design/sign-in-and-roles.md
       - design/labelling-convention.md
       - glob: design/*.md
+      - group: Security
+        route: security
+        index: design/security/README.md
+        pages:
+          - glob: design/security/*.md
       - group: Networking
         route: networking
         pages:
