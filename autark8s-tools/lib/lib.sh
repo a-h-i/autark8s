@@ -149,8 +149,11 @@ platform_dir() {
       rm -rf -- "$tmp"
       die "cannot pull $url@$digest: $said"
     fi
-    # Two runs may pull at once: the first to finish keeps the name.
-    mv -T -- "$tmp" "$cache" 2>/dev/null || rm -rf -- "$tmp"
+    # Two runs may pull at once: the first to finish keeps the name. BSD mv has no -T, so a run
+    # that finds the name taken moves its pull inside the winner's folder, and removes it there.
+    mv -- "$tmp" "$cache" 2>/dev/null || rm -rf -- "$tmp"
+    rm -rf -- "${cache:?}/${tmp##*/}"
+    [[ -d $cache ]] || die "cannot keep the pull of $url@$digest in $cache"
   fi
   printf '%s\n' "$cache"
 }
