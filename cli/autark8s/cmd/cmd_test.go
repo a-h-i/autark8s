@@ -115,6 +115,38 @@ func TestEveryCommandNamesFilesRelativeToTheProjectRoot(t *testing.T) {
 	}
 }
 
+func TestAddClusterKubernetesWarnsOnlyWhenItCannotVerifyTheArtifact(t *testing.T) {
+	root := t.TempDir()
+	if _, err := run(t, "init", root); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(t, "--project", root, "add", "host", "host-1",
+		"--address", "198.51.100.10", "--region", "fsn1.hetzner", "--cpus", "4", "--memory-mib", "65536"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "topology", "hosts", "host-1.yaml"), []byte("name: host-1\nstorage:\n  volume_groups:\n    vms: { on: a }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for cluster, c := range map[string]struct {
+		artifact string
+		warns    bool
+	}{
+		"ci":   {"oci://ghcr.io/a-h-i/autark8s/kubernetes", false},
+		"prod": {"oci://registry.example.com/autark8s/kubernetes", true},
+	} {
+		if _, err := run(t, "--project", root, "add", "cluster:topology", cluster, "--host", "host-1", "--api-hostname", "k8s."+cluster+".example.com"); err != nil {
+			t.Fatal(err)
+		}
+		out, err := run(t, "--project", root, "add", "cluster:kubernetes", cluster, "--artifact", c.artifact, "--tag", "v0.0.1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if warns := strings.Contains(out, "warning:"); warns != c.warns {
+			t.Errorf("%s: warns %v, want %v:\n%s", c.artifact, warns, c.warns, out)
+		}
+	}
+}
+
 func TestAddHostNeedsItsFourFacts(t *testing.T) {
 	root := t.TempDir()
 	if _, err := run(t, "init", root); err != nil {

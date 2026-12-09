@@ -10,6 +10,12 @@ spec:
   ref:
     tag: v0.0.2
     digest: sha256:7ff009abea9243749ed9fd36e94792ee4962c25b781307b3d2148525c97fe4c0
+  # Flux takes the release only with a valid cosign signature from the platform's release workflow.
+  verify:
+    provider: cosign
+    matchOIDCIdentity:
+      - issuer: '^https://token\.actions\.githubusercontent\.com$'
+        subject: '^https://github\.com/a-h-i/autark8s/\.github/workflows/release\.yaml@refs/(tags/v.+|heads/main)$'
 ---
 # One tree from the project's files and the release: the release as kubernetes/autark8s/.
 apiVersion: source.extensions.fluxcd.io/v1beta1

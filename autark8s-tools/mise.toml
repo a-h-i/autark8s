@@ -24,6 +24,8 @@ yq = "4.54.3"
 gitleaks = "8.30.1"
 # editorconfig-checker checks every file against .editorconfig (the editorconfig check).
 editorconfig-checker = "4.0.2"
+# cosign verifies the platform's Kubernetes artifact before the scripts use it (platform_dir).
+cosign = "3.1.6"
 # flux envsubst renders the security policies the way Flux does (autark8s-cluster-bootstrap).
 flux2 = "2.10.1"
 # kubectl reads and changes the clusters (autark8s-cluster-bootstrap, autark8s-kubeconfig, autark8s-prove-public-reply).

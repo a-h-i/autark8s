@@ -15,6 +15,14 @@ spec:
 {{- if .Insecure }}
   insecure: true
 {{- end }}
+{{- with .Signer }}
+  # Flux takes the release only with a valid cosign signature from the platform's release workflow.
+  verify:
+    provider: cosign
+    matchOIDCIdentity:
+      - issuer: '{{ .Issuer }}'
+        subject: '{{ .Subject }}'
+{{- end }}
 ---
 # One tree from the project's files and the release: the release as kubernetes/autark8s/.
 apiVersion: source.extensions.fluxcd.io/v1beta1
