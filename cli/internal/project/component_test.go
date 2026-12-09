@@ -4,13 +4,17 @@
 package project
 
 import (
+	"bytes"
 	"errors"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 const editedKustomization = "" +
@@ -375,6 +379,71 @@ func TestAddClusterKubernetesPinsTheReleaseItIsGiven(t *testing.T) {
 		change(&bad)
 		if _, err := AddClusterKubernetes(root, bad); err == nil {
 			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+func TestAddClusterKubernetesTrustsOnlyTheReleaseWorkflowOfTheArtifactsRepository(t *testing.T) {
+	root := tofuProject(t)
+	k := KubernetesFolder{Cluster: "a", Artifact: "oci://ghcr.io/my.org/auto-k8s/kubernetes", Tag: "v0.1.0"}
+	if _, err := AddClusterKubernetes(root, k); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(filepath.Join(root, "kubernetes", "a", "a.autark8s.yaml"))
+	var repo struct {
+		Spec struct {
+			Verify struct {
+				Provider string `yaml:"provider"`
+				Match    []struct {
+					Issuer  string `yaml:"issuer"`
+					Subject string `yaml:"subject"`
+				} `yaml:"matchOIDCIdentity"`
+			} `yaml:"verify"`
+		} `yaml:"spec"`
+	}
+	if err := yaml.NewDecoder(bytes.NewReader(raw)).Decode(&repo); err != nil {
+		t.Fatal(err)
+	}
+	v := repo.Spec.Verify
+	if v.Provider != "cosign" || len(v.Match) != 1 {
+		t.Fatalf("verify: %+v", v)
+	}
+	issuer, subject := regexp.MustCompile(v.Match[0].Issuer), regexp.MustCompile(v.Match[0].Subject)
+	if !issuer.MatchString("https://token.actions.githubusercontent.com") || issuer.MatchString("https://token.actions.githubusercontentXcom") {
+		t.Errorf("issuer %q", issuer)
+	}
+	workflow := "https://github.com/my.org/auto-k8s/.github/workflows/release.yaml@refs/"
+	for _, ok := range []string{workflow + "tags/v0.1.0", workflow + "tags/v1.0.0-rc.1", workflow + "heads/main"} {
+		if !subject.MatchString(ok) {
+			t.Errorf("subject %q refuses %s", subject, ok)
+		}
+	}
+	for _, bad := range []string{
+		"https://github.com/myXorg/auto-k8s/.github/workflows/release.yaml@refs/tags/v0.1.0",
+		"https://github.com/my.org/auto-k8s-fork/.github/workflows/release.yaml@refs/tags/v0.1.0",
+		"https://github.com/my.org/auto-k8s/.github/workflows/ci.yaml@refs/heads/main",
+		workflow + "heads/feature",
+		workflow + "tags/0.1.0",
+	} {
+		if subject.MatchString(bad) {
+			t.Errorf("subject %q accepts %s", subject, bad)
+		}
+	}
+}
+
+func TestAddClusterKubernetesVerifiesNoArtifactAtAnotherAddress(t *testing.T) {
+	root := tofuProject(t)
+	for cluster, artifact := range map[string]string{
+		"a": "oci://registry.example.com/autark8s/kubernetes",
+		"b": "oci://ghcr.io/a-h-i/autark8s/mirror/kubernetes",
+	} {
+		k := KubernetesFolder{Cluster: cluster, Artifact: artifact, Tag: "v0.1.0"}
+		if _, err := AddClusterKubernetes(root, k); err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := os.ReadFile(filepath.Join(root, "kubernetes", cluster, cluster+".autark8s.yaml"))
+		if strings.Contains(string(raw), "verify:") {
+			t.Errorf("%s: writes a verify block", artifact)
 		}
 	}
 }

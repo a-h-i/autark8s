@@ -9,6 +9,12 @@ spec:
   url: oci://ghcr.io/a-h-i/autark8s/kubernetes
   ref:
     tag: v0.0.0
+  # Flux takes the release only with a valid cosign signature from the platform's release workflow.
+  verify:
+    provider: cosign
+    matchOIDCIdentity:
+      - issuer: '^https://token\.actions\.githubusercontent\.com$'
+        subject: '^https://github\.com/a-h-i/autark8s/\.github/workflows/release\.yaml@refs/(tags/v.+|heads/main)$'
 ---
 # One tree from the project's files and the release: the release as kubernetes/autark8s/.
 apiVersion: source.extensions.fluxcd.io/v1beta1

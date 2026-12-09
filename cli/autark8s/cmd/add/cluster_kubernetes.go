@@ -5,6 +5,8 @@
 package add
 
 import (
+	"fmt"
+
 	"github.com/spf13/cobra"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
@@ -28,6 +30,9 @@ func clusterKubernetesCommand() *cobra.Command {
 			k.Cluster = args[0]
 			paths, err := project.AddClusterKubernetes(root, k)
 			report.Created(cmd.OutOrStdout(), root, paths...)
+			if err == nil && k.Signer() == nil {
+				fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s is not oci://ghcr.io/<owner>/<repo>/kubernetes: neither Flux nor the autark8s tools verify its signature\n", k.Artifact)
+			}
 			return err
 		},
 	}
