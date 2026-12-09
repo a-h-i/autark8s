@@ -7,7 +7,8 @@
 # Runs inside the bsd-userland image, on the checkout mounted at /tmp/home/src
 # (images/bsd-userland/run). Usage: bsd-userland-suite [CHECK ARGS...]
 # CHECK ARGS go to autark8s-check for the platform's own files; the default leaves out
-# talos-validate, which pulls an image and needs podman or Docker. The example project's
+# talos-validate, which pulls an image and needs podman or Docker, and format, whose
+# Prettier needs node, which the image leaves out. Neither depends on the BSD tools. The example project's
 # checks run after them.
 # The kustomize check's schemas are cached in the checkout's .cache/, which the container
 # shares; a cold cache needs the network once.
@@ -34,7 +35,7 @@ if ! getent passwd "$(id -u)" >/dev/null; then
   echo "dev:x:$(id -u):$(id -g):dev:$HOME:/bin/sh" >>/etc/passwd
 fi
 
-[ $# -gt 0 ] || set -- --skip talos-validate
+[ $# -gt 0 ] || set -- --skip talos-validate --skip format
 
 # The Ansible collections ansible-lint resolves modules from; with them
 # installed already, this does nothing.
