@@ -11,6 +11,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
+// updateCommand is `autark8s update`: it runs update.Run on the project with GitHub, the OCI registry and mise.
 func updateCommand() *cobra.Command {
 	var to string
 	var yes bool

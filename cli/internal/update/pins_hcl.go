@@ -2,6 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+// pins_hcl.go finds the pins in each cluster's tofu/clusters/<cluster>/main.tf: the source of the
+// platform's modules.
+
 package update
 
 import (

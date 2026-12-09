@@ -2,6 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+// pins_yaml.go finds the pins in YAML files: the platform's collection in ansible/requirements.yml and
+// each cluster's OCIRepository.
+
 package update
 
 import (
@@ -151,6 +154,8 @@ func (s *pinSet) scanKubernetes() error {
 	return nil
 }
 
+// scanOCIRepository adds the pins of one OCIRepository: spec.ref.tag, and spec.ref.digest where it has one,
+// which is read from the registry, over plain HTTP when spec.insecure is true.
 func (s *pinSet) scanOCIRepository(rel string, doc []byte, d *yaml.Node) error {
 	spec := mapGet(d, "spec")
 	url, ref := mapGet(spec, "url"), mapGet(mapGet(spec, "ref"), "tag")

@@ -2,6 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+// exec.go runs the commands Run starts: mise lock, mise install and mise run ansible-deps.
+
 package update
 
 import (

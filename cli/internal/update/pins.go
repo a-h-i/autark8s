@@ -2,6 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+// pins.go holds the pins: the places a project names the release, found in each file by its keys
+// and moved by replacing only the value's bytes. The scan of each file is in pins_mise.go, pins_yaml.go
+// and pins_hcl.go.
+
 package update
 
 import (
@@ -62,6 +66,7 @@ func (s *pinSet) read(rel string) ([]byte, error) {
 	return b, nil
 }
 
+// add records a pin.
 func (s *pinSet) add(p pin) { s.pins = append(s.pins, p) }
 
 // folders returns the pins on a folder.

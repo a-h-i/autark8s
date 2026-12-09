@@ -2,6 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+// pins_mise.go finds the pins in mise.toml: the tools include, the autark8s and autark8s-tools
+// versions, and the release named in the header comment.
+
 package update
 
 import (
@@ -65,6 +68,7 @@ func tomlStrings(doc []byte) ([]tomlString, error) {
 	return out, p.Error()
 }
 
+// keyPath returns the dotted key of a table header or a key-value, as its parts.
 func keyPath(n *unstable.Node) []string {
 	var path []string
 	for it := n.Key(); it.Next(); {
@@ -112,6 +116,7 @@ func (s *pinSet) scanMise() error {
 	return nil
 }
 
+// isPlatformTool says whether the tool is one the platform's release provides.
 func isPlatformTool(name string) bool { return name == "autark8s" || name == "autark8s-tools" }
 
 // miseRelease reads the release mise.toml's autark8s version pins.
@@ -124,6 +129,7 @@ func (s *pinSet) miseRelease() string {
 	return ""
 }
 
+// headerComment is the start of the header comment above the include; the release follows it.
 const headerComment = "# The tools the autark8s scripts run, as release "
 
 var headerRelease = regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(headerComment) + `(v[^ ]+) pins them\.`)

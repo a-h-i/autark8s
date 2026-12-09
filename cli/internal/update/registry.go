@@ -2,6 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+// registry.go reads an OCI artifact's digest from its registry, for the pins that carry one.
+
 package update
 
 import (
@@ -52,6 +54,7 @@ func (Registry) Digest(artifact, tag string, insecure bool) (string, error) {
 	return digest, nil
 }
 
+// head sends a HEAD request for a manifest, with the bearer token when there is one.
 func head(address, token string) (*http.Response, error) {
 	req, err := http.NewRequest(http.MethodHead, address, nil)
 	if err != nil {
@@ -69,6 +72,7 @@ func head(address, token string) (*http.Response, error) {
 	return resp, nil
 }
 
+// fetchToken gets an anonymous bearer token from the realm a 401 answer's challenge names.
 func fetchToken(challenge string) (string, error) {
 	params := map[string]string{}
 	for _, m := range bearer.FindAllStringSubmatch(challenge, -1) {

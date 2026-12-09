@@ -2,6 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+// snapshot.go holds the snapshot registry and the step interface a snapshot is made of; PinStep is
+// the step every snapshot starts with.
+
 package update
 
 // Runner runs a command in dir, showing its output.
@@ -77,6 +80,7 @@ func (PinStep) Apply(env Env) ([]string, error) {
 	return changed, nil
 }
 
+// lockFile is the file mise lock writes.
 const lockFile = "mise.lock"
 
 // Registered returns the CLI's own snapshots.

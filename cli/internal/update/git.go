@@ -2,6 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+// git.go holds Run's git work: the dirty-tree check, the branch name and the commit of each version.
+
 package update
 
 import (
@@ -13,6 +15,7 @@ import (
 	"strings"
 )
 
+// git runs git in root and returns its output; a failure carries git's own message.
 func git(root string, args ...string) (string, error) {
 	cmd := exec.Command("git", append([]string{"-C", root}, args...)...)
 	var out, errOut bytes.Buffer

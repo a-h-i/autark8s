@@ -2,6 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+// version.go parses release tags and orders them, for choosing the versions an update takes.
+
 package update
 
 import (
@@ -21,6 +23,7 @@ type version struct {
 	extra string
 }
 
+// parseVersion reads a release tag; it fails for anything that is not vX.Y.Z or vX.Y.Z-suffix.
 func parseVersion(tag string) (version, error) {
 	m := versionPattern.FindStringSubmatch(tag)
 	if m == nil {
@@ -52,6 +55,7 @@ func (v version) compare(w version) int {
 	return comparePreRelease(v.extra, w.extra)
 }
 
+// comparePreRelease orders two pre-release suffixes by their dot-separated parts, numbers before text.
 func comparePreRelease(a, b string) int {
 	as, bs := strings.Split(a, "."), strings.Split(b, ".")
 	for i := 0; i < len(as) && i < len(bs); i++ {

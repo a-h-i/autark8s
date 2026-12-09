@@ -2,7 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Package update moves a project from the release it pins to a newer one, a commit per version.
+// update.go holds Run, the whole update, from reading the pins to printing the release notes.
+
 package update
 
 import (
@@ -29,7 +30,9 @@ type Options struct {
 	Out       io.Writer
 }
 
-// Run updates the project: it checks the project, makes the branch and commits each version.
+// Run updates the project: it refuses a project with a pin on a folder, pins on different releases or
+// uncommitted changes to tracked files, makes the branch from HEAD, commits each version, then offers to
+// install the dependencies and prints the release-notes links. It changes files only.
 func Run(o Options) error {
 	pins, err := readPins(o.Root)
 	if err != nil {
@@ -95,6 +98,8 @@ func Run(o Options) error {
 	return nil
 }
 
+// chooseTarget returns the release to reach: --to when it is listed and not older than the pin, else the
+// newest full release, which is the pin itself when the pin is newer.
 func chooseTarget(to string, current version, releases []Release) (version, error) {
 	if to == "" {
 		newest, ok := newestFull(releases)

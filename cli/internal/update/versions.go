@@ -2,6 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+// versions.go chooses the versions an update takes, from the pin to the target, out of the listed releases.
+
 package update
 
 import (
@@ -42,6 +44,8 @@ func versionsBetween(current, target version, listed []Release, snapshots []stri
 	return append(out, target.tag), nil
 }
 
+// missingRelease is the error for a snapshot's version that GitHub does not list; it names the two full
+// releases the version falls between.
 func missingRelease(missing version, full []version) error {
 	below, above := "no earlier release", "no later release"
 	for _, v := range full {
