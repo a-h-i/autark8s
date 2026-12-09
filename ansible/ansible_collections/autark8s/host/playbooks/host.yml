@@ -4,6 +4,7 @@
 - name: Set up a host
   hosts: hosts
   roles:
+    - autark8s_repo
     - base
     - resolvers
     - ssh
@@ -15,4 +16,5 @@
     - diagnostics
     - libvirt_exporter
     - smartctl_exporter
+    - selinux
     - alloy
