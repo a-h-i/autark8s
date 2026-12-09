@@ -28,6 +28,9 @@ fd = "10.5.2"
 # jsonschema lints the JSON Schemas (the schema-lint task).
 jsonschema = "17.3.3"
 age = "1.4.0"
+# hadolint checks the images' Dockerfiles; trivy scans the built images (scripts/scan-image).
+hadolint = "2.16.1"
+trivy = "0.77.0"
 
 # `mise run check`: the static checks, each part in parallel.
 
@@ -50,6 +53,10 @@ sources = ["autark8s-tools/share/schemas/*.json", "web-docs/*.schema.json"]
 run = "jsonschema lint {{ task_source_files() | join(sep=' ') }}"
 
 # `mise run diagrams`: writes the README's two architecture diagrams to design/assets/.
+[tasks.scan-images]
+description = "Build every image under images/ and scan it with trivy"
+run = "scripts/scan-image"
+
 [tasks.diagrams]
 description = "Generate the README's architecture diagrams"
 dir = "scripts/diagrams"
@@ -99,7 +106,7 @@ run = "prettier --write --log-level warn {{ task_source_files() | join(sep=' ') 
 # shfmt -f keeps the shell files of the list: by extension, or by shebang for a script with none.
 [tasks.format-shell]
 description = "Format shell scripts and Bats tests with shfmt"
-sources = ["**/*.sh", "**/*.bash", "**/*.bats", "scripts/*", "autark8s-tools/bin/*", "tests/host-vm/*", "images/bsd-userland/*", "!@gitignore"]
+sources = ["**/*.sh", "**/*.bash", "**/*.bats", "scripts/*", "autark8s-tools/bin/*", "tests/host-vm/*", "images/*/run", "images/bsd-userland/suite.sh", "!@gitignore"]
 run = "shfmt -f {{ task_source_files() | join(sep=' ') }} | xargs shfmt -w"
 
 [tasks.format-python]

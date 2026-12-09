@@ -1,0 +1,6 @@
+# hadolint's settings for the images' Dockerfiles (the hadolint check).
+ignored:
+  # Packages are not pinned: each image takes its distribution's fixes when it builds,
+  # and the base image is pinned by digest.
+  - DL3018 # apk add without versions
+  - DL3041 # dnf install without versions
