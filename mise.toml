@@ -15,6 +15,8 @@ bats = "1.14.0"
 # rush runs the bats tests in parallel (bats --jobs).
 "aqua:shenwei356/rush" = "0.11.1"
 "pipx:ansible-lint" = "26.11.1"
+# uv runs the Python unit tests from their own locked project (the test-python task).
+uv = "0.13.10"
 prettier = "3.10.2"
 shfmt = "3.15.0"
 shellcheck = "0.12.0"
@@ -77,6 +79,24 @@ run = "go run ./gendocs > ../docs/cli/autark8s.md"
 [tasks.test]
 description = "Run the script tests in parallel (bats tests/scripts)"
 run = 'bats --jobs "$(getconf _NPROCESSORS_ONLN)" --parallel-binary-name rush tests/scripts'
+
+# `mise run test-python`: the Python unit tests, with a line and branch coverage report.
+[tasks.test-python]
+description = "Run the Python unit tests with a coverage report"
+sources = ["plugins/**/*.py", "tests/unit/**"]
+dir = "{{ config_root }}/ansible/ansible_collections/autark8s/host"
+env = { PYTHONDONTWRITEBYTECODE = "1" }
+# The environment and the coverage data go in a temporary folder: the checks read every file of a tree they run on.
+# With COVERAGE_MARKDOWN set, the report is also written there as a Markdown table.
+run = """
+set -e
+work=$(mktemp -d) && trap 'rm -rf -- "$work"' EXIT
+export UV_PROJECT_ENVIRONMENT=$work/venv COVERAGE_FILE=$work/coverage
+uv run --quiet --locked --project tests/unit pytest -q --cov=plugins --cov-branch --cov-report=term-missing tests/unit
+if [ -n "${COVERAGE_MARKDOWN:-}" ]; then
+  uv run --quiet --locked --project tests/unit coverage report --format=markdown --show-missing >"$COVERAGE_MARKDOWN"
+fi
+"""
 
 # `mise run format`: every formatter below, each on its `sources`.
 # `mise run --affected --affected-uncommitted --affected-untracked 'format-*'`: only the kinds with an uncommitted change.
@@ -141,8 +161,8 @@ run = "ansible-galaxy collection install -r ansible/requirements.yml -p ansible/
 # (scripts/pre-push). The two run in parallel: the script tests work on
 # fixtures, never on the real tree.
 [tasks.pre-push]
-description = "Run the static checks and the script tests in parallel"
-run = [{ tasks = ["check", "test"] }]
+description = "Run the static checks, the script tests and the Python unit tests in parallel"
+run = [{ tasks = ["check", "test", "test-python"] }]
 
 # `mise run check-bsd`: the static checks and the script tests on BSD tools,
 # in a container with podman or docker (images/bsd-userland/).

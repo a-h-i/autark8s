@@ -5,7 +5,7 @@ The install playbook's guard (`ansible/ansible_collections/autark8s/host/plugins
 - `observed`: `{"commands": {<key>: {"rc": <exit code>, "stdout": <raw output>, "stderr": <raw errors>}}}`, one entry per command below. The play runs each on the server with `raw`.
 - `declared`: the host's inventory variables (`name`, `ansible_host`, `hardware_drives`, `uplink_mac`, `storage`), `clusters` (the names of the clusters that list it), `has_passphrase`, `passphrase_errors`, and `nameservers` (the role's `install_nameservers`).
 
-`python3 -I install_guard.py observed.json declared.json` prints `{"ok", "errors", "notes", "targets", "destroys", "erases", "facts"}`. `targets` is a list of `{id, device}`, one per system drive, in the host file's order. `facts` is what the kickstart needs from the server: `firmware` (`uefi` or `bios`), `uplink` (the card's `name` and `mac`, and its `address`, `prefix`, `netmask`, `gateway` and `dns`) and `boot_order` (the firmware's boot order as `Boot####` numbers).
+The `install_guard` filter returns `{"ok", "errors", "notes", "targets", "destroys", "erases", "facts"}`. `targets` is a list of `{id, device}`, one per system drive, in the host file's order. `facts` is what the kickstart needs from the server: `firmware` (`uefi` or `bios`), `uplink` (the card's `name` and `mac`, and its `address`, `prefix`, `netmask`, `gateway` and `dns`) and `boot_order` (the firmware's boot order as `Boot####` numbers).
 
 ## Files
 
@@ -15,7 +15,6 @@ The install playbook's guard (`ansible/ansible_collections/autark8s/host/plugins
 - `host-1-installed.json`: the same host running its installed system.
 - `host-1.declared.json`: its inventory variables.
 - `host-2-rescue.json`, `host-2.declared.json`: `host-2` running from memory with two blank HDDs, and its inventory variables. Its system is the array of the two HDDs.
-- `invariant.py <observed.json> <declared.json> <result.json>` checks a result's destroy list against the system drives and what lsblk shows under them, and that its erase list names none of them.
 
 The outputs follow the tools' formats as documented and as printed on a workstation (util-linux 2.41, iproute2), not as captured from a server.
 

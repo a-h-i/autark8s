@@ -1,0 +1,14 @@
+# The host collection's unit tests: run by `mise run test-python` with uv, from the collection's root.
+[project]
+name = "autark8s-host-unit-tests"
+version = "0"
+requires-python = ">=3.12"
+dependencies = ["pytest==9.2.0", "pytest-cov==7.1.0"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+# The folder that holds ansible_collections/, so a test imports a plugin as Ansible names it.
+pythonpath = ["../../../../.."]
+addopts = ["-p", "no:cacheprovider", "--import-mode=importlib"]
