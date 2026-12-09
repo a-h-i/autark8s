@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Publish the packages `make rpm` built for DIST that the repo doesn't have yet,
+# signed, and the repo's metadata, signed. The selinux workflow runs it on main.
+# Usage: selinux/publish alma|fedora, from the repository's root.
+#
+# The repo is <distro>/<releasever>/<arch>/ under PUBLISH_TARGET: s3://rpm, the R2
+# bucket behind rpm.autark8s.org (the default; R2_ENDPOINT and AWS_ACCESS_KEY_ID,
+# AWS_SECRET_ACCESS_KEY), or a local folder. A package whose file name is already
+# there is skipped, never replaced. With nothing new, nothing is uploaded.
+# New packages and metadata files are cached for a year, repomd.xml and its
+# signature for five minutes. RPM_SIGNING_KEY: see selinux/sign-repo.
+set -euo pipefail
+[[ $# -eq 1 ]] || {
+  echo "usage: selinux/publish alma|fedora" >&2
+  exit 2
+}
+dist=$1
+target=${PUBLISH_TARGET:-s3://rpm}
+arches=(x86_64)
+run=images/$dist-build-tools/run
+long="public, max-age=31536000, immutable"
+short="public, max-age=300"
+
+rpms=(selinux/build/"$dist"*/rpm/RPMS/*/*.rpm)
+[[ -f ${rpms[0]} ]] || {
+  echo "no packages built for $dist: run make -C selinux rpm DIST=$dist" >&2
+  exit 1
+}
+read -r distro releasever < <("$run" bash -c '. /etc/os-release && echo "$ID" "${VERSION_ID%%.*}"')
+
+s3() {
+  AWS_DEFAULT_REGION=auto aws s3 "$@" --endpoint-url "${R2_ENDPOINT:?R2_ENDPOINT}" --only-show-errors
+}
+pull() { # PREFIX TREE
+  if [[ $target == s3://* ]]; then
+    s3 sync "$target/$1/" "$2/"
+  elif [[ -d $target/$1 ]]; then
+    cp -a "$target/$1/." "$2/"
+  fi
+}
+push() { # FILE PREFIX/NAME CACHE-CONTROL
+  if [[ $target == s3://* ]]; then
+    s3 cp "$1" "$target/$2" --cache-control "$3"
+  else
+    mkdir -p "$(dirname "$target/$2")"
+    cp "$1" "$target/$2"
+  fi
+}
+
+for arch in "${arches[@]}"; do
+  prefix=$distro/$releasever/$arch
+  tree=selinux/build/publish/$prefix
+  rm -rf "$tree"
+  mkdir -p "$tree"
+  pull "$prefix" "$tree"
+  before=$(cd "$tree" && find . -type f | sort)
+
+  new=()
+  for rpm in "${rpms[@]}"; do
+    case $rpm in *.noarch.rpm | *."$arch".rpm) ;; *) continue ;; esac
+    name=$(basename "$rpm")
+    if [[ -e $tree/$name ]]; then
+      echo "$prefix: $name is published; skipped"
+      continue
+    fi
+    cp "$rpm" "$tree/$name"
+    new+=("$tree/$name")
+  done
+  if [[ ${#new[@]} -eq 0 ]]; then
+    echo "$prefix: nothing new"
+    continue
+  fi
+
+  IMAGE_ENV=RPM_SIGNING_KEY "$run" selinux/sign-repo "$tree" "${new[@]}"
+
+  # Everything new but repomd.xml first, so the metadata it names is there before it.
+  while IFS= read -r file; do
+    file=${file#./}
+    case $file in repodata/repomd.xml | repodata/repomd.xml.asc) continue ;; esac
+    push "$tree/$file" "$prefix/$file" "$long"
+    echo "$prefix: published $file"
+  done < <(comm -13 <(echo "$before") <(cd "$tree" && find . -type f | sort))
+  push "$tree/repodata/repomd.xml.asc" "$prefix/repodata/repomd.xml.asc" "$short"
+  push "$tree/repodata/repomd.xml" "$prefix/repodata/repomd.xml" "$short"
+  echo "$prefix: published repodata/repomd.xml"
+done

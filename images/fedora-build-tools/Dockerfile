@@ -10,10 +10,13 @@ FROM ${BASE}
 # Upgraded at build, so the image has the release's errata without a pin per package.
 RUN dnf -y upgrade --refresh \
   && dnf -y install \
+    createrepo_c \
+    gnupg2 \
     libselinux-utils \
     make \
     policycoreutils-python-utils \
     rpm-build \
+    rpm-sign \
     rpmlint \
     selinux-policy-devel \
     selinux-policy-targeted \
