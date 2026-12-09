@@ -25,10 +25,11 @@ type Step interface {
 	Apply(env Env) ([]string, error)
 }
 
-// Snapshot is what it takes to reach a version: its steps, in order.
+// Snapshot is what it takes to reach a version: its steps, in order, and whether the version ends an update.
 type Snapshot struct {
 	Steps []Step
-	// DeployAlone says the version can't be skipped: an update ends at it, and the rest is a later run.
+	// DeployAlone marks a version that must be deployed on its own: Run commits it and ends there, even
+	// when the target is later, and the rest is a later run.
 	DeployAlone bool
 }
 
