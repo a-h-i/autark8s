@@ -1,0 +1,65 @@
+# `autark8s update`: plan
+
+A plan, not a description of the repo: nothing here is built yet.
+
+**Goal:** `autark8s update` moves a project from the release it pins to a newer one, one release at a time, as commits on a branch the adopter merges when they choose.
+
+**State:** decided in outline (below); the open questions are at the end. The iterations: [iterations.md](iterations.md).
+
+## The problem
+
+- **The release is pinned in many places,** each written once by `autark8s init` or an `autark8s add cluster:*` command:
+  - `mise.toml`: the tools' `include` (`?ref=<release>`) and the versions of `autark8s` and `autark8s-tools`;
+  - `ansible/requirements.yml`: the URL of the host collection's tarball;
+  - each cluster's `tofu/clusters/<cluster>/main.tf`: the modules' `source` (`?tag=<release>`);
+  - each cluster's `kubernetes/<cluster>/<cluster>.autark8s.yaml`: the OCIRepository's `tag` and `digest`. Its header already says `autark8s update` changes it.
+- **Moving them is by hand.** An adopter edits each pin, and nothing checks they all name the same release.
+- **A release can need more than new pins.** A file it adds never reaches a project made before it: `.gitleaks.toml` ships with the CLI after v0.0.2, and a v0.0.2 project has none. A setting can move, or a default can become required.
+- **`autark8s generate` replaces a whole file.** It loses the adopter's edits, and nothing says which files changed between two releases.
+- **The release notes' `## Breaking` steps are for a person,** followed by hand.
+
+## The design
+
+- **The adopter owns every file of the project.** `update` changes only what a release requires, and leaves the rest as it is. It never touches a cluster or a host: it edits files and commits them.
+- **The steps are versions.** From v0.1.0 to v0.4.0, `update` takes v0.2.0, then v0.3.0, then v0.4.0, each in turn.
+- **Each version has a snapshot.** A snapshot is what it takes to reach that version: Go code in the CLI, registered under the version, and never changed once the version is released. Most versions have a pseudo snapshot, which only moves the pins.
+- **The release's author decides what its snapshot holds,** when the change is made, as they decide its release notes today.
+- **A snapshot changes a file only when the release needs it:**
+  - **Pins:** every snapshot moves every pin above to its version. A pin keeps its address, a mirror's included, and only its tag moves. A digest is read from the address the pin names, and written only where the pin already has one. `mise lock` runs after `mise.toml` changes. A project with any pin on a folder is refused, a single cluster's included.
+  - **A missing file is added,** rendered from the version's template with the project's own values, such as `.gitleaks.toml`.
+  - **A changed default is written in place.** A default that changes, or becomes required and explicit, is written into the file that holds it: a key added to a structured file, with `yq`.
+  - **A file whose shape changed is merged three ways.** The base is the file as the template of the release before rendered it, "theirs" as the version's template renders it, "ours" the adopter's file. `git merge-file` merges them. What it can't merge is left as a merge conflict, in the file, with git's markers.
+  - **A step the operator must do:** the snapshot stops and says what to do.
+- **Templates come from the tags.** The template of a release is fetched on demand from that release's tag on GitHub; the CLI carries only its own. The new CLI renders an old template, so the data a template reads (fields like `.Release`, functions like `.Module`) is a contract: a field or function is only ever added, never renamed or changed in meaning. Each family of templates has its own data and delimiters (`starter/` uses `[[ ]]` on `Tools`, `tofu/` uses `{{ }}` on `TofuRoot`), and the contract holds per family.
+- **The CLI moves itself first.** It reads the release the project pins from `mise.toml`'s `autark8s` version, and finds the newest full release from GitHub's releases; `--to <tag>` names another, newer one. The versions between are the full releases on GitHub between the pin and the target, then the target; release candidates are taken only as the target, by `--to`. A version with no snapshot in the registry gets the pseudo snapshot. When it is not the target's CLI, it runs the target's (`mise exec autark8s@<target> -- autark8s update …`) and leaves the rest to it, so every snapshot up to the target is there. Every `update`, `--continue` and `--abort` does the same.
+- **The work goes on a branch.** `update` refuses a tree with uncommitted changes. It makes `deps/autark8s` from `HEAD`, or `deps/autark8s-1`, `-2`, … when that name is taken, and checks it out.
+- **One commit per version.** A version's snapshot either ends in one commit, or stops the update with nothing committed for that version. The message names the version.
+- **A stop works like `git rebase`.** On a conflict, or a step for the operator, `update` stops with the version's changes in the working tree, uncommitted, and prints what to do. The operator fixes it, stages it, and runs `autark8s update --continue`, which commits the version and goes on. `autark8s update --abort` checks out where it started and deletes the branch. The state of an update in progress is in `.git/autark8s-update/`.
+- **Every cluster moves together.** Each commit moves every cluster's pins. The clusters' Flux follows `main`, so merging the branch moves every cluster's Kubernetes release at once; the OpenTofu modules move at each cluster's next apply.
+- **What happens to the branch is the adopter's:** merge it, squash it, open a pull request, or leave it. `update` pushes nothing.
+- **At the end,** `update` prints, for each version it took, the link to its release notes: what to run on clusters and hosts is there.
+
+## The first update
+
+- **A v0.0.2 project's CLI has no `update`.** The first one is started with the new CLI by hand: `mise exec autark8s@<release> -- autark8s update`. Its release notes say so.
+- **Its snapshot adds `.gitleaks.toml`.**
+
+## Out of scope
+
+- **Moving one cluster at a time.** Every cluster moves together.
+- **A project that pins a folder** (`--tools <folder>`): it follows the checkout, and `update` refuses it.
+- **Going back to an older release,** and undoing a merged update.
+
+## Alternatives
+
+- **Files the platform owns, rewritten whole by `update`,** with an extension point for the adopter's additions: rejected. The adopter owns every file, and the platform forces nothing on them.
+- **Every release's templates inside the CLI:** rejected. The binary would grow with each release, and the tags already hold them.
+- **The old release's CLI rendering the base:** rejected. v0.0.1 and v0.0.2 can't render a file without writing it into a project.
+- **Regenerating every file at each version:** rejected. A file changes only when its release needs it; the rest is the adopter's.
+- **Merging the files once, from the first release to the last:** rejected. A snapshot is written against its own version's files, so each version's files are settled before the next runs.
+- **`update --cluster <name>`, to move one cluster at a time:** rejected for now. The project would pin two releases at once.
+
+## Open questions
+
+- **The commit message:** the adopter's project may follow its own convention. Proposed: `chore(deps): update autark8s to vX.Y.Z`.
+- **A value a three-way merge needs to render an old template,** that the project no longer holds: whether `update` stops and asks the operator, or the snapshot supplies it.
