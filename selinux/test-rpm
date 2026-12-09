@@ -9,8 +9,8 @@
 #
 # The expected modules, port labels and file labels are read from selinux/: each .te and
 # .cil is a module at priority 200, each .cil's portcon a port label, each .fc line a file
-# label. SELinux is off in a container, so the scriptlets relabel no file: only a host
-# shows that.
+# label, and the label a scriptlet sets on smartctl. SELinux is off in a container, so the
+# scriptlets relabel no file: only a host shows that.
 set -euo pipefail
 [[ $# -eq 1 ]] || {
   echo "usage: selinux/test-rpm alma|fedora" >&2
@@ -30,6 +30,8 @@ modules=$(for f in selinux/*.te selinux/*.cil; do basename "${f%.*}"; done | sor
 ports=$(sed -nE 's/^\(portcon ([a-z]+) ([0-9]+) \(system_u object_r ([a-z0-9_]+) .*/\1 \2 \3/p' selinux/*.cil)
 # path type, from each .fc line.
 files=$(sed -nE 's/^([^#[:space:]]+)[[:space:]].*gen_context\(system_u:object_r:([a-z0-9_]+),s0\).*/\1 \2/p' selinux/*.fc)
+# The label the smartctl-exporter subpackage sets with semanage, over the distribution's.
+local_files='/usr/bin/smartctl autark8s_smartctl_exec_t'
 
 failed=0
 fail() {
@@ -58,6 +60,10 @@ installed() {
     [[ $(matchpathcon -f "$contexts" "$path" | awk '{ print $2 }') == *:"$type":* ]] \
       || fail "$path would not be labelled $type"
   done <<<"$files"
+  while read -r path type; do
+    [[ $(matchpathcon "$path" | awk '{ print $2 }') == *:"$type":* ]] \
+      || fail "$path would not be labelled $type"
+  done <<<"$local_files"
 }
 
 # erased: no module, no port or file label of ours left.
@@ -72,6 +78,7 @@ erased() {
     [[ $(matchpathcon -f "$contexts" "$path" | awk '{ print $2 }') != *:"$type":* ]] \
       || fail "$path would still be labelled $type"
   done <<<"$files"
+  [[ -z $(semanage fcontext -l -C) ]] || fail "file labels left:"$'\n'"$(semanage fcontext -l -C)"
 }
 
 step=install
