@@ -1,0 +1,41 @@
+# Security policy
+
+## Supported versions
+
+Only the latest release gets security fixes. A fix ships in a new release; earlier releases are not patched. Move to the latest release to take a fix.
+
+## Reporting a vulnerability
+
+Report it privately, never in a public issue, pull request or discussion:
+
+- **GitHub:** [report a vulnerability](https://github.com/a-h-i/autark8s/security/advisories/new) on the repository's Security tab.
+- **Email:** security@autark8s.org. To encrypt it, use the OpenPGP key in [.github/security-key.asc](.github/security-key.asc), fingerprint `6274 6855 4F71 71FB 7C1F B16B C9DF 19FD 8B08 6E29`.
+
+Include what is affected (the component, file or release), how to reproduce it, and what an attacker gains.
+
+## What to expect
+
+- **Acknowledgement within 72 hours.** This is a commitment.
+- **An assessment within 7 days:** whether it is a vulnerability, its severity, and the plan. A target, not a commitment.
+- **A fix within 30 days** for a high or critical severity. A target, not a commitment. You hear how it is going until it ships.
+
+## Disclosure
+
+- A fix is published as a GitHub Security Advisory with the release that fixes it, with a CVE where one applies, and a line in that release's notes.
+- You are credited in the advisory unless you ask not to be.
+- If no fix has shipped 90 days after your report, you may publish it.
+
+## Scope
+
+In scope: everything in this repository and what it publishes:
+
+- The platform's Kubernetes manifests, OpenTofu modules, the host Ansible collection, the `autark8s` CLI and the tools.
+- The SELinux policy packages and the package repository at `rpm.autark8s.org`.
+- The release artifacts and how they are signed.
+- How autark8s configures the projects it uses: a default that leaves a cluster or host exposed.
+
+Out of scope:
+
+- A vulnerability in a project autark8s uses (Talos, Cilium, OpenBao and the others): report it to that project. Tell us too if autark8s should act before it is fixed upstream.
+- A CVE that is already public in a pinned tool or image: open a normal issue or pull request.
+- An adopter's own project, hosts or clusters.
