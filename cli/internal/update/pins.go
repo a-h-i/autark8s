@@ -13,9 +13,9 @@ import (
 	"strings"
 )
 
-// Digests reads the digest an OCI artifact's tag points at.
+// Digests reads the digest an OCI artifact's tag points at; insecure reads it over plain HTTP.
 type Digests interface {
-	Digest(artifact, tag string) (string, error)
+	Digest(artifact, tag string, insecure bool) (string, error)
 }
 
 // pin is one place a file names the platform's release. The release the pin names is in release, or the

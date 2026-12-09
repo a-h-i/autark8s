@@ -13,23 +13,20 @@ import (
 	"strings"
 )
 
-// Registry reads digests from an OCI registry over HTTPS, with an anonymous bearer token when it asks for one.
-type Registry struct {
-	// Scheme is "https" unless a test says otherwise.
-	Scheme string
-}
+// Registry reads digests from an OCI registry, over HTTPS unless the artifact is insecure, with an anonymous bearer token when it asks for one.
+type Registry struct{}
 
 var bearer = regexp.MustCompile(`(\w+)="([^"]*)"`)
 
 // Digest returns the digest of the manifest the artifact's tag points at.
-func (r Registry) Digest(artifact, tag string) (string, error) {
+func (Registry) Digest(artifact, tag string, insecure bool) (string, error) {
 	u, err := url.Parse(artifact)
 	if err != nil || u.Scheme != "oci" || u.Host == "" {
 		return "", fmt.Errorf("%q is not an oci:// address", artifact)
 	}
-	scheme := r.Scheme
-	if scheme == "" {
-		scheme = "https"
+	scheme := "https"
+	if insecure {
+		scheme = "http"
 	}
 	manifest := fmt.Sprintf("%s://%s/v2/%s/manifests/%s", scheme, u.Host, strings.TrimPrefix(u.Path, "/"), tag)
 	resp, err := head(manifest, "")

@@ -6,6 +6,7 @@ package update
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -84,6 +85,7 @@ func (s *pinSet) scanMise() error {
 		return fmt.Errorf("%s: %w", miseFile, err)
 	}
 	versions := map[string]bool{}
+	s.scanMiseComment(doc)
 	for _, v := range strs {
 		switch {
 		case slices.Equal(v.path, []string{"include"}) && strings.Contains(v.value, platformInclude):
@@ -120,4 +122,18 @@ func (s *pinSet) miseRelease() string {
 		}
 	}
 	return ""
+}
+
+const headerComment = "# The tools the autark8s scripts run, as release "
+
+var headerRelease = regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(headerComment) + `(v[^ ]+) pins them\.`)
+
+// scanMiseComment adds the release the header comment above the include names, a pin without a release of its own.
+func (s *pinSet) scanMiseComment(doc []byte) {
+	m := headerRelease.FindSubmatchIndex(doc)
+	if m == nil {
+		return
+	}
+	s.add(pin{file: miseFile, name: "header comment", start: m[2], end: m[3],
+		render: func(release string, _ Digests) (string, error) { return release, nil }})
 }

@@ -163,13 +163,17 @@ func (s *pinSet) scanOCIRepository(rel string, doc []byte, d *yaml.Node) error {
 	}
 	s.add(pin{file: rel, name: "OCIRepository spec.ref.tag", release: ref.Value, start: start, end: end,
 		render: func(release string, _ Digests) (string, error) { return release, nil }})
+	insecure := mapGet(spec, "insecure")
+	plainHTTP := insecure != nil && insecure.Value == "true"
 	if digest := mapGet(mapGet(spec, "ref"), "digest"); digest != nil {
 		start, end, err := scalarSpan(doc, digest)
 		if err != nil {
 			return fmt.Errorf("%s: %w", rel, err)
 		}
 		s.add(pin{file: rel, name: "OCIRepository spec.ref.digest", start: start, end: end,
-			render: func(release string, digests Digests) (string, error) { return digests.Digest(url.Value, release) }})
+			render: func(release string, digests Digests) (string, error) {
+				return digests.Digest(url.Value, release, plainHTTP)
+			}})
 	}
 	return nil
 }

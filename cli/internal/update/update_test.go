@@ -8,6 +8,8 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -39,7 +41,7 @@ func releases(tags ...string) fakeReleases {
 // fakeDigests answers a digest made from the artifact and tag, and records what it was asked.
 type fakeDigests struct{ asked []string }
 
-func (f *fakeDigests) Digest(artifact, tag string) (string, error) {
+func (f *fakeDigests) Digest(artifact, tag string, _ bool) (string, error) {
 	f.asked = append(f.asked, artifact+":"+tag)
 	return digestOf(tag), nil
 }
@@ -139,7 +141,10 @@ func runUpdate(t *testing.T, root string, o update.Options) (outcome, error) {
 	t.Helper()
 	var out bytes.Buffer
 	c, d := &calls{}, &fakeDigests{}
-	o.Root, o.Out, o.Run, o.Digests = root, &out, c.run, d
+	o.Root, o.Out, o.Run = root, &out, c.run
+	if o.Digests == nil {
+		o.Digests = d
+	}
 	if o.In == nil {
 		o.In = strings.NewReader("")
 	}
@@ -152,11 +157,7 @@ func runUpdate(t *testing.T, root string, o update.Options) (outcome, error) {
 
 // bump is what a file holds once its pins name release instead of v0.0.2.
 func bump(content, release string) string {
-	// The comment above mise.toml's include says which release it was written for, and stays.
-	const comment = "as release " + pinned + " pins them"
-	content = strings.ReplaceAll(content, comment, "@@")
 	content = strings.ReplaceAll(content, pinned, release)
-	content = strings.ReplaceAll(content, "@@", comment)
 	content = strings.ReplaceAll(content, "autark8s-host-"+strings.TrimPrefix(pinned, "v"), "autark8s-host-"+strings.TrimPrefix(release, "v"))
 	return strings.ReplaceAll(content, digestOf(pinned), digestOf(release))
 }
@@ -338,6 +339,7 @@ func TestUpdateKeepsWhatElseTheClusterFileHoldsAndTheMirrorItNames(t *testing.T)
 func TestAFormattedMiseTomlKeepsItsCommentsAndLayout(t *testing.T) {
 	root := newProject(t, pinned, "a")
 	write(t, root, "mise.toml", `# my tools
+# The tools the autark8s scripts run, as release v0.0.2 pins them.
 include = [
 	"git::https://github.com/a-h-i/autark8s.git//autark8s-tools/mise.toml?ref=v0.0.2", # the scripts
 ]
@@ -359,6 +361,7 @@ prettier = "3.10.2"
 		t.Fatal(err)
 	}
 	if got, want := read(t, root, "mise.toml"), strings.ReplaceAll(`# my tools
+# The tools the autark8s scripts run, as release v0.0.2 pins them.
 include = [
 	"git::https://github.com/a-h-i/autark8s.git//autark8s-tools/mise.toml?ref=v0.0.2", # the scripts
 ]
@@ -416,5 +419,68 @@ func TestTheDependenciesAreInstalledOnlyWhenTheAnswerIsYes(t *testing.T) {
 		if printed == installs {
 			t.Errorf("answer %q: both commands printed = %v, want %v:\n%s", answer, printed, !installs, res.out)
 		}
+	}
+}
+
+func comments(content string) []string {
+	var out []string
+	for _, line := range strings.Split(content, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "#") {
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
+func TestTheReleaseInMiseTomlsHeaderCommentMovesAndNoOtherCommentChanges(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	before := comments(read(t, root, "mise.toml"))
+	if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), Yes: true}); err != nil {
+		t.Fatal(err)
+	}
+	after := comments(read(t, root, "mise.toml"))
+	if len(before) != len(after) {
+		t.Fatalf("comments before %d, after %d", len(before), len(after))
+	}
+	moved := 0
+	for i := range before {
+		if before[i] == after[i] {
+			continue
+		}
+		moved++
+		if want := "# The tools the autark8s scripts run, as release v0.0.3 pins them. A pin in [tools] below wins."; after[i] != want {
+			t.Errorf("the comment became %q, want %q", after[i], want)
+		}
+	}
+	if moved != 1 {
+		t.Errorf("%d comments changed, want 1", moved)
+	}
+}
+
+func TestAnInsecureClusterHasItsDigestReadOverPlainHTTP(t *testing.T) {
+	registry := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodHead || r.URL.Path != "/v2/mirror/kubernetes/manifests/v0.0.3" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Docker-Content-Digest", digestOf("v0.0.3"))
+	}))
+	defer registry.Close()
+	local := "oci://" + strings.TrimPrefix(registry.URL, "http://") + "/mirror/kubernetes"
+
+	root := newProject(t, pinned, "a")
+	f := "kubernetes/a/a.autark8s.yaml"
+	write(t, root, f, strings.Replace(read(t, root, f), "  url: "+artifact+"\n", "  url: "+local+"\n  insecure: true\n", 1))
+	git(t, root, "commit", "-qam", "a local registry")
+	before := read(t, root, f)
+	if !strings.Contains(before, "insecure: true") || !strings.Contains(before, local) {
+		t.Fatalf("the fixture is not insecure:\n%s", before)
+	}
+
+	if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), Digests: update.Registry{}, Yes: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := read(t, root, f), bump(before, "v0.0.3"); got != want {
+		t.Errorf("the file:\n%s\nwant:\n%s", got, want)
 	}
 }
