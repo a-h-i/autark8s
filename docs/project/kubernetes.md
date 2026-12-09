@@ -36,11 +36,11 @@ autark8s-render-cluster-vars <cluster>
 
 `<cluster>.autark8s.yaml` holds three Flux objects, and is managed by the CLI: don't edit it by hand.
 
-1. An `OCIRepository` fetches the platform's artifact at the pinned release.
+1. An `OCIRepository` fetches the platform's artifact at the pinned release. For an artifact at `oci://ghcr.io/<owner>/<repo>/kubernetes`, its `verify` block makes Flux take the release only with a valid keyless cosign signature from that repository's release workflow, `.github/workflows/release.yaml`, run on a `v` tag or on `main`. Flux's source-controller then needs to reach `rekor.sigstore.dev`. An artifact at any other address, such as a mirror, gets no `verify` block, and `autark8s add cluster:kubernetes` warns.
 2. An `ArtifactGenerator` lays the platform under `kubernetes/autark8s/`, beside your repository's `kubernetes/` folder, as one tree.
 3. A Flux `Kustomization` applies the platform's cluster entry from that tree, which starts the three layers below.
 
-So a line such as `../../autark8s/controllers/cilium` in a cluster's `kustomization.yaml` names a part of the platform, and a path without `autark8s/` names a file of yours. The checks build the same tree on your machine: `mise run check` fetches the pinned artifact, builds every cluster and validates the result.
+So a line such as `../../autark8s/controllers/cilium` in a cluster's `kustomization.yaml` names a part of the platform, and a path without `autark8s/` names a file of yours. The checks build the same tree on your machine: `mise run check` fetches the pinned artifact, verifies it with `cosign` against the same `verify` block when the file has one, builds every cluster and validates the result.
 
 ## The three layers
 
