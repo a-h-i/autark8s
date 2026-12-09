@@ -4,7 +4,7 @@ A plan, not a description of the repo: nothing here is built yet.
 
 **Goal:** `autark8s update` moves a project from the release it pins to a newer one, one release at a time, as commits on a branch the adopter merges when they choose.
 
-**State:** decided in outline (below); the open questions are at the end. The iterations: [iterations.md](iterations.md).
+**State:** decided in outline (below); the open question is at the end. The iterations: [iterations.md](iterations.md).
 
 **Built for what releases need now, designed to extend.** A snapshot is an ordered list of steps behind one interface. Moving the pins, adding a missing file from content the snapshot carries, and ending an update at a version that deploys on its own are built now; a stop for the operator, a default written in place, templates fetched from the tags and the three-way merge are each built when a release first needs it.
 
@@ -36,7 +36,7 @@ A plan, not a description of the repo: nothing here is built yet.
 - **Every pin names one release before `update` starts.** It reads every pin above; when they name different releases, it refuses and lists each pin with the release it names.
 - **The CLI moves itself first.** It reads the release the project pins from `mise.toml`'s `autark8s` version, and finds the newest full release from GitHub's releases; `--to <tag>` names another, newer one. The versions between are the full releases on GitHub between the pin and the target, then the target; release candidates are taken only as the target, by `--to`. A version with no snapshot in the registry gets the pseudo snapshot. A release in the range that GitHub no longer lists stops `update` before it changes anything, with an error naming the missing release and the two it falls between. When it is not the target's CLI, it runs the target's (`mise exec autark8s@<target> -- autark8s update …`) and leaves the rest to it, so every snapshot up to the target is there. It runs inside the project, where `mise.toml`'s `[tool_alias]` names the CLI (spike, below). The run it starts carries an environment variable that marks it as the target's run: one so marked never starts another, and fails if it is not the target's CLI. Every `update`, `--continue` and `--abort` does the same.
 - **The work goes on a branch.** `update` refuses a tree with uncommitted changes to tracked files; untracked files don't count. It makes `deps/autark8s` from `HEAD`, or `deps/autark8s-1`, `-2`, … when that name is taken, and checks it out.
-- **One commit per version.** A version's snapshot either ends in one commit, or stops the update with nothing committed for that version. The message names the version.
+- **One commit per version.** A version's snapshot either ends in one commit, or stops the update with nothing committed for that version. The message is a Conventional Commit naming the version: `chore(deps): update autark8s to vX.Y.Z`. An adopter with another convention rewords the commits on the branch before merging.
 - **A stop works like `git rebase`.** On a conflict, or a step for the operator, `update` stops with the version's changes in the working tree, uncommitted, and prints what to do. The operator fixes it, stages it, and runs `autark8s update --continue`, which commits the version and goes on. `autark8s update --abort` checks out where it started and deletes the branch. The state of an update in progress is in `.git/autark8s-update/`.
 - **Every cluster moves together.** Each commit moves every cluster's pins. The clusters' Flux follows `main`, so merging the branch moves every cluster's Kubernetes release at once; the OpenTofu modules move at each cluster's next apply.
 - **A version that must be deployed on its own ends the update.** Merging a branch moves the clusters from the release `main` pins straight to the branch's last version, skipping those between. A snapshot marks its version as deployed on its own when its release can't be skipped: a Kubernetes migration the next release builds on, or a layer that must move before another (`tofu apply` before Flux). `update` commits that version and ends there, even when the target is later, and says why: merge the branch, deploy that release by its notes, then run `update` again for the rest.
@@ -68,7 +68,6 @@ A plan, not a description of the repo: nothing here is built yet.
 
 ## Open questions
 
-- **The commit message:** the adopter's project may follow its own convention. Proposed: `chore(deps): update autark8s to vX.Y.Z`.
 - **A value a three-way merge needs to render an old template,** that the project no longer holds: whether `update` stops and asks the operator, or the snapshot supplies it.
 
 ## Spike: `mise exec` for the target's CLI
