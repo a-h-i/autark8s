@@ -52,7 +52,9 @@ Read libvirt's state, read-only, over its local socket.
 
 - **Reach libvirt through any read-only entry point:** search `/run/libvirt`, write its sockets and `connectto` the daemon behind each: `virtproxyd_t` (`libvirt-sock-ro`, `virt_var_run_t`), `virtqemud_t` (`virtqemud-sock-ro`, `virtqemud_var_run_t`), and `virtd_t` where one `libvirtd` serves everything.
 - **Be identified by the daemon:** each of those daemons may read its process state, as `ps` does: search its `/proc/<pid>`, read the files and links there, `getattr` on the process.
-- **Nothing else of libvirt's:** not its read-write sockets, its images, or `virtlogd`, which only QEMU and the daemons talk to.
+- **Through the distribution's interfaces:** `virt_stream_connect` reaches `virtd_t` and every modular daemon (the `virt_driver_domain` attribute), and `ps_process_pattern` lets them read the exporter's process state.
+- **Read-only is libvirt's to enforce, not SELinux's:** a daemon's read-only and read-write sockets carry the same label, so the policy can't tell them apart. libvirt's socket permissions keep the exporter, a `DynamicUser`, to the read-only ones.
+- **Nothing else of libvirt's:** not its images, or `virtlogd`, which only QEMU and the daemons talk to.
 
 ### The smartctl exporter's job
 

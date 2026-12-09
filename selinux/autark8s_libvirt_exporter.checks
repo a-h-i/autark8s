@@ -1,0 +1,14 @@
+# The permissions the libvirt exporter's job needs: libvirt's state over its local sockets.
+init_t autark8s_libvirt_exporter_exec_t file execute
+init_t autark8s_libvirt_exporter_t process2 nnp_transition
+autark8s_libvirt_exporter_t autark8s_libvirt_exporter_port_t tcp_socket name_bind
+autark8s_libvirt_exporter_t virt_var_run_t sock_file write
+autark8s_libvirt_exporter_t virtd_t unix_stream_socket connectto
+autark8s_libvirt_exporter_t virtproxyd_t unix_stream_socket connectto
+autark8s_libvirt_exporter_t virtqemud_t unix_stream_socket connectto
+virtd_t autark8s_libvirt_exporter_t file read
+virtproxyd_t autark8s_libvirt_exporter_t dir search
+virtproxyd_t autark8s_libvirt_exporter_t file read
+virtproxyd_t autark8s_libvirt_exporter_t lnk_file read
+virtproxyd_t autark8s_libvirt_exporter_t process getattr
+virtqemud_t autark8s_libvirt_exporter_t file read

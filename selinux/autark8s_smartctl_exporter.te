@@ -1,0 +1,27 @@
+policy_module(autark8s_smartctl_exporter, 1.0.0)
+
+########################################
+#
+# The smartctl exporter: runs smartctl on every drive and reads what it prints
+#
+
+autark8s_collector_template(smartctl_exporter)
+
+gen_require(`
+	type fsadm_t;
+')
+
+# smartctl runs in the distribution's domain for disk tools, which has the drives.
+corecmd_search_bin(autark8s_smartctl_exporter_t)
+fstools_domtrans(autark8s_smartctl_exporter_t)
+# The unit sets NoNewPrivileges.
+allow autark8s_smartctl_exporter_t fsadm_t:process2 nnp_transition;
+# A smartctl run past its timeout is killed.
+allow autark8s_smartctl_exporter_t fsadm_t:process sigkill;
+# smartctl starts with a clean environment, rlimits and signal state.
+dontaudit autark8s_smartctl_exporter_t fsadm_t:process { noatsecure rlimitinh siginh };
+
+# The drives to scan, by their names under /dev/disk/by-id.
+dev_list_all_dev_nodes(autark8s_smartctl_exporter_t)
+dev_read_generic_symlinks(autark8s_smartctl_exporter_t)
+storage_getattr_fixed_disk_dev(autark8s_smartctl_exporter_t)
