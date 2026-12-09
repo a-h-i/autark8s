@@ -120,9 +120,27 @@ flux_clusters() {
   return 0
 }
 
+# verify_platform <file> <ref> <insecure>: die unless cosign verifies <ref> against an identity of <file>'s keyless verify block.
+verify_platform() {
+  local file=${1:?} ref=${2:?} insecure=${3:?} q='select(.kind == "OCIRepository") | .spec.verify'
+  local n i issuer subject said args=()
+  n=$(yq -N "$q.matchOIDCIdentity | length" "$file")
+  [[ $(yq -N "$q.provider" "$file") == cosign && $(yq -N "$q.secretRef // \"\"" "$file") == "" && $n -gt 0 ]] \
+    || die "$file: its verify block is not keyless cosign with matchOIDCIdentity, which is all the autark8s tools verify"
+  [[ $insecure == true ]] && args+=(--allow-insecure-registry --allow-http-registry)
+  for ((i = 0; i < n; i++)); do
+    issuer=$(yq -N "$q.matchOIDCIdentity[$i].issuer" "$file")
+    subject=$(yq -N "$q.matchOIDCIdentity[$i].subject" "$file")
+    said=$(cosign verify --certificate-oidc-issuer-regexp "$issuer" --certificate-identity-regexp "$subject" \
+      ${args[@]+"${args[@]}"} "$ref" 2>&1 >/dev/null) && return 0
+  done
+  die "$ref has no valid signature from the identities in $file: $said"
+}
+
 # platform_dir <cluster>: the folder that holds the platform's Kubernetes files for the cluster:
 # $AUTARK8S_PLATFORM when it is set, else the release that kubernetes/<cluster>/<cluster>.autark8s.yaml
-# pins by digest, pulled once into ${XDG_CACHE_HOME:-$HOME/.cache}/autark8s/kubernetes/<digest>/.
+# pins by digest, verified with cosign when the file has a verify block, and pulled once into
+# ${XDG_CACHE_HOME:-$HOME/.cache}/autark8s/kubernetes/<digest>/.
 platform_dir() {
   local cluster=${1:?platform_dir: cluster name required}
   if [[ -n ${AUTARK8S_PLATFORM:-} ]]; then
@@ -140,6 +158,9 @@ platform_dir() {
   [[ $url == oci://* && $digest == sha256:* ]] || die "${file#"$root/"} pins no release by digest"
   cache=${XDG_CACHE_HOME:-$HOME/.cache}/autark8s/kubernetes/${digest#sha256:}
   if [[ ! -d $cache ]]; then
+    if [[ $(yq -N "$q.spec.verify // \"\"" "$file") != "" ]]; then
+      verify_platform "$file" "${url#oci://}@$digest" "$insecure" || return 1
+    fi
     mkdir -p -- "${cache%/*}" || return 1
     tmp=$(mktemp -d "$cache.XXXXXX") || return 1
     local args=()

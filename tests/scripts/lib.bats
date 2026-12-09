@@ -511,8 +511,22 @@ for a; do
 done
 exec "$REAL_MV" "$@"
 STUB
-  chmod +x "$BATS_TEST_TMPDIR/bin/flux" "$BATS_TEST_TMPDIR/bin/mv"
+  cat >"$BATS_TEST_TMPDIR/bin/cosign" <<'STUB'
+#!/usr/bin/env bash
+echo "cosign $*" >>"$BATS_TEST_TMPDIR/verifies"
+[[ " $* " == *" --certificate-identity-regexp ^good$ "* ]] || { echo "no matching signature" >&2; exit 1; }
+echo '[{"critical":{}}]'
+STUB
+  chmod +x "$BATS_TEST_TMPDIR/bin/flux" "$BATS_TEST_TMPDIR/bin/mv" "$BATS_TEST_TMPDIR/bin/cosign"
   PATH=$BATS_TEST_TMPDIR/bin:$PATH
+}
+
+# verify_block <subject>...: give cluster p's OCIRepository a keyless cosign verify block, one identity per subject.
+verify_block() {
+  printf '  verify:\n    provider: cosign\n    matchOIDCIdentity:\n' >>"$fx/kubernetes/p/p.autark8s.yaml"
+  for s; do
+    printf "      - issuer: '^https://issuer$'\n        subject: '%s'\n" "$s" >>"$fx/kubernetes/p/p.autark8s.yaml"
+  done
 }
 
 @test "platform_dir pulls the pinned release once into the cache, with BSD mv too" {
@@ -534,4 +548,50 @@ STUB
   [ "$(cat "$output/cluster")" = other ]
   [ "$(ls -A "$output")" = cluster ]
   [ -z "$(ls -A "$home/cache/autark8s/kubernetes" | grep -v '^abc$')" ]
+}
+
+@test "platform_dir verifies nothing when the file has no verify block" {
+  platform_fixture
+  run platform_dir p
+  [ "$status" -eq 0 ]
+  [ ! -e "$BATS_TEST_TMPDIR/verifies" ]
+}
+
+@test "platform_dir verifies the release with the file's identity before it pulls it, once" {
+  platform_fixture
+  verify_block '^good$'
+  run platform_dir p
+  [ "$status" -eq 0 ]
+  [ "$output" = "$home/cache/autark8s/kubernetes/abc" ]
+  [ "$(cat "$BATS_TEST_TMPDIR/verifies")" = 'cosign verify --certificate-oidc-issuer-regexp ^https://issuer$ --certificate-identity-regexp ^good$ registry.test/autark8s/kubernetes@sha256:abc' ]
+  run platform_dir p
+  [ "$status" -eq 0 ]
+  [ "$(wc -l <"$BATS_TEST_TMPDIR/verifies")" -eq 1 ]
+}
+
+@test "platform_dir takes a release that any one of the file's identities signed" {
+  platform_fixture
+  verify_block '^bad$' '^good$'
+  run platform_dir p
+  [ "$status" -eq 0 ]
+  [ "$(cat "$output/cluster")" = pulled ]
+}
+
+@test "platform_dir refuses a release no identity signed, and neither pulls nor caches it" {
+  platform_fixture
+  verify_block '^bad$'
+  run platform_dir p
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"registry.test/autark8s/kubernetes@sha256:abc has no valid signature"*"no matching signature"* ]]
+  [ ! -e "$BATS_TEST_TMPDIR/pulls" ]
+  [ ! -e "$home/cache/autark8s/kubernetes/abc" ]
+}
+
+@test "platform_dir refuses a verify block it cannot check" {
+  platform_fixture
+  printf '  verify:\n    provider: cosign\n    secretRef:\n      name: keys\n' >>"$fx/kubernetes/p/p.autark8s.yaml"
+  run platform_dir p
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"not keyless cosign"* ]]
+  [ ! -e "$BATS_TEST_TMPDIR/pulls" ]
 }
