@@ -6,7 +6,7 @@ A plan, not a description of the repo: nothing here is built yet.
 
 **State:** decided in outline (below); the open question is at the end. The iterations: [iterations.md](iterations.md).
 
-**Built for what releases need now, designed to extend.** A snapshot is an ordered list of steps behind one interface. Moving the pins, adding a missing file from content the snapshot carries, and ending an update at a version that deploys on its own are built now; a stop for the operator, a default written in place, templates fetched from the tags and the three-way merge are each built when a release first needs it.
+**Built for what releases need now, designed to extend.** A snapshot is an ordered list of steps behind one interface. Moving the pins, adding a missing file from content the snapshot carries, writing a block into a file in place, and ending an update at a version that deploys on its own are built now; a stop for the operator, templates fetched from the tags and the three-way merge are each built when a release first needs it.
 
 ## The problem
 
@@ -47,7 +47,8 @@ A plan, not a description of the repo: nothing here is built yet.
 ## The first update
 
 - **A v0.0.2 project's CLI has no `update`.** The first one is started with the new CLI by hand, from the project: `mise exec autark8s@<release> -- autark8s update`. Its release notes say so.
-- **Its snapshot adds `.gitleaks.toml`,** carried in the snapshot, and nothing else: the other starter changes since v0.0.2 (the admin key checks' tasks and `task.output` in `mise.toml`) are left to the adopter.
+- **It ships with the platform's signature check (#107).** #107 merges into `main` before the stack, and `main`'s next release is the one that brings `update`: the first whose cluster files verify the platform's cosign signature. A release needed before then is cut from a hotfix tag, with the fixes cherry-picked and without #107.
+- **Its snapshot adds `.gitleaks.toml`, and writes #107's `verify` block into each cluster's OCIRepository,** both carried in the snapshot. The block goes only where `init` would write it today: an OCIRepository at `oci://ghcr.io/<owner>/<repo>/kubernetes` with no `verify` yet; one at a mirror is left as it is, as `autark8s add cluster:kubernetes` leaves it. Its release notes say that Flux's source-controller must reach `rekor.sigstore.dev`. Nothing else: the other starter changes since v0.0.2 (the admin key checks' tasks and `task.output` in `mise.toml`) are left to the adopter.
 
 ## Out of scope
 
