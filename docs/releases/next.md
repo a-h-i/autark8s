@@ -4,7 +4,7 @@
 
 ## Changed
 
-- etcd's metrics reach each cluster's metrics tenant, as the job `etcd`, from every control plane. The next `autark8s-tofu <cluster> apply` changes every control plane's machine config: etcd listens for metrics on port 2381, and a new Talos firewall rule, `etcd-metrics-nodes`, admits that port from the node network only. Applying it restarts etcd on each control plane, or reboots the node; on a cluster with one control plane the API is unavailable meanwhile, so apply it in a quiet hour. Clusters that don't apply keep running as before, without etcd's metrics.
+- etcd's metrics reach each cluster's metrics tenant, as the job `etcd`, from every control plane. The next `autark8s-tofu <cluster> apply` changes every control plane's machine config: etcd listens for metrics on port 2381, and a new Talos firewall rule, `etcd-metrics-nodes`, admits that port from the node network only. etcd reads its settings only when it starts, and an apply neither restarts it nor reboots the node, so etcd isn't serving its metrics after the apply. Then reboot each control plane, one at a time, with `talosctl -n <ip> reboot`, waiting until etcd is healthy before the next, as [rebooting a cluster's control planes](../procedures/reboot-control-planes.md) says. A cluster with one control plane has no Kubernetes API while it reboots. Until then the `etcd` scrape fails on every control plane. Four new alerts, in `platform-monitoring`, read these metrics: `EtcdNoLeader`, `EtcdWalFsyncSlow`, `EtcdBackendCommitSlow` and `EtcdDatabaseNearQuota`.
 - update age to version 1.4.0 which now uses post quantum keys by default, legacy keys now cause a deprecation warning. Recommend generating new keys and rotating your secrets if possible
 
 ## Fixed

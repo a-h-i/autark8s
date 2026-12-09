@@ -6,6 +6,7 @@ resources:
   - alloy.yaml
   - cert-manager.yaml
   - cluster.yaml
+  - etcd.yaml
   - flux.yaml
   - nodes.yaml
   - pods.yaml

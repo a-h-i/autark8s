@@ -145,7 +145,18 @@ prometheus.scrape "etcd" {
   scrape_interval = "60s"
   job_name        = "etcd"
   targets         = discovery.relabel.etcd.output
-  forward_to      = [prometheus.remote_write.default.receiver]
+  forward_to      = [prometheus.relabel.etcd.receiver]
+}
+
+// What the etcd alerts read, and leader changes and failed proposals for a dashboard. etcd's per-method
+// gRPC histograms and Go runtime series stay behind.
+prometheus.relabel "etcd" {
+  rule {
+    source_labels = ["__name__"]
+    regex         = "up|etcd_server_(has_leader|leader_changes_seen_total|proposals_failed_total|quota_backend_bytes)|etcd_disk_(wal_fsync|backend_commit)_duration_seconds_bucket|etcd_mvcc_db_total_size_(in_bytes|in_use_in_bytes)"
+    action        = "keep"
+  }
+  forward_to = [prometheus.remote_write.default.receiver]
 }
 
 discovery.kubernetes "kube_state_metrics" {

@@ -63,16 +63,17 @@ An alert is a `PrometheusRule` in the repo, in the place that matches who should
 
 **Alerts every cluster gets,** from the platform base:
 
-| Area                      | Alerts                                                                                                                                  | Reads                                             |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
-| The cluster still reports | `ClusterSilent`                                                                                                                         | `up`                                              |
-| Alloy                     | Config not loaded, a component unhealthy, data dropped, logs stopped, the rule sync failing                                             | Alloy's own metrics                               |
-| Flux                      | A resource not ready for 30 minutes, a resource suspended for a day, the operator not reporting                                         | The Flux Operator's metrics                       |
-| Nodes                     | Not ready (`critical`), under memory, disk or PID pressure, its own disk more than 85% full, its clock not synchronised                 | kube-state-metrics and the node exporter          |
-| Workloads                 | No pod serving (`critical`); fewer ready pods than asked for, or a rollout past its deadline; a container in a crash loop; a failed Job | kube-state-metrics                                |
-| Pods short of resources   | Not scheduled, evicted, a container OOM-killed                                                                                          | kube-state-metrics and the kubelet                |
-| Volumes                   | A mounted claim more than 75% full                                                                                                      | The kubelet                                       |
-| Certificates              | Expiring within 14 days, or not ready for an hour                                                                                       | cert-manager, scraped through its chart's monitor |
+| Area                      | Alerts                                                                                                                                               | Reads                                                   |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| The cluster still reports | `ClusterSilent`                                                                                                                                      | `up`                                                    |
+| Alloy                     | Config not loaded, a component unhealthy, data dropped, logs stopped, the rule sync failing                                                          | Alloy's own metrics                                     |
+| Flux                      | A resource not ready for 30 minutes, a resource suspended for a day, the operator not reporting                                                      | The Flux Operator's metrics                             |
+| Nodes                     | Not ready (`critical`), under memory, disk or PID pressure, its own disk more than 85% full, its clock not synchronised                              | kube-state-metrics and the node exporter                |
+| Workloads                 | No pod serving (`critical`); fewer ready pods than asked for, or a rollout past its deadline; a container in a crash loop; a failed Job              | kube-state-metrics                                      |
+| Pods short of resources   | Not scheduled, evicted, a container OOM-killed                                                                                                       | kube-state-metrics and the kubelet                      |
+| etcd                      | No leader (`critical`); the 99th percentile of its log fsyncs over 0.5 s, or of its database commits over 0.25 s; its database over 80% of its quota | etcd on each control plane, scraped by the node's Alloy |
+| Volumes                   | A mounted claim more than 75% full                                                                                                                   | The kubelet                                             |
+| Certificates              | Expiring within 14 days, or not ready for an hour                                                                                                    | cert-manager, scraped through its chart's monitor       |
 
 **Alerts for optional operators and systems,** which a cluster gets when it lists them:
 
@@ -92,7 +93,8 @@ An alert is a `PrometheusRule` in the repo, in the place that matches who should
 - **A crash loop caused by an OOM kill raises one alert,** the OOM one.
 - **A failed Job stops alerting** when its CronJob next succeeds, or a day after it was made.
 - **A backup's age is read from the backup plugin's own figure,** not from the operator's error count, which rises every night as old backups are pruned.
-- **The base has no alerts for the kubelet's own health, the CNI, the API server or etcd.** A node that stops being ready and a DaemonSet short of pods cover the worst of each.
+- **The base has no alerts for the kubelet's own health, the CNI or the API server.** A node that stops being ready and a DaemonSet short of pods cover the worst of each.
+- **etcd's alerts need etcd's metrics,** which a control plane serves only after a reboot on the config that turns them on. An etcd that stops entirely leaves no series behind, and raises none of them; `NodeNotReady` and the API's own failures cover that.
 - **A log rule that fails to evaluate raises nothing:** the alert on failing rules reads Mimir's ruler only.
 - **The kubelet reports only mounted claims,** so a claim no pod mounts raises nothing.
 
