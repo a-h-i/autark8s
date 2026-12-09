@@ -82,17 +82,24 @@ func Run(o Options) error {
 		return err
 	}
 	fmt.Fprintf(o.Out, "updating %s to %s on branch %s\n", current.tag, target.tag, branch)
+	var taken []string
 	for _, v := range steps {
 		if err := o.apply(v); err != nil {
 			return fmt.Errorf("%s: %w", v, err)
 		}
 		fmt.Fprintf(o.Out, "committed %s\n", v)
+		taken = append(taken, v)
+		// A DeployAlone version ends the update short of the target; the install prompt and the notes still follow.
+		if v != target.tag && o.Snapshots.For(v).DeployAlone {
+			fmt.Fprintf(o.Out, "%s must be deployed on its own, so the update ends here, short of %s: merge %s, deploy %s by its release notes, then run update again for the rest\n", v, target.tag, branch, v)
+			break
+		}
 	}
 	if err := o.install(); err != nil {
 		return err
 	}
 	fmt.Fprintln(o.Out, "release notes:")
-	for _, v := range steps {
+	for _, v := range taken {
 		fmt.Fprintf(o.Out, "  %s: https://github.com/%s/releases/tag/%s\n", v, Repository, v)
 	}
 	return nil
