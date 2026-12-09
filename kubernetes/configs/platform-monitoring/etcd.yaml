@@ -1,0 +1,50 @@
+# etcd on the control planes: no leader, a disk too slow for it, or a database near its quota.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: etcd
+  namespace: monitoring
+spec:
+  groups:
+    - name: etcd
+      rules:
+        - alert: EtcdNoLeader
+          expr: etcd_server_has_leader{job="etcd"} == 0
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: etcd has no leader, so the Kubernetes API can't write.
+            description: "etcd on control plane {{ $labels.node }} has had no leader for a minute."
+        - alert: EtcdWalFsyncSlow
+          # etcd writes every change to its log before it answers; over half a second, requests and heartbeats wait.
+          expr: |
+            histogram_quantile(0.99, sum by (node, le) (rate(etcd_disk_wal_fsync_duration_seconds_bucket{job="etcd"}[5m])))
+            > 0.5
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: etcd's disk is too slow for its log, which slows the API and can cost the leader.
+            description: "The 99th percentile of etcd's log fsyncs on {{ $labels.node }} is {{ $value | humanizeDuration }}."
+        - alert: EtcdBackendCommitSlow
+          expr: |
+            histogram_quantile(0.99, sum by (node, le) (rate(etcd_disk_backend_commit_duration_seconds_bucket{job="etcd"}[5m])))
+            > 0.25
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: etcd's disk is too slow to commit its database, which slows the API.
+            description: "The 99th percentile of etcd's database commits on {{ $labels.node }} is {{ $value | humanizeDuration }}."
+        - alert: EtcdDatabaseNearQuota
+          # At the quota etcd refuses every write until it is compacted and defragmented.
+          expr: |
+            etcd_mvcc_db_total_size_in_bytes{job="etcd"} / etcd_server_quota_backend_bytes{job="etcd"}
+            > 0.8
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: etcd's database is near its quota, beyond which the API refuses writes.
+            description: "etcd's database on {{ $labels.node }} is at {{ $value | humanizePercentage }} of its quota."

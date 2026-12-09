@@ -44,12 +44,12 @@ Renders each VM's Talos machine config from the topology and the cluster's Talos
 2. **`patches/<role>.yaml.tftpl`:**
    - **Control plane:**
      - cert SANs (the cluster's `api_host`) for Talos and the API server;
-     - etcd advertising the node network;
+     - etcd advertising the node network, and serving its metrics on 2381 for the node's Alloy;
      - admin kubeconfigs lasting 12 h;
      - the audit policy;
      - the API server's authentication: anonymous requests reach only `/livez`, `/readyz` and `/healthz`, as in Talos's default. With `oidc.issuer_url`, one JWT authenticator for that issuer and `client_id`: a token needs each of `required_claims` with its value, a non-empty `groups_claim` and a `username_claim`, in that order. The username is `<prefix><username_claim>`, and the groups are the `groups_claim` values, each prefixed;
      - kube-proxy off;
-     - four more firewall rules, eleven in all: apid (50000) and the API (6443) from the host's way-out address (`network.out_gateway`), where the host's API proxy connects from, and from the node network; trustd (50001) and etcd (2379-2380) from the node network.
+     - five more firewall rules, twelve in all: apid (50000) and the API (6443) from the host's way-out address (`network.out_gateway`), where the host's API proxy connects from, and from the node network; trustd (50001), etcd (2379-2380) and etcd's metrics (2381) from the node network.
    - **Worker:** one more firewall rule, eight in all: apid (50000) from the node network. Gateway traffic reaches Envoy Gateway's pods through Cilium.
 3. **The cluster's own patches:** `<extra_patches_dir>/all/*.yaml`, then `<role>/*.yaml`, then `pools/<pool>/*.yaml`, then `nodes/<vm>.yaml`. A missing folder means no patches.
 

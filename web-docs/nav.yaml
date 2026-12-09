@@ -48,6 +48,7 @@ sections:
       - docs/procedures/put-a-cluster-on-a-vswitch.md
       - docs/procedures/install-a-host.md
       - docs/procedures/upgrade-talos.md
+      - docs/procedures/reboot-control-planes.md
       - docs/procedures/update-a-host.md
       - docs/procedures/replace-a-mirrored-drive.md
       - docs/procedures/change-statefulset-volume-claims.md

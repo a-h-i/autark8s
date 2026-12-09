@@ -6,6 +6,10 @@ cluster:
     # The node network, never another of the node's addresses.
     advertisedSubnets:
       - ${jsonencode(network.cidr)}
+    # Plain-HTTP metrics for the node's Alloy, which runs in the host network. Only the node
+    # network reaches the port (etcd-metrics-nodes below).
+    extraArgs:
+      listen-metrics-urls: http://0.0.0.0:2381
   # Admin kubeconfigs last 12 hours.
   adminKubeconfig:
     certLifetime: 12h
@@ -105,6 +109,7 @@ enabled: false
   { name = "kube-apiserver", ports = [6443], from = ["${network.out_gateway}/32", network.cidr, pod_cidr] },
   { name = "trustd-nodes", ports = [50001], from = [network.cidr] },
   { name = "etcd-nodes", ports = ["2379-2380"], from = [network.cidr] },
+  { name = "etcd-metrics-nodes", ports = [2381], from = [network.cidr] },
 ] ~}
 ---
 apiVersion: v1alpha1

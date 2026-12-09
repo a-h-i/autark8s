@@ -1,5 +1,5 @@
-// Metrics from this node only: the node exporter, Alloy itself, the kubelet and cAdvisor,
-// kube-state-metrics, and ServiceMonitor and PodMonitor targets.
+// Metrics from this node only: the node exporter, Alloy itself, the kubelet and cAdvisor, etcd on
+// a control plane, kube-state-metrics, and ServiceMonitor and PodMonitor targets.
 // cAdvisor and kube-state-metrics go through metrics-drop.alloy, which a cluster may replace.
 // Only the node's own metrics get `node` and `zone`; the others aren't about it.
 
@@ -113,6 +113,50 @@ prometheus.scrape "cadvisor" {
     ca_file = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
   }
   forward_to = [prometheus.relabel.drop.receiver]
+}
+
+// etcd, on a control plane only: its metrics port on the node's address, in plain HTTP. Talos's
+// firewall admits it from the node network, where this Alloy runs (etcd-metrics-nodes).
+discovery.relabel "etcd" {
+  targets = discovery.kubernetes.this_node.targets
+  rule {
+    source_labels = ["__meta_kubernetes_node_labelpresent_node_role_kubernetes_io_control_plane"]
+    regex         = "true"
+    action        = "keep"
+  }
+  rule {
+    source_labels = ["__address__"]
+    regex         = "(.+):[0-9]+"
+    target_label  = "__address__"
+    replacement   = "$1:2381"
+  }
+  rule {
+    source_labels = ["__meta_kubernetes_node_name"]
+    target_label  = "node"
+  }
+  rule {
+    source_labels = ["__meta_kubernetes_node_label_topology_kubernetes_io_zone"]
+    target_label  = "zone"
+  }
+}
+
+prometheus.scrape "etcd" {
+  // Goes with timeInterval on Grafana's Mimir data source: change both together.
+  scrape_interval = "60s"
+  job_name        = "etcd"
+  targets         = discovery.relabel.etcd.output
+  forward_to      = [prometheus.relabel.etcd.receiver]
+}
+
+// What the etcd alerts read, and leader changes and failed proposals for a dashboard. etcd's per-method
+// gRPC histograms and Go runtime series stay behind.
+prometheus.relabel "etcd" {
+  rule {
+    source_labels = ["__name__"]
+    regex         = "up|etcd_server_(has_leader|leader_changes_seen_total|proposals_failed_total|quota_backend_bytes)|etcd_disk_(wal_fsync|backend_commit)_duration_seconds_bucket|etcd_mvcc_db_total_size_(in_bytes|in_use_in_bytes)"
+    action        = "keep"
+  }
+  forward_to = [prometheus.remote_write.default.receiver]
 }
 
 discovery.kubernetes "kube_state_metrics" {
