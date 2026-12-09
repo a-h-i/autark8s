@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Build this folder's image and run a command in it, in the checkout, as the caller.
+# Usage: images/<name>-build-tools/run [--build | --root] [COMMAND [ARGS...]]
+#
+# The image is tagged autark8s-<name>-build-tools:<release>, the release taken
+# from the BASE tag in the folder's Dockerfile, so each release's image is kept.
+# --build builds the image, prints its name and runs nothing.
+# --root runs the command as root in the container, such as dnf in a package test;
+# with podman that is still the caller outside it.
+# With no COMMAND it runs bash.
+# The checkout is mounted at /src, the working directory.
+# IMAGE_RUNTIME picks podman or docker; otherwise podman, else docker.
+# fedora-build-tools/run is a link to alma-build-tools/run: the folder it is
+# called through picks the image.
+set -euo pipefail
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+repo=$(cd -- "$here/../.." && pwd -P)
+name=$(basename -- "$here")
+die() {
+  echo "$*" >&2
+  exit 1
+}
+
+build_only=''
+as_root=''
+if [[ ${1-} == --build ]]; then
+  build_only=1
+  shift
+elif [[ ${1-} == --root ]]; then
+  as_root=1
+  shift
+fi
+
+release=$(sed -nE 's|^ARG BASE=[^:]+:([^@]+)@sha256:.*|\1|p' "$here/Dockerfile")
+[[ -n $release ]] || die "$here/Dockerfile: no ARG BASE=<image>:<release>@sha256:<digest>"
+image=autark8s-$name:$release
+
+runtime=${IMAGE_RUNTIME:-}
+if [[ -z $runtime ]]; then
+  runtime=$(command -v podman || command -v docker) || die "$name needs podman or docker"
+  runtime=$(basename "$runtime")
+fi
+
+case $runtime in
+  docker)
+    # buildx: CI points it at the shared BuildKit, which needs --load.
+    docker buildx build --load -q -t "$image" -f "$here/Dockerfile" "$repo" >/dev/null
+    # The caller's uid, so what the command writes into the checkout stays theirs.
+    user=(--user "$(id -u):$(id -g)")
+    [[ -z $as_root ]] || user=()
+    ;;
+  podman)
+    podman build -q -t "$image" -f "$here/Dockerfile" "$repo" >/dev/null
+    # label=disable: on SELinux hosts the mounted checkout is unreadable otherwise.
+    user=(--userns=keep-id --security-opt label=disable)
+    [[ -z $as_root ]] || user=(--security-opt label=disable)
+    ;;
+  *) die "unknown runtime: $runtime (podman or docker)" ;;
+esac
+
+if [[ -n $build_only ]]; then
+  echo "$image"
+  exit 0
+fi
+
+# A worktree's .git points into the main checkout's; mount that at the same path.
+mounts=(-v "$repo:/src")
+common=$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=
+if [[ -n $common && $common != "$repo"/* ]]; then
+  mounts+=(-v "$common:$common")
+fi
+
+tty=()
+[[ ! -t 0 || ! -t 1 ]] || tty=(-it)
+[[ $# -gt 0 ]] || set -- bash
+exec "$runtime" run --rm "${tty[@]}" "${user[@]}" "${mounts[@]}" -e HOME=/tmp -w /src "$image" "$@"

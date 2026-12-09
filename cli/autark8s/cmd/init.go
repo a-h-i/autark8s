@@ -7,16 +7,15 @@ package cmd
 import (
 	"fmt"
 	"path/filepath"
-	"strings"
 
 	"github.com/spf13/cobra"
 
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 )
 
 func initCommand(version string) *cobra.Command {
-	var tools string
 	cmd := &cobra.Command{
 		Use:   "init [directory]",
 		Short: "Make a folder an autark8s project",
@@ -25,21 +24,17 @@ func initCommand(version string) *cobra.Command {
 			"- `mise.toml`, with the autark8s tools;\n" +
 			"- `.gitignore`, `.editorconfig` and Prettier's two files;\n" +
 			"- `talos/oidc.yaml`, `ansible/requirements.yml` and `kubernetes/settings/`, with placeholder values.\n\n" +
-			"The folder is created if it does not exist. A file already there is kept; a project file already there stops it.",
-		Example: "  autark8s init infra\n  autark8s init --tools v0.0.1",
+			"The folder is created if it does not exist. A file already there is kept; a project file already there stops it. `autark8s generate` writes a starter file again.",
+		Example: "  autark8s init infra\n  autark8s init --tools " + flags.Tag(version),
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			dir := "."
 			if len(args) == 1 {
 				dir = args[0]
 			}
-			// A release's binary carries its tag without the v.
-			from := project.Tools{Release: "v" + strings.TrimPrefix(version, "v")}
-			if tools != "" || version == "dev" {
-				var err error
-				if from, err = project.ParseTools(tools); err != nil {
-					return err
-				}
+			from, err := flags.Tools(cmd)
+			if err != nil {
+				return err
 			}
 			created, err := project.Init(dir, from)
 			if len(created) > 0 {
@@ -62,6 +57,6 @@ func initCommand(version string) *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&tools, "tools", "", "the autark8s tools to pin: a release's tag, or a folder that holds the tree (default: this CLI's release)")
+	flags.AddTools(cmd, version)
 	return cmd
 }

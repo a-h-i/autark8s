@@ -1,0 +1,43 @@
+policy_module(autark8s, 1.0.0)
+
+########################################
+#
+# Declarations
+#
+
+## <desc>
+## <p>
+## Every collector's domain, made by autark8s_collector_template.
+## </p>
+## </desc>
+attribute autark8s_collector;
+
+########################################
+#
+# What every collector does
+#
+
+allow autark8s_collector self:process { getsched setsched signal_perms };
+allow autark8s_collector self:fifo_file rw_fifo_file_perms;
+allow autark8s_collector self:unix_stream_socket create_stream_socket_perms;
+allow autark8s_collector self:tcp_socket create_stream_socket_perms;
+
+# Its metrics, served on 127.0.0.1.
+corenet_tcp_bind_generic_node(autark8s_collector)
+
+# The runtime's reads: CPU, memory and limits from /proc and /sys.
+kernel_read_system_state(autark8s_collector)
+kernel_read_kernel_sysctls(autark8s_collector)
+kernel_read_net_sysctls(autark8s_collector)
+# Its own network counters, for the Prometheus client's process metrics.
+kernel_read_network_state(autark8s_collector)
+dev_read_sysfs(autark8s_collector)
+dev_read_urand(autark8s_collector)
+# Its CPU limit, from its cgroup, which sizes the Go runtime.
+fs_search_cgroup_dirs(autark8s_collector)
+fs_read_cgroup_files(autark8s_collector)
+
+files_read_etc_files(autark8s_collector)
+miscfiles_read_localization(autark8s_collector)
+
+logging_send_syslog_msg(autark8s_collector)

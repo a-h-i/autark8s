@@ -60,6 +60,7 @@ sections:
       - docs/troubleshooting/host-boot-and-unlock.md
       - docs/troubleshooting/host-storage.md
       - docs/troubleshooting/host-network.md
+      - docs/troubleshooting/host-selinux.md
       - docs/troubleshooting/api-unreachable.md
       - docs/troubleshooting/cross-vswitch-connectivity.md
       - docs/troubleshooting/public-address-not-answering.md

@@ -1,0 +1,9 @@
+# The permissions every collector's job needs, granted by the base module.
+# <source> <target> <class> <permission>, each checked by check-rules.
+autark8s_collector autark8s_collector tcp_socket listen
+autark8s_collector node_t tcp_socket node_bind
+autark8s_collector proc_t file read
+autark8s_collector sysfs_t file read
+autark8s_collector proc_net_t file read
+autark8s_collector cgroup_t dir search
+autark8s_collector cgroup_t file read

@@ -1,0 +1,71 @@
+name: python-unit
+# The host collection's Python unit tests, with their coverage report in the
+# job's log and summary, and in one comment on the pull request that it keeps
+# up to date. Runs only when the plugins, their tests or the tool pins change.
+on:
+  push:
+    branches: [main]
+    paths:
+      - ansible/ansible_collections/autark8s/host/plugins/**
+      - ansible/ansible_collections/autark8s/host/tests/unit/**
+      - mise.toml
+      - mise.lock
+      - .github/workflows/python-unit.yaml
+  pull_request:
+    paths:
+      - ansible/ansible_collections/autark8s/host/plugins/**
+      - ansible/ansible_collections/autark8s/host/tests/unit/**
+      - mise.toml
+      - mise.lock
+      - .github/workflows/python-unit.yaml
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      # The task needs uv only; the job installs nothing else.
+      MISE_TASK_RUN_AUTO_INSTALL: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          version: 2026.12.3
+          install_args: --locked uv
+      - name: Unit tests and coverage
+        env:
+          COVERAGE_MARKDOWN: ${{ runner.temp }}/coverage.md
+        run: mise run test-python
+      - name: Coverage in the job summary
+        if: ${{ !cancelled() }}
+        env:
+          COVERAGE_MARKDOWN: ${{ runner.temp }}/coverage.md
+        run: |
+          [ -s "$COVERAGE_MARKDOWN" ] || exit 0
+          {
+            echo "## Coverage of the host collection's plugins"
+            echo
+            cat "$COVERAGE_MARKDOWN"
+          } >>"$GITHUB_STEP_SUMMARY"
+      # One comment per pull request, found by its first line and edited on each run.
+      - name: Coverage on the pull request
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          COVERAGE_MARKDOWN: ${{ runner.temp }}/coverage.md
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          [ -s "$COVERAGE_MARKDOWN" ] || exit 0
+          marker='<!-- python-unit-coverage -->'
+          body=$(printf '%s\n## Coverage of the host collection'"'"'s plugins\n\nAt %s.\n\n%s\n' "$marker" "$SHA" "$(cat "$COVERAGE_MARKDOWN")")
+          id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
+            --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -n 1)
+          if [ -n "$id" ]; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -f body="$body" >/dev/null
+          else
+            gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body="$body" >/dev/null
+          fi

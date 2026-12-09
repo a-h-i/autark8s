@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Check that a compiled policy grants each permission the checks files list.
+# Usage: check-rules POLICY CHECKS...
+#
+# A checks file has one need per line:
+# - <source> <target> <class> <permission>: passes when an allow rule grants it
+#   unconditionally; a rule only under a boolean doesn't count;
+# - portcon <protocol> <port> <type>: passes when the port carries the type. An attribute as source or target matches the rules of its types;
+# a type or class the policy lacks fails. Blank lines and lines starting with # are skipped.
+# Prints each line that fails; exits 1 if any.
+set -euo pipefail
+[[ $# -ge 2 ]] || {
+  echo "usage: check-rules POLICY CHECKS..." >&2
+  exit 2
+}
+policy=$1
+shift
+
+failed=0
+for file in "$@"; do
+  n=0
+  while read -r source target class perm extra; do
+    n=$((n + 1))
+    [[ -n $source && $source != \#* ]] || continue
+    if [[ -z $perm || -n $extra ]]; then
+      echo "$file:$n: not <source> <target> <class> <permission>, or portcon <protocol> <port> <type>"
+      failed=1
+      continue
+    fi
+    if [[ $source == portcon ]]; then
+      if ! found=$(seinfo --portcon="$class" "$policy" 2>&1); then
+        echo "$file:$n: seinfo failed: $found"
+        failed=1
+      elif ! grep -qE "^ *portcon $target $class [^:]*:[^:]*:$perm(:|$)" <<<"$found"; then
+        echo "$file:$n: port $target $class is not $perm"
+        failed=1
+      fi
+      continue
+    fi
+    if ! found=$(sesearch -A -s "$source" -t "$target" -c "$class" -p "$perm" "$policy" 2>&1); then
+      echo "$file:$n: sesearch failed: $found"
+      failed=1
+    elif ! grep -qv '\]:' <<<"$found"; then
+      echo "$file:$n: not granted: $source $target:$class $perm${found:+ (only under a boolean)}"
+      failed=1
+    fi
+  done <"$file"
+done
+exit "$failed"

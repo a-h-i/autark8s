@@ -6,32 +6,12 @@ package project
 
 import (
 	"bytes"
-	"embed"
 	"errors"
 	"fmt"
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"text/template"
 )
-
-//go:embed starter
-var starter embed.FS
-
-// starterFiles are the files init writes beside the project file: the name in starter/, and in the project.
-var starterFiles = [][2]string{
-	{"gitignore", ".gitignore"},
-	{"editorconfig", ".editorconfig"},
-	{"prettierrc.yaml", ".prettierrc.yaml"},
-	{"prettierignore", ".prettierignore"},
-	{"gitleaks.toml", ".gitleaks.toml"},
-	{"talos/oidc.yaml", "talos/oidc.yaml"},
-	{"kubernetes/settings/kustomization.yaml", "kubernetes/settings/kustomization.yaml"},
-	{"kubernetes/settings/dns-vars.yaml", "kubernetes/settings/dns-vars.yaml"},
-	{"kubernetes/settings/azure-dns-vars.yaml", "kubernetes/settings/azure-dns-vars.yaml"},
-	{"kubernetes/settings/operator-oidc-vars.yaml", "kubernetes/settings/operator-oidc-vars.yaml"},
-	{"kubernetes/settings/repo-vars.yaml", "kubernetes/settings/repo-vars.yaml"},
-}
 
 // Tools says where a project's autark8s tools come from: Release is a release's tag, Folder a folder
 // that holds the tree, relative to the project.
@@ -71,45 +51,22 @@ func ParseTools(value string) (Tools, error) {
 	return Tools{Release: value}, nil
 }
 
-// Init makes dir a project: a git repository if it is not in one, the project file, mise.toml with
-// the tools, the coding agents' instructions, the ignore and format files, the API servers' sign-in file, the Ansible collections and the
-// settings every cluster shares. It returns what it created; a file already there is
-// kept, except the project file, which makes it fail with ErrExists.
+// Init makes dir a project: a git repository if it is not in one, the project file, and every starter
+// file Generate writes. It returns what it created; a starter file already there is kept, and the
+// project file already there makes it fail with ErrExists.
 func Init(dir string, tools Tools) ([]string, error) {
 	if err := writeNew(filepath.Join(dir, File), settings); err != nil {
 		return nil, err
 	}
 	created := []string{File}
-	keep := func(name string, content []byte) error {
-		err := writeNew(filepath.Join(dir, name), content)
-		if errors.Is(err, ErrExists) {
-			return nil
-		}
-		if err == nil {
-			created = append(created, name)
-		}
-		return err
-	}
-	for _, name := range []string{"mise.toml", "ansible/requirements.yml", "AGENTS.md"} {
-		tmpl, err := template.New(filepath.Base(name)+".tmpl").Delims("[[", "]]").ParseFS(starter, "starter/"+name+".tmpl")
-		if err != nil {
-			return created, err
-		}
-		var out bytes.Buffer
-		if err := tmpl.Execute(&out, tools); err != nil {
-			return created, err
-		}
-		if err := keep(name, out.Bytes()); err != nil {
-			return created, err
-		}
-	}
+	keep := func() (bool, error) { return false, nil }
 	for _, f := range starterFiles {
-		raw, err := starter.ReadFile("starter/" + f[0])
+		wrote, err := Generate(dir, f.path, tools, keep)
 		if err != nil {
 			return created, err
 		}
-		if err := keep(f[1], raw); err != nil {
-			return created, err
+		if wrote {
+			created = append(created, f.path)
 		}
 	}
 	made, err := gitInit(dir)

@@ -41,6 +41,8 @@ Two tests settle most pages:
 
 The releases' notes in `docs/releases/` are not in `nav.yaml` either: the website builds its releases pages from them.
 
+A page writes `@AUTARK8S_TAG@` where a release's tag goes, never a fixed one. The website puts the tag of the docs it builds in its place, and the latest release's in the docs it builds from `main`. The CLI's reference has it from `cli/gendocs`, which builds the command with the marker as its version.
+
 ## 4. Names
 
 - **A file name** is lowercase words joined by `-`, and says what the page is about: `dns-and-certificates.md`, `add-a-host-to-a-cluster.md`.

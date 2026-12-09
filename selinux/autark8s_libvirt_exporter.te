@@ -1,0 +1,22 @@
+policy_module(autark8s_libvirt_exporter, 1.0.0)
+
+########################################
+#
+# The libvirt exporter: libvirt's state, read-only, over its local sockets
+#
+
+autark8s_collector_template(libvirt_exporter)
+
+optional_policy(`
+	gen_require(`
+		attribute virt_driver_domain;
+		type virtd_t;
+	')
+
+	# Every entry point: libvirtd, or a modular daemon such as virtproxyd or virtqemud.
+	virt_stream_connect(autark8s_libvirt_exporter_t)
+
+	# The daemon identifies a client from its process state.
+	ps_process_pattern(virtd_t, autark8s_libvirt_exporter_t)
+	ps_process_pattern(virt_driver_domain, autark8s_libvirt_exporter_t)
+')

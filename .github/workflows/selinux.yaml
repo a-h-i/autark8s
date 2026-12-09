@@ -1,0 +1,69 @@
+name: selinux
+# Builds the SELinux policy modules for each distribution, in its build-tools image, and checks
+# that the policy grants what each module's .checks file lists (selinux/Makefile, `make check`), and
+# builds and lints the packages, then installs, upgrades and erases them in the image (`make test-rpm`).
+# The run keeps sediff's report of the policy against the release's (`make diff`) as an artifact.
+# On a pull request it also keeps what the pull request changes in the policy (selinux/delta),
+# and shows it in the job summary.
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - selinux/**
+      - images/alma-build-tools/**
+      - images/fedora-build-tools/**
+      - .github/workflows/selinux.yaml
+  pull_request:
+    paths: *paths
+permissions:
+  contents: read
+concurrency:
+  group: selinux-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        dist: [alma, fedora]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The pull request's base, for selinux/delta.
+          fetch-depth: 0
+      - name: Build, check and report
+        env:
+          IMAGE_RUNTIME: docker
+          DIST: ${{ matrix.dist }}
+        run: make -C selinux check diff test-rpm DIST="$DIST"
+      - name: What the pull request changes in the policy
+        if: github.event_name == 'pull_request'
+        env:
+          IMAGE_RUNTIME: docker
+          DIST: ${{ matrix.dist }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          out=$(selinux/delta "$BASE" "$DIST")
+          {
+            echo "### $DIST: what this pull request changes in the policy"
+            if [[ -z $out ]]; then
+              echo "The base has no SELinux policy to compare with."
+            elif [[ ! -s $out ]]; then
+              echo "Nothing."
+            else
+              echo "$(wc -l <"$out") lines; the first 300, the rest in the artifact:"
+              echo '```text'
+              head -n 300 "$out"
+              echo '```'
+            fi
+          } >>"$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: selinux-${{ matrix.dist }}
+          path: |
+            selinux/build/*/sediff.txt
+            selinux/build/delta-*.txt
+            selinux/build/*/rpm/RPMS/noarch/*.rpm
+          if-no-files-found: ignore

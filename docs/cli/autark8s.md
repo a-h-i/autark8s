@@ -6,7 +6,7 @@ Create and maintain autark8s projects
 
 **Synopsis**
 
-Creates an autark8s project and adds its parts to it: hosts, clusters, vSwitches, components and admins. Starter files pass their schemas, and a command never replaces a file that exists: it stops instead. The project's shared files, such as `autark8s.yaml`, `.sops.yaml` and a cluster's `kustomization.yaml` files, it edits in place.
+Creates an autark8s project and adds its parts to it: hosts, clusters, vSwitches, components and admins. Starter files pass their schemas, and a command never replaces a file that exists: it stops instead. `autark8s generate` is the one exception, and asks first. The project's shared files, such as `autark8s.yaml`, `.sops.yaml` and a cluster's `kustomization.yaml` files, it edits in place.
 
 A command works on the nearest folder, from the working folder upwards, that holds `autark8s.yaml`. `--project` starts the search in another folder.
 
@@ -32,6 +32,7 @@ A command works on the nearest folder, from the working folder upwards, that hol
 * [autark8s add](#autark8s-add)	 - Add a part to the project
 * [autark8s admin](#autark8s-admin)	 - Manage the project's admins
 * [autark8s cluster](#autark8s-cluster)	 - Manage a cluster's settings in the project
+* [autark8s generate](#autark8s-generate)	 - Write one of init's starter files again
 * [autark8s init](#autark8s-init)	 - Make a folder an autark8s project
 * [autark8s sops](#autark8s-sops)	 - Manage the project's SOPS configuration
 * [autark8s state](#autark8s-state)	 - Manage where the clusters' OpenTofu state is kept
@@ -616,6 +617,45 @@ autark8s cluster add:age <cluster> <age recipient> [flags]
 
 * [autark8s cluster](#autark8s-cluster)	 - Manage a cluster's settings in the project
 
+## autark8s generate
+
+Write one of init's starter files again
+
+**Synopsis**
+
+Writes each named starter file, by its path in the project, as `autark8s init` does: `mise.toml`, `ansible/requirements.yml`, `AGENTS.md`, `.gitignore`, `.editorconfig`, `.prettierrc.yaml`, `.prettierignore`, `.gitleaks.toml`, `talos/oidc.yaml`, `kubernetes/settings/kustomization.yaml`, `kubernetes/settings/dns-vars.yaml`, `kubernetes/settings/azure-dns-vars.yaml`, `kubernetes/settings/operator-oidc-vars.yaml`, `kubernetes/settings/repo-vars.yaml`.
+
+A file already there is replaced only once you answer yes, or with `--yes`; what it held is lost, so commit it first. Without a terminal to ask on and without `--yes`, it is kept.
+
+```text
+autark8s generate <file>... [flags]
+```
+
+**Examples**
+
+```text
+  autark8s generate AGENTS.md .gitleaks.toml
+  autark8s generate mise.toml --yes
+```
+
+**Options**
+
+```text
+  -h, --help           help for generate
+      --tools string   the autark8s tools to pin: a release's tag, or a folder that holds the tree (default "@AUTARK8S_TAG@")
+  -y, --yes            replace a file already there without asking
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s](#autark8s)	 - Create and maintain autark8s projects
+
 ## autark8s init
 
 Make a folder an autark8s project
@@ -629,7 +669,7 @@ Makes the folder a git repository if it is not in one, and writes:
 - `.gitignore`, `.editorconfig` and Prettier's two files;
 - `talos/oidc.yaml`, `ansible/requirements.yml` and `kubernetes/settings/`, with placeholder values.
 
-The folder is created if it does not exist. A file already there is kept; a project file already there stops it.
+The folder is created if it does not exist. A file already there is kept; a project file already there stops it. `autark8s generate` writes a starter file again.
 
 ```text
 autark8s init [directory] [flags]
@@ -639,14 +679,14 @@ autark8s init [directory] [flags]
 
 ```text
   autark8s init infra
-  autark8s init --tools v0.0.1
+  autark8s init --tools @AUTARK8S_TAG@
 ```
 
 **Options**
 
 ```text
   -h, --help           help for init
-      --tools string   the autark8s tools to pin: a release's tag, or a folder that holds the tree (default: this CLI's release)
+      --tools string   the autark8s tools to pin: a release's tag, or a folder that holds the tree (default "@AUTARK8S_TAG@")
 ```
 
 **Options inherited from parent commands**

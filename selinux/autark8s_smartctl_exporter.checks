@@ -1,0 +1,13 @@
+# The permissions the smartctl exporter's job needs: smartctl run in fsadm_t, and its output read.
+init_t autark8s_smartctl_exporter_exec_t file execute
+init_t autark8s_smartctl_exporter_t process2 nnp_transition
+autark8s_smartctl_exporter_t autark8s_smartctl_exporter_port_t tcp_socket name_bind
+autark8s_smartctl_exporter_t fsadm_exec_t file execute
+autark8s_smartctl_exporter_t fsadm_t process transition
+autark8s_smartctl_exporter_t fsadm_t process2 nnp_transition
+fsadm_t autark8s_smartctl_exporter_t fifo_file write
+fsadm_t autark8s_smartctl_exporter_t fd use
+fsadm_t autark8s_smartctl_exporter_t process sigchld
+autark8s_smartctl_exporter_t device_t lnk_file read
+autark8s_smartctl_exporter_t fixed_disk_device_t blk_file getattr
+portcon tcp 9633 autark8s_smartctl_exporter_port_t

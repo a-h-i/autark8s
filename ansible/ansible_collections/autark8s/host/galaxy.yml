@@ -22,4 +22,5 @@ dependencies:
   community.libvirt: ">=2.4.0"
 build_ignore:
   - .ansible
+  - tests
   - .ansible-lint
