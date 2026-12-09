@@ -1,0 +1,69 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package update
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+)
+
+func git(root string, args ...string) (string, error) {
+	cmd := exec.Command("git", append([]string{"-C", root}, args...)...)
+	var out, errOut bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errOut
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(errOut.String()))
+	}
+	return strings.TrimRight(out.String(), "\n"), nil
+}
+
+// trackedChanges lists the tracked files with uncommitted changes.
+func trackedChanges(root string) ([]string, error) {
+	out, err := git(root, "status", "--porcelain", "--untracked-files=no")
+	if err != nil || out == "" {
+		return nil, err
+	}
+	return strings.Split(out, "\n"), nil
+}
+
+// freeBranch returns deps/autark8s, or deps/autark8s-1, -2, … when the name is taken.
+func freeBranch(root string) (string, error) {
+	for n := 0; ; n++ {
+		name := "deps/autark8s"
+		if n > 0 {
+			name = fmt.Sprintf("%s-%d", name, n)
+		}
+		if _, err := git(root, "rev-parse", "--verify", "--quiet", "refs/heads/"+name); err != nil {
+			return name, nil
+		}
+	}
+}
+
+// commit stages the files, those that are there and not ignored, and commits them.
+func commit(root, message string, files []string) error {
+	var add []string
+	for _, f := range files {
+		if _, err := os.Stat(filepath.Join(root, f)); err != nil {
+			continue
+		}
+		if _, err := git(root, "ls-files", "--error-unmatch", f); err == nil {
+			add = append(add, f)
+		} else if _, err := git(root, "check-ignore", "-q", f); err != nil {
+			add = append(add, f)
+		}
+	}
+	if len(add) == 0 {
+		return fmt.Errorf("nothing to commit for %q", message)
+	}
+	if _, err := git(root, append([]string{"add", "--ignore-errors", "--"}, add...)...); err != nil {
+		return err
+	}
+	_, err := git(root, "commit", "--quiet", "-m", message)
+	return err
+}

@@ -1,0 +1,43 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package cmd
+
+import (
+	"github.com/spf13/cobra"
+
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
+	"github.com/a-h-i/autark8s/cli/internal/update"
+)
+
+func updateCommand() *cobra.Command {
+	var to string
+	var yes bool
+	cmd := &cobra.Command{
+		Use:   "update",
+		Short: "Move the project to a newer release of autark8s",
+		Long: "Moves the project from the release it pins to the newest full release GitHub lists, or to `--to`, one release at a time, " +
+			"on a new branch `deps/autark8s` (`deps/autark8s-1`, … when the name is taken) made from HEAD, with one commit per release: " +
+			"`chore(deps): update autark8s to vX.Y.Z`. It changes only files, never a cluster or a host, and pushes nothing.\n\n" +
+			"Each commit moves every pin of the release: `mise.toml`, `ansible/requirements.yml`, each cluster's OpenTofu modules and each cluster's OCIRepository. " +
+			"It refuses a project with uncommitted changes to tracked files, with a pin on a folder, or whose pins name different releases.\n\n" +
+			"At the end it asks to run `mise install` and `mise run ansible-deps`, and prints each release's notes: what to run on clusters and hosts is there.",
+		Example: "  autark8s update\n  autark8s update --to v0.2.0 --yes",
+		Args:    cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			root, err := flags.ProjectRoot(cmd)
+			if err != nil {
+				return err
+			}
+			return update.Run(update.Options{
+				Root: root, To: to, Yes: yes,
+				Releases: update.GitHub{}, Digests: update.Registry{}, Snapshots: update.Registered(),
+				Run: update.Exec, In: cmd.InOrStdin(), Out: cmd.OutOrStdout(),
+			})
+		},
+	}
+	cmd.Flags().StringVar(&to, "to", "", "the release to move to, a release candidate too (default: the newest full release)")
+	cmd.Flags().BoolVar(&yes, "yes", false, "run mise install and mise run ansible-deps without asking")
+	return cmd
+}
