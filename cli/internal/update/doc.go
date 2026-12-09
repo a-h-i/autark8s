@@ -11,7 +11,7 @@
 // releases GitHub lists, and the target, which may be a release candidate. It makes the branch
 // deps/autark8s (freeBranch) and takes each version in turn: Snapshots.For gives the version's
 // Snapshot, an ordered list of Step values, and Pseudo is the snapshot of a version with none of its
-// own; a registered one adds steps after the pin step, such as AddFile for a file the project lacks. PinStep, the one step of the pseudo snapshot, moves every pin through the keys of its file
+// own; a registered one adds steps after the pin step, such as AddFile for a file the project lacks and SignatureCheck for a block missing from the clusters' OCIRepository. PinStep, the one step of the pseudo snapshot, moves every pin through the keys of its file
 // (mise.toml, ansible/requirements.yml, each cluster's main.tf and OCIRepository). The version's
 // changes become one commit. Run ends by asking to install the dependencies and printing each
 // version's release-notes link.
