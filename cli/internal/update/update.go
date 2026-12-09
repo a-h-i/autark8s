@@ -22,7 +22,7 @@ type Options struct {
 	To string
 	// Yes installs the dependencies without asking.
 	Yes bool
-	// Version is the running CLI's release; a dev build has none and is never the target's.
+	// Version is the running CLI's release as stamped at build, with or without the leading v; a dev build has none and is never the target's.
 	Version string
 	// Marked says this run was started by another CLI as the target's, so it never starts one.
 	Marked bool
@@ -83,7 +83,7 @@ func Run(o Options) error {
 		fmt.Fprintf(o.Out, "already on %s\n", current.tag)
 		return nil
 	}
-	if o.Version != target.tag {
+	if !o.isCLIOf(target) {
 		return o.handOff(target.tag)
 	}
 	steps, err := versionsBetween(current, target, releases, o.Snapshots.versions())
@@ -147,8 +147,15 @@ func chooseTarget(to string, current version, releases []Release) (version, erro
 	return target, nil
 }
 
+// isCLIOf says whether the running CLI is the target's. A release is stamped without the leading v;
+// a dev build has no release and is never the target's.
+func (o Options) isCLIOf(target version) bool {
+	running, err := parseVersion("v" + strings.TrimPrefix(o.Version, "v"))
+	return err == nil && running.compare(target) == 0
+}
+
 // handOff runs the target's CLI as `mise exec autark8s@<target> -- autark8s update` from the project, with the
-// same flags and TargetRunEnv set, and returns its result. A run already marked as the target's fails
+// --yes when given, --to the target and TargetRunEnv set, and returns its result. A run already marked as the target's fails
 // instead, naming both versions.
 func (o Options) handOff(target string) error {
 	running := o.Version
@@ -159,9 +166,7 @@ func (o Options) handOff(target string) error {
 		return fmt.Errorf("started as the CLI of %s, but this is %s; a run does not start another", target, running)
 	}
 	args := []string{"exec", "autark8s@" + target, "--", "autark8s", "update"}
-	if o.To != "" {
-		args = append(args, "--to", o.To)
-	}
+	args = append(args, "--to", target)
 	if o.Yes {
 		args = append(args, "--yes")
 	}
