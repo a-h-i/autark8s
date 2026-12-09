@@ -6,7 +6,7 @@ min_version = "2026.11.16"
 # uv installs the PyPI tools below with this Python, and records their
 # dependencies in .mise/locks/.
 python = "3.13.18"
-uv = "0.13.10"
+uv = "0.13.13"
 # ansible-core runs the playbooks (autark8s-ansible).
 "pipx:ansible-core" = "2.22.1"
 # opentofu creates the VMs and bootstraps the clusters (autark8s-tofu, the tofu-fmt and tofu-validate checks).

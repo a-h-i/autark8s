@@ -16,7 +16,7 @@ bats = "1.14.0"
 "aqua:shenwei356/rush" = "0.11.1"
 "pipx:ansible-lint" = "26.11.1"
 # uv runs the Python unit tests from their own locked project (the test-python task).
-uv = "0.13.10"
+uv = "0.13.13"
 prettier = "3.10.2"
 shfmt = "3.15.0"
 shellcheck = "0.12.0"
