@@ -120,17 +120,47 @@ flux_clusters() {
   return 0
 }
 
+# release_commit_on_main <owner/repo> <tag>: print the commit <tag> names in github.com/<owner/repo>, or fail unless it is on main.
+release_commit_on_main() {
+  local repo=${1:?} tag=${2:?} body status sha auth=()
+  [[ -n ${GITHUB_TOKEN:-} ]] && auth=(-K -)
+  body=$(printf 'header = "Authorization: Bearer %s"\n' "${GITHUB_TOKEN:-}" \
+    | curl -fsS -m 30 ${auth[@]+"${auth[@]}"} -H 'Accept: application/vnd.github+json' \
+      "https://api.github.com/repos/$repo/compare/main...$tag?per_page=1" 2>&1) \
+    || {
+      echo "cannot ask GitHub where $tag of $repo is: $body" >&2; return 1
+    }
+  status=$(yq -p json -N '.status' <<<"$body")
+  sha=$(yq -p json -N '.merge_base_commit.sha' <<<"$body")
+  [[ ($status == behind || $status == identical) && $sha =~ ^[0-9a-f]{40}$ ]] \
+    || {
+      echo "$tag of $repo is not on its main branch" >&2; return 1
+    }
+  echo "$sha"
+}
+
 # verify_platform <file> <ref> <insecure>: die unless cosign verifies <ref> against an identity of <file>'s keyless verify block.
+# For oci://ghcr.io/<owner>/<repo>/kubernetes, the signature must also come from the workflow run on the file's tag, at that tag's
+# commit, and the commit must be on the repository's main branch.
 verify_platform() {
-  local file=${1:?} ref=${2:?} insecure=${3:?} q='select(.kind == "OCIRepository") | .spec.verify'
-  local n i issuer subject said args=()
-  n=$(yq -N "$q.matchOIDCIdentity | length" "$file")
-  [[ $(yq -N "$q.provider" "$file") == cosign && $(yq -N "$q.secretRef // \"\"" "$file") == "" && $n -gt 0 ]] \
+  local file=${1:?} ref=${2:?} insecure=${3:?} q='select(.kind == "OCIRepository") | .spec'
+  local n i issuer subject said url tag repo sha args=()
+  n=$(yq -N "$q.verify.matchOIDCIdentity | length" "$file")
+  [[ $(yq -N "$q.verify.provider" "$file") == cosign && $(yq -N "$q.verify.secretRef // \"\"" "$file") == "" && $n -gt 0 ]] \
     || die "$file: its verify block is not keyless cosign with matchOIDCIdentity, which is all the autark8s tools verify"
   [[ $insecure == true ]] && args+=(--allow-insecure-registry --allow-http-registry)
+  url=$(yq -N "$q.url" "$file")
+  if [[ $url =~ ^oci://ghcr\.io/([a-z0-9._-]+/[a-z0-9._-]+)/kubernetes$ ]]; then
+    repo=${BASH_REMATCH[1]}
+    tag=$(yq -N "$q.ref.tag // \"\"" "$file")
+    [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] || die "$file: its tag \"$tag\" is not a release, vX.Y.Z or vX.Y.Z-rc.N"
+    sha=$(release_commit_on_main "$repo" "$tag") || die "$ref is not verified: $tag must name a commit on main"
+    args+=(--certificate-github-workflow-repository "$repo" --certificate-github-workflow-ref "refs/tags/$tag"
+      --certificate-github-workflow-sha "$sha")
+  fi
   for ((i = 0; i < n; i++)); do
-    issuer=$(yq -N "$q.matchOIDCIdentity[$i].issuer" "$file")
-    subject=$(yq -N "$q.matchOIDCIdentity[$i].subject" "$file")
+    issuer=$(yq -N "$q.verify.matchOIDCIdentity[$i].issuer" "$file")
+    subject=$(yq -N "$q.verify.matchOIDCIdentity[$i].subject" "$file")
     said=$(cosign verify --certificate-oidc-issuer-regexp "$issuer" --certificate-identity-regexp "$subject" \
       ${args[@]+"${args[@]}"} "$ref" 2>&1 >/dev/null) && return 0
   done
