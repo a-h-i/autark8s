@@ -484,3 +484,64 @@ func TestAnInsecureClusterHasItsDigestReadOverPlainHTTP(t *testing.T) {
 		t.Errorf("the file:\n%s\nwant:\n%s", got, want)
 	}
 }
+
+func TestAnUpdateEndsAtTheFirstVersionThatMustBeDeployedOnItsOwn(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	base := git(t, root, "rev-parse", "--abbrev-ref", "HEAD")
+	list := releases(pinned, "v0.0.3", "v0.0.4", "v0.0.5", "v0.1.0")
+	snapshots := update.Snapshots{
+		"v0.0.4": {Steps: []update.Step{update.PinStep{}}, DeployAlone: true},
+		"v0.0.5": {Steps: []update.Step{update.PinStep{}}, DeployAlone: true},
+	}
+	res, err := runUpdate(t, root, update.Options{Releases: list, Snapshots: snapshots, In: strings.NewReader("n\n")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := git(t, root, "log", "--format=%s", "-3"); got != "chore(deps): update autark8s to v0.0.4\nchore(deps): update autark8s to v0.0.3\ninit" {
+		t.Errorf("commits:\n%s", got)
+	}
+	if !strings.Contains(read(t, root, "mise.toml"), `version = "v0.0.4"`) {
+		t.Error("the pins are not on v0.0.4")
+	}
+	for _, want := range []string{"v0.0.4 must be deployed on its own", "short of v0.1.0", "merge deps/autark8s", "run update again"} {
+		if !strings.Contains(res.out, want) {
+			t.Errorf("the output does not say %q:\n%s", want, res.out)
+		}
+	}
+	if !strings.Contains(res.out, "  mise install\n") || !strings.Contains(res.out, "releases/tag/v0.0.3") || !strings.Contains(res.out, "releases/tag/v0.0.4") || strings.Contains(res.out, "releases/tag/v0.0.5") {
+		t.Errorf("the end of the run is not the usual one, for the versions taken:\n%s", res.out)
+	}
+
+	// The branch is merged: the next run starts from v0.0.4 and stops at the next marked version.
+	git(t, root, "checkout", "-q", base)
+	git(t, root, "merge", "-q", "--ff-only", "deps/autark8s")
+	if _, err := runUpdate(t, root, update.Options{Releases: list, Snapshots: snapshots, Yes: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got := git(t, root, "log", "--format=%s", "-1"); got != "chore(deps): update autark8s to v0.0.5" {
+		t.Errorf("the second run ended with %q", got)
+	}
+	git(t, root, "checkout", "-q", base)
+	git(t, root, "merge", "-q", "--ff-only", "deps/autark8s-1")
+	if _, err := runUpdate(t, root, update.Options{Releases: list, Snapshots: snapshots, Yes: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got := git(t, root, "log", "--format=%s", "-1"); got != "chore(deps): update autark8s to v0.1.0" {
+		t.Errorf("the third run ended with %q", got)
+	}
+}
+
+func TestAMarkedVersionThatIsTheTargetEndsTheUpdateAsAnyOther(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	snapshots := update.Snapshots{"v0.0.4": {Steps: []update.Step{update.PinStep{}}, DeployAlone: true}}
+	res, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4"), Snapshots: snapshots, Yes: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(res.out, "deployed on its own") {
+		t.Errorf("the target said it must be deployed on its own:\n%s", res.out)
+	}
+	if got := git(t, root, "log", "--format=%s", "-2"); got != "chore(deps): update autark8s to v0.0.4\nchore(deps): update autark8s to v0.0.3" {
+		t.Errorf("commits:\n%s", got)
+	}
+}

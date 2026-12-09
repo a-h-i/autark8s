@@ -28,6 +28,8 @@ type Step interface {
 // Snapshot is what it takes to reach a version: its steps, in order.
 type Snapshot struct {
 	Steps []Step
+	// DeployAlone says the version can't be skipped: an update ends at it, and the rest is a later run.
+	DeployAlone bool
 }
 
 // Snapshots holds the snapshot of each version that has its own; every other version gets the pseudo snapshot.
