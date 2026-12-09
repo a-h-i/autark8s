@@ -676,3 +676,57 @@ func TestACLIStampedWithoutTheVMatchesATargetWithIt(t *testing.T) {
 		}
 	}
 }
+
+// withoutGitleaks makes the project what v0.0.2 rendered: no .gitleaks.toml.
+func withoutGitleaks(t *testing.T, root string) {
+	t.Helper()
+	git(t, root, "rm", "-q", ".gitleaks.toml")
+	git(t, root, "commit", "-q", "-m", "remove .gitleaks.toml")
+}
+
+func TestAProjectWithoutGitleaksGetsItInV003sCommitAndTheCheckPasses(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	withoutGitleaks(t, root)
+	start := git(t, root, "rev-parse", "HEAD")
+
+	if _, err := runUpdate(t, root, update.Options{
+		Releases: releases(pinned, "v0.0.3"), Snapshots: update.Registered(), Yes: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	files := strings.Fields(git(t, root, "diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"))
+	if !slices.Contains(files, ".gitleaks.toml") || git(t, root, "rev-list", "--count", start+"..HEAD") != "1" {
+		t.Errorf("v0.0.3's one commit changed %v", files)
+	}
+	if !strings.Contains(read(t, root, ".gitleaks.toml"), "useDefault = true") {
+		t.Errorf(".gitleaks.toml:\n%s", read(t, root, ".gitleaks.toml"))
+	}
+	gitleaks, err := exec.LookPath("gitleaks")
+	if err != nil {
+		t.Skip("gitleaks is not installed")
+	}
+	check := exec.Command(gitleaks, "dir", ".", "--config", ".gitleaks.toml", "--no-banner", "--log-level", "error")
+	check.Dir = root
+	if out, err := check.CombinedOutput(); err != nil {
+		t.Errorf("gitleaks: %v\n%s", err, out)
+	}
+}
+
+func TestAProjectThatHasGitleaksKeepsItAsItIs(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	own := "title = \"mine\"\n"
+	if err := os.WriteFile(filepath.Join(root, ".gitleaks.toml"), []byte(own), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(t, root, "commit", "-q", "-am", "own gitleaks config")
+
+	if _, err := runUpdate(t, root, update.Options{
+		Releases: releases(pinned, "v0.0.3"), Snapshots: update.Registered(), Yes: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, root, ".gitleaks.toml"); got != own {
+		t.Errorf(".gitleaks.toml changed:\n%s", got)
+	}
+}

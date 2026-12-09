@@ -7,6 +7,8 @@
 
 package update
 
+import _ "embed"
+
 // Runner runs a command in dir, showing its output.
 type Runner func(dir, name string, args ...string) error
 
@@ -37,7 +39,14 @@ type Snapshot struct {
 type Snapshots map[string]Snapshot
 
 // registered is the CLI's own registry. A version is added here, in the release that makes it.
-var registered = Snapshots{}
+var registered = Snapshots{
+	"v0.0.3": {Steps: []Step{PinStep{}, AddFile{Path: ".gitleaks.toml", Content: gitleaksV003}}},
+}
+
+// gitleaksV003 is .gitleaks.toml as v0.0.3 ships it.
+//
+//go:embed snapshots/v0.0.3/gitleaks.toml
+var gitleaksV003 string
 
 // For returns the version's snapshot.
 func (s Snapshots) For(version string) Snapshot {
