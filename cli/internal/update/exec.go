@@ -11,6 +11,14 @@ import (
 	"os/exec"
 )
 
+// ExecEnv is Exec with env added to the environment.
+func ExecEnv(dir string, env []string, name string, args ...string) error {
+	cmd := exec.Command(name, args...)
+	cmd.Dir, cmd.Env = dir, append(os.Environ(), env...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	return cmd.Run()
+}
+
 // Exec runs a command in dir with the terminal's output.
 func Exec(dir, name string, args ...string) error {
 	cmd := exec.Command(name, args...)

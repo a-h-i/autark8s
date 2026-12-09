@@ -5,6 +5,8 @@
 package cmd
 
 import (
+	"os"
+
 	"github.com/spf13/cobra"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
@@ -12,7 +14,8 @@ import (
 )
 
 // updateCommand is `autark8s update`: it runs update.Run on the project with GitHub, the OCI registry and mise.
-func updateCommand() *cobra.Command {
+// version is the running CLI's release, and the marker variable says another CLI started it.
+func updateCommand(version string) *cobra.Command {
 	var to string
 	var yes bool
 	cmd := &cobra.Command{
@@ -23,6 +26,7 @@ func updateCommand() *cobra.Command {
 			"`chore(deps): update autark8s to vX.Y.Z`. It changes only files, never a cluster or a host, and pushes nothing.\n\n" +
 			"Each commit moves every pin of the release: `mise.toml`, `ansible/requirements.yml`, each cluster's OpenTofu modules and each cluster's OCIRepository. " +
 			"It refuses a project with uncommitted changes to tracked files, with a pin on a folder, or whose pins name different releases.\n\n" +
+			"When this is not the CLI of the release it moves to, it runs that release's CLI with `mise exec` and leaves the update to it.\n\n" +
 			"At the end it asks to run `mise install` and `mise run ansible-deps`, and prints each release's notes: what to run on clusters and hosts is there.",
 		Example: "  autark8s update\n  autark8s update --to v0.2.0 --yes",
 		Args:    cobra.NoArgs,
@@ -33,6 +37,7 @@ func updateCommand() *cobra.Command {
 			}
 			return update.Run(update.Options{
 				Root: root, To: to, Yes: yes,
+				Version: version, Marked: os.Getenv(update.TargetRunEnv) != "", Handoff: update.ExecEnv,
 				Releases: update.GitHub{}, Digests: update.Registry{}, Snapshots: update.Registered(),
 				Run: update.Exec, In: cmd.InOrStdin(), Out: cmd.OutOrStdout(),
 			})

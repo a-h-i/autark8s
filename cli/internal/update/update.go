@@ -21,7 +21,13 @@ type Options struct {
 	// To is the release to reach; empty is the newest full release.
 	To string
 	// Yes installs the dependencies without asking.
-	Yes       bool
+	Yes bool
+	// Version is the running CLI's release as stamped at build, with or without the leading v; a dev build has none and is never the target's.
+	Version string
+	// Marked says this run was started by another CLI as the target's, so it never starts one.
+	Marked bool
+	// Handoff runs a command in dir with extra environment variables, passing its exit status on in its error.
+	Handoff   Handoff
 	Releases  Releases
 	Digests   Digests
 	Snapshots Snapshots
@@ -30,9 +36,16 @@ type Options struct {
 	Out       io.Writer
 }
 
+// TargetRunEnv is the environment variable that marks a run started as the target's CLI.
+const TargetRunEnv = "AUTARK8S_UPDATE_TARGET_RUN"
+
+// Handoff runs a command in dir with env added to the environment, showing its output.
+type Handoff func(dir string, env []string, name string, args ...string) error
+
 // Run updates the project: it refuses a project with a pin on a folder, pins on different releases or
 // uncommitted changes to tracked files, makes the branch from HEAD, commits each version, then offers to
-// install the dependencies and prints the release-notes links. It changes files only.
+// install the dependencies and prints the release-notes links. It changes files only. When the running
+// CLI is not the target's, it runs the target's through mise instead (handOff).
 func Run(o Options) error {
 	pins, err := readPins(o.Root)
 	if err != nil {
@@ -69,6 +82,9 @@ func Run(o Options) error {
 	if target.tag == current.tag {
 		fmt.Fprintf(o.Out, "already on %s\n", current.tag)
 		return nil
+	}
+	if !o.isCLIOf(target) {
+		return o.handOff(target.tag)
 	}
 	steps, err := versionsBetween(current, target, releases, o.Snapshots.versions())
 	if err != nil {
@@ -129,6 +145,33 @@ func chooseTarget(to string, current version, releases []Release) (version, erro
 		return version{}, fmt.Errorf("--to: %s is older than the pinned %s; update only moves forward", to, current.tag)
 	}
 	return target, nil
+}
+
+// isCLIOf says whether the running CLI is the target's. A release is stamped without the leading v;
+// a dev build has no release and is never the target's.
+func (o Options) isCLIOf(target version) bool {
+	running, err := parseVersion("v" + strings.TrimPrefix(o.Version, "v"))
+	return err == nil && running.compare(target) == 0
+}
+
+// handOff runs the target's CLI as `mise exec autark8s@<target> -- autark8s update` from the project, with the
+// --yes when given, --to the target and TargetRunEnv set, and returns its result. A run already marked as the target's fails
+// instead, naming both versions.
+func (o Options) handOff(target string) error {
+	running := o.Version
+	if running == "" {
+		running = "a dev build"
+	}
+	if o.Marked {
+		return fmt.Errorf("started as the CLI of %s, but this is %s; a run does not start another", target, running)
+	}
+	args := []string{"exec", "autark8s@" + target, "--", "autark8s", "update"}
+	args = append(args, "--to", target)
+	if o.Yes {
+		args = append(args, "--yes")
+	}
+	fmt.Fprintf(o.Out, "running the CLI of %s (this is %s)\n", target, running)
+	return o.Handoff(o.Root, []string{TargetRunEnv + "=1"}, "mise", args...)
 }
 
 // apply runs the version's snapshot and commits what it changed.

@@ -7,6 +7,7 @@ package update_test
 import (
 	"bytes"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -145,6 +147,15 @@ func runUpdate(t *testing.T, root string, o update.Options) (outcome, error) {
 	if o.Digests == nil {
 		o.Digests = d
 	}
+	if o.Version == "" {
+		o.Version = strings.TrimPrefix(targetOf(o), "v")
+	}
+	if o.Handoff == nil {
+		o.Handoff = func(string, []string, string, ...string) error {
+			t.Error("the update was handed to another CLI")
+			return nil
+		}
+	}
 	if o.In == nil {
 		o.In = strings.NewReader("")
 	}
@@ -153,6 +164,29 @@ func runUpdate(t *testing.T, root string, o update.Options) (outcome, error) {
 	}
 	err := update.Run(o)
 	return outcome{out.String(), c, d}, err
+}
+
+// targetOf is the release an update with these options reaches: the CLI that is the target's.
+func targetOf(o update.Options) string {
+	if o.To != "" {
+		return o.To
+	}
+	newest := ""
+	for _, r := range o.Releases.(fakeReleases) {
+		if !r.Prerelease && (newest == "" || slices.Compare(versionNums(r.Tag), versionNums(newest)) > 0) {
+			newest = r.Tag
+		}
+	}
+	return newest
+}
+
+func versionNums(tag string) []int {
+	var out []int
+	for _, p := range strings.Split(strings.TrimPrefix(tag, "v"), ".") {
+		n, _ := strconv.Atoi(p)
+		out = append(out, n)
+	}
+	return out
 }
 
 // bump is what a file holds once its pins name release instead of v0.0.2.
@@ -543,5 +577,102 @@ func TestAMarkedVersionThatIsTheTargetEndsTheUpdateAsAnyOther(t *testing.T) {
 	}
 	if got := git(t, root, "log", "--format=%s", "-2"); got != "chore(deps): update autark8s to v0.0.4\nchore(deps): update autark8s to v0.0.3" {
 		t.Errorf("commits:\n%s", got)
+	}
+}
+
+// handoff records what the CLI hands to mise and answers with exit.
+type handoff struct {
+	dir  string
+	env  []string
+	cmd  string
+	args []string
+	exit error
+}
+
+func (h *handoff) run(dir string, env []string, name string, args ...string) error {
+	h.dir, h.env, h.cmd, h.args = dir, env, name, args
+	return h.exit
+}
+
+func TestACLIThatIsNotTheTargetsRunsTheTargetsFromTheProjectAndReturnsItsExit(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	start := git(t, root, "rev-parse", "HEAD")
+	h := &handoff{exit: errors.New("exit status 3")}
+	_, err := runUpdate(t, root, update.Options{
+		Releases: releases(pinned, "v0.0.3", "v0.1.0"), To: "v0.1.0", Yes: true, Version: "0.0.2", Handoff: h.run,
+	})
+	if err != h.exit {
+		t.Errorf("error %v, want the target's exit %v", err, h.exit)
+	}
+	if h.cmd != "mise" || strings.Join(h.args, " ") != "exec autark8s@v0.1.0 -- autark8s update --to v0.1.0 --yes" {
+		t.Errorf("ran %s %v", h.cmd, h.args)
+	}
+	if h.dir != root {
+		t.Errorf("ran in %s, want the project %s", h.dir, root)
+	}
+	if !slices.Contains(h.env, update.TargetRunEnv+"=1") {
+		t.Errorf("the run is not marked as the target's: %v", h.env)
+	}
+	if git(t, root, "rev-parse", "HEAD") != start || git(t, root, "branch", "--list", "deps/*") != "" {
+		t.Error("the older CLI changed the repository")
+	}
+}
+
+func TestTheHandedOffRunIsAlwaysGivenTheTargetAndYesOnlyWhenAsked(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	h := &handoff{}
+	if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), Version: "0.0.2", Handoff: h.run}); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(h.args, " "); got != "exec autark8s@v0.0.3 -- autark8s update --to v0.0.3" {
+		t.Errorf("ran mise %s", got)
+	}
+}
+
+func TestAMarkedRunThatIsNotTheTargetsFailsInsteadOfStartingAnother(t *testing.T) {
+	for _, version := range []string{"0.0.2", "dev"} {
+		root := newProject(t, pinned, "a")
+		start := git(t, root, "rev-parse", "HEAD")
+		h := &handoff{}
+		_, err := runUpdate(t, root, update.Options{
+			Releases: releases(pinned, "v0.1.0"), Version: version, Marked: true, Handoff: h.run,
+		})
+		if err == nil || !strings.Contains(err.Error(), "v0.1.0") || !strings.Contains(err.Error(), version) {
+			t.Errorf("%s: error %v, want one naming both versions", version, err)
+		}
+		if h.cmd != "" || git(t, root, "rev-parse", "HEAD") != start {
+			t.Errorf("%s: the run went on", version)
+		}
+	}
+}
+
+func TestTheTargetsCLIRunsTheUpdateItselfEvenWhenMarked(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	h := &handoff{}
+	if _, err := runUpdate(t, root, update.Options{
+		Releases: releases(pinned, "v0.0.3"), Version: "0.0.3", Marked: true, Yes: true, Handoff: h.run,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if h.cmd != "" {
+		t.Error("the target's CLI started another")
+	}
+	if git(t, root, "log", "-1", "--format=%s") != "chore(deps): update autark8s to v0.0.3" {
+		t.Error("the update was not made")
+	}
+}
+
+func TestACLIStampedWithoutTheVMatchesATargetWithIt(t *testing.T) {
+	for _, marked := range []bool{false, true} {
+		root := newProject(t, pinned, "a")
+		h := &handoff{}
+		if _, err := runUpdate(t, root, update.Options{
+			Releases: releases(pinned, "v0.0.4"), Version: "0.0.4", Marked: marked, Yes: true, Handoff: h.run,
+		}); err != nil {
+			t.Fatalf("marked %v: %v", marked, err)
+		}
+		if h.cmd != "" || git(t, root, "log", "-1", "--format=%s") != "chore(deps): update autark8s to v0.0.4" {
+			t.Errorf("marked %v: the update was not made by this CLI", marked)
+		}
 	}
 }
