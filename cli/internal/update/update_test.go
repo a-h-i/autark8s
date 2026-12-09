@@ -339,7 +339,7 @@ func TestAFormattedMiseTomlKeepsItsCommentsAndLayout(t *testing.T) {
 	root := newProject(t, pinned, "a")
 	write(t, root, "mise.toml", `# my tools
 include = [
-  "git::https://github.com/a-h-i/autark8s.git//autark8s-tools/mise.toml?ref=v0.0.2", # the scripts
+	"git::https://github.com/a-h-i/autark8s.git//autark8s-tools/mise.toml?ref=v0.0.2", # the scripts
 ]
 
 [tool_alias]
@@ -360,7 +360,7 @@ prettier = "3.10.2"
 	}
 	if got, want := read(t, root, "mise.toml"), strings.ReplaceAll(`# my tools
 include = [
-  "git::https://github.com/a-h-i/autark8s.git//autark8s-tools/mise.toml?ref=v0.0.2", # the scripts
+	"git::https://github.com/a-h-i/autark8s.git//autark8s-tools/mise.toml?ref=v0.0.2", # the scripts
 ]
 
 [tool_alias]
