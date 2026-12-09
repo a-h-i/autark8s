@@ -484,3 +484,54 @@ TOOL
   [ "$status" -ne 0 ]
   [[ "$output" == *autark8s.yaml* ]]
 }
+
+# platform_fixture: cluster p pins a release by digest; flux and a BSD mv, which has no -T, go first on PATH.
+# The flux stub records each pull to $BATS_TEST_TMPDIR/pulls and writes a file into --output; with
+# STUB_RACE set, it first fills the cache itself, as another run that finished first would.
+platform_fixture() {
+  mkdir -p "$fx/kubernetes/p" "$BATS_TEST_TMPDIR/bin"
+  printf 'kind: OCIRepository\nspec:\n  url: oci://registry.test/autark8s/kubernetes\n  ref:\n    digest: sha256:abc\n' >"$fx/kubernetes/p/p.autark8s.yaml"
+  export XDG_CACHE_HOME=$home/cache REAL_MV
+  REAL_MV=$(command -v mv)
+  cat >"$BATS_TEST_TMPDIR/bin/flux" <<'STUB'
+#!/usr/bin/env bash
+echo "flux $*" >>"$BATS_TEST_TMPDIR/pulls"
+while (($#)); do [[ $1 == --output ]] && out=$2; shift; done
+if [[ -n ${STUB_RACE:-} ]]; then mkdir -p "$XDG_CACHE_HOME/autark8s/kubernetes/abc" && echo other >"$XDG_CACHE_HOME/autark8s/kubernetes/abc/cluster"; fi
+echo pulled >"$out/cluster"
+STUB
+  cat >"$BATS_TEST_TMPDIR/bin/mv" <<'STUB'
+#!/usr/bin/env bash
+for a; do
+  if [[ $a == -T ]]; then
+    echo "mv: illegal option -- T" >&2
+    echo "usage: mv [-f | -i | -n] [-hv] source target" >&2
+    exit 64
+  fi
+done
+exec "$REAL_MV" "$@"
+STUB
+  chmod +x "$BATS_TEST_TMPDIR/bin/flux" "$BATS_TEST_TMPDIR/bin/mv"
+  PATH=$BATS_TEST_TMPDIR/bin:$PATH
+}
+
+@test "platform_dir pulls the pinned release once into the cache, with BSD mv too" {
+  platform_fixture
+  run platform_dir p
+  [ "$status" -eq 0 ]
+  [ "$output" = "$home/cache/autark8s/kubernetes/abc" ]
+  [ "$(cat "$output/cluster")" = pulled ]
+  run platform_dir p
+  [ "$status" -eq 0 ]
+  [ "$(wc -l <"$BATS_TEST_TMPDIR/pulls")" -eq 1 ]
+}
+
+@test "platform_dir keeps the cache another run filled first, and leaves nothing of its own pull in it" {
+  platform_fixture
+  STUB_RACE=1 run platform_dir p
+  [ "$status" -eq 0 ]
+  [ "$output" = "$home/cache/autark8s/kubernetes/abc" ]
+  [ "$(cat "$output/cluster")" = other ]
+  [ "$(ls -A "$output")" = cluster ]
+  [ -z "$(ls -A "$home/cache/autark8s/kubernetes" | grep -v '^abc$')" ]
+}

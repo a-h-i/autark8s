@@ -9,7 +9,7 @@
 #
 # --tree checks another checkout, such as an older commit's worktree; the image
 # is still built from this one. CHECK ARGS go to autark8s-check inside the image
-# (default: --skip talos-validate).
+# (default: --skip talos-validate --skip format).
 # BSD_USERLAND_RUNTIME picks podman or docker; otherwise podman, else docker.
 set -euo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)

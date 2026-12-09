@@ -210,6 +210,61 @@ go_module() {
   [[ "$output" == *"tools/x/g.go"* ]]
 }
 
+# format_stub: a stub `mise` first on PATH, called as `mise -C <copy> run --force format`. Its formatter turns
+# "LOUD" into "quiet" in every .txt file of the copy, logs the folder it ran in, and exits STUB_STATUS.
+format_stub() {
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  cat >"$BATS_TEST_TMPDIR/bin/mise" <<STUB
+#!/bin/sh
+echo "\$2" >>"$BATS_TEST_TMPDIR/seen"
+find "\$2" -name '*.txt' -not -path '*/.git/*' -exec sed -i.bak 's/LOUD/quiet/' {} +
+find "\$2" -name '*.bak' -exec rm {} +
+[ -z "\${STUB_STATUS:-}" ] || echo "formatter broke"
+exit \${STUB_STATUS:-0}
+STUB
+  chmod +x "$BATS_TEST_TMPDIR/bin/mise"
+  PATH=$BATS_TEST_TMPDIR/bin:$PATH
+  echo quiet >"$fx/a.txt"
+  mkdir -p "$fx/sub"
+  echo quiet >"$fx/sub/b.txt"
+}
+
+@test "format passes when the formatters change nothing, and runs them outside the tree" {
+  format_stub
+  run autark8s_check --root "$fx" --only format
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"PASS format"* ]]
+  [ -s "$BATS_TEST_TMPDIR/seen" ]
+  [[ "$(cat "$BATS_TEST_TMPDIR/seen")" != "$fx" ]]
+}
+
+@test "format fails on a file the formatters would change, names it and leaves the tree alone" {
+  format_stub
+  echo LOUD >"$fx/sub/b.txt"
+  run autark8s_check --root "$fx" --only format
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"sub/b.txt"* ]]
+  [[ "$output" != *"a.txt"* ]]
+  [ "$(cat "$fx/sub/b.txt")" = LOUD ]
+}
+
+@test "format skips a file git ignores" {
+  format_stub
+  git -C "$fx" init -q
+  echo ignored.txt >"$fx/.gitignore"
+  echo LOUD >"$fx/ignored.txt"
+  run autark8s_check --root "$fx" --only format
+  [ "$status" -eq 0 ]
+}
+
+@test "format fails when the formatters fail, and shows their output" {
+  format_stub
+  STUB_STATUS=2 run autark8s_check --root "$fx" --only format
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"the formatters failed"* ]]
+  [[ "$output" == *"formatter broke"* ]]
+}
+
 # tofu_module <assert value> [dir]: a module in tofu/<dir> (default modules/x)
 # with output a = 1 and a test that asserts a == <assert value>.
 tofu_module() {

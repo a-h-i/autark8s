@@ -1,0 +1,18 @@
+---
+# The key comes with this collection, from the signed release, not from the server that serves the packages.
+- name: Install the autark8s package signing key
+  ansible.builtin.copy:
+    src: RPM-GPG-KEY-autark8s
+    dest: /etc/pki/rpm-gpg/RPM-GPG-KEY-autark8s
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Add the autark8s package repository
+  ansible.builtin.yum_repository:
+    name: autark8s
+    description: autark8s
+    baseurl: https://rpm.autark8s.org/almalinux/$releasever/$basearch/
+    gpgcheck: true
+    repo_gpgcheck: true
+    gpgkey: file:///etc/pki/rpm-gpg/RPM-GPG-KEY-autark8s

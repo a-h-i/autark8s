@@ -15,6 +15,11 @@
 # next one; when nothing changed, nothing is uploaded.
 # New packages and metadata files are cached for a year, repomd.xml and its
 # signature for five minutes. RPM_SIGNING_KEY: see selinux/sign-repo.
+#
+# For adding the repo by hand, it also publishes the signing key as
+# RPM-GPG-KEY-autark8s and a <distro>/autark8s.repo pointing at both, at
+# PUBLISH_URL (https://rpm.autark8s.org); each only when it differs from the
+# published one, cached for five minutes.
 set -euo pipefail
 [[ $# -eq 1 ]] || {
   echo "usage: selinux/publish alma|fedora" >&2
@@ -24,14 +29,11 @@ dist=$1
 target=${PUBLISH_TARGET:-s3://rpm}
 arches=(x86_64)
 run=images/$dist-build-tools/run
+url=${PUBLISH_URL:-https://rpm.autark8s.org}
+key=ansible/ansible_collections/autark8s/host/roles/autark8s_repo/files/RPM-GPG-KEY-autark8s
 long="public, max-age=31536000, immutable"
 short="public, max-age=300"
 
-rpms=(selinux/build/"$dist"*/rpm/RPMS/*/*.rpm)
-[[ -f ${rpms[0]} ]] || {
-  echo "no packages built for $dist: run make -C selinux rpm DIST=$dist" >&2
-  exit 1
-}
 read -r distro releasever < <("$run" bash -c '. /etc/os-release && echo "$ID" "${VERSION_ID%%.*}"')
 
 s3() {
@@ -53,6 +55,48 @@ push() { # FILE PREFIX/NAME CACHE-CONTROL
   fi
 }
 
+# fetch PREFIX/NAME FILE: the published copy of a file into FILE, or no FILE when there is none.
+fetch() {
+  rm -f "$2"
+  if [[ $target == s3://* ]]; then
+    s3 cp "$target/$1" "$2" 2>/dev/null || rm -f "$2"
+  elif [[ -f $target/$1 ]]; then
+    cp "$target/$1" "$2"
+  fi
+}
+# publish_file FILE PREFIX/NAME: upload FILE when it differs from the published one.
+publish_file() {
+  local published
+  published=$(mktemp)
+  fetch "$2" "$published"
+  if [[ -f $published ]] && cmp -s "$1" "$published"; then
+    echo "$2: unchanged"
+  else
+    push "$1" "$2" "$short"
+    echo "published $2"
+  fi
+  rm -f "$published"
+}
+
+repofile=$(mktemp)
+cat >"$repofile" <<REPO
+[autark8s]
+name=autark8s
+baseurl=$url/$distro/\$releasever/\$basearch/
+enabled=1
+gpgcheck=1
+repo_gpgcheck=1
+gpgkey=$url/RPM-GPG-KEY-autark8s
+REPO
+publish_file "$key" RPM-GPG-KEY-autark8s
+publish_file "$repofile" "$distro/autark8s.repo"
+rm -f "$repofile"
+
+rpms=(selinux/build/"$dist"*/rpm/RPMS/*/*.rpm)
+[[ -f ${rpms[0]} ]] || {
+  echo "no packages built for $dist: run make -C selinux rpm DIST=$dist" >&2
+  exit 1
+}
 for arch in "${arches[@]}"; do
   prefix=$distro/$releasever/$arch
   tree=selinux/build/publish/$prefix
