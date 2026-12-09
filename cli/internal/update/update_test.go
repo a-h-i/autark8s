@@ -1,0 +1,486 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package update_test
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd"
+	"github.com/a-h-i/autark8s/cli/internal/update"
+)
+
+const (
+	artifact = "oci://ghcr.io/a-h-i/autark8s/kubernetes"
+	pinned   = "v0.0.2"
+)
+
+type fakeReleases []update.Release
+
+func (f fakeReleases) List() ([]update.Release, error) { return f, nil }
+
+func releases(tags ...string) fakeReleases {
+	var out fakeReleases
+	for _, tag := range tags {
+		out = append(out, update.Release{Tag: tag, Prerelease: strings.Contains(tag, "-")})
+	}
+	return out
+}
+
+// fakeDigests answers a digest made from the artifact and tag, and records what it was asked.
+type fakeDigests struct{ asked []string }
+
+func (f *fakeDigests) Digest(artifact, tag string, _ bool) (string, error) {
+	f.asked = append(f.asked, artifact+":"+tag)
+	return digestOf(tag), nil
+}
+
+func digestOf(tag string) string { return fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(tag))) }
+
+// calls records the commands Run was asked for.
+type calls struct{ list []string }
+
+func (c *calls) run(_ string, name string, args ...string) error {
+	c.list = append(c.list, strings.Join(append([]string{name}, args...), " "))
+	return nil
+}
+
+func autark8s(t *testing.T, args ...string) {
+	t.Helper()
+	var out bytes.Buffer
+	c := cmd.New("test")
+	c.SetOut(&out)
+	c.SetErr(&out)
+	c.SetArgs(args)
+	if err := c.Execute(); err != nil {
+		t.Fatalf("autark8s %v: %v\n%s", args, err, out.String())
+	}
+}
+
+func git(t *testing.T, root string, args ...string) string {
+	t.Helper()
+	out, err := exec.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// newProject renders a project at v0.0.2 with a cluster each of the names, a git repository with
+// everything committed. The first cluster's OCIRepository pins a digest.
+func newProject(t *testing.T, tools string, clusters ...string) string {
+	t.Helper()
+	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	t.Setenv("GIT_CONFIG_SYSTEM", "/dev/null")
+	for _, k := range []string{"AUTHOR", "COMMITTER"} {
+		t.Setenv("GIT_"+k+"_NAME", "Test")
+		t.Setenv("GIT_"+k+"_EMAIL", "test@example.com")
+	}
+	root := t.TempDir()
+	autark8s(t, "init", "--tools", tools, root)
+	host := filepath.Join(root, "topology", "hosts", "host-1.yaml")
+	if err := os.MkdirAll(filepath.Dir(host), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(host, []byte("name: host-1\nstorage:\n  volume_groups:\n    vms: { on: a }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	autark8s(t, "--project", root, "state", "set", "--bucket", "state", "--region", "region-1", "--endpoint", "https://s3.example.com")
+	modules := "oci://ghcr.io/a-h-i/autark8s/tofu?tag=" + pinned
+	if strings.Contains(tools, "/") {
+		modules = "../../../platform/tofu/modules"
+	}
+	for i, c := range clusters {
+		autark8s(t, "--project", root, "add", "cluster:topology", c, "--host", "host-1", "--api-hostname", "k8s."+c+".example.com")
+		autark8s(t, "--project", root, "add", "cluster:tofu", c, "--modules", modules)
+		k := []string{"--project", root, "add", "cluster:kubernetes", c, "--artifact", artifact, "--tag", pinned}
+		if i == 0 {
+			k = append(k, "--digest", digestOf(pinned))
+		}
+		autark8s(t, k...)
+	}
+	git(t, root, "add", "-A")
+	git(t, root, "commit", "-q", "-m", "init")
+	return root
+}
+
+func read(t *testing.T, root, file string) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(root, file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+func write(t *testing.T, root, file, content string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(root, file), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type outcome struct {
+	out   string
+	calls *calls
+	asked *fakeDigests
+}
+
+func runUpdate(t *testing.T, root string, o update.Options) (outcome, error) {
+	t.Helper()
+	var out bytes.Buffer
+	c, d := &calls{}, &fakeDigests{}
+	o.Root, o.Out, o.Run = root, &out, c.run
+	if o.Digests == nil {
+		o.Digests = d
+	}
+	if o.In == nil {
+		o.In = strings.NewReader("")
+	}
+	if o.Snapshots == nil {
+		o.Snapshots = update.Snapshots{}
+	}
+	err := update.Run(o)
+	return outcome{out.String(), c, d}, err
+}
+
+// bump is what a file holds once its pins name release instead of v0.0.2.
+func bump(content, release string) string {
+	content = strings.ReplaceAll(content, pinned, release)
+	content = strings.ReplaceAll(content, "autark8s-host-"+strings.TrimPrefix(pinned, "v"), "autark8s-host-"+strings.TrimPrefix(release, "v"))
+	return strings.ReplaceAll(content, digestOf(pinned), digestOf(release))
+}
+
+func TestUpdateLeavesOneCommitPerVersionEachChangingOnlyThePins(t *testing.T) {
+	root := newProject(t, pinned, "a", "b")
+	before := map[string]string{}
+	pins := []string{
+		"mise.toml", "ansible/requirements.yml",
+		"tofu/clusters/a/main.tf", "tofu/clusters/b/main.tf",
+		"kubernetes/a/a.autark8s.yaml", "kubernetes/b/b.autark8s.yaml",
+	}
+	for _, f := range pins {
+		before[f] = read(t, root, f)
+	}
+	start := git(t, root, "rev-parse", "HEAD")
+
+	res, err := runUpdate(t, root, update.Options{
+		Releases: releases("v0.0.1", pinned, "v0.0.3", "v0.0.4-rc.1", "v0.0.4", "v0.1.0"), Yes: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := git(t, root, "rev-parse", "--abbrev-ref", "HEAD"); got != "deps/autark8s" {
+		t.Errorf("on branch %q, want deps/autark8s", got)
+	}
+	log := git(t, root, "log", "--format=%s", start+"..HEAD")
+	want := "chore(deps): update autark8s to v0.1.0\nchore(deps): update autark8s to v0.0.4\nchore(deps): update autark8s to v0.0.3"
+	if log != want {
+		t.Errorf("commits:\n%s\nwant:\n%s", log, want)
+	}
+	for _, v := range []string{"v0.0.3", "v0.0.4", "v0.1.0"} {
+		sha := git(t, root, "log", "-1", "--format=%H", "--grep", v+"$", start+"..HEAD")
+		files := strings.Fields(git(t, root, "diff-tree", "--no-commit-id", "--name-only", "-r", sha))
+		if !slices.Equal(files, slices.Sorted(slices.Values(pins))) {
+			t.Errorf("%s changed %v, want only the pins %v", v, files, pins)
+		}
+	}
+	for _, f := range pins {
+		if got, want := read(t, root, f), bump(before[f], "v0.1.0"); got != want {
+			t.Errorf("%s:\n%s\nwant it as it was with only the pins moved:\n%s", f, got, want)
+		}
+	}
+	if n := strings.Count(strings.Join(res.calls.list, "\n"), "mise lock"); n != 3 {
+		t.Errorf("mise lock ran %d times, want once per version: %v", n, res.calls.list)
+	}
+	if got := res.calls.list[len(res.calls.list)-2:]; !slices.Equal(got, []string{"mise install", "mise run ansible-deps"}) {
+		t.Errorf("the last commands were %v", got)
+	}
+	for _, v := range []string{"v0.0.3", "v0.0.4", "v0.1.0"} {
+		if !strings.Contains(res.out, "https://github.com/a-h-i/autark8s/releases/tag/"+v) {
+			t.Errorf("no release notes link for %s in %q", v, res.out)
+		}
+	}
+	if strings.Contains(res.out, "rc.1") {
+		t.Errorf("a release candidate was taken: %q", res.out)
+	}
+}
+
+func TestASecondRunMakesTheNextFreeBranch(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	base := git(t, root, "rev-parse", "--abbrev-ref", "HEAD")
+	for _, want := range []string{"deps/autark8s", "deps/autark8s-1", "deps/autark8s-2"} {
+		if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), Yes: true}); err != nil {
+			t.Fatal(err)
+		}
+		if got := git(t, root, "rev-parse", "--abbrev-ref", "HEAD"); got != want {
+			t.Fatalf("on branch %q, want %q", got, want)
+		}
+		git(t, root, "checkout", "-q", base)
+	}
+}
+
+func TestAReleaseCandidateIsTakenOnlyAsTheTarget(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	list := releases(pinned, "v0.0.3", "v0.1.0-rc.1", "v0.1.0-rc.2")
+	if _, err := runUpdate(t, root, update.Options{Releases: list, To: "v0.1.0-rc.2", Yes: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got := git(t, root, "log", "--format=%s", "-2"); got != "chore(deps): update autark8s to v0.1.0-rc.2\nchore(deps): update autark8s to v0.0.3" {
+		t.Errorf("commits:\n%s", got)
+	}
+	if got := read(t, root, "mise.toml"); !strings.Contains(got, `version = "v0.1.0-rc.2"`) {
+		t.Errorf("mise.toml does not pin the candidate:\n%s", got)
+	}
+}
+
+func TestWithoutTargetTheNewestFullReleaseIsTheTarget(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	res, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3", "v0.1.0-rc.1"), Yes: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(read(t, root, "mise.toml"), `version = "v0.0.3"`) {
+		t.Errorf("not moved to v0.0.3: %s", res.out)
+	}
+}
+
+func TestAReleaseGitHubNoLongerListsStopsTheUpdateBeforeAnyChange(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	start := git(t, root, "rev-parse", "HEAD")
+	snapshots := update.Snapshots{"v0.0.4": update.Pseudo()}
+	_, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3", "v0.1.0"), Snapshots: snapshots, Yes: true})
+	if err == nil || !strings.Contains(err.Error(), "v0.0.4 is not listed on GitHub any more; it falls between v0.0.3 and v0.1.0") {
+		t.Fatalf("error: %v", err)
+	}
+	if git(t, root, "rev-parse", "HEAD") != start || git(t, root, "branch", "--list", "deps/*") != "" {
+		t.Error("the update changed the repository")
+	}
+}
+
+func TestPinsNamingDifferentReleasesAreRefusedAndEachIsListed(t *testing.T) {
+	root := newProject(t, pinned, "a", "b")
+	f := "kubernetes/b/b.autark8s.yaml"
+	write(t, root, f, strings.Replace(read(t, root, f), "tag: "+pinned, "tag: v0.0.3", 1))
+	git(t, root, "commit", "-qam", "b is ahead")
+	_, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3", "v0.1.0"), Yes: true})
+	if err == nil {
+		t.Fatal("update went on")
+	}
+	for _, want := range []string{"kubernetes/b/b.autark8s.yaml: OCIRepository spec.ref.tag: v0.0.3", "kubernetes/a/a.autark8s.yaml: OCIRepository spec.ref.tag: v0.0.2", "mise.toml: include: v0.0.2"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not list %q", err, want)
+		}
+	}
+	if git(t, root, "branch", "--list", "deps/*") != "" {
+		t.Error("a branch was made")
+	}
+}
+
+func TestAProjectThatPinsAFolderIsRefused(t *testing.T) {
+	root := newProject(t, "../platform/autark8s-tools", "a")
+	_, err := runUpdate(t, root, update.Options{Releases: releases("v0.0.3"), Yes: true})
+	if err == nil || !strings.Contains(err.Error(), "pins a folder") || !strings.Contains(err.Error(), "tofu/clusters/a/main.tf") {
+		t.Errorf("error: %v", err)
+	}
+}
+
+func TestUncommittedChangesToTrackedFilesAreRefusedButUntrackedFilesAreNot(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	write(t, root, "notes.txt", "untracked")
+	if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), Yes: true}); err != nil {
+		t.Fatalf("an untracked file stopped the update: %v", err)
+	}
+	git(t, root, "checkout", "-q", "-")
+	write(t, root, "autark8s.yaml", read(t, root, "autark8s.yaml")+"# edit\n")
+	_, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), Yes: true})
+	if err == nil || !strings.Contains(err.Error(), "autark8s.yaml") {
+		t.Errorf("error: %v", err)
+	}
+}
+
+func TestUpdateKeepsWhatElseTheClusterFileHoldsAndTheMirrorItNames(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	autark8s(t, "--project", root, "add", "component", "a", "infra:image-automation")
+	f := "kubernetes/a/a.autark8s.yaml"
+	mirror := "oci://registry.example.com/mirror/kubernetes"
+	write(t, root, f, strings.Replace(read(t, root, f), artifact, mirror, 1))
+	git(t, root, "add", "-A")
+	git(t, root, "commit", "-qm", "mirror and component")
+	before := read(t, root, f)
+	if !strings.Contains(before, "image-automation") {
+		t.Fatalf("the component is not in the file:\n%s", before)
+	}
+
+	res, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), Yes: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := read(t, root, f), bump(before, "v0.0.3"); got != want {
+		t.Errorf("the file:\n%s\nwant:\n%s", got, want)
+	}
+	if !slices.Contains(res.asked.asked, mirror+":v0.0.3") {
+		t.Errorf("the digest was not read from the mirror: %v", res.asked.asked)
+	}
+}
+
+func TestAFormattedMiseTomlKeepsItsCommentsAndLayout(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	write(t, root, "mise.toml", `# my tools
+# The tools the autark8s scripts run, as release v0.0.2 pins them.
+include = [
+	"git::https://github.com/a-h-i/autark8s.git//autark8s-tools/mise.toml?ref=v0.0.2", # the scripts
+]
+
+[tool_alias]
+autark8s = "github:a-h-i/autark8s"
+autark8s-tools = "github:a-h-i/autark8s"
+
+[tools.autark8s]
+version = 'v0.0.2'
+matching_regex = "^autark8s-[0-9]"
+
+[tools]
+autark8s-tools = { version = "v0.0.2", matching_regex = "^autark8s-tools-" }
+prettier = "3.10.2"
+`)
+	git(t, root, "commit", "-qam", "format")
+	if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), Yes: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := read(t, root, "mise.toml"), strings.ReplaceAll(`# my tools
+# The tools the autark8s scripts run, as release v0.0.2 pins them.
+include = [
+	"git::https://github.com/a-h-i/autark8s.git//autark8s-tools/mise.toml?ref=v0.0.2", # the scripts
+]
+
+[tool_alias]
+autark8s = "github:a-h-i/autark8s"
+autark8s-tools = "github:a-h-i/autark8s"
+
+[tools.autark8s]
+version = 'v0.0.2'
+matching_regex = "^autark8s-[0-9]"
+
+[tools]
+autark8s-tools = { version = "v0.0.2", matching_regex = "^autark8s-tools-" }
+prettier = "3.10.2"
+`, "v0.0.2", "v0.0.3"); got != want {
+		t.Errorf("mise.toml:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// stepWrites is a step that writes a file.
+type stepWrites struct{ file string }
+
+func (s stepWrites) Apply(env update.Env) ([]string, error) {
+	return []string{s.file}, os.WriteFile(filepath.Join(env.Root, s.file), []byte(env.Version), 0o644)
+}
+
+func TestAVersionWithItsOwnSnapshotRunsItsStepsInOneCommit(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	snapshots := update.Snapshots{"v0.0.3": {Steps: []update.Step{update.PinStep{}, stepWrites{"added.txt"}}}}
+	if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4"), Snapshots: snapshots, Yes: true}); err != nil {
+		t.Fatal(err)
+	}
+	files := git(t, root, "log", "--name-only", "--format=%s", "-3")
+	if !strings.Contains(files, "chore(deps): update autark8s to v0.0.3\n\nadded.txt\nansible/requirements.yml") {
+		t.Errorf("v0.0.3's commit does not hold the step's file with the pins:\n%s", files)
+	}
+	if strings.Count(files, "added.txt") != 1 {
+		t.Errorf("v0.0.4, which has the pseudo snapshot, changed it too:\n%s", files)
+	}
+}
+
+func TestTheDependenciesAreInstalledOnlyWhenTheAnswerIsYes(t *testing.T) {
+	for answer, installs := range map[string]bool{"y\n": true, "n\n": false, "": false} {
+		root := newProject(t, pinned, "a")
+		res, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), In: strings.NewReader(answer)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ran := slices.Contains(res.calls.list, "mise install") && slices.Contains(res.calls.list, "mise run ansible-deps")
+		if ran != installs {
+			t.Errorf("answer %q: installed %v, want %v (%v)", answer, ran, installs, res.calls.list)
+		}
+		printed := strings.Contains(res.out, "  mise install\n") && strings.Contains(res.out, "  mise run ansible-deps\n")
+		if printed == installs {
+			t.Errorf("answer %q: both commands printed = %v, want %v:\n%s", answer, printed, !installs, res.out)
+		}
+	}
+}
+
+func comments(content string) []string {
+	var out []string
+	for _, line := range strings.Split(content, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "#") {
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
+func TestTheReleaseInMiseTomlsHeaderCommentMovesAndNoOtherCommentChanges(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	before := comments(read(t, root, "mise.toml"))
+	if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), Yes: true}); err != nil {
+		t.Fatal(err)
+	}
+	after := comments(read(t, root, "mise.toml"))
+	if len(before) != len(after) {
+		t.Fatalf("comments before %d, after %d", len(before), len(after))
+	}
+	moved := 0
+	for i := range before {
+		if before[i] == after[i] {
+			continue
+		}
+		moved++
+		if want := "# The tools the autark8s scripts run, as release v0.0.3 pins them. A pin in [tools] below wins."; after[i] != want {
+			t.Errorf("the comment became %q, want %q", after[i], want)
+		}
+	}
+	if moved != 1 {
+		t.Errorf("%d comments changed, want 1", moved)
+	}
+}
+
+func TestAnInsecureClusterHasItsDigestReadOverPlainHTTP(t *testing.T) {
+	registry := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodHead || r.URL.Path != "/v2/mirror/kubernetes/manifests/v0.0.3" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Docker-Content-Digest", digestOf("v0.0.3"))
+	}))
+	defer registry.Close()
+	local := "oci://" + strings.TrimPrefix(registry.URL, "http://") + "/mirror/kubernetes"
+
+	root := newProject(t, pinned, "a")
+	f := "kubernetes/a/a.autark8s.yaml"
+	write(t, root, f, strings.Replace(read(t, root, f), "  url: "+artifact+"\n", "  url: "+local+"\n  insecure: true\n", 1))
+	git(t, root, "commit", "-qam", "a local registry")
+	before := read(t, root, f)
+	if !strings.Contains(before, "insecure: true") || !strings.Contains(before, local) {
+		t.Fatalf("the fixture is not insecure:\n%s", before)
+	}
+
+	if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), Digests: update.Registry{}, Yes: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := read(t, root, f), bump(before, "v0.0.3"); got != want {
+		t.Errorf("the file:\n%s\nwant:\n%s", got, want)
+	}
+}

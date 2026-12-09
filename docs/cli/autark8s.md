@@ -36,6 +36,7 @@ A command works on the nearest folder, from the working folder upwards, that hol
 * [autark8s init](#autark8s-init)	 - Make a folder an autark8s project
 * [autark8s sops](#autark8s-sops)	 - Manage the project's SOPS configuration
 * [autark8s state](#autark8s-state)	 - Manage where the clusters' OpenTofu state is kept
+* [autark8s update](#autark8s-update)	 - Move the project to a newer release of autark8s
 
 ## autark8s add
 
@@ -815,3 +816,44 @@ autark8s state set [flags]
 **SEE ALSO**
 
 * [autark8s state](#autark8s-state)	 - Manage where the clusters' OpenTofu state is kept
+
+## autark8s update
+
+Move the project to a newer release of autark8s
+
+**Synopsis**
+
+Moves the project from the release it pins to the newest full release GitHub lists, or to `--to`, one release at a time, on a new branch `deps/autark8s` (`deps/autark8s-1`, … when the name is taken) made from HEAD, with one commit per release: `chore(deps): update autark8s to vX.Y.Z`. It changes only files, never a cluster or a host, and pushes nothing.
+
+Each commit moves every pin of the release: `mise.toml`, `ansible/requirements.yml`, each cluster's OpenTofu modules and each cluster's OCIRepository. It refuses a project with uncommitted changes to tracked files, with a pin on a folder, or whose pins name different releases.
+
+At the end it asks to run `mise install` and `mise run ansible-deps`, and prints each release's notes: what to run on clusters and hosts is there.
+
+```text
+autark8s update [flags]
+```
+
+**Examples**
+
+```text
+  autark8s update
+  autark8s update --to v0.2.0 --yes
+```
+
+**Options**
+
+```text
+  -h, --help        help for update
+      --to string   the release to move to, a release candidate too (default: the newest full release)
+      --yes         run mise install and mise run ansible-deps without asking
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s](#autark8s)	 - Create and maintain autark8s projects
