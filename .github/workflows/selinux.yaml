@@ -11,6 +11,7 @@ on:
     branches: [main]
     paths: &paths
       - selinux/**
+      - ansible/ansible_collections/autark8s/host/roles/autark8s_repo/files/**
       - images/alma-build-tools/**
       - images/fedora-build-tools/**
       - .github/workflows/selinux.yaml
