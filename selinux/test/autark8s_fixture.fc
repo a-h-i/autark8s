@@ -1,0 +1,2 @@
+/usr/libexec/autark8s-fixture	--	gen_context(system_u:object_r:autark8s_fixture_exec_t,s0)
+/etc/autark8s-fixture(/.*)?		gen_context(system_u:object_r:autark8s_fixture_conf_t,s0)

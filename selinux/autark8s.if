@@ -1,0 +1,37 @@
+## <summary>The autark8s collectors' shared policy.</summary>
+
+########################################
+## <summary>
+##	A collector's domain, its executable, its config and its metrics port.
+## </summary>
+## <desc>
+##	<p>
+##	Declares autark8s_PREFIX_t, entered from systemd through autark8s_PREFIX_exec_t;
+##	autark8s_PREFIX_conf_t, which it reads; and autark8s_PREFIX_port_t, which it binds.
+##	The domain gets what every collector does from the autark8s module.
+##	</p>
+## </desc>
+## <param name="prefix">
+##	<summary>
+##	The collector's name, such as libvirt_exporter.
+##	</summary>
+## </param>
+#
+template(`autark8s_collector_template',`
+	gen_require(`
+		attribute autark8s_collector;
+	')
+
+	type autark8s_$1_t, autark8s_collector;
+	type autark8s_$1_exec_t;
+	init_daemon_domain(autark8s_$1_t, autark8s_$1_exec_t)
+
+	type autark8s_$1_conf_t;
+	files_config_file(autark8s_$1_conf_t)
+	list_dirs_pattern(autark8s_$1_t, autark8s_$1_conf_t, autark8s_$1_conf_t)
+	read_files_pattern(autark8s_$1_t, autark8s_$1_conf_t, autark8s_$1_conf_t)
+
+	type autark8s_$1_port_t;
+	corenet_port(autark8s_$1_port_t)
+	allow autark8s_$1_t autark8s_$1_port_t:tcp_socket name_bind;
+')
