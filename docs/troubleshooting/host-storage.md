@@ -37,6 +37,18 @@ ssh root@<ip> 'cat /etc/crypttab; ls -l /etc/luks/; grubby --info=ALL | grep -c 
 
 The plan refuses before any change, and names the command and the device:
 
+- **An `/etc/crypttab` line outside the role's block opens a LUKS volume the run would erase.** Something other than the role, an operator or an earlier install, unlocks that volume at boot. The refusal quotes the line and names the device. Check what the volume holds before letting it go:
+
+  ```sh
+  ssh root@<ip> 'cryptsetup luksDump <device> | head -20; lsblk <device>'
+  ```
+
+  If nothing needs it, delete the line with the command the refusal gives, which matches the line by its volume name, and run again. The next dry run lists the erase:
+
+  ```sh
+  ssh root@<ip> "sed -i '/^<name>[[:space:]]/d' /etc/crypttab"
+  ```
+
 - **A logical volume it would remove, re-create or shrink is open.** It names the VMs that use it. Remove the VMs with OpenTofu first.
 - **The system drive isn't the install's GPT layout, or isn't the drive under `/`.** Changing it is a reinstall.
 - **A root on md, and `storage.system.on` names a drive:** the host file must name the array. Or the reverse: `system.on` names an array, and the root isn't on one.

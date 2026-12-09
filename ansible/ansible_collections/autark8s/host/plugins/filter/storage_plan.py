@@ -8,6 +8,7 @@
 import json
 import os
 import re
+import shlex
 import sys
 import uuid as uuidlib
 import xml.etree.ElementTree as ET
@@ -154,6 +155,14 @@ class Observation:
             return ""
         return c["stdout"]
 
+    def parsed(self, key, text, parse, what):
+        """Returns parse(text), refusing output that isn't what the command prints."""
+        try:
+            return parse(text)
+        except (ValueError, KeyError, TypeError, AttributeError):
+            self.errors.append(f"{key} isn't {what} output")
+            return None
+
     def _block(self):
         self.devs = {}
         self.parents = {}
@@ -172,7 +181,10 @@ class Observation:
                 walk(c, name)
 
         text = self.need("lsblk")
-        for n in (json.loads(text) if text else {}).get("blockdevices", []):
+        nodes = (
+            self.parsed("lsblk", text, lambda t: json.loads(t).get("blockdevices", []), "lsblk --json") if text else []
+        )
+        for n in nodes or []:
             walk(n, None)
         self.drives = {}
         for did in self.declared.get("hardware_drives", []):
@@ -189,7 +201,12 @@ class Observation:
             else:
                 s = self.cmds["sfdisk:" + did]
                 if s.get("rc", 0) == 0 and s.get("stdout", "").strip():
-                    info["table"] = self._table(json.loads(s["stdout"])["partitiontable"])
+                    info["table"] = self.parsed(
+                        "sfdisk:" + did,
+                        s["stdout"],
+                        lambda t: self._table(json.loads(t)["partitiontable"]),
+                        "sfdisk --json",
+                    )
             self.drives[did] = info
         self.drive_of = {i["dev"]: d for d, i in self.drives.items() if i["dev"]}
         ids = {}
@@ -303,16 +320,18 @@ class Observation:
                 yield n
                 yield from flat(n.get("children") or [])
 
-        text = self.need("findmnt")
+        def rows(key, text, what):
+            found = self.parsed(key, text, lambda t: json.loads(t).get("filesystems", []), what) if text else []
+            return list(flat(found or []))
+
         self.mounts = [
             {"target": m["target"], "source": re.sub(r"\[.*\]$", "", m.get("source") or ""), "fstype": m.get("fstype")}
-            for m in flat(json.loads(text).get("filesystems", []) if text else [])
+            for m in rows("findmnt", self.need("findmnt"), "findmnt --json")
         ]
         for m in self.mounts:
             if m["source"] in self.devs and m["target"] not in self.devs[m["source"]]["mounts"]:
                 self.errors.append(f"findmnt shows {m['source']} mounted at {m['target']}, and lsblk doesn't")
-        text = self.out("fstab", empty_rcs=(1, 127))
-        self.fstab = list(flat(json.loads(text).get("filesystems", []) if text else []))
+        self.fstab = rows("fstab", self.out("fstab", empty_rcs=(1, 127)), "findmnt --fstab --json")
         self.crypttab = self.out("crypttab", empty_rcs=(1, 127)) or ""
 
     def report(self, key):
@@ -407,8 +426,12 @@ class Observation:
             found = [n for n, a in self.md.items() if a["uuid"].lower() == m.group(2)[len("md-uuid-") :].lower()]
             return found[0] if len(found) == 1 else name
         if m.group(1) == "id":
-            r = self.cmds.get("resolve:" + m.group(2))
+            did, part = re.match(r"(.+?)(?:-part(\d+))?$", m.group(2)).groups()
+            r = self.cmds.get("resolve:" + did)
             dev = (r.get("stdout") or "").strip() if r and r.get("rc", 0) == 0 else ""
+            if dev and part:
+                dev = [c for c in self.children.get(dev, []) if self.devs[c].get("partn") == int(part)]
+                return dev[0] if len(dev) == 1 else name
             return dev or name
         if m.group(1):
             key = "partuuid" if m.group(1) == "partuuid" else "uuid"
@@ -599,7 +622,10 @@ class Observation:
             if "dumpxml:" + vm not in self.cmds:
                 self.errors.append(f"the observation has no dumpxml:{vm}")
                 continue
-            for kind, target, src in vm_disks(self.need("dumpxml:" + vm)):
+            found = vm_disks(self.need("dumpxml:" + vm))
+            if found is None:
+                self.errors.append(f"dumpxml:{vm} isn't virsh dumpxml output")
+            for kind, target, src in found or []:
                 if kind == "volume":
                     disks.append(src)
                     continue
@@ -1308,6 +1334,12 @@ class Planner:
             if top not in o.pvs_listed:
                 self._act("add_to_devices_file", top, device=top, devs=[top])
             return st
+        if pv and pv.get("vg_name") == v:
+            beyond = ", ".join(x for x in o.vg_pvs.get(pv["vg_uuid"], []) if x != top)
+            self.notes.append(
+                f"{v}: the volume group also spans {beyond}, beyond {st['on']}: it is removed with its volumes and "
+                f"made again on {st['on']}"
+            )
         self._content(st, top)
         st["create"] = ["vg"]
         return st
@@ -1698,11 +1730,14 @@ class Planner:
                 if len(fields) < 2:
                     continue
                 src = re.sub(r"^(UUID=|/dev/disk/by-uuid/)", "", fields[1])
+                dev = self.o.by_tag(fields[1]) if "=" in fields[1] else self.o.canon(fields[1])
+                drop = shlex.quote("/^" + re.sub(r"([\\.\[\]*^$/])", r"\\\1", fields[0]) + "[[:space:]]/d")
                 for a in erased:
-                    if src in (a["uuid"], a["device"]):
+                    if dev == a["device"] or src.lower() == (a["uuid"] or "").lower():
                         self.errors.append(
-                            f"/etc/crypttab names {src} outside the storage role's block, and the run would "
-                            "erase it: remove that line by hand"
+                            f'/etc/crypttab line "{line.strip()}" outside the storage role\'s block opens '
+                            f"{a['device']}, which the run would erase. If nothing needs that volume, delete the line "
+                            f"on the host and run again: sed -i {drop} /etc/crypttab"
                         )
 
     def _encrypted_names(self):
@@ -2228,9 +2263,13 @@ class Planner:
 
 
 def vm_disks(xml):
-    """Returns a domain XML's disks as (kind, target, source): kind volume with /dev/<pool>/<volume>, or block with its path."""
+    """Returns a domain XML's disks as (kind, target, source): volume /dev/<pool>/<volume> or block path; None if not XML."""
     out = []
-    for disk in ET.fromstring(xml).iter("disk") if xml else []:
+    try:
+        disks = list(ET.fromstring(xml).iter("disk")) if xml else []
+    except ET.ParseError:
+        return None
+    for disk in disks:
         src, target = disk.find("source"), disk.find("target")
         name = target.get("dev") if target is not None else None
         if src is None:
@@ -2247,7 +2286,7 @@ def storage_vm_probes(observed, declared):
     probes = []
     for key, c in sorted((observed or {}).get("commands", {}).items()):
         if key.startswith("dumpxml:") and c.get("rc", 0) == 0:
-            for kind, target, src in vm_disks(c.get("stdout")):
+            for kind, target, src in vm_disks(c.get("stdout")) or []:
                 if kind == "block":
                     probes.append(
                         {
@@ -2271,7 +2310,11 @@ def storage_probes(observed, declared):
 
     lsblk = cmds.get("lsblk", {})
     if lsblk.get("rc", 0) == 0 and lsblk.get("stdout", "").strip():
-        for n in json.loads(lsblk["stdout"]).get("blockdevices", []):
+        try:
+            nodes = json.loads(lsblk["stdout"]).get("blockdevices", [])
+        except (ValueError, AttributeError):
+            nodes = []
+        for n in nodes:
             walk(n)
     for name, d in sorted(devs.items()):
         base = os.path.basename(name)
