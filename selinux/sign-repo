@@ -10,6 +10,8 @@
 # RPM_SIGNING_KEY holds the signing subkey as `gpg --export-secret-subkeys` writes
 # it. The key lives only in a gpg home under /tmp for the run. Each RPM is signed in place; TREE gets
 # createrepo_c's metadata, kept for packages already there, and repomd.xml.asc.
+# With no RPM, the metadata is rebuilt from the tree and kept as it was when it
+# already lists every package there, so a run that adds nothing changes nothing.
 set -euo pipefail
 [[ $# -ge 1 ]] || {
   echo "usage: selinux/sign-repo TREE [RPM...]" >&2
@@ -26,8 +28,24 @@ gpg --batch --quiet --import <<<"$RPM_SIGNING_KEY"
 keys=$(gpg --list-secret-keys --with-colons)
 primary=$(awk -F: '$1 == "fpr" { print $10 }' <<<"$keys" | head -1)
 
+# The checksum of the package list as the metadata has it, or nothing for a new tree.
+packages() {
+  [[ -f $tree/repodata/repomd.xml ]] || return 0
+  sed -n '/<data type="primary">/,/<\/data>/s/.*<open-checksum[^>]*>\([0-9a-f]*\)<.*/\1/p' "$tree/repodata/repomd.xml"
+}
+
 if [[ $# -gt 0 ]]; then
   rpmsign --define "_gpg_name $primary" --addsign "$@" >/dev/null
 fi
+before=$(packages)
+kept=$(mktemp -d)
+[[ ! -d $tree/repodata ]] || cp -a "$tree/repodata/." "$kept/"
 createrepo_c --quiet --update "$tree"
+if [[ $# -eq 0 && -n $before && $(packages) == "$before" ]]; then
+  rm -rf "$tree/repodata"
+  mkdir "$tree/repodata"
+  cp -a "$kept/." "$tree/repodata/"
+  echo "$tree: the metadata already lists every package; unchanged"
+  exit 0
+fi
 gpg --batch --yes --local-user "$primary" --detach-sign --armor "$tree/repodata/repomd.xml"

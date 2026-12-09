@@ -10,7 +10,9 @@
 # The repo is <distro>/<releasever>/<arch>/ under PUBLISH_TARGET: s3://rpm, the R2
 # bucket behind rpm.autark8s.org (the default; R2_ENDPOINT and AWS_ACCESS_KEY_ID,
 # AWS_SECRET_ACCESS_KEY), or a local folder. A package whose file name is already
-# there is skipped, never replaced. With nothing new, nothing is uploaded.
+# there is skipped, never replaced. The metadata is rebuilt from the whole tree on
+# every run, so a package an interrupted run uploaded without it is listed on the
+# next one; when nothing changed, nothing is uploaded.
 # New packages and metadata files are cached for a year, repomd.xml and its
 # signature for five minutes. RPM_SIGNING_KEY: see selinux/sign-repo.
 set -euo pipefail
@@ -70,10 +72,11 @@ for arch in "${arches[@]}"; do
     cp "$rpm" "$tree/$name"
     new+=("$tree/$name")
   done
-  if [[ ${#new[@]} -eq 0 ]]; then
-    echo "$prefix: nothing new"
+  if [[ ! -f $tree/repodata/repomd.xml && ${#new[@]} -eq 0 ]]; then
+    echo "$prefix: nothing to publish"
     continue
   fi
+  repomd=$(cat "$tree/repodata/repomd.xml" 2>/dev/null || true)
 
   IMAGE_ENV=RPM_SIGNING_KEY "$run" selinux/sign-repo "$tree" "${new[@]}"
 
@@ -84,6 +87,10 @@ for arch in "${arches[@]}"; do
     push "$tree/$file" "$prefix/$file" "$long"
     echo "$prefix: published $file"
   done < <(comm -13 <(echo "$before") <(cd "$tree" && find . -type f | sort))
+  if [[ $(cat "$tree/repodata/repomd.xml") == "$repomd" ]]; then
+    echo "$prefix: nothing new"
+    continue
+  fi
   push "$tree/repodata/repomd.xml.asc" "$prefix/repodata/repomd.xml.asc" "$short"
   push "$tree/repodata/repomd.xml" "$prefix/repodata/repomd.xml" "$short"
   echo "$prefix: published repodata/repomd.xml"
