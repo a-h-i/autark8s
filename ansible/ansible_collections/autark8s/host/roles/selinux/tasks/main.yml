@@ -8,6 +8,20 @@
       set SELINUX=permissive in /etc/selinux/config, run `touch /.autorelabel`, reboot, and run this playbook again.
     quiet: true
 
+- name: Look for the autark8s package repository
+  ansible.builtin.stat:
+    path: /etc/yum.repos.d/autark8s.repo
+  register: selinux_repository
+
+- name: Say what a dry run can't show before the autark8s repository is added
+  ansible.builtin.debug:
+    msg: A dry run adds no repository, so the rest of this role is not shown until the autark8s package repository is added.
+  when: ansible_check_mode and not selinux_repository.stat.exists
+
+- name: End the role in a dry run before the autark8s repository is added
+  ansible.builtin.meta: end_role
+  when: ansible_check_mode and not selinux_repository.stat.exists
+
 - name: Install the collectors' SELinux policy
   ansible.builtin.dnf:
     name: "{{ selinux_packages }}"
