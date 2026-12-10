@@ -115,7 +115,8 @@ uuid=$(cryptsetup luksUUID "$root")
 
 [[ $(ls /etc/NetworkManager/system-connections) == uplink.nmconnection ]] \
   || fail "the network profiles are: $(ls /etc/NetworkManager/system-connections | xargs)"
-rpm -q --qf '%{DSAHEADER:pgpsig}' autark8s-host 2>/dev/null | grep -q 'Key ID' || fail "autark8s-host is not installed, or not signed"
+# An RSA key's signature is in one header, any other key's in the other.
+rpm -q --qf '%{RSAHEADER:pgpsig} %{DSAHEADER:pgpsig}\n' autark8s-host 2>/dev/null | grep -q 'Key ID' || fail "autark8s-host is not installed, or not signed"
 for package in haproxy qemu-kvm atop; do
   rpm -q "$package" >/dev/null || fail "$package, which autark8s-host requires, is not installed"
 done

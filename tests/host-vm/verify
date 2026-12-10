@@ -170,7 +170,7 @@ standin vm-2 "$peer"
 
 is "SELinux" "Enforcing" getenforce
 for package in autark8s-host autark8s-selinux autark8s-selinux-libvirt-exporter autark8s-selinux-smartctl-exporter; do
-  ok "$package, installed and signed" bash -c "rpm -q --qf '%{DSAHEADER:pgpsig}' $package | grep -q 'Key ID'"
+  ok "$package, installed and signed" bash -c "rpm -q --qf '%{RSAHEADER:pgpsig} %{DSAHEADER:pgpsig}' $package | grep -q 'Key ID'"
 done
 ok "no SELinux denial of an autark8s domain since boot" bash -c "! ausearch -m AVC,USER_AVC -ts boot 2>/dev/null | grep -q autark8s_"
 for port in 6443 50000; do
