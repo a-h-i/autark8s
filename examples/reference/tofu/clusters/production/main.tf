@@ -26,7 +26,7 @@ module "cluster" {
 }
 
 module "host" {
-  source   = "oci://ghcr.io/a-h-i/autark8s/tofu//cluster-host?tag=v0.0.2"
+  source   = "oci://ghcr.io/a-h-i/autark8s/tofu//cluster-host?tag=v0.0.3"
   for_each = module.cluster.hosts
   providers = {
     libvirt = libvirt.host[each.key]
