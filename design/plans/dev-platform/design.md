@@ -54,7 +54,7 @@ The engine plays the provider.
 
 Tried on one workstation: [findings.md](findings.md).
 
-**The root daemon's requests (proposed, Q2):**
+**The root daemon's requests, all of them:**
 
 | Request                | Does                                                                      | Limit it checks                                                     |
 | ---------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------- |
