@@ -1118,14 +1118,14 @@ func TestTheToolsVerifiedAreThoseOfTheVersionTheUpdateEndsOn(t *testing.T) {
 
 func TestAPatchOnItsLinesBranchIsTheTargetWhenNamed(t *testing.T) {
 	root := newProject(t, pinned, "a")
-	list := branched{fakeReleases: releases(pinned, "v0.0.3", "v0.0.4", "v0.1.0"), on: map[string]string{"v0.0.4": "release/v0.0"}}
+	list := branched{fakeReleases: releases(pinned, "v0.1.0", "v0.1.1", "v0.2.0"), on: map[string]string{"v0.1.1": "release/v0.1"}}
 
-	res, err := runUpdate(t, root, update.Options{Releases: list, To: "v0.0.4", Yes: true})
+	res, err := runUpdate(t, root, update.Options{Releases: list, To: "v0.1.1", Yes: true})
 	if err != nil {
 		t.Fatalf("%v\n%s", err, res.out)
 	}
 
-	if got := git(t, root, "log", "--format=%s", "-3"); got != "chore(deps): update autark8s to v0.0.4\nchore(deps): update autark8s to v0.0.3\ninit" {
+	if got := git(t, root, "log", "--format=%s", "-3"); got != "chore(deps): update autark8s to v0.1.1\nchore(deps): update autark8s to v0.1.0\ninit" {
 		t.Errorf("commits:\n%s", got)
 	}
 }
