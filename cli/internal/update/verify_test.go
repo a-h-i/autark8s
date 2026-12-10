@@ -91,11 +91,10 @@ func TestThePlatformsDigestIsVerifiedAgainstTheReleaseWorkflowOnTheTagAtItsCommi
 	}
 }
 
-// branchGitHub answers the compare of each branch in statuses with a tag: its status at tagCommit, or a 500 for
-// "error"; a branch not in statuses does not exist. It records the branches asked about.
-func branchGitHub(t *testing.T, statuses map[string]string) (update.GitHub, *[]string) {
+// branchGitHub answers the compare of each branch in statuses with a tag: its status at tagCommit, or at the
+// merge base after an @ ("behind@abc"), or a 500 for "error"; a branch not in statuses does not exist.
+func branchGitHub(t *testing.T, statuses map[string]string) update.GitHub {
 	t.Helper()
-	asked := &[]string{}
 	prefix := "/repos/a-h-i/autark8s/compare/"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		base, _, ok := strings.Cut(strings.TrimPrefix(r.URL.EscapedPath(), prefix), "...")
@@ -104,22 +103,48 @@ func branchGitHub(t *testing.T, statuses map[string]string) (update.GitHub, *[]s
 			http.NotFound(w, r)
 			return
 		}
-		*asked = append(*asked, branch)
 		switch status, known := statuses[branch]; {
 		case !known:
 			http.NotFound(w, r)
 		case status == "error":
 			http.Error(w, "unavailable", http.StatusInternalServerError)
 		default:
-			fmt.Fprintf(w, `{"status": %q, "merge_base_commit": {"sha": %q}}`, status, tagCommit)
+			status, sha, found := strings.Cut(status, "@")
+			if !found {
+				sha = tagCommit
+			}
+			fmt.Fprintf(w, `{"status": %q, "merge_base_commit": {"sha": %q}}`, status, sha)
 		}
 	}))
 	t.Cleanup(server.Close)
-	return update.GitHub{API: server.URL, Web: server.URL}, asked
+	return update.GitHub{API: server.URL, Web: server.URL}
+}
+
+func TestOnlyACommitBehindOrAtABranchsTipWithAWellFormedCommitIsOnTheBranch(t *testing.T) {
+	for answer, on := range map[string]bool{
+		"behind":              true,
+		"identical":           true,
+		"ahead":               false,
+		"diverged":            false,
+		"behind@":             false,
+		"identical@8e15c925":  false,
+		"behind@not-a-commit": false,
+	} {
+		t.Run(answer, func(t *testing.T) {
+			gh := branchGitHub(t, map[string]string{"main": answer, "release/v0.0": answer})
+			branch, commit, err := gh.Branch("v0.0.4")
+			if on && (err != nil || branch != "main" || commit != tagCommit) {
+				t.Errorf("branch %q at %q, error %v; want main at the tag's commit", branch, commit, err)
+			}
+			if !on && err == nil {
+				t.Errorf("accepted on %s at %q", branch, commit)
+			}
+		})
+	}
 }
 
 func TestAReleaseOnItsLinesBranchIsVerifiedAtItsCommit(t *testing.T) {
-	gh, _ := branchGitHub(t, map[string]string{"main": "diverged", "release/v0.0": "behind"})
+	gh := branchGitHub(t, map[string]string{"main": "diverged", "release/v0.0": "behind"})
 	cosign := &fakeCosign{}
 	s := update.Sigstore{GitHub: gh, Digests: &fakeDigests{}, Cosign: cosign.run}
 	if _, err := s.Platform("v0.0.4"); err != nil {
@@ -140,7 +165,7 @@ func TestAReleaseOnNeitherMainNorItsOwnLinesBranchIsRefusedNamingBoth(t *testing
 		"another line's branch": {"v0.1.2", map[string]string{"main": "diverged", "release/v0.0": "behind", "release/v0.1": "diverged"}, "release/v0.1"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			gh, _ := branchGitHub(t, c.statuses)
+			gh := branchGitHub(t, c.statuses)
 			cosign := &fakeCosign{}
 			s := update.Sigstore{GitHub: gh, Digests: &fakeDigests{}, Cosign: cosign.run}
 			_, err := s.Platform(c.tag)
@@ -160,7 +185,7 @@ func TestAReleaseIsRefusedWhenGitHubCannotSayWhereItIs(t *testing.T) {
 		"release/v0.0": {"main": "diverged", "release/v0.0": "error"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			gh, _ := branchGitHub(t, statuses)
+			gh := branchGitHub(t, statuses)
 			cosign := &fakeCosign{}
 			s := update.Sigstore{GitHub: gh, Digests: &fakeDigests{}, Cosign: cosign.run}
 			if _, err := s.Platform("v0.0.4"); err == nil || !strings.Contains(err.Error(), "cannot ask GitHub") {
