@@ -82,6 +82,9 @@ newest_run() {
 for workflow in check bsd-userland host-vm install-vm; do
   status=0
   newest_run "$workflow" "$branch" || status=$?
+  if [[ $status -eq 3 && $workflow == check ]]; then
+    fail "no push run of check on $sha on $branch; tag a commit whose push ran CI"
+  fi
   if [[ $status -eq 3 && $branch != main ]]; then
     status=0
     newest_run "$workflow" main || status=$?

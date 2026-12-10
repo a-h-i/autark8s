@@ -140,12 +140,13 @@ green() {
   [[ $output == *"the newest run of install-vm on main at or before $branch_tip is run 104 (push, on ${base:0:7}): completed failure"* ]]
 }
 
-@test "a branch commit with no run of check is refused" {
+@test "a branch commit with no run of check is refused, even with one on main" {
   green main "$base"
+  run_of check main "$branch_tip" push success
   git tag v0.0.4 "$branch_tip"
   run "$repo/scripts/release-gate" v0.0.4
   [ "$status" -eq 1 ]
-  [[ $output == *"no run of check from a push to release/v0.0 at or before $branch_tip"* ]]
+  [[ $output == *"no push run of check on $branch_tip on release/v0.0; tag a commit whose push ran CI"* ]]
 }
 
 @test "a tag on neither main nor its line's branch is refused, naming the branches" {
