@@ -69,7 +69,7 @@ Commit and push: Flux reads the secrets and the configs from git.
 In the observability cluster:
 
 - `kubectl -n lgtm logs` of `mimir-alertmanager` has no `error applying config` line for the tenant. A line there names the setting Mimir rejected; the alert `MimirTenantWithoutAlertmanager` fires for it after 5 minutes.
-- `kubectl -n lgtm logs mimir-alertmanager-0 -c render-configs` has no `Error:` line: one means a secret the tenant's config reads is missing.
+- `kubectl -n lgtm logs mimir-alertmanager-0 -c render-configs` has no `render failed:` line. A tenant that failed to render, because a secret its config reads is missing, has no Alertmanager and no `cortex_alertmanager_config_last_reload_successful` series, so `MimirTenantWithoutAlertmanager` can't fire for it: this log is the signal.
 - In Grafana, a query in Explore returns the tenant's series, for example `up{cluster="<tenant>"}`.
 
 In the writer cluster:
