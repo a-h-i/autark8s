@@ -50,7 +50,7 @@ The commit goes to `main` like any other, and its CI runs. The tag goes on that 
 A patch is prepared the same way on its line's branch, `release/vX.Y` ([section 7](#7-release-branches)):
 
 - **The branch keeps its own `next.md`.** A cherry-pick brings the fix's line with it, and `scripts/prepare-release` runs on the branch.
-- **The patch's notes also land on `main`,** so `main` holds every release's notes. The release workflow opens the pull request ([section 4](#4-the-release-workflow)). On it, the `next.md` lines the patch carries are dropped from `main`'s, and the patch's snapshot, when it has one, is added.
+- **The patch's notes also land on `main`,** so `main` holds every release's notes. The release workflow opens the pull request ([section 4](#4-the-release-workflow)). On it, the `next.md` lines the patch carries are dropped from `main`'s.
 - **The next minor's notes and Dependencies are relative to the last patch,** not to the line's first release: `prepare-release` compares against the highest release below the version.
 
 ## 3. The gate

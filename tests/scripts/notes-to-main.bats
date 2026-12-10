@@ -73,7 +73,7 @@ origin() { git -C "$BATS_TEST_TMPDIR/origin.git" "$@"; }
   [ "$(origin diff --name-status main release-notes/v0.0.4)" = "A	docs/releases/v0.0.4.md" ]
   [ "$(origin show release-notes/v0.0.4:docs/releases/v0.0.4.md)" = "$(git show v0.0.4:docs/releases/v0.0.4.md)" ]
   [ "$(sed -n 1,6p "$GH_LOG" | paste -sd' ')" = "--base main --head release-notes/v0.0.4 --title docs(release): add the notes of v0.0.4" ]
-  grep -qF 'drop from `docs/releases/next.md` the lines v0.0.4 carries' "$GH_LOG"
+  grep -qF 'drops from `docs/releases/next.md` the lines v0.0.4 carries' "$GH_LOG"
   grep -qF 'released from `release/v0.0`' "$GH_LOG"
 }
 

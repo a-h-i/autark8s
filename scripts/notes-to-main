@@ -68,10 +68,7 @@ fi
 
 body="Adds the notes of $tag, released from \`$line\`, so \`main\` holds every release's notes.
 
-Before merging, as commits on this branch:
-
-- drop from \`docs/releases/next.md\` the lines $tag carries;
-- add $tag's snapshot for \`autark8s update\`, when it has one.
+Before merging, add a commit to this branch that drops from \`docs/releases/next.md\` the lines $tag carries.
 
 Opened by the release workflow (\`scripts/notes-to-main\`)."
 gh pr create --base main --head "$head" --title "$title" --body "$body" \

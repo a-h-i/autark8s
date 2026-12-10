@@ -78,9 +78,7 @@ A patch, `vX.Y.Z` with `Z` above 0, is tagged on its line's branch, `release/vX.
    ```
 
 3. **Tag on the branch,** and push the branch and the tag as in sections 3 and 4. The gate counts only the branch's runs: when it names a workflow with no run on the branch, start it there by hand (`gh workflow run <workflow>.yaml --ref release/vX.Y`) and re-run the release once it is green.
-4. **Merge the notes into `main`.** Once the release is published, its `notes-to-main` job opens a pull request into `main` from `release-notes/vX.Y.Z` that adds `docs/releases/vX.Y.Z.md`. Before merging it, add commits to its branch that:
-   - drop from `main`'s `docs/releases/next.md` the lines the patch carries;
-   - add the patch's snapshot for `autark8s update`, when it has one.
+4. **Merge the notes into `main`.** Once the release is published, its `notes-to-main` job opens a pull request into `main` from `release-notes/vX.Y.Z` that adds `docs/releases/vX.Y.Z.md`. Before merging it, add a commit to its branch that drops from `main`'s `docs/releases/next.md` the lines the patch carries.
 
 When `notes-to-main` failed, open the pull request by hand, from a checkout with the tag fetched:
 
