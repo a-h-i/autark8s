@@ -11,7 +11,7 @@ setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx/topology/hosts" "$fx/topology/clusters"
-  mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
+  mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx" || return
   cat >"$fx/topology/hosts/a.yaml" <<'YAML'
 name: a
 reserve_mib: 1000

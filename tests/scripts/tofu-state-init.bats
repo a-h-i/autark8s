@@ -10,7 +10,7 @@ setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   fx=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/repo
   mkdir -p "$fx/tofu/clusters/c"
-  mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
+  mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx" || return
   age-keygen -o "$BATS_TEST_TMPDIR/admin.key" 2>/dev/null
   export SOPS_AGE_KEY_FILE=$BATS_TEST_TMPDIR/admin.key
   printf 'creation_rules:\n  - path_regex: tofu/.*\\.sops\\.ya?ml$\n    age: %s\n' \

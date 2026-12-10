@@ -1,3 +1,4 @@
+# shellcheck shell=bash disable=SC2154 # a kickstart fragment: its variables are set where the template includes it
 # The kickstart's %pre: every drive erased, the system drives partitioned, a mirror's arrays made, Anaconda's storage commands written.
 fail() {
   echo "install: $*" >&2

@@ -2,7 +2,7 @@
 # autark8s CLI installed on this machine: a test that needs one stubs it.
 setup_suite() {
   unset AUTARK8S_PROJECT
-  local dir mirror entry path= n=0
+  local dir mirror entry path='' n=0
   while IFS= read -r -d : dir; do
     if [[ -x $dir/autark8s ]]; then
       mirror=$BATS_SUITE_TMPDIR/path-$((n += 1))

@@ -10,7 +10,7 @@ setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx/topology/hosts" "$fx/ansible/inventory/host_vars" "$BATS_TEST_TMPDIR/bin"
-  mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
+  mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx" || return
   printf 'name: host-a\naddress: 192.0.2.7\n' >"$fx/topology/hosts/host-a.yaml"
   printf 'name: host-b\naddress: 192.0.2.8\n' >"$fx/topology/hosts/host-b.yaml"
   printf 'luks_passphrase: ENC[stub]\n' >"$fx/ansible/inventory/host_vars/host-a.sops.yaml"
@@ -62,7 +62,9 @@ STUB
 @test "the passphrase is in no output and no argument" {
   run "$repo/autark8s-tools/bin/autark8s-unlock" host-a
   [[ "$output" != *"phrase-123"* ]]
-  ! grep -q "phrase-123" "$ARGS"
+  if grep -q "phrase-123" "$ARGS"; then
+    echo "unexpected match in $ARGS"; return 1
+  fi
 }
 
 @test "fails when the host asks again" {

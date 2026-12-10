@@ -22,7 +22,7 @@ teardown() {
 throwaway_cluster() {
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx/topology/clusters" "$fx/talos/t"
-  mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
+  mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx" || return
   cat >"$fx/topology/clusters/t.yaml" <<EOF
 name: t
 id: 7
@@ -61,8 +61,8 @@ epoch_of() {
 fixture_repo() {
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx"
-  cp -r "$repo/topology" "$fx/"
-  mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
+  cp -R "$repo/topology" "$fx/"
+  mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx" || return
   cp "$repo/.sops.yaml" "$fx/.sops.yaml"
 }
 

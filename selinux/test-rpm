@@ -53,7 +53,7 @@ installed() {
   got=$(loaded)
   [[ $got == "$want" ]] || fail "modules are"$'\n'"$got"$'\n'"not"$'\n'"$want"
   while read -r proto port type; do
-    seinfo --portcon="$port" "$(policy)" | grep -qE "^ *portcon $proto $port [^:]*:[^:]*:$type:" \
+    seinfo --portcon="$port" "$(policy)" | grep -E "^ *portcon $proto $port [^:]*:[^:]*:$type:" >/dev/null \
       || fail "port $proto $port is not $type"
   done <<<"$ports"
   while read -r path type; do
@@ -72,7 +72,7 @@ erased() {
   got=$(loaded)
   [[ -z $got ]] || fail "modules left:"$'\n'"$got"
   while read -r proto port type; do
-    ! seinfo --portcon="$port" "$(policy)" | grep -q ":$type:" || fail "port $proto $port is still $type"
+    ! seinfo --portcon="$port" "$(policy)" | grep ":$type:" >/dev/null || fail "port $proto $port is still $type"
   done <<<"$ports"
   while read -r path type; do
     [[ $(matchpathcon -f "$contexts" "$path" | awk '{ print $2 }') != *:"$type":* ]] \

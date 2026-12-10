@@ -11,6 +11,8 @@
 # Each defines `check_<name>` (`-` becomes `_`), which runs from the root of the
 # tree being checked, prints the offending paths, and returns non-zero when the
 # check fails. A name in two folders is an error. To add a check, add a file.
+
+# shellcheck disable=SC2329 # the check scripts call these helpers
 set -uo pipefail
 _self=${BASH_SOURCE[0]}
 while [[ -L $_self ]]; do
@@ -65,7 +67,6 @@ export CHECK_HOME REPO_ROOT
 # untracked and not ignored), relative to REPO_ROOT. Outside a git work tree,
 # such as a test fixture, every file except .git/.
 check_files() {
-  local top
   if git -C "$REPO_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     git -C "$REPO_ROOT" ls-files --cached --others --exclude-standard
   else
@@ -153,7 +154,7 @@ trap 'rm -rf -- "$results"' EXIT
 export CHECK_TREES=$results/trees
 mkdir "$CHECK_TREES"
 for c in $(cd "$REPO_ROOT" && flux_clusters); do
-  (cd "$REPO_ROOT" && compose_cluster "$c" "$CHECK_TREES/$c") >/dev/null 2>"$CHECK_TREES/$c.err" || rm -rf -- "$CHECK_TREES/$c"
+  (cd "$REPO_ROOT" && compose_cluster "$c" "$CHECK_TREES/$c") >/dev/null 2>"$CHECK_TREES/$c.err" || rm -rf -- "${CHECK_TREES:?}/$c"
 done
 for n in "${names[@]}"; do
   (

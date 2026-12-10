@@ -14,7 +14,7 @@ setup() {
   inv=$repo/autark8s-tools/lib/inventory
   export HOME=$BATS_TEST_TMPDIR
   touch "$fx/autark8s.yaml"
-  cd "$fx"
+  cd "$fx" || return
 
   for h in a b; do
     printf 'name: %s\naddress: 192.0.2.%s\nstorage: { volume_groups: { vms: { on: nvme-1, size_gib: 10, encrypted: true } } }\nhardware: { uplink: { mac: "02:00:00:00:00:0%s" } }\n' \

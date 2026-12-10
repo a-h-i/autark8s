@@ -82,8 +82,7 @@ watch() {
 
 # The opener and the player start in the background, so wait for their calls.
 wait_for_call() {
-  local i
-  for i in $(seq 50); do
+  for _ in $(seq 50); do
     grep -qF -- "$1" "$CALLS" && return 0
     sleep 0.1
   done
@@ -256,7 +255,7 @@ wait_for_call() {
   port=$((47700 + RANDOM % 1000))
   "$repo/autark8s-tools/bin/autark8s-hetzner-auction-watch" --feed "file://$feed" --config "$config" --sign-in-port "$port" 3>&- &
   pid=$!
-  for i in $(seq 50); do
+  for _ in $(seq 50); do
     curl -s -o /dev/null "http://127.0.0.1:$port/" && break
     sleep 0.1
   done
@@ -351,7 +350,7 @@ wait_for_call() {
   port=$((48700 + RANDOM % 1000))
   "$repo/autark8s-tools/bin/autark8s-hetzner-auction-watch" --feed "file://$feed" --config "$config" --sign-in-port "$port" 3>&- &
   pid=$!
-  for i in $(seq 50); do
+  for _ in $(seq 50); do
     grep -q "^.* ok " "$XDG_STATE_HOME/hetzner-auction-watch/watch.log" 2>/dev/null && break
     sleep 0.1
   done

@@ -15,6 +15,8 @@
 # indented OK/FAIL line per check. Exits 1 if a check failed, 2 on bad usage.
 # Read-only, apart from `mise install --locked`, which installs nothing that is
 # already present.
+
+# shellcheck disable=SC2329 # `check` calls these by name
 set -uo pipefail
 _self=${BASH_SOURCE[0]}
 while [[ -L $_self ]]; do

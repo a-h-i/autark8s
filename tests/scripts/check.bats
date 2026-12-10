@@ -31,13 +31,13 @@ setup_file() {
   DIAGRAMS_GOMODCACHE=$(go env GOMODCACHE)
   DIAGRAMS_GOCACHE=$(go env GOCACHE)
   export DIAGRAMS_GOMODCACHE DIAGRAMS_GOCACHE
-  cp -r "$repo/kubernetes" "$BATS_FILE_TMPDIR/platform"
+  cp -R "$repo/kubernetes" "$BATS_FILE_TMPDIR/platform"
 }
 
 # own_platform: give the test its own copy of the platform's files, to edit.
 own_platform() {
   platform=$BATS_TEST_TMPDIR/platform
-  cp -r "$repo/kubernetes" "$platform"
+  cp -R "$repo/kubernetes" "$platform"
   export AUTARK8S_PLATFORM=$platform
 }
 
@@ -60,9 +60,9 @@ cluster_folder() {
 project() {
   local ref=$repo/fixture-projects/forgejo
   mkdir -p "$fx/kubernetes"
-  cp -r "$ref/topology" "$fx/"
+  cp -R "$ref/topology" "$fx/"
   cp "$ref/autark8s.yaml" "$fx/"
-  cp -r "$ref/kubernetes/settings" "$fx/kubernetes/"
+  cp -R "$ref/kubernetes/settings" "$fx/kubernetes/"
   cluster_folder "${1:-ci}"
 }
 
@@ -295,7 +295,7 @@ tofu_root() {
 
 # topology: copy the real topology files into the fixture.
 topology() {
-  cp -r "$repo/fixture-projects/forgejo/topology" "$fx/"
+  cp -R "$repo/fixture-projects/forgejo/topology" "$fx/"
 }
 
 # topology_reset: replace the fixture's topology files by the real ones.
@@ -649,7 +649,7 @@ sed_file() {
 network_tree() {
   mkdir -p "$fx/autark8s-tools" "$fx/tofu/modules/topology" "$fx/tofu/tests/network" \
     "$fx/topology/hosts" "$fx/topology/clusters" "$fx/topology/vswitches"
-  cp -r "$repo/autark8s-tools/." "$fx/autark8s-tools/"
+  cp -R "$repo/autark8s-tools/." "$fx/autark8s-tools/"
   printf "{}\n" >"$fx/autark8s.yaml"
   cp "$repo"/tofu/modules/topology/*.tf "$fx/tofu/modules/topology/"
   cp "$repo/tofu/tests/network/main.tf" "$fx/tofu/tests/network/"
@@ -757,7 +757,7 @@ network_break() {
 role() {
   local c=$fx/ansible/ansible_collections/autark8s/host
   mkdir -p "$c/roles/$1/tasks"
-  [[ -e $c/galaxy.yml ]] || cp -r "$repo/ansible/ansible_collections/autark8s/host/galaxy.yml" "$repo/ansible/ansible_collections/autark8s/host/meta" "$c/"
+  [[ -e $c/galaxy.yml ]] || cp -R "$repo/ansible/ansible_collections/autark8s/host/galaxy.yml" "$repo/ansible/ansible_collections/autark8s/host/meta" "$c/"
   [[ -e $c/.ansible-lint ]] || cp "$repo/ansible/ansible_collections/autark8s/host/.ansible-lint" "$c/"
   printf '%s\n' '---' "$2" >"$c/roles/$1/tasks/main.yml"
 }
@@ -941,7 +941,7 @@ oidc() {
 }
 
 @test "oidc-schema passes for the file as shipped, and for one with an issuer and a boolean claim" {
-  cp -r "$repo/fixture-projects/forgejo/talos" "$fx/"
+  cp -R "$repo/fixture-projects/forgejo/talos" "$fx/"
   run autark8s_check --root "$fx" --only oidc-schema
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
@@ -1471,7 +1471,7 @@ storage_fixture() {
   d=$fx/kubernetes/observability/controllers/topolvm
   list=$fx/kubernetes/observability/controllers/kustomization.yaml
   mkdir -p "$d"
-  cp -r "$repo/fixture-projects/forgejo/topology" "$fx/"
+  cp -R "$repo/fixture-projects/forgejo/topology" "$fx/"
   printf "{}\n" >"$fx/autark8s.yaml"
   (cd "$fx" && autark8s-render-storage observability >/dev/null)
   cat >"$list" <<'YAML'
@@ -1555,7 +1555,7 @@ dns_fixture() {
 }
 
 @test "dns-provider passes on the reference project" {
-  cp -r "$repo/fixture-projects/forgejo/autark8s.yaml" "$repo/fixture-projects/forgejo/kubernetes" "$fx/"
+  cp -R "$repo/fixture-projects/forgejo/autark8s.yaml" "$repo/fixture-projects/forgejo/kubernetes" "$fx/"
   run autark8s_check --root "$fx" --only dns-provider
   [ "$status" -eq 0 ]
 }
@@ -2044,7 +2044,7 @@ web_docs_alert() {
 # cli_docs_tree: the CLI's module and the page it generates in the fixture.
 cli_docs_tree() {
   export GOMODCACHE=$DIAGRAMS_GOMODCACHE GOCACHE=$DIAGRAMS_GOCACHE
-  cp -r "$repo/cli" "$fx/cli"
+  cp -R "$repo/cli" "$fx/cli"
   mkdir -p "$fx/docs/cli"
   (cd "$fx/cli" && go run ./gendocs >"$fx/docs/cli/autark8s.md")
 }
@@ -2070,7 +2070,7 @@ cli_docs_tree() {
 
 # tools_docs_tree: the tools, their generator and the page it writes in the fixture.
 tools_docs_tree() {
-  cp -r "$repo/autark8s-tools" "$fx/autark8s-tools"
+  cp -R "$repo/autark8s-tools" "$fx/autark8s-tools"
   mkdir -p "$fx/scripts" "$fx/docs/cli"
   cp "$repo/scripts/tools-docs" "$fx/scripts/"
   "$fx/scripts/tools-docs" >"$fx/docs/cli/autark8s-tools.md"
@@ -2108,11 +2108,11 @@ tools_docs_tree() {
 diagrams_tree() {
   export GOMODCACHE=$DIAGRAMS_GOMODCACHE GOCACHE=$DIAGRAMS_GOCACHE
   mkdir -p "$fx/scripts" "$fx/examples/reference"
-  cp -r "$repo/scripts/diagrams" "$fx/scripts/"
-  cp -r "$repo/examples/reference/topology" "$repo/examples/reference/kubernetes" "$fx/examples/reference/"
+  cp -R "$repo/scripts/diagrams" "$fx/scripts/"
+  cp -R "$repo/examples/reference/topology" "$repo/examples/reference/kubernetes" "$fx/examples/reference/"
   mkdir -p "$fx/web-docs"
   cp "$repo/web-docs/components.yaml" "$repo/web-docs/components.schema.json" "$fx/web-docs/"
-  cp -r "$repo/design" "$fx/design"
+  cp -R "$repo/design" "$fx/design"
   (cd "$fx/scripts/diagrams" && go run . --root "$fx")
 }
 

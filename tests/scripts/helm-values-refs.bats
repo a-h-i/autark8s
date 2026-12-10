@@ -13,8 +13,8 @@ setup() {
   fx=$BATS_TEST_TMPDIR/fx
   platform=$BATS_TEST_TMPDIR/platform
   mkdir "$fx"
-  cp -r "$repo/fixture-projects/forgejo/autark8s.yaml" "$repo/fixture-projects/forgejo/topology" "$repo/fixture-projects/forgejo/kubernetes" "$fx/"
-  cp -r "$repo/kubernetes" "$platform"
+  cp -R "$repo/fixture-projects/forgejo/autark8s.yaml" "$repo/fixture-projects/forgejo/topology" "$repo/fixture-projects/forgejo/kubernetes" "$fx/"
+  cp -R "$repo/kubernetes" "$platform"
   export AUTARK8S_PLATFORM=$platform
 }
 

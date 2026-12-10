@@ -91,6 +91,7 @@ mv "$work/system1.qcow2" "$image/base.qcow2"
 mv "$work/vars.fd" "$work/known_hosts" "$work/id_ed25519" "$work/id_ed25519.pub" "$image/"
 built=true
 touch "$image/used"
+# shellcheck disable=SC2012 # ls -t orders by use time
 kept=$(ls -t "$cache"/image/*/used | head -n 2)
 for old in "$cache"/image/*/base.qcow2; do
   grep -qxF "${old%/base.qcow2}/used" <<<"$kept" || rm -rf "${old%/base.qcow2}"

@@ -3,3 +3,10 @@ external-sources=true
 source-path=SCRIPTDIR
 # jq, yq and awk programs are written in single quotes on purpose.
 disable=SC2016
+# sed 's/^/  /' indents every line of a string, which ${var//} cannot.
+disable=SC2001
+# `test && test || die` is a guard: its last branch is meant to run when either test fails.
+disable=SC2015
+# A Bats test body is a function; shellcheck reads it as a subshell and warns about variables set in setup or another test.
+disable=SC2030
+disable=SC2031

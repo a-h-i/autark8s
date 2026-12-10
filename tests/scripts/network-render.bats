@@ -9,7 +9,8 @@
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   fx=$repo/tests/scripts/fixtures/network
-  export ANSIBLE_CONFIG=$BATS_TEST_TMPDIR/ansible.cfg ANSIBLE_LOCAL_TEMP=$BATS_TEST_TMPDIR/tmp ANSIBLE_PYTHON_INTERPRETER=$(command -v python3)
+  ANSIBLE_PYTHON_INTERPRETER=$(command -v python3)
+  export ANSIBLE_CONFIG=$BATS_TEST_TMPDIR/ansible.cfg ANSIBLE_LOCAL_TEMP=$BATS_TEST_TMPDIR/tmp ANSIBLE_PYTHON_INTERPRETER
   export ANSIBLE_COLLECTIONS_PATH=$repo/ansible:$repo/ansible/collections
   : >"$ANSIBLE_CONFIG"
   conn=$BATS_TEST_TMPDIR/conn
@@ -64,6 +65,7 @@ offline() { nmcli --offline connection modify connection.autoconnect yes <"$1"; 
 
 @test "two clusters on one vSwitch give one bridge file with no IPv4 and one VLAN file on the uplink's profile" {
   render
+  # shellcheck disable=SC2012 # the names are plain
   [ "$(ls "$conn" | sort | tr '\n' ' ')" = "autark8s-br-vlan4000.nmconnection autark8s-vlan4000.nmconnection " ]
   b=$conn/autark8s-br-vlan4000.nmconnection
   [ "$(value "$b" connection type)" = bridge ]

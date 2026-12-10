@@ -12,7 +12,7 @@ setup() {
   if command -v mise >/dev/null 2>&1; then eval "$(mise -C "$repo" env -s bash 2>/dev/null)" || true; fi
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx"
-  cp -r "$repo/fixture-projects/forgejo/topology" "$fx/"
+  cp -R "$repo/fixture-projects/forgejo/topology" "$fx/"
   # The two hosts these tests use are the reference's xeon-w2145 and ryzen-8700, under the names host-1 and host-2.
   rm "$fx/topology/hosts/epyc-7502.yaml" "$fx/topology/hosts/xeon-e3-1275v6.yaml"
   mv "$fx/topology/hosts/xeon-w2145.yaml" "$fx/topology/hosts/host-1.yaml"
@@ -39,7 +39,6 @@ setup() {
   done
   yq -i '.provider_id = 1234567' "$fx/topology/hosts/host-1.yaml"
   addr1=$(yq '.address' "$fx/topology/hosts/host-1.yaml")
-  addr2=$(yq '.address' "$fx/topology/hosts/host-2.yaml")
 
   export HOME=$BATS_TEST_TMPDIR/home TMPDIR=$BATS_TEST_TMPDIR/tmp
   mkdir -p "$HOME/.ssh" "$TMPDIR"
@@ -251,7 +250,7 @@ snapshot() { (cd "$HOME" && find . -path ./.ansible -prune -o -type f -print0 | 
 
 # play <args>...: runs the real install playbook of the fixture's collection.
 play() {
-  cd "$fx/ansible"
+  cd "$fx/ansible" || return
   run ansible-playbook autark8s.host.install "$@"
   cd - >/dev/null
 }
@@ -880,7 +879,7 @@ $addr_mirror ssh-ed25519 AAAAnewsystem" ]
 @test "a reboot that cuts the connection of the release is not a failure: the new system's answer decides" {
   scenario host-1-rescue
   passphrase "$sentinel"
-  STUB_RELEASE=cut real_run
+  STUB_RELEASE='cut' real_run
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
