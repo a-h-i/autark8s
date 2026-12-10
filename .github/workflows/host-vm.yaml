@@ -35,7 +35,7 @@ on:
         default: false
   workflow_call:
     inputs:
-      release-tag:
+      release_tag:
         description: The tag being released. Start the upgrade tests from the highest published full release below it.
         type: string
         default: ""
@@ -53,10 +53,10 @@ jobs:
       skip: ${{ steps.release.outputs.skip }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: The newest published full release, on a release run
+      - name: The highest published full release below the tag, on a release run
         id: release
         env:
-          RELEASE_TAG: ${{ inputs.release-tag }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
           GH_TOKEN: ${{ github.token }}
         run: |
           base=
@@ -124,7 +124,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: ${{ inputs.release-tag && fromJSON('["fresh-base", "upgrade"]') || fromJSON('["fresh", "fresh-base", "upgrade"]') }}
+        scenario: ${{ inputs.release_tag && fromJSON('["fresh-base", "upgrade"]') || fromJSON('["fresh", "fresh-base", "upgrade"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -155,7 +155,7 @@ jobs:
           SCENARIO: ${{ matrix.scenario }}
           BASE: ${{ needs.base.outputs.release-base || inputs.base || github.event.pull_request.base.sha || github.event.before }}
           NO_CHANGE: ${{ inputs.no_change }}
-          RELEASE_TAG: ${{ inputs.release-tag }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
           GH_TOKEN: ${{ github.token }}
         run: |
           if [[ $SCENARIO == fresh ]]; then

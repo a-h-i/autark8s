@@ -5,7 +5,7 @@
 
 # Tests for scripts/last-release, with a stub `gh` that lists the releases of $STUB_RELEASES
 # (lines of "<tag> [draft|pre]", newest first) as `gh release list` does, honouring its
-# --exclude-drafts and --exclude-pre-releases, and exits STUB_STATUS.
+# --exclude-drafts, --exclude-pre-releases and --limit, and exits STUB_STATUS.
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
@@ -14,12 +14,17 @@ setup() {
 #!/bin/sh
 [ -z "$STUB_ERR" ] || echo "$STUB_ERR" >&2
 [ "${STUB_STATUS:-0}" -eq 0 ] || exit "$STUB_STATUS"
+limit=30
+while [ $# -gt 0 ]; do
+  case $1 in --limit) limit=$2 ;; --exclude-drafts) nodraft=1 ;; --exclude-pre-releases) nopre=1 ;; esac
+  shift
+done
 printf '%s\n' "$STUB_RELEASES" | while read -r tag kind; do
   [ -n "$tag" ] || continue
-  case " $* " in *" --exclude-drafts "*) [ "$kind" != draft ] || continue ;; esac
-  case " $* " in *" --exclude-pre-releases "*) [ "$kind" != pre ] || continue ;; esac
+  [ -z "$nodraft" ] || [ "$kind" != draft ] || continue
+  [ -z "$nopre" ] || [ "$kind" != pre ] || continue
   echo "$tag"
-done
+done | head -n "$limit"
 STUB
   chmod +x "$BATS_TEST_TMPDIR/bin/gh"
   PATH=$BATS_TEST_TMPDIR/bin:$PATH
@@ -40,6 +45,7 @@ v0.0.2'
 
 @test "compares versions as numbers" {
   STUB_RELEASES=$'v0.9.0\nv0.10.0\nv0.2.0' run "$repo/scripts/last-release"
+  [ "$status" -eq 0 ]
   [ "$output" = v0.10.0 ]
 }
 
@@ -57,6 +63,7 @@ v0.0.2'
 
 @test "--before a published release leaves that release out" {
   run "$repo/scripts/last-release" --before v0.0.4
+  [ "$status" -eq 0 ]
   [ "$output" = v0.0.3 ]
 }
 
@@ -71,6 +78,12 @@ v0.0.2'
   [ "$output" = v0.1.0 ]
   STUB_RELEASES=$'v0.3.0 draft\nv0.2.0-rc.1 pre\nv0.1.0' run "$repo/scripts/last-release" --before v0.4.0
   [ "$output" = v0.1.0 ]
+}
+
+@test "refuses a bound with a suffix other than -rc.N" {
+  run "$repo/scripts/last-release" --before v0.1.0-foo
+  [ "$status" -eq 2 ]
+  [[ $output == *"not of the form"* ]]
 }
 
 @test "refuses a bound that is not a version" {
