@@ -177,3 +177,10 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
   - **A follow-up issue, not #211:** with `br_netfilter` loaded, the drop rules also apply to traffic between the VMs of one network. It must be fixed before a cluster runs on a network.
   - **Accepted for now:** the cap on connections is one for all users, so one member of the group can lock out the others; and any member can delete an empty interface named like a network's that root made by hand.
   - **Left to Q21:** whether the unit works on a workstation with legacy iptables.
+
+## 2026-12-10: no Robot stand-in, now or later (Q17)
+
+- **Decided (Ahmed, on the lead's recommendation):** the dev platform gets no Robot stand-in, and none is planned as a later adapter. `autark8s-robot` is covered by its own tests. Q17 is closed.
+- **Why:** a stand-in is a second implementation of the Robot API that we would maintain, and it proves only that our two halves agree. The client's calls are covered at less cost by its own tests, and a Hetzner-shaped piece on the dev platform works against the provider-neutral flow.
+- **Cost:** the Hetzner-specific sequence never runs end to end on a workstation. Only a real server proves it.
+- **Changes when (lead):** `autark8s-robot` grows logic around Robot's behaviour, such as retries or recovery from a half-finished order, and that logic breaks in practice.
