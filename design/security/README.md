@@ -53,11 +53,12 @@ Every node is a Talos Linux VM on a host.
 
 ## 5. What you install
 
-| You get                                                                                       | On         | Design                                                    |
-| --------------------------------------------------------------------------------------------- | ---------- | --------------------------------------------------------- |
-| Every release tag is signed by a maintainer's key, and is published only after its tests pass | By default | [SECURITY.md](../../SECURITY.md)                          |
-| A cluster runs the platform release it names, pinned by digest                                | By default | [project/kubernetes.md](../../docs/project/kubernetes.md) |
-| Every tool is pinned by checksum, and checked against its signature where it has one          | By default | [mise.md](../mise.md)                                     |
+| You get                                                                                                                                      | On                                     | Design                                                    |
+| -------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- | --------------------------------------------------------- |
+| Every release tag is signed by a maintainer's key, and is published only after its tests pass                                                | By default                             | [SECURITY.md](../../SECURITY.md)                          |
+| A cluster runs the platform release it names, pinned by digest                                                                               | By default                             | [project/kubernetes.md](../../docs/project/kubernetes.md) |
+| A cluster takes the platform release only with a valid signature from autark8s's release workflow, and the tools check it before they use it | By default, for a release on `ghcr.io` | [project/kubernetes.md](../../docs/project/kubernetes.md) |
+| Every tool is pinned by checksum, and checked against its signature where it has one                                                         | By default                             | [mise.md](../mise.md)                                     |
 
 ## 6. What you can see
 
