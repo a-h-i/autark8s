@@ -3,12 +3,13 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Check that a compiled policy grants each permission the checks files list.
+# Check that a compiled policy grants each permission the checks files list, and none they refuse.
 # Usage: check-rules POLICY CHECKS...
 #
 # A checks file has one need per line:
 # - <source> <target> <class> <permission>: passes when an allow rule grants it
 #   unconditionally; a rule only under a boolean doesn't count;
+# - ! <source> <target> <class> <permission>: passes when no allow rule grants it, under a boolean or not;
 # - portcon <protocol> <port> <type>: passes when the port carries the type. An attribute as source or target matches the rules of its types;
 # a type or class the policy lacks fails. Blank lines and lines starting with # are skipped.
 # Prints each line that fails; exits 1 if any.
@@ -26,8 +27,13 @@ for file in "$@"; do
   while read -r source target class perm extra; do
     n=$((n + 1))
     [[ -n $source && $source != \#* ]] || continue
-    if [[ -z $perm || -n $extra ]]; then
-      echo "$file:$n: not <source> <target> <class> <permission>, or portcon <protocol> <port> <type>"
+    refused=''
+    if [[ $source == '!' ]]; then
+      refused=1
+      read -r source target class perm extra <<<"$target $class $perm $extra"
+    fi
+    if [[ -z $perm || -n $extra || (-n $refused && $source == portcon) ]]; then
+      echo "$file:$n: not [!] <source> <target> <class> <permission>, or portcon <protocol> <port> <type>"
       failed=1
       continue
     fi
@@ -44,6 +50,11 @@ for file in "$@"; do
     if ! found=$(sesearch -A -s "$source" -t "$target" -c "$class" -p "$perm" "$policy" 2>&1); then
       echo "$file:$n: sesearch failed: $found"
       failed=1
+    elif [[ -n $refused ]]; then
+      if [[ -n $found ]]; then
+        echo "$file:$n: granted: $source $target:$class $perm"
+        failed=1
+      fi
     elif ! grep -qv '\]:' <<<"$found"; then
       echo "$file:$n: not granted: $source $target:$class $perm${found:+ (only under a boolean)}"
       failed=1
