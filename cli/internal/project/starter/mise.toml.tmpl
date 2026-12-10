@@ -34,6 +34,10 @@ prettier = "3.10.2"
 task.output = "keep-order"
 # Platforms `mise lock` records download URLs and checksums for.
 lockfile_platforms = ["linux-x64", "linux-arm64", "linux-x64-musl", "linux-arm64-musl", "macos-x64", "macos-arm64"]
+[[- if not .Folder ]]
+# A new release of autark8s installs without mise's minimum release age; `autark8s update` verifies its attestation itself.
+minimum_release_age_excludes = ["autark8s", "autark8s-tools"]
+[[- end ]]
 
 # `mise run check`: the static checks and the admin key checks, in parallel.
 [tasks.check]

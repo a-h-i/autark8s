@@ -6,8 +6,10 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd"
 )
@@ -17,6 +19,10 @@ var version = "dev"
 
 func main() {
 	if err := cmd.New(version).Execute(); err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			os.Exit(exit.ExitCode())
+		}
 		fmt.Fprintln(os.Stderr, "autark8s:", err)
 		os.Exit(1)
 	}

@@ -17,13 +17,13 @@ autark8s add cluster:tofu <cluster> --dns <route53|azure-dns> --modules "oci://g
 autark8s-tofu-state-init <cluster>
 ```
 
-| Flag                                                    | Meaning                                                                                                                          |
-| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `--modules`                                             | Where the platform's modules are: the `oci://` address of the module package, with `?tag=<release>` for one release, or a folder |
-| `--dns route53`, `--dns-zone-id`                        | The cluster's API record goes into this Route 53 hosted zone                                                                     |
-| `--dns azure-dns`, `--dns-zone`, `--dns-resource-group` | The record goes into this Azure DNS zone, in this resource group                                                                 |
-| no `--dns`                                              | The root only outputs the records, for a DNS provider you add yourself (below)                                                   |
-| `--state-bucket`, `--state-endpoint`, `--state-region`  | This root's state goes somewhere other than the project's bucket                                                                 |
+| Flag                                                    | Meaning                                                                                                                                                       |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--modules`                                             | Where the platform's modules are: the `oci://` address of the module package, with `?tag=<release>` for one release (`autark8s update` moves it), or a folder |
+| `--dns route53`, `--dns-zone-id`                        | The cluster's API record goes into this Route 53 hosted zone                                                                                                  |
+| `--dns azure-dns`, `--dns-zone`, `--dns-resource-group` | The record goes into this Azure DNS zone, in this resource group                                                                                              |
+| no `--dns`                                              | The root only outputs the records, for a DNS provider you add yourself (below)                                                                                |
+| `--state-bucket`, `--state-endpoint`, `--state-region`  | This root's state goes somewhere other than the project's bucket                                                                                              |
 
 ## What a root holds
 

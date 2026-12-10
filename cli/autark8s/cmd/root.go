@@ -35,6 +35,6 @@ func New(version string) *cobra.Command {
 		SilenceErrors: true,
 	}
 	flags.AddProject(cmd)
-	cmd.AddCommand(initCommand(version), generateCommand(version), add.Command(), admin.Command(), cluster.Command(), state.Command(), sops.Command())
+	cmd.AddCommand(initCommand(version), generateCommand(version), updateCommand(version), add.Command(), admin.Command(), cluster.Command(), state.Command(), sops.Command())
 	return cmd
 }

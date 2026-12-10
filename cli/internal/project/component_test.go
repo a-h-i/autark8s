@@ -413,7 +413,7 @@ func TestAddClusterKubernetesTrustsOnlyTheReleaseWorkflowOfTheArtifactsRepositor
 		t.Errorf("issuer %q", issuer)
 	}
 	workflow := "https://github.com/my.org/auto-k8s/.github/workflows/release.yaml@refs/"
-	for _, ok := range []string{workflow + "tags/v0.1.0", workflow + "tags/v1.0.0-rc.1", workflow + "heads/main"} {
+	for _, ok := range []string{workflow + "tags/v0.1.0", workflow + "tags/v1.0.0-rc.1", workflow + "tags/v12.3.45"} {
 		if !subject.MatchString(ok) {
 			t.Errorf("subject %q refuses %s", subject, ok)
 		}
@@ -423,7 +423,12 @@ func TestAddClusterKubernetesTrustsOnlyTheReleaseWorkflowOfTheArtifactsRepositor
 		"https://github.com/my.org/auto-k8s-fork/.github/workflows/release.yaml@refs/tags/v0.1.0",
 		"https://github.com/my.org/auto-k8s/.github/workflows/ci.yaml@refs/heads/main",
 		workflow + "heads/feature",
+		workflow + "heads/main",
 		workflow + "tags/0.1.0",
+		workflow + "tags/v1",
+		workflow + "tags/v1.0.0-evil",
+		workflow + "tags/v1.0.0-rc.1x",
+		workflow + "tags/v1.0.0/x",
 	} {
 		if subject.MatchString(bad) {
 			t.Errorf("subject %q accepts %s", subject, bad)

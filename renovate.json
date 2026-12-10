@@ -28,7 +28,7 @@
     {
       "customType": "regex",
       "description": "A cluster's Kubernetes version",
-      "managerFilePatterns": ["/^topology/clusters/.+\\.yaml$/"],
+      "managerFilePatterns": ["/^(examples/reference/|fixture-projects/[^/]+/)?topology/clusters/.+\\.yaml$/"],
       "matchStrings": ["kubernetes_version: (?<currentValue>v\\S+)"],
       "depNameTemplate": "kubernetes/kubernetes",
       "datasourceTemplate": "github-releases"

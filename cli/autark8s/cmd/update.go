@@ -1,0 +1,57 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package cmd
+
+import (
+	"os"
+
+	"github.com/spf13/cobra"
+
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
+	"github.com/a-h-i/autark8s/cli/internal/update"
+)
+
+// updateCommand is `autark8s update`: it runs update.Run on the project with GitHub, the OCI registry and mise.
+// version is the running CLI's release, and the marker variable says another CLI started it.
+func updateCommand(version string) *cobra.Command {
+	var to string
+	var yes bool
+	cmd := &cobra.Command{
+		Use:   "update",
+		Short: "Move the project to a newer release of autark8s",
+		Long: "Moves the project from the release it pins to the newest full release GitHub lists, or to `--to`, one release at a time, " +
+			"on a new branch `deps/autark8s` (`deps/autark8s-1`, … when the name is taken) made from HEAD, with one commit per release: " +
+			"`chore(deps): update autark8s to vX.Y.Z`. It changes only files, never a cluster or a host, and pushes nothing.\n\n" +
+			"Each commit moves every pin of the release: `mise.toml`, `ansible/requirements.yml`, each cluster's OpenTofu modules and each cluster's OCIRepository. " +
+			"It refuses a project with uncommitted changes to tracked files, with a pin on a folder, or whose pins name different releases.\n\n" +
+			"Before it makes the branch, it verifies each release's Kubernetes artifact on `ghcr.io` with `cosign`: signed by the release workflow of a-h-i/autark8s, run on the release's tag at a commit on `main`. " +
+			"It pins the digest it verified. For a cluster whose artifact is on a mirror, the digest the mirror's tag names must be the same, whether or not the cluster pins one; the cluster gets a warning: its Flux deploys the release unverified. " +
+			"It verifies the build attestation of the `autark8s-tools` archive it moves to the same way. A check that fails stops the update before it changes anything; no flag skips one.\n\n" +
+			"When this is not the CLI of the release it moves to, it downloads that release's CLI, verifies its build attestation with `cosign` against the same workflow, " +
+			"and runs it from a temporary folder, removed once it exits, to do the update. A CLI that fails the check is not run.\n\n" +
+			"A release whose notes say it must be deployed on its own ends the update: `update` commits it, stops, and says to merge the branch, deploy that release by its notes, and run `update` again for the rest. " +
+			"`--to` names a newer release GitHub lists, a release candidate too; an older one is refused.\n\n" +
+			"A project made at v0.0.2 or v0.0.3 has no `update`: its first update is started by hand, as https://autark8s.org/docs/latest/runbooks/update-a-project/ says.\n\n" +
+			"At the end it asks to run `mise install` and `mise run ansible-deps`, and prints each release's notes: what to run on clusters and hosts is there.",
+		Example: "  autark8s update\n  autark8s update --to v0.2.0 --yes\n  MISE_MINIMUM_RELEASE_AGE=0 mise exec autark8s@<release> -- autark8s update",
+		Args:    cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			root, err := flags.ProjectRoot(cmd)
+			if err != nil {
+				return err
+			}
+			return update.Run(update.Options{
+				Root: root, To: to, Yes: yes,
+				Version: version, Marked: os.Getenv(update.TargetRunEnv) != "", Handoff: update.ExecEnv,
+				Releases: update.GitHub{}, Digests: update.Registry{}, Snapshots: update.Registered(),
+				Verify: update.Sigstore{Root: root, Digests: update.Registry{}, Cosign: update.Cosign},
+				Run:    update.Exec, In: cmd.InOrStdin(), Out: cmd.OutOrStdout(),
+			})
+		},
+	}
+	cmd.Flags().StringVar(&to, "to", "", "the release to move to, a release candidate too (default: the newest full release)")
+	cmd.Flags().BoolVar(&yes, "yes", false, "run mise install and mise run ansible-deps without asking")
+	return cmd
+}

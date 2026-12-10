@@ -1,0 +1,191 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// pins.go holds the pins: the places a project names the release, found in each file by its keys
+// and moved by replacing only the value's bytes. The scan of each file is in pins_mise.go, pins_yaml.go
+// and pins_hcl.go.
+
+package update
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+)
+
+// Digests reads the digest an OCI artifact's tag points at; insecure reads it over plain HTTP.
+type Digests interface {
+	Digest(artifact, tag string, insecure bool) (string, error)
+}
+
+// pin is one place a file names the platform's release. The release the pin names is in release, or the
+// pin is on a folder; a pin with neither (an artifact's digest) follows the pin beside it.
+type pin struct {
+	file, name string
+	release    string
+	folder     bool
+	// artifact is the OCIRepository's address on its pins, read over plain HTTP when insecure; digest marks its digest pin.
+	artifact         string
+	insecure, digest bool
+	// start and end are the byte range in the file that render's result replaces.
+	start, end int
+	render     func(release string, digests Digests) (string, error)
+}
+
+func (p pin) String() string { return p.file + ": " + p.name }
+
+// pinSet is every pin of a project, and the files they are in.
+type pinSet struct {
+	root  string
+	files map[string][]byte
+	pins  []pin
+}
+
+// readPins finds every pin of the project at root, each through the keys of the file that holds it.
+func readPins(root string) (*pinSet, error) {
+	s := &pinSet{root: root, files: map[string][]byte{}}
+	for _, scan := range []func(*pinSet) error{(*pinSet).scanMise, (*pinSet).scanAnsible, (*pinSet).scanTofu, (*pinSet).scanKubernetes} {
+		if err := scan(s); err != nil {
+			return nil, err
+		}
+	}
+	return s, nil
+}
+
+// read returns a file of the project, once.
+func (s *pinSet) read(rel string) ([]byte, error) {
+	if b, ok := s.files[rel]; ok {
+		return b, nil
+	}
+	b, err := os.ReadFile(filepath.Join(s.root, filepath.FromSlash(rel)))
+	if err != nil {
+		return nil, err
+	}
+	s.files[rel] = b
+	return b, nil
+}
+
+// add records a pin.
+func (s *pinSet) add(p pin) { s.pins = append(s.pins, p) }
+
+// folders returns the pins on a folder.
+func (s *pinSet) folders() []pin {
+	var out []pin
+	for _, p := range s.pins {
+		if p.folder {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// mirrors returns the pins of each OCIRepository whose artifact is not PlatformArtifact.
+func (s *pinSet) mirrors() []pin {
+	var out []pin
+	for _, p := range s.pins {
+		if p.artifact != "" && p.artifact != PlatformArtifact {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// release returns the one release every pin names, or an error that lists each pin with its release.
+func (s *pinSet) release() (string, error) {
+	seen := map[string]bool{}
+	var lines []string
+	for _, p := range s.pins {
+		if p.release == "" {
+			continue
+		}
+		seen[p.release] = true
+		lines = append(lines, fmt.Sprintf("  %s: %s", p, p.release))
+	}
+	if len(seen) == 0 {
+		return "", fmt.Errorf("the project pins no release of autark8s")
+	}
+	if len(seen) > 1 {
+		return "", fmt.Errorf("the pins name different releases; make them name one, then run update again:\n%s", strings.Join(lines, "\n"))
+	}
+	for r := range seen {
+		return r, nil
+	}
+	return "", nil
+}
+
+// apply moves every pin to release and writes the files; it returns them, relative to the project.
+func (s *pinSet) apply(release string, digests Digests) ([]string, error) {
+	byFile := map[string][]pin{}
+	for _, p := range s.pins {
+		byFile[p.file] = append(byFile[p.file], p)
+	}
+	var changed []string
+	for file, pins := range byFile {
+		sort.Slice(pins, func(i, j int) bool { return pins[i].start > pins[j].start })
+		doc := s.files[file]
+		out := append([]byte(nil), doc...)
+		for _, p := range pins {
+			text, err := p.render(release, digests)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", p, err)
+			}
+			out = append(out[:p.start:p.start], append([]byte(text), out[p.end:]...)...)
+		}
+		if string(out) == string(doc) {
+			continue
+		}
+		path := filepath.Join(s.root, filepath.FromSlash(file))
+		info, err := os.Stat(path)
+		if err != nil {
+			return nil, err
+		}
+		if err := os.WriteFile(path, out, info.Mode().Perm()); err != nil {
+			return nil, err
+		}
+		changed = append(changed, file)
+	}
+	sort.Strings(changed)
+	return changed, nil
+}
+
+// setQuery returns address with the query key set to value; address must carry the key.
+func setQuery(address, key, value string) (string, error) {
+	base, query, ok := strings.Cut(address, "?")
+	if !ok {
+		return "", fmt.Errorf("%q has no ?%s=", address, key)
+	}
+	parts := strings.Split(query, "&")
+	for i, part := range parts {
+		if strings.HasPrefix(part, key+"=") {
+			parts[i] = key + "=" + value
+			return base + "?" + strings.Join(parts, "&"), nil
+		}
+	}
+	return "", fmt.Errorf("%q has no ?%s=", address, key)
+}
+
+// queryValue returns the query key's value in address, or "".
+func queryValue(address, key string) string {
+	_, query, _ := strings.Cut(address, "?")
+	for _, part := range strings.Split(query, "&") {
+		if v, ok := strings.CutPrefix(part, key+"="); ok {
+			return v
+		}
+	}
+	return ""
+}
+
+var collectionURL = regexp.MustCompile(`^(.*/releases/download/)([^/]+)/(autark8s-host-)(.+)(\.tar\.gz)$`)
+
+// renderCollection writes release into a collection's URL, which carries it twice.
+func renderCollection(url, release string) (string, error) {
+	m := collectionURL.FindStringSubmatch(url)
+	if m == nil {
+		return "", fmt.Errorf("%q is not a release asset's URL", url)
+	}
+	return m[1] + release + "/" + m[3] + strings.TrimPrefix(release, "v") + m[5], nil
+}
