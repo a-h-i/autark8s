@@ -109,3 +109,15 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
 - **For the dev platform:** a host VM in the provider-neutral flow boots an ordinary Linux image with the admins' SSH keys. The engine's CLI resets a host into a system running from memory only for recovery. This replaces the rescue step of the provider-neutral flow in the entry above.
 - **Why:** the install required a system running from memory only because of how it was first built around Hetzner's rescue. Starting from the installed system leaves it untouched until the installer writes, so a power cycle brings it back.
 - **Dropped:** shrinking a partition to bootstrap a second OS, and a distribution's rescue kernel entry. See issue #76.
+
+## 2026-12-10: a local Git service
+
+- **Decided (Ahmed):** the dev platform has a local Git service, in the first iteration, so that Flux syncs each cluster from the project's repository. The plan had left it out.
+- **Still open:** which service, and the registry. See Q15 and Q16.
+
+## 2026-12-10: no Robot stand-in; the engine offers what any provider offers
+
+- **Decided (Ahmed):** the dev platform is provider-neutral, as autark8s is meant to be. It has no stand-in for Hetzner's Robot API. What a project needs from a provider is the ability to rescue, recover and force-reboot a server, which any provider offers, and the engine offers it directly.
+- **Replaces** the 2026-12-06 decision "a Robot stand-in", and the Hetzner flow of 2026-12-08 "a flow that assumes no provider".
+- **Consequence (lead):** attaching a host to a vSwitch, which the stand-in did, becomes an engine verb too.
+- **Cost (lead):** nothing on the dev platform runs `autark8s-robot`, which was the reason for the stand-in. Its coverage has to come from its own tests. See Q17.
