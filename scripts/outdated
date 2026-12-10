@@ -80,19 +80,21 @@ if ((open_prs)); then
   [[ -n ${GITHUB_COM_TOKEN:-} ]] || die "outdated: opening PRs needs a GitHub token (gh auth login, or GITHUB_COM_TOKEN)"
   repo=$(git -C "$root" remote get-url origin | sed -E 's#^(git@github\.com:|https://github\.com/)##; s#\.git$##')
   [[ $repo == */* ]] || die "outdated: origin is not a GitHub repo: $repo"
+  # The commands renovate.json's postUpgradeTasks may run: a global option, not a repo one.
+  allowed='{ "allowedCommands": ["^mise trust (fixture-projects/forgejo/)?mise\\.toml$", "^mise (-C fixture-projects/forgejo )?lock$"] }'
   if ((scheduled)); then
-    cp "$root/renovate.json" "$work/config.json"
+    jq --argjson allowed "$allowed" '. + $allowed' <"$root/renovate.json" >"$work/config.json"
   else
     # renovate.json, and over the repo's own config on main: no dashboard issue,
     # no PR rate limit, and only the named pins.
     jq --args '
-    . + { force: ({ dependencyDashboard: false, prHourlyLimit: 0, prConcurrentLimit: 0 }
+    . + $allowed + { force: ({ dependencyDashboard: false, prHourlyLimit: 0, prConcurrentLimit: 0 }
       + if ($ARGS.positional | length) > 0 then
           { packageRules: [ { matchDepNames: ["*"], enabled: false },
                             { matchDepNames: $ARGS.positional, enabled: true,
                               dependencyDashboardApproval: false } ] }
         else {} end) }
-  ' "${names[@]}" <"$root/renovate.json" >"$work/config.json"
+  ' --argjson allowed "$allowed" "${names[@]}" <"$root/renovate.json" >"$work/config.json"
   fi
   RENOVATE_CONFIG_FILE=$work/config.json RENOVATE_TOKEN=$GITHUB_COM_TOKEN \
     renovate --platform=github "$repo"
