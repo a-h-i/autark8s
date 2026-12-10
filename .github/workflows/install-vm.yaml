@@ -1,14 +1,15 @@
 name: install-vm
 # Runs the install playbook against throwaway VMs, one for each shape of host: UEFI or
-# BIOS, the system on one drive or on a mirror (tests/host-vm/install).
+# BIOS, the system on one drive or on a mirror, and one that the host playbook set up and
+# that is installed over while it runs (tests/host-vm/install).
 on:
   push:
     branches: [main]
     paths:
-      - ansible/ansible_collections/autark8s/host/roles/install/**
-      - ansible/ansible_collections/autark8s/host/roles/storage/**
+      - ansible/ansible_collections/autark8s/host/roles/**
       - ansible/ansible_collections/autark8s/host/plugins/filter/**
       - ansible/ansible_collections/autark8s/host/playbooks/install.yml
+      - ansible/ansible_collections/autark8s/host/playbooks/host.yml
       - ansible/ansible_collections/autark8s/host/playbooks/storage.yml
       - autark8s-tools/lib/inventory
       - autark8s-tools/bin/autark8s-ansible
@@ -27,10 +28,10 @@ on:
       - .github/workflows/install-vm.yaml
   pull_request:
     paths:
-      - ansible/ansible_collections/autark8s/host/roles/install/**
-      - ansible/ansible_collections/autark8s/host/roles/storage/**
+      - ansible/ansible_collections/autark8s/host/roles/**
       - ansible/ansible_collections/autark8s/host/plugins/filter/**
       - ansible/ansible_collections/autark8s/host/playbooks/install.yml
+      - ansible/ansible_collections/autark8s/host/playbooks/host.yml
       - ansible/ansible_collections/autark8s/host/playbooks/storage.yml
       - autark8s-tools/lib/inventory
       - autark8s-tools/bin/autark8s-ansible
