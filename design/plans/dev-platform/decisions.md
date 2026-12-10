@@ -191,4 +191,4 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
 - **Why:** the name says how ownership is proven, which holds whichever CA is behind it. One name keeps the apps' manifests the same on the dev platform and in production, and serves an adopter with a private CA.
 - **Rejected:** keeping `letsencrypt-dns01` with a settable server, because the name is then wrong for any other CA; and an issuer on the dev platform only (`autark8s-dev-issuer` was proposed), because the apps would need an issuer setting per cluster and the dev platform would stop matching production.
 - **Cost:** a breaking change. An adopter's own Certificates that name `letsencrypt-dns01` must be renamed. The platform names it in about 42 places over 20 files.
-- **Not decided:** whether the old name stays as an alias for a release or two.
+- **The old name stays as an alias for a couple of releases (Ahmed),** so an adopter's Certificates keep working while they rename.
