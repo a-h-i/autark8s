@@ -53,10 +53,14 @@ type Handoff func(dir string, env []string, name string, args ...string) error
 // each version, then offers to install the dependencies and prints the release-notes links. It changes files
 // only. When the running CLI is not the target's, it verifies and runs the target's instead (handOff).
 func Run(o Options) error {
-	if st, err := loadState(o.Root); err != nil {
+	if tag, err := readTarget(o.Root); err != nil {
 		return err
-	} else if st != nil {
-		return o.refuseStopped(st)
+	} else if tag != "" {
+		args := []string{"update", "--to", tag}
+		if o.Yes {
+			args = append(args, "--yes")
+		}
+		return o.inTargetsCLI(tag, args, func(st *state) error { return o.refuseStopped(st) })
 	}
 	pins, err := readPins(o.Root)
 	if err != nil {

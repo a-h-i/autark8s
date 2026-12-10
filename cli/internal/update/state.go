@@ -116,11 +116,19 @@ func (st *state) save(root string) error {
 	if err != nil {
 		return err
 	}
+	if err := writeAtomic(filepath.Join(filepath.Dir(path), targetFile), []byte(st.Target)); err != nil {
+		return err
+	}
+	return writeAtomic(path, raw)
+}
+
+// writeAtomic writes a file through a temporary one in its folder and a rename.
+func writeAtomic(path string, content []byte) error {
 	tmp, err := os.CreateTemp(filepath.Dir(path), "state-*.tmp")
 	if err != nil {
 		return err
 	}
-	_, werr := tmp.Write(raw)
+	_, werr := tmp.Write(content)
 	if cerr := tmp.Close(); werr == nil {
 		werr = cerr
 	}
@@ -129,6 +137,23 @@ func (st *state) save(root string) error {
 		return werr
 	}
 	return os.Rename(tmp.Name(), path)
+}
+
+// targetFile is the file in the state's folder whose whole content is the target's tag. It is the only part of
+// the state that a release other than the target's reads: it is never renamed or reshaped.
+const targetFile = "target"
+
+// readTarget returns the tag an update in progress moves to, or "" when there is none.
+func readTarget(root string) (string, error) {
+	path, err := stateFile(root)
+	if err != nil {
+		return "", err
+	}
+	raw, err := os.ReadFile(filepath.Join(filepath.Dir(path), targetFile))
+	if os.IsNotExist(err) {
+		return "", nil
+	}
+	return strings.TrimSpace(string(raw)), err
 }
 
 // saveIfStored rewrites the state of an update that has one, after a version is committed.

@@ -85,8 +85,8 @@ func TestSavingOverAStateFileThatCannotBeWrittenInPlaceStillReplacesIt(t *testin
 	if got, err := loadState(root); err != nil || got == nil || got.Branch != "new" {
 		t.Errorf("loaded %+v, %v", got, err)
 	}
-	if entries, _ := os.ReadDir(filepath.Dir(path)); len(entries) != 1 {
-		t.Errorf("the state folder holds %d files, want only state.json", len(entries))
+	if entries, _ := os.ReadDir(filepath.Dir(path)); len(entries) != 2 {
+		t.Errorf("the state folder holds %d files, want state.json and target", len(entries))
 	}
 }
 

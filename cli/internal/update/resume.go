@@ -57,16 +57,33 @@ func (o Options) refuseStopped(st *state) error {
 	return ErrStopped
 }
 
-// stopped returns the update in progress, or an error when there is none.
-func (o Options) stopped() (*state, error) {
+// inTargetsCLI runs do on the stopped update's state in the target's CLI: when the running one is not it,
+// it hands args to the target's instead, without reading the state.
+func (o Options) inTargetsCLI(tag string, args []string, do func(*state) error) error {
+	target, err := parseVersion(tag)
+	if err != nil {
+		return fmt.Errorf("the stopped update's target: %w", err)
+	}
+	if !o.isCLIOf(target) {
+		return o.handOff(tag, args)
+	}
 	st, err := loadState(o.Root)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if st == nil {
-		return nil, fmt.Errorf("no update is stopped")
+		return fmt.Errorf("no update is stopped")
 	}
-	return st, nil
+	return do(st)
+}
+
+// stoppedTarget returns the target of the update in progress, or an error when there is none.
+func (o Options) stoppedTarget() (string, error) {
+	tag, err := readTarget(o.Root)
+	if err == nil && tag == "" {
+		err = fmt.Errorf("no update is stopped")
+	}
+	return tag, err
 }
 
 // resumeArgs is the command line that runs --continue or --abort in the target's CLI.
@@ -80,17 +97,14 @@ func (o Options) resumeArgs(flag string) []string {
 
 // Continue commits the stopped version once the files its stop named are fixed, and goes on; the target's CLI does it.
 func Continue(o Options) error {
-	st, err := o.stopped()
+	tag, err := o.stoppedTarget()
 	if err != nil {
 		return err
 	}
-	target, err := parseVersion(st.Target)
-	if err != nil {
-		return fmt.Errorf("the stopped update's target: %w", err)
-	}
-	if !o.isCLIOf(target) {
-		return o.handOff(st.Target, o.resumeArgs("--continue"))
-	}
+	return o.inTargetsCLI(tag, o.resumeArgs("--continue"), o.continueState)
+}
+
+func (o Options) continueState(st *state) error {
 	if head, err := git(o.Root, "rev-parse", "--abbrev-ref", "HEAD"); err != nil {
 		return err
 	} else if head != st.Branch {
@@ -126,17 +140,14 @@ func Continue(o Options) error {
 
 // Abort checks out where the update started, removes the files its steps added and the branch; the target's CLI does it.
 func Abort(o Options) error {
-	st, err := o.stopped()
+	tag, err := o.stoppedTarget()
 	if err != nil {
 		return err
 	}
-	target, err := parseVersion(st.Target)
-	if err != nil {
-		return fmt.Errorf("the stopped update's target: %w", err)
-	}
-	if !o.isCLIOf(target) {
-		return o.handOff(st.Target, o.resumeArgs("--abort"))
-	}
+	return o.inTargetsCLI(tag, o.resumeArgs("--abort"), o.abortState)
+}
+
+func (o Options) abortState(st *state) error {
 	args := []string{"checkout", "--force", st.Start}
 	if st.Detached {
 		args = []string{"checkout", "--force", "--detach", st.Start}

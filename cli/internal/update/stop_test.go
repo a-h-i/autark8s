@@ -420,3 +420,35 @@ func TestAbortAfterTheBranchIsAlreadyGoneStillFinishes(t *testing.T) {
 		t.Error("the state is still there")
 	}
 }
+
+func TestTheTargetFileHoldsOnlyTheTagAndAnyCLIHandsEveryCommandToTheTargetsEvenWhenTheStateIsUnreadable(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	o := update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4"), Snapshots: stopsAt("v0.0.4", false)}
+	if _, err := runUpdate(t, root, o); !errors.Is(err, update.ErrStopped) {
+		t.Fatal(err)
+	}
+	if got := read(t, root, ".git/autark8s-update/target"); got != "v0.0.4" {
+		t.Fatalf("the target file holds %q, want only the tag", got)
+	}
+	write(t, root, ".git/autark8s-update/state.json", `{"Branch": ["a format from another release"]}`)
+
+	cases := map[string]struct {
+		entry func(update.Options) error
+		args  string
+	}{
+		"update":     {update.Run, "update --to v0.0.4"},
+		"--continue": {update.Continue, "update --continue"},
+		"--abort":    {update.Abort, "update --abort"},
+	}
+	for name, c := range cases {
+		h := &handoff{}
+		old := o
+		old.Version, old.Handoff = "0.0.3", h.run
+		if _, err := runWith(t, root, old, c.entry); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if h.cmd != cliOf("v0.0.4") || strings.Join(h.args, " ") != c.args {
+			t.Errorf("%s: ran %s %v, want the target's CLI with %q", name, h.cmd, h.args, c.args)
+		}
+	}
+}
