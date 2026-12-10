@@ -194,7 +194,7 @@ gh workflow run host-vm.yaml --ref release/vX.Y
 gh workflow run install-vm.yaml --ref release/vX.Y
 ```
 
-`vX.Y.Z` is the line's newest release. The three runs started by hand give the gate a run of each VM workflow on the branch: a run on `main` never stands in for one ([section 3](#3-the-gate)).
+`vX.Y.Z` is the line's newest release. Pushing the new branch needs a repository admin: the ruleset's required check blocks a branch created without it. The three runs started by hand give the gate a run of each VM workflow on the branch: a run on `main` never stands in for one ([section 3](#3-the-gate)).
 
 ## 8. Backporting a fix
 
