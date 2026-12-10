@@ -130,6 +130,14 @@ func TestContinueRefusesWhatTheOperatorHasNotFixedThenCommitsAndGoesOn(t *testin
 	if _, err = runWith(t, root, o, update.Continue); err == nil || !strings.Contains(err.Error(), stopFile+": is not valid YAML") {
 		t.Errorf("YAML that does not parse: error %v", err)
 	}
+	write(t, root, stopFile, "a: 2\na: 3\n")
+	if _, err = runWith(t, root, o, update.Continue); err == nil || !strings.Contains(err.Error(), stopFile+`: is not valid YAML: yaml: unmarshal errors:`) || !strings.Contains(err.Error(), `mapping key "a" already defined`) {
+		t.Errorf("a duplicate key: error %v", err)
+	}
+	write(t, root, stopFile, "l:\n  - name: x\n  - name: x\n")
+	if _, err = runWith(t, root, o, update.Continue); err == nil || !strings.Contains(err.Error(), stopFile+`: is not valid YAML: the list at l has two entries named "x"`) {
+		t.Errorf("a duplicate name in a keyed list: error %v", err)
+	}
 	write(t, root, stopFile, "a: 2\n")
 	git(t, root, "checkout", "-q", "--detach")
 	if _, err = runWith(t, root, o, update.Continue); err == nil || !strings.Contains(err.Error(), "not the update's branch deps/autark8s") {

@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"sigs.k8s.io/kustomize/kyaml/kio"
 	"sigs.k8s.io/kustomize/kyaml/openapi"
@@ -43,7 +44,7 @@ func (m Merge) Apply(env Env) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	merged, by, err := mergeFile(string(ours), base, m.Theirs, baseTag, env.Version)
+	merged, by, err := mergeFile(m.Path, string(ours), base, m.Theirs, baseTag, env.Version)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", m.Path, err)
 	}
@@ -94,9 +95,10 @@ const (
 )
 
 // mergeFile merges ours with theirs from base, by the first rule that settles it: ours equal to theirs, ours equal
-// to the base, git merge-file, then kyaml's structural merge. When none does, it returns git's merge with its
-// conflict markers, labelled with the base's release and theirs.
-func mergeFile(ours, base, theirs, baseTag, theirsTag string) (string, mergedBy, error) {
+// to the base, git merge-file, then kyaml's structural merge. A merge of a YAML file that checkYAML refuses settles
+// nothing. When no rule settles it, it returns git's merge with its conflict markers, labelled with the base's release
+// and theirs, or the whole of each side between markers when git merged it.
+func mergeFile(path, ours, base, theirs, baseTag, theirsTag string) (string, mergedBy, error) {
 	if ours == theirs {
 		return ours, mergedNothing, nil
 	}
@@ -107,13 +109,29 @@ func mergeFile(ours, base, theirs, baseTag, theirsTag string) (string, mergedBy,
 	if err != nil {
 		return "", 0, err
 	}
-	if clean {
+	if clean && accepted(path, merged) {
 		return merged, mergedByGit, nil
 	}
-	if structural, ok := mergeYAML(ours, base, theirs); ok {
+	if structural, ok := mergeYAML(ours, base, theirs); ok && accepted(path, structural) {
 		return structural, mergedByKyaml, nil
 	}
+	if clean {
+		merged = "<<<<<<< ours\n" + withNewline(ours) + "||||||| " + baseTag + "\n" + withNewline(base) + "=======\n" + withNewline(theirs) + ">>>>>>> " + theirsTag + "\n"
+	}
 	return merged, mergedConflict, nil
+}
+
+// accepted says whether a merge of path can be written: any merge of a file that is not YAML, and one checkYAML takes.
+func accepted(path, merged string) bool {
+	ext := strings.ToLower(filepath.Ext(path))
+	return ext != ".yaml" && ext != ".yml" || checkYAML([]byte(merged)) == nil
+}
+
+func withNewline(s string) string {
+	if s == "" || strings.HasSuffix(s, "\n") {
+		return s
+	}
+	return s + "\n"
 }
 
 // gitMergeFile runs git merge-file on copies of the three and returns its output, and whether it merged cleanly.

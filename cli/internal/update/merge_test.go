@@ -94,7 +94,7 @@ func TestMergeFileTakesTheFirstRuleThatSettlesTheFile(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			ours := edit(t, mergeBase, c.ours...)
-			got, by, err := mergeFile(ours, mergeBase, edit(t, mergeBase, c.theirs...), "v0.0.2", "v0.1.0")
+			got, by, err := mergeFile("values.yaml", ours, mergeBase, edit(t, mergeBase, c.theirs...), "v0.0.2", "v0.1.0")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -136,7 +136,7 @@ func TestMergeFileLeavesGitsConflictMarkersWhereNoRuleSettlesTheFile(t *testing.
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got, by, err := mergeFile(edit(t, mergeBase, c.ours...), mergeBase, edit(t, mergeBase, c.theirs...), "v0.0.2", "v0.1.0")
+			got, by, err := mergeFile("values.yaml", edit(t, mergeBase, c.ours...), mergeBase, edit(t, mergeBase, c.theirs...), "v0.0.2", "v0.1.0")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -149,6 +149,70 @@ func TestMergeFileLeavesGitsConflictMarkersWhereNoRuleSettlesTheFile(t *testing.
 				}
 			}
 		})
+	}
+}
+
+func TestAMergeThatHoldsADuplicateKeyOrNameIsAConflict(t *testing.T) {
+	keyedTwice := "list:\n  - name: a\n    v: 1\n  - name: a\n    v: 2\n"
+	cases := []struct {
+		name               string
+		ours, base, theirs string
+	}{
+		{
+			name:   "git merges a key each side added to a map with another value",
+			ours:   edit(t, mergeBase, "      replicas: 1\n", "      replicas: 1\n      port: 1\n"),
+			base:   mergeBase,
+			theirs: edit(t, mergeBase, "            name: alertmanager-configs\n", "            name: alertmanager-configs\n      port: 2\n"),
+		},
+		{
+			name:   "git merges an entry each side added to a list keyed by name with another value",
+			ours:   edit(t, mergeBase, "      extraContainers:\n", "      extraContainers:\n        - name: sidecar\n          image: ours:1\n"),
+			base:   mergeBase,
+			theirs: edit(t, mergeBase, "          image: busybox:1.36\n", "          image: busybox:1.36\n        - name: sidecar\n          image: theirs:1\n"),
+		},
+		{
+			name:   "kyaml merges a list whose entries share a name",
+			ours:   strings.Replace(keyedTwice, "v: 2", "v: 9", 1),
+			base:   keyedTwice,
+			theirs: keyedTwice + "  - name: b\n    v: 3\n",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, by, err := mergeFile("values.yaml", c.ours, c.base, c.theirs, "v0.0.2", "v0.1.0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if by != mergedConflict {
+				t.Errorf("merged by rule %d, want the conflict:\n%s", by, got)
+			}
+			for _, marker := range []string{"<<<<<<< ours\n", "\n||||||| v0.0.2\n", "\n=======\n", "\n>>>>>>> v0.1.0\n"} {
+				if !strings.Contains(got, marker) {
+					t.Errorf("no %q in:\n%s", marker, got)
+				}
+			}
+		})
+	}
+}
+
+func TestAKeyBothSidesAddedWithTheSameValueWhereGitWritesItTwiceMergesOnce(t *testing.T) {
+	ours := edit(t, mergeBase, "      replicas: 1\n", "      replicas: 1\n      port: 1\n")
+	theirs := edit(t, mergeBase, "            name: alertmanager-configs\n", "            name: alertmanager-configs\n      port: 1\n")
+
+	got, by, err := mergeFile("values.yaml", ours, mergeBase, theirs, "v0.0.2", "v0.1.0")
+
+	if err != nil || by != mergedByKyaml || got != ours {
+		t.Errorf("merged by rule %d (%v):\n%s\nwant ours by kyaml", by, err, got)
+	}
+}
+
+func TestOnlyAYAMLFileIsCheckedForDuplicates(t *testing.T) {
+	ours, base, theirs := "a\nk: 1\nb\nc\nd\n", "a\nb\nc\nd\n", "a\nb\nc\nd\nk: 2\n"
+
+	got, by, err := mergeFile("notes.txt", ours, base, theirs, "v0.0.2", "v0.1.0")
+
+	if err != nil || by != mergedByGit || got != "a\nk: 1\nb\nc\nd\nk: 2\n" {
+		t.Errorf("merged by rule %d (%v):\n%s", by, err, got)
 	}
 }
 
