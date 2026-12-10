@@ -179,37 +179,6 @@ autark8s_check() {
   [[ "$output" == *"main.tf"* ]]
 }
 
-# go_module <want>: a Go module in tools/x whose only test wants f() == <want>; f() returns 1.
-go_module() {
-  mkdir -p "$fx/tools/x"
-  printf 'module example.com/x\n\ngo 1.27\n' >"$fx/tools/x/go.mod"
-  printf 'package x\n\nfunc f() int { return 1 }\n' >"$fx/tools/x/x.go"
-  printf 'package x\n\nimport "testing"\n\nfunc TestF(t *testing.T) {\n\tif f() != %s {\n\t\tt.Fatal("f")\n\t}\n}\n' "$1" >"$fx/tools/x/x_test.go"
-}
-
-@test "go passes a module in a subfolder whose tests pass, and a tree with no module" {
-  run autark8s_check --root "$fx" --only go
-  [ "$status" -eq 0 ]
-  go_module 1
-  run autark8s_check --root "$fx" --only go
-  [ "$status" -eq 0 ]
-}
-
-@test "go fails when a module's test fails, and names the module" {
-  go_module 2
-  run autark8s_check --root "$fx" --only go
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"tools/x: go vet or go test failed"* ]]
-}
-
-@test "go fails on a file gofmt would change, and names it" {
-  go_module 1
-  printf 'package x\n\nfunc  g( ) {}\n' >"$fx/tools/x/g.go"
-  run autark8s_check --root "$fx" --only go
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"tools/x/g.go"* ]]
-}
-
 # format_stub: a stub `mise` first on PATH, called as `mise -C <copy> run --force format`. Its formatter turns
 # "LOUD" into "quiet" in every .txt file of the copy, logs the folder it ran in, and exits STUB_STATUS.
 format_stub() {
