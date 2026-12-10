@@ -236,16 +236,20 @@ func (o Options) handOff(target string) error {
 	if o.Marked {
 		return fmt.Errorf("started as the CLI of %s, but this is %s; a run does not start another", target, running)
 	}
-	cli, err := o.Verify.CLI(target)
-	if err != nil {
-		return fmt.Errorf("%s: the CLI is not verified, so it does not run: %w", target, err)
-	}
 	args := []string{"update", "--to", target}
 	if o.Yes {
 		args = append(args, "--yes")
 	}
-	fmt.Fprintf(o.Out, "running the CLI of %s, verified (this is %s)\n", target, running)
-	return o.Handoff(o.Root, []string{TargetRunEnv + "=1"}, cli, args...)
+	ran := false
+	err := o.Verify.CLI(target, func(cli string) error {
+		ran = true
+		fmt.Fprintf(o.Out, "running the CLI of %s, verified (this is %s)\n", target, running)
+		return o.Handoff(o.Root, []string{TargetRunEnv + "=1"}, cli, args...)
+	})
+	if err != nil && !ran {
+		return fmt.Errorf("%s: the CLI is not verified, so it does not run: %w", target, err)
+	}
+	return err
 }
 
 // apply runs the version's snapshot with the verified digests and commits what it changed.

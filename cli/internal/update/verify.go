@@ -28,8 +28,9 @@ const PlatformArtifact = "oci://ghcr.io/" + Repository + "/kubernetes"
 type Verifier interface {
 	// Platform returns the digest of the version's artifact at PlatformArtifact, once its signature verifies.
 	Platform(version string) (string, error)
-	// CLI returns the path of the version's CLI for this machine, once its archive's build attestation verifies.
-	CLI(version string) (string, error)
+	// CLI calls run with the path of the version's CLI for this machine, once its archive's build attestation
+	// verifies, and returns run's error; the CLI is gone once run returns.
+	CLI(version string, run func(path string) error) error
 	// Tools verifies the build attestation of the version's autark8s-tools archive.
 	Tools(version string) error
 }
@@ -42,8 +43,6 @@ type Sigstore struct {
 	Digests Digests
 	// Cosign runs cosign with args in dir and returns what it printed.
 	Cosign func(dir string, args ...string) ([]byte, error)
-	// Cache holds each verified CLI, by its archive's sha256; empty is autark8s/cli in the user's cache folder.
-	Cache string
 }
 
 // Platform reads the digest the version's tag names on ghcr.io and verifies the signature on that digest.
@@ -63,41 +62,24 @@ func (s Sigstore) Platform(version string) (string, error) {
 	return digest, nil
 }
 
-// CLI downloads the version's archive for this machine, verifies a build attestation GitHub holds for it, and
-// returns the CLI unpacked into the cache, in a folder named by the archive's sha256.
-func (s Sigstore) CLI(version string) (string, error) {
-	cache, err := s.cache()
+// CLI downloads the version's archive for this machine into a new temporary folder, verifies a build attestation
+// GitHub holds for it, unpacks the CLI there and calls run with its path; the folder is removed once run returns.
+func (s Sigstore) CLI(version string, run func(path string) error) error {
+	work, err := os.MkdirTemp("", "autark8s-cli-")
 	if err != nil {
-		return "", err
-	}
-	if err := os.MkdirAll(cache, 0o755); err != nil {
-		return "", err
-	}
-	work, err := os.MkdirTemp(cache, ".download-")
-	if err != nil {
-		return "", err
+		return err
 	}
 	defer os.RemoveAll(work)
 	asset := fmt.Sprintf("autark8s-%s-%s-%s.tar.gz", strings.TrimPrefix(version, "v"), runtime.GOOS, runtime.GOARCH)
-	archive, sum, err := s.fetch(version, asset, work)
+	archive, _, err := s.fetch(version, asset, work)
 	if err != nil {
-		return "", err
-	}
-	bin := filepath.Join(cache, sum, "autark8s")
-	if _, err := os.Stat(bin); err == nil {
-		return bin, nil
+		return err
 	}
 	unpacked := filepath.Join(work, "cli")
 	if err := unpackCLI(archive, unpacked); err != nil {
-		return "", fmt.Errorf("%s: %w", asset, err)
+		return fmt.Errorf("%s: %w", asset, err)
 	}
-	// Two runs may unpack at once: the first to finish keeps the folder.
-	if err := os.Rename(unpacked, filepath.Join(cache, sum)); err != nil {
-		if _, statErr := os.Stat(bin); statErr != nil {
-			return "", err
-		}
-	}
-	return bin, nil
+	return run(filepath.Join(unpacked, "autark8s"))
 }
 
 // Tools downloads the version's autark8s-tools archive and verifies a build attestation GitHub holds for it.
@@ -151,22 +133,6 @@ func (s Sigstore) attested(version, commit, archive, sum, work string) error {
 		refused = append(refused, said(out, err))
 	}
 	return fmt.Errorf("cosign verifies none of its %d attestations: %s", len(bundles), strings.Join(refused, "; "))
-}
-
-// cache is the folder that holds the verified CLIs.
-func (s Sigstore) cache() (string, error) {
-	if s.Cache != "" {
-		return s.Cache, nil
-	}
-	base := os.Getenv("XDG_CACHE_HOME")
-	if base == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", err
-		}
-		base = filepath.Join(home, ".cache")
-	}
-	return filepath.Join(base, "autark8s", "cli"), nil
 }
 
 // unpackCLI writes the archive's bin/autark8s into the new folder dir.
