@@ -4,7 +4,7 @@ name: check
 on:
   push:
     branches: [main]
-  pull_request:
+  workflow_call:
 permissions:
   contents: read
 # A newer run cancels an older one of the same event and ref; a tag's runs are never cancelled.

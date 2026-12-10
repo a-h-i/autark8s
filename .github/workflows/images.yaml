@@ -6,12 +6,11 @@ name: images
 on:
   push:
     branches: [main]
-    paths: &paths
+    paths:
       - images/**
       - scripts/scan-image
       - .github/workflows/images.yaml
-  pull_request:
-    paths: *paths
+  workflow_call:
   schedule:
     - cron: "17 5 * * *"
   workflow_dispatch:
