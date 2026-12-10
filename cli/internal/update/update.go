@@ -254,7 +254,7 @@ func (o Options) handOff(target string) error {
 
 // apply runs the version's snapshot with the verified digests and commits what it changed.
 func (o Options) apply(v string, digests Digests) error {
-	env := Env{Root: o.Root, Version: v, Digests: digests, Run: o.Run, Out: o.Out}
+	env := Env{Root: o.Root, Version: v, Digests: digests, Run: o.Run}
 	var changed []string
 	for _, step := range o.Snapshots.For(v).Steps {
 		files, err := step.Apply(env)
