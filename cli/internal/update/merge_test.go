@@ -5,31 +5,15 @@
 package update
 
 import (
+	_ "embed"
 	"strings"
 	"testing"
 )
 
 // mergeBase is an untyped HelmRelease whose values hold lists of maps keyed by name.
-const mergeBase = `# Mimir's Alertmanager.
-apiVersion: helm.toolkit.fluxcd.io/v2
-kind: HelmRelease
-metadata:
-  name: mimir
-  namespace: lgtm
-spec:
-  interval: 1h
-  values:
-    alertmanager:
-      replicas: 1
-      fallbackConfig: default
-      extraContainers:
-        - name: renderer
-          image: busybox:1.36
-      extraVolumes:
-        - name: configs
-          configMap:
-            name: alertmanager-configs
-`
+//
+//go:embed testdata/merge-base.yaml
+var mergeBase string
 
 // edit returns content with each pair of old and new text replaced, failing when an old text is not there.
 func edit(t *testing.T, content string, pairs ...string) string {
