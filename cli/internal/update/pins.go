@@ -28,6 +28,9 @@ type pin struct {
 	file, name string
 	release    string
 	folder     bool
+	// artifact is the OCIRepository's address on its pins, read over plain HTTP when insecure; digest marks its digest pin.
+	artifact         string
+	insecure, digest bool
 	// start and end are the byte range in the file that render's result replaces.
 	start, end int
 	render     func(release string, digests Digests) (string, error)
@@ -74,6 +77,17 @@ func (s *pinSet) folders() []pin {
 	var out []pin
 	for _, p := range s.pins {
 		if p.folder {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// mirrors returns the pins of each OCIRepository whose artifact is not PlatformArtifact.
+func (s *pinSet) mirrors() []pin {
+	var out []pin
+	for _, p := range s.pins {
+		if p.artifact != "" && p.artifact != PlatformArtifact {
 			out = append(out, p)
 		}
 	}

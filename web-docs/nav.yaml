@@ -38,6 +38,7 @@ sections:
       - docs/runbooks/add-an-app.md
       - docs/runbooks/add-an-observability-tenant.md
       - docs/runbooks/connect-grafana-to-the-dashboards.md
+      - docs/runbooks/update-a-project.md
       - glob: docs/runbooks/*.md
   - label: Procedures
     route: procedures

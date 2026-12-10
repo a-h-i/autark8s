@@ -7,6 +7,8 @@
 
 package update
 
+import _ "embed"
+
 // Runner runs a command in dir, showing its output.
 type Runner func(dir, name string, args ...string) error
 
@@ -36,10 +38,26 @@ type Snapshot struct {
 // Snapshots holds the snapshot of each version that has its own; every other version gets the pseudo snapshot.
 type Snapshots map[string]Snapshot
 
+// signatureCheckRelease is the release whose update writes the signature check into the clusters made before it.
+const signatureCheckRelease = "v0.0.4"
+
 // registered is the CLI's own registry. A version is added here, in the release that makes it.
 var registered = Snapshots{
-	"v0.0.4": {Steps: []Step{PinStep{}, RenameHostSetting{From: "lock_memory", To: "preallocate_memory"}}},
+	signatureCheckRelease: {Steps: []Step{PinStep{}, SignatureCheck{}, releaseAgeExcludes, RenameHostSetting{From: "lock_memory", To: "preallocate_memory"}}},
+	"v0.0.3":              {Steps: []Step{PinStep{}, AddFile{Path: ".gitleaks.toml", Content: gitleaksV003}}},
 }
+
+// releaseAgeExcludes exempts the release's own tools from mise's minimum release age, as v0.0.4's init writes it.
+var releaseAgeExcludes = MiseSetting{
+	Key:     "minimum_release_age_excludes",
+	Value:   `["autark8s", "autark8s-tools"]`,
+	Comment: "# A new release of autark8s installs without mise's minimum release age; `autark8s update` verifies its attestation itself.",
+}
+
+// gitleaksV003 is .gitleaks.toml as v0.0.3 ships it.
+//
+//go:embed snapshots/v0.0.3/gitleaks.toml
+var gitleaksV003 string
 
 // For returns the version's snapshot.
 func (s Snapshots) For(version string) Snapshot {

@@ -46,7 +46,7 @@ func (k KubernetesFolder) Signer() *Signer {
 	return &Signer{
 		Issuer: `^https://token\.actions\.githubusercontent\.com$`,
 		Subject: `^https://github\.com/` + regexp.QuoteMeta(m[1]) + `/` + regexp.QuoteMeta(m[2]) +
-			`/\.github/workflows/release\.yaml@refs/(tags/v.+|heads/main)$`,
+			`/\.github/workflows/release\.yaml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$`,
 	}
 }
 
