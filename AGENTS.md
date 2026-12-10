@@ -19,7 +19,9 @@ A change reaches an adopter only through a release they move to. Nothing here ru
 - **Secrets:** never generate, write, decrypt, print or read the value of a secret, from a `*.sops.yaml`, a cluster or disk (`~/.ssh/`). The fixture and example projects' secret files are encrypted like an adopter's: create one with `autark8s-secret-skeleton`, never with an editor. Never run `ansible-inventory --list`: the inventory decrypts each host's secrets into it.
 - **Clusters and hosts:** if a task reaches a real cluster or host, the rules of a project's `AGENTS.md` apply (`cli/internal/project/starter/AGENTS.md`): reading is fine; any change needs the person's explicit OK.
 - **Never remove a `prevent_destroy`** to get an apply through. Never force-push `main`.
-- **Commit and push only when asked.**
+- **Commit and push:**
+  - On `main`: only when asked.
+  - On any other branch: commit, push and open a pull request, each when you judge it is time.
 
 ## Where to look
 
