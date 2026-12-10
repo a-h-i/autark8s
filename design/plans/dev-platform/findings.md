@@ -76,3 +76,20 @@ A spike on the workstation, without root: QEMU 11.1.3 with KVM, the Debian guest
 - **The arguments:** `-device nvme,serial=…` with `-device nvme-ns` and a `model` on the controller; `-device ide-hd,model=…,serial=…,rotation_rate=…` on an AHCI bus.
 
 Not tried: an install and the storage role on these drives; booting through UEFI from them; SMART.
+
+## The network model, tried (2026-12-10)
+
+A spike on the workstation (Fedora 45, NetworkManager, firewalld, systemd-resolved, Docker): root commands run once by hand, then two host VMs started without root on the Debian guest of the host VM test, with the fixture's addresses.
+
+- **The model works as designed.** One VLAN-aware bridge holding the hosts' gateway (`198.51.100.1/24`), one tap per host owned by the user, and a VLAN interface of the bridge holding the vSwitch's gateway (`192.0.2.1/29`, VLAN 4000).
+- **The workstation reaches a host directly,** by SSH on its public address, with no port forwarded. Host to host on the bridge works.
+- **QEMU runs as the user** on a tap the user owns: `-netdev tap,ifname=…,script=no,downscript=no`.
+- **Attaching to a vSwitch is one bridge command.** With `vlan_filtering` on, a tap carries VLAN 4000 only after `bridge vlan add vid 4000 dev <tap>`. Before it, a host's vSwitch address was unreachable from the workstation and from the other host; after it, the attached host answered and the other still did not.
+- **Outbound traffic needs two things:** a masquerade rule, in an nftables table of our own, and a way past Docker.
+  - **Docker drops it.** Docker sets the policy of the `FORWARD` chain to drop and accepts only its own bridges. Two rules in its `DOCKER-USER` chain, the place Docker gives for exceptions, let the bridge through.
+  - **firewalld needed only a zone.** Both interfaces in the `trusted` zone, at runtime; forwarding to the uplink's zone then worked with no policy.
+- **Split DNS needs no privileged port.** `resolvectl dns <bridge> 198.51.100.1:5354` with `resolvectl domain <bridge> ~dev.internal` sent only those names to a DNS server run as the user on port 5354. Other names resolved as before. SSH to a host by its `.internal` name worked.
+- **What needed root, all of it:** `ip link` and `ip addr` for the bridge, the taps and the VLAN interface; `bridge vlan`; `firewall-cmd`; `nft`; `iptables` for `DOCKER-USER`; `resolvectl`.
+- **`br_netfilter` was not loaded.** If something loads it, such as a container runtime for Kubernetes, host-to-host frames on the bridge pass through the firewall too.
+
+Not tried: IPv6; an MTU other than 1500; a firewalld reload or a Docker restart while the network is up, which may remove the runtime rules; a workstation without firewalld, or with `ufw`; the address allow-list and the overlap check; a real host with its own bridges and nodes behind the tap.
