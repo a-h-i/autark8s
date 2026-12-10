@@ -10,9 +10,12 @@ setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   export HOST_VM_STATE=$BATS_TEST_TMPDIR/vm STATE=$BATS_TEST_TMPDIR/state
   tree=$HOST_VM_STATE/tree-head
-  mkdir -p "$tree/images/alma-build-tools" "$tree/selinux" "$STATE"
+  mkdir -p "$tree/images/alma-build-tools" "$tree/selinux" "$STATE/bin"
   : >"$STATE/refuse"
-  printf 'rpm:\n\t@true\n' >"$tree/selinux/Makefile"
+  # The build itself is not under test, and make is not on every machine that runs these tests.
+  printf '#!/bin/sh\n' >"$STATE/bin/make"
+  chmod +x "$STATE/bin/make"
+  PATH=$STATE/bin:$PATH
   # The image: a key is "key <n>"; the check refuses a key, or a repository's signing, named in $STATE/refuse.
   cat >"$tree/images/alma-build-tools/run" <<'STUB'
 #!/usr/bin/env bash
