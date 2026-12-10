@@ -13,7 +13,8 @@ setup() {
   export HOME=$BATS_TEST_TMPDIR/home TMPDIR=$BATS_TEST_TMPDIR/tmp
   mkdir -p "$HOME" "$TMPDIR"
   export ANSIBLE_CONFIG=$BATS_TEST_TMPDIR/ansible.cfg ANSIBLE_LOCAL_TEMP=$BATS_TEST_TMPDIR/ansible-local
-  export ANSIBLE_REMOTE_TEMP=$BATS_TEST_TMPDIR/ansible-remote ANSIBLE_PYTHON_INTERPRETER=$(command -v python3)
+  ANSIBLE_PYTHON_INTERPRETER=$(command -v python3)
+  export ANSIBLE_REMOTE_TEMP=$BATS_TEST_TMPDIR/ansible-remote ANSIBLE_PYTHON_INTERPRETER
   export ANSIBLE_COLLECTIONS_PATH=$repo/ansible:$repo/ansible/collections ANSIBLE_NOCOLOR=1
   : >"$ANSIBLE_CONFIG"
   stub=$BATS_TEST_TMPDIR/stub

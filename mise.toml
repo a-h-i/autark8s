@@ -37,7 +37,7 @@ trivy = "0.77.0"
 
 [tasks.check]
 description = "Run the checks in parallel"
-run = [{ tasks = ["check-platform", "check-fixture", "schema-lint", "lint-go"] }]
+run = [{ tasks = ["check-platform", "check-fixture", "schema-lint", "lint-go", "lint-shell"] }]
 
 [tasks.check-platform]
 description = "Run autark8s-check on this repo"
@@ -139,6 +139,12 @@ run = "prettier --write --log-level warn {{ task_source_files() | join(sep=' ') 
 description = "Format shell scripts and Bats tests with shfmt"
 sources = ["**/*.sh", "**/*.bash", "**/*.bats", "scripts/*", "autark8s-tools/bin/*", "tests/host-vm/*", "images/*/run", "selinux/check-rules", "selinux/delta", "selinux/test-rpm", "selinux/publish", "selinux/sign-repo", "images/bsd-userland/suite.sh", "!@gitignore"]
 run = "shfmt -f {{ task_source_files() | join(sep=' ') }} | xargs shfmt -w"
+
+# `mise run lint-shell`: shellcheck on the same shell files, only when one changed since its last run.
+[tasks.lint-shell]
+description = "Lint shell scripts and Bats tests with shellcheck"
+sources = [".shellcheckrc", "**/*.sh", "**/*.bash", "**/*.bats", "scripts/*", "autark8s-tools/bin/*", "tests/host-vm/*", "images/*/run", "selinux/check-rules", "selinux/delta", "selinux/test-rpm", "selinux/publish", "selinux/sign-repo", "images/bsd-userland/suite.sh", "!@gitignore"]
+run = "shfmt -f {{ task_source_files() | join(sep=' ') }} | xargs shellcheck"
 
 [tasks.format-python]
 description = "Format Python with ruff"

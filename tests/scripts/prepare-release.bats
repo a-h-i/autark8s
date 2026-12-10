@@ -57,6 +57,7 @@ refused() {
   before=$(cd "$co" && find . -path ./.git -prune -o -type f -print | sort | xargs sha256sum)
   run prepare "$@"
   [ "$status" -eq 1 ]
+  # shellcheck disable=SC2154 # the caller sets want
   [[ $output == *"$want"* ]] || {
     echo "$output"; return 1
   }
@@ -110,7 +111,9 @@ MD
   LAST_TAG=v0.1.1 run prepare v0.2.0
   [ "$status" -eq 0 ]
   grep -qx 'No pin changed.' "$co/docs/releases/v0.2.0.md"
-  ! grep -q '| Pin' "$co/docs/releases/v0.2.0.md"
+  if grep -q '| Pin' "$co/docs/releases/v0.2.0.md"; then
+    echo "unexpected match in $co/docs/releases/v0.2.0.md"; return 1
+  fi
 }
 
 @test "compares the dependencies against the release --before names" {
@@ -121,11 +124,13 @@ MD
   LAST_BELOW_v0_1_2=v0.1.1 run prepare v0.1.2
   [ "$status" -eq 0 ]
   grep -qx '| chart-a | 1.0.5 | 1.1.0 |' "$co/docs/releases/v0.1.2.md"
-  ! grep -q 'chart-c' "$co/docs/releases/v0.1.2.md"
+  if grep -q 'chart-c' "$co/docs/releases/v0.1.2.md"; then
+    echo "unexpected match in $co/docs/releases/v0.1.2.md"; return 1
+  fi
 }
 
 @test "with no last release, the dependencies section is First release." {
-  LAST_TAG= run prepare v0.2.0
+  LAST_TAG='' run prepare v0.2.0
   [ "$status" -eq 0 ]
   [ "$(sed -n '/^## Dependencies/,$p' "$co/docs/releases/v0.2.0.md")" = "$(printf '## Dependencies\n\nFirst release.')" ]
 }

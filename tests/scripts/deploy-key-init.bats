@@ -15,7 +15,7 @@ setup() {
   export SOPS_AGE_KEY_FILE=$BATS_TEST_TMPDIR/admin.key
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx"
-  mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
+  mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx" || return
   printf 'creation_rules:\n  - path_regex: talos/.*\\.sops\\.ya?ml$\n    age: %s\n' "$(age-keygen -y "$SOPS_AGE_KEY_FILE")" >"$fx/.sops.yaml"
   "$repo/autark8s-tools/bin/autark8s-cluster-key-init" t >/dev/null
 }

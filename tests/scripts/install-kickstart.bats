@@ -135,12 +135,16 @@ part pv.system --onpart=nvme1n1p3 $luks" ]
     echo "$output"; return 1
   }
   [ "$(sed -n 3p "$STATE/table.nvme1n1")" = "size=1MiB, type=$bios_boot" ]
-  ! grep -q "$esp" "$STATE/table.nvme1n1"
+  if grep -q "$esp" "$STATE/table.nvme1n1"; then
+    echo "unexpected match in $STATE/table.nvme1n1"; return 1
+  fi
   [ "$(cat "$STATE/storage.ks")" = "ignoredisk --only-use=nvme1n1
 part biosboot --fstype=biosboot --onpart=nvme1n1p1
 part /boot --fstype=ext4 --onpart=nvme1n1p2
 part pv.system --onpart=nvme1n1p3 $luks" ]
-  ! grep -q '^mdadm --create' "$CALLS"
+  if grep -q '^mdadm --create' "$CALLS"; then
+    echo "unexpected match in $CALLS"; return 1
+  fi
 }
 
 @test "pre: a mirror on UEFI partitions every system drive alike and makes one array for the EFI partitions, /boot and the root" {
@@ -182,7 +186,9 @@ raid pv.system --device=root --useexisting $luks" ]
   }
   [ "$(sed -n 3p "$STATE/table.nvme0n1")" = "size=1MiB, type=$bios_boot" ]
   [ "$(grep -c '^mdadm --create' "$CALLS")" -eq 2 ]
-  ! grep -q 'md/esp' "$CALLS"
+  if grep -q 'md/esp' "$CALLS"; then
+    echo "unexpected match in $CALLS"; return 1
+  fi
   [ "$(cat "$STATE/storage.ks")" = "ignoredisk --only-use=nvme1n1,nvme0n1
 part biosboot --fstype=biosboot --onpart=nvme1n1p1
 part biosboot --fstype=biosboot --onpart=nvme0n1p1
@@ -257,11 +263,15 @@ raid pv.system --device=root --useexisting $luks" ]
   FAIL_ON='wipefs -a /dev/nvme0n1p1' pre
   [ "$status" -ne 0 ]
   [ "$(grep -c '^wipefs' "$CALLS")" = 1 ]
-  ! grep -qE '^(sfdisk|mdadm --create)' "$CALLS"
+  if grep -qE '^(sfdisk|mdadm --create)' "$CALLS"; then
+    echo "unexpected match in $CALLS"; return 1
+  fi
   [ ! -e "$STATE/storage.ks" ]
   FAIL_ON='wipefs -a /dev/nvme1n1' pre
   [ "$status" -ne 0 ]
-  ! grep -qE '^(sfdisk|mdadm --create)' "$CALLS"
+  if grep -qE '^(sfdisk|mdadm --create)' "$CALLS"; then
+    echo "unexpected match in $CALLS"; return 1
+  fi
 }
 
 @test "pre: a firmware that is neither UEFI nor BIOS stops the install before any drive is changed" {
@@ -275,7 +285,9 @@ raid pv.system --device=root --useexisting $luks" ]
   SFDISK_PARTS=2 pre 'system_drives=(nvme-SYS nvme-A); other_drives=(ata-B)'
   [ "$status" -ne 0 ]
   [[ "$output" == *"install: /dev/nvme1n1 has 2 partitions after partitioning, not 3"* ]]
-  ! grep -q '^mdadm --create' "$CALLS"
+  if grep -q '^mdadm --create' "$CALLS"; then
+    echo "unexpected match in $CALLS"; return 1
+  fi
   [ ! -e "$STATE/storage.ks" ]
 }
 
@@ -317,7 +329,9 @@ order() { sed -n 's/^BootOrder: //p' "$STATE/boot"; }
   [ "$(order)" = 0004,0007 ]
   [ "$(grep -c '^delete' "$CALLS")" -eq 1 ]
   grep -qx 'delete 0002' "$CALLS"
-  ! grep -q '^Boot0002' "$STATE/boot"
+  if grep -q '^Boot0002' "$STATE/boot"; then
+    echo "unexpected match in $STATE/boot"; return 1
+  fi
 }
 
 @test "boot entries: a system that was first stays first, and the new entry under the old number takes its place" {
@@ -325,7 +339,9 @@ order() { sed -n 's/^BootOrder: //p' "$STATE/boot"; }
   entries 0002,0004 "Boot0002* $(disk AlmaLinux aaaa-1111)" "Boot0004* $net"
   boot_entries 0002,0004
   [ "$(order)" = 0002,0004 ]
-  ! grep -q '^delete' "$CALLS"
+  if grep -q '^delete' "$CALLS"; then
+    echo "unexpected match in $CALLS"; return 1
+  fi
 }
 
 @test "boot entries: with only the network before, or nothing at all, the new system is added after it" {
@@ -351,7 +367,9 @@ order() { sed -n 's/^BootOrder: //p' "$STATE/boot"; }
   entries 0007,0000,0004 "Boot0000* UiApp	FvVol(7cb8bdc9-f8eb-4f34-aaea-3ee4af6516a1)/FvFile(462caa21-7614-4503-836e-8ab6f4662331)" "Boot0004* $net" "Boot0007* $(disk AlmaLinux aaaa-1111)"
   boot_entries 0000,0004
   [ "$(order)" = 0007,0000,0004 ]
-  ! grep -q '^delete' "$CALLS"
+  if grep -q '^delete' "$CALLS"; then
+    echo "unexpected match in $CALLS"; return 1
+  fi
 }
 
 @test "boot entries: a mirror keeps the entry of every member, in the installer's order, in the erased system's place" {
@@ -369,7 +387,9 @@ order() { sed -n 's/^BootOrder: //p' "$STATE/boot"; }
   entries 0003,0002,0004 "Boot0002* $(disk AlmaLinux aaaa-1111)" "Boot0003* $(disk AlmaLinux dddd-4444)" "Boot0004* $net"
   boot_entries 0002,0003,0004 nvme-SYS nvme-A
   [ "$(order)" = 0003,0002,0004 ]
-  ! grep -q '^delete' "$CALLS"
+  if grep -q '^delete' "$CALLS"; then
+    echo "unexpected match in $CALLS"; return 1
+  fi
 }
 
 @test "boot entries: an entry on another drive's partition is not the new system's, wherever the installer put it" {

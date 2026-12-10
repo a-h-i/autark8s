@@ -20,7 +20,7 @@ setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx/accounts"
-  cp -r "$repo/fixture-projects/forgejo/topology" "$fx/"
+  cp -R "$repo/fixture-projects/forgejo/topology" "$fx/"
   # The two hosts these tests use are the reference's xeon-w2145 and ryzen-8700, under the names host-1 and host-2.
   rm "$fx/topology/hosts/epyc-7502.yaml" "$fx/topology/hosts/xeon-e3-1275v6.yaml"
   mv "$fx/topology/hosts/xeon-w2145.yaml" "$fx/topology/hosts/host-1.yaml"
@@ -32,7 +32,7 @@ setup() {
     mv "$f.new" "$f"
     yq -i '.hosts |= unique' "$f"
   done
-  mkdir -p "$fx" && cp "$repo/fixture-projects/forgejo/autark8s.yaml" "$fx/" && yq -i 'del(.admins)' "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
+  mkdir -p "$fx" && cp "$repo/fixture-projects/forgejo/autark8s.yaml" "$fx/" && yq -i 'del(.admins)' "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx" || return
   # The stub Robot has its own server numbers, so hosts are found by address unless a test sets a provider_id.
   sed_i '/^provider_id:/d' "$fx"/topology/hosts/*.yaml
   printf 'username: ENC\npassword: ENC\n' >"$fx/accounts/hetzner-robot.sops.yaml"
@@ -253,7 +253,7 @@ EOF
 }
 
 @test "robot writes a \$schema link only inside the project" {
-  cp -r "$repo/autark8s-tools" "$fx/"
+  cp -R "$repo/autark8s-tools" "$fx/"
   run "$fx/autark8s-tools/bin/autark8s-robot" host probe 203.0.113.11 --name host-9 --write
   [ "$status" -eq 0 ]
   f=$fx/topology/hosts/host-9.yaml
@@ -263,7 +263,9 @@ EOF
   [ "$(cd "$fx/topology/hosts/$(dirname "$link")" && pwd -P)/$(basename "$link")" = "$(cd "$fx" && pwd -P)/autark8s-tools/share/schemas/host.schema.json" ]
   run "$repo/autark8s-tools/bin/autark8s-robot" host probe 203.0.113.12 --name host-8 --write
   [ "$status" -eq 0 ]
-  ! grep -q 'yaml-language-server' "$fx/topology/hosts/host-8.yaml"
+  if grep -q 'yaml-language-server' "$fx/topology/hosts/host-8.yaml"; then
+    echo "unexpected match in $fx/topology/hosts/host-8.yaml"; return 1
+  fi
 }
 
 @test "host probe prints the host file and writes nothing without --write" {
@@ -817,6 +819,7 @@ subnets() {
 
   printf 'name: vswitch-empty\nprovider_id: 99\nclusters: {}\n' >"$fx/topology/vswitches/vswitch-empty.yaml"
   for verb in "pull vswitch-empty --force" "sync vswitch-empty --apply"; do
+    # shellcheck disable=SC2086 # the verb and its arguments are one word list
     run "$repo/autark8s-tools/bin/autark8s-robot" vswitch $verb
     [ "$status" -eq 1 ]
     [[ "$output" == *"has provider_id 99, and Robot's vSwitch vswitch-empty has id 12"* ]]
@@ -841,7 +844,9 @@ sync_fixture() {
   [[ "$output" == *"removes a server without a host file (202)"* ]]
   [[ "$output" == *"Dry run: nothing was changed"* ]]
   [ "$(<"$fx/topology/vswitches/vswitch-public-ingress.yaml")" = "$before" ]
-  ! grep -q -e '--data-urlencode' -e '-X DELETE' "$log/curl-args"
+  if grep -q -e '--data-urlencode' -e '-X DELETE' "$log/curl-args"; then
+    echo "unexpected match in $log/curl-args"; return 1
+  fi
 }
 
 @test "vswitch sync --apply writes the file, then removes and adds the servers in one call each" {
@@ -860,7 +865,9 @@ sync_fixture() {
   run "$repo/autark8s-tools/bin/autark8s-robot" vswitch sync vswitch-public-ingress --apply
   [ "$status" -eq 0 ]
   [[ "$output" == *"keeps host-1 (101)"* ]]
-  ! grep -q -e '--data-urlencode' -e '-X DELETE' "$log/curl-args"
+  if grep -q -e '--data-urlencode' -e '-X DELETE' "$log/curl-args"; then
+    echo "unexpected match in $log/curl-args"; return 1
+  fi
 }
 
 @test "vswitch sync with no clusters removes every server" {
@@ -884,7 +891,9 @@ sync_fixture() {
   [ "$status" -eq 1 ]
   [[ "$output" == *"the cluster nope has no file in topology/clusters/"* ]]
   [[ "$output" == *"the host host-1 of the cluster ci has no host file with a provider_id and a hardware block"* ]]
-  ! grep -q -e '--data-urlencode' -e '-X DELETE' "$log/curl-args"
+  if grep -q -e '--data-urlencode' -e '-X DELETE' "$log/curl-args"; then
+    echo "unexpected match in $log/curl-args"; return 1
+  fi
   [ "$(yq '.provider_id' "$fx/topology/vswitches/vswitch-public-ingress.yaml")" = null ]
 }
 

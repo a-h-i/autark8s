@@ -10,7 +10,7 @@ setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   fx=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/repo
   mkdir -p "$fx/topology/hosts"
-  mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
+  mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx" || return
   printf 'name: a\n' >"$fx/topology/hosts/a.yaml"
   printf 'name: b\n' >"$fx/topology/hosts/b.yaml"
   age-keygen -o "$BATS_TEST_TMPDIR/admin.key" 2>/dev/null

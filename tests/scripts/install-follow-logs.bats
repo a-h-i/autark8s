@@ -95,7 +95,9 @@ called() { [[ -e $calls && $(wc -l <"$calls") -ge $1 ]]; }
   n=$(wc -l <"$calls")
   sleep 3
   [ "$(wc -l <"$calls")" -eq "$n" ]
-  ! kill -0 "$stream" 2>/dev/null
+  if kill -0 "$stream" 2>/dev/null; then
+    echo "the stream is still running"; return 1
+  fi
 }
 
 @test "never writes a line that holds --passphrase or one of the texts to drop" {
@@ -108,5 +110,7 @@ called() { [[ -e $calls && $(wc -l <"$calls") -ge $1 ]]; }
   STUB_MODE=secrets follow
   until_true 5 grep -q '^a plain line' "$out"
   [ "$(grep -c . "$out")" -eq 4 ]
-  ! grep -q -- '--passphrase' "$out"
+  if grep -q -- '--passphrase' "$out"; then
+    echo "unexpected match in $out"; return 1
+  fi
 }
