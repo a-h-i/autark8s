@@ -141,6 +141,15 @@ elif cmd.startswith("cd /run/autark8s-install && sh -s -- "):
         sys.exit(1)
     if env("STUB_PREPARE") != "nokey":
         print("AUTARK8S-INSTALLER-HOSTKEY " + INSTALLER)
+elif " install -y -q " in cmd:
+    open(state("packages.cmd"), "a").write(cmd + "\n")
+    if os.path.exists(state("ks.in")):
+        mark("packages-after-kickstart")
+    if env("STUB_PACKAGES") == "fail":
+        # The package manager fails, and the command's own fallback runs as the server's shell would run it.
+        sys.stderr.write("E: Unable to locate package kexec-tools\n")
+        sys.stderr.flush()
+        sys.exit(subprocess.call(["sh", "-c", "false " + cmd[cmd.index(" || {"):]]))
 elif cmd == "kexec -e":
     if env("STUB_JUMP") == "fail":
         sys.stderr.write("kexec: Nothing has been loaded!\n")
@@ -556,6 +565,10 @@ not_installed() {
   cmp -s "$STUB_SERVER/prepare.sh" "$repo/ansible/ansible_collections/autark8s/host/roles/install/files/prepare-jump.sh" || [ "$(cat "$STUB_SERVER/prepare.sh")" = "$(cat "$repo/ansible/ansible_collections/autark8s/host/roles/install/files/prepare-jump.sh")" ]
   [ -e "$STUB_SERVER/jumped" ]
   [ -e "$STUB_SERVER/released" ]
+  [ ! -e "$STUB_SERVER/packages.cmd" ] || {
+    echo "a package was installed on a server that has every tool:"
+    cat "$STUB_SERVER/packages.cmd"; return 1
+  }
   [ "$(cat "$HOME/.ssh/known_hosts")" = "operator-known-hosts-line
 $addr1 ssh-ed25519 AAAAnewsystem" ]
   [[ "$output" == *"host-1 is installed, and its initramfs waits for the passphrase"*"autark8s-unlock host-1"* ]]
@@ -598,6 +611,52 @@ $addr1 ssh-ed25519 AAAAnewsystem" ]
   [[ "$sent" != *AnsiballZ* ]] || {
     echo "the task that sends the kickstart wrote its module to the controller's disk"; return 1
   }
+}
+
+@test "a real run installs the packages of the missing tools first, with the server's package manager, and then jumps" {
+  scenario host-1-rescue '.tools_missing = ["kexec", "ssh-keygen"] | .package_managers = ["apt-get"]'
+  passphrase "$sentinel"
+  real_run
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [[ "$output" == *"kexec, ssh-keygen aren't on the server: the install adds kexec-tools, openssh-client with apt-get"* ]]
+  [ "$(wc -l <"$STUB_SERVER/packages.cmd")" -eq 1 ]
+  [[ "$(cat "$STUB_SERVER/packages.cmd")" == "export DEBIAN_FRONTEND=noninteractive; apt-get update -q && apt-get install -y -q kexec-tools openssh-client ||"* ]]
+  [ ! -e "$STUB_SERVER/packages-after-kickstart" ]
+  [ -e "$STUB_SERVER/jumped" ]
+  rm -rf "$STUB_SERVER" && mkdir "$STUB_SERVER"
+  scenario host-1-rescue '.tools_missing = ["cpio"] | .package_managers = ["dnf"]'
+  real_run
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [[ "$(cat "$STUB_SERVER/packages.cmd")" == "dnf install -y -q cpio ||"* ]]
+  [ -e "$STUB_SERVER/jumped" ]
+}
+
+@test "packages that can't be installed stop the run before the kickstart is sent, and the drives are left alone" {
+  scenario host-1-rescue '.tools_missing = ["kexec"] | .package_managers = ["apt-get"]'
+  passphrase "$sentinel"
+  STUB_PACKAGES=fail real_run
+  not_installed
+  [[ "$output" == *"The jump was not prepared:"*"Unable to locate package kexec-tools"*"apt-get could not install kexec-tools"* ]]
+  [[ "$output" == *"Nothing on the server's drives was changed."* ]]
+  [ ! -e "$STUB_SERVER/ks.in" ]
+  [ ! -e "$STUB_SERVER/jumped" ]
+}
+
+@test "the dry run of a server that lacks a tool names the packages in the plan and installs nothing" {
+  scenario host-1-rescue '.tools_missing = ["kexec"] | .package_managers = ["apt-get"]'
+  passphrase "$sentinel"
+  play -e install_host=host-1 --check
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [[ "$output" == *"kexec isn't on the server: the install adds kexec-tools with apt-get"* ]]
+  [ "$(wc -l <"$log/ssh")" -eq "$(yq -p json 'length' "$STUB_COMMANDS")" ]
+  [ ! -e "$STUB_SERVER/packages.cmd" ]
+  nothing_destructive
 }
 
 @test "a jump that can't be prepared leaves the drives alone: the kickstart is removed from the server, and nothing jumps" {

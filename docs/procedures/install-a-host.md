@@ -13,7 +13,7 @@ When a step fails or refuses, the pages in [docs/troubleshooting/](../troublesho
 
 ## 1. A system that runs from memory
 
-The install starts from a Linux that runs wholly from memory, as a provider's rescue system or a network boot does, so every drive is free to erase. The server's only disks are the ones its host file lists: a system booted from a USB stick or from virtual media shows that medium as a disk, and the install refuses it. It needs root over SSH with your key, `kexec` (which the install adds itself where the system has `apt-get` and lacks it, as Hetzner's rescue system does), and the tools a rescue system has (`curl`, `cpio`, `sha256sum`, `ssh-keygen`, `lsblk`, `findmnt`, `ip`, `wipefs`, `pvs`); the dry run says when one is missing.
+The install starts from a Linux that runs wholly from memory, as a provider's rescue system or a network boot does, so every drive is free to erase. The server's only disks are the ones its host file lists: a system booted from a USB stick or from virtual media shows that medium as a disk, and the install refuses it. It needs root over SSH with your key, and the tools a rescue system has (`lsblk`, `findmnt`, `ip`, `wipefs`, `pvs`); the dry run says when one is missing. It needs `kexec`, `curl`, `cpio`, `sha256sum` and `ssh-keygen` too: where one is missing and the system has `apt-get` or `dnf`, the install adds its package first, as `kexec-tools` in Hetzner's rescue system, and the dry run names the packages.
 
 - **At Hetzner:**
 

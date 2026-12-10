@@ -237,20 +237,55 @@ def test_missing_tools_are_refused():
     ]
 
 
-def test_missing_kexec_is_a_note_where_apt_get_can_add_it():
-    result = guard(observed(tools="kexec\n+apt-get\nchecked"))
+def test_a_server_with_every_tool_gets_no_package():
+    result = guard(observed(tools="+apt-get\nchecked"))
     assert result["errors"] == []
+    assert (result["packages"], result["package_manager"]) == ([], None)
+    assert not [n for n in result["notes"] if "the install adds" in n]
+
+
+def test_a_missing_tool_is_a_note_where_apt_get_can_add_its_package():
+    result = guard(observed(tools="kexec\n+apt-get\nchecked"))
+    assert result["ok"] is True
     assert "kexec isn't on the server: the install adds kexec-tools with apt-get" in result["notes"]
+    assert (result["packages"], result["package_manager"]) == (["kexec-tools"], "apt-get")
 
 
-def test_apt_get_excuses_only_kexec():
-    result = guard(observed(tools="kexec\ncurl\n+apt-get\nchecked"))
-    assert result["errors"] == ["G2 running system: curl isn't on the server"]
-    assert "kexec isn't on the server: the install adds kexec-tools with apt-get" in result["notes"]
+@pytest.mark.parametrize(
+    "manager, packages",
+    [
+        ("apt-get", ["kexec-tools", "curl", "cpio", "coreutils", "openssh-client"]),
+        ("dnf", ["kexec-tools", "curl", "cpio", "coreutils", "openssh"]),
+    ],
+)
+def test_every_missing_tool_is_added_with_the_servers_package_manager(manager, packages):
+    result = guard(observed(tools=f"kexec\ncurl\ncpio\nsha256sum\nssh-keygen\n+{manager}\nchecked"))
+    assert result["ok"] is True
+    assert (result["packages"], result["package_manager"]) == (packages, manager)
+    assert (
+        "kexec, curl, cpio, sha256sum, ssh-keygen aren't on the server: "
+        f"the install adds {', '.join(packages)} with {manager}"
+    ) in result["notes"]
 
 
-def test_missing_kexec_without_apt_get_is_refused():
-    assert errors(observed(tools="kexec\nchecked")) == ["G2 running system: kexec isn't on the server"]
+def test_a_server_with_both_package_managers_uses_apt_get():
+    result = guard(observed(tools="ssh-keygen\n+apt-get\n+dnf\nchecked"))
+    assert (result["packages"], result["package_manager"]) == (["openssh-client"], "apt-get")
+
+
+def test_missing_tools_without_a_package_manager_are_refused():
+    result = guard(observed(tools="kexec\ncurl\nchecked"))
+    assert result["errors"] == [
+        "G2 running system: kexec isn't on the server",
+        "G2 running system: curl isn't on the server",
+    ]
+    assert (result["packages"], result["package_manager"]) == ([], None)
+
+
+def test_a_package_manager_does_not_excuse_a_root_on_a_block_device():
+    result = guard(observed(root="/dev/sda2 ext4", tools="kexec\n+apt-get\nchecked"))
+    assert result["ok"] is False
+    assert result["errors"] == ["G2 running system: / is /dev/sda2, a block device: the server must run from memory"]
 
 
 def test_a_tools_check_that_did_not_finish_fails():

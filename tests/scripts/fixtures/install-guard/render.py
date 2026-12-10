@@ -108,7 +108,7 @@ def render(sc):
         "tools": {
             "rc": 0,
             "stdout": "".join(t + "\n" for t in sc.get("tools_missing", []))
-            + ("+apt-get\n" if sc.get("apt") else "")
+            + "".join(f"+{m}\n" for m in sc.get("package_managers", []))
             + "checked\n",
         },
         "firmware": {"rc": 0, "stdout": sc.get("firmware", "uefi") + "\n"},

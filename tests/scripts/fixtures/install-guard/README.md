@@ -9,7 +9,7 @@ The `install_guard` filter returns `{"ok", "errors", "notes", "targets", "destro
 
 ## Files
 
-- `render.py <scenario.json>` prints `observed` for a server described compactly: its root mount, the drives by by-id name with what lsblk shows under each, the system drive or drives, the network cards, the gateway and resolvers, the firmware and its boot order, the physical volumes and the VM processes. A scenario's `rc` and `stderr` set a command's exit code and errors; `tools_missing` lists tools the server lacks.
+- `render.py <scenario.json>` prints `observed` for a server described compactly: its root mount, the drives by by-id name with what lsblk shows under each, the system drive or drives, the network cards, the gateway and resolvers, the firmware and its boot order, the physical volumes and the VM processes. A scenario's `rc` and `stderr` set a command's exit code and errors; `tools_missing` lists tools the server lacks, and `package_managers` the package managers it has.
 - `host-1-rescue.json`: `host-1` running from memory, with blank drives.
 - `host-1-rescue-with-signatures.json`: the same after an earlier unencrypted install: GPT, `/boot`, the volume group `system` on the system drive, and a LUKS partition on the other.
 - `host-1-installed.json`: the same host running its installed system.
@@ -22,18 +22,18 @@ The outputs follow the tools' formats as documented and as printed on a workstat
 
 `<drive>` is every system drive: `storage.system.on`, or each drive of the array it names, by its by-id name.
 
-| Key         | Command                                                                                                                       |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `root`      | `findmnt -n -o SOURCE,FSTYPE /`                                                                                               |
-| `tools`     | each of `kexec curl cpio sha256sum ssh-keygen` that `command -v` doesn't find, `+apt-get` where that is there, then `checked` |
-| `firmware`  | `uefi` when `/sys/firmware/efi` exists, `bios` otherwise                                                                      |
-| `bootorder` | `od -An -v -tx1` of the firmware's `BootOrder` variable, or `none`                                                            |
-| `lsblk`     | `lsblk --json --bytes --paths -o NAME,TYPE,SIZE,FSTYPE,PTTYPE,MOUNTPOINTS`                                                    |
-| `by-id`     | each link in `/dev/disk/by-id/` and `readlink -e` of it                                                                       |
-| `nics`      | each entry of `/sys/class/net` that has a `device`                                                                            |
-| `addr`      | `ip -j -d addr show`                                                                                                          |
-| `route`     | `ip -j route show default`                                                                                                    |
-| `resolv`    | `cat /etc/resolv.conf`                                                                                                        |
-| `wipefs`    | `wipefs --json /dev/disk/by-id/<drive>`, with every system drive named                                                        |
-| `pvs`       | `pvs --reportformat json -o pv_name,vg_name`                                                                                  |
-| `processes` | the names in `/proc/[0-9]*/comm` that start with `qemu`, `libvirtd` or `virtqemud`                                            |
+| Key         | Command                                                                                                                                  |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `root`      | `findmnt -n -o SOURCE,FSTYPE /`                                                                                                          |
+| `tools`     | each of `kexec curl cpio sha256sum ssh-keygen` that `command -v` doesn't find, `+apt-get` and `+dnf` where each is there, then `checked` |
+| `firmware`  | `uefi` when `/sys/firmware/efi` exists, `bios` otherwise                                                                                 |
+| `bootorder` | `od -An -v -tx1` of the firmware's `BootOrder` variable, or `none`                                                                       |
+| `lsblk`     | `lsblk --json --bytes --paths -o NAME,TYPE,SIZE,FSTYPE,PTTYPE,MOUNTPOINTS`                                                               |
+| `by-id`     | each link in `/dev/disk/by-id/` and `readlink -e` of it                                                                                  |
+| `nics`      | each entry of `/sys/class/net` that has a `device`                                                                                       |
+| `addr`      | `ip -j -d addr show`                                                                                                                     |
+| `route`     | `ip -j route show default`                                                                                                               |
+| `resolv`    | `cat /etc/resolv.conf`                                                                                                                   |
+| `wipefs`    | `wipefs --json /dev/disk/by-id/<drive>`, with every system drive named                                                                   |
+| `pvs`       | `pvs --reportformat json -o pv_name,vg_name`                                                                                             |
+| `processes` | the names in `/proc/[0-9]*/comm` that start with `qemu`, `libvirtd` or `virtqemud`                                                       |

@@ -6,7 +6,7 @@
 # Usage: prepare-jump.sh <tree> <kernel arguments>
 #
 # Runs on the server, in a folder in memory that holds the kickstart as ks.in.
-# Installs kexec-tools with apt-get where kexec is missing.
+# Needs kexec, curl, cpio, sha256sum and ssh-keygen on the server; it installs nothing.
 # Makes an SSH host key for the installer and puts it in the kickstart, fetches
 # the installer's kernel and initrd from the tree and checks them against the
 # tree's .treeinfo, packs the kickstart into the initrd, and loads both with
@@ -15,15 +15,6 @@ set -eu
 tree=$1
 arguments=$2
 umask 077
-
-# A rescue system can lack kexec; where it has apt-get, its package is installed.
-if ! command -v kexec >/dev/null 2>&1; then
-  export DEBIAN_FRONTEND=noninteractive
-  { apt-get update -q && apt-get install -y -q kexec-tools; } >&2 || {
-    echo "kexec isn't on the server, and apt-get could not install kexec-tools" >&2
-    exit 1
-  }
-fi
 
 ssh-keygen -q -t ed25519 -N '' -C installer -f installer_key
 while IFS= read -r line; do

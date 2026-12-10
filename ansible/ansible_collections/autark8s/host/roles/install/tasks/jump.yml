@@ -14,6 +14,19 @@
 
 - name: Prepare the jump
   block:
+    - name: Install the tools the server lacks
+      ansible.builtin.raw: >-
+        {{ install_package_commands[install_verdict.package_manager] }} {{ install_packages }}
+        || { echo "{{ install_verdict.package_manager }} could not install {{ install_packages }}" >&2; exit 1; }
+      changed_when: true
+      when: install_verdict.packages | length > 0
+      vars:
+        ansible_ssh_use_tty: false
+        install_packages: "{{ install_verdict.packages | map('quote') | join(' ') }}"
+        install_package_commands:
+          apt-get: "export DEBIAN_FRONTEND=noninteractive; apt-get update -q && apt-get install -y -q"
+          dnf: "dnf install -y -q"
+
     - name: Send the kickstart to a folder in the server's memory
       ansible.builtin.command:
         argv: "{{ install_ssh + ['umask 077; rm -rf /run/autark8s-install; mkdir /run/autark8s-install && cat > /run/autark8s-install/ks.in'] }}"

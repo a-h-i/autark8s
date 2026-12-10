@@ -52,7 +52,7 @@ autark8s-ansible install <host> --apply -- -e install_host=<host> -e erase_confi
 - The dry run prints the kickstart, the drives it would erase, what they hold, and the other drives, which are erased too.
 - The real run refuses unless the server runs from memory and matches its host file. It ends by rebooting into the new system and recording its SSH key.
 - One host at a time.
-- It works on UEFI and on BIOS, with the system on one drive or on a RAID 1 mirror. The server needs the tools of a rescue system, and a way to reach `install_tree`, AlmaLinux's public mirror by default. It needs `kexec` too; where that is missing and the system has `apt-get`, as in Hetzner's rescue system, the install adds `kexec-tools` first.
+- It works on UEFI and on BIOS, with the system on one drive or on a RAID 1 mirror. The server needs the tools of a rescue system, and a way to reach `install_tree`, AlmaLinux's public mirror by default. It needs `kexec`, `curl`, `cpio`, `sha256sum` and `ssh-keygen` too; where one is missing and the system has `apt-get` or `dnf`, the install adds its package first, as `kexec-tools` in Hetzner's rescue system.
 
 ## `update`
 
