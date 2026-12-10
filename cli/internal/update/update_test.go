@@ -49,8 +49,18 @@ func (f *fakeDigests) Digest(artifact, tag string, _ bool) (string, error) {
 	return digestOf(tag), nil
 }
 
-// fakeVerifier verifies every version but those in refuse, whose value is what cosign said; it answers digestOf.
-type fakeVerifier struct{ refuse map[string]string }
+// fakeVerifier verifies every version but those in refuse, whose value is what cosign said; it answers digestOf,
+// and the CLI of a version at cliOf.
+type fakeVerifier struct{ refuse, refuseCLI map[string]string }
+
+func (f fakeVerifier) CLI(version string) (string, error) {
+	if said, ok := f.refuseCLI[version]; ok {
+		return "", errors.New(said)
+	}
+	return cliOf(version), nil
+}
+
+func cliOf(version string) string { return "/cache/" + version + "/autark8s" }
 
 func (f fakeVerifier) Platform(version string) (string, error) {
 	if said, ok := f.refuse[version]; ok {
@@ -631,7 +641,7 @@ func TestACLIThatIsNotTheTargetsRunsTheTargetsFromTheProjectAndReturnsItsExit(t 
 	if err != h.exit {
 		t.Errorf("error %v, want the target's exit %v", err, h.exit)
 	}
-	if h.cmd != "mise" || strings.Join(h.args, " ") != "exec autark8s@v0.1.0 -- autark8s update --to v0.1.0 --yes" {
+	if h.cmd != cliOf("v0.1.0") || strings.Join(h.args, " ") != "update --to v0.1.0 --yes" {
 		t.Errorf("ran %s %v", h.cmd, h.args)
 	}
 	if h.dir != root {
@@ -651,8 +661,8 @@ func TestTheHandedOffRunIsAlwaysGivenTheTargetAndYesOnlyWhenAsked(t *testing.T) 
 	if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), Version: "0.0.2", Handoff: h.run}); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(h.args, " "); got != "exec autark8s@v0.0.3 -- autark8s update --to v0.0.3" {
-		t.Errorf("ran mise %s", got)
+	if got := strings.Join(h.args, " "); got != "update --to v0.0.3" {
+		t.Errorf("ran %s %s", h.cmd, got)
 	}
 }
 
@@ -890,4 +900,21 @@ func TestAMirrorWhoseDigestMatchesIsWrittenAndWarnedAboutAtTheStartAndTheEnd(t *
 	if strings.Contains(res.out, "cluster b ") {
 		t.Errorf("a cluster on ghcr.io was warned about:\n%s", res.out)
 	}
+}
+
+func TestATargetCLIWhoseAttestationFailsIsNotRun(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	start := git(t, root, "rev-parse", "HEAD")
+	h := &handoff{}
+	_, err := runUpdate(t, root, update.Options{
+		Releases: releases(pinned, "v0.0.3"), Version: "0.0.2", Yes: true, Handoff: h.run,
+		Verify: fakeVerifier{refuseCLI: map[string]string{"v0.0.3": "GitHub holds no attestation of it"}},
+	})
+	if err == nil || !strings.Contains(err.Error(), "v0.0.3") || !strings.Contains(err.Error(), "no attestation") {
+		t.Errorf("error %v, want one naming v0.0.3 and what failed", err)
+	}
+	if h.cmd != "" {
+		t.Errorf("ran %s", h.cmd)
+	}
+	unchanged(t, root, start)
 }

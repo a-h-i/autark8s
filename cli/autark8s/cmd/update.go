@@ -29,7 +29,8 @@ func updateCommand(version string) *cobra.Command {
 			"Before it makes the branch, it verifies each release's Kubernetes artifact on `ghcr.io` with `cosign`: signed by the release workflow of a-h-i/autark8s, run on the release's tag at a commit on `main`. " +
 			"It pins the digest it verified. A cluster whose artifact is on a mirror gets the digest only when the mirror's is the same, and a warning: its Flux deploys the release unverified. " +
 			"A check that fails stops the update before it changes anything; no flag skips one.\n\n" +
-			"When this is not the CLI of the release it moves to, it runs that release's CLI with `mise exec` and leaves the update to it.\n\n" +
+			"When this is not the CLI of the release it moves to, it downloads that release's CLI, verifies its build attestation with `cosign` against the same workflow, " +
+			"and runs it from `${XDG_CACHE_HOME:-~/.cache}/autark8s/cli/` to do the update. A CLI that fails the check is not run.\n\n" +
 			"At the end it asks to run `mise install` and `mise run ansible-deps`, and prints each release's notes: what to run on clusters and hosts is there.",
 		Example: "  autark8s update\n  autark8s update --to v0.2.0 --yes",
 		Args:    cobra.NoArgs,

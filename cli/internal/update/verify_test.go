@@ -5,10 +5,17 @@
 package update_test
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -30,18 +37,19 @@ func fakeGitHub(t *testing.T, status string, routes map[string]http.HandlerFunc)
 	}
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
-	return update.GitHub{API: server.URL}
+	return update.GitHub{API: server.URL, Web: server.URL}
 }
 
-// fakeCosign records each run, and fails with said when it is set.
+// fakeCosign records each run, and fails with said when it is set: every run, or the first refuse when it is above 0.
 type fakeCosign struct {
-	said string
-	runs [][]string
+	said   string
+	refuse int
+	runs   [][]string
 }
 
 func (c *fakeCosign) run(_ string, args ...string) ([]byte, error) {
 	c.runs = append(c.runs, args)
-	if c.said != "" {
+	if c.said != "" && (c.refuse == 0 || len(c.runs) <= c.refuse) {
 		return []byte(c.said + "\n"), errors.New("exit status 1")
 	}
 	return nil, nil
@@ -98,5 +106,98 @@ func TestAnArtifactCosignRefusesIsNotVerifiedAndTheErrorSaysWhatCosignSaid(t *te
 	s := update.Sigstore{GitHub: fakeGitHub(t, "behind", nil), Digests: &fakeDigests{}, Cosign: cosign.run}
 	if _, err := s.Platform("v0.0.3"); err == nil || !strings.Contains(err.Error(), "no matching signatures") {
 		t.Errorf("error %v, want cosign's", err)
+	}
+}
+
+// cliRelease serves v0.0.3's archive of the CLI for this machine, holding binary as bin/autark8s, and attestations
+// bundles of it; it returns the GitHub that serves them and the archive's sha256.
+func cliRelease(t *testing.T, binary string, bundles int) (update.GitHub, string) {
+	t.Helper()
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	for _, h := range []*tar.Header{{Name: "bin/", Typeflag: tar.TypeDir, Mode: 0o755}, {Name: "bin/autark8s", Typeflag: tar.TypeReg, Mode: 0o755, Size: int64(len(binary))}} {
+		if err := tw.WriteHeader(h); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := tw.Write([]byte(binary)); err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	archive := buf.Bytes()
+	sum := fmt.Sprintf("%x", sha256.Sum256(archive))
+	asset := fmt.Sprintf("autark8s-0.0.3-%s-%s.tar.gz", runtime.GOOS, runtime.GOARCH)
+	return fakeGitHub(t, "behind", map[string]http.HandlerFunc{
+		"/a-h-i/autark8s/releases/download/v0.0.3/" + asset: func(w http.ResponseWriter, _ *http.Request) { w.Write(archive) },
+		"/repos/a-h-i/autark8s/attestations/sha256:" + sum: func(w http.ResponseWriter, _ *http.Request) {
+			if bundles == 0 {
+				http.NotFound(w, nil)
+				return
+			}
+			list := make([]string, bundles)
+			for i := range list {
+				list[i] = fmt.Sprintf(`{"bundle": {"n": %d}}`, i)
+			}
+			fmt.Fprintf(w, `{"attestations": [%s]}`, strings.Join(list, ","))
+		},
+	}), sum
+}
+
+func TestACLIWhoseAttestationVerifiesIsUnpackedIntoTheCacheByItsChecksum(t *testing.T) {
+	gh, sum := cliRelease(t, "the CLI", 2)
+	cache := t.TempDir()
+	cosign := &fakeCosign{said: "none of the attestations matched", refuse: 1}
+	s := update.Sigstore{GitHub: gh, Cosign: cosign.run, Cache: cache}
+	bin, err := s.CLI("v0.0.3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bin != filepath.Join(cache, sum, "autark8s") {
+		t.Errorf("the CLI is at %s, want it in the cache by its checksum", bin)
+	}
+	if got, err := os.ReadFile(bin); err != nil || string(got) != "the CLI" {
+		t.Errorf("the CLI holds %q (%v)", got, err)
+	}
+	if info, err := os.Stat(bin); err != nil || info.Mode().Perm()&0o100 == 0 {
+		t.Errorf("the CLI is not executable: %v", err)
+	}
+	if len(cosign.runs) != 2 {
+		t.Fatalf("cosign ran %d times, want once for each attestation up to one that verifies", len(cosign.runs))
+	}
+	args := cosign.runs[1]
+	if args[0] != "verify-blob-attestation" || flag(args, "--type") != "https://slsa.dev/provenance/v1" ||
+		flag(args, "--certificate-identity") != "https://github.com/a-h-i/autark8s/.github/workflows/release.yaml@refs/tags/v0.0.3" ||
+		flag(args, "--certificate-github-workflow-sha") != tagCommit || !strings.HasSuffix(args[len(args)-1], ".tar.gz") {
+		t.Errorf("cosign %v does not verify the archive's provenance from the release workflow", args)
+	}
+	if entries, _ := os.ReadDir(cache); len(entries) != 1 {
+		t.Errorf("the cache holds %d entries, want only the CLI's folder", len(entries))
+	}
+}
+
+func TestACLIWithoutAnAttestationThatVerifiesIsNotUnpacked(t *testing.T) {
+	for name, c := range map[string]struct {
+		bundles int
+		said    string
+	}{
+		"none":    {0, "no attestation"},
+		"refused": {2, "no matching CertificateIdentity"},
+	} {
+		gh, _ := cliRelease(t, "a forged CLI", c.bundles)
+		cache := t.TempDir()
+		cosign := &fakeCosign{said: "no matching CertificateIdentity"}
+		_, err := update.Sigstore{GitHub: gh, Cosign: cosign.run, Cache: cache}.CLI("v0.0.3")
+		if err == nil || !strings.Contains(err.Error(), c.said) {
+			t.Errorf("%s: error %v, want one saying %q", name, err, c.said)
+		}
+		if entries, _ := os.ReadDir(cache); len(entries) != 0 {
+			t.Errorf("%s: the cache holds %d entries", name, len(entries))
+		}
 	}
 }

@@ -6,7 +6,7 @@
 //
 // Run is the entry point. It reads the project's pins (readPins), refuses a project it cannot move,
 // and picks the target. When the running CLI (Options.Version) is not the target's, handOff runs the
-// target's through `mise exec` and returns its result; a run marked by TargetRunEnv fails instead of
+// target's, once the Verifier has checked its archive's build attestation, and returns its result; a run marked by TargetRunEnv fails instead of
 // starting another. versionsBetween lists the versions from the pin to the target: the full
 // releases GitHub lists, and the target, which may be a release candidate. Before any file changes, verify
 // checks each version's artifact through the Verifier (Sigstore runs cosign) and the digest of each mirror a
