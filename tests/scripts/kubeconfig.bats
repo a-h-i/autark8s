@@ -18,6 +18,10 @@ setup() {
   export XDG_CONFIG_HOME=$BATS_TEST_TMPDIR/config
 }
 
+teardown() {
+  [[ -z ${shm_dir:-} ]] || rm -rf -- "$shm_dir"
+}
+
 # topology <api_hostname>: a cluster t with two control planes.
 topology() {
   cat >"$fx/topology/clusters/t.yaml" <<EOF
@@ -88,8 +92,9 @@ oidc_kubeconfig() {
 
 # admin_stubs: talosconfig and sleep do nothing; talosctl kubeconfig fails the first $TALOS_FAILS times.
 admin_stubs() {
-  export XDG_RUNTIME_DIR=$BATS_TEST_TMPDIR/run TALOS_COUNT=$BATS_TEST_TMPDIR/talos-count
-  mkdir -p "$XDG_RUNTIME_DIR"
+  [[ $(findmnt -no FSTYPE --target /dev/shm 2>/dev/null) == tmpfs ]] || skip "/dev/shm is not tmpfs"
+  shm_dir=$(mktemp -d /dev/shm/autark8s-test.XXXXXX)
+  export XDG_RUNTIME_DIR=$shm_dir TALOS_COUNT=$BATS_TEST_TMPDIR/talos-count
   printf '#!/bin/sh\necho /dev/null\n' >"$BATS_TEST_TMPDIR/bin/autark8s-talosconfig"
   printf '#!/bin/sh\n' >"$BATS_TEST_TMPDIR/bin/sleep"
   cat >"$BATS_TEST_TMPDIR/bin/talosctl" <<'STUB'
