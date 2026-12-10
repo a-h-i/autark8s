@@ -827,6 +827,8 @@ Moves the project from the release it pins to the newest full release GitHub lis
 
 Each commit moves every pin of the release: `mise.toml`, `ansible/requirements.yml`, each cluster's OpenTofu modules and each cluster's OCIRepository. It refuses a project with uncommitted changes to tracked files, with a pin on a folder, or whose pins name different releases.
 
+Before it makes the branch, it verifies each release's Kubernetes artifact on `ghcr.io` with `cosign`: signed by the release workflow of a-h-i/autark8s, run on the release's tag at a commit on `main`. It pins the digest it verified. A cluster whose artifact is on a mirror gets the digest only when the mirror's is the same, and a warning: its Flux deploys the release unverified. A check that fails stops the update before it changes anything; no flag skips one.
+
 When this is not the CLI of the release it moves to, it runs that release's CLI with `mise exec` and leaves the update to it.
 
 At the end it asks to run `mise install` and `mise run ansible-deps`, and prints each release's notes: what to run on clusters and hosts is there.

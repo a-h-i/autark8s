@@ -49,6 +49,29 @@ func (f *fakeDigests) Digest(artifact, tag string, _ bool) (string, error) {
 	return digestOf(tag), nil
 }
 
+// fakeVerifier verifies every version but those in refuse, whose value is what cosign said; it answers digestOf.
+type fakeVerifier struct{ refuse map[string]string }
+
+func (f fakeVerifier) Platform(version string) (string, error) {
+	if said, ok := f.refuse[version]; ok {
+		return "", errors.New(said)
+	}
+	return digestOf(version), nil
+}
+
+// mirrorDigests answers digestOf for every artifact but mirror, which answers what it is given.
+type mirrorDigests struct {
+	mirror, digest string
+	err            error
+}
+
+func (m mirrorDigests) Digest(artifact, tag string, _ bool) (string, error) {
+	if artifact == m.mirror {
+		return m.digest, m.err
+	}
+	return digestOf(tag), nil
+}
+
 func digestOf(tag string) string { return fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(tag))) }
 
 // calls records the commands Run was asked for.
@@ -147,6 +170,9 @@ func runUpdate(t *testing.T, root string, o update.Options) (outcome, error) {
 	o.Root, o.Out, o.Run = root, &out, c.run
 	if o.Digests == nil {
 		o.Digests = d
+	}
+	if o.Verify == nil {
+		o.Verify = fakeVerifier{}
 	}
 	if o.Version == "" {
 		o.Version = strings.TrimPrefix(targetOf(o), "v")
@@ -791,5 +817,77 @@ func TestTheSignatureCheckIsWrittenInV004sCommitWhereItIsMissing(t *testing.T) {
 	}
 	if got := read(t, root, file("checked")); got != bump(checked, "v0.0.4") {
 		t.Errorf("the cluster that had a check:\n%s", got)
+	}
+}
+
+// unchanged fails unless the project is still at start, on its branch, with no deps/ branch and no file changed.
+func unchanged(t *testing.T, root, start string) {
+	t.Helper()
+	if git(t, root, "rev-parse", "HEAD") != start || git(t, root, "branch", "--list", "deps/*") != "" || git(t, root, "status", "--porcelain") != "" {
+		t.Errorf("the project changed:\n%s\n%s", git(t, root, "branch", "-a"), git(t, root, "status", "--porcelain"))
+	}
+}
+
+func TestAnArtifactWhoseSignatureFailsStopsTheUpdateBeforeAnyChange(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	start := git(t, root, "rev-parse", "HEAD")
+	_, err := runUpdate(t, root, update.Options{
+		Releases: releases(pinned, "v0.0.3", "v0.0.4"), Yes: true,
+		Verify: fakeVerifier{refuse: map[string]string{"v0.0.4": "no matching signatures"}},
+	})
+	if err == nil || !strings.Contains(err.Error(), "v0.0.4") || !strings.Contains(err.Error(), "no matching signatures") {
+		t.Errorf("error %v, want one naming v0.0.4 and what cosign said", err)
+	}
+	unchanged(t, root, start)
+}
+
+// onMirror moves the project's first cluster, which pins a digest, to mirror, and commits it.
+func onMirror(t *testing.T, root, mirror string) {
+	t.Helper()
+	f := "kubernetes/a/a.autark8s.yaml"
+	write(t, root, f, strings.Replace(read(t, root, f), artifact, mirror, 1))
+	git(t, root, "commit", "-qam", "a mirror")
+}
+
+func TestAMirrorWhoseDigestDiffersOrCannotBeReadStopsTheUpdateBeforeAnyChange(t *testing.T) {
+	mirror := "oci://registry.example.com/mirror/kubernetes"
+	for name, d := range map[string]mirrorDigests{
+		"differs":    {mirror: mirror, digest: digestOf("another")},
+		"unreadable": {mirror: mirror, err: errors.New("connection refused")},
+	} {
+		root := newProject(t, pinned, "a", "b")
+		onMirror(t, root, mirror)
+		start := git(t, root, "rev-parse", "HEAD")
+		_, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), Digests: d, Yes: true})
+		if err == nil || !strings.Contains(err.Error(), "v0.0.3") || !strings.Contains(err.Error(), "kubernetes/a/a.autark8s.yaml") {
+			t.Errorf("%s: error %v, want one naming v0.0.3 and the cluster's file", name, err)
+		}
+		unchanged(t, root, start)
+	}
+}
+
+func TestAMirrorWhoseDigestMatchesIsWrittenAndWarnedAboutAtTheStartAndTheEnd(t *testing.T) {
+	mirror := "oci://registry.example.com/mirror/kubernetes"
+	root := newProject(t, pinned, "a", "b")
+	onMirror(t, root, mirror)
+	f := "kubernetes/a/a.autark8s.yaml"
+	before := read(t, root, f)
+
+	res, err := runUpdate(t, root, update.Options{
+		Releases: releases(pinned, "v0.0.3"), Digests: mirrorDigests{mirror: mirror, digest: digestOf("v0.0.3")}, Yes: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := read(t, root, f), bump(before, "v0.0.3"); got != want {
+		t.Errorf("the file:\n%s\nwant:\n%s", got, want)
+	}
+	warning := "warning: cluster a takes the platform from " + mirror
+	first, last := strings.Index(res.out, warning), strings.LastIndex(res.out, warning)
+	if first < 0 || first > strings.Index(res.out, "updating ") || last < strings.Index(res.out, "release notes:") {
+		t.Errorf("want the warning before the update and after the notes:\n%s", res.out)
+	}
+	if strings.Contains(res.out, "cluster b ") {
+		t.Errorf("a cluster on ghcr.io was warned about:\n%s", res.out)
 	}
 }

@@ -8,7 +8,9 @@
 // and picks the target. When the running CLI (Options.Version) is not the target's, handOff runs the
 // target's through `mise exec` and returns its result; a run marked by TargetRunEnv fails instead of
 // starting another. versionsBetween lists the versions from the pin to the target: the full
-// releases GitHub lists, and the target, which may be a release candidate. It makes the branch
+// releases GitHub lists, and the target, which may be a release candidate. Before any file changes, verify
+// checks each version's artifact through the Verifier (Sigstore runs cosign) and the digest of each mirror a
+// cluster pins against it; PinStep writes only verified digests. It makes the branch
 // deps/autark8s (freeBranch) and takes each version in turn: Snapshots.For gives the version's
 // Snapshot, an ordered list of Step values, and Pseudo is the snapshot of a version with none of its
 // own; a registered one adds steps after the pin step, such as AddFile for a file the project lacks and SignatureCheck for a block missing from the clusters' OCIRepository. PinStep, the one step of the pseudo snapshot, moves every pin through the keys of its file

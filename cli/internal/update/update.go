@@ -27,9 +27,11 @@ type Options struct {
 	// Marked says this run was started by another CLI as the target's, so it never starts one.
 	Marked bool
 	// Handoff runs a command in dir with extra environment variables, passing its exit status on in its error.
-	Handoff   Handoff
-	Releases  Releases
+	Handoff  Handoff
+	Releases Releases
+	// Digests reads a mirror's digests; Verify gives the platform's, verified.
 	Digests   Digests
+	Verify    Verifier
 	Snapshots Snapshots
 	Run       Runner
 	In        io.Reader
@@ -43,9 +45,9 @@ const TargetRunEnv = "AUTARK8S_UPDATE_TARGET_RUN"
 type Handoff func(dir string, env []string, name string, args ...string) error
 
 // Run updates the project: it refuses a project with a pin on a folder, pins on different releases or
-// uncommitted changes to tracked files, makes the branch from HEAD, commits each version, then offers to
-// install the dependencies and prints the release-notes links. It changes files only. When the running
-// CLI is not the target's, it runs the target's through mise instead (handOff).
+// uncommitted changes to tracked files, verifies every version (verify), makes the branch from HEAD, commits
+// each version, then offers to install the dependencies and prints the release-notes links. It changes files
+// only. When the running CLI is not the target's, it runs the target's through mise instead (handOff).
 func Run(o Options) error {
 	pins, err := readPins(o.Root)
 	if err != nil {
@@ -90,6 +92,11 @@ func Run(o Options) error {
 	if err != nil {
 		return err
 	}
+	digests, mirrors, err := o.verify(steps, pins)
+	if err != nil {
+		return err
+	}
+	warnUnverified(o.Out, mirrors)
 	branch, err := freeBranch(o.Root)
 	if err != nil {
 		return err
@@ -100,7 +107,7 @@ func Run(o Options) error {
 	fmt.Fprintf(o.Out, "updating %s to %s on branch %s\n", current.tag, target.tag, branch)
 	var taken []string
 	for _, v := range steps {
-		if err := o.apply(v); err != nil {
+		if err := o.apply(v, digests); err != nil {
 			return fmt.Errorf("%s: %w", v, err)
 		}
 		fmt.Fprintf(o.Out, "committed %s\n", v)
@@ -118,7 +125,57 @@ func Run(o Options) error {
 	for _, v := range taken {
 		fmt.Fprintf(o.Out, "  %s: https://github.com/%s/releases/tag/%s\n", v, Repository, v)
 	}
+	warnUnverified(o.Out, mirrors)
 	return nil
+}
+
+// verify checks every version before a file changes: the platform's artifact by its signature, and the
+// digest each mirror's tag names, for a cluster that pins one, against the verified digest. It returns the
+// verified digests and the tag pin of each cluster on a mirror.
+func (o Options) verify(versions []string, pins *pinSet) (verified, []pin, error) {
+	digests := verified{}
+	for _, v := range versions {
+		d, err := o.Verify.Platform(v)
+		if err != nil {
+			return nil, nil, fmt.Errorf("%s: the platform's artifact is not verified: %w", v, err)
+		}
+		digests[v] = d
+	}
+	var mirrors []pin
+	for _, p := range pins.mirrors() {
+		if !p.digest {
+			mirrors = append(mirrors, p)
+			continue
+		}
+		for _, v := range versions {
+			d, err := o.Digests.Digest(p.artifact, v, p.insecure)
+			if err != nil {
+				return nil, nil, fmt.Errorf("%s: %s: cannot read the mirror's digest: %w", v, p.file, err)
+			}
+			if d != digests[v] {
+				return nil, nil, fmt.Errorf("%s: %s: the mirror %s names %s, not %s, the digest verified on %s", v, p.file, p.artifact, d, digests[v], PlatformArtifact)
+			}
+		}
+	}
+	return digests, mirrors, nil
+}
+
+// verified is each version's digest at PlatformArtifact, verified; a mirror's digest is written only when it is the same.
+type verified map[string]string
+
+// Digest returns the tag's verified digest, for any artifact.
+func (v verified) Digest(_, tag string, _ bool) (string, error) {
+	if d, ok := v[tag]; ok {
+		return d, nil
+	}
+	return "", fmt.Errorf("%s was not verified", tag)
+}
+
+// warnUnverified names each cluster on a mirror and its artifact: its Flux deploys the release without a check.
+func warnUnverified(out io.Writer, mirrors []pin) {
+	for _, p := range mirrors {
+		fmt.Fprintf(out, "warning: cluster %s takes the platform from %s, a mirror; its Flux deploys each release unverified\n", strings.Split(p.file, "/")[1], p.artifact)
+	}
 }
 
 // chooseTarget returns the release to reach: --to when it is listed and not older than the pin, else the
@@ -174,9 +231,9 @@ func (o Options) handOff(target string) error {
 	return o.Handoff(o.Root, []string{TargetRunEnv + "=1"}, "mise", args...)
 }
 
-// apply runs the version's snapshot and commits what it changed.
-func (o Options) apply(v string) error {
-	env := Env{Root: o.Root, Version: v, Digests: o.Digests, Run: o.Run}
+// apply runs the version's snapshot with the verified digests and commits what it changed.
+func (o Options) apply(v string, digests Digests) error {
+	env := Env{Root: o.Root, Version: v, Digests: digests, Run: o.Run}
 	var changed []string
 	for _, step := range o.Snapshots.For(v).Steps {
 		files, err := step.Apply(env)
