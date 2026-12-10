@@ -35,7 +35,7 @@ func verifyBlock(owner, repo string) []string {
 		"  matchOIDCIdentity:",
 		`    - issuer: '^https://token\.actions\.githubusercontent\.com$'`,
 		`      subject: '^https://github\.com/` + regexp.QuoteMeta(owner) + `/` + regexp.QuoteMeta(repo) +
-			`/\.github/workflows/release\.yaml@refs/(tags/v.+|heads/main)$'`,
+			`/\.github/workflows/release\.yaml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$'`,
 	}
 }
 
