@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: scripts/release-latest <tag>
+#
+# Prints `--latest=false` when <tag> (vX.Y.Z or vX.Y.Z-rc.N) is below the highest published full
+# release (scripts/last-release), and nothing otherwise: the flag for `gh release create` and
+# `gh release edit` that keeps GitHub's Latest marker on the highest release. vX.Y.Z-rc.N counts as
+# vX.Y.Z. It needs `gh` signed in, or GH_TOKEN set; a `gh` failure ends it with status 1.
+set -euo pipefail
+
+[[ $# -eq 1 ]] || {
+  echo "usage: scripts/release-latest <tag>" >&2
+  exit 2
+}
+[[ $1 =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] || {
+  echo "release-latest: $1 is not vX.Y.Z or vX.Y.Z-rc.N" >&2
+  exit 2
+}
+version=${1%%-*}
+here=$(cd "$(dirname "$0")" && pwd -P)
+
+highest=$("$here/last-release")
+# Sorted by version as scripts/last-release sorts.
+if [[ -n $highest && $highest != "$version" ]] \
+  && [[ $(printf '%s\n%s\n' "$version" "$highest" | sort -t. -k1.2,1n -k2,2n -k3,3n | tail -n 1) == "$highest" ]]; then
+  echo --latest=false
+fi
