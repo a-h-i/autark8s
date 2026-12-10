@@ -78,10 +78,11 @@ A plan, not a description of the repo: nothing here is built yet.
   - no file: the project doesn't use it, and the step leaves it alone;
   - ours equals theirs: nothing to do, as in a project that took the change by hand or from a patch release;
   - ours equals the base: ours becomes theirs;
-  - `git merge-file` (ours, the base, theirs, into a temporary copy): when it merges cleanly, and the merge of a YAML file parses with no key twice in a map and no `name` twice in a list, the result is ours. It keeps every comment and the file's layout;
-  - otherwise the file gets `git merge-file`'s output, with git's conflict markers in the diff3 style, labelled `ours`, the base's release and the version, and the update stops ([above](#stop-continue-and-abort)). A clean merge refused for a duplicate, such as a key both sides added at different places, has no markers of its own: the file gets each side whole between them.
+  - `git merge-file` (ours, the base, theirs, into a temporary copy): when it merges cleanly, and the merge of a YAML file parses with no key twice in a map, the result is ours. It keeps every comment and the file's layout;
+  - otherwise the file gets `git merge-file`'s output, with git's conflict markers in the diff3 style, labelled `ours`, the base's release and the version, and the update stops ([above](#stop-continue-and-abort)). A clean merge refused for a duplicate key, such as one both sides added at different places, has no markers of its own: the file gets each side whole between them.
 - **A key both sides changed to different values is a conflict, never a choice.** `git merge-file` conflicts on it.
-- **`--continue` refuses a named YAML file with a duplicate** key or `name`, as it refuses one that doesn't parse.
+- **`--continue` refuses a named YAML file with a key twice in a map,** as it refuses one that doesn't parse.
+- **A key twice in a map is the only duplicate refused.** One value silently wins over the other. A list entry's `name` may repeat in valid files (two mounts of one volume), and a merge that repeats one where it must not fails loudly when Flux applies it.
 - **Not kyaml's `merge3`.** It was built as a structural merge after `git merge-file`, and its review found three silent wrong merges of HelmRelease values: an entry or a map the adopter deleted came back, an explicit `null` was dropped so a chart's default came back, and a list with two entries of one `name` lost the adopter's change. It may come back only if real updates stop often, and only behind tests of those three.
 - **Not yq, not kustomize's strategic merge.** yq has no three-way merge: it overlays one file on another. A strategic merge needs a schema to merge a list by key; without one, as in `spec.values`, a list is replaced whole.
 

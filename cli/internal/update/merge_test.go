@@ -112,7 +112,7 @@ func TestMergeFileLeavesGitsConflictMarkersWhereNoRuleSettlesTheFile(t *testing.
 	}
 }
 
-func TestAMergeThatHoldsADuplicateKeyOrNameIsAConflict(t *testing.T) {
+func TestAMergeThatHoldsADuplicateKeyIsAConflict(t *testing.T) {
 	cases := []struct {
 		name               string
 		ours, base, theirs string
@@ -122,12 +122,6 @@ func TestAMergeThatHoldsADuplicateKeyOrNameIsAConflict(t *testing.T) {
 			ours:   edit(t, mergeBase, "      replicas: 1\n", "      replicas: 1\n      port: 1\n"),
 			base:   mergeBase,
 			theirs: edit(t, mergeBase, "            name: alertmanager-configs\n", "            name: alertmanager-configs\n      port: 2\n"),
-		},
-		{
-			name:   "git merges an entry each side added to a list keyed by name with another value",
-			ours:   edit(t, mergeBase, "      extraContainers:\n", "      extraContainers:\n        - name: sidecar\n          image: ours:1\n"),
-			base:   mergeBase,
-			theirs: edit(t, mergeBase, "          image: busybox:1.36\n", "          image: busybox:1.36\n        - name: sidecar\n          image: theirs:1\n"),
 		},
 	}
 	for _, c := range cases {
@@ -145,6 +139,18 @@ func TestAMergeThatHoldsADuplicateKeyOrNameIsAConflict(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestAListWithANameRepeatedOnEachSideMerges(t *testing.T) {
+	base := "volumeMounts:\n  - name: data\n    mountPath: /a\n  - name: data\n    mountPath: /b\nreplicas: 1\nport: 80\nimage: x:1\n"
+	ours := strings.Replace(base, "replicas: 1", "replicas: 2", 1)
+	theirs := strings.Replace(base, "image: x:1", "image: x:2", 1)
+
+	got, by, err := mergeFile("values.yaml", ours, base, theirs, "v0.0.2", "v0.1.0")
+
+	if want := strings.Replace(ours, "image: x:1", "image: x:2", 1); err != nil || by != mergedByGit || got != want {
+		t.Errorf("merged by rule %d (%v):\n%s\nwant:\n%s", by, err, got, want)
 	}
 }
 

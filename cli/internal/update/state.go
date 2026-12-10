@@ -14,10 +14,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -187,7 +185,7 @@ func removeState(root string) error {
 var conflictMarkers = []string{"<<<<<<<", "=======", ">>>>>>>", "|||||||"}
 
 // unfixed lists the named files that still have a line starting with a conflict marker, or that are YAML and
-// do not parse or hold a duplicate (checkYAML), each with why. A file that is gone is not listed.
+// do not parse or hold a key twice in a map (checkYAML), each with why. A file that is gone is not listed.
 func unfixed(root string, files []string) []Unsettled {
 	var out []Unsettled
 	for _, f := range files {
@@ -219,7 +217,7 @@ func hasMarkers(raw []byte) bool {
 	return false
 }
 
-// checkYAML reads every document of raw, and refuses a key a map holds twice and a name two entries of a list share.
+// checkYAML reads every document of raw, and refuses a key a map holds twice.
 func checkYAML(raw []byte) error {
 	dec := yaml.NewDecoder(bytes.NewReader(raw))
 	for {
@@ -229,54 +227,5 @@ func checkYAML(raw []byte) error {
 		} else if err != nil {
 			return err
 		}
-		if err := sharedName(doc, ""); err != nil {
-			return err
-		}
 	}
-}
-
-// listKey is the key that names a list's entries, as Kubernetes and Helm values name containers and volumes.
-const listKey = "name"
-
-// sharedName finds a list under v, at path, with two map entries of the same name.
-func sharedName(v any, path string) error {
-	switch x := v.(type) {
-	case map[string]any:
-		keys := slices.Sorted(maps.Keys(x))
-		for _, k := range keys {
-			if err := sharedName(x[k], joinPath(path, k)); err != nil {
-				return err
-			}
-		}
-	case map[any]any:
-		for k, e := range x {
-			if err := sharedName(e, joinPath(path, fmt.Sprint(k))); err != nil {
-				return err
-			}
-		}
-	case []any:
-		seen := map[string]bool{}
-		for i, e := range x {
-			if m, ok := e.(map[string]any); ok {
-				if n, ok := m[listKey]; ok {
-					name := fmt.Sprint(n)
-					if seen[name] {
-						return fmt.Errorf("the list at %s has two entries named %q", path, name)
-					}
-					seen[name] = true
-				}
-			}
-			if err := sharedName(e, fmt.Sprintf("%s[%d]", path, i)); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-func joinPath(path, key string) string {
-	if path == "" {
-		return key
-	}
-	return path + "." + key
 }
