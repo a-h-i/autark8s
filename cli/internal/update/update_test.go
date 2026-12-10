@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -728,5 +729,67 @@ func TestAProjectThatHasGitleaksKeepsItAsItIs(t *testing.T) {
 	}
 	if got := read(t, root, ".gitleaks.toml"); got != own {
 		t.Errorf(".gitleaks.toml changed:\n%s", got)
+	}
+}
+
+var verifyLines = regexp.MustCompile(`(?m)^  # Flux takes the release only.*\n  verify:\n(?:    .*\n)+`)
+
+// beforeTheSignatureCheck makes the cluster's file what a release without the check wrote.
+func beforeTheSignatureCheck(t *testing.T, root, cluster string) (with, without string) {
+	t.Helper()
+	f := "kubernetes/" + cluster + "/" + cluster + ".autark8s.yaml"
+	with = read(t, root, f)
+	without = verifyLines.ReplaceAllString(with, "")
+	if without == with {
+		t.Fatalf("%s has no verify block:\n%s", f, with)
+	}
+	write(t, root, f, without)
+	return with, without
+}
+
+func TestTheSignatureCheckIsWrittenInV004sCommitWhereItIsMissing(t *testing.T) {
+	root := newProject(t, pinned, "a", "b", "mirrored", "checked")
+	autark8s(t, "--project", root, "add", "component", "a", "infra:image-automation")
+	file := func(c string) string { return "kubernetes/" + c + "/" + c + ".autark8s.yaml" }
+	wantA, _ := beforeTheSignatureCheck(t, root, "a")
+	wantB, _ := beforeTheSignatureCheck(t, root, "b")
+	_, mirrored := beforeTheSignatureCheck(t, root, "mirrored")
+	mirror := "oci://registry.example.com/mirror/kubernetes"
+	mirrored = strings.Replace(mirrored, artifact, mirror, 1)
+	write(t, root, file("mirrored"), mirrored)
+	checked := strings.Replace(read(t, root, file("checked")), "provider: cosign", "provider: cosign # kept", 1)
+	write(t, root, file("checked"), checked)
+	git(t, root, "add", "-A")
+	git(t, root, "commit", "-qm", "clusters made before the check")
+	if !strings.Contains(wantA, "image-automation") {
+		t.Fatalf("the component is not in the file:\n%s", wantA)
+	}
+
+	if _, err := runUpdate(t, root, update.Options{
+		Releases: releases(pinned, "v0.0.3", "v0.0.4"), Snapshots: update.Registered(), Yes: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := git(t, root, "log", "-1", "--format=%s"); got != "chore(deps): update autark8s to v0.0.4" {
+		t.Errorf("commit %q", got)
+	}
+	changed := strings.Fields(git(t, root, "diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"))
+	for _, c := range []string{"a", "b"} {
+		if !slices.Contains(changed, file(c)) {
+			t.Errorf("v0.0.4's commit does not change %s: %v", file(c), changed)
+		}
+	}
+	// What init and add write for the cluster, apart from the pins.
+	for c, want := range map[string]string{"a": wantA, "b": wantB} {
+		if got := read(t, root, file(c)); got != bump(want, "v0.0.4") {
+			t.Errorf("%s:\n%s\nwant:\n%s", c, got, bump(want, "v0.0.4"))
+		}
+	}
+	if got := read(t, root, file("mirrored")); got != bump(mirrored, "v0.0.4") {
+		t.Errorf("the mirror's file:\n%s", got)
+	}
+	if got := read(t, root, file("checked")); got != bump(checked, "v0.0.4") {
+		t.Errorf("the cluster that had a check:\n%s", got)
 	}
 }

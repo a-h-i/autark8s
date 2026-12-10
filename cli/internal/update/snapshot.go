@@ -38,9 +38,13 @@ type Snapshot struct {
 // Snapshots holds the snapshot of each version that has its own; every other version gets the pseudo snapshot.
 type Snapshots map[string]Snapshot
 
+// signatureCheckRelease is the release whose update writes the signature check into the clusters made before it.
+const signatureCheckRelease = "v0.0.4"
+
 // registered is the CLI's own registry. A version is added here, in the release that makes it.
 var registered = Snapshots{
-	"v0.0.3": {Steps: []Step{PinStep{}, AddFile{Path: ".gitleaks.toml", Content: gitleaksV003}}},
+	signatureCheckRelease: {Steps: []Step{PinStep{}, SignatureCheck{}}},
+	"v0.0.3":              {Steps: []Step{PinStep{}, AddFile{Path: ".gitleaks.toml", Content: gitleaksV003}}},
 }
 
 // gitleaksV003 is .gitleaks.toml as v0.0.3 ships it.
