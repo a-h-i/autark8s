@@ -1,9 +1,9 @@
 # Cutting a release
 
 - **The goal:** a tag `vX.Y.Z` marks a release, and `docs/releases/vX.Y.Z.md` says what changed in it and which pins moved.
-- **Triggered by:** you decide that what is on `main` is ready to publish.
+- **Triggered by:** you decide that what is on `main` is ready to publish, or that the fixes on a release branch are ready to ship as a patch.
 
-Run every command from the repo root, on `main`, with everything committed and `gh` signed in.
+Run every command from the repo root, on `main`, or on `release/vX.Y` for a patch ([section 6](#6-cutting-a-patch)), with everything committed and `gh` signed in.
 
 ## 1. While you work
 
@@ -61,4 +61,32 @@ The tag is the only version.
 - Watch the `release` workflow of the tag. On success there is a GitHub release for it, marked prerelease for a `-rc.N` tag.
 - A failure before publishing: fix the cause and re-run the workflow. A published release never changes: a mistake in it ships as a patch.
 - The `website` job sends the release event to the website, only for a published release. If it fails, run the website's own workflow by hand.
-- Once only: the variable `RELEASE_APP_CLIENT_ID` and the secret `RELEASE_APP_PRIVATE_KEY` of the GitHub App `autark8s-release` must be set on this repo.
+- A release below the highest published full release is not marked Latest on GitHub: the marker stays on the highest.
+- Once only: the variable `RELEASE_APP_CLIENT_ID` and the secret `RELEASE_APP_PRIVATE_KEY` of the GitHub App `autark8s-release` must be set on this repo, and the app installed on it with `contents: write` and `pull-requests: write`.
+
+## 6. Cutting a patch
+
+A patch, `vX.Y.Z` with `Z` above 0, is tagged on its line's branch, `release/vX.Y`. [The release flow](release-flow.md#7-release-branches) says what a patch carries and how a fix reaches the branch.
+
+1. **The cherry-picks are merged** into `release/vX.Y`, each by its pull request ([Backporting a fix](release-flow.md#8-backporting-a-fix)).
+2. **Prepare it on the branch:** sections 2 to 4, with `release/vX.Y` in place of `main`. `scripts/prepare-release` takes the branch's own `next.md`.
+
+   ```sh
+   git switch release/vX.Y
+   git pull
+   scripts/prepare-release vX.Y.Z
+   ```
+
+3. **Tag on the branch,** and push the branch and the tag as in sections 3 and 4. The gate counts only the branch's runs: when it names a workflow with no run on the branch, start it there by hand (`gh workflow run <workflow>.yaml --ref release/vX.Y`) and re-run the release once it is green.
+4. **Merge the notes into `main`.** Once the release is published, its `notes-to-main` job opens a pull request into `main` from `release-notes/vX.Y.Z` that adds `docs/releases/vX.Y.Z.md`. Before merging it, add commits to its branch that:
+   - drop from `main`'s `docs/releases/next.md` the lines the patch carries;
+   - add the patch's snapshot for `autark8s update`, when it has one ([the release flow](release-flow.md#6-a-snapshot-for-autark8s-update)).
+
+When `notes-to-main` failed, open the pull request by hand, from a checkout with the tag fetched:
+
+```sh
+git fetch origin --tags
+scripts/notes-to-main vX.Y.Z
+```
+
+It makes `release-notes/vX.Y.Z` as the job would. When the job pushed that branch but opened no pull request, open it: `gh pr create --base main --head release-notes/vX.Y.Z`.
