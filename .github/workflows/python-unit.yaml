@@ -4,7 +4,7 @@ name: python-unit
 # up to date. Runs only when the plugins, their tests or the tool pins change.
 on:
   push:
-    branches: [main]
+    branches: [main, "release/**"]
     paths:
       - ansible/ansible_collections/autark8s/host/plugins/**
       - ansible/ansible_collections/autark8s/host/tests/unit/**
