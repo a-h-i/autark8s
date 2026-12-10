@@ -208,7 +208,9 @@ jobs:
           subject-path: ${{ runner.temp }}/assets/*
       - name: Find whether the release is below the highest one
         id: latest
-        run: echo "flag=$(scripts/release-latest "$TAG")" >> "$GITHUB_OUTPUT"
+        run: |
+          flag=$(scripts/release-latest "$TAG")
+          echo "flag=$flag" >> "$GITHUB_OUTPUT"
       - name: Create the draft release
         id: draft
         env:
@@ -287,13 +289,15 @@ jobs:
         with:
           ref: refs/tags/${{ env.TAG }}
           token: ${{ steps.app.outputs.token }}
+      # The bot's user id in its address attributes the commit to the app's account.
       - name: Open the pull request that adds the notes to main
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
-          GIT_AUTHOR_NAME: ${{ steps.app.outputs.app-slug }}[bot]
-          GIT_AUTHOR_EMAIL: ${{ steps.app.outputs.app-slug }}[bot]@users.noreply.github.com
-          GIT_COMMITTER_NAME: ${{ steps.app.outputs.app-slug }}[bot]
-          GIT_COMMITTER_EMAIL: ${{ steps.app.outputs.app-slug }}[bot]@users.noreply.github.com
+          SLUG: ${{ steps.app.outputs.app-slug }}
         run: |
+          id=$(gh api "/users/${SLUG}[bot]" --jq .id)
+          export GIT_AUTHOR_NAME="${SLUG}[bot]" GIT_COMMITTER_NAME="${SLUG}[bot]"
+          export GIT_AUTHOR_EMAIL="${id}+${SLUG}[bot]@users.noreply.github.com"
+          export GIT_COMMITTER_EMAIL=$GIT_AUTHOR_EMAIL
           git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
           scripts/notes-to-main "$TAG"
