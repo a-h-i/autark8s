@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // verify.go checks a release before Run trusts it: the platform's artifact by its cosign signature, and the
-// CLI's archive by its build attestation, each from the release workflow, run on the release's tag at a commit on main.
+// archives of the CLI and of autark8s-tools by their build attestation, each from the release workflow, run on the release's tag at a commit on main.
 
 package update
 
@@ -30,6 +30,8 @@ type Verifier interface {
 	Platform(version string) (string, error)
 	// CLI returns the path of the version's CLI for this machine, once its archive's build attestation verifies.
 	CLI(version string) (string, error)
+	// Tools verifies the build attestation of the version's autark8s-tools archive.
+	Tools(version string) error
 }
 
 // Sigstore verifies a release with cosign, against the identity of the release workflow.
@@ -64,10 +66,6 @@ func (s Sigstore) Platform(version string) (string, error) {
 // CLI downloads the version's archive for this machine, verifies a build attestation GitHub holds for it, and
 // returns the CLI unpacked into the cache, in a folder named by the archive's sha256.
 func (s Sigstore) CLI(version string) (string, error) {
-	commit, err := s.GitHub.CommitOnMain(version)
-	if err != nil {
-		return "", err
-	}
 	cache, err := s.cache()
 	if err != nil {
 		return "", err
@@ -81,13 +79,9 @@ func (s Sigstore) CLI(version string) (string, error) {
 	}
 	defer os.RemoveAll(work)
 	asset := fmt.Sprintf("autark8s-%s-%s-%s.tar.gz", strings.TrimPrefix(version, "v"), runtime.GOOS, runtime.GOARCH)
-	archive := filepath.Join(work, asset)
-	sum, err := s.GitHub.Download(version, asset, archive)
+	archive, sum, err := s.fetch(version, asset, work)
 	if err != nil {
 		return "", err
-	}
-	if err := s.attested(version, commit, archive, sum, work); err != nil {
-		return "", fmt.Errorf("%s (sha256:%s): %w", asset, sum, err)
 	}
 	bin := filepath.Join(cache, sum, "autark8s")
 	if _, err := os.Stat(bin); err == nil {
@@ -104,6 +98,34 @@ func (s Sigstore) CLI(version string) (string, error) {
 		}
 	}
 	return bin, nil
+}
+
+// Tools downloads the version's autark8s-tools archive and verifies a build attestation GitHub holds for it.
+func (s Sigstore) Tools(version string) error {
+	work, err := os.MkdirTemp("", "autark8s-tools-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(work)
+	_, _, err = s.fetch(version, "autark8s-tools-"+strings.TrimPrefix(version, "v")+".tar.gz", work)
+	return err
+}
+
+// fetch downloads the version's asset into work and verifies its build attestation; it returns the archive and its sha256.
+func (s Sigstore) fetch(version, asset, work string) (string, string, error) {
+	commit, err := s.GitHub.CommitOnMain(version)
+	if err != nil {
+		return "", "", err
+	}
+	archive := filepath.Join(work, asset)
+	sum, err := s.GitHub.Download(version, asset, archive)
+	if err != nil {
+		return "", "", err
+	}
+	if err := s.attested(version, commit, archive, sum, work); err != nil {
+		return "", "", fmt.Errorf("%s (sha256:%s): %w", asset, sum, err)
+	}
+	return archive, sum, nil
 }
 
 // attested verifies one of the attestations GitHub holds for the archive with cosign, as SLSA provenance.

@@ -92,7 +92,7 @@ func Run(o Options) error {
 	if err != nil {
 		return err
 	}
-	digests, mirrors, err := o.verify(steps, pins)
+	digests, mirrors, err := o.verify(o.last(steps, target.tag), steps, pins)
 	if err != nil {
 		return err
 	}
@@ -129,10 +129,14 @@ func Run(o Options) error {
 	return nil
 }
 
-// verify checks every version before a file changes: the platform's artifact by its signature, and the
+// verify checks every version before a file changes: the autark8s-tools archive of the last version, which
+// the branch's mise.toml ends on, by its build attestation, the platform's artifact by its signature, and the
 // digest each mirror's tag names, whether or not the cluster pins one, against the verified digest. It returns
 // the verified digests and the tag pin of each cluster on a mirror.
-func (o Options) verify(versions []string, pins *pinSet) (verified, []pin, error) {
+func (o Options) verify(last string, versions []string, pins *pinSet) (verified, []pin, error) {
+	if err := o.Verify.Tools(last); err != nil {
+		return nil, nil, fmt.Errorf("%s: autark8s-tools is not verified: %w", last, err)
+	}
 	digests := verified{}
 	for _, v := range versions {
 		d, err := o.Verify.Platform(v)
@@ -158,6 +162,16 @@ func (o Options) verify(versions []string, pins *pinSet) (verified, []pin, error
 		}
 	}
 	return digests, mirrors, nil
+}
+
+// last returns the version the update ends on: the first that must be deployed on its own, or the target.
+func (o Options) last(versions []string, target string) string {
+	for _, v := range versions {
+		if o.Snapshots.For(v).DeployAlone {
+			return v
+		}
+	}
+	return target
 }
 
 // verified is each version's digest at PlatformArtifact, verified; a mirror's digest is written only when it is the same.

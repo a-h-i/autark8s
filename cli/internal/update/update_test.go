@@ -49,9 +49,22 @@ func (f *fakeDigests) Digest(artifact, tag string, _ bool) (string, error) {
 	return digestOf(tag), nil
 }
 
-// fakeVerifier verifies every version but those in refuse, whose value is what cosign said; it answers digestOf,
-// and the CLI of a version at cliOf.
-type fakeVerifier struct{ refuse, refuseCLI map[string]string }
+// fakeVerifier verifies every version but those in refuse, refuseCLI and refuseTools, whose value is what cosign
+// said; it answers digestOf, and the CLI of a version at cliOf. It records the versions whose tools it checked.
+type fakeVerifier struct {
+	refuse, refuseCLI, refuseTools map[string]string
+	tools                          *[]string
+}
+
+func (f fakeVerifier) Tools(version string) error {
+	if f.tools != nil {
+		*f.tools = append(*f.tools, version)
+	}
+	if said, ok := f.refuseTools[version]; ok {
+		return errors.New(said)
+	}
+	return nil
+}
 
 func (f fakeVerifier) CLI(version string) (string, error) {
 	if said, ok := f.refuseCLI[version]; ok {
@@ -1010,5 +1023,33 @@ func TestAProjectThatListsTheReleaseAgeExcludesKeepsThemAsTheyAre(t *testing.T) 
 	}
 	if got := read(t, root, "mise.toml"); got != bump(before, "v0.0.4") {
 		t.Errorf("mise.toml:\n%s\nwant:\n%s", got, bump(before, "v0.0.4"))
+	}
+}
+
+func TestAToolsArchiveWhoseAttestationFailsStopsTheUpdateBeforeAnyChange(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	start := git(t, root, "rev-parse", "HEAD")
+	_, err := runUpdate(t, root, update.Options{
+		Releases: releases(pinned, "v0.0.3"), Yes: true,
+		Verify: fakeVerifier{refuseTools: map[string]string{"v0.0.3": "no matching CertificateIdentity"}},
+	})
+	if err == nil || !strings.Contains(err.Error(), "v0.0.3") || !strings.Contains(err.Error(), "no matching CertificateIdentity") {
+		t.Errorf("error %v, want one naming v0.0.3 and what cosign said", err)
+	}
+	unchanged(t, root, start)
+}
+
+func TestTheToolsVerifiedAreThoseOfTheVersionTheUpdateEndsOn(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	var checked []string
+	if _, err := runUpdate(t, root, update.Options{
+		Releases: releases(pinned, "v0.0.3", "v0.0.4"), Yes: true,
+		Snapshots: update.Snapshots{"v0.0.3": {Steps: []update.Step{update.PinStep{}}, DeployAlone: true}},
+		Verify:    fakeVerifier{tools: &checked},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(checked, []string{"v0.0.3"}) {
+		t.Errorf("checked the tools of %v, want v0.0.3's, where the update ends", checked)
 	}
 }

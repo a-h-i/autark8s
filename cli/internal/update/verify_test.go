@@ -130,9 +130,14 @@ func cliRelease(t *testing.T, binary string, bundles int) (update.GitHub, string
 	if err := gz.Close(); err != nil {
 		t.Fatal(err)
 	}
-	archive := buf.Bytes()
+	return releaseAsset(t, fmt.Sprintf("autark8s-0.0.3-%s-%s.tar.gz", runtime.GOOS, runtime.GOARCH), buf.Bytes(), bundles)
+}
+
+// releaseAsset serves archive as v0.0.3's asset, and attestations bundles of it; it returns the GitHub that serves
+// them and the archive's sha256.
+func releaseAsset(t *testing.T, asset string, archive []byte, bundles int) (update.GitHub, string) {
+	t.Helper()
 	sum := fmt.Sprintf("%x", sha256.Sum256(archive))
-	asset := fmt.Sprintf("autark8s-0.0.3-%s-%s.tar.gz", runtime.GOOS, runtime.GOARCH)
 	return fakeGitHub(t, "behind", map[string]http.HandlerFunc{
 		"/a-h-i/autark8s/releases/download/v0.0.3/" + asset: func(w http.ResponseWriter, _ *http.Request) { w.Write(archive) },
 		"/repos/a-h-i/autark8s/attestations/sha256:" + sum: func(w http.ResponseWriter, _ *http.Request) {
@@ -198,6 +203,40 @@ func TestACLIWithoutAnAttestationThatVerifiesIsNotUnpacked(t *testing.T) {
 		}
 		if entries, _ := os.ReadDir(cache); len(entries) != 0 {
 			t.Errorf("%s: the cache holds %d entries", name, len(entries))
+		}
+	}
+}
+
+func TestTheToolsArchiveIsVerifiedByItsAttestation(t *testing.T) {
+	gh, _ := releaseAsset(t, "autark8s-tools-0.0.3.tar.gz", []byte("the tools"), 1)
+	cosign := &fakeCosign{}
+	if err := (update.Sigstore{GitHub: gh, Cosign: cosign.run}).Tools("v0.0.3"); err != nil {
+		t.Fatal(err)
+	}
+	if len(cosign.runs) != 1 {
+		t.Fatalf("cosign ran %d times", len(cosign.runs))
+	}
+	args := cosign.runs[0]
+	if args[0] != "verify-blob-attestation" || flag(args, "--type") != "https://slsa.dev/provenance/v1" ||
+		flag(args, "--certificate-identity") != "https://github.com/a-h-i/autark8s/.github/workflows/release.yaml@refs/tags/v0.0.3" ||
+		flag(args, "--certificate-github-workflow-sha") != tagCommit || !strings.HasSuffix(args[len(args)-1], "/autark8s-tools-0.0.3.tar.gz") {
+		t.Errorf("cosign %v does not verify the tools' provenance from the release workflow", args)
+	}
+}
+
+func TestAToolsArchiveWithoutAnAttestationThatVerifiesIsRefused(t *testing.T) {
+	for name, c := range map[string]struct {
+		bundles int
+		said    string
+	}{
+		"none":    {0, "no attestation"},
+		"refused": {2, "no matching CertificateIdentity"},
+	} {
+		gh, _ := releaseAsset(t, "autark8s-tools-0.0.3.tar.gz", []byte("forged tools"), c.bundles)
+		cosign := &fakeCosign{said: "no matching CertificateIdentity"}
+		err := update.Sigstore{GitHub: gh, Cosign: cosign.run}.Tools("v0.0.3")
+		if err == nil || !strings.Contains(err.Error(), c.said) || !strings.Contains(err.Error(), "autark8s-tools-0.0.3.tar.gz") {
+			t.Errorf("%s: error %v, want one naming the archive and saying %q", name, err, c.said)
 		}
 	}
 }
