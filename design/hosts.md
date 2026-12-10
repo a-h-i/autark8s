@@ -26,20 +26,20 @@ What a host is for, what runs on it and what doesn't, and how to divide its memo
 
 The host playbook installs all of it, in this order (`ansible/ansible_collections/autark8s/host/playbooks/host.yml`).
 
-| Role                                             | What it leaves                                                                                              |
-| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
-| `autark8s_repo`                                  | The autark8s package repository, `rpm.autark8s.org`, with the key its packages and metadata are signed with |
-| `base`                                           | Time kept by chrony, pressure stall information on, firewalld removed                                       |
-| `resolvers`                                      | The DNS servers the host asks: its file's `dns`, else `autark8s.yaml`'s `dns.default.host`                  |
-| `ssh`                                            | The admins' keys, and no password login                                                                     |
-| `storage`                                        | The mirrors, encrypted volumes and volume groups of the host file's `storage` block                         |
-| `libvirt`                                        | libvirt with KVM, the storage pools, and VMs shut down cleanly when the host shuts down                     |
-| `network`                                        | The bridges the clusters' networks need                                                                     |
-| `nftables`                                       | The host's firewall                                                                                         |
-| `api_proxy`                                      | HAProxy, on a host that runs a control plane ([api-proxy.md](networking/api-proxy.md))                      |
-| `diagnostics`                                    | Tools to look at a host, and a per-process history                                                          |
-| `libvirt_exporter`, `smartctl_exporter`, `alloy` | What reports on the host ([observability.md](observability/observability.md#7-what-runs-on-a-host))         |
-| `selinux`                                        | The collectors' SELinux policy, and SELinux enforcing ([plans/host-selinux](plans/host-selinux/README.md))  |
+| Role                                             | What it leaves                                                                                               |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| `autark8s_repo`                                  | The autark8s package repository, `rpm.autark8s.org`, with the key its packages and metadata are signed with  |
+| `base`                                           | Time kept by chrony, pressure stall information on, firewalld removed                                        |
+| `resolvers`                                      | The DNS servers the host asks: its file's `dns`, else `autark8s.yaml`'s `dns.default.host`                   |
+| `ssh`                                            | The admins' keys, and no password login                                                                      |
+| `storage`                                        | The mirrors, encrypted volumes and volume groups of the host file's `storage` block                          |
+| `libvirt`                                        | libvirt with KVM, the storage pools, and VMs shut down cleanly when the host shuts down                      |
+| `network`                                        | The bridges the clusters' networks need                                                                      |
+| `nftables`                                       | The host's firewall                                                                                          |
+| `api_proxy`                                      | HAProxy, on a host that runs a control plane ([api-proxy.md](networking/api-proxy.md))                       |
+| `diagnostics`                                    | Tools to look at a host, and a per-process history                                                           |
+| `libvirt_exporter`, `smartctl_exporter`, `alloy` | What reports on the host ([observability.md](observability/observability.md#7-what-runs-on-a-host))          |
+| `selinux`                                        | The collectors' SELinux policy, and SELinux enforcing ([security/host-selinux.md](security/host-selinux.md)) |
 
 - **The autark8s package repository can be added by hand,** outside autark8s, from `https://rpm.autark8s.org/<almalinux|fedora>/autark8s.repo`: `dnf config-manager --add-repo https://rpm.autark8s.org/almalinux/autark8s.repo` on AlmaLinux 10 (dnf 4), `dnf config-manager addrepo --from-repofile=https://rpm.autark8s.org/fedora/autark8s.repo` on Fedora (dnf 5). Its key, `https://rpm.autark8s.org/RPM-GPG-KEY-autark8s`, comes from the same server as the packages: check its fingerprint is `A734 F363 EC0E 729E 58E8  C265 0E4A 66D4 9F2C E235` before trusting it. A host set up by autark8s takes the key from the host collection instead.
 - **What doesn't run there:** no container runtime, no Kubernetes component, no agent that changes the host by itself, and no app.
