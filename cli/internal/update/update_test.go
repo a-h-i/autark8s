@@ -918,3 +918,53 @@ func TestATargetCLIWhoseAttestationFailsIsNotRun(t *testing.T) {
 	}
 	unchanged(t, root, start)
 }
+
+// onMirrorWithoutDigest moves the project's second cluster, which pins no digest, to mirror, and commits it.
+func onMirrorWithoutDigest(t *testing.T, root, mirror string) string {
+	t.Helper()
+	f := "kubernetes/b/b.autark8s.yaml"
+	before := read(t, root, f)
+	if strings.Contains(before, "digest:") {
+		t.Fatalf("the fixture pins a digest:\n%s", before)
+	}
+	write(t, root, f, strings.Replace(before, artifact, mirror, 1))
+	git(t, root, "commit", "-qam", "a mirror without a digest")
+	return f
+}
+
+func TestAMirrorWithoutADigestWhoseTagNamesAnotherDigestStopsTheUpdateBeforeAnyChange(t *testing.T) {
+	mirror := "oci://registry.example.com/mirror/kubernetes"
+	for name, d := range map[string]mirrorDigests{
+		"differs":    {mirror: mirror, digest: digestOf("another")},
+		"unreadable": {mirror: mirror, err: errors.New("connection refused")},
+	} {
+		root := newProject(t, pinned, "a", "b")
+		f := onMirrorWithoutDigest(t, root, mirror)
+		start := git(t, root, "rev-parse", "HEAD")
+		_, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), Digests: d, Yes: true})
+		if err == nil || !strings.Contains(err.Error(), "v0.0.3") || !strings.Contains(err.Error(), f) {
+			t.Errorf("%s: error %v, want one naming v0.0.3 and the cluster's file", name, err)
+		}
+		unchanged(t, root, start)
+	}
+}
+
+func TestAMirrorWithoutADigestWhoseTagMatchesIsWarnedAboutAndGetsNoDigest(t *testing.T) {
+	mirror := "oci://registry.example.com/mirror/kubernetes"
+	root := newProject(t, pinned, "a", "b")
+	f := onMirrorWithoutDigest(t, root, mirror)
+	before := read(t, root, f)
+
+	res, err := runUpdate(t, root, update.Options{
+		Releases: releases(pinned, "v0.0.3"), Digests: mirrorDigests{mirror: mirror, digest: digestOf("v0.0.3")}, Yes: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := read(t, root, f), bump(before, "v0.0.3"); got != want || strings.Contains(got, "digest:") {
+		t.Errorf("the file:\n%s\nwant:\n%s", got, want)
+	}
+	if !strings.Contains(res.out, "warning: cluster b takes the platform from "+mirror) {
+		t.Errorf("no warning about cluster b:\n%s", res.out)
+	}
+}

@@ -130,8 +130,8 @@ func Run(o Options) error {
 }
 
 // verify checks every version before a file changes: the platform's artifact by its signature, and the
-// digest each mirror's tag names, for a cluster that pins one, against the verified digest. It returns the
-// verified digests and the tag pin of each cluster on a mirror.
+// digest each mirror's tag names, whether or not the cluster pins one, against the verified digest. It returns
+// the verified digests and the tag pin of each cluster on a mirror.
 func (o Options) verify(versions []string, pins *pinSet) (verified, []pin, error) {
 	digests := verified{}
 	for _, v := range versions {
@@ -143,10 +143,10 @@ func (o Options) verify(versions []string, pins *pinSet) (verified, []pin, error
 	}
 	var mirrors []pin
 	for _, p := range pins.mirrors() {
-		if !p.digest {
-			mirrors = append(mirrors, p)
+		if p.digest {
 			continue
 		}
+		mirrors = append(mirrors, p)
 		for _, v := range versions {
 			d, err := o.Digests.Digest(p.artifact, v, p.insecure)
 			if err != nil {

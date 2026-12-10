@@ -27,7 +27,7 @@ func updateCommand(version string) *cobra.Command {
 			"Each commit moves every pin of the release: `mise.toml`, `ansible/requirements.yml`, each cluster's OpenTofu modules and each cluster's OCIRepository. " +
 			"It refuses a project with uncommitted changes to tracked files, with a pin on a folder, or whose pins name different releases.\n\n" +
 			"Before it makes the branch, it verifies each release's Kubernetes artifact on `ghcr.io` with `cosign`: signed by the release workflow of a-h-i/autark8s, run on the release's tag at a commit on `main`. " +
-			"It pins the digest it verified. A cluster whose artifact is on a mirror gets the digest only when the mirror's is the same, and a warning: its Flux deploys the release unverified. " +
+			"It pins the digest it verified. For a cluster whose artifact is on a mirror, the digest the mirror's tag names must be the same, whether or not the cluster pins one; the cluster gets a warning: its Flux deploys the release unverified. " +
 			"A check that fails stops the update before it changes anything; no flag skips one.\n\n" +
 			"When this is not the CLI of the release it moves to, it downloads that release's CLI, verifies its build attestation with `cosign` against the same workflow, " +
 			"and runs it from `${XDG_CACHE_HOME:-~/.cache}/autark8s/cli/` to do the update. A CLI that fails the check is not run.\n\n" +
