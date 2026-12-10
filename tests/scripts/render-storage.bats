@@ -7,11 +7,13 @@
 # runs, are rendered from its data disks and the host volume groups under them.
 # Each test builds a fixture repo with its own hosts and cluster.
 
+# shellcheck disable=SC2030,SC2031 # shellcheck reads each @test body as a subshell of setup
+
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx/topology/clusters" "$fx/topology/hosts"
-  mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
+  mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx" || return
   out=$fx/kubernetes/t/controllers/topolvm
   classes=$out/storage-classes.yaml
   patch=$out/topolvm-nodes-patch.yaml

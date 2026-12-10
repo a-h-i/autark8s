@@ -18,6 +18,7 @@
 # The install's log is $HOST_VM_STATE/install.log. Meanwhile a login as root with an empty password is tried
 # every few seconds, and the install fails if one is ever taken.
 
+# shellcheck disable=SC2154 # set by the script that sources this file
 install_tree_info() {
   installer_tree=${HOST_VM_TREE:-https://repo.almalinux.org/almalinux/10/BaseOS/x86_64/os}
   treeinfo=$(curl -fsS --retry 3 "$installer_tree/.treeinfo") || vm_die "can't download $installer_tree/.treeinfo"

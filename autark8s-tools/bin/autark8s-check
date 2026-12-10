@@ -64,8 +64,8 @@ export CHECK_HOME REPO_ROOT
 # check_files: the files of the tree that git would commit (tracked, or
 # untracked and not ignored), relative to REPO_ROOT. Outside a git work tree,
 # such as a test fixture, every file except .git/.
+# shellcheck disable=SC2329 # the check scripts call it
 check_files() {
-  local top
   if git -C "$REPO_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     git -C "$REPO_ROOT" ls-files --cached --others --exclude-standard
   else
@@ -77,6 +77,7 @@ check_files() {
 
 # cluster_tree <cluster>: the folder that holds the cluster's tree as Flux builds it (compose_cluster),
 # laid out once for this run. When it could not be laid out, prints why and returns 1.
+# shellcheck disable=SC2329 # the check scripts call it
 cluster_tree() {
   if [[ -d $CHECK_TREES/$1 ]]; then
     printf '%s\n' "$CHECK_TREES/$1"
@@ -89,6 +90,7 @@ cluster_tree() {
 # cluster_builds: every folder Flux builds for every cluster on Flux whose tree is laid out, as
 # "<cluster>\t<the folder in the project>\t<the folder in the tree>": the cluster's own folder and
 # its controllers, configs and apps.
+# shellcheck disable=SC2329 # the check scripts call it
 cluster_builds() {
   local c tree layer d
   for c in $(flux_clusters); do
@@ -105,6 +107,7 @@ cluster_builds() {
 # cluster's cluster-vars.yaml and the settings in kubernetes/settings/*-vars.yaml. Extra arguments go to
 # `flux envsubst`, such as --strict. An object that opts out
 # (kustomize.toolkit.fluxcd.io/substitute: disabled) comes out as it went in.
+# shellcheck disable=SC2329 # the check scripts call it
 cluster_substitute() {
   local c=$1 vars=() f built kept opts_out='.metadata.annotations["kustomize.toolkit.fluxcd.io/substitute"] == "disabled"'
   shift
@@ -153,7 +156,7 @@ trap 'rm -rf -- "$results"' EXIT
 export CHECK_TREES=$results/trees
 mkdir "$CHECK_TREES"
 for c in $(cd "$REPO_ROOT" && flux_clusters); do
-  (cd "$REPO_ROOT" && compose_cluster "$c" "$CHECK_TREES/$c") >/dev/null 2>"$CHECK_TREES/$c.err" || rm -rf -- "$CHECK_TREES/$c"
+  (cd "$REPO_ROOT" && compose_cluster "$c" "$CHECK_TREES/$c") >/dev/null 2>"$CHECK_TREES/$c.err" || rm -rf -- "${CHECK_TREES:?}/$c"
 done
 for n in "${names[@]}"; do
   (

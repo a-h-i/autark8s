@@ -12,7 +12,7 @@ setup() {
   # behind the /var -> /private/var symlink, so compare against the real path.
   fx=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/repo
   mkdir -p "$fx/ansible/inventory/group_vars" "$fx/topology/hosts"
-  mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
+  mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx" || return
   printf 'name: host-a\n' >"$fx/topology/hosts/host-a.yaml"
   printf 'name: host-b\n' >"$fx/topology/hosts/host-b.yaml"
 

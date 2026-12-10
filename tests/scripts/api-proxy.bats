@@ -11,7 +11,8 @@
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   out=$BATS_TEST_TMPDIR/haproxy.cfg
-  export ANSIBLE_CONFIG=$BATS_TEST_TMPDIR/ansible.cfg ANSIBLE_LOCAL_TEMP=$BATS_TEST_TMPDIR/tmp ANSIBLE_PYTHON_INTERPRETER=$(command -v python3)
+  ANSIBLE_PYTHON_INTERPRETER=$(command -v python3)
+  export ANSIBLE_CONFIG=$BATS_TEST_TMPDIR/ansible.cfg ANSIBLE_LOCAL_TEMP=$BATS_TEST_TMPDIR/tmp ANSIBLE_PYTHON_INTERPRETER
   export ANSIBLE_COLLECTIONS_PATH=$repo/ansible:$repo/ansible/collections
   : >"$ANSIBLE_CONFIG"
   cat >"$BATS_TEST_TMPDIR/render.yml" <<'PLAY'

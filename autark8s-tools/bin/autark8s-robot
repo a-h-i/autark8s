@@ -96,7 +96,7 @@ root=$(project_root) || exit 1
 tools=$(tools_root)
 creds=accounts/hetzner-robot.sops.yaml
 admins="admins in autark8s.yaml"
-auth=
+robot_auth=
 
 # curl_quote <s>: escape a backslash or double quote for a quoted value in curl's config.
 curl_quote() {
@@ -109,14 +109,14 @@ load_auth() {
   local user pass
   user=$(sops -d --extract '["username"]' "$root/$creds") || die "cannot decrypt $creds"
   pass=$(sops -d --extract '["password"]' "$root/$creds") || die "cannot decrypt $creds"
-  auth="user = \"$(curl_quote "$user"):$(curl_quote "$pass")\""
+  robot_auth="user = \"$(curl_quote "$user"):$(curl_quote "$pass")\""
 }
 
 # robot [-X <method>] [--none-if <code>] <path> [field=value]...: GET the path,
 # or POST the fields form-encoded. Prints the JSON body; dies with Robot's error
 # on any status but 2xx, except Robot's error code <code>, which prints [].
 robot() {
-  local args=(-sS -K - -w '\n%{http_code}') none_if= field out code
+  local args=(-sS -K - -w '\n%{http_code}') none_if='' field out code
   while [[ $1 == -* ]]; do
     case $1 in
       -X)
@@ -130,7 +130,7 @@ robot() {
   local path=$1
   shift
   for field in "$@"; do args+=(--data-urlencode "$field"); done
-  out=$(printf '%s\n' "$auth" | curl "${args[@]}" "$api$path") || die "Robot: cannot reach $api"
+  out=$(printf '%s\n' "$robot_auth" | curl "${args[@]}" "$api$path") || die "Robot: cannot reach $api"
   code=${out##*$'\n'}
   out=${out%$'\n'*}
   if [[ $code != 2?? ]]; then
@@ -313,7 +313,7 @@ with_facts() {
 }
 
 cmd_probe() {
-  local target=${1:-} name= write=false force=false
+  local target=${1:-} name='' write=false force=false
   [[ -n $target && $target != -* ]] || usage
   shift
   while (($#)); do

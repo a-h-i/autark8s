@@ -12,8 +12,8 @@ setup() {
   project=$BATS_TEST_TMPDIR/project
   platform=$BATS_TEST_TMPDIR/platform
   mkdir "$project"
-  cp -r "$repo/fixture-projects/forgejo/autark8s.yaml" "$repo/fixture-projects/forgejo/kubernetes" "$project/"
-  cp -r "$repo/kubernetes" "$platform"
+  cp -R "$repo/fixture-projects/forgejo/autark8s.yaml" "$repo/fixture-projects/forgejo/kubernetes" "$project/"
+  cp -R "$repo/kubernetes" "$platform"
   export AUTARK8S_PLATFORM=$platform REPO_ROOT=$project HOME=$BATS_TEST_TMPDIR
   unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
   cd "$project"
@@ -42,7 +42,7 @@ names() {
 
 # render_ci: re-renders ci's variables and the common settings, from the fixture's topology.
 render_ci() {
-  cp -r "$repo/fixture-projects/forgejo/topology" "$project/"
+  cp -R "$repo/fixture-projects/forgejo/topology" "$project/"
   "$repo/autark8s-tools/bin/autark8s-render-cluster-vars" ci >/dev/null
 }
 

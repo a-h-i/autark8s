@@ -1,3 +1,4 @@
+# shellcheck shell=bash disable=SC2154 # a kickstart fragment: its variables are set where the template includes it
 # The kickstart's %post, in the new system: SSH host keys, the uplink's profile, and an SSH server in the initramfs to unlock an encrypted root.
 ssh-keygen -A
 
