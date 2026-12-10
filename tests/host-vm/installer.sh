@@ -11,6 +11,8 @@
 #   install_host <alma|debian>  starts the VM in that system, run from memory as a rescue system is, runs the install
 #                               playbook against it, and opens the installed system's root with autark8s-unlock;
 #                               alma is AlmaLinux's installer, debian the system tests/host-vm/standin-debian builds
+#   install_play <log> [options...]  the install playbook through autark8s-ansible, with those options, against
+#                               whatever system the VM runs now
 #   install_check               tests/host-vm/check-install, on the VM
 #   install_power_off           shuts the installed system down and waits for QEMU to end
 # The install's log is $HOST_VM_STATE/install.log. Meanwhile a login as root with an empty password is tried
@@ -110,6 +112,23 @@ empty_password_login() {
     2>/dev/null </dev/null || true
 }
 
+install_play() {
+  local log=$1 state=$HOST_VM_STATE
+  shift
+  cat >"$state/install-connection.yml" <<VARS
+ansible_port: $VM_PORT
+ansible_ssh_private_key_file: $state/id_ed25519
+install_ssh_args: -F /dev/null -o HostName=127.0.0.1 -o IdentitiesOnly=yes -o IdentityAgent=none
+install_known_hosts_file: $state/known_hosts
+install_known_hosts_name: $HOST_VM_NAME
+install_tree: $installer_tree
+install_installer_args: console=ttyS0,115200
+install_system_args: console=ttyS0,115200 plymouth.enable=0
+VARS
+  tree_exec "$state/tree-head" ansible install "$HOST_VM_NAME" "$@" -- \
+    -e "@$here/fixture/vars.yml" -e "@$state/install-connection.yml" >"$log" 2>&1
+}
+
 install_host() {
   local standin=$1 state=$HOST_VM_STATE deadline started
   rm -f "$state/stopping" "$state/install.ended"
@@ -128,16 +147,6 @@ install_host() {
       || vm_fail "the VM's first system did not answer SSH on port $VM_PORT within 300 seconds: $(tail -n 1 "$state/standin-ssh.err")"
     sleep 3
   done
-  cat >"$state/install-connection.yml" <<VARS
-ansible_port: $VM_PORT
-ansible_ssh_private_key_file: $state/id_ed25519
-install_ssh_args: -F /dev/null -o HostName=127.0.0.1 -o IdentitiesOnly=yes -o IdentityAgent=none
-install_known_hosts_file: $state/known_hosts
-install_known_hosts_name: $HOST_VM_NAME
-install_tree: $installer_tree
-install_installer_args: console=ttyS0,115200
-install_system_args: console=ttyS0,115200 plymouth.enable=0
-VARS
   (
     while [[ -d $state && ! -e $state/install.ended ]]; do
       [[ $(empty_password_login) != *EMPTY-PASSWORD-LOGIN* ]] || touch "$state/empty-password-accepted"
@@ -146,9 +155,7 @@ VARS
   ) &
   vm_say "running the install playbook"
   started=$SECONDS
-  if ! tree_exec "$state/tree-head" ansible install "$HOST_VM_NAME" --apply -- \
-    -e "install_host=$HOST_VM_NAME" -e "erase_confirmed=$HOST_VM_NAME" \
-    -e "@$here/fixture/vars.yml" -e "@$state/install-connection.yml" >"$state/install.log" 2>&1; then
+  if ! install_play "$state/install.log" --apply; then
     touch "$state/install.ended"
     tail -n 60 "$state/install.log" >&2
     vm_fail "the install playbook failed (install.log)"

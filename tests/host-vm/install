@@ -6,9 +6,9 @@
 # Usage: tests/host-vm/install [--keep] [<variant>...]
 #
 # Runs the install playbook against throwaway VMs, one for each variant; with
-# none named, all four: uefi, uefi-mirror, bios and bios-mirror
-# (tests/host-vm/vm.sh).
-# For each variant:
+# none named, all five: uefi, uefi-mirror, bios, bios-mirror (tests/host-vm/vm.sh)
+# and running.
+# For each variant but running:
 #   - the VM starts in a system that runs from memory, as a rescue system does,
 #     and the playbook installs the variant's host file
 #     (tests/host-vm/fixture/variants/) on it through autark8s-ansible;
@@ -22,6 +22,13 @@
 # uefi-mirror installs twice: first from Debian (tests/host-vm/standin-debian),
 # then, over that host as the storage playbook left it, from AlmaLinux's
 # installer, which is what every other install starts from.
+# running is the uefi machine, installed over while it runs:
+#   - the VM is installed as uefi is, and the host playbook sets it up;
+#   - a VM is started on it, and the install's dry run must pass and show the
+#     running VM as a warning and the mounted root as information;
+#   - the install without --yes must halt and leave the host as it runs;
+#   - the install with --yes must install it, from its own disk, and
+#     tests/host-vm/check-install checks what that left.
 # --keep leaves the last VM running and prints how to reach and stop it. A
 # failed run keeps its logs in .cache/host-vm/install/<variant>.<id>/ (or under
 # $HOST_VM_CACHE). Needs KVM, QEMU (with OVMF for the uefi variants), podman or
@@ -33,18 +40,18 @@ source "$here/vm.sh"
 source "$here/tree.sh"
 source "$here/installer.sh"
 
-usage="usage: tests/host-vm/install [--keep] [uefi|uefi-mirror|bios|bios-mirror]..."
+usage="usage: tests/host-vm/install [--keep] [uefi|uefi-mirror|bios|bios-mirror|running]..."
 keep=false
 variants=()
 while [[ $# -gt 0 ]]; do
   case $1 in
     --keep) keep=true ;;
-    uefi | uefi-mirror | bios | bios-mirror) variants+=("$1") ;;
+    uefi | uefi-mirror | bios | bios-mirror | running) variants+=("$1") ;;
     *) vm_die "$usage" ;;
   esac
   shift
 done
-[[ ${#variants[@]} -gt 0 ]] || variants=(uefi uefi-mirror bios bios-mirror)
+[[ ${#variants[@]} -gt 0 ]] || variants=(uefi uefi-mirror bios bios-mirror running)
 
 cache=${HOST_VM_CACHE:-$root/.cache/host-vm}
 mkdir -p "$cache/install"
@@ -114,15 +121,80 @@ after_install() {
   play "the storage playbook's dry run, after the reboot" "$1-plan-again.log"
 }
 
+# host_state: what tells one boot of the host from another, and whether its VM runs.
+host_state() {
+  vm_ssh 'cat /proc/sys/kernel/random/boot_id; pgrep -x qemu-kvm >/dev/null && echo "a VM runs"; test ! -e /run/autark8s-install && echo "no kickstart"'
+}
+
+# over_running: the host playbook sets the installed host up, a VM starts on it, and the install runs over it.
+over_running() {
+  local state=$HOST_VM_STATE before
+  vm_say "setting the host up with the host playbook"
+  if ! tree_play "$state/tree-head" host "$state/host.log" --apply; then
+    tail -n 40 "$state/host.log" >&2
+    vm_die "the host playbook failed ($state/host.log)"
+  fi
+  vm_say "starting a VM on the host, through libvirt"
+  vm_ssh 'virsh -c qemu:///system create /dev/stdin && sleep 3 && pgrep -x qemu-kvm >/dev/null' >&2 <<'XML' || vm_die "no VM started on the host"
+<domain type='qemu'>
+  <name>host-vm-guest</name>
+  <memory unit='MiB'>64</memory>
+  <vcpu>1</vcpu>
+  <os><type arch='x86_64' machine='q35'>hvm</type></os>
+</domain>
+XML
+  before=$(host_state)
+  [[ $before == *"a VM runs"*"no kickstart"* ]] || vm_die "the host is not ready for the install over it: $before"
+
+  vm_say "the install's dry run, on the running host"
+  install_play "$state/running-dry.log" || {
+    tail -n 60 "$state/running-dry.log" >&2
+    vm_die "the dry run refused a host that runs from its disk with a VM ($state/running-dry.log)"
+  }
+  grep -q '1 VM runs on the server (qemu-kvm): the install ends it' "$state/running-dry.log" \
+    || vm_die "the dry run did not warn of the running VM ($state/running-dry.log)"
+  grep -q 'a block device: the server runs an installed system' "$state/running-dry.log" \
+    || vm_die "the dry run did not say the server runs an installed system ($state/running-dry.log)"
+
+  vm_say "the install without --yes, which must halt"
+  if install_play "$state/running-halt.log" --apply; then
+    vm_die "the install went on without --yes on a host with a running VM ($state/running-halt.log)"
+  fi
+  grep -q 'run the same command again with --yes' "$state/running-halt.log" || {
+    tail -n 40 "$state/running-halt.log" >&2
+    vm_die "the install failed for another reason than the warning ($state/running-halt.log)"
+  }
+  [[ $(host_state) == "$before" ]] || vm_die "the halted install changed the host: $(host_state)"
+
+  vm_say "the install with --yes, from the host's own disk"
+  if ! install_play "$state/running-install.log" --apply --yes; then
+    tail -n 60 "$state/running-install.log" >&2
+    vm_fail "the install over the running host failed ($state/running-install.log)"
+  fi
+  vm_say "opening the root with autark8s-unlock"
+  vm_unlock "$state/tree-head" 2>"$state/unlock.log" || {
+    cat "$state/unlock.log" >&2; exit 1
+  }
+  vm_wait_ssh 300
+  [[ $(vm_ssh cat /proc/sys/kernel/random/boot_id) != "${before%%$'\n'*}" ]] || vm_die "the host was not booted again"
+  ! vm_ssh 'command -v qemu-kvm >/dev/null || test -e /usr/libexec/qemu-kvm' \
+    || vm_die "the host still has what the host playbook installed: it was not installed again"
+  vm_say "checking what the install over the running host left"
+  install_check
+}
+
 install_tree_info
 for variant in "${variants[@]}"; do
-  vm_variant "$variant"
+  if [[ $variant == running ]]; then vm_variant uefi; else vm_variant "$variant"; fi
   HOST_VM_STATE=$(mktemp -d "$cache/install/$variant.XXXXXX")
   export HOST_VM_STATE
   passed=false
   vm_say "the variant $variant"
   install_setup
-  if [[ $variant == uefi-mirror ]]; then
+  if [[ $variant == running ]]; then
+    install_host alma
+    over_running
+  elif [[ $variant == uefi-mirror ]]; then
     install_host debian
     after_install first
     install_power_off

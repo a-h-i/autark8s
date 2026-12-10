@@ -13,13 +13,23 @@ import sys
 BY_ID = "/dev/disk/by-id/"
 BOOT_ORDER = "/sys/firmware/efi/efivars/BootOrder-8be4df61-93ca-11d2-aa0d-00e098032b8c"
 GUARDS = {"G2", "G3", "G4", "G5"}
-HOST = re.compile(r"^[a-z][a-z0-9-]*$")
 KEY = re.compile(r"^[A-Za-z0-9+/]+={0,2}$")
 MARKER = re.compile(r"^AUTARK8S-INSTALLER-HOSTKEY (ssh-ed25519 [A-Za-z0-9+/]+={0,2})$")
+# The package that provides each tool the jump needs, by package manager; the first manager the server has is used.
+PACKAGES = {
+    "kexec": {"apt-get": "kexec-tools", "dnf": "kexec-tools"},
+    "curl": {"apt-get": "curl", "dnf": "curl"},
+    "cpio": {"apt-get": "cpio", "dnf": "cpio"},
+    "sha256sum": {"apt-get": "coreutils", "dnf": "coreutils"},
+    "ssh-keygen": {"apt-get": "openssh-client", "dnf": "openssh"},
+}
+MANAGERS = ("apt-get", "dnf")
 KEYS = {
     "root": "findmnt -n -o SOURCE,FSTYPE /",
-    "tools": "for t in kexec curl cpio sha256sum ssh-keygen; do command -v $t >/dev/null 2>&1 || echo $t; done; "
-    "if command -v apt-get >/dev/null 2>&1; then echo +apt-get; fi; echo checked",
+    "tools": f"for t in {' '.join(PACKAGES)}; do command -v $t >/dev/null 2>&1 || echo $t; done; "
+    f"for m in {' '.join(MANAGERS)}; do if command -v $m >/dev/null 2>&1; then echo +$m; fi; done; echo checked",
+    "kexec": "for f in kexec_load_disabled kexec_load_limit_reboot; do "
+    'if [ -r /proc/sys/kernel/$f ]; then echo "$f $(cat /proc/sys/kernel/$f)"; fi; done; echo checked',
     "firmware": "if [ -d /sys/firmware/efi ]; then echo uefi; else echo bios; fi",
     "bootorder": f"if [ -r {BOOT_ORDER} ]; then od -An -v -tx1 {BOOT_ORDER}; else echo none; fi",
     "lsblk": "lsblk --json --bytes --paths -o NAME,TYPE,SIZE,FSTYPE,PTTYPE,MOUNTPOINTS",
@@ -30,7 +40,7 @@ KEYS = {
     "resolv": "cat /etc/resolv.conf",
     "wipefs": f"wipefs --json {BY_ID}<drive>",
     "pvs": "pvs --reportformat json -o pv_name,vg_name",
-    "processes": "cat /proc/[0-9]*/comm 2>/dev/null | grep -E '^(qemu|libvirtd|virtqemud)'",
+    "processes": "cat /proc/[0-9]*/comm 2>/dev/null | grep -E '^(qemu-system-|(qemu-)?kvm$)'",
 }
 
 
@@ -57,26 +67,6 @@ def install_commands(declared):
 
 def _command(key, declared):
     return KEYS[key].replace("<drive>", (" " + BY_ID).join(_drives(declared)))
-
-
-def install_names(install_host, erase_confirmed, play_hosts, limit, check_mode):
-    """Returns why the names on the command line don't name one host twice (G1); empty when they do."""
-    if install_host is None:
-        return ["install_host isn't set: name the host with -e install_host=<name>"]
-    if not isinstance(install_host, str) or not HOST.match(install_host):
-        return [f"install_host '{install_host}' isn't a host name"]
-    problems = []
-    if install_host not in (play_hosts or []):
-        problems.append(f"install_host {install_host} isn't a host in this play (the inventory, after --limit)")
-    if (limit or "all") not in ("all", install_host):
-        problems.append(f"--limit {limit} isn't the host's name: give --limit {install_host}, or none")
-    if erase_confirmed is not None and erase_confirmed != install_host:
-        problems.append(f"erase_confirmed {erase_confirmed} isn't install_host {install_host}")
-    if erase_confirmed is None and not check_mode:
-        problems.append(
-            f"a real run erases the system drive: add -e erase_confirmed={install_host}, or --check for the dry run"
-        )
-    return problems
 
 
 def install_collect(results):
@@ -202,20 +192,24 @@ def _mounts(node):
 
 
 class Guard:
-    """Runs the guards G2 to G5 over one observation; ok only when each ran on every input and held."""
+    """Runs the guards G2 to G5 over one observation; ok only when each ran on every input and refused nothing."""
 
     def __init__(self, observed, declared):
         self.d = declared or {}
         self.errors = []
+        self.warnings = []
         self.notes = []
         self.held = set()
         self.targets = []
         self.destroys = []
         self.erases = []
+        self.packages = []
+        self.package_manager = None
         o = Observation(observed, self.d, self.errors)
         self.uplink = None
         self.root = o.text("root")
         self.tools = o.text("tools")
+        self.kexec = o.text("kexec")
         firmware = o.text("firmware")
         self.firmware = firmware.strip() if firmware is not None else None
         self.boot_order = self._boot_order(o)
@@ -274,7 +268,7 @@ class Guard:
         if self.root is not None:
             source = self.root.split()[0]
             if source.startswith("/dev/"):
-                p.append(f"/ is {source}, a block device: the server must run from memory")
+                self.notes.append(f"/ is {source}, a block device: the server runs an installed system")
         missing = None
         if self.tools is not None:
             lines = [l.strip() for l in self.tools.splitlines() if l.strip()]
@@ -282,15 +276,42 @@ class Guard:
                 self.errors.append("observation tools isn't in its format: " + _command("tools", self.d))
             else:
                 missing = [l for l in lines[:-1] if not l.startswith("+")]
-                # The jump's preparation installs kexec-tools where apt-get is there.
-                if "kexec" in missing and "+apt-get" in lines:
-                    missing.remove("kexec")
-                    self.notes.append("kexec isn't on the server: the install adds kexec-tools with apt-get")
-                p += [f"{t} isn't on the server" for t in missing]
+                p += [f"{t} isn't on the server" for t in self._installable(missing, lines)]
+        kexec = self._kexec(p)
         if self.firmware is not None and self.firmware not in ("uefi", "bios"):
             self.errors.append("observation firmware isn't in its format: " + _command("firmware", self.d))
             self.firmware = None
-        self.check("G2 running system", [self.root, missing, self.firmware, self.boot_order], p)
+        self.check("G2 running system", [self.root, missing, kexec, self.firmware, self.boot_order], p)
+
+    def _kexec(self, problems):
+        """Adds why the kernel will refuse to load another kernel; returns none when the observation can't be read."""
+        if self.kexec is None:
+            return None
+        lines = [l.split() for l in self.kexec.splitlines() if l.strip()]
+        if lines[-1:] != [["checked"]] or any(len(l) != 2 for l in lines[:-1]):
+            self.errors.append("observation kexec isn't in its format: " + _command("kexec", self.d))
+            return None
+        limits = dict(lines[:-1])
+        if "kexec_load_disabled" not in limits:
+            problems.append("the kernel has no kexec: /proc/sys/kernel/kexec_load_disabled isn't there")
+        elif limits["kexec_load_disabled"] != "0":
+            problems.append("the kernel has kexec switched off: kernel.kexec_load_disabled is 1")
+        elif limits.get("kexec_load_limit_reboot") == "0":
+            problems.append("the kernel loads no other kernel: kernel.kexec_load_limit_reboot is 0")
+        return limits
+
+    def _installable(self, missing, lines):
+        """Plans the packages of the missing tools the server's package manager provides; returns the tools left."""
+        manager = next((m for m in MANAGERS if "+" + m in lines), None)
+        tools = [t for t in missing if manager in PACKAGES.get(t, {})]
+        if tools:
+            self.package_manager = manager
+            self.packages = list(dict.fromkeys(PACKAGES[t][manager] for t in tools))
+            self.notes.append(
+                f"{', '.join(tools)} {'are' if len(tools) > 1 else 'is'}n't on the server: "
+                f"the install adds {', '.join(self.packages)} with {manager}"
+            )
+        return [t for t in missing if t not in tools]
 
     def g3(self):
         p = []
@@ -435,16 +456,21 @@ class Guard:
         ]
 
     def g5(self):
-        p = []
+        """Says what of the host is in use: a mounted drive is information, a running VM a warning."""
         if self.links is not None and self.disks is not None:
             for did in self.d.get("hardware_drives") or []:
                 disk = self.disks.get(self.links.get(did, ""))
                 for n in _walk(disk) if disk else []:
                     if _mounts(n):
-                        p.append(f"{n.get('name')} is mounted at {', '.join(_mounts(n))}")
-        if self.processes:
-            p.append(f"{', '.join(sorted({l.strip() for l in self.processes.splitlines() if l.strip()}))} run")
-        self.check("G5 running", [self.links, self.disks, self.processes], p)
+                        self.notes.append(f"{n.get('name')} is mounted at {', '.join(_mounts(n))}")
+        vms = [l.strip() for l in (self.processes or "").splitlines() if l.strip()]
+        if vms:
+            many = len(vms) > 1
+            self.warnings.append(
+                f"{len(vms)} VM{'s run' if many else ' runs'} on the server ({', '.join(sorted(set(vms)))}): "
+                f"the install ends {'them' if many else 'it'}"
+            )
+        self.check("G5 running", [self.links, self.disks, self.processes], [])
 
     def information(self):
         clusters = self.d.get("clusters") or []
@@ -520,16 +546,19 @@ class Guard:
         return {
             "ok": ok,
             "errors": self.errors,
+            "warnings": self.warnings,
             "notes": self.notes,
             "targets": self.targets,
             "destroys": self.destroys,
             "erases": self.erases,
+            "packages": self.packages,
+            "package_manager": self.package_manager,
             "facts": self.facts(),
         }
 
 
 def install_guard(observed, declared):
-    """Returns {ok, errors, notes, targets, destroys, erases} for one server."""
+    """Returns {ok, errors, warnings, notes, targets, destroys, erases, packages, package_manager, facts} for one server."""
     return Guard(observed, declared).run()
 
 
@@ -540,7 +569,6 @@ class FilterModule:
         return {
             "install_guard": install_guard,
             "install_commands": install_commands,
-            "install_names": install_names,
             "install_collect": install_collect,
             "install_installer_key": install_installer_key,
             "install_host_key": install_host_key,

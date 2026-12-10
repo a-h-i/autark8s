@@ -61,10 +61,11 @@ These are tested on rendered scenarios and stubs, on this machine. None reaches 
 
 [tests/host-vm/install](../../tests/host-vm/install) runs the `install` playbook for real, against QEMU VMs it starts and throws away. Its header lists what each run does.
 
-- **`mise run install-vm`** installs four variants one after the other: `uefi`, `uefi-mirror`, `bios` and `bios-mirror`. Name one or more to run only those. A variant takes about eight minutes, and `uefi-mirror` twice that, since it installs twice. `uefi` is the machine the host VM test's image is made from.
+- **`mise run install-vm`** installs five variants one after the other: `uefi`, `uefi-mirror`, `bios`, `bios-mirror` and `running`. Name one or more to run only those. A variant takes about eight minutes, and `uefi-mirror` and `running` more, since they install twice. `uefi` is the machine the host VM test's image is made from.
 - **It needs** what the host VM test needs, and `podman` or `docker`: `uefi-mirror` first installs from a Debian system that [tests/host-vm/standin-debian](../../tests/host-vm/standin-debian) builds in a container.
 - **A variant's machine** is its host file in [tests/host-vm/fixture/variants/](../../tests/host-vm/fixture/variants/), which takes the place of `vm-1.yaml`, and its firmware and drives in [tests/host-vm/vm.sh](../../tests/host-vm/vm.sh).
 - **What the install must leave** is in [tests/host-vm/check-install](../../tests/host-vm/check-install), one line per expectation, for either firmware and for one drive or a mirror. A change to what the kickstart makes gets its line there.
+- **`running`** is the `uefi` machine installed over while it runs: the host playbook sets it up, a VM starts on it, the install without `--yes` must halt and change nothing, and the install with `--yes` must install it from its own disk.
 - **After the check** the storage playbook's dry run must accept the host, the storage playbook runs, and the host reboots. On `bios-mirror`, `autark8s-prove-mirror` must pass too.
 - **A failed run** keeps the playbooks' logs and the console log under `.cache/host-vm/install/`.
 

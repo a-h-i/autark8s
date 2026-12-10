@@ -1,19 +1,31 @@
 ---
 # On the server, in memory: the kickstart with the passphrase, the installer's kernel and initrd, and the jump into them.
-- name: Refuse to jump without this run's guard verdict and both names
+- name: Refuse to jump without this run's guard verdict
   ansible.builtin.assert:
     that:
       - install_verdict is defined
       - install_verdict.ok is true
       - install_verdict.targets | length > 0
       - install_kickstart_problems | default(['none written']) | length == 0
-      - install_host | default('') == inventory_hostname
-      - erase_confirmed | default('') == inventory_hostname
-    fail_msg: "The jump runs only after the names check and this run's guard. Nothing was changed."
+      - install_verdict.warnings | length == 0 or autark8s_yes | default(false) | bool
+    fail_msg: "The jump runs only after this run's guard. Nothing was changed."
     quiet: true
 
 - name: Prepare the jump
   block:
+    - name: Install the tools the server lacks
+      ansible.builtin.raw: >-
+        {{ install_package_commands[install_verdict.package_manager] }} {{ install_packages }}
+        || { echo "{{ install_verdict.package_manager }} could not install {{ install_packages }}" >&2; exit 1; }
+      changed_when: true
+      when: install_verdict.packages | length > 0
+      vars:
+        ansible_ssh_use_tty: false
+        install_packages: "{{ install_verdict.packages | map('quote') | join(' ') }}"
+        install_package_commands:
+          apt-get: "export DEBIAN_FRONTEND=noninteractive; apt-get update -q && apt-get install -y -q"
+          dnf: "dnf install -y -q"
+
     - name: Send the kickstart to a folder in the server's memory
       ansible.builtin.command:
         argv: "{{ install_ssh + ['umask 077; rm -rf /run/autark8s-install; mkdir /run/autark8s-install && cat > /run/autark8s-install/ks.in'] }}"
@@ -56,7 +68,8 @@
       ansible.builtin.fail:
         msg: >-
           The jump was not prepared: {{ ansible_failed_result.msg | default('see the failed task above') }}
-          {{ ansible_failed_result.stderr | default('') }} Nothing on the server's drives was changed.
+          {{ ansible_failed_result.stderr | default('') }} No drive of the server was erased.
+          {{ 'The running system may have got the packages the plan named.' if install_verdict.packages | length > 0 else '' }}
 
 # The connection dies with the system it reached, and ssh gives that up as exit code 255.
 - name: Jump into the installer
@@ -94,7 +107,9 @@
           if install_jumped.rc == 255 else
           'kexec did not start the installer (exit code ' ~ install_jumped.rc ~ '): ' ~ install_jumped.stdout ~ ' '
           ~ install_jumped.stderr }}
-          The server's drives are unchanged. Where it still answered, the kickstart was removed from its
+          No drive of the server was erased.
+          {{ 'The running system keeps the packages the plan named.' if install_verdict.packages | length > 0 else '' }}
+          Where it still answered, the kickstart was removed from its
           memory and the installer unloaded.
 
 - name: Trust only the installer's host key from here on

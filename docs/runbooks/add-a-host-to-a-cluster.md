@@ -33,7 +33,7 @@ One commit, on `main`, not pushed until step 9: a push deploys the Kubernetes pa
 
 ## 4. The install
 
-1. [install-a-host.md](../procedures/install-a-host.md), steps 1 to 3: a system that runs from memory, the install, and the unlock.
+1. [install-a-host.md](../procedures/install-a-host.md), steps 1 to 3: a system to start from, the install, and the unlock.
 2. **Update it:** [update-a-host.md](../procedures/update-a-host.md). The install brings only the base packages of its day, and the update's reboot costs nothing while the host runs no VMs.
 
 ## 5. The vSwitch connection
