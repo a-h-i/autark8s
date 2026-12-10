@@ -169,3 +169,11 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
 - **Decided (Ahmed, confirming the lead's brief to the worker on #211):** the workstation drops IPv6 forwarded from a network's bridge and its VLAN interfaces. IPv6 to the workstation itself stays.
 - **Why:** the forged-source rule matched IPv4 only, IPv6 forwarding is on on the workstation, and a network has no IPv6 range to allow.
 - **Changes when:** a network gets an IPv6 range. Then the rule becomes the same source check as for IPv4.
+
+## 2026-12-10: what the root daemon's second review leaves open
+
+- **Decided (Ahmed, on the lead's recommendation, after a second review of #211):**
+  - **Fixed in #211:** the owner of a network cannot switch off its drop rules, and a repeated create finishes a link left half made.
+  - **A follow-up issue, not #211:** with `br_netfilter` loaded, the drop rules also apply to traffic between the VMs of one network. It must be fixed before a cluster runs on a network.
+  - **Accepted for now:** the cap on connections is one for all users, so one member of the group can lock out the others; and any member can delete an empty interface named like a network's that root made by hand.
+  - **Left to Q21:** whether the unit works on a workstation with legacy iptables.
