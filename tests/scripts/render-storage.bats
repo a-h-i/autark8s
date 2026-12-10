@@ -7,6 +7,8 @@
 # runs, are rendered from its data disks and the host volume groups under them.
 # Each test builds a fixture repo with its own hosts and cluster.
 
+# shellcheck disable=SC2030,SC2031 # shellcheck reads each @test body as a subshell of setup
+
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   fx=$BATS_TEST_TMPDIR/repo

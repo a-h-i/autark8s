@@ -143,7 +143,7 @@ run = "shfmt -f {{ task_source_files() | join(sep=' ') }} | xargs shfmt -w"
 # `mise run lint-shell`: shellcheck on the same shell files, only when one changed since its last run.
 [tasks.lint-shell]
 description = "Lint shell scripts and Bats tests with shellcheck"
-sources = ["**/*.sh", "**/*.bash", "**/*.bats", "scripts/*", "autark8s-tools/bin/*", "tests/host-vm/*", "images/*/run", "selinux/check-rules", "selinux/delta", "selinux/test-rpm", "selinux/publish", "selinux/sign-repo", "images/bsd-userland/suite.sh", "!@gitignore"]
+sources = [".shellcheckrc", "**/*.sh", "**/*.bash", "**/*.bats", "scripts/*", "autark8s-tools/bin/*", "tests/host-vm/*", "images/*/run", "selinux/check-rules", "selinux/delta", "selinux/test-rpm", "selinux/publish", "selinux/sign-repo", "images/bsd-userland/suite.sh", "!@gitignore"]
 run = "shfmt -f {{ task_source_files() | join(sep=' ') }} | xargs shellcheck"
 
 [tasks.format-python]

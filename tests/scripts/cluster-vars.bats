@@ -6,6 +6,8 @@
 # Tests for autark8s-render-cluster-vars: the cluster-vars ConfigMap that every
 # Flux layer substitutes from is generated from topology, and kept in sync.
 
+# shellcheck disable=SC2030,SC2031 # shellcheck reads each @test body as a subshell of setup
+
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
 }
