@@ -6,7 +6,7 @@ name: install-vm
 # change to them runs this workflow too.
 on:
   push:
-    branches: [main]
+    branches: [main, "release/**"]
     paths:
       - ansible/ansible_collections/autark8s/host/roles/**
       - ansible/ansible_collections/autark8s/host/plugins/filter/**

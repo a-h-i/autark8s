@@ -63,9 +63,28 @@ The CLI a v0.0.2 or v0.0.3 project has doesn't know `update`, so the newest rele
    1. Merge the branch ([section 3](#3-merging-and-what-moves-when)).
    2. Deploy that release as its notes say.
    3. Run `autark8s update` again: it goes on from the merged state to the target.
-7. **A step that fails** stops the update with that version's changes in the working tree, uncommitted, and the commits of the versions before it on the branch. Read the message, fix the cause, and run `autark8s update` again from a clean tree: `git status` shows what the failed step left; switch back to your branch and delete `deps/autark8s` first when you want the run to start over.
-8. **The end:** `update` asks to run `mise install` and `mise run ansible-deps`, which install the tools and collections the new pins name; `--yes` answers for you. A refusal leaves the commits as they are and prints both commands. Then it prints each version's release-notes link.
-9. **Read each version's notes.** What to run on clusters and hosts, and what a release changes for you, is there.
+7. **A stop:** a step of a version can need you: a file it could not merge, or something to do by hand. `update` then stops with that version's changes in the working tree, uncommitted, and the versions before it committed on the branch. It exits with status 1, installs nothing and prints no release notes. It prints the version, the branch, each file to fix with why (`conflict` for a merge it could not do, or the step's own words), and two commands, naming the CLI you started the update with:
+
+   ```text
+   stopped at v0.1.2 on branch deps/autark8s; committed: v0.1.1
+   fix these files, then go on or give up:
+     kubernetes/observability/apps/lgtm/alertmanager-patch.yaml: conflict
+   how to settle a conflict: https://autark8s.org/docs/latest/runbooks/update-a-project/
+   go on:   mise exec autark8s@v0.1.0 -- autark8s update --continue
+   give up: mise exec autark8s@v0.1.0 -- autark8s update --abort
+   ```
+
+   - **In a file with a conflict,** git's markers hold three versions of each part it could not merge: `<<<<<<< ours` is yours, `||||||| <release>` is the file as the release you came from shipped it, and `>>>>>>> <version>` as the version ships it. Keep what you need of both and delete the markers.
+   - **Fix the files,** then run the first command. There is nothing to stage, and don't commit: it commits the version, with every other change to a tracked file, and goes on. It names any file still unfixed, and refuses when `HEAD` has moved since the stop; `git reset --soft <commit>`, the one it names, undoes your commits. A later version can stop again, and a version deployed on its own ends the update after `--continue` as it does after `update` (step 6).
+   - **Give up** with the second command. It discards the stopped version's changes: every file a step of that version changed, and your fixes to them, go back to what the last commit holds. It removes the files the version's steps created, checks out where the update started, and deletes the branch with its commits. It refuses, naming them, while a tracked file that no step of the version changed differs from `HEAD`: commit, stash or undo your change first. An untracked file stays, even one a step edited, unless a step created it.
+   - **Another `update` is refused** while one is stopped: it names the branch and the version, and prints the two commands. `--continue` and `--abort` with no update stopped are refused too, and take no `--to`.
+   - **Both run in the CLI of the release the update moves to,** as `update` does: an older CLI verifies the target's and hands the command to it.
+
+8. **A step that fails** is not a stop: it leaves the version's changes in the working tree and says why.
+   - **During `--continue`,** run `--continue` again once the cause is fixed, or `--abort`.
+   - **During `update`,** nothing is stopped, so `--abort` has nothing to abort: `git status` shows what the step left. Switch back to your branch with `git checkout --force <branch>`, which discards those changes, delete `deps/autark8s` with `git branch -D`, and run `update` again.
+9. **The end:** `update` asks to run `mise install` and `mise run ansible-deps`, which install the tools and collections the new pins name; `--yes` answers for you. A refusal leaves the commits as they are and prints both commands. Then it prints each version's release-notes link.
+10. **Read each version's notes.** What to run on clusters and hosts, and what a release changes for you, is there.
 
 ## What `update` verifies
 

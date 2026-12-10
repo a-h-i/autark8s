@@ -52,8 +52,8 @@ With the branch known, the gate holds as today, on that branch:
 
 - **Every push run on the tag's commit succeeded,** on that branch.
 - **`check` ran on that commit.**
-- **For `bsd-userland`, `host-vm` and `install-vm`, the newest run at or before the commit succeeded,** among that branch's runs (push, or started by hand for the two VM workflows: `gh workflow run host-vm.yaml --ref release/v0.0`). So a cherry-pick that touches a VM workflow's paths is tested on the branch, and a green run on `main` doesn't stand in for it.
-- **A release branch with no run of one of those three** falls back to `main`'s newest run at or before the commit. A branch has no run of a path-filtered workflow only when no push to it touched its paths, so the branch's files under that filter are the base commit's, and `main`'s run tested them.
+- **For `bsd-userland`, `host-vm` and `install-vm`, the newest run at or before the commit succeeded,** among that branch's runs (push, or started by hand: `gh workflow run host-vm.yaml --ref release/v0.0`). So a cherry-pick that touches a VM workflow's paths is tested on the branch, and a green run on `main` doesn't stand in for it.
+- **A release branch with no run of one of those three** refuses the tag, naming the workflow and the command that starts it on the branch. `main`'s runs never count for a branch tag. So when a branch is cut, `bsd-userland`, `host-vm` and `install-vm` are started on it by hand; `bsd-userland` gains `workflow_dispatch` for it.
 
 The gate's logic moves out of `release.yaml` into `scripts/release-gate <tag>`, which reads the runs with `gh` and the history with `git`. The workflow calls it. It is tested in `tests/scripts/release-gate.bats`, with a stub `gh` that answers from fixture runs, on a temporary git repository with a `main` and a `release/v0.0`: a script's behaviour is testable, a workflow's YAML is not.
 
@@ -101,7 +101,7 @@ These change on `main` only: a release branch never ships `update` to a line tha
 - **`docs/contributing/release-flow.md`** gains:
   - "Release branches": the policy above;
   - "Backporting a fix": the label, `git cherry-pick -x`, the pull request into `release/vX.Y`, its squash message, and the fix made on the branch when `main` has rewritten the code;
-  - in section 3, the gate on the tag's branch and the fallback to `main`; the hand-started VM run on a release branch;
+  - in section 3, the gate on the tag's branch; the runs started by hand on a release branch, and on a branch when it is cut (built in iteration 2);
   - in section 2, `next.md` on the branch, and the patch's notes and snapshot landing on `main`;
   - in section 4, `--latest=false` below the highest release.
 - **`docs/contributing/cut-a-release.md`:** "Run on `main`" becomes "on `main`, or on `release/vX.Y` for a patch"; a section "Cutting a patch" with the order: cherry-picks merged, `prepare-release` on the branch, tag on the branch, then the pull request that `notes-to-main` opens, with `next.md`'s carried lines dropped and any snapshot added; when the job failed, open that pull request by hand, from `release-notes/vX.Y.Z`.
@@ -127,7 +127,7 @@ A repository admin sets these; no code does.
 
 1. The iterations that land on `main` and are cherry-picked ([iterations.md](iterations.md), 1 to 3) merge.
 2. The ruleset and the label are set.
-3. `release/v0.0` is cut from v0.0.3 and pushed: `git switch -c release/v0.0 v0.0.3 && git push origin release/v0.0`.
+3. `release/v0.0` is cut from v0.0.3 and pushed: `git switch -c release/v0.0 v0.0.3 && git push origin release/v0.0`. Once iteration 2's cherry-pick is on it, `bsd-userland`, `host-vm` and `install-vm` are started on it by hand (`release-flow.md` section 3).
 4. Pull requests into `release/v0.0`, in order: the cherry-picks of iterations 1 to 3; then #185, `git cherry-pick -x cae9546`, with two conflicts resolved by hand:
    - `docs/releases/next.md`: the branch's own notes take #185's lines;
    - `kubernetes/apps/lgtm/mimir/podmonitor.yaml`: v0.0.3 predates #158, so on v0.0.3's `keep` rule (about line 20) `cortex_alertmanager_notifications_failed_total` becomes `cortex_alertmanager_(notifications_failed_total|config_last_reload_successful)`, with no `;` suffix. v0.0.4 keeps #185's alert.
@@ -139,4 +139,5 @@ A repository admin sets these; no code does.
 - **A hotfix tag on a detached commit, with no branch:** rejected. Nothing runs CI on it, and the next patch starts again from nothing.
 - **Patches for every released minor line:** rejected. One open line keeps the cherry-picks and the CI cost to one branch.
 - **Dropping `update`'s branch check, and relying on the signature alone:** rejected ([above](#autark8s-update-across-a-branch-release)).
+- **Falling back to `main`'s run for a VM workflow with no run on the branch:** rejected. It reads "no run" as "tested on `main`", which a run skipped by `[skip ci]`, a deleted run or a failed query breaks; one run started by hand when the branch is cut costs less.
 - **Taking the tag's branch from any `release/*` that holds the commit:** rejected. A line's base commit is on `main` and on its branch, and the tag's version already names the line.

@@ -30,3 +30,49 @@ Not tried: a Kubernetes API server accepting its tokens, Grafana's sign-in again
 
 - **The runbooks reach a host's rescue only through Robot.** `docs/procedures/describe-a-host.md` boots it with `autark8s-robot host rescue <ip> --reset`, and `docs/runbooks/retire-a-host.md` and `recreate-a-host.md` do the same. A host outside Hetzner has no documented way into rescue. Needed: the same steps with no provider specifics, assuming only that the adopter gets the machine into rescue and reaches it over SSH.
 - **A lead to verify, not checked:** OpenStack's `sushy-tools` emulates a Redfish BMC for libvirt VMs, which a Redfish stand-in could build on.
+
+## RFC 2136 and `caBundle` at the pinned versions, tried (2026-12-10)
+
+A spike on the workstation, without root: a `kind` cluster, BIND 9.20 taking TSIG updates for `dev.internal`, Pebble as a private ACME CA, and the pinned external-dns (chart 1.24.0, app 0.24.0) and cert-manager (v1.21.3). Upstream sources read at the pinned tags.
+
+- **All three assumptions hold, live.** One Ingress got its record from external-dns and a certificate through DNS-01 from the private CA, which chained to the private root. Deleting the Ingress removed the record.
+- **external-dns:** `provider.name: rfc2136`, with the server, port, zone, key name and algorithm as flags. The TSIG secret comes from a Secret through the environment variable `EXTERNAL_DNS_RFC2136_TSIG_SECRET`. The port has no default.
+- **external-dns needs `--rfc2136-axfr`** for the platform's `policy: sync`, so the DNS server must allow zone transfers to the key, not only updates. Without `--rfc2136-min-ttl` records have TTL 0.
+- **cert-manager:** the solver is `dns01.rfc2136`, with `nameserver`, `tsigKeyName`, `tsigAlgorithm` and `tsigSecretSecretRef`. Its default algorithm is MD5, and it spells them differently from external-dns (`HMACSHA256` against `hmac-sha256`). SHA-256 and SHA-512 are in both.
+- **`caBundle` on an ACME issuer is inline only:** base64 of the PEM, no reference to a Secret.
+- **cert-manager must be told where to resolve the zone.** It looks up the zone's SOA before presenting a challenge, by default through the cluster's DNS, which does not know `.internal`: the challenge stayed pending. It was issued once the chart values `dns01RecursiveNameservers` and `dns01RecursiveNameserversOnly` pointed at the local DNS server. cert-manager must also resolve the CA's name, and the CA must resolve the zone.
+- **Nothing in the platform refuses a third variant:** the check `dns-provider`, the chart's schema and the component registry all take one.
+- **What the platform must change:**
+  - The issuer's server is fixed to Let's Encrypt and has no `caBundle` (`kubernetes/configs/letsencrypt-dns01/clusterissuer.yaml`).
+  - The apps' Certificates name the issuer `letsencrypt-dns01` (Radar, Forgejo, the observability stack).
+  - The cert-manager HelmRelease has no provider variants, and the nameserver values belong to it.
+  - `autark8s add cluster:tofu --dns` allows only `route53` and `azure-dns` for the cluster's API records (`cli/internal/project/tofu.go`).
+
+Not tried: the platform's `gateway-httproute` source with this provider; the variant under Flux with substitution and a SOPS Secret; Cilium's network policies toward an address on the dev platform's bridge; step-ca as the CA.
+
+## The mock OIDC server against an API server and Grafana, tried (2026-12-10)
+
+A spike on the workstation, without root: the mock server 6.1.1 over HTTPS from a throwaway CA, a `kind` cluster at Kubernetes v1.37.0 with the authentication config the platform's Talos patch renders, the pinned kubelogin (1.36.5), and Grafana 13.4.0 with the platform's generic OAuth settings.
+
+- **The API server accepts its tokens.** The admin lists nodes, the developer is read-only, and a user with no `roles` claim is refused.
+- **Grafana signs in against it,** and maps `roles` as the platform configures: Admin, Viewer, and no sign-in without a role.
+- **The signing key needs a setting.** The image bundles five RSA keys, which are public, and hands them to issuers in the order they are first asked. `tokenProvider.keyProvider.initialKeys` sets one key of our own, which survives a restart for the first issuer only. So: one issuer per server, with a key the engine generates.
+- **A changed key needs no restart of the cluster:** the API server fetches the JWKS again and refuses the old tokens.
+- **The platform has no setting for trusting a private CA,** for any issuer with a private certificate:
+  - The authenticator the Talos patch renders has no `certificateAuthority`, and at Talos v1.14.7 the API server's pod does not mount the node's trusted roots.
+  - Grafana's OAuth settings carry no CA.
+  - `autark8s-kubeconfig` passes kubelogin no CA for the issuer. The spike used `SSL_CERT_FILE`.
+
+Not tried: a Talos control plane (the API server ran on `kind`, whose pod sees the node's roots); Radar, OpenBao and Forgejo.
+
+## Drive identity in QEMU, tried (2026-12-10)
+
+A spike on the workstation, without root: QEMU 11.1.3 with KVM, the Debian guest of the host VM test, two NVMe and three SATA drives as 8 TiB sparse files, and the repository's own probe run in the guest.
+
+- **The guest shows the names a host file carries:** `nvme-<model>_<serial>` and `ata-<model>_<serial>` under `/dev/disk/by-id`. The probe wrote the right type, model and capacity for each drive.
+- **A SATA SSD needs `rotation_rate=1`.** Without a rotation rate a SATA drive reads as rotational, and the probe writes `hdd`. An HDD takes its rate in rpm.
+- **A SATA WWN can be set;** an NVMe drive's EUI-64, NGUID and UUID cannot: the kernel discards them for QEMU's controller. The probe skips both kinds of name, so nothing follows for a host file.
+- **Sparse files work:** 8 TiB per drive, far above the free space, booted and showed the declared size.
+- **The arguments:** `-device nvme,serial=…` with `-device nvme-ns` and a `model` on the controller; `-device ide-hd,model=…,serial=…,rotation_rate=…` on an AHCI bus.
+
+Not tried: an install and the storage role on these drives; booting through UEFI from them; SMART.
