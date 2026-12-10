@@ -11,7 +11,8 @@ import (
 )
 
 // TestEveryMergeHasABaseForEachReleaseBeforeItsVersion holds every registered merge to a base for a project that
-// comes from any release before its version, each a notes file in docs/releases.
+// comes from any release before its version: each a notes file in docs/releases, and each version the registry
+// has a snapshot for, so a release whose notes are not written yet is held to it too.
 func TestEveryMergeHasABaseForEachReleaseBeforeItsVersion(t *testing.T) {
 	notes, err := filepath.Glob(filepath.Join("..", "..", "..", "docs", "releases", "v*.md"))
 	if err != nil || len(notes) == 0 {
@@ -22,6 +23,13 @@ func TestEveryMergeHasABaseForEachReleaseBeforeItsVersion(t *testing.T) {
 		v, err := parseVersion(strings.TrimSuffix(filepath.Base(n), ".md"))
 		if err != nil {
 			t.Fatalf("%s: %v", n, err)
+		}
+		released = append(released, v)
+	}
+	for tag := range Registered() {
+		v, err := parseVersion(tag)
+		if err != nil {
+			t.Fatalf("snapshot %s: %v", tag, err)
 		}
 		released = append(released, v)
 	}

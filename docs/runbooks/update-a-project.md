@@ -69,6 +69,7 @@ The CLI a v0.0.2 or v0.0.3 project has doesn't know `update`, so the newest rele
    stopped at v0.1.2 on branch deps/autark8s; committed: v0.1.1
    fix these files, then go on or give up:
      kubernetes/observability/apps/lgtm/alertmanager-patch.yaml: conflict
+   how to settle a conflict: https://autark8s.org/docs/latest/runbooks/update-a-project/
    go on:   mise exec autark8s@v0.1.0 -- autark8s update --continue
    give up: mise exec autark8s@v0.1.0 -- autark8s update --abort
    ```

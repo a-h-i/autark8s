@@ -44,7 +44,7 @@ const signatureCheckRelease = "v0.1.0"
 
 // registered is the CLI's own registry. A version is added here, in the release that makes it.
 var registered = Snapshots{
-	signatureCheckRelease: {Steps: []Step{PinStep{}, SignatureCheck{}, releaseAgeExcludes, RenameHostSetting{From: "lock_memory", To: "preallocate_memory"}}},
+	signatureCheckRelease: {Steps: []Step{PinStep{}, SignatureCheck{}, releaseAgeExcludes, RenameHostSetting{From: "lock_memory", To: "preallocate_memory"}, alertmanagerPatch, mimirRules}},
 	"v0.0.3":              {Steps: []Step{PinStep{}, AddFile{Path: ".gitleaks.toml", Content: gitleaksV003}}},
 }
 
@@ -59,6 +59,33 @@ var releaseAgeExcludes = MiseSetting{
 //
 //go:embed snapshots/v0.0.3/gitleaks.toml
 var gitleaksV003 string
+
+// alertmanagerPatch and mimirRules are the files of the lgtm component the Alertmanager sidecar fix changes, on each cluster that has them.
+// v0.0.1 to v0.0.3 ship each alike.
+var (
+	alertmanagerPatch = Merge{
+		Path:   "kubernetes/" + clusterToken + "/apps/lgtm/alertmanager-patch.yaml",
+		Theirs: alertmanagerPatchV010,
+		Bases:  map[string]string{"v0.0.1": alertmanagerPatchV001},
+	}
+	mimirRules = Merge{
+		Path:   "kubernetes/" + clusterToken + "/configs/platform-monitoring/lgtm/mimir.yaml",
+		Theirs: mimirRulesV010,
+		Bases:  map[string]string{"v0.0.1": mimirRulesV001},
+	}
+)
+
+//go:embed snapshots/v0.1.0/alertmanager-patch.yaml
+var alertmanagerPatchV010 string
+
+//go:embed snapshots/v0.1.0/v0.0.1/alertmanager-patch.yaml
+var alertmanagerPatchV001 string
+
+//go:embed snapshots/v0.1.0/mimir.yaml
+var mimirRulesV010 string
+
+//go:embed snapshots/v0.1.0/v0.0.1/mimir.yaml
+var mimirRulesV001 string
 
 // For returns the version's snapshot.
 func (s Snapshots) For(version string) Snapshot {
