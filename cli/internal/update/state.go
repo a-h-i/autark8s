@@ -1,0 +1,231 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// state.go holds a stopped update: the Stop a step returns, the state kept in .git/autark8s-update/, and the
+// check --continue makes of the files the stop named.
+
+package update
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
+
+// Unsettled is a file a step could not settle, and why.
+type Unsettled struct {
+	File string
+	// Why is "conflict" for a merge that could not be done, or the step's own words.
+	Why string
+}
+
+// Stop is what a step returns, with the files it changed, when the operator must act.
+type Stop struct{ Files []Unsettled }
+
+func (s *Stop) Error() string {
+	parts := make([]string, len(s.Files))
+	for i, f := range s.Files {
+		parts[i] = f.File + ": " + f.Why
+	}
+	return "stopped: " + strings.Join(parts, "; ")
+}
+
+// ErrStopped is what Run, Continue and Abort return after printing a stop: the update is not finished.
+var ErrStopped = errors.New("the update is stopped")
+
+// mirrorRef is a cluster on a mirror: its OCIRepository file and artifact address.
+type mirrorRef struct{ File, Artifact string }
+
+// state is an update in progress.
+type state struct {
+	// Start is the branch HEAD was on, or the commit when it was detached.
+	Start    string
+	Detached bool
+	Branch   string
+	// StartedBy is the release of the CLI the operator ran, or "dev".
+	StartedBy string
+	// From is the release the project pinned when the update started.
+	From   string
+	Target string
+	// Stopped is the version left uncommitted, empty once it is committed; Todo the versions not yet committed; Taken the committed ones.
+	Stopped string
+	// Head is the commit the state was saved at.
+	Head    string
+	Todo    []string
+	Taken   []string
+	Digests map[string]string
+	Mirrors []mirrorRef
+	// Named are the files the stop named; Changed those the stopped version's steps changed.
+	Named []string
+	// UntrackedBefore are the untracked files there were before the version's steps ran.
+	UntrackedBefore []string
+	HaveBefore      bool
+	Changed         []string
+	Added           []string
+}
+
+const stateDir = "autark8s-update"
+
+// stateFile is the state's path inside the repository's git folder.
+func stateFile(root string) (string, error) {
+	dir, err := git(root, "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, stateDir, "state.json"), nil
+}
+
+// loadState returns the update in progress, or nil when there is none.
+func loadState(root string) (*state, error) {
+	path, err := stateFile(root)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	st := &state{}
+	if err := json.Unmarshal(raw, st); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return st, nil
+}
+
+func (st *state) save(root string) error {
+	path, err := stateFile(root)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	head, err := git(root, "rev-parse", "HEAD")
+	if err != nil {
+		return err
+	}
+	st.Head = head
+	raw, err := json.MarshalIndent(st, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := writeAtomic(path, raw); err != nil {
+		return err
+	}
+	return writeAtomic(filepath.Join(filepath.Dir(path), targetFile), []byte(st.Target))
+}
+
+// writeAtomic writes a file through a temporary one in its folder and a rename.
+func writeAtomic(path string, content []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), "state-*.tmp")
+	if err != nil {
+		return err
+	}
+	_, werr := tmp.Write(content)
+	if cerr := tmp.Close(); werr == nil {
+		werr = cerr
+	}
+	if werr != nil {
+		os.Remove(tmp.Name())
+		return werr
+	}
+	return os.Rename(tmp.Name(), path)
+}
+
+// targetFile is the file in the state's folder whose whole content is the target's tag. It is the only part of
+// the state that a release other than the target's reads: it is never renamed or reshaped.
+const targetFile = "target"
+
+// readTarget returns the tag an update in progress moves to, or "" when there is none.
+func readTarget(root string) (string, error) {
+	path, err := stateFile(root)
+	if err != nil {
+		return "", err
+	}
+	raw, err := os.ReadFile(filepath.Join(filepath.Dir(path), targetFile))
+	if os.IsNotExist(err) {
+		return "", nil
+	}
+	return strings.TrimSpace(string(raw)), err
+}
+
+// saveIfStored rewrites the state of an update that has one, after a version is committed.
+func (st *state) saveIfStored(root string) error {
+	path, err := stateFile(root)
+	if err != nil {
+		return err
+	}
+	if _, err := os.Stat(path); err != nil {
+		return nil
+	}
+	return st.save(root)
+}
+
+// removeState deletes the state; an update with none in progress is not an error.
+func removeState(root string) error {
+	path, err := stateFile(root)
+	if err != nil {
+		return err
+	}
+	return os.RemoveAll(filepath.Dir(path))
+}
+
+// conflictMarkers are the lines git starts a conflict with.
+var conflictMarkers = []string{"<<<<<<<", "=======", ">>>>>>>", "|||||||"}
+
+// unfixed lists the named files that still have a line starting with a conflict marker, or that are YAML and
+// do not parse or hold a key twice in a map (checkYAML), each with why. A file that is gone is not listed.
+func unfixed(root string, files []string) []Unsettled {
+	var out []Unsettled
+	for _, f := range files {
+		raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(f)))
+		if err != nil {
+			continue
+		}
+		if hasMarkers(raw) {
+			out = append(out, Unsettled{f, "still has conflict markers"})
+		} else if ext := strings.ToLower(filepath.Ext(f)); ext == ".yaml" || ext == ".yml" {
+			if err := checkYAML(raw); err != nil {
+				out = append(out, Unsettled{f, "is not valid YAML: " + err.Error()})
+			}
+		}
+	}
+	return out
+}
+
+func hasMarkers(raw []byte) bool {
+	sc := bufio.NewScanner(bytes.NewReader(raw))
+	sc.Buffer(nil, 1<<24)
+	for sc.Scan() {
+		for _, m := range conflictMarkers {
+			if strings.HasPrefix(sc.Text(), m) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// checkYAML reads every document of raw, and refuses a key a map holds twice.
+func checkYAML(raw []byte) error {
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	for {
+		var doc any
+		if err := dec.Decode(&doc); err == io.EOF {
+			return nil
+		} else if err != nil {
+			return err
+		}
+	}
+}

@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // verify.go checks a release before Run trusts it: the platform's artifact by its cosign signature, and the
-// archives of the CLI and of autark8s-tools by their build attestation, each from the release workflow, run on the release's tag at a commit on main.
+// archives of the CLI and of autark8s-tools by their build attestation, each from the release workflow, run on the release's tag at a commit on main or on the release branch of its minor line.
 
 package update
 
@@ -47,7 +47,7 @@ type Sigstore struct {
 
 // Platform reads the digest the version's tag names on ghcr.io and verifies the signature on that digest.
 func (s Sigstore) Platform(version string) (string, error) {
-	commit, err := s.GitHub.CommitOnMain(version)
+	_, commit, err := s.GitHub.Branch(version)
 	if err != nil {
 		return "", err
 	}
@@ -95,7 +95,7 @@ func (s Sigstore) Tools(version string) error {
 
 // fetch downloads the version's asset into work and verifies its build attestation; it returns the archive and its sha256.
 func (s Sigstore) fetch(version, asset, work string) (string, string, error) {
-	commit, err := s.GitHub.CommitOnMain(version)
+	_, commit, err := s.GitHub.Branch(version)
 	if err != nil {
 		return "", "", err
 	}

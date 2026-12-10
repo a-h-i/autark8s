@@ -29,6 +29,8 @@ type Release struct {
 // Releases lists the releases of the platform's repository.
 type Releases interface {
 	List() ([]Release, error)
+	// Branch returns the branch a release's commit is on, main or its line's release branch, and the commit.
+	Branch(tag string) (string, string, error)
 }
 
 // Repository is where the platform's releases are.
@@ -59,21 +61,44 @@ func (g GitHub) List() ([]Release, error) {
 
 var commitSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
-// CommitOnMain returns the commit tag names, or an error unless it is on main.
-func (g GitHub) CommitOnMain(tag string) (string, error) {
+// Branch returns the branch the tag's commit is on, and the commit: main, or else the release branch of the
+// tag's own minor line, release/vX.Y. A tag on neither, or a question GitHub does not answer, is an error.
+func (g GitHub) Branch(tag string) (string, string, error) {
+	v, err := parseVersion(tag)
+	if err != nil {
+		return "", "", err
+	}
+	line := releaseBranch(v)
+	for _, branch := range []string{"main", line} {
+		commit, on, err := g.commitOn(branch, tag)
+		if err != nil {
+			return "", "", err
+		}
+		if on {
+			return branch, commit, nil
+		}
+	}
+	return "", "", fmt.Errorf("%s is on neither the main branch nor %s of %s", tag, line, Repository)
+}
+
+// releaseBranch is the branch of the version's minor line.
+func releaseBranch(v version) string { return fmt.Sprintf("release/v%d.%d", v.nums[0], v.nums[1]) }
+
+// commitOn returns the commit tag names and whether it is on branch.
+func (g GitHub) commitOn(branch, tag string) (string, bool, error) {
 	var body struct {
 		Status    string `json:"status"`
 		MergeBase struct {
 			SHA string `json:"sha"`
 		} `json:"merge_base_commit"`
 	}
-	if _, err := g.get(fmt.Sprintf("repos/%s/compare/main...%s?per_page=1", Repository, url.PathEscape(tag)), &body); err != nil {
-		return "", fmt.Errorf("cannot ask GitHub where %s is: %w", tag, err)
+	if _, err := g.get(fmt.Sprintf("repos/%s/compare/%s...%s?per_page=1", Repository, url.PathEscape(branch), url.PathEscape(tag)), &body); err != nil {
+		return "", false, fmt.Errorf("cannot ask GitHub whether %s is on %s: %w", tag, branch, err)
 	}
 	if (body.Status != "behind" && body.Status != "identical") || !commitSHA.MatchString(body.MergeBase.SHA) {
-		return "", fmt.Errorf("%s is not on the main branch of %s", tag, Repository)
+		return "", false, nil
 	}
-	return body.MergeBase.SHA, nil
+	return body.MergeBase.SHA, true, nil
 }
 
 // Download writes the release asset to path and returns its sha256, in hex.

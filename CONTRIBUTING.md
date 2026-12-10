@@ -13,7 +13,7 @@ A machine for autark8s itself needs what a project's `repo` role needs ([setting
 
 ## Branches
 
-`main` is the only long-lived branch. Work happens on a short-lived branch named after the change:
+`main` and the release branches, `release/vX.Y`, are the long-lived branches ([release branches](docs/contributing/release-flow.md#7-release-branches)). Work happens on a short-lived branch named after the change, a cherry-pick for a release branch included:
 
 ```text
 <type>/<summary>

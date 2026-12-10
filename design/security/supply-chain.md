@@ -1,0 +1,31 @@
+# Supply chain
+
+How you know that what you install from autark8s is what its maintainers released: who signs each part, what checks it and when, who holds the keys, and what is not checked. The checks run on their own; you verify nothing by hand.
+
+## 1. What is signed, and what checks it
+
+| What                                                                                 | Signed by                                                                                  | Checked by                                                                                                                                                                                                                              |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A release's tag                                                                      | A maintainer's OpenPGP key, one of those in `.github/release-signing-keys/` on `main`      | The release workflow, before it builds anything. It also refuses a tag whose commit hasn't passed its tests                                                                                                                             |
+| The platform's Kubernetes artifact, on `ghcr.io`                                     | The release workflow, with keyless cosign, by digest, before the artifact gets its version | Flux, on every fetch. `mise run check`, the bootstrap and `autark8s update`, before they use it ([project/kubernetes.md](../../docs/project/kubernetes.md#how-the-platform-and-your-files-meet), [the CLI](../../docs/cli/autark8s.md)) |
+| The release's archives: the `autark8s` CLI, `autark8s-tools` and the host collection | A GitHub build attestation from the release workflow                                       | GitHub: releases are immutable, so no archive changes once a release is published. `autark8s update` also checks the attestation of the CLI and the tools before it uses them                                                           |
+| The packages on `rpm.autark8s.org`, and the repository's metadata                    | The project's package key                                                                  | dnf, on every host, on every install and update (`gpgcheck` and `repo_gpgcheck`). The hosts get the key from the host collection, not from the package server                                                                           |
+| The tools a project installs through mise                                            | Their own publishers                                                                       | mise: every download against the checksum in `mise.lock`, and against its signature or build attestation where the tool publishes one ([mise.md](../mise.md))                                                                           |
+
+A signature from the release workflow is trusted only when that run is on a release tag, `vX.Y.Z` or `vX.Y.Z-rc.N`. The tools also ask GitHub which commit the tag names, refuse the release unless that commit is on `main`, and take only a signature made at that commit. `main` changes only by review, so the workflow that signed is a reviewed one.
+
+## 2. Who holds the keys
+
+- **Tag signing keys:** each maintainer who may release holds their own. Their public keys are in `.github/release-signing-keys/`, and the gate reads the folder as it stands on `main`: a key removed there signs no new release.
+- **The release workflow** holds no key. cosign gets a certificate for each run from Sigstore, and the certificate names the repository, the workflow, the tag and the commit.
+- **The package key** is the project's, not a person's. Its primary is in the repository, encrypted with age to the maintainers only, never to CI. CI holds only a signing subkey. Fingerprint `A734 F363 EC0E 729E 58E8 C265 0E4A 66D4 9F2C E235`, expiring 2029-12-08.
+- **The security key** encrypts reports to security@autark8s.org ([SECURITY.md](../../SECURITY.md)).
+
+## 3. What is not checked
+
+- **Flux checks the workflow and the tag's name, not the commit.** It can't ask whether the tag's commit is on `main`. A digest pinned by hand and pushed without `mise run check` is checked by Flux alone.
+- **Only repository admins can create, move or delete a tag, and a published release's tag is locked with the release.** Both are settings of the repository, not code: a fork has them only if its owner sets them.
+- **A mirror is not checked by Flux.** A cluster whose artifact isn't on `ghcr.io` gets no `verify` block. `autark8s update` checks that the mirror's tag names the digest it verified on `ghcr.io`, and warns that Flux deploys the release unverified.
+- **OpenTofu takes the module artifact by its tag, as `ghcr.io` serves it.** It is signed like the Kubernetes artifact, but nothing checks the signature. Only the release workflow, for a tag a maintainer signed, and the repository's admins can write to it.
+- **The projects autark8s runs are trusted as their publishers serve them,** over HTTPS: Talos from its Image Factory, and the charts and images of every component.
+- **The checks trust GitHub and Sigstore.** The tag ruleset, the build attestations and the certificates depend on both.

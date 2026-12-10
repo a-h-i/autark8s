@@ -4,6 +4,10 @@ What autark8s protects, layer by layer, and what it leaves to you. Each row says
 
 autark8s protects by default where it can. Where a protection needs something only you have, such as an identity provider or a key management service, it is off until you set it up, and this page says so.
 
+| Page                               | What it covers                                                                                       |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| [supply-chain.md](supply-chain.md) | How you know what you install is what was released: signatures, checks, keys, and what isn't checked |
+
 ## 1. Hosts
 
 A host runs only the VMs and what watches them: no container runtime, no Kubernetes component, no app ([hosts.md](../hosts.md)).
@@ -53,9 +57,11 @@ Every node is a Talos Linux VM on a host.
 
 ## 5. What you install
 
+Who signs each part, what checks it, who holds the keys, and what isn't checked: [supply-chain.md](supply-chain.md).
+
 | You get                                                                                                                                      | On                                     | Design                                                    |
 | -------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- | --------------------------------------------------------- |
-| Every release tag is signed by a maintainer's key, and is published only after its tests pass                                                | By default                             | [SECURITY.md](../../SECURITY.md)                          |
+| Every release tag is signed by a maintainer's key, and is published only after its tests pass                                                | By default                             | [supply-chain.md](supply-chain.md)                        |
 | A cluster runs the platform release it names, pinned by digest                                                                               | By default                             | [project/kubernetes.md](../../docs/project/kubernetes.md) |
 | A cluster takes the platform release only with a valid signature from autark8s's release workflow, and the tools check it before they use it | By default, for a release on `ghcr.io` | [project/kubernetes.md](../../docs/project/kubernetes.md) |
 | Every tool is pinned by checksum, and checked against its signature where it has one                                                         | By default                             | [mise.md](../mise.md)                                     |
