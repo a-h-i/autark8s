@@ -78,8 +78,7 @@ func (o Options) resumeArgs(flag string) []string {
 	return args
 }
 
-// Continue commits the stopped version, once the files its stop named are fixed, and goes on with the versions
-// still to take. When the running CLI is not the target's, it runs the target's instead.
+// Continue commits the stopped version once the files its stop named are fixed, and goes on; the target's CLI does it.
 func Continue(o Options) error {
 	st, err := o.stopped()
 	if err != nil {
@@ -97,6 +96,11 @@ func Continue(o Options) error {
 	} else if head != st.Branch {
 		return fmt.Errorf("HEAD is %s, not the update's branch %s; check it out first", head, st.Branch)
 	}
+	if head, err := git(o.Root, "rev-parse", "HEAD"); err != nil {
+		return err
+	} else if head != st.Head {
+		return fmt.Errorf("HEAD is %s, not %s, where the update stopped; undo the commits made since with `git reset --soft %s`", head, st.Head, st.Head)
+	}
 	if bad := unfixed(o.Root, st.Named); len(bad) > 0 {
 		lines := make([]string, len(bad))
 		for i, u := range bad {
@@ -104,18 +108,23 @@ func Continue(o Options) error {
 		}
 		return fmt.Errorf("fix these files first:\n%s", strings.Join(lines, "\n"))
 	}
-	if err := commitAll(o.Root, commitMessage(st.Stopped), st.Changed); err != nil {
-		return fmt.Errorf("%s: %w", st.Stopped, err)
-	}
-	if o.committed(st, st.Stopped) {
-		st.Todo = nil
+	if st.Stopped != "" {
+		stopped := st.Stopped
+		if err := commitAll(o.Root, commitMessage(stopped), st.Changed); err != nil {
+			return fmt.Errorf("%s: %w", stopped, err)
+		}
+		end := o.committed(st, stopped)
+		if end {
+			st.Todo = nil
+		}
+		if err := st.save(o.Root); err != nil {
+			return err
+		}
 	}
 	return o.proceed(st)
 }
 
-// Abort returns the project to where the update started: it checks out the ref the update started from,
-// discarding the stopped version's changes to tracked files, removes the files its steps added, deletes the
-// update's branch and removes the state. When the running CLI is not the target's, it runs the target's instead.
+// Abort checks out where the update started, removes the files its steps added and the branch; the target's CLI does it.
 func Abort(o Options) error {
 	st, err := o.stopped()
 	if err != nil {
@@ -140,8 +149,10 @@ func Abort(o Options) error {
 			return err
 		}
 	}
-	if _, err := git(o.Root, "branch", "-D", st.Branch); err != nil {
-		return err
+	if _, err := git(o.Root, "show-ref", "--verify", "--quiet", "refs/heads/"+st.Branch); err == nil {
+		if _, err := git(o.Root, "branch", "-D", st.Branch); err != nil {
+			return err
+		}
 	}
 	if err := removeState(o.Root); err != nil {
 		return err

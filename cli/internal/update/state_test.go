@@ -6,6 +6,7 @@ package update
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -57,5 +58,44 @@ func TestContinueIgnoresAFileThatIsGoneAndChecksOnlyTheNamedOnes(t *testing.T) {
 	}
 	if got := unfixed(root, []string{"gone.yaml"}); len(got) != 0 {
 		t.Errorf("refused %v", got)
+	}
+}
+
+func TestSavingOverAStateFileThatCannotBeWrittenInPlaceStillReplacesIt(t *testing.T) {
+	root := t.TempDir()
+	if out, err := exec.Command("git", "-C", root, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if out, err := exec.Command("git", "-C", root, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "x").CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if err := (&state{Branch: "old"}).save(root); err != nil {
+		t.Fatal(err)
+	}
+	path, err := stateFile(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	if err := (&state{Branch: "new"}).save(root); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := loadState(root); err != nil || got == nil || got.Branch != "new" {
+		t.Errorf("loaded %+v, %v", got, err)
+	}
+	if entries, _ := os.ReadDir(filepath.Dir(path)); len(entries) != 1 {
+		t.Errorf("the state folder holds %d files, want only state.json", len(entries))
+	}
+}
+
+func TestAYAMLFileWithACapitalExtensionIsParsed(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "A.YAML"), []byte("a: [1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := unfixed(root, []string{"A.YAML"}); len(got) != 1 {
+		t.Errorf("got %v", got)
 	}
 }

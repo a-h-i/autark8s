@@ -28,8 +28,7 @@ type Unsettled struct {
 	Why string
 }
 
-// Stop is what a step returns, with the files it changed, when the operator must act: the update stops
-// after the snapshot's other steps have run.
+// Stop is what a step returns, with the files it changed, when the operator must act.
 type Stop struct{ Files []Unsettled }
 
 func (s *Stop) Error() string {
@@ -46,8 +45,7 @@ var ErrStopped = errors.New("the update is stopped")
 // mirrorRef is a cluster on a mirror: its OCIRepository file and artifact address.
 type mirrorRef struct{ File, Artifact string }
 
-// state is an update in progress, written when a version stops. Only the CLI that wrote it reads it, apart
-// from Target, which the CLI that hands off reads.
+// state is an update in progress.
 type state struct {
 	// Start is the branch HEAD was on, or the commit when it was detached.
 	Start    string
@@ -56,8 +54,10 @@ type state struct {
 	// StartedBy is the release of the CLI the operator ran, or "dev".
 	StartedBy string
 	Target    string
-	// Stopped is the version left uncommitted; Todo the versions after it; Taken the committed ones.
+	// Stopped is the version left uncommitted, empty once it is committed; Todo the versions not yet committed; Taken the committed ones.
 	Stopped string
+	// Head is the commit the state was saved at.
+	Head    string
 	Todo    []string
 	Taken   []string
 	Digests map[string]string
@@ -107,11 +107,40 @@ func (st *state) save(root string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
+	head, err := git(root, "rev-parse", "HEAD")
+	if err != nil {
+		return err
+	}
+	st.Head = head
 	raw, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, raw, 0o644)
+	tmp, err := os.CreateTemp(filepath.Dir(path), "state-*.tmp")
+	if err != nil {
+		return err
+	}
+	_, werr := tmp.Write(raw)
+	if cerr := tmp.Close(); werr == nil {
+		werr = cerr
+	}
+	if werr != nil {
+		os.Remove(tmp.Name())
+		return werr
+	}
+	return os.Rename(tmp.Name(), path)
+}
+
+// saveIfStored rewrites the state of an update that has one, after a version is committed.
+func (st *state) saveIfStored(root string) error {
+	path, err := stateFile(root)
+	if err != nil {
+		return err
+	}
+	if _, err := os.Stat(path); err != nil {
+		return nil
+	}
+	return st.save(root)
 }
 
 // removeState deletes the state; an update with none in progress is not an error.
@@ -137,7 +166,7 @@ func unfixed(root string, files []string) []Unsettled {
 		}
 		if hasMarkers(raw) {
 			out = append(out, Unsettled{f, "still has conflict markers"})
-		} else if ext := filepath.Ext(f); ext == ".yaml" || ext == ".yml" {
+		} else if ext := strings.ToLower(filepath.Ext(f)); ext == ".yaml" || ext == ".yml" {
 			if err := parsesAsYAML(raw); err != nil {
 				out = append(out, Unsettled{f, "is not valid YAML: " + err.Error()})
 			}

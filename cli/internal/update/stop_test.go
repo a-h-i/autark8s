@@ -321,3 +321,102 @@ func TestContinueByAMarkedCLIThatIsNotTheTargetsFailsInsteadOfStartingAnother(t 
 		t.Errorf("error %v, ran %q", err, h.cmd)
 	}
 }
+
+// stepFailsOnce is a step that fails the first time it runs.
+type stepFailsOnce struct{ failed *bool }
+
+func (s stepFailsOnce) Apply(update.Env) ([]string, error) {
+	if !*s.failed {
+		*s.failed = true
+		return nil, errors.New("network down")
+	}
+	return nil, nil
+}
+
+func stoppedAtV004(t *testing.T, root string, o update.Options) {
+	t.Helper()
+	if _, err := runUpdate(t, root, o); !errors.Is(err, update.ErrStopped) {
+		t.Fatal(err)
+	}
+	write(t, root, stopFile, "a: 2\n")
+}
+
+func TestAStepThatFailsAfterContinueCanBeContinuedAgainWithOneCommitPerVersion(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	start := git(t, root, "rev-parse", "HEAD")
+	failed := false
+	snapshots := stopsAt("v0.0.4", false)
+	snapshots["v0.0.5"] = update.Snapshot{Steps: []update.Step{update.PinStep{}, stepFailsOnce{&failed}}}
+	o := update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4", "v0.0.5"), Snapshots: snapshots, Yes: true}
+	stoppedAtV004(t, root, o)
+
+	if _, err := runWith(t, root, o, update.Continue); err == nil || !strings.Contains(err.Error(), "network down") {
+		t.Fatalf("error %v, want the step's", err)
+	}
+	if res, err := runWith(t, root, o, update.Continue); err != nil {
+		t.Fatalf("%v\n%s", err, res.out)
+	}
+	want := "chore(deps): update autark8s to v0.0.5\nchore(deps): update autark8s to v0.0.4\nchore(deps): update autark8s to v0.0.3"
+	if got := subjects(t, root, start); got != want {
+		t.Errorf("commits:\n%s\nwant:\n%s", got, want)
+	}
+	if _, err := os.Stat(stateDir(root)); !os.IsNotExist(err) {
+		t.Error("the state is still there after the update ended")
+	}
+}
+
+func TestContinueRefusesWhenTheOperatorCommittedTheFixAndSaysHowToUndoIt(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	start := git(t, root, "rev-parse", "HEAD")
+	o := update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4"), Snapshots: stopsAt("v0.0.4", false), Yes: true}
+	stoppedAtV004(t, root, o)
+	git(t, root, "add", "-A")
+	git(t, root, "commit", "-q", "-m", "fix")
+
+	_, err := runWith(t, root, o, update.Continue)
+	if err == nil || !strings.Contains(err.Error(), "git reset --soft") {
+		t.Fatalf("error %v, want a refusal saying to reset --soft", err)
+	}
+	git(t, root, "reset", "-q", "--soft", "HEAD~1")
+	if res, err := runWith(t, root, o, update.Continue); err != nil {
+		t.Fatalf("%v\n%s", err, res.out)
+	}
+	if got := subjects(t, root, start); got != "chore(deps): update autark8s to v0.0.4\nchore(deps): update autark8s to v0.0.3" {
+		t.Errorf("commits:\n%s", got)
+	}
+}
+
+func TestContinueCommitsEveryOtherChangeToATrackedFileInTheVersion(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	o := update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4"), Snapshots: stopsAt("v0.0.4", false), Yes: true}
+	stoppedAtV004(t, root, o)
+	write(t, root, "AGENTS.md", read(t, root, "AGENTS.md")+"\nedited by hand\n")
+
+	if res, err := runWith(t, root, o, update.Continue); err != nil {
+		t.Fatalf("%v\n%s", err, res.out)
+	}
+	if files := git(t, root, "show", "--name-only", "--format=", "HEAD"); !strings.Contains(files, "AGENTS.md") {
+		t.Errorf("v0.0.4's commit lacks the hand edit:\n%s", files)
+	}
+	if git(t, root, "status", "--porcelain") != "" {
+		t.Error("the tree is not clean")
+	}
+}
+
+func TestAbortAfterTheBranchIsAlreadyGoneStillFinishes(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	start := git(t, root, "rev-parse", "HEAD")
+	o := update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4"), Snapshots: stopsAt("v0.0.4", false)}
+	if _, err := runUpdate(t, root, o); !errors.Is(err, update.ErrStopped) {
+		t.Fatal(err)
+	}
+	git(t, root, "checkout", "-q", "--force", start)
+	git(t, root, "branch", "-q", "-D", "deps/autark8s")
+
+	if res, err := runWith(t, root, o, update.Abort); err != nil {
+		t.Fatalf("%v\n%s", err, res.out)
+	}
+	if _, err := os.Stat(stateDir(root)); !os.IsNotExist(err) {
+		t.Error("the state is still there")
+	}
+}

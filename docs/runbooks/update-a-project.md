@@ -73,13 +73,16 @@ The CLI a v0.0.2 or v0.0.3 project has doesn't know `update`, so the newest rele
    give up: mise exec autark8s@v0.1.0 -- autark8s update --abort
    ```
 
-   - **Fix the files,** then run the first command. There is nothing to stage. It refuses while `HEAD` is not the update's branch, and while a file the stop named still has a line that starts with a conflict marker (`<<<<<<<`, `=======`, `>>>>>>>`, `|||||||`) or, for a `.yaml` or `.yml` file, doesn't parse as YAML: it names each one. Otherwise it commits the version, with every other change to a tracked file, and goes on. A later version can stop again, and a version deployed on its own ends the update after `--continue` as it does after `update` (step 6).
+   - **Fix the files,** then run the first command. There is nothing to stage, and don't commit: it commits the version, with every other change to a tracked file, and goes on. It names any file still unfixed, and refuses when `HEAD` has moved since the stop; `git reset --soft <commit>`, the one it names, undoes your commits. A later version can stop again, and a version deployed on its own ends the update after `--continue` as it does after `update` (step 6).
    - **Give up** with the second command. It checks out where the update started, discarding the version's changes to tracked files, removes the files its steps added, and deletes the branch with its commits. A file you made yourself that no step named stays, untracked.
    - **Another `update` is refused** while one is stopped: it names the branch and the version, and prints the two commands. `--continue` and `--abort` with no update stopped are refused too, and take no `--to`.
    - **Both run in the CLI of the release the update moves to,** as `update` does: an older CLI verifies the target's and hands the command to it.
 
-8. **The end:** `update` asks to run `mise install` and `mise run ansible-deps`, which install the tools and collections the new pins name; `--yes` answers for you. A refusal leaves the commits as they are and prints both commands. Then it prints each version's release-notes link.
-9. **Read each version's notes.** What to run on clusters and hosts, and what a release changes for you, is there.
+8. **A step that fails** is not a stop: it leaves the version's changes in the working tree and says why.
+   - **During `--continue`,** run `--continue` again once the cause is fixed, or `--abort`.
+   - **During `update`,** nothing is stopped, so `--abort` has nothing to abort: `git status` shows what the step left. Switch back to your branch with `git checkout --force <branch>`, which discards those changes, delete `deps/autark8s` with `git branch -D`, and run `update` again.
+9. **The end:** `update` asks to run `mise install` and `mise run ansible-deps`, which install the tools and collections the new pins name; `--yes` answers for you. A refusal leaves the commits as they are and prints both commands. Then it prints each version's release-notes link.
+10. **Read each version's notes.** What to run on clusters and hosts, and what a release changes for you, is there.
 
 ## What `update` verifies
 

@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 )
 
@@ -127,33 +128,42 @@ func Run(o Options) error {
 	return o.proceed(st)
 }
 
-// proceed takes the versions still to take, one commit each, until the target, a version deployed on its own
-// or a stop, and ends the update when none is left.
+// proceed commits each version still to take, until the target, a version deployed on its own or a stop.
 func (o Options) proceed(st *state) error {
 	for len(st.Todo) > 0 {
 		v := st.Todo[0]
-		st.Todo = st.Todo[1:]
 		changed, stopped, err := o.apply(st, v)
+		changed = unionOf(st.Changed, changed)
 		if err != nil {
+			st.Changed = changed
+			if serr := st.saveIfStored(o.Root); serr != nil {
+				return errors.Join(fmt.Errorf("%s: %w", v, err), serr)
+			}
 			return fmt.Errorf("%s: %w", v, err)
 		}
 		if len(stopped) > 0 {
+			st.Todo = st.Todo[1:]
 			return o.stop(st, v, changed, stopped)
 		}
 		if err := commit(o.Root, commitMessage(v), changed); err != nil {
 			return fmt.Errorf("%s: %w", v, err)
 		}
-		if o.committed(st, v) {
+		st.Todo = st.Todo[1:]
+		end := o.committed(st, v)
+		if err := st.saveIfStored(o.Root); err != nil {
+			return err
+		}
+		if end {
 			break
 		}
 	}
 	return o.finish(st)
 }
 
-// committed records a version as taken and says whether it ends the update: a version deployed on its own that
-// is not the target does, and the install prompt and the notes still follow.
+// committed records a version as taken and says whether it ends the update.
 func (o Options) committed(st *state, v string) bool {
 	fmt.Fprintf(o.Out, "committed %s\n", v)
+	st.Stopped, st.Named, st.Changed, st.Added = "", nil, nil, nil
 	st.Taken = append(st.Taken, v)
 	if v == st.Target || !o.Snapshots.For(v).DeployAlone {
 		return false
@@ -176,6 +186,17 @@ func (o Options) finish(st *state) error {
 	}
 	warnUnverified(o.Out, st.Mirrors)
 	return nil
+}
+
+// unionOf lists the files of a, then those of b that a lacks.
+func unionOf(a, b []string) []string {
+	out := slices.Clone(a)
+	for _, f := range b {
+		if !slices.Contains(out, f) {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 func commitMessage(version string) string { return "chore(deps): update autark8s to " + version }
