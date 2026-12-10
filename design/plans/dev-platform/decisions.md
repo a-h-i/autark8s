@@ -192,3 +192,10 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
 - **Rejected:** keeping `letsencrypt-dns01` with a settable server, because the name is then wrong for any other CA; and an issuer on the dev platform only (`autark8s-dev-issuer` was proposed), because the apps would need an issuer setting per cluster and the dev platform would stop matching production.
 - **Cost:** a breaking change. An adopter's own Certificates that name `letsencrypt-dns01` must be renamed. The platform names it in about 42 places over 20 files.
 - **The old name stays as an alias for a couple of releases (Ahmed),** so an adopter's Certificates keep working while they rename.
+
+## 2026-12-10: the first iteration supports firewalld on Fedora only (Q21)
+
+- **Decided (Ahmed, on the lead's recommendation):** the root daemon handles firewalld and Docker's chain, and refuses a workstation with `ufw` with a clear message. Another firewall is a later path, once Fedora is right. Q21 is closed.
+- **Why:** everything proven is on Fedora with firewalld, and `ufw` cannot be proven on the workstation at hand. It would be a second code path in a root daemon.
+- **Cost:** a contributor or an evaluator on Ubuntu or Debian with `ufw` cannot use the first iteration.
+- **Also waits for that path:** whether the unit works with legacy iptables, and a workstation with no firewall, which should work and is not proven.

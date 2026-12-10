@@ -12,4 +12,3 @@
 | Q15 | A stand-in for a registry and its mirrors: Flux takes the platform as an OCI artifact, and a platform under development is not published. Section 7 has none.                                  | Design      |
 | Q16 | Which Git service: a bare repository served over SSH or HTTPS, or a ready-made host such as Forgejo? And how does the project's repository get there: a push, or a mirror of the working tree? | Design      |
 | Q19 | How does a project hand its private CA's root to the API server on Talos, Grafana and kubelogin? One setting, or one per consumer?                                                             | Design      |
-| Q21 | Which workstation firewalls does the root daemon handle: firewalld only, or also `ufw` and none? Part of Q13.                                                                                  | Ahmed       |
