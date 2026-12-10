@@ -53,7 +53,9 @@ type state struct {
 	Branch   string
 	// StartedBy is the release of the CLI the operator ran, or "dev".
 	StartedBy string
-	Target    string
+	// From is the release the project pinned when the update started.
+	From   string
+	Target string
 	// Stopped is the version left uncommitted, empty once it is committed; Todo the versions not yet committed; Taken the committed ones.
 	Stopped string
 	// Head is the commit the state was saved at.

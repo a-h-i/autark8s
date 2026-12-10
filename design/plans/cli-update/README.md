@@ -80,8 +80,9 @@ A plan, not a description of the repo: nothing here is built yet.
   - ours equals the base: ours becomes theirs;
   - `git merge-file` (ours, the base, theirs, into a temporary copy): when it merges cleanly, the result is ours. It keeps every comment and the file's layout;
   - on a conflict, kyaml's `merge3` (`sigs.k8s.io/kustomize/kyaml`), a structural merge of the YAML: when it merges, the result is ours. It keeps comments, but not always the layout; the commit shows what moved;
-  - when that fails too, the file gets `git merge-file`'s output, with git's conflict markers, and the update stops ([above](#stop-continue-and-abort)).
-- **A key both sides changed to different values is a conflict, never a choice.** The structural merge stops on it; it doesn't pick a side.
+  - when that fails too, the file gets `git merge-file`'s output, with git's conflict markers in the diff3 style, labelled `ours`, the base's release and the version, and the update stops ([above](#stop-continue-and-abort)).
+- **A key both sides changed to different values is a conflict, never a choice.** The structural merge stops on it; it doesn't pick a side. So does a key, a map or a list entry one side removed and the other changed.
+- **The structural merge takes a file of one YAML document.** A file of several goes from `git merge-file` to the stop.
 - **kyaml is relied on only once tests show it merges untyped HelmRelease values:** a list of maps keyed by `name` with an entry added on each side, a key theirs removed, and a key the adopter added. `spec.values` has no schema, so nothing but the keys tells kyaml how to merge it. Until the tests pass, or if they can't, the step goes from `git merge-file` straight to the stop.
 - **Not yq, not kustomize's strategic merge.** yq has no three-way merge: it overlays one file on another. A strategic merge needs a schema to merge a list by key; without one, as in `spec.values`, a list is replaced whole.
 

@@ -127,12 +127,13 @@ Started by hand with `publish` off, the workflow runs the gate, builds, runs the
 - **A snapshot is registered under its version,** in `registered`, and is never changed once that version is released: it is what reaching that version meant. A later fix is a step in a later version's snapshot.
 - **The steps available:**
 
-  | Step             | What it does                                                                                                                        |
-  | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-  | `PinStep`        | Moves every pin to the version. Every snapshot starts with it.                                                                      |
-  | `AddFile`        | Adds a file the project lacks, from content the snapshot carries; a project that has the file keeps it.                             |
-  | `SignatureCheck` | The model for a block written in place: it adds a missing block to a structured file by its keys, and leaves everything else alone. |
-  | `MiseSetting`    | Adds a missing key to `mise.toml`'s `[settings]`, with its comment; a project that has the key keeps it.                            |
+  | Step             | What it does                                                                                                                                                           |
+  | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `PinStep`        | Moves every pin to the version. Every snapshot starts with it.                                                                                                         |
+  | `AddFile`        | Adds a file the project lacks, from content the snapshot carries; a project that has the file keeps it.                                                                |
+  | `SignatureCheck` | The model for a block written in place: it adds a missing block to a structured file by its keys, and leaves everything else alone.                                    |
+  | `MiseSetting`    | Adds a missing key to `mise.toml`'s `[settings]`, with its comment; a project that has the key keeps it.                                                               |
+  | `Merge`          | Merges a file three ways, from the base of the release the project comes from to the file as the version ships it, both carried; a merge it can't do stops the update. |
 
   A new kind of step is added when none of these fits, with its own tests: an `Apply` that changes only what the release needs, returns the files it changed, and changes nothing in a project that already has the change.
 
