@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: scripts/notes-to-main <tag>
+#
+# Opens, and never merges, a pull request into main that adds the notes of <tag>, a patch released
+# from its line's release/vX.Y branch: from a branch release-notes/<tag> pushed to origin, one commit
+# on main's tip that adds docs/releases/<tag>.md as it is at the tag. Prints the pull request's URL.
+# It opens none, saying why, for a candidate (vX.Y.Z-rc.N), when main already has the file, or when
+# the branch already exists on origin. It leaves the checkout as it is. It needs the tag fetched, a
+# git identity for the commit, push access to origin, and `gh` signed in or GH_TOKEN set. A
+# refusal or failure ends it with status 1 and a line that says why.
+set -euo pipefail
+
+fail() {
+  echo "${GITHUB_ACTIONS:+::error::}notes-to-main: $*" >&2
+  exit 1
+}
+
+[[ $# -eq 1 ]] || {
+  echo "usage: scripts/notes-to-main <tag>" >&2
+  exit 2
+}
+tag=$1
+[[ $tag =~ ^v([0-9]+\.[0-9]+)\.[0-9]+(-rc\.[0-9]+)?$ ]] || {
+  echo "notes-to-main: $tag is not vX.Y.Z or vX.Y.Z-rc.N" >&2
+  exit 2
+}
+line=release/v${BASH_REMATCH[1]}
+if [[ $tag == *-rc.* ]]; then
+  echo "notes-to-main: $tag is a candidate; the notes go to main with its release" >&2
+  exit 0
+fi
+notes=docs/releases/$tag.md
+head=release-notes/$tag
+
+git rev-parse --verify --quiet "refs/tags/$tag^{commit}" >/dev/null || fail "no tag $tag in this repo"
+blob=$(git rev-parse --verify --quiet "refs/tags/$tag:$notes") || fail "$tag has no $notes"
+git fetch --quiet origin +refs/heads/main:refs/remotes/origin/main || fail "could not fetch main from origin"
+main=$(git rev-parse refs/remotes/origin/main)
+if git cat-file -e "$main:$notes" 2>/dev/null; then
+  echo "notes-to-main: main already has $notes" >&2
+  exit 0
+fi
+exists=$(git ls-remote --heads origin "refs/heads/$head") || fail "could not list origin's branches"
+if [[ -n $exists ]]; then
+  echo "notes-to-main: $head already exists on origin; if it has no pull request, open one: gh pr create --base main --head $head" >&2
+  exit 0
+fi
+
+index=$(mktemp -d)
+trap 'rm -rf "$index"' EXIT
+export GIT_INDEX_FILE=$index/index
+git read-tree "$main"
+git update-index --add --cacheinfo "100644,$blob,$notes"
+title="docs(release): add the notes of $tag"
+commit=$(git commit-tree "$(git write-tree)" -p "$main" -m "$title")
+git push --quiet origin "$commit:refs/heads/$head" || fail "could not push $head to origin"
+
+body="Adds the notes of $tag, released from \`$line\`, so \`main\` holds every release's notes.
+
+Before merging, as commits on this branch:
+
+- drop from \`docs/releases/next.md\` the lines $tag carries;
+- add $tag's snapshot for \`autark8s update\`, when it has one.
+
+Opened by the release workflow (\`scripts/notes-to-main\`)."
+gh pr create --base main --head "$head" --title "$title" --body "$body" \
+  || fail "could not open the pull request; open it by hand: gh pr create --base main --head $head"

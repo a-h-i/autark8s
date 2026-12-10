@@ -7,7 +7,10 @@ name: release
 # signed with cosign as this workflow, and given the version just before the release is published.
 # The tag adds the upgrade test from the highest full release below the tag (host-vm with release_tag). Started by hand with a tag and `publish` off, it builds and attests a draft
 # release, checks it, and deletes it; start it on the tag itself:
-# gh workflow run release.yaml --ref <tag> -f tag=<tag>. Only the website event uses the GitHub App.
+# gh workflow run release.yaml --ref <tag> -f tag=<tag>. A tag below the highest published full release
+# is published with --latest=false (scripts/release-latest). Only the website event and notes-to-main use
+# the GitHub App: a published patch from a release/vX.Y branch gets a pull request into main that adds its
+# notes (scripts/notes-to-main), opened with the app's token so main's CI runs on it.
 # The tag must be signed by a key in .github/release-signing-keys/*.asc, as the keys and the
 # verifier stand on main: removing a key there stops it counting for any tag, old commits included.
 on:
@@ -36,6 +39,8 @@ jobs:
     permissions:
       actions: read
       contents: read
+    outputs:
+      branch: ${{ steps.gate.outputs.branch }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -47,10 +52,13 @@ jobs:
           git archive origin/main .github/release-signing-keys scripts/verify-release-tag | tar -x -C "$trusted"
           "$trusted/scripts/verify-release-tag" "$TAG" "$trusted/.github/release-signing-keys"
       - name: The tag's commit passed CI on its branch
+        id: gate
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: scripts/release-gate "$TAG"
+        run: |
+          branch=$(scripts/release-gate "$TAG")
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
   host-vm:
     needs: commit-ci
     uses: ./.github/workflows/host-vm.yaml
@@ -198,11 +206,17 @@ jobs:
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: ${{ runner.temp }}/assets/*
+      - name: Find whether the release is below the highest one
+        id: latest
+        run: echo "flag=$(scripts/release-latest "$TAG")" >> "$GITHUB_OUTPUT"
       - name: Create the draft release
         id: draft
+        env:
+          LATEST: ${{ steps.latest.outputs.flag }}
         run: |
           flags=()
           [[ $TAG != *-rc.* ]] || flags+=(--prerelease)
+          [[ -z $LATEST ]] || flags+=("$LATEST")
           gh release create "$TAG" --draft --verify-tag --title "$TAG" \
             --notes-file "docs/releases/${TAG%%-rc.*}.md" "${flags[@]}" "$RUNNER_TEMP"/assets/*
       - name: Push the OCI artifacts under the commit, and sign them as this workflow
@@ -219,11 +233,14 @@ jobs:
         id: publish
         env:
           OCI_REFS: ${{ steps.oci.outputs.refs }}
+          LATEST: ${{ steps.latest.outputs.flag }}
         run: |
           if [[ $PUBLISH == true ]]; then
             # shellcheck disable=SC2086
             mise exec -- scripts/publish-oci tag "$TAG" $OCI_REFS
-            gh release edit "$TAG" --draft=false
+            flags=()
+            [[ -z $LATEST ]] || flags+=("$LATEST")
+            gh release edit "$TAG" --draft=false "${flags[@]}"
             echo "published=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Delete the draft of a dry run
@@ -250,3 +267,33 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
         run: gh api repos/a-h-i/autark8s.org/dispatches -f event_type=autark8s-release -F "client_payload[tag]=$TAG"
+  notes-to-main:
+    needs: [commit-ci, release]
+    if: needs.release.outputs.published == 'true' && startsWith(needs.commit-ci.outputs.branch, 'release/')
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      # A token of the app's installation on this repository only; it expires within the hour.
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: app
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          token: ${{ steps.app.outputs.token }}
+      - name: Open the pull request that adds the notes to main
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GIT_AUTHOR_NAME: ${{ steps.app.outputs.app-slug }}[bot]
+          GIT_AUTHOR_EMAIL: ${{ steps.app.outputs.app-slug }}[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: ${{ steps.app.outputs.app-slug }}[bot]
+          GIT_COMMITTER_EMAIL: ${{ steps.app.outputs.app-slug }}[bot]@users.noreply.github.com
+        run: |
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+          scripts/notes-to-main "$TAG"
