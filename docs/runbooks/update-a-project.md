@@ -49,6 +49,7 @@ The CLI a v0.0.2 or v0.0.3 project has doesn't know `update`, so the newest rele
 
    - It moves the project to the newest full release GitHub lists. `--to <release>` names another, newer one, a release candidate too. `--yes` runs the two installs at the end without asking.
    - It takes each full release between the pinned one and the target, then the target: from v0.1.0 to v0.4.0, it takes v0.2.0, v0.3.0 and v0.4.0. A release candidate is taken only as the target.
+   - Moving to a newer minor line, it skips a patch release of an older line, made on that line's branch: from v0.0.3 to v0.1.0, it takes v0.1.0 alone, though v0.0.4 is out. A fix lands on `main` first, so v0.1.0 already holds v0.0.4's. From v0.1 on, `--to` takes such a patch: with v0.2.0 out, `--to v0.1.1` takes v0.1.1. A v0.0.x patch is taken by hand, as its release notes say: v0.0.x's CLI has no `update`.
    - It runs the target's CLI when the running one isn't it, after it has verified that CLI ([what it verifies](#what-update-verifies)).
 
 3. **What it refuses,** before it makes the branch or changes a file:
@@ -90,7 +91,7 @@ The CLI a v0.0.2 or v0.0.3 project has doesn't know `update`, so the newest rele
 
 `update` writes the digests every cluster deploys, and runs a CLI, on your machine, before Flux checks anything. So it verifies a release first, and every check runs before a file changes.
 
-- **The platform's artifact,** of every version in the range: the cosign signature on the digest `ghcr.io/a-h-i/autark8s/kubernetes:<version>` names, by the release workflow of `a-h-i/autark8s` run on that version's tag. The digest written into each cluster's `OCIRepository` is the verified one.
+- **The platform's artifact,** of every version in the range: the cosign signature on the digest `ghcr.io/a-h-i/autark8s/kubernetes:<version>` names, by the release workflow of `a-h-i/autark8s` run on that version's tag, at a commit GitHub shows on `main`, or on `release/vX.Y` for the version's own minor line. The digest written into each cluster's `OCIRepository` is the verified one.
 - **The target's CLI,** before it runs, and **the `autark8s-tools` archive** of the version the branch ends on: their build attestation, by the same workflow.
 - **A failed check** stops `update` with no branch made and every file as it was. It names the version, what failed and what cosign or GitHub said. No flag skips a check. A network that can't reach `ghcr.io` or `api.github.com` fails it too. Don't go on with a release whose signature or attestation is refused: ask the maintainers.
 - **A cluster on a mirror:** its `OCIRepository` has no `verify` block, so its Flux checks nothing. `update` reads the digest the mirror's tag names, and writes it only when it equals the verified one on `ghcr.io`; when they differ, or the mirror can't be read, it stops before any file changes. It warns at the start and at the end, naming the cluster and its artifact address: that cluster's Flux deploys each release unverified.
