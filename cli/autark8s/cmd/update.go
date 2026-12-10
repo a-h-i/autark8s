@@ -26,7 +26,11 @@ func updateCommand(version string) *cobra.Command {
 			"`chore(deps): update autark8s to vX.Y.Z`. It changes only files, never a cluster or a host, and pushes nothing.\n\n" +
 			"Each commit moves every pin of the release: `mise.toml`, `ansible/requirements.yml`, each cluster's OpenTofu modules and each cluster's OCIRepository. " +
 			"It refuses a project with uncommitted changes to tracked files, with a pin on a folder, or whose pins name different releases.\n\n" +
-			"When this is not the CLI of the release it moves to, it runs that release's CLI with `mise exec` and leaves the update to it.\n\n" +
+			"Before it makes the branch, it verifies each release's Kubernetes artifact on `ghcr.io` with `cosign`: signed by the release workflow of a-h-i/autark8s, run on the release's tag at a commit on `main`. " +
+			"It pins the digest it verified. For a cluster whose artifact is on a mirror, the digest the mirror's tag names must be the same, whether or not the cluster pins one; the cluster gets a warning: its Flux deploys the release unverified. " +
+			"It verifies the build attestation of the `autark8s-tools` archive it moves to the same way. A check that fails stops the update before it changes anything; no flag skips one.\n\n" +
+			"When this is not the CLI of the release it moves to, it downloads that release's CLI, verifies its build attestation with `cosign` against the same workflow, " +
+			"and runs it from a temporary folder, removed once it exits, to do the update. A CLI that fails the check is not run.\n\n" +
 			"At the end it asks to run `mise install` and `mise run ansible-deps`, and prints each release's notes: what to run on clusters and hosts is there.",
 		Example: "  autark8s update\n  autark8s update --to v0.2.0 --yes",
 		Args:    cobra.NoArgs,
@@ -39,7 +43,8 @@ func updateCommand(version string) *cobra.Command {
 				Root: root, To: to, Yes: yes,
 				Version: version, Marked: os.Getenv(update.TargetRunEnv) != "", Handoff: update.ExecEnv,
 				Releases: update.GitHub{}, Digests: update.Registry{}, Snapshots: update.Registered(),
-				Run: update.Exec, In: cmd.InOrStdin(), Out: cmd.OutOrStdout(),
+				Verify: update.Sigstore{Root: root, Digests: update.Registry{}, Cosign: update.Cosign},
+				Run:    update.Exec, In: cmd.InOrStdin(), Out: cmd.OutOrStdout(),
 			})
 		},
 	}

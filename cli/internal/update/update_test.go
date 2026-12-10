@@ -49,6 +49,52 @@ func (f *fakeDigests) Digest(artifact, tag string, _ bool) (string, error) {
 	return digestOf(tag), nil
 }
 
+// fakeVerifier verifies every version but those in refuse, refuseCLI and refuseTools, whose value is what cosign
+// said; it answers digestOf, and the CLI of a version at cliOf. It records the versions whose tools it checked.
+type fakeVerifier struct {
+	refuse, refuseCLI, refuseTools map[string]string
+	tools                          *[]string
+}
+
+func (f fakeVerifier) Tools(version string) error {
+	if f.tools != nil {
+		*f.tools = append(*f.tools, version)
+	}
+	if said, ok := f.refuseTools[version]; ok {
+		return errors.New(said)
+	}
+	return nil
+}
+
+func (f fakeVerifier) CLI(version string, run func(string) error) error {
+	if said, ok := f.refuseCLI[version]; ok {
+		return errors.New(said)
+	}
+	return run(cliOf(version))
+}
+
+func cliOf(version string) string { return "/cache/" + version + "/autark8s" }
+
+func (f fakeVerifier) Platform(version string) (string, error) {
+	if said, ok := f.refuse[version]; ok {
+		return "", errors.New(said)
+	}
+	return digestOf(version), nil
+}
+
+// mirrorDigests answers digestOf for every artifact but mirror, which answers what it is given.
+type mirrorDigests struct {
+	mirror, digest string
+	err            error
+}
+
+func (m mirrorDigests) Digest(artifact, tag string, _ bool) (string, error) {
+	if artifact == m.mirror {
+		return m.digest, m.err
+	}
+	return digestOf(tag), nil
+}
+
 func digestOf(tag string) string { return fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(tag))) }
 
 // calls records the commands Run was asked for.
@@ -147,6 +193,9 @@ func runUpdate(t *testing.T, root string, o update.Options) (outcome, error) {
 	o.Root, o.Out, o.Run = root, &out, c.run
 	if o.Digests == nil {
 		o.Digests = d
+	}
+	if o.Verify == nil {
+		o.Verify = fakeVerifier{}
 	}
 	if o.Version == "" {
 		o.Version = strings.TrimPrefix(targetOf(o), "v")
@@ -605,7 +654,7 @@ func TestACLIThatIsNotTheTargetsRunsTheTargetsFromTheProjectAndReturnsItsExit(t 
 	if err != h.exit {
 		t.Errorf("error %v, want the target's exit %v", err, h.exit)
 	}
-	if h.cmd != "mise" || strings.Join(h.args, " ") != "exec autark8s@v0.1.0 -- autark8s update --to v0.1.0 --yes" {
+	if h.cmd != cliOf("v0.1.0") || strings.Join(h.args, " ") != "update --to v0.1.0 --yes" {
 		t.Errorf("ran %s %v", h.cmd, h.args)
 	}
 	if h.dir != root {
@@ -625,8 +674,8 @@ func TestTheHandedOffRunIsAlwaysGivenTheTargetAndYesOnlyWhenAsked(t *testing.T) 
 	if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), Version: "0.0.2", Handoff: h.run}); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(h.args, " "); got != "exec autark8s@v0.0.3 -- autark8s update --to v0.0.3" {
-		t.Errorf("ran mise %s", got)
+	if got := strings.Join(h.args, " "); got != "update --to v0.0.3" {
+		t.Errorf("ran %s %s", h.cmd, got)
 	}
 }
 
@@ -791,5 +840,216 @@ func TestTheSignatureCheckIsWrittenInV004sCommitWhereItIsMissing(t *testing.T) {
 	}
 	if got := read(t, root, file("checked")); got != bump(checked, "v0.0.4") {
 		t.Errorf("the cluster that had a check:\n%s", got)
+	}
+}
+
+// unchanged fails unless the project is still at start, on its branch, with no deps/ branch and no file changed.
+func unchanged(t *testing.T, root, start string) {
+	t.Helper()
+	if git(t, root, "rev-parse", "HEAD") != start || git(t, root, "branch", "--list", "deps/*") != "" || git(t, root, "status", "--porcelain") != "" {
+		t.Errorf("the project changed:\n%s\n%s", git(t, root, "branch", "-a"), git(t, root, "status", "--porcelain"))
+	}
+}
+
+func TestAnArtifactWhoseSignatureFailsStopsTheUpdateBeforeAnyChange(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	start := git(t, root, "rev-parse", "HEAD")
+	_, err := runUpdate(t, root, update.Options{
+		Releases: releases(pinned, "v0.0.3", "v0.0.4"), Yes: true,
+		Verify: fakeVerifier{refuse: map[string]string{"v0.0.4": "no matching signatures"}},
+	})
+	if err == nil || !strings.Contains(err.Error(), "v0.0.4") || !strings.Contains(err.Error(), "no matching signatures") {
+		t.Errorf("error %v, want one naming v0.0.4 and what cosign said", err)
+	}
+	unchanged(t, root, start)
+}
+
+// onMirror moves the project's first cluster, which pins a digest, to mirror, and commits it.
+func onMirror(t *testing.T, root, mirror string) {
+	t.Helper()
+	f := "kubernetes/a/a.autark8s.yaml"
+	write(t, root, f, strings.Replace(read(t, root, f), artifact, mirror, 1))
+	git(t, root, "commit", "-qam", "a mirror")
+}
+
+func TestAMirrorWhoseDigestDiffersOrCannotBeReadStopsTheUpdateBeforeAnyChange(t *testing.T) {
+	mirror := "oci://registry.example.com/mirror/kubernetes"
+	for name, d := range map[string]mirrorDigests{
+		"differs":    {mirror: mirror, digest: digestOf("another")},
+		"unreadable": {mirror: mirror, err: errors.New("connection refused")},
+	} {
+		root := newProject(t, pinned, "a", "b")
+		onMirror(t, root, mirror)
+		start := git(t, root, "rev-parse", "HEAD")
+		_, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), Digests: d, Yes: true})
+		if err == nil || !strings.Contains(err.Error(), "v0.0.3") || !strings.Contains(err.Error(), "kubernetes/a/a.autark8s.yaml") {
+			t.Errorf("%s: error %v, want one naming v0.0.3 and the cluster's file", name, err)
+		}
+		unchanged(t, root, start)
+	}
+}
+
+func TestAMirrorWhoseDigestMatchesIsWrittenAndWarnedAboutAtTheStartAndTheEnd(t *testing.T) {
+	mirror := "oci://registry.example.com/mirror/kubernetes"
+	root := newProject(t, pinned, "a", "b")
+	onMirror(t, root, mirror)
+	f := "kubernetes/a/a.autark8s.yaml"
+	before := read(t, root, f)
+
+	res, err := runUpdate(t, root, update.Options{
+		Releases: releases(pinned, "v0.0.3"), Digests: mirrorDigests{mirror: mirror, digest: digestOf("v0.0.3")}, Yes: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := read(t, root, f), bump(before, "v0.0.3"); got != want {
+		t.Errorf("the file:\n%s\nwant:\n%s", got, want)
+	}
+	warning := "warning: cluster a takes the platform from " + mirror
+	first, last := strings.Index(res.out, warning), strings.LastIndex(res.out, warning)
+	if first < 0 || first > strings.Index(res.out, "updating ") || last < strings.Index(res.out, "release notes:") {
+		t.Errorf("want the warning before the update and after the notes:\n%s", res.out)
+	}
+	if strings.Contains(res.out, "cluster b ") {
+		t.Errorf("a cluster on ghcr.io was warned about:\n%s", res.out)
+	}
+}
+
+func TestATargetCLIWhoseAttestationFailsIsNotRun(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	start := git(t, root, "rev-parse", "HEAD")
+	h := &handoff{}
+	_, err := runUpdate(t, root, update.Options{
+		Releases: releases(pinned, "v0.0.3"), Version: "0.0.2", Yes: true, Handoff: h.run,
+		Verify: fakeVerifier{refuseCLI: map[string]string{"v0.0.3": "GitHub holds no attestation of it"}},
+	})
+	if err == nil || !strings.Contains(err.Error(), "v0.0.3") || !strings.Contains(err.Error(), "no attestation") {
+		t.Errorf("error %v, want one naming v0.0.3 and what failed", err)
+	}
+	if h.cmd != "" {
+		t.Errorf("ran %s", h.cmd)
+	}
+	unchanged(t, root, start)
+}
+
+// onMirrorWithoutDigest moves the project's second cluster, which pins no digest, to mirror, and commits it.
+func onMirrorWithoutDigest(t *testing.T, root, mirror string) string {
+	t.Helper()
+	f := "kubernetes/b/b.autark8s.yaml"
+	before := read(t, root, f)
+	if strings.Contains(before, "digest:") {
+		t.Fatalf("the fixture pins a digest:\n%s", before)
+	}
+	write(t, root, f, strings.Replace(before, artifact, mirror, 1))
+	git(t, root, "commit", "-qam", "a mirror without a digest")
+	return f
+}
+
+func TestAMirrorWithoutADigestWhoseTagNamesAnotherDigestStopsTheUpdateBeforeAnyChange(t *testing.T) {
+	mirror := "oci://registry.example.com/mirror/kubernetes"
+	for name, d := range map[string]mirrorDigests{
+		"differs":    {mirror: mirror, digest: digestOf("another")},
+		"unreadable": {mirror: mirror, err: errors.New("connection refused")},
+	} {
+		root := newProject(t, pinned, "a", "b")
+		f := onMirrorWithoutDigest(t, root, mirror)
+		start := git(t, root, "rev-parse", "HEAD")
+		_, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), Digests: d, Yes: true})
+		if err == nil || !strings.Contains(err.Error(), "v0.0.3") || !strings.Contains(err.Error(), f) {
+			t.Errorf("%s: error %v, want one naming v0.0.3 and the cluster's file", name, err)
+		}
+		unchanged(t, root, start)
+	}
+}
+
+func TestAMirrorWithoutADigestWhoseTagMatchesIsWarnedAboutAndGetsNoDigest(t *testing.T) {
+	mirror := "oci://registry.example.com/mirror/kubernetes"
+	root := newProject(t, pinned, "a", "b")
+	f := onMirrorWithoutDigest(t, root, mirror)
+	before := read(t, root, f)
+
+	res, err := runUpdate(t, root, update.Options{
+		Releases: releases(pinned, "v0.0.3"), Digests: mirrorDigests{mirror: mirror, digest: digestOf("v0.0.3")}, Yes: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := read(t, root, f), bump(before, "v0.0.3"); got != want || strings.Contains(got, "digest:") {
+		t.Errorf("the file:\n%s\nwant:\n%s", got, want)
+	}
+	if !strings.Contains(res.out, "warning: cluster b takes the platform from "+mirror) {
+		t.Errorf("no warning about cluster b:\n%s", res.out)
+	}
+}
+
+// releaseAgeLines is what init writes into mise.toml's [settings] to exempt the release's tools from mise's minimum release age.
+const releaseAgeLines = "# A new release of autark8s installs without mise's minimum release age; `autark8s update` verifies its attestation itself.\n" +
+	"minimum_release_age_excludes = [\"autark8s\", \"autark8s-tools\"]\n"
+
+func TestAProjectMadeBeforeTheReleaseAgeExcludesGetsThemInV004sCommitAsInitWritesThem(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	want := read(t, root, "mise.toml")
+	if !strings.Contains(want, releaseAgeLines) {
+		t.Fatalf("init does not write the excludes:\n%s", want)
+	}
+	write(t, root, "mise.toml", strings.Replace(want, releaseAgeLines, "", 1))
+	git(t, root, "commit", "-qam", "mise.toml as v0.0.2 wrote it")
+
+	if _, err := runUpdate(t, root, update.Options{
+		Releases: releases(pinned, "v0.0.3", "v0.0.4"), Snapshots: update.Registered(), Yes: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, root, "mise.toml"); got != bump(want, "v0.0.4") {
+		t.Errorf("mise.toml:\n%s\nwant:\n%s", got, bump(want, "v0.0.4"))
+	}
+	changed := strings.Fields(git(t, root, "diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"))
+	if !slices.Contains(changed, "mise.toml") {
+		t.Errorf("v0.0.4's commit does not change mise.toml: %v", changed)
+	}
+}
+
+func TestAProjectThatListsTheReleaseAgeExcludesKeepsThemAsTheyAre(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	mine := "minimum_release_age_excludes = [\"autark8s\", \"jq\"] # mine\n"
+	write(t, root, "mise.toml", strings.Replace(read(t, root, "mise.toml"), releaseAgeLines, mine, 1))
+	git(t, root, "commit", "-qam", "my own excludes")
+	before := read(t, root, "mise.toml")
+
+	if _, err := runUpdate(t, root, update.Options{
+		Releases: releases(pinned, "v0.0.3", "v0.0.4"), Snapshots: update.Registered(), Yes: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, root, "mise.toml"); got != bump(before, "v0.0.4") {
+		t.Errorf("mise.toml:\n%s\nwant:\n%s", got, bump(before, "v0.0.4"))
+	}
+}
+
+func TestAToolsArchiveWhoseAttestationFailsStopsTheUpdateBeforeAnyChange(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	start := git(t, root, "rev-parse", "HEAD")
+	_, err := runUpdate(t, root, update.Options{
+		Releases: releases(pinned, "v0.0.3"), Yes: true,
+		Verify: fakeVerifier{refuseTools: map[string]string{"v0.0.3": "no matching CertificateIdentity"}},
+	})
+	if err == nil || !strings.Contains(err.Error(), "v0.0.3") || !strings.Contains(err.Error(), "no matching CertificateIdentity") {
+		t.Errorf("error %v, want one naming v0.0.3 and what cosign said", err)
+	}
+	unchanged(t, root, start)
+}
+
+func TestTheToolsVerifiedAreThoseOfTheVersionTheUpdateEndsOn(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	var checked []string
+	if _, err := runUpdate(t, root, update.Options{
+		Releases: releases(pinned, "v0.0.3", "v0.0.4"), Yes: true,
+		Snapshots: update.Snapshots{"v0.0.3": {Steps: []update.Step{update.PinStep{}}, DeployAlone: true}},
+		Verify:    fakeVerifier{tools: &checked},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(checked, []string{"v0.0.3"}) {
+		t.Errorf("checked the tools of %v, want v0.0.3's, where the update ends", checked)
 	}
 }

@@ -34,6 +34,8 @@ lockfile_platforms = [
   "macos-x64",
   "macos-arm64",
 ]
+# A new release of autark8s installs without mise's minimum release age; `autark8s update` verifies its attestation itself.
+minimum_release_age_excludes = ["autark8s", "autark8s-tools"]
 
 # `mise run check`: the static checks and the admin key checks, in parallel.
 [tasks.check]

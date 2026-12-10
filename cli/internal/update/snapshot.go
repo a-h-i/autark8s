@@ -43,8 +43,15 @@ const signatureCheckRelease = "v0.0.4"
 
 // registered is the CLI's own registry. A version is added here, in the release that makes it.
 var registered = Snapshots{
-	signatureCheckRelease: {Steps: []Step{PinStep{}, SignatureCheck{}}},
+	signatureCheckRelease: {Steps: []Step{PinStep{}, SignatureCheck{}, releaseAgeExcludes}},
 	"v0.0.3":              {Steps: []Step{PinStep{}, AddFile{Path: ".gitleaks.toml", Content: gitleaksV003}}},
+}
+
+// releaseAgeExcludes exempts the release's own tools from mise's minimum release age, as v0.0.4's init writes it.
+var releaseAgeExcludes = MiseSetting{
+	Key:     "minimum_release_age_excludes",
+	Value:   `["autark8s", "autark8s-tools"]`,
+	Comment: "# A new release of autark8s installs without mise's minimum release age; `autark8s update` verifies its attestation itself.",
 }
 
 // gitleaksV003 is .gitleaks.toml as v0.0.3 ships it.
