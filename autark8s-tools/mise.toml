@@ -33,7 +33,7 @@ kubectl = "1.37.3"
 # kubectl oidc-login: sign-in through the OpenID Connect provider (autark8s-kubeconfig --oidc).
 kubelogin = "1.36.5"
 # helm installs Cilium and the Flux Operator before Flux runs (autark8s-cluster-bootstrap).
-helm = "4.3.2"
+helm = "4.3.3"
 # kustomize builds the overlays (autark8s-cluster-bootstrap).
 kustomize = "5.8.3"
 # kubeconform validates what each cluster's folders build (the kustomize check).
