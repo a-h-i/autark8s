@@ -33,7 +33,7 @@ What the local engine provides through it:
 A host VM presents what its host file declares.
 
 - **Memory and CPUs** as declared. Memory is taken from the workstation only when touched, so the workstation is overcommitted.
-- **Drives** by type, model, serial and capacity, as sparse files: NVMe, SATA SSD and HDD. The QEMU on this workstation (11.1) lets an NVMe drive carry a model and a serial, and a SATA drive a model, a serial and a rotation rate, which is what a drive's ID in a host file is made of. Not yet tried end to end.
+- **Drives** by type, model, serial and capacity, as sparse files: NVMe, SATA SSD and HDD. QEMU gives an NVMe drive a model and a serial, and a SATA drive a model, a serial and a rotation rate; the guest then shows the ID a host file carries, and the right type. Tried: [findings.md](findings.md).
 - **The uplink** with the MAC address the host file declares.
 - **Size is not what matters.** A fixture's hosts can be small, as long as each fits a couple of nodes.
 - **Fixtures are small.** Maintainers do not run 128 GiB hosts for local fixtures and end-to-end tests. The fixtures the dev platform runs declare small hosts, sized for a workstation; fidelity comes from the mechanisms in the list below, not from size.
@@ -56,9 +56,12 @@ No chart is modified.
 
 - **DNS:** a third DNS provider variant, `rfc2136`, beside `route53` and `azure-dns`, for external-dns and for the certificate issuer's DNS-01 solver. Both tools speak RFC 2136 with TSIG.
 - **Certificates:** the issuer's ACME server and CA bundle become settings. `caBundle` is a field of the ClusterIssuer, which is the platform's own manifest.
-- **A platform feature, not a dev-only one:** an adopter with their own DNS server and a private CA uses the same variant.
+- **cert-manager resolves through the local DNS server:** its recursive nameservers become a setting of the variant. With the cluster's DNS it cannot find an `.internal` zone, and the challenge never completes.
+- **The same variant for the cluster's API records:** the OpenTofu root writes them through its own DNS provider list, which gets `rfc2136` too.
+- **A project's private CA is trusted by whatever calls the identity provider:** the Kubernetes API server, Grafana, and kubelogin through the kubeconfig. The platform has no setting for it today.
+- **A platform feature, not a dev-only one:** an adopter with their own DNS server and a private CA uses the same variant and the same settings.
 
-Not yet checked against the pinned versions of cert-manager and external-dns.
+Tried against the pinned cert-manager and external-dns, outside Flux: [findings.md](findings.md). The issuer's name, `letsencrypt-dns01`, is named by the apps' Certificates: Q18.
 
 ## 6. Components
 
@@ -109,6 +112,6 @@ Applying a project to the dev platform is ordering its hardware: the servers exi
 | Git service   | Hosts the project's repository for Flux to sync from                                                             | Yes             |
 | CLI           | Operates the engine                                                                                              | Yes             |
 | Web server    | Shows the platform's state                                                                                       | Later           |
-| OIDC stand-in | A ready-made mock OIDC server; one config file per claim shape                                                   | Yes             |
+| OIDC stand-in | A ready-made mock OIDC server; one issuer, a signing key of the engine's                                         | Yes             |
 
 Written in Go, like the `autark8s` CLI, on one shared protocol package. The daemons are systemd units: the root daemon a system unit, the rest user units.
