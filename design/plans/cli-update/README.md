@@ -54,11 +54,11 @@ A plan, not a description of the repo: nothing here is built yet.
   - the command to go on and the command to give up, each naming the CLI that started the update, so it runs the same CLI the operator ran:
 
     ```text
-    stopped at v0.0.7 on branch deps/autark8s; committed: v0.0.6
+    stopped at v0.1.2 on branch deps/autark8s; committed: v0.1.1
     fix these files, then go on or give up:
       kubernetes/observability/apps/lgtm/alertmanager-patch.yaml: conflict
-    go on:   mise exec autark8s@v0.0.5 -- autark8s update --continue
-    give up: mise exec autark8s@v0.0.5 -- autark8s update --abort
+    go on:   mise exec autark8s@v0.1.0 -- autark8s update --continue
+    give up: mise exec autark8s@v0.1.0 -- autark8s update --abort
     ```
 
     The handed-off run learns the starting CLI's release from the variable that marks it: its value is that release, not `1`. A dev build that started it prints `autark8s update --continue`.
@@ -85,12 +85,15 @@ A plan, not a description of the repo: nothing here is built yet.
 - **kyaml is relied on only once tests show it merges untyped HelmRelease values:** a list of maps keyed by `name` with an entry added on each side, a key theirs removed, and a key the adopter added. `spec.values` has no schema, so nothing but the keys tells kyaml how to merge it. Until the tests pass, or if they can't, the step goes from `git merge-file` straight to the stop.
 - **Not yq, not kustomize's strategic merge.** yq has no three-way merge: it overlays one file on another. A strategic merge needs a schema to merge a list by key; without one, as in `spec.values`, a list is replaced whole.
 
-## The first merge: the Alertmanager patch
+## The first merge: the Alertmanager fix
 
-- **The next release from `main` merges each cluster's `kubernetes/<cluster>/apps/lgtm/alertmanager-patch.yaml`** to the shape of #183's fix: a sidecar that renders the tenants' configs, since Mimir rejects a setting that reads a file. Its snapshot carries the base, the file as v0.0.2 and v0.0.3 ship it (the same in both), and theirs, the file as the release ships it.
-- **The file is a starter file, not a template,** so the carried base and theirs are the same for every project.
-- **A cluster without lgtm has no such file,** and is left alone.
-- **A project that took the fix by hand,** from the release note of #183 or from a patch release, has ours equal to theirs, and nothing changes. A patch release of v0.0.3 that ships the fix in another shape adds its file as a base.
+- **v0.1.0's snapshot merges two files of #183's fix** with the merge step, one pair of base and theirs each:
+  - each cluster's `kubernetes/<cluster>/apps/lgtm/alertmanager-patch.yaml`, to the shape of the fix: a sidecar that renders the tenants' configs, since Mimir rejects a setting that reads a file;
+  - each cluster's `kubernetes/<cluster>/configs/platform-monitoring/lgtm/mimir.yaml`, which gains the alert `MimirTenantWithoutAlertmanager`.
+- **The bases are the files as v0.0.2 and v0.0.3 ship them,** the same in both. Theirs is each file as v0.1.0 ships it, from `main`. `mimir.yaml`'s theirs carries the alert `MimirTenantNearSeriesLimit` too, which `main` added after v0.0.3: a project takes it with the merge, as a release ships it.
+- **Both are starter files, not templates,** so the carried bases and theirs are the same for every project.
+- **A cluster without lgtm has neither file,** and is left alone. A cluster with lgtm but without its monitoring has no `mimir.yaml`, and only its patch is merged.
+- **A project that took the fix by hand,** from the release note of #183 or from v0.0.4, has ours equal to theirs, and nothing changes. When v0.0.4 ships either file in another shape than v0.1.0, its file is that file's base for a project coming from v0.0.4.
 
 ## What `update` verifies
 
@@ -100,7 +103,7 @@ A plan, not a description of the repo: nothing here is built yet.
 - **The platform's artifact is verified before its digest is pinned.** For each version, `update` reads the digest that `ghcr.io/a-h-i/autark8s/kubernetes:<version>` names, then verifies the cosign signature on that digest, not on the tag, so the tag can't move between the check and the pin. The identity is the one the tools' `verify_platform` checks: keyless, issued by GitHub Actions, the release workflow `.github/workflows/release.yaml` of `a-h-i/autark8s` run on `refs/tags/<version>`, at a commit on `main`. `update` runs `cosign`, a tool every project already pins, as `verify_platform` does. The digest written into each cluster's OCIRepository is the one verified.
 - **A cluster on a mirror gets the verified digest, or `update` stops.** Its OCIRepository has no `verify` block, so its Flux verifies nothing. `update` reads the digest the mirror's tag names, and writes it only when it equals the digest verified on `ghcr.io`; when they differ, or the mirror can't be read, it stops before any file changes. It writes no `verify` block, and warns, at the start and in the summary at the end, that the cluster's Flux deploys the release unverified, naming the cluster and its artifact address.
 - **The target's CLI is verified before it runs.** `[tool_alias]` names `github:a-h-i/autark8s`. mise's `github:` backend checks a release's GitHub artifact attestation when there is one, and installs a release with none, so it can't refuse a forged release. Immutable releases, on for the repository, keep a published asset from being replaced, but not a release from being published by hand; and GitHub's own release attestation, which every asset of an immutable release gets, names only the repository. So the check requires the build attestation the release workflow makes with `actions/attest-build-provenance`, against the same workflow identity as the artifact. Only a CLI that passes it runs; how it is checked and run is settled by a spike (below). The run it starts, marked as the target's run, doesn't verify itself again.
-- **The two tools skip mise's minimum release age.** mise waits a day after a release before it installs it, by default. `mise.toml` lists `autark8s` and `autark8s-tools` in `minimum_release_age_excludes`, because `update` verifies their attestation itself: the target's CLI before it runs, and the `autark8s-tools` archive of the version the branch ends on before the branch is made. `init` writes the setting, and the v0.0.4 snapshot writes it into a project that lacks it.
+- **The two tools skip mise's minimum release age.** mise waits a day after a release before it installs it, by default. `mise.toml` lists `autark8s` and `autark8s-tools` in `minimum_release_age_excludes`, because `update` verifies their attestation itself: the target's CLI before it runs, and the `autark8s-tools` archive of the version the branch ends on before the branch is made. `init` writes the setting, and the v0.1.0 snapshot writes it into a project that lacks it.
 - **The tag's signature is checked by the release workflow.** It builds nothing from a tag that isn't signed by a key in `main`'s `.github/release-signing-keys/` (`scripts/verify-release-tag`), so an artifact or a CLI with the workflow's identity at `refs/tags/<version>` comes from a signed tag. `update` checks no key itself.
 - **What `update` can't verify:**
   - **The first update.** v0.0.2's CLI has no `update`, so the operator starts the new CLI by hand with `mise exec`, and only mise checks it, which accepts a release without an attestation. Its release notes give the command to verify the archive first (`gh attestation verify`). For a day after a release, its project doesn't exempt the tools from mise's minimum release age yet, so the command, run after `gh attestation verify`, needs `MISE_MINIMUM_RELEASE_AGE=0`; the docs iteration writes this into the procedure.
@@ -111,7 +114,7 @@ A plan, not a description of the repo: nothing here is built yet.
 ## The first update
 
 - **A v0.0.2 project's CLI has no `update`.** The first one is started with the new CLI by hand, from the project: `mise exec autark8s@<release> -- autark8s update`. Its release notes say so.
-- **It ships with the platform's signature check (#107).** #107 merges into `main` before the stack, and `main`'s next release is the one that brings `update`: the first whose cluster files verify the platform's cosign signature. A release needed before then is cut from a hotfix tag, with the fixes cherry-picked and without #107.
+- **It ships with the platform's signature check (#107).** #107 merges into `main` before the stack, and `main`'s next release, v0.1.0, is the one that brings `update`: the first whose cluster files verify the platform's cosign signature. A release needed before then is cut from a hotfix tag, with the fixes cherry-picked and without #107.
 - **Its snapshot adds `.gitleaks.toml`, and writes #107's `verify` block into each cluster's OCIRepository,** both carried in the snapshot. The block goes only where `init` would write it today: an OCIRepository at `oci://ghcr.io/<owner>/<repo>/kubernetes` with no `verify` yet; one at a mirror is left without one, as `autark8s add cluster:kubernetes` leaves it, and `update` warns about it ([below](#what-update-verifies)). Its release notes say that Flux's source-controller must reach `rekor.sigstore.dev`. Nothing else: the other starter changes since v0.0.2 (the admin key checks' tasks and `task.output` in `mise.toml`) are left to the adopter.
 
 ## Out of scope
@@ -146,7 +149,7 @@ Checked with mise 2026.12.5, in a copy of `examples/reference/` with an empty mi
 
 To settle before the verify iteration is built. mise's `github:` backend takes `slsa_signer_identity` and `slsa_signer_issuer`, which refuse a release without verifiable provenance from that workflow. Check whether, set on `autark8s` in a project's `mise.toml`, they accept the build attestation of a real release and refuse one without it, and whether `mise lock` keeps them.
 
-- **If they do,** `init` and the v0.0.4 snapshot write them, and `update` keeps `mise exec autark8s@<target>`: one install path, and `mise install` refuses an unattested CLI too.
+- **If they do,** `init` and the v0.1.0 snapshot write them, and `update` keeps `mise exec autark8s@<target>`: one install path, and `mise install` refuses an unattested CLI too.
 - **If not,** `update` checks the archive itself (`gh attestation verify` or `cosign verify-blob-attestation` with the workflow identity), unpacks it into its cache by its checksum, and runs it from there.
 
 **Result: they don't; `update` checks the archive itself, with `cosign`.** Checked with mise 2026.12.5 and v0.0.3, in a copy of `examples/reference/` with empty mise data, cache and state folders. With both options set to the release workflow, `mise exec autark8s@v0.0.3` installed and ran the CLI, but it did so too with the identity of another workflow (`ci.yaml`) and of another repository: mise verifies the release's GitHub artifact attestations first, which name only the repository, and checks the signer only on SLSA provenance, which the release doesn't publish. With the attestations check off, the options refuse every release, the real one too. `mise lock` keeps the options in `mise.toml`, and records only `provenance = "github-attestations"`. `cosign verify-blob-attestation`, given the archive and the provenance bundle GitHub's attestations API holds for its checksum, verifies v0.0.3's with the workflow's identity and refuses the identity of `ci.yaml`. `update` runs it the way it runs `cosign verify` on the platform's artifact: `cosign` is pinned by every project, and `gh` isn't. It unpacks the verified CLI into a temporary folder and runs it from there, and removes the folder once the run exits: it downloads and verifies the archive on every run anyway, so it keeps no cache.
