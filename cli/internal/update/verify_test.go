@@ -154,39 +154,55 @@ func releaseAsset(t *testing.T, asset string, archive []byte, bundles int) (upda
 	}), sum
 }
 
-func TestACLIWhoseAttestationVerifiesIsUnpackedIntoTheCacheByItsChecksum(t *testing.T) {
-	gh, sum := cliRelease(t, "the CLI", 2)
-	cache := t.TempDir()
-	cosign := &fakeCosign{said: "none of the attestations matched", refuse: 1}
-	s := update.Sigstore{GitHub: gh, Cosign: cosign.run, Cache: cache}
-	bin, err := s.CLI("v0.0.3")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if bin != filepath.Join(cache, sum, "autark8s") {
-		t.Errorf("the CLI is at %s, want it in the cache by its checksum", bin)
-	}
-	if got, err := os.ReadFile(bin); err != nil || string(got) != "the CLI" {
-		t.Errorf("the CLI holds %q (%v)", got, err)
-	}
-	if info, err := os.Stat(bin); err != nil || info.Mode().Perm()&0o100 == 0 {
-		t.Errorf("the CLI is not executable: %v", err)
-	}
-	if len(cosign.runs) != 2 {
-		t.Fatalf("cosign ran %d times, want once for each attestation up to one that verifies", len(cosign.runs))
-	}
-	args := cosign.runs[1]
-	if args[0] != "verify-blob-attestation" || flag(args, "--type") != "https://slsa.dev/provenance/v1" ||
-		flag(args, "--certificate-identity") != "https://github.com/a-h-i/autark8s/.github/workflows/release.yaml@refs/tags/v0.0.3" ||
-		flag(args, "--certificate-github-workflow-sha") != tagCommit || !strings.HasSuffix(args[len(args)-1], ".tar.gz") {
-		t.Errorf("cosign %v does not verify the archive's provenance from the release workflow", args)
-	}
-	if entries, _ := os.ReadDir(cache); len(entries) != 1 {
-		t.Errorf("the cache holds %d entries, want only the CLI's folder", len(entries))
+// tempDir points the OS temporary folder at a new empty folder, and returns it.
+func tempDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("TMPDIR", dir)
+	return dir
+}
+
+func TestAVerifiedCLIRunsFromATemporaryFolderThatIsGoneAfterTheRun(t *testing.T) {
+	for name, exit := range map[string]error{"succeeds": nil, "fails": errors.New("exit status 3")} {
+		gh, _ := cliRelease(t, "the CLI", 2)
+		tmp := tempDir(t)
+		cosign := &fakeCosign{said: "none of the attestations matched", refuse: 1}
+		var bin string
+		err := update.Sigstore{GitHub: gh, Cosign: cosign.run}.CLI("v0.0.3", func(path string) error {
+			bin = path
+			if !strings.HasPrefix(path, tmp+string(filepath.Separator)) {
+				t.Errorf("%s: the CLI is at %s, not in the temporary folder %s", name, path, tmp)
+			}
+			if got, err := os.ReadFile(path); err != nil || string(got) != "the CLI" {
+				t.Errorf("%s: the CLI holds %q (%v)", name, got, err)
+			}
+			if info, err := os.Stat(path); err != nil || info.Mode().Perm()&0o100 == 0 {
+				t.Errorf("%s: the CLI is not executable: %v", name, err)
+			}
+			return exit
+		})
+		if err != exit {
+			t.Errorf("%s: error %v, want the run's %v", name, err, exit)
+		}
+		if bin == "" {
+			t.Fatalf("%s: the CLI did not run", name)
+		}
+		if entries, _ := os.ReadDir(tmp); len(entries) != 0 {
+			t.Errorf("%s: the temporary folder holds %d entries after the run", name, len(entries))
+		}
+		if len(cosign.runs) != 2 {
+			t.Fatalf("%s: cosign ran %d times, want once for each attestation up to one that verifies", name, len(cosign.runs))
+		}
+		args := cosign.runs[1]
+		if args[0] != "verify-blob-attestation" || flag(args, "--type") != "https://slsa.dev/provenance/v1" ||
+			flag(args, "--certificate-identity") != "https://github.com/a-h-i/autark8s/.github/workflows/release.yaml@refs/tags/v0.0.3" ||
+			flag(args, "--certificate-github-workflow-sha") != tagCommit || !strings.HasSuffix(args[len(args)-1], ".tar.gz") {
+			t.Errorf("%s: cosign %v does not verify the archive's provenance from the release workflow", name, args)
+		}
 	}
 }
 
-func TestACLIWithoutAnAttestationThatVerifiesIsNotUnpacked(t *testing.T) {
+func TestACLIWithoutAnAttestationThatVerifiesDoesNotRun(t *testing.T) {
 	for name, c := range map[string]struct {
 		bundles int
 		said    string
@@ -195,14 +211,17 @@ func TestACLIWithoutAnAttestationThatVerifiesIsNotUnpacked(t *testing.T) {
 		"refused": {2, "no matching CertificateIdentity"},
 	} {
 		gh, _ := cliRelease(t, "a forged CLI", c.bundles)
-		cache := t.TempDir()
+		tmp := tempDir(t)
 		cosign := &fakeCosign{said: "no matching CertificateIdentity"}
-		_, err := update.Sigstore{GitHub: gh, Cosign: cosign.run, Cache: cache}.CLI("v0.0.3")
+		err := update.Sigstore{GitHub: gh, Cosign: cosign.run}.CLI("v0.0.3", func(string) error {
+			t.Errorf("%s: the CLI ran", name)
+			return nil
+		})
 		if err == nil || !strings.Contains(err.Error(), c.said) {
 			t.Errorf("%s: error %v, want one saying %q", name, err, c.said)
 		}
-		if entries, _ := os.ReadDir(cache); len(entries) != 0 {
-			t.Errorf("%s: the cache holds %d entries", name, len(entries))
+		if entries, _ := os.ReadDir(tmp); len(entries) != 0 {
+			t.Errorf("%s: the temporary folder holds %d entries", name, len(entries))
 		}
 	}
 }

@@ -30,7 +30,7 @@ func updateCommand(version string) *cobra.Command {
 			"It pins the digest it verified. For a cluster whose artifact is on a mirror, the digest the mirror's tag names must be the same, whether or not the cluster pins one; the cluster gets a warning: its Flux deploys the release unverified. " +
 			"It verifies the build attestation of the `autark8s-tools` archive it moves to the same way. A check that fails stops the update before it changes anything; no flag skips one.\n\n" +
 			"When this is not the CLI of the release it moves to, it downloads that release's CLI, verifies its build attestation with `cosign` against the same workflow, " +
-			"and runs it from `${XDG_CACHE_HOME:-~/.cache}/autark8s/cli/` to do the update. A CLI that fails the check is not run.\n\n" +
+			"and runs it from a temporary folder, removed once it exits, to do the update. A CLI that fails the check is not run.\n\n" +
 			"At the end it asks to run `mise install` and `mise run ansible-deps`, and prints each release's notes: what to run on clusters and hosts is there.",
 		Example: "  autark8s update\n  autark8s update --to v0.2.0 --yes",
 		Args:    cobra.NoArgs,

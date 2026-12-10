@@ -66,11 +66,11 @@ func (f fakeVerifier) Tools(version string) error {
 	return nil
 }
 
-func (f fakeVerifier) CLI(version string) (string, error) {
+func (f fakeVerifier) CLI(version string, run func(string) error) error {
 	if said, ok := f.refuseCLI[version]; ok {
-		return "", errors.New(said)
+		return errors.New(said)
 	}
-	return cliOf(version), nil
+	return run(cliOf(version))
 }
 
 func cliOf(version string) string { return "/cache/" + version + "/autark8s" }
