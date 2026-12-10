@@ -8,6 +8,8 @@ A plan, not a description of the repo: nothing here is built yet.
 
 **Where it will live:** `dev-platform/`, a new top-level folder.
 
+**Tracked in:** [#140](https://github.com/a-h-i/autark8s/issues/140).
+
 **State:** being designed. Nothing is decided beyond [decisions.md](decisions.md).
 
 | File                         | Holds                                              |
