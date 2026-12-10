@@ -438,7 +438,7 @@ nothing_destructive() {
   nothing_destructive
 }
 
-@test "the kickstart writes the autark8s key and repository and installs the host's packages; a test's repository and key take their place" {
+@test "the kickstart carries the collection's autark8s key and repository; a test's repository and key take their place" {
   scenario host-1-rescue-with-signatures
   passphrase correct-horse-battery-staple
   play -e install_host=host-1 --check
@@ -448,7 +448,6 @@ nothing_destructive() {
   [[ "$output" == *"autark8s_key='-----BEGIN PGP PUBLIC KEY BLOCK-----"* ]]
   [[ "$output" == *'baseurl=https://rpm.autark8s.org/almalinux/$releasever/$basearch/'* ]]
   [[ "$output" == *'"gpgcheck=1"'*'"repo_gpgcheck=1"'* ]]
-  [[ "$output" == *'"dnf install -y epel-release"'*'"dnf install -y --setopt=install_weak_deps=False autark8s-host"'* ]]
   echo "a key made for a test" >"$BATS_TEST_TMPDIR/test.key"
   play -e install_host=host-1 --check -e autark8s_repo_url=http://192.0.2.80:8000 -e "autark8s_repo_key=$BATS_TEST_TMPDIR/test.key"
   [ "$status" -eq 0 ] || {
