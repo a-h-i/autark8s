@@ -1,7 +1,7 @@
 name: release
 # Publishes a release when a tag vX.Y.Z or vX.Y.Z-rc.N is pushed. The tag's commit already ran its
 # own tests on its push to main or to its line's release/vX.Y branch: scripts/release-gate holds the
-# gate. For host-vm and install-vm a run started by hand on that branch counts like a push run:
+# gate. For bsd-userland, host-vm and install-vm a run started by hand on that branch counts like a push run:
 # gh workflow run host-vm.yaml --ref <branch>, with no inputs, since the gate cannot see a base chosen by hand.
 # The two OCI artifacts go to ghcr.io/<this repo>/kubernetes and /tofu (scripts/publish-oci): pushed under the commit,
 # signed with cosign as this workflow, and given the version just before the release is published.

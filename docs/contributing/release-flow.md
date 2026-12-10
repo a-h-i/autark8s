@@ -49,7 +49,13 @@ The commit goes to `main` like any other, and its CI runs. The tag goes on that 
 
 ## 3. The gate
 
-The release workflow first checks that the tag's commit was tested. It refuses the release unless all of these hold:
+The release workflow first checks that the tag's commit was tested, with [scripts/release-gate](../../scripts/release-gate), on the tag's branch:
+
+- **`main`** when the commit is on `main`;
+- **else `release/vX.Y`,** for the tag's own minor, when the commit is on that branch;
+- **else none:** the tag is refused. A tag `v0.1.2` on `release/v0.0` is refused.
+
+It refuses the release unless all of these hold, counting only runs on the tag's branch:
 
 - **The workflow runs on the tag.** A run started by hand must be started on the tag itself.
 - **The tag is signed by a release signing key.** It is an annotated tag, signed with OpenPGP by a key in `.github/release-signing-keys/` on `main` (see [Release signing keys](#release-signing-keys)).
@@ -61,13 +67,21 @@ The release workflow first checks that the tag's commit was tested. It refuses t
 
 - a later push that starts the workflow;
 - a rerun of the failed run that turns it green;
-- for `host-vm` and `install-vm` only, a run started by hand on `main`, which counts like a push run:
+- for `bsd-userland`, `host-vm` and `install-vm`, a run started by hand on the tag's branch, which counts like a push run:
 
   ```sh
   gh workflow run host-vm.yaml --ref main
   ```
 
   Start it with no inputs. `host-vm` takes a `base` input, and the gate cannot see a base chosen by hand.
+
+A run on `main` never stands in for a release branch's. So when a release branch is cut, start the three workflows on it by hand, or a tag whose branch no push has run them on is refused:
+
+```sh
+gh workflow run bsd-userland.yaml --ref release/vX.Y
+gh workflow run host-vm.yaml --ref release/vX.Y
+gh workflow run install-vm.yaml --ref release/vX.Y
+```
 
 ### Release signing keys
 

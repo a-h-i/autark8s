@@ -15,6 +15,7 @@ on:
       - .github/workflows/bsd-userland.yaml
   pull_request:
     paths: *paths
+  workflow_dispatch:
 permissions:
   contents: read
 # A newer run cancels an older one of the same event and ref; a tag's runs are never cancelled.

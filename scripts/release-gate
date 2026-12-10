@@ -11,9 +11,8 @@
 # on neither is refused. On that branch:
 #   - every push run on the commit succeeded, the release workflow aside;
 #   - check ran on the commit;
-#   - for bsd-userland, host-vm and install-vm, the newest run at or before the commit
-#     succeeded, a run started by hand counting for the two VM workflows. A release
-#     branch with no such run takes main's newest run at or before the commit.
+#   - for bsd-userland, host-vm and install-vm, the newest push run, or run started by
+#     hand, at or before the commit succeeded.
 # With GITHUB_SHA set, it must be the tag's commit. It reads the runs with `gh`, signed
 # in or with GH_TOKEN set, and the history from the repo it runs in, whose tag and
 # origin branches must be fetched. Each refusal ends it with status 1 and a line that
@@ -58,21 +57,21 @@ echo "$runs" | jq -r '.[] | "\(.workflowName): \(.status) \(.conclusion)"' >&2
 bad=$(echo "$runs" | jq -r '.[] | select(.status != "completed" or .conclusion != "success") | .workflowName' | sort -u)
 [[ -z $bad ]] || fail "not a success on $sha on $branch: $(echo "$bad" | paste -sd, -)"
 
-# Judges the newest run of $1 at or before the commit among $2's runs; returns 3 when there is none.
+# Judges the newest run of $1 on the branch at or before the commit; returns 3 when there is none.
 newest_run() {
-  local workflow=$1 runs_of=$2 list id head event status conclusion
-  list=$(gh run list --workflow "$workflow.yaml" --branch "$runs_of" --limit 100 \
+  local workflow=$1 list id head event status conclusion
+  list=$(gh run list --workflow "$workflow.yaml" --branch "$branch" --limit 100 \
     --json databaseId,headSha,event,status,conclusion \
     --jq '.[] | select(.event == "push" or .event == "workflow_dispatch") | [.databaseId, .headSha, .event, .status, .conclusion] | @tsv') \
-    || fail "gh run list failed for $workflow on $runs_of"
+    || fail "gh run list failed for $workflow on $branch"
   while IFS=$'\t' read -r id head event status conclusion; do
-    # A run started by hand counts for the two VM workflows only.
-    if [[ $event == workflow_dispatch && $workflow != host-vm && $workflow != install-vm ]]; then
+    # A run started by hand counts for every workflow but check.
+    if [[ $event == workflow_dispatch && $workflow == check ]]; then
       continue
     fi
     if [[ $head == "$sha" ]] || { [[ $workflow != check ]] && git merge-base --is-ancestor "$head" "$sha" 2>/dev/null; }; then
       [[ $status == completed && $conclusion == success ]] \
-        || fail "the newest run of $workflow on $runs_of at or before $sha is run $id ($event, on ${head:0:7}): $status $conclusion"
+        || fail "the newest run of $workflow on $branch at or before $sha is run $id ($event, on ${head:0:7}): $status $conclusion"
       return 0
     fi
   done <<<"$list"
@@ -81,16 +80,12 @@ newest_run() {
 
 for workflow in check bsd-userland host-vm install-vm; do
   status=0
-  newest_run "$workflow" "$branch" || status=$?
+  newest_run "$workflow" || status=$?
   if [[ $status -eq 3 && $workflow == check ]]; then
     fail "no push run of check on $sha on $branch; tag a commit whose push ran CI"
   fi
-  if [[ $status -eq 3 && $branch != main ]]; then
-    status=0
-    newest_run "$workflow" main || status=$?
-  fi
   if [[ $status -eq 3 ]]; then
-    fail "no run of $workflow from a push to $branch at or before $sha; tag a commit whose push ran CI, or start $workflow on $branch at that commit"
+    fail "no run of $workflow on $branch at or before $sha; start it on the branch: gh workflow run $workflow.yaml --ref $branch"
   fi
 done
 echo "$branch"

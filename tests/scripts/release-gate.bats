@@ -135,28 +135,26 @@ green() {
   [[ $output == *"the newest run of host-vm on release/v0.0 at or before $branch_tip is run 108 (workflow_dispatch, on ${branch_tip:0:7}): completed failure"* ]]
 }
 
-@test "a branch with no install-vm run takes main's at the base" {
+@test "a branch tag with no run of install-vm on the branch is refused, though main's is green" {
   green main "$base"
-  git tag v0.0.4 "$branch_tip"
-  for workflow in check bsd-userland host-vm; do
-    run_of "$workflow" release/v0.0 "$branch_tip" push success
-  done
-  run_of install-vm main "$main_tip" push failure
-  run "$repo/scripts/release-gate" v0.0.4
-  [ "$status" -eq 0 ]
-  [ "${lines[-1]}" = release/v0.0 ]
-}
-
-@test "a branch with no install-vm run fails on main's failed run at the base" {
-  green main "$base"
-  run_of install-vm main "$base" push failure
   git tag v0.0.4 "$branch_tip"
   for workflow in check bsd-userland host-vm; do
     run_of "$workflow" release/v0.0 "$branch_tip" push success
   done
   run "$repo/scripts/release-gate" v0.0.4
   [ "$status" -eq 1 ]
-  [[ $output == *"the newest run of install-vm on main at or before $branch_tip is run 104 (push, on ${base:0:7}): completed failure"* ]]
+  [[ $output == *"no run of install-vm on release/v0.0 at or before $branch_tip; start it on the branch: gh workflow run install-vm.yaml --ref release/v0.0"* ]]
+}
+
+@test "a run of bsd-userland started by hand on the branch counts" {
+  git tag v0.0.4 "$branch_tip"
+  for workflow in check host-vm install-vm; do
+    run_of "$workflow" release/v0.0 "$branch_tip" push success
+  done
+  run_of bsd-userland release/v0.0 "$branch_tip" workflow_dispatch success
+  run "$repo/scripts/release-gate" v0.0.4
+  [ "$status" -eq 0 ]
+  [ "${lines[-1]}" = release/v0.0 ]
 }
 
 @test "a branch commit with no run of check is refused, even with one on main" {
@@ -190,7 +188,7 @@ green() {
   [[ $output == *"this run is on $base, not on v0.1.0 ($main_tip)"* ]]
 }
 
-@test "a gh failure on the branch's runs of host-vm is refused, not taken from main" {
+@test "a gh failure on the branch's runs of host-vm is refused" {
   green main "$base"
   git tag v0.0.4 "$branch_tip"
   green release/v0.0 "$branch_tip"
