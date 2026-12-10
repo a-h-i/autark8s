@@ -8,30 +8,29 @@
       set SELINUX=permissive in /etc/selinux/config, run `touch /.autorelabel`, reboot, and run this playbook again.
     quiet: true
 
-- name: Read each collector's unit
-  ansible.builtin.systemd_service:
-    name: "{{ item }}"
-  loop: "{{ selinux_collector_units }}"
-  register: selinux_collector_status
-
-- name: Read the domain each running collector is in
-  ansible.builtin.command: cat /proc/{{ item.status.MainPID }}/attr/current
-  loop: "{{ selinux_collector_status.results | rejectattr('status.MainPID', 'eq', '0') }}"
-  loop_control:
-    label: "{{ item.item }}"
-  register: selinux_collector_domains
-  changed_when: false
-  failed_when: false
-  check_mode: false
+- name: Find the collectors that run outside their domain
+  ansible.builtin.include_tasks: domains.yml
 
 # A collector that was running when its policy was installed stays outside its domain until it restarts.
 - name: Restart each collector that runs outside its domain, before enforcing
   ansible.builtin.systemd_service:
-    name: "{{ item.item.item }}"
+    name: "{{ item | split(' ') | first }}"
     state: restarted
-  loop: "{{ selinux_collector_domains.results | rejectattr('stdout', 'search', ':autark8s_') }}"
-  loop_control:
-    label: "{{ item.item.item }}"
+  loop: "{{ selinux_outside }}"
+  register: selinux_restarts
+
+- name: Find the collectors that still run outside their domain
+  ansible.builtin.include_tasks: domains.yml
+  when: selinux_restarts is changed and not ansible_check_mode
+
+- name: Refuse to enforce while a restarted collector stays outside its domain
+  ansible.builtin.assert:
+    that: selinux_outside | length == 0
+    fail_msg: >-
+      Still outside its autark8s domain after a restart: {{ selinux_outside | join('; ') }}. The label of its binary or
+      its policy package is wrong. SELinux was left as it was.
+    quiet: true
+  when: selinux_restarts is changed and not ansible_check_mode
 
 - name: Enforce SELinux
   ansible.posix.selinux:
