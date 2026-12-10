@@ -16,7 +16,7 @@ Reads one cluster's topology file, every host file, and the other cluster files 
 - **`emulator_cpuset`:** the host's shared cores, where a VM's emulator and I/O threads run.
 - **From the pool:** `pool`, `role`, `taints` and `max_pods` (the pool's, else the cluster's, else `null`). `labels` are the pool's, plus `autark8s.org/pool`, `topology.kubernetes.io/zone` (the host) and `topology.kubernetes.io/region` (the host's `region`); the automatic ones win a clash.
 - **`network.nameservers`:** `[primary, secondary]` of the cluster file's `dns`, else the project file's `dns.default.cluster`, else Quad9's. A tier gives both addresses or none; a `dns` with one fails a precondition on `output.cluster`. The project file's `dns.default.host` and a host file's `dns` are for Ansible, and don't reach a cluster.
-- **Defaults:** `lock_memory` comes from the host, MACs are lower-cased, and a data disk uses its VM's storage pool unless it names one.
+- **Defaults:** `preallocate_memory` comes from the host and is `true` when the host leaves it out, MACs are lower-cased, and a data disk uses its VM's storage pool unless it names one.
 
 ## How it fails
 

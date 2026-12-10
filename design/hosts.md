@@ -53,10 +53,14 @@ A host's memory is divided once, in its host file, between its VMs and a reserve
 
 ### What the settings do
 
-- **VM memory is locked** (`lock_memory: true`). The host never swaps a VM's memory out, so a node's speed doesn't depend on what else the host is doing.
+- **A VM's memory is allocated in full when it starts** (`preallocate_memory`, on unless the host file turns it off). A set of VMs that doesn't fit fails at start, not days later.
+  - Turn it off on a workstation, where a test VM should take only the memory it touches.
 - **There is no overcommit and no balloon.** A VM has all of its memory from the moment it starts, and the host can't take any back.
   - Why: a node that loses memory it was promised fails in ways that look like application bugs. A plan that doesn't fit is refused when it is made, which is the cheap moment.
   - The cost: memory a VM doesn't use is idle. Unused memory in one VM can't help another.
+- **A VM's memory is not locked.** The hosts have no swap, so nothing can move a guest's memory out, and a lock would protect nothing.
+  - What a lock costs: it also keeps every stack the QEMU process maps resident in full, 1 MiB for each disk request that was ever in flight at once and 8 MiB for each thread. On one host a 40-vCPU VM's process grew 5.9 GiB beyond its guest that way, and the host ran out of memory ([research](research/opentofu-providers.md)).
+  - A host given swap by hand can swap a VM's memory out. The platform sets none up.
 - **`reserve_mib` is everything that isn't a guest's memory.** The VMs get the rest.
 
 ### What the reserve has to cover
@@ -65,15 +69,14 @@ It is more than the host's own processes. Three things draw on it:
 
 1. **The host itself:** the kernel, libvirt, SSH, Alloy and the exporters, and the page cache that makes the host's own disk usable.
 2. **Each VM's QEMU process, beyond its guest's memory.** This is the one that is easy to miss. A VM's process holds the guest's memory and its own on top: device emulation, the I/O thread's buffers, the tables that map the guest's memory, and the display and firmware it keeps even when unused.
-   - It grows with the size of the guest. As an example, on one host the processes held about 0.9 GiB beyond a 4 GiB guest, 1.4 GiB beyond a 32 GiB guest and 1.9 GiB beyond an 84 GiB guest.
 3. **Headroom,** because the first two are not constant.
 
 ### What happens when it is too small
 
-The reserve is the only slack the host has, since the guests' memory is locked and can't be reclaimed. When the QEMU processes' extra memory outgrows it, the host runs out, and the kernel's OOM killer ends the largest process it can: a VM's.
+The reserve is the only slack the host has, since the guests' memory can't be reclaimed. When the QEMU processes' extra memory outgrows it, the host runs out, and the kernel's OOM killer ends the largest process it can: a VM's.
 
 - **It looks like a node that vanished,** not like a full host. The node's cluster sees it go `NotReady`; the cause is in the host's kernel log.
-- **It happens under load, not at start.** A VM's process reaches its full size only once the guest has touched all of its memory, so a host can run for days before it does.
+- **It happens under load, not at start.** A VM's process grows in steps, with the bursts of its guest's disk requests, so a host can run for days before it does.
 - **A reserve sized for the host alone invites it.** A figure that looks generous for the host's own processes can be less than what three or four QEMU processes hold between them.
 
 ### How to size it

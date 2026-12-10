@@ -41,19 +41,19 @@ A cluster never takes anything from a host, nor a host from a cluster. Ansible r
 
 ## `hosts/<name>.yaml`: one per host
 
-| Field            | Meaning                                                                                                                                                                                                                 |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`           | The host's name. VMs refer to it.                                                                                                                                                                                       |
-| `provider_id`    | Optional. The host's ID at its provider.                                                                                                                                                                                |
-| `region`         | The host's region, such as `fsn1.hetzner`.                                                                                                                                                                              |
-| `address`        | The host's main IP.                                                                                                                                                                                                     |
-| `libvirt_uri`    | How libvirt on the host is reached: `qemu:///system` on a workstation, `qemu+ssh://…/system` on a host.                                                                                                                 |
-| `reserve_mib`    | Memory kept for the host itself, and for each VM's QEMU process beyond the guest's memory: about 1 to 2 GiB per VM, more for a larger one.                                                                              |
-| `lock_memory`    | Whether VMs on this host lock their memory, so it's never swapped.                                                                                                                                                      |
-| `cpus.exclusive` | Cores for pinned VMs. Each exclusive vCPU gets one core of its own.                                                                                                                                                     |
-| `cpus.shared`    | Cores that shared VMs float over. Every VM's emulator and I/O threads also run here.                                                                                                                                    |
-| `dns`            | Optional. The resolvers this host asks: `primary` and `secondary`, both IPv4 or IPv6 addresses. Without it, `dns.default.host` of [`autark8s.yaml`](#autark8syaml-the-projects-settings) applies.                       |
-| Pools            | Not written: derived from `storage`. `images` is a `dir` pool, a folder on the root (qcow2 disks, and the ISOs), and every host has it. Each `storage.volume_groups` key is a `logical` pool of its name (raw volumes). |
+| Field                | Meaning                                                                                                                                                                                                                 |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`               | The host's name. VMs refer to it.                                                                                                                                                                                       |
+| `provider_id`        | Optional. The host's ID at its provider.                                                                                                                                                                                |
+| `region`             | The host's region, such as `fsn1.hetzner`.                                                                                                                                                                              |
+| `address`            | The host's main IP.                                                                                                                                                                                                     |
+| `libvirt_uri`        | How libvirt on the host is reached: `qemu:///system` on a workstation, `qemu+ssh://…/system` on a host.                                                                                                                 |
+| `reserve_mib`        | Memory kept for the host itself, and for each VM's QEMU process beyond the guest's memory: about 1 to 2 GiB per VM, more for a larger one.                                                                              |
+| `preallocate_memory` | Optional, `true` when left out: whether VMs on this host take all their memory when they start. Turn it off on a workstation.                                                                                           |
+| `cpus.exclusive`     | Cores for pinned VMs. Each exclusive vCPU gets one core of its own.                                                                                                                                                     |
+| `cpus.shared`        | Cores that shared VMs float over. Every VM's emulator and I/O threads also run here.                                                                                                                                    |
+| `dns`                | Optional. The resolvers this host asks: `primary` and `secondary`, both IPv4 or IPv6 addresses. Without it, `dns.default.host` of [`autark8s.yaml`](#autark8syaml-the-projects-settings) applies.                       |
+| Pools                | Not written: derived from `storage`. `images` is a `dir` pool, a folder on the root (qcow2 disks, and the ISOs), and every host has it. Each `storage.volume_groups` key is a `logical` pool of its name (raw volumes). |
 
 ### `hardware`: what the host is made of
 

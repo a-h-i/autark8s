@@ -30,7 +30,7 @@ run "worker" {
   variables {
     vm = {
       name         = "t-w-1", host = "h1", role = "worker", ip = "10.99.0.21", mac = "52:54:00:99:00:21", out_mac = "52:54:00:98:00:21"
-      vcpu         = 2, memory_mib = 4096, cpu_shares = 1024, lock_memory = false
+      vcpu         = 2, memory_mib = 4096, cpu_shares = 1024, preallocate_memory = false
       vcpu_pins    = ["4,5,6,7", "4,5,6,7"], emulator_cpuset = "4,5,6,7"
       storage_pool = "p1", system_disk_gib = 20, data_disks = { data = { gib = 20, storage_pool = "p1", format = "qcow2" } }
       labels       = {}, taints = []
@@ -51,10 +51,10 @@ run "worker" {
     error_message = "qcow2 disks keep their driver and their .qcow2 name."
   }
 
-  # 3. Memory locking follows the host.
+  # 3. Without preallocation the VM has no memory backing, so nothing is locked or allocated at start.
   assert {
-    condition     = libvirt_domain.this.memory_backing.memory_locked == false
-    error_message = "memory_locked must follow vm.lock_memory (false)."
+    condition     = libvirt_domain.this.memory_backing == null
+    error_message = "A VM without preallocate_memory must have no memory backing."
   }
 
   # 4. Disks: system, then data disks by name; then the Talos ISO and the config ISO.
@@ -159,7 +159,7 @@ run "controlplane" {
   variables {
     vm = {
       name         = "t-cp-1", host = "h1", role = "controlplane", ip = "10.99.0.10", mac = "52:54:00:99:00:10", out_mac = "52:54:00:98:00:10"
-      vcpu         = 2, memory_mib = 4096, cpu_shares = 2048, lock_memory = true
+      vcpu         = 2, memory_mib = 4096, cpu_shares = 2048, preallocate_memory = true
       vcpu_pins    = ["2", "3"], emulator_cpuset = "4,5,6,7"
       storage_pool = "p1", system_disk_gib = 20, data_disks = {}
       labels       = {}, taints = []
@@ -189,10 +189,14 @@ run "controlplane" {
     error_message = "The I/O thread must be pinned to the shared cpuset."
   }
 
-  # 3. Memory locking follows the host.
+  # 3. Preallocation follows the host, and the memory is never locked.
   assert {
-    condition     = libvirt_domain.this.memory_backing.memory_locked == true
-    error_message = "memory_locked must follow vm.lock_memory (true)."
+    condition     = libvirt_domain.this.memory_backing.memory_allocation.mode == "immediate"
+    error_message = "A VM with preallocate_memory must allocate its memory at start."
+  }
+  assert {
+    condition     = libvirt_domain.this.memory_backing.memory_locked == null
+    error_message = "A VM's memory must not be locked."
   }
 
   # 6. A control plane's system disk carries prevent_destroy.
@@ -211,7 +215,7 @@ run "canonical_cpusets" {
   variables {
     vm = {
       name         = "t-w-2", host = "h1", role = "worker", ip = "10.99.0.22", mac = "52:54:00:99:00:22", out_mac = "52:54:00:98:00:22"
-      vcpu         = 2, memory_mib = 2048, cpu_shares = 1024, lock_memory = false
+      vcpu         = 2, memory_mib = 2048, cpu_shares = 1024, preallocate_memory = false
       vcpu_pins    = ["5,0,2,1", "7"], emulator_cpuset = "0,1,2,5,6,9"
       storage_pool = "p1", system_disk_gib = 20, data_disks = {}
       labels       = {}, taints = []
@@ -237,7 +241,7 @@ run "raw_disks" {
   variables {
     vm = {
       name         = "t-w-1", host = "h1", role = "worker", ip = "10.99.0.21", mac = "52:54:00:99:00:21", out_mac = "52:54:00:98:00:21"
-      vcpu         = 2, memory_mib = 4096, cpu_shares = 1024, lock_memory = false
+      vcpu         = 2, memory_mib = 4096, cpu_shares = 1024, preallocate_memory = false
       vcpu_pins    = ["4,5,6,7", "4,5,6,7"], emulator_cpuset = "4,5,6,7"
       storage_pool = "vms", system_disk_gib = 20, data_disks = { data = { gib = 20, storage_pool = "vms", format = "raw" } }
       labels       = {}, taints = []

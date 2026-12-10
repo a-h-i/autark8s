@@ -18,7 +18,7 @@ One libvirt VM for a Talos node, with its disks and its first-boot config ISO.
   - A control plane's system disk does too (`system_controlplane`), because it holds etcd. A worker's (`system`) doesn't.
 - **Boot:** BIOS on q35, `hd` then `cdrom`. On first boot the system disk is empty, so the Talos ISO boots and installs onto the disk with serial `system`.
 - **Config ISO:** `build-iso.sh` writes `config.yaml` into an ISO labelled `metal-iso`, under `<build_dir>/<vm>/`. A `local-exec` passes the config in the environment variable `TALOS_CONFIG`. The ISO is uploaded once as `<vm>-config.iso`.
-- **CPU and memory:** host-passthrough CPU, `cpu_tune` shares and pinning from the topology, one I/O thread for every virtio disk, and locked memory when the host says so.
+- **CPU and memory:** host-passthrough CPU, `cpu_tune` shares and pinning from the topology, one I/O thread for every virtio disk, and memory allocated in full at start unless the host turns it off. Memory is never locked.
 - **NICs:** two virtio NICs at `var.mtu` (the topology module sets 1400). The node NIC is on `var.bridge` (a host bridge) with `vm.mac`; the way-out NIC is on `var.network` (a libvirt network) with `vm.out_mac`. A bridge that only a libvirt network creates must be attached through that network: at boot, libvirt autostarts VMs before its network daemon has started, so the bridge isn't there yet.
 - **Clean shutdown on update:** a change to the domain stops the guest first, and the provider forces it off after 30 s, so `update.shutdown` waits up to 300 s.
 - **CPU pinning:** each vCPU's pin, the emulator threads and the I/O thread follow the topology. Emulator and I/O threads always go to the shared cores, so an exclusive VM's cores run nothing but its vCPUs.
@@ -37,7 +37,7 @@ One libvirt VM for a Talos node, with its disks and its first-boot config ISO.
 ## Tests
 
 - **`tests/vm.tftest.hcl`,** with a mocked libvirt provider:
-  - pinning in canonical form, the emulator and I/O threads on the shared cores, and memory locking;
+  - pinning in canonical form, the emulator and I/O threads on the shared cores, and memory preallocation;
   - the disk order and serials, the two CD-ROMs, and the ISO volume's format `iso`;
   - both NICs, in order, with their sources, MACs and MTU, and the 300 s update shutdown;
   - `prevent_destroy` on the right volumes, and the data disk's size;
