@@ -47,6 +47,22 @@ For example:
 docs(cli): give every command an example
 ```
 
+## How work is planned
+
+Each question has one home:
+
+| Question                                                      | Where                                                                     |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Why: the outcomes autark8s works toward, and each item's aim  | [autark8s.org/vision](https://autark8s.org/vision/)                       |
+| How: the design of a piece of work before it is built         | `design/plans/<name>/`, one folder per plan                               |
+| What and when: what is planned, in which order, and its state | [the Autark8s Roadmap project](https://github.com/users/a-h-i/projects/2) |
+
+- **A milestone** is an outcome, such as `M2 · Try it on a workstation`, not a version. The vision page says what it means and which items it needs. The GitHub milestone of the same name holds the issues that reach it: closing it marks it shipped on the vision page.
+- **An item** on the vision page is an issue. Its sub-issues are the steps, each filed under the milestone it serves.
+- **The project's fields:** `Status` moves Idea, Shaping, Ready, In progress, In review, Done. `Initiative` groups the items under the vision page's four initiatives.
+- **Shipped** on the vision page comes from the issue: an item has shipped when its issue is closed as completed. Close a dropped one as not planned.
+- **A plan's README** links the issue that tracks it.
+
 ## Guides
 
 | Guide                                                                                        | For                                                                |
