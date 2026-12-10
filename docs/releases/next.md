@@ -1,3 +1,7 @@
+## Breaking
+
+- A host file's `lock_memory` is gone, and `preallocate_memory` takes its place: a VM's memory is allocated in full when it starts, and is no longer locked. A locked VM's QEMU process grew with the guest's disk load until its host ran out of memory. `autark8s update` renames the setting in every `topology/hosts/*.yaml` and keeps its value; a project updated by hand renames it the same way. Each VM restarts once, at its cluster's next `autark8s-tofu <cluster> apply`: the plan shows its memory backing changed. Apply when the nodes can restart.
+
 ## Changed
 
 - One package, `autark8s-host` from `rpm.autark8s.org`, now brings every distribution package a host needs, and the roles install none themselves. There is nothing to do to take it.
@@ -18,6 +22,10 @@
 
 - mise installs a new release of `autark8s` and `autark8s-tools` without its minimum release age, a day by default: `mise.toml` lists both in `minimum_release_age_excludes` under `[settings]`. `autark8s init` writes it, and `autark8s update` writes it into a project made before this release, where the key is missing. `autark8s update` verifies both archives' build attestation itself before it runs the new release.
 - `MimirTenantNearSeriesLimit` warns when a Mimir tenant holds 80% of its series limit for 15 minutes. Mimir's PodMonitor now keeps the series it reads. The rule is in the starter `configs/platform-monitoring/lgtm/mimir.yaml`; a project made before this release copies it from the reference project's file of that name. If your project scrapes `cortex_ingester_memory_series_*` or `cortex_limits_*` with a PodMonitor of its own, remove it, or the alert counts each series twice.
+
+## Fixed
+
+- The smartctl exporter's SELinux policy let the exporter run any of the distribution's disk tools, such as `mkfs` or `fdisk`, with their right to write to a drive. `autark8s-selinux-smartctl-exporter` 0.1.1 runs smartctl, and only smartctl, in its own domain, which reads a drive and never writes to it. It relabels `/usr/sbin/smartctl` with a local file context, which `semanage fcontext -l -C` lists. A host gets it at its next update (`docs/procedures/update-a-host.md`); the host playbook doesn't upgrade an installed policy.
 
 ## Notes
 

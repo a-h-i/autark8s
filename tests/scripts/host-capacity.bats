@@ -269,7 +269,7 @@ fault_of_m() {
   # The schema asks for more of a host file than the sums do, and hosts a and b don't meet it: check m alone.
   mkdir -p "$BATS_TEST_TMPDIR/m/topology/hosts"
   yq '.region = "fsn1.hetzner" | .address = "192.0.2.1" | .libvirt_uri = "qemu+ssh://root@192.0.2.1/system" |
-    .lock_memory = true | .cpus = {"exclusive": [0], "shared": [1]}' "$fx/topology/hosts/m.yaml" >"$BATS_TEST_TMPDIR/m/topology/hosts/m.yaml"
+    .preallocate_memory = true | .cpus = {"exclusive": [0], "shared": [1]}' "$fx/topology/hosts/m.yaml" >"$BATS_TEST_TMPDIR/m/topology/hosts/m.yaml"
   run "$repo/autark8s-tools/bin/autark8s-check" --root "$BATS_TEST_TMPDIR/m" --only topology-schema
   [ "$status" -eq 0 ]
 }

@@ -132,19 +132,19 @@ locals {
 
   vms = {
     for n in local.vm_names : n => {
-      name            = n
-      host            = local.raw_vms[n].host
-      pool            = local.raw_vms[n].pool
-      role            = local.raw_vms[n].role
-      ip              = local.raw_vms[n].ip
-      mac             = local.raw_vms[n].mac
-      out_ip          = local.raw_vms[n].out_ip
-      out_mac         = local.raw_vms[n].out_mac
-      vcpu            = local.raw_vms[n].vcpu
-      memory_mib      = local.raw_vms[n].memory_mib
-      cpu_shares      = local.raw_vms[n].cpu_shares
-      lock_memory     = try(local.all_hosts[local.raw_vms[n].host].lock_memory, false)
-      emulator_cpuset = try(local.shared_cpuset[local.raw_vms[n].host], "")
+      name               = n
+      host               = local.raw_vms[n].host
+      pool               = local.raw_vms[n].pool
+      role               = local.raw_vms[n].role
+      ip                 = local.raw_vms[n].ip
+      mac                = local.raw_vms[n].mac
+      out_ip             = local.raw_vms[n].out_ip
+      out_mac            = local.raw_vms[n].out_mac
+      vcpu               = local.raw_vms[n].vcpu
+      memory_mib         = local.raw_vms[n].memory_mib
+      cpu_shares         = local.raw_vms[n].cpu_shares
+      preallocate_memory = try(local.all_hosts[local.raw_vms[n].host].preallocate_memory, true)
+      emulator_cpuset    = try(local.shared_cpuset[local.raw_vms[n].host], "")
       vcpu_pins = [
         for k in range(local.raw_vms[n].vcpu) : (
           local.raw_vms[n].cpu_pool == "exclusive"

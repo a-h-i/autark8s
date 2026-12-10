@@ -78,12 +78,12 @@ output "hosts" {
   description = "The hosts this cluster's VMs use, keyed by name."
   value = {
     for h in local.known_hosts : h => {
-      name          = h
-      address       = try(local.all_hosts[h].address, null)
-      libvirt_uri   = local.all_hosts[h].libvirt_uri
-      lock_memory   = local.all_hosts[h].lock_memory
-      shared_cpuset = local.shared_cpuset[h]
-      iso_pool      = "images"
+      name               = h
+      address            = try(local.all_hosts[h].address, null)
+      libvirt_uri        = local.all_hosts[h].libvirt_uri
+      preallocate_memory = try(local.all_hosts[h].preallocate_memory, true)
+      shared_cpuset      = local.shared_cpuset[h]
+      iso_pool           = "images"
     }
   }
 

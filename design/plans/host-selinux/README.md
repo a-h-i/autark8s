@@ -63,7 +63,9 @@ Read libvirt's state, read-only, over its local socket.
 
 Run smartctl on every drive and read what it prints.
 
-- **Run smartctl in the distribution's own domain,** a transition to `fsadm_t`, which already has the drives and `sys_rawio`, and let it write to the exporter's pipe.
+- **Run smartctl, and nothing else, in a domain of its own:** `autark8s_smartctl_t`, entered only through `autark8s_smartctl_exec_t`. It opens the drives read-only and sends SMART and NVMe commands by `ioctl`, with `sys_rawio` and `sys_admin`, and writes to the exporter's pipe.
+- **Not the distribution's domain for disk tools:** `fsadm_t` is entered through `fsadm_exec_t`, which also labels `mkfs`, `fdisk` and `hdparm`, and may write to every drive.
+- **smartctl's label is a local file context,** set by the policy package's scriptlets with `semanage fcontext`: the distribution's policy labels `/usr/bin/smartctl` `fsadm_exec_t`, and a module can't give the same path another label.
 - **List the drives:** read `/dev/disk/by-id` and the block devices' attributes in `/sys`.
 - **No device access of its own.**
 
