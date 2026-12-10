@@ -8,7 +8,7 @@ _.path = ["{{config_root}}/autark8s-tools/bin"]
 
 [tools]
 # node runs Renovate for scripts/outdated.
-node = "24.23.0"
+node = "24.24.0"
 # jq shapes Renovate's report in scripts/outdated.
 jq = "1.8.2"
 bats = "1.14.0"
