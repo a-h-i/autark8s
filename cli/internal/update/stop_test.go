@@ -619,3 +619,21 @@ func TestATargetFileWithoutAStateBlocksNothing(t *testing.T) {
 		}
 	}
 }
+
+func TestAbortRemovesAFileCreatedWithGlobCharactersThatWouldMatchATrackedFile(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	write(t, root, "a.txt", "tracked\n")
+	git(t, root, "add", "-A")
+	git(t, root, "commit", "-q", "-m", "a")
+	snapshots := update.Snapshots{"v0.0.3": {Steps: []update.Step{update.PinStep{}, stepWrites{"[a].txt"}, stepStops{}}}}
+	o := update.Options{Releases: releases(pinned, "v0.0.3"), Snapshots: snapshots}
+	if _, err := runUpdate(t, root, o); !errors.Is(err, update.ErrStopped) {
+		t.Fatal(err)
+	}
+	if _, err := runWith(t, root, o, update.Abort); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "[a].txt")); !os.IsNotExist(err) {
+		t.Error("--abort left a file a step created")
+	}
+}

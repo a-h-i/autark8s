@@ -99,3 +99,27 @@ func TestAYAMLFileWithACapitalExtensionIsParsed(t *testing.T) {
 		t.Errorf("got %v", got)
 	}
 }
+
+func TestTheStateIsWrittenBeforeTheTargetFile(t *testing.T) {
+	root := t.TempDir()
+	if out, err := exec.Command("git", "-C", root, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if out, err := exec.Command("git", "-C", root, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "x").CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	path, err := stateFile(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A folder where the target file goes makes its write fail, so the save stops after whatever came first.
+	if err := os.MkdirAll(filepath.Join(filepath.Dir(path), targetFile), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := (&state{Branch: "b", Target: "v1.0.0"}).save(root); err == nil {
+		t.Fatal("the save did not fail")
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Error("the target file was written before the state, so a reader can find a target without a state")
+	}
+}

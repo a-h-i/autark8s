@@ -118,10 +118,10 @@ func (st *state) save(root string) error {
 	if err != nil {
 		return err
 	}
-	if err := writeAtomic(filepath.Join(filepath.Dir(path), targetFile), []byte(st.Target)); err != nil {
+	if err := writeAtomic(path, raw); err != nil {
 		return err
 	}
-	return writeAtomic(path, raw)
+	return writeAtomic(filepath.Join(filepath.Dir(path), targetFile), []byte(st.Target))
 }
 
 // writeAtomic writes a file through a temporary one in its folder and a rename.
