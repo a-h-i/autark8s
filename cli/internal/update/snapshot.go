@@ -7,7 +7,10 @@
 
 package update
 
-import _ "embed"
+import (
+	_ "embed"
+	"io"
+)
 
 // Runner runs a command in dir, showing its output.
 type Runner func(dir, name string, args ...string) error
@@ -20,6 +23,8 @@ type Env struct {
 	Version string
 	Digests Digests
 	Run     Runner
+	// Out is where a step reports what it left for the person; it may be nil.
+	Out io.Writer
 }
 
 // Step is one change a snapshot makes to the project's files. It returns the files it changed, relative to Root.
@@ -43,7 +48,7 @@ const signatureCheckRelease = "v0.0.4"
 
 // registered is the CLI's own registry. A version is added here, in the release that makes it.
 var registered = Snapshots{
-	signatureCheckRelease: {Steps: []Step{PinStep{}, SignatureCheck{}, releaseAgeExcludes, RenameHostSetting{From: "lock_memory", To: "preallocate_memory"}}},
+	signatureCheckRelease: {Steps: []Step{PinStep{}, SignatureCheck{}, releaseAgeExcludes, RenameHostSetting{From: "lock_memory", To: "preallocate_memory"}, alertmanagerSidecar}},
 	"v0.0.3":              {Steps: []Step{PinStep{}, AddFile{Path: ".gitleaks.toml", Content: gitleaksV003}}},
 }
 
@@ -53,6 +58,20 @@ var releaseAgeExcludes = MiseSetting{
 	Value:   `["autark8s", "autark8s-tools"]`,
 	Comment: "# A new release of autark8s installs without mise's minimum release age; `autark8s update` verifies its attestation itself.",
 }
+
+// alertmanagerSidecar moves the lgtm component's alertmanager-patch.yaml, as v0.0.3 wrote it, to the one that renders the tenants' configs in a sidecar.
+var alertmanagerSidecar = ReplaceFile{
+	Glob:   "kubernetes/*/apps/lgtm/alertmanager-patch.yaml",
+	Old:    alertmanagerPatchV003,
+	New:    alertmanagerPatchV004,
+	Edited: "replace it with the same file of the reference project (examples/reference/kubernetes/observability/apps/lgtm/alertmanager-patch.yaml) and apply your changes to it again.",
+}
+
+//go:embed snapshots/v0.0.4/alertmanager-patch.before.yaml
+var alertmanagerPatchV003 string
+
+//go:embed snapshots/v0.0.4/alertmanager-patch.after.yaml
+var alertmanagerPatchV004 string
 
 // gitleaksV003 is .gitleaks.toml as v0.0.3 ships it.
 //
