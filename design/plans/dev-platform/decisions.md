@@ -158,3 +158,14 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
   - **The daemon does not turn forwarding on.** It refuses to create a network while forwarding is off, and says so.
 - **Accepted for now:** any member of the group can route an `.internal` domain for every user of the workstation.
 - **Why no forwarding switch:** SELinux refused the unit the one path it needed for it, and a daemon that writes no sysctl is narrower.
+
+## 2026-12-10: the network's rules need nothing to survive a reload (Q20)
+
+- **Found, not decided:** on the workstation, a firewalld reload and a Docker restart left the network working with nothing put back ([findings.md](findings.md)). So the daemon installs no permanent zone and keeps no state to restore from. Q20 is closed.
+- **Holds for:** firewalld 2.5.2 and Docker 29.10.1 on Fedora 45. Another firewall is Q21.
+
+## 2026-12-10: a network forwards no IPv6
+
+- **Decided (the lead, in a brief to the worker on #211; Ahmed has not confirmed):** the workstation drops IPv6 forwarded from a network's bridge and its VLAN interfaces. IPv6 to the workstation itself stays.
+- **Why:** the forged-source rule matched IPv4 only, IPv6 forwarding is on on the workstation, and a network has no IPv6 range to allow.
+- **Changes when:** a network gets an IPv6 range. Then the rule becomes the same source check as for IPv4.

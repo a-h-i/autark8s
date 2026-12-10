@@ -14,5 +14,4 @@
 | Q17 | Is a Robot stand-in dropped for good, or a later adapter on top of the engine's verbs, so that `autark8s-robot` runs end to end somewhere?                                                     | Ahmed       |
 | Q18 | What is the issuer called when the CA is not Let's Encrypt? The apps' Certificates name `letsencrypt-dns01`. A name an adopter's files carry.                                                  | Ahmed       |
 | Q19 | How does a project hand its private CA's root to the API server on Talos, Grafana and kubelogin? One setting, or one per consumer?                                                             | Design      |
-| Q20 | How do the network's firewall rules survive a firewalld reload and a Docker restart? A permanent zone at install, or the daemon putting them back?                                             | Design      |
 | Q21 | Which workstation firewalls does the root daemon handle: firewalld only, or also `ufw` and none? Part of Q13.                                                                                  | Ahmed       |
