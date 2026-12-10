@@ -8,10 +8,12 @@
 # Opens, and never merges, a pull request into main that adds the notes of <tag>, a patch released
 # from its line's release/vX.Y branch: from a branch release-notes/<tag> pushed to origin, one commit
 # on main's tip that adds docs/releases/<tag>.md as it is at the tag. Prints the pull request's URL.
-# It opens none, saying why, for a candidate (vX.Y.Z-rc.N), when main already has the file, or when
-# the branch already exists on origin. It leaves the checkout as it is. It needs the tag fetched, a
-# git identity for the commit, push access to origin, and `gh` signed in or GH_TOKEN set. A
-# refusal or failure ends it with status 1 and a line that says why.
+# It opens none, saying why, for a candidate (vX.Y.Z-rc.N) or when main already has the file. When
+# the branch already exists on origin it pushes nothing, and prints the branch's pull request, any
+# state, or opens one when it has none, so a rerun repairs a run that pushed but opened none. It
+# leaves the checkout as it is. It needs the tag fetched, a git identity for the commit, push
+# access to origin, and `gh` signed in or GH_TOKEN set. A refusal or failure ends it with status 1
+# and a line that says why.
 set -euo pipefail
 
 fail() {
@@ -44,20 +46,25 @@ if git cat-file -e "$main:$notes" 2>/dev/null; then
   echo "notes-to-main: main already has $notes" >&2
   exit 0
 fi
+title="docs(release): add the notes of $tag"
 exists=$(git ls-remote --heads origin "refs/heads/$head") || fail "could not list origin's branches"
 if [[ -n $exists ]]; then
-  echo "notes-to-main: $head already exists on origin; if it has no pull request, open one: gh pr create --base main --head $head" >&2
-  exit 0
+  echo "notes-to-main: $head already exists on origin; pushing nothing" >&2
+  pr=$(gh pr list --head "$head" --base main --state all --json url --jq '.[0].url // empty') \
+    || fail "could not list the pull requests of $head"
+  if [[ -n $pr ]]; then
+    echo "$pr"
+    exit 0
+  fi
+else
+  index=$(mktemp -d)
+  trap 'rm -rf "$index"' EXIT
+  export GIT_INDEX_FILE=$index/index
+  git read-tree "$main"
+  git update-index --add --cacheinfo "100644,$blob,$notes"
+  commit=$(git commit-tree "$(git write-tree)" -p "$main" -m "$title")
+  git push --quiet origin "$commit:refs/heads/$head" || fail "could not push $head to origin"
 fi
-
-index=$(mktemp -d)
-trap 'rm -rf "$index"' EXIT
-export GIT_INDEX_FILE=$index/index
-git read-tree "$main"
-git update-index --add --cacheinfo "100644,$blob,$notes"
-title="docs(release): add the notes of $tag"
-commit=$(git commit-tree "$(git write-tree)" -p "$main" -m "$title")
-git push --quiet origin "$commit:refs/heads/$head" || fail "could not push $head to origin"
 
 body="Adds the notes of $tag, released from \`$line\`, so \`main\` holds every release's notes.
 

@@ -89,4 +89,4 @@ git fetch origin --tags
 scripts/notes-to-main vX.Y.Z
 ```
 
-It makes `release-notes/vX.Y.Z` as the job would. When the job pushed that branch but opened no pull request, open it: `gh pr create --base main --head release-notes/vX.Y.Z`.
+It makes `release-notes/vX.Y.Z` as the job would. When the job pushed that branch but opened no pull request, it pushes nothing and opens the pull request for it. Re-running the failed job does the same.

@@ -4,9 +4,9 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Tests for scripts/notes-to-main, in a clone of a bare origin with a main and a release/v0.0
-# whose tags v0.0.4 and v0.0.5-rc.1 carry their notes. A stub `gh` records the arguments of
-# `gh pr create` in $GH_LOG and prints a pull request's URL, or fails as gh does when
-# GH_FAIL is set.
+# whose tags v0.0.4 and v0.0.5-rc.1 carry their notes. A stub `gh` answers `gh pr list` with
+# the JSON of $GH_PRS (none by default), and for `gh pr create` records its arguments in $GH_LOG
+# and prints a pull request's URL, or fails as gh does when GH_FAIL is set.
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
@@ -15,6 +15,12 @@ setup() {
   export GH_LOG=$BATS_TEST_TMPDIR/gh.log
   cat >"$BATS_TEST_TMPDIR/bin/gh" <<'STUB'
 #!/usr/bin/env bash
+if [[ $1 == pr && $2 == list ]]; then
+  jq_expr=.
+  while (($#)); do [[ $1 == --jq ]] && jq_expr=$2; shift; done
+  jq -r "$jq_expr" <<<"${GH_PRS:-[]}"
+  exit 0
+fi
 [[ $1 == pr && $2 == create ]] || { echo "unknown command \"$1 $2\" for \"gh\"" >&2; exit 1; }
 if [[ -n ${GH_FAIL:-} ]]; then
   echo "HTTP 422: Validation Failed (https://api.github.com/repos/a-h-i/autark8s/pulls)" >&2
@@ -105,13 +111,32 @@ origin() { git -C "$BATS_TEST_TMPDIR/origin.git" "$@"; }
   [ ! -e "$GH_LOG" ]
 }
 
-@test "opens none again when the branch exists, and says how to open it by hand" {
-  origin branch release-notes/v0.0.4 main
+@test "a rerun opens the pull request for a branch pushed without one" {
+  GH_FAIL=1 run "$repo/scripts/notes-to-main" v0.0.4
+  [ "$status" -eq 1 ]
+  pushed=$(origin rev-parse release-notes/v0.0.4)
   run "$repo/scripts/notes-to-main" v0.0.4
   [ "$status" -eq 0 ]
-  [[ $output == *"release-notes/v0.0.4 already exists"*"gh pr create --base main --head release-notes/v0.0.4"* ]]
+  [ "${lines[-1]}" = https://github.com/a-h-i/autark8s/pull/300 ]
+  [ "$(origin rev-parse release-notes/v0.0.4)" = "$pushed" ]
+  [ "$(sed -n 1,4p "$GH_LOG" | paste -sd' ')" = "--base main --head release-notes/v0.0.4" ]
+}
+
+@test "opens none again when the branch has a pull request, and prints it" {
+  origin branch release-notes/v0.0.4 main
+  GH_PRS='[{"url": "https://github.com/a-h-i/autark8s/pull/299"}]' run "$repo/scripts/notes-to-main" v0.0.4
+  [ "$status" -eq 0 ]
+  [ "${lines[-1]}" = https://github.com/a-h-i/autark8s/pull/299 ]
   [ "$(origin rev-parse release-notes/v0.0.4)" = "$(origin rev-parse main)" ]
   [ ! -e "$GH_LOG" ]
+}
+
+@test "adds the tag's notes when run from a checkout of main" {
+  git checkout --quiet main
+  echo "# not the tag's" >docs/releases/v0.0.4.md
+  run "$repo/scripts/notes-to-main" v0.0.4
+  [ "$status" -eq 0 ]
+  [ "$(origin show release-notes/v0.0.4:docs/releases/v0.0.4.md)" = "$(git show v0.0.4:docs/releases/v0.0.4.md)" ]
 }
 
 @test "fails when the tag has no notes" {
