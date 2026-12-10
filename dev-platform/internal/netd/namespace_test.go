@@ -1,0 +1,114 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package netd
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/a-h-i/autark8s/dev-platform/protocol"
+)
+
+const inNamespace = "AUTARK8S_DEV_NETD_TEST_IN_NAMESPACE"
+
+// namespaceExec runs the kernel's tools for real and hides the ones that would reach the workstation's own daemons.
+func namespaceExec(ctx context.Context, stdin, tool string, args ...string) (string, error) {
+	switch tool {
+	case "ip", "bridge", "nft":
+		return RunTool(ctx, stdin, tool, args...)
+	}
+	return "", &ToolError{Tool: tool, Args: args, Missing: true}
+}
+
+// TestTheRequestsOnARealKernel runs itself again as root of a private user and network namespace, where the workstation's network is out of reach.
+func TestTheRequestsOnARealKernel(t *testing.T) {
+	if os.Getenv(inNamespace) == "" {
+		unshare := []string{"unshare", "--user", "--map-root-user", "--net"}
+		probe := "ip link add name p type bridge && ip link add link p name p.4000 type vlan id 4000 && ip tuntap add dev pt mode tap user 0 && bridge vlan show && nft list ruleset"
+		if out, err := exec.Command(unshare[0], append(unshare[1:], "sh", "-c", probe)...).CombinedOutput(); err != nil {
+			t.Skipf("this machine gives no private network namespace with bridges, VLANs, taps and nftables: %v: %s", err, out)
+		}
+		cmd := exec.Command(unshare[0], append(unshare[1:], os.Args[0], "-test.run=^TestTheRequestsOnARealKernel$", "-test.v")...)
+		cmd.Env = append(os.Environ(), inNamespace+"=1")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("in the namespace: %v\n%s", err, out)
+		}
+		return
+	}
+
+	ctx := context.Background()
+	forwarding := filepath.Join(t.TempDir(), "ip_forward")
+	must(t, os.WriteFile(forwarding, []byte("0\n"), 0o600))
+	sys := &Linux{Exec: namespaceExec, UFWConfig: filepath.Join(t.TempDir(), "ufw.conf"), ForwardingFile: forwarding}
+	m := NewManager(sys)
+	tool := func(name string, args ...string) string {
+		t.Helper()
+		out, err := RunTool(ctx, "", name, args...)
+		must(t, err)
+		return out
+	}
+
+	// Every request twice: the second finds what the first made.
+	for range 2 {
+		_, err := m.CreateNetwork(ctx, 0, networkSpec("198.51.100.1/24"))
+		must(t, err)
+		for _, host := range []int{1, 2} {
+			_, err = m.CreateUplink(ctx, 0, host, 0)
+			must(t, err)
+		}
+		_, err = m.CreateVSwitch(ctx, 0, 4000, vswitchSpec("192.0.2.1/29"))
+		must(t, err)
+		must(t, m.Attach(ctx, 0, 4000, 1))
+	}
+
+	links, err := sys.Links(ctx)
+	must(t, err)
+	want := []Link{
+		{Name: "lo"},
+		{Name: "a8s0", Kind: "bridge", Alias: networkAlias, VLANFiltering: true, Addresses: prefixes("198.51.100.1/24")},
+		{Name: "a8s0-h1", Kind: "tun", Master: "a8s0", Alias: uplinkAlias(0)},
+		{Name: "a8s0-h2", Kind: "tun", Master: "a8s0", Alias: uplinkAlias(0)},
+		{Name: "a8s0.4000", Kind: "vlan", Parent: "a8s0", VLAN: 4000, Alias: vswitchAlias, Addresses: prefixes("192.0.2.1/29")},
+	}
+	if !reflect.DeepEqual(links, want) {
+		t.Errorf("the links are\n%+v, want\n%+v", links, want)
+	}
+	if attached := tool("bridge", "-json", "vlan", "show", "dev", "a8s0-h1"); !strings.Contains(attached, `"vlan":4000`) {
+		t.Errorf("host 1's tap carries %s", attached)
+	}
+	if other := tool("bridge", "-json", "vlan", "show", "dev", "a8s0-h2"); strings.Contains(other, `"vlan":4000`) {
+		t.Errorf("host 2's tap carries %s", other)
+	}
+	table := tool("nft", "list", "table", "ip", "autark8s_dev_0")
+	for _, part := range []string{"192.0.2.0/29, 198.51.100.0/24", "ip saddr @sources ip daddr != @sources masquerade"} {
+		if !strings.Contains(table, part) {
+			t.Errorf("the NAT table lacks %q:\n%s", part, table)
+		}
+	}
+
+	_, err = m.CreateNetwork(ctx, 1, networkSpec("198.51.100.129/25"))
+	wantError(t, err, protocol.CodeConflict, "overlaps the route 198.51.100.0/24 on a8s0")
+
+	must(t, m.Detach(ctx, 0, 4000, 1))
+	if detached := tool("bridge", "-json", "vlan", "show", "dev", "a8s0-h1"); strings.Contains(detached, `"vlan":4000`) {
+		t.Errorf("after detaching, host 1's tap carries %s", detached)
+	}
+
+	must(t, m.RemoveNetwork(ctx, 0))
+	must(t, m.RemoveNetwork(ctx, 0))
+	links, err = sys.Links(ctx)
+	must(t, err)
+	if !reflect.DeepEqual(links, []Link{{Name: "lo"}}) {
+		t.Errorf("after removal the links are %+v", links)
+	}
+	if rules := tool("nft", "list", "ruleset"); strings.TrimSpace(rules) != "" {
+		t.Errorf("after removal nftables holds:\n%s", rules)
+	}
+}

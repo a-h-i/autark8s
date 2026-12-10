@@ -1,0 +1,39 @@
+# The dev platform's network daemon: started by its socket, gone when idle.
+[Unit]
+Description=The autark8s dev platform's network daemon
+Requires=autark8s-dev-netd.socket
+After=autark8s-dev-netd.socket
+
+[Service]
+Type=exec
+ExecStart=/usr/local/bin/autark8s-dev-netd
+
+# The daemon changes interfaces and firewall rules, and nothing else.
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
+IPAddressDeny=any
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+UMask=0077
+
+# It writes one file: the kernel's IPv4 forwarding switch. iptables' lock is for an iptables without nftables.
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ReadWritePaths=/proc/sys/net/ipv4/ip_forward -/run/xtables.lock
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+
+# It opens one device: the one a tap is made through.
+DevicePolicy=closed
+DeviceAllow=/dev/net/tun rw

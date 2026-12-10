@@ -1,0 +1,423 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package netd
+
+import (
+	"context"
+	"errors"
+	"net/netip"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/a-h-i/autark8s/dev-platform/protocol"
+)
+
+const testUID = 1000
+
+func prefixes(values ...string) []netip.Prefix {
+	out := make([]netip.Prefix, len(values))
+	for i, value := range values {
+		out[i] = netip.MustParsePrefix(value)
+	}
+	return out
+}
+
+func networkSpec(gateways ...string) protocol.NetworkSpec {
+	return protocol.NetworkSpec{Gateways: prefixes(gateways...)}
+}
+
+func vswitchSpec(gateways ...string) protocol.VSwitchSpec {
+	return protocol.VSwitchSpec{Gateways: prefixes(gateways...)}
+}
+
+func resolverSpec(resolver string) protocol.DomainRouteSpec {
+	return protocol.DomainRouteSpec{Resolver: netip.MustParseAddrPort(resolver)}
+}
+
+// wantError requires a protocol error with a code and a message that names the reason.
+func wantError(t *testing.T, err error, code protocol.ErrorCode, reason string) {
+	t.Helper()
+	var failure *protocol.Error
+	if !errors.As(err, &failure) {
+		t.Fatalf("got %v, want a %s error", err, code)
+	}
+	if failure.Code != code || !strings.Contains(failure.Message, reason) {
+		t.Fatalf("got %s %q, want %s with %q", failure.Code, failure.Message, code, reason)
+	}
+}
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// madeNetwork is a fake workstation with network 0, its uplinks for hosts 1 and 2, and vSwitch 4000.
+func madeNetwork(t *testing.T) (*fakeSystem, *Manager) {
+	t.Helper()
+	sys := newFakeSystem()
+	m := NewManager(sys)
+	ctx := context.Background()
+	_, err := m.CreateNetwork(ctx, 0, networkSpec("198.51.100.1/24"))
+	must(t, err)
+	for _, host := range []int{1, 2} {
+		_, err = m.CreateUplink(ctx, 0, host, testUID)
+		must(t, err)
+	}
+	_, err = m.CreateVSwitch(ctx, 0, 4000, vswitchSpec("192.0.2.1/29"))
+	must(t, err)
+	return sys, m
+}
+
+func TestCreateNetworkMakesTheBridgeItsZoneAndItsNAT(t *testing.T) {
+	sys := newFakeSystem()
+	network, err := NewManager(sys).CreateNetwork(context.Background(), 0, networkSpec("198.51.100.1/24"))
+	must(t, err)
+	want := protocol.Network{ID: 0, Name: "a8s0", Gateways: prefixes("198.51.100.1/24")}
+	if !reflect.DeepEqual(network, want) {
+		t.Errorf("answered %+v, want %+v", network, want)
+	}
+	bridge := sys.links["a8s0"]
+	if bridge == nil || bridge.Kind != "bridge" || !bridge.VLANFiltering || !reflect.DeepEqual(bridge.Addresses, prefixes("198.51.100.1/24")) {
+		t.Errorf("the bridge is %+v", bridge)
+	}
+	if !sys.forwarding || !sys.trusted["a8s0"] || !sys.docker["a8s0"] {
+		t.Errorf("forwarding %v, trusted %v, docker %v", sys.forwarding, sys.trusted, sys.docker)
+	}
+	if got := sys.masquerade["autark8s_dev_0"]; !reflect.DeepEqual(got, prefixes("198.51.100.0/24")) {
+		t.Errorf("masqueraded sources are %v", got)
+	}
+}
+
+func TestRepeatedCreateNetworkPutsLostFirewallRulesBack(t *testing.T) {
+	sys, m := madeNetwork(t)
+	sys.trusted = map[string]bool{}
+	sys.masquerade = map[string][]netip.Prefix{}
+	sys.docker = map[string]bool{}
+	_, err := m.CreateNetwork(context.Background(), 0, networkSpec("198.51.100.1/24"))
+	must(t, err)
+	if !sys.trusted["a8s0"] || !sys.trusted["a8s0.4000"] || !sys.docker["a8s0"] {
+		t.Errorf("trusted %v, docker %v", sys.trusted, sys.docker)
+	}
+	if got := sys.masquerade["autark8s_dev_0"]; !reflect.DeepEqual(got, prefixes("192.0.2.0/29", "198.51.100.0/24")) {
+		t.Errorf("masqueraded sources are %v", got)
+	}
+}
+
+func TestRepeatedCreateNetworkAddsANewGateway(t *testing.T) {
+	sys, m := madeNetwork(t)
+	_, err := m.CreateNetwork(context.Background(), 0, networkSpec("198.51.100.1/24", "203.0.113.1/26"))
+	must(t, err)
+	if got := sys.links["a8s0"].Addresses; !reflect.DeepEqual(got, prefixes("198.51.100.1/24", "203.0.113.1/26")) {
+		t.Errorf("the bridge holds %v", got)
+	}
+}
+
+func TestCreateNetworkRefusals(t *testing.T) {
+	cases := []struct {
+		name    string
+		network int
+		spec    protocol.NetworkSpec
+		prepare func(*fakeSystem)
+		code    protocol.ErrorCode
+		reason  string
+	}{
+		{name: "a public range", spec: networkSpec("8.8.8.1/24"), code: protocol.CodeRefused, reason: "outside the private and documentation ranges"},
+		{name: "a range wider than the allow-list's", spec: networkSpec("10.0.0.1/7"), code: protocol.CodeRefused, reason: "outside the private and documentation ranges"},
+		{name: "IPv6", spec: networkSpec("fd00::1/64"), code: protocol.CodeInvalid, reason: "IPv4"},
+		{name: "a prefix too long for a host", spec: networkSpec("198.51.100.1/31"), code: protocol.CodeInvalid, reason: "/30 or shorter"},
+		{name: "the network address", spec: networkSpec("198.51.100.0/24"), code: protocol.CodeInvalid, reason: "network or broadcast"},
+		{name: "the broadcast address", spec: networkSpec("198.51.100.255/24"), code: protocol.CodeInvalid, reason: "network or broadcast"},
+		{name: "no gateway", spec: networkSpec(), code: protocol.CodeInvalid, reason: "1 to 16 gateways"},
+		{name: "two gateways in one subnet", spec: networkSpec("10.1.0.1/16", "10.1.2.1/24"), code: protocol.CodeInvalid, reason: "overlap"},
+		{name: "a range the workstation routes", spec: networkSpec("192.168.1.129/25"), code: protocol.CodeConflict, reason: "overlaps the route 192.168.1.0/24 on eth0"},
+		{name: "a range around a route", spec: networkSpec("192.168.0.1/16"), code: protocol.CodeConflict, reason: "overlaps the route 192.168.1.0/24 on eth0"},
+		{name: "a number out of range", network: 100, spec: networkSpec("198.51.100.1/24"), code: protocol.CodeInvalid, reason: "0 to 99"},
+		{
+			name: "an interface of that name made by something else", spec: networkSpec("198.51.100.1/24"),
+			prepare: func(sys *fakeSystem) { sys.links["a8s0"] = &Link{Name: "a8s0", Kind: "bridge", VLANFiltering: true} },
+			code:    protocol.CodeConflict, reason: "a8s0 exists that this daemon did not make",
+		},
+		{
+			name: "ufw", spec: networkSpec("198.51.100.1/24"),
+			prepare: func(sys *fakeSystem) { sys.firewall = "ufw" },
+			code:    protocol.CodeUnsupported, reason: "firewall is ufw",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			sys := newFakeSystem()
+			if c.prepare != nil {
+				c.prepare(sys)
+			}
+			before, _ := sys.Links(context.Background())
+			_, err := NewManager(sys).CreateNetwork(context.Background(), c.network, c.spec)
+			wantError(t, err, c.code, c.reason)
+			if after, _ := sys.Links(context.Background()); !reflect.DeepEqual(before, after) {
+				t.Errorf("a refused request changed the links: %+v", after)
+			}
+		})
+	}
+}
+
+func TestCreateNetworkRefusesToDropAGateway(t *testing.T) {
+	_, m := madeNetwork(t)
+	_, err := m.CreateNetwork(context.Background(), 0, networkSpec("203.0.113.1/24"))
+	wantError(t, err, protocol.CodeConflict, "a8s0 holds 198.51.100.1/24")
+}
+
+func TestASecondNetworkMayNotOverlapTheFirst(t *testing.T) {
+	_, m := madeNetwork(t)
+	_, err := m.CreateNetwork(context.Background(), 1, networkSpec("198.51.100.129/25"))
+	wantError(t, err, protocol.CodeConflict, "overlaps the route 198.51.100.0/24 on a8s0")
+}
+
+func TestCreateUplinkMakesATapOfTheCallerOnTheBridge(t *testing.T) {
+	sys, m := madeNetwork(t)
+	uplink, err := m.CreateUplink(context.Background(), 0, 1, testUID)
+	must(t, err)
+	if want := (protocol.Uplink{Network: 0, Host: 1, Name: "a8s0-h1", UID: testUID}); uplink != want {
+		t.Errorf("a repeated request answered %+v, want %+v", uplink, want)
+	}
+	tap := sys.links["a8s0-h1"]
+	if tap.Kind != "tun" || tap.Master != "a8s0" || tap.Alias != "autark8s-dev uplink uid=1000" {
+		t.Errorf("the tap is %+v", tap)
+	}
+}
+
+func TestCreateUplinkRefusals(t *testing.T) {
+	foreignBridge := func(sys *fakeSystem) {
+		sys.links["a8s5"] = &Link{Name: "a8s5", Kind: "bridge", VLANFiltering: true}
+	}
+	cases := []struct {
+		name          string
+		network, host int
+		uid           uint32
+		prepare       func(*fakeSystem)
+		code          protocol.ErrorCode
+		reason        string
+	}{
+		{name: "no such network", network: 3, host: 1, uid: testUID, code: protocol.CodeNotFound, reason: "network 3 does not exist"},
+		{name: "a bridge the daemon did not make", network: 5, host: 1, uid: testUID, prepare: foreignBridge, code: protocol.CodeRefused, reason: "a8s5 was not made by this daemon"},
+		{name: "another user's uplink", network: 0, host: 1, uid: 1001, code: protocol.CodeConflict, reason: "a8s0-h1 belongs to another user"},
+		{
+			name: "a tap of that name made by something else", network: 0, host: 7, uid: testUID,
+			prepare: func(sys *fakeSystem) { sys.links["a8s0-h7"] = &Link{Name: "a8s0-h7", Kind: "tun", Master: "a8s0"} },
+			code:    protocol.CodeConflict, reason: "a8s0-h7 exists that this daemon did not make",
+		},
+		{name: "a host number out of range", network: 0, host: 1000, uid: testUID, code: protocol.CodeInvalid, reason: "0 to 999"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			sys, m := madeNetwork(t)
+			if c.prepare != nil {
+				c.prepare(sys)
+			}
+			_, err := m.CreateUplink(context.Background(), c.network, c.host, c.uid)
+			wantError(t, err, c.code, c.reason)
+		})
+	}
+}
+
+func TestCreateVSwitchMakesTheVLANInterfaceAndWidensTheNAT(t *testing.T) {
+	sys, m := madeNetwork(t)
+	vswitch, err := m.CreateVSwitch(context.Background(), 0, 4000, vswitchSpec("192.0.2.1/29"))
+	must(t, err)
+	want := protocol.VSwitch{Network: 0, VLAN: 4000, Name: "a8s0.4000", Gateways: prefixes("192.0.2.1/29")}
+	if !reflect.DeepEqual(vswitch, want) {
+		t.Errorf("a repeated request answered %+v, want %+v", vswitch, want)
+	}
+	link := sys.links["a8s0.4000"]
+	if link.Kind != "vlan" || link.Parent != "a8s0" || link.VLAN != 4000 || !reflect.DeepEqual(link.Addresses, prefixes("192.0.2.1/29")) {
+		t.Errorf("the VLAN interface is %+v", link)
+	}
+	if !sys.trusted["a8s0.4000"] {
+		t.Errorf("trusted interfaces are %v", sys.trusted)
+	}
+	if got := sys.masquerade["autark8s_dev_0"]; !reflect.DeepEqual(got, prefixes("192.0.2.0/29", "198.51.100.0/24")) {
+		t.Errorf("masqueraded sources are %v", got)
+	}
+}
+
+func TestCreateVSwitchRefusals(t *testing.T) {
+	cases := []struct {
+		name          string
+		network, vlan int
+		spec          protocol.VSwitchSpec
+		code          protocol.ErrorCode
+		reason        string
+	}{
+		{name: "a VLAN below the range", vlan: 3999, spec: vswitchSpec("10.9.0.1/24"), code: protocol.CodeRefused, reason: "4000 to 4091"},
+		{name: "a VLAN above the range", vlan: 4092, spec: vswitchSpec("10.9.0.1/24"), code: protocol.CodeRefused, reason: "4000 to 4091"},
+		{name: "a public range", vlan: 4001, spec: vswitchSpec("1.1.1.1/24"), code: protocol.CodeRefused, reason: "outside the private and documentation ranges"},
+		{name: "the network's own range", vlan: 4001, spec: vswitchSpec("198.51.100.65/26"), code: protocol.CodeConflict, reason: "overlaps the route 198.51.100.0/24 on a8s0"},
+		{name: "no such network", network: 2, vlan: 4001, spec: vswitchSpec("10.9.0.1/24"), code: protocol.CodeNotFound, reason: "network 2 does not exist"},
+		{name: "a gateway the vSwitch does not hold", vlan: 4000, spec: vswitchSpec("10.9.0.1/24"), code: protocol.CodeConflict, reason: "a8s0.4000 holds 192.0.2.1/29"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			_, m := madeNetwork(t)
+			_, err := m.CreateVSwitch(context.Background(), c.network, c.vlan, c.spec)
+			wantError(t, err, c.code, c.reason)
+		})
+	}
+}
+
+func TestAttachAndDetachChangeOnlyThatHostsTap(t *testing.T) {
+	sys, m := madeNetwork(t)
+	ctx := context.Background()
+	must(t, m.Attach(ctx, 0, 4000, 1))
+	must(t, m.Attach(ctx, 0, 4000, 1))
+	if !reflect.DeepEqual(sys.portVLANs, map[string][]int{"a8s0-h1": {4000}}) {
+		t.Errorf("after attaching host 1 the taps carry %v", sys.portVLANs)
+	}
+	must(t, m.Detach(ctx, 0, 4000, 1))
+	must(t, m.Detach(ctx, 0, 4000, 1))
+	if len(sys.portVLANs["a8s0-h1"]) != 0 {
+		t.Errorf("after detaching host 1 the taps carry %v", sys.portVLANs)
+	}
+}
+
+func TestAttachRefusals(t *testing.T) {
+	cases := []struct {
+		name                string
+		network, vlan, host int
+		prepare             func(*fakeSystem)
+		code                protocol.ErrorCode
+		reason              string
+	}{
+		{name: "no such vSwitch", vlan: 4001, host: 1, code: protocol.CodeNotFound, reason: "no vSwitch 4001"},
+		{name: "no such uplink", vlan: 4000, host: 3, code: protocol.CodeNotFound, reason: "no uplink for host 3"},
+		{name: "a VLAN outside the range", vlan: 1, host: 1, code: protocol.CodeRefused, reason: "4000 to 4091"},
+		{
+			name: "a tap the daemon did not make", vlan: 4000, host: 9,
+			prepare: func(sys *fakeSystem) { sys.links["a8s0-h9"] = &Link{Name: "a8s0-h9", Kind: "tun", Master: "a8s0"} },
+			code:    protocol.CodeNotFound, reason: "no uplink for host 9",
+		},
+		{
+			name: "a VLAN interface the daemon did not make", vlan: 4005, host: 1,
+			prepare: func(sys *fakeSystem) {
+				sys.links["a8s0.4005"] = &Link{Name: "a8s0.4005", Kind: "vlan", Parent: "a8s0", VLAN: 4005}
+			},
+			code: protocol.CodeNotFound, reason: "no vSwitch 4005",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			sys, m := madeNetwork(t)
+			if c.prepare != nil {
+				c.prepare(sys)
+			}
+			wantError(t, m.Attach(context.Background(), c.network, c.vlan, c.host), c.code, c.reason)
+			wantError(t, m.Detach(context.Background(), c.network, c.vlan, c.host), c.code, c.reason)
+			if len(sys.portVLANs) != 0 {
+				t.Errorf("a refused request changed the taps: %v", sys.portVLANs)
+			}
+		})
+	}
+}
+
+func TestRouteDomainSendsEachDomainToTheOneResolver(t *testing.T) {
+	sys, m := madeNetwork(t)
+	ctx := context.Background()
+	_, err := m.RouteDomain(ctx, 0, "dev.internal", resolverSpec("198.51.100.1:5354"))
+	must(t, err)
+	route, err := m.RouteDomain(ctx, 0, "ci.example.internal", resolverSpec("198.51.100.1:5354"))
+	must(t, err)
+	want := protocol.DomainRoute{Network: 0, Resolver: netip.MustParseAddrPort("198.51.100.1:5354"), Domains: []string{"ci.example.internal", "dev.internal"}}
+	if !reflect.DeepEqual(route, want) {
+		t.Errorf("answered %+v, want %+v", route, want)
+	}
+	if got := sys.routing["a8s0"]; !reflect.DeepEqual(got.Domains, want.Domains) || !reflect.DeepEqual(got.Resolvers, []netip.AddrPort{want.Resolver}) {
+		t.Errorf("the bridge routes %+v", got)
+	}
+}
+
+func TestRouteDomainRefusals(t *testing.T) {
+	cases := []struct {
+		name     string
+		network  int
+		domain   string
+		resolver string
+		code     protocol.ErrorCode
+		reason   string
+	}{
+		{name: "a public domain", domain: "example.com", resolver: "198.51.100.1:5354", code: protocol.CodeRefused, reason: "ending in .internal"},
+		{name: "the whole of internal", domain: "internal", resolver: "198.51.100.1:5354", code: protocol.CodeRefused, reason: "ending in .internal"},
+		{name: "a name that only contains internal", domain: "dev.internal.example.com", resolver: "198.51.100.1:5354", code: protocol.CodeRefused, reason: "ending in .internal"},
+		{name: "every domain", domain: ".", resolver: "198.51.100.1:5354", code: protocol.CodeInvalid, reason: "not a domain name"},
+		{name: "a name with a space", domain: "dev .internal", resolver: "198.51.100.1:5354", code: protocol.CodeInvalid, reason: "not a domain name"},
+		{name: "a resolver off the bridge", domain: "dev.internal", resolver: "192.168.1.53:53", code: protocol.CodeRefused, reason: "192.168.1.53 is not an address of a8s0"},
+		{name: "a resolver on the vSwitch", domain: "dev.internal", resolver: "192.0.2.1:53", code: protocol.CodeRefused, reason: "192.0.2.1 is not an address of a8s0"},
+		{name: "a second resolver", domain: "other.internal", resolver: "198.51.100.1:5355", code: protocol.CodeConflict, reason: "already routes its domains to 198.51.100.1:5354"},
+		{name: "no such network", network: 4, domain: "dev.internal", resolver: "198.51.100.1:5354", code: protocol.CodeNotFound, reason: "network 4 does not exist"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			sys, m := madeNetwork(t)
+			_, err := m.RouteDomain(context.Background(), 0, "first.internal", resolverSpec("198.51.100.1:5354"))
+			must(t, err)
+			_, err = m.RouteDomain(context.Background(), c.network, c.domain, resolverSpec(c.resolver))
+			wantError(t, err, c.code, c.reason)
+			if got := sys.routing["a8s0"].Domains; !reflect.DeepEqual(got, []string{"first.internal"}) {
+				t.Errorf("a refused request changed the routed domains: %v", got)
+			}
+		})
+	}
+}
+
+func TestRemoveNetworkRemovesWhatTheDaemonMadeAndNothingElse(t *testing.T) {
+	sys, m := madeNetwork(t)
+	ctx := context.Background()
+	_, err := m.CreateNetwork(ctx, 1, networkSpec("10.50.0.1/24"))
+	must(t, err)
+	_, err = m.RouteDomain(ctx, 0, "dev.internal", resolverSpec("198.51.100.1:5354"))
+	must(t, err)
+	sys.links["a8s0-guest"] = &Link{Name: "a8s0-guest", Kind: "veth", Master: "a8s0"}
+	sys.links["eth0"] = &Link{Name: "eth0"}
+
+	must(t, m.RemoveNetwork(ctx, 0))
+	must(t, m.RemoveNetwork(ctx, 0))
+
+	left, _ := sys.Links(ctx)
+	var names []string
+	for _, link := range left {
+		names = append(names, link.Name)
+	}
+	if want := []string{"a8s0-guest", "a8s1", "eth0"}; !reflect.DeepEqual(names, want) {
+		t.Errorf("the links left are %v, want %v", names, want)
+	}
+	if !reflect.DeepEqual(sys.trusted, map[string]bool{"a8s1": true}) || !reflect.DeepEqual(sys.docker, map[string]bool{"a8s1": true}) {
+		t.Errorf("trusted %v, docker %v", sys.trusted, sys.docker)
+	}
+	if _, kept := sys.masquerade["autark8s_dev_0"]; kept || len(sys.masquerade) != 1 {
+		t.Errorf("masquerade tables left: %v", sys.masquerade)
+	}
+	if len(sys.routing) != 0 {
+		t.Errorf("routed domains left: %v", sys.routing)
+	}
+}
+
+func TestRemoveNetworkRefusesABridgeTheDaemonDidNotMake(t *testing.T) {
+	sys := newFakeSystem()
+	sys.links["a8s0"] = &Link{Name: "a8s0", Kind: "bridge", Alias: "someone else's"}
+	wantError(t, NewManager(sys).RemoveNetwork(context.Background(), 0), protocol.CodeRefused, "a8s0 was not made by this daemon")
+	if sys.links["a8s0"] == nil {
+		t.Error("the bridge was removed")
+	}
+}
+
+func TestRemoveNetworkClearsRulesLeftAfterTheBridgeIsGone(t *testing.T) {
+	sys, m := madeNetwork(t)
+	for name := range sys.links {
+		delete(sys.links, name)
+	}
+	must(t, m.RemoveNetwork(context.Background(), 0))
+	if len(sys.masquerade) != 0 || len(sys.docker) != 0 {
+		t.Errorf("masquerade %v, docker %v", sys.masquerade, sys.docker)
+	}
+}

@@ -1,0 +1,151 @@
+# The dev platform
+
+Runs an autark8s project on a workstation, with local VMs as its hosts. It is one Go module, apart from the `autark8s` CLI in `cli/`, which does not import it.
+
+One part exists: the network daemon, `autark8s-dev-netd`.
+
+## Run its tests
+
+```sh
+cd dev-platform
+go test ./...
+go vet ./...
+```
+
+`mise run test-go` and `mise run lint-go` run the same, with the pre-push hook and CI.
+
+## Layout
+
+```text
+dev-platform/
+├── protocol/                    the wire types every component shares, and a client: JSON over HTTP on a Unix domain socket
+├── cmd/autark8s-dev-netd/       the network daemon's command: takes the socket from systemd, serves, exits when idle
+├── internal/netd/               what the network daemon does
+│   ├── server.go                the six requests as HTTP, the caller's user from the socket, the idle exit
+│   ├── manager.go               each request, held to its limit
+│   ├── limits.go                the limits: names, numbers, address ranges, domains
+│   ├── system.go                the workstation, as an interface
+│   └── linux.go                 the workstation through its own tools
+├── systemd/                     the network daemon's socket and service units
+└── tests/net-live/              the network daemon's proof on a real workstation
+```
+
+## The network daemon
+
+`autark8s-dev-netd` is the only part of the dev platform that runs as root. It makes the network a project's host VMs sit on: one bridge that plays the provider's network, a tap per host, and a VLAN interface per vSwitch.
+
+- **systemd owns its socket,** `/run/autark8s-dev/net.sock`, open to the group `autark8s-dev`. A request starts the daemon; it exits 5 seconds after its last connection closes.
+- **It takes six requests and nothing else.** A request names numbers, addresses and one domain, never an interface, a command or an argument.
+- **It keeps no state of its own.** What exists is what the kernel holds, so nothing is lost when the daemon exits and nothing goes stale.
+- **Every request can be repeated.** A repeated request finds what the first one made, and puts back what is missing.
+
+### The requests
+
+| Request                | Method and path                                                 | Body                               | Limit                                                                                                               |
+| ---------------------- | --------------------------------------------------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Create a network       | `PUT /v1/networks/{network}`                                    | `{"gateways":["198.51.100.1/24"]}` | `network` is 0 to 99. Each gateway is in a private or documentation range and overlaps no route the workstation has |
+| Create a host's uplink | `PUT /v1/networks/{network}/uplinks/{host}`                     | none                               | `host` is 0 to 999. Only on a bridge the daemon made. The tap belongs to the caller                                 |
+| Create a vSwitch       | `PUT /v1/networks/{network}/vswitches/{vlan}`                   | `{"gateways":["192.0.2.1/29"]}`    | `vlan` is 4000 to 4091. Gateways as for a network                                                                   |
+| Attach a host          | `PUT /v1/networks/{network}/vswitches/{vlan}/uplinks/{host}`    | none                               | Only a tap and a vSwitch the daemon made                                                                            |
+| Detach a host          | `DELETE /v1/networks/{network}/vswitches/{vlan}/uplinks/{host}` | none                               | As for attaching                                                                                                    |
+| Route a domain         | `PUT /v1/networks/{network}/domains/{domain}`                   | `{"resolver":"198.51.100.1:5354"}` | The domain ends in `.internal`. The resolver's address is one the network's bridge holds. One resolver per network  |
+| Remove a network       | `DELETE /v1/networks/{network}`                                 | none                               | Only what the daemon made for that network                                                                          |
+
+- **Names come from the numbers.** Network 0 is the bridge `a8s0`, host 1's uplink is the tap `a8s0-h1`, vSwitch 4000 is `a8s0.4000`, and the network's nftables table is `autark8s_dev_0`.
+- **The caller is who the kernel says is at the other end of the socket.** A request cannot name a user.
+- **A network or a vSwitch can gain a gateway,** by repeating its request with one more. It cannot lose one: remove the network instead.
+- **The private ranges** are `10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16`. **The documentation ranges** are `192.0.2.0/24`, `198.51.100.0/24` and `203.0.113.0/24`. IPv4 only.
+- **The types and a client** are in the package `protocol`.
+
+### The answers
+
+A request that succeeds answers 200 with what it made, or 204 with nothing. Any other answer carries `{"error":{"code":"…","message":"…"}}`:
+
+| Code          | HTTP | Means                                                                                                  |
+| ------------- | ---- | ------------------------------------------------------------------------------------------------------ |
+| `invalid`     | 400  | The request is malformed                                                                               |
+| `refused`     | 403  | The request is outside a limit: a public range, a domain outside `.internal`, a bridge it did not make |
+| `not_found`   | 404  | The network, uplink or vSwitch does not exist                                                          |
+| `conflict`    | 409  | The workstation's state forbids it: an overlapping route, a name in use, another user's uplink         |
+| `unsupported` | 501  | The workstation's firewall is `ufw`, or systemd-resolved does not answer                               |
+| `internal`    | 500  | A step on the workstation failed; the message names the tool and what it printed                       |
+
+### What it changes on the workstation
+
+| For              | It makes                                                                                                                                 |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| A network        | A VLAN-aware bridge, up, with the gateways as its addresses                                                                              |
+| A host's uplink  | A tap on the bridge that the caller's user can open, so QEMU runs without root                                                           |
+| A vSwitch        | A VLAN interface of the bridge with the gateways as its addresses. A tap carries the VLAN, tagged, only while its host is attached       |
+| Forwarding       | `net.ipv4.ip_forward` set to 1 when it is 0. Removing a network does not set it back: something else may rely on it by then              |
+| firewalld        | The bridge and each VLAN interface in the zone `trusted`, at runtime only. Nothing when firewalld does not run                           |
+| Outbound traffic | An nftables table of its own per network, which masquerades what leaves the network's subnets for anywhere else                          |
+| Docker           | Four rules in the `DOCKER-USER` chain that accept what the bridge and its VLAN interfaces forward. Nothing when the chain does not exist |
+| A routed domain  | The resolver and the domain on the bridge, in systemd-resolved. Only that domain's names go to the resolver                              |
+
+- **What marks an interface as the daemon's** is its name, its kind and its alias (`ip link show` prints it). Only root can set an alias. The daemon touches no interface without all three.
+- **It talks to the workstation through its own tools,** each with a fixed list of arguments and no shell: `ip`, `bridge`, `nft`, `firewall-cmd`, `iptables`, `resolvectl` and `busctl`. They are found in `/usr/sbin`, `/usr/bin`, `/sbin` and `/bin` only.
+- **It does not handle `ufw`.** On a workstation where `ufw` is enabled, creating a network is refused.
+- **The hosts in the zone `trusted` reach every port of the workstation.**
+
+## Install the network daemon by hand
+
+On Linux with systemd. Every step needs root.
+
+1. Build the daemon, as yourself:
+
+   ```sh
+   cd dev-platform
+   go build -o autark8s-dev-netd ./cmd/autark8s-dev-netd
+   ```
+
+2. Make the group, and join it:
+
+   ```sh
+   sudo groupadd --system autark8s-dev
+   sudo usermod -aG autark8s-dev "$USER"
+   ```
+
+   The group reaches your shell at your next login. A member of the group can make and remove every network of the daemon.
+
+3. Install the daemon and its units:
+
+   ```sh
+   sudo install -m 0755 autark8s-dev-netd /usr/local/bin/autark8s-dev-netd
+   sudo install -m 0644 systemd/autark8s-dev-netd.socket systemd/autark8s-dev-netd.service /etc/systemd/system/
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now autark8s-dev-netd.socket
+   ```
+
+   On a workstation with SELinux, also run `sudo restorecon /usr/local/bin/autark8s-dev-netd`.
+
+4. Check it, after your next login:
+
+   ```sh
+   curl --unix-socket /run/autark8s-dev/net.sock -X PUT -d '{"gateways":["8.8.8.1/24"]}' http://autark8s-dev/v1/networks/0
+   ```
+
+   It answers `{"error":{"code":"refused","message":"8.8.8.1/24 is outside the private and documentation ranges"}}`.
+
+`journalctl -u autark8s-dev-netd.service` shows each request, who sent it and how it ended.
+
+## Remove the network daemon
+
+Remove each network first, with `DELETE /v1/networks/{network}`; a reboot removes them too.
+
+```sh
+sudo systemctl disable --now autark8s-dev-netd.socket
+sudo rm /etc/systemd/system/autark8s-dev-netd.socket /etc/systemd/system/autark8s-dev-netd.service /usr/local/bin/autark8s-dev-netd
+sudo systemctl daemon-reload
+sudo groupdel autark8s-dev
+```
+
+## Prove the network daemon on a workstation
+
+The Go tests run the daemon against a workstation in memory, and its `ip`, `bridge` and `nft` commands in a private network namespace. They do not reach firewalld, Docker, systemd-resolved or a VM. This does:
+
+```sh
+dev-platform/tests/net-live/run
+```
+
+Run it as yourself. It calls `sudo` to install the daemon, to reload firewalld and to restart Docker, which stops the containers that run. It makes a network with two host VMs and a vSwitch, checks what a project needs from it, and removes everything, the daemon included. Its header lists the checks.

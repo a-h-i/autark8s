@@ -1,0 +1,385 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: dev-platform/tests/net-live/run [--keep]
+#
+# Proves autark8s-dev-netd on this workstation, with real interfaces, firewall rules and two host VMs.
+# Run it as yourself, not as root: it calls `sudo` for the steps that need root, which are installing and
+# removing the daemon, reading the firewall, `firewall-cmd --reload` and `systemctl restart docker`.
+# Restarting Docker stops the containers that run.
+#
+# It installs the daemon as dev-platform/README.md says, then through the socket makes network 7
+# (198.51.100.1/24) with two uplinks and vSwitch 4000 (192.0.2.1/29), starts two VMs on the uplinks, and checks:
+#
+# - each request twice, and that requests outside the daemon's limits are refused
+# - the workstation reaches each host, a host reaches the other, and a host reaches the internet by name
+# - a host's vSwitch address answers only while the host is attached
+# - a name under `dev.internal` resolves on the workstation, through a DNS server run as the user
+# - the same after a firewalld reload and after a Docker restart, and whether a repeated request was needed
+# - removing the network leaves nothing behind
+#
+# Then it removes the daemon, and the group if it made it. `--keep` leaves the daemon installed.
+# The VMs run the Debian system of tests/host-vm/standin-debian, from `.cache/host-vm` or `$HOST_VM_CACHE`.
+# It needs KVM, QEMU, curl, Go and systemd-resolved. Its files are in `.cache/net-live`.
+set -uo pipefail
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+module=$(cd -- "$here/../.." && pwd -P)
+root=$(cd -- "$module/.." && pwd -P)
+
+keep=false
+case ${1:-} in
+  '') ;;
+  --keep) keep=true ;;
+  *)
+    echo "usage: dev-platform/tests/net-live/run [--keep]" >&2
+    exit 2
+    ;;
+esac
+
+group=autark8s-dev
+socket=/run/autark8s-dev/net.sock
+binary=/usr/local/bin/autark8s-dev-netd
+units=/etc/systemd/system
+network=7 vlan=4000
+bridge=a8s$network
+gateway=198.51.100.1 vswitch_gateway=192.0.2.1
+resolver_port=5354
+domain=dev.internal
+state=$root/.cache/net-live
+key=$state/id_ed25519
+
+passed=0 failed=0
+findings=()
+made_group=false joined_group=false installed=false
+pids=()
+
+say() { echo "net-live: $*"; }
+die() {
+  echo "net-live: $*" >&2
+  exit 1
+}
+
+pass() {
+  passed=$((passed + 1))
+  echo "ok    $*"
+}
+
+fail() {
+  failed=$((failed + 1))
+  echo "FAIL  $*"
+}
+
+# check <what> <command...>: passes when the command succeeds.
+check() {
+  local what=$1
+  shift
+  if "$@" >"$state/last.log" 2>&1; then
+    pass "$what"
+  else
+    fail "$what"
+    sed 's/^/      /' "$state/last.log" | tail -n 15
+  fi
+}
+
+# check_not <what> <command...>: passes when the command fails.
+check_not() {
+  local what=$1
+  shift
+  if "$@" >"$state/last.log" 2>&1; then
+    fail "$what"
+  else
+    pass "$what"
+  fi
+}
+
+# in_group [user]: whether this session, or a user's next one, has the group.
+in_group() {
+  [[ " $(id -Gn "$@") " == *" $group "* ]]
+}
+
+# as_member <command...>: runs a command as this user with the group, which a session older than the group lacks.
+as_member() {
+  if in_group; then
+    "$@"
+  else
+    sudo -u "$USER" -- "$@"
+  fi
+}
+
+# request <status> <what> <method> <path> [body]: sends one request and checks the HTTP status of the answer.
+request() {
+  local want=$1 what=$2 method=$3 path=$4 body=${5:-} out status
+  local args=(--silent --show-error --max-time 150 --unix-socket "$socket" -X "$method" -w '\n%{http_code}')
+  [[ -z $body ]] || args+=(-H 'Content-Type: application/json' -d "$body")
+  out=$(as_member curl "${args[@]}" "http://autark8s-dev$path" 2>&1)
+  status=${out##*$'\n'}
+  out=${out%$'\n'*}
+  if [[ $status == "$want" ]]; then
+    pass "$what: HTTP $status $out"
+  else
+    fail "$what: HTTP $status, expected $want: $out"
+  fi
+}
+
+host_ssh() {
+  local address=$1
+  shift
+  ssh -i "$key" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes \
+    -o ConnectTimeout=5 -o LogLevel=ERROR "root@$address" "$@"
+}
+
+host_address() { echo "198.51.100.1$(($1 - 1))"; }
+host_vswitch_address() { echo "192.0.2.$(($1 + 1))"; }
+
+# start_vm <n>: host VM n on its uplink, with a public address, the gateway, and the vSwitch as a tagged VLAN.
+start_vm() {
+  local n=$1 dir=$state/h$1 mac=00:00:5e:00:53:0$1 extra
+  extra=$dir/extra
+  rm -rf "$dir"
+  mkdir -p "$extra/root/.ssh" "$extra/etc/systemd/network"
+  chmod 700 "$extra/root" "$extra/root/.ssh"
+  cp "$key.pub" "$extra/root/.ssh/authorized_keys"
+  echo "nameserver 1.1.1.1" >"$extra/etc/resolv.conf"
+  printf '[Match]\nMACAddress=%s\n\n[Network]\nAddress=%s/24\nGateway=%s\nVLAN=vsw\n' \
+    "$mac" "$(host_address "$n")" "$gateway" >"$extra/etc/systemd/network/10-uplink.network"
+  printf '[NetDev]\nName=vsw\nKind=vlan\n\n[VLAN]\nId=%s\n' "$vlan" >"$extra/etc/systemd/network/10-vsw.netdev"
+  printf '[Match]\nName=vsw\n\n[Network]\nAddress=%s/29\n' "$(host_vswitch_address "$n")" \
+    >"$extra/etc/systemd/network/10-vsw.network"
+  (cd "$extra" && find root etc | cpio --quiet -o -H newc -R 0:0 | gzip -1 >"$dir/extra.cpio.gz") || return 1
+  cat "$image/initrd.img" "$dir/extra.cpio.gz" >"$dir/initrd.img"
+  : >"$dir/console.log"
+  qemu-system-x86_64 -name "net-live-h$n" -machine q35,accel=kvm -cpu host -smp 2 -m 2048 \
+    -display none -nodefaults -no-user-config -no-reboot \
+    -netdev "tap,id=uplink,ifname=$bridge-h$n,script=no,downscript=no" \
+    -device "virtio-net-pci,netdev=uplink,mac=$mac" \
+    -chardev "file,id=console,path=$dir/console.log" -serial chardev:console \
+    -kernel "$image/vmlinuz" -initrd "$dir/initrd.img" -append "console=ttyS0,115200" \
+    -pidfile "$dir/pid" -daemonize || return 1
+  pids+=("$(<"$dir/pid")")
+}
+
+wait_ssh() {
+  local n=$1 deadline=$((SECONDS + 180))
+  until host_ssh "$(host_address "$n")" true 2>/dev/null; do
+    if ((SECONDS > deadline)); then
+      tail -n 25 "$state/h$n/console.log"
+      return 1
+    fi
+    sleep 3
+  done
+}
+
+resolves() {
+  resolvectl query --legend=no --cache=no "$1" | grep -F "$2"
+}
+
+# network_works: what a project needs from the network, each on a new connection.
+network_works() {
+  host_ssh "$(host_address 1)" true \
+    && host_ssh "$(host_address 2)" true \
+    && host_ssh "$(host_address 1)" "timeout 5 bash -c '</dev/tcp/$(host_address 2)/22'" \
+    && host_ssh "$(host_address 1)" "curl -sS -m 20 -o /dev/null https://deb.debian.org/" \
+    && ping -c 1 -W 3 "$(host_vswitch_address 1)" \
+    && resolves "h1.$domain" "$(host_address 1)"
+}
+
+show_firewall() {
+  echo "      --- the firewall's state"
+  {
+    sysctl net.ipv4.ip_forward
+    sudo nft list table ip "autark8s_dev_$network"
+    sudo iptables -w -S DOCKER-USER
+    sudo firewall-cmd --get-active-zones
+  } 2>&1 | sed 's/^/      /'
+}
+
+# survives <event>: says whether the network still works after an event, or only once create network is repeated.
+survives() {
+  local event=$1
+  if network_works >"$state/last.log" 2>&1; then
+    pass "after $event the network works with no request repeated"
+    findings+=("$event: the network kept working; nothing had to be put back")
+    return
+  fi
+  say "after $event the network does not work:"
+  tail -n 5 "$state/last.log" | sed 's/^/      /'
+  show_firewall
+  request 200 "repeat create network after $event" PUT "/v1/networks/$network" "{\"gateways\":[\"$gateway/24\"]}"
+  if network_works >"$state/last.log" 2>&1; then
+    pass "after $event the network works once create network is repeated"
+    findings+=("$event: the network broke; repeating create network put it back")
+  else
+    fail "after $event the network does not work, even with create network repeated"
+    tail -n 5 "$state/last.log" | sed 's/^/      /'
+    show_firewall
+    findings+=("$event: the network broke; repeating create network did NOT put it back")
+  fi
+}
+
+install_daemon() {
+  if ! getent group "$group" >/dev/null; then
+    sudo groupadd --system "$group" || return 1
+    made_group=true
+  fi
+  if ! in_group "$USER"; then
+    sudo usermod -aG "$group" "$USER" || return 1
+    joined_group=true
+  fi
+  installed=true
+  sudo install -m 0755 "$state/autark8s-dev-netd" "$binary" || return 1
+  if command -v restorecon >/dev/null; then sudo restorecon "$binary"; fi
+  sudo install -m 0644 "$module/systemd/autark8s-dev-netd.socket" "$module/systemd/autark8s-dev-netd.service" "$units/" || return 1
+  sudo systemctl daemon-reload || return 1
+  sudo systemctl enable --now autark8s-dev-netd.socket
+}
+
+remove_daemon() {
+  sudo systemctl disable --now autark8s-dev-netd.socket
+  sudo systemctl stop autark8s-dev-netd.service
+  sudo rm -f "$units/autark8s-dev-netd.socket" "$units/autark8s-dev-netd.service" "$binary"
+  sudo systemctl daemon-reload
+  if $joined_group; then sudo gpasswd -d "$USER" "$group" >/dev/null; fi
+  if $made_group; then sudo groupdel "$group"; fi
+}
+
+stop_processes() {
+  local pid
+  for pid in "${pids[@]}"; do
+    kill "$pid" 2>/dev/null
+  done
+  pids=()
+}
+
+cleanup() {
+  stop_processes
+  if $installed; then
+    as_member curl --silent --max-time 150 --unix-socket "$socket" -X DELETE "http://autark8s-dev/v1/networks/$network" >/dev/null 2>&1
+    if $keep; then
+      say "the daemon stays installed (--keep)"
+    else
+      remove_daemon >/dev/null 2>&1
+    fi
+  fi
+}
+
+[[ $EUID -ne 0 ]] || die "run it as yourself; it calls sudo where it needs root"
+for tool in go curl qemu-system-x86_64 ssh ssh-keygen cpio gzip ping resolvectl sudo ip; do
+  command -v "$tool" >/dev/null || die "$tool is not installed"
+done
+[[ -r /dev/kvm && -w /dev/kvm ]] || die "/dev/kvm is not open to you"
+systemctl is-active --quiet systemd-resolved || die "systemd-resolved is not running"
+[[ ! -e /sys/class/net/$bridge ]] || die "an interface $bridge exists; remove it first"
+image=$("$root/tests/host-vm/standin-debian") || die "no Debian system to boot"
+
+mkdir -p "$state"
+[[ -f $key ]] || ssh-keygen -q -t ed25519 -N '' -f "$key" || die "no SSH key"
+say "building the daemon and the DNS stub"
+(cd "$module" && go build -o "$state/autark8s-dev-netd" ./cmd/autark8s-dev-netd && go build -o "$state/dnsstub" ./tests/net-live/dnsstub) \
+  || die "the build failed"
+
+say "sudo is needed to install the daemon"
+sudo -v || die "sudo refused"
+trap cleanup EXIT
+started=$(date '+%Y-%m-%d %H:%M:%S')
+install_daemon || die "the daemon was not installed"
+check "the socket belongs to root:$group with mode 660" test "$(stat -c '%U:%G %a' "$socket")" = "root:$group 660"
+
+say "the requests, each twice"
+for _ in 1 2; do
+  request 200 "create network" PUT "/v1/networks/$network" "{\"gateways\":[\"$gateway/24\"]}"
+  request 200 "create uplink 1" PUT "/v1/networks/$network/uplinks/1"
+  request 200 "create uplink 2" PUT "/v1/networks/$network/uplinks/2"
+  request 200 "create vSwitch" PUT "/v1/networks/$network/vswitches/$vlan" "{\"gateways\":[\"$vswitch_gateway/29\"]}"
+done
+check "the uplinks belong to $USER" test "$(cat "/sys/class/net/$bridge-h1/owner" "/sys/class/net/$bridge-h2/owner" | tr '\n' ' ')" = "$UID $UID "
+ip -brief address show | grep "^$bridge" | sed 's/^/      /'
+
+say "requests outside the limits"
+request 403 "a public range is refused" PUT "/v1/networks/8" '{"gateways":["8.8.8.1/24"]}'
+request 409 "a range that overlaps a route is refused" PUT "/v1/networks/8" '{"gateways":["198.51.100.129/25"]}'
+request 403 "a VLAN outside 4000 to 4091 is refused" PUT "/v1/networks/$network/vswitches/100" '{"gateways":["10.99.0.1/24"]}'
+request 403 "a domain outside .internal is refused" PUT "/v1/networks/$network/domains/example.com" "{\"resolver\":\"$gateway:$resolver_port\"}"
+request 403 "a resolver off the bridge is refused" PUT "/v1/networks/$network/domains/$domain" '{"resolver":"1.1.1.1:53"}'
+request 404 "an uplink on a network that does not exist is refused" PUT "/v1/networks/9/uplinks/1"
+request 405 "reading is not a request" GET "/v1/networks/$network"
+check "sudo can run a command as nobody" sudo -u nobody true
+check_not "a user outside the group cannot open the socket" sudo -u nobody test -w "$socket"
+
+say "waiting for the daemon to exit when idle"
+sleep 8
+check_not "the daemon is gone when idle" systemctl is-active --quiet autark8s-dev-netd.service
+check "its socket still listens" systemctl is-active --quiet autark8s-dev-netd.socket
+
+say "the DNS server, as $USER on $gateway:$resolver_port"
+"$state/dnsstub" "$gateway:$resolver_port" "h1.$domain=$(host_address 1)" "h2.$domain=$(host_address 2)" >"$state/dnsstub.log" 2>&1 &
+pids+=($!)
+for _ in 1 2; do
+  request 200 "route $domain" PUT "/v1/networks/$network/domains/$domain" "{\"resolver\":\"$gateway:$resolver_port\"}"
+done
+
+say "two host VMs on the uplinks"
+start_vm 1 || fail "host VM 1 did not start"
+start_vm 2 || fail "host VM 2 did not start"
+check "host 1 answers SSH from the workstation" wait_ssh 1
+check "host 2 answers SSH from the workstation" wait_ssh 2
+check "host 1 reaches host 2" host_ssh "$(host_address 1)" "timeout 5 bash -c '</dev/tcp/$(host_address 2)/22'"
+check "host 1 reaches the internet by name" host_ssh "$(host_address 1)" "curl -sS -m 20 -o /dev/null https://deb.debian.org/"
+
+say "the vSwitch"
+check_not "before attaching, host 1's vSwitch address does not answer" ping -c 1 -W 2 "$(host_vswitch_address 1)"
+for _ in 1 2; do
+  request 204 "attach host 1" PUT "/v1/networks/$network/vswitches/$vlan/uplinks/1"
+done
+check "after attaching, host 1's vSwitch address answers" ping -c 1 -W 3 "$(host_vswitch_address 1)"
+check_not "host 2, not attached, does not answer on the vSwitch" ping -c 1 -W 2 "$(host_vswitch_address 2)"
+request 204 "attach host 2" PUT "/v1/networks/$network/vswitches/$vlan/uplinks/2"
+check "host 1 reaches host 2 on the vSwitch" host_ssh "$(host_address 1)" "timeout 5 bash -c '</dev/tcp/$(host_vswitch_address 2)/22'"
+for _ in 1 2; do
+  request 204 "detach host 2" DELETE "/v1/networks/$network/vswitches/$vlan/uplinks/2"
+done
+check_not "after detaching, host 2 does not answer on the vSwitch" ping -c 1 -W 2 "$(host_vswitch_address 2)"
+
+say "split DNS"
+check "h1.$domain resolves on the workstation" resolves "h1.$domain" "$(host_address 1)"
+check "SSH to h2.$domain works" host_ssh "h2.$domain" true
+check "another name still resolves" resolvectl query --legend=no deb.debian.org
+
+say "a firewalld reload and a Docker restart"
+if systemctl is-active --quiet firewalld; then
+  sudo firewall-cmd --reload >/dev/null
+  sleep 2
+  survives "a firewalld reload"
+else
+  findings+=("a firewalld reload: not tried, firewalld is not running")
+fi
+if systemctl is-active --quiet docker; then
+  sudo systemctl restart docker
+  sleep 3
+  survives "a Docker restart"
+else
+  findings+=("a Docker restart: not tried, Docker is not running")
+fi
+
+say "removing the network"
+stop_processes
+sleep 1
+for _ in 1 2; do
+  request 204 "remove network" DELETE "/v1/networks/$network"
+done
+check_not "no interface of the network is left" bash -c "ip -brief link show | grep '^$bridge'"
+check_not "no NAT table is left" sudo nft list table ip "autark8s_dev_$network"
+check_not "no rule in Docker's chain is left" bash -c "sudo iptables -w -S DOCKER-USER | grep -F -- '$bridge'"
+check_not "no interface is left in firewalld's zone" bash -c "sudo firewall-cmd --zone=trusted --list-interfaces | grep -F -- '$bridge'"
+check_not "no domain is left routed" bash -c "resolvectl domain | grep -F -- '$domain'"
+
+echo "--- the daemon's log"
+sudo journalctl --unit autark8s-dev-netd.service --since "$started" --no-pager --output cat | tail -n 80
+
+echo "--- result"
+for finding in "${findings[@]}"; do
+  echo "$finding"
+done
+echo "$passed passed, $failed failed"
+[[ $failed -eq 0 ]]
