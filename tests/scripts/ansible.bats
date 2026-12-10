@@ -47,6 +47,37 @@ args() { grep '^arg=' <<<"$output"; }
   [ "$(args)" = "$expected" ]
 }
 
+@test "several hosts are one run, limited to all of them" {
+  output=$("$repo/autark8s-tools/bin/autark8s-ansible" storage host-a host-b --apply 2>"$BATS_TEST_TMPDIR/err")
+  expected=$(printf '%s\n' arg=autark8s.host.storage arg=--limit arg=host-a,host-b)
+  [ "$(args)" = "$expected" ]
+}
+
+@test "one host without a host file among several refuses the whole run" {
+  run "$repo/autark8s-tools/bin/autark8s-ansible" storage host-a host-z --apply
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no host file for host-z: topology/hosts/host-z.yaml"* ]]
+  [[ "$output" != *"cwd="* ]]
+}
+
+@test "--yes reaches the playbook as the variable autark8s_yes, and without it the variable is not set" {
+  output=$("$repo/autark8s-tools/bin/autark8s-ansible" install host-a --apply --yes 2>"$BATS_TEST_TMPDIR/err")
+  expected=$(printf '%s\n' arg=autark8s.host.install arg=--limit arg=host-a arg=-e 'arg={"autark8s_yes": true}')
+  [ "$(args)" = "$expected" ]
+  output=$("$repo/autark8s-tools/bin/autark8s-ansible" install host-a --yes 2>"$BATS_TEST_TMPDIR/err")
+  expected=$(printf '%s\n' arg=autark8s.host.install arg=--limit arg=host-a arg=-e 'arg={"autark8s_yes": true}' arg=--check)
+  [ "$(args)" = "$expected" ]
+  output=$("$repo/autark8s-tools/bin/autark8s-ansible" install host-a --apply 2>"$BATS_TEST_TMPDIR/err")
+  [[ "$output" != *autark8s_yes* ]]
+}
+
+@test "a run with options and no host is refused" {
+  run "$repo/autark8s-tools/bin/autark8s-ansible" install --apply --yes
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"usage:"* ]]
+  [[ "$output" != *"cwd="* ]]
+}
+
 @test "arguments after -- reach ansible-playbook" {
   output=$("$repo/autark8s-tools/bin/autark8s-ansible" storage host-a -- --diff -e "a=b c" 2>"$BATS_TEST_TMPDIR/err")
   expected=$(printf '%s\n' arg=autark8s.host.storage arg=--limit arg=host-a arg=--check arg=--diff arg=-e "arg=a=b c")

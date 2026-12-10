@@ -7,13 +7,21 @@ Installs a server from its host file and sets it up to run VMs. It is a step of 
 
 Run every command from the repo root. `<host>` is the host's name and `<ip>` its main IPv4 address. Steps marked **(encrypted)** are only for a host with an encrypted root.
 
-`autark8s-ansible <playbook> <host>` is a dry run. `--apply` makes it real, and arguments after `--` go to `ansible-playbook`.
+`autark8s-ansible <playbook> <host>...` is a dry run, of one host or several. `--apply` makes it real, and arguments after `--` go to `ansible-playbook`.
 
 When a step fails or refuses, the pages in [docs/troubleshooting/](../troubleshooting/README.md) say what to look at.
 
-## 1. A system that runs from memory
+## 1. A system to start from
 
-The install starts from a Linux that runs wholly from memory, as a provider's rescue system or a network boot does, so every drive is free to erase. The server's only disks are the ones its host file lists: a system booted from a USB stick or from virtual media shows that medium as a disk, and the install refuses it. It needs root over SSH with your key, `kexec` (which the install adds itself where the system has `apt-get` and lacks it, as Hetzner's rescue system does), and the tools a rescue system has (`curl`, `cpio`, `sha256sum`, `ssh-keygen`, `lsblk`, `findmnt`, `ip`, `wipefs`, `pvs`); the dry run says when one is missing.
+The install starts from whatever Linux the server runs: the system installed on its drives, VMs and all, or one that runs from memory, as a provider's rescue system or a network boot does. No drive is erased until the server has jumped into the installer. Before the jump the install changes one thing: it adds the packages the plan names to the running system, which is in memory on a rescue system and on the drives on an installed one.
+
+- The server's only disks are the ones its host file lists: a system booted from a USB stick or from virtual media shows that medium as a disk, and the install refuses it.
+- It needs root over SSH with your key, and `lsblk`, `findmnt`, `ip`, `wipefs` and `pvs`; the dry run says when one is missing.
+- Its kernel must allow `kexec`: the install refuses a system that has it switched off (`kernel.kexec_load_disabled`).
+- A server that is stuck, or whose system the install refuses, starts from a rescue system.
+- It needs `kexec`, `curl`, `cpio`, `sha256sum` and `ssh-keygen` too: where one is missing and the system has `apt-get` or `dnf`, the install adds its package first, as `kexec-tools` in Hetzner's rescue system, and the dry run names the packages.
+
+To start from a rescue system:
 
 - **At Hetzner:**
 
@@ -27,28 +35,32 @@ The install starts from a Linux that runs wholly from memory, as a provider's re
 
 ## 2. The install
 
-`ansible/ansible_collections/autark8s/host/playbooks/install.yml` jumps from that system into AlmaLinux's installer with `kexec`, and the installer installs the host from a kickstart the play writes from the host file. **It erases every drive of the host:** the system drives for the new system, the others so no earlier install on them boots. A system on an array has every drive of the array as its target, as a RAID 1 mirror. It installs only a server that runs from memory, matches its host file and has nothing in use, and you name the host twice.
+`ansible/ansible_collections/autark8s/host/playbooks/install.yml` jumps from that system into AlmaLinux's installer with `kexec`, and the installer installs the host from a kickstart the play writes from the host file. **It erases every drive of the host:** the system drives for the new system, the others so no earlier install on them boots. A system on an array has every drive of the array as its target, as a RAID 1 mirror. It installs only a server that matches its host file. Several hosts can be named: each is judged and installed by itself, and one that is refused or fails leaves the others to finish.
 
 1. The dry run reads the server and changes nothing:
 
    ```
-   autark8s-ansible install <host> -- -e install_host=<host>
+   autark8s-ansible install <host>
    ```
 
-   "Show the plan" prints the `targets` (every system drive: one, or each drive of the system array, in the order of the host file), everything `destroyed` on them, the other drives it erases under `information`, the `installer` it would download, and the `kickstart`, with the passphrase left out. `refusals` must be empty.
+   "Show the plan" prints the `targets` (every system drive: one, or each drive of the system array, in the order of the host file), everything `destroyed` on them, the `installer` it would download, and the `kickstart`, with the passphrase left out. What it found is in three lists:
+
+   - `refusals`: why the install can't go on. It must be empty, and nothing overrides one.
+   - `warnings`: VMs run on the server, and the install ends them. The real run halts for a warning unless `--yes` is given. Only QEMU's VMs are seen, by their process's name (`qemu-system-*`, `qemu-kvm`, or `kvm` as on Proxmox); a VM of another hypervisor gives no warning.
+   - `information`: what else the server holds, such as the other drives it erases, the system it runs from its drives and what is mounted.
 
 2. The install:
 
    ```
-   autark8s-ansible install <host> --apply -- -e install_host=<host> -e erase_confirmed=<host>
+   autark8s-ansible install <host> --apply
    ```
 
+   - On a host with running VMs it halts before any change and names the warning. To install all the same, run the same command with `--yes`.
    - The server downloads the installer from `install_tree`, AlmaLinux's public mirror unless you set another, checks it against the tree's checksums, and jumps into it. Nothing on a drive has changed until then.
    - The new system then installs its packages itself, with `autark8s-host` from `rpm.autark8s.org` and what that requires from AlmaLinux's and EPEL's mirrors: the server must reach them during the install.
    - It takes about five minutes. The play follows the installer over SSH and prints nothing meanwhile; when the install fails it prints the installer's last lines, and the server stays in the installer.
    - Don't stop it with Ctrl-C after the jump: the installer carries on without the play and reboots into the new system by itself, and nothing has recorded the new host's SSH key. Install again in that case.
    - It ends by letting the installer reboot, checking that what answers has the key the installer made for the new system, and replacing the host's line in your `~/.ssh/known_hosts`. Its last task says what to run next.
-   - To run it a second time, boot the system that runs from memory again first (step 1): the play refuses a server that runs from its drives.
 
 ## 3. The unlock (encrypted)
 

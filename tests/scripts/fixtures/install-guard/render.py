@@ -108,8 +108,12 @@ def render(sc):
         "tools": {
             "rc": 0,
             "stdout": "".join(t + "\n" for t in sc.get("tools_missing", []))
-            + ("+apt-get\n" if sc.get("apt") else "")
+            + "".join(f"+{m}\n" for m in sc.get("package_managers", []))
             + "checked\n",
+        },
+        "kexec": {
+            "rc": 0,
+            "stdout": f"kexec_load_disabled {1 if sc.get('kexec_disabled') else 0}\nkexec_load_limit_reboot -1\nchecked\n",
         },
         "firmware": {"rc": 0, "stdout": sc.get("firmware", "uefi") + "\n"},
         "bootorder": {"rc": 0, "stdout": order_out},

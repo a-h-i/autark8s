@@ -3,11 +3,13 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Usage: autark8s-ansible <playbook> <host> [--apply] [-- <ansible-playbook args...>]
+# Usage: autark8s-ansible <playbook> <host>... [--apply] [--yes] [-- <ansible-playbook args...>]
 #
-# Runs the playbook `autark8s.host.<playbook>` against one host, named by its file in
-# `topology/hosts/`. It is a dry run (`--check`) unless `--apply` is given. Arguments
-# after `--` go to `ansible-playbook` as they are.
+# Runs the playbook `autark8s.host.<playbook>` against the named hosts, each named by its file in
+# `topology/hosts/`. It is a dry run (`--check`) unless `--apply` is given. `--yes` answers a
+# playbook's warning ahead of time: it reaches the playbook as the variable `autark8s_yes`, and
+# a playbook that halts for a warning says so. Arguments after `--` go to `ansible-playbook` as
+# they are.
 #
 # Ansible's settings are set here, each only when the caller's environment leaves it unset, so a
 # project's own `ansible/ansible.cfg` or environment can replace one:
@@ -30,28 +32,37 @@ done
 source "$(cd -P -- "$(dirname -- "$_self")/../lib" && pwd -P)/lib.sh"
 unset _self _link
 
-usage="usage: autark8s-ansible <playbook> <host> [--apply] [-- <ansible-playbook args...>]"
+usage="usage: autark8s-ansible <playbook> <host>... [--apply] [--yes] [-- <ansible-playbook args...>]"
 [[ $# -ge 2 ]] || die "$usage"
 playbook=$1
-host=$2
-shift 2
-apply=false
+shift
+apply=false yes=false
+hosts=()
 while [[ $# -gt 0 ]]; do
   case $1 in
     --apply)
       apply=true; shift
       ;;
+    --yes)
+      yes=true; shift
+      ;;
     --)
       shift; break
       ;;
-    *) die "$usage" ;;
+    -*) die "$usage" ;;
+    *)
+      hosts+=("$1"); shift
+      ;;
   esac
 done
+[[ ${#hosts[@]} -gt 0 ]] || die "$usage"
 
 root=$(project_root) || exit 1
 [[ $playbook =~ ^[a-z0-9_]+$ ]] || die "no playbook $playbook"
-[[ $host =~ ^[a-z0-9-]+$ && -f $root/topology/hosts/$host.yaml ]] \
-  || die "no host file for $host: topology/hosts/$host.yaml"
+for host in "${hosts[@]}"; do
+  [[ $host =~ ^[a-z0-9-]+$ && -f $root/topology/hosts/$host.yaml ]] \
+    || die "no host file for $host: topology/hosts/$host.yaml"
+done
 
 # One inventory folder: the tools' script beside the project's group_vars and host_vars.
 inventory=$(mktemp -d "${TMPDIR:-/tmp}/autark8s-inventory.XXXXXX") || die "mktemp failed"
@@ -68,7 +79,12 @@ export ANSIBLE_REMOTE_USER=${ANSIBLE_REMOTE_USER:-root}
 export ANSIBLE_PIPELINING=${ANSIBLE_PIPELINING:-True}
 export AUTARK8S_PROJECT=$root
 
-args=("autark8s.host.$playbook" --limit "$host")
+limit=$(
+  IFS=,
+  echo "${hosts[*]}"
+)
+args=("autark8s.host.$playbook" --limit "$limit")
+! $yes || args+=(-e '{"autark8s_yes": true}')
 if ! $apply; then
   args+=(--check)
   echo "Dry run: nothing changes. Add --apply to apply." >&2

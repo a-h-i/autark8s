@@ -39,7 +39,7 @@ type Snapshot struct {
 type Snapshots map[string]Snapshot
 
 // signatureCheckRelease is the release whose update writes the signature check into the clusters made before it.
-const signatureCheckRelease = "v0.0.4"
+const signatureCheckRelease = "v0.1.0"
 
 // registered is the CLI's own registry. A version is added here, in the release that makes it.
 var registered = Snapshots{
@@ -47,7 +47,7 @@ var registered = Snapshots{
 	"v0.0.3":              {Steps: []Step{PinStep{}, AddFile{Path: ".gitleaks.toml", Content: gitleaksV003}}},
 }
 
-// releaseAgeExcludes exempts the release's own tools from mise's minimum release age, as v0.0.4's init writes it.
+// releaseAgeExcludes exempts the release's own tools from mise's minimum release age, as v0.1.0's init writes it.
 var releaseAgeExcludes = MiseSetting{
 	Key:     "minimum_release_age_excludes",
 	Value:   `["autark8s", "autark8s-tools"]`,

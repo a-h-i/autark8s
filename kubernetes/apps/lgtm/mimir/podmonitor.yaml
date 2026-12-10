@@ -1,5 +1,5 @@
 # The few Mimir metrics its alerts read: samples rejected, each tenant's series and series limit, rules failing,
-# notifications failing, blocks not uploaded or compacted.
+# notifications failing, tenants without an Alertmanager, blocks not uploaded or compacted.
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
 metadata:
@@ -19,5 +19,5 @@ spec:
       metricRelabelings:
         # The overrides exporter shows a tenant's limit only when an override sets it, and the default once.
         - sourceLabels: [__name__, limit_name]
-          regex: (cortex_discarded_samples_total|cortex_ingester_memory_series_(created|removed)_total|cortex_ingester_shipper_(last_successful_upload_timestamp_seconds|upload_failures_total)|cortex_prometheus_rule_evaluation_failures_total|cortex_prometheus_notifications_(errors|dropped)_total|cortex_alertmanager_notifications_failed_total|cortex_compactor_(last_successful_run_timestamp_seconds|runs_failed_total));|cortex_limits_(overrides|defaults);max_global_series_per_user
+          regex: (cortex_discarded_samples_total|cortex_ingester_memory_series_(created|removed)_total|cortex_ingester_shipper_(last_successful_upload_timestamp_seconds|upload_failures_total)|cortex_prometheus_rule_evaluation_failures_total|cortex_prometheus_notifications_(errors|dropped)_total|cortex_alertmanager_(notifications_failed_total|config_last_reload_successful)|cortex_compactor_(last_successful_run_timestamp_seconds|runs_failed_total));|cortex_limits_(overrides|defaults);max_global_series_per_user
           action: keep

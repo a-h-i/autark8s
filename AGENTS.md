@@ -19,7 +19,9 @@ A change reaches an adopter only through a release they move to. Nothing here ru
 - **Secrets:** never generate, write, decrypt, print or read the value of a secret, from a `*.sops.yaml`, a cluster or disk (`~/.ssh/`). The fixture and example projects' secret files are encrypted like an adopter's: create one with `autark8s-secret-skeleton`, never with an editor. Never run `ansible-inventory --list`: the inventory decrypts each host's secrets into it.
 - **Clusters and hosts:** if a task reaches a real cluster or host, the rules of a project's `AGENTS.md` apply (`cli/internal/project/starter/AGENTS.md`): reading is fine; any change needs the person's explicit OK.
 - **Never remove a `prevent_destroy`** to get an apply through. Never force-push `main`.
-- **Commit and push only when asked.**
+- **Commit and push:**
+  - On `main`: only when asked.
+  - On any other branch: commit, push and open a pull request, each when you judge it is time.
 
 ## Where to look
 
@@ -33,6 +35,7 @@ Follow the document for the task. It is scoped to the task and holds the rules t
 | Write a test                                                           | [docs/contributing/test-writing-guide.md](docs/contributing/test-writing-guide.md)                                                                                                                                                                       |
 | Prepare or tag a release                                               | [docs/contributing/release-flow.md](docs/contributing/release-flow.md)                                                                                                                                                                                   |
 | Add or change a check                                                  | [docs/contributing/test-writing-guide.md](docs/contributing/test-writing-guide.md#4-writing-a-check), `autark8s-check` (its header), and a neighbour in `scripts/check.d/` or `autark8s-tools/lib/check.d/` with its tests in `tests/scripts/check.bats` |
+| Plan work, or pick up an issue                                         | [CONTRIBUTING.md](CONTRIBUTING.md#how-work-is-planned)                                                                                                                                                                                                   |
 | Change what an adopter does: a runbook's steps, a component, a setting | the runbook in [docs/runbooks/](docs/runbooks/README.md) or the page in [docs/capabilities/](docs/capabilities/), and the reference project in `examples/reference/`                                                                                     |
 
 Two pages apply to almost any change:

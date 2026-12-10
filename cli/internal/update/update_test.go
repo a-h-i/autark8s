@@ -638,7 +638,7 @@ func TestTheUpdateToV004RenamesLockMemoryInEveryHostFileAndKeepsItsValueAndComme
 	write(t, root, "topology/hosts/host-3.yaml", "name: host-3\n")
 	git(t, root, "add", "-A")
 	git(t, root, "commit", "-q", "-m", "hosts")
-	if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4"), Snapshots: update.Registered(), Yes: true}); err != nil {
+	if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3", "v0.1.0"), Snapshots: update.Registered(), Yes: true}); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := read(t, root, "topology/hosts/host-1.yaml"), strings.Replace(locked, "lock_memory", "preallocate_memory", 1); got != want {
@@ -648,9 +648,9 @@ func TestTheUpdateToV004RenamesLockMemoryInEveryHostFileAndKeepsItsValueAndComme
 		t.Errorf("host-2.yaml, which did not lock, must not preallocate:\n%s", got)
 	}
 	files := git(t, root, "log", "--name-only", "--format=%s", "-1")
-	if !strings.Contains(files, "update autark8s to v0.0.4") || !strings.Contains(files, "topology/hosts/host-1.yaml") ||
+	if !strings.Contains(files, "update autark8s to v0.1.0") || !strings.Contains(files, "topology/hosts/host-1.yaml") ||
 		!strings.Contains(files, "topology/hosts/host-2.yaml") || strings.Contains(files, "host-3.yaml") {
-		t.Errorf("v0.0.4's commit must hold the two renamed host files and not the third:\n%s", files)
+		t.Errorf("v0.1.0's commit must hold the two renamed host files and not the third:\n%s", files)
 	}
 }
 
@@ -659,7 +659,7 @@ func TestAHostFileWithBothSettingsStopsTheUpdate(t *testing.T) {
 	write(t, root, "topology/hosts/host-1.yaml", "name: host-1\nlock_memory: true\npreallocate_memory: false\n")
 	git(t, root, "add", "-A")
 	git(t, root, "commit", "-q", "-m", "hosts")
-	_, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4"), Snapshots: update.Registered(), Yes: true})
+	_, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3", "v0.1.0"), Snapshots: update.Registered(), Yes: true})
 	if err == nil || !strings.Contains(err.Error(), "topology/hosts/host-1.yaml has both lock_memory and preallocate_memory") {
 		t.Errorf("want a refusal naming the file and both settings, got %v", err)
 	}
@@ -850,30 +850,30 @@ func TestTheSignatureCheckIsWrittenInV004sCommitWhereItIsMissing(t *testing.T) {
 	}
 
 	if _, err := runUpdate(t, root, update.Options{
-		Releases: releases(pinned, "v0.0.3", "v0.0.4"), Snapshots: update.Registered(), Yes: true,
+		Releases: releases(pinned, "v0.0.3", "v0.1.0"), Snapshots: update.Registered(), Yes: true,
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	if got := git(t, root, "log", "-1", "--format=%s"); got != "chore(deps): update autark8s to v0.0.4" {
+	if got := git(t, root, "log", "-1", "--format=%s"); got != "chore(deps): update autark8s to v0.1.0" {
 		t.Errorf("commit %q", got)
 	}
 	changed := strings.Fields(git(t, root, "diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"))
 	for _, c := range []string{"a", "b"} {
 		if !slices.Contains(changed, file(c)) {
-			t.Errorf("v0.0.4's commit does not change %s: %v", file(c), changed)
+			t.Errorf("v0.1.0's commit does not change %s: %v", file(c), changed)
 		}
 	}
 	// What init and add write for the cluster, apart from the pins.
 	for c, want := range map[string]string{"a": wantA, "b": wantB} {
-		if got := read(t, root, file(c)); got != bump(want, "v0.0.4") {
-			t.Errorf("%s:\n%s\nwant:\n%s", c, got, bump(want, "v0.0.4"))
+		if got := read(t, root, file(c)); got != bump(want, "v0.1.0") {
+			t.Errorf("%s:\n%s\nwant:\n%s", c, got, bump(want, "v0.1.0"))
 		}
 	}
-	if got := read(t, root, file("mirrored")); got != bump(mirrored, "v0.0.4") {
+	if got := read(t, root, file("mirrored")); got != bump(mirrored, "v0.1.0") {
 		t.Errorf("the mirror's file:\n%s", got)
 	}
-	if got := read(t, root, file("checked")); got != bump(checked, "v0.0.4") {
+	if got := read(t, root, file("checked")); got != bump(checked, "v0.1.0") {
 		t.Errorf("the cluster that had a check:\n%s", got)
 	}
 }
@@ -1031,16 +1031,16 @@ func TestAProjectMadeBeforeTheReleaseAgeExcludesGetsThemInV004sCommitAsInitWrite
 	git(t, root, "commit", "-qam", "mise.toml as v0.0.2 wrote it")
 
 	if _, err := runUpdate(t, root, update.Options{
-		Releases: releases(pinned, "v0.0.3", "v0.0.4"), Snapshots: update.Registered(), Yes: true,
+		Releases: releases(pinned, "v0.0.3", "v0.1.0"), Snapshots: update.Registered(), Yes: true,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if got := read(t, root, "mise.toml"); got != bump(want, "v0.0.4") {
-		t.Errorf("mise.toml:\n%s\nwant:\n%s", got, bump(want, "v0.0.4"))
+	if got := read(t, root, "mise.toml"); got != bump(want, "v0.1.0") {
+		t.Errorf("mise.toml:\n%s\nwant:\n%s", got, bump(want, "v0.1.0"))
 	}
 	changed := strings.Fields(git(t, root, "diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"))
 	if !slices.Contains(changed, "mise.toml") {
-		t.Errorf("v0.0.4's commit does not change mise.toml: %v", changed)
+		t.Errorf("v0.1.0's commit does not change mise.toml: %v", changed)
 	}
 }
 
@@ -1052,12 +1052,12 @@ func TestAProjectThatListsTheReleaseAgeExcludesKeepsThemAsTheyAre(t *testing.T) 
 	before := read(t, root, "mise.toml")
 
 	if _, err := runUpdate(t, root, update.Options{
-		Releases: releases(pinned, "v0.0.3", "v0.0.4"), Snapshots: update.Registered(), Yes: true,
+		Releases: releases(pinned, "v0.0.3", "v0.1.0"), Snapshots: update.Registered(), Yes: true,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if got := read(t, root, "mise.toml"); got != bump(before, "v0.0.4") {
-		t.Errorf("mise.toml:\n%s\nwant:\n%s", got, bump(before, "v0.0.4"))
+	if got := read(t, root, "mise.toml"); got != bump(before, "v0.1.0") {
+		t.Errorf("mise.toml:\n%s\nwant:\n%s", got, bump(before, "v0.1.0"))
 	}
 }
 

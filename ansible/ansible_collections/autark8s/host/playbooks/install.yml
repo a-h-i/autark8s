@@ -1,10 +1,10 @@
 ---
-# Erases and installs one server from the rescue system: -e install_host=<name> -e erase_confirmed=<name>.
-- name: Install a server from the rescue system
+# Erases and installs each host the limit names, from whatever Linux it runs: --limit <host>[,<host>...].
+- name: Install the named servers
   hosts: all
   gather_facts: false
   tasks:
-    - name: Install the named host
+    - name: Install the named hosts
       ansible.builtin.include_role:
         name: install
         tasks_from: install_run
