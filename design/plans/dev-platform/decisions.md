@@ -148,3 +148,13 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
 - **Why HTTP with JSON:** Go's standard library is enough, `curl --unix-socket` debugs it, and the web server can speak it.
 - **Rejected:** gRPC, which brings a code generator and a dependency into a daemon that runs as root, for streaming the six requests do not need.
 - **Tracked in:** #208.
+
+## 2026-12-10: four rules for the root daemon, from its review
+
+- **Decided (Ahmed, on the lead's recommendation, after a review of #211):**
+  - **Every request checks the caller.** A user attaches, detaches, routes and removes only on a network they made.
+  - **Forged source addresses are dropped.** A packet entering from a network's bridge with a source outside that network's ranges goes no further. The bridge stays in firewalld's `trusted` zone for now (Q20).
+  - **The overlap check ignores routes that cover everything,** such as a default route or a VPN's two half-default routes.
+  - **The daemon does not turn forwarding on.** It refuses to create a network while forwarding is off, and says so.
+- **Accepted for now:** any member of the group can route an `.internal` domain for every user of the workstation.
+- **Why no forwarding switch:** SELinux refused the unit the one path it needed for it, and a daemon that writes no sysctl is narrower.
