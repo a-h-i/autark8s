@@ -111,6 +111,9 @@ func Run(o Options) error {
 	if err != nil {
 		return err
 	}
+	if steps, err = withoutOlderLinesPatches(steps, target, o.Releases); err != nil {
+		return err
+	}
 	digests, mirrors, err := o.verify(o.last(steps, target.tag), steps, pins)
 	if err != nil {
 		return err

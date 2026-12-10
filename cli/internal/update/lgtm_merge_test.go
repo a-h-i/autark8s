@@ -213,15 +213,21 @@ func TestAConflictOnOneClusterStopsOnlyAfterTheOtherClustersAreMerged(t *testing
 	}
 }
 
-func TestAProjectUpdatedThroughAPatchReleaseOfAnOlderLineGetsTheFixedFiles(t *testing.T) {
+func TestAnOlderLinesPatchIsNotAStepToANewerLineAndItsMergesStillBringTheFix(t *testing.T) {
 	root, patch, rules := lgtmProject(t, []string{"a"})
+	start := git(t, root, "rev-parse", "HEAD")
+	list := branched{fakeReleases: releases(pinned, "v0.0.3", "v0.0.4", "v0.1.0"), on: map[string]string{"v0.0.4": "release/v0.0"}}
 	snapshots := update.Snapshots{"v0.1.0": {Steps: []update.Step{update.PinStep{}, patch, rules}}}
+	verify := fakeVerifier{refuse: map[string]string{"v0.0.4": "v0.0.4 was verified"}}
 
-	res, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4", "v0.1.0"), Snapshots: snapshots, Yes: true})
+	res, err := runUpdate(t, root, update.Options{Releases: list, Snapshots: snapshots, Verify: verify, Yes: true})
 	if err != nil {
 		t.Fatalf("%v\n%s", err, res.out)
 	}
 
+	if got := git(t, root, "log", "--format=%s", start+"..HEAD"); got != "chore(deps): update autark8s to v0.1.0\nchore(deps): update autark8s to v0.0.3" {
+		t.Errorf("commits:\n%s", got)
+	}
 	if got := read(t, root, at(patchFile, "a")); got != patch.Theirs {
 		t.Errorf("alertmanager-patch.yaml is not the fixed file:\n%s", got)
 	}
