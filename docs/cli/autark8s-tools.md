@@ -133,12 +133,14 @@ Plain text goes to `sops` on its standard input or as an argument, never to a fi
 ### autark8s-ansible
 
 ```sh
-autark8s-ansible <playbook> <host> [--apply] [-- <ansible-playbook args...>]
+autark8s-ansible <playbook> <host>... [--apply] [--yes] [-- <ansible-playbook args...>]
 ```
 
-Runs the playbook `autark8s.host.<playbook>` against one host, named by its file in
-`topology/hosts/`. It is a dry run (`--check`) unless `--apply` is given. Arguments
-after `--` go to `ansible-playbook` as they are.
+Runs the playbook `autark8s.host.<playbook>` against the named hosts, each named by its file in
+`topology/hosts/`. It is a dry run (`--check`) unless `--apply` is given. `--yes` answers a
+playbook's warning ahead of time: it reaches the playbook as the variable `autark8s_yes`, and
+a playbook that halts for a warning says so. Arguments after `--` go to `ansible-playbook` as
+they are.
 
 Ansible's settings are set here, each only when the caller's environment leaves it unset, so a
 project's own `ansible/ansible.cfg` or environment can replace one:

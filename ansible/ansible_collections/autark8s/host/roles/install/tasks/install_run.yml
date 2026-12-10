@@ -1,22 +1,15 @@
 ---
-# The names check, a read-only observation, the guard and the plan; then, outside --check, the jump into the installer, the install and the proof.
-- name: Check that one host is named twice (G1)
-  ansible.builtin.set_fact:
-    install_name_problems: >-
-      {{ install_host | default(none) | autark8s.host.install_names(erase_confirmed | default(none), ansible_play_hosts_all,
-      ansible_limit | default('all'), ansible_check_mode) }}
-
-- name: Refuse unless one host is named twice
+# A read-only observation, the guard and the plan; then, outside --check, the jump into the installer, the install and the proof.
+# Every task is per host: a host that is refused, halts or fails leaves the others to go on.
+- name: Refuse a run that names no host
   ansible.builtin.assert:
-    that: install_name_problems | length == 0
-    fail_msg: "G1 names: {{ install_name_problems | join('; ') }}. Nothing was contacted."
+    that: ansible_limit is defined
+    fail_msg: >-
+      No host is named: the playbook installs only the hosts its limit names (autark8s-ansible install <host>...,
+      or --limit <host>). Nothing was contacted.
     quiet: true
 
-- name: Leave every host but the named one
-  ansible.builtin.meta: end_host
-  when: inventory_hostname != install_host
-
-- name: Observe, judge and install the named host
+- name: Observe, judge and install the host
   block:
     - name: Create this run's known_hosts file
       ansible.builtin.tempfile:
@@ -84,8 +77,9 @@
           installer: "{{ install_tree }}"
           installer_arguments: "{{ install_installer_cmdline | default('') }}"
           kickstart: "{{ (install_kickstart_shown | default('')).splitlines() }}"
-          information: "{{ install_verdict.notes }}"
           refusals: "{{ install_verdict.errors + (install_kickstart_problems | default([])) }}"
+          warnings: "{{ install_verdict.warnings }}"
+          information: "{{ install_verdict.notes }}"
 
     - name: Refuse before any change
       ansible.builtin.assert:
@@ -98,8 +92,19 @@
 
     - name: Stop the dry run here
       ansible.builtin.debug:
-        msg: "Dry run: nothing was changed. To install, run again without --check and with -e erase_confirmed={{ inventory_hostname }}."
+        msg: >-
+          Dry run: nothing was changed. To install {{ inventory_hostname }}, run again with
+          {{ '--apply and, for the warning, --yes' if install_verdict.warnings | length > 0 else '--apply' }}.
       when: ansible_check_mode
+
+    - name: Halt for a warning unless the run was told yes
+      ansible.builtin.assert:
+        that: install_verdict.warnings | length == 0 or autark8s_yes | default(false) | bool
+        fail_msg: >-
+          {{ install_verdict.warnings | join('; ') }}. Nothing was changed. To install {{ inventory_hostname }}
+          all the same, run the same command again with --yes.
+        quiet: true
+      when: not ansible_check_mode
 
     - name: Jump into the installer
       ansible.builtin.include_tasks: jump.yml

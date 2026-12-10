@@ -15,7 +15,6 @@ from ansible_collections.autark8s.host.plugins.filter.install_guard import (
     install_guard,
     install_host_key,
     install_installer_key,
-    install_names,
     install_passphrase_errors,
 )
 
@@ -40,6 +39,7 @@ def outputs():
     return {
         "root": "rootfs rootfs",
         "tools": "checked",
+        "kexec": "kexec_load_disabled 0\nkexec_load_limit_reboot -1\nchecked",
         "firmware": "uefi",
         "bootorder": " 07 00 00 00 01 00 02 00\n",
         "lsblk": {
@@ -219,10 +219,46 @@ def test_json_of_the_wrong_shape_fails(key, value, command):
 
 
 @pytest.mark.parametrize("source", ["/dev/sda2", "/dev/nvme0n1p2", "/dev/mapper/root"])
-def test_a_server_running_from_a_drive_is_refused(source):
-    assert errors(observed(root=f"{source} ext4")) == [
-        f"G2 running system: / is {source}, a block device: the server must run from memory"
-    ]
+def test_a_server_running_from_a_drive_is_information(source):
+    result = guard(observed(root=f"{source} ext4"))
+    assert result["ok"] is True
+    assert result["warnings"] == []
+    assert f"/ is {source}, a block device: the server runs an installed system" in result["notes"]
+
+
+@pytest.mark.parametrize(
+    "kexec, problem",
+    [
+        (
+            "kexec_load_disabled 1\nkexec_load_limit_reboot -1\nchecked",
+            "has kexec switched off: kernel.kexec_load_disabled is 1",
+        ),
+        (
+            "kexec_load_disabled 0\nkexec_load_limit_reboot 0\nchecked",
+            "loads no other kernel: kernel.kexec_load_limit_reboot is 0",
+        ),
+        ("checked", "has no kexec: /proc/sys/kernel/kexec_load_disabled isn't there"),
+    ],
+    ids=["switched off", "no load left", "not built in"],
+)
+def test_a_kernel_that_will_not_load_the_installer_is_refused(kexec, problem):
+    result = guard(observed(kexec=kexec))
+    assert result["ok"] is False
+    assert result["errors"] == [f"G2 running system: the kernel {problem}"]
+
+
+@pytest.mark.parametrize(
+    "kexec", ["kexec_load_disabled 0\nchecked", "kexec_load_disabled 0\nkexec_load_limit_reboot 3\nchecked"]
+)
+def test_a_kernel_with_kexec_on_passes(kexec):
+    assert guard(observed(kexec=kexec))["ok"] is True
+
+
+@pytest.mark.parametrize("kexec", ["kexec_load_disabled 0", "kexec_load_disabled\nchecked"])
+def test_a_kexec_check_that_is_not_in_its_format_fails(kexec):
+    result = guard(observed(kexec=kexec))
+    assert result["ok"] is False
+    assert result["errors"][0].startswith("observation kexec isn't in its format: for f in kexec_load_disabled")
 
 
 @pytest.mark.parametrize("root", ["rootfs rootfs", "tmpfs tmpfs", "overlay overlay"])
@@ -280,12 +316,6 @@ def test_missing_tools_without_a_package_manager_are_refused():
         "G2 running system: curl isn't on the server",
     ]
     assert (result["packages"], result["package_manager"]) == ([], None)
-
-
-def test_a_package_manager_does_not_excuse_a_root_on_a_block_device():
-    result = guard(observed(root="/dev/sda2 ext4", tools="kexec\n+apt-get\nchecked"))
-    assert result["ok"] is False
-    assert result["errors"] == ["G2 running system: / is /dev/sda2, a block device: the server must run from memory"]
 
 
 def test_a_tools_check_that_did_not_finish_fails():
@@ -576,39 +606,54 @@ def test_a_passphrase_for_an_unencrypted_root_is_a_note():
     assert "luks_passphrase is set and not used: the root isn't encrypted" in result["notes"]
 
 
-# G5: nothing runs from the drives
+# G5: what of the host is in use
 
 
-def test_a_mounted_partition_on_a_host_drive_is_refused():
+def test_a_mounted_partition_on_a_host_drive_is_information():
     lsblk = outputs()["lsblk"]
     lsblk["blockdevices"][1]["children"] = [part(DEV_B + "p1", mountpoints=["/srv", None, "/mnt"])]
-    assert errors(observed(lsblk=lsblk)) == [f"G5 running: {DEV_B}p1 is mounted at /srv, /mnt"]
+    result = guard(observed(lsblk=lsblk))
+    assert (result["ok"], result["warnings"]) == (True, [])
+    assert f"{DEV_B}p1 is mounted at /srv, /mnt" in result["notes"]
 
 
-def test_a_mounted_partition_on_the_system_drive_is_refused():
-    lsblk = outputs()["lsblk"]
-    lsblk["blockdevices"][0]["children"][0]["mountpoints"] = ["/boot"]
-    assert errors(observed(lsblk=lsblk)) == [f"G5 running: {DEV_A}p1 is mounted at /boot"]
-
-
-def test_a_mounted_whole_disk_is_refused():
+def test_a_mounted_whole_disk_is_information():
     lsblk = outputs()["lsblk"]
     lsblk["blockdevices"][1]["mountpoints"] = ["/srv"]
-    assert errors(observed(lsblk=lsblk)) == [f"G5 running: {DEV_B} is mounted at /srv"]
-
-
-def test_a_mount_nested_below_a_partition_is_refused_and_destroyed():
-    lsblk = outputs()["lsblk"]
-    lv = {"name": "/dev/mapper/vg-root", "type": "lvm", "mountpoints": ["/data"]}
-    lsblk["blockdevices"][0]["children"][1]["children"] = [lv]
     result = guard(observed(lsblk=lsblk))
-    assert result["errors"] == ["G5 running: /dev/mapper/vg-root is mounted at /data"]
+    assert (result["ok"], result["warnings"]) == (True, [])
+    assert f"{DEV_B} is mounted at /srv" in result["notes"]
+
+
+def test_a_mount_nested_below_a_partition_of_the_system_drive_is_information_and_destroyed():
+    lsblk = outputs()["lsblk"]
+    lv = {"name": "/dev/mapper/vg-root", "type": "lvm", "mountpoints": ["/"]}
+    lsblk["blockdevices"][0]["children"][1]["children"] = [lv]
+    result = guard(observed(root="/dev/mapper/vg-root xfs", lsblk=lsblk))
+    assert (result["ok"], result["warnings"]) == (True, [])
+    assert "/dev/mapper/vg-root is mounted at /" in result["notes"]
     assert "/dev/mapper/vg-root" in result["destroys"]
 
 
-def test_virtual_machines_still_running_are_refused():
-    result = errors(observed(processes="qemu-kvm\nvirtqemud\nqemu-kvm\n"))
-    assert result == ["G5 running: qemu-kvm, virtqemud run"]
+def test_a_running_vm_is_a_warning_and_no_refusal():
+    result = guard(observed(processes="qemu-kvm\n"))
+    assert (result["ok"], result["errors"]) == (True, [])
+    assert result["warnings"] == ["1 VM runs on the server (qemu-kvm): the install ends it"]
+
+
+def test_running_vms_are_counted_in_one_warning():
+    result = guard(observed(processes="qemu-kvm\nqemu-system-x86\nqemu-kvm\n"))
+    assert result["warnings"] == ["3 VMs run on the server (qemu-kvm, qemu-system-x86): the install ends them"]
+
+
+def test_a_server_with_no_vm_has_no_warning():
+    assert guard()["warnings"] == []
+
+
+def test_a_refused_server_still_shows_its_warning():
+    result = guard(observed(processes="qemu-kvm\n", tools="curl\nchecked"))
+    assert result["ok"] is False
+    assert len(result["warnings"]) == 1
 
 
 def test_a_failed_process_listing_is_not_read_as_none_running():
@@ -727,63 +772,8 @@ def test_a_guard_whose_input_could_not_be_read_does_not_hold():
     result = guard(observed(processes={"rc": 0, "stdout": ""}))
     assert result["ok"] is False
     assert result["errors"] == [
-        "observation processes printed nothing: cat /proc/[0-9]*/comm 2>/dev/null | grep -E '^(qemu|libvirtd|virtqemud)'"
+        "observation processes printed nothing: cat /proc/[0-9]*/comm 2>/dev/null | grep -E '^(qemu-system-|qemu-kvm$)'"
     ]
-
-
-# install_names: G1
-
-
-def names(
-    install_host="host-1", erase_confirmed="host-1", play_hosts=("host-1", "host-2"), limit="host-1", check=False
-):
-    return install_names(install_host, erase_confirmed, list(play_hosts), limit, check)
-
-
-def test_a_real_run_with_every_name_agreeing_passes():
-    assert names() == []
-
-
-def test_a_dry_run_needs_no_erase_confirmation():
-    assert names(erase_confirmed=None, check=True) == []
-
-
-def test_a_real_run_without_the_erase_confirmation_is_refused():
-    assert names(erase_confirmed=None) == [
-        "a real run erases the system drive: add -e erase_confirmed=host-1, or --check for the dry run"
-    ]
-
-
-@pytest.mark.parametrize("check", [False, True], ids=["real run", "dry run"])
-def test_an_erase_confirmation_for_another_host_is_refused(check):
-    assert names(erase_confirmed="host-2", check=check) == ["erase_confirmed host-2 isn't install_host host-1"]
-
-
-@pytest.mark.parametrize("limit", [None, "all", "host-1"])
-def test_a_limit_of_all_or_the_host_passes(limit):
-    assert names(limit=limit) == []
-
-
-@pytest.mark.parametrize("limit", ["host-*", "host-2", "host-1,host-2"])
-def test_a_limit_naming_other_hosts_is_refused(limit):
-    assert names(limit=limit) == [f"--limit {limit} isn't the host's name: give --limit host-1, or none"]
-
-
-def test_a_host_outside_the_play_is_refused():
-    assert names(play_hosts=["host-2"]) == [
-        "install_host host-1 isn't a host in this play (the inventory, after --limit)"
-    ]
-
-
-def test_no_install_host_is_refused():
-    assert names(install_host=None) == ["install_host isn't set: name the host with -e install_host=<name>"]
-
-
-@pytest.mark.parametrize(
-    "value", ["Host-1", "host_1", "1host", 7], ids=["capital", "underscore", "digit first", "number"]
-)
-def test_an_install_host_that_is_not_one_host_name_is_refused(value):
-    assert names(install_host=value) == [f"install_host '{value}' isn't a host name"]
 
 
 # install_commands

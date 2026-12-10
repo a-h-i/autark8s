@@ -20,7 +20,7 @@ load linux-only
   run python3 -I "$guard" --commands "$fx/host-1.declared.json"
   [ "$status" -eq 0 ]
   printf '%s' "$output" >"$BATS_TEST_TMPDIR/commands.json"
-  for key in root tools firmware bootorder lsblk nics addr route resolv; do
+  for key in root tools kexec firmware bootorder lsblk nics addr route resolv; do
     cmd=$(K=$key yq -p json '.[] | select(.key == strenv(K)) | .cmd' "$BATS_TEST_TMPDIR/commands.json")
     [ -n "$cmd" ] || {
       echo "no command for $key"; return 1
@@ -38,19 +38,25 @@ load linux-only
   done
 }
 
-@test "the running-process probe finds a process named for QEMU on this machine, and none otherwise exits 1" {
+@test "the running-process probe finds a process named as a VM's on this machine, and not libvirt's daemon" {
   linux_only "the probes run on the server's Linux, and this test runs them here"
   cmd=$(python3 -I "$guard" --commands "$fx/host-1.declared.json" | yq -p json '.[] | select(.key == "processes") | .cmd')
   # A script, so the process is named after it: a copied multi-call binary,
   # such as uutils' sleep, refuses to run under another name. No `exec sleep`,
   # or the name becomes sleep.
-  printf '#!/bin/sh\nsleep "$1"\n' >"$BATS_TEST_TMPDIR/qemu-probe-test"
-  chmod +x "$BATS_TEST_TMPDIR/qemu-probe-test"
-  "$BATS_TEST_TMPDIR/qemu-probe-test" 30 &
-  pid=$!
+  pids=()
+  for name in qemu-system-zz libvirtd-zz; do
+    printf '#!/bin/sh\nsleep "$1"\n' >"$BATS_TEST_TMPDIR/$name"
+    chmod +x "$BATS_TEST_TMPDIR/$name"
+    "$BATS_TEST_TMPDIR/$name" 30 &
+    pids+=($!)
+  done
   run sh -c "$cmd"
-  pkill -P "$pid" || true
-  kill "$pid" || true
+  for pid in "${pids[@]}"; do
+    pkill -P "$pid" || true
+    kill "$pid" || true
+  done
   [ "$status" -eq 0 ]
-  [[ "$output" == *qemu-probe-test* ]]
+  [[ "$output" == *qemu-system-zz* ]]
+  [[ "$output" != *libvirtd-zz* ]]
 }

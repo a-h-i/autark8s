@@ -111,6 +111,10 @@ def render(sc):
             + "".join(f"+{m}\n" for m in sc.get("package_managers", []))
             + "checked\n",
         },
+        "kexec": {
+            "rc": 0,
+            "stdout": f"kexec_load_disabled {1 if sc.get('kexec_disabled') else 0}\nkexec_load_limit_reboot -1\nchecked\n",
+        },
         "firmware": {"rc": 0, "stdout": sc.get("firmware", "uefi") + "\n"},
         "bootorder": {"rc": 0, "stdout": order_out},
         "lsblk": {"rc": 0, "stdout": json.dumps({"blockdevices": disks}, indent=1) + "\n"},

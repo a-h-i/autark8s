@@ -1,15 +1,14 @@
 ---
 # On the server, in memory: the kickstart with the passphrase, the installer's kernel and initrd, and the jump into them.
-- name: Refuse to jump without this run's guard verdict and both names
+- name: Refuse to jump without this run's guard verdict
   ansible.builtin.assert:
     that:
       - install_verdict is defined
       - install_verdict.ok is true
       - install_verdict.targets | length > 0
       - install_kickstart_problems | default(['none written']) | length == 0
-      - install_host | default('') == inventory_hostname
-      - erase_confirmed | default('') == inventory_hostname
-    fail_msg: "The jump runs only after the names check and this run's guard. Nothing was changed."
+      - install_verdict.warnings | length == 0 or autark8s_yes | default(false) | bool
+    fail_msg: "The jump runs only after this run's guard. Nothing was changed."
     quiet: true
 
 - name: Prepare the jump

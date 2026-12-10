@@ -81,7 +81,7 @@
       "vg": "system"
     }
   ],
-  "processes": ["virtqemud", "qemu-system-x86"],
+  "processes": ["qemu-system-x86", "qemu-system-x86"],
   "firmware": "uefi",
   "boot_order": [4, 2],
   "gateway": "198.51.100.65",

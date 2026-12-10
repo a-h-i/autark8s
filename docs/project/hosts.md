@@ -1,14 +1,17 @@
 # Hosts
 
-Ansible installs the hosts that run the clusters' VMs and sets them up, with the playbooks of the platform's host collection, `autark8s.host`. Every playbook runs through one script, from the project's root, against one host:
+Ansible installs the hosts that run the clusters' VMs and sets them up, with the playbooks of the platform's host collection, `autark8s.host`. Every playbook runs through one script, from the project's root, against the hosts it names:
 
 ```sh
-autark8s-ansible <playbook> <host>                              # a dry run: nothing changes
-autark8s-ansible <playbook> <host> --apply                      # the real run
-autark8s-ansible <playbook> <host> [--apply] -- <arguments>     # arguments for ansible-playbook
+autark8s-ansible <playbook> <host>...                              # a dry run: nothing changes
+autark8s-ansible <playbook> <host>... --apply                      # the real run
+autark8s-ansible <playbook> <host>... --apply --yes                # the real run, a warning answered ahead
+autark8s-ansible <playbook> <host>... [--apply] -- <arguments>     # arguments for ansible-playbook
 ```
 
 - Without `--apply` it is always a dry run.
+- Every named host needs its host file, and the run is limited to those hosts.
+- `--yes` reaches a playbook as the variable `autark8s_yes`. A playbook that halts for a warning says so; today that is `install`, on a server with running VMs.
 - Everything after `--` goes to `ansible-playbook` as it is, such as `--diff` or `-e name=value`.
 - Before the first run on a machine, `mise run ansible-deps` installs the collections the playbooks use, pinned in `ansible/requirements.yml`.
 - A host is named by its file in `topology/hosts/`. The inventory is built from [the topology](topology.md): there is no inventory file to keep.
@@ -42,17 +45,17 @@ autark8s-ansible storage <host> --apply
 
 ## `install`
 
-Installs a server from a Linux that runs from memory, such as a provider's rescue system: it jumps into AlmaLinux's installer with `kexec`, and the installer follows a kickstart written from the host file. **It erases every drive of the server:** the system drives for the new system, the others so no earlier install on them boots. The server is named twice, so a slip of the hand installs nothing.
+Installs a server from whatever Linux it runs, its installed system or a provider's rescue system: it jumps into AlmaLinux's installer with `kexec`, and the installer follows a kickstart written from the host file. **It erases every drive of the server:** the system drives for the new system, the others so no earlier install on them boots.
 
 ```sh
-autark8s-ansible install <host> -- -e install_host=<host>
-autark8s-ansible install <host> --apply -- -e install_host=<host> -e erase_confirmed=<host>
+autark8s-ansible install <host>...
+autark8s-ansible install <host>... --apply [--yes]
 ```
 
-- The dry run prints the kickstart, the drives it would erase, what they hold, and the other drives, which are erased too.
-- The real run refuses unless the server runs from memory and matches its host file. It ends by rebooting into the new system and recording its SSH key.
-- One host at a time.
-- It works on UEFI and on BIOS, with the system on one drive or on a RAID 1 mirror. The server needs the tools of a rescue system, and a way to reach `install_tree`, AlmaLinux's public mirror by default. It needs `kexec`, `curl`, `cpio`, `sha256sum` and `ssh-keygen` too; where one is missing and the system has `apt-get` or `dnf`, the install adds its package first, as `kexec-tools` in Hetzner's rescue system.
+- The dry run prints the kickstart, the drives it would erase, what they hold, and the other drives, which are erased too. It lists what it found as refusals, warnings and information.
+- The real run refuses unless the server matches its host file, and nothing overrides a refusal. On a server with running VMs it halts before any change, unless `--yes` is given. It ends by rebooting into the new system and recording its SSH key.
+- Several hosts are installed in one run, each by itself: one that is refused, halts or fails leaves the others to finish. The playbook run without a host named installs nothing.
+- It works on UEFI and on BIOS, with the system on one drive or on a RAID 1 mirror. The server needs a kernel that allows `kexec`, the tools of a rescue system, and a way to reach `install_tree`, AlmaLinux's public mirror by default. It needs `kexec`, `curl`, `cpio`, `sha256sum` and `ssh-keygen` too; where one is missing and the system has `apt-get` or `dnf`, the install adds its package first, as `kexec-tools` in Hetzner's rescue system.
 
 ## `update`
 

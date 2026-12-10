@@ -20,6 +20,8 @@
     name: "{{ install_known_hosts_name }}"
     key: "{{ install_known_hosts_name }} {{ install_new_key.stdout | autark8s.host.install_host_key }}"
   delegate_to: localhost
+  # One file for every host of the run.
+  throttle: 1
 
 - name: Say what comes next
   ansible.builtin.debug:

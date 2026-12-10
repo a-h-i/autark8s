@@ -62,6 +62,13 @@ setup() {
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$STUB_LOG/ssh"
 export STUB_SSH_ARGS="$*"
+# With $STUB_HOSTS, each server answers from its own scenario, keeps its own state, and has its own settings.
+dest=${*: -2:1}
+if [[ -d ${STUB_HOSTS:-/nonexistent}/$dest ]]; then
+  export STUB_SERVER=$STUB_HOSTS/$dest/server STUB_OBSERVED=$STUB_HOSTS/$dest/obs.json STUB_COMMANDS=$STUB_HOSTS/$dest/commands.json
+  # shellcheck disable=SC1091
+  [[ ! -f $STUB_HOSTS/$dest/env ]] || source "$STUB_HOSTS/$dest/env"
+fi
 case $STUB_SSH in
   local) exec /bin/sh -c "${@: -1}" ;;
   scenario)
@@ -261,8 +268,9 @@ untouched() {
   fi
 }
 
-# refused_names <text>: the run failed on the names check with this text, before any connection.
-refused_names() {
+# refused_no_host: the run failed because it names no host, before any connection.
+refused_no_host() {
+  set -- "No host is named"
   [ "$status" -ne 0 ] || {
     echo "the run passed"
     echo "$output"; return 1
@@ -271,8 +279,8 @@ refused_names() {
     echo "expected: $1"
     echo "$output"; return 1
   }
-  [[ "$output" == *"G1 names"* ]] || {
-    echo "not refused by G1"
+  [[ "$output" == *"Nothing was contacted."* ]] || {
+    echo "not refused for naming no host"
     echo "$output"; return 1
   }
   untouched
@@ -280,7 +288,7 @@ refused_names() {
 
 # nothing_destructive: no task of the jump started, nothing was sent to the server, and autark8s-robot was never called.
 nothing_destructive() {
-  if [[ $output == *"TASK [autark8s.host.install : Refuse to jump without this run's guard verdict and both names]"* ]]; then
+  if [[ $output == *"TASK [autark8s.host.install : Refuse to jump without this run's guard verdict]"* ]]; then
     echo "a task past the guard ran:"
     echo "$output"; return 1
   fi
@@ -297,53 +305,15 @@ nothing_destructive() {
   fi
 }
 
-@test "names: no install_host and no limit refuses before any connection" {
+@test "no host: a run with no limit refuses every host before any connection, as a dry run too" {
   play
-  refused_names "install_host isn't set"
+  refused_no_host
+  play --check
+  refused_no_host
 }
 
-@test "limit: --limit alone, without install_host, refuses before any connection" {
+@test "limit: an unreachable host goes no further than the observation" {
   play --limit host-1
-  refused_names "install_host isn't set"
-}
-
-@test "names: a pattern or a list as install_host refuses before any connection" {
-  play -e 'install_host=*' -e 'erase_confirmed=*'
-  refused_names "install_host '*' isn't a host name"
-  play -e install_host=host-1,host-2 -e erase_confirmed=host-1,host-2
-  refused_names "isn't a host name"
-  play -e 'install_host=host-*' -e 'erase_confirmed=host-*' --check
-  refused_names "isn't a host name"
-}
-
-@test "limit: install_host outside the limit refuses before any connection" {
-  play -e install_host=host-1 -e erase_confirmed=host-1 --limit host-2
-  refused_names "install_host host-1 isn't a host in this play"
-}
-
-@test "limit: a limit of more than the named host refuses before any connection" {
-  play -e install_host=host-1 -e erase_confirmed=host-1 --limit host-1,host-2
-  refused_names "--limit host-1,host-2 isn't the host's name"
-  play -e install_host=host-1 -e erase_confirmed=host-1 --limit hosts
-  refused_names "--limit hosts isn't the host's name"
-}
-
-@test "names: a host not in the inventory refuses before any connection" {
-  play -e install_host=host-nope-1 -e erase_confirmed=host-nope-1
-  refused_names "install_host host-nope-1 isn't a host in this play"
-}
-
-@test "names: a real run needs erase_confirmed, and it must be install_host" {
-  play -e install_host=host-1
-  refused_names "add -e erase_confirmed=host-1"
-  play -e install_host=host-1 -e erase_confirmed=host-2
-  refused_names "erase_confirmed host-2 isn't install_host host-1"
-  play -e install_host=host-1 -e erase_confirmed=host-2 --check
-  refused_names "erase_confirmed host-2 isn't install_host host-1"
-}
-
-@test "limit: --limit and both names on the one host pass the names check, and an unreachable host goes no further" {
-  play --limit host-1 -e install_host=host-1 -e erase_confirmed=host-1
   [ "$status" -ne 0 ]
   [[ "$output" == *"UNREACHABLE"* ]]
   [[ "$output" == *"observation root failed with exit code 255: findmnt -n -o SOURCE,FSTYPE /"* ]]
@@ -352,8 +322,8 @@ nothing_destructive() {
   nothing_destructive
 }
 
-@test "names: the dry run needs only install_host, and other hosts leave before any connection" {
-  play -e install_host=host-1 --check
+@test "limit: only the hosts the limit names are contacted" {
+  play --limit host-1 --check
   [ "$status" -ne 0 ]
   [[ "$output" == *"UNREACHABLE"* ]]
   grep -q "$addr1" "$log/ssh"
@@ -365,7 +335,7 @@ nothing_destructive() {
 }
 
 @test "the observation trusts the running system's key for this run only, never the operator's known_hosts" {
-  play -e install_host=host-1 --check
+  play --limit host-1 --check
   [[ "$(cat "$log/ssh")" == *"GlobalKnownHostsFile=/dev/null"* ]]
   [[ "$(cat "$log/ssh")" == *"StrictHostKeyChecking=accept-new"* ]]
   if grep -q -- "UserKnownHostsFile=$HOME/.ssh/known_hosts" "$log/ssh"; then
@@ -377,16 +347,16 @@ nothing_destructive() {
   [ ! -e "$file" ]
 }
 
-@test "start-at: starting at the include gathers facts on every host first, then runs the names check" {
-  play --start-at-task "Install the named host"
+@test "start-at: starting at the include gathers facts on every host first, then refuses a run that names no host" {
+  play --start-at-task "Install the named hosts"
   [ "$status" -ne 0 ]
   [[ "$output" == *"TASK [Gathering Facts]"*"UNREACHABLE"* ]]
   nothing_destructive
   # The stub ssh runs fact gathering on this machine.
   : >"$log/ssh"
-  STUB_SSH=local play --start-at-task "Install the named host" --limit host-1 -e install_host=host-2 -e erase_confirmed=host-2 -e ansible_python_interpreter="$(command -v python3)"
+  STUB_SSH=local play --start-at-task "Install the named hosts" -e ansible_python_interpreter="$(command -v python3)"
   [ "$status" -ne 0 ]
-  [[ "$output" == *"G1 names: install_host host-2 isn't a host in this play"* ]]
+  [[ "$output" == *"No host is named"*"Nothing was contacted."* ]]
   [ ! -s "$log/robot" ]
   nothing_destructive
 }
@@ -394,30 +364,30 @@ nothing_destructive() {
 @test "start-at: naming a task inside the include runs nothing, on any host" {
   for task in "Jump into the installer" "Observe the server, read only" "Refuse before any change"; do
     : >"$log/ssh"
-    play --start-at-task "$task" -e install_host=host-1 -e erase_confirmed=host-1
+    play --start-at-task "$task" --limit host-1
     [[ "$output" == *"No matching task \"$task\" found. Note: --start-at-task can only follow static includes."* ]]
     nothing_destructive
     untouched
   done
 }
 
-@test "tags: --tags skips the whole include; --skip-tags runs it whole, names check first" {
-  play --tags x -e install_host=host-1 -e erase_confirmed=host-1
+@test "tags: --tags skips the whole include; --skip-tags runs it whole, the check for a named host first" {
+  play --tags x --limit host-1
   untouched
   nothing_destructive
   play --skip-tags always
-  refused_names "install_host isn't set"
+  refused_no_host
   play --tags untagged
-  refused_names "install_host isn't set"
+  refused_no_host
   play --tags all --skip-tags x
-  refused_names "install_host isn't set"
+  refused_no_host
 }
 
 @test "check changes nothing: the dry run reads the server, prints the plan with the kickstart, and writes nothing" {
   scenario host-1-rescue-with-signatures
   passphrase correct-horse-battery-staple
   before=$(snapshot)
-  play -e install_host=host-1 --check
+  play --limit host-1 --check
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
@@ -447,12 +417,28 @@ nothing_destructive() {
   nothing_destructive
 }
 
-@test "the dry run prints every refusal together, for a running host named twice" {
+@test "the dry run of a host running its installed system with VMs passes: the root and mounts are information, the VMs a warning" {
   scenario host-1-installed
   passphrase correct-horse-battery-staple
-  play -e install_host=host-1 --check
+  play --limit host-1 --check
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [[ "$output" == *'"refusals": []'* ]]
+  [[ "$output" == *'"warnings": ['*"2 VMs run on the server (qemu-system-x86): the install ends them"* ]]
+  [[ "$output" == *'"information": ['*"/ is /dev/mapper/system-root, a block device: the server runs an installed system"* ]]
+  [[ "$output" == *'"information": ['*"/dev/nvme1n1p2 is mounted at /boot"* ]]
+  [[ "$output" == *"Dry run: nothing was changed. To install host-1, run again with --apply and, for the warning, --yes."* ]]
+  [ ! -s "$log/ssh-unexpected" ]
+  nothing_destructive
+}
+
+@test "the dry run prints every refusal together, under refusals" {
+  scenario host-1-rescue '.kexec_disabled = true | .tools_missing = ["curl"]'
+  passphrase correct-horse-battery-staple
+  play --limit host-1 --check
   [ "$status" -ne 0 ]
-  [[ "$output" == *"G2 running system: / is /dev/mapper/system-root, a block device: the server must run from memory"*"G5 running: qemu-system-x86, virtqemud run"* ]]
+  [[ "$output" == *'"refusals": ['*"G2 running system: curl isn't on the server"*"G2 running system: the kernel has kexec switched off: kernel.kexec_load_disabled is 1"*'"warnings": []'* ]]
   [[ "$output" == *"Nothing was changed."* ]]
   [ ! -s "$log/ssh-unexpected" ]
   nothing_destructive
@@ -460,16 +446,16 @@ nothing_destructive() {
 
 @test "the dry run refuses a missing or invalid passphrase as the real run does" {
   scenario host-1-rescue
-  play -e install_host=host-1 --check
+  play --limit host-1 --check
   [ "$status" -ne 0 ]
   [[ "$output" == *"G4 target: the root is encrypted and luks_passphrase isn't set"* ]]
   passphrase "short-secret"
-  play -e install_host=host-1 --check
+  play --limit host-1 --check
   [ "$status" -ne 0 ]
   [[ "$output" == *"G4 target: luks_passphrase is shorter than 20 characters"* ]]
   [[ "$output" != *"short-secret"* ]]
   passphrase "correct-horse-battery-staple"
-  play -e install_host=host-1 -e erase_confirmed=host-1 -e luks_passphrase=short-secret
+  play --limit host-1 -e luks_passphrase=short-secret
   [ "$status" -ne 0 ]
   [[ "$output" == *"G4 target: luks_passphrase is shorter than 20 characters"* ]]
   nothing_destructive
@@ -478,7 +464,7 @@ nothing_destructive() {
 @test "the dry run of a server that booted with BIOS shows a kickstart for BIOS, with no change to boot entries" {
   scenario host-1-rescue '.firmware = "bios" | .boot_order = null'
   passphrase correct-horse-battery-staple
-  play -e install_host=host-1 --check
+  play --limit host-1 --check
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
@@ -492,7 +478,7 @@ nothing_destructive() {
 @test "a tool's warning on stderr doesn't refuse the dry run: the observation runs without a pty" {
   scenario host-1-rescue-with-signatures '.stderr = {"pvs": "  WARNING: File descriptor 3 (pipe:[1]) leaked on pvs invocation.\n", "lsblk": "lsblk: warning\n"}'
   passphrase correct-horse-battery-staple
-  play -e install_host=host-1 --check
+  play --limit host-1 --check
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
@@ -501,7 +487,7 @@ nothing_destructive() {
 
 @test "the dry run of a mirrored host shows both target drives, and a kickstart that names both in the host file's order" {
   scenario_mirror
-  play -e install_host=host-2 --check
+  play --limit host-2 --check
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
@@ -522,9 +508,17 @@ nothing_destructive() {
 
 sentinel=correct-horse-battery-staple
 
+# yes: what autark8s-ansible passes for --yes.
+yes='{"autark8s_yes": true}'
+
 # real_run [args]: the install of host-1 for real, against the stub server, with one-second waits.
-real_run() {
-  play -e install_host=host-1 -e erase_confirmed=host-1 -e install_installer_wait=1 -e install_install_wait=1 \
+real_run() { real_run_of host-1 "$@"; }
+
+# real_run_of <limit> [args]: the install of the hosts the limit names, for real.
+real_run_of() {
+  local limit=$1
+  shift
+  play --limit "$limit" -e install_installer_wait=1 -e install_install_wait=1 \
     -e install_reboot_wait=1 -e install_read_wait=1 "$@"
 }
 
@@ -583,7 +577,7 @@ $addr1 ssh-ed25519 AAAAnewsystem" ]
 
 @test "a real run on a mirrored host jumps with a kickstart that names every drive of the mirror" {
   scenario_mirror
-  play -e install_host=host-2 -e erase_confirmed=host-2 -e "luks_passphrase=$sentinel" -e install_installer_wait=1 \
+  play --limit host-2 -e "luks_passphrase=$sentinel" -e install_installer_wait=1 \
     -e install_install_wait=1 -e install_reboot_wait=1
   [ "$status" -eq 0 ] || {
     echo "$output" | tail -n 30; return 1
@@ -611,6 +605,119 @@ $addr1 ssh-ed25519 AAAAnewsystem" ]
   [[ "$sent" != *AnsiballZ* ]] || {
     echo "the task that sends the kickstart wrote its module to the controller's disk"; return 1
   }
+}
+
+@test "a real run on a host with running VMs halts before any change, and says to run again with --yes" {
+  scenario host-1-installed
+  passphrase "$sentinel"
+  real_run
+  not_installed
+  [[ "$output" == *"2 VMs run on the server (qemu-system-x86): the install ends them. Nothing was changed. To install host-1 all the same, run the same command again with --yes."* ]]
+  [ ! -e "$STUB_SERVER/ks.in" ]
+  nothing_destructive
+}
+
+@test "with --yes, a host running its installed system with VMs is installed" {
+  scenario host-1-installed
+  passphrase "$sentinel"
+  real_run -e "$yes"
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [ -e "$STUB_SERVER/jumped" ]
+  [ -e "$STUB_SERVER/released" ]
+  [[ "$output" == *"host-1 is installed"* ]]
+}
+
+@test "--yes overrides no refusal: a kernel with kexec switched off is not installed" {
+  scenario host-1-rescue '.kexec_disabled = true'
+  passphrase "$sentinel"
+  real_run -e "$yes"
+  not_installed
+  [[ "$output" == *"G2 running system: the kernel has kexec switched off: kernel.kexec_load_disabled is 1"*"Nothing was changed."* ]]
+  nothing_destructive
+}
+
+# two_hosts [yq expression]: host-1, its scenario changed by the expression, and the mirrored host-2 each answer
+# from their own scenario and keep their own state, under $STUB_HOSTS/<address>.
+two_hosts() {
+  export STUB_HOSTS=$BATS_TEST_TMPDIR/hosts
+  scenario host-1-rescue "${1:-}"
+  mkdir -p "$STUB_HOSTS/$addr1/server"
+  mv "$STUB_OBSERVED" "$STUB_COMMANDS" "$STUB_HOSTS/$addr1/"
+  scenario_mirror
+  mkdir -p "$STUB_HOSTS/$addr_mirror/server"
+  mv "$STUB_OBSERVED" "$STUB_COMMANDS" "$STUB_HOSTS/$addr_mirror/"
+  passphrase "$sentinel"
+}
+
+# only_host_2_installed: the run failed, host-1 never jumped or was not released, and host-2 was installed and proven.
+only_host_2_installed() {
+  [ "$status" -ne 0 ] || {
+    echo "the run passed"
+    echo "$output"; return 1
+  }
+  [ ! -e "$STUB_HOSTS/$addr1/server/released" ] || {
+    echo "host-1's installer was released"; return 1
+  }
+  [ -e "$STUB_HOSTS/$addr_mirror/server/jumped" ] && [ -e "$STUB_HOSTS/$addr_mirror/server/released" ] || {
+    echo "host-2 was not installed"
+    echo "$output"; return 1
+  }
+  [ "$(cat "$HOME/.ssh/known_hosts")" = "operator-known-hosts-line
+$addr_mirror ssh-ed25519 AAAAnewsystem" ]
+  [[ "$output" == *"host-2 is installed"* ]]
+  [[ "$output" != *"host-1 is installed"* ]]
+  [[ "$output" != *"$sentinel"* ]]
+}
+
+@test "two hosts in one run are each installed, and each host's key is written to known_hosts" {
+  two_hosts
+  real_run_of host-1,host-2
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [ ! -s "$log/ssh-unexpected" ] || {
+    echo "unexpected remote commands:"
+    cat "$log/ssh-unexpected"; return 1
+  }
+  for a in "$addr1" "$addr_mirror"; do
+    [ -e "$STUB_HOSTS/$a/server/jumped" ]
+    [ -e "$STUB_HOSTS/$a/server/released" ]
+  done
+  grep -qx 'system_drives=(nvme-EXAMPLE_NVME_960GB_S0000001)' "$STUB_HOSTS/$addr1/server/ks.in"
+  grep -qx 'system_drives=(ata-EXAMPLE_HDD_6TB_S0000001 ata-EXAMPLE_HDD_6TB_S0000002)' "$STUB_HOSTS/$addr_mirror/server/ks.in"
+  [ "$(sort "$HOME/.ssh/known_hosts")" = "$(printf '%s\n' "$addr1 ssh-ed25519 AAAAnewsystem" "$addr_mirror ssh-ed25519 AAAAnewsystem" operator-known-hosts-line | sort)" ]
+  [[ "$output" == *"host-1 is installed"* ]]
+  [[ "$output" == *"host-2 is installed"* ]]
+  [[ "$output" != *"$sentinel"* ]]
+  if ls "$TMPDIR"/*.known_hosts* "$TMPDIR"/*.install-log* >/dev/null 2>&1; then
+    echo "a file of the run is left"; return 1
+  fi
+}
+
+@test "a host that is refused leaves the other host of the run to be installed" {
+  two_hosts '.kexec_disabled = true'
+  real_run_of host-1,host-2
+  only_host_2_installed
+  [[ "$output" == *"the kernel has kexec switched off"* ]]
+  [ ! -e "$STUB_HOSTS/$addr1/server/ks.in" ]
+}
+
+@test "a host that halts for its running VMs leaves the other host of the run to be installed" {
+  two_hosts '.processes = ["qemu-kvm"]'
+  real_run_of host-1,host-2
+  only_host_2_installed
+  [[ "$output" == *"1 VM runs on the server (qemu-kvm): the install ends it. Nothing was changed. To install host-1 all the same"* ]]
+  [ ! -e "$STUB_HOSTS/$addr1/server/ks.in" ]
+}
+
+@test "a host whose install fails leaves the other host of the run to be installed" {
+  two_hosts
+  echo 'export STUB_INSTALL=failed' >"$STUB_HOSTS/$addr1/env"
+  real_run_of host-1,host-2
+  only_host_2_installed
+  [[ "$output" == *"The install failed, and the server stays in the installer"* ]]
 }
 
 @test "a real run installs the packages of the missing tools first, with the server's package manager, and then jumps" {
@@ -649,7 +756,7 @@ $addr1 ssh-ed25519 AAAAnewsystem" ]
 @test "the dry run of a server that lacks a tool names the packages in the plan and installs nothing" {
   scenario host-1-rescue '.tools_missing = ["kexec"] | .package_managers = ["apt-get"]'
   passphrase "$sentinel"
-  play -e install_host=host-1 --check
+  play --limit host-1 --check
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
@@ -804,7 +911,7 @@ $addr1 ssh-ed25519 AAAAnewsystem" ]
   [[ "$output" != *"autark8s-unlock host-1"* ]]
 }
 
-@test "the jump refuses without this run's guard verdict and both names" {
+@test "the jump refuses without this run's guard verdict, and with a warning the run was not told yes to" {
   cat >"$BATS_TEST_TMPDIR/jump.yml" <<EOF
 - hosts: host-1
   gather_facts: false
@@ -812,14 +919,14 @@ $addr1 ssh-ed25519 AAAAnewsystem" ]
     - ansible.builtin.include_role: { name: autark8s.host.install, tasks_from: jump }
 EOF
   cd "$fx/ansible"
-  for vars in '{}' '{"install_verdict": {"ok": false, "errors": ["G2 running system: x"], "targets": []}, "install_host": "host-1", "erase_confirmed": "host-1"}' \
-    '{"install_verdict": {"ok": true, "targets": [{"id": "a", "device": "/dev/a"}]}, "install_kickstart_problems": [], "install_host": "host-1"}' \
-    '{"install_verdict": {"ok": true, "targets": [{"id": "a", "device": "/dev/a"}]}, "install_host": "host-1", "erase_confirmed": "host-1"}'; do
+  for vars in '{}' '{"install_verdict": {"ok": false, "errors": ["G2 running system: x"], "warnings": [], "targets": []}, "install_kickstart_problems": []}' \
+    '{"install_verdict": {"ok": true, "warnings": ["1 VM runs"], "targets": [{"id": "a", "device": "/dev/a"}]}, "install_kickstart_problems": []}' \
+    '{"install_verdict": {"ok": true, "warnings": [], "targets": [{"id": "a", "device": "/dev/a"}]}}'; do
     run ansible-playbook "$BATS_TEST_TMPDIR/jump.yml" -e "$vars"
     [ "$status" -ne 0 ] || {
       echo "jumped with $vars"; return 1
     }
-    [[ "$output" == *"The jump runs only after the names check and this run's guard."* ]]
+    [[ "$output" == *"The jump runs only after this run's guard."* ]]
     untouched
   done
 }

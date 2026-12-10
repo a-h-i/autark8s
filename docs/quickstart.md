@@ -6,7 +6,7 @@ A project is your own repository. It holds what is yours: the hosts, the cluster
 
 ## What you need
 
-- **One or more servers** you can reinstall. A host runs AlmaLinux 10, which the install playbook puts on it from a rescue system.
+- **One or more servers** you can reinstall. A host runs AlmaLinux 10, which the install playbook puts on it from whatever Linux it runs.
 - **A workstation** with Linux or macOS, bash 5 or later, git and [mise](https://mise.jdx.dev/).
 - **A repository on GitHub** for the project. Flux reads it with a deploy key.
 - **An S3-compatible bucket** for the OpenTofu state, such as AWS S3, MinIO or Hetzner Object Storage.
@@ -82,8 +82,8 @@ An admin can decrypt the project's secrets and log in to its hosts.
 
    ```sh
    mise run ansible-deps
-   autark8s-ansible install host-1 -- -e install_host=host-1
-   autark8s-ansible install host-1 --apply -- -e install_host=host-1 -e erase_confirmed=host-1
+   autark8s-ansible install host-1
+   autark8s-ansible install host-1 --apply
    autark8s-ansible host host-1 --apply
    ```
 
