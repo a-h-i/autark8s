@@ -14,6 +14,7 @@ A project is your own repository. It holds what is yours: the hosts, the cluster
 - **Access to `ghcr.io` from your machine and your clusters.** Each release publishes the platform's Kubernetes artifact and its OpenTofu module package there, under the release's tag, such as `@AUTARK8S_TAG@`.
   - **Your machine also reaches `api.github.com` and `tuf-repo-cdn.sigstore.dev`,** to check a release's signature and that its tag is on `main`.
   - **Your clusters also reach `rekor.sigstore.dev`,** where Flux checks the release's signature ([project/kubernetes.md](project/kubernetes.md#how-the-platform-and-your-files-meet)).
+- **Access from your hosts to their package sources:** `rpm.autark8s.org`, `rpm.grafana.com`, `github.com`, and AlmaLinux's and EPEL's mirrors. dnf picks those mirrors from a list that changes, so they can't be allowed by name.
 
 ## 1. Start a project
 
