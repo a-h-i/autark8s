@@ -5,7 +5,8 @@
 
 # Tests for scripts/prepare-release. Each test runs a copy of the script in a git
 # repo whose `outdated` and `last-release` are fixtures: outdated prints the
-# pins.txt of the tree it is asked about, last-release prints $LAST_TAG.
+# pins.txt of the tree it is asked about, last-release prints the tag in $LAST_BELOW_<version> (dots as underscores) for the version
+# --before names, else $LAST_TAG.
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
@@ -22,7 +23,9 @@ STUB
   cat >"$co/scripts/last-release" <<'STUB'
 #!/usr/bin/env bash
 [[ -z ${LAST_FAIL:-} ]] || { echo "gh: HTTP 401" >&2; exit 1; }
-echo "${LAST_TAG:-}"
+[[ $1 == --before ]] || exit 2
+var=LAST_BELOW_${2//./_}
+echo "${!var-${LAST_TAG:-}}"
 STUB
   chmod +x "$co"/scripts/*
   git -C "$co" init -q -b main
@@ -108,6 +111,17 @@ MD
   [ "$status" -eq 0 ]
   grep -qx 'No pin changed.' "$co/docs/releases/v0.2.0.md"
   ! grep -q '| Pin' "$co/docs/releases/v0.2.0.md"
+}
+
+@test "compares the dependencies against the release --before names" {
+  printf 'chart-a\t1.0.5\nchart-b\t2.0.0\nchart-c\t3.0.0\ntalos\tv1.0.0\ntalos\tv1.1.0\n' >"$co/pins.txt"
+  git -C "$co" add -A && git -C "$co" commit -q -m patch && git -C "$co" tag v0.1.1
+  printf 'chart-a\t1.1.0\nchart-b\t2.0.0\nchart-c\t3.0.0\ntalos\tv1.0.0\ntalos\tv1.1.0\n' >"$co/pins.txt"
+  git -C "$co" add -A && git -C "$co" commit -q -m third
+  LAST_BELOW_v0_1_2=v0.1.1 run prepare v0.1.2
+  [ "$status" -eq 0 ]
+  grep -qx '| chart-a | 1.0.5 | 1.1.0 |' "$co/docs/releases/v0.1.2.md"
+  ! grep -q 'chart-c' "$co/docs/releases/v0.1.2.md"
 }
 
 @test "with no last release, the dependencies section is First release." {

@@ -7,8 +7,8 @@
 #
 # Turns docs/releases/next.md into docs/releases/vX.Y.Z.md and empties next.md.
 # The new file is a title, next.md's sections as written, and a Dependencies
-# section: the pins added, removed or changed since the last published release
-# (scripts/last-release), or `First release.` when there is none; it compares the
+# section: the pins added, removed or changed since the highest published full release below
+# the version (scripts/last-release --before), or `First release.` when there is none; it compares the
 # pins as Renovate tracked them in each tree. next.md may
 # hold only the headings Breaking, Added, Changed, Fixed and Notes, at least one.
 # Run again for a version whose file exists, it appends next.md's lines to the
@@ -72,7 +72,7 @@ while IFS= read -r heading; do
 done < <(grep -E '^##([[:space:]]|$)' "$root/$notes" || true)
 ((found || rerun)) || die "prepare-release: $notes has none of $headings"
 
-last=$(cd "$root" && "$here/last-release") || die "prepare-release: could not find the last release"
+last=$(cd "$root" && "$here/last-release" --before "$version") || die "prepare-release: could not find the last release"
 
 tmp=$(mktemp -d)
 trap 'git -C "$root" worktree remove --force "$tmp/old" 2>/dev/null || true; rm -rf -- "$tmp"' EXIT
