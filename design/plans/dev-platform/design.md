@@ -18,13 +18,15 @@ The dev platform works through one engine interface. The local engine is its fir
 
 What the local engine provides through it:
 
-| Function         | What it does                                                                                                                        |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| Create host      | Takes hardware and base OS parameters; creates a local VM that stands in for a provider's dedicated server running that OS          |
-| DNS              | A local authoritative DNS server that takes dynamic updates signed with a TSIG key, for `.internal` zones only                      |
-| Split DNS        | Names under the dev platform's domain resolve through the local DNS server; every other name resolves as the workstation does today |
-| ACME CA          | A local ACME certificate authority                                                                                                  |
-| Root certificate | Hands out the CA's root certificate                                                                                                 |
+| Function          | What it does                                                                                                                        |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Create host       | Takes hardware and base OS parameters; creates a local VM that stands in for a provider's dedicated server running that OS          |
+| Reset host        | Force-reboots a host, or boots it once into a rescue system running from memory, as any provider's panel, API or BMC does           |
+| Attach to vSwitch | Gives a host's uplink a vSwitch's VLAN, as ordering the attachment at a provider does                                               |
+| DNS               | A local authoritative DNS server that takes dynamic updates signed with a TSIG key, for `.internal` zones only                      |
+| Split DNS         | Names under the dev platform's domain resolve through the local DNS server; every other name resolves as the workstation does today |
+| ACME CA           | A local ACME certificate authority                                                                                                  |
+| Root certificate  | Hands out the CA's root certificate                                                                                                 |
 
 ## 3. Hosts
 
@@ -74,38 +76,39 @@ The dev platform is a collection of small tools. Each does one thing.
 
 A project talks to parties outside itself. The engine provides a stand-in for each, reachable under an `.internal` name.
 
-| Outside party         | Stand-in                                                    | Why a project needs it                                          |
-| --------------------- | ----------------------------------------------------------- | --------------------------------------------------------------- |
-| The provider's API    | A Robot stand-in, backed by the engine                      | `autark8s-robot`: servers, rescue, reset, keys, vSwitches       |
-| The DNS provider      | The local DNS server, with TSIG dynamic updates             | external-dns and the issuer's DNS-01 solver                     |
-| The public CA         | The local ACME CA                                           | Certificates for every ingress                                  |
-| Object storage        | An S3 stand-in, named by the project's `state.endpoint`     | The OpenTofu state bucket and the observability stack's buckets |
-| The identity provider | A mock OIDC server, with claims per user from a config file | Sign-in to the clusters, Grafana, Radar, OpenBao and Forgejo    |
+| Outside party         | Stand-in                                                                           | Why a project needs it                                          |
+| --------------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| The provider          | The engine's own verbs, through its CLI: force reboot, rescue, attach to a vSwitch | Recovering a stuck host or a failed install; the vSwitch        |
+| The Git host          | A local Git service                                                                | Flux syncs each cluster from the project's repository           |
+| The DNS provider      | The local DNS server, with TSIG dynamic updates                                    | external-dns and the issuer's DNS-01 solver                     |
+| The public CA         | The local ACME CA                                                                  | Certificates for every ingress                                  |
+| Object storage        | An S3 stand-in, named by the project's `state.endpoint`                            | The OpenTofu state bucket and the observability stack's buckets |
+| The identity provider | A mock OIDC server, with claims per user from a config file                        | Sign-in to the clusters, Grafana, Radar, OpenBao and Forgejo    |
 
-**autark8s needs a flow that assumes no provider.** It assumes only that the adopter can reach the machine over SSH, on whatever Linux it runs. From there autark8s starts the install itself: it `kexec`s into the installer, as the install already does from a rescue system, and where `kexec` is refused it boots the installer once through a one-shot GRUB or `BootNext` entry. Describing the host, installing it, recreating and retiring it all follow that flow. `autark8s-robot` is a convenience for Hetzner on top of it, not the flow itself. The runbooks do not have this flow yet: issue #76, and [findings.md](findings.md).
+**autark8s needs a flow that assumes no provider.** It assumes only that the adopter can reach the machine over SSH, on whatever Linux it runs. From there autark8s starts the install itself: it `kexec`s into the installer, as the install already does from a rescue system, and where `kexec` is refused it boots the installer once through a one-shot GRUB or `BootNext` entry. Describing the host, installing it, recreating and retiring it all follow that flow. `autark8s-robot` is a convenience for Hetzner on top of it, not the flow itself, and the dev platform does not run it. The runbooks do not have this flow yet: issue #76, and [findings.md](findings.md).
 
-**Rescue is for recovery only.** Resetting a machine and booting it into a system running from memory is needed when a server is stuck or an install failed: Robot's rescue at Hetzner, a BMC, PXE or a person with a USB stick. The provider holds those hands. The engine interface keeps that step provider-neutral, and each stand-in translates one provider's API to it.
+**Rescue is for recovery only.** Resetting a machine and booting it into a system running from memory is needed when a server is stuck or an install failed. Every provider has a way to do it: a panel, an API, a BMC, PXE or a person with a USB stick. The engine offers the same three things a provider does, with no provider's API in front of them: force reboot, boot into rescue, and attach to a vSwitch.
 
-**The dev platform runs both flows:**
+**The dev platform runs the provider-neutral flow only:**
 
-- **Provider-neutral:** a host VM boots an ordinary Linux image with the admins' SSH keys, and autark8s takes over through SSH. No rescue is involved.
-- **Hetzner:** through the Robot stand-in, as `autark8s-robot` does today.
-- **Recovery:** the engine's CLI resets a host and boots it into a system running from memory, as a person or a BMC would, for a stuck host or a failed install.
+- **Install:** a host VM boots an ordinary Linux image with the admins' SSH keys, and autark8s takes over through SSH. No rescue is involved.
+- **Recovery:** the engine's CLI force-reboots a host, or boots it into a system running from memory, as a person, a panel or a BMC would.
+- **vSwitch:** the engine's CLI attaches a host to a vSwitch. Until then the host's uplink does not carry that VLAN.
 
-Applying a project to the dev platform is ordering its hardware: the servers exist, and nothing is installed or attached to a vSwitch yet. In the provider-neutral flow they run an ordinary Linux reached over SSH; in the Hetzner flow they wait in Robot. From there the documented path runs unchanged.
+Applying a project to the dev platform is ordering its hardware: the servers exist and run an ordinary Linux reached over SSH, and nothing is installed or attached to a vSwitch yet. From there the documented path runs unchanged.
 
 ## 8. The pieces (proposed, not decided)
 
-| Piece          | Does one thing                                                                                              | First iteration |
-| -------------- | ----------------------------------------------------------------------------------------------------------- | --------------- |
-| Root daemon    | The workstation's network for a project: bridge, taps, VLAN interfaces, gateways, NAT, the resolver's route | Yes             |
-| Engine daemon  | Holds the state of applied projects; creates, starts and stops host VMs as the user; speaks the protocol    | Yes             |
-| DNS server     | Authoritative for the project's `.internal` zones                                                           | Yes             |
-| ACME CA        | Issues certificates; hands out its root                                                                     | Yes             |
-| S3 stand-in    | Buckets for state and observability                                                                         | Yes             |
-| Robot stand-in | Translates Robot calls into engine requests                                                                 | Yes             |
-| CLI            | Operates the engine                                                                                         | Yes             |
-| Web server     | Shows the platform's state                                                                                  | Later           |
-| OIDC stand-in  | A ready-made mock OIDC server; one config file per claim shape                                              | Yes             |
+| Piece         | Does one thing                                                                                                   | First iteration |
+| ------------- | ---------------------------------------------------------------------------------------------------------------- | --------------- |
+| Root daemon   | The workstation's network for a project: bridge, taps, VLAN interfaces, gateways, NAT, the resolver's route      | Yes             |
+| Engine daemon | Holds the state of applied projects; creates, starts, stops and resets host VMs as the user; speaks the protocol | Yes             |
+| DNS server    | Authoritative for the project's `.internal` zones                                                                | Yes             |
+| ACME CA       | Issues certificates; hands out its root                                                                          | Yes             |
+| S3 stand-in   | Buckets for state and observability                                                                              | Yes             |
+| Git service   | Hosts the project's repository for Flux to sync from                                                             | Yes             |
+| CLI           | Operates the engine                                                                                              | Yes             |
+| Web server    | Shows the platform's state                                                                                       | Later           |
+| OIDC stand-in | A ready-made mock OIDC server; one config file per claim shape                                                   | Yes             |
 
 Written in Go, like the `autark8s` CLI, on one shared protocol package. The daemons are systemd units: the root daemon a system unit, the rest user units.
