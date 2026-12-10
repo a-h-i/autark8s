@@ -1,9 +1,9 @@
 name: check
-# Once per change: on its pull request, and on main after the merge. Other
-# branches' pushes are checked by the pre-push hook.
+# Once per change: on its pull request, and on main or a release/** branch after the
+# merge. Other branches' pushes are checked by the pre-push hook.
 on:
   push:
-    branches: [main]
+    branches: [main, "release/**"]
   workflow_call:
 permissions:
   contents: read

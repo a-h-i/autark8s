@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: scripts/release-gate <tag>
+#
+# Succeeds, printing the tag's branch, when the commit of <tag> (vX.Y.Z or vX.Y.Z-rc.N)
+# passed its CI. The branch is main when the commit is on origin/main, else
+# release/vX.Y for the tag's own minor when the commit is on origin/release/vX.Y; a tag
+# on neither is refused. On that branch:
+#   - every push run on the commit succeeded, the release workflow aside;
+#   - check ran on the commit;
+#   - for bsd-userland, host-vm and install-vm, the newest run at or before the commit
+#     succeeded, a run started by hand counting for the two VM workflows. A release
+#     branch with no such run takes main's newest run at or before the commit.
+# With GITHUB_SHA set, it must be the tag's commit. It reads the runs with `gh`, signed
+# in or with GH_TOKEN set, and the history from the repo it runs in, whose tag and
+# origin branches must be fetched. Each refusal ends it with status 1 and a line that
+# says why.
+set -euo pipefail
+
+fail() {
+  echo "release-gate: $*" >&2
+  exit 1
+}
+
+[[ $# -eq 1 ]] || {
+  echo "usage: scripts/release-gate <tag>" >&2
+  exit 2
+}
+tag=$1
+[[ $tag =~ ^v([0-9]+\.[0-9]+)\.[0-9]+(-rc\.[0-9]+)?$ ]] || fail "$tag is not vX.Y.Z or vX.Y.Z-rc.N"
+line=release/v${BASH_REMATCH[1]}
+
+sha=$(git rev-parse --verify --quiet "refs/tags/$tag^{commit}") || fail "no tag $tag in this repo"
+if [[ -n ${GITHUB_SHA:-} && $GITHUB_SHA != "$sha" ]]; then
+  fail "this run is on $GITHUB_SHA, not on $tag ($sha); start it on the tag: gh workflow run release.yaml --ref $tag -f tag=$tag"
+fi
+
+on_branch() {
+  git rev-parse --verify --quiet "refs/remotes/origin/$1" >/dev/null \
+    && git merge-base --is-ancestor "$sha" "refs/remotes/origin/$1"
+}
+if on_branch main; then
+  branch=main
+elif on_branch "$line"; then
+  branch=$line
+else
+  fail "$tag ($sha) is on neither main nor $line"
+fi
+echo "release-gate: $tag is on $branch" >&2
+
+runs=$(gh run list --commit "$sha" --event push --branch "$branch" --limit 100 \
+  --json workflowName,status,conclusion | jq '[.[] | select(.workflowName != "release")]')
+echo "$runs" | jq -r '.[] | "\(.workflowName): \(.status) \(.conclusion)"' >&2
+bad=$(echo "$runs" | jq -r '.[] | select(.status != "completed" or .conclusion != "success") | .workflowName' | sort -u)
+[[ -z $bad ]] || fail "not a success on $sha on $branch: $(echo "$bad" | paste -sd, -)"
+
+# Judges the newest run of $1 at or before the commit among $2's runs; returns 3 when there is none.
+newest_run() {
+  local workflow=$1 runs_of=$2 id head event status conclusion
+  while IFS=$'\t' read -r id head event status conclusion; do
+    # A run started by hand counts for the two VM workflows only.
+    if [[ $event == workflow_dispatch && $workflow != host-vm && $workflow != install-vm ]]; then
+      continue
+    fi
+    if [[ $head == "$sha" ]] || { [[ $workflow != check ]] && git merge-base --is-ancestor "$head" "$sha" 2>/dev/null; }; then
+      [[ $status == completed && $conclusion == success ]] \
+        || fail "the newest run of $workflow on $runs_of at or before $sha is run $id ($event, on ${head:0:7}): $status $conclusion"
+      return 0
+    fi
+  done < <(gh run list --workflow "$workflow.yaml" --branch "$runs_of" --limit 100 \
+    --json databaseId,headSha,event,status,conclusion \
+    --jq '.[] | select(.event == "push" or .event == "workflow_dispatch") | [.databaseId, .headSha, .event, .status, .conclusion] | @tsv')
+  return 3
+}
+
+for workflow in check bsd-userland host-vm install-vm; do
+  status=0
+  newest_run "$workflow" "$branch" || status=$?
+  if [[ $status -eq 3 && $branch != main ]]; then
+    status=0
+    newest_run "$workflow" main || status=$?
+  fi
+  if [[ $status -eq 3 ]]; then
+    fail "no run of $workflow from a push to $branch at or before $sha; tag a commit whose push ran CI, or start $workflow on $branch at that commit"
+  fi
+done
+echo "$branch"

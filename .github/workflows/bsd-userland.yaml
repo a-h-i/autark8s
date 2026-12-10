@@ -3,7 +3,7 @@ name: bsd-userland
 # Advisory: a red run shows but doesn't block a merge unless the branch rules require it.
 on:
   push:
-    branches: [main]
+    branches: [main, "release/**"]
     paths: &paths
       - scripts/**
       - autark8s-tools/**
