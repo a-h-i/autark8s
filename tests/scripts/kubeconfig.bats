@@ -96,7 +96,7 @@ admin_stubs() {
 #!/bin/sh
 n=$(($(cat "$TALOS_COUNT" 2>/dev/null || echo 0) + 1))
 echo "$n" >"$TALOS_COUNT"
-[ "$n" -gt "${TALOS_FAILS:-0}" ] || exit 1
+[ "$n" -gt "${TALOS_FAILS:-0}" ] || { echo "rpc error: proxy refused" >&2; exit 1; }
 for last; do :; done
 echo kubeconfig >"$last"
 STUB
@@ -118,4 +118,5 @@ STUB
   [ "$status" -ne 0 ]
   [ "$(cat "$TALOS_COUNT")" -eq 60 ]
   [[ "$output" == *"no kubeconfig for t from the API proxy after 5 minutes"* ]]
+  [[ "$output" == *"rpc error: proxy refused"* ]]
 }
