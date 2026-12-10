@@ -113,6 +113,7 @@ run_play() {
   say "$what"
   if ! tree_play "$tree" host "$log" --apply; then
     tail -n 40 "$log" >&2
+    repo_evidence
     vm_die "$what: the playbook failed ($log)"
   fi
   say "$what: done in $((SECONDS - started)) seconds, $(changed_count "$log") tasks changed"

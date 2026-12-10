@@ -16,6 +16,8 @@
 #                          one address, as a host's repository stays where it is while its packages change
 #   repo_point_host        on a VM whose repository file names the server of the run that installed it,
 #                          which is gone: this run's server and key
+#   repo_evidence          writes repo-evidence.log: the run's public key, each repository's signature, and
+#                          what the VM holds of them with its clock, for a signature dnf refused on the VM
 #   repo_stop              stops the server and forgets the key
 # The key is made for the run in the build-tools image: an ed25519 signing subkey, as the real one is. Its
 # secret part is only ever in this shell's memory; its public part is $HOST_VM_STATE/rpm-key.pub.
@@ -93,6 +95,33 @@ grep -q '^baseurl=http://10\.0\.2\.2:' "$file" 2>/dev/null || exit 0
 sed -i "s|^baseurl=http://10\.0\.2\.2:[0-9]*/[^/]*/|baseurl=$1/|" "$file"
 base64 -d <<<"$2" >/etc/pki/rpm-gpg/RPM-GPG-KEY-autark8s
 HOST
+}
+
+repo_evidence() {
+  local log=$HOST_VM_STATE/repo-evidence.log repomd
+  [[ -s $HOST_VM_STATE/rpm-key.pub ]] || return 0
+  {
+    echo "# this machine's clock: $(date -u +%FT%T.%NZ)"
+    echo "# the run's public key (rpm-key.pub), sha256 $(sha256sum <"$HOST_VM_STATE/rpm-key.pub" | cut -d' ' -f1)"
+    cat "$HOST_VM_STATE/rpm-key.pub"
+    for repomd in "$HOST_VM_STATE"/rpm/*/almalinux/*/x86_64/repodata/repomd.xml; do
+      [[ -f $repomd.asc && ! -L ${repomd%/almalinux/*} ]] || continue
+      echo "# ${repomd#"$HOST_VM_STATE"/}, sha256 $(sha256sum <"$repomd" | cut -d' ' -f1), and its signature"
+      cat "$repomd.asc"
+    done
+    echo "# rpm/now is $(readlink "$HOST_VM_STATE/rpm/now" 2>/dev/null || echo unset)"
+    echo "# the VM"
+    # shellcheck disable=SC2016
+    vm_ssh 'date -u +"clock: %FT%T.%NZ"
+      chronyc tracking 2>&1 | head -n 8
+      journalctl --no-pager -o short-iso-precise -u chronyd 2>&1 | tail -n 12
+      cat /etc/yum.repos.d/autark8s.repo
+      sha256sum /etc/pki/rpm-gpg/RPM-GPG-KEY-autark8s
+      for key in /var/cache/dnf/autark8s-*/pubring/*; do
+        [ -f "$key" ] || continue
+        echo "$key, base64:"; base64 "$key"
+      done' 2>&1 || echo "the VM did not answer"
+  } >"$log" 2>&1 || true
 }
 
 repo_stop() {
