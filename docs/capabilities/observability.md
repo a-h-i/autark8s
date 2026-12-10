@@ -26,6 +26,24 @@ See every cluster's and every host's metrics, logs and traces in one Grafana, wi
 
 - **The ingest's address** is `observability.base_remote_url` of `autark8s.yaml`, else `https://observability.<DNS_DOMAIN>`, with `DNS_DOMAIN` from `kubernetes/settings/dns-vars.yaml` ([the project's settings](../project/topology.md#autark8syaml-the-projects-settings), [DNS and certificates](dns-and-certificates.md)). The observability cluster's listener and certificate take its host.
 - **Tenants:** each cluster is a tenant, named after it, and the hosts share the tenant `hosts`. A tenant has its own alerts, sent to its own receiver: a Slack channel by default.
+- **A tenant may hold 150,000 series,** Mimir's default. Past it, Mimir drops the tenant's new series and the writer sees no error. `MimirTenantNearSeriesLimit` warns at 80% for 15 minutes. A cluster whose pods come and go, such as CI runners, makes new series with each pod. To raise one tenant's limit, add a patch of Mimir's `HelmRelease` to `patches` in the observability cluster's `apps/lgtm/kustomization.yaml`:
+
+  ```yaml
+  apiVersion: helm.toolkit.fluxcd.io/v2
+  kind: HelmRelease
+  metadata:
+    name: mimir
+    namespace: lgtm
+  spec:
+    values:
+      runtimeConfig:
+        overrides:
+          <tenant>:
+            max_global_series_per_user: 250000
+  ```
+
+  Each ingester holds every tenant's series, and Mimir sizes an ingester at about 2.5 GB of memory per 300,000 series. Its request is 2 GiB, with no limit.
+
 - **Grafana**, and Radar if you add it, answer on `grafana.<cluster>.<DNS_DOMAIN>` and `radar.<cluster>.<DNS_DOMAIN>`, and sign people in through your OpenID Connect provider.
 
 ## 1. Add the stack to its cluster

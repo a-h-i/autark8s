@@ -1,4 +1,5 @@
-# Mimir itself: samples it drops, rules that fail, alerts not delivered, and blocks not uploaded or compacted.
+# Mimir itself: samples it drops, tenants near their series limit, rules that fail, alerts not delivered,
+# and blocks not uploaded or compacted.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -17,6 +18,36 @@ spec:
           annotations:
             summary: Mimir is dropping a tenant's samples, and its writer sees no error.
             description: "Mimir dropped {{ $value | humanize }} samples of tenant {{ $labels.user }} in the last 10 minutes, for {{ $labels.reason }}."
+        - alert: MimirTenantNearSeriesLimit
+          # A tenant's series, summed over one zone's ingesters, against its limit: its override, else the default.
+          # A tenant may have no removed counter yet, and a limit of 0 is none.
+          # Past the limit, MimirDroppingSamples fires with reason per_user_series_limit.
+          expr: |
+            max by (user) (
+              sum by (user, zone) (
+                label_replace(
+                  cortex_ingester_memory_series_created_total
+                    - (cortex_ingester_memory_series_removed_total or cortex_ingester_memory_series_created_total * 0),
+                  "zone", "$1", "pod", ".*-(zone-[a-z])-.*"
+                )
+              )
+            )
+            / on (user)
+            (
+              (
+                max by (user) (cortex_limits_overrides{limit_name="max_global_series_per_user"})
+                or on (user)
+                max by (user) (cortex_ingester_memory_series_created_total) * 0
+                  + scalar(max(cortex_limits_defaults{limit_name="max_global_series_per_user"}))
+              ) > 0
+            )
+            > 0.8
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: A tenant is close to its series limit; past it, Mimir drops its new series.
+            description: "Tenant {{ $labels.user }} holds {{ $value | humanizePercentage }} of its series limit."
         - alert: MimirRulesFailing
           expr: sum by (user, rule_group) (increase(cortex_prometheus_rule_evaluation_failures_total[10m])) > 0
           labels:
