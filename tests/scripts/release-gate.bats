@@ -5,7 +5,8 @@
 
 # Tests for scripts/release-gate, in a git repo whose origin/main and origin/release/v0.0
 # share a base commit. A stub `gh` answers `gh run list` from the runs the test records
-# with `run_of`, newest last, filtered and shaped as gh does.
+# with `run_of`, newest last, filtered and shaped as gh does; it fails as gh does on an HTTP
+# error when its arguments contain GH_FAIL_ON.
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
@@ -17,6 +18,10 @@ setup() {
 #!/usr/bin/env bash
 [[ $1 == run && $2 == list ]] || { echo "unknown command \"$1 $2\" for \"gh\"" >&2; exit 1; }
 shift 2
+if [[ -n $GH_FAIL_ON && " $* " == *" $GH_FAIL_ON "* ]]; then
+  echo "HTTP 502: Bad Gateway (https://api.github.com/repos/a-h-i/autark8s/actions/runs)" >&2
+  exit 1
+fi
 filter='reverse' limit=20 fields= jq_expr=
 while (($#)); do
   case $1 in
@@ -163,4 +168,21 @@ green() {
   GITHUB_SHA=$base run "$repo/scripts/release-gate" v0.1.0
   [ "$status" -eq 1 ]
   [[ $output == *"this run is on $base, not on v0.1.0 ($main_tip)"* ]]
+}
+
+@test "a gh failure on the branch's runs of host-vm is refused, not taken from main" {
+  green main "$base"
+  git tag v0.0.4 "$branch_tip"
+  green release/v0.0 "$branch_tip"
+  run_of host-vm release/v0.0 "$branch_tip" workflow_dispatch failure
+  GH_FAIL_ON="--workflow host-vm.yaml --branch release/v0.0" run "$repo/scripts/release-gate" v0.0.4
+  [ "$status" -eq 1 ]
+  [[ $output == *"gh run list failed for host-vm on release/v0.0"* ]]
+}
+
+@test "a gh failure on the commit's push runs is refused" {
+  git tag v0.1.0 "$main_tip"
+  GH_FAIL_ON="--commit $main_tip" run "$repo/scripts/release-gate" v0.1.0
+  [ "$status" -eq 1 ]
+  [[ $output == *"gh run list failed for the push runs on $main_tip"* ]]
 }

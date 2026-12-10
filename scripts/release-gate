@@ -52,14 +52,19 @@ fi
 echo "release-gate: $tag is on $branch" >&2
 
 runs=$(gh run list --commit "$sha" --event push --branch "$branch" --limit 100 \
-  --json workflowName,status,conclusion | jq '[.[] | select(.workflowName != "release")]')
+  --json workflowName,status,conclusion) || fail "gh run list failed for the push runs on $sha on $branch"
+runs=$(jq '[.[] | select(.workflowName != "release")]' <<<"$runs")
 echo "$runs" | jq -r '.[] | "\(.workflowName): \(.status) \(.conclusion)"' >&2
 bad=$(echo "$runs" | jq -r '.[] | select(.status != "completed" or .conclusion != "success") | .workflowName' | sort -u)
 [[ -z $bad ]] || fail "not a success on $sha on $branch: $(echo "$bad" | paste -sd, -)"
 
 # Judges the newest run of $1 at or before the commit among $2's runs; returns 3 when there is none.
 newest_run() {
-  local workflow=$1 runs_of=$2 id head event status conclusion
+  local workflow=$1 runs_of=$2 list id head event status conclusion
+  list=$(gh run list --workflow "$workflow.yaml" --branch "$runs_of" --limit 100 \
+    --json databaseId,headSha,event,status,conclusion \
+    --jq '.[] | select(.event == "push" or .event == "workflow_dispatch") | [.databaseId, .headSha, .event, .status, .conclusion] | @tsv') \
+    || fail "gh run list failed for $workflow on $runs_of"
   while IFS=$'\t' read -r id head event status conclusion; do
     # A run started by hand counts for the two VM workflows only.
     if [[ $event == workflow_dispatch && $workflow != host-vm && $workflow != install-vm ]]; then
@@ -70,9 +75,7 @@ newest_run() {
         || fail "the newest run of $workflow on $runs_of at or before $sha is run $id ($event, on ${head:0:7}): $status $conclusion"
       return 0
     fi
-  done < <(gh run list --workflow "$workflow.yaml" --branch "$runs_of" --limit 100 \
-    --json databaseId,headSha,event,status,conclusion \
-    --jq '.[] | select(.event == "push" or .event == "workflow_dispatch") | [.databaseId, .headSha, .event, .status, .conclusion] | @tsv')
+  done <<<"$list"
   return 3
 }
 
