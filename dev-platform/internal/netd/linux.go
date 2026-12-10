@@ -258,15 +258,27 @@ func (l *Linux) TrustInterface(ctx context.Context, name string) error {
 	return l.run(ctx, "firewall-cmd", "--zone="+firewalldZone, "--change-interface="+name)
 }
 
-func (l *Linux) UntrustInterface(ctx context.Context, name string) error {
-	if !l.succeeds(ctx, "firewall-cmd", "--state") || !l.succeeds(ctx, "firewall-cmd", "--zone="+firewalldZone, "--query-interface="+name) {
+func (l *Linux) UntrustNetwork(ctx context.Context, bridge string) error {
+	if !l.succeeds(ctx, "firewall-cmd", "--state") {
 		return nil
 	}
-	return l.run(ctx, "firewall-cmd", "--zone="+firewalldZone, "--remove-interface="+name)
+	bound, err := l.Exec(ctx, "", "firewall-cmd", "--zone="+firewalldZone, "--list-interfaces")
+	if err != nil {
+		return err
+	}
+	for _, name := range strings.Fields(bound) {
+		if name != bridge && !isNumbered(name, bridge+".") {
+			continue
+		}
+		if err := l.run(ctx, "firewall-cmd", "--zone="+firewalldZone, "--remove-interface="+name); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
-// SetMasquerade replaces the table in one nftables transaction.
-func (l *Linux) SetMasquerade(ctx context.Context, table string, sources []netip.Prefix) error {
+// SetNetworkRules replaces the table in one nftables transaction.
+func (l *Linux) SetNetworkRules(ctx context.Context, table, bridge string, sources []netip.Prefix) error {
 	elements := make([]string, len(sources))
 	for i, source := range sources {
 		elements[i] = source.String()
@@ -277,19 +289,24 @@ table ip %[1]s {
 	set sources {
 		type ipv4_addr
 		flags interval
-		elements = { %[2]s }
+		elements = { %[3]s }
+	}
+	chain prerouting {
+		type filter hook prerouting priority raw; policy accept;
+		iifname "%[2]s" ip saddr != @sources counter drop
+		iifname "%[2]s.*" ip saddr != @sources counter drop
 	}
 	chain postrouting {
 		type nat hook postrouting priority srcnat; policy accept;
 		ip saddr @sources ip daddr != @sources masquerade
 	}
 }
-`, table, strings.Join(elements, ", "))
+`, table, bridge, strings.Join(elements, ", "))
 	_, err := l.Exec(ctx, script, "nft", "-f", "-")
 	return err
 }
 
-func (l *Linux) DeleteMasquerade(ctx context.Context, table string) error {
+func (l *Linux) DeleteNetworkRules(ctx context.Context, table string) error {
 	_, err := l.Exec(ctx, fmt.Sprintf("table ip %[1]s\ndelete table ip %[1]s\n", table), "nft", "-f", "-")
 	return err
 }

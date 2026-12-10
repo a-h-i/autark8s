@@ -55,24 +55,28 @@ func TestTheRequestsOnARealKernel(t *testing.T) {
 		return out
 	}
 
+	// A bridge and a tap as a daemon killed between making and marking them leaves them.
+	tool("ip", "link", "add", "name", "a8s0", "type", "bridge")
+	tool("ip", "tuntap", "add", "dev", "a8s0-h1", "mode", "tap", "user", "0")
+
 	// Every request twice: the second finds what the first made.
 	for range 2 {
-		_, err := m.CreateNetwork(ctx, 0, networkSpec("198.51.100.1/24"))
+		_, err := m.CreateNetwork(ctx, 0, 0, networkSpec("198.51.100.1/24"))
 		must(t, err)
 		for _, host := range []int{1, 2} {
 			_, err = m.CreateUplink(ctx, 0, host, 0)
 			must(t, err)
 		}
-		_, err = m.CreateVSwitch(ctx, 0, 4000, vswitchSpec("192.0.2.1/29"))
+		_, err = m.CreateVSwitch(ctx, 0, 4000, 0, vswitchSpec("192.0.2.1/29"))
 		must(t, err)
-		must(t, m.Attach(ctx, 0, 4000, 1))
+		must(t, m.Attach(ctx, 0, 4000, 1, 0))
 	}
 
 	links, err := sys.Links(ctx)
 	must(t, err)
 	want := []Link{
 		{Name: "lo"},
-		{Name: "a8s0", Kind: "bridge", Alias: networkAlias, VLANFiltering: true, Addresses: prefixes("198.51.100.1/24")},
+		{Name: "a8s0", Kind: "bridge", Alias: networkAlias(0), VLANFiltering: true, Addresses: prefixes("198.51.100.1/24")},
 		{Name: "a8s0-h1", Kind: "tun", Master: "a8s0", Alias: uplinkAlias(0)},
 		{Name: "a8s0-h2", Kind: "tun", Master: "a8s0", Alias: uplinkAlias(0)},
 		{Name: "a8s0.4000", Kind: "vlan", Parent: "a8s0", VLAN: 4000, Alias: vswitchAlias, Addresses: prefixes("192.0.2.1/29")},
@@ -83,26 +87,34 @@ func TestTheRequestsOnARealKernel(t *testing.T) {
 	if attached := tool("bridge", "-json", "vlan", "show", "dev", "a8s0-h1"); !strings.Contains(attached, `"vlan":4000`) {
 		t.Errorf("host 1's tap carries %s", attached)
 	}
+	if own := tool("bridge", "-json", "vlan", "show", "dev", "a8s0"); !strings.Contains(own, `"vlan":4000`) {
+		t.Errorf("the bridge itself carries %s", own)
+	}
 	if other := tool("bridge", "-json", "vlan", "show", "dev", "a8s0-h2"); strings.Contains(other, `"vlan":4000`) {
 		t.Errorf("host 2's tap carries %s", other)
 	}
 	table := tool("nft", "list", "table", "ip", "autark8s_dev_0")
-	for _, part := range []string{"192.0.2.0/29, 198.51.100.0/24", "ip saddr @sources ip daddr != @sources masquerade"} {
+	for _, part := range []string{
+		"192.0.2.0/29, 198.51.100.0/24",
+		"ip saddr @sources ip daddr != @sources masquerade",
+		`iifname "a8s0" ip saddr != @sources counter packets 0 bytes 0 drop`,
+		`iifname "a8s0.*" ip saddr != @sources counter packets 0 bytes 0 drop`,
+	} {
 		if !strings.Contains(table, part) {
 			t.Errorf("the NAT table lacks %q:\n%s", part, table)
 		}
 	}
 
-	_, err = m.CreateNetwork(ctx, 1, networkSpec("198.51.100.129/25"))
+	_, err = m.CreateNetwork(ctx, 1, 0, networkSpec("198.51.100.129/25"))
 	wantError(t, err, protocol.CodeConflict, "overlaps the route 198.51.100.0/24 on a8s0")
 
-	must(t, m.Detach(ctx, 0, 4000, 1))
+	must(t, m.Detach(ctx, 0, 4000, 1, 0))
 	if detached := tool("bridge", "-json", "vlan", "show", "dev", "a8s0-h1"); strings.Contains(detached, `"vlan":4000`) {
 		t.Errorf("after detaching, host 1's tap carries %s", detached)
 	}
 
-	must(t, m.RemoveNetwork(ctx, 0))
-	must(t, m.RemoveNetwork(ctx, 0))
+	must(t, m.RemoveNetwork(ctx, 0, 0))
+	must(t, m.RemoveNetwork(ctx, 0, 0))
 	links, err = sys.Links(ctx)
 	must(t, err)
 	if !reflect.DeepEqual(links, []Link{{Name: "lo"}}) {

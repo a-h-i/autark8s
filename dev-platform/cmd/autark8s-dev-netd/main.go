@@ -14,13 +14,9 @@ import (
 	"os/signal"
 	"strconv"
 	"syscall"
-	"time"
 
 	"github.com/a-h-i/autark8s/dev-platform/internal/netd"
 )
-
-// idle is how long the daemon stays after its last connection closes.
-const idle = 5 * time.Second
 
 func main() {
 	log.SetFlags(0)
@@ -31,7 +27,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 	handler := netd.NewHandler(netd.NewManager(netd.NewLinux()))
-	if err := netd.Serve(ctx, listener, handler, idle); err != nil {
+	if err := netd.Serve(ctx, listener, handler, netd.DefaultLimits); err != nil {
 		log.Fatalf("autark8s-dev-netd: %v", err)
 	}
 }

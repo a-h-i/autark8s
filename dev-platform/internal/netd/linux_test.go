@@ -50,7 +50,7 @@ func (s *scriptedExec) changes(prefixes ...string) []string {
 const (
 	ipLinkOutput = `[
 {"ifindex":1,"ifname":"lo","link_type":"loopback"},
-{"ifindex":2,"ifname":"a8s0","linkinfo":{"info_kind":"bridge","info_data":{"stp_state":0,"vlan_filtering":1,"vlan_protocol":"802.1Q"}},"ifalias":"autark8s-dev network"},
+{"ifindex":2,"ifname":"a8s0","linkinfo":{"info_kind":"bridge","info_data":{"stp_state":0,"vlan_filtering":1,"vlan_protocol":"802.1Q"}},"ifalias":"autark8s-dev network uid=1000"},
 {"ifindex":3,"ifname":"a8s0.4000","link":"a8s0","linkinfo":{"info_kind":"vlan","info_data":{"protocol":"802.1Q","id":4000,"flags":["REORDER_HDR"]}},"ifalias":"autark8s-dev vswitch"},
 {"ifindex":4,"ifname":"a8s0-h1","master":"a8s0","linkinfo":{"info_kind":"tun","info_data":{"type":"tap","pi":false,"vnet_hdr":true,"persist":true,"user":"ahi"},"info_slave_kind":"bridge"},"ifalias":"autark8s-dev uplink uid=1000"},
 {"ifindex":5,"ifname":"docker0","linkinfo":{"info_kind":"bridge","info_data":{"vlan_filtering":0}}}
@@ -79,7 +79,7 @@ func TestLinksReadsKindOwnerMarkAndAddresses(t *testing.T) {
 	must(t, err)
 	want := []Link{
 		{Name: "lo", Addresses: prefixes("127.0.0.1/8")},
-		{Name: "a8s0", Kind: "bridge", Alias: networkAlias, VLANFiltering: true, Addresses: prefixes("198.51.100.1/24", "203.0.113.1/26")},
+		{Name: "a8s0", Kind: "bridge", Alias: networkAlias(1000), VLANFiltering: true, Addresses: prefixes("198.51.100.1/24", "203.0.113.1/26")},
 		{Name: "a8s0.4000", Kind: "vlan", Parent: "a8s0", VLAN: 4000, Alias: vswitchAlias, Addresses: prefixes("192.0.2.1/29")},
 		{Name: "a8s0-h1", Kind: "tun", Master: "a8s0", Alias: uplinkAlias(1000)},
 		{Name: "docker0", Kind: "bridge"},
@@ -106,8 +106,8 @@ func TestRoutesReadsDefaultSubnetHostAndLocalRoutes(t *testing.T) {
 }
 
 func TestANewLinkThatCannotBeMarkedIsDeleted(t *testing.T) {
-	script := &scriptedExec{failing: map[string]bool{"ip link set dev a8s0 alias autark8s-dev network": true}}
-	err := (&Linux{Exec: script.exec}).AddBridge(context.Background(), "a8s0", networkAlias)
+	script := &scriptedExec{failing: map[string]bool{"ip link set dev a8s0 alias autark8s-dev network uid=1000": true}}
+	err := (&Linux{Exec: script.exec}).AddBridge(context.Background(), "a8s0", networkAlias(1000))
 	if err == nil {
 		t.Fatal("AddBridge succeeded without its alias")
 	}
@@ -119,28 +119,25 @@ func TestANewLinkThatCannotBeMarkedIsDeleted(t *testing.T) {
 func TestFirewalldZoneOnlyWhenFirewalldRuns(t *testing.T) {
 	ctx := context.Background()
 	stopped := &scriptedExec{failing: map[string]bool{"firewall-cmd --state": true}}
-	must(t, (&Linux{Exec: stopped.exec}).TrustInterface(ctx, "a8s0"))
-	must(t, (&Linux{Exec: stopped.exec}).UntrustInterface(ctx, "a8s0"))
+	must(t, (&Linux{Exec: stopped.exec}).TrustInterface(ctx, "a8s1"))
+	must(t, (&Linux{Exec: stopped.exec}).UntrustNetwork(ctx, "a8s1"))
 	if got := stopped.changes("firewall-cmd --zone"); got != nil {
 		t.Errorf("without firewalld, asked %v", got)
 	}
 
-	running := &scriptedExec{}
-	must(t, (&Linux{Exec: running.exec}).TrustInterface(ctx, "a8s0"))
-	must(t, (&Linux{Exec: running.exec}).UntrustInterface(ctx, "a8s0"))
+	running := &scriptedExec{answers: map[string]string{
+		"firewall-cmd --zone=trusted --list-interfaces": "a8s1 a8s1.4000 a8s10 a8s10.4000 a8s1.4001 docker0\n",
+	}}
+	must(t, (&Linux{Exec: running.exec}).TrustInterface(ctx, "a8s1"))
+	must(t, (&Linux{Exec: running.exec}).UntrustNetwork(ctx, "a8s1"))
 	want := []string{
-		"firewall-cmd --zone=trusted --change-interface=a8s0",
-		"firewall-cmd --zone=trusted --query-interface=a8s0",
-		"firewall-cmd --zone=trusted --remove-interface=a8s0",
+		"firewall-cmd --zone=trusted --change-interface=a8s1",
+		"firewall-cmd --zone=trusted --remove-interface=a8s1",
+		"firewall-cmd --zone=trusted --remove-interface=a8s1.4000",
+		"firewall-cmd --zone=trusted --remove-interface=a8s1.4001",
 	}
-	if got := running.changes("firewall-cmd --zone"); !reflect.DeepEqual(got, want) {
+	if got := running.changes("firewall-cmd --zone=trusted --change", "firewall-cmd --zone=trusted --remove"); !reflect.DeepEqual(got, want) {
 		t.Errorf("with firewalld, asked %v", got)
-	}
-
-	unbound := &scriptedExec{failing: map[string]bool{"firewall-cmd --zone=trusted --query-interface=a8s0": true}}
-	must(t, (&Linux{Exec: unbound.exec}).UntrustInterface(ctx, "a8s0"))
-	if got := unbound.changes("firewall-cmd --zone=trusted --remove"); got != nil {
-		t.Errorf("for an interface outside the zone, asked %v", got)
 	}
 }
 

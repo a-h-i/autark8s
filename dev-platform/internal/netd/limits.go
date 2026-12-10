@@ -14,11 +14,11 @@ import (
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
-// The aliases that mark an interface as made by the daemon; only root can set one.
+// The aliases that mark an interface as made by the daemon, and for whom; only root can set one.
 const (
-	networkAlias      = "autark8s-dev network"
-	vswitchAlias      = "autark8s-dev vswitch"
-	uplinkAliasPrefix = "autark8s-dev uplink uid="
+	networkAliasPrefix = "autark8s-dev network uid="
+	vswitchAlias       = "autark8s-dev vswitch"
+	uplinkAliasPrefix  = "autark8s-dev uplink uid="
 )
 
 // allowedRanges are the private ranges and the documentation ranges.
@@ -41,7 +41,23 @@ func vlanName(network, vlan int) string { return fmt.Sprintf("a8s%d.%d", network
 
 func natTable(network int) string { return fmt.Sprintf("autark8s_dev_%d", network) }
 
+func networkAlias(uid uint32) string { return networkAliasPrefix + strconv.FormatUint(uint64(uid), 10) }
+
 func uplinkAlias(uid uint32) string { return uplinkAliasPrefix + strconv.FormatUint(uint64(uid), 10) }
+
+// aliasUser reads the user an alias with a prefix names.
+func aliasUser(alias, prefix string) (uint32, bool) {
+	digits, marked := strings.CutPrefix(alias, prefix)
+	uid, err := strconv.ParseUint(digits, 10, 32)
+	return uint32(uid), marked && err == nil && strconv.FormatUint(uid, 10) == digits
+}
+
+// isNumbered says whether a name is a prefix followed by a number, as the daemon writes one.
+func isNumbered(name, prefix string) bool {
+	digits, found := strings.CutPrefix(name, prefix)
+	number, err := strconv.Atoi(digits)
+	return found && err == nil && number >= 0 && strconv.Itoa(number) == digits
+}
 
 func fail(code protocol.ErrorCode, format string, args ...any) *protocol.Error {
 	return &protocol.Error{Code: code, Message: fmt.Sprintf(format, args...)}
@@ -117,10 +133,11 @@ func lastAddress(prefix netip.Prefix) netip.Addr {
 	return netip.AddrFrom4(raw)
 }
 
-// overlappingRoute finds a route of the workstation that a subnet would overlap; default routes do not count.
+// overlappingRoute finds a route of the workstation that a subnet would overlap. A route that covers everything
+// does not count: a default route, or one of the two halves a VPN replaces it with.
 func overlappingRoute(subnet netip.Prefix, routes []Route) (Route, bool) {
 	for _, route := range routes {
-		if route.Type == "local" || route.Type == "broadcast" || route.Dst.Bits() == 0 {
+		if route.Type == "broadcast" || route.Dst.Bits() <= 1 {
 			continue
 		}
 		if route.Dst.Overlaps(subnet.Masked()) {

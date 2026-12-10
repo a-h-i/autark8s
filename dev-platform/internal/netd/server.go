@@ -20,86 +20,106 @@ import (
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
-// requestTimeout bounds one request's work on the workstation.
-const requestTimeout = 2 * time.Minute
+// requestTimeout bounds one request's work on the workstation; it is below the time systemd gives a unit to stop.
+const requestTimeout = time.Minute
+
+// Limits bound what a caller can hold of the server.
+type Limits struct {
+	// Idle is how long the server stays once no connection is open.
+	Idle time.Duration
+	// Read is how long a caller has to send a whole request.
+	Read time.Duration
+	// Connections is how many connections may be open at once; one more is closed as it arrives.
+	Connections int
+}
+
+// DefaultLimits are the limits the daemon runs with.
+var DefaultLimits = Limits{Idle: 5 * time.Second, Read: 15 * time.Second, Connections: 32}
 
 type peerUID struct{}
 
-// NewHandler serves the six requests, and nothing else, from a Manager.
+// NewHandler serves the six requests, and nothing else, from a Manager. Each is carried out for the caller's user.
 func NewHandler(m *Manager) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("PUT /v1/networks/{network}", func(w http.ResponseWriter, r *http.Request) {
+	handle := func(pattern string, request func(r *http.Request, uid uint32) (any, error)) {
+		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+			uid, known := r.Context().Value(peerUID{}).(uint32)
+			if !known {
+				writeError(w, fail(protocol.CodeRefused, "the caller's user is not known"))
+				return
+			}
+			value, err := request(r, uid)
+			switch {
+			case err != nil:
+				writeError(w, err)
+			case value == nil:
+				w.WriteHeader(http.StatusNoContent)
+			default:
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(value)
+			}
+		})
+	}
+	handle("PUT /v1/networks/{network}", func(r *http.Request, uid uint32) (any, error) {
 		var spec protocol.NetworkSpec
-		network, err := pathNumbers(r, "network")
+		ids, err := pathNumbers(r, "network")
 		if err == nil {
 			err = readBody(r, &spec)
 		}
 		if err != nil {
-			writeError(w, err)
-			return
+			return nil, err
 		}
-		answer(w)(m.CreateNetwork(r.Context(), network[0], spec))
+		return m.CreateNetwork(r.Context(), ids[0], uid, spec)
 	})
-	mux.HandleFunc("DELETE /v1/networks/{network}", func(w http.ResponseWriter, r *http.Request) {
-		network, err := pathNumbers(r, "network")
+	handle("DELETE /v1/networks/{network}", func(r *http.Request, uid uint32) (any, error) {
+		ids, err := pathNumbers(r, "network")
 		if err != nil {
-			writeError(w, err)
-			return
+			return nil, err
 		}
-		answer(w)(nil, m.RemoveNetwork(r.Context(), network[0]))
+		return nil, m.RemoveNetwork(r.Context(), ids[0], uid)
 	})
-	mux.HandleFunc("PUT /v1/networks/{network}/uplinks/{host}", func(w http.ResponseWriter, r *http.Request) {
+	handle("PUT /v1/networks/{network}/uplinks/{host}", func(r *http.Request, uid uint32) (any, error) {
 		ids, err := pathNumbers(r, "network", "host")
 		if err != nil {
-			writeError(w, err)
-			return
+			return nil, err
 		}
-		uid, known := r.Context().Value(peerUID{}).(uint32)
-		if !known {
-			writeError(w, fail(protocol.CodeRefused, "the caller's user is not known"))
-			return
-		}
-		answer(w)(m.CreateUplink(r.Context(), ids[0], ids[1], uid))
+		return m.CreateUplink(r.Context(), ids[0], ids[1], uid)
 	})
-	mux.HandleFunc("PUT /v1/networks/{network}/vswitches/{vlan}", func(w http.ResponseWriter, r *http.Request) {
+	handle("PUT /v1/networks/{network}/vswitches/{vlan}", func(r *http.Request, uid uint32) (any, error) {
 		var spec protocol.VSwitchSpec
 		ids, err := pathNumbers(r, "network", "vlan")
 		if err == nil {
 			err = readBody(r, &spec)
 		}
 		if err != nil {
-			writeError(w, err)
-			return
+			return nil, err
 		}
-		answer(w)(m.CreateVSwitch(r.Context(), ids[0], ids[1], spec))
+		return m.CreateVSwitch(r.Context(), ids[0], ids[1], uid, spec)
 	})
-	mux.HandleFunc("PUT /v1/networks/{network}/vswitches/{vlan}/uplinks/{host}", func(w http.ResponseWriter, r *http.Request) {
+	handle("PUT /v1/networks/{network}/vswitches/{vlan}/uplinks/{host}", func(r *http.Request, uid uint32) (any, error) {
 		ids, err := pathNumbers(r, "network", "vlan", "host")
 		if err != nil {
-			writeError(w, err)
-			return
+			return nil, err
 		}
-		answer(w)(nil, m.Attach(r.Context(), ids[0], ids[1], ids[2]))
+		return nil, m.Attach(r.Context(), ids[0], ids[1], ids[2], uid)
 	})
-	mux.HandleFunc("DELETE /v1/networks/{network}/vswitches/{vlan}/uplinks/{host}", func(w http.ResponseWriter, r *http.Request) {
+	handle("DELETE /v1/networks/{network}/vswitches/{vlan}/uplinks/{host}", func(r *http.Request, uid uint32) (any, error) {
 		ids, err := pathNumbers(r, "network", "vlan", "host")
 		if err != nil {
-			writeError(w, err)
-			return
+			return nil, err
 		}
-		answer(w)(nil, m.Detach(r.Context(), ids[0], ids[1], ids[2]))
+		return nil, m.Detach(r.Context(), ids[0], ids[1], ids[2], uid)
 	})
-	mux.HandleFunc("PUT /v1/networks/{network}/domains/{domain}", func(w http.ResponseWriter, r *http.Request) {
+	handle("PUT /v1/networks/{network}/domains/{domain}", func(r *http.Request, uid uint32) (any, error) {
 		var spec protocol.DomainRouteSpec
-		network, err := pathNumbers(r, "network")
+		ids, err := pathNumbers(r, "network")
 		if err == nil {
 			err = readBody(r, &spec)
 		}
 		if err != nil {
-			writeError(w, err)
-			return
+			return nil, err
 		}
-		answer(w)(m.RouteDomain(r.Context(), network[0], r.PathValue("domain"), spec))
+		return m.RouteDomain(r.Context(), ids[0], r.PathValue("domain"), uid, spec)
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
@@ -107,35 +127,39 @@ func NewHandler(m *Manager) http.Handler {
 		recorder := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		mux.ServeHTTP(recorder, r.WithContext(ctx))
 		uid, _ := ctx.Value(peerUID{}).(uint32)
-		log.Printf("%s %s uid=%d: %d %s", r.Method, r.URL.Path, uid, recorder.status, recorder.failure)
+		log.Printf("%s %q uid=%d: %d %q", r.Method, r.URL.Path, uid, recorder.status, recorder.failure)
 	})
 }
 
 // Serve answers requests on a listener until no connection has been open for the idle time, or ctx ends.
-func Serve(ctx context.Context, listener net.Listener, handler http.Handler, idle time.Duration) error {
+func Serve(ctx context.Context, listener net.Listener, handler http.Handler, limits Limits) error {
 	var (
 		mu   sync.Mutex
 		open int
 		quit = make(chan struct{})
 		once sync.Once
 	)
-	timer := time.AfterFunc(idle, func() { once.Do(func() { close(quit) }) })
+	timer := time.AfterFunc(limits.Idle, func() { once.Do(func() { close(quit) }) })
 	server := &http.Server{
-		Handler:           handler,
-		ReadHeaderTimeout: 10 * time.Second,
-		IdleTimeout:       idle,
-		ConnContext:       withPeerUID,
-		ConnState: func(_ net.Conn, state http.ConnState) {
+		Handler:      handler,
+		ReadTimeout:  limits.Read,
+		WriteTimeout: limits.Read + requestTimeout,
+		IdleTimeout:  limits.Idle,
+		ConnContext:  withPeerUID,
+		ConnState: func(conn net.Conn, state http.ConnState) {
 			mu.Lock()
 			defer mu.Unlock()
 			switch state {
 			case http.StateNew:
 				open++
 				timer.Stop()
+				if open > limits.Connections {
+					_ = conn.Close()
+				}
 			case http.StateClosed, http.StateHijacked:
 				open--
 				if open == 0 {
-					timer.Reset(idle)
+					timer.Reset(limits.Idle)
 				}
 			}
 		},
@@ -195,22 +219,6 @@ func readBody(r *http.Request, into any) error {
 		return fail(protocol.CodeInvalid, "the request's body: %v", err)
 	}
 	return nil
-}
-
-// answer writes a request's result: its value as JSON, no content for none, or its error.
-func answer(w http.ResponseWriter) func(value any, err error) {
-	return func(value any, err error) {
-		if err != nil {
-			writeError(w, err)
-			return
-		}
-		if value == nil {
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(value)
-	}
 }
 
 func writeError(w http.ResponseWriter, err error) {

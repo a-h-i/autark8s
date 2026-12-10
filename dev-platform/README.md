@@ -38,21 +38,24 @@ dev-platform/
 - **It takes six requests and nothing else.** A request names numbers, addresses and one domain, never an interface, a command or an argument.
 - **It keeps no state of its own.** What exists is what the kernel holds, so nothing is lost when the daemon exits and nothing goes stale.
 - **Every request can be repeated.** A repeated request finds what the first one made, and puts back what is missing.
+- **A network belongs to the user who made it.** Every other request on it is refused to anyone else but root.
 
 ### The requests
 
-| Request                | Method and path                                                 | Body                               | Limit                                                                                                               |
-| ---------------------- | --------------------------------------------------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| Create a network       | `PUT /v1/networks/{network}`                                    | `{"gateways":["198.51.100.1/24"]}` | `network` is 0 to 99. Each gateway is in a private or documentation range and overlaps no route the workstation has |
-| Create a host's uplink | `PUT /v1/networks/{network}/uplinks/{host}`                     | none                               | `host` is 0 to 999. Only on a bridge the daemon made. The tap belongs to the caller                                 |
-| Create a vSwitch       | `PUT /v1/networks/{network}/vswitches/{vlan}`                   | `{"gateways":["192.0.2.1/29"]}`    | `vlan` is 4000 to 4091. Gateways as for a network                                                                   |
-| Attach a host          | `PUT /v1/networks/{network}/vswitches/{vlan}/uplinks/{host}`    | none                               | Only a tap and a vSwitch the daemon made                                                                            |
-| Detach a host          | `DELETE /v1/networks/{network}/vswitches/{vlan}/uplinks/{host}` | none                               | As for attaching                                                                                                    |
-| Route a domain         | `PUT /v1/networks/{network}/domains/{domain}`                   | `{"resolver":"198.51.100.1:5354"}` | The domain ends in `.internal`. The resolver's address is one the network's bridge holds. One resolver per network  |
-| Remove a network       | `DELETE /v1/networks/{network}`                                 | none                               | Only what the daemon made for that network                                                                          |
+| Request                | Method and path                                                 | Body                               | Limit                                                                                                                                                            |
+| ---------------------- | --------------------------------------------------------------- | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Create a network       | `PUT /v1/networks/{network}`                                    | `{"gateways":["198.51.100.1/24"]}` | `network` is 0 to 99. Each gateway is in a private or documentation range and overlaps no route the workstation has. A network that exists belongs to the caller |
+| Create a host's uplink | `PUT /v1/networks/{network}/uplinks/{host}`                     | none                               | `host` is 0 to 999. Only on a network of the caller. The tap belongs to the caller                                                                               |
+| Create a vSwitch       | `PUT /v1/networks/{network}/vswitches/{vlan}`                   | `{"gateways":["192.0.2.1/29"]}`    | `vlan` is 4000 to 4091. Only on a network of the caller. Gateways as for a network                                                                               |
+| Attach a host          | `PUT /v1/networks/{network}/vswitches/{vlan}/uplinks/{host}`    | none                               | Only a tap and a vSwitch of a network of the caller                                                                                                              |
+| Detach a host          | `DELETE /v1/networks/{network}/vswitches/{vlan}/uplinks/{host}` | none                               | As for attaching                                                                                                                                                 |
+| Route a domain         | `PUT /v1/networks/{network}/domains/{domain}`                   | `{"resolver":"198.51.100.1:5354"}` | Only on a network of the caller. The domain ends in `.internal`. The resolver's address is one the network's bridge holds. One resolver per network              |
+| Remove a network       | `DELETE /v1/networks/{network}`                                 | none                               | Only a network of the caller, and only what the daemon made for it                                                                                               |
 
 - **Names come from the numbers.** Network 0 is the bridge `a8s0`, host 1's uplink is the tap `a8s0-h1`, vSwitch 4000 is `a8s0.4000`, and the network's nftables table is `autark8s_dev_0`.
 - **The caller is who the kernel says is at the other end of the socket.** A request cannot name a user.
+- **A route that covers everything is not an overlap:** a default route, or the `0.0.0.0/1` and `128.0.0.0/1` a VPN replaces it with. An address the workstation holds is one, with or without a subnet route.
+- **A caller has 15 seconds to send a request,** and 32 connections are served at once; one more is closed.
 - **A network or a vSwitch can gain a gateway,** by repeating its request with one more. It cannot lose one: remove the network instead.
 - **The private ranges** are `10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16`. **The documentation ranges** are `192.0.2.0/24`, `198.51.100.0/24` and `203.0.113.0/24`. IPv4 only.
 - **The types and a client** are in the package `protocol`.
@@ -61,33 +64,36 @@ dev-platform/
 
 A request that succeeds answers 200 with what it made, or 204 with nothing. Any other answer carries `{"error":{"code":"…","message":"…"}}`:
 
-| Code          | HTTP | Means                                                                                                  |
-| ------------- | ---- | ------------------------------------------------------------------------------------------------------ |
-| `invalid`     | 400  | The request is malformed                                                                               |
-| `refused`     | 403  | The request is outside a limit: a public range, a domain outside `.internal`, a bridge it did not make |
-| `not_found`   | 404  | The network, uplink or vSwitch does not exist                                                          |
-| `conflict`    | 409  | The workstation's state forbids it: an overlapping route, a name in use, another user's uplink         |
-| `unsupported` | 501  | The workstation's firewall is `ufw`, IPv4 forwarding is off, or systemd-resolved does not answer       |
-| `internal`    | 500  | A step on the workstation failed; the message names the tool and what it printed                       |
+| Code          | HTTP | Means                                                                                                                             |
+| ------------- | ---- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `invalid`     | 400  | The request is malformed                                                                                                          |
+| `refused`     | 403  | The request is outside a limit: a public range, a domain outside `.internal`, a bridge it did not make, a network of another user |
+| `not_found`   | 404  | The network, uplink or vSwitch does not exist                                                                                     |
+| `conflict`    | 409  | The workstation's state forbids it: an overlapping route, a name in use, another user's uplink                                    |
+| `unsupported` | 501  | The workstation's firewall is `ufw`, IPv4 forwarding is off, or systemd-resolved does not answer                                  |
+| `internal`    | 500  | A step on the workstation failed; the message names the tool and what it printed                                                  |
 
 ### What it changes on the workstation
 
-| For              | It makes                                                                                                                                 |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| A network        | A VLAN-aware bridge, up, with the gateways as its addresses                                                                              |
-| A host's uplink  | A tap on the bridge that the caller's user can open, so QEMU runs without root                                                           |
-| A vSwitch        | A VLAN interface of the bridge with the gateways as its addresses. A tap carries the VLAN, tagged, only while its host is attached       |
-| firewalld        | The bridge and each VLAN interface in the zone `trusted`, at runtime only. Nothing when firewalld does not run                           |
-| Outbound traffic | An nftables table of its own per network, which masquerades what leaves the network's subnets for anywhere else                          |
-| Docker           | Four rules in the `DOCKER-USER` chain that accept what the bridge and its VLAN interfaces forward. Nothing when the chain does not exist |
-| A routed domain  | The resolver and the domain on the bridge, in systemd-resolved. Only that domain's names go to the resolver                              |
+| For              | It makes                                                                                                                                                                                                            |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A network        | A VLAN-aware bridge, up, with the gateways as its addresses                                                                                                                                                         |
+| A host's uplink  | A tap on the bridge that the caller's user can open, so QEMU runs without root                                                                                                                                      |
+| A vSwitch        | A VLAN interface of the bridge with the gateways as its addresses. A tap carries the VLAN, tagged, only while its host is attached                                                                                  |
+| firewalld        | The bridge and each VLAN interface in the zone `trusted`, at runtime only. Nothing when firewalld does not run                                                                                                      |
+| Outbound traffic | An nftables table of its own per network. It masquerades what leaves the network's subnets for anywhere else, and drops what enters from the bridge or a VLAN interface with a source address outside those subnets |
+| Docker           | Four rules in the `DOCKER-USER` chain that accept what the bridge and its VLAN interfaces forward. Nothing when the chain does not exist                                                                            |
+| A routed domain  | The resolver and the domain on the bridge, in systemd-resolved. Only that domain's names go to the resolver                                                                                                         |
 
-- **What marks an interface as the daemon's** is its name, its kind and its alias (`ip link show` prints it). Only root can set an alias. The daemon touches no interface without all three.
+- **What marks an interface as the daemon's** is its name, its kind and its alias (`ip link show` prints it). Only root can set an alias. The daemon touches no interface without all three, with the one exception below.
+- **The owner is in the alias.** A bridge's alias is `autark8s-dev network uid=1000`, and a tap's is `autark8s-dev uplink uid=1000`. A vSwitch belongs to its bridge's owner.
+- **An interface it began and never marked is made again.** The daemon makes an interface and then marks it. One with a name of the daemon's, the right kind, no alias, no address and no port is what a daemon stopped between the two leaves: the next create request deletes it and makes it again, and removing the network removes it. Only root can make an interface.
 - **It talks to the workstation through its own tools,** each with a fixed list of arguments and no shell: `ip`, `bridge`, `nft`, `firewall-cmd`, `iptables`, `resolvectl` and `busctl`. They are found in `/usr/sbin`, `/usr/bin`, `/sbin` and `/bin` only.
 - **It does not handle `ufw`.** On a workstation where `ufw` is enabled, creating a network is refused.
 - **It does not turn on IPv4 forwarding.** It reads `net.ipv4.ip_forward`, and refuses to create a network while it is 0. Docker and libvirt set it to 1.
 - **It writes no file.** So an `iptables` that is not built on nftables, which needs a lock file under `/run`, cannot add the Docker rules.
 - **The hosts in the zone `trusted` reach every port of the workstation.**
+- **A member of the group can route any `.internal` domain,** for every user of the workstation, to a resolver on a network of their own. systemd-resolved sends a name to the longest domain that matches, so `corp.internal` routed here wins over a VPN's `internal`.
 
 ## Install the network daemon by hand
 
@@ -107,7 +113,7 @@ On Linux with systemd. Every step needs root.
    sudo usermod -aG autark8s-dev "$USER"
    ```
 
-   The group reaches your shell at your next login. A member of the group can make and remove every network of the daemon.
+   The group reaches your shell at your next login. A member of the group can make networks, and change or remove the ones they made.
 
 3. Install the daemon and its units:
 
@@ -146,7 +152,7 @@ sudo systemctl restart autark8s-dev-netd.socket
 
 ## Remove the network daemon
 
-Remove each network first, with `DELETE /v1/networks/{network}`; a reboot removes them too.
+Remove each network first, with `DELETE /v1/networks/{network}`, as its owner or as root; a reboot removes them too.
 
 ```sh
 sudo systemctl disable --now autark8s-dev-netd.socket
@@ -164,3 +170,5 @@ dev-platform/tests/net-live/run
 ```
 
 Run it as yourself. It calls `sudo` to install the daemon, to reload firewalld and to restart Docker, which stops the containers that run. It makes a network with two host VMs and a vSwitch, checks what a project needs from it, and removes everything, the daemon included. Its header lists the checks.
+
+It refuses to run when a daemon is already installed, since it installs its own build and removes it at the end; `--replace` lets it.

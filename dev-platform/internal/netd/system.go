@@ -62,10 +62,12 @@ type System interface {
 	UnsupportedFirewall(ctx context.Context) (string, error)
 	// TrustInterface puts an interface in firewalld's trusted zone; it does nothing when firewalld is not running.
 	TrustInterface(ctx context.Context, name string) error
-	UntrustInterface(ctx context.Context, name string) error
-	// SetMasquerade makes an nftables table that masquerades what leaves the sources for anywhere else.
-	SetMasquerade(ctx context.Context, table string, sources []netip.Prefix) error
-	DeleteMasquerade(ctx context.Context, table string) error
+	// UntrustNetwork takes a bridge's name and its VLAN interfaces' names out of firewalld's trusted zone.
+	UntrustNetwork(ctx context.Context, bridge string) error
+	// SetNetworkRules makes a bridge's nftables table: it drops what enters from the bridge or its VLAN interfaces
+	// with a source outside the sources, and masquerades what leaves the sources for anywhere else.
+	SetNetworkRules(ctx context.Context, table, bridge string, sources []netip.Prefix) error
+	DeleteNetworkRules(ctx context.Context, table string) error
 	// AllowDockerForward lets Docker's forward chain pass a bridge's traffic; it does nothing without the chain.
 	AllowDockerForward(ctx context.Context, bridge string) error
 	DisallowDockerForward(ctx context.Context, bridge string) error

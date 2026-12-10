@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Usage: dev-platform/tests/net-live/run [--keep]
+# Usage: dev-platform/tests/net-live/run [--keep] [--replace]
 #
 # Proves autark8s-dev-netd on this workstation, with real interfaces, firewall rules and two host VMs.
 # Run it as yourself, not as root: it calls `sudo` for the steps that need root, which are installing and
@@ -16,6 +16,7 @@
 # - each request twice, and that requests outside the daemon's limits are refused
 # - the workstation reaches each host, a host reaches the other, and a host reaches the internet by name
 # - a host's vSwitch address answers only while the host is attached
+# - a packet a host sends with a source address outside the network's ranges is dropped
 # - a name under `dev.internal` resolves on the workstation, through a DNS server run as the user
 # - the same after a firewalld reload and after a Docker restart, and whether a repeated request was needed
 # - removing the network leaves nothing behind
@@ -25,6 +26,9 @@
 # the daemon's units logged for it.
 #
 # Then it removes the daemon, and the group if it made it. `--keep` leaves the daemon installed.
+# It refuses to run when a daemon is already installed: it would install its own build over it and remove it at the
+# end. `--replace` lets it. When the network cannot be removed, the daemon stays installed and the run prints what is
+# left and the commands that remove it.
 # The VMs run the Debian system of tests/host-vm/standin-debian, from `.cache/host-vm` or `$HOST_VM_CACHE`.
 # It needs KVM, QEMU, curl, Go, systemd-resolved and `net.ipv4.ip_forward` set to 1. Its files are in `.cache/net-live`.
 set -uo pipefail
@@ -32,15 +36,17 @@ here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 module=$(cd -- "$here/../.." && pwd -P)
 root=$(cd -- "$module/.." && pwd -P)
 
-keep=false
-case ${1:-} in
-  '') ;;
-  --keep) keep=true ;;
-  *)
-    echo "usage: dev-platform/tests/net-live/run [--keep]" >&2
-    exit 2
-    ;;
-esac
+keep=false replace=false
+for option in "$@"; do
+  case $option in
+    --keep) keep=true ;;
+    --replace) replace=true ;;
+    *)
+      echo "usage: dev-platform/tests/net-live/run [--keep] [--replace]" >&2
+      exit 2
+      ;;
+  esac
+done
 
 group=autark8s-dev
 socket=/run/autark8s-dev/net.sock
@@ -179,7 +185,7 @@ start_vm() {
   chmod 700 "$extra/root" "$extra/root/.ssh"
   cp "$key.pub" "$extra/root/.ssh/authorized_keys"
   echo "nameserver 1.1.1.1" >"$extra/etc/resolv.conf"
-  printf '[Match]\nMACAddress=%s\n\n[Network]\nAddress=%s/24\nGateway=%s\nVLAN=vsw\n' \
+  printf '[Match]\nMACAddress=%s\nKind=!vlan\n\n[Network]\nAddress=%s/24\nGateway=%s\nVLAN=vsw\n' \
     "$mac" "$(host_address "$n")" "$gateway" >"$extra/etc/systemd/network/10-uplink.network"
   printf '[NetDev]\nName=vsw\nKind=vlan\n\n[VLAN]\nId=%s\n' "$vlan" >"$extra/etc/systemd/network/10-vsw.netdev"
   printf '[Match]\nName=vsw\n\n[Network]\nAddress=%s/29\n' "$(host_vswitch_address "$n")" \
@@ -195,6 +201,25 @@ start_vm() {
     -kernel "$image/vmlinuz" -initrd "$dir/initrd.img" -append "console=ttyS0,115200" \
     -pidfile "$dir/pid" -daemonize || return 1
   pids+=("$(<"$dir/pid")")
+}
+
+# show_vswitch: the vSwitch as each side sees it, for a check on it that failed.
+show_vswitch() {
+  local n
+  echo "      --- the bridge's VLANs and the vSwitch's interface, on the workstation"
+  {
+    bridge vlan show
+    ip -brief address show dev "$bridge.$vlan"
+  } 2>&1 | sed 's/^/      /'
+  for n in 1 2; do
+    echo "      --- host $n's addresses"
+    host_ssh "$(host_address "$n")" "ip -brief address; networkctl --no-pager list" 2>&1 | sed 's/^/      /'
+  done
+}
+
+# dropped_sources: how many packets the network's rules have dropped for their source address.
+dropped_sources() {
+  sudo nft list chain ip "autark8s_dev_$network" prerouting | awk '/drop/ { for (i = 1; i < NF; i++) if ($i == "packets") n += $(i + 1) } END { print n + 0 }'
 }
 
 wait_ssh() {
@@ -279,8 +304,43 @@ remove_daemon() {
   sudo rm -f "$units/autark8s-dev-netd.socket" "$units/autark8s-dev-netd.service" "$binary"
   sudo systemctl daemon-reload
   sudo systemctl reset-failed autark8s-dev-netd.socket autark8s-dev-netd.service
+}
+
+# remove_group: undoes what this run did to the group.
+remove_group() {
   if $joined_group; then sudo gpasswd -d "$USER" "$group" >/dev/null; fi
   if $made_group; then sudo groupdel "$group"; fi
+}
+
+# network_left: whether anything of the network is still on the workstation.
+network_left() {
+  local state
+  state=$(
+    ip -brief link show
+    sudo nft list table ip "autark8s_dev_$network" 2>/dev/null
+    sudo iptables -w -S DOCKER-USER 2>/dev/null
+    sudo firewall-cmd --zone=trusted --list-interfaces 2>/dev/null
+  )
+  [[ $state =~ (^|[^[:alnum:]_])(${bridge}([-.@ ]|$)|autark8s_dev_${network}[[:space:]]) ]]
+}
+
+# show_leftovers <status>: what is left of the network, and the commands that remove it without the daemon.
+show_leftovers() {
+  local name
+  say "network $network was not removed (HTTP $1), so the daemon stays installed. Left on the workstation:"
+  ip -brief link show | grep "^${bridge}[-.@ ]" | sed 's/^/      /'
+  say "ask the daemon again:"
+  echo "      curl --unix-socket $socket -X DELETE http://autark8s-dev/v1/networks/$network"
+  say "or remove it as root, then the daemon as dev-platform/README.md says:"
+  for name in $(ip -brief link show | awk -v b="$bridge" 'index($1, b) == 1 { sub(/@.*/, "", $1); print $1 }' | sort -r); do
+    echo "      sudo ip link delete $name"
+    echo "      sudo firewall-cmd --zone=trusted --remove-interface=$name"
+  done
+  echo "      sudo nft delete table ip autark8s_dev_$network"
+  for name in "$bridge" "$bridge.+"; do
+    echo "      sudo iptables -w -D DOCKER-USER -i $name -j ACCEPT"
+    echo "      sudo iptables -w -D DOCKER-USER -o $name -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT"
+  done
 }
 
 stop_processes() {
@@ -292,15 +352,22 @@ stop_processes() {
 }
 
 cleanup() {
+  local status
   stop_processes
   if $installed; then
-    as_member curl --silent --max-time 150 --unix-socket "$socket" -X DELETE "http://autark8s-dev/v1/networks/$network" >/dev/null 2>&1
+    status=$(as_member curl --silent --max-time 150 --output /dev/null -w '%{http_code}' --unix-socket "$socket" \
+      -X DELETE "http://autark8s-dev/v1/networks/$network" 2>/dev/null)
+    if [[ $status != 204 ]] && network_left; then
+      show_leftovers "$status"
+      return
+    fi
     if $keep; then
       say "the daemon stays installed (--keep)"
-    else
-      remove_daemon >/dev/null 2>&1
+      return
     fi
+    remove_daemon >/dev/null 2>&1
   fi
+  $keep || remove_group
 }
 
 [[ $EUID -ne 0 ]] || die "run it as yourself; it calls sudo where it needs root"
@@ -311,6 +378,11 @@ done
 systemctl is-active --quiet systemd-resolved || die "systemd-resolved is not running"
 [[ $(sysctl -n net.ipv4.ip_forward) == 1 ]] || die "this workstation does not forward IPv4; run: sudo sysctl -w net.ipv4.ip_forward=1"
 [[ ! -e /sys/class/net/$bridge ]] || die "an interface $bridge exists; remove it first"
+if ! $replace; then
+  for file in "$binary" "$units/autark8s-dev-netd.socket" "$units/autark8s-dev-netd.service"; do
+    [[ ! -e $file ]] || die "a daemon is already installed ($file): this run would install its own build over it and remove it at the end. Remove it as dev-platform/README.md says, or pass --replace"
+  done
+fi
 image=$("$root/tests/host-vm/standin-debian") || die "no Debian system to boot"
 
 mkdir -p "$state"
@@ -377,14 +449,22 @@ check_not "before attaching, host 1's vSwitch address does not answer" ping -c 1
 for _ in 1 2; do
   request 204 "attach host 1" PUT "/v1/networks/$network/vswitches/$vlan/uplinks/1"
 done
+vswitch_failed=$failed
 check "after attaching, host 1's vSwitch address answers" ping -c 1 -W 3 "$(host_vswitch_address 1)"
 check_not "host 2, not attached, does not answer on the vSwitch" ping -c 1 -W 2 "$(host_vswitch_address 2)"
 request 204 "attach host 2" PUT "/v1/networks/$network/vswitches/$vlan/uplinks/2"
 check "host 1 reaches host 2 on the vSwitch" host_ssh "$(host_address 1)" "timeout 5 bash -c '</dev/tcp/$(host_vswitch_address 2)/22'"
+((failed == vswitch_failed)) || show_vswitch
 for _ in 1 2; do
   request 204 "detach host 2" DELETE "/v1/networks/$network/vswitches/$vlan/uplinks/2"
 done
 check_not "after detaching, host 2 does not answer on the vSwitch" ping -c 1 -W 2 "$(host_vswitch_address 2)"
+
+say "a forged source address"
+dropped=$(dropped_sources)
+host_ssh "$(host_address 1)" "ip address add 203.0.113.9/32 dev lo; curl -s -m 3 --interface 203.0.113.9 -o /dev/null http://1.1.1.1/; ip address del 203.0.113.9/32 dev lo"
+check "a packet from host 1 with a source outside the network's ranges is dropped" test "$(dropped_sources)" -gt "$dropped"
+check "host 1 still reaches the internet by name" host_ssh "$(host_address 1)" "curl -sS -m 20 -o /dev/null https://deb.debian.org/"
 
 say "split DNS"
 check "h1.$domain resolves on the workstation" resolves "h1.$domain" "$(host_address 1)"

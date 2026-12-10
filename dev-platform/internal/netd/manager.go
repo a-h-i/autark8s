@@ -8,7 +8,6 @@ import (
 	"context"
 	"net/netip"
 	"slices"
-	"strings"
 	"sync"
 
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
@@ -25,8 +24,8 @@ func NewManager(sys System) *Manager {
 	return &Manager{sys: sys}
 }
 
-// CreateNetwork makes network's bridge with its gateways, or completes one it made before.
-func (m *Manager) CreateNetwork(ctx context.Context, network int, spec protocol.NetworkSpec) (protocol.Network, error) {
+// CreateNetwork makes network's bridge with its gateways for uid, or completes one it made for uid before.
+func (m *Manager) CreateNetwork(ctx context.Context, network int, uid uint32, spec protocol.NetworkSpec) (protocol.Network, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var none protocol.Network
@@ -55,16 +54,21 @@ func (m *Manager) CreateNetwork(ctx context.Context, network int, spec protocol.
 		return none, err
 	}
 	name := bridgeName(network)
-	bridge, exists := findLink(links, name)
-	if exists && !isOwnBridge(bridge) {
-		return none, fail(protocol.CodeConflict, "an interface %s exists that this daemon did not make", name)
+	bridge, exists, err := m.withoutLeftover(ctx, links, name, "bridge")
+	if err != nil {
+		return none, err
 	}
-	missing, perr := m.missingGateways(ctx, bridge, spec.Gateways)
-	if perr != nil {
-		return none, perr
+	if exists {
+		if err := checkOwner(bridge, network, uid); err != nil {
+			return none, err
+		}
+	}
+	missing, err := m.missingGateways(ctx, bridge, spec.Gateways)
+	if err != nil {
+		return none, err
 	}
 	if !exists {
-		if err := m.sys.AddBridge(ctx, name, networkAlias); err != nil {
+		if err := m.sys.AddBridge(ctx, name, networkAlias(uid)); err != nil {
 			return none, err
 		}
 	}
@@ -82,7 +86,7 @@ func (m *Manager) CreateNetwork(ctx context.Context, network int, spec protocol.
 	return protocol.Network{ID: network, Name: name, Gateways: spec.Gateways}, nil
 }
 
-// CreateUplink makes a host's tap on network's bridge, owned by uid.
+// CreateUplink makes a host's tap on uid's network, owned by uid.
 func (m *Manager) CreateUplink(ctx context.Context, network, host int, uid uint32) (protocol.Uplink, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -90,13 +94,16 @@ func (m *Manager) CreateUplink(ctx context.Context, network, host int, uid uint3
 	if err := checkHostID(host); err != nil {
 		return none, err
 	}
-	links, bridge, err := m.ownNetwork(ctx, network)
+	links, bridge, err := m.ownNetwork(ctx, network, uid)
 	if err != nil {
 		return none, err
 	}
 	name := tapName(network, host)
 	uplink := protocol.Uplink{Network: network, Host: host, Name: name, UID: uid}
-	tap, exists := findLink(links, name)
+	tap, exists, err := m.withoutLeftover(ctx, links, name, "tun")
+	if err != nil {
+		return none, err
+	}
 	if !exists {
 		return uplink, m.sys.AddTap(ctx, name, uplinkAlias(uid), uid, bridge.Name)
 	}
@@ -109,8 +116,8 @@ func (m *Manager) CreateUplink(ctx context.Context, network, host int, uid uint3
 	return uplink, nil
 }
 
-// CreateVSwitch makes a VLAN interface of network's bridge with each subnet's gateway, or completes one it made before.
-func (m *Manager) CreateVSwitch(ctx context.Context, network, vlan int, spec protocol.VSwitchSpec) (protocol.VSwitch, error) {
+// CreateVSwitch makes a VLAN interface of uid's network with each subnet's gateway, or completes one it made before.
+func (m *Manager) CreateVSwitch(ctx context.Context, network, vlan int, uid uint32, spec protocol.VSwitchSpec) (protocol.VSwitch, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var none protocol.VSwitch
@@ -120,18 +127,21 @@ func (m *Manager) CreateVSwitch(ctx context.Context, network, vlan int, spec pro
 	if err := checkGateways(spec.Gateways); err != nil {
 		return none, err
 	}
-	links, bridge, err := m.ownNetwork(ctx, network)
+	links, bridge, err := m.ownNetwork(ctx, network, uid)
 	if err != nil {
 		return none, err
 	}
 	name := vlanName(network, vlan)
-	vswitch, exists := findLink(links, name)
+	vswitch, exists, err := m.withoutLeftover(ctx, links, name, "vlan")
+	if err != nil {
+		return none, err
+	}
 	if exists && !isOwnVSwitch(vswitch, bridge.Name) {
 		return none, fail(protocol.CodeConflict, "an interface %s exists that this daemon did not make", name)
 	}
-	missing, perr := m.missingGateways(ctx, vswitch, spec.Gateways)
-	if perr != nil {
-		return none, perr
+	missing, err := m.missingGateways(ctx, vswitch, spec.Gateways)
+	if err != nil {
+		return none, err
 	}
 	if !exists {
 		if err := m.sys.AddVLAN(ctx, name, vswitchAlias, bridge.Name, vlan); err != nil {
@@ -149,30 +159,30 @@ func (m *Manager) CreateVSwitch(ctx context.Context, network, vlan int, spec pro
 	return protocol.VSwitch{Network: network, VLAN: vlan, Name: name, Gateways: spec.Gateways}, nil
 }
 
-// Attach adds a vSwitch's VLAN to a host's uplink.
-func (m *Manager) Attach(ctx context.Context, network, vlan, host int) error {
+// Attach adds a vSwitch's VLAN to a host's uplink, on uid's network.
+func (m *Manager) Attach(ctx context.Context, network, vlan, host int, uid uint32) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	tap, err := m.ownAttachment(ctx, network, vlan, host)
+	tap, err := m.ownAttachment(ctx, network, vlan, host, uid)
 	if err != nil {
 		return err
 	}
 	return m.sys.AddPortVLAN(ctx, tap, vlan)
 }
 
-// Detach removes a vSwitch's VLAN from a host's uplink.
-func (m *Manager) Detach(ctx context.Context, network, vlan, host int) error {
+// Detach removes a vSwitch's VLAN from a host's uplink, on uid's network.
+func (m *Manager) Detach(ctx context.Context, network, vlan, host int, uid uint32) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	tap, err := m.ownAttachment(ctx, network, vlan, host)
+	tap, err := m.ownAttachment(ctx, network, vlan, host, uid)
 	if err != nil {
 		return err
 	}
 	return m.sys.DeletePortVLAN(ctx, tap, vlan)
 }
 
-// RouteDomain sends one more domain's names to a resolver on network's bridge.
-func (m *Manager) RouteDomain(ctx context.Context, network int, domain string, spec protocol.DomainRouteSpec) (protocol.DomainRoute, error) {
+// RouteDomain sends one more domain's names to a resolver on the bridge of uid's network.
+func (m *Manager) RouteDomain(ctx context.Context, network int, domain string, uid uint32, spec protocol.DomainRouteSpec) (protocol.DomainRoute, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var none protocol.DomainRoute
@@ -182,7 +192,7 @@ func (m *Manager) RouteDomain(ctx context.Context, network int, domain string, s
 	if !spec.Resolver.IsValid() || spec.Resolver.Port() == 0 {
 		return none, fail(protocol.CodeInvalid, "a resolver is an address and a port, such as 198.51.100.1:5354")
 	}
-	_, bridge, err := m.ownNetwork(ctx, network)
+	_, bridge, err := m.ownNetwork(ctx, network, uid)
 	if err != nil {
 		return none, err
 	}
@@ -208,8 +218,8 @@ func (m *Manager) RouteDomain(ctx context.Context, network int, domain string, s
 	return protocol.DomainRoute{Network: network, Resolver: spec.Resolver, Domains: domains}, nil
 }
 
-// RemoveNetwork removes network's bridge and everything the daemon made for it.
-func (m *Manager) RemoveNetwork(ctx context.Context, network int) error {
+// RemoveNetwork removes uid's network: its bridge and everything the daemon made for it, whole or half made.
+func (m *Manager) RemoveNetwork(ctx context.Context, network int, uid uint32) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := checkNetworkID(network); err != nil {
@@ -221,40 +231,36 @@ func (m *Manager) RemoveNetwork(ctx context.Context, network int) error {
 	}
 	name := bridgeName(network)
 	bridge, exists := findLink(links, name)
-	if exists && !isOwnBridge(bridge) {
-		return fail(protocol.CodeRefused, "the interface %s was not made by this daemon", name)
+	if exists && !isLeftover(links, bridge, "bridge") {
+		if err := checkOwner(bridge, network, uid); err != nil {
+			return err
+		}
 	}
-	if err := m.sys.DeleteMasquerade(ctx, natTable(network)); err != nil {
+	if err := m.sys.DeleteNetworkRules(ctx, natTable(network)); err != nil {
 		return err
 	}
 	if err := m.sys.DisallowDockerForward(ctx, name); err != nil {
 		return err
 	}
-	if !exists {
-		return nil
+	if err := m.sys.UntrustNetwork(ctx, name); err != nil {
+		return err
 	}
 	for _, link := range links {
-		switch {
-		case isOwnVSwitch(link, name):
-			if err := m.sys.UntrustInterface(ctx, link.Name); err != nil {
-				return err
-			}
-		case isOwnUplink(link, name):
-		default:
+		if !isNetworkPart(links, link, name) {
 			continue
 		}
 		if err := m.sys.DeleteLink(ctx, link.Name); err != nil {
 			return err
 		}
 	}
-	if err := m.sys.UntrustInterface(ctx, name); err != nil {
-		return err
+	if !exists {
+		return nil
 	}
 	return m.sys.DeleteLink(ctx, name)
 }
 
-// ownNetwork reads the links and finds network's bridge, which the daemon must have made.
-func (m *Manager) ownNetwork(ctx context.Context, network int) ([]Link, Link, error) {
+// ownNetwork reads the links and finds network's bridge, which the daemon must have made for uid.
+func (m *Manager) ownNetwork(ctx context.Context, network int, uid uint32) ([]Link, Link, error) {
 	if err := checkNetworkID(network); err != nil {
 		return nil, Link{}, err
 	}
@@ -262,26 +268,25 @@ func (m *Manager) ownNetwork(ctx context.Context, network int) ([]Link, Link, er
 	if err != nil {
 		return nil, Link{}, err
 	}
-	name := bridgeName(network)
-	bridge, exists := findLink(links, name)
-	if !exists {
+	bridge, exists := findLink(links, bridgeName(network))
+	if !exists || isLeftover(links, bridge, "bridge") {
 		return nil, Link{}, fail(protocol.CodeNotFound, "network %d does not exist", network)
 	}
-	if !isOwnBridge(bridge) {
-		return nil, Link{}, fail(protocol.CodeRefused, "the interface %s was not made by this daemon", name)
+	if err := checkOwner(bridge, network, uid); err != nil {
+		return nil, Link{}, err
 	}
 	return links, bridge, nil
 }
 
-// ownAttachment finds the tap of a host that a vSwitch's VLAN goes on; the daemon must have made both.
-func (m *Manager) ownAttachment(ctx context.Context, network, vlan, host int) (string, error) {
+// ownAttachment finds the tap of a host that a vSwitch's VLAN goes on; the daemon must have made both on uid's network.
+func (m *Manager) ownAttachment(ctx context.Context, network, vlan, host int, uid uint32) (string, error) {
 	if err := checkVLAN(vlan); err != nil {
 		return "", err
 	}
 	if err := checkHostID(host); err != nil {
 		return "", err
 	}
-	links, bridge, err := m.ownNetwork(ctx, network)
+	links, bridge, err := m.ownNetwork(ctx, network, uid)
 	if err != nil {
 		return "", err
 	}
@@ -294,6 +299,15 @@ func (m *Manager) ownAttachment(ctx context.Context, network, vlan, host int) (s
 		return "", fail(protocol.CodeNotFound, "network %d has no uplink for host %d", network, host)
 	}
 	return tap.Name, nil
+}
+
+// withoutLeftover finds a link by name, after deleting it when it is one the daemon began and never marked.
+func (m *Manager) withoutLeftover(ctx context.Context, links []Link, name, kind string) (Link, bool, error) {
+	link, exists := findLink(links, name)
+	if !exists || !isLeftover(links, link, kind) {
+		return link, exists, nil
+	}
+	return Link{Name: name}, false, m.sys.DeleteLink(ctx, name)
 }
 
 // missingGateways names the gateways a link lacks, after checking that it holds no other and that each new one overlaps no route.
@@ -324,7 +338,7 @@ func (m *Manager) missingGateways(ctx context.Context, link Link, gateways []net
 	return missing, nil
 }
 
-// secure puts network's interfaces in the firewall's zone and masquerades what leaves its subnets.
+// secure puts network's interfaces in the firewall's zone and sets the rules for its subnets.
 func (m *Manager) secure(ctx context.Context, network int) error {
 	links, err := m.sys.Links(ctx)
 	if err != nil {
@@ -344,7 +358,7 @@ func (m *Manager) secure(ctx context.Context, network int) error {
 		}
 	}
 	slices.SortFunc(sources, func(a, b netip.Prefix) int { return a.Addr().Compare(b.Addr()) })
-	return m.sys.SetMasquerade(ctx, natTable(network), sources)
+	return m.sys.SetNetworkRules(ctx, natTable(network), name, sources)
 }
 
 func findLink(links []Link, name string) (Link, bool) {
@@ -356,8 +370,16 @@ func findLink(links []Link, name string) (Link, bool) {
 	return Link{Name: name}, false
 }
 
-func isOwnBridge(link Link) bool {
-	return link.Kind == "bridge" && link.VLANFiltering && link.Alias == networkAlias
+// checkOwner holds a bridge to being the daemon's, and uid's; root passes for any user.
+func checkOwner(bridge Link, network int, uid uint32) *protocol.Error {
+	owner, marked := aliasUser(bridge.Alias, networkAliasPrefix)
+	if bridge.Kind != "bridge" || !bridge.VLANFiltering || !marked {
+		return fail(protocol.CodeRefused, "the interface %s was not made by this daemon", bridge.Name)
+	}
+	if owner != uid && uid != 0 {
+		return fail(protocol.CodeRefused, "network %d belongs to another user", network)
+	}
+	return nil
 }
 
 func isOwnVSwitch(link Link, bridge string) bool {
@@ -365,5 +387,26 @@ func isOwnVSwitch(link Link, bridge string) bool {
 }
 
 func isOwnUplink(link Link, bridge string) bool {
-	return link.Kind == "tun" && link.Master == bridge && strings.HasPrefix(link.Alias, uplinkAliasPrefix)
+	_, marked := aliasUser(link.Alias, uplinkAliasPrefix)
+	return link.Kind == "tun" && link.Master == bridge && marked
+}
+
+// isLeftover says whether a link is one the daemon began and never marked: its kind, and nothing else on it yet.
+func isLeftover(links []Link, link Link, kind string) bool {
+	if link.Kind != kind || link.Alias != "" || link.Master != "" || len(link.Addresses) != 0 {
+		return false
+	}
+	return !slices.ContainsFunc(links, func(other Link) bool { return other.Master == link.Name })
+}
+
+// isNetworkPart says whether a link is a tap or a VLAN interface the daemon made, or began, for a bridge.
+func isNetworkPart(links []Link, link Link, bridge string) bool {
+	switch {
+	case isNumbered(link.Name, bridge+"-h"):
+		_, marked := aliasUser(link.Alias, uplinkAliasPrefix)
+		return link.Kind == "tun" && (marked || isLeftover(links, link, "tun"))
+	case isNumbered(link.Name, bridge+"."):
+		return link.Kind == "vlan" && link.Parent == bridge && (link.Alias == vswitchAlias || isLeftover(links, link, "vlan"))
+	}
+	return false
 }

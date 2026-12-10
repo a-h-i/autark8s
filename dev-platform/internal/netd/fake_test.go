@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
+	"strings"
 )
 
 // fakeSystem is a workstation in memory: it holds what the daemon made and what the test put there.
@@ -20,6 +21,7 @@ type fakeSystem struct {
 	firewall   string
 	trusted    map[string]bool
 	masquerade map[string][]netip.Prefix
+	guarded    map[string]string
 	docker     map[string]bool
 	routing    map[string]DomainRouting
 }
@@ -32,6 +34,7 @@ func newFakeSystem() *fakeSystem {
 		portVLANs:  map[string][]int{},
 		trusted:    map[string]bool{},
 		masquerade: map[string][]netip.Prefix{},
+		guarded:    map[string]string{},
 		docker:     map[string]bool{},
 		routing:    map[string]DomainRouting{},
 	}
@@ -109,18 +112,24 @@ func (f *fakeSystem) TrustInterface(_ context.Context, name string) error {
 	return nil
 }
 
-func (f *fakeSystem) UntrustInterface(_ context.Context, name string) error {
-	delete(f.trusted, name)
+func (f *fakeSystem) UntrustNetwork(_ context.Context, bridge string) error {
+	for name := range f.trusted {
+		if name == bridge || strings.HasPrefix(name, bridge+".") {
+			delete(f.trusted, name)
+		}
+	}
 	return nil
 }
 
-func (f *fakeSystem) SetMasquerade(_ context.Context, table string, sources []netip.Prefix) error {
+func (f *fakeSystem) SetNetworkRules(_ context.Context, table, bridge string, sources []netip.Prefix) error {
 	f.masquerade[table] = sources
+	f.guarded[table] = bridge
 	return nil
 }
 
-func (f *fakeSystem) DeleteMasquerade(_ context.Context, table string) error {
+func (f *fakeSystem) DeleteNetworkRules(_ context.Context, table string) error {
 	delete(f.masquerade, table)
+	delete(f.guarded, table)
 	return nil
 }
 
