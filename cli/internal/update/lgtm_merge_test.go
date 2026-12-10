@@ -151,7 +151,7 @@ func TestAnUnrelatedEditToMimirRulesIsKeptAndTheNewAlertsComeIn(t *testing.T) {
 
 func TestTheFlagWorkaroundOfTheAlertmanagerPatchMergesWithTheFix(t *testing.T) {
 	root, patch, rules := lgtmProject(t, []string{"a"})
-	workaround := "      extraArgs:\n        alertmanager.exempt-tenants: hosts\n"
+	workaround := "      extraArgs:\n        alertmanager.tenants-exempt-from-config-validation-for-existing-config: a,hosts\n"
 	ours := replaceOnce(t, patch.Bases["v0.0.1"], "    alertmanager:\n", "    alertmanager:\n"+workaround)
 	commitFiles(t, root, map[string]string{at(patchFile, "a"): ours})
 
@@ -167,7 +167,7 @@ func TestTheFlagWorkaroundOfTheAlertmanagerPatchMergesWithTheFix(t *testing.T) {
 
 func TestAWorkaroundAppendedWhereTheFixRewritesTheMountsStopsWithGitsMarkers(t *testing.T) {
 	root, patch, rules := lgtmProject(t, []string{"a"})
-	ours := patch.Bases["v0.0.1"] + "      extraArgs:\n        alertmanager.exempt-tenants: hosts\n"
+	ours := patch.Bases["v0.0.1"] + "      extraArgs:\n        alertmanager.tenants-exempt-from-config-validation-for-existing-config: a,hosts\n"
 	commitFiles(t, root, map[string]string{at(patchFile, "a"): ours})
 
 	res, err := toV010(t, root, patch, rules)
@@ -178,7 +178,7 @@ func TestAWorkaroundAppendedWhereTheFixRewritesTheMountsStopsWithGitsMarkers(t *
 	if want := "  " + at(patchFile, "a") + ": conflict\n"; !strings.Contains(res.out, want) {
 		t.Errorf("the stop does not say %q:\n%s", want, res.out)
 	}
-	if got := read(t, root, at(patchFile, "a")); !strings.Contains(got, "<<<<<<< ours\n") || !strings.Contains(got, "alertmanager.exempt-tenants: hosts") || !strings.Contains(got, ">>>>>>> v0.1.0\n") {
+	if got := read(t, root, at(patchFile, "a")); !strings.Contains(got, "<<<<<<< ours\n") || !strings.Contains(got, "alertmanager.tenants-exempt-from-config-validation-for-existing-config: a,hosts") || !strings.Contains(got, ">>>>>>> v0.1.0\n") {
 		t.Errorf("the file has no markers around the workaround:\n%s", got)
 	}
 	if got := read(t, root, at(rulesFile, "a")); got != rules.Theirs {
