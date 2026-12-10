@@ -11,13 +11,7 @@ on:
       - mise.toml
       - mise.lock
       - .github/workflows/python-unit.yaml
-  pull_request:
-    paths:
-      - ansible/ansible_collections/autark8s/host/plugins/**
-      - ansible/ansible_collections/autark8s/host/tests/unit/**
-      - mise.toml
-      - mise.lock
-      - .github/workflows/python-unit.yaml
+  workflow_call:
 permissions:
   contents: read
 jobs:

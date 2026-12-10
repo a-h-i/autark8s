@@ -23,21 +23,6 @@ on:
       - mise.toml
       - mise.lock
       - .github/workflows/host-vm.yaml
-  pull_request:
-    paths:
-      - ansible/**
-      - autark8s-tools/bin/autark8s-ansible
-      - autark8s-tools/lib/lib.sh
-      - autark8s-tools/bin/autark8s-unlock
-      - autark8s-tools/lib/unlock.py
-      - autark8s-tools/share/schemas/**
-      - tests/host-vm/**
-      - "!tests/host-vm/install"
-      - "!tests/host-vm/standin-debian"
-      - "!tests/host-vm/fixture/variants/**"
-      - mise.toml
-      - mise.lock
-      - .github/workflows/host-vm.yaml
   workflow_dispatch:
     inputs:
       base:
