@@ -10,7 +10,7 @@
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
-  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GITHUB_SHA
+  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GITHUB_SHA GITHUB_ACTIONS
   mkdir -p "$BATS_TEST_TMPDIR/bin"
   export RUNS=$BATS_TEST_TMPDIR/runs.jsonl
   : >"$RUNS"
@@ -205,4 +205,11 @@ green() {
   GH_FAIL_ON="--commit $main_tip" run "$repo/scripts/release-gate" v0.1.0
   [ "$status" -eq 1 ]
   [[ $output == *"gh run list failed for the push runs on $main_tip"* ]]
+}
+
+@test "a refusal is an error annotation in GitHub Actions" {
+  git tag v0.0.4 "$stray"
+  GITHUB_ACTIONS=true run "$repo/scripts/release-gate" v0.0.4
+  [ "$status" -eq 1 ]
+  [[ $output == *"::error::release-gate: v0.0.4 ($stray) is on neither main nor release/v0.0"* ]]
 }

@@ -17,11 +17,11 @@
 # With GITHUB_SHA set, it must be the tag's commit. It reads the runs with `gh`, signed
 # in or with GH_TOKEN set, and the history from the repo it runs in, whose tag and
 # origin branches must be fetched. Each refusal ends it with status 1 and a line that
-# says why.
+# says why, an error annotation when GITHUB_ACTIONS is set.
 set -euo pipefail
 
 fail() {
-  echo "release-gate: $*" >&2
+  echo "${GITHUB_ACTIONS:+::error::}release-gate: $*" >&2
   exit 1
 }
 
