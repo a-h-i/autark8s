@@ -4,7 +4,7 @@ A plan, not a description of the repo: nothing here is built yet.
 
 **Goal:** `autark8s update` moves a project from the release it pins to a newer one, one release at a time, as commits on a branch the adopter merges when they choose.
 
-**State:** decided in outline (below); the open questions are at the end. The iterations: [iterations.md](iterations.md).
+**State:** decided in outline (below); the open question is at the end. The iterations: [iterations.md](iterations.md).
 
 **Built for what releases need now, designed to extend.** A snapshot is an ordered list of steps behind one interface. Moving the pins, adding a missing file from content the snapshot carries, writing a block into a file in place, and ending an update at a version that deploys on its own are built now; a stop for the operator, templates fetched from the tags and the three-way merge are each built when a release first needs it.
 
@@ -49,13 +49,12 @@ A plan, not a description of the repo: nothing here is built yet.
 `update` runs the target release's CLI and writes the digests every cluster deploys, on the operator's machine, with their kubeconfig and secrets, before Flux checks anything. It verifies a release before it trusts it.
 
 - **Every check runs before a file changes.** Before it makes the branch, `update` checks every version in the range: the platform's Kubernetes artifact of each, and the target's CLI. A failed check stops `update` with no branch made and every file as it was. It names the version, what failed and what cosign or GitHub said. No flag skips a check.
-- **The platform's artifact is verified before its digest is pinned.** For each version, `update` reads the digest that `ghcr.io/a-h-i/autark8s/kubernetes:<version>` names, then verifies the cosign signature on that digest, not on the tag, so the tag can't move between the check and the pin. The identity is the one `autark8s add cluster:kubernetes` writes into a `verify` block and the tools' `verify_platform` checks: keyless, issued by GitHub Actions, the release workflow `.github/workflows/release.yaml` of `a-h-i/autark8s`. The digest written into each cluster's OCIRepository is the one verified.
+- **The platform's artifact is verified before its digest is pinned.** For each version, `update` reads the digest that `ghcr.io/a-h-i/autark8s/kubernetes:<version>` names, then verifies the cosign signature on that digest, not on the tag, so the tag can't move between the check and the pin. The identity is the one the tools' `verify_platform` checks: keyless, issued by GitHub Actions, the release workflow `.github/workflows/release.yaml` of `a-h-i/autark8s` run on `refs/tags/<version>`, at a commit on `main`. `update` runs `cosign`, a tool every project already pins, as `verify_platform` does. The digest written into each cluster's OCIRepository is the one verified.
 - **A cluster on a mirror gets the verified digest, or `update` stops.** Its OCIRepository has no `verify` block, so its Flux verifies nothing. `update` reads the digest the mirror's tag names, and writes it only when it equals the digest verified on `ghcr.io`; when they differ, or the mirror can't be read, it stops before any file changes. It writes no `verify` block, and warns, at the start and in the summary at the end, that the cluster's Flux deploys the release unverified, naming the cluster and its artifact address.
-- **The target's CLI is verified before it runs.** `[tool_alias]` names `github:a-h-i/autark8s`. mise's `github:` backend checks a release's GitHub artifact attestation when there is one, and installs a release with none, so it can't refuse a forged release. `update` checks it itself: it downloads the target's archive for its platform (`autark8s-<version>-<os>-<arch>.tar.gz`), and verifies its build attestation, which the release workflow makes with `actions/attest-build-provenance`, against the same workflow identity. Only the CLI from that verified archive runs. How it runs is open (below). The run it starts, marked as the target's run, doesn't verify itself again.
-- **The pins mise installs from are the verified archives.** After `mise lock`, `update` checks that every checksum `mise.lock` records for `autark8s` and `autark8s-tools` is a subject of the target release's attestation, so `mise install` at the end installs what was checked. A checksum that isn't stops the update as `--abort` does: it checks out where it started and deletes the branch, so no file is left changed.
+- **The target's CLI is verified before it runs.** `[tool_alias]` names `github:a-h-i/autark8s`. mise's `github:` backend checks a release's GitHub artifact attestation when there is one, and installs a release with none, so it can't refuse a forged release. Immutable releases, on for the repository, keep a published asset from being replaced, but not a release from being published by hand; and GitHub's own release attestation, which every asset of an immutable release gets, names only the repository. So the check requires the build attestation the release workflow makes with `actions/attest-build-provenance`, against the same workflow identity as the artifact. Only a CLI that passes it runs; how it is checked and run is settled by a spike (below). The run it starts, marked as the target's run, doesn't verify itself again.
+- **The tag's signature is checked by the release workflow.** It builds nothing from a tag that isn't signed by a key in `main`'s `.github/release-signing-keys/` (`scripts/verify-release-tag`), so an artifact or a CLI with the workflow's identity at `refs/tags/<version>` comes from a signed tag. `update` checks no key itself.
 - **What `update` can't verify:**
   - **The first update.** v0.0.2's CLI has no `update`, so the operator starts the new CLI by hand with `mise exec`, and only mise checks it, which accepts a release without an attestation. Its release notes give the command to verify the archive first (`gh attestation verify`).
-  - **The tag's own signature.** Release tags are signed (`git tag -s`), but `update` has no maintainer key to check them against. The workflow identity at `refs/tags/<version>` is GitHub's word that the release workflow ran on that tag, not the maintainer's.
   - **The OpenTofu modules and the host collection.** OpenTofu fetches the modules at a cluster's next apply, and `ansible-galaxy` the collection's tarball at `mise run ansible-deps`; neither checks a signature. A module pin by tag fetches whatever the tag names then.
   - **A cluster on a mirror,** at deploy time: `update` checks the digest once, and Flux deploys it with no check of its own.
   - **The signing workflow itself.** A signature proves the release workflow of `a-h-i/autark8s` made the artifact, not that the commit it built was meant to ship.
@@ -69,6 +68,7 @@ A plan, not a description of the repo: nothing here is built yet.
 ## Out of scope
 
 - **Moving one cluster at a time.** Every cluster moves together.
+- **A `verify` block for a cluster on a mirror,** even one that holds the signatures: its cluster gets the digest check above and a warning.
 - **A project that pins a folder** (`--tools <folder>`): it follows the checkout, and `update` refuses it.
 - **Going back to an older release,** and undoing a merged update.
 - **A project whose releases come from a mirror.** `update` finds the releases on GitHub (`github.com/a-h-i/autark8s`), and a project that can't reach it can't update. An option to name another repository URL comes later.
@@ -86,11 +86,14 @@ A plan, not a description of the repo: nothing here is built yet.
 ## Open questions
 
 - **A value a three-way merge needs to render an old template,** that the project no longer holds: whether `update` stops and asks the operator, or the snapshot supplies it.
-- **How the verified CLI runs**. `update` runs the CLI from the archive it verified, unpacked into its cache by the archive's checksum, and not through `mise exec`, which downloads again and doesn't refuse a release without an attestation. Or mise is made to refuse it: `mise.toml` gives `autark8s` the release workflow's identity as its signer, so mise fails to install a release whose provenance it can't verify, and `update` keeps `mise exec autark8s@<target>`. The second keeps one installer, and depends on mise's verification options staying as they are; the first depends on nothing outside the CLI, and makes it carry a second install path.
-- **Whether the signature must be from the version's own tag**. The identity the CLI and the tools check accepts the release workflow on any `v` tag or on `main`. `update` could require `refs/tags/<version>`, for the artifact and the CLI, so what was signed for another release, or by a run on `main`, can't pass as this one. Stricter than what Flux checks afterwards.
-- **Whether `update` checks the tag's signature**, and against which keys: ones the CLI carries, or the maintainer's keys on GitHub.
-- **Whether a mirror's cluster gets a `verify` block**, when the mirror holds the signatures as well as the artifact: `update` can tell by verifying the mirror's copy, and write the block where it verifies.
 
 ## Spike: `mise exec` for the target's CLI
 
 Checked with mise 2026.12.5, in a copy of `examples/reference/` with an empty mise data folder: `mise exec autark8s@v0.0.1` and `@v0.0.2` each installed the CLI's archive (`autark8s-0.0.x-linux-amd64.tar.gz`), not `autark8s-tools`, and the CLI ran. Outside a project, `mise` doesn't know the `autark8s` alias and fails: `update`, and the first update's command, run from the project.
+
+## Spike: how the target's CLI is verified and run
+
+To settle before the verify iteration is built. mise's `github:` backend takes `slsa_signer_identity` and `slsa_signer_issuer`, which refuse a release without verifiable provenance from that workflow. Check whether, set on `autark8s` in a project's `mise.toml`, they accept the build attestation of a real release and refuse one without it, and whether `mise lock` keeps them.
+
+- **If they do,** `init` and the v0.0.4 snapshot write them, and `update` keeps `mise exec autark8s@<target>`: one install path, and `mise install` refuses an unattested CLI too.
+- **If not,** `update` checks the archive itself (`gh attestation verify` or `cosign verify-blob-attestation` with the workflow identity), unpacks it into its cache by its checksum, and runs it from there.
