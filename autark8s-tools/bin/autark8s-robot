@@ -392,7 +392,7 @@ cmd_probe() {
       printf '# See docs/project/topology.md of autark8s. autark8s-robot host probe owns provider_id, region, address and hardware.\n'
       printf 'name: %s\nprovider_id: %s\nregion: %s\naddress: %s\n' "$name" "$number" "$region" "$ip"
       printf 'libvirt_uri: qemu+ssh://root@%s/system\n' "$ip"
-      printf 'reserve_mib: 8192\nlock_memory: true\n'
+      printf 'reserve_mib: 8192\npreallocate_memory: true\n'
       printf 'cpus: { exclusive: [], shared: [%s] }\n' "$shared"
       printf '%s\n' "$hardware"
     )

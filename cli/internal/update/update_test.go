@@ -545,3 +545,38 @@ func TestAMarkedVersionThatIsTheTargetEndsTheUpdateAsAnyOther(t *testing.T) {
 		t.Errorf("commits:\n%s", got)
 	}
 }
+
+func TestTheUpdateToV004RenamesLockMemoryInEveryHostFileAndKeepsItsValueAndComments(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	locked := "# the first host\nname: host-1\nreserve_mib: 8192\nlock_memory: true # was locked\nstorage:\n  volume_groups:\n    vms: { on: a }\n"
+	write(t, root, "topology/hosts/host-1.yaml", locked)
+	write(t, root, "topology/hosts/host-2.yaml", "name: host-2\nlock_memory: false\n")
+	write(t, root, "topology/hosts/host-3.yaml", "name: host-3\n")
+	git(t, root, "add", "-A")
+	git(t, root, "commit", "-q", "-m", "hosts")
+	if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4"), Snapshots: update.Registered(), Yes: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := read(t, root, "topology/hosts/host-1.yaml"), strings.Replace(locked, "lock_memory", "preallocate_memory", 1); got != want {
+		t.Errorf("host-1.yaml:\n%s\nwant:\n%s", got, want)
+	}
+	if got := read(t, root, "topology/hosts/host-2.yaml"); got != "name: host-2\npreallocate_memory: false\n" {
+		t.Errorf("host-2.yaml, which did not lock, must not preallocate:\n%s", got)
+	}
+	files := git(t, root, "log", "--name-only", "--format=%s", "-1")
+	if !strings.Contains(files, "update autark8s to v0.0.4") || !strings.Contains(files, "topology/hosts/host-1.yaml") ||
+		!strings.Contains(files, "topology/hosts/host-2.yaml") || strings.Contains(files, "host-3.yaml") {
+		t.Errorf("v0.0.4's commit must hold the two renamed host files and not the third:\n%s", files)
+	}
+}
+
+func TestAHostFileWithBothSettingsStopsTheUpdate(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	write(t, root, "topology/hosts/host-1.yaml", "name: host-1\nlock_memory: true\npreallocate_memory: false\n")
+	git(t, root, "add", "-A")
+	git(t, root, "commit", "-q", "-m", "hosts")
+	_, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.4"), Snapshots: update.Registered(), Yes: true})
+	if err == nil || !strings.Contains(err.Error(), "topology/hosts/host-1.yaml has both lock_memory and preallocate_memory") {
+		t.Errorf("want a refusal naming the file and both settings, got %v", err)
+	}
+}

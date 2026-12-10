@@ -115,9 +115,11 @@ resource "libvirt_domain" "this" {
     apic = {}
   }
 
-  memory_backing = {
-    memory_locked = var.vm.lock_memory
-  }
+  # The guest's memory is allocated in full at start, and never locked: a lock also
+  # keeps every stack QEMU maps resident in full.
+  memory_backing = var.vm.preallocate_memory ? {
+    memory_allocation = { mode = "immediate" }
+  } : null
 
   cpu = {
     mode = "host-passthrough"

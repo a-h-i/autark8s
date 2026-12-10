@@ -37,7 +37,7 @@ variables {
   vms = {
     "t-cp-1" = {
       name         = "t-cp-1", host = "h1", role = "controlplane", ip = "10.99.0.10", mac = "52:54:00:99:00:10", out_mac = "52:54:00:98:00:10", out_ip = "10.98.0.10"
-      vcpu         = 2, memory_mib = 4096, cpu_shares = 2048, lock_memory = true
+      vcpu         = 2, memory_mib = 4096, cpu_shares = 2048, preallocate_memory = true
       vcpu_pins    = ["2", "3"], emulator_cpuset = "4,5,6,7"
       storage_pool = "p1", system_disk_gib = 20, data_disks = {}
       labels       = {}, taints = []
@@ -45,7 +45,7 @@ variables {
     }
     "t-w-1" = {
       name         = "t-w-1", host = "h2", role = "worker", ip = "10.99.0.21", mac = "52:54:00:99:00:21", out_mac = "52:54:00:98:00:21", out_ip = "10.98.0.21"
-      vcpu         = 2, memory_mib = 4096, cpu_shares = 1024, lock_memory = true
+      vcpu         = 2, memory_mib = 4096, cpu_shares = 1024, preallocate_memory = true
       vcpu_pins    = ["4,5,6,7", "4,5,6,7"], emulator_cpuset = "4,5,6,7"
       storage_pool = "p1", system_disk_gib = 20, data_disks = { data = { gib = 20, storage_pool = "p1" } }
       labels       = {}

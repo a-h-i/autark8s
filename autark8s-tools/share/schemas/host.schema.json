@@ -4,7 +4,7 @@
   "description": "One server. Fields: docs/project/topology.md of autark8s. The topology-schema check validates every host file against this",
   "type": "object",
   "additionalProperties": false,
-  "required": ["name", "region", "address", "libvirt_uri", "hardware", "reserve_mib", "lock_memory", "cpus"],
+  "required": ["name", "region", "address", "libvirt_uri", "hardware", "reserve_mib", "cpus"],
   "properties": {
     "name": { "$ref": "#/$defs/name" },
     "provider_id": { "type": ["integer", "string"] },
@@ -91,7 +91,7 @@
     "address": { "type": "string", "format": "ipv4" },
     "libvirt_uri": { "type": "string", "pattern": "^qemu(\\+ssh)?://\\S*/system(\\?\\S*)?$" },
     "reserve_mib": { "type": "integer", "minimum": 0 },
-    "lock_memory": { "type": "boolean" },
+    "preallocate_memory": { "type": "boolean", "default": true },
     "cpus": {
       "type": "object",
       "additionalProperties": false,
@@ -148,7 +148,7 @@
         ]
       },
       "reserve_mib": 8192,
-      "lock_memory": true,
+      "preallocate_memory": true,
       "cpus": { "exclusive": [0, 1, 8, 9], "shared": [2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15] }
     }
   ]

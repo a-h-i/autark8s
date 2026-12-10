@@ -37,7 +37,9 @@ type Snapshot struct {
 type Snapshots map[string]Snapshot
 
 // registered is the CLI's own registry. A version is added here, in the release that makes it.
-var registered = Snapshots{}
+var registered = Snapshots{
+	"v0.0.4": {Steps: []Step{PinStep{}, RenameHostSetting{From: "lock_memory", To: "preallocate_memory"}}},
+}
 
 // For returns the version's snapshot.
 func (s Snapshots) For(version string) Snapshot {

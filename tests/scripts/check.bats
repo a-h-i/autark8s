@@ -451,11 +451,11 @@ topology_reset() {
 
 @test "topology-schema fails for a typo of a host field" {
   topology
-  yq -i '.lock_memroy = .lock_memory | del(.lock_memory)' "$fx/topology/hosts/xeon-w2145.yaml"
+  yq -i '.preallocate_memroy = .preallocate_memory | del(.preallocate_memory)' "$fx/topology/hosts/xeon-w2145.yaml"
   run autark8s_check --root "$fx" --only topology-schema
   [ "$status" -eq 1 ]
   [[ "$output" == *"topology/hosts/xeon-w2145.yaml"* ]]
-  [[ "$output" == *"additional properties 'lock_memroy' not allowed"* ]]
+  [[ "$output" == *"additional properties 'preallocate_memroy' not allowed"* ]]
 }
 
 @test "topology-schema passes for a project file, and for a host and a cluster file with dns" {
@@ -691,7 +691,7 @@ name: h$h
 address: 192.0.2.$h
 libvirt_uri: qemu:///system
 reserve_mib: 4096
-lock_memory: true
+preallocate_memory: true
 cpus: { exclusive: [], shared: [0, 1, 2, 3] }
 storage: { volume_groups: { vms: {} } }
 hardware: { memory_mib: 65536, uplink: { mac: "02:00:00:00:00:0$h" } }

@@ -5,7 +5,7 @@ region: fsn1.hetzner
 address: 198.51.100.10
 libvirt_uri: qemu+ssh://root@198.51.100.10/system
 reserve_mib: 8192
-lock_memory: true
+preallocate_memory: true
 cpus:
   exclusive: [0, 1, 8, 9]
   shared: [2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15]
