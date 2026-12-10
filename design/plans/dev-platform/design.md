@@ -48,7 +48,22 @@ The engine plays the provider.
 - **The workstation holds the gateways:** the gateway of each host's public address, and the gateway of each vSwitch subnet on a VLAN interface of the bridge with the vSwitch's VLAN ID. The hosts tag the VLAN themselves, as on real hardware.
 - **So the workstation reaches every address directly:** a host, a load balancer address on the vSwitch, an API through a host's HAProxy. No port is forwarded. DNS does the rest.
 - **Outbound traffic** from the hosts is NATed to the internet, for packages and images.
+- **The bridge is VLAN-aware.** A host's tap carries a vSwitch's VLAN only once the host is attached to that vSwitch.
+- **The workstation's firewall is left in charge.** The root daemon puts its interfaces in a firewalld zone, adds its masquerade rule in a table of its own, and adds an exception to Docker's `DOCKER-USER` chain where Docker is installed, since Docker drops what other bridges forward.
 - **Only allow-listed ranges.** The root daemon refuses a project whose addresses are outside the documentation and private ranges, or that overlap a route the workstation already has.
+
+Tried on one workstation: [findings.md](findings.md).
+
+**The root daemon's requests (proposed, Q2):**
+
+| Request                | Does                                                                      | Limit it checks                                                     |
+| ---------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Create a network       | The bridge with the hosts' gateway address, its firewall zone and its NAT | A name of its own; a range on the allow-list that overlaps no route |
+| Create a host's uplink | A tap on the bridge, owned by the calling user                            | Only on a bridge it made                                            |
+| Create a vSwitch       | A VLAN interface of the bridge with each subnet's gateway                 | A VLAN ID in the provider's range; ranges as above                  |
+| Attach, detach         | Adds or removes a vSwitch's VLAN on a host's tap                          | Only its own taps and vSwitches                                     |
+| Route a domain         | Sends one domain's names to the local DNS server                          | Only `.internal` domains; only a resolver address on its own bridge |
+| Remove a network       | Everything the requests above made for it                                 | Only what it made                                                   |
 
 ## 5. How clusters use the local DNS and CA
 

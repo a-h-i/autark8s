@@ -127,3 +127,9 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
 - **Outcome (lead, from three spikes):** the pinned cert-manager and external-dns do what section 5 assumes, a Kubernetes API server and Grafana accept the mock server's tokens, and QEMU presents the drive IDs a host file carries. See [findings.md](findings.md).
 - **So Keycloak is not needed** as the fallback of 2026-12-06.
 - **New work for the platform, found on the way:** trust in a project's private CA (Q19), the issuer's name (Q18), cert-manager's nameservers, and `rfc2136` for the cluster's API records.
+
+## 2026-12-10: the network model holds on a workstation
+
+- **Outcome (lead and Ahmed, from a spike):** the model of 2026-12-06 works as designed, with two additions: the bridge is VLAN-aware, so attaching a host to a vSwitch is one request, and Docker's forward chain needs an exception. See [findings.md](findings.md).
+- **The DNS server needs no privileged port** and runs as the user: the resolver takes an address and a port. This answers Q10 for DNS.
+- **Proposed, not decided:** the root daemon's six requests, in design.md section 4 (Q2).
