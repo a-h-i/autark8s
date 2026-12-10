@@ -6,7 +6,7 @@ A plan, not a description of the repo: nothing here is built yet.
 
 **State:** decided in outline (below); the open question is at the end. The iterations: [iterations.md](iterations.md).
 
-**Built for what releases need now, designed to extend.** A snapshot is an ordered list of steps behind one interface. Moving the pins, adding a missing file from content the snapshot carries, writing a block into a file in place, and ending an update at a version that deploys on its own are built now; a stop for the operator, templates fetched from the tags and the three-way merge are each built when a release first needs it.
+**Built for what releases need now, designed to extend.** A snapshot is an ordered list of steps behind one interface. Moving the pins, adding a missing file from content the snapshot carries, writing a block into a file in place, ending an update at a version that deploys on its own, a stop for the operator, and the three-way merge of a file whose base and new content the snapshot carries are built now; templates fetched from the tags are built when a release first needs them.
 
 ## The problem
 
@@ -30,19 +30,67 @@ A plan, not a description of the repo: nothing here is built yet.
   - **Pins:** every snapshot moves every pin above to its version. A pin is edited through the keys of the file that holds it, never by replacing text: the `autark8s` and `autark8s-tools` versions and the `include` in `mise.toml`, the platform's entry under `collections` in `ansible/requirements.yml` (its URL carries the release twice, as `v0.0.2/autark8s-host-0.0.2.tar.gz`), each module's `source` and each OCIRepository's `ref`. A digest is read from the address the pin names, verified ([below](#what-update-verifies)), and written only where the pin already has one. `mise lock` runs after `mise.toml` changes. A project with any pin on a folder is refused, a single cluster's included.
   - **A missing file is added** from the content the snapshot carries, frozen with it, such as `.gitleaks.toml`.
   - **A changed default is written in place.** A default that changes, or becomes required and explicit, is written into the file that holds it: a key added to a structured file, with `yq`.
-  - **A file whose shape changed is merged three ways.** The base is the file as the template of the release before rendered it, "theirs" as the version's template renders it, "ours" the adopter's file. `git merge-file` merges them. What it can't merge is left as a merge conflict, in the file, with git's markers.
-  - **A step the operator must do:** the snapshot stops and says what to do.
-- **Templates come from the tags, once the three-way merge needs them.** The merge's base is an older release's file, so its template is fetched from that release's tag on GitHub; the CLI carries only its own. The new CLI then renders an old template, so the data a template reads (fields like `.Release`, functions like `.Module`) becomes a contract: a field or function is only ever added, never renamed or changed in meaning. Each family of templates has its own data and delimiters (`starter/` uses `[[ ]]` on `Tools`, `tofu/` uses `{{ }}` on `TofuRoot`), and the contract holds per family. Until then, a snapshot carries the files it adds.
+  - **A file whose shape changed is merged three ways** ([below](#the-three-way-merge)). The base is the file as the release before shipped it, "theirs" as the version ships it, "ours" the adopter's file. `git merge-file` merges them first, then a structural merge of the YAML. What neither can merge is left as a merge conflict, in the file, with git's markers, and the update stops.
+  - **A step the operator must do:** the snapshot stops and says what to do ([below](#stop-continue-and-abort)).
+- **Templates come from the tags, once a merge needs a rendered file.** Until then, the snapshot carries the base and the new content of each file it merges, as it carries a file it adds: it works for a file that is the same in every project, such as a starter file with no template. A file rendered from a template differs per project, so its base is rendered from the older release's template, fetched from that release's tag on GitHub; the CLI carries only its own. The new CLI then renders an old template, so the data a template reads (fields like `.Release`, functions like `.Module`) becomes a contract: a field or function is only ever added, never renamed or changed in meaning. Each family of templates has its own data and delimiters (`starter/` uses `[[ ]]` on `Tools`, `tofu/` uses `{{ }}` on `TofuRoot`), and the contract holds per family.
 - **Every pin names one release before `update` starts.** It reads every pin above; when they name different releases, it refuses and lists each pin with the release it names.
 - **The CLI moves itself first.** It reads the release the project pins from `mise.toml`'s `autark8s` version, and finds the newest full release from GitHub's releases; `--to <tag>` names another, newer one. The versions between are the full releases on GitHub between the pin and the target, then the target; release candidates are taken only as the target, by `--to`. A version with no snapshot in the registry gets the pseudo snapshot. A release in the range that GitHub no longer lists stops `update` before it changes anything, with an error naming the missing release and the two it falls between. When it is not the target's CLI, it verifies the target's CLI ([below](#what-update-verifies)), runs it (`autark8s update …`) and leaves the rest to it, so every snapshot up to the target is there. It runs inside the project, where `mise.toml`'s `[tool_alias]` names the CLI (spike, below). The run it starts carries an environment variable that marks it as the target's run: one so marked never starts another, and fails if it is not the target's CLI. Every `update`, `--continue` and `--abort` does the same.
 - **The work goes on a branch.** `update` refuses a tree with uncommitted changes to tracked files; untracked files don't count. It makes `deps/autark8s` from `HEAD`, or `deps/autark8s-1`, `-2`, … when that name is taken, and checks it out.
 - **One commit per version.** A version's snapshot either ends in one commit, or stops the update with nothing committed for that version. The message is a Conventional Commit naming the version: `chore(deps): update autark8s to vX.Y.Z`. An adopter with another convention rewords the commits on the branch before merging.
-- **A stop works like `git rebase`.** On a conflict, or a step for the operator, `update` stops with the version's changes in the working tree, uncommitted, and prints what to do. The operator fixes it, stages it, and runs `autark8s update --continue`, which commits the version and goes on. `autark8s update --abort` checks out where it started and deletes the branch. The state of an update in progress is in `.git/autark8s-update/`.
+- **A stop works like `git rebase`.** On a conflict, or a step for the operator, `update` stops with the version's changes in the working tree, uncommitted, and prints what to do. The operator fixes the files and runs `autark8s update --continue`, which commits the version and goes on; there is nothing to stage. `autark8s update --abort` checks out where it started and deletes the branch. The state of an update in progress is in `.git/autark8s-update/`. The details are [below](#stop-continue-and-abort).
 - **Every cluster moves together.** Each commit moves every cluster's pins. The clusters' Flux follows `main`, so merging the branch moves every cluster's Kubernetes release at once; the OpenTofu modules move at each cluster's next apply.
 - **A version that must be deployed on its own ends the update.** Merging a branch moves the clusters from the release `main` pins straight to the branch's last version, skipping those between. A snapshot marks its version as deployed on its own when its release can't be skipped: a Kubernetes migration the next release builds on, or a layer that must move before another (`tofu apply` before Flux). `update` commits that version and ends there, even when the target is later, and says why: merge the branch, deploy that release by its notes, then run `update` again for the rest.
 - **What happens to the branch is the adopter's:** merge it, squash it, open a pull request, or leave it. `update` pushes nothing.
 - **The dependencies are installed at the end.** Once the last version is committed, `update` asks to run `mise install` and `mise run ansible-deps`, which install the tools and collections the new pins name; `--yes` runs them without asking. A refusal leaves the commits as they are, and prints both commands.
 - **At the end,** `update` prints, for each version it took, the link to its release notes: what to run on clusters and hosts is there.
+
+## Stop, continue and abort
+
+- **A step can stop the update.** It returns the files it changed and, for each file it can't settle, why: a merge conflict, or a step for the operator with what to do. The snapshot's other steps still run, so one stop names everything the version needs from the operator, and `--continue` never resumes halfway through a snapshot.
+- **A stop leaves the version uncommitted.** The versions before it are committed on the branch; the stopped version's changes are in the working tree. `update` exits with status 1, as `git rebase` does on a conflict, so a script with `--yes` doesn't take a stop for a finished update. It neither installs the dependencies nor prints the release notes: those come when the update ends.
+- **What the stop prints:**
+  - the version it stopped at, the branch, and the versions committed before it;
+  - each file to fix, and why: `conflict` for a merge it couldn't do, or the step's own words;
+  - the command to go on and the command to give up, each naming the CLI that started the update, so it runs the same CLI the operator ran:
+
+    ```text
+    stopped at v0.0.7 on branch deps/autark8s; committed: v0.0.6
+    fix these files, then go on or give up:
+      kubernetes/observability/apps/lgtm/alertmanager-patch.yaml: conflict
+    go on:   mise exec autark8s@v0.0.5 -- autark8s update --continue
+    give up: mise exec autark8s@v0.0.5 -- autark8s update --abort
+    ```
+
+    The handed-off run learns the starting CLI's release from the variable that marks it: its value is that release, not `1`. A dev build that started it prints `autark8s update --continue`.
+- **The state is a file in `.git/autark8s-update/`:** the ref `update` started from (a branch name, or a commit when `HEAD` was detached), the branch it made, the target, the versions still to take, the versions taken, the verified digests, the clusters on a mirror, the stopped version and the files its stop named, and the files its steps changed. It lives under `.git` so no commit carries it, and is removed when the update ends or is aborted.
+- **`--continue` and `--abort` run in the target's CLI.** As `update` does, a CLI that is not the target's verifies the target's and hands off to it, marked; it takes the target from the state, not from GitHub. Only the CLI that wrote the state reads it, so its format is no contract between releases.
+- **`--continue` trusts the operator, and checks two things.** It refuses while `HEAD` is not the update's branch, and while a file the stop named still has a line that starts with git's conflict markers (`<<<<<<<`, `=======`, `>>>>>>>`, `|||||||`), or, for a `.yaml` or `.yml` file, doesn't parse as YAML; it names each such file. Then it commits the files the version's steps changed and every other change to a tracked file, as the version's commit, and goes on with the versions still to take. It doesn't verify the versions again: they were verified before the branch was made, and the digests are in the state.
+- **A version deployed on its own ends the update after `--continue` too.** When the stopped version is marked deployed on its own and is not the target, `--continue` commits it and ends there, as `update` does; the next `update` takes the rest. A later version can stop again, and `--continue` takes it the same way.
+- **The end of a continued update is the end of any update:** the dependencies asked for or installed with `--yes`, the release notes of every version taken, both runs' included, and the warning for each cluster on a mirror.
+- **`--abort` returns to where the update started.** It checks out the ref it started from, discarding the stopped version's changes to tracked files, removes the files the version's steps added, deletes the branch with its commits, and removes the state. A file the operator made that no step named is left, untracked.
+- **A second `update` while one is stopped is refused,** before anything else is checked: it names the branch and the stopped version, and prints the two commands above. `--continue` or `--abort` with no update in progress is refused too. `--continue` and `--abort` take no `--to`.
+
+## The three-way merge
+
+- **A merge step names a file of the project and carries its contents:** "theirs", the file as the version ships it, and one base per release that shipped it differently. Both are embedded in the CLI and frozen with the snapshot.
+- **The base is the file as the release the project comes from shipped it.** A step gets that release, the version before its own in the update, and takes the base of the newest release at or before it. A step for a release works on a project at any patch level of the release before it: patch releases are cut from release branches, and one that ships the file differently, or ships the fix itself, adds its base to the step.
+- **Per file, in order:**
+  - no file: the project doesn't use it, and the step leaves it alone;
+  - ours equals theirs: nothing to do, as in a project that took the change by hand or from a patch release;
+  - ours equals the base: ours becomes theirs;
+  - `git merge-file` (ours, the base, theirs, into a temporary copy): when it merges cleanly, the result is ours. It keeps every comment and the file's layout;
+  - on a conflict, kyaml's `merge3` (`sigs.k8s.io/kustomize/kyaml`), a structural merge of the YAML: when it merges, the result is ours. It keeps comments, but not always the layout; the commit shows what moved;
+  - when that fails too, the file gets `git merge-file`'s output, with git's conflict markers, and the update stops ([above](#stop-continue-and-abort)).
+- **A key both sides changed to different values is a conflict, never a choice.** The structural merge stops on it; it doesn't pick a side.
+- **kyaml is relied on only once tests show it merges untyped HelmRelease values:** a list of maps keyed by `name` with an entry added on each side, a key theirs removed, and a key the adopter added. `spec.values` has no schema, so nothing but the keys tells kyaml how to merge it. Until the tests pass, or if they can't, the step goes from `git merge-file` straight to the stop.
+- **Not yq, not kustomize's strategic merge.** yq has no three-way merge: it overlays one file on another. A strategic merge needs a schema to merge a list by key; without one, as in `spec.values`, a list is replaced whole.
+
+## The first merge: the Alertmanager patch
+
+- **The next release from `main` merges each cluster's `kubernetes/<cluster>/apps/lgtm/alertmanager-patch.yaml`** to the shape of #183's fix: a sidecar that renders the tenants' configs, since Mimir rejects a setting that reads a file. Its snapshot carries the base, the file as v0.0.2 and v0.0.3 ship it (the same in both), and theirs, the file as the release ships it.
+- **The file is a starter file, not a template,** so the carried base and theirs are the same for every project.
+- **A cluster without lgtm has no such file,** and is left alone.
+- **A project that took the fix by hand,** from the release note of #183 or from a patch release, has ours equal to theirs, and nothing changes. A patch release of v0.0.3 that ships the fix in another shape adds its file as a base.
 
 ## What `update` verifies
 
@@ -83,10 +131,12 @@ A plan, not a description of the repo: nothing here is built yet.
 - **Regenerating every file at each version:** rejected. A file changes only when its release needs it; the rest is the adopter's.
 - **Merging the files once, from the first release to the last:** rejected. A snapshot is written against its own version's files, so each version's files are settled before the next runs.
 - **`update --cluster <name>`, to move one cluster at a time:** rejected for now. The project would pin two releases at once.
+- **Staging the fixed files before `--continue`, as `git rebase` asks:** rejected. Staging adds a step and proves nothing a check of the markers and the YAML doesn't; the commit shows what the operator wrote.
+- **`--continue` and `--abort` run by any CLI that reads the state:** rejected. The state's format would become a contract between releases; handing off to the target's CLI keeps one reader.
 
 ## Open questions
 
-- **A value a three-way merge needs to render an old template,** that the project no longer holds: whether `update` stops and asks the operator, or the snapshot supplies it.
+- **A value a three-way merge needs to render an old template,** once templates are fetched from the tags, that the project no longer holds: whether `update` stops and asks the operator, or the snapshot supplies it.
 
 ## Spike: `mise exec` for the target's CLI
 
