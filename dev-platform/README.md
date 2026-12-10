@@ -38,6 +38,7 @@ dev-platform/
 - **It takes six requests and nothing else.** A request names numbers, addresses and one domain, never an interface, a command or an argument.
 - **It keeps no state of its own.** What exists is what the kernel holds, so nothing is lost when the daemon exits and nothing goes stale.
 - **Every request can be repeated.** A repeated request finds what the first one made, and puts back what is missing.
+- **A request runs to its end, or to its 1 minute timeout, whether or not the caller stays.**
 - **A network belongs to the user who made it.** Every other request on it is refused to anyone else but root.
 
 ### The requests
@@ -88,6 +89,7 @@ A request that succeeds answers 200 with what it made, or 204 with nothing. Any 
 - **What marks an interface as the daemon's** is its name, its kind and its alias (`ip link show` prints it). Only root can set an alias. The daemon touches no interface without all three, with the one exception below.
 - **The owner is in the alias.** A bridge's alias is `autark8s-dev network uid=1000`, and a tap's is `autark8s-dev uplink uid=1000`. A vSwitch belongs to its bridge's owner.
 - **An interface it began and never marked is made again.** The daemon makes an interface and then marks it. One with a name of the daemon's, the right kind, no alias, no address and no port is what a daemon stopped between the two leaves: the next create request deletes it and makes it again, and removing the network removes it. Only root can make an interface.
+- **A network's rules outlive its interfaces.** Every request that adds to a network first puts the network's zone and tables back, and removing a network deletes its interfaces before its tables.
 - **It talks to the workstation through its own tools,** each with a fixed list of arguments and no shell: `ip`, `bridge`, `nft`, `firewall-cmd`, `iptables`, `resolvectl` and `busctl`. They are found in `/usr/sbin`, `/usr/bin`, `/sbin` and `/bin` only.
 - **It does not handle `ufw`.** On a workstation where `ufw` is enabled, creating a network is refused.
 - **It does not turn on IPv4 forwarding.** It reads `net.ipv4.ip_forward`, and refuses to create a network while it is 0. Docker and libvirt set it to 1.
@@ -170,5 +172,11 @@ dev-platform/tests/net-live/run
 ```
 
 Run it as yourself. It calls `sudo` to install the daemon, to reload firewalld and to restart Docker, which stops the containers that run. It makes a network with two host VMs and a vSwitch, checks what a project needs from it, and removes everything, the daemon included. Its header lists the checks.
+
+To leave out the firewalld reload and the Docker restart, and keep your containers running, set `NET_LIVE_SKIP_RESTARTS=1`:
+
+```sh
+NET_LIVE_SKIP_RESTARTS=1 dev-platform/tests/net-live/run
+```
 
 It refuses to run when a daemon is already installed, since it installs its own build and removes it at the end; `--replace` lets it.

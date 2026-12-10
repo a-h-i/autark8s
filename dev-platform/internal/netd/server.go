@@ -38,7 +38,8 @@ var DefaultLimits = Limits{Idle: 5 * time.Second, Read: 15 * time.Second, Connec
 
 type peerUID struct{}
 
-// NewHandler serves the six requests, and nothing else, from a Manager. Each is carried out for the caller's user.
+// NewHandler serves the six requests, and nothing else, from a Manager. Each is carried out for the caller's user,
+// to its end or its timeout, whether or not the caller stays.
 func NewHandler(m *Manager) http.Handler {
 	mux := http.NewServeMux()
 	handle := func(pattern string, request func(r *http.Request, uid uint32) (any, error)) {
@@ -122,7 +123,7 @@ func NewHandler(m *Manager) http.Handler {
 		return m.RouteDomain(r.Context(), ids[0], r.PathValue("domain"), uid, spec)
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), requestTimeout)
 		defer cancel()
 		recorder := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		mux.ServeHTTP(recorder, r.WithContext(ctx))

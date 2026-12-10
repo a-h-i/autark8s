@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
+	"sync"
 )
 
 // serve runs the daemon's server on a socket of the test's own and returns the socket and the channel Serve ends on.
@@ -217,4 +218,36 @@ func TestALogLineCannotBeForgedThroughThePath(t *testing.T) {
 	if lines := strings.Count(logged.String(), "\n"); lines != 1 {
 		t.Errorf("one request logged %d lines:\n%s", lines, logged.String())
 	}
+}
+
+func TestACallerThatLeavesDoesNotCutItsRequestShort(t *testing.T) {
+	sys := newFakeSystem()
+	entered, release := make(chan struct{}), make(chan struct{})
+	socket, _ := serve(t, sys, time.Minute)
+	client := protocol.NewNetClient(socket)
+	ctx := context.Background()
+	_, err := client.CreateNetwork(ctx, 0, protocol.NetworkSpec{Gateways: prefixes("198.51.100.1/24")})
+	must(t, err)
+	_, err = client.CreateUplink(ctx, 0, 1)
+	must(t, err)
+	var once sync.Once
+	sys.before = func(ctx context.Context, _ string) error {
+		once.Do(func() {
+			close(entered)
+			<-release
+		})
+		return ctx.Err()
+	}
+
+	conn, err := net.Dial("unix", socket)
+	must(t, err)
+	_, err = conn.Write([]byte("DELETE /v1/networks/0 HTTP/1.1\r\nHost: autark8s-dev\r\n\r\n"))
+	must(t, err)
+	<-entered
+	must(t, conn.Close())
+	time.Sleep(200 * time.Millisecond)
+	close(release)
+
+	_, err = client.CreateUplink(ctx, 0, 2)
+	wantError(t, err, protocol.CodeNotFound, "network 0 does not exist")
 }

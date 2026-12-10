@@ -24,6 +24,16 @@ type fakeSystem struct {
 	guarded    map[string]string
 	docker     map[string]bool
 	routing    map[string]DomainRouting
+	up         map[string]bool
+	// before runs ahead of each change, named by its method; an error stops the change.
+	before func(ctx context.Context, change string) error
+}
+
+func (f *fakeSystem) step(ctx context.Context, change string) error {
+	if f.before == nil {
+		return nil
+	}
+	return f.before(ctx, change)
 }
 
 func newFakeSystem() *fakeSystem {
@@ -37,6 +47,7 @@ func newFakeSystem() *fakeSystem {
 		guarded:    map[string]string{},
 		docker:     map[string]bool{},
 		routing:    map[string]DomainRouting{},
+		up:         map[string]bool{},
 	}
 }
 
@@ -60,45 +71,79 @@ func (f *fakeSystem) add(link Link) error {
 		return fmt.Errorf("RTNETLINK answers: File exists: %s", link.Name)
 	}
 	f.links[link.Name] = &link
+	f.up[link.Name] = true
 	return nil
 }
 
-func (f *fakeSystem) AddBridge(_ context.Context, name, alias string) error {
+func (f *fakeSystem) BringUp(ctx context.Context, name, master string) error {
+	if err := f.step(ctx, "BringUp"); err != nil {
+		return err
+	}
+	if master != "" {
+		f.links[name].Master = master
+	}
+	f.up[name] = true
+	return nil
+}
+
+func (f *fakeSystem) AddBridge(ctx context.Context, name, alias string) error {
+	if err := f.step(ctx, "AddBridge"); err != nil {
+		return err
+	}
 	return f.add(Link{Name: name, Kind: "bridge", Alias: alias, VLANFiltering: true})
 }
 
-func (f *fakeSystem) AddTap(_ context.Context, name, alias string, _ uint32, bridge string) error {
+func (f *fakeSystem) AddTap(ctx context.Context, name, alias string, _ uint32, bridge string) error {
+	if err := f.step(ctx, "AddTap"); err != nil {
+		return err
+	}
 	return f.add(Link{Name: name, Kind: "tun", Alias: alias, Master: bridge})
 }
 
-func (f *fakeSystem) AddVLAN(_ context.Context, name, alias, bridge string, vlan int) error {
+func (f *fakeSystem) AddVLAN(ctx context.Context, name, alias, bridge string, vlan int) error {
+	if err := f.step(ctx, "AddVLAN"); err != nil {
+		return err
+	}
 	return f.add(Link{Name: name, Kind: "vlan", Alias: alias, Parent: bridge, VLAN: vlan})
 }
 
-func (f *fakeSystem) AddAddress(_ context.Context, link string, address netip.Prefix) error {
+func (f *fakeSystem) AddAddress(ctx context.Context, link string, address netip.Prefix) error {
+	if err := f.step(ctx, "AddAddress"); err != nil {
+		return err
+	}
 	f.links[link].Addresses = append(f.links[link].Addresses, address)
 	f.routes = append(f.routes, Route{Dst: address.Masked(), Dev: link})
 	return nil
 }
 
-func (f *fakeSystem) DeleteLink(_ context.Context, name string) error {
+func (f *fakeSystem) DeleteLink(ctx context.Context, name string) error {
+	if err := f.step(ctx, "DeleteLink"); err != nil {
+		return err
+	}
 	if _, exists := f.links[name]; !exists {
 		return fmt.Errorf("Cannot find device %q", name)
 	}
 	delete(f.links, name)
+	delete(f.up, name)
 	delete(f.routing, name)
 	f.routes = slices.DeleteFunc(f.routes, func(r Route) bool { return r.Dev == name })
 	return nil
 }
 
-func (f *fakeSystem) AddPortVLAN(_ context.Context, port string, vlan int) error {
+func (f *fakeSystem) AddPortVLAN(ctx context.Context, port string, vlan int) error {
+	if err := f.step(ctx, "AddPortVLAN"); err != nil {
+		return err
+	}
 	if !slices.Contains(f.portVLANs[port], vlan) {
 		f.portVLANs[port] = append(f.portVLANs[port], vlan)
 	}
 	return nil
 }
 
-func (f *fakeSystem) DeletePortVLAN(_ context.Context, port string, vlan int) error {
+func (f *fakeSystem) DeletePortVLAN(ctx context.Context, port string, vlan int) error {
+	if err := f.step(ctx, "DeletePortVLAN"); err != nil {
+		return err
+	}
 	f.portVLANs[port] = slices.DeleteFunc(f.portVLANs[port], func(v int) bool { return v == vlan })
 	return nil
 }
@@ -107,12 +152,18 @@ func (f *fakeSystem) Forwarding(context.Context) (bool, error) { return f.forwar
 
 func (f *fakeSystem) UnsupportedFirewall(context.Context) (string, error) { return f.firewall, nil }
 
-func (f *fakeSystem) TrustInterface(_ context.Context, name string) error {
+func (f *fakeSystem) TrustInterface(ctx context.Context, name string) error {
+	if err := f.step(ctx, "TrustInterface"); err != nil {
+		return err
+	}
 	f.trusted[name] = true
 	return nil
 }
 
-func (f *fakeSystem) UntrustNetwork(_ context.Context, bridge string) error {
+func (f *fakeSystem) UntrustNetwork(ctx context.Context, bridge string) error {
+	if err := f.step(ctx, "UntrustNetwork"); err != nil {
+		return err
+	}
 	for name := range f.trusted {
 		if name == bridge || strings.HasPrefix(name, bridge+".") {
 			delete(f.trusted, name)
@@ -121,24 +172,36 @@ func (f *fakeSystem) UntrustNetwork(_ context.Context, bridge string) error {
 	return nil
 }
 
-func (f *fakeSystem) SetNetworkRules(_ context.Context, table, bridge string, sources []netip.Prefix) error {
+func (f *fakeSystem) SetNetworkRules(ctx context.Context, table, bridge string, sources []netip.Prefix) error {
+	if err := f.step(ctx, "SetNetworkRules"); err != nil {
+		return err
+	}
 	f.masquerade[table] = sources
 	f.guarded[table] = bridge
 	return nil
 }
 
-func (f *fakeSystem) DeleteNetworkRules(_ context.Context, table string) error {
+func (f *fakeSystem) DeleteNetworkRules(ctx context.Context, table string) error {
+	if err := f.step(ctx, "DeleteNetworkRules"); err != nil {
+		return err
+	}
 	delete(f.masquerade, table)
 	delete(f.guarded, table)
 	return nil
 }
 
-func (f *fakeSystem) AllowDockerForward(_ context.Context, bridge string) error {
+func (f *fakeSystem) AllowDockerForward(ctx context.Context, bridge string) error {
+	if err := f.step(ctx, "AllowDockerForward"); err != nil {
+		return err
+	}
 	f.docker[bridge] = true
 	return nil
 }
 
-func (f *fakeSystem) DisallowDockerForward(_ context.Context, bridge string) error {
+func (f *fakeSystem) DisallowDockerForward(ctx context.Context, bridge string) error {
+	if err := f.step(ctx, "DisallowDockerForward"); err != nil {
+		return err
+	}
 	delete(f.docker, bridge)
 	return nil
 }
@@ -147,7 +210,10 @@ func (f *fakeSystem) DomainRouting(_ context.Context, link string) (DomainRoutin
 	return f.routing[link], nil
 }
 
-func (f *fakeSystem) SetDomainRouting(_ context.Context, link string, resolver netip.AddrPort, domains []string) error {
+func (f *fakeSystem) SetDomainRouting(ctx context.Context, link string, resolver netip.AddrPort, domains []string) error {
+	if err := f.step(ctx, "SetDomainRouting"); err != nil {
+		return err
+	}
 	f.routing[link] = DomainRouting{Resolvers: []netip.AddrPort{resolver}, Domains: domains}
 	return nil
 }

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"fmt"
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
@@ -555,5 +556,126 @@ func TestRemoveNetworkClearsRulesLeftAfterTheBridgeIsGone(t *testing.T) {
 	must(t, m.RemoveNetwork(context.Background(), 0, testUID))
 	if len(sys.masquerade) != 0 || len(sys.docker) != 0 || len(sys.trusted) != 0 {
 		t.Errorf("masquerade %v, docker %v, trusted %v", sys.masquerade, sys.docker, sys.trusted)
+	}
+}
+
+// uplinkWithoutRules says whether the workstation holds a tap of network 0 while the network's rules are missing.
+func uplinkWithoutRules(sys *fakeSystem) bool {
+	for name, link := range sys.links {
+		if link.Kind == "tun" && strings.HasPrefix(name, "a8s0-h") {
+			return sys.guarded["autark8s_dev_0"] != "a8s0"
+		}
+	}
+	return false
+}
+
+func TestARemoveCutOffLeavesNoUplinkWithoutTheRules(t *testing.T) {
+	ctx := context.Background()
+	for failing := 1; ; failing++ {
+		sys, m := madeNetwork(t)
+		changes := 0
+		sys.before = func(context.Context, string) error {
+			if changes++; changes == failing {
+				return errors.New("cut off")
+			}
+			return nil
+		}
+		err := m.RemoveNetwork(ctx, 0, testUID)
+		if err == nil {
+			if failing == 1 {
+				t.Fatal("removing changed nothing")
+			}
+			return
+		}
+		if uplinkWithoutRules(sys) {
+			t.Errorf("cut off at change %d: an uplink is left without the rules: links %v, rules %v", failing, sys.links, sys.guarded)
+		}
+		sys.before = nil
+		if _, exists := sys.links["a8s0"]; exists {
+			_, err := m.CreateUplink(ctx, 0, 7, testUID)
+			must(t, err)
+			if uplinkWithoutRules(sys) {
+				t.Errorf("cut off at change %d: a new uplink has no rules", failing)
+			}
+		}
+		must(t, m.RemoveNetwork(ctx, 0, testUID))
+		if len(sys.links) != 0 || len(sys.guarded) != 0 || len(sys.docker) != 0 || len(sys.trusted) != 0 {
+			t.Errorf("cut off at change %d: a repeat leaves links %v, rules %v, docker %v, trusted %v", failing, sys.links, sys.guarded, sys.docker, sys.trusted)
+		}
+	}
+}
+
+func TestARequestThatAddsToANetworkPutsItsRulesBack(t *testing.T) {
+	ctx := context.Background()
+	requests := map[string]func(m *Manager) error{
+		"create uplink": func(m *Manager) error {
+			_, err := m.CreateUplink(ctx, 0, 8, testUID)
+			return err
+		},
+		"create vSwitch": func(m *Manager) error {
+			_, err := m.CreateVSwitch(ctx, 0, 4001, testUID, vswitchSpec("10.9.0.1/24"))
+			return err
+		},
+		"attach": func(m *Manager) error { return m.Attach(ctx, 0, 4000, 1, testUID) },
+		"route domain": func(m *Manager) error {
+			_, err := m.RouteDomain(ctx, 0, "dev.internal", testUID, resolverSpec("198.51.100.1:5354"))
+			return err
+		},
+	}
+	for name, request := range requests {
+		t.Run(name, func(t *testing.T) {
+			sys, m := madeNetwork(t)
+			must(t, sys.DeleteNetworkRules(ctx, "autark8s_dev_0"))
+			must(t, sys.UntrustNetwork(ctx, "a8s0"))
+			sys.before = func(_ context.Context, change string) error {
+				if change != "TrustInterface" && change != "SetNetworkRules" && uplinkWithoutRules(sys) {
+					return fmt.Errorf("%s ran while the rules were missing", change)
+				}
+				return nil
+			}
+			must(t, request(m))
+			if sys.guarded["autark8s_dev_0"] != "a8s0" || !sys.trusted["a8s0"] || !sys.trusted["a8s0.4000"] {
+				t.Errorf("rules %v, trusted %v", sys.guarded, sys.trusted)
+			}
+		})
+	}
+}
+
+func TestARepeatedCreateFinishesALinkThatWasMarkedAndNoMore(t *testing.T) {
+	ctx := context.Background()
+	sys := newFakeSystem()
+	m := NewManager(sys)
+	sys.links["a8s0"] = &Link{Name: "a8s0", Kind: "bridge", VLANFiltering: true, Alias: networkAlias(testUID)}
+	_, err := m.CreateNetwork(ctx, 0, testUID, networkSpec("198.51.100.1/24"))
+	must(t, err)
+
+	sys.links["a8s0-h1"] = &Link{Name: "a8s0-h1", Kind: "tun", Alias: uplinkAlias(testUID)}
+	_, err = m.CreateUplink(ctx, 0, 1, testUID)
+	must(t, err)
+
+	sys.links["a8s0.4000"] = &Link{Name: "a8s0.4000", Kind: "vlan", Parent: "a8s0", VLAN: 4000, Alias: vswitchAlias}
+	_, err = m.CreateVSwitch(ctx, 0, 4000, testUID, vswitchSpec("192.0.2.1/29"))
+	must(t, err)
+
+	if !sys.up["a8s0"] || !sys.up["a8s0-h1"] || !sys.up["a8s0.4000"] {
+		t.Errorf("up: %v", sys.up)
+	}
+	if tap := sys.links["a8s0-h1"]; tap.Master != "a8s0" {
+		t.Errorf("the tap is %+v", tap)
+	}
+	must(t, m.Attach(ctx, 0, 4000, 1, testUID))
+}
+
+func TestAMarkedTapOfAnotherBridgeOrUserIsNotFinished(t *testing.T) {
+	ctx := context.Background()
+	sys, m := madeNetwork(t)
+	sys.links["a8s0-h5"] = &Link{Name: "a8s0-h5", Kind: "tun", Alias: uplinkAlias(testUID), Master: "virbr0"}
+	_, err := m.CreateUplink(ctx, 0, 5, testUID)
+	wantError(t, err, protocol.CodeConflict, "a8s0-h5 exists that this daemon did not make")
+	sys.links["a8s0-h6"] = &Link{Name: "a8s0-h6", Kind: "tun", Alias: uplinkAlias(1001)}
+	_, err = m.CreateUplink(ctx, 0, 6, testUID)
+	wantError(t, err, protocol.CodeConflict, "a8s0-h6 belongs to another user")
+	if sys.links["a8s0-h5"].Master != "virbr0" || sys.links["a8s0-h6"].Master != "" {
+		t.Errorf("the taps changed: %+v %+v", sys.links["a8s0-h5"], sys.links["a8s0-h6"])
 	}
 }

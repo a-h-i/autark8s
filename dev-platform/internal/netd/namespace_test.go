@@ -59,6 +59,10 @@ func TestTheRequestsOnARealKernel(t *testing.T) {
 	tool("ip", "link", "add", "name", "a8s0", "type", "bridge")
 	tool("ip", "tuntap", "add", "dev", "a8s0-h1", "mode", "tap", "user", "0")
 
+	// A tap as a daemon killed between marking it and joining it to the bridge leaves it.
+	tool("ip", "tuntap", "add", "dev", "a8s0-h2", "mode", "tap", "user", "0")
+	tool("ip", "link", "set", "dev", "a8s0-h2", "alias", uplinkAlias(0))
+
 	// Every request twice: the second finds what the first made.
 	for range 2 {
 		_, err := m.CreateNetwork(ctx, 0, 0, networkSpec("198.51.100.1/24"))

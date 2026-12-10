@@ -209,6 +209,13 @@ func (l *Linux) AddVLAN(ctx context.Context, name, alias, bridge string, vlan in
 	return l.finish(ctx, name, alias, "ip", "link", "set", "dev", name, "up")
 }
 
+func (l *Linux) BringUp(ctx context.Context, name, master string) error {
+	if master == "" {
+		return l.run(ctx, "ip", "link", "set", "dev", name, "up")
+	}
+	return l.run(ctx, "ip", "link", "set", "dev", name, "master", master, "up")
+}
+
 func (l *Linux) AddAddress(ctx context.Context, link string, address netip.Prefix) error {
 	return l.run(ctx, "ip", "address", "add", address.String(), "dev", link)
 }

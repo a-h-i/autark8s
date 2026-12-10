@@ -53,6 +53,8 @@ type System interface {
 	AddVLAN(ctx context.Context, name, alias, bridge string, vlan int) error
 	AddAddress(ctx context.Context, link string, address netip.Prefix) error
 	DeleteLink(ctx context.Context, name string) error
+	// BringUp sets a link up, as a port of master when one is named.
+	BringUp(ctx context.Context, name, master string) error
 	// AddPortVLAN lets a bridge port carry a VLAN, tagged.
 	AddPortVLAN(ctx context.Context, port string, vlan int) error
 	DeletePortVLAN(ctx context.Context, port string, vlan int) error

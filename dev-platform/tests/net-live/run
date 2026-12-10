@@ -26,6 +26,8 @@
 # firewalld and restarts Docker only when every check before them passed. A request that fails is followed by what
 # the daemon's units logged for it.
 #
+# `NET_LIVE_SKIP_RESTARTS=1` leaves out the firewalld reload and the Docker restart, and what is checked after them.
+#
 # Then it removes the daemon, and the group if it made it. `--keep` leaves the daemon installed.
 # It refuses to run when a daemon is already installed: it would install its own build over it and remove it at the
 # end. `--replace` lets it. When the network cannot be removed, the daemon stays installed and the run prints what is
@@ -493,7 +495,10 @@ check "SSH to h2.$domain works" host_ssh "h2.$domain" true
 check "another name still resolves" resolvectl query --legend=no deb.debian.org
 
 say "a firewalld reload and a Docker restart"
-if ((failed > 0)); then
+if [[ ${NET_LIVE_SKIP_RESTARTS:-} == 1 ]]; then
+  say "skipped: NET_LIVE_SKIP_RESTARTS is 1"
+  findings+=("a firewalld reload and a Docker restart: not tried, NET_LIVE_SKIP_RESTARTS is 1")
+elif ((failed > 0)); then
   say "skipped: $failed failed before them"
   findings+=("a firewalld reload and a Docker restart: not tried, $failed failed before them")
 elif ! systemctl is-active --quiet firewalld; then
@@ -503,7 +508,9 @@ else
   sleep 2
   survives "a firewalld reload"
 fi
-if ((failed > 0)); then
+if [[ ${NET_LIVE_SKIP_RESTARTS:-} == 1 ]]; then
+  :
+elif ((failed > 0)); then
   findings+=("a Docker restart: not tried, $failed failed before it")
 elif systemctl is-active --quiet docker; then
   sudo systemctl restart docker
