@@ -26,16 +26,19 @@
 # the disks hold (tests/host-vm/check-probed). A tree is a copy of the repo in
 # which a fixture replaces the hosts, clusters and vSwitches of the topology, the
 # admins' keys and the SOPS files (tests/host-vm/tree.sh); the playbook runs through that tree's own
-# autark8s-ansible. A tree uses its own commit's fixture when it has one, and the
+# autark8s-ansible. A tree's playbook installs the host's packages (autark8s-host and the policy's) as
+# that tree builds them, signed with a key made for the run and served to the VM (tests/host-vm/repo.sh);
+# a <git-ref> from before autark8s-host takes its packages from where that commit says. A tree uses its own commit's fixture when it has one, and the
 # working tree's otherwise. Every run uses the working tree's tools (mise).
 # --keep leaves the VM running and prints how to reach and stop it. A failed
 # run keeps its logs in .cache/host-vm/run/<pid>/ (or under $HOST_VM_CACHE).
-# Needs KVM, QEMU with UEFI firmware (OVMF), openssl and the repo's tools (mise); no root.
+# Needs KVM, QEMU with UEFI firmware (OVMF), openssl, make, podman or docker, and the repo's tools (mise); no root.
 set -euo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 root=$(cd -- "$here/../.." && pwd -P)
 source "$here/vm.sh"
 source "$here/tree.sh"
+source "$here/repo.sh"
 
 usage="usage: tests/host-vm/run fresh [--base <git-ref>] [--keep] | upgrade --base <git-ref> [--no-change] [--keep]"
 scenario=${1:-}
@@ -72,8 +75,9 @@ export HOST_VM_STATE
 passed=false
 
 finish() {
+  repo_stop
   if $keep && [[ -s $HOST_VM_STATE/qemu.pid ]]; then
-    echo "host-vm: the VM is still running. Reach it with:" >&2
+    echo "host-vm: the VM is still running, without the server of its packages. Reach it with:" >&2
     echo "  ssh $(vm_ssh_options | tr '\n' ' ')-o StrictHostKeyChecking=yes root@127.0.0.1" >&2
     echo "host-vm: stop it with: kill $(<"$HOST_VM_STATE/qemu.pid")" >&2
     return
@@ -83,7 +87,7 @@ finish() {
     rm -rf "$HOST_VM_STATE"
   else
     rm -rf "$HOST_VM_STATE"/*.qcow2 "$HOST_VM_STATE"/tree-* "$HOST_VM_STATE"/source-base "$HOST_VM_STATE"/id_ed25519* "$HOST_VM_STATE"/age.key "$HOST_VM_STATE"/vars.fd \
-      "$HOST_VM_STATE"/standin.*
+      "$HOST_VM_STATE"/standin.* "$HOST_VM_STATE"/rpm "$HOST_VM_STATE"/rpm-key.pub
     echo "host-vm: the logs are in $HOST_VM_STATE" >&2
   fi
 }
@@ -167,6 +171,8 @@ fi
 say "starting the VM"
 vm_boot_image "$image"
 make_tree head WORKTREE
+repo_serve
+repo_build head
 vm_unlock "$HOST_VM_STATE/tree-head"
 vm_wait_ssh 180
 
@@ -176,6 +182,7 @@ if [[ $scenario == fresh ]]; then
   say "the host loses the unlock settings its install wrote, and its initramfs is rebuilt without them"
   vm_ssh 'rm -f /etc/dracut.conf.d/90-autark8s-unlock.conf /etc/NetworkManager/conf.d/90-autark8s.conf && dracut --force --regenerate-all' >&2 \
     || vm_die "can't take the unlock settings away"
+  repo_point_host head
   say "a dry run before the first run"
   if ! tree_play "$HOST_VM_STATE/tree-head" host "$HOST_VM_STATE/dry.log"; then
     tail -n 40 "$HOST_VM_STATE/dry.log" >&2
@@ -189,6 +196,11 @@ if [[ $scenario == fresh ]]; then
   fi
 else
   make_tree base "$base"
+  if [[ -f $HOST_VM_STATE/tree-base/packaging/autark8s-host.spec ]]; then
+    repo_build base
+  else
+    say "$base builds no autark8s-host: its playbook takes a host's packages from where that commit says"
+  fi
   run_play "setting the host up from $base" "$HOST_VM_STATE/tree-base" "$HOST_VM_STATE/base.log"
   run_play "this tree, on the host that $base set up" "$HOST_VM_STATE/tree-head" "$HOST_VM_STATE/head.log"
   if [[ $(changed_count "$HOST_VM_STATE/head.log") != 0 ]]; then

@@ -4,7 +4,8 @@ name: host-vm
 # one that the base commit set up. The VM is the image the install
 # playbook makes (tests/host-vm/image), built here only when no cache holds it. A change
 # to the install runs this workflow too, beside install-vm: the host playbook must still
-# set up what the install makes. A release run (release.yaml) starts the upgrade tests from the
+# set up what the install makes. The VM gets a host's packages as the commit builds them, signed
+# with a key made in the job (tests/host-vm/repo.sh), so a change to them runs this workflow too. A release run (release.yaml) starts the upgrade tests from the
 # newest published full release, runs no fresh scenario, and runs nothing when there is none.
 on:
   push:
@@ -20,6 +21,9 @@ on:
       - "!tests/host-vm/install"
       - "!tests/host-vm/standin-debian"
       - "!tests/host-vm/fixture/variants/**"
+      - selinux/**
+      - packaging/autark8s-host.*
+      - images/alma-build-tools/**
       - mise.toml
       - mise.lock
       - .github/workflows/host-vm.yaml
@@ -81,7 +85,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: The image's cache key, new each week so the image follows AlmaLinux
         id: key
-        run: echo "key=host-vm-image-${{ hashFiles('ansible/ansible_collections/autark8s/host/roles/install/**', 'ansible/ansible_collections/autark8s/host/playbooks/install.yml', 'ansible/ansible_collections/autark8s/host/plugins/filter/**', 'autark8s-tools/lib/inventory', 'ansible/requirements.yml', 'mise.toml', 'mise.lock', 'autark8s-tools/bin/autark8s-ansible', 'autark8s-tools/lib/lib.sh', 'autark8s-tools/bin/autark8s-unlock', 'autark8s-tools/lib/unlock.py', 'tests/host-vm/image', 'tests/host-vm/installer.sh', 'tests/host-vm/check-install', 'tests/host-vm/vm.sh', 'tests/host-vm/tree.sh', 'tests/host-vm/fixture/topology/**', 'tests/host-vm/fixture/vars.yml') }}-$(date +%G-%V)" >> "$GITHUB_OUTPUT"
+        run: echo "key=host-vm-image-${{ hashFiles('ansible/ansible_collections/autark8s/host/roles/install/**', 'ansible/ansible_collections/autark8s/host/playbooks/install.yml', 'ansible/ansible_collections/autark8s/host/plugins/filter/**', 'autark8s-tools/lib/inventory', 'ansible/requirements.yml', 'mise.toml', 'mise.lock', 'autark8s-tools/bin/autark8s-ansible', 'autark8s-tools/lib/lib.sh', 'autark8s-tools/bin/autark8s-unlock', 'autark8s-tools/lib/unlock.py', 'tests/host-vm/image', 'tests/host-vm/installer.sh', 'tests/host-vm/check-install', 'tests/host-vm/vm.sh', 'tests/host-vm/tree.sh', 'tests/host-vm/repo.sh', 'packaging/**', 'selinux/**', 'images/alma-build-tools/**', 'tests/host-vm/fixture/topology/**', 'tests/host-vm/fixture/vars.yml') }}-$(date +%G-%V)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: cache
         with:
@@ -108,6 +112,8 @@ jobs:
           sudo apt-get install --yes --no-install-recommends qemu-system-x86 qemu-utils ovmf
       - name: Build the image with the install playbook
         if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          IMAGE_RUNTIME: docker
         run: tests/host-vm/image
       - name: Keep the logs of a failed build
         if: failure()
@@ -157,6 +163,7 @@ jobs:
           NO_CHANGE: ${{ inputs.no_change }}
           RELEASE: ${{ inputs.release }}
           GH_TOKEN: ${{ github.token }}
+          IMAGE_RUNTIME: docker
         run: |
           if [[ $SCENARIO == fresh ]]; then
             exec tests/host-vm/run fresh

@@ -12,7 +12,8 @@
 #                                        a variant other than uefi (vm.sh) brings its own host file
 #   tree_fixture <tree>                  the fixture that tree uses: its own commit's, or the working tree's
 #   tree_env <command...>                runs a command with the repo's tools and no ANSIBLE_ variable of the caller's
-#   tree_play <tree> <playbook> <log> [--apply]  that tree's playbook against the installed VM, through its autark8s-ansible
+#   tree_play <tree> <playbook> <log> [--apply]  that tree's playbook against the installed VM, through its autark8s-ansible,
+#                                        with the packages repo.sh built for that tree, when it built any
 # A tree's one SOPS file holds the VM's passphrase, encrypted to a key made for this run
 # ($HOST_VM_STATE/age.key), so the tree's scripts read it as they read a real host's.
 
@@ -89,8 +90,9 @@ tree_exec() {
 }
 
 tree_play() {
-  local tree=$1 playbook=$2 log=$3
+  local tree=$1 playbook=$2 log=$3 repo=$HOST_VM_STATE/repo-${1##*/tree-}.yml packages=()
   shift 3
+  [[ ! -f $repo ]] || packages=(-e "@$repo")
   cat >"$HOST_VM_STATE/connection.yml" <<VARS
 ansible_port: $VM_PORT
 ansible_ssh_private_key_file: $HOST_VM_STATE/id_ed25519
@@ -100,5 +102,5 @@ ansible_ssh_common_args: >-
   -o UserKnownHostsFile=$HOST_VM_STATE/known_hosts -o GlobalKnownHostsFile=/dev/null
 VARS
   tree_exec "$tree" ansible "$playbook" "$HOST_VM_NAME" "$@" -- \
-    -e "@$(tree_fixture "$tree")/vars.yml" -e "@$HOST_VM_STATE/connection.yml" >"$log" 2>&1
+    -e "@$(tree_fixture "$tree")/vars.yml" -e "@$HOST_VM_STATE/connection.yml" "${packages[@]}" >"$log" 2>&1
 }

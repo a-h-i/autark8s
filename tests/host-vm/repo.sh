@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Sourced by the host VM test after vm.sh and tree.sh: the VM gets a host's packages (autark8s-host and
+# the policy's) as a tree of the run builds them, not as rpm.autark8s.org has them.
+# The caller sets HOST_VM_STATE, and calls these from its own shell, never from a subshell.
+#   repo_serve             serves $HOST_VM_STATE/rpm over HTTP on a free port of the loopback, which the VM
+#                          reaches at 10.0.2.2; the server ends when the calling script does, however it ends
+#   repo_build <name>      builds the packages of $HOST_VM_STATE/tree-<name> (make -C selinux rpm), and makes
+#                          rpm/<name> a repository of them, signed with the run's key (selinux/publish);
+#                          $HOST_VM_STATE/repo-<name>.yml then holds the two variables that point a playbook
+#                          at it, which tree_play and the install pass to that tree's playbooks
+#   repo_point_host <name> on a VM whose repository file names the server of the run that installed it,
+#                          which is gone: this run's server and key, as a host's repository stays where it is
+#   repo_stop              stops the server and forgets the key
+# The key is made for the run in the build-tools image: an ed25519 signing subkey, as the real one is. Its
+# secret part is only ever in this shell's memory; its public part is $HOST_VM_STATE/rpm-key.pub.
+# Needs make, setpriv, and podman or docker (images/alma-build-tools/run).
+
+repo_key=''
+repo_pid=''
+
+repo_serve() {
+  local tool log=$HOST_VM_STATE/repo-server.log deadline=$((SECONDS + 20))
+  for tool in make setpriv python3; do
+    command -v "$tool" >/dev/null || vm_die "$tool is not installed"
+  done
+  command -v podman >/dev/null || command -v docker >/dev/null || vm_die "building a host's packages needs podman or docker"
+  mkdir -p "$HOST_VM_STATE/rpm"
+  # Port 0: the kernel picks a free one, so two runs never share one.
+  setpriv --pdeathsig TERM python3 -I -u -m http.server 0 --bind 127.0.0.1 --directory "$HOST_VM_STATE/rpm" >"$log" 2>&1 &
+  repo_pid=$!
+  until REPO_PORT=$(sed -n 's/^Serving HTTP on 127\.0\.0\.1 port \([0-9]*\) .*/\1/p' "$log") && [[ -n $REPO_PORT ]]; do
+    if ! kill -0 "$repo_pid" 2>/dev/null || ((SECONDS >= deadline)); then
+      vm_die "the packages' HTTP server did not start ($log)"
+    fi
+    sleep 0.2
+  done
+}
+
+# repo_make_key <tree>: sets repo_key and writes rpm-key.pub, with the gpg of that tree's build-tools image.
+repo_make_key() {
+  local keys
+  # shellcheck disable=SC2016
+  keys=$("$1/images/alma-build-tools/run" bash -c '
+    set -euo pipefail
+    GNUPGHOME=$(mktemp -d)
+    export GNUPGHOME
+    gpg --batch --quiet --passphrase "" --quick-generate-key "autark8s host VM test" ed25519 cert never
+    primary=$(gpg --list-keys --with-colons | awk -F: "\$1 == \"fpr\" { print \$10; exit }")
+    gpg --batch --quiet --passphrase "" --quick-add-key "$primary" ed25519 sign never
+    gpg --armor --export
+    gpg --armor --export-secret-subkeys
+  ' 2>"$HOST_VM_STATE/repo-key.log") || vm_die "can't make the run's signing key ($HOST_VM_STATE/repo-key.log)"
+  sed -n '/BEGIN PGP PUBLIC KEY BLOCK/,/END PGP PUBLIC KEY BLOCK/p' <<<"$keys" >"$HOST_VM_STATE/rpm-key.pub"
+  repo_key=$(sed -n '/BEGIN PGP PRIVATE KEY BLOCK/,/END PGP PRIVATE KEY BLOCK/p' <<<"$keys")
+  [[ -s $HOST_VM_STATE/rpm-key.pub && -n $repo_key ]] || vm_die "the build-tools image made no signing key ($HOST_VM_STATE/repo-key.log)"
+}
+
+repo_build() {
+  local name=$1 tree=$HOST_VM_STATE/tree-$1 target=$HOST_VM_STATE/rpm/$1 log=$HOST_VM_STATE/repo-$1.log
+  vm_say "building a host's packages from the tree $name, signed with a key made for this run"
+  [[ -n $repo_key ]] || repo_make_key "$tree"
+  if ! {
+    make -C "$tree/selinux" rpm DIST=alma \
+      && (cd "$tree" && RPM_SIGNING_KEY=$repo_key PUBLISH_TARGET=$target selinux/publish alma)
+  } >"$log" 2>&1; then
+    tail -n 40 "$log" >&2
+    vm_die "can't build the packages of the tree $name ($log)"
+  fi
+  # publish also writes the real key and a repository file that names rpm.autark8s.org; nothing here reads them.
+  rm -f "$target/RPM-GPG-KEY-autark8s" "$target/almalinux/autark8s.repo"
+  compgen -G "$target/almalinux/*/x86_64/repodata/repomd.xml.asc" >/dev/null \
+    || vm_die "the tree $name made no signed repository ($log)"
+  printf 'autark8s_repo_url: http://10.0.2.2:%s/%s\nautark8s_repo_key: %s\n' "$REPO_PORT" "$name" "$HOST_VM_STATE/rpm-key.pub" \
+    >"$HOST_VM_STATE/repo-$name.yml"
+}
+
+repo_point_host() {
+  # shellcheck disable=SC2016
+  vm_ssh "bash -s -- http://10.0.2.2:$REPO_PORT/$1 $(base64 -w0 <"$HOST_VM_STATE/rpm-key.pub")" <<'HOST' || vm_die "can't point the host at this run's packages"
+set -euo pipefail
+file=/etc/yum.repos.d/autark8s.repo
+grep -q '^baseurl=http://10\.0\.2\.2:' "$file" 2>/dev/null || exit 0
+sed -i "s|^baseurl=http://10\.0\.2\.2:[0-9]*/[^/]*/|baseurl=$1/|" "$file"
+base64 -d <<<"$2" >/etc/pki/rpm-gpg/RPM-GPG-KEY-autark8s
+HOST
+}
+
+repo_stop() {
+  local pid=$repo_pid
+  repo_key='' repo_pid=''
+  [[ -n $pid ]] || return 0
+  [[ $(tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null) == *"http.server 0 --bind 127.0.0.1 --directory ${HOST_VM_STATE:-}/rpm"* ]] || return 0
+  kill "$pid" 2>/dev/null || true
+}

@@ -3,11 +3,12 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Sourced by tests/host-vm/image and tests/host-vm/install after vm.sh and tree.sh: installs the fixture's
+# Sourced by tests/host-vm/image and tests/host-vm/install after vm.sh, tree.sh and repo.sh: installs the fixture's
 # host on the VM with the install playbook, as a person installs a server.
 # The caller sets root, here, cache and HOST_VM_STATE, and picks the VM's shape with vm_variant.
 #   install_tree_info           sets installer_tree (AlmaLinux's BaseOS tree, or $HOST_VM_TREE) and treeinfo (its .treeinfo)
-#   install_setup               the run's key pair and known_hosts, the VM's blank drives, and the tree the playbook runs from
+#   install_setup               the run's key pair and known_hosts, the VM's blank drives, the tree the playbook runs from,
+#                               and that tree's packages, served to the VM (repo.sh)
 #   install_host <alma|debian>  starts the VM in that system, run from memory as a rescue system is, runs the install
 #                               playbook against it, and opens the installed system's root with autark8s-unlock;
 #                               alma is AlmaLinux's installer, debian the system tests/host-vm/standin-debian builds
@@ -56,6 +57,8 @@ install_setup() {
   done
   vm_prepare "${files[@]}"
   make_tree head WORKTREE
+  repo_serve
+  repo_build head
 }
 
 # standin_alma: the installer's own kernel and initrd, with a kickstart that only waits and takes the run's key.
@@ -148,7 +151,7 @@ VARS
   started=$SECONDS
   if ! tree_exec "$state/tree-head" ansible install "$HOST_VM_NAME" --apply -- \
     -e "install_host=$HOST_VM_NAME" -e "erase_confirmed=$HOST_VM_NAME" \
-    -e "@$here/fixture/vars.yml" -e "@$state/install-connection.yml" >"$state/install.log" 2>&1; then
+    -e "@$here/fixture/vars.yml" -e "@$state/install-connection.yml" -e "@$state/repo-head.yml" >"$state/install.log" 2>&1; then
     touch "$state/install.ended"
     tail -n 60 "$state/install.log" >&2
     vm_fail "the install playbook failed (install.log)"

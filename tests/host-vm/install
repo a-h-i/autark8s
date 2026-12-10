@@ -15,6 +15,9 @@
 #   - autark8s-unlock opens the root, and tests/host-vm/check-install checks
 #     what the install left, and the unlock settings must be the ones the
 #     host playbook keeps;
+#   - the host's packages (autark8s-host and the policy's) are the ones the working
+#     tree builds, signed with a key made for the run and served to the VM
+#     (tests/host-vm/repo.sh), not the ones rpm.autark8s.org has;
 #   - the storage playbook's dry run must accept the host, then the storage
 #     playbook runs, udev's database must say what the disks hold
 #     (tests/host-vm/check-probed), the host reboots, and its boot must end well;
@@ -24,13 +27,14 @@
 # installer, which is what every other install starts from.
 # --keep leaves the last VM running and prints how to reach and stop it. A
 # failed run keeps its logs in .cache/host-vm/install/<variant>.<id>/ (or under
-# $HOST_VM_CACHE). Needs KVM, QEMU (with OVMF for the uefi variants), podman or
-# docker for uefi-mirror, and the repo's tools (mise); no root.
+# $HOST_VM_CACHE). Needs KVM, QEMU (with OVMF for the uefi variants), make,
+# podman or docker, and the repo's tools (mise); no root.
 set -euo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 root=$(cd -- "$here/../.." && pwd -P)
 source "$here/vm.sh"
 source "$here/tree.sh"
+source "$here/repo.sh"
 source "$here/installer.sh"
 
 usage="usage: tests/host-vm/install [--keep] [uefi|uefi-mirror|bios|bios-mirror]..."
@@ -53,8 +57,9 @@ passed=false
 finish() {
   [[ -n ${HOST_VM_STATE:-} ]] || return 0
   touch "$HOST_VM_STATE/install.ended"
+  repo_stop
   if $keep && [[ -s $HOST_VM_STATE/qemu.pid ]]; then
-    echo "host-vm: the VM is still running. Reach it with:" >&2
+    echo "host-vm: the VM is still running, without the server of its packages. Reach it with:" >&2
     echo "  ssh $(vm_ssh_options | tr '\n' ' ')-o StrictHostKeyChecking=yes root@127.0.0.1" >&2
     echo "host-vm: stop it with: kill $(<"$HOST_VM_STATE/qemu.pid")" >&2
     return
@@ -64,7 +69,7 @@ finish() {
     rm -rf "$HOST_VM_STATE"
   else
     rm -rf "$HOST_VM_STATE"/*.qcow2 "$HOST_VM_STATE"/tree-* "$HOST_VM_STATE"/id_ed25519* "$HOST_VM_STATE"/age.key \
-      "$HOST_VM_STATE"/vars.fd "$HOST_VM_STATE"/standin.img
+      "$HOST_VM_STATE"/vars.fd "$HOST_VM_STATE"/standin.img "$HOST_VM_STATE"/rpm "$HOST_VM_STATE"/rpm-key.pub
     echo "host-vm: the logs are in $HOST_VM_STATE" >&2
   fi
 }

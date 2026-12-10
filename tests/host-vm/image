@@ -7,12 +7,13 @@
 #
 # Prints the folder of the host VM test's image, building it first when the
 # cache (.cache/host-vm, or $HOST_VM_CACHE) has none for this install playbook,
-# this fixture and this release of AlmaLinux. The image is what the install
+# this fixture, these packages of a host and this release of AlmaLinux. The image is what the install
 # playbook leaves on the fixture's host: a VM with UEFI firmware boots
 # AlmaLinux's installer from memory, as a server's rescue system; the playbook
 # runs against it through autark8s-ansible, jumps into the installer and
 # installs; the VM restarts from its drive, and autark8s-unlock opens its root
-# (tests/host-vm/installer.sh). A built image is checked before it enters the
+# (tests/host-vm/installer.sh). The install takes the host's packages as this
+# tree builds them (tests/host-vm/repo.sh). A built image is checked before it enters the
 # cache (tests/host-vm/check-install), and the installer must never have taken
 # a login without a password. The folder holds the drive (base.qcow2), the firmware's variables,
 # the host's key (known_hosts) and the key pair root accepts. A build that fails
@@ -26,6 +27,7 @@ here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 root=$(cd -- "$here/../.." && pwd -P)
 source "$here/vm.sh"
 source "$here/tree.sh"
+source "$here/repo.sh"
 source "$here/installer.sh"
 
 usage="usage: tests/host-vm/image [--rebuild | --path]"
@@ -48,6 +50,7 @@ key=$({
     autark8s-tools/lib/inventory autark8s-tools/bin/autark8s-ansible autark8s-tools/lib/lib.sh autark8s-tools/bin/autark8s-unlock autark8s-tools/lib/unlock.py \
     ansible/requirements.yml \
     tests/host-vm/image tests/host-vm/installer.sh tests/host-vm/check-install tests/host-vm/vm.sh tests/host-vm/tree.sh \
+    tests/host-vm/repo.sh packaging selinux images/alma-build-tools \
     tests/host-vm/fixture/topology tests/host-vm/fixture/vars.yml \
     | sort -z | xargs -0 sha256sum
   cat "$HOST_VM_TOOLS/mise.toml" "$HOST_VM_TOOLS/mise.lock" | sha256sum
@@ -69,11 +72,12 @@ export HOST_VM_STATE=$work
 built=false
 
 finish() {
+  repo_stop
   vm_stop
   if ! $built; then
     rm -rf "$cache/image/failed"
     mkdir -p "$cache/image/failed"
-    cp "$work/console.log" "$work/install.log" "$work/unlock.log" "$cache/image/failed/" 2>/dev/null || true
+    cp "$work/console.log" "$work/install.log" "$work/unlock.log" "$work"/repo-*.log "$cache/image/failed/" 2>/dev/null || true
     echo "host-vm: no image was built; the logs are in $cache/image/failed" >&2
   fi
   rm -rf "$work"
