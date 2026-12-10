@@ -182,7 +182,7 @@ XML
   }
   vm_wait_ssh 300
   [[ $(vm_ssh cat /proc/sys/kernel/random/boot_id) != "${before%%$'\n'*}" ]] || vm_die "the host was not booted again"
-  ! vm_ssh 'command -v qemu-kvm >/dev/null || test -e /usr/libexec/qemu-kvm' \
+  ! vm_ssh 'test -e /usr/local/bin/smartctl_exporter' \
     || vm_die "the host still has what the host playbook installed: it was not installed again"
   vm_say "checking what the install over the running host left"
   install_check
