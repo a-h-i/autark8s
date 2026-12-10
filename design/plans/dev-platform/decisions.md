@@ -138,3 +138,13 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
 
 - **Decided (Ahmed, on the lead's proposal):** the root daemon takes six requests and no others: create a network, create a host's uplink, create a vSwitch, attach or detach a host, route a domain, remove a network. Each checks its own limit. See design.md section 4.
 - **This answers Q2.**
+
+## 2026-12-10: the protocol, the module and the root daemon's names
+
+- **Decided (Ahmed, on the lead's recommendation):**
+  - **The protocol is HTTP with JSON over the Unix domain socket,** versioned by path (`/v1/…`), with its types in one Go package.
+  - **The dev platform is a Go module of its own,** in `dev-platform/`. The adopters' `autark8s` CLI does not carry it.
+  - **The root daemon is `autark8s-dev-netd`,** and its socket is `/run/autark8s-dev/net.sock`.
+- **Why HTTP with JSON:** Go's standard library is enough, `curl --unix-socket` debugs it, and the web server can speak it.
+- **Rejected:** gRPC, which brings a code generator and a dependency into a daemon that runs as root, for streaming the six requests do not need.
+- **Tracked in:** #208.

@@ -2,7 +2,7 @@
 
 | #   | Question                                                                                                                                                                                       | Who answers |
 | --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
-| Q5  | Who starts and stops the daemons, and in what language are the tools written?                                                                                                                  | Design      |
+| Q5  | Who starts and stops the daemons that are not socket-activated: the DNS server, the CA, the S3, Git and OIDC stand-ins?                                                                        | Design      |
 | Q9  | Which pieces are in the first iteration? Proposed in design.md section 8.                                                                                                                      | Ahmed       |
 | Q10 | How do the third-party services (DNS server, ACME CA, S3) run and get their addresses and privileged ports?                                                                                    | Design      |
 | Q11 | Which resolver do the hosts and the clusters use, so that they resolve the `.internal` names too?                                                                                              | Design      |

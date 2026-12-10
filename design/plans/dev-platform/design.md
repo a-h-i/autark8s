@@ -86,7 +86,7 @@ The dev platform is a collection of small tools. Each does one thing.
 - **One privileged daemon.** The parts that need root live in one small daemon, and only that daemon runs as root. Everything else in the local engine runs without it. It is the one place where limits and safety are enforced.
 - **Narrow verbs.** The root daemon takes requests such as "create a bridge" or "route this domain to that resolver", never commands, and checks each one's limits itself: only interfaces it named, only `.internal` domains, only address ranges on an allow-list.
 - **systemd owns the sockets.** Socket activation creates each socket with its group and mode, and the root daemon runs only while a request is open.
-- **One versioned protocol,** defined once. The engine side is a daemon, not a library the CLI links.
+- **One versioned protocol,** defined once: HTTP with JSON over the socket, versioned by path, with its types in one Go package. The engine side is a daemon, not a library the CLI links.
 - **A CLI** operates the engine.
 - **A web server** shows the platform's state. It is one more component, and it uses the same interface the CLI uses.
 
@@ -129,4 +129,4 @@ Applying a project to the dev platform is ordering its hardware: the servers exi
 | Web server    | Shows the platform's state                                                                                       | Later           |
 | OIDC stand-in | A ready-made mock OIDC server; one issuer, a signing key of the engine's                                         | Yes             |
 
-Written in Go, like the `autark8s` CLI, on one shared protocol package. The daemons are systemd units: the root daemon a system unit, the rest user units.
+Written in Go, like the `autark8s` CLI, as a module of its own in `dev-platform/`, on one shared protocol package. The root daemon is `autark8s-dev-netd`, on the socket `/run/autark8s-dev/net.sock` (#208). The daemons are systemd units: the root daemon a system unit, the rest user units.
