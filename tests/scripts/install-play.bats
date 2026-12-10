@@ -748,7 +748,7 @@ $addr_mirror ssh-ed25519 AAAAnewsystem" ]
   STUB_PACKAGES=fail real_run
   not_installed
   [[ "$output" == *"The jump was not prepared:"*"Unable to locate package kexec-tools"*"apt-get could not install kexec-tools"* ]]
-  [[ "$output" == *"Nothing on the server's drives was changed."* ]]
+  [[ "$output" == *"No drive of the server was erased. The running system may have got the packages the plan named."* ]]
   [ ! -e "$STUB_SERVER/ks.in" ]
   [ ! -e "$STUB_SERVER/jumped" ]
 }
@@ -772,7 +772,8 @@ $addr_mirror ssh-ed25519 AAAAnewsystem" ]
   STUB_PREPARE=fail real_run
   not_installed
   [[ "$output" == *"does not match its checksum"* ]]
-  [[ "$output" == *"Nothing on the server's drives was changed."* ]]
+  [[ "$output" == *"No drive of the server was erased."* ]]
+  [[ "$output" != *"the packages the plan named"* ]]
   [ -e "$STUB_SERVER/removed" ]
   [ ! -e "$STUB_SERVER/jumped" ]
   STUB_PREPARE=nokey real_run

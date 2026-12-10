@@ -68,7 +68,8 @@
       ansible.builtin.fail:
         msg: >-
           The jump was not prepared: {{ ansible_failed_result.msg | default('see the failed task above') }}
-          {{ ansible_failed_result.stderr | default('') }} Nothing on the server's drives was changed.
+          {{ ansible_failed_result.stderr | default('') }} No drive of the server was erased.
+          {{ 'The running system may have got the packages the plan named.' if install_verdict.packages | length > 0 else '' }}
 
 # The connection dies with the system it reached, and ssh gives that up as exit code 255.
 - name: Jump into the installer
@@ -106,7 +107,9 @@
           if install_jumped.rc == 255 else
           'kexec did not start the installer (exit code ' ~ install_jumped.rc ~ '): ' ~ install_jumped.stdout ~ ' '
           ~ install_jumped.stderr }}
-          The server's drives are unchanged. Where it still answered, the kickstart was removed from its
+          No drive of the server was erased.
+          {{ 'The running system keeps the packages the plan named.' if install_verdict.packages | length > 0 else '' }}
+          Where it still answered, the kickstart was removed from its
           memory and the installer unloaded.
 
 - name: Trust only the installer's host key from here on
