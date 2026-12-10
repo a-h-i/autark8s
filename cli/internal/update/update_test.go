@@ -188,6 +188,12 @@ type outcome struct {
 
 func runUpdate(t *testing.T, root string, o update.Options) (outcome, error) {
 	t.Helper()
+	return runWith(t, root, o, update.Run)
+}
+
+// runWith runs one of the entry points, Run, Continue or Abort, with what runUpdate fills in.
+func runWith(t *testing.T, root string, o update.Options, entry func(update.Options) error) (outcome, error) {
+	t.Helper()
 	var out bytes.Buffer
 	c, d := &calls{}, &fakeDigests{}
 	o.Root, o.Out, o.Run = root, &out, c.run
@@ -212,7 +218,7 @@ func runUpdate(t *testing.T, root string, o update.Options) (outcome, error) {
 	if o.Snapshots == nil {
 		o.Snapshots = update.Snapshots{}
 	}
-	err := update.Run(o)
+	err := entry(o)
 	return outcome{out.String(), c, d}, err
 }
 
@@ -695,7 +701,7 @@ func TestACLIThatIsNotTheTargetsRunsTheTargetsFromTheProjectAndReturnsItsExit(t 
 	if h.dir != root {
 		t.Errorf("ran in %s, want the project %s", h.dir, root)
 	}
-	if !slices.Contains(h.env, update.TargetRunEnv+"=1") {
+	if !slices.Contains(h.env, update.TargetRunEnv+"=v0.0.2") {
 		t.Errorf("the run is not marked as the target's: %v", h.env)
 	}
 	if git(t, root, "rev-parse", "HEAD") != start || git(t, root, "branch", "--list", "deps/*") != "" {

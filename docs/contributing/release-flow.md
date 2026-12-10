@@ -49,7 +49,13 @@ The commit goes to `main` like any other, and its CI runs. The tag goes on that 
 
 ## 3. The gate
 
-The release workflow first checks that the tag's commit was tested. It refuses the release unless all of these hold:
+The release workflow first checks that the tag's commit was tested, with [scripts/release-gate](../../scripts/release-gate), on the tag's branch:
+
+- **`main`** when the commit is on `main`;
+- **else `release/vX.Y`,** for the tag's own minor, when the commit is on that branch;
+- **else none:** the tag is refused. A tag `v0.1.2` on `release/v0.0` is refused.
+
+It refuses the release unless all of these hold, counting only runs on the tag's branch:
 
 - **The workflow runs on the tag.** A run started by hand must be started on the tag itself.
 - **The tag is signed by a release signing key.** It is an annotated tag, signed with OpenPGP by a key in `.github/release-signing-keys/` on `main` (see [Release signing keys](#release-signing-keys)).
@@ -61,13 +67,21 @@ The release workflow first checks that the tag's commit was tested. It refuses t
 
 - a later push that starts the workflow;
 - a rerun of the failed run that turns it green;
-- for `host-vm` and `install-vm` only, a run started by hand on `main`, which counts like a push run:
+- for `bsd-userland`, `host-vm` and `install-vm`, a run started by hand on the tag's branch, which counts like a push run:
 
   ```sh
   gh workflow run host-vm.yaml --ref main
   ```
 
   Start it with no inputs. `host-vm` takes a `base` input, and the gate cannot see a base chosen by hand.
+
+A run on `main` never stands in for a release branch's. So when a release branch is cut, start the three workflows on it by hand, or a tag whose branch no push has run them on is refused:
+
+```sh
+gh workflow run bsd-userland.yaml --ref release/vX.Y
+gh workflow run host-vm.yaml --ref release/vX.Y
+gh workflow run install-vm.yaml --ref release/vX.Y
+```
 
 ### Release signing keys
 
@@ -127,15 +141,17 @@ Started by hand with `publish` off, the workflow runs the gate, builds, runs the
 - **A snapshot is registered under its version,** in `registered`, and is never changed once that version is released: it is what reaching that version meant. A later fix is a step in a later version's snapshot.
 - **The steps available:**
 
-  | Step             | What it does                                                                                                                        |
-  | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-  | `PinStep`        | Moves every pin to the version. Every snapshot starts with it.                                                                      |
-  | `AddFile`        | Adds a file the project lacks, from content the snapshot carries; a project that has the file keeps it.                             |
-  | `SignatureCheck` | The model for a block written in place: it adds a missing block to a structured file by its keys, and leaves everything else alone. |
-  | `MiseSetting`    | Adds a missing key to `mise.toml`'s `[settings]`, with its comment; a project that has the key keeps it.                            |
+  | Step             | What it does                                                                                                                                                           |
+  | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `PinStep`        | Moves every pin to the version. Every snapshot starts with it.                                                                                                         |
+  | `AddFile`        | Adds a file the project lacks, from content the snapshot carries; a project that has the file keeps it.                                                                |
+  | `SignatureCheck` | The model for a block written in place: it adds a missing block to a structured file by its keys, and leaves everything else alone.                                    |
+  | `MiseSetting`    | Adds a missing key to `mise.toml`'s `[settings]`, with its comment; a project that has the key keeps it.                                                               |
+  | `Merge`          | Merges a file three ways, from the base of the release the project comes from to the file as the version ships it, both carried; a merge it can't do stops the update. |
 
   A new kind of step is added when none of these fits, with its own tests: an `Apply` that changes only what the release needs, returns the files it changed, and changes nothing in a project that already has the change.
 
+- **A `Merge` carries a base for every release before its version:** the base of a release is the newest at or before it. A base is only for a release in the version's own line: a patch release on another branch never gets one, because an update passes through it without its files, and its base would make the merge skip the fix. A test over the registered snapshots fails when a release in `docs/releases/` before the version has none, so a missing base stops the pull request, not an adopter's update.
 - **A version deployed on its own** is marked `DeployAlone: true` in its snapshot. Mark it when its release can't be skipped: a Kubernetes migration the next release builds on, or a layer that must move before another, such as `tofu apply` before Flux. `update` commits that version and ends there, even when the target is later, and tells the adopter to merge the branch, deploy by the notes and run `update` again. The release's notes say what to deploy.
 - **Content a snapshot carries is frozen with it,** and ships with a test that compares it to what `autark8s init` or `autark8s add` writes at that release: a file, or the block in a cluster's `OCIRepository`. A pull request that changes such a template also changes the unreleased snapshot, or the test fails.
 - **The notes and the snapshot agree.** A change a snapshot makes for the adopter is a line in `docs/releases/next.md` that says `autark8s update` makes it, and for whom.

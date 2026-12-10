@@ -1,10 +1,8 @@
 name: release
 # Publishes a release when a tag vX.Y.Z or vX.Y.Z-rc.N is pushed. The tag's commit already ran its
-# own tests on its push to main: every run on that commit must have succeeded, and so must the newest
-# push run at or before it of bsd-userland, host-vm and install-vm (path filters skip some), and
-# check, which has no filter, must have run on that commit itself. For host-vm and install-vm a run
-# started by hand on main counts like a push run: gh workflow run host-vm.yaml --ref main, with no
-# inputs, since the gate cannot see a base chosen by hand.
+# own tests on its push to main or to its line's release/vX.Y branch: scripts/release-gate holds the
+# gate. For bsd-userland, host-vm and install-vm a run started by hand on that branch counts like a push run:
+# gh workflow run host-vm.yaml --ref <branch>, with no inputs, since the gate cannot see a base chosen by hand.
 # The two OCI artifacts go to ghcr.io/<this repo>/kubernetes and /tofu (scripts/publish-oci): pushed under the commit,
 # signed with cosign as this workflow, and given the version just before the release is published.
 # The tag adds the upgrade test from the highest full release below the tag (host-vm with release_tag). Started by hand with a tag and `publish` off, it builds and attests a draft
@@ -48,50 +46,11 @@ jobs:
           trusted=$(mktemp -d)
           git archive origin/main .github/release-signing-keys scripts/verify-release-tag | tar -x -C "$trusted"
           "$trusted/scripts/verify-release-tag" "$TAG" "$trusted/.github/release-signing-keys"
-      - name: Every workflow run on the tag's commit succeeded, and each CI workflow's newest push run up to it
+      - name: The tag's commit passed CI on its branch
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          if [[ ! $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]; then
-            echo "::error::$TAG is not vX.Y.Z or vX.Y.Z-rc.N"
-            exit 1
-          fi
-          sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
-          if [[ $sha != "$GITHUB_SHA" ]]; then
-            echo "::error::this run is on $GITHUB_SHA, not on $TAG ($sha); start it on the tag: gh workflow run release.yaml --ref $TAG -f tag=$TAG"
-            exit 1
-          fi
-          runs=$(gh run list --repo "$GITHUB_REPOSITORY" --commit "$sha" --event push --branch main --limit 100 \
-            --json workflowName,status,conclusion | jq '[.[] | select(.workflowName != "release")]')
-          echo "$runs" | jq -r '.[] | "\(.workflowName): \(.status) \(.conclusion)"'
-          bad=$(echo "$runs" | jq -r '.[] | select(.status != "completed" or .conclusion != "success") | .workflowName' | sort -u)
-          if [[ -n $bad ]]; then
-            echo "::error::not a success on $sha: $(echo "$bad" | paste -sd, -)"
-            exit 1
-          fi
-          for workflow in check bsd-userland host-vm install-vm; do
-            found=
-            while IFS=$'\t' read -r head event status conclusion; do
-              # A run started by hand counts for the two VM workflows only.
-              if [[ $event == workflow_dispatch && $workflow != host-vm && $workflow != install-vm ]]; then
-                continue
-              fi
-              if [[ $head == "$sha" ]] || { [[ $workflow != check ]] && git merge-base --is-ancestor "$head" "$sha" 2> /dev/null; }; then
-                found=1
-                if [[ $status != completed || $conclusion != success ]]; then
-                  echo "::error::the newest run of $workflow at or before $sha ($event, on ${head:0:7}) is $status $conclusion"
-                  exit 1
-                fi
-                break
-              fi
-            done < <(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$workflow.yaml" --branch main --limit 100 \
-              --json headSha,event,status,conclusion \
-              --jq '.[] | select(.event == "push" or .event == "workflow_dispatch") | [.headSha, .event, .status, .conclusion] | @tsv')
-            if [[ -z $found ]]; then
-              echo "::error::no run of $workflow from a push to main at or before $sha; tag a commit whose push to main ran CI, or start $workflow on main at that commit"
-              exit 1
-            fi
-          done
+          GH_REPO: ${{ github.repository }}
+        run: scripts/release-gate "$TAG"
   host-vm:
     needs: commit-ci
     uses: ./.github/workflows/host-vm.yaml

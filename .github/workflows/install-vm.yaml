@@ -4,7 +4,7 @@ name: install-vm
 # that is installed over while it runs (tests/host-vm/install).
 on:
   push:
-    branches: [main]
+    branches: [main, "release/**"]
     paths:
       - ansible/ansible_collections/autark8s/host/roles/**
       - ansible/ansible_collections/autark8s/host/plugins/filter/**

@@ -410,6 +410,8 @@ autark8s-kubeconfig <cluster> [--oidc]
 Without `--oidc`: fetches an admin kubeconfig with a fresh talosconfig and
 writes it to `$XDG_RUNTIME_DIR/autark8s/<cluster>/kubeconfig` (mode 0600). Its
 certificate lasts as long as the cluster's `adminKubeconfig.certLifetime`: 12 h.
+The fetch goes through the hosts' API proxy, and is retried for up to 5 minutes
+while the proxy or the Talos API behind it does not answer.
 
 With `--oidc`: writes a kubeconfig that signs in through the OpenID Connect
 provider in `talos/oidc.yaml`, with kubelogin, to

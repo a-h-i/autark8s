@@ -18,6 +18,10 @@ setup() {
   export XDG_CONFIG_HOME=$BATS_TEST_TMPDIR/config
 }
 
+teardown() {
+  [[ -z ${shm_dir:-} ]] || rm -rf -- "$shm_dir"
+}
+
 # topology <api_hostname>: a cluster t with two control planes.
 topology() {
   cat >"$fx/topology/clusters/t.yaml" <<EOF
@@ -84,4 +88,40 @@ oidc_kubeconfig() {
   run "$repo/autark8s-tools/bin/autark8s-kubeconfig" t --oidc
   [ "$status" -ne 0 ]
   [[ "$output" == *"talos/oidc.yaml names no issuer_url and client_id"* ]]
+}
+
+# admin_stubs: talosconfig and sleep do nothing; talosctl kubeconfig fails the first $TALOS_FAILS times.
+admin_stubs() {
+  [[ $(findmnt -no FSTYPE --target /dev/shm 2>/dev/null) == tmpfs ]] || skip "/dev/shm is not tmpfs"
+  shm_dir=$(mktemp -d /dev/shm/autark8s-test.XXXXXX)
+  export XDG_RUNTIME_DIR=$shm_dir TALOS_COUNT=$BATS_TEST_TMPDIR/talos-count
+  printf '#!/bin/sh\necho /dev/null\n' >"$BATS_TEST_TMPDIR/bin/autark8s-talosconfig"
+  printf '#!/bin/sh\n' >"$BATS_TEST_TMPDIR/bin/sleep"
+  cat >"$BATS_TEST_TMPDIR/bin/talosctl" <<'STUB'
+#!/bin/sh
+n=$(($(cat "$TALOS_COUNT" 2>/dev/null || echo 0) + 1))
+echo "$n" >"$TALOS_COUNT"
+[ "$n" -gt "${TALOS_FAILS:-0}" ] || { echo "rpc error: proxy refused" >&2; exit 1; }
+for last; do :; done
+echo kubeconfig >"$last"
+STUB
+  chmod +x "$BATS_TEST_TMPDIR"/bin/*
+}
+
+@test "kubeconfig retries the fetch until the API proxy answers" {
+  admin_stubs
+  TALOS_FAILS=3 PATH=$BATS_TEST_TMPDIR/bin:$PATH run "$repo/autark8s-tools/bin/autark8s-kubeconfig" t
+  [ "$status" -eq 0 ]
+  [ "$(cat "$TALOS_COUNT")" -eq 4 ]
+  [ -f "$XDG_RUNTIME_DIR/autark8s/t/kubeconfig" ]
+  [[ "$output" == *"export KUBECONFIG="* ]]
+}
+
+@test "kubeconfig gives up after 5 minutes when the API proxy never answers" {
+  admin_stubs
+  TALOS_FAILS=1000 PATH=$BATS_TEST_TMPDIR/bin:$PATH run "$repo/autark8s-tools/bin/autark8s-kubeconfig" t
+  [ "$status" -ne 0 ]
+  [ "$(cat "$TALOS_COUNT")" -eq 60 ]
+  [[ "$output" == *"no kubeconfig for t from the API proxy after 5 minutes"* ]]
+  [[ "$output" == *"rpc error: proxy refused"* ]]
 }

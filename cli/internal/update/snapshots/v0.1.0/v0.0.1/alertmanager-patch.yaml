@@ -1,0 +1,40 @@
+# Each tenant's Alertmanager config comes from the ConfigMap
+# alertmanager-configs, one file per tenant, instead of the API. The Secret
+# alertmanager-slack holds one Slack webhook URL per tenant, keyed by tenant,
+# and alertmanager-dead-mans-switch the URL the Watchdog alert pings, both created by the admin.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: mimir
+  namespace: lgtm
+spec:
+  values:
+    mimir:
+      structuredConfig:
+        alertmanager_storage:
+          backend: local
+          local:
+            path: /etc/mimir/alertmanager-configs
+    alertmanager:
+      extraVolumes:
+        - name: alertmanager-configs
+          configMap:
+            name: alertmanager-configs
+        - name: alertmanager-slack
+          secret:
+            secretName: alertmanager-slack
+            optional: true
+        - name: alertmanager-dead-mans-switch
+          secret:
+            secretName: alertmanager-dead-mans-switch
+            optional: true
+      extraVolumeMounts:
+        - name: alertmanager-configs
+          mountPath: /etc/mimir/alertmanager-configs
+          readOnly: true
+        - name: alertmanager-slack
+          mountPath: /etc/mimir/alertmanager-slack
+          readOnly: true
+        - name: alertmanager-dead-mans-switch
+          mountPath: /etc/mimir/alertmanager-dead-mans-switch
+          readOnly: true
