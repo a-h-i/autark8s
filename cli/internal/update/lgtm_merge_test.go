@@ -50,6 +50,12 @@ func lgtmProject(t *testing.T, withLGTM []string, others ...string) (string, upd
 	files := map[string]string{}
 	for _, c := range withLGTM {
 		autark8s(t, "--project", root, "add", "component", c, "app:lgtm")
+		if got := read(t, root, at(patchFile, c)); got != patch.Theirs {
+			t.Errorf("v0.1.0 carries alertmanager-patch.yaml as it is not what `add component` writes:\n%s", got)
+		}
+		if got := read(t, root, at(rulesFile, c)); got != rules.Theirs {
+			t.Errorf("v0.1.0 carries mimir.yaml as it is not what `add component` writes:\n%s", got)
+		}
 		files[strings.ReplaceAll(patchFile, "%s", c)] = patch.Bases["v0.0.1"]
 		files[strings.ReplaceAll(rulesFile, "%s", c)] = rules.Bases["v0.0.1"]
 	}
@@ -183,5 +189,43 @@ func TestAWorkaroundAppendedWhereTheFixRewritesTheMountsStopsWithGitsMarkers(t *
 	}
 	if got := read(t, root, at(rulesFile, "a")); got != rules.Theirs {
 		t.Error("mimir.yaml, which merges cleanly, was not merged after the other file stopped")
+	}
+}
+
+func TestAConflictOnOneClusterStopsOnlyAfterTheOtherClustersAreMerged(t *testing.T) {
+	root, patch, rules := lgtmProject(t, []string{"a", "b"})
+	ours := patch.Bases["v0.0.1"] + "      extraArgs:\n        alertmanager.tenants-exempt-from-config-validation-for-existing-config: a,hosts\n"
+	commitFiles(t, root, map[string]string{at(patchFile, "a"): ours})
+
+	res, err := toV010(t, root, patch, rules)
+
+	if !errors.Is(err, update.ErrStopped) {
+		t.Fatalf("error %v, want the stop\n%s", err, res.out)
+	}
+	if !strings.Contains(res.out, "  "+at(patchFile, "a")+": conflict\n") || strings.Contains(res.out, at(patchFile, "b")) {
+		t.Errorf("the stop does not name cluster a's file alone:\n%s", res.out)
+	}
+	if !strings.Contains(res.out, "how to settle a conflict: https://autark8s.org/docs/latest/runbooks/update-a-project/\n") {
+		t.Errorf("the stop does not point at the runbook:\n%s", res.out)
+	}
+	if got := read(t, root, at(patchFile, "b")); got != patch.Theirs {
+		t.Error("cluster b's alertmanager-patch.yaml was not merged after cluster a's stopped")
+	}
+}
+
+func TestAProjectUpdatedThroughAPatchReleaseOfAnOlderLineGetsTheFixedFiles(t *testing.T) {
+	root, patch, rules := lgtmProject(t, []string{"a"})
+	snapshots := update.Snapshots{"v0.1.0": {Steps: []update.Step{update.PinStep{}, patch, rules}}}
+
+	res, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4", "v0.1.0"), Snapshots: snapshots, Yes: true})
+	if err != nil {
+		t.Fatalf("%v\n%s", err, res.out)
+	}
+
+	if got := read(t, root, at(patchFile, "a")); got != patch.Theirs {
+		t.Errorf("alertmanager-patch.yaml is not the fixed file:\n%s", got)
+	}
+	if got := read(t, root, at(rulesFile, "a")); got != rules.Theirs {
+		t.Errorf("mimir.yaml is not the fixed file:\n%s", got)
 	}
 }

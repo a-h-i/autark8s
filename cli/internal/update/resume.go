@@ -34,9 +34,18 @@ func (o Options) stop(st *state, v string, changed []string, stopped []Unsettled
 	for _, u := range stopped {
 		fmt.Fprintf(o.Out, "  %s: %s\n", u.File, u.Why)
 	}
+	for _, u := range stopped {
+		if u.Why == "conflict" {
+			fmt.Fprintln(o.Out, "how to settle a conflict: "+runbookURL)
+			break
+		}
+	}
 	o.printCommands(st)
 	return ErrStopped
 }
+
+// runbookURL is the procedure that says how to settle a stop.
+const runbookURL = "https://autark8s.org/docs/latest/runbooks/update-a-project/"
 
 // printCommands prints the commands that go on and give up, naming the CLI that started the update.
 func (o Options) printCommands(st *state) {

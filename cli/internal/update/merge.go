@@ -68,7 +68,7 @@ func (m Merge) paths(root string) ([]string, error) {
 	}
 	var out []string
 	for _, d := range dirs {
-		if d.IsDir() {
+		if info, err := os.Stat(filepath.Join(root, "kubernetes", d.Name())); err == nil && info.IsDir() {
 			out = append(out, strings.ReplaceAll(m.Path, clusterToken, d.Name()))
 		}
 	}

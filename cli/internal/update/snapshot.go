@@ -60,7 +60,7 @@ var releaseAgeExcludes = MiseSetting{
 //go:embed snapshots/v0.0.3/gitleaks.toml
 var gitleaksV003 string
 
-// alertmanagerPatch and mimirRules are the files of the lgtm component #183's fix changes, on each cluster that has them.
+// alertmanagerPatch and mimirRules are the files of the lgtm component the Alertmanager sidecar fix changes, on each cluster that has them.
 // v0.0.1 to v0.0.3 ship each alike.
 var (
 	alertmanagerPatch = Merge{

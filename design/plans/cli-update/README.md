@@ -91,10 +91,10 @@ A plan, not a description of the repo: nothing here is built yet.
 - **v0.1.0's snapshot merges two files of #183's fix** with the merge step, one pair of base and theirs each:
   - each cluster's `kubernetes/<cluster>/apps/lgtm/alertmanager-patch.yaml`, to the shape of the fix: a sidecar that renders the tenants' configs, since Mimir rejects a setting that reads a file;
   - each cluster's `kubernetes/<cluster>/configs/platform-monitoring/lgtm/mimir.yaml`, which gains the alert `MimirTenantWithoutAlertmanager`.
-- **The bases are the files as v0.0.2 and v0.0.3 ship them,** the same in both. Theirs is each file as v0.1.0 ships it, from `main`. `mimir.yaml`'s theirs carries the alert `MimirTenantNearSeriesLimit` too, which `main` added after v0.0.3: a project takes it with the merge, as a release ships it.
+- **One base for each file, keyed v0.0.1,** since v0.0.1 to v0.0.3 ship each alike. Theirs is each file as v0.1.0 ships it, from `main`. `mimir.yaml`'s theirs carries the alert `MimirTenantNearSeriesLimit` too, which `main` added after v0.0.3: a project takes it with the merge, as a release ships it.
 - **Both are starter files, not templates,** so the carried bases and theirs are the same for every project.
 - **A cluster without lgtm has neither file,** and is left alone. A cluster with lgtm but without its monitoring has no `mimir.yaml`, and only its patch is merged.
-- **A project that took the fix by hand,** from the release note of #183 or from v0.0.4, has ours equal to theirs, and nothing changes. When v0.0.4 ships either file in another shape than v0.1.0, its file is that file's base for a project coming from v0.0.4.
+- **A project that took the fix by hand,** from the release note of #183 or from v0.0.4, has ours equal to theirs, and nothing changes. A project that comes from v0.0.4, a patch release of an older line, merges against the same base: v0.0.4 is not a base, since an update passes through it without its files.
 
 ## What `update` verifies
 
