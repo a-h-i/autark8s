@@ -44,6 +44,7 @@ The install starts from a Linux that runs wholly from memory, as a provider's re
    ```
 
    - The server downloads the installer from `install_tree`, AlmaLinux's public mirror unless you set another, checks it against the tree's checksums, and jumps into it. Nothing on a drive has changed until then.
+   - The new system then installs its packages itself, with `autark8s-host` from `rpm.autark8s.org` and what that requires from AlmaLinux's and EPEL's mirrors: the server must reach them during the install.
    - It takes about five minutes. The play follows the installer over SSH and prints nothing meanwhile; when the install fails it prints the installer's last lines, and the server stays in the installer.
    - Don't stop it with Ctrl-C after the jump: the installer carries on without the play and reboots into the new system by itself, and nothing has recorded the new host's SSH key. Install again in that case.
    - It ends by letting the installer reboot, checking that what answers has the key the installer made for the new system, and replacing the host's line in your `~/.ssh/known_hosts`. Its last task says what to run next.
@@ -85,9 +86,9 @@ It prints `<host>: the hardware block matches the server.`
    autark8s-ansible host <host> --apply
    ```
 
-   It installs the base packages, restricts SSH to the admins' keys, makes the drives match the `storage` block, sets up libvirt and its pools, a bridge for each cluster network that lists the host, the firewall, the API proxy when the host runs a control plane, the libvirt exporter, and Alloy, which sends the host's metrics and logs to the observability cluster. Alloy needs `alloy_ingest_password` in `ansible/inventory/group_vars/hosts.sops.yaml`, and sends to `observability.base_remote_url` of `autark8s.yaml` or its default ([the observability page](../capabilities/observability.md#6-what-sends-to-the-ingest)); it doesn't need the observability cluster to run, and retries until it does. A second run reports `changed=0`.
+   It installs any package the host lacks, restricts SSH to the admins' keys, makes the drives match the `storage` block, sets up libvirt and its pools, a bridge for each cluster network that lists the host, the firewall, the API proxy when the host runs a control plane, the libvirt exporter, and Alloy, which sends the host's metrics and logs to the observability cluster. Alloy needs `alloy_ingest_password` in `ansible/inventory/group_vars/hosts.sops.yaml`, and sends to `observability.base_remote_url` of `autark8s.yaml` or its default ([the observability page](../capabilities/observability.md#6-what-sends-to-the-ingest)); it doesn't need the observability cluster to run, and retries until it does. A second run reports `changed=0`.
 
-   On a new host a dry run of `host` shows each role up to the first package or unit the run only pretends to install, says so, and goes on to the next role. `storage` has a full dry run there.
+   On a new host a dry run of `host` shows each role up to the first download or unit the run only pretends to install, says so, and goes on to the next role. `storage` has a full dry run there.
 
 The same two commands apply a change to the host file or to the clusters that list the host.
 

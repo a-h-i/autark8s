@@ -15,7 +15,7 @@ autark8s-ansible <playbook> <host> [--apply] -- <arguments>     # arguments for 
 
 ## `host`
 
-Sets a host up to run VMs, or brings it back in line after a change: base packages, its DNS resolvers, SSH, its drives, libvirt and its pools, the bridges its clusters' VMs attach to, the firewall, diagnosis tools, the exporters for libvirt's and the drives' metrics, and Alloy, which sends the host's metrics and logs to the observability cluster.
+Sets a host up to run VMs, or brings it back in line after a change: its packages, its DNS resolvers, SSH, its drives, libvirt and its pools, the bridges its clusters' VMs attach to, the firewall, diagnosis tools, the exporters for libvirt's and the drives' metrics, and Alloy, which sends the host's metrics and logs to the observability cluster.
 
 ```sh
 autark8s-ansible host <host> --apply
@@ -23,14 +23,16 @@ autark8s-ansible host <host> -- --diff      # a dry run that shows what each fil
 ```
 
 - A second run reports `changed=0`.
-- On a host that was just installed, the dry run shows each role up to the first package or unit it only pretends to install, says so, and goes on to the next role. The `storage` dry run is complete there.
+- **Packages:** the playbook first installs the newest `autark8s-host` from `rpm.autark8s.org`, the package that requires every distribution package a host needs. It adds the packages new to that list and upgrades none the host has; [Updating a host](../procedures/update-a-host.md) upgrades packages. The install puts the package on a new host.
+- On a host that was just installed, the dry run shows each role up to the first download or unit it only pretends to install, says so, and goes on to the next role. The `storage` dry run is complete there.
+- On a host without `autark8s-host`, which an install from an earlier release leaves until the first `--apply` run, the dry run of `host` and of `storage` says so and shows nothing more. Run `autark8s-ansible host <host> --apply`, or `autark8s-ansible storage <host> --apply` when you want only the packages and the drives.
 - **Resolvers:** the host asks the resolvers the inventory gives it as `resolvers_servers`, for every name. They come from its host file's `dns`, else `dns.default.host` in `autark8s.yaml`, else Quad9's `9.9.9.9` and `149.112.112.112` ([topology.md](topology.md#autark8syaml-the-projects-settings)).
 - **Telemetry:** Alloy sends to `observability.base_remote_url` of [`autark8s.yaml`](topology.md#autark8syaml-the-projects-settings), else `https://observability.<DNS_DOMAIN>`, and needs `alloy_ingest_password` in the project's `ansible/inventory/group_vars/hosts.sops.yaml`. An `alloy_ingest_url_unencrypted` in that file takes the place of the address. [Observability](../capabilities/observability.md#the-hosts) says how to create the file.
 - **The host OS is AlmaLinux 10:** the roles use `dnf`, NetworkManager and `grubby`.
 
 ## `storage`
 
-Only the part of `host` that makes a host's drives match what is declared for it.
+Only the parts of `host` that install a host's packages and make its drives match what is declared for it.
 
 ```sh
 autark8s-ansible storage <host>             # prints the plan and changes nothing

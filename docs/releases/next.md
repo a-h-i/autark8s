@@ -13,6 +13,11 @@
 
 - mise installs a new release of `autark8s` and `autark8s-tools` without its minimum release age, a day by default: `mise.toml` lists both in `minimum_release_age_excludes` under `[settings]`. `autark8s init` writes it, and `autark8s update` writes it into a project made before this release, where the key is missing. `autark8s update` verifies both archives' build attestation itself before it runs the new release.
 - `MimirTenantNearSeriesLimit` warns when a Mimir tenant holds 80% of its series limit for 15 minutes. Mimir's PodMonitor now keeps the series it reads. The rule is in the starter `configs/platform-monitoring/lgtm/mimir.yaml`; a project made before this release copies it from the reference project's file of that name. If your project scrapes `cortex_ingester_memory_series_*` or `cortex_limits_*` with a PodMonitor of its own, remove it, or the alert counts each series twice.
+- One package, `autark8s-host` from `rpm.autark8s.org`, now brings every distribution package a host needs, and the roles install none themselves. The install puts it on a new host, so the server must reach `rpm.autark8s.org` and EPEL's mirrors during the install, as a set-up host already must. On your hosts:
+  - The first `autark8s-ansible host <host> --apply`, or `storage <host> --apply`, installs it. It upgrades no package the host has.
+  - Until then, a dry run of `host` or `storage` on that host says the package is missing and shows nothing more.
+  - HAProxy is installed on every host. On a host that runs no control plane it is stopped and disabled, where it was uninstalled before.
+  - The `storage` playbook now adds the autark8s repository and EPEL too, as `host` does.
 
 ## Notes
 

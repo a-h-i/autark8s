@@ -101,7 +101,7 @@ For maintainers of autark8s developing the policy on a workstation, as a normal 
 
 ## Phases
 
-1. **The policy.** The autark8s repo, its signing and one build per AlmaLinux release, proven on the policy packages alone: `autark8s-selinux` (the base) and a subpackage per collector. The host playbook installs them; the install and host playbooks set enforcing. The collectors stay where they are now, and the policy labels them there.
+1. **The policy.** The autark8s repo, its signing and one build per AlmaLinux release, proven on the policy packages alone: `autark8s-selinux` (the base) and a subpackage per collector. The `autark8s-host` package requires them, so the install and the host playbook bring them ([hosts.md](../../hosts.md#3-what-runs-on-a-host)); the install and host playbooks set enforcing. The collectors stay where they are now, and the policy labels them there.
 2. **Packaging the rest.** The software Ansible installs on a host from outside AlmaLinux's repos moves into the autark8s repo as signed packages: smartctl_exporter (a tarball copied to `/usr/local/bin`), the libvirt exporter (an unsigned upstream RPM), and the rest of that list, settled when the phase starts. Each package depends on its policy subpackage.
 
 ## Out of scope
