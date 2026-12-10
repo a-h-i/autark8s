@@ -301,13 +301,22 @@ table ip %[1]s {
 		ip saddr @sources ip daddr != @sources masquerade
 	}
 }
+table ip6 %[1]s
+delete table ip6 %[1]s
+table ip6 %[1]s {
+	chain forward {
+		type filter hook forward priority filter; policy accept;
+		iifname "%[2]s" counter drop
+		iifname "%[2]s.*" counter drop
+	}
+}
 `, table, bridge, strings.Join(elements, ", "))
 	_, err := l.Exec(ctx, script, "nft", "-f", "-")
 	return err
 }
 
 func (l *Linux) DeleteNetworkRules(ctx context.Context, table string) error {
-	_, err := l.Exec(ctx, fmt.Sprintf("table ip %[1]s\ndelete table ip %[1]s\n", table), "nft", "-f", "-")
+	_, err := l.Exec(ctx, fmt.Sprintf("table ip %[1]s\ndelete table ip %[1]s\ntable ip6 %[1]s\ndelete table ip6 %[1]s\n", table), "nft", "-f", "-")
 	return err
 }
 

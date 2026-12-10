@@ -16,7 +16,8 @@
 # - each request twice, and that requests outside the daemon's limits are refused
 # - the workstation reaches each host, a host reaches the other, and a host reaches the internet by name
 # - a host's vSwitch address answers only while the host is attached
-# - a packet a host sends with a source address outside the network's ranges is dropped
+# - a packet a host sends with a source address outside the network's ranges is dropped, and so is IPv6 it sends
+#   through the workstation
 # - a name under `dev.internal` resolves on the workstation, through a DNS server run as the user
 # - the same after a firewalld reload and after a Docker restart, and whether a repeated request was needed
 # - removing the network leaves nothing behind
@@ -217,9 +218,18 @@ show_vswitch() {
   done
 }
 
-# dropped_sources: how many packets the network's rules have dropped for their source address.
-dropped_sources() {
-  sudo nft list chain ip "autark8s_dev_$network" prerouting | awk '/drop/ { for (i = 1; i < NF; i++) if ($i == "packets") n += $(i + 1) } END { print n + 0 }'
+# answers <address>: waits up to 10 seconds for an address to answer a ping, past a neighbour entry that just failed.
+answers() {
+  local deadline=$((SECONDS + 10))
+  until ping -c 1 -W 1 "$1"; do
+    ((SECONDS < deadline)) || return 1
+    sleep 1
+  done
+}
+
+# dropped <family> <chain>: how many packets a chain of the network's rules has dropped.
+dropped() {
+  sudo nft list chain "$1" "autark8s_dev_$network" "$2" | awk '/drop/ { for (i = 1; i < NF; i++) if ($i == "packets") n += $(i + 1) } END { print n + 0 }'
 }
 
 wait_ssh() {
@@ -243,7 +253,7 @@ network_works() {
     && host_ssh "$(host_address 2)" true \
     && host_ssh "$(host_address 1)" "timeout 5 bash -c '</dev/tcp/$(host_address 2)/22'" \
     && host_ssh "$(host_address 1)" "curl -sS -m 20 -o /dev/null https://deb.debian.org/" \
-    && ping -c 1 -W 3 "$(host_vswitch_address 1)" \
+    && answers "$(host_vswitch_address 1)" \
     && resolves "h1.$domain" "$(host_address 1)"
 }
 
@@ -252,6 +262,7 @@ show_firewall() {
   {
     sysctl net.ipv4.ip_forward
     sudo nft list table ip "autark8s_dev_$network"
+    sudo nft list table ip6 "autark8s_dev_$network"
     sudo iptables -w -S DOCKER-USER
     sudo firewall-cmd --get-active-zones
   } 2>&1 | sed 's/^/      /'
@@ -318,6 +329,7 @@ network_left() {
   state=$(
     ip -brief link show
     sudo nft list table ip "autark8s_dev_$network" 2>/dev/null
+    sudo nft list table ip6 "autark8s_dev_$network" 2>/dev/null
     sudo iptables -w -S DOCKER-USER 2>/dev/null
     sudo firewall-cmd --zone=trusted --list-interfaces 2>/dev/null
   )
@@ -337,6 +349,7 @@ show_leftovers() {
     echo "      sudo firewall-cmd --zone=trusted --remove-interface=$name"
   done
   echo "      sudo nft delete table ip autark8s_dev_$network"
+  echo "      sudo nft delete table ip6 autark8s_dev_$network"
   for name in "$bridge" "$bridge.+"; do
     echo "      sudo iptables -w -D DOCKER-USER -i $name -j ACCEPT"
     echo "      sudo iptables -w -D DOCKER-USER -o $name -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT"
@@ -450,7 +463,7 @@ for _ in 1 2; do
   request 204 "attach host 1" PUT "/v1/networks/$network/vswitches/$vlan/uplinks/1"
 done
 vswitch_failed=$failed
-check "after attaching, host 1's vSwitch address answers" ping -c 1 -W 3 "$(host_vswitch_address 1)"
+check "after attaching, host 1's vSwitch address answers" answers "$(host_vswitch_address 1)"
 check_not "host 2, not attached, does not answer on the vSwitch" ping -c 1 -W 2 "$(host_vswitch_address 2)"
 request 204 "attach host 2" PUT "/v1/networks/$network/vswitches/$vlan/uplinks/2"
 check "host 1 reaches host 2 on the vSwitch" host_ssh "$(host_address 1)" "timeout 5 bash -c '</dev/tcp/$(host_vswitch_address 2)/22'"
@@ -460,10 +473,18 @@ for _ in 1 2; do
 done
 check_not "after detaching, host 2 does not answer on the vSwitch" ping -c 1 -W 2 "$(host_vswitch_address 2)"
 
-say "a forged source address"
-dropped=$(dropped_sources)
+say "a forged source address, and IPv6"
+before=$(dropped ip prerouting)
 host_ssh "$(host_address 1)" "ip address add 203.0.113.9/32 dev lo; curl -s -m 3 --interface 203.0.113.9 -o /dev/null http://1.1.1.1/; ip address del 203.0.113.9/32 dev lo"
-check "a packet from host 1 with a source outside the network's ranges is dropped" test "$(dropped_sources)" -gt "$dropped"
+check "a packet from host 1 with a source outside the network's ranges is dropped" test "$(dropped ip prerouting)" -gt "$before"
+bridge_ipv6=$(ip -6 -o address show dev "$bridge" scope link | awk '{ sub(/\/.*/, "", $4); print $4; exit }')
+if [[ $(sysctl -n net.ipv6.conf.all.forwarding) != 1 || -z $(ip -6 route show default) || -z $bridge_ipv6 ]]; then
+  say "IPv6 through the workstation: not tried, it forwards or routes none"
+else
+  before=$(dropped ip6 forward)
+  host_ssh "$(host_address 1)" "dev=\$(ip -o -4 route show default | awk '{ print \$5; exit }'); ip -6 address add 2001:db8:a8::1/64 dev \$dev nodad; ip -6 route add default via $bridge_ipv6 dev \$dev; curl -s -m 3 -o /dev/null 'http://[2606:4700:4700::1111]/'; ip -6 route del default via $bridge_ipv6 dev \$dev; ip -6 address del 2001:db8:a8::1/64 dev \$dev"
+  check "IPv6 that host 1 sends through the workstation is dropped" test "$(dropped ip6 forward)" -gt "$before"
+fi
 check "host 1 still reaches the internet by name" host_ssh "$(host_address 1)" "curl -sS -m 20 -o /dev/null https://deb.debian.org/"
 
 say "split DNS"
@@ -500,6 +521,7 @@ for _ in 1 2; do
 done
 check_not "no interface of the network is left" bash -c "ip -brief link show | grep '^$bridge'"
 check_not "no NAT table is left" sudo nft list table ip "autark8s_dev_$network"
+check_not "no IPv6 table is left" sudo nft list table ip6 "autark8s_dev_$network"
 check_not "no rule in Docker's chain is left" bash -c "sudo iptables -w -S DOCKER-USER | grep -F -- '$bridge'"
 check_not "no interface is left in firewalld's zone" bash -c "sudo firewall-cmd --zone=trusted --list-interfaces | grep -F -- '$bridge'"
 check_not "no domain is left routed" bash -c "resolvectl domain | grep -F -- '$domain'"

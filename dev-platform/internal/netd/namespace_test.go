@@ -87,6 +87,16 @@ func TestTheRequestsOnARealKernel(t *testing.T) {
 	if attached := tool("bridge", "-json", "vlan", "show", "dev", "a8s0-h1"); !strings.Contains(attached, `"vlan":4000`) {
 		t.Errorf("host 1's tap carries %s", attached)
 	}
+	forwarded := tool("nft", "list", "table", "ip6", "autark8s_dev_0")
+	for _, part := range []string{
+		"type filter hook forward priority filter; policy accept;",
+		`iifname "a8s0" counter packets 0 bytes 0 drop`,
+		`iifname "a8s0.*" counter packets 0 bytes 0 drop`,
+	} {
+		if !strings.Contains(forwarded, part) {
+			t.Errorf("the IPv6 table lacks %q:\n%s", part, forwarded)
+		}
+	}
 	if own := tool("bridge", "-json", "vlan", "show", "dev", "a8s0"); !strings.Contains(own, `"vlan":4000`) {
 		t.Errorf("the bridge itself carries %s", own)
 	}
