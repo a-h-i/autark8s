@@ -21,6 +21,8 @@
 #   repo_stop              stops the server and forgets the key
 # The key is made for the run in the build-tools image: an ed25519 signing subkey, as the real one is. Its
 # secret part is only ever in this shell's memory; its public part is $HOST_VM_STATE/rpm-key.pub.
+# gpg now and then writes a signature that rpm and dnf on AlmaLinux refuse and gpg accepts. So the key, and
+# each repository signed with it, is checked in the image with rpm and dnf, and made again when refused.
 # Needs make, setpriv, and podman or docker (images/alma-build-tools/run).
 
 repo_key=''
@@ -44,40 +46,73 @@ repo_serve() {
   done
 }
 
+# repo_accepted <tree> [<prefix>]: whether rpm takes the run's public key, and with a prefix, whether rpm and
+# dnf take the packages and the metadata publish left in that tree's selinux/build/publish/<prefix>.
+repo_accepted() {
+  # shellcheck disable=SC2016
+  REPO_PUBLIC_KEY=$(<"$HOST_VM_STATE/rpm-key.pub") IMAGE_ENV=REPO_PUBLIC_KEY "$1/images/alma-build-tools/run" bash -c '
+    set -euo pipefail
+    work=$(mktemp -d)
+    printf "%s\n" "$REPO_PUBLIC_KEY" >"$work/key"
+    rpmkeys --dbpath "$work/db" --import "$work/key"
+    [[ -n ${1:-} ]] || exit 0
+    rpmkeys --dbpath "$work/db" --checksig "selinux/build/publish/$1"/*.rpm
+    dnf --quiet --assumeyes --setopt=reposdir=/dev/null --setopt=cachedir="$work/cache" --setopt=logdir="$work/log" \
+      --repofrompath="check,file://$PWD/selinux/build/publish/$1" --repo=check \
+      --setopt=check.repo_gpgcheck=1 --setopt=check.gpgkey="file://$work/key" makecache
+  ' bash "${2:-}"
+}
+
 # repo_make_key <tree>: sets repo_key and writes rpm-key.pub, with the gpg of that tree's build-tools image.
 repo_make_key() {
   local keys
-  # shellcheck disable=SC2016
-  keys=$("$1/images/alma-build-tools/run" bash -c '
-    set -euo pipefail
-    GNUPGHOME=$(mktemp -d)
-    export GNUPGHOME
-    gpg --batch --quiet --passphrase "" --quick-generate-key "autark8s host VM test" ed25519 cert never
-    primary=$(gpg --list-keys --with-colons | awk -F: "\$1 == \"fpr\" { print \$10; exit }")
-    gpg --batch --quiet --passphrase "" --quick-add-key "$primary" ed25519 sign never
-    gpg --armor --export
-    gpg --armor --export-secret-subkeys
-  ' 2>"$HOST_VM_STATE/repo-key.log") || vm_die "can't make the run's signing key ($HOST_VM_STATE/repo-key.log)"
-  sed -n '/BEGIN PGP PUBLIC KEY BLOCK/,/END PGP PUBLIC KEY BLOCK/p' <<<"$keys" >"$HOST_VM_STATE/rpm-key.pub"
-  repo_key=$(sed -n '/BEGIN PGP PRIVATE KEY BLOCK/,/END PGP PRIVATE KEY BLOCK/p' <<<"$keys")
-  [[ -s $HOST_VM_STATE/rpm-key.pub && -n $repo_key ]] || vm_die "the build-tools image made no signing key ($HOST_VM_STATE/repo-key.log)"
+  for _ in 1 2 3 4 5; do
+    # shellcheck disable=SC2016
+    keys=$("$1/images/alma-build-tools/run" bash -c '
+      set -euo pipefail
+      GNUPGHOME=$(mktemp -d)
+      export GNUPGHOME
+      gpg --batch --quiet --passphrase "" --quick-generate-key "autark8s host VM test" ed25519 cert never
+      primary=$(gpg --list-keys --with-colons | awk -F: "\$1 == \"fpr\" { print \$10; exit }")
+      gpg --batch --quiet --passphrase "" --quick-add-key "$primary" ed25519 sign never
+      gpg --armor --export
+      gpg --armor --export-secret-subkeys
+    ' 2>"$HOST_VM_STATE/repo-key.log") || vm_die "can't make the run's signing key ($HOST_VM_STATE/repo-key.log)"
+    sed -n '/BEGIN PGP PUBLIC KEY BLOCK/,/END PGP PUBLIC KEY BLOCK/p' <<<"$keys" >"$HOST_VM_STATE/rpm-key.pub"
+    repo_key=$(sed -n '/BEGIN PGP PRIVATE KEY BLOCK/,/END PGP PRIVATE KEY BLOCK/p' <<<"$keys")
+    [[ -s $HOST_VM_STATE/rpm-key.pub && -n $repo_key ]] || vm_die "the build-tools image made no signing key ($HOST_VM_STATE/repo-key.log)"
+    ! repo_accepted "$1" >>"$HOST_VM_STATE/repo-key.log" 2>&1 || return 0
+    vm_say "rpm refuses the key gpg made: making another"
+  done
+  repo_key=''
+  vm_die "rpm refused five keys in a row ($HOST_VM_STATE/repo-key.log)"
 }
 
 repo_build() {
   local name=$1 tree=$HOST_VM_STATE/tree-$1 target=$HOST_VM_STATE/rpm/$1 log=$HOST_VM_STATE/repo-$1.log
   vm_say "building a host's packages from the tree $name, signed with a key made for this run"
   [[ -n $repo_key ]] || repo_make_key "$tree"
-  if ! {
-    make -C "$tree/selinux" rpm DIST=alma \
-      && (cd "$tree" && RPM_SIGNING_KEY=$repo_key PUBLISH_TARGET=$target selinux/publish alma)
-  } >"$log" 2>&1; then
+  if ! make -C "$tree/selinux" rpm DIST=alma >"$log" 2>&1; then
     tail -n 40 "$log" >&2
     vm_die "can't build the packages of the tree $name ($log)"
   fi
-  # publish also writes the real key and a repository file that names rpm.autark8s.org; nothing here reads them.
-  rm -f "$target/RPM-GPG-KEY-autark8s" "$target/almalinux/autark8s.repo"
-  compgen -G "$target/almalinux/*/x86_64/repodata/repomd.xml.asc" >/dev/null \
-    || vm_die "the tree $name made no signed repository ($log)"
+  for _ in 1 2 3 4 5; do
+    rm -rf "$target" "$tree/selinux/build/publish"
+    if ! (cd "$tree" && RPM_SIGNING_KEY=$repo_key PUBLISH_TARGET=$target selinux/publish alma) >>"$log" 2>&1; then
+      tail -n 40 "$log" >&2
+      vm_die "can't sign the packages of the tree $name ($log)"
+    fi
+    compgen -G "$target/almalinux/*/x86_64/repodata/repomd.xml.asc" >/dev/null \
+      || vm_die "the tree $name made no signed repository ($log)"
+    if repo_accepted "$tree" "$(cd "$target" && echo almalinux/*/x86_64)" >>"$log" 2>&1; then
+      # publish also writes the real key and a repository file that names rpm.autark8s.org; nothing here reads them.
+      rm -f "$target/RPM-GPG-KEY-autark8s" "$target/almalinux/autark8s.repo"
+      return 0
+    fi
+    vm_say "rpm or dnf refuses a signature gpg made for the tree $name: signing again"
+  done
+  tail -n 40 "$log" >&2
+  vm_die "rpm or dnf refused the signed packages of the tree $name five times in a row ($log)"
 }
 
 repo_use() {
