@@ -55,41 +55,6 @@ func TestMergeFileTakesTheFirstRuleThatSettlesTheFile(t *testing.T) {
 			by:     mergedByGit,
 			want:   []string{"  interval: 1h\n", "  # Checked every half hour.\n  interval: 30m\n", "busybox:1.36", "busybox:1.37"},
 		},
-		{
-			name:   "an entry added on each side of a list keyed by name merges through kyaml",
-			ours:   []string{"            name: alertmanager-configs\n", "            name: alertmanager-configs\n        # Our own volume.\n        - name: own\n          emptyDir: {}\n"},
-			theirs: []string{"            name: alertmanager-configs\n", "            name: alertmanager-configs\n        - name: rendered\n          emptyDir:\n            medium: Memory\n"},
-			by:     mergedByKyaml,
-			want:   []string{"            name: alertmanager-configs\n", "            name: alertmanager-configs\n        # Our own volume.\n        - name: own\n          emptyDir: {}\n        - name: rendered\n          emptyDir:\n            medium: Memory\n"},
-		},
-		{
-			name:   "an entry theirs added next to the adopter's edit of another merges through kyaml",
-			ours:   []string{"busybox:1.36\n", "busybox:1.36\n          args: [--verbose]\n"},
-			theirs: []string{"busybox:1.36\n", "busybox:1.36\n        - name: reloader\n          image: reloader:2.0\n"},
-			by:     mergedByKyaml,
-			want:   []string{"busybox:1.36\n", "busybox:1.36\n          args: [--verbose]\n        - name: reloader\n          image: reloader:2.0\n"},
-		},
-		{
-			name:   "a key theirs removed next to the adopter's edit merges through kyaml",
-			ours:   []string{"replicas: 1", "replicas: 2"},
-			theirs: []string{"      fallbackConfig: default\n", ""},
-			by:     mergedByKyaml,
-			want:   []string{"replicas: 1", "replicas: 2", "      fallbackConfig: default\n", ""},
-		},
-		{
-			name:   "a key the adopter added next to theirs' change merges through kyaml",
-			ours:   []string{"      fallbackConfig: default\n", "      fallbackConfig: default\n      persistence:\n        enabled: true\n"},
-			theirs: []string{"fallbackConfig: default", "fallbackConfig: tenants"},
-			by:     mergedByKyaml,
-			want:   []string{"      fallbackConfig: default\n", "      fallbackConfig: tenants\n      persistence:\n        enabled: true\n"},
-		},
-		{
-			name:   "a key the adopter removed next to theirs' change merges through kyaml",
-			ours:   []string{"      fallbackConfig: default\n", ""},
-			theirs: []string{"replicas: 1", "replicas: 3"},
-			by:     mergedByKyaml,
-			want:   []string{"replicas: 1", "replicas: 3", "      fallbackConfig: default\n", ""},
-		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -128,11 +93,6 @@ func TestMergeFileLeavesGitsConflictMarkersWhereNoRuleSettlesTheFile(t *testing.
 			ours:   []string{"busybox:1.36", "busybox:1.36-ours"},
 			theirs: []string{"        - name: renderer\n          image: busybox:1.36\n", ""},
 		},
-		{
-			name:   "a file of more than one YAML document",
-			ours:   []string{"replicas: 1", "replicas: 2", "            name: alertmanager-configs\n", "            name: alertmanager-configs\n---\nkind: ConfigMap\n"},
-			theirs: []string{"      fallbackConfig: default\n", ""},
-		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -153,7 +113,6 @@ func TestMergeFileLeavesGitsConflictMarkersWhereNoRuleSettlesTheFile(t *testing.
 }
 
 func TestAMergeThatHoldsADuplicateKeyOrNameIsAConflict(t *testing.T) {
-	keyedTwice := "list:\n  - name: a\n    v: 1\n  - name: a\n    v: 2\n"
 	cases := []struct {
 		name               string
 		ours, base, theirs string
@@ -169,12 +128,6 @@ func TestAMergeThatHoldsADuplicateKeyOrNameIsAConflict(t *testing.T) {
 			ours:   edit(t, mergeBase, "      extraContainers:\n", "      extraContainers:\n        - name: sidecar\n          image: ours:1\n"),
 			base:   mergeBase,
 			theirs: edit(t, mergeBase, "          image: busybox:1.36\n", "          image: busybox:1.36\n        - name: sidecar\n          image: theirs:1\n"),
-		},
-		{
-			name:   "kyaml merges a list whose entries share a name",
-			ours:   strings.Replace(keyedTwice, "v: 2", "v: 9", 1),
-			base:   keyedTwice,
-			theirs: keyedTwice + "  - name: b\n    v: 3\n",
 		},
 	}
 	for _, c := range cases {
@@ -192,17 +145,6 @@ func TestAMergeThatHoldsADuplicateKeyOrNameIsAConflict(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-func TestAKeyBothSidesAddedWithTheSameValueWhereGitWritesItTwiceMergesOnce(t *testing.T) {
-	ours := edit(t, mergeBase, "      replicas: 1\n", "      replicas: 1\n      port: 1\n")
-	theirs := edit(t, mergeBase, "            name: alertmanager-configs\n", "            name: alertmanager-configs\n      port: 1\n")
-
-	got, by, err := mergeFile("values.yaml", ours, mergeBase, theirs, "v0.0.2", "v0.1.0")
-
-	if err != nil || by != mergedByKyaml || got != ours {
-		t.Errorf("merged by rule %d (%v):\n%s\nwant ours by kyaml", by, err, got)
 	}
 }
 

@@ -14,12 +14,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-
-	"sigs.k8s.io/kustomize/kyaml/kio"
-	"sigs.k8s.io/kustomize/kyaml/openapi"
-	"sigs.k8s.io/kustomize/kyaml/yaml"
-	"sigs.k8s.io/kustomize/kyaml/yaml/merge3"
-	"sigs.k8s.io/kustomize/kyaml/yaml/walk"
 )
 
 // Merge merges Path, relative to the project, with Theirs, the file as the version ships it. Bases holds the
@@ -90,14 +84,13 @@ const (
 	mergedNothing mergedBy = iota
 	mergedTheirs
 	mergedByGit
-	mergedByKyaml
 	mergedConflict
 )
 
 // mergeFile merges ours with theirs from base, by the first rule that settles it: ours equal to theirs, ours equal
-// to the base, git merge-file, then kyaml's structural merge. A merge of a YAML file that checkYAML refuses settles
-// nothing. When no rule settles it, it returns git's merge with its conflict markers, labelled with the base's release
-// and theirs, or the whole of each side between markers when git merged it.
+// to the base, then git merge-file, whose merge of a YAML file must pass checkYAML. When none does, it returns git's
+// merge with its conflict markers, labelled with the base's release and theirs, or the whole of each side between
+// markers when git merged it.
 func mergeFile(path, ours, base, theirs, baseTag, theirsTag string) (string, mergedBy, error) {
 	if ours == theirs {
 		return ours, mergedNothing, nil
@@ -109,16 +102,14 @@ func mergeFile(path, ours, base, theirs, baseTag, theirsTag string) (string, mer
 	if err != nil {
 		return "", 0, err
 	}
-	if clean && accepted(path, merged) {
+	if !clean {
+		return merged, mergedConflict, nil
+	}
+	if accepted(path, merged) {
 		return merged, mergedByGit, nil
 	}
-	if structural, ok := mergeYAML(ours, base, theirs); ok && accepted(path, structural) {
-		return structural, mergedByKyaml, nil
-	}
-	if clean {
-		merged = "<<<<<<< ours\n" + withNewline(ours) + "||||||| " + baseTag + "\n" + withNewline(base) + "=======\n" + withNewline(theirs) + ">>>>>>> " + theirsTag + "\n"
-	}
-	return merged, mergedConflict, nil
+	whole := "<<<<<<< ours\n" + withNewline(ours) + "||||||| " + baseTag + "\n" + withNewline(base) + "=======\n" + withNewline(theirs) + ">>>>>>> " + theirsTag + "\n"
+	return whole, mergedConflict, nil
 }
 
 // accepted says whether a merge of path can be written: any merge of a file that is not YAML, and one checkYAML takes.
@@ -159,100 +150,5 @@ func gitMergeFile(ours, base, theirs, baseTag, theirsTag string) (string, bool, 
 		return out.String(), false, nil
 	default:
 		return "", false, fmt.Errorf("git merge-file: %w: %s", err, bytes.TrimSpace(errOut.Bytes()))
-	}
-}
-
-// mergeYAML merges three single YAML documents with kyaml's merge3, lists of maps keyed by their name. It fails on a
-// field both sides changed to different values, on a field one side removed and the other changed, and on
-// anything kyaml can't merge.
-func mergeYAML(ours, base, theirs string) (string, bool) {
-	var docs [3]*yaml.RNode
-	for i, s := range []string{ours, base, theirs} {
-		nodes, err := kio.FromBytes([]byte(s))
-		if err != nil || len(nodes) != 1 {
-			return "", false
-		}
-		docs[i] = nodes[0]
-	}
-	v := &strictVisitor{}
-	merged, err := walk.Walker{
-		Visitor:               v,
-		VisitKeysAsScalars:    true,
-		InferAssociativeLists: true,
-		Sources:               docs[:],
-	}.Walk()
-	if err != nil || v.conflict {
-		return "", false
-	}
-	out, err := yaml.MarshalWithOptions(merged.Document(), &yaml.EncoderOptions{SeqIndent: yaml.SequenceIndentStyle(yaml.DeriveSeqIndentStyle(ours))})
-	return string(out), err == nil
-}
-
-// strictVisitor is kyaml's three-way merge, which takes theirs where both sides changed a field; it marks a conflict there instead.
-type strictVisitor struct {
-	merge3.Visitor
-	conflict bool
-}
-
-func (v *strictVisitor) VisitScalar(nodes walk.Sources, s *openapi.ResourceSchema) (*yaml.RNode, error) {
-	v.checkValue(nodes)
-	return v.Visitor.VisitScalar(nodes, s)
-}
-
-func (v *strictVisitor) VisitList(nodes walk.Sources, s *openapi.ResourceSchema, kind walk.ListKind) (*yaml.RNode, error) {
-	if kind == walk.AssociativeList {
-		v.checkRemoved(nodes)
-	} else {
-		v.checkValue(nodes)
-	}
-	return v.Visitor.VisitList(nodes, s, kind)
-}
-
-// VisitMap starts a map only theirs has from theirs, so its fields keep their order.
-func (v *strictVisitor) VisitMap(nodes walk.Sources, s *openapi.ResourceSchema) (*yaml.RNode, error) {
-	v.checkRemoved(nodes)
-	if nodes.Dest() == nil && !yaml.IsMissingOrNull(nodes.Updated()) {
-		return nodes.Updated().Copy(), nil
-	}
-	return v.Visitor.VisitMap(nodes, s)
-}
-
-// checkValue marks a value both sides changed, to different values.
-func (v *strictVisitor) checkValue(nodes walk.Sources) {
-	o, d, u := canonical(nodes.Origin()), canonical(nodes.Dest()), canonical(nodes.Updated())
-	if d != o && u != o && d != u {
-		v.conflict = true
-	}
-}
-
-// checkRemoved marks a map or keyed list one side removed and the other changed; their fields merge one by one.
-func (v *strictVisitor) checkRemoved(nodes walk.Sources) {
-	o, d, u := canonical(nodes.Origin()), canonical(nodes.Dest()), canonical(nodes.Updated())
-	if o == "" {
-		return
-	}
-	if (d == "" && u != o) || (u == "" && d != o) {
-		v.conflict = true
-	}
-}
-
-// canonical is the node's value without comments or style, or "" when it is missing or null.
-func canonical(n *yaml.RNode) string {
-	if yaml.IsMissingOrNull(n) {
-		return ""
-	}
-	c := n.Copy()
-	plain(c.YNode())
-	s, err := c.String()
-	if err != nil {
-		return "\x00" + n.MustString()
-	}
-	return s
-}
-
-func plain(n *yaml.Node) {
-	n.HeadComment, n.LineComment, n.FootComment, n.Style = "", "", "", 0
-	for _, c := range n.Content {
-		plain(c)
 	}
 }

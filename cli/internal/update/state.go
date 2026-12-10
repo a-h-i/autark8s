@@ -235,7 +235,7 @@ func checkYAML(raw []byte) error {
 	}
 }
 
-// listKey is the key that identifies a list's entries, as kyaml's merge matches them.
+// listKey is the key that names a list's entries, as Kubernetes and Helm values name containers and volumes.
 const listKey = "name"
 
 // sharedName finds a list under v, at path, with two map entries of the same name.
