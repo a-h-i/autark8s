@@ -13,7 +13,10 @@
     "managerFilePatterns": [
       "/^kubernetes/.+\\.ya?ml$/",
       "/^examples/reference/kubernetes/[^/]+/apps/valkey/.+\\.ya?ml$/",
-      "/^fixture-projects/[^/]+/kubernetes/[^/]+/apps/valkey/.+\\.ya?ml$/"
+      "/^fixture-projects/[^/]+/kubernetes/[^/]+/apps/valkey/.+\\.ya?ml$/",
+      "/^examples/reference/kubernetes/[^/]+/apps/lgtm/alertmanager-patch\\.yaml$/",
+      "/^fixture-projects/[^/]+/kubernetes/[^/]+/apps/lgtm/alertmanager-patch\\.yaml$/",
+      "/^cli/internal/component/starters/lgtm/alertmanager-patch\\.yaml$/"
     ]
   },
   "customManagers": [
