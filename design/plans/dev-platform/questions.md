@@ -11,6 +11,5 @@
 | Q14 | Which providers get a convenience like `autark8s-robot` on top of the provider-neutral flow? Redfish would cover most servers with a BMC. A question for autark8s, not for the dev platform.   | Ahmed       |
 | Q15 | A stand-in for a registry and its mirrors: Flux takes the platform as an OCI artifact, and a platform under development is not published. Section 7 has none.                                  | Design      |
 | Q16 | Which Git service: a bare repository served over SSH or HTTPS, or a ready-made host such as Forgejo? And how does the project's repository get there: a push, or a mirror of the working tree? | Design      |
-| Q18 | What is the issuer called when the CA is not Let's Encrypt? The apps' Certificates name `letsencrypt-dns01`. A name an adopter's files carry.                                                  | Ahmed       |
 | Q19 | How does a project hand its private CA's root to the API server on Talos, Grafana and kubelogin? One setting, or one per consumer?                                                             | Design      |
 | Q21 | Which workstation firewalls does the root daemon handle: firewalld only, or also `ufw` and none? Part of Q13.                                                                                  | Ahmed       |

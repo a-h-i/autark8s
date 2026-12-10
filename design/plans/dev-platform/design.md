@@ -81,7 +81,7 @@ No chart is modified.
 - **A project's private CA is trusted by whatever calls the identity provider:** the Kubernetes API server, Grafana, and kubelogin through the kubeconfig. The platform has no setting for it today.
 - **A platform feature, not a dev-only one:** an adopter with their own DNS server and a private CA uses the same variant and the same settings.
 
-Tried against the pinned cert-manager and external-dns, outside Flux: [findings.md](findings.md). The issuer's name, `letsencrypt-dns01`, is named by the apps' Certificates: Q18.
+Tried against the pinned cert-manager and external-dns, outside Flux: [findings.md](findings.md). The issuer is named `acme-dns01` in every project, with its ACME server and CA bundle as settings; the platform calls it `letsencrypt-dns01` today.
 
 ## 6. Components
 
