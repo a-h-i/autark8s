@@ -40,7 +40,7 @@ KEYS = {
     "resolv": "cat /etc/resolv.conf",
     "wipefs": f"wipefs --json {BY_ID}<drive>",
     "pvs": "pvs --reportformat json -o pv_name,vg_name",
-    "processes": "cat /proc/[0-9]*/comm 2>/dev/null | grep -E '^(qemu-system-|qemu-kvm$)'",
+    "processes": "cat /proc/[0-9]*/comm 2>/dev/null | grep -E '^(qemu-system-|(qemu-)?kvm$)'",
 }
 
 

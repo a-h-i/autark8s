@@ -641,6 +641,12 @@ def test_a_running_vm_is_a_warning_and_no_refusal():
     assert result["warnings"] == ["1 VM runs on the server (qemu-kvm): the install ends it"]
 
 
+def test_a_vm_named_as_proxmox_names_it_is_a_warning():
+    result = guard(observed(processes="kvm\nkvm\n"))
+    assert (result["ok"], result["errors"]) == (True, [])
+    assert result["warnings"] == ["2 VMs run on the server (kvm): the install ends them"]
+
+
 def test_running_vms_are_counted_in_one_warning():
     result = guard(observed(processes="qemu-kvm\nqemu-system-x86\nqemu-kvm\n"))
     assert result["warnings"] == ["3 VMs run on the server (qemu-kvm, qemu-system-x86): the install ends them"]
@@ -772,7 +778,7 @@ def test_a_guard_whose_input_could_not_be_read_does_not_hold():
     result = guard(observed(processes={"rc": 0, "stdout": ""}))
     assert result["ok"] is False
     assert result["errors"] == [
-        "observation processes printed nothing: cat /proc/[0-9]*/comm 2>/dev/null | grep -E '^(qemu-system-|qemu-kvm$)'"
+        "observation processes printed nothing: cat /proc/[0-9]*/comm 2>/dev/null | grep -E '^(qemu-system-|(qemu-)?kvm$)'"
     ]
 
 

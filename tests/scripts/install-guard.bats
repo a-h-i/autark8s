@@ -38,14 +38,14 @@ load linux-only
   done
 }
 
-@test "the running-process probe finds a process named as a VM's on this machine, and not libvirt's daemon" {
+@test "the running-process probe finds the processes named as a VM's on this machine, and no other" {
   linux_only "the probes run on the server's Linux, and this test runs them here"
   cmd=$(python3 -I "$guard" --commands "$fx/host-1.declared.json" | yq -p json '.[] | select(.key == "processes") | .cmd')
   # A script, so the process is named after it: a copied multi-call binary,
   # such as uutils' sleep, refuses to run under another name. No `exec sleep`,
   # or the name becomes sleep.
   pids=()
-  for name in qemu-system-zz libvirtd-zz; do
+  for name in qemu-system-zz qemu-kvm kvm libvirtd-zz kvm-zz; do
     printf '#!/bin/sh\nsleep "$1"\n' >"$BATS_TEST_TMPDIR/$name"
     chmod +x "$BATS_TEST_TMPDIR/$name"
     "$BATS_TEST_TMPDIR/$name" 30 &
@@ -57,6 +57,11 @@ load linux-only
     kill "$pid" || true
   done
   [ "$status" -eq 0 ]
-  [[ "$output" == *qemu-system-zz* ]]
+  for name in qemu-system-zz qemu-kvm kvm; do
+    grep -qx "$name" <<<"$output" || {
+      echo "$name was not found"; return 1
+    }
+  done
   [[ "$output" != *libvirtd-zz* ]]
+  [[ "$output" != *kvm-zz* ]]
 }
