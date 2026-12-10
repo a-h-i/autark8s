@@ -93,3 +93,18 @@ A spike on the workstation (Fedora 45, NetworkManager, firewalld, systemd-resolv
 - **`br_netfilter` was not loaded.** If something loads it, such as a container runtime for Kubernetes, host-to-host frames on the bridge pass through the firewall too.
 
 Not tried: IPv6; an MTU other than 1500; a firewalld reload or a Docker restart while the network is up, which may remove the runtime rules; a workstation without firewalld, or with `ufw`; the address allow-list and the overlap check; a real host with its own bridges and nodes behind the tap.
+
+## The root daemon on the workstation, tried 2026-12-10
+
+`autark8s-dev-netd` at `3fdcbe5` (#211), installed by its live proof (`dev-platform/tests/net-live/run`) on Fedora 45 with SELinux enforcing, firewalld 2.5.2 and Docker 29.10.1. 54 checks passed, none failed.
+
+- **The six requests work, and each is idempotent.** Two host VMs run by the user on the uplinks reached each other and the internet, and the workstation reached them by address and by `.internal` name.
+- **The limits refuse:** a public range, a range that overlaps a route, a VLAN outside 4000 to 4091, a domain outside `.internal`, a resolver off the bridge, and a user outside the group.
+- **A firewalld reload and a Docker restart change nothing.** After each, the network worked with no request repeated: the zone binding, the NAT table and the rules in `DOCKER-USER` were all still there. Why they survive was not looked into.
+- **A forged source and forwarded IPv6 are dropped,** and the host still reaches the internet.
+- **Removal leaves nothing:** no interface, table, rule, zone binding or routed domain.
+- **The daemon exits when idle** and the socket starts it again. It runs in the SELinux domain `unconfined_service_t`.
+- **systemd cannot give the unit one sysctl path.** `ReadWritePaths=/proc/sys/net/ipv4/ip_forward` beside `ProtectKernelTunables=yes` is refused by SELinux (`mounton` on `sysctl_net_t`), and the unit fails with `226/NAMESPACE`.
+- **A single ping right after an unanswered one can fail falsely.** The first leaves a neighbour entry still resolving for about 3 seconds, and the next packet fails with it. A check that expects an answer must retry.
+
+Not tried: a workstation without firewalld or Docker, or with `ufw`; two users with a network each; `br_netfilter` loaded; a real installed host with nodes behind the tap.
