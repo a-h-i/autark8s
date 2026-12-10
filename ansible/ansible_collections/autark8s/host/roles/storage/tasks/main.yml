@@ -17,6 +17,12 @@
       has_passphrase: "{{ luks_passphrase is defined }}"
       check_mode: "{{ ansible_check_mode }}"
 
+- name: Start libvirt's QEMU socket, which the observation asks for the host's VMs
+  ansible.builtin.systemd_service:
+    name: virtqemud.socket
+    state: started
+  when: not ansible_check_mode
+
 - name: Assemble arrays and open LUKS volumes the host file names
   ansible.builtin.include_tasks: prepare.yml
   when: not ansible_check_mode
