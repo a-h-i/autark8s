@@ -1,0 +1,90 @@
+name: ci
+# A pull request's checks, behind one result for the branch rules to require: `gate`. It runs check, and
+# each other workflow below whose `on.push.paths` match a file the pull request changes, or all of them
+# when this file changes; a workflow it skips counts as passed. On main each workflow runs on its own push.
+on:
+  pull_request:
+permissions:
+  contents: read
+# A newer run cancels an older one of the same pull request.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      python-unit: ${{ steps.match.outputs.python-unit }}
+      selinux: ${{ steps.match.outputs.selinux }}
+      host-vm: ${{ steps.match.outputs.host-vm }}
+      images: ${{ steps.match.outputs.images }}
+      install-vm: ${{ steps.match.outputs.install-vm }}
+    steps:
+      # The merge commit and its first parent, the base branch's tip.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      # GitHub's paths semantics: a file matches when the last pattern that matches it has no `!`.
+      - name: The workflows whose paths the pull request changes
+        id: match
+        run: |
+          changed=$(git diff --name-only HEAD^1 HEAD)
+          for workflow in python-unit selinux host-vm images install-vm; do
+            run=false
+            if grep -qx .github/workflows/ci.yaml <<< "$changed"; then
+              run=true
+            else
+              mapfile -t patterns < <(yq '.on.push.paths[]' ".github/workflows/$workflow.yaml")
+              while IFS= read -r file; do
+                hit=false
+                for pattern in "${patterns[@]}"; do
+                  case $pattern in
+                    '!'*) case $file in ${pattern#!}) hit=false ;; esac ;;
+                    *) case $file in $pattern) hit=true ;; esac ;;
+                  esac
+                done
+                if [[ $hit == true ]]; then
+                  run=true
+                  break
+                fi
+              done <<< "$changed"
+            fi
+            echo "$workflow: $run" >> "$GITHUB_STEP_SUMMARY"
+            echo "$workflow=$run" >> "$GITHUB_OUTPUT"
+          done
+  check:
+    uses: ./.github/workflows/check.yaml
+  python-unit:
+    needs: changes
+    if: needs.changes.outputs.python-unit == 'true'
+    uses: ./.github/workflows/python-unit.yaml
+    permissions:
+      contents: read
+      pull-requests: write
+  selinux:
+    needs: changes
+    if: needs.changes.outputs.selinux == 'true'
+    uses: ./.github/workflows/selinux.yaml
+  host-vm:
+    needs: changes
+    if: needs.changes.outputs.host-vm == 'true'
+    uses: ./.github/workflows/host-vm.yaml
+  images:
+    needs: changes
+    if: needs.changes.outputs.images == 'true'
+    uses: ./.github/workflows/images.yaml
+    permissions:
+      contents: read
+      security-events: write
+  install-vm:
+    needs: changes
+    if: needs.changes.outputs.install-vm == 'true'
+    uses: ./.github/workflows/install-vm.yaml
+  gate:
+    if: always()
+    needs: [changes, check, python-unit, selinux, host-vm, images, install-vm]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every job passed or was skipped
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1

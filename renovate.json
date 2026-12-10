@@ -236,6 +236,21 @@
       "description": "The Gateway API CRDs are vendored and move only when Envoy Gateway and Cilium support the version: listed on the dashboard, no pull request",
       "matchDepNames": ["kubernetes-sigs/gateway-api"],
       "dependencyDashboardApproval": true
+    },
+    {
+      "description": "A tool in autark8s-tools/mise.toml has no lockfile beside it: lock again the platform's and the fixture's, which include it",
+      "matchManagers": ["mise"],
+      "matchFileNames": ["autark8s-tools/mise.toml"],
+      "postUpgradeTasks": {
+        "commands": [
+          "mise trust mise.toml",
+          "mise trust fixture-projects/forgejo/mise.toml",
+          "mise lock",
+          "mise -C fixture-projects/forgejo lock"
+        ],
+        "fileFilters": ["mise.lock", "fixture-projects/forgejo/mise.lock"],
+        "executionMode": "branch"
+      }
     }
   ]
 }

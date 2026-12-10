@@ -14,7 +14,8 @@
 // deps/autark8s (freeBranch) and takes each version in turn: Snapshots.For gives the version's
 // Snapshot, an ordered list of Step values, and Pseudo is the snapshot of a version with none of its
 // own; a registered one adds steps after the pin step, such as AddFile for a file the project lacks, SignatureCheck for a block missing from the clusters' OCIRepository and MiseSetting for a key missing from mise.toml's [settings]. PinStep, the one step of the pseudo snapshot, moves every pin through the keys of its file
-// (mise.toml, ansible/requirements.yml, each cluster's main.tf and OCIRepository). The version's
+// (mise.toml, ansible/requirements.yml, each cluster's main.tf and OCIRepository). RenameHostSetting
+// renames a setting in every host file. The version's
 // changes become one commit. Run ends by asking to install the dependencies and printing each
 // version's release-notes link.
 package update

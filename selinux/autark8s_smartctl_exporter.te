@@ -1,4 +1,4 @@
-policy_module(autark8s_smartctl_exporter, 1.0.0)
+policy_module(autark8s_smartctl_exporter, 1.1.0)
 
 ########################################
 #
@@ -7,21 +7,48 @@ policy_module(autark8s_smartctl_exporter, 1.0.0)
 
 autark8s_collector_template(smartctl_exporter)
 
-gen_require(`
-	type fsadm_t;
-')
+# smartctl's own domain, entered only through smartctl's file label, never the distribution's disk tools'.
+type autark8s_smartctl_t;
+type autark8s_smartctl_exec_t;
+domain_type(autark8s_smartctl_t)
+domain_entry_file(autark8s_smartctl_t, autark8s_smartctl_exec_t)
+role system_r types autark8s_smartctl_t;
 
-# smartctl runs in the distribution's domain for disk tools, which has the drives.
 corecmd_search_bin(autark8s_smartctl_exporter_t)
-fstools_domtrans(autark8s_smartctl_exporter_t)
+domtrans_pattern(autark8s_smartctl_exporter_t, autark8s_smartctl_exec_t, autark8s_smartctl_t)
 # The unit sets NoNewPrivileges.
-allow autark8s_smartctl_exporter_t fsadm_t:process2 nnp_transition;
+allow autark8s_smartctl_exporter_t autark8s_smartctl_t:process2 nnp_transition;
 # A smartctl run past its timeout is killed.
-allow autark8s_smartctl_exporter_t fsadm_t:process sigkill;
+allow autark8s_smartctl_exporter_t autark8s_smartctl_t:process sigkill;
 # smartctl starts with a clean environment, rlimits and signal state.
-dontaudit autark8s_smartctl_exporter_t fsadm_t:process { noatsecure rlimitinh siginh };
+dontaudit autark8s_smartctl_exporter_t autark8s_smartctl_t:process { noatsecure rlimitinh siginh };
 
 # The drives to scan, by their names under /dev/disk/by-id.
 dev_list_all_dev_nodes(autark8s_smartctl_exporter_t)
 dev_read_generic_symlinks(autark8s_smartctl_exporter_t)
 storage_getattr_fixed_disk_dev(autark8s_smartctl_exporter_t)
+
+########################################
+#
+# smartctl: reads each drive's SMART and NVMe health, and prints it to the exporter
+#
+
+# SMART and NVMe admin commands, sent by ioctl on a drive opened read-only.
+allow autark8s_smartctl_t self:capability { sys_admin sys_rawio };
+storage_raw_read_fixed_disk(autark8s_smartctl_t)
+dev_read_generic_symlinks(autark8s_smartctl_t)
+
+# The exporter's pipes and /dev/null, which smartctl inherits.
+allow autark8s_smartctl_t autark8s_smartctl_exporter_t:fd use;
+allow autark8s_smartctl_t autark8s_smartctl_exporter_t:fifo_file { getattr write };
+allow autark8s_smartctl_t autark8s_smartctl_exporter_t:process sigchld;
+dev_rw_null(autark8s_smartctl_t)
+
+# The drive database, the drives' attributes in /sys, and what a program reads to start.
+files_read_etc_files(autark8s_smartctl_t)
+files_read_usr_files(autark8s_smartctl_t)
+dev_read_sysfs(autark8s_smartctl_t)
+kernel_read_system_state(autark8s_smartctl_t)
+libs_use_ld_so(autark8s_smartctl_t)
+libs_use_shared_libs(autark8s_smartctl_t)
+miscfiles_read_localization(autark8s_smartctl_t)
