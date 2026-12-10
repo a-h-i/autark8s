@@ -1,14 +1,10 @@
-## Breaking
-
-- One package, `autark8s-host` from `rpm.autark8s.org`, now brings every distribution package a host needs, and the roles install none themselves.
-  - **An install needs more of the network:** the new system installs its packages itself at the end of the install, so the server must reach `rpm.autark8s.org` and AlmaLinux's and EPEL's mirrors then, not only `install_tree`. Allow them before you install a host.
-  - **On a host you already have,** the next `autark8s-ansible host <host> --apply` or `storage <host> --apply` installs `autark8s-host`. That installs the packages the host lacks, and they may upgrade packages it already has.
-  - **HAProxy is now on every host.** On a host that runs no control plane it is stopped and disabled, where it was uninstalled before. Such a host lacks it until that run, so its dry run of `host` names the missing packages and shows nothing more. The dry run of `storage` is complete on every host: read it before the `host` run, which applies the storage plan too.
-  - A host that has every package and lacks only `autark8s-host` gets one line about it, and its whole dry run.
-  - The `storage` playbook now adds the autark8s repository and EPEL too, as `host` does.
-
 ## Changed
 
+- One package, `autark8s-host` from `rpm.autark8s.org`, now brings every distribution package a host needs, and the roles install none themselves. There is nothing to do to take it.
+  - **A host you already have** gets the package on its next `autark8s-ansible host <host> --apply` or `storage <host> --apply`. The `storage` playbook now adds the autark8s repository and EPEL too, as `host` does.
+  - **HAProxy stays installed on a host that runs no control plane,** stopped and disabled, where it was uninstalled before.
+  - **A dry run of `host` on a host that lacks one of the packages** names the missing packages and shows nothing more until a run with `--apply` installs them. A host that lacks only `autark8s-host` itself gets one line about it and its whole dry run. The dry run of `storage` is complete on every host.
+  - **An install needs more of the network:** the new system installs its packages itself at the end of the install, so the server must reach `rpm.autark8s.org` and AlmaLinux's and EPEL's mirrors then, not only `install_tree`.
 - Flux refuses the platform's Kubernetes artifact without a valid cosign signature from the platform's release workflow, and the autark8s tools verify it the same way before they use it. The tools also refuse a release on `ghcr.io` whose tag names a commit that is not on the repository's `main` branch. Flux's source-controller must reach `rekor.sigstore.dev`; the tools must also reach `api.github.com`. `autark8s add cluster:kubernetes` writes the check for an artifact at `oci://ghcr.io/<owner>/<repo>/kubernetes`; any other address is not verified, and the command warns. For a cluster made before this release, `autark8s update` writes the block below into the `OCIRepository` in `kubernetes/<cluster>/<cluster>.autark8s.yaml`, under `spec:`, when the artifact is at that address and the cluster has no `verify` yet. The block, for reference:
 
   ```yaml
