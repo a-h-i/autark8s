@@ -968,3 +968,47 @@ func TestAMirrorWithoutADigestWhoseTagMatchesIsWarnedAboutAndGetsNoDigest(t *tes
 		t.Errorf("no warning about cluster b:\n%s", res.out)
 	}
 }
+
+// releaseAgeLines is what init writes into mise.toml's [settings] to exempt the release's tools from mise's minimum release age.
+const releaseAgeLines = "# A new release of autark8s installs without mise's minimum release age; `autark8s update` verifies its attestation itself.\n" +
+	"minimum_release_age_excludes = [\"autark8s\", \"autark8s-tools\"]\n"
+
+func TestAProjectMadeBeforeTheReleaseAgeExcludesGetsThemInV004sCommitAsInitWritesThem(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	want := read(t, root, "mise.toml")
+	if !strings.Contains(want, releaseAgeLines) {
+		t.Fatalf("init does not write the excludes:\n%s", want)
+	}
+	write(t, root, "mise.toml", strings.Replace(want, releaseAgeLines, "", 1))
+	git(t, root, "commit", "-qam", "mise.toml as v0.0.2 wrote it")
+
+	if _, err := runUpdate(t, root, update.Options{
+		Releases: releases(pinned, "v0.0.3", "v0.0.4"), Snapshots: update.Registered(), Yes: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, root, "mise.toml"); got != bump(want, "v0.0.4") {
+		t.Errorf("mise.toml:\n%s\nwant:\n%s", got, bump(want, "v0.0.4"))
+	}
+	changed := strings.Fields(git(t, root, "diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"))
+	if !slices.Contains(changed, "mise.toml") {
+		t.Errorf("v0.0.4's commit does not change mise.toml: %v", changed)
+	}
+}
+
+func TestAProjectThatListsTheReleaseAgeExcludesKeepsThemAsTheyAre(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	mine := "minimum_release_age_excludes = [\"autark8s\", \"jq\"] # mine\n"
+	write(t, root, "mise.toml", strings.Replace(read(t, root, "mise.toml"), releaseAgeLines, mine, 1))
+	git(t, root, "commit", "-qam", "my own excludes")
+	before := read(t, root, "mise.toml")
+
+	if _, err := runUpdate(t, root, update.Options{
+		Releases: releases(pinned, "v0.0.3", "v0.0.4"), Snapshots: update.Registered(), Yes: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, root, "mise.toml"); got != bump(before, "v0.0.4") {
+		t.Errorf("mise.toml:\n%s\nwant:\n%s", got, bump(before, "v0.0.4"))
+	}
+}
