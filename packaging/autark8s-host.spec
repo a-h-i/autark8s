@@ -1,0 +1,57 @@
+Name:           autark8s-host
+Version:        0.1.0
+Release:        1%{?dist}
+Summary:        Every package an autark8s host needs
+License:        MPL-2.0
+URL:            https://autark8s.org
+BuildArch:      noarch
+# No version on any of them: a newer autark8s-host never upgrades a package a host has.
+# Time, the firewall, and what Ansible's libvirt modules import.
+Requires:       chrony
+Requires:       nftables
+Requires:       python3-libvirt
+Requires:       python3-lxml
+# Storage.
+Requires:       mdadm
+Requires:       cryptsetup
+Requires:       gdisk
+Requires:       lvm2
+# VMs.
+Requires:       qemu-kvm
+Requires:       libvirt-daemon-kvm
+Requires:       libvirt-client
+# The API proxy, and the tools that label its SELinux ports.
+Requires:       haproxy
+Requires:       policycoreutils-python-utils
+# The SMART exporter runs smartctl, and tar unpacks it.
+Requires:       smartmontools
+Requires:       tar
+# The collectors' SELinux policy.
+Requires:       autark8s-selinux-libvirt-exporter
+Requires:       autark8s-selinux-smartctl-exporter
+# Diagnosis, live: the whole host, I/O per process, and the VMs.
+Requires:       btop
+Requires:       iotop-c
+Requires:       virt-top
+# Diagnosis, history: every process's use, every minute.
+Requires:       atop
+# Diagnosis: the drives, the network, and everyday tools.
+Requires:       nvme-cli
+Requires:       tcpdump
+Requires:       mtr
+Requires:       bind-utils
+Requires:       iperf3
+Requires:       lsof
+Requires:       strace
+Requires:       ncdu
+Requires:       tmux
+
+%description
+Installs every package an autark8s host needs, and holds no file of its own.
+On AlmaLinux some of them come from EPEL.
+
+%files
+
+%changelog
+* Thu Dec 10 2026 autark8s maintainers <maintainers@autark8s.org> - 0.1.0-1
+- The packages the host collection's roles use.

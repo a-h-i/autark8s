@@ -16,7 +16,7 @@ The SELinux policy for the collectors autark8s runs on a host, in refpolicy's la
 | `publish`                    | Publishes, signed, each package `make rpm` built that `rpm.autark8s.org` doesn't have yet, and the signing key and each distribution's `autark8s.repo` for adding the repo by hand; CI runs it on `main`         |
 | `sign-repo`                  | Signs packages and a repo's `repomd.xml` in the image, with the signing subkey from `RPM_SIGNING_KEY`                                                                                                            |
 | `check-rules`                | Checks that a compiled policy grants each permission a `.checks` file lists, unconditionally, with `sesearch`                                                                                                    |
-| `Makefile`                   | Builds, diffs and checks, in the distribution's build-tools image                                                                                                                                                |
+| `Makefile`                   | Builds, diffs and checks, in the distribution's build-tools image; `make rpm` also builds `autark8s-host` from `packaging/autark8s-host.spec`, and `publish` publishes it with the policy's packages             |
 
 ## Build, diff and check
 
@@ -26,8 +26,8 @@ Run from this folder. Each target runs in `images/<DIST>-build-tools`, against t
 make DIST=alma          # each module's .pp
 make diff DIST=alma     # sediff.txt: the release's policy with the modules, against it as shipped
 make check DIST=alma    # the policy with the modules grants what each .checks file lists
-make rpm DIST=alma      # the packages from autark8s-selinux.spec, linted with rpmlint
-make test-rpm DIST=alma # install, upgrade and erase them in the image, checking the policy store
+make rpm DIST=alma      # the packages from autark8s-selinux.spec and packaging/autark8s-host.spec, linted with rpmlint
+make test-rpm DIST=alma # install, upgrade and erase the policy's packages in the image, checking the policy store
 make clean
 ```
 

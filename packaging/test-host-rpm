@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Check that everything the autark8s-host package `make rpm` built requires can be
+# installed on the distribution: each requirement is a package built beside it, or one
+# the image's repositories provide. Nothing is installed.
+# Usage: packaging/test-host-rpm DIST, from the repository's root, in the distribution's
+# build-tools image; `make -C selinux test-rpm` runs it. It reads the repositories'
+# metadata from the network.
+set -euo pipefail
+[[ $# -eq 1 ]] || {
+  echo "usage: packaging/test-host-rpm alma|fedora" >&2
+  exit 2
+}
+dist=$1
+rpms=(selinux/build/"$dist"*/rpm/RPMS/noarch/*.rpm)
+host=(selinux/build/"$dist"*/rpm/RPMS/noarch/autark8s-host-*.rpm)
+[[ -f ${host[0]} ]] || {
+  echo "no autark8s-host package built for $dist: run make -C selinux rpm DIST=$dist" >&2
+  exit 1
+}
+built=$(rpm -qp --qf '%{NAME}\n' "${rpms[@]}")
+
+failed=0
+count=0
+while IFS= read -r requirement; do
+  count=$((count + 1))
+  grep -qxF "$requirement" <<<"$built" && continue
+  [[ -n $(dnf -q repoquery --whatprovides "$requirement" 2>/dev/null) ]] && continue
+  echo "FAIL $dist: nothing provides $requirement"
+  failed=1
+done < <(rpm -qp --requires "${host[0]}" | awk '$1 !~ /^rpmlib\(/ { print $1 }')
+
+[[ $count -gt 0 ]] || {
+  echo "FAIL $dist: $(basename "${host[0]}") requires nothing"
+  failed=1
+}
+if [[ $failed -eq 0 ]]; then
+  echo "PASS $dist: the $count packages autark8s-host requires can be installed"
+fi
+exit "$failed"
