@@ -166,6 +166,6 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
 
 ## 2026-12-10: a network forwards no IPv6
 
-- **Decided (the lead, in a brief to the worker on #211; Ahmed has not confirmed):** the workstation drops IPv6 forwarded from a network's bridge and its VLAN interfaces. IPv6 to the workstation itself stays.
+- **Decided (Ahmed, confirming the lead's brief to the worker on #211):** the workstation drops IPv6 forwarded from a network's bridge and its VLAN interfaces. IPv6 to the workstation itself stays.
 - **Why:** the forged-source rule matched IPv4 only, IPv6 forwarding is on on the workstation, and a network has no IPv6 range to allow.
 - **Changes when:** a network gets an IPv6 range. Then the rule becomes the same source check as for IPv4.
