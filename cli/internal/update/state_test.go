@@ -1,0 +1,61 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package update
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestContinueRefusesAFileWithConflictMarkersOrYAMLThatDoesNotParse(t *testing.T) {
+	cases := []struct {
+		name, file, content string
+		why                 string // empty: the file is accepted
+	}{
+		{"a clean YAML file", "a.yaml", "a: 1\nb:\n  - c\n", ""},
+		{"a clean YAML file of several documents", "a.yml", "a: 1\n---\nb: 2\n", ""},
+		{"an empty YAML file", "a.yaml", "", ""},
+		{"git's opening marker", "a.yaml", "a: 1\n<<<<<<< ours\nb: 2\n", "conflict markers"},
+		{"git's separator", "a.txt", "x\n=======\ny\n", "conflict markers"},
+		{"git's closing marker", "a.txt", "x\n>>>>>>> theirs\n", "conflict markers"},
+		{"git's base marker", "a.txt", "x\n||||||| base\ny\n", "conflict markers"},
+		{"a marker is a marker in any file", "script.sh", "<<<<<<< ours\n", "conflict markers"},
+		{"markers in YAML are named as markers, not as a parse error", "a.yaml", "<<<<<<< ours\na: 1\n=======\na: 2\n>>>>>>> theirs\n", "conflict markers"},
+		{"a marker not at the start of a line is text", "a.txt", "see <<<<<<< here\n  =======\n", ""},
+		{"YAML that does not parse", "a.yaml", "a: [1\n", "not valid YAML"},
+		{"YAML that does not parse, .yml", "a.yml", "a: 1\n\tb: 2\n", "not valid YAML"},
+		{"a file that is not YAML is not parsed", "a.txt", "a: [1\n", ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			if err := os.WriteFile(filepath.Join(root, c.file), []byte(c.content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			got := unfixed(root, []string{c.file})
+			if c.why == "" {
+				if len(got) != 0 {
+					t.Fatalf("refused: %v", got)
+				}
+				return
+			}
+			if len(got) != 1 || got[0].File != c.file || !strings.Contains(got[0].Why, c.why) {
+				t.Fatalf("got %v, want %s refused for %q", got, c.file, c.why)
+			}
+		})
+	}
+}
+
+func TestContinueIgnoresAFileThatIsGoneAndChecksOnlyTheNamedOnes(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "other.yaml"), []byte("a: [1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := unfixed(root, []string{"gone.yaml"}); len(got) != 0 {
+		t.Errorf("refused %v", got)
+	}
+}

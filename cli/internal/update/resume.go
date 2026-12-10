@@ -1,0 +1,151 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// resume.go holds what happens to an update that stopped: the stop's message, --continue and --abort.
+
+package update
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// stop saves the state of an update that stopped at version v, with the files its steps changed uncommitted, and
+// prints what the operator must do.
+func (o Options) stop(st *state, v string, changed []string, stopped []Unsettled) error {
+	st.Stopped, st.Changed, st.Named, st.Added = v, changed, nil, nil
+	for _, u := range stopped {
+		st.Named = append(st.Named, u.File)
+	}
+	for _, f := range stageable(o.Root, changed) {
+		if _, err := git(o.Root, "ls-files", "--error-unmatch", f); err != nil {
+			st.Added = append(st.Added, f)
+		}
+	}
+	if err := st.save(o.Root); err != nil {
+		return err
+	}
+	committed := "none"
+	if len(st.Taken) > 0 {
+		committed = strings.Join(st.Taken, ", ")
+	}
+	fmt.Fprintf(o.Out, "stopped at %s on branch %s; committed: %s\n", v, st.Branch, committed)
+	fmt.Fprintln(o.Out, "fix these files, then go on or give up:")
+	for _, u := range stopped {
+		fmt.Fprintf(o.Out, "  %s: %s\n", u.File, u.Why)
+	}
+	o.printCommands(st)
+	return ErrStopped
+}
+
+// printCommands prints the commands that go on and give up, naming the CLI that started the update.
+func (o Options) printCommands(st *state) {
+	cli := "autark8s"
+	if v, err := parseVersion(st.StartedBy); err == nil {
+		cli = "mise exec autark8s@" + v.tag + " -- autark8s"
+	}
+	fmt.Fprintf(o.Out, "go on:   %s update --continue\ngive up: %s update --abort\n", cli, cli)
+}
+
+// refuseStopped is the answer to an update started while another is stopped.
+func (o Options) refuseStopped(st *state) error {
+	fmt.Fprintf(o.Out, "an update is stopped at %s on branch %s; go on or give up before starting another:\n", st.Stopped, st.Branch)
+	o.printCommands(st)
+	return ErrStopped
+}
+
+// stopped returns the update in progress, or an error when there is none.
+func (o Options) stopped() (*state, error) {
+	st, err := loadState(o.Root)
+	if err != nil {
+		return nil, err
+	}
+	if st == nil {
+		return nil, fmt.Errorf("no update is stopped")
+	}
+	return st, nil
+}
+
+// resumeArgs is the command line that runs --continue or --abort in the target's CLI.
+func (o Options) resumeArgs(flag string) []string {
+	args := []string{"update", flag}
+	if o.Yes && flag == "--continue" {
+		args = append(args, "--yes")
+	}
+	return args
+}
+
+// Continue commits the stopped version, once the files its stop named are fixed, and goes on with the versions
+// still to take. When the running CLI is not the target's, it runs the target's instead.
+func Continue(o Options) error {
+	st, err := o.stopped()
+	if err != nil {
+		return err
+	}
+	target, err := parseVersion(st.Target)
+	if err != nil {
+		return fmt.Errorf("the stopped update's target: %w", err)
+	}
+	if !o.isCLIOf(target) {
+		return o.handOff(st.Target, o.resumeArgs("--continue"))
+	}
+	if head, err := git(o.Root, "rev-parse", "--abbrev-ref", "HEAD"); err != nil {
+		return err
+	} else if head != st.Branch {
+		return fmt.Errorf("HEAD is %s, not the update's branch %s; check it out first", head, st.Branch)
+	}
+	if bad := unfixed(o.Root, st.Named); len(bad) > 0 {
+		lines := make([]string, len(bad))
+		for i, u := range bad {
+			lines[i] = fmt.Sprintf("  %s: %s", u.File, u.Why)
+		}
+		return fmt.Errorf("fix these files first:\n%s", strings.Join(lines, "\n"))
+	}
+	if err := commitAll(o.Root, commitMessage(st.Stopped), st.Changed); err != nil {
+		return fmt.Errorf("%s: %w", st.Stopped, err)
+	}
+	if o.committed(st, st.Stopped) {
+		st.Todo = nil
+	}
+	return o.proceed(st)
+}
+
+// Abort returns the project to where the update started: it checks out the ref the update started from,
+// discarding the stopped version's changes to tracked files, removes the files its steps added, deletes the
+// update's branch and removes the state. When the running CLI is not the target's, it runs the target's instead.
+func Abort(o Options) error {
+	st, err := o.stopped()
+	if err != nil {
+		return err
+	}
+	target, err := parseVersion(st.Target)
+	if err != nil {
+		return fmt.Errorf("the stopped update's target: %w", err)
+	}
+	if !o.isCLIOf(target) {
+		return o.handOff(st.Target, o.resumeArgs("--abort"))
+	}
+	args := []string{"checkout", "--force", st.Start}
+	if st.Detached {
+		args = []string{"checkout", "--force", "--detach", st.Start}
+	}
+	if _, err := git(o.Root, args...); err != nil {
+		return err
+	}
+	for _, f := range st.Added {
+		if err := os.Remove(filepath.Join(o.Root, filepath.FromSlash(f))); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	if _, err := git(o.Root, "branch", "-D", st.Branch); err != nil {
+		return err
+	}
+	if err := removeState(o.Root); err != nil {
+		return err
+	}
+	fmt.Fprintf(o.Out, "update aborted: back on %s, branch %s deleted\n", st.Start, st.Branch)
+	return nil
+}

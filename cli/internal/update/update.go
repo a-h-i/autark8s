@@ -26,6 +26,8 @@ type Options struct {
 	Version string
 	// Marked says this run was started by another CLI as the target's, so it never starts one.
 	Marked bool
+	// StartedBy is the release of the CLI that started a marked run, or "dev"; it is what the stop's commands name.
+	StartedBy string
 	// Handoff runs a command in dir with extra environment variables, passing its exit status on in its error.
 	Handoff  Handoff
 	Releases Releases
@@ -38,7 +40,8 @@ type Options struct {
 	Out       io.Writer
 }
 
-// TargetRunEnv is the environment variable that marks a run started as the target's CLI.
+// TargetRunEnv is the environment variable that marks a run started as the target's CLI; its value is the
+// release of the CLI that started it, or "dev".
 const TargetRunEnv = "AUTARK8S_UPDATE_TARGET_RUN"
 
 // Handoff runs a command in dir with env added to the environment, showing its output.
@@ -49,6 +52,11 @@ type Handoff func(dir string, env []string, name string, args ...string) error
 // each version, then offers to install the dependencies and prints the release-notes links. It changes files
 // only. When the running CLI is not the target's, it verifies and runs the target's instead (handOff).
 func Run(o Options) error {
+	if st, err := loadState(o.Root); err != nil {
+		return err
+	} else if st != nil {
+		return o.refuseStopped(st)
+	}
 	pins, err := readPins(o.Root)
 	if err != nil {
 		return err
@@ -86,7 +94,11 @@ func Run(o Options) error {
 		return nil
 	}
 	if !o.isCLIOf(target) {
-		return o.handOff(target.tag)
+		args := []string{"update", "--to", target.tag}
+		if o.Yes {
+			args = append(args, "--yes")
+		}
+		return o.handOff(target.tag, args)
 	}
 	steps, err := versionsBetween(current, target, releases, o.Snapshots.versions())
 	if err != nil {
@@ -96,37 +108,84 @@ func Run(o Options) error {
 	if err != nil {
 		return err
 	}
-	warnUnverified(o.Out, mirrors)
+	warnUnverified(o.Out, mirrorRefs(mirrors))
 	branch, err := freeBranch(o.Root)
 	if err != nil {
 		return err
+	}
+	st := &state{Branch: branch, StartedBy: o.startedBy(), Target: target.tag, Todo: steps, Digests: digests, Mirrors: mirrorRefs(mirrors)}
+	if st.Start, err = git(o.Root, "symbolic-ref", "--short", "-q", "HEAD"); err != nil {
+		st.Detached = true
+		if st.Start, err = git(o.Root, "rev-parse", "HEAD"); err != nil {
+			return err
+		}
 	}
 	if _, err := git(o.Root, "checkout", "-b", branch); err != nil {
 		return err
 	}
 	fmt.Fprintf(o.Out, "updating %s to %s on branch %s\n", current.tag, target.tag, branch)
-	var taken []string
-	for _, v := range steps {
-		if err := o.apply(v, digests); err != nil {
+	return o.proceed(st)
+}
+
+// proceed takes the versions still to take, one commit each, until the target, a version deployed on its own
+// or a stop, and ends the update when none is left.
+func (o Options) proceed(st *state) error {
+	for len(st.Todo) > 0 {
+		v := st.Todo[0]
+		st.Todo = st.Todo[1:]
+		changed, stopped, err := o.apply(st, v)
+		if err != nil {
 			return fmt.Errorf("%s: %w", v, err)
 		}
-		fmt.Fprintf(o.Out, "committed %s\n", v)
-		taken = append(taken, v)
-		// A DeployAlone version ends the update short of the target; the install prompt and the notes still follow.
-		if v != target.tag && o.Snapshots.For(v).DeployAlone {
-			fmt.Fprintf(o.Out, "%s must be deployed on its own, so the update ends here, short of %s: merge %s, deploy %s by its release notes, then run update again for the rest\n", v, target.tag, branch, v)
+		if len(stopped) > 0 {
+			return o.stop(st, v, changed, stopped)
+		}
+		if err := commit(o.Root, commitMessage(v), changed); err != nil {
+			return fmt.Errorf("%s: %w", v, err)
+		}
+		if o.committed(st, v) {
 			break
 		}
+	}
+	return o.finish(st)
+}
+
+// committed records a version as taken and says whether it ends the update: a version deployed on its own that
+// is not the target does, and the install prompt and the notes still follow.
+func (o Options) committed(st *state, v string) bool {
+	fmt.Fprintf(o.Out, "committed %s\n", v)
+	st.Taken = append(st.Taken, v)
+	if v == st.Target || !o.Snapshots.For(v).DeployAlone {
+		return false
+	}
+	fmt.Fprintf(o.Out, "%s must be deployed on its own, so the update ends here, short of %s: merge %s, deploy %s by its release notes, then run update again for the rest\n", v, st.Target, st.Branch, v)
+	return true
+}
+
+// finish ends an update: the state goes, the dependencies are asked for, and the notes and the warnings are printed.
+func (o Options) finish(st *state) error {
+	if err := removeState(o.Root); err != nil {
+		return err
 	}
 	if err := o.install(); err != nil {
 		return err
 	}
 	fmt.Fprintln(o.Out, "release notes:")
-	for _, v := range taken {
+	for _, v := range st.Taken {
 		fmt.Fprintf(o.Out, "  %s: https://github.com/%s/releases/tag/%s\n", v, Repository, v)
 	}
-	warnUnverified(o.Out, mirrors)
+	warnUnverified(o.Out, st.Mirrors)
 	return nil
+}
+
+func commitMessage(version string) string { return "chore(deps): update autark8s to " + version }
+
+func mirrorRefs(mirrors []pin) []mirrorRef {
+	out := make([]mirrorRef, len(mirrors))
+	for i, p := range mirrors {
+		out[i] = mirrorRef{p.file, p.artifact}
+	}
+	return out
 }
 
 // verify checks every version before a file changes: the autark8s-tools archive of the last version, which
@@ -186,9 +245,9 @@ func (v verified) Digest(_, tag string, _ bool) (string, error) {
 }
 
 // warnUnverified names each cluster on a mirror and its artifact: its Flux deploys the release without a check.
-func warnUnverified(out io.Writer, mirrors []pin) {
-	for _, p := range mirrors {
-		fmt.Fprintf(out, "warning: cluster %s takes the platform from %s, a mirror; its Flux deploys each release unverified\n", strings.Split(p.file, "/")[1], p.artifact)
+func warnUnverified(out io.Writer, mirrors []mirrorRef) {
+	for _, m := range mirrors {
+		fmt.Fprintf(out, "warning: cluster %s takes the platform from %s, a mirror; its Flux deploys each release unverified\n", strings.Split(m.File, "/")[1], m.Artifact)
 	}
 }
 
@@ -225,10 +284,10 @@ func (o Options) isCLIOf(target version) bool {
 	return err == nil && running.compare(target) == 0
 }
 
-// handOff verifies the target's CLI and runs it as `autark8s update` from the project, with --to the target, --yes
-// when given and TargetRunEnv set, and returns its result. A CLI that fails the check is not run. A run already
-// marked as the target's fails instead, naming both versions.
-func (o Options) handOff(target string) error {
+// handOff verifies the target's CLI and runs it from the project with args and TargetRunEnv set to this CLI's
+// release, and returns its result. A CLI that fails the check is not run. A run already marked as the target's
+// fails instead, naming both versions.
+func (o Options) handOff(target string, args []string) error {
 	running := o.Version
 	if running == "" {
 		running = "a dev build"
@@ -236,15 +295,11 @@ func (o Options) handOff(target string) error {
 	if o.Marked {
 		return fmt.Errorf("started as the CLI of %s, but this is %s; a run does not start another", target, running)
 	}
-	args := []string{"update", "--to", target}
-	if o.Yes {
-		args = append(args, "--yes")
-	}
 	ran := false
 	err := o.Verify.CLI(target, func(cli string) error {
 		ran = true
 		fmt.Fprintf(o.Out, "running the CLI of %s, verified (this is %s)\n", target, running)
-		return o.Handoff(o.Root, []string{TargetRunEnv + "=1"}, cli, args...)
+		return o.Handoff(o.Root, []string{TargetRunEnv + "=" + o.startedBy()}, cli, args...)
 	})
 	if err != nil && !ran {
 		return fmt.Errorf("%s: the CLI is not verified, so it does not run: %w", target, err)
@@ -252,18 +307,32 @@ func (o Options) handOff(target string) error {
 	return err
 }
 
-// apply runs the version's snapshot with the verified digests and commits what it changed.
-func (o Options) apply(v string, digests Digests) error {
-	env := Env{Root: o.Root, Version: v, Digests: digests, Run: o.Run}
-	var changed []string
+// startedBy is the release of the CLI the operator ran: this one, or the one that handed off to it.
+func (o Options) startedBy() string {
+	if o.Marked && o.StartedBy != "" {
+		return o.StartedBy
+	}
+	if v, err := parseVersion("v" + strings.TrimPrefix(o.Version, "v")); err == nil {
+		return v.tag
+	}
+	return "dev"
+}
+
+// apply runs the version's snapshot with the verified digests. It returns the files the steps changed, and
+// the files a step could not settle.
+func (o Options) apply(st *state, v string) (changed []string, stopped []Unsettled, err error) {
+	env := Env{Root: o.Root, Version: v, Digests: verified(st.Digests), Run: o.Run}
 	for _, step := range o.Snapshots.For(v).Steps {
 		files, err := step.Apply(env)
 		changed = append(changed, files...)
-		if err != nil {
-			return err
+		var stop *Stop
+		if errors.As(err, &stop) {
+			stopped = append(stopped, stop.Files...)
+		} else if err != nil {
+			return changed, nil, err
 		}
 	}
-	return commit(o.Root, "chore(deps): update autark8s to "+v, changed)
+	return changed, stopped, nil
 }
 
 // install asks to run the commands that install what the new pins name, or prints them.

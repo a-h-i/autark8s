@@ -16,6 +16,10 @@
 // own; a registered one adds steps after the pin step, such as AddFile for a file the project lacks, SignatureCheck for a block missing from the clusters' OCIRepository and MiseSetting for a key missing from mise.toml's [settings]. PinStep, the one step of the pseudo snapshot, moves every pin through the keys of its file
 // (mise.toml, ansible/requirements.yml, each cluster's main.tf and OCIRepository). RenameHostSetting
 // renames a setting in every host file. The version's
-// changes become one commit. Run ends by asking to install the dependencies and printing each
+// changes become one commit, unless a step returns a Stop: the others still run, the version stays
+// uncommitted, the state is written to .git/autark8s-update/ and Run returns ErrStopped. Continue commits
+// the stopped version once unfixed finds the files the stop named fixed, and goes on; Abort returns the
+// project to where the update started. Both hand off to the target's CLI as Run does, and a second Run is
+// refused while one is stopped. Run ends by asking to install the dependencies and printing each
 // version's release-notes link.
 package update
