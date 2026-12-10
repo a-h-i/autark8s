@@ -114,7 +114,8 @@ empty_password_login() {
 }
 
 install_host() {
-  local standin=$1 state=$HOST_VM_STATE deadline started
+  local standin=$1 state=$HOST_VM_STATE deadline started packages
+  mapfile -t packages < <(repo_use head)
   rm -f "$state/stopping" "$state/install.ended"
   "standin_$standin"
   vm_say "starting the VM in $standin, run from memory, which stands in for a rescue system"
@@ -151,7 +152,7 @@ VARS
   started=$SECONDS
   if ! tree_exec "$state/tree-head" ansible install "$HOST_VM_NAME" --apply -- \
     -e "install_host=$HOST_VM_NAME" -e "erase_confirmed=$HOST_VM_NAME" \
-    -e "@$here/fixture/vars.yml" -e "@$state/install-connection.yml" -e "@$state/repo-head.yml" >"$state/install.log" 2>&1; then
+    -e "@$here/fixture/vars.yml" -e "@$state/install-connection.yml" "${packages[@]}" >"$state/install.log" 2>&1; then
     touch "$state/install.ended"
     tail -n 60 "$state/install.log" >&2
     vm_fail "the install playbook failed (install.log)"

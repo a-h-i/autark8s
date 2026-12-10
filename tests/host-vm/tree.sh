@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Sourced by the host VM test after vm.sh: makes a copy of the repo that describes the test's VM.
+# Sourced by the host VM test after vm.sh, with repo.sh: makes a copy of the repo that describes the test's VM.
 # The caller sets root (the repo), cache (the test's cache folder) and HOST_VM_STATE.
 #   make_tree <name> <git-ref|WORKTREE>  $HOST_VM_STATE/tree-<name>: the repo at that commit, or as it
 #                                        is on disk (a checkout, or a plain copy of one), in which a
@@ -90,9 +90,9 @@ tree_exec() {
 }
 
 tree_play() {
-  local tree=$1 playbook=$2 log=$3 repo=$HOST_VM_STATE/repo-${1##*/tree-}.yml packages=()
+  local tree=$1 playbook=$2 log=$3 packages
   shift 3
-  [[ ! -f $repo ]] || packages=(-e "@$repo")
+  mapfile -t packages < <(repo_use "${tree##*/tree-}")
   cat >"$HOST_VM_STATE/connection.yml" <<VARS
 ansible_port: $VM_PORT
 ansible_ssh_private_key_file: $HOST_VM_STATE/id_ed25519

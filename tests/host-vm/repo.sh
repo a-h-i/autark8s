@@ -5,15 +5,17 @@
 
 # Sourced by the host VM test after vm.sh and tree.sh: the VM gets a host's packages (autark8s-host and
 # the policy's) as a tree of the run builds them, not as rpm.autark8s.org has them.
-# The caller sets HOST_VM_STATE, and calls these from its own shell, never from a subshell.
+# The caller sets HOST_VM_STATE, and calls repo_serve and repo_build from its own shell, never from a subshell.
 #   repo_serve             serves $HOST_VM_STATE/rpm over HTTP on a free port of the loopback, which the VM
 #                          reaches at 10.0.2.2; the server ends when the calling script does, however it ends
 #   repo_build <name>      builds the packages of $HOST_VM_STATE/tree-<name> (make -C selinux rpm), and makes
-#                          rpm/<name> a repository of them, signed with the run's key (selinux/publish);
-#                          $HOST_VM_STATE/repo-<name>.yml then holds the two variables that point a playbook
-#                          at it, which tree_play and the install pass to that tree's playbooks
-#   repo_point_host <name> on a VM whose repository file names the server of the run that installed it,
-#                          which is gone: this run's server and key, as a host's repository stays where it is
+#                          rpm/<name> a repository of them, signed with the run's key (selinux/publish)
+#   repo_use <name>        the server now gives that tree's packages, and prints the options that point a
+#                          playbook at them (autark8s_repo_url and autark8s_repo_key); for a tree
+#                          repo_build built nothing for, it prints nothing. Every tree's packages are at
+#                          one address, as a host's repository stays where it is while its packages change
+#   repo_point_host        on a VM whose repository file names the server of the run that installed it,
+#                          which is gone: this run's server and key
 #   repo_stop              stops the server and forgets the key
 # The key is made for the run in the build-tools image: an ed25519 signing subkey, as the real one is. Its
 # secret part is only ever in this shell's memory; its public part is $HOST_VM_STATE/rpm-key.pub.
@@ -74,13 +76,17 @@ repo_build() {
   rm -f "$target/RPM-GPG-KEY-autark8s" "$target/almalinux/autark8s.repo"
   compgen -G "$target/almalinux/*/x86_64/repodata/repomd.xml.asc" >/dev/null \
     || vm_die "the tree $name made no signed repository ($log)"
-  printf 'autark8s_repo_url: http://10.0.2.2:%s/%s\nautark8s_repo_key: %s\n' "$REPO_PORT" "$name" "$HOST_VM_STATE/rpm-key.pub" \
-    >"$HOST_VM_STATE/repo-$name.yml"
+}
+
+repo_use() {
+  [[ -d $HOST_VM_STATE/rpm/$1 ]] || return 0
+  ln -sfn "$1" "$HOST_VM_STATE/rpm/now"
+  printf '%s\n' -e "autark8s_repo_url=http://10.0.2.2:$REPO_PORT/now" -e "autark8s_repo_key=$HOST_VM_STATE/rpm-key.pub"
 }
 
 repo_point_host() {
   # shellcheck disable=SC2016
-  vm_ssh "bash -s -- http://10.0.2.2:$REPO_PORT/$1 $(base64 -w0 <"$HOST_VM_STATE/rpm-key.pub")" <<'HOST' || vm_die "can't point the host at this run's packages"
+  vm_ssh "bash -s -- http://10.0.2.2:$REPO_PORT/now $(base64 -w0 <"$HOST_VM_STATE/rpm-key.pub")" <<'HOST' || vm_die "can't point the host at this run's packages"
 set -euo pipefail
 file=/etc/yum.repos.d/autark8s.repo
 grep -q '^baseurl=http://10\.0\.2\.2:' "$file" 2>/dev/null || exit 0
