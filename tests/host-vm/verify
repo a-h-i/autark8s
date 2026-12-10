@@ -8,7 +8,7 @@
 # Checks what the host playbook must leave on the host VM test's machine, as
 # tests/host-vm/fixture describes it: the volume groups and what they sit on,
 # the libvirt pools, the bridges, the firewall, the services, SSH's settings,
-# SELinux and the collectors' policy packages, and the API proxy, against
+# SELinux, the host's package and the collectors' policy packages, and the API proxy, against
 # stand-ins that use the certificate.
 # Prints one line for each expectation that fails, and exits 1 if any did.
 # tests/host-vm/run sends it to the VM and runs it there.
@@ -169,7 +169,7 @@ standin vm-b-cp-2 10.33.62.11
 standin vm-2 "$peer"
 
 is "SELinux" "Enforcing" getenforce
-for package in autark8s-selinux autark8s-selinux-libvirt-exporter autark8s-selinux-smartctl-exporter; do
+for package in autark8s-host autark8s-selinux autark8s-selinux-libvirt-exporter autark8s-selinux-smartctl-exporter; do
   ok "$package, installed and signed" bash -c "rpm -q --qf '%{DSAHEADER:pgpsig}' $package | grep -q 'Key ID'"
 done
 ok "no SELinux denial of an autark8s domain since boot" bash -c "! ausearch -m AVC,USER_AVC -ts boot 2>/dev/null | grep -q autark8s_"

@@ -1,9 +1,4 @@
 ---
-- name: Install the base packages
-  ansible.builtin.dnf:
-    name: [chrony, nftables, python3-libvirt, python3-lxml]
-    state: present
-
 - name: Remove firewalld, which nftables replaces
   ansible.builtin.dnf:
     name: firewalld

@@ -1,18 +1,51 @@
 ---
+# The install's kickstart writes the same key and repository file, and installs the same package.
+# A test of packages built locally sets autark8s_repo_url to its repository and autark8s_repo_key to its public key's file.
+- name: Look for autark8s-host, which requires every package a host needs
+  ansible.builtin.command: rpm --query autark8s-host # noqa command-instead-of-module
+  register: autark8s_repo_host
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: ansible_check_mode
+
+- name: Say what a dry run can't show before the host's packages are installed
+  ansible.builtin.debug:
+    msg: >-
+      A dry run installs nothing, and {{ inventory_hostname }} lacks autark8s-host, which brings every package the
+      roles use: nothing more is shown until a run with --apply installs it.
+  when: ansible_check_mode and autark8s_repo_host.rc != 0
+
+- name: End the dry run of a host without its packages
+  ansible.builtin.meta: end_host
+  when: ansible_check_mode and autark8s_repo_host.rc != 0
+
 # The key comes with this collection, from the signed release, not from the server that serves the packages.
 - name: Install the autark8s package signing key
   ansible.builtin.copy:
-    src: RPM-GPG-KEY-autark8s
+    src: "{{ autark8s_repo_key | default('RPM-GPG-KEY-autark8s') }}"
     dest: /etc/pki/rpm-gpg/RPM-GPG-KEY-autark8s
     owner: root
     group: root
     mode: "0644"
 
 - name: Add the autark8s package repository
-  ansible.builtin.yum_repository:
-    name: autark8s
-    description: autark8s
-    baseurl: https://rpm.autark8s.org/almalinux/$releasever/$basearch/
-    gpgcheck: true
-    repo_gpgcheck: true
-    gpgkey: file:///etc/pki/rpm-gpg/RPM-GPG-KEY-autark8s
+  ansible.builtin.template:
+    src: autark8s.repo.j2
+    dest: /etc/yum.repos.d/autark8s.repo
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Enable EPEL, which has some of a host's packages
+  ansible.builtin.dnf:
+    name: epel-release
+    state: present
+
+# The newest autark8s-host brings the packages added to it since; it never upgrades one the host has.
+- name: Install every package a host needs
+  ansible.builtin.dnf:
+    name: autark8s-host
+    state: latest # noqa package-latest
+    install_weak_deps: false
+    update_cache: true

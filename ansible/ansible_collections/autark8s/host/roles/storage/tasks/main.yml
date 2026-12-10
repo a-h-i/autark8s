@@ -17,12 +17,6 @@
       has_passphrase: "{{ luks_passphrase is defined }}"
       check_mode: "{{ ansible_check_mode }}"
 
-- name: Install the storage tools
-  ansible.builtin.dnf:
-    name: [mdadm, cryptsetup, gdisk, lvm2]
-    state: present
-  when: not ansible_check_mode
-
 - name: Assemble arrays and open LUKS volumes the host file names
   ansible.builtin.include_tasks: prepare.yml
   when: not ansible_check_mode

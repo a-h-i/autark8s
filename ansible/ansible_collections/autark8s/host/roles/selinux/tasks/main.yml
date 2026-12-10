@@ -8,39 +8,30 @@
       set SELINUX=permissive in /etc/selinux/config, run `touch /.autorelabel`, reboot, and run this playbook again.
     quiet: true
 
-- name: Look for the autark8s package repository
-  ansible.builtin.stat:
-    path: /etc/yum.repos.d/autark8s.repo
-  register: selinux_repository
+- name: Read each collector's unit
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+  loop: "{{ selinux_collector_units }}"
+  register: selinux_collector_status
 
-- name: Say what a dry run can't show before the autark8s repository is added
-  ansible.builtin.debug:
-    msg: A dry run adds no repository, so the rest of this role is not shown until the autark8s package repository is added.
-  when: ansible_check_mode and not selinux_repository.stat.exists
+- name: Read the domain each running collector is in
+  ansible.builtin.command: cat /proc/{{ item.status.MainPID }}/attr/current
+  loop: "{{ selinux_collector_status.results | rejectattr('status.MainPID', 'eq', '0') }}"
+  loop_control:
+    label: "{{ item.item }}"
+  register: selinux_collector_domains
+  changed_when: false
+  failed_when: false
+  check_mode: false
 
-- name: End the role in a dry run before the autark8s repository is added
-  ansible.builtin.meta: end_role
-  when: ansible_check_mode and not selinux_repository.stat.exists
-
-- name: Install the collectors' SELinux policy
-  ansible.builtin.dnf:
-    name: "{{ selinux_packages }}"
-    state: present
-  register: selinux_policy
-  notify: Restart the collectors in their domains
-
-- name: Say what a dry run can't show before the policy is installed
-  ansible.builtin.debug:
-    msg: A dry run installs nothing, so the rest of this role is not shown until the collectors' SELinux policy is installed.
-  when: ansible_check_mode and selinux_policy is changed
-
-- name: End the role in a dry run before the policy is installed
-  ansible.builtin.meta: end_role
-  when: ansible_check_mode and selinux_policy is changed
-
-# Before enforcing, so that no collector runs outside its domain under it.
-- name: Restart the collectors in their domains before enforcing
-  ansible.builtin.meta: flush_handlers
+# A collector that was running when its policy was installed stays outside its domain until it restarts.
+- name: Restart each collector that runs outside its domain, before enforcing
+  ansible.builtin.systemd_service:
+    name: "{{ item.item.item }}"
+    state: restarted
+  loop: "{{ selinux_collector_domains.results | rejectattr('stdout', 'search', ':autark8s_') }}"
+  loop_control:
+    label: "{{ item.item.item }}"
 
 - name: Enforce SELinux
   ansible.posix.selinux:
