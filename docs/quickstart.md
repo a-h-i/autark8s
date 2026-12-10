@@ -12,6 +12,8 @@ A project is your own repository. It holds what is yours: the hosts, the cluster
 - **An S3-compatible bucket** for the OpenTofu state, such as AWS S3, MinIO or Hetzner Object Storage.
 - **A DNS zone** at AWS Route 53 or Azure DNS, for each cluster's API name and for the names its apps answer on.
 - **Access to `ghcr.io` from your machine and your clusters.** Each release publishes the platform's Kubernetes artifact and its OpenTofu module package there, under the release's tag, such as `@AUTARK8S_TAG@`.
+  - **Your machine also reaches `api.github.com` and `tuf-repo-cdn.sigstore.dev`,** to check a release's signature and that its tag is on `main`.
+  - **Your clusters also reach `rekor.sigstore.dev`,** where Flux checks the release's signature ([project/kubernetes.md](project/kubernetes.md#how-the-platform-and-your-files-meet)).
 
 ## 1. Start a project
 
