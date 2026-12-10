@@ -68,6 +68,15 @@ spec:
           annotations:
             summary: Alerts aren't reaching Alertmanager or its receivers, so some may never be seen.
             description: "Tenant {{ $labels.user }} had {{ $value | humanize }} failed notification(s) in the last 30 minutes{{ with $labels.integration }}, to {{ . }}{{ end }}."
+        - alert: MimirTenantWithoutAlertmanager
+          # Mimir sets the series to 0 when it rejects a tenant's config; a tenant with no config has none.
+          expr: max by (user) (cortex_alertmanager_config_last_reload_successful) == 0
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: A tenant has no Alertmanager, so none of its alerts are delivered.
+            description: "The Alertmanager rejected the config of tenant {{ $labels.user }}. Its log says why."
         - alert: MimirBlocksNotUploaded
           # An ingester uploads a block about every 2 hours; until then its samples are only on its disk.
           expr: |
