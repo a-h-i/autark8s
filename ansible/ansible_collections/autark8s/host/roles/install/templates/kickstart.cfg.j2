@@ -65,6 +65,8 @@ prefix={{ uplink.prefix | int }}
 netmask={{ uplink.netmask | quote }}
 gateway={{ uplink.gateway | quote }}
 resolvers={{ uplink.dns | join(';') | quote }}
+autark8s_key={{ lookup('ansible.builtin.file', autark8s_repo_key | default(role_path ~ '/../autark8s_repo/files/RPM-GPG-KEY-autark8s')) | quote }}
+autark8s_repo={{ lookup('ansible.builtin.template', role_path ~ '/../autark8s_repo/templates/autark8s.repo.j2') | trim | quote }}
 dracut_unlock={{ lookup('ansible.builtin.file', role_path ~ '/../storage/files/dracut-unlock.conf') | quote }}
 networkmanager_unlock={{ lookup('ansible.builtin.file', role_path ~ '/../storage/files/networkmanager-unlock.conf') | quote }}
 {{ lookup('ansible.builtin.file', 'kickstart-post.sh') }}
