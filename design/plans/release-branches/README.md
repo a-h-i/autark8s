@@ -18,7 +18,7 @@ A plan, not a description of the repo: nothing here is built yet. Tracks #188.
 
 `docs/contributing/release-flow.md` gains it as a section, "Release branches" (see [Docs](#docs)).
 
-- **One branch per minor line,** `release/vX.Y`, cut from the line's first tag. `release/v0.0` is cut from v0.0.3.
+- **One branch per minor line,** `release/vX.Y`, cut from the line's newest release tag. `release/v0.0` is cut from v0.0.3.
 - **A fix lands on `main` first,** and is copied to the branch with `git cherry-pick -x`. A `main` pull request is squash-merged, so it is cherry-picked as its single `main` commit. When `main` has rewritten the code, the fix is made on the branch, in a pull request that names the `main` pull request or issue.
 - **A patch carries** fixes, security fixes and dependency bumps for a CVE. No feature, nothing breaking, nothing an adopter must do beyond a step in the notes.
 - **The label `backport/vX.Y`** on a `main` pull request marks it as a candidate for that line.
