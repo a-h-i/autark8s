@@ -3,10 +3,12 @@
 
 Name:           autark8s-selinux
 Version:        0.1.0
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        SELinux policy for the collectors autark8s runs on a host
 License:        MPL-2.0
 URL:            https://autark8s.org
+VCS:            git:https://github.com/a-h-i/autark8s.git
+BugURL:         https://github.com/a-h-i/autark8s/issues
 Source0:        LICENSE
 Source1:        autark8s.te
 Source2:        autark8s.if
@@ -134,5 +136,8 @@ fi
 %ghost %attr(0644,root,root) %verify(not md5 size mode mtime) %{_sharedstatedir}/selinux/%{selinuxtype}/active/modules/200/autark8s_smartctl_exporter_port
 
 %changelog
+* Thu Dec 10 2026 autark8s maintainers <maintainers@autark8s.org> - 0.1.0-2
+- The packages name their source repository and their issue tracker.
+
 * Tue Dec 08 2026 autark8s maintainers <maintainers@autark8s.org> - 0.1.0-1
 - The base module, and the libvirt and smartctl exporters' modules.

@@ -4,6 +4,8 @@ Release:        1%{?dist}
 Summary:        Every package an autark8s host needs
 License:        MPL-2.0
 URL:            https://autark8s.org
+VCS:            git:https://github.com/a-h-i/autark8s.git
+BugURL:         https://github.com/a-h-i/autark8s/issues
 BuildArch:      noarch
 # No version on any of them: a newer autark8s-host never upgrades a package a host has.
 # Time, the firewall, and what Ansible's libvirt modules import.
