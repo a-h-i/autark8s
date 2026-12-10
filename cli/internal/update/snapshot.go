@@ -16,8 +16,9 @@ type Runner func(dir, name string, args ...string) error
 type Env struct {
 	// Root is the project's folder.
 	Root string
-	// Version is the release the snapshot reaches.
+	// Version is the release the snapshot reaches; From the release the project comes from, the one before it in the update.
 	Version string
+	From    string
 	Digests Digests
 	Run     Runner
 }

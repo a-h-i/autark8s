@@ -120,7 +120,7 @@ func Run(o Options) error {
 	if err != nil {
 		return err
 	}
-	st := &state{Branch: branch, StartedBy: o.startedBy(), Target: target.tag, Todo: steps, Digests: digests, Mirrors: mirrorRefs(mirrors)}
+	st := &state{Branch: branch, StartedBy: o.startedBy(), Target: target.tag, From: current.tag, Todo: steps, Digests: digests, Mirrors: mirrorRefs(mirrors)}
 	if st.Start, err = git(o.Root, "symbolic-ref", "--short", "-q", "HEAD"); err != nil {
 		st.Detached = true
 		if st.Start, err = git(o.Root, "rev-parse", "HEAD"); err != nil {
@@ -355,7 +355,11 @@ func (o Options) startedBy() string {
 // apply runs the version's snapshot with the verified digests. It returns the files the steps changed, and
 // the files a step could not settle.
 func (o Options) apply(st *state, v string) (changed []string, stopped []Unsettled, err error) {
-	env := Env{Root: o.Root, Version: v, Digests: verified(st.Digests), Run: o.Run}
+	from := st.From
+	if len(st.Taken) > 0 {
+		from = st.Taken[len(st.Taken)-1]
+	}
+	env := Env{Root: o.Root, Version: v, From: from, Digests: verified(st.Digests), Run: o.Run}
 	for _, step := range o.Snapshots.For(v).Steps {
 		files, err := step.Apply(env)
 		changed = append(changed, files...)

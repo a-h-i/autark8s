@@ -53,7 +53,9 @@ type state struct {
 	Branch   string
 	// StartedBy is the release of the CLI the operator ran, or "dev".
 	StartedBy string
-	Target    string
+	// From is the release the project pinned when the update started.
+	From   string
+	Target string
 	// Stopped is the version left uncommitted, empty once it is committed; Todo the versions not yet committed; Taken the committed ones.
 	Stopped string
 	// Head is the commit the state was saved at.
@@ -183,7 +185,7 @@ func removeState(root string) error {
 var conflictMarkers = []string{"<<<<<<<", "=======", ">>>>>>>", "|||||||"}
 
 // unfixed lists the named files that still have a line starting with a conflict marker, or that are YAML and
-// do not parse, each with why. A file that is gone is not listed.
+// do not parse or hold a key twice in a map (checkYAML), each with why. A file that is gone is not listed.
 func unfixed(root string, files []string) []Unsettled {
 	var out []Unsettled
 	for _, f := range files {
@@ -194,7 +196,7 @@ func unfixed(root string, files []string) []Unsettled {
 		if hasMarkers(raw) {
 			out = append(out, Unsettled{f, "still has conflict markers"})
 		} else if ext := strings.ToLower(filepath.Ext(f)); ext == ".yaml" || ext == ".yml" {
-			if err := parsesAsYAML(raw); err != nil {
+			if err := checkYAML(raw); err != nil {
 				out = append(out, Unsettled{f, "is not valid YAML: " + err.Error()})
 			}
 		}
@@ -215,12 +217,12 @@ func hasMarkers(raw []byte) bool {
 	return false
 }
 
-// parsesAsYAML reads every document of raw.
-func parsesAsYAML(raw []byte) error {
+// checkYAML reads every document of raw, and refuses a key a map holds twice.
+func checkYAML(raw []byte) error {
 	dec := yaml.NewDecoder(bytes.NewReader(raw))
 	for {
-		var n yaml.Node
-		if err := dec.Decode(&n); err == io.EOF {
+		var doc any
+		if err := dec.Decode(&doc); err == io.EOF {
 			return nil
 		} else if err != nil {
 			return err
