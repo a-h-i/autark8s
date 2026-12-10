@@ -46,8 +46,8 @@ jobs:
         run: |
           git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
           trusted=$(mktemp -d)
-          git archive origin/main .github/release-signing-keys scripts/verify-release_tag | tar -x -C "$trusted"
-          "$trusted/scripts/verify-release_tag" "$TAG" "$trusted/.github/release-signing-keys"
+          git archive origin/main .github/release-signing-keys scripts/verify-release-tag | tar -x -C "$trusted"
+          "$trusted/scripts/verify-release-tag" "$TAG" "$trusted/.github/release-signing-keys"
       - name: Every workflow run on the tag's commit succeeded, and each CI workflow's newest push run up to it
         env:
           GH_TOKEN: ${{ github.token }}
