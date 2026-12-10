@@ -534,3 +534,88 @@ func TestAbortLeavesAnUntrackedFileThatExistedBeforeAStepEditedIt(t *testing.T) 
 		t.Error("--abort left a file a step created")
 	}
 }
+
+func TestAbortLeavesUntrackedFilesWithASpaceOrNonASCIINameThatAStepEdited(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	files := []string{"my notes.yaml", "café.txt"}
+	steps := []update.Step{update.PinStep{}}
+	for _, f := range files {
+		write(t, root, f, "the operator's own\n")
+		steps = append(steps, stepEdits{f, false})
+	}
+	steps = append(steps, stepStops{})
+	o := update.Options{Releases: releases(pinned, "v0.0.3"), Snapshots: update.Snapshots{"v0.0.3": {Steps: steps}}}
+	if _, err := runUpdate(t, root, o); !errors.Is(err, update.ErrStopped) {
+		t.Fatal(err)
+	}
+	if _, err := runWith(t, root, o, update.Abort); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range files {
+		if _, err := os.Stat(filepath.Join(root, f)); err != nil {
+			t.Errorf("--abort deleted %q, which no step created", f)
+		}
+	}
+}
+
+func TestAbortAcceptsAChangeToATrackedFileWithANonASCIINameThatAStepMade(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	write(t, root, "café.md", "tracked\n")
+	git(t, root, "add", "-A")
+	git(t, root, "commit", "-q", "-m", "café")
+	snapshots := update.Snapshots{"v0.0.3": {Steps: []update.Step{update.PinStep{}, stepEdits{"café.md", true}}}}
+	o := update.Options{Releases: releases(pinned, "v0.0.3"), Snapshots: snapshots}
+	if _, err := runUpdate(t, root, o); !errors.Is(err, update.ErrStopped) {
+		t.Fatal(err)
+	}
+	if res, err := runWith(t, root, o, update.Abort); err != nil {
+		t.Fatalf("%v\n%s", err, res.out)
+	}
+	if read(t, root, "café.md") != "tracked\n" {
+		t.Error("the step's change was not discarded")
+	}
+}
+
+func TestAbortAfterAStepFailedDuringContinueRemovesTheFilesThatVersionCreated(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	failed := false
+	snapshots := stopsAt("v0.0.4", false)
+	snapshots["v0.0.5"] = update.Snapshot{Steps: []update.Step{update.PinStep{}, stepWrites{"created.txt"}, stepFailsOnce{&failed}}}
+	o := update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4", "v0.0.5"), Snapshots: snapshots}
+	stoppedAtV004(t, root, o)
+	if _, err := runWith(t, root, o, update.Continue); err == nil || !strings.Contains(err.Error(), "network down") {
+		t.Fatalf("error %v", err)
+	}
+	if _, err := runWith(t, root, o, update.Abort); err != nil {
+		t.Fatal(err)
+	}
+	if git(t, root, "status", "--porcelain") != "" {
+		t.Errorf("--abort left files:\n%s", git(t, root, "status", "--porcelain"))
+	}
+}
+
+func TestATargetFileWithoutAStateBlocksNothing(t *testing.T) {
+	for _, name := range []string{"update", "--continue", "--abort"} {
+		root := newProject(t, pinned, "a")
+		if err := os.MkdirAll(stateDir(root), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		write(t, root, ".git/autark8s-update/target", "v0.0.3")
+		o := update.Options{Releases: releases(pinned, "v0.0.3"), Yes: true}
+		entry := map[string]func(update.Options) error{"update": update.Run, "--continue": update.Continue, "--abort": update.Abort}[name]
+		_, err := runWith(t, root, o, entry)
+		switch name {
+		case "update":
+			if err != nil || git(t, root, "log", "-1", "--format=%s") != "chore(deps): update autark8s to v0.0.3" {
+				t.Errorf("update: error %v, or it did not run", err)
+			}
+		default:
+			if err == nil || !strings.Contains(err.Error(), "no update is stopped") {
+				t.Errorf("%s: error %v", name, err)
+			}
+		}
+		if _, err := os.Stat(stateDir(root)); !os.IsNotExist(err) {
+			t.Errorf("%s: the leftover state folder is still there", name)
+		}
+	}
+}

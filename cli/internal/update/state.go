@@ -62,8 +62,7 @@ type state struct {
 	Taken   []string
 	Digests map[string]string
 	Mirrors []mirrorRef
-	// Named are the files the stop named; Changed those the stopped version's steps changed; Added those among
-	// them that the project did not track.
+	// Named are the files the stop named; Changed those the stopped version's steps changed.
 	Named []string
 	// UntrackedBefore are the untracked files there were before the version's steps ran.
 	UntrackedBefore []string

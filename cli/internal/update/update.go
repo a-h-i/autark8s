@@ -60,7 +60,9 @@ func Run(o Options) error {
 		if o.Yes {
 			args = append(args, "--yes")
 		}
-		return o.inTargetsCLI(tag, args, func(st *state) error { return o.refuseStopped(st) })
+		if err := o.inTargetsCLI(tag, args, func(st *state) error { return o.refuseStopped(st) }); !errors.Is(err, errNoUpdate) {
+			return err
+		}
 	}
 	pins, err := readPins(o.Root)
 	if err != nil {
@@ -137,11 +139,11 @@ func (o Options) proceed(st *state) error {
 	for len(st.Todo) > 0 {
 		v := st.Todo[0]
 		if !st.HaveBefore {
-			before, err := git(o.Root, "ls-files", "--others", "--exclude-standard")
+			before, err := gitFiles(o.Root, "ls-files", "--others", "--exclude-standard")
 			if err != nil {
 				return err
 			}
-			st.UntrackedBefore, st.HaveBefore = strings.Fields(before), true
+			st.UntrackedBefore, st.HaveBefore = before, true
 		}
 		changed, stopped, err := o.apply(st, v)
 		changed = unionOf(st.Changed, changed)
@@ -174,7 +176,7 @@ func (o Options) proceed(st *state) error {
 // committed records a version as taken and says whether it ends the update.
 func (o Options) committed(st *state, v string) bool {
 	fmt.Fprintf(o.Out, "committed %s\n", v)
-	st.Stopped, st.Named, st.Changed, st.Added, st.UntrackedBefore, st.HaveBefore = "", nil, nil, nil, nil, false
+	st.Stopped, st.Named, st.Changed, st.UntrackedBefore, st.HaveBefore = "", nil, nil, nil, false
 	st.Taken = append(st.Taken, v)
 	if v == st.Target || !o.Snapshots.For(v).DeployAlone {
 		return false

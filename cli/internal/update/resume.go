@@ -7,6 +7,7 @@
 package update
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -17,14 +18,9 @@ import (
 // stop saves the state of an update that stopped at version v, with the files its steps changed uncommitted, and
 // prints what the operator must do.
 func (o Options) stop(st *state, v string, changed []string, stopped []Unsettled) error {
-	st.Stopped, st.Changed, st.Named, st.Added = v, changed, nil, nil
+	st.Stopped, st.Changed, st.Named = v, changed, nil
 	for _, u := range stopped {
 		st.Named = append(st.Named, u.File)
-	}
-	for _, f := range stageable(o.Root, changed) {
-		if _, err := git(o.Root, "ls-files", "--error-unmatch", f); err != nil && !slices.Contains(st.UntrackedBefore, f) {
-			st.Added = append(st.Added, f)
-		}
 	}
 	if err := st.save(o.Root); err != nil {
 		return err
@@ -58,6 +54,9 @@ func (o Options) refuseStopped(st *state) error {
 	return ErrStopped
 }
 
+// errNoUpdate is the answer to --continue and --abort when no update is stopped.
+var errNoUpdate = errors.New("no update is stopped")
+
 // inTargetsCLI runs do on the stopped update's state in the target's CLI: when the running one is not it,
 // it hands args to the target's instead, without reading the state.
 func (o Options) inTargetsCLI(tag string, args []string, do func(*state) error) error {
@@ -73,7 +72,10 @@ func (o Options) inTargetsCLI(tag string, args []string, do func(*state) error) 
 		return err
 	}
 	if st == nil {
-		return fmt.Errorf("no update is stopped")
+		if err := removeState(o.Root); err != nil {
+			return err
+		}
+		return errNoUpdate
 	}
 	return do(st)
 }
@@ -82,7 +84,7 @@ func (o Options) inTargetsCLI(tag string, args []string, do func(*state) error) 
 func (o Options) stoppedTarget() (string, error) {
 	tag, err := readTarget(o.Root)
 	if err == nil && tag == "" {
-		err = fmt.Errorf("no update is stopped")
+		err = errNoUpdate
 	}
 	return tag, err
 }
@@ -149,18 +151,24 @@ func Abort(o Options) error {
 }
 
 func (o Options) abortState(st *state) error {
-	differing, err := git(o.Root, "diff", "--name-only", "HEAD")
+	differing, err := gitFiles(o.Root, "diff", "--name-only", "HEAD")
 	if err != nil {
 		return err
 	}
 	var others []string
-	for _, f := range strings.Split(differing, "\n") {
-		if f != "" && !slices.Contains(st.Changed, f) && !slices.Contains(st.Named, f) {
+	for _, f := range differing {
+		if !slices.Contains(st.Changed, f) && !slices.Contains(st.Named, f) {
 			others = append(others, "  "+f)
 		}
 	}
 	if len(others) > 0 {
 		return fmt.Errorf("these tracked files differ from HEAD and no step of the stopped version changed them, so --abort would discard your changes; commit, stash or undo them first:\n%s", strings.Join(others, "\n"))
+	}
+	var created []string
+	for _, f := range stageable(o.Root, st.Changed) {
+		if _, err := git(o.Root, "ls-files", "--error-unmatch", f); err != nil && !slices.Contains(st.UntrackedBefore, f) {
+			created = append(created, f)
+		}
 	}
 	args := []string{"checkout", "--force", st.Start}
 	if st.Detached {
@@ -169,7 +177,7 @@ func (o Options) abortState(st *state) error {
 	if _, err := git(o.Root, args...); err != nil {
 		return err
 	}
-	for _, f := range st.Added {
+	for _, f := range created {
 		if err := os.Remove(filepath.Join(o.Root, filepath.FromSlash(f))); err != nil && !os.IsNotExist(err) {
 			return err
 		}

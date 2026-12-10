@@ -26,6 +26,21 @@ func git(root string, args ...string) (string, error) {
 	return strings.TrimRight(out.String(), "\n"), nil
 }
 
+// gitFiles runs git with -z and returns the paths it prints, unquoted.
+func gitFiles(root string, args ...string) ([]string, error) {
+	out, err := git(root, append(args, "-z")...)
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	for _, f := range strings.Split(out, "\x00") {
+		if f != "" {
+			files = append(files, f)
+		}
+	}
+	return files, nil
+}
+
 // trackedChanges lists the tracked files with uncommitted changes.
 func trackedChanges(root string) ([]string, error) {
 	out, err := git(root, "status", "--porcelain", "--untracked-files=no")
