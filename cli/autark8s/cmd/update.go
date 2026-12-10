@@ -31,8 +31,11 @@ func updateCommand(version string) *cobra.Command {
 			"It verifies the build attestation of the `autark8s-tools` archive it moves to the same way. A check that fails stops the update before it changes anything; no flag skips one.\n\n" +
 			"When this is not the CLI of the release it moves to, it downloads that release's CLI, verifies its build attestation with `cosign` against the same workflow, " +
 			"and runs it from a temporary folder, removed once it exits, to do the update. A CLI that fails the check is not run.\n\n" +
+			"A release whose notes say it must be deployed on its own ends the update: `update` commits it, stops, and says to merge the branch, deploy that release by its notes, and run `update` again for the rest. " +
+			"`--to` names a newer release GitHub lists, a release candidate too; an older one is refused.\n\n" +
+			"A project made at v0.0.2 or v0.0.3 has no `update`: its first update is started by hand, as https://autark8s.org/docs/latest/runbooks/update-a-project/ says.\n\n" +
 			"At the end it asks to run `mise install` and `mise run ansible-deps`, and prints each release's notes: what to run on clusters and hosts is there.",
-		Example: "  autark8s update\n  autark8s update --to v0.2.0 --yes",
+		Example: "  autark8s update\n  autark8s update --to v0.2.0 --yes\n  MISE_MINIMUM_RELEASE_AGE=0 mise exec autark8s@<release> -- autark8s update",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			root, err := flags.ProjectRoot(cmd)

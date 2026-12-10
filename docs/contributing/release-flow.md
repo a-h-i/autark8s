@@ -118,3 +118,24 @@ Started by hand with `publish` off, the workflow runs the gate, builds, runs the
 3. Tag the commit with a signed tag, using a key in `.github/release-signing-keys/`, and push the tag: `git tag -s vX.Y.Z-rc.1 -m vX.Y.Z-rc.1 && git push origin vX.Y.Z-rc.1`.
 4. Watch the `release` workflow. If it fails, after a fix make a new tag.
 5. After a release, update the example projects in `examples/` to depend on the latest released version
+
+## 6. A snapshot for `autark8s update`
+
+`autark8s update` takes a project through each release between its pin and the target. A release that needs more than its pins moved has a snapshot: the steps `update` runs for that version, in `cli/internal/update/snapshot.go`.
+
+- **Most releases have none.** A version with no snapshot gets the pseudo snapshot, which moves the pins and nothing else. Add one when an adopter's project needs a change to a file it owns, and the release notes would otherwise tell them to make it by hand.
+- **A snapshot is registered under its version,** in `registered`, and is never changed once that version is released: it is what reaching that version meant. A later fix is a step in a later version's snapshot.
+- **The steps available:**
+
+  | Step             | What it does                                                                                                                        |
+  | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+  | `PinStep`        | Moves every pin to the version. Every snapshot starts with it.                                                                      |
+  | `AddFile`        | Adds a file the project lacks, from content the snapshot carries; a project that has the file keeps it.                             |
+  | `SignatureCheck` | The model for a block written in place: it adds a missing block to a structured file by its keys, and leaves everything else alone. |
+  | `MiseSetting`    | Adds a missing key to `mise.toml`'s `[settings]`, with its comment; a project that has the key keeps it.                            |
+
+  A new kind of step is added when none of these fits, with its own tests: an `Apply` that changes only what the release needs, returns the files it changed, and changes nothing in a project that already has the change.
+
+- **A version deployed on its own** is marked `DeployAlone: true` in its snapshot. Mark it when its release can't be skipped: a Kubernetes migration the next release builds on, or a layer that must move before another, such as `tofu apply` before Flux. `update` commits that version and ends there, even when the target is later, and tells the adopter to merge the branch, deploy by the notes and run `update` again. The release's notes say what to deploy.
+- **Content a snapshot carries is frozen with it,** and ships with a test that compares it to what `autark8s init` or `autark8s add` writes at that release: a file, or the block in a cluster's `OCIRepository`. A pull request that changes such a template also changes the unreleased snapshot, or the test fails.
+- **The notes and the snapshot agree.** A change a snapshot makes for the adopter is a line in `docs/releases/next.md` that says `autark8s update` makes it, and for whom.
