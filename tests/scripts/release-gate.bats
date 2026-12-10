@@ -211,3 +211,11 @@ green() {
   [ "$status" -eq 1 ]
   [[ $output == *"::error::release-gate: v0.0.4 ($stray) is on neither main nor release/v0.0"* ]]
 }
+
+@test "a run of check on an earlier commit doesn't count for the tagged one" {
+  green main "$base"
+  git tag v0.1.0 "$main_tip"
+  run "$repo/scripts/release-gate" v0.1.0
+  [ "$status" -eq 1 ]
+  [[ $output == *"no push run of check on $main_tip on main; tag a commit whose push ran CI"* ]]
+}
