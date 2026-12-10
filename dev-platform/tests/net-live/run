@@ -20,9 +20,13 @@
 # - the same after a firewalld reload and after a Docker restart, and whether a repeated request was needed
 # - removing the network leaves nothing behind
 #
+# It stops, and cleans up, as soon as the daemon does not answer a request or a host VM is not reached. It reloads
+# firewalld and restarts Docker only when every check before them passed. A request that fails is followed by what
+# the daemon's units logged for it.
+#
 # Then it removes the daemon, and the group if it made it. `--keep` leaves the daemon installed.
 # The VMs run the Debian system of tests/host-vm/standin-debian, from `.cache/host-vm` or `$HOST_VM_CACHE`.
-# It needs KVM, QEMU, curl, Go and systemd-resolved. Its files are in `.cache/net-live`.
+# It needs KVM, QEMU, curl, Go, systemd-resolved and `net.ipv4.ip_forward` set to 1. Its files are in `.cache/net-live`.
 set -uo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 module=$(cd -- "$here/../.." && pwd -P)
@@ -71,6 +75,36 @@ fail() {
   echo "FAIL  $*"
 }
 
+# result: what the run found, and how many checks passed and failed.
+result() {
+  local finding
+  echo "--- result"
+  for finding in "${findings[@]}"; do
+    echo "$finding"
+  done
+  echo "$passed passed, $failed failed"
+}
+
+# abort <why>: ends the run early; the exit trap cleans up.
+abort() {
+  echo "net-live: stopping: $*"
+  findings+=("stopped early: $*")
+  result
+  exit 1
+}
+
+# gate <stage>: ends the run when a check has failed so far.
+gate() {
+  ((failed == 0)) || abort "$failed failed by the end of $1"
+}
+
+# unit_log <since>: what the daemon's service and socket logged since a time.
+unit_log() {
+  echo "      --- the daemon's units since $1"
+  sudo journalctl --unit autark8s-dev-netd.service --unit autark8s-dev-netd.socket --since "$1" --no-pager --output short-iso 2>&1 \
+    | tail -n 30 | sed 's/^/      /'
+}
+
 # check <what> <command...>: passes when the command succeeds.
 check() {
   local what=$1
@@ -110,7 +144,8 @@ as_member() {
 
 # request <status> <what> <method> <path> [body]: sends one request and checks the HTTP status of the answer.
 request() {
-  local want=$1 what=$2 method=$3 path=$4 body=${5:-} out status
+  local want=$1 what=$2 method=$3 path=$4 body=${5:-} out status since
+  since=$(date '+%Y-%m-%d %H:%M:%S')
   local args=(--silent --show-error --max-time 150 --unix-socket "$socket" -X "$method" -w '\n%{http_code}')
   [[ -z $body ]] || args+=(-H 'Content-Type: application/json' -d "$body")
   out=$(as_member curl "${args[@]}" "http://autark8s-dev$path" 2>&1)
@@ -120,6 +155,8 @@ request() {
     pass "$what: HTTP $status $out"
   else
     fail "$what: HTTP $status, expected $want: $out"
+    unit_log "$since"
+    [[ $status != 000 ]] || abort "the daemon did not answer: $what"
   fi
 }
 
@@ -228,6 +265,7 @@ install_daemon() {
     joined_group=true
   fi
   installed=true
+  sudo systemctl reset-failed autark8s-dev-netd.socket autark8s-dev-netd.service 2>/dev/null
   sudo install -m 0755 "$state/autark8s-dev-netd" "$binary" || return 1
   if command -v restorecon >/dev/null; then sudo restorecon "$binary"; fi
   sudo install -m 0644 "$module/systemd/autark8s-dev-netd.socket" "$module/systemd/autark8s-dev-netd.service" "$units/" || return 1
@@ -240,6 +278,7 @@ remove_daemon() {
   sudo systemctl stop autark8s-dev-netd.service
   sudo rm -f "$units/autark8s-dev-netd.socket" "$units/autark8s-dev-netd.service" "$binary"
   sudo systemctl daemon-reload
+  sudo systemctl reset-failed autark8s-dev-netd.socket autark8s-dev-netd.service
   if $joined_group; then sudo gpasswd -d "$USER" "$group" >/dev/null; fi
   if $made_group; then sudo groupdel "$group"; fi
 }
@@ -270,6 +309,7 @@ for tool in go curl qemu-system-x86_64 ssh ssh-keygen cpio gzip ping resolvectl 
 done
 [[ -r /dev/kvm && -w /dev/kvm ]] || die "/dev/kvm is not open to you"
 systemctl is-active --quiet systemd-resolved || die "systemd-resolved is not running"
+[[ $(sysctl -n net.ipv4.ip_forward) == 1 ]] || die "this workstation does not forward IPv4; run: sudo sysctl -w net.ipv4.ip_forward=1"
 [[ ! -e /sys/class/net/$bridge ]] || die "an interface $bridge exists; remove it first"
 image=$("$root/tests/host-vm/standin-debian") || die "no Debian system to boot"
 
@@ -287,6 +327,9 @@ install_daemon || die "the daemon was not installed"
 check "the socket belongs to root:$group with mode 660" test "$(stat -c '%U:%G %a' "$socket")" = "root:$group 660"
 
 say "the requests, each twice"
+request 200 "create network" PUT "/v1/networks/$network" "{\"gateways\":[\"$gateway/24\"]}"
+daemon_pid=$(systemctl show --property MainPID --value autark8s-dev-netd.service)
+say "the daemon runs in the SELinux domain: $(ps -o label= -p "$daemon_pid" 2>&1)"
 for _ in 1 2; do
   request 200 "create network" PUT "/v1/networks/$network" "{\"gateways\":[\"$gateway/24\"]}"
   request 200 "create uplink 1" PUT "/v1/networks/$network/uplinks/1"
@@ -295,6 +338,7 @@ for _ in 1 2; do
 done
 check "the uplinks belong to $USER" test "$(cat "/sys/class/net/$bridge-h1/owner" "/sys/class/net/$bridge-h2/owner" | tr '\n' ' ')" = "$UID $UID "
 ip -brief address show | grep "^$bridge" | sed 's/^/      /'
+gate "the requests"
 
 say "requests outside the limits"
 request 403 "a public range is refused" PUT "/v1/networks/8" '{"gateways":["8.8.8.1/24"]}'
@@ -324,6 +368,7 @@ start_vm 1 || fail "host VM 1 did not start"
 start_vm 2 || fail "host VM 2 did not start"
 check "host 1 answers SSH from the workstation" wait_ssh 1
 check "host 2 answers SSH from the workstation" wait_ssh 2
+gate "starting the host VMs"
 check "host 1 reaches host 2" host_ssh "$(host_address 1)" "timeout 5 bash -c '</dev/tcp/$(host_address 2)/22'"
 check "host 1 reaches the internet by name" host_ssh "$(host_address 1)" "curl -sS -m 20 -o /dev/null https://deb.debian.org/"
 
@@ -347,14 +392,19 @@ check "SSH to h2.$domain works" host_ssh "h2.$domain" true
 check "another name still resolves" resolvectl query --legend=no deb.debian.org
 
 say "a firewalld reload and a Docker restart"
-if systemctl is-active --quiet firewalld; then
+if ((failed > 0)); then
+  say "skipped: $failed failed before them"
+  findings+=("a firewalld reload and a Docker restart: not tried, $failed failed before them")
+elif ! systemctl is-active --quiet firewalld; then
+  findings+=("a firewalld reload: not tried, firewalld is not running")
+else
   sudo firewall-cmd --reload >/dev/null
   sleep 2
   survives "a firewalld reload"
-else
-  findings+=("a firewalld reload: not tried, firewalld is not running")
 fi
-if systemctl is-active --quiet docker; then
+if ((failed > 0)); then
+  findings+=("a Docker restart: not tried, $failed failed before it")
+elif systemctl is-active --quiet docker; then
   sudo systemctl restart docker
   sleep 3
   survives "a Docker restart"
@@ -377,9 +427,5 @@ check_not "no domain is left routed" bash -c "resolvectl domain | grep -F -- '$d
 echo "--- the daemon's log"
 sudo journalctl --unit autark8s-dev-netd.service --since "$started" --no-pager --output cat | tail -n 80
 
-echo "--- result"
-for finding in "${findings[@]}"; do
-  echo "$finding"
-done
-echo "$passed passed, $failed failed"
+result
 [[ $failed -eq 0 ]]

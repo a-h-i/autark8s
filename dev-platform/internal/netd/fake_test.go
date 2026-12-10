@@ -27,6 +27,7 @@ type fakeSystem struct {
 func newFakeSystem() *fakeSystem {
 	return &fakeSystem{
 		links:      map[string]*Link{},
+		forwarding: true,
 		routes:     []Route{{Dst: netip.MustParsePrefix("0.0.0.0/0"), Dev: "eth0"}, {Dst: netip.MustParsePrefix("192.168.1.0/24"), Dev: "eth0"}},
 		portVLANs:  map[string][]int{},
 		trusted:    map[string]bool{},
@@ -99,10 +100,7 @@ func (f *fakeSystem) DeletePortVLAN(_ context.Context, port string, vlan int) er
 	return nil
 }
 
-func (f *fakeSystem) EnableForwarding(context.Context) error {
-	f.forwarding = true
-	return nil
-}
+func (f *fakeSystem) Forwarding(context.Context) (bool, error) { return f.forwarding, nil }
 
 func (f *fakeSystem) UnsupportedFirewall(context.Context) (string, error) { return f.firewall, nil }
 

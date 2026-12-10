@@ -85,8 +85,8 @@ func TestCreateNetworkMakesTheBridgeItsZoneAndItsNAT(t *testing.T) {
 	if bridge == nil || bridge.Kind != "bridge" || !bridge.VLANFiltering || !reflect.DeepEqual(bridge.Addresses, prefixes("198.51.100.1/24")) {
 		t.Errorf("the bridge is %+v", bridge)
 	}
-	if !sys.forwarding || !sys.trusted["a8s0"] || !sys.docker["a8s0"] {
-		t.Errorf("forwarding %v, trusted %v, docker %v", sys.forwarding, sys.trusted, sys.docker)
+	if !sys.trusted["a8s0"] || !sys.docker["a8s0"] {
+		t.Errorf("trusted %v, docker %v", sys.trusted, sys.docker)
 	}
 	if got := sys.masquerade["autark8s_dev_0"]; !reflect.DeepEqual(got, prefixes("198.51.100.0/24")) {
 		t.Errorf("masqueraded sources are %v", got)
@@ -141,6 +141,11 @@ func TestCreateNetworkRefusals(t *testing.T) {
 			name: "an interface of that name made by something else", spec: networkSpec("198.51.100.1/24"),
 			prepare: func(sys *fakeSystem) { sys.links["a8s0"] = &Link{Name: "a8s0", Kind: "bridge", VLANFiltering: true} },
 			code:    protocol.CodeConflict, reason: "a8s0 exists that this daemon did not make",
+		},
+		{
+			name: "a workstation that does not forward", spec: networkSpec("198.51.100.1/24"),
+			prepare: func(sys *fakeSystem) { sys.forwarding = false },
+			code:    protocol.CodeUnsupported, reason: "sysctl -w net.ipv4.ip_forward=1",
 		},
 		{
 			name: "ufw", spec: networkSpec("198.51.100.1/24"),

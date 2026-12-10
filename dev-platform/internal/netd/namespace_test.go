@@ -45,7 +45,7 @@ func TestTheRequestsOnARealKernel(t *testing.T) {
 
 	ctx := context.Background()
 	forwarding := filepath.Join(t.TempDir(), "ip_forward")
-	must(t, os.WriteFile(forwarding, []byte("0\n"), 0o600))
+	must(t, os.WriteFile(forwarding, []byte("1\n"), 0o600))
 	sys := &Linux{Exec: namespaceExec, UFWConfig: filepath.Join(t.TempDir(), "ufw.conf"), ForwardingFile: forwarding}
 	m := NewManager(sys)
 	tool := func(name string, args ...string) string {

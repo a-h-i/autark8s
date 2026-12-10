@@ -69,7 +69,7 @@ func RunTool(ctx context.Context, stdin, tool string, args ...string) (string, e
 // Linux is the System of a Linux workstation, through its own tools.
 type Linux struct {
 	Exec Exec
-	// UFWConfig is ufw's settings file, and ForwardingFile the kernel's IPv4 forwarding switch.
+	// UFWConfig is ufw's settings file, and ForwardingFile the kernel's IPv4 forwarding switch, which is only read.
 	UFWConfig      string
 	ForwardingFile string
 }
@@ -225,16 +225,13 @@ func (l *Linux) DeletePortVLAN(ctx context.Context, port string, vlan int) error
 	return l.run(ctx, "bridge", "vlan", "del", "vid", strconv.Itoa(vlan), "dev", port)
 }
 
-// EnableForwarding writes the kernel's switch only when it is off.
-func (l *Linux) EnableForwarding(context.Context) error {
+// Forwarding reads the kernel's switch.
+func (l *Linux) Forwarding(context.Context) (bool, error) {
 	current, err := os.ReadFile(l.ForwardingFile)
 	if err != nil {
-		return err
+		return false, err
 	}
-	if strings.TrimSpace(string(current)) == "1" {
-		return nil
-	}
-	return os.WriteFile(l.ForwardingFile, []byte("1\n"), 0o644)
+	return strings.TrimSpace(string(current)) == "1", nil
 }
 
 // UnsupportedFirewall names ufw when its settings enable it.

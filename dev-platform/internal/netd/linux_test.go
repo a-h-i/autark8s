@@ -198,15 +198,16 @@ func TestUnsupportedFirewallNamesAnEnabledUFW(t *testing.T) {
 	}
 }
 
-func TestEnableForwardingWritesOnlyWhenOff(t *testing.T) {
+func TestForwardingReadsTheKernelsSwitch(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ip_forward")
-	must(t, os.WriteFile(path, []byte("0\n"), 0o600))
-	must(t, (&Linux{ForwardingFile: path}).EnableForwarding(context.Background()))
-	if got, _ := os.ReadFile(path); string(got) != "1\n" {
-		t.Errorf("the switch holds %q", got)
+	for content, want := range map[string]bool{"0\n": false, "1\n": true} {
+		must(t, os.WriteFile(path, []byte(content), 0o600))
+		got, err := (&Linux{ForwardingFile: path}).Forwarding(context.Background())
+		must(t, err)
+		if got != want {
+			t.Errorf("with %q in the switch: got %v", content, got)
+		}
 	}
-	must(t, os.Chmod(path, 0o400))
-	must(t, (&Linux{ForwardingFile: path}).EnableForwarding(context.Background()))
 }
 
 // loopbackObject is systemd-resolved's object for the interface with index 1.

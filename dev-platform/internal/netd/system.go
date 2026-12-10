@@ -56,8 +56,8 @@ type System interface {
 	// AddPortVLAN lets a bridge port carry a VLAN, tagged.
 	AddPortVLAN(ctx context.Context, port string, vlan int) error
 	DeletePortVLAN(ctx context.Context, port string, vlan int) error
-	// EnableForwarding turns on IPv4 forwarding.
-	EnableForwarding(ctx context.Context) error
+	// Forwarding says whether the workstation forwards IPv4.
+	Forwarding(ctx context.Context) (bool, error)
 	// UnsupportedFirewall names an active firewall the daemon does not handle, or is empty.
 	UnsupportedFirewall(ctx context.Context) (string, error)
 	// TrustInterface puts an interface in firewalld's trusted zone; it does nothing when firewalld is not running.

@@ -67,7 +67,7 @@ A request that succeeds answers 200 with what it made, or 204 with nothing. Any 
 | `refused`     | 403  | The request is outside a limit: a public range, a domain outside `.internal`, a bridge it did not make |
 | `not_found`   | 404  | The network, uplink or vSwitch does not exist                                                          |
 | `conflict`    | 409  | The workstation's state forbids it: an overlapping route, a name in use, another user's uplink         |
-| `unsupported` | 501  | The workstation's firewall is `ufw`, or systemd-resolved does not answer                               |
+| `unsupported` | 501  | The workstation's firewall is `ufw`, IPv4 forwarding is off, or systemd-resolved does not answer       |
 | `internal`    | 500  | A step on the workstation failed; the message names the tool and what it printed                       |
 
 ### What it changes on the workstation
@@ -77,7 +77,6 @@ A request that succeeds answers 200 with what it made, or 204 with nothing. Any 
 | A network        | A VLAN-aware bridge, up, with the gateways as its addresses                                                                              |
 | A host's uplink  | A tap on the bridge that the caller's user can open, so QEMU runs without root                                                           |
 | A vSwitch        | A VLAN interface of the bridge with the gateways as its addresses. A tap carries the VLAN, tagged, only while its host is attached       |
-| Forwarding       | `net.ipv4.ip_forward` set to 1 when it is 0. Removing a network does not set it back: something else may rely on it by then              |
 | firewalld        | The bridge and each VLAN interface in the zone `trusted`, at runtime only. Nothing when firewalld does not run                           |
 | Outbound traffic | An nftables table of its own per network, which masquerades what leaves the network's subnets for anywhere else                          |
 | Docker           | Four rules in the `DOCKER-USER` chain that accept what the bridge and its VLAN interfaces forward. Nothing when the chain does not exist |
@@ -86,6 +85,8 @@ A request that succeeds answers 200 with what it made, or 204 with nothing. Any 
 - **What marks an interface as the daemon's** is its name, its kind and its alias (`ip link show` prints it). Only root can set an alias. The daemon touches no interface without all three.
 - **It talks to the workstation through its own tools,** each with a fixed list of arguments and no shell: `ip`, `bridge`, `nft`, `firewall-cmd`, `iptables`, `resolvectl` and `busctl`. They are found in `/usr/sbin`, `/usr/bin`, `/sbin` and `/bin` only.
 - **It does not handle `ufw`.** On a workstation where `ufw` is enabled, creating a network is refused.
+- **It does not turn on IPv4 forwarding.** It reads `net.ipv4.ip_forward`, and refuses to create a network while it is 0. Docker and libvirt set it to 1.
+- **It writes no file.** So an `iptables` that is not built on nftables, which needs a lock file under `/run`, cannot add the Docker rules.
 - **The hosts in the zone `trusted` reach every port of the workstation.**
 
 ## Install the network daemon by hand
@@ -119,7 +120,14 @@ On Linux with systemd. Every step needs root.
 
    On a workstation with SELinux, also run `sudo restorecon /usr/local/bin/autark8s-dev-netd`.
 
-4. Check it, after your next login:
+4. Turn on IPv4 forwarding, unless `sysctl net.ipv4.ip_forward` already prints 1:
+
+   ```sh
+   echo 'net.ipv4.ip_forward = 1' | sudo tee /etc/sysctl.d/90-autark8s-dev.conf
+   sudo sysctl --system
+   ```
+
+5. Check it, after your next login:
 
    ```sh
    curl --unix-socket /run/autark8s-dev/net.sock -X PUT -d '{"gateways":["8.8.8.1/24"]}' http://autark8s-dev/v1/networks/0
@@ -128,6 +136,13 @@ On Linux with systemd. Every step needs root.
    It answers `{"error":{"code":"refused","message":"8.8.8.1/24 is outside the private and documentation ranges"}}`.
 
 `journalctl -u autark8s-dev-netd.service` shows each request, who sent it and how it ended.
+
+**When the socket refuses every connection,** the daemon failed to start five times in a row, and systemd stopped the socket: `systemctl status autark8s-dev-netd.socket` says `failed`. Read why in the journal, fix it, then start the socket again:
+
+```sh
+journalctl -u autark8s-dev-netd.service -n 20
+sudo systemctl restart autark8s-dev-netd.socket
+```
 
 ## Remove the network daemon
 

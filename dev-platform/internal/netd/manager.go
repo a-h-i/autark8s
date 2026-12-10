@@ -43,6 +43,13 @@ func (m *Manager) CreateNetwork(ctx context.Context, network int, spec protocol.
 	if firewall != "" {
 		return none, fail(protocol.CodeUnsupported, "this workstation's firewall is %s, which the daemon does not handle", firewall)
 	}
+	forwarding, err := m.sys.Forwarding(ctx)
+	if err != nil {
+		return none, err
+	}
+	if !forwarding {
+		return none, fail(protocol.CodeUnsupported, "this workstation does not forward IPv4; as root, run: sysctl -w net.ipv4.ip_forward=1")
+	}
 	links, err := m.sys.Links(ctx)
 	if err != nil {
 		return none, err
@@ -65,9 +72,6 @@ func (m *Manager) CreateNetwork(ctx context.Context, network int, spec protocol.
 		if err := m.sys.AddAddress(ctx, name, gateway); err != nil {
 			return none, err
 		}
-	}
-	if err := m.sys.EnableForwarding(ctx); err != nil {
-		return none, err
 	}
 	if err := m.sys.AllowDockerForward(ctx, name); err != nil {
 		return none, err

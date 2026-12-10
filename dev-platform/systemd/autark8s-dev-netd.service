@@ -22,12 +22,11 @@ LockPersonality=yes
 MemoryDenyWriteExecute=yes
 UMask=0077
 
-# It writes one file: the kernel's IPv4 forwarding switch. iptables' lock is for an iptables without nftables.
+# It writes no file.
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
 ProtectKernelTunables=yes
-ReadWritePaths=/proc/sys/net/ipv4/ip_forward -/run/xtables.lock
 ProtectKernelModules=yes
 ProtectKernelLogs=yes
 ProtectControlGroups=yes
