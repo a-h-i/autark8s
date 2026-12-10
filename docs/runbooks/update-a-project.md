@@ -7,7 +7,7 @@
 
 The first update of a project made at v0.0.2 or v0.0.3 has no `update` to run yet: start with [section 1](#1-the-first-update-of-an-older-project). Any other project starts at [section 2](#2-the-update).
 
-> The first update's steps, and an update that reaches a release with its own snapshot (v0.0.3, v0.0.4), have not been run on a real project yet.
+> The first update's steps, and an update that reaches a release with its own snapshot (v0.0.3, v0.1.0), have not been run on a real project yet.
 
 ## 1. The first update of an older project
 
