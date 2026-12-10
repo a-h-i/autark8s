@@ -121,3 +121,9 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
 - **Replaces** the 2026-12-06 decision "a Robot stand-in", and the Hetzner flow of 2026-12-08 "a flow that assumes no provider".
 - **Consequence (lead):** attaching a host to a vSwitch, which the stand-in did, becomes an engine verb too.
 - **Cost (lead):** nothing on the dev platform runs `autark8s-robot`, which was the reason for the stand-in. Its coverage has to come from its own tests. See Q17.
+
+## 2026-12-10: the mock OIDC server stays, and Q6 is answered
+
+- **Outcome (lead, from three spikes):** the pinned cert-manager and external-dns do what section 5 assumes, a Kubernetes API server and Grafana accept the mock server's tokens, and QEMU presents the drive IDs a host file carries. See [findings.md](findings.md).
+- **So Keycloak is not needed** as the fallback of 2026-12-06.
+- **New work for the platform, found on the way:** trust in a project's private CA (Q19), the issuer's name (Q18), cert-manager's nameservers, and `rfc2136` for the cluster's API records.
