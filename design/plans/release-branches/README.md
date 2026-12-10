@@ -27,7 +27,7 @@ A plan, not a description of the repo: nothing here is built yet. Tracks #188.
 - **CI runs on `release/**`** from the first push.
 - **Notes:**
   - the branch keeps its own `docs/releases/next.md`, and `scripts/prepare-release` runs on the branch;
-  - each `docs/releases/vX.Y.Z.md` of a patch also lands on `main`, in a pull request that drops from `main`'s `next.md` the lines it carries;
+  - each `docs/releases/vX.Y.Z.md` of a patch also lands on `main`, so `main` holds every release's notes. The release workflow opens the pull request ([below](#the-patchs-notes-reach-main)); the `next.md` lines the patch carries are dropped from `main`'s in the same pull request;
   - `main`'s next minor's notes and Dependencies are relative to the last patch, not to the line's first release.
 
 ## The design
@@ -76,6 +76,16 @@ The gate's logic moves out of `release.yaml` into `scripts/release-gate <tag>`, 
 - **A release below the highest published full release is published with `--latest=false`,** on both `gh release create` and the `gh release edit --draft=false` that publishes it: whether publishing a draft re-marks it Latest is a hunch to check on first use. The highest is `last-release` with no `--before`.
 - **The website does not use the marker.** It was checked read-only in `a-h-i/autark8s.org`: `site.yml` rebuilds on the `autark8s-release` dispatch, and on a schedule, from every published full release GitHub lists; it doesn't read the dispatch's tag. `scripts/content/versions.ts` keeps the newest patch of each minor and makes the highest minor `latest`. So `docs/latest/` follows the highest version: v0.0.4 after v0.1.0 lands in `docs/v0.0/`, and `latest` stays on v0.1. Each minor's pages, its release notes included (`scripts/content/releases.ts`), come from the tree of its newest patch tag.
 
+### The patch's notes reach `main`
+
+- **A job `notes-to-main` in `release.yaml`,** after `release`, runs only when the release was published and the gate's branch is a `release/*`: `scripts/release-gate` prints the branch, and `commit-ci` gives it as an output.
+- **It opens a pull request into `main`** from a branch `release-notes/vX.Y.Z`, made from `main`'s tip, that adds the tag's `docs/releases/vX.Y.Z.md`. A candidate, `vX.Y.Z-rc.N`, opens none. A release whose file is already on `main`, or whose branch exists, opens none again.
+- **It never merges.** The pull request goes through `main`'s ruleset like any other. Its reviewer drops from `main`'s `next.md` the lines the patch carries, and adds the patch's snapshot when it has one, as commits on the same branch.
+- **Its token is the release GitHub App's** (`autark8s-release`, `vars.RELEASE_APP_CLIENT_ID` and `secrets.RELEASE_APP_PRIVATE_KEY`, as the `website` job uses them at `release.yaml:283-287`), made for this repository only, with `contents: write` and `pull-requests: write`.
+  - **Not `GITHUB_TOKEN`:** a pull request it opens starts no workflow, so `ci.yaml`'s gate, which `main`'s ruleset requires, never runs, and the pull request can't merge without a push by hand.
+  - **Not the Renovate app:** it is another identity with another purpose, and its key stays out of the release workflow, which already holds the release app's.
+- **A failure of the job** leaves the release published. `cut-a-release.md` says to open the pull request by hand then.
+
 ### `autark8s update` across a branch release
 
 These change on `main` only: a release branch never ships `update` to a line that lacks it.
@@ -83,7 +93,7 @@ These change on `main` only: a release branch never ships `update` to a line tha
 - **A release is accepted when its commit is on `main`, or on `release/vX.Y` for the tag's own minor.** `CommitOnMain` becomes a check of both, by the same compare API it uses now: `compare/main...<tag>`, then `compare/release%2FvX.Y...<tag>`, each accepted when the status is `behind` or `identical`. It returns the commit, as now; the cosign identity names it (`verify.go:177-185`). A tag on any other branch, or on a line's branch that isn't its own, is refused, naming both branches.
 - **Why the check stays:** the signature proves the release workflow ran on `refs/tags/<version>`; the branch check adds that the commit went through a protected branch's review and CI, the two rulesets of [Settings](#settings-done-by-hand). A leaked signing key, or a tag pushed on a commit no one reviewed, still fails `update`. It also gives `update` the commit the identity needs.
 - **A v0.0.x patch is on the path of a v0.0.x → v0.1.x update.** `versionsBetween` (`cli/internal/update/versions.go:39-43`) takes every full release between the pin and the target, whichever branch it came from: v0.0.3 → v0.1.0 takes v0.0.4 on the way, and verifies it. A v0.0.4 project never goes back to v0.0.x: the newest full release is by semver (`versions.go:61-75`).
-- **A snapshot made for a branch release also lands on `main`,** in the pull request that lands its notes, so the CLI of every later release has it (`release-flow.md` section 6). Without it a later CLI gives the patch the pseudo snapshot, and the patch's file change never reaches a project updated across it.
+- **A snapshot made for a branch release also lands on `main`,** in the pull request that lands its notes, by a commit added to it by hand, so the CLI of every later release has it (`release-flow.md` section 6). Without it a later CLI gives the patch the pseudo snapshot, and the patch's file change never reaches a project updated across it.
 - **`main`'s next release is v0.1.0.** `main` holds a snapshot registered as v0.0.4 (`signatureCheckRelease`, `cli/internal/update/snapshot.go:42`) and breaking notes; v0.0.4 is now the branch's patch, so the snapshot, and every page that names v0.0.4 as the release that brings `update` (`design/plans/cli-update/`, `docs/releases/next.md`, `release-flow.md`), move to v0.1.0.
 
 ### Docs
@@ -94,7 +104,7 @@ These change on `main` only: a release branch never ships `update` to a line tha
   - in section 3, the gate on the tag's branch and the fallback to `main`; the hand-started VM run on a release branch;
   - in section 2, `next.md` on the branch, and the patch's notes and snapshot landing on `main`;
   - in section 4, `--latest=false` below the highest release.
-- **`docs/contributing/cut-a-release.md`:** "Run on `main`" becomes "on `main`, or on `release/vX.Y` for a patch"; a section "Cutting a patch" with the order: cherry-picks merged, `prepare-release` on the branch, tag on the branch, then the notes (and any snapshot) to `main`.
+- **`docs/contributing/cut-a-release.md`:** "Run on `main`" becomes "on `main`, or on `release/vX.Y` for a patch"; a section "Cutting a patch" with the order: cherry-picks merged, `prepare-release` on the branch, tag on the branch, then the pull request that `notes-to-main` opens, with `next.md`'s carried lines dropped and any snapshot added; when the job failed, open that pull request by hand, from `release-notes/vX.Y.Z`.
 - **`CONTRIBUTING.md:16`:** `main` and the `release/vX.Y` branches are the long-lived branches; work still happens on short-lived branches, and a cherry-pick branch is named `<type>/<summary>` like any other.
 - **`check.yaml`'s header** names `release/**` beside `main`.
 
@@ -104,6 +114,7 @@ A repository admin sets these; no code does.
 
 - **A ruleset on `release/*`,** as `main`'s: the `ci.yaml` gate required, signed commits, no force-push, no deletion, changes by pull request.
 - **The label `backport/v0.0`** in the repository.
+- **The release GitHub App `autark8s-release` installed on `a-h-i/autark8s` too,** today on `a-h-i/autark8s.org` only, with `contents: write` and `pull-requests: write` on it.
 - **Nothing in the website repository.** `docs/latest/` already follows the highest version ([above](#githubs-latest-marker)).
 
 ## Accepted gaps for the v0.0 line
@@ -129,7 +140,3 @@ A repository admin sets these; no code does.
 - **Patches for every released minor line:** rejected. One open line keeps the cherry-picks and the CI cost to one branch.
 - **Dropping `update`'s branch check, and relying on the signature alone:** rejected ([above](#autark8s-update-across-a-branch-release)).
 - **Taking the tag's branch from any `release/*` that holds the commit:** rejected. A line's base commit is on `main` and on its branch, and the tag's version already names the line.
-
-## Open questions
-
-- **`vX.Y.Z.md` on `main` for the website:** the website reads a minor's notes from its own tag's tree ([above](#githubs-latest-marker)), so the copy on `main` doesn't feed its release list. It still keeps every release's notes on `main`. Keep the step, or drop it.
