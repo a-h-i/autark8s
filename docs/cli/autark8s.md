@@ -831,6 +831,10 @@ Before it makes the branch, it verifies each release's Kubernetes artifact on `g
 
 When this is not the CLI of the release it moves to, it downloads that release's CLI, verifies its build attestation with `cosign` against the same workflow, and runs it from `${XDG_CACHE_HOME:-~/.cache}/autark8s/cli/` to do the update. A CLI that fails the check is not run.
 
+A release whose notes say it must be deployed on its own ends the update: `update` commits it, stops, and says to merge the branch, deploy that release by its notes, and run `update` again for the rest. `--to` names a newer release GitHub lists, a release candidate too; an older one is refused.
+
+A project made at v0.0.2 or v0.0.3 has no `update`: its first update is started by hand, as https://autark8s.org/docs/latest/runbooks/update-a-project/ says.
+
 At the end it asks to run `mise install` and `mise run ansible-deps`, and prints each release's notes: what to run on clusters and hosts is there.
 
 ```text
@@ -842,6 +846,7 @@ autark8s update [flags]
 ```text
   autark8s update
   autark8s update --to v0.2.0 --yes
+  MISE_MINIMUM_RELEASE_AGE=0 mise exec autark8s@<release> -- autark8s update
 ```
 
 **Options**
