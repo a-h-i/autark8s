@@ -29,11 +29,11 @@ The play lists every reason at once, and has changed nothing. Nothing overrides 
 
 ## A halt for a warning
 
-"`<n>` VMs run on the server ...: the install ends them. Nothing was changed.": the real run stops for that host before any change. `virsh list` on the server shows the VMs. Run the same command again with `--yes` to install all the same; the dry run shows the warning without halting.
+"`<n>` VMs run on the server ...: the install ends them. Nothing was changed.": the real run stops for that host before any change. `virsh list` on the server shows the VMs, or `qm list` on Proxmox. Only QEMU's VMs are seen: no warning does not mean no VM of another hypervisor. Run the same command again with `--yes` to install all the same; the dry run shows the warning without halting.
 
 ## The jump fails
 
-Nothing on the server's drives has changed, and the play removed the kickstart from the server's memory. Likely causes, none seen on a real server:
+No drive of the server was erased, and the play removed the kickstart from the server's memory. Packages the plan named may have been added to the running system; on an installed system they are on its drives. Likely causes, none seen on a real server:
 
 - **"The jump was not prepared":** the message carries the failed step's error. "`apt-get` could not install `<packages>`", or the same with `dnf`: the running system lacks a tool the plan named, and its package sources did not answer or do not have the package; install the tool there by hand. The server could not download the installer's kernel or initrd from `install_tree` (`curl -sI <install_tree>/.treeinfo` on the server), a download didn't match the tree's checksum, or `kexec` refused to load the installer: `cat /proc/sys/kernel/kexec_load_disabled` prints `1` on a system that disables it.
 - **"The server did not jump: the connection ended, but its old system still answers", or "kexec did not start the installer (exit code `<n>`)":** the installer was loaded and not started. `dmesg | tail` on the server.

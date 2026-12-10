@@ -13,7 +13,7 @@ When a step fails or refuses, the pages in [docs/troubleshooting/](../troublesho
 
 ## 1. A system to start from
 
-The install starts from whatever Linux the server runs: the system installed on its drives, VMs and all, or one that runs from memory, as a provider's rescue system or a network boot does. Nothing on a drive changes until the server has jumped into the installer.
+The install starts from whatever Linux the server runs: the system installed on its drives, VMs and all, or one that runs from memory, as a provider's rescue system or a network boot does. No drive is erased until the server has jumped into the installer. Before the jump the install changes one thing: it adds the packages the plan names to the running system, which is in memory on a rescue system and on the drives on an installed one.
 
 - The server's only disks are the ones its host file lists: a system booted from a USB stick or from virtual media shows that medium as a disk, and the install refuses it.
 - It needs root over SSH with your key, and `lsblk`, `findmnt`, `ip`, `wipefs` and `pvs`; the dry run says when one is missing.
@@ -46,7 +46,7 @@ To start from a rescue system:
    "Show the plan" prints the `targets` (every system drive: one, or each drive of the system array, in the order of the host file), everything `destroyed` on them, the `installer` it would download, and the `kickstart`, with the passphrase left out. What it found is in three lists:
 
    - `refusals`: why the install can't go on. It must be empty, and nothing overrides one.
-   - `warnings`: VMs run on the server, and the install ends them. The real run halts for a warning unless `--yes` is given.
+   - `warnings`: VMs run on the server, and the install ends them. The real run halts for a warning unless `--yes` is given. Only QEMU's VMs are seen, by their process's name (`qemu-system-*`, `qemu-kvm`, or `kvm` as on Proxmox); a VM of another hypervisor gives no warning.
    - `information`: what else the server holds, such as the other drives it erases, the system it runs from its drives and what is mounted.
 
 2. The install:
