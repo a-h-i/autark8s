@@ -452,3 +452,85 @@ func TestTheTargetFileHoldsOnlyTheTagAndAnyCLIHandsEveryCommandToTheTargetsEvenW
 		}
 	}
 }
+
+// stepEdits is a step that appends to an existing file, returns it and stops on it when stops is set.
+type stepEdits struct {
+	file  string
+	stops bool
+}
+
+func (s stepEdits) Apply(env update.Env) ([]string, error) {
+	f, err := os.OpenFile(filepath.Join(env.Root, s.file), os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	if _, err := f.WriteString(conflicted); err != nil {
+		return nil, err
+	}
+	if s.stops {
+		return []string{s.file}, &update.Stop{Files: []update.Unsettled{{File: s.file, Why: "conflict"}}}
+	}
+	return []string{s.file}, nil
+}
+
+func TestAbortRefusesWhileATrackedFileNoStepChangedDiffersAndNamesIt(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	o := update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4"), Snapshots: stopsAt("v0.0.4", false)}
+	stoppedAtV004(t, root, o)
+	write(t, root, "AGENTS.md", read(t, root, "AGENTS.md")+"\nmine\n")
+
+	_, err := runWith(t, root, o, update.Abort)
+	if err == nil || !strings.Contains(err.Error(), "AGENTS.md") {
+		t.Fatalf("error %v, want a refusal naming AGENTS.md", err)
+	}
+	if !strings.Contains(read(t, root, "AGENTS.md"), "mine") || git(t, root, "rev-parse", "--abbrev-ref", "HEAD") != "deps/autark8s" {
+		t.Error("a refused --abort changed the project")
+	}
+	if _, err := os.Stat(stateDir(root)); err != nil {
+		t.Error("a refused --abort removed the state")
+	}
+
+	git(t, root, "checkout", "--", "AGENTS.md")
+	if _, err := runWith(t, root, o, update.Abort); err != nil {
+		t.Errorf("after the edit was undone: %v", err)
+	}
+}
+
+func TestAbortDiscardsFixesToTheFilesTheVersionChangedIncludingNamedOnes(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	before := read(t, root, "AGENTS.md")
+	snapshots := update.Snapshots{"v0.0.3": {Steps: []update.Step{update.PinStep{}, stepEdits{"AGENTS.md", true}}}}
+	o := update.Options{Releases: releases(pinned, "v0.0.3"), Snapshots: snapshots}
+	if _, err := runUpdate(t, root, o); !errors.Is(err, update.ErrStopped) {
+		t.Fatal(err)
+	}
+	write(t, root, "AGENTS.md", "fixed by hand\n")
+
+	if res, err := runWith(t, root, o, update.Abort); err != nil {
+		t.Fatalf("%v\n%s", err, res.out)
+	}
+	if read(t, root, "AGENTS.md") != before || git(t, root, "status", "--porcelain") != "" {
+		t.Error("the version's changes, the fix included, were not discarded")
+	}
+}
+
+func TestAbortLeavesAnUntrackedFileThatExistedBeforeAStepEditedIt(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	write(t, root, "mine.txt", "the operator's own, untracked\n")
+	snapshots := update.Snapshots{"v0.0.3": {Steps: []update.Step{update.PinStep{}, stepEdits{"mine.txt", true}, stepStops{}}}}
+	o := update.Options{Releases: releases(pinned, "v0.0.3"), Snapshots: snapshots}
+	if _, err := runUpdate(t, root, o); !errors.Is(err, update.ErrStopped) {
+		t.Fatal(err)
+	}
+
+	if _, err := runWith(t, root, o, update.Abort); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "mine.txt")); err != nil {
+		t.Error("--abort deleted a file no step created")
+	}
+	if _, err := os.Stat(filepath.Join(root, stopFile)); !os.IsNotExist(err) {
+		t.Error("--abort left a file a step created")
+	}
+}

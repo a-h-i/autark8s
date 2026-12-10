@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -21,7 +22,7 @@ func (o Options) stop(st *state, v string, changed []string, stopped []Unsettled
 		st.Named = append(st.Named, u.File)
 	}
 	for _, f := range stageable(o.Root, changed) {
-		if _, err := git(o.Root, "ls-files", "--error-unmatch", f); err != nil {
+		if _, err := git(o.Root, "ls-files", "--error-unmatch", f); err != nil && !slices.Contains(st.UntrackedBefore, f) {
 			st.Added = append(st.Added, f)
 		}
 	}
@@ -148,6 +149,19 @@ func Abort(o Options) error {
 }
 
 func (o Options) abortState(st *state) error {
+	differing, err := git(o.Root, "diff", "--name-only", "HEAD")
+	if err != nil {
+		return err
+	}
+	var others []string
+	for _, f := range strings.Split(differing, "\n") {
+		if f != "" && !slices.Contains(st.Changed, f) && !slices.Contains(st.Named, f) {
+			others = append(others, "  "+f)
+		}
+	}
+	if len(others) > 0 {
+		return fmt.Errorf("these tracked files differ from HEAD and no step of the stopped version changed them, so --abort would discard your changes; commit, stash or undo them first:\n%s", strings.Join(others, "\n"))
+	}
 	args := []string{"checkout", "--force", st.Start}
 	if st.Detached {
 		args = []string{"checkout", "--force", "--detach", st.Start}

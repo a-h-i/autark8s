@@ -64,9 +64,12 @@ type state struct {
 	Mirrors []mirrorRef
 	// Named are the files the stop named; Changed those the stopped version's steps changed; Added those among
 	// them that the project did not track.
-	Named   []string
-	Changed []string
-	Added   []string
+	Named []string
+	// UntrackedBefore are the untracked files there were before the version's steps ran.
+	UntrackedBefore []string
+	HaveBefore      bool
+	Changed         []string
+	Added           []string
 }
 
 const stateDir = "autark8s-update"

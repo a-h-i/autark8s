@@ -74,7 +74,7 @@ The CLI a v0.0.2 or v0.0.3 project has doesn't know `update`, so the newest rele
    ```
 
    - **Fix the files,** then run the first command. There is nothing to stage, and don't commit: it commits the version, with every other change to a tracked file, and goes on. It names any file still unfixed, and refuses when `HEAD` has moved since the stop; `git reset --soft <commit>`, the one it names, undoes your commits. A later version can stop again, and a version deployed on its own ends the update after `--continue` as it does after `update` (step 6).
-   - **Give up** with the second command. It checks out where the update started, discarding the version's changes to tracked files, removes the files its steps added, and deletes the branch with its commits. A file you made yourself that no step named stays, untracked.
+   - **Give up** with the second command. It discards the stopped version's changes: every file a step of that version changed, and your fixes to them, go back to what the last commit holds. It removes the files the version's steps created, checks out where the update started, and deletes the branch with its commits. It refuses, naming them, while a tracked file that no step of the version changed differs from `HEAD`: commit, stash or undo your change first. An untracked file stays, even one a step edited, unless a step created it.
    - **Another `update` is refused** while one is stopped: it names the branch and the version, and prints the two commands. `--continue` and `--abort` with no update stopped are refused too, and take no `--to`.
    - **Both run in the CLI of the release the update moves to,** as `update` does: an older CLI verifies the target's and hands the command to it.
 

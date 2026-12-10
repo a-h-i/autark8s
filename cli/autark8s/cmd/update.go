@@ -37,8 +37,8 @@ func updateCommand(version string) *cobra.Command {
 			"A step of a release can stop the update, for a file it could not merge or something for you to do: the release is left uncommitted in the working tree, the releases before it committed on the branch, " +
 			"and `update` exits with status 1, printing each file to fix and why, and the two commands that follow. " +
 			"Fix the files, then `autark8s update --continue` refuses while a file the stop named still has conflict markers or, for a YAML file, does not parse; " +
-			"otherwise it commits the release, with every other change to a tracked file, and goes on. `autark8s update --abort` checks out where the update started, discards the release's changes, " +
-			"removes the files its steps added, and deletes the branch. Both run in the CLI of the release the update moves to, and print their commands naming the CLI you started it with. " +
+			"otherwise it commits the release, with every other change to a tracked file, and goes on. `autark8s update --abort` refuses while a tracked file no step changed differs from HEAD; otherwise it checks out where the update started, discards the release's changes, " +
+			"removes the files its steps created, and deletes the branch. Both run in the CLI of the release the update moves to, and print their commands naming the CLI you started it with. " +
 			"Another `update` is refused while one is stopped.\n\n" +
 			"At the end it asks to run `mise install` and `mise run ansible-deps`, and prints each release's notes: what to run on clusters and hosts is there.",
 		Example: "  autark8s update\n  autark8s update --to v0.2.0 --yes\n  MISE_MINIMUM_RELEASE_AGE=0 mise exec autark8s@<release> -- autark8s update",
