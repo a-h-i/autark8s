@@ -28,7 +28,11 @@ count=0
 while IFS= read -r requirement; do
   count=$((count + 1))
   grep -qxF "$requirement" <<<"$built" && continue
-  [[ -n $(dnf -q repoquery --whatprovides "$requirement" 2>/dev/null) ]] && continue
+  provided=$(dnf -q repoquery --whatprovides "$requirement") || {
+    echo "FAIL $dist: dnf can't read the repositories, see its error above"
+    exit 1
+  }
+  [[ -z $provided ]] || continue
   echo "FAIL $dist: nothing provides $requirement"
   failed=1
 done < <(rpm -qp --requires "${host[0]}" | awk '$1 !~ /^rpmlib\(/ { print $1 }')

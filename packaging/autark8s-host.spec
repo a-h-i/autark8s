@@ -7,7 +7,10 @@ URL:            https://autark8s.org
 VCS:            git:https://github.com/a-h-i/autark8s.git
 BugURL:         https://github.com/a-h-i/autark8s/issues
 BuildArch:      noarch
-# No version on any of them: a newer autark8s-host never upgrades a package a host has.
+# The requirements carry no versions.
+# The list only grows: a requirement is never removed or renamed. Hosts on every earlier release
+# install the newest autark8s-host, and their roles use what it required when they were written.
+# A change to the list is a new Version: publishing skips a file name the repository has.
 # Time, the firewall, and what Ansible's libvirt modules import.
 Requires:       chrony
 Requires:       nftables
