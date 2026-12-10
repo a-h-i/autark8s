@@ -12,3 +12,7 @@
   ```
 
 - mise installs a new release of `autark8s` and `autark8s-tools` without its minimum release age, a day by default: `mise.toml` lists both in `minimum_release_age_excludes` under `[settings]`. `autark8s init` writes it, and `autark8s update` writes it into a project made before this release, where the key is missing. `autark8s update` verifies both archives' build attestation itself before it runs the new release.
+
+## Notes
+
+- `autark8s update` moves a project to a newer release: it makes the branch `deps/autark8s` with one commit per release, moving every pin and making the changes each release's notes name, and never touches a cluster or a host. A project made at v0.0.2 or v0.0.3 has no `update`: start it with the new CLI, after checking the archive with `gh attestation verify`, as [Updating a project to a newer release](https://autark8s.org/docs/latest/runbooks/update-a-project/) says.
