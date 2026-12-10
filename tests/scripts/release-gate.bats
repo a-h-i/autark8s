@@ -61,12 +61,13 @@ STUB
   git update-ref refs/remotes/origin/release/v0.0 "$branch_tip"
 }
 
-# run_of <workflow> <branch> <sha> <event> <conclusion>: records a completed run, newer than those before it.
+# run_of <workflow> <branch> <sha> <event> <conclusion> [status]: records a run, completed unless
+# a status is given, newer than those before it. gh prints an empty conclusion until a run completes.
 run_of() {
   local id
   id=$(($(wc -l <"$RUNS") + 100))
-  jq -nc --arg w "$1" --arg b "$2" --arg s "$3" --arg e "$4" --arg c "$5" --argjson id "$id" \
-    '{databaseId: $id, workflowName: $w, headBranch: $b, headSha: $s, event: $e, status: "completed", conclusion: $c}' >>"$RUNS"
+  jq -nc --arg w "$1" --arg b "$2" --arg s "$3" --arg e "$4" --arg c "$5" --arg st "${6:-completed}" --argjson id "$id" \
+    '{databaseId: $id, workflowName: $w, headBranch: $b, headSha: $s, event: $e, status: $st, conclusion: $c}' >>"$RUNS"
 }
 
 # green <branch> <sha>: a green push run of check and of each VM workflow on the commit.
@@ -94,6 +95,24 @@ green() {
   run "$repo/scripts/release-gate" v0.0.4
   [ "$status" -eq 1 ]
   [[ $output == *"not a success on $branch_tip on release/v0.0: python-unit"* ]]
+}
+
+@test "a tag on the branch's base commit counts main's runs and prints main" {
+  green main "$base"
+  git tag v0.0.4 "$base"
+  run "$repo/scripts/release-gate" v0.0.4
+  [ "$status" -eq 0 ]
+  [ "${lines[-1]}" = main ]
+}
+
+@test "a newest branch run of host-vm still in progress fails it" {
+  green main "$base"
+  git tag v0.0.4 "$branch_tip"
+  green release/v0.0 "$branch_tip"
+  run_of host-vm release/v0.0 "$branch_tip" workflow_dispatch "" in_progress
+  run "$repo/scripts/release-gate" v0.0.4
+  [ "$status" -eq 1 ]
+  [[ $output == *"the newest run of host-vm on release/v0.0 at or before $branch_tip is run 108 (workflow_dispatch, on ${branch_tip:0:7}): in_progress "* ]]
 }
 
 @test "a tag on a branch commit counts the branch's runs and prints the branch" {
