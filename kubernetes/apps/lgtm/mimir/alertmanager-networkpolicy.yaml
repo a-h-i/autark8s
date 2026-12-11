@@ -43,12 +43,9 @@ spec:
       ports:
         - protocol: TCP
           port: grpc
-    # Mimir's hash ring, gossiped between every component in it.
+    # Mimir's hash ring: every pod in lgtm that gossips.
     - from:
-        - podSelector:
-            matchLabels:
-              app.kubernetes.io/instance: mimir
-              app.kubernetes.io/part-of: memberlist
+        - podSelector: {}
       ports:
         - protocol: TCP
           port: memberlist
