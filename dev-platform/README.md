@@ -118,7 +118,7 @@ A request that succeeds answers 200 with what it made, or 204 with nothing. Any 
 
 - **It runs as the user,** never as root, as a unit of the user's systemd session.
 - **systemd owns its socket,** `$XDG_RUNTIME_DIR/autark8s-dev/engine.sock`, open to the user alone (mode 0600). A request starts the engine; it exits 30 seconds after its last connection closes.
-- **Its record is SQLite,** in `$XDG_STATE_HOME/autark8s-dev/engine.db`, by default `~/.local/state/autark8s-dev/engine.db`. The record carries its schema's version, and an engine brings an older record to its own version when it opens it. It refuses a record of a newer version.
+- **Its record is SQLite,** in `$XDG_STATE_HOME/autark8s-dev/engine.db`, by default `~/.local/state/autark8s-dev/engine.db`. The record carries its schema's version, and an engine brings an older record to its own version when it opens it. It refuses a record of a newer version. The folder is the user's alone (mode 0700), and one engine at a time holds the record: another one started on it exits, saying so.
 - **A namespace is one network of the network daemon.** The engine picks the network's number, 0 to 99: the lowest that no namespace of the record holds and that has no bridge on the workstation. When another user's network takes the number first, it moves to the next.
 - **Changes run one at a time,** each to its end or its 75 second timeout, whether or not the caller stays. Each is safe to repeat.
 
@@ -127,22 +127,25 @@ A request that succeeds answers 200 with what it made, or 204 with nothing. Any 
 - **A name** is 1 to 32 lower-case letters, digits and hyphens. It starts with a letter, and does not end with a hyphen.
 - **Gateways** are given as the network daemon takes them, such as `198.51.100.1/24`: 1 to 16, IPv4, each `/20` or longer, apart from each other. The network daemon also holds each to a private or documentation range that overlaps no route of the workstation's.
 - **Two namespaces never share a range.** The engine refuses the second, and names the namespace that holds the range.
-- **Create records the namespace, then makes its network.** A create of a namespace already recorded with the same gateways makes its network again; with other gateways, it is refused.
+- **Create records the namespace, then makes its network.** A create of a namespace that already holds every gateway it names makes its network again, whatever other gateways the namespace holds; a create that names a gateway the namespace lacks is refused.
 - **When the network daemon refuses a new namespace** and made nothing, the namespace is not kept. When the outcome is not known, such as when the engine stops or the request times out, it stays as `creating`; the next create or `up` of it finishes it, and `rm` removes it.
-- **Remove removes the network, then the record,** and touches no other namespace. Removing a namespace that is not recorded succeeds.
+- **Remove removes the network, then the record,** and touches no other namespace. Removing a namespace that is not recorded succeeds. When the network daemon fails or cannot be reached, the namespace is kept, to be removed again once it answers.
 - **After a restart of the workstation** the record is there and the networks are not. The list shows each as `down`; `up` makes it again. Later steps make it again before starting anything in it.
 
 ### The engine's requests
 
-| Request                    | Method and path                     | Body                               | Answer               |
-| -------------------------- | ----------------------------------- | ---------------------------------- | -------------------- |
-| Create a namespace         | `PUT /v1/namespaces/{name}`         | `{"gateways":["198.51.100.1/24"]}` | The namespace        |
-| List the namespaces        | `GET /v1/namespaces`                | none                               | `{"namespaces":[…]}` |
-| Read a namespace           | `GET /v1/namespaces/{name}`         | none                               | The namespace        |
-| Make a namespace's network | `PUT /v1/namespaces/{name}/network` | none                               | The namespace        |
-| Remove a namespace         | `DELETE /v1/namespaces/{name}`      | none                               | 204                  |
+| Request                    | Method and path                     | Body                               | Answer                        |
+| -------------------------- | ----------------------------------- | ---------------------------------- | ----------------------------- |
+| Create a namespace         | `PUT /v1/namespaces/{name}`         | `{"gateways":["198.51.100.1/24"]}` | The namespace                 |
+| List the namespaces        | `GET /v1/namespaces`                | none                               | `{"namespaces":[…]}`          |
+| Read a namespace           | `GET /v1/namespaces/{name}`         | none                               | The namespace                 |
+| Make a namespace's network | `PUT /v1/namespaces/{name}/network` | none                               | The namespace                 |
+| Remove a namespace         | `DELETE /v1/namespaces/{name}`      | none                               | 204                           |
+| Read the version           | `GET /v1/version`                   | none                               | `{"protocol":1,"engine":"…"}` |
 
-A namespace is `{"name":"dev","network":0,"gateways":["198.51.100.1/24"],"state":"created","network_exists":true}`. `state` is `creating` until its network was made once, then `created`; `network_exists` says whether its bridge is on the workstation now, as `/sys/class/net` shows it. A failure answers as the network daemon's do, with the same codes; a failure of the network daemon's carries its code, and its message after `the network daemon:`.
+A namespace is `{"name":"dev","network":0,"gateways":["198.51.100.1/24"],"state":"created","network_exists":true}`. `state` is `creating` until its network was made once, then `created`; `network_exists` says whether its bridge is on the workstation now, as `/sys/class/net` shows it. A client accepts a `state` it does not know. `network` can change when the network is made again, as when another user's network took the number while the workstation restarted.
+
+A failure answers as the network daemon's do, with the same codes, and with a `source`: `engine` for the engine's own, `netd` for one of the network daemon's, which keeps its code and puts its message after `the network daemon:`. When the network daemon cannot be reached, the code is `unavailable` (HTTP 503), and the message says what to do. A request the engine does not know answers `not_found` with the same body.
 
 ### The CLI
 
@@ -150,11 +153,11 @@ A namespace is `{"name":"dev","network":0,"gateways":["198.51.100.1/24"],"state"
 autark8s-dev namespace create <name> --gateway <address/prefix> [--gateway ...] [--json]
 autark8s-dev namespace ls [--json]
 autark8s-dev namespace up <name> [--json]
-autark8s-dev namespace rm <name>
+autark8s-dev namespace rm <name> [--json]
 ```
 
 - `ls` prints a table of each namespace's name, network number, gateways and status: `up`, `down` (its network is not on the workstation) or `creating`.
-- `--json` prints the engine's answer as it is, for scripts.
+- `--json` prints the engine's answer as it is, for scripts, and a failure as the engine's error body on stderr.
 - It exits 0 when done, 1 when the request failed, with what to do next, and 2 when it was called wrongly.
 
 ## Install the engine
