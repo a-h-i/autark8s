@@ -402,7 +402,7 @@ tag() {
 
 # reaches <from> <to>: whether a server reaches an address with TCP: a connection made or refused, not a timeout.
 reaches() {
-  on "$1" "out=\$(timeout 5 bash -c '</dev/tcp/$2/22' 2>&1); status=\$?; echo \"status \$status \$out\"; [[ \$status == 0 || \$out == *refused* ]]"
+  on "$1" "out=\$(timeout 3 bash -c '</dev/tcp/$2/22' 2>&1); status=\$?; echo \"status \$status \$out\"; [[ \$status == 0 || \$out == *refused* ]]"
 }
 
 # eventually <command...>: whether a command succeeds within three tries, as when an address is learned again.
@@ -916,6 +916,7 @@ check "create server engine-live-s3 in $a" create_server "$a" engine-live-s3 "$s
   "type=nvme,capacity_gib=8,model=ENGINE LIVE NVME,serial=ELN0003"
 s3=$(server_id engine-live-s3)
 check "s3 answers SSH on $s3_address" wait_ssh "$s3_address"
+engine_up
 gate "the server in $a"
 
 say "a vSwitch on VLAN $vlan in each namespace"
@@ -942,6 +943,7 @@ s4=$(server_id engine-live-s4) s5=$(server_id engine-live-s5)
 check "s4 answers SSH on $s4_address" wait_ssh "$s4_address"
 check "s5 answers SSH on $s5_address" wait_ssh "$s5_address"
 gate "booting s4 and s5"
+engine_up
 check "attach s1 to $vb" "$cli" vswitch attach "$vb" "$s1"
 check "attach s4 to $vb" "$cli" vswitch attach "$vb" "$s4"
 check "attach s4 to $vb again" "$cli" vswitch attach "$vb" "$s4"
@@ -967,6 +969,7 @@ check "s3 reaches its own vSwitch's gateway ${va_gateway%/*}" eventually reaches
 gate "reaching on the VLAN"
 
 say "s4 detached while it runs, and attached again"
+engine_up
 check "detach s4" "$cli" vswitch detach "$vb" "$s4"
 check "detach s4 again" "$cli" vswitch detach "$vb" "$s4"
 check "$vb does not list s4" not_attached "$vb" "$s4"
@@ -978,10 +981,12 @@ check "s1 reaches s4 on the VLAN again" eventually reaches "$s1_address" "${s4_v
 gate "detaching and attaching s4"
 
 say "s4 stopped and started"
+engine_up
 check "stop s4" "$cli" server stop "$s4"
 check "s4 is still attached while stopped" attached "$vb" "$s4"
 check "start s4" "$cli" server start "$s4"
 check "s4 answers SSH again" wait_ssh "$s4_address"
+engine_up
 check "s4 is still attached" attached "$vb" "$s4"
 check "s4 tags VLAN $vlan again" tag "$s4_address" "$s4_mac" "$vlan" "$s4_vlan"
 check "s1 reaches s4 on the VLAN" eventually reaches "$s1_address" "${s4_vlan%/*}"
@@ -989,12 +994,14 @@ check "s4 reaches the gateway on it" eventually reaches "$s4_address" "${vb_gate
 gate "stopping and starting s4"
 
 say "s5 attached, then removed"
+engine_up
 check "attach s5 to $vb" "$cli" vswitch attach "$vb" "$s5"
 check "s5 reaches s1 on the VLAN now" eventually reaches "$s5_address" "${s1_vlan%/*}"
 check "remove s5" "$cli" server rm "$s5"
 check "$vb no longer lists s5" not_attached "$vb" "$s5"
 
 say "removing $vb"
+engine_up
 check "remove $vb" "$cli" vswitch rm "$vb"
 check "remove $vb again" "$cli" vswitch rm "$vb"
 check "$vb is not listed" not_listed_vswitch "$vb"
@@ -1009,6 +1016,7 @@ check "s3 still reaches its vSwitch's gateway" reaches "$s3_address" "${va_gatew
 gate "removing $vb"
 
 say "removing $a"
+engine_up
 check "remove $a" "$cli" namespace rm "$a"
 check "$va is not listed" not_listed_vswitch "$va"
 check_not "$a's VLAN interface is gone" test -e "/sys/class/net/a8s$net_a.$vlan"
