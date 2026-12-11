@@ -334,53 +334,55 @@ func (l *Linux) DeleteNetworkRules(ctx context.Context, table string) error {
 }
 
 func (l *Linux) AllowDockerForward(ctx context.Context, bridge string) error {
-	if docker, err := l.succeeds(ctx, "iptables", "-w", "-S", dockerChain); !docker {
-		return err
-	}
-	for _, rule := range dockerRules(bridge) {
-		present, err := l.succeeds(ctx, "iptables", append([]string{"-w", "-C", dockerChain}, rule...)...)
-		if err != nil {
-			return err
-		}
-		if present {
-			continue
-		}
-		if err := l.run(ctx, "iptables", append([]string{"-w", "-I", dockerChain}, rule...)...); err != nil {
-			return err
-		}
-	}
-	return nil
+	return l.changeDockerRules(ctx, bridge, "-I")
 }
 
 func (l *Linux) DisallowDockerForward(ctx context.Context, bridge string) error {
-	if docker, err := l.succeeds(ctx, "iptables", "-w", "-S", dockerChain); !docker {
-		return err
-	}
-	for _, rule := range dockerRules(bridge) {
-		present, err := l.succeeds(ctx, "iptables", append([]string{"-w", "-C", dockerChain}, rule...)...)
+	return l.changeDockerRules(ctx, bridge, "-D")
+}
+
+// changeDockerRules inserts (-I) or deletes (-D) the bridge's rules in Docker's chain of each family where it exists.
+func (l *Linux) changeDockerRules(ctx context.Context, bridge, change string) error {
+	for _, family := range dockerRules(bridge) {
+		docker, err := l.succeeds(ctx, family.tool, "-w", "-S", dockerChain)
 		if err != nil {
 			return err
 		}
-		if !present {
+		if !docker {
 			continue
 		}
-		if err := l.run(ctx, "iptables", append([]string{"-w", "-D", dockerChain}, rule...)...); err != nil {
-			return err
+		for _, rule := range family.rules {
+			present, err := l.succeeds(ctx, family.tool, append([]string{"-w", "-C", dockerChain}, rule...)...)
+			if err != nil {
+				return err
+			}
+			if present == (change == "-I") {
+				continue
+			}
+			if err := l.run(ctx, family.tool, append([]string{"-w", change, dockerChain}, rule...)...); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
 }
 
-// dockerRules accept what a bridge and its VLAN interfaces forward, and the answers to it.
-func dockerRules(bridge string) [][]string {
-	var rules [][]string
+type dockerFamily struct {
+	tool  string
+	rules [][]string
+}
+
+// dockerRules accept, for IPv4, what a bridge and its VLAN interfaces forward and the answers to it, and for IPv6 only what the bridge switches between its own ports.
+func dockerRules(bridge string) []dockerFamily {
+	ipv4 := dockerFamily{tool: "iptables"}
 	for _, name := range []string{bridge, bridge + ".+"} {
-		rules = append(rules,
+		ipv4.rules = append(ipv4.rules,
 			[]string{"-i", name, "-j", "ACCEPT"},
 			[]string{"-o", name, "-m", "conntrack", "--ctstate", "RELATED,ESTABLISHED", "-j", "ACCEPT"},
 		)
 	}
-	return rules
+	ipv6 := dockerFamily{tool: "ip6tables", rules: [][]string{{"-i", bridge, "-o", bridge, "-j", "ACCEPT"}}}
+	return []dockerFamily{ipv4, ipv6}
 }
 
 // DomainRouting reads the interface's DNS servers and domains from systemd-resolved.
