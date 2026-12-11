@@ -1,0 +1,57 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package engine
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// Bridge is what the kernel holds at a network's number.
+type Bridge int
+
+const (
+	// BridgeMissing: no interface has the network's name.
+	BridgeMissing Bridge = iota
+	// BridgeMine: the network daemon made the network for this user.
+	BridgeMine
+	// BridgeOther: the name is taken by another user's network, or by an interface the daemon did not make.
+	BridgeOther
+)
+
+// Kernel reads the workstation's networks, without root.
+type Kernel interface {
+	Bridge(network int) (Bridge, error)
+}
+
+// Sysfs reads the networks from /sys/class/net, by the name and alias the network daemon gives a network's bridge.
+type Sysfs struct {
+	Root string
+	UID  uint32
+}
+
+// NewSysfs reads the networks of the user running the engine.
+func NewSysfs() Sysfs {
+	return Sysfs{Root: "/sys/class/net", UID: uint32(os.Getuid())}
+}
+
+// Bridge reads the interface a8s<network> and its alias, "autark8s-dev network uid=<uid>".
+func (s Sysfs) Bridge(network int) (Bridge, error) {
+	alias, err := os.ReadFile(filepath.Join(s.Root, fmt.Sprintf("a8s%d", network), "ifalias"))
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return BridgeMissing, nil
+	case err != nil:
+		return BridgeMissing, err
+	case strings.TrimSpace(string(alias)) == fmt.Sprintf("autark8s-dev network uid=%d", s.UID):
+		return BridgeMine, nil
+	default:
+		return BridgeOther, nil
+	}
+}
