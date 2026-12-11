@@ -19,29 +19,26 @@
       changed_when: false
       check_mode: false
 
-    # ssh writes a server on another port than 22 as [name]:port.
     - name: Read the host's key from the operator's known_hosts
       ansible.builtin.command:
-        argv: [ssh-keygen, -F, "{{ item }}", -f, "{{ install_known_hosts_file }}"]
+        argv: [ssh-keygen, -F, "{{ install_known_hosts_name }}", -f, "{{ install_known_hosts_file }}"]
       delegate_to: localhost
       register: install_operator_key
       changed_when: false
       failed_when: install_operator_key.rc not in [0, 1]
       check_mode: false
       when: not install_accept_new_host_key | bool and install_known_hosts_file is file
-      loop: >-
-        {{ [install_known_hosts_name]
-        + (['[' ~ install_known_hosts_name ~ ']:' ~ ansible_port | string] if ansible_port | default(22) | int != 22 else []) }}
 
+    # A certificate authority's line holds no key of the host's own.
     - name: Keep the lines known_hosts holds for the host
       ansible.builtin.set_fact:
         install_known_lines: >-
-          {{ install_operator_key.results | default([]) | map(attribute='stdout_lines', default=[]) | flatten
-          | reject('match', '#') | list }}
+          {{ install_operator_key.stdout_lines | default([])
+          | reject('match', '#') | reject('match', '@cert-authority\s') | list }}
 
     - name: Trust the key known_hosts holds for the host, or else the running system's key, for this run only
       ansible.builtin.copy:
-        content: "{{ install_known_lines | map('regex_replace', '^(@\\S+ )?\\S+ ', '\\1autark8s-install ') | join('\n') }}\n"
+        content: "{{ install_known_lines | map('regex_replace', '^(@\\S+\\s+)?\\S+\\s+', '\\1autark8s-install ') | join('\n') }}\n"
         dest: "{{ install_known_hosts.path }}"
         mode: "0600"
       delegate_to: localhost

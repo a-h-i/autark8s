@@ -926,10 +926,10 @@ $addr_mirror ssh-ed25519 AAAAnewsystem" ]
 $addr1 ssh-ed25519 AAAAnewsystem" ]
 }
 
-# refused_for_key <known_hosts before>: the run stopped at the key check, before the observation, and changed nothing.
+# refused_for_key <known_hosts before> [name]: the run stopped at the key check, before the observation, and changed nothing.
 refused_for_key() {
   [ "$status" -ne 0 ]
-  [[ "$output" == *"answered with a host key other than the one $HOME/.ssh/known_hosts holds for $addr1"* ]]
+  [[ "$output" == *"answered with a host key other than the one $HOME/.ssh/known_hosts holds for ${2:-$addr1}"* ]]
   [[ "$output" == *"-- -e install_accept_new_host_key=true"* ]]
   [[ "$output" != *"Observe the server, read only"* ]]
   [ "$(cat "$HOME/.ssh/known_hosts")" = "$1" ]
@@ -954,7 +954,46 @@ refused_for_key() {
   printf '[%s]:2222 ssh-ed25519 AAAAknown\n' "$addr1" >>"$HOME/.ssh/known_hosts"
   before=$(cat "$HOME/.ssh/known_hosts")
   real_run --check -e ansible_port=2222
-  refused_for_key "$before"
+  refused_for_key "$before" "[$addr1]:2222"
+}
+
+@test "a host on another port than 22 is not checked against a line for the bare address, and its new key is written for [address]:port" {
+  scenario host-1-installed
+  passphrase "$sentinel"
+  printf '%s ssh-ed25519 AAAAknown\n' "$addr1" >>"$HOME/.ssh/known_hosts"
+  real_run -e "$yes" -e ansible_port=2222
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [[ "$(cat "$log/ssh")" == *"StrictHostKeyChecking=accept-new"* ]]
+  [ "$(cat "$HOME/.ssh/known_hosts")" = "operator-known-hosts-line
+$addr1 ssh-ed25519 AAAAknown
+[$addr1]:2222 ssh-ed25519 AAAAnewsystem" ]
+}
+
+@test "a certificate authority's line in known_hosts is not taken for the host's key" {
+  scenario host-1-installed
+  passphrase "$sentinel"
+  printf '@cert-authority * ssh-ed25519 AAAAca\n' >>"$HOME/.ssh/known_hosts"
+  real_run --check
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [[ "$(cat "$log/ssh")" == *"StrictHostKeyChecking=accept-new"* ]]
+}
+
+@test "a known_hosts line separated by a tab is the host's key" {
+  scenario host-1-installed
+  passphrase "$sentinel"
+  printf '%s\tssh-ed25519 AAAArunning\n' "$addr1" >>"$HOME/.ssh/known_hosts"
+  real_run --check
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  if grep -q "StrictHostKeyChecking=accept-new" "$log/ssh"; then
+    echo "a connection trusted the running system's key on first use:"
+    cat "$log/ssh"; return 1
+  fi
 }
 
 @test "install_accept_new_host_key: a server in a rescue system is trusted on first use whatever key known_hosts holds, and installed" {
