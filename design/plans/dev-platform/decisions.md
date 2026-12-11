@@ -278,3 +278,20 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
 - **A gateway's prefix is capped at about /20 (Ahmed, on the lead's recommendation; #247).** A member could otherwise ask for a network as wide as `10.0.0.0/8` and, on a workstation that reaches private addresses through a default route or a full-tunnel VPN, take that traffic from every user. Found by the nightly security audit of 2026-12-11.
 - **Not decided:** whether a workstation's administrator sets the ranges it allows.
 - **Known and left (from the same audit):** a remove skips the owner check when the bridge is already missing; a routed domain's resolver sits on an unprivileged port, so another local user could listen there while the owner's DNS server is down; the daemon runs unconfined under SELinux.
+
+## 2026-12-11: a server's base OS image is a file the person names
+
+- **Decided (Ahmed, on the lead's recommendation; closes Q23):** `server create` takes the base OS image as a path. The engine fetches and keeps no images in the first iteration.
+- **Cost (lead):** whoever calls the engine has an image on disk first. The repository's host tests already build one.
+- **Left open (lead):** an image store can be added later beside the path form.
+
+## 2026-12-11: what the engine's first step settled
+
+- **Decided (the lead, in briefs to the worker on #254; Ahmed merged it):**
+  - A repeated `namespace create` succeeds when the namespace already holds every gateway asked for.
+  - Servers, vSwitches and services live at flat paths by provider ID, with the namespace as a field and a filter.
+  - An error says whether the engine or the root daemon raised it.
+  - The engine answers its version.
+  - A namespace's addresses are given as gateways, `--gateway 198.51.100.1/24`.
+  - The daemon is `autark8s-dev-engined`.
+- **Not proven:** systemd starting the engine through its socket with the group. The live proof starts the engine through `sg`, because joining `autark8s-dev` takes effect only in a new login session. This bears on Q12.
