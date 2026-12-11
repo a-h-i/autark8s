@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -97,7 +98,12 @@ func TestAQMPSocketThatDoesNotAnswerFailsSoon(t *testing.T) {
 		"held by another client": func(net.Listener) {},
 	} {
 		t.Run(name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "srv-0001.qmp")
+			dir, err := os.MkdirTemp("", "qmp") // a socket's path is short
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.RemoveAll(dir) })
+			path := filepath.Join(dir, "srv-0001.qmp")
 			listener, err := net.Listen("unix", path)
 			if err != nil {
 				t.Fatal(err)
