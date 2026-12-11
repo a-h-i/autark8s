@@ -20,6 +20,8 @@
 # - a host's vSwitch address answers only while the host is attached
 # - a packet a host sends with a source address outside the network's ranges is dropped, and so is IPv6 it sends
 #   through the workstation
+# - TCP and UDP a host sends from port 1000 to network 8 (203.0.113.1/24) arrive masqueraded, from port 1024 or above,
+#   at a tap of network 8 that this script answers on as the user
 # - a name under `dev.internal` resolves on the workstation, through a DNS server run as the user
 # - the same after a firewalld reload and after a Docker restart, and whether a repeated request was needed
 # - removing the network leaves nothing behind
@@ -64,6 +66,7 @@ binary=/usr/local/bin/autark8s-dev-netd
 units=/etc/systemd/system
 network=7 vlan=4000
 bridge=a8s$network
+far=8 far_gateway=203.0.113.1 far_host=203.0.113.10
 gateway=198.51.100.1 vswitch_gateway=192.0.2.1
 resolver_port=5354
 domain=dev.internal
@@ -377,6 +380,15 @@ cleanup() {
   local status
   stop_processes
   if $loaded_br_netfilter; then sudo modprobe -r br_netfilter; fi
+  if $installed && [[ -e /sys/class/net/a8s$far ]]; then
+    as_member curl --silent --max-time 150 --output /dev/null --unix-socket "$socket" \
+      -X DELETE "http://autark8s-dev/v1/networks/$far" 2>/dev/null
+    if [[ -e /sys/class/net/a8s$far ]]; then
+      say "network $far was not removed, so the daemon stays installed. Ask the daemon again:"
+      echo "      curl --unix-socket $socket -X DELETE http://autark8s-dev/v1/networks/$far"
+      return
+    fi
+  fi
   if $installed; then
     status=$(as_member curl --silent --max-time 150 --output /dev/null -w '%{http_code}' --unix-socket "$socket" \
       -X DELETE "http://autark8s-dev/v1/networks/$network" 2>/dev/null)
@@ -401,6 +413,7 @@ done
 systemctl is-active --quiet systemd-resolved || die "systemd-resolved is not running"
 [[ $(sysctl -n net.ipv4.ip_forward) == 1 ]] || die "this workstation does not forward IPv4; run: sudo sysctl -w net.ipv4.ip_forward=1"
 [[ ! -e /sys/class/net/$bridge ]] || die "an interface $bridge exists; remove it first"
+[[ ! -e /sys/class/net/a8s$far ]] || die "an interface a8s$far exists; remove it first"
 if ! $replace; then
   for file in "$binary" "$units/autark8s-dev-netd.socket" "$units/autark8s-dev-netd.service"; do
     [[ ! -e $file ]] || die "a daemon is already installed ($file): this run would install its own build over it and remove it at the end. Remove it as dev-platform/README.md says, or pass --replace"
@@ -410,8 +423,9 @@ image=$("$root/tests/host-vm/standin-debian") || die "no Debian system to boot"
 
 mkdir -p "$state"
 [[ -f $key ]] || ssh-keygen -q -t ed25519 -N '' -f "$key" || die "no SSH key"
-say "building the daemon and the DNS stub"
-(cd "$module" && go build -o "$state/autark8s-dev-netd" ./cmd/autark8s-dev-netd && go build -o "$state/dnsstub" ./tests/net-live/dnsstub) \
+say "building the daemon, the DNS stub and the tap watcher"
+(cd "$module" && go build -o "$state/autark8s-dev-netd" ./cmd/autark8s-dev-netd && go build -o "$state/dnsstub" ./tests/net-live/dnsstub \
+  && go build -o "$state/tapwatch" ./tests/net-live/tapwatch) \
   || die "the build failed"
 
 say "sudo is needed to install the daemon"
@@ -521,6 +535,30 @@ else
   check "IPv6 that host 1 sends through the workstation is dropped" test "$(dropped ip6)" -gt "$before"
 fi
 check "host 1 still reaches the internet by name" host_ssh "$(host_address 1)" "curl -sS -m 20 -o /dev/null https://deb.debian.org/"
+
+say "a reserved source port, to network $far"
+request 200 "create network $far" PUT "/v1/networks/$far" "{\"gateways\":[\"$far_gateway/24\"]}"
+request 200 "create uplink 1 on network $far" PUT "/v1/networks/$far/uplinks/1"
+"$state/tapwatch" "a8s$far-h1" "$far_host" >"$state/tapwatch.log" 2>&1 &
+watcher=$!
+pids+=("$watcher")
+sleep 1
+host_ssh "$(host_address 1)" "curl -s -m 3 --local-port 1000 -o /dev/null http://$far_host/ & curl -s -m 3 --local-port 1000 -o /dev/null tftp://$far_host/x & sleep 1; ss -Htuan '( sport = :1000 )'; wait" >"$state/sent.log" 2>&1
+kill "$watcher" 2>/dev/null
+sed 's/^/      host 1: /' "$state/sent.log"
+sed 's/^/      network '"$far"': /' "$state/tapwatch.log"
+check "host 1 sent TCP from port 1000" awk '$1 == "tcp" && $5 ~ /:1000$/ { found = 1 } END { exit !found }' "$state/sent.log"
+check "host 1's TCP from port 1000 arrives masqueraded from port 1024 or above" \
+  awk -v from="$far_gateway" '$1 == "tcp" { split($2, a, ":") } $1 == "tcp" && a[1] == from && a[2] >= 1024 { ok = 1 } $1 == "tcp" && a[2] < 1024 { low = 1 } END { exit !(ok && !low) }' "$state/tapwatch.log"
+if awk '$1 == "udp" && $5 ~ /:1000$/ { found = 1 } END { exit !found }' "$state/sent.log"; then
+  check "host 1's UDP from port 1000 arrives masqueraded from port 1024 or above" \
+    awk -v from="$far_gateway" '$1 == "udp" { split($2, a, ":") } $1 == "udp" && a[1] == from && a[2] >= 1024 { ok = 1 } $1 == "udp" && a[2] < 1024 { low = 1 } END { exit !(ok && !low) }' "$state/tapwatch.log"
+else
+  findings+=("UDP from a reserved port: not tried, host 1's curl did not send from port 1000")
+fi
+for _ in 1 2; do
+  request 204 "remove network $far" DELETE "/v1/networks/$far"
+done
 
 say "split DNS"
 check "h1.$domain resolves on the workstation" resolves "h1.$domain" "$(host_address 1)"

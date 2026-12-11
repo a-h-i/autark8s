@@ -66,9 +66,10 @@ type System interface {
 	TrustInterface(ctx context.Context, name string) error
 	// UntrustNetwork takes a bridge's name and its VLAN interfaces' names out of firewalld's trusted zone.
 	UntrustNetwork(ctx context.Context, bridge string) error
-	// SetNetworkRules makes a bridge's nftables table: it drops what enters from the bridge or its VLAN interfaces
-	// with a source outside the sources, masquerades what leaves the sources for anywhere else, and drops the
-	// IPv6 they would have forwarded.
+	// SetNetworkRules makes a bridge's nftables table: it drops what leaves the bridge or its VLAN interfaces, for the
+	// workstation or another interface, with a source outside the sources, masquerades what the workstation routes
+	// from the sources out of the bridge to anywhere else, TCP and UDP to source ports 1024-65535, and drops the
+	// IPv6 it would route out of them.
 	SetNetworkRules(ctx context.Context, table, bridge string, sources []netip.Prefix) error
 	DeleteNetworkRules(ctx context.Context, table string) error
 	// AllowDockerForward lets Docker's forward chain pass a bridge's traffic; it does nothing without the chain.
