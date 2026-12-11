@@ -22,6 +22,28 @@ bound_runtime=false bound_permanent=false
 # shellcheck disable=SC2154 # set by the script that sources this file
 marks=$module/../.cache/netd-install
 
+# in_group [user]: whether this session, or a user's next one, has the group.
+in_group() {
+  [[ " $(id -Gn "$@") " == *" $group "* ]]
+}
+
+# as_member <command...>: runs a command as this user with the group, which a session older than the group lacks.
+as_member() {
+  if in_group; then
+    "$@"
+  else
+    sudo -u "$USER" -- "$@"
+  fi
+}
+
+# refuse_installed: ends the run when a daemon is already installed, which the run would replace and remove.
+refuse_installed() {
+  local file
+  for file in "$binary" "$units/autark8s-dev-netd.socket" "$units/autark8s-dev-netd.service"; do
+    [[ ! -e $file ]] || die "a daemon is already installed ($file): this run would install its own build over it and remove it at the end. Remove it as dev-platform/README.md says, or pass --replace"
+  done
+}
+
 # scope_args <scope>: firewall-cmd's arguments for the zone trusted, at runtime or permanently.
 scope_args() {
   if [[ $1 == permanent ]]; then echo "--permanent --zone=trusted"; else echo "--zone=trusted"; fi
