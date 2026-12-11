@@ -810,6 +810,7 @@ check "s1 shows the same hardware" shows "$s1_address" "${s1_shows[@]}"
 gate "stopping and starting s1"
 
 say "a server in $a again, then $a removed"
+engine_up
 check "create $a again" "$cli" namespace create "$a" --gateway "$a_gateway"
 check "create server engine-live-s3 in $a" create_server "$a" engine-live-s3 "$s3_address" "$s3_mac" 1024 1 \
   "type=nvme,capacity_gib=8,model=ENGINE LIVE NVME,serial=ELN0003"
@@ -825,6 +826,7 @@ check "s1 still runs" server_is "$s1" running
 check "s1 still answers SSH" on "$s1_address" true
 
 say "removing $b"
+engine_up
 net_b=$(network_of "$b")
 check "remove $b" "$cli" namespace rm "$b"
 check_not "$b's bridge is gone" test -e "/sys/class/net/a8s$net_b"
