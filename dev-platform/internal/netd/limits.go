@@ -21,6 +21,9 @@ const (
 	uplinkAliasPrefix  = "autark8s-dev uplink uid="
 )
 
+// widestGateway is the shortest prefix length a gateway may have.
+const widestGateway = 20
+
 // allowedRanges are the private ranges and the documentation ranges.
 var allowedRanges = []netip.Prefix{
 	netip.MustParsePrefix("10.0.0.0/8"),
@@ -100,6 +103,9 @@ func checkGateway(gateway netip.Prefix) *protocol.Error {
 	}
 	if !allowed {
 		return fail(protocol.CodeRefused, "%s is outside the private and documentation ranges", gateway)
+	}
+	if gateway.Bits() < widestGateway {
+		return fail(protocol.CodeRefused, "%s: a gateway's prefix is /%d or longer", gateway, widestGateway)
 	}
 	if gateway.Addr() == gateway.Masked().Addr() || gateway.Addr() == lastAddress(gateway) {
 		return fail(protocol.CodeInvalid, "%s is its subnet's network or broadcast address", gateway)
