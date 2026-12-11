@@ -159,7 +159,7 @@ autark8s-dev namespace rm <name>
 
 ## Install the engine
 
-On Linux with systemd, as yourself, after the network daemon (below). You must be in the group `autark8s-dev` in your systemd user session: the engine reaches the network daemon with the groups your session started with, so after joining the group, log out of every session and back in.
+On Linux with systemd, as yourself, after the network daemon (below). The engine reaches the network daemon with the groups your systemd user session started with. So, as with the `docker` group, after you join `autark8s-dev` start a new login session, or reboot, before the engine can reach the network daemon: until then a request that needs it answers that you may not open its socket.
 
 ```sh
 cd dev-platform
@@ -286,4 +286,4 @@ The Go tests run the engine against a fake network daemon, on a real record in a
 dev-platform/tests/engine-live/run
 ```
 
-Run it as yourself, in a session of the group `autark8s-dev`. It calls `sudo` to install the network daemon, and installs the engine's user units without root. It creates two namespaces, removes one, restarts the engine, makes the other's network again after removing it behind the engine, and removes everything it made. It starts no VM. Its header lists the checks. It refuses to run when the network daemon, the engine or its record is already installed; `--replace` lets it.
+Run it as yourself. It calls `sudo` to install the network daemon, and to make the group `autark8s-dev` and add you to it when needed. When your systemd user session is in the group, it installs the engine's user units without root, and the engine's socket starts it. When it is not, as just after joining, it starts the engine itself with `sg autark8s-dev` on the same socket, and its result says that the run does not prove socket activation with the group. It creates two namespaces, removes one, restarts the engine, makes the other's network again after removing it behind the engine, and removes everything it made. It starts no VM. Its header lists the checks. It refuses to run when the network daemon, the engine or its record is already installed; `--replace` lets it.
