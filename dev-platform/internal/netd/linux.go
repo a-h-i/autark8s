@@ -306,9 +306,13 @@ func (l *Linux) untrust(ctx context.Context, match func(name string) bool) error
 // SetNetworkRules replaces the table in one nftables transaction.
 // Only traffic that leaves the network is checked: what leaves by the bridge itself, switched or routed, stays in it.
 func (l *Linux) SetNetworkRules(ctx context.Context, table, bridge string, sources []netip.Prefix) error {
-	elements := make([]string, len(sources))
-	for i, source := range sources {
-		elements[i] = source.String()
+	elements := ""
+	if len(sources) > 0 {
+		listed := make([]string, len(sources))
+		for i, source := range sources {
+			listed[i] = source.String()
+		}
+		elements = "elements = { " + strings.Join(listed, ", ") + " }"
 	}
 	script := fmt.Sprintf(`table ip %[1]s
 delete table ip %[1]s
@@ -316,7 +320,7 @@ table ip %[1]s {
 	set sources {
 		type ipv4_addr
 		flags interval
-		elements = { %[3]s }
+		%[3]s
 	}
 	chain input {
 		type filter hook input priority filter; policy accept;
@@ -343,7 +347,7 @@ table ip6 %[1]s {
 		iifname "%[2]s.*" oifname != "%[2]s" counter drop
 	}
 }
-`, table, bridge, strings.Join(elements, ", "))
+`, table, bridge, elements)
 	_, err := l.Exec(ctx, script, "nft", "-f", "-")
 	return err
 }

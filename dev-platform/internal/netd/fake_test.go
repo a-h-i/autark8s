@@ -176,6 +176,9 @@ func (f *fakeSystem) DeletePortVLAN(ctx context.Context, port string, vlan int) 
 	if err := f.step(ctx, "DeletePortVLAN"); err != nil {
 		return err
 	}
+	if link, exists := f.links[port]; exists && link.Master == "" {
+		return fmt.Errorf("RTNETLINK answers: Operation not supported: %s is no bridge's port", port)
+	}
 	f.portVLANs[port] = slices.DeleteFunc(f.portVLANs[port], func(v int) bool { return v == vlan })
 	return nil
 }

@@ -129,8 +129,8 @@ func TestCreateNetworkLetsTrafficOutOnlyBehindTheDropRules(t *testing.T) {
 	sys.guarded, sys.masquerade, sys.trusted, sys.docker = map[string]string{}, map[string][]netip.Prefix{}, map[string]bool{}, map[string]bool{}
 	_, err = m.CreateNetwork(ctx, 0, testUID, networkSpec("198.51.100.1/24"))
 	must(t, err)
-	if opened != 4 {
-		t.Errorf("the zone and Docker's chain were opened %d times, want 4", opened)
+	if opened != 6 {
+		t.Errorf("the zone and Docker's chain were opened %d times, want 6: the zone before and after the gateways, then Docker's chain", opened)
 	}
 }
 

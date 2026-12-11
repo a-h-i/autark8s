@@ -197,6 +197,17 @@ func TestRootRemovesAnotherUsersUplink(t *testing.T) {
 	}
 }
 
+func TestRemoveUplinkRemovesAMarkedTapThatLostItsBridge(t *testing.T) {
+	sys, m := fullNetwork(t)
+	sys.links["a8s0-h9"] = &Link{Name: "a8s0-h9", Kind: "tun", Alias: uplinkAlias(testUID)}
+	for range 2 {
+		must(t, m.RemoveUplink(context.Background(), 0, 9, testUID))
+	}
+	if _, kept := sys.links["a8s0-h9"]; kept {
+		t.Error("the tap is still there")
+	}
+}
+
 func TestRemoveUplinkRemovesATapTheDaemonBeganAndNeverMarked(t *testing.T) {
 	sys, m := fullNetwork(t)
 	sys.links["a8s0-h9"] = &Link{Name: "a8s0-h9", Kind: "tun"}
@@ -334,11 +345,23 @@ func TestRepeatedCreateVSwitchSetsItsGatewaysToTheList(t *testing.T) {
 
 func TestAChangedListOfGatewaysRefusals(t *testing.T) {
 	cases := []struct {
-		name   string
-		change func(m *Manager) error
-		code   protocol.ErrorCode
-		reason string
+		name    string
+		prepare func(sys *fakeSystem)
+		change  func(m *Manager) error
+		code    protocol.ErrorCode
+		reason  string
 	}{
+		{
+			name: "moving a gateway into a route of another interface that covers the gateway it replaces",
+			prepare: func(sys *fakeSystem) {
+				sys.routes = append(sys.routes, Route{Dst: netip.MustParsePrefix("10.0.0.0/8"), Dev: "wg0"})
+			},
+			change: func(m *Manager) error {
+				_, err := m.CreateVSwitch(context.Background(), 0, 4001, testUID, vswitchSpec("10.20.0.1/24"))
+				return err
+			},
+			code: protocol.CodeConflict, reason: "overlaps the route 10.0.0.0/8 on wg0",
+		},
 		{
 			name: "removing the gateway the domains are sent to",
 			change: func(m *Manager) error {
@@ -375,6 +398,9 @@ func TestAChangedListOfGatewaysRefusals(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			sys, m := fullNetwork(t)
+			if c.prepare != nil {
+				c.prepare(sys)
+			}
 			before := snapshot(sys)
 			wantError(t, c.change(m), c.code, c.reason)
 			if after := snapshot(sys); !reflect.DeepEqual(before, after) {
@@ -391,10 +417,32 @@ var removals = map[string]func(m *Manager) error{
 	"remove vSwitch": func(m *Manager) error {
 		return m.RemoveVSwitch(context.Background(), 0, 4000, testUID)
 	},
-	"change gateways": func(m *Manager) error {
+	"change a vSwitch's gateways": func(m *Manager) error {
 		_, err := m.CreateVSwitch(context.Background(), 0, 4000, testUID, vswitchSpec("192.0.2.17/29"))
 		return err
 	},
+	"change the network's gateways": func(m *Manager) error {
+		_, err := m.CreateNetwork(context.Background(), 0, testUID, networkSpec("198.51.100.1/24", "203.0.113.1/26"))
+		if err == nil {
+			_, err = m.CreateNetwork(context.Background(), 0, testUID, networkSpec("198.51.100.1/24", "203.0.113.65/26"))
+		}
+		return err
+	},
+}
+
+// staleSources names a source the network's rules allow that none of its interfaces holds.
+func staleSources(sys *fakeSystem) []netip.Prefix {
+	var stale []netip.Prefix
+	for _, source := range sys.masquerade["autark8s_dev_0"] {
+		held := false
+		for _, link := range sys.links {
+			held = held || slices.ContainsFunc(link.Addresses, func(a netip.Prefix) bool { return a.Masked() == source })
+		}
+		if !held {
+			stale = append(stale, source)
+		}
+	}
+	return stale
 }
 
 func TestARemovalCutOffAtAnyStepIsFinishedByItsRepeat(t *testing.T) {
@@ -416,6 +464,9 @@ func TestARemovalCutOffAtAnyStepIsFinishedByItsRepeat(t *testing.T) {
 				sys.before = nil
 				if err == nil {
 					break
+				}
+				if stale := staleSources(sys); stale != nil {
+					t.Errorf("cut off at change %d, the rules allow %v, which no interface holds", failing, stale)
 				}
 				must(t, removal(m))
 				if got := snapshot(sys); !reflect.DeepEqual(got, want) {
