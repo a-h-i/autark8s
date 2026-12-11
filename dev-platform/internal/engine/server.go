@@ -12,6 +12,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"runtime/debug"
 	"sync"
 	"time"
 
@@ -49,6 +50,13 @@ func NewHandler(e *Engine) http.Handler {
 			}
 		})
 	}
+	handle("GET /v1/version", func(*http.Request) (any, error) {
+		return protocol.Version{Protocol: protocol.ProtocolVersion, Engine: build()}, nil
+	})
+	handle("/", func(r *http.Request) (any, error) {
+		return nil, fail(protocol.CodeNotFound, "the engine has no request %s %s: it may be older than this client (GET %s says its version)",
+			r.Method, r.URL.Path, protocol.VersionPath)
+	})
 	handle("GET /v1/namespaces", func(r *http.Request) (any, error) {
 		namespaces, err := e.List(r.Context())
 		return protocol.NamespaceList{Namespaces: namespaces}, err
@@ -76,6 +84,32 @@ func NewHandler(e *Engine) http.Handler {
 		mux.ServeHTTP(recorder, r.WithContext(ctx))
 		log.Printf("%s %q: %d %q", r.Method, r.URL.Path, recorder.status, recorder.failure)
 	})
+}
+
+// build is the engine's module version, or the commit it was built from.
+func build() string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return "unknown"
+	}
+	revision, modified := "", ""
+	for _, setting := range info.Settings {
+		switch setting.Key {
+		case "vcs.revision":
+			revision = setting.Value
+		case "vcs.modified":
+			if setting.Value == "true" {
+				modified = "+modified"
+			}
+		}
+	}
+	if info.Main.Version != "" && info.Main.Version != "(devel)" {
+		return info.Main.Version
+	}
+	if revision != "" {
+		return revision + modified
+	}
+	return "unknown"
 }
 
 // Serve answers requests on a listener until no connection has been open for the idle time, or ctx ends.

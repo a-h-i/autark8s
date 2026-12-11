@@ -31,7 +31,7 @@ const usage = "Usage: autark8s-dev namespace <command>\n\n" +
 	"      list every namespace, and whether its network is on the workstation\n" +
 	"  namespace up <name> [--json]\n" +
 	"      make a namespace's network again, as after a restart of the workstation\n" +
-	"  namespace rm <name>\n" +
+	"  namespace rm <name> [--json]\n" +
 	"      remove a namespace's network, then the namespace\n"
 
 func main() {
@@ -64,10 +64,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return 2
 	}
+	if command == "create" && len(gateways) == 0 {
+		fmt.Fprintln(stderr, "autark8s-dev: namespace create needs at least one --gateway, such as --gateway 198.51.100.1/24")
+		return 2
+	}
 	socket, err := protocol.EngineSocket()
 	if err != nil {
-		fmt.Fprintf(stderr, "autark8s-dev: %v\n", err)
-		return 1
+		return report(stderr, *asJSON, &protocol.Error{Code: protocol.CodeUnavailable, Source: protocol.SourceEngine, Message: err.Error()})
 	}
 	client := protocol.NewEngineClient(socket)
 	switch {
@@ -86,17 +89,26 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		if ns, err = client.MakeNetwork(ctx, names[0]); err == nil {
 			err = show(stdout, *asJSON, ns, []protocol.Namespace{ns})
 		}
-	case command == "rm" && len(names) == 1 && !*asJSON:
+	case command == "rm" && len(names) == 1:
 		err = client.RemoveNamespace(ctx, names[0])
 	default:
 		fmt.Fprint(stderr, usage)
 		return 2
 	}
 	if err != nil {
-		fmt.Fprintf(stderr, "autark8s-dev: %s\n", explain(err, socket))
-		return 1
+		return report(stderr, *asJSON, explain(err, socket))
 	}
 	return 0
+}
+
+// report prints a failure, as the protocol's error body with --json, and returns the exit status 1.
+func report(stderr io.Writer, asJSON bool, failure *protocol.Error) int {
+	if asJSON {
+		_ = json.NewEncoder(stderr).Encode(protocol.ErrorBody{Error: failure})
+	} else {
+		fmt.Fprintf(stderr, "autark8s-dev: %s\n", failure.Message)
+	}
+	return 1
 }
 
 // parse reads flags wherever they stand among the arguments, and returns the arguments that are not flags.
@@ -159,21 +171,26 @@ func status(ns protocol.Namespace) string {
 }
 
 // explain says what failed, and for an engine that cannot be reached, what to do next.
-func explain(err error, socket string) string {
+func explain(err error, socket string) *protocol.Error {
 	var answer *protocol.Error
 	if errors.As(err, &answer) {
-		return answer.Message
+		return answer
 	}
 	var op *net.OpError
 	if !errors.As(err, &op) || op.Op != "dial" {
-		return err.Error()
+		return &protocol.Error{Code: protocol.CodeInternal, Message: err.Error()}
+	}
+	unavailable := func(format string, args ...any) *protocol.Error {
+		return &protocol.Error{Code: protocol.CodeUnavailable, Source: protocol.SourceEngine, Message: fmt.Sprintf(format, args...)}
 	}
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return fmt.Sprintf("the engine's socket %s does not exist: install the engine's user units as dev-platform/README.md says, then run: systemctl --user enable --now autark8s-dev-engined.socket", socket)
+		return unavailable("the engine's socket %s does not exist: install the engine's user units as dev-platform/README.md says, then run: systemctl --user enable --now autark8s-dev-engined.socket", socket)
+	case errors.Is(err, fs.ErrPermission):
+		return unavailable("you may not open the engine's socket %s: it is open only to the user the engine runs as, so run autark8s-dev as that user, not with sudo", socket)
 	case errors.Is(err, syscall.ECONNREFUSED):
-		return fmt.Sprintf("the engine's socket %s refuses connections: see systemctl --user status autark8s-dev-engined.socket and journalctl --user -u autark8s-dev-engined.service", socket)
+		return unavailable("the engine's socket %s refuses connections: see systemctl --user status autark8s-dev-engined.socket and journalctl --user -u autark8s-dev-engined.service", socket)
 	default:
-		return fmt.Sprintf("the engine cannot be reached on %s: %v", socket, err)
+		return unavailable("the engine cannot be reached on %s: %v", socket, err)
 	}
 }

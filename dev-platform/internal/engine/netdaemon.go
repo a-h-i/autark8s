@@ -6,6 +6,7 @@ package engine
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"net"
 	"syscall"
@@ -18,26 +19,29 @@ func fromNetworkDaemon(err error) error {
 	if err == nil {
 		return nil
 	}
+	netd := func(code protocol.ErrorCode, format string, args ...any) *protocol.Error {
+		return &protocol.Error{Code: code, Message: fmt.Sprintf(format, args...), Source: protocol.SourceNetd}
+	}
 	var answer *protocol.Error
 	if errors.As(err, &answer) {
-		return fail(answer.Code, "the network daemon: %s", answer.Message)
+		return netd(answer.Code, "the network daemon: %s", answer.Message)
 	}
 	if !isDialError(err) {
-		return fail(protocol.CodeInternal, "the network daemon: %v", err)
+		return netd(protocol.CodeInternal, "the network daemon: %v", err)
 	}
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return fail(protocol.CodeUnsupported,
+		return netd(protocol.CodeUnavailable,
 			"the network daemon is not installed: %s does not exist. Install it as dev-platform/README.md says", protocol.NetSocket)
 	case errors.Is(err, fs.ErrPermission):
-		return fail(protocol.CodeRefused,
-			"you may not open %s: join the group autark8s-dev (sudo usermod -aG autark8s-dev $USER), then log out of every session and back in, so that your systemd user session has the group",
+		return netd(protocol.CodeUnavailable,
+			"you may not open %s: join the group autark8s-dev (sudo usermod -aG autark8s-dev $USER), then start a new login session, or reboot, so that your systemd user session has the group",
 			protocol.NetSocket)
 	case errors.Is(err, syscall.ECONNREFUSED):
-		return fail(protocol.CodeUnsupported,
+		return netd(protocol.CodeUnavailable,
 			"the network daemon's socket %s refuses connections: see systemctl status autark8s-dev-netd.socket", protocol.NetSocket)
 	default:
-		return fail(protocol.CodeUnsupported, "the network daemon cannot be reached: %v", err)
+		return netd(protocol.CodeUnavailable, "the network daemon cannot be reached: %v", err)
 	}
 }
 

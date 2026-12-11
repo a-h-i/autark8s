@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"syscall"
 
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 	_ "modernc.org/sqlite"
@@ -31,9 +32,10 @@ var migrations = []string{
 	) STRICT;`,
 }
 
-// Store is the engine's record, in one SQLite file.
+// Store is the engine's record, in one SQLite file, open to one engine at a time.
 type Store struct {
-	db *sql.DB
+	db   *sql.DB
+	lock *os.File
 }
 
 // StateDir is the folder of the engine's record: $XDG_STATE_HOME/autark8s-dev, by default ~/.local/state/autark8s-dev.
@@ -49,50 +51,79 @@ func StateDir() (string, error) {
 }
 
 // OpenStore opens the record in a folder, making both when missing, and brings its schema to this engine's version.
+// It fails while another engine holds the record.
 func OpenStore(ctx context.Context, dir string) (*Store, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	path := filepath.Join(dir, "engine.db")
-	db, err := sql.Open("sqlite", path+"?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)")
+	if err := os.Chmod(dir, 0o700); err != nil {
+		return nil, err
+	}
+	lock, err := os.OpenFile(filepath.Join(dir, "engine.lock"), os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
 		return nil, err
 	}
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		_ = lock.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return nil, fmt.Errorf("another engine holds the record in %s: stop it first (systemctl --user stop autark8s-dev-engined.service)", dir)
+		}
+		return nil, err
+	}
+	path := filepath.Join(dir, "engine.db")
+	// SQLite gives its journal files the mode of the database file.
+	file, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
+	if err == nil {
+		err = file.Close()
+	}
+	if err != nil {
+		_ = lock.Close()
+		return nil, err
+	}
+	db, err := sql.Open("sqlite", path+"?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_txlock=immediate")
+	if err != nil {
+		_ = lock.Close()
+		return nil, err
+	}
 	db.SetMaxOpenConns(1)
-	store := &Store{db: db}
+	store := &Store{db: db, lock: lock}
 	if err := store.migrate(ctx); err != nil {
-		_ = db.Close()
+		_ = store.Close()
 		return nil, fmt.Errorf("the record %s: %w", path, err)
 	}
 	return store, nil
 }
 
-// Close closes the record.
+// Close closes the record, and lets another engine open it.
 func (s *Store) Close() error {
-	return s.db.Close()
+	return errors.Join(s.db.Close(), s.lock.Close())
 }
 
+// migrate applies the migrations the record lacks, each in a transaction that reads the version it starts from.
 func (s *Store) migrate(ctx context.Context) error {
-	var version int
-	if err := s.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
-		return err
-	}
-	if version > len(migrations) {
-		return fmt.Errorf("its schema is version %d, and this engine knows up to %d: run a newer engine", version, len(migrations))
-	}
-	for next := version; next < len(migrations); next++ {
+	for {
+		done := false
 		err := s.inTx(ctx, func(tx *sql.Tx) error {
-			if _, err := tx.ExecContext(ctx, migrations[next]); err != nil {
+			var version int
+			if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 				return err
 			}
-			_, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", next+1))
+			if version > len(migrations) {
+				return fmt.Errorf("its schema is version %d, and this engine knows up to %d: run a newer engine", version, len(migrations))
+			}
+			if done = version == len(migrations); done {
+				return nil
+			}
+			if _, err := tx.ExecContext(ctx, migrations[version]); err != nil {
+				return fmt.Errorf("migrating its schema to version %d: %w", version+1, err)
+			}
+			_, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", version+1))
 			return err
 		})
-		if err != nil {
-			return fmt.Errorf("migrating its schema to version %d: %w", next+1, err)
+		if err != nil || done {
+			return err
 		}
 	}
-	return nil
 }
 
 // inTx runs fn in one transaction, and commits it when fn returns no error.
@@ -123,7 +154,7 @@ type querier interface {
 // all reads every namespace, by name.
 func all(ctx context.Context, q querier) ([]record, error) {
 	rows, err := q.QueryContext(ctx, `SELECT n.name, n.network, n.state, g.gateway
-		FROM namespaces n JOIN gateways g ON g.namespace = n.name ORDER BY n.name, g.rowid`)
+		FROM namespaces n LEFT JOIN gateways g ON g.namespace = n.name ORDER BY n.name, g.rowid`)
 	if err != nil {
 		return nil, err
 	}
@@ -131,20 +162,22 @@ func all(ctx context.Context, q querier) ([]record, error) {
 	var records []record
 	for rows.Next() {
 		var r record
-		var gateway string
+		var gateway sql.NullString
 		if err := rows.Scan(&r.Name, &r.Network, &r.State, &gateway); err != nil {
 			return nil, err
 		}
-		prefix, err := netip.ParsePrefix(gateway)
-		if err != nil {
-			return nil, fmt.Errorf("namespace %s: gateway %q: %w", r.Name, gateway, err)
+		if n := len(records); n == 0 || records[n-1].Name != r.Name {
+			records = append(records, r)
 		}
-		if n := len(records); n > 0 && records[n-1].Name == r.Name {
-			records[n-1].Gateways = append(records[n-1].Gateways, prefix)
+		if !gateway.Valid {
 			continue
 		}
-		r.Gateways = []netip.Prefix{prefix}
-		records = append(records, r)
+		prefix, err := netip.ParsePrefix(gateway.String)
+		if err != nil {
+			return nil, fmt.Errorf("namespace %s: gateway %q: %w", r.Name, gateway.String, err)
+		}
+		last := &records[len(records)-1]
+		last.Gateways = append(last.Gateways, prefix)
 	}
 	return records, rows.Err()
 }

@@ -139,6 +139,7 @@ func TestWrongUseSendsNothing(t *testing.T) {
 		{"namespace", "create"},
 		{"namespace", "create", "a", "b"},
 		{"namespace", "create", "a", "--gateway", "198.51.100.1"},
+		{"namespace", "create", "a"},
 		{"namespace", "rm"},
 		{"namespace", "ls", "extra"},
 		{"namespace", "rm", "a", "--gateway", "198.51.100.1/24"},
@@ -169,5 +170,25 @@ func TestRemoveAndUpSendTheirRequests(t *testing.T) {
 	got := []string{(*requests)[0].method + " " + (*requests)[0].path, (*requests)[1].method + " " + (*requests)[1].path}
 	if strings.Join(got, ", ") != "DELETE /v1/namespaces/dev, PUT /v1/namespaces/dev/network" {
 		t.Fatalf("sent %v", got)
+	}
+}
+
+func TestWithJSONAFailureIsTheErrorBody(t *testing.T) {
+	fakeEngine(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		_ = json.NewEncoder(w).Encode(protocol.ErrorBody{Error: &protocol.Error{Code: protocol.CodeNotFound, Message: "there is no namespace dev", Source: protocol.SourceEngine}})
+	})
+	for _, args := range [][]string{{"namespace", "up", "dev", "--json"}, {"namespace", "rm", "dev", "--json"}} {
+		status, _, stderr := cli(args...)
+		var body protocol.ErrorBody
+		if err := json.Unmarshal([]byte(stderr), &body); status != 1 || err != nil || body.Error.Code != protocol.CodeNotFound {
+			t.Errorf("%v: exit %d, %q", args, status, stderr)
+		}
+	}
+	fakeEngine(t, nil)
+	status, _, stderr := cli("namespace", "ls", "--json")
+	var body protocol.ErrorBody
+	if err := json.Unmarshal([]byte(stderr), &body); status != 1 || err != nil || body.Error.Code != protocol.CodeUnavailable {
+		t.Fatalf("without the engine: exit %d, %q", status, stderr)
 	}
 }

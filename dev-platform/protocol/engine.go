@@ -24,13 +24,28 @@ func EngineSocket() (string, error) {
 	return filepath.Join(runtime, "autark8s-dev", "engine.sock"), nil
 }
 
-// NamespaceSpec is the body of PUT /v1/namespaces/{name}.
+// NamespaceSpec is the body of PUT /v1/namespaces/{name}. A namespace that already holds every gateway it names
+// answers as created, whatever other gateways it holds.
 type NamespaceSpec struct {
 	// Gateways are the namespace's gateway addresses with their prefix lengths, such as 198.51.100.1/24.
 	Gateways []netip.Prefix `json:"gateways"`
 }
 
-// NamespaceState says how far a namespace's creation has come.
+// ProtocolVersion is the version of the engine's protocol, the number in its paths.
+const ProtocolVersion = 1
+
+// VersionPath is the path of the engine's version.
+const VersionPath = "/v1/version"
+
+// Version is the answer to GET /v1/version.
+type Version struct {
+	// Protocol is the protocol's version, ProtocolVersion.
+	Protocol int `json:"protocol"`
+	// Engine is the engine's build: its module version, or its commit.
+	Engine string `json:"engine"`
+}
+
+// NamespaceState says how far a namespace's creation has come. A client accepts a state it does not know.
 type NamespaceState string
 
 const (
@@ -42,7 +57,9 @@ const (
 
 // Namespace is one environment, apart from every other, on one network of the network daemon.
 type Namespace struct {
-	Name     string         `json:"name"`
+	Name string `json:"name"`
+	// Network is the number of the namespace's network. It can change when the network is made again, as when
+	// another user's network took the number while the workstation restarted.
 	Network  int            `json:"network"`
 	Gateways []netip.Prefix `json:"gateways"`
 	State    NamespaceState `json:"state"`

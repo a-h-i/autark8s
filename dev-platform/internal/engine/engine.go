@@ -75,7 +75,8 @@ func checkGateways(gateways []netip.Prefix) error {
 	return nil
 }
 
-// Create records a namespace and makes its network. A namespace recorded with the same gateways is finished instead.
+// Create records a namespace and makes its network. A namespace already recorded with every gateway named is finished
+// instead.
 func (e *Engine) Create(ctx context.Context, name string, spec protocol.NamespaceSpec) (protocol.Namespace, error) {
 	if err := checkName(name); err != nil {
 		return protocol.Namespace{}, err
@@ -93,16 +94,16 @@ func (e *Engine) Create(ctx context.Context, name string, spec protocol.Namespac
 		}
 		if i := slices.IndexFunc(records, func(r record) bool { return r.Name == name }); i >= 0 {
 			ns = records[i]
-			if !sameGateways(ns.Gateways, spec.Gateways) {
-				return fail(protocol.CodeConflict, "namespace %s exists with the gateways %s; remove it first to create it with others",
-					name, joinPrefixes(ns.Gateways))
+			if i := slices.IndexFunc(spec.Gateways, func(p netip.Prefix) bool { return !slices.Contains(ns.Gateways, p) }); i >= 0 {
+				return fail(protocol.CodeConflict, "namespace %s exists without the gateway %s: it holds %s. Remove it first to create it with others",
+					name, spec.Gateways[i], joinPrefixes(ns.Gateways))
 			}
 			return nil
 		}
 		if err := checkOverlaps(records, spec.Gateways); err != nil {
 			return err
 		}
-		network, err := e.freeNetwork(records, nil)
+		network, err := e.freeNetwork(records)
 		if err != nil {
 			return err
 		}
@@ -170,7 +171,10 @@ func (e *Engine) Remove(ctx context.Context, name string) error {
 	}
 	if bridge != BridgeOther {
 		if err := e.networks.RemoveNetwork(ctx, ns.Network); err != nil {
-			return fromNetworkDaemon(err)
+			var failure *protocol.Error
+			errors.As(fromNetworkDaemon(err), &failure)
+			failure.Message += fmt.Sprintf(". Namespace %s is kept: remove it again once the network daemon answers", name)
+			return failure
 		}
 	}
 	return e.store.inTx(ctx, func(tx *sql.Tx) error { return remove(ctx, tx, name) })
@@ -178,21 +182,41 @@ func (e *Engine) Remove(ctx context.Context, name string) error {
 
 // makeNetwork asks the network daemon for a namespace's network, and records it as created. A number another user's
 // network holds is given up for the next free one. A namespace never created is forgotten when the daemon refused it
-// and made nothing.
+// and made nothing. A network made for a namespace removed meanwhile is removed.
 func (e *Engine) makeNetwork(ctx context.Context, ns record) (protocol.Namespace, error) {
-	var tried []int
 	for {
 		_, err := e.networks.CreateNetwork(ctx, ns.Network, protocol.NetworkSpec{Gateways: ns.Gateways})
 		bridge, kernelErr := e.kernel.Bridge(ns.Network)
 		if kernelErr != nil {
 			return protocol.Namespace{}, errors.Join(fromNetworkDaemon(err), kernelErr)
 		}
-		made := err == nil
 		switch {
-		case made:
+		case err == nil:
 			ns.State = protocol.NamespaceCreated
+			err := e.store.inTx(ctx, func(tx *sql.Tx) error { return update(ctx, tx, ns.Name, ns.Network, ns.State) })
+			if errors.Is(err, errGone) {
+				return protocol.Namespace{}, errors.Join(
+					fail(protocol.CodeConflict, "namespace %s was removed while its network was made; its network is removed too", ns.Name),
+					fromNetworkDaemon(e.networks.RemoveNetwork(ctx, ns.Network)))
+			}
+			if err != nil {
+				return protocol.Namespace{}, err
+			}
+			return e.view(ns)
 		case bridge == BridgeOther:
-			tried = append(tried, ns.Network)
+			err := e.store.inTx(ctx, func(tx *sql.Tx) error {
+				records, err := all(ctx, tx)
+				if err != nil {
+					return err
+				}
+				if ns.Network, err = e.freeNetwork(records); err != nil {
+					return err
+				}
+				return update(ctx, tx, ns.Name, ns.Network, ns.State)
+			})
+			if err != nil {
+				return protocol.Namespace{}, err
+			}
 		case ns.State == protocol.NamespaceCreating && bridge == BridgeMissing && madeNothing(err):
 			if forgetErr := e.store.inTx(ctx, func(tx *sql.Tx) error { return remove(ctx, tx, ns.Name) }); forgetErr != nil {
 				return protocol.Namespace{}, errors.Join(fromNetworkDaemon(err), forgetErr)
@@ -201,34 +225,13 @@ func (e *Engine) makeNetwork(ctx context.Context, ns record) (protocol.Namespace
 		default:
 			return protocol.Namespace{}, fromNetworkDaemon(err)
 		}
-		err = e.store.inTx(ctx, func(tx *sql.Tx) error {
-			if made {
-				return update(ctx, tx, ns.Name, ns.Network, ns.State)
-			}
-			records, err := all(ctx, tx)
-			if err != nil {
-				return err
-			}
-			if ns.Network, err = e.freeNetwork(records, tried); err != nil {
-				return err
-			}
-			return update(ctx, tx, ns.Name, ns.Network, ns.State)
-		})
-		if err != nil {
-			return protocol.Namespace{}, err
-		}
-		if made {
-			return e.view(ns)
-		}
 	}
 }
 
-// freeNetwork picks the lowest network number that no namespace holds, that the kernel has no interface for, and
-// that was not tried.
-func (e *Engine) freeNetwork(records []record, tried []int) (int, error) {
+// freeNetwork picks the lowest network number that no namespace holds and that the kernel has no interface for.
+func (e *Engine) freeNetwork(records []record) (int, error) {
 	for network := 0; network <= protocol.MaxNetworkID; network++ {
-		taken := slices.Contains(tried, network) || slices.ContainsFunc(records, func(r record) bool { return r.Network == network })
-		if taken {
+		if slices.ContainsFunc(records, func(r record) bool { return r.Network == network }) {
 			continue
 		}
 		bridge, err := e.kernel.Bridge(network)
@@ -284,10 +287,6 @@ func checkOverlaps(records []record, gateways []netip.Prefix) error {
 	return nil
 }
 
-func sameGateways(a, b []netip.Prefix) bool {
-	return len(a) == len(b) && !slices.ContainsFunc(b, func(p netip.Prefix) bool { return !slices.Contains(a, p) })
-}
-
 func joinPrefixes(prefixes []netip.Prefix) string {
 	texts := make([]string, len(prefixes))
 	for i, p := range prefixes {
@@ -297,5 +296,5 @@ func joinPrefixes(prefixes []netip.Prefix) string {
 }
 
 func fail(code protocol.ErrorCode, format string, args ...any) *protocol.Error {
-	return &protocol.Error{Code: code, Message: fmt.Sprintf(format, args...)}
+	return &protocol.Error{Code: code, Message: fmt.Sprintf(format, args...), Source: protocol.SourceEngine}
 }

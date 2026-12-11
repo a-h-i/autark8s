@@ -29,6 +29,8 @@ const (
 type fakeNetwork struct {
 	owner    uint32
 	gateways []netip.Prefix
+	// leftover: a bridge the daemon began and never marked.
+	leftover bool
 }
 
 // fakeNetd is the network daemon's two requests the engine sends, and the kernel's view of what it made.
@@ -43,7 +45,13 @@ type fakeNetd struct {
 	refusal *protocol.Error
 	// failAfterMaking: a create request makes the network, then fails.
 	failAfterMaking bool
-	creates         int
+	// leaveLeftover: a create request begins the bridge, then fails.
+	leaveLeftover bool
+	// whileCreating runs as a create request is answered, outside the daemon's lock.
+	whileCreating func()
+	// removeFailure: the answer to every remove request.
+	removeFailure *protocol.Error
+	creates       int
 }
 
 func (f *fakeNetd) Bridge(network int) (Bridge, error) {
@@ -53,6 +61,8 @@ func (f *fakeNetd) Bridge(network int) (Bridge, error) {
 	switch {
 	case !ok:
 		return BridgeMissing, nil
+	case n.leftover:
+		return BridgeLeftover, nil
 	case n.owner == me:
 		return BridgeMine, nil
 	default:
@@ -110,6 +120,10 @@ func (f *fakeNetd) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		<-r.Context().Done()
 		return
 	}
+	if hook := f.whileCreating; r.Method == http.MethodPut && hook != nil {
+		f.whileCreating = nil
+		defer hook()
+	}
 	defer f.mu.Unlock()
 	if r.Method == http.MethodPut {
 		f.creates++
@@ -118,11 +132,15 @@ func (f *fakeNetd) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		delete(f.takenFirst, network)
 		f.networks[network] = fakeNetwork{owner: other}
 	}
-	if n, ok := f.networks[network]; ok && n.owner != me {
+	if n, ok := f.networks[network]; ok && !n.leftover && n.owner != me {
 		refuse(&protocol.Error{Code: protocol.CodeRefused, Message: fmt.Sprintf("network %d belongs to another user", network)})
 		return
 	}
 	if r.Method == http.MethodDelete {
+		if f.removeFailure != nil {
+			refuse(f.removeFailure)
+			return
+		}
 		delete(f.networks, network)
 		w.WriteHeader(http.StatusNoContent)
 		return
@@ -145,6 +163,12 @@ func (f *fakeNetd) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
+	}
+	if f.leaveLeftover {
+		f.leaveLeftover = false
+		f.networks[network] = fakeNetwork{leftover: true}
+		refuse(&protocol.Error{Code: protocol.CodeInternal, Message: "ip: failed"})
+		return
 	}
 	f.networks[network] = fakeNetwork{owner: me, gateways: spec.Gateways}
 	if f.failAfterMaking {
@@ -259,6 +283,15 @@ func code(err error) protocol.ErrorCode {
 	var answer *protocol.Error
 	if errors.As(err, &answer) {
 		return answer.Code
+	}
+	return ""
+}
+
+// source reads which daemon a failed request's error comes from.
+func source(err error) protocol.ErrorSource {
+	var answer *protocol.Error
+	if errors.As(err, &answer) {
+		return answer.Source
 	}
 	return ""
 }

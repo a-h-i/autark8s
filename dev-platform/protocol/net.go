@@ -112,12 +112,26 @@ const (
 	CodeUnsupported ErrorCode = "unsupported"
 	// CodeInternal: a step on the workstation failed.
 	CodeInternal ErrorCode = "internal"
+	// CodeUnavailable: a daemon the request needs cannot be reached.
+	CodeUnavailable ErrorCode = "unavailable"
+)
+
+// ErrorSource names the daemon a failure comes from.
+type ErrorSource string
+
+const (
+	// SourceEngine: the engine refused or failed the request itself.
+	SourceEngine ErrorSource = "engine"
+	// SourceNetd: the network daemon refused or failed a request the engine sent it, or cannot be reached.
+	SourceNetd ErrorSource = "netd"
 )
 
 // Error is the error a daemon answers with.
 type Error struct {
 	Code    ErrorCode `json:"code"`
 	Message string    `json:"message"`
+	// Source is set by the engine; the network daemon leaves it out.
+	Source ErrorSource `json:"source,omitempty"`
 }
 
 func (e *Error) Error() string {
@@ -137,6 +151,8 @@ func (e *Error) Status() int {
 		return http.StatusConflict
 	case CodeUnsupported:
 		return http.StatusNotImplemented
+	case CodeUnavailable:
+		return http.StatusServiceUnavailable
 	default:
 		return http.StatusInternalServerError
 	}

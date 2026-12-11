@@ -20,7 +20,13 @@ func NewEngineClient(socket string) *EngineClient {
 	return &EngineClient{socket: NewNetClient(socket)}
 }
 
-// CreateNamespace records a namespace and makes its network, or finishes one created before with the same gateways.
+// Version reads the engine's protocol version and build.
+func (c *EngineClient) Version(ctx context.Context) (Version, error) {
+	var out Version
+	return out, c.socket.do(ctx, http.MethodGet, VersionPath, nil, &out)
+}
+
+// CreateNamespace records a namespace and makes its network, or finishes one that already holds every gateway named.
 func (c *EngineClient) CreateNamespace(ctx context.Context, name string, spec NamespaceSpec) (Namespace, error) {
 	var out Namespace
 	return out, c.socket.do(ctx, http.MethodPut, NamespacePath(name), spec, &out)

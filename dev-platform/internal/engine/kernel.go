@@ -23,6 +23,8 @@ const (
 	BridgeMine
 	// BridgeOther: the name is taken by another user's network, or by an interface the daemon did not make.
 	BridgeOther
+	// BridgeLeftover: a bridge the network daemon began and never marked, which it finishes or removes on request.
+	BridgeLeftover
 )
 
 // Kernel reads the workstation's networks, without root.
@@ -43,15 +45,29 @@ func NewSysfs() Sysfs {
 
 // Bridge reads the interface a8s<network> and its alias, "autark8s-dev network uid=<uid>".
 func (s Sysfs) Bridge(network int) (Bridge, error) {
-	alias, err := os.ReadFile(filepath.Join(s.Root, fmt.Sprintf("a8s%d", network), "ifalias"))
+	link := filepath.Join(s.Root, fmt.Sprintf("a8s%d", network))
+	raw, err := os.ReadFile(filepath.Join(link, "ifalias"))
+	alias := strings.TrimSpace(string(raw))
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return BridgeMissing, nil
 	case err != nil:
 		return BridgeMissing, err
-	case strings.TrimSpace(string(alias)) == fmt.Sprintf("autark8s-dev network uid=%d", s.UID):
+	case alias == fmt.Sprintf("autark8s-dev network uid=%d", s.UID):
 		return BridgeMine, nil
+	case alias == "" && isDir(filepath.Join(link, "bridge")) && isEmptyDir(filepath.Join(link, "brif")):
+		return BridgeLeftover, nil
 	default:
 		return BridgeOther, nil
 	}
+}
+
+func isDir(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
+}
+
+func isEmptyDir(path string) bool {
+	entries, err := os.ReadDir(path)
+	return err == nil && len(entries) == 0
 }
