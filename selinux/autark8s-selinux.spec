@@ -5,7 +5,7 @@
 
 Name:           autark8s-selinux
 Version:        0.1.1
-Release:        2%{?dist}
+Release:        3%{?dist}
 Summary:        SELinux policy for the collectors autark8s runs on a host
 License:        MPL-2.0
 URL:            https://autark8s.org
@@ -43,6 +43,8 @@ Summary:        SELinux policy for the smartctl exporter on an autark8s host
 Requires:       %{name} = %{version}-%{release}
 %{?selinux_requires}
 Requires(post): policycoreutils-python-utils
+# %post labels smartctl, so the package that ships it is installed first.
+Requires(post): smartmontools
 Requires(postun): policycoreutils
 Requires(postun): policycoreutils-python-utils
 
@@ -146,6 +148,10 @@ fi
 %ghost %attr(0644,root,root) %verify(not md5 size mode mtime) %{_sharedstatedir}/selinux/%{selinuxtype}/active/modules/200/autark8s_smartctl_exporter_port
 
 %changelog
+* Thu Dec 10 2026 autark8s maintainers <maintainers@autark8s.org> - 0.1.1-3
+- smartctl is labelled when it is installed in the same transaction as the
+  smartctl exporter's policy.
+
 * Thu Dec 10 2026 autark8s maintainers <maintainers@autark8s.org> - 0.1.1-2
 - The packages name their source repository and their issue tracker.
 

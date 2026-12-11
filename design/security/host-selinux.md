@@ -26,6 +26,7 @@ Every collector gets, from one template (`autark8s_collector_template`): a domai
 
 - **Not confined by autark8s:** Alloy runs as `unconfined_service_t`, and needs nothing it lacks there. atop runs as `initrc_t`. libvirt's own clients, such as `libvirt-guests`, are the distribution's policy.
 - **An AVC names the collector,** because each has a domain of its own.
+- **Only the exporter can run smartctl confined:** a domain that the distribution's policy lets run `fsadm_exec_t`, and not every executable, can't run smartctl, such as a monitoring agent's SMART plugin, an snmpd extension or a confined admin user. Unconfined services and logins, which is what a host runs, still can.
 
 ## 3. How the policy is built
 
@@ -33,6 +34,7 @@ Every collector gets, from one template (`autark8s_collector_template`): a domai
 - **A base module and one module per collector:** `autark8s`, `autark8s_libvirt_exporter` and `autark8s_smartctl_exporter`. `semodule -l` lists them, and `semodule -d <module>` switches one collector's policy off.
 - **Rules come from the job, not from a run.** Each rule answers what the collector must do on any system the platform supports. A lab run checks that nothing is missing; it doesn't decide what is granted.
 - **Packages, as the distribution ships its own policy:** `autark8s-selinux` holds the base, and a subpackage per collector holds its module. Installing one loads its modules and relabels what they cover; removing it removes them.
+- **The smartctl exporter's subpackage requires `smartmontools` at `%post`** (`Requires(post)`), so rpm installs smartctl before the scriptlet labels it, in any transaction.
 - **The packages have their own version,** separate from autark8s's releases. A new version merged to `main` is published, and `update.yml` moves hosts to the newest one. Every version stays published, so a host can go back to an earlier one.
 - **One build per AlmaLinux release and per Fedora release,** each against that release's policy, both checked in CI. The platform's hosts run AlmaLinux.
 
