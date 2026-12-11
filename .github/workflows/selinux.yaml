@@ -8,7 +8,7 @@ name: selinux
 # On main, it publishes each package version rpm.autark8s.org doesn't have yet, signed (selinux/publish).
 on:
   push:
-    branches: [main]
+    branches: [main, "release/**"]
     paths:
       - selinux/**
       - ansible/ansible_collections/autark8s/host/roles/autark8s_repo/files/**

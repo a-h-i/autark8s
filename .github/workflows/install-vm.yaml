@@ -3,7 +3,7 @@ name: install-vm
 # BIOS, the system on one drive or on a mirror (tests/host-vm/install).
 on:
   push:
-    branches: [main]
+    branches: [main, "release/**"]
     paths:
       - ansible/ansible_collections/autark8s/host/roles/install/**
       - ansible/ansible_collections/autark8s/host/roles/storage/**
