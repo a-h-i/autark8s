@@ -91,6 +91,12 @@ func (c *EngineClient) StopServer(ctx context.Context, id string) (Server, error
 	return out, c.socket.do(ctx, http.MethodPost, ServerStopPath(id), nil, &out)
 }
 
+// ResetServer resets a running server's VM without asking its guest, as a provider's hardware reset does.
+func (c *EngineClient) ResetServer(ctx context.Context, id string) (Server, error) {
+	var out Server
+	return out, c.socket.do(ctx, http.MethodPost, ServerResetPath(id), nil, &out)
+}
+
 // RemoveServer stops a server's VM and removes its unit, files, uplink and record.
 func (c *EngineClient) RemoveServer(ctx context.Context, id string) error {
 	return c.socket.do(ctx, http.MethodDelete, ServerPath(id), nil, nil)

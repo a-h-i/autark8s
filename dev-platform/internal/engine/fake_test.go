@@ -257,8 +257,9 @@ func (f *fakeNetd) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // fakeVM is a VM as the fake of systemd holds it.
 type fakeVM struct {
-	state protocol.VMState
-	args  []string
+	state  protocol.VMState
+	args   []string
+	resets int
 }
 
 // fakeMachines is systemd and QEMU: units that run until shut down or killed.
@@ -270,7 +271,9 @@ type fakeMachines struct {
 	// startFailure: the answer to every start.
 	startFailure error
 	// shutdownFailure: the answer to every request to shut a guest down, as from a QMP socket that does not answer.
-	shutdownFailure          error
+	shutdownFailure error
+	// resetFailure: the answer to every request to reset a VM in place, as from a QMP socket that does not answer.
+	resetFailure             error
 	starts, shutdowns, kills int
 }
 
@@ -312,6 +315,20 @@ func (m *fakeMachines) Shutdown(_ context.Context, qmp string) error {
 	if vm, ok := m.vms[u]; ok && !m.ignoreShutdown && vm.state == protocol.VMRunning {
 		delete(m.vms, u)
 	}
+	return nil
+}
+
+func (m *fakeMachines) Reset(_ context.Context, qmp string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.resetFailure != nil {
+		return m.resetFailure
+	}
+	vm, ok := m.vms[unit(strings.TrimSuffix(filepath.Base(qmp), ".qmp"))]
+	if !ok || vm.state != protocol.VMRunning {
+		return fmt.Errorf("no VM answers on %s", qmp)
+	}
+	vm.resets++
 	return nil
 }
 

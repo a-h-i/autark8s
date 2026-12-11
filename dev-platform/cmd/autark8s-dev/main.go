@@ -49,6 +49,8 @@ const usage = "Usage: autark8s-dev namespace|server <command>\n\n" +
 	"      shut a server down, cutting its power if its guest has not shut down within 30 seconds\n" +
 	"  server start <id> [--json]\n" +
 	"      start a server again from its drives\n" +
+	"  server reset <id> [--json]\n" +
+	"      reset a running server without asking its guest, as a provider's hardware reset does\n" +
 	"  server rm <id> [--json]\n" +
 	"      stop a server and remove it with its drives and uplink\n"
 
@@ -198,6 +200,8 @@ func serverCommand(command string, flags *flag.FlagSet) func(*protocol.EngineCli
 			return shown(client.StartServer(ctx, names[0]))
 		case command == "stop" && len(names) == 1:
 			return shown(client.StopServer(ctx, names[0]))
+		case command == "reset" && len(names) == 1:
+			return shown(client.ResetServer(ctx, names[0]))
 		case command == "rm" && len(names) == 1:
 			return nil, client.RemoveServer(ctx, names[0])
 		default:
