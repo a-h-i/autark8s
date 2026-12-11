@@ -16,6 +16,8 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -23,8 +25,8 @@ import (
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
-const usage = "Usage: autark8s-dev namespace <command>\n\n" +
-	"Commands:\n" +
+const usage = "Usage: autark8s-dev namespace|server <command>\n\n" +
+	"Namespaces:\n" +
 	"  namespace create <name> --gateway <address/prefix> [--gateway ...] [--json]\n" +
 	"      record a namespace and make its network\n" +
 	"  namespace ls [--json]\n" +
@@ -32,11 +34,30 @@ const usage = "Usage: autark8s-dev namespace <command>\n\n" +
 	"  namespace up <name> [--json]\n" +
 	"      make a namespace's network again, as after a restart of the workstation\n" +
 	"  namespace rm <name> [--json]\n" +
-	"      remove a namespace's network, then the namespace\n"
+	"      remove a namespace's servers and network, then the namespace\n\n" +
+	"Servers:\n" +
+	"  server create --namespace <name> [--name <name>] --image <path> --memory-mib <MiB> --cpus <n>\n" +
+	"                --drive type=nvme|ssd|hdd,capacity_gib=<GiB>[,model=<model>][,serial=<serial>] [--drive ...]\n" +
+	"                --address <address> --ssh-key <public key file> [--ssh-key ...]\n" +
+	"                [--mac <MAC address>] [--resolver <address>] [--json]\n" +
+	"      create a server from a base OS image, and start it; the first drive holds the image\n" +
+	"  server ls [--namespace <name>] [--json]\n" +
+	"      list every server, or one namespace's\n" +
+	"  server show <id> [--json]\n" +
+	"      show one server in full\n" +
+	"  server stop <id> [--json]\n" +
+	"      shut a server down, cutting its power if its guest has not shut down within 30 seconds\n" +
+	"  server start <id> [--json]\n" +
+	"      start a server again from its drives\n" +
+	"  server rm <id> [--json]\n" +
+	"      stop a server and remove it with its drives and uplink\n"
 
 func main() {
 	os.Exit(run(context.Background(), os.Args[1:], os.Stdout, os.Stderr))
 }
+
+// errUsage: the command was used wrongly; its exit status is 2.
+var errUsage = errors.New("wrong use")
 
 // run carries out one command and returns its exit status: 0 done, 1 failed, 2 used wrongly.
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
@@ -44,18 +65,20 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stdout, usage)
 		return 0
 	}
-	if len(args) < 2 || args[0] != "namespace" {
+	if len(args) < 2 || (args[0] != "namespace" && args[0] != "server") {
 		fmt.Fprint(stderr, usage)
 		return 2
 	}
-	command, rest := args[1], args[2:]
-	flags := flag.NewFlagSet("autark8s-dev namespace "+command, flag.ContinueOnError)
+	noun, command, rest := args[0], args[1], args[2:]
+	flags := flag.NewFlagSet("autark8s-dev "+noun+" "+command, flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.Usage = func() { fmt.Fprint(stderr, usage) }
 	asJSON := flags.Bool("json", false, "print JSON for scripts")
-	var gateways gatewayList
-	if command == "create" {
-		flags.Var(&gateways, "gateway", "a gateway address with its prefix length, such as 198.51.100.1/24; repeat for more")
+	var send func(client *protocol.EngineClient, names []string) (func(io.Writer, bool) error, error)
+	if noun == "namespace" {
+		send = namespaceCommand(command, flags)
+	} else {
+		send = serverCommand(command, flags)
 	}
 	names, err := parse(flags, rest)
 	if errors.Is(err, flag.ErrHelp) {
@@ -64,41 +87,161 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return 2
 	}
-	if command == "create" && len(gateways) == 0 {
-		fmt.Fprintln(stderr, "autark8s-dev: namespace create needs at least one --gateway, such as --gateway 198.51.100.1/24")
-		return 2
-	}
 	socket, err := protocol.EngineSocket()
 	if err != nil {
 		return report(stderr, *asJSON, &protocol.Error{Code: protocol.CodeUnavailable, Source: protocol.SourceEngine, Message: err.Error()})
 	}
-	client := protocol.NewEngineClient(socket)
+	var usageErr *usageError
+	answer, err := send(protocol.NewEngineClient(socket), names)
 	switch {
-	case command == "ls" && len(names) == 0:
-		var namespaces []protocol.Namespace
-		if namespaces, err = client.Namespaces(ctx); err == nil {
-			err = show(stdout, *asJSON, protocol.NamespaceList{Namespaces: namespaces}, namespaces)
-		}
-	case command == "create" && len(names) == 1:
-		var ns protocol.Namespace
-		if ns, err = client.CreateNamespace(ctx, names[0], protocol.NamespaceSpec{Gateways: gateways}); err == nil {
-			err = show(stdout, *asJSON, ns, []protocol.Namespace{ns})
-		}
-	case command == "up" && len(names) == 1:
-		var ns protocol.Namespace
-		if ns, err = client.MakeNetwork(ctx, names[0]); err == nil {
-			err = show(stdout, *asJSON, ns, []protocol.Namespace{ns})
-		}
-	case command == "rm" && len(names) == 1:
-		err = client.RemoveNamespace(ctx, names[0])
-	default:
+	case errors.As(err, &usageErr):
+		fmt.Fprintf(stderr, "autark8s-dev: %s\n", usageErr.message)
+		return 2
+	case errors.Is(err, errUsage):
 		fmt.Fprint(stderr, usage)
 		return 2
+	case err == nil && answer != nil:
+		err = answer(stdout, *asJSON)
 	}
 	if err != nil {
 		return report(stderr, *asJSON, explain(err, socket))
 	}
 	return 0
+}
+
+// usageError is a wrong use the command can name.
+type usageError struct{ message string }
+
+func (u *usageError) Error() string { return u.message }
+
+func wrongUse(format string, args ...any) error {
+	return &usageError{message: fmt.Sprintf(format, args...)}
+}
+
+// namespaceCommand declares a namespace command's flags, and returns what sends its request.
+func namespaceCommand(command string, flags *flag.FlagSet) func(*protocol.EngineClient, []string) (func(io.Writer, bool) error, error) {
+	var gateways gatewayList
+	if command == "create" {
+		flags.Var(&gateways, "gateway", "a gateway address with its prefix length, such as 198.51.100.1/24; repeat for more")
+	}
+	return func(client *protocol.EngineClient, names []string) (func(io.Writer, bool) error, error) {
+		ctx := context.Background()
+		shown := func(ns protocol.Namespace, err error) (func(io.Writer, bool) error, error) {
+			return func(w io.Writer, asJSON bool) error { return showNamespaces(w, asJSON, ns, []protocol.Namespace{ns}) }, err
+		}
+		switch {
+		case command == "ls" && len(names) == 0:
+			namespaces, err := client.Namespaces(ctx)
+			return func(w io.Writer, asJSON bool) error {
+				return showNamespaces(w, asJSON, protocol.NamespaceList{Namespaces: namespaces}, namespaces)
+			}, err
+		case command == "create" && len(names) == 1:
+			if len(gateways) == 0 {
+				return nil, wrongUse("namespace create needs at least one --gateway, such as --gateway 198.51.100.1/24")
+			}
+			return shown(client.CreateNamespace(ctx, names[0], protocol.NamespaceSpec{Gateways: gateways}))
+		case command == "up" && len(names) == 1:
+			return shown(client.MakeNetwork(ctx, names[0]))
+		case command == "rm" && len(names) == 1:
+			return nil, client.RemoveNamespace(ctx, names[0])
+		default:
+			return nil, errUsage
+		}
+	}
+}
+
+// serverCommand declares a server command's flags, and returns what sends its request.
+func serverCommand(command string, flags *flag.FlagSet) func(*protocol.EngineClient, []string) (func(io.Writer, bool) error, error) {
+	var (
+		spec      protocol.ServerSpec
+		drives    driveList
+		keys      stringList
+		namespace string
+		address   addrFlag
+		resolver  addrFlag
+	)
+	switch command {
+	case "create":
+		flags.StringVar(&spec.Namespace, "namespace", "", "the namespace the server is in")
+		flags.StringVar(&spec.Name, "name", "", "the server's name, unique in its namespace, and its hostname; optional")
+		flags.StringVar(&spec.Image, "image", "", "the base OS image, qcow2 or raw, copied onto the first drive")
+		flags.IntVar(&spec.MemoryMiB, "memory-mib", 0, "the server's memory in MiB")
+		flags.IntVar(&spec.CPUs, "cpus", 0, "the server's CPUs")
+		flags.Var(&drives, "drive", "a drive: type=nvme|ssd|hdd,capacity_gib=<GiB>[,model=<model>][,serial=<serial>]; repeat for more")
+		flags.StringVar(&spec.MAC, "mac", "", "the uplink's MAC address; a locally administered one is made when left out")
+		flags.Var(&address, "address", "the server's address, in one of its namespace's ranges")
+		flags.Var(&keys, "ssh-key", "a public key file whose keys root accepts; repeat for more")
+		flags.Var(&resolver, "resolver", "the DNS server the server uses (default 1.1.1.1)")
+	case "ls":
+		flags.StringVar(&namespace, "namespace", "", "list only this namespace's servers")
+	}
+	return func(client *protocol.EngineClient, names []string) (func(io.Writer, bool) error, error) {
+		ctx := context.Background()
+		shown := func(s protocol.Server, err error) (func(io.Writer, bool) error, error) {
+			return func(w io.Writer, asJSON bool) error { return showServers(w, asJSON, s, []protocol.Server{s}) }, err
+		}
+		switch {
+		case command == "create" && len(names) == 0:
+			if err := completeSpec(&spec, drives, keys, address, resolver); err != nil {
+				return nil, err
+			}
+			return shown(client.CreateServer(ctx, spec))
+		case command == "ls" && len(names) == 0:
+			servers, err := client.Servers(ctx, namespace)
+			return func(w io.Writer, asJSON bool) error {
+				return showServers(w, asJSON, protocol.ServerList{Servers: servers}, servers)
+			}, err
+		case command == "show" && len(names) == 1:
+			s, err := client.Server(ctx, names[0])
+			return func(w io.Writer, asJSON bool) error { return showServer(w, asJSON, s) }, err
+		case command == "start" && len(names) == 1:
+			return shown(client.StartServer(ctx, names[0]))
+		case command == "stop" && len(names) == 1:
+			return shown(client.StopServer(ctx, names[0]))
+		case command == "rm" && len(names) == 1:
+			return nil, client.RemoveServer(ctx, names[0])
+		default:
+			return nil, errUsage
+		}
+	}
+}
+
+// completeSpec checks that a create names what it needs, and reads its image's absolute path and its key files.
+func completeSpec(spec *protocol.ServerSpec, drives driveList, keyFiles stringList, address, resolver addrFlag) error {
+	switch {
+	case spec.Namespace == "":
+		return wrongUse("server create needs --namespace")
+	case spec.Image == "":
+		return wrongUse("server create needs --image, the path of a base OS image")
+	case spec.MemoryMiB == 0 || spec.CPUs == 0:
+		return wrongUse("server create needs --memory-mib and --cpus")
+	case len(drives) == 0:
+		return wrongUse("server create needs at least one --drive, such as --drive type=nvme,capacity_gib=20")
+	case !address.IsValid():
+		return wrongUse("server create needs --address, the server's address in its namespace")
+	case len(keyFiles) == 0:
+		return wrongUse("server create needs at least one --ssh-key, a public key file, such as ~/.ssh/id_ed25519.pub")
+	}
+	image, err := filepath.Abs(spec.Image)
+	if err != nil {
+		return err
+	}
+	spec.Image, spec.Drives, spec.Address, spec.Resolver = image, drives, address.Addr, resolver.Addr
+	for _, path := range keyFiles {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return wrongUse("the SSH key file: %v", err)
+		}
+		if strings.Contains(string(raw), "PRIVATE KEY") {
+			return wrongUse("%s is a private key: give its public key, such as %s.pub", path, path)
+		}
+		for line := range strings.Lines(string(raw)) {
+			if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
+				spec.SSHKeys = append(spec.SSHKeys, line)
+			}
+		}
+	}
+	return nil
 }
 
 // report prints a failure, as the protocol's error body with --json, and returns the exit status 1.
@@ -139,12 +282,71 @@ func (g *gatewayList) Set(value string) error {
 	return nil
 }
 
-// show writes the answer as JSON, or the namespaces as a table.
-func show(w io.Writer, asJSON bool, answer any, namespaces []protocol.Namespace) error {
+type stringList []string
+
+func (s *stringList) String() string { return strings.Join(*s, ",") }
+
+func (s *stringList) Set(value string) error {
+	*s = append(*s, value)
+	return nil
+}
+
+type addrFlag struct{ netip.Addr }
+
+func (a *addrFlag) Set(value string) error {
+	addr, err := netip.ParseAddr(value)
+	if err != nil {
+		return fmt.Errorf("%q is not an IP address, such as 198.51.100.10", value)
+	}
+	a.Addr = addr
+	return nil
+}
+
+type driveList []protocol.Drive
+
+func (d *driveList) String() string { return fmt.Sprint(*d) }
+
+// Set reads one drive, as comma-separated keys and values: type and capacity_gib, and optionally model and serial.
+func (d *driveList) Set(value string) error {
+	var drive protocol.Drive
+	for field := range strings.SplitSeq(value, ",") {
+		key, val, ok := strings.Cut(field, "=")
+		switch {
+		case !ok:
+			return fmt.Errorf("%q is not key=value", field)
+		case key == "type":
+			drive.Type = protocol.DriveType(val)
+		case key == "capacity_gib":
+			gib, err := strconv.Atoi(val)
+			if err != nil {
+				return fmt.Errorf("capacity_gib %q is not a whole number", val)
+			}
+			drive.CapacityGiB = gib
+		case key == "model":
+			drive.Model = val
+		case key == "serial":
+			drive.Serial = val
+		default:
+			return fmt.Errorf("a drive has no %q: it takes type, capacity_gib, model and serial", key)
+		}
+	}
+	if drive.Type == "" || drive.CapacityGiB == 0 {
+		return errors.New("a drive needs a type and a capacity_gib, such as type=nvme,capacity_gib=20")
+	}
+	*d = append(*d, drive)
+	return nil
+}
+
+func printJSON(w io.Writer, answer any) error {
+	encoder := json.NewEncoder(w)
+	encoder.SetIndent("", "  ")
+	return encoder.Encode(answer)
+}
+
+// showNamespaces writes the answer as JSON, or the namespaces as a table.
+func showNamespaces(w io.Writer, asJSON bool, answer any, namespaces []protocol.Namespace) error {
 	if asJSON {
-		encoder := json.NewEncoder(w)
-		encoder.SetIndent("", "  ")
-		return encoder.Encode(answer)
+		return printJSON(w, answer)
 	}
 	table := tabwriter.NewWriter(w, 0, 0, 3, ' ', 0)
 	fmt.Fprintln(table, "NAME\tNETWORK\tGATEWAYS\tSTATUS")
@@ -153,13 +355,13 @@ func show(w io.Writer, asJSON bool, answer any, namespaces []protocol.Namespace)
 		for i, gateway := range ns.Gateways {
 			gateways[i] = gateway.String()
 		}
-		fmt.Fprintf(table, "%s\t%d\t%s\t%s\n", ns.Name, ns.Network, strings.Join(gateways, ","), status(ns))
+		fmt.Fprintf(table, "%s\t%d\t%s\t%s\n", ns.Name, ns.Network, strings.Join(gateways, ","), namespaceStatus(ns))
 	}
 	return table.Flush()
 }
 
-// status is "up" or "down" for the namespace's network, or "creating" for a namespace not yet created.
-func status(ns protocol.Namespace) string {
+// namespaceStatus is "up" or "down" for the namespace's network, or "creating" for a namespace not yet created.
+func namespaceStatus(ns protocol.Namespace) string {
 	switch {
 	case ns.State == protocol.NamespaceCreating:
 		return "creating"
@@ -168,6 +370,91 @@ func status(ns protocol.Namespace) string {
 	default:
 		return "down"
 	}
+}
+
+// showServers writes the answer as JSON, or the servers as a table.
+func showServers(w io.Writer, asJSON bool, answer any, servers []protocol.Server) error {
+	if asJSON {
+		return printJSON(w, answer)
+	}
+	table := tabwriter.NewWriter(w, 0, 0, 3, ' ', 0)
+	fmt.Fprintln(table, "ID\tNAME\tNAMESPACE\tADDRESS\tHARDWARE\tSTATUS")
+	for _, s := range servers {
+		name := s.Name
+		if name == "" {
+			name = "-"
+		}
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\n", s.ID, name, s.Namespace, s.Address, hardware(s), serverStatus(s))
+	}
+	return table.Flush()
+}
+
+// hardware is a server's CPUs, memory and drives in short, such as "2 CPUs, 2048 MiB, nvme 20G + hdd 4000G".
+func hardware(s protocol.Server) string {
+	drives := make([]string, len(s.Drives))
+	for i, d := range s.Drives {
+		drives[i] = fmt.Sprintf("%s %dG", d.Type, d.CapacityGiB)
+	}
+	return fmt.Sprintf("%d CPUs, %d MiB, %s", s.CPUs, s.MemoryMiB, strings.Join(drives, " + "))
+}
+
+// serverStatus is the VM's state, or "creating" or "removing" for a server whose creation or removal has not ended.
+func serverStatus(s protocol.Server) string {
+	if s.State == protocol.ServerCreating || s.State == protocol.ServerRemoving {
+		return string(s.State)
+	}
+	return string(s.VM)
+}
+
+// showServer writes one server in full, as JSON or as a field on each line.
+func showServer(w io.Writer, asJSON bool, s protocol.Server) error {
+	if asJSON {
+		return printJSON(w, s)
+	}
+	table := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	row := func(field, format string, args ...any) {
+		fmt.Fprintf(table, "%s:\t"+format+"\n", append([]any{field}, args...)...)
+	}
+	row("ID", "%s", s.ID)
+	if s.Name != "" {
+		row("Name", "%s", s.Name)
+	}
+	row("Namespace", "%s", s.Namespace)
+	row("Status", "%s", serverStatus(s))
+	row("Address", "%s/%d via %s", s.Address, s.Gateway.Bits(), s.Gateway.Addr())
+	row("Resolver", "%s", s.Resolver)
+	row("MAC", "%s", s.MAC)
+	row("CPUs", "%d", s.CPUs)
+	row("Memory", "%d MiB", s.MemoryMiB)
+	for i, d := range s.Drives {
+		model := d.Model
+		if model == "" {
+			model = "QEMU's"
+		}
+		row(fmt.Sprintf("Drive %d", i), "%s, %d GiB, model %s, serial %s", d.Type, d.CapacityGiB, model, d.Serial)
+	}
+	row("Image", "%s", s.Image)
+	for _, key := range s.SSHKeys {
+		row("SSH key", "%s", shortKey(key))
+	}
+	row("Unit", "%s", s.Unit)
+	row("Uplink", "%s", s.Uplink)
+	row("Files", "%s", s.Files)
+	row("Console", "%s", filepath.Join(s.Files, "console.log"))
+	return table.Flush()
+}
+
+// shortKey is a public key's type and comment, without its long middle.
+func shortKey(key string) string {
+	fields := strings.Fields(key)
+	if len(fields) < 2 {
+		return key
+	}
+	short := fields[0] + " " + fields[1][:min(len(fields[1]), 12)] + "..."
+	if len(fields) > 2 {
+		short += " " + strings.Join(fields[2:], " ")
+	}
+	return short
 }
 
 // explain says what failed, and for an engine that cannot be reached, what to do next.

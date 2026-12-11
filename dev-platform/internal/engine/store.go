@@ -30,6 +30,38 @@ var migrations = []string{
 		gateway   TEXT NOT NULL,
 		PRIMARY KEY (namespace, gateway)
 	) STRICT;`,
+	`CREATE TABLE servers (
+		id         TEXT PRIMARY KEY,
+		namespace  TEXT NOT NULL REFERENCES namespaces (name),
+		name       TEXT,
+		host       INTEGER NOT NULL CHECK (host BETWEEN 0 AND 999),
+		image      TEXT NOT NULL,
+		memory_mib INTEGER NOT NULL,
+		cpus       INTEGER NOT NULL,
+		mac        TEXT NOT NULL,
+		address    TEXT NOT NULL,
+		resolver   TEXT NOT NULL,
+		state      TEXT NOT NULL CHECK (state IN ('creating', 'created', 'removing')),
+		UNIQUE (namespace, name),
+		UNIQUE (namespace, host),
+		UNIQUE (namespace, address),
+		UNIQUE (namespace, mac)
+	) STRICT;
+	CREATE TABLE drives (
+		server       TEXT NOT NULL REFERENCES servers (id) ON DELETE CASCADE,
+		position     INTEGER NOT NULL,
+		type         TEXT NOT NULL CHECK (type IN ('nvme', 'ssd', 'hdd')),
+		capacity_gib INTEGER NOT NULL,
+		model        TEXT NOT NULL,
+		serial       TEXT NOT NULL,
+		PRIMARY KEY (server, position)
+	) STRICT;
+	CREATE TABLE ssh_keys (
+		server   TEXT NOT NULL REFERENCES servers (id) ON DELETE CASCADE,
+		position INTEGER NOT NULL,
+		key      TEXT NOT NULL,
+		PRIMARY KEY (server, position)
+	) STRICT;`,
 }
 
 // Store is the engine's record, in one SQLite file, open to one engine at a time.
@@ -224,5 +256,129 @@ func update(ctx context.Context, tx *sql.Tx, name string, network int, state pro
 
 func remove(ctx context.Context, tx *sql.Tx, name string) error {
 	_, err := tx.ExecContext(ctx, "DELETE FROM namespaces WHERE name = ?", name)
+	return err
+}
+
+// serverRecord is a server as the store holds it: what was asked for, with its MAC address and serials made.
+type serverRecord struct {
+	ID    string
+	Host  int
+	Spec  protocol.ServerSpec
+	State protocol.ServerState
+}
+
+// servers reads every server, or one namespace's when it is named, by ID.
+func servers(ctx context.Context, q querier, namespace string) ([]serverRecord, error) {
+	rows, err := q.QueryContext(ctx, `SELECT id, namespace, coalesce(name, ''), host, image, memory_mib, cpus, mac, address, resolver, state
+		FROM servers WHERE ? = '' OR namespace = ? ORDER BY id`, namespace, namespace)
+	if err != nil {
+		return nil, err
+	}
+	var records []serverRecord
+	for rows.Next() {
+		var r serverRecord
+		var address, resolver string
+		if err := rows.Scan(&r.ID, &r.Spec.Namespace, &r.Spec.Name, &r.Host, &r.Spec.Image, &r.Spec.MemoryMiB, &r.Spec.CPUs,
+			&r.Spec.MAC, &address, &resolver, &r.State); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		if r.Spec.Address, err = netip.ParseAddr(address); err == nil {
+			r.Spec.Resolver, err = netip.ParseAddr(resolver)
+		}
+		if err != nil {
+			_ = rows.Close()
+			return nil, fmt.Errorf("server %s: %w", r.ID, err)
+		}
+		records = append(records, r)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	for i := range records {
+		if err := serverLists(ctx, q, &records[i]); err != nil {
+			return nil, err
+		}
+	}
+	return records, nil
+}
+
+// serverLists reads a server's drives and keys.
+func serverLists(ctx context.Context, q querier, r *serverRecord) error {
+	rows, err := q.QueryContext(ctx, "SELECT type, capacity_gib, model, serial FROM drives WHERE server = ? ORDER BY position", r.ID)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var d protocol.Drive
+		if err := rows.Scan(&d.Type, &d.CapacityGiB, &d.Model, &d.Serial); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		r.Spec.Drives = append(r.Spec.Drives, d)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	rows, err = q.QueryContext(ctx, "SELECT key FROM ssh_keys WHERE server = ? ORDER BY position", r.ID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil {
+			return err
+		}
+		r.Spec.SSHKeys = append(r.Spec.SSHKeys, key)
+	}
+	return rows.Err()
+}
+
+// server reads a server by ID.
+func server(ctx context.Context, q querier, id string) (serverRecord, bool, error) {
+	records, err := servers(ctx, q, "")
+	if err != nil {
+		return serverRecord{}, false, err
+	}
+	for _, r := range records {
+		if r.ID == id {
+			return r, true, nil
+		}
+	}
+	return serverRecord{}, false, nil
+}
+
+func insertServer(ctx context.Context, tx *sql.Tx, r serverRecord) error {
+	var name sql.NullString
+	if r.Spec.Name != "" {
+		name = sql.NullString{String: r.Spec.Name, Valid: true}
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO servers (id, namespace, name, host, image, memory_mib, cpus, mac, address, resolver, state)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, r.ID, r.Spec.Namespace, name, r.Host, r.Spec.Image, r.Spec.MemoryMiB, r.Spec.CPUs,
+		r.Spec.MAC, r.Spec.Address.String(), r.Spec.Resolver.String(), string(r.State)); err != nil {
+		return err
+	}
+	for i, d := range r.Spec.Drives {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO drives (server, position, type, capacity_gib, model, serial) VALUES (?, ?, ?, ?, ?, ?)",
+			r.ID, i, string(d.Type), d.CapacityGiB, d.Model, d.Serial); err != nil {
+			return err
+		}
+	}
+	for i, key := range r.Spec.SSHKeys {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO ssh_keys (server, position, key) VALUES (?, ?, ?)", r.ID, i, key); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func setServerState(ctx context.Context, tx *sql.Tx, id string, state protocol.ServerState) error {
+	_, err := tx.ExecContext(ctx, "UPDATE servers SET state = ? WHERE id = ?", string(state), id)
+	return err
+}
+
+func removeServer(ctx context.Context, tx *sql.Tx, id string) error {
+	_, err := tx.ExecContext(ctx, "DELETE FROM servers WHERE id = ?", id)
 	return err
 }

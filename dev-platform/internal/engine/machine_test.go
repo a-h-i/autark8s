@@ -1,0 +1,78 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package engine
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/a-h-i/autark8s/dev-platform/protocol"
+)
+
+// devices are the values of QEMU's -device options.
+func devices(args []string) []string {
+	var out []string
+	for i, arg := range args[:len(args)-1] {
+		if arg == "-device" {
+			out = append(out, args[i+1])
+		}
+	}
+	return out
+}
+
+func TestTheVMShowsEachDriveAsAsked(t *testing.T) {
+	drives := []protocol.Drive{
+		{Type: protocol.DriveNVMe, CapacityGiB: 20, Model: "EXAMPLE NVME, 960GB", Serial: "S1"},
+		{Type: protocol.DriveSSD, CapacityGiB: 20, Model: "EXAMPLE SSD", Serial: "S2"},
+		{Type: protocol.DriveHDD, CapacityGiB: 20, Serial: "S3"},
+	}
+	for i := range 5 {
+		drives = append(drives, protocol.Drive{Type: protocol.DriveHDD, CapacityGiB: 1, Serial: fmt.Sprintf("H%d", i)})
+	}
+	v := vm{ID: "srv-7f3a", MemoryMiB: 1024, CPUs: 2, Drives: drives, DrivePath: func(i int) string { return fmt.Sprintf("/d/drive%d.raw", i) },
+		Firmware: Firmware{Code: "/fw/code.fd"}, Vars: "/s/efivars.fd", Seed: "/s/seed.iso", Tap: "a8s3-h0", MAC: "02:00:00:00:00:01",
+		Console: "/s/console.log", QMP: "/r/srv-7f3a.qmp"}
+	args := v.args()
+	got := devices(args)
+	want := []string{
+		"nvme,drive=drive0,serial=S1,model=EXAMPLE NVME,, 960GB",
+		"ide-hd,drive=drive1,bus=ide.0,rotation_rate=1,serial=S2,model=EXAMPLE SSD",
+		"ide-hd,drive=drive2,bus=ide.1,rotation_rate=7200,serial=S3",
+		"ide-hd,drive=drive3,bus=ide.2,rotation_rate=7200,serial=H0",
+		"ide-hd,drive=drive4,bus=ide.3,rotation_rate=7200,serial=H1",
+		"ide-hd,drive=drive5,bus=ide.4,rotation_rate=7200,serial=H2",
+		"ide-hd,drive=drive6,bus=ide.5,rotation_rate=7200,serial=H3",
+		"ahci,id=sata1",
+		"ide-hd,drive=drive7,bus=sata1.0,rotation_rate=7200,serial=H4",
+		"ide-cd,drive=seed,bus=sata1.1",
+		"virtio-net-pci,netdev=uplink,mac=02:00:00:00:00:01",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("devices:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if joined := strings.Join(args, " "); strings.Contains(joined, "bootindex") || !strings.Contains(joined, "if=pflash,format=raw,unit=1,file=/s/efivars.fd") {
+		t.Fatalf("arguments: %s", joined)
+	}
+}
+
+func TestTheVMStateIsSystemds(t *testing.T) {
+	for _, c := range []struct {
+		load, active string
+		want         protocol.VMState
+	}{
+		{"loaded", "active", protocol.VMRunning},
+		{"loaded", "activating", protocol.VMStarting},
+		{"loaded", "deactivating", protocol.VMStopping},
+		{"loaded", "failed", protocol.VMFailed},
+		{"loaded", "inactive", protocol.VMStopped},
+		{"not-found", "inactive", protocol.VMStopped},
+	} {
+		if got := vmState(c.load, c.active); got != c.want {
+			t.Errorf("%s %s: %s, not %s", c.load, c.active, got, c.want)
+		}
+	}
+}

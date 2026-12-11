@@ -77,6 +77,29 @@ func NewHandler(e *Engine) http.Handler {
 	handle("PUT /v1/namespaces/{name}/network", func(r *http.Request) (any, error) {
 		return e.MakeNetwork(r.Context(), r.PathValue("name"))
 	})
+	handle("GET /v1/servers", func(r *http.Request) (any, error) {
+		servers, err := e.Servers(r.Context(), r.URL.Query().Get("namespace"))
+		return protocol.ServerList{Servers: servers}, err
+	})
+	handle("POST /v1/servers", func(r *http.Request) (any, error) {
+		var spec protocol.ServerSpec
+		if err := readBody(r, &spec); err != nil {
+			return nil, err
+		}
+		return e.CreateServer(r.Context(), spec)
+	})
+	handle("GET /v1/servers/{id}", func(r *http.Request) (any, error) {
+		return e.Server(r.Context(), r.PathValue("id"))
+	})
+	handle("DELETE /v1/servers/{id}", func(r *http.Request) (any, error) {
+		return nil, e.RemoveServer(r.Context(), r.PathValue("id"))
+	})
+	handle("POST /v1/servers/{id}/start", func(r *http.Request) (any, error) {
+		return e.StartServer(r.Context(), r.PathValue("id"))
+	})
+	handle("POST /v1/servers/{id}/stop", func(r *http.Request) (any, error) {
+		return e.StopServer(r.Context(), r.PathValue("id"))
+	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), requestTimeout)
 		defer cancel()
@@ -156,7 +179,7 @@ func Serve(ctx context.Context, listener net.Listener, handler http.Handler, lim
 }
 
 func readBody(r *http.Request, into any) error {
-	decoder := json.NewDecoder(io.LimitReader(r.Body, 64<<10))
+	decoder := json.NewDecoder(io.LimitReader(r.Body, 256<<10))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(into); err != nil {
 		return fail(protocol.CodeInvalid, "the request's body: %v", err)

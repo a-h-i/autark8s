@@ -5,6 +5,7 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,9 +15,12 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
@@ -52,6 +56,14 @@ type fakeNetd struct {
 	// removeFailure: the answer to every remove request.
 	removeFailure *protocol.Error
 	creates       int
+	// uplinks are the taps made on each network, by host.
+	uplinks map[int]map[int]bool
+	// uplinkStall: a create request for an uplink waits until its caller gives up.
+	uplinkStall bool
+	// uplinkRemoveFailure: the answer to the next remove request for an uplink.
+	uplinkRemoveFailure *protocol.Error
+	// held says whether a VM holds a tap open.
+	held func(tap string) bool
 }
 
 func (f *fakeNetd) Bridge(network int) (Bridge, error) {
@@ -75,6 +87,65 @@ func (f *fakeNetd) reboot() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.networks = map[int]fakeNetwork{}
+	f.uplinks = map[int]map[int]bool{}
+}
+
+// uplinkCount is how many uplinks the network daemon holds on every network.
+func (f *fakeNetd) uplinkCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, hosts := range f.uplinks {
+		n += len(hosts)
+	}
+	return n
+}
+
+// uplinkHTTP answers the requests for a host's uplink.
+func (f *fakeNetd) uplinkHTTP(w http.ResponseWriter, r *http.Request) {
+	network, err1 := strconv.Atoi(r.PathValue("network"))
+	host, err2 := strconv.Atoi(r.PathValue("host"))
+	if err1 != nil || err2 != nil {
+		http.Error(w, "bad path", http.StatusBadRequest)
+		return
+	}
+	refuse := func(e *protocol.Error) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(e.Status())
+		_ = json.NewEncoder(w).Encode(protocol.ErrorBody{Error: e})
+	}
+	tap := fmt.Sprintf("a8s%d-h%d", network, host)
+	f.mu.Lock()
+	if r.Method == http.MethodPut && f.uplinkStall {
+		f.mu.Unlock()
+		<-r.Context().Done()
+		return
+	}
+	defer f.mu.Unlock()
+	if n, ok := f.networks[network]; !ok || n.owner != me {
+		refuse(&protocol.Error{Code: protocol.CodeNotFound, Message: fmt.Sprintf("network %d does not exist", network)})
+		return
+	}
+	if r.Method == http.MethodDelete {
+		if e := f.uplinkRemoveFailure; e != nil {
+			f.uplinkRemoveFailure = nil
+			refuse(e)
+			return
+		}
+		if f.held != nil && f.held(tap) {
+			refuse(&protocol.Error{Code: protocol.CodeConflict, Message: fmt.Sprintf("the uplink %s is held open, by a running VM: stop it first", tap)})
+			return
+		}
+		delete(f.uplinks[network], host)
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if f.uplinks[network] == nil {
+		f.uplinks[network] = map[int]bool{}
+	}
+	f.uplinks[network][host] = true
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(protocol.Uplink{Network: network, Host: host, Name: tap, UID: me})
 }
 
 func (f *fakeNetd) set(network int, n fakeNetwork) {
@@ -142,6 +213,7 @@ func (f *fakeNetd) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		delete(f.networks, network)
+		delete(f.uplinks, network)
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
@@ -178,20 +250,173 @@ func (f *fakeNetd) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	answer(http.StatusOK, protocol.Network{ID: network, Name: fmt.Sprintf("a8s%d", network), Gateways: spec.Gateways})
 }
 
-// world is an engine on a record in a folder, served on its socket, with a fake network daemon.
+// fakeVM is a VM as the fake of systemd holds it.
+type fakeVM struct {
+	state protocol.VMState
+	args  []string
+}
+
+// fakeMachines is systemd and QEMU: units that run until shut down or killed.
+type fakeMachines struct {
+	mu  sync.Mutex
+	vms map[string]*fakeVM
+	// ignoreShutdown: a guest that does not shut down when asked.
+	ignoreShutdown bool
+	// startFailure: the answer to every start.
+	startFailure             error
+	starts, shutdowns, kills int
+}
+
+func (m *fakeMachines) Start(_ context.Context, unit string, args []string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.startFailure != nil {
+		return m.startFailure
+	}
+	if vm, ok := m.vms[unit]; ok && vm.state == protocol.VMRunning {
+		return fmt.Errorf("unit %s already runs", unit)
+	}
+	m.starts++
+	m.vms[unit] = &fakeVM{state: protocol.VMRunning, args: args}
+	return nil
+}
+
+func (m *fakeMachines) States(_ context.Context, units []string) (map[string]protocol.VMState, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := map[string]protocol.VMState{}
+	for _, u := range units {
+		out[u] = protocol.VMStopped
+		if vm, ok := m.vms[u]; ok {
+			out[u] = vm.state
+		}
+	}
+	return out, nil
+}
+
+func (m *fakeMachines) Shutdown(_ context.Context, qmp string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.shutdowns++
+	u := unit(strings.TrimSuffix(filepath.Base(qmp), ".qmp"))
+	if vm, ok := m.vms[u]; ok && !m.ignoreShutdown && vm.state == protocol.VMRunning {
+		delete(m.vms, u)
+	}
+	return nil
+}
+
+func (m *fakeMachines) Kill(_ context.Context, unit string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.kills++
+	delete(m.vms, unit)
+	return nil
+}
+
+// set puts a unit in a state, as a crash does.
+func (m *fakeMachines) set(unit string, state protocol.VMState) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.vms[unit].state = state
+}
+
+// vm reads a unit.
+func (m *fakeMachines) vm(unit string) (fakeVM, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	vm, ok := m.vms[unit]
+	if !ok {
+		return fakeVM{state: protocol.VMStopped}, false
+	}
+	return *vm, true
+}
+
+// holds says whether a running VM holds a tap.
+func (m *fakeMachines) holds(tap string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, vm := range m.vms {
+		if vm.state == protocol.VMRunning && slices.Contains(vm.args, "tap,id=uplink,ifname="+tap+",script=no,downscript=no") {
+			return true
+		}
+	}
+	return false
+}
+
+// reboot: every unit is gone, as after a restart of the workstation.
+func (m *fakeMachines) reboot() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.vms = map[string]*fakeVM{}
+}
+
+// fakeImages reads an image ending in .qcow2 as qcow2 and any other as raw, of its file's size, and copies its bytes.
+// A stalled copy writes a few bytes, then waits until its caller gives up.
+type fakeImages struct {
+	stall bool
+	// backing: the backing file every image reads as having.
+	backing string
+}
+
+func (f *fakeImages) Inspect(_ context.Context, path string) (Image, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return Image{}, err
+	}
+	format := "raw"
+	if strings.HasSuffix(path, ".qcow2") {
+		format = "qcow2"
+	}
+	return Image{Path: path, Format: format, Size: info.Size(), Backing: f.backing}, nil
+}
+
+func (f *fakeImages) CopyRaw(ctx context.Context, image Image, to string) error {
+	if f.stall {
+		if err := os.WriteFile(to, []byte("half"), 0o600); err != nil {
+			return err
+		}
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	return copyFile(image.Path, to)
+}
+
+// world is an engine on a record in a folder, served on its socket, with fakes of the network daemon, systemd, QEMU
+// and qemu-img.
 type world struct {
-	t       *testing.T
-	dir     string
-	netd    *fakeNetd
-	netSock string
-	engine  *Engine
-	client  *protocol.EngineClient
-	stop    func()
+	t        *testing.T
+	dir      string
+	netd     *fakeNetd
+	netSock  string
+	machines *fakeMachines
+	images   *fakeImages
+	servers  Servers
+	engine   *Engine
+	client   *protocol.EngineClient
+	stop     func()
 }
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
-	w := &world{t: t, dir: socketDir(t), netd: &fakeNetd{networks: map[int]fakeNetwork{}, takenFirst: map[int]bool{}}}
+	w := &world{t: t, dir: socketDir(t), netd: &fakeNetd{networks: map[int]fakeNetwork{}, takenFirst: map[int]bool{}, uplinks: map[int]map[int]bool{}},
+		machines: &fakeMachines{vms: map[string]*fakeVM{}}, images: &fakeImages{}}
+	w.netd.held = w.machines.holds
+	firmware := Firmware{Code: filepath.Join(w.dir, "OVMF_CODE.fd"), Vars: filepath.Join(w.dir, "OVMF_VARS.fd")}
+	for path, size := range map[string]int{firmware.Code: 4096, firmware.Vars: 1024} {
+		if err := os.WriteFile(path, bytes.Repeat([]byte{0xa5}, size), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.servers = Servers{
+		Machines:  w.machines,
+		Images:    w.images,
+		Dir:       filepath.Join(w.dir, "state", "servers"),
+		Runtime:   filepath.Join(w.dir, "run"),
+		Firmware:  []Firmware{{Code: filepath.Join(w.dir, "missing"), Vars: filepath.Join(w.dir, "missing")}, firmware},
+		StopLimit: 300 * time.Millisecond,
+		MemoryMiB: 8192,
+		CPUs:      4,
+	}
 	w.netSock = filepath.Join(w.dir, "net.sock")
 	listener, err := net.Listen("unix", w.netSock)
 	if err != nil {
@@ -200,6 +425,8 @@ func newWorld(t *testing.T) *world {
 	mux := http.NewServeMux()
 	mux.Handle("PUT /v1/networks/{network}", w.netd)
 	mux.Handle("DELETE /v1/networks/{network}", w.netd)
+	mux.HandleFunc("PUT /v1/networks/{network}/uplinks/{host}", w.netd.uplinkHTTP)
+	mux.HandleFunc("DELETE /v1/networks/{network}/uplinks/{host}", w.netd.uplinkHTTP)
 	netd := &http.Server{Handler: mux}
 	go func() { _ = netd.Serve(listener) }()
 	t.Cleanup(func() { _ = netd.Close() })
@@ -215,7 +442,7 @@ func (w *world) start(netSock string) {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	w.engine = New(store, protocol.NewNetClient(netSock), w.netd)
+	w.engine = New(store, protocol.NewNetClient(netSock), w.netd, w.servers)
 	engineSock := filepath.Join(w.dir, "engine.sock")
 	listener, err := net.Listen("unix", engineSock)
 	if err != nil {
