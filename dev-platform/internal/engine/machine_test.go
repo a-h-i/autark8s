@@ -171,7 +171,12 @@ func TestResetAsksQEMUForAResetAndNotTheGuest(t *testing.T) {
 }
 
 func TestResetFailsWithoutAQMPSocketWhereShutdownHasNothingToDo(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "srv-0001.qmp")
+	dir, err := os.MkdirTemp("", "qmp") // a socket's path is short
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	path := filepath.Join(dir, "srv-0001.qmp")
 	if err := (Systemd{}).Shutdown(context.Background(), path); err != nil {
 		t.Fatalf("shutdown: %v", err)
 	}
