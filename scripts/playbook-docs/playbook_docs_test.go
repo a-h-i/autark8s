@@ -8,6 +8,17 @@ import (
 	"testing"
 )
 
+// fixture is the page of playbooks/demo.yml in testdata/<name>.
+func fixture(t *testing.T, name string) string {
+	t.Helper()
+	dir := filepath.Join("testdata", name)
+	out, err := playbookPage(dir, filepath.Join(dir, "playbooks", "demo.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
 func write(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -53,29 +64,7 @@ func hasEdge(out, from, arrow, label, to string) bool {
 }
 
 func TestEachKindIsDetected(t *testing.T) {
-	out := page(t, map[string]string{
-		"playbooks/demo.yml": demoPlay,
-		"roles/demo/tasks/main.yml": `---
-- name: Copy a file
-  ansible.builtin.copy: {src: a, dest: b}
-- name: Refuse a bad host
-  ansible.builtin.fail: {msg: bad}
-- name: Refuse a bad value
-  ansible.builtin.assert: {that: x > 1}
-- name: Halt unless told yes
-  ansible.builtin.assert:
-    that: warnings | length == 0 or autark8s_yes | default(false) | bool
-- name: Show the plan
-  ansible.builtin.debug: {msg: plan}
-- name: End this host
-  ansible.builtin.meta: end_host
-- name: Read a file here
-  ansible.builtin.command: cat x
-  delegate_to: localhost
-- name: Flush
-  ansible.builtin.meta: flush_handlers
-`,
-	})
+	out := fixture(t, "kinds")
 	for label, want := range map[string]string{
 		"Copy a file": "step", "Refuse a bad host": "refuse", "Refuse a bad value": "refuse",
 		"Halt unless told yes": "halt", "Show the plan": "inform", "End this host": "stop",
@@ -91,29 +80,7 @@ func TestEachKindIsDetected(t *testing.T) {
 }
 
 func TestEndsBranchOffTheMainPath(t *testing.T) {
-	out := page(t, map[string]string{
-		"playbooks/demo.yml": demoPlay,
-		"roles/demo/tasks/main.yml": `---
-- name: First
-  ansible.builtin.command: a
-- name: Refuse
-  ansible.builtin.fail: {msg: no}
-- name: Stop the dry run here
-  ansible.builtin.debug: {msg: dry}
-  when: ansible_check_mode
-- name: Halt
-  ansible.builtin.assert: {that: autark8s_yes}
-  when: not ansible_check_mode
-- name: Second
-  ansible.builtin.command: b
-  when: not ansible_check_mode
-- name: Third
-  ansible.builtin.command: c
-  when: some_var | bool
-- name: Wait for {{ what }}
-  ansible.builtin.command: d
-`,
-	})
+	out := fixture(t, "ends")
 	first, _ := node(t, out, "First")
 	ref, _ := node(t, out, "Refuse")
 	dry, _ := node(t, out, "Stop the dry run here")
@@ -140,30 +107,7 @@ func TestEndsBranchOffTheMainPath(t *testing.T) {
 }
 
 func TestBlocksAndIncludesArePhases(t *testing.T) {
-	out := page(t, map[string]string{
-		"playbooks/demo.yml": demoPlay,
-		"roles/demo/tasks/main.yml": `---
-# The demo role.
-- name: Prepare the host
-  block:
-    - name: Inside the block
-      ansible.builtin.command: a
-  rescue:
-    - name: Say it failed
-      ansible.builtin.fail: {msg: failed}
-- name: Check the network
-  ansible.builtin.include_tasks: sub/check.yml
-- name: Run each action
-  ansible.builtin.include_tasks: "ops/{{ action }}.yml"
-- name: Ping every address
-  ansible.builtin.command: "ping {{ item }}"
-  loop: [a, b, c]
-- name: Probe again
-  ansible.builtin.include_tasks: probe.yml
-`,
-		"roles/demo/tasks/sub/check.yml": "---\n- name: Probe\n  ansible.builtin.import_tasks: probe.yml\n",
-		"roles/demo/tasks/probe.yml":     "---\n- name: Send a probe\n  ansible.builtin.command: probe\n",
-	})
+	out := fixture(t, "phases")
 	for _, want := range []string{
 		`subgraph p\d+ \["Prepare the host"\]\n\s+n\d+\["Inside the block"\]:::step\n\s+end`,
 		`subgraph p\d+ \["If a task fails"\]\n\s+n\d+\{\{"Say it failed"\}\}:::refuse\n\s+end`,

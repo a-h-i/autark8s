@@ -17,14 +17,15 @@ var shapes = map[kind][2]string{
 	stop:     {`(["`, `"])`},
 }
 
-const legend = "```mermaid\n" + `flowchart LR
-  k1["A step"]:::step
-  k2[["Runs on your machine"]]:::operator
-  k3[/"Only shows something"/]:::inform
-  k4>"Halts unless the run has --yes"]:::halt
-  k5{{"Refuses: the host's run stops with an error"}}:::refuse
-  k6(["Stops: ends the host's run, or the role, without an error"]):::stop
-` + "```\n"
+const legend = "```mermaid\n" +
+	"flowchart LR\n" +
+	"  k1[\"A step\"]:::step\n" +
+	"  k2[[\"Runs on your machine\"]]:::operator\n" +
+	"  k3[/\"Only shows something\"/]:::inform\n" +
+	"  k4>\"Halts unless the run has --yes\"]:::halt\n" +
+	"  k5{{\"Refuses: the host's run stops with an error\"}}:::refuse\n" +
+	"  k6([\"Stops: ends the host's run, or the role, without an error\"]):::stop\n" +
+	"```\n"
 
 // flow draws a list of items as a flowchart: one main path down, and a dotted branch to each node that can end the run.
 type flow struct {
