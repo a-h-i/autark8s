@@ -244,3 +244,12 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
 - **Narrows:** the rules of 2026-12-10, which said "through the workstation".
 - **Why:** such a packet never leaves the network, and a network belongs to one user. A stricter rule would add logic to the root daemon to protect an environment from itself.
 - **Known gaps in the tests (lead):** the Go test that sends frames between two hosts proves nothing unless `br_netfilter` is loaded, and no automated test runs the IPv6 rule in Docker's chain. Only the live proof with `--br-netfilter` covers both.
+
+## 2026-12-11: the engine is driven by a CLI, as Docker is
+
+- **Decided (Ahmed):**
+  - A person drives the engine through a CLI the way they drive Docker: create, list, stop, start and remove, by hand.
+  - The dev platform has no file of its own that describes an environment, and nothing in it reads an autark8s project. This withdraws the lead's "something outside the engine reads a project" of the same day.
+  - For the first iteration an end-to-end test is a script of CLI commands that repeats what the project's host files say.
+- **Follows (lead):** the engine's protocol is the real interface and the CLI is a thin, complete client of it.
+- **Cost, accepted for now:** the script and the host files can drift apart, such as a drive's model or serial that the installer matches on.
