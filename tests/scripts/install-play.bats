@@ -928,6 +928,15 @@ refused_for_key() {
   refused_for_key "$before"
 }
 
+@test "a host on another port than 22 is checked against the key known_hosts holds for [address]:port" {
+  scenario host-1-installed
+  passphrase "$sentinel"
+  printf '[%s]:2222 ssh-ed25519 AAAAknown\n' "$addr1" >>"$HOME/.ssh/known_hosts"
+  before=$(cat "$HOME/.ssh/known_hosts")
+  real_run --check -e ansible_port=2222
+  refused_for_key "$before"
+}
+
 @test "install_accept_new_host_key: a server in a rescue system is trusted on first use whatever key known_hosts holds, and installed" {
   scenario host-1-rescue
   passphrase "$sentinel"
