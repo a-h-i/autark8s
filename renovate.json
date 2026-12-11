@@ -127,25 +127,17 @@
     },
     {
       "customType": "regex",
-      "description": "The smartctl exporter a host installs, and the checksum of its tarball",
-      "managerFilePatterns": [
-        "/^ansible/ansible_collections/autark8s/host/roles/smartctl_exporter/defaults/main\\.yml$/"
-      ],
-      "matchStrings": [
-        "smartctl_exporter_tag: (?<currentValue>v\\S+)\\n(?:.*\\n)*?smartctl_exporter_tarball_sha256: (?<currentDigest>[a-f0-9]{64})"
-      ],
+      "description": "The smartctl exporter's package, and the checksum of upstream's tarball it repackages",
+      "managerFilePatterns": ["/^packaging/autark8s-smartctl-exporter\\.spec$/"],
+      "matchStrings": ["%global tag (?<currentValue>v\\S+)\\n%global tarball_sha256 (?<currentDigest>[a-f0-9]{64})"],
       "depNameTemplate": "prometheus-community/smartctl_exporter",
       "datasourceTemplate": "github-release-attachments"
     },
     {
       "customType": "regex",
-      "description": "The libvirt exporter a host installs, and the checksum of its RPM",
-      "managerFilePatterns": [
-        "/^ansible/ansible_collections/autark8s/host/roles/libvirt_exporter/defaults/main\\.yml$/"
-      ],
-      "matchStrings": [
-        "libvirt_exporter_tag: (?<currentValue>v\\S+)\\n(?:.*\\n)*?libvirt_exporter_rpm_sha256: (?<currentDigest>[a-f0-9]{64})"
-      ],
+      "description": "The libvirt exporter's package, and the checksum of upstream's tarball it repackages",
+      "managerFilePatterns": ["/^packaging/autark8s-libvirt-exporter\\.spec$/"],
+      "matchStrings": ["%global tag (?<currentValue>v\\S+)\\n%global tarball_sha256 (?<currentDigest>[a-f0-9]{64})"],
       "depNameTemplate": "inovex/prometheus-libvirt-exporter",
       "datasourceTemplate": "github-release-attachments"
     },

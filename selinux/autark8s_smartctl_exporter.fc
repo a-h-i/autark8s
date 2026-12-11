@@ -1,1 +1,1 @@
-/usr/local/bin/smartctl_exporter	--	gen_context(system_u:object_r:autark8s_smartctl_exporter_exec_t,s0)
+/usr/bin/smartctl_exporter	--	gen_context(system_u:object_r:autark8s_smartctl_exporter_exec_t,s0)

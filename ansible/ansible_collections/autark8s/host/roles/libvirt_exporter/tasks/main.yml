@@ -1,52 +1,29 @@
 ---
-- name: Download the libvirt exporter's RPM
-  ansible.builtin.get_url:
-    url: https://github.com/inovex/prometheus-libvirt-exporter/releases/download/v{{ libvirt_exporter_version }}/{{ libvirt_exporter_rpm }}
-    dest: /var/cache/{{ libvirt_exporter_rpm }}
-    checksum: sha256:{{ libvirt_exporter_rpm_sha256 }}
-    owner: root
-    group: root
-    mode: "0644"
-  register: libvirt_exporter_download
-
-- name: Say what a dry run can't show before the exporter's RPM is downloaded
-  ansible.builtin.debug:
-    msg: A dry run installs nothing, so the rest of this role is not shown until the exporter's RPM is downloaded.
-  when: ansible_check_mode and libvirt_exporter_download is changed
-
-- name: End the role in a dry run before the exporter's RPM is downloaded
-  ansible.builtin.meta: end_role
-  when: ansible_check_mode and libvirt_exporter_download is changed
-
-- name: Install the libvirt exporter
-  ansible.builtin.dnf:
-    name: /var/cache/{{ libvirt_exporter_rpm }}
-    state: present
-    disable_gpg_check: true
-    allow_downgrade: true
-  register: libvirt_exporter_install
-
-- name: Say what a dry run can't show before the exporter is installed
-  ansible.builtin.debug:
-    msg: A dry run installs nothing, so the rest of this role is not shown until the exporter is installed.
-  when: ansible_check_mode and libvirt_exporter_install is changed
-
-- name: End the role in a dry run before the exporter is installed
-  ansible.builtin.meta: end_role
-  when: ansible_check_mode and libvirt_exporter_install is changed
-
-- name: Create the folder for the exporter's unit settings
+# The exporter's binary comes from autark8s-libvirt-exporter, which the autark8s_repo role installs.
+- name: Remove the unit settings that overrode upstream's unit
   ansible.builtin.file:
     path: /etc/systemd/system/prometheus-libvirt-exporter.service.d
-    state: directory
-    owner: root
-    group: root
-    mode: "0755"
+    state: absent
+  notify: Restart the libvirt exporter
 
-- name: Run the exporter unprivileged, on localhost only
+- name: Find upstream's RPM that earlier releases downloaded
+  ansible.builtin.find:
+    paths: /var/cache
+    patterns: prometheus-libvirt-exporter-*.rpm
+  register: libvirt_exporter_downloads
+
+- name: Remove upstream's downloaded RPM
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ libvirt_exporter_downloads.files }}"
+  loop_control:
+    label: "{{ item.path }}"
+
+- name: Write the libvirt exporter's unit, unprivileged and on localhost only
   ansible.builtin.template:
-    src: override.conf.j2
-    dest: /etc/systemd/system/prometheus-libvirt-exporter.service.d/override.conf
+    src: prometheus-libvirt-exporter.service.j2
+    dest: /etc/systemd/system/prometheus-libvirt-exporter.service
     owner: root
     group: root
     mode: "0644"

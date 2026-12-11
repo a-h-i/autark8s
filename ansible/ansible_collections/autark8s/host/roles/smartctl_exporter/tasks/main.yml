@@ -1,39 +1,25 @@
 ---
-- name: Download the smartctl exporter
-  ansible.builtin.get_url:
-    url: https://github.com/prometheus-community/smartctl_exporter/releases/download/v{{ smartctl_exporter_version }}/{{ smartctl_exporter_tarball }}
-    dest: /var/cache/{{ smartctl_exporter_tarball }}
-    checksum: sha256:{{ smartctl_exporter_tarball_sha256 }}
-    owner: root
-    group: root
-    mode: "0644"
-  register: smartctl_exporter_download
-
-- name: Say what a dry run can't show before the exporter is downloaded
-  ansible.builtin.debug:
-    msg: A dry run installs nothing, so the rest of this role is not shown until the exporter is downloaded.
-  when: ansible_check_mode and smartctl_exporter_download is changed
-
-- name: End the role in a dry run before the exporter is downloaded
-  ansible.builtin.meta: end_role
-  when: ansible_check_mode and smartctl_exporter_download is changed
-
-- name: Unpack the smartctl exporter
-  ansible.builtin.unarchive:
-    src: /var/cache/{{ smartctl_exporter_tarball }}
-    dest: /var/cache
-    remote_src: true
-    creates: /var/cache/smartctl_exporter-{{ smartctl_exporter_version }}.linux-amd64/smartctl_exporter
-
-- name: Install the smartctl exporter
-  ansible.builtin.copy:
-    src: /var/cache/smartctl_exporter-{{ smartctl_exporter_version }}.linux-amd64/smartctl_exporter
-    dest: /usr/local/bin/smartctl_exporter
-    remote_src: true
-    owner: root
-    group: root
-    mode: "0755"
+# The exporter's binary comes from autark8s-smartctl-exporter, which the autark8s_repo role installs.
+- name: Remove the binary earlier releases copied to /usr/local/bin
+  ansible.builtin.file:
+    path: /usr/local/bin/smartctl_exporter
+    state: absent
   notify: Restart the smartctl exporter
+
+- name: Find upstream's release that earlier releases downloaded and unpacked
+  ansible.builtin.find:
+    paths: /var/cache
+    patterns: smartctl_exporter-*.linux-amd64*
+    file_type: any
+  register: smartctl_exporter_downloads
+
+- name: Remove upstream's downloaded release
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ smartctl_exporter_downloads.files }}"
+  loop_control:
+    label: "{{ item.path }}"
 
 - name: Write the smartctl exporter's unit
   ansible.builtin.template:

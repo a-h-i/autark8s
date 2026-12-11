@@ -19,7 +19,8 @@
 #   upgrade   starts from a VM that the install playbook of <git-ref> installed,
 #             sets it up from the tree at <git-ref>, then runs the working
 #             tree's playbook against it and prints the tasks that changed.
-#             With --no-change, a changed task fails the run. A <git-ref>
+#             With --no-change, a changed task fails the run. It then runs the
+#             working tree's playbook again, and fails if that run changes anything. A <git-ref>
 #             whose install can't run in a VM gets the working tree's image.
 # Both then check the host with tests/host-vm/verify, reboot it, open its root
 # again, and check it once more; fresh also checks that udev's database says what
@@ -209,6 +210,11 @@ else
     changed_tasks "$HOST_VM_STATE/head.log" >&2
     report_changes
     ! $no_change || vm_die "--no-change: this tree must change nothing on a host that $base set up"
+  fi
+  run_play "this tree, a second time" "$HOST_VM_STATE/tree-head" "$HOST_VM_STATE/again.log"
+  if [[ $(changed_count "$HOST_VM_STATE/again.log") != 0 ]]; then
+    changed_tasks "$HOST_VM_STATE/again.log" >&2
+    vm_die "the second run of this tree changed the tasks above; a run on a host it has set up must change nothing"
   fi
 fi
 verify_host "what the playbook left on the host"
