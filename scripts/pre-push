@@ -16,7 +16,11 @@
 # its reference project.
 #
 # The copy borrows what the checkout has already downloaded: the Ansible
-# collections and the kubeconform schemas.
+# collections and the kubeconform schemas. OpenTofu's providers are cached in
+# the main checkout's .cache/tofu-providers, which every worktree shares.
+#
+# What the checks and tests leave in TMPDIR goes with the copy, also when a
+# failing task makes mise stop the others.
 #
 # --install writes the hook that runs this script, unless it is there already.
 # A different existing hook is moved to pre-push.old.
@@ -41,7 +45,13 @@ fi
 # Git may export these for the checkout; tools in the copy would then read the checkout.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
 tmp=$(mktemp -d) || die "mktemp failed"
-trap 'rm -rf -- "$tmp"' EXIT
+# Stopped tests may still be writing their results when mise returns: try again until none is left.
+trap 'for _ in 1 2 3 4 5 6 7 8 9 10; do rm -rf -- "$tmp" 2>/dev/null && break; sleep 1; done' EXIT
+mkdir -- "$tmp/tmp" || die "mkdir failed"
+common=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir) || die "not a git checkout: $root"
+[[ $common == */.git ]] && main=${common%/.git} || main=$root
+providers=${TF_PLUGIN_CACHE_DIR:-$main/.cache/tofu-providers}
+mkdir -p -- "$providers" || die "can't create $providers"
 
 checked=" "
 status=0
@@ -54,6 +64,7 @@ while read -r _ commit _ _; do
   echo "pre-push: checking commit ${commit:0:12}" >&2
   ANSIBLE_COLLECTIONS_PATH=${ANSIBLE_COLLECTIONS_PATH:-$tree/ansible:$root/ansible/collections} \
     KUBECONFORM_CACHE=${KUBECONFORM_CACHE:-$root/.cache/kubeconform} MISE_TRUSTED_CONFIG_PATHS=$tree \
+    TF_PLUGIN_CACHE_DIR=$providers TMPDIR=$tmp/tmp \
     mise -C "$tree" run pre-push </dev/null || status=1
 done
 exit "$status"

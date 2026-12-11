@@ -2174,3 +2174,28 @@ diagrams_tree() {
   last=$(sed -n '5,/^[^#]/p' "$repo/autark8s-tools/bin/autark8s-check" | grep '^#' | tail -1 | sed 's/^# \{0,1\}//')
   [ "${lines[${#lines[@]} - 1]}" = "$last" ]
 }
+
+@test "autark8s-check stopped by a signal stops its checks and leaves nothing in TMPDIR" {
+  local checks=$BATS_TEST_TMPDIR/checks tmp=$BATS_TEST_TMPDIR/tmp started=$BATS_TEST_TMPDIR/started pid i rc=0
+  mkdir -p "$checks" "$tmp"
+  cat >"$checks/slow.sh" <<'CHECK'
+check_slow() {
+  local d
+  d=$(mktemp -d) || return 1
+  : >"$d/made" && : >"$STARTED" && sleep 1
+  : >"$STARTED.after-sleep"
+}
+CHECK
+  STARTED=$started TMPDIR=$tmp "$repo/autark8s-tools/bin/autark8s-check" --root "$fx" --checks "$checks" --only slow >/dev/null 2>&1 3>&- &
+  pid=$!
+  for i in $(seq 100); do
+    [ -e "$started" ] && break
+    sleep 0.1
+  done
+  [ -e "$started" ]
+  kill -TERM "$pid"
+  wait "$pid" || rc=$?
+  [ "$rc" -ne 0 ]
+  [ ! -e "$started.after-sleep" ]
+  [ -z "$(ls -A "$tmp")" ]
+}

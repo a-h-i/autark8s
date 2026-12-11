@@ -27,6 +27,7 @@ built() {
   compose_cluster "$2" "$w" || return 1
   mapfile -t vars < <(yq -N '.data | to_entries | .[] | .key + "=" + .value' "$project/kubernetes/$2/cluster-vars.yaml" "$project"/kubernetes/settings/*-vars.yaml)
   out=$(kustomize build "$w/kubernetes/$2/$1")
+  rm -rf -- "$w"
   {
     yq 'select(.metadata.annotations["kustomize.toolkit.fluxcd.io/substitute"] != "disabled")' <<<"$out" | env -i "${vars[@]}" "$(command -v flux)" envsubst --strict
     echo '---'
