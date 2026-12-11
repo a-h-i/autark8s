@@ -62,7 +62,7 @@ The engine plays the provider.
 - **A host cannot forge its source address on traffic that leaves its network:** the workstation drops a packet it would route out of a network whose source is outside that network's ranges.
 - **No IPv6 leaves a network through the workstation:** a network has no IPv6 range, so the workstation drops IPv6 it would route out of one. IPv6 to the workstation itself stays.
 - **Between the VMs of one network nothing is judged:** every source and both IP families pass, as on a provider's switch, whether or not `br_netfilter` is loaded.
-- **The rules outlast a firewalld reload and a Docker restart,** with nothing put back. Tried: [findings.md](findings.md).
+- **The rules outlast a firewalld reload and a Docker restart,** with nothing put back. For the reload this rests on one line of firewalld's permanent configuration, which the install adds and the removal takes out: the interfaces named `a8s*` are in the `trusted` zone. Tried: [findings.md](findings.md).
 - **Forwarding must already be on.** The root daemon does not turn it on; it refuses to create a network while it is off.
 - **Only allow-listed ranges.** The root daemon refuses a project whose addresses are outside the documentation and private ranges, or that overlap a route the workstation already has.
 
