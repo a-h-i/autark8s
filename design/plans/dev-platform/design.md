@@ -22,13 +22,13 @@ The dev platform works through one engine interface. The local engine is its fir
 
 What the engine holds:
 
-| Thing     | What it is                                                                                                         | What is done to it                                                     |
-| --------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
-| Namespace | One environment, apart from every other: its network, servers, vSwitches and services                              | Create, list, remove; add and remove an address range or a domain      |
-| Server    | A local VM that stands in for a provider's dedicated server: hardware, base OS and addresses in, a provider ID out | Create, list, stop, start, force-reboot, boot once into rescue, remove |
-| vSwitch   | A provider's virtual switch: a VLAN and its subnets in, a provider ID out                                          | Create, list, remove; attach and detach a server                       |
-| Service   | A stand-in for an outside party (section 7), of one namespace: a provider ID, an endpoint and credentials out      | Create, list, stop, start, remove                                      |
-| CA root   | The one root certificate every namespace's ACME server issues under, so a workstation trusts it once               | Read                                                                   |
+| Thing     | What it is                                                                                                         | What is done to it                                                |
+| --------- | ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
+| Namespace | One environment, apart from every other: its network, servers, vSwitches and services                              | Create, list, remove; add and remove an address range or a domain |
+| Server    | A local VM that stands in for a provider's dedicated server: hardware, base OS and addresses in, a provider ID out | Create, list, stop, start, force-reboot, remove                   |
+| vSwitch   | A provider's virtual switch: a VLAN and its subnets in, a provider ID out                                          | Create, list, remove; attach and detach a server                  |
+| Service   | A stand-in for an outside party (section 7), of one namespace: a provider ID, an endpoint and credentials out      | Create, list, stop, start, remove                                 |
+| CA root   | The one root certificate every namespace's ACME server issues under, so a workstation trusts it once               | Read                                                              |
 
 - **Things live as Docker's containers do.** A server or a service exists until it is removed or pruned, and a listing shows what exists.
 - **A namespace's ranges and domains come and go over its life.** They are not declared at once.
@@ -123,7 +123,7 @@ A project talks to parties outside itself. The engine provides a stand-in for ea
 
 **autark8s needs a flow that assumes no provider.** It assumes only that the adopter can reach the machine over SSH, on whatever Linux it runs. From there autark8s starts the install itself: it `kexec`s into the installer, as the install already does from a rescue system, and where `kexec` is refused it boots the installer once through a one-shot GRUB or `BootNext` entry. Describing the host, installing it, recreating and retiring it all follow that flow. `autark8s-robot` is a convenience for Hetzner on top of it, not the flow itself, and the dev platform does not run it. The runbooks do not have this flow yet: issue #76, and [findings.md](findings.md).
 
-**Rescue is for recovery only.** Resetting a machine and booting it into a system running from memory is needed when a server is stuck or an install failed. Every provider has a way to do it: a panel, an API, a BMC, PXE or a person with a USB stick. The engine offers the same three things a provider does, with no provider's API in front of them: force reboot, boot into rescue, and attach to a vSwitch.
+**Recovery needs no rescue system on the dev platform.** A provider offers a reset and a boot into a system running from memory, for a server that is stuck or whose install failed. On the dev platform a stuck server is force-rebooted, or removed and created again with its base OS, which is what a provider's reinstall does. A rescue system is not in the first iteration.
 
 **The dev platform runs the provider-neutral flow only:**
 
@@ -156,7 +156,7 @@ Written in Go, like the `autark8s` CLI, as a module of its own in `dev-platform/
 1. The root daemon removes a routed domain, a host's uplink, a vSwitch and an address range.
 2. The engine daemon, its record, the protocol and the CLI, with namespaces only.
 3. Servers: create, list and remove, with their drives and uplink; stop and start through systemd.
-4. Force reboot and rescue.
+4. Force reboot.
 5. vSwitches, with attach and detach.
 6. A namespace's ranges and domains, added and removed.
 7. Services, and the first one: DNS, with the resolver the servers use and split DNS on the workstation.
