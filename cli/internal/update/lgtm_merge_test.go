@@ -158,7 +158,7 @@ func TestAnUnrelatedEditToMimirRulesIsKeptAndTheNewAlertsComeIn(t *testing.T) {
 func TestTheFlagWorkaroundOfTheAlertmanagerPatchMergesWithTheFix(t *testing.T) {
 	root, patch, rules := lgtmProject(t, []string{"a"})
 	workaround := "      extraArgs:\n        alertmanager.tenants-exempt-from-config-validation-for-existing-config: a,hosts\n"
-	ours := replaceOnce(t, patch.Bases["v0.0.1"], "    alertmanager:\n", "    alertmanager:\n"+workaround)
+	ours := replaceOnce(t, patch.Bases["v0.0.1"], "\n    alertmanager:\n", "\n    alertmanager:\n"+workaround)
 	commitFiles(t, root, map[string]string{at(patchFile, "a"): ours})
 
 	res, err := toV010(t, root, patch, rules)
@@ -166,7 +166,7 @@ func TestTheFlagWorkaroundOfTheAlertmanagerPatchMergesWithTheFix(t *testing.T) {
 		t.Fatalf("%v\n%s", err, res.out)
 	}
 
-	if want := replaceOnce(t, patch.Theirs, "    alertmanager:\n", "    alertmanager:\n"+workaround); read(t, root, at(patchFile, "a")) != want {
+	if want := replaceOnce(t, patch.Theirs, "\n    alertmanager:\n", "\n    alertmanager:\n"+workaround); read(t, root, at(patchFile, "a")) != want {
 		t.Errorf("alertmanager-patch.yaml:\n%s\nwant:\n%s", read(t, root, at(patchFile, "a")), want)
 	}
 }

@@ -12,6 +12,9 @@ spec:
   values:
     mimir:
       structuredConfig:
+        # The config API is off: it would return a tenant's rendered config, URLs included.
+        alertmanager:
+          enable_api: false
         alertmanager_storage:
           backend: local
           local:
