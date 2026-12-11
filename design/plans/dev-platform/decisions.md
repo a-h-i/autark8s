@@ -206,3 +206,20 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
 - **Goes with #218, not #211:** a network create that answers success when its timeout lands on Docker's accept rules, leaving traffic blocked until the request is repeated; and a test that the drop rules exist before Docker's rules open.
 - **Accepted:** a caller who disconnects keeps a connection slot until the request ends, up to a minute.
 - **Not proven:** a workstation without firewalld or Docker, two users on one workstation, a reboot, and the firewalld reload and Docker restart on the last commit (they passed on `3fdcbe5`).
+
+## 2026-12-11: the engine is a local provider, not something a project is applied to
+
+- **Decided (Ahmed):**
+  - **The engine knows nothing of autark8s projects.** It takes a server's hardware and addresses, creates it and returns a provider ID. It creates a vSwitch and returns a provider ID, and attaches and detaches servers.
+  - **Servers live like Docker's containers:** one exists until it is removed or pruned, a listing shows what exists, and a server is stopped and started.
+  - **Namespaces.** Each isolates one environment, so two projects run on one engine at once, and removing one leaves the other alone.
+  - **A namespace's ranges and domains are added and removed over its life,** not declared at once.
+  - **The engine's record is durable and lightweight, such as SQLite,** not a folder of files per namespace.
+  - **Everything beside the servers is per namespace:** DNS, the ACME server, S3, Git and OIDC. Only the CA's root is one for the engine, so it is trusted once.
+- **Follows (lead):**
+  - Something outside the engine reads a project and turns its topology into the engine's calls. This replaces "apply the project to the dev platform".
+  - A namespace is one network of the root daemon.
+  - After a reboot of the workstation, servers exist and are stopped.
+  - A namespace's services are a third kind of thing beside servers and vSwitches: each is created, has a provider ID and returns its endpoint and credentials.
+- **Limits:** two namespaces cannot use the same address range or the same domain at once. The workstation routes both ranges, and sends a domain to one resolver.
+- **Why per namespace:** removal stops a namespace's processes and deletes its data with nothing shared left behind; two copies of one project use the same zone, bucket and repository names; and hosts reach the workstation only on their own network's gateway.
