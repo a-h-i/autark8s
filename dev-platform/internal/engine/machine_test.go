@@ -6,9 +6,11 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -110,10 +112,106 @@ func TestAQMPSocketThatDoesNotAnswerFailsSoon(t *testing.T) {
 			}
 			defer listener.Close()
 			go serve(listener)
-			began := time.Now()
-			if err := (Systemd{}).Shutdown(context.Background(), path); err == nil || time.Since(began) > 2*time.Second {
-				t.Fatalf("after %s: %v", time.Since(began), err)
+			for verb, send := range map[string]func(context.Context, string) error{"shutdown": Systemd{}.Shutdown, "reset": Systemd{}.Reset} {
+				began := time.Now()
+				if err := send(context.Background(), path); err == nil || time.Since(began) > 2*time.Second {
+					t.Fatalf("%s after %s: %v", verb, time.Since(began), err)
+				}
 			}
 		})
+	}
+}
+
+// qmpServer answers QMP on a socket as QEMU does, and sends each command it reads to commands.
+func qmpServer(t *testing.T) (string, chan string) {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "qmp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	path := filepath.Join(dir, "srv-0001.qmp")
+	listener, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	commands := make(chan string, 16)
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			fmt.Fprintln(conn, `{"QMP": {"version": {}, "capabilities": []}}`)
+			decoder := json.NewDecoder(conn)
+			for {
+				var command struct {
+					Execute string `json:"execute"`
+				}
+				if decoder.Decode(&command) != nil {
+					break
+				}
+				commands <- command.Execute
+				fmt.Fprintln(conn, `{"return": {}}`)
+			}
+			_ = conn.Close()
+		}
+	}()
+	return path, commands
+}
+
+func TestResetAsksQEMUForAResetAndNotTheGuest(t *testing.T) {
+	path, commands := qmpServer(t)
+	if err := (Systemd{}).Reset(context.Background(), path); err != nil {
+		t.Fatal(err)
+	}
+	if got := []string{<-commands, <-commands}; !slices.Equal(got, []string{"qmp_capabilities", "system_reset"}) {
+		t.Fatalf("sent %v", got)
+	}
+}
+
+func TestResetFailsWithoutAQMPSocketWhereShutdownHasNothingToDo(t *testing.T) {
+	dir, err := os.MkdirTemp("", "qmp") // a socket's path is short
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	path := filepath.Join(dir, "srv-0001.qmp")
+	if err := (Systemd{}).Shutdown(context.Background(), path); err != nil {
+		t.Fatalf("shutdown: %v", err)
+	}
+	if err := (Systemd{}).Reset(context.Background(), path); err == nil {
+		t.Fatal("a reset without a QMP socket succeeded")
+	}
+}
+
+func TestKillCutsAUnitAtOnceThoughItIgnoresSIGTERMAndSIGABRT(t *testing.T) {
+	if exec.Command("systemctl", "--user", "show-environment").Run() != nil {
+		t.Skip("no systemd user session")
+	}
+	ctx := context.Background()
+	u := fmt.Sprintf("autark8s-dev-test-%d.service", os.Getpid())
+	t.Cleanup(func() {
+		_ = exec.Command("systemctl", "--user", "kill", "--signal=SIGKILL", "--", u).Run()
+		_ = systemctl(ctx, "stop", u)
+		_ = systemctl(ctx, "reset-failed", u)
+	})
+	if err := runUnit(ctx, u, []string{"/bin/sh", "-c", `trap "" TERM ABRT; exec sleep 300`}); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		if states, _ := (Systemd{}).States(ctx, []string{u}); states[u] == protocol.VMRunning {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the unit did not start")
+		}
+	}
+	began := time.Now()
+	err := Systemd{}.Kill(ctx, u)
+	states, _ := Systemd{}.States(ctx, []string{u})
+	if err != nil || states[u] != protocol.VMStopped || time.Since(began) > 2*time.Second {
+		t.Fatalf("after %s: %v, %s", time.Since(began), err, states[u])
 	}
 }

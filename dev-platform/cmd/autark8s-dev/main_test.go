@@ -286,7 +286,7 @@ func TestServerShowPrintsEveryField(t *testing.T) {
 	}
 }
 
-func TestServerStartStopRemoveSendTheirRequests(t *testing.T) {
+func TestServerStartStopResetRemoveSendTheirRequests(t *testing.T) {
 	requests := fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodDelete {
 			w.WriteHeader(http.StatusNoContent)
@@ -294,7 +294,7 @@ func TestServerStartStopRemoveSendTheirRequests(t *testing.T) {
 		}
 		_ = json.NewEncoder(w).Encode(web)
 	})
-	for _, command := range []string{"stop", "start", "rm"} {
+	for _, command := range []string{"stop", "start", "reset", "rm"} {
 		if status, _, stderr := cli("server", command, "srv-7f3a"); status != 0 {
 			t.Fatalf("%s: exit %d: %s", command, status, stderr)
 		}
@@ -303,7 +303,7 @@ func TestServerStartStopRemoveSendTheirRequests(t *testing.T) {
 	for _, r := range *requests {
 		got = append(got, r.method+" "+r.path)
 	}
-	if strings.Join(got, ", ") != "POST /v1/servers/srv-7f3a/stop, POST /v1/servers/srv-7f3a/start, DELETE /v1/servers/srv-7f3a" {
+	if strings.Join(got, ", ") != "POST /v1/servers/srv-7f3a/stop, POST /v1/servers/srv-7f3a/start, POST /v1/servers/srv-7f3a/reset, DELETE /v1/servers/srv-7f3a" {
 		t.Fatalf("sent %v", got)
 	}
 }

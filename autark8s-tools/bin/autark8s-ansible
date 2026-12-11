@@ -11,6 +11,11 @@
 # a playbook that halts for a warning says so. Arguments after `--` go to `ansible-playbook` as
 # they are.
 #
+# The hosts of one run are worked on at the same time, five at once (Ansible's forks), each task
+# on every host before the next. The reboot playbook is the exception: it reboots a run's hosts one
+# after another, each back and unlocked before the next goes down. Two runs at once are
+# not coordinated (two installs both write `~/.ssh/known_hosts`): name every host in one run.
+#
 # Ansible's settings are set here, each only when the caller's environment leaves it unset, so a
 # project's own `ansible/ansible.cfg` or environment can replace one:
 #

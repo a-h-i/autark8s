@@ -737,6 +737,47 @@ func (e *Engine) StopServer(ctx context.Context, id string) (protocol.Server, er
 	return e.serverView(ctx, r)
 }
 
+// ResetServer resets a running server's VM without asking its guest, as a provider's hardware reset does: in place
+// through its QMP socket, or when that fails, by cutting its power and starting it again. A server that does not run
+// is refused.
+func (e *Engine) ResetServer(ctx context.Context, id string) (protocol.Server, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	r, err := e.recordedServer(ctx, id)
+	if err != nil {
+		return protocol.Server{}, err
+	}
+	switch r.State {
+	case protocol.ServerCreating:
+		return protocol.Server{}, fail(protocol.CodeConflict, "server %s is still being created: run autark8s-dev server start %s to finish it", r.ID, r.ID)
+	case protocol.ServerRemoving:
+		return protocol.Server{}, fail(protocol.CodeConflict, "server %s is being removed: remove it again to finish", r.ID)
+	}
+	states, err := e.servers.Machines.States(ctx, []string{unit(r.ID)})
+	if err != nil {
+		return protocol.Server{}, err
+	}
+	switch s := states[unit(r.ID)]; s {
+	case protocol.VMRunning, protocol.VMStarting:
+	case protocol.VMStopping:
+		return protocol.Server{}, fail(protocol.CodeConflict, "server %s is stopping, so there is nothing to reset: once it has stopped, start it with autark8s-dev server start %s", r.ID, r.ID)
+	default:
+		return protocol.Server{}, fail(protocol.CodeConflict, "server %s is %s, so there is nothing to reset: start it with autark8s-dev server start %s", r.ID, s, r.ID)
+	}
+	if err := e.servers.Machines.Reset(ctx, e.servers.qmp(r.ID)); err != nil {
+		log.Printf("server %s: its VM could not be reset in place, so its power is cut and it is started again: %v", r.ID, err)
+		cut, cancel := context.WithTimeout(context.WithoutCancel(ctx), killTimeout)
+		defer cancel()
+		if err := e.servers.Machines.Kill(cut, unit(r.ID)); err != nil {
+			return protocol.Server{}, err
+		}
+		if err := e.start(ctx, r); err != nil {
+			return protocol.Server{}, err
+		}
+	}
+	return e.serverView(ctx, r)
+}
+
 // RemoveServer stops a server and removes its unit, uplink, files and record. A server not recorded is already
 // removed.
 func (e *Engine) RemoveServer(ctx context.Context, id string) error {

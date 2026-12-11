@@ -36,6 +36,19 @@ as_member() {
   fi
 }
 
+# sudo_fresh: asks for sudo once, and keeps it fresh while the run lasts so that the cleanup does not ask again.
+# `sudo -v` would ask for a password wherever any sudoers rule needs one, even beside NOPASSWD: ALL.
+sudo_fresh() {
+  sudo true || return 1
+  while kill -0 $$ 2>/dev/null && sudo -n true 2>/dev/null; do sleep 50; done </dev/null >/dev/null 2>&1 &
+  sudo_keeper=$!
+}
+
+# sudo_fresh_stop: stops keeping sudo fresh.
+sudo_fresh_stop() {
+  if [[ -n ${sudo_keeper:-} ]]; then kill "$sudo_keeper" 2>/dev/null; fi
+}
+
 # refuse_installed: ends the run when a daemon is already installed, which the run would replace and remove.
 refuse_installed() {
   local file
