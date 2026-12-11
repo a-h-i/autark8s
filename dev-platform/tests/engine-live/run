@@ -1,0 +1,366 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: dev-platform/tests/engine-live/run [--replace]
+#
+# Proves autark8s-dev-engined and the autark8s-dev CLI on this workstation, with the real network daemon.
+# Run it as yourself, not as root: it calls `sudo` only to install and remove the network daemon, and to make the
+# group autark8s-dev and add you to it when needed.
+#
+# How it starts the engine depends on your systemd user session, whose groups are fixed when it starts:
+#
+# - In the group autark8s-dev: it installs the engine's user units without root, in ~/.local/bin and
+#   ~/.config/systemd/user, and its socket starts the engine, as an install does.
+# - Not in it, as just after joining: it starts the engine itself with `sg autark8s-dev`, through
+#   systemd-socket-activate on the same socket, and says so in its result: that run does not prove socket activation
+#   with the group.
+#
+# With the real CLI it checks:
+#
+# - two namespaces are created, each twice, on networks of their own, and each one's bridge holds its gateway
+# - a third namespace with a range the first holds is refused, with a message that names the first
+# - the engine runs as the user, and its socket is the user's alone
+# - removing the first namespace removes its bridge, and leaves the second's bridge, address and firewall table
+# - the engine exits when idle, and the engine started again lists what the first one recorded
+# - after its network is removed behind the engine, as a restart of the workstation does, the list says so, and
+#   `namespace up` makes it again
+# - removing the second namespace leaves no bridge and an empty list
+#
+# Then it removes what it made: its namespaces, the engine's units and binary, the record when it made it, the
+# network daemon, and the group, or your membership of it, if it added them. It starts no VM.
+# It refuses to run when the network daemon, the engine or the engine's record is already installed, since it
+# installs its own build and removes it at the end; `--replace` lets it run over the daemon's and the engine's files,
+# and then it leaves the record. It needs Go, curl, jq, `net.ipv4.ip_forward` set to 1, and for the second way `sg`
+# and systemd-socket-activate. Its files are in `.cache/engine-live`.
+set -uo pipefail
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+module=$(cd -- "$here/../.." && pwd -P)
+root=$(cd -- "$module/.." && pwd -P)
+
+replace=false
+for option in "$@"; do
+  case $option in
+    --replace) replace=true ;;
+    *)
+      echo "usage: dev-platform/tests/engine-live/run [--replace]" >&2
+      exit 2
+      ;;
+  esac
+done
+
+state=$root/.cache/engine-live
+user_bin=$HOME/.local/bin
+user_units=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
+engine_socket=${XDG_RUNTIME_DIR:-}/autark8s-dev/engine.sock
+cli=$state/autark8s-dev
+a=engine-live-a b=engine-live-b
+a_gateway=198.51.100.1/24 b_gateway=203.0.113.1/24
+
+passed=0 failed=0
+findings=()
+engine_installed=false made_record=false by_sg=false engine_pid=
+
+say() { echo "engine-live: $*"; }
+die() {
+  echo "engine-live: $*" >&2
+  exit 1
+}
+
+# shellcheck source=dev-platform/tests/lib/netd.sh
+source "$module/tests/lib/netd.sh"
+
+pass() {
+  passed=$((passed + 1))
+  echo "ok    $*"
+}
+
+fail() {
+  failed=$((failed + 1))
+  echo "FAIL  $*"
+}
+
+# check <what> <command...>: passes when the command succeeds.
+check() {
+  local what=$1
+  shift
+  if "$@" >"$state/last.log" 2>&1; then
+    pass "$what"
+  else
+    fail "$what"
+    sed 's/^/      /' "$state/last.log" | tail -n 15
+  fi
+}
+
+# check_not <what> <command...>: passes when the command fails.
+check_not() {
+  local what=$1
+  shift
+  if "$@" >"$state/last.log" 2>&1; then
+    fail "$what"
+    sed 's/^/      /' "$state/last.log" | tail -n 15
+  else
+    pass "$what"
+  fi
+}
+
+# result: what the run found, and how many checks passed and failed.
+result() {
+  local finding
+  echo "--- result"
+  for finding in "${findings[@]}"; do
+    echo "$finding"
+  done
+  echo "$passed passed, $failed failed"
+}
+
+# gate <stage>: ends the run when a check has failed so far; the exit trap cleans up.
+gate() {
+  ((failed == 0)) && return
+  echo "engine-live: stopping: $failed failed by the end of $1"
+  engine_log
+  findings+=("stopped early: $failed failed by the end of $1")
+  result
+  exit 1
+}
+
+engine_log() {
+  if $by_sg; then
+    echo "      --- what the engine logged"
+    tail -n 30 "$state/engine.log" | sed 's/^/      /'
+    return
+  fi
+  echo "      --- the engine's units since $started"
+  journalctl --user --unit autark8s-dev-engined.service --unit autark8s-dev-engined.socket --since "$started" \
+    --no-pager --output short-iso 2>&1 | tail -n 30 | sed 's/^/      /'
+}
+
+# network_of <name>: the network number the engine lists for a namespace.
+network_of() {
+  "$cli" namespace ls --json | jq -er --arg name "$1" '.namespaces[] | select(.name == $name) | .network'
+}
+
+# listed <name> <field> <value>: whether the engine lists a namespace with a field of a value.
+listed() {
+  "$cli" namespace ls --json | jq -e --arg name "$1" --arg field "$2" --argjson value "$3" \
+    '.namespaces[] | select(.name == $name) | .[$field] == $value'
+}
+
+# not_listed <name>: whether the engine lists no namespace of a name.
+not_listed() {
+  "$cli" namespace ls --json | jq -e --arg name "$1" '[.namespaces[] | select(.name == $name)] | length == 0'
+}
+
+list_empty() {
+  "$cli" namespace ls --json | jq -e '.namespaces | length == 0'
+}
+
+# bridge_holds <network> <gateway>: whether a network's bridge exists and holds a gateway address.
+bridge_holds() {
+  ip -brief address show dev "a8s$1" | grep -F -- "$2"
+}
+
+refused_naming() {
+  local out
+  out=$("$cli" namespace create engine-live-c --gateway 198.51.100.129/25 2>&1) && return 1
+  echo "$out"
+  [[ $out == *"namespace $a holds"* ]]
+}
+
+# start_engine: starts the engine with the group, through systemd-socket-activate on the engine's socket.
+start_engine() {
+  local command deadline=$((SECONDS + 10))
+  engine_installed=true
+  [[ -e $record ]] || made_record=true
+  [[ -d ${engine_socket%/*} ]] || mkdir -m 0700 "${engine_socket%/*}" || return 1
+  rm -f "$engine_socket"
+  command="umask 077; exec $(printf '%q ' systemd-socket-activate --now --listen="$engine_socket" --setenv=HOME)"
+  [[ -z ${XDG_STATE_HOME:-} ]] || command+=$(printf '%q ' --setenv=XDG_STATE_HOME)
+  command+=$(printf '%q' "$state/autark8s-dev-engined")
+  sg "$group" -c "$command" >>"$state/engine.log" 2>&1 &
+  engine_pid=$!
+  until [[ -S $engine_socket ]]; do
+    ((SECONDS < deadline)) && kill -0 "$engine_pid" 2>/dev/null || return 1
+    sleep 0.2
+  done
+}
+
+# socket_private: whether the engine's socket and its folder are the user's, and only the user may write to them.
+socket_private() {
+  local path
+  for path in "$engine_socket" "${engine_socket%/*}"; do
+    stat -c '%U %a %n' "$path"
+    [[ $(stat -c %U "$path") == "$USER" ]] && (((8#$(stat -c %a "$path") & 8#022) == 0)) || return 1
+  done
+}
+
+# engine_runs: whether the engine started with sg still runs.
+engine_runs() {
+  [[ -n $engine_pid ]] && [[ $(ps -o comm= -p "$engine_pid") == autark8s-dev-en* ]]
+}
+
+install_engine() {
+  if $by_sg; then
+    start_engine
+    return
+  fi
+  engine_installed=true
+  [[ -e $record ]] || made_record=true
+  mkdir -p "$user_bin" "$user_units" || return 1
+  install -m 0755 "$state/autark8s-dev-engined" "$user_bin/autark8s-dev-engined" || return 1
+  install -m 0644 "$module/systemd/autark8s-dev-engined.socket" "$module/systemd/autark8s-dev-engined.service" "$user_units/" || return 1
+  systemctl --user daemon-reload || return 1
+  systemctl --user enable --now autark8s-dev-engined.socket
+}
+
+remove_engine() {
+  if $by_sg; then
+    if engine_runs; then kill "$engine_pid"; fi
+    rm -f "$engine_socket"
+    if $made_record; then rm -rf -- "$record"; fi
+    return
+  fi
+  systemctl --user disable --now autark8s-dev-engined.socket
+  systemctl --user stop autark8s-dev-engined.service
+  rm -f "$user_units/autark8s-dev-engined.socket" "$user_units/autark8s-dev-engined.service" "$user_bin/autark8s-dev-engined"
+  systemctl --user daemon-reload
+  systemctl --user reset-failed autark8s-dev-engined.socket autark8s-dev-engined.service
+  if $made_record; then rm -rf -- "$record"; fi
+}
+
+# networks_left: the bridges of this user's networks still on the workstation.
+networks_left() {
+  local alias
+  for alias in /sys/class/net/a8s*/ifalias; do
+    [[ -r $alias && $(<"$alias") == "autark8s-dev network uid=$UID" ]] && basename "$(dirname "$alias")"
+  done
+}
+
+cleanup() {
+  local name left
+  if $engine_installed; then
+    if $by_sg && ! engine_runs; then start_engine; fi
+    for name in "$a" "$b"; do
+      "$cli" namespace rm "$name" >/dev/null 2>&1 || say "namespace $name was not removed"
+    done
+  fi
+  left=$(networks_left)
+  if [[ -n $left ]]; then
+    say "networks of yours are left, so the network daemon and the engine stay installed: $left"
+    say "remove each with: curl --unix-socket $socket -X DELETE http://autark8s-dev/v1/networks/<number>"
+    return
+  fi
+  if $engine_installed; then remove_engine >/dev/null 2>&1; fi
+  if $installed; then remove_daemon >/dev/null 2>&1; fi
+  remove_group
+}
+
+[[ $EUID -ne 0 ]] || die "run it as yourself; it calls sudo where it needs root"
+for tool in go curl jq sudo ip systemctl systemd-run journalctl; do
+  command -v "$tool" >/dev/null || die "$tool is not installed"
+done
+[[ -n ${XDG_RUNTIME_DIR:-} ]] || die "XDG_RUNTIME_DIR is not set: run it in your login session"
+systemctl --user show-environment >/dev/null 2>&1 || die "your systemd user session does not answer"
+[[ $(sysctl -n net.ipv4.ip_forward) == 1 ]] || die "this workstation does not forward IPv4; run: sudo sysctl -w net.ipv4.ip_forward=1"
+session_groups=$(systemd-run --user --quiet --wait --pipe -- id -Gn 2>/dev/null) || die "systemd-run could not start a unit in your user session"
+if [[ " $session_groups " != *" $group "* ]]; then
+  by_sg=true
+  for tool in sg systemd-socket-activate; do
+    command -v "$tool" >/dev/null || die "$tool is not installed"
+  done
+  for unit in autark8s-dev-engined.socket autark8s-dev-engined.service; do
+    ! systemctl --user is-active --quiet "$unit" \
+      || die "$unit is active: starting a second engine with sg would take its socket. Stop it first: systemctl --user stop autark8s-dev-engined.socket autark8s-dev-engined.service"
+  done
+fi
+# The record is where the engine looks: the user session's XDG_STATE_HOME for the units, this shell's for sg.
+if $by_sg; then
+  state_home=${XDG_STATE_HOME:-}
+else
+  state_home=$(systemctl --user show-environment | sed -n 's/^XDG_STATE_HOME=//p')
+fi
+record=${state_home:-$HOME/.local/state}/autark8s-dev
+[[ -n $(networks_left) ]] && die "networks of yours exist ($(networks_left | paste -sd' ')): remove them first"
+if ! $replace; then
+  refuse_installed
+  for file in "$user_bin/autark8s-dev-engined" "$user_units/autark8s-dev-engined.socket" "$user_units/autark8s-dev-engined.service" "$record"; do
+    [[ ! -e $file ]] || die "the engine is already installed ($file): this run would install its own build over it and remove it at the end. Remove it as dev-platform/README.md says, or pass --replace"
+  done
+fi
+
+mkdir -p "$state"
+say "building the network daemon, the engine and the CLI"
+(cd "$module" && go build -o "$state/" ./cmd/autark8s-dev-netd ./cmd/autark8s-dev-engined ./cmd/autark8s-dev) || die "the build failed"
+
+say "sudo is needed to install the network daemon"
+sudo -v || die "sudo refused"
+trap cleanup EXIT
+started=$(date '+%Y-%m-%d %H:%M:%S')
+install_daemon || die "the network daemon was not installed"
+install_engine || die "the engine was not started"
+if $by_sg; then
+  say "the engine is started by sg, not by its systemd socket: your systemd user session is not in the group $group"
+  findings+=("the engine was started by sg, not by its systemd socket: socket activation with the group is NOT proven in this run")
+else
+  findings+=("the engine was started by its systemd socket, in a user session of the group $group")
+fi
+check "the engine's socket is $USER's, and no one else may connect to it" socket_private
+
+say "two namespaces, each created twice"
+for _ in 1 2; do
+  check "create $a" "$cli" namespace create "$a" --gateway "$a_gateway"
+  check "create $b" "$cli" namespace create "$b" --gateway "$b_gateway"
+done
+"$cli" namespace ls | sed 's/^/      /'
+gate "creating the namespaces"
+net_a=$(network_of "$a") net_b=$(network_of "$b")
+check "they are on networks of their own ($net_a, $net_b)" test "$net_a" != "$net_b"
+check "$a's bridge holds $a_gateway" bridge_holds "$net_a" "$a_gateway"
+check "$b's bridge holds $b_gateway" bridge_holds "$net_b" "$b_gateway"
+check "$a's network is listed as existing" listed "$a" network_exists true
+check "$b's network is listed as existing" listed "$b" network_exists true
+check "a range $a holds is refused, naming $a" refused_naming
+check "the refused namespace is not recorded" not_listed engine-live-c
+$by_sg || engine_pid=$(systemctl --user show --property MainPID --value autark8s-dev-engined.service)
+check "the engine runs as $USER" test "$(ps -o user= -p "$engine_pid")" = "$USER"
+gate "the namespaces"
+
+say "removing $a"
+check "remove $a" "$cli" namespace rm "$a"
+check "remove $a again" "$cli" namespace rm "$a"
+check "$a is not listed" not_listed "$a"
+check_not "$a's bridge is gone" test -e "/sys/class/net/a8s$net_a"
+check "$b's bridge still holds $b_gateway" bridge_holds "$net_b" "$b_gateway"
+check "$b's firewall table is still there" sudo nft list table ip "autark8s_dev_$net_b"
+check "$b's network is made again with nothing to do" "$cli" namespace up "$b"
+
+say "waiting for the engine to exit when idle"
+sleep 35
+if $by_sg; then
+  check_not "the engine is gone when idle" engine_runs
+  check "the engine is started again with sg" start_engine
+else
+  check_not "the engine is gone when idle" systemctl --user is-active --quiet autark8s-dev-engined.service
+  check "its socket still listens" systemctl --user is-active --quiet autark8s-dev-engined.socket
+fi
+check "the next engine lists $b on network $net_b" listed "$b" network "$net_b"
+check "and $b's network as existing" listed "$b" network_exists true
+
+say "$b's network removed behind the engine, as a restart of the workstation does"
+check "the network daemon removes network $net_b" as_member curl --silent --fail --unix-socket "$socket" -X DELETE "http://autark8s-dev/v1/networks/$net_b"
+check "$b is listed with its network missing" listed "$b" network_exists false
+"$cli" namespace ls | sed 's/^/      /'
+check "namespace up makes it again" "$cli" namespace up "$b"
+check "$b's bridge holds $b_gateway again" bridge_holds "$(network_of "$b")" "$b_gateway"
+check "$b is listed with its network" listed "$b" network_exists true
+
+say "removing $b"
+net_b=$(network_of "$b")
+check "remove $b" "$cli" namespace rm "$b"
+check_not "$b's bridge is gone" test -e "/sys/class/net/a8s$net_b"
+check "the list is empty" list_empty
+
+engine_log
+result
+[[ $failed -eq 0 ]]
