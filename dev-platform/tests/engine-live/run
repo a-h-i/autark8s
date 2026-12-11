@@ -411,6 +411,7 @@ left_behind() {
       if [[ -e $file ]]; then echo "the network daemon's $file: sudo systemctl disable --now autark8s-dev-netd.socket && sudo rm $file"; fi
     done
   fi
+  binding_left | sed 's/^/the network daemon'"'"'s /'
   if $joined_group && [[ " $(id -nG "$USER") " == *" $group "* ]]; then
     echo "your membership of $group: sudo gpasswd -d $USER $group"
   fi

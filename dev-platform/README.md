@@ -114,7 +114,7 @@ A request that succeeds answers 200 with what it made, or 204 with nothing. Any 
 - **A network's rules outlive its interfaces.** Every request that adds to a network first puts the network's tables back, and removing a network deletes its interfaces before its tables.
 - **It talks to the workstation through its own tools,** each with a fixed list of arguments and no shell: `ip`, `bridge`, `nft`, `firewall-cmd`, `iptables`, `ip6tables`, `resolvectl` and `busctl`. They are found in `/usr/sbin`, `/usr/bin`, `/sbin` and `/bin` only.
 - **It does not handle `ufw`.** On a workstation where `ufw` is enabled, creating a network is refused.
-- **It puts no interface in a firewalld zone.** Installing it puts every interface named `a8s…` in the zone `trusted`. It refuses to create a network while a running firewalld lacks `a8s+` in that zone, now or after its next reload, and says what to run.
+- **It puts no interface in a firewalld zone.** Installing it puts every interface named `a8s…` in the zone `trusted`. It refuses to create a network, an uplink or a vSwitch while a running firewalld lacks `a8s+` in that zone, now or after its next reload, or is older than 0.6.4, and says what to run.
 - **It does not turn on IPv4 forwarding.** It reads `net.ipv4.ip_forward`, and refuses to create a network while it is 0. Docker and libvirt set it to 1.
 - **It writes no file.** So an `iptables` that is not built on nftables, which needs a lock file under `/run`, cannot add the Docker rules.
 - **The hosts in the zone `trusted` reach every port of the workstation.**
@@ -295,11 +295,11 @@ On Linux with systemd. Every step needs root.
 
    On a workstation with SELinux, also run `sudo restorecon /usr/local/bin/autark8s-dev-netd`.
 
-4. Where firewalld runs, put the daemon's interfaces in its zone `trusted`, permanently and now, unless `sudo firewall-cmd --permanent --zone=trusted --query-interface=a8s+` already prints `yes`:
+4. Where firewalld runs, put the daemon's interfaces in its zone `trusted`, permanently and now. Each command adds the binding only where the query before it prints `no`; note which did, to remove only those:
 
    ```sh
-   sudo firewall-cmd --permanent --zone=trusted --add-interface=a8s+
-   sudo firewall-cmd --zone=trusted --add-interface=a8s+
+   sudo firewall-cmd --permanent --zone=trusted --query-interface=a8s+ || sudo firewall-cmd --permanent --zone=trusted --add-interface=a8s+
+   sudo firewall-cmd --zone=trusted --query-interface=a8s+ || sudo firewall-cmd --zone=trusted --add-interface=a8s+
    ```
 
    The hosts reach the workstation and each other only through a zone that lets them, and firewalld's next reload drops a binding made at runtime only.
@@ -339,7 +339,7 @@ sudo systemctl daemon-reload
 sudo groupdel autark8s-dev
 ```
 
-Where step 4 of the install put `a8s+` in firewalld's zone:
+Where step 4 of the install added `a8s+` to firewalld's zone, take out each binding it added:
 
 ```sh
 sudo firewall-cmd --permanent --zone=trusted --remove-interface=a8s+
