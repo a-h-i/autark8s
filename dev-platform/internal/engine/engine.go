@@ -167,8 +167,8 @@ func (e *Engine) List(ctx context.Context) ([]protocol.Namespace, error) {
 	return out, nil
 }
 
-// Remove removes a namespace's servers, its vSwitches, its network, then its record. A namespace that is not recorded is already
-// removed.
+// Remove removes a namespace's servers, its vSwitches, its network, then its record. A namespace that is not
+// recorded is already removed.
 func (e *Engine) Remove(ctx context.Context, name string) error {
 	if err := checkName(name); err != nil {
 		return err
@@ -210,9 +210,9 @@ func (e *Engine) Remove(ctx context.Context, name string) error {
 	return e.store.inTx(ctx, func(tx *sql.Tx) error { return remove(ctx, tx, name) })
 }
 
-// makeNetwork asks the network daemon for a namespace's network with its created vSwitches, and records it as created. A number another user's
-// network holds is given up for the next free one. A namespace never created is forgotten when the daemon refused it
-// and made nothing. A network made for a namespace removed meanwhile is removed.
+// makeNetwork asks the network daemon for a namespace's network with its created vSwitches, and records it as created.
+// A number another user's network holds is given up for the next free one. A namespace never created is forgotten when
+// the daemon refused it and made nothing. A network made for a namespace removed meanwhile is removed.
 func (e *Engine) makeNetwork(ctx context.Context, ns record) (protocol.Namespace, error) {
 	for {
 		_, err := e.networks.CreateNetwork(ctx, ns.Network, protocol.NetworkSpec{Gateways: ns.Gateways})
@@ -306,7 +306,8 @@ func (e *Engine) view(r record) (protocol.Namespace, error) {
 	}, nil
 }
 
-// checkOverlaps refuses gateways whose range overlaps one a namespace or a vSwitch holds: the workstation routes them all.
+// checkOverlaps refuses gateways whose range overlaps one a namespace or a vSwitch holds: the workstation routes them
+// all.
 func checkOverlaps(records []record, switches []vswitchRecord, gateways []netip.Prefix) error {
 	overlap := func(held []netip.Prefix) (netip.Prefix, netip.Prefix, bool) {
 		for _, h := range held {
