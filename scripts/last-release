@@ -3,11 +3,33 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Usage: scripts/last-release
+# Usage: scripts/last-release [--before vX.Y.Z]
 #
-# Prints the tag of the newest published full release of the repo it runs in,
-# leaving out drafts and pre-releases, or nothing when there is none. It needs
-# `gh` signed in, or GH_TOKEN set. A `gh` failure ends it with status 1 and gh's message.
+# Prints the tag of the highest published full release of the repo it runs in, by
+# version, leaving out drafts and pre-releases, or nothing when there is none.
+# With --before, the highest one below that version; vX.Y.Z-rc.N means below vX.Y.Z.
+# It needs `gh` signed in, or GH_TOKEN set. A `gh` failure ends it with status 1 and gh's message.
 set -euo pipefail
 
-gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[].tagName'
+before=
+if (($# == 2)) && [[ $1 == --before ]]; then
+  [[ $2 =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] || {
+    echo "last-release: $2 is not of the form vX.Y.Z or vX.Y.Z-rc.N" >&2; exit 2
+  }
+  before=${2%%-*}
+elif (($# > 0)); then
+  echo "usage: scripts/last-release [--before vX.Y.Z]" >&2
+  exit 2
+fi
+
+tags=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1000 --json tagName --jq '.[].tagName')
+
+# sorted: the full-release tags on stdin, lowest version first.
+sorted() { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -t. -k1.2,1n -k2,2n -k3,3n || true; }
+
+if [[ -z $before ]]; then
+  sorted <<<"$tags" | tail -n 1
+else
+  # The bound goes in with the tags: the tag sorted just before it is the highest below it.
+  printf '%s\n%s\n' "$tags" "$before" | sorted | awk -v b="$before" '$0 == b { if (prev != "") print prev; exit } { prev = $0 }'
+fi

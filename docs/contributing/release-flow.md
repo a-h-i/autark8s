@@ -40,7 +40,7 @@ A line says what changes for the adopter and what to do about it, in their terms
 scripts/prepare-release vX.Y.Z
 ```
 
-- **What it writes:** `docs/releases/vX.Y.Z.md`, from the sections of `next.md` as written, plus a Dependencies section: the pins added, removed or changed since the last published full release, or `First release.` when there is none. It then empties `next.md`.
+- **What it writes:** `docs/releases/vX.Y.Z.md`, from the sections of `next.md` as written, plus a Dependencies section: the pins added, removed or changed since the highest published full release below the version, or `First release.` when there is none. It then empties `next.md`.
 - **Run again for the same version,** it appends the new lines of `next.md` to the file's sections and rebuilds Dependencies. That is how notes written between two candidates reach the version's file.
 - **What it refuses:** a version that is already tagged, uncommitted changes, and a `next.md` with a heading other than the five, or with none of them on the first run.
 - **What it leaves to you:** it commits and tags nothing. It prints the `git add`, `git commit` and `git tag -s` commands, the tag signed, with the next candidate's number.
@@ -93,7 +93,7 @@ Each `*.asc` file in `.github/release-signing-keys/` is the public key of one pe
 | Job         | What it does                                                                                                                                                                                                                    |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `commit-ci` | The gate of section 3.                                                                                                                                                                                                          |
-| `host-vm`   | The upgrade test from the newest published full release to the tag. With no full release yet, it runs nothing.                                                                                                                  |
+| `host-vm`   | The upgrade test from the highest published full release below the tag to the tag. With no full release yet, it runs nothing.                                                                                                   |
 | `notes`     | Fails when the tag is not a version, or `docs/releases/vX.Y.Z.md` is missing.                                                                                                                                                   |
 | `build`     | Builds the release's archives and checksums from the tag.                                                                                                                                                                       |
 | `smoke`     | Uses what was built as an adopter would: the tools and the CLI in a fresh project, the collection installed from a URL. Pushes both OCI artifacts to a throwaway registry and pulls them back.                                  |
