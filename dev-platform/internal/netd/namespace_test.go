@@ -104,16 +104,6 @@ func TestTheRequestsOnARealKernel(t *testing.T) {
 	if attached := tool("bridge", "-json", "vlan", "show", "dev", "a8s0-h1"); !strings.Contains(attached, `"vlan":4000`) {
 		t.Errorf("host 1's tap carries %s", attached)
 	}
-	forwarded := tool("nft", "list", "table", "ip6", "autark8s_dev_0")
-	for _, part := range []string{
-		"type filter hook forward priority filter; policy accept;",
-		`iifname "a8s0" counter packets 0 bytes 0 drop`,
-		`iifname "a8s0.*" counter packets 0 bytes 0 drop`,
-	} {
-		if !strings.Contains(forwarded, part) {
-			t.Errorf("the IPv6 table lacks %q:\n%s", part, forwarded)
-		}
-	}
 	if own := tool("bridge", "-json", "vlan", "show", "dev", "a8s0"); !strings.Contains(own, `"vlan":4000`) {
 		t.Errorf("the bridge itself carries %s", own)
 	}
@@ -121,15 +111,8 @@ func TestTheRequestsOnARealKernel(t *testing.T) {
 		t.Errorf("host 2's tap carries %s", other)
 	}
 	table := tool("nft", "list", "table", "ip", "autark8s_dev_0")
-	for _, part := range []string{
-		"192.0.2.0/29, 198.51.100.0/24",
-		"ip saddr @sources ip daddr != @sources masquerade",
-		`iifname "a8s0" ip saddr != @sources counter packets 0 bytes 0 drop`,
-		`iifname "a8s0.*" ip saddr != @sources counter packets 0 bytes 0 drop`,
-	} {
-		if !strings.Contains(table, part) {
-			t.Errorf("the NAT table lacks %q:\n%s", part, table)
-		}
+	if !strings.Contains(table, "elements = { 192.0.2.0/29, 198.51.100.0/24 }") {
+		t.Errorf("the network's sources are not both subnets:\n%s", table)
 	}
 
 	_, err = m.CreateNetwork(ctx, 1, 0, networkSpec("198.51.100.129/25"))

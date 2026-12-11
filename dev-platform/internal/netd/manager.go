@@ -351,27 +351,34 @@ func (m *Manager) missingGateways(ctx context.Context, link Link, gateways []net
 	return missing, nil
 }
 
-// secure puts network's interfaces in the firewall's zone and sets the rules for its subnets.
+// secure sets the rules for network's subnets, then puts its interfaces in the firewall's zone.
 func (m *Manager) secure(ctx context.Context, network int) error {
 	links, err := m.sys.Links(ctx)
 	if err != nil {
 		return err
 	}
 	name := bridgeName(network)
+	var own []string
 	var sources []netip.Prefix
 	for _, link := range links {
 		if link.Name != name && !isOwnVSwitch(link, name) {
 			continue
 		}
-		if err := m.sys.TrustInterface(ctx, link.Name); err != nil {
-			return err
-		}
+		own = append(own, link.Name)
 		for _, address := range link.Addresses {
 			sources = append(sources, address.Masked())
 		}
 	}
 	slices.SortFunc(sources, func(a, b netip.Prefix) int { return a.Addr().Compare(b.Addr()) })
-	return m.sys.SetNetworkRules(ctx, natTable(network), name, sources)
+	if err := m.sys.SetNetworkRules(ctx, natTable(network), name, sources); err != nil {
+		return err
+	}
+	for _, link := range own {
+		if err := m.sys.TrustInterface(ctx, link); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func findLink(links []Link, name string) (Link, bool) {

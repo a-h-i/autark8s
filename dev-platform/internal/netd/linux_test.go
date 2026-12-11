@@ -173,6 +173,26 @@ func TestDockerRulesOnlyWhereTheChainExistsAndOnlyOnce(t *testing.T) {
 	}
 }
 
+func TestAProbeCutOffByTheRequestsEndIsNoAnswer(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 0)
+	defer cancel()
+	// killed is every tool as exec.CommandContext leaves it once the request's time is up.
+	killed := func(_ context.Context, _, tool string, args ...string) (string, error) {
+		return "", &ToolError{Tool: tool, Args: args, Stderr: " (signal: killed)"}
+	}
+	sys := &Linux{Exec: killed}
+	for what, err := range map[string]error{
+		"AllowDockerForward":    sys.AllowDockerForward(ctx, "a8s0"),
+		"DisallowDockerForward": sys.DisallowDockerForward(ctx, "a8s0"),
+		"TrustInterface":        sys.TrustInterface(ctx, "a8s0"),
+		"UntrustNetwork":        sys.UntrustNetwork(ctx, "a8s0"),
+	} {
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("%s answered %v, want the deadline", what, err)
+		}
+	}
+}
+
 func TestUnsupportedFirewallNamesAnEnabledUFW(t *testing.T) {
 	dir := t.TempDir()
 	cases := map[string]struct{ content, want string }{
