@@ -30,6 +30,9 @@ type Machines interface {
 	States(ctx context.Context, units []string) (map[string]protocol.VMState, error)
 	// Shutdown asks a VM's guest to shut down through its QMP socket; a VM that does not run is left alone.
 	Shutdown(ctx context.Context, qmp string) error
+	// Reset resets a running VM in place through its QMP socket, as a hardware reset does; it fails when the socket
+	// is missing or does not answer.
+	Reset(ctx context.Context, qmp string) error
 	// Kill stops a unit at once, as cutting the power does, and forgets it.
 	Kill(ctx context.Context, unit string) error
 }
@@ -124,15 +127,25 @@ func vmState(load, active string) protocol.VMState {
 var qmpTimeout = 5 * time.Second
 
 func (Systemd) Shutdown(ctx context.Context, qmp string) error {
+	err := qmpCommand(ctx, qmp, "system_powerdown")
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED) {
+		return nil
+	}
+	return err
+}
+
+func (Systemd) Reset(ctx context.Context, qmp string) error {
+	return qmpCommand(ctx, qmp, "system_reset")
+}
+
+// qmpCommand sends one command to a VM's QMP socket within qmpTimeout.
+func qmpCommand(ctx context.Context, qmp, command string) error {
 	ctx, cancel := context.WithTimeout(ctx, qmpTimeout)
 	defer cancel()
 	var dialer net.Dialer
 	conn, err := dialer.DialContext(ctx, "unix", qmp)
-	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED) {
-		return nil
-	}
 	if err != nil {
-		return fail(protocol.CodeInternal, "the VM's QMP socket %s: %v", qmp, err)
+		return fmt.Errorf("the VM's QMP socket %s: %w", qmp, err)
 	}
 	defer conn.Close()
 	deadline, _ := ctx.Deadline()
@@ -141,7 +154,7 @@ func (Systemd) Shutdown(ctx context.Context, qmp string) error {
 	if _, err := reader.ReadBytes('\n'); err != nil {
 		return fail(protocol.CodeInternal, "the VM's QMP socket %s sent no greeting: %v", qmp, err)
 	}
-	for _, command := range []string{"qmp_capabilities", "system_powerdown"} {
+	for _, command := range []string{"qmp_capabilities", command} {
 		if err := qmpExecute(conn, reader, command); err != nil {
 			return fail(protocol.CodeInternal, "the VM's QMP socket %s: %s: %v", qmp, command, err)
 		}

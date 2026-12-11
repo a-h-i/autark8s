@@ -621,3 +621,94 @@ func TestAServerRemovedWhileItsImageIsCopiedStaysRemoved(t *testing.T) {
 		t.Fatalf("after the create: %v, %+v, %d starts", err, w.listServers(""), w.machines.starts)
 	}
 }
+
+func TestResetResetsTheVMInPlaceWithoutAskingTheGuest(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	a := w.mustServer(w.spec("dev", "", "198.51.100.10"))
+	b := w.mustServer(w.spec("dev", "", "198.51.100.11"))
+	w.machines.ignoreShutdown = true
+	before, _ := w.machines.vm(unit(a.ID))
+	for range 2 {
+		reset, err := w.client.ResetServer(context.Background(), a.ID)
+		if err != nil || reset.VM != protocol.VMRunning {
+			t.Fatalf("reset: %+v, %v", reset, err)
+		}
+	}
+	after, _ := w.machines.vm(unit(a.ID))
+	if after.resets != 2 || w.machines.shutdowns != 0 || w.machines.kills != 0 || w.machines.starts != 2 || !slices.Equal(after.args, before.args) {
+		t.Fatalf("a: %d resets, %d shutdowns, %d kills, %d starts", after.resets, w.machines.shutdowns, w.machines.kills, w.machines.starts)
+	}
+	if other, running := w.machines.vm(unit(b.ID)); !running || other.resets != 0 {
+		t.Fatalf("b: running %v, %d resets", running, other.resets)
+	}
+}
+
+func TestAResetWhoseQMPSocketDoesNotAnswerCutsThePowerAndStartsAgain(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	a := w.mustServer(w.spec("dev", "", "198.51.100.10"))
+	b := w.mustServer(w.spec("dev", "", "198.51.100.11"))
+	before, _ := w.machines.vm(unit(a.ID))
+	w.machines.resetFailure = errors.New("the VM's QMP socket sent no greeting")
+	reset, err := w.client.ResetServer(context.Background(), a.ID)
+	if err != nil || reset.VM != protocol.VMRunning {
+		t.Fatalf("reset: %+v, %v", reset, err)
+	}
+	after, _ := w.machines.vm(unit(a.ID))
+	if w.machines.shutdowns != 0 || w.machines.kills != 1 || w.machines.starts != 3 || !slices.Equal(after.args, before.args) || w.netd.uplinkCount() != 2 {
+		t.Fatalf("%d shutdowns, %d kills, %d starts, %d uplinks; args %q", w.machines.shutdowns, w.machines.kills, w.machines.starts, w.netd.uplinkCount(), after.args)
+	}
+	if _, running := w.machines.vm(unit(b.ID)); !running {
+		t.Fatal("b stopped")
+	}
+}
+
+func TestAResetOfAServerThatDoesNotRunIsRefused(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	stopped := w.mustServer(w.spec("dev", "", "198.51.100.10"))
+	failed := w.mustServer(w.spec("dev", "", "198.51.100.11"))
+	if _, err := w.client.StopServer(context.Background(), stopped.ID); err != nil {
+		t.Fatal(err)
+	}
+	w.machines.set(unit(failed.ID), protocol.VMFailed)
+	for _, s := range []protocol.Server{stopped, failed} {
+		_, err := w.client.ResetServer(context.Background(), s.ID)
+		if code(err) != protocol.CodeConflict || !strings.Contains(err.Error(), "start it with autark8s-dev server start "+s.ID) {
+			t.Fatalf("a reset of %s: %v", s.ID, err)
+		}
+	}
+	if after, _ := w.client.Server(context.Background(), stopped.ID); w.machines.starts != 2 || w.machines.kills != 0 || after.VM != protocol.VMStopped {
+		t.Fatalf("%d starts, %d kills, %s", w.machines.starts, w.machines.kills, after.VM)
+	}
+	if _, err := w.client.ResetServer(context.Background(), "srv-0000"); code(err) != protocol.CodeNotFound {
+		t.Fatalf("a reset of a server not recorded: %v", err)
+	}
+}
+
+func TestAResetOfAServerBeingCreatedOrRemovedIsRefused(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	w.images.stall = true
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	if _, err := w.engine.CreateServer(ctx, w.spec("dev", "", "198.51.100.10")); err == nil {
+		t.Fatal("a cut-off create succeeded")
+	}
+	w.images.stall = false
+	creating := w.listServers("dev")[0].ID
+	if _, err := w.client.ResetServer(context.Background(), creating); code(err) != protocol.CodeConflict ||
+		!strings.Contains(err.Error(), "run autark8s-dev server start "+creating+" to finish it") {
+		t.Fatalf("a reset of a server being created: %v", err)
+	}
+	removing := w.mustServer(w.spec("dev", "", "198.51.100.11"))
+	w.netd.uplinkRemoveFailure = &protocol.Error{Code: protocol.CodeInternal, Message: "ip: failed"}
+	if err := w.client.RemoveServer(context.Background(), removing.ID); err == nil {
+		t.Fatal("a remove the network daemon failed succeeded")
+	}
+	if _, err := w.client.ResetServer(context.Background(), removing.ID); code(err) != protocol.CodeConflict ||
+		!strings.Contains(err.Error(), "remove it again to finish") {
+		t.Fatalf("a reset of a server being removed: %v", err)
+	}
+}

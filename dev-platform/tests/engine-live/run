@@ -30,6 +30,12 @@
 #   makes, and each shows the memory, CPUs, drive types, models, serials and MAC asked for; one reaches the other, and
 #   the internet by name
 # - both servers keep running while the engine is stopped, and the next engine lists them running
+# - a server whose kernel was crashed with panic=0, so that it hangs and answers nothing, comes back after a reset and
+#   answers SSH: its boot ID changed, its uptime is shorter than the time since the reset, a file and a firmware
+#   variable written and synced before the reset are there, and it shows the same hardware. The other server keeps
+#   its boot and its QEMU. Done twice: once in place, by the same QEMU, and once while another client holds the QMP
+#   socket, by a new QEMU within a minute. Two resets in a row leave it answering
+# - a reset of a stopped server is refused, saying to start it, and leaves it stopped
 # - removing one server removes its VM, files and uplink, and leaves the other answering
 # - a file written before a stop is there after a start, which first makes the namespace's network again when it is
 #   missing, as after a restart of the workstation
@@ -320,7 +326,7 @@ vm_runs() {
 on() {
   local address=$1
   shift
-  ssh -F /dev/null -i "$key" -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes -o ConnectTimeout=5 \
+  ssh -F /dev/null -i "$key" -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=5 \
     -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$state/known_hosts" -o GlobalKnownHostsFile=/dev/null \
     -o LogLevel=ERROR "root@$address" "$@"
 }
@@ -362,6 +368,80 @@ shows() {
   [[ $got == "$want" ]]
 }
 
+# efi_var: the path of the firmware variable the run writes in a guest, with the attributes non-volatile, boot service
+# and runtime access.
+efi_var=/sys/firmware/efi/efivars/Autark8sEngineLive-5e0c3a9a-2b7d-4c1e-9f3a-8a1d2c3b4e5f
+
+# hang <address>: crashes a server's kernel with panic=0, so its guest hangs and answers nothing, not even a shutdown.
+hang() {
+  on "$1" "sysctl -qw kernel.panic=0 kernel.sysrq=1 && { (sleep 1; echo c >/proc/sysrq-trigger) </dev/null >/dev/null 2>&1 & }" || return 1
+  sleep 5
+  ! on "$1" true 2>/dev/null
+}
+
+# boot_id <address>: the ID the server's kernel drew when it booted.
+boot_id() {
+  on "$1" cat /proc/sys/kernel/random/boot_id
+}
+
+# vm_pid <id>: the PID of the QEMU that runs a server's VM.
+vm_pid() {
+  systemctl --user show --property MainPID --value "autark8s-dev-$1.service"
+}
+
+# booted_since <address> <seconds>: whether the server booted at most that many seconds ago.
+booted_since() {
+  local up
+  up=$(on "$1" cut -d. -f1 /proc/uptime) || return 1
+  echo "up $up seconds, the reset was $2 seconds ago"
+  ((up <= $2))
+}
+
+# kept <address> <token>: whether a file and a firmware variable written before a reset hold the token.
+kept() {
+  on "$1" grep -qx "$2" /root/reset-marker || return 1
+  [[ $(on "$1" "cat $efi_var | tail -c +5") == "$2" ]]
+}
+
+# untouched <address> <boot ID> <id> <PID>: whether a server kept its boot and its QEMU, and answers SSH.
+untouched() {
+  [[ $(boot_id "$1") == "$2" && $(vm_pid "$3") == "$4" ]]
+}
+
+# hold_qmp <id>: holds a server's QMP socket as another client, as QEMU serves one at a time, until release_qmp.
+hold_qmp() {
+  local deadline=$((SECONDS + 5))
+  python3 -c 'import socket, sys, time
+s = socket.socket(socket.AF_UNIX)
+s.connect(sys.argv[1])
+print(s.recv(4096).decode(), flush=True)
+time.sleep(600)' "${engine_socket%/*}/$1.qmp" >"$state/qmp-hold.log" 2>&1 &
+  qmp_holder=$!
+  until grep -q QMP "$state/qmp-hold.log"; do
+    ((SECONDS < deadline)) || return 1
+    sleep 0.2
+  done
+}
+
+release_qmp() {
+  kill "$qmp_holder" 2>/dev/null
+  wait "$qmp_holder" 2>/dev/null
+  return 0
+}
+
+# refused_reset <id>: whether a reset of a server that does not run is refused, saying to start it.
+refused_reset() {
+  local out
+  out=$("$cli" server reset "$1" 2>&1) && return 1
+  echo "$out"
+  [[ $out == *"server start $1"* ]]
+}
+
+# engine_up: starts the engine with sg again when it exited when idle; otherwise its socket starts it.
+engine_up() {
+  if $by_sg && ! engine_runs; then start_engine; fi
+}
+
 # stop_engine: stops the engine, as an upgrade or a crash would; its socket starts the next one.
 stop_engine() {
   if $by_sg; then
@@ -373,12 +453,6 @@ stop_engine() {
     return 1
   fi
   systemctl --user stop autark8s-dev-engined.service
-}
-
-# keep_sudo: keeps sudo's timestamp fresh while the run lasts, so that the cleanup does not ask again.
-keep_sudo() {
-  while kill -0 $$ 2>/dev/null && sudo -n -v 2>/dev/null; do sleep 50; done &
-  sudo_keeper=$!
 }
 
 # undo <what> <command...>: runs one step of the cleanup, and shows its output when it fails.
@@ -441,6 +515,7 @@ cleanup() {
     if $installed; then undo "removing the network daemon" remove_daemon; fi
     undo "undoing the group" remove_group
   fi
+  if [[ -n ${qmp_holder:-} ]]; then release_qmp; fi
   if [[ -n ${sudo_keeper:-} ]]; then kill "$sudo_keeper" 2>/dev/null; fi
   left=$(left_behind)
   if [[ -n $left ]]; then
@@ -452,7 +527,7 @@ cleanup() {
 }
 
 [[ $EUID -ne 0 ]] || die "run it as yourself; it calls sudo where it needs root"
-for tool in go curl jq sudo ip systemctl systemd-run journalctl qemu-system-x86_64 qemu-img ssh ssh-keygen sha512sum; do
+for tool in go curl jq sudo ip systemctl systemd-run journalctl qemu-system-x86_64 qemu-img ssh ssh-keygen sha512sum python3; do
   command -v "$tool" >/dev/null || die "$tool is not installed"
 done
 [[ -n ${XDG_RUNTIME_DIR:-} ]] || die "XDG_RUNTIME_DIR is not set: run it in your login session"
@@ -500,8 +575,7 @@ say "building the network daemon, the engine and the CLI"
 (cd "$module" && go build -o "$state/" ./cmd/autark8s-dev-netd ./cmd/autark8s-dev-engined ./cmd/autark8s-dev) || die "the build failed"
 
 say "sudo is needed to install the network daemon"
-sudo -v || die "sudo refused"
-keep_sudo
+sudo_fresh || die "sudo refused"
 trap cleanup EXIT
 started=$(date '+%Y-%m-%d %H:%M:%S')
 install_daemon || die "the network daemon was not installed"
@@ -597,7 +671,53 @@ check "the next engine lists s1 running" server_is "$s1" running
 check "and s2 running" server_is "$s2" running
 gate "the engine's restart"
 
+say "s1 hung, and reset"
+token=reset-$RANDOM$RANDOM
+check "write a file and a firmware variable on s1, and sync" on "$s1_address" \
+  "echo $token >/root/reset-marker && printf '\\x07\\x00\\x00\\x00$token\\n' >$efi_var && sync"
+s1_boot=$(boot_id "$s1_address") s2_boot=$(boot_id "$s2_address") s1_pid=$(vm_pid "$s1") s2_pid=$(vm_pid "$s2")
+check "s1's kernel is crashed and s1 answers nothing" hang "$s1_address"
+engine_up
+reset_at=$SECONDS
+check "reset s1" "$cli" server reset "$s1"
+check "s1 answers SSH after the reset" wait_ssh "$s1_address"
+check "s1 booted again" test "$(boot_id "$s1_address")" != "$s1_boot"
+check "its uptime shows it booted after the reset" booted_since "$s1_address" $((SECONDS - reset_at))
+check "the file and the firmware variable written before the reset are there" kept "$s1_address" "$token"
+check "s1 shows the same hardware" shows "$s1_address" "${s1_shows[@]}"
+check "the reset was done in place, by the same QEMU ($s1_pid)" test "$(vm_pid "$s1")" = "$s1_pid"
+check "s2 kept its boot and its QEMU, and answers SSH" untouched "$s2_address" "$s2_boot" "$s2" "$s2_pid"
+gate "resetting s1 in place"
+
+say "s1 hung again, and reset while another client holds its QMP socket"
+s1_boot=$(boot_id "$s1_address")
+check "s1's kernel is crashed again" hang "$s1_address"
+check "another client holds s1's QMP socket" hold_qmp "$s1"
+engine_up
+reset_at=$SECONDS
+check "reset s1" "$cli" server reset "$s1"
+release_qmp
+check "the reset took under a minute ($((SECONDS - reset_at)) seconds)" test $((SECONDS - reset_at)) -lt 60
+check "s1 answers SSH after the reset" wait_ssh "$s1_address"
+check "s1 booted again" test "$(boot_id "$s1_address")" != "$s1_boot"
+check "its uptime shows it booted after the reset" booted_since "$s1_address" $((SECONDS - reset_at))
+check "the file and the firmware variable are still there" kept "$s1_address" "$token"
+check "s1 shows the same hardware" shows "$s1_address" "${s1_shows[@]}"
+check "its power was cut and a new QEMU started" test "$(vm_pid "$s1")" != "$s1_pid"
+check "s2 kept its boot and its QEMU, and answers SSH" untouched "$s2_address" "$s2_boot" "$s2" "$s2_pid"
+gate "resetting s1 the hard way"
+
+say "s1 reset twice in a row"
+engine_up
+check "reset s1" "$cli" server reset "$s1"
+check "reset s1 again" "$cli" server reset "$s1"
+check "s1 answers SSH after the resets" wait_ssh "$s1_address"
+check "the file is still there" kept "$s1_address" "$token"
+check "s2 kept its boot and its QEMU, and answers SSH" untouched "$s2_address" "$s2_boot" "$s2" "$s2_pid"
+gate "resetting s1 twice"
+
 say "removing s2"
+engine_up
 s2_uplink=$("$cli" server show "$s2" --json | jq -r .uplink)
 check "remove s2" "$cli" server rm "$s2"
 check "remove s2 again" "$cli" server rm "$s2"
@@ -613,6 +733,8 @@ check "write a file on s1" on "$s1_address" "echo engine-live >/root/marker && s
 check "stop s1" "$cli" server stop "$s1"
 check "stop s1 again" "$cli" server stop "$s1"
 check "s1 is listed as stopped" server_is "$s1" stopped
+check "a reset of the stopped s1 is refused, saying to start it" refused_reset "$s1"
+check "s1 is still stopped" server_is "$s1" stopped
 check_not "s1's VM is gone" vm_runs "$s1"
 net_b=$(network_of "$b")
 check "the network daemon removes network $net_b" as_member curl --silent --fail --unix-socket "$socket" -X DELETE "http://autark8s-dev/v1/networks/$net_b"

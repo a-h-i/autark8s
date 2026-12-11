@@ -113,6 +113,9 @@ func NewHandler(e *Engine) http.Handler {
 	handle("POST /v1/servers/{id}/stop", func(r *http.Request) (any, error) {
 		return e.StopServer(r.Context(), r.PathValue("id"))
 	})
+	handle("POST /v1/servers/{id}/reset", func(r *http.Request) (any, error) {
+		return e.ResetServer(r.Context(), r.PathValue("id"))
+	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		limit := timeout(r)
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), limit)
