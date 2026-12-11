@@ -135,7 +135,12 @@ func TestWrongUseSendsNothing(t *testing.T) {
 	requests := fakeEngine(t, answer(dev))
 	for _, args := range [][]string{
 		{},
-		{"server", "ls"},
+		{"vswitch", "ls"},
+		{"server", "ls", "extra"},
+		{"server", "show"},
+		{"server", "create", "--namespace", "dev"},
+		{"server", "create", "--drive", "type=nvme"},
+		{"server", "rm", "a", "b"},
 		{"namespace", "create"},
 		{"namespace", "create", "a", "b"},
 		{"namespace", "create", "a", "--gateway", "198.51.100.1"},
@@ -190,5 +195,115 @@ func TestWithJSONAFailureIsTheErrorBody(t *testing.T) {
 	var body protocol.ErrorBody
 	if err := json.Unmarshal([]byte(stderr), &body); status != 1 || err != nil || body.Error.Code != protocol.CodeUnavailable {
 		t.Fatalf("without the engine: exit %d, %q", status, stderr)
+	}
+}
+
+var web = protocol.Server{
+	ID: "srv-7f3a",
+	ServerSpec: protocol.ServerSpec{
+		Namespace: "dev", Name: "web-1", Image: "/images/debian.qcow2", MemoryMiB: 2048, CPUs: 2,
+		Drives: []protocol.Drive{
+			{Type: protocol.DriveNVMe, CapacityGiB: 20, Model: "EXAMPLE NVME", Serial: "S1"},
+			{Type: protocol.DriveHDD, CapacityGiB: 4000, Serial: "SRV-7F3A-1"},
+		},
+		MAC: "02:00:00:00:00:01", Address: netip.MustParseAddr("198.51.100.10"), Resolver: netip.MustParseAddr("1.1.1.1"),
+		SSHKeys: []string{"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGtest me@example"},
+	},
+	Gateway: netip.MustParsePrefix("198.51.100.1/24"), State: protocol.ServerCreated, VM: protocol.VMRunning,
+	Unit: "autark8s-dev-srv-7f3a.service", Uplink: "a8s3-h0", Files: "/state/servers/srv-7f3a",
+}
+
+func TestServerCreateSendsTheRequest(t *testing.T) {
+	requests := fakeEngine(t, answer(web))
+	dir := t.TempDir()
+	keys := filepath.Join(dir, "keys.pub")
+	if err := os.WriteFile(keys, []byte("ssh-ed25519 AAAA one\n\n# a comment\nssh-rsa BBBB two\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	status, stdout, stderr := cli("server", "create", "--namespace", "dev", "--name", "web-1", "--image", "debian.qcow2",
+		"--memory-mib", "2048", "--cpus", "2", "--drive", "type=nvme,capacity_gib=20,model=EXAMPLE NVME,serial=S1",
+		"--drive", "type=hdd,capacity_gib=4000", "--address", "198.51.100.10", "--ssh-key", keys)
+	if status != 0 {
+		t.Fatalf("exit %d: %s", status, stderr)
+	}
+	var spec protocol.ServerSpec
+	if len(*requests) != 1 || (*requests)[0].method != "POST" || (*requests)[0].path != "/v1/servers" ||
+		json.Unmarshal([]byte((*requests)[0].body), &spec) != nil {
+		t.Fatalf("sent %+v", *requests)
+	}
+	if spec.Image != filepath.Join(dir, "debian.qcow2") || len(spec.Drives) != 2 || spec.Drives[0].Model != "EXAMPLE NVME" ||
+		spec.Drives[1].Type != protocol.DriveHDD || spec.Drives[1].CapacityGiB != 4000 || spec.Resolver.IsValid() ||
+		strings.Join(spec.SSHKeys, "|") != "ssh-ed25519 AAAA one|ssh-rsa BBBB two" {
+		t.Fatalf("sent %+v", spec)
+	}
+	lines := strings.Split(strings.TrimSpace(stdout), "\n")
+	if len(lines) != 2 || strings.Join(strings.Fields(lines[1]), " ") != "srv-7f3a web-1 dev 198.51.100.10 2 CPUs, 2048 MiB, nvme 20G + hdd 4000G running" {
+		t.Fatalf("printed:\n%s", stdout)
+	}
+}
+
+func TestServerCreateRefusesAPrivateKeyAndSendsNothing(t *testing.T) {
+	requests := fakeEngine(t, answer(web))
+	key := filepath.Join(t.TempDir(), "id_ed25519")
+	if err := os.WriteFile(key, []byte("-----BEGIN OPENSSH PRIVATE KEY-----\nsecret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	status, _, stderr := cli("server", "create", "--namespace", "dev", "--image", "/i.img", "--memory-mib", "512", "--cpus", "1",
+		"--drive", "type=nvme,capacity_gib=4", "--address", "198.51.100.10", "--ssh-key", key)
+	if status != 2 || !strings.Contains(stderr, "is a private key") || strings.Contains(stderr, "secret") || len(*requests) != 0 {
+		t.Fatalf("exit %d: %q, sent %+v", status, stderr, *requests)
+	}
+}
+
+func TestServerListShowsTheStatus(t *testing.T) {
+	creating, failed := web, web
+	creating.ID, creating.Name, creating.State, creating.VM = "srv-0001", "", protocol.ServerCreating, protocol.VMStopped
+	failed.ID, failed.VM = "srv-0002", protocol.VMFailed
+	requests := fakeEngine(t, answer(protocol.ServerList{Servers: []protocol.Server{web, creating, failed}}))
+	_, stdout, _ := cli("server", "ls", "--namespace", "dev")
+	var statuses []string
+	for _, line := range strings.Split(strings.TrimSpace(stdout), "\n")[1:] {
+		fields := strings.Fields(line)
+		statuses = append(statuses, fields[1]+" "+fields[len(fields)-1])
+	}
+	if strings.Join(statuses, ", ") != "web-1 running, - creating, web-1 failed" {
+		t.Fatalf("printed:\n%s", stdout)
+	}
+	if (*requests)[0].path != "/v1/servers" {
+		t.Fatalf("sent %+v", *requests)
+	}
+}
+
+func TestServerShowPrintsEveryField(t *testing.T) {
+	fakeEngine(t, answer(web))
+	_, stdout, _ := cli("server", "show", "srv-7f3a")
+	for _, want := range []string{"Address:    198.51.100.10/24 via 198.51.100.1", "Drive 1:    hdd, 4000 GiB, model QEMU's, serial SRV-7F3A-1",
+		"SSH key:    ssh-ed25519 AAAAC3NzaC1l... me@example", "Console:    /state/servers/srv-7f3a/console.log", "Unit:       autark8s-dev-srv-7f3a.service"} {
+		if !strings.Contains(stdout, want) {
+			t.Fatalf("printed no %q:\n%s", want, stdout)
+		}
+	}
+}
+
+func TestServerStartStopRemoveSendTheirRequests(t *testing.T) {
+	requests := fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(web)
+	})
+	for _, command := range []string{"stop", "start", "rm"} {
+		if status, _, stderr := cli("server", command, "srv-7f3a"); status != 0 {
+			t.Fatalf("%s: exit %d: %s", command, status, stderr)
+		}
+	}
+	var got []string
+	for _, r := range *requests {
+		got = append(got, r.method+" "+r.path)
+	}
+	if strings.Join(got, ", ") != "POST /v1/servers/srv-7f3a/stop, POST /v1/servers/srv-7f3a/start, DELETE /v1/servers/srv-7f3a" {
+		t.Fatalf("sent %v", got)
 	}
 }

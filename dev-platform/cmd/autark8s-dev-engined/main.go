@@ -13,6 +13,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"syscall"
 
@@ -40,7 +41,15 @@ func main() {
 		log.Fatalf("autark8s-dev-engined: %v", err)
 	}
 	defer store.Close()
-	e := engine.New(store, protocol.NewNetClient(protocol.NetSocket), engine.NewSysfs())
+	socket, err := protocol.EngineSocket()
+	if err != nil {
+		log.Fatalf("autark8s-dev-engined: %v", err)
+	}
+	servers, err := engine.NewServers(dir, filepath.Dir(socket))
+	if err != nil {
+		log.Fatalf("autark8s-dev-engined: %v", err)
+	}
+	e := engine.New(store, protocol.NewNetClient(protocol.NetSocket), engine.NewSysfs(), servers)
 	if err := engine.Serve(ctx, listener, engine.NewHandler(e), engine.DefaultLimits); err != nil {
 		log.Printf("autark8s-dev-engined: %v", err)
 		os.Exit(1)

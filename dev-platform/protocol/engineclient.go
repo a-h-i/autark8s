@@ -7,6 +7,7 @@ package protocol
 import (
 	"context"
 	"net/http"
+	"net/url"
 )
 
 // EngineClient sends the engine's requests. A failed request returns an *Error when the engine answered.
@@ -53,4 +54,44 @@ func (c *EngineClient) RemoveNamespace(ctx context.Context, name string) error {
 func (c *EngineClient) MakeNetwork(ctx context.Context, name string) (Namespace, error) {
 	var out Namespace
 	return out, c.socket.do(ctx, http.MethodPut, NamespaceNetworkPath(name), nil, &out)
+}
+
+// CreateServer records a server, makes its drives, firmware variables, seed drive and uplink, and starts it; a server
+// its namespace already holds by name with the same spec is finished when its creation was cut off, and started.
+func (c *EngineClient) CreateServer(ctx context.Context, spec ServerSpec) (Server, error) {
+	var out Server
+	return out, c.socket.do(ctx, http.MethodPost, ServersPath, spec, &out)
+}
+
+// Servers lists every server, or with a namespace named, that namespace's.
+func (c *EngineClient) Servers(ctx context.Context, namespace string) ([]Server, error) {
+	var out ServerList
+	path := ServersPath
+	if namespace != "" {
+		path += "?namespace=" + url.QueryEscape(namespace)
+	}
+	return out.Servers, c.socket.do(ctx, http.MethodGet, path, nil, &out)
+}
+
+// Server reads one server.
+func (c *EngineClient) Server(ctx context.Context, id string) (Server, error) {
+	var out Server
+	return out, c.socket.do(ctx, http.MethodGet, ServerPath(id), nil, &out)
+}
+
+// StartServer starts a server's VM; one that runs is left running.
+func (c *EngineClient) StartServer(ctx context.Context, id string) (Server, error) {
+	var out Server
+	return out, c.socket.do(ctx, http.MethodPost, ServerStartPath(id), nil, &out)
+}
+
+// StopServer asks a server's guest to shut down, and cuts its power when it has not within the engine's limit.
+func (c *EngineClient) StopServer(ctx context.Context, id string) (Server, error) {
+	var out Server
+	return out, c.socket.do(ctx, http.MethodPost, ServerStopPath(id), nil, &out)
+}
+
+// RemoveServer stops a server's VM and removes its unit, files, uplink and record.
+func (c *EngineClient) RemoveServer(ctx context.Context, id string) error {
+	return c.socket.do(ctx, http.MethodDelete, ServerPath(id), nil, nil)
 }
