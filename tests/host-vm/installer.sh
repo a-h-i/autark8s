@@ -10,10 +10,10 @@
 #   install_setup               the run's key pair and known_hosts, the VM's blank drives, the tree the playbook runs from,
 #                               and that tree's packages, served to the VM (repo.sh)
 #   install_host <alma|debian>  starts the VM in that system, run from memory as a rescue system is, runs the install
-#                               playbook against it, and opens the installed system's root with autark8s-unlock;
+#                               playbook against it with install_accept_new_host_key, and opens the installed system's root with autark8s-unlock;
 #                               alma is AlmaLinux's installer, debian the system tests/host-vm/standin-debian builds
-#   install_play <log> [options...]  the install playbook through autark8s-ansible, with those options, against
-#                               whatever system the VM runs now
+#   install_play <log> [options...] [-- ansible-playbook args...]  the install playbook through autark8s-ansible,
+#                               with those options, against whatever system the VM runs now
 #   install_check               tests/host-vm/check-install, on the VM
 #   install_power_off           shuts the installed system down and waits for QEMU to end
 # The install's log is $HOST_VM_STATE/install.log. Meanwhile a login as root with an empty password is tried
@@ -117,8 +117,13 @@ empty_password_login() {
 }
 
 install_play() {
-  local log=$1 state=$HOST_VM_STATE packages
+  local log=$1 state=$HOST_VM_STATE options=() packages
   shift
+  while (($#)) && [[ $1 != -- ]]; do
+    options+=("$1")
+    shift
+  done
+  (($# == 0)) || shift
   mapfile -t packages < <(repo_use head)
   cat >"$state/install-connection.yml" <<VARS
 ansible_port: $VM_PORT
@@ -130,8 +135,8 @@ install_tree: $installer_tree
 install_installer_args: console=ttyS0,115200
 install_system_args: console=ttyS0,115200 plymouth.enable=0
 VARS
-  tree_exec "$state/tree-head" ansible install "$HOST_VM_NAME" "$@" -- \
-    -e "@$here/fixture/vars.yml" -e "@$state/install-connection.yml" "${packages[@]}" >"$log" 2>&1
+  tree_exec "$state/tree-head" ansible install "$HOST_VM_NAME" "${options[@]}" -- \
+    -e "@$here/fixture/vars.yml" -e "@$state/install-connection.yml" "${packages[@]}" "$@" >"$log" 2>&1
 }
 
 install_host() {
@@ -160,7 +165,7 @@ install_host() {
   ) &
   vm_say "running the install playbook"
   started=$SECONDS
-  if ! install_play "$state/install.log" --apply; then
+  if ! install_play "$state/install.log" --apply -- -e install_accept_new_host_key=true; then
     touch "$state/install.ended"
     tail -n 60 "$state/install.log" >&2
     vm_fail "the install playbook failed (install.log)"
