@@ -108,3 +108,14 @@ Not tried: IPv6; an MTU other than 1500; a firewalld reload or a Docker restart 
 - **A single ping right after an unanswered one can fail falsely.** The first leaves a neighbour entry still resolving for about 3 seconds, and the next packet fails with it. A check that expects an answer must retry.
 
 Not tried: a workstation without firewalld or Docker, or with `ufw`; two users with a network each; `br_netfilter` loaded; a real installed host with nodes behind the tap.
+
+## A firewalld reload drops the zone binding (2026-12-11)
+
+Tried by hand on the test laptop (Fedora 45 Server, firewalld 2.5.2), one network with two VMs, with `br_netfilter` loaded and not loaded. It corrects "a firewalld reload changes nothing" above.
+
+- **A reload drops the runtime binding of the network's interfaces to the `trusted` zone, in both cases, and nothing else.** The NAT table, the IPv6 table and the rules in `DOCKER-USER` stay. The bridge falls into the default zone.
+- **Without `br_netfilter`,** traffic between two VMs is switched and never reaches firewalld, and a VM still reaches the internet. A VM reaches the workstation only on the ports the default zone opens. The live proof did not test such a port, so it saw nothing.
+- **With `br_netfilter`,** traffic between two VMs reaches firewalld's forward chain, and the default zone rejects it.
+- **Proven by** binding the bridge to `trusted` again by hand, which brings both back, and unbinding it, which breaks both again.
+- **Rules of the daemon's own cannot override it:** a reject in firewalld's chain is final.
+- **firewalld takes a wildcard:** `--zone=trusted --add-interface=a8s+` becomes a match on `a8s*`. Tried at runtime only.

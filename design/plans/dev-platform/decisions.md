@@ -304,3 +304,12 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
   - The address, the hostname and root's SSH keys reach the guest through cloud-init, so an image must carry cloud-init.
   - A VM is a transient systemd user unit, made on each start.
 - **Known (review of #263):** logging out stops the user's units, and so every server, unless lingering is on. The engine does not turn it on. This bears on Q12.
+
+## 2026-12-11: the install binds the dev platform's interfaces to firewalld's trusted zone, permanently
+
+- **Decided (Ahmed, on the lead's recommendation; #266):** installing the dev platform adds `a8s+` to the `trusted` zone in firewalld's permanent configuration, once. Removing the dev platform takes it out.
+- **Why:** a firewalld reload drops a runtime binding ([findings.md](findings.md)), and a running environment then breaks with no message.
+- **Changes** the entry of 2026-12-10, "the network's rules need nothing to survive a reload": the daemon still keeps no state to restore from, but the install now writes one line of permanent firewall configuration.
+- **Cost:** any interface named `a8s*` is trusted. Only root can make one.
+- **Rejected:** a permanent binding per interface written by the daemon, which goes stale when a remove fails or the workstation restarts; re-applying after a reload, which a daemon that exits when idle cannot hear; rules of the daemon's own, which cannot override firewalld's reject.
+- **The lead's call, in the brief:** the daemon no longer binds each interface. It refuses to create a network while the binding is missing and says how to add it, as it does for forwarding.
