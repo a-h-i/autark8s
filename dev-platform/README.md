@@ -5,7 +5,7 @@ Runs an autark8s project on a workstation, with local VMs as its hosts. It is on
 Three parts exist:
 
 - **The network daemon, `autark8s-dev-netd`,** the one part that runs as root: it makes a namespace's network.
-- **The engine, `autark8s-dev-engined`,** run as the user: it keeps the record of the user's namespaces and asks the network daemon for their networks.
+- **The engine, `autark8s-dev-engined`,** run as the user: it keeps the record of the user's namespaces and servers, asks the network daemon for their networks and uplinks, and has systemd run each server's VM.
 - **The CLI, `autark8s-dev`,** which operates the engine.
 
 ## Run its tests
@@ -36,6 +36,9 @@ dev-platform/
 │   ├── server.go                the engine's requests as HTTP, the idle exit
 │   ├── engine.go                each request: the record first, then the network daemon
 │   ├── store.go                 the record in SQLite, and its schema's migrations
+│   ├── servers.go               each server request: the record, the server's files, its uplink, its VM
+│   ├── machine.go               the VMs as transient user units of systemd, QMP, qemu-img, OVMF and QEMU's arguments
+│   ├── seed.go                  the seed drive cloud-init reads: an ISO 9660 file system the engine writes itself
 │   ├── kernel.go                the workstation's networks, read without root
 │   └── netdaemon.go             the network daemon's failures, as what to do next
 ├── systemd/                     the network daemon's system units, and the engine's user units
@@ -119,7 +122,7 @@ A request that succeeds answers 200 with what it made, or 204 with nothing. Any 
 
 ## The engine
 
-`autark8s-dev-engined` is a local provider of namespaces, servers, vSwitches and services, driven by `autark8s-dev` as Docker is driven by `docker`. It knows nothing of autark8s projects. It keeps namespaces only, for now.
+`autark8s-dev-engined` is a local provider of namespaces, servers, vSwitches and services, driven by `autark8s-dev` as Docker is driven by `docker`. It knows nothing of autark8s projects. It keeps namespaces and servers, for now.
 
 - **It runs as the user,** never as root, as a unit of the user's systemd session.
 - **systemd owns its socket,** `$XDG_RUNTIME_DIR/autark8s-dev/engine.sock`, open to the user alone (mode 0600). A request starts the engine; it exits 30 seconds after its last connection closes.
@@ -135,20 +138,58 @@ A request that succeeds answers 200 with what it made, or 204 with nothing. Any 
 - **Create records the namespace, then makes its network.** A create of a namespace that already holds every gateway it names makes its network again, whatever other gateways the namespace holds; a create that names a gateway the namespace lacks is refused.
 - **When the network daemon refuses a new namespace** and made nothing, the namespace is not kept. When the outcome is not known, such as when the engine stops or the request times out, it stays as `creating`; the next create or `up` of it finishes it, and `rm` removes it.
 - **Remove removes the network, then the record,** and touches no other namespace. Removing a namespace that is not recorded succeeds. When the network daemon fails or cannot be reached, the namespace is kept, to be removed again once it answers.
-- **After a restart of the workstation** the record is there and the networks are not. The list shows each as `down`; `up` makes it again. Later steps make it again before starting anything in it.
+- **After a restart of the workstation** the record is there and the networks are not. The list shows each as `down`; `up` makes it again, and so does starting one of its servers.
+- **Remove removes the namespace's servers first,** each as `server rm` does, then its network.
+
+### Servers
+
+A server is a local VM that stands in for a provider's dedicated server: hardware, a base OS image and an address go in, a provider ID such as `srv-7f3a` comes out. It exists until it is removed, and a listing shows it whether it runs or not.
+
+- **What a create takes:** a namespace; a name, optional, unique in the namespace, and the guest's hostname (the ID when it has none); the image's path; memory in MiB, 256 or more and no more than the workstation has; CPUs, no more than the workstation has; 1 to 16 drives; the uplink's MAC address, made in the locally administered range `02:…` when left out; the address, in one of the namespace's ranges and not its gateway, network or broadcast address, nor another server's; a resolver, `1.1.1.1` when left out; and 1 to 16 SSH public keys for root.
+- **A drive** is `nvme`, `ssd` (SATA, not rotational) or `hdd` (SATA, 7200 rpm), with a capacity in GiB, and optionally a model (up to 40 printable ASCII characters) and a serial (up to 20). A serial left out is made from the ID, such as `SRV-7F3A-1`. The guest names it as a host file does: `nvme-<model>_<serial>` or `ata-<model>_<serial>` under `/dev/disk/by-id`, with spaces as underscores. Each drive is a sparse file: it takes the workstation's disk only as the guest writes.
+- **The image** is an ordinary Linux disk image, as distributions publish for clouds: qcow2 or raw, with cloud-init, booting through UEFI, and with no backing file. The engine copies it onto the first drive with `qemu-img`, and never changes the file named. The first drive must be at least the image's size; the guest grows its file system to the drive.
+- **The guest learns its address, gateway, resolver, hostname and root's keys** from cloud-init's NoCloud data source: a small read-only ISO 9660 drive labelled `cidata`, which the engine writes itself, on a SATA CD-ROM, so the guest sees no extra disk. It has no other user: log in as root with a key.
+- **Each server has UEFI firmware with its own variables,** copied from OVMF's template when it is created, so what an install leaves in them survives a stop and a start. No drive has a boot index: the firmware boots the first drive that boots, and keeps the boot order an install writes.
+- **The uplink** is a tap of the network daemon on the namespace's network, `a8s<network>-h<n>`, where the engine picks `n`, 0 to 999. It is made again on each start.
+- **systemd keeps the VM running,** as a transient unit of the user's systemd session, `autark8s-dev-<id>.service`, made on each start. QEMU runs as the user, with KVM, and logs to the journal. The engine may exit and the VM runs on; a new engine sees it. A unit that exists only while the VM runs leaves nothing to install and nothing stale after a restart of the workstation, and QEMU's arguments are made afresh on each start, as the network's number can change.
+- **The state** is what systemd shows now: `running`, `stopped`, `failed`, `starting` or `stopping`. After a restart of the workstation every server is `stopped`.
+- **Stop** is a provider's power-off: it asks the guest to shut down through QEMU's QMP socket, and cuts the power after 30 seconds. A stop of a stopped server, or a start of a running one, answers it as it is.
+- **Start** boots the server again from its drives, with the same hardware, address and firmware variables. When its namespace's network is missing, as after a restart of the workstation, it makes the network and the uplink again first.
+- **Remove** stops the VM, removes its unit, then its uplink, then its files, then its record. Removing a server that is not recorded succeeds.
+- **A request that is cut off is finished by the next one.** A server whose creation was cut off is listed as `creating`; the same create again, or `start`, finishes it, and `rm` removes it. A server whose removal was cut off is listed as `removing`, and the next `rm` finishes it. Each file is written beside its name and moved there once whole.
+- **The record holds what was asked for,** with the MAC address and serials the engine made.
+
+A server's files are in `$XDG_STATE_HOME/autark8s-dev/servers/<id>/`, by default `~/.local/state/autark8s-dev/servers/<id>/`:
+
+| File                       | Holds                                            |
+| -------------------------- | ------------------------------------------------ |
+| `drive0.raw`, `drive1.raw` | Each drive, in order; the first holds the image  |
+| `efivars.fd`               | The firmware's variables                         |
+| `seed.iso`                 | The seed drive cloud-init reads                  |
+| `console.log`              | The serial console, kept across stops and starts |
+
+Its QMP socket, while it runs, is `$XDG_RUNTIME_DIR/autark8s-dev/<id>.qmp`.
 
 ### The engine's requests
 
-| Request                    | Method and path                     | Body                               | Answer                        |
-| -------------------------- | ----------------------------------- | ---------------------------------- | ----------------------------- |
-| Create a namespace         | `PUT /v1/namespaces/{name}`         | `{"gateways":["198.51.100.1/24"]}` | The namespace                 |
-| List the namespaces        | `GET /v1/namespaces`                | none                               | `{"namespaces":[…]}`          |
-| Read a namespace           | `GET /v1/namespaces/{name}`         | none                               | The namespace                 |
-| Make a namespace's network | `PUT /v1/namespaces/{name}/network` | none                               | The namespace                 |
-| Remove a namespace         | `DELETE /v1/namespaces/{name}`      | none                               | 204                           |
-| Read the version           | `GET /v1/version`                   | none                               | `{"protocol":1,"engine":"…"}` |
+| Request                    | Method and path                      | Body                               | Answer                        |
+| -------------------------- | ------------------------------------ | ---------------------------------- | ----------------------------- |
+| Create a namespace         | `PUT /v1/namespaces/{name}`          | `{"gateways":["198.51.100.1/24"]}` | The namespace                 |
+| List the namespaces        | `GET /v1/namespaces`                 | none                               | `{"namespaces":[…]}`          |
+| Read a namespace           | `GET /v1/namespaces/{name}`          | none                               | The namespace                 |
+| Make a namespace's network | `PUT /v1/namespaces/{name}/network`  | none                               | The namespace                 |
+| Remove a namespace         | `DELETE /v1/namespaces/{name}`       | none                               | 204                           |
+| Create a server            | `POST /v1/servers`                   | The server's request               | The server                    |
+| List the servers           | `GET /v1/servers[?namespace={name}]` | none                               | `{"servers":[…]}`             |
+| Read a server              | `GET /v1/servers/{id}`               | none                               | The server                    |
+| Start a server             | `POST /v1/servers/{id}/start`        | none                               | The server                    |
+| Stop a server              | `POST /v1/servers/{id}/stop`         | none                               | The server                    |
+| Remove a server            | `DELETE /v1/servers/{id}`            | none                               | 204                           |
+| Read the version           | `GET /v1/version`                    | none                               | `{"protocol":1,"engine":"…"}` |
 
 A namespace is `{"name":"dev","network":0,"gateways":["198.51.100.1/24"],"state":"created","network_exists":true}`. `state` is `creating` until its network was made once, then `created`; `network_exists` says whether its bridge is on the workstation now, as `/sys/class/net` shows it. A client accepts a `state` it does not know. `network` can change when the network is made again, as when another user's network took the number while the workstation restarted.
+
+A server's request is `{"namespace":"dev","name":"web-1","image":"/images/debian-13.qcow2","memory_mib":2048,"cpus":2,"drives":[{"type":"nvme","capacity_gib":20,"model":"EXAMPLE NVME","serial":"S0001"}],"mac":"02:00:00:00:00:01","address":"198.51.100.10","resolver":"1.1.1.1","ssh_keys":["ssh-ed25519 AAAA… me@example"]}`; `name`, `mac`, `resolver`, `model` and `serial` may be left out. A server is its request with what the engine made filled in, and `id`, `gateway` (the namespace's, with its prefix length), `state` (`creating`, `created` or `removing`), `vm` (the state systemd shows), `unit`, `uplink` and `files`. A client accepts a `state` or `vm` it does not know. A create that names a server its namespace holds with the same request answers that server, finishing it and starting it; with another request it is refused.
 
 A failure answers as the network daemon's do, with the same codes, and with a `source`: `engine` for the engine's own, `netd` for one of the network daemon's, which keeps its code and puts its message after `the network daemon:`. When the network daemon cannot be reached, the code is `unavailable` (HTTP 503), and the message says what to do. A request the engine does not know answers `not_found` with the same body.
 
@@ -159,15 +200,36 @@ autark8s-dev namespace create <name> --gateway <address/prefix> [--gateway ...] 
 autark8s-dev namespace ls [--json]
 autark8s-dev namespace up <name> [--json]
 autark8s-dev namespace rm <name> [--json]
+
+autark8s-dev server create --namespace <name> [--name <name>] --image <path> --memory-mib <MiB> --cpus <n> \
+  --drive type=nvme|ssd|hdd,capacity_gib=<GiB>[,model=<model>][,serial=<serial>] [--drive ...] \
+  --address <address> --ssh-key <public key file> [--ssh-key ...] [--mac <MAC address>] [--resolver <address>] [--json]
+autark8s-dev server ls [--namespace <name>] [--json]
+autark8s-dev server show <id> [--json]
+autark8s-dev server stop <id> [--json]
+autark8s-dev server start <id> [--json]
+autark8s-dev server rm <id> [--json]
 ```
 
-- `ls` prints a table of each namespace's name, network number, gateways and status: `up`, `down` (its network is not on the workstation) or `creating`.
+For example, a server of one NVMe drive for the image and an HDD beside it:
+
+```sh
+autark8s-dev server create --namespace dev --name web-1 --image ~/images/debian-13-genericcloud-amd64.qcow2 \
+  --memory-mib 2048 --cpus 2 \
+  --drive type=nvme,capacity_gib=20,model="EXAMPLE NVME 960GB",serial=S0000001 --drive type=hdd,capacity_gib=4000 \
+  --address 198.51.100.10 --ssh-key ~/.ssh/id_ed25519.pub
+ssh root@198.51.100.10
+```
+
+- `namespace ls` prints a table of each namespace's name, network number, gateways and status: `up`, `down` (its network is not on the workstation) or `creating`.
+- `server ls` prints a table of each server's ID, name, namespace, address, hardware in short, and status: the VM's state, or `creating` or `removing`. `server show` prints every field of one server, with its unit, uplink, files and console.
+- `--ssh-key` reads a public key file; each line that is not empty or a comment is one key. A private key is refused.
 - `--json` prints the engine's answer as it is, for scripts, and a failure as the engine's error body on stderr.
 - It exits 0 when done, 1 when the request failed, with what to do next, and 2 when it was called wrongly.
 
 ## Install the engine
 
-On Linux with systemd, as yourself, after the network daemon (below). The engine reaches the network daemon with the groups your systemd user session started with. So, as with the `docker` group, after you join `autark8s-dev` start a new login session, or reboot, before the engine can reach the network daemon: until then a request that needs it answers that you may not open its socket.
+On Linux with systemd, as yourself, after the network daemon (below). Servers also need KVM open to you (`/dev/kvm`), QEMU with `qemu-img` (Fedora: `qemu-kvm qemu-img`; Debian: `qemu-system-x86 qemu-utils`) and OVMF (Fedora: `edk2-ovmf`; Debian: `ovmf`). The engine reaches the network daemon with the groups your systemd user session started with. So, as with the `docker` group, after you join `autark8s-dev` start a new login session, or reboot, before the engine can reach the network daemon: until then a request that needs it answers that you may not open its socket.
 
 ```sh
 cd dev-platform
@@ -183,7 +245,7 @@ autark8s-dev namespace ls
 
 ## Remove the engine
 
-Remove each namespace first, with `autark8s-dev namespace rm <name>`, then:
+Remove each namespace first, with `autark8s-dev namespace rm <name>`, which removes its servers, then:
 
 ```sh
 systemctl --user disable --now autark8s-dev-engined.socket
@@ -294,4 +356,4 @@ The Go tests run the engine against a fake network daemon, on a real record in a
 dev-platform/tests/engine-live/run
 ```
 
-Run it as yourself. It calls `sudo` to install the network daemon, and to make the group `autark8s-dev` and add you to it when needed. When your systemd user session is in the group, it installs the engine's user units without root, and the engine's socket starts it. When it is not, as just after joining, it starts the engine itself with `sg autark8s-dev` on the same socket, and its result says that the run does not prove socket activation with the group. It creates two namespaces, removes one, restarts the engine, makes the other's network again after removing it behind the engine, and removes everything it made. It starts no VM. Its header lists the checks. It refuses to run when the network daemon, the engine or its record is already installed; `--replace` lets it.
+Run it as yourself. It calls `sudo` to install the network daemon, and to make the group `autark8s-dev` and add you to it when needed. When your systemd user session is in the group, it installs the engine's user units without root, and the engine's socket starts it. When it is not, as just after joining, it starts the engine itself with `sg autark8s-dev` on the same socket, and its result says that the run does not prove socket activation with the group. It creates two namespaces, removes one, restarts the engine, makes the other's network again after removing it behind the engine, then creates three servers from a real image, reaches each over SSH and checks what it shows, stops and starts one, and removes everything it made. The image is the path in `SERVER_IMAGE`; without it, the run fetches Debian 13's generic cloud image into `.cache/host-vm/engine-live` (or under `$HOST_VM_CACHE`) and checks it against Debian's published SHA-512 sums. Its header lists the checks. It refuses to run when the network daemon, the engine or its record is already installed; `--replace` lets it.
