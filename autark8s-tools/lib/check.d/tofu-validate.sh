@@ -3,11 +3,13 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+# Downloaded providers are cached in $TF_PLUGIN_CACHE_DIR, or else the checked tree's .cache/tofu-providers, so a
+# later run downloads none: delete the folder to fetch them again. OpenTofu locks the cache, so runs may share it.
+
 # Every root module in tofu/clusters/ passes `tofu validate`. Passes when there are none.
 check_tofu_validate() {
-  local d out data cache bad=0
-  # One provider cache for the run: the roots share most of their providers.
-  cache=$(mktemp -d) || return 1
+  local d out data cache=${TF_PLUGIN_CACHE_DIR:-$REPO_ROOT/.cache/tofu-providers} bad=0
+  mkdir -p -- "$cache" || return 1
   for d in tofu/clusters/*/; do
     d=${d%/}
     [[ -d $d ]] || continue
@@ -20,6 +22,5 @@ check_tofu_validate() {
     fi
     rm -rf -- "$data"
   done
-  rm -rf -- "$cache"
   return "$bad"
 }

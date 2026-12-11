@@ -152,6 +152,11 @@ names=("${kept[@]}")
 # The checks run in parallel; results print in name order once all are done.
 results=$(mktemp -d) || die "mktemp failed"
 trap 'rm -rf -- "$results"' EXIT
+# Stopped by a signal, the run stops its checks and waits for them, then removes $results.
+trap 'trap "" INT TERM HUP; kill -TERM $(jobs -p) 2>/dev/null; wait; exit 1' INT TERM HUP
+# What the checks and the tools they run make with mktemp goes in $results too.
+export TMPDIR=$results/tmp
+mkdir "$TMPDIR"
 # Each cluster's tree, laid out once for every check that builds it.
 export CHECK_TREES=$results/trees
 mkdir "$CHECK_TREES"
@@ -160,6 +165,8 @@ for c in $(cd "$REPO_ROOT" && flux_clusters); do
 done
 for n in "${names[@]}"; do
   (
+    # A trapped signal waits for the command running, so the check's tools have stopped before $results goes.
+    trap 'exit 1' INT TERM HUP
     cd "$REPO_ROOT" && "check_${n//-/_}" >"$results/$n.out" 2>&1
     echo $? >"$results/$n.status"
   ) &
