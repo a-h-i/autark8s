@@ -1,22 +1,25 @@
 # The reboot playbook
 
 Reboots a host, unlocks its encrypted root with autark8s-unlock, and waits until it answers again.
-A dry run (--check) does nothing.
+A dry run (`--check`) does nothing.
 
 This page is generated from `playbooks/reboot.yml` in the host collection and the task files it runs: their header comments, task names and modules.
 
 ## Reading the diagrams
 
-Each diagram runs top to bottom. A dotted arrow branches to where a host's run can end. A box is a block or an included task file. An arrow's label is when the next step runs.
+Each diagram runs top to bottom, in the order the tasks run. A check ends the host's run where it stands when it fires; otherwise the run goes on down. An arrow's label is when the next step runs, and a dotted arrow is taken only when a task fails. A box is a block or an included task file.
 
 ```mermaid
-flowchart LR
+flowchart TB
   k1["A step"]:::step
   k2[["Runs on your machine"]]:::operator
   k3[/"Only shows something"/]:::inform
-  k4>"Halts unless the run has --yes"]:::halt
-  k5{{"Refuses: the host's run stops with an error"}}:::refuse
-  k6(["Stops: ends the host's run, or the role, without an error"]):::stop
+  k4>"Halts here unless the run has --yes"]:::halt
+  k5{{"Refuses here: the host's run stops with an error"}}:::refuse
+  k6(["Stops here: the host's run, or the role, ends without an error"]):::stop
+  k1 ~~~ k4
+  k2 ~~~ k5
+  k3 ~~~ k6
 ```
 
 ## Reboot a host and unlock it

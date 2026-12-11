@@ -79,30 +79,20 @@ func TestEachKindIsDetected(t *testing.T) {
 	}
 }
 
-func TestEndsBranchOffTheMainPath(t *testing.T) {
-	out := fixture(t, "ends")
-	first, _ := node(t, out, "First")
-	ref, _ := node(t, out, "Refuse")
-	dry, _ := node(t, out, "Stop the dry run here")
-	hlt, _ := node(t, out, "Halt")
-	second, _ := node(t, out, "Second")
-	third, _ := node(t, out, "Third")
-	wait, _ := node(t, out, "Wait for …")
-	for _, e := range [][4]string{
-		{first, "-.->", "", ref}, {first, "-->", "dry run", dry}, {first, "-.->", "not a dry run", hlt},
-		{first, "-->", "not a dry run", second}, {second, "-->", "", third}, {third, "-->", "", wait},
-	} {
-		if !hasEdge(out, e[0], e[1], e[2], e[3]) {
-			t.Errorf("no edge %v in:\n%s", e, out)
+func TestEveryStepAndCheckIsOnOnePath(t *testing.T) {
+	out := fixture(t, "path")
+	var ids []string
+	for _, label := range []string{"First", "Refuse", "Stop the dry run here", "Halt", "Second", "Third", "Wait for …"} {
+		id, _ := node(t, out, label)
+		ids = append(ids, id)
+	}
+	for i, label := range []string{"", "dry run", "not a dry run", "not a dry run", "", ""} {
+		if !hasEdge(out, ids[i], "-->", label, ids[i+1]) {
+			t.Errorf("no edge %s -->|%s| %s in:\n%s", ids[i], label, ids[i+1], out)
 		}
 	}
-	for _, from := range []string{ref, dry, hlt} {
-		if strings.Contains(out, "\n  "+from+" -") {
-			t.Errorf("%s leads on:\n%s", from, out)
-		}
-	}
-	if strings.Contains(out, "some_var") {
-		t.Errorf("a raw condition is printed:\n%s", out)
+	if strings.Count(out, "-->") != len(ids)-1 || strings.Contains(out, "some_var") {
+		t.Errorf("the path branches, or a raw condition is printed:\n%s", out)
 	}
 }
 
@@ -117,6 +107,11 @@ func TestBlocksAndIncludesArePhases(t *testing.T) {
 		if !regexp.MustCompile(want).MatchString(out) {
 			t.Errorf("no match for %s in:\n%s", want, out)
 		}
+	}
+	inside, _ := node(t, out, "Inside the block")
+	failed, _ := node(t, out, "Say it failed")
+	if !regexp.MustCompile(`\n  `+inside+` -\.->\|"a task fails"\| n\d+\n`).MatchString(out) || strings.Contains(out, failed+" -") {
+		t.Errorf("no dotted edge from the block to its rescue, or the rescue leads on:\n%s", out)
 	}
 	node(t, out, "Ping every address")
 	node(t, out, "Send a probe")
@@ -134,7 +129,7 @@ func TestPageOpensWithHeaderAndOverview(t *testing.T) {
 		"roles/one/tasks/main.yml": "---\n- name: A\n  ansible.builtin.command: a\n",
 		"roles/two/tasks/main.yml": "---\n- name: B\n  ansible.builtin.command: b\n",
 	})
-	if !strings.HasPrefix(out, "# The demo playbook\n\nSets up a demo host: --limit &lt;host&gt;, `<host>`.\n") {
+	if !strings.HasPrefix(out, "# The demo playbook\n\nSets up a demo host: `--limit` &lt;host&gt;, `<host>`.\n") {
 		t.Errorf("the page doesn't open with its header:\n%s", out)
 	}
 	overview := "## The roles in order\n\n```mermaid\nflowchart TB\n  r1[\"one\"]:::step\n  r2[\"two\"]:::step\n  r1 --> r2\n```\n"

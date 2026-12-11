@@ -21,9 +21,6 @@ const (
 	operator kind = "operator"
 )
 
-// side reports whether a node of the kind ends the host's run, or the role, when it fires.
-func (k kind) side() bool { return k == refuse || k == halt || k == stop }
-
 // item is a task, or a phase: a named block or an included task file.
 type item struct {
 	label string

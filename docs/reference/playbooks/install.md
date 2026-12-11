@@ -1,28 +1,31 @@
 # The install playbook
 
-Erases and installs each host the limit names, from whatever Linux it runs: --limit &lt;host&gt;[,&lt;host&gt;...].
+Erases and installs each host the limit names, from whatever Linux it runs: `--limit` &lt;host&gt;[,&lt;host&gt;...].
 
 This page is generated from `playbooks/install.yml` in the host collection and the task files it runs: their header comments, task names and modules.
 
 ## Reading the diagrams
 
-Each diagram runs top to bottom. A dotted arrow branches to where a host's run can end. A box is a block or an included task file. An arrow's label is when the next step runs.
+Each diagram runs top to bottom, in the order the tasks run. A check ends the host's run where it stands when it fires; otherwise the run goes on down. An arrow's label is when the next step runs, and a dotted arrow is taken only when a task fails. A box is a block or an included task file.
 
 ```mermaid
-flowchart LR
+flowchart TB
   k1["A step"]:::step
   k2[["Runs on your machine"]]:::operator
   k3[/"Only shows something"/]:::inform
-  k4>"Halts unless the run has --yes"]:::halt
-  k5{{"Refuses: the host's run stops with an error"}}:::refuse
-  k6(["Stops: ends the host's run, or the role, without an error"]):::stop
+  k4>"Halts here unless the run has --yes"]:::halt
+  k5{{"Refuses here: the host's run stops with an error"}}:::refuse
+  k6(["Stops here: the host's run, or the role, ends without an error"]):::stop
+  k1 ~~~ k4
+  k2 ~~~ k5
+  k3 ~~~ k6
 ```
 
 ## install
 
 From `roles/install/tasks/install_run.yml`.
 
-A read-only observation, the guard and the plan; then, outside --check, the jump into the installer, the install and the proof.
+A read-only observation, the guard and the plan; then, outside `--check`, the jump into the installer, the install and the proof.
 Every task is per host: a host that is refused, halts or fails leaves the others to go on.
 
 ```mermaid
@@ -107,13 +110,14 @@ flowchart TB
     n66["Stop the stream of the installer's logs"]:::step
     n67[["Remove this run's known_hosts file and what it streamed"]]:::operator
   end
+  n1 --> n3
   n3 --> n4
   n4 --> n5
   n5 --> n6
   n6 --> n7
   n7 --> n8
-  n8 -.-> n9
-  n8 --> n10
+  n8 --> n9
+  n9 --> n10
   n10 --> n11
   n11 --> n12
   n12 --> n13
@@ -122,36 +126,36 @@ flowchart TB
   n16 --> n17
   n17 --> n18
   n18 --> n19
-  n19 -.-> n20
-  n19 -->|"dry run"| n21
-  n19 -.->|"not a dry run"| n22
-  n19 -.->|"not a dry run"| n24
-  n19 -->|"not a dry run"| n26
+  n19 --> n20
+  n20 -->|"dry run"| n21
+  n21 -->|"not a dry run"| n22
+  n22 -->|"not a dry run"| n24
+  n24 --> n26
   n26 --> n27
   n27 --> n28
   n28 --> n29
-  n29 -.-> n30
-  n32 -.-> n33
-  p25 -.-> p31
-  n29 --> n34
+  n29 --> n30
+  n30 -.->|"a task fails"| n32
+  n32 --> n33
+  n30 --> n34
   n34 --> n35
   n35 --> n37
-  n37 -.-> n38
-  n37 --> n39
+  n37 --> n38
+  n38 --> n39
   n39 --> n40
   n40 -->|"not a dry run"| n43
   n43 --> n44
   n44 --> n45
   n45 --> n47
-  p46 -.-> p48
+  n47 -.->|"a task fails"| n49
   n47 --> n50
   n50 --> n51
   n51 --> n53
   n53 --> n54
-  n54 -.-> n55
-  n54 -.-> n56
-  n54 -.-> n57
-  n54 --> n58
+  n54 --> n55
+  n55 --> n56
+  n56 --> n57
+  n57 --> n58
   n58 --> n59
   n59 -->|"not a dry run"| n61
   n61 --> n62

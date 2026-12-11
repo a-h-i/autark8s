@@ -7,16 +7,19 @@ This page is generated from `playbooks/host.yml` in the host collection and the 
 
 ## Reading the diagrams
 
-Each diagram runs top to bottom. A dotted arrow branches to where a host's run can end. A box is a block or an included task file. An arrow's label is when the next step runs.
+Each diagram runs top to bottom, in the order the tasks run. A check ends the host's run where it stands when it fires; otherwise the run goes on down. An arrow's label is when the next step runs, and a dotted arrow is taken only when a task fails. A box is a block or an included task file.
 
 ```mermaid
-flowchart LR
+flowchart TB
   k1["A step"]:::step
   k2[["Runs on your machine"]]:::operator
   k3[/"Only shows something"/]:::inform
-  k4>"Halts unless the run has --yes"]:::halt
-  k5{{"Refuses: the host's run stops with an error"}}:::refuse
-  k6(["Stops: ends the host's run, or the role, without an error"]):::stop
+  k4>"Halts here unless the run has --yes"]:::halt
+  k5{{"Refuses here: the host's run stops with an error"}}:::refuse
+  k6(["Stops here: the host's run, or the role, ends without an error"]):::stop
+  k1 ~~~ k4
+  k2 ~~~ k5
+  k3 ~~~ k6
 ```
 
 ## The roles in order
@@ -66,8 +69,8 @@ flowchart TB
   n4 --> n5
   n5 --> n6
   n6 --> n7
-  n7 -.-> n8
-  n7 --> n9
+  n7 --> n8
+  n8 --> n9
   n9 --> n10
   n10 --> n11
   n11 --> n12
@@ -98,6 +101,7 @@ From `roles/resolvers/tasks/main.yml`.
 flowchart TB
   n1{{"Refuse a host without its resolvers"}}:::refuse
   n2["Have NetworkManager use the resolvers for every name, whatever a connection's profile lists"]:::step
+  n1 --> n2
 ```
 
 ## ssh
@@ -109,8 +113,8 @@ flowchart TB
   n1["Allow root by key only, and no passwords"]:::step
   n2{{"Check an admin has an SSH key, as removing every key locks everyone out"}}:::refuse
   n3["Authorise exactly the admins' keys for root"]:::step
-  n1 -.-> n2
-  n1 --> n3
+  n1 --> n2
+  n2 --> n3
 ```
 
 ## storage
@@ -184,6 +188,7 @@ flowchart TB
     n59["List the files in /etc/luks"]:::step
     n60[/"Report files in /etc/luks that no volume group uses"/]:::inform
   end
+  n1 --> n2
   n2 -->|"not a dry run"| n3
   n3 -->|"not a dry run"| n5
   n5 --> n7
@@ -197,8 +202,8 @@ flowchart TB
   n14 --> n15
   n15 --> n16
   n16 --> n17
-  n17 -.-> n18
-  n17 --> n19
+  n17 --> n18
+  n18 --> n19
   n19 --> n20
   n20 --> n21
   n21 --> n22
@@ -209,20 +214,20 @@ flowchart TB
   n26 --> n27
   n27 --> n28
   n28 --> n29
-  n29 -.-> n30
-  n29 -->|"not a dry run"| n31
+  n29 --> n30
+  n30 -->|"not a dry run"| n31
   n31 -->|"not a dry run"| n32
   n32 --> n33
   n33 -->|"not a dry run"| n35
-  n35 -.-> n36
-  n35 --> n37
+  n35 --> n36
+  n36 --> n37
   n37 --> n38
   n38 --> n39
   n39 --> n40
   n40 --> n41
   n41 --> n42
-  n42 -.-> n43
-  n42 --> n44
+  n42 --> n43
+  n43 --> n44
   n44 --> n45
   n45 --> n46
   n46 --> n47
@@ -230,8 +235,8 @@ flowchart TB
   n48 --> n49
   n49 --> n50
   n50 --> n51
-  n51 -.-> n52
-  n51 --> n53
+  n51 --> n52
+  n52 --> n53
   n53 --> n54
   n54 --> n55
   n55 --> n56
@@ -343,8 +348,8 @@ flowchart TB
   n8 --> n9
   n9 --> n11
   n11 --> n12
-  n12 -.-> n13
-  n12 --> n14
+  n12 --> n13
+  n13 --> n14
   n14 --> n15
   n15 --> n16
   n16 --> n17
@@ -362,19 +367,19 @@ flowchart TB
   n32 --> n34
   n34 --> n35
   n35 --> n36
-  n36 -.-> n37
-  n36 --> n38
+  n36 --> n37
+  n37 --> n38
   n38 --> n39
   n39 --> n41
   n41 --> n42
   n42 --> n43
   n43 --> n44
-  n44 -.-> n45
-  n47 -.-> n48
-  p31 -.-> p46
-  n44 --> n49
-  n49 -.-> n50
-  n49 --> n52
+  n44 --> n45
+  n45 -.->|"a task fails"| n47
+  n47 --> n48
+  n45 --> n49
+  n49 --> n50
+  n50 --> n52
 ```
 
 ## nftables
@@ -396,6 +401,7 @@ flowchart TB
   n10[/"Say what a dry run can't show before the firewall's unit is installed"/]:::inform
   n11(["End the role in a dry run before the firewall's unit is installed"]):::stop
   n12["Run the firewall"]:::step
+  n2 --> n3
   n3 --> n4
   n4 --> n5
   n5 --> n6
@@ -403,8 +409,8 @@ flowchart TB
   n7 --> n8
   n8 --> n9
   n9 --> n10
-  n10 -.-> n11
-  n10 --> n12
+  n10 --> n11
+  n11 --> n12
 ```
 
 ## api_proxy
@@ -425,6 +431,7 @@ flowchart TB
     n9["Read the local SELinux port labels"]:::step
     n10["Remove the API proxy's SELinux port labels"]:::step
   end
+  n1 --> n3
   n3 --> n4
   n4 --> n5
   n5 --> n7
@@ -460,11 +467,11 @@ flowchart TB
   n8["Run the exporter unprivileged, on localhost only"]:::step
   n9["Run the libvirt exporter"]:::step
   n1 --> n2
-  n2 -.-> n3
-  n2 --> n4
+  n2 --> n3
+  n3 --> n4
   n4 --> n5
-  n5 -.-> n6
-  n5 --> n7
+  n5 --> n6
+  n6 --> n7
   n7 --> n8
   n8 --> n9
 ```
@@ -486,8 +493,8 @@ flowchart TB
   n9["Write the self-test and report units"]:::step
   n10["Run the self-test and report timers"]:::step
   n1 --> n2
-  n2 -.-> n3
-  n2 --> n4
+  n2 --> n3
+  n3 --> n4
   n4 --> n5
   n5 --> n6
   n6 --> n7
@@ -512,12 +519,13 @@ flowchart TB
   n7["Find the collectors that still run outside their domain"]:::step
   n8{{"Refuse to enforce while a restarted collector stays outside its domain"}}:::refuse
   n9["Enforce SELinux"]:::step
+  n1 --> n3
   n3 --> n4
   n4 --> n5
   n5 --> n6
   n6 --> n7
-  n7 -.-> n8
-  n7 --> n9
+  n7 --> n8
+  n8 --> n9
 ```
 
 ## alloy
@@ -538,12 +546,13 @@ flowchart TB
   n10["Give Alloy the ingest password"]:::step
   n11["Write Alloy's config"]:::step
   n12["Run Alloy"]:::step
+  n1 --> n2
   n2 --> n3
-  n3 -.-> n4
-  n3 --> n5
+  n3 --> n4
+  n4 --> n5
   n5 --> n6
-  n6 -.-> n7
-  n6 --> n8
+  n6 --> n7
+  n7 --> n8
   n8 --> n9
   n9 --> n10
   n10 --> n11
