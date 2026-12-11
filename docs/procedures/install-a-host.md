@@ -7,7 +7,7 @@ Installs a server from its host file and sets it up to run VMs. It is a step of 
 
 Run every command from the repo root. `<host>` is the host's name and `<ip>` its main IPv4 address. Steps marked **(encrypted)** are only for a host with an encrypted root.
 
-`autark8s-ansible <playbook> <host>...` is a dry run, of one host or several. `--apply` makes it real, and arguments after `--` go to `ansible-playbook`.
+`autark8s-ansible <playbook> <host>...` is a dry run, of one host or several. `--apply` makes it real, and arguments after `--` go to `ansible-playbook`. What each playbook does, step by step, and where it can stop: [install](../reference/playbooks/install.md), [storage](../reference/playbooks/storage.md), [host](../reference/playbooks/host.md), [reboot](../reference/playbooks/reboot.md).
 
 When a step fails or refuses, the pages in [docs/troubleshooting/](../troubleshooting/README.md) say what to look at.
 
