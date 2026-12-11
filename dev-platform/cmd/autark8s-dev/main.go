@@ -35,7 +35,7 @@ const usage = "Usage: autark8s-dev namespace|server|vswitch <command>\n\n" +
 	"  namespace up <name> [--json]\n" +
 	"      make a namespace's network again, as after a restart of the workstation\n" +
 	"  namespace rm <name> [--json]\n" +
-	"      remove a namespace's servers and network, then the namespace\n\n" +
+	"      remove a namespace's servers, vSwitches and network, then the namespace\n\n" +
 	"Servers:\n" +
 	"  server create --namespace <name> [--name <name>] --image <path> --memory-mib <MiB> --cpus <n>\n" +
 	"                --drive type=nvme|ssd|hdd,capacity_gib=<GiB>[,model=<model>][,serial=<serial>] [--drive ...]\n" +
@@ -555,7 +555,11 @@ func showVSwitch(w io.Writer, asJSON bool, v protocol.ProviderVSwitch, servers [
 	for _, gateway := range v.Gateways {
 		row("Gateway", "%s", gateway)
 	}
-	row("Interface", "%s", v.Interface)
+	if v.Interface == "" {
+		row("Interface", "missing: run autark8s-dev namespace up %s to make it again", v.Namespace)
+	} else {
+		row("Interface", "%s", v.Interface)
+	}
 	if len(v.Servers) == 0 {
 		row("Servers", "none")
 	}

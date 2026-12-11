@@ -377,6 +377,22 @@ func TestVSwitchShowNamesItsServers(t *testing.T) {
 	}
 }
 
+func TestVSwitchShowSaysItsInterfaceIsMissing(t *testing.T) {
+	missing := private
+	missing.Interface = ""
+	fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/servers" {
+			_ = json.NewEncoder(w).Encode(protocol.ServerList{})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(missing)
+	})
+	_, stdout, _ := cli("vswitch", "show", "vsw-91c2")
+	if !strings.Contains(stdout, "Interface:  missing: run autark8s-dev namespace up dev to make it again") {
+		t.Fatalf("printed:\n%s", stdout)
+	}
+}
+
 func TestVSwitchAttachDetachRemoveSendTheirRequests(t *testing.T) {
 	requests := fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodDelete && !strings.Contains(r.URL.Path, "/servers/") {

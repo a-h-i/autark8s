@@ -129,8 +129,8 @@ func (e *Engine) Create(ctx context.Context, name string, spec protocol.Namespac
 	return e.makeNetwork(ctx, ns)
 }
 
-// MakeNetwork makes a recorded namespace's network again, as after a restart of the workstation; it finishes a
-// namespace still being created.
+// MakeNetwork makes a recorded namespace's network and its created vSwitches again, as after a restart of the
+// workstation; it finishes a namespace still being created. A vSwitch the network daemon refuses leaves the others made.
 func (e *Engine) MakeNetwork(ctx context.Context, name string) (protocol.Namespace, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -138,7 +138,12 @@ func (e *Engine) MakeNetwork(ctx context.Context, name string) (protocol.Namespa
 	if err != nil {
 		return protocol.Namespace{}, err
 	}
-	return e.makeNetwork(ctx, ns)
+	made, err := e.makeNetwork(ctx, ns)
+	if err != nil {
+		return protocol.Namespace{}, err
+	}
+	ns.Network = made.Network
+	return made, e.makeVSwitches(ctx, ns)
 }
 
 // Get reads one namespace.
@@ -210,7 +215,7 @@ func (e *Engine) Remove(ctx context.Context, name string) error {
 	return e.store.inTx(ctx, func(tx *sql.Tx) error { return remove(ctx, tx, name) })
 }
 
-// makeNetwork asks the network daemon for a namespace's network with its created vSwitches, and records it as created.
+// makeNetwork asks the network daemon for a namespace's network, and records it as created.
 // A number another user's network holds is given up for the next free one. A namespace never created is forgotten when
 // the daemon refused it and made nothing. A network made for a namespace removed meanwhile is removed.
 func (e *Engine) makeNetwork(ctx context.Context, ns record) (protocol.Namespace, error) {
@@ -230,9 +235,6 @@ func (e *Engine) makeNetwork(ctx context.Context, ns record) (protocol.Namespace
 					fromNetworkDaemon(e.networks.RemoveNetwork(ctx, ns.Network)))
 			}
 			if err != nil {
-				return protocol.Namespace{}, err
-			}
-			if err := e.makeVSwitches(ctx, ns); err != nil {
 				return protocol.Namespace{}, err
 			}
 			return e.view(ns)

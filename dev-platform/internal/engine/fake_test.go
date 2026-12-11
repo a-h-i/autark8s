@@ -72,6 +72,10 @@ type fakeNetd struct {
 	stalls map[string]bool
 	// vswitchRefusal: the answer to every create request for a vSwitch, made before anything is made.
 	vswitchRefusal *protocol.Error
+	// refusedVLAN: when set, vswitchRefusal answers only the create requests for this VLAN ID.
+	refusedVLAN int
+	// vswitchRemoveFailure: the answer to the next remove request for a vSwitch.
+	vswitchRemoveFailure *protocol.Error
 	// attachFailure: the answer to the next attach request.
 	attachFailure *protocol.Error
 	// vswitchCreates counts the create requests for a vSwitch.
@@ -112,6 +116,16 @@ func (f *fakeNetd) vswitch(network, vlan int) ([]netip.Prefix, bool) {
 	defer f.mu.Unlock()
 	gateways, ok := f.vswitches[network][vlan]
 	return gateways, ok
+}
+
+// setVSwitch puts a vSwitch on a network, as a daemon that made it after its caller gave up.
+func (f *fakeNetd) setVSwitch(network, vlan int, gateways []netip.Prefix) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.vswitches[network] == nil {
+		f.vswitches[network] = map[int][]netip.Prefix{}
+	}
+	f.vswitches[network][vlan] = gateways
 }
 
 // vswitchCount is how many vSwitches the network daemon holds on every network.
@@ -171,13 +185,18 @@ func (f *fakeNetd) vswitchHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if kind == "vswitch" {
 		if r.Method == http.MethodDelete {
+			if e := f.vswitchRemoveFailure; e != nil {
+				f.vswitchRemoveFailure = nil
+				refuse(e)
+				return
+			}
 			delete(f.vswitches[network], vlan)
 			delete(f.attached[network], vlan)
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 		f.vswitchCreates++
-		if f.vswitchRefusal != nil {
+		if f.vswitchRefusal != nil && (f.refusedVLAN == 0 || f.refusedVLAN == vlan) {
 			refuse(f.vswitchRefusal)
 			return
 		}
