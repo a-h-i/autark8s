@@ -116,6 +116,29 @@ func NewHandler(e *Engine) http.Handler {
 	handle("POST /v1/servers/{id}/reset", func(r *http.Request) (any, error) {
 		return e.ResetServer(r.Context(), r.PathValue("id"))
 	})
+	handle("GET /v1/vswitches", func(r *http.Request) (any, error) {
+		switches, err := e.VSwitches(r.Context(), r.URL.Query().Get("namespace"))
+		return protocol.ProviderVSwitchList{VSwitches: switches}, err
+	})
+	handle("POST /v1/vswitches", func(r *http.Request) (any, error) {
+		var spec protocol.ProviderVSwitchSpec
+		if err := readBody(r, &spec); err != nil {
+			return nil, err
+		}
+		return e.CreateVSwitch(r.Context(), spec)
+	})
+	handle("GET /v1/vswitches/{id}", func(r *http.Request) (any, error) {
+		return e.VSwitch(r.Context(), r.PathValue("id"))
+	})
+	handle("DELETE /v1/vswitches/{id}", func(r *http.Request) (any, error) {
+		return nil, e.RemoveVSwitch(r.Context(), r.PathValue("id"))
+	})
+	handle("PUT /v1/vswitches/{id}/servers/{server}", func(r *http.Request) (any, error) {
+		return e.Attach(r.Context(), r.PathValue("id"), r.PathValue("server"))
+	})
+	handle("DELETE /v1/vswitches/{id}/servers/{server}", func(r *http.Request) (any, error) {
+		return e.Detach(r.Context(), r.PathValue("id"), r.PathValue("server"))
+	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		limit := timeout(r)
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), limit)

@@ -64,6 +64,161 @@ type fakeNetd struct {
 	uplinkRemoveFailure *protocol.Error
 	// held says whether a VM holds a tap open.
 	held func(tap string) bool
+	// vswitches are the vSwitches made on each network: their gateways, by VLAN ID.
+	vswitches map[int]map[int][]netip.Prefix
+	// attached are the hosts whose uplinks carry each vSwitch's VLAN, on each network.
+	attached map[int]map[int]map[int]bool
+	// stalls: the requests, as "PUT vswitch" or "DELETE attachment", that wait until their caller gives up.
+	stalls map[string]bool
+	// vswitchRefusal: the answer to every create request for a vSwitch, made before anything is made.
+	vswitchRefusal *protocol.Error
+	// attachFailure: the answer to the next attach request.
+	attachFailure *protocol.Error
+	// vswitchCreates counts the create requests for a vSwitch.
+	vswitchCreates int
+}
+
+func (f *fakeNetd) Link(name string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for network, n := range f.networks {
+		if !n.leftover && name == fmt.Sprintf("a8s%d", network) {
+			return true, nil
+		}
+		for host := range f.uplinks[network] {
+			if name == fmt.Sprintf("a8s%d-h%d", network, host) {
+				return true, nil
+			}
+		}
+		for vlan := range f.vswitches[network] {
+			if name == fmt.Sprintf("a8s%d.%d", network, vlan) {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
+
+// stallOn sets whether a kind of request waits until its caller gives up.
+func (f *fakeNetd) stallOn(request string, on bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.stalls[request] = on
+}
+
+// vswitch reads the gateways of a vSwitch the network daemon holds.
+func (f *fakeNetd) vswitch(network, vlan int) ([]netip.Prefix, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	gateways, ok := f.vswitches[network][vlan]
+	return gateways, ok
+}
+
+// vswitchCount is how many vSwitches the network daemon holds on every network.
+func (f *fakeNetd) vswitchCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, vlans := range f.vswitches {
+		n += len(vlans)
+	}
+	return n
+}
+
+// carries says whether a host's uplink carries a vSwitch's VLAN.
+func (f *fakeNetd) carries(network, vlan, host int) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.attached[network][vlan][host]
+}
+
+// vswitchHTTP answers the requests for a vSwitch and for a host's attachment to it.
+func (f *fakeNetd) vswitchHTTP(w http.ResponseWriter, r *http.Request) {
+	network, err1 := strconv.Atoi(r.PathValue("network"))
+	vlan, err2 := strconv.Atoi(r.PathValue("vlan"))
+	if err1 != nil || err2 != nil {
+		http.Error(w, "bad path", http.StatusBadRequest)
+		return
+	}
+	refuse := func(e *protocol.Error) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(e.Status())
+		_ = json.NewEncoder(w).Encode(protocol.ErrorBody{Error: e})
+	}
+	kind := "vswitch"
+	if r.PathValue("host") != "" {
+		kind = "attachment"
+	}
+	f.mu.Lock()
+	if f.stalls[r.Method+" "+kind] {
+		f.mu.Unlock()
+		<-r.Context().Done()
+		return
+	}
+	defer f.mu.Unlock()
+	n, ok := f.networks[network]
+	switch {
+	case !ok:
+		refuse(&protocol.Error{Code: protocol.CodeNotFound, Message: fmt.Sprintf("network %d does not exist", network)})
+		return
+	case n.owner != me:
+		refuse(&protocol.Error{Code: protocol.CodeRefused, Message: fmt.Sprintf("network %d belongs to another user", network)})
+		return
+	}
+	if f.vswitches[network] == nil {
+		f.vswitches[network] = map[int][]netip.Prefix{}
+		f.attached[network] = map[int]map[int]bool{}
+	}
+	if kind == "vswitch" {
+		if r.Method == http.MethodDelete {
+			delete(f.vswitches[network], vlan)
+			delete(f.attached[network], vlan)
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		f.vswitchCreates++
+		if f.vswitchRefusal != nil {
+			refuse(f.vswitchRefusal)
+			return
+		}
+		var spec protocol.VSwitchSpec
+		if err := json.NewDecoder(r.Body).Decode(&spec); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		f.vswitches[network][vlan] = spec.Gateways
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(protocol.VSwitch{Network: network, VLAN: vlan, Name: fmt.Sprintf("a8s%d.%d", network, vlan), Gateways: spec.Gateways})
+		return
+	}
+	host, err := strconv.Atoi(r.PathValue("host"))
+	if err != nil {
+		http.Error(w, "bad host", http.StatusBadRequest)
+		return
+	}
+	if _, ok := f.vswitches[network][vlan]; !ok {
+		refuse(&protocol.Error{Code: protocol.CodeNotFound, Message: fmt.Sprintf("network %d has no vSwitch %d", network, vlan)})
+		return
+	}
+	if !f.uplinks[network][host] {
+		refuse(&protocol.Error{Code: protocol.CodeNotFound, Message: fmt.Sprintf("network %d has no uplink for host %d", network, host)})
+		return
+	}
+	if r.Method == http.MethodDelete {
+		delete(f.attached[network][vlan], host)
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if e := f.attachFailure; e != nil {
+		f.attachFailure = nil
+		refuse(e)
+		return
+	}
+	if f.attached[network][vlan] == nil {
+		f.attached[network][vlan] = map[int]bool{}
+	}
+	f.attached[network][vlan][host] = true
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (f *fakeNetd) Bridge(network int) (Bridge, error) {
@@ -88,6 +243,8 @@ func (f *fakeNetd) reboot() {
 	defer f.mu.Unlock()
 	f.networks = map[int]fakeNetwork{}
 	f.uplinks = map[int]map[int]bool{}
+	f.vswitches = map[int]map[int][]netip.Prefix{}
+	f.attached = map[int]map[int]map[int]bool{}
 }
 
 // uplinkCount is how many uplinks the network daemon holds on every network.
@@ -142,6 +299,9 @@ func (f *fakeNetd) uplinkHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		delete(f.uplinks[network], host)
+		for _, hosts := range f.attached[network] {
+			delete(hosts, host)
+		}
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
@@ -219,6 +379,8 @@ func (f *fakeNetd) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		delete(f.networks, network)
 		delete(f.uplinks, network)
+		delete(f.vswitches, network)
+		delete(f.attached, network)
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
@@ -436,7 +598,8 @@ type world struct {
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
-	w := &world{t: t, dir: socketDir(t), netd: &fakeNetd{networks: map[int]fakeNetwork{}, takenFirst: map[int]bool{}, uplinks: map[int]map[int]bool{}},
+	w := &world{t: t, dir: socketDir(t), netd: &fakeNetd{networks: map[int]fakeNetwork{}, takenFirst: map[int]bool{}, uplinks: map[int]map[int]bool{},
+		vswitches: map[int]map[int][]netip.Prefix{}, attached: map[int]map[int]map[int]bool{}, stalls: map[string]bool{}},
 		machines: &fakeMachines{vms: map[string]*fakeVM{}}, images: &fakeImages{}}
 	w.netd.held = w.machines.holds
 	firmware := Firmware{Code: filepath.Join(w.dir, "OVMF_CODE.fd"), Vars: filepath.Join(w.dir, "OVMF_VARS.fd")}
@@ -465,6 +628,10 @@ func newWorld(t *testing.T) *world {
 	mux.Handle("DELETE /v1/networks/{network}", w.netd)
 	mux.HandleFunc("PUT /v1/networks/{network}/uplinks/{host}", w.netd.uplinkHTTP)
 	mux.HandleFunc("DELETE /v1/networks/{network}/uplinks/{host}", w.netd.uplinkHTTP)
+	mux.HandleFunc("PUT /v1/networks/{network}/vswitches/{vlan}", w.netd.vswitchHTTP)
+	mux.HandleFunc("DELETE /v1/networks/{network}/vswitches/{vlan}", w.netd.vswitchHTTP)
+	mux.HandleFunc("PUT /v1/networks/{network}/vswitches/{vlan}/uplinks/{host}", w.netd.vswitchHTTP)
+	mux.HandleFunc("DELETE /v1/networks/{network}/vswitches/{vlan}/uplinks/{host}", w.netd.vswitchHTTP)
 	netd := &http.Server{Handler: mux}
 	go func() { _ = netd.Serve(listener) }()
 	t.Cleanup(func() { _ = netd.Close() })

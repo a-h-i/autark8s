@@ -30,6 +30,8 @@ const (
 // Kernel reads the workstation's networks, without root.
 type Kernel interface {
 	Bridge(network int) (Bridge, error)
+	// Link says whether an interface of a name exists.
+	Link(name string) (bool, error)
 }
 
 // Sysfs reads the networks from /sys/class/net, by the name and alias the network daemon gives a network's bridge.
@@ -59,6 +61,19 @@ func (s Sysfs) Bridge(network int) (Bridge, error) {
 		return BridgeLeftover, nil
 	default:
 		return BridgeOther, nil
+	}
+}
+
+// Link says whether /sys/class/net holds an interface of the name.
+func (s Sysfs) Link(name string) (bool, error) {
+	_, err := os.Lstat(filepath.Join(s.Root, name))
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, fs.ErrNotExist):
+		return false, nil
+	default:
+		return false, err
 	}
 }
 

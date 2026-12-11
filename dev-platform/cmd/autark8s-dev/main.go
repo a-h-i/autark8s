@@ -17,6 +17,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -25,7 +26,7 @@ import (
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
-const usage = "Usage: autark8s-dev namespace|server <command>\n\n" +
+const usage = "Usage: autark8s-dev namespace|server|vswitch <command>\n\n" +
 	"Namespaces:\n" +
 	"  namespace create <name> --gateway <address/prefix> [--gateway ...] [--json]\n" +
 	"      record a namespace and make its network\n" +
@@ -52,7 +53,20 @@ const usage = "Usage: autark8s-dev namespace|server <command>\n\n" +
 	"  server reset <id> [--json]\n" +
 	"      reset a running server without asking its guest, as a provider's hardware reset does\n" +
 	"  server rm <id> [--json]\n" +
-	"      stop a server and remove it with its drives and uplink\n"
+	"      stop a server and remove it with its drives and uplink, detached from every vSwitch\n\n" +
+	"vSwitches:\n" +
+	"  vswitch create --namespace <name> [--name <name>] --vlan <ID> --gateway <address/prefix> [--gateway ...] [--json]\n" +
+	"      create a vSwitch on a VLAN ID, 4000 to 4091, with the workstation's gateway on each of its subnets\n" +
+	"  vswitch ls [--namespace <name>] [--json]\n" +
+	"      list every vSwitch, or one namespace's\n" +
+	"  vswitch show <id> [--json]\n" +
+	"      show one vSwitch in full, with the servers attached to it\n" +
+	"  vswitch attach <id> <server id> [--json]\n" +
+	"      attach a server of the vSwitch's namespace: its uplink carries the VLAN, which the server tags itself\n" +
+	"  vswitch detach <id> <server id> [--json]\n" +
+	"      detach a server from the vSwitch\n" +
+	"  vswitch rm <id> [--json]\n" +
+	"      detach the vSwitch's servers and remove it\n"
 
 func main() {
 	os.Exit(run(context.Background(), os.Args[1:], os.Stdout, os.Stderr))
@@ -67,7 +81,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stdout, usage)
 		return 0
 	}
-	if len(args) < 2 || (args[0] != "namespace" && args[0] != "server") {
+	if len(args) < 2 || (args[0] != "namespace" && args[0] != "server" && args[0] != "vswitch") {
 		fmt.Fprint(stderr, usage)
 		return 2
 	}
@@ -77,10 +91,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	flags.Usage = func() { fmt.Fprint(stderr, usage) }
 	asJSON := flags.Bool("json", false, "print JSON for scripts")
 	var send func(client *protocol.EngineClient, names []string) (func(io.Writer, bool) error, error)
-	if noun == "namespace" {
+	switch noun {
+	case "namespace":
 		send = namespaceCommand(command, flags)
-	} else {
+	case "server":
 		send = serverCommand(command, flags)
+	default:
+		send = vswitchCommand(command, flags)
 	}
 	names, err := parse(flags, rest)
 	if errors.Is(err, flag.ErrHelp) {
@@ -204,6 +221,65 @@ func serverCommand(command string, flags *flag.FlagSet) func(*protocol.EngineCli
 			return shown(client.ResetServer(ctx, names[0]))
 		case command == "rm" && len(names) == 1:
 			return nil, client.RemoveServer(ctx, names[0])
+		default:
+			return nil, errUsage
+		}
+	}
+}
+
+// vswitchCommand declares a vSwitch command's flags, and returns what sends its request.
+func vswitchCommand(command string, flags *flag.FlagSet) func(*protocol.EngineClient, []string) (func(io.Writer, bool) error, error) {
+	var (
+		spec      protocol.ProviderVSwitchSpec
+		gateways  gatewayList
+		namespace string
+	)
+	switch command {
+	case "create":
+		flags.StringVar(&spec.Namespace, "namespace", "", "the namespace the vSwitch is in")
+		flags.StringVar(&spec.Name, "name", "", "the vSwitch's name, unique in its namespace; optional")
+		flags.IntVar(&spec.VLAN, "vlan", 0, "the vSwitch's VLAN ID, 4000 to 4091")
+		flags.Var(&gateways, "gateway", "the workstation's gateway on a subnet, such as 192.0.2.1/24; repeat for more")
+	case "ls":
+		flags.StringVar(&namespace, "namespace", "", "list only this namespace's vSwitches")
+	}
+	return func(client *protocol.EngineClient, names []string) (func(io.Writer, bool) error, error) {
+		ctx := context.Background()
+		shown := func(v protocol.ProviderVSwitch, err error) (func(io.Writer, bool) error, error) {
+			return func(w io.Writer, asJSON bool) error {
+				return showVSwitches(w, asJSON, v, []protocol.ProviderVSwitch{v})
+			}, err
+		}
+		switch {
+		case command == "create" && len(names) == 0:
+			switch {
+			case spec.Namespace == "":
+				return nil, wrongUse("vswitch create needs --namespace")
+			case spec.VLAN == 0:
+				return nil, wrongUse("vswitch create needs --vlan, a VLAN ID from %d to %d", protocol.MinVLAN, protocol.MaxVLAN)
+			case len(gateways) == 0:
+				return nil, wrongUse("vswitch create needs at least one --gateway, such as --gateway 192.0.2.1/24")
+			}
+			spec.Gateways = gateways
+			return shown(client.CreateVSwitch(ctx, spec))
+		case command == "ls" && len(names) == 0:
+			switches, err := client.VSwitches(ctx, namespace)
+			return func(w io.Writer, asJSON bool) error {
+				return showVSwitches(w, asJSON, protocol.ProviderVSwitchList{VSwitches: switches}, switches)
+			}, err
+		case command == "show" && len(names) == 1:
+			v, err := client.VSwitch(ctx, names[0])
+			if err != nil {
+				return nil, err
+			}
+			servers, err := client.Servers(ctx, v.Namespace)
+			return func(w io.Writer, asJSON bool) error { return showVSwitch(w, asJSON, v, servers) }, err
+		case command == "attach" && len(names) == 2:
+			return shown(client.Attach(ctx, names[0], names[1]))
+		case command == "detach" && len(names) == 2:
+			return shown(client.Detach(ctx, names[0], names[1]))
+		case command == "rm" && len(names) == 1:
+			return nil, client.RemoveVSwitch(ctx, names[0])
 		default:
 			return nil, errUsage
 		}
@@ -355,11 +431,7 @@ func showNamespaces(w io.Writer, asJSON bool, answer any, namespaces []protocol.
 	table := tabwriter.NewWriter(w, 0, 0, 3, ' ', 0)
 	fmt.Fprintln(table, "NAME\tNETWORK\tGATEWAYS\tSTATUS")
 	for _, ns := range namespaces {
-		gateways := make([]string, len(ns.Gateways))
-		for i, gateway := range ns.Gateways {
-			gateways[i] = gateway.String()
-		}
-		fmt.Fprintf(table, "%s\t%d\t%s\t%s\n", ns.Name, ns.Network, strings.Join(gateways, ","), namespaceStatus(ns))
+		fmt.Fprintf(table, "%s\t%d\t%s\t%s\n", ns.Name, ns.Network, joinGateways(ns.Gateways), namespaceStatus(ns))
 	}
 	return table.Flush()
 }
@@ -443,9 +515,75 @@ func showServer(w io.Writer, asJSON bool, s protocol.Server) error {
 	}
 	row("Unit", "%s", s.Unit)
 	row("Uplink", "%s", s.Uplink)
+	row("vSwitches", "%s", orNone(strings.Join(s.VSwitches, ", ")))
 	row("Files", "%s", s.Files)
 	row("Console", "%s", filepath.Join(s.Files, "console.log"))
 	return table.Flush()
+}
+
+// showVSwitches writes the answer as JSON, or the vSwitches as a table.
+func showVSwitches(w io.Writer, asJSON bool, answer any, switches []protocol.ProviderVSwitch) error {
+	if asJSON {
+		return printJSON(w, answer)
+	}
+	table := tabwriter.NewWriter(w, 0, 0, 3, ' ', 0)
+	fmt.Fprintln(table, "ID\tNAME\tNAMESPACE\tVLAN\tGATEWAYS\tSERVERS\tSTATUS")
+	for _, v := range switches {
+		fmt.Fprintf(table, "%s\t%s\t%s\t%d\t%s\t%s\t%s\n", v.ID, orNone(v.Name), v.Namespace, v.VLAN, joinGateways(v.Gateways),
+			orNone(strings.Join(v.Servers, ",")), v.State)
+	}
+	return table.Flush()
+}
+
+// showVSwitch writes one vSwitch in full, as JSON or as a field on each line, with the name and address of each
+// server attached to it.
+func showVSwitch(w io.Writer, asJSON bool, v protocol.ProviderVSwitch, servers []protocol.Server) error {
+	if asJSON {
+		return printJSON(w, v)
+	}
+	table := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	row := func(field, format string, args ...any) {
+		fmt.Fprintf(table, "%s:\t"+format+"\n", append([]any{field}, args...)...)
+	}
+	row("ID", "%s", v.ID)
+	if v.Name != "" {
+		row("Name", "%s", v.Name)
+	}
+	row("Namespace", "%s", v.Namespace)
+	row("Status", "%s", v.State)
+	row("VLAN", "%d", v.VLAN)
+	for _, gateway := range v.Gateways {
+		row("Gateway", "%s", gateway)
+	}
+	row("Interface", "%s", v.Interface)
+	if len(v.Servers) == 0 {
+		row("Servers", "none")
+	}
+	for _, id := range v.Servers {
+		i := slices.IndexFunc(servers, func(s protocol.Server) bool { return s.ID == id })
+		if i < 0 {
+			row("Server", "%s", id)
+			continue
+		}
+		row("Server", "%s, %s, %s", id, orNone(servers[i].Name), servers[i].Address)
+	}
+	return table.Flush()
+}
+
+func joinGateways(gateways []netip.Prefix) string {
+	texts := make([]string, len(gateways))
+	for i, gateway := range gateways {
+		texts[i] = gateway.String()
+	}
+	return strings.Join(texts, ",")
+}
+
+// orNone is a text, or "-" for an empty one.
+func orNone(text string) string {
+	if text == "" {
+		return "-"
+	}
+	return text
 }
 
 // shortKey is a public key's type and comment, without its long middle.

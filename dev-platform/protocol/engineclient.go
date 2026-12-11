@@ -101,3 +101,43 @@ func (c *EngineClient) ResetServer(ctx context.Context, id string) (Server, erro
 func (c *EngineClient) RemoveServer(ctx context.Context, id string) error {
 	return c.socket.do(ctx, http.MethodDelete, ServerPath(id), nil, nil)
 }
+
+// CreateVSwitch records a vSwitch and has the network daemon make it; a vSwitch its namespace already holds on the
+// VLAN ID with the same name and gateways is answered, and finished when its creation was cut off.
+func (c *EngineClient) CreateVSwitch(ctx context.Context, spec ProviderVSwitchSpec) (ProviderVSwitch, error) {
+	var out ProviderVSwitch
+	return out, c.socket.do(ctx, http.MethodPost, ProviderVSwitchesPath, spec, &out)
+}
+
+// VSwitches lists every vSwitch, or with a namespace named, that namespace's.
+func (c *EngineClient) VSwitches(ctx context.Context, namespace string) ([]ProviderVSwitch, error) {
+	var out ProviderVSwitchList
+	path := ProviderVSwitchesPath
+	if namespace != "" {
+		path += "?namespace=" + url.QueryEscape(namespace)
+	}
+	return out.VSwitches, c.socket.do(ctx, http.MethodGet, path, nil, &out)
+}
+
+// VSwitch reads one vSwitch.
+func (c *EngineClient) VSwitch(ctx context.Context, id string) (ProviderVSwitch, error) {
+	var out ProviderVSwitch
+	return out, c.socket.do(ctx, http.MethodGet, ProviderVSwitchPath(id), nil, &out)
+}
+
+// RemoveVSwitch detaches a vSwitch's servers and removes it, then its record.
+func (c *EngineClient) RemoveVSwitch(ctx context.Context, id string) error {
+	return c.socket.do(ctx, http.MethodDelete, ProviderVSwitchPath(id), nil, nil)
+}
+
+// Attach attaches a server to a vSwitch of its namespace, and answers the vSwitch.
+func (c *EngineClient) Attach(ctx context.Context, vswitch, server string) (ProviderVSwitch, error) {
+	var out ProviderVSwitch
+	return out, c.socket.do(ctx, http.MethodPut, AttachedServerPath(vswitch, server), nil, &out)
+}
+
+// Detach detaches a server from a vSwitch, and answers the vSwitch.
+func (c *EngineClient) Detach(ctx context.Context, vswitch, server string) (ProviderVSwitch, error) {
+	var out ProviderVSwitch
+	return out, c.socket.do(ctx, http.MethodDelete, AttachedServerPath(vswitch, server), nil, &out)
+}

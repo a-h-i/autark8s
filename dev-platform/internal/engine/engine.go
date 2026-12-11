@@ -25,6 +25,10 @@ type Networks interface {
 	RemoveNetwork(ctx context.Context, network int) error
 	CreateUplink(ctx context.Context, network, host int) (protocol.Uplink, error)
 	RemoveUplink(ctx context.Context, network, host int) error
+	CreateVSwitch(ctx context.Context, network, vlan int, spec protocol.VSwitchSpec) (protocol.VSwitch, error)
+	RemoveVSwitch(ctx context.Context, network, vlan int) error
+	Attach(ctx context.Context, network, vlan, host int) error
+	Detach(ctx context.Context, network, vlan, host int) error
 }
 
 // Engine carries out the protocol's requests on its record and the network daemon, one at a time.
@@ -61,7 +65,7 @@ const widestGateway = 20
 // checkGateways holds a request's gateways to IPv4 addresses with a prefix, apart from each other.
 func checkGateways(gateways []netip.Prefix) error {
 	if len(gateways) == 0 || len(gateways) > protocol.MaxGateways {
-		return fail(protocol.CodeInvalid, "a namespace has 1 to %d gateways", protocol.MaxGateways)
+		return fail(protocol.CodeInvalid, "a request names 1 to %d gateways", protocol.MaxGateways)
 	}
 	for i, gateway := range gateways {
 		if !gateway.IsValid() || !gateway.Addr().Is4() {
@@ -105,7 +109,11 @@ func (e *Engine) Create(ctx context.Context, name string, spec protocol.Namespac
 			}
 			return nil
 		}
-		if err := checkOverlaps(records, spec.Gateways); err != nil {
+		held, err := vswitches(ctx, tx, "")
+		if err != nil {
+			return err
+		}
+		if err := checkOverlaps(records, held, spec.Gateways); err != nil {
 			return err
 		}
 		network, err := e.freeNetwork(records)
@@ -159,7 +167,7 @@ func (e *Engine) List(ctx context.Context) ([]protocol.Namespace, error) {
 	return out, nil
 }
 
-// Remove removes a namespace's servers, its network, then its record. A namespace that is not recorded is already
+// Remove removes a namespace's servers, its vSwitches, its network, then its record. A namespace that is not recorded is already
 // removed.
 func (e *Engine) Remove(ctx context.Context, name string) error {
 	if err := checkName(name); err != nil {
@@ -178,6 +186,15 @@ func (e *Engine) Remove(ctx context.Context, name string) error {
 	if err := e.removeServers(ctx, held); err != nil {
 		return err
 	}
+	switches, err := vswitches(ctx, e.store.db, name)
+	if err != nil {
+		return err
+	}
+	for _, v := range switches {
+		if err := e.removeVSwitch(ctx, v); err != nil {
+			return err
+		}
+	}
 	bridge, err := e.kernel.Bridge(ns.Network)
 	if err != nil {
 		return err
@@ -193,7 +210,7 @@ func (e *Engine) Remove(ctx context.Context, name string) error {
 	return e.store.inTx(ctx, func(tx *sql.Tx) error { return remove(ctx, tx, name) })
 }
 
-// makeNetwork asks the network daemon for a namespace's network, and records it as created. A number another user's
+// makeNetwork asks the network daemon for a namespace's network with its created vSwitches, and records it as created. A number another user's
 // network holds is given up for the next free one. A namespace never created is forgotten when the daemon refused it
 // and made nothing. A network made for a namespace removed meanwhile is removed.
 func (e *Engine) makeNetwork(ctx context.Context, ns record) (protocol.Namespace, error) {
@@ -213,6 +230,9 @@ func (e *Engine) makeNetwork(ctx context.Context, ns record) (protocol.Namespace
 					fromNetworkDaemon(e.networks.RemoveNetwork(ctx, ns.Network)))
 			}
 			if err != nil {
+				return protocol.Namespace{}, err
+			}
+			if err := e.makeVSwitches(ctx, ns); err != nil {
 				return protocol.Namespace{}, err
 			}
 			return e.view(ns)
@@ -286,15 +306,26 @@ func (e *Engine) view(r record) (protocol.Namespace, error) {
 	}, nil
 }
 
-// checkOverlaps refuses gateways whose range overlaps one another namespace holds.
-func checkOverlaps(records []record, gateways []netip.Prefix) error {
-	for _, r := range records {
-		for _, held := range r.Gateways {
+// checkOverlaps refuses gateways whose range overlaps one a namespace or a vSwitch holds: the workstation routes them all.
+func checkOverlaps(records []record, switches []vswitchRecord, gateways []netip.Prefix) error {
+	overlap := func(held []netip.Prefix) (netip.Prefix, netip.Prefix, bool) {
+		for _, h := range held {
 			for _, gateway := range gateways {
-				if held.Masked().Overlaps(gateway.Masked()) {
-					return fail(protocol.CodeConflict, "%s overlaps %s, which namespace %s holds", gateway.Masked(), held.Masked(), r.Name)
+				if h.Masked().Overlaps(gateway.Masked()) {
+					return gateway.Masked(), h.Masked(), true
 				}
 			}
+		}
+		return netip.Prefix{}, netip.Prefix{}, false
+	}
+	for _, r := range records {
+		if asked, held, ok := overlap(r.Gateways); ok {
+			return fail(protocol.CodeConflict, "%s overlaps %s, which namespace %s holds", asked, held, r.Name)
+		}
+	}
+	for _, v := range switches {
+		if asked, held, ok := overlap(v.Spec.Gateways); ok {
+			return fail(protocol.CodeConflict, "%s overlaps %s, which vSwitch %s of namespace %s holds", asked, held, v.ID, v.Spec.Namespace)
 		}
 	}
 	return nil
