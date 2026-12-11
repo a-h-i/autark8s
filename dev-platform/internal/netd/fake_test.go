@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
-	"strings"
 
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
@@ -23,7 +22,7 @@ type fakeSystem struct {
 	bridgeVLANs map[string][]int
 	forwarding  bool
 	firewall    string
-	trusted     map[string]bool
+	binding     FirewalldBinding
 	masquerade  map[string][]netip.Prefix
 	guarded     map[string]string
 	docker      map[string]bool
@@ -49,7 +48,7 @@ func newFakeSystem() *fakeSystem {
 		routes:      []Route{{Dst: netip.MustParsePrefix("0.0.0.0/0"), Dev: "eth0"}, {Dst: netip.MustParsePrefix("192.168.1.0/24"), Dev: "eth0"}},
 		portVLANs:   map[string][]int{},
 		bridgeVLANs: map[string][]int{},
-		trusted:     map[string]bool{},
+		binding:     FirewalldBinding{Running: true, Version: "2.5.2", Runtime: true, Permanent: true},
 		masquerade:  map[string][]netip.Prefix{},
 		guarded:     map[string]string{},
 		docker:      map[string]bool{},
@@ -187,32 +186,8 @@ func (f *fakeSystem) Forwarding(context.Context) (bool, error) { return f.forwar
 
 func (f *fakeSystem) UnsupportedFirewall(context.Context) (string, error) { return f.firewall, nil }
 
-func (f *fakeSystem) TrustInterface(ctx context.Context, name string) error {
-	if err := f.step(ctx, "TrustInterface"); err != nil {
-		return err
-	}
-	f.trusted[name] = true
-	return nil
-}
-
-func (f *fakeSystem) UntrustNetwork(ctx context.Context, bridge string) error {
-	if err := f.step(ctx, "UntrustNetwork"); err != nil {
-		return err
-	}
-	for name := range f.trusted {
-		if name == bridge || strings.HasPrefix(name, bridge+".") {
-			delete(f.trusted, name)
-		}
-	}
-	return nil
-}
-
-func (f *fakeSystem) UntrustInterface(ctx context.Context, name string) error {
-	if err := f.step(ctx, "UntrustInterface"); err != nil {
-		return err
-	}
-	delete(f.trusted, name)
-	return nil
+func (f *fakeSystem) FirewalldBinding(context.Context) (FirewalldBinding, error) {
+	return f.binding, nil
 }
 
 func (f *fakeSystem) SetNetworkRules(ctx context.Context, table, bridge string, sources []netip.Prefix) error {

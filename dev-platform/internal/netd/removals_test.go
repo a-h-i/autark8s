@@ -37,7 +37,6 @@ type workstation struct {
 	Links       []Link
 	PortVLANs   map[string][]int
 	BridgeVLANs map[string][]int
-	Trusted     map[string]bool
 	Sources     map[string][]netip.Prefix
 	Docker      map[string]bool
 	Routing     map[string]DomainRouting
@@ -60,7 +59,7 @@ func snapshot(sys *fakeSystem) workstation {
 			bridgeVLANs[bridge] = slices.Sorted(slices.Values(vlans))
 		}
 	}
-	return workstation{links, portVLANs, bridgeVLANs, sys.trusted, sys.masquerade, sys.docker, sys.routing, routes}
+	return workstation{links, portVLANs, bridgeVLANs, sys.masquerade, sys.docker, sys.routing, routes}
 }
 
 func TestRemoveDomainKeepsTheOtherDomainsResolving(t *testing.T) {
@@ -231,9 +230,6 @@ func TestRemoveVSwitchTakesItsGatewaysAndAttachmentsAndLeavesTheOther(t *testing
 	}
 	if want := map[string][]int{"a8s0": {4001}}; !reflect.DeepEqual(got.BridgeVLANs, want) {
 		t.Errorf("the bridge carries %v, want %v", got.BridgeVLANs, want)
-	}
-	if want := map[string]bool{"a8s0": true, "a8s0.4001": true}; !reflect.DeepEqual(sys.trusted, want) {
-		t.Errorf("trusted %v, want %v", sys.trusted, want)
 	}
 	if want := prefixes("10.9.0.0/24", "198.51.100.0/24"); !reflect.DeepEqual(sys.masquerade["autark8s_dev_0"], want) {
 		t.Errorf("the rules' sources are %v, want %v", sys.masquerade["autark8s_dev_0"], want)
@@ -484,7 +480,7 @@ func TestRemoveNetworkAfterEachRemovalLeavesNothing(t *testing.T) {
 			must(t, removal(m))
 			must(t, m.RemoveNetwork(context.Background(), 0, testUID))
 			if got := snapshot(sys); len(got.Links) != 0 || len(got.PortVLANs) != 0 || len(got.BridgeVLANs) != 0 ||
-				len(got.Trusted) != 0 || len(got.Sources) != 0 || len(got.Docker) != 0 || len(got.Routing) != 0 {
+				len(got.Sources) != 0 || len(got.Docker) != 0 || len(got.Routing) != 0 {
 				t.Errorf("left: %+v", got)
 			}
 		})

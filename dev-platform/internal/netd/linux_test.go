@@ -21,14 +21,20 @@ import (
 type scriptedExec struct {
 	answers map[string]string
 	failing map[string]bool
-	asked   []string
+	// codes are the exit codes of failing lines; 1 when not given.
+	codes map[string]int
+	asked []string
 }
 
 func (s *scriptedExec) exec(_ context.Context, _, tool string, args ...string) (string, error) {
 	line := tool + " " + strings.Join(args, " ")
 	s.asked = append(s.asked, line)
 	if s.failing[line] {
-		return "", &ToolError{Tool: tool, Args: args, Stderr: "failed"}
+		code, given := s.codes[line]
+		if !given {
+			code = 1
+		}
+		return s.answers[line], &ToolError{Tool: tool, Args: args, Stderr: "failed", ExitCode: code}
 	}
 	return s.answers[line], nil
 }
@@ -116,32 +122,63 @@ func TestANewLinkThatCannotBeMarkedIsDeleted(t *testing.T) {
 	}
 }
 
-func TestFirewalldZoneOnlyWhenFirewalldRuns(t *testing.T) {
-	ctx := context.Background()
-	stopped := &scriptedExec{failing: map[string]bool{"firewall-cmd --state": true}}
-	must(t, (&Linux{Exec: stopped.exec}).TrustInterface(ctx, "a8s1"))
-	must(t, (&Linux{Exec: stopped.exec}).UntrustNetwork(ctx, "a8s1"))
-	must(t, (&Linux{Exec: stopped.exec}).UntrustInterface(ctx, "a8s1.4000"))
-	if got := stopped.changes("firewall-cmd --zone"); got != nil {
-		t.Errorf("without firewalld, asked %v", got)
+// boundExec is firewall-cmd 2.5.2 with the wildcard bound at runtime only: it prints "no" and exits 1 for a query
+// whose answer is no.
+func boundExec() *scriptedExec {
+	return &scriptedExec{
+		answers: map[string]string{
+			"firewall-cmd --version":                                         "2.5.2\n",
+			"firewall-cmd --zone=trusted --query-interface=a8s+":             "yes\n",
+			"firewall-cmd --permanent --zone=trusted --query-interface=a8s+": "no\n",
+		},
+		failing: map[string]bool{"firewall-cmd --permanent --zone=trusted --query-interface=a8s+": true},
 	}
+}
 
-	running := &scriptedExec{answers: map[string]string{
-		"firewall-cmd --zone=trusted --list-interfaces": "a8s1 a8s1.4000 a8s10 a8s10.4000 a8s1.4001 docker0\n",
-	}}
-	must(t, (&Linux{Exec: running.exec}).TrustInterface(ctx, "a8s1"))
-	must(t, (&Linux{Exec: running.exec}).UntrustInterface(ctx, "a8s1.4001"))
-	must(t, (&Linux{Exec: running.exec}).UntrustInterface(ctx, "a8s1.4009"))
-	must(t, (&Linux{Exec: running.exec}).UntrustNetwork(ctx, "a8s1"))
-	want := []string{
-		"firewall-cmd --zone=trusted --change-interface=a8s1",
-		"firewall-cmd --zone=trusted --remove-interface=a8s1.4001",
-		"firewall-cmd --zone=trusted --remove-interface=a8s1",
-		"firewall-cmd --zone=trusted --remove-interface=a8s1.4000",
-		"firewall-cmd --zone=trusted --remove-interface=a8s1.4001",
+func TestFirewalldBindingReadsTheWildcardNowAndAfterAReload(t *testing.T) {
+	got, err := (&Linux{Exec: boundExec().exec}).FirewalldBinding(context.Background())
+	must(t, err)
+	if want := (FirewalldBinding{Running: true, Version: "2.5.2", Runtime: true}); got != want {
+		t.Errorf("read %+v, want %+v", got, want)
 	}
-	if got := running.changes("firewall-cmd --zone=trusted --change", "firewall-cmd --zone=trusted --remove"); !reflect.DeepEqual(got, want) {
-		t.Errorf("with firewalld, asked %v", got)
+}
+
+func TestFirewalldBindingOnlyNotRunningOrMissingMeansNoFirewalld(t *testing.T) {
+	ctx := context.Background()
+	stopped := &scriptedExec{failing: map[string]bool{"firewall-cmd --state": true}, codes: map[string]int{"firewall-cmd --state": 252}}
+	got, err := (&Linux{Exec: stopped.exec}).FirewalldBinding(ctx)
+	must(t, err)
+	if got != (FirewalldBinding{}) || len(stopped.asked) != 1 {
+		t.Errorf("with firewalld not running, read %+v and asked %v", got, stopped.asked)
+	}
+	missing := func(_ context.Context, _, tool string, args ...string) (string, error) {
+		return "", &ToolError{Tool: tool, Args: args, Missing: true}
+	}
+	got, err = (&Linux{Exec: missing}).FirewalldBinding(ctx)
+	must(t, err)
+	if got != (FirewalldBinding{}) {
+		t.Errorf("without firewall-cmd, read %+v", got)
+	}
+	for _, code := range []int{251, 253, 1, -1} {
+		failed := &scriptedExec{failing: map[string]bool{"firewall-cmd --state": true}, codes: map[string]int{"firewall-cmd --state": code}}
+		if _, err := (&Linux{Exec: failed.exec}).FirewalldBinding(ctx); err == nil {
+			t.Errorf("firewall-cmd --state exiting %d read as firewalld not running", code)
+		}
+	}
+}
+
+func TestFirewalldBindingQueryWithNoClearAnswerIsAnError(t *testing.T) {
+	ctx := context.Background()
+	unanswered := boundExec()
+	unanswered.answers["firewall-cmd --zone=trusted --query-interface=a8s+"] = ""
+	unanswered.failing["firewall-cmd --zone=trusted --query-interface=a8s+"] = true
+	if _, err := (&Linux{Exec: unanswered.exec}).FirewalldBinding(ctx); err == nil {
+		t.Error("a query that failed with no answer read as an answer")
+	}
+	yesButFailed := boundExec()
+	yesButFailed.failing["firewall-cmd --zone=trusted --query-interface=a8s+"] = true
+	if _, err := (&Linux{Exec: yesButFailed.exec}).FirewalldBinding(ctx); err == nil {
+		t.Error("a query that printed yes and failed read as yes")
 	}
 }
 
@@ -190,8 +227,7 @@ func TestAProbeCutOffByTheRequestsEndIsNoAnswer(t *testing.T) {
 	for what, err := range map[string]error{
 		"AllowDockerForward":    sys.AllowDockerForward(ctx, "a8s0"),
 		"DisallowDockerForward": sys.DisallowDockerForward(ctx, "a8s0"),
-		"TrustInterface":        sys.TrustInterface(ctx, "a8s0"),
-		"UntrustNetwork":        sys.UntrustNetwork(ctx, "a8s0"),
+		"FirewalldBinding":      func() error { _, err := sys.FirewalldBinding(ctx); return err }(),
 	} {
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("%s answered %v, want the deadline", what, err)
