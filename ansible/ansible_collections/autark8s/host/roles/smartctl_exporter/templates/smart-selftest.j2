@@ -12,6 +12,8 @@ failed=0
 for dev in $(/usr/sbin/smartctl --scan | cut -d' ' -f1); do
   # The scan also lists a volume group named like an IDE drive (/dev/hdd), which is a folder.
   [ -b "$dev" ] || [ -c "$dev" ] || continue
-  /usr/sbin/smartctl -q errorsonly -t "$1" "$dev" || { echo "$dev: the $1 self-test didn't start" >&2; failed=1; }
+  rc=0
+  reply=$(/usr/sbin/smartctl -t "$1" "$dev" 2>&1) || rc=$?
+  [ "$rc" -eq 0 ] || { echo "$dev: the $1 self-test didn't start (smartctl exit $rc): $reply" >&2; failed=1; }
 done
 exit "$failed"
