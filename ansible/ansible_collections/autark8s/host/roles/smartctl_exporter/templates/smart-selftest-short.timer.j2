@@ -1,9 +1,9 @@
 # {{ ansible_managed }}
 [Unit]
-Description=A short SMART self-test on every drive, weekly
+Description=A short SMART self-test on every drive, every Sunday but the first week's
 
 [Timer]
-OnCalendar=Sun *-*-* 02:00:00
+OnCalendar=Sun *-*-08..31 02:00:00
 Unit=smart-selftest@short.service
 
 [Install]

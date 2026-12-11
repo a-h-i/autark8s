@@ -111,8 +111,14 @@ func TestTheRequestsOnARealKernel(t *testing.T) {
 		t.Errorf("host 2's tap carries %s", other)
 	}
 	table := tool("nft", "list", "table", "ip", "autark8s_dev_0")
-	if !strings.Contains(table, "elements = { 192.0.2.0/29, 198.51.100.0/24 }") {
-		t.Errorf("the network's sources are not both subnets:\n%s", table)
+	for _, part := range []string{
+		"elements = { 192.0.2.0/29, 198.51.100.0/24 }",
+		`oifname != "a8s0" ip saddr @sources ip daddr != @sources meta l4proto { tcp, udp } masquerade to :1024-65535` + "\n",
+		`oifname != "a8s0" ip saddr @sources ip daddr != @sources masquerade` + "\n",
+	} {
+		if !strings.Contains(table, part) {
+			t.Errorf("the NAT table lacks %q:\n%s", part, table)
+		}
 	}
 
 	_, err = m.CreateNetwork(ctx, 1, 0, networkSpec("198.51.100.129/25"))

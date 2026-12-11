@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Sourced by the host VM test after vm.sh: makes a copy of the repo that describes the test's VM.
+# Sourced by the host VM test after vm.sh, with repo.sh: makes a copy of the repo that describes the test's VM.
 # The caller sets root (the repo), cache (the test's cache folder) and HOST_VM_STATE.
 #   make_tree <name> <git-ref|WORKTREE>  $HOST_VM_STATE/tree-<name>: the repo at that commit, or as it
 #                                        is on disk (a checkout, or a plain copy of one), in which a
@@ -12,7 +12,8 @@
 #                                        a variant other than uefi (vm.sh) brings its own host file
 #   tree_fixture <tree>                  the fixture that tree uses: its own commit's, or the working tree's
 #   tree_env <command...>                runs a command with the repo's tools and no ANSIBLE_ variable of the caller's
-#   tree_play <tree> <playbook> <log> [--apply]  that tree's playbook against the installed VM, through its autark8s-ansible
+#   tree_play <tree> <playbook> <log> [--apply]  that tree's playbook against the installed VM, through its autark8s-ansible,
+#                                        with the packages repo.sh built for that tree, when it built any
 # A tree's one SOPS file holds the VM's passphrase, encrypted to a key made for this run
 # ($HOST_VM_STATE/age.key), so the tree's scripts read it as they read a real host's.
 
@@ -90,8 +91,9 @@ tree_exec() {
 }
 
 tree_play() {
-  local tree=$1 playbook=$2 log=$3
+  local tree=$1 playbook=$2 log=$3 packages
   shift 3
+  mapfile -t packages < <(repo_use "${tree##*/tree-}")
   cat >"$HOST_VM_STATE/connection.yml" <<VARS
 ansible_port: $VM_PORT
 ansible_ssh_private_key_file: $HOST_VM_STATE/id_ed25519
@@ -101,5 +103,5 @@ ansible_ssh_common_args: >-
   -o UserKnownHostsFile=$HOST_VM_STATE/known_hosts -o GlobalKnownHostsFile=/dev/null
 VARS
   tree_exec "$tree" ansible "$playbook" "$HOST_VM_NAME" "$@" -- \
-    -e "@$(tree_fixture "$tree")/vars.yml" -e "@$HOST_VM_STATE/connection.yml" >"$log" 2>&1
+    -e "@$(tree_fixture "$tree")/vars.yml" -e "@$HOST_VM_STATE/connection.yml" "${packages[@]}" >"$log" 2>&1
 }
