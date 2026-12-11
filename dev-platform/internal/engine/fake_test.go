@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"os"
 	"path/filepath"
 	"strconv"
 	"sync"
@@ -166,7 +167,7 @@ type world struct {
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
-	w := &world{t: t, dir: t.TempDir(), netd: &fakeNetd{networks: map[int]fakeNetwork{}, takenFirst: map[int]bool{}}}
+	w := &world{t: t, dir: socketDir(t), netd: &fakeNetd{networks: map[int]fakeNetwork{}, takenFirst: map[int]bool{}}}
 	w.netSock = filepath.Join(w.dir, "net.sock")
 	listener, err := net.Listen("unix", w.netSock)
 	if err != nil {
@@ -231,6 +232,17 @@ func (w *world) list() []protocol.Namespace {
 		w.t.Fatalf("list: %v", err)
 	}
 	return namespaces
+}
+
+// socketDir is a temporary folder with a path short enough for a Unix domain socket in it.
+func socketDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "engine")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return dir
 }
 
 func prefixes(texts ...string) []netip.Prefix {

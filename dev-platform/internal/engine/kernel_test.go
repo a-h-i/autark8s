@@ -38,7 +38,7 @@ func TestSysfsReadsWhoseNetworkABridgeIs(t *testing.T) {
 }
 
 func TestServeExitsWhenIdle(t *testing.T) {
-	listener, err := net.Listen("unix", filepath.Join(t.TempDir(), "engine.sock"))
+	listener, err := net.Listen("unix", filepath.Join(socketDir(t), "engine.sock"))
 	if err != nil {
 		t.Fatal(err)
 	}

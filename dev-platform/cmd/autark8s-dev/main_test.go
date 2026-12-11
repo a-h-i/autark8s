@@ -27,7 +27,11 @@ type sent struct {
 // fakeEngine answers on the engine's socket in a temporary runtime folder, and keeps what it was sent.
 func fakeEngine(t *testing.T, handler func(w http.ResponseWriter, r *http.Request)) *[]sent {
 	t.Helper()
-	runtime := t.TempDir()
+	runtime, err := os.MkdirTemp("", "cli")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(runtime) })
 	t.Setenv("XDG_RUNTIME_DIR", runtime)
 	if handler == nil {
 		return nil
