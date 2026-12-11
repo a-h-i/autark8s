@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Install, upgrade and erase the packages `make rpm` and `make rpm-next` built, as root in
+# Install, upgrade and erase the policy's packages `make rpm` and `make rpm-next` built, as root in
 # the distribution's build-tools image, and check the policy store after each step.
 # Usage: selinux/test-rpm DIST, from the repository's root; `make test-rpm` runs it.
 #
@@ -17,8 +17,8 @@ set -euo pipefail
   exit 2
 }
 dist=$1
-rpms=(selinux/build/"$dist"*/rpm/RPMS/noarch/*.rpm)
-next=(selinux/build/"$dist"*/rpm-next/RPMS/noarch/*.rpm)
+rpms=(selinux/build/"$dist"*/rpm/RPMS/noarch/autark8s-selinux*.rpm)
+next=(selinux/build/"$dist"*/rpm-next/RPMS/noarch/autark8s-selinux*.rpm)
 [[ -f ${rpms[0]} && -f ${next[0]} ]] || {
   echo "no packages built for $dist: run make rpm rpm-next" >&2
   exit 1

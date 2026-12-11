@@ -52,6 +52,7 @@ Causes seen, in a test VM:
 Likely causes:
 
 - **A `%post` script failed:** "The install failed", and `/mnt/sysroot/tmp/autark8s-post.log` in the installer has the script's output.
+- **`dnf` fails in that log:** the new system installs `epel-release` and `autark8s-host` there, and `dracut-sshd` on a host with an encrypted root. It names the package it can't find, the repository it can't reach among `rpm.autark8s.org` and AlmaLinux's and EPEL's mirrors, or the signature it refuses. Once the server reaches them, install again.
 - **"The install ended and the installer no longer answers":** the installer went away before the play could read it. The lines shown are the last ones the play streamed from the installer's logs while it ran.
 - **"The installer stopped answering before the new system's host key was read":** the same, a step later. The play tries each read of the installer again for a minute (`install_read_wait`) before it gives up, and the server was not told to reboot.
 - **"install: the drive `<id>` isn't on the server", or "the drives `<id>` and `<id>` are both ...":** the installer's kernel sees the drives differently from the system the play observed. No drive was changed. `ls -l /dev/disk/by-id/` in the installer shows its names.

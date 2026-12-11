@@ -1,0 +1,9 @@
+---
+# What autark8s-host requires, as the host's repositories give it; empty when they do not give the package.
+autark8s_repo_required: >-
+  {{ (autark8s_repo_requires.stdout_lines | default([]) if autark8s_repo_requires.rc | default(1) == 0 else [])
+  | map('trim') | reject('match', '^$|^rpmlib\(') | unique | list }}
+# Those of them the host has no package for, read from rpm's own line for each.
+autark8s_repo_missing: >-
+  {{ autark8s_repo_provided.stdout_lines | default([]) | select('match', '^no package provides ')
+  | map('regex_replace', '^no package provides ', '') | list }}

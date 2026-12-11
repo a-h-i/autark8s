@@ -6,12 +6,12 @@ Why it matters: enforcing keeps sVirt's separation between the VMs and the confi
 
 ## 1. The rules
 
-| Rule                                                                  | Enforced by                                                                                                               |
-| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| A host enforces SELinux, however it was installed                     | The install's kickstart (`selinux --enforcing`), and the host playbook's `selinux` role, which sets it again on every run |
-| A host with SELinux disabled is refused, with the steps to turn it on | The `selinux` role, before it changes anything                                                                            |
-| Each collector runs in its own domain before the host enforces        | The `selinux` role installs the policy packages and restarts the collectors in their domains, then enforces               |
-| The policy packages are the ones autark8s signed                      | dnf, with `gpgcheck` and `repo_gpgcheck` on the autark8s repository ([supply-chain.md](supply-chain.md))                  |
+| Rule                                                                  | Enforced by                                                                                                                                                                                          |
+| --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A host enforces SELinux, however it was installed                     | The install's kickstart (`selinux --enforcing`), and the host playbook's `selinux` role, which sets it again on every run                                                                            |
+| A host with SELinux disabled is refused, with the steps to turn it on | The `selinux` role, before it changes anything                                                                                                                                                       |
+| Each collector runs in its own domain before the host enforces        | `autark8s-host` requires the policy packages ([hosts.md](../hosts.md#3-what-runs-on-a-host)); the `selinux` role restarts a collector that runs outside its domain, and enforces only when none does |
+| The policy packages are the ones autark8s signed                      | dnf, with `gpgcheck` and `repo_gpgcheck` on the autark8s repository ([supply-chain.md](supply-chain.md))                                                                                             |
 
 The checks are static: they compile the policy and assert its rules. Only a run on a host proves it: the host-vm tests run on every push to `main` that changes the host collection, and fail on any denial of an `autark8s_` domain since boot.
 

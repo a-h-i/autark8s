@@ -7,8 +7,11 @@
 #                                  sediff.txt: what differs from the release's policy as shipped
 #   make check [DIST=alma|fedora]  load them into a copy of the release's policy store, and check
 #                                  that it grants what each <module>.checks lists (check-rules)
-#   make rpm [DIST=alma|fedora]    build the packages from autark8s-selinux.spec, and rpmlint them
-#   make test-rpm [DIST=alma|fedora]  install, upgrade and erase them in the image, as root (test-rpm)
+#   make rpm [DIST=alma|fedora]    build the packages from autark8s-selinux.spec and from
+#                                  ../packaging/autark8s-host.spec, and rpmlint them
+#   make test-rpm [DIST=alma|fedora]  install, upgrade and erase the policy's packages in the image, as
+#                                  root (test-rpm), and check that what autark8s-host requires can be
+#                                  installed (../packaging/test-host-rpm)
 #   make clean                     remove build/
 #
 # DIST defaults to alma.
@@ -32,6 +35,7 @@ all diff check rpm:
 test-rpm:
 	../images/$(DIST)-build-tools/run make -C selinux AUTARK8S_BUILD_TOOLS=1 DIST=$(DIST) rpm rpm-next
 	../images/$(DIST)-build-tools/run --root selinux/test-rpm $(DIST)
+	../images/$(DIST)-build-tools/run --root packaging/test-host-rpm $(DIST)
 
 else
 
@@ -73,15 +77,16 @@ $(OUT)/sediff.txt: $(STOCK_FILE) $(OUT)/with/$(POLICY_FILE)
 	sediff $^ >$@
 	sediff --stats $^ | { grep -E '^[A-Z].*\(' | grep -vE '\(0 Added, 0 Removed, 0 Modified\)' || true; }
 
-# The packages, built from the spec with its sources gathered in one folder, as rpmbuild wants.
+# The packages, built from each spec; the policy's sources are gathered in one folder, as rpmbuild wants.
 rpm:
 	rm -rf $(OUT)/rpm
 	mkdir -p $(OUT)/rpm/SOURCES
 	cp ../LICENSE $(wildcard *.te *.if *.fc *.cil) $(OUT)/rpm/SOURCES/
 	rpmbuild -bb --define '_topdir $(abspath $(OUT)/rpm)' autark8s-selinux.spec
-	rpmlint autark8s-selinux.spec $(OUT)/rpm/RPMS/noarch/*.rpm
+	rpmbuild -bb --define '_topdir $(abspath $(OUT)/rpm)' ../packaging/autark8s-host.spec
+	rpmlint --rpmlintrc ../packaging/autark8s-host.rpmlintrc autark8s-selinux.spec ../packaging/autark8s-host.spec $(OUT)/rpm/RPMS/noarch/*.rpm
 
-# The same packages one Release on, for test-rpm to upgrade to.
+# The policy's packages one Release on, for test-rpm to upgrade to.
 rpm-next:
 	rm -rf $(OUT)/rpm-next
 	mkdir -p $(OUT)/rpm-next/SOURCES
