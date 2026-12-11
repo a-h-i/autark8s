@@ -97,14 +97,16 @@ teardown() {
 # built <kind> <name>: print the object of that kind and name that Flux builds for ci from the
 # platform's cluster/ folder: with ci's Components, and cluster-vars and the settings substituted.
 built() {
-  local w vars
+  local w vars rc=0
   w=$(mktemp -d "$BATS_TEST_TMPDIR/built.XXXXXX")
   mkdir -p "$w/kubernetes/build"
   cp -R "$platform" "$w/kubernetes/autark8s"
   printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - ../autark8s/cluster\ncomponents:\n' >"$w/kubernetes/build/kustomization.yaml"
   yq -N 'select(.kind == "Kustomization") | (.spec.components // [])[] | "  - ../autark8s/cluster/" + .' "$fx/kubernetes/ci/ci.autark8s.yaml" >>"$w/kubernetes/build/kustomization.yaml"
   mapfile -t vars < <(yq -N '.data | to_entries | .[] | .key + "=" + .value' "$fx/kubernetes/ci/cluster-vars.yaml" "$fx"/kubernetes/settings/*-vars.yaml)
-  kustomize build "$w/kubernetes/build" | env -i "${vars[@]}" "$(command -v flux)" envsubst --strict | yq "select(.kind == \"$1\" and .metadata.name == \"$2\")"
+  kustomize build "$w/kubernetes/build" | env -i "${vars[@]}" "$(command -v flux)" envsubst --strict | yq "select(.kind == \"$1\" and .metadata.name == \"$2\")" || rc=$?
+  rm -rf -- "$w"
+  return "$rc"
 }
 
 # applied <kind> <name>: print the object of that kind and name that was applied.

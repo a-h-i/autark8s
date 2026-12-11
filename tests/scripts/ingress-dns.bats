@@ -4,16 +4,15 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Tests for the DNS and certificate settings (kubernetes/settings/dns-vars.yaml of a project)
-# and what the observability cluster builds from them. They run on copies of the reference project and of the platform.
+# and what the observability cluster builds from them. They run on a copy of the reference project and on the repo's platform files.
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   source "$repo/autark8s-tools/lib/lib.sh"
   project=$BATS_TEST_TMPDIR/project
-  platform=$BATS_TEST_TMPDIR/platform
+  platform=$repo/kubernetes
   mkdir "$project"
   cp -R "$repo/fixture-projects/forgejo/autark8s.yaml" "$repo/fixture-projects/forgejo/kubernetes" "$project/"
-  cp -R "$repo/kubernetes" "$platform"
   export AUTARK8S_PLATFORM=$platform REPO_ROOT=$project HOME=$BATS_TEST_TMPDIR
   unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
   cd "$project"
@@ -21,11 +20,13 @@ setup() {
 
 # built <layer> <cluster>: the cluster's layer folder, composed with the platform, built with Flux's substitution from cluster-vars and the settings.
 built() {
-  local vars w
+  local vars w rc=0
   w=$(mktemp -d "$BATS_TEST_TMPDIR/tree.XXXXXX")
   compose_cluster "$2" "$w" || return 1
   mapfile -t vars < <(yq -N '.data | to_entries | .[] | .key + "=" + .value' "$project/kubernetes/$2/cluster-vars.yaml" "$project"/kubernetes/settings/*-vars.yaml)
-  kustomize build "$w/kubernetes/$2/$1" | env -i "${vars[@]}" "$(command -v flux)" envsubst --strict
+  kustomize build "$w/kubernetes/$2/$1" | env -i "${vars[@]}" "$(command -v flux)" envsubst --strict || rc=$?
+  rm -rf -- "$w"
+  return "$rc"
 }
 
 # q <layer> <cluster> <yq expression>: the expression on the layer's build.
