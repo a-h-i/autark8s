@@ -202,6 +202,7 @@ func (w *world) start(netSock string) {
 	w.client = protocol.NewEngineClient(engineSock)
 	w.stop = func() {
 		_ = server.Close()
+		_ = listener.Close() // server.Close misses a listener its Serve has not taken yet
 		_ = store.Close()
 	}
 }
