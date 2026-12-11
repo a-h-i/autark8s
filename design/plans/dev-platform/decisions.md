@@ -253,3 +253,11 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
   - For the first iteration an end-to-end test is a script of CLI commands that repeats what the project's host files say.
 - **Follows (lead):** the engine's protocol is the real interface and the CLI is a thin, complete client of it.
 - **Cost, accepted for now:** the script and the host files can drift apart, such as a drive's model or serial that the installer matches on.
+
+## 2026-12-11: systemd keeps the engine's VMs and services running
+
+- **Decided (Ahmed, on the lead's recommendation):** the engine keeps its record and starts each server's VM and each service as a unit of the user's systemd session. systemd owns the processes.
+- **Why:** a server must exist apart from the daemon that lists it, so an engine restart or upgrade stops nothing. Logs, stopping and killing are systemd's.
+- **Rejected:** the engine supervising child processes itself, which means writing a supervisor; and libvirt, which brings a network model beside ours, resists the raw QEMU arguments the drive identities need, and does nothing for the services.
+- **Changes when (lead):** the engine has to run on a workstation without systemd.
+- **How it is built (Ahmed):** in more and smaller steps than "servers, then services".
