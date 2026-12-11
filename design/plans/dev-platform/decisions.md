@@ -199,3 +199,10 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
 - **Why:** everything proven is on Fedora with firewalld, and `ufw` cannot be proven on the workstation at hand. It would be a second code path in a root daemon.
 - **Cost:** a contributor or an evaluator on Ubuntu or Debian with `ufw` cannot use the first iteration.
 - **Also waits for that path:** whether the unit works with legacy iptables, and a workstation with no firewall, which should work and is not proven.
+
+## 2026-12-11: the root daemon merges as proven on Fedora
+
+- **Decided (Ahmed, on the lead's recommendation, after a third review of #211):** #211 merges at `8dd4dee`. Its fifth live run passed, and a review found the fixes for the owner switching off a network's drop rules and for half-made links to hold.
+- **Goes with #218, not #211:** a network create that answers success when its timeout lands on Docker's accept rules, leaving traffic blocked until the request is repeated; and a test that the drop rules exist before Docker's rules open.
+- **Accepted:** a caller who disconnects keeps a connection slot until the request ends, up to a minute.
+- **Not proven:** a workstation without firewalld or Docker, two users on one workstation, a reboot, and the firewalld reload and Docker restart on the last commit (they passed on `3fdcbe5`).
