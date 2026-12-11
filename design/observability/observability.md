@@ -46,7 +46,7 @@ How every cluster and host is observed: one observability cluster that all of th
 - **Mimir and Loki each have two:** `(clusters)` queries the clusters' tenants and `(hosts)` the tenant `hosts`. None queries both. Pick the scope with the data source, then narrow with the `cluster` or `host` label.
   - Why two: a `host` label alone doesn't mean a host, since the kubelet's metrics carry one too, and the tenant can't be used as a filter in a query.
 - **Tempo has one,** for the clusters' tenants: hosts send no traces.
-- **Each tenant's Alertmanager is its own data source,** to see what fires and what is silenced. Routing can't be changed from Grafana, because Mimir loads it from the repo; an admin can still add a silence.
+- **Each tenant's Alertmanager is its own data source,** to see what fires and what is silenced. Routing can't be changed or read from Grafana, because Mimir loads it from the repo and its config API is off; an admin can still add a silence.
 - **Each cluster tenant's rules have their own data source,** which Grafana's alert rules page lists. A ruler answers for one tenant a request.
 
 ## 4. Access
