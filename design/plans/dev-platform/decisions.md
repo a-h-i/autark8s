@@ -237,3 +237,10 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
 - **Why:** a provider's switch does not filter between two servers on it. A cluster's nodes talk from pod addresses, and DHCP starts from `0.0.0.0`.
 - **Cost:** one VM can use another's address inside its own network, as on a real switch. Every VM of a network belongs to one user.
 - **Found on the way:** with `br_netfilter` loaded, Docker's IPv6 forward policy also drops what the bridge switches, so the daemon adds an IPv6 exception for traffic that enters and leaves by the same bridge.
+
+## 2026-12-11: what the workstation routes within one network is not checked
+
+- **Decided (Ahmed, on the lead's recommendation, after a review of #234):** the source check and the IPv6 drop apply to traffic that leaves a network. What the workstation routes from a network back into the same network, between two of its subnets or between a vSwitch and its bridge, is not checked.
+- **Narrows:** the rules of 2026-12-10, which said "through the workstation".
+- **Why:** such a packet never leaves the network, and a network belongs to one user. A stricter rule would add logic to the root daemon to protect an environment from itself.
+- **Known gaps in the tests (lead):** the Go test that sends frames between two hosts proves nothing unless `br_netfilter` is loaded, and no automated test runs the IPv6 rule in Docker's chain. Only the live proof with `--br-netfilter` covers both.

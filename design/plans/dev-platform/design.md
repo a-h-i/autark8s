@@ -51,8 +51,8 @@ The engine plays the provider.
 - **The bridge is VLAN-aware.** A host's tap carries a vSwitch's VLAN only once the host is attached to that vSwitch.
 - **The workstation's firewall is left in charge.** The root daemon puts its interfaces in a firewalld zone, adds its masquerade rule in a table of its own, and adds an exception to Docker's `DOCKER-USER` chain where Docker is installed, since Docker drops what other bridges forward.
 - **Each network belongs to the user who made it.** The root daemon refuses another user's request on it.
-- **A host cannot forge its source address through the workstation:** the workstation drops a packet it would route from a network's bridge whose source is outside that network's ranges.
-- **A network carries no IPv6 through the workstation:** a network has no IPv6 range, so the workstation drops IPv6 forwarded from its bridge. IPv6 to the workstation itself stays.
+- **A host cannot forge its source address on traffic that leaves its network:** the workstation drops a packet it would route out of a network whose source is outside that network's ranges.
+- **No IPv6 leaves a network through the workstation:** a network has no IPv6 range, so the workstation drops IPv6 it would route out of one. IPv6 to the workstation itself stays.
 - **Between the VMs of one network nothing is judged:** every source and both IP families pass, as on a provider's switch, whether or not `br_netfilter` is loaded.
 - **The rules outlast a firewalld reload and a Docker restart,** with nothing put back. Tried: [findings.md](findings.md).
 - **Forwarding must already be on.** The root daemon does not turn it on; it refuses to create a network while it is off.
