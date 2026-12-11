@@ -1,0 +1,250 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package netd
+
+import (
+	"context"
+	"errors"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/a-h-i/autark8s/dev-platform/protocol"
+)
+
+// scriptedExec answers each command line with what the real tool printed, and records the lines it was asked.
+type scriptedExec struct {
+	answers map[string]string
+	failing map[string]bool
+	asked   []string
+}
+
+func (s *scriptedExec) exec(_ context.Context, _, tool string, args ...string) (string, error) {
+	line := tool + " " + strings.Join(args, " ")
+	s.asked = append(s.asked, line)
+	if s.failing[line] {
+		return "", &ToolError{Tool: tool, Args: args, Stderr: "failed"}
+	}
+	return s.answers[line], nil
+}
+
+// changes are the command lines asked that begin with one of the prefixes.
+func (s *scriptedExec) changes(prefixes ...string) []string {
+	var lines []string
+	for _, line := range s.asked {
+		for _, prefix := range prefixes {
+			if strings.HasPrefix(line, prefix) {
+				lines = append(lines, line)
+			}
+		}
+	}
+	return lines
+}
+
+// The output of iproute2 7.0.0 for a bridge, its VLAN interface and a tap, cut to the fields a reader could meet.
+const (
+	ipLinkOutput = `[
+{"ifindex":1,"ifname":"lo","link_type":"loopback"},
+{"ifindex":2,"ifname":"a8s0","linkinfo":{"info_kind":"bridge","info_data":{"stp_state":0,"vlan_filtering":1,"vlan_protocol":"802.1Q"}},"ifalias":"autark8s-dev network uid=1000"},
+{"ifindex":3,"ifname":"a8s0.4000","link":"a8s0","linkinfo":{"info_kind":"vlan","info_data":{"protocol":"802.1Q","id":4000,"flags":["REORDER_HDR"]}},"ifalias":"autark8s-dev vswitch"},
+{"ifindex":4,"ifname":"a8s0-h1","master":"a8s0","linkinfo":{"info_kind":"tun","info_data":{"type":"tap","pi":false,"vnet_hdr":true,"persist":true,"user":"ahi"},"info_slave_kind":"bridge"},"ifalias":"autark8s-dev uplink uid=1000"},
+{"ifindex":5,"ifname":"docker0","linkinfo":{"info_kind":"bridge","info_data":{"vlan_filtering":0}}}
+]`
+	ipAddressOutput = `[
+{"ifindex":1,"ifname":"lo","addr_info":[{"family":"inet","local":"127.0.0.1","prefixlen":8}]},
+{"ifindex":2,"ifname":"a8s0","addr_info":[{"family":"inet","local":"198.51.100.1","prefixlen":24},{"family":"inet","local":"203.0.113.1","prefixlen":26}]},
+{"ifindex":3,"ifname":"a8s0.4000","addr_info":[{"family":"inet","local":"192.0.2.1","prefixlen":29}]},
+{"ifindex":4,"ifname":"a8s0-h1","addr_info":[]}
+]`
+	ipRouteOutput = `[
+{"dst":"default","gateway":"192.168.1.254","dev":"enp13s0","protocol":"dhcp","metric":100,"flags":[]},
+{"dst":"172.17.0.0/16","dev":"docker0","protocol":"kernel","scope":"link","flags":["linkdown"]},
+{"dst":"10.8.0.5","gateway":"10.8.0.1","dev":"tun0","table":"51820","flags":[]},
+{"type":"local","dst":"198.51.100.1","dev":"a8s0","table":"local","protocol":"kernel","scope":"host","flags":[]},
+{"type":"broadcast","dst":"198.51.100.255","dev":"a8s0","table":"local","protocol":"kernel","scope":"link","flags":[]}
+]`
+)
+
+func TestLinksReadsKindOwnerMarkAndAddresses(t *testing.T) {
+	script := &scriptedExec{answers: map[string]string{
+		"ip -details -json link show": ipLinkOutput,
+		"ip -json -4 address show":    ipAddressOutput,
+	}}
+	links, err := (&Linux{Exec: script.exec}).Links(context.Background())
+	must(t, err)
+	want := []Link{
+		{Name: "lo", Addresses: prefixes("127.0.0.1/8")},
+		{Name: "a8s0", Kind: "bridge", Alias: networkAlias(1000), VLANFiltering: true, Addresses: prefixes("198.51.100.1/24", "203.0.113.1/26")},
+		{Name: "a8s0.4000", Kind: "vlan", Parent: "a8s0", VLAN: 4000, Alias: vswitchAlias, Addresses: prefixes("192.0.2.1/29")},
+		{Name: "a8s0-h1", Kind: "tun", Master: "a8s0", Alias: uplinkAlias(1000)},
+		{Name: "docker0", Kind: "bridge"},
+	}
+	if !reflect.DeepEqual(links, want) {
+		t.Errorf("got  %+v\nwant %+v", links, want)
+	}
+}
+
+func TestRoutesReadsDefaultSubnetHostAndLocalRoutes(t *testing.T) {
+	script := &scriptedExec{answers: map[string]string{"ip -json -4 route show table all": ipRouteOutput}}
+	routes, err := (&Linux{Exec: script.exec}).Routes(context.Background())
+	must(t, err)
+	want := []Route{
+		{Dst: netip.MustParsePrefix("0.0.0.0/0"), Dev: "enp13s0"},
+		{Dst: netip.MustParsePrefix("172.17.0.0/16"), Dev: "docker0"},
+		{Dst: netip.MustParsePrefix("10.8.0.5/32"), Dev: "tun0"},
+		{Dst: netip.MustParsePrefix("198.51.100.1/32"), Dev: "a8s0", Type: "local"},
+		{Dst: netip.MustParsePrefix("198.51.100.255/32"), Dev: "a8s0", Type: "broadcast"},
+	}
+	if !reflect.DeepEqual(routes, want) {
+		t.Errorf("got  %+v\nwant %+v", routes, want)
+	}
+}
+
+func TestANewLinkThatCannotBeMarkedIsDeleted(t *testing.T) {
+	script := &scriptedExec{failing: map[string]bool{"ip link set dev a8s0 alias autark8s-dev network uid=1000": true}}
+	err := (&Linux{Exec: script.exec}).AddBridge(context.Background(), "a8s0", networkAlias(1000))
+	if err == nil {
+		t.Fatal("AddBridge succeeded without its alias")
+	}
+	if last := script.asked[len(script.asked)-1]; last != "ip link delete dev a8s0" {
+		t.Errorf("the last command was %q", last)
+	}
+}
+
+func TestFirewalldZoneOnlyWhenFirewalldRuns(t *testing.T) {
+	ctx := context.Background()
+	stopped := &scriptedExec{failing: map[string]bool{"firewall-cmd --state": true}}
+	must(t, (&Linux{Exec: stopped.exec}).TrustInterface(ctx, "a8s1"))
+	must(t, (&Linux{Exec: stopped.exec}).UntrustNetwork(ctx, "a8s1"))
+	if got := stopped.changes("firewall-cmd --zone"); got != nil {
+		t.Errorf("without firewalld, asked %v", got)
+	}
+
+	running := &scriptedExec{answers: map[string]string{
+		"firewall-cmd --zone=trusted --list-interfaces": "a8s1 a8s1.4000 a8s10 a8s10.4000 a8s1.4001 docker0\n",
+	}}
+	must(t, (&Linux{Exec: running.exec}).TrustInterface(ctx, "a8s1"))
+	must(t, (&Linux{Exec: running.exec}).UntrustNetwork(ctx, "a8s1"))
+	want := []string{
+		"firewall-cmd --zone=trusted --change-interface=a8s1",
+		"firewall-cmd --zone=trusted --remove-interface=a8s1",
+		"firewall-cmd --zone=trusted --remove-interface=a8s1.4000",
+		"firewall-cmd --zone=trusted --remove-interface=a8s1.4001",
+	}
+	if got := running.changes("firewall-cmd --zone=trusted --change", "firewall-cmd --zone=trusted --remove"); !reflect.DeepEqual(got, want) {
+		t.Errorf("with firewalld, asked %v", got)
+	}
+}
+
+func TestDockerRulesOnlyWhereTheChainExistsAndOnlyOnce(t *testing.T) {
+	ctx := context.Background()
+	noChain := &scriptedExec{failing: map[string]bool{"iptables -w -S DOCKER-USER": true}}
+	must(t, (&Linux{Exec: noChain.exec}).AllowDockerForward(ctx, "a8s0"))
+	must(t, (&Linux{Exec: noChain.exec}).DisallowDockerForward(ctx, "a8s0"))
+	if got := noChain.changes("iptables -w -I", "iptables -w -D"); got != nil {
+		t.Errorf("without the chain, asked %v", got)
+	}
+
+	halfThere := &scriptedExec{failing: map[string]bool{
+		"iptables -w -C DOCKER-USER -o a8s0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT":   true,
+		"iptables -w -C DOCKER-USER -o a8s0.+ -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT": true,
+	}}
+	must(t, (&Linux{Exec: halfThere.exec}).AllowDockerForward(ctx, "a8s0"))
+	wantAdded := []string{
+		"iptables -w -I DOCKER-USER -o a8s0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT",
+		"iptables -w -I DOCKER-USER -o a8s0.+ -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT",
+	}
+	if got := halfThere.changes("iptables -w -I"); !reflect.DeepEqual(got, wantAdded) {
+		t.Errorf("with two rules missing, added %v", got)
+	}
+	halfThere.asked = nil
+	must(t, (&Linux{Exec: halfThere.exec}).DisallowDockerForward(ctx, "a8s0"))
+	wantDeleted := []string{
+		"iptables -w -D DOCKER-USER -i a8s0 -j ACCEPT",
+		"iptables -w -D DOCKER-USER -i a8s0.+ -j ACCEPT",
+	}
+	if got := halfThere.changes("iptables -w -D"); !reflect.DeepEqual(got, wantDeleted) {
+		t.Errorf("with two rules present, deleted %v", got)
+	}
+}
+
+func TestUnsupportedFirewallNamesAnEnabledUFW(t *testing.T) {
+	dir := t.TempDir()
+	cases := map[string]struct{ content, want string }{
+		"enabled":  {"# /etc/ufw/ufw.conf\nENABLED=yes\nLOGLEVEL=low\n", "ufw"},
+		"disabled": {"ENABLED=no\n", ""},
+	}
+	for name, c := range cases {
+		path := filepath.Join(dir, name)
+		must(t, os.WriteFile(path, []byte(c.content), 0o600))
+		got, err := (&Linux{UFWConfig: path}).UnsupportedFirewall(context.Background())
+		must(t, err)
+		if got != c.want {
+			t.Errorf("%s: got %q, want %q", name, got, c.want)
+		}
+	}
+	got, err := (&Linux{UFWConfig: filepath.Join(dir, "absent")}).UnsupportedFirewall(context.Background())
+	must(t, err)
+	if got != "" {
+		t.Errorf("without ufw: got %q", got)
+	}
+}
+
+func TestForwardingReadsTheKernelsSwitch(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ip_forward")
+	for content, want := range map[string]bool{"0\n": false, "1\n": true} {
+		must(t, os.WriteFile(path, []byte(content), 0o600))
+		got, err := (&Linux{ForwardingFile: path}).Forwarding(context.Background())
+		must(t, err)
+		if got != want {
+			t.Errorf("with %q in the switch: got %v", content, got)
+		}
+	}
+}
+
+// loopbackObject is systemd-resolved's object for the interface with index 1.
+const loopbackObject = "busctl --system --json=short get-property org.freedesktop.resolve1 /org/freedesktop/resolve1/link/_31 org.freedesktop.resolve1.Link "
+
+func TestDomainRoutingReadsResolvedsServersAndDomains(t *testing.T) {
+	script := &scriptedExec{answers: map[string]string{
+		loopbackObject + "DNSEx":   `{"type":"a(iayqs)","data":[[2,[198,51,100,1],5354,""],[2,[1,1,1,1],0,""]]}`,
+		loopbackObject + "Domains": `{"type":"a(sb)","data":[["dev.internal",true],["ci.internal",true]]}`,
+	}}
+	routing, err := (&Linux{Exec: script.exec}).DomainRouting(context.Background(), "lo")
+	must(t, err)
+	want := DomainRouting{
+		Resolvers: []netip.AddrPort{netip.MustParseAddrPort("198.51.100.1:5354"), netip.MustParseAddrPort("1.1.1.1:53")},
+		Domains:   []string{"dev.internal", "ci.internal"},
+	}
+	if !reflect.DeepEqual(routing, want) {
+		t.Errorf("got %+v, want %+v", routing, want)
+	}
+}
+
+func TestDomainRoutingWithoutResolvedIsUnsupported(t *testing.T) {
+	script := &scriptedExec{failing: map[string]bool{loopbackObject + "DNSEx": true}}
+	_, err := (&Linux{Exec: script.exec}).DomainRouting(context.Background(), "lo")
+	var failure *protocol.Error
+	if !errors.As(err, &failure) || failure.Code != protocol.CodeUnsupported || !strings.Contains(failure.Message, "systemd-resolved does not answer") {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestSetDomainRoutingSendsOnlyTheDomainsToTheResolver(t *testing.T) {
+	script := &scriptedExec{}
+	err := (&Linux{Exec: script.exec}).SetDomainRouting(context.Background(), "a8s0", netip.MustParseAddrPort("198.51.100.1:5354"), []string{"ci.internal", "dev.internal"})
+	must(t, err)
+	want := []string{
+		"resolvectl dns a8s0 198.51.100.1:5354",
+		"resolvectl domain a8s0 ~ci.internal ~dev.internal",
+		"resolvectl default-route a8s0 false",
+	}
+	if !reflect.DeepEqual(script.asked, want) {
+		t.Errorf("asked %v", script.asked)
+	}
+}
