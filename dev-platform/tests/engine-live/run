@@ -46,6 +46,8 @@
 # installs its own build and removes it at the end; `--replace` lets it run over the daemon's and the engine's files,
 # and then it leaves the record. It needs Go, curl, jq, KVM, QEMU with qemu-img, OVMF, ssh, `net.ipv4.ip_forward` set
 # to 1, and for the second way `sg` and systemd-socket-activate. Its files are in `.cache/engine-live`.
+# While another live proof runs on the workstation, whoever started it, it says who holds the lock in
+# dev-platform/tests/lib/live-lock.sh and ends before it changes anything.
 set -uo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 module=$(cd -- "$here/../.." && pwd -P)
@@ -86,6 +88,8 @@ die() {
 
 # shellcheck source=dev-platform/tests/lib/netd.sh
 source "$module/tests/lib/netd.sh"
+# shellcheck source=dev-platform/tests/lib/live-lock.sh
+source "$module/tests/lib/live-lock.sh"
 
 pass() {
   passed=$((passed + 1))
@@ -461,6 +465,7 @@ systemctl --user show-environment >/dev/null 2>&1 || die "your systemd user sess
 [[ -r /dev/kvm && -w /dev/kvm ]] || die "KVM is not open to you: /dev/kvm"
 [[ -e /usr/share/edk2/ovmf/OVMF_VARS.fd || -e /usr/share/OVMF/OVMF_VARS_4M.fd ]] || die "OVMF is not installed (the package edk2-ovmf, or ovmf)"
 [[ $(sysctl -n net.ipv4.ip_forward) == 1 ]] || die "this workstation does not forward IPv4; run: sudo sysctl -w net.ipv4.ip_forward=1"
+take_live_lock
 session_groups=$(systemd-run --user --quiet --wait --pipe -- id -Gn 2>/dev/null) || die "systemd-run could not start a unit in your user session"
 if [[ " $session_groups " != *" $group "* ]]; then
   by_sg=true
