@@ -241,7 +241,7 @@ remove_engine() {
   systemctl --user stop autark8s-dev-engined.service
   rm -f "$user_units/autark8s-dev-engined.socket" "$user_units/autark8s-dev-engined.service" "$user_bin/autark8s-dev-engined"
   systemctl --user daemon-reload
-  systemctl --user reset-failed autark8s-dev-engined.socket autark8s-dev-engined.service
+  systemctl --user reset-failed autark8s-dev-engined.socket autark8s-dev-engined.service 2>/dev/null
   if $made_record; then rm -rf -- "$record"; fi
 }
 
@@ -258,7 +258,8 @@ networks_left() {
 fetch_debian() {
   local name=debian-13-genericcloud-amd64.qcow2 sum
   mkdir -p "$cache" || return 1
-  curl --silent --show-error --fail --location -o "$cache/SHA512SUMS" "$debian/SHA512SUMS" >&2 || return 1
+  curl --silent --show-error --fail --location --proto '=https' --proto-redir '=https' \
+    -o "$cache/SHA512SUMS" "$debian/SHA512SUMS" >&2 || return 1
   sum=$(awk -v name="$name" '$2 == name { print $1 }' "$cache/SHA512SUMS")
   [[ -n $sum ]] || {
     echo "engine-live: $debian/SHA512SUMS has no $name" >&2
@@ -266,7 +267,8 @@ fetch_debian() {
   }
   if ! echo "$sum  $cache/$name" | sha512sum --check --status 2>/dev/null; then
     echo "engine-live: fetching $debian/$name" >&2
-    curl --silent --show-error --fail --location -o "$cache/$name.part" "$debian/$name" >&2 || return 1
+    curl --silent --show-error --fail --location --proto '=https' --proto-redir '=https' \
+      -o "$cache/$name.part" "$debian/$name" >&2 || return 1
     echo "$sum  $cache/$name.part" | sha512sum --check --quiet >&2 || return 1
     mv "$cache/$name.part" "$cache/$name" || return 1
   fi
@@ -274,13 +276,15 @@ fetch_debian() {
 }
 
 # create_server <namespace> <name> <address> <MAC> <memory MiB> <CPUs> <drive...>: creates a server from the image,
-# with root's key this run made.
+# with root's key this run made, and adds its ID to those the cleanup stops.
 create_server() {
-  local namespace=$1 name=$2 address=$3 mac=$4 memory=$5 cpus=$6 drive drives=()
+  local namespace=$1 name=$2 address=$3 mac=$4 memory=$5 cpus=$6 drive drives=() out
   shift 6
   for drive in "$@"; do drives+=(--drive "$drive"); done
-  "$cli" server create --namespace "$namespace" --name "$name" --image "$image" --memory-mib "$memory" --cpus "$cpus" \
-    "${drives[@]}" --mac "$mac" --address "$address" --ssh-key "$key.pub"
+  out=$("$cli" server create --namespace "$namespace" --name "$name" --image "$image" --memory-mib "$memory" \
+    --cpus "$cpus" "${drives[@]}" --mac "$mac" --address "$address" --ssh-key "$key.pub" --json) || return 1
+  made_servers+=("$(jq -r .id <<<"$out")")
+  jq -c '{id, name, address, state, vm}' <<<"$out"
 }
 
 # same_server <id> <create_server's arguments...>: whether the same create again answers the server of that ID.
@@ -289,7 +293,7 @@ same_server() {
   shift
   out=$(create_server "$@") || return 1
   echo "$out"
-  [[ $out == *"$id "* ]]
+  [[ $(jq -r .id <<<"$out") == "$id" ]]
 }
 
 # server_id <name>: the ID of the server of that name.
@@ -371,30 +375,80 @@ stop_engine() {
   systemctl --user stop autark8s-dev-engined.service
 }
 
+# keep_sudo: keeps sudo's timestamp fresh while the run lasts, so that the cleanup does not ask again.
+keep_sudo() {
+  while kill -0 $$ 2>/dev/null && sudo -n -v 2>/dev/null; do sleep 50; done &
+  sudo_keeper=$!
+}
+
+# undo <what> <command...>: runs one step of the cleanup, and shows its output when it fails.
+undo() {
+  local what=$1 out
+  shift
+  if ! out=$("$@" 2>&1); then
+    say "$what failed:"
+    sed 's/^/      /' <<<"$out"
+  fi
+}
+
+# left_behind: what the run made that is still there, each with the command that removes it.
+left_behind() {
+  local id file
+  for id in $(systemctl --user list-units --all --no-legend --plain 'autark8s-dev-srv-*' | awk '{ print $1 }'); do
+    echo "the VM $id: systemctl --user stop $id"
+  done
+  for id in $(networks_left); do
+    echo "your network $id: curl --unix-socket $socket -X DELETE http://autark8s-dev/v1/networks/${id#a8s}"
+  done
+  if $engine_installed && ! $by_sg; then
+    for file in "$user_units/autark8s-dev-engined.socket" "$user_units/autark8s-dev-engined.service" "$user_bin/autark8s-dev-engined"; do
+      if [[ -e $file ]]; then echo "the engine's $file: systemctl --user disable --now autark8s-dev-engined.socket && rm $file"; fi
+    done
+  fi
+  if $made_record && [[ -e $record ]]; then echo "the engine's record $record: rm -r $record"; fi
+  if $installed; then
+    for file in "$binary" "$units/autark8s-dev-netd.socket" "$units/autark8s-dev-netd.service"; do
+      if [[ -e $file ]]; then echo "the network daemon's $file: sudo systemctl disable --now autark8s-dev-netd.socket && sudo rm $file"; fi
+    done
+  fi
+  if $joined_group && [[ " $(id -nG "$USER") " == *" $group "* ]]; then
+    echo "your membership of $group: sudo gpasswd -d $USER $group"
+  fi
+  if $made_group && getent group "$group" >/dev/null; then echo "the group $group: sudo groupdel $group"; fi
+}
+
 cleanup() {
   local name left id
+  trap '' INT TERM PIPE
   if $engine_installed; then
     if $by_sg && ! engine_runs; then start_engine; fi
     for name in "$a" "$b"; do
-      "$cli" namespace rm "$name" >/dev/null 2>&1 || say "namespace $name was not removed"
+      undo "removing namespace $name" "$cli" namespace rm "$name"
     done
   fi
   for id in "${made_servers[@]}"; do
     if [[ -n $id ]] && [[ -n $(systemctl --user list-units --all --no-legend "autark8s-dev-$id.service") ]]; then
       say "server $id's VM was left; stopping it"
-      systemctl --user stop "autark8s-dev-$id.service"
+      undo "stopping $id's VM" systemctl --user stop "autark8s-dev-$id.service"
       systemctl --user reset-failed "autark8s-dev-$id.service" 2>/dev/null
     fi
   done
-  left=$(networks_left)
-  if [[ -n $left ]]; then
-    say "networks of yours are left, so the network daemon and the engine stay installed: $left"
-    say "remove each with: curl --unix-socket $socket -X DELETE http://autark8s-dev/v1/networks/<number>"
-    return
+  rm -f "$key" "$key.pub" "$state/known_hosts"
+  if [[ -n $(networks_left) ]]; then
+    say "networks of yours are left, so the network daemon and the engine stay installed"
+  else
+    if $engine_installed; then undo "removing the engine" remove_engine; fi
+    if $installed; then undo "removing the network daemon" remove_daemon; fi
+    undo "undoing the group" remove_group
   fi
-  if $engine_installed; then remove_engine >/dev/null 2>&1; fi
-  if $installed; then remove_daemon >/dev/null 2>&1; fi
-  remove_group
+  if [[ -n ${sudo_keeper:-} ]]; then kill "$sudo_keeper" 2>/dev/null; fi
+  left=$(left_behind)
+  if [[ -n $left ]]; then
+    say "left behind, each with the command that removes it:"
+    sed 's/^/      /' <<<"$left"
+  else
+    say "nothing is left behind"
+  fi
 }
 
 [[ $EUID -ne 0 ]] || die "run it as yourself; it calls sudo where it needs root"
@@ -447,6 +501,7 @@ say "building the network daemon, the engine and the CLI"
 
 say "sudo is needed to install the network daemon"
 sudo -v || die "sudo refused"
+keep_sudo
 trap cleanup EXIT
 started=$(date '+%Y-%m-%d %H:%M:%S')
 install_daemon || die "the network daemon was not installed"
@@ -516,7 +571,6 @@ s1_shows=(engine-live-s1 1024 1 "$s1_mac" "nvme|false|ENGINE LIVE NVME|ELN0001|8
 check "create server engine-live-s1 in $b" create_server "$b" engine-live-s1 "$s1_address" "$s1_mac" 1024 1 "${s1_drives[@]}"
 check "create server engine-live-s2 in $b" create_server "$b" engine-live-s2 "$s2_address" "$s2_mac" 1536 2 "${s2_drives[@]}"
 s1=$(server_id engine-live-s1) s2=$(server_id engine-live-s2)
-made_servers+=("$s1" "$s2")
 check "the same create again answers s1 ($s1)" same_server "$s1" "$b" engine-live-s1 "$s1_address" "$s1_mac" 1024 1 "${s1_drives[@]}"
 "$cli" server ls | sed 's/^/      /'
 gate "creating the servers"
@@ -528,6 +582,7 @@ check "s1 names its NVMe drive by its model and serial" on "$s1_address" test -e
 check "s2 shows what was asked for" shows "$s2_address" engine-live-s2 1536 2 "$s2_mac" \
   "sata|false|ENGINE LIVE SSD|ELS0002|8" "sata|true|ENGINE LIVE HDD|ELH0002|16"
 check "s2 names its HDD by its model and serial" on "$s2_address" test -e /dev/disk/by-id/ata-ENGINE_LIVE_HDD_ELH0002
+check "s1's default route is via ${b_gateway%/*}" on "$s1_address" "ip -4 route show default | grep -q 'via ${b_gateway%/*} '"
 check "s1 reaches s2" on "$s1_address" timeout 5 bash -c "'</dev/tcp/$s2_address/22'"
 check "s1 reaches the internet by name" on "$s1_address" timeout 10 bash -c "'</dev/tcp/deb.debian.org/80'"
 check "s1's console is kept in its files" grep -q -a 'cloud-init' "$record/servers/$s1/console.log"
@@ -574,7 +629,6 @@ check "create $a again" "$cli" namespace create "$a" --gateway "$a_gateway"
 check "create server engine-live-s3 in $a" create_server "$a" engine-live-s3 "$s3_address" "$s3_mac" 1024 1 \
   "type=nvme,capacity_gib=8,model=ENGINE LIVE NVME,serial=ELN0003"
 s3=$(server_id engine-live-s3)
-made_servers+=("$s3")
 check "s3 answers SSH on $s3_address" wait_ssh "$s3_address"
 net_a=$(network_of "$a")
 check "remove $a" "$cli" namespace rm "$a"
