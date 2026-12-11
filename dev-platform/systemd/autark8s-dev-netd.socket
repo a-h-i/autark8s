@@ -1,0 +1,14 @@
+# The socket of the dev platform's network daemon, open to the group autark8s-dev.
+[Unit]
+Description=Socket of the autark8s dev platform's network daemon
+
+[Socket]
+ListenStream=/run/autark8s-dev/net.sock
+SocketUser=root
+SocketGroup=autark8s-dev
+SocketMode=0660
+DirectoryMode=0755
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target
