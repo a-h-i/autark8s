@@ -109,6 +109,31 @@ func TestRepeatedCreateNetworkPutsLostFirewallRulesBack(t *testing.T) {
 	}
 }
 
+func TestCreateNetworkLetsTrafficOutOnlyBehindTheDropRules(t *testing.T) {
+	sys := newFakeSystem()
+	m := NewManager(sys)
+	opened := 0
+	sys.before = func(_ context.Context, change string) error {
+		if change != "AllowDockerForward" && change != "TrustInterface" {
+			return nil
+		}
+		opened++
+		if sys.guarded["autark8s_dev_0"] != "a8s0" {
+			t.Errorf("%s ran before the network's drop rules existed", change)
+		}
+		return nil
+	}
+	ctx := context.Background()
+	_, err := m.CreateNetwork(ctx, 0, testUID, networkSpec("198.51.100.1/24"))
+	must(t, err)
+	sys.guarded, sys.masquerade, sys.trusted, sys.docker = map[string]string{}, map[string][]netip.Prefix{}, map[string]bool{}, map[string]bool{}
+	_, err = m.CreateNetwork(ctx, 0, testUID, networkSpec("198.51.100.1/24"))
+	must(t, err)
+	if opened != 4 {
+		t.Errorf("the zone and Docker's chain were opened %d times, want 4", opened)
+	}
+}
+
 func TestRepeatedCreateNetworkAddsANewGateway(t *testing.T) {
 	sys, m := madeNetwork(t)
 	_, err := m.CreateNetwork(context.Background(), 0, testUID, networkSpec("198.51.100.1/24", "203.0.113.1/26"))
