@@ -446,6 +446,7 @@ gate "the requests"
 
 say "requests outside the limits"
 request 403 "a public range is refused" PUT "/v1/networks/8" '{"gateways":["8.8.8.1/24"]}'
+request 403 "a prefix wider than /20 is refused" PUT "/v1/networks/8" '{"gateways":["10.99.0.1/16"]}'
 request 409 "a range that overlaps a route is refused" PUT "/v1/networks/8" '{"gateways":["198.51.100.129/25"]}'
 request 403 "a VLAN outside 4000 to 4091 is refused" PUT "/v1/networks/$network/vswitches/100" '{"gateways":["10.99.0.1/24"]}'
 request 403 "a domain outside .internal is refused" PUT "/v1/networks/$network/domains/example.com" "{\"resolver\":\"$gateway:$resolver_port\"}"

@@ -1,0 +1,57 @@
+# Its HTTP port serves every tenant's config at /multitenant_alertmanager/configs, so only the senders of alerts reach it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mimir-alertmanager
+  namespace: lgtm
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: mimir
+      app.kubernetes.io/instance: mimir
+      app.kubernetes.io/component: alertmanager
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    # Mimir's ruler and the gateway, which serves Grafana's Alertmanager data sources.
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: mimir
+              app.kubernetes.io/instance: mimir
+            matchExpressions:
+              - key: app.kubernetes.io/component
+                operator: In
+                values: [ruler, gateway]
+        # Loki's ruler.
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: loki
+              app.kubernetes.io/instance: loki
+              app.kubernetes.io/component: single-binary
+      ports:
+        - protocol: TCP
+          port: http-metrics
+    # The other replicas, which replicate alerts' state and silences.
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: mimir
+              app.kubernetes.io/instance: mimir
+              app.kubernetes.io/component: alertmanager
+      ports:
+        - protocol: TCP
+          port: grpc
+    # Mimir's hash ring, gossiped between every component in it.
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: mimir
+              app.kubernetes.io/part-of: memberlist
+      ports:
+        - protocol: TCP
+          port: memberlist
+  egress:
+    - to:
+        - podSelector: {}

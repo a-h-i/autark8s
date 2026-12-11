@@ -153,6 +153,13 @@ spec:
       nginx:
         image:
           tag: 1.30.6-alpine-slim
+        config:
+          # Every tenant's Alertmanager config, secrets included, with no tenant needed.
+          # A server-level if runs before any location is chosen, so the chart's own location can't serve it.
+          serverSnippet: |
+            if ($uri = /multitenant_alertmanager/configs) {
+              return 403;
+            }
       resources:
         requests:
           memory: 32Mi
