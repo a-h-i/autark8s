@@ -230,3 +230,10 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
 - **Why:** a namespace's servers, vSwitches, ranges and domains come and go over its life. The daemon as merged adds a domain and removes only a whole network.
 - **What stays:** narrow requests, each checking its own limit, touching only what the daemon made for the caller.
 - **Not checked:** whether a repeated create of a network with a changed list of gateways already changes its ranges.
+
+## 2026-12-11: the root daemon judges only what the workstation routes
+
+- **Decided (Ahmed, confirming the worker's choice on #218):** between the VMs of one network, every source address and both IP families pass, whether or not `br_netfilter` is loaded. The source check and the IPv6 drop apply only to what the workstation routes.
+- **Why:** a provider's switch does not filter between two servers on it. A cluster's nodes talk from pod addresses, and DHCP starts from `0.0.0.0`.
+- **Cost:** one VM can use another's address inside its own network, as on a real switch. Every VM of a network belongs to one user.
+- **Found on the way:** with `br_netfilter` loaded, Docker's IPv6 forward policy also drops what the bridge switches, so the daemon adds an IPv6 exception for traffic that enters and leaves by the same bridge.
