@@ -455,17 +455,18 @@ flowchart TB
 
 From `roles/libvirt_exporter/tasks/main.yml`.
 
+The exporter's binary comes from autark8s-libvirt-exporter, which the autark8s_repo role installs.
+
 ```mermaid
 flowchart TB
-  n1["Download the libvirt exporter's RPM"]:::step
-  n2[/"Say what a dry run can't show before the exporter's RPM is downloaded"/]:::inform
-  n3(["End the role in a dry run before the exporter's RPM is downloaded"]):::stop
-  n4["Install the libvirt exporter"]:::step
-  n5[/"Say what a dry run can't show before the exporter is installed"/]:::inform
-  n6(["End the role in a dry run before the exporter is installed"]):::stop
-  n7["Create the folder for the exporter's unit settings"]:::step
-  n8["Run the exporter unprivileged, on localhost only"]:::step
-  n9["Run the libvirt exporter"]:::step
+  n1["Remove the unit settings that overrode upstream's unit"]:::step
+  n2["Find upstream's RPM that earlier releases downloaded"]:::step
+  n3["Remove upstream's downloaded RPM"]:::step
+  n4["Write the libvirt exporter's unit, unprivileged and on localhost only"]:::step
+  n5[/"Say what a dry run can't show before the libvirt exporter's unit is written"/]:::inform
+  n6(["End the role in a dry run before the libvirt exporter's unit is written"]):::stop
+  n7["Run the libvirt exporter"]:::step
+  n8["Restart the libvirt exporter now if it changed"]:::step
   n1 --> n2
   n2 --> n3
   n3 --> n4
@@ -473,25 +474,27 @@ flowchart TB
   n5 --> n6
   n6 --> n7
   n7 --> n8
-  n8 --> n9
 ```
 
 ## smartctl_exporter
 
 From `roles/smartctl_exporter/tasks/main.yml`.
 
+The exporter's binary comes from autark8s-smartctl-exporter, which the autark8s_repo role installs.
+
 ```mermaid
 flowchart TB
-  n1["Download the smartctl exporter"]:::step
-  n2[/"Say what a dry run can't show before the exporter is downloaded"/]:::inform
-  n3(["End the role in a dry run before the exporter is downloaded"]):::stop
-  n4["Unpack the smartctl exporter"]:::step
-  n5["Install the smartctl exporter"]:::step
-  n6["Write the smartctl exporter's unit"]:::step
+  n1["Remove the binary earlier releases copied to /usr/local/bin"]:::step
+  n2["Find upstream's release that earlier releases downloaded and unpacked"]:::step
+  n3["Remove upstream's downloaded release"]:::step
+  n4["Write the smartctl exporter's unit"]:::step
+  n5[/"Say what a dry run can't show before the smartctl exporter's unit is written"/]:::inform
+  n6(["End the role in a dry run before the smartctl exporter's unit is written"]):::stop
   n7["Run the smartctl exporter"]:::step
   n8["Install the scripts that start SMART self-tests and log their results"]:::step
   n9["Write the self-test and report units"]:::step
   n10["Run the self-test and report timers"]:::step
+  n11["Restart the smartctl exporter now if it changed"]:::step
   n1 --> n2
   n2 --> n3
   n3 --> n4
@@ -501,6 +504,7 @@ flowchart TB
   n7 --> n8
   n8 --> n9
   n9 --> n10
+  n10 --> n11
 ```
 
 ## selinux
