@@ -1,0 +1,70 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Installs and removes the network daemon for a live proof, as dev-platform/README.md says. Sourced by a run script
+# that sets `module` (the dev-platform folder) and `state` (its files, where `autark8s-dev-netd` is built).
+# shellcheck shell=bash
+
+group=autark8s-dev
+# shellcheck disable=SC2034 # read by the scripts that source this file
+socket=/run/autark8s-dev/net.sock
+binary=/usr/local/bin/autark8s-dev-netd
+units=/etc/systemd/system
+# shellcheck disable=SC2034 # read by the scripts that source this file
+made_group=false joined_group=false installed=false
+
+# in_group [user]: whether this session, or a user's next one, has the group.
+in_group() {
+  [[ " $(id -Gn "$@") " == *" $group "* ]]
+}
+
+# as_member <command...>: runs a command as this user with the group, which a session older than the group lacks.
+as_member() {
+  if in_group; then
+    "$@"
+  else
+    sudo -u "$USER" -- "$@"
+  fi
+}
+
+# refuse_installed: ends the run when a daemon is already installed, which the run would replace and remove.
+refuse_installed() {
+  local file
+  for file in "$binary" "$units/autark8s-dev-netd.socket" "$units/autark8s-dev-netd.service"; do
+    [[ ! -e $file ]] || die "a daemon is already installed ($file): this run would install its own build over it and remove it at the end. Remove it as dev-platform/README.md says, or pass --replace"
+  done
+}
+
+# shellcheck disable=SC2034,SC2154 # shares its state with the script that sources this file
+install_daemon() {
+  if ! getent group "$group" >/dev/null; then
+    sudo groupadd --system "$group" || return 1
+    made_group=true
+  fi
+  if ! in_group "$USER"; then
+    sudo usermod -aG "$group" "$USER" || return 1
+    joined_group=true
+  fi
+  installed=true
+  sudo systemctl reset-failed autark8s-dev-netd.socket autark8s-dev-netd.service 2>/dev/null
+  sudo install -m 0755 "$state/autark8s-dev-netd" "$binary" || return 1
+  if command -v restorecon >/dev/null; then sudo restorecon "$binary"; fi
+  sudo install -m 0644 "$module/systemd/autark8s-dev-netd.socket" "$module/systemd/autark8s-dev-netd.service" "$units/" || return 1
+  sudo systemctl daemon-reload || return 1
+  sudo systemctl enable --now autark8s-dev-netd.socket
+}
+
+remove_daemon() {
+  sudo systemctl disable --now autark8s-dev-netd.socket
+  sudo systemctl stop autark8s-dev-netd.service
+  sudo rm -f "$units/autark8s-dev-netd.socket" "$units/autark8s-dev-netd.service" "$binary"
+  sudo systemctl daemon-reload
+  sudo systemctl reset-failed autark8s-dev-netd.socket autark8s-dev-netd.service
+}
+
+# remove_group: undoes what this run did to the group.
+remove_group() {
+  if $joined_group; then sudo gpasswd -d "$USER" "$group" >/dev/null; fi
+  if $made_group; then sudo groupdel "$group"; fi
+}
