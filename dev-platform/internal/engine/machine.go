@@ -30,6 +30,9 @@ type Machines interface {
 	States(ctx context.Context, units []string) (map[string]protocol.VMState, error)
 	// Shutdown asks a VM's guest to shut down through its QMP socket; a VM that does not run is left alone.
 	Shutdown(ctx context.Context, qmp string) error
+	// Reset resets a running VM in place through its QMP socket, as a hardware reset does; it fails when the socket
+	// is missing or does not answer.
+	Reset(ctx context.Context, qmp string) error
 	// Kill stops a unit at once, as cutting the power does, and forgets it.
 	Kill(ctx context.Context, unit string) error
 }
@@ -70,10 +73,20 @@ func (Systemd) Start(ctx context.Context, unit string, args []string) error {
 		return fail(protocol.CodeUnsupported, "QEMU cannot use KVM: %v", err)
 	}
 	_ = kvm.Close()
+	return runUnit(ctx, unit, append([]string{qemu}, args...))
+}
+
+// unitStopLimit bounds systemd's stop of a unit, which cuts its power with SIGKILL.
+const unitStopLimit = 5 * time.Second
+
+// runUnit runs a command as a transient user unit, forgetting a failed unit of that name first. Stopping the unit
+// kills it at once: the guest is shut down through QMP, so a stop is always a power cut.
+func runUnit(ctx context.Context, unit string, command []string) error {
 	_ = systemctl(ctx, "reset-failed", unit)
-	command := append([]string{"--user", "--quiet", "--unit=" + unit, "--description=A server of the autark8s dev platform",
-		"--property=Type=exec", "--property=NoNewPrivileges=yes", "--", qemu}, args...)
-	if out, err := exec.CommandContext(ctx, "systemd-run", command...).CombinedOutput(); err != nil {
+	args := append([]string{"--user", "--quiet", "--unit=" + unit, "--description=A server of the autark8s dev platform",
+		"--property=Type=exec", "--property=NoNewPrivileges=yes",
+		"--property=KillSignal=SIGKILL", fmt.Sprintf("--property=TimeoutStopSec=%dms", unitStopLimit.Milliseconds()), "--"}, command...)
+	if out, err := exec.CommandContext(ctx, "systemd-run", args...).CombinedOutput(); err != nil {
 		return fail(protocol.CodeInternal, "systemd-run could not start %s: %v: %s", unit, err, strings.TrimSpace(string(out)))
 	}
 	return nil
@@ -124,15 +137,25 @@ func vmState(load, active string) protocol.VMState {
 var qmpTimeout = 5 * time.Second
 
 func (Systemd) Shutdown(ctx context.Context, qmp string) error {
+	err := qmpCommand(ctx, qmp, "system_powerdown")
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED) {
+		return nil
+	}
+	return err
+}
+
+func (Systemd) Reset(ctx context.Context, qmp string) error {
+	return qmpCommand(ctx, qmp, "system_reset")
+}
+
+// qmpCommand sends one command to a VM's QMP socket within qmpTimeout.
+func qmpCommand(ctx context.Context, qmp, command string) error {
 	ctx, cancel := context.WithTimeout(ctx, qmpTimeout)
 	defer cancel()
 	var dialer net.Dialer
 	conn, err := dialer.DialContext(ctx, "unix", qmp)
-	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED) {
-		return nil
-	}
 	if err != nil {
-		return fail(protocol.CodeInternal, "the VM's QMP socket %s: %v", qmp, err)
+		return fmt.Errorf("the VM's QMP socket %s: %w", qmp, err)
 	}
 	defer conn.Close()
 	deadline, _ := ctx.Deadline()
@@ -141,7 +164,7 @@ func (Systemd) Shutdown(ctx context.Context, qmp string) error {
 	if _, err := reader.ReadBytes('\n'); err != nil {
 		return fail(protocol.CodeInternal, "the VM's QMP socket %s sent no greeting: %v", qmp, err)
 	}
-	for _, command := range []string{"qmp_capabilities", "system_powerdown"} {
+	for _, command := range []string{"qmp_capabilities", command} {
 		if err := qmpExecute(conn, reader, command); err != nil {
 			return fail(protocol.CodeInternal, "the VM's QMP socket %s: %s: %v", qmp, command, err)
 		}

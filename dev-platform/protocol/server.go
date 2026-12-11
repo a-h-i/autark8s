@@ -125,3 +125,8 @@ func ServerStartPath(id string) string {
 func ServerStopPath(id string) string {
 	return ServerPath(id) + "/stop"
 }
+
+// ServerResetPath is the path that resets a server's VM without asking its guest.
+func ServerResetPath(id string) string {
+	return ServerPath(id) + "/reset"
+}
