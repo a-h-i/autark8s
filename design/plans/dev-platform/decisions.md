@@ -325,3 +325,8 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
 - **Found:** two workers each started a live proof on the test laptop in the same second, and one's cleanup removed the other's install. The same afternoon the proofs' firewalld and Docker restarts very likely took down another project's containers there.
 - **How to apply (lead):** one worker at a time has the laptop for a live proof. A run that reloads or restarts firewalld, restarts Docker, loads `br_netfilter` or reboots is cleared with the laptop's other users first.
 - **In hand (#270):** both live proofs hold one lock for the whole run.
+
+## 2026-12-11: the vSwitch commands' names
+
+- **Confirmed (Ahmed, #281):** `vswitch create|ls|show|attach|detach|rm`; create takes `--namespace`, `--name`, `--vlan` and `--gateway`; attach and detach take the vSwitch's ID, then the server's.
+- **Decided (the lead, in the brief; from design section 4):** the engine does not configure a guest for a vSwitch. A server tags the VLAN itself, as on real hardware.
