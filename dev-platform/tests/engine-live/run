@@ -495,9 +495,11 @@ engine_up() {
   if $by_sg && ! engine_runs; then start_engine; fi
 }
 
-# stop_engine: stops the engine, as an upgrade or a crash would; its socket starts the next one.
+# stop_engine: stops the engine, as an upgrade or a crash would; its socket starts the next one. An engine started
+# by sg may have exited when idle already.
 stop_engine() {
   if $by_sg; then
+    engine_runs || return 0
     kill "$engine_pid" || return 1
     for _ in {1..50}; do
       engine_runs || return 0
