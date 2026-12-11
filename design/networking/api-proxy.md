@@ -35,6 +35,7 @@ The rendered config has script tests (`tests/scripts/api-proxy.bats`), and the h
 ## 4. Choices
 
 - **HAProxy, from AlmaLinux's own package.** The distribution updates it and ships its unit and its SELinux policy. A reload keeps open connections; a config change never restarts it.
+- **The package is on every host,** with the rest of a host's packages ([hosts.md](../hosts.md#3-what-runs-on-a-host)). On a host that runs no control plane the role stops and disables the service and removes its config.
 - **One proxy per host, not one per cluster.** The host has one public address, and the server name already says which cluster a connection is for.
 - **No public address on a VM, and none per cluster.** The proxy runs on the host, so the API is reached before Cilium runs, and while it doesn't.
 - **SELinux labels three ports `http_port_t`:** 6443, 50000 (which the policy labels `hplip_port_t`) and the metrics port, 8405. HAProxy's policy lets it bind and connect to `http_port_t`. The role removes the labels from a host that stops running control planes.

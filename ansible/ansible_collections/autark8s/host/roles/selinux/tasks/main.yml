@@ -8,39 +8,29 @@
       set SELINUX=permissive in /etc/selinux/config, run `touch /.autorelabel`, reboot, and run this playbook again.
     quiet: true
 
-- name: Look for the autark8s package repository
-  ansible.builtin.stat:
-    path: /etc/yum.repos.d/autark8s.repo
-  register: selinux_repository
+- name: Find the collectors that run outside their domain
+  ansible.builtin.include_tasks: domains.yml
 
-- name: Say what a dry run can't show before the autark8s repository is added
-  ansible.builtin.debug:
-    msg: A dry run adds no repository, so the rest of this role is not shown until the autark8s package repository is added.
-  when: ansible_check_mode and not selinux_repository.stat.exists
+# A collector that was running when its policy was installed stays outside its domain until it restarts.
+- name: Restart each collector that runs outside its domain, before enforcing
+  ansible.builtin.systemd_service:
+    name: "{{ item | split(' ') | first }}"
+    state: restarted
+  loop: "{{ selinux_outside }}"
+  register: selinux_restarts
 
-- name: End the role in a dry run before the autark8s repository is added
-  ansible.builtin.meta: end_role
-  when: ansible_check_mode and not selinux_repository.stat.exists
+- name: Find the collectors that still run outside their domain
+  ansible.builtin.include_tasks: domains.yml
+  when: selinux_restarts is changed and not ansible_check_mode
 
-- name: Install the collectors' SELinux policy
-  ansible.builtin.dnf:
-    name: "{{ selinux_packages }}"
-    state: present
-  register: selinux_policy
-  notify: Restart the collectors in their domains
-
-- name: Say what a dry run can't show before the policy is installed
-  ansible.builtin.debug:
-    msg: A dry run installs nothing, so the rest of this role is not shown until the collectors' SELinux policy is installed.
-  when: ansible_check_mode and selinux_policy is changed
-
-- name: End the role in a dry run before the policy is installed
-  ansible.builtin.meta: end_role
-  when: ansible_check_mode and selinux_policy is changed
-
-# Before enforcing, so that no collector runs outside its domain under it.
-- name: Restart the collectors in their domains before enforcing
-  ansible.builtin.meta: flush_handlers
+- name: Refuse to enforce while a restarted collector stays outside its domain
+  ansible.builtin.assert:
+    that: selinux_outside | length == 0
+    fail_msg: >-
+      Still outside its autark8s domain after a restart: {{ selinux_outside | join('; ') }}. The label of its binary or
+      its policy package is wrong. SELinux was left as it was.
+    quiet: true
+  when: selinux_restarts is changed and not ansible_check_mode
 
 - name: Enforce SELinux
   ansible.posix.selinux:

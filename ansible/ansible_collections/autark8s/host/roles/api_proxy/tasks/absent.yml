@@ -1,13 +1,13 @@
 ---
-# Removing the package stops and disables the service.
-- name: Remove HAProxy
-  ansible.builtin.dnf:
+- name: Stop the API proxy
+  ansible.builtin.systemd_service:
     name: haproxy
-    state: absent
+    enabled: false
+    state: stopped
 
 - name: Remove HAProxy's config
   ansible.builtin.file:
-    path: /etc/haproxy
+    path: /etc/haproxy/haproxy.cfg
     state: absent
 
 - name: Read the local SELinux port labels
@@ -15,11 +15,10 @@
   register: api_proxy_port_labels
   changed_when: false
   check_mode: false
-  when: "'python3-policycoreutils' in ansible_facts.packages"
 
 # 50000 has a label in the policy, which `semanage port --delete` restores.
 - name: Remove the API proxy's SELinux port labels
   ansible.builtin.command: semanage port --delete --proto tcp {{ item }}
   loop: "{{ api_proxy_selinux_ports }}"
-  when: api_proxy_port_labels.stdout | default('') is search('^http_port_t +tcp +(.*, )?' ~ item ~ '(,|$)', multiline=True)
+  when: api_proxy_port_labels.stdout is search('^http_port_t +tcp +(.*, )?' ~ item ~ '(,|$)', multiline=True)
   changed_when: true

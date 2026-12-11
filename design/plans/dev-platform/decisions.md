@@ -244,3 +244,37 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
 - **Narrows:** the rules of 2026-12-10, which said "through the workstation".
 - **Why:** such a packet never leaves the network, and a network belongs to one user. A stricter rule would add logic to the root daemon to protect an environment from itself.
 - **Known gaps in the tests (lead):** the Go test that sends frames between two hosts proves nothing unless `br_netfilter` is loaded, and no automated test runs the IPv6 rule in Docker's chain. Only the live proof with `--br-netfilter` covers both.
+
+## 2026-12-11: the engine is driven by a CLI, as Docker is
+
+- **Decided (Ahmed):**
+  - A person drives the engine through a CLI the way they drive Docker: create, list, stop, start and remove, by hand.
+  - The dev platform has no file of its own that describes an environment, and nothing in it reads an autark8s project. This withdraws the lead's "something outside the engine reads a project" of the same day.
+  - For the first iteration an end-to-end test is a script of CLI commands that repeats what the project's host files say.
+- **Follows (lead):** the engine's protocol is the real interface and the CLI is a thin, complete client of it.
+- **Cost, accepted for now:** the script and the host files can drift apart, such as a drive's model or serial that the installer matches on.
+
+## 2026-12-11: systemd keeps the engine's VMs and services running
+
+- **Decided (Ahmed, on the lead's recommendation):** the engine keeps its record and starts each server's VM and each service as a unit of the user's systemd session. systemd owns the processes.
+- **Why:** a server must exist apart from the daemon that lists it, so an engine restart or upgrade stops nothing. Logs, stopping and killing are systemd's.
+- **Rejected:** the engine supervising child processes itself, which means writing a supervisor; and libvirt, which brings a network model beside ours, resists the raw QEMU arguments the drive identities need, and does nothing for the services.
+- **Changes when (lead):** the engine has to run on a workstation without systemd.
+- **How it is built (Ahmed):** in more and smaller steps than "servers, then services".
+
+## 2026-12-11: the engine's names, no rescue system, and the SQLite driver
+
+- **Names (Ahmed, from the lead's sketch; Q22):** the CLI is `autark8s-dev`, with `namespace`, `server`, `vswitch` and `service` as its nouns. Provider IDs are a kind and a short random part, such as `srv-7f3a`, `vsw-91c2` and `svc-04be`.
+- **The daemon's name (lead, not confirmed):** `autark8s-dev-engined`, beside `autark8s-dev-netd`.
+- **No rescue system in the first iteration (Ahmed; narrows Q23):** a stuck server is force-rebooted, or removed and created again with its base OS. The engine keeps force reboot.
+- **Cost (lead):** a recovery that starts from a rescue system cannot be tried on the dev platform.
+- **The SQLite driver is whichever is more convenient (Ahmed; Q24).** The lead picks one in pure Go, so the engine builds without a C compiler.
+- **The design of the engine and its twelve steps are approved (Ahmed, #240).**
+
+## 2026-12-11: the bar for the group is to be better than the libvirt group
+
+- **Decided (Ahmed):** the dev platform is a local development tool. Membership of `autark8s-dev` must give less than membership of the `libvirt` group does, which amounts to root. It does not have to withstand a hostile member in every respect.
+- **How to apply (lead):** a finding against the root daemon is weighed against that bar. One that gives a member root, or the whole workstation's traffic, is fixed. One that lets a member disturb another member's environment may be accepted.
+- **A gateway's prefix is capped at about /20 (Ahmed, on the lead's recommendation; #247).** A member could otherwise ask for a network as wide as `10.0.0.0/8` and, on a workstation that reaches private addresses through a default route or a full-tunnel VPN, take that traffic from every user. Found by the nightly security audit of 2026-12-11.
+- **Not decided:** whether a workstation's administrator sets the ranges it allows.
+- **Known and left (from the same audit):** a remove skips the owner check when the bridge is already missing; a routed domain's resolver sits on an unprivileged port, so another local user could listen there while the owner's DNS server is down; the daemon runs unconfined under SELinux.

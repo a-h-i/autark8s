@@ -2,6 +2,8 @@ name: selinux
 # Builds the SELinux policy modules for each distribution, in its build-tools image, and checks
 # that the policy grants what each module's .checks file lists (selinux/Makefile, `make check`), and
 # builds and lints the packages, then installs, upgrades and erases them in the image (`make test-rpm`).
+# The same targets build the autark8s-host package (packaging/autark8s-host.spec) and check that what it
+# requires can be installed.
 # The run keeps sediff's report of the policy against the release's (`make diff`) as an artifact.
 # On a pull request it also keeps what the pull request changes in the policy (selinux/delta),
 # and shows it in the job summary.
@@ -11,6 +13,8 @@ on:
     branches: [main, "release/**"]
     paths:
       - selinux/**
+      - packaging/autark8s-host.*
+      - packaging/test-host-rpm
       - ansible/ansible_collections/autark8s/host/roles/autark8s_repo/files/**
       - images/alma-build-tools/**
       - images/fedora-build-tools/**

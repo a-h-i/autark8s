@@ -1,0 +1,11 @@
+# The dev platform's engine, as the user: started by its socket, gone when idle.
+[Unit]
+Description=The autark8s dev platform's engine
+Requires=autark8s-dev-engined.socket
+After=autark8s-dev-engined.socket
+
+[Service]
+Type=exec
+ExecStart=%h/.local/bin/autark8s-dev-engined
+UMask=0077
+NoNewPrivileges=yes

@@ -1,0 +1,12 @@
+# The socket of the dev platform's engine, in the user's session, open to the user alone.
+[Unit]
+Description=Socket of the autark8s dev platform's engine
+
+[Socket]
+ListenStream=%t/autark8s-dev/engine.sock
+SocketMode=0600
+DirectoryMode=0700
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

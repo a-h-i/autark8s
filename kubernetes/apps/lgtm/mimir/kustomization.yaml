@@ -4,6 +4,7 @@ resources:
   - helmrepository.yaml
   - helmrelease.yaml
   - networkpolicy.yaml
+  - alertmanager-networkpolicy.yaml
   - from-alloy-rules.yaml
   - rollout-operator-webhook.yaml
   - podmonitor.yaml

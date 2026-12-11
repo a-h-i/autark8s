@@ -12,7 +12,7 @@ curl -s http://127.0.0.1:9177/metrics | grep '^libvirt_up'
 ```
 
 - **The mode:** `Enforcing`.
-- **The audit log:** no denial whose `scontext` or `tcontext` is one of the host's services. The services Ansible installs from outside AlmaLinux run as `unconfined_service_t`, atop as `initrc_t`; libvirt's daemons as `virtproxyd_t`, `virtqemud_t` and the like; a VM's QEMU as `svirt_t`.
+- **The audit log:** no denial whose `scontext` or `tcontext` is one of the host's services. The libvirt exporter runs as `autark8s_libvirt_exporter_t`, the smartctl exporter as `autark8s_smartctl_exporter_t` and the smartctl it starts as `autark8s_smartctl_t`; the other services Ansible installs from outside AlmaLinux run as `unconfined_service_t`, atop as `initrc_t`; libvirt's daemons as `virtproxyd_t`, `virtqemud_t` and the like; a VM's QEMU as `svirt_t`.
 - **The units:** none failed.
 - **The libvirt exporter:** `libvirt_up 1`.
 
@@ -64,4 +64,5 @@ setenforce 1
 
 None of these has been seen on a running host; move one up to "Causes seen" when it is.
 
+- **A confined service you add can't run smartctl:** smartctl is labelled `autark8s_smartctl_exec_t`, the smartctl exporter's own, not the distribution's `fsadm_exec_t` for disk tools. A confined domain that may run disk tools, but not every program, is denied `execute` on it: a monitoring agent's SMART plugin, an snmpd extension, a login mapped to a confined SELinux user. `ls -Z /usr/sbin/smartctl` shows the label; `semanage fcontext -l -C` lists the rule that sets it.
 - **A policy update confines one of libvirt's daemons:** AlmaLinux 10's policy ships some of libvirt's modular daemons as permissive domains, so what they are denied is logged and allowed. `semanage permissive -l` lists them under "Builtin Permissive Types"; with 42.1.27 they are `virtqemud_t`, `virtstoraged_t` and `virtsecretd_t`. Today `virtqemud_t` is denied reading `/proc/<pid>/stat` of `unconfined_service_t` clients, such as `libvirt-guests` and the exporter, with `permissive=1`. An update that drops a daemon from that list turns such a denial into a failure: VMs not started or stopped with the host, or the exporter down. `ausearch -m AVC -ts boot -i | grep 'permissive=1'` shows what would break.

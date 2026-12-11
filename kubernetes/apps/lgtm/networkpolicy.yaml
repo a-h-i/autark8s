@@ -1,10 +1,15 @@
+# Mimir's Alertmanager is left out: mimir-alertmanager in mimir/ lists who reaches it.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: lgtm-internal
   namespace: lgtm
 spec:
-  podSelector: {}
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: NotIn
+        values: [alertmanager]
   policyTypes:
     - Ingress
     - Egress

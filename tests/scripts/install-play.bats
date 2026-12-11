@@ -417,6 +417,26 @@ nothing_destructive() {
   nothing_destructive
 }
 
+@test "the kickstart carries the collection's autark8s key and repository; a test's repository and key take their place" {
+  scenario host-1-rescue-with-signatures
+  passphrase correct-horse-battery-staple
+  play --limit host-1 --check
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [[ "$output" == *"autark8s_key='-----BEGIN PGP PUBLIC KEY BLOCK-----"* ]]
+  [[ "$output" == *'baseurl=https://rpm.autark8s.org/almalinux/$releasever/$basearch/'* ]]
+  [[ "$output" == *'"gpgcheck=1"'*'"repo_gpgcheck=1"'* ]]
+  echo "a key made for a test" >"$BATS_TEST_TMPDIR/test.key"
+  play --limit host-1 --check -e autark8s_repo_url=http://192.0.2.80:8000 -e "autark8s_repo_key=$BATS_TEST_TMPDIR/test.key"
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [[ "$output" == *"autark8s_key='a key made for a test'"* ]]
+  [[ "$output" == *'baseurl=http://192.0.2.80:8000/almalinux/$releasever/$basearch/'* ]]
+  [[ "$output" != *"rpm.autark8s.org"* ]]
+}
+
 @test "the dry run of a host running its installed system with VMs passes: the root and mounts are information, the VMs a warning" {
   scenario host-1-installed
   passphrase correct-horse-battery-staple

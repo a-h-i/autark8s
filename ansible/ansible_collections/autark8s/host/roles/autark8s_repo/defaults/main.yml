@@ -1,0 +1,9 @@
+---
+# Where the autark8s package repository is served. Another address is for a test of packages built locally.
+autark8s_repo_url: https://rpm.autark8s.org
+# The absolute path, on the machine Ansible runs on, of the public key the repository's packages and metadata are
+# checked against. Empty: the key that comes with this collection. Another key replaces that trust in the repository.
+autark8s_repo_key: ""
+# Whether a dry run ends for a host that lacks a package the play's roles use. The storage playbook sets it false:
+# the storage role's dry run reads a host without its tools.
+autark8s_repo_dry_run_ends: true
