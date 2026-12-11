@@ -7,8 +7,9 @@
 #                                  sediff.txt: what differs from the release's policy as shipped
 #   make check [DIST=alma|fedora]  load them into a copy of the release's policy store, and check
 #                                  that it grants what each <module>.checks lists (check-rules)
-#   make rpm [DIST=alma|fedora]    build the packages from autark8s-selinux.spec and from
-#                                  ../packaging/autark8s-host.spec, and rpmlint them
+#   make rpm [DIST=alma|fedora]    build the packages from autark8s-selinux.spec and from each
+#                                  ../packaging/*.spec, and rpmlint them; an exporter's spec
+#                                  downloads upstream's release and checks its sha256
 #   make test-rpm [DIST=alma|fedora]  install, upgrade and erase the policy's packages in the image, as
 #                                  root (test-rpm), and check that what autark8s-host requires can be
 #                                  installed (../packaging/test-host-rpm)
@@ -83,8 +84,10 @@ rpm:
 	mkdir -p $(OUT)/rpm/SOURCES
 	cp ../LICENSE $(wildcard *.te *.if *.fc *.cil) $(OUT)/rpm/SOURCES/
 	rpmbuild -bb --define '_topdir $(abspath $(OUT)/rpm)' autark8s-selinux.spec
-	rpmbuild -bb --define '_topdir $(abspath $(OUT)/rpm)' ../packaging/autark8s-host.spec
-	rpmlint --rpmlintrc ../packaging/autark8s-host.rpmlintrc autark8s-selinux.spec ../packaging/autark8s-host.spec $(OUT)/rpm/RPMS/noarch/*.rpm
+	for spec in ../packaging/*.spec; do \
+		rpmbuild -bb --undefine _disable_source_fetch --define '_topdir $(abspath $(OUT)/rpm)' "$$spec"; \
+	done
+	rpmlint --rpmlintrc ../packaging/rpmlintrc autark8s-selinux.spec ../packaging/*.spec $(OUT)/rpm/RPMS/*/*.rpm
 
 # The policy's packages one Release on, for test-rpm to upgrade to.
 rpm-next:

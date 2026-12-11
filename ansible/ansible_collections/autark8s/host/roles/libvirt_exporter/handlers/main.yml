@@ -4,3 +4,5 @@
     name: prometheus-libvirt-exporter
     state: restarted
     daemon_reload: true
+  # A dry run that ended the role before the unit was written has no unit to restart.
+  when: not (ansible_check_mode and libvirt_exporter_unit is changed)

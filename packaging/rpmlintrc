@@ -1,0 +1,4 @@
+# The package's purpose is to require packages by name, libvirt's among them.
+addFilter(r"autark8s-host\.noarch: E: explicit-lib-dependency libvirt-")
+# The exporters are upstream's Go release binaries, which Go links statically.
+addFilter(r"autark8s-(libvirt|smartctl)-exporter\.x86_64: E: statically-linked-binary ")

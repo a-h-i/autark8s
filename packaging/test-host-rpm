@@ -15,7 +15,7 @@ set -euo pipefail
   exit 2
 }
 dist=$1
-rpms=(selinux/build/"$dist"*/rpm/RPMS/noarch/*.rpm)
+rpms=(selinux/build/"$dist"*/rpm/RPMS/*/*.rpm)
 host=(selinux/build/"$dist"*/rpm/RPMS/noarch/autark8s-host-*.rpm)
 [[ -f ${host[0]} ]] || {
   echo "no autark8s-host package built for $dist: run make -C selinux rpm DIST=$dist" >&2

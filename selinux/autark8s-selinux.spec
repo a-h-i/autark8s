@@ -4,8 +4,8 @@
 %global smartctl /usr/bin/smartctl
 
 Name:           autark8s-selinux
-Version:        0.1.1
-Release:        3%{?dist}
+Version:        0.1.2
+Release:        1%{?dist}
 Summary:        SELinux policy for the collectors autark8s runs on a host
 License:        MPL-2.0
 URL:            https://autark8s.org
@@ -148,6 +148,10 @@ fi
 %ghost %attr(0644,root,root) %verify(not md5 size mode mtime) %{_sharedstatedir}/selinux/%{selinuxtype}/active/modules/200/autark8s_smartctl_exporter_port
 
 %changelog
+* Fri Dec 11 2026 autark8s maintainers <maintainers@autark8s.org> - 0.1.2-1
+- The smartctl exporter's binary is /usr/bin/smartctl_exporter, from the
+  autark8s-smartctl-exporter package.
+
 * Thu Dec 10 2026 autark8s maintainers <maintainers@autark8s.org> - 0.1.1-3
 - smartctl is labelled when it is installed in the same transaction as the
   smartctl exporter's policy.

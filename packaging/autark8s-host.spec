@@ -1,5 +1,5 @@
 Name:           autark8s-host
-Version:        0.1.0
+Version:        0.2.0
 Release:        1%{?dist}
 Summary:        Every package an autark8s host needs
 License:        MPL-2.0
@@ -28,12 +28,14 @@ Requires:       libvirt-client
 # The API proxy, and the tools that label its SELinux ports.
 Requires:       haproxy
 Requires:       policycoreutils-python-utils
-# The SMART exporter runs smartctl, and tar unpacks it.
+# The SMART exporter runs smartctl.
 Requires:       smartmontools
 Requires:       tar
-# The collectors' SELinux policy.
+# The collectors, and their SELinux policy.
 Requires:       autark8s-selinux-libvirt-exporter
 Requires:       autark8s-selinux-smartctl-exporter
+Requires:       autark8s-libvirt-exporter
+Requires:       autark8s-smartctl-exporter
 # Diagnosis, live: the whole host, I/O per process, and the VMs.
 Requires:       btop
 Requires:       iotop-c
@@ -58,5 +60,8 @@ On AlmaLinux some of them come from EPEL.
 %files
 
 %changelog
+* Fri Dec 11 2026 autark8s maintainers <maintainers@autark8s.org> - 0.2.0-1
+- The libvirt and smartctl exporters, from the autark8s repository.
+
 * Thu Dec 10 2026 autark8s maintainers <maintainers@autark8s.org> - 0.1.0-1
 - The packages the host collection's roles use.
