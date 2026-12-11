@@ -1,12 +1,16 @@
 # The dev platform: design as it stands
 
-## 1. The interface is a project
+## 1. The interface is a local provider
 
-The dev platform takes an ordinary autark8s project, as `autark8s init` creates one. Nothing in the project says it runs locally, except that its domains end in `.internal`.
+The dev platform is a local provider of dedicated servers. A person drives it through a CLI the way they drive Docker: create, list, stop, start and remove. It knows nothing of autark8s projects, and has no file of its own that describes an environment.
 
-1. **Apply the project to the dev platform.** Each host in the project's topology is created on the engine.
+How a project runs on it:
+
+1. **Order the project's hardware.** Create a namespace, each host of the project's topology as a server, and its vSwitches, with the hardware and addresses the host files declare.
 2. **Use autark8s as on real hosts:** render cluster vars, run the OpenTofu roots, bootstrap clusters.
 3. **Reach every public ingress from the workstation** under the domain name the project's clusters declare.
+
+**An end-to-end test is a script** of CLI commands that repeats what the project's host files say, followed by the ordinary autark8s commands. The script and the host files can drift apart; that is accepted for the first iteration.
 
 **First target:** the whole fixture project, with any number of clusters.
 
@@ -14,19 +18,23 @@ The dev platform takes an ordinary autark8s project, as `autark8s init` creates 
 
 ## 2. The engine interface
 
-The dev platform works through one engine interface. The local engine is its first implementation, and the only one in the first iteration.
+The dev platform works through one engine interface. The local engine is its first implementation, and the only one in the first iteration. The engine's protocol is the interface; the CLI is a thin, complete client of it.
 
-What the local engine provides through it:
+What the engine holds:
 
-| Function          | What it does                                                                                                                        |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| Create host       | Takes hardware and base OS parameters; creates a local VM that stands in for a provider's dedicated server running that OS          |
-| Reset host        | Force-reboots a host, or boots it once into a rescue system running from memory, as any provider's panel, API or BMC does           |
-| Attach to vSwitch | Gives a host's uplink a vSwitch's VLAN, as ordering the attachment at a provider does                                               |
-| DNS               | A local authoritative DNS server that takes dynamic updates signed with a TSIG key, for `.internal` zones only                      |
-| Split DNS         | Names under the dev platform's domain resolve through the local DNS server; every other name resolves as the workstation does today |
-| ACME CA           | A local ACME certificate authority                                                                                                  |
-| Root certificate  | Hands out the CA's root certificate                                                                                                 |
+| Thing     | What it is                                                                                                         | What is done to it                                                     |
+| --------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
+| Namespace | One environment, apart from every other: its network, servers, vSwitches and services                              | Create, list, remove; add and remove an address range or a domain      |
+| Server    | A local VM that stands in for a provider's dedicated server: hardware, base OS and addresses in, a provider ID out | Create, list, stop, start, force-reboot, boot once into rescue, remove |
+| vSwitch   | A provider's virtual switch: a VLAN and its subnets in, a provider ID out                                          | Create, list, remove; attach and detach a server                       |
+| Service   | A stand-in for an outside party (section 7), of one namespace: a provider ID, an endpoint and credentials out      | Create, list, stop, start, remove                                      |
+| CA root   | The one root certificate every namespace's ACME server issues under, so a workstation trusts it once               | Read                                                                   |
+
+- **Things live as Docker's containers do.** A server or a service exists until it is removed or pruned, and a listing shows what exists.
+- **A namespace's ranges and domains come and go over its life.** They are not declared at once.
+- **Removing a namespace removes everything in it** and touches no other namespace.
+- **Two namespaces cannot use the same address range or the same domain at once.** The workstation routes both ranges, and sends a domain to one resolver.
+- **Split DNS:** names under a namespace's domains resolve through its DNS service; every other name resolves as the workstation does today.
 
 ## 3. Hosts
 
@@ -93,6 +101,10 @@ The dev platform is a collection of small tools. Each does one thing.
 - **Narrow verbs.** The root daemon takes requests such as "create a bridge" or "route this domain to that resolver", never commands, and checks each one's limits itself: only interfaces it named, only `.internal` domains, only address ranges on an allow-list.
 - **systemd owns the sockets.** Socket activation creates each socket with its group and mode, and the root daemon runs only while a request is open.
 - **One versioned protocol,** defined once: HTTP with JSON over the socket, versioned by path, with its types in one Go package. The engine side is a daemon, not a library the CLI links.
+- **The engine daemon runs as the user.** It keeps a durable record of every namespace, server, vSwitch and service in SQLite, with the drives and each service's data as files beside it.
+- **systemd keeps the VMs and services running.** The engine starts each as a unit of the user's systemd session, so a restart or an upgrade of the engine stops nothing, and logs go to the journal.
+- **A namespace is one network of the root daemon.** Before the engine starts anything in a namespace it asks the root daemon for the namespace's network again; every such request is safe to repeat.
+- **After the workstation restarts,** servers and services exist and are stopped, and the network is made again when one is started.
 - **A CLI** operates the engine.
 - **A web server** shows the platform's state. It is one more component, and it uses the same interface the CLI uses.
 
@@ -119,20 +131,37 @@ A project talks to parties outside itself. The engine provides a stand-in for ea
 - **Recovery:** the engine's CLI force-reboots a host, or boots it into a system running from memory, as a person, a panel or a BMC would.
 - **vSwitch:** the engine's CLI attaches a host to a vSwitch. Until then the host's uplink does not carry that VLAN.
 
-Applying a project to the dev platform is ordering its hardware: the servers exist and run an ordinary Linux reached over SSH, and nothing is installed or attached to a vSwitch yet. From there the documented path runs unchanged.
+Creating a project's servers on the dev platform is ordering its hardware: the servers exist and run an ordinary Linux reached over SSH, and nothing is installed or attached to a vSwitch yet. From there the documented path runs unchanged.
+
+**Every stand-in but the provider is a service of one namespace.** It listens on that namespace's gateway address, the only address of the workstation its servers reach.
 
 ## 8. The pieces (proposed, not decided)
 
-| Piece         | Does one thing                                                                                                   | First iteration |
-| ------------- | ---------------------------------------------------------------------------------------------------------------- | --------------- |
-| Root daemon   | The workstation's network for a project: bridge, taps, VLAN interfaces, gateways, NAT, the resolver's route      | Yes             |
-| Engine daemon | Holds the state of applied projects; creates, starts, stops and resets host VMs as the user; speaks the protocol | Yes             |
-| DNS server    | Authoritative for the project's `.internal` zones                                                                | Yes             |
-| ACME CA       | Issues certificates; hands out its root                                                                          | Yes             |
-| S3 stand-in   | Buckets for state and observability                                                                              | Yes             |
-| Git service   | Hosts the project's repository for Flux to sync from                                                             | Yes             |
-| CLI           | Operates the engine                                                                                              | Yes             |
-| Web server    | Shows the platform's state                                                                                       | Later           |
-| OIDC stand-in | A ready-made mock OIDC server; one issuer, a signing key of the engine's                                         | Yes             |
+| Piece         | Does one thing                                                                                                          | First iteration |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------- | --------------- |
+| Root daemon   | The workstation's network for a project: bridge, taps, VLAN interfaces, gateways, NAT, the resolver's route             | Yes             |
+| Engine daemon | Holds the record of namespaces, servers, vSwitches and services; starts and stops them as the user; speaks the protocol | Yes             |
+| DNS server    | Authoritative for the project's `.internal` zones                                                                       | Yes             |
+| ACME CA       | Issues certificates; hands out its root                                                                                 | Yes             |
+| S3 stand-in   | Buckets for state and observability                                                                                     | Yes             |
+| Git service   | Hosts the project's repository for Flux to sync from                                                                    | Yes             |
+| CLI           | Operates the engine                                                                                                     | Yes             |
+| Web server    | Shows the platform's state                                                                                              | Later           |
+| OIDC stand-in | A ready-made mock OIDC server; one issuer, a signing key of the engine's                                                | Yes             |
 
 Written in Go, like the `autark8s` CLI, as a module of its own in `dev-platform/`, on one shared protocol package. The root daemon is `autark8s-dev-netd`, on the socket `/run/autark8s-dev/net.sock` (#208). The daemons are systemd units: the root daemon a system unit, the rest user units.
+
+**The engine is built in steps,** each one usable when it lands:
+
+1. The root daemon removes a routed domain, a host's uplink, a vSwitch and an address range.
+2. The engine daemon, its record, the protocol and the CLI, with namespaces only.
+3. Servers: create, list and remove, with their drives and uplink; stop and start through systemd.
+4. Force reboot and rescue.
+5. vSwitches, with attach and detach.
+6. A namespace's ranges and domains, added and removed.
+7. Services, and the first one: DNS, with the resolver the servers use and split DNS on the workstation.
+8. The CA root and the ACME service.
+9. The S3 service.
+10. The Git service.
+11. The OIDC service.
+12. An end-to-end script that brings up the fixture project.
