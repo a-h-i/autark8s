@@ -23,6 +23,8 @@ import (
 type Networks interface {
 	CreateNetwork(ctx context.Context, network int, spec protocol.NetworkSpec) (protocol.Network, error)
 	RemoveNetwork(ctx context.Context, network int) error
+	CreateUplink(ctx context.Context, network, host int) (protocol.Uplink, error)
+	RemoveUplink(ctx context.Context, network, host int) error
 }
 
 // Engine carries out the protocol's requests on its record and the network daemon, one at a time.
@@ -31,11 +33,14 @@ type Engine struct {
 	store    *Store
 	networks Networks
 	kernel   Kernel
+	servers  Servers
+	// copying names the servers whose image is being copied while the lock is released.
+	copying map[string]bool
 }
 
-// New returns an engine on a record, the network daemon and the kernel's networks.
-func New(store *Store, networks Networks, kernel Kernel) *Engine {
-	return &Engine{store: store, networks: networks, kernel: kernel}
+// New returns an engine on a record, the network daemon, the kernel's networks and what runs servers.
+func New(store *Store, networks Networks, kernel Kernel, servers Servers) *Engine {
+	return &Engine{store: store, networks: networks, kernel: kernel, servers: servers, copying: map[string]bool{}}
 }
 
 var namespaceName = regexp.MustCompile(`^[a-z]([a-z0-9-]*[a-z0-9])?$`)
@@ -154,7 +159,8 @@ func (e *Engine) List(ctx context.Context) ([]protocol.Namespace, error) {
 	return out, nil
 }
 
-// Remove removes a namespace's network, then its record. A namespace that is not recorded is already removed.
+// Remove removes a namespace's servers, its network, then its record. A namespace that is not recorded is already
+// removed.
 func (e *Engine) Remove(ctx context.Context, name string) error {
 	if err := checkName(name); err != nil {
 		return err
@@ -163,6 +169,13 @@ func (e *Engine) Remove(ctx context.Context, name string) error {
 	defer e.mu.Unlock()
 	ns, found, err := one(ctx, e.store.db, name)
 	if err != nil || !found {
+		return err
+	}
+	held, err := servers(ctx, e.store.db, name)
+	if err != nil {
+		return err
+	}
+	if err := e.removeServers(ctx, held); err != nil {
 		return err
 	}
 	bridge, err := e.kernel.Bridge(ns.Network)

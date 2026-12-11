@@ -55,12 +55,15 @@ install_daemon() {
   sudo systemctl enable --now autark8s-dev-netd.socket
 }
 
+# remove_daemon: removes the network daemon; it fails when a step did.
 remove_daemon() {
-  sudo systemctl disable --now autark8s-dev-netd.socket
-  sudo systemctl stop autark8s-dev-netd.service
-  sudo rm -f "$units/autark8s-dev-netd.socket" "$units/autark8s-dev-netd.service" "$binary"
-  sudo systemctl daemon-reload
-  sudo systemctl reset-failed autark8s-dev-netd.socket autark8s-dev-netd.service
+  local ok=true
+  sudo systemctl disable --now autark8s-dev-netd.socket || ok=false
+  sudo systemctl stop autark8s-dev-netd.service || ok=false
+  sudo rm -f "$units/autark8s-dev-netd.socket" "$units/autark8s-dev-netd.service" "$binary" || ok=false
+  sudo systemctl daemon-reload || ok=false
+  sudo systemctl reset-failed autark8s-dev-netd.socket autark8s-dev-netd.service 2>/dev/null
+  $ok
 }
 
 # remove_group: undoes what this run did to the group.

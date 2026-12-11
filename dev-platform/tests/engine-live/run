@@ -26,14 +26,26 @@
 # - the engine exits when idle, and the engine started again lists what the first one recorded
 # - after its network is removed behind the engine, as a restart of the workstation does, the list says so, and
 #   `namespace up` makes it again
-# - removing the second namespace leaves no bridge and an empty list
+# - two servers in the second namespace, from a real image, answer SSH on their addresses with only a key this run
+#   makes, and each shows the memory, CPUs, drive types, models, serials and MAC asked for; one reaches the other, and
+#   the internet by name
+# - both servers keep running while the engine is stopped, and the next engine lists them running
+# - removing one server removes its VM, files and uplink, and leaves the other answering
+# - a file written before a stop is there after a start, which first makes the namespace's network again when it is
+#   missing, as after a restart of the workstation
+# - a server in a recreated first namespace answers SSH, and removing that namespace removes it and leaves the other
+# - removing the second namespace removes its last server and leaves no bridge and an empty list
 #
-# Then it removes what it made: its namespaces, the engine's units and binary, the record when it made it, the
-# network daemon, and the group, or your membership of it, if it added them. It starts no VM.
+# Then it removes what it made: its namespaces and their servers, the engine's units and binary, the record when it
+# made it, the network daemon, and the group, or your membership of it, if it added them.
+#
+# The servers boot the image in SERVER_IMAGE, a path to a qcow2 or raw image with cloud-init. Without it, the run
+# fetches Debian 13's generic cloud image into the cache (.cache/host-vm/engine-live, or under $HOST_VM_CACHE) and
+# checks it against Debian's published SHA-512 sums before use.
 # It refuses to run when the network daemon, the engine or the engine's record is already installed, since it
 # installs its own build and removes it at the end; `--replace` lets it run over the daemon's and the engine's files,
-# and then it leaves the record. It needs Go, curl, jq, `net.ipv4.ip_forward` set to 1, and for the second way `sg`
-# and systemd-socket-activate. Its files are in `.cache/engine-live`.
+# and then it leaves the record. It needs Go, curl, jq, KVM, QEMU with qemu-img, OVMF, ssh, `net.ipv4.ip_forward` set
+# to 1, and for the second way `sg` and systemd-socket-activate. Its files are in `.cache/engine-live`.
 set -uo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 module=$(cd -- "$here/../.." && pwd -P)
@@ -57,6 +69,10 @@ engine_socket=${XDG_RUNTIME_DIR:-}/autark8s-dev/engine.sock
 cli=$state/autark8s-dev
 a=engine-live-a b=engine-live-b
 a_gateway=198.51.100.1/24 b_gateway=203.0.113.1/24
+cache=${HOST_VM_CACHE:-$root/.cache/host-vm}/engine-live
+debian=https://cloud.debian.org/images/cloud/trixie/latest
+key=$state/id_ed25519
+made_servers=()
 
 passed=0 failed=0
 findings=()
@@ -175,7 +191,7 @@ start_engine() {
   [[ -e $record ]] || made_record=true
   [[ -d ${engine_socket%/*} ]] || mkdir -m 0700 "${engine_socket%/*}" || return 1
   rm -f "$engine_socket"
-  command="umask 077; exec $(printf '%q ' systemd-socket-activate --now --listen="$engine_socket" --setenv=HOME)"
+  command="umask 077; exec $(printf '%q ' systemd-socket-activate --now --listen="$engine_socket" --setenv=HOME --setenv=PATH --setenv=XDG_RUNTIME_DIR)"
   [[ -z ${XDG_STATE_HOME:-} ]] || command+=$(printf '%q ' --setenv=XDG_STATE_HOME)
   command+=$(printf '%q' "$state/autark8s-dev-engined")
   sg "$group" -c "$command" >>"$state/engine.log" 2>&1 &
@@ -225,7 +241,7 @@ remove_engine() {
   systemctl --user stop autark8s-dev-engined.service
   rm -f "$user_units/autark8s-dev-engined.socket" "$user_units/autark8s-dev-engined.service" "$user_bin/autark8s-dev-engined"
   systemctl --user daemon-reload
-  systemctl --user reset-failed autark8s-dev-engined.socket autark8s-dev-engined.service
+  systemctl --user reset-failed autark8s-dev-engined.socket autark8s-dev-engined.service 2>/dev/null
   if $made_record; then rm -rf -- "$record"; fi
 }
 
@@ -237,31 +253,212 @@ networks_left() {
   done
 }
 
+# fetch_debian: prints the path of Debian 13's generic cloud image in the cache, fetched when missing or changed,
+# and checked against Debian's published SHA-512 sums.
+fetch_debian() {
+  local name=debian-13-genericcloud-amd64.qcow2 sum
+  mkdir -p "$cache" || return 1
+  curl --silent --show-error --fail --location --proto '=https' --proto-redir '=https' \
+    -o "$cache/SHA512SUMS" "$debian/SHA512SUMS" >&2 || return 1
+  sum=$(awk -v name="$name" '$2 == name { print $1 }' "$cache/SHA512SUMS")
+  [[ -n $sum ]] || {
+    echo "engine-live: $debian/SHA512SUMS has no $name" >&2
+    return 1
+  }
+  if ! echo "$sum  $cache/$name" | sha512sum --check --status 2>/dev/null; then
+    echo "engine-live: fetching $debian/$name" >&2
+    curl --silent --show-error --fail --location --proto '=https' --proto-redir '=https' \
+      -o "$cache/$name.part" "$debian/$name" >&2 || return 1
+    echo "$sum  $cache/$name.part" | sha512sum --check --quiet >&2 || return 1
+    mv "$cache/$name.part" "$cache/$name" || return 1
+  fi
+  echo "$cache/$name"
+}
+
+# create_server <namespace> <name> <address> <MAC> <memory MiB> <CPUs> <drive...>: creates a server from the image,
+# with root's key this run made, and adds its ID to those the cleanup stops.
+create_server() {
+  local namespace=$1 name=$2 address=$3 mac=$4 memory=$5 cpus=$6 drive drives=() out
+  shift 6
+  for drive in "$@"; do drives+=(--drive "$drive"); done
+  out=$("$cli" server create --namespace "$namespace" --name "$name" --image "$image" --memory-mib "$memory" \
+    --cpus "$cpus" "${drives[@]}" --mac "$mac" --address "$address" --ssh-key "$key.pub" --json) || return 1
+  made_servers+=("$(jq -r .id <<<"$out")")
+  jq -c '{id, name, address, state, vm}' <<<"$out"
+}
+
+# same_server <id> <create_server's arguments...>: whether the same create again answers the server of that ID.
+same_server() {
+  local id=$1 out
+  shift
+  out=$(create_server "$@") || return 1
+  echo "$out"
+  [[ $(jq -r .id <<<"$out") == "$id" ]]
+}
+
+# server_id <name>: the ID of the server of that name.
+server_id() {
+  "$cli" server ls --json | jq -er --arg name "$1" '.servers[] | select(.name == $name) | .id'
+}
+
+# server_is <id> <state>: whether the engine shows a server's VM in a state.
+server_is() {
+  [[ $("$cli" server show "$1" --json | jq -r .vm) == "$2" ]]
+}
+
+# not_listed_server <id>: whether the engine lists no server of that ID.
+not_listed_server() {
+  "$cli" server ls --json | jq -e --arg id "$1" '[.servers[] | select(.id == $id)] | length == 0'
+}
+
+# vm_runs <id>: whether systemd runs a server's VM.
+vm_runs() {
+  systemctl --user is-active --quiet "autark8s-dev-$1.service"
+}
+
+# on <address> <command...>: runs a command as root on a server, with only this run's key.
+on() {
+  local address=$1
+  shift
+  ssh -F /dev/null -i "$key" -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes -o ConnectTimeout=5 \
+    -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$state/known_hosts" -o GlobalKnownHostsFile=/dev/null \
+    -o LogLevel=ERROR "root@$address" "$@"
+}
+
+# wait_ssh <address>: waits up to four minutes for a server to answer SSH.
+wait_ssh() {
+  local deadline=$((SECONDS + 240))
+  until on "$1" true 2>/dev/null; do
+    ((SECONDS < deadline)) || {
+      on "$1" true
+      return 1
+    }
+    sleep 3
+  done
+}
+
+# shows <address> <hostname> <memory MiB> <CPUs> <MAC> <drive...>: whether a server shows the hostname, memory, CPUs,
+# MAC and drives asked for. A drive is "transport|rotational|model|serial|GiB", as lsblk shows it.
+shows() {
+  local address=$1 hostname=$2 memory=$3 cpus=$4 mac=$5 got kib want
+  shift 5
+  got=$(on "$address" hostname) || return 1
+  echo "hostname: $got"
+  [[ $got == "$hostname" ]] || return 1
+  kib=$(on "$address" awk "'/^MemTotal:/ { print \$2 }'" /proc/meminfo) || return 1
+  echo "memory: $kib kB, of $memory MiB asked"
+  ((kib <= memory * 1024 && kib >= memory * 1024 * 8 / 10)) || return 1
+  got=$(on "$address" nproc) || return 1
+  echo "CPUs: $got"
+  [[ $got == "$cpus" ]] || return 1
+  got=$(on "$address" "cat /sys/class/net/*/address") || return 1
+  echo "MACs: $got"
+  grep -qx "$mac" <<<"$got" || return 1
+  want=$(printf '%s\n' "$@" | sort)
+  got=$(on "$address" lsblk --json --bytes --nodeps --exclude 7,11 --output TRAN,ROTA,MODEL,SERIAL,SIZE \
+    | jq -r '.blockdevices[] | [.tran, (.rota | tostring), .model, .serial, (.size / 1073741824 | tostring)] | join("|")' | sort)
+  echo "drives:"
+  echo "$got"
+  [[ $got == "$want" ]]
+}
+
+# stop_engine: stops the engine, as an upgrade or a crash would; its socket starts the next one.
+stop_engine() {
+  if $by_sg; then
+    kill "$engine_pid" || return 1
+    for _ in {1..50}; do
+      engine_runs || return 0
+      sleep 0.1
+    done
+    return 1
+  fi
+  systemctl --user stop autark8s-dev-engined.service
+}
+
+# keep_sudo: keeps sudo's timestamp fresh while the run lasts, so that the cleanup does not ask again.
+keep_sudo() {
+  while kill -0 $$ 2>/dev/null && sudo -n -v 2>/dev/null; do sleep 50; done &
+  sudo_keeper=$!
+}
+
+# undo <what> <command...>: runs one step of the cleanup, and shows its output when it fails.
+undo() {
+  local what=$1 out
+  shift
+  if ! out=$("$@" 2>&1); then
+    say "$what failed:"
+    sed 's/^/      /' <<<"$out"
+  fi
+}
+
+# left_behind: what the run made that is still there, each with the command that removes it.
+left_behind() {
+  local id file
+  for id in $(systemctl --user list-units --all --no-legend --plain 'autark8s-dev-srv-*' | awk '{ print $1 }'); do
+    echo "the VM $id: systemctl --user stop $id"
+  done
+  for id in $(networks_left); do
+    echo "your network $id: curl --unix-socket $socket -X DELETE http://autark8s-dev/v1/networks/${id#a8s}"
+  done
+  if $engine_installed && ! $by_sg; then
+    for file in "$user_units/autark8s-dev-engined.socket" "$user_units/autark8s-dev-engined.service" "$user_bin/autark8s-dev-engined"; do
+      if [[ -e $file ]]; then echo "the engine's $file: systemctl --user disable --now autark8s-dev-engined.socket && rm $file"; fi
+    done
+  fi
+  if $made_record && [[ -e $record ]]; then echo "the engine's record $record: rm -r $record"; fi
+  if $installed; then
+    for file in "$binary" "$units/autark8s-dev-netd.socket" "$units/autark8s-dev-netd.service"; do
+      if [[ -e $file ]]; then echo "the network daemon's $file: sudo systemctl disable --now autark8s-dev-netd.socket && sudo rm $file"; fi
+    done
+  fi
+  if $joined_group && [[ " $(id -nG "$USER") " == *" $group "* ]]; then
+    echo "your membership of $group: sudo gpasswd -d $USER $group"
+  fi
+  if $made_group && getent group "$group" >/dev/null; then echo "the group $group: sudo groupdel $group"; fi
+}
+
 cleanup() {
-  local name left
+  local name left id
+  trap '' INT TERM PIPE
   if $engine_installed; then
     if $by_sg && ! engine_runs; then start_engine; fi
     for name in "$a" "$b"; do
-      "$cli" namespace rm "$name" >/dev/null 2>&1 || say "namespace $name was not removed"
+      undo "removing namespace $name" "$cli" namespace rm "$name"
     done
   fi
-  left=$(networks_left)
-  if [[ -n $left ]]; then
-    say "networks of yours are left, so the network daemon and the engine stay installed: $left"
-    say "remove each with: curl --unix-socket $socket -X DELETE http://autark8s-dev/v1/networks/<number>"
-    return
+  for id in "${made_servers[@]}"; do
+    if [[ -n $id ]] && [[ -n $(systemctl --user list-units --all --no-legend "autark8s-dev-$id.service") ]]; then
+      say "server $id's VM was left; stopping it"
+      undo "stopping $id's VM" systemctl --user stop "autark8s-dev-$id.service"
+      systemctl --user reset-failed "autark8s-dev-$id.service" 2>/dev/null
+    fi
+  done
+  rm -f "$key" "$key.pub" "$state/known_hosts"
+  if [[ -n $(networks_left) ]]; then
+    say "networks of yours are left, so the network daemon and the engine stay installed"
+  else
+    if $engine_installed; then undo "removing the engine" remove_engine; fi
+    if $installed; then undo "removing the network daemon" remove_daemon; fi
+    undo "undoing the group" remove_group
   fi
-  if $engine_installed; then remove_engine >/dev/null 2>&1; fi
-  if $installed; then remove_daemon >/dev/null 2>&1; fi
-  remove_group
+  if [[ -n ${sudo_keeper:-} ]]; then kill "$sudo_keeper" 2>/dev/null; fi
+  left=$(left_behind)
+  if [[ -n $left ]]; then
+    say "left behind, each with the command that removes it:"
+    sed 's/^/      /' <<<"$left"
+  else
+    say "nothing is left behind"
+  fi
 }
 
 [[ $EUID -ne 0 ]] || die "run it as yourself; it calls sudo where it needs root"
-for tool in go curl jq sudo ip systemctl systemd-run journalctl; do
+for tool in go curl jq sudo ip systemctl systemd-run journalctl qemu-system-x86_64 qemu-img ssh ssh-keygen sha512sum; do
   command -v "$tool" >/dev/null || die "$tool is not installed"
 done
 [[ -n ${XDG_RUNTIME_DIR:-} ]] || die "XDG_RUNTIME_DIR is not set: run it in your login session"
 systemctl --user show-environment >/dev/null 2>&1 || die "your systemd user session does not answer"
+[[ -r /dev/kvm && -w /dev/kvm ]] || die "KVM is not open to you: /dev/kvm"
+[[ -e /usr/share/edk2/ovmf/OVMF_VARS.fd || -e /usr/share/OVMF/OVMF_VARS_4M.fd ]] || die "OVMF is not installed (the package edk2-ovmf, or ovmf)"
 [[ $(sysctl -n net.ipv4.ip_forward) == 1 ]] || die "this workstation does not forward IPv4; run: sudo sysctl -w net.ipv4.ip_forward=1"
 session_groups=$(systemd-run --user --quiet --wait --pipe -- id -Gn 2>/dev/null) || die "systemd-run could not start a unit in your user session"
 if [[ " $session_groups " != *" $group "* ]]; then
@@ -290,11 +487,21 @@ if ! $replace; then
 fi
 
 mkdir -p "$state"
+image=${SERVER_IMAGE:-}
+if [[ -z $image ]]; then
+  image=$(fetch_debian) || die "Debian's cloud image could not be fetched and checked"
+fi
+[[ -f $image ]] || die "SERVER_IMAGE is not a file: $image"
+image=$(realpath -- "$image")
+say "the servers boot $image"
+rm -f "$key" "$key.pub" "$state/known_hosts"
+ssh-keygen -q -t ed25519 -N '' -C engine-live -f "$key" || die "ssh-keygen failed"
 say "building the network daemon, the engine and the CLI"
 (cd "$module" && go build -o "$state/" ./cmd/autark8s-dev-netd ./cmd/autark8s-dev-engined ./cmd/autark8s-dev) || die "the build failed"
 
 say "sudo is needed to install the network daemon"
 sudo -v || die "sudo refused"
+keep_sudo
 trap cleanup EXIT
 started=$(date '+%Y-%m-%d %H:%M:%S')
 install_daemon || die "the network daemon was not installed"
@@ -355,11 +562,91 @@ check "namespace up makes it again" "$cli" namespace up "$b"
 check "$b's bridge holds $b_gateway again" bridge_holds "$(network_of "$b")" "$b_gateway"
 check "$b is listed with its network" listed "$b" network_exists true
 
+say "two servers in $b, from the image"
+s1_address=203.0.113.10 s2_address=203.0.113.11 s3_address=198.51.100.10
+s1_mac=02:a8:00:00:01:01 s2_mac=02:a8:00:00:01:02 s3_mac=02:a8:00:00:01:03
+s1_drives=("type=nvme,capacity_gib=8,model=ENGINE LIVE NVME,serial=ELN0001" "type=ssd,capacity_gib=4,model=ENGINE LIVE SSD,serial=ELS0001")
+s2_drives=("type=ssd,capacity_gib=8,model=ENGINE LIVE SSD,serial=ELS0002" "type=hdd,capacity_gib=16,model=ENGINE LIVE HDD,serial=ELH0002")
+s1_shows=(engine-live-s1 1024 1 "$s1_mac" "nvme|false|ENGINE LIVE NVME|ELN0001|8" "sata|false|ENGINE LIVE SSD|ELS0001|4")
+check "create server engine-live-s1 in $b" create_server "$b" engine-live-s1 "$s1_address" "$s1_mac" 1024 1 "${s1_drives[@]}"
+check "create server engine-live-s2 in $b" create_server "$b" engine-live-s2 "$s2_address" "$s2_mac" 1536 2 "${s2_drives[@]}"
+s1=$(server_id engine-live-s1) s2=$(server_id engine-live-s2)
+check "the same create again answers s1 ($s1)" same_server "$s1" "$b" engine-live-s1 "$s1_address" "$s1_mac" 1024 1 "${s1_drives[@]}"
+"$cli" server ls | sed 's/^/      /'
+gate "creating the servers"
+check "s1 answers SSH on $s1_address" wait_ssh "$s1_address"
+check "s2 answers SSH on $s2_address" wait_ssh "$s2_address"
+gate "booting the servers"
+check "s1 shows what was asked for" shows "$s1_address" "${s1_shows[@]}"
+check "s1 names its NVMe drive by its model and serial" on "$s1_address" test -e /dev/disk/by-id/nvme-ENGINE_LIVE_NVME_ELN0001
+check "s2 shows what was asked for" shows "$s2_address" engine-live-s2 1536 2 "$s2_mac" \
+  "sata|false|ENGINE LIVE SSD|ELS0002|8" "sata|true|ENGINE LIVE HDD|ELH0002|16"
+check "s2 names its HDD by its model and serial" on "$s2_address" test -e /dev/disk/by-id/ata-ENGINE_LIVE_HDD_ELH0002
+check "s1's default route is via ${b_gateway%/*}" on "$s1_address" "ip -4 route show default | grep -q 'via ${b_gateway%/*} '"
+check "s1 reaches s2" on "$s1_address" timeout 5 bash -c "'</dev/tcp/$s2_address/22'"
+check "s1 reaches the internet by name" on "$s1_address" timeout 10 bash -c "'</dev/tcp/deb.debian.org/80'"
+check "s1's console is kept in its files" grep -q -a 'cloud-init' "$record/servers/$s1/console.log"
+
+say "the engine stopped while the servers run"
+check "stop the engine" stop_engine
+check "s1's VM still runs" vm_runs "$s1"
+check "s2's VM still runs" vm_runs "$s2"
+check "s1 still answers SSH" on "$s1_address" true
+if $by_sg; then check "the engine is started again with sg" start_engine; fi
+check "the next engine lists s1 running" server_is "$s1" running
+check "and s2 running" server_is "$s2" running
+gate "the engine's restart"
+
+say "removing s2"
+s2_uplink=$("$cli" server show "$s2" --json | jq -r .uplink)
+check "remove s2" "$cli" server rm "$s2"
+check "remove s2 again" "$cli" server rm "$s2"
+check "s2 is not listed" not_listed_server "$s2"
+check_not "s2's VM is gone" vm_runs "$s2"
+check_not "s2's files are gone" test -e "$record/servers/$s2"
+check_not "s2's uplink $s2_uplink is gone" test -e "/sys/class/net/$s2_uplink"
+check "s1 still runs" server_is "$s1" running
+check "s1 still answers SSH" on "$s1_address" true
+
+say "s1 stopped, its network removed behind the engine, and started"
+check "write a file on s1" on "$s1_address" "echo engine-live >/root/marker && sync"
+check "stop s1" "$cli" server stop "$s1"
+check "stop s1 again" "$cli" server stop "$s1"
+check "s1 is listed as stopped" server_is "$s1" stopped
+check_not "s1's VM is gone" vm_runs "$s1"
+net_b=$(network_of "$b")
+check "the network daemon removes network $net_b" as_member curl --silent --fail --unix-socket "$socket" -X DELETE "http://autark8s-dev/v1/networks/$net_b"
+check "start s1" "$cli" server start "$s1"
+check "start s1 again" "$cli" server start "$s1"
+check "$b's bridge holds $b_gateway again" bridge_holds "$(network_of "$b")" "$b_gateway"
+check "s1 answers SSH again" wait_ssh "$s1_address"
+check "the file written before the stop is there" on "$s1_address" grep -qx engine-live /root/marker
+check "s1 shows the same hardware" shows "$s1_address" "${s1_shows[@]}"
+gate "stopping and starting s1"
+
+say "a server in $a again, then $a removed"
+check "create $a again" "$cli" namespace create "$a" --gateway "$a_gateway"
+check "create server engine-live-s3 in $a" create_server "$a" engine-live-s3 "$s3_address" "$s3_mac" 1024 1 \
+  "type=nvme,capacity_gib=8,model=ENGINE LIVE NVME,serial=ELN0003"
+s3=$(server_id engine-live-s3)
+check "s3 answers SSH on $s3_address" wait_ssh "$s3_address"
+net_a=$(network_of "$a")
+check "remove $a" "$cli" namespace rm "$a"
+check "s3 is not listed" not_listed_server "$s3"
+check_not "s3's VM is gone" vm_runs "$s3"
+check_not "s3's files are gone" test -e "$record/servers/$s3"
+check_not "$a's bridge is gone" test -e "/sys/class/net/a8s$net_a"
+check "s1 still runs" server_is "$s1" running
+check "s1 still answers SSH" on "$s1_address" true
+
 say "removing $b"
 net_b=$(network_of "$b")
 check "remove $b" "$cli" namespace rm "$b"
 check_not "$b's bridge is gone" test -e "/sys/class/net/a8s$net_b"
+check_not "s1's VM is gone" vm_runs "$s1"
+check_not "the servers' files are gone" test -e "$record/servers/$s1"
 check "the list is empty" list_empty
+check "no server is listed" not_listed_server "$s1"
 
 engine_log
 result
