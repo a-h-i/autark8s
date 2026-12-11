@@ -143,23 +143,25 @@ func TestFirewalldZoneOnlyWhenFirewalldRuns(t *testing.T) {
 
 func TestDockerRulesOnlyWhereTheChainExistsAndOnlyOnce(t *testing.T) {
 	ctx := context.Background()
-	noChain := &scriptedExec{failing: map[string]bool{"iptables -w -S DOCKER-USER": true}}
+	noChain := &scriptedExec{failing: map[string]bool{"iptables -w -S DOCKER-USER": true, "ip6tables -w -S DOCKER-USER": true}}
 	must(t, (&Linux{Exec: noChain.exec}).AllowDockerForward(ctx, "a8s0"))
 	must(t, (&Linux{Exec: noChain.exec}).DisallowDockerForward(ctx, "a8s0"))
-	if got := noChain.changes("iptables -w -I", "iptables -w -D"); got != nil {
+	if got := noChain.changes("iptables -w -I", "iptables -w -D", "ip6tables -w -I", "ip6tables -w -D"); got != nil {
 		t.Errorf("without the chain, asked %v", got)
 	}
 
 	halfThere := &scriptedExec{failing: map[string]bool{
 		"iptables -w -C DOCKER-USER -o a8s0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT":   true,
 		"iptables -w -C DOCKER-USER -o a8s0.+ -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT": true,
+		"ip6tables -w -C DOCKER-USER -i a8s0 -o a8s0 -j ACCEPT":                                     true,
 	}}
 	must(t, (&Linux{Exec: halfThere.exec}).AllowDockerForward(ctx, "a8s0"))
 	wantAdded := []string{
 		"iptables -w -I DOCKER-USER -o a8s0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT",
 		"iptables -w -I DOCKER-USER -o a8s0.+ -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT",
+		"ip6tables -w -I DOCKER-USER -i a8s0 -o a8s0 -j ACCEPT",
 	}
-	if got := halfThere.changes("iptables -w -I"); !reflect.DeepEqual(got, wantAdded) {
+	if got := halfThere.changes("iptables -w -I", "ip6tables -w -I"); !reflect.DeepEqual(got, wantAdded) {
 		t.Errorf("with two rules missing, added %v", got)
 	}
 	halfThere.asked = nil
@@ -168,8 +170,28 @@ func TestDockerRulesOnlyWhereTheChainExistsAndOnlyOnce(t *testing.T) {
 		"iptables -w -D DOCKER-USER -i a8s0 -j ACCEPT",
 		"iptables -w -D DOCKER-USER -i a8s0.+ -j ACCEPT",
 	}
-	if got := halfThere.changes("iptables -w -D"); !reflect.DeepEqual(got, wantDeleted) {
+	if got := halfThere.changes("iptables -w -D", "ip6tables -w -D"); !reflect.DeepEqual(got, wantDeleted) {
 		t.Errorf("with two rules present, deleted %v", got)
+	}
+}
+
+func TestAProbeCutOffByTheRequestsEndIsNoAnswer(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 0)
+	defer cancel()
+	// killed is every tool as exec.CommandContext leaves it once the request's time is up.
+	killed := func(_ context.Context, _, tool string, args ...string) (string, error) {
+		return "", &ToolError{Tool: tool, Args: args, Stderr: " (signal: killed)"}
+	}
+	sys := &Linux{Exec: killed}
+	for what, err := range map[string]error{
+		"AllowDockerForward":    sys.AllowDockerForward(ctx, "a8s0"),
+		"DisallowDockerForward": sys.DisallowDockerForward(ctx, "a8s0"),
+		"TrustInterface":        sys.TrustInterface(ctx, "a8s0"),
+		"UntrustNetwork":        sys.UntrustNetwork(ctx, "a8s0"),
+	} {
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("%s answered %v, want the deadline", what, err)
+		}
 	}
 }
 

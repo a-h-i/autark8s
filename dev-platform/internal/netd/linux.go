@@ -259,15 +259,15 @@ func (l *Linux) UnsupportedFirewall(context.Context) (string, error) {
 }
 
 func (l *Linux) TrustInterface(ctx context.Context, name string) error {
-	if !l.succeeds(ctx, "firewall-cmd", "--state") {
-		return nil
+	if running, err := l.succeeds(ctx, "firewall-cmd", "--state"); !running {
+		return err
 	}
 	return l.run(ctx, "firewall-cmd", "--zone="+firewalldZone, "--change-interface="+name)
 }
 
 func (l *Linux) UntrustNetwork(ctx context.Context, bridge string) error {
-	if !l.succeeds(ctx, "firewall-cmd", "--state") {
-		return nil
+	if running, err := l.succeeds(ctx, "firewall-cmd", "--state"); !running {
+		return err
 	}
 	bound, err := l.Exec(ctx, "", "firewall-cmd", "--zone="+firewalldZone, "--list-interfaces")
 	if err != nil {
@@ -285,6 +285,7 @@ func (l *Linux) UntrustNetwork(ctx context.Context, bridge string) error {
 }
 
 // SetNetworkRules replaces the table in one nftables transaction.
+// Only traffic that leaves the network is checked: what leaves by the bridge itself, switched or routed, stays in it.
 func (l *Linux) SetNetworkRules(ctx context.Context, table, bridge string, sources []netip.Prefix) error {
 	elements := make([]string, len(sources))
 	for i, source := range sources {
@@ -298,14 +299,19 @@ table ip %[1]s {
 		flags interval
 		elements = { %[3]s }
 	}
-	chain prerouting {
-		type filter hook prerouting priority raw; policy accept;
+	chain input {
+		type filter hook input priority filter; policy accept;
 		iifname "%[2]s" ip saddr != @sources counter drop
 		iifname "%[2]s.*" ip saddr != @sources counter drop
 	}
+	chain forward {
+		type filter hook forward priority filter; policy accept;
+		iifname "%[2]s" oifname != "%[2]s" ip saddr != @sources counter drop
+		iifname "%[2]s.*" oifname != "%[2]s" ip saddr != @sources counter drop
+	}
 	chain postrouting {
 		type nat hook postrouting priority srcnat; policy accept;
-		ip saddr @sources ip daddr != @sources masquerade
+		oifname != "%[2]s" ip saddr @sources ip daddr != @sources masquerade
 	}
 }
 table ip6 %[1]s
@@ -313,8 +319,8 @@ delete table ip6 %[1]s
 table ip6 %[1]s {
 	chain forward {
 		type filter hook forward priority filter; policy accept;
-		iifname "%[2]s" counter drop
-		iifname "%[2]s.*" counter drop
+		iifname "%[2]s" oifname != "%[2]s" counter drop
+		iifname "%[2]s.*" oifname != "%[2]s" counter drop
 	}
 }
 `, table, bridge, strings.Join(elements, ", "))
@@ -328,45 +334,55 @@ func (l *Linux) DeleteNetworkRules(ctx context.Context, table string) error {
 }
 
 func (l *Linux) AllowDockerForward(ctx context.Context, bridge string) error {
-	if !l.succeeds(ctx, "iptables", "-w", "-S", dockerChain) {
-		return nil
-	}
-	for _, rule := range dockerRules(bridge) {
-		if l.succeeds(ctx, "iptables", append([]string{"-w", "-C", dockerChain}, rule...)...) {
-			continue
-		}
-		if err := l.run(ctx, "iptables", append([]string{"-w", "-I", dockerChain}, rule...)...); err != nil {
-			return err
-		}
-	}
-	return nil
+	return l.changeDockerRules(ctx, bridge, "-I")
 }
 
 func (l *Linux) DisallowDockerForward(ctx context.Context, bridge string) error {
-	if !l.succeeds(ctx, "iptables", "-w", "-S", dockerChain) {
-		return nil
-	}
-	for _, rule := range dockerRules(bridge) {
-		if !l.succeeds(ctx, "iptables", append([]string{"-w", "-C", dockerChain}, rule...)...) {
+	return l.changeDockerRules(ctx, bridge, "-D")
+}
+
+// changeDockerRules inserts (-I) or deletes (-D) the bridge's rules in Docker's chain of each family where it exists.
+func (l *Linux) changeDockerRules(ctx context.Context, bridge, change string) error {
+	for _, family := range dockerRules(bridge) {
+		docker, err := l.succeeds(ctx, family.tool, "-w", "-S", dockerChain)
+		if err != nil {
+			return err
+		}
+		if !docker {
 			continue
 		}
-		if err := l.run(ctx, "iptables", append([]string{"-w", "-D", dockerChain}, rule...)...); err != nil {
-			return err
+		for _, rule := range family.rules {
+			present, err := l.succeeds(ctx, family.tool, append([]string{"-w", "-C", dockerChain}, rule...)...)
+			if err != nil {
+				return err
+			}
+			if present == (change == "-I") {
+				continue
+			}
+			if err := l.run(ctx, family.tool, append([]string{"-w", change, dockerChain}, rule...)...); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
 }
 
-// dockerRules accept what a bridge and its VLAN interfaces forward, and the answers to it.
-func dockerRules(bridge string) [][]string {
-	var rules [][]string
+type dockerFamily struct {
+	tool  string
+	rules [][]string
+}
+
+// dockerRules accept, for IPv4, what a bridge and its VLAN interfaces forward and the answers to it, and for IPv6 only what the bridge switches between its own ports.
+func dockerRules(bridge string) []dockerFamily {
+	ipv4 := dockerFamily{tool: "iptables"}
 	for _, name := range []string{bridge, bridge + ".+"} {
-		rules = append(rules,
+		ipv4.rules = append(ipv4.rules,
 			[]string{"-i", name, "-j", "ACCEPT"},
 			[]string{"-o", name, "-m", "conntrack", "--ctstate", "RELATED,ESTABLISHED", "-j", "ACCEPT"},
 		)
 	}
-	return rules
+	ipv6 := dockerFamily{tool: "ip6tables", rules: [][]string{{"-i", bridge, "-o", bridge, "-j", "ACCEPT"}}}
+	return []dockerFamily{ipv4, ipv6}
 }
 
 // DomainRouting reads the interface's DNS servers and domains from systemd-resolved.
@@ -464,8 +480,13 @@ func (l *Linux) run(ctx context.Context, tool string, args ...string) error {
 	return err
 }
 
-func (l *Linux) succeeds(ctx context.Context, tool string, args ...string) bool {
-	return l.run(ctx, tool, args...) == nil
+// succeeds says whether the tool succeeded; a tool cut off by the request's end is an error, not a no.
+func (l *Linux) succeeds(ctx context.Context, tool string, args ...string) (bool, error) {
+	err := l.run(ctx, tool, args...)
+	if err != nil && ctx.Err() != nil {
+		return false, errors.Join(ctx.Err(), err)
+	}
+	return err == nil, nil
 }
 
 func (l *Linux) readJSON(ctx context.Context, into any, tool string, args ...string) error {
