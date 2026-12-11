@@ -19,14 +19,64 @@
       changed_when: false
       check_mode: false
 
-    - name: Trust the running system's host key for this run only
+    - name: Read the host's key from the operator's known_hosts
+      ansible.builtin.command:
+        argv: [ssh-keygen, -F, "{{ install_known_hosts_name }}", -f, "{{ install_known_hosts_file }}"]
+      delegate_to: localhost
+      register: install_operator_key
+      changed_when: false
+      failed_when: install_operator_key.rc not in [0, 1]
+      check_mode: false
+      when: not install_accept_new_host_key | bool and install_known_hosts_file is file
+
+    # A certificate authority's line holds no key of the host's own.
+    - name: Keep the lines known_hosts holds for the host
+      ansible.builtin.set_fact:
+        install_known_lines: >-
+          {{ install_operator_key.stdout_lines | default([])
+          | reject('match', '#') | reject('match', '@cert-authority\s') | list }}
+
+    - name: Trust the key known_hosts holds for the host, or else the running system's key, for this run only
+      ansible.builtin.copy:
+        content: "{{ install_known_lines | map('regex_replace', '^(@\\S+\\s+)?\\S+\\s+', '\\1autark8s-install ') | join('\n') }}\n"
+        dest: "{{ install_known_hosts.path }}"
+        mode: "0600"
+      delegate_to: localhost
+      changed_when: false
+      check_mode: false
+      when: install_known_lines | length > 0
+
+    - name: Check every connection of this run against that key, or trust the running system's key on first use
       ansible.builtin.set_fact:
         ansible_ssh_args: -o ControlMaster=no -o ControlPath=none
         ansible_host_key_checking: true
         ansible_ssh_host_key_checking: true
+        install_key_known: "{{ install_known_lines | length > 0 }}"
         ansible_ssh_common_args: >-
           -o UserKnownHostsFile={{ install_known_hosts.path }} -o GlobalKnownHostsFile=/dev/null
-          -o HostKeyAlias=autark8s-install -o StrictHostKeyChecking=accept-new {{ install_ssh_args }}
+          -o HostKeyAlias=autark8s-install
+          -o StrictHostKeyChecking={{ 'yes' if install_known_lines | length > 0 else 'accept-new' }}
+          {{ install_ssh_args }}
+
+    - name: Check that the server answers with the key known_hosts holds for it
+      ansible.builtin.command:
+        argv: "{{ install_ssh + ['true'] }}"
+      delegate_to: localhost
+      register: install_key_check
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: install_key_known | bool
+
+    - name: Refuse a server that answers with another key
+      ansible.builtin.fail:
+        msg: >-
+          {{ inventory_hostname }} ({{ ansible_host }}) answered with a host key other than the one
+          {{ install_known_hosts_file }} holds for {{ install_known_hosts_name }}. Nothing was sent to it.
+          If you booted it into a rescue system or from the network, whose key is its own, run again with
+          -- -e install_accept_new_host_key=true. If it should be running its installed system, something else may be
+          answering in its place: find out why before you install it.
+      when: install_key_known | bool and install_key_check.stderr is search('Host key verification failed')
 
     - name: Check luks_passphrase against the rules for a passphrase
       ansible.builtin.set_fact:

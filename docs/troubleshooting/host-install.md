@@ -27,6 +27,13 @@ The play lists every reason at once, and has changed nothing. Nothing overrides 
 | `G4 target`: "the root is encrypted and luks_passphrase isn't set", although `ansible/inventory/host_vars/<host>.sops.yaml` holds it | `ls ansible/collections/`: a fresh worktree or checkout has no collections, so the sops vars plugin doesn't load and no `*.sops.yaml` host variable is read. `mise run ansible-deps` installs them                                                                                                                                                                      |
 | "observation `<name>` isn't in its format", "failed with exit code", "printed nothing" or "is missing"                               | The refusal names the command. Run it by hand over SSH and read its error; a tool the running system lacks, such as `pvs` or `lsblk`, shows here                                                                                                                                                                                                                        |
 
+## The server answers with another host key
+
+"`<host>` (`<ip>`) answered with a host key other than the one `<file>` holds for `<ip>`. Nothing was sent to it.": the run stopped for that host before it read the server.
+
+- The server runs a rescue system or a network boot: its key is its own. Run the install again with `-- -e install_accept_new_host_key=true`.
+- The server should be running its installed system: its key changed, or something else answers in its place. Find out which before you install it, from the server's console or the provider. Don't remove its line from `known_hosts` to get the run through.
+
 ## A halt for a warning
 
 "`<n>` VMs run on the server ...: the install ends them. Nothing was changed.": the real run stops for that host before any change. `virsh list` on the server shows the VMs, or `qm list` on Proxmox. Only QEMU's VMs are seen: no warning does not mean no VM of another hypervisor. Run the same command again with `--yes` to install all the same; the dry run shows the warning without halting.

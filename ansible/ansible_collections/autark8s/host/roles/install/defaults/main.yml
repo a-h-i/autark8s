@@ -9,9 +9,13 @@ install_installer_args: ""
 install_system_args: ""
 # Extra ssh options for every connection of the run.
 install_ssh_args: ""
-# Where the new host's SSH key is written, and the name it is written under.
+# true: trust the key the server first answers with, whatever known_hosts holds for it: for a rescue system or a network boot, which has a key of its own.
+# false: a server known_hosts holds a key for must answer with that key.
+install_accept_new_host_key: false
+# Where the new host's SSH key is written, and the name it is written under: [address]:port on another port than 22, as ssh writes it.
 install_known_hosts_file: "{{ lookup('ansible.builtin.env', 'HOME') }}/.ssh/known_hosts"
-install_known_hosts_name: "{{ ansible_host }}"
+install_known_hosts_name: >-
+  {{ ansible_host if ansible_port | default(22) | int == 22 else '[' ~ ansible_host ~ ']:' ~ ansible_port }}
 # Seconds to wait for the installer's SSH server, for the install, and for the installed system.
 install_installer_wait: 600
 install_install_wait: 2400
