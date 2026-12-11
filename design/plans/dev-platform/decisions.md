@@ -295,3 +295,12 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
   - A namespace's addresses are given as gateways, `--gateway 198.51.100.1/24`.
   - The daemon is `autark8s-dev-engined`.
 - **Not proven:** systemd starting the engine through its socket with the group. The live proof starts the engine through `sg`, because joining `autark8s-dev` takes effect only in a new login session. This bears on Q12.
+
+## 2026-12-11: what the engine's servers step settled
+
+- **The names are confirmed (Ahmed, #263):** `server create|ls|show|stop|start|rm`; the flags `--namespace`, `--name`, `--image`, `--memory-mib`, `--cpus`, `--address`, `--ssh-key`, `--mac`, `--resolver`; a drive as `--drive type=nvme|ssd|hdd,capacity_gib=,model=,serial=`; a server's files under `~/.local/state/autark8s-dev/servers/<id>/`.
+- **Decided (the lead, in the brief; follows from design section 7, "an ordinary Linux image with the admins' SSH keys"):**
+  - An image is a cloud disk image, qcow2 or raw, copied onto the server's first drive.
+  - The address, the hostname and root's SSH keys reach the guest through cloud-init, so an image must carry cloud-init.
+  - A VM is a transient systemd user unit, made on each start.
+- **Known (review of #263):** logging out stops the user's units, and so every server, unless lingering is on. The engine does not turn it on. This bears on Q12.
