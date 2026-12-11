@@ -36,7 +36,7 @@ To start from a rescue system:
 The server's host key:
 
 - When your `~/.ssh/known_hosts` holds a key for `<ip>`, the install checks the server against it before it sends anything, and stops when the server answers with another key.
-- A rescue system or a network boot has a key of its own. Install from one with `-- -e install_from_rescue=true` added to the commands of step 2: the run then trusts the key the server first answers with, as it does for a server with no key in `known_hosts`.
+- A rescue system or a network boot has a key of its own. Install from one with `-- -e install_accept_new_host_key=true` added to the commands of step 2: the run then trusts the key the server first answers with, as it does for a server with no key in `known_hosts`.
 - A host that may be compromised is installed from a rescue system: an install from its running system trusts that system, which prepares the jump into the installer and could keep the passphrase.
 
 ## 2. The install

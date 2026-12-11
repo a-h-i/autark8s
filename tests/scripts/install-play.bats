@@ -735,7 +735,7 @@ $addr_mirror ssh-ed25519 AAAAnewsystem" ]
   rm -rf "$STUB_SERVER" && mkdir "$STUB_SERVER"
   scenario host-1-rescue '.tools_missing = ["cpio"] | .package_managers = ["dnf"]'
   # The first run wrote the installed system's key to known_hosts; this one starts from a rescue system.
-  real_run -e install_from_rescue=true
+  real_run -e install_accept_new_host_key=true
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
@@ -910,7 +910,7 @@ $addr1 ssh-ed25519 AAAAnewsystem" ]
 refused_for_key() {
   [ "$status" -ne 0 ]
   [[ "$output" == *"answered with a host key other than the one $HOME/.ssh/known_hosts holds for $addr1"* ]]
-  [[ "$output" == *"-- -e install_from_rescue=true"* ]]
+  [[ "$output" == *"-- -e install_accept_new_host_key=true"* ]]
   [[ "$output" != *"Observe the server, read only"* ]]
   [ "$(cat "$HOME/.ssh/known_hosts")" = "$1" ]
   [ ! -e "$STUB_SERVER/ks.in" ]
@@ -928,11 +928,11 @@ refused_for_key() {
   refused_for_key "$before"
 }
 
-@test "install_from_rescue: a server in a rescue system is trusted on first use whatever key known_hosts holds, and installed" {
+@test "install_accept_new_host_key: a server in a rescue system is trusted on first use whatever key known_hosts holds, and installed" {
   scenario host-1-rescue
   passphrase "$sentinel"
   printf '%s ssh-ed25519 AAAAknown\n' "$addr1" >>"$HOME/.ssh/known_hosts"
-  real_run -e install_from_rescue=true
+  real_run -e install_accept_new_host_key=true
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }

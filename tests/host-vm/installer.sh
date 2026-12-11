@@ -9,7 +9,7 @@
 #   install_tree_info           sets installer_tree (AlmaLinux's BaseOS tree, or $HOST_VM_TREE) and treeinfo (its .treeinfo)
 #   install_setup               the run's key pair and known_hosts, the VM's blank drives, and the tree the playbook runs from
 #   install_host <alma|debian>  starts the VM in that system, run from memory as a rescue system is, runs the install
-#                               playbook against it with install_from_rescue, and opens the installed system's root with autark8s-unlock;
+#                               playbook against it with install_accept_new_host_key, and opens the installed system's root with autark8s-unlock;
 #                               alma is AlmaLinux's installer, debian the system tests/host-vm/standin-debian builds
 #   install_play <log> [options...] [-- ansible-playbook args...]  the install playbook through autark8s-ansible,
 #                               with those options, against whatever system the VM runs now
@@ -161,7 +161,7 @@ install_host() {
   ) &
   vm_say "running the install playbook"
   started=$SECONDS
-  if ! install_play "$state/install.log" --apply -- -e install_from_rescue=true; then
+  if ! install_play "$state/install.log" --apply -- -e install_accept_new_host_key=true; then
     touch "$state/install.ended"
     tail -n 60 "$state/install.log" >&2
     vm_fail "the install playbook failed (install.log)"

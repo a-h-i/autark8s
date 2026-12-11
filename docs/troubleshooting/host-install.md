@@ -31,7 +31,7 @@ The play lists every reason at once, and has changed nothing. Nothing overrides 
 
 "`<host>` (`<ip>`) answered with a host key other than the one `<file>` holds for `<ip>`. Nothing was sent to it.": the run stopped for that host before it read the server.
 
-- The server runs a rescue system or a network boot: its key is its own. Run the install again with `-- -e install_from_rescue=true`.
+- The server runs a rescue system or a network boot: its key is its own. Run the install again with `-- -e install_accept_new_host_key=true`.
 - The server should be running its installed system: its key changed, or something else answers in its place. Find out which before you install it, from the server's console or the provider. Don't remove its line from `known_hosts` to get the run through.
 
 ## A halt for a warning
