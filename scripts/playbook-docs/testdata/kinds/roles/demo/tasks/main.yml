@@ -1,0 +1,19 @@
+---
+- name: Copy a file
+  ansible.builtin.copy: { src: a, dest: b }
+- name: Refuse a bad host
+  ansible.builtin.fail: { msg: bad }
+- name: Refuse a bad value
+  ansible.builtin.assert: { that: x > 1 }
+- name: Halt unless told yes
+  ansible.builtin.assert:
+    that: warnings | length == 0 or autark8s_yes | default(false) | bool
+- name: Show the plan
+  ansible.builtin.debug: { msg: plan }
+- name: End this host
+  ansible.builtin.meta: end_host
+- name: Read a file here
+  ansible.builtin.command: cat x
+  delegate_to: localhost
+- name: Flush
+  ansible.builtin.meta: flush_handlers
