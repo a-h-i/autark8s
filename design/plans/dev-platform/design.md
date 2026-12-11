@@ -77,6 +77,10 @@ Tried on one workstation: [findings.md](findings.md).
 | Create a vSwitch       | A VLAN interface of the bridge with each subnet's gateway                 | A VLAN ID in the provider's range; ranges as above                  |
 | Attach, detach         | Adds or removes a vSwitch's VLAN on a host's tap                          | Only its own taps and vSwitches                                     |
 | Route a domain         | Sends one domain's names to the local DNS server                          | Only `.internal` domains; only a resolver address on its own bridge |
+| Remove a domain        | Stops sending one domain's names to the local DNS server                  | Only `.internal` domains; only on its own bridge                    |
+| Remove a host's uplink | The tap, detached from every vSwitch first                                | Only its own taps; not while a VM holds the tap open                |
+| Remove a vSwitch       | The VLAN interface, its gateways and every host's attachment to it        | Only its own vSwitches                                              |
+| Change the ranges      | A repeated create sets a network's or a vSwitch's gateways to its list    | Each added range as above; not the gateway of the domains' resolver |
 | Remove a network       | Everything the requests above made for it                                 | Only what it made                                                   |
 
 ## 5. How clusters use the local DNS and CA

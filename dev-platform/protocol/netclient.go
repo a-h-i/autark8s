@@ -14,7 +14,7 @@ import (
 	"net/http"
 )
 
-// NetClient sends the network daemon's six requests. A failed request returns an *Error when the daemon answered.
+// NetClient sends the network daemon's requests. A failed request returns an *Error when the daemon answered.
 type NetClient struct {
 	http *http.Client
 }
@@ -30,7 +30,7 @@ func NewNetClient(socket string) *NetClient {
 	return &NetClient{http: &http.Client{Transport: transport}}
 }
 
-// CreateNetwork makes a network's bridge with its gateways, firewall zone and outbound NAT.
+// CreateNetwork makes a network's bridge with its gateways, firewall zone and outbound NAT; repeated, it sets the gateways to the list.
 func (c *NetClient) CreateNetwork(ctx context.Context, network int, spec NetworkSpec) (Network, error) {
 	var out Network
 	return out, c.do(ctx, http.MethodPut, NetworkPath(network), spec, &out)
@@ -42,7 +42,7 @@ func (c *NetClient) CreateUplink(ctx context.Context, network, host int) (Uplink
 	return out, c.do(ctx, http.MethodPut, UplinkPath(network, host), nil, &out)
 }
 
-// CreateVSwitch makes a VLAN interface of a network's bridge with each subnet's gateway.
+// CreateVSwitch makes a VLAN interface of a network's bridge with each subnet's gateway; repeated, it sets the gateways to the list.
 func (c *NetClient) CreateVSwitch(ctx context.Context, network, vlan int, spec VSwitchSpec) (VSwitch, error) {
 	var out VSwitch
 	return out, c.do(ctx, http.MethodPut, VSwitchPath(network, vlan), spec, &out)
@@ -62,6 +62,21 @@ func (c *NetClient) Detach(ctx context.Context, network, vlan, host int) error {
 func (c *NetClient) RouteDomain(ctx context.Context, network int, domain string, spec DomainRouteSpec) (DomainRoute, error) {
 	var out DomainRoute
 	return out, c.do(ctx, http.MethodPut, DomainPath(network, domain), spec, &out)
+}
+
+// RemoveUplink removes a host's tap, detached from every vSwitch; it is refused while a VM holds the tap open.
+func (c *NetClient) RemoveUplink(ctx context.Context, network, host int) error {
+	return c.do(ctx, http.MethodDelete, UplinkPath(network, host), nil, nil)
+}
+
+// RemoveVSwitch removes a vSwitch's VLAN interface, its gateways and every host's attachment to it.
+func (c *NetClient) RemoveVSwitch(ctx context.Context, network, vlan int) error {
+	return c.do(ctx, http.MethodDelete, VSwitchPath(network, vlan), nil, nil)
+}
+
+// RemoveDomain stops sending one domain's names to a network's resolver.
+func (c *NetClient) RemoveDomain(ctx context.Context, network int, domain string) error {
+	return c.do(ctx, http.MethodDelete, DomainPath(network, domain), nil, nil)
 }
 
 // RemoveNetwork removes a network and everything made for it.

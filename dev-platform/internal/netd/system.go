@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Package netd is the dev platform's network daemon: six requests, each checked against its own limit.
+// Package netd is the dev platform's network daemon: ten requests, each checked against its own limit.
 package netd
 
 import (
@@ -25,6 +25,8 @@ type Link struct {
 	VLANFiltering bool
 	// Addresses are the interface's IPv4 addresses with their prefix lengths.
 	Addresses []netip.Prefix
+	// Carrier says whether an interface that is up has a carrier: a tap has one while a process holds it open.
+	Carrier bool
 }
 
 // Route is an IPv4 route of the workstation, from any routing table.
@@ -52,12 +54,15 @@ type System interface {
 	// AddVLAN makes a VLAN interface of a bridge, up.
 	AddVLAN(ctx context.Context, name, alias, bridge string, vlan int) error
 	AddAddress(ctx context.Context, link string, address netip.Prefix) error
+	DeleteAddress(ctx context.Context, link string, address netip.Prefix) error
 	DeleteLink(ctx context.Context, name string) error
 	// BringUp sets a link up, as a port of master when one is named.
 	BringUp(ctx context.Context, name, master string) error
 	// AddPortVLAN lets a bridge port carry a VLAN, tagged.
 	AddPortVLAN(ctx context.Context, port string, vlan int) error
 	DeletePortVLAN(ctx context.Context, port string, vlan int) error
+	// DeleteBridgeVLAN stops a bridge itself carrying a VLAN.
+	DeleteBridgeVLAN(ctx context.Context, bridge string, vlan int) error
 	// Forwarding says whether the workstation forwards IPv4.
 	Forwarding(ctx context.Context) (bool, error)
 	// UnsupportedFirewall names an active firewall the daemon does not handle, or is empty.
@@ -66,6 +71,8 @@ type System interface {
 	TrustInterface(ctx context.Context, name string) error
 	// UntrustNetwork takes a bridge's name and its VLAN interfaces' names out of firewalld's trusted zone.
 	UntrustNetwork(ctx context.Context, bridge string) error
+	// UntrustInterface takes one interface's name out of firewalld's trusted zone.
+	UntrustInterface(ctx context.Context, name string) error
 	// SetNetworkRules makes a bridge's nftables table: it drops what leaves the bridge or its VLAN interfaces, for the
 	// workstation or another interface, with a source outside the sources, masquerades what the workstation routes
 	// from the sources out of the bridge to anywhere else, TCP and UDP to source ports 1024-65535, and drops the
@@ -78,4 +85,6 @@ type System interface {
 	DomainRouting(ctx context.Context, link string) (DomainRouting, error)
 	// SetDomainRouting sends only the domains' names to the resolver, through the interface.
 	SetDomainRouting(ctx context.Context, link string, resolver netip.AddrPort, domains []string) error
+	// RevertDomainRouting drops the interface's DNS servers and domains from systemd-resolved.
+	RevertDomainRouting(ctx context.Context, link string) error
 }

@@ -50,9 +50,9 @@ func (s *scriptedExec) changes(prefixes ...string) []string {
 const (
 	ipLinkOutput = `[
 {"ifindex":1,"ifname":"lo","link_type":"loopback"},
-{"ifindex":2,"ifname":"a8s0","linkinfo":{"info_kind":"bridge","info_data":{"stp_state":0,"vlan_filtering":1,"vlan_protocol":"802.1Q"}},"ifalias":"autark8s-dev network uid=1000"},
+{"ifindex":2,"ifname":"a8s0","flags":["NO-CARRIER","BROADCAST","MULTICAST","UP"],"linkinfo":{"info_kind":"bridge","info_data":{"stp_state":0,"vlan_filtering":1,"vlan_protocol":"802.1Q"}},"ifalias":"autark8s-dev network uid=1000"},
 {"ifindex":3,"ifname":"a8s0.4000","link":"a8s0","linkinfo":{"info_kind":"vlan","info_data":{"protocol":"802.1Q","id":4000,"flags":["REORDER_HDR"]}},"ifalias":"autark8s-dev vswitch"},
-{"ifindex":4,"ifname":"a8s0-h1","master":"a8s0","linkinfo":{"info_kind":"tun","info_data":{"type":"tap","pi":false,"vnet_hdr":true,"persist":true,"user":"ahi"},"info_slave_kind":"bridge"},"ifalias":"autark8s-dev uplink uid=1000"},
+{"ifindex":4,"ifname":"a8s0-h1","flags":["BROADCAST","MULTICAST","UP","LOWER_UP"],"master":"a8s0","linkinfo":{"info_kind":"tun","info_data":{"type":"tap","pi":false,"vnet_hdr":true,"persist":true,"user":"ahi"},"info_slave_kind":"bridge"},"ifalias":"autark8s-dev uplink uid=1000"},
 {"ifindex":5,"ifname":"docker0","linkinfo":{"info_kind":"bridge","info_data":{"vlan_filtering":0}}}
 ]`
 	ipAddressOutput = `[
@@ -70,7 +70,7 @@ const (
 ]`
 )
 
-func TestLinksReadsKindOwnerMarkAndAddresses(t *testing.T) {
+func TestLinksReadsKindOwnerMarkAddressesAndCarrier(t *testing.T) {
 	script := &scriptedExec{answers: map[string]string{
 		"ip -details -json link show": ipLinkOutput,
 		"ip -json -4 address show":    ipAddressOutput,
@@ -81,7 +81,7 @@ func TestLinksReadsKindOwnerMarkAndAddresses(t *testing.T) {
 		{Name: "lo", Addresses: prefixes("127.0.0.1/8")},
 		{Name: "a8s0", Kind: "bridge", Alias: networkAlias(1000), VLANFiltering: true, Addresses: prefixes("198.51.100.1/24", "203.0.113.1/26")},
 		{Name: "a8s0.4000", Kind: "vlan", Parent: "a8s0", VLAN: 4000, Alias: vswitchAlias, Addresses: prefixes("192.0.2.1/29")},
-		{Name: "a8s0-h1", Kind: "tun", Master: "a8s0", Alias: uplinkAlias(1000)},
+		{Name: "a8s0-h1", Kind: "tun", Master: "a8s0", Alias: uplinkAlias(1000), Carrier: true},
 		{Name: "docker0", Kind: "bridge"},
 	}
 	if !reflect.DeepEqual(links, want) {
@@ -121,6 +121,7 @@ func TestFirewalldZoneOnlyWhenFirewalldRuns(t *testing.T) {
 	stopped := &scriptedExec{failing: map[string]bool{"firewall-cmd --state": true}}
 	must(t, (&Linux{Exec: stopped.exec}).TrustInterface(ctx, "a8s1"))
 	must(t, (&Linux{Exec: stopped.exec}).UntrustNetwork(ctx, "a8s1"))
+	must(t, (&Linux{Exec: stopped.exec}).UntrustInterface(ctx, "a8s1.4000"))
 	if got := stopped.changes("firewall-cmd --zone"); got != nil {
 		t.Errorf("without firewalld, asked %v", got)
 	}
@@ -129,9 +130,12 @@ func TestFirewalldZoneOnlyWhenFirewalldRuns(t *testing.T) {
 		"firewall-cmd --zone=trusted --list-interfaces": "a8s1 a8s1.4000 a8s10 a8s10.4000 a8s1.4001 docker0\n",
 	}}
 	must(t, (&Linux{Exec: running.exec}).TrustInterface(ctx, "a8s1"))
+	must(t, (&Linux{Exec: running.exec}).UntrustInterface(ctx, "a8s1.4001"))
+	must(t, (&Linux{Exec: running.exec}).UntrustInterface(ctx, "a8s1.4009"))
 	must(t, (&Linux{Exec: running.exec}).UntrustNetwork(ctx, "a8s1"))
 	want := []string{
 		"firewall-cmd --zone=trusted --change-interface=a8s1",
+		"firewall-cmd --zone=trusted --remove-interface=a8s1.4001",
 		"firewall-cmd --zone=trusted --remove-interface=a8s1",
 		"firewall-cmd --zone=trusted --remove-interface=a8s1.4000",
 		"firewall-cmd --zone=trusted --remove-interface=a8s1.4001",
@@ -267,6 +271,14 @@ func TestSetDomainRoutingSendsOnlyTheDomainsToTheResolver(t *testing.T) {
 		"resolvectl default-route a8s0 false",
 	}
 	if !reflect.DeepEqual(script.asked, want) {
+		t.Errorf("asked %v", script.asked)
+	}
+}
+
+func TestRevertDomainRoutingDropsTheLinksServersAndDomains(t *testing.T) {
+	script := &scriptedExec{}
+	must(t, (&Linux{Exec: script.exec}).RevertDomainRouting(context.Background(), "a8s0"))
+	if want := []string{"resolvectl revert a8s0"}; !reflect.DeepEqual(script.asked, want) {
 		t.Errorf("asked %v", script.asked)
 	}
 }
