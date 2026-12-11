@@ -122,8 +122,13 @@ func (f *fakeNetd) uplinkHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer f.mu.Unlock()
-	if n, ok := f.networks[network]; !ok || n.owner != me {
+	n, ok := f.networks[network]
+	switch {
+	case !ok:
 		refuse(&protocol.Error{Code: protocol.CodeNotFound, Message: fmt.Sprintf("network %d does not exist", network)})
+		return
+	case n.owner != me:
+		refuse(&protocol.Error{Code: protocol.CodeRefused, Message: fmt.Sprintf("network %d belongs to another user", network)})
 		return
 	}
 	if r.Method == http.MethodDelete {
@@ -263,7 +268,9 @@ type fakeMachines struct {
 	// ignoreShutdown: a guest that does not shut down when asked.
 	ignoreShutdown bool
 	// startFailure: the answer to every start.
-	startFailure             error
+	startFailure error
+	// shutdownFailure: the answer to every request to shut a guest down, as from a QMP socket that does not answer.
+	shutdownFailure          error
 	starts, shutdowns, kills int
 }
 
@@ -298,6 +305,9 @@ func (m *fakeMachines) Shutdown(_ context.Context, qmp string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.shutdowns++
+	if m.shutdownFailure != nil {
+		return m.shutdownFailure
+	}
 	u := unit(strings.TrimSuffix(filepath.Base(qmp), ".qmp"))
 	if vm, ok := m.vms[u]; ok && !m.ignoreShutdown && vm.state == protocol.VMRunning {
 		delete(m.vms, u)
@@ -351,9 +361,12 @@ func (m *fakeMachines) reboot() {
 }
 
 // fakeImages reads an image ending in .qcow2 as qcow2 and any other as raw, of its file's size, and copies its bytes.
-// A stalled copy writes a few bytes, then waits until its caller gives up.
+// A stalled copy writes a few bytes, then waits until its caller gives up, or until release is closed.
 type fakeImages struct {
-	stall bool
+	stall   bool
+	release chan struct{}
+	// dataFile: the external data file every image reads as having.
+	dataFile string
 	// backing: the backing file every image reads as having.
 	backing string
 }
@@ -367,7 +380,9 @@ func (f *fakeImages) Inspect(_ context.Context, path string) (Image, error) {
 	if strings.HasSuffix(path, ".qcow2") {
 		format = "qcow2"
 	}
-	return Image{Path: path, Format: format, Size: info.Size(), Backing: f.backing}, nil
+	image := Image{Path: path, Format: format, Size: info.Size(), Backing: f.backing}
+	image.Specific.Data.DataFile = f.dataFile
+	return image, nil
 }
 
 func (f *fakeImages) CopyRaw(ctx context.Context, image Image, to string) error {
@@ -375,8 +390,14 @@ func (f *fakeImages) CopyRaw(ctx context.Context, image Image, to string) error 
 		if err := os.WriteFile(to, []byte("half"), 0o600); err != nil {
 			return err
 		}
-		<-ctx.Done()
-		return ctx.Err()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-f.release:
+		}
+		if err := os.Remove(to); err != nil {
+			return err
+		}
 	}
 	return copyFile(image.Path, to)
 }

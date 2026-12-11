@@ -53,7 +53,7 @@ func seedFiles(c seedConfig) []seedFile {
 			"uplink": map[string]any{
 				"match":       map[string]any{"macaddress": strings.ToLower(c.MAC)},
 				"addresses":   []string{c.Address.String()},
-				"routes":      []any{map[string]any{"to": "default", "via": c.Gateway.String()}},
+				"routes":      []any{map[string]any{"to": "0.0.0.0/0", "via": c.Gateway.String()}},
 				"nameservers": map[string]any{"addresses": []string{c.Resolver.String()}},
 			},
 		},

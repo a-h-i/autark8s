@@ -78,6 +78,21 @@ func (w *world) files(id string) []string {
 	return names
 }
 
+// firstBytes reads the start of a file, which may be a large sparse drive.
+func firstBytes(t *testing.T, path string, n int) []byte {
+	t.Helper()
+	file, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	head := make([]byte, n)
+	if _, err := file.ReadAt(head, 0); err != nil {
+		t.Fatal(err)
+	}
+	return head
+}
+
 func size(t *testing.T, path string) int64 {
 	t.Helper()
 	info, err := os.Stat(path)
@@ -102,9 +117,9 @@ func TestServerCreateListStopStartRemove(t *testing.T) {
 	if files := w.files(s.ID); !slices.Equal(files, []string{"drive0.raw", "drive1.raw", "drive2.raw", "efivars.fd", "seed.iso"}) {
 		t.Fatalf("the server's folder holds %v", files)
 	}
-	drive0, _ := os.ReadFile(filepath.Join(dir, "drive0.raw")) // sparse: 20 GiB on disk is a few blocks
-	if int64(len(drive0)) != 20<<30 || !bytes.Equal(drive0[:4096], bytes.Repeat([]byte{0x5a}, 4096)) || drive0[4096] != 0 {
-		t.Fatalf("drive0 is %d bytes and does not start with the image", len(drive0))
+	if head := firstBytes(t, filepath.Join(dir, "drive0.raw"), 8192); size(t, filepath.Join(dir, "drive0.raw")) != 20<<30 ||
+		!bytes.Equal(head[:4096], bytes.Repeat([]byte{0x5a}, 4096)) || head[4096] != 0 {
+		t.Fatal("drive0 does not have its capacity, or does not start with the image")
 	}
 	if size(t, filepath.Join(dir, "drive2.raw")) != 4000<<30 {
 		t.Fatal("drive2 does not have its capacity")
@@ -260,11 +275,15 @@ func TestARequestTheWorkstationCannotHoldIsRefused(t *testing.T) {
 	w := newWorld(t)
 	w.mustCreate("dev", "198.51.100.1/24")
 	backed := w.image("backed.qcow2", 512)
+	big := filepath.Join(w.dir, "big.img")
+	if err := os.Truncate(w.image("big.img", 0), 1<<30+1); err != nil {
+		t.Fatal(err)
+	}
 	for name, change := range map[string]func(s *protocol.ServerSpec){
 		"no namespace":         func(s *protocol.ServerSpec) { s.Namespace = "nope" },
 		"more memory":          func(s *protocol.ServerSpec) { s.MemoryMiB = 9000 },
 		"more CPUs":            func(s *protocol.ServerSpec) { s.CPUs = 5 },
-		"a small first drive":  func(s *protocol.ServerSpec) { s.Image = w.image("big.img", 4096); s.Drives[0].CapacityGiB = 0 },
+		"a small first drive":  func(s *protocol.ServerSpec) { s.Image = big; s.Drives[0].CapacityGiB = 1 },
 		"a folder as image":    func(s *protocol.ServerSpec) { s.Image = w.dir },
 		"a relative image":     func(s *protocol.ServerSpec) { s.Image = "base.img" },
 		"a multicast MAC":      func(s *protocol.ServerSpec) { s.MAC = "01:00:5e:00:00:01" },
@@ -280,11 +299,15 @@ func TestARequestTheWorkstationCannotHoldIsRefused(t *testing.T) {
 			s.Image = backed
 			w.images.backing = "/home/someone/base.qcow2"
 		},
+		"a data file": func(s *protocol.ServerSpec) {
+			s.Image = backed
+			w.images.dataFile = "/home/someone/data.raw"
+		},
 	} {
 		spec := w.spec("dev", "", "198.51.100.10")
 		change(&spec)
 		_, err := w.client.CreateServer(context.Background(), spec)
-		w.images.backing = ""
+		w.images.backing, w.images.dataFile = "", ""
 		if err == nil || source(err) != protocol.SourceEngine {
 			t.Errorf("%s: %v", name, err)
 		}
@@ -447,5 +470,154 @@ func TestRemovingANamespaceWhoseServerCannotBeRemovedKeepsIt(t *testing.T) {
 	}
 	if err := w.client.RemoveNamespace(context.Background(), "dev"); err != nil || len(w.list()) != 0 || len(w.listServers("")) != 0 {
 		t.Fatalf("removed again: %v", err)
+	}
+}
+
+func TestAGuestThatCannotBeAskedHasItsPowerCut(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	a := w.mustServer(w.spec("dev", "", "198.51.100.10"))
+	b := w.mustServer(w.spec("dev", "", "198.51.100.11"))
+	w.machines.shutdownFailure = errors.New("the VM's QMP socket sent no greeting")
+	stopped, err := w.client.StopServer(context.Background(), a.ID)
+	if err != nil || stopped.VM != protocol.VMStopped || w.machines.kills != 1 {
+		t.Fatalf("stopped %+v, %v, %d kills", stopped, err, w.machines.kills)
+	}
+	if err := w.client.RemoveNamespace(context.Background(), "dev"); err != nil || len(w.listServers("")) != 0 {
+		t.Fatalf("removing the namespace: %v", err)
+	}
+	if _, running := w.machines.vm(unit(b.ID)); running {
+		t.Fatal("b's VM is left")
+	}
+}
+
+func TestTheSameRequestAgainAnswersTheServer(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	unnamed := w.spec("dev", "", "198.51.100.10")
+	first := w.mustServer(unnamed)
+	if err := os.Remove(unnamed.Image); err != nil {
+		t.Fatal(err)
+	}
+	again := w.mustServer(unnamed)
+	if again.ID != first.ID || len(w.listServers("dev")) != 1 {
+		t.Fatalf("the same unnamed request again made %+v beside %+v", again, first)
+	}
+	other := w.spec("dev", "", "198.51.100.10")
+	other.CPUs = 1
+	if _, err := w.client.CreateServer(context.Background(), other); code(err) != protocol.CodeConflict || !strings.Contains(err.Error(), "taken by server "+first.ID) {
+		t.Fatalf("another request for the address: %v", err)
+	}
+	named := other
+	named.Name, named.CPUs = "web", 2
+	if _, err := w.client.CreateServer(context.Background(), named); code(err) != protocol.CodeConflict || !strings.Contains(err.Error(), first.ID) {
+		t.Fatalf("a named request for the address: %v", err)
+	}
+}
+
+func TestNoServerInANamespaceStillBeingCreated(t *testing.T) {
+	w := newWorld(t)
+	w.netd.stall = true
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	if _, err := w.engine.Create(ctx, "dev", protocol.NamespaceSpec{Gateways: prefixes("198.51.100.1/24")}); err == nil {
+		t.Fatal("a create the network daemon never answered succeeded")
+	}
+	w.restart()
+	w.netd.mu.Lock()
+	w.netd.stall = false
+	w.netd.mu.Unlock()
+	_, err := w.client.CreateServer(context.Background(), w.spec("dev", "", "198.51.100.10"))
+	if code(err) != protocol.CodeConflict || !strings.Contains(err.Error(), "namespace up dev") {
+		t.Fatalf("a server in a namespace being created: %v", err)
+	}
+	if _, err := w.client.MakeNetwork(context.Background(), "dev"); err != nil {
+		t.Fatal(err)
+	}
+	w.mustServer(w.spec("dev", "", "198.51.100.10"))
+}
+
+func TestAfterARebootOnANumberAnotherUserTookTheServerMoves(t *testing.T) {
+	w := newWorld(t)
+	ns := w.mustCreate("dev", "198.51.100.1/24")
+	moving := w.mustServer(w.spec("dev", "moving", "198.51.100.10"))
+	removed := w.mustServer(w.spec("dev", "removed", "198.51.100.11"))
+	w.netd.reboot()
+	w.machines.reboot()
+	w.netd.set(ns.Network, fakeNetwork{owner: other})
+	w.restart()
+	if err := w.client.RemoveServer(context.Background(), removed.ID); err != nil {
+		t.Fatalf("removing a server whose network number another user holds: %v", err)
+	}
+	started, err := w.client.StartServer(context.Background(), moving.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved := w.list()[0].Network
+	tap := "a8s" + strconv.Itoa(moved) + "-h0"
+	vm, _ := w.machines.vm(unit(moving.ID))
+	if moved == ns.Network || started.Uplink != tap || !w.machines.holds(tap) || !slices.Contains(vm.args, "tap,id=uplink,ifname="+tap+",script=no,downscript=no") {
+		t.Fatalf("after the move from network %d: %+v on network %d, QEMU's arguments %q", ns.Network, started, moved, vm.args)
+	}
+}
+
+func TestOtherRequestsGoOnWhileAnImageIsCopied(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	w.images.stall, w.images.release = true, make(chan struct{})
+	slow := w.spec("dev", "slow", "198.51.100.10")
+	done := make(chan error, 1)
+	go func() {
+		_, err := w.client.CreateServer(context.Background(), slow)
+		done <- err
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for len(w.listServers("dev")) == 0 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if listed := w.listServers("dev"); len(listed) != 1 || listed[0].State != protocol.ServerCreating {
+		t.Fatalf("listed while copying: %+v", listed)
+	}
+	if _, err := w.client.CreateServer(context.Background(), slow); code(err) != protocol.CodeConflict || !strings.Contains(err.Error(), "still copying") {
+		t.Fatalf("the same create while copying: %v", err)
+	}
+	if _, err := w.client.Namespaces(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.client.RemoveNamespace(context.Background(), "nope"); err != nil {
+		t.Fatalf("a change while copying: %v", err)
+	}
+	close(w.images.release)
+	if err := <-done; err != nil {
+		t.Fatalf("the create after its copy: %v", err)
+	}
+	if listed := w.listServers("dev"); listed[0].State != protocol.ServerCreated || listed[0].VM != protocol.VMRunning {
+		t.Fatalf("listed after the copy: %+v", listed)
+	}
+}
+
+func TestAServerRemovedWhileItsImageIsCopiedStaysRemoved(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	w.images.stall, w.images.release = true, make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		_, err := w.client.CreateServer(context.Background(), w.spec("dev", "slow", "198.51.100.10"))
+		done <- err
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for len(w.listServers("dev")) == 0 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	id := w.listServers("dev")[0].ID
+	if err := w.client.RemoveServer(context.Background(), id); err != nil {
+		t.Fatal(err)
+	}
+	close(w.images.release)
+	if err := <-done; code(err) != protocol.CodeConflict {
+		t.Fatalf("the create of a server removed meanwhile: %v", err)
+	}
+	if _, err := os.Stat(w.servers.files(id)); !errors.Is(err, os.ErrNotExist) || len(w.listServers("")) != 0 || w.machines.starts != 0 {
+		t.Fatalf("after the create: %v, %+v, %d starts", err, w.listServers(""), w.machines.starts)
 	}
 }

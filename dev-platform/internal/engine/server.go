@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"time"
 
@@ -21,6 +22,18 @@ import (
 
 // requestTimeout bounds one request's work; it is below the time systemd gives a unit to stop.
 const requestTimeout = 75 * time.Second
+
+// copyTimeout bounds a request that may copy a base OS image onto a server's first drive: a create, or a start that
+// finishes one. Stopping the engine meanwhile cuts the copy, and the next such request copies again.
+const copyTimeout = 30 * time.Minute
+
+// timeout is how long a request may work.
+func timeout(r *http.Request) time.Duration {
+	if r.Method == http.MethodPost && (r.URL.Path == protocol.ServersPath || strings.HasSuffix(r.URL.Path, "/start")) {
+		return copyTimeout
+	}
+	return requestTimeout
+}
 
 // Limits bound how long the server waits.
 type Limits struct {
@@ -101,8 +114,10 @@ func NewHandler(e *Engine) http.Handler {
 		return e.StopServer(r.Context(), r.PathValue("id"))
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), requestTimeout)
+		limit := timeout(r)
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), limit)
 		defer cancel()
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(limit + DefaultLimits.Read))
 		recorder := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		mux.ServeHTTP(recorder, r.WithContext(ctx))
 		log.Printf("%s %q: %d %q", r.Method, r.URL.Path, recorder.status, recorder.failure)

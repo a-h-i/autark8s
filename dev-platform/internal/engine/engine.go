@@ -34,11 +34,13 @@ type Engine struct {
 	networks Networks
 	kernel   Kernel
 	servers  Servers
+	// copying names the servers whose image is being copied while the lock is released.
+	copying map[string]bool
 }
 
 // New returns an engine on a record, the network daemon, the kernel's networks and what runs servers.
 func New(store *Store, networks Networks, kernel Kernel, servers Servers) *Engine {
-	return &Engine{store: store, networks: networks, kernel: kernel, servers: servers}
+	return &Engine{store: store, networks: networks, kernel: kernel, servers: servers, copying: map[string]bool{}}
 }
 
 var namespaceName = regexp.MustCompile(`^[a-z]([a-z0-9-]*[a-z0-9])?$`)

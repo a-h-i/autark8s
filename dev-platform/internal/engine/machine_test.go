@@ -5,10 +5,14 @@
 package engine
 
 import (
+	"context"
 	"fmt"
+	"net"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
@@ -74,5 +78,36 @@ func TestTheVMStateIsSystemds(t *testing.T) {
 		if got := vmState(c.load, c.active); got != c.want {
 			t.Errorf("%s %s: %s, not %s", c.load, c.active, got, c.want)
 		}
+	}
+}
+
+func TestAQMPSocketThatDoesNotAnswerFailsSoon(t *testing.T) {
+	defer func(was time.Duration) { qmpTimeout = was }(qmpTimeout)
+	qmpTimeout = 200 * time.Millisecond
+	for name, serve := range map[string]func(net.Listener){
+		"accepts and says nothing": func(l net.Listener) {
+			for {
+				conn, err := l.Accept()
+				if err != nil {
+					return
+				}
+				defer conn.Close()
+			}
+		},
+		"held by another client": func(net.Listener) {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "srv-0001.qmp")
+			listener, err := net.Listen("unix", path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer listener.Close()
+			go serve(listener)
+			began := time.Now()
+			if err := (Systemd{}).Shutdown(context.Background(), path); err == nil || time.Since(began) > 2*time.Second {
+				t.Fatalf("after %s: %v", time.Since(began), err)
+			}
+		})
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/netip"
 	"os"
@@ -179,74 +180,142 @@ func (e *Engine) checkImage(ctx context.Context, path string, capacityGiB int) (
 		return Image{}, fail(protocol.CodeInvalid, "the image %s is %s, not qcow2 or raw", path, image.Format)
 	case image.Backing != "":
 		return Image{}, fail(protocol.CodeInvalid, "the image %s has a backing file, %s: give an image that stands alone", path, image.Backing)
+	case image.Specific.Data.DataFile != "":
+		return Image{}, fail(protocol.CodeInvalid, "the image %s keeps its data in another file, %s: give an image that stands alone", path, image.Specific.Data.DataFile)
 	case image.Size > gib(capacityGiB):
 		return Image{}, fail(protocol.CodeInvalid, "the image %s needs a first drive of %d GiB or more", path, (image.Size+gib(1)-1)>>30)
 	}
 	return image, nil
 }
 
-// CreateServer records a server, makes its files, and starts it. A server its namespace holds by name with the same
-// request is finished when its creation was cut off, and started when it does not run.
+// CreateServer records a server, makes its files, and starts it. The same request again, for a server its namespace
+// holds by name or, without a name, by address, answers that server: it finishes a creation that was cut off, and
+// starts the server when it does not run.
 func (e *Engine) CreateServer(ctx context.Context, spec protocol.ServerSpec) (protocol.Server, error) {
 	spec.Drives = slices.Clone(spec.Drives)
 	spec.SSHKeys = slices.Clone(spec.SSHKeys)
 	if err := e.checkSpec(&spec); err != nil {
 		return protocol.Server{}, err
 	}
-	if _, err := e.checkImage(ctx, spec.Image, spec.Drives[0].CapacityGiB); err != nil {
-		return protocol.Server{}, err
-	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	var r serverRecord
-	err := e.store.inTx(ctx, func(tx *sql.Tx) error {
-		ns, found, err := one(ctx, tx, spec.Namespace)
-		if err != nil {
-			return err
-		}
-		if !found {
-			return fail(protocol.CodeNotFound, "there is no namespace %s", spec.Namespace)
-		}
-		held, err := servers(ctx, tx, spec.Namespace)
-		if err != nil {
-			return err
-		}
-		if i := slices.IndexFunc(held, func(h serverRecord) bool { return spec.Name != "" && h.Spec.Name == spec.Name }); i >= 0 {
-			r = held[i]
-			if !sameSpec(spec, r.Spec) {
-				return fail(protocol.CodeConflict, "namespace %s holds a server %s (%s) made with another request: remove it first to make it again",
-					spec.Namespace, spec.Name, r.ID)
-			}
-			return nil
-		}
-		if err := checkAddress(ns, held, spec.Address); err != nil {
-			return err
-		}
-		all, err := servers(ctx, tx, "")
-		if err != nil {
-			return err
-		}
-		r, err = newServer(spec, held, all)
-		if err != nil {
-			return err
-		}
-		return insertServer(ctx, tx, r)
-	})
+	ns, found, err := one(ctx, e.store.db, spec.Namespace)
 	if err != nil {
 		return protocol.Server{}, err
 	}
-	switch r.State {
-	case protocol.ServerRemoving:
-		return protocol.Server{}, fail(protocol.CodeConflict, "server %s is being removed: remove it again to finish, then create it", r.ID)
-	case protocol.ServerCreating:
-		if err := e.finish(ctx, &r); err != nil {
+	if !found {
+		return protocol.Server{}, fail(protocol.CodeNotFound, "there is no namespace %s", spec.Namespace)
+	}
+	if ns.State != protocol.NamespaceCreated {
+		return protocol.Server{}, fail(protocol.CodeConflict, "namespace %s is still being created: run autark8s-dev namespace up %s, then create the server",
+			ns.Name, ns.Name)
+	}
+	held, err := servers(ctx, e.store.db, spec.Namespace)
+	if err != nil {
+		return protocol.Server{}, err
+	}
+	same := func(h serverRecord) bool {
+		if spec.Name != "" {
+			return h.Spec.Name == spec.Name
+		}
+		return h.Spec.Address == spec.Address
+	}
+	var r serverRecord
+	if i := slices.IndexFunc(held, same); i >= 0 && sameSpec(spec, held[i].Spec) {
+		r = held[i]
+	} else {
+		if i >= 0 && spec.Name != "" {
+			return protocol.Server{}, fail(protocol.CodeConflict, "namespace %s holds a server %s (%s) made with another request: remove it first to make it again",
+				spec.Namespace, spec.Name, held[i].ID)
+		}
+		if err := checkAddress(ns, held, spec.Address); err != nil {
 			return protocol.Server{}, err
 		}
+		if _, err := e.checkImage(ctx, spec.Image, spec.Drives[0].CapacityGiB); err != nil {
+			return protocol.Server{}, err
+		}
+		err := e.store.inTx(ctx, func(tx *sql.Tx) error {
+			all, err := servers(ctx, tx, "")
+			if err != nil {
+				return err
+			}
+			if r, err = newServer(spec, held, all); err != nil {
+				return err
+			}
+			return insertServer(ctx, tx, r)
+		})
+		if err != nil {
+			return protocol.Server{}, err
+		}
+	}
+	if err := e.prepare(ctx, &r); err != nil {
+		return protocol.Server{}, err
 	}
 	if err := e.start(ctx, r); err != nil {
 		return protocol.Server{}, err
 	}
 	return e.serverView(ctx, r)
+}
+
+// prepare refuses a server being removed, and finishes one whose creation was cut off.
+func (e *Engine) prepare(ctx context.Context, r *serverRecord) error {
+	if r.State == protocol.ServerCreating {
+		if err := e.copyImage(ctx, r); err != nil {
+			return err
+		}
+	}
+	switch r.State {
+	case protocol.ServerRemoving:
+		return fail(protocol.CodeConflict, "server %s is being removed: remove it again to finish", r.ID)
+	case protocol.ServerCreating:
+		return e.finish(ctx, r)
+	}
+	return nil
+}
+
+// copyImage copies the image onto a server's first drive, unless it holds it already. It releases the engine's lock
+// while it copies, so that other requests go on, and reads the server's record again once it holds the lock again.
+func (e *Engine) copyImage(ctx context.Context, r *serverRecord) error {
+	path := e.servers.drive(r.ID, 0)
+	if _, err := os.Stat(path); err == nil || !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if e.copying[r.ID] {
+		return fail(protocol.CodeConflict, "server %s is still copying its image for another request: it is listed as creating until then", r.ID)
+	}
+	e.copying[r.ID] = true
+	e.mu.Unlock()
+	err := e.copyDrive(ctx, r.ID, r.Spec.Image, r.Spec.Drives[0].CapacityGiB)
+	e.mu.Lock()
+	delete(e.copying, r.ID)
+	again, found, readErr := server(ctx, e.store.db, r.ID)
+	switch {
+	case readErr != nil:
+		return readErr
+	case !found:
+		return fail(protocol.CodeConflict, "server %s was removed while its image was copied", r.ID)
+	case err != nil:
+		return err
+	}
+	*r = again
+	return nil
+}
+
+// copyDrive writes the first drive: the image, grown to the drive's capacity.
+func (e *Engine) copyDrive(ctx context.Context, id, image string, capacityGiB int) error {
+	if err := os.MkdirAll(e.servers.files(id), 0o700); err != nil {
+		return err
+	}
+	return whole(e.servers.drive(id, 0), func(part string) error {
+		checked, err := e.checkImage(ctx, image, capacityGiB)
+		if err != nil {
+			return err
+		}
+		if err := e.servers.Images.CopyRaw(ctx, checked, part); err != nil {
+			return err
+		}
+		return os.Truncate(part, gib(capacityGiB))
+	})
 }
 
 // sameSpec says whether a request asks for what a server was made with; a MAC address or serial it leaves out is
@@ -356,14 +425,15 @@ func splitHex(text string) []string {
 	return out
 }
 
-// finish makes what a server still lacks: its drives, its firmware variables and its seed drive. Each file is written
-// beside its name and moved there once whole, so a cut-off finish is taken up by the next.
+// finish makes what a server still lacks after its first drive: its other drives, its firmware variables and its seed
+// drive. Each file is written beside its name and moved there once whole, so a cut-off finish is taken up by the next.
 func (e *Engine) finish(ctx context.Context, r *serverRecord) error {
 	dir := e.servers.files(r.ID)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	for i, d := range r.Spec.Drives {
+	for i, d := range r.Spec.Drives[1:] {
+		i++
 		path := e.servers.drive(r.ID, i)
 		_, err := os.Stat(path)
 		switch {
@@ -373,15 +443,6 @@ func (e *Engine) finish(ctx context.Context, r *serverRecord) error {
 			return err
 		}
 		err = whole(path, func(part string) error {
-			if i == 0 {
-				image, err := e.checkImage(ctx, r.Spec.Image, d.CapacityGiB)
-				if err != nil {
-					return err
-				}
-				if err := e.servers.Images.CopyRaw(ctx, image, part); err != nil {
-					return err
-				}
-			}
 			file, err := os.OpenFile(part, os.O_WRONLY|os.O_CREATE, 0o600)
 			if err != nil {
 				return err
@@ -470,7 +531,7 @@ func (e *Engine) start(ctx context.Context, r serverRecord) error {
 	if err != nil {
 		return err
 	}
-	if bridge != BridgeMine || ns.State != protocol.NamespaceCreated {
+	if bridge != BridgeMine {
 		made, err := e.makeNetwork(ctx, ns)
 		if err != nil {
 			return err
@@ -510,7 +571,8 @@ func (e *Engine) start(ctx context.Context, r serverRecord) error {
 }
 
 // stop asks each server's guest to shut down, waits up to the stop limit for them all, then cuts the power of those
-// still running. It leaves each unit forgotten, so a server that failed reads as stopped.
+// still running. A guest that cannot be asked, as when its QMP socket does not answer, has its power cut at once. It
+// leaves each unit forgotten, so a server that failed reads as stopped.
 func (e *Engine) stop(ctx context.Context, records []serverRecord) error {
 	units := make([]string, len(records))
 	for i, r := range records {
@@ -524,35 +586,40 @@ func (e *Engine) stop(ctx context.Context, records []serverRecord) error {
 	for _, r := range records {
 		if s := states[unit(r.ID)]; s != protocol.VMStopped && s != protocol.VMFailed {
 			if err := e.servers.Machines.Shutdown(ctx, e.servers.qmp(r.ID)); err != nil {
-				return err
+				log.Printf("server %s: its guest could not be asked to shut down, so its power is cut: %v", r.ID, err)
+				continue
 			}
 			asked = append(asked, r)
 		}
 	}
 	deadline := time.Now().Add(e.servers.StopLimit)
-	for len(asked) > 0 && time.Now().Before(deadline) {
+	for len(asked) > 0 && time.Now().Before(deadline) && ctx.Err() == nil {
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
 		case <-time.After(250 * time.Millisecond):
 		}
-		if states, err = e.servers.Machines.States(ctx, units); err != nil {
-			return err
+		if latest, err := e.servers.Machines.States(ctx, units); err == nil {
+			states = latest
 		}
 		asked = slices.DeleteFunc(asked, func(r serverRecord) bool {
 			s := states[unit(r.ID)]
 			return s == protocol.VMStopped || s == protocol.VMFailed
 		})
 	}
+	cut, cancel := context.WithTimeout(context.WithoutCancel(ctx), killTimeout)
+	defer cancel()
 	for _, u := range units {
 		if states[u] != protocol.VMStopped {
-			if err := e.servers.Machines.Kill(ctx, u); err != nil {
+			if err := e.servers.Machines.Kill(cut, u); err != nil {
 				return err
 			}
 		}
 	}
 	return nil
 }
+
+// killTimeout bounds cutting the power of the VMs a stop names, apart from the request's own time.
+const killTimeout = 30 * time.Second
 
 // removeServers marks servers as being removed, stops them together, then removes each one's uplink, files and
 // record, in that order: the network daemon refuses to remove a tap a VM holds.
@@ -646,13 +713,8 @@ func (e *Engine) StartServer(ctx context.Context, id string) (protocol.Server, e
 	if err != nil {
 		return protocol.Server{}, err
 	}
-	switch r.State {
-	case protocol.ServerRemoving:
-		return protocol.Server{}, fail(protocol.CodeConflict, "server %s is being removed: remove it again to finish", id)
-	case protocol.ServerCreating:
-		if err := e.finish(ctx, &r); err != nil {
-			return protocol.Server{}, err
-		}
+	if err := e.prepare(ctx, &r); err != nil {
+		return protocol.Server{}, err
 	}
 	if err := e.start(ctx, r); err != nil {
 		return protocol.Server{}, err

@@ -113,7 +113,7 @@ func TestSeedHoldsWhatTheGuestNeeds(t *testing.T) {
 	}
 	uplink := network["ethernets"].(map[string]any)["uplink"].(map[string]any)
 	got := fmt.Sprint(network["version"], uplink["match"], uplink["addresses"], uplink["routes"], uplink["nameservers"])
-	if got != "2 map[macaddress:02:ab:00:00:00:01] [198.51.100.10/24] [map[to:default via:198.51.100.1]] map[addresses:[9.9.9.9]]" {
+	if got != "2 map[macaddress:02:ab:00:00:00:01] [198.51.100.10/24] [map[to:0.0.0.0/0 via:198.51.100.1]] map[addresses:[9.9.9.9]]" {
 		t.Fatalf("network-config: %s", got)
 	}
 }

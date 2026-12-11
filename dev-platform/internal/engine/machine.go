@@ -49,6 +49,12 @@ type Image struct {
 	Size   int64  `json:"virtual-size"`
 	// Backing is the image's backing file, which the engine refuses.
 	Backing string `json:"backing-filename"`
+	// Specific holds a qcow2 image's external data file, which the engine refuses.
+	Specific struct {
+		Data struct {
+			DataFile string `json:"data-file"`
+		} `json:"data"`
+	} `json:"format-specific"`
 }
 
 // Systemd runs VMs as transient units of the user's systemd session, with QEMU from the PATH.
@@ -114,7 +120,12 @@ func vmState(load, active string) protocol.VMState {
 	}
 }
 
+// qmpTimeout bounds one QMP exchange: QEMU answers one client at a time, and a hung QEMU answers none.
+var qmpTimeout = 5 * time.Second
+
 func (Systemd) Shutdown(ctx context.Context, qmp string) error {
+	ctx, cancel := context.WithTimeout(ctx, qmpTimeout)
+	defer cancel()
 	var dialer net.Dialer
 	conn, err := dialer.DialContext(ctx, "unix", qmp)
 	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED) {
@@ -124,10 +135,7 @@ func (Systemd) Shutdown(ctx context.Context, qmp string) error {
 		return fail(protocol.CodeInternal, "the VM's QMP socket %s: %v", qmp, err)
 	}
 	defer conn.Close()
-	deadline, ok := ctx.Deadline()
-	if !ok {
-		deadline = time.Now().Add(10 * time.Second)
-	}
+	deadline, _ := ctx.Deadline()
 	_ = conn.SetDeadline(deadline)
 	reader := bufio.NewReader(conn)
 	if _, err := reader.ReadBytes('\n'); err != nil {
