@@ -24,6 +24,9 @@
 #   at a tap of network 8 that this script answers on as the user
 # - a name under `dev.internal` resolves on the workstation, through a DNS server run as the user
 # - the same after a firewalld reload and after a Docker restart, and whether a repeated request was needed
+# - one thing removed at a time, each gone from the kernel, the firewall and the resolver, with the rest still working:
+#   a range of the network, which host 1 used, and a gateway of the vSwitch; a second vSwitch, with host 1 attached;
+#   a domain, then the last one; host 2's uplink, refused while its VM runs
 # - removing the network leaves nothing behind
 #
 # It stops, and cleans up, as soon as the daemon does not answer a request or a host VM is not reached. It reloads
@@ -476,7 +479,9 @@ check_not "the daemon is gone when idle" systemctl is-active --quiet autark8s-de
 check "its socket still listens" systemctl is-active --quiet autark8s-dev-netd.socket
 
 say "the DNS server, as $USER on $gateway:$resolver_port"
-"$state/dnsstub" "$gateway:$resolver_port" "h1.$domain=$(host_address 1)" "h2.$domain=$(host_address 2)" >"$state/dnsstub.log" 2>&1 &
+other_domain=other.internal
+"$state/dnsstub" "$gateway:$resolver_port" "h1.$domain=$(host_address 1)" "h2.$domain=$(host_address 2)" \
+  "h1.$other_domain=$(host_address 1)" >"$state/dnsstub.log" 2>&1 &
 pids+=($!)
 for _ in 1 2; do
   request 200 "route $domain" PUT "/v1/networks/$network/domains/$domain" "{\"resolver\":\"$gateway:$resolver_port\"}"
@@ -590,6 +595,102 @@ elif systemctl is-active --quiet docker; then
 else
   findings+=("a Docker restart: not tried, Docker is not running")
 fi
+
+say "removing one thing at a time: a range"
+extra_gateway=203.0.113.1 extra_host=203.0.113.10
+gateways_body() { echo "{\"gateways\":[$(printf '"%s",' "$@" | sed 's/,$//')]}"; }
+in_sources() { sudo nft list set ip "autark8s_dev_$network" sources | grep -F -- "$1"; }
+holds() { ip -4 -brief address show dev "$1" | grep -F -- " $2"; }
+request 403 "an added gateway wider than /20 is refused" PUT "/v1/networks/$network" "$(gateways_body "$gateway/24" 10.99.0.1/16)"
+for _ in 1 2; do
+  request 200 "add the range $extra_gateway/26" PUT "/v1/networks/$network" "$(gateways_body "$gateway/24" "$extra_gateway/26")"
+done
+check "the bridge holds $extra_gateway/26" holds "$bridge" "$extra_gateway/26"
+check "the rules' sources take 203.0.113.0/26" in_sources 203.0.113.0/26
+host_ssh "$(host_address 1)" "ip address add $extra_host/26 dev $uplink"
+check "host 1 reaches the internet from $extra_host" host_ssh "$(host_address 1)" "curl -sS -m 20 --interface $extra_host -o /dev/null https://deb.debian.org/"
+request 409 "removing the gateway the domains' resolver is on is refused" PUT "/v1/networks/$network" "$(gateways_body "$extra_gateway/26")"
+for _ in 1 2; do
+  request 200 "remove the range $extra_gateway/26" PUT "/v1/networks/$network" "$(gateways_body "$gateway/24")"
+done
+check_not "the bridge no longer holds $extra_gateway/26" holds "$bridge" "$extra_gateway/26"
+check_not "the rules' sources no longer take 203.0.113.0/26" in_sources 203.0.113.0/26
+check_not "the workstation no longer routes 203.0.113.0/26" bash -c "ip -4 route show 203.0.113.0/26 | grep -F 203.0.113.0/26"
+before=$(dropped ip)
+host_ssh "$(host_address 1)" "curl -s -m 3 --interface $extra_host -o /dev/null http://1.1.1.1/; ip address del $extra_host/26 dev $uplink"
+check "a packet from host 1 in the removed range is dropped" test "$(dropped ip)" -gt "$before"
+check "host 1 still reaches the internet by name" host_ssh "$(host_address 1)" "curl -sS -m 20 -o /dev/null https://deb.debian.org/"
+check "host 1 still reaches host 2" host_ssh "$(host_address 1)" "timeout 5 bash -c '</dev/tcp/$(host_address 2)/22'"
+request 200 "add a gateway to the vSwitch" PUT "/v1/networks/$network/vswitches/$vlan" "$(gateways_body "$vswitch_gateway/29" 192.0.2.17/29)"
+check "the vSwitch holds 192.0.2.17/29" holds "$bridge.$vlan" 192.0.2.17/29
+request 200 "remove the vSwitch's added gateway" PUT "/v1/networks/$network/vswitches/$vlan" "$(gateways_body "$vswitch_gateway/29")"
+check_not "the vSwitch no longer holds 192.0.2.17/29" holds "$bridge.$vlan" 192.0.2.17/29
+check_not "the rules' sources no longer take 192.0.2.16/29" in_sources 192.0.2.16/29
+check "host 1's vSwitch address still answers" answers "$(host_vswitch_address 1)"
+
+say "removing one thing at a time: a vSwitch"
+second_vlan=4001
+for _ in 1 2; do
+  request 200 "create vSwitch $second_vlan" PUT "/v1/networks/$network/vswitches/$second_vlan" "$(gateways_body 192.0.2.33/29)"
+done
+request 204 "attach host 1 to vSwitch $second_vlan" PUT "/v1/networks/$network/vswitches/$second_vlan/uplinks/1"
+check "host 1's tap carries VLAN $second_vlan" bash -c "bridge -json vlan show dev $bridge-h1 | grep -F '\"vlan\":$second_vlan'"
+for _ in 1 2; do
+  request 204 "remove vSwitch $second_vlan" DELETE "/v1/networks/$network/vswitches/$second_vlan"
+done
+check_not "vSwitch $second_vlan's interface is gone" ip link show dev "$bridge.$second_vlan"
+check_not "no port of the bridge, nor the bridge, carries VLAN $second_vlan" bash -c "bridge -json vlan show | grep -F '\"vlan\":$second_vlan'"
+check_not "the rules' sources no longer take 192.0.2.32/29" in_sources 192.0.2.32/29
+if systemctl is-active --quiet firewalld; then
+  check_not "its interface left firewalld's zone" bash -c "sudo firewall-cmd --zone=trusted --list-interfaces | grep -F -- '$bridge.$second_vlan'"
+fi
+check "the other vSwitch still works: host 1's address on it answers" answers "$(host_vswitch_address 1)"
+check "host 1 still reaches host 2" host_ssh "$(host_address 1)" "timeout 5 bash -c '</dev/tcp/$(host_address 2)/22'"
+
+say "removing one thing at a time: a domain"
+for _ in 1 2; do
+  request 200 "route $other_domain" PUT "/v1/networks/$network/domains/$other_domain" "{\"resolver\":\"$gateway:$resolver_port\"}"
+done
+check "h1.$other_domain resolves" resolves "h1.$other_domain" "$(host_address 1)"
+for _ in 1 2; do
+  request 204 "remove $domain" DELETE "/v1/networks/$network/domains/$domain"
+done
+check_not "h1.$domain no longer resolves" resolves "h1.$domain" "$(host_address 1)"
+check_not "$domain is no longer routed" bash -c "resolvectl domain $bridge | grep -F -- '~$domain'"
+check "the other domain still resolves: h1.$other_domain" resolves "h1.$other_domain" "$(host_address 1)"
+for _ in 1 2; do
+  request 204 "remove $other_domain, the last" DELETE "/v1/networks/$network/domains/$other_domain"
+done
+check_not "the bridge has no DNS server left" bash -c "resolvectl dns $bridge | grep -F -- '$gateway'"
+check_not "nor any domain" bash -c "resolvectl domain $bridge | grep -F -- '.internal'"
+check "another name still resolves" resolvectl query --legend=no deb.debian.org
+check "host 1 still reaches the internet by name" host_ssh "$(host_address 1)" "curl -sS -m 20 -o /dev/null https://deb.debian.org/"
+
+say "removing one thing at a time: an uplink"
+request 409 "removing host 2's uplink while its VM runs is refused" DELETE "/v1/networks/$network/uplinks/2"
+check "host 2 still answers" host_ssh "$(host_address 2)" true
+request 204 "attach host 2" PUT "/v1/networks/$network/vswitches/$vlan/uplinks/2"
+vm=$(<"$state/h2/pid")
+if [[ $(ps -o comm= -p "$vm") == qemu-system-x86* ]]; then
+  kill "$vm"
+  for _ in $(seq 30); do
+    kill -0 "$vm" 2>/dev/null || break
+    sleep 1
+  done
+fi
+check_not "host 2's VM has stopped" kill -0 "$vm"
+running=()
+for pid in "${pids[@]}"; do
+  [[ $pid == "$vm" ]] || running+=("$pid")
+done
+pids=("${running[@]}")
+for _ in 1 2; do
+  request 204 "remove host 2's uplink" DELETE "/v1/networks/$network/uplinks/2"
+done
+check_not "host 2's tap is gone" ip link show dev "$bridge-h2"
+check "the workstation still reaches host 1" host_ssh "$(host_address 1)" true
+check "host 1 still reaches the internet by name" host_ssh "$(host_address 1)" "curl -sS -m 20 -o /dev/null https://deb.debian.org/"
+check "host 1's vSwitch address still answers" answers "$(host_vswitch_address 1)"
 
 say "removing the network"
 stop_processes

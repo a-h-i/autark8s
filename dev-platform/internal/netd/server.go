@@ -38,7 +38,7 @@ var DefaultLimits = Limits{Idle: 5 * time.Second, Read: 15 * time.Second, Connec
 
 type peerUID struct{}
 
-// NewHandler serves the six requests, and nothing else, from a Manager. Each is carried out for the caller's user,
+// NewHandler serves the daemon's requests, and nothing else, from a Manager. Each is carried out for the caller's user,
 // to its end or its timeout, whether or not the caller stays.
 func NewHandler(m *Manager) http.Handler {
 	mux := http.NewServeMux()
@@ -97,6 +97,20 @@ func NewHandler(m *Manager) http.Handler {
 		}
 		return m.CreateVSwitch(r.Context(), ids[0], ids[1], uid, spec)
 	})
+	handle("DELETE /v1/networks/{network}/uplinks/{host}", func(r *http.Request, uid uint32) (any, error) {
+		ids, err := pathNumbers(r, "network", "host")
+		if err != nil {
+			return nil, err
+		}
+		return nil, m.RemoveUplink(r.Context(), ids[0], ids[1], uid)
+	})
+	handle("DELETE /v1/networks/{network}/vswitches/{vlan}", func(r *http.Request, uid uint32) (any, error) {
+		ids, err := pathNumbers(r, "network", "vlan")
+		if err != nil {
+			return nil, err
+		}
+		return nil, m.RemoveVSwitch(r.Context(), ids[0], ids[1], uid)
+	})
 	handle("PUT /v1/networks/{network}/vswitches/{vlan}/uplinks/{host}", func(r *http.Request, uid uint32) (any, error) {
 		ids, err := pathNumbers(r, "network", "vlan", "host")
 		if err != nil {
@@ -121,6 +135,13 @@ func NewHandler(m *Manager) http.Handler {
 			return nil, err
 		}
 		return m.RouteDomain(r.Context(), ids[0], r.PathValue("domain"), uid, spec)
+	})
+	handle("DELETE /v1/networks/{network}/domains/{domain}", func(r *http.Request, uid uint32) (any, error) {
+		ids, err := pathNumbers(r, "network")
+		if err != nil {
+			return nil, err
+		}
+		return nil, m.RemoveDomain(r.Context(), ids[0], r.PathValue("domain"), uid)
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), requestTimeout)

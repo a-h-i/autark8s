@@ -10,21 +10,27 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+
+	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
 // fakeSystem is a workstation in memory: it holds what the daemon made and what the test put there.
 type fakeSystem struct {
-	links      map[string]*Link
-	routes     []Route
-	portVLANs  map[string][]int
-	forwarding bool
-	firewall   string
-	trusted    map[string]bool
-	masquerade map[string][]netip.Prefix
-	guarded    map[string]string
-	docker     map[string]bool
-	routing    map[string]DomainRouting
-	up         map[string]bool
+	links     map[string]*Link
+	routes    []Route
+	portVLANs map[string][]int
+	// bridgeVLANs are the VLANs each bridge itself carries.
+	bridgeVLANs map[string][]int
+	forwarding  bool
+	firewall    string
+	trusted     map[string]bool
+	masquerade  map[string][]netip.Prefix
+	guarded     map[string]string
+	docker      map[string]bool
+	routing     map[string]DomainRouting
+	up          map[string]bool
+	// noResolved makes systemd-resolved not answer.
+	noResolved bool
 	// before runs ahead of each change, named by its method; an error stops the change.
 	before func(ctx context.Context, change string) error
 }
@@ -38,16 +44,17 @@ func (f *fakeSystem) step(ctx context.Context, change string) error {
 
 func newFakeSystem() *fakeSystem {
 	return &fakeSystem{
-		links:      map[string]*Link{},
-		forwarding: true,
-		routes:     []Route{{Dst: netip.MustParsePrefix("0.0.0.0/0"), Dev: "eth0"}, {Dst: netip.MustParsePrefix("192.168.1.0/24"), Dev: "eth0"}},
-		portVLANs:  map[string][]int{},
-		trusted:    map[string]bool{},
-		masquerade: map[string][]netip.Prefix{},
-		guarded:    map[string]string{},
-		docker:     map[string]bool{},
-		routing:    map[string]DomainRouting{},
-		up:         map[string]bool{},
+		links:       map[string]*Link{},
+		forwarding:  true,
+		routes:      []Route{{Dst: netip.MustParsePrefix("0.0.0.0/0"), Dev: "eth0"}, {Dst: netip.MustParsePrefix("192.168.1.0/24"), Dev: "eth0"}},
+		portVLANs:   map[string][]int{},
+		bridgeVLANs: map[string][]int{},
+		trusted:     map[string]bool{},
+		masquerade:  map[string][]netip.Prefix{},
+		guarded:     map[string]string{},
+		docker:      map[string]bool{},
+		routing:     map[string]DomainRouting{},
+		up:          map[string]bool{},
 	}
 }
 
@@ -104,7 +111,18 @@ func (f *fakeSystem) AddVLAN(ctx context.Context, name, alias, bridge string, vl
 	if err := f.step(ctx, "AddVLAN"); err != nil {
 		return err
 	}
+	if !slices.Contains(f.bridgeVLANs[bridge], vlan) {
+		f.bridgeVLANs[bridge] = append(f.bridgeVLANs[bridge], vlan)
+	}
 	return f.add(Link{Name: name, Kind: "vlan", Alias: alias, Parent: bridge, VLAN: vlan})
+}
+
+func (f *fakeSystem) DeleteBridgeVLAN(ctx context.Context, bridge string, vlan int) error {
+	if err := f.step(ctx, "DeleteBridgeVLAN"); err != nil {
+		return err
+	}
+	f.bridgeVLANs[bridge] = slices.DeleteFunc(f.bridgeVLANs[bridge], func(v int) bool { return v == vlan })
+	return nil
 }
 
 func (f *fakeSystem) AddAddress(ctx context.Context, link string, address netip.Prefix) error {
@@ -113,6 +131,18 @@ func (f *fakeSystem) AddAddress(ctx context.Context, link string, address netip.
 	}
 	f.links[link].Addresses = append(f.links[link].Addresses, address)
 	f.routes = append(f.routes, Route{Dst: address.Masked(), Dev: link})
+	return nil
+}
+
+func (f *fakeSystem) DeleteAddress(ctx context.Context, link string, address netip.Prefix) error {
+	if err := f.step(ctx, "DeleteAddress"); err != nil {
+		return err
+	}
+	if !slices.Contains(f.links[link].Addresses, address) {
+		return fmt.Errorf("RTNETLINK answers: Cannot assign requested address: %s", address)
+	}
+	f.links[link].Addresses = slices.DeleteFunc(f.links[link].Addresses, func(a netip.Prefix) bool { return a == address })
+	f.routes = slices.DeleteFunc(f.routes, func(r Route) bool { return r.Dev == link && r.Dst == address.Masked() })
 	return nil
 }
 
@@ -125,6 +155,8 @@ func (f *fakeSystem) DeleteLink(ctx context.Context, name string) error {
 	}
 	delete(f.links, name)
 	delete(f.up, name)
+	delete(f.portVLANs, name)
+	delete(f.bridgeVLANs, name)
 	delete(f.routing, name)
 	f.routes = slices.DeleteFunc(f.routes, func(r Route) bool { return r.Dev == name })
 	return nil
@@ -172,6 +204,14 @@ func (f *fakeSystem) UntrustNetwork(ctx context.Context, bridge string) error {
 	return nil
 }
 
+func (f *fakeSystem) UntrustInterface(ctx context.Context, name string) error {
+	if err := f.step(ctx, "UntrustInterface"); err != nil {
+		return err
+	}
+	delete(f.trusted, name)
+	return nil
+}
+
 func (f *fakeSystem) SetNetworkRules(ctx context.Context, table, bridge string, sources []netip.Prefix) error {
 	if err := f.step(ctx, "SetNetworkRules"); err != nil {
 		return err
@@ -207,6 +247,9 @@ func (f *fakeSystem) DisallowDockerForward(ctx context.Context, bridge string) e
 }
 
 func (f *fakeSystem) DomainRouting(_ context.Context, link string) (DomainRouting, error) {
+	if f.noResolved {
+		return DomainRouting{}, fail(protocol.CodeUnsupported, "systemd-resolved does not answer for %s", link)
+	}
 	return f.routing[link], nil
 }
 
@@ -215,5 +258,13 @@ func (f *fakeSystem) SetDomainRouting(ctx context.Context, link string, resolver
 		return err
 	}
 	f.routing[link] = DomainRouting{Resolvers: []netip.AddrPort{resolver}, Domains: domains}
+	return nil
+}
+
+func (f *fakeSystem) RevertDomainRouting(ctx context.Context, link string) error {
+	if err := f.step(ctx, "RevertDomainRouting"); err != nil {
+		return err
+	}
+	delete(f.routing, link)
 	return nil
 }

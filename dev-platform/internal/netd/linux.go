@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -86,10 +87,11 @@ const (
 )
 
 type ipLink struct {
-	Name     string `json:"ifname"`
-	Master   string `json:"master"`
-	Parent   string `json:"link"`
-	Alias    string `json:"ifalias"`
+	Name     string   `json:"ifname"`
+	Master   string   `json:"master"`
+	Parent   string   `json:"link"`
+	Alias    string   `json:"ifalias"`
+	Flags    []string `json:"flags"`
 	LinkInfo struct {
 		Kind string `json:"info_kind"`
 		Data struct {
@@ -137,7 +139,7 @@ func (l *Linux) Links(ctx context.Context) ([]Link, error) {
 	for _, raw := range rawLinks {
 		link := Link{
 			Name: raw.Name, Kind: raw.LinkInfo.Kind, Master: raw.Master, Alias: raw.Alias,
-			Addresses: addresses[raw.Name],
+			Addresses: addresses[raw.Name], Carrier: slices.Contains(raw.Flags, "LOWER_UP"),
 		}
 		switch link.Kind {
 		case "vlan":
@@ -220,6 +222,10 @@ func (l *Linux) AddAddress(ctx context.Context, link string, address netip.Prefi
 	return l.run(ctx, "ip", "address", "add", address.String(), "dev", link)
 }
 
+func (l *Linux) DeleteAddress(ctx context.Context, link string, address netip.Prefix) error {
+	return l.run(ctx, "ip", "address", "del", address.String(), "dev", link)
+}
+
 func (l *Linux) DeleteLink(ctx context.Context, name string) error {
 	return l.run(ctx, "ip", "link", "delete", "dev", name)
 }
@@ -230,6 +236,10 @@ func (l *Linux) AddPortVLAN(ctx context.Context, port string, vlan int) error {
 
 func (l *Linux) DeletePortVLAN(ctx context.Context, port string, vlan int) error {
 	return l.run(ctx, "bridge", "vlan", "del", "vid", strconv.Itoa(vlan), "dev", port)
+}
+
+func (l *Linux) DeleteBridgeVLAN(ctx context.Context, bridge string, vlan int) error {
+	return l.run(ctx, "bridge", "vlan", "del", "vid", strconv.Itoa(vlan), "dev", bridge, "self")
 }
 
 // Forwarding reads the kernel's switch.
@@ -266,6 +276,15 @@ func (l *Linux) TrustInterface(ctx context.Context, name string) error {
 }
 
 func (l *Linux) UntrustNetwork(ctx context.Context, bridge string) error {
+	return l.untrust(ctx, func(name string) bool { return name == bridge || isNumbered(name, bridge+".") })
+}
+
+func (l *Linux) UntrustInterface(ctx context.Context, name string) error {
+	return l.untrust(ctx, func(bound string) bool { return bound == name })
+}
+
+// untrust takes the interfaces in firewalld's trusted zone that match out of it.
+func (l *Linux) untrust(ctx context.Context, match func(name string) bool) error {
 	if running, err := l.succeeds(ctx, "firewall-cmd", "--state"); !running {
 		return err
 	}
@@ -274,7 +293,7 @@ func (l *Linux) UntrustNetwork(ctx context.Context, bridge string) error {
 		return err
 	}
 	for _, name := range strings.Fields(bound) {
-		if name != bridge && !isNumbered(name, bridge+".") {
+		if !match(name) {
 			continue
 		}
 		if err := l.run(ctx, "firewall-cmd", "--zone="+firewalldZone, "--remove-interface="+name); err != nil {
@@ -444,6 +463,10 @@ func (l *Linux) SetDomainRouting(ctx context.Context, link string, resolver neti
 		return err
 	}
 	return l.run(ctx, "resolvectl", "default-route", link, "false")
+}
+
+func (l *Linux) RevertDomainRouting(ctx context.Context, link string) error {
+	return l.run(ctx, "resolvectl", "revert", link)
 }
 
 // byteList is a byte array as busctl prints one: a JSON list of numbers.

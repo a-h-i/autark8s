@@ -270,6 +270,13 @@ func TestOnlyItsOwnerAndRootChangeANetwork(t *testing.T) {
 			_, err := m.RouteDomain(ctx, 0, "dev.internal", uid, resolverSpec("198.51.100.1:5354"))
 			return err
 		},
+		"change the network's gateways": func(m *Manager, uid uint32) error {
+			_, err := m.CreateNetwork(ctx, 0, uid, networkSpec("203.0.113.1/24"))
+			return err
+		},
+		"remove uplink":  func(m *Manager, uid uint32) error { return m.RemoveUplink(ctx, 0, 1, uid) },
+		"remove vSwitch": func(m *Manager, uid uint32) error { return m.RemoveVSwitch(ctx, 0, 4000, uid) },
+		"remove domain":  func(m *Manager, uid uint32) error { return m.RemoveDomain(ctx, 0, "dev.internal", uid) },
 		"remove network": func(m *Manager, uid uint32) error { return m.RemoveNetwork(ctx, 0, uid) },
 	}
 	for name, request := range requests {
@@ -349,12 +356,6 @@ func TestRemoveNetworkRemovesHalfMadeLinks(t *testing.T) {
 	if len(sys.links) != 0 {
 		t.Errorf("links left: %v", sys.links)
 	}
-}
-
-func TestCreateNetworkRefusesToDropAGateway(t *testing.T) {
-	_, m := madeNetwork(t)
-	_, err := m.CreateNetwork(context.Background(), 0, testUID, networkSpec("203.0.113.1/24"))
-	wantError(t, err, protocol.CodeConflict, "a8s0 holds 198.51.100.1/24")
 }
 
 func TestASecondNetworkMayNotOverlapTheFirst(t *testing.T) {
@@ -450,7 +451,6 @@ func TestCreateVSwitchRefusals(t *testing.T) {
 		{name: "a public range", vlan: 4001, spec: vswitchSpec("1.1.1.1/24"), code: protocol.CodeRefused, reason: "outside the private and documentation ranges"},
 		{name: "the network's own range", vlan: 4001, spec: vswitchSpec("198.51.100.65/26"), code: protocol.CodeConflict, reason: "overlaps the route 198.51.100.0/24 on a8s0"},
 		{name: "no such network", network: 2, vlan: 4001, spec: vswitchSpec("10.9.0.1/24"), code: protocol.CodeNotFound, reason: "network 2 does not exist"},
-		{name: "a gateway the vSwitch does not hold", vlan: 4000, spec: vswitchSpec("10.9.0.1/24"), code: protocol.CodeConflict, reason: "a8s0.4000 holds 192.0.2.1/29"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
