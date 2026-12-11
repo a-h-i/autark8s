@@ -1,0 +1,3 @@
+---
+- name: Probe
+  ansible.builtin.import_tasks: probe.yml

@@ -7,13 +7,17 @@
 #
 # Proves autark8s-dev-netd on this workstation, with real interfaces, firewall rules and two host VMs.
 # Run it as yourself, not as root: it calls `sudo` for the steps that need root, which are installing and
-# removing the daemon, reading the firewall, `firewall-cmd --reload` and `systemctl restart docker`.
-# Restarting Docker stops the containers that run.
+# removing the daemon, reading the firewall, `firewall-cmd --reload`, `systemctl restart firewalld` and
+# `systemctl restart docker`. Restarting Docker stops the containers that run.
 #
 # It installs the daemon as dev-platform/README.md says, then through the socket makes network 7
 # (198.51.100.1/24) with two uplinks and vSwitch 4000 (192.0.2.1/29), starts two VMs on the uplinks, and checks:
 #
 # - each request twice, and that requests outside the daemon's limits are refused
+# - that create network is refused while firewalld's zone trusted holds the interfaces at runtime only, or only
+#   permanently, for each half the install added
+# - that the bridge, the taps and the VLAN interface are in the zone only through the wildcard, which NetworkManager
+#   and nothing else overrode, after creation and after each event below
 # - the workstation reaches each host, a host reaches the other, and a host reaches the internet by name
 # - a host reaches the other from a pod address, reaches a pod address on the other with its own address unchanged,
 #   and reaches the other over IPv6 link-local: what the bridge switches between hosts passes whatever its source
@@ -23,26 +27,31 @@
 # - TCP and UDP a host sends from port 1000 to network 8 (203.0.113.1/24) arrive masqueraded, from port 1024 or above,
 #   at a tap of network 8 that this script answers on as the user
 # - a name under `dev.internal` resolves on the workstation, through a DNS server run as the user
-# - the same after a firewalld reload and after a Docker restart, and whether a repeated request was needed
+# - a host reaches a second DNS server, run as root on the gateway's port 999, which only the zone trusted opens; the
+#   result says when the default zone would have let it through anyway
+# - the same after a firewalld reload, a firewalld restart and a Docker restart, with no request repeated
 # - one thing removed at a time, each gone from the kernel, the firewall and the resolver, with the rest still working:
 #   a range of the network, which host 1 used, and a gateway of the vSwitch; a second vSwitch, with host 1 attached;
 #   a domain, then the last one; host 2's uplink, refused while its VM runs
-# - removing the network leaves nothing behind
+# - removing each network leaves nothing behind, and removing the daemon leaves firewalld's zones, at runtime and
+#   permanently, holding the interfaces named a8s… that they held before the install
 #
 # It stops, and cleans up, as soon as the daemon does not answer a request or a host VM is not reached. It reloads
-# firewalld and restarts Docker only when every check before them passed. A request that fails is followed by what
-# the daemon's units logged for it.
+# and restarts firewalld and restarts Docker only when every check before them passed. A request that fails is
+# followed by what the daemon's units logged for it.
 #
 # `--br-netfilter` loads the kernel module br_netfilter, which hands what bridges switch to the IPv4 and IPv6
 # firewall rules, as Kubernetes tools do, and unloads it at the end if it was not loaded before. While it is loaded,
 # what Docker's and libvirt's bridges switch between their containers and VMs passes the workstation's firewall rules.
 #
-# `NET_LIVE_SKIP_RESTARTS=1` leaves out the firewalld reload and the Docker restart, and what is checked after them.
+# `NET_LIVE_SKIP_RESTARTS=1` leaves out the firewalld reload and restart and the Docker restart, and what is checked
+# after them.
 #
 # Then it removes the daemon, and the group if it made it. `--keep` leaves the daemon installed.
 # It refuses to run when a daemon is already installed: it would install its own build over it and remove it at the
-# end. `--replace` lets it. When the network cannot be removed, the daemon stays installed and the run prints what is
-# left and the commands that remove it.
+# end. `--replace` lets it. When a network cannot be removed, the daemon stays installed and the run prints what is
+# left and the commands that remove it. While another live proof runs on the workstation, whoever started it, it
+# says who holds the lock in dev-platform/tests/lib/live-lock.sh and ends before it changes anything.
 # The VMs run the Debian system of tests/host-vm/standin-debian, from `.cache/host-vm` or `$HOST_VM_CACHE`.
 # It needs KVM, QEMU, curl, Go, systemd-resolved and `net.ipv4.ip_forward` set to 1. Its files are in `.cache/net-live`.
 set -uo pipefail
@@ -67,7 +76,7 @@ network=7 vlan=4000
 bridge=a8s$network
 far=8 far_gateway=203.0.113.1 far_host=203.0.113.10
 gateway=198.51.100.1 vswitch_gateway=192.0.2.1
-resolver_port=5354
+resolver_port=5354 probe_port=999
 domain=dev.internal
 state=$root/.cache/net-live
 key=$state/id_ed25519
@@ -75,10 +84,12 @@ key=$state/id_ed25519
 passed=0 failed=0
 findings=()
 loaded_br_netfilter=false
-pids=()
+pids=() probe=
 
 # shellcheck source=dev-platform/tests/lib/netd.sh
 source "$module/tests/lib/netd.sh"
+# shellcheck source=dev-platform/tests/lib/live-lock.sh
+source "$module/tests/lib/live-lock.sh"
 
 say() { echo "net-live: $*"; }
 die() {
@@ -247,14 +258,63 @@ resolves() {
   resolvectl query --legend=no --cache=no "$1" | grep -F "$2"
 }
 
+# host_asks_resolver <n> <port>: host n asks a DNS server on the gateway for h1.dev.internal, and gets host 1's address.
+host_asks_resolver() {
+  local query='\x12\x34\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x02h1\x03dev\x08internal\x00\x00\x01\x00\x01'
+  local address
+  address=$(host_address 1 | awk -F. '{ printf "%02x%02x%02x%02x", $1, $2, $3, $4 }')
+  host_ssh "$(host_address "$1")" "exec 3<>/dev/udp/$gateway/$2 && printf '$query' >&3 && timeout 3 dd bs=512 count=1 status=none <&3 | od -An -tx1 | tr -d ' \n'" \
+    | grep -F "$address"
+}
+
 # network_works: what a project needs from the network, each on a new connection.
 network_works() {
   host_ssh "$(host_address 1)" true \
     && host_ssh "$(host_address 2)" true \
     && host_ssh "$(host_address 1)" "timeout 5 bash -c '</dev/tcp/$(host_address 2)/22'" \
     && host_ssh "$(host_address 1)" "curl -sS -m 20 -o /dev/null https://deb.debian.org/" \
+    && host_asks_resolver 2 "$probe_port" \
     && answers "$(host_vswitch_address 1)" \
     && resolves "h1.$domain" "$(host_address 1)"
+}
+
+# default_zone_opens <port> <protocol>: whether the default zone opens a port itself, by its target, ports or services.
+default_zone_opens() {
+  local zone info service services
+  zone=$(sudo firewall-cmd --get-default-zone)
+  info=$(sudo firewall-cmd --info-zone="$zone")
+  {
+    awk '$1 == "target:" || $1 == "ports:" { $1 = ""; print }' <<<"$info"
+    read -ra services <<<"$(awk '$1 == "services:" { $1 = ""; print }' <<<"$info")"
+    for service in "${services[@]}"; do
+      sudo firewall-cmd --info-service="$service" | awk '$1 == "ports:" { $1 = ""; print }'
+    done
+  } | tr ' ' '\n' | awk -v port="$1" -v proto="$2" '
+    $0 == "ACCEPT" { open = 1 }
+    split($0, p, "/") == 2 && p[2] == proto {
+      n = split(p[1], r, "-")
+      if (port + 0 >= r[1] + 0 && port + 0 <= r[n] + 0) open = 1
+    }
+    END { exit !open }'
+}
+
+# a8s_bindings [--permanent]: each zone's interfaces named a8s…, as zone:interface.
+a8s_bindings() {
+  sudo firewall-cmd "$@" --list-all-zones \
+    | awk '/^[^[:space:]]/ { zone = $1 } $1 == "interfaces:" { for (i = 2; i <= NF; i++) if ($i ~ /^a8s/) print zone ":" $i }'
+}
+
+# zoned_by_wildcard: the network's interfaces are in the zone trusted only through the wildcard, at runtime and
+# permanently, and firewalld's rules match them by the wildcard alone.
+zoned_by_wildcard() {
+  local runtime permanent names
+  runtime=$(a8s_bindings | sort | paste -sd ' ')
+  permanent=$(a8s_bindings --permanent | sort | paste -sd ' ')
+  names=$(sudo nft list table inet firewalld | grep -o 'ifname "a8s[^"]*"' | sort -u | paste -sd ' ')
+  echo "zones at runtime: $runtime; permanently: $permanent; firewalld's rules match: $names"
+  echo "NetworkManager: $(nmcli -t -f DEVICE,STATE device 2>&1 | grep "^$bridge" | paste -sd ' ')"
+  [[ -e /sys/class/net/$bridge-h1 && -e /sys/class/net/$bridge.$vlan ]] || return 1
+  [[ $runtime == "trusted:$wildcard" && $permanent == "trusted:$wildcard" && $names == 'ifname "a8s*"' ]]
 }
 
 show_firewall() {
@@ -265,63 +325,72 @@ show_firewall() {
     sudo nft list table ip6 "autark8s_dev_$network"
     sudo iptables -w -S DOCKER-USER
     sudo firewall-cmd --get-active-zones
+    nmcli device
   } 2>&1 | sed 's/^/      /'
 }
 
-# survives <event>: says whether the network still works after an event, or only once create network is repeated.
+# survives <event>: checks the network still works after an event with no request repeated, and that its interfaces
+# are still in the zone by the wildcard alone.
 survives() {
   local event=$1
+  check "after $event the interfaces are in the zone by the wildcard alone" zoned_by_wildcard
+  sed 's/^/      /' "$state/last.log"
   if network_works >"$state/last.log" 2>&1; then
     pass "after $event the network works with no request repeated"
     findings+=("$event: the network kept working; nothing had to be put back")
     return
   fi
-  say "after $event the network does not work:"
+  fail "after $event the network does not work"
   tail -n 5 "$state/last.log" | sed 's/^/      /'
   show_firewall
-  request 200 "repeat create network after $event" PUT "/v1/networks/$network" "{\"gateways\":[\"$gateway/24\"]}"
-  if network_works >"$state/last.log" 2>&1; then
-    pass "after $event the network works once create network is repeated"
-    findings+=("$event: the network broke; repeating create network put it back")
-  else
-    fail "after $event the network does not work, even with create network repeated"
-    tail -n 5 "$state/last.log" | sed 's/^/      /'
-    show_firewall
-    findings+=("$event: the network broke; repeating create network did NOT put it back")
-  fi
+  findings+=("$event: the network broke")
 }
 
-# network_left: whether anything of the network is still on the workstation.
+# network_left <n>: whether anything of network n is still on the workstation.
 network_left() {
-  local state
+  local state name=a8s$1
   state=$(
     ip -brief link show
-    sudo nft list table ip "autark8s_dev_$network" 2>/dev/null
-    sudo nft list table ip6 "autark8s_dev_$network" 2>/dev/null
+    sudo nft list table ip "autark8s_dev_$1" 2>/dev/null
+    sudo nft list table ip6 "autark8s_dev_$1" 2>/dev/null
     sudo iptables -w -S DOCKER-USER 2>/dev/null
-    sudo firewall-cmd --zone=trusted --list-interfaces 2>/dev/null
+    a8s_bindings 2>/dev/null | grep -v ":$wildcard\$"
   )
-  [[ $state =~ (^|[^[:alnum:]_])(${bridge}([-.@ ]|$)|autark8s_dev_${network}[[:space:]]) ]]
+  [[ $state =~ (^|[^[:alnum:]_])(${name}([-.@ ]|$)|autark8s_dev_${1}[[:space:]]) ]]
 }
 
-# show_leftovers <status>: what is left of the network, and the commands that remove it without the daemon.
+# show_leftovers <n> <status>: what is left of network n, and the commands that remove it without the daemon.
 show_leftovers() {
-  local name
-  say "network $network was not removed (HTTP $1), so the daemon stays installed. Left on the workstation:"
+  local name bridge=a8s$1
+  say "network $1 was not removed (HTTP $2), so the daemon stays installed. Left on the workstation:"
   ip -brief link show | grep "^${bridge}[-.@ ]" | sed 's/^/      /'
   say "ask the daemon again:"
-  echo "      curl --unix-socket $socket -X DELETE http://autark8s-dev/v1/networks/$network"
+  echo "      curl --unix-socket $socket -X DELETE http://autark8s-dev/v1/networks/$1"
   say "or remove it as root, then the daemon as dev-platform/README.md says:"
-  for name in $(ip -brief link show | awk -v b="$bridge" 'index($1, b) == 1 { sub(/@.*/, "", $1); print $1 }' | sort -r); do
+  for name in $(ip -brief link show | awk -v b="$bridge" '$1 == b || index($1, b "-") == 1 || index($1, b ".") == 1 { sub(/@.*/, "", $1); print $1 }' | sort -r); do
     echo "      sudo ip link delete $name"
-    echo "      sudo firewall-cmd --zone=trusted --remove-interface=$name"
   done
-  echo "      sudo nft delete table ip autark8s_dev_$network"
-  echo "      sudo nft delete table ip6 autark8s_dev_$network"
+  echo "      sudo nft delete table ip autark8s_dev_$1"
+  echo "      sudo nft delete table ip6 autark8s_dev_$1"
   for name in "$bridge" "$bridge.+"; do
     echo "      sudo iptables -w -D DOCKER-USER -i $name -j ACCEPT"
     echo "      sudo iptables -w -D DOCKER-USER -o $name -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT"
   done
+  binding_left | sed 's/^/      /'
+}
+
+# networks_removed: asks the daemon to remove each network, and shows what is left of any it did not.
+networks_removed() {
+  local n status gone=true
+  for n in "$far" "$network"; do
+    status=$(as_member curl --silent --max-time 150 --output /dev/null -w '%{http_code}' --unix-socket "$socket" \
+      -X DELETE "http://autark8s-dev/v1/networks/$n" 2>/dev/null)
+    if [[ $status != 204 ]] && network_left "$n"; then
+      show_leftovers "$n" "$status"
+      gone=false
+    fi
+  done
+  $gone
 }
 
 stop_processes() {
@@ -333,25 +402,11 @@ stop_processes() {
 }
 
 cleanup() {
-  local status
   stop_processes
+  if [[ -n $probe ]]; then sudo kill "$probe" 2>/dev/null; fi
   if $loaded_br_netfilter; then sudo modprobe -r br_netfilter; fi
-  if $installed && [[ -e /sys/class/net/a8s$far ]]; then
-    as_member curl --silent --max-time 150 --output /dev/null --unix-socket "$socket" \
-      -X DELETE "http://autark8s-dev/v1/networks/$far" 2>/dev/null
-    if [[ -e /sys/class/net/a8s$far ]]; then
-      say "network $far was not removed, so the daemon stays installed. Ask the daemon again:"
-      echo "      curl --unix-socket $socket -X DELETE http://autark8s-dev/v1/networks/$far"
-      return
-    fi
-  fi
   if $installed; then
-    status=$(as_member curl --silent --max-time 150 --output /dev/null -w '%{http_code}' --unix-socket "$socket" \
-      -X DELETE "http://autark8s-dev/v1/networks/$network" 2>/dev/null)
-    if [[ $status != 204 ]] && network_left; then
-      show_leftovers "$status"
-      return
-    fi
+    networks_removed || return
     if $keep; then
       say "the daemon stays installed (--keep)"
       return
@@ -368,6 +423,7 @@ done
 [[ -r /dev/kvm && -w /dev/kvm ]] || die "/dev/kvm is not open to you"
 systemctl is-active --quiet systemd-resolved || die "systemd-resolved is not running"
 [[ $(sysctl -n net.ipv4.ip_forward) == 1 ]] || die "this workstation does not forward IPv4; run: sudo sysctl -w net.ipv4.ip_forward=1"
+take_live_lock
 [[ ! -e /sys/class/net/$bridge ]] || die "an interface $bridge exists; remove it first"
 [[ ! -e /sys/class/net/a8s$far ]] || die "an interface a8s$far exists; remove it first"
 $replace || refuse_installed
@@ -393,8 +449,41 @@ if [[ -d /proc/sys/net/bridge ]]; then
 else
   findings+=("br_netfilter is not loaded: what the bridge switches passes no IPv4 or IPv6 rule")
 fi
+if sudo firewall-cmd --state >/dev/null 2>&1; then
+  firewalld=true
+  zones_before=$(a8s_bindings | sort) zones_before_permanent=$(a8s_bindings --permanent | sort)
+else
+  firewalld=false
+fi
 install_daemon || die "the daemon was not installed"
 check "the socket belongs to root:$group with mode 660" test "$(stat -c '%U:%G %a' "$socket")" = "root:$group 660"
+
+say "the zone's binding"
+# refused_while <what> <scope args...>: takes out of the zone what the install added in one scope, asks for the network
+# and expects a refusal that made nothing, then puts it back.
+refused_while() {
+  local what=$1
+  shift
+  sudo firewall-cmd "$@" --zone=trusted --remove-interface="$wildcard" >/dev/null
+  request 501 "create network is refused while firewalld's zone holds $wildcard $what" PUT "/v1/networks/$network" "{\"gateways\":[\"$gateway/24\"]}"
+  check_not "the refused request made no bridge" ip link show dev "$bridge"
+  sudo firewall-cmd "$@" --zone=trusted --add-interface="$wildcard" >/dev/null
+}
+if ! $firewalld; then
+  findings+=("the zone's binding: not tried, firewalld does not run")
+else
+  if $bound_permanent; then
+    refused_while "at runtime only" --permanent
+  else
+    findings+=("create network refused while the binding is at runtime only: not tried, the permanent binding was there before the install")
+  fi
+  if $bound_runtime; then
+    refused_while "only from its next reload"
+  else
+    findings+=("create network refused while the binding is permanent only: not tried, the runtime binding was there before the install")
+  fi
+fi
+gate "the zone's binding"
 
 say "the requests, each twice"
 request 200 "create network" PUT "/v1/networks/$network" "{\"gateways\":[\"$gateway/24\"]}"
@@ -408,6 +497,10 @@ for _ in 1 2; do
 done
 check "the uplinks belong to $USER" test "$(cat "/sys/class/net/$bridge-h1/owner" "/sys/class/net/$bridge-h2/owner" | tr '\n' ' ')" = "$UID $UID "
 ip -brief address show | grep "^$bridge" | sed 's/^/      /'
+if $firewalld; then
+  check "after creation the interfaces are in the zone by the wildcard alone" zoned_by_wildcard
+  sed 's/^/      /' "$state/last.log"
+fi
 gate "the requests"
 
 say "requests outside the limits"
@@ -432,6 +525,10 @@ other_domain=other.internal
 "$state/dnsstub" "$gateway:$resolver_port" "h1.$domain=$(host_address 1)" "h2.$domain=$(host_address 2)" \
   "h1.$other_domain=$(host_address 1)" >"$state/dnsstub.log" 2>&1 &
 pids+=($!)
+say "a second DNS server, as root on $gateway:$probe_port"
+# shellcheck disable=SC2024 # the log is the user's
+sudo "$state/dnsstub" "$gateway:$probe_port" "h1.$domain=$(host_address 1)" >"$state/probe.log" 2>&1 &
+probe=$!
 for _ in 1 2; do
   request 200 "route $domain" PUT "/v1/networks/$network/domains/$domain" "{\"resolver\":\"$gateway:$resolver_port\"}"
 done
@@ -444,6 +541,14 @@ check "host 2 answers SSH from the workstation" wait_ssh 2
 gate "starting the host VMs"
 check "host 1 reaches host 2" host_ssh "$(host_address 1)" "timeout 5 bash -c '</dev/tcp/$(host_address 2)/22'"
 check "host 1 reaches the internet by name" host_ssh "$(host_address 1)" "curl -sS -m 20 -o /dev/null https://deb.debian.org/"
+check "host 2 reaches the DNS server on the gateway's port $probe_port" host_asks_resolver 2 "$probe_port"
+if $firewalld; then
+  if default_zone_opens "$probe_port" udp; then
+    findings+=("the default zone $(sudo firewall-cmd --get-default-zone) opens $probe_port/udp itself: reaching it does NOT prove the zone trusted here")
+  else
+    findings+=("the default zone $(sudo firewall-cmd --get-default-zone) does not open $probe_port/udp: reaching it proves the zone trusted")
+  fi
+fi
 
 say "what the bridge switches between the hosts"
 host_ssh "$(host_address 1)" "ip address add 10.244.1.1/32 dev lo; ip route add 10.244.2.1/32 via $(host_address 2)"
@@ -513,25 +618,33 @@ fi
 for _ in 1 2; do
   request 204 "remove network $far" DELETE "/v1/networks/$far"
 done
+check_not "nothing of network $far is left" network_left "$far"
 
 say "split DNS"
 check "h1.$domain resolves on the workstation" resolves "h1.$domain" "$(host_address 1)"
 check "SSH to h2.$domain works" host_ssh "h2.$domain" true
 check "another name still resolves" resolvectl query --legend=no deb.debian.org
 
-say "a firewalld reload and a Docker restart"
+say "a firewalld reload and restart and a Docker restart"
 if [[ ${NET_LIVE_SKIP_RESTARTS:-} == 1 ]]; then
   say "skipped: NET_LIVE_SKIP_RESTARTS is 1"
-  findings+=("a firewalld reload and a Docker restart: not tried, NET_LIVE_SKIP_RESTARTS is 1")
+  findings+=("a firewalld reload and restart and a Docker restart: not tried, NET_LIVE_SKIP_RESTARTS is 1")
 elif ((failed > 0)); then
   say "skipped: $failed failed before them"
-  findings+=("a firewalld reload and a Docker restart: not tried, $failed failed before them")
-elif ! systemctl is-active --quiet firewalld; then
-  findings+=("a firewalld reload: not tried, firewalld is not running")
+  findings+=("a firewalld reload and restart and a Docker restart: not tried, $failed failed before them")
+elif ! $firewalld; then
+  findings+=("a firewalld reload and restart: not tried, firewalld is not running")
 else
   sudo firewall-cmd --reload >/dev/null
   sleep 2
   survives "a firewalld reload"
+  if ((failed == 0)); then
+    sudo systemctl restart firewalld
+    sleep 3
+    survives "a firewalld restart"
+  else
+    findings+=("a firewalld restart: not tried, $failed failed before it")
+  fi
 fi
 if [[ ${NET_LIVE_SKIP_RESTARTS:-} == 1 ]]; then
   :
@@ -540,7 +653,14 @@ elif ((failed > 0)); then
 elif systemctl is-active --quiet docker; then
   sudo systemctl restart docker
   sleep 3
-  survives "a Docker restart"
+  if $firewalld; then
+    survives "a Docker restart"
+  elif network_works >"$state/last.log" 2>&1; then
+    pass "after a Docker restart the network works with no request repeated"
+  else
+    fail "after a Docker restart the network does not work"
+    tail -n 5 "$state/last.log" | sed 's/^/      /'
+  fi
 else
   findings+=("a Docker restart: not tried, Docker is not running")
 fi
@@ -597,9 +717,6 @@ check_not "vSwitch $second_vlan's interface is gone" ip link show dev "$bridge.$
 check_not "no port of the bridge, nor the bridge, carries VLAN $second_vlan" \
   bash -c "for port in $bridge $bridge-h1 $bridge-h2; do bridge -json vlan show dev \$port; done | grep -F '\"vlan\":$second_vlan'"
 check_not "the rules' sources no longer take 192.0.2.32/29" in_sources 192.0.2.32/29
-if systemctl is-active --quiet firewalld; then
-  check_not "its interface left firewalld's zone" bash -c "sudo firewall-cmd --zone=trusted --list-interfaces | grep -F -- '$bridge.$second_vlan'"
-fi
 check "the other vSwitch still works: host 1's address on it answers" answers "$(host_vswitch_address 1)"
 check "host 1 still reaches host 2" host_ssh "$(host_address 1)" "timeout 5 bash -c '</dev/tcp/$(host_address 2)/22'"
 
@@ -650,6 +767,8 @@ check "host 1's vSwitch address still answers" answers "$(host_vswitch_address 1
 
 say "removing the network"
 stop_processes
+sudo kill "$probe" 2>/dev/null
+probe=
 sleep 1
 for _ in 1 2; do
   request 204 "remove network" DELETE "/v1/networks/$network"
@@ -658,8 +777,23 @@ check_not "no interface of the network is left" bash -c "ip -brief link show | g
 check_not "no NAT table is left" sudo nft list table ip "autark8s_dev_$network"
 check_not "no IPv6 table is left" sudo nft list table ip6 "autark8s_dev_$network"
 check_not "no rule in Docker's chain is left" bash -c "sudo iptables -w -S DOCKER-USER | grep -F -- '$bridge'"
-check_not "no interface is left in firewalld's zone" bash -c "sudo firewall-cmd --zone=trusted --list-interfaces | grep -F -- '$bridge'"
 check_not "no domain is left routed" bash -c "resolvectl domain | grep -F -- '$domain'"
+check_not "nothing of network $network is left" network_left "$network"
+
+say "removing the daemon"
+if $keep; then
+  say "skipped: --keep"
+elif network_left "$far" || network_left "$network"; then
+  fail "the daemon stays installed: a network is left, which the cleanup shows"
+else
+  check "the daemon is removed" remove_daemon
+  installed=false
+  if $firewalld; then
+    check "firewalld's zones hold the a8s interfaces they held before, at runtime ($(a8s_bindings | paste -sd ' '))" \
+      test "$(a8s_bindings | sort)" = "$zones_before"
+    check "and permanently ($(a8s_bindings --permanent | paste -sd ' '))" test "$(a8s_bindings --permanent | sort)" = "$zones_before_permanent"
+  fi
+fi
 
 echo "--- the daemon's log"
 sudo journalctl --unit autark8s-dev-netd.service --since "$started" --no-pager --output cat | tail -n 80

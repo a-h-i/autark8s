@@ -170,9 +170,21 @@ standin vm-b-cp-2 10.33.62.11
 standin vm-2 "$peer"
 
 is "SELinux" "Enforcing" getenforce
-for package in autark8s-host autark8s-selinux autark8s-selinux-libvirt-exporter autark8s-selinux-smartctl-exporter; do
+for package in autark8s-host autark8s-selinux autark8s-selinux-libvirt-exporter autark8s-selinux-smartctl-exporter \
+  autark8s-libvirt-exporter autark8s-smartctl-exporter; do
   ok "$package, installed and signed" bash -c "rpm -q --qf '%{RSAHEADER:pgpsig} %{DSAHEADER:pgpsig}' $package | grep -q 'Key ID'"
 done
+ok "upstream's libvirt exporter package is gone" bash -c "! rpm -q prometheus-libvirt-exporter"
+ok "the smartctl exporter's binary in /usr/local/bin is gone" test ! -e /usr/local/bin/smartctl_exporter
+ok "the libvirt exporter's unit settings over upstream's unit are gone" test ! -e /etc/systemd/system/prometheus-libvirt-exporter.service.d
+is "the libvirt exporter's label" "system_u:object_r:autark8s_libvirt_exporter_exec_t:s0" stat -c %C /usr/bin/prometheus-libvirt-exporter
+is "the smartctl exporter's label" "system_u:object_r:autark8s_smartctl_exporter_exec_t:s0" stat -c %C /usr/bin/smartctl_exporter
+is "the libvirt exporter's domain" "system_u:system_r:autark8s_libvirt_exporter_t:s0" \
+  bash -c "tr -d '\\0' </proc/\$(systemctl show -P MainPID prometheus-libvirt-exporter)/attr/current"
+is "the smartctl exporter's domain" "system_u:system_r:autark8s_smartctl_exporter_t:s0" \
+  bash -c "tr -d '\\0' </proc/\$(systemctl show -P MainPID smartctl-exporter)/attr/current"
+eventually "the libvirt exporter's metrics on localhost" "*libvirt_up 1*" curl -s --max-time 5 http://127.0.0.1:9177/metrics
+eventually "the smartctl exporter's metrics on localhost" "*smartctl_version*" curl -s --max-time 5 http://127.0.0.1:9633/metrics
 ok "no SELinux denial of an autark8s domain since boot" bash -c "! ausearch -m AVC,USER_AVC -ts boot 2>/dev/null | grep -q autark8s_"
 for port in 6443 50000; do
   eventually "vm-a's API name on $port" "vm-a-cp-1" reach "$api_a" "$port"

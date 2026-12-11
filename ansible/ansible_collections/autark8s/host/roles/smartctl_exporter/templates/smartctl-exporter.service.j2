@@ -4,7 +4,7 @@ Description=smartctl exporter: each drive's SMART and NVMe health, for Alloy
 After=network.target
 
 [Service]
-ExecStart=/usr/local/bin/smartctl_exporter \
+ExecStart=/usr/bin/smartctl_exporter \
   --web.listen-address=127.0.0.1:9633 \
   --smartctl.path=/usr/sbin/smartctl \
   --smartctl.interval=5m \

@@ -2104,6 +2104,47 @@ tools_docs_tree() {
   [[ "$output" == *"autark8s-new"* ]]
 }
 
+# playbook_docs_tree: the generator and a one-role collection in the fixture, with the pages generated.
+playbook_docs_tree() {
+  export GOMODCACHE=$DIAGRAMS_GOMODCACHE GOCACHE=$DIAGRAMS_GOCACHE
+  local host=$fx/ansible/ansible_collections/autark8s/host
+  mkdir -p "$fx/scripts" "$host/playbooks" "$host/roles/demo/tasks"
+  cp -R "$repo/scripts/playbook-docs" "$fx/scripts/"
+  printf -- '---\n# Sets up a demo host.\n- name: Demo\n  hosts: hosts\n  roles:\n    - demo\n' >"$host/playbooks/demo.yml"
+  printf -- '---\n- name: Copy a file\n  ansible.builtin.copy: {src: a, dest: b}\n' >"$host/roles/demo/tasks/main.yml"
+  (cd "$fx/scripts/playbook-docs" && go run . --root ../..)
+}
+
+@test "playbook-docs passes for a tree with no generator, and when the pages are what the generator writes" {
+  run autark8s_check --root "$fx" --only playbook-docs
+  [ "$status" -eq 0 ]
+  playbook_docs_tree
+  run autark8s_check --root "$fx" --only playbook-docs
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "playbook-docs fails when a task changed and its page did not, or a page is left over, and names each" {
+  playbook_docs_tree
+  sed -i.bak 's/Copy a file/Copy the file/' "$fx/ansible/ansible_collections/autark8s/host/roles/demo/tasks/main.yml"
+  rm "$fx/ansible/ansible_collections/autark8s/host/roles/demo/tasks/main.yml.bak"
+  echo old >"$fx/docs/reference/playbooks/gone.md"
+  run autark8s_check --root "$fx" --only playbook-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"docs/reference/playbooks/demo.md: not what scripts/playbook-docs generates; run 'mise run playbook-docs'"* ]]
+  [[ "$output" == *"docs/reference/playbooks/gone.md: not what scripts/playbook-docs generates"* ]]
+}
+
+@test "playbook-docs fails when the generator fails, and shows why" {
+  playbook_docs_tree
+  printf -- '- name: Check\n  ansible.builtin.include_tasks: missing.yml\n' >>"$fx/ansible/ansible_collections/autark8s/host/roles/demo/tasks/main.yml"
+  run autark8s_check --root "$fx" --only playbook-docs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"scripts/playbook-docs: the generator failed"* ]]
+  [[ "$output" == *"missing.yml"* ]]
+}
+
 # diagrams_tree: the generator, the example topology and clusters, the catalogue and the logos in the fixture, with the SVGs generated.
 diagrams_tree() {
   export GOMODCACHE=$DIAGRAMS_GOMODCACHE GOCACHE=$DIAGRAMS_GOCACHE

@@ -1,6 +1,6 @@
 # Updating a host
 
-Updates every package on a host with the `update` playbook.
+Updates every package on a host with the `update` playbook. What it and the `reboot` playbook do, step by step: [update](../reference/playbooks/update.md), [reboot](../reference/playbooks/reboot.md).
 
 - **Needs:** the host running, and its host file in `topology/hosts/`.
 - **Leaves:** the host on the latest packages, rebooted into them.

@@ -10,8 +10,9 @@
 #
 # It formats a copy of the index, which is a checkout of its own, so what is judged is what would be committed:
 # not an unstaged change, not an untracked file. Only the formatters of the
-# kinds of file with a change run (`mise run --affected`), and only a staged
-# file can refuse the commit.
+# kinds of file with a change run (`mise run --affected`). A staged file can
+# refuse the commit, and so can a file a formatter generates from one, such as
+# a playbook's reference page, when it is not staged as generated.
 #
 # A refused file is formatted in place when it has no unstaged change. One that
 # has is left alone and named, since its staged part can't be formatted alone.
@@ -63,12 +64,22 @@ if ! MISE_TRUSTED_CONFIG_PATHS=$tree mise -C "$tree" run --force "${run[@]}" </d
   die "pre-commit: the formatters failed on the staged files"
 fi
 
+# A file the formatters wrote that is not staged was generated from a staged change, such as a playbook's page.
+# diff names a new file only in a folder the index has, so a tool's new cache folder is not taken.
+mapfile -t written < <(LC_ALL=C diff -rq -- "$tmp/index" "$tree" 2>/dev/null | sed -n \
+  -e "s|^Files $tmp/index/\(.*\) and .* differ\$|\1|p" -e "s|^Only in $tree/\(.*\): \(.*\)\$|\1/\2|p")
+
 formatted=() left=()
-for file in "${staged[@]}"; do
-  [[ -f $tree/$file ]] || continue
+declare -A judged=()
+for file in "${staged[@]}" "${written[@]}"; do
+  [[ -z ${judged[$file]:-} ]] || continue
+  judged[$file]=1
+  [[ -f $tree/$file && ! -L $tree/$file ]] || continue
   ! cmp -s -- "$tmp/index/$file" "$tree/$file" || continue
-  if cmp -s -- "$tmp/index/$file" "$file"; then
-    cat -- "$tree/$file" >"$file" || die "can't write $file"
+  if [[ -e $tmp/index/$file ]] && cmp -s -- "$tmp/index/$file" "$file" || [[ ! -e $tmp/index/$file && ! -e $file ]]; then
+    mkdir -p -- "$(dirname -- "$file")" && cat -- "$tree/$file" >"$file" || die "can't write $file"
+    formatted+=("$file")
+  elif [[ ! -e $tmp/index/$file ]] && cmp -s -- "$tree/$file" "$file"; then
     formatted+=("$file")
   else
     left+=("$file")
@@ -77,9 +88,9 @@ done
 ((${#formatted[@]} + ${#left[@]} > 0)) || exit 0
 
 {
-  echo "pre-commit: these staged files are not formatted."
+  echo "pre-commit: these files are not as \`mise run format\` leaves them for the staged change."
   if ((${#formatted[@]} > 0)); then
-    echo "Formatted now; stage them and commit again:"
+    echo "Formatted or generated now; stage them and commit again:"
     printf '  git add %s\n' "${formatted[@]}"
   fi
   if ((${#left[@]} > 0)); then

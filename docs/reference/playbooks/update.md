@@ -1,0 +1,29 @@
+# The update playbook
+
+Updates every package on a host.
+
+This page is generated from `playbooks/update.yml` in the host collection and the task files it runs: their header comments, task names and modules.
+
+## Reading the diagrams
+
+Each diagram runs top to bottom, in the order the tasks run. A check ends the host's run where it stands when it fires; otherwise the run goes on down. An arrow's label is when the next step runs, and a dotted arrow is taken only when a task fails. A box is a block or an included task file.
+
+```mermaid
+flowchart TB
+  k1["A step"]:::step
+  k2[["Runs on your machine"]]:::operator
+  k3[/"Only shows something"/]:::inform
+  k4>"Halts here unless the run has --yes"]:::halt
+  k5{{"Refuses here: the host's run stops with an error"}}:::refuse
+  k6(["Stops here: the host's run, or the role, ends without an error"]):::stop
+  k1 ~~~ k4
+  k2 ~~~ k5
+  k3 ~~~ k6
+```
+
+## Update a host's packages
+
+```mermaid
+flowchart TB
+  n1["Update every package"]:::step
+```

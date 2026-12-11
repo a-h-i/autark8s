@@ -43,6 +43,15 @@ type DomainRouting struct {
 	Domains   []string
 }
 
+// FirewalldBinding is what firewalld holds of the interfaces' wildcard in its zone.
+type FirewalldBinding struct {
+	Running bool
+	Version string
+	// Runtime and Permanent say whether the zone holds the wildcard now, and after firewalld's next reload.
+	Runtime   bool
+	Permanent bool
+}
+
 // System is the workstation as the daemon reads and changes it.
 type System interface {
 	Links(ctx context.Context) ([]Link, error)
@@ -67,12 +76,8 @@ type System interface {
 	Forwarding(ctx context.Context) (bool, error)
 	// UnsupportedFirewall names an active firewall the daemon does not handle, or is empty.
 	UnsupportedFirewall(ctx context.Context) (string, error)
-	// TrustInterface puts an interface in firewalld's trusted zone; it does nothing when firewalld is not running.
-	TrustInterface(ctx context.Context, name string) error
-	// UntrustNetwork takes a bridge's name and its VLAN interfaces' names out of firewalld's trusted zone.
-	UntrustNetwork(ctx context.Context, bridge string) error
-	// UntrustInterface takes one interface's name out of firewalld's trusted zone.
-	UntrustInterface(ctx context.Context, name string) error
+	// FirewalldBinding reads what firewalld holds of the interfaces' wildcard; only that it does not run, when it does not.
+	FirewalldBinding(ctx context.Context) (FirewalldBinding, error)
 	// SetNetworkRules makes a bridge's nftables table: it drops what leaves the bridge or its VLAN interfaces, for the
 	// workstation or another interface, with a source outside the sources, masquerades what the workstation routes
 	// from the sources out of the bridge to anywhere else, TCP and UDP to source ports 1024-65535, and drops the

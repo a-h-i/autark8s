@@ -95,7 +95,7 @@ A request that succeeds answers 200 with what it made, or 204 with nothing. Any 
 | `refused`     | 403  | The request is outside a limit: a public range, a gateway wider than `/20`, a domain outside `.internal`, a bridge it did not make, a network of another user |
 | `not_found`   | 404  | The network, uplink or vSwitch does not exist                                                                                                                 |
 | `conflict`    | 409  | The workstation's state forbids it: an overlapping route, a name in use, another user's uplink, a tap a VM holds open, the gateway of the domains' resolver   |
-| `unsupported` | 501  | The workstation's firewall is `ufw`, IPv4 forwarding is off, or systemd-resolved does not answer                                                              |
+| `unsupported` | 501  | The workstation's firewall is `ufw`, IPv4 forwarding is off, firewalld's zone `trusted` lacks `a8s+`, or systemd-resolved does not answer                     |
 | `internal`    | 500  | A step on the workstation failed; the message names the tool and what it printed                                                                              |
 
 ### What it changes on the workstation
@@ -105,7 +105,6 @@ A request that succeeds answers 200 with what it made, or 204 with nothing. Any 
 | A network        | A VLAN-aware bridge, up, with the gateways as its addresses                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | A host's uplink  | A tap on the bridge that the caller's user can open, so QEMU runs without root                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | A vSwitch        | A VLAN interface of the bridge with the gateways as its addresses. A tap carries the VLAN, tagged, only while its host is attached                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| firewalld        | The bridge and each VLAN interface in the zone `trusted`, at runtime only. Nothing when firewalld does not run                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | Outbound traffic | An nftables table of its own per network. It masquerades what the workstation routes from the network's subnets to anywhere else, TCP and UDP to source ports 1024-65535 so none leaves the workstation from a reserved port. It drops traffic that leaves its network with a source address outside the network's subnets: to the workstation, or routed to another interface. A second table, for IPv6, drops what the workstation routes out of the network. What stays within one network is not checked, whatever its source and family: what the bridge switches between its hosts, also where `br_netfilter` hands it to the firewall, and what the workstation routes from the bridge or a VLAN interface back onto the same bridge |
 | Docker           | Four rules in IPv4's `DOCKER-USER` chain that accept what the bridge and its VLAN interfaces forward, and one in IPv6's that accepts what enters and leaves by the bridge itself: what it switches between its ports, which `br_netfilter` hands to it, and what is routed back onto it. Nothing in a family whose chain does not exist                                                                                                                                                                                                                                                                                                                                                                                                     |
 | A routed domain  | The resolver and the domain on the bridge, in systemd-resolved. Only that domain's names go to the resolver                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
@@ -113,9 +112,10 @@ A request that succeeds answers 200 with what it made, or 204 with nothing. Any 
 - **What marks an interface as the daemon's** is its name, its kind and its alias (`ip link show` prints it). Only root can set an alias. The daemon touches no interface without all three, with the one exception below.
 - **The owner is in the alias.** A bridge's alias is `autark8s-dev network uid=1000`, and a tap's is `autark8s-dev uplink uid=1000`. A vSwitch belongs to its bridge's owner.
 - **An interface it began and never marked is made again.** The daemon makes an interface and then marks it. One with a name of the daemon's, the right kind, no alias, no address and no port is what a daemon stopped between the two leaves: the next create request deletes it and makes it again, and removing the network removes it. Only root can make an interface.
-- **A network's rules outlive its interfaces.** Every request that adds to a network first puts the network's zone and tables back, and removing a network deletes its interfaces before its tables.
+- **A network's rules outlive its interfaces.** Every request that adds to a network first puts the network's tables back, and removing a network deletes its interfaces before its tables.
 - **It talks to the workstation through its own tools,** each with a fixed list of arguments and no shell: `ip`, `bridge`, `nft`, `firewall-cmd`, `iptables`, `ip6tables`, `resolvectl` and `busctl`. They are found in `/usr/sbin`, `/usr/bin`, `/sbin` and `/bin` only.
 - **It does not handle `ufw`.** On a workstation where `ufw` is enabled, creating a network is refused.
+- **It puts no interface in a firewalld zone.** Installing it puts every interface named `a8s…` in the zone `trusted`. It refuses to create a network, an uplink or a vSwitch while a running firewalld lacks `a8s+` in that zone, now or after its next reload, or is older than 0.6.4, and says what to run.
 - **It does not turn on IPv4 forwarding.** It reads `net.ipv4.ip_forward`, and refuses to create a network while it is 0. Docker and libvirt set it to 1.
 - **It writes no file.** So an `iptables` that is not built on nftables, which needs a lock file under `/run`, cannot add the Docker rules.
 - **The hosts in the zone `trusted` reach every port of the workstation.**
@@ -337,14 +337,23 @@ On Linux with systemd. Every step needs root.
 
    On a workstation with SELinux, also run `sudo restorecon /usr/local/bin/autark8s-dev-netd`.
 
-4. Turn on IPv4 forwarding, unless `sysctl net.ipv4.ip_forward` already prints 1:
+4. Where firewalld runs, put the daemon's interfaces in its zone `trusted`, permanently and now. Each command adds the binding only where the query before it prints `no`; note which did, to remove only those:
+
+   ```sh
+   sudo firewall-cmd --permanent --zone=trusted --query-interface=a8s+ || sudo firewall-cmd --permanent --zone=trusted --add-interface=a8s+
+   sudo firewall-cmd --zone=trusted --query-interface=a8s+ || sudo firewall-cmd --zone=trusted --add-interface=a8s+
+   ```
+
+   The hosts reach the workstation and each other only through a zone that lets them, and firewalld's next reload drops a binding made at runtime only.
+
+5. Turn on IPv4 forwarding, unless `sysctl net.ipv4.ip_forward` already prints 1:
 
    ```sh
    echo 'net.ipv4.ip_forward = 1' | sudo tee /etc/sysctl.d/90-autark8s-dev.conf
    sudo sysctl --system
    ```
 
-5. Check it, after your next login:
+6. Check it, after your next login:
 
    ```sh
    curl --unix-socket /run/autark8s-dev/net.sock -X PUT -d '{"gateways":["8.8.8.1/24"]}' http://autark8s-dev/v1/networks/0
@@ -372,6 +381,13 @@ sudo systemctl daemon-reload
 sudo groupdel autark8s-dev
 ```
 
+Where step 4 of the install added `a8s+` to firewalld's zone, take out each binding it added:
+
+```sh
+sudo firewall-cmd --permanent --zone=trusted --remove-interface=a8s+
+sudo firewall-cmd --zone=trusted --remove-interface=a8s+
+```
+
 ## Prove the network daemon on a workstation
 
 The Go tests run the daemon against a workstation in memory, and its `ip`, `bridge` and `nft` commands in a private network namespace. They do not reach firewalld, Docker, systemd-resolved or a VM. This does:
@@ -380,15 +396,15 @@ The Go tests run the daemon against a workstation in memory, and its `ip`, `brid
 dev-platform/tests/net-live/run
 ```
 
-Run it as yourself. It calls `sudo` to install the daemon, to reload firewalld and to restart Docker, which stops the containers that run. It makes a network with two host VMs and a vSwitch, checks what a project needs from it, removes one thing at a time and checks the rest still works, and removes everything, the daemon included. Its header lists the checks.
+Run it as yourself. It calls `sudo` to install the daemon, to reload and restart firewalld and to restart Docker, which stops the containers that run. It makes a network with two host VMs and a vSwitch, checks what a project needs from it, removes one thing at a time and checks the rest still works, and removes everything, the daemon included. Its header lists the checks.
 
-To leave out the firewalld reload and the Docker restart, and keep your containers running, set `NET_LIVE_SKIP_RESTARTS=1`:
+To leave out the firewalld reload and restart and the Docker restart, and keep your containers running, set `NET_LIVE_SKIP_RESTARTS=1`:
 
 ```sh
 NET_LIVE_SKIP_RESTARTS=1 dev-platform/tests/net-live/run
 ```
 
-It refuses to run when a daemon is already installed, since it installs its own build and removes it at the end; `--replace` lets it.
+It refuses to run when a daemon is already installed, since it installs its own build and removes it at the end; `--replace` lets it. It also refuses while another live proof runs on the workstation, the engine's included, whoever started it, and names that run.
 
 ## Prove the engine on a workstation
 
@@ -398,4 +414,4 @@ The Go tests run the engine against a fake network daemon, on a real record in a
 dev-platform/tests/engine-live/run
 ```
 
-Run it as yourself. It calls `sudo` to install the network daemon, and to make the group `autark8s-dev` and add you to it when needed. When your systemd user session is in the group, it installs the engine's user units without root, and the engine's socket starts it. When it is not, as just after joining, it starts the engine itself with `sg autark8s-dev` on the same socket, and its result says that the run does not prove socket activation with the group. It creates two namespaces, removes one, restarts the engine, makes the other's network again after removing it behind the engine, then creates servers from a real image, reaches each over SSH and checks what it shows, hangs one and resets it twice, stops and starts it. It makes a vSwitch in each namespace on the same VLAN ID, attaches servers that tag the VLAN themselves, checks who reaches whom on it, detaches and attaches one while it runs, stops and starts one, removes a vSwitch and a server, and removes everything it made. The image is the path in `SERVER_IMAGE`; without it, the run fetches Debian 13's generic cloud image into `.cache/host-vm/engine-live` (or under `$HOST_VM_CACHE`) and checks it against Debian's published SHA-512 sums. Its header lists the checks. It refuses to run when the network daemon, the engine or its record is already installed; `--replace` lets it.
+Run it as yourself. It calls `sudo` to install the network daemon, and to make the group `autark8s-dev` and add you to it when needed. When your systemd user session is in the group, it installs the engine's user units without root, and the engine's socket starts it. When it is not, as just after joining, it starts the engine itself with `sg autark8s-dev` on the same socket, and its result says that the run does not prove socket activation with the group. It checks a namespace is refused, with the command to run, while firewalld's zone `trusted` holds `a8s+` at runtime only. It creates two namespaces, removes one, restarts the engine, makes the other's network again after removing it behind the engine, then creates servers from a real image, reaches each over SSH and checks what it shows, hangs one and resets it twice, stops and starts it. It makes a vSwitch in each namespace on the same VLAN ID, attaches servers that tag the VLAN themselves, checks who reaches whom on it, detaches and attaches one while it runs, stops and starts one, removes a vSwitch and a server, and removes everything it made. The image is the path in `SERVER_IMAGE`; without it, the run fetches Debian 13's generic cloud image into `.cache/host-vm/engine-live` (or under `$HOST_VM_CACHE`) and checks it against Debian's published SHA-512 sums. Its header lists the checks. It refuses to run when the network daemon, the engine or its record is already installed; `--replace` lets it. Like the network daemon's proof, it refuses while another live proof runs.

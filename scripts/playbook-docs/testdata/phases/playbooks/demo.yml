@@ -1,0 +1,6 @@
+---
+# Sets up a demo host.
+- name: Demo
+  hosts: hosts
+  roles:
+    - demo
