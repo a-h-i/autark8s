@@ -285,7 +285,7 @@ func (l *Linux) UntrustNetwork(ctx context.Context, bridge string) error {
 }
 
 // SetNetworkRules replaces the table in one nftables transaction.
-// What leaves by the bridge itself is what it switches between its ports, which br_netfilter shows to these hooks too.
+// Only traffic that leaves the network is checked: what leaves by the bridge itself, switched or routed, stays in it.
 func (l *Linux) SetNetworkRules(ctx context.Context, table, bridge string, sources []netip.Prefix) error {
 	elements := make([]string, len(sources))
 	for i, source := range sources {
