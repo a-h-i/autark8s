@@ -6,6 +6,7 @@ package netd
 
 import (
 	"context"
+	"errors"
 	"net/netip"
 	"slices"
 	"sync"
@@ -13,7 +14,7 @@ import (
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
-// Manager carries out the six requests on a System, one at a time. It keeps nothing: what exists is read from the System.
+// Manager carries out the requests on a System, one at a time. It keeps nothing: what exists is read from the System.
 type Manager struct {
 	mu  sync.Mutex
 	sys System
@@ -24,7 +25,8 @@ func NewManager(sys System) *Manager {
 	return &Manager{sys: sys}
 }
 
-// CreateNetwork makes network's bridge with its gateways for uid, or completes one it made for uid before.
+// CreateNetwork makes network's bridge with its gateways for uid, or completes one it made for uid before and sets its
+// gateways to the list.
 func (m *Manager) CreateNetwork(ctx context.Context, network int, uid uint32, spec protocol.NetworkSpec) (protocol.Network, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -63,19 +65,23 @@ func (m *Manager) CreateNetwork(ctx context.Context, network int, uid uint32, sp
 			return none, err
 		}
 	}
-	missing, err := m.missingGateways(ctx, bridge, spec.Gateways)
+	added, removed, err := m.gatewayChange(ctx, bridge, spec.Gateways)
 	if err != nil {
+		return none, err
+	}
+	if err := m.keepsResolver(ctx, name, removed); err != nil {
 		return none, err
 	}
 	if err := m.present(ctx, exists, name, "", func() error { return m.sys.AddBridge(ctx, name, networkAlias(uid)) }); err != nil {
 		return none, err
 	}
-	for _, gateway := range missing {
-		if err := m.sys.AddAddress(ctx, name, gateway); err != nil {
-			return none, err
-		}
+	if err := m.secure(ctx, network, removed); err != nil {
+		return none, err
 	}
-	if err := m.secure(ctx, network); err != nil {
+	if err := m.changeGateways(ctx, name, added, removed); err != nil {
+		return none, err
+	}
+	if err := m.secure(ctx, network, nil); err != nil {
 		return none, err
 	}
 	if err := m.sys.AllowDockerForward(ctx, name); err != nil {
@@ -115,7 +121,8 @@ func (m *Manager) CreateUplink(ctx context.Context, network, host int, uid uint3
 	return uplink, m.sys.BringUp(ctx, name, bridge.Name)
 }
 
-// CreateVSwitch makes a VLAN interface of uid's network with each subnet's gateway, or completes one it made before.
+// CreateVSwitch makes a VLAN interface of uid's network with each subnet's gateway, or completes one it made before and
+// sets its gateways to the list.
 func (m *Manager) CreateVSwitch(ctx context.Context, network, vlan int, uid uint32, spec protocol.VSwitchSpec) (protocol.VSwitch, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -138,19 +145,22 @@ func (m *Manager) CreateVSwitch(ctx context.Context, network, vlan int, uid uint
 	if exists && !isOwnVSwitch(vswitch, bridge.Name) {
 		return none, fail(protocol.CodeConflict, "an interface %s exists that this daemon did not make", name)
 	}
-	missing, err := m.missingGateways(ctx, vswitch, spec.Gateways)
+	added, removed, err := m.gatewayChange(ctx, vswitch, spec.Gateways)
 	if err != nil {
 		return none, err
 	}
 	if err := m.present(ctx, exists, name, "", func() error { return m.sys.AddVLAN(ctx, name, vswitchAlias, bridge.Name, vlan) }); err != nil {
 		return none, err
 	}
-	for _, gateway := range missing {
-		if err := m.sys.AddAddress(ctx, name, gateway); err != nil {
+	if len(removed) > 0 {
+		if err := m.secure(ctx, network, removed); err != nil {
 			return none, err
 		}
 	}
-	if err := m.secure(ctx, network); err != nil {
+	if err := m.changeGateways(ctx, name, added, removed); err != nil {
+		return none, err
+	}
+	if err := m.secure(ctx, network, nil); err != nil {
 		return none, err
 	}
 	return protocol.VSwitch{Network: network, VLAN: vlan, Name: name, Gateways: spec.Gateways}, nil
@@ -215,6 +225,116 @@ func (m *Manager) RouteDomain(ctx context.Context, network int, domain string, u
 	return protocol.DomainRoute{Network: network, Resolver: spec.Resolver, Domains: domains}, nil
 }
 
+// RemoveDomain stops sending one domain's names to the resolver of uid's network; with the last one goes the resolver.
+func (m *Manager) RemoveDomain(ctx context.Context, network int, domain string, uid uint32) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := checkDomain(domain); err != nil {
+		return err
+	}
+	_, bridge, err := m.ownNetwork(ctx, network, uid)
+	if err != nil {
+		return err
+	}
+	current, err := m.sys.DomainRouting(ctx, bridge.Name)
+	if err != nil {
+		return err
+	}
+	rest := slices.DeleteFunc(slices.Clone(current.Domains), func(d string) bool { return d == domain })
+	switch {
+	case len(rest) == 0 && len(current.Domains) == 0 && len(current.Resolvers) == 0:
+		return nil
+	case len(rest) == 0:
+		return m.sys.RevertDomainRouting(ctx, bridge.Name)
+	case len(rest) == len(current.Domains):
+		return nil
+	case len(current.Resolvers) == 0:
+		return fail(protocol.CodeConflict, "%s routes its domains to no resolver: route a domain again first", bridge.Name)
+	}
+	return m.sys.SetDomainRouting(ctx, bridge.Name, current.Resolvers[0], rest)
+}
+
+// RemoveUplink removes a host's tap from uid's network, detached from every vSwitch first; a tap held open is kept.
+func (m *Manager) RemoveUplink(ctx context.Context, network, host int, uid uint32) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := checkHostID(host); err != nil {
+		return err
+	}
+	links, bridge, err := m.ownNetwork(ctx, network, uid)
+	if err != nil {
+		return err
+	}
+	name := tapName(network, host)
+	tap, exists := findLink(links, name)
+	switch {
+	case !exists:
+		return nil
+	case isLeftover(links, tap, "tun"):
+		return m.sys.DeleteLink(ctx, name)
+	}
+	owner, marked := aliasUser(tap.Alias, uplinkAliasPrefix)
+	if tap.Kind != "tun" || !marked || (tap.Master != "" && tap.Master != bridge.Name) {
+		return fail(protocol.CodeConflict, "an interface %s exists that this daemon did not make", name)
+	}
+	if owner != uid && uid != 0 {
+		return fail(protocol.CodeConflict, "the uplink %s belongs to another user", name)
+	}
+	if tap.Carrier {
+		return fail(protocol.CodeConflict, "the uplink %s is held open, by a running VM: stop it first", name)
+	}
+	for _, link := range links {
+		if tap.Master == "" || !isOwnVSwitch(link, bridge.Name) {
+			continue
+		}
+		if err := m.sys.DeletePortVLAN(ctx, name, link.VLAN); err != nil {
+			return err
+		}
+	}
+	return m.sys.DeleteLink(ctx, name)
+}
+
+// RemoveVSwitch removes a VLAN interface of uid's network, with its gateways and every host's attachment to it.
+func (m *Manager) RemoveVSwitch(ctx context.Context, network, vlan int, uid uint32) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := checkVLAN(vlan); err != nil {
+		return err
+	}
+	links, bridge, err := m.ownNetwork(ctx, network, uid)
+	if err != nil {
+		return err
+	}
+	name := vlanName(network, vlan)
+	vswitch, exists := findLink(links, name)
+	if exists && !isNetworkPart(links, vswitch, bridge.Name) {
+		return fail(protocol.CodeConflict, "an interface %s exists that this daemon did not make", name)
+	}
+	if err := m.secure(ctx, network, vswitch.Addresses); err != nil {
+		return err
+	}
+	for _, link := range links {
+		if !isOwnUplink(link, bridge.Name) {
+			continue
+		}
+		if err := m.sys.DeletePortVLAN(ctx, link.Name, vlan); err != nil {
+			return err
+		}
+	}
+	if exists {
+		if err := m.sys.DeleteLink(ctx, name); err != nil {
+			return err
+		}
+	}
+	if err := m.sys.DeleteBridgeVLAN(ctx, bridge.Name, vlan); err != nil {
+		return err
+	}
+	if err := m.sys.UntrustInterface(ctx, name); err != nil {
+		return err
+	}
+	return m.secure(ctx, network, nil)
+}
+
 // RemoveNetwork removes uid's network, its links before its rules: its bridge and everything the daemon made for it, whole or half made.
 func (m *Manager) RemoveNetwork(ctx context.Context, network int, uid uint32) error {
 	m.mu.Lock()
@@ -261,7 +381,7 @@ func (m *Manager) securedNetwork(ctx context.Context, network int, uid uint32) (
 	if err != nil {
 		return nil, Link{}, err
 	}
-	return links, bridge, m.secure(ctx, network)
+	return links, bridge, m.secure(ctx, network, nil)
 }
 
 // present makes a link that does not exist, and sets one that does up.
@@ -323,36 +443,78 @@ func (m *Manager) withoutLeftover(ctx context.Context, links []Link, name, kind 
 	return Link{Name: name}, false, m.sys.DeleteLink(ctx, name)
 }
 
-// missingGateways names the gateways a link lacks, after checking that it holds no other and that each new one overlaps no route.
-func (m *Manager) missingGateways(ctx context.Context, link Link, gateways []netip.Prefix) ([]netip.Prefix, error) {
+// gatewayChange names the gateways a link lacks and the ones it holds that the list does not name, after checking that
+// each one added overlaps no route but those of the ones removed.
+func (m *Manager) gatewayChange(ctx context.Context, link Link, gateways []netip.Prefix) (added, removed []netip.Prefix, err error) {
 	for _, address := range link.Addresses {
 		if !slices.Contains(gateways, address) {
-			return nil, fail(protocol.CodeConflict, "%s holds %s, which the request does not name", link.Name, address)
+			removed = append(removed, address)
 		}
 	}
-	var missing []netip.Prefix
 	for _, gateway := range gateways {
 		if !slices.Contains(link.Addresses, gateway) {
-			missing = append(missing, gateway)
+			added = append(added, gateway)
 		}
 	}
-	if len(missing) == 0 {
-		return nil, nil
+	if len(added) == 0 {
+		return nil, removed, nil
 	}
 	routes, err := m.sys.Routes(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	for _, gateway := range missing {
+	routes = slices.DeleteFunc(slices.Clone(routes), func(route Route) bool {
+		return route.Dev == link.Name && slices.ContainsFunc(removed, func(r netip.Prefix) bool { return r.Masked().Overlaps(route.Dst) })
+	})
+	for _, gateway := range added {
 		if route, overlaps := overlappingRoute(gateway, routes); overlaps {
-			return nil, fail(protocol.CodeConflict, "%s overlaps the route %s on %s", gateway, route.Dst, route.Dev)
+			return nil, nil, fail(protocol.CodeConflict, "%s overlaps the route %s on %s", gateway, route.Dst, route.Dev)
 		}
 	}
-	return missing, nil
+	return added, removed, nil
 }
 
-// secure sets the rules for network's subnets, then puts its interfaces in the firewall's zone.
-func (m *Manager) secure(ctx context.Context, network int) error {
+// keepsResolver refuses to remove the gateway that the bridge's routed domains are sent to.
+func (m *Manager) keepsResolver(ctx context.Context, bridge string, removed []netip.Prefix) error {
+	if len(removed) == 0 {
+		return nil
+	}
+	routing, err := m.sys.DomainRouting(ctx, bridge)
+	var failure *protocol.Error
+	if errors.As(err, &failure) && failure.Code == protocol.CodeUnsupported {
+		return nil // without systemd-resolved, no domain is routed
+	}
+	if err != nil {
+		return err
+	}
+	for _, resolver := range routing.Resolvers {
+		for _, gateway := range removed {
+			if gateway.Addr() == resolver.Addr() {
+				return fail(protocol.CodeConflict, "%s is the resolver of the domains %s routes: remove them first", resolver, bridge)
+			}
+		}
+	}
+	return nil
+}
+
+// changeGateways removes before it adds: a new gateway in an old one's subnet would be a secondary address, deleted with it.
+func (m *Manager) changeGateways(ctx context.Context, link string, added, removed []netip.Prefix) error {
+	for _, gateway := range removed {
+		if err := m.sys.DeleteAddress(ctx, link, gateway); err != nil {
+			return err
+		}
+	}
+	for _, gateway := range added {
+		if err := m.sys.AddAddress(ctx, link, gateway); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// secure sets the rules for network's subnets but those of the gateways it leaves out, then puts its interfaces in the
+// firewall's zone.
+func (m *Manager) secure(ctx context.Context, network int, without []netip.Prefix) error {
 	links, err := m.sys.Links(ctx)
 	if err != nil {
 		return err
@@ -366,7 +528,9 @@ func (m *Manager) secure(ctx context.Context, network int) error {
 		}
 		own = append(own, link.Name)
 		for _, address := range link.Addresses {
-			sources = append(sources, address.Masked())
+			if !slices.Contains(without, address) {
+				sources = append(sources, address.Masked())
+			}
 		}
 	}
 	slices.SortFunc(sources, func(a, b netip.Prefix) int { return a.Addr().Compare(b.Addr()) })

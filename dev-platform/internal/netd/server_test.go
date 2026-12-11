@@ -10,12 +10,14 @@ import (
 	"errors"
 	"io"
 	"log"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -43,7 +45,7 @@ func serveWithin(t *testing.T, sys System, limits Limits) (string, <-chan error)
 	return socket, ended
 }
 
-func TestTheSixRequestsOverTheSocket(t *testing.T) {
+func TestTheRequestsOverTheSocket(t *testing.T) {
 	sys := newFakeSystem()
 	socket, _ := serve(t, sys, time.Minute)
 	client := protocol.NewNetClient(socket)
@@ -77,6 +79,22 @@ func TestTheSixRequestsOverTheSocket(t *testing.T) {
 	if !reflect.DeepEqual(route.Domains, []string{"dev.internal"}) {
 		t.Errorf("the route is %+v", route)
 	}
+	_, err = client.CreateNetwork(ctx, 0, networkSpec("198.51.100.1/24", "203.0.113.1/26"))
+	must(t, err)
+	_, err = client.CreateNetwork(ctx, 0, networkSpec("198.51.100.1/24"))
+	must(t, err)
+	if got := sys.links["a8s0"].Addresses; !reflect.DeepEqual(got, prefixes("198.51.100.1/24")) {
+		t.Errorf("after the gateway's removal, the bridge holds %v", got)
+	}
+	must(t, client.RemoveDomain(ctx, 0, "dev.internal"))
+	if _, routed := sys.routing["a8s0"]; routed {
+		t.Errorf("after removing the domain, the bridge routes %+v", sys.routing["a8s0"])
+	}
+	must(t, client.RemoveVSwitch(ctx, 0, 4000))
+	must(t, client.RemoveUplink(ctx, 0, 1))
+	if names := slices.Collect(maps.Keys(sys.links)); !reflect.DeepEqual(names, []string{"a8s0"}) {
+		t.Errorf("after removing the vSwitch and the uplink, the links are %v", names)
+	}
 	must(t, client.RemoveNetwork(ctx, 0))
 	if len(sys.links) != 0 {
 		t.Errorf("links left after removal: %v", sys.links)
@@ -89,7 +107,7 @@ func TestARefusalReachesTheClientAsItsCode(t *testing.T) {
 	wantError(t, err, protocol.CodeRefused, "outside the private and documentation ranges")
 }
 
-func TestTheServerTakesNothingButTheSixRequests(t *testing.T) {
+func TestTheServerTakesNothingButItsRequests(t *testing.T) {
 	socket, _ := serve(t, newFakeSystem(), time.Minute)
 	client := &http.Client{Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -102,9 +120,9 @@ func TestTheServerTakesNothingButTheSixRequests(t *testing.T) {
 		reason                   string
 	}{
 		{name: "reading a network", method: "GET", path: "/v1/networks/0", status: http.StatusMethodNotAllowed},
-		{name: "removing an uplink", method: "DELETE", path: "/v1/networks/0/uplinks/1", status: http.StatusMethodNotAllowed},
+		{name: "changing an uplink", method: "PATCH", path: "/v1/networks/0/uplinks/1", status: http.StatusMethodNotAllowed},
 		{name: "another version", method: "PUT", path: "/v2/networks/0", body: `{}`, status: http.StatusNotFound},
-		{name: "a path beside the six", method: "PUT", path: "/v1/commands", body: `{}`, status: http.StatusNotFound},
+		{name: "a path beside the requests", method: "PUT", path: "/v1/commands", body: `{}`, status: http.StatusNotFound},
 		{name: "a name where a number goes", method: "PUT", path: "/v1/networks/a8s0", body: `{"gateways":["198.51.100.1/24"]}`, status: http.StatusBadRequest, reason: "not a number"},
 		{name: "a number written another way", method: "PUT", path: "/v1/networks/+0", body: `{"gateways":["198.51.100.1/24"]}`, status: http.StatusBadRequest, reason: "not a number"},
 		{name: "a field the request does not have", method: "PUT", path: "/v1/networks/0", body: `{"gateways":["198.51.100.1/24"],"name":"eth0"}`, status: http.StatusBadRequest, reason: "unknown field"},

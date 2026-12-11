@@ -27,7 +27,7 @@ dev-platform/
 ├── cmd/autark8s-dev-engined/    the engine's command: takes the socket from systemd, opens the record, serves, exits when idle
 ├── cmd/autark8s-dev/            the CLI: a thin client of the engine's protocol
 ├── internal/netd/               what the network daemon does
-│   ├── server.go                the six requests as HTTP, the caller's user from the socket, the idle exit
+│   ├── server.go                the ten requests as HTTP, the caller's user from the socket, the idle exit
 │   ├── manager.go               each request, held to its limit
 │   ├── limits.go                the limits: names, numbers, address ranges, domains
 │   ├── system.go                the workstation, as an interface
@@ -50,7 +50,7 @@ dev-platform/
 `autark8s-dev-netd` is the only part of the dev platform that runs as root. It makes the network a project's host VMs sit on: one bridge that plays the provider's network, a tap per host, and a VLAN interface per vSwitch.
 
 - **systemd owns its socket,** `/run/autark8s-dev/net.sock`, open to the group `autark8s-dev`. A request starts the daemon; it exits 5 seconds after its last connection closes.
-- **It takes six requests and nothing else.** A request names numbers, addresses and one domain, never an interface, a command or an argument.
+- **It takes ten requests and nothing else.** A request names numbers, addresses and one domain, never an interface, a command or an argument.
 - **It keeps no state of its own.** What exists is what the kernel holds, so nothing is lost when the daemon exits and nothing goes stale.
 - **Every request can be repeated.** A repeated request finds what the first one made, and puts back what is missing.
 - **A request runs to its end, or to its 1 minute timeout, whether or not the caller stays.**
@@ -66,13 +66,18 @@ dev-platform/
 | Attach a host          | `PUT /v1/networks/{network}/vswitches/{vlan}/uplinks/{host}`    | none                               | Only a tap and a vSwitch of a network of the caller                                                                                                              |
 | Detach a host          | `DELETE /v1/networks/{network}/vswitches/{vlan}/uplinks/{host}` | none                               | As for attaching                                                                                                                                                 |
 | Route a domain         | `PUT /v1/networks/{network}/domains/{domain}`                   | `{"resolver":"198.51.100.1:5354"}` | Only on a network of the caller. The domain ends in `.internal`. The resolver's address is one the network's bridge holds. One resolver per network              |
+| Remove a domain        | `DELETE /v1/networks/{network}/domains/{domain}`                | none                               | Only on a network of the caller. The domain ends in `.internal`. The network's other domains keep their resolver; with the last one, the resolver goes too       |
+| Remove a host's uplink | `DELETE /v1/networks/{network}/uplinks/{host}`                  | none                               | Only a tap the daemon made on a network of the caller, and the caller's own unless they are root. Refused while a VM holds the tap open                          |
+| Remove a vSwitch       | `DELETE /v1/networks/{network}/vswitches/{vlan}`                | none                               | Only a VLAN interface the daemon made on a network of the caller. Every host is detached from it first                                                           |
 | Remove a network       | `DELETE /v1/networks/{network}`                                 | none                               | Only a network of the caller, and only what the daemon made for it                                                                                               |
 
 - **Names come from the numbers.** Network 0 is the bridge `a8s0`, host 1's uplink is the tap `a8s0-h1`, vSwitch 4000 is `a8s0.4000`, and the network's nftables table is `autark8s_dev_0`.
 - **The caller is who the kernel says is at the other end of the socket.** A request cannot name a user.
 - **A route that covers everything is not an overlap:** a default route, or the `0.0.0.0/1` and `128.0.0.0/1` a VPN replaces it with. An address the workstation holds is one, with or without a subnet route.
 - **A caller has 15 seconds to send a request,** and 32 connections are served at once; one more is closed.
-- **A network or a vSwitch can gain a gateway,** by repeating its request with one more. It cannot lose one: remove the network instead.
+- **A repeated create of a network or a vSwitch sets its gateways to the list.** It adds the new ones and removes the missing ones, and the network's rules follow. Each new one is held to the limits of a create, and may overlap only a route of a gateway it replaces. A network keeps the gateway its domains' resolver is on: remove the domains first. The daemon knows nothing of the hosts' addresses, so it does not refuse a removal on their account. The rules stop allowing a removed range before its address goes, and allow an added one only once its address is there, so a change cut off at any step allows no range the network does not hold.
+- **A removal touches only what it names,** and leaves the rest of the network working. Repeated, it answers 204 again; on a network that does not exist it answers 404.
+- **A tap a VM holds open is not removed.** The kernel would delete it, and QEMU would then read and write nothing but `EBADFD`: the VM keeps running with a dead network card. The daemon tells it by the tap's carrier, which is on while a process holds the tap and the tap is up. A held tap that root set down has no carrier, so it is removed; only root can set it down, and only the caller's own VM loses its card. Removing the network removes a held tap all the same.
 - **The private ranges** are `10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16`. **The documentation ranges** are `192.0.2.0/24`, `198.51.100.0/24` and `203.0.113.0/24`. IPv4 only. **A gateway's prefix** is `/20` to `/30`, for a network and for a vSwitch.
 - **The types and a client** are in the package `protocol`.
 
@@ -85,7 +90,7 @@ A request that succeeds answers 200 with what it made, or 204 with nothing. Any 
 | `invalid`     | 400  | The request is malformed                                                                                                                                      |
 | `refused`     | 403  | The request is outside a limit: a public range, a gateway wider than `/20`, a domain outside `.internal`, a bridge it did not make, a network of another user |
 | `not_found`   | 404  | The network, uplink or vSwitch does not exist                                                                                                                 |
-| `conflict`    | 409  | The workstation's state forbids it: an overlapping route, a name in use, another user's uplink                                                                |
+| `conflict`    | 409  | The workstation's state forbids it: an overlapping route, a name in use, another user's uplink, a tap a VM holds open, the gateway of the domains' resolver   |
 | `unsupported` | 501  | The workstation's firewall is `ufw`, IPv4 forwarding is off, or systemd-resolved does not answer                                                              |
 | `internal`    | 500  | A step on the workstation failed; the message names the tool and what it printed                                                                              |
 
@@ -271,7 +276,7 @@ The Go tests run the daemon against a workstation in memory, and its `ip`, `brid
 dev-platform/tests/net-live/run
 ```
 
-Run it as yourself. It calls `sudo` to install the daemon, to reload firewalld and to restart Docker, which stops the containers that run. It makes a network with two host VMs and a vSwitch, checks what a project needs from it, and removes everything, the daemon included. Its header lists the checks.
+Run it as yourself. It calls `sudo` to install the daemon, to reload firewalld and to restart Docker, which stops the containers that run. It makes a network with two host VMs and a vSwitch, checks what a project needs from it, removes one thing at a time and checks the rest still works, and removes everything, the daemon included. Its header lists the checks.
 
 To leave out the firewalld reload and the Docker restart, and keep your containers running, set `NET_LIVE_SKIP_RESTARTS=1`:
 
