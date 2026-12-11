@@ -58,21 +58,21 @@ dev-platform/
 - **A route that covers everything is not an overlap:** a default route, or the `0.0.0.0/1` and `128.0.0.0/1` a VPN replaces it with. An address the workstation holds is one, with or without a subnet route.
 - **A caller has 15 seconds to send a request,** and 32 connections are served at once; one more is closed.
 - **A network or a vSwitch can gain a gateway,** by repeating its request with one more. It cannot lose one: remove the network instead.
-- **The private ranges** are `10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16`. **The documentation ranges** are `192.0.2.0/24`, `198.51.100.0/24` and `203.0.113.0/24`. IPv4 only.
+- **The private ranges** are `10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16`. **The documentation ranges** are `192.0.2.0/24`, `198.51.100.0/24` and `203.0.113.0/24`. IPv4 only. **A gateway's prefix** is `/20` to `/30`, for a network and for a vSwitch.
 - **The types and a client** are in the package `protocol`.
 
 ### The answers
 
 A request that succeeds answers 200 with what it made, or 204 with nothing. Any other answer carries `{"error":{"code":"…","message":"…"}}`:
 
-| Code          | HTTP | Means                                                                                                                             |
-| ------------- | ---- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `invalid`     | 400  | The request is malformed                                                                                                          |
-| `refused`     | 403  | The request is outside a limit: a public range, a domain outside `.internal`, a bridge it did not make, a network of another user |
-| `not_found`   | 404  | The network, uplink or vSwitch does not exist                                                                                     |
-| `conflict`    | 409  | The workstation's state forbids it: an overlapping route, a name in use, another user's uplink                                    |
-| `unsupported` | 501  | The workstation's firewall is `ufw`, IPv4 forwarding is off, or systemd-resolved does not answer                                  |
-| `internal`    | 500  | A step on the workstation failed; the message names the tool and what it printed                                                  |
+| Code          | HTTP | Means                                                                                                                                                         |
+| ------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `invalid`     | 400  | The request is malformed                                                                                                                                      |
+| `refused`     | 403  | The request is outside a limit: a public range, a gateway wider than `/20`, a domain outside `.internal`, a bridge it did not make, a network of another user |
+| `not_found`   | 404  | The network, uplink or vSwitch does not exist                                                                                                                 |
+| `conflict`    | 409  | The workstation's state forbids it: an overlapping route, a name in use, another user's uplink                                                                |
+| `unsupported` | 501  | The workstation's firewall is `ufw`, IPv4 forwarding is off, or systemd-resolved does not answer                                                              |
+| `internal`    | 500  | A step on the workstation failed; the message names the tool and what it printed                                                                              |
 
 ### What it changes on the workstation
 

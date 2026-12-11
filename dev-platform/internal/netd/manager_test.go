@@ -159,7 +159,7 @@ func TestCreateNetworkRefusals(t *testing.T) {
 		{name: "the network address", spec: networkSpec("198.51.100.0/24"), code: protocol.CodeInvalid, reason: "network or broadcast"},
 		{name: "the broadcast address", spec: networkSpec("198.51.100.255/24"), code: protocol.CodeInvalid, reason: "network or broadcast"},
 		{name: "no gateway", spec: networkSpec(), code: protocol.CodeInvalid, reason: "1 to 16 gateways"},
-		{name: "two gateways in one subnet", spec: networkSpec("10.1.0.1/16", "10.1.2.1/24"), code: protocol.CodeInvalid, reason: "overlap"},
+		{name: "two gateways in one subnet", spec: networkSpec("10.1.0.1/20", "10.1.2.1/24"), code: protocol.CodeInvalid, reason: "overlap"},
 		{
 			name: "a range around an address the workstation holds with no subnet route", spec: networkSpec("10.8.0.1/24"),
 			prepare: func(sys *fakeSystem) {
@@ -168,7 +168,7 @@ func TestCreateNetworkRefusals(t *testing.T) {
 			code: protocol.CodeConflict, reason: "overlaps the route 10.8.0.2/32 on wg0",
 		},
 		{name: "a range the workstation routes", spec: networkSpec("192.168.1.129/25"), code: protocol.CodeConflict, reason: "overlaps the route 192.168.1.0/24 on eth0"},
-		{name: "a range around a route", spec: networkSpec("192.168.0.1/16"), code: protocol.CodeConflict, reason: "overlaps the route 192.168.1.0/24 on eth0"},
+		{name: "a range around a route", spec: networkSpec("192.168.0.1/20"), code: protocol.CodeConflict, reason: "overlaps the route 192.168.1.0/24 on eth0"},
 		{name: "a number out of range", network: 100, spec: networkSpec("198.51.100.1/24"), code: protocol.CodeInvalid, reason: "0 to 99"},
 		{
 			name: "an interface of that name made by something else", spec: networkSpec("198.51.100.1/24"),
@@ -201,6 +201,40 @@ func TestCreateNetworkRefusals(t *testing.T) {
 				t.Errorf("a refused request changed the links: %+v", after)
 			}
 		})
+	}
+}
+
+func TestAGatewaysPrefixIsNoWiderThanA20(t *testing.T) {
+	cases := []struct {
+		gateway string
+		refused bool
+	}{
+		{gateway: "10.0.0.1/8", refused: true},
+		{gateway: "10.16.0.1/16", refused: true},
+		{gateway: "10.32.0.1/19", refused: true},
+		{gateway: "10.32.0.1/20"},
+		{gateway: "10.48.0.1/24"},
+		{gateway: "10.64.0.1/29"},
+	}
+	for _, c := range cases {
+		t.Run("a network with "+c.gateway, func(t *testing.T) {
+			_, err := NewManager(newFakeSystem()).CreateNetwork(context.Background(), 0, testUID, networkSpec(c.gateway))
+			wantWidthLimit(t, err, c.refused)
+		})
+		t.Run("a vSwitch with "+c.gateway, func(t *testing.T) {
+			_, m := madeNetwork(t)
+			_, err := m.CreateVSwitch(context.Background(), 0, 4001, testUID, vswitchSpec(c.gateway))
+			wantWidthLimit(t, err, c.refused)
+		})
+	}
+}
+
+func wantWidthLimit(t *testing.T, err error, refused bool) {
+	t.Helper()
+	if refused {
+		wantError(t, err, protocol.CodeRefused, "/20 or longer")
+	} else {
+		must(t, err)
 	}
 }
 
