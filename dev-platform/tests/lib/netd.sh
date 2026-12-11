@@ -11,8 +11,11 @@ group=autark8s-dev
 socket=/run/autark8s-dev/net.sock
 binary=/usr/local/bin/autark8s-dev-netd
 units=/etc/systemd/system
+wildcard=a8s+
 # shellcheck disable=SC2034 # read by the scripts that source this file
 made_group=false joined_group=false installed=false
+# What installing added to firewalld's zone trusted: at runtime, and permanently.
+bound_runtime=false bound_permanent=false
 
 # in_group [user]: whether this session, or a user's next one, has the group.
 in_group() {
@@ -36,6 +39,38 @@ refuse_installed() {
   done
 }
 
+# bind_interfaces: puts the daemon's interfaces in firewalld's zone trusted at runtime and permanently, where firewalld
+# runs, and says what was there already, which it leaves.
+bind_interfaces() {
+  local scope
+  if ! sudo firewall-cmd --state >/dev/null 2>&1; then
+    echo "firewalld does not run: the daemon's interfaces are put in no zone"
+    return
+  fi
+  for scope in runtime permanent; do
+    local args=(--zone=trusted)
+    [[ $scope == runtime ]] || args=(--permanent "${args[@]}")
+    if sudo firewall-cmd "${args[@]}" --query-interface="$wildcard" >/dev/null; then
+      echo "firewalld's zone trusted already held $wildcard ($scope): left as it is"
+    else
+      sudo firewall-cmd "${args[@]}" --add-interface="$wildcard" >/dev/null || return 1
+      printf -v "bound_$scope" true
+    fi
+  done
+}
+
+# unbind_interfaces: takes out of firewalld's zone trusted what bind_interfaces added.
+unbind_interfaces() {
+  local ok=true
+  if $bound_permanent; then
+    sudo firewall-cmd --permanent --zone=trusted --remove-interface="$wildcard" >/dev/null && bound_permanent=false || ok=false
+  fi
+  if $bound_runtime; then
+    sudo firewall-cmd --zone=trusted --remove-interface="$wildcard" >/dev/null && bound_runtime=false || ok=false
+  fi
+  $ok
+}
+
 # shellcheck disable=SC2034,SC2154 # shares its state with the script that sources this file
 install_daemon() {
   if ! getent group "$group" >/dev/null; then
@@ -47,6 +82,7 @@ install_daemon() {
     joined_group=true
   fi
   installed=true
+  bind_interfaces || return 1
   sudo systemctl reset-failed autark8s-dev-netd.socket autark8s-dev-netd.service 2>/dev/null
   sudo install -m 0755 "$state/autark8s-dev-netd" "$binary" || return 1
   if command -v restorecon >/dev/null; then sudo restorecon "$binary"; fi
@@ -63,6 +99,7 @@ remove_daemon() {
   sudo rm -f "$units/autark8s-dev-netd.socket" "$units/autark8s-dev-netd.service" "$binary" || ok=false
   sudo systemctl daemon-reload || ok=false
   sudo systemctl reset-failed autark8s-dev-netd.socket autark8s-dev-netd.service 2>/dev/null
+  unbind_interfaces || ok=false
   $ok
 }
 

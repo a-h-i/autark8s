@@ -36,6 +36,9 @@ var allowedRanges = []netip.Prefix{
 
 var domainLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
+// interfaceWildcard is firewalld's name for every interface the daemon makes.
+const interfaceWildcard = "a8s+"
+
 func bridgeName(network int) string { return fmt.Sprintf("a8s%d", network) }
 
 func tapName(network, host int) string { return fmt.Sprintf("a8s%d-h%d", network, host) }

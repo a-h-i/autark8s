@@ -268,39 +268,38 @@ func (l *Linux) UnsupportedFirewall(context.Context) (string, error) {
 	return "", nil
 }
 
-func (l *Linux) TrustInterface(ctx context.Context, name string) error {
+// FirewalldBinding reads firewalld's version and whether its zone holds the interfaces' wildcard, at runtime and permanently.
+func (l *Linux) FirewalldBinding(ctx context.Context) (FirewalldBinding, error) {
+	var binding FirewalldBinding
 	if running, err := l.succeeds(ctx, "firewall-cmd", "--state"); !running {
-		return err
+		return binding, err
 	}
-	return l.run(ctx, "firewall-cmd", "--zone="+firewalldZone, "--change-interface="+name)
-}
-
-func (l *Linux) UntrustNetwork(ctx context.Context, bridge string) error {
-	return l.untrust(ctx, func(name string) bool { return name == bridge || isNumbered(name, bridge+".") })
-}
-
-func (l *Linux) UntrustInterface(ctx context.Context, name string) error {
-	return l.untrust(ctx, func(bound string) bool { return bound == name })
-}
-
-// untrust takes the interfaces in firewalld's trusted zone that match out of it.
-func (l *Linux) untrust(ctx context.Context, match func(name string) bool) error {
-	if running, err := l.succeeds(ctx, "firewall-cmd", "--state"); !running {
-		return err
-	}
-	bound, err := l.Exec(ctx, "", "firewall-cmd", "--zone="+firewalldZone, "--list-interfaces")
+	binding.Running = true
+	version, err := l.Exec(ctx, "", "firewall-cmd", "--version")
 	if err != nil {
-		return err
+		return binding, err
 	}
-	for _, name := range strings.Fields(bound) {
-		if !match(name) {
-			continue
-		}
-		if err := l.run(ctx, "firewall-cmd", "--zone="+firewalldZone, "--remove-interface="+name); err != nil {
-			return err
-		}
+	binding.Version = strings.TrimSpace(version)
+	if binding.Runtime, err = l.query(ctx, "firewall-cmd", "--zone="+firewalldZone, "--query-interface="+interfaceWildcard); err != nil {
+		return binding, err
 	}
-	return nil
+	binding.Permanent, err = l.query(ctx, "firewall-cmd", "--permanent", "--zone="+firewalldZone, "--query-interface="+interfaceWildcard)
+	return binding, err
+}
+
+// query reads a firewall-cmd query's answer: it exits non-zero for "no" as for a failure.
+func (l *Linux) query(ctx context.Context, tool string, args ...string) (bool, error) {
+	out, err := l.Exec(ctx, "", tool, args...)
+	switch strings.TrimSpace(out) {
+	case "yes":
+		return err == nil, err
+	case "no":
+		return false, nil
+	}
+	if err == nil {
+		err = fmt.Errorf("%s %s answered %q", tool, strings.Join(args, " "), out)
+	}
+	return false, err
 }
 
 // SetNetworkRules replaces the table in one nftables transaction.
