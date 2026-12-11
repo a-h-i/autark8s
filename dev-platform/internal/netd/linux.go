@@ -305,6 +305,7 @@ table ip %[1]s {
 	}
 	chain postrouting {
 		type nat hook postrouting priority srcnat; policy accept;
+		ip saddr @sources ip daddr != @sources meta l4proto { tcp, udp } masquerade to :1024-65535
 		ip saddr @sources ip daddr != @sources masquerade
 	}
 }

@@ -112,7 +112,8 @@ func TestTheRequestsOnARealKernel(t *testing.T) {
 	table := tool("nft", "list", "table", "ip", "autark8s_dev_0")
 	for _, part := range []string{
 		"192.0.2.0/29, 198.51.100.0/24",
-		"ip saddr @sources ip daddr != @sources masquerade",
+		"ip saddr @sources ip daddr != @sources meta l4proto { tcp, udp } masquerade to :1024-65535\n",
+		"ip saddr @sources ip daddr != @sources masquerade\n",
 		`iifname "a8s0" ip saddr != @sources counter packets 0 bytes 0 drop`,
 		`iifname "a8s0.*" ip saddr != @sources counter packets 0 bytes 0 drop`,
 	} {
