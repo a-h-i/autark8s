@@ -53,7 +53,6 @@ done
 state=$root/.cache/engine-live
 user_bin=$HOME/.local/bin
 user_units=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
-record=${XDG_STATE_HOME:-$HOME/.local/state}/autark8s-dev
 engine_socket=${XDG_RUNTIME_DIR:-}/autark8s-dev/engine.sock
 cli=$state/autark8s-dev
 a=engine-live-a b=engine-live-b
@@ -270,7 +269,18 @@ if [[ " $session_groups " != *" $group "* ]]; then
   for tool in sg systemd-socket-activate; do
     command -v "$tool" >/dev/null || die "$tool is not installed"
   done
+  for unit in autark8s-dev-engined.socket autark8s-dev-engined.service; do
+    ! systemctl --user is-active --quiet "$unit" \
+      || die "$unit is active: starting a second engine with sg would take its socket. Stop it first: systemctl --user stop autark8s-dev-engined.socket autark8s-dev-engined.service"
+  done
 fi
+# The record is where the engine looks: the user session's XDG_STATE_HOME for the units, this shell's for sg.
+if $by_sg; then
+  state_home=${XDG_STATE_HOME:-}
+else
+  state_home=$(systemctl --user show-environment | sed -n 's/^XDG_STATE_HOME=//p')
+fi
+record=${state_home:-$HOME/.local/state}/autark8s-dev
 [[ -n $(networks_left) ]] && die "networks of yours exist ($(networks_left | paste -sd' ')): remove them first"
 if ! $replace; then
   refuse_installed
