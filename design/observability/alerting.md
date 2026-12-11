@@ -113,6 +113,7 @@ Rules are evaluated by Mimir's ruler in the observability cluster, not where the
 
 - **Each tenant has its own Alertmanager config and its own webhook,** so alerts can go to a different channel per cluster and for the hosts.
 - **Each config is a file in the observability cluster's folder,** one per tenant, which Mimir's Alertmanager loads. Each reads its webhook from a Secret, keyed by tenant. Pointing a tenant at another channel is a new webhook in its Secret.
+  - Mimir's Alertmanager config API is off: it would return a tenant's config with its secrets rendered in, and nothing writes through it.
 - **A dead man's switch watches the observability cluster itself.** `Watchdog` always fires, and the tenant `observability` sends it every minute to a check-in service outside, through a webhook whose URL is a secret. The service notifies when the pings stop.
   - Give the check a period and a grace of a couple of minutes each: a lost ping or two then raises nothing, and silence is noticed within about four minutes.
   - It also notifies during a planned restart that leaves alerting down for longer than that.
