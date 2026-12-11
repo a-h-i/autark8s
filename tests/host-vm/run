@@ -19,7 +19,8 @@
 #   upgrade   starts from a VM that the install playbook of <git-ref> installed,
 #             sets it up from the tree at <git-ref>, then runs the working
 #             tree's playbook against it and prints the tasks that changed.
-#             With --no-change, a changed task fails the run. A <git-ref>
+#             With --no-change, a changed task fails the run. It then runs the
+#             working tree's playbook again, and fails if that run changes anything. A <git-ref>
 #             whose install can't run in a VM gets the working tree's image.
 # Both then check the host with tests/host-vm/verify, reboot it, open its root
 # again, and check it once more; fresh also checks that udev's database says what
@@ -139,7 +140,8 @@ verify_host() {
       || vm_die "openssl can't make the stand-ins' certificate"
     cat "$HOST_VM_STATE/standin.crt" "$HOST_VM_STATE/standin.key" >"$HOST_VM_STATE/standin.pem"
   fi
-  vm_ssh "bash -s -- $(printf '%q' "$(cut -d' ' -f1,2 "$HOST_VM_STATE/id_ed25519.pub") host-vm") $(base64 -w0 <"$HOST_VM_STATE/standin.pem")" <"$here/verify" >&2 \
+  # The script goes as an argument, not on stdin, where a command it runs would read the rest of it.
+  vm_ssh "bash -c $(printf '%q' "$(<"$here/verify")") verify $(printf '%q' "$(cut -d' ' -f1,2 "$HOST_VM_STATE/id_ed25519.pub") host-vm") $(base64 -w0 <"$HOST_VM_STATE/standin.pem")" </dev/null >&2 \
     || vm_die "the host is not as tests/host-vm/fixture describes it"
   [[ $scenario != fresh ]] || vm_ssh 'bash -s' <"$here/check-probed" >&2 \
     || vm_die "udev's database does not say what the disks hold"
@@ -209,6 +211,11 @@ else
     changed_tasks "$HOST_VM_STATE/head.log" >&2
     report_changes
     ! $no_change || vm_die "--no-change: this tree must change nothing on a host that $base set up"
+  fi
+  run_play "this tree, a second time" "$HOST_VM_STATE/tree-head" "$HOST_VM_STATE/again.log"
+  if [[ $(changed_count "$HOST_VM_STATE/again.log") != 0 ]]; then
+    changed_tasks "$HOST_VM_STATE/again.log" >&2
+    vm_die "the second run of this tree changed the tasks above; a run on a host it has set up must change nothing"
   fi
 fi
 verify_host "what the playbook left on the host"

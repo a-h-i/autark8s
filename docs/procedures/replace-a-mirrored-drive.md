@@ -12,7 +12,7 @@ Run the commands marked `ssh` on the host, as root, in one shell kept open from 
 
 **The host runs on one drive until step 9 ends.** If that drive fails too, the data is lost. A rebuild takes as long as the arrays are big. On HDDs, `/boot`, the root and a 20 GiB volume group together take a few minutes, and a volume group that takes the rest of two 6 TB drives takes 9 to 14 hours: it syncs at 112 MB/s at its start and 175 MB/s at 28%. The pools stay usable meanwhile, and a reboot only pauses the rebuild. Until step 8 is done, though, a reboot may not come back: step 5 copies GRUB's boot code to the new drive and empties its BIOS boot partition, which stays empty until step 8, so if the firmware tries the new drive first it finds no core image. Whether it then falls through to the good drive is untested. Avoid a reboot until step 8; if one happens and the host doesn't come back, boot the rescue system, and step 8 run from there is the way back.
 
-While a big array rebuilds, a `autark8s-ansible storage` or `host` run is slow, not hung. The storage dry run takes several minutes where it takes 37 seconds otherwise, because `mdadm --examine` of each whole drive waits on the HDDs' heads.
+While a big array rebuilds, a `autark8s-ansible storage` or `host` run is slow, not hung. The storage dry run takes several minutes where it takes 37 seconds otherwise, because `mdadm --examine` of each whole drive waits on the HDDs' heads. What each playbook does, step by step: [storage](../reference/playbooks/storage.md), [host](../reference/playbooks/host.md).
 
 When a step fails or refuses, [host-storage.md](../troubleshooting/host-storage.md) and [host-boot-and-unlock.md](../troubleshooting/host-boot-and-unlock.md) say what to look at.
 

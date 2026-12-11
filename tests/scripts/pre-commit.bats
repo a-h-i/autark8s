@@ -4,7 +4,8 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Tests for scripts/pre-commit. Each test runs a copy of the script in a small
-# git checkout, with a stub `mise` whose formatter turns "LOUD" into "quiet" in every .txt file.
+# git checkout, with a stub `mise` whose formatter turns "LOUD" into "quiet" in every .txt file, and, when the
+# checkout has a gen/ folder, writes a copy of each top-level .txt file there and a cache folder beside it.
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
@@ -37,6 +38,10 @@ fi
 echo "\$*" >> "$seen"
 find "\$2" -name '*.txt' -not -path '*/.git/*' -exec sed -i.bak 's/LOUD/quiet/' {} +
 find "\$2" -name '*.bak' -exec rm {} +
+if [ -d "\$2/gen" ]; then
+  for f in "\$2"/*.txt; do cp "\$f" "\$2/gen/\$(basename "\$f").out"; done
+  mkdir -p "\$2/.cache" && echo junk >"\$2/.cache/junk"
+fi
 exit \${STUB_STATUS:-0}
 STUB
   chmod +x "$BATS_TEST_TMPDIR/bin/mise"
@@ -84,6 +89,25 @@ hook() { (cd "$co" && "$co/scripts/pre-commit" "$@"); }
   [[ "$output" == *"Left alone"*"b.txt"* ]]
   [[ "$output" != *"git add b.txt"* ]]
   [ "$(cat "$co/b.txt")" = "$(printf 'quiet\nmore')" ]
+}
+
+@test "refuses a commit that lacks what the formatter generates from it, writes it and names it, and takes no new folder" {
+  mkdir "$co/gen"
+  echo quiet >"$co/gen/a.txt.out"
+  git -C "$co" add gen
+  git -C "$co" commit -q -m gen
+  echo quiet >"$co/b.txt"
+  git -C "$co" add b.txt
+  run hook
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"git add gen/b.txt.out"* ]]
+  [ "$(cat "$co/gen/b.txt.out")" = quiet ]
+  [ ! -e "$co/.cache" ]
+  git -C "$co" add gen/b.txt.out
+  run hook
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
 }
 
 @test "runs no formatter when no kind of file with one changed" {

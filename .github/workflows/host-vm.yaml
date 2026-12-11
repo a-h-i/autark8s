@@ -22,7 +22,7 @@ on:
       - "!tests/host-vm/standin-debian"
       - "!tests/host-vm/fixture/variants/**"
       - selinux/**
-      - packaging/autark8s-host.*
+      - packaging/**
       - images/alma-build-tools/**
       - mise.toml
       - mise.lock

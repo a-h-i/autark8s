@@ -1,0 +1,18 @@
+---
+# The demo role.
+- name: Prepare the host
+  block:
+    - name: Inside the block
+      ansible.builtin.command: a
+  rescue:
+    - name: Say it failed
+      ansible.builtin.fail: { msg: failed }
+- name: Check the network
+  ansible.builtin.include_tasks: sub/check.yml
+- name: Run each action
+  ansible.builtin.include_tasks: "ops/{{ action }}.yml"
+- name: Ping every address
+  ansible.builtin.command: "ping {{ item }}"
+  loop: [a, b, c]
+- name: Probe again
+  ansible.builtin.include_tasks: probe.yml

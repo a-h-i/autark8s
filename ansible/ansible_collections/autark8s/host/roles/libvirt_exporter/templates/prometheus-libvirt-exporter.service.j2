@@ -1,6 +1,9 @@
 # {{ ansible_managed }}
+[Unit]
+Description=libvirt exporter: VM state, per-VM disk and network, and storage pools, for Alloy
+After=network.target
+
 [Service]
-ExecStart=
 ExecStart=/usr/bin/prometheus-libvirt-exporter --web.listen-address=127.0.0.1:9177
 # libvirt's read-only socket is open to every user.
 DynamicUser=yes
@@ -8,3 +11,7 @@ NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
