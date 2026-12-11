@@ -125,7 +125,7 @@ A request that succeeds answers 200 with what it made, or 204 with nothing. Any 
 ### Namespaces
 
 - **A name** is 1 to 32 lower-case letters, digits and hyphens. It starts with a letter, and does not end with a hyphen.
-- **Gateways** are given as the network daemon takes them, such as `198.51.100.1/24`: 1 to 16, IPv4, apart from each other. The network daemon holds each to its limits: a private or documentation range, `/20` or longer, no route of the workstation's.
+- **Gateways** are given as the network daemon takes them, such as `198.51.100.1/24`: 1 to 16, IPv4, each `/20` or longer, apart from each other. The network daemon also holds each to a private or documentation range that overlaps no route of the workstation's.
 - **Two namespaces never share a range.** The engine refuses the second, and names the namespace that holds the range.
 - **Create records the namespace, then makes its network.** A create of a namespace already recorded with the same gateways makes its network again; with other gateways, it is refused.
 - **When the network daemon refuses a new namespace** and made nothing, the namespace is not kept. When the outcome is not known, such as when the engine stops or the request times out, it stays as `creating`; the next create or `up` of it finishes it, and `rm` removes it.

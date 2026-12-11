@@ -210,6 +210,20 @@ func TestARefusedCreateLeavesNoRecord(t *testing.T) {
 	}
 }
 
+func TestRefusesAGatewayWiderThanASlash20(t *testing.T) {
+	w := newWorld(t)
+	_, err := w.create("dev", "10.99.0.1/16")
+	if code(err) != protocol.CodeRefused || !strings.Contains(err.Error(), "10.99.0.1/16 is wider than /20") {
+		t.Fatalf("a /16 gateway: %v", err)
+	}
+	if listed := w.list(); len(listed) != 0 || w.netd.creates != 0 {
+		t.Fatalf("a /16 gateway left %+v and sent %d creates", listed, w.netd.creates)
+	}
+	if _, err := w.create("dev", "10.99.0.1/20"); err != nil {
+		t.Fatalf("a /20 gateway: %v", err)
+	}
+}
+
 func TestARefusalKeepsACreatedNamespace(t *testing.T) {
 	w := newWorld(t)
 	w.mustCreate("dev", "198.51.100.1/24")
