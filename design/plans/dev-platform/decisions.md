@@ -223,3 +223,10 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
   - A namespace's services are a third kind of thing beside servers and vSwitches: each is created, has a provider ID and returns its endpoint and credentials.
 - **Limits:** two namespaces cannot use the same address range or the same domain at once. The workstation routes both ranges, and sends a domain to one resolver.
 - **Why per namespace:** removal stops a namespace's processes and deletes its data with nothing shared left behind; two copies of one project use the same zone, bucket and repository names; and hosts reach the workstation only on their own network's gateway.
+
+## 2026-12-11: the root daemon gains removals
+
+- **Decided (Ahmed, on the lead's recommendation):** the decision of 2026-12-10 that six requests are the root daemon's whole surface is reopened for four removals: a routed domain, a host's uplink, a vSwitch, and an address range of a network.
+- **Why:** a namespace's servers, vSwitches, ranges and domains come and go over its life. The daemon as merged adds a domain and removes only a whole network.
+- **What stays:** narrow requests, each checking its own limit, touching only what the daemon made for the caller.
+- **Not checked:** whether a repeated create of a network with a changed list of gateways already changes its ranges.
