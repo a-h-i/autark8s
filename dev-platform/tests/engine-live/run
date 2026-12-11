@@ -844,6 +844,7 @@ check "create server engine-live-s3 in $a" create_server "$a" engine-live-s3 "$s
   "type=nvme,capacity_gib=8,model=ENGINE LIVE NVME,serial=ELN0003"
 s3=$(server_id engine-live-s3)
 check "s3 answers SSH on $s3_address" wait_ssh "$s3_address"
+engine_up
 net_a=$(network_of "$a")
 check "remove $a" "$cli" namespace rm "$a"
 check "s3 is not listed" not_listed_server "$s3"

@@ -40,7 +40,11 @@ as_member() {
 # `sudo -v` would ask for a password wherever any sudoers rule needs one, even beside NOPASSWD: ALL.
 sudo_fresh() {
   sudo true || return 1
-  while kill -0 $$ 2>/dev/null && sudo -n true 2>/dev/null; do sleep 50; done </dev/null >/dev/null 2>&1 &
+  (
+    # The live proofs' lock is not this loop's to hold.
+    [[ -z ${live_lock_fd:-} ]] || exec {live_lock_fd}<&-
+    while kill -0 $$ 2>/dev/null && sudo -n true 2>/dev/null; do sleep 50; done
+  ) </dev/null >/dev/null 2>&1 &
   sudo_keeper=$!
 }
 
