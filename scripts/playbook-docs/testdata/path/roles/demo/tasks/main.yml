@@ -1,0 +1,19 @@
+---
+- name: First
+  ansible.builtin.command: a
+- name: Refuse
+  ansible.builtin.fail: { msg: no }
+- name: Stop the dry run here
+  ansible.builtin.debug: { msg: dry }
+  when: ansible_check_mode
+- name: Halt
+  ansible.builtin.assert: { that: autark8s_yes }
+  when: not ansible_check_mode
+- name: Second
+  ansible.builtin.command: b
+  when: not ansible_check_mode
+- name: Third
+  ansible.builtin.command: c
+  when: some_var | bool
+- name: Wait for {{ what }}
+  ansible.builtin.command: d

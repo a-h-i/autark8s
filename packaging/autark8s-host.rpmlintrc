@@ -1,2 +1,0 @@
-# The package's purpose is to require packages by name, libvirt's among them.
-addFilter(r"autark8s-host\.noarch: E: explicit-lib-dependency libvirt-")

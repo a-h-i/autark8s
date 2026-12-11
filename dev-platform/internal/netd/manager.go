@@ -7,8 +7,10 @@ package netd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/netip"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
@@ -50,6 +52,9 @@ func (m *Manager) CreateNetwork(ctx context.Context, network int, uid uint32, sp
 	}
 	if !forwarding {
 		return none, fail(protocol.CodeUnsupported, "this workstation does not forward IPv4; as root, run: sysctl -w net.ipv4.ip_forward=1")
+	}
+	if err := m.checkFirewalld(ctx); err != nil {
+		return none, err
 	}
 	links, err := m.sys.Links(ctx)
 	if err != nil {
@@ -98,6 +103,9 @@ func (m *Manager) CreateUplink(ctx context.Context, network, host int, uid uint3
 	if err := checkHostID(host); err != nil {
 		return none, err
 	}
+	if err := m.checkFirewalld(ctx); err != nil {
+		return none, err
+	}
 	links, bridge, err := m.securedNetwork(ctx, network, uid)
 	if err != nil {
 		return none, err
@@ -131,6 +139,9 @@ func (m *Manager) CreateVSwitch(ctx context.Context, network, vlan int, uid uint
 		return none, err
 	}
 	if err := checkGateways(spec.Gateways); err != nil {
+		return none, err
+	}
+	if err := m.checkFirewalld(ctx); err != nil {
 		return none, err
 	}
 	links, bridge, err := m.securedNetwork(ctx, network, uid)
@@ -329,9 +340,6 @@ func (m *Manager) RemoveVSwitch(ctx context.Context, network, vlan int, uid uint
 	if err := m.sys.DeleteBridgeVLAN(ctx, bridge.Name, vlan); err != nil {
 		return err
 	}
-	if err := m.sys.UntrustInterface(ctx, name); err != nil {
-		return err
-	}
 	return m.secure(ctx, network, nil)
 }
 
@@ -369,13 +377,10 @@ func (m *Manager) RemoveNetwork(ctx context.Context, network int, uid uint32) er
 	if err := m.sys.DisallowDockerForward(ctx, name); err != nil {
 		return err
 	}
-	if err := m.sys.UntrustNetwork(ctx, name); err != nil {
-		return err
-	}
 	return m.sys.DeleteNetworkRules(ctx, natTable(network))
 }
 
-// securedNetwork is ownNetwork, after putting back the network's place in the firewall and its rules.
+// securedNetwork is ownNetwork, after putting back the network's rules.
 func (m *Manager) securedNetwork(ctx context.Context, network int, uid uint32) ([]Link, Link, error) {
 	links, bridge, err := m.ownNetwork(ctx, network, uid)
 	if err != nil {
@@ -512,21 +517,18 @@ func (m *Manager) changeGateways(ctx context.Context, link string, added, remove
 	return nil
 }
 
-// secure sets the rules for network's subnets but those of the gateways it leaves out, then puts its interfaces in the
-// firewall's zone.
+// secure sets the rules for network's subnets but those of the gateways it leaves out.
 func (m *Manager) secure(ctx context.Context, network int, without []netip.Prefix) error {
 	links, err := m.sys.Links(ctx)
 	if err != nil {
 		return err
 	}
 	name := bridgeName(network)
-	var own []string
 	var sources []netip.Prefix
 	for _, link := range links {
 		if link.Name != name && !isOwnVSwitch(link, name) {
 			continue
 		}
-		own = append(own, link.Name)
 		for _, address := range link.Addresses {
 			if !slices.Contains(without, address) {
 				sources = append(sources, address.Masked())
@@ -534,13 +536,34 @@ func (m *Manager) secure(ctx context.Context, network int, without []netip.Prefi
 		}
 	}
 	slices.SortFunc(sources, func(a, b netip.Prefix) int { return a.Addr().Compare(b.Addr()) })
-	if err := m.sys.SetNetworkRules(ctx, natTable(network), name, sources); err != nil {
+	return m.sys.SetNetworkRules(ctx, natTable(network), name, sources)
+}
+
+// checkFirewalld refuses a request that makes an interface while a running firewalld would not hold it in the zone, now
+// or after its next reload.
+func (m *Manager) checkFirewalld(ctx context.Context) error {
+	binding, err := m.sys.FirewalldBinding(ctx)
+	if err != nil || !binding.Running {
 		return err
 	}
-	for _, link := range own {
-		if err := m.sys.TrustInterface(ctx, link); err != nil {
-			return err
-		}
+	var major, minor, patch int
+	if _, err := fmt.Sscanf(binding.Version, "%d.%d.%d", &major, &minor, &patch); err == nil && major == 0 && (minor < 6 || minor == 6 && patch < 4) {
+		return fail(protocol.CodeUnsupported, "firewalld %s does not match an interface wildcard; the daemon needs firewalld 0.6.4 or later", binding.Version)
+	}
+	var missing []string
+	if !binding.Permanent {
+		missing = append(missing, "firewall-cmd --permanent --zone="+firewalldZone+" --add-interface="+interfaceWildcard)
+	}
+	if !binding.Runtime {
+		missing = append(missing, "firewall-cmd --zone="+firewalldZone+" --add-interface="+interfaceWildcard)
+	}
+	switch {
+	case len(missing) == 2:
+		return fail(protocol.CodeUnsupported, "firewalld's zone %s does not hold the interfaces %s; as root, run: %s", firewalldZone, interfaceWildcard, strings.Join(missing, " && "))
+	case !binding.Permanent:
+		return fail(protocol.CodeUnsupported, "firewalld's zone %s holds the interfaces %s only until its next reload; as root, run: %s", firewalldZone, interfaceWildcard, missing[0])
+	case !binding.Runtime:
+		return fail(protocol.CodeUnsupported, "firewalld's zone %s holds the interfaces %s only from its next reload; as root, run: %s", firewalldZone, interfaceWildcard, missing[0])
 	}
 	return nil
 }

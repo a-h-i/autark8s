@@ -74,7 +74,7 @@ func madeNetwork(t *testing.T) (*fakeSystem, *Manager) {
 	return sys, m
 }
 
-func TestCreateNetworkMakesTheBridgeItsZoneAndItsNAT(t *testing.T) {
+func TestCreateNetworkMakesTheBridgeAndItsNAT(t *testing.T) {
 	sys := newFakeSystem()
 	network, err := NewManager(sys).CreateNetwork(context.Background(), 0, testUID, networkSpec("198.51.100.1/24"))
 	must(t, err)
@@ -86,8 +86,8 @@ func TestCreateNetworkMakesTheBridgeItsZoneAndItsNAT(t *testing.T) {
 	if bridge == nil || bridge.Kind != "bridge" || !bridge.VLANFiltering || !reflect.DeepEqual(bridge.Addresses, prefixes("198.51.100.1/24")) {
 		t.Errorf("the bridge is %+v", bridge)
 	}
-	if !sys.trusted["a8s0"] || !sys.docker["a8s0"] {
-		t.Errorf("trusted %v, docker %v", sys.trusted, sys.docker)
+	if !sys.docker["a8s0"] {
+		t.Errorf("docker %v", sys.docker)
 	}
 	if got := sys.masquerade["autark8s_dev_0"]; !reflect.DeepEqual(got, prefixes("198.51.100.0/24")) || sys.guarded["autark8s_dev_0"] != "a8s0" {
 		t.Errorf("the rules are for %v on %q", got, sys.guarded["autark8s_dev_0"])
@@ -96,13 +96,12 @@ func TestCreateNetworkMakesTheBridgeItsZoneAndItsNAT(t *testing.T) {
 
 func TestRepeatedCreateNetworkPutsLostFirewallRulesBack(t *testing.T) {
 	sys, m := madeNetwork(t)
-	sys.trusted = map[string]bool{}
 	sys.masquerade = map[string][]netip.Prefix{}
 	sys.docker = map[string]bool{}
 	_, err := m.CreateNetwork(context.Background(), 0, testUID, networkSpec("198.51.100.1/24"))
 	must(t, err)
-	if !sys.trusted["a8s0"] || !sys.trusted["a8s0.4000"] || !sys.docker["a8s0"] {
-		t.Errorf("trusted %v, docker %v", sys.trusted, sys.docker)
+	if !sys.docker["a8s0"] {
+		t.Errorf("docker %v", sys.docker)
 	}
 	if got := sys.masquerade["autark8s_dev_0"]; !reflect.DeepEqual(got, prefixes("192.0.2.0/29", "198.51.100.0/24")) {
 		t.Errorf("masqueraded sources are %v", got)
@@ -114,7 +113,7 @@ func TestCreateNetworkLetsTrafficOutOnlyBehindTheDropRules(t *testing.T) {
 	m := NewManager(sys)
 	opened := 0
 	sys.before = func(_ context.Context, change string) error {
-		if change != "AllowDockerForward" && change != "TrustInterface" {
+		if change != "AllowDockerForward" {
 			return nil
 		}
 		opened++
@@ -126,11 +125,11 @@ func TestCreateNetworkLetsTrafficOutOnlyBehindTheDropRules(t *testing.T) {
 	ctx := context.Background()
 	_, err := m.CreateNetwork(ctx, 0, testUID, networkSpec("198.51.100.1/24"))
 	must(t, err)
-	sys.guarded, sys.masquerade, sys.trusted, sys.docker = map[string]string{}, map[string][]netip.Prefix{}, map[string]bool{}, map[string]bool{}
+	sys.guarded, sys.masquerade, sys.docker = map[string]string{}, map[string][]netip.Prefix{}, map[string]bool{}
 	_, err = m.CreateNetwork(ctx, 0, testUID, networkSpec("198.51.100.1/24"))
 	must(t, err)
-	if opened != 6 {
-		t.Errorf("the zone and Docker's chain were opened %d times, want 6: the zone before and after the gateways, then Docker's chain", opened)
+	if opened != 2 {
+		t.Errorf("Docker's chain was opened %d times, want 2", opened)
 	}
 }
 
@@ -181,6 +180,29 @@ func TestCreateNetworkRefusals(t *testing.T) {
 			name: "a workstation that does not forward", spec: networkSpec("198.51.100.1/24"),
 			prepare: func(sys *fakeSystem) { sys.forwarding = false },
 			code:    protocol.CodeUnsupported, reason: "sysctl -w net.ipv4.ip_forward=1",
+		},
+		{
+			name: "firewalld without the interfaces in its zone", spec: networkSpec("198.51.100.1/24"),
+			prepare: func(sys *fakeSystem) { sys.binding.Runtime, sys.binding.Permanent = false, false },
+			code:    protocol.CodeUnsupported,
+			reason:  "does not hold the interfaces a8s+; as root, run: firewall-cmd --permanent --zone=trusted --add-interface=a8s+ && firewall-cmd --zone=trusted --add-interface=a8s+",
+		},
+		{
+			name: "firewalld with the interfaces in its zone until its next reload", spec: networkSpec("198.51.100.1/24"),
+			prepare: func(sys *fakeSystem) { sys.binding.Permanent = false },
+			code:    protocol.CodeUnsupported,
+			reason:  "only until its next reload; as root, run: firewall-cmd --permanent --zone=trusted --add-interface=a8s+",
+		},
+		{
+			name: "firewalld with the interfaces in its zone from its next reload", spec: networkSpec("198.51.100.1/24"),
+			prepare: func(sys *fakeSystem) { sys.binding.Runtime = false },
+			code:    protocol.CodeUnsupported,
+			reason:  "only from its next reload; as root, run: firewall-cmd --zone=trusted --add-interface=a8s+",
+		},
+		{
+			name: "a firewalld too old for an interface wildcard", spec: networkSpec("198.51.100.1/24"),
+			prepare: func(sys *fakeSystem) { sys.binding.Version = "0.6.3" },
+			code:    protocol.CodeUnsupported, reason: "firewalld 0.6.3 does not match an interface wildcard",
 		},
 		{
 			name: "ufw", spec: networkSpec("198.51.100.1/24"),
@@ -430,9 +452,6 @@ func TestCreateVSwitchMakesTheVLANInterfaceAndWidensTheNAT(t *testing.T) {
 	if link.Kind != "vlan" || link.Parent != "a8s0" || link.VLAN != 4000 || !reflect.DeepEqual(link.Addresses, prefixes("192.0.2.1/29")) {
 		t.Errorf("the VLAN interface is %+v", link)
 	}
-	if !sys.trusted["a8s0.4000"] {
-		t.Errorf("trusted interfaces are %v", sys.trusted)
-	}
 	if got := sys.masquerade["autark8s_dev_0"]; !reflect.DeepEqual(got, prefixes("192.0.2.0/29", "198.51.100.0/24")) {
 		t.Errorf("masqueraded sources are %v", got)
 	}
@@ -587,8 +606,8 @@ func TestRemoveNetworkRemovesWhatTheDaemonMadeAndNothingElse(t *testing.T) {
 	if want := []string{"a8s0-guest", "a8s1", "eth0"}; !reflect.DeepEqual(names, want) {
 		t.Errorf("the links left are %v, want %v", names, want)
 	}
-	if !reflect.DeepEqual(sys.trusted, map[string]bool{"a8s1": true}) || !reflect.DeepEqual(sys.docker, map[string]bool{"a8s1": true}) {
-		t.Errorf("trusted %v, docker %v", sys.trusted, sys.docker)
+	if !reflect.DeepEqual(sys.docker, map[string]bool{"a8s1": true}) {
+		t.Errorf("docker %v", sys.docker)
 	}
 	if _, kept := sys.masquerade["autark8s_dev_0"]; kept || len(sys.masquerade) != 1 {
 		t.Errorf("masquerade tables left: %v", sys.masquerade)
@@ -613,8 +632,8 @@ func TestRemoveNetworkClearsRulesLeftAfterTheBridgeIsGone(t *testing.T) {
 		delete(sys.links, name)
 	}
 	must(t, m.RemoveNetwork(context.Background(), 0, testUID))
-	if len(sys.masquerade) != 0 || len(sys.docker) != 0 || len(sys.trusted) != 0 {
-		t.Errorf("masquerade %v, docker %v, trusted %v", sys.masquerade, sys.docker, sys.trusted)
+	if len(sys.masquerade) != 0 || len(sys.docker) != 0 {
+		t.Errorf("masquerade %v, docker %v", sys.masquerade, sys.docker)
 	}
 }
 
@@ -658,8 +677,8 @@ func TestARemoveCutOffLeavesNoUplinkWithoutTheRules(t *testing.T) {
 			}
 		}
 		must(t, m.RemoveNetwork(ctx, 0, testUID))
-		if len(sys.links) != 0 || len(sys.guarded) != 0 || len(sys.docker) != 0 || len(sys.trusted) != 0 {
-			t.Errorf("cut off at change %d: a repeat leaves links %v, rules %v, docker %v, trusted %v", failing, sys.links, sys.guarded, sys.docker, sys.trusted)
+		if len(sys.links) != 0 || len(sys.guarded) != 0 || len(sys.docker) != 0 {
+			t.Errorf("cut off at change %d: a repeat leaves links %v, rules %v, docker %v", failing, sys.links, sys.guarded, sys.docker)
 		}
 	}
 }
@@ -685,16 +704,15 @@ func TestARequestThatAddsToANetworkPutsItsRulesBack(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			sys, m := madeNetwork(t)
 			must(t, sys.DeleteNetworkRules(ctx, "autark8s_dev_0"))
-			must(t, sys.UntrustNetwork(ctx, "a8s0"))
 			sys.before = func(_ context.Context, change string) error {
-				if change != "TrustInterface" && change != "SetNetworkRules" && uplinkWithoutRules(sys) {
+				if change != "SetNetworkRules" && uplinkWithoutRules(sys) {
 					return fmt.Errorf("%s ran while the rules were missing", change)
 				}
 				return nil
 			}
 			must(t, request(m))
-			if sys.guarded["autark8s_dev_0"] != "a8s0" || !sys.trusted["a8s0"] || !sys.trusted["a8s0.4000"] {
-				t.Errorf("rules %v, trusted %v", sys.guarded, sys.trusted)
+			if sys.guarded["autark8s_dev_0"] != "a8s0" {
+				t.Errorf("rules %v", sys.guarded)
 			}
 		})
 	}
@@ -736,5 +754,48 @@ func TestAMarkedTapOfAnotherBridgeOrUserIsNotFinished(t *testing.T) {
 	wantError(t, err, protocol.CodeConflict, "a8s0-h6 belongs to another user")
 	if sys.links["a8s0-h5"].Master != "virbr0" || sys.links["a8s0-h6"].Master != "" {
 		t.Errorf("the taps changed: %+v %+v", sys.links["a8s0-h5"], sys.links["a8s0-h6"])
+	}
+}
+
+func TestFirewalldVersionsThatMatchAWildcardPass(t *testing.T) {
+	for _, version := range []string{"0.6.4", "0.7.0", "1.0.0", "2.5.2", "an unknown build"} {
+		sys := newFakeSystem()
+		sys.binding.Version = version
+		_, err := NewManager(sys).CreateNetwork(context.Background(), 0, testUID, networkSpec("198.51.100.1/24"))
+		if err != nil {
+			t.Errorf("firewalld %s: %v", version, err)
+		}
+	}
+}
+
+func TestFirewalldThatDoesNotRunNeedsNoBinding(t *testing.T) {
+	sys := newFakeSystem()
+	sys.binding = FirewalldBinding{}
+	_, err := NewManager(sys).CreateNetwork(context.Background(), 0, testUID, networkSpec("198.51.100.1/24"))
+	must(t, err)
+}
+
+func TestRequestsThatMakeAnInterfaceAreRefusedWithoutTheBinding(t *testing.T) {
+	ctx := context.Background()
+	requests := map[string]func(m *Manager) error{
+		"create uplink": func(m *Manager) error {
+			_, err := m.CreateUplink(ctx, 0, 8, testUID)
+			return err
+		},
+		"create vSwitch": func(m *Manager) error {
+			_, err := m.CreateVSwitch(ctx, 0, 4001, testUID, vswitchSpec("10.9.0.1/24"))
+			return err
+		},
+	}
+	for name, request := range requests {
+		t.Run(name, func(t *testing.T) {
+			sys, m := madeNetwork(t)
+			sys.binding.Permanent = false
+			before := snapshot(sys)
+			wantError(t, request(m), protocol.CodeUnsupported, "only until its next reload; as root, run: firewall-cmd --permanent --zone=trusted --add-interface=a8s+")
+			if after := snapshot(sys); !reflect.DeepEqual(before, after) {
+				t.Errorf("the refused request changed the workstation: %+v", after)
+			}
+		})
 	}
 }

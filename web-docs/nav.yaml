@@ -20,6 +20,15 @@ sections:
       - page: docs/cli/autark8s-hetzner-auction-watch.md
         label: autark8s-hetzner-auction-watch
       - glob: docs/cli/*.md
+  - label: Playbooks
+    route: playbooks
+    pages:
+      - docs/reference/playbooks/install.md
+      - docs/reference/playbooks/storage.md
+      - docs/reference/playbooks/host.md
+      - docs/reference/playbooks/update.md
+      - docs/reference/playbooks/reboot.md
+      - glob: docs/reference/playbooks/*.md
   - label: Capabilities
     route: capabilities
     pages:
