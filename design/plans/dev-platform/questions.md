@@ -11,6 +11,4 @@
 | Q15 | A stand-in for a registry and its mirrors: Flux takes the platform as an OCI artifact, and a platform under development is not published. Section 7 has none.                                  | Design      |
 | Q16 | Which Git service: a bare repository served over SSH or HTTPS, or a ready-made host such as Forgejo? And how does the project's repository get there: a push, or a mirror of the working tree? | Design      |
 | Q19 | How does a project hand its private CA's root to the API server on Talos, Grafana and kubelogin? One setting, or one per consumer?                                                             | Design      |
-| Q22 | What are the CLI and the engine daemon called, and what do provider IDs look like? Names a person types.                                                                                       | Ahmed       |
-| Q23 | Where do a server's base OS image and the rescue system come from, and which does a new server boot?                                                                                           | Design      |
-| Q24 | Which SQLite driver: one in pure Go, or the C library through cgo?                                                                                                                             | Design      |
+| Q23 | Where does a server's base OS image come from: a file the person names, or images the engine fetches and keeps?                                                                                | Design      |
