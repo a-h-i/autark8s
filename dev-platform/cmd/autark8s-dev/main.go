@@ -23,16 +23,16 @@ import (
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
-const usage = `Usage: autark8s-dev namespace <command>
-
-Commands:
-  namespace create <name> --gateway <address/prefix> [--gateway ...] [--json]
-                            record a namespace and make its network
-  namespace ls [--json]     list every namespace, and whether its network is on the workstation
-  namespace up <name> [--json]
-                            make a namespace's network again, as after a restart of the workstation
-  namespace rm <name>       remove a namespace's network, then the namespace
-`
+const usage = "Usage: autark8s-dev namespace <command>\n\n" +
+	"Commands:\n" +
+	"  namespace create <name> --gateway <address/prefix> [--gateway ...] [--json]\n" +
+	"      record a namespace and make its network\n" +
+	"  namespace ls [--json]\n" +
+	"      list every namespace, and whether its network is on the workstation\n" +
+	"  namespace up <name> [--json]\n" +
+	"      make a namespace's network again, as after a restart of the workstation\n" +
+	"  namespace rm <name>\n" +
+	"      remove a namespace's network, then the namespace\n"
 
 func main() {
 	os.Exit(run(context.Background(), os.Args[1:], os.Stdout, os.Stderr))
