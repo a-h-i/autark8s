@@ -8,7 +8,7 @@
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
-  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
+  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX TF_PLUGIN_CACHE_DIR
   co=$BATS_TEST_TMPDIR/checkout
   seen=$BATS_TEST_TMPDIR/seen
   mkdir -p "$co/scripts" "$co/autark8s-tools/lib" "$BATS_TEST_TMPDIR/bin"
@@ -27,6 +27,8 @@ setup() {
 echo "tree \$2" >> "$seen"
 (cd "\$2" && find . -type f | sort) >> "$seen"
 cat "\$2/a.txt" >> "$seen"
+echo "providers \$TF_PLUGIN_CACHE_DIR" >> "$seen"
+: > "\$TMPDIR/left-by-a-task"
 exit \${STUB_STATUS:-0}
 STUB
   chmod +x "$BATS_TEST_TMPDIR/bin/mise"
@@ -55,9 +57,19 @@ zero=0000000000000000000000000000000000000000
   grep -qE "^tree .*/$head\$" "$seen"
 }
 
-@test "fails when the checks fail on the pushed commit" {
-  STUB_STATUS=1 run push "$head" "$zero"
+@test "a push from a worktree caches OpenTofu's providers in the main checkout" {
+  git -C "$co" worktree add -q "$BATS_TEST_TMPDIR/wt"
+  run bash -c 'printf "refs/heads/wt %s refs/heads/wt %s\n" "$1" "$2" | (cd "$3" && scripts/pre-push)' _ "$head" "$zero" "$BATS_TEST_TMPDIR/wt"
+  [ "$status" -eq 0 ]
+  grep -qx "providers $(cd "$co" && pwd -P)/.cache/tofu-providers" "$seen"
+  [ -d "$co/.cache/tofu-providers" ]
+}
+
+@test "fails when the checks fail on the pushed commit, and removes what they left in TMPDIR" {
+  mkdir "$BATS_TEST_TMPDIR/tmp"
+  STUB_STATUS=1 TMPDIR=$BATS_TEST_TMPDIR/tmp run push "$head" "$zero"
   [ "$status" -eq 1 ]
+  [ -z "$(ls -A "$BATS_TEST_TMPDIR/tmp")" ]
 }
 
 @test "checks nothing when the push only deletes a branch" {

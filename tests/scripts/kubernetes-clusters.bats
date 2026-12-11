@@ -12,7 +12,7 @@ setup() {
   source "$repo/autark8s-tools/lib/lib.sh"
   project=$BATS_TEST_TMPDIR/project
   mkdir "$project"
-  cp -r "$repo/fixture-projects/forgejo/autark8s.yaml" "$repo/fixture-projects/forgejo/topology" "$repo/fixture-projects/forgejo/kubernetes" "$project/"
+  cp -R "$repo/fixture-projects/forgejo/autark8s.yaml" "$repo/fixture-projects/forgejo/topology" "$repo/fixture-projects/forgejo/kubernetes" "$project/"
   export AUTARK8S_PLATFORM=$repo/kubernetes REPO_ROOT=$project HOME=$BATS_TEST_TMPDIR
   clusters=$project/kubernetes
   cd "$project"
@@ -39,14 +39,16 @@ compose() {
 # the Components its spec.components lists, and the variables of its cluster-vars and of the settings next to it
 # substituted strictly, as Flux does.
 base_build() {
-  local dir=$1 w vars
+  local dir=$1 w vars rc=0
   w=$(compose "$dir")
   {
     printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - kubernetes/autark8s/cluster\ncomponents:\n'
     yq -N 'select(.kind == "Kustomization") | (.spec.components // [])[] | "  - kubernetes/autark8s/cluster/" + .' "$dir/${dir##*/}.autark8s.yaml"
   } >"$w/kustomization.yaml"
   mapfile -t vars < <(yq -N '.data | to_entries | .[] | .key + "=" + .value' "$dir/cluster-vars.yaml" "$clusters"/settings/*-vars.yaml)
-  kustomize build "$w" | env -i "${vars[@]}" "$(command -v flux)" envsubst --strict
+  kustomize build "$w" | env -i "${vars[@]}" "$(command -v flux)" envsubst --strict || rc=$?
+  rm -rf -- "$w"
+  return "$rc"
 }
 
 # paths <cluster dir>: the four paths the cluster's base build names itself in, one "name path" line each:

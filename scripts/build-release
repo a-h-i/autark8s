@@ -35,7 +35,7 @@ root=$(cd "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 
 epoch=$(git -C "$root" log -1 --format=%ct "$tag^{commit}" 2>/dev/null || echo 946684800)
 touch_stamp=$(date -u -d "@$epoch" +%Y%m%d%H%M.%S 2>/dev/null || date -u -r "$epoch" +%Y%m%d%H%M.%S)
-if tar --version 2>/dev/null | grep -q 'GNU tar'; then
+if tar --version 2>/dev/null | grep 'GNU tar' >/dev/null; then
   owner=(--owner=0 --group=0 --numeric-owner)
 else
   owner=(--format ustar --uid 0 --gid 0 --uname '' --gname '' --numeric-owner)

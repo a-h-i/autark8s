@@ -148,3 +148,54 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
 - **Why HTTP with JSON:** Go's standard library is enough, `curl --unix-socket` debugs it, and the web server can speak it.
 - **Rejected:** gRPC, which brings a code generator and a dependency into a daemon that runs as root, for streaming the six requests do not need.
 - **Tracked in:** #208.
+
+## 2026-12-10: four rules for the root daemon, from its review
+
+- **Decided (Ahmed, on the lead's recommendation, after a review of #211):**
+  - **Every request checks the caller.** A user attaches, detaches, routes and removes only on a network they made.
+  - **Forged source addresses are dropped.** A packet entering from a network's bridge with a source outside that network's ranges goes no further. The bridge stays in firewalld's `trusted` zone for now (Q20).
+  - **The overlap check ignores routes that cover everything,** such as a default route or a VPN's two half-default routes.
+  - **The daemon does not turn forwarding on.** It refuses to create a network while forwarding is off, and says so.
+- **Accepted for now:** any member of the group can route an `.internal` domain for every user of the workstation.
+- **Why no forwarding switch:** SELinux refused the unit the one path it needed for it, and a daemon that writes no sysctl is narrower.
+
+## 2026-12-10: the network's rules need nothing to survive a reload (Q20)
+
+- **Found, not decided:** on the workstation, a firewalld reload and a Docker restart left the network working with nothing put back ([findings.md](findings.md)). So the daemon installs no permanent zone and keeps no state to restore from. Q20 is closed.
+- **Holds for:** firewalld 2.5.2 and Docker 29.10.1 on Fedora 45. Another firewall is Q21.
+
+## 2026-12-10: a network forwards no IPv6
+
+- **Decided (Ahmed, confirming the lead's brief to the worker on #211):** the workstation drops IPv6 forwarded from a network's bridge and its VLAN interfaces. IPv6 to the workstation itself stays.
+- **Why:** the forged-source rule matched IPv4 only, IPv6 forwarding is on on the workstation, and a network has no IPv6 range to allow.
+- **Changes when:** a network gets an IPv6 range. Then the rule becomes the same source check as for IPv4.
+
+## 2026-12-10: what the root daemon's second review leaves open
+
+- **Decided (Ahmed, on the lead's recommendation, after a second review of #211):**
+  - **Fixed in #211:** the owner of a network cannot switch off its drop rules, and a repeated create finishes a link left half made.
+  - **A follow-up issue, not #211:** with `br_netfilter` loaded, the drop rules also apply to traffic between the VMs of one network. It must be fixed before a cluster runs on a network.
+  - **Accepted for now:** the cap on connections is one for all users, so one member of the group can lock out the others; and any member can delete an empty interface named like a network's that root made by hand.
+  - **Left to Q21:** whether the unit works on a workstation with legacy iptables.
+
+## 2026-12-10: no Robot stand-in, now or later (Q17)
+
+- **Decided (Ahmed, on the lead's recommendation):** the dev platform gets no Robot stand-in, and none is planned as a later adapter. `autark8s-robot` is covered by its own tests. Q17 is closed.
+- **Why:** a stand-in is a second implementation of the Robot API that we would maintain, and it proves only that our two halves agree. The client's calls are covered at less cost by its own tests, and a Hetzner-shaped piece on the dev platform works against the provider-neutral flow.
+- **Cost:** the Hetzner-specific sequence never runs end to end on a workstation. Only a real server proves it.
+- **Changes when (lead):** `autark8s-robot` grows logic around Robot's behaviour, such as retries or recovery from a half-finished order, and that logic breaks in practice.
+
+## 2026-12-10: the issuer is `acme-dns01` in every project (Q18)
+
+- **Decided (Ahmed, on the lead's recommendation):** the platform's issuer is named `acme-dns01`, the same in every project, with its ACME server and CA bundle as settings. Q18 is closed.
+- **Why:** the name says how ownership is proven, which holds whichever CA is behind it. One name keeps the apps' manifests the same on the dev platform and in production, and serves an adopter with a private CA.
+- **Rejected:** keeping `letsencrypt-dns01` with a settable server, because the name is then wrong for any other CA; and an issuer on the dev platform only (`autark8s-dev-issuer` was proposed), because the apps would need an issuer setting per cluster and the dev platform would stop matching production.
+- **Cost:** a breaking change. An adopter's own Certificates that name `letsencrypt-dns01` must be renamed. The platform names it in about 42 places over 20 files.
+- **The old name stays as an alias for a couple of releases (Ahmed),** so an adopter's Certificates keep working while they rename.
+
+## 2026-12-10: the first iteration supports firewalld on Fedora only (Q21)
+
+- **Decided (Ahmed, on the lead's recommendation):** the root daemon handles firewalld and Docker's chain, and refuses a workstation with `ufw` with a clear message. Another firewall is a later path, once Fedora is right. Q21 is closed.
+- **Why:** everything proven is on Fedora with firewalld, and `ufw` cannot be proven on the workstation at hand. It would be a second code path in a root daemon.
+- **Cost:** a contributor or an evaluator on Ubuntu or Debian with `ufw` cannot use the first iteration.
+- **Also waits for that path:** whether the unit works with legacy iptables, and a workstation with no firewall, which should work and is not proven.

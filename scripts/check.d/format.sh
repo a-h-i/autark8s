@@ -20,7 +20,7 @@ check_format() {
 
 # format_compare <tmp>: copies the tree into <tmp>/tree, formats the copy and names each file that changed.
 format_compare() {
-  local tmp=$1 copy=$1/tree file collections= dir dirs=() bad=()
+  local tmp=$1 copy=$1/tree file collections='' dir dirs=() bad=()
   mkdir -- "$copy" || return 1
   check_files >"$tmp/files"
   if ! (cd "$REPO_ROOT" && tar -cf - -T "$tmp/files") | tar -xf - -C "$copy"; then

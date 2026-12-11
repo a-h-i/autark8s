@@ -4,17 +4,15 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Tests for the Alloy base, its signal and write components, and the ingest
-# URL a writer cluster reads. They run on a copy of the reference project and of the platform.
+# URL a writer cluster reads. They run on a copy of the reference project and on the repo's platform files.
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   source "$repo/autark8s-tools/lib/lib.sh"
   project=$BATS_TEST_TMPDIR/project
-  platform=$BATS_TEST_TMPDIR/platform
   mkdir "$project"
-  cp -r "$repo/fixture-projects/forgejo/autark8s.yaml" "$repo/fixture-projects/forgejo/kubernetes" "$project/"
-  cp -r "$repo/kubernetes" "$platform"
-  export AUTARK8S_PLATFORM=$platform REPO_ROOT=$project HOME=$BATS_TEST_TMPDIR
+  cp -R "$repo/fixture-projects/forgejo/autark8s.yaml" "$repo/fixture-projects/forgejo/kubernetes" "$project/"
+  export AUTARK8S_PLATFORM=$repo/kubernetes REPO_ROOT=$project HOME=$BATS_TEST_TMPDIR
   unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
   cd "$project"
 }

@@ -74,6 +74,7 @@ check_tools() {
 
 # `mise install --locked` for the tools in mise.toml and its included files only. Naming them keeps
 # the lockfile check, and leaves out the user's own tools.
+# shellcheck disable=SC2329 # `check` calls it by name
 install_locked() {
   local -a tools=()
   local tool
@@ -84,15 +85,18 @@ install_locked() {
 }
 
 # The bash that `#!/usr/bin/env bash` finds is 5 or later.
+# shellcheck disable=SC2329 # `check` calls it by name
 bash_5() {
   bash -c '((BASH_VERSINFO[0] >= 5))'
 }
 
+# shellcheck disable=SC2329 # `check` calls it by name
 runtime_on_tmpfs() {
   [[ -n ${XDG_RUNTIME_DIR:-} ]] \
     && [[ $(findmnt -no FSTYPE --target "$XDG_RUNTIME_DIR" 2>/dev/null) == tmpfs ]]
 }
 
+# shellcheck disable=SC2329 # `check` calls it by name
 runtime_on_ram_disk() {
   [[ -n ${XDG_RUNTIME_DIR:-} ]] && on_ram_disk "$XDG_RUNTIME_DIR"
 }

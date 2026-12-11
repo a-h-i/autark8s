@@ -10,7 +10,7 @@
 # kustomize.toolkit.fluxcd.io/substitute: disabled. Flux blanks the operator
 # forms too (${X%/}, ${1}); it leaves the unbraced $labels and $value alone.
 check_substitution() {
-  local known f c d dir built line id refs ref inner bad=0
+  local known f d dir built line id refs ref inner bad=0
   local renderer
   renderer=$(command -v autark8s-render-cluster-vars) || {
     echo "autark8s-render-cluster-vars is not on PATH"
@@ -21,7 +21,7 @@ check_substitution() {
     [[ -f $f ]] || continue
     known=$(printf '%s\n%s\n' "$known" "$(yq '.data | keys | .[]' "$f")" | sort -u)
   done
-  while IFS=$'\t' read -r c d dir; do
+  while IFS=$'\t' read -r _ d dir; do
     built=$(kustomize build "$dir" 2>/dev/null) || continue # the kustomize check reports it
     while IFS=$'\t' read -r id line; do
       refs=$(grep -oE '\$\{[^}]*\}' <<<"$line" | sort -u) || continue

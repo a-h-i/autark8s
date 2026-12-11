@@ -12,7 +12,7 @@ setup() {
   source "$repo/autark8s-tools/lib/lib.sh"
   project=$BATS_TEST_TMPDIR/project
   mkdir "$project"
-  cp -r "$repo/fixture-projects/forgejo/autark8s.yaml" "$repo/fixture-projects/forgejo/kubernetes" "$project/"
+  cp -R "$repo/fixture-projects/forgejo/autark8s.yaml" "$repo/fixture-projects/forgejo/kubernetes" "$project/"
   export AUTARK8S_PLATFORM=$repo/kubernetes REPO_ROOT=$project HOME=$BATS_TEST_TMPDIR project
   export -f built compose_cluster platform_dir project_root die
   unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
@@ -27,6 +27,7 @@ built() {
   compose_cluster "$2" "$w" || return 1
   mapfile -t vars < <(yq -N '.data | to_entries | .[] | .key + "=" + .value' "$project/kubernetes/$2/cluster-vars.yaml" "$project"/kubernetes/settings/*-vars.yaml)
   out=$(kustomize build "$w/kubernetes/$2/$1")
+  rm -rf -- "$w"
   {
     yq 'select(.metadata.annotations["kustomize.toolkit.fluxcd.io/substitute"] != "disabled")' <<<"$out" | env -i "${vars[@]}" "$(command -v flux)" envsubst --strict
     echo '---'

@@ -128,10 +128,12 @@ phase_security() {
     echo "security: Flux's infra-configs applies the policies; leaving them alone"
     return
   fi
-  local vars_rel=$(cluster_dir "$cluster")/cluster-vars.yaml
+  local vars_rel
+  vars_rel=$(cluster_dir "$cluster")/cluster-vars.yaml
   local vars_file=$root/$vars_rel
   local settings=("$root/$(settings_dir)"/*-vars.yaml)
-  local dir=$work/tree/$(cluster_layer_dir "$cluster" configs)/security
+  local dir
+  dir=$work/tree/$(cluster_layer_dir "$cluster" configs)/security
   [[ -d $dir ]] || dir=$platform/configs/security
   [[ -f $vars_file ]] || die "no $vars_rel"
 

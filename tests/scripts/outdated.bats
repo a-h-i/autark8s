@@ -12,7 +12,7 @@ setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx" "$BATS_TEST_TMPDIR/bin"
-  mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
+  mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx" || return
   echo '{"extends": ["config:recommended"], "packageRules": [{"matchPackageNames": ["own/**"], "enabled": false}]}' >"$fx/renovate.json"
   git -C "$fx" init -q
   git -C "$fx" remote add origin git@github.com:org/repo.git
@@ -126,7 +126,7 @@ SH
 @test "outdated --open-prs refuses to run without a GitHub token" {
   printf '#!/usr/bin/env bash\nexit 1\n' >"$BATS_TEST_TMPDIR/bin/gh"
   chmod +x "$BATS_TEST_TMPDIR/bin/gh"
-  GITHUB_COM_TOKEN= PATH=$BATS_TEST_TMPDIR/bin:$PATH run "$repo/scripts/outdated" --open-prs cilium
+  GITHUB_COM_TOKEN='' PATH=$BATS_TEST_TMPDIR/bin:$PATH run "$repo/scripts/outdated" --open-prs cilium
   [ "$status" -eq 1 ]
   [[ $output == *"needs a GitHub token"* ]]
   [ ! -e "$BATS_TEST_TMPDIR/args" ]

@@ -45,7 +45,7 @@ tree() {
 prepare() {
   tree "$1"
   kept=$BATS_TEST_TMPDIR/kept.img
-  cd "$work"
+  cd "$work" || return
   PATH=$stubs:$PATH TREE_DIR=$BATS_TEST_TMPDIR/tree KEPT=$kept run sh "$repo/ansible/ansible_collections/autark8s/host/roles/install/files/prepare-jump.sh" http://tree ""
 }
 

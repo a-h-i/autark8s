@@ -1,3 +1,4 @@
+# shellcheck shell=bash disable=SC2154 # a kickstart fragment: its variables are set where the template includes it
 # The kickstart's %post, in the installer: the name the installed system's udev gives the uplink, for its initramfs.
 card=
 for n in /sys/class/net/*; do

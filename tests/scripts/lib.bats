@@ -17,7 +17,7 @@ setup() {
   export HOME=$home
   unset AUTARK8S_PROJECT
   touch "$fx/autark8s.yaml"
-  cd "$fx"
+  cd "$fx" || return
   printf 'name: t\nnetwork:\n  gateway: 192.0.2.10\n' >"$fx/topology/clusters/t.yaml"
   cat >"$fx/topology/clusters/v.yaml" <<'EOF'
 name: v
@@ -547,7 +547,7 @@ verify_block() {
   [ "$output" = "$home/cache/autark8s/kubernetes/abc" ]
   [ "$(cat "$output/cluster")" = other ]
   [ "$(ls -A "$output")" = cluster ]
-  [ -z "$(ls -A "$home/cache/autark8s/kubernetes" | grep -v '^abc$')" ]
+  [ -z "$(find "$home/cache/autark8s/kubernetes" -mindepth 1 -maxdepth 1 ! -name abc)" ]
 }
 
 @test "platform_dir verifies nothing when the file has no verify block" {
