@@ -199,3 +199,48 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
 - **Why:** everything proven is on Fedora with firewalld, and `ufw` cannot be proven on the workstation at hand. It would be a second code path in a root daemon.
 - **Cost:** a contributor or an evaluator on Ubuntu or Debian with `ufw` cannot use the first iteration.
 - **Also waits for that path:** whether the unit works with legacy iptables, and a workstation with no firewall, which should work and is not proven.
+
+## 2026-12-11: the root daemon merges as proven on Fedora
+
+- **Decided (Ahmed, on the lead's recommendation, after a third review of #211):** #211 merges at `8dd4dee`. Its fifth live run passed, and a review found the fixes for the owner switching off a network's drop rules and for half-made links to hold.
+- **Goes with #218, not #211:** a network create that answers success when its timeout lands on Docker's accept rules, leaving traffic blocked until the request is repeated; and a test that the drop rules exist before Docker's rules open.
+- **Accepted:** a caller who disconnects keeps a connection slot until the request ends, up to a minute.
+- **Not proven:** a workstation without firewalld or Docker, two users on one workstation, a reboot, and the firewalld reload and Docker restart on the last commit (they passed on `3fdcbe5`).
+
+## 2026-12-11: the engine is a local provider, not something a project is applied to
+
+- **Decided (Ahmed):**
+  - **The engine knows nothing of autark8s projects.** It takes a server's hardware and addresses, creates it and returns a provider ID. It creates a vSwitch and returns a provider ID, and attaches and detaches servers.
+  - **Servers live like Docker's containers:** one exists until it is removed or pruned, a listing shows what exists, and a server is stopped and started.
+  - **Namespaces.** Each isolates one environment, so two projects run on one engine at once, and removing one leaves the other alone.
+  - **A namespace's ranges and domains are added and removed over its life,** not declared at once.
+  - **The engine's record is durable and lightweight, such as SQLite,** not a folder of files per namespace.
+  - **Everything beside the servers is per namespace:** DNS, the ACME server, S3, Git and OIDC. Only the CA's root is one for the engine, so it is trusted once.
+- **Follows (lead):**
+  - Something outside the engine reads a project and turns its topology into the engine's calls. This replaces "apply the project to the dev platform".
+  - A namespace is one network of the root daemon.
+  - After a reboot of the workstation, servers exist and are stopped.
+  - A namespace's services are a third kind of thing beside servers and vSwitches: each is created, has a provider ID and returns its endpoint and credentials.
+- **Limits:** two namespaces cannot use the same address range or the same domain at once. The workstation routes both ranges, and sends a domain to one resolver.
+- **Why per namespace:** removal stops a namespace's processes and deletes its data with nothing shared left behind; two copies of one project use the same zone, bucket and repository names; and hosts reach the workstation only on their own network's gateway.
+
+## 2026-12-11: the root daemon gains removals
+
+- **Decided (Ahmed, on the lead's recommendation):** the decision of 2026-12-10 that six requests are the root daemon's whole surface is reopened for four removals: a routed domain, a host's uplink, a vSwitch, and an address range of a network.
+- **Why:** a namespace's servers, vSwitches, ranges and domains come and go over its life. The daemon as merged adds a domain and removes only a whole network.
+- **What stays:** narrow requests, each checking its own limit, touching only what the daemon made for the caller.
+- **Not checked:** whether a repeated create of a network with a changed list of gateways already changes its ranges.
+
+## 2026-12-11: the root daemon judges only what the workstation routes
+
+- **Decided (Ahmed, confirming the worker's choice on #218):** between the VMs of one network, every source address and both IP families pass, whether or not `br_netfilter` is loaded. The source check and the IPv6 drop apply only to what the workstation routes.
+- **Why:** a provider's switch does not filter between two servers on it. A cluster's nodes talk from pod addresses, and DHCP starts from `0.0.0.0`.
+- **Cost:** one VM can use another's address inside its own network, as on a real switch. Every VM of a network belongs to one user.
+- **Found on the way:** with `br_netfilter` loaded, Docker's IPv6 forward policy also drops what the bridge switches, so the daemon adds an IPv6 exception for traffic that enters and leaves by the same bridge.
+
+## 2026-12-11: what the workstation routes within one network is not checked
+
+- **Decided (Ahmed, on the lead's recommendation, after a review of #234):** the source check and the IPv6 drop apply to traffic that leaves a network. What the workstation routes from a network back into the same network, between two of its subnets or between a vSwitch and its bridge, is not checked.
+- **Narrows:** the rules of 2026-12-10, which said "through the workstation".
+- **Why:** such a packet never leaves the network, and a network belongs to one user. A stricter rule would add logic to the root daemon to protect an environment from itself.
+- **Known gaps in the tests (lead):** the Go test that sends frames between two hosts proves nothing unless `br_netfilter` is loaded, and no automated test runs the IPv6 rule in Docker's chain. Only the live proof with `--br-netfilter` covers both.
