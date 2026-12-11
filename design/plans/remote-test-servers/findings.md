@@ -5,6 +5,8 @@ Facts looked up for the plan, each with where it came from. Checked on 2026-12-1
 ## The first host
 
 - **OVH Kimsufi KS-1:** Intel Xeon-D 1520 (4C/8T, Broadwell, x86-64-v3), 32 GiB of memory, 2 × 480 GB SSD or 2 × 2 TB HDD, 500 Mbps, one public IPv4, and a rescue system. About €17–21 a month depending on region and VAT. Source: [OVHcloud's Kimsufi page](https://eco.ovhcloud.com/pt/kimsufi/).
+- **The range changes often:** confirm the CPU, memory, drives, bandwidth and rescue at order time. Two drives may not be standard on every KS-1.
+- **No console as far as the range shows:** recovery is the rescue system. Confirm at order time; a failed install or unlock has no IPMI or KVM console to fall back on.
 - **No vRack or vSwitch on Kimsufi:** the range has no private network option, so the only path between two boxes is the public internet. Source: OVHcloud's Kimsufi and vRack documentation; the vRack is offered on the higher ranges.
 - **The install needs no Robot:** the documented path starts from any Linux with root over SSH, `kexec` and the tools it lists, and says to boot the provider's rescue system anywhere else. Source: [install-a-host.md](../../../docs/procedures/install-a-host.md), section 1.
 
