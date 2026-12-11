@@ -39,7 +39,7 @@ Today a multi-host cluster is on `br-vlan<vlan>`, a bridge on the provider's VLA
 
 - **A host-level encrypted mesh.** WireGuard between the hosts, carrying a VXLAN or Geneve segment that extends each cluster's bridge. The node NICs are taps on that bridge, so the cluster's node network and Talos's native routing stay as they are.
 - **The host needs no address on the node network.** Its API proxy reaches control planes at their way-out addresses, so extending the bridge is enough.
-- **The MTU stays about 1400.** A 1500 byte path loses 60 bytes to WireGuard, 8 to UDP and 8 to VXLAN, which leaves 1424. The vSwitch is already 1400, so the cluster's MTU does not change. Geneve adds 8 bytes more and is still under 1400.
+- **The MTU is measured, not assumed.** WireGuard and VXLAN add tens of bytes to every packet, and the vSwitch is already 1400. The overlay's bridge may need to be a little lower, and the cluster's MTU follows. Geneve adds 8 bytes more. The first overlay run records the largest MTU that passes.
 - **KubeSpan and Cilium's overlay are not enough alone.** KubeSpan connects nodes, and Cilium's overlay carries pods; neither extends the bridge the host and the public addresses use.
 
 Open in [Q2](questions.md): who configures the mesh, how the keys are distributed, how a new host joins, and whether the overlay is a host role, a Talos extension, or both.
