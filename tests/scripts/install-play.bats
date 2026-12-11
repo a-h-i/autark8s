@@ -115,11 +115,11 @@ def closes(what, limit):
     return n <= int(env(limit, "0"))
 
 mark = lambda name: open(state(name), "a").close()
-INSTALLER, NEW = "ssh-ed25519 AAAAinstaller", "ssh-ed25519 AAAAnewsystem"
+INSTALLER, NEW, RUNNING = "ssh-ed25519 AAAAinstaller", "ssh-ed25519 AAAAnewsystem", "ssh-ed25519 AAAArunning"
 
 # ssh takes the first StrictHostKeyChecking it is given. Before the jump the old system answers anything
-# but a strict check. After it, a connection that checks reaches whatever runs now only when the run's
-# file holds that system's key, and one that doesn't check is recorded.
+# but a strict check. A connection that checks reaches whatever runs now only when the run's file holds that
+# system's key, and one that doesn't check after the jump is recorded.
 checking = re.search(r"StrictHostKeyChecking=(\S+)", args)
 checking = checking.group(1) if checking else "no"
 jumped = os.path.exists(state("jumped"))
@@ -128,12 +128,13 @@ if jumped and checking == "no":
         f.write(cmd + "\n")
 elif jumped or checking == "yes":
     answers = env("STUB_SYSTEM_KEY", NEW) if os.path.exists(state("released")) else INSTALLER
+    answers = answers if jumped else env("STUB_RUNNING_KEY", RUNNING)
     known = re.search(r"UserKnownHostsFile=(\S+)", args)
     try:
         trusted = open(known.group(1)).read()
     except (AttributeError, OSError):
         trusted = ""
-    if not jumped or "autark8s-install %s\n" % answers not in trusted:
+    if "autark8s-install %s\n" % answers not in trusted:
         sys.stderr.write("Host key verification failed.\n")
         sys.exit(255)
 
@@ -333,7 +334,7 @@ nothing_destructive() {
   nothing_destructive
 }
 
-@test "the observation trusts the running system's key for this run only, never the operator's known_hosts" {
+@test "a host with no key in the operator's known_hosts: the observation trusts the running system's key for this run only" {
   play --limit host-1 --check
   [[ "$(cat "$log/ssh")" == *"GlobalKnownHostsFile=/dev/null"* ]]
   [[ "$(cat "$log/ssh")" == *"StrictHostKeyChecking=accept-new"* ]]
@@ -733,7 +734,8 @@ $addr_mirror ssh-ed25519 AAAAnewsystem" ]
   [ -e "$STUB_SERVER/jumped" ]
   rm -rf "$STUB_SERVER" && mkdir "$STUB_SERVER"
   scenario host-1-rescue '.tools_missing = ["cpio"] | .package_managers = ["dnf"]'
-  real_run
+  # The first run wrote the installed system's key to known_hosts; this one starts from a rescue system.
+  real_run -e install_from_rescue=true
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
@@ -885,6 +887,59 @@ $addr_mirror ssh-ed25519 AAAAnewsystem" ]
   }
   [ -e "$STUB_SERVER/released" ]
   [[ "$output" == *"host-1 is installed"* ]]
+}
+
+@test "a host whose key is in the operator's known_hosts is checked against it from the first connection, and installed" {
+  scenario host-1-installed
+  passphrase "$sentinel"
+  printf '%s ssh-ed25519 AAAArunning\n' "$addr1" >>"$HOME/.ssh/known_hosts"
+  real_run -e "$yes"
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  if grep -q "StrictHostKeyChecking=accept-new" "$log/ssh"; then
+    echo "a connection trusted the running system's key on first use:"
+    cat "$log/ssh"; return 1
+  fi
+  [ -e "$STUB_SERVER/released" ]
+  [ "$(cat "$HOME/.ssh/known_hosts")" = "operator-known-hosts-line
+$addr1 ssh-ed25519 AAAAnewsystem" ]
+}
+
+# refused_for_key <known_hosts before>: the run stopped at the key check, before the observation, and changed nothing.
+refused_for_key() {
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"answered with a host key other than the one $HOME/.ssh/known_hosts holds for $addr1"* ]]
+  [[ "$output" == *"-- -e install_from_rescue=true"* ]]
+  [[ "$output" != *"Observe the server, read only"* ]]
+  [ "$(cat "$HOME/.ssh/known_hosts")" = "$1" ]
+  [ ! -e "$STUB_SERVER/ks.in" ]
+  nothing_destructive
+}
+
+@test "a host that answers with another key than the operator's known_hosts holds is refused before the observation, as a dry run too" {
+  scenario host-1-installed
+  passphrase "$sentinel"
+  printf '%s ssh-ed25519 AAAAknown\n' "$addr1" >>"$HOME/.ssh/known_hosts"
+  before=$(cat "$HOME/.ssh/known_hosts")
+  real_run --check
+  refused_for_key "$before"
+  real_run -e "$yes"
+  refused_for_key "$before"
+}
+
+@test "install_from_rescue: a server in a rescue system is trusted on first use whatever key known_hosts holds, and installed" {
+  scenario host-1-rescue
+  passphrase "$sentinel"
+  printf '%s ssh-ed25519 AAAAknown\n' "$addr1" >>"$HOME/.ssh/known_hosts"
+  real_run -e install_from_rescue=true
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [[ "$(cat "$log/ssh")" == *"StrictHostKeyChecking=accept-new"* ]]
+  [ -e "$STUB_SERVER/released" ]
+  [ "$(cat "$HOME/.ssh/known_hosts")" = "operator-known-hosts-line
+$addr1 ssh-ed25519 AAAAnewsystem" ]
 }
 
 @test "a system that answers with another key after the reboot is refused, and known_hosts is left alone" {

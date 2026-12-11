@@ -9,6 +9,9 @@ install_installer_args: ""
 install_system_args: ""
 # Extra ssh options for every connection of the run.
 install_ssh_args: ""
+# true: the server runs a rescue system or a network boot, and is trusted on first use, whatever key known_hosts holds for it.
+# false: a server known_hosts holds a key for must answer with that key.
+install_from_rescue: false
 # Where the new host's SSH key is written, and the name it is written under.
 install_known_hosts_file: "{{ lookup('ansible.builtin.env', 'HOME') }}/.ssh/known_hosts"
 install_known_hosts_name: "{{ ansible_host }}"

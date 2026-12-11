@@ -33,6 +33,12 @@ To start from a rescue system:
 
 - **Anywhere else:** boot the provider's rescue system, or a Linux from the network, with your SSH key for root.
 
+The server's host key:
+
+- When your `~/.ssh/known_hosts` holds a key for `<ip>`, the install checks the server against it before it sends anything, and stops when the server answers with another key.
+- A rescue system or a network boot has a key of its own. Install from one with `-- -e install_from_rescue=true` added to the commands of step 2: the run then trusts the key the server first answers with, as it does for a server with no key in `known_hosts`.
+- A host that may be compromised is installed from a rescue system: an install from its running system trusts that system, which prepares the jump into the installer and could keep the passphrase.
+
 ## 2. The install
 
 `ansible/ansible_collections/autark8s/host/playbooks/install.yml` jumps from that system into AlmaLinux's installer with `kexec`, and the installer installs the host from a kickstart the play writes from the host file. **It erases every drive of the host:** the system drives for the new system, the others so no earlier install on them boots. A system on an array has every drive of the array as its target, as a RAID 1 mirror. It installs only a server that matches its host file. Several hosts can be named: each is judged and installed by itself, and one that is refused or fails leaves the others to finish.
