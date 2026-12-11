@@ -103,6 +103,9 @@ func (m *Manager) CreateUplink(ctx context.Context, network, host int, uid uint3
 	if err := checkHostID(host); err != nil {
 		return none, err
 	}
+	if err := m.checkFirewalld(ctx); err != nil {
+		return none, err
+	}
 	links, bridge, err := m.securedNetwork(ctx, network, uid)
 	if err != nil {
 		return none, err
@@ -136,6 +139,9 @@ func (m *Manager) CreateVSwitch(ctx context.Context, network, vlan int, uid uint
 		return none, err
 	}
 	if err := checkGateways(spec.Gateways); err != nil {
+		return none, err
+	}
+	if err := m.checkFirewalld(ctx); err != nil {
 		return none, err
 	}
 	links, bridge, err := m.securedNetwork(ctx, network, uid)
@@ -533,16 +539,16 @@ func (m *Manager) secure(ctx context.Context, network int, without []netip.Prefi
 	return m.sys.SetNetworkRules(ctx, natTable(network), name, sources)
 }
 
-// checkFirewalld refuses a network while a running firewalld would not hold its interfaces in the zone, now or after
-// its next reload.
+// checkFirewalld refuses a request that makes an interface while a running firewalld would not hold it in the zone, now
+// or after its next reload.
 func (m *Manager) checkFirewalld(ctx context.Context) error {
 	binding, err := m.sys.FirewalldBinding(ctx)
 	if err != nil || !binding.Running {
 		return err
 	}
-	var major, minor int
-	if _, err := fmt.Sscanf(binding.Version, "%d.%d", &major, &minor); err == nil && (major == 0 && minor < 7) {
-		return fail(protocol.CodeUnsupported, "firewalld %s does not match an interface wildcard; the daemon needs firewalld 0.7.0 or later", binding.Version)
+	var major, minor, patch int
+	if _, err := fmt.Sscanf(binding.Version, "%d.%d.%d", &major, &minor, &patch); err == nil && major == 0 && (minor < 6 || minor == 6 && patch < 4) {
+		return fail(protocol.CodeUnsupported, "firewalld %s does not match an interface wildcard; the daemon needs firewalld 0.6.4 or later", binding.Version)
 	}
 	var missing []string
 	if !binding.Permanent {

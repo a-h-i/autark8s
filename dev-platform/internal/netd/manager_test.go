@@ -756,3 +756,46 @@ func TestAMarkedTapOfAnotherBridgeOrUserIsNotFinished(t *testing.T) {
 		t.Errorf("the taps changed: %+v %+v", sys.links["a8s0-h5"], sys.links["a8s0-h6"])
 	}
 }
+
+func TestFirewalldVersionsThatMatchAWildcardPass(t *testing.T) {
+	for _, version := range []string{"0.6.4", "0.7.0", "1.0.0", "2.5.2", "an unknown build"} {
+		sys := newFakeSystem()
+		sys.binding.Version = version
+		_, err := NewManager(sys).CreateNetwork(context.Background(), 0, testUID, networkSpec("198.51.100.1/24"))
+		if err != nil {
+			t.Errorf("firewalld %s: %v", version, err)
+		}
+	}
+}
+
+func TestFirewalldThatDoesNotRunNeedsNoBinding(t *testing.T) {
+	sys := newFakeSystem()
+	sys.binding = FirewalldBinding{}
+	_, err := NewManager(sys).CreateNetwork(context.Background(), 0, testUID, networkSpec("198.51.100.1/24"))
+	must(t, err)
+}
+
+func TestRequestsThatMakeAnInterfaceAreRefusedWithoutTheBinding(t *testing.T) {
+	ctx := context.Background()
+	requests := map[string]func(m *Manager) error{
+		"create uplink": func(m *Manager) error {
+			_, err := m.CreateUplink(ctx, 0, 8, testUID)
+			return err
+		},
+		"create vSwitch": func(m *Manager) error {
+			_, err := m.CreateVSwitch(ctx, 0, 4001, testUID, vswitchSpec("10.9.0.1/24"))
+			return err
+		},
+	}
+	for name, request := range requests {
+		t.Run(name, func(t *testing.T) {
+			sys, m := madeNetwork(t)
+			sys.binding.Permanent = false
+			before := snapshot(sys)
+			wantError(t, request(m), protocol.CodeUnsupported, "only until its next reload; as root, run: firewall-cmd --permanent --zone=trusted --add-interface=a8s+")
+			if after := snapshot(sys); !reflect.DeepEqual(before, after) {
+				t.Errorf("the refused request changed the workstation: %+v", after)
+			}
+		})
+	}
+}

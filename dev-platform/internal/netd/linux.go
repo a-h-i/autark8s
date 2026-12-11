@@ -31,6 +31,8 @@ type ToolError struct {
 	Args    []string
 	Missing bool
 	Stderr  string
+	// ExitCode is the tool's exit status, or -1 when it did not exit.
+	ExitCode int
 }
 
 func (e *ToolError) Error() string {
@@ -62,7 +64,12 @@ func RunTool(ctx context.Context, stdin, tool string, args ...string) (string, e
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
-		return stdout.String(), &ToolError{Tool: tool, Args: args, Stderr: stderr.String() + " (" + err.Error() + ")"}
+		exitCode := -1
+		var exited *exec.ExitError
+		if errors.As(err, &exited) {
+			exitCode = exited.ExitCode()
+		}
+		return stdout.String(), &ToolError{Tool: tool, Args: args, Stderr: stderr.String() + " (" + err.Error() + ")", ExitCode: exitCode}
 	}
 	return stdout.String(), nil
 }
@@ -82,8 +89,10 @@ func NewLinux() *Linux {
 
 const (
 	firewalldZone = "trusted"
-	dockerChain   = "DOCKER-USER"
-	resolveBus    = "org.freedesktop.resolve1"
+	// firewalldNotRunning is firewall-cmd's NOT_RUNNING exit code.
+	firewalldNotRunning = 252
+	dockerChain         = "DOCKER-USER"
+	resolveBus          = "org.freedesktop.resolve1"
 )
 
 type ipLink struct {
@@ -271,8 +280,12 @@ func (l *Linux) UnsupportedFirewall(context.Context) (string, error) {
 // FirewalldBinding reads firewalld's version and whether its zone holds the interfaces' wildcard, at runtime and permanently.
 func (l *Linux) FirewalldBinding(ctx context.Context) (FirewalldBinding, error) {
 	var binding FirewalldBinding
-	if running, err := l.succeeds(ctx, "firewall-cmd", "--state"); !running {
-		return binding, err
+	if _, err := l.Exec(ctx, "", "firewall-cmd", "--state"); err != nil {
+		var tool *ToolError
+		if ctx.Err() == nil && errors.As(err, &tool) && (tool.Missing || tool.ExitCode == firewalldNotRunning) {
+			return binding, nil
+		}
+		return binding, errors.Join(ctx.Err(), err)
 	}
 	binding.Running = true
 	version, err := l.Exec(ctx, "", "firewall-cmd", "--version")
