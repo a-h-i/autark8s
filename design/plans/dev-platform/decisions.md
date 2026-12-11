@@ -270,3 +270,11 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
 - **Cost (lead):** a recovery that starts from a rescue system cannot be tried on the dev platform.
 - **The SQLite driver is whichever is more convenient (Ahmed; Q24).** The lead picks one in pure Go, so the engine builds without a C compiler.
 - **The design of the engine and its twelve steps are approved (Ahmed, #240).**
+
+## 2026-12-11: the bar for the group is to be better than the libvirt group
+
+- **Decided (Ahmed):** the dev platform is a local development tool. Membership of `autark8s-dev` must give less than membership of the `libvirt` group does, which amounts to root. It does not have to withstand a hostile member in every respect.
+- **How to apply (lead):** a finding against the root daemon is weighed against that bar. One that gives a member root, or the whole workstation's traffic, is fixed. One that lets a member disturb another member's environment may be accepted.
+- **A gateway's prefix is capped at about /20 (Ahmed, on the lead's recommendation; #247).** A member could otherwise ask for a network as wide as `10.0.0.0/8` and, on a workstation that reaches private addresses through a default route or a full-tunnel VPN, take that traffic from every user. Found by the nightly security audit of 2026-12-11.
+- **Not decided:** whether a workstation's administrator sets the ranges it allows.
+- **Known and left (from the same audit):** a remove skips the owner check when the bridge is already missing; a routed domain's resolver sits on an unprivileged port, so another local user could listen there while the owner's DNS server is down; the daemon runs unconfined under SELinux.
