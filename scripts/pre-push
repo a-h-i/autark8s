@@ -45,7 +45,8 @@ fi
 # Git may export these for the checkout; tools in the copy would then read the checkout.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
 tmp=$(mktemp -d) || die "mktemp failed"
-trap 'rm -rf -- "$tmp"' EXIT
+# Stopped tests may still be writing their results when mise returns: try again until none is left.
+trap 'for _ in 1 2 3 4 5 6 7 8 9 10; do rm -rf -- "$tmp" 2>/dev/null && break; sleep 1; done' EXIT
 mkdir -- "$tmp/tmp" || die "mkdir failed"
 common=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir) || die "not a git checkout: $root"
 [[ $common == */.git ]] && main=${common%/.git} || main=$root
