@@ -42,7 +42,19 @@
 # - removing one server removes its VM, files and uplink, and leaves the other answering
 # - a file written before a stop is there after a start, which first makes the namespace's network again when it is
 #   missing, as after a restart of the workstation
-# - a server in a recreated first namespace answers SSH, and removing that namespace removes it and leaves the other
+# - a server in a recreated first namespace answers SSH
+# - a vSwitch in each namespace on the same VLAN ID, each on its own VLAN interface with its gateway; the same create
+#   again answers the same vSwitch, and one on a range a namespace or the other vSwitch holds is refused, naming it
+# - two servers attached to the second namespace's vSwitch, which tag the VLAN themselves (the run configures the guests
+#   over SSH), reach each other and the workstation's gateway on it, and the workstation reaches them; a third, not
+#   attached, does not, though it tags the same VLAN; a server of the first namespace is refused an attach to it, and
+#   reaches its own vSwitch's gateway
+# - one attached server detached while it runs no longer reaches the others on the VLAN, and does again once attached
+#   again; after a stop and a start it is still attached and reaches them
+# - the third server attached reaches the others; removed, it is no longer listed on the vSwitch
+# - removing the vSwitch leaves its servers running and reaching each other on their addresses, and leaves the first
+#   namespace's vSwitch, its interface and its server's reach untouched
+# - removing the first namespace removes its server and its vSwitch, and leaves the other
 # - removing the second namespace removes its last server and leaves no bridge and an empty list
 #
 # Then it removes what it made: its namespaces and their servers, the engine's units and binary, the record when it
@@ -78,6 +90,8 @@ engine_socket=${XDG_RUNTIME_DIR:-}/autark8s-dev/engine.sock
 cli=$state/autark8s-dev
 a=engine-live-a b=engine-live-b
 a_gateway=198.51.100.1/24 b_gateway=203.0.113.1/24
+vlan=4000 va_gateway=192.0.2.129/25 vb_gateway=192.0.2.1/25
+s1_vlan=192.0.2.11/25 s4_vlan=192.0.2.12/25 s5_vlan=192.0.2.13/25 s3_vlan=192.0.2.130/25
 cache=${HOST_VM_CACHE:-$root/.cache/host-vm}/engine-live
 debian=https://cloud.debian.org/images/cloud/trixie/latest
 key=$state/id_ed25519
@@ -318,6 +332,92 @@ server_is() {
 # not_listed_server <id>: whether the engine lists no server of that ID.
 not_listed_server() {
   "$cli" server ls --json | jq -e --arg id "$1" '[.servers[] | select(.id == $id)] | length == 0'
+}
+
+# create_vswitch <namespace> <name> <VLAN ID> <gateway...>: creates a vSwitch.
+create_vswitch() {
+  local namespace=$1 name=$2 vlan=$3 gateway gateways=()
+  shift 3
+  for gateway in "$@"; do gateways+=(--gateway "$gateway"); done
+  "$cli" vswitch create --namespace "$namespace" --name "$name" --vlan "$vlan" "${gateways[@]}" --json | jq -c '{id, name, vlan, gateways, state, interface}'
+}
+
+# vswitch_id <namespace> <name>: the ID of the vSwitch of that name in a namespace.
+vswitch_id() {
+  "$cli" vswitch ls --namespace "$1" --json | jq -er --arg name "$2" '.vswitches[] | select(.name == $name) | .id'
+}
+
+# same_vswitch <id> <create_vswitch's arguments...>: whether the same create again answers the vSwitch of that ID.
+same_vswitch() {
+  local id=$1 out
+  shift
+  out=$(create_vswitch "$@") || return 1
+  echo "$out"
+  [[ $(jq -r .id <<<"$out") == "$id" ]]
+}
+
+# refused_vswitch <namespace> <VLAN ID> <gateway> <text>: whether a vSwitch on a range is refused with a message holding the text.
+refused_vswitch() {
+  local out
+  out=$("$cli" vswitch create --namespace "$1" --vlan "$2" --gateway "$3" 2>&1) && return 1
+  echo "$out"
+  [[ $out == *"$4"* ]]
+}
+
+# refused_attach <vSwitch> <server>: whether an attach is refused, saying the two are of different namespaces.
+refused_attach() {
+  local out
+  out=$("$cli" vswitch attach "$1" "$2" 2>&1) && return 1
+  echo "$out"
+  [[ $out == *"its own namespace"* ]]
+}
+
+# attached <vSwitch> <server>: whether the vSwitch lists the server, and the server the vSwitch.
+attached() {
+  "$cli" vswitch show "$1" --json | jq -e --arg id "$2" '.servers | index($id) != null' \
+    && "$cli" server show "$2" --json | jq -e --arg id "$1" '.vswitches | index($id) != null'
+}
+
+# not_attached <vSwitch> <server>: whether the vSwitch does not list the server.
+not_attached() {
+  "$cli" vswitch show "$1" --json | jq -e --arg id "$2" '.servers | index($id) == null'
+}
+
+# not_listed_vswitch <id>: whether the engine lists no vSwitch of that ID.
+not_listed_vswitch() {
+  "$cli" vswitch ls --json | jq -e --arg id "$1" '[.vswitches[] | select(.id == $id)] | length == 0'
+}
+
+# link_holds <interface> <address>: whether an interface of the workstation exists and holds an address.
+link_holds() {
+  ip -brief address show dev "$1" | grep -F -- "$2"
+}
+
+# tag <address> <MAC> <VLAN ID> <address/prefix>: has a server tag a VLAN on its uplink, found by its MAC, with an
+# address on it, as a host does on a provider's vSwitch.
+tag() {
+  on "$1" "ip link del v$3 2>/dev/null; dev=\$(grep -lx '$2' /sys/class/net/*/address | cut -d/ -f5) \
+    && ip link add link \$dev name v$3 type vlan id $3 && ip address add $4 dev v$3 && ip link set v$3 up && ip -brief address show dev v$3"
+}
+
+# reaches <from> <to>: whether a server reaches an address with TCP: a connection made or refused, not a timeout.
+reaches() {
+  on "$1" "out=\$(timeout 5 bash -c '</dev/tcp/$2/22' 2>&1); status=\$?; echo \"status \$status \$out\"; [[ \$status == 0 || \$out == *refused* ]]"
+}
+
+# eventually <command...>: whether a command succeeds within three tries, as when an address is learned again.
+eventually() {
+  local try
+  for try in 1 2 3; do
+    "$@" && return 0
+    ((try < 3)) && sleep 2
+  done
+  return 1
+}
+
+# workstation_reaches <address>: whether the workstation reaches an address with TCP on port 22.
+workstation_reaches() {
+  timeout 5 bash -c "</dev/tcp/$1/22"
 }
 
 # vm_runs <id>: whether systemd runs a server's VM.
@@ -809,15 +909,109 @@ check "the file written before the stop is there" on "$s1_address" grep -qx engi
 check "s1 shows the same hardware" shows "$s1_address" "${s1_shows[@]}"
 gate "stopping and starting s1"
 
-say "a server in $a again, then $a removed"
+say "a server in $a again"
 engine_up
 check "create $a again" "$cli" namespace create "$a" --gateway "$a_gateway"
 check "create server engine-live-s3 in $a" create_server "$a" engine-live-s3 "$s3_address" "$s3_mac" 1024 1 \
   "type=nvme,capacity_gib=8,model=ENGINE LIVE NVME,serial=ELN0003"
 s3=$(server_id engine-live-s3)
 check "s3 answers SSH on $s3_address" wait_ssh "$s3_address"
-net_a=$(network_of "$a")
+gate "the server in $a"
+
+say "a vSwitch on VLAN $vlan in each namespace"
+engine_up
+check "create vSwitch engine-live-vb on VLAN $vlan in $b" create_vswitch "$b" engine-live-vb "$vlan" "$vb_gateway"
+vb=$(vswitch_id "$b" engine-live-vb)
+check "the same create again answers it ($vb)" same_vswitch "$vb" "$b" engine-live-vb "$vlan" "$vb_gateway"
+check "a vSwitch on a range $a holds is refused, naming $a" refused_vswitch "$b" 4001 198.51.100.129/25 "which namespace $a holds"
+check "a vSwitch on a range $vb holds is refused, naming it" refused_vswitch "$a" 4001 192.0.2.65/26 "which vSwitch $vb of namespace $b holds"
+check "create vSwitch engine-live-va on VLAN $vlan in $a" create_vswitch "$a" engine-live-va "$vlan" "$va_gateway"
+va=$(vswitch_id "$a" engine-live-va)
+net_a=$(network_of "$a") net_b=$(network_of "$b")
+check "they are two vSwitches ($vb, $va)" test "$vb" != "$va"
+check "$b's VLAN interface a8s$net_b.$vlan holds $vb_gateway" link_holds "a8s$net_b.$vlan" "$vb_gateway"
+check "$a's VLAN interface a8s$net_a.$vlan holds $va_gateway" link_holds "a8s$net_a.$vlan" "$va_gateway"
+"$cli" vswitch ls | sed 's/^/      /'
+gate "creating the vSwitches"
+
+say "servers attached to $vb, and one that is not"
+s4_address=203.0.113.12 s5_address=203.0.113.13 s4_mac=02:a8:00:00:01:04 s5_mac=02:a8:00:00:01:05
+check "create server engine-live-s4 in $b" create_server "$b" engine-live-s4 "$s4_address" "$s4_mac" 1024 1 "type=nvme,capacity_gib=8"
+check "create server engine-live-s5 in $b" create_server "$b" engine-live-s5 "$s5_address" "$s5_mac" 1024 1 "type=nvme,capacity_gib=8"
+s4=$(server_id engine-live-s4) s5=$(server_id engine-live-s5)
+check "s4 answers SSH on $s4_address" wait_ssh "$s4_address"
+check "s5 answers SSH on $s5_address" wait_ssh "$s5_address"
+gate "booting s4 and s5"
+check "attach s1 to $vb" "$cli" vswitch attach "$vb" "$s1"
+check "attach s4 to $vb" "$cli" vswitch attach "$vb" "$s4"
+check "attach s4 to $vb again" "$cli" vswitch attach "$vb" "$s4"
+check "attach s3 to $va" "$cli" vswitch attach "$va" "$s3"
+check "an attach of s3, of $a, to $vb is refused" refused_attach "$vb" "$s3"
+check "$vb lists s1, and s1 lists $vb" attached "$vb" "$s1"
+check "$vb lists s4, and s4 lists $vb" attached "$vb" "$s4"
+check "$vb does not list s5" not_attached "$vb" "$s5"
+"$cli" vswitch show "$vb" | sed 's/^/      /'
+check "s1 tags VLAN $vlan with $s1_vlan" tag "$s1_address" "$s1_mac" "$vlan" "$s1_vlan"
+check "s4 tags VLAN $vlan with $s4_vlan" tag "$s4_address" "$s4_mac" "$vlan" "$s4_vlan"
+check "s5 tags VLAN $vlan with $s5_vlan" tag "$s5_address" "$s5_mac" "$vlan" "$s5_vlan"
+check "s3 tags VLAN $vlan with $s3_vlan" tag "$s3_address" "$s3_mac" "$vlan" "$s3_vlan"
+gate "attaching the servers"
+check "s1 reaches s4 on the VLAN" eventually reaches "$s1_address" "${s4_vlan%/*}"
+check "s4 reaches s1 on the VLAN" eventually reaches "$s4_address" "${s1_vlan%/*}"
+check "s1 reaches the workstation's gateway ${vb_gateway%/*} on the VLAN" eventually reaches "$s1_address" "${vb_gateway%/*}"
+check "s4 reaches the workstation's gateway on the VLAN" eventually reaches "$s4_address" "${vb_gateway%/*}"
+check "the workstation reaches s1 on the VLAN" eventually workstation_reaches "${s1_vlan%/*}"
+check_not "s5, not attached, does not reach s1 on the VLAN it tags" reaches "$s5_address" "${s1_vlan%/*}"
+check_not "s5 does not reach the workstation's gateway on it" reaches "$s5_address" "${vb_gateway%/*}"
+check "s3 reaches its own vSwitch's gateway ${va_gateway%/*}" eventually reaches "$s3_address" "${va_gateway%/*}"
+gate "reaching on the VLAN"
+
+say "s4 detached while it runs, and attached again"
+check "detach s4" "$cli" vswitch detach "$vb" "$s4"
+check "detach s4 again" "$cli" vswitch detach "$vb" "$s4"
+check "$vb does not list s4" not_attached "$vb" "$s4"
+check_not "s1 no longer reaches s4 on the VLAN" reaches "$s1_address" "${s4_vlan%/*}"
+check_not "s4 no longer reaches the gateway on it" reaches "$s4_address" "${vb_gateway%/*}"
+check "s4 still answers SSH on its address" on "$s4_address" true
+check "attach s4 again" "$cli" vswitch attach "$vb" "$s4"
+check "s1 reaches s4 on the VLAN again" eventually reaches "$s1_address" "${s4_vlan%/*}"
+gate "detaching and attaching s4"
+
+say "s4 stopped and started"
+check "stop s4" "$cli" server stop "$s4"
+check "s4 is still attached while stopped" attached "$vb" "$s4"
+check "start s4" "$cli" server start "$s4"
+check "s4 answers SSH again" wait_ssh "$s4_address"
+check "s4 is still attached" attached "$vb" "$s4"
+check "s4 tags VLAN $vlan again" tag "$s4_address" "$s4_mac" "$vlan" "$s4_vlan"
+check "s1 reaches s4 on the VLAN" eventually reaches "$s1_address" "${s4_vlan%/*}"
+check "s4 reaches the gateway on it" eventually reaches "$s4_address" "${vb_gateway%/*}"
+gate "stopping and starting s4"
+
+say "s5 attached, then removed"
+check "attach s5 to $vb" "$cli" vswitch attach "$vb" "$s5"
+check "s5 reaches s1 on the VLAN now" eventually reaches "$s5_address" "${s1_vlan%/*}"
+check "remove s5" "$cli" server rm "$s5"
+check "$vb no longer lists s5" not_attached "$vb" "$s5"
+
+say "removing $vb"
+check "remove $vb" "$cli" vswitch rm "$vb"
+check "remove $vb again" "$cli" vswitch rm "$vb"
+check "$vb is not listed" not_listed_vswitch "$vb"
+check_not "its VLAN interface a8s$net_b.$vlan is gone" test -e "/sys/class/net/a8s$net_b.$vlan"
+check "s1 still runs" server_is "$s1" running
+check "s4 still runs" server_is "$s4" running
+check "s1 lists no vSwitch" test "$("$cli" server show "$s1" --json | jq '.vswitches | length')" = 0
+check "s1 reaches s4 on its address" on "$s1_address" timeout 5 bash -c "'</dev/tcp/$s4_address/22'"
+check "$va still lists s3" attached "$va" "$s3"
+check "$a's VLAN interface still holds $va_gateway" link_holds "a8s$net_a.$vlan" "$va_gateway"
+check "s3 still reaches its vSwitch's gateway" reaches "$s3_address" "${va_gateway%/*}"
+gate "removing $vb"
+
+say "removing $a"
 check "remove $a" "$cli" namespace rm "$a"
+check "$va is not listed" not_listed_vswitch "$va"
+check_not "$a's VLAN interface is gone" test -e "/sys/class/net/a8s$net_a.$vlan"
 check "s3 is not listed" not_listed_server "$s3"
 check_not "s3's VM is gone" vm_runs "$s3"
 check_not "s3's files are gone" test -e "$record/servers/$s3"
