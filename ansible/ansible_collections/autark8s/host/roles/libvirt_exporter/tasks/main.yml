@@ -35,3 +35,7 @@
     enabled: true
     state: started
     daemon_reload: true
+
+# The selinux role checks the running exporter's domain, so a restart can't wait for the end of the play.
+- name: Restart the libvirt exporter now if it changed
+  ansible.builtin.meta: flush_handlers

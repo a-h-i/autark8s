@@ -72,3 +72,7 @@
     - smart-selftest-short.timer
     - smart-selftest-long.timer
     - smart-report.timer
+
+# The selinux role checks the running exporter's domain, so a restart can't wait for the end of the play.
+- name: Restart the smartctl exporter now if it changed
+  ansible.builtin.meta: flush_handlers

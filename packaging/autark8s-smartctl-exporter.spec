@@ -19,6 +19,8 @@ Source0:        %{url}/releases/download/%{tag}/%{upstream}-%{version}.linux-amd
 ExclusiveArch:  x86_64
 # It runs smartctl.
 Requires:       smartmontools
+# The policy labels /usr/bin/smartctl_exporter from 0.1.2 on: an older one is upgraded with it.
+Conflicts:      autark8s-selinux-smartctl-exporter < 0.1.2
 
 %description
 The smartctl exporter for Prometheus, as its upstream releases it:
