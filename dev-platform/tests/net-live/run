@@ -63,10 +63,6 @@ for option in "$@"; do
   esac
 done
 
-group=autark8s-dev
-socket=/run/autark8s-dev/net.sock
-binary=/usr/local/bin/autark8s-dev-netd
-units=/etc/systemd/system
 network=7 vlan=4000
 bridge=a8s$network
 far=8 far_gateway=203.0.113.1 far_host=203.0.113.10
@@ -78,8 +74,11 @@ key=$state/id_ed25519
 
 passed=0 failed=0
 findings=()
-made_group=false joined_group=false installed=false loaded_br_netfilter=false
+loaded_br_netfilter=false
 pids=()
+
+# shellcheck source=dev-platform/tests/lib/netd.sh
+source "$module/tests/lib/netd.sh"
 
 say() { echo "net-live: $*"; }
 die() {
@@ -147,20 +146,6 @@ check_not() {
     fail "$what"
   else
     pass "$what"
-  fi
-}
-
-# in_group [user]: whether this session, or a user's next one, has the group.
-in_group() {
-  [[ " $(id -Gn "$@") " == *" $group "* ]]
-}
-
-# as_member <command...>: runs a command as this user with the group, which a session older than the group lacks.
-as_member() {
-  if in_group; then
-    "$@"
-  else
-    sudo -u "$USER" -- "$@"
   fi
 }
 
@@ -306,38 +291,6 @@ survives() {
   fi
 }
 
-install_daemon() {
-  if ! getent group "$group" >/dev/null; then
-    sudo groupadd --system "$group" || return 1
-    made_group=true
-  fi
-  if ! in_group "$USER"; then
-    sudo usermod -aG "$group" "$USER" || return 1
-    joined_group=true
-  fi
-  installed=true
-  sudo systemctl reset-failed autark8s-dev-netd.socket autark8s-dev-netd.service 2>/dev/null
-  sudo install -m 0755 "$state/autark8s-dev-netd" "$binary" || return 1
-  if command -v restorecon >/dev/null; then sudo restorecon "$binary"; fi
-  sudo install -m 0644 "$module/systemd/autark8s-dev-netd.socket" "$module/systemd/autark8s-dev-netd.service" "$units/" || return 1
-  sudo systemctl daemon-reload || return 1
-  sudo systemctl enable --now autark8s-dev-netd.socket
-}
-
-remove_daemon() {
-  sudo systemctl disable --now autark8s-dev-netd.socket
-  sudo systemctl stop autark8s-dev-netd.service
-  sudo rm -f "$units/autark8s-dev-netd.socket" "$units/autark8s-dev-netd.service" "$binary"
-  sudo systemctl daemon-reload
-  sudo systemctl reset-failed autark8s-dev-netd.socket autark8s-dev-netd.service
-}
-
-# remove_group: undoes what this run did to the group.
-remove_group() {
-  if $joined_group; then sudo gpasswd -d "$USER" "$group" >/dev/null; fi
-  if $made_group; then sudo groupdel "$group"; fi
-}
-
 # network_left: whether anything of the network is still on the workstation.
 network_left() {
   local state
@@ -417,11 +370,7 @@ systemctl is-active --quiet systemd-resolved || die "systemd-resolved is not run
 [[ $(sysctl -n net.ipv4.ip_forward) == 1 ]] || die "this workstation does not forward IPv4; run: sudo sysctl -w net.ipv4.ip_forward=1"
 [[ ! -e /sys/class/net/$bridge ]] || die "an interface $bridge exists; remove it first"
 [[ ! -e /sys/class/net/a8s$far ]] || die "an interface a8s$far exists; remove it first"
-if ! $replace; then
-  for file in "$binary" "$units/autark8s-dev-netd.socket" "$units/autark8s-dev-netd.service"; do
-    [[ ! -e $file ]] || die "a daemon is already installed ($file): this run would install its own build over it and remove it at the end. Remove it as dev-platform/README.md says, or pass --replace"
-  done
-fi
+$replace || refuse_installed
 image=$("$root/tests/host-vm/standin-debian") || die "no Debian system to boot"
 
 mkdir -p "$state"
