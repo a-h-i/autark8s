@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Usage: dev-platform/tests/net-live/run [--keep] [--replace]
+# Usage: dev-platform/tests/net-live/run [--keep] [--replace] [--br-netfilter]
 #
 # Proves autark8s-dev-netd on this workstation, with real interfaces, firewall rules and two host VMs.
 # Run it as yourself, not as root: it calls `sudo` for the steps that need root, which are installing and
@@ -15,6 +15,8 @@
 #
 # - each request twice, and that requests outside the daemon's limits are refused
 # - the workstation reaches each host, a host reaches the other, and a host reaches the internet by name
+# - a host reaches the other from a pod address, reaches a pod address on the other with its own address unchanged,
+#   and reaches the other over IPv6 link-local: what the bridge switches between hosts passes whatever its source
 # - a host's vSwitch address answers only while the host is attached
 # - a packet a host sends with a source address outside the network's ranges is dropped, and so is IPv6 it sends
 #   through the workstation
@@ -25,6 +27,10 @@
 # It stops, and cleans up, as soon as the daemon does not answer a request or a host VM is not reached. It reloads
 # firewalld and restarts Docker only when every check before them passed. A request that fails is followed by what
 # the daemon's units logged for it.
+#
+# `--br-netfilter` loads the kernel module br_netfilter, which hands what bridges switch to the IPv4 and IPv6
+# firewall rules, as Kubernetes tools do, and unloads it at the end if it was not loaded before. While it is loaded,
+# what Docker's and libvirt's bridges switch between their containers and VMs passes the workstation's firewall rules.
 #
 # `NET_LIVE_SKIP_RESTARTS=1` leaves out the firewalld reload and the Docker restart, and what is checked after them.
 #
@@ -39,13 +45,14 @@ here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 module=$(cd -- "$here/../.." && pwd -P)
 root=$(cd -- "$module/.." && pwd -P)
 
-keep=false replace=false
+keep=false replace=false br_netfilter=false
 for option in "$@"; do
   case $option in
     --keep) keep=true ;;
     --replace) replace=true ;;
+    --br-netfilter) br_netfilter=true ;;
     *)
-      echo "usage: dev-platform/tests/net-live/run [--keep] [--replace]" >&2
+      echo "usage: dev-platform/tests/net-live/run [--keep] [--replace] [--br-netfilter]" >&2
       exit 2
       ;;
   esac
@@ -65,7 +72,7 @@ key=$state/id_ed25519
 
 passed=0 failed=0
 findings=()
-made_group=false joined_group=false installed=false
+made_group=false joined_group=false installed=false loaded_br_netfilter=false
 pids=()
 
 say() { echo "net-live: $*"; }
@@ -229,9 +236,9 @@ answers() {
   done
 }
 
-# dropped <family> <chain>: how many packets a chain of the network's rules has dropped.
+# dropped <family>: how many packets the network's rules of a family have dropped.
 dropped() {
-  sudo nft list chain "$1" "autark8s_dev_$network" "$2" | awk '/drop/ { for (i = 1; i < NF; i++) if ($i == "packets") n += $(i + 1) } END { print n + 0 }'
+  sudo nft list table "$1" "autark8s_dev_$network" | awk '/drop/ { for (i = 1; i < NF; i++) if ($i == "packets") n += $(i + 1) } END { print n + 0 }'
 }
 
 wait_ssh() {
@@ -369,6 +376,7 @@ stop_processes() {
 cleanup() {
   local status
   stop_processes
+  if $loaded_br_netfilter; then sudo modprobe -r br_netfilter; fi
   if $installed; then
     status=$(as_member curl --silent --max-time 150 --output /dev/null -w '%{http_code}' --unix-socket "$socket" \
       -X DELETE "http://autark8s-dev/v1/networks/$network" 2>/dev/null)
@@ -410,6 +418,15 @@ say "sudo is needed to install the daemon"
 sudo -v || die "sudo refused"
 trap cleanup EXIT
 started=$(date '+%Y-%m-%d %H:%M:%S')
+if $br_netfilter && [[ ! -d /proc/sys/net/bridge ]]; then
+  sudo modprobe br_netfilter || die "br_netfilter was not loaded"
+  loaded_br_netfilter=true
+fi
+if [[ -d /proc/sys/net/bridge ]]; then
+  findings+=("br_netfilter is loaded: $(sysctl net.bridge.bridge-nf-call-iptables net.bridge.bridge-nf-call-ip6tables | paste -sd, -)")
+else
+  findings+=("br_netfilter is not loaded: what the bridge switches passes no IPv4 or IPv6 rule")
+fi
 install_daemon || die "the daemon was not installed"
 check "the socket belongs to root:$group with mode 660" test "$(stat -c '%U:%G %a' "$socket")" = "root:$group 660"
 
@@ -459,6 +476,21 @@ gate "starting the host VMs"
 check "host 1 reaches host 2" host_ssh "$(host_address 1)" "timeout 5 bash -c '</dev/tcp/$(host_address 2)/22'"
 check "host 1 reaches the internet by name" host_ssh "$(host_address 1)" "curl -sS -m 20 -o /dev/null https://deb.debian.org/"
 
+say "what the bridge switches between the hosts"
+host_ssh "$(host_address 1)" "ip address add 10.244.1.1/32 dev lo; ip route add 10.244.2.1/32 via $(host_address 2)"
+host_ssh "$(host_address 2)" "ip address add 10.244.2.1/32 dev lo; ip route add 10.244.1.1/32 via $(host_address 1)"
+check "host 1 reaches a pod address on host 2 from a pod address" \
+  host_ssh "$(host_address 1)" "curl -sS -m 5 --http0.9 --interface 10.244.1.1 http://10.244.2.1:22/ | grep -F SSH-"
+host_ssh "$(host_address 1)" "cat >/run/key && chmod 600 /run/key" <"$key"
+seen=$(host_ssh "$(host_address 1)" "ssh -i /run/key -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=5 -o LogLevel=ERROR root@10.244.2.1 'echo \$SSH_CONNECTION'" | awk '{ print $1 }')
+check "host 1 reaches a pod address on host 2, which sees host 1's own address (it sees '$seen')" test "$seen" = "$(host_address 1)"
+host_ssh "$(host_address 1)" "rm -f /run/key; ip route del 10.244.2.1/32; ip address del 10.244.1.1/32 dev lo"
+host_ssh "$(host_address 2)" "ip route del 10.244.1.1/32; ip address del 10.244.2.1/32 dev lo"
+uplink='$(ip -o -4 route show default | awk '"'"'{ print $5; exit }'"'"')'
+link_local=$(host_ssh "$(host_address 2)" "ip -6 -o address show dev $uplink scope link" | awk '{ sub(/\/.*/, "", $4); print $4; exit }')
+check "host 1 reaches host 2 over IPv6 link-local ($link_local)" \
+  host_ssh "$(host_address 1)" "curl -sS -m 5 --http0.9 \"http://[$link_local%25$uplink]:22/\" | grep -F SSH-"
+
 say "the vSwitch"
 check_not "before attaching, host 1's vSwitch address does not answer" ping -c 1 -W 2 "$(host_vswitch_address 1)"
 for _ in 1 2; do
@@ -476,16 +508,16 @@ done
 check_not "after detaching, host 2 does not answer on the vSwitch" ping -c 1 -W 2 "$(host_vswitch_address 2)"
 
 say "a forged source address, and IPv6"
-before=$(dropped ip prerouting)
+before=$(dropped ip)
 host_ssh "$(host_address 1)" "ip address add 203.0.113.9/32 dev lo; curl -s -m 3 --interface 203.0.113.9 -o /dev/null http://1.1.1.1/; ip address del 203.0.113.9/32 dev lo"
-check "a packet from host 1 with a source outside the network's ranges is dropped" test "$(dropped ip prerouting)" -gt "$before"
+check "a packet from host 1 with a source outside the network's ranges is dropped" test "$(dropped ip)" -gt "$before"
 bridge_ipv6=$(ip -6 -o address show dev "$bridge" scope link | awk '{ sub(/\/.*/, "", $4); print $4; exit }')
 if [[ $(sysctl -n net.ipv6.conf.all.forwarding) != 1 || -z $(ip -6 route show default) || -z $bridge_ipv6 ]]; then
   say "IPv6 through the workstation: not tried, it forwards or routes none"
 else
-  before=$(dropped ip6 forward)
+  before=$(dropped ip6)
   host_ssh "$(host_address 1)" "dev=\$(ip -o -4 route show default | awk '{ print \$5; exit }'); ip -6 address add 2001:db8:a8::1/64 dev \$dev nodad; ip -6 route add default via $bridge_ipv6 dev \$dev; curl -s -m 3 -o /dev/null 'http://[2606:4700:4700::1111]/'; ip -6 route del default via $bridge_ipv6 dev \$dev; ip -6 address del 2001:db8:a8::1/64 dev \$dev"
-  check "IPv6 that host 1 sends through the workstation is dropped" test "$(dropped ip6 forward)" -gt "$before"
+  check "IPv6 that host 1 sends through the workstation is dropped" test "$(dropped ip6)" -gt "$before"
 fi
 check "host 1 still reaches the internet by name" host_ssh "$(host_address 1)" "curl -sS -m 20 -o /dev/null https://deb.debian.org/"
 

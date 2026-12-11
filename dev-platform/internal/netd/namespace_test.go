@@ -17,7 +17,7 @@ import (
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
-const inNamespace = "AUTARK8S_DEV_NETD_TEST_IN_NAMESPACE"
+const namespaceVar = "AUTARK8S_DEV_NETD_TEST_IN_NAMESPACE"
 
 // namespaceExec runs the kernel's tools for real and hides the ones that would reach the workstation's own daemons.
 func namespaceExec(ctx context.Context, stdin, tool string, args ...string) (string, error) {
@@ -28,19 +28,30 @@ func namespaceExec(ctx context.Context, stdin, tool string, args ...string) (str
 	return "", &ToolError{Tool: tool, Args: args, Missing: true}
 }
 
-// TestTheRequestsOnARealKernel runs itself again as root of a private user and network namespace, where the workstation's network is out of reach.
+// inNamespace runs the test again as root of a private user and network namespace, where the workstation's network is out of reach, and says whether this run is that one.
+func inNamespace(t *testing.T) bool {
+	t.Helper()
+	if os.Getenv(namespaceVar) != "" {
+		return true
+	}
+	unshare := []string{"unshare", "--user", "--map-root-user", "--net"}
+	probe := "ip link add name p type bridge && ip link add link p name p.4000 type vlan id 4000 && ip tuntap add dev pt mode tap user 0 && bridge vlan show && nft list ruleset"
+	if out, err := exec.Command(unshare[0], append(unshare[1:], "sh", "-c", probe)...).CombinedOutput(); err != nil {
+		t.Skipf("this machine gives no private network namespace with bridges, VLANs, taps and nftables: %v: %s", err, out)
+	}
+	cmd := exec.Command(unshare[0], append(unshare[1:], os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v")...)
+	cmd.Env = append(os.Environ(), namespaceVar+"=1")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("in the namespace: %v\n%s", err, out)
+	}
+	t.Logf("in the namespace:\n%s", out)
+	return false
+}
+
+// TestTheRequestsOnARealKernel runs the requests on the kernel of a private namespace.
 func TestTheRequestsOnARealKernel(t *testing.T) {
-	if os.Getenv(inNamespace) == "" {
-		unshare := []string{"unshare", "--user", "--map-root-user", "--net"}
-		probe := "ip link add name p type bridge && ip link add link p name p.4000 type vlan id 4000 && ip tuntap add dev pt mode tap user 0 && bridge vlan show && nft list ruleset"
-		if out, err := exec.Command(unshare[0], append(unshare[1:], "sh", "-c", probe)...).CombinedOutput(); err != nil {
-			t.Skipf("this machine gives no private network namespace with bridges, VLANs, taps and nftables: %v: %s", err, out)
-		}
-		cmd := exec.Command(unshare[0], append(unshare[1:], os.Args[0], "-test.run=^TestTheRequestsOnARealKernel$", "-test.v")...)
-		cmd.Env = append(os.Environ(), inNamespace+"=1")
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("in the namespace: %v\n%s", err, out)
-		}
+	if !inNamespace(t) {
 		return
 	}
 
