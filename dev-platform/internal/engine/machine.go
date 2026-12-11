@@ -73,10 +73,20 @@ func (Systemd) Start(ctx context.Context, unit string, args []string) error {
 		return fail(protocol.CodeUnsupported, "QEMU cannot use KVM: %v", err)
 	}
 	_ = kvm.Close()
+	return runUnit(ctx, unit, append([]string{qemu}, args...))
+}
+
+// unitStopLimit bounds systemd's stop of a unit, which cuts its power with SIGKILL.
+const unitStopLimit = 5 * time.Second
+
+// runUnit runs a command as a transient user unit, forgetting a failed unit of that name first. Stopping the unit
+// kills it at once: the guest is shut down through QMP, so a stop is always a power cut.
+func runUnit(ctx context.Context, unit string, command []string) error {
 	_ = systemctl(ctx, "reset-failed", unit)
-	command := append([]string{"--user", "--quiet", "--unit=" + unit, "--description=A server of the autark8s dev platform",
-		"--property=Type=exec", "--property=NoNewPrivileges=yes", "--", qemu}, args...)
-	if out, err := exec.CommandContext(ctx, "systemd-run", command...).CombinedOutput(); err != nil {
+	args := append([]string{"--user", "--quiet", "--unit=" + unit, "--description=A server of the autark8s dev platform",
+		"--property=Type=exec", "--property=NoNewPrivileges=yes",
+		"--property=KillSignal=SIGKILL", fmt.Sprintf("--property=TimeoutStopSec=%dms", unitStopLimit.Milliseconds()), "--"}, command...)
+	if out, err := exec.CommandContext(ctx, "systemd-run", args...).CombinedOutput(); err != nil {
 		return fail(protocol.CodeInternal, "systemd-run could not start %s: %v: %s", unit, err, strings.TrimSpace(string(out)))
 	}
 	return nil

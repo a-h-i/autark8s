@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -182,5 +183,35 @@ func TestResetFailsWithoutAQMPSocketWhereShutdownHasNothingToDo(t *testing.T) {
 	}
 	if err := (Systemd{}).Reset(context.Background(), path); err == nil {
 		t.Fatal("a reset without a QMP socket succeeded")
+	}
+}
+
+func TestKillCutsAUnitAtOnceThoughItIgnoresSIGTERMAndSIGABRT(t *testing.T) {
+	if exec.Command("systemctl", "--user", "show-environment").Run() != nil {
+		t.Skip("no systemd user session")
+	}
+	ctx := context.Background()
+	u := fmt.Sprintf("autark8s-dev-test-%d.service", os.Getpid())
+	t.Cleanup(func() {
+		_ = exec.Command("systemctl", "--user", "kill", "--signal=SIGKILL", "--", u).Run()
+		_ = systemctl(ctx, "stop", u)
+		_ = systemctl(ctx, "reset-failed", u)
+	})
+	if err := runUnit(ctx, u, []string{"/bin/sh", "-c", `trap "" TERM ABRT; exec sleep 300`}); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		if states, _ := (Systemd{}).States(ctx, []string{u}); states[u] == protocol.VMRunning {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the unit did not start")
+		}
+	}
+	began := time.Now()
+	err := Systemd{}.Kill(ctx, u)
+	states, _ := Systemd{}.States(ctx, []string{u})
+	if err != nil || states[u] != protocol.VMStopped || time.Since(began) > 2*time.Second {
+		t.Fatalf("after %s: %v, %s", time.Since(began), err, states[u])
 	}
 }

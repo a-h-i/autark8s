@@ -757,7 +757,11 @@ func (e *Engine) ResetServer(ctx context.Context, id string) (protocol.Server, e
 	if err != nil {
 		return protocol.Server{}, err
 	}
-	if s := states[unit(r.ID)]; s != protocol.VMRunning && s != protocol.VMStarting {
+	switch s := states[unit(r.ID)]; s {
+	case protocol.VMRunning, protocol.VMStarting:
+	case protocol.VMStopping:
+		return protocol.Server{}, fail(protocol.CodeConflict, "server %s is stopping, so there is nothing to reset: once it has stopped, start it with autark8s-dev server start %s", r.ID, r.ID)
+	default:
 		return protocol.Server{}, fail(protocol.CodeConflict, "server %s is %s, so there is nothing to reset: start it with autark8s-dev server start %s", r.ID, s, r.ID)
 	}
 	if err := e.servers.Machines.Reset(ctx, e.servers.qmp(r.ID)); err != nil {

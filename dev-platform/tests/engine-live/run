@@ -35,6 +35,9 @@
 #   variable written and synced before the reset are there, and it shows the same hardware. The other server keeps
 #   its boot and its QEMU. Done twice: once in place, by the same QEMU, and once while another client holds the QMP
 #   socket, by a new QEMU within a minute. Two resets in a row leave it answering
+# - a server whose QEMU is held in ptrace-stop, so that its QMP socket is silent and SIGTERM does not end it, is reset
+#   by a new QEMU within 20 seconds, its old one ended by SIGKILL, and answers SSH; another, so held, is removed within
+#   20 seconds
 # - a reset of a stopped server is refused, saying to start it, and leaves it stopped
 # - removing one server removes its VM, files and uplink, and leaves the other answering
 # - a file written before a stop is there after a start, which first makes the namespace's network again when it is
@@ -429,6 +432,42 @@ release_qmp() {
   return 0
 }
 
+# wedge <id>: holds a server's QEMU in ptrace-stop, as a wedged QEMU: its QMP socket is silent and SIGTERM is never
+# handled, since systemd's SIGCONT does not resume a traced thread; only SIGKILL ends it. The tracer reaps it then, as
+# a killed tracee stays until its tracer does.
+wedge() {
+  local pid deadline=$((SECONDS + 5))
+  pid=$(vm_pid "$1") || return 1
+  python3 -c 'import ctypes, os, sys, time
+libc = ctypes.CDLL(None, use_errno=True)
+if libc.ptrace(16, int(sys.argv[1]), None, None) != 0:  # PTRACE_ATTACH
+    sys.exit("ptrace: " + os.strerror(ctypes.get_errno()))
+while True:
+    _, status = os.waitpid(int(sys.argv[1]), 0x40000000)  # __WALL; a stop is left stopped
+    if os.WIFEXITED(status) or os.WIFSIGNALED(status):
+        break' "$pid" >"$state/wedge.log" 2>&1 &
+  wedger=$!
+  until grep -q 'tracing stop' "/proc/$pid/status" 2>/dev/null; do
+    ((SECONDS < deadline)) && kill -0 "$wedger" 2>/dev/null || {
+      cat "$state/wedge.log"
+      return 1
+    }
+    sleep 0.2
+  done
+  grep State "/proc/$pid/status"
+}
+
+# sigkilled <id> <since>: whether a server's QEMU was ended by SIGKILL since a time.
+sigkilled() {
+  journalctl --user --unit "autark8s-dev-$1.service" --since "@$2" --no-pager --output cat | grep -F 'status=9/KILL'
+}
+
+unwedge() {
+  kill "$wedger" 2>/dev/null
+  wait "$wedger" 2>/dev/null
+  return 0
+}
+
 # refused_reset <id>: whether a reset of a server that does not run is refused, saying to start it.
 refused_reset() {
   local out
@@ -494,6 +533,8 @@ left_behind() {
 cleanup() {
   local name left id
   trap '' INT TERM PIPE
+  if [[ -n ${qmp_holder:-} ]]; then release_qmp; fi
+  if [[ -n ${wedger:-} ]]; then unwedge; fi
   if $engine_installed; then
     if $by_sg && ! engine_runs; then start_engine; fi
     for name in "$a" "$b"; do
@@ -515,8 +556,7 @@ cleanup() {
     if $installed; then undo "removing the network daemon" remove_daemon; fi
     undo "undoing the group" remove_group
   fi
-  if [[ -n ${qmp_holder:-} ]]; then release_qmp; fi
-  if [[ -n ${sudo_keeper:-} ]]; then kill "$sudo_keeper" 2>/dev/null; fi
+  sudo_fresh_stop
   left=$(left_behind)
   if [[ -n $left ]]; then
     say "left behind, each with the command that removes it:"
@@ -716,10 +756,33 @@ check "the file is still there" kept "$s1_address" "$token"
 check "s2 kept its boot and its QEMU, and answers SSH" untouched "$s2_address" "$s2_boot" "$s2" "$s2_pid"
 gate "resetting s1 twice"
 
-say "removing s2"
+say "s1's QEMU wedged, so that its QMP socket is silent and it does not exit on SIGTERM, and reset"
+s1_boot=$(boot_id "$s1_address") s1_pid=$(vm_pid "$s1")
+wedged_at=$(date +%s)
+check "s1's QEMU is held in ptrace-stop" wedge "$s1"
+engine_up
+reset_at=$SECONDS
+check "reset s1" "$cli" server reset "$s1"
+check "the reset took under 20 seconds ($((SECONDS - reset_at)) seconds)" test $((SECONDS - reset_at)) -lt 20
+check "s1's QEMU was ended by SIGKILL" sigkilled "$s1" "$wedged_at"
+unwedge
+check "s1 answers SSH after the reset" wait_ssh "$s1_address"
+check "s1 booted again" test "$(boot_id "$s1_address")" != "$s1_boot"
+check "the file is still there" kept "$s1_address" "$token"
+check "a new QEMU runs s1" test "$(vm_pid "$s1")" != "$s1_pid"
+check "s2 kept its boot and its QEMU, and answers SSH" untouched "$s2_address" "$s2_boot" "$s2" "$s2_pid"
+gate "resetting a wedged s1"
+
+say "removing s2, its QEMU wedged"
 engine_up
 s2_uplink=$("$cli" server show "$s2" --json | jq -r .uplink)
+wedged_at=$(date +%s)
+check "s2's QEMU is held in ptrace-stop" wedge "$s2"
+removed_at=$SECONDS
 check "remove s2" "$cli" server rm "$s2"
+check "the remove took under 20 seconds ($((SECONDS - removed_at)) seconds)" test $((SECONDS - removed_at)) -lt 20
+check "s2's QEMU was ended by SIGKILL" sigkilled "$s2" "$wedged_at"
+unwedge
 check "remove s2 again" "$cli" server rm "$s2"
 check "s2 is not listed" not_listed_server "$s2"
 check_not "s2's VM is gone" vm_runs "$s2"

@@ -627,7 +627,6 @@ func TestResetResetsTheVMInPlaceWithoutAskingTheGuest(t *testing.T) {
 	w.mustCreate("dev", "198.51.100.1/24")
 	a := w.mustServer(w.spec("dev", "", "198.51.100.10"))
 	b := w.mustServer(w.spec("dev", "", "198.51.100.11"))
-	w.machines.ignoreShutdown = true
 	before, _ := w.machines.vm(unit(a.ID))
 	for range 2 {
 		reset, err := w.client.ResetServer(context.Background(), a.ID)
@@ -710,5 +709,30 @@ func TestAResetOfAServerBeingCreatedOrRemovedIsRefused(t *testing.T) {
 	if _, err := w.client.ResetServer(context.Background(), removing.ID); code(err) != protocol.CodeConflict ||
 		!strings.Contains(err.Error(), "remove it again to finish") {
 		t.Fatalf("a reset of a server being removed: %v", err)
+	}
+}
+
+func TestAResetOfAStartingServerResetsIt(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	s := w.mustServer(w.spec("dev", "", "198.51.100.10"))
+	w.machines.set(unit(s.ID), protocol.VMStarting)
+	reset, err := w.client.ResetServer(context.Background(), s.ID)
+	if err != nil || reset.VM != protocol.VMRunning || w.machines.kills != 1 || w.machines.starts != 2 {
+		t.Fatalf("reset: %+v, %v, %d kills, %d starts", reset, err, w.machines.kills, w.machines.starts)
+	}
+}
+
+func TestAResetOfAStoppingServerSaysToWaitForTheStop(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	s := w.mustServer(w.spec("dev", "", "198.51.100.10"))
+	w.machines.set(unit(s.ID), protocol.VMStopping)
+	_, err := w.client.ResetServer(context.Background(), s.ID)
+	if code(err) != protocol.CodeConflict || !strings.Contains(err.Error(), "once it has stopped, start it with autark8s-dev server start "+s.ID) {
+		t.Fatalf("a reset of a stopping server: %v", err)
+	}
+	if w.machines.kills != 0 || w.machines.starts != 1 {
+		t.Fatalf("%d kills, %d starts", w.machines.kills, w.machines.starts)
 	}
 }

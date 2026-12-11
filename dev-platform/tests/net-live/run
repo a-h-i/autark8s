@@ -382,7 +382,7 @@ say "building the daemon, the DNS stub and the tap watcher"
 
 say "sudo is needed to install the daemon"
 sudo_fresh || die "sudo refused"
-trap cleanup EXIT
+trap 'cleanup; sudo_fresh_stop' EXIT
 started=$(date '+%Y-%m-%d %H:%M:%S')
 if $br_netfilter && [[ ! -d /proc/sys/net/bridge ]]; then
   sudo modprobe br_netfilter || die "br_netfilter was not loaded"
