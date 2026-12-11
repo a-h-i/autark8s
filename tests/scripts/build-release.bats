@@ -38,6 +38,7 @@ STUB
   done
   [ -f "$out/autark8s-tools-0.1.0-rc.1.tar.gz" ]
   [ -f "$out/autark8s-host-0.1.0-rc.1.tar.gz" ]
+  # shellcheck disable=SC2012 # the names are plain
   [ "$(ls "$out" | wc -l)" -eq 7 ]
 }
 

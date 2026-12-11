@@ -22,9 +22,11 @@
 # Every connection to an installed system checks its key against $HOST_VM_STATE/known_hosts.
 
 HOST_VM_NAME=vm-1
+# shellcheck disable=SC2034 # read by the scripts that source this file
 HOST_VM_PASSPHRASE=host-vm-test-passphrase
 HOST_VM_MAC=52:54:00:00:53:01
 HOST_VM_DATA_SERIALS=(VMDATA0001 VMDATA0002)
+# shellcheck disable=SC2034 # read by the scripts that source this file
 HOST_VM_SYSTEM_GIB=14
 HOST_VM_DATA_GIB=2
 host_vm_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
@@ -116,6 +118,7 @@ vm_prepare() {
 }
 
 # No drive has a bootindex: UEFI firmware keeps the boot order the install leaves in its variables.
+# shellcheck disable=SC2120 # callers may pass QEMU options
 vm_launch() {
   local firmware=()
   [[ $HOST_VM_FIRMWARE == bios ]] || firmware=(-drive "if=pflash,format=raw,unit=0,readonly=on,file=$VM_OVMF_CODE"
@@ -135,6 +138,7 @@ vm_boot_image() {
   qemu-img create -q -f qcow2 -b "$image/base.qcow2" -F qcow2 "$HOST_VM_STATE/system.qcow2"
   cp "$image/vars.fd" "$image/known_hosts" "$image/id_ed25519" "$image/id_ed25519.pub" "$HOST_VM_STATE/"
   vm_prepare "$HOST_VM_STATE/system.qcow2"
+  # shellcheck disable=SC2119 # no extra QEMU options
   vm_launch
 }
 

@@ -17,6 +17,7 @@
 # A tree's one SOPS file holds the VM's passphrase, encrypted to a key made for this run
 # ($HOST_VM_STATE/age.key), so the tree's scripts read it as they read a real host's.
 
+# shellcheck disable=SC2154 # set by the script that sources this file
 make_tree() {
   local name=$1 ref=$2 tree=$HOST_VM_STATE/tree-$1 file collections fixture recipient vars
   mkdir -p "$tree"

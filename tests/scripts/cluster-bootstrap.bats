@@ -19,10 +19,10 @@ setup() {
   fx=$BATS_TEST_TMPDIR/repo
   platform=$BATS_TEST_TMPDIR/platform
   mkdir "$fx"
-  cp -r "$repo/fixture-projects/forgejo/autark8s.yaml" "$repo/fixture-projects/forgejo/topology" "$repo/fixture-projects/forgejo/kubernetes" "$fx/"
-  cp -r "$repo/kubernetes" "$platform"
+  cp -R "$repo/fixture-projects/forgejo/autark8s.yaml" "$repo/fixture-projects/forgejo/topology" "$repo/fixture-projects/forgejo/kubernetes" "$fx/"
+  cp -R "$repo/kubernetes" "$platform"
   export AUTARK8S_PLATFORM=$platform HOME=$BATS_TEST_TMPDIR
-  cd "$fx"
+  cd "$fx" || return
   mkdir -p "$fx/kubernetes/ci/configs/security" "$fx/talos/ci"
   printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - ../../../autark8s/configs/security\n' >"$fx/kubernetes/ci/configs/security/kustomization.yaml"
   printf 'flux_deploy_key: ENC[x]\ncluster_age_key: ENC[x]\n' >"$fx/talos/ci/bootstrap.sops.yaml"
@@ -97,14 +97,16 @@ teardown() {
 # built <kind> <name>: print the object of that kind and name that Flux builds for ci from the
 # platform's cluster/ folder: with ci's Components, and cluster-vars and the settings substituted.
 built() {
-  local w vars
+  local w vars rc=0
   w=$(mktemp -d "$BATS_TEST_TMPDIR/built.XXXXXX")
   mkdir -p "$w/kubernetes/build"
-  cp -r "$platform" "$w/kubernetes/autark8s"
+  cp -R "$platform" "$w/kubernetes/autark8s"
   printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - ../autark8s/cluster\ncomponents:\n' >"$w/kubernetes/build/kustomization.yaml"
   yq -N 'select(.kind == "Kustomization") | (.spec.components // [])[] | "  - ../autark8s/cluster/" + .' "$fx/kubernetes/ci/ci.autark8s.yaml" >>"$w/kubernetes/build/kustomization.yaml"
   mapfile -t vars < <(yq -N '.data | to_entries | .[] | .key + "=" + .value' "$fx/kubernetes/ci/cluster-vars.yaml" "$fx"/kubernetes/settings/*-vars.yaml)
-  kustomize build "$w/kubernetes/build" | env -i "${vars[@]}" "$(command -v flux)" envsubst --strict | yq "select(.kind == \"$1\" and .metadata.name == \"$2\")"
+  kustomize build "$w/kubernetes/build" | env -i "${vars[@]}" "$(command -v flux)" envsubst --strict | yq "select(.kind == \"$1\" and .metadata.name == \"$2\")" || rc=$?
+  rm -rf -- "$w"
+  return "$rc"
 }
 
 # applied <kind> <name>: print the object of that kind and name that was applied.
@@ -282,7 +284,9 @@ cluster_policy() {
 @test "everything is applied server-side" {
   run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci
   [ "$status" -eq 0 ]
-  ! grep -E '^kubectl .*apply' "$CALLS" | grep -v -q -- '--server-side'
+  if grep -E '^kubectl .*apply' "$CALLS" | grep -v -q -- '--server-side'; then
+    echo "a kubectl apply without --server-side"; return 1
+  fi
 }
 
 # Once Flux manages a release, a CLI `helm upgrade` conflicts with

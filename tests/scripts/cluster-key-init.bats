@@ -13,7 +13,7 @@ setup() {
   export XDG_RUNTIME_DIR=$shm_dir
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx"
-  mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
+  mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx" || return
   cp "$repo/fixture-projects/forgejo/.sops.yaml" "$fx/.sops.yaml"
   admins=$(yq '.["x-admins"] | length' "$repo/fixture-projects/forgejo/.sops.yaml")
 }

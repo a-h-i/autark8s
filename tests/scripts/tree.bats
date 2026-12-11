@@ -8,7 +8,8 @@
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
-  export HOME=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/home
+  HOME=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/home
+  export HOME
   fx=$HOME/project
   mkdir -p "$fx/topology/hosts"
   cp "$repo/fixture-projects/forgejo/autark8s.yaml" "$fx/"

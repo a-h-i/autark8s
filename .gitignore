@@ -75,8 +75,11 @@ Thumbs.db
 .scratch
 .superpowers
 
-# kubeconform: schemas downloaded by autark8s-check
+# Downloads autark8s-check caches: kubeconform's schemas, OpenTofu's providers
 .cache/
 
 # Built by `mise run collection-build`.
 dist/
+
+# Built by hand from dev-platform/README.md.
+/dev-platform/autark8s-dev-netd

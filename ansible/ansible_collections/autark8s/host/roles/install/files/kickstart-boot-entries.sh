@@ -1,3 +1,4 @@
+# shellcheck shell=bash disable=SC2154 # a kickstart fragment: its variables are set where the template includes it
 # The kickstart's %post on UEFI: removes boot entries whose partition is gone, and gives the new system's entries the erased system's place in the boot order.
 before=$(efibootmgr)
 on_partitions=$(efibootmgr | sed -n 's/^Boot\([0-9A-F]\{4\}\)[* ] .*HD([0-9]*,GPT,\([0-9a-f-]*\),.*/\1 \2/p')

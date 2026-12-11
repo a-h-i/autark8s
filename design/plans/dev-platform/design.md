@@ -50,6 +50,11 @@ The engine plays the provider.
 - **Outbound traffic** from the hosts is NATed to the internet, for packages and images.
 - **The bridge is VLAN-aware.** A host's tap carries a vSwitch's VLAN only once the host is attached to that vSwitch.
 - **The workstation's firewall is left in charge.** The root daemon puts its interfaces in a firewalld zone, adds its masquerade rule in a table of its own, and adds an exception to Docker's `DOCKER-USER` chain where Docker is installed, since Docker drops what other bridges forward.
+- **Each network belongs to the user who made it.** The root daemon refuses another user's request on it.
+- **A host cannot forge its source address:** the workstation drops a packet from a network's bridge whose source is outside that network's ranges.
+- **A network carries no IPv6 through the workstation:** a network has no IPv6 range, so the workstation drops IPv6 forwarded from its bridge. IPv6 to the workstation itself stays.
+- **The rules outlast a firewalld reload and a Docker restart,** with nothing put back. Tried: [findings.md](findings.md).
+- **Forwarding must already be on.** The root daemon does not turn it on; it refuses to create a network while it is off.
 - **Only allow-listed ranges.** The root daemon refuses a project whose addresses are outside the documentation and private ranges, or that overlap a route the workstation already has.
 
 Tried on one workstation: [findings.md](findings.md).
@@ -76,7 +81,7 @@ No chart is modified.
 - **A project's private CA is trusted by whatever calls the identity provider:** the Kubernetes API server, Grafana, and kubelogin through the kubeconfig. The platform has no setting for it today.
 - **A platform feature, not a dev-only one:** an adopter with their own DNS server and a private CA uses the same variant and the same settings.
 
-Tried against the pinned cert-manager and external-dns, outside Flux: [findings.md](findings.md). The issuer's name, `letsencrypt-dns01`, is named by the apps' Certificates: Q18.
+Tried against the pinned cert-manager and external-dns, outside Flux: [findings.md](findings.md). The issuer is named `acme-dns01` in every project, with its ACME server and CA bundle as settings; the platform calls it `letsencrypt-dns01` today.
 
 ## 6. Components
 

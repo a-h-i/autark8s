@@ -1,6 +1,6 @@
 # The autark8s SELinux policy
 
-The SELinux policy for the collectors autark8s runs on a host, in refpolicy's language, built with each distribution's `selinux-policy-devel`. For maintainers; nothing here runs on a host. The design is [design/plans/host-selinux/](../design/plans/host-selinux/README.md).
+The SELinux policy for the collectors autark8s runs on a host, in refpolicy's language, built with each distribution's `selinux-policy-devel`. For maintainers; nothing here runs on a host. The design is [design/security/host-selinux.md](../design/security/host-selinux.md).
 
 ## What is here
 

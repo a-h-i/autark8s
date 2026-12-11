@@ -17,7 +17,7 @@ setup() {
 
   fx=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/repo
   mkdir -p "$fx/tofu/clusters/c"
-  mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
+  mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx" || return
   printf 'passphrase: ENC[x]\n' >"$fx/tofu/clusters/c/state.sops.yaml"
   mkdir -p "$BATS_TEST_TMPDIR/bin"
   cat >"$BATS_TEST_TMPDIR/bin/autark8s-talosconfig" <<'STUB'

@@ -50,6 +50,7 @@ holder=$(kubectl -n kube-system get lease "cilium-l2announce-${service%/*}.${ser
 backends=$(kubectl -n "${service%/*}" get endpointslices -l "kubernetes.io/service-name=${service#*/}" -o json \
   | yq -p json -r '[.items[].endpoints[]? | select(.conditions.ready) | .nodeName] | unique | .[]')
 [[ -n $backends ]] || fail "no ready endpoint for $service"
+# shellcheck disable=SC2086 # $backends is a list of node names
 mapfile -t nodes < <(printf '%s\n' "$holder" $backends | awk '!seen[$0]++')
 
 nics=(enp1s0 enp2s0)
@@ -68,6 +69,7 @@ done
 sleep 2
 curl -sS -o /dev/null -m 6 "$url" || fail "curl $url failed during the capture"
 for i in "${!pids[@]}"; do
+  # shellcheck disable=SC2086 # a name is "<node> <nic>"
   set -- ${names[$i]}
   wait "${pids[$i]}" || fail "the capture on $2 of $1 failed: $(head -n 1 "$work/$1-$2.err")"
 done
@@ -79,6 +81,7 @@ frames() {
     || grep -q 'truncated dump file; tried to read [0-9]* captured bytes' "$work/$1-$2.tcpdump" \
     || fail "cannot read the $2 capture of $1: $(tail -n 1 "$work/$1-$2.tcpdump")"
 }
+# shellcheck disable=SC2086 # a name is "<node> <nic>"
 for i in "${!names[@]}"; do frames ${names[$i]}; done
 
 # Each line reads: <time> <src mac> > <dst mac>, ethertype ..., <src ip>.<port> > <dst ip>.<port>: Flags [..]
@@ -96,8 +99,9 @@ for node in "${nodes[@]}"; do
   [[ ! -s $work/$node-enp2s0.txt ]] || fail "traffic for $ip on enp2s0 of $node"
 done
 list() {
-  local IFS=,
-  sed 's/,/, /g' <<<"$*"
+  local IFS=, joined
+  joined="$*"
+  echo "${joined//,/, }"
 }
 [[ ${#repliers[@]} -gt 0 ]] || fail "no reply from $ip on enp1s0 of $(list "${nodes[@]}")"
 echo "PASS public reply on $holder: replies from $ip leave enp1s0 of $(list "${repliers[@]}") to $syn_mac, enp2s0 saw none"

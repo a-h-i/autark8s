@@ -19,7 +19,7 @@ setup() {
   bin=$BATS_TEST_TMPDIR/bin
   export SCENARIO=$BATS_TEST_TMPDIR/scenario SSH_LOG=$BATS_TEST_TMPDIR/ssh.log
   mkdir -p "$fx/topology/hosts" "$bin"
-  mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx"
+  mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx" || return
   cat >"$fx/topology/hosts/mirror-a.yaml" <<YAML
 name: mirror-a
 address: 192.0.2.7
@@ -232,9 +232,11 @@ blank_drive() {
 
 @test "names a /boot that sits on another array" {
   edit 's/^mount \/boot md1/mount \/boot md9/'
-  echo "md md9 level=raid1 disks=2 degraded=0 state=clean action=idle uuid=x" >>"$SCENARIO"
-  echo "slave md9 sdc1" >>"$SCENARIO"
-  echo "part sdc1 sdc" >>"$SCENARIO"
+  {
+    echo "md md9 level=raid1 disks=2 degraded=0 state=clean action=idle uuid=x"
+    echo "slave md9 sdc1"
+    echo "part sdc1 sdc"
+  } >>"$SCENARIO"
   run "$repo/autark8s-tools/bin/autark8s-prove-mirror" mirror-a
   [ "$status" -eq 1 ]
   [ "$output" = "FAIL: /boot sits on md9, which is not an array of the system drives" ]
@@ -429,5 +431,7 @@ blank_drive() {
   [ "$status" -eq 0 ]
   [ "$(grep -c '^CALL ' "$SSH_LOG")" -eq 1 ]
   grep -q 'root@192.0.2.7' "$SSH_LOG"
-  ! grep -Eq 'mdadm +(--add|--fail|--remove|--create|--assemble|--stop|--zero|-[afrCAS]( |$))|of=|wipefs|sgdisk|grub2-install|mkfs|rm |tee|cryptsetup (open|luks)|pvcreate|vgchange' "$SSH_LOG"
+  if grep -Eq 'mdadm +(--add|--fail|--remove|--create|--assemble|--stop|--zero|-[afrCAS]( |$))|of=|wipefs|sgdisk|grub2-install|mkfs|rm |tee|cryptsetup (open|luks)|pvcreate|vgchange' "$SSH_LOG"; then
+    echo "unexpected match in $SSH_LOG"; return 1
+  fi
 }

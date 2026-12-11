@@ -24,9 +24,9 @@ setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   keys=$BATS_TEST_TMPDIR/keys
   mkdir "$keys"
-  cd "$BATS_TEST_TMPDIR"
+  cd "$BATS_TEST_TMPDIR" || return
   git init -q work
-  cd work
+  cd work || return
   git -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m one
 }
 

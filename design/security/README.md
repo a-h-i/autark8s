@@ -7,19 +7,20 @@ autark8s protects by default where it can. Where a protection needs something on
 | Page                               | What it covers                                                                                       |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | [supply-chain.md](supply-chain.md) | How you know what you install is what was released: signatures, checks, keys, and what isn't checked |
+| [host-selinux.md](host-selinux.md) | Why hosts enforce SELinux, the collectors' own domains, and how the policy is built and shipped      |
 
 ## 1. Hosts
 
 A host runs only the VMs and what watches them: no container runtime, no Kubernetes component, no app ([hosts.md](../hosts.md)).
 
-| You get                                                                                       | On                                                      | Design                                            |
-| --------------------------------------------------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------- |
-| A host answers only SSH and ICMP, and the API ports where it runs a control plane             | By default                                              | [firewalls.md](../networking/firewalls.md)        |
-| Traffic between clusters never passes through a host                                          | By default                                              | [firewalls.md](../networking/firewalls.md)        |
-| SSH takes only the admins' keys, never a password                                             | By default                                              | [hosts.md](../hosts.md)                           |
-| SELinux enforces, and the collectors from outside AlmaLinux each run in a domain of their own | By default                                              | [the v0.0.3 notes](../../docs/releases/v0.0.3.md) |
-| A drive that leaves the datacentre is unreadable: its volume groups and system are encrypted  | When you set `encrypted`; required for `data: customer` | [requirements/data.md](../requirements/data.md)   |
-| Packages from autark8s's own repository are signed, and hosts check the signatures            | By default                                              | [hosts.md](../hosts.md)                           |
+| You get                                                                                       | On                                                      | Design                                          |
+| --------------------------------------------------------------------------------------------- | ------------------------------------------------------- | ----------------------------------------------- |
+| A host answers only SSH and ICMP, and the API ports where it runs a control plane             | By default                                              | [firewalls.md](../networking/firewalls.md)      |
+| Traffic between clusters never passes through a host                                          | By default                                              | [firewalls.md](../networking/firewalls.md)      |
+| SSH takes only the admins' keys, never a password                                             | By default                                              | [hosts.md](../hosts.md)                         |
+| SELinux enforces, and the collectors from outside AlmaLinux each run in a domain of their own | By default                                              | [host-selinux.md](host-selinux.md)              |
+| A drive that leaves the datacentre is unreadable: its volume groups and system are encrypted  | When you set `encrypted`; required for `data: customer` | [requirements/data.md](../requirements/data.md) |
+| Packages from autark8s's own repository are signed, and hosts check the signatures            | By default                                              | [hosts.md](../hosts.md)                         |
 
 ## 2. Nodes
 

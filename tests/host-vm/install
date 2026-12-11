@@ -115,9 +115,9 @@ prove_mirror() {
 after_install() {
   vm_say "checking what the install left"
   install_check
-  local files=$root/ansible/ansible_collections/autark8s/host/roles/storage/files
-  vm_ssh 'cat /etc/dracut.conf.d/90-autark8s-unlock.conf' | cmp -s - "$files/dracut-unlock.conf" \
-    && vm_ssh 'cat /etc/NetworkManager/conf.d/90-autark8s.conf' | cmp -s - "$files/networkmanager-unlock.conf" \
+  local storage_files=$root/ansible/ansible_collections/autark8s/host/roles/storage/files
+  vm_ssh 'cat /etc/dracut.conf.d/90-autark8s-unlock.conf' | cmp -s - "$storage_files/dracut-unlock.conf" \
+    && vm_ssh 'cat /etc/NetworkManager/conf.d/90-autark8s.conf' | cmp -s - "$storage_files/networkmanager-unlock.conf" \
     || vm_die "the install did not leave the unlock settings the host playbook keeps"
   play "the storage playbook's dry run, on the host as installed" "$1-plan.log"
   play "the storage playbook" "$1-storage.log" --apply

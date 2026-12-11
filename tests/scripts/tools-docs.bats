@@ -8,7 +8,7 @@
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   bin=$BATS_TEST_TMPDIR/bin
-  cp -r "$repo/autark8s-tools/bin" "$bin"
+  cp -R "$repo/autark8s-tools/bin" "$bin"
 }
 
 tools_docs() {
@@ -84,7 +84,9 @@ tools_docs() {
 @test "fails naming a tool whose Usage lines are not followed by a # line" {
   awk '{print} /^# Usage: autark8s-ramdisk/{getline; if ($0 != "#") print}' "$bin/autark8s-ramdisk" >"$BATS_TEST_TMPDIR/r"
   cat "$BATS_TEST_TMPDIR/r" >"$bin/autark8s-ramdisk"
-  ! grep -qx '#' <(sed -n '6,7p' "$bin/autark8s-ramdisk")
+  if grep -qx '#' <(sed -n '6,7p' "$bin/autark8s-ramdisk"); then
+    echo "the comment line is a bare #"; return 1
+  fi
   run tools_docs
   [ "$status" -ne 0 ]
   [[ "$output" == *"autark8s-ramdisk"* ]]

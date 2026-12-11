@@ -11,6 +11,7 @@
 # volume group; a boot loader for every system drive; the network profile; the
 # host's packages; and that no file holds the passphrase. Prints one line for each expectation that
 # fails, and exits 1 if any did. tests/host-vm/installer.sh sends it to the VM.
+# shellcheck disable=SC2011,SC2012 # ls only lists names to compare or show
 set -uo pipefail
 firmware=${1:?usage: check-install <uefi|bios> <passphrase> <system drive id>...}
 passphrase=${2:?}
@@ -67,7 +68,7 @@ done
 
 boot=$(findmnt -no SOURCE /boot)
 [[ $(findmnt -no FSTYPE /boot) == ext4 ]] || fail "/boot is $(findmnt -no FSTYPE /boot), not ext4"
-awk '$2 == "/boot" && $3 == "ext4"' /etc/fstab | grep -q . || fail "/boot is not in /etc/fstab"
+awk '$2 == "/boot" && $3 == "ext4"' /etc/fstab | grep . >/dev/null || fail "/boot is not in /etc/fstab"
 if [[ $# -eq 1 ]]; then
   root=$(part "${drives[0]}" 3)
   [[ $boot == "$(part "${drives[0]}" 2)" ]] || fail "/boot is $boot, not the system drive's second partition"
@@ -101,11 +102,11 @@ if [[ $firmware == uefi ]]; then
 else
   ! findmnt /boot/efi >/dev/null || fail "a BIOS install has a file system at /boot/efi"
   for drive in "${drives[@]}"; do
-    head -c 440 "$drive" | grep -aq GRUB || fail "$drive has no GRUB boot code in its first sector"
+    head -c 440 "$drive" | grep -a GRUB >/dev/null || fail "$drive has no GRUB boot code in its first sector"
   done
 fi
 
-cryptsetup luksDump "$root" | grep -Eq '^Version:[[:space:]]+2$' || fail "the root's device $root is not LUKS2"
+cryptsetup luksDump "$root" | grep -E '^Version:[[:space:]]+2$' >/dev/null || fail "the root's device $root is not LUKS2"
 uuid=$(cryptsetup luksUUID "$root")
 [[ $(</etc/crypttab) == "luks-$uuid UUID=$uuid none luks" ]] || fail "/etc/crypttab is: $(</etc/crypttab)"
 [[ $(pvs --noheadings -o pv_name -S vg_name=system | xargs) == "/dev/mapper/luks-$uuid" ]] \
@@ -116,7 +117,7 @@ uuid=$(cryptsetup luksUUID "$root")
 [[ $(ls /etc/NetworkManager/system-connections) == uplink.nmconnection ]] \
   || fail "the network profiles are: $(ls /etc/NetworkManager/system-connections | xargs)"
 # An RSA key's signature is in one header, any other key's in the other.
-rpm -q --qf '%{RSAHEADER:pgpsig} %{DSAHEADER:pgpsig}\n' autark8s-host 2>/dev/null | grep -q 'Key ID' || fail "autark8s-host is not installed, or not signed"
+[[ $(rpm -q --qf '%{RSAHEADER:pgpsig} %{DSAHEADER:pgpsig}\n' autark8s-host 2>/dev/null) == *'Key ID'* ]] || fail "autark8s-host is not installed, or not signed"
 for package in haproxy qemu-kvm atop; do
   rpm -q "$package" >/dev/null || fail "$package, which autark8s-host requires, is not installed"
 done

@@ -12,6 +12,7 @@
 # stand-ins that use the certificate.
 # Prints one line for each expectation that fails, and exits 1 if any did.
 # tests/host-vm/run sends it to the VM and runs it there.
+# shellcheck disable=SC2329 # `is` and the EXIT trap call these by name
 set -uo pipefail
 key=${1:?usage: verify <public key> <certificate and key>}
 pem=${2:?usage: verify <public key> <certificate and key>}

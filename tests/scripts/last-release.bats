@@ -93,7 +93,7 @@ v0.0.2'
 }
 
 @test "prints nothing and succeeds when there is no release" {
-  STUB_RELEASES= run "$repo/scripts/last-release"
+  STUB_RELEASES='' run "$repo/scripts/last-release"
   [ "$status" -eq 0 ]
   [ -z "$output" ]
 }
