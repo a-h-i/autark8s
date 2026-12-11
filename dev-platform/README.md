@@ -2,7 +2,11 @@
 
 Runs an autark8s project on a workstation, with local VMs as its hosts. It is one Go module, apart from the `autark8s` CLI in `cli/`, which does not import it.
 
-One part exists: the network daemon, `autark8s-dev-netd`.
+Three parts exist:
+
+- **The network daemon, `autark8s-dev-netd`,** the one part that runs as root: it makes a namespace's network.
+- **The engine, `autark8s-dev-engined`,** run as the user: it keeps the record of the user's namespaces and asks the network daemon for their networks.
+- **The CLI, `autark8s-dev`,** which operates the engine.
 
 ## Run its tests
 
@@ -20,14 +24,25 @@ go vet ./...
 dev-platform/
 ├── protocol/                    the wire types every component shares, and a client: JSON over HTTP on a Unix domain socket
 ├── cmd/autark8s-dev-netd/       the network daemon's command: takes the socket from systemd, serves, exits when idle
+├── cmd/autark8s-dev-engined/    the engine's command: takes the socket from systemd, opens the record, serves, exits when idle
+├── cmd/autark8s-dev/            the CLI: a thin client of the engine's protocol
 ├── internal/netd/               what the network daemon does
 │   ├── server.go                the six requests as HTTP, the caller's user from the socket, the idle exit
 │   ├── manager.go               each request, held to its limit
 │   ├── limits.go                the limits: names, numbers, address ranges, domains
 │   ├── system.go                the workstation, as an interface
 │   └── linux.go                 the workstation through its own tools
-├── systemd/                     the network daemon's socket and service units
-└── tests/net-live/              the network daemon's proof on a real workstation
+├── internal/engine/             what the engine does
+│   ├── server.go                the engine's requests as HTTP, the idle exit
+│   ├── engine.go                each request: the record first, then the network daemon
+│   ├── store.go                 the record in SQLite, and its schema's migrations
+│   ├── kernel.go                the workstation's networks, read without root
+│   └── netdaemon.go             the network daemon's failures, as what to do next
+├── systemd/                     the network daemon's system units, and the engine's user units
+└── tests/
+    ├── lib/netd.sh              installs and removes the network daemon for a live proof
+    ├── net-live/                the network daemon's proof on a real workstation
+    └── engine-live/             the engine's and the CLI's proof on a real workstation
 ```
 
 ## The network daemon
@@ -76,15 +91,15 @@ A request that succeeds answers 200 with what it made, or 204 with nothing. Any 
 
 ### What it changes on the workstation
 
-| For              | It makes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A network        | A VLAN-aware bridge, up, with the gateways as its addresses                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| A host's uplink  | A tap on the bridge that the caller's user can open, so QEMU runs without root                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| A vSwitch        | A VLAN interface of the bridge with the gateways as its addresses. A tap carries the VLAN, tagged, only while its host is attached                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| firewalld        | The bridge and each VLAN interface in the zone `trusted`, at runtime only. Nothing when firewalld does not run                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| Outbound traffic | An nftables table of its own per network. It masquerades what the workstation routes from the network's subnets to anywhere else. It drops traffic that leaves its network with a source address outside the network's subnets: to the workstation, or routed to another interface. A second table, for IPv6, drops what the workstation routes out of the network. What stays within one network is not checked, whatever its source and family: what the bridge switches between its hosts, also where `br_netfilter` hands it to the firewall, and what the workstation routes from the bridge or a VLAN interface back onto the same bridge |
-| Docker           | Four rules in IPv4's `DOCKER-USER` chain that accept what the bridge and its VLAN interfaces forward, and one in IPv6's that accepts what enters and leaves by the bridge itself: what it switches between its ports, which `br_netfilter` hands to it, and what is routed back onto it. Nothing in a family whose chain does not exist                                                                                                                                                                                                                                                                                                         |
-| A routed domain  | The resolver and the domain on the bridge, in systemd-resolved. Only that domain's names go to the resolver                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| For              | It makes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A network        | A VLAN-aware bridge, up, with the gateways as its addresses                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| A host's uplink  | A tap on the bridge that the caller's user can open, so QEMU runs without root                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| A vSwitch        | A VLAN interface of the bridge with the gateways as its addresses. A tap carries the VLAN, tagged, only while its host is attached                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| firewalld        | The bridge and each VLAN interface in the zone `trusted`, at runtime only. Nothing when firewalld does not run                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Outbound traffic | An nftables table of its own per network. It masquerades what the workstation routes from the network's subnets to anywhere else, TCP and UDP to source ports 1024-65535 so none leaves the workstation from a reserved port. It drops traffic that leaves its network with a source address outside the network's subnets: to the workstation, or routed to another interface. A second table, for IPv6, drops what the workstation routes out of the network. What stays within one network is not checked, whatever its source and family: what the bridge switches between its hosts, also where `br_netfilter` hands it to the firewall, and what the workstation routes from the bridge or a VLAN interface back onto the same bridge |
+| Docker           | Four rules in IPv4's `DOCKER-USER` chain that accept what the bridge and its VLAN interfaces forward, and one in IPv6's that accepts what enters and leaves by the bridge itself: what it switches between its ports, which `br_netfilter` hands to it, and what is routed back onto it. Nothing in a family whose chain does not exist                                                                                                                                                                                                                                                                                                                                                                                                     |
+| A routed domain  | The resolver and the domain on the bridge, in systemd-resolved. Only that domain's names go to the resolver                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 - **What marks an interface as the daemon's** is its name, its kind and its alias (`ip link show` prints it). Only root can set an alias. The daemon touches no interface without all three, with the one exception below.
 - **The owner is in the alias.** A bridge's alias is `autark8s-dev network uid=1000`, and a tap's is `autark8s-dev uplink uid=1000`. A vSwitch belongs to its bridge's owner.
@@ -96,6 +111,91 @@ A request that succeeds answers 200 with what it made, or 204 with nothing. Any 
 - **It writes no file.** So an `iptables` that is not built on nftables, which needs a lock file under `/run`, cannot add the Docker rules.
 - **The hosts in the zone `trusted` reach every port of the workstation.**
 - **A member of the group can route any `.internal` domain,** for every user of the workstation, to a resolver on a network of their own. systemd-resolved sends a name to the longest domain that matches, so `corp.internal` routed here wins over a VPN's `internal`.
+
+## The engine
+
+`autark8s-dev-engined` is a local provider of namespaces, servers, vSwitches and services, driven by `autark8s-dev` as Docker is driven by `docker`. It knows nothing of autark8s projects. It keeps namespaces only, for now.
+
+- **It runs as the user,** never as root, as a unit of the user's systemd session.
+- **systemd owns its socket,** `$XDG_RUNTIME_DIR/autark8s-dev/engine.sock`, open to the user alone (mode 0600). A request starts the engine; it exits 30 seconds after its last connection closes.
+- **Its record is SQLite,** in `$XDG_STATE_HOME/autark8s-dev/engine.db`, by default `~/.local/state/autark8s-dev/engine.db`. The record carries its schema's version, and an engine brings an older record to its own version when it opens it. It refuses a record of a newer version. The folder is the user's alone (mode 0700), and one engine at a time holds the record: another one started on it exits, saying so.
+- **A namespace is one network of the network daemon.** The engine picks the network's number, 0 to 99: the lowest that no namespace of the record holds and that has no bridge on the workstation. When another user's network takes the number first, it moves to the next.
+- **Changes run one at a time,** each to its end or its 75 second timeout, whether or not the caller stays. Each is safe to repeat.
+
+### Namespaces
+
+- **A name** is 1 to 32 lower-case letters, digits and hyphens. It starts with a letter, and does not end with a hyphen.
+- **Gateways** are given as the network daemon takes them, such as `198.51.100.1/24`: 1 to 16, IPv4, each `/20` or longer, apart from each other. The network daemon also holds each to a private or documentation range that overlaps no route of the workstation's.
+- **Two namespaces never share a range.** The engine refuses the second, and names the namespace that holds the range.
+- **Create records the namespace, then makes its network.** A create of a namespace that already holds every gateway it names makes its network again, whatever other gateways the namespace holds; a create that names a gateway the namespace lacks is refused.
+- **When the network daemon refuses a new namespace** and made nothing, the namespace is not kept. When the outcome is not known, such as when the engine stops or the request times out, it stays as `creating`; the next create or `up` of it finishes it, and `rm` removes it.
+- **Remove removes the network, then the record,** and touches no other namespace. Removing a namespace that is not recorded succeeds. When the network daemon fails or cannot be reached, the namespace is kept, to be removed again once it answers.
+- **After a restart of the workstation** the record is there and the networks are not. The list shows each as `down`; `up` makes it again. Later steps make it again before starting anything in it.
+
+### The engine's requests
+
+| Request                    | Method and path                     | Body                               | Answer                        |
+| -------------------------- | ----------------------------------- | ---------------------------------- | ----------------------------- |
+| Create a namespace         | `PUT /v1/namespaces/{name}`         | `{"gateways":["198.51.100.1/24"]}` | The namespace                 |
+| List the namespaces        | `GET /v1/namespaces`                | none                               | `{"namespaces":[…]}`          |
+| Read a namespace           | `GET /v1/namespaces/{name}`         | none                               | The namespace                 |
+| Make a namespace's network | `PUT /v1/namespaces/{name}/network` | none                               | The namespace                 |
+| Remove a namespace         | `DELETE /v1/namespaces/{name}`      | none                               | 204                           |
+| Read the version           | `GET /v1/version`                   | none                               | `{"protocol":1,"engine":"…"}` |
+
+A namespace is `{"name":"dev","network":0,"gateways":["198.51.100.1/24"],"state":"created","network_exists":true}`. `state` is `creating` until its network was made once, then `created`; `network_exists` says whether its bridge is on the workstation now, as `/sys/class/net` shows it. A client accepts a `state` it does not know. `network` can change when the network is made again, as when another user's network took the number while the workstation restarted.
+
+A failure answers as the network daemon's do, with the same codes, and with a `source`: `engine` for the engine's own, `netd` for one of the network daemon's, which keeps its code and puts its message after `the network daemon:`. When the network daemon cannot be reached, the code is `unavailable` (HTTP 503), and the message says what to do. A request the engine does not know answers `not_found` with the same body.
+
+### The CLI
+
+```sh
+autark8s-dev namespace create <name> --gateway <address/prefix> [--gateway ...] [--json]
+autark8s-dev namespace ls [--json]
+autark8s-dev namespace up <name> [--json]
+autark8s-dev namespace rm <name> [--json]
+```
+
+- `ls` prints a table of each namespace's name, network number, gateways and status: `up`, `down` (its network is not on the workstation) or `creating`.
+- `--json` prints the engine's answer as it is, for scripts, and a failure as the engine's error body on stderr.
+- It exits 0 when done, 1 when the request failed, with what to do next, and 2 when it was called wrongly.
+
+## Install the engine
+
+On Linux with systemd, as yourself, after the network daemon (below). The engine reaches the network daemon with the groups your systemd user session started with. So, as with the `docker` group, after you join `autark8s-dev` start a new login session, or reboot, before the engine can reach the network daemon: until then a request that needs it answers that you may not open its socket.
+
+```sh
+cd dev-platform
+go build -o ~/.local/bin/ ./cmd/autark8s-dev-engined ./cmd/autark8s-dev
+mkdir -p ~/.config/systemd/user
+install -m 0644 systemd/autark8s-dev-engined.socket systemd/autark8s-dev-engined.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now autark8s-dev-engined.socket
+autark8s-dev namespace ls
+```
+
+`journalctl --user -u autark8s-dev-engined.service` shows each request and how it ended.
+
+## Remove the engine
+
+Remove each namespace first, with `autark8s-dev namespace rm <name>`, then:
+
+```sh
+systemctl --user disable --now autark8s-dev-engined.socket
+rm ~/.config/systemd/user/autark8s-dev-engined.socket ~/.config/systemd/user/autark8s-dev-engined.service
+rm ~/.local/bin/autark8s-dev-engined ~/.local/bin/autark8s-dev
+systemctl --user daemon-reload
+rm -r ~/.local/state/autark8s-dev
+```
+
+**A network no namespace names,** such as after the record was deleted while a namespace existed, stays until the next restart of the workstation. Your networks are the bridges whose alias names your user:
+
+```sh
+grep -l "uid=$(id -u)\$" /sys/class/net/a8s*/ifalias
+curl --unix-socket /run/autark8s-dev/net.sock -X DELETE http://autark8s-dev/v1/networks/<number>
+```
+
+The number is the bridge's name after `a8s`.
 
 ## Install the network daemon by hand
 
@@ -180,3 +280,13 @@ NET_LIVE_SKIP_RESTARTS=1 dev-platform/tests/net-live/run
 ```
 
 It refuses to run when a daemon is already installed, since it installs its own build and removes it at the end; `--replace` lets it.
+
+## Prove the engine on a workstation
+
+The Go tests run the engine against a fake network daemon, on a real record in a temporary folder. This runs it with the real network daemon and the CLI:
+
+```sh
+dev-platform/tests/engine-live/run
+```
+
+Run it as yourself. It calls `sudo` to install the network daemon, and to make the group `autark8s-dev` and add you to it when needed. When your systemd user session is in the group, it installs the engine's user units without root, and the engine's socket starts it. When it is not, as just after joining, it starts the engine itself with `sg autark8s-dev` on the same socket, and its result says that the run does not prove socket activation with the group. It creates two namespaces, removes one, restarts the engine, makes the other's network again after removing it behind the engine, and removes everything it made. It starts no VM. Its header lists the checks. It refuses to run when the network daemon, the engine or its record is already installed; `--replace` lets it.

@@ -1,6 +1,5 @@
 ---
-# Updates every package on a host. Separate from host.yml, so a configuration
-# change never upgrades the kernel, qemu or libvirt under running VMs.
+# Updates every package on a host.
 - name: Update a host's packages
   hosts: hosts
   tasks:

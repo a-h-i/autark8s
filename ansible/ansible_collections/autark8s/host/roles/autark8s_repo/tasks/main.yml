@@ -1,18 +1,34 @@
 ---
-# The key comes with this collection, from the signed release, not from the server that serves the packages.
+# The install's kickstart writes the same key and repository file, and installs the same package.
+- name: Find what a dry run can show
+  ansible.builtin.import_tasks: dry_run.yml
+
 - name: Install the autark8s package signing key
   ansible.builtin.copy:
-    src: RPM-GPG-KEY-autark8s
+    src: "{{ autark8s_repo_key or 'RPM-GPG-KEY-autark8s' }}"
     dest: /etc/pki/rpm-gpg/RPM-GPG-KEY-autark8s
     owner: root
     group: root
     mode: "0644"
 
 - name: Add the autark8s package repository
-  ansible.builtin.yum_repository:
-    name: autark8s
-    description: autark8s
-    baseurl: https://rpm.autark8s.org/almalinux/$releasever/$basearch/
-    gpgcheck: true
-    repo_gpgcheck: true
-    gpgkey: file:///etc/pki/rpm-gpg/RPM-GPG-KEY-autark8s
+  ansible.builtin.template:
+    src: autark8s.repo.j2
+    dest: /etc/yum.repos.d/autark8s.repo
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Enable EPEL, which has some of a host's packages
+  ansible.builtin.dnf:
+    name: epel-release
+    state: present
+
+# A dry run on a host without the package has said what a run would install.
+- name: Install every package a host needs
+  ansible.builtin.dnf:
+    name: autark8s-host
+    state: latest # noqa package-latest
+    install_weak_deps: false
+    update_cache: true
+  when: not (ansible_check_mode and autark8s_repo_host.rc != 0)

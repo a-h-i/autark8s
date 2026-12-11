@@ -1,9 +1,4 @@
 ---
-- name: Install smartmontools, which the exporter runs, and tar, which unpacks it
-  ansible.builtin.dnf:
-    name: [smartmontools, tar]
-    state: present
-
 - name: Download the smartctl exporter
   ansible.builtin.get_url:
     url: https://github.com/prometheus-community/smartctl_exporter/releases/download/v{{ smartctl_exporter_version }}/{{ smartctl_exporter_tarball }}

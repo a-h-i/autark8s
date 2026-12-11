@@ -3,9 +3,10 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Install, upgrade and erase the packages `make rpm` and `make rpm-next` built, as root in
+# Install, upgrade and erase the policy's packages `make rpm` and `make rpm-next` built, as root in
 # the distribution's build-tools image, and check the policy store after each step.
-# Usage: selinux/test-rpm DIST, from the repository's root; `make test-rpm` runs it.
+# Usage: selinux/test-rpm DIST, from the repository's root; `make test-rpm` runs it. It installs
+# smartmontools from the image's repositories.
 #
 # The expected modules, port labels and file labels are read from selinux/: each .te and
 # .cil is a module at priority 200, each .cil's portcon a port label, each .fc line a file
@@ -17,8 +18,8 @@ set -euo pipefail
   exit 2
 }
 dist=$1
-rpms=(selinux/build/"$dist"*/rpm/RPMS/noarch/*.rpm)
-next=(selinux/build/"$dist"*/rpm-next/RPMS/noarch/*.rpm)
+rpms=(selinux/build/"$dist"*/rpm/RPMS/noarch/autark8s-selinux*.rpm)
+next=(selinux/build/"$dist"*/rpm-next/RPMS/noarch/autark8s-selinux*.rpm)
 [[ -f ${rpms[0]} && -f ${next[0]} ]] || {
   echo "no packages built for $dist: run make rpm rpm-next" >&2
   exit 1
@@ -82,7 +83,10 @@ erased() {
 }
 
 step=install
-dnf -y -q --disablerepo='*' install "${rpms[@]}"
+# The smartctl exporter's %post labels smartctl: on a system without it, installing the policy
+# installs smartmontools, which ships it, from the image's repositories.
+dnf -y -q install "${rpms[@]}"
+rpm -q --whatprovides /usr/sbin/smartctl >/dev/null || fail "smartctl was not installed with its policy"
 installed
 step=upgrade
 dnf -y -q --disablerepo='*' upgrade "${next[@]}"

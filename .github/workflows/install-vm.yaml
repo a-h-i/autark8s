@@ -1,7 +1,9 @@
 name: install-vm
 # Runs the install playbook against throwaway VMs, one for each shape of host: UEFI or
 # BIOS, the system on one drive or on a mirror, and one that the host playbook set up and
-# that is installed over while it runs (tests/host-vm/install).
+# that is installed over while it runs (tests/host-vm/install). The install takes a host's
+# packages as the commit builds them, signed with a key made in the job (tests/host-vm/repo.sh), so a
+# change to them runs this workflow too.
 on:
   push:
     branches: [main, "release/**"]
@@ -23,6 +25,9 @@ on:
       - tests/host-vm/**
       - "!tests/host-vm/run"
       - "!tests/host-vm/verify"
+      - selinux/**
+      - packaging/autark8s-host.*
+      - images/alma-build-tools/**
       - mise.toml
       - mise.lock
       - .github/workflows/install-vm.yaml
@@ -68,6 +73,7 @@ jobs:
       - name: Install a VM with the install playbook
         env:
           VARIANT: ${{ matrix.variant }}
+          IMAGE_RUNTIME: docker
         run: tests/host-vm/install "$VARIANT"
       - name: Keep the logs of a failed install
         if: failure()

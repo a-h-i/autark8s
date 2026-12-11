@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for the scripts the install's kickstart runs, with stub tools: the drives' erase and partitioning, and the UEFI boot entries.
+# Tests for the scripts the install's kickstart runs, with stub tools: the drives' erase and partitioning, the UEFI boot entries, and the host's packages.
 
 # sed_i <script> <file>: edits the file in place, as GNU `sed -i` does; BSD sed's -i takes a suffix.
 sed_i() {
@@ -40,7 +40,7 @@ case "$*" in
   "-nro PARTUUID "*) cat "$STATE/partuuids.${dev##*/}" 2>/dev/null || true ;;
 esac
 STUB
-  for t in mdadm vgchange udevadm wipefs; do
+  for t in mdadm vgchange udevadm wipefs dnf; do
     # FAIL_ON is a pattern: a call of one of these tools that matches it fails.
     printf '#!/usr/bin/env bash\necho "%s $*" >> "$CALLS"\n[[ -z ${FAIL_ON:-} || "%s $*" != $FAIL_ON ]]\n' "$t" "$t" >"$stubs/$t"
   done
@@ -423,4 +423,41 @@ order() { sed -n 's/^BootOrder: //p' "$STATE/boot"; }
   [ "$status" -ne 0 ]
   [[ "$output" == *"install: the installer wrote no boot entry"* ]]
   [ ! -s "$CALLS" ]
+}
+
+# packages: runs the package script as the kickstart does, writing the key and the repository file under $STATE.
+packages() {
+  run env PATH="$stubs:$PATH" bash -c 'set -euo pipefail
+autark8s_key="a key
+of two lines"
+autark8s_repo="[autark8s]
+baseurl=https://rpm.example.com/almalinux/\$releasever/\$basearch/"
+key_file=$STATE/key
+repo_file=$STATE/repo
+source "$0"
+echo "the script went on"' "$files/kickstart-packages.sh"
+}
+
+@test "packages: the key and the repository file are written as given, then EPEL is enabled, then autark8s-host is installed without weak dependencies" {
+  packages
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [ "$(cat "$STATE/key")" = "a key
+of two lines" ]
+  [ "$(cat "$STATE/repo")" = '[autark8s]
+baseurl=https://rpm.example.com/almalinux/$releasever/$basearch/' ]
+  [ "$(cat "$CALLS")" = "dnf install -y epel-release
+dnf install -y --setopt=install_weak_deps=False autark8s-host" ]
+}
+
+@test "packages: a package that can't be installed stops the install" {
+  FAIL_ON='dnf install*autark8s-host' packages
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"the script went on"* ]]
+  FAIL_ON='dnf install -y epel-release' packages
+  [ "$status" -ne 0 ]
+  if grep -q autark8s-host <(tail -n 1 "$CALLS"); then
+    echo "autark8s-host was installed after EPEL could not be enabled"; return 1
+  fi
 }

@@ -1,0 +1,52 @@
+---
+# In a dry run, finds what a run with --apply would install, and ends the play for a host whose roles lack a package.
+- name: Find what a run would install
+  when: ansible_check_mode
+  block:
+    - name: Look for autark8s-host, which requires every package a host needs
+      ansible.builtin.command: rpm --query autark8s-host # noqa command-instead-of-module
+      register: autark8s_repo_host
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Read what autark8s-host requires
+      ansible.builtin.command: dnf --quiet repoquery --requires autark8s-host # noqa command-instead-of-module
+      register: autark8s_repo_requires
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: autark8s_repo_host.rc != 0
+
+    - name: Look for each package it requires
+      ansible.builtin.command: # noqa command-instead-of-module
+        argv: "{{ ['rpm', '--query', '--whatprovides'] + autark8s_repo_required }}"
+      register: autark8s_repo_provided
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: autark8s_repo_required | length > 0
+
+    - name: Say that a run would install only autark8s-host
+      ansible.builtin.debug:
+        msg: >-
+          {{ inventory_hostname }} has every package autark8s-host requires: a run with --apply installs only
+          autark8s-host itself.
+      when: autark8s_repo_host.rc != 0 and autark8s_repo_required | length > 0 and autark8s_repo_missing | length == 0
+
+    - name: Say which packages a run would install
+      ansible.builtin.debug:
+        msg: >-
+          A dry run installs nothing, and {{ inventory_hostname }} lacks
+          {{ autark8s_repo_missing | join(', ') if autark8s_repo_required | length > 0
+          else 'autark8s-host, whose requirements its package repositories do not give yet' }}.
+          {{ 'Nothing more is shown until a run with --apply installs them: the roles use them.'
+          if autark8s_repo_dry_run_ends | bool else 'A run with --apply installs them.' }}
+      when: autark8s_repo_host.rc != 0 and (autark8s_repo_required | length == 0 or autark8s_repo_missing | length > 0)
+
+    - name: End the dry run of a host without a package its roles use
+      ansible.builtin.meta: end_host
+      when:
+        - autark8s_repo_dry_run_ends | bool
+        - autark8s_repo_host.rc != 0
+        - autark8s_repo_required | length == 0 or autark8s_repo_missing | length > 0

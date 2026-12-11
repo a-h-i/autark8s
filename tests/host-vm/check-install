@@ -8,8 +8,8 @@
 # Checks what the install playbook must leave on the host VM test's machine:
 # the first three partitions of every system drive, for that firmware and for
 # one drive or a mirror; the arrays of a mirror; the root's LUKS volume and
-# volume group; a boot loader for every system drive; the network profile; and
-# that no file holds the passphrase. Prints one line for each expectation that
+# volume group; a boot loader for every system drive; the network profile; the
+# host's packages; and that no file holds the passphrase. Prints one line for each expectation that
 # fails, and exits 1 if any did. tests/host-vm/installer.sh sends it to the VM.
 # shellcheck disable=SC2011,SC2012 # ls only lists names to compare or show
 set -uo pipefail
@@ -116,6 +116,11 @@ uuid=$(cryptsetup luksUUID "$root")
 
 [[ $(ls /etc/NetworkManager/system-connections) == uplink.nmconnection ]] \
   || fail "the network profiles are: $(ls /etc/NetworkManager/system-connections | xargs)"
+# An RSA key's signature is in one header, any other key's in the other.
+[[ $(rpm -q --qf '%{RSAHEADER:pgpsig} %{DSAHEADER:pgpsig}\n' autark8s-host 2>/dev/null) == *'Key ID'* ]] || fail "autark8s-host is not installed, or not signed"
+for package in haproxy qemu-kvm atop; do
+  rpm -q "$package" >/dev/null || fail "$package, which autark8s-host requires, is not installed"
+done
 [[ $(hostname) == vm-1 ]] || fail "the hostname is $(hostname)"
 [[ -z $(ls /etc/systemd/network) ]] || fail "/etc/systemd/network holds $(ls /etc/systemd/network | xargs)"
 [[ ! -e /sys/class/net/inst0 ]] || fail "the uplink still has the installer's name, inst0"

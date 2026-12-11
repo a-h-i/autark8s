@@ -35,7 +35,7 @@ if [[ $encrypted == yes ]]; then
   }
   args="rd.neednet=1 ip=${address}::${gateway}:${netmask}::${ifname}:none rd.luks.uuid=${luks[0]}"
 
-  dnf install -y epel-release
+  # EPEL, which kickstart-packages.sh enabled, has it.
   dnf install -y dracut-sshd
 
   # Both are the storage role's files, which the host playbook keeps.
