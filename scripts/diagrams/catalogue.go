@@ -46,19 +46,8 @@ type CatComponent struct {
 
 func loadCatalogue(path string) (Catalogue, error) {
 	var c Catalogue
-	data, err := os.ReadFile(path)
-	if err != nil {
+	if err := readYAML(path, &c); err != nil {
 		return c, err
-	}
-	if err := decodeStrict(data, &c); err != nil {
-		return c, fmt.Errorf("%s: %w", path, err)
-	}
-	var doc yaml.Node
-	if err := yaml.Unmarshal(data, &doc); err != nil {
-		return c, fmt.Errorf("%s: %w", path, err)
-	}
-	if err := strictComponents(&doc); err != nil {
-		return c, fmt.Errorf("%s: %w", path, err)
 	}
 	for file, s := range c.Logos {
 		if s.Backing != "" && s.Backing != "light" {
@@ -66,37 +55,6 @@ func loadCatalogue(path string) (Catalogue, error) {
 		}
 	}
 	return c, nil
-}
-
-func decodeStrict(data []byte, into any) error {
-	dec := yaml.NewDecoder(bytes.NewReader(data))
-	dec.KnownFields(true)
-	return dec.Decode(into)
-}
-
-// strictComponents decodes each entry of the document's components mapping with unknown keys rejected, which the ordered mapping does not do itself.
-func strictComponents(doc *yaml.Node) error {
-	if len(doc.Content) == 0 {
-		return nil
-	}
-	top := doc.Content[0]
-	for i := 0; i+1 < len(top.Content); i += 2 {
-		if top.Content[i].Value != "components" {
-			continue
-		}
-		list := top.Content[i+1]
-		for j := 0; j+1 < len(list.Content); j += 2 {
-			data, err := yaml.Marshal(list.Content[j+1])
-			if err != nil {
-				return err
-			}
-			var cc CatComponent
-			if err := decodeStrict(data, &cc); err != nil {
-				return fmt.Errorf("component %s: %w", list.Content[j].Value, err)
-			}
-		}
-	}
-	return nil
 }
 
 var platformPath = regexp.MustCompile(`(?:^|/)autark8s/(?:controllers|configs|apps)/([^/]+)`)
@@ -121,8 +79,9 @@ func idOf(entry string) (string, error) {
 }
 
 type kustomizationFile struct {
-	Resources  []string `yaml:"resources"`
-	Components []string `yaml:"components"`
+	Resources  []string       `yaml:"resources"`
+	Components []string       `yaml:"components"`
+	Other      map[string]any `yaml:",inline"`
 }
 
 // clusterIDs is the set of component ids a cluster directory deploys, sorted.

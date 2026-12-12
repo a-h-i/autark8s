@@ -540,10 +540,26 @@ func TestAnEntryWithNoUsableIDFailsAndNamesIt(t *testing.T) {
 	}
 }
 
-func TestACatalogueWithAnUnknownKeyFails(t *testing.T) {
+func TestACatalogueEntryWithAnUnknownKeyFailsAndNamesTheFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "components.yaml")
 	write(t, path, "layers: []\ncomponents: {a: {label: A, layer: apps, plumbng: true}}\n")
-	if _, err := loadCatalogue(path); err == nil || !strings.Contains(err.Error(), "plumbng") {
+	if _, err := loadCatalogue(path); err == nil || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "plumbng") {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestAConfigWithAnUnknownKeyFailsAndNamesTheFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "diagrams.yaml")
+	write(t, path, "overview:\n  legend: {hots: a host}\n")
+	if _, err := loadConfig(path); err == nil || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "hots") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestATopologyFileKeepsItsKeysTheGeneratorDoesNotRead(t *testing.T) {
+	dir := topologyDir(t, map[string]string{"a": cluster("a", 1, "host-1")})
+	write(t, filepath.Join(dir, "clusters", "a.yaml"), cluster("a", 1, "host-1")+"extensions: [x]\n")
+	if _, err := loadTopology(dir); err != nil {
+		t.Fatal(err)
 	}
 }
