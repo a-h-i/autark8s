@@ -592,12 +592,12 @@ func TestRunFailsOnAMissingLogoFileAndNamesIt(t *testing.T) {
 	}
 }
 
-func TestAlsoLinesWrapAndAFlowTooWideFails(t *testing.T) {
-	lines, err := wrapAlso("Also:", []string{"aaaa", "bbbb", "cccc"}, 60)
+func TestPlumbingLinesWrapAndAFlowTooWideFails(t *testing.T) {
+	lines, err := wrapPlumbing("Also:", []string{"aaaa", "bbbb", "cccc"}, 60)
 	if err != nil || len(lines) < 2 {
 		t.Fatalf("got %v, %v", lines, err)
 	}
-	if _, err := wrapAlso("Also:", []string{strings.Repeat("x", 80)}, 60); err == nil {
+	if _, err := wrapPlumbing("Also:", []string{strings.Repeat("x", 80)}, 60); err == nil {
 		t.Fatal("want a width error")
 	}
 }

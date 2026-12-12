@@ -7,18 +7,18 @@ import (
 )
 
 const (
-	layersTop, layersGap  = 42.0, 10.0
-	labelWidth, toolWidth = 106.0, 108.0
-	chipHeight, chipGap   = 34.0, 8.0
-	chipsPerRow           = 5
-	alsoSize, alsoLine    = 11.5, 15.0
-	alsoGap               = 10.0
-	layerPadTop           = 14.0
-	layerPadBottom        = 14.0
-	toolInset             = 14.0
-	logoPad, logoGap      = 9.0, 6.0
-	boxLabelPad           = 8.0
-	minLabelSize          = 8.0
+	layersTop, layersGap       = 42.0, 10.0
+	labelWidth, toolWidth      = 106.0, 108.0
+	chipHeight, chipGap        = 34.0, 8.0
+	chipsPerRow                = 5
+	plumbingSize, plumbingLine = 11.5, 15.0
+	plumbingGap                = 10.0
+	layerPadTop                = 14.0
+	layerPadBottom             = 14.0
+	toolInset                  = 14.0
+	logoPad, logoGap           = 9.0, 6.0
+	boxLabelPad                = 8.0
+	minLabelSize               = 8.0
 )
 
 // titleLines splits a layer's title in two at its first space when it is too long for the label column.
@@ -31,8 +31,8 @@ func titleLines(title string) []string {
 	return []string{title}
 }
 
-// wrapAlso lays "prefix a, b, c" out in lines no wider than width.
-func wrapAlso(prefix string, items []string, width float64) ([]string, error) {
+// wrapPlumbing lays "prefix a, b, c" out in lines no wider than width.
+func wrapPlumbing(prefix string, items []string, width float64) ([]string, error) {
 	var lines []string
 	line := prefix
 	for i, item := range items {
@@ -40,13 +40,13 @@ func wrapAlso(prefix string, items []string, width float64) ([]string, error) {
 		if i < len(items)-1 {
 			piece += ","
 		}
-		if textWidth(piece, alsoSize) > width {
+		if textWidth(piece, plumbingSize) > width {
 			return nil, fmt.Errorf("%q is too wide to fit a line", item)
 		}
 		switch {
 		case line == "":
 			line = piece
-		case textWidth(line+" "+piece, alsoSize) > width:
+		case textWidth(line+" "+piece, plumbingSize) > width:
 			lines = append(lines, line)
 			line = piece
 		default:
@@ -56,26 +56,26 @@ func wrapAlso(prefix string, items []string, width float64) ([]string, error) {
 	return append(lines, line), nil
 }
 
-// layerLayout is where the parts of one layer sit: its height, its chip rows and the lines of its also-flow.
+// layerLayout is where the parts of one layer sit: its height, its chip rows and the lines of its plumbing line.
 type layerLayout struct {
-	height    float64
-	rows      int
-	alsoTop   float64
-	alsoLines []string
+	height        float64
+	rows          int
+	plumbingTop   float64
+	plumbingLines []string
 }
 
 // layoutLayer measures a layer for chips of the given width spanning chipsWidth.
-func layoutLayer(l Layer, alsoPrefix string, chipsWidth float64) (layerLayout, error) {
+func layoutLayer(l Layer, plumbingPrefix string, chipsWidth float64) (layerLayout, error) {
 	rows := max(1, (len(l.Components)+chipsPerRow-1)/chipsPerRow)
 	chipsBottom := layerPadTop + float64(rows)*(chipHeight+chipGap) - chipGap
-	lay := layerLayout{rows: rows, height: chipsBottom + layerPadBottom, alsoTop: chipsBottom + alsoGap}
+	lay := layerLayout{rows: rows, height: chipsBottom + layerPadBottom, plumbingTop: chipsBottom + plumbingGap}
 	if len(l.Plumbing) > 0 {
-		lines, err := wrapAlso(alsoPrefix, l.Plumbing, chipsWidth)
+		lines, err := wrapPlumbing(plumbingPrefix, l.Plumbing, chipsWidth)
 		if err != nil {
 			return layerLayout{}, fmt.Errorf("layer %s: %w", l.Title, err)
 		}
-		lay.alsoLines = lines
-		lay.height += alsoGap + float64(len(lines))*alsoLine
+		lay.plumbingLines = lines
+		lay.height += plumbingGap + float64(len(lines))*plumbingLine
 	}
 	return lay, nil
 }
@@ -125,8 +125,8 @@ func renderLayers(view LayersView, logos logoSource) ([]byte, error) {
 				return nil, err
 			}
 		}
-		for n, line := range lay.alsoLines {
-			c.text(chipsLeft, y+lay.alsoTop+alsoSize+float64(n)*alsoLine-2, line, textOpts{size: alsoSize, fill: roleText2})
+		for n, line := range lay.plumbingLines {
+			c.text(chipsLeft, y+lay.plumbingTop+plumbingSize+float64(n)*plumbingLine-2, line, textOpts{size: plumbingSize, fill: roleText2})
 		}
 		tx, ty := margin+contentWidth-toolInset-toolWidth, y+lay.height/2-chipHeight/2
 		c.rect(tx, ty, toolWidth, chipHeight, 6, 1.5, "", paint{fill: roleAccentSurface, stroke: roleAccent})
