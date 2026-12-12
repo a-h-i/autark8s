@@ -22,10 +22,11 @@
 # - a host reaches the other from a pod address, reaches a pod address on the other with its own address unchanged,
 #   and reaches the other over IPv6 link-local: what the bridge switches between hosts passes whatever its source
 # - a host's vSwitch address answers only while the host is attached
-# - the workstation routes nothing between the bridge and the vSwitch: a host not attached does not reach an attached
-#   host's vSwitch address through the gateway, nor the attached host the other's public address from its vSwitch
-#   address, while the workstation reaches both addresses and each host reaches the other's public address through
-#   the gateway; a probe whose SSH or route fails fails its check
+# - the workstation routes between the bridge and the vSwitch, as a provider routes its public subnets: a host not
+#   attached reaches an attached host's vSwitch address through the gateway, and the attached host reaches the other's
+#   public address from its vSwitch address; each host reaches the other's public address through the gateway; the
+#   host not attached does not reach the vSwitch address on its own VLAN interface, which its tap does not carry; a
+#   probe whose SSH or route fails fails its check
 # - a packet a host sends with a source address outside the network's ranges is dropped, and so is IPv6 it sends
 #   through the workstation
 # - TCP and UDP a host sends from port 1000 to network 8 (203.0.113.1/24) arrive masqueraded, from port 1024 or above,
@@ -265,8 +266,8 @@ routed_tcp() {
 # to-vswitch: host 2 connects to host 1's vSwitch address through the gateway, and host 1 answers on the bridge.
 # from-vswitch: host 1 connects from its vSwitch address to host 2's public address through the vSwitch's gateway,
 # and host 2 answers on the bridge, to host 1's public address as the next hop.
-# to-public and from-public, the controls: the same through the gateway to the other host's public address, which
-# the workstation routes back onto the bridge.
+# to-public and from-public: the same through the gateway to the other host's public address, which the workstation
+# routes back onto the bridge.
 crosses() {
   local public vswitch status
   public=$(host_address 2) vswitch=$(host_vswitch_address 1)
@@ -290,11 +291,30 @@ crosses() {
   esac
 }
 
-# does_not_cross <direction>: passes when the connection timed out; fails when it crossed or the probe failed.
-does_not_cross() {
-  crosses "$1"
+# vlan_tcp <host> <target>: connects from a host to <target>'s port 22 on its VLAN interface vsw, with no gateway.
+# Returns 0 when it connects, 1 when it times out or finds no host, and 2, saying why, when SSH or the probe fails.
+vlan_tcp() {
+  local host=$1 target=$2 status
+  host_ssh "$host" "ip route get $target | grep -q ' dev vsw ' || exit 5; out=\$(timeout 3 bash -c '</dev/tcp/$target/22' 2>&1); case \$? in 0) exit 0 ;; 124) exit 3 ;; esac; case \$out in *'No route to host'*) exit 3 ;; esac; echo \"\$out\"; exit 4"
+  status=$?
+  case $status in
+    0) return 0 ;;
+    3)
+      echo "the connection from $host to $target on its VLAN found no host"
+      return 1
+      ;;
+    4) echo "the connection from $host to $target failed otherwise" ;;
+    5) echo "$host does not route $target on its VLAN interface" ;;
+    *) echo "SSH to $host failed with status $status" ;;
+  esac
+  return 2
+}
+
+# does_not_reach <command...>: passes when the command returns 1, that it did not reach; fails when it reached or failed.
+does_not_reach() {
+  "$@"
   case $? in
-    0) echo "it crossed the workstation" ;;
+    0) echo "it reached" ;;
     1) return 0 ;;
   esac
   return 1
@@ -639,8 +659,10 @@ check_not "host 2, not attached, does not answer on the vSwitch" ping -c 1 -W 2 
 check "the workstation reaches host 2's public address" answers "$(host_address 2)"
 check "host 2 reaches host 1's public address through the gateway" crosses to-public
 check "host 1 reaches host 2's public address through the gateway" crosses from-public
-check "host 2, not attached, does not reach host 1's vSwitch address through the gateway" does_not_cross to-vswitch
-check "host 1 does not reach host 2's public address from its vSwitch address through the vSwitch's gateway" does_not_cross from-vswitch
+check "host 2, not attached, reaches host 1's vSwitch address through the gateway" crosses to-vswitch
+check "host 1 reaches host 2's public address from its vSwitch address through the vSwitch's gateway" crosses from-vswitch
+check "host 2, not attached, does not reach host 1's vSwitch address on its VLAN" \
+  does_not_reach vlan_tcp "$(host_address 2)" "$(host_vswitch_address 1)"
 request 204 "attach host 2" PUT "/v1/networks/$network/vswitches/$vlan/uplinks/2"
 check "host 1 reaches host 2 on the vSwitch" host_ssh "$(host_address 1)" "timeout 5 bash -c '</dev/tcp/$(host_vswitch_address 2)/22'"
 ((failed == vswitch_failed)) || show_vswitch
