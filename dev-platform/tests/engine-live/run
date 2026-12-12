@@ -110,7 +110,7 @@ made_servers=()
 
 passed=0 failed=0
 findings=()
-engine_installed=false made_record=false by_sg=false engine_pid=
+engine_installed=false made_record=false by_sg=false
 
 say() { echo "engine-live: $*"; }
 die() {
@@ -228,9 +228,10 @@ refused_binding() {
   [[ $out == *"firewall-cmd --permanent --zone=trusted --add-interface=$wildcard"* ]]
 }
 
-# start_engine: starts the engine with the group, through systemd-socket-activate on the engine's socket.
+# start_engine: starts the engine with the group, through systemd-socket-activate on the engine's socket, and keeps
+# its PID in a file, so that a start from a pipeline or a command substitution is known to the rest of the run.
 start_engine() {
-  local command deadline=$((SECONDS + 10))
+  local command pid deadline=$((SECONDS + 10))
   engine_installed=true
   [[ -e $record ]] || made_record=true
   [[ -d ${engine_socket%/*} ]] || mkdir -m 0700 "${engine_socket%/*}" || return 1
@@ -239,9 +240,10 @@ start_engine() {
   [[ -z ${XDG_STATE_HOME:-} ]] || command+=$(printf '%q ' --setenv=XDG_STATE_HOME)
   command+=$(printf '%q' "$state/autark8s-dev-engined")
   sg "$group" -c "$command" >>"$state/engine.log" 2>&1 &
-  engine_pid=$!
+  pid=$!
+  echo "$pid" >"$state/engine.pid" || return 1
   until [[ -S $engine_socket ]]; do
-    ((SECONDS < deadline)) && kill -0 "$engine_pid" 2>/dev/null || return 1
+    ((SECONDS < deadline)) && kill -0 "$pid" 2>/dev/null || return 1
     sleep 0.2
   done
 }
@@ -256,9 +258,16 @@ socket_private() {
   done
 }
 
+# engine_pid: the PID of the engine started with sg last, or nothing.
+engine_pid() {
+  cat "$state/engine.pid" 2>/dev/null
+}
+
 # engine_runs: whether the engine started with sg still runs.
 engine_runs() {
-  [[ -n $engine_pid ]] && [[ $(ps -o comm= -p "$engine_pid") == autark8s-dev-en* ]]
+  local pid
+  pid=$(engine_pid)
+  [[ -n $pid ]] && [[ $(ps -o comm= -p "$pid") == autark8s-dev-en* ]]
 }
 
 install_engine() {
@@ -277,8 +286,8 @@ install_engine() {
 
 remove_engine() {
   if $by_sg; then
-    if engine_runs; then kill "$engine_pid"; fi
-    rm -f "$engine_socket"
+    if engine_runs; then kill "$(engine_pid)"; fi
+    rm -f "$engine_socket" "$state/engine.pid"
     if $made_record; then rm -rf -- "$record"; fi
     return
   fi
@@ -659,9 +668,14 @@ cli() {
 
 # engine_user: the user the engine runs as, read while it is up.
 engine_user() {
+  local pid
   cli namespace ls >/dev/null || return 1
-  $by_sg || engine_pid=$(systemctl --user show --property MainPID --value autark8s-dev-engined.service)
-  ps -o user= -p "$engine_pid"
+  if $by_sg; then
+    pid=$(engine_pid)
+  else
+    pid=$(systemctl --user show --property MainPID --value autark8s-dev-engined.service)
+  fi
+  ps -o user= -p "$pid"
 }
 
 # stop_engine: stops the engine, as an upgrade or a crash would; its socket starts the next one. An engine started
@@ -669,7 +683,7 @@ engine_user() {
 stop_engine() {
   if $by_sg; then
     engine_runs || return 0
-    kill "$engine_pid" || return 1
+    kill "$(engine_pid)" || return 1
     for _ in {1..50}; do
       engine_runs || return 0
       sleep 0.1
@@ -788,6 +802,7 @@ if ! $replace; then
 fi
 
 mkdir -p "$state"
+rm -f "$state/engine.pid"
 image=${SERVER_IMAGE:-}
 if [[ -z $image ]]; then
   image=$(fetch_debian) || die "Debian's cloud image could not be fetched and checked"
