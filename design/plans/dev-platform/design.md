@@ -105,6 +105,7 @@ Tried against the pinned cert-manager and external-dns, outside Flux: [findings.
 The dev platform is a collection of small tools. Each does one thing.
 
 - **Daemons on Unix domain sockets.** A daemon does a narrow set of things and listens on a Unix domain socket. Access is limited to members of the Linux group `autark8s-dev`.
+- **The group is one trust domain.** The security boundary is between the group and root: membership gives less than root. The members are not guarded from each other, as with the `docker` and `libvirt` groups. The root daemon records who made a network so that two users do not take or remove each other's by accident, and gives each tap to its user so that their QEMU can open it.
 - **One privileged daemon.** The parts that need root live in one small daemon, and only that daemon runs as root. Everything else in the local engine runs without it. It is the one place where limits and safety are enforced.
 - **Narrow verbs.** The root daemon takes requests such as "create a bridge" or "route this domain to that resolver", never commands, and checks each one's limits itself: only interfaces it named, only `.internal` domains, only address ranges on an allow-list.
 - **systemd owns the sockets.** Socket activation creates each socket with its group and mode, and the root daemon runs only while a request is open.
