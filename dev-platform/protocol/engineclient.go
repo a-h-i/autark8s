@@ -10,8 +10,7 @@ import (
 	"net/url"
 )
 
-// EngineClient sends the engine's requests. A failed request returns an *Error when the engine answered, and a
-// *DialError when it was never reached.
+// EngineClient sends the engine's requests; a failure is an *Error when it answered, a *DialError when unreached.
 type EngineClient struct {
 	socket socket
 }

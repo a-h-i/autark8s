@@ -20,11 +20,11 @@ import (
 type Limits struct {
 	// Idle is how long the server stays once no connection is open.
 	Idle time.Duration
-	// Read is how long a caller has to send a whole request.
+	// Read is how long a caller has to send a whole request, and to take an answer once its work ends.
 	Read time.Duration
-	// Write is how long the server has to answer, from a request's headers on, unless the request's route sets its own.
-	Write time.Duration
-	// Connections is how many connections may be open at once; one more is closed as it arrives. Zero is no cap.
+	// Work bounds the work of a request whose route sets no bound of its own.
+	Work time.Duration
+	// Connections is how many connections may be open at once, one more closed as it arrives; zero is no cap.
 	Connections int
 }
 
@@ -39,8 +39,7 @@ func SystemdListener(unit string) (net.Listener, error) {
 	return net.FileListener(file)
 }
 
-// Serve answers requests on a listener until no connection has been open for the idle time, or ctx ends. connContext,
-// when not nil, adds what a connection carries to the context of its requests.
+// Serve answers on a listener until it has been idle with no connection open, or ctx ends; connContext may be nil.
 func Serve(ctx context.Context, listener net.Listener, handler http.Handler, limits Limits,
 	connContext func(context.Context, net.Conn) context.Context) error {
 	var (
@@ -53,7 +52,7 @@ func Serve(ctx context.Context, listener net.Listener, handler http.Handler, lim
 	server := &http.Server{
 		Handler:      handler,
 		ReadTimeout:  limits.Read,
-		WriteTimeout: limits.Write,
+		WriteTimeout: limits.Read + limits.Work,
 		IdleTimeout:  limits.Idle,
 		ConnContext:  connContext,
 		ConnState: func(conn net.Conn, state http.ConnState) {

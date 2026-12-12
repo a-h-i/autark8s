@@ -25,8 +25,7 @@ import (
 	"sync"
 )
 
-// serving runs the daemon's server on a socket of the test's own, with its limits but for the idle time, and returns
-// the socket.
+// serving runs the daemon's server, with its limits but the idle time, on a socket of the test's own.
 func serving(t *testing.T, sys System, idle time.Duration) string {
 	t.Helper()
 	socket := filepath.Join(t.TempDir(), "net.sock")
@@ -193,4 +192,44 @@ func TestACallerThatLeavesDoesNotCutItsRequestShort(t *testing.T) {
 
 	_, err = client.CreateUplink(ctx, 0, 2)
 	wantError(t, err, protocol.CodeNotFound, "network 0 does not exist")
+}
+
+func TestTheDaemonClosesAConnectionOverItsCap(t *testing.T) {
+	socket := serving(t, newFakeSystem(), time.Minute)
+	for range 32 {
+		conn, err := net.Dial("unix", socket)
+		must(t, err)
+		defer conn.Close()
+		_, err = conn.Write([]byte("PUT /v1/networks/0 HTTP/1.1\r\n"))
+		must(t, err)
+	}
+	extra, err := net.Dial("unix", socket)
+	must(t, err)
+	defer extra.Close()
+	must(t, extra.SetReadDeadline(time.Now().Add(5*time.Second)))
+	if _, err := extra.Read(make([]byte, 1)); err != io.EOF {
+		t.Fatalf("connection 33 was not closed at once: %v", err)
+	}
+}
+
+func TestTheDaemonReadsABodyUpToItsLimit(t *testing.T) {
+	socket := serving(t, newFakeSystem(), time.Minute)
+	client := &http.Client{Transport: &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "unix", socket)
+		},
+	}}
+	spec := `{"gateways":["198.51.100.1/24"]}`
+	for size, want := range map[int]int{64 << 10: http.StatusOK, 64<<10 + 1: http.StatusBadRequest} {
+		body := strings.Repeat(" ", size-len(spec)) + spec
+		request, err := http.NewRequest("PUT", "http://autark8s-dev/v1/networks/0", strings.NewReader(body))
+		must(t, err)
+		response, err := client.Do(request)
+		must(t, err)
+		answer, _ := io.ReadAll(response.Body)
+		_ = response.Body.Close()
+		if response.StatusCode != want {
+			t.Errorf("a body of %d bytes: HTTP %d %s, want %d", size, response.StatusCode, answer, want)
+		}
+	}
 }

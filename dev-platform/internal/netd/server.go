@@ -20,18 +20,15 @@ import (
 // requestTimeout bounds one request's work on the workstation; it is below the time systemd gives a unit to stop.
 const requestTimeout = time.Minute
 
-// readLimit is how long a caller has to send a whole request, and to take an answer once its work ends.
-const readLimit = 15 * time.Second
-
 // DefaultLimits are the limits the daemon runs with.
-var DefaultLimits = serve.Limits{Idle: 5 * time.Second, Read: readLimit, Write: readLimit + requestTimeout, Connections: 32}
+var DefaultLimits = serve.Limits{Idle: 5 * time.Second, Read: 15 * time.Second, Work: requestTimeout, Connections: 32}
 
 type peerUID struct{}
 
 // NewHandler serves the daemon's requests, and nothing else, from a Manager. Each is carried out for the caller's user,
 // to its end or its timeout, whether or not the caller stays.
 func NewHandler(m *Manager) http.Handler {
-	routes := serve.NewRoutes(serve.RouteLimits{Body: 64 << 10, Send: readLimit, Caller: func(r *http.Request) string {
+	routes := serve.NewRoutes(DefaultLimits, serve.RouteOptions{Body: 64 << 10, Caller: func(r *http.Request) string {
 		uid, _ := r.Context().Value(peerUID{}).(uint32)
 		return fmt.Sprintf(" uid=%d", uid)
 	}})
@@ -129,8 +126,7 @@ func NewHandler(m *Manager) http.Handler {
 	return routes
 }
 
-// Serve answers requests on a listener, each with the user at the other end of its connection, until no connection
-// has been open for the idle time, or ctx ends.
+// Serve answers requests on a listener as serve.Serve does, each carrying the user at the other end of its connection.
 func Serve(ctx context.Context, listener net.Listener, handler http.Handler, limits serve.Limits) error {
 	return serve.Serve(ctx, listener, handler, limits, withPeerUID)
 }

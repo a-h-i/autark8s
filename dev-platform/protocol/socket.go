@@ -17,12 +17,12 @@ import (
 	"syscall"
 )
 
-// Unreachable says why a daemon's socket could not be opened.
-type Unreachable int
+// DialReason says why a daemon's socket could not be opened.
+type DialReason int
 
 const (
 	// SocketOther: the socket could not be opened for another reason.
-	SocketOther Unreachable = iota
+	SocketOther DialReason = iota
 	// SocketMissing: no socket is at the path.
 	SocketMissing
 	// SocketDenied: the caller may not open the socket.
@@ -33,7 +33,7 @@ const (
 
 // DialError is a request that never reached its daemon: the socket could not be opened.
 type DialError struct {
-	Reason Unreachable
+	Reason DialReason
 	// Err is the request's failure, which says what was sent and why the socket could not be opened.
 	Err error
 }
@@ -57,8 +57,7 @@ func newSocket(path string) socket {
 	return socket{http: &http.Client{Transport: transport}}
 }
 
-// do sends a request with a body, when not nil, and reads its answer into out, when not nil. It returns an *Error when
-// the daemon refused, and a *DialError when the daemon was never reached.
+// do sends a request with an optional body, reads its answer into an optional out, and fails as the clients say.
 func (s socket) do(ctx context.Context, method, path string, body, out any) error {
 	var reader io.Reader
 	if body != nil {

@@ -47,7 +47,7 @@ func TestASocketThatCannotBeOpenedSaysWhy(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cases := map[string]Unreachable{missing: SocketMissing, refused: SocketRefused}
+	cases := map[string]DialReason{missing: SocketMissing, refused: SocketRefused}
 	if os.Geteuid() != 0 {
 		cases[denied] = SocketDenied
 	}
@@ -82,5 +82,29 @@ func TestAnAnswerIsNotADialError(t *testing.T) {
 	var unreached *DialError
 	if !errors.As(err, &answer) || answer.Code != CodeConflict || errors.As(err, &unreached) {
 		t.Errorf("got %#v, want the daemon's conflict", err)
+	}
+}
+
+func TestAFailureAfterTheSocketOpenedIsNotADialError(t *testing.T) {
+	path := socketPath(t)
+	listener, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			_ = conn.Close()
+		}
+	}()
+
+	err = NewNetClient(path).RemoveNetwork(context.Background(), 0)
+	var unreached *DialError
+	if err == nil || errors.As(err, &unreached) {
+		t.Errorf("got %#v, want a failure that is not a DialError", err)
 	}
 }

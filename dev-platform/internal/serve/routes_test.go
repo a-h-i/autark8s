@@ -35,7 +35,7 @@ func failure(t *testing.T, recorder *httptest.ResponseRecorder) *protocol.Error 
 }
 
 func TestARouteAnswersItsValueOrNoContent(t *testing.T) {
-	routes := NewRoutes(RouteLimits{Body: 1 << 10, Send: time.Second})
+	routes := NewRoutes(Limits{Read: time.Second}, RouteOptions{Body: 1 << 10})
 	routes.Handle("GET /value", time.Minute, func(*http.Request) (any, error) { return map[string]int{"n": 1}, nil })
 	routes.Handle("DELETE /value", time.Minute, func(*http.Request) (any, error) { return nil, nil })
 
@@ -49,7 +49,7 @@ func TestARouteAnswersItsValueOrNoContent(t *testing.T) {
 }
 
 func TestARouteAnswersItsFailureAsTheErrorBody(t *testing.T) {
-	routes := NewRoutes(RouteLimits{Body: 1 << 10, Send: time.Second})
+	routes := NewRoutes(Limits{Read: time.Second}, RouteOptions{Body: 1 << 10})
 	refused := &protocol.Error{Code: protocol.CodeConflict, Message: "taken", Source: protocol.SourceNetd}
 	routes.Handle("PUT /refused", time.Minute, func(*http.Request) (any, error) { return nil, refused })
 	routes.Handle("PUT /broken", time.Minute, func(*http.Request) (any, error) { return nil, errors.New("disk full") })
@@ -65,7 +65,7 @@ func TestARouteAnswersItsFailureAsTheErrorBody(t *testing.T) {
 }
 
 func TestReadBodyRefusesWhatTheValueDoesNotHold(t *testing.T) {
-	routes := NewRoutes(RouteLimits{Body: 32, Send: time.Second, Source: protocol.SourceEngine})
+	routes := NewRoutes(Limits{Read: time.Second}, RouteOptions{Body: 32, Source: protocol.SourceEngine})
 	routes.Handle("PUT /spec", time.Minute, func(r *http.Request) (any, error) {
 		var spec struct {
 			Name string `json:"name"`
@@ -90,7 +90,7 @@ func TestReadBodyRefusesWhatTheValueDoesNotHold(t *testing.T) {
 }
 
 func TestEachRouteWorksWithinItsOwnTimeout(t *testing.T) {
-	routes := NewRoutes(RouteLimits{Body: 1 << 10, Send: time.Second})
+	routes := NewRoutes(Limits{Read: time.Second}, RouteOptions{Body: 1 << 10})
 	left := func(r *http.Request) (any, error) {
 		deadline, ok := r.Context().Deadline()
 		if !ok {
@@ -111,7 +111,7 @@ func TestARequestIsLoggedOnOneLineWithItsCaller(t *testing.T) {
 	var logged bytes.Buffer
 	log.SetOutput(&logged)
 	defer log.SetOutput(os.Stderr)
-	routes := NewRoutes(RouteLimits{Body: 1 << 10, Send: time.Second, Caller: func(*http.Request) string { return " uid=7" }})
+	routes := NewRoutes(Limits{Read: time.Second}, RouteOptions{Body: 1 << 10, Caller: func(*http.Request) string { return " uid=7" }})
 	routes.Handle("PUT /refused", time.Minute, func(*http.Request) (any, error) {
 		return nil, &protocol.Error{Code: protocol.CodeRefused, Message: "not yours"}
 	})

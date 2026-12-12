@@ -17,37 +17,34 @@ import (
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
-// RouteLimits are what a daemon's routes share.
-type RouteLimits struct {
+// RouteOptions are what a daemon sets of how its routes read requests and log them.
+type RouteOptions struct {
 	// Body is the most bytes of a request's body that are read.
 	Body int64
-	// Send is how long a caller has to take an answer once its route's work ends.
-	Send time.Duration
 	// Source names the daemon in the failures the routes make themselves; empty leaves it out.
 	Source protocol.ErrorSource
 	// Caller is what a request's log line says of who sent it; nothing when nil.
 	Caller func(*http.Request) string
 }
 
-// Routes answer a daemon's requests as JSON, each to its end or its route's timeout, whether or not the caller stays,
-// and log each request with its status and failure.
+// Routes answer a daemon's requests as JSON, each working to its end or its route's timeout, and log each one.
 type Routes struct {
-	mux    *http.ServeMux
-	limits RouteLimits
+	mux     *http.ServeMux
+	send    time.Duration
+	options RouteOptions
 }
 
-// NewRoutes returns routes with no route yet.
-func NewRoutes(limits RouteLimits) *Routes {
-	return &Routes{mux: http.NewServeMux(), limits: limits}
+// NewRoutes returns routes with no route yet, whose answers a caller has limits.Read to take once their work ends.
+func NewRoutes(limits Limits, options RouteOptions) *Routes {
+	return &Routes{mux: http.NewServeMux(), send: limits.Read, options: options}
 }
 
-// Handle routes a pattern to a request that works for at most timeout. Its value is answered as JSON, or with no
-// content when nil; its error as the protocol's error body, with an *protocol.Error's code.
+// Handle routes a pattern to a request working for at most timeout, answering its value as JSON or its error's body.
 func (rt *Routes) Handle(pattern string, timeout time.Duration, request func(r *http.Request) (any, error)) {
 	rt.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), timeout)
 		defer cancel()
-		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(timeout + rt.limits.Send))
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(timeout + rt.send))
 		value, err := request(r.WithContext(ctx))
 		switch {
 		case err != nil:
@@ -63,10 +60,10 @@ func (rt *Routes) Handle(pattern string, timeout time.Duration, request func(r *
 
 // ReadBody reads a request's JSON body into a value, refusing a field the value does not have.
 func (rt *Routes) ReadBody(r *http.Request, into any) error {
-	decoder := json.NewDecoder(io.LimitReader(r.Body, rt.limits.Body))
+	decoder := json.NewDecoder(io.LimitReader(r.Body, rt.options.Body))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(into); err != nil {
-		return &protocol.Error{Code: protocol.CodeInvalid, Message: fmt.Sprintf("the request's body: %v", err), Source: rt.limits.Source}
+		return &protocol.Error{Code: protocol.CodeInvalid, Message: fmt.Sprintf("the request's body: %v", err), Source: rt.options.Source}
 	}
 	return nil
 }
@@ -75,8 +72,8 @@ func (rt *Routes) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	recorder := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 	rt.mux.ServeHTTP(recorder, r)
 	caller := ""
-	if rt.limits.Caller != nil {
-		caller = rt.limits.Caller(r)
+	if rt.options.Caller != nil {
+		caller = rt.options.Caller(r)
 	}
 	log.Printf("%s %q%s: %d %q", r.Method, r.URL.Path, caller, recorder.status, recorder.failure)
 }

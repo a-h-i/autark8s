@@ -9,8 +9,7 @@ import (
 	"net/http"
 )
 
-// NetClient sends the network daemon's requests. A failed request returns an *Error when the daemon answered, and a
-// *DialError when it was never reached.
+// NetClient sends the network daemon's requests; a failure is an *Error when it answered, a *DialError when unreached.
 type NetClient struct {
 	socket socket
 }

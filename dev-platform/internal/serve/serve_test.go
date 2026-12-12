@@ -134,12 +134,13 @@ func TestAConnectionOverTheLimitIsClosed(t *testing.T) {
 }
 
 func TestARequestWhoseBodyNeverComesIsCutOff(t *testing.T) {
-	routes := NewRoutes(RouteLimits{Body: 1 << 10, Send: time.Second})
+	limits := Limits{Idle: time.Minute, Read: 200 * time.Millisecond}
+	routes := NewRoutes(limits, RouteOptions{Body: 1 << 10})
 	routes.Handle("PUT /thing", time.Minute, func(r *http.Request) (any, error) {
 		var into struct{}
 		return nil, routes.ReadBody(r, &into)
 	})
-	socket, _ := start(t, routes, Limits{Idle: time.Minute, Read: 200 * time.Millisecond})
+	socket, _ := start(t, routes, limits)
 	conn, err := net.Dial("unix", socket)
 	must(t, err)
 	defer conn.Close()
@@ -152,6 +153,25 @@ func TestARequestWhoseBodyNeverComesIsCutOff(t *testing.T) {
 	}
 	if !strings.Contains(string(answer), "400 Bad Request") || !strings.Contains(string(answer), "the request's body") {
 		t.Errorf("the server answered %q", answer)
+	}
+}
+
+func TestARouteThatWorksPastTheServersWriteTimeoutIsAnswered(t *testing.T) {
+	limits := Limits{Idle: time.Minute, Read: 100 * time.Millisecond, Work: 100 * time.Millisecond}
+	routes := NewRoutes(limits, RouteOptions{Body: 1 << 10})
+	routes.Handle("POST /copy", 5*time.Second, func(*http.Request) (any, error) {
+		time.Sleep(600 * time.Millisecond)
+		return "copied", nil
+	})
+	socket, _ := start(t, routes, limits)
+	response, err := client(socket).Post("http://autark8s-dev/copy", "application/json", nil)
+	if err != nil {
+		t.Fatalf("the answer was cut off at the server's write timeout: %v", err)
+	}
+	defer response.Body.Close()
+	body, _ := io.ReadAll(response.Body)
+	if response.StatusCode != http.StatusOK || strings.TrimSpace(string(body)) != `"copied"` {
+		t.Errorf("answered HTTP %d %q", response.StatusCode, body)
 	}
 }
 

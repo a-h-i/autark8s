@@ -20,15 +20,12 @@ const requestTimeout = 75 * time.Second
 // finishes one. Stopping the engine meanwhile cuts the copy, and the next such request copies again.
 const copyTimeout = 30 * time.Minute
 
-// readLimit is how long a caller has to send a whole request, and to take an answer once its work ends.
-const readLimit = 15 * time.Second
-
 // DefaultLimits are the limits the daemon runs with.
-var DefaultLimits = serve.Limits{Idle: 30 * time.Second, Read: readLimit, Write: readLimit + requestTimeout}
+var DefaultLimits = serve.Limits{Idle: 30 * time.Second, Read: 15 * time.Second, Work: requestTimeout}
 
 // NewHandler serves the engine's requests. Each runs to its end or its timeout, whether or not the caller stays.
 func NewHandler(e *Engine) http.Handler {
-	routes := serve.NewRoutes(serve.RouteLimits{Body: 256 << 10, Send: readLimit, Source: protocol.SourceEngine})
+	routes := serve.NewRoutes(DefaultLimits, serve.RouteOptions{Body: 256 << 10, Source: protocol.SourceEngine})
 	routes.Handle("GET /v1/version", requestTimeout, func(*http.Request) (any, error) {
 		return protocol.Version{Protocol: protocol.ProtocolVersion, Engine: build()}, nil
 	})
