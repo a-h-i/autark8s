@@ -14,10 +14,12 @@ import (
 	"io"
 	"net/netip"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"text/tabwriter"
 	"time"
 
@@ -70,7 +72,10 @@ var usage = "Usage: autark8s-dev namespace|server|vswitch <command>\n\n" +
 var vlanRange = fmt.Sprintf("%d to %d", protocol.MinVLAN, protocol.MaxVLAN)
 
 func main() {
-	os.Exit(run(context.Background(), os.Args[1:], os.Stdout, os.Stderr))
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	status := run(ctx, os.Args[1:], os.Stdout, os.Stderr)
+	stop()
+	os.Exit(status)
 }
 
 // errUsage: the command was used wrongly; its exit status is 2.

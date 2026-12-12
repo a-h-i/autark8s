@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
@@ -138,6 +139,27 @@ func TestACommandEndsWithItsContext(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	if status := run(ctx, []string{"namespace", "up", "dev"}, &stdout, &stderr); status != 1 || len(*requests) != 0 {
 		t.Fatalf("exit %d, sent %+v: %q", status, *requests, stderr.String())
+	}
+}
+
+func TestACancelledContextStopsAWaitingRequest(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
+	fakeEngine(t, func(http.ResponseWriter, *http.Request) { <-release })
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	ended := make(chan int, 1)
+	go func() {
+		var stdout, stderr bytes.Buffer
+		ended <- run(ctx, []string{"server", "stop", "srv-1"}, &stdout, &stderr)
+	}()
+	select {
+	case status := <-ended:
+		if status != 1 {
+			t.Errorf("exit %d, want 1", status)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the request still waits 10 seconds after its context ended")
 	}
 }
 
