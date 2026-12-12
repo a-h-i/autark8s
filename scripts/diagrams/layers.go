@@ -7,19 +7,18 @@ import (
 )
 
 const (
-	layersLeft, layersWidth = 20.0, 840.0
-	layersTop, layersGap    = 42.0, 10.0
-	labelWidth, toolWidth   = 106.0, 108.0
-	chipHeight, chipGap     = 34.0, 8.0
-	chipsPerRow             = 5
-	alsoSize, alsoLine      = 11.5, 15.0
-	alsoGap                 = 10.0
-	layerPadTop             = 14.0
-	layerPadBottom          = 14.0
-	toolInset               = 14.0
-	logoPad, logoGap        = 9.0, 6.0
-	boxLabelPad             = 8.0
-	minLabelSize            = 8.0
+	layersTop, layersGap  = 42.0, 10.0
+	labelWidth, toolWidth = 106.0, 108.0
+	chipHeight, chipGap   = 34.0, 8.0
+	chipsPerRow           = 5
+	alsoSize, alsoLine    = 11.5, 15.0
+	alsoGap               = 10.0
+	layerPadTop           = 14.0
+	layerPadBottom        = 14.0
+	toolInset             = 14.0
+	logoPad, logoGap      = 9.0, 6.0
+	boxLabelPad           = 8.0
+	minLabelSize          = 8.0
 )
 
 // titleLines splits a layer's title in two at its first space when it is too long for the label column.
@@ -86,8 +85,8 @@ func renderLayers(view LayersView, logos logoSource) ([]byte, error) {
 	if len(view.Layers) == 0 {
 		return nil, fmt.Errorf("the catalogue has no layers")
 	}
-	chipWidth := (layersWidth - labelWidth - toolWidth - 24 - float64(chipsPerRow-1)*chipGap) / chipsPerRow
-	chipsLeft := layersLeft + labelWidth
+	chipWidth := (contentWidth - labelWidth - toolWidth - 24 - float64(chipsPerRow-1)*chipGap) / chipsPerRow
+	chipsLeft := margin + labelWidth
 	chipsRight := chipsLeft + float64(chipsPerRow)*chipWidth + float64(chipsPerRow-1)*chipGap
 
 	layouts := make([]layerLayout, len(view.Layers))
@@ -100,19 +99,19 @@ func renderLayers(view LayersView, logos logoSource) ([]byte, error) {
 		layouts[i] = lay
 		total += lay.height + layersGap
 	}
-	total += 20 - layersGap
+	total += margin - layersGap
 
 	c := newCanvas(total, view.Title, view.Description)
-	c.text(layersLeft+layersWidth-toolInset-toolWidth/2, 28, view.AppliedBy, textOpts{size: 13, anchor: "middle", fill: roleText3})
+	c.text(margin+contentWidth-toolInset-toolWidth/2, 28, view.AppliedBy, textOpts{size: 13, anchor: "middle", fill: roleText3})
 
 	y := layersTop
 	for i, layer := range view.Layers {
 		lay := layouts[i]
-		c.rect(layersLeft, y, layersWidth, lay.height, 8, 1, "", paint{fill: roleSurface, stroke: roleBorderSubtle})
+		c.rect(margin, y, contentWidth, lay.height, 8, 1, "", paint{fill: roleSurface, stroke: roleBorderSubtle})
 		lines := titleLines(layer.Title)
 		for n, line := range lines {
 			ty := y + lay.height/2 + 5.5 + (float64(n)-float64(len(lines)-1)/2)*19
-			c.text(layersLeft+16, ty, line, textOpts{size: 15.5, weight: 600, fill: roleText})
+			c.text(margin+16, ty, line, textOpts{size: 15.5, weight: 600, fill: roleText})
 		}
 		for k, comp := range layer.Components {
 			px := chipsLeft + float64(k%chipsPerRow)*(chipWidth+chipGap)
@@ -129,7 +128,7 @@ func renderLayers(view LayersView, logos logoSource) ([]byte, error) {
 		for n, line := range lay.alsoLines {
 			c.text(chipsLeft, y+lay.alsoTop+alsoSize+float64(n)*alsoLine-2, line, textOpts{size: alsoSize, fill: roleText2})
 		}
-		tx, ty := layersLeft+layersWidth-toolInset-toolWidth, y+lay.height/2-chipHeight/2
+		tx, ty := margin+contentWidth-toolInset-toolWidth, y+lay.height/2-chipHeight/2
 		c.rect(tx, ty, toolWidth, chipHeight, 6, 1.5, "", paint{fill: roleAccentSurface, stroke: roleAccent})
 		if err := drawBoxLabel(c, logos, tx, ty, toolWidth, chipHeight, layer.Tool, 13.5, 600); err != nil {
 			return nil, err
