@@ -37,9 +37,17 @@ func TestGuidanceNamesEveryFileFromTheProjectRootAndLeavesNoPlaceholder(t *testi
 func TestGuidanceFillsInTheClusterAndTheTenants(t *testing.T) {
 	c, _ := Find("app:lgtm")
 	g := c.Guidance(Project{Cluster: "ci", Clusters: []string{"ci", "prod"}})
+	found := false
 	for _, s := range g.Secrets {
-		if s.Name == "lgtm/alertmanager-slack" && s.Keys != "ci hosts prod" {
+		if s.Name != "lgtm/alertmanager-slack" {
+			continue
+		}
+		found = true
+		if s.Keys != "ci hosts prod" {
 			t.Errorf("the Slack secret's keys are %q, not the tenants", s.Keys)
 		}
+	}
+	if !found {
+		t.Errorf("no secret lgtm/alertmanager-slack in %+v", g.Secrets)
 	}
 }
