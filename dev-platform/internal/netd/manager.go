@@ -606,12 +606,6 @@ func isNetworkPart(links []Link, link Link, bridge string, uid uint32) bool {
 	if kind == "" {
 		return false
 	}
-	switch classifyLink(links, link, kind, bridge, uid) {
-	case leftover, mine, othersOwn:
-		return true
-	case foreign:
-		_, marked := uplinkOwner(link.Alias)
-		return kind == kindTap && link.Kind == kindTap && marked
-	}
-	return false
+	is := classifyLink(links, link, kind, bridge, uid)
+	return is == leftover || is == mine || is == othersOwn
 }

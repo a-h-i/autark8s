@@ -190,7 +190,7 @@ func TestEachRequestAnswersByWhatTheTapIsToItsCaller(t *testing.T) {
 		},
 		"remove network": {
 			{ok, false}, {ok, false}, {ok, false}, {ok, false},
-			{ok, false}, {ok, true}, {ok, false}, {ok, false},
+			{ok, false}, {ok, true}, {ok, true}, {ok, false},
 		},
 	}
 	for name, want := range answers {
@@ -200,6 +200,11 @@ func TestEachRequestAnswersByWhatTheTapIsToItsCaller(t *testing.T) {
 				wantAnswer(t, sys, m, s, name, want[i].answer)
 				if _, there := sys.links["a8s0-h9"]; there != want[i].tap {
 					t.Errorf("a8s0-h9 there after: %v, want %v", there, want[i].tap)
+				}
+				_, bridge := sys.links["a8s0"]
+				_, rules := sys.guarded["autark8s_dev_0"]
+				if name == "remove network" && (bridge || rules) {
+					t.Errorf("the network is half removed: bridge %v, rules %v", bridge, rules)
 				}
 			})
 		}
