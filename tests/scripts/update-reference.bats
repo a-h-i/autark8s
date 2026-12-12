@@ -8,14 +8,14 @@
 # `gh attestation verify` with success unless ATTEST_FAIL is set; it answers `gh pr list` with the
 # JSON of $GH_PRS (none by default), and for `gh pr create` records its arguments in $GH_LOG and
 # prints a pull request's URL. The stub CLI records its arguments, folder and mise variables in
-# $CLI_LOG, and does what $UPDATE says: `done` commits the target's pin on a branch deps/autark8s as
+# $CLI_LOG, and does what $UPDATE says: `finish` commits the target's pin on a branch deps/autark8s as
 # `update` does, `alone` commits an earlier version only, `stop` commits one version and leaves a
 # conflict uncommitted with a stop's state, `fail` changes a file and fails, `current` changes nothing.
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GITHUB_ACTIONS GIT_CONFIG_COUNT
-  export GH_REPO=a-h-i/autark8s GH_LOG=$BATS_TEST_TMPDIR/gh.log CLI_LOG=$BATS_TEST_TMPDIR/cli.log UPDATE=done
+  export GH_REPO=a-h-i/autark8s GH_LOG=$BATS_TEST_TMPDIR/gh.log CLI_LOG=$BATS_TEST_TMPDIR/cli.log UPDATE=finish
   mkdir -p "$BATS_TEST_TMPDIR/bin" "$BATS_TEST_TMPDIR/archive/bin"
   cat >"$BATS_TEST_TMPDIR/archive/bin/autark8s" <<'STUB'
 #!/usr/bin/env bash
@@ -29,7 +29,7 @@ esac
 git checkout --quiet -b deps/autark8s
 echo "updating v0.0.4 to $to on branch deps/autark8s"
 case $UPDATE in
-  done) pin "$to"; git commit --quiet -am "chore(deps): update autark8s to $to" ;;
+  finish) pin "$to"; git commit --quiet -am "chore(deps): update autark8s to $to" ;;
   alone) pin v0.1.0; git commit --quiet -am "chore(deps): update autark8s to v0.1.0" ;;
   stop)
     pin v0.1.0
@@ -104,8 +104,8 @@ origin() { git -C "$BATS_TEST_TMPDIR/origin.git" "$@"; }
   [ "$(origin rev-parse reference-update/v0.1.0^)" = "$(origin rev-parse main)" ]
   [ "$(origin log -1 --format=%s reference-update/v0.1.0)" = "chore(deps): update autark8s to v0.1.0" ]
   [ "$(sed -n 1,6p "$GH_LOG" | paste -sd' ' -)" = "--base main --head reference-update/v0.1.0 --title chore(example): update the reference project to v0.1.0" ]
-  ! grep -qx -- --draft "$GH_LOG"
-  ! grep -qF 'not to be merged' "$GH_LOG"
+  [ "$(grep -cx -- --draft "$GH_LOG")" -eq 0 ]
+  [ "$(grep -cF "not to be merged" "$GH_LOG")" -eq 0 ]
 }
 
 @test "runs the release's own update to the tag in the reference project, with mise reading its config only" {
