@@ -204,6 +204,19 @@ func TestConditionOfAnOuterPhaseLabelsTheFirstNestedNode(t *testing.T) {
 	}
 }
 
+func TestEmptyRescueLeavesTheNextEdgeAsItIs(t *testing.T) {
+	out := page(t, map[string]string{
+		"playbooks/demo.yml": demoPlay,
+		"roles/demo/tasks/main.yml": "---\n- name: Guarded\n  block:\n    - name: Inside\n      ansible.builtin.command: a\n  rescue: []\n" +
+			"- name: After\n  ansible.builtin.command: b\n",
+	})
+	inside, _ := node(t, out, "Inside")
+	after, _ := node(t, out, "After")
+	if !hasEdge(out, inside, "-->", "", after) || strings.Contains(out, "-.->") {
+		t.Errorf("the edge into the step after an empty rescue is not a plain arrow:\n%s", out)
+	}
+}
+
 func TestWritePagesRemovesStalePages(t *testing.T) {
 	dir, out := t.TempDir(), t.TempDir()
 	write(t, filepath.Join(dir, "playbooks", "demo.yml"), demoPlay)
