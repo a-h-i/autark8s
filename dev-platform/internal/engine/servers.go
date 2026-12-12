@@ -242,7 +242,7 @@ func (e *Engine) CreateServer(ctx context.Context, spec protocol.ServerSpec) (pr
 			if err != nil {
 				return err
 			}
-			if r, err = newServer(spec, held, all); err != nil {
+			if r, err = newServer(spec, held, all, e.copying); err != nil {
 				return err
 			}
 			return insertServer(ctx, tx, r)
@@ -404,8 +404,9 @@ func lastAddress(prefix netip.Prefix) netip.Addr {
 	return netip.AddrFrom4(b)
 }
 
-// newServer gives a request its ID, its uplink's host number, and the MAC address and serials it leaves out.
-func newServer(spec protocol.ServerSpec, held, all []serverRecord) (serverRecord, error) {
+// newServer gives a request its ID, apart from every recorded server's and every one being copied, its uplink's host
+// number, and the MAC address and serials it leaves out.
+func newServer(spec protocol.ServerSpec, held, all []serverRecord, copying map[string]bool) (serverRecord, error) {
 	r := serverRecord{Spec: spec, State: protocol.ServerCreating, Host: -1}
 	for host := 0; host <= protocol.MaxHostID && r.Host < 0; host++ {
 		if !slices.ContainsFunc(held, func(h serverRecord) bool { return h.Host == host }) {
@@ -415,8 +416,8 @@ func newServer(spec protocol.ServerSpec, held, all []serverRecord) (serverRecord
 	if r.Host < 0 {
 		return serverRecord{}, fail(protocol.CodeConflict, "namespace %s holds %d servers, as many as one network takes", spec.Namespace, protocol.MaxHostID+1)
 	}
-	for r.ID == "" || slices.ContainsFunc(all, func(h serverRecord) bool { return h.ID == r.ID }) {
-		r.ID = "srv-" + randomHex(2)
+	for r.ID == "" || copying[r.ID] || slices.ContainsFunc(all, func(h serverRecord) bool { return h.ID == r.ID }) {
+		r.ID = drawServerID()
 	}
 	if r.Spec.MAC == "" {
 		for r.Spec.MAC == "" || slices.ContainsFunc(held, func(h serverRecord) bool { return h.Spec.MAC == r.Spec.MAC }) {
@@ -432,6 +433,9 @@ func newServer(spec protocol.ServerSpec, held, all []serverRecord) (serverRecord
 	}
 	return r, nil
 }
+
+// drawServerID draws a server's ID at random.
+var drawServerID = func() string { return "srv-" + randomHex(2) }
 
 func randomHex(n int) string {
 	b := make([]byte, n)

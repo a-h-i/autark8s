@@ -27,7 +27,8 @@ type Engine struct {
 	networks Networks
 	kernel   Kernel
 	servers  Servers
-	// copying names the servers whose image a request is copying without the lock, so that no other request copies it.
+	// copying names the servers whose image a request is copying without the lock: no other request copies it, and no
+	// new server takes its ID.
 	copying map[string]bool
 }
 

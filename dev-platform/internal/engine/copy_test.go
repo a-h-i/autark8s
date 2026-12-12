@@ -349,3 +349,40 @@ func TestACopyCutByTheRequestsTimeLeavesTheServerCreatingAndAStartCopiesAgain(t 
 	}
 	w.awaitRunning(id)
 }
+
+func TestANewServerNeverTakesTheIDOfOneWhoseImageIsStillCopied(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	w.stallCopies()
+	gone, goneDone := w.copying(w.client, context.Background(), w.spec("dev", "gone", "198.51.100.10"))
+	ctx, cancel := within()
+	defer cancel()
+	if err := w.client.RemoveServer(ctx, gone); err != nil {
+		t.Fatal(err)
+	}
+	draw := drawServerID
+	t.Cleanup(func() { drawServerID = draw })
+	offered := false
+	drawServerID = func() string {
+		if !offered {
+			offered = true
+			return gone
+		}
+		return draw()
+	}
+	id, done := w.copying(w.client, context.Background(), w.spec("dev", "new", "198.51.100.11"))
+	if !offered || id == gone {
+		t.Fatalf("the new server is %s, offered %s first: %v", id, gone, offered)
+	}
+	close(w.images.release)
+	if err := w.answer(goneDone); code(err) != protocol.CodeConflict || !strings.Contains(err.Error(), "was removed while its image was copied") {
+		t.Fatalf("the create of the removed server: %v", err)
+	}
+	if err := w.answer(done); err != nil {
+		t.Fatal(err)
+	}
+	w.awaitRunning(id)
+	if _, err := os.Stat(w.servers.files(gone)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("server %s's folder: %v", gone, err)
+	}
+}
