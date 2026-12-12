@@ -29,7 +29,7 @@ func writeHostFile(t *testing.T, content string) string {
 
 func TestReplaceHardwareReplacesOnlyTheHardwareBlock(t *testing.T) {
 	path := writeHostFile(t, keptHostFile)
-	hw, err := ParseHardware(dedicatedServer)
+	hw, _, err := ParseHardware(dedicatedServer)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func TestReplaceHardwareReplacesOnlyTheHardwareBlock(t *testing.T) {
 }
 
 func TestReplaceHardwareWritesNothingWhenTheBlockMatches(t *testing.T) {
-	hw, err := ParseHardware(dedicatedServer)
+	hw, _, err := ParseHardware(dedicatedServer)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +90,7 @@ func TestReplaceHardwareWritesNothingWhenTheBlockMatches(t *testing.T) {
 func TestReplaceHardwareRefusesAFileWithoutAHardwareBlock(t *testing.T) {
 	content := strings.Replace(keptHostFile, "hardware:", "machine:", 1)
 	path := writeHostFile(t, content)
-	hw, _ := ParseHardware(dedicatedServer)
+	hw, _, _ := ParseHardware(dedicatedServer)
 	if _, err := ReplaceHardware(path, hw); err == nil {
 		t.Error("accepted a file without a hardware block")
 	}
@@ -118,7 +118,7 @@ func TestReplaceHardwareReplacesTheWholeBlockPastAColumnZeroComment(t *testing.T
 	content := strings.Replace(keptHostFile, "    # The drive the system is on.\n",
 		"# - id: ata-EXAMPLE_HDD_1TB_S0000009\n#   capacity_gib: 931\n", 1)
 	path := writeHostFile(t, content)
-	hw, err := ParseHardware(dedicatedServer)
+	hw, _, err := ParseHardware(dedicatedServer)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestReplaceHardwareKeepsTheFilesMode(t *testing.T) {
 	if err := os.Chmod(path, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	hw, _ := ParseHardware(dedicatedServer)
+	hw, _, _ := ParseHardware(dedicatedServer)
 	if _, err := ReplaceHardware(path, hw); err != nil {
 		t.Fatal(err)
 	}
@@ -165,12 +165,45 @@ func TestReplaceHardwareKeepsTheFilesMode(t *testing.T) {
 func TestReplaceHardwareRefusesAFileWithTwoHardwareBlocks(t *testing.T) {
 	content := keptHostFile + "hardware:\n  memory_mib: 1\n"
 	path := writeHostFile(t, content)
-	hw, _ := ParseHardware(dedicatedServer)
+	hw, _, _ := ParseHardware(dedicatedServer)
 	_, err := ReplaceHardware(path, hw)
 	if err == nil || !strings.Contains(err.Error(), "hardware") {
 		t.Errorf("err = %v, want a refusal naming the hardware block", err)
 	}
 	if got, _ := os.ReadFile(path); string(got) != content {
+		t.Error("the file changed")
+	}
+}
+
+func TestCheckCPUsComparesTheServersCPUsWithThePools(t *testing.T) {
+	path := writeHostFile(t, keptHostFile)
+	for name, c := range map[string]struct {
+		cpus []int
+		want []string
+	}{
+		"the same CPUs":       {CPUsUpTo(8), nil},
+		"fewer on the server": {CPUsUpTo(6), []string{"the pools name 6-7, which the server lacks"}},
+		"more on the server":  {CPUsUpTo(11), []string{"the server's 8-10 are in no pool"}},
+		"both":                {[]int{0, 1, 2, 3, 4, 5, 6, 9}, []string{"the pools name 7, which", "the server's 9 are in no pool"}},
+	} {
+		err := CheckCPUs(path, c.cpus)
+		if c.want == nil {
+			if err != nil {
+				t.Errorf("%s: %v", name, err)
+			}
+			continue
+		}
+		if err == nil {
+			t.Errorf("%s: no error", name)
+			continue
+		}
+		for _, w := range c.want {
+			if !strings.Contains(err.Error(), w) {
+				t.Errorf("%s: %q does not say %q", name, err, w)
+			}
+		}
+	}
+	if got, _ := os.ReadFile(path); string(got) != keptHostFile {
 		t.Error("the file changed")
 	}
 }

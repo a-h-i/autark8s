@@ -24,11 +24,9 @@ import (
 //go:embed hardware.sh
 var hardwareScript string
 
-// Hardware is what a server's host file says about its machine.
+// Hardware is a host file's hardware block.
 type Hardware struct {
 	MemoryMiB int
-	// CPUs are the CPU numbers lscpu lists, counting threads.
-	CPUs      []int
 	UplinkMAC string
 	Drives    []Drive
 }
@@ -41,10 +39,11 @@ type Drive struct {
 	Model       string
 }
 
-// ReadHardware reads the hardware of the server at address over SSH as root, with the system's ssh.
-func ReadHardware(ctx context.Context, address string, stderr io.Writer) (Hardware, error) {
+// ReadHardware reads the hardware of the server at address over SSH as root, with the system's ssh,
+// and its CPU numbers as lscpu lists them, counting threads.
+func ReadHardware(ctx context.Context, address string, stderr io.Writer) (Hardware, []int, error) {
 	if err := checkIPv4(address); err != nil {
-		return Hardware{}, err
+		return Hardware{}, nil, err
 	}
 	var out bytes.Buffer
 	ssh := exec.CommandContext(ctx, "ssh", "root@"+address, "sh -s")
@@ -52,33 +51,34 @@ func ReadHardware(ctx context.Context, address string, stderr io.Writer) (Hardwa
 	ssh.Stdout = &out
 	ssh.Stderr = stderr
 	if err := ssh.Run(); err != nil {
-		return Hardware{}, fmt.Errorf("cannot read the hardware of root@%s over SSH: %w", address, err)
+		return Hardware{}, nil, fmt.Errorf("cannot read the hardware of root@%s over SSH: %w", address, err)
 	}
-	hw, err := ParseHardware(out.Bytes())
+	hw, cpus, err := ParseHardware(out.Bytes())
 	if err != nil {
-		return Hardware{}, fmt.Errorf("root@%s: %w", address, err)
+		return Hardware{}, nil, fmt.Errorf("root@%s: %w", address, err)
 	}
-	return hw, nil
+	return hw, cpus, nil
 }
 
-// ParseHardware reads the output of hardwareScript.
-func ParseHardware(out []byte) (Hardware, error) {
+// ParseHardware reads the output of hardwareScript: the hardware block and the CPU numbers.
+func ParseHardware(out []byte) (Hardware, []int, error) {
 	s := sections(out)
 	var hw Hardware
 	var err error
 	if hw.MemoryMiB, err = memoryMiB(s["meminfo"]); err != nil {
-		return Hardware{}, err
+		return Hardware{}, nil, err
 	}
-	if hw.CPUs, err = cpus(s["cpus"]); err != nil {
-		return Hardware{}, err
+	ids, err := cpus(s["cpus"])
+	if err != nil {
+		return Hardware{}, nil, err
 	}
 	if hw.UplinkMAC, err = uplinkMAC(s["route"], s["links"]); err != nil {
-		return Hardware{}, err
+		return Hardware{}, nil, err
 	}
 	if hw.Drives, err = drives(s["drives"], s["by-id"]); err != nil {
-		return Hardware{}, err
+		return Hardware{}, nil, err
 	}
-	return hw, nil
+	return hw, ids, nil
 }
 
 func sections(out []byte) map[string]string {
