@@ -99,23 +99,23 @@ func renderLayers(view LayersView, logos logoSource) ([]byte, error) {
 	total += 20 - layersGap
 
 	c := newCanvas(total, view.Title, view.Description)
-	c.text(layersLeft+layersWidth-14-toolWidth/2, 28, view.AppliedBy, textOpts{size: 13, anchor: "middle", fill: v("text-3")})
+	c.text(layersLeft+layersWidth-14-toolWidth/2, 28, view.AppliedBy, textOpts{size: 13, anchor: "middle", fill: roleText3})
 
 	y := layersTop
 	for i, layer := range view.Layers {
 		lay := layouts[i]
-		c.rect(layersLeft, y, layersWidth, lay.height, 8, 1, "", style(v("surface"), v("border-subtle")))
+		c.rect(layersLeft, y, layersWidth, lay.height, 8, 1, "", paint{fill: roleSurface, stroke: roleBorderSubtle})
 		lines := titleLines(layer.Title)
 		for n, line := range lines {
 			ty := y + lay.height/2 + 5.5 + (float64(n)-float64(len(lines)-1)/2)*19
-			c.text(layersLeft+16, ty, line, textOpts{size: 15.5, weight: 600, fill: v("text")})
+			c.text(layersLeft+16, ty, line, textOpts{size: 15.5, weight: 600, fill: roleText})
 		}
 		for k, comp := range layer.Components {
 			px := chipsLeft + float64(k%chipsPerRow)*(chipWidth+chipGap)
 			py := y + layerPadTop + float64(k/chipsPerRow)*(chipHeight+chipGap)
-			st, dash := style(v("elevated"), v("border-strong")), ""
+			st, dash := paint{fill: roleElevated, stroke: roleBorderStrong}, ""
 			if comp.Slot {
-				st, dash = style("none", v("border-control")), "4 3"
+				st, dash = paint{fill: roleNone, stroke: roleBorderControl}, "4 3"
 			}
 			c.rect(px, py, chipWidth, chipHeight, 6, 1, dash, st)
 			if err := label(c, logos, px, py, chipWidth, chipHeight, comp, 12.5, 0); err != nil {
@@ -123,10 +123,10 @@ func renderLayers(view LayersView, logos logoSource) ([]byte, error) {
 			}
 		}
 		for n, line := range lay.alsoLines {
-			c.text(chipsLeft, y+lay.alsoTop+alsoSize+float64(n)*alsoLine-2, line, textOpts{size: alsoSize, fill: v("text-2")})
+			c.text(chipsLeft, y+lay.alsoTop+alsoSize+float64(n)*alsoLine-2, line, textOpts{size: alsoSize, fill: roleText2})
 		}
 		tx, ty := layersLeft+layersWidth-14-toolWidth, y+lay.height/2-chipHeight/2
-		c.rect(tx, ty, toolWidth, chipHeight, 6, 1.5, "", style(v("accent-surface"), v("accent")))
+		c.rect(tx, ty, toolWidth, chipHeight, 6, 1.5, "", paint{fill: roleAccentSurface, stroke: roleAccent})
 		if err := label(c, logos, tx, ty, toolWidth, chipHeight, layer.Tool, 13.5, 600); err != nil {
 			return nil, err
 		}
@@ -138,7 +138,7 @@ func renderLayers(view LayersView, logos logoSource) ([]byte, error) {
 // label centres a component's name in its box, or puts it after the logo when it has one, shrinking it to fit.
 func label(c *canvas, logos logoSource, x, y, w, h float64, comp Component, size float64, weight int) error {
 	if comp.Logo == "" {
-		c.text(x+w/2, y+h/2+size*0.35, comp.Name, textOpts{size: size, weight: weight, anchor: "middle", fill: v("text")})
+		c.text(x+w/2, y+h/2+size*0.35, comp.Name, textOpts{size: size, weight: weight, anchor: "middle", fill: roleText})
 		return nil
 	}
 	left, top := x+9, y+(h-iconSize)/2
@@ -148,6 +148,6 @@ func label(c *canvas, logos logoSource, x, y, w, h float64, comp Component, size
 		return fmt.Errorf("%s: %w", comp.Name, err)
 	}
 	c.raw(icon)
-	c.text(left+iconSize+6, y+h/2+size*0.35, comp.Name, textOpts{size: size, weight: weight, fill: v("text")})
+	c.text(left+iconSize+6, y+h/2+size*0.35, comp.Name, textOpts{size: size, weight: weight, fill: roleText})
 	return nil
 }

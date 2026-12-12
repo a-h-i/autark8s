@@ -155,20 +155,20 @@ func renderOverview(cfg OverviewConfig, t Topology) ([]byte, error) {
 	bottom := hostsTop + hostHead + float64(len(t.Clusters))*(bandHeight+bandGap) + 2
 	c := newCanvas(bottom+100, cfg.Title, describe(cfg.Description, len(t.Hosts), len(t.Clusters)))
 
-	c.rect(20, 20, 840, 66, 8, 1, "", style(v("elevated"), v("accent")))
-	c.text(40, 48, cfg.Repository.Title, textOpts{size: 17, weight: 600, fill: v("text")})
-	c.text(40, 70, cfg.Repository.Text, textOpts{size: 13.5, fill: v("text-2")})
+	c.rect(20, 20, 840, 66, 8, 1, "", paint{fill: roleElevated, stroke: roleAccent})
+	c.text(40, 48, cfg.Repository.Title, textOpts{size: 17, weight: 600, fill: roleText})
+	c.text(40, 70, cfg.Repository.Text, textOpts{size: 13.5, fill: roleText2})
 
 	for i, h := range t.Hosts {
 		x := hostX(i)
-		c.rect(x, hostsTop, hostWidth, bottom-hostsTop, 8, 1, "", style(v("surface"), v("border-strong")))
-		c.text(x+14, hostsTop+25, h, textOpts{size: 15, weight: 600, fill: v("text")})
-		c.text(x+hostWidth-14, hostsTop+25, cfg.HostCaption, textOpts{size: 13, anchor: "end", fill: v("text-3")})
+		c.rect(x, hostsTop, hostWidth, bottom-hostsTop, 8, 1, "", paint{fill: roleSurface, stroke: roleBorderStrong})
+		c.text(x+14, hostsTop+25, h, textOpts{size: 15, weight: 600, fill: roleText})
+		c.text(x+hostWidth-14, hostsTop+25, cfg.HostCaption, textOpts{size: 13, anchor: "end", fill: roleText3})
 	}
 
 	y := hostsTop + hostHead
 	for i, cl := range t.Clusters {
-		colour := clusterVars[i%len(clusterVars)]
+		hue := clusterVars[i%len(clusterVars)]
 		for n, b := range bandsOf(i, cl, t.Hosts) {
 			bx := hostX(b.first) + 8
 			bw := hostX(b.last) + hostWidth - hostX(b.first) - 16
@@ -180,10 +180,10 @@ func renderOverview(cfg OverviewConfig, t Topology) ([]byte, error) {
 			if need := 24 + bandGapText + nameWidth + textWidth(cfg.Captions[cl.Name], 13); captioned && need > bw {
 				return nil, fmt.Errorf("cluster %s: name and caption need %.0fpx, its band is %.0fpx; shorten its caption in diagrams.yaml", cl.Name, need, bw)
 			}
-			c.rect(bx, y, bw, bandHeight, 8, 1.5, "", tint(colour))
-			c.text(bx+12, y+21, cl.Name, textOpts{size: 14.5, weight: 600, fill: v("text")})
+			c.rect(bx, y, bw, bandHeight, 8, 1.5, "", tint(hue))
+			c.text(bx+12, y+21, cl.Name, textOpts{size: 14.5, weight: 600, fill: roleText})
 			if captioned {
-				c.text(bx+bw-12, y+21, cfg.Captions[cl.Name], textOpts{size: 13, anchor: "end", fill: v("text-2")})
+				c.text(bx+bw-12, y+21, cfg.Captions[cl.Name], textOpts{size: 13, anchor: "end", fill: roleText2})
 			}
 			short := b.needsShortLabels(hostWidth)
 			if short {
@@ -201,8 +201,8 @@ func renderOverview(cfg OverviewConfig, t Topology) ([]byte, error) {
 						return nil, fmt.Errorf("cluster %s: node label %q needs %.0fpx, a node box is %.0fpx", cl.Name, label, textWidth(label, nodeLabelSize)+nodeLabelPad, nodeWidth)
 					}
 					nx := hostX(col) + nodeInset + float64(k)*(nodeWidth+nodeGap)
-					c.rect(nx, y+32, nodeWidth, nodeHeight, 5, 1, "", style(v("surface"), v(colour)))
-					c.text(nx+nodeWidth/2, y+32+nodeHeight/2+4.5, label, textOpts{size: 13, anchor: "middle", fill: v("text")})
+					c.rect(nx, y+32, nodeWidth, nodeHeight, 5, 1, "", paint{fill: roleSurface, stroke: hue})
+					c.text(nx+nodeWidth/2, y+32+nodeHeight/2+4.5, label, textOpts{size: 13, anchor: "middle", fill: roleText})
 				}
 			}
 		}
@@ -212,7 +212,7 @@ func renderOverview(cfg OverviewConfig, t Topology) ([]byte, error) {
 	if err := legend(c, cfg.Legend, min(len(t.Clusters), len(clusterVars)), bottom+22); err != nil {
 		return nil, err
 	}
-	c.text(canvasWidth/2, bottom+22+56, cfg.Footer, textOpts{size: 14, anchor: "middle", fill: v("text-3")})
+	c.text(canvasWidth/2, bottom+22+56, cfg.Footer, textOpts{size: 14, anchor: "middle", fill: roleText3})
 	return c.bytes(), nil
 }
 
@@ -230,16 +230,16 @@ func legend(c *canvas, l Legend, clusters int, y float64) error {
 	}
 	x := (canvasWidth - total) / 2
 
-	c.rect(x, y, 26, 18, 4, 1, "", style(v("surface"), v("border-strong")))
-	c.text(x+36, y+14, l.Host, textOpts{size: textSize, fill: v("text")})
+	c.rect(x, y, 26, 18, 4, 1, "", paint{fill: roleSurface, stroke: roleBorderStrong})
+	c.text(x+36, y+14, l.Host, textOpts{size: textSize, fill: roleText})
 	x += widths[0] + gap
-	c.rect(x, y, 26, 18, 4, 1, "", style(v("surface"), v("border-control")))
-	c.text(x+36, y+14, l.Node, textOpts{size: textSize, fill: v("text")})
+	c.rect(x, y, 26, 18, 4, 1, "", paint{fill: roleSurface, stroke: roleBorderControl})
+	c.text(x+36, y+14, l.Node, textOpts{size: textSize, fill: roleText})
 	x += widths[1] + gap
 	for i := 0; i < clusters; i++ {
-		colour := clusterVars[i]
-		c.rect(x+float64(i)*20, y, 16, 18, 4, 1.5, "", tint(colour))
+		hue := clusterVars[i]
+		c.rect(x+float64(i)*20, y, 16, 18, 4, 1.5, "", tint(hue))
 	}
-	c.text(x+clusterLead, y+14, l.Cluster, textOpts{size: textSize, fill: v("text")})
+	c.text(x+clusterLead, y+14, l.Cluster, textOpts{size: textSize, fill: roleText})
 	return nil
 }
