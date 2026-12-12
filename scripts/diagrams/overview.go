@@ -132,7 +132,7 @@ func renderOverview(cfg OverviewConfig, t Topology) ([]byte, error) {
 	}
 	for _, c := range t.Clusters {
 		if cfg.Captions[c.Name] == "" {
-			return nil, fmt.Errorf("cluster %s has no caption in diagrams.yaml", c.Name)
+			return nil, fmt.Errorf("cluster %s has no caption", c.Name)
 		}
 		if len(c.Nodes) == 0 {
 			return nil, fmt.Errorf("cluster %s has no nodes", c.Name)
@@ -168,7 +168,7 @@ func renderOverview(cfg OverviewConfig, t Topology) ([]byte, error) {
 			}
 			captioned := n == 0
 			if need := 24 + bandGapText + nameWidth + textWidth(cfg.Captions[cl.Name], 13); captioned && need > bw {
-				return nil, fmt.Errorf("cluster %s: name and caption need %.0fpx, its band is %.0fpx; shorten its caption in diagrams.yaml", cl.Name, need, bw)
+				return nil, fmt.Errorf("cluster %s: name and caption need %.0fpx, its band is %.0fpx; shorten its caption", cl.Name, need, bw)
 			}
 			c.rect(bx, y, bw, bandHeight, 8, 1.5, "", tint(colour))
 			c.text(bx+12, y+21, cl.Name, textOpts{size: 14.5, weight: 600, fill: v("text")})
