@@ -372,6 +372,8 @@ func (QemuImg) Inspect(ctx context.Context, path string) (Image, error) {
 	switch {
 	case errors.Is(err, exec.ErrNotFound):
 		return Image{}, fail(protocol.CodeUnsupported, "qemu-img is not installed (install the package qemu-img)")
+	case err != nil && ctx.Err() != nil:
+		return Image{}, ctx.Err()
 	case errors.As(err, &exit):
 		return Image{}, fail(protocol.CodeInvalid, "qemu-img cannot read the image %s: %s", path, strings.TrimSpace(string(exit.Stderr)))
 	case err != nil:
@@ -395,6 +397,9 @@ func (QemuImg) CopyRaw(ctx context.Context, image Image, to string) error {
 		return err
 	}
 	out, err := exec.CommandContext(ctx, "qemu-img", "convert", "-q", "-O", "raw", "json:"+string(options), to).CombinedOutput()
+	if err != nil && ctx.Err() != nil {
+		return ctx.Err()
+	}
 	if err != nil {
 		return fail(protocol.CodeInternal, "qemu-img could not copy %s onto %s: %v: %s", image.Path, to, err, strings.TrimSpace(string(out)))
 	}

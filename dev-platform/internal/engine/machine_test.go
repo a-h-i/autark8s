@@ -324,6 +324,37 @@ func TestInspectReadsTheFileItOpened(t *testing.T) {
 	}
 }
 
+func TestQemuImgAnswersTheRequestsEndWhenItIsCutOff(t *testing.T) {
+	if _, err := exec.LookPath("qemu-img"); err != nil {
+		t.Skip("qemu-img is not installed")
+	}
+	dir := t.TempDir()
+	fifo := filepath.Join(dir, "image.fifo")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	if err := (QemuImg{}).CopyRaw(ctx, Image{Path: fifo, Format: "raw"}, filepath.Join(dir, "drive.raw")); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("a copy cut off while qemu-img waits on its image: %v", err)
+	}
+	image := filepath.Join(dir, "image.qcow2")
+	if out, err := exec.Command("qemu-img", "create", "-q", "-f", "qcow2", image, "1M").CombinedOutput(); err != nil {
+		t.Fatalf("qemu-img create: %v: %s", err, out)
+	}
+	for limit := 250 * time.Microsecond; ; limit += 250 * time.Microsecond {
+		ctx, cancel := context.WithTimeout(context.Background(), limit)
+		_, err := (QemuImg{}).Inspect(ctx, image)
+		cancel()
+		if err == nil {
+			return
+		}
+		if !errors.Is(err, context.DeadlineExceeded) || limit > 5*time.Second {
+			t.Fatalf("a read cut off after %v: %v", limit, err)
+		}
+	}
+}
+
 func TestADriveIsNeverWrittenFromAQcow2ImagesExternalDataFile(t *testing.T) {
 	if _, err := exec.LookPath("qemu-img"); err != nil {
 		t.Skip("qemu-img is not installed")
