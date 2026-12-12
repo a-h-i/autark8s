@@ -7,28 +7,43 @@ import (
 	"strings"
 )
 
-// shapes draws each kind in a shape of its own, so the kinds differ where the website's colours are missing.
-var shapes = map[kind][2]string{
-	step:     {`["`, `"]`},
-	operator: {`[["`, `"]]`},
-	inform:   {`[/"`, `"/]`},
-	refuse:   {`{{"`, `"}}`},
-	halt:     {`>"`, `"]`},
-	stop:     {`(["`, `"])`},
+// kindShapes draws each kind in a shape of its own, so the kinds differ where the website's colours are missing; its order is the legend's.
+var kindShapes = []struct {
+	kind        kind
+	open, close string
+	legend      string
+}{
+	{step, `["`, `"]`, "A step"},
+	{operator, `[["`, `"]]`, "Runs on your machine"},
+	{inform, `[/"`, `"/]`, "Only shows something"},
+	{halt, `>"`, `"]`, "Halts here unless the run has --yes"},
+	{refuse, `{{"`, `"}}`, "Refuses here: the host's run stops with an error"},
+	{stop, `(["`, `"])`, "Stops here: the host's run, or the role, ends without an error"},
 }
 
-const legend = "```mermaid\n" +
-	"flowchart TB\n" +
-	"  k1[\"A step\"]:::step\n" +
-	"  k2[[\"Runs on your machine\"]]:::operator\n" +
-	"  k3[/\"Only shows something\"/]:::inform\n" +
-	"  k4>\"Halts here unless the run has --yes\"]:::halt\n" +
-	"  k5{{\"Refuses here: the host's run stops with an error\"}}:::refuse\n" +
-	"  k6([\"Stops here: the host's run, or the role, ends without an error\"]):::stop\n" +
-	"  k1 ~~~ k4\n" +
-	"  k2 ~~~ k5\n" +
-	"  k3 ~~~ k6\n" +
-	"```\n"
+func shapeOf(k kind) (string, string) {
+	for _, s := range kindShapes {
+		if s.kind == k {
+			return s.open, s.close
+		}
+	}
+	return "", ""
+}
+
+// legend is the diagram of the kinds' shapes, in two columns.
+func legend() string {
+	var b strings.Builder
+	b.WriteString("```mermaid\nflowchart TB\n")
+	for i, s := range kindShapes {
+		fmt.Fprintf(&b, "  k%d%s%s%s:::%s\n", i+1, s.open, s.legend, s.close, s.kind)
+	}
+	half := len(kindShapes) / 2
+	for i := 1; i <= half; i++ {
+		fmt.Fprintf(&b, "  k%d ~~~ k%d\n", i, i+half)
+	}
+	b.WriteString("```\n")
+	return b.String()
+}
 
 // flow draws a list of items as a flowchart: one path down, through every step and check in the order they run.
 type flow struct {
@@ -66,8 +81,8 @@ func (f *flow) walk(items []item, last string, depth int) string {
 			continue
 		}
 		id := f.id("n")
-		shape := shapes[it.kind]
-		f.line(depth, id+shape[0]+escape(it.label)+shape[1]+":::"+string(it.kind))
+		open, closing := shapeOf(it.kind)
+		f.line(depth, id+open+escape(it.label)+closing+":::"+string(it.kind))
 		label, arrow := it.when, "-->"
 		if f.pending != "" {
 			label = f.pending
@@ -153,7 +168,7 @@ func playbookPage(dir, path string) (string, error) {
 	fmt.Fprintf(&b, "This page is generated from `playbooks/%s.yml` in the host collection and the task files it runs: their header comments, task names and modules.\n\n", name)
 	b.WriteString("## Reading the diagrams\n\n")
 	b.WriteString("Each diagram runs top to bottom, in the order the tasks run. A check ends the host's run where it stands when it fires; otherwise the run goes on down. An arrow's label is when the next step runs, and a dotted arrow is taken only when a task fails. A box is a block or an included task file.\n\n")
-	b.WriteString(legend)
+	b.WriteString(legend())
 	if len(units) > 1 {
 		b.WriteString("\n## The roles in order\n\n")
 		var lines []string
