@@ -181,12 +181,13 @@ func AddAdminAgeKey(root, name, recipient string) (bool, SOPSChange, error) {
 		return false, SOPSUnchanged, err
 	}
 	if !changed {
-		return withSOPS(root, false)
+		sops, err := RenderSOPS(root)
+		return false, sops, err
 	}
 	if err := setValue(root, []string{"admins", name, "age_key"}, recipient); err != nil {
 		return false, SOPSUnchanged, err
 	}
-	return withSOPS(root, true)
+	return renderAfterChange(root)
 }
 
 // RemoveAdmin removes admins.<name> from the project file of the project at root. It says whether the
@@ -220,7 +221,7 @@ func RemoveAdmin(root, name string) (bool, SOPSChange, error) {
 	if err != nil || admin.AgeKey == "" {
 		return false, SOPSUnchanged, err
 	}
-	return withSOPS(root, true)
+	return renderAfterChange(root)
 }
 
 // SetClusterAgeKey sets clusters.<cluster>.age_key in the project file of the project at root to the
@@ -243,22 +244,23 @@ func SetClusterAgeKey(root, cluster, recipient string) (bool, SOPSChange, error)
 		return false, SOPSUnchanged, err
 	}
 	if !changed {
-		return withSOPS(root, false)
+		sops, err := RenderSOPS(root)
+		return false, sops, err
 	}
 	if err := setValue(root, []string{"clusters", cluster, "age_key"}, recipient); err != nil {
 		return false, SOPSUnchanged, err
 	}
-	return withSOPS(root, true)
+	return renderAfterChange(root)
 }
 
-// withSOPS rewrites the SOPS configuration of the project at root after a change to its age keys, and
-// passes on whether the project file changed.
-func withSOPS(root string, changed bool) (bool, SOPSChange, error) {
+// renderAfterChange rewrites the SOPS configuration of the project at root after the project file
+// changed, and says so.
+func renderAfterChange(root string) (bool, SOPSChange, error) {
 	sops, err := RenderSOPS(root)
-	if err != nil && changed {
+	if err != nil {
 		err = fmt.Errorf("%s changed, but %s did not: %w", File, SOPSFile, err)
 	}
-	return changed, sops, err
+	return true, sops, err
 }
 
 // anotherAdminHoldsAnAgeKey says whether an admin other than name holds an age key.
