@@ -6,14 +6,11 @@ package project
 import (
 	"bytes"
 	"embed"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"text/template"
-
-	"gopkg.in/yaml.v3"
 
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
@@ -78,7 +75,7 @@ func (k KubernetesFolder) validate() error {
 }
 
 // files maps each file of the folder, in the order written, to its template set and template.
-func (k KubernetesFolder) files() []struct {
+func (k KubernetesFolder) files(root string) []struct {
 	path string
 	set  *template.Template
 	name string
@@ -90,7 +87,7 @@ func (k KubernetesFolder) files() []struct {
 	}
 	return []f{
 		{"kustomization.yaml", kubernetesTemplates, "kustomization.yaml.tmpl"},
-		{k.Cluster + ".autark8s.yaml", kubernetesTemplates, "autark8s.yaml.tmpl"},
+		{filepath.Base(topology.EntryFile(root, k.Cluster)), kubernetesTemplates, "autark8s.yaml.tmpl"},
 		{"controllers/kustomization.yaml", kubernetesTemplates, "controllers.yaml.tmpl"},
 		{"controllers/cilium/values.yaml", ciliumTemplates, "values.yaml.tmpl"},
 		{"configs/kustomization.yaml", kubernetesTemplates, "configs.yaml.tmpl"},
@@ -106,23 +103,14 @@ func AddClusterKubernetes(root string, k KubernetesFolder) ([]string, error) {
 	if err := k.validate(); err != nil {
 		return nil, err
 	}
-	file := filepath.Join(root, "topology", "clusters", k.Cluster+".yaml")
-	raw, err := os.ReadFile(file)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("the project has no cluster %s (%s)", k.Cluster, file)
-	} else if err != nil {
+	cluster, err := topology.ReadCluster(root, k.Cluster)
+	if err != nil {
 		return nil, err
-	}
-	var cluster struct {
-		ID int `yaml:"id"`
-	}
-	if err := yaml.Unmarshal(raw, &cluster); err != nil {
-		return nil, fmt.Errorf("%s: %w", file, err)
 	}
 	k.ID = cluster.ID
 	dir := filepath.Join(root, "kubernetes", k.Cluster)
 	contents := map[string][]byte{}
-	for _, f := range k.files() {
+	for _, f := range k.files(root) {
 		if _, err := os.Stat(filepath.Join(dir, f.path)); err == nil {
 			return nil, fmt.Errorf("%s: %w", filepath.Join(dir, f.path), ErrExists)
 		}
@@ -133,7 +121,7 @@ func AddClusterKubernetes(root string, k KubernetesFolder) ([]string, error) {
 		contents[f.path] = out.Bytes()
 	}
 	var paths []string
-	for _, f := range k.files() {
+	for _, f := range k.files(root) {
 		path := filepath.Join(dir, filepath.FromSlash(f.path))
 		if err := writeNew(path, contents[f.path]); err != nil {
 			return paths, err
@@ -141,9 +129,7 @@ func AddClusterKubernetes(root string, k KubernetesFolder) ([]string, error) {
 		paths = append(paths, path)
 	}
 	// A cluster whose nodes have data disks runs TopoLVM from the start.
-	if has, err := topology.HasDataDisks(root, k.Cluster); err != nil {
-		return paths, err
-	} else if has {
+	if cluster.HasDataDisks {
 		if _, err := AddComponent(root, k.Cluster, "infra:topolvm"); err != nil {
 			return paths, err
 		}

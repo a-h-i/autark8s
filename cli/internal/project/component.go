@@ -96,7 +96,7 @@ func AddComponent(root, cluster, name string) (Added, error) {
 		}
 	}
 	if len(c.Flux) > 0 {
-		entry := filepath.Join(dir, cluster+".autark8s.yaml")
+		entry := topology.EntryFile(root, cluster)
 		n, err := addFluxComponents(entry, c.Flux)
 		if err != nil {
 			return added, err

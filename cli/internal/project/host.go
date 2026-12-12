@@ -15,6 +15,8 @@ import (
 	"regexp"
 	"strconv"
 	"text/template"
+
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 //go:embed host.yaml.tmpl
@@ -92,7 +94,7 @@ func AddHost(root string, h Host) (string, error) {
 	if err := hostTemplate.Execute(&out, h); err != nil {
 		return "", err
 	}
-	path := filepath.Join(root, "topology", "hosts", h.Name+".yaml")
+	path := topology.HostFile(root, h.Name)
 	return path, writeNew(path, out.Bytes())
 }
 
