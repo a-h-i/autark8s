@@ -186,6 +186,24 @@ func TestIncludeOfTheEntryFileIsOneStep(t *testing.T) {
 	node(t, out, "First")
 }
 
+func TestConditionOfAnOuterPhaseLabelsTheFirstNestedNode(t *testing.T) {
+	out := page(t, map[string]string{
+		"playbooks/demo.yml": demoPlay,
+		"roles/demo/tasks/main.yml": "---\n- name: First\n  ansible.builtin.command: a\n" +
+			"- name: Outer\n  ansible.builtin.include_tasks: outer.yml\n  when: ansible_check_mode\n" +
+			"- name: Last\n  ansible.builtin.command: c\n",
+		"roles/demo/tasks/outer.yml": "---\n- name: Inner\n  ansible.builtin.include_tasks: inner.yml\n",
+		"roles/demo/tasks/inner.yml": "---\n- name: Deep\n  ansible.builtin.command: b\n- name: Deeper\n  ansible.builtin.command: d\n",
+	})
+	first, _ := node(t, out, "First")
+	deep, _ := node(t, out, "Deep")
+	deeper, _ := node(t, out, "Deeper")
+	last, _ := node(t, out, "Last")
+	if !hasEdge(out, first, "-->", "dry run", deep) || !hasEdge(out, deep, "-->", "", deeper) || !hasEdge(out, deeper, "-->", "", last) {
+		t.Errorf("the outer condition doesn't label only the first nested node:\n%s", out)
+	}
+}
+
 func TestWritePagesRemovesStalePages(t *testing.T) {
 	dir, out := t.TempDir(), t.TempDir()
 	write(t, filepath.Join(dir, "playbooks", "demo.yml"), demoPlay)
