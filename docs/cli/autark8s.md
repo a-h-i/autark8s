@@ -33,6 +33,7 @@ A command works on the nearest folder, from the working folder upwards, that hol
 * [autark8s admin](#autark8s-admin)	 - Manage the project's admins
 * [autark8s cluster](#autark8s-cluster)	 - Manage a cluster's settings in the project
 * [autark8s generate](#autark8s-generate)	 - Write one of init's starter files again
+* [autark8s host](#autark8s-host)	 - Keep a host file in step with its server
 * [autark8s init](#autark8s-init)	 - Make a folder an autark8s project
 * [autark8s sops](#autark8s-sops)	 - Manage the project's SOPS configuration
 * [autark8s state](#autark8s-state)	 - Manage where the clusters' OpenTofu state is kept
@@ -149,6 +150,8 @@ Add a cluster's OpenTofu root
 
 Writes `tofu/clusters/<name>/`: the state's backend, a libvirt provider per host of the cluster, and the autark8s modules. The cluster must be in the topology.
 
+Given the modules on `ghcr.io` by `?tag=`, it reads the digest the tag names, verifies its signature with `cosign` as `autark8s update` does, and writes the sources by `?digest=`: OpenTofu then fetches only what was verified. A folder, a mirror or a `?digest=` is written as given.
+
 With `--dns` it also writes `dns.tf`, which creates the cluster's records at that provider from the credentials in the root's `dns.sops.yaml`; without it the root only outputs the records.
 
 ```text
@@ -158,8 +161,8 @@ autark8s add cluster:tofu <name> [flags]
 **Examples**
 
 ```text
-  autark8s add cluster:tofu production --modules "oci://ghcr.io/a-h-i/autark8s/tofu?tag=v0.0.1"
-  autark8s add cluster:tofu ci --modules "oci://ghcr.io/a-h-i/autark8s/tofu?tag=v0.0.1" --dns route53 --dns-zone-id Z0123456789ABCDEFGHIJ
+  autark8s add cluster:tofu production --modules "oci://ghcr.io/a-h-i/autark8s/tofu?tag=v0.1.0"
+  autark8s add cluster:tofu ci --modules "oci://ghcr.io/a-h-i/autark8s/tofu?tag=v0.1.0" --dns route53 --dns-zone-id Z0123456789ABCDEFGHIJ
 ```
 
 **Options**
@@ -297,6 +300,8 @@ Add a host's starter file to the topology
 
 Writes `topology/hosts/<name>.yaml` with every CPU shared and no storage. Edit it to say which CPUs are exclusive and how the drives are used.
 
+With `--from <address>` it reads the server's memory, CPUs, uplink and drives over SSH as `root@<address>`, with your `ssh` and its settings, and changes nothing on the server. The first time `ssh` meets the server it asks you to accept its host key and keeps it in `~/.ssh/known_hosts`, where the install checks it. Without `--from`, give `--address`, `--cpus` and `--memory-mib`, and add the uplink and the drives by hand.
+
 ```text
 autark8s add host <name> [flags]
 ```
@@ -304,6 +309,7 @@ autark8s add host <name> [flags]
 **Examples**
 
 ```text
+  autark8s add host epyc-7502 --from 198.51.100.13 --region fsn1.hetzner
   autark8s add host epyc-7502 --address 198.51.100.13 --region fsn1.hetzner --cpus 64 --memory-mib 262144
 ```
 
@@ -312,6 +318,7 @@ autark8s add host <name> [flags]
 ```text
       --address string   the host's public IPv4 address
       --cpus int         how many CPUs the host has, counting threads
+      --from string      the host's public IPv4 address, to read its hardware from over SSH as root
   -h, --help             help for host
       --memory-mib int   the host's memory in MiB
       --region string    where the host is, such as fsn1.hetzner
@@ -657,6 +664,63 @@ autark8s generate <file>... [flags]
 
 * [autark8s](#autark8s)	 - Create and maintain autark8s projects
 
+## autark8s host
+
+Keep a host file in step with its server
+
+**Options**
+
+```text
+  -h, --help   help for host
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s](#autark8s)	 - Create and maintain autark8s projects
+* [autark8s host pull](#autark8s-host-pull)	 - Replace a host file's hardware block with what its server has
+
+## autark8s host pull
+
+Replace a host file's hardware block with what its server has
+
+**Synopsis**
+
+Reads the memory, CPUs, uplink and drives of the server at the host file's `address` over SSH as `root`, with your `ssh` and its settings, and changes nothing on the server. It replaces the `hardware` block of `topology/hosts/<name>.yaml`, comments in it included, and keeps every other line, and prints each line it took out (`-`) and put in (`+`). It writes nothing when the block already matches.
+
+It never edits the `storage` block: when a drive it names has gone or changed, edit it yourself.
+
+```text
+autark8s host pull <name> [flags]
+```
+
+**Examples**
+
+```text
+  autark8s host pull epyc-7502
+```
+
+**Options**
+
+```text
+  -h, --help   help for pull
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s host](#autark8s-host)	 - Keep a host file in step with its server
+
 ## autark8s init
 
 Make a folder an autark8s project
@@ -829,7 +893,7 @@ Moving to a newer minor line, it skips a patch release of an older line made on 
 
 Each commit moves every pin of the release: `mise.toml`, `ansible/requirements.yml`, each cluster's OpenTofu modules and each cluster's OCIRepository. It refuses a project with uncommitted changes to tracked files, with a pin on a folder, or whose pins name different releases.
 
-Before it makes the branch, it verifies each release's Kubernetes artifact on `ghcr.io` with `cosign`: signed by the release workflow of a-h-i/autark8s, run on the release's tag at a commit on `main`, or on `release/vX.Y` for the release's own minor line; a release on any other branch is refused. It pins the digest it verified. For a cluster whose artifact is on a mirror, the digest the mirror's tag names must be the same, whether or not the cluster pins one; the cluster gets a warning: its Flux deploys the release unverified. It verifies the build attestation of the `autark8s-tools` archive it moves to the same way. A check that fails stops the update before it changes anything; no flag skips one.
+Before it makes the branch, it verifies each release's Kubernetes artifact and OpenTofu modules on `ghcr.io` with `cosign`: signed by the release workflow of a-h-i/autark8s, run on the release's tag at a commit on `main`, or on `release/vX.Y` for the release's own minor line; a release on any other branch is refused. It pins the digest it verified. For a cluster whose artifact is on a mirror, the digest the mirror's tag names must be the same, whether or not the cluster pins one; the cluster gets a warning: its Flux deploys the release unverified. The modules on `ghcr.io` are pinned by `?digest=` alone, as OpenTofu takes no tag with a digest: a source by digest must name the modules of the release the project pins, verified the same way, or `update` refuses it. A cluster whose modules are on a mirror keeps its `?tag=`, checked like a mirror of the Kubernetes artifact, and gets a warning: OpenTofu fetches them unverified. It verifies the build attestation of the `autark8s-tools` archive it moves to the same way. A check that fails stops the update before it changes anything; no flag skips one.
 
 When this is not the CLI of the release it moves to, it downloads that release's CLI, verifies its build attestation with `cosign` against the same workflow, and runs it from a temporary folder, removed once it exits, to do the update. A CLI that fails the check is not run.
 

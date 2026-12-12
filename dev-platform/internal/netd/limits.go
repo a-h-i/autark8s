@@ -14,15 +14,11 @@ import (
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
-// The aliases that mark an interface as made by the daemon, and for whom; only root can set one.
+// The aliases that mark a vSwitch or a tap as made by the daemon, and a tap's owner; only root can set one.
 const (
-	networkAliasPrefix = "autark8s-dev network uid="
-	vswitchAlias       = "autark8s-dev vswitch"
-	uplinkAliasPrefix  = "autark8s-dev uplink uid="
+	vswitchAlias      = "autark8s-dev vswitch"
+	uplinkAliasPrefix = "autark8s-dev uplink uid="
 )
-
-// widestGateway is the shortest prefix length a gateway may have.
-const widestGateway = 20
 
 // allowedRanges are the private ranges and the documentation ranges.
 var allowedRanges = []netip.Prefix{
@@ -39,21 +35,13 @@ var domainLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 // interfaceWildcard is firewalld's name for every interface the daemon makes.
 const interfaceWildcard = "a8s+"
 
-func bridgeName(network int) string { return fmt.Sprintf("a8s%d", network) }
-
-func tapName(network, host int) string { return fmt.Sprintf("a8s%d-h%d", network, host) }
-
-func vlanName(network, vlan int) string { return fmt.Sprintf("a8s%d.%d", network, vlan) }
-
 func natTable(network int) string { return fmt.Sprintf("autark8s_dev_%d", network) }
-
-func networkAlias(uid uint32) string { return networkAliasPrefix + strconv.FormatUint(uint64(uid), 10) }
 
 func uplinkAlias(uid uint32) string { return uplinkAliasPrefix + strconv.FormatUint(uint64(uid), 10) }
 
-// aliasUser reads the user an alias with a prefix names.
-func aliasUser(alias, prefix string) (uint32, bool) {
-	digits, marked := strings.CutPrefix(alias, prefix)
+// uplinkOwner reads the user a tap's alias names.
+func uplinkOwner(alias string) (uint32, bool) {
+	digits, marked := strings.CutPrefix(alias, uplinkAliasPrefix)
 	uid, err := strconv.ParseUint(digits, 10, 32)
 	return uint32(uid), marked && err == nil && strconv.FormatUint(uid, 10) == digits
 }
@@ -107,8 +95,8 @@ func checkGateway(gateway netip.Prefix) *protocol.Error {
 	if !allowed {
 		return fail(protocol.CodeRefused, "%s is outside the private and documentation ranges", gateway)
 	}
-	if gateway.Bits() < widestGateway {
-		return fail(protocol.CodeRefused, "%s: a gateway's prefix is /%d or longer", gateway, widestGateway)
+	if gateway.Bits() < protocol.WidestGateway {
+		return fail(protocol.CodeRefused, "%s: a gateway's prefix is /%d or longer", gateway, protocol.WidestGateway)
 	}
 	if gateway.Addr() == gateway.Masked().Addr() || gateway.Addr() == lastAddress(gateway) {
 		return fail(protocol.CodeInvalid, "%s is its subnet's network or broadcast address", gateway)

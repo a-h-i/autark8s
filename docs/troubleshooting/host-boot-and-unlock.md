@@ -19,7 +19,7 @@ A host whose system is on a mirror (`storage.system.on` names an array) boots th
 ssh root@<ip> 'test -e /etc/initrd-release && echo initramfs || systemctl is-system-running'
 ```
 
-- **No answer at all:** it is rebooting, in the minute after an unlock, or the initramfs has no network. `autark8s-robot host status <host>` shows whether anything answers.
+- **No answer at all:** it is rebooting, in the minute after an unlock, or the initramfs has no network. The provider's console, where it has one, shows how far the boot got. At Hetzner, `autark8s-robot host status <host>` shows whether anything answers.
 - **`initramfs`:** go on below.
 - **`running`:** it booted. `degraded` or `starting`: `systemctl --failed`, then [host-storage.md](host-storage.md).
 
@@ -42,8 +42,14 @@ ssh root@<ip> 'grep -h "^Message=" /run/systemd/ask-password/ask.*; ls /dev/mapp
 - **`autark8s-unlock` says the host asked for no passphrase:** nothing was sent. The host is already unlocked, still rebooting, or not reachable.
 - **`autark8s-unlock` says the host asked again, or is still asking:** the passphrase in `ansible/inventory/host_vars/<host>.sops.yaml` doesn't open the volume named in the message.
 - **SSH refuses the host key:** after an install by hand, or a restored `known_hosts`, the address still has the old key. `ssh-keygen -F <ip>` lists what your `known_hosts` holds for it.
-- **The host doesn't boot at all after a run that wrote the system drive's partition table:** GRUB's first stage sits in the same sector as the table. From the rescue system, with the root unlocked and mounted, `grub2-install --target=i386-pc /dev/disk/by-id/<system drive>` writes it again. To compare before a reboot: `dd if=/dev/disk/by-id/<system drive> bs=440 count=1 status=none | sha256sum` before and after the run. On a mirrored system, do it for every drive of the mirror: the storage role adds a partition per volume group to each.
+- **The host doesn't boot at all after a run that wrote the system drive's partition table:** GRUB's first stage sits in the same sector as the table. From a rescue system, with the root unlocked and mounted, `grub2-install --target=i386-pc /dev/disk/by-id/<system drive>` writes it again. To compare before a reboot: `dd if=/dev/disk/by-id/<system drive> bs=440 count=1 status=none | sha256sum` before and after the run. On a mirrored system, do it for every drive of the mirror: the storage role adds a partition per volume group to each.
 
 ## The way back
 
-Robot's rescue system: `autark8s-robot host rescue <host> --reset --confirm <host>`. It stops what runs on the host. From there the root opens with `cryptsetup open /dev/<root partition> root`, and the passphrase typed by a person. On a mirrored system, `mdadm --assemble --scan` first; the root's LUKS volume is on the array of about `root_gib` that `cat /proc/mdstat` lists.
+What you can do depends on what the provider gives besides SSH.
+
+- **SSH to the initramfs:** a host that reaches stage 1 is reachable as root before its root is open. From there, `cryptsetup open /dev/<root partition> root` with the passphrase typed by a person opens the root, `mount /dev/mapper/root /sysroot` mounts it, and the files on it can be read and fixed. On a mirrored system, `mdadm --assemble --scan` first; the root's LUKS volume is on the array of about `root_gib` that `cat /proc/mdstat` lists.
+- **A power cycle:** a reset or a power-off and on, from the provider's panel or API. It is the way out of a hang, and needs nothing on the host.
+- **A read-only console**, such as a serial log: it shows where the boot stops, and changes nothing.
+- **A rescue system, or a console you can type into:** a host that never reaches stage 1, because its boot loader, its initramfs or its network there is broken, needs one of these. Boot the rescue system, open the root as above, and fix it from there. At Hetzner: `autark8s-robot host rescue <host> --reset --confirm <host>`, which stops what runs on the host.
+- **With none of these,** a host that doesn't reach stage 1 can't be fixed in place. What is left is the provider's own reinstall of its image, which erases the drives, then [install-a-host.md](../procedures/install-a-host.md) from that image. The data on the host is lost.

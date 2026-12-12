@@ -15,9 +15,9 @@ var openBao = Component{
 		"configs":     {{List: "resources", Value: "../../autark8s/configs/openbao"}},
 	},
 	Secrets: []Secret{
-		{File: "controllers/openbao/openbao-kmip.sops.yaml", Name: "openbao/openbao-kmip", Keys: "client.crt client.key"},
-		{File: "controllers/openbao/openbao-oidc.sops.yaml", Name: "openbao/openbao-oidc", Keys: "client-secret"},
-		{File: "controllers/openbao/openbao-snapshot-s3.sops.yaml", Name: "openbao/openbao-snapshot-s3", Keys: "access-key-id secret-access-key"},
+		{File: "kubernetes/%s/controllers/openbao/openbao-kmip.sops.yaml", Name: "openbao/openbao-kmip", Keys: "client.crt client.key"},
+		{File: "kubernetes/%s/controllers/openbao/openbao-oidc.sops.yaml", Name: "openbao/openbao-oidc", Keys: "client-secret"},
+		{File: "kubernetes/%s/controllers/openbao/openbao-snapshot-s3.sops.yaml", Name: "openbao/openbao-snapshot-s3", Keys: "access-key-id secret-access-key"},
 	},
 	Changes: []Change{
 		{File: "kubernetes/%s/controllers/openbao/cluster.yaml", What: "your KMS endpoint and key id, and the snapshots' object store and bucket"},

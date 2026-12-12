@@ -6,11 +6,12 @@ package engine
 
 import (
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
 // Bridge is what the kernel holds at a network's number.
@@ -45,17 +46,18 @@ func NewSysfs() Sysfs {
 	return Sysfs{Root: "/sys/class/net", UID: uint32(os.Getuid())}
 }
 
-// Bridge reads the interface a8s<network> and its alias, "autark8s-dev network uid=<uid>".
+// Bridge reads a network's bridge and the owner its alias names.
 func (s Sysfs) Bridge(network int) (Bridge, error) {
-	link := filepath.Join(s.Root, fmt.Sprintf("a8s%d", network))
+	link := filepath.Join(s.Root, protocol.BridgeName(network))
 	raw, err := os.ReadFile(filepath.Join(link, "ifalias"))
 	alias := strings.TrimSpace(string(raw))
+	owner, marked := protocol.NetworkOwner(alias)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return BridgeMissing, nil
 	case err != nil:
 		return BridgeMissing, err
-	case alias == fmt.Sprintf("autark8s-dev network uid=%d", s.UID):
+	case marked && owner == s.UID:
 		return BridgeMine, nil
 	case alias == "" && isDir(filepath.Join(link, "bridge")) && isEmptyDir(filepath.Join(link, "brif")):
 		return BridgeLeftover, nil

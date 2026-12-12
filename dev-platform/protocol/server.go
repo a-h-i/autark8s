@@ -7,6 +7,7 @@ package protocol
 import (
 	"net/netip"
 	"net/url"
+	"time"
 )
 
 // The bounds of a server's request.
@@ -19,6 +20,9 @@ const (
 	MaxModel      = 40
 	MaxSerial     = 20
 )
+
+// StopLimit is how long the engine waits for a server's guest to shut down before it cuts the power.
+const StopLimit = 30 * time.Second
 
 // DriveType is how a drive shows itself to the guest.
 type DriveType string

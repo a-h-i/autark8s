@@ -31,7 +31,7 @@ func (s logoSource) draw(file string, x, y float64) (string, error) {
 	var b strings.Builder
 	if style.Backing == "light" {
 		fmt.Fprintf(&b, `  <rect x="%s" y="%s" width="%d" height="%d" rx="4"%s/>`+"\n",
-			num(x-2), num(y-2), iconSize+4, iconSize+4, paint{fill: "tile"}.attrs())
+			num(x-2), num(y-2), iconSize+4, iconSize+4, paint{fill: roleTile}.attrs())
 	}
 	if c := style.Crop; c != nil {
 		fmt.Fprintf(&b, `  <svg x="%s" y="%s" width="%d" height="%d" viewBox="%s %s %s %s"><image width="%s" height="%s" href="%s"/></svg>`,

@@ -92,7 +92,7 @@ When you add a doc, add it to `nav.yaml`, or add a pattern to `exclude`. A folde
 
 ```yaml
 layers:
-  - { id: apps, title: Apps, tool: { name: Flux, logo: flux/icon-color.svg } }
+  - { id: apps, title: Apps, tool: { label: Flux, logo: flux/icon-color.svg } }
 fixed:
   host: [{ label: AlmaLinux, logo: almalinux/icon-circle.svg }]
   node: [{ label: Talos Linux, logo: talos/logo.svg }]
@@ -111,7 +111,7 @@ components:
 - `logos`: how a logo file is drawn. `backing: light` puts a light tile under a dark logo in dark mode. `crop` shows part of the file.
 - `components`: one entry per component id.
   - A shown component has a `label`, a `layer` (`apps` or `services`) and an optional `logo`, a path under `design/assets/`. Entries that share a label and a layer show as one.
-  - `plumbing: true` marks supporting work. The diagram lists it by label in a muted line under the services.
+  - `plumbing: true` marks plumbing: the work that keeps the cluster running. The diagram lists it by label in a muted line under the components of its `layer`.
   - `hidden: true` shows nothing. It needs no other key.
 
 ### Ids

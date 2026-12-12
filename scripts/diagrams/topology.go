@@ -2,53 +2,32 @@ package main
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
-
-	"gopkg.in/yaml.v3"
 )
 
-// entry is one key of a YAML mapping, in file order.
-type entry[T any] struct {
-	Key string
-	Val T
-}
-
-// ordered is a YAML mapping that keeps the order of its keys.
-type ordered[T any] []entry[T]
-
-func (o *ordered[T]) UnmarshalYAML(n *yaml.Node) error {
-	if n.Kind != yaml.MappingNode {
-		return fmt.Errorf("line %d: expected a mapping", n.Line)
-	}
-	for i := 0; i+1 < len(n.Content); i += 2 {
-		var val T
-		if err := n.Content[i+1].Decode(&val); err != nil {
-			return err
-		}
-		*o = append(*o, entry[T]{Key: n.Content[i].Value, Val: val})
-	}
-	return nil
-}
-
+// The topology files belong to the platform's OpenTofu modules: each struct reads a few keys and Other takes the rest.
 type hostFile struct {
-	Name string `yaml:"name"`
+	Name  string         `yaml:"name"`
+	Other map[string]any `yaml:",inline"`
 }
 
 type nodeFile struct {
-	Host string `yaml:"host"`
+	Host  string         `yaml:"host"`
+	Other map[string]any `yaml:",inline"`
 }
 
 type poolFile struct {
 	Nodes ordered[nodeFile] `yaml:"nodes"`
+	Other map[string]any    `yaml:",inline"`
 }
 
 type clusterFile struct {
 	Name      string            `yaml:"name"`
 	ID        int               `yaml:"id"`
 	NodePools ordered[poolFile] `yaml:"node_pools"`
+	Other     map[string]any    `yaml:",inline"`
 }
 
 // Node is a VM of a cluster: its name as the topology has it, and the host it runs on.
@@ -73,17 +52,6 @@ type Topology struct {
 // label is the node's name without its cluster's prefix.
 func (c Cluster) label(n Node) string {
 	return strings.TrimPrefix(n.Name, c.Name+"-")
-}
-
-func readYAML(path string, into any) error {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	if err := yaml.Unmarshal(data, into); err != nil {
-		return fmt.Errorf("%s: %w", path, err)
-	}
-	return nil
 }
 
 func yamlFiles(dir string) ([]string, error) {

@@ -758,12 +758,19 @@ def test_a_drive_id_that_names_the_system_disk_is_never_erased():
         ("wipefs", ["sig"], f"wipefs --json /dev/disk/by-id/{A}"),
         ("wipefs", {"found": []}, f"wipefs --json /dev/disk/by-id/{A}"),
         ("pvs", ["pv"], "pvs --reportformat json -o pv_name,vg_name"),
+        ("pvs", {"absent": False}, "pvs --reportformat json -o pv_name,vg_name"),
     ],
 )
 def test_wipefs_or_pvs_of_the_wrong_shape_fails(key, value, command):
     result = guard(observed(**{key: value}))
     assert result["ok"] is False
-    assert f"observation {key} isn't in its format: {command}" in result["errors"]
+    assert any(e.startswith(f"observation {key} isn't in its format: ") and command in e for e in result["errors"])
+
+
+def test_a_server_without_pvs_is_installed_with_a_note():
+    result = guard(observed(pvs={"absent": True}))
+    assert result["ok"] is True
+    assert "the server has no pvs: the volume groups on the drives it erases go unnamed" in result["notes"]
 
 
 def test_nothing_is_destroyed_without_a_target():

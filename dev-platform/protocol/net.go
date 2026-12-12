@@ -21,6 +21,8 @@ const (
 	MinVLAN      = 4000
 	MaxVLAN      = 4091
 	MaxGateways  = 16
+	// WidestGateway is the shortest prefix length a gateway may have.
+	WidestGateway = 20
 )
 
 // NetworkSpec is the body of PUT /v1/networks/{network}.

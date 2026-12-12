@@ -1,5 +1,5 @@
 Name:           autark8s-host
-Version:        0.2.0
+Version:        0.3.0
 Release:        1%{?dist}
 Summary:        Every package an autark8s host needs
 License:        MPL-2.0
@@ -28,6 +28,8 @@ Requires:       lvm2
 Requires:       qemu-kvm
 Requires:       libvirt-daemon-kvm
 Requires:       libvirt-client
+# An install over the host jumps into the installer with kexec.
+Requires:       kexec-tools
 # The API proxy, and the tools that label its SELinux ports.
 Requires:       haproxy
 Requires:       policycoreutils-python-utils
@@ -63,6 +65,9 @@ On AlmaLinux some of them come from EPEL.
 %files
 
 %changelog
+* Sat Dec 12 2026 autark8s maintainers <maintainers@autark8s.org> - 0.3.0-1
+- kexec-tools, for an install over the host.
+
 * Fri Dec 11 2026 autark8s maintainers <maintainers@autark8s.org> - 0.2.0-1
 - The libvirt and smartctl exporters, from the autark8s repository.
 

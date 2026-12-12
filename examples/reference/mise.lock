@@ -3,44 +3,44 @@
 lockfile_version = 5
 
 [[tools.age]]
-version = "1.3.2"
+version = "1.4.0"
 backend = "aqua:FiloSottile/age"
-specifiers = ["1.3.2"]
+specifiers = ["1.4.0"]
 
 [tools.age."platforms.linux-arm64"]
-checksum = "sha256:6b8dc4333c53a5a57c9e5834e3a48f92605d7154014cd07269ff3327db5d37f4"
-url = "https://github.com/FiloSottile/age/releases/download/v1.3.2/age-v1.3.2-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/FiloSottile/age/releases/assets/535541932"
+checksum = "sha256:2d6f8a8c3eb30f365103993601a71fce71e57eeccf6a4c43c42192f899eab436"
+url = "https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/FiloSottile/age/releases/assets/817765393"
 provenance = "github-attestations"
 
 [tools.age."platforms.linux-arm64-musl"]
-checksum = "sha256:6b8dc4333c53a5a57c9e5834e3a48f92605d7154014cd07269ff3327db5d37f4"
-url = "https://github.com/FiloSottile/age/releases/download/v1.3.2/age-v1.3.2-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/FiloSottile/age/releases/assets/535541932"
+checksum = "sha256:2d6f8a8c3eb30f365103993601a71fce71e57eeccf6a4c43c42192f899eab436"
+url = "https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/FiloSottile/age/releases/assets/817765393"
 provenance = "github-attestations"
 
 [tools.age."platforms.linux-x64"]
-checksum = "sha256:cbe24006683f8eb669266162894b9a522a1af52f2665fbc63a4bb032ed26ac10"
-url = "https://github.com/FiloSottile/age/releases/download/v1.3.2/age-v1.3.2-linux-amd64.tar.gz"
-url_api = "https://api.github.com/repos/FiloSottile/age/releases/assets/535541903"
+checksum = "sha256:63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd"
+url = "https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-linux-amd64.tar.gz"
+url_api = "https://api.github.com/repos/FiloSottile/age/releases/assets/817765289"
 provenance = "github-attestations"
 
 [tools.age."platforms.linux-x64-musl"]
-checksum = "sha256:cbe24006683f8eb669266162894b9a522a1af52f2665fbc63a4bb032ed26ac10"
-url = "https://github.com/FiloSottile/age/releases/download/v1.3.2/age-v1.3.2-linux-amd64.tar.gz"
-url_api = "https://api.github.com/repos/FiloSottile/age/releases/assets/535541903"
+checksum = "sha256:63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd"
+url = "https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-linux-amd64.tar.gz"
+url_api = "https://api.github.com/repos/FiloSottile/age/releases/assets/817765289"
 provenance = "github-attestations"
 
 [tools.age."platforms.macos-arm64"]
-checksum = "sha256:e2020b073c44f692685a24d6abc378817eb81ffaaf49fd0531ef8565f767f2f5"
-url = "https://github.com/FiloSottile/age/releases/download/v1.3.2/age-v1.3.2-darwin-arm64.tar.gz"
-url_api = "https://api.github.com/repos/FiloSottile/age/releases/assets/535541897"
+checksum = "sha256:4df1e454ac5385da12332df159e74c1c834cd59aac80dc084d0dcac3a9ce4876"
+url = "https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-darwin-arm64.tar.gz"
+url_api = "https://api.github.com/repos/FiloSottile/age/releases/assets/817765288"
 provenance = "github-attestations"
 
 [tools.age."platforms.macos-x64"]
-checksum = "sha256:1d1e4bc66e1427edad7739ae7616157de0e79db8b6d2a1497d7d9925fb06a539"
-url = "https://github.com/FiloSottile/age/releases/download/v1.3.2/age-v1.3.2-darwin-amd64.tar.gz"
-url_api = "https://api.github.com/repos/FiloSottile/age/releases/assets/535541887"
+checksum = "sha256:1e85787809b37cd1917f67029f47f47ee9c9940545beb1f60e08ee5feac3fade"
+url = "https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-darwin-amd64.tar.gz"
+url_api = "https://api.github.com/repos/FiloSottile/age/releases/assets/817765287"
 provenance = "github-attestations"
 
 [[tools."aqua:grafana/alloy"]]
@@ -208,91 +208,91 @@ url = "https://github.com/santhosh-tekuri/jsonschema/releases/download/v6.0.3/jv
 url_api = "https://api.github.com/repos/santhosh-tekuri/jsonschema/releases/assets/503737560"
 
 [[tools.autark8s]]
-version = "v0.0.2"
+version = "0.0.4"
 backend = "github:a-h-i/autark8s"
-specifiers = ["v0.0.2"]
+specifiers = ["v0.0.4"]
 
 [tools.autark8s.options]
 matching_regex = "^autark8s-[0-9]"
 
 [tools.autark8s."platforms.linux-arm64"]
-checksum = "sha256:6b613c7878a55986f6419eebc1a4c977875cfa519fc31e324de52c776a07ba9d"
-url = "https://github.com/a-h-i/autark8s/releases/download/v0.0.2/autark8s-0.0.2-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/843772696"
+checksum = "sha256:72dcf890129d0220e057a5d1681c908defc61c80b04117d6c73ea3ab40b6a58d"
+url = "https://github.com/a-h-i/autark8s/releases/download/v0.0.4/autark8s-0.0.4-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/866603172"
 provenance = "github-attestations"
 
 [tools.autark8s."platforms.linux-arm64-musl"]
-checksum = "sha256:6b613c7878a55986f6419eebc1a4c977875cfa519fc31e324de52c776a07ba9d"
-url = "https://github.com/a-h-i/autark8s/releases/download/v0.0.2/autark8s-0.0.2-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/843772696"
+checksum = "sha256:72dcf890129d0220e057a5d1681c908defc61c80b04117d6c73ea3ab40b6a58d"
+url = "https://github.com/a-h-i/autark8s/releases/download/v0.0.4/autark8s-0.0.4-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/866603172"
 provenance = "github-attestations"
 
 [tools.autark8s."platforms.linux-x64"]
-checksum = "sha256:2380c5e1006d824815b3e734aa2c79f4c897a7a1697a18a16a5167ec4179a96b"
-url = "https://github.com/a-h-i/autark8s/releases/download/v0.0.2/autark8s-0.0.2-linux-amd64.tar.gz"
-url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/843772694"
+checksum = "sha256:8f95217611da7e3adc503f157bcde476df242795961879198ad54b6550db479e"
+url = "https://github.com/a-h-i/autark8s/releases/download/v0.0.4/autark8s-0.0.4-linux-amd64.tar.gz"
+url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/866603167"
 provenance = "github-attestations"
 
 [tools.autark8s."platforms.linux-x64-musl"]
-checksum = "sha256:2380c5e1006d824815b3e734aa2c79f4c897a7a1697a18a16a5167ec4179a96b"
-url = "https://github.com/a-h-i/autark8s/releases/download/v0.0.2/autark8s-0.0.2-linux-amd64.tar.gz"
-url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/843772694"
+checksum = "sha256:8f95217611da7e3adc503f157bcde476df242795961879198ad54b6550db479e"
+url = "https://github.com/a-h-i/autark8s/releases/download/v0.0.4/autark8s-0.0.4-linux-amd64.tar.gz"
+url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/866603167"
 provenance = "github-attestations"
 
 [tools.autark8s."platforms.macos-arm64"]
-checksum = "sha256:c2d57b524960f3aa8ef8d4d72016ca6229f823ee87f3b8ca5a8f07dbd47a45d6"
-url = "https://github.com/a-h-i/autark8s/releases/download/v0.0.2/autark8s-0.0.2-darwin-arm64.tar.gz"
-url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/843772695"
+checksum = "sha256:0e9e1c5f8d3e14a6cd3964f16d90e233d801d4b93d531414fee225510c907d33"
+url = "https://github.com/a-h-i/autark8s/releases/download/v0.0.4/autark8s-0.0.4-darwin-arm64.tar.gz"
+url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/866603166"
 provenance = "github-attestations"
 
 [tools.autark8s."platforms.macos-x64"]
-checksum = "sha256:e423cc5c456da97c7017916cbb839a8db771e6d9133bd6c8026c4450d976f758"
-url = "https://github.com/a-h-i/autark8s/releases/download/v0.0.2/autark8s-0.0.2-darwin-amd64.tar.gz"
-url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/843772698"
+checksum = "sha256:26a504efbda0fbb7f854725fdc4ce084a3158d80047720a8abfc08b130d52ba3"
+url = "https://github.com/a-h-i/autark8s/releases/download/v0.0.4/autark8s-0.0.4-darwin-amd64.tar.gz"
+url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/866603165"
 provenance = "github-attestations"
 
 [[tools.autark8s-tools]]
-version = "v0.0.2"
+version = "0.0.4"
 backend = "github:a-h-i/autark8s"
-specifiers = ["v0.0.2"]
+specifiers = ["v0.0.4"]
 
 [tools.autark8s-tools.options]
 matching_regex = "^autark8s-tools-"
 
 [tools.autark8s-tools."platforms.linux-arm64"]
-checksum = "sha256:fa4ed14ef52ebb743befe2a1aa518fd5b124c03b33226a08c5409e2796c7dd41"
-url = "https://github.com/a-h-i/autark8s/releases/download/v0.0.2/autark8s-tools-0.0.2.tar.gz"
-url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/843772733"
+checksum = "sha256:0bd22de44e9240c2f94c489e20d249cc6b0c1b9f9fb9036899f67306ad6a847c"
+url = "https://github.com/a-h-i/autark8s/releases/download/v0.0.4/autark8s-tools-0.0.4.tar.gz"
+url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/866603236"
 provenance = "github-attestations"
 
 [tools.autark8s-tools."platforms.linux-arm64-musl"]
-checksum = "sha256:fa4ed14ef52ebb743befe2a1aa518fd5b124c03b33226a08c5409e2796c7dd41"
-url = "https://github.com/a-h-i/autark8s/releases/download/v0.0.2/autark8s-tools-0.0.2.tar.gz"
-url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/843772733"
+checksum = "sha256:0bd22de44e9240c2f94c489e20d249cc6b0c1b9f9fb9036899f67306ad6a847c"
+url = "https://github.com/a-h-i/autark8s/releases/download/v0.0.4/autark8s-tools-0.0.4.tar.gz"
+url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/866603236"
 provenance = "github-attestations"
 
 [tools.autark8s-tools."platforms.linux-x64"]
-checksum = "sha256:fa4ed14ef52ebb743befe2a1aa518fd5b124c03b33226a08c5409e2796c7dd41"
-url = "https://github.com/a-h-i/autark8s/releases/download/v0.0.2/autark8s-tools-0.0.2.tar.gz"
-url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/843772733"
+checksum = "sha256:0bd22de44e9240c2f94c489e20d249cc6b0c1b9f9fb9036899f67306ad6a847c"
+url = "https://github.com/a-h-i/autark8s/releases/download/v0.0.4/autark8s-tools-0.0.4.tar.gz"
+url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/866603236"
 provenance = "github-attestations"
 
 [tools.autark8s-tools."platforms.linux-x64-musl"]
-checksum = "sha256:fa4ed14ef52ebb743befe2a1aa518fd5b124c03b33226a08c5409e2796c7dd41"
-url = "https://github.com/a-h-i/autark8s/releases/download/v0.0.2/autark8s-tools-0.0.2.tar.gz"
-url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/843772733"
+checksum = "sha256:0bd22de44e9240c2f94c489e20d249cc6b0c1b9f9fb9036899f67306ad6a847c"
+url = "https://github.com/a-h-i/autark8s/releases/download/v0.0.4/autark8s-tools-0.0.4.tar.gz"
+url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/866603236"
 provenance = "github-attestations"
 
 [tools.autark8s-tools."platforms.macos-arm64"]
-checksum = "sha256:fa4ed14ef52ebb743befe2a1aa518fd5b124c03b33226a08c5409e2796c7dd41"
-url = "https://github.com/a-h-i/autark8s/releases/download/v0.0.2/autark8s-tools-0.0.2.tar.gz"
-url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/843772733"
+checksum = "sha256:0bd22de44e9240c2f94c489e20d249cc6b0c1b9f9fb9036899f67306ad6a847c"
+url = "https://github.com/a-h-i/autark8s/releases/download/v0.0.4/autark8s-tools-0.0.4.tar.gz"
+url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/866603236"
 provenance = "github-attestations"
 
 [tools.autark8s-tools."platforms.macos-x64"]
-checksum = "sha256:fa4ed14ef52ebb743befe2a1aa518fd5b124c03b33226a08c5409e2796c7dd41"
-url = "https://github.com/a-h-i/autark8s/releases/download/v0.0.2/autark8s-tools-0.0.2.tar.gz"
-url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/843772733"
+checksum = "sha256:0bd22de44e9240c2f94c489e20d249cc6b0c1b9f9fb9036899f67306ad6a847c"
+url = "https://github.com/a-h-i/autark8s/releases/download/v0.0.4/autark8s-tools-0.0.4.tar.gz"
+url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/866603236"
 provenance = "github-attestations"
 
 [[tools.editorconfig-checker]]
