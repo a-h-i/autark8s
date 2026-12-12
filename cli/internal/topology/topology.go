@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -34,6 +35,28 @@ func VSwitchFile(root, vswitch string) string {
 // EntryFile is the path of the cluster's Flux entry file under kubernetes/ in the project at root.
 func EntryFile(root, cluster string) string {
 	return filepath.Join(root, "kubernetes", cluster, cluster+".autark8s.yaml")
+}
+
+// Entry is a cluster's Flux entry file.
+type Entry struct {
+	Cluster string
+	Path    string // slash-separated, relative to the project's root
+}
+
+// EntryFiles lists the entry files under kubernetes/ in the project at root, by path; a file not named after its folder is not one.
+func EntryFiles(root string) ([]Entry, error) {
+	files, err := filepath.Glob(filepath.Join(root, "kubernetes", "*", "*.autark8s.yaml"))
+	if err != nil {
+		return nil, err
+	}
+	var entries []Entry
+	for _, f := range files {
+		cluster := filepath.Base(filepath.Dir(f))
+		if filepath.Base(f) == cluster+".autark8s.yaml" {
+			entries = append(entries, Entry{Cluster: cluster, Path: path.Join("kubernetes", cluster, cluster+".autark8s.yaml")})
+		}
+	}
+	return entries, nil
 }
 
 // Cluster is what the commands read from a cluster's topology file.
