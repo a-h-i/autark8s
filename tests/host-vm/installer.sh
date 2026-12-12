@@ -185,7 +185,8 @@ install_check() {
   for serial in "${HOST_VM_SYSTEM_SERIALS[@]}"; do
     ids+=("$(vm_drive_id "$serial")")
   done
-  vm_ssh "bash -s -- $HOST_VM_FIRMWARE $(printf '%q' "$HOST_VM_PASSPHRASE") ${ids[*]}" <"$here/check-install" >&2 \
+  # The script goes as an argument, not on stdin, where a command it runs would read the rest of it.
+  vm_ssh "bash -c $(printf '%q' "$(<"$here/check-install")") check-install $HOST_VM_FIRMWARE $(printf '%q' "$HOST_VM_PASSPHRASE") ${ids[*]}" </dev/null >&2 \
     || vm_die "the installed system is not what the install must leave"
 }
 
