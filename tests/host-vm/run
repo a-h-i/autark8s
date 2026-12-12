@@ -143,7 +143,7 @@ verify_host() {
   # The script goes as an argument, not on stdin, where a command it runs would read the rest of it.
   vm_ssh "bash -c $(printf '%q' "$(<"$here/verify")") verify $(printf '%q' "$(cut -d' ' -f1,2 "$HOST_VM_STATE/id_ed25519.pub") host-vm") $(base64 -w0 <"$HOST_VM_STATE/standin.pem")" </dev/null >&2 \
     || vm_die "the host is not as tests/host-vm/fixture describes it"
-  [[ $scenario != fresh ]] || vm_ssh 'bash -s' <"$here/check-probed" >&2 \
+  [[ $scenario != fresh ]] || vm_ssh "bash -c $(printf '%q' "$(<"$here/check-probed")") check-probed" </dev/null >&2 \
     || vm_die "udev's database does not say what the disks hold"
 }
 

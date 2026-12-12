@@ -122,14 +122,20 @@ repo_use() {
 }
 
 repo_point_host() {
+  local script
   # shellcheck disable=SC2016
-  vm_ssh "bash -s -- http://10.0.2.2:$REPO_PORT/now $(base64 -w0 <"$HOST_VM_STATE/rpm-key.pub")" <<'HOST' || vm_die "can't point the host at this run's packages"
+  script=$(
+    cat <<'HOST'
 set -euo pipefail
 file=/etc/yum.repos.d/autark8s.repo
 grep -q '^baseurl=http://10\.0\.2\.2:' "$file" 2>/dev/null || exit 0
 sed -i "s|^baseurl=http://10\.0\.2\.2:[0-9]*/[^/]*/|baseurl=$1/|" "$file"
 base64 -d <<<"$2" >/etc/pki/rpm-gpg/RPM-GPG-KEY-autark8s
 HOST
+  )
+  # The script goes as an argument, not on stdin, where a command it runs would read the rest of it.
+  vm_ssh "bash -c $(printf '%q' "$script") point-host http://10.0.2.2:$REPO_PORT/now $(base64 -w0 <"$HOST_VM_STATE/rpm-key.pub")" </dev/null \
+    || vm_die "can't point the host at this run's packages"
 }
 
 repo_evidence() {
