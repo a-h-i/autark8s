@@ -26,6 +26,8 @@ type Engine struct {
 	networks   Networks
 	kernel     Kernel
 	serverHost ServerHost
+	files      serverFiles
+	vms        vms
 	// copying names the servers whose image a request is copying without the lock: no other request copies it, and no
 	// new server takes its ID.
 	copying map[string]bool
@@ -33,7 +35,10 @@ type Engine struct {
 
 // New returns an engine on a record, the network daemon's client, the kernel's networks and what runs servers.
 func New(store *Store, client *protocol.NetClient, kernel Kernel, serverHost ServerHost) *Engine {
-	return &Engine{store: store, networks: netd{client: client}, kernel: kernel, serverHost: serverHost, copying: map[string]bool{}}
+	files := serverFiles{dir: serverHost.Dir, runtime: serverHost.Runtime}
+	machines := vms{machines: serverHost.Machines, files: files, firmware: serverHost.Firmware, stopLimit: serverHost.StopLimit}
+	return &Engine{store: store, networks: netd{client: client}, kernel: kernel, serverHost: serverHost, files: files,
+		vms: machines, copying: map[string]bool{}}
 }
 
 var namespaceName = regexp.MustCompile(`^[a-z]([a-z0-9-]*[a-z0-9])?$`)

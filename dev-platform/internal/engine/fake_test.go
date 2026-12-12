@@ -470,7 +470,7 @@ type fakeMachines struct {
 	// resetFailure: the answer to every request to reset a VM in place, as from a QMP socket that does not answer.
 	resetFailure             error
 	starts, shutdowns, kills int
-	// left is how long the last start, and the last shutdown, had before its deadline.
+	// left is how long the last start, shutdown and kill each had before its deadline.
 	left map[string]time.Duration
 }
 
@@ -541,9 +541,10 @@ func (m *fakeMachines) Reset(_ context.Context, qmp string) error {
 	return nil
 }
 
-func (m *fakeMachines) Kill(_ context.Context, unit string) error {
+func (m *fakeMachines) Kill(ctx context.Context, unit string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.record("kill", ctx)
 	m.kills++
 	delete(m.vms, unit)
 	return nil
