@@ -55,12 +55,14 @@ func (s *pinSet) scanTofu() error {
 	return nil
 }
 
-// addModule adds the pin of a module's source when it is one of the platform's modules.
+// addModule adds the pin of a module's source when it is one of the platform's modules: by tag, which names
+// the release, or by digest, which follows the project's release.
 func (s *pinSet) addModule(rel, name, source string, r hcl.Range) error {
 	address, _, _ := strings.Cut(source, "?")
 	module := path.Base(address)
 	if i := strings.LastIndex(address, "//"); strings.Contains(source, "://") && i > strings.Index(address, "://")+2 {
 		module = address[i+2:]
+		address = address[:i]
 	}
 	if module != "cluster" && module != "cluster-host" {
 		return nil
@@ -69,12 +71,36 @@ func (s *pinSet) addModule(rel, name, source string, r hcl.Range) error {
 		s.add(pin{file: rel, name: name + " " + source, folder: true})
 		return nil
 	}
-	tag := queryValue(source, "tag")
-	if tag == "" {
-		return fmt.Errorf("%s: %s %q has no ?tag=", rel, name, source)
-	}
 	// The range includes the quotes.
-	s.add(pin{file: rel, name: name, release: tag, start: r.Start.Byte + 1, end: r.End.Byte - 1,
-		render: func(release string, _ Digests) (string, error) { return setQuery(source, "tag", release) }})
+	p := pin{file: rel, name: name, artifact: address, upstream: ModuleArtifact, start: r.Start.Byte + 1, end: r.End.Byte - 1}
+	switch tag, digest := queryValue(source, "tag"), queryValue(source, "digest"); {
+	case tag != "":
+		p.release = tag
+		p.render = func(release string, _ Digests) (string, error) { return setQuery(source, "tag", release) }
+		if address == ModuleArtifact {
+			p.toDigest = func(release string, digests Digests) (string, error) { return moduleByDigest(source, release, digests) }
+		}
+	case digest != "":
+		p.digest = true
+		p.render = func(release string, digests Digests) (string, error) {
+			d, err := digests.Digest(ModuleArtifact, release, false)
+			if err != nil {
+				return "", err
+			}
+			return setQuery(source, "digest", d)
+		}
+	default:
+		return fmt.Errorf("%s: %s %q has no ?tag= or ?digest=", rel, name, source)
+	}
+	s.add(p)
 	return nil
+}
+
+// moduleByDigest returns source with its ?tag= replaced by ?digest= and the release's digest: OpenTofu takes one or the other.
+func moduleByDigest(source, release string, digests Digests) (string, error) {
+	d, err := digests.Digest(ModuleArtifact, release, false)
+	if err != nil {
+		return "", err
+	}
+	return replaceQuery(source, "tag", "digest", d)
 }

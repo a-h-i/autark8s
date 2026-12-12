@@ -64,7 +64,7 @@ The engine plays the provider.
 - **The workstation's firewall is left in charge.** The root daemon puts its interfaces in a firewalld zone, adds its masquerade rule in a table of its own, and adds an exception to Docker's `DOCKER-USER` chain where Docker is installed, since Docker drops what other bridges forward.
 - **Each network belongs to the user who made it.** The root daemon refuses another user's request on it.
 - **A host cannot forge its source address on traffic that leaves its network:** the workstation drops a packet it would route out of a network whose source is outside that network's ranges.
-- **No IPv6 leaves a network through the workstation:** a network has no IPv6 range, so the workstation drops IPv6 it would route out of one. IPv6 to the workstation itself stays.
+- **No IPv6 leaves a network through the workstation:** a network has no IPv6 range, so the workstation drops IPv6 it would route out of one. IPv6 to the workstation itself stays. This is a limit of scope, not a security rule: IPv6 is not supported yet.
 - **Between the VMs of one network nothing is judged:** every source and both IP families pass, as on a provider's switch, whether or not `br_netfilter` is loaded.
 - **The rules outlast a firewalld reload and a Docker restart,** with nothing put back. For the reload this rests on one line of firewalld's permanent configuration, which the install adds and the removal takes out: the interfaces named `a8s*` are in the `trusted` zone. Tried: [findings.md](findings.md).
 - **Forwarding must already be on.** The root daemon does not turn it on; it refuses to create a network while it is off.

@@ -83,6 +83,9 @@ func Run(o Options) error {
 	if err != nil {
 		return fmt.Errorf("the project's pin: %w", err)
 	}
+	if err := pins.checkModuleDigests(current.tag, o.Verify); err != nil {
+		return err
+	}
 	if changes, err := trackedChanges(o.Root); err != nil {
 		return err
 	} else if len(changes) > 0 {
@@ -123,7 +126,8 @@ func Run(o Options) error {
 	if err != nil {
 		return err
 	}
-	st := &state{Branch: branch, StartedBy: o.startedBy(), Target: target.tag, From: current.tag, Todo: steps, Digests: digests, Mirrors: mirrorRefs(mirrors)}
+	st := &state{Branch: branch, StartedBy: o.startedBy(), Target: target.tag, From: current.tag, Todo: steps,
+		Digests: digests.Platform, ModuleDigests: digests.Modules, Mirrors: mirrorRefs(mirrors)}
 	if st.Start, err = git(o.Root, "symbolic-ref", "--short", "-q", "HEAD"); err != nil {
 		st.Detached = true
 		if st.Start, err = git(o.Root, "rev-parse", "HEAD"); err != nil {
@@ -226,20 +230,25 @@ func mirrorRefs(mirrors []pin) []mirrorRef {
 }
 
 // verify checks every version before a file changes: the autark8s-tools archive of the last version, which
-// the branch's mise.toml ends on, by its build attestation, the platform's artifact by its signature, and the
-// digest each mirror's tag names, whether or not the cluster pins one, against the verified digest. It returns
-// the verified digests and the tag pin of each cluster on a mirror.
+// the branch's mise.toml ends on, by its build attestation, the platform's Kubernetes artifact and its modules by
+// their signature, and the digest each mirror's tag names, whether or not the cluster pins one, against the
+// verified digest. It returns the verified digests and the tag pin of each cluster on a mirror.
 func (o Options) verify(last string, versions []string, pins *pinSet) (verified, []pin, error) {
 	if err := o.Verify.Tools(last); err != nil {
-		return nil, nil, fmt.Errorf("%s: autark8s-tools is not verified: %w", last, err)
+		return verified{}, nil, fmt.Errorf("%s: autark8s-tools is not verified: %w", last, err)
 	}
-	digests := verified{}
+	digests := verified{Platform: map[string]string{}, Modules: map[string]string{}}
 	for _, v := range versions {
-		d, err := o.Verify.Platform(v)
-		if err != nil {
-			return nil, nil, fmt.Errorf("%s: the platform's artifact is not verified: %w", v, err)
+		for _, a := range []struct {
+			artifact, what string
+			into           map[string]string
+		}{{PlatformArtifact, "the platform's artifact", digests.Platform}, {ModuleArtifact, "the platform's OpenTofu modules", digests.Modules}} {
+			d, err := o.Verify.Artifact(a.artifact, v)
+			if err != nil {
+				return verified{}, nil, fmt.Errorf("%s: %s is not verified: %w", v, a.what, err)
+			}
+			a.into[v] = d
 		}
-		digests[v] = d
 	}
 	var mirrors []pin
 	for _, p := range pins.mirrors() {
@@ -248,12 +257,13 @@ func (o Options) verify(last string, versions []string, pins *pinSet) (verified,
 		}
 		mirrors = append(mirrors, p)
 		for _, v := range versions {
+			want, _ := digests.Digest(p.upstream, v, false)
 			d, err := o.Digests.Digest(p.artifact, v, p.insecure)
 			if err != nil {
-				return nil, nil, fmt.Errorf("%s: %s: cannot read the mirror's digest: %w", v, p.file, err)
+				return verified{}, nil, fmt.Errorf("%s: %s: cannot read the mirror's digest: %w", v, p.file, err)
 			}
-			if d != digests[v] {
-				return nil, nil, fmt.Errorf("%s: %s: the mirror %s names %s, not %s, the digest verified on %s", v, p.file, p.artifact, d, digests[v], PlatformArtifact)
+			if d != want {
+				return verified{}, nil, fmt.Errorf("%s: %s: the mirror %s names %s, not %s, the digest verified on %s", v, p.file, p.artifact, d, want, p.upstream)
 			}
 		}
 	}
@@ -270,21 +280,33 @@ func (o Options) last(versions []string, target string) string {
 	return target
 }
 
-// verified is each version's digest at PlatformArtifact, verified; a mirror's digest is written only when it is the same.
-type verified map[string]string
+// verified is each version's digest at PlatformArtifact and at ModuleArtifact, verified; a mirror's digest is written only when it is the same.
+type verified struct{ Platform, Modules map[string]string }
 
-// Digest returns the tag's verified digest, for any artifact.
-func (v verified) Digest(_, tag string, _ bool) (string, error) {
-	if d, ok := v[tag]; ok {
+// Digest returns the tag's verified digest at PlatformArtifact or ModuleArtifact.
+func (v verified) Digest(artifact, tag string, _ bool) (string, error) {
+	digests := v.Platform
+	if artifact == ModuleArtifact {
+		digests = v.Modules
+	} else if artifact != PlatformArtifact {
+		return "", fmt.Errorf("%s is not an artifact on ghcr.io that update verifies", artifact)
+	}
+	if d, ok := digests[tag]; ok {
 		return d, nil
 	}
-	return "", fmt.Errorf("%s was not verified", tag)
+	return "", fmt.Errorf("%s:%s was not verified", artifact, tag)
 }
 
-// warnUnverified names each cluster on a mirror and its artifact: its Flux deploys the release without a check.
+// warnUnverified names each cluster on a mirror and its artifact: its Flux deploys the release, or OpenTofu
+// fetches its modules, without a check.
 func warnUnverified(out io.Writer, mirrors []mirrorRef) {
 	for _, m := range mirrors {
-		fmt.Fprintf(out, "warning: cluster %s takes the platform from %s, a mirror; its Flux deploys each release unverified\n", strings.Split(m.File, "/")[1], m.Artifact)
+		parts := strings.Split(m.File, "/")
+		if parts[0] == "tofu" {
+			fmt.Fprintf(out, "warning: cluster %s takes the platform's OpenTofu modules from %s, a mirror, by tag; OpenTofu fetches each release unverified\n", parts[2], m.Artifact)
+			continue
+		}
+		fmt.Fprintf(out, "warning: cluster %s takes the platform from %s, a mirror; its Flux deploys each release unverified\n", parts[1], m.Artifact)
 	}
 }
 
@@ -362,7 +384,7 @@ func (o Options) apply(st *state, v string) (changed []string, stopped []Unsettl
 	if len(st.Taken) > 0 {
 		from = st.Taken[len(st.Taken)-1]
 	}
-	env := Env{Root: o.Root, Version: v, From: from, Digests: verified(st.Digests), Run: o.Run}
+	env := Env{Root: o.Root, Version: v, From: from, Digests: verified{Platform: st.Digests, Modules: st.ModuleDigests}, Run: o.Run}
 	for _, step := range o.Snapshots.For(v).Steps {
 		files, err := step.Apply(env)
 		changed = append(changed, files...)

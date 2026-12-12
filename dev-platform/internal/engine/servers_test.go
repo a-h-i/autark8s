@@ -925,3 +925,26 @@ func TestTakingAnImageStopsWhenItsRequestEndsAndLeavesNoCopy(t *testing.T) {
 		t.Fatalf("a copy whose request ended: %v", err)
 	}
 }
+
+func TestTheRequestsThatMayCopyAnImageWorkLongest(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	ctx := context.Background()
+	near := func(call string, want time.Duration) {
+		t.Helper()
+		if left := w.machines.left[call]; left > want || left < want-time.Minute {
+			t.Errorf("the %s had %v left, want about %v", call, left, want)
+		}
+	}
+	s := w.mustServer(w.spec("dev", "web-1", "198.51.100.10"))
+	near("start", copyTimeout)
+	if _, err := w.client.StopServer(ctx, s.ID); err != nil {
+		t.Fatal(err)
+	}
+	near("shutdown", requestTimeout)
+	w.machines.left = nil
+	if _, err := w.client.StartServer(ctx, s.ID); err != nil {
+		t.Fatal(err)
+	}
+	near("start", copyTimeout)
+}

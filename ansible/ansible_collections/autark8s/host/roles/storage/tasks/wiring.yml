@@ -132,10 +132,11 @@
      ['crypt', 'lvm', 'network', 'sshd'] | difference(storage_initramfs.stdout_lines) | length > 0)
   changed_when: true
 
+# Left disabled: at boot, udev starts it when a redundant array appears (63-md-raid-arrays.rules).
 - name: Report array events to the journal while there are arrays
   ansible.builtin.systemd_service:
     name: mdmonitor
-    enabled: "{{ storage_wiring_result.arrays }}"
+    enabled: false
     state: "{{ 'started' if storage_wiring_result.arrays else 'stopped' }}"
 
 - name: Read the root's LUKS UUID from its device

@@ -31,12 +31,8 @@ type Added struct {
 	Changed []string
 	// Created are the starter files it wrote, which the cluster owns from then on.
 	Created []string
-	// Secrets are the encrypted files a person adds, with their paths in the project.
-	Secrets []component.Secret
-	// Changes are the values a person changes, with their paths in the project.
-	Changes []component.Change
-	// Next is what is left to do.
-	Next string
+	// Guidance is what a person does next; its paths are relative to the project.
+	component.Guidance
 }
 
 // AddComponent adds a component of the platform to a cluster's layers in the project at root. The
@@ -52,32 +48,8 @@ func AddComponent(root, cluster, name string) (Added, error) {
 	} else if err != nil {
 		return Added{}, err
 	}
-	if c.Requires != nil {
-		if err := c.Requires(root, cluster); err != nil {
-			return Added{}, err
-		}
-	}
-	for _, other := range c.ConflictsWith {
-		o, ok := component.Find(other)
-		if !ok {
-			return Added{}, fmt.Errorf("component %s names %s, which does not exist", name, other)
-		}
-		if has, err := hasComponent(dir, o); err != nil {
-			return Added{}, err
-		} else if has {
-			return Added{}, fmt.Errorf("%s has %s, and a cluster has one of the two: remove its entries first", cluster, other)
-		}
-	}
-	for _, other := range c.Needs {
-		o, ok := component.Find(other)
-		if !ok {
-			return Added{}, fmt.Errorf("component %s names %s, which does not exist", name, other)
-		}
-		if has, err := hasComponent(dir, o); err != nil {
-			return Added{}, err
-		} else if !has {
-			return Added{}, fmt.Errorf("%s needs %s: add it to %s first", name, other, cluster)
-		}
+	if err := checkFits(root, cluster, c); err != nil {
+		return Added{}, err
 	}
 	clusters, err := topology.Clusters(root)
 	if err != nil {
@@ -133,17 +105,45 @@ func AddComponent(root, cluster, name string) (Added, error) {
 			added.Changed = append(added.Changed, entry)
 		}
 	}
-	added.Next = strings.ReplaceAll(c.Next, "%s", cluster)
-	for _, s := range c.Secrets {
-		s.File = filepath.Join("kubernetes", cluster, s.File)
-		s.Keys = strings.ReplaceAll(s.Keys, "%tenants", strings.Join(about.Tenants(), " "))
-		added.Secrets = append(added.Secrets, s)
-	}
-	for _, ch := range c.Changes {
-		ch.File = strings.ReplaceAll(ch.File, "%s", cluster)
-		added.Changes = append(added.Changes, ch)
-	}
+	added.Guidance = c.Guidance(about)
 	return added, nil
+}
+
+// checkFits refuses a cluster that cannot take the component: it fails Requires, has a component
+// the new one conflicts with, or lacks one it needs.
+func checkFits(root, cluster string, c component.Component) error {
+	if c.Requires != nil {
+		if err := c.Requires(root, cluster); err != nil {
+			return err
+		}
+	}
+	dir := filepath.Join(root, "kubernetes", cluster)
+	if err := checkHas(dir, c.Name, c.ConflictsWith, false, func(other string) error {
+		return fmt.Errorf("%s has %s, and a cluster has one of the two: remove its entries first", cluster, other)
+	}); err != nil {
+		return err
+	}
+	return checkHas(dir, c.Name, c.Needs, true, func(other string) error {
+		return fmt.Errorf("%s needs %s: add it to %s first", c.Name, other, cluster)
+	})
+}
+
+// checkHas returns refuse(name) for the first of names whose presence in dir differs from want.
+func checkHas(dir, of string, names []string, want bool, refuse func(name string) error) error {
+	for _, name := range names {
+		o, ok := component.Find(name)
+		if !ok {
+			return fmt.Errorf("component %s names %s, which does not exist", of, name)
+		}
+		has, err := hasComponent(dir, o)
+		if err != nil {
+			return err
+		}
+		if has != want {
+			return refuse(name)
+		}
+	}
+	return nil
 }
 
 // hasComponent says whether the cluster in dir has every entry of the component.
