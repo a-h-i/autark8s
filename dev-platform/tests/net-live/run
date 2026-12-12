@@ -241,7 +241,7 @@ answers() {
   done
 }
 
-# crosses <direction>: whether a ping between host 2's public address and host 1's vSwitch address crosses the workstation.
+# crosses <direction>: whether a TCP connection between host 2's public address and host 1's vSwitch address crosses the workstation.
 # to-vswitch: host 2 sends it through the gateway, and host 1 answers on the bridge. from-vswitch: host 1 sends it
 # through the vSwitch's gateway, and host 2 answers on the bridge, to host 1's public address as the next hop.
 crosses() {
@@ -249,11 +249,11 @@ crosses() {
   public=$(host_address 2) vswitch=$(host_vswitch_address 1)
   case $1 in
     to-vswitch)
-      host_ssh "$public" "ip route add $vswitch/32 via $gateway; ping -c 1 -W 2 $vswitch; status=\$?; ip route del $vswitch/32 via $gateway; exit \$status"
+      host_ssh "$public" "ip route add $vswitch/32 via $gateway; timeout 3 bash -c '</dev/tcp/$vswitch/22'; status=\$?; ip route del $vswitch/32 via $gateway; exit \$status"
       ;;
     from-vswitch)
       host_ssh "$public" "ip route add $vswitch/32 via $(host_address 1)" || return 1
-      host_ssh "$(host_address 1)" "ip route add $public/32 via $vswitch_gateway dev vsw src $vswitch; ping -c 1 -W 2 $public; status=\$?; ip route del $public/32 via $vswitch_gateway dev vsw; exit \$status"
+      host_ssh "$(host_address 1)" "ip route add $public/32 via $vswitch_gateway dev vsw src $vswitch; timeout 3 bash -c '</dev/tcp/$public/22'; status=\$?; ip route del $public/32 via $vswitch_gateway dev vsw; exit \$status"
       status=$?
       host_ssh "$public" "ip route del $vswitch/32 via $(host_address 1)"
       return "$status"
