@@ -427,7 +427,8 @@ stop_processes() {
 cleanup() {
   stop_processes
   if [[ -n $probe ]]; then sudo kill "$probe" 2>/dev/null; fi
-  if $loaded_br_netfilter; then sudo modprobe -r br_netfilter; fi
+  # rmmod, not modprobe -r: that also unloads the bridge module, which deletes every bridge, Docker's included.
+  if $loaded_br_netfilter; then sudo rmmod br_netfilter; fi
   if $installed; then
     networks_removed || return
     if $keep; then
