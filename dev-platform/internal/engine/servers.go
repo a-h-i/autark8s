@@ -203,16 +203,9 @@ func (e *Engine) CreateServer(ctx context.Context, spec protocol.ServerSpec) (pr
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	ns, found, err := one(ctx, e.store.db, spec.Namespace)
+	ns, err := e.readyNamespace(ctx, spec.Namespace, "create the server")
 	if err != nil {
 		return protocol.Server{}, err
-	}
-	if !found {
-		return protocol.Server{}, fail(protocol.CodeNotFound, "there is no namespace %s", spec.Namespace)
-	}
-	if ns.State != protocol.NamespaceCreated {
-		return protocol.Server{}, fail(protocol.CodeConflict, "namespace %s is still being created: run autark8s-dev namespace up %s, then create the server",
-			ns.Name, ns.Name)
 	}
 	held, err := servers(ctx, e.store.db, spec.Namespace)
 	if err != nil {
@@ -620,26 +613,15 @@ func (e *Engine) start(ctx context.Context, r serverRecord) error {
 	if s := states[unit(r.ID)]; s == protocol.VMRunning || s == protocol.VMStarting {
 		return nil
 	}
-	ns, found, err := one(ctx, e.store.db, r.Spec.Namespace)
-	if err != nil || !found {
-		return errors.Join(err, errGone)
-	}
-	bridge, err := e.kernel.Bridge(ns.Network)
+	network, err := e.ensureNetwork(ctx, r.Spec.Namespace)
 	if err != nil {
 		return err
 	}
-	if bridge != BridgeMine {
-		made, err := e.makeNetwork(ctx, ns)
-		if err != nil {
-			return err
-		}
-		ns.Network = made.Network
-	}
-	uplink, err := e.networks.CreateUplink(ctx, ns.Network, r.Host)
+	uplink, err := e.networks.CreateUplink(ctx, network, r.Host)
 	if err != nil {
-		return fromNetworkDaemon(err)
+		return err
 	}
-	if err := e.reattach(ctx, ns.Network, r); err != nil {
+	if err := e.reattach(ctx, network, r); err != nil {
 		return err
 	}
 	vars, err := os.Stat(e.servers.vars(r.ID))
@@ -743,17 +725,13 @@ func (e *Engine) removeServers(ctx context.Context, records []serverRecord) erro
 		return err
 	}
 	for _, r := range records {
-		ns, _, err := one(ctx, e.store.db, r.Spec.Namespace)
+		network, present, err := e.liveNetwork(ctx, r.Spec.Namespace)
 		if err != nil {
 			return err
 		}
-		bridge, err := e.kernel.Bridge(ns.Network)
-		if err != nil {
-			return err
-		}
-		if bridge == BridgeMine {
-			if err := e.networks.RemoveUplink(ctx, ns.Network, r.Host); err != nil && errorCode(fromNetworkDaemon(err)) != protocol.CodeNotFound {
-				return fromNetworkDaemon(err)
+		if present {
+			if err := e.networks.RemoveUplink(ctx, network, r.Host); err != nil {
+				return err
 			}
 		}
 		if err := errors.Join(os.RemoveAll(e.servers.files(r.ID)), removeIfThere(e.servers.qmp(r.ID))); err != nil {
@@ -771,15 +749,6 @@ func removeIfThere(path string) error {
 		return err
 	}
 	return nil
-}
-
-// errorCode reads the protocol's error code of a failed request.
-func errorCode(err error) protocol.ErrorCode {
-	var answer *protocol.Error
-	if errors.As(err, &answer) {
-		return answer.Code
-	}
-	return ""
 }
 
 // Servers lists every server, or one namespace's, with its VM's state now.
