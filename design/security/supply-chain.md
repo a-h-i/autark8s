@@ -13,7 +13,7 @@ How you know that what you install from autark8s is what its maintainers release
 | The packages on `rpm.autark8s.org`, and the repository's metadata                    | The project's package key                                                                  | dnf, on every host, on every install and update (`gpgcheck` and `repo_gpgcheck`). The hosts get the key from the host collection, not from the package server                                                                           |
 | The tools a project installs through mise                                            | Their own publishers                                                                       | mise: every download against the checksum in `mise.lock`, and against its signature or build attestation where the tool publishes one ([mise.md](../mise.md))                                                                           |
 
-A signature from the release workflow is trusted only when that run is on a release tag, `vX.Y.Z` or `vX.Y.Z-rc.N`. The tools also ask GitHub which commit the tag names, refuse the release unless that commit is on `main`, and take only a signature made at that commit. `main` changes only by review, so the workflow that signed is a reviewed one.
+A signature from the release workflow is trusted only when that run is on a release tag, `vX.Y.Z` or `vX.Y.Z-rc.N`. The tools also ask GitHub which commit the tag names, refuse the release unless that commit is on `main` or on the release branch of the tag's own minor line, `release/vX.Y`, and take only a signature made at that commit. Both change only by review (the `main` ruleset covers `release/*`), so the workflow that signed is a reviewed one.
 
 ## 2. Who holds the keys
 
@@ -24,7 +24,7 @@ A signature from the release workflow is trusted only when that run is on a rele
 
 ## 3. What is not checked
 
-- **Flux checks the workflow and the tag's name, not the commit.** It can't ask whether the tag's commit is on `main`. A digest pinned by hand and pushed without `mise run check` is checked by Flux alone.
+- **Flux checks the workflow and the tag's name, not the commit.** It can't ask whether the tag's commit is on `main` or its line's release branch. A digest pinned by hand and pushed without `mise run check` is checked by Flux alone.
 - **Only repository admins can create, move or delete a tag, and a published release's tag is locked with the release.** Both are settings of the repository, not code: a fork has them only if its owner sets them.
 - **A mirror is not checked by Flux.** A cluster whose artifact isn't on `ghcr.io` gets no `verify` block. `autark8s update` checks that the mirror's tag names the digest it verified on `ghcr.io`, and warns that Flux deploys the release unverified.
 - **The module artifact is verified when it is pinned, not when OpenTofu fetches it.** OpenTofu checks the content against the digest in the `source`, not the signature. A digest written by hand, without `autark8s update`, is checked by nothing else.
