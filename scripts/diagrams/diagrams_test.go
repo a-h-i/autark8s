@@ -601,3 +601,43 @@ func TestATopologyFileKeepsItsKeysTheGeneratorDoesNotRead(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// runTree writes a tree that runDiagrams accepts, for a test to break one file of.
+func runTree(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	write(t, filepath.Join(root, "scripts", "diagrams", "diagrams.yaml"), "overview: {title: T, captions: {x: c}}\nlayers: {title: T}\n")
+	writeCatalogueTree(t, root)
+	topo := filepath.Join(root, "examples", "reference", "topology")
+	write(t, filepath.Join(topo, "hosts", "host-1.yaml"), "name: host-1\n")
+	write(t, filepath.Join(topo, "clusters", "x.yaml"), cluster("x", 1, "host-1"))
+	return root
+}
+
+func TestRunNamesTheFileBehindAnError(t *testing.T) {
+	cases := map[string]struct{ file, content, want string }{
+		"a cluster without a caption": {"scripts/diagrams/diagrams.yaml", "overview: {title: T, captions: {y: c}}\nlayers: {title: T}\n", "diagrams.yaml"},
+		"a backing that is not light": {"web-docs/components.yaml", "layers: []\nlogos: {l.svg: {backing: dark}}\n", "components.yaml: logo l.svg"},
+		"a deployed id with no entry": {"web-docs/components.yaml", "layers: [{id: apps, title: Apps, tool: {label: Tool}}]\ncomponents: {}\n", "components.yaml"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			root := runTree(t)
+			write(t, filepath.Join(root, tc.file), tc.content)
+			err := runDiagrams(root, t.TempDir())
+			if err == nil || !strings.Contains(err.Error(), filepath.Join(root, tc.file)) || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got %v", err)
+			}
+		})
+	}
+}
+
+func TestRunWritesToTheAssetsFolderByDefault(t *testing.T) {
+	root := runTree(t)
+	if err := runDiagrams(root, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "design", "assets", "architecture-layers.svg")); err != nil {
+		t.Fatal(err)
+	}
+}

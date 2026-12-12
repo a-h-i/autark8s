@@ -50,7 +50,7 @@ func loadCatalogue(path string) (Catalogue, error) {
 	}
 	for file, s := range c.Logos {
 		if s.Backing != "" && s.Backing != "light" {
-			return c, fmt.Errorf("%s: logo %s: backing %q is not light", filepath.Base(path), file, s.Backing)
+			return c, fmt.Errorf("%s: logo %s: backing %q is not light", path, file, s.Backing)
 		}
 	}
 	return c, nil
@@ -101,7 +101,8 @@ func clusterIDs(dir, name string) ([]string, error) {
 			}
 		}
 	}
-	data, err := os.ReadFile(filepath.Join(dir, name+".autark8s.yaml"))
+	fluxFile := filepath.Join(dir, name+".autark8s.yaml")
+	data, err := os.ReadFile(fluxFile)
 	if err != nil {
 		return nil, err
 	}
@@ -116,7 +117,7 @@ func clusterIDs(dir, name string) ([]string, error) {
 		if err := dec.Decode(&doc); errors.Is(err, io.EOF) {
 			break
 		} else if err != nil {
-			return nil, fmt.Errorf("%s.autark8s.yaml: %w", name, err)
+			return nil, fmt.Errorf("%s: %w", fluxFile, err)
 		}
 		if doc.Kind != "Kustomization" {
 			continue
@@ -124,7 +125,7 @@ func clusterIDs(dir, name string) ([]string, error) {
 		for _, c := range doc.Spec.Components {
 			id, err := checkID(c[strings.LastIndex(c, "/")+1:], c)
 			if err != nil {
-				return nil, fmt.Errorf("%s.autark8s.yaml: %w", name, err)
+				return nil, fmt.Errorf("%s: %w", fluxFile, err)
 			}
 			set[id] = true
 		}
@@ -164,7 +165,7 @@ func layersView(cat Catalogue, cfg LayersConfig, deployed map[string][]string) (
 	for cluster, ids := range deployed {
 		for _, id := range ids {
 			if _, ok := known[id]; !ok {
-				return LayersView{}, fmt.Errorf("component %s (cluster %s) has no entry in web-docs/components.yaml", id, cluster)
+				return LayersView{}, fmt.Errorf("component %s (cluster %s) has no entry in the catalogue", id, cluster)
 			}
 			used[id] = true
 		}
