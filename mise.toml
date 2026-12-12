@@ -160,7 +160,7 @@ run = "shfmt -f {{ task_source_files() | join(sep=' ') }} | xargs shellcheck"
 [tasks.lint-workflows]
 description = "Lint the GitHub workflows (actionlint, zizmor)"
 sources = [".github/workflows/**", ".github/actions/**", ".github/zizmor.yml"]
-run = ["actionlint", "zizmor --offline --quiet --config .github/zizmor.yml .github/"]
+run = ["actionlint .github/workflows/*.yaml", "zizmor --offline --quiet --config .github/zizmor.yml .github/"]
 
 [tasks.format-python]
 description = "Format Python with ruff"
