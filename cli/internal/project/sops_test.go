@@ -45,14 +45,11 @@ func readSOPS(t *testing.T, root string) string {
 func TestTheSOPSConfigGivesEachClusterTheAdminsAndItsOwnKey(t *testing.T) {
 	root := tofuProject(t)
 	for name, key := range map[string]string{"grace": testAge("g"), "ada": testAge("a")} {
-		if _, err := AddAdminAgeKey(root, name, key); err != nil {
+		if _, _, err := AddAdminAgeKey(root, name, key); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := SetClusterAgeKey(root, "b", testAge("b")); err != nil {
-		t.Fatal(err)
-	}
-	if change, err := RenderSOPS(root); err != nil || change != SOPSRecipientsChanged {
+	if _, change, err := SetClusterAgeKey(root, "b", testAge("b")); err != nil || change != SOPSRecipientsChanged {
 		t.Fatalf("change %v, %v", change, err)
 	}
 	got := readSOPS(t, root)
@@ -75,11 +72,50 @@ func TestTheSOPSConfigGivesEachClusterTheAdminsAndItsOwnKey(t *testing.T) {
 	if current, err := SOPSIsCurrent(root); err != nil || !current {
 		t.Errorf("current %v, %v", current, err)
 	}
-	if _, err := AddAdminAgeKey(root, "linus", testAge("l")); err != nil {
+	if err := setValue(root, []string{"admins", "linus", "age_key"}, testAge("l")); err != nil {
 		t.Fatal(err)
 	}
 	if current, _ := SOPSIsCurrent(root); current {
 		t.Error("current after the project file changed")
+	}
+}
+
+func TestAChangeToAnAgeKeyRewritesTheSOPSConfig(t *testing.T) {
+	root := tofuProject(t)
+	if changed, change, err := AddAdminAgeKey(root, "ada", testAge("a")); err != nil || !changed || change != SOPSRecipientsChanged {
+		t.Fatalf("a first admin: changed %v, change %v, %v", changed, change, err)
+	}
+	if !strings.Contains(readSOPS(t, root), testAge("a")) {
+		t.Error("the admin's key is not in the SOPS config")
+	}
+	if changed, change, err := AddAdminAgeKey(root, "ada", testAge("a")); err != nil || changed || change != SOPSUnchanged {
+		t.Errorf("the same key again: changed %v, change %v, %v", changed, change, err)
+	}
+	if _, change, err := AddAdminAgeKey(root, "grace", testAge("g")); err != nil || change != SOPSRecipientsChanged {
+		t.Errorf("a second admin: change %v, %v", change, err)
+	}
+	if _, change, err := SetClusterAgeKey(root, "a", testAge("c")); err != nil || change != SOPSRecipientsChanged {
+		t.Errorf("a cluster: change %v, %v", change, err)
+	}
+	if hadAge, change, err := RemoveAdmin(root, "grace"); err != nil || !hadAge || change != SOPSRecipientsChanged {
+		t.Errorf("removing an admin: had an age key %v, change %v, %v", hadAge, change, err)
+	}
+	if strings.Contains(readSOPS(t, root), testAge("g")) {
+		t.Error("a removed admin's key is still in the SOPS config")
+	}
+	if current, err := SOPSIsCurrent(root); err != nil || !current {
+		t.Errorf("current %v, %v", current, err)
+	}
+}
+
+func TestAClusterKeyWithNoAdminToDecryptIsWrittenAndSaysTheSOPSConfigIsNot(t *testing.T) {
+	root := tofuProject(t)
+	changed, _, err := SetClusterAgeKey(root, "a", testAge("c"))
+	if !changed || err == nil || !strings.Contains(err.Error(), "no admin has an age key") {
+		t.Errorf("changed %v, %v", changed, err)
+	}
+	if _, err := os.Stat(filepath.Join(root, SOPSFile)); err == nil {
+		t.Error("wrote the SOPS config")
 	}
 }
 
@@ -98,24 +134,26 @@ func TestTheSOPSConfigNeedsAnAdminWhoCanDecrypt(t *testing.T) {
 
 func TestAgeKeysAreOnePerOwnerAndNeverReplaced(t *testing.T) {
 	root := tofuProject(t)
-	if _, err := AddAdminAgeKey(root, "ada", testAge("a")); err != nil {
+	if _, _, err := AddAdminAgeKey(root, "ada", testAge("a")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := SetClusterAgeKey(root, "a", testAge("c")); err != nil {
+	if _, _, err := SetClusterAgeKey(root, "a", testAge("c")); err != nil {
 		t.Fatal(err)
 	}
-	if changed, err := AddAdminAgeKey(root, "ada", testAge("a")); err != nil || changed {
+	if changed, _, err := AddAdminAgeKey(root, "ada", testAge("a")); err != nil || changed {
 		t.Errorf("the same key again: changed %v, %v", changed, err)
 	}
 	before, _ := os.ReadFile(filepath.Join(root, File))
 	for name, try := range map[string]func() (bool, error){
-		"another key for an admin":     func() (bool, error) { return AddAdminAgeKey(root, "ada", testAge("x")) },
-		"an admin's key for another":   func() (bool, error) { return AddAdminAgeKey(root, "eve", testAge("a")) },
-		"a cluster's key for an admin": func() (bool, error) { return AddAdminAgeKey(root, "eve", testAge("c")) },
-		"what is not a recipient":      func() (bool, error) { return AddAdminAgeKey(root, "eve", "AGE-SECRET-KEY-1"+strings.Repeat("Q", 58)) },
-		"another key for a cluster":    func() (bool, error) { return SetClusterAgeKey(root, "a", testAge("x")) },
-		"an admin's key for a cluster": func() (bool, error) { return SetClusterAgeKey(root, "b", testAge("a")) },
-		"a cluster the topology lacks": func() (bool, error) { return SetClusterAgeKey(root, "c", testAge("x")) },
+		"another key for an admin":     func() (bool, error) { return changedOnly(AddAdminAgeKey(root, "ada", testAge("x"))) },
+		"an admin's key for another":   func() (bool, error) { return changedOnly(AddAdminAgeKey(root, "eve", testAge("a"))) },
+		"a cluster's key for an admin": func() (bool, error) { return changedOnly(AddAdminAgeKey(root, "eve", testAge("c"))) },
+		"what is not a recipient": func() (bool, error) {
+			return changedOnly(AddAdminAgeKey(root, "eve", "AGE-SECRET-KEY-1"+strings.Repeat("Q", 58)))
+		},
+		"another key for a cluster":    func() (bool, error) { return changedOnly(SetClusterAgeKey(root, "a", testAge("x"))) },
+		"an admin's key for a cluster": func() (bool, error) { return changedOnly(SetClusterAgeKey(root, "b", testAge("a"))) },
+		"a cluster the topology lacks": func() (bool, error) { return changedOnly(SetClusterAgeKey(root, "c", testAge("x"))) },
 	} {
 		if changed, err := try(); err == nil || changed {
 			t.Errorf("%s: accepted", name)
@@ -129,7 +167,7 @@ func TestAgeKeysAreOnePerOwnerAndNeverReplaced(t *testing.T) {
 func TestRemoveAdminTakesTheWholeEntryButNotTheLastWhoCanDecrypt(t *testing.T) {
 	root := tofuProject(t)
 	for _, name := range []string{"ada", "grace"} {
-		if _, err := AddAdminAgeKey(root, name, testAge(name[:1])); err != nil {
+		if _, _, err := AddAdminAgeKey(root, name, testAge(name[:1])); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := AddAdminSSHKey(root, name, testKey("ssh-ed25519", name[0])); err != nil {
@@ -139,30 +177,30 @@ func TestRemoveAdminTakesTheWholeEntryButNotTheLastWhoCanDecrypt(t *testing.T) {
 	if _, err := AddAdminSSHKey(root, "ops", testKey("ssh-ed25519", 9)); err != nil {
 		t.Fatal(err)
 	}
-	if hadAge, err := RemoveAdmin(root, "ops"); err != nil || hadAge {
+	if hadAge, _, err := RemoveAdmin(root, "ops"); err != nil || hadAge {
 		t.Errorf("an admin with only an SSH key: had an age key %v, %v", hadAge, err)
 	}
-	if hadAge, err := RemoveAdmin(root, "grace"); err != nil || !hadAge {
+	if hadAge, _, err := RemoveAdmin(root, "grace"); err != nil || !hadAge {
 		t.Fatalf("had an age key %v, %v", hadAge, err)
 	}
 	have, _ := ReadSettings(root)
 	if _, left := have.Admins["grace"]; left || len(have.Admins) != 1 || have.Admins["ada"].SSHKey == "" {
 		t.Errorf("admins left: %+v", have.Admins)
 	}
-	if _, err := RemoveAdmin(root, "ada"); err == nil {
+	if _, _, err := RemoveAdmin(root, "ada"); err == nil {
 		t.Error("removed the last admin who can decrypt")
 	}
-	if _, err := RemoveAdmin(root, "nobody"); err == nil {
+	if _, _, err := RemoveAdmin(root, "nobody"); err == nil {
 		t.Error("removed an admin who is not there")
 	}
 }
 
 func TestRenderingOverAHandWrittenFileSaysWhetherTheRecipientsChanged(t *testing.T) {
 	root := tofuProject(t)
-	if _, err := AddAdminAgeKey(root, "ada", testAge("a")); err != nil {
+	if _, _, err := AddAdminAgeKey(root, "ada", testAge("a")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := SetClusterAgeKey(root, "b", testAge("b")); err != nil {
+	if _, _, err := SetClusterAgeKey(root, "b", testAge("b")); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(root, SOPSFile)
@@ -198,4 +236,9 @@ func TestRenderingOverAHandWrittenFileSaysWhetherTheRecipientsChanged(t *testing
 	if change, err := RenderSOPS(root); err != nil || change != SOPSRecipientsChanged {
 		t.Errorf("an unreadable file: change %v, %v", change, err)
 	}
+}
+
+// changedOnly is what a change to an age key says about the project file.
+func changedOnly(changed bool, _ SOPSChange, err error) (bool, error) {
+	return changed, err
 }

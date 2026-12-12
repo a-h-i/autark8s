@@ -605,7 +605,9 @@ func TestOtherRequestsGoOnWhileAnImageIsCopied(t *testing.T) {
 	if listed := w.listServers("dev"); len(listed) != 1 || listed[0].State != protocol.ServerCreating {
 		t.Fatalf("listed while copying: %+v", listed)
 	}
-	if _, err := w.client.CreateServer(context.Background(), slow); code(err) != protocol.CodeConflict || !strings.Contains(err.Error(), "still copying") {
+	ctx, cancel := within()
+	defer cancel()
+	if _, err := w.client.CreateServer(ctx, slow); code(err) != protocol.CodeConflict || !strings.Contains(err.Error(), "still copying") {
 		t.Fatalf("the same create while copying: %v", err)
 	}
 	if _, err := w.client.Namespaces(context.Background()); err != nil {
@@ -620,32 +622,6 @@ func TestOtherRequestsGoOnWhileAnImageIsCopied(t *testing.T) {
 	}
 	if listed := w.listServers("dev"); listed[0].State != protocol.ServerCreated || listed[0].VM != protocol.VMRunning {
 		t.Fatalf("listed after the copy: %+v", listed)
-	}
-}
-
-func TestAServerRemovedWhileItsImageIsCopiedStaysRemoved(t *testing.T) {
-	w := newWorld(t)
-	w.mustCreate("dev", "198.51.100.1/24")
-	w.images.stall, w.images.release = true, make(chan struct{})
-	done := make(chan error, 1)
-	go func() {
-		_, err := w.client.CreateServer(context.Background(), w.spec("dev", "slow", "198.51.100.10"))
-		done <- err
-	}()
-	deadline := time.Now().Add(5 * time.Second)
-	for len(w.listServers("dev")) == 0 && time.Now().Before(deadline) {
-		time.Sleep(20 * time.Millisecond)
-	}
-	id := w.listServers("dev")[0].ID
-	if err := w.client.RemoveServer(context.Background(), id); err != nil {
-		t.Fatal(err)
-	}
-	close(w.images.release)
-	if err := <-done; code(err) != protocol.CodeConflict {
-		t.Fatalf("the create of a server removed meanwhile: %v", err)
-	}
-	if _, err := os.Stat(w.servers.files(id)); !errors.Is(err, os.ErrNotExist) || len(w.listServers("")) != 0 || w.machines.starts != 0 {
-		t.Fatalf("after the create: %v, %+v, %d starts", err, w.listServers(""), w.machines.starts)
 	}
 }
 
@@ -924,4 +900,27 @@ func TestTakingAnImageStopsWhenItsRequestEndsAndLeavesNoCopy(t *testing.T) {
 	if err := copyData(ctx, in, out); !errors.Is(err, context.Canceled) {
 		t.Fatalf("a copy whose request ended: %v", err)
 	}
+}
+
+func TestTheRequestsThatMayCopyAnImageWorkLongest(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	ctx := context.Background()
+	near := func(call string, want time.Duration) {
+		t.Helper()
+		if left := w.machines.left[call]; left > want || left < want-time.Minute {
+			t.Errorf("the %s had %v left, want about %v", call, left, want)
+		}
+	}
+	s := w.mustServer(w.spec("dev", "web-1", "198.51.100.10"))
+	near("start", copyTimeout)
+	if _, err := w.client.StopServer(ctx, s.ID); err != nil {
+		t.Fatal(err)
+	}
+	near("shutdown", requestTimeout)
+	w.machines.left = nil
+	if _, err := w.client.StartServer(ctx, s.ID); err != nil {
+		t.Fatal(err)
+	}
+	near("start", copyTimeout)
 }

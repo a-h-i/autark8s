@@ -380,3 +380,27 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
 
 - **Decided (Ahmed):** the findings of the architecture review of `dev-platform/` (#295) are fixed before services are built.
 - **Why (the lead's reading):** step 7 adds a new entity to the record, new requests to the root daemon and a second kind of unit, and each would copy what the review found duplicated.
+
+## 2026-12-12: no IPv6 is a limit of scope, not a security rule
+
+- **Said (Ahmed):** the dev platform's lack of IPv6 is a limitation due to scope, not a security rule.
+- **How to apply (the lead's reading):** a gap or an asymmetry in what the workstation does with a network's IPv6 is not a security finding. It is judged by whether it confuses someone or breaks IPv4. Forged IPv4 sources stay a security rule.
+
+## 2026-12-12: the root daemon's ownership rules, where its requests disagreed
+
+- **Decided (Ahmed, on the lead's recommendation, from the table of today's behaviour made for #295):**
+  - **Root and another user's uplink:** root may remove another user's uplink, and may not create one over another user's tap. Both stay.
+  - **A leftover VLAN interface:** creating a vSwitch replaces an empty, unmarked interface of its name only when its parent is the network's bridge. On another parent the request is refused.
+  - **A tap moved to another bridge:** removing a network leaves a tap of the daemon's that sits on another bridge, as the uplink requests do. The rest of the network is removed.
+  - **Removing a domain on a network that does not exist** answers success, so every removal can be repeated.
+- **Why:** one rule answers whose an interface is, for every request. Where requests disagreed, the stricter answer was taken; the group must give less than root.
+
+## 2026-12-12: the group is one trust domain
+
+- **Decided (Ahmed):** the security boundary of the dev platform is between the group `autark8s-dev` and root. Members of the group are not guarded from each other, as with the `docker` and `libvirt` groups.
+- **What ownership by user is for:** it keeps two users, or two engines, from taking or removing each other's network by accident, and it lets a user's QEMU open its tap. It is not a security rule.
+- **How to apply:**
+  - A case where one member affects what another member made is not a security finding. Judge it as a fault only if it can happen by accident.
+  - A case where a member changes something the root daemon did not make, or gains what only root has, is a security finding.
+  - A live proof does not need a second unprivileged user.
+- **Not filed:** removing a network whose bridge is gone deletes other users' detached taps and the network's table (`dev-platform/internal/netd/manager.go`, `RemoveNetwork`). It needs root to have deleted the bridge by hand, and it is within the group.

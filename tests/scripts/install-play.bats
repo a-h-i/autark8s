@@ -399,7 +399,7 @@ nothing_destructive() {
   [ "$(wc -l <"$log/ssh")" -eq "$(yq -p json 'length' "$STUB_COMMANDS")" ]
   [[ "$output" == *'"device": "/dev/nvme1n1"'* ]]
   [[ "$output" == *'"installer": "https://repo.almalinux.org/almalinux/10/BaseOS/x86_64/os"'* ]]
-  [[ "$output" == *"ifname=inst0:00:00:5e:00:53:01 ip=$addr1::192.0.2.1:255.255.255.192:host-1:inst0:none nameserver=192.0.2.53 nameserver=192.0.2.54"* ]]
+  [[ "$output" == *"ifname=inst0:00:00:5e:00:53:01 ip=$addr1::192.0.2.1:255.255.255.192:host-1:inst0:none nameserver=192.0.2.53 nameserver=192.0.2.54 systemd.gpt_auto=0"* ]]
   [[ "$output" == *"\"rootpw --iscrypted '*'\""* ]]
   [[ "$output" == *'"system_drives=(nvme-EXAMPLE_NVME_960GB_S0000001)"'* ]]
   [[ "$output" == *'"firmware=uefi"'* ]]
@@ -575,7 +575,7 @@ not_installed() {
   grep -qx 'system_drives=(nvme-EXAMPLE_NVME_960GB_S0000001)' "$ks"
   grep -qx 'earlier_order=0004,0002' "$ks"
   grep -qx 'logvol / --vgname=system --name=root --fstype=xfs --percent=100' "$ks"
-  [[ "$(cat "$STUB_SERVER/prepare.cmd")" == *"sh -s -- https://repo.almalinux.org/almalinux/10/BaseOS/x86_64/os 'ifname=inst0:00:00:5e:00:53:01 ip=$addr1::192.0.2.1:255.255.255.192:host-1:inst0:none nameserver=192.0.2.53 nameserver=192.0.2.54'" ]]
+  [[ "$(cat "$STUB_SERVER/prepare.cmd")" == *"sh -s -- https://repo.almalinux.org/almalinux/10/BaseOS/x86_64/os 'ifname=inst0:00:00:5e:00:53:01 ip=$addr1::192.0.2.1:255.255.255.192:host-1:inst0:none nameserver=192.0.2.53 nameserver=192.0.2.54 systemd.gpt_auto=0'" ]]
   cmp -s "$STUB_SERVER/prepare.sh" "$repo/ansible/ansible_collections/autark8s/host/roles/install/files/prepare-jump.sh" || [ "$(cat "$STUB_SERVER/prepare.sh")" = "$(cat "$repo/ansible/ansible_collections/autark8s/host/roles/install/files/prepare-jump.sh")" ]
   [ -e "$STUB_SERVER/jumped" ]
   [ -e "$STUB_SERVER/released" ]

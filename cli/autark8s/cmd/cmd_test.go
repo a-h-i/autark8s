@@ -6,19 +6,42 @@ package cmd
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
-// run executes the autark8s command with args and returns what it printed.
+// fakeVerifier verifies every artifact as sha256:<version as hex>, but the versions in refuse.
+type fakeVerifier struct{ refuse map[string]string }
+
+func (f fakeVerifier) Artifact(_, version string) (string, error) {
+	if said, ok := f.refuse[version]; ok {
+		return "", errors.New(said)
+	}
+	return fmt.Sprintf("sha256:%x", version), nil
+}
+
+func (fakeVerifier) CLI(string, func(string) error) error { return errors.New("no CLI in tests") }
+
+func (fakeVerifier) Tools(string) error { return nil }
+
+// run executes the autark8s command with args, with fakeVerifier, and returns what it printed.
 func run(t *testing.T, args ...string) (string, error) {
 	t.Helper()
+	return runVerified(t, fakeVerifier{}, args...)
+}
+
+// runVerified executes the autark8s command with args and verify, and returns what it printed.
+func runVerified(t *testing.T, verify update.Verifier, args ...string) (string, error) {
+	t.Helper()
 	var out bytes.Buffer
-	cmd := New("test")
+	cmd := NewWith("test", func(string) update.Verifier { return verify })
 	cmd.SetOut(&out)
 	cmd.SetErr(&out)
 	cmd.SetArgs(args)
@@ -107,10 +130,8 @@ func TestEveryCommandNamesFilesRelativeToTheProjectRoot(t *testing.T) {
 			t.Errorf("%v: output %q names no file", args, out)
 		}
 		pathsUnderRoot(t, root, out)
-		for _, line := range strings.Split(out, "\n") {
-			if strings.HasPrefix(line, "  add     ") && !strings.HasPrefix(line, "  add     kubernetes/ci/") {
-				t.Errorf("%v: %q does not name the secret's file from the project's root", args, line)
-			}
+		if args[1] == "component" && !strings.Contains(out, "\n  add     kubernetes/ci/apps/zot/zot-sync-credentials.sops.yaml: the Secret ") {
+			t.Errorf("%v: output %q does not name the secret's file once, from the project's root", args, out)
 		}
 	}
 }
@@ -147,6 +168,66 @@ func TestAddClusterKubernetesWarnsOnlyWhenItCannotVerifyTheArtifact(t *testing.T
 	}
 }
 
+// tofuProject makes a project with one host and the state's bucket, ready for a cluster's OpenTofu root.
+func tofuProject(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	if _, err := run(t, "init", root); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(t, "--project", root, "add", "host", "host-1", "--address", "198.51.100.10", "--region", "fsn1.hetzner", "--cpus", "4", "--memory-mib", "65536"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "topology", "hosts", "host-1.yaml"), []byte("name: host-1\nstorage:\n  volume_groups:\n    vms: { on: a }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(t, "--project", root, "state", "set", "--bucket", "state", "--region", "region-1", "--endpoint", "https://s3.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+func TestAddClusterTofuPinsTheModulesOnGhcrByTheirVerifiedDigest(t *testing.T) {
+	root := tofuProject(t)
+	for cluster, c := range map[string]struct{ modules, at, pin string }{
+		"ghcr":   {"oci://ghcr.io/a-h-i/autark8s/tofu?tag=v0.1.0", "oci://ghcr.io/a-h-i/autark8s/tofu//", fmt.Sprintf("?digest=sha256:%x", "v0.1.0")},
+		"digest": {"oci://ghcr.io/a-h-i/autark8s/tofu?digest=sha256:abc", "oci://ghcr.io/a-h-i/autark8s/tofu//", "?digest=sha256:abc"},
+		"mirror": {"oci://registry.example.com/autark8s/tofu?tag=v0.1.0", "oci://registry.example.com/autark8s/tofu//", "?tag=v0.1.0"},
+		"folder": {"../../../platform/tofu/modules", "../../../platform/tofu/modules/", ""},
+	} {
+		if _, err := run(t, "--project", root, "add", "cluster:topology", cluster, "--host", "host-1", "--api-hostname", "k8s."+cluster+".example.com"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := run(t, "--project", root, "add", "cluster:tofu", cluster, "--modules", c.modules); err != nil {
+			t.Fatalf("%s: %v", cluster, err)
+		}
+		main, err := os.ReadFile(filepath.Join(root, "tofu", "clusters", cluster, "main.tf"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, module := range []string{"cluster", "cluster-host"} {
+			if want := `"` + c.at + module + c.pin + `"`; !strings.Contains(string(main), want) {
+				t.Errorf("%s: main.tf has no source %s:\n%s", cluster, want, main)
+			}
+		}
+	}
+}
+
+func TestAddClusterTofuWritesNothingWhenTheModulesAreNotVerified(t *testing.T) {
+	root := tofuProject(t)
+	if _, err := run(t, "--project", root, "add", "cluster:topology", "ci", "--host", "host-1", "--api-hostname", "k8s.ci.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	_, err := runVerified(t, fakeVerifier{refuse: map[string]string{"v0.1.0": "no matching signatures"}},
+		"--project", root, "add", "cluster:tofu", "ci", "--modules", "oci://ghcr.io/a-h-i/autark8s/tofu?tag=v0.1.0")
+	if err == nil || !strings.Contains(err.Error(), "no matching signatures") {
+		t.Errorf("error %v, want what cosign said", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "tofu", "clusters", "ci")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("wrote the root: %v", err)
+	}
+}
+
 func TestAddHostNeedsItsFourFacts(t *testing.T) {
 	root := t.TempDir()
 	if _, err := run(t, "init", root); err != nil {
@@ -154,6 +235,26 @@ func TestAddHostNeedsItsFourFacts(t *testing.T) {
 	}
 	if _, err := run(t, "--project", root, "add", "host", "host-1", "--address", "198.51.100.10"); err == nil {
 		t.Error("accepted a host with no region, CPUs or memory")
+	}
+}
+
+func TestAddHostTakesItsHardwareFromTheServerOrTheFlags(t *testing.T) {
+	root := t.TempDir()
+	if _, err := run(t, "init", root); err != nil {
+		t.Fatal(err)
+	}
+	for name, args := range map[string][]string{
+		"neither --from nor --address": {"--region", "fsn1.hetzner"},
+		"--from with --cpus":           {"--from", "198.51.100.10", "--region", "fsn1.hetzner", "--cpus", "4"},
+		"--from with no region":        {"--from", "198.51.100.10"},
+		"--from with a host name":      {"--from", "host.example.com", "--region", "fsn1.hetzner"},
+	} {
+		if _, err := run(t, append([]string{"--project", root, "add", "host", "host-1"}, args...)...); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if entries, _ := os.ReadDir(filepath.Join(root, "topology", "hosts")); len(entries) != 0 {
+		t.Errorf("wrote %d host files", len(entries))
 	}
 }
 
@@ -264,6 +365,29 @@ func TestSOPSRenderTellsToReEncryptOnlyWhenRecipientsChange(t *testing.T) {
 	}
 	if strings.Contains(out, "sops updatekeys") || !strings.Contains(out, "every path keeps its recipients") {
 		t.Errorf("the same recipients written by hand: %q", out)
+	}
+}
+
+func TestAdminRemoveRewritesTheSOPSConfigWithoutTheAdmin(t *testing.T) {
+	root := t.TempDir()
+	if _, err := run(t, "init", root); err != nil {
+		t.Fatal(err)
+	}
+	keep, gone := "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p", "age1q6p36q69rash3ay9dm5gukxpzfdwwq9y7dwkl0e8eez2qq40kd5scwkn92"
+	for name, key := range map[string]string{"ada": keep, "bob": gone} {
+		if _, err := run(t, "--project", root, "admin", "add:age", name, key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, err := run(t, "--project", root, "admin", "remove", "bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "sops updatekeys") || !strings.Contains(out, "then: replace every secret's value") {
+		t.Errorf("no word about re-encrypting and replacing: %q", out)
+	}
+	if raw, _ := os.ReadFile(filepath.Join(root, ".sops.yaml")); strings.Contains(string(raw), gone) || !strings.Contains(string(raw), keep) {
+		t.Errorf("the SOPS config:\n%s", raw)
 	}
 }
 

@@ -4,95 +4,39 @@
 package project
 
 import (
-	"bytes"
-	"errors"
 	"fmt"
-	"io"
-	"os"
+	"slices"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
 // addFluxComponents lists the components the cluster's entry lacks in its Kustomization, and says how many it added.
 func addFluxComponents(path string, components []string) (int, error) {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return 0, err
-	}
-	var docs []*yaml.Node
-	dec := yaml.NewDecoder(bytes.NewReader(raw))
-	for {
-		var doc yaml.Node
-		if err := dec.Decode(&doc); errors.Is(err, io.EOF) {
-			break
-		} else if err != nil {
-			return 0, fmt.Errorf("%s: %w", path, err)
-		}
-		docs = append(docs, &doc)
-	}
-	var spec *yaml.Node
-	for _, doc := range docs {
-		if len(doc.Content) == 1 && scalarOf(doc.Content[0], "kind") == "Kustomization" {
-			spec = valueOf(doc.Content[0], "spec")
-		}
-	}
-	if spec == nil || spec.Kind != yaml.MappingNode {
-		return 0, fmt.Errorf("%s has no Kustomization with a spec", path)
-	}
-	list := valueOf(spec, "components")
-	if list == nil {
-		list = &yaml.Node{Kind: yaml.SequenceNode}
-		spec.Content = append(spec.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: "components"}, list)
-	}
-	if list.Kind != yaml.SequenceNode {
-		return 0, fmt.Errorf("%s: spec.components is not a list", path)
-	}
 	added := 0
-	for _, c := range components {
-		has := false
-		for _, item := range list.Content {
-			has = has || item.Value == c
+	err := yamledit.Edit(path, func(docs []*yaml.Node) (bool, error) {
+		var spec *yaml.Node
+		for _, doc := range docs {
+			if len(doc.Content) == 1 && yamledit.Scalar(doc.Content[0], "kind") == "Kustomization" {
+				spec = yamledit.Get(doc.Content[0], "spec")
+			}
 		}
-		if !has {
-			list.Style = 0
-			list.Content = append(list.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: c})
-			added++
+		if spec == nil || spec.Kind != yaml.MappingNode {
+			return false, fmt.Errorf("%s has no Kustomization with a spec", path)
 		}
-	}
-	if added == 0 {
-		return 0, nil
-	}
-	var out bytes.Buffer
-	enc := yaml.NewEncoder(&out)
-	enc.SetIndent(2)
-	for _, doc := range docs {
-		if err := enc.Encode(doc); err != nil {
-			return 0, err
+		list, err := yamledit.EnsureSeq(spec, "components")
+		if err != nil {
+			return false, fmt.Errorf("%s: spec.%w", path, err)
 		}
-	}
-	if err := enc.Close(); err != nil {
-		return 0, err
-	}
-	return added, os.WriteFile(path, out.Bytes(), 0o644)
-}
-
-// valueOf is the value of a key of a mapping, or nil.
-func valueOf(m *yaml.Node, key string) *yaml.Node {
-	if m.Kind != yaml.MappingNode {
-		return nil
-	}
-	for i := 0; i+1 < len(m.Content); i += 2 {
-		if m.Content[i].Value == key {
-			return m.Content[i+1]
+		for _, c := range components {
+			if !slices.ContainsFunc(list.Content, func(item *yaml.Node) bool { return item.Value == c }) {
+				list.Style = 0
+				list.Content = append(list.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: c})
+				added++
+			}
 		}
-	}
-	return nil
-}
-
-// scalarOf is the text of a key of a mapping, or empty.
-func scalarOf(m *yaml.Node, key string) string {
-	if v := valueOf(m, key); v != nil {
-		return v.Value
-	}
-	return ""
+		return added > 0, nil
+	})
+	return added, err
 }

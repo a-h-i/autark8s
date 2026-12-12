@@ -269,8 +269,8 @@ func delivered(t *testing.T, listener *net.UDPConn, mark string) bool {
 	}
 }
 
-// TestTheWorkstationRoutesNothingBetweenABridgeAndItsVSwitches sends frames through a network's taps and VLANs on the kernel of a private namespace.
-func TestTheWorkstationRoutesNothingBetweenABridgeAndItsVSwitches(t *testing.T) {
+// TestTheWorkstationRoutesBetweenABridgeAndItsVSwitches sends frames through a network's taps and VLANs on the kernel of a private namespace.
+func TestTheWorkstationRoutesBetweenABridgeAndItsVSwitches(t *testing.T) {
 	if !inNamespace(t) {
 		return
 	}
@@ -309,6 +309,12 @@ func TestTheWorkstationRoutesNothingBetweenABridgeAndItsVSwitches(t *testing.T) 
 	h1 := openTap(t, "a8s0-h1", "02:00:00:00:00:01")
 	h2 := openTap(t, "a8s0-h2", "02:00:00:00:00:02")
 	h3 := openTap(t, "a8s0-h3", "02:00:00:00:00:03")
+	tool("ip", "tuntap", "add", "dev", "net0", "mode", "tap", "user", "0")
+	tool("ip", "address", "add", "203.0.113.1/24", "dev", "net0")
+	tool("ip", "link", "set", "dev", "net0", "up")
+	internet := openTap(t, "net0", "02:00:00:00:01:00")
+	tool("ip", "neighbour", "replace", "203.0.113.10", "lladdr", internet.mac.String(), "dev", "net0", "nud", "permanent")
+	tool("ip", "route", "add", "default", "via", "203.0.113.10", "dev", "net0")
 
 	// The networks have no IPv6 range; these are the test's, so that IPv6 can be routed between the bridge and a VLAN.
 	tool("ip", "address", "add", "2001:db8:a::1/64", "dev", "a8s0", "nodad")
@@ -337,10 +343,23 @@ func TestTheWorkstationRoutesNothingBetweenABridgeAndItsVSwitches(t *testing.T) 
 		{"from a VLAN to the bridge", h3, h2, packet{addr("192.0.2.3"), addr("198.51.100.20"), "vlan-to-bridge", 4000}},
 		{"from a VLAN to another", h1, h3, packet{addr("192.0.2.2"), addr("10.9.0.3"), "vlan-to-vlan", 4000}},
 		{"IPv6 from a VLAN to the bridge", h3, h2, packet{addr("2001:db8:b::3"), addr("2001:db8:a::20"), "vlan-to-bridge-ipv6", 4000}},
+	}
+	for _, c := range routed {
+		c.from.send(gateway, c.packet)
+		if source, ok := c.to.receive(c.packet.mark); !ok || source != c.packet.src {
+			t.Errorf("%s: it arrived %v, from %s; want it from %s", c.what, ok, source, c.packet.src)
+		}
+	}
+
+	dropped := []struct {
+		what     string
+		from, to *vm
+		packet   packet
+	}{
 		{"IPv6 from the bridge to a VLAN", h2, h3, packet{addr("2001:db8:a::20"), addr("2001:db8:b::3"), "bridge-to-vlan-ipv6", 0}},
 		{"IPv6 from a VLAN to another", h1, h3, packet{addr("2001:db8:b::2"), addr("2001:db8:c::3"), "vlan-to-vlan-ipv6", 4000}},
 	}
-	for _, c := range routed {
+	for _, c := range dropped {
 		c.from.send(gateway, c.packet)
 		if _, ok := c.to.receive(c.packet.mark); ok {
 			t.Errorf("%s: the workstation routed it", c.what)
@@ -405,14 +424,44 @@ func TestTheWorkstationRoutesNothingBetweenABridgeAndItsVSwitches(t *testing.T) 
 		}
 	}
 
-	// Without the daemon's rules the workstation routes each of them, so the checks above show the rules at work.
-	tool("nft", "delete", "table", "ip", "autark8s_dev_0")
+	// A source outside the network's ranges, sent on a VLAN; a nil to is the workstation.
+	forged := []struct {
+		what string
+		to   *vm
+		p    packet
+	}{
+		{"from a VLAN to another", h3, packet{addr("10.244.3.1"), addr("10.9.0.3"), "forged-vlan-to-vlan", 4000}},
+		{"from a VLAN to the internet", internet, packet{addr("10.244.3.1"), addr("203.0.113.10"), "forged-vlan-to-internet", 4000}},
+		{"from a VLAN to the workstation", nil, packet{addr("10.244.3.1"), addr("192.0.2.1"), "forged-vlan-to-workstation", 4000}},
+	}
+	arrives := func(to *vm, p packet) bool {
+		h1.send(gateway, p)
+		if to == nil {
+			return delivered(t, listener, p.mark)
+		}
+		_, ok := to.receive(p.mark)
+		return ok
+	}
+	for _, c := range forged {
+		if arrives(c.to, c.p) {
+			t.Errorf("%s with a source outside the network's ranges: it arrived", c.what)
+		}
+	}
+
+	// Without the daemon's IPv6 table the workstation routes what it drops, so the checks above show the rules at work.
 	tool("nft", "delete", "table", "ip6", "autark8s_dev_0")
-	for _, c := range routed {
+	for _, c := range dropped {
 		c.packet.mark += "-without-rules"
 		c.from.send(gateway, c.packet)
 		if _, ok := c.to.receive(c.packet.mark); !ok {
 			t.Errorf("%s, without the rules: it did not arrive, so the check with them shows nothing", c.what)
+		}
+	}
+	tool("nft", "delete", "table", "ip", "autark8s_dev_0")
+	for _, c := range forged {
+		c.p.mark += "-without-rules"
+		if !arrives(c.to, c.p) {
+			t.Errorf("%s with a source outside the network's ranges, without the rules: it did not arrive, so the check with them shows nothing", c.what)
 		}
 	}
 }

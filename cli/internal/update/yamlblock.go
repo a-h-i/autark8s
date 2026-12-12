@@ -19,6 +19,8 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/internal/release"
 	"gopkg.in/yaml.v3"
+
+	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
 // SignatureCheck writes the cosign `verify` block into the OCIRepository of each cluster whose artifact is
@@ -86,12 +88,12 @@ func withSignatureCheck(doc []byte) ([]byte, error) {
 	}
 	var edits []edit
 	for _, d := range docs {
-		if kind := mapGet(d, "kind"); kind == nil || kind.Value != "OCIRepository" {
+		if kind := yamledit.Get(d, "kind"); kind == nil || kind.Value != "OCIRepository" {
 			continue
 		}
-		spec := mapGet(d, "spec")
-		url := mapGet(spec, "url")
-		if url == nil || mapGet(spec, "verify") != nil {
+		spec := yamledit.Get(d, "spec")
+		url := yamledit.Get(spec, "url")
+		if url == nil || yamledit.Get(spec, "verify") != nil {
 			continue
 		}
 		owner, repo, ok := release.ParseArtifact(url.Value)

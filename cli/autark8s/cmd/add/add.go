@@ -5,14 +5,18 @@
 // Package add holds the add command and its subcommands, one per file.
 package add
 
-import "github.com/spf13/cobra"
+import (
+	"github.com/spf13/cobra"
 
-// Command returns the add command with its subcommands.
-func Command() *cobra.Command {
+	"github.com/a-h-i/autark8s/cli/internal/update"
+)
+
+// Command returns the add command with its subcommands; verify gives, for a project's folder, what verifies the platform's artifacts.
+func Command(verify func(root string) update.Verifier) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "add",
 		Short: "Add a part to the project",
 	}
-	cmd.AddCommand(hostCommand(), clusterTopologyCommand(), clusterTofuCommand(), clusterTalosCommand(), clusterKubernetesCommand(), componentCommand(), vswitchCommand())
+	cmd.AddCommand(hostCommand(), clusterTopologyCommand(), clusterTofuCommand(verify), clusterTalosCommand(), clusterKubernetesCommand(), componentCommand(), vswitchCommand())
 	return cmd
 }
