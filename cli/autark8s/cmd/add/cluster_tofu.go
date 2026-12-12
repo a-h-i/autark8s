@@ -5,6 +5,7 @@
 package add
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -12,15 +13,18 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
-func clusterTofuCommand() *cobra.Command {
+func clusterTofuCommand(verify func(root string) update.Verifier) *cobra.Command {
 	var tofu project.TofuRoot
 	cmd := &cobra.Command{
-		Use:     "cluster:tofu <name>",
-		Short:   "Add a cluster's OpenTofu root",
-		Long:    "Writes `tofu/clusters/<name>/`: the state's backend, a libvirt provider per host of the cluster, and the autark8s modules. The cluster must be in the topology.\n\nWith `--dns` it also writes `dns.tf`, which creates the cluster's records at that provider from the credentials in the root's `dns.sops.yaml`; without it the root only outputs the records.",
-		Example: "  autark8s add cluster:tofu production --modules \"oci://ghcr.io/a-h-i/autark8s/tofu?tag=v0.0.1\"\n  autark8s add cluster:tofu ci --modules \"oci://ghcr.io/a-h-i/autark8s/tofu?tag=v0.0.1\" --dns route53 --dns-zone-id Z0123456789ABCDEFGHIJ",
+		Use:   "cluster:tofu <name>",
+		Short: "Add a cluster's OpenTofu root",
+		Long: "Writes `tofu/clusters/<name>/`: the state's backend, a libvirt provider per host of the cluster, and the autark8s modules. The cluster must be in the topology.\n\n" +
+			"Given the modules on `ghcr.io` by `?tag=`, it reads the digest the tag names, verifies its signature with `cosign` as `autark8s update` does, and writes the sources by `?digest=`: OpenTofu then fetches only what was verified. A folder, a mirror or a `?digest=` is written as given.\n\n" +
+			"With `--dns` it also writes `dns.tf`, which creates the cluster's records at that provider from the credentials in the root's `dns.sops.yaml`; without it the root only outputs the records.",
+		Example: "  autark8s add cluster:tofu production --modules \"oci://ghcr.io/a-h-i/autark8s/tofu?tag=v0.1.0\"\n  autark8s add cluster:tofu ci --modules \"oci://ghcr.io/a-h-i/autark8s/tofu?tag=v0.1.0\" --dns route53 --dns-zone-id Z0123456789ABCDEFGHIJ",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			root, err := flags.ProjectRoot(cmd)
@@ -28,6 +32,9 @@ func clusterTofuCommand() *cobra.Command {
 				return err
 			}
 			tofu.Cluster = args[0]
+			if tofu.Modules, err = byDigest(tofu.Modules, verify(root)); err != nil {
+				return err
+			}
 			paths, err := project.AddClusterTofu(root, tofu)
 			report.Created(cmd.OutOrStdout(), root, paths...)
 			return err
@@ -43,4 +50,26 @@ func clusterTofuCommand() *cobra.Command {
 	cmd.Flags().StringVar(&tofu.DNSResourceGroup, "dns-resource-group", "", "with --dns azure-dns: the zone's resource group, written as the default of dns_resource_group")
 	_ = cmd.MarkFlagRequired("modules")
 	return cmd
+}
+
+// byDigest returns modules by the verified digest of its release when it is update.ModuleArtifact by ?tag=, else as given.
+func byDigest(modules string, verify update.Verifier) (string, error) {
+	address, query, _ := strings.Cut(modules, "?")
+	if strings.TrimRight(address, "/") != update.ModuleArtifact {
+		return modules, nil
+	}
+	var tag string
+	for _, part := range strings.Split(query, "&") {
+		if v, ok := strings.CutPrefix(part, "tag="); ok {
+			tag = v
+		}
+	}
+	if tag == "" {
+		return modules, nil
+	}
+	digest, err := verify.Artifact(update.ModuleArtifact, tag)
+	if err != nil {
+		return "", fmt.Errorf("the modules of %s are not verified: %w", tag, err)
+	}
+	return update.ModuleArtifact + "?digest=" + digest, nil
 }

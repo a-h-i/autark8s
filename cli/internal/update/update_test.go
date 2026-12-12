@@ -69,11 +69,12 @@ func (f *fakeDigests) Digest(artifact, tag string, _ bool) (string, error) {
 	return digestOf(tag), nil
 }
 
-// fakeVerifier verifies every version but those in refuse, refuseCLI and refuseTools, whose value is what cosign
-// said; it answers digestOf, and the CLI of a version at cliOf. It records the versions whose tools it checked.
+// fakeVerifier verifies every version but those in refuse (the Kubernetes artifact), refuseModules, refuseCLI and
+// refuseTools, whose value is what cosign said; it answers digestOf and moduleDigestOf, and the CLI of a version at
+// cliOf. It records the versions whose tools it checked.
 type fakeVerifier struct {
-	refuse, refuseCLI, refuseTools map[string]string
-	tools                          *[]string
+	refuse, refuseModules, refuseCLI, refuseTools map[string]string
+	tools                                         *[]string
 }
 
 func (f fakeVerifier) Tools(version string) error {
@@ -95,11 +96,15 @@ func (f fakeVerifier) CLI(version string, run func(string) error) error {
 
 func cliOf(version string) string { return "/cache/" + version + "/autark8s" }
 
-func (f fakeVerifier) Platform(version string) (string, error) {
-	if said, ok := f.refuse[version]; ok {
+func (f fakeVerifier) Artifact(artifact, version string) (string, error) {
+	refuse, digest := f.refuse, digestOf(version)
+	if artifact == update.ModuleArtifact {
+		refuse, digest = f.refuseModules, moduleDigestOf(version)
+	}
+	if said, ok := refuse[version]; ok {
 		return "", errors.New(said)
 	}
-	return digestOf(version), nil
+	return digest, nil
 }
 
 // mirrorDigests answers digestOf for every artifact but mirror, which answers what it is given.
@@ -117,6 +122,9 @@ func (m mirrorDigests) Digest(artifact, tag string, _ bool) (string, error) {
 
 func digestOf(tag string) string { return fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(tag))) }
 
+// moduleDigestOf is the digest of the release's modules, which differs from its Kubernetes artifact's.
+func moduleDigestOf(tag string) string { return digestOf("tofu:" + tag) }
+
 // calls records the commands Run was asked for.
 type calls struct{ list []string }
 
@@ -128,7 +136,7 @@ func (c *calls) run(_ string, name string, args ...string) error {
 func autark8s(t *testing.T, args ...string) {
 	t.Helper()
 	var out bytes.Buffer
-	c := cmd.New("test")
+	c := cmd.NewWith("test", func(string) update.Verifier { return fakeVerifier{} })
 	c.SetOut(&out)
 	c.SetErr(&out)
 	c.SetArgs(args)
@@ -147,7 +155,7 @@ func git(t *testing.T, root string, args ...string) string {
 }
 
 // newProject renders a project at v0.0.2 with a cluster each of the names, a git repository with
-// everything committed. The first cluster's OCIRepository pins a digest.
+// everything committed. The first cluster's OCIRepository pins a digest; the modules are by tag, as v0.0.2 wrote them.
 func newProject(t *testing.T, tools string, clusters ...string) string {
 	t.Helper()
 	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
@@ -173,6 +181,8 @@ func newProject(t *testing.T, tools string, clusters ...string) string {
 	for i, c := range clusters {
 		autark8s(t, "--project", root, "add", "cluster:topology", c, "--host", "host-1", "--api-hostname", "k8s."+c+".example.com")
 		autark8s(t, "--project", root, "add", "cluster:tofu", c, "--modules", modules)
+		main := "tofu/clusters/" + c + "/main.tf"
+		write(t, root, main, strings.ReplaceAll(read(t, root, main), "?digest="+moduleDigestOf(pinned), "?tag="+pinned))
 		k := []string{"--project", root, "add", "cluster:kubernetes", c, "--artifact", artifact, "--tag", pinned}
 		if i == 0 {
 			k = append(k, "--digest", digestOf(pinned))

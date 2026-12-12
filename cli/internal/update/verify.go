@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// verify.go checks a release before Run trusts it: the platform's artifact by its cosign signature, and the
+// verify.go checks a release before Run trusts it: the platform's artifacts by their cosign signature, and the
 // archives of the CLI and of autark8s-tools by their build attestation, each from the release workflow, run on the release's tag at a commit on main or on the release branch of its minor line.
 
 package update
@@ -21,13 +21,17 @@ import (
 	"strings"
 )
 
-// PlatformArtifact is where the release workflow publishes and signs the platform's Kubernetes artifact.
-const PlatformArtifact = "oci://ghcr.io/" + Repository + "/kubernetes"
+// PlatformArtifact and ModuleArtifact are where the release workflow publishes and signs the platform's
+// Kubernetes artifact and its OpenTofu modules.
+const (
+	PlatformArtifact = "oci://ghcr.io/" + Repository + "/kubernetes"
+	ModuleArtifact   = "oci://ghcr.io/" + Repository + "/tofu"
+)
 
 // Verifier checks a release of the platform before Run trusts it.
 type Verifier interface {
-	// Platform returns the digest of the version's artifact at PlatformArtifact, once its signature verifies.
-	Platform(version string) (string, error)
+	// Artifact returns the digest of the version's artifact at PlatformArtifact or ModuleArtifact, once its signature verifies.
+	Artifact(artifact, version string) (string, error)
 	// CLI calls run with the path of the version's CLI for this machine, once its archive's build attestation
 	// verifies, and returns run's error; the CLI is gone once run returns.
 	CLI(version string, run func(path string) error) error
@@ -45,17 +49,20 @@ type Sigstore struct {
 	Cosign func(dir string, args ...string) ([]byte, error)
 }
 
-// Platform reads the digest the version's tag names on ghcr.io and verifies the signature on that digest.
-func (s Sigstore) Platform(version string) (string, error) {
+// Artifact reads the digest the version's tag names at the artifact on ghcr.io and verifies the signature on that digest.
+func (s Sigstore) Artifact(artifact, version string) (string, error) {
+	if artifact != PlatformArtifact && artifact != ModuleArtifact {
+		return "", fmt.Errorf("%s is not an artifact of the platform's release workflow", artifact)
+	}
 	_, commit, err := s.GitHub.Branch(version)
 	if err != nil {
 		return "", err
 	}
-	digest, err := s.Digests.Digest(PlatformArtifact, version, false)
+	digest, err := s.Digests.Digest(artifact, version, false)
 	if err != nil {
 		return "", err
 	}
-	ref := strings.TrimPrefix(PlatformArtifact, "oci://") + "@" + digest
+	ref := strings.TrimPrefix(artifact, "oci://") + "@" + digest
 	if out, err := s.Cosign(s.Root, append(append([]string{"verify"}, identity(version, commit)...), ref)...); err != nil {
 		return "", fmt.Errorf("cosign does not verify %s: %s", ref, said(out, err))
 	}

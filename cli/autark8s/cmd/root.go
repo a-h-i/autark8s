@@ -16,10 +16,14 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/host"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/sops"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/state"
+	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
 // New returns the autark8s command, reporting version as its own.
-func New(version string) *cobra.Command {
+func New(version string) *cobra.Command { return NewWith(version, sigstore) }
+
+// NewWith returns the autark8s command with verify giving, for a project's folder, what verifies the platform's artifacts.
+func NewWith(version string, verify func(root string) update.Verifier) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "autark8s",
 		Short: "Create and maintain autark8s projects",
@@ -36,6 +40,11 @@ func New(version string) *cobra.Command {
 		SilenceErrors: true,
 	}
 	flags.AddProject(cmd)
-	cmd.AddCommand(initCommand(version), generateCommand(version), updateCommand(version), add.Command(), admin.Command(), cluster.Command(), host.Command(), state.Command(), sops.Command())
+	cmd.AddCommand(initCommand(version), generateCommand(version), updateCommand(version, verify), add.Command(verify), admin.Command(), cluster.Command(), host.Command(), state.Command(), sops.Command())
 	return cmd
+}
+
+// sigstore verifies with cosign, at the version the project at root pins.
+func sigstore(root string) update.Verifier {
+	return update.Sigstore{Root: root, Digests: update.Registry{}, Cosign: update.Cosign}
 }

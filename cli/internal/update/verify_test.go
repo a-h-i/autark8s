@@ -67,7 +67,7 @@ func flag(args []string, name string) string {
 func TestThePlatformsDigestIsVerifiedAgainstTheReleaseWorkflowOnTheTagAtItsCommit(t *testing.T) {
 	cosign := &fakeCosign{}
 	s := update.Sigstore{GitHub: fakeGitHub(t, "behind", nil), Digests: &fakeDigests{}, Cosign: cosign.run}
-	digest, err := s.Platform("v0.0.3")
+	digest, err := s.Artifact(update.PlatformArtifact, "v0.0.3")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,6 +88,31 @@ func TestThePlatformsDigestIsVerifiedAgainstTheReleaseWorkflowOnTheTagAtItsCommi
 		if got := flag(args, name); got != want {
 			t.Errorf("%s %q, want %q", name, got, want)
 		}
+	}
+}
+
+func TestTheModulesDigestIsVerifiedAtTheirOwnAddressAgainstTheSameWorkflow(t *testing.T) {
+	cosign := &fakeCosign{}
+	digests := &fakeDigests{}
+	s := update.Sigstore{GitHub: fakeGitHub(t, "behind", nil), Digests: digests, Cosign: cosign.run}
+	digest, err := s.Artifact(update.ModuleArtifact, "v0.0.3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(digests.asked, []string{update.ModuleArtifact + ":v0.0.3"}) || len(cosign.runs) != 1 {
+		t.Fatalf("asked the registry %v, ran cosign %d times", digests.asked, len(cosign.runs))
+	}
+	args := cosign.runs[0]
+	if args[len(args)-1] != "ghcr.io/a-h-i/autark8s/tofu@"+digest || flag(args, "--certificate-identity") != "https://github.com/a-h-i/autark8s/.github/workflows/release.yaml@refs/tags/v0.0.3" {
+		t.Errorf("cosign %v does not verify the modules' digest against the release workflow", args)
+	}
+}
+
+func TestAnArtifactThePlatformDoesNotSignIsNotVerified(t *testing.T) {
+	cosign := &fakeCosign{}
+	s := update.Sigstore{GitHub: fakeGitHub(t, "behind", nil), Digests: &fakeDigests{}, Cosign: cosign.run}
+	if _, err := s.Artifact("oci://registry.example.com/mirror/tofu", "v0.0.3"); err == nil || len(cosign.runs) != 0 {
+		t.Errorf("error %v after %d runs of cosign, want a refusal before cosign", err, len(cosign.runs))
 	}
 }
 
@@ -147,7 +172,7 @@ func TestAReleaseOnItsLinesBranchIsVerifiedAtItsCommit(t *testing.T) {
 	gh := branchGitHub(t, map[string]string{"main": "diverged", "release/v0.0": "behind"})
 	cosign := &fakeCosign{}
 	s := update.Sigstore{GitHub: gh, Digests: &fakeDigests{}, Cosign: cosign.run}
-	if _, err := s.Platform("v0.0.4"); err != nil {
+	if _, err := s.Artifact(update.PlatformArtifact, "v0.0.4"); err != nil {
 		t.Fatal(err)
 	}
 	if len(cosign.runs) != 1 || flag(cosign.runs[0], "--certificate-github-workflow-sha") != tagCommit {
@@ -168,7 +193,7 @@ func TestAReleaseOnNeitherMainNorItsOwnLinesBranchIsRefusedNamingBoth(t *testing
 			gh := branchGitHub(t, c.statuses)
 			cosign := &fakeCosign{}
 			s := update.Sigstore{GitHub: gh, Digests: &fakeDigests{}, Cosign: cosign.run}
-			_, err := s.Platform(c.tag)
+			_, err := s.Artifact(update.PlatformArtifact, c.tag)
 			if err == nil || !strings.Contains(err.Error(), "main") || !strings.Contains(err.Error(), c.line) {
 				t.Errorf("error %v, want one naming main and %s", err, c.line)
 			}
@@ -188,7 +213,7 @@ func TestAReleaseIsRefusedWhenGitHubCannotSayWhereItIs(t *testing.T) {
 			gh := branchGitHub(t, statuses)
 			cosign := &fakeCosign{}
 			s := update.Sigstore{GitHub: gh, Digests: &fakeDigests{}, Cosign: cosign.run}
-			if _, err := s.Platform("v0.0.4"); err == nil || !strings.Contains(err.Error(), "cannot ask GitHub") {
+			if _, err := s.Artifact(update.PlatformArtifact, "v0.0.4"); err == nil || !strings.Contains(err.Error(), "cannot ask GitHub") {
 				t.Errorf("error %v, want one saying GitHub was not answered", err)
 			}
 			if len(cosign.runs) != 0 {
@@ -201,7 +226,7 @@ func TestAReleaseIsRefusedWhenGitHubCannotSayWhereItIs(t *testing.T) {
 func TestAnArtifactCosignRefusesIsNotVerifiedAndTheErrorSaysWhatCosignSaid(t *testing.T) {
 	cosign := &fakeCosign{said: "Error: no matching signatures"}
 	s := update.Sigstore{GitHub: fakeGitHub(t, "behind", nil), Digests: &fakeDigests{}, Cosign: cosign.run}
-	if _, err := s.Platform("v0.0.3"); err == nil || !strings.Contains(err.Error(), "no matching signatures") {
+	if _, err := s.Artifact(update.PlatformArtifact, "v0.0.3"); err == nil || !strings.Contains(err.Error(), "no matching signatures") {
 		t.Errorf("error %v, want cosign's", err)
 	}
 }

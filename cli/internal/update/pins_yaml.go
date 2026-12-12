@@ -168,16 +168,16 @@ func (s *pinSet) scanOCIRepository(rel string, doc []byte, d *yaml.Node) error {
 	}
 	insecure := mapGet(spec, "insecure")
 	plainHTTP := insecure != nil && insecure.Value == "true"
-	s.add(pin{file: rel, name: "OCIRepository spec.ref.tag", release: ref.Value, artifact: url.Value, insecure: plainHTTP, start: start, end: end,
+	s.add(pin{file: rel, name: "OCIRepository spec.ref.tag", release: ref.Value, artifact: url.Value, upstream: PlatformArtifact, insecure: plainHTTP, start: start, end: end,
 		render: func(release string, _ Digests) (string, error) { return release, nil }})
 	if digest := mapGet(mapGet(spec, "ref"), "digest"); digest != nil {
 		start, end, err := scalarSpan(doc, digest)
 		if err != nil {
 			return fmt.Errorf("%s: %w", rel, err)
 		}
-		s.add(pin{file: rel, name: "OCIRepository spec.ref.digest", artifact: url.Value, insecure: plainHTTP, digest: true, start: start, end: end,
+		s.add(pin{file: rel, name: "OCIRepository spec.ref.digest", artifact: url.Value, upstream: PlatformArtifact, insecure: plainHTTP, digest: true, start: start, end: end,
 			render: func(release string, digests Digests) (string, error) {
-				return digests.Digest(url.Value, release, plainHTTP)
+				return digests.Digest(PlatformArtifact, release, false)
 			}})
 	}
 	return nil

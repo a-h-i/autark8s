@@ -6,19 +6,42 @@ package cmd
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
-// run executes the autark8s command with args and returns what it printed.
+// fakeVerifier verifies every artifact as sha256:<version as hex>, but the versions in refuse.
+type fakeVerifier struct{ refuse map[string]string }
+
+func (f fakeVerifier) Artifact(_, version string) (string, error) {
+	if said, ok := f.refuse[version]; ok {
+		return "", errors.New(said)
+	}
+	return fmt.Sprintf("sha256:%x", version), nil
+}
+
+func (fakeVerifier) CLI(string, func(string) error) error { return errors.New("no CLI in tests") }
+
+func (fakeVerifier) Tools(string) error { return nil }
+
+// run executes the autark8s command with args, with fakeVerifier, and returns what it printed.
 func run(t *testing.T, args ...string) (string, error) {
 	t.Helper()
+	return runVerified(t, fakeVerifier{}, args...)
+}
+
+// runVerified executes the autark8s command with args and verify, and returns what it printed.
+func runVerified(t *testing.T, verify update.Verifier, args ...string) (string, error) {
+	t.Helper()
 	var out bytes.Buffer
-	cmd := New("test")
+	cmd := NewWith("test", func(string) update.Verifier { return verify })
 	cmd.SetOut(&out)
 	cmd.SetErr(&out)
 	cmd.SetArgs(args)
@@ -142,6 +165,66 @@ func TestAddClusterKubernetesWarnsOnlyWhenItCannotVerifyTheArtifact(t *testing.T
 		if warns := strings.Contains(out, "warning:"); warns != c.warns {
 			t.Errorf("%s: warns %v, want %v:\n%s", c.artifact, warns, c.warns, out)
 		}
+	}
+}
+
+// tofuProject makes a project with one host and the state's bucket, ready for a cluster's OpenTofu root.
+func tofuProject(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	if _, err := run(t, "init", root); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(t, "--project", root, "add", "host", "host-1", "--address", "198.51.100.10", "--region", "fsn1.hetzner", "--cpus", "4", "--memory-mib", "65536"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "topology", "hosts", "host-1.yaml"), []byte("name: host-1\nstorage:\n  volume_groups:\n    vms: { on: a }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(t, "--project", root, "state", "set", "--bucket", "state", "--region", "region-1", "--endpoint", "https://s3.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+func TestAddClusterTofuPinsTheModulesOnGhcrByTheirVerifiedDigest(t *testing.T) {
+	root := tofuProject(t)
+	for cluster, c := range map[string]struct{ modules, at, pin string }{
+		"ghcr":   {"oci://ghcr.io/a-h-i/autark8s/tofu?tag=v0.1.0", "oci://ghcr.io/a-h-i/autark8s/tofu//", fmt.Sprintf("?digest=sha256:%x", "v0.1.0")},
+		"digest": {"oci://ghcr.io/a-h-i/autark8s/tofu?digest=sha256:abc", "oci://ghcr.io/a-h-i/autark8s/tofu//", "?digest=sha256:abc"},
+		"mirror": {"oci://registry.example.com/autark8s/tofu?tag=v0.1.0", "oci://registry.example.com/autark8s/tofu//", "?tag=v0.1.0"},
+		"folder": {"../../../platform/tofu/modules", "../../../platform/tofu/modules/", ""},
+	} {
+		if _, err := run(t, "--project", root, "add", "cluster:topology", cluster, "--host", "host-1", "--api-hostname", "k8s."+cluster+".example.com"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := run(t, "--project", root, "add", "cluster:tofu", cluster, "--modules", c.modules); err != nil {
+			t.Fatalf("%s: %v", cluster, err)
+		}
+		main, err := os.ReadFile(filepath.Join(root, "tofu", "clusters", cluster, "main.tf"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, module := range []string{"cluster", "cluster-host"} {
+			if want := `"` + c.at + module + c.pin + `"`; !strings.Contains(string(main), want) {
+				t.Errorf("%s: main.tf has no source %s:\n%s", cluster, want, main)
+			}
+		}
+	}
+}
+
+func TestAddClusterTofuWritesNothingWhenTheModulesAreNotVerified(t *testing.T) {
+	root := tofuProject(t)
+	if _, err := run(t, "--project", root, "add", "cluster:topology", "ci", "--host", "host-1", "--api-hostname", "k8s.ci.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	_, err := runVerified(t, fakeVerifier{refuse: map[string]string{"v0.1.0": "no matching signatures"}},
+		"--project", root, "add", "cluster:tofu", "ci", "--modules", "oci://ghcr.io/a-h-i/autark8s/tofu?tag=v0.1.0")
+	if err == nil || !strings.Contains(err.Error(), "no matching signatures") {
+		t.Errorf("error %v, want what cosign said", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "tofu", "clusters", "ci")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("wrote the root: %v", err)
 	}
 }
 
