@@ -11,7 +11,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"gopkg.in/yaml.v3"
+	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
 // RenameHostSetting renames a top-level key in every topology/hosts/*.yaml, keeping its value and the rest of the file.
@@ -37,11 +37,11 @@ func (s RenameHostSetting) Apply(env Env) ([]string, error) {
 		if len(docs) == 0 {
 			continue
 		}
-		key := mapKey(docs[0], s.From)
+		key := yamledit.Key(docs[0], s.From)
 		if key == nil {
 			continue
 		}
-		if mapKey(docs[0], s.To) != nil {
+		if yamledit.Key(docs[0], s.To) != nil {
 			return changed, fmt.Errorf("%s has both %s and %s; remove %s", rel, s.From, s.To, s.From)
 		}
 		start, end, err := scalarSpan(doc, key)
@@ -55,17 +55,4 @@ func (s RenameHostSetting) Apply(env Env) ([]string, error) {
 		changed = append(changed, rel)
 	}
 	return changed, nil
-}
-
-// mapKey returns the node of key in a mapping node, or nil.
-func mapKey(n *yaml.Node, key string) *yaml.Node {
-	if n == nil || n.Kind != yaml.MappingNode {
-		return nil
-	}
-	for i := 0; i+1 < len(n.Content); i += 2 {
-		if n.Content[i].Value == key {
-			return n.Content[i]
-		}
-	}
-	return nil
 }

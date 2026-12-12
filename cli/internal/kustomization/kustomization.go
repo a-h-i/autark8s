@@ -5,11 +5,11 @@
 package kustomization
 
 import (
-	"bytes"
 	"fmt"
-	"os"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
 // Entry is one entry of a list of a kustomization.yaml.
@@ -31,95 +31,75 @@ type Target struct {
 
 // Add adds the entries the file lacks, keeping its comments, and says how many it added.
 func Add(path string, edits []Entry) (int, error) {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return 0, err
-	}
-	var doc yaml.Node
-	if err := yaml.Unmarshal(raw, &doc); err != nil {
-		return 0, fmt.Errorf("%s: %w", path, err)
-	}
-	if len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
-		return 0, fmt.Errorf("%s is not a kustomization", path)
-	}
-	root := doc.Content[0]
 	added := 0
-	for _, e := range edits {
-		list := mappingValue(root, e.List)
-		if list == nil {
-			list = &yaml.Node{Kind: yaml.SequenceNode}
-			root.Content = append(root.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: e.List}, list)
+	err := yamledit.Edit(path, func(docs []*yaml.Node) (bool, error) {
+		root, err := kustomizationRoot(path, docs)
+		if err != nil {
+			return false, err
 		}
-		if list.Kind != yaml.SequenceNode {
-			return 0, fmt.Errorf("%s: %s is not a list", path, e.List)
-		}
-		if hasEntry(list, e) {
-			continue
-		}
-		entry := &yaml.Node{Kind: yaml.ScalarNode, Value: e.Value}
-		if e.List == "patches" {
-			entry = &yaml.Node{Kind: yaml.MappingNode, Content: []*yaml.Node{
-				{Kind: yaml.ScalarNode, Value: "path"}, {Kind: yaml.ScalarNode, Value: e.Value},
-			}}
-			if e.Target != nil {
-				target := &yaml.Node{Kind: yaml.MappingNode}
-				for _, kv := range [][2]string{{"kind", e.Target.Kind}, {"name", e.Target.Name}, {"namespace", e.Target.Namespace}} {
-					if kv[1] != "" {
-						target.Content = append(target.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: kv[0]}, &yaml.Node{Kind: yaml.ScalarNode, Value: kv[1]})
-					}
-				}
-				entry.Content = append(entry.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: "target"}, target)
+		for _, e := range edits {
+			list, err := yamledit.EnsureSeq(root, e.List)
+			if err != nil {
+				return false, fmt.Errorf("%s: %w", path, err)
 			}
+			if hasEntry(list, e) {
+				continue
+			}
+			list.Style = 0
+			list.Content = append(list.Content, newEntry(e))
+			added++
 		}
-		entry.HeadComment = e.Comment
-		list.Style = 0
-		list.Content = append(list.Content, entry)
-		added++
+		return added > 0, nil
+	})
+	return added, err
+}
+
+// newEntry is the node of e, with its comment above it.
+func newEntry(e Entry) *yaml.Node {
+	entry := &yaml.Node{Kind: yaml.ScalarNode, Value: e.Value}
+	if e.List == "patches" {
+		entry = &yaml.Node{Kind: yaml.MappingNode, Content: []*yaml.Node{
+			{Kind: yaml.ScalarNode, Value: "path"}, {Kind: yaml.ScalarNode, Value: e.Value},
+		}}
+		if e.Target != nil {
+			target := &yaml.Node{Kind: yaml.MappingNode}
+			for _, kv := range [][2]string{{"kind", e.Target.Kind}, {"name", e.Target.Name}, {"namespace", e.Target.Namespace}} {
+				if kv[1] != "" {
+					target.Content = append(target.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: kv[0]}, &yaml.Node{Kind: yaml.ScalarNode, Value: kv[1]})
+				}
+			}
+			entry.Content = append(entry.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: "target"}, target)
+		}
 	}
-	if added == 0 {
-		return 0, nil
+	entry.HeadComment = e.Comment
+	return entry
+}
+
+// kustomizationRoot is the mapping of the file's one document.
+func kustomizationRoot(path string, docs []*yaml.Node) (*yaml.Node, error) {
+	if len(docs) != 1 || len(docs[0].Content) != 1 || docs[0].Content[0].Kind != yaml.MappingNode {
+		return nil, fmt.Errorf("%s is not a kustomization", path)
 	}
-	var out bytes.Buffer
-	enc := yaml.NewEncoder(&out)
-	enc.SetIndent(2)
-	if err := enc.Encode(&doc); err != nil {
-		return 0, err
-	}
-	if err := enc.Close(); err != nil {
-		return 0, err
-	}
-	return added, os.WriteFile(path, out.Bytes(), 0o644)
+	return docs[0].Content[0], nil
 }
 
 // Has says whether the file holds every one of the entries.
 func Has(path string, entries []Entry) (bool, error) {
-	raw, err := os.ReadFile(path)
+	docs, err := yamledit.Read(path)
 	if err != nil {
 		return false, err
 	}
-	var doc yaml.Node
-	if err := yaml.Unmarshal(raw, &doc); err != nil {
-		return false, fmt.Errorf("%s: %w", path, err)
-	}
-	if len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
-		return false, fmt.Errorf("%s is not a kustomization", path)
+	root, err := kustomizationRoot(path, docs)
+	if err != nil {
+		return false, err
 	}
 	for _, e := range entries {
-		list := mappingValue(doc.Content[0], e.List)
+		list := yamledit.Get(root, e.List)
 		if list == nil || list.Kind != yaml.SequenceNode || !hasEntry(list, e) {
 			return false, nil
 		}
 	}
 	return true, nil
-}
-
-func mappingValue(m *yaml.Node, key string) *yaml.Node {
-	for i := 0; i+1 < len(m.Content); i += 2 {
-		if m.Content[i].Value == key {
-			return m.Content[i+1]
-		}
-	}
-	return nil
 }
 
 func hasEntry(list *yaml.Node, e Entry) bool {
@@ -128,7 +108,7 @@ func hasEntry(list *yaml.Node, e Entry) bool {
 		case n.Kind == yaml.ScalarNode && n.Value == e.Value:
 			return true
 		case n.Kind == yaml.MappingNode && e.List == "patches":
-			if p := mappingValue(n, "path"); p != nil && p.Value == e.Value {
+			if p := yamledit.Get(n, "path"); p != nil && p.Value == e.Value {
 				return true
 			}
 		}
