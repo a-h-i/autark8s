@@ -228,10 +228,10 @@ func TestEachRequestAnswersByWhatTheVSwitchIsToItsCaller(t *testing.T) {
 		marked bool
 	}
 	answers := map[string][5]outcome{
-		"create vSwitch": {{ok, true}, {ok, true}, {ok, true}, {ok, true}, {foreignVSwitch, false}},
+		"create vSwitch": {{ok, true}, {ok, true}, {foreignVSwitch, false}, {ok, true}, {foreignVSwitch, false}},
 		"remove vSwitch": {{ok, false}, {ok, false}, {foreignVSwitch, false}, {ok, false}, {foreignVSwitch, false}},
 		"attach host 1":  {{noVSwitch, false}, {noVSwitch, false}, {noVSwitch, false}, {ok, true}, {noVSwitch, false}},
-		"detach host 1":  {{ok, false}, {ok, false}, {ok, false}, {ok, true}, {noVSwitch, false}},
+		"detach host 1":  {{ok, false}, {ok, false}, {noVSwitch, false}, {ok, true}, {noVSwitch, false}},
 	}
 	for name, want := range answers {
 		for i, s := range vswitchSituations {

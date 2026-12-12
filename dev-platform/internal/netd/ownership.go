@@ -44,7 +44,7 @@ func classify(links []Link, name, kind, bridge string, uid uint32) (Link, owners
 
 // classifyLink says what a link is to uid, as a link of a kind on a bridge.
 func classifyLink(links []Link, link Link, kind, bridge string, uid uint32) ownership {
-	if isLeftover(links, link, kind) {
+	if isLeftover(links, link, kind, bridge) {
 		return leftover
 	}
 	var owner uint32
@@ -68,9 +68,13 @@ func classifyLink(links []Link, link Link, kind, bridge string, uid uint32) owne
 	return mine
 }
 
-// isLeftover says whether a link is one the daemon began and never marked: its kind, and nothing else on it yet.
-func isLeftover(links []Link, link Link, kind string) bool {
+// isLeftover says whether a link is one the daemon began and never marked: its kind, on its bridge for a VLAN
+// interface, and nothing else on it yet.
+func isLeftover(links []Link, link Link, kind, bridge string) bool {
 	if link.Kind != kind || link.Alias != "" || link.Master != "" || len(link.Addresses) != 0 {
+		return false
+	}
+	if kind == kindVLAN && link.Parent != bridge {
 		return false
 	}
 	return !slices.ContainsFunc(links, func(other Link) bool { return other.Master == link.Name })

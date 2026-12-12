@@ -311,7 +311,7 @@ func (m *Manager) RemoveVSwitch(ctx context.Context, network, vlan int, uid uint
 	}
 	name := protocol.VLANName(network, vlan)
 	vswitch, is := classify(links, name, kindVLAN, bridge.Name, uid)
-	if is == foreign || is == leftover && vswitch.Parent != bridge.Name {
+	if is == foreign {
 		return notMadeHere(name)
 	}
 	if err := m.secure(ctx, network, vswitch.Addresses); err != nil {
@@ -607,9 +607,7 @@ func isNetworkPart(links []Link, link Link, bridge string, uid uint32) bool {
 		return false
 	}
 	switch classifyLink(links, link, kind, bridge, uid) {
-	case leftover:
-		return kind == kindTap || link.Parent == bridge
-	case mine, othersOwn:
+	case leftover, mine, othersOwn:
 		return true
 	case foreign:
 		_, marked := uplinkOwner(link.Alias)
