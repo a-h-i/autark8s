@@ -32,10 +32,10 @@ func (o Options) stop(st *state, v string, changed []string, stopped []Unsettled
 	fmt.Fprintf(o.Out, "stopped at %s on branch %s; committed: %s\n", v, st.Branch, committed)
 	fmt.Fprintln(o.Out, "fix these files, then go on or give up:")
 	for _, u := range stopped {
-		fmt.Fprintf(o.Out, "  %s: %s\n", u.File, u.Why)
+		fmt.Fprintf(o.Out, "  %s: %s\n", u.File, u.reason())
 	}
 	for _, u := range stopped {
-		if u.Why == "conflict" {
+		if u.Kind == Conflict {
 			fmt.Fprintln(o.Out, "how to settle a conflict: "+runbookURL)
 			break
 		}

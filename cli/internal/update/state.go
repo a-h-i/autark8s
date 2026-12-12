@@ -21,11 +21,30 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// Kind is why a step could not settle a file.
+type Kind int
+
+const (
+	// Asked is a file the operator must act on, as the step's Why says.
+	Asked Kind = iota
+	// Conflict is a file a merge left with git's conflict markers.
+	Conflict
+)
+
 // Unsettled is a file a step could not settle, and why.
 type Unsettled struct {
 	File string
-	// Why is "conflict" for a merge that could not be done, or the step's own words.
+	Kind Kind
+	// Why is the step's own words for a file it asks about.
 	Why string
+}
+
+// reason is what the stop says about the file.
+func (u Unsettled) reason() string {
+	if u.Kind == Conflict {
+		return "conflict"
+	}
+	return u.Why
 }
 
 // Stop is what a step returns, with the files it changed, when the operator must act.
@@ -34,7 +53,7 @@ type Stop struct{ Files []Unsettled }
 func (s *Stop) Error() string {
 	parts := make([]string, len(s.Files))
 	for i, f := range s.Files {
-		parts[i] = f.File + ": " + f.Why
+		parts[i] = f.File + ": " + f.reason()
 	}
 	return "stopped: " + strings.Join(parts, "; ")
 }
@@ -194,10 +213,10 @@ func unfixed(root string, files []string) []Unsettled {
 			continue
 		}
 		if hasMarkers(raw) {
-			out = append(out, Unsettled{f, "still has conflict markers"})
+			out = append(out, Unsettled{File: f, Why: "still has conflict markers"})
 		} else if ext := strings.ToLower(filepath.Ext(f)); ext == ".yaml" || ext == ".yml" {
 			if err := checkYAML(raw); err != nil {
-				out = append(out, Unsettled{f, "is not valid YAML: " + err.Error()})
+				out = append(out, Unsettled{File: f, Why: "is not valid YAML: " + err.Error()})
 			}
 		}
 	}

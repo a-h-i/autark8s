@@ -26,7 +26,7 @@ func (stepStops) Apply(env update.Env) ([]string, error) {
 	if err := os.WriteFile(filepath.Join(env.Root, stopFile), []byte(conflicted), 0o644); err != nil {
 		return nil, err
 	}
-	return []string{stopFile}, &update.Stop{Files: []update.Unsettled{{File: stopFile, Why: "conflict"}}}
+	return []string{stopFile}, &update.Stop{Files: []update.Unsettled{{File: stopFile, Kind: update.Conflict}}}
 }
 
 // stopsAt is the snapshots of a version whose step stops, after the pins and before a step that still runs.
@@ -76,6 +76,29 @@ func TestAStepThatStopsLeavesTheVersionUncommittedAndPrintsTheFilesAndBothComman
 	}
 	if strings.Contains(strings.Join(res.calls.list, "\n"), "mise install") {
 		t.Errorf("a stop installed the dependencies: %v", res.calls.list)
+	}
+}
+
+// stepAsks is a step that stops on a file for the operator to act on, in its own words.
+type stepAsks struct{}
+
+func (stepAsks) Apply(env update.Env) ([]string, error) {
+	return nil, &update.Stop{Files: []update.Unsettled{{File: "AGENTS.md", Why: "move your notes by hand"}}}
+}
+
+func TestAStopInAStepsOwnWordsPrintsThemAndNoConflictRunbook(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	res, err := runUpdate(t, root, update.Options{
+		Releases: releases(pinned, "v0.0.3"), Snapshots: update.Snapshots{"v0.0.3": {Steps: []update.Step{update.PinStep{}, stepAsks{}}}},
+	})
+	if !errors.Is(err, update.ErrStopped) {
+		t.Fatalf("error %v, want the stop", err)
+	}
+	if !strings.Contains(res.out, "  AGENTS.md: move your notes by hand\n") {
+		t.Errorf("the stop does not give the step's words:\n%s", res.out)
+	}
+	if strings.Contains(res.out, "how to settle a conflict") {
+		t.Errorf("a stop with no conflict points at the conflict runbook:\n%s", res.out)
 	}
 }
 
@@ -473,7 +496,7 @@ func (s stepEdits) Apply(env update.Env) ([]string, error) {
 		return nil, err
 	}
 	if s.stops {
-		return []string{s.file}, &update.Stop{Files: []update.Unsettled{{File: s.file, Why: "conflict"}}}
+		return []string{s.file}, &update.Stop{Files: []update.Unsettled{{File: s.file, Kind: update.Conflict}}}
 	}
 	return []string{s.file}, nil
 }
