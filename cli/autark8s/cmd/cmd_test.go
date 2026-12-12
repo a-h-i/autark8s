@@ -157,6 +157,26 @@ func TestAddHostNeedsItsFourFacts(t *testing.T) {
 	}
 }
 
+func TestAddHostTakesItsHardwareFromTheServerOrTheFlags(t *testing.T) {
+	root := t.TempDir()
+	if _, err := run(t, "init", root); err != nil {
+		t.Fatal(err)
+	}
+	for name, args := range map[string][]string{
+		"neither --from nor --address": {"--region", "fsn1.hetzner"},
+		"--from with --cpus":           {"--from", "198.51.100.10", "--region", "fsn1.hetzner", "--cpus", "4"},
+		"--from with no region":        {"--from", "198.51.100.10"},
+		"--from with a host name":      {"--from", "host.example.com", "--region", "fsn1.hetzner"},
+	} {
+		if _, err := run(t, append([]string{"--project", root, "add", "host", "host-1"}, args...)...); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if entries, _ := os.ReadDir(filepath.Join(root, "topology", "hosts")); len(entries) != 0 {
+		t.Errorf("wrote %d host files", len(entries))
+	}
+}
+
 func TestAddClusterTopologyTakesSeveralHosts(t *testing.T) {
 	root := t.TempDir()
 	if _, err := run(t, "init", root); err != nil {
