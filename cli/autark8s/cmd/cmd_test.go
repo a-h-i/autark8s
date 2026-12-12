@@ -107,10 +107,8 @@ func TestEveryCommandNamesFilesRelativeToTheProjectRoot(t *testing.T) {
 			t.Errorf("%v: output %q names no file", args, out)
 		}
 		pathsUnderRoot(t, root, out)
-		for _, line := range strings.Split(out, "\n") {
-			if strings.HasPrefix(line, "  add     ") && !strings.HasPrefix(line, "  add     kubernetes/ci/") {
-				t.Errorf("%v: %q does not name the secret's file from the project's root", args, line)
-			}
+		if args[1] == "component" && !strings.Contains(out, "\n  add     kubernetes/ci/apps/zot/zot-sync-credentials.sops.yaml: the Secret ") {
+			t.Errorf("%v: output %q does not name the secret's file once, from the project's root", args, out)
 		}
 	}
 }

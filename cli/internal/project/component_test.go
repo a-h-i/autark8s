@@ -6,6 +6,7 @@ package project
 import (
 	"bytes"
 	"errors"
+	"github.com/a-h-i/autark8s/cli/internal/component"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 	"os"
 	"path/filepath"
@@ -542,5 +543,24 @@ func TestImageAutomationTurnsOnFluxsControllersInTheClustersEntry(t *testing.T) 
 	}
 	if twice, _ := os.ReadFile(entry); string(twice) != string(after) {
 		t.Error("a second add changed the entry")
+	}
+}
+
+func TestCheckFitsRefusesWhatARequirementConflictOrNeedForbids(t *testing.T) {
+	root := clusterWithLayers(t, editedKustomization)
+	for _, layer := range []string{"configs", "apps"} {
+		if err := writeNew(filepath.Join(root, "kubernetes", "a", layer, "kustomization.yaml"), []byte("apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: []\n")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, want := range map[string]string{"app:arc-runners": "infra:actions-runner-controller", "infra:openbao": "infra:external-secrets"} {
+		c, _ := component.Find(name)
+		if err := checkFits(root, "a", c); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got %v, want a refusal naming %s", name, err, want)
+		}
+	}
+	c, _ := component.Find("infra:envoy-gateway")
+	if err := checkFits(root, "a", c); err != nil {
+		t.Errorf("a component with no conflict or need was refused: %v", err)
 	}
 }
