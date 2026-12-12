@@ -28,10 +28,9 @@ type CatLayer struct {
 	Tool  Part   `yaml:"tool"`
 }
 
-// Part is a named box with an optional logo file under design/assets/.
+// Part is a labelled box with an optional logo file under design/assets/.
 type Part struct {
 	Label string `yaml:"label"`
-	Name  string `yaml:"name"`
 	Logo  string `yaml:"logo"`
 }
 
@@ -182,18 +181,18 @@ func layersView(cat Catalogue, cfg LayersConfig, deployed map[string][]string) (
 		if c.Plumbing {
 			plumbing[c.Layer] = append(plumbing[c.Layer], c.Label)
 		} else {
-			shown[c.Layer] = append(shown[c.Layer], Component{Name: c.Label, Logo: c.Logo})
+			shown[c.Layer] = append(shown[c.Layer], Component{Label: c.Label, Logo: c.Logo})
 		}
 	}
 	view := LayersView{Title: cfg.Title, Description: cfg.Description, AppliedBy: cfg.AppliedBy, AlsoPrefix: cfg.AlsoPrefix}
 	slotPlaced := cfg.Slot.Label == ""
 	for _, l := range cat.Layers {
-		layer := Layer{Title: l.Title, Tool: Component{Name: l.Tool.Name, Logo: l.Tool.Logo}, Also: plumbing[l.ID]}
+		layer := Layer{Title: l.Title, Tool: Component{Label: l.Tool.Label, Logo: l.Tool.Logo}, Also: plumbing[l.ID]}
 		for _, p := range cat.Fixed[l.ID] {
-			layer.Components = append(layer.Components, Component{Name: p.Label, Logo: p.Logo})
+			layer.Components = append(layer.Components, Component{Label: p.Label, Logo: p.Logo})
 		}
 		if cfg.Slot.Label != "" && cfg.Slot.Layer == l.ID {
-			layer.Components = append(layer.Components, Component{Name: cfg.Slot.Label, Slot: true})
+			layer.Components = append(layer.Components, Component{Label: cfg.Slot.Label, Slot: true})
 			slotPlaced = true
 		}
 		layer.Components = append(layer.Components, shown[l.ID]...)

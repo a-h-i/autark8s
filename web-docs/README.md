@@ -92,7 +92,7 @@ When you add a doc, add it to `nav.yaml`, or add a pattern to `exclude`. A folde
 
 ```yaml
 layers:
-  - { id: apps, title: Apps, tool: { name: Flux, logo: flux/icon-color.svg } }
+  - { id: apps, title: Apps, tool: { label: Flux, logo: flux/icon-color.svg } }
 fixed:
   host: [{ label: AlmaLinux, logo: almalinux/icon-circle.svg }]
   node: [{ label: Talos Linux, logo: talos/logo.svg }]

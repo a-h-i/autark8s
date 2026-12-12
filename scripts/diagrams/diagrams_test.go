@@ -216,10 +216,10 @@ func TestANodeOnAnUnknownHostFails(t *testing.T) {
 func layersConfig(logo string) LayersView {
 	return LayersView{Title: "T", Description: "D", AppliedBy: "by", Layers: []Layer{{
 		Title: "One\ntwo",
-		Tool:  Component{Name: "Tool", Logo: logo},
+		Tool:  Component{Label: "Tool", Logo: logo},
 		Components: []Component{
-			{Name: "a"}, {Name: "b"}, {Name: "c"}, {Name: "d"}, {Name: "e"}, {Name: "f", Logo: logo},
-			{Name: "yours", Slot: true},
+			{Label: "a"}, {Label: "b"}, {Label: "c"}, {Label: "d"}, {Label: "e"}, {Label: "f", Logo: logo},
+			{Label: "yours", Slot: true},
 		},
 	}}}
 }
@@ -472,7 +472,7 @@ func TestTheViewUnitesClustersAndSplitsOutPlumbingAndHidden(t *testing.T) {
 	names := func(cs []Component) string {
 		var n []string
 		for _, c := range cs {
-			n = append(n, c.Name)
+			n = append(n, c.Label)
 		}
 		return strings.Join(n, ",")
 	}
@@ -499,7 +499,7 @@ func TestTheSlotAndTheFixedPartsComeBeforeTheDeployedComponentsOfTheirLayer(t *t
 	}
 	var got []string
 	for _, c := range view.Layers[0].Components {
-		got = append(got, c.Name)
+		got = append(got, c.Label)
 	}
 	if want := "F,Yours,A"; strings.Join(got, ",") != want {
 		t.Fatalf("got %v, want %s", got, want)
@@ -558,7 +558,7 @@ func TestAlsoLinesWrapAndAFlowTooWideFails(t *testing.T) {
 func writeCatalogueTree(t *testing.T, root string) {
 	t.Helper()
 	write(t, filepath.Join(root, "design", "assets", "l.svg"), "<svg/>")
-	write(t, filepath.Join(root, "web-docs", "components.yaml"), "layers: [{id: apps, title: Apps, tool: {name: Tool, logo: l.svg}}]\nfixed: {host: [], node: []}\ncomponents: {a: {label: A, layer: apps}}\n")
+	write(t, filepath.Join(root, "web-docs", "components.yaml"), "layers: [{id: apps, title: Apps, tool: {label: Tool, logo: l.svg}}]\nfixed: {host: [], node: []}\ncomponents: {a: {label: A, layer: apps}}\n")
 	k := filepath.Join(root, "examples", "reference", "kubernetes", "x")
 	write(t, filepath.Join(k, "controllers", "kustomization.yaml"), "resources: []\n")
 	write(t, filepath.Join(k, "configs", "kustomization.yaml"), "resources: []\n")

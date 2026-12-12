@@ -55,11 +55,11 @@ type LayersView struct {
 	Layers                                    []Layer
 }
 
-// Component is a box: a name, the logo file under design/assets/ it shows, and whether it marks a place for the reader's own.
+// Component is a box: a label, the logo file under design/assets/ it shows, and whether it marks a place for the reader's own.
 type Component struct {
-	Name string
-	Logo string
-	Slot bool
+	Label string
+	Logo  string
+	Slot  bool
 }
 
 // LogoStyle is how one logo file is drawn: cropped to its symbol, and on a light tile in dark mode.
