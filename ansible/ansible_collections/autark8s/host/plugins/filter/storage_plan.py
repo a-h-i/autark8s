@@ -2438,7 +2438,7 @@ def storage_wiring(observed, declared):
         if st["enc"]:
             u = o.luks[st["base"]]["uuid"]
             w["luks"].append({"vg": v, "device": st["base"], "uuid": u})
-            w["crypttab"].append(f"luks-{u} UUID={u} /etc/luks/{v}.key luks,nofail,x-systemd.device-timeout=10s")
+            w["crypttab"].append(f"luks-{u} UUID={u} /etc/luks/{v}.key luks,nofail,x-systemd.device-timeout=90s")
             w["units"].append(f"systemd-cryptsetup@{systemd_escape_path('luks-' + u)}.service")
         elif st["kind"] == "slice":
             w["units"].append(systemd_escape_path("/dev/disk/by-partuuid/" + st["partuuid"]) + ".device")

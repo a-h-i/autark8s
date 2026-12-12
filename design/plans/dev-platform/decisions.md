@@ -313,3 +313,20 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
 - **Cost:** any interface named `a8s*` is trusted. Only root can make one.
 - **Rejected:** a permanent binding per interface written by the daemon, which goes stale when a remove fails or the workstation restarts; re-applying after a reload, which a daemon that exits when idle cannot hear; rules of the daemon's own, which cannot override firewalld's reject.
 - **The lead's call, in the brief:** the daemon no longer binds each interface. It refuses to create a network while the binding is missing and says how to add it, as it does for forwarding.
+
+## 2026-12-11: a force reboot is `server reset`
+
+- **Decided (Ahmed, on the worker's proposal; #269):** the command is `autark8s-dev server reset <id>`, the request `POST /v1/servers/{id}/reset`.
+- **Why:** it is a provider's word for a hardware reset and QEMU's own. `restart` would suggest a clean reboot.
+- **How it works (the lead, in the brief and after review):** QEMU resets the VM in place; when its control socket does not answer, the engine cuts the power and starts the server again. Stopping a server's unit is always a power cut, bounded at 5 seconds; a clean shutdown is asked of the guest first.
+
+## 2026-12-11: the test laptop is shared, and one live proof runs at a time
+
+- **Found:** two workers each started a live proof on the test laptop in the same second, and one's cleanup removed the other's install. The same afternoon the proofs' firewalld and Docker restarts very likely took down another project's containers there.
+- **How to apply (lead):** one worker at a time has the laptop for a live proof. A run that reloads or restarts firewalld, restarts Docker, loads `br_netfilter` or reboots is cleared with the laptop's other users first.
+- **In hand (#270):** both live proofs hold one lock for the whole run.
+
+## 2026-12-11: the vSwitch commands' names
+
+- **Confirmed (Ahmed, #281):** `vswitch create|ls|show|attach|detach|rm`; create takes `--namespace`, `--name`, `--vlan` and `--gateway`; attach and detach take the vSwitch's ID, then the server's.
+- **Decided (the lead, in the brief; from design section 4):** the engine does not configure a guest for a vSwitch. A server tags the VLAN itself, as on real hardware.

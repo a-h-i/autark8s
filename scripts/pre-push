@@ -16,7 +16,10 @@
 # its reference project.
 #
 # The copy borrows what the checkout has already downloaded: the Ansible
-# collections and the kubeconform schemas. OpenTofu's providers are cached in
+# collections and the kubeconform schemas. The collections are installed first
+# (`mise run ansible-deps`) when the checkout lacks them or its
+# ansible/requirements.yml is newer than their last install, unless
+# ANSIBLE_COLLECTIONS_PATH names others. OpenTofu's providers are cached in
 # the main checkout's .cache/tofu-providers, which every worktree shares.
 #
 # What the checks and tests leave in TMPDIR goes with the copy, also when a
@@ -52,6 +55,13 @@ common=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir) || di
 [[ $common == */.git ]] && main=${common%/.git} || main=$root
 providers=${TF_PLUGIN_CACHE_DIR:-$main/.cache/tofu-providers}
 mkdir -p -- "$providers" || die "can't create $providers"
+installed=$root/ansible/collections/.installed
+if [[ -z ${ANSIBLE_COLLECTIONS_PATH:-} && -e $root/ansible/requirements.yml ]] \
+  && [[ ! -e $installed || $root/ansible/requirements.yml -nt $installed ]]; then
+  echo "pre-push: installing the Ansible collections (mise run ansible-deps)" >&2
+  mise -C "$root" run ansible-deps </dev/null >&2 || die "mise run ansible-deps failed: nothing was checked"
+  mkdir -p -- "${installed%/*}" && touch -- "$installed" || die "can't write $installed"
+fi
 
 checked=" "
 status=0

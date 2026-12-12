@@ -40,7 +40,7 @@ kustomize = "5.8.3"
 kubeconform = "0.8.0"
 # flux-operator renders the Flux Operator's ResourceSets offline; its version must equal the one
 # the cluster runs (the lb-pools check).
-flux-operator = "0.64.0"
+flux-operator = "0.64.1"
 # alloy validates the Alloy configs the clusters build (the alloy-syntax check).
 "aqua:grafana/alloy" = "1.22.0"
 # promtool checks the alert expressions (the alert-rules check).

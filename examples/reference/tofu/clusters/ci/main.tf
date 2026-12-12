@@ -18,7 +18,7 @@ variable "build_dir" {
 }
 
 module "cluster" {
-  source       = "oci://ghcr.io/a-h-i/autark8s/tofu//cluster?tag=v0.0.2"
+  source       = "oci://ghcr.io/a-h-i/autark8s/tofu//cluster?tag=v0.0.4"
   project_dir  = "${path.module}/../../.."
   cluster      = local.cluster
   talos_client = var.talos_client
