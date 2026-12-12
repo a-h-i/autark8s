@@ -28,11 +28,11 @@ type Legend struct {
 }
 
 type LayersConfig struct {
-	Title       string `yaml:"title"`
-	Description string `yaml:"description"`
-	AppliedBy   string `yaml:"applied_by"`
-	AlsoPrefix  string `yaml:"also_prefix"`
-	Slot        Slot   `yaml:"slot"`
+	Title          string `yaml:"title"`
+	Description    string `yaml:"description"`
+	AppliedBy      string `yaml:"applied_by"`
+	PlumbingPrefix string `yaml:"plumbing_prefix"`
+	Slot           Slot   `yaml:"slot"`
 }
 
 // Slot is a box that marks the place of the reader's own components, in the layer with this id.
@@ -41,18 +41,18 @@ type Slot struct {
 	Label string `yaml:"label"`
 }
 
-// Layer is one row of the layers diagram: its boxes, the tool that applies it, and the supporting work listed under them.
+// Layer is one row of the layers diagram: its boxes, the tool that applies it, and the plumbing listed under them.
 type Layer struct {
 	Title      string
 	Tool       Component
 	Components []Component
-	Also       []string
+	Plumbing   []string
 }
 
 // LayersView is what the layers diagram draws.
 type LayersView struct {
-	Title, Description, AppliedBy, AlsoPrefix string
-	Layers                                    []Layer
+	Title, Description, AppliedBy, PlumbingPrefix string
+	Layers                                        []Layer
 }
 
 // Component is a box: a label, the logo file under design/assets/ it shows, and whether it marks a place for the reader's own.

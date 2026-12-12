@@ -482,7 +482,7 @@ func TestTheViewUnitesClustersAndSplitsOutPlumbingAndHidden(t *testing.T) {
 	if got := names(view.Layers[1].Components); got != "B" {
 		t.Errorf("services: %s", got)
 	}
-	if got := strings.Join(view.Layers[1].Also, ","); got != "P" {
+	if got := strings.Join(view.Layers[1].Plumbing, ","); got != "P" {
 		t.Errorf("also: %s", got)
 	}
 	if got := names(view.Layers[2].Components); got != "AlmaLinux" {
@@ -516,7 +516,7 @@ func TestPlumbingIsListedUnderTheLayerItNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(view.Layers[0].Also, ",") + "|" + strings.Join(view.Layers[1].Also, ","); got != "Q|P" {
+	if got := strings.Join(view.Layers[0].Plumbing, ",") + "|" + strings.Join(view.Layers[1].Plumbing, ","); got != "Q|P" {
 		t.Fatalf("got %s", got)
 	}
 }

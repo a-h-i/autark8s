@@ -43,7 +43,7 @@ components:
   alloy: { label: Alloy, layer: services, logo: alloy/logo.svg }
   openbao: { label: OpenBao, layer: services, logo: openbao/icon.svg }
   external-secrets: { label: external-secrets, layer: services, logo: external-secrets/icon-color.svg }
-  # Supporting work, shown as a line of its own
+  # Plumbing, shown as a line of its own
   kube-state-metrics: { label: kube-state-metrics, layer: services, plumbing: true }
   metrics-server: { label: metrics-server, layer: services, plumbing: true }
   kubelet-csr-approver: { label: kubelet-csr-approver, layer: services, plumbing: true }

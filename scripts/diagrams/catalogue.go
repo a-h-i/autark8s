@@ -34,7 +34,7 @@ type Part struct {
 	Logo  string `yaml:"logo"`
 }
 
-// CatComponent is one id: shown in a layer, listed as supporting work, or hidden.
+// CatComponent is one id: shown in a layer, listed as plumbing, or hidden.
 type CatComponent struct {
 	Label    string `yaml:"label"`
 	Layer    string `yaml:"layer"`
@@ -185,10 +185,10 @@ func layersView(cat Catalogue, cfg LayersConfig, deployed map[string][]string) (
 			shown[c.Layer] = append(shown[c.Layer], Component{Label: c.Label, Logo: c.Logo})
 		}
 	}
-	view := LayersView{Title: cfg.Title, Description: cfg.Description, AppliedBy: cfg.AppliedBy, AlsoPrefix: cfg.AlsoPrefix}
+	view := LayersView{Title: cfg.Title, Description: cfg.Description, AppliedBy: cfg.AppliedBy, PlumbingPrefix: cfg.PlumbingPrefix}
 	slotPlaced := cfg.Slot.Label == ""
 	for _, l := range cat.Layers {
-		layer := Layer{Title: l.Title, Tool: Component{Label: l.Tool.Label, Logo: l.Tool.Logo}, Also: plumbing[l.ID]}
+		layer := Layer{Title: l.Title, Tool: Component{Label: l.Tool.Label, Logo: l.Tool.Logo}, Plumbing: plumbing[l.ID]}
 		for _, p := range cat.Fixed[l.ID] {
 			layer.Components = append(layer.Components, Component{Label: p.Label, Logo: p.Logo})
 		}

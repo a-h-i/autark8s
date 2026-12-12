@@ -67,8 +67,8 @@ func renderLayers(cfg LayersView, logos logoSource) ([]byte, error) {
 	for i, l := range cfg.Layers {
 		rows := (len(l.Components) + chipsPerRow - 1) / chipsPerRow
 		heights[i] = float64(rows)*chipHeight + float64(rows-1)*chipGap + 28
-		if len(l.Also) > 0 {
-			lines, err := wrapAlso(cfg.AlsoPrefix, l.Also, chipsRight-chipsLeft)
+		if len(l.Plumbing) > 0 {
+			lines, err := wrapAlso(cfg.PlumbingPrefix, l.Plumbing, chipsRight-chipsLeft)
 			if err != nil {
 				return nil, fmt.Errorf("layer %s: %w", l.Title, err)
 			}
