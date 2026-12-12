@@ -8,7 +8,6 @@ import (
 	"embed"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -30,8 +29,6 @@ var (
 	zonePattern          = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$`)
 	resourceGroupPattern = regexp.MustCompile(`^[A-Za-z0-9_.()-]{1,90}$`)
 )
-
-var bucketPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`)
 
 // TofuRoot is what a cluster's OpenTofu root is written from.
 type TofuRoot struct {
@@ -95,15 +92,8 @@ func (t TofuRoot) validate() error {
 		return fmt.Errorf("zone %q is not a DNS name", t.DNSZone)
 	case t.DNSResourceGroup != "" && !resourceGroupPattern.MatchString(t.DNSResourceGroup):
 		return fmt.Errorf("resource group %q is not a resource group's name", t.DNSResourceGroup)
-	case !bucketPattern.MatchString(t.StateBucket):
-		return fmt.Errorf("state bucket %q is not a bucket's name", t.StateBucket)
-	case !regionPattern.MatchString(t.StateRegion):
-		return fmt.Errorf("state region %q is not a region's name", t.StateRegion)
 	}
-	if u, err := url.Parse(t.StateEndpoint); err != nil || u.Scheme != "https" || u.Host == "" || strings.ContainsAny(t.StateEndpoint, "\"$") {
-		return fmt.Errorf("state endpoint %q is not an https URL", t.StateEndpoint)
-	}
-	return nil
+	return stateLocation{t.StateBucket, t.StateRegion, t.StateEndpoint}.validate()
 }
 
 // AddClusterTofu writes the cluster's OpenTofu root into the project at root: the state's backend,

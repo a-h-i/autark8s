@@ -24,8 +24,6 @@ var hostTemplate = template.Must(template.New("host").Funcs(template.FuncMap{"qu
 
 var namePattern = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 
-var regionPattern = regexp.MustCompile(`^[a-z][a-z0-9-.]*$`)
-
 var driveIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:+-]*$`)
 
 var macPattern = regexp.MustCompile(`^[0-9a-f]{2}(:[0-9a-f]{2}){5}$`)
@@ -51,10 +49,11 @@ func (h Host) validate() error {
 	switch {
 	case !namePattern.MatchString(h.Name):
 		return fmt.Errorf("name %q: lower-case letters, digits and dashes, starting with a letter", h.Name)
-	case !regionPattern.MatchString(h.Region):
-		return fmt.Errorf("region %q: lower-case letters, digits, dashes and dots, starting with a letter", h.Region)
 	case len(h.Hardware.CPUs) < 1:
 		return errors.New("cpus must be 1 or more")
+	}
+	if err := checkRegion(h.Region); err != nil {
+		return err
 	}
 	if err := h.Hardware.validate(); err != nil {
 		return err

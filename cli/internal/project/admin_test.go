@@ -308,7 +308,7 @@ func TestSetStateWritesTheBucketAndRefusesWhatTheSchemaWould(t *testing.T) {
 	if err != nil || s.State.Bucket != "other-state" || s.State.Region != "region-2" || s.State.Endpoint != "https://s3.region-2.example.com" {
 		t.Errorf("%+v, %v", s.State, err)
 	}
-	for _, bad := range [][3]string{{"Tofu_State", "region-1", "https://s3.example.com"}, {"tofu-state", "Region 1", "https://s3.example.com"}, {"tofu-state", "region-1", "http://s3.example.com"}} {
+	for _, bad := range [][3]string{{"Tofu_State", "region-1", "https://s3.example.com"}, {"tofu-state", "Region 1", "https://s3.example.com"}, {"tofu-state", "region-1", "http://s3.example.com"}, {"tofu-state", "region-1", "https://s3.example.com/a$b"}, {"tofu-state", "region-1", "https://s3.example.com/a\"b"}} {
 		if err := SetState(root, bad[0], bad[1], bad[2]); err == nil {
 			t.Errorf("%v was accepted", bad)
 		}
