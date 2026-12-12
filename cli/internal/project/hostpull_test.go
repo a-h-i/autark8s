@@ -241,3 +241,36 @@ func TestCheckCPUsComparesTheServersCPUsWithThePools(t *testing.T) {
 		t.Error("the file changed")
 	}
 }
+
+func TestReplaceHardwareKeepsTheKeysAfterTheBlock(t *testing.T) {
+	content := strings.Replace(keptHostFile, "\nstorage:", "\n# How the drives are used.\nstorage:", 1) + "notes: kept\n"
+	path := writeHostFile(t, content)
+	hw, _, _ := parseHardware(dedicatedServer)
+	if _, err := replaceHardware(path, hw); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(path)
+	if err := sameOutsideHardware([]byte(content), got); err != nil {
+		t.Error(err)
+	}
+	if !strings.HasSuffix(string(got), content[strings.Index(content, "\n# How the drives"):]) {
+		t.Errorf("the lines after the hardware block changed:\n%s", got)
+	}
+}
+
+func TestSameOutsideHardwareRefusesAKeyTheBlockSwallowed(t *testing.T) {
+	before := "name: host-1\nhardware:\n  memory_mib: 1\nstorage:\n  system: { on: a }\n"
+	for name, after := range map[string]string{
+		"re-nested": "name: host-1\nhardware:\n  memory_mib: 2\n  storage:\n    system: { on: a }\n",
+		"dropped":   "name: host-1\nhardware:\n  memory_mib: 2\n",
+		"changed":   "name: host-1\nhardware:\n  memory_mib: 2\nstorage:\n  system: { on: b }\n",
+	} {
+		err := sameOutsideHardware([]byte(before), []byte(after))
+		if err == nil || !strings.Contains(err.Error(), "storage") {
+			t.Errorf("%s: err = %v, want one naming storage", name, err)
+		}
+	}
+	if err := sameOutsideHardware([]byte(before), []byte("name: host-1\n# a comment\nhardware:\n  memory_mib: 2\nstorage:\n  system: {on: a}\n")); err != nil {
+		t.Errorf("refused a change only to the hardware block and layout: %v", err)
+	}
+}

@@ -97,6 +97,9 @@ func replaceHardware(path string, hw Hardware) ([]string, error) {
 	if !reflect.DeepEqual(written, hw) {
 		return nil, fmt.Errorf("%s: the file with the new hardware block reads back as %+v, not %+v; nothing was written", path, written, hw)
 	}
+	if err := sameOutsideHardware(raw, out); err != nil {
+		return nil, fmt.Errorf("%s: %w; nothing was written", path, err)
+	}
 	info, err := os.Stat(path)
 	if err != nil {
 		return nil, err
@@ -123,6 +126,35 @@ func hardwareSpan(raw []byte) (start, end int, err error) {
 		end++
 	}
 	return offsetOfLine(raw, yamledit.Key(top, "hardware").Line), end, nil
+}
+
+// sameOutsideHardware fails when a top-level key other than hardware decodes differently in before and after.
+func sameOutsideHardware(before, after []byte) error {
+	var a, b map[string]any
+	if err := yaml.Unmarshal(before, &a); err != nil {
+		return err
+	}
+	if err := yaml.Unmarshal(after, &b); err != nil {
+		return err
+	}
+	keys := map[string]bool{}
+	for k := range a {
+		keys[k] = true
+	}
+	for k := range b {
+		keys[k] = true
+	}
+	var differ []string
+	for k := range keys {
+		if k != "hardware" && !reflect.DeepEqual(a[k], b[k]) {
+			differ = append(differ, k)
+		}
+	}
+	if len(differ) > 0 {
+		sort.Strings(differ)
+		return fmt.Errorf("the new hardware block would change %s", strings.Join(differ, ", "))
+	}
+	return nil
 }
 
 // offsetOfLine is the byte offset in raw of the start of line n, counted from 1.
