@@ -77,14 +77,13 @@ func (o Options) inTargetsCLI(tag string, args []string, do func(*state) error) 
 		return o.handOff(tag, args)
 	}
 	st, err := loadState(o.Root)
-	if err != nil {
-		return err
-	}
-	if st == nil {
+	if errors.Is(err, errNoUpdate) {
 		if err := removeState(o.Root); err != nil {
 			return err
 		}
 		return errNoUpdate
+	} else if err != nil {
+		return err
 	}
 	return do(st)
 }

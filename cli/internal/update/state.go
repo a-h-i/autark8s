@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -103,15 +104,15 @@ func stateFile(root string) (string, error) {
 	return filepath.Join(dir, stateDir, "state.json"), nil
 }
 
-// loadState returns the update in progress, or nil when there is none.
+// loadState returns the update in progress, or errNoUpdate when there is none.
 func loadState(root string) (*state, error) {
 	path, err := stateFile(root)
 	if err != nil {
 		return nil, err
 	}
 	raw, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return nil, nil
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, errNoUpdate
 	} else if err != nil {
 		return nil, err
 	}
@@ -185,8 +186,10 @@ func (st *state) saveIfStored(root string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := os.Stat(path); err != nil {
+	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
 		return nil
+	} else if err != nil {
+		return err
 	}
 	return st.save(root)
 }

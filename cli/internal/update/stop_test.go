@@ -6,6 +6,7 @@ package update_test
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -389,6 +390,30 @@ func TestAStepThatFailsAfterContinueCanBeContinuedAgainWithOneCommitPerVersion(t
 	}
 	if _, err := os.Stat(stateDir(root)); !os.IsNotExist(err) {
 		t.Error("the state is still there after the update ended")
+	}
+}
+
+// stepLocksState is a step that makes the state's folder unreadable, then fails.
+type stepLocksState struct{}
+
+func (stepLocksState) Apply(env update.Env) ([]string, error) {
+	if err := os.Chmod(stateDir(env.Root), 0); err != nil {
+		return nil, err
+	}
+	return nil, errors.New("network down")
+}
+
+func TestAStepThatFailsWhenTheStateCannotBeCheckedReportsBoth(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	snapshots := stopsAt("v0.0.4", false)
+	snapshots["v0.0.5"] = update.Snapshot{Steps: []update.Step{update.PinStep{}, stepLocksState{}}}
+	o := update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4", "v0.0.5"), Snapshots: snapshots, Yes: true}
+	stoppedAtV004(t, root, o)
+	t.Cleanup(func() { _ = os.Chmod(stateDir(root), 0o755) })
+
+	_, err := runWith(t, root, o, update.Continue)
+	if err == nil || !strings.Contains(err.Error(), "network down") || !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("error %v, want the step's and the state's", err)
 	}
 }
 
