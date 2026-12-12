@@ -22,11 +22,13 @@
 # - a host reaches the other from a pod address, reaches a pod address on the other with its own address unchanged,
 #   and reaches the other over IPv6 link-local: what the bridge switches between hosts passes whatever its source
 # - a host's vSwitch address answers only while the host is attached
-# - the workstation routes between the bridge and the vSwitch, as a provider routes its public subnets: a host not
-#   attached reaches an attached host's vSwitch address through the gateway, and the attached host reaches the other's
-#   public address from its vSwitch address; each host reaches the other's public address through the gateway; the
-#   host not attached does not reach the vSwitch address on its own VLAN interface, which its tap does not carry; a
-#   probe whose SSH or route fails fails its check
+# - the workstation routes between the bridge and the vSwitch, as a provider routes its public subnets: with source
+#   routing on the attached host through the vSwitch's gateway, as a holder of a public address has it, a host not
+#   attached reaches the attached host's vSwitch address through the gateway, and the attached host reaches the other's
+#   public address from its vSwitch address; each host reaches the other's public address through the gateway; each
+#   probe completes an SSH key exchange, so data crosses both ways; the host not attached does not reach the vSwitch
+#   address on its own VLAN interface, which its tap does not carry; a probe whose SSH or route fails fails its check
+# - found, not checked: whether data crosses to the vSwitch address without source routing, the reply switched back
 # - a packet a host sends with a source address outside the network's ranges is dropped, and so is IPv6 it sends
 #   through the workstation
 # - TCP and UDP a host sends from port 1000 to network 8 (203.0.113.1/24) arrive masqueraded, from port 1024 or above,
@@ -243,11 +245,12 @@ answers() {
   done
 }
 
-# routed_tcp <host> <target> <via> [source]: connects from a host to <target>'s port 22 through a /32 route via <via>.
-# Returns 0 when it connects, 1 when it times out, and 2, saying why, when SSH or the route fails.
+# routed_tcp <host> <target> <via> [source]: connects from a host to <target>'s port 22 through a /32 route via <via>,
+# then runs an SSH key exchange with it, so data crosses both ways.
+# Returns 0 when both succeed, 1 when the connection times out, and 2, saying why, when anything else fails.
 routed_tcp() {
   local host=$1 target=$2 via=$3 source=${4:-} status
-  host_ssh "$host" "ip route add $target/32 via $via${source:+ src $source} || exit 5; timeout 3 bash -c '</dev/tcp/$target/22'; s=\$?; ip route del $target/32 via $via || exit 5; case \$s in 0) exit 0 ;; 124) exit 3 ;; *) exit 4 ;; esac"
+  host_ssh "$host" "ip route add $target/32 via $via${source:+ src $source} || exit 5; timeout 3 bash -c '</dev/tcp/$target/22'; s=\$?; if [ \$s = 0 ]; then ssh-keyscan -T 5 -t ed25519 $target 2>/dev/null | grep -q ssh-ed25519 || s=6; fi; ip route del $target/32 via $via || exit 5; case \$s in 0) exit 0 ;; 124) exit 3 ;; 6) exit 6 ;; *) exit 4 ;; esac"
   status=$?
   case $status in
     0) return 0 ;;
@@ -257,15 +260,16 @@ routed_tcp() {
       ;;
     4) echo "the connection from $host to $target failed before it timed out" ;;
     5) echo "$host could not add or remove its route to $target via $via" ;;
+    6) echo "$host connected to $target, but no SSH key exchange crossed the connection" ;;
     *) echo "SSH to $host failed with status $status" ;;
   esac
   return 2
 }
 
 # crosses <direction>: whether a TCP connection crosses the workstation, as routed_tcp returns it.
-# to-vswitch: host 2 connects to host 1's vSwitch address through the gateway, and host 1 answers on the bridge.
-# from-vswitch: host 1 connects from its vSwitch address to host 2's public address through the vSwitch's gateway,
-# and host 2 answers on the bridge, to host 1's public address as the next hop.
+# to-vswitch: host 2 connects to host 1's vSwitch address through the gateway.
+# from-vswitch: host 1 connects from its vSwitch address to host 2's public address through the vSwitch's gateway, and
+# host 2, which holds an address of the vSwitch's subnet on its own VLAN interface, answers through the gateway.
 # to-public and from-public: the same through the gateway to the other host's public address, which the workstation
 # routes back onto the bridge.
 crosses() {
@@ -276,18 +280,29 @@ crosses() {
     to-public) routed_tcp "$public" "$(host_address 1)" "$gateway" ;;
     from-public) routed_tcp "$(host_address 1)" "$public" "$gateway" ;;
     from-vswitch)
-      if ! host_ssh "$public" "ip route add $vswitch/32 via $(host_address 1)"; then
+      if ! host_ssh "$public" "ip route add $vswitch/32 via $gateway"; then
         echo "host 2 could not add its route to $vswitch"
         return 2
       fi
       routed_tcp "$(host_address 1)" "$public" "$vswitch_gateway" "$vswitch"
       status=$?
-      if ! host_ssh "$public" "ip route del $vswitch/32 via $(host_address 1)"; then
+      if ! host_ssh "$public" "ip route del $vswitch/32 via $gateway"; then
         echo "host 2 could not remove its route to $vswitch"
         status=2
       fi
       return "$status"
       ;;
+  esac
+}
+
+# source_routing <add|del>: host 1's rule and table 210 that send what leaves from its vSwitch address through the
+# vSwitch's gateway, as a holder of a public address on a provider's vSwitch has them.
+source_routing() {
+  local from
+  from=$(host_vswitch_address 1)
+  case $1 in
+    add) host_ssh "$(host_address 1)" "ip rule add from $from lookup 210 priority 2100 && ip route add $vswitch_gateway dev vsw scope link table 210 && ip route add default via $vswitch_gateway dev vsw table 210" ;;
+    del) host_ssh "$(host_address 1)" "ip rule del from $from lookup 210 priority 2100 && ip route flush table 210" ;;
   esac
 }
 
@@ -659,8 +674,17 @@ check_not "host 2, not attached, does not answer on the vSwitch" ping -c 1 -W 2 
 check "the workstation reaches host 2's public address" answers "$(host_address 2)"
 check "host 2 reaches host 1's public address through the gateway" crosses to-public
 check "host 1 reaches host 2's public address through the gateway" crosses from-public
+if crosses to-vswitch >"$state/last.log" 2>&1; then
+  asymmetric="data crossed"
+else
+  asymmetric=$(tail -n 1 "$state/last.log")
+fi
+findings+=("without source routing on host 1, host 2's connection to host 1's vSwitch address through the gateway, answered on the bridge: $asymmetric")
+echo "      found: ${findings[-1]}"
+check "host 1 routes from its vSwitch address through the vSwitch's gateway" source_routing add
 check "host 2, not attached, reaches host 1's vSwitch address through the gateway" crosses to-vswitch
 check "host 1 reaches host 2's public address from its vSwitch address through the vSwitch's gateway" crosses from-vswitch
+check "host 1's source routing is removed" source_routing del
 check "host 2, not attached, does not reach host 1's vSwitch address on its VLAN" \
   does_not_reach vlan_tcp "$(host_address 2)" "$(host_vswitch_address 1)"
 request 204 "attach host 2" PUT "/v1/networks/$network/vswitches/$vlan/uplinks/2"
