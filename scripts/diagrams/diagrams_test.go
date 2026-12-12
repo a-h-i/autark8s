@@ -580,8 +580,8 @@ func TestAnEntryWithNoUsableIDFailsAndNamesIt(t *testing.T) {
 
 func TestACatalogueEntryWithAnUnknownKeyFailsAndNamesTheFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "components.yaml")
-	write(t, path, "layers: []\ncomponents: {a: {label: A, layer: apps, plumbng: true}}\n")
-	if _, err := loadCatalogue(path); err == nil || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "plumbng") {
+	write(t, path, "layers: []\n# a comment\ncomponents:\n  a: {label: A, layer: apps, plumbng: true}\n")
+	if _, err := loadCatalogue(path); err == nil || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "plumbng") || !strings.Contains(err.Error(), "a (line 4)") {
 		t.Fatalf("got %v", err)
 	}
 }

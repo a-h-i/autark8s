@@ -49,7 +49,7 @@ func (o *ordered[T]) UnmarshalYAML(n *yaml.Node) error {
 		}
 		var val T
 		if err := decodeStrict(data, &val); err != nil {
-			return fmt.Errorf("%s: %w", key, err)
+			return fmt.Errorf("%s (line %d): %w", key, n.Content[i].Line, err)
 		}
 		*o = append(*o, entry[T]{Key: key, Val: val})
 	}
