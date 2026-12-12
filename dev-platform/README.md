@@ -22,19 +22,20 @@ go vet ./...
 
 ```text
 dev-platform/
-├── protocol/                    the wire types every component shares, and a client: JSON over HTTP on a Unix domain socket
+├── protocol/                    the wire types every component shares, and the socket transport both clients hold: JSON over HTTP on a Unix domain socket
 ├── cmd/autark8s-dev-netd/       the network daemon's command: takes the socket from systemd, serves, exits when idle
 ├── cmd/autark8s-dev-engined/    the engine's command: takes the socket from systemd, opens the record, serves, exits when idle
 ├── cmd/autark8s-dev/            the CLI: a thin client of the engine's protocol
+├── internal/serve/              the activated socket, the idle exit, the routes as JSON with a timeout each, the error envelope
 ├── internal/netd/               what the network daemon does
-│   ├── server.go                the ten requests as HTTP, the caller's user from the socket, the idle exit
+│   ├── server.go                the ten requests as HTTP, the caller's user from the socket
 │   ├── manager.go               each request, held to its limit
 │   ├── ownership.go             what an interface is to the caller: missing, left over, theirs, another user's, not the daemon's
 │   ├── limits.go                the limits: names, numbers, address ranges, domains
 │   ├── system.go                the workstation, as an interface
 │   └── linux.go                 the workstation through its own tools
 ├── internal/engine/             what the engine does
-│   ├── server.go                the engine's requests as HTTP, the idle exit
+│   ├── server.go                the engine's requests as HTTP
 │   ├── engine.go                each request: the record first, then the network daemon
 │   ├── store.go                 the record in SQLite, and its schema's migrations
 │   ├── servers.go               each server request: the record, the server's files, its uplink, its VM
