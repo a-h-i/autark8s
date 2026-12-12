@@ -155,7 +155,6 @@ func TestRemoveUplinkRefusals(t *testing.T) {
 		reason        string
 	}{
 		{name: "a host outside the range", host: 1000, code: protocol.CodeInvalid, reason: "0 to 999"},
-		{name: "no such network", network: 3, host: 1, code: protocol.CodeNotFound, reason: "network 3 does not exist"},
 		{
 			name: "a tap the daemon did not make", host: 9,
 			tap:  &Link{Name: "a8s0-h9", Kind: "tun", Master: "a8s0"},
@@ -248,7 +247,6 @@ func TestRemoveVSwitchRefusals(t *testing.T) {
 		reason        string
 	}{
 		{name: "a VLAN outside the range", vlan: 4092, code: protocol.CodeRefused, reason: "4000 to 4091"},
-		{name: "no such network", network: 3, vlan: 4000, code: protocol.CodeNotFound, reason: "network 3 does not exist"},
 		{
 			name: "a VLAN interface the daemon did not make", vlan: 4005,
 			link: &Link{Name: "a8s0.4005", Kind: "vlan", Parent: "a8s0", VLAN: 4005, Alias: "mine"},

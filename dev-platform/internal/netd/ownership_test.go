@@ -127,13 +127,13 @@ func TestEachRequestAnswersByWhatTheNetworkIsToItsCaller(t *testing.T) {
 		"create network": {ok, ok, ok, othersNetwork, foreignBridge, ok},
 		"remove network": {ok, ok, ok, othersNetwork, foreignBridge, ok},
 		"create uplink":  {noNetwork, noNetwork, ok, othersNetwork, foreignBridge, ok},
-		"remove uplink":  {noNetwork, noNetwork, ok, othersNetwork, foreignBridge, ok},
+		"remove uplink":  {ok, ok, ok, othersNetwork, foreignBridge, ok},
 		"create vSwitch": {noNetwork, noNetwork, ok, othersNetwork, foreignBridge, ok},
-		"remove vSwitch": {noNetwork, noNetwork, ok, othersNetwork, foreignBridge, ok},
+		"remove vSwitch": {ok, ok, ok, othersNetwork, foreignBridge, ok},
 		"attach host 9":  {noNetwork, noNetwork, noUplink, othersNetwork, foreignBridge, noUplink},
-		"detach host 9":  {noNetwork, noNetwork, noUplink, othersNetwork, foreignBridge, noUplink},
+		"detach host 9":  {ok, ok, ok, othersNetwork, foreignBridge, ok},
 		"attach host 1":  {noNetwork, noNetwork, noVSwitch, othersNetwork, foreignBridge, noVSwitch},
-		"detach host 1":  {noNetwork, noNetwork, noVSwitch, othersNetwork, foreignBridge, noVSwitch},
+		"detach host 1":  {ok, ok, ok, othersNetwork, foreignBridge, ok},
 		"route domain":   {noNetwork, noNetwork, ok, othersNetwork, foreignBridge, ok},
 		"remove domain":  {noNetwork, noNetwork, ok, othersNetwork, foreignBridge, ok},
 	}
@@ -185,7 +185,7 @@ func TestEachRequestAnswersByWhatTheTapIsToItsCaller(t *testing.T) {
 			{ok, true}, {noUplink, true}, {noUplink, true}, {ok, true},
 		},
 		"detach host 9": {
-			{noUplink, false}, {noUplink, true}, {ok, true}, {noUplink, true},
+			{ok, false}, {ok, true}, {ok, true}, {ok, true},
 			{ok, true}, {noUplink, true}, {noUplink, true}, {ok, true},
 		},
 		"remove network": {
@@ -231,7 +231,7 @@ func TestEachRequestAnswersByWhatTheVSwitchIsToItsCaller(t *testing.T) {
 		"create vSwitch": {{ok, true}, {ok, true}, {ok, true}, {ok, true}, {foreignVSwitch, false}},
 		"remove vSwitch": {{ok, false}, {ok, false}, {foreignVSwitch, false}, {ok, false}, {foreignVSwitch, false}},
 		"attach host 1":  {{noVSwitch, false}, {noVSwitch, false}, {noVSwitch, false}, {ok, true}, {noVSwitch, false}},
-		"detach host 1":  {{noVSwitch, false}, {noVSwitch, false}, {noVSwitch, false}, {ok, true}, {noVSwitch, false}},
+		"detach host 1":  {{ok, false}, {ok, false}, {ok, false}, {ok, true}, {noVSwitch, false}},
 	}
 	for name, want := range answers {
 		for i, s := range vswitchSituations {

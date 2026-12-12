@@ -182,16 +182,13 @@ func (m *Manager) Attach(ctx context.Context, network, vlan, host int, uid uint3
 	return m.sys.AddPortVLAN(ctx, tap, vlan)
 }
 
-// Detach removes a vSwitch's VLAN from a host's uplink, on uid's network.
+// Detach removes a vSwitch's VLAN from a host's uplink, on uid's network; with any of the three gone, it is done.
 func (m *Manager) Detach(ctx context.Context, network, vlan, host int, uid uint32) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	tap, gone, err := m.attachment(ctx, network, vlan, host, uid)
-	switch {
-	case err != nil:
+	if err != nil || gone != nil {
 		return err
-	case gone != nil:
-		return gone
 	}
 	return m.sys.DeletePortVLAN(ctx, tap, vlan)
 }
@@ -263,14 +260,15 @@ func (m *Manager) RemoveDomain(ctx context.Context, network int, domain string, 
 }
 
 // RemoveUplink removes a host's tap from uid's network, detached from every vSwitch first; a tap held open is kept.
+// With the network or the tap gone, it is done.
 func (m *Manager) RemoveUplink(ctx context.Context, network, host int, uid uint32) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := checkHostID(host); err != nil {
 		return err
 	}
-	links, bridge, err := m.ownNetwork(ctx, network, uid)
-	if err != nil {
+	links, bridge, present, err := m.network(ctx, network, uid)
+	if err != nil || !present {
 		return err
 	}
 	name := protocol.TapName(network, host)
@@ -299,15 +297,16 @@ func (m *Manager) RemoveUplink(ctx context.Context, network, host int, uid uint3
 	return m.sys.DeleteLink(ctx, name)
 }
 
-// RemoveVSwitch removes a VLAN interface of uid's network, with its gateways and every host's attachment to it.
+// RemoveVSwitch removes a VLAN interface of uid's network, with its gateways and every host's attachment to it; with
+// the network gone, it is done.
 func (m *Manager) RemoveVSwitch(ctx context.Context, network, vlan int, uid uint32) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := checkVLAN(vlan); err != nil {
 		return err
 	}
-	links, bridge, err := m.ownNetwork(ctx, network, uid)
-	if err != nil {
+	links, bridge, present, err := m.network(ctx, network, uid)
+	if err != nil || !present {
 		return err
 	}
 	name := protocol.VLANName(network, vlan)
