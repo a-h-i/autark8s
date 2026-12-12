@@ -9,7 +9,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -17,8 +16,6 @@ import (
 	"golang.org/x/crypto/ssh"
 	"gopkg.in/yaml.v3"
 )
-
-var adminName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$`)
 
 // sshKeyTypes are the kinds of SSH public key an admin may have.
 var sshKeyTypes = map[string]bool{
@@ -72,8 +69,8 @@ func keyOrFile(given string) (string, error) {
 // key, given itself or as its file, and says whether the file changed: an admin who has this key
 // changes nothing.
 func AddAdminSSHKey(root, name, key string) (bool, error) {
-	if !adminName.MatchString(name) {
-		return false, fmt.Errorf("the name %q must be letters, digits, dots, dashes, underscores or @, at most 64", name)
+	if err := checkAdminName(name); err != nil {
+		return false, err
 	}
 	key, err := keyOrFile(key)
 	if err != nil {
@@ -83,15 +80,15 @@ func AddAdminSSHKey(root, name, key string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	for other, a := range have.Admins {
-		switch {
-		case other == name && a.SSHKey == key:
-			return false, nil
-		case other == name && a.SSHKey != "":
-			return false, fmt.Errorf("%s has another SSH key in %s: remove it there first, or give this key a name of its own", name, File)
-		case other != name && a.SSHKey == key:
-			return false, fmt.Errorf("this key is %s's in %s", other, File)
-		}
+	owners, me := sshOwners(have), adminHolder(name)
+	switch has := owners.key[me]; {
+	case has == key:
+		return false, nil
+	case has != "":
+		return false, fmt.Errorf("%s has another SSH key in %s: remove it there first, or give this key a name of its own", name, File)
+	}
+	if err := owners.free(me, key); err != nil {
+		return false, err
 	}
 	return true, setValue(root, []string{"admins", name, "ssh_key"}, key)
 }
@@ -103,24 +100,22 @@ func CheckAdminSSHKeys(root string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	names := slices.Sorted(maps.Keys(have.Admins))
-	owner := map[string]string{}
+	owners := sshOwners(have)
 	var problems []string
-	for _, name := range names {
+	for _, name := range slices.Sorted(maps.Keys(have.Admins)) {
 		key := have.Admins[name].SSHKey
 		if key == "" {
 			continue
 		}
 		parsed, err := publicKey(key)
+		owner, _ := owners.owner(key)
 		switch {
 		case err != nil:
 			problems = append(problems, fmt.Sprintf("%s: %v", name, err))
 		case parsed != key:
 			problems = append(problems, fmt.Sprintf("%s: the key has more than its type and data, such as a comment", name))
-		case owner[parsed] != "":
-			problems = append(problems, fmt.Sprintf("%s: the key is %s's too", name, owner[parsed]))
-		default:
-			owner[parsed] = name
+		case owner != adminHolder(name):
+			problems = append(problems, fmt.Sprintf("%s: %s too", name, heldBy(owner)))
 		}
 	}
 	return problems, nil
@@ -144,26 +139,19 @@ func CheckAdminAgeKeys(root string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	cluster := map[string]string{}
-	for name, c := range have.Clusters {
-		cluster[c.AgeKey] = name
-	}
-	owner := map[string]string{}
+	owners := ageOwners(have)
 	var problems []string
 	for _, name := range slices.Sorted(maps.Keys(have.Admins)) {
 		key := have.Admins[name].AgeKey
 		if key == "" {
 			continue
 		}
+		owner, _ := owners.owner(key)
 		switch err := ageRecipient(key); {
 		case err != nil:
 			problems = append(problems, fmt.Sprintf("%s: the key is not an age recipient: %v", name, err))
-		case owner[key] != "":
-			problems = append(problems, fmt.Sprintf("%s: the key is %s's too", name, owner[key]))
-		case cluster[key] != "":
-			problems = append(problems, fmt.Sprintf("%s: the key is the %s cluster's too", name, cluster[key]))
-		default:
-			owner[key] = name
+		case owner != adminHolder(name):
+			problems = append(problems, fmt.Sprintf("%s: %s too", name, heldBy(owner)))
 		}
 	}
 	return problems, nil
@@ -172,8 +160,8 @@ func CheckAdminAgeKeys(root string) ([]string, error) {
 // AddAdminAgeKey sets admins.<name>.age_key in the project file of the project at root to the age
 // recipient, and says whether the file changed: an admin who has this recipient changes nothing.
 func AddAdminAgeKey(root, name, recipient string) (bool, error) {
-	if !adminName.MatchString(name) {
-		return false, fmt.Errorf("the name %q must be letters, digits, dots, dashes, underscores or @, at most 64", name)
+	if err := checkAdminName(name); err != nil {
+		return false, err
 	}
 	if err := ageRecipient(recipient); err != nil {
 		return false, fmt.Errorf("not an age recipient, as `age-keygen -y` prints it: %w", err)
@@ -182,20 +170,15 @@ func AddAdminAgeKey(root, name, recipient string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	for other, a := range have.Admins {
-		switch {
-		case other == name && a.AgeKey == recipient:
-			return false, nil
-		case other == name && a.AgeKey != "":
-			return false, fmt.Errorf("%s has another age key in %s: remove the admin first, as the old key must stop decrypting", name, File)
-		case other != name && a.AgeKey == recipient:
-			return false, fmt.Errorf("this key is %s's in %s", other, File)
-		}
+	owners, me := ageOwners(have), adminHolder(name)
+	switch has := owners.key[me]; {
+	case has == recipient:
+		return false, nil
+	case has != "":
+		return false, fmt.Errorf("%s has another age key in %s: remove the admin first, as the old key must stop decrypting", me, File)
 	}
-	for cluster, c := range have.Clusters {
-		if c.AgeKey == recipient {
-			return false, fmt.Errorf("this key is the %s cluster's in %s", cluster, File)
-		}
+	if err := owners.free(me, recipient); err != nil {
+		return false, err
 	}
 	return true, setValue(root, []string{"admins", name, "age_key"}, recipient)
 }
@@ -211,16 +194,8 @@ func RemoveAdmin(root, name string) (bool, error) {
 	if !ok {
 		return false, fmt.Errorf("%s has no admin %s", File, name)
 	}
-	if admin.AgeKey != "" {
-		others := 0
-		for other, a := range have.Admins {
-			if other != name && a.AgeKey != "" {
-				others++
-			}
-		}
-		if others == 0 {
-			return false, fmt.Errorf("%s is the only admin with an age key: nobody could decrypt the project's secrets after", name)
-		}
+	if admin.AgeKey != "" && !anotherAdminHoldsAnAgeKey(ageOwners(have), name) {
+		return false, fmt.Errorf("%s is the only admin with an age key: nobody could decrypt the project's secrets after", name)
 	}
 	return admin.AgeKey != "", editProject(root, func(file *yaml.Node) error {
 		admins, err := child(file, "admins", File)
@@ -250,22 +225,27 @@ func SetClusterAgeKey(root, cluster, recipient string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	for other, c := range have.Clusters {
-		switch {
-		case other == cluster && c.AgeKey == recipient:
-			return false, nil
-		case other == cluster && c.AgeKey != "":
-			return false, fmt.Errorf("the %s cluster has another age key in %s: a cluster's key is replaced by hand, with its secrets", cluster, File)
-		case other != cluster && c.AgeKey == recipient:
-			return false, fmt.Errorf("this key is the %s cluster's in %s", other, File)
-		}
+	owners, me := ageOwners(have), clusterHolder(cluster)
+	switch has := owners.key[me]; {
+	case has == recipient:
+		return false, nil
+	case has != "":
+		return false, fmt.Errorf("%s has another age key in %s: a cluster's key is replaced by hand, with its secrets", me, File)
 	}
-	for admin, a := range have.Admins {
-		if a.AgeKey == recipient {
-			return false, fmt.Errorf("this key is %s's in %s", admin, File)
-		}
+	if err := owners.free(me, recipient); err != nil {
+		return false, err
 	}
 	return true, setValue(root, []string{"clusters", cluster, "age_key"}, recipient)
+}
+
+// anotherAdminHoldsAnAgeKey says whether an admin other than name holds an age key.
+func anotherAdminHoldsAnAgeKey(owners keyOwners, name string) bool {
+	for h := range owners.key {
+		if !h.cluster && h.name != name {
+			return true
+		}
+	}
+	return false
 }
 
 // setValue sets the value at the path of mappings in the project file, making the mappings it lacks.
