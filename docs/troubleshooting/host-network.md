@@ -39,4 +39,4 @@ NetworkManager's own settings for this are in `NetworkManager --print-config`, u
 
 ## The way back
 
-The role's changes are two kinds of files. From Robot's rescue system, with the root unlocked and mounted, delete `/etc/NetworkManager/system-connections/autark8s-*` and `/etc/modprobe.d/autark8s-no-br-netfilter.conf`, and reboot. The uplink's profile was never changed, so the server answers on its main address again.
+The role's changes are two kinds of files. From the initramfs over SSH, or from a rescue system, with the root unlocked and mounted ([host-boot-and-unlock.md](host-boot-and-unlock.md#the-way-back)), delete `/etc/NetworkManager/system-connections/autark8s-*` and `/etc/modprobe.d/autark8s-no-br-netfilter.conf`, and reboot. The uplink's profile was never changed, so the server answers on its main address again.
