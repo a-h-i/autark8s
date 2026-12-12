@@ -88,7 +88,7 @@ func playbookUnits(dir, path string) (string, []unit, error) {
 			if key == "roles" {
 				add, err = roleUnits(dir, list)
 			} else {
-				add, err = taskUnits(dir, str(play["name"]), list)
+				add, err = taskUnits(dir, path, str(play["name"]), list)
 			}
 			if err != nil {
 				return "", nil, err
@@ -116,16 +116,20 @@ func roleUnits(dir string, roles []any) ([]unit, error) {
 }
 
 // taskUnits makes a play's tasks one unit, or a unit per role when every task only runs a role.
-func taskUnits(dir, play string, tasks []any) ([]unit, error) {
-	var roles []unit
+func taskUnits(dir, playbook, play string, tasks []any) ([]unit, error) {
+	var calls []map[string]any
 	for _, t := range tasks {
 		m, _ := t.(map[string]any)
 		args, ok := moduleArgs(m, "include_role", "import_role")
 		if !ok {
-			l := loader{tasksDir: dir}
-			items, err := l.tasks(tasks, dir)
+			l := loader{tasksDir: dir, seen: map[string]bool{}}
+			items, err := l.tasks(tasks, playbook, dir)
 			return []unit{{name: play, items: items}}, err
 		}
+		calls = append(calls, args)
+	}
+	var roles []unit
+	for _, args := range calls {
 		from := str(args["tasks_from"])
 		if from == "" {
 			from = "main"
@@ -142,7 +146,7 @@ func taskUnits(dir, play string, tasks []any) ([]unit, error) {
 func roleUnit(dir, name, from string) (unit, error) {
 	tasksDir := filepath.Join(dir, "roles", name, "tasks")
 	path := filepath.Join(tasksDir, strings.TrimSuffix(from, ".yml")+".yml")
-	l := loader{tasksDir: tasksDir}
+	l := loader{tasksDir: tasksDir, seen: map[string]bool{path: true}}
 	items, data, err := l.file(path)
 	if err != nil {
 		return unit{}, err
@@ -154,35 +158,27 @@ func roleUnit(dir, name, from string) (unit, error) {
 // loader reads the task files of one role, following includes. A file included again is one node.
 type loader struct {
 	tasksDir string
-	stack    []string
-	seen     map[string]bool
+	seen     map[string]bool // the files loaded so far, the entry file included
 }
 
 func (l *loader) file(path string) ([]item, []byte, error) {
-	for _, p := range l.stack {
-		if p == path {
-			return nil, nil, fmt.Errorf("%s includes itself", path)
-		}
-	}
-	l.stack = append(l.stack, path)
-	defer func() { l.stack = l.stack[:len(l.stack)-1] }()
 	var list []any
 	data, err := readYAML(path, &list)
 	if err != nil {
 		return nil, nil, err
 	}
-	items, err := l.tasks(list, filepath.Dir(path))
+	items, err := l.tasks(list, path, filepath.Dir(path))
 	return items, data, err
 }
 
-func (l *loader) tasks(list []any, dir string) ([]item, error) {
+func (l *loader) tasks(list []any, file, dir string) ([]item, error) {
 	var items []item
 	for _, t := range list {
 		m, ok := t.(map[string]any)
 		if !ok {
 			return nil, fmt.Errorf("a task is not a mapping: %v", t)
 		}
-		it, err := l.task(m, dir)
+		it, err := l.task(m, file, dir)
 		if err != nil {
 			return nil, err
 		}
@@ -191,41 +187,41 @@ func (l *loader) tasks(list []any, dir string) ([]item, error) {
 	return items, nil
 }
 
-func (l *loader) task(t map[string]any, dir string) (item, error) {
+func (l *loader) task(t map[string]any, file, dir string) (item, error) {
 	name := str(t["name"])
 	when := whenLabel(t["when"])
 	if block, ok := t["block"].([]any); ok {
 		p := &phase{title: name}
 		var err error
-		if p.items, err = l.tasks(block, dir); err != nil {
+		if p.items, err = l.tasks(block, file, dir); err != nil {
 			return item{}, err
 		}
 		if list, ok := t["rescue"].([]any); ok {
-			if p.rescue, err = l.tasks(list, dir); err != nil {
+			if p.rescue, err = l.tasks(list, file, dir); err != nil {
 				return item{}, err
 			}
 		}
 		if list, ok := t["always"].([]any); ok {
-			if p.always, err = l.tasks(list, dir); err != nil {
+			if p.always, err = l.tasks(list, file, dir); err != nil {
 				return item{}, err
 			}
 		}
 		return item{when: when, phase: p}, nil
 	}
-	module := moduleName(t)
+	module, short := moduleName(t)
+	if _, local := t["local_action"]; module == "" && !local {
+		return item{}, fmt.Errorf("%s: the task %s has no module written by its full name, such as ansible.builtin.command", file, describeTask(t))
+	}
 	if name == "" {
 		name = module
 	}
-	if target, ok := includeTarget(t, module); ok {
+	if target, ok := includeTarget(t, module, short); ok {
 		path, err := l.resolve(target, dir)
 		if err != nil {
 			return item{}, fmt.Errorf("%s: %w", name, err)
 		}
 		if l.seen[path] {
 			return item{label: name, kind: step, when: when}, nil
-		}
-		if l.seen == nil {
-			l.seen = map[string]bool{}
 		}
 		l.seen[path] = true
 		items, _, err := l.file(path)
@@ -234,12 +230,11 @@ func (l *loader) task(t map[string]any, dir string) (item, error) {
 		}
 		return item{when: when, phase: &phase{title: name, items: items}}, nil
 	}
-	return item{label: name, kind: taskKind(t, module), when: when}, nil
+	return item{label: name, kind: taskKind(t, module, short), when: when}, nil
 }
 
 // includeTarget is the file an include_tasks or import_tasks names, unless the name is templated.
-func includeTarget(t map[string]any, module string) (string, bool) {
-	short := module[strings.LastIndex(module, ".")+1:]
+func includeTarget(t map[string]any, module, short string) (string, bool) {
 	if short != "include_tasks" && short != "import_tasks" {
 		return "", false
 	}
@@ -260,36 +255,47 @@ func (l *loader) resolve(target, dir string) (string, error) {
 	return "", fmt.Errorf("includes %s, which is in neither %s nor %s", target, dir, l.tasksDir)
 }
 
-// moduleName is the task's module: its one key with a dot, as the collection writes every module by its full name.
-func moduleName(t map[string]any) string {
+// describeTask names a task by its name, or by its keys when it has none.
+func describeTask(t map[string]any) string {
+	if name := str(t["name"]); name != "" {
+		return fmt.Sprintf("%q", name)
+	}
+	var keys []string
+	for k := range t {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return "with keys " + strings.Join(keys, ", ")
+}
+
+// moduleName is the task's module, as its full name and its short name: its one key with a dot, as the collection writes every module by its full name.
+func moduleName(t map[string]any) (full, short string) {
 	var keys []string
 	for k := range t {
 		if strings.Contains(k, ".") {
 			keys = append(keys, k)
 		}
 	}
-	sort.Strings(keys)
 	if len(keys) == 0 {
-		return ""
+		return "", ""
 	}
-	return keys[0]
+	sort.Strings(keys)
+	return keys[0], keys[0][strings.LastIndex(keys[0], ".")+1:]
 }
 
 // moduleArgs is the task's arguments when its module is one of shorts.
 func moduleArgs(t map[string]any, shorts ...string) (map[string]any, bool) {
-	module := moduleName(t)
-	short := module[strings.LastIndex(module, ".")+1:]
+	full, short := moduleName(t)
 	for _, s := range shorts {
 		if short == s {
-			args, _ := t[module].(map[string]any)
+			args, _ := t[full].(map[string]any)
 			return args, true
 		}
 	}
 	return nil, false
 }
 
-func taskKind(t map[string]any, module string) kind {
-	short := module[strings.LastIndex(module, ".")+1:]
+func taskKind(t map[string]any, module, short string) kind {
 	switch short {
 	case "fail", "assert":
 		if strings.Contains(fmt.Sprint(t[module], t["when"]), "autark8s_yes") {
