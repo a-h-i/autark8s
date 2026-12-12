@@ -5,6 +5,7 @@
 package project
 
 import (
+	_ "embed"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -13,29 +14,9 @@ import (
 )
 
 // A host file as a person keeps it: comments, a storage block after the hardware, and one drive less than the server has.
-const keptHostFile = `# The first server.
-name: host-1
-region: fsn1.hetzner
-address: 198.51.100.10 # the main IP
-libvirt_uri: qemu+ssh://root@198.51.100.10/system
-reserve_mib: 16384
-cpus: { exclusive: [6, 7], shared: [0, 1, 2, 3, 4, 5] }
-hardware:
-  memory_mib: 64081
-  uplink:
-    mac: "00:00:5e:00:53:54"
-  drives:
-    # The drive the system is on.
-    - id: nvme-EXAMPLE_NVME_512GB_S0000001
-      capacity_gib: 476
-      type: nvme
-      model: "EXAMPLE NVME 512GB"
-
-storage:
-  system: { on: nvme-EXAMPLE_NVME_512GB_S0000001, boot_gib: 1, root_gib: 40, encrypted: true, fs: xfs }
-  volume_groups:
-    vms: { on: nvme-EXAMPLE_NVME_512GB_S0000001, encrypted: true }
-`
+//
+//go:embed testdata/host-kept.yaml
+var keptHostFile string
 
 func writeHostFile(t *testing.T, content string) string {
 	t.Helper()

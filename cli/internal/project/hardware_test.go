@@ -101,6 +101,11 @@ func TestParseHardwareRefusesOutputItCannotRead(t *testing.T) {
 	}
 }
 
+// The hardware block of the dedicated server, as a host file holds it.
+//
+//go:embed testdata/host-hardware-dedicated.yaml
+var dedicatedHardwareBlock string
+
 func TestAddHostWritesTheHardwareItWasGiven(t *testing.T) {
 	hw, err := ParseHardware(dedicatedServer)
 	if err != nil {
@@ -114,26 +119,8 @@ func TestAddHostWritesTheHardwareItWasGiven(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `hardware:
-  memory_mib: 64081
-  uplink:
-    mac: "00:00:5e:00:53:54"
-  drives:
-    - id: ata-EXAMPLE_HDD_2TB_S0000001
-      capacity_gib: 1863
-      type: hdd
-      model: "EXAMPLE HDD 2TB"
-    - id: ata-EXAMPLE_HDD_2TB_S0000002
-      capacity_gib: 1863
-      type: hdd
-      model: "EXAMPLE HDD 2TB B"
-    - id: nvme-EXAMPLE_NVME_512GB_S0000001
-      capacity_gib: 476
-      type: nvme
-      model: "EXAMPLE NVME 512GB"
-`
-	if !strings.HasSuffix(string(got), want) {
-		t.Errorf("the file ends:\n%s\nwant:\n%s", got, want)
+	if !strings.HasSuffix(string(got), dedicatedHardwareBlock) {
+		t.Errorf("the file ends:\n%s\nwant:\n%s", got, dedicatedHardwareBlock)
 	}
 	if !strings.Contains(string(got), "  shared: [0, 1, 2, 3, 4, 5, 6, 7]\n") {
 		t.Errorf("not every CPU is shared:\n%s", got)
