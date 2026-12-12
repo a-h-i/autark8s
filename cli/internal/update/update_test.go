@@ -502,7 +502,7 @@ func (s stepWrites) Apply(env update.Env) ([]string, error) {
 
 func TestAVersionWithItsOwnSnapshotRunsItsStepsInOneCommit(t *testing.T) {
 	root := newProject(t, pinned, "a")
-	snapshots := update.Snapshots{"v0.0.3": {Steps: []update.Step{update.PinStep{}, stepWrites{"added.txt"}}}}
+	snapshots := update.Snapshots{"v0.0.3": {Steps: []update.Step{stepWrites{"added.txt"}}}}
 	if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4"), Snapshots: snapshots, Yes: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -601,8 +601,8 @@ func TestAnUpdateEndsAtTheFirstVersionThatMustBeDeployedOnItsOwn(t *testing.T) {
 	base := git(t, root, "rev-parse", "--abbrev-ref", "HEAD")
 	list := releases(pinned, "v0.0.3", "v0.0.4", "v0.0.5", "v0.1.0")
 	snapshots := update.Snapshots{
-		"v0.0.4": {Steps: []update.Step{update.PinStep{}}, DeployAlone: true},
-		"v0.0.5": {Steps: []update.Step{update.PinStep{}}, DeployAlone: true},
+		"v0.0.4": {DeployAlone: true},
+		"v0.0.5": {DeployAlone: true},
 	}
 	res, err := runUpdate(t, root, update.Options{Releases: list, Snapshots: snapshots, In: strings.NewReader("n\n")})
 	if err != nil {
@@ -644,7 +644,7 @@ func TestAnUpdateEndsAtTheFirstVersionThatMustBeDeployedOnItsOwn(t *testing.T) {
 
 func TestAMarkedVersionThatIsTheTargetEndsTheUpdateAsAnyOther(t *testing.T) {
 	root := newProject(t, pinned, "a")
-	snapshots := update.Snapshots{"v0.0.4": {Steps: []update.Step{update.PinStep{}}, DeployAlone: true}}
+	snapshots := update.Snapshots{"v0.0.4": {DeployAlone: true}}
 	res, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4"), Snapshots: snapshots, Yes: true})
 	if err != nil {
 		t.Fatal(err)
@@ -1106,7 +1106,7 @@ func TestTheToolsVerifiedAreThoseOfTheVersionTheUpdateEndsOn(t *testing.T) {
 	var checked []string
 	if _, err := runUpdate(t, root, update.Options{
 		Releases: releases(pinned, "v0.0.3", "v0.0.4"), Yes: true,
-		Snapshots: update.Snapshots{"v0.0.3": {Steps: []update.Step{update.PinStep{}}, DeployAlone: true}},
+		Snapshots: update.Snapshots{"v0.0.3": {DeployAlone: true}},
 		Verify:    fakeVerifier{tools: &checked},
 	}); err != nil {
 		t.Fatal(err)

@@ -10,12 +10,12 @@
 // starting another. versionsBetween lists the versions from the pin to the target: the full
 // releases GitHub lists, and the target, which may be a release candidate. Before any file changes, verify
 // checks the autark8s-tools archive the update ends on and each version's artifact through the Verifier (Sigstore runs cosign) and the digest of each mirror a
-// cluster pins against it; PinStep writes only verified digests. It makes the branch
-// deps/autark8s (freeBranch) and takes each version in turn: Snapshots.For gives the version's
-// Snapshot, an ordered list of Step values, and Pseudo is the snapshot of a version with none of its
-// own; a registered one adds steps after the pin step, such as AddFile for a file the project lacks, SignatureCheck for a block missing from the clusters' OCIRepository and MiseSetting for a key missing from mise.toml's [settings]. PinStep, the one step of the pseudo snapshot, moves every pin through the keys of its file
-// (mise.toml, ansible/requirements.yml, each cluster's main.tf and OCIRepository). RenameHostSetting
-// renames a setting in every host file. The version's
+// cluster pins against it; pinStep writes only verified digests. It makes the branch
+// deps/autark8s (freeBranch) and takes each version in turn: pinStep moves every pin through the keys of its file
+// (mise.toml, ansible/requirements.yml, each cluster's main.tf and OCIRepository), then Snapshots.For gives the version's
+// Snapshot, an ordered list of further Step values; Pseudo, the snapshot of a version with none of its own, has none.
+// A registered one has steps such as AddFile for a file the project lacks, SignatureCheck for a block missing from the clusters' OCIRepository and MiseSetting for a key missing from mise.toml's [settings].
+// RenameHostSetting renames a setting in every host file. The version's
 // changes become one commit, unless a step returns a Stop: the others still run, the version stays
 // uncommitted, the state is written to .git/autark8s-update/ and Run returns ErrStopped. Continue commits
 // the stopped version once unfixed finds the files the stop named fixed, and goes on; Abort returns the

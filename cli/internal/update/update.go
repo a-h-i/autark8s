@@ -355,7 +355,7 @@ func (o Options) startedBy() string {
 	return "dev"
 }
 
-// apply runs the version's snapshot with the verified digests. It returns the files the steps changed, and
+// apply moves the pins and runs the version's snapshot with the verified digests. It returns the files the steps changed, and
 // the files a step could not settle.
 func (o Options) apply(st *state, v string) (changed []string, stopped []Unsettled, err error) {
 	from := st.From
@@ -363,7 +363,7 @@ func (o Options) apply(st *state, v string) (changed []string, stopped []Unsettl
 		from = st.Taken[len(st.Taken)-1]
 	}
 	env := Env{Root: o.Root, Version: v, From: from, Digests: verified(st.Digests), Run: o.Run}
-	for _, step := range o.Snapshots.For(v).Steps {
+	for _, step := range append([]Step{pinStep{}}, o.Snapshots.For(v).Steps...) {
 		files, err := step.Apply(env)
 		changed = append(changed, files...)
 		var stop *Stop
