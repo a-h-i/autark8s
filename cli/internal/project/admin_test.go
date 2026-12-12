@@ -315,6 +315,20 @@ func TestSetStateWritesTheBucketAndRefusesWhatTheSchemaWould(t *testing.T) {
 	}
 }
 
+func TestProjectFileEditsKeepItsMode(t *testing.T) {
+	root := tofuProject(t)
+	path := filepath.Join(root, File)
+	if err := os.Chmod(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := AddAdminSSHKey(root, "ada", testKey("ssh-ed25519", 1)); err != nil {
+		t.Fatal(err)
+	}
+	if info, _ := os.Stat(path); info.Mode().Perm() != 0o600 {
+		t.Errorf("mode became %v", info.Mode().Perm())
+	}
+}
+
 func TestSetStateLeavesTheProjectFileAloneWhenTheStateCannotBeWritten(t *testing.T) {
 	root := t.TempDir()
 	if _, err := Init(root, Tools{Release: "v0.1.0"}); err != nil {

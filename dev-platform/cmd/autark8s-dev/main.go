@@ -72,16 +72,40 @@ var usage = "Usage: autark8s-dev namespace|server|vswitch <command>\n\n" +
 var vlanRange = fmt.Sprintf("%d to %d", protocol.MinVLAN, protocol.MaxVLAN)
 
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := untilSignal(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	status := run(ctx, os.Args[1:], os.Stdout, os.Stderr)
 	stop()
 	os.Exit(status)
 }
 
+// signalled is the cause of a context a signal ended.
+type signalled struct{ signal syscall.Signal }
+
+func (s signalled) Error() string { return s.signal.String() }
+
+// untilSignal returns a context that one of the signals ends, with the signal as its cause.
+func untilSignal(parent context.Context, signals ...os.Signal) (context.Context, func()) {
+	ctx, cancel := context.WithCancelCause(parent)
+	received := make(chan os.Signal, 1)
+	signal.Notify(received, signals...)
+	go func() {
+		select {
+		case s := <-received:
+			cancel(signalled{signal: s.(syscall.Signal)})
+		case <-ctx.Done():
+		}
+	}()
+	return ctx, func() {
+		signal.Stop(received)
+		cancel(nil)
+	}
+}
+
 // errUsage: the command was used wrongly; its exit status is 2.
 var errUsage = errors.New("wrong use")
 
-// run carries out one command and returns its exit status: 0 done, 1 failed, 2 used wrongly.
+// run carries out one command and returns its exit status: 0 done, 1 failed, 2 used wrongly, 128 and the signal's
+// number when a signal ended it.
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help" || args[0] == "help") {
 		fmt.Fprint(stdout, usage)
@@ -118,7 +142,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	var usageErr *usageError
 	answer, err := send(ctx, protocol.NewEngineClient(socket), names)
+	var stopped signalled
 	switch {
+	case err != nil && errors.As(context.Cause(ctx), &stopped):
+		return 128 + int(stopped.signal)
 	case errors.As(err, &usageErr):
 		fmt.Fprintf(stderr, "autark8s-dev: %s\n", usageErr.message)
 		return 2
