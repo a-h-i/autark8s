@@ -118,7 +118,7 @@ func renderLayers(view LayersView, logos logoSource) ([]byte, error) {
 				st, dash = paint{fill: roleNone, stroke: roleBorderControl}, "4 3"
 			}
 			c.rect(px, py, chipWidth, chipHeight, 6, 1, dash, st)
-			if err := label(c, logos, px, py, chipWidth, chipHeight, comp, 12.5, 0); err != nil {
+			if err := drawBoxLabel(c, logos, px, py, chipWidth, chipHeight, comp, 12.5, 0); err != nil {
 				return nil, err
 			}
 		}
@@ -127,7 +127,7 @@ func renderLayers(view LayersView, logos logoSource) ([]byte, error) {
 		}
 		tx, ty := layersLeft+layersWidth-14-toolWidth, y+lay.height/2-chipHeight/2
 		c.rect(tx, ty, toolWidth, chipHeight, 6, 1.5, "", paint{fill: roleAccentSurface, stroke: roleAccent})
-		if err := label(c, logos, tx, ty, toolWidth, chipHeight, layer.Tool, 13.5, 600); err != nil {
+		if err := drawBoxLabel(c, logos, tx, ty, toolWidth, chipHeight, layer.Tool, 13.5, 600); err != nil {
 			return nil, err
 		}
 		y += lay.height + layersGap
@@ -135,8 +135,8 @@ func renderLayers(view LayersView, logos logoSource) ([]byte, error) {
 	return c.bytes(), nil
 }
 
-// label centres a component's name in its box, or puts it after the logo when it has one, shrinking it to fit.
-func label(c *canvas, logos logoSource, x, y, w, h float64, comp Component, size float64, weight int) error {
+// drawBoxLabel centres a component's name in its box, or puts it after the logo when it has one, shrinking it to fit.
+func drawBoxLabel(c *canvas, logos logoSource, x, y, w, h float64, comp Component, size float64, weight int) error {
 	if comp.Logo == "" {
 		c.text(x+w/2, y+h/2+size*0.35, comp.Name, textOpts{size: size, weight: weight, anchor: "middle", fill: roleText})
 		return nil

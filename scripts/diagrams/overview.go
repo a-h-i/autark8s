@@ -99,8 +99,8 @@ func nodeBoxWidth(hostWidth float64, n int) float64 {
 // needsShortLabels reports whether a label in the band is wider than its node box.
 func (b band) needsShortLabels(hostWidth float64) bool {
 	for _, labels := range b.nodes {
-		for _, label := range labels {
-			if !fits(label, nodeBoxWidth(hostWidth, len(labels))) {
+		for _, nodeLabel := range labels {
+			if !fits(nodeLabel, nodeBoxWidth(hostWidth, len(labels))) {
 				return true
 			}
 		}
@@ -112,12 +112,12 @@ func (b band) needsShortLabels(hostWidth float64) bool {
 func (b band) shortLabelClash() ([2]string, bool) {
 	seen := map[string]string{}
 	for col := b.first; col <= b.last; col++ {
-		for _, label := range b.nodes[col] {
-			short := shortLabel(label)
+		for _, nodeLabel := range b.nodes[col] {
+			short := shortLabel(nodeLabel)
 			if other, ok := seen[short]; ok {
-				return [2]string{other, label}, true
+				return [2]string{other, nodeLabel}, true
 			}
-			seen[short] = label
+			seen[short] = nodeLabel
 		}
 	}
 	return [2]string{}, false
@@ -193,16 +193,16 @@ func renderOverview(cfg OverviewConfig, t Topology) ([]byte, error) {
 			}
 			for col := b.first; col <= b.last; col++ {
 				nodeWidth := nodeBoxWidth(hostWidth, len(b.nodes[col]))
-				for k, label := range b.nodes[col] {
+				for k, nodeLabel := range b.nodes[col] {
 					if short {
-						label = shortLabel(label)
+						nodeLabel = shortLabel(nodeLabel)
 					}
-					if !fits(label, nodeWidth) {
-						return nil, fmt.Errorf("cluster %s: node label %q needs %.0fpx, a node box is %.0fpx", cl.Name, label, textWidth(label, nodeLabelSize)+nodeLabelPad, nodeWidth)
+					if !fits(nodeLabel, nodeWidth) {
+						return nil, fmt.Errorf("cluster %s: node label %q needs %.0fpx, a node box is %.0fpx", cl.Name, nodeLabel, textWidth(nodeLabel, nodeLabelSize)+nodeLabelPad, nodeWidth)
 					}
 					nx := hostX(col) + nodeInset + float64(k)*(nodeWidth+nodeGap)
 					c.rect(nx, y+32, nodeWidth, nodeHeight, 5, 1, "", paint{fill: roleSurface, stroke: hue})
-					c.text(nx+nodeWidth/2, y+32+nodeHeight/2+4.5, label, textOpts{size: 13, anchor: "middle", fill: roleText})
+					c.text(nx+nodeWidth/2, y+32+nodeHeight/2+4.5, nodeLabel, textOpts{size: 13, anchor: "middle", fill: roleText})
 				}
 			}
 		}
