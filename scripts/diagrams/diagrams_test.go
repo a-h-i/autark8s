@@ -672,3 +672,17 @@ func TestRunWritesToTheAssetsFolderByDefault(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestALabelThatDoesNotFitItsChipFailsAndNamesTheComponent(t *testing.T) {
+	assets := t.TempDir()
+	write(t, filepath.Join(assets, "l.svg"), "<svg/>")
+	long := strings.Repeat("x", 40)
+	for _, logo := range []string{"", "l.svg"} {
+		cfg := layersConfig("l.svg")
+		cfg.Layers[0].Components[0] = Component{Label: long, Logo: logo}
+		_, err := renderLayers(cfg, logoSource{assets: assets})
+		if err == nil || !strings.Contains(err.Error(), long) {
+			t.Fatalf("logo %q: want an error naming the component, got %v", logo, err)
+		}
+	}
+}

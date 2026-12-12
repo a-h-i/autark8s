@@ -18,6 +18,8 @@ const (
 	layerPadBottom          = 14.0
 	toolInset               = 14.0
 	logoPad, logoGap        = 9.0, 6.0
+	boxLabelPad             = 8.0
+	minLabelSize            = 8.0
 )
 
 // titleLines splits a layer's title in two at its first space when it is too long for the label column.
@@ -137,14 +139,21 @@ func renderLayers(view LayersView, logos logoSource) ([]byte, error) {
 	return c.bytes(), nil
 }
 
-// drawBoxLabel centres a component's name in its box, or puts it after the logo when it has one, shrinking it to fit.
+// drawBoxLabel centres a component's name in its box, or puts it after the logo when it has one, shrinking it to fit down to minLabelSize.
 func drawBoxLabel(c *canvas, logos logoSource, x, y, w, h float64, comp Component, size float64, weight int) error {
+	avail := w - 2*boxLabelPad
+	if comp.Logo != "" {
+		avail = w - logoPad - iconSize - logoGap - boxLabelPad
+	}
+	size = min(size, avail/textWidth(comp.Label, 1))
+	if size < minLabelSize {
+		return fmt.Errorf("component %q: its label needs %.0fpx at the smallest readable size, %.0fpx is free; shorten the label", comp.Label, textWidth(comp.Label, minLabelSize), avail)
+	}
 	if comp.Logo == "" {
 		c.text(x+w/2, y+h/2+size*0.35, comp.Label, textOpts{size: size, weight: weight, anchor: "middle", fill: roleText})
 		return nil
 	}
 	left, top := x+logoPad, y+(h-iconSize)/2
-	size = min(size, (w-logoPad-iconSize-logoGap-8)/textWidth(comp.Label, 1))
 	icon, err := logos.draw(comp.Logo, left, top)
 	if err != nil {
 		return fmt.Errorf("%s: %w", comp.Label, err)
