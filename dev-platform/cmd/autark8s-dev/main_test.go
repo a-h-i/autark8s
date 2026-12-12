@@ -135,7 +135,14 @@ func TestWrongUseSendsNothing(t *testing.T) {
 	requests := fakeEngine(t, answer(dev))
 	for _, args := range [][]string{
 		{},
-		{"vswitch", "ls"},
+		{"service", "ls"},
+		{"vswitch", "ls", "extra"},
+		{"vswitch", "create", "--namespace", "dev", "--gateway", "192.0.2.1/24"},
+		{"vswitch", "create", "--namespace", "dev", "--vlan", "4000"},
+		{"vswitch", "create", "--vlan", "4000", "--gateway", "192.0.2.1/24"},
+		{"vswitch", "create", "--namespace", "dev", "--vlan", "x", "--gateway", "192.0.2.1/24"},
+		{"vswitch", "attach", "vsw-91c2"},
+		{"vswitch", "detach", "vsw-91c2", "srv-7f3a", "srv-0001"},
 		{"server", "ls", "extra"},
 		{"server", "show"},
 		{"server", "create", "--namespace", "dev"},
@@ -305,5 +312,115 @@ func TestServerStartStopResetRemoveSendTheirRequests(t *testing.T) {
 	}
 	if strings.Join(got, ", ") != "POST /v1/servers/srv-7f3a/stop, POST /v1/servers/srv-7f3a/start, POST /v1/servers/srv-7f3a/reset, DELETE /v1/servers/srv-7f3a" {
 		t.Fatalf("sent %v", got)
+	}
+}
+
+var private = protocol.ProviderVSwitch{
+	ID: "vsw-91c2",
+	ProviderVSwitchSpec: protocol.ProviderVSwitchSpec{
+		Namespace: "dev", Name: "private", VLAN: 4000,
+		Gateways: []netip.Prefix{netip.MustParsePrefix("192.0.2.1/25"), netip.MustParsePrefix("192.0.2.129/26")},
+	},
+	State: protocol.VSwitchCreated, Servers: []string{"srv-7f3a", "srv-0001"}, Interface: "a8s3.4000",
+}
+
+func TestVSwitchCreateSendsTheRequest(t *testing.T) {
+	requests := fakeEngine(t, answer(private))
+	status, stdout, stderr := cli("vswitch", "create", "--namespace", "dev", "--name", "private", "--vlan", "4000",
+		"--gateway", "192.0.2.1/25", "--gateway", "192.0.2.129/26")
+	if status != 0 {
+		t.Fatalf("exit %d: %s", status, stderr)
+	}
+	var spec protocol.ProviderVSwitchSpec
+	if len(*requests) != 1 || (*requests)[0].method != "POST" || (*requests)[0].path != "/v1/vswitches" ||
+		json.Unmarshal([]byte((*requests)[0].body), &spec) != nil {
+		t.Fatalf("sent %+v", *requests)
+	}
+	if spec.Namespace != "dev" || spec.Name != "private" || spec.VLAN != 4000 || len(spec.Gateways) != 2 {
+		t.Fatalf("sent %+v", spec)
+	}
+	lines := strings.Split(strings.TrimSpace(stdout), "\n")
+	if len(lines) != 2 || strings.Join(strings.Fields(lines[1]), " ") != "vsw-91c2 private dev 4000 192.0.2.1/25,192.0.2.129/26 srv-7f3a,srv-0001 created" {
+		t.Fatalf("printed:\n%s", stdout)
+	}
+}
+
+func TestVSwitchListTakesANamespace(t *testing.T) {
+	requests := fakeEngine(t, answer(protocol.ProviderVSwitchList{VSwitches: []protocol.ProviderVSwitch{private}}))
+	status, stdout, _ := cli("vswitch", "ls", "--namespace", "dev", "--json")
+	var list protocol.ProviderVSwitchList
+	if status != 0 || json.Unmarshal([]byte(stdout), &list) != nil || len(list.VSwitches) != 1 || list.VSwitches[0].ID != "vsw-91c2" {
+		t.Fatalf("exit %d, printed:\n%s", status, stdout)
+	}
+	if len(*requests) != 1 || (*requests)[0].path != "/v1/vswitches" {
+		t.Fatalf("sent %+v", *requests)
+	}
+}
+
+func TestVSwitchShowNamesItsServers(t *testing.T) {
+	requests := fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/servers" && r.URL.Query().Get("namespace") == "dev" {
+			_ = json.NewEncoder(w).Encode(protocol.ServerList{Servers: []protocol.Server{web}})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(private)
+	})
+	_, stdout, _ := cli("vswitch", "show", "vsw-91c2")
+	for _, want := range []string{"VLAN:       4000", "Gateway:    192.0.2.129/26", "Interface:  a8s3.4000",
+		"Server:     srv-7f3a, web-1, 198.51.100.10", "Server:     srv-0001\n"} {
+		if !strings.Contains(stdout, want) {
+			t.Fatalf("printed no %q:\n%s", want, stdout)
+		}
+	}
+	if len(*requests) != 2 || (*requests)[0].path != "/v1/vswitches/vsw-91c2" {
+		t.Fatalf("sent %+v", *requests)
+	}
+}
+
+func TestVSwitchShowSaysItsInterfaceIsMissing(t *testing.T) {
+	missing := private
+	missing.Interface = ""
+	fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/servers" {
+			_ = json.NewEncoder(w).Encode(protocol.ServerList{})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(missing)
+	})
+	_, stdout, _ := cli("vswitch", "show", "vsw-91c2")
+	if !strings.Contains(stdout, "Interface:  missing: run autark8s-dev namespace up dev to make it again") {
+		t.Fatalf("printed:\n%s", stdout)
+	}
+}
+
+func TestVSwitchAttachDetachRemoveSendTheirRequests(t *testing.T) {
+	requests := fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete && !strings.Contains(r.URL.Path, "/servers/") {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(private)
+	})
+	for _, args := range [][]string{{"attach", "vsw-91c2", "srv-7f3a"}, {"detach", "vsw-91c2", "srv-7f3a"}, {"rm", "vsw-91c2"}} {
+		if status, _, stderr := cli(append([]string{"vswitch"}, args...)...); status != 0 {
+			t.Fatalf("%v: exit %d: %s", args, status, stderr)
+		}
+	}
+	var got []string
+	for _, r := range *requests {
+		got = append(got, r.method+" "+r.path)
+	}
+	if strings.Join(got, ", ") != "PUT /v1/vswitches/vsw-91c2/servers/srv-7f3a, DELETE /v1/vswitches/vsw-91c2/servers/srv-7f3a, DELETE /v1/vswitches/vsw-91c2" {
+		t.Fatalf("sent %v", got)
+	}
+}
+
+func TestServerShowPrintsItsVSwitches(t *testing.T) {
+	attached := web
+	attached.VSwitches = []string{"vsw-91c2", "vsw-04be"}
+	fakeEngine(t, answer(attached))
+	_, stdout, _ := cli("server", "show", "srv-7f3a")
+	if !strings.Contains(stdout, "vSwitches:  vsw-91c2, vsw-04be") {
+		t.Fatalf("printed:\n%s", stdout)
 	}
 }

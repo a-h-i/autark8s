@@ -514,7 +514,8 @@ func copyFile(from, to string) error {
 	return errors.Join(err, out.Close())
 }
 
-// start makes the server's namespace's network and its uplink when missing, and starts its VM when it does not run.
+// start makes the server's namespace's network and its uplink when missing, puts the uplink on the vSwitches the server
+// is attached to, and starts its VM when it does not run.
 func (e *Engine) start(ctx context.Context, r serverRecord) error {
 	states, err := e.servers.Machines.States(ctx, []string{unit(r.ID)})
 	if err != nil {
@@ -541,6 +542,9 @@ func (e *Engine) start(ctx context.Context, r serverRecord) error {
 	uplink, err := e.networks.CreateUplink(ctx, ns.Network, r.Host)
 	if err != nil {
 		return fromNetworkDaemon(err)
+	}
+	if err := e.reattach(ctx, ns.Network, r); err != nil {
+		return err
 	}
 	vars, err := os.Stat(e.servers.vars(r.ID))
 	if err != nil {
@@ -622,7 +626,8 @@ func (e *Engine) stop(ctx context.Context, records []serverRecord) error {
 const killTimeout = 30 * time.Second
 
 // removeServers marks servers as being removed, stops them together, then removes each one's uplink, files and
-// record, in that order: the network daemon refuses to remove a tap a VM holds.
+// record, in that order: the network daemon refuses to remove a tap a VM holds. Removing an uplink detaches it from
+// every vSwitch, and removing a record removes its attachments.
 func (e *Engine) removeServers(ctx context.Context, records []serverRecord) error {
 	if len(records) == 0 {
 		return nil
@@ -852,6 +857,12 @@ func (e *Engine) serverViews(ctx context.Context, records []serverRecord) ([]pro
 		}
 		if s.VM == "" {
 			s.VM = protocol.VMStopped
+		}
+		if s.VSwitches, err = attachedTo(ctx, e.store.db, r.ID); err != nil {
+			return nil, err
+		}
+		if s.VSwitches == nil {
+			s.VSwitches = []string{}
 		}
 		out = append(out, s)
 	}
