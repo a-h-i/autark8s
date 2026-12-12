@@ -5,6 +5,7 @@
 package update_test
 
 import (
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
@@ -661,6 +662,42 @@ func TestAbortAfterAStepFailedDuringContinueRemovesTheFilesThatVersionCreated(t 
 	}
 	if git(t, root, "status", "--porcelain") != "" {
 		t.Errorf("--abort left files:\n%s", git(t, root, "status", "--porcelain"))
+	}
+}
+
+func TestAStateInAShapeThisCLICannotReadWholeIsRefusedByContinueAndAbort(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	o := update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4"), Snapshots: stopsAt("v0.0.4", false)}
+	if _, err := runUpdate(t, root, o); !errors.Is(err, update.ErrStopped) {
+		t.Fatal(err)
+	}
+	var saved map[string]any
+	if err := json.Unmarshal([]byte(read(t, root, ".git/autark8s-update/state.json")), &saved); err != nil {
+		t.Fatal(err)
+	}
+	delete(saved, "Pending")
+	saved["Stopped"], saved["Named"], saved["Changed"] = "v0.0.4", []string{stopFile}, []string{"mise.toml", stopFile}
+	saved["UntrackedBefore"], saved["HaveBefore"], saved["Added"] = []string{}, true, nil
+	old, err := json.Marshal(saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, ".git/autark8s-update/state.json", string(old))
+	head, status, branches := git(t, root, "rev-parse", "HEAD"), git(t, root, "status", "--porcelain"), git(t, root, "branch", "--list")
+
+	for name, entry := range map[string]func(update.Options) error{"continue": update.Continue, "abort": update.Abort} {
+		_, err := runWith(t, root, o, entry)
+		if err == nil || !strings.Contains(err.Error(), "saved by another build of autark8s") ||
+			!strings.Contains(err.Error(), "mise exec autark8s@v0.0.4 -- autark8s update --continue") ||
+			!strings.Contains(err.Error(), "check deps/autark8s by hand") {
+			t.Errorf("%s: error %v, want a refusal that says how to go on", name, err)
+		}
+		if git(t, root, "rev-parse", "HEAD") != head || git(t, root, "status", "--porcelain") != status || git(t, root, "branch", "--list") != branches {
+			t.Errorf("%s: the refused command changed the repository", name)
+		}
+		if read(t, root, ".git/autark8s-update/state.json") != string(old) {
+			t.Errorf("%s: the refused command changed the state", name)
+		}
 	}
 }
 

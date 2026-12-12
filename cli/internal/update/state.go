@@ -130,11 +130,28 @@ func loadState(root string) (*state, error) {
 	} else if err != nil {
 		return nil, err
 	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
 	st := &state{}
-	if err := json.Unmarshal(raw, st); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+	if err := dec.Decode(st); err != nil {
+		return nil, unreadableState(path, raw, err)
 	}
 	return st, nil
+}
+
+// unreadableState refuses a state this CLI cannot read whole, saying how to go on without it.
+func unreadableState(path string, raw []byte, err error) error {
+	var saved struct{ Target, Branch string }
+	_ = json.Unmarshal(raw, &saved)
+	msg := fmt.Sprintf("%s was saved by another build of autark8s, and this one cannot read it: %v", path, err)
+	if saved.Target != "" {
+		msg += fmt.Sprintf("\ngo on or give up with the CLI of %s: mise exec autark8s@%s -- autark8s update --continue (or --abort)", saved.Target, saved.Target)
+	}
+	branch := "the update's branch"
+	if saved.Branch != "" {
+		branch = saved.Branch
+	}
+	return errors.New(msg + fmt.Sprintf("\nor check %s by hand and remove %s", branch, filepath.Dir(path)))
 }
 
 func (st *state) save(root string) error {
