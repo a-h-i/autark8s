@@ -143,6 +143,9 @@ Creating a project's servers on the dev platform is ordering its hardware: the s
 
 **Every stand-in but the provider is a service of one namespace.** It listens on that namespace's gateway address, the only address of the workstation its servers reach.
 
+- **A service is a rootless Podman container** on the host's network, run as a unit of the user's systemd session, with its image pinned by digest.
+- **The DNS service is the namespace's resolver.** It is BIND, on a high port of the gateway address; the root daemon redirects DNS arriving on that address from the namespace's network to it. It answers the namespace's `.internal` zones and forwards every other name to the workstation's resolvers.
+
 ## 8. The pieces (proposed, not decided)
 
 | Piece         | Does one thing                                                                                                          | First iteration |
