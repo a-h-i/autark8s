@@ -6,6 +6,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -685,6 +686,25 @@ func TestAnAttachMakesTheVSwitchAgain(t *testing.T) {
 	w.mustAttach(v.ID, s.ID)
 	if !w.carries("dev", 4000, s) {
 		t.Fatal("the uplink does not carry the VLAN")
+	}
+}
+
+func TestAnAttachThatCannotMakeTheVSwitchAgainNamesTheNetworkDaemonOnce(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	v := w.mustVSwitch("dev", "storage", 4000, "192.0.2.1/25")
+	s := w.mustServer(w.spec("dev", "db", "198.51.100.10"))
+	w.netd.vswitchRefusal = &protocol.Error{Code: protocol.CodeConflict, Message: "an interface a8s0.4000 exists that this daemon did not make"}
+	_, err := w.client.Attach(context.Background(), v.ID, s.ID)
+	want := "vSwitch " + v.ID + " (storage) on VLAN 4000 of namespace dev was not made again: " +
+		"the network daemon: an interface a8s0.4000 exists that this daemon did not make. " +
+		"Remove it with autark8s-dev vswitch rm " + v.ID + ", or attach the server again once the network daemon makes it"
+	var failure *protocol.Error
+	if !errors.As(err, &failure) || failure.Message != want {
+		t.Fatalf("the failure: %v\nwant the message: %s", err, want)
+	}
+	if failure.Source != protocol.SourceNetd || failure.Code != protocol.CodeConflict {
+		t.Fatalf("the failure: %+v", failure)
 	}
 }
 

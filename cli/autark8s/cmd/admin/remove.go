@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 )
 
@@ -24,7 +25,7 @@ func removeCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			hadAgeKey, err := project.RemoveAdmin(root, args[0])
+			hadAgeKey, sops, err := project.RemoveAdmin(root, args[0])
 			if err != nil {
 				return err
 			}
@@ -34,9 +35,7 @@ func removeCommand() *cobra.Command {
 			if !hadAgeKey {
 				return nil
 			}
-			if err := flags.RenderSOPS(out, root); err != nil {
-				return err
-			}
+			report.SOPS(out, sops)
 			fmt.Fprintln(out, "then: replace every secret's value. The admin could read them all, and git keeps the old files.")
 			return nil
 		},

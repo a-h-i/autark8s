@@ -12,9 +12,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/a-h-i/autark8s/cli/internal/release"
 )
 
 // Digests reads the digest an OCI artifact's tag points at; insecure reads it over plain HTTP.
@@ -23,17 +24,20 @@ type Digests interface {
 }
 
 // pin is one place a file names the platform's release. The release the pin names is in release, or the
-// pin is on a folder; a pin with neither (an artifact's digest) follows the pin beside it.
+// pin is on a folder; a pin with neither (an artifact's digest) follows the pin beside it, or the project's release.
 type pin struct {
 	file, name string
 	release    string
 	folder     bool
-	// artifact is the OCIRepository's address on its pins, read over plain HTTP when insecure; digest marks its digest pin.
-	artifact         string
-	insecure, digest bool
+	// artifact is the address the pin takes an artifact from, read over plain HTTP when insecure; upstream is the
+	// artifact on ghcr.io it stands for, release.PlatformArtifact or ModuleArtifact; digest marks a digest pin.
+	artifact, upstream string
+	insecure, digest   bool
 	// start and end are the byte range in the file that render's result replaces.
 	start, end int
 	render     func(release string, digests Digests) (string, error)
+	// toDigest, on a module source on ghcr.io by tag, returns the source by the release's verified digest instead.
+	toDigest func(release string, digests Digests) (string, error)
 }
 
 func (p pin) String() string { return p.file + ": " + p.name }
@@ -83,11 +87,11 @@ func (s *pinSet) folders() []pin {
 	return out
 }
 
-// mirrors returns the pins of each OCIRepository whose artifact is not PlatformArtifact.
+// mirrors returns the pins whose artifact is not the one on ghcr.io they stand for.
 func (s *pinSet) mirrors() []pin {
 	var out []pin
 	for _, p := range s.pins {
-		if p.artifact != "" && p.artifact != PlatformArtifact {
+		if p.artifact != "" && p.artifact != p.upstream {
 			out = append(out, p)
 		}
 	}
@@ -154,6 +158,11 @@ func (s *pinSet) apply(release string, digests Digests) ([]string, error) {
 
 // setQuery returns address with the query key set to value; address must carry the key.
 func setQuery(address, key, value string) (string, error) {
+	return replaceQuery(address, key, key, value)
+}
+
+// replaceQuery returns address with the query key replaced by to=value, in its place; address must carry the key.
+func replaceQuery(address, key, to, value string) (string, error) {
 	base, query, ok := strings.Cut(address, "?")
 	if !ok {
 		return "", fmt.Errorf("%q has no ?%s=", address, key)
@@ -161,7 +170,7 @@ func setQuery(address, key, value string) (string, error) {
 	parts := strings.Split(query, "&")
 	for i, part := range parts {
 		if strings.HasPrefix(part, key+"=") {
-			parts[i] = key + "=" + value
+			parts[i] = to + "=" + value
 			return base + "?" + strings.Join(parts, "&"), nil
 		}
 	}
@@ -179,13 +188,28 @@ func queryValue(address, key string) string {
 	return ""
 }
 
-var collectionURL = regexp.MustCompile(`^(.*/releases/download/)([^/]+)/(autark8s-host-)(.+)(\.tar\.gz)$`)
-
-// renderCollection writes release into a collection's URL, which carries it twice.
-func renderCollection(url, release string) (string, error) {
-	m := collectionURL.FindStringSubmatch(url)
-	if m == nil {
-		return "", fmt.Errorf("%q is not a release asset's URL", url)
+// checkModuleDigests refuses a module source by digest that is not the project's release's digest at ModuleArtifact, as verify gives it.
+func (s *pinSet) checkModuleDigests(tag string, verify Verifier) error {
+	var wrong []string
+	want := ""
+	for _, p := range s.pins {
+		if p.upstream != release.ModuleArtifact || !p.digest {
+			continue
+		}
+		if want == "" {
+			d, err := verify.Artifact(release.ModuleArtifact, tag)
+			if err != nil {
+				return fmt.Errorf("%s: the platform's OpenTofu modules, which the project pins by digest, are not verified: %w", tag, err)
+			}
+			want = d
+		}
+		text := string(s.files[p.file][p.start:p.end])
+		if got := queryValue(text, release.ModuleDigestKey); got != want {
+			wrong = append(wrong, fmt.Sprintf("  %s: %s", p, got))
+		}
 	}
-	return m[1] + release + "/" + m[3] + strings.TrimPrefix(release, "v") + m[5], nil
+	if len(wrong) > 0 {
+		return fmt.Errorf("the module sources name a digest that is not %s, the modules of %s, which the project pins; make them name it, then run update again:\n%s", want, tag, strings.Join(wrong, "\n"))
+	}
+	return nil
 }

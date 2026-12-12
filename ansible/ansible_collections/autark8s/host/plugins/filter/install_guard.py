@@ -39,7 +39,8 @@ KEYS = {
     "route": "ip -j route show default",
     "resolv": "cat /etc/resolv.conf",
     "wipefs": f"wipefs --json {BY_ID}<drive>",
-    "pvs": "pvs --reportformat json -o pv_name,vg_name",
+    "pvs": "if command -v pvs >/dev/null 2>&1; then pvs --reportformat json -o pv_name,vg_name; "
+    """else echo '{"absent": true}'; fi""",
     "processes": "cat /proc/[0-9]*/comm 2>/dev/null | grep -E '^(qemu-system-|(qemu-)?kvm$)'",
 }
 
@@ -494,7 +495,9 @@ class Guard:
                 if n.get("fstype"):
                     self.notes.append(f"signature on the system drive: {n['fstype']} on {n.get('name')}")
         report = (self.pvs or {}).get("report") if isinstance(self.pvs, dict) else None
-        if not isinstance(report, list):
+        if isinstance(self.pvs, dict) and self.pvs.get("absent") is True:
+            self.notes.append("the server has no pvs: the volume groups on the drives it erases go unnamed")
+        elif not isinstance(report, list):
             if self.pvs is not None:
                 self.errors.append("observation pvs isn't in its format: " + _command("pvs", self.d))
         else:

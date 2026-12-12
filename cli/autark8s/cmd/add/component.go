@@ -43,7 +43,7 @@ func componentCommand() *cobra.Command {
 				fmt.Fprintf(out, "before %s applies it:\n", args[0])
 			}
 			for _, s := range added.Secrets {
-				fmt.Fprintf(out, "  add     kubernetes/%s/%s: the Secret %s, with %s\n", args[0], s.File, s.Name, s.Keys)
+				fmt.Fprintf(out, "  add     %s: the Secret %s, with %s\n", s.File, s.Name, s.Keys)
 			}
 			for _, ch := range added.Changes {
 				fmt.Fprintf(out, "  change  %s: %s\n", ch.File, ch.What)

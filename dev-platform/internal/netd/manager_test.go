@@ -502,9 +502,11 @@ func TestAttachRefusals(t *testing.T) {
 		prepare             func(*fakeSystem)
 		code                protocol.ErrorCode
 		reason              string
+		// detached says that a detach answers success: there is nothing to detach.
+		detached bool
 	}{
-		{name: "no such vSwitch", vlan: 4001, host: 1, code: protocol.CodeNotFound, reason: "no vSwitch 4001"},
-		{name: "no such uplink", vlan: 4000, host: 3, code: protocol.CodeNotFound, reason: "no uplink for host 3"},
+		{name: "no such vSwitch", vlan: 4001, host: 1, code: protocol.CodeNotFound, reason: "no vSwitch 4001", detached: true},
+		{name: "no such uplink", vlan: 4000, host: 3, code: protocol.CodeNotFound, reason: "no uplink for host 3", detached: true},
 		{name: "a VLAN outside the range", vlan: 1, host: 1, code: protocol.CodeRefused, reason: "4000 to 4091"},
 		{
 			name: "a tap the daemon did not make", vlan: 4000, host: 9,
@@ -512,11 +514,18 @@ func TestAttachRefusals(t *testing.T) {
 			code:    protocol.CodeNotFound, reason: "no uplink for host 9",
 		},
 		{
-			name: "a VLAN interface the daemon did not make", vlan: 4005, host: 1,
+			name: "a VLAN interface the daemon began and never marked", vlan: 4005, host: 1,
 			prepare: func(sys *fakeSystem) {
 				sys.links["a8s0.4005"] = &Link{Name: "a8s0.4005", Kind: "vlan", Parent: "a8s0", VLAN: 4005}
 			},
-			code: protocol.CodeNotFound, reason: "no vSwitch 4005",
+			code: protocol.CodeNotFound, reason: "no vSwitch 4005", detached: true,
+		},
+		{
+			name: "a VLAN interface the daemon did not make", vlan: 4006, host: 1,
+			prepare: func(sys *fakeSystem) {
+				sys.links["a8s0.4006"] = &Link{Name: "a8s0.4006", Kind: "vlan", Parent: "a8s0", VLAN: 4006, Alias: "mine"}
+			},
+			code: protocol.CodeNotFound, reason: "no vSwitch 4006",
 		},
 	}
 	for _, c := range cases {
@@ -526,7 +535,11 @@ func TestAttachRefusals(t *testing.T) {
 				c.prepare(sys)
 			}
 			wantError(t, m.Attach(context.Background(), c.network, c.vlan, c.host, testUID), c.code, c.reason)
-			wantError(t, m.Detach(context.Background(), c.network, c.vlan, c.host, testUID), c.code, c.reason)
+			if detached := m.Detach(context.Background(), c.network, c.vlan, c.host, testUID); c.detached {
+				must(t, detached)
+			} else {
+				wantError(t, detached, c.code, c.reason)
+			}
 			if len(sys.portVLANs) != 0 {
 				t.Errorf("a refused request changed the taps: %v", sys.portVLANs)
 			}

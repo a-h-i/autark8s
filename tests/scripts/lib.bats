@@ -596,18 +596,21 @@ verify_block() {
   [ ! -e "$BATS_TEST_TMPDIR/pulls" ]
 }
 
-# ghcr_release <tag> <compare status>: cluster p pins <tag> of oci://ghcr.io/o/r/kubernetes, verify block ^good$;
-# the curl stub answers GitHub's compare of main with <tag> by <compare status>, or fails for "down".
+# ghcr_release <tag> <compare status> [<line's compare status>]: cluster p pins <tag> of oci://ghcr.io/o/r/kubernetes,
+# verify block ^good$; the curl stub answers GitHub's compare of main with <tag> by <compare status>, and of the tag's
+# release branch by <line's compare status> (diverged by default), or fails for "down".
 ghcr_release() {
   platform_fixture
   printf 'kind: OCIRepository\nspec:\n  url: oci://ghcr.io/o/r/kubernetes\n  ref:\n    tag: %s\n    digest: sha256:abc\n' "$1" >"$fx/kubernetes/p/p.autark8s.yaml"
   verify_block '^good$'
-  export STUB_COMPARE=$2
+  export STUB_COMPARE=$2 STUB_COMPARE_LINE=${3:-diverged}
   cat >"$BATS_TEST_TMPDIR/bin/curl" <<'STUB'
 #!/usr/bin/env bash
 echo "curl ${*: -1}" >>"$BATS_TEST_TMPDIR/asks"
-[[ $STUB_COMPARE == down ]] && { echo "curl: (6) Could not resolve host" >&2; exit 6; }
-printf '{"status":"%s","merge_base_commit":{"sha":"%s"}}\n' "$STUB_COMPARE" 0123456789abcdef0123456789abcdef01234567
+status=$STUB_COMPARE
+[[ ${*: -1} == */compare/release%2F* ]] && status=$STUB_COMPARE_LINE
+[[ $status == down ]] && { echo "curl: (6) Could not resolve host" >&2; exit 6; }
+printf '{"status":"%s","merge_base_commit":{"sha":"%s"}}\n' "$status" 0123456789abcdef0123456789abcdef01234567
 STUB
   chmod +x "$BATS_TEST_TMPDIR/bin/curl"
 }
@@ -626,7 +629,15 @@ STUB
   [ "$status" -eq 0 ]
 }
 
-@test "platform_dir refuses a ghcr release whose tag is not on main, and neither verifies nor pulls it" {
+@test "platform_dir takes a ghcr patch release tagged on its own line's release branch" {
+  ghcr_release v1.2.3 diverged behind
+  run platform_dir p
+  [ "$status" -eq 0 ]
+  [ "$(cat "$BATS_TEST_TMPDIR/asks")" = $'curl https://api.github.com/repos/o/r/compare/main...v1.2.3?per_page=1\ncurl https://api.github.com/repos/o/r/compare/release%2Fv1.2...v1.2.3?per_page=1' ]
+  [[ "$(cat "$BATS_TEST_TMPDIR/verifies")" == *"--certificate-github-workflow-sha 0123456789abcdef0123456789abcdef01234567 "* ]]
+}
+
+@test "platform_dir refuses a ghcr release whose tag is on neither main nor its own line's release branch, and neither verifies nor pulls it" {
   for compare in diverged ahead down; do
     ghcr_release v1.2.3 "$compare"
     rm -f "$BATS_TEST_TMPDIR/verifies" "$BATS_TEST_TMPDIR/pulls"

@@ -41,26 +41,57 @@ type Component struct {
 	Secrets []Secret
 	// Changes are the values a person changes in the files the cluster has.
 	Changes []Change
-	// Next says what else is left to do after it is added; %s is the cluster.
+	// Next says what else is left to do after it is added; ClusterToken is the cluster.
 	Next string
 }
 
+// ClusterToken stands for the cluster's name in Next, Secret.File and Change.File.
+const ClusterToken = "%s"
+
+// TenantsToken stands for the tenants in Secret.Keys.
+const TenantsToken = "%tenants"
+
 // Secret is an encrypted file of a Kubernetes Secret that a component expects and does not write.
 type Secret struct {
-	// File is its path inside the cluster's folder, as apps/zot/zot-sync-credentials.sops.yaml.
+	// File is its path in the project, as kubernetes/%s/apps/zot/zot-sync-credentials.sops.yaml.
 	File string
 	// Name is the Secret's namespace and name, as zot/zot-sync-credentials.
 	Name string
-	// Keys are the keys it holds, separated by spaces; %tenants stands for the tenants.
+	// Keys are the keys it holds, separated by spaces; TenantsToken stands for the tenants.
 	Keys string
 }
 
 // Change is a value in a file of the project that a person sets for their own setup.
 type Change struct {
-	// File is its path in the project; %s is the cluster.
+	// File is its path in the project, with ClusterToken for the cluster.
 	File string
 	// What says which values, in a few words.
 	What string
+}
+
+// Guidance is what a person does after a component is added, with the cluster and tenants filled in.
+type Guidance struct {
+	// Next is what else is left to do.
+	Next string
+	// Secrets are the encrypted files to add, with their paths in the project.
+	Secrets []Secret
+	// Changes are the values to change, with their paths in the project.
+	Changes []Change
+}
+
+// Guidance returns what a person does after adding the component to p.Cluster.
+func (c Component) Guidance(p Project) Guidance {
+	g := Guidance{Next: strings.ReplaceAll(c.Next, ClusterToken, p.Cluster)}
+	for _, s := range c.Secrets {
+		s.File = strings.ReplaceAll(s.File, ClusterToken, p.Cluster)
+		s.Keys = strings.ReplaceAll(s.Keys, TenantsToken, strings.Join(p.Tenants(), " "))
+		g.Secrets = append(g.Secrets, s)
+	}
+	for _, ch := range c.Changes {
+		ch.File = strings.ReplaceAll(ch.File, ClusterToken, p.Cluster)
+		g.Changes = append(g.Changes, ch)
+	}
+	return g
 }
 
 //go:embed all:starters

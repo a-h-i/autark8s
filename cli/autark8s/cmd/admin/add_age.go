@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 )
 
@@ -24,7 +25,7 @@ func addAgeCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			changed, err := project.AddAdminAgeKey(root, args[0], args[1])
+			changed, sops, err := project.AddAdminAgeKey(root, args[0], args[1])
 			if err != nil {
 				return err
 			}
@@ -33,7 +34,8 @@ func addAgeCommand() *cobra.Command {
 			} else {
 				fmt.Fprintf(cmd.OutOrStdout(), "%s has this key\n", args[0])
 			}
-			return flags.RenderSOPS(cmd.OutOrStdout(), root)
+			report.SOPS(cmd.OutOrStdout(), sops)
+			return nil
 		},
 	}
 }

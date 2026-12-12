@@ -23,11 +23,11 @@ var topolvm = Component{
 }
 
 func requireDataDisks(root, cluster string) error {
-	has, err := topology.HasDataDisks(root, cluster)
+	c, err := topology.ReadCluster(root, cluster)
 	if err != nil {
 		return err
 	}
-	if !has {
+	if !c.HasDataDisks {
 		return fmt.Errorf("no node of %s has a data disk: give one `data_disks` in topology/clusters/%s.yaml first", cluster, cluster)
 	}
 	return nil

@@ -1,0 +1,201 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package project
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os/exec"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+// hardwareScript prints what ParseHardware reads, in sections that each start with a line `== <name>`.
+//
+//go:embed hardware.sh
+var hardwareScript string
+
+// Hardware is what a server's host file says about its machine.
+type Hardware struct {
+	MemoryMiB int
+	// CPUs are the CPU numbers lscpu lists, counting threads.
+	CPUs      []int
+	UplinkMAC string
+	Drives    []Drive
+}
+
+// Drive is one entry of a host file's hardware.drives.
+type Drive struct {
+	ID          string
+	CapacityGiB int
+	Type        string
+	Model       string
+}
+
+// ReadHardware reads the hardware of the server at address over SSH as root, with the system's ssh.
+func ReadHardware(ctx context.Context, address string, stderr io.Writer) (Hardware, error) {
+	if err := checkIPv4(address); err != nil {
+		return Hardware{}, err
+	}
+	var out bytes.Buffer
+	ssh := exec.CommandContext(ctx, "ssh", "root@"+address, "sh -s")
+	ssh.Stdin = strings.NewReader(hardwareScript)
+	ssh.Stdout = &out
+	ssh.Stderr = stderr
+	if err := ssh.Run(); err != nil {
+		return Hardware{}, fmt.Errorf("cannot read the hardware of root@%s over SSH: %w", address, err)
+	}
+	hw, err := ParseHardware(out.Bytes())
+	if err != nil {
+		return Hardware{}, fmt.Errorf("root@%s: %w", address, err)
+	}
+	return hw, nil
+}
+
+// ParseHardware reads the output of hardwareScript.
+func ParseHardware(out []byte) (Hardware, error) {
+	s := sections(out)
+	var hw Hardware
+	var err error
+	if hw.MemoryMiB, err = memoryMiB(s["meminfo"]); err != nil {
+		return Hardware{}, err
+	}
+	if hw.CPUs, err = cpus(s["cpus"]); err != nil {
+		return Hardware{}, err
+	}
+	if hw.UplinkMAC, err = uplinkMAC(s["route"], s["links"]); err != nil {
+		return Hardware{}, err
+	}
+	if hw.Drives, err = drives(s["drives"], s["by-id"]); err != nil {
+		return Hardware{}, err
+	}
+	return hw, nil
+}
+
+func sections(out []byte) map[string]string {
+	s := map[string]string{}
+	name := ""
+	scanner := bufio.NewScanner(bytes.NewReader(out))
+	scanner.Buffer(make([]byte, 1<<20), 1<<24)
+	for scanner.Scan() {
+		line := scanner.Text()
+		if rest, ok := strings.CutPrefix(line, "== "); ok {
+			name = rest
+			continue
+		}
+		s[name] += line + "\n"
+	}
+	return s
+}
+
+func memoryMiB(meminfo string) (int, error) {
+	for _, line := range strings.Split(meminfo, "\n") {
+		f := strings.Fields(line)
+		if len(f) >= 2 && f[0] == "MemTotal:" {
+			kib, err := strconv.Atoi(f[1])
+			if err != nil {
+				return 0, fmt.Errorf("MemTotal %q in /proc/meminfo is not a number", f[1])
+			}
+			return kib / 1024, nil
+		}
+	}
+	return 0, errors.New("no MemTotal in /proc/meminfo")
+}
+
+func cpus(lscpu string) ([]int, error) {
+	var ids []int
+	for _, line := range strings.Split(lscpu, "\n") {
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		id, err := strconv.Atoi(strings.SplitN(line, ",", 2)[0])
+		if err != nil {
+			return nil, fmt.Errorf("lscpu's line %q has no CPU number", line)
+		}
+		ids = append(ids, id)
+	}
+	if len(ids) == 0 {
+		return nil, errors.New("no CPUs in lscpu's output")
+	}
+	sort.Ints(ids)
+	return ids, nil
+}
+
+func uplinkMAC(route, links string) (string, error) {
+	var routes []struct{ Dev string }
+	if err := json.Unmarshal([]byte(route), &routes); err != nil || len(routes) == 0 || routes[0].Dev == "" {
+		return "", errors.New("no default route")
+	}
+	var nics []struct{ Ifname, Address string }
+	if err := json.Unmarshal([]byte(links), &nics); err != nil {
+		return "", fmt.Errorf("ip link's output: %w", err)
+	}
+	for _, nic := range nics {
+		if nic.Ifname == routes[0].Dev {
+			return nic.Address, nil
+		}
+	}
+	return "", fmt.Errorf("no link %s, which the default route goes through", routes[0].Dev)
+}
+
+// lsblkDevice is one device of lsblk's JSON, whose numbers and booleans older versions print as strings.
+type lsblkDevice struct {
+	Name  string
+	Size  json.RawMessage
+	Rota  json.RawMessage
+	Model *string
+	Type  string
+	Tran  *string
+}
+
+func drives(lsblk, byID string) ([]Drive, error) {
+	var listed struct{ Blockdevices []lsblkDevice }
+	if err := json.Unmarshal([]byte(lsblk), &listed); err != nil {
+		return nil, fmt.Errorf("lsblk's output: %w", err)
+	}
+	ids := map[string]string{}
+	for _, line := range strings.Split(byID, "\n") {
+		f := strings.Fields(line)
+		if len(f) == 2 && ids[f[1]] == "" {
+			ids[f[1]] = f[0]
+		}
+	}
+	var found []Drive
+	for _, d := range listed.Blockdevices {
+		if d.Type != "disk" {
+			continue
+		}
+		size, err := strconv.ParseInt(strings.Trim(string(d.Size), `"`), 10, 64)
+		if err != nil {
+			return nil, fmt.Errorf("the size of %s, %s, is not a number", d.Name, d.Size)
+		}
+		drive := Drive{ID: d.Name, CapacityGiB: int(size >> 30), Type: "ssd"}
+		if id := ids[d.Name]; id != "" {
+			drive.ID = id
+		}
+		if d.Model != nil {
+			drive.Model = strings.TrimSpace(*d.Model)
+		}
+		switch rota := strings.Trim(string(d.Rota), `"`); {
+		case d.Tran != nil && *d.Tran == "nvme":
+			drive.Type = "nvme"
+		case rota == "true" || rota == "1":
+			drive.Type = "hdd"
+		}
+		found = append(found, drive)
+	}
+	if len(found) == 0 {
+		return nil, errors.New("no drives in lsblk's output")
+	}
+	sort.Slice(found, func(i, j int) bool { return found[i].ID < found[j].ID })
+	return found, nil
+}

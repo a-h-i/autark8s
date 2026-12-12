@@ -120,28 +120,36 @@ flux_clusters() {
   return 0
 }
 
-# release_commit_on_main <owner/repo> <tag>: print the commit <tag> names in github.com/<owner/repo>, or fail unless it is on main.
-release_commit_on_main() {
-  local repo=${1:?} tag=${2:?} body status sha auth=()
+# release_commit <owner/repo> <tag>: print the commit <tag> names in github.com/<owner/repo>, or fail unless it is on main
+# or on the release branch of the tag's own minor line, release/vX.Y.
+release_commit() {
+  local repo=${1:?} tag=${2:?} line branch body status sha auth=()
+  [[ $tag =~ ^v([0-9]+)\.([0-9]+)\. ]] || {
+    echo "$tag of $repo is not a release" >&2; return 1
+  }
+  line=release/v${BASH_REMATCH[1]}.${BASH_REMATCH[2]}
   [[ -n ${GITHUB_TOKEN:-} ]] && auth=(-K -)
-  body=$(printf 'header = "Authorization: Bearer %s"\n' "${GITHUB_TOKEN:-}" \
-    | curl -fsS -m 30 ${auth[@]+"${auth[@]}"} -H 'Accept: application/vnd.github+json' \
-      "https://api.github.com/repos/$repo/compare/main...$tag?per_page=1" 2>&1) \
-    || {
-      echo "cannot ask GitHub where $tag of $repo is: $body" >&2; return 1
-    }
-  status=$(yq -p json -N '.status' <<<"$body")
-  sha=$(yq -p json -N '.merge_base_commit.sha' <<<"$body")
-  [[ ($status == behind || $status == identical) && $sha =~ ^[0-9a-f]{40}$ ]] \
-    || {
-      echo "$tag of $repo is not on its main branch" >&2; return 1
-    }
-  echo "$sha"
+  for branch in main "$line"; do
+    body=$(printf 'header = "Authorization: Bearer %s"\n' "${GITHUB_TOKEN:-}" \
+      | curl -fsS -m 30 ${auth[@]+"${auth[@]}"} -H 'Accept: application/vnd.github+json' \
+        "https://api.github.com/repos/$repo/compare/${branch//\//%2F}...$tag?per_page=1" 2>&1) \
+      || {
+        echo "cannot ask GitHub whether $tag of $repo is on $branch: $body" >&2; return 1
+      }
+    status=$(yq -p json -N '.status' <<<"$body")
+    sha=$(yq -p json -N '.merge_base_commit.sha' <<<"$body")
+    if [[ ($status == behind || $status == identical) && $sha =~ ^[0-9a-f]{40}$ ]]; then
+      echo "$sha"
+      return 0
+    fi
+  done
+  echo "$tag of $repo is on neither main nor $line" >&2
+  return 1
 }
 
 # verify_platform <file> <ref> <insecure>: die unless cosign verifies <ref> against an identity of <file>'s keyless verify block.
 # For oci://ghcr.io/<owner>/<repo>/kubernetes, the signature must also come from the workflow run on the file's tag, at that tag's
-# commit, and the commit must be on the repository's main branch.
+# commit, and the commit must be on the repository's main branch or its own minor line's release/vX.Y.
 verify_platform() {
   local file=${1:?} ref=${2:?} insecure=${3:?} q='select(.kind == "OCIRepository") | .spec'
   local n i issuer subject said url tag repo sha args=()
@@ -154,7 +162,7 @@ verify_platform() {
     repo=${BASH_REMATCH[1]}
     tag=$(yq -N "$q.ref.tag // \"\"" "$file")
     [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] || die "$file: its tag \"$tag\" is not a release, vX.Y.Z or vX.Y.Z-rc.N"
-    sha=$(release_commit_on_main "$repo" "$tag") || die "$ref is not verified: $tag must name a commit on main"
+    sha=$(release_commit "$repo" "$tag") || die "$ref is not verified: $tag must name a commit on main or on its line's release branch"
     args+=(--certificate-github-workflow-repository "$repo" --certificate-github-workflow-ref "refs/tags/$tag"
       --certificate-github-workflow-sha "$sha")
   fi

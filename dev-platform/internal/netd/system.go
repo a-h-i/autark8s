@@ -81,7 +81,7 @@ type System interface {
 	// SetNetworkRules makes a bridge's nftables table: it drops what leaves the bridge or its VLAN interfaces, for the
 	// workstation or another interface, with a source outside the sources, masquerades what the workstation routes
 	// from the sources out of the bridge to anywhere else, TCP and UDP to source ports 1024-65535, and drops the
-	// IPv6 it would route out of them. It drops what the workstation would route between the bridge and a VLAN interface, or between two VLAN interfaces, in either family.
+	// IPv6 it would route out of them.
 	SetNetworkRules(ctx context.Context, table, bridge string, sources []netip.Prefix) error
 	DeleteNetworkRules(ctx context.Context, table string) error
 	// AllowDockerForward lets Docker's forward chain pass a bridge's traffic; it does nothing without the chain.

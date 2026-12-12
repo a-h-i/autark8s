@@ -26,6 +26,13 @@ func projectWithClusters(t *testing.T) string {
 	return root
 }
 
+// vswitchFile is what the tests read back from a written vSwitch file.
+type vswitchFile struct {
+	Name     string               `yaml:"name"`
+	VLAN     int                  `yaml:"vlan"`
+	Clusters map[string]yaml.Node `yaml:"clusters"`
+}
+
 func readVSwitch(t *testing.T, path string) vswitchFile {
 	t.Helper()
 	raw, err := os.ReadFile(path)

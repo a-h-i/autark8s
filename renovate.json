@@ -246,6 +246,12 @@
         "fileFilters": ["mise.lock", "fixture-projects/forgejo/mise.lock"],
         "executionMode": "branch"
       }
+    },
+    {
+      "description": "The example and fixture projects take autark8s's own releases by hand, every pin at once (all pins name one release): no pull request",
+      "matchFileNames": ["examples/**", "fixture-projects/**"],
+      "matchDepNames": ["cluster", "host", "github.com/a-h-i/autark8s"],
+      "enabled": false
     }
   ]
 }

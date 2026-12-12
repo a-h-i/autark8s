@@ -8,13 +8,14 @@ import (
 	"embed"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"text/template"
+
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 //go:embed tofu/*.tmpl
@@ -30,8 +31,6 @@ var (
 	zonePattern          = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$`)
 	resourceGroupPattern = regexp.MustCompile(`^[A-Za-z0-9_.()-]{1,90}$`)
 )
-
-var bucketPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`)
 
 // TofuRoot is what a cluster's OpenTofu root is written from.
 type TofuRoot struct {
@@ -95,13 +94,9 @@ func (t TofuRoot) validate() error {
 		return fmt.Errorf("zone %q is not a DNS name", t.DNSZone)
 	case t.DNSResourceGroup != "" && !resourceGroupPattern.MatchString(t.DNSResourceGroup):
 		return fmt.Errorf("resource group %q is not a resource group's name", t.DNSResourceGroup)
-	case !bucketPattern.MatchString(t.StateBucket):
-		return fmt.Errorf("state bucket %q is not a bucket's name", t.StateBucket)
-	case !regionPattern.MatchString(t.StateRegion):
-		return fmt.Errorf("state region %q is not a region's name", t.StateRegion)
 	}
-	if u, err := url.Parse(t.StateEndpoint); err != nil || u.Scheme != "https" || u.Host == "" || strings.ContainsAny(t.StateEndpoint, "\"$") {
-		return fmt.Errorf("state endpoint %q is not an https URL", t.StateEndpoint)
+	if err := (stateLocation{t.StateBucket, t.StateRegion, t.StateEndpoint}).validate(); err != nil {
+		return fmt.Errorf("state %w", err)
 	}
 	return nil
 }
@@ -132,10 +127,7 @@ func AddClusterTofu(root string, t TofuRoot) ([]string, error) {
 	if err := t.validate(); err != nil {
 		return nil, err
 	}
-	topology := filepath.Join(root, "topology", "clusters", t.Cluster+".yaml")
-	if _, err := os.Stat(topology); errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("the project has no cluster %s (%s)", t.Cluster, topology)
-	} else if err != nil {
+	if _, err := topology.ReadCluster(root, t.Cluster); err != nil {
 		return nil, err
 	}
 	dir := filepath.Join(root, "tofu", "clusters", t.Cluster)

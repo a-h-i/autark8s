@@ -12,8 +12,8 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
-// updateCommand is `autark8s update`: it runs update.Run, Continue or Abort on the project; version is the build's stamp.
-func updateCommand(version string) *cobra.Command {
+// updateCommand is `autark8s update`: it runs update.Run, Continue or Abort on the project; version is the build's stamp and verify checks releases.
+func updateCommand(version string, verify func(root string) update.Verifier) *cobra.Command {
 	var to string
 	var yes, goOn, giveUp bool
 	cmd := &cobra.Command{
@@ -25,14 +25,15 @@ func updateCommand(version string) *cobra.Command {
 			"Moving to a newer minor line, it skips a patch release of an older line made on that line's branch `release/vX.Y`: a fix lands on `main` first, so the newer line already holds it.\n\n" +
 			"Each commit moves every pin of the release: `mise.toml`, `ansible/requirements.yml`, each cluster's OpenTofu modules and each cluster's OCIRepository. " +
 			"It refuses a project with uncommitted changes to tracked files, with a pin on a folder, or whose pins name different releases.\n\n" +
-			"Before it makes the branch, it verifies each release's Kubernetes artifact on `ghcr.io` with `cosign`: signed by the release workflow of a-h-i/autark8s, run on the release's tag at a commit on `main`, or on `release/vX.Y` for the release's own minor line; a release on any other branch is refused. " +
+			"Before it makes the branch, it verifies each release's Kubernetes artifact and OpenTofu modules on `ghcr.io` with `cosign`: signed by the release workflow of a-h-i/autark8s, run on the release's tag at a commit on `main`, or on `release/vX.Y` for the release's own minor line; a release on any other branch is refused. " +
 			"It pins the digest it verified. For a cluster whose artifact is on a mirror, the digest the mirror's tag names must be the same, whether or not the cluster pins one; the cluster gets a warning: its Flux deploys the release unverified. " +
+			"The modules on `ghcr.io` are pinned by `?digest=` alone, as OpenTofu takes no tag with a digest: a source by digest must name the modules of the release the project pins, verified the same way, or `update` refuses it. A cluster whose modules are on a mirror keeps its `?tag=`, checked like a mirror of the Kubernetes artifact, and gets a warning: OpenTofu fetches them unverified. " +
 			"It verifies the build attestation of the `autark8s-tools` archive it moves to the same way. A check that fails stops the update before it changes anything; no flag skips one.\n\n" +
 			"When this is not the CLI of the release it moves to, it downloads that release's CLI, verifies its build attestation with `cosign` against the same workflow, " +
 			"and runs it from a temporary folder, removed once it exits, to do the update. A CLI that fails the check is not run.\n\n" +
 			"A release whose notes say it must be deployed on its own ends the update: `update` commits it, stops, and says to merge the branch, deploy that release by its notes, and run `update` again for the rest. " +
 			"`--to` names a newer release GitHub lists, a release candidate too; an older one is refused.\n\n" +
-			"A project made at v0.0.2 or v0.0.3 has no `update`: its first update is started by hand, as https://autark8s.org/docs/latest/runbooks/update-a-project/ says.\n\n" +
+			"A v0.0 project's CLI has no `update`: its first update is started by hand with v0.1's or a newer CLI, as https://autark8s.org/docs/latest/runbooks/update-a-project/ says.\n\n" +
 			"A step of a release can stop the update, for a file it could not merge or something for you to do: the release is left uncommitted in the working tree, the releases before it committed on the branch, " +
 			"and `update` exits with status 1, printing each file to fix and why, and the two commands that follow. " +
 			"Fix the files, then `autark8s update --continue` refuses while a file the stop named still has conflict markers or, for a YAML file, does not parse; " +
@@ -48,7 +49,7 @@ func updateCommand(version string) *cobra.Command {
 				return err
 			}
 			opts := update.Defaults(root, buildinfo.Parse(version), cmd.InOrStdin(), cmd.OutOrStdout())
-			opts.To, opts.Yes = to, yes
+			opts.To, opts.Yes, opts.Verify = to, yes, verify(root)
 			switch {
 			case goOn:
 				return update.Continue(opts)

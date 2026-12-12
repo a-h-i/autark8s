@@ -13,7 +13,7 @@ var certManagerRoute53 = Component{
 		{List: "resources", Value: "cert-manager-route53.sops.yaml", Comment: "The IAM user's keys for the DNS-01 solver."},
 		{List: "components", Value: "../../autark8s/configs/letsencrypt-dns01/provider/route53"},
 	}},
-	Secrets: []Secret{{File: "configs/cert-manager-route53.sops.yaml", Name: "cert-manager/cert-manager-route53", Keys: "access_key_id secret_access_key"}},
+	Secrets: []Secret{{File: "kubernetes/%s/configs/cert-manager-route53.sops.yaml", Name: "cert-manager/cert-manager-route53", Keys: "access_key_id secret_access_key"}},
 }
 
 var certManagerAzureDNS = Component{
@@ -24,7 +24,7 @@ var certManagerAzureDNS = Component{
 		{List: "resources", Value: "cert-manager-azure-dns.sops.yaml", Comment: "The service principal's secret for the DNS-01 solver."},
 		{List: "components", Value: "../../autark8s/configs/letsencrypt-dns01/provider/azure-dns"},
 	}},
-	Secrets: []Secret{{File: "configs/cert-manager-azure-dns.sops.yaml", Name: "cert-manager/cert-manager-azure-dns", Keys: "client_secret"}},
+	Secrets: []Secret{{File: "kubernetes/%s/configs/cert-manager-azure-dns.sops.yaml", Name: "cert-manager/cert-manager-azure-dns", Keys: "client_secret"}},
 }
 
 var certManagerSelfSigned = Component{

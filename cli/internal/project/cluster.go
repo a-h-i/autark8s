@@ -9,15 +9,12 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 	"text/template"
 
-	"gopkg.in/yaml.v3"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 //go:embed cluster.yaml.tmpl
@@ -87,15 +84,15 @@ func AddClusterTopology(root string, c Cluster) (string, error) {
 		return "", err
 	}
 	for _, h := range c.Hosts {
-		groups, err := volumeGroups(root, h)
+		host, err := topology.ReadHost(root, h)
 		if err != nil {
 			return "", err
 		}
-		if h == c.Hosts[0] && !slices.Contains(groups, c.StoragePool) {
-			return "", fmt.Errorf("host %s has no volume group %s (it has: %s)", h, c.StoragePool, orNone(groups))
+		if h == c.Hosts[0] && !slices.Contains(host.VolumeGroups, c.StoragePool) {
+			return "", fmt.Errorf("host %s has no volume group %s (it has: %s)", h, c.StoragePool, orNone(host.VolumeGroups))
 		}
 	}
-	used, err := clusterIDs(root)
+	used, err := topology.ClusterIDs(root)
 	if err != nil {
 		return "", err
 	}
@@ -110,58 +107,8 @@ func AddClusterTopology(root string, c Cluster) (string, error) {
 	if err := clusterTemplate.Execute(&out, c); err != nil {
 		return "", err
 	}
-	path := filepath.Join(root, "topology", "clusters", c.Name+".yaml")
+	path := topology.ClusterFile(root, c.Name)
 	return path, writeNew(path, out.Bytes())
-}
-
-// volumeGroups returns the names of the volume groups in a host's topology file.
-func volumeGroups(root, host string) ([]string, error) {
-	path := filepath.Join(root, "topology", "hosts", host+".yaml")
-	raw, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("the project has no host %s (%s)", host, path)
-	}
-	if err != nil {
-		return nil, err
-	}
-	var file struct {
-		Storage struct {
-			VolumeGroups map[string]yaml.Node `yaml:"volume_groups"`
-		} `yaml:"storage"`
-	}
-	if err := yaml.Unmarshal(raw, &file); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-	names := make([]string, 0, len(file.Storage.VolumeGroups))
-	for name := range file.Storage.VolumeGroups {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	return names, nil
-}
-
-// clusterIDs returns which cluster holds each ID in the project.
-func clusterIDs(root string) (map[int]string, error) {
-	paths, err := filepath.Glob(filepath.Join(root, "topology", "clusters", "*.yaml"))
-	if err != nil {
-		return nil, err
-	}
-	used := map[int]string{}
-	for _, path := range paths {
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			return nil, err
-		}
-		var file struct {
-			Name string `yaml:"name"`
-			ID   int    `yaml:"id"`
-		}
-		if err := yaml.Unmarshal(raw, &file); err != nil {
-			return nil, fmt.Errorf("%s: %w", path, err)
-		}
-		used[file.ID] = file.Name
-	}
-	return used, nil
 }
 
 func lowestFree(used map[int]string) int {

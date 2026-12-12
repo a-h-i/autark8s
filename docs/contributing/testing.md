@@ -121,7 +121,7 @@ One file per check: in [autark8s-tools/lib/check.d/](../../autark8s-tools/lib/ch
   - two core images that differ, as `autark8s-prove-mirror` sees them: it reads each core image's length from its first sector and compares the sectors after it, and a drive with another image is tested on fixtures only;
   - the replacement procedure's emptying of the new drive's BIOS boot partition, whose guards run against stub tools only;
   - core images from two versions of GRUB: after a `grub2` update, `grub2-install` on a replaced drive is expected to write a core image that differs from the other drive's, and `autark8s-prove-mirror` then fails until `grub2-install` has run on both;
-  - a drive Hetzner swapped: the procedure's path for a new id (the host file's `drives`, then `autark8s-robot host probe --write --force`).
+  - a drive the provider swapped: the procedure's path for a new id (the host file's `drives`, then `autark8s host pull`).
 - **The planner's mirrored states are tested on rendered scenarios, and no real tool output backs them:**
   - a system drive that is present and blank is held;
   - a failing drive that still answers and reads badly is refused, not held, on a guess of what the tools print for it ([host-storage.md](../troubleshooting/host-storage.md) says so);

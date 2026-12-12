@@ -42,6 +42,8 @@
 #   20 seconds
 # - a reset of a stopped server is refused, saying to start it, and leaves it stopped
 # - removing one server removes its VM, files and uplink, and leaves the other answering
+# - a server removed while its image is copied leaves nothing: its create is refused, saying so, and no record, files
+#   or uplink of it are left
 # - a file written before a stop is there after a start, which first makes the namespace's network again when it is
 #   missing, as after a restart of the workstation
 # - a server in a recreated first namespace answers SSH
@@ -53,8 +55,11 @@
 #   attach to it, and reaches its own vSwitch's gateway
 # - the two namespaces' VLAN 4000 are apart: a server on each, with an address of the other's subnet on the VLAN, does
 #   not reach the other's server on it
-# - a server not attached, without the VLAN, does not reach an attached server's address on it through the workstation,
-#   which routes nothing between the namespace's bridge and its vSwitch
+# - a server not attached, without the VLAN, reaches an attached server's address on it through the workstation, with an
+#   SSH key exchange, so data crosses both ways, while the attached server routes from that address through the
+#   vSwitch's gateway, as a holder of a public address does: the workstation routes between the namespace's bridge and its vSwitch
+#   as a provider routes its public subnets
+# - found, not checked: the name each server gives its uplink, with the drives it has
 # - one attached server detached while it runs no longer reaches the others on the VLAN, and does again once attached
 #   again; after a stop and a start it is still attached and reaches them
 # - the third server attached reaches the others; removed, it is no longer listed on the vSwitch
@@ -107,7 +112,7 @@ made_servers=()
 
 passed=0 failed=0
 findings=()
-engine_installed=false made_record=false by_sg=false engine_pid=
+engine_installed=false made_record=false by_sg=false
 
 say() { echo "engine-live: $*"; }
 die() {
@@ -225,9 +230,10 @@ refused_binding() {
   [[ $out == *"firewall-cmd --permanent --zone=trusted --add-interface=$wildcard"* ]]
 }
 
-# start_engine: starts the engine with the group, through systemd-socket-activate on the engine's socket.
+# start_engine: starts the engine with the group, through systemd-socket-activate on the engine's socket, and keeps
+# its PID in a file, so that a start from a pipeline or a command substitution is known to the rest of the run.
 start_engine() {
-  local command deadline=$((SECONDS + 10))
+  local command pid deadline=$((SECONDS + 10))
   engine_installed=true
   [[ -e $record ]] || made_record=true
   [[ -d ${engine_socket%/*} ]] || mkdir -m 0700 "${engine_socket%/*}" || return 1
@@ -236,9 +242,10 @@ start_engine() {
   [[ -z ${XDG_STATE_HOME:-} ]] || command+=$(printf '%q ' --setenv=XDG_STATE_HOME)
   command+=$(printf '%q' "$state/autark8s-dev-engined")
   sg "$group" -c "$command" >>"$state/engine.log" 2>&1 &
-  engine_pid=$!
+  pid=$!
+  echo "$pid" >"$state/engine.pid" || return 1
   until [[ -S $engine_socket ]]; do
-    ((SECONDS < deadline)) && kill -0 "$engine_pid" 2>/dev/null || return 1
+    ((SECONDS < deadline)) && kill -0 "$pid" 2>/dev/null || return 1
     sleep 0.2
   done
 }
@@ -253,9 +260,16 @@ socket_private() {
   done
 }
 
+# engine_pid: the PID of the engine started with sg last, or nothing.
+engine_pid() {
+  cat "$state/engine.pid" 2>/dev/null
+}
+
 # engine_runs: whether the engine started with sg still runs.
 engine_runs() {
-  [[ -n $engine_pid ]] && [[ $(ps -o comm= -p "$engine_pid") == autark8s-dev-en* ]]
+  local pid
+  pid=$(engine_pid)
+  [[ -n $pid ]] && [[ $(ps -o comm= -p "$pid") == autark8s-dev-en* ]]
 }
 
 install_engine() {
@@ -274,8 +288,8 @@ install_engine() {
 
 remove_engine() {
   if $by_sg; then
-    if engine_runs; then kill "$engine_pid"; fi
-    rm -f "$engine_socket"
+    if engine_runs; then kill "$(engine_pid)"; fi
+    rm -f "$engine_socket" "$state/engine.pid"
     if $made_record; then rm -rf -- "$record"; fi
     return
   fi
@@ -353,6 +367,27 @@ not_listed_server() {
   cli server ls --json | jq -e --arg id "$1" '[.servers[] | select(.id == $id)] | length == 0'
 }
 
+# start_copy <namespace> <name> <address> <MAC>: sends a server's create on its way, writing its answer to copy.out,
+# and returns once the engine copies its image: the server's ID is in copied, and the create's PID in copier.
+start_copy() {
+  local deadline=$((SECONDS + 60))
+  cli server create --namespace "$1" --name "$2" --image "$image" --memory-mib 1024 --cpus 1 \
+    --drive "type=nvme,capacity_gib=8" --mac "$4" --address "$3" --ssh-key "$key.pub" --json >"$state/copy.out" 2>&1 &
+  copier=$!
+  until copied=$(server_id "$2" 2>/dev/null) && [[ -e $record/servers/$copied/drive0.raw.part ]]; do
+    ((SECONDS < deadline)) && kill -0 "$copier" 2>/dev/null || return 1
+    sleep 0.05
+  done
+  made_servers+=("$copied")
+}
+
+# copy_refused: whether the create start_copy sent was refused, saying its server was removed during the copy.
+copy_refused() {
+  cat "$state/copy.out"
+  ! wait "$copier" || return 1
+  grep -qF "server $copied was removed while its image was copied" "$state/copy.out"
+}
+
 # create_vswitch <namespace> <name> <VLAN ID> <gateway...>: creates a vSwitch.
 create_vswitch() {
   local namespace=$1 name=$2 vlan=$3 gateway gateways=()
@@ -422,6 +457,53 @@ tag() {
 # reaches <from> <to>: whether a server reaches an address with TCP: a connection made or refused, not a timeout.
 reaches() {
   on "$1" "out=\$(timeout 3 bash -c '</dev/tcp/$2/22' 2>&1); status=\$?; echo \"status \$status \$out\"; [[ \$status == 0 || \$out == *refused* ]]"
+}
+
+# probe <from> <to>: connects from a server to an address's port 22. Returns 0 when a connection is made or refused, 1
+# when it times out or finds no host, and 2, saying why, when SSH or anything else fails.
+probe() {
+  local status
+  on "$1" "out=\$(timeout 3 bash -c '</dev/tcp/$2/22' 2>&1); case \$? in 0) exit 0 ;; 124) exit 3 ;; esac; case \$out in *refused*) exit 0 ;; *'No route to host'*) exit 3 ;; esac; echo \"\$out\"; exit 4"
+  status=$?
+  case $status in
+    0) return 0 ;;
+    3)
+      echo "$1 does not reach $2"
+      return 1
+      ;;
+    4) echo "the connection from $1 to $2 failed otherwise" ;;
+    *) echo "SSH to $1 failed with status $status" ;;
+  esac
+  return 2
+}
+
+# does_not_reach <from> <to>: passes when the probe did not reach; fails when it reached or the probe failed.
+does_not_reach() {
+  probe "$@"
+  case $? in
+    0) echo "it reached" ;;
+    1) return 0 ;;
+  esac
+  return 1
+}
+
+# exchanges <from> <to>: whether a server runs an SSH key exchange with an address, so data crosses both ways.
+exchanges() {
+  on "$1" "ssh-keyscan -T 5 -t ed25519 $2 2>&1 | grep -q ssh-ed25519"
+}
+
+# source_routing <add|del> <address> <from> <vlan> <gateway>: a server's rule and table 210 that send what leaves from
+# its address <from> on VLAN interface v<vlan> through the vSwitch's gateway, as a holder of a public address has them.
+source_routing() {
+  case $1 in
+    add) on "$2" "ip rule add from $3 lookup 210 priority 2100 && ip route add $5 dev v$4 scope link table 210 && ip route add default via $5 dev v$4 table 210" ;;
+    del) on "$2" "ip rule del from $3 lookup 210 priority 2100 && ip route flush table 210" ;;
+  esac
+}
+
+# uplink <address> <mac>: the name a server gives its interface of that MAC address.
+uplink() {
+  on "$1" "grep -lx '$2' /sys/class/net/*/address | cut -d/ -f5" || echo unknown
 }
 
 # eventually <command...>: whether a command succeeds within three tries, as when an address is learned again.
@@ -609,9 +691,14 @@ cli() {
 
 # engine_user: the user the engine runs as, read while it is up.
 engine_user() {
+  local pid
   cli namespace ls >/dev/null || return 1
-  $by_sg || engine_pid=$(systemctl --user show --property MainPID --value autark8s-dev-engined.service)
-  ps -o user= -p "$engine_pid"
+  if $by_sg; then
+    pid=$(engine_pid)
+  else
+    pid=$(systemctl --user show --property MainPID --value autark8s-dev-engined.service)
+  fi
+  ps -o user= -p "$pid"
 }
 
 # stop_engine: stops the engine, as an upgrade or a crash would; its socket starts the next one. An engine started
@@ -619,7 +706,7 @@ engine_user() {
 stop_engine() {
   if $by_sg; then
     engine_runs || return 0
-    kill "$engine_pid" || return 1
+    kill "$(engine_pid)" || return 1
     for _ in {1..50}; do
       engine_runs || return 0
       sleep 0.1
@@ -738,6 +825,7 @@ if ! $replace; then
 fi
 
 mkdir -p "$state"
+rm -f "$state/engine.pid"
 image=${SERVER_IMAGE:-}
 if [[ -z $image ]]; then
   image=$(fetch_debian) || die "Debian's cloud image could not be fetched and checked"
@@ -838,6 +926,7 @@ gate "creating the servers"
 check "s1 answers SSH on $s1_address" wait_ssh "$s1_address"
 check "s2 answers SSH on $s2_address" wait_ssh "$s2_address"
 gate "booting the servers"
+findings+=("uplink names: s1, an NVMe drive and an SSD, $(uplink "$s1_address" "$s1_mac"); s2, an SSD and an HDD, $(uplink "$s2_address" "$s2_mac")")
 check "s1 shows what was asked for" shows "$s1_address" "${s1_shows[@]}"
 check "s1 names its NVMe drive by its model and serial" on "$s1_address" test -e /dev/disk/by-id/nvme-ENGINE_LIVE_NVME_ELN0001
 check "s2 shows what was asked for" shows "$s2_address" engine-live-s2 1536 2 "$s2_mac" \
@@ -933,6 +1022,20 @@ check_not "s2's uplink $s2_uplink is gone" test -e "/sys/class/net/$s2_uplink"
 check "s1 still runs" server_is "$s1" running
 check "s1 still answers SSH" on "$s1_address" true
 
+say "a server removed while its image is copied"
+copy_address=203.0.113.14 copy_mac=02:a8:00:00:01:06
+check "create server engine-live-copied in $b, and catch its image being copied" \
+  start_copy "$b" engine-live-copied "$copy_address" "$copy_mac"
+copy_uplink=$(cli server show "$copied" --json | jq -r .uplink)
+check "remove it while its image is copied" cli server rm "$copied"
+check "its create is refused, saying it was removed meanwhile" copy_refused
+check "it is not listed" not_listed_server "$copied"
+check_not "its VM is gone" vm_runs "$copied"
+check_not "its files are gone" test -e "$record/servers/$copied"
+check_not "its uplink $copy_uplink is gone" test -e "/sys/class/net/$copy_uplink"
+check "s1 still runs" server_is "$s1" running
+gate "removing a server while its image is copied"
+
 say "s1 stopped, its network removed behind the engine, and started"
 check "write a file on s1" on "$s1_address" "echo engine-live >/root/marker && sync"
 check "stop s1" cli server stop "$s1"
@@ -977,11 +1080,13 @@ gate "creating the vSwitches"
 say "servers attached to $vb, and one that is not"
 s4_address=203.0.113.12 s5_address=203.0.113.13 s4_mac=02:a8:00:00:01:04 s5_mac=02:a8:00:00:01:05
 check "create server engine-live-s4 in $b" create_server "$b" engine-live-s4 "$s4_address" "$s4_mac" 1024 1 "type=nvme,capacity_gib=8"
-check "create server engine-live-s5 in $b" create_server "$b" engine-live-s5 "$s5_address" "$s5_mac" 1024 1 "type=nvme,capacity_gib=8"
+check "create server engine-live-s5 in $b" create_server "$b" engine-live-s5 "$s5_address" "$s5_mac" 1024 1 "type=nvme,capacity_gib=8" \
+  "type=nvme,capacity_gib=8"
 s4=$(server_id engine-live-s4) s5=$(server_id engine-live-s5)
 check "s4 answers SSH on $s4_address" wait_ssh "$s4_address"
 check "s5 answers SSH on $s5_address" wait_ssh "$s5_address"
 gate "booting s4 and s5"
+findings+=("uplink names: s4, an NVMe drive, $(uplink "$s4_address" "$s4_mac"); s5, two NVMe drives, $(uplink "$s5_address" "$s5_mac")")
 check "attach s1 to $vb" cli vswitch attach "$vb" "$s1"
 check "attach s4 to $vb" cli vswitch attach "$vb" "$s4"
 check "attach s4 to $vb again" cli vswitch attach "$vb" "$s4"
@@ -995,24 +1100,27 @@ check "s1 tags VLAN $vlan with $s1_vlan" tag "$s1_address" "$s1_mac" "$vlan" "$s
 check "s4 tags VLAN $vlan with $s4_vlan" tag "$s4_address" "$s4_mac" "$vlan" "$s4_vlan"
 check "s3 tags VLAN $vlan with $s3_vlan" tag "$s3_address" "$s3_mac" "$vlan" "$s3_vlan"
 gate "attaching the servers"
-check_not "s5, not attached and without VLAN $vlan, does not reach s1's ${s1_vlan%/*} on it through the workstation" \
-  reaches "$s5_address" "${s1_vlan%/*}"
+check "s1 routes from ${s1_vlan%/*} through the vSwitch's gateway" \
+  source_routing add "$s1_address" "${s1_vlan%/*}" "$vlan" "${vb_gateway%/*}"
+check "s5, not attached and without VLAN $vlan, reaches s1's ${s1_vlan%/*} on it through the workstation" \
+  eventually exchanges "$s5_address" "${s1_vlan%/*}"
+check "s1's source routing is removed" source_routing del "$s1_address" "${s1_vlan%/*}"
 check "s5 tags VLAN $vlan with $s5_vlan" tag "$s5_address" "$s5_mac" "$vlan" "$s5_vlan"
 check "s1 reaches s4 on the VLAN" eventually reaches "$s1_address" "${s4_vlan%/*}"
 check "s4 reaches s1 on the VLAN" eventually reaches "$s4_address" "${s1_vlan%/*}"
 check "s1 reaches the workstation's gateway ${vb_gateway%/*} on the VLAN" eventually reaches "$s1_address" "${vb_gateway%/*}"
 check "s4 reaches the workstation's gateway on the VLAN" eventually reaches "$s4_address" "${vb_gateway%/*}"
 check "the workstation reaches s1 on the VLAN" eventually workstation_reaches "${s1_vlan%/*}"
-check_not "the uplink of s5, not attached, drops the VLAN it tags: s5 does not reach s1 on it" reaches "$s5_address" "${s1_vlan%/*}"
-check_not "nor the workstation's gateway on it" reaches "$s5_address" "${vb_gateway%/*}"
+check "the uplink of s5, not attached, drops the VLAN it tags: s5 does not reach s1 on it" does_not_reach "$s5_address" "${s1_vlan%/*}"
+check "nor the workstation's gateway on it" does_not_reach "$s5_address" "${vb_gateway%/*}"
 check "s3 reaches its own vSwitch's gateway ${va_gateway%/*}" eventually reaches "$s3_address" "${va_gateway%/*}"
 gate "reaching on the VLAN"
 
 say "VLAN $vlan of $a and of $b are apart"
 check "s3, on $va, holds 192.0.2.20/25 of $vb's subnet too" on "$s3_address" "ip address add 192.0.2.20/25 dev v$vlan"
 check "s1, on $vb, holds 192.0.2.140/25 of $va's subnet too" on "$s1_address" "ip address add 192.0.2.140/25 dev v$vlan"
-check_not "s3 does not reach s1's ${s1_vlan%/*} on VLAN $vlan" reaches "$s3_address" "${s1_vlan%/*}"
-check_not "s1 does not reach s3's ${s3_vlan%/*} on VLAN $vlan" reaches "$s1_address" "${s3_vlan%/*}"
+check "s3 does not reach s1's ${s1_vlan%/*} on VLAN $vlan" does_not_reach "$s3_address" "${s1_vlan%/*}"
+check "s1 does not reach s3's ${s3_vlan%/*} on VLAN $vlan" does_not_reach "$s1_address" "${s3_vlan%/*}"
 check "s3 gives up 192.0.2.20/25" on "$s3_address" "ip address del 192.0.2.20/25 dev v$vlan"
 check "s1 gives up 192.0.2.140/25" on "$s1_address" "ip address del 192.0.2.140/25 dev v$vlan"
 gate "the VLANs apart"
@@ -1021,8 +1129,8 @@ say "s4 detached while it runs, and attached again"
 check "detach s4" cli vswitch detach "$vb" "$s4"
 check "detach s4 again" cli vswitch detach "$vb" "$s4"
 check "$vb does not list s4" not_attached "$vb" "$s4"
-check_not "s1 no longer reaches s4 on the VLAN" reaches "$s1_address" "${s4_vlan%/*}"
-check_not "s4 no longer reaches the gateway on it" reaches "$s4_address" "${vb_gateway%/*}"
+check "s1 no longer reaches s4 on the VLAN" does_not_reach "$s1_address" "${s4_vlan%/*}"
+check "s4 no longer reaches the gateway on it" does_not_reach "$s4_address" "${vb_gateway%/*}"
 check "s4 still answers SSH on its address" on "$s4_address" true
 check "attach s4 again" cli vswitch attach "$vb" "$s4"
 check "s1 reaches s4 on the VLAN again" eventually reaches "$s1_address" "${s4_vlan%/*}"

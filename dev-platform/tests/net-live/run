@@ -22,10 +22,13 @@
 # - a host reaches the other from a pod address, reaches a pod address on the other with its own address unchanged,
 #   and reaches the other over IPv6 link-local: what the bridge switches between hosts passes whatever its source
 # - a host's vSwitch address answers only while the host is attached
-# - the workstation routes nothing between the bridge and the vSwitch: a host not attached does not reach an attached
-#   host's vSwitch address through the gateway, nor the attached host the other's public address from its vSwitch
-#   address, while the workstation reaches both addresses and each host reaches the other's public address through
-#   the gateway; a probe whose SSH or route fails fails its check
+# - the workstation routes between the bridge and the vSwitch, as a provider routes its public subnets: with source
+#   routing on the attached host through the vSwitch's gateway, as a holder of a public address has it, a host not
+#   attached reaches the attached host's vSwitch address through the gateway, and the attached host reaches the other's
+#   public address from its vSwitch address; each host reaches the other's public address through the gateway; each
+#   probe completes an SSH key exchange, so data crosses both ways; the host not attached does not reach the vSwitch
+#   address on its own VLAN interface, which its tap does not carry; a probe whose SSH or route fails fails its check
+# - found, not checked: whether data crosses to the vSwitch address without source routing, the reply switched back
 # - a packet a host sends with a source address outside the network's ranges is dropped, and so is IPv6 it sends
 #   through the workstation
 # - TCP and UDP a host sends from port 1000 to network 8 (203.0.113.1/24) arrive masqueraded, from port 1024 or above,
@@ -37,6 +40,10 @@
 # - one thing removed at a time, each gone from the kernel, the firewall and the resolver, with the rest still working:
 #   a range of the network, which host 1 used, and a gateway of the vSwitch; a second vSwitch, with host 1 attached;
 #   a domain, then the last one; host 2's uplink, refused while its VM runs
+# - a detach, and the removal of an uplink, a vSwitch or a domain, whose vSwitch, tap or network is already gone,
+#   answers 204 and makes nothing
+# - on a network root made, this user's requests are refused and change nothing: root stands in for another user, so
+#   this proves a uid that is not the owner is refused; a member against another member is proven on the fake system
 # - removing each network leaves nothing behind, and removing the daemon leaves firewalld's zones, at runtime and
 #   permanently, holding the interfaces named a8s… that they held before the install
 #
@@ -88,7 +95,7 @@ key=$state/id_ed25519
 passed=0 failed=0
 findings=()
 loaded_br_netfilter=false
-pids=() probe=
+pids=() probe='' root_network=''
 
 # shellcheck source=dev-platform/tests/lib/netd.sh
 source "$module/tests/lib/netd.sh"
@@ -165,12 +172,13 @@ check_not() {
 }
 
 # request <status> <what> <method> <path> [body]: sends one request and checks the HTTP status of the answer.
+# It is sent as this user with the group, or by the command `as` names.
 request() {
   local want=$1 what=$2 method=$3 path=$4 body=${5:-} out status since
   since=$(date '+%Y-%m-%d %H:%M:%S')
   local args=(--silent --show-error --max-time 150 --unix-socket "$socket" -X "$method" -w '\n%{http_code}')
   [[ -z $body ]] || args+=(-H 'Content-Type: application/json' -d "$body")
-  out=$(as_member curl "${args[@]}" "http://autark8s-dev$path" 2>&1)
+  out=$("${as:-as_member}" curl "${args[@]}" "http://autark8s-dev$path" 2>&1)
   status=${out##*$'\n'}
   out=${out%$'\n'*}
   if [[ $status == "$want" ]]; then
@@ -242,11 +250,12 @@ answers() {
   done
 }
 
-# routed_tcp <host> <target> <via> [source]: connects from a host to <target>'s port 22 through a /32 route via <via>.
-# Returns 0 when it connects, 1 when it times out, and 2, saying why, when SSH or the route fails.
+# routed_tcp <host> <target> <via> [source]: connects from a host to <target>'s port 22 through a /32 route via <via>,
+# then runs an SSH key exchange with it, so data crosses both ways.
+# Returns 0 when both succeed, 1 when the connection times out, and 2, saying why, when anything else fails.
 routed_tcp() {
   local host=$1 target=$2 via=$3 source=${4:-} status
-  host_ssh "$host" "ip route add $target/32 via $via${source:+ src $source} || exit 5; timeout 3 bash -c '</dev/tcp/$target/22'; s=\$?; ip route del $target/32 via $via || exit 5; case \$s in 0) exit 0 ;; 124) exit 3 ;; *) exit 4 ;; esac"
+  host_ssh "$host" "ip route add $target/32 via $via${source:+ src $source} || exit 5; timeout 3 bash -c '</dev/tcp/$target/22'; s=\$?; if [ \$s = 0 ]; then ssh-keyscan -T 5 -t ed25519 $target 2>/dev/null | grep -q ssh-ed25519 || s=6; fi; ip route del $target/32 via $via || exit 5; case \$s in 0) exit 0 ;; 124) exit 3 ;; 6) exit 6 ;; *) exit 4 ;; esac"
   status=$?
   case $status in
     0) return 0 ;;
@@ -256,17 +265,18 @@ routed_tcp() {
       ;;
     4) echo "the connection from $host to $target failed before it timed out" ;;
     5) echo "$host could not add or remove its route to $target via $via" ;;
+    6) echo "$host connected to $target, but no SSH key exchange crossed the connection" ;;
     *) echo "SSH to $host failed with status $status" ;;
   esac
   return 2
 }
 
 # crosses <direction>: whether a TCP connection crosses the workstation, as routed_tcp returns it.
-# to-vswitch: host 2 connects to host 1's vSwitch address through the gateway, and host 1 answers on the bridge.
-# from-vswitch: host 1 connects from its vSwitch address to host 2's public address through the vSwitch's gateway,
-# and host 2 answers on the bridge, to host 1's public address as the next hop.
-# to-public and from-public, the controls: the same through the gateway to the other host's public address, which
-# the workstation routes back onto the bridge.
+# to-vswitch: host 2 connects to host 1's vSwitch address through the gateway.
+# from-vswitch: host 1 connects from its vSwitch address to host 2's public address through the vSwitch's gateway, and
+# host 2, which holds an address of the vSwitch's subnet on its own VLAN interface, answers through the gateway.
+# to-public and from-public: the same through the gateway to the other host's public address, which the workstation
+# routes back onto the bridge.
 crosses() {
   local public vswitch status
   public=$(host_address 2) vswitch=$(host_vswitch_address 1)
@@ -275,13 +285,13 @@ crosses() {
     to-public) routed_tcp "$public" "$(host_address 1)" "$gateway" ;;
     from-public) routed_tcp "$(host_address 1)" "$public" "$gateway" ;;
     from-vswitch)
-      if ! host_ssh "$public" "ip route add $vswitch/32 via $(host_address 1)"; then
+      if ! host_ssh "$public" "ip route add $vswitch/32 via $gateway"; then
         echo "host 2 could not add its route to $vswitch"
         return 2
       fi
       routed_tcp "$(host_address 1)" "$public" "$vswitch_gateway" "$vswitch"
       status=$?
-      if ! host_ssh "$public" "ip route del $vswitch/32 via $(host_address 1)"; then
+      if ! host_ssh "$public" "ip route del $vswitch/32 via $gateway"; then
         echo "host 2 could not remove its route to $vswitch"
         status=2
       fi
@@ -290,11 +300,41 @@ crosses() {
   esac
 }
 
-# does_not_cross <direction>: passes when the connection timed out; fails when it crossed or the probe failed.
-does_not_cross() {
-  crosses "$1"
+# source_routing <add|del>: host 1's rule and table 210 that send what leaves from its vSwitch address through the
+# vSwitch's gateway, as a holder of a public address on a provider's vSwitch has them.
+source_routing() {
+  local from
+  from=$(host_vswitch_address 1)
+  case $1 in
+    add) host_ssh "$(host_address 1)" "ip rule add from $from lookup 210 priority 2100 && ip route add $vswitch_gateway dev vsw scope link table 210 && ip route add default via $vswitch_gateway dev vsw table 210" ;;
+    del) host_ssh "$(host_address 1)" "ip rule del from $from lookup 210 priority 2100 && ip route flush table 210" ;;
+  esac
+}
+
+# vlan_tcp <host> <target>: connects from a host to <target>'s port 22 on its VLAN interface vsw, with no gateway.
+# Returns 0 when it connects, 1 when it times out or finds no host, and 2, saying why, when SSH or the probe fails.
+vlan_tcp() {
+  local host=$1 target=$2 status
+  host_ssh "$host" "ip route get $target | grep -q ' dev vsw ' || exit 5; out=\$(timeout 3 bash -c '</dev/tcp/$target/22' 2>&1); case \$? in 0) exit 0 ;; 124) exit 3 ;; esac; case \$out in *'No route to host'*) exit 3 ;; esac; echo \"\$out\"; exit 4"
+  status=$?
+  case $status in
+    0) return 0 ;;
+    3)
+      echo "the connection from $host to $target on its VLAN found no host"
+      return 1
+      ;;
+    4) echo "the connection from $host to $target failed otherwise" ;;
+    5) echo "$host does not route $target on its VLAN interface" ;;
+    *) echo "SSH to $host failed with status $status" ;;
+  esac
+  return 2
+}
+
+# does_not_reach <command...>: passes when the command returns 1, that it did not reach; fails when it reached or failed.
+does_not_reach() {
+  "$@"
   case $? in
-    0) echo "it crossed the workstation" ;;
+    0) echo "it reached" ;;
     1) return 0 ;;
   esac
   return 1
@@ -447,6 +487,9 @@ networks_removed() {
   for n in "$far" "$network"; do
     status=$(as_member curl --silent --max-time 150 --output /dev/null -w '%{http_code}' --unix-socket "$socket" \
       -X DELETE "http://autark8s-dev/v1/networks/$n" 2>/dev/null)
+    [[ $status != 403 || $n == "$root_network" ]] || fail "removing network $n during cleanup was refused to its owner (403); removing it as root"
+    [[ $status != 403 ]] || status=$(sudo curl --silent --max-time 150 --output /dev/null -w '%{http_code}' \
+      --unix-socket "$socket" -X DELETE "http://autark8s-dev/v1/networks/$n" 2>/dev/null)
     if [[ $status != 204 ]] && network_left "$n"; then
       show_leftovers "$n" "$status"
       gone=false
@@ -479,6 +522,15 @@ cleanup() {
   $keep || remove_group
 }
 
+# on_exit: cleans up, and ends the run failed when a check failed, cleanup's included.
+on_exit() {
+  local code=$?
+  cleanup
+  sudo_fresh_stop
+  ((failed == 0)) || code=1
+  exit "$code"
+}
+
 [[ $EUID -ne 0 ]] || die "run it as yourself; it calls sudo where it needs root"
 for tool in go curl qemu-system-x86_64 ssh ssh-keygen cpio gzip ping resolvectl sudo ip; do
   command -v "$tool" >/dev/null || die "$tool is not installed"
@@ -501,7 +553,7 @@ say "building the daemon, the DNS stub and the tap watcher"
 
 say "sudo is needed to install the daemon"
 sudo_fresh || die "sudo refused"
-trap 'cleanup; sudo_fresh_stop' EXIT
+trap on_exit EXIT
 started=$(date '+%Y-%m-%d %H:%M:%S')
 if $br_netfilter && [[ ! -d /proc/sys/net/bridge ]]; then
   sudo modprobe br_netfilter || die "br_netfilter was not loaded"
@@ -639,8 +691,19 @@ check_not "host 2, not attached, does not answer on the vSwitch" ping -c 1 -W 2 
 check "the workstation reaches host 2's public address" answers "$(host_address 2)"
 check "host 2 reaches host 1's public address through the gateway" crosses to-public
 check "host 1 reaches host 2's public address through the gateway" crosses from-public
-check "host 2, not attached, does not reach host 1's vSwitch address through the gateway" does_not_cross to-vswitch
-check "host 1 does not reach host 2's public address from its vSwitch address through the vSwitch's gateway" does_not_cross from-vswitch
+if crosses to-vswitch >"$state/last.log" 2>&1; then
+  asymmetric="data crossed"
+else
+  asymmetric=$(tail -n 1 "$state/last.log")
+fi
+findings+=("without source routing on host 1, host 2's connection to host 1's vSwitch address through the gateway, answered on the bridge: $asymmetric")
+echo "      found: ${findings[-1]}"
+check "host 1 routes from its vSwitch address through the vSwitch's gateway" source_routing add
+check "host 2, not attached, reaches host 1's vSwitch address through the gateway" crosses to-vswitch
+check "host 1 reaches host 2's public address from its vSwitch address through the vSwitch's gateway" crosses from-vswitch
+check "host 1's source routing is removed" source_routing del
+check "host 2, not attached, does not reach host 1's vSwitch address on its VLAN" \
+  does_not_reach vlan_tcp "$(host_address 2)" "$(host_vswitch_address 1)"
 request 204 "attach host 2" PUT "/v1/networks/$network/vswitches/$vlan/uplinks/2"
 check "host 1 reaches host 2 on the vSwitch" host_ssh "$(host_address 1)" "timeout 5 bash -c '</dev/tcp/$(host_vswitch_address 2)/22'"
 ((failed == vswitch_failed)) || show_vswitch
@@ -686,6 +749,30 @@ fi
 for _ in 1 2; do
   request 204 "remove network $far" DELETE "/v1/networks/$far"
 done
+check_not "nothing of network $far is left" network_left "$far"
+
+say "another user's network: network $far, made by root"
+root_network=$far
+as=sudo request 200 "root creates network $far" PUT "/v1/networks/$far" "{\"gateways\":[\"$far_gateway/24\"]}"
+as=sudo request 200 "root creates uplink 1 on network $far" PUT "/v1/networks/$far/uplinks/1"
+request 403 "creating an uplink on root's network is refused" PUT "/v1/networks/$far/uplinks/2"
+request 403 "detaching on root's network is refused" DELETE "/v1/networks/$far/vswitches/$vlan/uplinks/1"
+request 403 "removing an uplink of root's network is refused" DELETE "/v1/networks/$far/uplinks/1"
+request 403 "removing a vSwitch of root's network is refused" DELETE "/v1/networks/$far/vswitches/$vlan"
+request 403 "removing a domain of root's network is refused" DELETE "/v1/networks/$far/domains/$domain"
+request 403 "removing root's network is refused" DELETE "/v1/networks/$far"
+check "root's uplink is still there" ip link show dev "a8s$far-h1"
+check_not "no uplink 2 was made on root's network" ip link show dev "a8s$far-h2"
+check "root's NAT table is still there" sudo nft list table ip "autark8s_dev_$far"
+check "root's IPv6 table is still there" sudo nft list table ip6 "autark8s_dev_$far"
+if sudo iptables -w -S DOCKER-USER >/dev/null 2>&1; then
+  check "root's rule in Docker's chain is still there" bash -c "sudo iptables -w -S DOCKER-USER | grep -F -- 'a8s$far '"
+else
+  findings+=("root's rules in Docker's chain: not checked, there is no chain DOCKER-USER")
+fi
+findings+=("another user is root here: that proves a uid that is not the owner is refused; a member against another member is proven on the fake system only")
+as=sudo request 204 "root removes network $far" DELETE "/v1/networks/$far"
+root_network=
 check_not "nothing of network $far is left" network_left "$far"
 
 say "split DNS"
@@ -785,6 +872,7 @@ check_not "vSwitch $second_vlan's interface is gone" ip link show dev "$bridge.$
 check_not "no port of the bridge, nor the bridge, carries VLAN $second_vlan" \
   bash -c "for port in $bridge $bridge-h1 $bridge-h2; do bridge -json vlan show dev \$port; done | grep -F '\"vlan\":$second_vlan'"
 check_not "the rules' sources no longer take 192.0.2.32/29" in_sources 192.0.2.32/29
+request 204 "detaching host 1 from vSwitch $second_vlan, which is gone, is done" DELETE "/v1/networks/$network/vswitches/$second_vlan/uplinks/1"
 check "the other vSwitch still works: host 1's address on it answers" answers "$(host_vswitch_address 1)"
 check "host 1 still reaches host 2" host_ssh "$(host_address 1)" "timeout 5 bash -c '</dev/tcp/$(host_address 2)/22'"
 
@@ -829,6 +917,7 @@ for _ in 1 2; do
   request 204 "remove host 2's uplink" DELETE "/v1/networks/$network/uplinks/2"
 done
 check_not "host 2's tap is gone" ip link show dev "$bridge-h2"
+request 204 "detaching host 2, whose uplink is gone, is done" DELETE "/v1/networks/$network/vswitches/$vlan/uplinks/2"
 check "the workstation still reaches host 1" host_ssh "$(host_address 1)" true
 check "host 1 still reaches the internet by name" host_ssh "$(host_address 1)" "curl -sS -m 20 -o /dev/null https://deb.debian.org/"
 check "host 1's vSwitch address still answers" answers "$(host_vswitch_address 1)"
@@ -847,6 +936,11 @@ check_not "no IPv6 table is left" sudo nft list table ip6 "autark8s_dev_$network
 check_not "no rule in Docker's chain is left" bash -c "sudo iptables -w -S DOCKER-USER | grep -F -- '$bridge'"
 check_not "no domain is left routed" bash -c "resolvectl domain | grep -F -- '$domain'"
 check_not "nothing of network $network is left" network_left "$network"
+request 204 "removing host 1's uplink of a network that is gone is done" DELETE "/v1/networks/$network/uplinks/1"
+request 204 "removing vSwitch $vlan of a network that is gone is done" DELETE "/v1/networks/$network/vswitches/$vlan"
+request 204 "detaching host 1 on a network that is gone is done" DELETE "/v1/networks/$network/vswitches/$vlan/uplinks/1"
+request 204 "removing $domain on a network that is gone is done" DELETE "/v1/networks/$network/domains/$domain"
+check_not "they made nothing of network $network" network_left "$network"
 
 say "removing the daemon"
 if $keep; then

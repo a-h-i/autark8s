@@ -34,6 +34,13 @@ type fakeSystem struct {
 	before func(ctx context.Context, change string) error
 }
 
+// state renders everything the fake holds, to compare before and after a request.
+func (f *fakeSystem) state() string {
+	links, _ := f.Links(context.Background())
+	return fmt.Sprintf("links %+v\nroutes %+v\nport VLANs %v\nbridge VLANs %v\nforwarding %v\nfirewall %q\nbinding %+v\nmasquerade %v\nguarded %v\ndocker %v\nrouting %+v\nup %v",
+		links, f.routes, f.portVLANs, f.bridgeVLANs, f.forwarding, f.firewall, f.binding, f.masquerade, f.guarded, f.docker, f.routing, f.up)
+}
+
 func (f *fakeSystem) step(ctx context.Context, change string) error {
 	if f.before == nil {
 		return nil

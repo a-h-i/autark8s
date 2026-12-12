@@ -7,20 +7,17 @@ package main
 
 import (
 	"context"
-	"errors"
 	"log"
-	"net"
-	"os"
 	"os/signal"
-	"strconv"
 	"syscall"
 
 	"github.com/a-h-i/autark8s/dev-platform/internal/netd"
+	"github.com/a-h-i/autark8s/dev-platform/internal/serve"
 )
 
 func main() {
 	log.SetFlags(0)
-	listener, err := systemdListener()
+	listener, err := serve.SystemdListener("autark8s-dev-netd.socket")
 	if err != nil {
 		log.Fatalf("autark8s-dev-netd: %v", err)
 	}
@@ -30,15 +27,4 @@ func main() {
 	if err := netd.Serve(ctx, listener, handler, netd.DefaultLimits); err != nil {
 		log.Fatalf("autark8s-dev-netd: %v", err)
 	}
-}
-
-// systemdListener takes the one socket systemd passes to a socket-activated service.
-func systemdListener() (net.Listener, error) {
-	pid, _ := strconv.Atoi(os.Getenv("LISTEN_PID"))
-	if pid != os.Getpid() || os.Getenv("LISTEN_FDS") != "1" {
-		return nil, errors.New("not started by systemd with one socket (autark8s-dev-netd.socket)")
-	}
-	file := os.NewFile(3, "autark8s-dev-netd.socket")
-	defer file.Close()
-	return net.FileListener(file)
 }

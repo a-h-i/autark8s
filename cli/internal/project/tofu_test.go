@@ -123,6 +123,15 @@ func TestAddClusterTofuTakesTheStateFromTheProjectFileAndAFlagWins(t *testing.T)
 	}
 }
 
+func TestAddClusterTofuNamesTheStateInAnErrorAboutItsLocation(t *testing.T) {
+	r := goodTofuRoot()
+	r.StateBucket = "Bucket"
+	_, err := AddClusterTofu(tofuProject(t), r)
+	if err == nil || !strings.HasPrefix(err.Error(), `state bucket "Bucket"`) {
+		t.Fatalf("got %v", err)
+	}
+}
+
 func TestAddClusterTofuNamesTheSettingThatIsMissing(t *testing.T) {
 	root := tofuProject(t)
 	r := goodTofuRoot()

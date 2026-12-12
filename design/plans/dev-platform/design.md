@@ -64,7 +64,7 @@ The engine plays the provider.
 - **The workstation's firewall is left in charge.** The root daemon puts its interfaces in a firewalld zone, adds its masquerade rule in a table of its own, and adds an exception to Docker's `DOCKER-USER` chain where Docker is installed, since Docker drops what other bridges forward.
 - **Each network belongs to the user who made it.** The root daemon refuses another user's request on it.
 - **A host cannot forge its source address on traffic that leaves its network:** the workstation drops a packet it would route out of a network whose source is outside that network's ranges.
-- **No IPv6 leaves a network through the workstation:** a network has no IPv6 range, so the workstation drops IPv6 it would route out of one. IPv6 to the workstation itself stays.
+- **No IPv6 leaves a network through the workstation:** a network has no IPv6 range, so the workstation drops IPv6 it would route out of one. IPv6 to the workstation itself stays. This is a limit of scope, not a security rule: IPv6 is not supported yet.
 - **Between the VMs of one network nothing is judged:** every source and both IP families pass, as on a provider's switch, whether or not `br_netfilter` is loaded.
 - **The rules outlast a firewalld reload and a Docker restart,** with nothing put back. For the reload this rests on one line of firewalld's permanent configuration, which the install adds and the removal takes out: the interfaces named `a8s*` are in the `trusted` zone. Tried: [findings.md](findings.md).
 - **Forwarding must already be on.** The root daemon does not turn it on; it refuses to create a network while it is off.
@@ -105,6 +105,7 @@ Tried against the pinned cert-manager and external-dns, outside Flux: [findings.
 The dev platform is a collection of small tools. Each does one thing.
 
 - **Daemons on Unix domain sockets.** A daemon does a narrow set of things and listens on a Unix domain socket. Access is limited to members of the Linux group `autark8s-dev`.
+- **The group is one trust domain.** The security boundary is between the group and root: membership gives less than root. The members are not guarded from each other, as with the `docker` and `libvirt` groups. The root daemon records who made a network so that two users do not take or remove each other's by accident, and gives each tap to its user so that their QEMU can open it.
 - **One privileged daemon.** The parts that need root live in one small daemon, and only that daemon runs as root. Everything else in the local engine runs without it. It is the one place where limits and safety are enforced.
 - **Narrow verbs.** The root daemon takes requests such as "create a bridge" or "route this domain to that resolver", never commands, and checks each one's limits itself: only interfaces it named, only `.internal` domains, only address ranges on an allow-list.
 - **systemd owns the sockets.** Socket activation creates each socket with its group and mode, and the root daemon runs only while a request is open.

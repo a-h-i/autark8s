@@ -121,7 +121,8 @@ after_install() {
     || vm_die "the install did not leave the unlock settings the host playbook keeps"
   play "the storage playbook's dry run, on the host as installed" "$1-plan.log"
   play "the storage playbook" "$1-storage.log" --apply
-  vm_ssh 'bash -s' <"$here/check-probed" >&2 || vm_die "udev's database does not say what the disks hold after the storage playbook"
+  # The script goes as an argument, not on stdin, where a command it runs would read the rest of it.
+  vm_ssh "bash -c $(printf '%q' "$(<"$here/check-probed")") check-probed" </dev/null >&2 || vm_die "udev's database does not say what the disks hold after the storage playbook"
   vm_reboot "$HOST_VM_STATE/tree-head"
   play "the storage playbook's dry run, after the reboot" "$1-plan-again.log"
 }

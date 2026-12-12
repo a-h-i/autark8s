@@ -59,7 +59,7 @@ autark8s-ansible install <host>... --apply [--yes]
 - The real run refuses unless the server matches its host file, and nothing overrides a refusal. On a server with running VMs it halts before any change, unless `--yes` is given. It ends by rebooting into the new system and recording its SSH key.
 - Several hosts are installed in one run, each by itself: one that is refused, halts or fails leaves the others to finish. The playbook run without a host named installs nothing.
 - `autark8s-ansible` is the way to run it: it names hosts by their host files and is a dry run unless told otherwise. `ansible-playbook autark8s.host.install --limit <limit>` run directly, without `--check`, is a real run: it installs every host the limit matches, `all`, a group or a pattern included, with no dry run first and no confirmation beyond `autark8s_yes` for running VMs.
-- It works on UEFI and on BIOS, with the system on one drive or on a RAID 1 mirror. The server needs a kernel that allows `kexec`, the tools of a rescue system, and a way to reach `install_tree`, AlmaLinux's public mirror by default. It needs `kexec`, `curl`, `cpio`, `sha256sum` and `ssh-keygen` too; where one is missing and the system has `apt-get` or `dnf`, the install adds its package first, as `kexec-tools` in Hetzner's rescue system.
+- It works on UEFI and on BIOS, with the system on one drive or on a RAID 1 mirror. The server needs a kernel that allows `kexec`, `lsblk`, `findmnt`, `ip` and `wipefs`, and a way to reach `install_tree`, AlmaLinux's public mirror by default. It needs `kexec`, `curl`, `cpio`, `sha256sum` and `ssh-keygen` too; where one is missing and the system has `apt-get` or `dnf`, the install adds its package first, as `kexec-tools` in Hetzner's rescue system.
 
 ## `update`
 

@@ -60,6 +60,8 @@ type fakeNetd struct {
 	uplinks map[int]map[int]bool
 	// uplinkStall: a create request for an uplink waits until its caller gives up.
 	uplinkStall bool
+	// uplinkRefusal: the answer to the next create request for an uplink.
+	uplinkRefusal *protocol.Error
 	// uplinkRemoveFailure: the answer to the next remove request for an uplink.
 	uplinkRemoveFailure *protocol.Error
 	// held says whether a VM holds a tap open.
@@ -78,6 +80,8 @@ type fakeNetd struct {
 	vswitchRemoveFailure *protocol.Error
 	// attachFailure: the answer to the next attach request.
 	attachFailure *protocol.Error
+	// detachFailure: the answer to the next detach request.
+	detachFailure *protocol.Error
 	// vswitchCreates counts the create requests for a vSwitch.
 	vswitchCreates int
 }
@@ -224,6 +228,11 @@ func (f *fakeNetd) vswitchHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodDelete {
+		if e := f.detachFailure; e != nil {
+			f.detachFailure = nil
+			refuse(e)
+			return
+		}
 		delete(f.attached[network][vlan], host)
 		w.WriteHeader(http.StatusNoContent)
 		return
@@ -322,6 +331,11 @@ func (f *fakeNetd) uplinkHTTP(w http.ResponseWriter, r *http.Request) {
 			delete(hosts, host)
 		}
 		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if e := f.uplinkRefusal; e != nil {
+		f.uplinkRefusal = nil
+		refuse(e)
 		return
 	}
 	if f.uplinks[network] == nil {
@@ -456,11 +470,24 @@ type fakeMachines struct {
 	// resetFailure: the answer to every request to reset a VM in place, as from a QMP socket that does not answer.
 	resetFailure             error
 	starts, shutdowns, kills int
+	// left is how long the last start, and the last shutdown, had before its deadline.
+	left map[string]time.Duration
 }
 
-func (m *fakeMachines) Start(_ context.Context, unit string, args []string) error {
+// record keeps how long a call had before its deadline; the caller holds mu.
+func (m *fakeMachines) record(call string, ctx context.Context) {
+	if m.left == nil {
+		m.left = map[string]time.Duration{}
+	}
+	if deadline, ok := ctx.Deadline(); ok {
+		m.left[call] = time.Until(deadline)
+	}
+}
+
+func (m *fakeMachines) Start(ctx context.Context, unit string, args []string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.record("start", ctx)
 	if m.startFailure != nil {
 		return m.startFailure
 	}
@@ -485,9 +512,10 @@ func (m *fakeMachines) States(_ context.Context, units []string) (map[string]pro
 	return out, nil
 }
 
-func (m *fakeMachines) Shutdown(_ context.Context, qmp string) error {
+func (m *fakeMachines) Shutdown(ctx context.Context, qmp string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.record("shutdown", ctx)
 	m.shutdowns++
 	if m.shutdownFailure != nil {
 		return m.shutdownFailure
@@ -559,10 +587,15 @@ func (m *fakeMachines) reboot() {
 }
 
 // fakeImages reads an image ending in .qcow2 as qcow2 and any other as raw, of its file's size, and copies its bytes.
-// A stalled copy writes a few bytes, then waits until its caller gives up, or until release is closed.
+// A stalled copy writes a few bytes, says so on stalled when it is set, then waits until its caller gives up, or until
+// release is closed.
 type fakeImages struct {
 	stall   bool
 	release chan struct{}
+	stalled chan string
+	// remakeFolder: a stalled copy makes its folder again once it stops waiting, as a copy that began before its
+	// server's removal and made its folder after it does; a released one then writes the drive.
+	remakeFolder bool
 	// dataFile: the external data file every image reads as having.
 	dataFile string
 	// backing: the backing file every image reads as having.
@@ -601,10 +634,23 @@ func (f *fakeImages) CopyRaw(ctx context.Context, image Image, to string) error 
 		if err := os.WriteFile(to, []byte("half"), 0o600); err != nil {
 			return err
 		}
+		if f.stalled != nil {
+			f.stalled <- to
+		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
 		case <-f.release:
+		}
+		if f.remakeFolder {
+			if err := os.MkdirAll(filepath.Dir(to), 0o700); err != nil {
+				return err
+			}
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if f.remakeFolder {
+			return os.WriteFile(to, []byte("whole"), 0o600)
 		}
 		if err := os.Remove(to); err != nil {
 			return err
@@ -616,16 +662,16 @@ func (f *fakeImages) CopyRaw(ctx context.Context, image Image, to string) error 
 // world is an engine on a record in a folder, served on its socket, with fakes of the network daemon, systemd, QEMU
 // and qemu-img.
 type world struct {
-	t        *testing.T
-	dir      string
-	netd     *fakeNetd
-	netSock  string
-	machines *fakeMachines
-	images   *fakeImages
-	servers  Servers
-	engine   *Engine
-	client   *protocol.EngineClient
-	stop     func()
+	t          *testing.T
+	dir        string
+	netd       *fakeNetd
+	netSock    string
+	machines   *fakeMachines
+	images     *fakeImages
+	serverHost ServerHost
+	engine     *Engine
+	client     *protocol.EngineClient
+	stop       func()
 }
 
 func newWorld(t *testing.T) *world {
@@ -640,7 +686,7 @@ func newWorld(t *testing.T) *world {
 			t.Fatal(err)
 		}
 	}
-	w.servers = Servers{
+	w.serverHost = ServerHost{
 		Machines:   w.machines,
 		Images:     w.images,
 		Dir:        filepath.Join(w.dir, "state", "servers"),
@@ -680,7 +726,7 @@ func (w *world) start(netSock string) {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	w.engine = New(store, protocol.NewNetClient(netSock), w.netd, w.servers)
+	w.engine = New(store, protocol.NewNetClient(netSock), w.netd, w.serverHost)
 	engineSock := filepath.Join(w.dir, "engine.sock")
 	listener, err := net.Listen("unix", engineSock)
 	if err != nil {

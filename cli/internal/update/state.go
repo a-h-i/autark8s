@@ -62,7 +62,7 @@ func (s *Stop) Error() string {
 // ErrStopped is what Run, Continue and Abort return after printing a stop: the update is not finished.
 var ErrStopped = errors.New("the update is stopped")
 
-// mirrorRef is a cluster on a mirror: its OCIRepository file and artifact address.
+// mirrorRef is a cluster on a mirror: the file that pins it, its OCIRepository's or its main.tf, and the artifact's address.
 type mirrorRef struct{ File, Artifact string }
 
 // state is an update in progress.
@@ -79,10 +79,12 @@ type state struct {
 	// Head is the commit the state was saved at.
 	Head string
 	// Todo are the versions not yet committed, the one in hand included until it stops; Taken the committed ones.
-	Todo    []string
-	Taken   []string
-	Digests map[string]string
-	Mirrors []mirrorRef
+	Todo  []string
+	Taken []string
+	// Digests and ModuleDigests are each version's verified digest at PlatformArtifact and at ModuleArtifact.
+	Digests       map[string]string
+	ModuleDigests map[string]string
+	Mirrors       []mirrorRef
 	// Pending is the version in hand, uncommitted; nil when there is none.
 	Pending *pending `json:",omitempty"`
 }

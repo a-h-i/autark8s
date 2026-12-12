@@ -181,11 +181,15 @@ func TestSkipsNumbersTakenOnTheWorkstation(t *testing.T) {
 func TestAfterARebootAnotherUsersNetworkOnTheNumberMovesTheNamespace(t *testing.T) {
 	w := newWorld(t)
 	ns := w.mustCreate("dev", "198.51.100.1/24")
+	w.mustVSwitch("dev", "", 4000, "192.0.2.1/25")
 	w.netd.reboot()
 	w.netd.set(ns.Network, fakeNetwork{owner: other})
 	again, err := w.client.MakeNetwork(context.Background(), "dev")
 	if err != nil || again.Network == ns.Network || !again.NetworkExists {
 		t.Fatalf("made again: %+v, %v", again, err)
+	}
+	if _, ok := w.netd.vswitch(again.Network, 4000); !ok {
+		t.Fatalf("the vSwitch was not made again on network %d", again.Network)
 	}
 }
 

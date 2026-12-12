@@ -13,7 +13,7 @@ var externalDNSRoute53 = Component{
 		{List: "resources", Value: "external-dns-aws.sops.yaml", Comment: "The IAM user's keys external-dns writes records with."},
 		{List: "components", Value: "../../autark8s/controllers/external-dns/provider/route53"},
 	}},
-	Secrets: []Secret{{File: "controllers/external-dns-aws.sops.yaml", Name: "external-dns/external-dns-aws", Keys: "access_key_id secret_access_key"}},
+	Secrets: []Secret{{File: "kubernetes/%s/controllers/external-dns-aws.sops.yaml", Name: "external-dns/external-dns-aws", Keys: "access_key_id secret_access_key"}},
 }
 
 var externalDNSAzureDNS = Component{
@@ -24,5 +24,5 @@ var externalDNSAzureDNS = Component{
 		{List: "resources", Value: "external-dns-azure.sops.yaml", Comment: "Azure's config file for external-dns (azure.json)."},
 		{List: "components", Value: "../../autark8s/controllers/external-dns/provider/azure-dns"},
 	}},
-	Secrets: []Secret{{File: "controllers/external-dns-azure.sops.yaml", Name: "external-dns/external-dns-azure", Keys: "azure.json"}},
+	Secrets: []Secret{{File: "kubernetes/%s/controllers/external-dns-azure.sops.yaml", Name: "external-dns/external-dns-azure", Keys: "azure.json"}},
 }
