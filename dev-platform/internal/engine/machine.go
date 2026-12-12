@@ -224,8 +224,17 @@ func systemctl(ctx context.Context, verb, unit string) error {
 // QemuImg reads and copies images with qemu-img.
 type QemuImg struct{}
 
+// Inspect reads the file it opened and found regular, through a descriptor qemu-img inherits, so a file put in the
+// path's place meanwhile, such as a FIFO that never answers, is never read.
 func (QemuImg) Inspect(ctx context.Context, path string) (Image, error) {
-	out, err := exec.CommandContext(ctx, "qemu-img", "info", "--output=json", path).Output()
+	file, err := openRegular(path)
+	if err != nil {
+		return Image{}, err
+	}
+	defer file.Close()
+	command := exec.CommandContext(ctx, "qemu-img", "info", "--output=json", "/dev/fd/3")
+	command.ExtraFiles = []*os.File{file}
+	out, err := command.Output()
 	var exit *exec.ExitError
 	switch {
 	case errors.Is(err, exec.ErrNotFound):
@@ -242,8 +251,17 @@ func (QemuImg) Inspect(ctx context.Context, path string) (Image, error) {
 	return image, nil
 }
 
+// CopyRaw never reads a qcow2 image's backing file, even one the image names.
 func (QemuImg) CopyRaw(ctx context.Context, image Image, to string) error {
-	out, err := exec.CommandContext(ctx, "qemu-img", "convert", "-q", "-f", image.Format, "-O", "raw", image.Path, to).CombinedOutput()
+	source := map[string]any{"driver": image.Format, "file": map[string]string{"driver": "file", "filename": image.Path}}
+	if image.Format == "qcow2" {
+		source["backing"] = nil
+	}
+	options, err := json.Marshal(source)
+	if err != nil {
+		return err
+	}
+	out, err := exec.CommandContext(ctx, "qemu-img", "convert", "-q", "-O", "raw", "json:"+string(options), to).CombinedOutput()
 	if err != nil {
 		return fail(protocol.CodeInternal, "qemu-img could not copy %s onto %s: %v: %s", image.Path, to, err, strings.TrimSpace(string(out)))
 	}
