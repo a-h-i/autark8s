@@ -13,4 +13,5 @@ rules:
   self-repository:
     ignore:
       - ci.yaml
+      - host-vm-nightly.yaml
       - release.yaml
