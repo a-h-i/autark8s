@@ -9,11 +9,13 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"reflect"
 	"strings"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/a-h-i/autark8s/cli/internal/topology"
+	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
 // HostFile is the path of the host file of host name in the project at root, and the address it gives.
@@ -53,40 +55,81 @@ func ReplaceHardware(path string, hw Hardware) ([]string, error) {
 	if err := hostTemplate.ExecuteTemplate(&block, "hardware", hw); err != nil {
 		return nil, err
 	}
-	lines := strings.SplitAfter(string(raw), "\n")
-	start, end := hardwareLines(lines)
-	if start < 0 {
-		return nil, fmt.Errorf("%s has no hardware block", path)
+	start, end, err := hardwareSpan(raw)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	changes := lineChanges(lines[start:end], strings.SplitAfter(block.String(), "\n"))
+	changes := lineChanges(strings.SplitAfter(string(raw[start:end]), "\n"), strings.SplitAfter(block.String(), "\n"))
 	if len(changes) == 0 {
 		return nil, nil
 	}
-	out := strings.Join(lines[:start], "") + block.String() + strings.Join(lines[end:], "")
-	return changes, os.WriteFile(path, []byte(out), 0o644)
+	out := append(append(append([]byte(nil), raw[:start]...), block.Bytes()...), raw[end:]...)
+	written, err := hardwareOf(out)
+	if err != nil {
+		return nil, fmt.Errorf("%s: the file with the new hardware block does not read back: %w", path, err)
+	}
+	hw.CPUs = nil
+	if !reflect.DeepEqual(written, hw) {
+		return nil, fmt.Errorf("%s: the file with the new hardware block reads back as %+v, not %+v; nothing was written", path, written, hw)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	return changes, os.WriteFile(path, out, info.Mode().Perm())
 }
 
-// hardwareLines are the first and the end lines of the top-level hardware key: its line and every
-// indented or blank line after it, but the blank lines at its end.
-func hardwareLines(lines []string) (int, int) {
-	for i, line := range lines {
-		if !strings.HasPrefix(line, "hardware:") {
-			continue
-		}
-		end := i + 1
-		for j := i + 1; j < len(lines); j++ {
-			l := lines[j]
-			if strings.TrimSpace(l) == "" {
-				continue
-			}
-			if l[0] != ' ' && l[0] != '\t' {
-				break
-			}
-			end = j + 1
-		}
-		return i, end
+// hardwareSpan is the byte range of the top-level hardware key in raw, from its line's start to the end
+// of the line of its last value, line end included.
+func hardwareSpan(raw []byte) (start, end int, err error) {
+	docs, err := yamledit.Decode(raw)
+	if err != nil {
+		return 0, 0, err
 	}
-	return -1, -1
+	if len(docs) == 0 || len(docs[0].Content) == 0 || yamledit.Key(docs[0].Content[0], "hardware") == nil {
+		return 0, 0, errors.New("no hardware block")
+	}
+	top := docs[0].Content[0]
+	end, _, err = yamledit.EndOfMapping(raw, yamledit.Get(top, "hardware"))
+	if err != nil {
+		return 0, 0, fmt.Errorf("the hardware block: %w", err)
+	}
+	if end < len(raw) {
+		end++
+	}
+	return offsetOfLine(raw, yamledit.Key(top, "hardware").Line), end, nil
+}
+
+// offsetOfLine is the byte offset in raw of the start of line n, counted from 1.
+func offsetOfLine(raw []byte, n int) int {
+	offset := 0
+	for ; n > 1; n-- {
+		offset += bytes.IndexByte(raw[offset:], '\n') + 1
+	}
+	return offset
+}
+
+// hardwareOf is the hardware block of the host file raw.
+func hardwareOf(raw []byte) (Hardware, error) {
+	var file struct {
+		Hardware struct {
+			MemoryMiB int `yaml:"memory_mib"`
+			Uplink    struct{ MAC string }
+			Drives    []struct {
+				ID          string
+				CapacityGiB int `yaml:"capacity_gib"`
+				Type, Model string
+			}
+		}
+	}
+	if err := yaml.Unmarshal(raw, &file); err != nil {
+		return Hardware{}, err
+	}
+	hw := Hardware{MemoryMiB: file.Hardware.MemoryMiB, UplinkMAC: file.Hardware.Uplink.MAC}
+	for _, d := range file.Hardware.Drives {
+		hw.Drives = append(hw.Drives, Drive{ID: d.ID, CapacityGiB: d.CapacityGiB, Type: d.Type, Model: d.Model})
+	}
+	return hw, nil
 }
 
 // lineChanges is the shortest edit from a to b, as `- ` and `+ ` lines without their line ends.

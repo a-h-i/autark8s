@@ -113,3 +113,64 @@ func TestHostFileGivesTheAddressOfAnExistingHost(t *testing.T) {
 		t.Error("found a host that has no file")
 	}
 }
+
+func TestReplaceHardwareReplacesTheWholeBlockPastAColumnZeroComment(t *testing.T) {
+	content := strings.Replace(keptHostFile, "    # The drive the system is on.\n",
+		"# - id: ata-EXAMPLE_HDD_1TB_S0000009\n#   capacity_gib: 931\n", 1)
+	path := writeHostFile(t, content)
+	hw, err := ParseHardware(dedicatedServer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for pull := 1; pull <= 2; pull++ {
+		changes, err := ReplaceHardware(path, hw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if pull == 2 && len(changes) != 0 {
+			t.Errorf("changes on the second pull: %v", changes)
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := hardwareOf(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got.Drives, hw.Drives) {
+			t.Errorf("pull %d: the file's drives are %+v, want %+v", pull, got.Drives, hw.Drives)
+		}
+	}
+}
+
+func TestReplaceHardwareKeepsTheFilesMode(t *testing.T) {
+	path := writeHostFile(t, keptHostFile)
+	if err := os.Chmod(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	hw, _ := ParseHardware(dedicatedServer)
+	if _, err := ReplaceHardware(path, hw); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Errorf("mode %v, want 0600", info.Mode().Perm())
+	}
+}
+
+func TestReplaceHardwareRefusesAFileWithTwoHardwareBlocks(t *testing.T) {
+	content := keptHostFile + "hardware:\n  memory_mib: 1\n"
+	path := writeHostFile(t, content)
+	hw, _ := ParseHardware(dedicatedServer)
+	_, err := ReplaceHardware(path, hw)
+	if err == nil || !strings.Contains(err.Error(), "hardware") {
+		t.Errorf("err = %v, want a refusal naming the hardware block", err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != content {
+		t.Error("the file changed")
+	}
+}
