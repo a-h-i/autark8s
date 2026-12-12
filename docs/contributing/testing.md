@@ -61,7 +61,7 @@ How this repo is tested: what runs where, what a change must pass, and what each
 - **A check that proves a property tests each thing on its own,** not two things expected to be equal. `sgdisk --replicate` copies the boot code, so a drive that never had `grub2-install` run on it looks like its twin: `autark8s-prove-mirror` checks each drive's marker, the sector its code names and its core image.
 - **A procedure's guards are shell and are exercised like shell:** against a fake device tree with the disk tools stubbed, in an interactive shell without `set -e`, for each mistyped or empty name. A guard that looks only at the arrays the good drive belongs to passes with the two ids swapped.
 - **Review each fix round's diff for new behaviour.** A fix can break the rule it restores: accepting a disagreement between two mdadm listings, meant for the mirrored system, changes what a host with one system drive plans.
-- **A fresh worktree has no `ansible/collections/`:** the sops vars plugin doesn't load, and a play reports a secret as unset. Run `mise run ansible-deps` first.
+- **A fresh worktree has no `ansible/collections/`:** the sops vars plugin doesn't load, and a play reports a secret as unset. Run `mise run ansible-deps` first. The pre-push hook runs it when the collections are missing or `ansible/requirements.yml` changed.
 - **How to follow them,** with the pitfalls of bats, bash and mocked providers: [docs/contributing/test-writing-guide.md](test-writing-guide.md).
 - **No test has a metric as its subject,** and none asserts what one cluster or app was configured to do. The `alert-rules` check holds the alert rules instead.
 
