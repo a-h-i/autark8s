@@ -14,6 +14,10 @@ const (
 	chipsPerRow             = 5
 	alsoSize, alsoLine      = 11.5, 15.0
 	alsoGap                 = 10.0
+	layerPadTop             = 14.0
+	layerPadBottom          = 14.0
+	toolInset               = 14.0
+	logoPad, logoGap        = 9.0, 6.0
 )
 
 // titleLines splits a layer's title in two at its first space when it is too long for the label column.
@@ -28,7 +32,6 @@ func titleLines(title string) []string {
 
 // wrapAlso lays "prefix a, b, c" out in lines no wider than width.
 func wrapAlso(prefix string, items []string, width float64) ([]string, error) {
-	limit := int(width / (alsoSize * 0.55))
 	var lines []string
 	line := prefix
 	for i, item := range items {
@@ -36,13 +39,13 @@ func wrapAlso(prefix string, items []string, width float64) ([]string, error) {
 		if i < len(items)-1 {
 			piece += ","
 		}
-		if utf8.RuneCountInString(piece) > limit {
+		if textWidth(piece, alsoSize) > width {
 			return nil, fmt.Errorf("%q is too wide to fit a line", item)
 		}
 		switch {
 		case line == "":
 			line = piece
-		case utf8.RuneCountInString(line)+1+utf8.RuneCountInString(piece) > limit:
+		case textWidth(line+" "+piece, alsoSize) > width:
 			lines = append(lines, line)
 			line = piece
 		default:
@@ -52,87 +55,101 @@ func wrapAlso(prefix string, items []string, width float64) ([]string, error) {
 	return append(lines, line), nil
 }
 
+// layerLayout is where the parts of one layer sit: its height, its chip rows and the lines of its also-flow.
+type layerLayout struct {
+	height    float64
+	rows      int
+	alsoTop   float64
+	alsoLines []string
+}
+
+// layoutLayer measures a layer for chips of the given width spanning chipsWidth.
+func layoutLayer(l Layer, alsoPrefix string, chipsWidth float64) (layerLayout, error) {
+	rows := max(1, (len(l.Components)+chipsPerRow-1)/chipsPerRow)
+	chipsBottom := layerPadTop + float64(rows)*(chipHeight+chipGap) - chipGap
+	lay := layerLayout{rows: rows, height: chipsBottom + layerPadBottom, alsoTop: chipsBottom + alsoGap}
+	if len(l.Plumbing) > 0 {
+		lines, err := wrapAlso(alsoPrefix, l.Plumbing, chipsWidth)
+		if err != nil {
+			return layerLayout{}, fmt.Errorf("layer %s: %w", l.Title, err)
+		}
+		lay.alsoLines = lines
+		lay.height += alsoGap + float64(len(lines))*alsoLine
+	}
+	return lay, nil
+}
+
 // renderLayers draws the layers top to bottom, each with its components and the tool that applies it.
-func renderLayers(cfg LayersView, logos logoSource) ([]byte, error) {
-	if len(cfg.Layers) == 0 {
+func renderLayers(view LayersView, logos logoSource) ([]byte, error) {
+	if len(view.Layers) == 0 {
 		return nil, fmt.Errorf("the catalogue has no layers")
 	}
 	chipWidth := (layersWidth - labelWidth - toolWidth - 24 - float64(chipsPerRow-1)*chipGap) / chipsPerRow
 	chipsLeft := layersLeft + labelWidth
 	chipsRight := chipsLeft + float64(chipsPerRow)*chipWidth + float64(chipsPerRow-1)*chipGap
 
-	heights := make([]float64, len(cfg.Layers))
-	alsoLines := make([][]string, len(cfg.Layers))
+	layouts := make([]layerLayout, len(view.Layers))
 	total := layersTop
-	for i, l := range cfg.Layers {
-		rows := (len(l.Components) + chipsPerRow - 1) / chipsPerRow
-		heights[i] = float64(rows)*chipHeight + float64(rows-1)*chipGap + 28
-		if len(l.Plumbing) > 0 {
-			lines, err := wrapAlso(cfg.PlumbingPrefix, l.Plumbing, chipsRight-chipsLeft)
-			if err != nil {
-				return nil, fmt.Errorf("layer %s: %w", l.Title, err)
-			}
-			alsoLines[i] = lines
-			heights[i] += alsoGap + float64(len(lines))*alsoLine
+	for i, l := range view.Layers {
+		lay, err := layoutLayer(l, view.PlumbingPrefix, chipsRight-chipsLeft)
+		if err != nil {
+			return nil, err
 		}
-		total += heights[i] + layersGap
+		layouts[i] = lay
+		total += lay.height + layersGap
 	}
 	total += 20 - layersGap
 
-	c := newCanvas(total, cfg.Title, cfg.Description)
-	c.text(layersLeft+layersWidth-14-toolWidth/2, 28, cfg.AppliedBy, textOpts{size: 13, anchor: "middle", fill: v("text-3")})
+	c := newCanvas(total, view.Title, view.Description)
+	c.text(layersLeft+layersWidth-toolInset-toolWidth/2, 28, view.AppliedBy, textOpts{size: 13, anchor: "middle", fill: roleText3})
 
 	y := layersTop
-	for i, l := range cfg.Layers {
-		h := heights[i]
-		c.rect(layersLeft, y, layersWidth, h, 8, 1, "", style(v("surface"), v("border-subtle")))
-		lines := titleLines(l.Title)
+	for i, layer := range view.Layers {
+		lay := layouts[i]
+		c.rect(layersLeft, y, layersWidth, lay.height, 8, 1, "", paint{fill: roleSurface, stroke: roleBorderSubtle})
+		lines := titleLines(layer.Title)
 		for n, line := range lines {
-			ty := y + h/2 + 5.5 + (float64(n)-float64(len(lines)-1)/2)*19
-			c.text(layersLeft+16, ty, line, textOpts{size: 15.5, weight: 600, fill: v("text")})
+			ty := y + lay.height/2 + 5.5 + (float64(n)-float64(len(lines)-1)/2)*19
+			c.text(layersLeft+16, ty, line, textOpts{size: 15.5, weight: 600, fill: roleText})
 		}
-		for k, comp := range l.Components {
+		for k, comp := range layer.Components {
 			px := chipsLeft + float64(k%chipsPerRow)*(chipWidth+chipGap)
-			py := y + 14 + float64(k/chipsPerRow)*(chipHeight+chipGap)
-			st, dash := style(v("elevated"), v("border-strong")), ""
+			py := y + layerPadTop + float64(k/chipsPerRow)*(chipHeight+chipGap)
+			st, dash := paint{fill: roleElevated, stroke: roleBorderStrong}, ""
 			if comp.Slot {
-				st, dash = style("none", v("border-control")), "4 3"
+				st, dash = paint{fill: roleNone, stroke: roleBorderControl}, "4 3"
 			}
 			c.rect(px, py, chipWidth, chipHeight, 6, 1, dash, st)
-			if err := label(c, logos, px, py, chipWidth, chipHeight, comp, 12.5, 0); err != nil {
+			if err := drawBoxLabel(c, logos, px, py, chipWidth, chipHeight, comp, 12.5, 0); err != nil {
 				return nil, err
 			}
 		}
-		if len(alsoLines[i]) > 0 {
-			rows := (len(l.Components) + chipsPerRow - 1) / chipsPerRow
-			top := y + 14 + float64(rows)*(chipHeight+chipGap) - chipGap + alsoGap
-			for n, line := range alsoLines[i] {
-				c.text(chipsLeft, top+alsoSize+float64(n)*alsoLine-2, line, textOpts{size: alsoSize, fill: v("text-2")})
-			}
+		for n, line := range lay.alsoLines {
+			c.text(chipsLeft, y+lay.alsoTop+alsoSize+float64(n)*alsoLine-2, line, textOpts{size: alsoSize, fill: roleText2})
 		}
-		tx, ty := layersLeft+layersWidth-14-toolWidth, y+h/2-chipHeight/2
-		c.rect(tx, ty, toolWidth, chipHeight, 6, 1.5, "", style(v("accent-surface"), v("accent")))
-		if err := label(c, logos, tx, ty, toolWidth, chipHeight, l.Tool, 13.5, 600); err != nil {
+		tx, ty := layersLeft+layersWidth-toolInset-toolWidth, y+lay.height/2-chipHeight/2
+		c.rect(tx, ty, toolWidth, chipHeight, 6, 1.5, "", paint{fill: roleAccentSurface, stroke: roleAccent})
+		if err := drawBoxLabel(c, logos, tx, ty, toolWidth, chipHeight, layer.Tool, 13.5, 600); err != nil {
 			return nil, err
 		}
-		y += h + layersGap
+		y += lay.height + layersGap
 	}
 	return c.bytes(), nil
 }
 
-// label centres a component's name in its box, or puts it after the logo when it has one, shrinking it to fit.
-func label(c *canvas, logos logoSource, x, y, w, h float64, comp Component, size float64, weight int) error {
+// drawBoxLabel centres a component's name in its box, or puts it after the logo when it has one, shrinking it to fit.
+func drawBoxLabel(c *canvas, logos logoSource, x, y, w, h float64, comp Component, size float64, weight int) error {
 	if comp.Logo == "" {
-		c.text(x+w/2, y+h/2+size*0.35, comp.Label, textOpts{size: size, weight: weight, anchor: "middle", fill: v("text")})
+		c.text(x+w/2, y+h/2+size*0.35, comp.Label, textOpts{size: size, weight: weight, anchor: "middle", fill: roleText})
 		return nil
 	}
-	left, top := x+9, y+(h-iconSize)/2
-	size = min(size, (w-9-iconSize-6-8)/(float64(utf8.RuneCountInString(comp.Label))*0.55))
+	left, top := x+logoPad, y+(h-iconSize)/2
+	size = min(size, (w-logoPad-iconSize-logoGap-8)/textWidth(comp.Label, 1))
 	icon, err := logos.draw(comp.Logo, left, top)
 	if err != nil {
 		return fmt.Errorf("%s: %w", comp.Label, err)
 	}
 	c.raw(icon)
-	c.text(left+iconSize+6, y+h/2+size*0.35, comp.Label, textOpts{size: size, weight: weight, fill: v("text")})
+	c.text(left+iconSize+logoGap, y+h/2+size*0.35, comp.Label, textOpts{size: size, weight: weight, fill: roleText})
 	return nil
 }

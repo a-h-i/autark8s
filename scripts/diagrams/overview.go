@@ -17,11 +17,22 @@ const (
 	bandGap               = 8.0
 	nodeHeight            = 36.0
 	bandGapText           = 16.0
+	nodeLabelSize         = 13.0
+	nodeLabelPad          = 8.0
+	legendTextSize        = 12.0
+	nodeInset             = 20.0
+	nodeGap               = 8.0
+	nodeTop               = 32.0
 )
 
-// textWidth estimates the width of s at the font size, as label does.
+// textWidth estimates the width of s at the font size.
 func textWidth(s string, size float64) float64 {
 	return float64(utf8.RuneCountInString(s)) * size * 0.55
+}
+
+// fits reports whether a node label fits a node box of the given width.
+func fits(label string, box float64) bool {
+	return textWidth(label, nodeLabelSize)+nodeLabelPad <= box
 }
 
 var numberWords = []string{"zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"}
@@ -83,14 +94,14 @@ func bandsOf(index int, c Cluster, hosts []string) []band {
 // nodeBoxWidth is the width of one node box on a host that holds n nodes of a cluster.
 func nodeBoxWidth(hostWidth float64, n int) float64 {
 	slots := max(2, n)
-	return (hostWidth - 40 - 8*float64(slots-1)) / float64(slots)
+	return (hostWidth - 2*nodeInset - nodeGap*float64(slots-1)) / float64(slots)
 }
 
 // needsShortLabels reports whether a label in the band is wider than its node box.
 func (b band) needsShortLabels(hostWidth float64) bool {
 	for _, labels := range b.nodes {
-		for _, label := range labels {
-			if textWidth(label, 13)+8 > nodeBoxWidth(hostWidth, len(labels)) {
+		for _, nodeLabel := range labels {
+			if !fits(nodeLabel, nodeBoxWidth(hostWidth, len(labels))) {
 				return true
 			}
 		}
@@ -102,12 +113,12 @@ func (b band) needsShortLabels(hostWidth float64) bool {
 func (b band) shortLabelClash() ([2]string, bool) {
 	seen := map[string]string{}
 	for col := b.first; col <= b.last; col++ {
-		for _, label := range b.nodes[col] {
-			short := shortLabel(label)
+		for _, nodeLabel := range b.nodes[col] {
+			short := shortLabel(nodeLabel)
 			if other, ok := seen[short]; ok {
-				return [2]string{other, label}, true
+				return [2]string{other, nodeLabel}, true
 			}
-			seen[short] = label
+			seen[short] = nodeLabel
 		}
 	}
 	return [2]string{}, false
@@ -145,20 +156,20 @@ func renderOverview(cfg OverviewConfig, t Topology) ([]byte, error) {
 	bottom := hostsTop + hostHead + float64(len(t.Clusters))*(bandHeight+bandGap) + 2
 	c := newCanvas(bottom+100, cfg.Title, describe(cfg.Description, len(t.Hosts), len(t.Clusters)))
 
-	c.rect(20, 20, 840, 66, 8, 1, "", style(v("elevated"), v("accent")))
-	c.text(40, 48, cfg.Repository.Title, textOpts{size: 17, weight: 600, fill: v("text")})
-	c.text(40, 70, cfg.Repository.Text, textOpts{size: 13.5, fill: v("text-2")})
+	c.rect(20, 20, 840, 66, 8, 1, "", paint{fill: roleElevated, stroke: roleAccent})
+	c.text(40, 48, cfg.Repository.Title, textOpts{size: 17, weight: 600, fill: roleText})
+	c.text(40, 70, cfg.Repository.Text, textOpts{size: 13.5, fill: roleText2})
 
 	for i, h := range t.Hosts {
 		x := hostX(i)
-		c.rect(x, hostsTop, hostWidth, bottom-hostsTop, 8, 1, "", style(v("surface"), v("border-strong")))
-		c.text(x+14, hostsTop+25, h, textOpts{size: 15, weight: 600, fill: v("text")})
-		c.text(x+hostWidth-14, hostsTop+25, cfg.HostCaption, textOpts{size: 13, anchor: "end", fill: v("text-3")})
+		c.rect(x, hostsTop, hostWidth, bottom-hostsTop, 8, 1, "", paint{fill: roleSurface, stroke: roleBorderStrong})
+		c.text(x+14, hostsTop+25, h, textOpts{size: 15, weight: 600, fill: roleText})
+		c.text(x+hostWidth-14, hostsTop+25, cfg.HostCaption, textOpts{size: 13, anchor: "end", fill: roleText3})
 	}
 
 	y := hostsTop + hostHead
 	for i, cl := range t.Clusters {
-		colour := clusterVars[i%len(clusterVars)]
+		hue := clusterVars[i%len(clusterVars)]
 		for n, b := range bandsOf(i, cl, t.Hosts) {
 			bx := hostX(b.first) + 8
 			bw := hostX(b.last) + hostWidth - hostX(b.first) - 16
@@ -170,10 +181,10 @@ func renderOverview(cfg OverviewConfig, t Topology) ([]byte, error) {
 			if need := 24 + bandGapText + nameWidth + textWidth(cfg.Captions[cl.Name], 13); captioned && need > bw {
 				return nil, fmt.Errorf("cluster %s: name and caption need %.0fpx, its band is %.0fpx; shorten its caption", cl.Name, need, bw)
 			}
-			c.rect(bx, y, bw, bandHeight, 8, 1.5, "", tint(colour))
-			c.text(bx+12, y+21, cl.Name, textOpts{size: 14.5, weight: 600, fill: v("text")})
+			c.rect(bx, y, bw, bandHeight, 8, 1.5, "", tint(hue))
+			c.text(bx+12, y+21, cl.Name, textOpts{size: 14.5, weight: 600, fill: roleText})
 			if captioned {
-				c.text(bx+bw-12, y+21, cfg.Captions[cl.Name], textOpts{size: 13, anchor: "end", fill: v("text-2")})
+				c.text(bx+bw-12, y+21, cfg.Captions[cl.Name], textOpts{size: 13, anchor: "end", fill: roleText2})
 			}
 			short := b.needsShortLabels(hostWidth)
 			if short {
@@ -183,46 +194,53 @@ func renderOverview(cfg OverviewConfig, t Topology) ([]byte, error) {
 			}
 			for col := b.first; col <= b.last; col++ {
 				nodeWidth := nodeBoxWidth(hostWidth, len(b.nodes[col]))
-				for k, label := range b.nodes[col] {
+				for k, nodeLabel := range b.nodes[col] {
 					if short {
-						label = shortLabel(label)
+						nodeLabel = shortLabel(nodeLabel)
 					}
-					if need := textWidth(label, 13) + 8; need > nodeWidth {
-						return nil, fmt.Errorf("cluster %s: node label %q needs %.0fpx, a node box is %.0fpx", cl.Name, label, need, nodeWidth)
+					if !fits(nodeLabel, nodeWidth) {
+						return nil, fmt.Errorf("cluster %s: node label %q needs %.0fpx, a node box is %.0fpx", cl.Name, nodeLabel, textWidth(nodeLabel, nodeLabelSize)+nodeLabelPad, nodeWidth)
 					}
-					nx := hostX(col) + 20 + float64(k)*(nodeWidth+8)
-					c.rect(nx, y+32, nodeWidth, nodeHeight, 5, 1, "", style(v("surface"), v(colour)))
-					c.text(nx+nodeWidth/2, y+32+nodeHeight/2+4.5, label, textOpts{size: 13, anchor: "middle", fill: v("text")})
+					nx := hostX(col) + nodeInset + float64(k)*(nodeWidth+nodeGap)
+					c.rect(nx, y+nodeTop, nodeWidth, nodeHeight, 5, 1, "", paint{fill: roleSurface, stroke: hue})
+					c.text(nx+nodeWidth/2, y+nodeTop+nodeHeight/2+4.5, nodeLabel, textOpts{size: nodeLabelSize, anchor: "middle", fill: roleText})
 				}
 			}
 		}
 		y += bandHeight + bandGap
 	}
 
-	legend(c, cfg.Legend, min(len(t.Clusters), len(clusterVars)), bottom+22)
-	c.text(canvasWidth/2, bottom+22+56, cfg.Footer, textOpts{size: 14, anchor: "middle", fill: v("text-3")})
+	if err := legend(c, cfg.Legend, min(len(t.Clusters), len(clusterVars)), bottom+22); err != nil {
+		return nil, err
+	}
+	c.text(canvasWidth/2, bottom+22+56, cfg.Footer, textOpts{size: 14, anchor: "middle", fill: roleText3})
 	return c.bytes(), nil
 }
 
 // legend draws the three swatches and their labels, centred, with the top of the swatches at y.
-func legend(c *canvas, l Legend, clusters int, y float64) {
-	const textSize, gap = 13.5, 30.0
+func legend(c *canvas, l Legend, clusters int, y float64) error {
+	const textSize, gap = legendTextSize, 30.0
 	width := func(label string, lead float64) float64 {
-		return lead + float64(utf8.RuneCountInString(label))*textSize*0.5
+		return lead + textWidth(label, textSize)
 	}
 	clusterLead := 20*float64(clusters-1) + 26
 	widths := []float64{width(l.Host, 36), width(l.Node, 36), width(l.Cluster, clusterLead)}
-	x := (canvasWidth - (widths[0] + widths[1] + widths[2]) - 2*gap) / 2
+	total := widths[0] + widths[1] + widths[2] + 2*gap
+	if total > hostsWidth {
+		return fmt.Errorf("the legend needs %.0fpx, the diagram is %.0fpx wide; shorten its texts", total, hostsWidth)
+	}
+	x := (canvasWidth - total) / 2
 
-	c.rect(x, y, 26, 18, 4, 1, "", style(v("surface"), v("border-strong")))
-	c.text(x+36, y+14, l.Host, textOpts{size: textSize, fill: v("text")})
+	c.rect(x, y, 26, 18, 4, 1, "", paint{fill: roleSurface, stroke: roleBorderStrong})
+	c.text(x+36, y+14, l.Host, textOpts{size: textSize, fill: roleText})
 	x += widths[0] + gap
-	c.rect(x, y, 26, 18, 4, 1, "", style(v("surface"), v("border-control")))
-	c.text(x+36, y+14, l.Node, textOpts{size: textSize, fill: v("text")})
+	c.rect(x, y, 26, 18, 4, 1, "", paint{fill: roleSurface, stroke: roleBorderControl})
+	c.text(x+36, y+14, l.Node, textOpts{size: textSize, fill: roleText})
 	x += widths[1] + gap
 	for i := 0; i < clusters; i++ {
-		colour := clusterVars[i]
-		c.rect(x+float64(i)*20, y, 16, 18, 4, 1.5, "", tint(colour))
+		hue := clusterVars[i]
+		c.rect(x+float64(i)*20, y, 16, 18, 4, 1.5, "", tint(hue))
 	}
-	c.text(x+clusterLead, y+14, l.Cluster, textOpts{size: textSize, fill: v("text")})
+	c.text(x+clusterLead, y+14, l.Cluster, textOpts{size: textSize, fill: roleText})
+	return nil
 }
