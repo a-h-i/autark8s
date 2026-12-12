@@ -127,8 +127,7 @@ func (e *Engine) MakeNetwork(ctx context.Context, name string) (protocol.Namespa
 	if err != nil {
 		return protocol.Namespace{}, err
 	}
-	ns.Network = made.Network
-	return made, e.makeVSwitches(ctx, ns)
+	return made, e.makeVSwitches(ctx, made.Name, made.Network)
 }
 
 // Get reads one namespace.
@@ -276,6 +275,50 @@ func (e *Engine) recorded(ctx context.Context, name string) (record, error) {
 		return record{}, fail(protocol.CodeNotFound, "there is no namespace %s", name)
 	}
 	return ns, nil
+}
+
+// readyNamespace reads a namespace whose creation ended; next is what the person does once it has.
+func (e *Engine) readyNamespace(ctx context.Context, name, next string) (record, error) {
+	ns, err := e.recorded(ctx, name)
+	if err != nil {
+		return record{}, err
+	}
+	if ns.State != protocol.NamespaceCreated {
+		return record{}, fail(protocol.CodeConflict, "namespace %s is still being created: run autark8s-dev namespace up %s, then %s",
+			ns.Name, ns.Name, next)
+	}
+	return ns, nil
+}
+
+// ensureNetwork makes a namespace's network when this user's is not on the workstation, and answers its number, which
+// changes when another user's network took the recorded one.
+func (e *Engine) ensureNetwork(ctx context.Context, name string) (int, error) {
+	ns, found, err := one(ctx, e.store.db, name)
+	if err != nil {
+		return 0, err
+	}
+	if !found {
+		return 0, errGone
+	}
+	bridge, err := e.kernel.Bridge(ns.Network)
+	if err != nil || bridge == BridgeMine {
+		return ns.Network, err
+	}
+	made, err := e.makeNetwork(ctx, ns)
+	return made.Network, err
+}
+
+// liveNetwork reads a namespace's network number, and whether this user's network is on the workstation at it now.
+func (e *Engine) liveNetwork(ctx context.Context, name string) (int, bool, error) {
+	ns, found, err := one(ctx, e.store.db, name)
+	if err != nil {
+		return 0, false, err
+	}
+	if !found {
+		return 0, false, errGone
+	}
+	bridge, err := e.kernel.Bridge(ns.Network)
+	return ns.Network, bridge == BridgeMine, err
 }
 
 func (e *Engine) view(r record) (protocol.Namespace, error) {
