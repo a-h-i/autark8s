@@ -486,3 +486,34 @@ func TestRemoveNetworkAfterEachRemovalLeavesNothing(t *testing.T) {
 		})
 	}
 }
+
+func TestACreateNetworkHasItsRulesBeforeItAddsAnAddress(t *testing.T) {
+	ctx := context.Background()
+	cutAtAddress := func(_ context.Context, change string) error {
+		if change == "AddAddress" {
+			return errors.New("cut off")
+		}
+		return nil
+	}
+	t.Run("a repeat that found its rules lost", func(t *testing.T) {
+		sys, m := madeNetwork(t)
+		must(t, sys.DeleteNetworkRules(ctx, "autark8s_dev_0"))
+		sys.before = cutAtAddress
+		if _, err := m.CreateNetwork(ctx, 0, testUID, networkSpec("198.51.100.1/24", "203.0.113.1/24")); err == nil {
+			t.Fatal("the create was not cut off")
+		}
+		if got := sys.masquerade["autark8s_dev_0"]; !reflect.DeepEqual(got, prefixes("192.0.2.0/29", "198.51.100.0/24")) {
+			t.Errorf("the rules allow %v", got)
+		}
+	})
+	t.Run("a new network", func(t *testing.T) {
+		sys := newFakeSystem()
+		sys.before = cutAtAddress
+		if _, err := NewManager(sys).CreateNetwork(ctx, 0, testUID, networkSpec("198.51.100.1/24")); err == nil {
+			t.Fatal("the create was not cut off")
+		}
+		if sources, set := sys.masquerade["autark8s_dev_0"]; !set || len(sources) != 0 {
+			t.Errorf("the rules are set %v, allowing %v", set, sources)
+		}
+	})
+}

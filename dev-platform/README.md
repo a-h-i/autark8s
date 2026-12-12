@@ -29,6 +29,7 @@ dev-platform/
 ├── internal/netd/               what the network daemon does
 │   ├── server.go                the ten requests as HTTP, the caller's user from the socket, the idle exit
 │   ├── manager.go               each request, held to its limit
+│   ├── ownership.go             what an interface is to the caller: missing, left over, theirs, another user's, not the daemon's
 │   ├── limits.go                the limits: names, numbers, address ranges, domains
 │   ├── system.go                the workstation, as an interface
 │   └── linux.go                 the workstation through its own tools
