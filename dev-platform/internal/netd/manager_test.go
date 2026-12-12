@@ -321,7 +321,7 @@ func TestALinkTheDaemonBeganAndNeverMarkedIsMadeAgain(t *testing.T) {
 	m := NewManager(sys)
 	_, err := m.CreateNetwork(ctx, 0, testUID, networkSpec("198.51.100.1/24"))
 	must(t, err)
-	if bridge := sys.links["a8s0"]; bridge.Alias != networkAlias(testUID) || !bridge.VLANFiltering {
+	if bridge := sys.links["a8s0"]; bridge.Alias != protocol.NetworkAlias(testUID) || !bridge.VLANFiltering {
 		t.Errorf("the bridge is %+v", bridge)
 	}
 
@@ -722,7 +722,7 @@ func TestARepeatedCreateFinishesALinkThatWasMarkedAndNoMore(t *testing.T) {
 	ctx := context.Background()
 	sys := newFakeSystem()
 	m := NewManager(sys)
-	sys.links["a8s0"] = &Link{Name: "a8s0", Kind: "bridge", VLANFiltering: true, Alias: networkAlias(testUID)}
+	sys.links["a8s0"] = &Link{Name: "a8s0", Kind: "bridge", VLANFiltering: true, Alias: protocol.NetworkAlias(testUID)}
 	_, err := m.CreateNetwork(ctx, 0, testUID, networkSpec("198.51.100.1/24"))
 	must(t, err)
 

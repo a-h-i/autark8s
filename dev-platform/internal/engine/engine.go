@@ -59,9 +59,6 @@ func checkName(name string) error {
 	return nil
 }
 
-// widestGateway is the shortest prefix length the network daemon takes for a gateway.
-const widestGateway = 20
-
 // checkGateways holds a request's gateways to IPv4 addresses with a prefix, apart from each other.
 func checkGateways(gateways []netip.Prefix) error {
 	if len(gateways) == 0 || len(gateways) > protocol.MaxGateways {
@@ -71,9 +68,9 @@ func checkGateways(gateways []netip.Prefix) error {
 		if !gateway.IsValid() || !gateway.Addr().Is4() {
 			return fail(protocol.CodeInvalid, "a gateway is an IPv4 address with a prefix length, such as 198.51.100.1/24")
 		}
-		if gateway.Bits() < widestGateway {
+		if gateway.Bits() < protocol.WidestGateway {
 			return fail(protocol.CodeRefused, "%s is wider than /%d: a gateway's prefix is /%d or longer, such as %s/24",
-				gateway, widestGateway, widestGateway, gateway.Addr())
+				gateway, protocol.WidestGateway, protocol.WidestGateway, gateway.Addr())
 		}
 		for _, other := range gateways[:i] {
 			if other.Masked().Overlaps(gateway.Masked()) {
