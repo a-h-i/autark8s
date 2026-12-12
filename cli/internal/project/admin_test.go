@@ -314,3 +314,25 @@ func TestSetStateWritesTheBucketAndRefusesWhatTheSchemaWould(t *testing.T) {
 		}
 	}
 }
+
+func TestSetStateLeavesTheProjectFileAloneWhenTheStateCannotBeWritten(t *testing.T) {
+	root := t.TempDir()
+	if _, err := Init(root, Tools{Release: "v0.1.0"}); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, File)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	broken := string(raw) + "\nstate: not-a-mapping\n"
+	if err := os.WriteFile(path, []byte(broken), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetState(root, "tofu-state", "region-1", "https://s3.example.com"); err == nil {
+		t.Fatal("accepted")
+	}
+	if after, _ := os.ReadFile(path); string(after) != broken {
+		t.Errorf("a refused run changed the file:\n%s", after)
+	}
+}

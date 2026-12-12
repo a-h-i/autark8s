@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 )
 
 var (
@@ -49,10 +51,12 @@ func SetState(root, bucket, region, endpoint string) error {
 	if err := (stateLocation{bucket, region, endpoint}).validate(); err != nil {
 		return err
 	}
-	for _, kv := range [][2]string{{"bucket", bucket}, {"region", region}, {"endpoint", endpoint}} {
-		if err := setValue(root, []string{"state", kv[0]}, kv[1]); err != nil {
-			return err
+	return editProject(root, func(file *yaml.Node) error {
+		for _, kv := range [][2]string{{"bucket", bucket}, {"region", region}, {"endpoint", endpoint}} {
+			if err := setIn(file, []string{"state", kv[0]}, kv[1]); err != nil {
+				return err
+			}
 		}
-	}
-	return nil
+		return nil
+	})
 }

@@ -270,26 +270,29 @@ func SetClusterAgeKey(root, cluster, recipient string) (bool, error) {
 
 // setValue sets the value at the path of mappings in the project file, making the mappings it lacks.
 func setValue(root string, path []string, value string) error {
-	return editProject(root, func(file *yaml.Node) error {
-		at := file
-		for _, key := range path[:len(path)-1] {
-			next, err := child(at, key, File)
-			if err != nil {
-				return err
-			}
-			at = next
+	return editProject(root, func(file *yaml.Node) error { return setIn(file, path, value) })
+}
+
+// setIn sets the value at the path of mappings under the mapping, making the mappings it lacks.
+func setIn(file *yaml.Node, path []string, value string) error {
+	at := file
+	for _, key := range path[:len(path)-1] {
+		next, err := child(at, key, File)
+		if err != nil {
+			return err
 		}
-		last := path[len(path)-1]
-		for i := 0; i+1 < len(at.Content); i += 2 {
-			if at.Content[i].Value == last {
-				at.Content[i+1] = &yaml.Node{Kind: yaml.ScalarNode, Value: value}
-				return nil
-			}
+		at = next
+	}
+	last := path[len(path)-1]
+	for i := 0; i+1 < len(at.Content); i += 2 {
+		if at.Content[i].Value == last {
+			at.Content[i+1] = &yaml.Node{Kind: yaml.ScalarNode, Value: value}
+			return nil
 		}
-		at.Style = 0
-		at.Content = append(at.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: last}, &yaml.Node{Kind: yaml.ScalarNode, Value: value})
-		return nil
-	})
+	}
+	at.Style = 0
+	at.Content = append(at.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: last}, &yaml.Node{Kind: yaml.ScalarNode, Value: value})
+	return nil
 }
 
 // editProject changes the project file of the project at root, keeping its comments.
