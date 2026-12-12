@@ -67,8 +67,8 @@ func renderLayers(cfg LayersView, logos logoSource) ([]byte, error) {
 	for i, l := range cfg.Layers {
 		rows := (len(l.Components) + chipsPerRow - 1) / chipsPerRow
 		heights[i] = float64(rows)*chipHeight + float64(rows-1)*chipGap + 28
-		if len(l.Also) > 0 {
-			lines, err := wrapAlso(cfg.AlsoPrefix, l.Also, chipsRight-chipsLeft)
+		if len(l.Plumbing) > 0 {
+			lines, err := wrapAlso(cfg.PlumbingPrefix, l.Plumbing, chipsRight-chipsLeft)
 			if err != nil {
 				return nil, fmt.Errorf("layer %s: %w", l.Title, err)
 			}
@@ -123,16 +123,16 @@ func renderLayers(cfg LayersView, logos logoSource) ([]byte, error) {
 // label centres a component's name in its box, or puts it after the logo when it has one, shrinking it to fit.
 func label(c *canvas, logos logoSource, x, y, w, h float64, comp Component, size float64, weight int) error {
 	if comp.Logo == "" {
-		c.text(x+w/2, y+h/2+size*0.35, comp.Name, textOpts{size: size, weight: weight, anchor: "middle", fill: v("text")})
+		c.text(x+w/2, y+h/2+size*0.35, comp.Label, textOpts{size: size, weight: weight, anchor: "middle", fill: v("text")})
 		return nil
 	}
 	left, top := x+9, y+(h-iconSize)/2
-	size = min(size, (w-9-iconSize-6-8)/(float64(utf8.RuneCountInString(comp.Name))*0.55))
+	size = min(size, (w-9-iconSize-6-8)/(float64(utf8.RuneCountInString(comp.Label))*0.55))
 	icon, err := logos.draw(comp.Logo, left, top)
 	if err != nil {
-		return fmt.Errorf("%s: %w", comp.Name, err)
+		return fmt.Errorf("%s: %w", comp.Label, err)
 	}
 	c.raw(icon)
-	c.text(left+iconSize+6, y+h/2+size*0.35, comp.Name, textOpts{size: size, weight: weight, fill: v("text")})
+	c.text(left+iconSize+6, y+h/2+size*0.35, comp.Label, textOpts{size: size, weight: weight, fill: v("text")})
 	return nil
 }
