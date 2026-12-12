@@ -313,15 +313,17 @@ func TestTheWorkstationRoutesNothingBetweenABridgeAndItsVSwitches(t *testing.T) 
 	// The networks have no IPv6 range; these are the test's, so that IPv6 can be routed between the bridge and a VLAN.
 	tool("ip", "address", "add", "2001:db8:a::1/64", "dev", "a8s0", "nodad")
 	tool("ip", "address", "add", "2001:db8:b::1/64", "dev", "a8s0.4000", "nodad")
-	for _, n := range []struct{ address, link string }{
-		{"198.51.100.20", "a8s0"}, {"2001:db8:a::20", "a8s0"},
-		{"192.0.2.3", "a8s0.4000"}, {"10.9.0.3", "a8s0.4001"},
+	tool("ip", "address", "add", "2001:db8:c::1/64", "dev", "a8s0.4001", "nodad")
+	for _, n := range []struct {
+		address, link string
+		host          *vm
+	}{
+		{"198.51.100.20", "a8s0", h2}, {"2001:db8:a::20", "a8s0", h2},
+		{"198.51.100.21", "a8s0", h1}, {"2001:db8:a::21", "a8s0", h1},
+		{"192.0.2.3", "a8s0.4000", h3}, {"2001:db8:b::3", "a8s0.4000", h3},
+		{"10.9.0.3", "a8s0.4001", h3}, {"2001:db8:c::3", "a8s0.4001", h3},
 	} {
-		mac := h3.mac
-		if n.link == "a8s0" {
-			mac = h2.mac
-		}
-		tool("ip", "neighbour", "replace", n.address, "lladdr", mac.String(), "dev", n.link, "nud", "permanent")
+		tool("ip", "neighbour", "replace", n.address, "lladdr", n.host.mac.String(), "dev", n.link, "nud", "permanent")
 	}
 	gateway := netMAC(t, "a8s0")
 	time.Sleep(200 * time.Millisecond)
@@ -335,11 +337,26 @@ func TestTheWorkstationRoutesNothingBetweenABridgeAndItsVSwitches(t *testing.T) 
 		{"from a VLAN to the bridge", h3, h2, packet{addr("192.0.2.3"), addr("198.51.100.20"), "vlan-to-bridge", 4000}},
 		{"from a VLAN to another", h1, h3, packet{addr("192.0.2.2"), addr("10.9.0.3"), "vlan-to-vlan", 4000}},
 		{"IPv6 from a VLAN to the bridge", h3, h2, packet{addr("2001:db8:b::3"), addr("2001:db8:a::20"), "vlan-to-bridge-ipv6", 4000}},
+		{"IPv6 from the bridge to a VLAN", h2, h3, packet{addr("2001:db8:a::20"), addr("2001:db8:b::3"), "bridge-to-vlan-ipv6", 0}},
+		{"IPv6 from a VLAN to another", h1, h3, packet{addr("2001:db8:b::2"), addr("2001:db8:c::3"), "vlan-to-vlan-ipv6", 4000}},
 	}
 	for _, c := range routed {
 		c.from.send(gateway, c.packet)
 		if _, ok := c.to.receive(c.packet.mark); ok {
 			t.Errorf("%s: the workstation routed it", c.what)
+		}
+	}
+
+	for _, c := range []struct {
+		what   string
+		packet packet
+	}{
+		{"from the bridge back onto it", packet{addr("198.51.100.20"), addr("198.51.100.21"), "bridge-to-bridge", 0}},
+		{"IPv6 from the bridge back onto it", packet{addr("2001:db8:a::20"), addr("2001:db8:a::21"), "bridge-to-bridge-ipv6", 0}},
+	} {
+		h2.send(gateway, c.packet)
+		if _, ok := h1.receive(c.packet.mark); !ok {
+			t.Errorf("%s: the workstation did not route it", c.what)
 		}
 	}
 

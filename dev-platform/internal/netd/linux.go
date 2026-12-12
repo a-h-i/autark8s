@@ -317,7 +317,7 @@ func (l *Linux) query(ctx context.Context, tool string, args ...string) (bool, e
 
 // SetNetworkRules replaces the table in one nftables transaction.
 // The source check applies to what is routed out of the network; nothing is routed between the bridge and its VLAN interfaces, or between two of them.
-// With br_netfilter, a switched frame passes the forward hook in and out by the bridge itself, so no rule here matches it.
+// With br_netfilter, a switched frame passes the forward hook in and out by the bridge, unless bridge-nf-filter-vlan-tagged and bridge-nf-pass-vlan-input-dev are set: a tagged one then enters by its VLAN interface and the VLAN-to-bridge drop matches it.
 func (l *Linux) SetNetworkRules(ctx context.Context, table, bridge string, sources []netip.Prefix) error {
 	elements := ""
 	if len(sources) > 0 {
