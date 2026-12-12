@@ -8,12 +8,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -314,6 +316,31 @@ func TestARequestTheWorkstationCannotHoldIsRefused(t *testing.T) {
 	}
 	if len(w.listServers("")) != 0 || w.machines.starts != 0 {
 		t.Fatalf("a refused request made a server: %+v", w.listServers(""))
+	}
+}
+
+func TestAnImageSwappedAfterItsLastCheckIsNotCopied(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	spec := w.spec("dev", "web", "198.51.100.10")
+	w.images.inspected = func(reads int) {
+		if reads != 2 {
+			return
+		}
+		swapped := filepath.Join(w.dir, "swapped.img")
+		if err := os.WriteFile(swapped, bytes.Repeat([]byte{0xee}, 4096), 0o600); err != nil {
+			t.Error(err)
+		}
+		if err := os.Rename(swapped, spec.Image); err != nil {
+			t.Error(err)
+		}
+	}
+	s := w.mustServer(spec)
+	if head := firstBytes(t, filepath.Join(w.servers.Dir, s.ID, "drive0.raw"), 4096); !bytes.Equal(head, bytes.Repeat([]byte{0x5a}, 4096)) {
+		t.Fatal("the first drive holds the file put in the image's place after its check")
+	}
+	if files := w.files(s.ID); slices.ContainsFunc(files, func(f string) bool { return strings.HasPrefix(f, "image") }) {
+		t.Fatalf("the engine's copy of the image is left in the server's folder: %v", files)
 	}
 }
 
@@ -734,5 +761,167 @@ func TestAResetOfAStoppingServerSaysToWaitForTheStop(t *testing.T) {
 	}
 	if w.machines.kills != 0 || w.machines.starts != 1 {
 		t.Fatalf("%d kills, %d starts", w.machines.kills, w.machines.starts)
+	}
+}
+
+// notRegular makes a FIFO, and names a device and a folder: paths that are not a regular file.
+func notRegular(t *testing.T) map[string]string {
+	t.Helper()
+	fifo := filepath.Join(t.TempDir(), "image.fifo")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return map[string]string{"a FIFO": fifo, "a device": "/dev/null", "a folder": t.TempDir()}
+}
+
+func TestACreateRefusesAnImageThatIsNotARegularFileBeforeReadingIt(t *testing.T) {
+	for kind, path := range notRegular(t) {
+		t.Run(kind, func(t *testing.T) {
+			w := newWorld(t)
+			w.mustCreate("dev", "198.51.100.1/24")
+			w.images.inspected = func(int) {}
+			spec := w.spec("dev", "web", "198.51.100.10")
+			spec.Image = path
+			if _, err := w.client.CreateServer(context.Background(), spec); code(err) != protocol.CodeInvalid {
+				t.Fatalf("a create from %s: %v", kind, err)
+			}
+			if w.images.reads != 0 {
+				t.Fatalf("the image was read %d times", w.images.reads)
+			}
+		})
+	}
+}
+
+func TestACreateWhoseImageIsNotReadInTimeIsRefusedAndHoldsNoOneUp(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	w.images.hang = true
+	began := time.Now()
+	_, err := w.client.CreateServer(context.Background(), w.spec("dev", "web", "198.51.100.10"))
+	if code(err) != protocol.CodeInvalid || !strings.Contains(fmt.Sprint(err), "was not read within") || time.Since(began) > 10*time.Second {
+		t.Fatalf("a create whose image is never read: %v, after %s", err, time.Since(began))
+	}
+	if listed := w.listServers(""); len(listed) != 0 {
+		t.Fatalf("the refused create is recorded: %+v", listed)
+	}
+}
+
+func TestTakingAnImageRefusesWhatIsNotARegularFile(t *testing.T) {
+	for kind, path := range notRegular(t) {
+		t.Run(kind, func(t *testing.T) {
+			to := filepath.Join(t.TempDir(), "image")
+			if err := takeImage(context.Background(), path, to); code(err) != protocol.CodeInvalid {
+				t.Fatalf("taking %s: %v", kind, err)
+			}
+			if _, err := os.Stat(to); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("taking %s left a copy: %v", kind, err)
+			}
+		})
+	}
+}
+
+// sparseImage writes a 64 MiB file holding two 4 KiB runs of data, at its start and its middle, and holes elsewhere.
+func sparseImage(t *testing.T, dir string) string {
+	t.Helper()
+	path := filepath.Join(dir, "sparse.img")
+	file, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	for _, at := range []int64{0, 32 << 20} {
+		if _, err := file.WriteAt(bytes.Repeat([]byte{0xa5}, 4096), at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := file.Truncate(64 << 20); err != nil {
+		t.Fatal(err)
+	}
+	if allocated(t, path) >= 16<<20 {
+		t.Skipf("the file system of %s keeps no holes", dir)
+	}
+	return path
+}
+
+// allocated is how many bytes of the disk a file takes.
+func allocated(t *testing.T, path string) int64 {
+	t.Helper()
+	var stat syscall.Stat_t
+	if err := syscall.Stat(path, &stat); err != nil {
+		t.Fatal(err)
+	}
+	return stat.Blocks * 512
+}
+
+func sameContent(t *testing.T, a, b string) {
+	t.Helper()
+	x, errX := os.ReadFile(a)
+	y, errY := os.ReadFile(b)
+	if errX != nil || errY != nil || !bytes.Equal(x, y) {
+		t.Fatalf("the copy differs from the image: %v, %v", errX, errY)
+	}
+}
+
+func TestTakingASparseImageKeepsItsHoles(t *testing.T) {
+	dir := t.TempDir()
+	image := sparseImage(t, dir)
+	t.Run("taken", func(t *testing.T) {
+		to := filepath.Join(dir, "taken")
+		if err := takeImage(context.Background(), image, to); err != nil {
+			t.Fatal(err)
+		}
+		if got := allocated(t, to); got >= 16<<20 {
+			t.Fatalf("the copy takes %d bytes of the disk", got)
+		}
+		sameContent(t, image, to)
+	})
+	t.Run("copied by data", func(t *testing.T) {
+		to := filepath.Join(dir, "copied")
+		in, err := os.Open(image)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer in.Close()
+		out, err := os.Create(to)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := errors.Join(copyData(context.Background(), in, out), out.Close()); err != nil {
+			t.Fatal(err)
+		}
+		if got := allocated(t, to); got >= 16<<20 {
+			t.Fatalf("the copy takes %d bytes of the disk", got)
+		}
+		sameContent(t, image, to)
+	})
+}
+
+func TestTakingAnImageStopsWhenItsRequestEndsAndLeavesNoCopy(t *testing.T) {
+	dir := t.TempDir()
+	image := filepath.Join(dir, "image.img")
+	if err := os.WriteFile(image, bytes.Repeat([]byte{0x5a}, 1<<20), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	to := filepath.Join(dir, "taken")
+	if err := takeImage(ctx, image, to); !errors.Is(err, context.Canceled) {
+		t.Fatalf("a take whose request ended: %v", err)
+	}
+	if _, err := os.Stat(to); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the cut-off take left a copy: %v", err)
+	}
+	in, err := os.Open(image)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	out, err := os.Create(filepath.Join(dir, "copied"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	if err := copyData(ctx, in, out); !errors.Is(err, context.Canceled) {
+		t.Fatalf("a copy whose request ended: %v", err)
 	}
 }

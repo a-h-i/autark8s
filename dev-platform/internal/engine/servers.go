@@ -21,9 +21,11 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
+	"golang.org/x/sys/unix"
 )
 
 // Servers is what the engine runs servers with.
@@ -37,6 +39,8 @@ type Servers struct {
 	Firmware []Firmware
 	// StopLimit is how long a stop waits for the guest to shut down before it cuts the power.
 	StopLimit time.Duration
+	// CheckLimit is how long a create's first read of the image named may take, while it holds the engine's lock.
+	CheckLimit time.Duration
 	// MemoryMiB and CPUs are the workstation's; a server may not ask for more.
 	MemoryMiB int
 	CPUs      int
@@ -44,6 +48,9 @@ type Servers struct {
 
 // DefaultStopLimit is how long a stop waits for a guest to shut down.
 const DefaultStopLimit = 30 * time.Second
+
+// DefaultCheckLimit is how long a create's first read of an image may take.
+const DefaultCheckLimit = 30 * time.Second
 
 // DefaultResolver is the DNS server a guest is given when its request names none.
 var DefaultResolver = netip.MustParseAddr("1.1.1.1")
@@ -56,14 +63,15 @@ func NewServers(state, sockets string) (Servers, error) {
 		return Servers{}, err
 	}
 	return Servers{
-		Machines:  Systemd{},
-		Images:    QemuImg{},
-		Dir:       filepath.Join(state, "servers"),
-		Runtime:   sockets,
-		Firmware:  DefaultFirmware,
-		StopLimit: DefaultStopLimit,
-		MemoryMiB: memory,
-		CPUs:      runtime.NumCPU(),
+		Machines:   Systemd{},
+		Images:     QemuImg{},
+		Dir:        filepath.Join(state, "servers"),
+		Runtime:    sockets,
+		Firmware:   DefaultFirmware,
+		StopLimit:  DefaultStopLimit,
+		CheckLimit: DefaultCheckLimit,
+		MemoryMiB:  memory,
+		CPUs:       runtime.NumCPU(),
 	}, nil
 }
 
@@ -162,14 +170,14 @@ func printable(text string, most int) bool {
 	return !strings.ContainsFunc(text, func(r rune) bool { return r < ' ' || r > '~' })
 }
 
-// checkImage reads a base OS image and holds it to what a server's first drive takes.
-func (e *Engine) checkImage(ctx context.Context, path string, capacityGiB int) (Image, error) {
+// checkImage reads the image named, or the copy of it at path, and holds it to what a server's first drive takes.
+func (e *Engine) checkImage(ctx context.Context, name, path string, capacityGiB int) (Image, error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		return Image{}, fail(protocol.CodeInvalid, "the image: %v", err)
 	}
 	if !info.Mode().IsRegular() {
-		return Image{}, fail(protocol.CodeInvalid, "the image %s is not a regular file", path)
+		return Image{}, fail(protocol.CodeInvalid, "the image %s is not a regular file", name)
 	}
 	image, err := e.servers.Images.Inspect(ctx, path)
 	if err != nil {
@@ -177,13 +185,13 @@ func (e *Engine) checkImage(ctx context.Context, path string, capacityGiB int) (
 	}
 	switch {
 	case image.Format != "qcow2" && image.Format != "raw":
-		return Image{}, fail(protocol.CodeInvalid, "the image %s is %s, not qcow2 or raw", path, image.Format)
+		return Image{}, fail(protocol.CodeInvalid, "the image %s is %s, not qcow2 or raw", name, image.Format)
 	case image.Backing != "":
-		return Image{}, fail(protocol.CodeInvalid, "the image %s has a backing file, %s: give an image that stands alone", path, image.Backing)
+		return Image{}, fail(protocol.CodeInvalid, "the image %s has a backing file, %s: give an image that stands alone", name, image.Backing)
 	case image.Specific.Data.DataFile != "":
-		return Image{}, fail(protocol.CodeInvalid, "the image %s keeps its data in another file, %s: give an image that stands alone", path, image.Specific.Data.DataFile)
+		return Image{}, fail(protocol.CodeInvalid, "the image %s keeps its data in another file, %s: give an image that stands alone", name, image.Specific.Data.DataFile)
 	case image.Size > gib(capacityGiB):
-		return Image{}, fail(protocol.CodeInvalid, "the image %s needs a first drive of %d GiB or more", path, (image.Size+gib(1)-1)>>30)
+		return Image{}, fail(protocol.CodeInvalid, "the image %s needs a first drive of %d GiB or more", name, (image.Size+gib(1)-1)>>30)
 	}
 	return image, nil
 }
@@ -231,10 +239,16 @@ func (e *Engine) CreateServer(ctx context.Context, spec protocol.ServerSpec) (pr
 		if err := checkAddress(ns, held, spec.Address); err != nil {
 			return protocol.Server{}, err
 		}
-		if _, err := e.checkImage(ctx, spec.Image, spec.Drives[0].CapacityGiB); err != nil {
+		checkCtx, cancel := context.WithTimeout(ctx, e.servers.CheckLimit)
+		_, err := e.checkImage(checkCtx, spec.Image, spec.Image, spec.Drives[0].CapacityGiB)
+		cancel()
+		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+			return protocol.Server{}, fail(protocol.CodeInvalid, "the image %s was not read within %s", spec.Image, e.servers.CheckLimit)
+		}
+		if err != nil {
 			return protocol.Server{}, err
 		}
-		err := e.store.inTx(ctx, func(tx *sql.Tx) error {
+		err = e.store.inTx(ctx, func(tx *sql.Tx) error {
 			all, err := servers(ctx, tx, "")
 			if err != nil {
 				return err
@@ -301,13 +315,18 @@ func (e *Engine) copyImage(ctx context.Context, r *serverRecord) error {
 	return nil
 }
 
-// copyDrive writes the first drive: the image, grown to the drive's capacity.
+// copyDrive writes the first drive from the engine's own copy of the image, grown to the drive's capacity.
 func (e *Engine) copyDrive(ctx context.Context, id, image string, capacityGiB int) error {
 	if err := os.MkdirAll(e.servers.files(id), 0o700); err != nil {
 		return err
 	}
+	own := filepath.Join(e.servers.files(id), "image"+filepath.Ext(image))
+	defer os.Remove(own)
 	return whole(e.servers.drive(id, 0), func(part string) error {
-		checked, err := e.checkImage(ctx, image, capacityGiB)
+		if err := takeImage(ctx, image, own); err != nil {
+			return err
+		}
+		checked, err := e.checkImage(ctx, image, own, capacityGiB)
 		if err != nil {
 			return err
 		}
@@ -498,6 +517,87 @@ func whole(path string, write func(part string) error) error {
 		return err
 	}
 	return os.Rename(part, path)
+}
+
+// openRegular opens a file for reading without waiting on it, and refuses one that is not a regular file.
+func openRegular(path string) (*os.File, error) {
+	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, fail(protocol.CodeInvalid, "the image: %v", err)
+	}
+	info, err := file.Stat()
+	if err == nil && !info.Mode().IsRegular() {
+		err = fail(protocol.CodeInvalid, "the image %s is not a regular file", path)
+	}
+	if err != nil {
+		return nil, errors.Join(err, file.Close())
+	}
+	return file, nil
+}
+
+// takeImage copies a base OS image into a new file of the engine's own through one open file, replacing one a cut-off
+// copy left. The copy keeps the image's holes. A copy the context ends is removed.
+func takeImage(ctx context.Context, image, to string) (err error) {
+	in, err := openRegular(image)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	if err := os.Remove(to); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	out, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err = errors.Join(err, out.Close()); err != nil {
+			err = errors.Join(err, os.Remove(to))
+		}
+	}()
+	if unix.IoctlFileClone(int(out.Fd()), int(in.Fd())) == nil {
+		return nil
+	}
+	return copyData(ctx, in, out)
+}
+
+// copyChunk is how much copyData copies between two looks at its context.
+const copyChunk = 16 << 20
+
+// copyData copies a file's data onto an empty file at the same offsets, leaving each hole a hole, and stops when the
+// context ends.
+func copyData(ctx context.Context, in, out *os.File) error {
+	info, err := in.Stat()
+	if err != nil {
+		return err
+	}
+	size := info.Size()
+	buffer := make([]byte, 1<<20)
+	for offset := int64(0); offset < size; {
+		data, err := unix.Seek(int(in.Fd()), offset, unix.SEEK_DATA)
+		if errors.Is(err, unix.ENXIO) {
+			break
+		}
+		if err != nil {
+			return err
+		}
+		hole, err := unix.Seek(int(in.Fd()), data, unix.SEEK_HOLE)
+		if err != nil {
+			return err
+		}
+		for data < hole {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			n := min(copyChunk, hole-data)
+			if _, err := io.CopyBuffer(io.NewOffsetWriter(out, data), io.NewSectionReader(in, data, n), buffer); err != nil {
+				return err
+			}
+			data += n
+		}
+		offset = hole
+	}
+	return out.Truncate(size)
 }
 
 func copyFile(from, to string) error {
