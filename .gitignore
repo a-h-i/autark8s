@@ -45,7 +45,7 @@ keys.txt
 *.retry
 .ansible/
 ansible/.vault_pass*
-ansible/collections/ansible_collections/
+ansible/collections/
 
 # Python virtualenvs (Ansible tooling)
 .venv/

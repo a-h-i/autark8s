@@ -105,6 +105,18 @@ zero=0000000000000000000000000000000000000000
   [ "$(grep -c '^deps ' "$seen")" -eq 1 ]
 }
 
+@test "installing the Ansible collections leaves the checkout clean" {
+  mkdir -p "$co/ansible"
+  echo 'collections: []' >"$co/ansible/requirements.yml"
+  cp "$repo/.gitignore" "$co/"
+  git -C "$co" add -A
+  git -C "$co" commit -q -m deps
+  run push "$(git -C "$co" rev-parse HEAD)" "$zero"
+  [ "$status" -eq 0 ]
+  [ -e "$co/ansible/collections/.installed" ]
+  [ -z "$(git -C "$co" status --porcelain)" ]
+}
+
 @test "installs the Ansible collections again when ansible/requirements.yml changes" {
   mkdir -p "$co/ansible"
   echo 'collections: []' >"$co/ansible/requirements.yml"
