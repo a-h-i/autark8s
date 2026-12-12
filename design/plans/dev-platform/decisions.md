@@ -380,3 +380,8 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
 
 - **Decided (Ahmed):** the findings of the architecture review of `dev-platform/` (#295) are fixed before services are built.
 - **Why (the lead's reading):** step 7 adds a new entity to the record, new requests to the root daemon and a second kind of unit, and each would copy what the review found duplicated.
+
+## 2026-12-12: no IPv6 is a limit of scope, not a security rule
+
+- **Said (Ahmed):** the dev platform's lack of IPv6 is a limitation due to scope, not a security rule.
+- **How to apply (the lead's reading):** a gap or an asymmetry in what the workstation does with a network's IPv6 is not a security finding. It is judged by whether it confuses someone or breaks IPv4. Forged IPv4 sources stay a security rule.
