@@ -40,6 +40,10 @@
 # - one thing removed at a time, each gone from the kernel, the firewall and the resolver, with the rest still working:
 #   a range of the network, which host 1 used, and a gateway of the vSwitch; a second vSwitch, with host 1 attached;
 #   a domain, then the last one; host 2's uplink, refused while its VM runs
+# - a detach, and the removal of an uplink, a vSwitch or a domain, whose vSwitch, tap or network is already gone,
+#   answers 204 and makes nothing
+# - on a network root made, this user's requests are refused and change nothing: root stands in for another user, so
+#   this proves a uid that is not the owner is refused; a member against another member is proven on the fake system
 # - removing each network leaves nothing behind, and removing the daemon leaves firewalld's zones, at runtime and
 #   permanently, holding the interfaces named a8s… that they held before the install
 #
@@ -91,7 +95,7 @@ key=$state/id_ed25519
 passed=0 failed=0
 findings=()
 loaded_br_netfilter=false
-pids=() probe=
+pids=() probe='' root_network=''
 
 # shellcheck source=dev-platform/tests/lib/netd.sh
 source "$module/tests/lib/netd.sh"
@@ -168,12 +172,13 @@ check_not() {
 }
 
 # request <status> <what> <method> <path> [body]: sends one request and checks the HTTP status of the answer.
+# It is sent as this user with the group, or by the command `as` names.
 request() {
   local want=$1 what=$2 method=$3 path=$4 body=${5:-} out status since
   since=$(date '+%Y-%m-%d %H:%M:%S')
   local args=(--silent --show-error --max-time 150 --unix-socket "$socket" -X "$method" -w '\n%{http_code}')
   [[ -z $body ]] || args+=(-H 'Content-Type: application/json' -d "$body")
-  out=$(as_member curl "${args[@]}" "http://autark8s-dev$path" 2>&1)
+  out=$("${as:-as_member}" curl "${args[@]}" "http://autark8s-dev$path" 2>&1)
   status=${out##*$'\n'}
   out=${out%$'\n'*}
   if [[ $status == "$want" ]]; then
@@ -482,6 +487,9 @@ networks_removed() {
   for n in "$far" "$network"; do
     status=$(as_member curl --silent --max-time 150 --output /dev/null -w '%{http_code}' --unix-socket "$socket" \
       -X DELETE "http://autark8s-dev/v1/networks/$n" 2>/dev/null)
+    [[ $status != 403 || $n == "$root_network" ]] || fail "removing network $n during cleanup was refused to its owner (403); removing it as root"
+    [[ $status != 403 ]] || status=$(sudo curl --silent --max-time 150 --output /dev/null -w '%{http_code}' \
+      --unix-socket "$socket" -X DELETE "http://autark8s-dev/v1/networks/$n" 2>/dev/null)
     if [[ $status != 204 ]] && network_left "$n"; then
       show_leftovers "$n" "$status"
       gone=false
@@ -514,6 +522,15 @@ cleanup() {
   $keep || remove_group
 }
 
+# on_exit: cleans up, and ends the run failed when a check failed, cleanup's included.
+on_exit() {
+  local code=$?
+  cleanup
+  sudo_fresh_stop
+  ((failed == 0)) || code=1
+  exit "$code"
+}
+
 [[ $EUID -ne 0 ]] || die "run it as yourself; it calls sudo where it needs root"
 for tool in go curl qemu-system-x86_64 ssh ssh-keygen cpio gzip ping resolvectl sudo ip; do
   command -v "$tool" >/dev/null || die "$tool is not installed"
@@ -536,7 +553,7 @@ say "building the daemon, the DNS stub and the tap watcher"
 
 say "sudo is needed to install the daemon"
 sudo_fresh || die "sudo refused"
-trap 'cleanup; sudo_fresh_stop' EXIT
+trap on_exit EXIT
 started=$(date '+%Y-%m-%d %H:%M:%S')
 if $br_netfilter && [[ ! -d /proc/sys/net/bridge ]]; then
   sudo modprobe br_netfilter || die "br_netfilter was not loaded"
@@ -734,6 +751,30 @@ for _ in 1 2; do
 done
 check_not "nothing of network $far is left" network_left "$far"
 
+say "another user's network: network $far, made by root"
+root_network=$far
+as=sudo request 200 "root creates network $far" PUT "/v1/networks/$far" "{\"gateways\":[\"$far_gateway/24\"]}"
+as=sudo request 200 "root creates uplink 1 on network $far" PUT "/v1/networks/$far/uplinks/1"
+request 403 "creating an uplink on root's network is refused" PUT "/v1/networks/$far/uplinks/2"
+request 403 "detaching on root's network is refused" DELETE "/v1/networks/$far/vswitches/$vlan/uplinks/1"
+request 403 "removing an uplink of root's network is refused" DELETE "/v1/networks/$far/uplinks/1"
+request 403 "removing a vSwitch of root's network is refused" DELETE "/v1/networks/$far/vswitches/$vlan"
+request 403 "removing a domain of root's network is refused" DELETE "/v1/networks/$far/domains/$domain"
+request 403 "removing root's network is refused" DELETE "/v1/networks/$far"
+check "root's uplink is still there" ip link show dev "a8s$far-h1"
+check_not "no uplink 2 was made on root's network" ip link show dev "a8s$far-h2"
+check "root's NAT table is still there" sudo nft list table ip "autark8s_dev_$far"
+check "root's IPv6 table is still there" sudo nft list table ip6 "autark8s_dev_$far"
+if sudo iptables -w -S DOCKER-USER >/dev/null 2>&1; then
+  check "root's rule in Docker's chain is still there" bash -c "sudo iptables -w -S DOCKER-USER | grep -F -- 'a8s$far '"
+else
+  findings+=("root's rules in Docker's chain: not checked, there is no chain DOCKER-USER")
+fi
+findings+=("another user is root here: that proves a uid that is not the owner is refused; a member against another member is proven on the fake system only")
+as=sudo request 204 "root removes network $far" DELETE "/v1/networks/$far"
+root_network=
+check_not "nothing of network $far is left" network_left "$far"
+
 say "split DNS"
 check "h1.$domain resolves on the workstation" resolves "h1.$domain" "$(host_address 1)"
 check "SSH to h2.$domain works" host_ssh "h2.$domain" true
@@ -831,6 +872,7 @@ check_not "vSwitch $second_vlan's interface is gone" ip link show dev "$bridge.$
 check_not "no port of the bridge, nor the bridge, carries VLAN $second_vlan" \
   bash -c "for port in $bridge $bridge-h1 $bridge-h2; do bridge -json vlan show dev \$port; done | grep -F '\"vlan\":$second_vlan'"
 check_not "the rules' sources no longer take 192.0.2.32/29" in_sources 192.0.2.32/29
+request 204 "detaching host 1 from vSwitch $second_vlan, which is gone, is done" DELETE "/v1/networks/$network/vswitches/$second_vlan/uplinks/1"
 check "the other vSwitch still works: host 1's address on it answers" answers "$(host_vswitch_address 1)"
 check "host 1 still reaches host 2" host_ssh "$(host_address 1)" "timeout 5 bash -c '</dev/tcp/$(host_address 2)/22'"
 
@@ -875,6 +917,7 @@ for _ in 1 2; do
   request 204 "remove host 2's uplink" DELETE "/v1/networks/$network/uplinks/2"
 done
 check_not "host 2's tap is gone" ip link show dev "$bridge-h2"
+request 204 "detaching host 2, whose uplink is gone, is done" DELETE "/v1/networks/$network/vswitches/$vlan/uplinks/2"
 check "the workstation still reaches host 1" host_ssh "$(host_address 1)" true
 check "host 1 still reaches the internet by name" host_ssh "$(host_address 1)" "curl -sS -m 20 -o /dev/null https://deb.debian.org/"
 check "host 1's vSwitch address still answers" answers "$(host_vswitch_address 1)"
@@ -893,6 +936,11 @@ check_not "no IPv6 table is left" sudo nft list table ip6 "autark8s_dev_$network
 check_not "no rule in Docker's chain is left" bash -c "sudo iptables -w -S DOCKER-USER | grep -F -- '$bridge'"
 check_not "no domain is left routed" bash -c "resolvectl domain | grep -F -- '$domain'"
 check_not "nothing of network $network is left" network_left "$network"
+request 204 "removing host 1's uplink of a network that is gone is done" DELETE "/v1/networks/$network/uplinks/1"
+request 204 "removing vSwitch $vlan of a network that is gone is done" DELETE "/v1/networks/$network/vswitches/$vlan"
+request 204 "detaching host 1 on a network that is gone is done" DELETE "/v1/networks/$network/vswitches/$vlan/uplinks/1"
+request 204 "removing $domain on a network that is gone is done" DELETE "/v1/networks/$network/domains/$domain"
+check_not "they made nothing of network $network" network_left "$network"
 
 say "removing the daemon"
 if $keep; then

@@ -22,18 +22,20 @@ go vet ./...
 
 ```text
 dev-platform/
-├── protocol/                    the wire types every component shares, and a client: JSON over HTTP on a Unix domain socket
+├── protocol/                    the wire types every component shares, and the socket transport both clients hold: JSON over HTTP on a Unix domain socket
 ├── cmd/autark8s-dev-netd/       the network daemon's command: takes the socket from systemd, serves, exits when idle
 ├── cmd/autark8s-dev-engined/    the engine's command: takes the socket from systemd, opens the record, serves, exits when idle
 ├── cmd/autark8s-dev/            the CLI: a thin client of the engine's protocol
+├── internal/serve/              the activated socket, the idle exit, the routes as JSON with a timeout each, the error envelope
 ├── internal/netd/               what the network daemon does
-│   ├── server.go                the ten requests as HTTP, the caller's user from the socket, the idle exit
+│   ├── server.go                the ten requests as HTTP, the caller's user from the socket
 │   ├── manager.go               each request, held to its limit
+│   ├── ownership.go             what an interface is to the caller: missing, left over, theirs, another user's, not the daemon's
 │   ├── limits.go                the limits: names, numbers, address ranges, domains
 │   ├── system.go                the workstation, as an interface
 │   └── linux.go                 the workstation through its own tools
 ├── internal/engine/             what the engine does
-│   ├── server.go                the engine's requests as HTTP, the idle exit
+│   ├── server.go                the engine's requests as HTTP
 │   ├── engine.go                each request: the record first, then the network daemon
 │   ├── store.go                 the record in SQLite, and its schema's migrations
 │   ├── servers.go               each server request: the record, the server's files, its uplink, its VM
@@ -80,7 +82,7 @@ dev-platform/
 - **A route that covers everything is not an overlap:** a default route, or the `0.0.0.0/1` and `128.0.0.0/1` a VPN replaces it with. An address the workstation holds is one, with or without a subnet route.
 - **A caller has 15 seconds to send a request,** and 32 connections are served at once; one more is closed.
 - **A repeated create of a network or a vSwitch sets its gateways to the list.** It adds the new ones and removes the missing ones, and the network's rules follow. Each new one is held to the limits of a create, and may overlap only a route of a gateway it replaces. A network keeps the gateway its domains' resolver is on: remove the domains first. The daemon knows nothing of the hosts' addresses, so it does not refuse a removal on their account. The rules stop allowing a removed range before its address goes, and allow an added one only once its address is there, so a change cut off at any step allows no range the network does not hold.
-- **A removal touches only what it names,** and leaves the rest of the network working. Repeated, it answers 204 again; on a network that does not exist it answers 404.
+- **A removal touches only what it names,** and leaves the rest of the network working. Repeated, it answers 204 again. A detach or a removal whose network, vSwitch or tap does not exist answers 204: there is nothing left to take.
 - **A tap a VM holds open is not removed.** The kernel would delete it, and QEMU would then read and write nothing but `EBADFD`: the VM keeps running with a dead network card. The daemon tells it by the tap's carrier, which is on while a process holds the tap and the tap is up. A held tap that root set down has no carrier, so it is removed; only root can set it down, and only the caller's own VM loses its card. Removing the network removes a held tap all the same.
 - **The private ranges** are `10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16`. **The documentation ranges** are `192.0.2.0/24`, `198.51.100.0/24` and `203.0.113.0/24`. IPv4 only. **A gateway's prefix** is `/20` to `/30`, for a network and for a vSwitch.
 - **The types and a client** are in the package `protocol`.
@@ -111,7 +113,7 @@ A request that succeeds answers 200 with what it made, or 204 with nothing. Any 
 
 - **What marks an interface as the daemon's** is its name, its kind and its alias (`ip link show` prints it). Only root can set an alias. The daemon touches no interface without all three, with the one exception below.
 - **The owner is in the alias.** A bridge's alias is `autark8s-dev network uid=1000`, and a tap's is `autark8s-dev uplink uid=1000`. A vSwitch belongs to its bridge's owner.
-- **An interface it began and never marked is made again.** The daemon makes an interface and then marks it. One with a name of the daemon's, the right kind, no alias, no address and no port is what a daemon stopped between the two leaves: the next create request deletes it and makes it again, and removing the network removes it. Only root can make an interface.
+- **An interface it began and never marked is made again.** The daemon makes an interface and then marks it. One with a name of the daemon's, the right kind, on the network's bridge for a VLAN interface, no alias, no address and no port is what a daemon stopped between the two leaves: the next create request deletes it and makes it again, and removing the network removes it. Only root can make an interface.
 - **A network's rules outlive its interfaces.** Every request that adds to a network first puts the network's tables back, and removing a network deletes its interfaces before its tables.
 - **It talks to the workstation through its own tools,** each with a fixed list of arguments and no shell: `ip`, `bridge`, `nft`, `firewall-cmd`, `iptables`, `ip6tables`, `resolvectl` and `busctl`. They are found in `/usr/sbin`, `/usr/bin`, `/sbin` and `/bin` only.
 - **It does not handle `ufw`.** On a workstation where `ufw` is enabled, creating a network is refused.
