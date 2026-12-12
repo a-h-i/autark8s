@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
+	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
 	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
@@ -52,7 +53,7 @@ func updateCommand(version string) *cobra.Command {
 			startedBy := os.Getenv(update.TargetRunEnv)
 			opts := update.Options{
 				Root: root, To: to, Yes: yes,
-				Version: version, Marked: startedBy != "", StartedBy: startedBy, Handoff: update.ExecEnv,
+				Build: buildinfo.Parse(version), Marked: startedBy != "", StartedBy: startedBy, Handoff: update.ExecEnv,
 				Releases: update.GitHub{}, Digests: update.Registry{}, Snapshots: update.Registered(),
 				Verify: update.Sigstore{Root: root, Digests: update.Registry{}, Cosign: update.Cosign},
 				Run:    update.Exec, In: cmd.InOrStdin(), Out: cmd.OutOrStdout(),

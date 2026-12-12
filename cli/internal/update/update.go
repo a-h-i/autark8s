@@ -13,6 +13,8 @@ import (
 	"io"
 	"slices"
 	"strings"
+
+	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
 )
 
 // Options is what Run works with.
@@ -23,8 +25,8 @@ type Options struct {
 	To string
 	// Yes installs the dependencies without asking.
 	Yes bool
-	// Version is the running CLI's release as stamped at build, with or without the leading v; a dev build has none and is never the target's.
-	Version string
+	// Build is the running CLI's release; a dev build is never the target's.
+	Build buildinfo.Build
 	// Marked says this run was started by another CLI as the target's, so it never starts one.
 	Marked bool
 	// StartedBy is the release of the CLI that started a marked run, or "dev"; it is what the stop's commands name.
@@ -314,10 +316,9 @@ func chooseTarget(to string, current version, releases []Release) (version, erro
 	return target, nil
 }
 
-// isCLIOf says whether the running CLI is the target's. A release is stamped without the leading v;
-// a dev build has no release and is never the target's.
+// isCLIOf says whether the running CLI is the target's.
 func (o Options) isCLIOf(target version) bool {
-	running, err := parseVersion("v" + strings.TrimPrefix(o.Version, "v"))
+	running, err := parseVersion(o.Build.Tag())
 	return err == nil && running.compare(target) == 0
 }
 
@@ -325,10 +326,7 @@ func (o Options) isCLIOf(target version) bool {
 // release, and returns its result. A CLI that fails the check is not run. A run already marked as the target's
 // fails instead, naming both versions.
 func (o Options) handOff(target string, args []string) error {
-	running := o.Version
-	if running == "" {
-		running = "a dev build"
-	}
+	running := o.Build.String()
 	if o.Marked {
 		return fmt.Errorf("started as the CLI of %s, but this is %s; a run does not start another", target, running)
 	}
@@ -349,10 +347,10 @@ func (o Options) startedBy() string {
 	if o.Marked && o.StartedBy != "" {
 		return o.StartedBy
 	}
-	if v, err := parseVersion("v" + strings.TrimPrefix(o.Version, "v")); err == nil {
-		return v.tag
+	if tag := o.Build.Tag(); tag != "" {
+		return tag
 	}
-	return "dev"
+	return buildinfo.Dev
 }
 
 // apply moves the pins and runs the version's snapshot with the verified digests. It returns the files the steps changed, and

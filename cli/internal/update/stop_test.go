@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
 	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
@@ -321,7 +322,7 @@ func TestContinueAndAbortStartedByAnOlderCLIAreDoneByTheTargetsWithItsReleaseMar
 		if c.flag == "abort" {
 			entry = update.Abort
 		}
-		o.Version, o.Handoff, o.Yes = "0.0.3", h.run, c.yes
+		o.Build, o.Handoff, o.Yes = buildinfo.Parse("0.0.3"), h.run, c.yes
 		if _, err := runWith(t, root, o, entry); err != h.exit {
 			t.Errorf("%s: error %v, want the target's exit", c.flag, err)
 		}
@@ -344,7 +345,7 @@ func TestContinueByAMarkedCLIThatIsNotTheTargetsFailsInsteadOfStartingAnother(t 
 		t.Fatal(err)
 	}
 	h := &handoff{}
-	o.Version, o.Marked, o.Handoff = "0.0.3", true, h.run
+	o.Build, o.Marked, o.Handoff = buildinfo.Parse("0.0.3"), true, h.run
 	if _, err := runWith(t, root, o, update.Continue); err == nil || !strings.Contains(err.Error(), "v0.0.4") || h.cmd != "" {
 		t.Errorf("error %v, ran %q", err, h.cmd)
 	}
@@ -512,7 +513,7 @@ func TestTheTargetFileHoldsOnlyTheTagAndAnyCLIHandsEveryCommandToTheTargetsEvenW
 	for name, c := range cases {
 		h := &handoff{}
 		old := o
-		old.Version, old.Handoff = "0.0.3", h.run
+		old.Build, old.Handoff = buildinfo.Parse("0.0.3"), h.run
 		if _, err := runWith(t, root, old, c.entry); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}

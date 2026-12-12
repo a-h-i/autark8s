@@ -21,6 +21,7 @@ import (
 	"testing"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd"
+	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
 	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
@@ -211,8 +212,17 @@ func runUpdate(t *testing.T, root string, o update.Options) (outcome, error) {
 	return runWith(t, root, o, update.Run)
 }
 
-// runWith runs one of the entry points, Run, Continue or Abort, with what runUpdate fills in.
+// runWith runs one of the entry points, Run, Continue or Abort, with what runUpdate fills in; the CLI is the target's unless o.Build names one.
 func runWith(t *testing.T, root string, o update.Options, entry func(update.Options) error) (outcome, error) {
+	t.Helper()
+	if o.Build == (buildinfo.Build{}) {
+		o.Build = buildinfo.Parse(targetOf(o))
+	}
+	return runAs(t, root, o, entry)
+}
+
+// runAs is runWith with o.Build as it is: a dev build when it is unset.
+func runAs(t *testing.T, root string, o update.Options, entry func(update.Options) error) (outcome, error) {
 	t.Helper()
 	var out bytes.Buffer
 	c, d := &calls{}, &fakeDigests{}
@@ -222,9 +232,6 @@ func runWith(t *testing.T, root string, o update.Options, entry func(update.Opti
 	}
 	if o.Verify == nil {
 		o.Verify = fakeVerifier{}
-	}
-	if o.Version == "" {
-		o.Version = strings.TrimPrefix(targetOf(o), "v")
 	}
 	if o.Handoff == nil {
 		o.Handoff = func(string, []string, string, ...string) error {
@@ -711,7 +718,7 @@ func TestACLIThatIsNotTheTargetsRunsTheTargetsFromTheProjectAndReturnsItsExit(t 
 	start := git(t, root, "rev-parse", "HEAD")
 	h := &handoff{exit: errors.New("exit status 3")}
 	_, err := runUpdate(t, root, update.Options{
-		Releases: releases(pinned, "v0.0.3", "v0.1.0"), To: "v0.1.0", Yes: true, Version: "0.0.2", Handoff: h.run,
+		Releases: releases(pinned, "v0.0.3", "v0.1.0"), To: "v0.1.0", Yes: true, Build: buildinfo.Parse("0.0.2"), Handoff: h.run,
 	})
 	if err != h.exit {
 		t.Errorf("error %v, want the target's exit %v", err, h.exit)
@@ -733,7 +740,7 @@ func TestACLIThatIsNotTheTargetsRunsTheTargetsFromTheProjectAndReturnsItsExit(t 
 func TestTheHandedOffRunIsAlwaysGivenTheTargetAndYesOnlyWhenAsked(t *testing.T) {
 	root := newProject(t, pinned, "a")
 	h := &handoff{}
-	if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), Version: "0.0.2", Handoff: h.run}); err != nil {
+	if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), Build: buildinfo.Parse("0.0.2"), Handoff: h.run}); err != nil {
 		t.Fatal(err)
 	}
 	if got := strings.Join(h.args, " "); got != "update --to v0.0.3" {
@@ -742,18 +749,18 @@ func TestTheHandedOffRunIsAlwaysGivenTheTargetAndYesOnlyWhenAsked(t *testing.T) 
 }
 
 func TestAMarkedRunThatIsNotTheTargetsFailsInsteadOfStartingAnother(t *testing.T) {
-	for _, version := range []string{"0.0.2", "dev"} {
+	for stamp, running := range map[string]string{"0.0.2": "this is v0.0.2", "dev": "this is dev"} {
 		root := newProject(t, pinned, "a")
 		start := git(t, root, "rev-parse", "HEAD")
 		h := &handoff{}
-		_, err := runUpdate(t, root, update.Options{
-			Releases: releases(pinned, "v0.1.0"), Version: version, Marked: true, Handoff: h.run,
-		})
-		if err == nil || !strings.Contains(err.Error(), "v0.1.0") || !strings.Contains(err.Error(), version) {
-			t.Errorf("%s: error %v, want one naming both versions", version, err)
+		_, err := runAs(t, root, update.Options{
+			Releases: releases(pinned, "v0.1.0"), Build: buildinfo.Parse(stamp), Marked: true, Handoff: h.run,
+		}, update.Run)
+		if err == nil || !strings.Contains(err.Error(), "the CLI of v0.1.0") || !strings.Contains(err.Error(), running) {
+			t.Errorf("%s: error %v, want one naming both versions", stamp, err)
 		}
 		if h.cmd != "" || git(t, root, "rev-parse", "HEAD") != start {
-			t.Errorf("%s: the run went on", version)
+			t.Errorf("%s: the run went on", stamp)
 		}
 	}
 }
@@ -762,7 +769,7 @@ func TestTheTargetsCLIRunsTheUpdateItselfEvenWhenMarked(t *testing.T) {
 	root := newProject(t, pinned, "a")
 	h := &handoff{}
 	if _, err := runUpdate(t, root, update.Options{
-		Releases: releases(pinned, "v0.0.3"), Version: "0.0.3", Marked: true, Yes: true, Handoff: h.run,
+		Releases: releases(pinned, "v0.0.3"), Build: buildinfo.Parse("0.0.3"), Marked: true, Yes: true, Handoff: h.run,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -779,7 +786,7 @@ func TestACLIStampedWithoutTheVMatchesATargetWithIt(t *testing.T) {
 		root := newProject(t, pinned, "a")
 		h := &handoff{}
 		if _, err := runUpdate(t, root, update.Options{
-			Releases: releases(pinned, "v0.0.4"), Version: "0.0.4", Marked: marked, Yes: true, Handoff: h.run,
+			Releases: releases(pinned, "v0.0.4"), Build: buildinfo.Parse("0.0.4"), Marked: marked, Yes: true, Handoff: h.run,
 		}); err != nil {
 			t.Fatalf("marked %v: %v", marked, err)
 		}
@@ -982,7 +989,7 @@ func TestATargetCLIWhoseAttestationFailsIsNotRun(t *testing.T) {
 	start := git(t, root, "rev-parse", "HEAD")
 	h := &handoff{}
 	_, err := runUpdate(t, root, update.Options{
-		Releases: releases(pinned, "v0.0.3"), Version: "0.0.2", Yes: true, Handoff: h.run,
+		Releases: releases(pinned, "v0.0.3"), Build: buildinfo.Parse("0.0.2"), Yes: true, Handoff: h.run,
 		Verify: fakeVerifier{refuseCLI: map[string]string{"v0.0.3": "GitHub holds no attestation of it"}},
 	})
 	if err == nil || !strings.Contains(err.Error(), "v0.0.3") || !strings.Contains(err.Error(), "no attestation") {
