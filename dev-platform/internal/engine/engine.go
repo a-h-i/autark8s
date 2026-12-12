@@ -290,8 +290,7 @@ func (e *Engine) readyNamespace(ctx context.Context, name, next string) (record,
 	return ns, nil
 }
 
-// ensureNetwork makes a namespace's network when this user's is not on the workstation, and answers its number, which
-// changes when another user's network took the recorded one.
+// ensureNetwork makes a namespace's network when it is missing, and answers its number, moved if another user took it.
 func (e *Engine) ensureNetwork(ctx context.Context, name string) (int, error) {
 	ns, found, err := one(ctx, e.store.db, name)
 	if err != nil {

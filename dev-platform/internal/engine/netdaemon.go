@@ -12,8 +12,7 @@ import (
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
-// Networks is the network daemon's requests the engine sends. A failure is a *protocol.Error from the daemon that says
-// what to do next; its code is protocol.CodeInternal only when the daemon may have changed the workstation.
+// Networks is the network daemon's requests the engine sends; a failure is a *protocol.Error that says what to do next.
 type Networks interface {
 	CreateNetwork(ctx context.Context, network int, spec protocol.NetworkSpec) (protocol.Network, error)
 	RemoveNetwork(ctx context.Context, network int) error
@@ -107,9 +106,10 @@ func fromNetworkDaemon(err error) error {
 	}
 }
 
-// madeNothing says whether a failed request to the network daemon cannot have changed the workstation.
+// madeNothing says whether a failed request to the network daemon cannot have changed anything: its code is not internal.
 func madeNothing(err error) bool {
-	return errorCode(err) != protocol.CodeInternal
+	var failure *protocol.Error
+	return errors.As(err, &failure) && failure.Code != protocol.CodeInternal
 }
 
 // reworded is a failure with its message rewritten, keeping its code and source.
