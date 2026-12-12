@@ -385,3 +385,12 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
 
 - **Said (Ahmed):** the dev platform's lack of IPv6 is a limitation due to scope, not a security rule.
 - **How to apply (the lead's reading):** a gap or an asymmetry in what the workstation does with a network's IPv6 is not a security finding. It is judged by whether it confuses someone or breaks IPv4. Forged IPv4 sources stay a security rule.
+
+## 2026-12-12: the root daemon's ownership rules, where its requests disagreed
+
+- **Decided (Ahmed, on the lead's recommendation, from the table of today's behaviour made for #295):**
+  - **Root and another user's uplink:** root may remove another user's uplink, and may not create one over another user's tap. Both stay.
+  - **A leftover VLAN interface:** creating a vSwitch replaces an empty, unmarked interface of its name only when its parent is the network's bridge. On another parent the request is refused.
+  - **A tap moved to another bridge:** removing a network leaves a tap of the daemon's that sits on another bridge, as the uplink requests do. The rest of the network is removed.
+  - **Removing a domain on a network that does not exist** answers success, so every removal can be repeated.
+- **Why:** one rule answers whose an interface is, for every request. Where requests disagreed, the stricter answer was taken; the group must give less than root.
