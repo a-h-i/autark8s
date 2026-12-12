@@ -80,6 +80,8 @@ type fakeNetd struct {
 	vswitchRemoveFailure *protocol.Error
 	// attachFailure: the answer to the next attach request.
 	attachFailure *protocol.Error
+	// detachFailure: the answer to the next detach request.
+	detachFailure *protocol.Error
 	// vswitchCreates counts the create requests for a vSwitch.
 	vswitchCreates int
 }
@@ -226,6 +228,11 @@ func (f *fakeNetd) vswitchHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodDelete {
+		if e := f.detachFailure; e != nil {
+			f.detachFailure = nil
+			refuse(e)
+			return
+		}
 		delete(f.attached[network][vlan], host)
 		w.WriteHeader(http.StatusNoContent)
 		return
