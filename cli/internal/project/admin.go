@@ -83,13 +83,8 @@ func AddAdminSSHKey(root, name, key string) (bool, error) {
 		return false, err
 	}
 	owners, me := sshOwners(have), adminHolder(name)
-	switch has := owners.key[me]; {
-	case has == key:
-		return false, nil
-	case has != "":
-		return false, fmt.Errorf("%s has another SSH key in %s: remove it there first, or give this key a name of its own", name, File)
-	}
-	if err := owners.free(me, key); err != nil {
+	changed, err := owners.claim(me, key, "remove it there first, or give this key a name of its own")
+	if err != nil || !changed {
 		return false, err
 	}
 	return true, setValue(root, []string{"admins", name, "ssh_key"}, key)
@@ -181,14 +176,12 @@ func AddAdminAgeKey(root, name, recipient string) (bool, SOPSChange, error) {
 		return false, SOPSUnchanged, err
 	}
 	owners, me := ageOwners(have), adminHolder(name)
-	switch has := owners.key[me]; {
-	case has == recipient:
-		return withSOPS(root, false)
-	case has != "":
-		return false, SOPSUnchanged, fmt.Errorf("%s has another age key in %s: remove the admin first, as the old key must stop decrypting", me, File)
-	}
-	if err := owners.free(me, recipient); err != nil {
+	changed, err := owners.claim(me, recipient, "remove the admin first, as the old key must stop decrypting")
+	if err != nil {
 		return false, SOPSUnchanged, err
+	}
+	if !changed {
+		return withSOPS(root, false)
 	}
 	if err := setValue(root, []string{"admins", name, "age_key"}, recipient); err != nil {
 		return false, SOPSUnchanged, err
@@ -245,14 +238,12 @@ func SetClusterAgeKey(root, cluster, recipient string) (bool, SOPSChange, error)
 		return false, SOPSUnchanged, err
 	}
 	owners, me := ageOwners(have), clusterHolder(cluster)
-	switch has := owners.key[me]; {
-	case has == recipient:
-		return withSOPS(root, false)
-	case has != "":
-		return false, SOPSUnchanged, fmt.Errorf("%s has another age key in %s: a cluster's key is replaced by hand, with its secrets", me, File)
-	}
-	if err := owners.free(me, recipient); err != nil {
+	changed, err := owners.claim(me, recipient, "a cluster's key is replaced by hand, with its secrets")
+	if err != nil {
 		return false, SOPSUnchanged, err
+	}
+	if !changed {
+		return withSOPS(root, false)
 	}
 	if err := setValue(root, []string{"clusters", cluster, "age_key"}, recipient); err != nil {
 		return false, SOPSUnchanged, err
