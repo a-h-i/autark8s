@@ -19,14 +19,15 @@ import (
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
-// Engine carries out the protocol's requests on its record and the network daemon, one at a time.
+// Engine carries out the protocol's requests on its record and the network daemon, one at a time, apart from the copy
+// of a server's image, which runs without the lock.
 type Engine struct {
 	mu       sync.Mutex
 	store    *Store
 	networks Networks
 	kernel   Kernel
 	servers  Servers
-	// copying names the servers whose image is being copied while the lock is released.
+	// copying names the servers whose image a request is copying without the lock, so that no other request copies it.
 	copying map[string]bool
 }
 

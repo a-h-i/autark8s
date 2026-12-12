@@ -251,6 +251,18 @@ func (e *Engine) CreateServer(ctx context.Context, spec protocol.ServerSpec) (pr
 			return protocol.Server{}, err
 		}
 	}
+	claimed, err := e.claimCopy(r)
+	if err != nil {
+		return protocol.Server{}, err
+	}
+	if claimed {
+		e.mu.Unlock()
+		copyErr := e.copyDrive(ctx, r.ID, r.Spec.Image, r.Spec.Drives[0].CapacityGiB)
+		e.mu.Lock()
+		if r, err = e.afterCopy(ctx, r.ID, copyErr); err != nil {
+			return protocol.Server{}, err
+		}
+	}
 	if err := e.prepare(ctx, &r); err != nil {
 		return protocol.Server{}, err
 	}
@@ -262,11 +274,6 @@ func (e *Engine) CreateServer(ctx context.Context, spec protocol.ServerSpec) (pr
 
 // prepare refuses a server being removed, and finishes one whose creation was cut off.
 func (e *Engine) prepare(ctx context.Context, r *serverRecord) error {
-	if r.State == protocol.ServerCreating {
-		if err := e.copyImage(ctx, r); err != nil {
-			return err
-		}
-	}
 	switch r.State {
 	case protocol.ServerRemoving:
 		return fail(protocol.CodeConflict, "server %s is being removed: remove it again to finish", r.ID)
@@ -276,32 +283,36 @@ func (e *Engine) prepare(ctx context.Context, r *serverRecord) error {
 	return nil
 }
 
-// copyImage copies the image onto a server's first drive, unless it holds it already. It releases the engine's lock
-// while it copies, so that other requests go on, and reads the server's record again once it holds the lock again.
-func (e *Engine) copyImage(ctx context.Context, r *serverRecord) error {
-	path := e.servers.drive(r.ID, 0)
-	if _, err := os.Stat(path); err == nil || !errors.Is(err, os.ErrNotExist) {
-		return err
+// claimCopy claims the copy of the image onto a server's first drive for this request, when its creation still lacks
+// that drive, and refuses a server whose copy another request holds.
+func (e *Engine) claimCopy(r serverRecord) (bool, error) {
+	if r.State != protocol.ServerCreating {
+		return false, nil
+	}
+	if _, err := os.Stat(e.servers.drive(r.ID, 0)); err == nil || !errors.Is(err, os.ErrNotExist) {
+		return false, err
 	}
 	if e.copying[r.ID] {
-		return fail(protocol.CodeConflict, "server %s is still copying its image for another request: it is listed as creating until then", r.ID)
+		return false, fail(protocol.CodeConflict, "server %s is still copying its image for another request: it is listed as creating until then", r.ID)
 	}
 	e.copying[r.ID] = true
-	e.mu.Unlock()
-	err := e.copyDrive(ctx, r.ID, r.Spec.Image, r.Spec.Drives[0].CapacityGiB)
-	e.mu.Lock()
-	delete(e.copying, r.ID)
-	again, found, readErr := server(ctx, e.store.db, r.ID)
+	return true, nil
+}
+
+// afterCopy gives up a server's copy claim and reads its record again, answering the copy's error when it is still
+// recorded.
+func (e *Engine) afterCopy(ctx context.Context, id string, copyErr error) (serverRecord, error) {
+	delete(e.copying, id)
+	r, found, err := server(ctx, e.store.db, id)
 	switch {
-	case readErr != nil:
-		return readErr
-	case !found:
-		return fail(protocol.CodeConflict, "server %s was removed while its image was copied", r.ID)
 	case err != nil:
-		return err
+		return serverRecord{}, err
+	case !found:
+		return serverRecord{}, fail(protocol.CodeConflict, "server %s was removed while its image was copied", id)
+	case copyErr != nil:
+		return serverRecord{}, copyErr
 	}
-	*r = again
-	return nil
+	return r, nil
 }
 
 // copyDrive writes the first drive from the engine's own copy of the image, grown to the drive's capacity.
@@ -782,6 +793,18 @@ func (e *Engine) StartServer(ctx context.Context, id string) (protocol.Server, e
 	r, err := e.recordedServer(ctx, id)
 	if err != nil {
 		return protocol.Server{}, err
+	}
+	claimed, err := e.claimCopy(r)
+	if err != nil {
+		return protocol.Server{}, err
+	}
+	if claimed {
+		e.mu.Unlock()
+		copyErr := e.copyDrive(ctx, r.ID, r.Spec.Image, r.Spec.Drives[0].CapacityGiB)
+		e.mu.Lock()
+		if r, err = e.afterCopy(ctx, r.ID, copyErr); err != nil {
+			return protocol.Server{}, err
+		}
 	}
 	if err := e.prepare(ctx, &r); err != nil {
 		return protocol.Server{}, err
