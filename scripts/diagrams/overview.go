@@ -19,6 +19,7 @@ const (
 	bandGapText           = 16.0
 	nodeLabelSize         = 13.0
 	nodeLabelPad          = 8.0
+	legendTextSize        = 12.0
 )
 
 // textWidth estimates the width of s at the font size.
@@ -215,7 +216,7 @@ func renderOverview(cfg OverviewConfig, t Topology) ([]byte, error) {
 
 // legend draws the three swatches and their labels, centred, with the top of the swatches at y.
 func legend(c *canvas, l Legend, clusters int, y float64) error {
-	const textSize, gap = 12.0, 30.0
+	const textSize, gap = legendTextSize, 30.0
 	width := func(label string, lead float64) float64 {
 		return lead + textWidth(label, textSize)
 	}
