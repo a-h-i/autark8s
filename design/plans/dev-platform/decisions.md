@@ -350,3 +350,9 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
 - **Why:** with the rules, a host or a cluster off a vSwitch could not reach a public ingress on it, such as a remote writer reaching the central observability cluster. That works on real hardware.
 - **How to apply:** before a rule that makes the dev platform's network stricter "as a provider is", read what a project declares for that part (`docs/project/`) and the provider research (`design/research/`), and name the page in the decision.
 - **Not observed:** no cluster's ingress has run on the dev platform yet.
+
+## 2026-12-12: step 6 waits until it is needed
+
+- **Decided (Ahmed, on the lead's recommendation):** adding and removing a namespace's ranges after it exists is not built now. Step 7, DNS, is next, and a namespace's domains come with it.
+- **Why:** a namespace takes every range at create, and removing and creating it again is cheap. Nothing coming up needs more: the first host install of a release candidate uses one range.
+- **Comes back when:** someone grows a running environment across subnets.

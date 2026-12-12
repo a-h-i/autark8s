@@ -166,8 +166,8 @@ Written in Go, like the `autark8s` CLI, as a module of its own in `dev-platform/
 3. Servers: create, list and remove, with their drives and uplink; stop and start through systemd.
 4. Force reboot.
 5. vSwitches, with attach and detach.
-6. A namespace's ranges and domains, added and removed.
-7. Services, and the first one: DNS, with the resolver the servers use and split DNS on the workstation.
+6. A namespace's ranges, added and removed. Not built until it is needed.
+7. Services, and the first one: DNS, with a namespace's domains, the resolver the servers use and split DNS on the workstation.
 8. The CA root and the ACME service.
 9. The S3 service.
 10. The Git service.
