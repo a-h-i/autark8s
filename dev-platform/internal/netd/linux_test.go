@@ -85,7 +85,7 @@ func TestLinksReadsKindOwnerMarkAddressesAndCarrier(t *testing.T) {
 	must(t, err)
 	want := []Link{
 		{Name: "lo", Addresses: prefixes("127.0.0.1/8")},
-		{Name: "a8s0", Kind: "bridge", Alias: networkAlias(1000), VLANFiltering: true, Addresses: prefixes("198.51.100.1/24", "203.0.113.1/26")},
+		{Name: "a8s0", Kind: "bridge", Alias: protocol.NetworkAlias(1000), VLANFiltering: true, Addresses: prefixes("198.51.100.1/24", "203.0.113.1/26")},
 		{Name: "a8s0.4000", Kind: "vlan", Parent: "a8s0", VLAN: 4000, Alias: vswitchAlias, Addresses: prefixes("192.0.2.1/29")},
 		{Name: "a8s0-h1", Kind: "tun", Master: "a8s0", Alias: uplinkAlias(1000), Carrier: true},
 		{Name: "docker0", Kind: "bridge"},
@@ -113,7 +113,7 @@ func TestRoutesReadsDefaultSubnetHostAndLocalRoutes(t *testing.T) {
 
 func TestANewLinkThatCannotBeMarkedIsDeleted(t *testing.T) {
 	script := &scriptedExec{failing: map[string]bool{"ip link set dev a8s0 alias autark8s-dev network uid=1000": true}}
-	err := (&Linux{Exec: script.exec}).AddBridge(context.Background(), "a8s0", networkAlias(1000))
+	err := (&Linux{Exec: script.exec}).AddBridge(context.Background(), "a8s0", protocol.NetworkAlias(1000))
 	if err == nil {
 		t.Fatal("AddBridge succeeded without its alias")
 	}
