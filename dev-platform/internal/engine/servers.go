@@ -300,7 +300,7 @@ func (e *Engine) claimCopy(r serverRecord) (bool, error) {
 }
 
 // afterCopy gives up a server's copy claim and reads its record again, answering the copy's error when it is still
-// recorded.
+// recorded. A server removed meanwhile loses the folder its copy may have made again.
 func (e *Engine) afterCopy(ctx context.Context, id string, copyErr error) (serverRecord, error) {
 	delete(e.copying, id)
 	r, found, err := server(ctx, e.store.db, id)
@@ -308,6 +308,9 @@ func (e *Engine) afterCopy(ctx context.Context, id string, copyErr error) (serve
 	case err != nil:
 		return serverRecord{}, err
 	case !found:
+		if err := os.RemoveAll(e.servers.files(id)); err != nil {
+			log.Printf("server %s: the folder its image was copied into after its removal could not be removed: %v", id, err)
+		}
 		return serverRecord{}, fail(protocol.CodeConflict, "server %s was removed while its image was copied", id)
 	case copyErr != nil:
 		return serverRecord{}, copyErr

@@ -586,6 +586,9 @@ type fakeImages struct {
 	stall   bool
 	release chan struct{}
 	stalled chan string
+	// remakeFolder: a released copy makes its folder again and writes the drive, as a copy that began after its
+	// server's removal does.
+	remakeFolder bool
 	// dataFile: the external data file every image reads as having.
 	dataFile string
 	// backing: the backing file every image reads as having.
@@ -631,6 +634,12 @@ func (f *fakeImages) CopyRaw(ctx context.Context, image Image, to string) error 
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-f.release:
+		}
+		if f.remakeFolder {
+			if err := os.MkdirAll(filepath.Dir(to), 0o700); err != nil {
+				return err
+			}
+			return os.WriteFile(to, []byte("whole"), 0o600)
 		}
 		if err := os.Remove(to); err != nil {
 			return err

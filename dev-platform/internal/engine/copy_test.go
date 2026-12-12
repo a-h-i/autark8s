@@ -195,6 +195,24 @@ func TestAServerRemovedWhileItsImageIsCopiedLeavesNothing(t *testing.T) {
 	w.assertNothingOf(id)
 }
 
+func TestAServerRemovedBeforeItsCopyMakesItsFolderLeavesNothing(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	w.stallCopies()
+	w.images.remakeFolder = true
+	id, done := w.copying(w.client, context.Background(), w.spec("dev", "slow", "198.51.100.10"))
+	ctx, cancel := within()
+	defer cancel()
+	if err := w.client.RemoveServer(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	close(w.images.release)
+	if err := w.answer(done); code(err) != protocol.CodeConflict || !strings.Contains(err.Error(), "server "+id+" was removed while its image was copied") {
+		t.Fatalf("the create of a server removed meanwhile: %v", err)
+	}
+	w.assertNothingOf(id)
+}
+
 func TestANamespaceRemovedWhileAServersImageIsCopiedLeavesNothing(t *testing.T) {
 	w := newWorld(t)
 	w.mustCreate("dev", "198.51.100.1/24")
