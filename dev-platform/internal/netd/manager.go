@@ -351,7 +351,7 @@ func (m *Manager) RemoveNetwork(ctx context.Context, network int, uid uint32) er
 		return refuseNetwork(is, name, network)
 	}
 	for _, link := range links {
-		if !isNetworkPart(links, link, name, uid) {
+		if !isNetworkPart(links, link, name) {
 			continue
 		}
 		if err := m.sys.DeleteLink(ctx, link.Name); err != nil {
@@ -596,12 +596,12 @@ func findLink(links []Link, name string) (Link, bool) {
 	return Link{Name: name}, false
 }
 
-// isNetworkPart says whether a link is a tap or a VLAN interface the daemon made, or began, for a bridge, for any user.
-func isNetworkPart(links []Link, link Link, bridge string, uid uint32) bool {
+// isNetworkPart says whether a link is a tap or a VLAN interface the daemon made, or began, for a bridge, for any user, as root sees it.
+func isNetworkPart(links []Link, link Link, bridge string) bool {
 	kind := partKind(link.Name, bridge)
 	if kind == "" {
 		return false
 	}
-	is := classifyLink(links, link, kind, bridge, uid)
-	return is == leftover || is == mine || is == othersOwn
+	is := classifyLink(links, link, kind, bridge, 0)
+	return is == leftover || is == mine
 }

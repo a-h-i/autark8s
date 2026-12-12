@@ -18,7 +18,7 @@ const (
 	missing ownership = iota
 	// leftover: one the daemon began and never marked.
 	leftover
-	// mine: the daemon's, and the caller's, or the caller is root.
+	// mine: the daemon's, and the caller's to act on: their own, a VLAN interface on the bridge, or any for root.
 	mine
 	// othersOwn: the daemon's, and another user's.
 	othersOwn
