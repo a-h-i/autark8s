@@ -183,9 +183,6 @@ func said(out []byte, err error) string {
 	return err.Error()
 }
 
-// CosignVersion is the cosign the CLI runs, stamped at build time from its release's autark8s-tools/mise.toml.
-var CosignVersion string
-
 // Cosign returns what runs cosign at version through mise in dir, whatever the project there pins; with no version,
 // the cosign the project pins.
 func Cosign(version string) func(dir string, args ...string) ([]byte, error) {

@@ -68,7 +68,7 @@ for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
   (
     cd "$root/cli"
     GOOS=${target%/*} GOARCH=${target#*/} CGO_ENABLED=0 \
-      go build -trimpath -ldflags "-s -w -X main.version=$version -X github.com/a-h-i/autark8s/cli/internal/update.CosignVersion=$cosign" -o "$stage/bin/autark8s" ./autark8s
+      go build -trimpath -ldflags "-s -w -X main.version=$version -X github.com/a-h-i/autark8s/cli/internal/release.CosignVersion=$cosign" -o "$stage/bin/autark8s" ./autark8s
   )
   chmod 755 "$stage/bin/autark8s"
   pack "$stage" "$out/autark8s-$version-${target//\//-}.tar.gz"
