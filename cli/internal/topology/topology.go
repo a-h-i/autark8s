@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Package topology owns where a project's topology files are and what the commands read from them.
+// Package topology owns where a project's topology files and cluster entry files are, and what the commands read from them.
 package topology
 
 import (
