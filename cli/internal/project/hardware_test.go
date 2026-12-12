@@ -75,14 +75,30 @@ func TestParseHardwareReadsAnOlderLsblk(t *testing.T) {
 	}
 }
 
-func TestParseHardwareNamesADriveWithoutAStableNameByItsKernelName(t *testing.T) {
-	out := strings.Replace(string(dedicatedServer), "nvme-EXAMPLE_NVME_512GB_S0000001 nvme0n1\n", "", 1)
-	hw, err := ParseHardware([]byte(out))
-	if err != nil {
-		t.Fatal(err)
+func TestParseHardwareNamesADriveByAWWNOrSCSILinkWhenItHasNoOther(t *testing.T) {
+	nvme := "nvme-EXAMPLE_NVME_512GB_S0000001 nvme0n1\n"
+	for name, c := range map[string]struct{ links, want string }{
+		"a kept link over wwn and scsi": {"scsi-0EXAMPLE_S0000001 nvme0n1\nwwn-0x5000000000000001 nvme0n1\n" + nvme, "nvme-EXAMPLE_NVME_512GB_S0000001"},
+		"wwn over scsi":                 {"scsi-0EXAMPLE_S0000001 nvme0n1\nwwn-0x5000000000000001 nvme0n1\n", "wwn-0x5000000000000001"},
+		"scsi":                          {"scsi-0EXAMPLE_S0000001 nvme0n1\n", "scsi-0EXAMPLE_S0000001"},
+	} {
+		hw, err := ParseHardware([]byte(strings.Replace(string(dedicatedServer), nvme, c.links, 1)))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		for _, d := range hw.Drives {
+			if d.Model == "EXAMPLE NVME 512GB" && d.ID != c.want {
+				t.Errorf("%s: the NVMe drive is named %s, want %s", name, d.ID, c.want)
+			}
+		}
 	}
-	if hw.Drives[2].ID != "nvme0n1" {
-		t.Errorf("drives: %+v", hw.Drives)
+}
+
+func TestParseHardwareRefusesADriveWithoutALink(t *testing.T) {
+	out := strings.Replace(string(dedicatedServer), "nvme-EXAMPLE_NVME_512GB_S0000001 nvme0n1\n", "", 1)
+	_, err := ParseHardware([]byte(out))
+	if err == nil || !strings.Contains(err.Error(), "nvme0n1") {
+		t.Errorf("err = %v, want one naming nvme0n1", err)
 	}
 }
 

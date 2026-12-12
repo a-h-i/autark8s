@@ -162,13 +162,7 @@ func drives(lsblk, byID string) ([]Drive, error) {
 	if err := json.Unmarshal([]byte(lsblk), &listed); err != nil {
 		return nil, fmt.Errorf("lsblk's output: %w", err)
 	}
-	ids := map[string]string{}
-	for _, line := range strings.Split(byID, "\n") {
-		f := strings.Fields(line)
-		if len(f) == 2 && ids[f[1]] == "" {
-			ids[f[1]] = f[0]
-		}
-	}
+	ids := diskLinks(byID)
 	var found []Drive
 	for _, d := range listed.Blockdevices {
 		if d.Type != "disk" {
@@ -178,10 +172,11 @@ func drives(lsblk, byID string) ([]Drive, error) {
 		if err != nil {
 			return nil, fmt.Errorf("the size of %s, %s, is not a number", d.Name, d.Size)
 		}
-		drive := Drive{ID: d.Name, CapacityGiB: int(size >> 30), Type: "ssd"}
-		if id := ids[d.Name]; id != "" {
-			drive.ID = id
+		id := ids[d.Name]
+		if id == "" {
+			return nil, fmt.Errorf("disk %s has no link in /dev/disk/by-id to name it by", d.Name)
 		}
+		drive := Drive{ID: id, CapacityGiB: int(size >> 30), Type: "ssd"}
 		if d.Model != nil {
 			drive.Model = strings.TrimSpace(*d.Model)
 		}
@@ -198,4 +193,29 @@ func drives(lsblk, byID string) ([]Drive, error) {
 	}
 	sort.Slice(found, func(i, j int) bool { return found[i].ID < found[j].ID })
 	return found, nil
+}
+
+// diskLinks is the /dev/disk/by-id link each disk is named by: its first link that hardwareScript keeps
+// other than wwn- and scsi-, else its first wwn- link, else its first scsi- link.
+func diskLinks(byID string) map[string]string {
+	rank := func(link string) int {
+		switch {
+		case strings.HasPrefix(link, "wwn-"):
+			return 1
+		case strings.HasPrefix(link, "scsi-"):
+			return 2
+		}
+		return 0
+	}
+	ids := map[string]string{}
+	for _, line := range strings.Split(byID, "\n") {
+		f := strings.Fields(line)
+		if len(f) != 2 {
+			continue
+		}
+		if id, ok := ids[f[1]]; !ok || rank(f[0]) < rank(id) {
+			ids[f[1]] = f[0]
+		}
+	}
+	return ids
 }
