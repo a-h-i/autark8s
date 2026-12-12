@@ -144,6 +144,7 @@ func (v vms) Stop(ctx context.Context, ids []string) error {
 	for _, id := range ids {
 		if states[id] != protocol.VMStopped {
 			if err := v.machines.Kill(cut, unit(id)); err != nil {
+				log.Printf("server %s: its power could not be cut: %v", id, err)
 				failed = append(failed, err)
 			}
 		}
