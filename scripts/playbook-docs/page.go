@@ -182,11 +182,7 @@ func playbookPage(dir, path string) (string, error) {
 		for i := range units {
 			chain = append(chain, fmt.Sprintf("r%d", i+1))
 		}
-		body := "flowchart TB\n" + strings.Join(lines, "\n") + "\n"
-		if len(chain) > 1 {
-			body += "  " + strings.Join(chain, " --> ") + "\n"
-		}
-		b.WriteString(mermaid(body))
+		b.WriteString(mermaid("flowchart TB\n" + strings.Join(lines, "\n") + "\n  " + strings.Join(chain, " --> ") + "\n"))
 	}
 	for _, u := range units {
 		fmt.Fprintf(&b, "\n## %s\n\n", u.name)

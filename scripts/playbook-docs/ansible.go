@@ -117,7 +117,7 @@ func roleUnits(dir string, roles []any) ([]unit, error) {
 
 // taskUnits makes a play's tasks one unit, or a unit per role when every task only runs a role.
 func taskUnits(dir, playbook, play string, tasks []any) ([]unit, error) {
-	var roles []unit
+	var calls []map[string]any
 	for _, t := range tasks {
 		m, _ := t.(map[string]any)
 		args, ok := moduleArgs(m, "include_role", "import_role")
@@ -126,6 +126,10 @@ func taskUnits(dir, playbook, play string, tasks []any) ([]unit, error) {
 			items, err := l.tasks(tasks, playbook, dir)
 			return []unit{{name: play, items: items}}, err
 		}
+		calls = append(calls, args)
+	}
+	var roles []unit
+	for _, args := range calls {
 		from := str(args["tasks_from"])
 		if from == "" {
 			from = "main"
