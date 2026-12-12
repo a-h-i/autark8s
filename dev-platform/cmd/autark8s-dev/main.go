@@ -12,15 +12,12 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"io/fs"
-	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"text/tabwriter"
 
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
@@ -609,19 +606,19 @@ func explain(err error, socket string) *protocol.Error {
 	if errors.As(err, &answer) {
 		return answer
 	}
-	var op *net.OpError
-	if !errors.As(err, &op) || op.Op != "dial" {
+	var unreached *protocol.DialError
+	if !errors.As(err, &unreached) {
 		return &protocol.Error{Code: protocol.CodeInternal, Message: err.Error()}
 	}
 	unavailable := func(format string, args ...any) *protocol.Error {
 		return &protocol.Error{Code: protocol.CodeUnavailable, Source: protocol.SourceEngine, Message: fmt.Sprintf(format, args...)}
 	}
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
+	switch unreached.Reason {
+	case protocol.SocketMissing:
 		return unavailable("the engine's socket %s does not exist: install the engine's user units as dev-platform/README.md says, then run: systemctl --user enable --now autark8s-dev-engined.socket", socket)
-	case errors.Is(err, fs.ErrPermission):
+	case protocol.SocketDenied:
 		return unavailable("you may not open the engine's socket %s: it is open only to the user the engine runs as, so run autark8s-dev as that user, not with sudo", socket)
-	case errors.Is(err, syscall.ECONNREFUSED):
+	case protocol.SocketRefused:
 		return unavailable("the engine's socket %s refuses connections: see systemctl --user status autark8s-dev-engined.socket and journalctl --user -u autark8s-dev-engined.service", socket)
 	default:
 		return unavailable("the engine cannot be reached on %s: %v", socket, err)

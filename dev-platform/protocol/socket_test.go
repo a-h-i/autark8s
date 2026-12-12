@@ -1,0 +1,86 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package protocol
+
+import (
+	"context"
+	"errors"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// socketPath is a path for a socket in a short folder of the test's own.
+func socketPath(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "protocol")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return filepath.Join(dir, "test.sock")
+}
+
+func TestASocketThatCannotBeOpenedSaysWhy(t *testing.T) {
+	missing := socketPath(t)
+
+	refused := socketPath(t)
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: refused, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener.SetUnlinkOnClose(false)
+	_ = listener.Close()
+
+	denied := socketPath(t)
+	listener, err = net.ListenUnix("unix", &net.UnixAddr{Name: denied, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	if err := os.Chmod(denied, 0); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := map[string]Unreachable{missing: SocketMissing, refused: SocketRefused}
+	if os.Geteuid() != 0 {
+		cases[denied] = SocketDenied
+	}
+	for path, want := range cases {
+		err := NewEngineClient(path).RemoveNamespace(context.Background(), "dev")
+		var unreached *DialError
+		if !errors.As(err, &unreached) || unreached.Reason != want {
+			t.Errorf("%s: %#v, want the reason %d", filepath.Base(filepath.Dir(path)), err, want)
+			continue
+		}
+		if !strings.Contains(err.Error(), `Delete "http://autark8s-dev/v1/namespaces/dev"`) {
+			t.Errorf("the error does not say what was sent: %v", err)
+		}
+	}
+}
+
+func TestAnAnswerIsNotADialError(t *testing.T) {
+	path := socketPath(t)
+	listener, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`{"error":{"code":"conflict","message":"taken"}}`))
+	})}
+	go func() { _ = server.Serve(listener) }()
+	defer server.Close()
+
+	err = NewNetClient(path).RemoveNetwork(context.Background(), 0)
+	var answer *Error
+	var unreached *DialError
+	if !errors.As(err, &answer) || answer.Code != CodeConflict || errors.As(err, &unreached) {
+		t.Errorf("got %#v, want the daemon's conflict", err)
+	}
+}

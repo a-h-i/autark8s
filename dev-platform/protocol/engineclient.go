@@ -10,15 +10,15 @@ import (
 	"net/url"
 )
 
-// EngineClient sends the engine's requests. A failed request returns an *Error when the engine answered.
+// EngineClient sends the engine's requests. A failed request returns an *Error when the engine answered, and a
+// *DialError when it was never reached.
 type EngineClient struct {
-	// socket carries the requests: the same JSON over HTTP on a Unix domain socket as the network daemon's.
-	socket *NetClient
+	socket socket
 }
 
 // NewEngineClient returns a client of the engine on a Unix domain socket.
 func NewEngineClient(socket string) *EngineClient {
-	return &EngineClient{socket: NewNetClient(socket)}
+	return &EngineClient{socket: newSocket(socket)}
 }
 
 // Version reads the engine's protocol version and build.
