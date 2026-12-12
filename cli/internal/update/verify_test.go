@@ -96,11 +96,11 @@ func TestTheModulesDigestIsVerifiedAtTheirOwnAddressAgainstTheSameWorkflow(t *te
 	cosign := &fakeCosign{}
 	digests := &fakeDigests{}
 	s := update.Sigstore{GitHub: fakeGitHub(t, "behind", nil), Digests: digests, Cosign: cosign.run}
-	digest, err := s.Artifact(update.ModuleArtifact, "v0.0.3")
+	digest, err := s.Artifact(release.ModuleArtifact, "v0.0.3")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(digests.asked, []string{update.ModuleArtifact + ":v0.0.3"}) || len(cosign.runs) != 1 {
+	if !slices.Equal(digests.asked, []string{release.ModuleArtifact + ":v0.0.3"}) || len(cosign.runs) != 1 {
 		t.Fatalf("asked the registry %v, ran cosign %d times", digests.asked, len(cosign.runs))
 	}
 	args := cosign.runs[0]

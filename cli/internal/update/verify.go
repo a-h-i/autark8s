@@ -23,9 +23,6 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/release"
 )
 
-// ModuleArtifact is where the release workflow publishes and signs the platform's OpenTofu modules.
-const ModuleArtifact = "oci://ghcr.io/" + release.Repository + "/tofu"
-
 // Verifier checks a release of the platform before Run trusts it.
 type Verifier interface {
 	// Artifact returns the digest of the version's artifact at release.PlatformArtifact or ModuleArtifact, once its signature verifies.
@@ -49,7 +46,7 @@ type Sigstore struct {
 
 // Artifact reads the digest the version's tag names at the artifact on ghcr.io and verifies the signature on that digest.
 func (s Sigstore) Artifact(artifact, version string) (string, error) {
-	if artifact != release.PlatformArtifact && artifact != ModuleArtifact {
+	if artifact != release.PlatformArtifact && artifact != release.ModuleArtifact {
 		return "", fmt.Errorf("%s is not an artifact of the platform's release workflow", artifact)
 	}
 	_, commit, err := s.GitHub.Branch(version)

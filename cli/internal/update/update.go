@@ -244,7 +244,7 @@ func (o Options) verify(last string, versions []string, pins *pinSet) (verified,
 		for _, a := range []struct {
 			artifact, what string
 			into           map[string]string
-		}{{release.PlatformArtifact, "the platform's artifact", digests.Platform}, {ModuleArtifact, "the platform's OpenTofu modules", digests.Modules}} {
+		}{{release.PlatformArtifact, "the platform's artifact", digests.Platform}, {release.ModuleArtifact, "the platform's OpenTofu modules", digests.Modules}} {
 			d, err := o.Verify.Artifact(a.artifact, v)
 			if err != nil {
 				return verified{}, nil, fmt.Errorf("%s: %s is not verified: %w", v, a.what, err)
@@ -288,7 +288,7 @@ type verified struct{ Platform, Modules map[string]string }
 // Digest returns the tag's verified digest at release.PlatformArtifact or ModuleArtifact.
 func (v verified) Digest(artifact, tag string, _ bool) (string, error) {
 	digests := v.Platform
-	if artifact == ModuleArtifact {
+	if artifact == release.ModuleArtifact {
 		digests = v.Modules
 	} else if artifact != release.PlatformArtifact {
 		return "", fmt.Errorf("%s is not an artifact on ghcr.io that update verifies", artifact)

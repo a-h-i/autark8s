@@ -95,3 +95,18 @@ func TestOnlyAGhcrArtifactHasASigner(t *testing.T) {
 		t.Errorf("ParseArtifact = %q, %q, %v", owner, repo, ok)
 	}
 }
+
+func TestModulesAreFetchedByTheDigestVerifiedForATag(t *testing.T) {
+	tag, ok := release.ModuleTag(release.ModuleArtifact + "?tag=v0.1.0")
+	if !ok || tag != "v0.1.0" {
+		t.Errorf("ModuleTag = %q, %v", tag, ok)
+	}
+	for _, other := range []string{release.ModuleArtifact, release.ModuleArtifact + "?digest=sha256:aa", "oci://registry.example.com/tofu?tag=v0.1.0", "../tofu"} {
+		if _, ok := release.ModuleTag(other); ok {
+			t.Errorf("ModuleTag(%q) names a release", other)
+		}
+	}
+	if got, want := release.ModuleByDigest("sha256:aa"), "oci://ghcr.io/a-h-i/autark8s/tofu?digest=sha256:aa"; got != want {
+		t.Errorf("ModuleByDigest = %q, want %q", got, want)
+	}
+}

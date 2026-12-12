@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/a-h-i/autark8s/cli/internal/release"
 )
 
 // Digests reads the digest an OCI artifact's tag points at; insecure reads it over plain HTTP.
@@ -187,27 +189,27 @@ func queryValue(address, key string) string {
 }
 
 // checkModuleDigests refuses a module source by digest that is not the project's release's digest at ModuleArtifact, as verify gives it.
-func (s *pinSet) checkModuleDigests(release string, verify Verifier) error {
+func (s *pinSet) checkModuleDigests(tag string, verify Verifier) error {
 	var wrong []string
 	want := ""
 	for _, p := range s.pins {
-		if p.upstream != ModuleArtifact || !p.digest {
+		if p.upstream != release.ModuleArtifact || !p.digest {
 			continue
 		}
 		if want == "" {
-			d, err := verify.Artifact(ModuleArtifact, release)
+			d, err := verify.Artifact(release.ModuleArtifact, tag)
 			if err != nil {
-				return fmt.Errorf("%s: the platform's OpenTofu modules, which the project pins by digest, are not verified: %w", release, err)
+				return fmt.Errorf("%s: the platform's OpenTofu modules, which the project pins by digest, are not verified: %w", tag, err)
 			}
 			want = d
 		}
 		text := string(s.files[p.file][p.start:p.end])
-		if got := queryValue(text, "digest"); got != want {
+		if got := queryValue(text, release.ModuleDigestKey); got != want {
 			wrong = append(wrong, fmt.Sprintf("  %s: %s", p, got))
 		}
 	}
 	if len(wrong) > 0 {
-		return fmt.Errorf("the module sources name a digest that is not %s, the modules of %s, which the project pins; make them name it, then run update again:\n%s", want, release, strings.Join(wrong, "\n"))
+		return fmt.Errorf("the module sources name a digest that is not %s, the modules of %s, which the project pins; make them name it, then run update again:\n%s", want, tag, strings.Join(wrong, "\n"))
 	}
 	return nil
 }
