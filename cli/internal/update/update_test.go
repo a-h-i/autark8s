@@ -754,7 +754,7 @@ func TestAMarkedRunThatIsNotTheTargetsFailsInsteadOfStartingAnother(t *testing.T
 		start := git(t, root, "rev-parse", "HEAD")
 		h := &handoff{}
 		_, err := runAs(t, root, update.Options{
-			Releases: releases(pinned, "v0.1.0"), Build: buildinfo.Parse(stamp), Marked: true, Handoff: h.run,
+			Releases: releases(pinned, "v0.1.0"), Build: buildinfo.Parse(stamp), StartedBy: "v0.0.1", Handoff: h.run,
 		}, update.Run)
 		if err == nil || !strings.Contains(err.Error(), "the CLI of v0.1.0") || !strings.Contains(err.Error(), running) {
 			t.Errorf("%s: error %v, want one naming both versions", stamp, err)
@@ -765,11 +765,23 @@ func TestAMarkedRunThatIsNotTheTargetsFailsInsteadOfStartingAnother(t *testing.T
 	}
 }
 
+func TestARunStartedWithTheMarkerSetIsTheTargetsAndStartsNoOther(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	t.Setenv(update.TargetRunEnv, pinned)
+	h := &handoff{}
+	o := update.Defaults(root, buildinfo.Parse("0.0.3"), nil, nil)
+	o.Releases, o.Handoff = releases(pinned, "v0.1.0"), h.run
+	_, err := runAs(t, root, o, update.Run)
+	if err == nil || !strings.Contains(err.Error(), "started as the CLI of v0.1.0, but this is v0.0.3") || h.cmd != "" {
+		t.Errorf("error %v, ran %q", err, h.cmd)
+	}
+}
+
 func TestTheTargetsCLIRunsTheUpdateItselfEvenWhenMarked(t *testing.T) {
 	root := newProject(t, pinned, "a")
 	h := &handoff{}
 	if _, err := runUpdate(t, root, update.Options{
-		Releases: releases(pinned, "v0.0.3"), Build: buildinfo.Parse("0.0.3"), Marked: true, Yes: true, Handoff: h.run,
+		Releases: releases(pinned, "v0.0.3"), Build: buildinfo.Parse("0.0.3"), StartedBy: pinned, Yes: true, Handoff: h.run,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -782,16 +794,16 @@ func TestTheTargetsCLIRunsTheUpdateItselfEvenWhenMarked(t *testing.T) {
 }
 
 func TestACLIStampedWithoutTheVMatchesATargetWithIt(t *testing.T) {
-	for _, marked := range []bool{false, true} {
+	for _, startedBy := range []string{"", pinned} {
 		root := newProject(t, pinned, "a")
 		h := &handoff{}
 		if _, err := runUpdate(t, root, update.Options{
-			Releases: releases(pinned, "v0.0.4"), Build: buildinfo.Parse("0.0.4"), Marked: marked, Yes: true, Handoff: h.run,
+			Releases: releases(pinned, "v0.0.4"), Build: buildinfo.Parse("0.0.4"), StartedBy: startedBy, Yes: true, Handoff: h.run,
 		}); err != nil {
-			t.Fatalf("marked %v: %v", marked, err)
+			t.Fatalf("started by %q: %v", startedBy, err)
 		}
 		if h.cmd != "" || git(t, root, "log", "-1", "--format=%s") != "chore(deps): update autark8s to v0.0.4" {
-			t.Errorf("marked %v: the update was not made by this CLI", marked)
+			t.Errorf("started by %q: the update was not made by this CLI", startedBy)
 		}
 	}
 }

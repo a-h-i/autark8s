@@ -97,22 +97,13 @@ func (o Options) stoppedTarget() (string, error) {
 	return tag, err
 }
 
-// resumeArgs is the command line that runs --continue or --abort in the target's CLI.
-func (o Options) resumeArgs(flag string) []string {
-	args := []string{"update", flag}
-	if o.Yes && flag == "--continue" {
-		args = append(args, "--yes")
-	}
-	return args
-}
-
 // Continue commits the stopped version once the files its stop named are fixed, and goes on; the target's CLI does it.
 func Continue(o Options) error {
 	tag, err := o.stoppedTarget()
 	if err != nil {
 		return err
 	}
-	return o.inTargetsCLI(tag, o.resumeArgs("--continue"), o.continueState)
+	return o.inTargetsCLI(tag, o.targetArgs("--continue"), o.continueState)
 }
 
 func (o Options) continueState(st *state) error {
@@ -155,7 +146,7 @@ func Abort(o Options) error {
 	if err != nil {
 		return err
 	}
-	return o.inTargetsCLI(tag, o.resumeArgs("--abort"), o.abortState)
+	return o.inTargetsCLI(tag, o.targetArgs("--abort"), o.abortState)
 }
 
 func (o Options) abortState(st *state) error {

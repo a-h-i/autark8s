@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"slices"
 	"strings"
 
@@ -27,9 +28,7 @@ type Options struct {
 	Yes bool
 	// Build is the running CLI's release; a dev build is never the target's.
 	Build buildinfo.Build
-	// Marked says this run was started by another CLI as the target's, so it never starts one.
-	Marked bool
-	// StartedBy is the release of the CLI that started a marked run, or "dev"; it is what the stop's commands name.
+	// StartedBy is the release of the CLI that handed this run off as the target's, or "dev"; empty when none did. A run handed off never starts another.
 	StartedBy string
 	// Handoff runs a command in dir with extra environment variables, passing its exit status on in its error.
 	Handoff  Handoff
@@ -47,6 +46,16 @@ type Options struct {
 // release of the CLI that started it, or "dev".
 const TargetRunEnv = "AUTARK8S_UPDATE_TARGET_RUN"
 
+// Defaults returns the Options for build to update the project at root with GitHub, the OCI registry, cosign and mise, and StartedBy from TargetRunEnv.
+func Defaults(root string, build buildinfo.Build, in io.Reader, out io.Writer) Options {
+	registry := Registry{}
+	return Options{
+		Root: root, Build: build, StartedBy: os.Getenv(TargetRunEnv), Handoff: ExecEnv,
+		Releases: GitHub{}, Digests: registry, Verify: Sigstore{Root: root, Digests: registry, Cosign: Cosign},
+		Snapshots: Registered(), Run: Exec, In: in, Out: out,
+	}
+}
+
 // Handoff runs a command in dir with env added to the environment, showing its output.
 type Handoff func(dir string, env []string, name string, args ...string) error
 
@@ -58,11 +67,7 @@ func Run(o Options) error {
 	if tag, err := readTarget(o.Root); err != nil {
 		return err
 	} else if tag != "" {
-		args := []string{"update", "--to", tag}
-		if o.Yes {
-			args = append(args, "--yes")
-		}
-		if err := o.inTargetsCLI(tag, args, func(st *state) error { return o.refuseStopped(st) }); !errors.Is(err, errNoUpdate) {
+		if err := o.inTargetsCLI(tag, o.targetArgs("--to", tag), o.refuseStopped); !errors.Is(err, errNoUpdate) {
 			return err
 		}
 	}
@@ -70,25 +75,13 @@ func Run(o Options) error {
 	if err != nil {
 		return err
 	}
-	if folders := pins.folders(); len(folders) > 0 {
-		lines := make([]string, len(folders))
-		for i, p := range folders {
-			lines[i] = "  " + p.String()
-		}
-		return fmt.Errorf("the project pins a folder of the platform, not a release; it follows that checkout and cannot be updated:\n%s", strings.Join(lines, "\n"))
-	}
-	pinned, err := pins.release()
+	changes, err := trackedChanges(o.Root)
 	if err != nil {
 		return err
 	}
-	current, err := parseVersion(pinned)
+	current, err := preflight(pins, changes)
 	if err != nil {
-		return fmt.Errorf("the project's pin: %w", err)
-	}
-	if changes, err := trackedChanges(o.Root); err != nil {
 		return err
-	} else if len(changes) > 0 {
-		return fmt.Errorf("commit or stash the uncommitted changes first:\n  %s", strings.Join(changes, "\n  "))
 	}
 	releases, err := o.Releases.List()
 	if err != nil {
@@ -103,11 +96,7 @@ func Run(o Options) error {
 		return nil
 	}
 	if !o.isCLIOf(target) {
-		args := []string{"update", "--to", target.tag}
-		if o.Yes {
-			args = append(args, "--yes")
-		}
-		return o.handOff(target.tag, args)
+		return o.handOff(target.tag, o.targetArgs("--to", target.tag))
 	}
 	steps, err := versionsBetween(current, target, releases, o.Snapshots.versions())
 	if err != nil {
@@ -121,22 +110,47 @@ func Run(o Options) error {
 		return err
 	}
 	warnUnverified(o.Out, mirrorRefs(mirrors))
-	branch, err := freeBranch(o.Root)
+	start, detached, branch, err := startBranch(o.Root)
 	if err != nil {
 		return err
 	}
-	st := &state{Branch: branch, StartedBy: o.startedBy(), Target: target.tag, From: current.tag, Todo: steps, Digests: digests, Mirrors: mirrorRefs(mirrors)}
-	if st.Start, err = git(o.Root, "symbolic-ref", "--short", "-q", "HEAD"); err != nil {
-		st.Detached = true
-		if st.Start, err = git(o.Root, "rev-parse", "HEAD"); err != nil {
-			return err
-		}
-	}
-	if _, err := git(o.Root, "checkout", "-b", branch); err != nil {
-		return err
-	}
+	st := &state{Start: start, Detached: detached, Branch: branch, StartedBy: o.startedBy(), Target: target.tag, From: current.tag, Todo: steps, Digests: digests, Mirrors: mirrorRefs(mirrors)}
 	fmt.Fprintf(o.Out, "updating %s to %s on branch %s\n", current.tag, target.tag, branch)
 	return o.proceed(st)
+}
+
+// preflight returns the release the project pins, or why it cannot be updated: a pin on a folder, pins on
+// different releases, or uncommitted changes to tracked files.
+func preflight(pins *pinSet, changes []string) (version, error) {
+	if folders := pins.folders(); len(folders) > 0 {
+		lines := make([]string, len(folders))
+		for i, p := range folders {
+			lines[i] = "  " + p.String()
+		}
+		return version{}, fmt.Errorf("the project pins a folder of the platform, not a release; it follows that checkout and cannot be updated:\n%s", strings.Join(lines, "\n"))
+	}
+	pinned, err := pins.release()
+	if err != nil {
+		return version{}, err
+	}
+	current, err := parseVersion(pinned)
+	if err != nil {
+		return version{}, fmt.Errorf("the project's pin: %w", err)
+	}
+	if len(changes) > 0 {
+		return version{}, fmt.Errorf("commit or stash the uncommitted changes first:\n  %s", strings.Join(changes, "\n  "))
+	}
+	return current, nil
+}
+
+// targetArgs is the command line that has the target's CLI do what this run was asked: the command's flags, and
+// --yes for every command that installs, which is all but --abort.
+func (o Options) targetArgs(flags ...string) []string {
+	args := append([]string{"update"}, flags...)
+	if o.Yes && flags[0] != "--abort" {
+		args = append(args, "--yes")
+	}
+	return args
 }
 
 // proceed commits each version still to take, until the target, a version deployed on its own or a stop.
@@ -327,7 +341,7 @@ func (o Options) isCLIOf(target version) bool {
 // fails instead, naming both versions.
 func (o Options) handOff(target string, args []string) error {
 	running := o.Build.String()
-	if o.Marked {
+	if o.StartedBy != "" {
 		return fmt.Errorf("started as the CLI of %s, but this is %s; a run does not start another", target, running)
 	}
 	ran := false
@@ -344,7 +358,7 @@ func (o Options) handOff(target string, args []string) error {
 
 // startedBy is the release of the CLI the operator ran: this one, or the one that handed off to it.
 func (o Options) startedBy() string {
-	if o.Marked && o.StartedBy != "" {
+	if o.StartedBy != "" {
 		return o.StartedBy
 	}
 	if tag := o.Build.Tag(); tag != "" {

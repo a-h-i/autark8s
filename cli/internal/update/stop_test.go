@@ -293,7 +293,7 @@ func TestTheStopNamesTheCLIThatStartedTheUpdate(t *testing.T) {
 	for _, c := range cases {
 		root := newProject(t, pinned, "a")
 		res, err := runUpdate(t, root, update.Options{
-			Releases: releases(pinned, "v0.0.3"), Snapshots: stopsAt("v0.0.3", false), Marked: true, StartedBy: c.startedBy,
+			Releases: releases(pinned, "v0.0.3"), Snapshots: stopsAt("v0.0.3", false), StartedBy: c.startedBy,
 		})
 		if !errors.Is(err, update.ErrStopped) || !strings.Contains(res.out, c.want) {
 			t.Errorf("%s: error %v, output:\n%s\nwant %q", c.name, err, res.out, c.want)
@@ -345,7 +345,7 @@ func TestContinueByAMarkedCLIThatIsNotTheTargetsFailsInsteadOfStartingAnother(t 
 		t.Fatal(err)
 	}
 	h := &handoff{}
-	o.Build, o.Marked, o.Handoff = buildinfo.Parse("0.0.3"), true, h.run
+	o.Build, o.StartedBy, o.Handoff = buildinfo.Parse("0.0.3"), "v0.0.3", h.run
 	if _, err := runWith(t, root, o, update.Continue); err == nil || !strings.Contains(err.Error(), "v0.0.4") || h.cmd != "" {
 		t.Errorf("error %v, ran %q", err, h.cmd)
 	}
