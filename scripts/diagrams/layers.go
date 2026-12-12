@@ -153,11 +153,7 @@ func drawBoxLabel(c *canvas, logos logoSource, x, y, w, h float64, comp Componen
 		return nil
 	}
 	left, top := x+logoPad, y+(h-iconSize)/2
-	icon, err := logos.draw(comp.Logo, left, top)
-	if err != nil {
-		return fmt.Errorf("%s: %w", comp.Label, err)
-	}
-	c.raw(icon)
+	c.raw(logos.draw(comp.Logo, left, top))
 	c.text(left+iconSize+logoGap, y+h/2+size*0.35, comp.Label, textOpts{size: size, weight: weight, fill: roleText})
 	return nil
 }

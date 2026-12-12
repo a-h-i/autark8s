@@ -242,7 +242,7 @@ func layersConfig(logo string) LayersView {
 func TestLayersWrapChipsToASecondRowAndGrowTheLayer(t *testing.T) {
 	assets := t.TempDir()
 	write(t, filepath.Join(assets, "l.svg"), "<svg/>")
-	out, err := renderLayers(layersConfig("l.svg"), logoSource{assets: assets})
+	out, err := renderLayers(layersConfig("l.svg"), testLogos(t, assets, nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -254,7 +254,7 @@ func TestLayersWrapChipsToASecondRowAndGrowTheLayer(t *testing.T) {
 func TestALayerWithNoComponentsIsAsTallAsItsToolChip(t *testing.T) {
 	cfg := layersConfig("l.svg")
 	cfg.Layers = []Layer{{Title: "Empty", Tool: Component{Label: "tool"}}}
-	out, err := renderLayers(cfg, logoSource{assets: t.TempDir()})
+	out, err := renderLayers(cfg, logoSource{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,10 +267,20 @@ func TestALayerWithNoComponentsIsAsTallAsItsToolChip(t *testing.T) {
 	}
 }
 
-func TestAMissingLogoFileFailsAndNamesIt(t *testing.T) {
-	_, err := renderLayers(layersConfig("gone.svg"), logoSource{assets: t.TempDir()})
-	if err == nil || !strings.Contains(err.Error(), "gone.svg") {
-		t.Fatalf("want a missing-logo error naming the file, got %v", err)
+// testLogos loads the logo l.svg from assets.
+func testLogos(t *testing.T, assets string, styles map[string]LogoStyle) logoSource {
+	t.Helper()
+	logos, err := loadLogos(assets, []string{"l.svg"}, styles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return logos
+}
+
+func TestMissingLogoFilesAreAllReportedTogether(t *testing.T) {
+	_, err := loadLogos(t.TempDir(), []string{"gone.svg", "also/gone.png"}, nil)
+	if err == nil || !strings.Contains(err.Error(), "gone.svg") || !strings.Contains(err.Error(), "also/gone.png") {
+		t.Fatalf("want one error naming both files, got %v", err)
 	}
 }
 
@@ -278,7 +288,7 @@ func TestLogoStylesCropAndBackALogo(t *testing.T) {
 	assets := t.TempDir()
 	write(t, filepath.Join(assets, "l.svg"), "<svg/>")
 	styles := map[string]LogoStyle{"l.svg": {Backing: "light", Crop: &Crop{X: 1, Y: 2, W: 3, H: 4, ImageWidth: 5, ImageHeight: 6}}}
-	out, err := renderLayers(layersConfig("l.svg"), logoSource{assets: assets, styles: styles})
+	out, err := renderLayers(layersConfig("l.svg"), testLogos(t, assets, styles))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -324,7 +334,7 @@ func bothDiagrams(t *testing.T) []string {
 	assets := t.TempDir()
 	write(t, filepath.Join(assets, "l.svg"), "<svg/>")
 	styles := map[string]LogoStyle{"l.svg": {Backing: "light"}}
-	layers, err := renderLayers(layersConfig("l.svg"), logoSource{assets: assets, styles: styles})
+	layers, err := renderLayers(layersConfig("l.svg"), testLogos(t, assets, styles))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -566,12 +576,19 @@ func TestADeployedIDWithoutAnEntryFailsAndNamesItAndTheCluster(t *testing.T) {
 	}
 }
 
-func TestMissingLogosNamesTheFiles(t *testing.T) {
-	cat := testCatalogue()
-	cat.Components[0].Val.Logo = "gone/logo.svg"
-	assets := t.TempDir()
-	if got := missingLogos(cat, assets); len(got) != 1 || got[0] != "gone/logo.svg" {
-		t.Fatalf("got %v", got)
+func TestRunFailsOnAMissingLogoFileAndNamesIt(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "scripts", "diagrams", "diagrams.yaml"), "overview: {title: T, description: D, captions: {x: cap}}\nlayers: {title: T}\n")
+	writeCatalogueTree(t, root)
+	topo := filepath.Join(root, "examples", "reference", "topology")
+	write(t, filepath.Join(topo, "hosts", "host-1.yaml"), "name: host-1\n")
+	write(t, filepath.Join(topo, "clusters", "x.yaml"), cluster("x", 1, "host-1"))
+	if err := os.Remove(filepath.Join(root, "design", "assets", "l.svg")); err != nil {
+		t.Fatal(err)
+	}
+	err := runDiagrams(root, t.TempDir())
+	if err == nil || !strings.Contains(err.Error(), "l.svg") {
+		t.Fatalf("got %v", err)
 	}
 }
 
@@ -680,7 +697,7 @@ func TestALabelThatDoesNotFitItsChipFailsAndNamesTheComponent(t *testing.T) {
 	for _, logo := range []string{"", "l.svg"} {
 		cfg := layersConfig("l.svg")
 		cfg.Layers[0].Components[0] = Component{Label: long, Logo: logo}
-		_, err := renderLayers(cfg, logoSource{assets: assets})
+		_, err := renderLayers(cfg, testLogos(t, assets, nil))
 		if err == nil || !strings.Contains(err.Error(), long) {
 			t.Fatalf("logo %q: want an error naming the component, got %v", logo, err)
 		}

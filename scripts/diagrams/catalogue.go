@@ -205,8 +205,8 @@ func layersView(cat Catalogue, cfg LayersConfig, deployed map[string][]string) (
 	return view, nil
 }
 
-// missingLogos names the logo files the catalogue uses that are not under assets.
-func missingLogos(cat Catalogue, assets string) []string {
+// logoFiles lists the logo files the catalogue uses, sorted.
+func (cat Catalogue) logoFiles() []string {
 	files := map[string]bool{}
 	add := func(f string) {
 		if f != "" {
@@ -224,12 +224,10 @@ func missingLogos(cat Catalogue, assets string) []string {
 	for _, e := range cat.Components {
 		add(e.Val.Logo)
 	}
-	var missing []string
+	list := make([]string, 0, len(files))
 	for f := range files {
-		if _, err := os.Stat(filepath.Join(assets, f)); err != nil {
-			missing = append(missing, f)
-		}
+		list = append(list, f)
 	}
-	sort.Strings(missing)
-	return missing
+	sort.Strings(list)
+	return list
 }
