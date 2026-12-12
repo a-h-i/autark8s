@@ -19,9 +19,6 @@ import (
 
 var vswitchID = regexp.MustCompile(`^vsw-[0-9a-f]{4}$`)
 
-// vlanName is the name the network daemon gives a vSwitch's VLAN interface.
-func vlanName(network, vlan int) string { return fmt.Sprintf("a8s%d.%d", network, vlan) }
-
 // checkVSwitchSpec holds a vSwitch's request to what the network daemon takes, without reading the record.
 func checkVSwitchSpec(spec protocol.ProviderVSwitchSpec) error {
 	if err := checkName(spec.Namespace); err != nil {
@@ -124,7 +121,7 @@ func (e *Engine) makeVSwitch(ctx context.Context, ns record, r *vswitchRecord) e
 	}
 	_, err = e.networks.CreateVSwitch(ctx, ns.Network, r.Spec.VLAN, protocol.VSwitchSpec{Gateways: r.Spec.Gateways})
 	if err != nil {
-		exists, linkErr := e.kernel.Link(vlanName(ns.Network, r.Spec.VLAN))
+		exists, linkErr := e.kernel.Link(protocol.VLANName(ns.Network, r.Spec.VLAN))
 		if linkErr != nil {
 			return errors.Join(fromNetworkDaemon(err), linkErr)
 		}
@@ -330,7 +327,7 @@ func (e *Engine) uplinkOf(ctx context.Context, s serverRecord) (int, bool, error
 	if err != nil || bridge != BridgeMine {
 		return ns.Network, false, err
 	}
-	exists, err := e.kernel.Link(tapName(ns.Network, s.Host))
+	exists, err := e.kernel.Link(protocol.TapName(ns.Network, s.Host))
 	return ns.Network, exists, err
 }
 
@@ -429,12 +426,12 @@ func (e *Engine) vswitchView(ctx context.Context, r vswitchRecord) (protocol.Pro
 	if !found {
 		return v, nil
 	}
-	exists, err := e.kernel.Link(vlanName(ns.Network, r.Spec.VLAN))
+	exists, err := e.kernel.Link(protocol.VLANName(ns.Network, r.Spec.VLAN))
 	if err != nil {
 		return protocol.ProviderVSwitch{}, err
 	}
 	if exists {
-		v.Interface = vlanName(ns.Network, r.Spec.VLAN)
+		v.Interface = protocol.VLANName(ns.Network, r.Spec.VLAN)
 	}
 	return v, nil
 }
