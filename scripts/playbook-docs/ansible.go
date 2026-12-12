@@ -122,7 +122,7 @@ func taskUnits(dir, playbook, play string, tasks []any) ([]unit, error) {
 		m, _ := t.(map[string]any)
 		args, ok := moduleArgs(m, "include_role", "import_role")
 		if !ok {
-			l := loader{tasksDir: dir}
+			l := loader{tasksDir: dir, seen: map[string]bool{}}
 			items, err := l.tasks(tasks, playbook, dir)
 			return []unit{{name: play, items: items}}, err
 		}
@@ -142,7 +142,7 @@ func taskUnits(dir, playbook, play string, tasks []any) ([]unit, error) {
 func roleUnit(dir, name, from string) (unit, error) {
 	tasksDir := filepath.Join(dir, "roles", name, "tasks")
 	path := filepath.Join(tasksDir, strings.TrimSuffix(from, ".yml")+".yml")
-	l := loader{tasksDir: tasksDir}
+	l := loader{tasksDir: tasksDir, seen: map[string]bool{path: true}}
 	items, data, err := l.file(path)
 	if err != nil {
 		return unit{}, err
@@ -154,18 +154,10 @@ func roleUnit(dir, name, from string) (unit, error) {
 // loader reads the task files of one role, following includes. A file included again is one node.
 type loader struct {
 	tasksDir string
-	stack    []string
-	seen     map[string]bool
+	seen     map[string]bool // the files loaded so far, the entry file included
 }
 
 func (l *loader) file(path string) ([]item, []byte, error) {
-	for _, p := range l.stack {
-		if p == path {
-			return nil, nil, fmt.Errorf("%s includes itself", path)
-		}
-	}
-	l.stack = append(l.stack, path)
-	defer func() { l.stack = l.stack[:len(l.stack)-1] }()
 	var list []any
 	data, err := readYAML(path, &list)
 	if err != nil {

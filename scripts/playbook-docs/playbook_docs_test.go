@@ -175,6 +175,17 @@ func TestTaskWithAShortModuleNameFails(t *testing.T) {
 	}
 }
 
+func TestIncludeOfTheEntryFileIsOneStep(t *testing.T) {
+	out := page(t, map[string]string{
+		"playbooks/demo.yml":        demoPlay,
+		"roles/demo/tasks/main.yml": "---\n- name: First\n  ansible.builtin.command: a\n- name: Again\n  ansible.builtin.include_tasks: main.yml\n",
+	})
+	if _, k := node(t, out, "Again"); k != "step" {
+		t.Errorf("an include of the entry file is not one step: %s", k)
+	}
+	node(t, out, "First")
+}
+
 func TestWritePagesRemovesStalePages(t *testing.T) {
 	dir, out := t.TempDir(), t.TempDir()
 	write(t, filepath.Join(dir, "playbooks", "demo.yml"), demoPlay)
