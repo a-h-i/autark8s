@@ -164,27 +164,34 @@ func TestACancelledContextStopsAWaitingRequest(t *testing.T) {
 	}
 }
 
-func TestAnInterruptEndsTheCommandSilentlyWithStatus130(t *testing.T) {
-	release := make(chan struct{})
-	defer close(release)
-	waiting := make(chan struct{})
-	fakeEngine(t, func(http.ResponseWriter, *http.Request) { close(waiting); <-release })
-	ctx, stop := untilSignal(context.Background(), syscall.SIGINT)
-	defer stop()
-	ended := make(chan int, 1)
-	var stdout, stderr bytes.Buffer
-	go func() { ended <- run(ctx, []string{"server", "stop", "srv-1"}, &stdout, &stderr) }()
-	<-waiting
-	if err := syscall.Kill(os.Getpid(), syscall.SIGINT); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case status := <-ended:
-		if status != 130 || stdout.Len() != 0 || stderr.Len() != 0 {
-			t.Fatalf("exit %d, printed %q and %q", status, stdout.String(), stderr.String())
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("the request still waits 10 seconds after the interrupt")
+func TestASignalEndsTheCommandSilentlyWith128AndItsNumber(t *testing.T) {
+	for _, c := range []struct {
+		signal syscall.Signal
+		status int
+	}{{syscall.SIGINT, 130}, {syscall.SIGTERM, 143}} {
+		t.Run(c.signal.String(), func(t *testing.T) {
+			release := make(chan struct{})
+			defer close(release)
+			waiting := make(chan struct{})
+			fakeEngine(t, func(http.ResponseWriter, *http.Request) { close(waiting); <-release })
+			ctx, stop := untilSignal(context.Background(), c.signal)
+			defer stop()
+			ended := make(chan int, 1)
+			var stdout, stderr bytes.Buffer
+			go func() { ended <- run(ctx, []string{"server", "stop", "srv-1"}, &stdout, &stderr) }()
+			<-waiting
+			if err := syscall.Kill(os.Getpid(), c.signal); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case status := <-ended:
+				if status != c.status || stdout.Len() != 0 || stderr.Len() != 0 {
+					t.Fatalf("exit %d, printed %q and %q", status, stdout.String(), stderr.String())
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("the request still waits 10 seconds after the signal")
+			}
+		})
 	}
 }
 

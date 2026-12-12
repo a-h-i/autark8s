@@ -60,6 +60,8 @@ type fakeNetd struct {
 	uplinks map[int]map[int]bool
 	// uplinkStall: a create request for an uplink waits until its caller gives up.
 	uplinkStall bool
+	// uplinkRefusal: the answer to the next create request for an uplink.
+	uplinkRefusal *protocol.Error
 	// uplinkRemoveFailure: the answer to the next remove request for an uplink.
 	uplinkRemoveFailure *protocol.Error
 	// held says whether a VM holds a tap open.
@@ -322,6 +324,11 @@ func (f *fakeNetd) uplinkHTTP(w http.ResponseWriter, r *http.Request) {
 			delete(hosts, host)
 		}
 		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if e := f.uplinkRefusal; e != nil {
+		f.uplinkRefusal = nil
+		refuse(e)
 		return
 	}
 	if f.uplinks[network] == nil {
