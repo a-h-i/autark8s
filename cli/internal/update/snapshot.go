@@ -39,12 +39,13 @@ type Snapshot struct {
 // Snapshots holds the snapshot of each version that has its own; every other version gets the pseudo snapshot.
 type Snapshots map[string]Snapshot
 
-// signatureCheckRelease is the release whose update writes the signature check into the clusters made before it.
+// signatureCheckRelease is the release whose update writes the signature check into the clusters made before it,
+// and pins their modules on ghcr.io by digest.
 const signatureCheckRelease = "v0.1.0"
 
 // registered is the CLI's own registry. A version is added here, in the release that makes it.
 var registered = Snapshots{
-	signatureCheckRelease: {Steps: []Step{PinStep{}, SignatureCheck{}, releaseAgeExcludes, RenameHostSetting{From: "lock_memory", To: "preallocate_memory"}, alertmanagerPatch, mimirRules}},
+	signatureCheckRelease: {Steps: []Step{PinStep{}, SignatureCheck{}, ModuleDigest{}, releaseAgeExcludes, RenameHostSetting{From: "lock_memory", To: "preallocate_memory"}, alertmanagerPatch, mimirRules}},
 	"v0.0.3":              {Steps: []Step{PinStep{}, AddFile{Path: ".gitleaks.toml", Content: gitleaksV003}}},
 }
 

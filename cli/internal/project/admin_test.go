@@ -308,9 +308,31 @@ func TestSetStateWritesTheBucketAndRefusesWhatTheSchemaWould(t *testing.T) {
 	if err != nil || s.State.Bucket != "other-state" || s.State.Region != "region-2" || s.State.Endpoint != "https://s3.region-2.example.com" {
 		t.Errorf("%+v, %v", s.State, err)
 	}
-	for _, bad := range [][3]string{{"Tofu_State", "region-1", "https://s3.example.com"}, {"tofu-state", "Region 1", "https://s3.example.com"}, {"tofu-state", "region-1", "http://s3.example.com"}} {
+	for _, bad := range [][3]string{{"Tofu_State", "region-1", "https://s3.example.com"}, {"tofu-state", "Region 1", "https://s3.example.com"}, {"tofu-state", "region-1", "http://s3.example.com"}, {"tofu-state", "region-1", "https://s3.example.com/a$b"}, {"tofu-state", "region-1", "https://s3.example.com/a\"b"}} {
 		if err := SetState(root, bad[0], bad[1], bad[2]); err == nil {
 			t.Errorf("%v was accepted", bad)
 		}
+	}
+}
+
+func TestSetStateLeavesTheProjectFileAloneWhenTheStateCannotBeWritten(t *testing.T) {
+	root := t.TempDir()
+	if _, err := Init(root, Tools{Release: "v0.1.0"}); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, File)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	broken := string(raw) + "\nstate: not-a-mapping\n"
+	if err := os.WriteFile(path, []byte(broken), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetState(root, "tofu-state", "region-1", "https://s3.example.com"); err == nil {
+		t.Fatal("accepted")
+	}
+	if after, _ := os.ReadFile(path); string(after) != broken {
+		t.Errorf("a refused run changed the file:\n%s", after)
 	}
 }

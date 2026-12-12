@@ -92,10 +92,12 @@ The CLI a v0.0.2 or v0.0.3 project has doesn't know `update`, so the newest rele
 `update` writes the digests every cluster deploys, and runs a CLI, on your machine, before Flux checks anything. So it verifies a release first, and every check runs before a file changes.
 
 - **The platform's artifact,** of every version in the range: the cosign signature on the digest `ghcr.io/a-h-i/autark8s/kubernetes:<version>` names, by the release workflow of `a-h-i/autark8s` run on that version's tag, at a commit GitHub shows on `main`, or on `release/vX.Y` for the version's own minor line. The digest written into each cluster's `OCIRepository` is the verified one.
+- **The platform's OpenTofu modules,** of every version in the range and of the release the project pins: the cosign signature on the digest `ghcr.io/a-h-i/autark8s/tofu:<version>` names, by the same workflow. A module `source` on `ghcr.io` is pinned by that digest alone, `?digest=sha256:…`: OpenTofu refuses a source with both `?tag=` and `?digest=`. A source by digest must be the verified digest of the release the project pins, or `update` refuses it and lists it. A project made before v0.1.0 has its sources by `?tag=`; v0.1.0's commit replaces each with the verified `?digest=`.
 - **The target's CLI,** before it runs, and **the `autark8s-tools` archive** of the version the branch ends on: their build attestation, by the same workflow.
 - **A failed check** stops `update` with no branch made and every file as it was. It names the version, what failed and what cosign or GitHub said. No flag skips a check. A network that can't reach `ghcr.io` or `api.github.com` fails it too. Don't go on with a release whose signature or attestation is refused: ask the maintainers.
 - **A cluster on a mirror:** its `OCIRepository` has no `verify` block, so its Flux checks nothing. `update` reads the digest the mirror's tag names, and writes it only when it equals the verified one on `ghcr.io`; when they differ, or the mirror can't be read, it stops before any file changes. It warns at the start and at the end, naming the cluster and its artifact address: that cluster's Flux deploys each release unverified.
-- **What it doesn't verify:** the OpenTofu modules and the host collection, which OpenTofu and `ansible-galaxy` fetch later and check no signature of, and, on a mirror, what Flux deploys later.
+- **Modules on a mirror** keep their `?tag=`. `update` checks the mirror's tag the same way, and warns that OpenTofu fetches that cluster's modules unverified.
+- **What it doesn't verify:** the host collection, which `ansible-galaxy` fetches later and checks no signature of, and, on a mirror, what Flux deploys and OpenTofu fetches later.
 
 ## 3. Merging, and what moves when
 
