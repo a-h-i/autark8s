@@ -337,7 +337,7 @@ func TestADriveIsNeverWrittenFromAQcow2ImagesExternalDataFile(t *testing.T) {
 	if err := os.WriteFile(private, bytes.Repeat([]byte("PRIVATE\n"), 1<<17), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	e := &Engine{serverHost: ServerHost{Images: QemuImg{}}, files: serverFiles{dir: filepath.Join(dir, "servers")}}
+	e := &Engine{images: QemuImg{}, files: serverFiles{dir: filepath.Join(dir, "servers")}}
 	err := e.copyDrive(context.Background(), "srv-0001", image, 1)
 	if code(err) != protocol.CodeInvalid || !strings.Contains(fmt.Sprint(err), "keeps its data in another file") {
 		t.Fatalf("a drive from an image with an external data file: %v", err)

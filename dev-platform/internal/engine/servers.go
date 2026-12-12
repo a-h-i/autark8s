@@ -98,11 +98,11 @@ func (e *Engine) checkSpec(spec *protocol.ServerSpec) error {
 	if spec.MemoryMiB < protocol.MinMemoryMiB {
 		return invalid("a server has at least %d MiB of memory", protocol.MinMemoryMiB)
 	}
-	if spec.MemoryMiB > e.serverHost.MemoryMiB {
-		return fail(protocol.CodeRefused, "%d MiB of memory is more than this workstation has (%d MiB)", spec.MemoryMiB, e.serverHost.MemoryMiB)
+	if spec.MemoryMiB > e.memoryMiB {
+		return fail(protocol.CodeRefused, "%d MiB of memory is more than this workstation has (%d MiB)", spec.MemoryMiB, e.memoryMiB)
 	}
-	if spec.CPUs < 1 || spec.CPUs > e.serverHost.CPUs {
-		return fail(protocol.CodeRefused, "a server has 1 to %d CPUs, as many as this workstation has", e.serverHost.CPUs)
+	if spec.CPUs < 1 || spec.CPUs > e.cpus {
+		return fail(protocol.CodeRefused, "a server has 1 to %d CPUs, as many as this workstation has", e.cpus)
 	}
 	if len(spec.Drives) == 0 || len(spec.Drives) > protocol.MaxDrives {
 		return invalid("a server has 1 to %d drives", protocol.MaxDrives)
@@ -163,7 +163,7 @@ func (e *Engine) checkImage(ctx context.Context, name, path string, capacityGiB 
 	if !info.Mode().IsRegular() {
 		return Image{}, fail(protocol.CodeInvalid, "the image %s is not a regular file", name)
 	}
-	image, err := e.serverHost.Images.Inspect(ctx, path)
+	image, err := e.images.Inspect(ctx, path)
 	if err != nil {
 		return Image{}, err
 	}
@@ -216,11 +216,11 @@ func (e *Engine) CreateServer(ctx context.Context, spec protocol.ServerSpec) (pr
 		if err := checkAddress(ns, held, spec.Address); err != nil {
 			return protocol.Server{}, err
 		}
-		checkCtx, cancel := context.WithTimeout(ctx, e.serverHost.CheckLimit)
+		checkCtx, cancel := context.WithTimeout(ctx, e.checkLimit)
 		_, err := e.checkImage(checkCtx, spec.Image, spec.Image, spec.Drives[0].CapacityGiB)
 		cancel()
 		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
-			return protocol.Server{}, fail(protocol.CodeInvalid, "the image %s was not read within %s", spec.Image, e.serverHost.CheckLimit)
+			return protocol.Server{}, fail(protocol.CodeInvalid, "the image %s was not read within %s", spec.Image, e.checkLimit)
 		}
 		if err != nil {
 			return protocol.Server{}, err
@@ -327,7 +327,7 @@ func (e *Engine) copyDrive(ctx context.Context, id, image string, capacityGiB in
 		if err != nil {
 			return err
 		}
-		if err := e.serverHost.Images.CopyRaw(ctx, checked, part); err != nil {
+		if err := e.images.CopyRaw(ctx, checked, part); err != nil {
 			return err
 		}
 		return os.Truncate(part, gib(capacityGiB))
@@ -474,7 +474,7 @@ func (e *Engine) finish(ctx context.Context, r *serverRecord) error {
 		}
 	}
 	if _, err := os.Stat(e.files.vars(r.ID)); errors.Is(err, os.ErrNotExist) {
-		firmware, err := firmwareFor(e.serverHost.Firmware, -1)
+		firmware, err := firmwareFor(e.firmware, -1)
 		if err != nil {
 			return err
 		}
