@@ -6,14 +6,11 @@ package project
 import (
 	"bytes"
 	_ "embed"
-	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"text/template"
 
-	"gopkg.in/yaml.v3"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 //go:embed vswitch.yaml.tmpl
@@ -59,14 +56,11 @@ func AddVSwitch(root string, v VSwitch) (string, error) {
 		return "", err
 	}
 	for _, c := range v.Clusters {
-		path := filepath.Join(root, "topology", "clusters", c+".yaml")
-		if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-			return "", fmt.Errorf("the project has no cluster %s (%s)", c, path)
-		} else if err != nil {
+		if _, err := topology.ReadCluster(root, c); err != nil {
 			return "", err
 		}
 	}
-	others, err := vswitches(root)
+	others, err := topology.VSwitches(root)
 	if err != nil {
 		return "", err
 	}
@@ -74,7 +68,7 @@ func AddVSwitch(root string, v VSwitch) (string, error) {
 	for _, other := range others {
 		vlans[other.VLAN] = other.Name
 		for _, c := range v.Clusters {
-			if _, on := other.Clusters[c]; on {
+			if other.Clusters[c] {
 				return "", fmt.Errorf("cluster %s is on vSwitch %s already", c, other.Name)
 			}
 		}
@@ -95,34 +89,6 @@ func AddVSwitch(root string, v VSwitch) (string, error) {
 	if err := vswitchTemplate.Execute(&out, v); err != nil {
 		return "", err
 	}
-	path := filepath.Join(root, "topology", "vswitches", v.Name+".yaml")
+	path := topology.VSwitchFile(root, v.Name)
 	return path, writeNew(path, out.Bytes())
-}
-
-// vswitchFile is the part of a vSwitch's topology file the commands read.
-type vswitchFile struct {
-	Name     string               `yaml:"name"`
-	VLAN     int                  `yaml:"vlan"`
-	Clusters map[string]yaml.Node `yaml:"clusters"`
-}
-
-// vswitches returns the project's vSwitch files.
-func vswitches(root string) ([]vswitchFile, error) {
-	paths, err := filepath.Glob(filepath.Join(root, "topology", "vswitches", "*.yaml"))
-	if err != nil {
-		return nil, err
-	}
-	files := make([]vswitchFile, 0, len(paths))
-	for _, path := range paths {
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			return nil, err
-		}
-		var file vswitchFile
-		if err := yaml.Unmarshal(raw, &file); err != nil {
-			return nil, fmt.Errorf("%s: %w", path, err)
-		}
-		files = append(files, file)
-	}
-	return files, nil
 }

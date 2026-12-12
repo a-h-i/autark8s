@@ -504,7 +504,8 @@ func TestAddClusterTalosMakesAFolderPerPlaceAPatchCanGo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pools, _ := topology.Pools(root, "a")
+	c, _ := topology.ReadCluster(root, "a")
+	pools := c.Pools
 	if len(pools) == 0 || len(made) != 4+len(pools) {
 		t.Fatalf("%d folders for pools %v", len(made), pools)
 	}

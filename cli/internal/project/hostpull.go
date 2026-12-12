@@ -9,10 +9,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 // HostFile is the path of the host file of host name in the project at root, and the address it gives.
@@ -20,7 +21,7 @@ func HostFile(root, name string) (path, address string, err error) {
 	if !namePattern.MatchString(name) {
 		return "", "", fmt.Errorf("name %q: lower-case letters, digits and dashes, starting with a letter", name)
 	}
-	path = filepath.Join(root, "topology", "hosts", name+".yaml")
+	path = topology.HostFile(root, name)
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return "", "", fmt.Errorf("no host file named %s: %s", name, path)
