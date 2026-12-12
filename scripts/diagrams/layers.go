@@ -16,6 +16,8 @@ const (
 	alsoGap                 = 10.0
 	layerPadTop             = 14.0
 	layerPadBottom          = 14.0
+	toolInset               = 14.0
+	logoPad, logoGap        = 9.0, 6.0
 )
 
 // titleLines splits a layer's title in two at its first space when it is too long for the label column.
@@ -99,7 +101,7 @@ func renderLayers(view LayersView, logos logoSource) ([]byte, error) {
 	total += 20 - layersGap
 
 	c := newCanvas(total, view.Title, view.Description)
-	c.text(layersLeft+layersWidth-14-toolWidth/2, 28, view.AppliedBy, textOpts{size: 13, anchor: "middle", fill: roleText3})
+	c.text(layersLeft+layersWidth-toolInset-toolWidth/2, 28, view.AppliedBy, textOpts{size: 13, anchor: "middle", fill: roleText3})
 
 	y := layersTop
 	for i, layer := range view.Layers {
@@ -125,7 +127,7 @@ func renderLayers(view LayersView, logos logoSource) ([]byte, error) {
 		for n, line := range lay.alsoLines {
 			c.text(chipsLeft, y+lay.alsoTop+alsoSize+float64(n)*alsoLine-2, line, textOpts{size: alsoSize, fill: roleText2})
 		}
-		tx, ty := layersLeft+layersWidth-14-toolWidth, y+lay.height/2-chipHeight/2
+		tx, ty := layersLeft+layersWidth-toolInset-toolWidth, y+lay.height/2-chipHeight/2
 		c.rect(tx, ty, toolWidth, chipHeight, 6, 1.5, "", paint{fill: roleAccentSurface, stroke: roleAccent})
 		if err := drawBoxLabel(c, logos, tx, ty, toolWidth, chipHeight, layer.Tool, 13.5, 600); err != nil {
 			return nil, err
@@ -141,13 +143,13 @@ func drawBoxLabel(c *canvas, logos logoSource, x, y, w, h float64, comp Componen
 		c.text(x+w/2, y+h/2+size*0.35, comp.Name, textOpts{size: size, weight: weight, anchor: "middle", fill: roleText})
 		return nil
 	}
-	left, top := x+9, y+(h-iconSize)/2
-	size = min(size, (w-9-iconSize-6-8)/textWidth(comp.Name, 1))
+	left, top := x+logoPad, y+(h-iconSize)/2
+	size = min(size, (w-logoPad-iconSize-logoGap-8)/textWidth(comp.Name, 1))
 	icon, err := logos.draw(comp.Logo, left, top)
 	if err != nil {
 		return fmt.Errorf("%s: %w", comp.Name, err)
 	}
 	c.raw(icon)
-	c.text(left+iconSize+6, y+h/2+size*0.35, comp.Name, textOpts{size: size, weight: weight, fill: roleText})
+	c.text(left+iconSize+logoGap, y+h/2+size*0.35, comp.Name, textOpts{size: size, weight: weight, fill: roleText})
 	return nil
 }

@@ -22,6 +22,7 @@ const (
 	legendTextSize        = 12.0
 	nodeInset             = 20.0
 	nodeGap               = 8.0
+	nodeTop               = 32.0
 )
 
 // textWidth estimates the width of s at the font size.
@@ -201,8 +202,8 @@ func renderOverview(cfg OverviewConfig, t Topology) ([]byte, error) {
 						return nil, fmt.Errorf("cluster %s: node label %q needs %.0fpx, a node box is %.0fpx", cl.Name, nodeLabel, textWidth(nodeLabel, nodeLabelSize)+nodeLabelPad, nodeWidth)
 					}
 					nx := hostX(col) + nodeInset + float64(k)*(nodeWidth+nodeGap)
-					c.rect(nx, y+32, nodeWidth, nodeHeight, 5, 1, "", paint{fill: roleSurface, stroke: hue})
-					c.text(nx+nodeWidth/2, y+32+nodeHeight/2+4.5, nodeLabel, textOpts{size: nodeLabelSize, anchor: "middle", fill: roleText})
+					c.rect(nx, y+nodeTop, nodeWidth, nodeHeight, 5, 1, "", paint{fill: roleSurface, stroke: hue})
+					c.text(nx+nodeWidth/2, y+nodeTop+nodeHeight/2+4.5, nodeLabel, textOpts{size: nodeLabelSize, anchor: "middle", fill: roleText})
 				}
 			}
 		}
