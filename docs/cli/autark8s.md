@@ -33,6 +33,7 @@ A command works on the nearest folder, from the working folder upwards, that hol
 * [autark8s admin](#autark8s-admin)	 - Manage the project's admins
 * [autark8s cluster](#autark8s-cluster)	 - Manage a cluster's settings in the project
 * [autark8s generate](#autark8s-generate)	 - Write one of init's starter files again
+* [autark8s host](#autark8s-host)	 - Keep a host file in step with its server
 * [autark8s init](#autark8s-init)	 - Make a folder an autark8s project
 * [autark8s sops](#autark8s-sops)	 - Manage the project's SOPS configuration
 * [autark8s state](#autark8s-state)	 - Manage where the clusters' OpenTofu state is kept
@@ -297,6 +298,8 @@ Add a host's starter file to the topology
 
 Writes `topology/hosts/<name>.yaml` with every CPU shared and no storage. Edit it to say which CPUs are exclusive and how the drives are used.
 
+With `--from <address>` it reads the server's memory, CPUs, uplink and drives over SSH as `root@<address>`, with your `ssh` and its settings, and changes nothing on the server. The first time `ssh` meets the server it asks you to accept its host key and keeps it in `~/.ssh/known_hosts`, where the install checks it. Without `--from`, give `--address`, `--cpus` and `--memory-mib`, and add the uplink and the drives by hand.
+
 ```text
 autark8s add host <name> [flags]
 ```
@@ -304,6 +307,7 @@ autark8s add host <name> [flags]
 **Examples**
 
 ```text
+  autark8s add host epyc-7502 --from 198.51.100.13 --region fsn1.hetzner
   autark8s add host epyc-7502 --address 198.51.100.13 --region fsn1.hetzner --cpus 64 --memory-mib 262144
 ```
 
@@ -312,6 +316,7 @@ autark8s add host <name> [flags]
 ```text
       --address string   the host's public IPv4 address
       --cpus int         how many CPUs the host has, counting threads
+      --from string      the host's public IPv4 address, to read its hardware from over SSH as root
   -h, --help             help for host
       --memory-mib int   the host's memory in MiB
       --region string    where the host is, such as fsn1.hetzner
@@ -656,6 +661,63 @@ autark8s generate <file>... [flags]
 **SEE ALSO**
 
 * [autark8s](#autark8s)	 - Create and maintain autark8s projects
+
+## autark8s host
+
+Keep a host file in step with its server
+
+**Options**
+
+```text
+  -h, --help   help for host
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s](#autark8s)	 - Create and maintain autark8s projects
+* [autark8s host pull](#autark8s-host-pull)	 - Replace a host file's hardware block with what its server has
+
+## autark8s host pull
+
+Replace a host file's hardware block with what its server has
+
+**Synopsis**
+
+Reads the memory, CPUs, uplink and drives of the server at the host file's `address` over SSH as `root`, with your `ssh` and its settings, and changes nothing on the server. It replaces the `hardware` block of `topology/hosts/<name>.yaml`, comments in it included, and keeps every other line, and prints each line it took out (`-`) and put in (`+`). It writes nothing when the block already matches.
+
+It never edits the `storage` block: when a drive it names has gone or changed, edit it yourself.
+
+```text
+autark8s host pull <name> [flags]
+```
+
+**Examples**
+
+```text
+  autark8s host pull epyc-7502
+```
+
+**Options**
+
+```text
+  -h, --help   help for pull
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s host](#autark8s-host)	 - Keep a host file in step with its server
 
 ## autark8s init
 

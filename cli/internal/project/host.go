@@ -13,30 +13,34 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"text/template"
 )
 
 //go:embed host.yaml.tmpl
 var hostStarter string
 
-var hostTemplate = template.Must(template.New("host").Parse(hostStarter))
+var hostTemplate = template.Must(template.New("host").Funcs(template.FuncMap{"quote": strconv.Quote}).Parse(hostStarter))
 
 var namePattern = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 
 var regionPattern = regexp.MustCompile(`^[a-z][a-z0-9-.]*$`)
 
-// Host is what a host's starter file is written from.
+var driveIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:+-]*$`)
+
+var macPattern = regexp.MustCompile(`^[0-9a-f]{2}(:[0-9a-f]{2}){5}$`)
+
+// Host is what a host's starter file is written from. The starter gives every CPU to the VMs.
 type Host struct {
-	Name      string
-	Region    string
-	Address   string
-	CPUs      int
-	MemoryMiB int
+	Name     string
+	Region   string
+	Address  string
+	Hardware Hardware
 }
 
-// Shared lists every CPU of the host: the starter gives them all to the VMs.
-func (h Host) Shared() []int {
-	cpus := make([]int, h.CPUs)
+// CPUsUpTo lists the CPUs 0 to n-1, as a server with n CPUs numbers them.
+func CPUsUpTo(n int) []int {
+	cpus := make([]int, n)
 	for i := range cpus {
 		cpus[i] = i
 	}
@@ -49,13 +53,33 @@ func (h Host) validate() error {
 		return fmt.Errorf("name %q: lower-case letters, digits and dashes, starting with a letter", h.Name)
 	case !regionPattern.MatchString(h.Region):
 		return fmt.Errorf("region %q: lower-case letters, digits, dashes and dots, starting with a letter", h.Region)
-	case h.CPUs < 1:
+	case len(h.Hardware.CPUs) < 1:
 		return errors.New("cpus must be 1 or more")
-	case h.MemoryMiB < 1:
-		return errors.New("memory must be 1 MiB or more")
 	}
-	if addr, err := netip.ParseAddr(h.Address); err != nil || !addr.Is4() {
-		return fmt.Errorf("address %q is not an IPv4 address", h.Address)
+	if err := h.Hardware.validate(); err != nil {
+		return err
+	}
+	return checkIPv4(h.Address)
+}
+
+func (hw Hardware) validate() error {
+	switch {
+	case hw.MemoryMiB < 1:
+		return errors.New("memory must be 1 MiB or more")
+	case hw.UplinkMAC != "" && !macPattern.MatchString(hw.UplinkMAC):
+		return fmt.Errorf("uplink MAC %q: six lower-case hex pairs split by colons", hw.UplinkMAC)
+	}
+	for _, d := range hw.Drives {
+		if !driveIDPattern.MatchString(d.ID) {
+			return fmt.Errorf("drive id %q: letters, digits and . _ : + -, starting with a letter or digit", d.ID)
+		}
+	}
+	return nil
+}
+
+func checkIPv4(address string) error {
+	if addr, err := netip.ParseAddr(address); err != nil || !addr.Is4() {
+		return fmt.Errorf("address %q is not an IPv4 address", address)
 	}
 	return nil
 }
