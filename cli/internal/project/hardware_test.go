@@ -37,6 +37,31 @@ func TestParseHardwareReadsADedicatedServer(t *testing.T) {
 	}
 }
 
+// A Debian 13 genericcloud VM: three NVMe drives and the cloud-init seed on a SATA CD-ROM.
+//
+//go:embed testdata/hardware-debian-cloud.txt
+var cloudVM []byte
+
+func TestParseHardwareReadsACloudImageAndLeavesOutItsSeedDrive(t *testing.T) {
+	hw, err := ParseHardware(cloudVM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Hardware{
+		MemoryMiB: 3917,
+		CPUs:      []int{0, 1},
+		UplinkMAC: "52:54:00:00:53:01",
+		Drives: []Drive{
+			{ID: "nvme-QEMU_NVMe_Ctrl_VMDATA0001", CapacityGiB: 2, Type: "nvme", Model: "QEMU NVMe Ctrl"},
+			{ID: "nvme-QEMU_NVMe_Ctrl_VMDATA0002", CapacityGiB: 2, Type: "nvme", Model: "QEMU NVMe Ctrl"},
+			{ID: "nvme-QEMU_NVMe_Ctrl_VMSYS0001", CapacityGiB: 14, Type: "nvme", Model: "QEMU NVMe Ctrl"},
+		},
+	}
+	if !reflect.DeepEqual(hw, want) {
+		t.Errorf("got  %+v\nwant %+v", hw, want)
+	}
+}
+
 func TestParseHardwareReadsAnOlderLsblk(t *testing.T) {
 	out := strings.Replace(string(dedicatedServer),
 		`{"name": "sda", "size": 2000398934016, "rota": true,`,
