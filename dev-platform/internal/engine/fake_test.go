@@ -548,6 +548,9 @@ func (m *fakeMachines) Kill(ctx context.Context, unit string) error {
 	defer m.mu.Unlock()
 	m.record("kill", ctx)
 	m.kills++
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if err := m.killFailure[unit]; err != nil {
 		return err
 	}

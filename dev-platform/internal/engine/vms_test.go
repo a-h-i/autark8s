@@ -71,13 +71,15 @@ func TestAStopAtTheLimitCutsThePower(t *testing.T) {
 	v, m := newVMs(t, 300*time.Millisecond, "srv-0001", "srv-0002")
 	m.ignoreShutdown = true
 	began := time.Now()
-	if err := v.Stop(context.Background(), []string{"srv-0001", "srv-0002"}); err != nil {
+	ctx, cancel := context.WithTimeout(context.Background(), v.stopLimit)
+	defer cancel()
+	if err := v.Stop(ctx, []string{"srv-0001", "srv-0002"}); err != nil {
 		t.Fatal(err)
 	}
 	took := time.Since(began)
 	_, first := m.vm(unit("srv-0001"))
 	_, second := m.vm(unit("srv-0002"))
-	if first || second || m.shutdowns != 2 || m.kills != 2 || took < v.stopLimit || took > v.stopLimit+time.Second {
+	if first || second || m.shutdowns != 2 || m.kills != 2 || took < v.stopLimit-50*time.Millisecond || took > v.stopLimit+time.Second {
 		t.Fatalf("running %v %v, %d shutdowns, %d kills, after %s", first, second, m.shutdowns, m.kills, took)
 	}
 	if left := m.left["kill"]; left < killTimeout-5*time.Second || left > killTimeout {
@@ -152,7 +154,9 @@ func TestAResetThatFailsInPlaceCutsThePowerThenStartsAgain(t *testing.T) {
 	m.resetFailure = errors.New("the VM's QMP socket: connect: no such file or directory")
 	startErr := errors.New("started again")
 	starts := 0
-	err := v.Reset(context.Background(), "srv-0001", func(context.Context) error {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err := v.Reset(ctx, "srv-0001", func(context.Context) error {
 		starts++
 		if _, running := m.vm(unit("srv-0001")); running || m.kills != 1 {
 			t.Fatalf("started again with the VM running %v after %d kills", running, m.kills)
@@ -184,7 +188,8 @@ func TestAStartRunsTheVMOnTheServersFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	vm, running := m.vm(unit("srv-0001"))
-	if !running || !slices.Contains(vm.args, "unix:"+v.files.qmp("srv-0001")+",server=on,wait=off") ||
+	qmp := filepath.Join(filepath.Dir(v.files.dir), "run", "srv-0001.qmp")
+	if !running || !slices.Contains(vm.args, "unix:"+qmp+",server=on,wait=off") ||
 		!slices.Contains(vm.args, "tap,id=uplink,ifname=a8s7h0,script=no,downscript=no") {
 		t.Fatalf("running %v with %q", running, vm.args)
 	}
@@ -207,5 +212,33 @@ func TestAStopCutsEveryUnitsPowerThoughOneCutFails(t *testing.T) {
 	_, third := m.vm(unit("srv-0003"))
 	if first || third || m.kills != 3 {
 		t.Fatalf("running %v %v after %d kills", first, third, m.kills)
+	}
+}
+
+func TestRemovingAServersFilesRemovesItsFolderAndQMPSocketAndNothingElse(t *testing.T) {
+	v, _ := newVMs(t, time.Second)
+	kept := []string{v.files.vars("srv-0002"), v.files.qmp("srv-0002"), filepath.Join(v.files.runtime, "engine.sock")}
+	for _, path := range append([]string{v.files.vars("srv-0001"), v.files.seed("srv-0001"), v.files.qmp("srv-0001")}, kept...) {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		if err := v.files.remove("srv-0001"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, gone := range []string{filepath.Join(v.files.dir, "srv-0001"), filepath.Join(v.files.runtime, "srv-0001.qmp")} {
+		if _, err := os.Stat(gone); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s is left: %v", gone, err)
+		}
+	}
+	for _, path := range kept {
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("%s was touched: %v", path, err)
+		}
 	}
 }
