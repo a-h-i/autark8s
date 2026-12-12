@@ -160,6 +160,63 @@ func TestMissingIncludeFails(t *testing.T) {
 	}
 }
 
+func TestTaskWithAShortModuleNameFails(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "playbooks", "demo.yml"), demoPlay)
+	write(t, filepath.Join(dir, "roles", "demo", "tasks", "main.yml"), "---\n- name: Stop short\n  fail:\n    msg: no\n- fail:\n    msg: no\n")
+	_, err := playbookPage(dir, filepath.Join(dir, "playbooks", "demo.yml"))
+	if err == nil || !strings.Contains(err.Error(), "main.yml") || !strings.Contains(err.Error(), `"Stop short"`) {
+		t.Fatalf("want an error naming main.yml and the task, got %v", err)
+	}
+	write(t, filepath.Join(dir, "roles", "demo", "tasks", "main.yml"), "---\n- fail:\n    msg: no\n")
+	_, err = playbookPage(dir, filepath.Join(dir, "playbooks", "demo.yml"))
+	if err == nil || !strings.Contains(err.Error(), "with keys fail") {
+		t.Fatalf("want an error naming the task's keys, got %v", err)
+	}
+}
+
+func TestIncludeOfTheEntryFileIsOneStep(t *testing.T) {
+	out := page(t, map[string]string{
+		"playbooks/demo.yml":        demoPlay,
+		"roles/demo/tasks/main.yml": "---\n- name: First\n  ansible.builtin.command: a\n- name: Again\n  ansible.builtin.include_tasks: main.yml\n",
+	})
+	if _, k := node(t, out, "Again"); k != "step" {
+		t.Errorf("an include of the entry file is not one step: %s", k)
+	}
+	node(t, out, "First")
+}
+
+func TestConditionOfAnOuterPhaseLabelsTheFirstNestedNode(t *testing.T) {
+	out := page(t, map[string]string{
+		"playbooks/demo.yml": demoPlay,
+		"roles/demo/tasks/main.yml": "---\n- name: First\n  ansible.builtin.command: a\n" +
+			"- name: Outer\n  ansible.builtin.include_tasks: outer.yml\n  when: ansible_check_mode\n" +
+			"- name: Last\n  ansible.builtin.command: c\n",
+		"roles/demo/tasks/outer.yml": "---\n- name: Inner\n  ansible.builtin.include_tasks: inner.yml\n",
+		"roles/demo/tasks/inner.yml": "---\n- name: Deep\n  ansible.builtin.command: b\n- name: Deeper\n  ansible.builtin.command: d\n",
+	})
+	first, _ := node(t, out, "First")
+	deep, _ := node(t, out, "Deep")
+	deeper, _ := node(t, out, "Deeper")
+	last, _ := node(t, out, "Last")
+	if !hasEdge(out, first, "-->", "dry run", deep) || !hasEdge(out, deep, "-->", "", deeper) || !hasEdge(out, deeper, "-->", "", last) {
+		t.Errorf("the outer condition doesn't label only the first nested node:\n%s", out)
+	}
+}
+
+func TestEmptyRescueLeavesTheNextEdgeAsItIs(t *testing.T) {
+	out := page(t, map[string]string{
+		"playbooks/demo.yml": demoPlay,
+		"roles/demo/tasks/main.yml": "---\n- name: Guarded\n  block:\n    - name: Inside\n      ansible.builtin.command: a\n  rescue: []\n" +
+			"- name: After\n  ansible.builtin.command: b\n",
+	})
+	inside, _ := node(t, out, "Inside")
+	after, _ := node(t, out, "After")
+	if !hasEdge(out, inside, "-->", "", after) || strings.Contains(out, "-.->") {
+		t.Errorf("the edge into the step after an empty rescue is not a plain arrow:\n%s", out)
+	}
+}
+
 func TestWritePagesRemovesStalePages(t *testing.T) {
 	dir, out := t.TempDir(), t.TempDir()
 	write(t, filepath.Join(dir, "playbooks", "demo.yml"), demoPlay)

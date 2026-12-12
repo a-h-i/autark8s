@@ -143,7 +143,7 @@ func renderOverview(cfg OverviewConfig, t Topology) ([]byte, error) {
 	}
 	for _, c := range t.Clusters {
 		if cfg.Captions[c.Name] == "" {
-			return nil, fmt.Errorf("cluster %s has no caption in diagrams.yaml", c.Name)
+			return nil, fmt.Errorf("cluster %s has no caption", c.Name)
 		}
 		if len(c.Nodes) == 0 {
 			return nil, fmt.Errorf("cluster %s has no nodes", c.Name)
@@ -179,7 +179,7 @@ func renderOverview(cfg OverviewConfig, t Topology) ([]byte, error) {
 			}
 			captioned := n == 0
 			if need := 24 + bandGapText + nameWidth + textWidth(cfg.Captions[cl.Name], 13); captioned && need > bw {
-				return nil, fmt.Errorf("cluster %s: name and caption need %.0fpx, its band is %.0fpx; shorten its caption in diagrams.yaml", cl.Name, need, bw)
+				return nil, fmt.Errorf("cluster %s: name and caption need %.0fpx, its band is %.0fpx; shorten its caption", cl.Name, need, bw)
 			}
 			c.rect(bx, y, bw, bandHeight, 8, 1.5, "", tint(hue))
 			c.text(bx+12, y+21, cl.Name, textOpts{size: 14.5, weight: 600, fill: roleText})
@@ -227,7 +227,7 @@ func legend(c *canvas, l Legend, clusters int, y float64) error {
 	widths := []float64{width(l.Host, 36), width(l.Node, 36), width(l.Cluster, clusterLead)}
 	total := widths[0] + widths[1] + widths[2] + 2*gap
 	if total > hostsWidth {
-		return fmt.Errorf("the legend needs %.0fpx, the diagram is %.0fpx wide; shorten its texts in diagrams.yaml", total, hostsWidth)
+		return fmt.Errorf("the legend needs %.0fpx, the diagram is %.0fpx wide; shorten its texts", total, hostsWidth)
 	}
 	x := (canvasWidth - total) / 2
 

@@ -7,42 +7,61 @@ import (
 	"strings"
 )
 
-// shapes draws each kind in a shape of its own, so the kinds differ where the website's colours are missing.
-var shapes = map[kind][2]string{
-	step:     {`["`, `"]`},
-	operator: {`[["`, `"]]`},
-	inform:   {`[/"`, `"/]`},
-	refuse:   {`{{"`, `"}}`},
-	halt:     {`>"`, `"]`},
-	stop:     {`(["`, `"])`},
+// kindShapes draws each kind in a shape of its own, so the kinds differ where the website's colours are missing; its order is the legend's.
+var kindShapes = []struct {
+	kind        kind
+	open, close string
+	legend      string
+}{
+	{step, `["`, `"]`, "A step"},
+	{operator, `[["`, `"]]`, "Runs on your machine"},
+	{inform, `[/"`, `"/]`, "Only shows something"},
+	{halt, `>"`, `"]`, "Halts here unless the run has --yes"},
+	{refuse, `{{"`, `"}}`, "Refuses here: the host's run stops with an error"},
+	{stop, `(["`, `"])`, "Stops here: the host's run, or the role, ends without an error"},
 }
 
-const legend = "```mermaid\n" +
-	"flowchart TB\n" +
-	"  k1[\"A step\"]:::step\n" +
-	"  k2[[\"Runs on your machine\"]]:::operator\n" +
-	"  k3[/\"Only shows something\"/]:::inform\n" +
-	"  k4>\"Halts here unless the run has --yes\"]:::halt\n" +
-	"  k5{{\"Refuses here: the host's run stops with an error\"}}:::refuse\n" +
-	"  k6([\"Stops here: the host's run, or the role, ends without an error\"]):::stop\n" +
-	"  k1 ~~~ k4\n" +
-	"  k2 ~~~ k5\n" +
-	"  k3 ~~~ k6\n" +
-	"```\n"
+func shapeOf(k kind) (string, string) {
+	for _, s := range kindShapes {
+		if s.kind == k {
+			return s.open, s.close
+		}
+	}
+	return "", ""
+}
+
+// legend is the diagram of the kinds' shapes, in two columns.
+func legend() string {
+	var b strings.Builder
+	b.WriteString("```mermaid\nflowchart TB\n")
+	for i, s := range kindShapes {
+		fmt.Fprintf(&b, "  k%d%s%s%s:::%s\n", i+1, s.open, s.legend, s.close, s.kind)
+	}
+	half := len(kindShapes) / 2
+	for i := 1; i <= half; i++ {
+		fmt.Fprintf(&b, "  k%d ~~~ k%d\n", i, i+half)
+	}
+	b.WriteString("```\n")
+	return b.String()
+}
 
 // flow draws a list of items as a flowchart: one path down, through every step and check in the order they run.
 type flow struct {
-	b       strings.Builder
-	edges   []string
-	n       int
-	pending string // the label of the next edge, when it says more than the step's own condition
-	dotted  bool   // whether the next edge is dotted: it is taken only when a task fails
+	b     strings.Builder
+	edges []string
+	n     int
+}
+
+// incoming is the edge into the next node, when it says more than the node's own condition.
+type incoming struct {
+	label  string
+	dotted bool // taken only when a task fails
 }
 
 func renderFlow(items []item) string {
 	f := &flow{}
 	f.b.WriteString("flowchart TB\n")
-	f.walk(items, "", 1)
+	f.walk(items, "", 1, incoming{})
 	for _, e := range f.edges {
 		f.b.WriteString("  " + e + "\n")
 	}
@@ -58,24 +77,25 @@ func (f *flow) line(depth int, s string) {
 	f.b.WriteString(strings.Repeat("  ", depth) + s + "\n")
 }
 
-// walk draws the items after the node last, and returns the last node it drew.
-func (f *flow) walk(items []item, last string, depth int) string {
+// walk draws the items after the node last, and returns the last node it drew; in is the edge into the first node.
+func (f *flow) walk(items []item, last string, depth int, in incoming) string {
 	for _, it := range items {
 		if it.phase != nil {
-			last = f.phase(it, last, depth)
+			last = f.phase(it, last, depth, in)
+			in = incoming{}
 			continue
 		}
 		id := f.id("n")
-		shape := shapes[it.kind]
-		f.line(depth, id+shape[0]+escape(it.label)+shape[1]+":::"+string(it.kind))
+		open, closing := shapeOf(it.kind)
+		f.line(depth, id+open+escape(it.label)+closing+":::"+string(it.kind))
 		label, arrow := it.when, "-->"
-		if f.pending != "" {
-			label = f.pending
+		if in.label != "" {
+			label = in.label
 		}
-		if f.dotted {
+		if in.dotted {
 			arrow = "-.->"
 		}
-		f.pending, f.dotted = "", false
+		in = incoming{}
 		if last != "" {
 			if label != "" {
 				arrow += `|"` + escape(label) + `"|`
@@ -87,28 +107,26 @@ func (f *flow) walk(items []item, last string, depth int) string {
 	return last
 }
 
-func (f *flow) phase(it item, last string, depth int) string {
+func (f *flow) phase(it item, last string, depth int, in incoming) string {
 	p := it.phase
 	if it.when != "" {
-		f.pending = it.when
+		in.label = it.when
 	}
 	if p.title == "" && p.rescue == nil {
-		last = f.walk(p.items, last, depth)
+		last = f.walk(p.items, last, depth, in)
 	} else {
 		f.line(depth, "subgraph "+f.id("p")+` ["`+escape(p.title)+`"]`)
-		last = f.walk(p.items, last, depth+1)
+		last = f.walk(p.items, last, depth+1, in)
 		f.line(depth, "end")
 	}
-	f.pending = ""
 	if p.rescue != nil {
 		f.line(depth, "subgraph "+f.id("p")+` ["If a task fails"]`)
-		f.pending, f.dotted = "a task fails", true
-		f.walk(p.rescue, last, depth+1)
+		f.walk(p.rescue, last, depth+1, incoming{"a task fails", true})
 		f.line(depth, "end")
 	}
 	if p.always != nil {
 		f.line(depth, "subgraph "+f.id("p")+` ["Always, at the end"]`)
-		last = f.walk(p.always, last, depth+1)
+		last = f.walk(p.always, last, depth+1, incoming{})
 		f.line(depth, "end")
 	}
 	return last
@@ -153,7 +171,7 @@ func playbookPage(dir, path string) (string, error) {
 	fmt.Fprintf(&b, "This page is generated from `playbooks/%s.yml` in the host collection and the task files it runs: their header comments, task names and modules.\n\n", name)
 	b.WriteString("## Reading the diagrams\n\n")
 	b.WriteString("Each diagram runs top to bottom, in the order the tasks run. A check ends the host's run where it stands when it fires; otherwise the run goes on down. An arrow's label is when the next step runs, and a dotted arrow is taken only when a task fails. A box is a block or an included task file.\n\n")
-	b.WriteString(legend)
+	b.WriteString(legend())
 	if len(units) > 1 {
 		b.WriteString("\n## The roles in order\n\n")
 		var lines []string
@@ -164,11 +182,7 @@ func playbookPage(dir, path string) (string, error) {
 		for i := range units {
 			chain = append(chain, fmt.Sprintf("r%d", i+1))
 		}
-		body := "flowchart TB\n" + strings.Join(lines, "\n") + "\n"
-		if len(chain) > 1 {
-			body += "  " + strings.Join(chain, " --> ") + "\n"
-		}
-		b.WriteString(mermaid(body))
+		b.WriteString(mermaid("flowchart TB\n" + strings.Join(lines, "\n") + "\n  " + strings.Join(chain, " --> ") + "\n"))
 	}
 	for _, u := range units {
 		fmt.Fprintf(&b, "\n## %s\n\n", u.name)

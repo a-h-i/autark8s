@@ -22,6 +22,10 @@
 # - a host reaches the other from a pod address, reaches a pod address on the other with its own address unchanged,
 #   and reaches the other over IPv6 link-local: what the bridge switches between hosts passes whatever its source
 # - a host's vSwitch address answers only while the host is attached
+# - the workstation routes nothing between the bridge and the vSwitch: a host not attached does not reach an attached
+#   host's vSwitch address through the gateway, nor the attached host the other's public address from its vSwitch
+#   address, while the workstation reaches both addresses and each host reaches the other's public address through
+#   the gateway; a probe whose SSH or route fails fails its check
 # - a packet a host sends with a source address outside the network's ranges is dropped, and so is IPv6 it sends
 #   through the workstation
 # - TCP and UDP a host sends from port 1000 to network 8 (203.0.113.1/24) arrive masqueraded, from port 1024 or above,
@@ -238,6 +242,64 @@ answers() {
   done
 }
 
+# routed_tcp <host> <target> <via> [source]: connects from a host to <target>'s port 22 through a /32 route via <via>.
+# Returns 0 when it connects, 1 when it times out, and 2, saying why, when SSH or the route fails.
+routed_tcp() {
+  local host=$1 target=$2 via=$3 source=${4:-} status
+  host_ssh "$host" "ip route add $target/32 via $via${source:+ src $source} || exit 5; timeout 3 bash -c '</dev/tcp/$target/22'; s=\$?; ip route del $target/32 via $via || exit 5; case \$s in 0) exit 0 ;; 124) exit 3 ;; *) exit 4 ;; esac"
+  status=$?
+  case $status in
+    0) return 0 ;;
+    3)
+      echo "the connection from $host to $target timed out"
+      return 1
+      ;;
+    4) echo "the connection from $host to $target failed before it timed out" ;;
+    5) echo "$host could not add or remove its route to $target via $via" ;;
+    *) echo "SSH to $host failed with status $status" ;;
+  esac
+  return 2
+}
+
+# crosses <direction>: whether a TCP connection crosses the workstation, as routed_tcp returns it.
+# to-vswitch: host 2 connects to host 1's vSwitch address through the gateway, and host 1 answers on the bridge.
+# from-vswitch: host 1 connects from its vSwitch address to host 2's public address through the vSwitch's gateway,
+# and host 2 answers on the bridge, to host 1's public address as the next hop.
+# to-public and from-public, the controls: the same through the gateway to the other host's public address, which
+# the workstation routes back onto the bridge.
+crosses() {
+  local public vswitch status
+  public=$(host_address 2) vswitch=$(host_vswitch_address 1)
+  case $1 in
+    to-vswitch) routed_tcp "$public" "$vswitch" "$gateway" ;;
+    to-public) routed_tcp "$public" "$(host_address 1)" "$gateway" ;;
+    from-public) routed_tcp "$(host_address 1)" "$public" "$gateway" ;;
+    from-vswitch)
+      if ! host_ssh "$public" "ip route add $vswitch/32 via $(host_address 1)"; then
+        echo "host 2 could not add its route to $vswitch"
+        return 2
+      fi
+      routed_tcp "$(host_address 1)" "$public" "$vswitch_gateway" "$vswitch"
+      status=$?
+      if ! host_ssh "$public" "ip route del $vswitch/32 via $(host_address 1)"; then
+        echo "host 2 could not remove its route to $vswitch"
+        status=2
+      fi
+      return "$status"
+      ;;
+  esac
+}
+
+# does_not_cross <direction>: passes when the connection timed out; fails when it crossed or the probe failed.
+does_not_cross() {
+  crosses "$1"
+  case $? in
+    0) echo "it crossed the workstation" ;;
+    1) return 0 ;;
+  esac
+  return 1
+}
+
 # dropped <family>: how many packets the network's rules of a family have dropped.
 dropped() {
   sudo nft list table "$1" "autark8s_dev_$network" | awk '/drop/ { for (i = 1; i < NF; i++) if ($i == "packets") n += $(i + 1) } END { print n + 0 }'
@@ -404,7 +466,8 @@ stop_processes() {
 cleanup() {
   stop_processes
   if [[ -n $probe ]]; then sudo kill "$probe" 2>/dev/null; fi
-  if $loaded_br_netfilter; then sudo modprobe -r br_netfilter; fi
+  # rmmod, not modprobe -r: that also unloads the bridge module, which deletes every bridge, Docker's included.
+  if $loaded_br_netfilter; then sudo rmmod br_netfilter; fi
   if $installed; then
     networks_removed || return
     if $keep; then
@@ -573,6 +636,11 @@ done
 vswitch_failed=$failed
 check "after attaching, host 1's vSwitch address answers" answers "$(host_vswitch_address 1)"
 check_not "host 2, not attached, does not answer on the vSwitch" ping -c 1 -W 2 "$(host_vswitch_address 2)"
+check "the workstation reaches host 2's public address" answers "$(host_address 2)"
+check "host 2 reaches host 1's public address through the gateway" crosses to-public
+check "host 1 reaches host 2's public address through the gateway" crosses from-public
+check "host 2, not attached, does not reach host 1's vSwitch address through the gateway" does_not_cross to-vswitch
+check "host 1 does not reach host 2's public address from its vSwitch address through the vSwitch's gateway" does_not_cross from-vswitch
 request 204 "attach host 2" PUT "/v1/networks/$network/vswitches/$vlan/uplinks/2"
 check "host 1 reaches host 2 on the vSwitch" host_ssh "$(host_address 1)" "timeout 5 bash -c '</dev/tcp/$(host_vswitch_address 2)/22'"
 ((failed == vswitch_failed)) || show_vswitch

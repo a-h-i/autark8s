@@ -68,8 +68,8 @@ func layoutLayer(l Layer, alsoPrefix string, chipsWidth float64) (layerLayout, e
 	rows := max(1, (len(l.Components)+chipsPerRow-1)/chipsPerRow)
 	chipsBottom := layerPadTop + float64(rows)*(chipHeight+chipGap) - chipGap
 	lay := layerLayout{rows: rows, height: chipsBottom + layerPadBottom, alsoTop: chipsBottom + alsoGap}
-	if len(l.Also) > 0 {
-		lines, err := wrapAlso(alsoPrefix, l.Also, chipsWidth)
+	if len(l.Plumbing) > 0 {
+		lines, err := wrapAlso(alsoPrefix, l.Plumbing, chipsWidth)
 		if err != nil {
 			return layerLayout{}, fmt.Errorf("layer %s: %w", l.Title, err)
 		}
@@ -91,7 +91,7 @@ func renderLayers(view LayersView, logos logoSource) ([]byte, error) {
 	layouts := make([]layerLayout, len(view.Layers))
 	total := layersTop
 	for i, l := range view.Layers {
-		lay, err := layoutLayer(l, view.AlsoPrefix, chipsRight-chipsLeft)
+		lay, err := layoutLayer(l, view.PlumbingPrefix, chipsRight-chipsLeft)
 		if err != nil {
 			return nil, err
 		}
@@ -140,16 +140,16 @@ func renderLayers(view LayersView, logos logoSource) ([]byte, error) {
 // drawBoxLabel centres a component's name in its box, or puts it after the logo when it has one, shrinking it to fit.
 func drawBoxLabel(c *canvas, logos logoSource, x, y, w, h float64, comp Component, size float64, weight int) error {
 	if comp.Logo == "" {
-		c.text(x+w/2, y+h/2+size*0.35, comp.Name, textOpts{size: size, weight: weight, anchor: "middle", fill: roleText})
+		c.text(x+w/2, y+h/2+size*0.35, comp.Label, textOpts{size: size, weight: weight, anchor: "middle", fill: roleText})
 		return nil
 	}
 	left, top := x+logoPad, y+(h-iconSize)/2
-	size = min(size, (w-logoPad-iconSize-logoGap-8)/textWidth(comp.Name, 1))
+	size = min(size, (w-logoPad-iconSize-logoGap-8)/textWidth(comp.Label, 1))
 	icon, err := logos.draw(comp.Logo, left, top)
 	if err != nil {
-		return fmt.Errorf("%s: %w", comp.Name, err)
+		return fmt.Errorf("%s: %w", comp.Label, err)
 	}
 	c.raw(icon)
-	c.text(left+iconSize+logoGap, y+h/2+size*0.35, comp.Name, textOpts{size: size, weight: weight, fill: roleText})
+	c.text(left+iconSize+logoGap, y+h/2+size*0.35, comp.Label, textOpts{size: size, weight: weight, fill: roleText})
 	return nil
 }
