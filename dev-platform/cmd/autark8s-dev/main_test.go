@@ -131,6 +131,16 @@ func TestWithoutTheEngineItSaysHowToInstallIt(t *testing.T) {
 	}
 }
 
+func TestACommandEndsWithItsContext(t *testing.T) {
+	requests := fakeEngine(t, answer(dev))
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	var stdout, stderr bytes.Buffer
+	if status := run(ctx, []string{"namespace", "up", "dev"}, &stdout, &stderr); status != 1 || len(*requests) != 0 {
+		t.Fatalf("exit %d, sent %+v: %q", status, *requests, stderr.String())
+	}
+}
+
 func TestWrongUseSendsNothing(t *testing.T) {
 	requests := fakeEngine(t, answer(dev))
 	for _, args := range [][]string{
