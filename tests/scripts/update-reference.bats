@@ -21,7 +21,7 @@ setup() {
 #!/usr/bin/env bash
 { printf '%s\n' "$*" "$PWD" "${MISE_CEILING_PATHS:-}" "${MISE_TRUSTED_CONFIG_PATHS:-}"; read -r -t 1 line && echo "stdin: $line"; } >"$CLI_LOG"
 to=$3
-pin() { sed -i "s/^version = .*/version = \"$1\"/" mise.toml; }
+pin() { sed "s/^version = .*/version = \"$1\"/" mise.toml >mise.toml.new && mv mise.toml.new mise.toml; }
 case $UPDATE in
   current) echo "already on $to"; exit 0 ;;
   fail) pin "$to"; echo "cosign does not verify ghcr.io/a-h-i/autark8s/kubernetes:$to" >&2; exit 1 ;;
