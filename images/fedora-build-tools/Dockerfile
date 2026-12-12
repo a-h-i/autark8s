@@ -5,7 +5,7 @@
 
 # The release the image builds for; Renovate moves the tag and the digest.
 # Fedora's own registry keeps a digest after the tag moves on; quay.io drops it within a day.
-ARG BASE=registry.fedoraproject.org/fedora:45@sha256:2a8cb8540118875bb5b48ffba9c8a670e2a8bcd61153856a5f8a46158e001104
+ARG BASE=registry.fedoraproject.org/fedora:45@sha256:b3b438b89e562a9a3a9b4fb0fc3ad011a9e251dc9d4212d4bc0f0d18ec407fc7
 
 FROM ${BASE}
 # Upgraded at build, so the image has the release's errata without a pin per package.
