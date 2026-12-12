@@ -558,7 +558,7 @@ console_size() {
 # console alone: nothing contacts the server meanwhile, not even ARP.
 kernel_unheard() {
   local console=$record/servers/$1/console.log offset=$2 start=$SECONDS
-  until tail -c +$((offset + 1)) "$console" | grep -aq 'Linux version'; do
+  until grep -aq 'Linux version' < <(tail -c +$((offset + 1)) "$console"); do
     ((SECONDS - start < 60)) || {
       echo "no kernel after 60 s: $(($(console_size "$1") - offset)) bytes of console since the start"
       return 1
