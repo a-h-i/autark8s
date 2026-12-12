@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 )
 
@@ -26,7 +27,12 @@ func renderCommand() *cobra.Command {
 				return err
 			}
 			if !check {
-				return flags.RenderSOPS(cmd.OutOrStdout(), root)
+				change, err := project.RenderSOPS(root)
+				if err != nil {
+					return err
+				}
+				report.SOPS(cmd.OutOrStdout(), change)
+				return nil
 			}
 			current, err := project.SOPSIsCurrent(root)
 			if err != nil {

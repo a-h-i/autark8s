@@ -17,6 +17,7 @@
       ip={{ install_verdict.facts.uplink.address }}::{{ install_verdict.facts.uplink.gateway }}:{{
       install_verdict.facts.uplink.netmask }}:{{ inventory_hostname }}:inst0:none
       {{ install_verdict.facts.uplink.dns | map('regex_replace', '^', 'nameserver=') | join(' ') }}
+      systemd.gpt_auto=0
       {{ install_installer_args }}
 
 - name: Write the kickstart without the passphrase

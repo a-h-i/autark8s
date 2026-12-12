@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -134,6 +135,20 @@ func TestATooLongCaptionFailsAndNamesTheCluster(t *testing.T) {
 	}
 }
 
+func TestATooWideLegendFails(t *testing.T) {
+	dir := topologyDir(t, map[string]string{"x": cluster("x", 1, "host-1")})
+	topo, err := loadTopology(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := overviewConfig("x")
+	cfg.Legend = Legend{Host: strings.Repeat("h", 60), Node: strings.Repeat("n", 60), Cluster: strings.Repeat("c", 60)}
+	_, err = renderOverview(cfg, topo)
+	if err == nil || !strings.Contains(err.Error(), "the legend needs") {
+		t.Fatalf("want a legend too wide error, got %v", err)
+	}
+}
+
 func TestATooLongClusterNameFailsWithAHintAboutTheName(t *testing.T) {
 	name := strings.Repeat("n", 40)
 	dir := topologyDir(t, map[string]string{"x": cluster(name, 1, "host-1")})
@@ -233,6 +248,22 @@ func TestLayersWrapChipsToASecondRowAndGrowTheLayer(t *testing.T) {
 	}
 	if !strings.Contains(string(out), `height="104"`) {
 		t.Fatalf("a two-row layer is not 104 high:\n%s", out)
+	}
+}
+
+func TestALayerWithNoComponentsIsAsTallAsItsToolChip(t *testing.T) {
+	cfg := layersConfig("l.svg")
+	cfg.Layers = []Layer{{Title: "Empty", Tool: Component{Label: "tool"}}}
+	out, err := renderLayers(cfg, logoSource{assets: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`<rect x="20" y="42" width="840" height="([0-9.]+)"`).FindStringSubmatch(string(out))
+	if m == nil {
+		t.Fatalf("no layer rect in %s", out)
+	}
+	if h, _ := strconv.ParseFloat(m[1], 64); h < chipHeight {
+		t.Fatalf("layer height %v is shorter than its tool chip %v", h, chipHeight)
 	}
 }
 

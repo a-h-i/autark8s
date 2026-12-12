@@ -13,6 +13,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/admin"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/cluster"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/host"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/sops"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/state"
 )
@@ -35,6 +36,6 @@ func New(version string) *cobra.Command {
 		SilenceErrors: true,
 	}
 	flags.AddProject(cmd)
-	cmd.AddCommand(initCommand(version), generateCommand(version), updateCommand(version), add.Command(), admin.Command(), cluster.Command(), state.Command(), sops.Command())
+	cmd.AddCommand(initCommand(version), generateCommand(version), updateCommand(version), add.Command(), admin.Command(), cluster.Command(), host.Command(), state.Command(), sops.Command())
 	return cmd
 }

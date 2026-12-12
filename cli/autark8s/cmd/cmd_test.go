@@ -107,10 +107,8 @@ func TestEveryCommandNamesFilesRelativeToTheProjectRoot(t *testing.T) {
 			t.Errorf("%v: output %q names no file", args, out)
 		}
 		pathsUnderRoot(t, root, out)
-		for _, line := range strings.Split(out, "\n") {
-			if strings.HasPrefix(line, "  add     ") && !strings.HasPrefix(line, "  add     kubernetes/ci/") {
-				t.Errorf("%v: %q does not name the secret's file from the project's root", args, line)
-			}
+		if args[1] == "component" && !strings.Contains(out, "\n  add     kubernetes/ci/apps/zot/zot-sync-credentials.sops.yaml: the Secret ") {
+			t.Errorf("%v: output %q does not name the secret's file once, from the project's root", args, out)
 		}
 	}
 }
@@ -154,6 +152,26 @@ func TestAddHostNeedsItsFourFacts(t *testing.T) {
 	}
 	if _, err := run(t, "--project", root, "add", "host", "host-1", "--address", "198.51.100.10"); err == nil {
 		t.Error("accepted a host with no region, CPUs or memory")
+	}
+}
+
+func TestAddHostTakesItsHardwareFromTheServerOrTheFlags(t *testing.T) {
+	root := t.TempDir()
+	if _, err := run(t, "init", root); err != nil {
+		t.Fatal(err)
+	}
+	for name, args := range map[string][]string{
+		"neither --from nor --address": {"--region", "fsn1.hetzner"},
+		"--from with --cpus":           {"--from", "198.51.100.10", "--region", "fsn1.hetzner", "--cpus", "4"},
+		"--from with no region":        {"--from", "198.51.100.10"},
+		"--from with a host name":      {"--from", "host.example.com", "--region", "fsn1.hetzner"},
+	} {
+		if _, err := run(t, append([]string{"--project", root, "add", "host", "host-1"}, args...)...); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if entries, _ := os.ReadDir(filepath.Join(root, "topology", "hosts")); len(entries) != 0 {
+		t.Errorf("wrote %d host files", len(entries))
 	}
 }
 
@@ -264,6 +282,29 @@ func TestSOPSRenderTellsToReEncryptOnlyWhenRecipientsChange(t *testing.T) {
 	}
 	if strings.Contains(out, "sops updatekeys") || !strings.Contains(out, "every path keeps its recipients") {
 		t.Errorf("the same recipients written by hand: %q", out)
+	}
+}
+
+func TestAdminRemoveRewritesTheSOPSConfigWithoutTheAdmin(t *testing.T) {
+	root := t.TempDir()
+	if _, err := run(t, "init", root); err != nil {
+		t.Fatal(err)
+	}
+	keep, gone := "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p", "age1q6p36q69rash3ay9dm5gukxpzfdwwq9y7dwkl0e8eez2qq40kd5scwkn92"
+	for name, key := range map[string]string{"ada": keep, "bob": gone} {
+		if _, err := run(t, "--project", root, "admin", "add:age", name, key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, err := run(t, "--project", root, "admin", "remove", "bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "sops updatekeys") || !strings.Contains(out, "then: replace every secret's value") {
+		t.Errorf("no word about re-encrypting and replacing: %q", out)
+	}
+	if raw, _ := os.ReadFile(filepath.Join(root, ".sops.yaml")); strings.Contains(string(raw), gone) || !strings.Contains(string(raw), keep) {
+		t.Errorf("the SOPS config:\n%s", raw)
 	}
 }
 

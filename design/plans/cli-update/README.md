@@ -6,7 +6,7 @@ A plan, not a description of the repo: nothing here is built yet.
 
 **State:** decided in outline (below); the open question is at the end. The iterations: [iterations.md](iterations.md).
 
-**Built for what releases need now, designed to extend.** A snapshot is an ordered list of steps behind one interface. Moving the pins, adding a missing file from content the snapshot carries, writing a block into a file in place, ending an update at a version that deploys on its own, a stop for the operator, and the three-way merge of a file whose base and new content the snapshot carries are built now; templates fetched from the tags are built when a release first needs them.
+**Built for what releases need now, designed to extend.** A snapshot is an ordered list of steps behind one interface. Moving the pins, adding a missing file from content the snapshot carries, writing a block into a file in place, ending an update at a version that deploys on its own, a stop for the operator, and the three-way merge of a file whose base and new content the snapshot carries are built now; the merge of a file rendered from a template, from an older template the snapshot carries, is built when a release first needs it.
 
 ## The problem
 
@@ -32,7 +32,7 @@ A plan, not a description of the repo: nothing here is built yet.
   - **A changed default is written in place.** A default that changes, or becomes required and explicit, is written into the file that holds it: a key added to a structured file, with `yq`.
   - **A file whose shape changed is merged three ways** ([below](#the-three-way-merge)). The base is the file as the release before shipped it, "theirs" as the version ships it, "ours" the adopter's file. `git merge-file` merges them. What it can't merge is left as a merge conflict, in the file, with git's markers, and the update stops.
   - **A step the operator must do:** the snapshot stops and says what to do ([below](#stop-continue-and-abort)).
-- **Templates come from the tags, once a merge needs a rendered file.** Until then, the snapshot carries the base and the new content of each file it merges, as it carries a file it adds: it works for a file that is the same in every project, such as a starter file with no template. A file rendered from a template differs per project, so its base is rendered from the older release's template, fetched from that release's tag on GitHub; the CLI carries only its own. The new CLI then renders an old template, so the data a template reads (fields like `.Release`, functions like `.Module`) becomes a contract: a field or function is only ever added, never renamed or changed in meaning. Each family of templates has its own data and delimiters (`starter/` uses `[[ ]]` on `Tools`, `tofu/` uses `{{ }}` on `TofuRoot`), and the contract holds per family.
+- **A snapshot carries the older templates it merges from.** A merge step carries the base and the new content of each file it merges, as it carries a file it adds: that works for a file that is the same in every project, such as a starter file with no template. A file rendered from a template differs per project, so its base is rendered with the project's values from the older release's template, which the snapshot carries, embedded in the CLI and frozen with it. Nothing is fetched from a tag: an update needs no network to merge, and a carried template can't change after its release. Only the templates a merge step needs are carried, not every release's. The new CLI renders an old template, so the data a template reads (fields like `.Release`, functions like `.Module`) becomes a contract: a field or function is only ever added, never renamed or changed in meaning. Each family of templates has its own data and delimiters (`starter/` uses `[[ ]]` on `Tools`, `tofu/` uses `{{ }}` on `TofuRoot`), and the contract holds per family.
 - **Every pin names one release before `update` starts.** It reads every pin above; when they name different releases, it refuses and lists each pin with the release it names.
 - **The CLI moves itself first.** It reads the release the project pins from `mise.toml`'s `autark8s` version, and finds the newest full release from GitHub's releases; `--to <tag>` names another, newer one. The versions between are the full releases on GitHub between the pin and the target, then the target; release candidates are taken only as the target, by `--to`. A version with no snapshot in the registry gets the pseudo snapshot. A release in the range that GitHub no longer lists stops `update` before it changes anything, with an error naming the missing release and the two it falls between. When it is not the target's CLI, it verifies the target's CLI ([below](#what-update-verifies)), runs it (`autark8s update …`) and leaves the rest to it, so every snapshot up to the target is there. It runs inside the project, where `mise.toml`'s `[tool_alias]` names the CLI (spike, below). The run it starts carries an environment variable that marks it as the target's run: one so marked never starts another, and fails if it is not the target's CLI. Every `update`, `--continue` and `--abort` does the same.
 - **The work goes on a branch.** `update` refuses a tree with uncommitted changes to tracked files; untracked files don't count. It makes `deps/autark8s` from `HEAD`, or `deps/autark8s-1`, `-2`, … when that name is taken, and checks it out.
@@ -130,7 +130,8 @@ A plan, not a description of the repo: nothing here is built yet.
 
 - **Files the platform owns, rewritten whole by `update`,** with an extension point for the adopter's additions: rejected. The adopter owns every file, and the platform forces nothing on them.
 - **Merging the branch as is, when a release in it can't be skipped:** rejected. The clusters would jump over that release.
-- **Every release's templates inside the CLI:** rejected. The binary would grow with each release, and the tags already hold them.
+- **Every release's templates inside the CLI:** rejected. The binary would grow with each release; a snapshot carries only the templates its merges need.
+- **The older templates fetched from the release's tag:** rejected. An update would need GitHub to merge a file, and a tag can change after its release.
 - **The old release's CLI rendering the base:** rejected. v0.0.1 and v0.0.2 can't render a file without writing it into a project.
 - **Regenerating every file at each version:** rejected. A file changes only when its release needs it; the rest is the adopter's.
 - **Merging the files once, from the first release to the last:** rejected. A snapshot is written against its own version's files, so each version's files are settled before the next runs.
@@ -140,7 +141,7 @@ A plan, not a description of the repo: nothing here is built yet.
 
 ## Open questions
 
-- **A value a three-way merge needs to render an old template,** once templates are fetched from the tags, that the project no longer holds: whether `update` stops and asks the operator, or the snapshot supplies it.
+- **A value a three-way merge needs to render an old template** that the project no longer holds: whether `update` stops and asks the operator, or the snapshot supplies it.
 
 ## Spike: `mise exec` for the target's CLI
 

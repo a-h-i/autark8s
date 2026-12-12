@@ -1,0 +1,97 @@
+== meminfo
+MemTotal:        4011584 kB
+MemFree:         3777256 kB
+MemAvailable:    3714860 kB
+Buffers:           12160 kB
+Cached:            98560 kB
+SwapCached:            0 kB
+Active:           106528 kB
+Inactive:          35024 kB
+Active(anon):      31304 kB
+Inactive(anon):        0 kB
+Active(file):      75224 kB
+Inactive(file):    35024 kB
+Unevictable:           0 kB
+Mlocked:               0 kB
+SwapTotal:             0 kB
+SwapFree:              0 kB
+Dirty:               540 kB
+Writeback:             0 kB
+AnonPages:         31004 kB
+Mapped:            34596 kB
+Shmem:               520 kB
+KReclaimable:      11516 kB
+Slab:              41440 kB
+SReclaimable:      11516 kB
+SUnreclaim:        29924 kB
+KernelStack:        1776 kB
+PageTables:         1512 kB
+SecPageTables:         0 kB
+NFS_Unstable:          0 kB
+Bounce:                0 kB
+WritebackTmp:          0 kB
+CommitLimit:     2005792 kB
+Committed_AS:      60204 kB
+VmallocTotal:   34359738367 kB
+VmallocUsed:       11488 kB
+VmallocChunk:          0 kB
+Percpu:              840 kB
+HardwareCorrupted:     0 kB
+AnonHugePages:      4096 kB
+ShmemHugePages:        0 kB
+ShmemPmdMapped:        0 kB
+FileHugePages:         0 kB
+FilePmdMapped:         0 kB
+Unaccepted:            0 kB
+HugePages_Total:       0
+HugePages_Free:        0
+HugePages_Rsvd:        0
+HugePages_Surp:        0
+Hugepagesize:       2048 kB
+Hugetlb:               0 kB
+DirectMap4k:       66848 kB
+DirectMap2M:     4122624 kB
+DirectMap1G:     2097152 kB
+== cpus
+# The following is the parsable format, which can be fed to other
+# programs. Each different item in every column has an unique ID
+# starting usually from zero.
+# CPU,Core
+0,0
+1,1
+== drives
+{
+   "blockdevices": [
+      {
+         "name": "nvme0n1",
+         "size": 15032385536,
+         "rota": false,
+         "model": "QEMU NVMe Ctrl",
+         "type": "disk",
+         "tran": "nvme"
+      },{
+         "name": "nvme2n1",
+         "size": 2147483648,
+         "rota": false,
+         "model": "QEMU NVMe Ctrl",
+         "type": "disk",
+         "tran": "nvme"
+      },{
+         "name": "nvme1n1",
+         "size": 2147483648,
+         "rota": false,
+         "model": "QEMU NVMe Ctrl",
+         "type": "disk",
+         "tran": "nvme"
+      }
+   ]
+}
+== by-id
+ata-QEMU_DVD-ROM_QM00001 sr0
+nvme-QEMU_NVMe_Ctrl_VMDATA0001 nvme1n1
+nvme-QEMU_NVMe_Ctrl_VMDATA0002 nvme2n1
+nvme-QEMU_NVMe_Ctrl_VMSYS0001 nvme0n1
+== route
+[{"dst":"default","gateway":"10.0.2.2","dev":"enp0s4","protocol":"static","flags":[]}]
+== links
+[{"ifindex":1,"ifname":"lo","flags":["LOOPBACK","UP","LOWER_UP"],"mtu":65536,"qdisc":"noqueue","operstate":"UNKNOWN","linkmode":"DEFAULT","group":"default","txqlen":1000,"link_type":"loopback","address":"00:00:00:00:00:00","broadcast":"00:00:00:00:00:00"},{"ifindex":2,"ifname":"enp0s4","flags":["BROADCAST","MULTICAST","UP","LOWER_UP"],"mtu":1500,"qdisc":"fq_codel","operstate":"UP","linkmode":"DEFAULT","group":"default","txqlen":1000,"link_type":"ether","address":"52:54:00:00:53:01","broadcast":"ff:ff:ff:ff:ff:ff","altnames":["enx525400005301"]}]

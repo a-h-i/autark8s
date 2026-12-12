@@ -146,7 +146,7 @@ func TestCheckAdminSSHKeysNamesEachAdminWhoseKeyIsWrong(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := AddAdminAgeKey(root, "hal", testAge("h")); err != nil {
+	if _, _, err := AddAdminAgeKey(root, "hal", testAge("h")); err != nil {
 		t.Fatal(err)
 	}
 	problems, err := CheckAdminSSHKeys(root)
@@ -167,7 +167,7 @@ func TestCheckAdminSSHKeysNamesEachAdminWhoseKeyIsWrong(t *testing.T) {
 
 func TestCheckAdminAgeKeysNamesEachAdminWhoseKeyIsWrong(t *testing.T) {
 	root := tofuProject(t)
-	if _, err := SetClusterAgeKey(root, "b", testAge("b")); err != nil {
+	if err := setValue(root, []string{"clusters", "b", "age_key"}, testAge("b")); err != nil {
 		t.Fatal(err)
 	}
 	good := testAge("a")

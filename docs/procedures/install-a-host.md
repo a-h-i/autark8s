@@ -16,12 +16,13 @@ When a step fails or refuses, the pages in [docs/troubleshooting/](../troublesho
 The install starts from whatever Linux the server runs: the system installed on its drives, VMs and all, or one that runs from memory, as a provider's rescue system or a network boot does. No drive is erased until the server has jumped into the installer. Before the jump the install changes one thing: it adds the packages the plan names to the running system, which is in memory on a rescue system and on the drives on an installed one.
 
 - The server's only disks are the ones its host file lists: a system booted from a USB stick or from virtual media shows that medium as a disk, and the install refuses it.
-- It needs root over SSH with your key, and `lsblk`, `findmnt`, `ip`, `wipefs` and `pvs`; the dry run says when one is missing.
+- It needs root over SSH with your key, and `lsblk`, `findmnt`, `ip` and `wipefs`; the dry run says when one is missing. Without `pvs` it names no volume group on the drives it erases, and says so.
 - Its kernel must allow `kexec`: the install refuses a system that has it switched off (`kernel.kexec_load_disabled`).
-- A server that is stuck, or whose system the install refuses, starts from a rescue system.
-- It needs `kexec`, `curl`, `cpio`, `sha256sum` and `ssh-keygen` too: where one is missing and the system has `apt-get` or `dnf`, the install adds its package first, as `kexec-tools` in Hetzner's rescue system, and the dry run names the packages.
+- The installer and the new system take the address and gateway the running system has on its uplink, as static settings: the network needs no DHCP. They ask the resolvers the running system's `/etc/resolv.conf` names, or the host's resolvers from the project ([topology.md](../project/topology.md)) where it names only its loopback, as systemd-resolved's `127.0.0.53`; `information` says so.
+- A server that is stuck, or whose system the install refuses, starts from a rescue system, where the provider has one. Without one, see [the way back](../troubleshooting/host-boot-and-unlock.md#the-way-back).
+- It needs `kexec`, `curl`, `cpio`, `sha256sum` and `ssh-keygen` too: where one is missing and the system has `apt-get` or `dnf`, the install adds its package first, as `kexec-tools` in Hetzner's rescue system, and the dry run names the packages. A host autark8s installed has them all already.
 
-To start from a rescue system:
+To start from a rescue system instead:
 
 - **At Hetzner:**
 
@@ -81,13 +82,13 @@ autark8s-unlock <host>
 - After every reboot after the install, run it once. Nothing unlocks a host unattended.
 - `autark8s-ansible reboot <host> --apply` reboots a host and runs the unlock for you.
 
-At Hetzner, compare the installed host with its host file:
+Compare the installed host with its host file:
 
-```
-autark8s-robot host verify <host>
+```sh
+autark8s host pull <host>
 ```
 
-It prints `<host>: the hardware block matches the server.`
+It prints each line of the `hardware` block it changed. `memory_mib` changes by a few MiB when the new kernel counts the memory differently from the system the host file was read from; a changed drive means the host file named the wrong one. Commit the host file. At Hetzner, `autark8s-robot host verify <host>` compares without writing, and leaves `memory_mib` out.
 
 ## 4. The setup
 

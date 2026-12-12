@@ -1,0 +1,17 @@
+hardware:
+  memory_mib: 64081
+  uplink:
+    mac: "00:00:5e:00:53:54"
+  drives:
+    - id: ata-EXAMPLE_HDD_2TB_S0000001
+      capacity_gib: 1863
+      type: hdd
+      model: "EXAMPLE HDD 2TB"
+    - id: ata-EXAMPLE_HDD_2TB_S0000002
+      capacity_gib: 1863
+      type: hdd
+      model: "EXAMPLE HDD 2TB B"
+    - id: nvme-EXAMPLE_NVME_512GB_S0000001
+      capacity_gib: 476
+      type: nvme
+      model: "EXAMPLE NVME 512GB"
