@@ -160,6 +160,21 @@ func TestMissingIncludeFails(t *testing.T) {
 	}
 }
 
+func TestTaskWithAShortModuleNameFails(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "playbooks", "demo.yml"), demoPlay)
+	write(t, filepath.Join(dir, "roles", "demo", "tasks", "main.yml"), "---\n- name: Stop short\n  fail:\n    msg: no\n- fail:\n    msg: no\n")
+	_, err := playbookPage(dir, filepath.Join(dir, "playbooks", "demo.yml"))
+	if err == nil || !strings.Contains(err.Error(), "main.yml") || !strings.Contains(err.Error(), `"Stop short"`) {
+		t.Fatalf("want an error naming main.yml and the task, got %v", err)
+	}
+	write(t, filepath.Join(dir, "roles", "demo", "tasks", "main.yml"), "---\n- fail:\n    msg: no\n")
+	_, err = playbookPage(dir, filepath.Join(dir, "playbooks", "demo.yml"))
+	if err == nil || !strings.Contains(err.Error(), "with keys fail") {
+		t.Fatalf("want an error naming the task's keys, got %v", err)
+	}
+}
+
 func TestWritePagesRemovesStalePages(t *testing.T) {
 	dir, out := t.TempDir(), t.TempDir()
 	write(t, filepath.Join(dir, "playbooks", "demo.yml"), demoPlay)
