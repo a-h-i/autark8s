@@ -6,14 +6,11 @@ package project
 import (
 	"bytes"
 	"embed"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"text/template"
-
-	"gopkg.in/yaml.v3"
 
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
@@ -106,18 +103,9 @@ func AddClusterKubernetes(root string, k KubernetesFolder) ([]string, error) {
 	if err := k.validate(); err != nil {
 		return nil, err
 	}
-	file := filepath.Join(root, "topology", "clusters", k.Cluster+".yaml")
-	raw, err := os.ReadFile(file)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("the project has no cluster %s (%s)", k.Cluster, file)
-	} else if err != nil {
+	cluster, err := topology.ReadCluster(root, k.Cluster)
+	if err != nil {
 		return nil, err
-	}
-	var cluster struct {
-		ID int `yaml:"id"`
-	}
-	if err := yaml.Unmarshal(raw, &cluster); err != nil {
-		return nil, fmt.Errorf("%s: %w", file, err)
 	}
 	k.ID = cluster.ID
 	dir := filepath.Join(root, "kubernetes", k.Cluster)
@@ -141,9 +129,7 @@ func AddClusterKubernetes(root string, k KubernetesFolder) ([]string, error) {
 		paths = append(paths, path)
 	}
 	// A cluster whose nodes have data disks runs TopoLVM from the start.
-	if has, err := topology.HasDataDisks(root, k.Cluster); err != nil {
-		return paths, err
-	} else if has {
+	if cluster.HasDataDisks {
 		if _, err := AddComponent(root, k.Cluster, "infra:topolvm"); err != nil {
 			return paths, err
 		}

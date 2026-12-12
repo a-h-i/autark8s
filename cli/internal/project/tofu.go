@@ -14,6 +14,8 @@ import (
 	"slices"
 	"strings"
 	"text/template"
+
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 //go:embed tofu/*.tmpl
@@ -125,10 +127,7 @@ func AddClusterTofu(root string, t TofuRoot) ([]string, error) {
 	if err := t.validate(); err != nil {
 		return nil, err
 	}
-	topology := filepath.Join(root, "topology", "clusters", t.Cluster+".yaml")
-	if _, err := os.Stat(topology); errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("the project has no cluster %s (%s)", t.Cluster, topology)
-	} else if err != nil {
+	if _, err := topology.ReadCluster(root, t.Cluster); err != nil {
 		return nil, err
 	}
 	dir := filepath.Join(root, "tofu", "clusters", t.Cluster)

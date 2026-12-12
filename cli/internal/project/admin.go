@@ -15,6 +15,8 @@ import (
 	"filippo.io/age"
 	"golang.org/x/crypto/ssh"
 	"gopkg.in/yaml.v3"
+
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 // sshKeyTypes are the kinds of SSH public key an admin may have.
@@ -225,8 +227,8 @@ func RemoveAdmin(root, name string) (bool, SOPSChange, error) {
 // cluster's age recipient and rewrites the SOPS configuration from it. It says whether the project file
 // changed and what the rewrite did.
 func SetClusterAgeKey(root, cluster, recipient string) (bool, SOPSChange, error) {
-	if _, err := os.Stat(filepath.Join(root, "topology", "clusters", cluster+".yaml")); err != nil {
-		return false, SOPSUnchanged, fmt.Errorf("the project has no cluster %s (topology/clusters/%s.yaml)", cluster, cluster)
+	if _, err := topology.ReadCluster(root, cluster); err != nil {
+		return false, SOPSUnchanged, err
 	}
 	if err := ageRecipient(recipient); err != nil {
 		return false, SOPSUnchanged, fmt.Errorf("not an age recipient, as autark8s-cluster-key-init prints it: %w", err)
