@@ -18,7 +18,7 @@ const (
 	missing ownership = iota
 	// leftover: one the daemon began and never marked.
 	leftover
-	// mine: the daemon's, and the caller's.
+	// mine: the daemon's, and the caller's, or the caller is root.
 	mine
 	// othersOwn: the daemon's, and another user's.
 	othersOwn
@@ -68,8 +68,7 @@ func classifyLink(links []Link, link Link, kind, bridge string, uid uint32) owne
 	return mine
 }
 
-// isLeftover says whether a link is one the daemon began and never marked: its kind, on its bridge for a VLAN
-// interface, and nothing else on it yet.
+// isLeftover says whether the daemon began a link and never marked it: its kind, on its bridge, with nothing on it.
 func isLeftover(links []Link, link Link, kind, bridge string) bool {
 	if link.Kind != kind || link.Alias != "" || link.Master != "" || len(link.Addresses) != 0 {
 		return false

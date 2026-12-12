@@ -230,8 +230,7 @@ func (m *Manager) RouteDomain(ctx context.Context, network int, domain string, u
 	return protocol.DomainRoute{Network: network, Resolver: spec.Resolver, Domains: domains}, nil
 }
 
-// RemoveDomain stops sending one domain's names to the resolver of uid's network; with the last one goes the resolver.
-// With the network gone, it is done.
+// RemoveDomain stops routing one domain of uid's network, and the resolver with the last; with no network it is done.
 func (m *Manager) RemoveDomain(ctx context.Context, network int, domain string, uid uint32) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -260,8 +259,7 @@ func (m *Manager) RemoveDomain(ctx context.Context, network int, domain string, 
 	return m.sys.SetDomainRouting(ctx, bridge.Name, current.Resolvers[0], rest)
 }
 
-// RemoveUplink removes a host's tap from uid's network, detached from every vSwitch first; a tap held open is kept.
-// With the network or the tap gone, it is done.
+// RemoveUplink removes a host's tap of uid's network, detached first, unless a VM holds it; with either gone it is done.
 func (m *Manager) RemoveUplink(ctx context.Context, network, host int, uid uint32) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -298,8 +296,7 @@ func (m *Manager) RemoveUplink(ctx context.Context, network, host int, uid uint3
 	return m.sys.DeleteLink(ctx, name)
 }
 
-// RemoveVSwitch removes a VLAN interface of uid's network, with its gateways and every host's attachment to it; with
-// the network gone, it is done.
+// RemoveVSwitch removes a VLAN interface of uid's network, its gateways and attachments; with no network it is done.
 func (m *Manager) RemoveVSwitch(ctx context.Context, network, vlan int, uid uint32) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -417,8 +414,7 @@ func (m *Manager) ownNetwork(ctx context.Context, network int, uid uint32) ([]Li
 	return links, bridge, err
 }
 
-// attachment finds the tap of a host that a vSwitch's VLAN goes on, on uid's network, after putting back its rules.
-// gone says which of the network, the vSwitch and the tap is not there, or is no bridge's port.
+// attachment finds the tap a vSwitch's VLAN goes on, on uid's network; gone names what is not there or no port.
 func (m *Manager) attachment(ctx context.Context, network, vlan, host int, uid uint32) (tap string, gone, err error) {
 	if err := checkVLAN(vlan); err != nil {
 		return "", nil, err
@@ -528,10 +524,9 @@ func (m *Manager) changeGateways(ctx context.Context, link string, added, remove
 	return nil
 }
 
-// applyGateways narrows the network's rules to the gateways that stay, changes the link's addresses, then widens the
-// rules: a removed range is dropped before its address goes, and a bridge made or found without its rules has them
-// before an address is added.
+// applyGateways narrows the network's rules to the gateways that stay, changes the link's addresses, then widens them.
 func (m *Manager) applyGateways(ctx context.Context, network int, link string, added, removed []netip.Prefix) error {
+	// Always first: it also gives a bridge made, or found without its rules, its rules before it holds an address.
 	if err := m.secure(ctx, network, removed); err != nil {
 		return err
 	}
