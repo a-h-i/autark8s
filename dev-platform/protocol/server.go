@@ -101,6 +101,8 @@ type Server struct {
 	Uplink string `json:"uplink"`
 	// Files is the folder of the server's drives, firmware variables, seed drive and console.
 	Files string `json:"files"`
+	// VSwitches are the IDs of the vSwitches the server is attached to.
+	VSwitches []string `json:"vswitches"`
 }
 
 // ServerList is the answer to GET /v1/servers.
