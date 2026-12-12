@@ -93,7 +93,10 @@ func (t TofuRoot) validate() error {
 	case t.DNSResourceGroup != "" && !resourceGroupPattern.MatchString(t.DNSResourceGroup):
 		return fmt.Errorf("resource group %q is not a resource group's name", t.DNSResourceGroup)
 	}
-	return stateLocation{t.StateBucket, t.StateRegion, t.StateEndpoint}.validate()
+	if err := (stateLocation{t.StateBucket, t.StateRegion, t.StateEndpoint}).validate(); err != nil {
+		return fmt.Errorf("state %w", err)
+	}
+	return nil
 }
 
 // AddClusterTofu writes the cluster's OpenTofu root into the project at root: the state's backend,
