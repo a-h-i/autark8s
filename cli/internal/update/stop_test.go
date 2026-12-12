@@ -417,6 +417,23 @@ func TestAStepThatFailsWhenTheStateCannotBeCheckedReportsBoth(t *testing.T) {
 	}
 }
 
+func TestAnUpdateWhileAStepThatFailedAfterContinueIsInHandNamesThatVersion(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	failed := false
+	snapshots := stopsAt("v0.0.4", false)
+	snapshots["v0.0.5"] = update.Snapshot{Steps: []update.Step{stepFailsOnce{&failed}}}
+	o := update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4", "v0.0.5"), Snapshots: snapshots, Yes: true}
+	stoppedAtV004(t, root, o)
+	if _, err := runWith(t, root, o, update.Continue); err == nil {
+		t.Fatal("the step did not fail")
+	}
+
+	res, err := runUpdate(t, root, o)
+	if !errors.Is(err, update.ErrStopped) || !strings.Contains(res.out, "an update is stopped at v0.0.5 on branch deps/autark8s") {
+		t.Errorf("error %v, output:\n%s", err, res.out)
+	}
+}
+
 func TestContinueRefusesWhenTheOperatorCommittedTheFixAndSaysHowToUndoIt(t *testing.T) {
 	root := newProject(t, pinned, "a")
 	start := git(t, root, "rev-parse", "HEAD")

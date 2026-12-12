@@ -76,21 +76,35 @@ type state struct {
 	// From is the release the project pinned when the update started.
 	From   string
 	Target string
-	// Stopped is the version left uncommitted, empty once it is committed; Todo the versions not yet committed; Taken the committed ones.
-	Stopped string
 	// Head is the commit the state was saved at.
-	Head    string
+	Head string
+	// Todo are the versions not yet committed, the one in hand included until it stops; Taken the committed ones.
 	Todo    []string
 	Taken   []string
 	Digests map[string]string
 	Mirrors []mirrorRef
-	// Named are the files the stop named; Changed those the stopped version's steps changed.
-	Named []string
+	// Pending is the version in hand, uncommitted; nil when there is none.
+	Pending *pending `json:",omitempty"`
+}
+
+// pending is a version whose steps have run, or begun to, and that is not committed.
+type pending struct {
+	Version string
+	// Stopped says a step stopped the version, so --continue commits it; otherwise its steps run again.
+	Stopped bool
+	// Named are the files the stop named; Changed those the version's steps changed.
+	Named   []string
+	Changed []string
 	// UntrackedBefore are the untracked files there were before the version's steps ran.
 	UntrackedBefore []string
-	HaveBefore      bool
-	Changed         []string
-	Added           []string
+}
+
+// pending returns the version in hand, or an empty one when there is none.
+func (st *state) pending() pending {
+	if st.Pending == nil {
+		return pending{}
+	}
+	return *st.Pending
 }
 
 const stateDir = "autark8s-update"

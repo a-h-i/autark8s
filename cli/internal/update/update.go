@@ -141,17 +141,17 @@ func Run(o Options) error {
 func (o Options) proceed(st *state) error {
 	for len(st.Todo) > 0 {
 		v := st.Todo[0]
-		if !st.HaveBefore {
+		if st.Pending == nil {
 			before, err := gitFiles(o.Root, "ls-files", "--others", "--exclude-standard")
 			if err != nil {
 				return err
 			}
-			st.UntrackedBefore, st.HaveBefore = before, true
+			st.Pending = &pending{Version: v, UntrackedBefore: before}
 		}
 		changed, stopped, err := o.apply(st, v)
-		changed = unionOf(st.Changed, changed)
+		changed = unionOf(st.Pending.Changed, changed)
 		if err != nil {
-			st.Changed = changed
+			st.Pending.Changed = changed
 			if serr := st.saveIfStored(o.Root); serr != nil {
 				return errors.Join(fmt.Errorf("%s: %w", v, err), serr)
 			}
@@ -179,7 +179,7 @@ func (o Options) proceed(st *state) error {
 // committed records a version as taken and says whether it ends the update.
 func (o Options) committed(st *state, v string) bool {
 	fmt.Fprintf(o.Out, "committed %s\n", v)
-	st.Stopped, st.Named, st.Changed, st.UntrackedBefore, st.HaveBefore = "", nil, nil, nil, false
+	st.Pending = nil
 	st.Taken = append(st.Taken, v)
 	if v == st.Target || !o.Snapshots.For(v).DeployAlone {
 		return false
