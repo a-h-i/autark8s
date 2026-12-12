@@ -344,6 +344,50 @@ func TestAnImageSwappedAfterItsLastCheckIsNotCopied(t *testing.T) {
 	}
 }
 
+func TestTheImageCheckedIsTheEnginesCopyAndNotTheFileAtThePath(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	spec := w.spec("dev", "web", "198.51.100.10")
+	spec.Drives[0].CapacityGiB = 1
+	small := w.image("small.img", 4096)
+	big := w.image("big.img", 0)
+	if err := os.Truncate(big, 1<<30+1); err != nil {
+		t.Fatal(err)
+	}
+	put := func(from string) {
+		if err := copyFile(from, spec.Image+".next"); err != nil {
+			t.Error(err)
+		}
+		if err := os.Rename(spec.Image+".next", spec.Image); err != nil {
+			t.Error(err)
+		}
+	}
+	firstRead := false
+	w.images.inspected = func(reads int) {
+		if reads == 1 {
+			put(big)
+			firstRead = true
+		}
+	}
+	w.images.reading = func(path string) {
+		if firstRead && path == spec.Image {
+			put(small)
+		}
+	}
+	_, err := w.client.CreateServer(context.Background(), spec)
+	if code(err) != protocol.CodeInvalid || !strings.Contains(fmt.Sprint(err), "the image "+spec.Image+" needs a first drive of 2 GiB") {
+		t.Fatalf("a create whose image grew past its drive after its first read: %v", err)
+	}
+	if strings.Contains(fmt.Sprint(err), w.serverHost.Dir) {
+		t.Fatalf("the refusal names the engine's copy of the image: %v", err)
+	}
+	for _, s := range w.listServers("dev") {
+		if slices.Contains(w.files(s.ID), "drive0.raw") {
+			t.Fatalf("the first drive was written from an image too large for it: %v", w.files(s.ID))
+		}
+	}
+}
+
 func TestARepeatedCreateAnswersTheServer(t *testing.T) {
 	w := newWorld(t)
 	w.mustCreate("dev", "198.51.100.1/24")
@@ -740,14 +784,18 @@ func TestAResetOfAStoppingServerSaysToWaitForTheStop(t *testing.T) {
 	}
 }
 
-// notRegular makes a FIFO, and names a device and a folder: paths that are not a regular file.
+// notRegular makes a FIFO and a link to it, and names a device and a folder: paths that are not a regular file.
 func notRegular(t *testing.T) map[string]string {
 	t.Helper()
 	fifo := filepath.Join(t.TempDir(), "image.fifo")
 	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return map[string]string{"a FIFO": fifo, "a device": "/dev/null", "a folder": t.TempDir()}
+	link := filepath.Join(t.TempDir(), "image.link")
+	if err := os.Symlink(fifo, link); err != nil {
+		t.Fatal(err)
+	}
+	return map[string]string{"a FIFO": fifo, "a link to a FIFO": link, "a device": "/dev/null", "a folder": t.TempDir()}
 }
 
 func TestACreateRefusesAnImageThatIsNotARegularFileBeforeReadingIt(t *testing.T) {

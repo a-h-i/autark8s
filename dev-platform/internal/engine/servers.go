@@ -151,32 +151,6 @@ func printable(text string, most int) bool {
 	return !strings.ContainsFunc(text, func(r rune) bool { return r < ' ' || r > '~' })
 }
 
-// checkImage reads the image named, or the copy of it at path, and holds it to what a server's first drive takes.
-func (e *Engine) checkImage(ctx context.Context, name, path string, capacityGiB int) (Image, error) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return Image{}, fail(protocol.CodeInvalid, "the image: %v", err)
-	}
-	if !info.Mode().IsRegular() {
-		return Image{}, fail(protocol.CodeInvalid, "the image %s is not a regular file", name)
-	}
-	image, err := e.images.Inspect(ctx, path)
-	if err != nil {
-		return Image{}, err
-	}
-	switch {
-	case image.Format != "qcow2" && image.Format != "raw":
-		return Image{}, fail(protocol.CodeInvalid, "the image %s is %s, not qcow2 or raw", name, image.Format)
-	case image.Backing != "":
-		return Image{}, fail(protocol.CodeInvalid, "the image %s has a backing file, %s: give an image that stands alone", name, image.Backing)
-	case image.Specific.Data.DataFile != "":
-		return Image{}, fail(protocol.CodeInvalid, "the image %s keeps its data in another file, %s: give an image that stands alone", name, image.Specific.Data.DataFile)
-	case image.Size > gib(capacityGiB):
-		return Image{}, fail(protocol.CodeInvalid, "the image %s needs a first drive of %d GiB or more", name, (image.Size+gib(1)-1)>>30)
-	}
-	return image, nil
-}
-
 // CreateServer records a server, makes its files, and starts it. The same request again, for a server its namespace
 // holds by name or, without a name, by address, answers that server: it finishes a creation that was cut off, and
 // starts the server when it does not run.
@@ -214,8 +188,11 @@ func (e *Engine) CreateServer(ctx context.Context, spec protocol.ServerSpec) (pr
 			return protocol.Server{}, err
 		}
 		checkCtx, cancel := context.WithTimeout(ctx, e.checkLimit)
-		_, err := e.checkImage(checkCtx, spec.Image, spec.Image, spec.Drives[0].CapacityGiB)
+		image, err := e.images.Inspect(checkCtx, spec.Image)
 		cancel()
+		if err == nil {
+			err = holdImage(spec.Image, image, spec.Drives[0].CapacityGiB)
+		}
 		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
 			return protocol.Server{}, fail(protocol.CodeInvalid, "the image %s was not read within %s", spec.Image, e.checkLimit)
 		}
@@ -309,22 +286,13 @@ func (e *Engine) afterCopy(ctx context.Context, id string, copyErr error) (serve
 // afterCopyTimeout bounds reading a server's record after its copy, apart from the request's own time.
 const afterCopyTimeout = 30 * time.Second
 
-// copyDrive writes the first drive from the engine's own copy of the image, grown to the drive's capacity.
+// copyDrive writes a server's first drive from the image a user named, grown to the drive's capacity.
 func (e *Engine) copyDrive(ctx context.Context, id, image string, capacityGiB int) error {
 	if err := os.MkdirAll(e.files.folder(id), 0o700); err != nil {
 		return err
 	}
-	own := filepath.Join(e.files.folder(id), "image"+filepath.Ext(image))
-	defer os.Remove(own)
 	return whole(e.files.drive(id, 0), func(part string) error {
-		if err := takeImage(ctx, image, own); err != nil {
-			return err
-		}
-		checked, err := e.checkImage(ctx, image, own, capacityGiB)
-		if err != nil {
-			return err
-		}
-		if err := e.images.CopyRaw(ctx, checked, part); err != nil {
+		if err := e.intakeImage(ctx, image, part, capacityGiB); err != nil {
 			return err
 		}
 		return os.Truncate(part, gib(capacityGiB))

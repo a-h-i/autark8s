@@ -20,7 +20,7 @@ func TestTakingAnImageRefusesWhatIsNotARegularFile(t *testing.T) {
 	for kind, path := range notRegular(t) {
 		t.Run(kind, func(t *testing.T) {
 			to := filepath.Join(t.TempDir(), "image")
-			if err := takeImage(context.Background(), path, to); code(err) != protocol.CodeInvalid {
+			if err := privateCopy(context.Background(), path, to); code(err) != protocol.CodeInvalid {
 				t.Fatalf("taking %s: %v", kind, err)
 			}
 			if _, err := os.Stat(to); !errors.Is(err, os.ErrNotExist) {
@@ -77,7 +77,7 @@ func TestTakingASparseImageKeepsItsHoles(t *testing.T) {
 	image := sparseImage(t, dir)
 	t.Run("taken", func(t *testing.T) {
 		to := filepath.Join(dir, "taken")
-		if err := takeImage(context.Background(), image, to); err != nil {
+		if err := privateCopy(context.Background(), image, to); err != nil {
 			t.Fatal(err)
 		}
 		if got := allocated(t, to); got >= 16<<20 {
@@ -115,7 +115,7 @@ func TestTakingAnImageStopsWhenItsRequestEndsAndLeavesNoCopy(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	to := filepath.Join(dir, "taken")
-	if err := takeImage(ctx, image, to); !errors.Is(err, context.Canceled) {
+	if err := privateCopy(ctx, image, to); !errors.Is(err, context.Canceled) {
 		t.Fatalf("a take whose request ended: %v", err)
 	}
 	if _, err := os.Stat(to); !errors.Is(err, os.ErrNotExist) {

@@ -595,7 +595,8 @@ func (m *fakeMachines) reboot() {
 	m.vms = map[string]*fakeVM{}
 }
 
-// fakeImages reads an image ending in .qcow2 as qcow2 and any other as raw, of its file's size, and copies its bytes.
+// fakeImages reads an image ending in .qcow2 as qcow2 and any other as raw, of its file's size, from the one file it
+// opens with openRegular, and copies its bytes.
 // A stalled copy writes a few bytes, says so on stalled when it is set, then waits until its caller gives up, or until
 // release is closed.
 type fakeImages struct {
@@ -609,6 +610,8 @@ type fakeImages struct {
 	dataFile string
 	// backing: the backing file every image reads as having.
 	backing string
+	// reading, when set, runs before each read of an image with the path read.
+	reading func(path string)
 	// inspected, when set, runs after each read of an image with the count of reads so far.
 	inspected func(reads int)
 	reads     int
@@ -621,7 +624,15 @@ func (f *fakeImages) Inspect(ctx context.Context, path string) (Image, error) {
 		<-ctx.Done()
 		return Image{}, ctx.Err()
 	}
-	info, err := os.Stat(path)
+	if f.reading != nil {
+		f.reading(path)
+	}
+	file, err := openRegular(path)
+	if err != nil {
+		return Image{}, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
 	if err != nil {
 		return Image{}, err
 	}

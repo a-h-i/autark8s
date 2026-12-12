@@ -168,11 +168,11 @@ func (v vms) Reset(ctx context.Context, id string, startAgain func(context.Conte
 	return startAgain(ctx)
 }
 
-// Images reads base OS images and copies them onto drives.
+// Images reads base OS images and copies them onto drives; each call answers its context's error once that has ended.
 type Images interface {
-	// Inspect reads an image's format and the size its guest sees.
+	// Inspect reads an image's format and the size its guest sees from the one file it opens at path with openRegular.
 	Inspect(ctx context.Context, path string) (Image, error)
-	// CopyRaw writes an image onto a new sparse raw file.
+	// CopyRaw writes an image onto a new sparse raw file, never reading a backing file the image names.
 	CopyRaw(ctx context.Context, image Image, to string) error
 }
 

@@ -44,9 +44,9 @@ func openRegular(path string) (*os.File, error) {
 	return file, nil
 }
 
-// takeImage copies a base OS image into a new file of the engine's own through one open file, replacing one a cut-off
+// privateCopy copies a base OS image into a new file of the engine's own through one open file, replacing one a cut-off
 // copy left. The copy keeps the image's holes. A copy the context ends is removed.
-func takeImage(ctx context.Context, image, to string) (err error) {
+func privateCopy(ctx context.Context, image, to string) (err error) {
 	in, err := openRegular(image)
 	if err != nil {
 		return err
