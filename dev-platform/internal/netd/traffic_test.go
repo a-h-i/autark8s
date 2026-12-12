@@ -269,8 +269,8 @@ func delivered(t *testing.T, listener *net.UDPConn, mark string) bool {
 	}
 }
 
-// TestTheWorkstationRoutesNothingBetweenABridgeAndItsVSwitches sends frames through a network's taps and VLANs on the kernel of a private namespace.
-func TestTheWorkstationRoutesNothingBetweenABridgeAndItsVSwitches(t *testing.T) {
+// TestTheWorkstationRoutesBetweenABridgeAndItsVSwitches sends frames through a network's taps and VLANs on the kernel of a private namespace.
+func TestTheWorkstationRoutesBetweenABridgeAndItsVSwitches(t *testing.T) {
 	if !inNamespace(t) {
 		return
 	}
@@ -337,10 +337,23 @@ func TestTheWorkstationRoutesNothingBetweenABridgeAndItsVSwitches(t *testing.T) 
 		{"from a VLAN to the bridge", h3, h2, packet{addr("192.0.2.3"), addr("198.51.100.20"), "vlan-to-bridge", 4000}},
 		{"from a VLAN to another", h1, h3, packet{addr("192.0.2.2"), addr("10.9.0.3"), "vlan-to-vlan", 4000}},
 		{"IPv6 from a VLAN to the bridge", h3, h2, packet{addr("2001:db8:b::3"), addr("2001:db8:a::20"), "vlan-to-bridge-ipv6", 4000}},
+	}
+	for _, c := range routed {
+		c.from.send(gateway, c.packet)
+		if source, ok := c.to.receive(c.packet.mark); !ok || source != c.packet.src {
+			t.Errorf("%s: it arrived %v, from %s; want it from %s", c.what, ok, source, c.packet.src)
+		}
+	}
+
+	dropped := []struct {
+		what     string
+		from, to *vm
+		packet   packet
+	}{
 		{"IPv6 from the bridge to a VLAN", h2, h3, packet{addr("2001:db8:a::20"), addr("2001:db8:b::3"), "bridge-to-vlan-ipv6", 0}},
 		{"IPv6 from a VLAN to another", h1, h3, packet{addr("2001:db8:b::2"), addr("2001:db8:c::3"), "vlan-to-vlan-ipv6", 4000}},
 	}
-	for _, c := range routed {
+	for _, c := range dropped {
 		c.from.send(gateway, c.packet)
 		if _, ok := c.to.receive(c.packet.mark); ok {
 			t.Errorf("%s: the workstation routed it", c.what)
@@ -405,10 +418,9 @@ func TestTheWorkstationRoutesNothingBetweenABridgeAndItsVSwitches(t *testing.T) 
 		}
 	}
 
-	// Without the daemon's rules the workstation routes each of them, so the checks above show the rules at work.
-	tool("nft", "delete", "table", "ip", "autark8s_dev_0")
+	// Without the daemon's IPv6 table the workstation routes what it drops, so the checks above show the rules at work.
 	tool("nft", "delete", "table", "ip6", "autark8s_dev_0")
-	for _, c := range routed {
+	for _, c := range dropped {
 		c.packet.mark += "-without-rules"
 		c.from.send(gateway, c.packet)
 		if _, ok := c.to.receive(c.packet.mark); !ok {
