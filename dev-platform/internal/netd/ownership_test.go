@@ -159,11 +159,11 @@ var tapSituations = []situation{
 		must(t, err)
 		return sys, m
 	}},
-	{name: "mine, no bridge's port", uid: testUID, prepare: with(Link{Name: "a8s0-h9", Kind: "tun", Alias: uplinkAlias(testUID)})},
-	{name: "another user's", uid: testUID, prepare: with(Link{Name: "a8s0-h9", Kind: "tun", Alias: uplinkAlias(otherUID), Master: "a8s0"})},
+	{name: "mine, no bridge's port", uid: testUID, prepare: with(Link{Name: "a8s0-h9", Kind: "tun", Alias: protocol.UplinkAlias(testUID)})},
+	{name: "another user's", uid: testUID, prepare: with(Link{Name: "a8s0-h9", Kind: "tun", Alias: protocol.UplinkAlias(otherUID), Master: "a8s0"})},
 	{name: "not the daemon's", uid: testUID, prepare: with(Link{Name: "a8s0-h9", Kind: "tun", Master: "a8s0"})},
-	{name: "the daemon's, on another bridge", uid: testUID, prepare: with(Link{Name: "a8s0-h9", Kind: "tun", Alias: uplinkAlias(testUID), Master: "virbr0"})},
-	{name: "root on another user's", uid: 0, prepare: with(Link{Name: "a8s0-h9", Kind: "tun", Alias: uplinkAlias(otherUID), Master: "a8s0"})},
+	{name: "the daemon's, on another bridge", uid: testUID, prepare: with(Link{Name: "a8s0-h9", Kind: "tun", Alias: protocol.UplinkAlias(testUID), Master: "virbr0"})},
+	{name: "root on another user's", uid: 0, prepare: with(Link{Name: "a8s0-h9", Kind: "tun", Alias: protocol.UplinkAlias(otherUID), Master: "a8s0"})},
 }
 
 // TestEachRequestAnswersByWhatTheTapIsToItsCaller holds each request's answer for each kind of tap it finds.
