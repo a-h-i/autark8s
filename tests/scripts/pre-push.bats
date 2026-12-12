@@ -8,7 +8,7 @@
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
-  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX TF_PLUGIN_CACHE_DIR
+  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX TF_PLUGIN_CACHE_DIR ANSIBLE_COLLECTIONS_PATH
   co=$BATS_TEST_TMPDIR/checkout
   seen=$BATS_TEST_TMPDIR/seen
   mkdir -p "$co/scripts" "$co/autark8s-tools/lib" "$BATS_TEST_TMPDIR/bin"
@@ -21,9 +21,13 @@ setup() {
   git -C "$co" add -A
   git -C "$co" commit -q -m first
   head=$(git -C "$co" rev-parse HEAD)
-  # The stub is called as: mise -C <tree> run pre-push
+  # The stub is called as: mise -C <tree> run pre-push, or mise -C <checkout> run ansible-deps
   cat >"$BATS_TEST_TMPDIR/bin/mise" <<STUB
 #!/bin/sh
+if [ "\$4" = ansible-deps ]; then
+  echo "deps \$2" >> "$seen"
+  exit \${STUB_DEPS_STATUS:-0}
+fi
 echo "tree \$2" >> "$seen"
 (cd "\$2" && find . -type f | sort) >> "$seen"
 cat "\$2/a.txt" >> "$seen"
@@ -87,4 +91,47 @@ zero=0000000000000000000000000000000000000000
   grep -q 'scripts/pre-push' "$hook"
   cd "$co" && "$co/scripts/pre-push" --install
   [ "$(cat "$hook.old")" = other ]
+}
+
+@test "installs the Ansible collections in the checkout before the checks, once" {
+  mkdir -p "$co/ansible"
+  echo 'collections: []' >"$co/ansible/requirements.yml"
+  run push "$head" "$zero"
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^deps ' "$seen")" -eq 1 ]
+  [ "$(sed -n 1p "$seen")" = "deps $co" ]
+  run push "$head" "$zero"
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^deps ' "$seen")" -eq 1 ]
+}
+
+@test "installs the Ansible collections again when ansible/requirements.yml changes" {
+  mkdir -p "$co/ansible"
+  echo 'collections: []' >"$co/ansible/requirements.yml"
+  run push "$head" "$zero"
+  touch -t 200001010000 "$co/ansible/collections/.installed"
+  run push "$head" "$zero"
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^deps ' "$seen")" -eq 2 ]
+}
+
+@test "leaves the collections alone when ANSIBLE_COLLECTIONS_PATH names others" {
+  mkdir -p "$co/ansible"
+  echo 'collections: []' >"$co/ansible/requirements.yml"
+  ANSIBLE_COLLECTIONS_PATH=$BATS_TEST_TMPDIR/elsewhere run push "$head" "$zero"
+  [ "$status" -eq 0 ]
+  if grep -q '^deps ' "$seen"; then
+    echo "installed the collections"; return 1
+  fi
+}
+
+@test "fails and checks nothing when installing the collections fails" {
+  mkdir -p "$co/ansible"
+  echo 'collections: []' >"$co/ansible/requirements.yml"
+  STUB_DEPS_STATUS=1 run push "$head" "$zero"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"mise run ansible-deps failed"* ]]
+  if grep -q '^tree ' "$seen"; then
+    echo "checked a commit"; return 1
+  fi
 }
