@@ -6,7 +6,6 @@ package netd
 
 import (
 	"context"
-	"reflect"
 	"slices"
 	"testing"
 
@@ -47,6 +46,7 @@ type request struct {
 	call func(m *Manager, uid uint32) error
 }
 
+// networkOf makes network 0 for owner, with two uplinks, vSwitch 4000 and a domain.
 func networkOf(t *testing.T, owner uint32) (*fakeSystem, *Manager) {
 	t.Helper()
 	sys := newFakeSystem()
@@ -59,13 +59,15 @@ func networkOf(t *testing.T, owner uint32) (*fakeSystem, *Manager) {
 	}
 	_, err = m.CreateVSwitch(ownershipCtx, 0, 4000, owner, vswitchSpec("192.0.2.1/29"))
 	must(t, err)
+	_, err = m.RouteDomain(ownershipCtx, 0, "other.internal", owner, resolverSpec("198.51.100.1:5354"))
+	must(t, err)
 	return sys, m
 }
 
-// with is madeNetwork with one more link put there by hand.
+// with is the caller's network with one more link put there by hand.
 func with(link Link) func(t *testing.T) (*fakeSystem, *Manager) {
 	return func(t *testing.T) (*fakeSystem, *Manager) {
-		sys, m := madeNetwork(t)
+		sys, m := networkOf(t, testUID)
 		put := link
 		put.Addresses = slices.Clone(link.Addresses)
 		sys.links[put.Name] = &put
@@ -83,14 +85,14 @@ var networkSituations = []situation{
 		sys.links["a8s0"] = &Link{Name: "a8s0", Kind: "bridge"}
 		return sys, NewManager(sys)
 	}},
-	{name: "mine", uid: testUID, prepare: madeNetwork},
+	{name: "mine", uid: testUID, prepare: func(t *testing.T) (*fakeSystem, *Manager) { return networkOf(t, testUID) }},
 	{name: "another user's", uid: testUID, prepare: func(t *testing.T) (*fakeSystem, *Manager) { return networkOf(t, otherUID) }},
 	{name: "not the daemon's", uid: testUID, prepare: func(*testing.T) (*fakeSystem, *Manager) {
 		sys := newFakeSystem()
 		sys.links["a8s0"] = &Link{Name: "a8s0", Kind: "bridge", VLANFiltering: true, Addresses: prefixes("198.51.100.1/24")}
 		return sys, NewManager(sys)
 	}},
-	{name: "root on another user's", uid: 0, prepare: madeNetwork},
+	{name: "root on another user's", uid: 0, prepare: func(t *testing.T) (*fakeSystem, *Manager) { return networkOf(t, testUID) }},
 }
 
 var requests = map[string]request{
@@ -149,10 +151,10 @@ func TestEachRequestAnswersByWhatTheNetworkIsToItsCaller(t *testing.T) {
 
 // tapSituations put host 9's tap on network 0 of testUID.
 var tapSituations = []situation{
-	{name: "missing", uid: testUID, prepare: madeNetwork},
+	{name: "missing", uid: testUID, prepare: func(t *testing.T) (*fakeSystem, *Manager) { return networkOf(t, testUID) }},
 	{name: "leftover", uid: testUID, prepare: with(Link{Name: "a8s0-h9", Kind: "tun"})},
 	{name: "mine", uid: testUID, prepare: func(t *testing.T) (*fakeSystem, *Manager) {
-		sys, m := madeNetwork(t)
+		sys, m := networkOf(t, testUID)
 		_, err := m.CreateUplink(ownershipCtx, 0, 9, testUID)
 		must(t, err)
 		return sys, m
@@ -213,11 +215,11 @@ func TestEachRequestAnswersByWhatTheTapIsToItsCaller(t *testing.T) {
 
 // vswitchSituations put vSwitch 4009's VLAN interface on network 0 of testUID.
 var vswitchSituations = []situation{
-	{name: "missing", uid: testUID, prepare: madeNetwork},
+	{name: "missing", uid: testUID, prepare: func(t *testing.T) (*fakeSystem, *Manager) { return networkOf(t, testUID) }},
 	{name: "leftover", uid: testUID, prepare: with(Link{Name: "a8s0.4009", Kind: "vlan", Parent: "a8s0", VLAN: 4009})},
 	{name: "leftover on another parent", uid: testUID, prepare: with(Link{Name: "a8s0.4009", Kind: "vlan", Parent: "eth0", VLAN: 4009})},
 	{name: "mine", uid: testUID, prepare: func(t *testing.T) (*fakeSystem, *Manager) {
-		sys, m := madeNetwork(t)
+		sys, m := networkOf(t, testUID)
 		_, err := m.CreateVSwitch(ownershipCtx, 0, 4009, testUID, vswitchGateways)
 		must(t, err)
 		return sys, m
@@ -266,17 +268,17 @@ func TestRemoveNetworkTakesWhatTheDaemonMadeForIt(t *testing.T) {
 	}
 }
 
-// wantAnswer runs a request and requires its answer, and a refusal to have changed no link.
+// wantAnswer runs a request and requires its answer, and a refusal to have changed nothing on the system.
 func wantAnswer(t *testing.T, sys *fakeSystem, m *Manager, s situation, name string, want answer) {
 	t.Helper()
-	before, _ := sys.Links(ownershipCtx)
+	before := sys.state()
 	err := requests[name].call(m, s.uid)
 	if want == ok {
 		must(t, err)
 		return
 	}
 	wantError(t, err, want.code, want.reason)
-	if after, _ := sys.Links(ownershipCtx); !reflect.DeepEqual(before, after) {
-		t.Errorf("a refused request changed the links: %+v", after)
+	if after := sys.state(); after != before {
+		t.Errorf("a refused request changed the system:\nbefore\n%s\nafter\n%s", before, after)
 	}
 }
