@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -160,6 +161,30 @@ func TestACancelledContextStopsAWaitingRequest(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("the request still waits 10 seconds after its context ended")
+	}
+}
+
+func TestAnInterruptEndsTheCommandSilentlyWithStatus130(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
+	waiting := make(chan struct{})
+	fakeEngine(t, func(http.ResponseWriter, *http.Request) { close(waiting); <-release })
+	ctx, stop := untilSignal(context.Background(), syscall.SIGINT)
+	defer stop()
+	ended := make(chan int, 1)
+	var stdout, stderr bytes.Buffer
+	go func() { ended <- run(ctx, []string{"server", "stop", "srv-1"}, &stdout, &stderr) }()
+	<-waiting
+	if err := syscall.Kill(os.Getpid(), syscall.SIGINT); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case status := <-ended:
+		if status != 130 || stdout.Len() != 0 || stderr.Len() != 0 {
+			t.Fatalf("exit %d, printed %q and %q", status, stdout.String(), stderr.String())
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the request still waits 10 seconds after the interrupt")
 	}
 }
 
