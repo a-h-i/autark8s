@@ -19,7 +19,7 @@ The install starts from whatever Linux the server runs: the system installed on 
 - It needs root over SSH with your key, and `lsblk`, `findmnt`, `ip`, `wipefs` and `pvs`; the dry run says when one is missing.
 - Its kernel must allow `kexec`: the install refuses a system that has it switched off (`kernel.kexec_load_disabled`).
 - A server that is stuck, or whose system the install refuses, starts from a rescue system.
-- It needs `kexec`, `curl`, `cpio`, `sha256sum` and `ssh-keygen` too: where one is missing and the system has `apt-get` or `dnf`, the install adds its package first, as `kexec-tools` in Hetzner's rescue system, and the dry run names the packages.
+- It needs `kexec`, `curl`, `cpio`, `sha256sum` and `ssh-keygen` too: where one is missing and the system has `apt-get` or `dnf`, the install adds its package first, as `kexec-tools` in Hetzner's rescue system, and the dry run names the packages. A host autark8s installed has them all already.
 
 To start from a rescue system:
 
