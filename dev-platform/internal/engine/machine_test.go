@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -244,5 +246,51 @@ func TestACopyNeverReadsTheBackingFileAQcow2ImageNames(t *testing.T) {
 	}
 	if copied, _ := os.ReadFile(raw); !bytes.Equal(copied, bytes.Repeat([]byte("PRIVATE\n"), 1<<17)) {
 		t.Fatal("a raw image was not copied as it is")
+	}
+}
+
+func TestInspectReadsTheFileItOpened(t *testing.T) {
+	fifo := filepath.Join(t.TempDir(), "image.fifo")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := (QemuImg{}).Inspect(ctx, fifo); code(err) != protocol.CodeInvalid {
+		t.Fatalf("inspecting a FIFO: %v", err)
+	}
+	if _, err := exec.LookPath("qemu-img"); err != nil {
+		t.Skip("qemu-img is not installed")
+	}
+	image := filepath.Join(t.TempDir(), "image.qcow2")
+	if out, err := exec.Command("qemu-img", "create", "-q", "-f", "qcow2", image, "1M").CombinedOutput(); err != nil {
+		t.Fatalf("qemu-img create: %v: %s", err, out)
+	}
+	read, err := (QemuImg{}).Inspect(ctx, image)
+	if err != nil || read.Path != image || read.Format != "qcow2" || read.Size != 1<<20 {
+		t.Fatalf("inspecting a qcow2 image: %+v, %v", read, err)
+	}
+}
+
+func TestADriveIsNeverWrittenFromAQcow2ImagesExternalDataFile(t *testing.T) {
+	if _, err := exec.LookPath("qemu-img"); err != nil {
+		t.Skip("qemu-img is not installed")
+	}
+	dir := t.TempDir()
+	private := filepath.Join(dir, "private")
+	image := filepath.Join(dir, "image.qcow2")
+	if out, err := exec.Command("qemu-img", "create", "-q", "-f", "qcow2", "-o", "data_file="+private+",data_file_raw=on", image, "1M").CombinedOutput(); err != nil {
+		t.Fatalf("qemu-img create: %v: %s", err, out)
+	}
+	if err := os.WriteFile(private, bytes.Repeat([]byte("PRIVATE\n"), 1<<17), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e := &Engine{servers: Servers{Images: QemuImg{}, Dir: filepath.Join(dir, "servers")}}
+	err := e.copyDrive(context.Background(), "srv-0001", image, 1)
+	if code(err) != protocol.CodeInvalid || !strings.Contains(fmt.Sprint(err), "keeps its data in another file") {
+		t.Fatalf("a drive from an image with an external data file: %v", err)
+	}
+	if _, err := os.Stat(e.servers.drive("srv-0001", 0)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the drive was written: %v", err)
 	}
 }

@@ -389,9 +389,15 @@ type fakeImages struct {
 	// inspected, when set, runs after each read of an image with the count of reads so far.
 	inspected func(reads int)
 	reads     int
+	// hang: a read of an image waits until its caller gives up.
+	hang bool
 }
 
-func (f *fakeImages) Inspect(_ context.Context, path string) (Image, error) {
+func (f *fakeImages) Inspect(ctx context.Context, path string) (Image, error) {
+	if f.hang {
+		<-ctx.Done()
+		return Image{}, ctx.Err()
+	}
 	info, err := os.Stat(path)
 	if err != nil {
 		return Image{}, err
@@ -453,14 +459,15 @@ func newWorld(t *testing.T) *world {
 		}
 	}
 	w.servers = Servers{
-		Machines:  w.machines,
-		Images:    w.images,
-		Dir:       filepath.Join(w.dir, "state", "servers"),
-		Runtime:   filepath.Join(w.dir, "run"),
-		Firmware:  []Firmware{{Code: filepath.Join(w.dir, "missing"), Vars: filepath.Join(w.dir, "missing")}, firmware},
-		StopLimit: 300 * time.Millisecond,
-		MemoryMiB: 8192,
-		CPUs:      4,
+		Machines:   w.machines,
+		Images:     w.images,
+		Dir:        filepath.Join(w.dir, "state", "servers"),
+		Runtime:    filepath.Join(w.dir, "run"),
+		Firmware:   []Firmware{{Code: filepath.Join(w.dir, "missing"), Vars: filepath.Join(w.dir, "missing")}, firmware},
+		StopLimit:  300 * time.Millisecond,
+		CheckLimit: 300 * time.Millisecond,
+		MemoryMiB:  8192,
+		CPUs:       4,
 	}
 	w.netSock = filepath.Join(w.dir, "net.sock")
 	listener, err := net.Listen("unix", w.netSock)
