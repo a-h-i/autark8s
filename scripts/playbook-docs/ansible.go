@@ -223,9 +223,6 @@ func (l *loader) task(t map[string]any, file, dir string) (item, error) {
 		if l.seen[path] {
 			return item{label: name, kind: step, when: when}, nil
 		}
-		if l.seen == nil {
-			l.seen = map[string]bool{}
-		}
 		l.seen[path] = true
 		items, _, err := l.file(path)
 		if err != nil {
