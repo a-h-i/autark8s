@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -45,16 +44,21 @@ type Entry struct {
 
 // EntryFiles lists the entry files under kubernetes/ in the project at root, by path; a file not named after its folder is not one.
 func EntryFiles(root string) ([]Entry, error) {
-	files, err := filepath.Glob(filepath.Join(root, "kubernetes", "*", "*.autark8s.yaml"))
+	files, err := filepath.Glob(EntryFile(root, "*"))
 	if err != nil {
 		return nil, err
 	}
 	var entries []Entry
 	for _, f := range files {
 		cluster := filepath.Base(filepath.Dir(f))
-		if filepath.Base(f) == cluster+".autark8s.yaml" {
-			entries = append(entries, Entry{Cluster: cluster, Path: path.Join("kubernetes", cluster, cluster+".autark8s.yaml")})
+		if f != EntryFile(root, cluster) {
+			continue
 		}
+		rel, err := filepath.Rel(root, f)
+		if err != nil {
+			return nil, err
+		}
+		entries = append(entries, Entry{Cluster: cluster, Path: filepath.ToSlash(rel)})
 	}
 	return entries, nil
 }
