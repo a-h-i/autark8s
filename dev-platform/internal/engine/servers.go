@@ -92,7 +92,6 @@ func (s Servers) vars(id string) string    { return filepath.Join(s.files(id), "
 func (s Servers) seed(id string) string    { return filepath.Join(s.files(id), "seed.iso") }
 func (s Servers) console(id string) string { return filepath.Join(s.files(id), "console.log") }
 func (s Servers) qmp(id string) string     { return filepath.Join(s.Runtime, id+".qmp") }
-func tapName(network, host int) string     { return fmt.Sprintf("a8s%d-h%d", network, host) }
 func gib(n int) int64                      { return int64(n) << 30 }
 func driveSerial(id string, position int) string {
 	return fmt.Sprintf("%s-%d", strings.ToUpper(id), position)
@@ -953,7 +952,7 @@ func (e *Engine) serverViews(ctx context.Context, records []serverRecord) ([]pro
 		}
 		if i := slices.IndexFunc(namespaces, func(ns record) bool { return ns.Name == r.Spec.Namespace }); i >= 0 {
 			s.Gateway, _ = gatewayOf(namespaces[i].Gateways, r.Spec.Address)
-			s.Uplink = tapName(namespaces[i].Network, r.Host)
+			s.Uplink = protocol.TapName(namespaces[i].Network, r.Host)
 		}
 		if s.VM == "" {
 			s.VM = protocol.VMStopped

@@ -20,7 +20,7 @@ The install starts from whatever Linux the server runs: the system installed on 
 - Its kernel must allow `kexec`: the install refuses a system that has it switched off (`kernel.kexec_load_disabled`).
 - The installer and the new system take the address and gateway the running system has on its uplink, as static settings: the network needs no DHCP. They ask the resolvers the running system's `/etc/resolv.conf` names, or the host's resolvers from the project ([topology.md](../project/topology.md)) where it names only its loopback, as systemd-resolved's `127.0.0.53`; `information` says so.
 - A server that is stuck, or whose system the install refuses, starts from a rescue system, where the provider has one. Without one, see [the way back](../troubleshooting/host-boot-and-unlock.md#the-way-back).
-- It needs `kexec`, `curl`, `cpio`, `sha256sum` and `ssh-keygen` too: where one is missing and the system has `apt-get` or `dnf`, the install adds its package first, as `kexec-tools` in Hetzner's rescue system, and the dry run names the packages.
+- It needs `kexec`, `curl`, `cpio`, `sha256sum` and `ssh-keygen` too: where one is missing and the system has `apt-get` or `dnf`, the install adds its package first, as `kexec-tools` in Hetzner's rescue system, and the dry run names the packages. A host autark8s installed has them all already.
 
 To start from a rescue system instead:
 

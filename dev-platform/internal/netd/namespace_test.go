@@ -96,7 +96,7 @@ func TestTheRequestsOnARealKernel(t *testing.T) {
 	must(t, err)
 	slices.SortFunc(links, func(a, b Link) int { return strings.Compare(a.Name, b.Name) })
 	want := []Link{
-		{Name: "a8s0", Kind: "bridge", Alias: networkAlias(0), VLANFiltering: true, Addresses: prefixes("198.51.100.1/24")},
+		{Name: "a8s0", Kind: "bridge", Alias: protocol.NetworkAlias(0), VLANFiltering: true, Addresses: prefixes("198.51.100.1/24")},
 		{Name: "a8s0-h1", Kind: "tun", Master: "a8s0", Alias: uplinkAlias(0)},
 		{Name: "a8s0-h2", Kind: "tun", Master: "a8s0", Alias: uplinkAlias(0)},
 		{Name: "a8s0.4000", Kind: "vlan", Parent: "a8s0", VLAN: 4000, Alias: vswitchAlias, Addresses: prefixes("192.0.2.1/29")},

@@ -53,9 +53,9 @@
         "tool": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["name"],
+          "required": ["label"],
           "properties": {
-            "name": { "$ref": "#/$defs/text" },
+            "label": { "$ref": "#/$defs/text" },
             "logo": { "$ref": "#/$defs/text" }
           }
         }
@@ -115,10 +115,10 @@
   "examples": [
     {
       "layers": [
-        { "id": "apps", "title": "Apps", "tool": { "name": "Flux", "logo": "flux/icon-color.svg" } },
-        { "id": "services", "title": "Cluster services", "tool": { "name": "Flux", "logo": "flux/icon-color.svg" } },
-        { "id": "node", "title": "Node", "tool": { "name": "OpenTofu", "logo": "opentofu/icon-color.svg" } },
-        { "id": "host", "title": "Host", "tool": { "name": "Ansible", "logo": "ansible/community-mark-black.svg" } }
+        { "id": "apps", "title": "Apps", "tool": { "label": "Flux", "logo": "flux/icon-color.svg" } },
+        { "id": "services", "title": "Cluster services", "tool": { "label": "Flux", "logo": "flux/icon-color.svg" } },
+        { "id": "node", "title": "Node", "tool": { "label": "OpenTofu", "logo": "opentofu/icon-color.svg" } },
+        { "id": "host", "title": "Host", "tool": { "label": "Ansible", "logo": "ansible/community-mark-black.svg" } }
       ],
       "fixed": {
         "host": [{ "label": "AlmaLinux", "logo": "almalinux/icon-circle.svg" }],

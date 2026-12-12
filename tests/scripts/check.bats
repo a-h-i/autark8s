@@ -2189,7 +2189,7 @@ diagrams_tree() {
   yq -i '.resources += ["../../autark8s/controllers/mystery-tool"]' "$fx/examples/reference/kubernetes/ci/controllers/kustomization.yaml"
   run autark8s_check --root "$fx" --only diagrams
   [ "$status" -eq 1 ]
-  [[ "$output" == *"component mystery-tool (cluster ci) has no entry in web-docs/components.yaml"* ]]
+  [[ "$output" == *"component mystery-tool (cluster ci) has no entry in the catalogue"* ]]
 }
 
 @test "diagrams fails for a catalogue logo file that does not exist, and names it" {

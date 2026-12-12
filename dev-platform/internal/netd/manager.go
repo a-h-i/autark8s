@@ -60,7 +60,7 @@ func (m *Manager) CreateNetwork(ctx context.Context, network int, uid uint32, sp
 	if err != nil {
 		return none, err
 	}
-	name := bridgeName(network)
+	name := protocol.BridgeName(network)
 	bridge, exists, err := m.withoutLeftover(ctx, links, name, "bridge")
 	if err != nil {
 		return none, err
@@ -77,7 +77,7 @@ func (m *Manager) CreateNetwork(ctx context.Context, network int, uid uint32, sp
 	if err := m.keepsResolver(ctx, name, removed); err != nil {
 		return none, err
 	}
-	if err := m.present(ctx, exists, name, "", func() error { return m.sys.AddBridge(ctx, name, networkAlias(uid)) }); err != nil {
+	if err := m.present(ctx, exists, name, "", func() error { return m.sys.AddBridge(ctx, name, protocol.NetworkAlias(uid)) }); err != nil {
 		return none, err
 	}
 	if err := m.secure(ctx, network, removed); err != nil {
@@ -110,7 +110,7 @@ func (m *Manager) CreateUplink(ctx context.Context, network, host int, uid uint3
 	if err != nil {
 		return none, err
 	}
-	name := tapName(network, host)
+	name := protocol.TapName(network, host)
 	uplink := protocol.Uplink{Network: network, Host: host, Name: name, UID: uid}
 	tap, exists, err := m.withoutLeftover(ctx, links, name, "tun")
 	if err != nil {
@@ -119,7 +119,7 @@ func (m *Manager) CreateUplink(ctx context.Context, network, host int, uid uint3
 	if !exists {
 		return uplink, m.sys.AddTap(ctx, name, uplinkAlias(uid), uid, bridge.Name)
 	}
-	_, marked := aliasUser(tap.Alias, uplinkAliasPrefix)
+	_, marked := uplinkOwner(tap.Alias)
 	if tap.Kind != "tun" || !marked || (tap.Master != "" && tap.Master != bridge.Name) {
 		return none, fail(protocol.CodeConflict, "an interface %s exists that this daemon did not make", name)
 	}
@@ -148,7 +148,7 @@ func (m *Manager) CreateVSwitch(ctx context.Context, network, vlan int, uid uint
 	if err != nil {
 		return none, err
 	}
-	name := vlanName(network, vlan)
+	name := protocol.VLANName(network, vlan)
 	vswitch, exists, err := m.withoutLeftover(ctx, links, name, "vlan")
 	if err != nil {
 		return none, err
@@ -276,7 +276,7 @@ func (m *Manager) RemoveUplink(ctx context.Context, network, host int, uid uint3
 	if err != nil {
 		return err
 	}
-	name := tapName(network, host)
+	name := protocol.TapName(network, host)
 	tap, exists := findLink(links, name)
 	switch {
 	case !exists:
@@ -284,7 +284,7 @@ func (m *Manager) RemoveUplink(ctx context.Context, network, host int, uid uint3
 	case isLeftover(links, tap, "tun"):
 		return m.sys.DeleteLink(ctx, name)
 	}
-	owner, marked := aliasUser(tap.Alias, uplinkAliasPrefix)
+	owner, marked := uplinkOwner(tap.Alias)
 	if tap.Kind != "tun" || !marked || (tap.Master != "" && tap.Master != bridge.Name) {
 		return fail(protocol.CodeConflict, "an interface %s exists that this daemon did not make", name)
 	}
@@ -316,7 +316,7 @@ func (m *Manager) RemoveVSwitch(ctx context.Context, network, vlan int, uid uint
 	if err != nil {
 		return err
 	}
-	name := vlanName(network, vlan)
+	name := protocol.VLANName(network, vlan)
 	vswitch, exists := findLink(links, name)
 	if exists && !isNetworkPart(links, vswitch, bridge.Name) {
 		return fail(protocol.CodeConflict, "an interface %s exists that this daemon did not make", name)
@@ -354,7 +354,7 @@ func (m *Manager) RemoveNetwork(ctx context.Context, network int, uid uint32) er
 	if err != nil {
 		return err
 	}
-	name := bridgeName(network)
+	name := protocol.BridgeName(network)
 	bridge, exists := findLink(links, name)
 	if exists && !isLeftover(links, bridge, "bridge") {
 		if err := checkOwner(bridge, network, uid); err != nil {
@@ -406,7 +406,7 @@ func (m *Manager) ownNetwork(ctx context.Context, network int, uid uint32) ([]Li
 	if err != nil {
 		return nil, Link{}, err
 	}
-	bridge, exists := findLink(links, bridgeName(network))
+	bridge, exists := findLink(links, protocol.BridgeName(network))
 	if !exists || isLeftover(links, bridge, "bridge") {
 		return nil, Link{}, fail(protocol.CodeNotFound, "network %d does not exist", network)
 	}
@@ -428,11 +428,11 @@ func (m *Manager) ownAttachment(ctx context.Context, network, vlan, host int, ui
 	if err != nil {
 		return "", err
 	}
-	vswitch, exists := findLink(links, vlanName(network, vlan))
+	vswitch, exists := findLink(links, protocol.VLANName(network, vlan))
 	if !exists || !isOwnVSwitch(vswitch, bridge.Name) {
 		return "", fail(protocol.CodeNotFound, "network %d has no vSwitch %d", network, vlan)
 	}
-	tap, exists := findLink(links, tapName(network, host))
+	tap, exists := findLink(links, protocol.TapName(network, host))
 	if !exists || !isOwnUplink(tap, bridge.Name) {
 		return "", fail(protocol.CodeNotFound, "network %d has no uplink for host %d", network, host)
 	}
@@ -523,7 +523,7 @@ func (m *Manager) secure(ctx context.Context, network int, without []netip.Prefi
 	if err != nil {
 		return err
 	}
-	name := bridgeName(network)
+	name := protocol.BridgeName(network)
 	var sources []netip.Prefix
 	for _, link := range links {
 		if link.Name != name && !isOwnVSwitch(link, name) {
@@ -579,7 +579,7 @@ func findLink(links []Link, name string) (Link, bool) {
 
 // checkOwner holds a bridge to being the daemon's, and uid's; root passes for any user.
 func checkOwner(bridge Link, network int, uid uint32) *protocol.Error {
-	owner, marked := aliasUser(bridge.Alias, networkAliasPrefix)
+	owner, marked := protocol.NetworkOwner(bridge.Alias)
 	if bridge.Kind != "bridge" || !bridge.VLANFiltering || !marked {
 		return fail(protocol.CodeRefused, "the interface %s was not made by this daemon", bridge.Name)
 	}
@@ -594,7 +594,7 @@ func isOwnVSwitch(link Link, bridge string) bool {
 }
 
 func isOwnUplink(link Link, bridge string) bool {
-	_, marked := aliasUser(link.Alias, uplinkAliasPrefix)
+	_, marked := uplinkOwner(link.Alias)
 	return link.Kind == "tun" && link.Master == bridge && marked
 }
 
@@ -610,7 +610,7 @@ func isLeftover(links []Link, link Link, kind string) bool {
 func isNetworkPart(links []Link, link Link, bridge string) bool {
 	switch {
 	case isNumbered(link.Name, bridge+"-h"):
-		_, marked := aliasUser(link.Alias, uplinkAliasPrefix)
+		_, marked := uplinkOwner(link.Alias)
 		return link.Kind == "tun" && (marked || isLeftover(links, link, "tun"))
 	case isNumbered(link.Name, bridge+"."):
 		return link.Kind == "vlan" && link.Parent == bridge && (link.Alias == vswitchAlias || isLeftover(links, link, "vlan"))

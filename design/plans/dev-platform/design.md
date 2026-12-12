@@ -26,7 +26,7 @@ What the engine holds:
 | --------- | ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
 | Namespace | One environment, apart from every other: its network, servers, vSwitches and services                              | Create, list, remove; add and remove an address range or a domain |
 | Server    | A local VM that stands in for a provider's dedicated server: hardware, base OS and addresses in, a provider ID out | Create, list, stop, start, force-reboot, remove                   |
-| vSwitch   | A provider's virtual switch: a VLAN and its subnets in, a provider ID out                                          | Create, list, remove; attach and detach a server                  |
+| vSwitch   | A provider's virtual switch: a VLAN and the public subnets the provider routes to it in, a provider ID out         | Create, list, remove; attach and detach a server                  |
 | Service   | A stand-in for an outside party (section 7), of one namespace: a provider ID, an endpoint and credentials out      | Create, list, stop, start, remove                                 |
 | CA root   | The one root certificate every namespace's ACME server issues under, so a workstation trusts it once               | Read                                                              |
 
@@ -54,6 +54,10 @@ The engine plays the provider.
 
 - **One bridge on the workstation is the provider's network.** Each host VM's uplink is a tap on it. The root daemon creates the bridge and the taps; the taps belong to the user, so the VMs run without root.
 - **The workstation holds the gateways:** the gateway of each host's public address, and the gateway of each vSwitch subnet on a VLAN interface of the bridge with the vSwitch's VLAN ID. The hosts tag the VLAN themselves, as on real hardware.
+- **A vSwitch's subnets are public, and the workstation routes them.** They are the `subnets` of a project's vSwitch file ([topology.md](../../../docs/project/topology.md)): blocks the provider routes to the vSwitch, each with the provider's gateway, where a cluster's public addresses live. The workstation is that provider:
+  - It routes between a vSwitch's subnet and a host's public address, another vSwitch, another namespace and the internet, as the internet does. A cluster's ingress is reached that way from a host or a cluster that is not on its vSwitch.
+  - It drops none of that: a vSwitch is not made "private" by a rule ([decisions.md](decisions.md), 2026-12-12).
+- **What is private on a vSwitch has no gateway.** A cluster's node network is on the same VLAN with no address of the workstation in it, so nothing routes to it and a server that is not attached cannot reach it. The dev platform needs no rule for that, and a vSwitch is given no private subnet.
 - **So the workstation reaches every address directly:** a host, a load balancer address on the vSwitch, an API through a host's HAProxy. No port is forwarded. DNS does the rest.
 - **Outbound traffic** from the hosts is NATed to the internet, for packages and images.
 - **The bridge is VLAN-aware.** A host's tap carries a vSwitch's VLAN only once the host is attached to that vSwitch.
@@ -139,6 +143,9 @@ Creating a project's servers on the dev platform is ordering its hardware: the s
 
 **Every stand-in but the provider is a service of one namespace.** It listens on that namespace's gateway address, the only address of the workstation its servers reach.
 
+- **A service is a rootless Podman container** on the host's network, run as a unit of the user's systemd session, with its image pinned by digest.
+- **The DNS service is the namespace's resolver.** It is BIND, on a high port of the gateway address; the root daemon redirects DNS arriving on that address from the namespace's network to it. It answers the namespace's `.internal` zones and forwards every other name to the workstation's resolvers.
+
 ## 8. The pieces (proposed, not decided)
 
 | Piece         | Does one thing                                                                                                          | First iteration |
@@ -162,8 +169,8 @@ Written in Go, like the `autark8s` CLI, as a module of its own in `dev-platform/
 3. Servers: create, list and remove, with their drives and uplink; stop and start through systemd.
 4. Force reboot.
 5. vSwitches, with attach and detach.
-6. A namespace's ranges and domains, added and removed.
-7. Services, and the first one: DNS, with the resolver the servers use and split DNS on the workstation.
+6. A namespace's ranges, added and removed. Not built until it is needed.
+7. Services, and the first one: DNS, with a namespace's domains, the resolver the servers use and split DNS on the workstation.
 8. The CA root and the ACME service.
 9. The S3 service.
 10. The Git service.

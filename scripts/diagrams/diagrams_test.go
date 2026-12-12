@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -134,6 +135,20 @@ func TestATooLongCaptionFailsAndNamesTheCluster(t *testing.T) {
 	}
 }
 
+func TestATooWideLegendFails(t *testing.T) {
+	dir := topologyDir(t, map[string]string{"x": cluster("x", 1, "host-1")})
+	topo, err := loadTopology(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := overviewConfig("x")
+	cfg.Legend = Legend{Host: strings.Repeat("h", 60), Node: strings.Repeat("n", 60), Cluster: strings.Repeat("c", 60)}
+	_, err = renderOverview(cfg, topo)
+	if err == nil || !strings.Contains(err.Error(), "the legend needs") {
+		t.Fatalf("want a legend too wide error, got %v", err)
+	}
+}
+
 func TestATooLongClusterNameFailsWithAHintAboutTheName(t *testing.T) {
 	name := strings.Repeat("n", 40)
 	dir := topologyDir(t, map[string]string{"x": cluster(name, 1, "host-1")})
@@ -216,10 +231,10 @@ func TestANodeOnAnUnknownHostFails(t *testing.T) {
 func layersConfig(logo string) LayersView {
 	return LayersView{Title: "T", Description: "D", AppliedBy: "by", Layers: []Layer{{
 		Title: "One\ntwo",
-		Tool:  Component{Name: "Tool", Logo: logo},
+		Tool:  Component{Label: "Tool", Logo: logo},
 		Components: []Component{
-			{Name: "a"}, {Name: "b"}, {Name: "c"}, {Name: "d"}, {Name: "e"}, {Name: "f", Logo: logo},
-			{Name: "yours", Slot: true},
+			{Label: "a"}, {Label: "b"}, {Label: "c"}, {Label: "d"}, {Label: "e"}, {Label: "f", Logo: logo},
+			{Label: "yours", Slot: true},
 		},
 	}}}
 }
@@ -233,6 +248,22 @@ func TestLayersWrapChipsToASecondRowAndGrowTheLayer(t *testing.T) {
 	}
 	if !strings.Contains(string(out), `height="104"`) {
 		t.Fatalf("a two-row layer is not 104 high:\n%s", out)
+	}
+}
+
+func TestALayerWithNoComponentsIsAsTallAsItsToolChip(t *testing.T) {
+	cfg := layersConfig("l.svg")
+	cfg.Layers = []Layer{{Title: "Empty", Tool: Component{Label: "tool"}}}
+	out, err := renderLayers(cfg, logoSource{assets: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`<rect x="20" y="42" width="840" height="([0-9.]+)"`).FindStringSubmatch(string(out))
+	if m == nil {
+		t.Fatalf("no layer rect in %s", out)
+	}
+	if h, _ := strconv.ParseFloat(m[1], 64); h < chipHeight {
+		t.Fatalf("layer height %v is shorter than its tool chip %v", h, chipHeight)
 	}
 }
 
@@ -472,7 +503,7 @@ func TestTheViewUnitesClustersAndSplitsOutPlumbingAndHidden(t *testing.T) {
 	names := func(cs []Component) string {
 		var n []string
 		for _, c := range cs {
-			n = append(n, c.Name)
+			n = append(n, c.Label)
 		}
 		return strings.Join(n, ",")
 	}
@@ -482,11 +513,49 @@ func TestTheViewUnitesClustersAndSplitsOutPlumbingAndHidden(t *testing.T) {
 	if got := names(view.Layers[1].Components); got != "B" {
 		t.Errorf("services: %s", got)
 	}
-	if got := strings.Join(view.Layers[1].Also, ","); got != "P" {
+	if got := strings.Join(view.Layers[1].Plumbing, ","); got != "P" {
 		t.Errorf("also: %s", got)
 	}
 	if got := names(view.Layers[2].Components); got != "AlmaLinux" {
 		t.Errorf("host: %s", got)
+	}
+}
+
+func TestTheSlotAndTheFixedPartsComeBeforeTheDeployedComponentsOfTheirLayer(t *testing.T) {
+	cat := testCatalogue()
+	cat.Fixed["apps"] = []Part{{Label: "F"}}
+	view, err := layersView(cat, LayersConfig{Slot: Slot{Layer: "apps", Label: "Yours"}}, map[string][]string{"one": {"a"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, c := range view.Layers[0].Components {
+		got = append(got, c.Label)
+	}
+	if want := "F,Yours,A"; strings.Join(got, ",") != want {
+		t.Fatalf("got %v, want %s", got, want)
+	}
+	if !view.Layers[0].Components[1].Slot {
+		t.Error("the slot is not marked")
+	}
+}
+
+func TestPlumbingIsListedUnderTheLayerItNames(t *testing.T) {
+	cat := testCatalogue()
+	cat.Components = append(cat.Components, entry[CatComponent]{Key: "q", Val: CatComponent{Label: "Q", Layer: "apps", Plumbing: true}})
+	view, err := layersView(cat, LayersConfig{}, map[string][]string{"one": {"p", "q"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(view.Layers[0].Plumbing, ",") + "|" + strings.Join(view.Layers[1].Plumbing, ","); got != "Q|P" {
+		t.Fatalf("got %s", got)
+	}
+}
+
+func TestASlotOnALayerThatDoesNotExistFails(t *testing.T) {
+	_, err := layersView(testCatalogue(), LayersConfig{Slot: Slot{Layer: "nowhere", Label: "Yours"}}, nil)
+	if err == nil || !strings.Contains(err.Error(), "nowhere") {
+		t.Fatalf("got %v", err)
 	}
 }
 
@@ -520,7 +589,7 @@ func TestAlsoLinesWrapAndAFlowTooWideFails(t *testing.T) {
 func writeCatalogueTree(t *testing.T, root string) {
 	t.Helper()
 	write(t, filepath.Join(root, "design", "assets", "l.svg"), "<svg/>")
-	write(t, filepath.Join(root, "web-docs", "components.yaml"), "layers: [{id: apps, title: Apps, tool: {name: Tool, logo: l.svg}}]\nfixed: {host: [], node: []}\ncomponents: {a: {label: A, layer: apps}}\n")
+	write(t, filepath.Join(root, "web-docs", "components.yaml"), "layers: [{id: apps, title: Apps, tool: {label: Tool, logo: l.svg}}]\nfixed: {host: [], node: []}\ncomponents: {a: {label: A, layer: apps}}\n")
 	k := filepath.Join(root, "examples", "reference", "kubernetes", "x")
 	write(t, filepath.Join(k, "controllers", "kustomization.yaml"), "resources: []\n")
 	write(t, filepath.Join(k, "configs", "kustomization.yaml"), "resources: []\n")
@@ -540,10 +609,66 @@ func TestAnEntryWithNoUsableIDFailsAndNamesIt(t *testing.T) {
 	}
 }
 
-func TestACatalogueWithAnUnknownKeyFails(t *testing.T) {
+func TestACatalogueEntryWithAnUnknownKeyFailsAndNamesTheFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "components.yaml")
-	write(t, path, "layers: []\ncomponents: {a: {label: A, layer: apps, plumbng: true}}\n")
-	if _, err := loadCatalogue(path); err == nil || !strings.Contains(err.Error(), "plumbng") {
+	write(t, path, "layers: []\n# a comment\ncomponents:\n  a: {label: A, layer: apps, plumbng: true}\n")
+	if _, err := loadCatalogue(path); err == nil || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "plumbng") || !strings.Contains(err.Error(), "a (line 4)") {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestAConfigWithAnUnknownKeyFailsAndNamesTheFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "diagrams.yaml")
+	write(t, path, "overview:\n  legend: {hots: a host}\n")
+	if _, err := loadConfig(path); err == nil || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "hots") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestATopologyFileKeepsItsKeysTheGeneratorDoesNotRead(t *testing.T) {
+	dir := topologyDir(t, map[string]string{"a": cluster("a", 1, "host-1")})
+	write(t, filepath.Join(dir, "clusters", "a.yaml"), cluster("a", 1, "host-1")+"extensions: [x]\n")
+	if _, err := loadTopology(dir); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// runTree writes a tree that runDiagrams accepts, for a test to break one file of.
+func runTree(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	write(t, filepath.Join(root, "scripts", "diagrams", "diagrams.yaml"), "overview: {title: T, captions: {x: c}}\nlayers: {title: T}\n")
+	writeCatalogueTree(t, root)
+	topo := filepath.Join(root, "examples", "reference", "topology")
+	write(t, filepath.Join(topo, "hosts", "host-1.yaml"), "name: host-1\n")
+	write(t, filepath.Join(topo, "clusters", "x.yaml"), cluster("x", 1, "host-1"))
+	return root
+}
+
+func TestRunNamesTheFileBehindAnError(t *testing.T) {
+	cases := map[string]struct{ file, content, want string }{
+		"a cluster without a caption": {"scripts/diagrams/diagrams.yaml", "overview: {title: T, captions: {y: c}}\nlayers: {title: T}\n", "diagrams.yaml"},
+		"a backing that is not light": {"web-docs/components.yaml", "layers: []\nlogos: {l.svg: {backing: dark}}\n", "components.yaml: logo l.svg"},
+		"a deployed id with no entry": {"web-docs/components.yaml", "layers: [{id: apps, title: Apps, tool: {label: Tool}}]\ncomponents: {}\n", "components.yaml"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			root := runTree(t)
+			write(t, filepath.Join(root, tc.file), tc.content)
+			err := runDiagrams(root, t.TempDir())
+			if err == nil || !strings.Contains(err.Error(), filepath.Join(root, tc.file)) || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got %v", err)
+			}
+		})
+	}
+}
+
+func TestRunWritesToTheAssetsFolderByDefault(t *testing.T) {
+	root := runTree(t)
+	if err := runDiagrams(root, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "design", "assets", "architecture-layers.svg")); err != nil {
+		t.Fatal(err)
 	}
 }

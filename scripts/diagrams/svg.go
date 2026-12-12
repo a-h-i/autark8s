@@ -17,14 +17,8 @@ func escape(s string) string {
 	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;").Replace(s)
 }
 
-// style is a paint of a fill role and a stroke role.
-func style(fill, stroke string) paint { return paint{fill: fill, stroke: stroke} }
-
 // tint is a cluster's colour as a translucent fill with a solid stroke.
-func tint(colour string) paint { return paint{fill: colour, stroke: colour, opacity: "0.12"} }
-
-// v names a colour role.
-func v(role string) string { return role }
+func tint(hue colour) paint { return paint{fill: hue, stroke: hue, opacity: "0.12"} }
 
 type canvas struct{ b strings.Builder }
 
@@ -35,8 +29,8 @@ func newCanvas(height float64, title, desc string) *canvas {
 		canvasWidth, h, canvasWidth, h, fontStack)
 	fmt.Fprintf(&c.b, "  <title id=\"t\">%s</title>\n  <desc id=\"d\">%s</desc>\n", escape(title), escape(desc))
 	c.b.WriteString(styleBlock())
-	fmt.Fprintf(&c.b, `  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z"%s/></marker></defs>`+"\n", paint{fill: "text-3"}.attrs())
-	c.rect(0.5, 0.5, canvasWidth-1, height-1, 10, 1, "", style(v("canvas"), v("border-subtle")))
+	fmt.Fprintf(&c.b, `  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z"%s/></marker></defs>`+"\n", paint{fill: roleText3}.attrs())
+	c.rect(0.5, 0.5, canvasWidth-1, height-1, 10, 1, "", paint{fill: roleCanvas, stroke: roleBorderSubtle})
 	return c
 }
 
@@ -53,7 +47,7 @@ type textOpts struct {
 	size   float64
 	weight int
 	anchor string
-	fill   string
+	fill   colour
 }
 
 func (c *canvas) text(x, y float64, s string, o textOpts) {

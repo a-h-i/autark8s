@@ -1,9 +1,9 @@
 # The components the reference clusters run, and where the architecture diagrams place them. web-docs/README.md describes it.
 layers:
-  - { id: apps, title: Apps, tool: { name: Flux, logo: flux/icon-color.svg } }
-  - { id: services, title: Cluster services, tool: { name: Flux, logo: flux/icon-color.svg } }
-  - { id: node, title: Node, tool: { name: OpenTofu, logo: opentofu/icon-color.svg } }
-  - { id: host, title: Host, tool: { name: Ansible, logo: ansible/community-mark-black.svg } }
+  - { id: apps, title: Apps, tool: { label: Flux, logo: flux/icon-color.svg } }
+  - { id: services, title: Cluster services, tool: { label: Flux, logo: flux/icon-color.svg } }
+  - { id: node, title: Node, tool: { label: OpenTofu, logo: opentofu/icon-color.svg } }
+  - { id: host, title: Host, tool: { label: Ansible, logo: ansible/community-mark-black.svg } }
 fixed:
   host:
     - { label: AlmaLinux, logo: almalinux/icon-circle.svg }
@@ -43,7 +43,7 @@ components:
   alloy: { label: Alloy, layer: services, logo: alloy/logo.svg }
   openbao: { label: OpenBao, layer: services, logo: openbao/icon.svg }
   external-secrets: { label: external-secrets, layer: services, logo: external-secrets/icon-color.svg }
-  # Supporting work, shown as a line of its own
+  # Plumbing, shown as a line of its own
   kube-state-metrics: { label: kube-state-metrics, layer: services, plumbing: true }
   metrics-server: { label: metrics-server, layer: services, plumbing: true }
   kubelet-csr-approver: { label: kubelet-csr-approver, layer: services, plumbing: true }
