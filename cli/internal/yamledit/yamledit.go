@@ -118,6 +118,9 @@ func EnsureSeq(m *yaml.Node, key string) (*yaml.Node, error) {
 }
 
 func ensure(m *yaml.Node, key string, kind yaml.Kind, what string) (*yaml.Node, error) {
+	if m == nil || m.Kind != yaml.MappingNode {
+		return nil, fmt.Errorf("cannot add %s: not inside a mapping", key)
+	}
 	if v := Get(m, key); v != nil {
 		if v.Kind != kind {
 			return nil, fmt.Errorf("%s is not %s", key, what)

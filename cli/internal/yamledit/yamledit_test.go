@@ -167,3 +167,22 @@ func TestGetKeyAndScalarAnswerNilAndEmptyForWhatIsNotThere(t *testing.T) {
 		t.Error("a node that is not a mapping")
 	}
 }
+
+func TestEnsureRefusesANodeThatIsNotAMappingAndLeavesItAlone(t *testing.T) {
+	var doc yaml.Node
+	if err := yaml.Unmarshal([]byte("s: text\nl: [1]\n"), &doc); err != nil {
+		t.Fatal(err)
+	}
+	root := doc.Content[0]
+	for _, n := range []*yaml.Node{Get(root, "s"), Get(root, "l"), nil} {
+		if _, err := EnsureMap(n, "k"); err == nil {
+			t.Errorf("EnsureMap on %v: no error", n)
+		}
+		if _, err := EnsureSeq(n, "k"); err == nil {
+			t.Errorf("EnsureSeq on %v: no error", n)
+		}
+	}
+	if got := Get(root, "l"); len(got.Content) != 1 || Get(root, "s").Value != "text" {
+		t.Error("a refused call changed the node")
+	}
+}
