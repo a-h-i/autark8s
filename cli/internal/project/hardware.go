@@ -19,7 +19,7 @@ import (
 	"strings"
 )
 
-// hardwareScript prints what ParseHardware reads, in sections that each start with a line `== <name>`.
+// hardwareScript prints what parseHardware reads, in sections that each start with a line `== <name>`.
 //
 //go:embed hardware.sh
 var hardwareScript string
@@ -53,15 +53,15 @@ func ReadHardware(ctx context.Context, address string, stderr io.Writer) (Hardwa
 	if err := ssh.Run(); err != nil {
 		return Hardware{}, nil, fmt.Errorf("cannot read the hardware of root@%s over SSH: %w", address, err)
 	}
-	hw, cpus, err := ParseHardware(out.Bytes())
+	hw, cpus, err := parseHardware(out.Bytes())
 	if err != nil {
 		return Hardware{}, nil, fmt.Errorf("root@%s: %w", address, err)
 	}
 	return hw, cpus, nil
 }
 
-// ParseHardware reads the output of hardwareScript: the hardware block and the CPU numbers.
-func ParseHardware(out []byte) (Hardware, []int, error) {
+// parseHardware reads the output of hardwareScript: the hardware block and the CPU numbers.
+func parseHardware(out []byte) (Hardware, []int, error) {
 	s := sections(out)
 	var hw Hardware
 	var err error

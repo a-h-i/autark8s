@@ -6,8 +6,10 @@ package project
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"reflect"
 	"sort"
@@ -20,10 +22,32 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
-// HostFile is the path of the host file of host name in the project at root, and the address it gives.
-func HostFile(root, name string) (path, address string, err error) {
-	if !namePattern.MatchString(name) {
-		return "", "", fmt.Errorf("name %q: lower-case letters, digits and dashes, starting with a letter", name)
+// ErrCPUPools is the error PullHardware wraps when the host file's CPU pools don't match the server.
+var ErrCPUPools = errors.New("the CPU pools don't match the server")
+
+// PullHardware reads the hardware of host name of the project at root from the server at the address its
+// file gives, replaces the file's hardware block with it, and compares the server's CPUs with the file's
+// pools. It returns the file's path and the lines that changed, as replaceHardware does; with an error
+// that wraps ErrCPUPools, the block has still been written.
+func PullHardware(ctx context.Context, root, name string, stderr io.Writer) (path string, changes []string, err error) {
+	path, address, err := hostFile(root, name)
+	if err != nil {
+		return "", nil, err
+	}
+	hw, cpus, err := ReadHardware(ctx, address, stderr)
+	if err != nil {
+		return "", nil, err
+	}
+	if changes, err = replaceHardware(path, hw); err != nil {
+		return "", nil, err
+	}
+	return path, changes, checkCPUs(path, cpus)
+}
+
+// hostFile is the path of the host file of host name in the project at root, and the address it gives.
+func hostFile(root, name string) (path, address string, err error) {
+	if err := checkHostName(name); err != nil {
+		return "", "", err
 	}
 	path = topology.HostFile(root, name)
 	raw, err := os.ReadFile(path)
@@ -43,9 +67,9 @@ func HostFile(root, name string) (path, address string, err error) {
 	return path, host.Address, nil
 }
 
-// ReplaceHardware replaces the hardware block of the host file at path with hw and keeps every other line.
+// replaceHardware replaces the hardware block of the host file at path with hw and keeps every other line.
 // It returns the lines that changed, as `- ` for the file's and `+ ` for the new, and writes nothing when none did.
-func ReplaceHardware(path string, hw Hardware) ([]string, error) {
+func replaceHardware(path string, hw Hardware) ([]string, error) {
 	if err := hw.validate(); err != nil {
 		return nil, err
 	}
@@ -176,9 +200,9 @@ func nonEmpty(lines []string) []string {
 	return kept
 }
 
-// CheckCPUs compares cpus, a server's CPU numbers, with the cpus.exclusive and cpus.shared pools of the
+// checkCPUs compares cpus, a server's CPU numbers, with the cpus.exclusive and cpus.shared pools of the
 // host file at path, and fails naming the CPUs a pool holds that the server lacks and those no pool holds.
-func CheckCPUs(path string, cpus []int) error {
+func checkCPUs(path string, cpus []int) error {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return err
@@ -219,7 +243,7 @@ func CheckCPUs(path string, cpus []int) error {
 	if len(problems) == 0 {
 		return nil
 	}
-	return fmt.Errorf("%s: the CPU pools don't match the server: %s; edit cpus.exclusive and cpus.shared", path, strings.Join(problems, "; "))
+	return fmt.Errorf("%s: %w: %s; edit cpus.exclusive and cpus.shared", path, ErrCPUPools, strings.Join(problems, "; "))
 }
 
 // cpuRanges writes sorted CPU numbers as runs, such as `0-3, 8, 10-11`.

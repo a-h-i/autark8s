@@ -5,6 +5,7 @@
 package host
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/spf13/cobra"
@@ -30,16 +31,8 @@ func pullCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			path, address, err := project.HostFile(root, args[0])
-			if err != nil {
-				return err
-			}
-			hw, cpus, err := project.ReadHardware(cmd.Context(), address, cmd.ErrOrStderr())
-			if err != nil {
-				return err
-			}
-			changes, err := project.ReplaceHardware(path, hw)
-			if err != nil {
+			path, changes, err := project.PullHardware(cmd.Context(), root, args[0], cmd.ErrOrStderr())
+			if err != nil && !errors.Is(err, project.ErrCPUPools) {
 				return err
 			}
 			if len(changes) == 0 {
@@ -50,7 +43,7 @@ func pullCommand() *cobra.Command {
 					fmt.Fprintln(cmd.OutOrStdout(), line)
 				}
 			}
-			return project.CheckCPUs(path, cpus)
+			return err
 		},
 	}
 }

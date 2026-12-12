@@ -50,10 +50,10 @@ func CPUsUpTo(n int) []int {
 }
 
 func (h Host) validate() error {
-	switch {
-	case !namePattern.MatchString(h.Name):
-		return fmt.Errorf("name %q: lower-case letters, digits and dashes, starting with a letter", h.Name)
-	case len(h.CPUs) < 1:
+	if err := checkHostName(h.Name); err != nil {
+		return err
+	}
+	if len(h.CPUs) < 1 {
 		return errors.New("cpus must be 1 or more")
 	}
 	if err := checkRegion(h.Region); err != nil {
@@ -63,6 +63,13 @@ func (h Host) validate() error {
 		return err
 	}
 	return checkIPv4(h.Address)
+}
+
+func checkHostName(name string) error {
+	if !namePattern.MatchString(name) {
+		return fmt.Errorf("name %q: lower-case letters, digits and dashes, starting with a letter", name)
+	}
+	return nil
 }
 
 func (hw Hardware) validate() error {
