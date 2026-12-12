@@ -135,7 +135,7 @@ func TestEachRequestAnswersByWhatTheNetworkIsToItsCaller(t *testing.T) {
 		"attach host 1":  {noNetwork, noNetwork, noVSwitch, othersNetwork, foreignBridge, noVSwitch},
 		"detach host 1":  {ok, ok, ok, othersNetwork, foreignBridge, ok},
 		"route domain":   {noNetwork, noNetwork, ok, othersNetwork, foreignBridge, ok},
-		"remove domain":  {noNetwork, noNetwork, ok, othersNetwork, foreignBridge, ok},
+		"remove domain":  {ok, ok, ok, othersNetwork, foreignBridge, ok},
 	}
 	for name, want := range answers {
 		for i, s := range networkSituations {

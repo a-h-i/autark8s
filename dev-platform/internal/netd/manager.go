@@ -231,14 +231,15 @@ func (m *Manager) RouteDomain(ctx context.Context, network int, domain string, u
 }
 
 // RemoveDomain stops sending one domain's names to the resolver of uid's network; with the last one goes the resolver.
+// With the network gone, it is done.
 func (m *Manager) RemoveDomain(ctx context.Context, network int, domain string, uid uint32) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := checkDomain(domain); err != nil {
 		return err
 	}
-	_, bridge, err := m.ownNetwork(ctx, network, uid)
-	if err != nil {
+	_, bridge, present, err := m.network(ctx, network, uid)
+	if err != nil || !present {
 		return err
 	}
 	current, err := m.sys.DomainRouting(ctx, bridge.Name)

@@ -103,7 +103,6 @@ func TestRemoveDomainRefusals(t *testing.T) {
 	}{
 		{name: "a public domain", domain: "example.com", code: protocol.CodeRefused, reason: "ending in .internal"},
 		{name: "every domain", domain: ".", code: protocol.CodeInvalid, reason: "not a domain name"},
-		{name: "no such network", network: 4, domain: "dev.internal", code: protocol.CodeNotFound, reason: "network 4 does not exist"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
