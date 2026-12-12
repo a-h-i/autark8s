@@ -44,7 +44,7 @@ func NewWith(version string, verify func(root string) update.Verifier) *cobra.Co
 	return cmd
 }
 
-// sigstore verifies with cosign, at the version the project at root pins.
+// sigstore verifies with cosign, at the version the CLI was built with.
 func sigstore(root string) update.Verifier {
-	return update.Sigstore{Root: root, Digests: update.Registry{}, Cosign: update.Cosign}
+	return update.Sigstore{Root: root, Digests: update.Registry{}, Cosign: update.Cosign(update.CosignVersion)}
 }
