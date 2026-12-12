@@ -5,6 +5,7 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -213,5 +214,35 @@ func TestKillCutsAUnitAtOnceThoughItIgnoresSIGTERMAndSIGABRT(t *testing.T) {
 	states, _ := Systemd{}.States(ctx, []string{u})
 	if err != nil || states[u] != protocol.VMStopped || time.Since(began) > 2*time.Second {
 		t.Fatalf("after %s: %v, %s", time.Since(began), err, states[u])
+	}
+}
+
+func TestACopyNeverReadsTheBackingFileAQcow2ImageNames(t *testing.T) {
+	if _, err := exec.LookPath("qemu-img"); err != nil {
+		t.Skip("qemu-img is not installed")
+	}
+	ctx := context.Background()
+	dir := t.TempDir()
+	private := filepath.Join(dir, "private")
+	if err := os.WriteFile(private, bytes.Repeat([]byte("PRIVATE\n"), 1<<17), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	image := filepath.Join(dir, "image.qcow2")
+	if out, err := exec.Command("qemu-img", "create", "-q", "-f", "qcow2", "-b", private, "-F", "raw", image, "1M").CombinedOutput(); err != nil {
+		t.Fatalf("qemu-img create: %v: %s", err, out)
+	}
+	drive := filepath.Join(dir, "drive.raw")
+	if err := (QemuImg{}).CopyRaw(ctx, Image{Path: image, Format: "qcow2"}, drive); err != nil {
+		t.Fatal(err)
+	}
+	if copied, _ := os.ReadFile(drive); len(copied) != 1<<20 || bytes.Contains(copied, []byte("PRIVATE")) {
+		t.Fatal("the copy read the image's backing file")
+	}
+	raw := filepath.Join(dir, "raw.raw")
+	if err := (QemuImg{}).CopyRaw(ctx, Image{Path: private, Format: "raw"}, raw); err != nil {
+		t.Fatal(err)
+	}
+	if copied, _ := os.ReadFile(raw); !bytes.Equal(copied, bytes.Repeat([]byte("PRIVATE\n"), 1<<17)) {
+		t.Fatal("a raw image was not copied as it is")
 	}
 }

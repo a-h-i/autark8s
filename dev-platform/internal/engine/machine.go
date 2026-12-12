@@ -242,8 +242,17 @@ func (QemuImg) Inspect(ctx context.Context, path string) (Image, error) {
 	return image, nil
 }
 
+// CopyRaw never reads a qcow2 image's backing file, even one the image names.
 func (QemuImg) CopyRaw(ctx context.Context, image Image, to string) error {
-	out, err := exec.CommandContext(ctx, "qemu-img", "convert", "-q", "-f", image.Format, "-O", "raw", image.Path, to).CombinedOutput()
+	source := map[string]any{"driver": image.Format, "file": map[string]string{"driver": "file", "filename": image.Path}}
+	if image.Format == "qcow2" {
+		source["backing"] = nil
+	}
+	options, err := json.Marshal(source)
+	if err != nil {
+		return err
+	}
+	out, err := exec.CommandContext(ctx, "qemu-img", "convert", "-q", "-O", "raw", "json:"+string(options), to).CombinedOutput()
 	if err != nil {
 		return fail(protocol.CodeInternal, "qemu-img could not copy %s onto %s: %v: %s", image.Path, to, err, strings.TrimSpace(string(out)))
 	}

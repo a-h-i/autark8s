@@ -21,6 +21,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
@@ -162,14 +163,14 @@ func printable(text string, most int) bool {
 	return !strings.ContainsFunc(text, func(r rune) bool { return r < ' ' || r > '~' })
 }
 
-// checkImage reads a base OS image and holds it to what a server's first drive takes.
-func (e *Engine) checkImage(ctx context.Context, path string, capacityGiB int) (Image, error) {
+// checkImage reads the image named, or the copy of it at path, and holds it to what a server's first drive takes.
+func (e *Engine) checkImage(ctx context.Context, name, path string, capacityGiB int) (Image, error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		return Image{}, fail(protocol.CodeInvalid, "the image: %v", err)
 	}
 	if !info.Mode().IsRegular() {
-		return Image{}, fail(protocol.CodeInvalid, "the image %s is not a regular file", path)
+		return Image{}, fail(protocol.CodeInvalid, "the image %s is not a regular file", name)
 	}
 	image, err := e.servers.Images.Inspect(ctx, path)
 	if err != nil {
@@ -177,13 +178,13 @@ func (e *Engine) checkImage(ctx context.Context, path string, capacityGiB int) (
 	}
 	switch {
 	case image.Format != "qcow2" && image.Format != "raw":
-		return Image{}, fail(protocol.CodeInvalid, "the image %s is %s, not qcow2 or raw", path, image.Format)
+		return Image{}, fail(protocol.CodeInvalid, "the image %s is %s, not qcow2 or raw", name, image.Format)
 	case image.Backing != "":
-		return Image{}, fail(protocol.CodeInvalid, "the image %s has a backing file, %s: give an image that stands alone", path, image.Backing)
+		return Image{}, fail(protocol.CodeInvalid, "the image %s has a backing file, %s: give an image that stands alone", name, image.Backing)
 	case image.Specific.Data.DataFile != "":
-		return Image{}, fail(protocol.CodeInvalid, "the image %s keeps its data in another file, %s: give an image that stands alone", path, image.Specific.Data.DataFile)
+		return Image{}, fail(protocol.CodeInvalid, "the image %s keeps its data in another file, %s: give an image that stands alone", name, image.Specific.Data.DataFile)
 	case image.Size > gib(capacityGiB):
-		return Image{}, fail(protocol.CodeInvalid, "the image %s needs a first drive of %d GiB or more", path, (image.Size+gib(1)-1)>>30)
+		return Image{}, fail(protocol.CodeInvalid, "the image %s needs a first drive of %d GiB or more", name, (image.Size+gib(1)-1)>>30)
 	}
 	return image, nil
 }
@@ -231,7 +232,7 @@ func (e *Engine) CreateServer(ctx context.Context, spec protocol.ServerSpec) (pr
 		if err := checkAddress(ns, held, spec.Address); err != nil {
 			return protocol.Server{}, err
 		}
-		if _, err := e.checkImage(ctx, spec.Image, spec.Drives[0].CapacityGiB); err != nil {
+		if _, err := e.checkImage(ctx, spec.Image, spec.Image, spec.Drives[0].CapacityGiB); err != nil {
 			return protocol.Server{}, err
 		}
 		err := e.store.inTx(ctx, func(tx *sql.Tx) error {
@@ -301,13 +302,18 @@ func (e *Engine) copyImage(ctx context.Context, r *serverRecord) error {
 	return nil
 }
 
-// copyDrive writes the first drive: the image, grown to the drive's capacity.
+// copyDrive writes the first drive from the engine's own copy of the image, grown to the drive's capacity.
 func (e *Engine) copyDrive(ctx context.Context, id, image string, capacityGiB int) error {
 	if err := os.MkdirAll(e.servers.files(id), 0o700); err != nil {
 		return err
 	}
+	own := filepath.Join(e.servers.files(id), "image"+filepath.Ext(image))
+	defer os.Remove(own)
 	return whole(e.servers.drive(id, 0), func(part string) error {
-		checked, err := e.checkImage(ctx, image, capacityGiB)
+		if err := takeImage(image, own); err != nil {
+			return err
+		}
+		checked, err := e.checkImage(ctx, image, own, capacityGiB)
 		if err != nil {
 			return err
 		}
@@ -498,6 +504,31 @@ func whole(path string, write func(part string) error) error {
 		return err
 	}
 	return os.Rename(part, path)
+}
+
+// takeImage copies a base OS image's bytes into a new file of the engine's own, replacing one a cut-off copy left.
+func takeImage(image, to string) error {
+	in, err := os.OpenFile(image, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return fail(protocol.CodeInvalid, "the image: %v", err)
+	}
+	defer in.Close()
+	info, err := in.Stat()
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return fail(protocol.CodeInvalid, "the image %s is not a regular file", image)
+	}
+	if err := os.Remove(to); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	out, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, in)
+	return errors.Join(err, out.Close())
 }
 
 func copyFile(from, to string) error {

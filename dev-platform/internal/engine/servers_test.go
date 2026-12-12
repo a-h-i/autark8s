@@ -317,6 +317,31 @@ func TestARequestTheWorkstationCannotHoldIsRefused(t *testing.T) {
 	}
 }
 
+func TestAnImageSwappedAfterItsLastCheckIsNotCopied(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	spec := w.spec("dev", "web", "198.51.100.10")
+	w.images.inspected = func(reads int) {
+		if reads != 2 {
+			return
+		}
+		swapped := filepath.Join(w.dir, "swapped.img")
+		if err := os.WriteFile(swapped, bytes.Repeat([]byte{0xee}, 4096), 0o600); err != nil {
+			t.Error(err)
+		}
+		if err := os.Rename(swapped, spec.Image); err != nil {
+			t.Error(err)
+		}
+	}
+	s := w.mustServer(spec)
+	if head := firstBytes(t, filepath.Join(w.servers.Dir, s.ID, "drive0.raw"), 4096); !bytes.Equal(head, bytes.Repeat([]byte{0x5a}, 4096)) {
+		t.Fatal("the first drive holds the file put in the image's place after its check")
+	}
+	if files := w.files(s.ID); slices.ContainsFunc(files, func(f string) bool { return strings.HasPrefix(f, "image") }) {
+		t.Fatalf("the engine's copy of the image is left in the server's folder: %v", files)
+	}
+}
+
 func TestARepeatedCreateAnswersTheServer(t *testing.T) {
 	w := newWorld(t)
 	w.mustCreate("dev", "198.51.100.1/24")

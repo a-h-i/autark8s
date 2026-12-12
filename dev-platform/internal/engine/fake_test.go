@@ -386,6 +386,9 @@ type fakeImages struct {
 	dataFile string
 	// backing: the backing file every image reads as having.
 	backing string
+	// inspected, when set, runs after each read of an image with the count of reads so far.
+	inspected func(reads int)
+	reads     int
 }
 
 func (f *fakeImages) Inspect(_ context.Context, path string) (Image, error) {
@@ -399,6 +402,10 @@ func (f *fakeImages) Inspect(_ context.Context, path string) (Image, error) {
 	}
 	image := Image{Path: path, Format: format, Size: info.Size(), Backing: f.backing}
 	image.Specific.Data.DataFile = f.dataFile
+	if f.inspected != nil {
+		f.reads++
+		f.inspected(f.reads)
+	}
 	return image, nil
 }
 
