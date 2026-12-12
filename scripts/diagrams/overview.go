@@ -20,6 +20,8 @@ const (
 	nodeLabelSize         = 13.0
 	nodeLabelPad          = 8.0
 	legendTextSize        = 12.0
+	nodeInset             = 20.0
+	nodeGap               = 8.0
 )
 
 // textWidth estimates the width of s at the font size.
@@ -91,7 +93,7 @@ func bandsOf(index int, c Cluster, hosts []string) []band {
 // nodeBoxWidth is the width of one node box on a host that holds n nodes of a cluster.
 func nodeBoxWidth(hostWidth float64, n int) float64 {
 	slots := max(2, n)
-	return (hostWidth - 40 - 8*float64(slots-1)) / float64(slots)
+	return (hostWidth - 2*nodeInset - nodeGap*float64(slots-1)) / float64(slots)
 }
 
 // needsShortLabels reports whether a label in the band is wider than its node box.
@@ -198,7 +200,7 @@ func renderOverview(cfg OverviewConfig, t Topology) ([]byte, error) {
 					if !fits(label, nodeWidth) {
 						return nil, fmt.Errorf("cluster %s: node label %q needs %.0fpx, a node box is %.0fpx", cl.Name, label, textWidth(label, nodeLabelSize)+nodeLabelPad, nodeWidth)
 					}
-					nx := hostX(col) + 20 + float64(k)*(nodeWidth+8)
+					nx := hostX(col) + nodeInset + float64(k)*(nodeWidth+nodeGap)
 					c.rect(nx, y+32, nodeWidth, nodeHeight, 5, 1, "", style(v("surface"), v(colour)))
 					c.text(nx+nodeWidth/2, y+32+nodeHeight/2+4.5, label, textOpts{size: 13, anchor: "middle", fill: v("text")})
 				}
