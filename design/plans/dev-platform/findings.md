@@ -119,3 +119,15 @@ Tried by hand on the test laptop (Fedora 45 Server, firewalld 2.5.2), one networ
 - **Proven by** binding the bridge to `trusted` again by hand, which brings both back, and unbinding it, which breaks both again.
 - **Rules of the daemon's own cannot override it:** a reject in firewalld's chain is final.
 - **firewalld takes a wildcard:** `--zone=trusted --add-interface=a8s+` becomes a match on `a8s*`. Tried at runtime only.
+
+## A restart of the workstation (2026-12-12)
+
+Tried once on a test laptop (Fedora 45 Server, SELinux enforcing, firewalld, lingering off), with both daemons installed by hand as `dev-platform/README.md` says, at `main` before the routing change of #289.
+
+- **The engine starts from its systemd user socket with the group.** After the restart the first CLI call started `autark8s-dev-engined.service`, and its process had `autark8s-dev` among its groups. Before the restart, in the session that joined the group, it does not: the user's systemd manager keeps the groups it started with.
+- **The record survives and nothing else does.** The namespace was listed `down`, its server `stopped`, with no bridge. The firewalld binding of `a8s+` and the root daemon's socket were there.
+- **A start puts everything back.** Starting the server made the bridge, the uplink and the vSwitch's VLAN again. The server answered SSH in about 9 seconds with a new boot ID and the file written before the restart, and answered on its vSwitch address once it tagged the VLAN.
+- **A vSwitch is listed `created` while its namespace is `down`.** Its status does not say the VLAN interface is gone.
+- **`modprobe -r br_netfilter` deletes every bridge.** It also unloads the `bridge` module, which no bridge device holds in use, and that removes each bridge on the machine, Docker's included. `rmmod br_netfilter` leaves it. Seen in the journal and checked both ways.
+- **The Debian 13 cloud image names its uplink `enp0s2`,** not `eth0` as the README's vSwitch example has it.
+- **Not tried:** a logout with servers running, two users, and a restart with several namespaces.
