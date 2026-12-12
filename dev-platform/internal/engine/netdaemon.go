@@ -7,9 +7,6 @@ package engine
 import (
 	"errors"
 	"fmt"
-	"io/fs"
-	"net"
-	"syscall"
 
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
@@ -26,18 +23,19 @@ func fromNetworkDaemon(err error) error {
 	if errors.As(err, &answer) {
 		return netd(answer.Code, "the network daemon: %s", answer.Message)
 	}
-	if !isDialError(err) {
+	var unreached *protocol.DialError
+	if !errors.As(err, &unreached) {
 		return netd(protocol.CodeInternal, "the network daemon: %v", err)
 	}
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
+	switch unreached.Reason {
+	case protocol.SocketMissing:
 		return netd(protocol.CodeUnavailable,
 			"the network daemon is not installed: %s does not exist. Install it as dev-platform/README.md says", protocol.NetSocket)
-	case errors.Is(err, fs.ErrPermission):
+	case protocol.SocketDenied:
 		return netd(protocol.CodeUnavailable,
 			"you may not open %s: join the group autark8s-dev (sudo usermod -aG autark8s-dev $USER), then start a new login session, or reboot, so that your systemd user session has the group",
 			protocol.NetSocket)
-	case errors.Is(err, syscall.ECONNREFUSED):
+	case protocol.SocketRefused:
 		return netd(protocol.CodeUnavailable,
 			"the network daemon's socket %s refuses connections: see systemctl status autark8s-dev-netd.socket", protocol.NetSocket)
 	default:
@@ -52,10 +50,6 @@ func madeNothing(err error) bool {
 	if errors.As(err, &answer) {
 		return answer.Code != protocol.CodeInternal
 	}
-	return isDialError(err)
-}
-
-func isDialError(err error) bool {
-	var op *net.OpError
-	return errors.As(err, &op) && op.Op == "dial"
+	var unreached *protocol.DialError
+	return errors.As(err, &unreached)
 }

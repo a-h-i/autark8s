@@ -12,21 +12,21 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"io/fs"
-	"net"
 	"net/netip"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"text/tabwriter"
+	"time"
 
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
-const usage = "Usage: autark8s-dev namespace|server|vswitch <command>\n\n" +
+var usage = "Usage: autark8s-dev namespace|server|vswitch <command>\n\n" +
 	"Namespaces:\n" +
 	"  namespace create <name> --gateway <address/prefix> [--gateway ...] [--json]\n" +
 	"      record a namespace and make its network\n" +
@@ -47,7 +47,7 @@ const usage = "Usage: autark8s-dev namespace|server|vswitch <command>\n\n" +
 	"  server show <id> [--json]\n" +
 	"      show one server in full\n" +
 	"  server stop <id> [--json]\n" +
-	"      shut a server down, cutting its power if its guest has not shut down within 30 seconds\n" +
+	"      shut a server down, cutting its power if its guest has not shut down within " + fmt.Sprintf("%d seconds", protocol.StopLimit/time.Second) + "\n" +
 	"  server start <id> [--json]\n" +
 	"      start a server again from its drives\n" +
 	"  server reset <id> [--json]\n" +
@@ -56,7 +56,7 @@ const usage = "Usage: autark8s-dev namespace|server|vswitch <command>\n\n" +
 	"      stop a server and remove it with its drives and uplink, detached from every vSwitch\n\n" +
 	"vSwitches:\n" +
 	"  vswitch create --namespace <name> [--name <name>] --vlan <ID> --gateway <address/prefix> [--gateway ...] [--json]\n" +
-	"      create a vSwitch on a VLAN ID, 4000 to 4091, with the workstation's gateway on each of its subnets\n" +
+	"      create a vSwitch on a VLAN ID, " + vlanRange + ", with the workstation's gateway on each of its subnets\n" +
 	"  vswitch ls [--namespace <name>] [--json]\n" +
 	"      list every vSwitch, or one namespace's\n" +
 	"  vswitch show <id> [--json]\n" +
@@ -68,8 +68,14 @@ const usage = "Usage: autark8s-dev namespace|server|vswitch <command>\n\n" +
 	"  vswitch rm <id> [--json]\n" +
 	"      detach the vSwitch's servers and remove it\n"
 
+// vlanRange is the VLAN IDs a vSwitch may have, in words.
+var vlanRange = fmt.Sprintf("%d to %d", protocol.MinVLAN, protocol.MaxVLAN)
+
 func main() {
-	os.Exit(run(context.Background(), os.Args[1:], os.Stdout, os.Stderr))
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	status := run(ctx, os.Args[1:], os.Stdout, os.Stderr)
+	stop()
+	os.Exit(status)
 }
 
 // errUsage: the command was used wrongly; its exit status is 2.
@@ -90,7 +96,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	flags.SetOutput(stderr)
 	flags.Usage = func() { fmt.Fprint(stderr, usage) }
 	asJSON := flags.Bool("json", false, "print JSON for scripts")
-	var send func(client *protocol.EngineClient, names []string) (func(io.Writer, bool) error, error)
+	var send request
 	switch noun {
 	case "namespace":
 		send = namespaceCommand(command, flags)
@@ -111,7 +117,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return report(stderr, *asJSON, &protocol.Error{Code: protocol.CodeUnavailable, Source: protocol.SourceEngine, Message: err.Error()})
 	}
 	var usageErr *usageError
-	answer, err := send(protocol.NewEngineClient(socket), names)
+	answer, err := send(ctx, protocol.NewEngineClient(socket), names)
 	switch {
 	case errors.As(err, &usageErr):
 		fmt.Fprintf(stderr, "autark8s-dev: %s\n", usageErr.message)
@@ -128,6 +134,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
+// reply prints a command's answer, as JSON for scripts or for a person.
+type reply func(w io.Writer, asJSON bool) error
+
+// request sends a command's request to the engine, and returns what prints its answer.
+type request func(ctx context.Context, client *protocol.EngineClient, names []string) (reply, error)
+
 // usageError is a wrong use the command can name.
 type usageError struct{ message string }
 
@@ -138,14 +150,13 @@ func wrongUse(format string, args ...any) error {
 }
 
 // namespaceCommand declares a namespace command's flags, and returns what sends its request.
-func namespaceCommand(command string, flags *flag.FlagSet) func(*protocol.EngineClient, []string) (func(io.Writer, bool) error, error) {
+func namespaceCommand(command string, flags *flag.FlagSet) request {
 	var gateways gatewayList
 	if command == "create" {
 		flags.Var(&gateways, "gateway", "a gateway address with its prefix length, such as 198.51.100.1/24; repeat for more")
 	}
-	return func(client *protocol.EngineClient, names []string) (func(io.Writer, bool) error, error) {
-		ctx := context.Background()
-		shown := func(ns protocol.Namespace, err error) (func(io.Writer, bool) error, error) {
+	return func(ctx context.Context, client *protocol.EngineClient, names []string) (reply, error) {
+		shown := func(ns protocol.Namespace, err error) (reply, error) {
 			return func(w io.Writer, asJSON bool) error { return showNamespaces(w, asJSON, ns, []protocol.Namespace{ns}) }, err
 		}
 		switch {
@@ -170,7 +181,7 @@ func namespaceCommand(command string, flags *flag.FlagSet) func(*protocol.Engine
 }
 
 // serverCommand declares a server command's flags, and returns what sends its request.
-func serverCommand(command string, flags *flag.FlagSet) func(*protocol.EngineClient, []string) (func(io.Writer, bool) error, error) {
+func serverCommand(command string, flags *flag.FlagSet) request {
 	var (
 		spec      protocol.ServerSpec
 		drives    driveList
@@ -194,9 +205,8 @@ func serverCommand(command string, flags *flag.FlagSet) func(*protocol.EngineCli
 	case "ls":
 		flags.StringVar(&namespace, "namespace", "", "list only this namespace's servers")
 	}
-	return func(client *protocol.EngineClient, names []string) (func(io.Writer, bool) error, error) {
-		ctx := context.Background()
-		shown := func(s protocol.Server, err error) (func(io.Writer, bool) error, error) {
+	return func(ctx context.Context, client *protocol.EngineClient, names []string) (reply, error) {
+		shown := func(s protocol.Server, err error) (reply, error) {
 			return func(w io.Writer, asJSON bool) error { return showServers(w, asJSON, s, []protocol.Server{s}) }, err
 		}
 		switch {
@@ -228,7 +238,7 @@ func serverCommand(command string, flags *flag.FlagSet) func(*protocol.EngineCli
 }
 
 // vswitchCommand declares a vSwitch command's flags, and returns what sends its request.
-func vswitchCommand(command string, flags *flag.FlagSet) func(*protocol.EngineClient, []string) (func(io.Writer, bool) error, error) {
+func vswitchCommand(command string, flags *flag.FlagSet) request {
 	var (
 		spec      protocol.ProviderVSwitchSpec
 		gateways  gatewayList
@@ -238,14 +248,13 @@ func vswitchCommand(command string, flags *flag.FlagSet) func(*protocol.EngineCl
 	case "create":
 		flags.StringVar(&spec.Namespace, "namespace", "", "the namespace the vSwitch is in")
 		flags.StringVar(&spec.Name, "name", "", "the vSwitch's name, unique in its namespace; optional")
-		flags.IntVar(&spec.VLAN, "vlan", 0, "the vSwitch's VLAN ID, 4000 to 4091")
+		flags.IntVar(&spec.VLAN, "vlan", 0, "the vSwitch's VLAN ID, "+vlanRange)
 		flags.Var(&gateways, "gateway", "the workstation's gateway on a subnet, such as 192.0.2.1/24; repeat for more")
 	case "ls":
 		flags.StringVar(&namespace, "namespace", "", "list only this namespace's vSwitches")
 	}
-	return func(client *protocol.EngineClient, names []string) (func(io.Writer, bool) error, error) {
-		ctx := context.Background()
-		shown := func(v protocol.ProviderVSwitch, err error) (func(io.Writer, bool) error, error) {
+	return func(ctx context.Context, client *protocol.EngineClient, names []string) (reply, error) {
+		shown := func(v protocol.ProviderVSwitch, err error) (reply, error) {
 			return func(w io.Writer, asJSON bool) error {
 				return showVSwitches(w, asJSON, v, []protocol.ProviderVSwitch{v})
 			}, err
@@ -609,19 +618,19 @@ func explain(err error, socket string) *protocol.Error {
 	if errors.As(err, &answer) {
 		return answer
 	}
-	var op *net.OpError
-	if !errors.As(err, &op) || op.Op != "dial" {
+	var unreached *protocol.DialError
+	if !errors.As(err, &unreached) {
 		return &protocol.Error{Code: protocol.CodeInternal, Message: err.Error()}
 	}
 	unavailable := func(format string, args ...any) *protocol.Error {
 		return &protocol.Error{Code: protocol.CodeUnavailable, Source: protocol.SourceEngine, Message: fmt.Sprintf(format, args...)}
 	}
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
+	switch unreached.Reason {
+	case protocol.SocketMissing:
 		return unavailable("the engine's socket %s does not exist: install the engine's user units as dev-platform/README.md says, then run: systemctl --user enable --now autark8s-dev-engined.socket", socket)
-	case errors.Is(err, fs.ErrPermission):
+	case protocol.SocketDenied:
 		return unavailable("you may not open the engine's socket %s: it is open only to the user the engine runs as, so run autark8s-dev as that user, not with sudo", socket)
-	case errors.Is(err, syscall.ECONNREFUSED):
+	case protocol.SocketRefused:
 		return unavailable("the engine's socket %s refuses connections: see systemctl --user status autark8s-dev-engined.socket and journalctl --user -u autark8s-dev-engined.service", socket)
 	default:
 		return unavailable("the engine cannot be reached on %s: %v", socket, err)
