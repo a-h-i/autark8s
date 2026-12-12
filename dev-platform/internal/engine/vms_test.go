@@ -193,3 +193,19 @@ func TestAStartRunsTheVMOnTheServersFiles(t *testing.T) {
 		t.Fatalf("%v: %v", err, states)
 	}
 }
+
+func TestAStopCutsEveryUnitsPowerThoughOneCutFails(t *testing.T) {
+	v, m := newVMs(t, 300*time.Millisecond, "srv-0001", "srv-0002", "srv-0003")
+	m.ignoreShutdown = true
+	m.killFailure = map[string]error{unit("srv-0002"): fail(protocol.CodeInternal, "systemctl --user stop %s: exit status 1", unit("srv-0002"))}
+	err := v.Stop(context.Background(), []string{"srv-0001", "srv-0002", "srv-0003"})
+	var failure *protocol.Error
+	if !errors.As(err, &failure) || failure.Code != protocol.CodeInternal || failure.Message != "systemctl --user stop autark8s-dev-srv-0002.service: exit status 1" {
+		t.Fatalf("the stop answered %v", err)
+	}
+	_, first := m.vm(unit("srv-0001"))
+	_, third := m.vm(unit("srv-0003"))
+	if first || third || m.kills != 3 {
+		t.Fatalf("running %v %v after %d kills", first, third, m.kills)
+	}
+}

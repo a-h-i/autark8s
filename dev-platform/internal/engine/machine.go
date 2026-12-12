@@ -107,7 +107,8 @@ func (v vms) Start(ctx context.Context, id string, spec protocol.ServerSpec, tap
 
 // Stop asks each server's guest to shut down, waits up to the stop limit for them all, then cuts the power of those
 // still running. A guest that cannot be asked, as when its QMP socket does not answer, has its power cut at once. It
-// leaves each unit forgotten, so a server that failed reads as stopped.
+// leaves each unit forgotten, so a server that failed reads as stopped, and cuts every unit's power even when one cut
+// fails.
 func (v vms) Stop(ctx context.Context, ids []string) error {
 	states, err := v.States(ctx, ids)
 	if err != nil {
@@ -139,14 +140,15 @@ func (v vms) Stop(ctx context.Context, ids []string) error {
 	}
 	cut, cancel := context.WithTimeout(context.WithoutCancel(ctx), killTimeout)
 	defer cancel()
+	var failed []error
 	for _, id := range ids {
 		if states[id] != protocol.VMStopped {
 			if err := v.machines.Kill(cut, unit(id)); err != nil {
-				return err
+				failed = append(failed, err)
 			}
 		}
 	}
-	return nil
+	return errors.Join(failed...)
 }
 
 // Reset resets a server's running VM without asking its guest, as a hardware reset does: in place through its QMP
