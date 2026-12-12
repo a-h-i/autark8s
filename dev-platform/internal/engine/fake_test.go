@@ -655,16 +655,16 @@ func (f *fakeImages) CopyRaw(ctx context.Context, image Image, to string) error 
 // world is an engine on a record in a folder, served on its socket, with fakes of the network daemon, systemd, QEMU
 // and qemu-img.
 type world struct {
-	t        *testing.T
-	dir      string
-	netd     *fakeNetd
-	netSock  string
-	machines *fakeMachines
-	images   *fakeImages
-	servers  Servers
-	engine   *Engine
-	client   *protocol.EngineClient
-	stop     func()
+	t          *testing.T
+	dir        string
+	netd       *fakeNetd
+	netSock    string
+	machines   *fakeMachines
+	images     *fakeImages
+	serverHost ServerHost
+	engine     *Engine
+	client     *protocol.EngineClient
+	stop       func()
 }
 
 func newWorld(t *testing.T) *world {
@@ -679,7 +679,7 @@ func newWorld(t *testing.T) *world {
 			t.Fatal(err)
 		}
 	}
-	w.servers = Servers{
+	w.serverHost = ServerHost{
 		Machines:   w.machines,
 		Images:     w.images,
 		Dir:        filepath.Join(w.dir, "state", "servers"),
@@ -719,7 +719,7 @@ func (w *world) start(netSock string) {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	w.engine = New(store, protocol.NewNetClient(netSock), w.netd, w.servers)
+	w.engine = New(store, protocol.NewNetClient(netSock), w.netd, w.serverHost)
 	engineSock := filepath.Join(w.dir, "engine.sock")
 	listener, err := net.Listen("unix", engineSock)
 	if err != nil {
