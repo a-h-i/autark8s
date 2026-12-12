@@ -490,6 +490,44 @@ func TestTheViewUnitesClustersAndSplitsOutPlumbingAndHidden(t *testing.T) {
 	}
 }
 
+func TestTheSlotAndTheFixedPartsComeBeforeTheDeployedComponentsOfTheirLayer(t *testing.T) {
+	cat := testCatalogue()
+	cat.Fixed["apps"] = []Part{{Label: "F"}}
+	view, err := layersView(cat, LayersConfig{Slot: Slot{Layer: "apps", Label: "Yours"}}, map[string][]string{"one": {"a"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, c := range view.Layers[0].Components {
+		got = append(got, c.Name)
+	}
+	if want := "F,Yours,A"; strings.Join(got, ",") != want {
+		t.Fatalf("got %v, want %s", got, want)
+	}
+	if !view.Layers[0].Components[1].Slot {
+		t.Error("the slot is not marked")
+	}
+}
+
+func TestPlumbingIsListedUnderTheLayerItNames(t *testing.T) {
+	cat := testCatalogue()
+	cat.Components = append(cat.Components, entry[CatComponent]{Key: "q", Val: CatComponent{Label: "Q", Layer: "apps", Plumbing: true}})
+	view, err := layersView(cat, LayersConfig{}, map[string][]string{"one": {"p", "q"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(view.Layers[0].Also, ",") + "|" + strings.Join(view.Layers[1].Also, ","); got != "Q|P" {
+		t.Fatalf("got %s", got)
+	}
+}
+
+func TestASlotOnALayerThatDoesNotExistFails(t *testing.T) {
+	_, err := layersView(testCatalogue(), LayersConfig{Slot: Slot{Layer: "nowhere", Label: "Yours"}}, nil)
+	if err == nil || !strings.Contains(err.Error(), "nowhere") {
+		t.Fatalf("got %v", err)
+	}
+}
+
 func TestADeployedIDWithoutAnEntryFailsAndNamesItAndTheCluster(t *testing.T) {
 	_, err := layersView(testCatalogue(), LayersConfig{}, map[string][]string{"ci": {"a", "mystery"}})
 	if err == nil || !strings.Contains(err.Error(), "mystery") || !strings.Contains(err.Error(), "ci") {

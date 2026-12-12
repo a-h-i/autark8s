@@ -155,7 +155,7 @@ func deployedIDs(kubernetes string) (map[string][]string, error) {
 	return out, nil
 }
 
-// layersView places the deployed components: shown ones by layer, in catalogue order and once per label, and the supporting work under the services.
+// layersView places the deployed components: each layer draws its fixed parts, the slot if it holds it, then the shown components whose layer it is, in catalogue order and once per label, and the plumbing of its layer under them.
 func layersView(cat Catalogue, cfg LayersConfig, deployed map[string][]string) (LayersView, error) {
 	known := map[string]CatComponent{}
 	for _, e := range cat.Components {
@@ -171,7 +171,7 @@ func layersView(cat Catalogue, cfg LayersConfig, deployed map[string][]string) (
 		}
 	}
 	shown := map[string][]Component{}
-	also := []string{}
+	plumbing := map[string][]string{}
 	seen := map[string]bool{}
 	for _, e := range cat.Components {
 		c := e.Val
@@ -180,29 +180,27 @@ func layersView(cat Catalogue, cfg LayersConfig, deployed map[string][]string) (
 		}
 		seen[c.Layer+"/"+c.Label] = true
 		if c.Plumbing {
-			also = append(also, c.Label)
+			plumbing[c.Layer] = append(plumbing[c.Layer], c.Label)
 		} else {
 			shown[c.Layer] = append(shown[c.Layer], Component{Name: c.Label, Logo: c.Logo})
 		}
 	}
-	if cfg.AppsSlot != "" {
-		shown["apps"] = append([]Component{{Name: cfg.AppsSlot, Slot: true}}, shown["apps"]...)
-	}
 	view := LayersView{Title: cfg.Title, Description: cfg.Description, AppliedBy: cfg.AppliedBy, AlsoPrefix: cfg.AlsoPrefix}
+	slotPlaced := cfg.Slot.Label == ""
 	for _, l := range cat.Layers {
-		layer := Layer{Title: l.Title, Tool: Component{Name: l.Tool.Name, Logo: l.Tool.Logo}}
-		switch l.ID {
-		case "apps", "services":
-			layer.Components = shown[l.ID]
-		default:
-			for _, p := range cat.Fixed[l.ID] {
-				layer.Components = append(layer.Components, Component{Name: p.Label, Logo: p.Logo})
-			}
+		layer := Layer{Title: l.Title, Tool: Component{Name: l.Tool.Name, Logo: l.Tool.Logo}, Also: plumbing[l.ID]}
+		for _, p := range cat.Fixed[l.ID] {
+			layer.Components = append(layer.Components, Component{Name: p.Label, Logo: p.Logo})
 		}
-		if l.ID == "services" {
-			layer.Also = also
+		if cfg.Slot.Label != "" && cfg.Slot.Layer == l.ID {
+			layer.Components = append(layer.Components, Component{Name: cfg.Slot.Label, Slot: true})
+			slotPlaced = true
 		}
+		layer.Components = append(layer.Components, shown[l.ID]...)
 		view.Layers = append(view.Layers, layer)
+	}
+	if !slotPlaced {
+		return LayersView{}, fmt.Errorf("slot layer %q is not a layer of the catalogue", cfg.Slot.Layer)
 	}
 	return view, nil
 }

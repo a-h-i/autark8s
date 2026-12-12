@@ -22,4 +22,6 @@ layers:
   description: "The layers and the components in each: the host, the node, the cluster services and the apps. Ansible applies the host, OpenTofu the nodes, and Flux the cluster services and the apps."
   applied_by: applied from Git by
   also_prefix: "Also:"
-  apps_slot: Your workloads
+  slot:
+    layer: apps
+    label: Your workloads

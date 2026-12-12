@@ -32,7 +32,13 @@ type LayersConfig struct {
 	Description string `yaml:"description"`
 	AppliedBy   string `yaml:"applied_by"`
 	AlsoPrefix  string `yaml:"also_prefix"`
-	AppsSlot    string `yaml:"apps_slot"`
+	Slot        Slot   `yaml:"slot"`
+}
+
+// Slot is a box that marks the place of the reader's own components, in the layer with this id.
+type Slot struct {
+	Layer string `yaml:"layer"`
+	Label string `yaml:"label"`
 }
 
 // Layer is one row of the layers diagram: its boxes, the tool that applies it, and the supporting work listed under them.
