@@ -19,14 +19,13 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-)
 
-// PlatformArtifact is where the release workflow publishes and signs the platform's Kubernetes artifact.
-const PlatformArtifact = "oci://ghcr.io/" + Repository + "/kubernetes"
+	"github.com/a-h-i/autark8s/cli/internal/release"
+)
 
 // Verifier checks a release of the platform before Run trusts it.
 type Verifier interface {
-	// Platform returns the digest of the version's artifact at PlatformArtifact, once its signature verifies.
+	// Platform returns the digest of the version's artifact at release.PlatformArtifact, once its signature verifies.
 	Platform(version string) (string, error)
 	// CLI calls run with the path of the version's CLI for this machine, once its archive's build attestation
 	// verifies, and returns run's error; the CLI is gone once run returns.
@@ -51,11 +50,11 @@ func (s Sigstore) Platform(version string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	digest, err := s.Digests.Digest(PlatformArtifact, version, false)
+	digest, err := s.Digests.Digest(release.PlatformArtifact, version, false)
 	if err != nil {
 		return "", err
 	}
-	ref := strings.TrimPrefix(PlatformArtifact, "oci://") + "@" + digest
+	ref := strings.TrimPrefix(release.PlatformArtifact, "oci://") + "@" + digest
 	if out, err := s.Cosign(s.Root, append(append([]string{"verify"}, identity(version, commit)...), ref)...); err != nil {
 		return "", fmt.Errorf("cosign does not verify %s: %s", ref, said(out, err))
 	}
@@ -173,12 +172,12 @@ func unpackCLI(archive, dir string) error {
 	}
 }
 
-// identity is cosign's flags for the release workflow of Repository, run on the version's tag at commit.
+// identity is cosign's flags for the release workflow of release.Repository, run on the version's tag at commit.
 func identity(version, commit string) []string {
 	return []string{
 		"--certificate-oidc-issuer", "https://token.actions.githubusercontent.com",
-		"--certificate-identity", "https://github.com/" + Repository + "/.github/workflows/release.yaml@refs/tags/" + version,
-		"--certificate-github-workflow-repository", Repository,
+		"--certificate-identity", "https://github.com/" + release.Repository + "/.github/workflows/release.yaml@refs/tags/" + version,
+		"--certificate-github-workflow-repository", release.Repository,
 		"--certificate-github-workflow-ref", "refs/tags/" + version,
 		"--certificate-github-workflow-sha", commit,
 	}

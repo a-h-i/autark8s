@@ -13,6 +13,8 @@ import (
 	"io"
 	"slices"
 	"strings"
+
+	"github.com/a-h-i/autark8s/cli/internal/release"
 )
 
 // Options is what Run works with.
@@ -198,7 +200,7 @@ func (o Options) finish(st *state) error {
 	}
 	fmt.Fprintln(o.Out, "release notes:")
 	for _, v := range st.Taken {
-		fmt.Fprintf(o.Out, "  %s: https://github.com/%s/releases/tag/%s\n", v, Repository, v)
+		fmt.Fprintf(o.Out, "  %s: %s\n", v, release.PageURL(v))
 	}
 	warnUnverified(o.Out, st.Mirrors)
 	return nil
@@ -253,7 +255,7 @@ func (o Options) verify(last string, versions []string, pins *pinSet) (verified,
 				return nil, nil, fmt.Errorf("%s: %s: cannot read the mirror's digest: %w", v, p.file, err)
 			}
 			if d != digests[v] {
-				return nil, nil, fmt.Errorf("%s: %s: the mirror %s names %s, not %s, the digest verified on %s", v, p.file, p.artifact, d, digests[v], PlatformArtifact)
+				return nil, nil, fmt.Errorf("%s: %s: the mirror %s names %s, not %s, the digest verified on %s", v, p.file, p.artifact, d, digests[v], release.PlatformArtifact)
 			}
 		}
 	}
@@ -270,7 +272,7 @@ func (o Options) last(versions []string, target string) string {
 	return target
 }
 
-// verified is each version's digest at PlatformArtifact, verified; a mirror's digest is written only when it is the same.
+// verified is each version's digest at release.PlatformArtifact, verified; a mirror's digest is written only when it is the same.
 type verified map[string]string
 
 // Digest returns the tag's verified digest, for any artifact.

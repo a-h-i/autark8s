@@ -12,9 +12,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/a-h-i/autark8s/cli/internal/release"
 )
 
 // Digests reads the digest an OCI artifact's tag points at; insecure reads it over plain HTTP.
@@ -83,11 +84,11 @@ func (s *pinSet) folders() []pin {
 	return out
 }
 
-// mirrors returns the pins of each OCIRepository whose artifact is not PlatformArtifact.
+// mirrors returns the pins of each OCIRepository whose artifact is not release.PlatformArtifact.
 func (s *pinSet) mirrors() []pin {
 	var out []pin
 	for _, p := range s.pins {
-		if p.artifact != "" && p.artifact != PlatformArtifact {
+		if p.artifact != "" && p.artifact != release.PlatformArtifact {
 			out = append(out, p)
 		}
 	}
@@ -177,15 +178,4 @@ func queryValue(address, key string) string {
 		}
 	}
 	return ""
-}
-
-var collectionURL = regexp.MustCompile(`^(.*/releases/download/)([^/]+)/(autark8s-host-)(.+)(\.tar\.gz)$`)
-
-// renderCollection writes release into a collection's URL, which carries it twice.
-func renderCollection(url, release string) (string, error) {
-	m := collectionURL.FindStringSubmatch(url)
-	if m == nil {
-		return "", fmt.Errorf("%q is not a release asset's URL", url)
-	}
-	return m[1] + release + "/" + m[3] + strings.TrimPrefix(release, "v") + m[5], nil
 }

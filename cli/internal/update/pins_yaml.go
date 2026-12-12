@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/a-h-i/autark8s/cli/internal/release"
 	"gopkg.in/yaml.v3"
 )
 
@@ -97,11 +98,11 @@ func (s *pinSet) scanAnsible() error {
 		}
 		for _, item := range collections.Content {
 			name := mapGet(item, "name")
-			if name == nil || !strings.Contains(name.Value, "autark8s-host-") {
+			if name == nil || !release.NamesCollection(name.Value) {
 				continue
 			}
-			m := collectionURL.FindStringSubmatch(name.Value)
-			if m == nil {
+			tag, ok := release.CollectionTag(name.Value)
+			if !ok {
 				s.add(pin{file: ansibleFile, name: "the platform's collection " + name.Value, folder: true})
 				return nil
 			}
@@ -109,8 +110,8 @@ func (s *pinSet) scanAnsible() error {
 			if err != nil {
 				return fmt.Errorf("%s: %w", ansibleFile, err)
 			}
-			s.add(pin{file: ansibleFile, name: "the platform's collection", release: m[2], start: start, end: end,
-				render: func(release string, _ Digests) (string, error) { return renderCollection(name.Value, release) }})
+			s.add(pin{file: ansibleFile, name: "the platform's collection", release: tag, start: start, end: end,
+				render: func(tag string, _ Digests) (string, error) { return release.WithCollectionTag(name.Value, tag) }})
 			return nil
 		}
 	}
