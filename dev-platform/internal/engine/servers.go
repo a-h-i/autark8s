@@ -300,9 +300,12 @@ func (e *Engine) claimCopy(r serverRecord) (bool, error) {
 }
 
 // afterCopy gives up a server's copy claim and reads its record again, answering the copy's error when it is still
-// recorded. A server removed meanwhile loses the folder its copy may have made again.
+// recorded. A server removed meanwhile loses the folder its copy may have made again. It runs on when the request's
+// time has ended or its caller has gone.
 func (e *Engine) afterCopy(ctx context.Context, id string, copyErr error) (serverRecord, error) {
 	delete(e.copying, id)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), afterCopyTimeout)
+	defer cancel()
 	r, found, err := server(ctx, e.store.db, id)
 	switch {
 	case err != nil:
@@ -317,6 +320,9 @@ func (e *Engine) afterCopy(ctx context.Context, id string, copyErr error) (serve
 	}
 	return r, nil
 }
+
+// afterCopyTimeout bounds reading a server's record after its copy, apart from the request's own time.
+const afterCopyTimeout = 30 * time.Second
 
 // copyDrive writes the first drive from the engine's own copy of the image, grown to the drive's capacity.
 func (e *Engine) copyDrive(ctx context.Context, id, image string, capacityGiB int) error {

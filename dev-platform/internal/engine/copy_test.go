@@ -386,3 +386,58 @@ func TestANewServerNeverTakesTheIDOfOneWhoseImageIsStillCopied(t *testing.T) {
 		t.Fatalf("server %s's folder: %v", gone, err)
 	}
 }
+
+// creatingDirectly sends a create to the engine itself with ctx, and returns once its image copy has stopped
+// part-way: the server's ID, and the create's answer to come.
+func (w *world) creatingDirectly(ctx context.Context, spec protocol.ServerSpec) (string, <-chan error) {
+	w.t.Helper()
+	done := make(chan error, 1)
+	go func() {
+		_, err := w.engine.CreateServer(ctx, spec)
+		done <- err
+	}()
+	return filepath.Base(filepath.Dir(w.awaitCopy())), done
+}
+
+func TestAServerRemovedDuringACopyThatEndsJustBeforeTheRequestsTimeLeavesNothing(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	w.stallCopies()
+	w.images.remakeFolder = true
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	id, done := w.creatingDirectly(ctx, w.spec("dev", "slow", "198.51.100.10"))
+	if err := w.engine.RemoveServer(context.Background(), id); err != nil {
+		t.Fatal(err)
+	}
+	w.engine.mu.Lock()
+	close(w.images.release)
+	drive := w.servers.drive(id, 0)
+	deadline := time.Now().Add(5 * time.Second)
+	for _, err := os.Stat(drive); err != nil && time.Now().Before(deadline); _, err = os.Stat(drive) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	<-ctx.Done()
+	w.engine.mu.Unlock()
+	if err := w.answer(done); code(err) != protocol.CodeConflict || !strings.Contains(err.Error(), "server "+id+" was removed while its image was copied") {
+		t.Fatalf("the create of a server removed meanwhile, past its time: %v", err)
+	}
+	w.assertNothingOf(id)
+}
+
+func TestAServerRemovedDuringACopyCutByTheRequestsTimeLeavesNothing(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	w.stallCopies()
+	w.images.remakeFolder = true
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	id, done := w.creatingDirectly(ctx, w.spec("dev", "slow", "198.51.100.10"))
+	if err := w.engine.RemoveServer(context.Background(), id); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.answer(done); code(err) != protocol.CodeConflict || !strings.Contains(err.Error(), "server "+id+" was removed while its image was copied") {
+		t.Fatalf("the create of a server removed meanwhile, cut by its time: %v", err)
+	}
+	w.assertNothingOf(id)
+}
