@@ -337,3 +337,16 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
 - **Decided (Ahmed, on the lead's recommendation):** the workstation does not route between a namespace's bridge and its vSwitches, or between two vSwitches. The workstation itself still reaches every address.
 - **Why:** a provider does not route a vSwitch's private subnet from the public network, so what worked on the dev platform could fail on real hardware.
 - **Rejected:** leaving it as a recorded difference from a provider.
+- **Replaced the same day:** see "a vSwitch's subnets are public, and the workstation routes them" below. The reason given here was wrong.
+
+## 2026-12-12: a vSwitch's subnets are public, and the workstation routes them
+
+- **Replaces:** "the workstation does not route between a network and its vSwitches", of the same day, and the rules #289 added for it.
+- **What was wrong (the lead's error, found by Ahmed's question on how public ingress would work):** that decision took a vSwitch's subnets for private ones. In a project they are the public subnets the provider routes to the vSwitch, each with the provider's gateway, and a cluster's public addresses are blocks inside them (`docs/project/topology.md`, `vswitches/<name>.yaml`; `design/research/hetzner.md`). The private node network on the same VLAN has no gateway. The lead had not read the topology page before recommending the rule.
+- **Decided (Ahmed):**
+  - The workstation routes a vSwitch's subnets like a provider routes a public subnet: to and from a host's public address, another vSwitch, another namespace and the internet.
+  - The drop rules of #289 are taken out. Its other parts stay: `rmmod br_netfilter` in the live proof, the stricter live checks, and the tests, turned to prove that a server off a vSwitch reaches a public address on it through the gateway.
+  - #287 is not a fault. No issue is filed for a vSwitch's subnet reaching the internet, or for another namespace reaching a vSwitch.
+- **Why:** with the rules, a host or a cluster off a vSwitch could not reach a public ingress on it, such as a remote writer reaching the central observability cluster. That works on real hardware.
+- **How to apply:** before a rule that makes the dev platform's network stricter "as a provider is", read what a project declares for that part (`docs/project/`) and the provider research (`design/research/`), and name the page in the decision.
+- **Not observed:** no cluster's ingress has run on the dev platform yet.
