@@ -55,7 +55,7 @@ func (s Sigstore) Platform(version string) (string, error) {
 		return "", err
 	}
 	ref := strings.TrimPrefix(release.PlatformArtifact, "oci://") + "@" + digest
-	if out, err := s.Cosign(s.Root, append(append([]string{"verify"}, identity(version, commit)...), ref)...); err != nil {
+	if out, err := s.Cosign(s.Root, append(append([]string{"verify"}, release.CosignIdentity(version, commit)...), ref)...); err != nil {
 		return "", fmt.Errorf("cosign does not verify %s: %s", ref, said(out, err))
 	}
 	return digest, nil
@@ -124,7 +124,7 @@ func (s Sigstore) attested(version, commit, archive, sum, work string) error {
 		if err := os.WriteFile(bundle, b, 0o600); err != nil {
 			return err
 		}
-		args := append([]string{"verify-blob-attestation", "--bundle", bundle, "--type", "https://slsa.dev/provenance/v1"}, identity(version, commit)...)
+		args := append([]string{"verify-blob-attestation", "--bundle", bundle, "--type", "https://slsa.dev/provenance/v1"}, release.CosignIdentity(version, commit)...)
 		out, err := s.Cosign(s.Root, append(args, archive)...)
 		if err == nil {
 			return nil
@@ -169,17 +169,6 @@ func unpackCLI(archive, dir string) error {
 			return err
 		}
 		return out.Close()
-	}
-}
-
-// identity is cosign's flags for the release workflow of release.Repository, run on the version's tag at commit.
-func identity(version, commit string) []string {
-	return []string{
-		"--certificate-oidc-issuer", "https://token.actions.githubusercontent.com",
-		"--certificate-identity", "https://github.com/" + release.Repository + "/.github/workflows/release.yaml@refs/tags/" + version,
-		"--certificate-github-workflow-repository", release.Repository,
-		"--certificate-github-workflow-ref", "refs/tags/" + version,
-		"--certificate-github-workflow-sha", commit,
 	}
 }
 

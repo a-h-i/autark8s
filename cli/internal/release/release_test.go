@@ -5,6 +5,7 @@
 package release_test
 
 import (
+	"regexp"
 	"testing"
 
 	"github.com/a-h-i/autark8s/cli/internal/release"
@@ -57,5 +58,40 @@ func TestDocsURL(t *testing.T) {
 		if got := release.DocsURL(tag); got != want {
 			t.Errorf("DocsURL(%q) = %q, want %q", tag, got, want)
 		}
+	}
+}
+
+func flag(args []string, name string) string {
+	for i, a := range args {
+		if a == name {
+			return args[i+1]
+		}
+	}
+	return ""
+}
+
+func TestFluxAcceptsTheIdentityCosignChecks(t *testing.T) {
+	signer := release.FluxSigner(release.PlatformArtifact)
+	if signer == nil {
+		t.Fatal("no signer for the platform's artifact")
+	}
+	issuer, subject := regexp.MustCompile(signer.Issuer), regexp.MustCompile(signer.Subject)
+	for _, tag := range []string{"v0.1.0", "v0.1.0-rc.1"} {
+		args := release.CosignIdentity(tag, "abc")
+		if !issuer.MatchString(flag(args, "--certificate-oidc-issuer")) || !subject.MatchString(flag(args, "--certificate-identity")) {
+			t.Errorf("Flux's regexps %+v do not match cosign's identity %v", signer, args)
+		}
+	}
+	if subject.MatchString(flag(release.CosignIdentity("main", "abc"), "--certificate-identity")) {
+		t.Error("Flux accepts a branch")
+	}
+}
+
+func TestOnlyAGhcrArtifactHasASigner(t *testing.T) {
+	if release.FluxSigner("oci://registry.example.com/x/kubernetes") != nil {
+		t.Error("a mirror has a signer")
+	}
+	if owner, repo, ok := release.ParseArtifact("oci://ghcr.io/some-owner/re.po/kubernetes"); !ok || owner != "some-owner" || repo != "re.po" {
+		t.Errorf("ParseArtifact = %q, %q, %v", owner, repo, ok)
 	}
 }
