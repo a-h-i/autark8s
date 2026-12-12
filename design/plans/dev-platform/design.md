@@ -143,6 +143,9 @@ Creating a project's servers on the dev platform is ordering its hardware: the s
 
 **Every stand-in but the provider is a service of one namespace.** It listens on that namespace's gateway address, the only address of the workstation its servers reach.
 
+- **A service is a rootless Podman container** on the host's network, run as a unit of the user's systemd session, with its image pinned by digest.
+- **The DNS service is the namespace's resolver.** It is BIND, on a high port of the gateway address; the root daemon redirects DNS arriving on that address from the namespace's network to it. It answers the namespace's `.internal` zones and forwards every other name to the workstation's resolvers.
+
 ## 8. The pieces (proposed, not decided)
 
 | Piece         | Does one thing                                                                                                          | First iteration |
@@ -166,8 +169,8 @@ Written in Go, like the `autark8s` CLI, as a module of its own in `dev-platform/
 3. Servers: create, list and remove, with their drives and uplink; stop and start through systemd.
 4. Force reboot.
 5. vSwitches, with attach and detach.
-6. A namespace's ranges and domains, added and removed.
-7. Services, and the first one: DNS, with the resolver the servers use and split DNS on the workstation.
+6. A namespace's ranges, added and removed. Not built until it is needed.
+7. Services, and the first one: DNS, with a namespace's domains, the resolver the servers use and split DNS on the workstation.
 8. The CA root and the ACME service.
 9. The S3 service.
 10. The Git service.

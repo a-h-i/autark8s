@@ -350,3 +350,33 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
 - **Why:** with the rules, a host or a cluster off a vSwitch could not reach a public ingress on it, such as a remote writer reaching the central observability cluster. That works on real hardware.
 - **How to apply:** before a rule that makes the dev platform's network stricter "as a provider is", read what a project declares for that part (`docs/project/`) and the provider research (`design/research/`), and name the page in the decision.
 - **Not observed:** no cluster's ingress has run on the dev platform yet.
+
+## 2026-12-12: step 6 waits until it is needed
+
+- **Decided (Ahmed, on the lead's recommendation):** adding and removing a namespace's ranges after it exists is not built now. Step 7, DNS, is next, and a namespace's domains come with it.
+- **Why:** a namespace takes every range at create, and removing and creating it again is cheap. Nothing coming up needs more: the first host install of a release candidate uses one range.
+- **Comes back when:** someone grows a running environment across subnets.
+
+## 2026-12-12: a service is a rootless Podman container
+
+- **Decided (Ahmed, on the lead's recommendation; closes the "how" of Q10):** each service is a rootless Podman container on the host's network, run as a unit of the user's systemd session, with its image pinned by digest. The DNS service is BIND 9.20, which the spike proved with the pinned external-dns and cert-manager.
+- **Why:** one way to run every service, the same version for everyone, and Renovate keeps the digests current.
+- **Rejected:**
+  - The distro's packages: versions differ per distro, and some services are packaged nowhere.
+  - Our own Go code for each: fine for DNS alone, not for an ACME CA or S3.
+- **Costs:** Podman becomes a requirement of the dev platform.
+- **Not checked:** that a rootless container on the host's network binds a namespace's gateway address under SELinux. The first thing step 7 proves.
+
+## 2026-12-12: the root daemon redirects DNS to a namespace's DNS service
+
+- **Decided (Ahmed, on the lead's recommendation; closes Q11):** the root daemon gains one narrow request, with its removal: DNS arriving on a namespace's gateway address from its own network is redirected to that namespace's DNS service on a high port. Servers and clusters use the gateway as an ordinary resolver. The DNS service answers the namespace's `.internal` zones and forwards every other name to the workstation's resolvers.
+- **Limits:** port 53 only, UDP and TCP; only to an address of the caller's own bridge and a port above 1023; only traffic entering from that network.
+- **Why:** a resolver is on port 53, which the user cannot bind, and a host's `resolv.conf` and a Talos node's nameservers take no port.
+- **Rejected:**
+  - Giving everything an address and a port: nodes could not resolve the names at all.
+  - Lowering the system's unprivileged port limit to 53: any user could then bind low ports.
+
+## 2026-12-12: the module's design debt is paid before step 7
+
+- **Decided (Ahmed):** the findings of the architecture review of `dev-platform/` (#295) are fixed before services are built.
+- **Why (the lead's reading):** step 7 adds a new entity to the record, new requests to the root daemon and a second kind of unit, and each would copy what the review found duplicated.
