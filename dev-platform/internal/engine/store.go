@@ -179,16 +179,22 @@ func (s *Store) migrate(ctx context.Context) error {
 	}
 }
 
-// inTx runs fn in one transaction, and commits it when fn returns no error.
+// inTx runs fn in one transaction, commits it when fn returns no error, and rolls it back otherwise, a panic included.
 func (s *Store) inTx(ctx context.Context, fn func(tx storeTx) error) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback()
+		}
+	}()
 	if err := fn(storeTx{reader: reader{tx}, tx: tx}); err != nil {
-		_ = tx.Rollback()
 		return err
 	}
+	committed = true
 	return tx.Commit()
 }
 

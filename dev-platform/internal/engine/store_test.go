@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
@@ -151,4 +152,31 @@ func TestAVSwitchReadByIDIsItsRowOfEveryVSwitch(t *testing.T) {
 			t.Fatalf("a vSwitch not recorded: %+v, %v, %v", got, found, err)
 		}
 	})
+}
+
+func TestATransactionWhoseBodyPanicsLeavesTheStoreUsable(t *testing.T) {
+	store := filledStore(t)
+	ctx := context.Background()
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Fatal("the panic did not reach inTx's caller")
+			}
+		}()
+		_ = store.inTx(ctx, func(tx storeTx) error {
+			if err := tx.removeNamespace(ctx, "empty"); err != nil {
+				return err
+			}
+			panic("the body failed")
+		})
+	}()
+	read, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if _, found, err := store.namespace(read, "empty"); err != nil || !found {
+		t.Fatalf("after the panic: found %v, %v", found, err)
+	}
+	err := store.inTx(read, func(tx storeTx) error { return tx.removeNamespace(read, "empty") })
+	if _, found, _ := store.namespace(read, "empty"); err != nil || found {
+		t.Fatalf("a transaction after the panic: %v, still found %v", err, found)
+	}
 }
