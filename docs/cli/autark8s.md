@@ -391,7 +391,7 @@ Manage the project's admins
 * [autark8s](#autark8s)	 - Create and maintain autark8s projects
 * [autark8s admin add:age](#autark8s-admin-addage)	 - Let an admin decrypt the project's secrets
 * [autark8s admin add:ssh](#autark8s-admin-addssh)	 - Add an admin's SSH public key to the project
-* [autark8s admin check:age](#autark8s-admin-checkage)	 - Check the admins' age keys in the project
+* [autark8s admin check:age](#autark8s-admin-checkage)	 - Check the admins' and the clusters' age keys in the project
 * [autark8s admin check:ssh](#autark8s-admin-checkssh)	 - Check the admins' SSH public keys in the project
 * [autark8s admin remove](#autark8s-admin-remove)	 - Remove an admin from the project
 
@@ -470,11 +470,11 @@ autark8s admin add:ssh <name> <public key | path to its file> [flags]
 
 ## autark8s admin check:age
 
-Check the admins' age keys in the project
+Check the admins' and the clusters' age keys in the project
 
 **Synopsis**
 
-Reads every `admins.<name>.age_key` in `autark8s.yaml` and prints each admin whose key is not one `add:age` would write: a key that does not parse as an age recipient, or another admin or a cluster has. It changes nothing, and fails when a key is wrong.
+Reads every `admins.<name>.age_key` and `clusters.<name>.age_key` in `autark8s.yaml` and prints each admin or cluster whose key is not one `add:age` would write: a key that does not parse as an age recipient, or another admin or cluster has. It changes nothing, and fails when a key is wrong.
 
 ```text
 autark8s admin check:age [flags]
@@ -598,6 +598,8 @@ Let a cluster decrypt its own secrets
 **Synopsis**
 
 Sets `clusters.<cluster>.age_key` in `autark8s.yaml` to the cluster's age recipient, which `autark8s-cluster-key-init` prints, and rewrites `.sops.yaml` from it: secrets under `kubernetes/<cluster>/` are then encrypted to the admins and the cluster.
+
+Check every age key in the project with `autark8s admin check:age`.
 
 ```text
 autark8s cluster add:age <cluster> <age recipient> [flags]
@@ -897,7 +899,7 @@ Before it makes the branch, it verifies each release's Kubernetes artifact and O
 
 When this is not the CLI of the release it moves to, it downloads that release's CLI, verifies its build attestation with `cosign` against the same workflow, and runs it from a temporary folder, removed once it exits, to do the update. A CLI that fails the check is not run.
 
-A release whose notes say it must be deployed on its own ends the update: `update` commits it, stops, and says to merge the branch, deploy that release by its notes, and run `update` again for the rest. `--to` names a newer release GitHub lists, a release candidate too; an older one is refused.
+A release whose notes say it must be deployed on its own ends the update: `update` commits it, stops, and says to merge the branch, deploy that release by its notes, and run `update` again for the rest. `--to` names a newer release GitHub lists, a release candidate too; an older one is refused. A release candidate makes the changes of its release, so from a candidate a later one, or the release, moves only the pins unless its changes differ.
 
 A v0.0 project's CLI has no `update`: its first update is started by hand with v0.1's or a newer CLI, as https://autark8s.org/docs/latest/runbooks/update-a-project/ says.
 
