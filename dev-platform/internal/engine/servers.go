@@ -46,9 +46,6 @@ type Servers struct {
 	CPUs      int
 }
 
-// DefaultStopLimit is how long a stop waits for a guest to shut down.
-const DefaultStopLimit = 30 * time.Second
-
 // DefaultCheckLimit is how long a create's first read of an image may take.
 const DefaultCheckLimit = 30 * time.Second
 
@@ -68,7 +65,7 @@ func NewServers(state, sockets string) (Servers, error) {
 		Dir:        filepath.Join(state, "servers"),
 		Runtime:    sockets,
 		Firmware:   DefaultFirmware,
-		StopLimit:  DefaultStopLimit,
+		StopLimit:  protocol.StopLimit,
 		CheckLimit: DefaultCheckLimit,
 		MemoryMiB:  memory,
 		CPUs:       runtime.NumCPU(),
