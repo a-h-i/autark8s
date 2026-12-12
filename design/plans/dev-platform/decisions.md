@@ -330,3 +330,10 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
 
 - **Confirmed (Ahmed, #281):** `vswitch create|ls|show|attach|detach|rm`; create takes `--namespace`, `--name`, `--vlan` and `--gateway`; attach and detach take the vSwitch's ID, then the server's.
 - **Decided (the lead, in the brief; from design section 4):** the engine does not configure a guest for a vSwitch. A server tags the VLAN itself, as on real hardware.
+
+## 2026-12-12: the workstation does not route between a network and its vSwitches
+
+- **Found (live proof of #281):** a server that is not attached to a vSwitch reaches an attached server's vSwitch address, because the workstation holds both gateways and routes between them. A vSwitch was apart at layer 2 only.
+- **Decided (Ahmed, on the lead's recommendation):** the workstation does not route between a namespace's bridge and its vSwitches, or between two vSwitches. The workstation itself still reaches every address.
+- **Why:** a provider does not route a vSwitch's private subnet from the public network, so what worked on the dev platform could fail on real hardware.
+- **Rejected:** leaving it as a recorded difference from a provider.
