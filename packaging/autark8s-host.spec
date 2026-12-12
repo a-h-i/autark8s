@@ -10,6 +10,9 @@ BuildArch:      noarch
 # The requirements carry no versions.
 # The list only grows: a requirement is never removed or renamed. Hosts on every earlier release
 # install the newest autark8s-host, and their roles use what it required when they were written.
+# The same holds for the packages it requires that this repository builds: a new version of one
+# must still work with the roles of every release: it doesn't obsolete a package, move a file or
+# drop a unit that a released role uses.
 # A change to the list is a new Version: publishing skips a file name the repository has.
 # Time, the firewall, and what Ansible's libvirt modules import.
 Requires:       chrony
