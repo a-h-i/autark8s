@@ -21,11 +21,11 @@ var lgtm = Component{
 		},
 	},
 	Secrets: []Secret{
-		{File: "apps/lgtm/observability-s3.sops.yaml", Name: "lgtm/observability-s3", Keys: "AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY"},
-		{File: "apps/lgtm/grafana-oidc.sops.yaml", Name: "lgtm/grafana-oidc", Keys: "client-secret"},
-		{File: "apps/lgtm/ingest-htpasswd.sops.yaml", Name: "lgtm/ingest-htpasswd", Keys: ".htpasswd"},
-		{File: "apps/lgtm/alertmanager-slack.sops.yaml", Name: "lgtm/alertmanager-slack", Keys: "%tenants"},
-		{File: "apps/lgtm/alertmanager-dead-mans-switch.sops.yaml", Name: "lgtm/alertmanager-dead-mans-switch", Keys: "url"},
+		{File: "kubernetes/%s/apps/lgtm/observability-s3.sops.yaml", Name: "lgtm/observability-s3", Keys: "AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY"},
+		{File: "kubernetes/%s/apps/lgtm/grafana-oidc.sops.yaml", Name: "lgtm/grafana-oidc", Keys: "client-secret"},
+		{File: "kubernetes/%s/apps/lgtm/ingest-htpasswd.sops.yaml", Name: "lgtm/ingest-htpasswd", Keys: ".htpasswd"},
+		{File: "kubernetes/%s/apps/lgtm/alertmanager-slack.sops.yaml", Name: "lgtm/alertmanager-slack", Keys: "%tenants"},
+		{File: "kubernetes/%s/apps/lgtm/alertmanager-dead-mans-switch.sops.yaml", Name: "lgtm/alertmanager-dead-mans-switch", Keys: "url"},
 	},
 	Changes: []Change{
 		{File: "kubernetes/%s/apps/lgtm/object-storage.yaml", What: "the object store's endpoint, region and three buckets; create the buckets first"},
@@ -53,7 +53,7 @@ var arcRunners = Component{
 		},
 	},
 	Secrets: []Secret{
-		{File: "apps/arc-runners/arc-github-app.sops.yaml", Name: "arc-runners/arc-github-app", Keys: "github_app_id github_app_installation_id github_app_private_key"},
+		{File: "kubernetes/%s/apps/arc-runners/arc-github-app.sops.yaml", Name: "arc-runners/arc-github-app", Keys: "github_app_id github_app_installation_id github_app_private_key"},
 	},
 	Changes: []Change{
 		{File: "kubernetes/%s/apps/arc-runners/scale-set-patch.yaml", What: "githubConfigUrl: your organisation or repository"},
@@ -81,7 +81,7 @@ var zot = Component{
 		{List: "resources", Value: "zot"},
 	}},
 	Secrets: []Secret{
-		{File: "apps/zot/zot-sync-credentials.sops.yaml", Name: "zot/zot-sync-credentials", Keys: "credentials.json"},
+		{File: "kubernetes/%s/apps/zot/zot-sync-credentials.sops.yaml", Name: "zot/zot-sync-credentials", Keys: "credentials.json"},
 	},
 	Changes: []Change{
 		{File: "kubernetes/%s/apps/zot/helmrelease-patch.yaml", What: "the cache's volume size"},
@@ -98,7 +98,7 @@ var radar = Component{
 		{List: "resources", Value: "radar"},
 	}},
 	Secrets: []Secret{
-		{File: "apps/radar/radar-oidc.sops.yaml", Name: "radar/radar-oidc", Keys: "client-secret"},
+		{File: "kubernetes/%s/apps/radar/radar-oidc.sops.yaml", Name: "radar/radar-oidc", Keys: "client-secret"},
 	},
 	Changes: []Change{
 		{File: "kubernetes/settings/operator-oidc-vars.yaml", What: "your OpenID Connect provider, and Radar's client ID at it"},
@@ -114,8 +114,8 @@ var forgejo = Component{
 		{List: "resources", Value: "forgejo"},
 	}},
 	Secrets: []Secret{
-		{File: "apps/forgejo/forgejo-admin.sops.yaml", Name: "forgejo/forgejo-admin", Keys: "username password"},
-		{File: "apps/forgejo/db-postgres-backup.sops.yaml", Name: "forgejo/db-postgres-backup", Keys: "access-key-id secret-access-key region"},
+		{File: "kubernetes/%s/apps/forgejo/forgejo-admin.sops.yaml", Name: "forgejo/forgejo-admin", Keys: "username password"},
+		{File: "kubernetes/%s/apps/forgejo/db-postgres-backup.sops.yaml", Name: "forgejo/db-postgres-backup", Keys: "access-key-id secret-access-key region"},
 	},
 	Changes: []Change{
 		{File: "kubernetes/%s/apps/forgejo/hostname-patch.yaml", What: "the name Forgejo is served at, in place of git.example.com"},

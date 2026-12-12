@@ -22,7 +22,7 @@ var alloyWriteRemote = Component{
 		{List: "resources", Value: "alloy/alloy-ingest.sops.yaml", Comment: "The credential Alloy writes to the observability cluster with."},
 		{List: "components", Value: "../../autark8s/controllers/alloy/write/remote"},
 	}},
-	Secrets: []Secret{{File: "controllers/alloy/alloy-ingest.sops.yaml", Name: "alloy/alloy-ingest", Keys: "username password"}},
+	Secrets: []Secret{{File: "kubernetes/%s/controllers/alloy/alloy-ingest.sops.yaml", Name: "alloy/alloy-ingest", Keys: "username password"}},
 }
 
 var alloyTraces = Component{
