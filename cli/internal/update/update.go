@@ -47,12 +47,11 @@ type Options struct {
 // release of the CLI that started it, or "dev".
 const TargetRunEnv = "AUTARK8S_UPDATE_TARGET_RUN"
 
-// Defaults returns the Options for build to update the project at root with GitHub, the OCI registry, cosign and mise, and StartedBy from TargetRunEnv.
+// Defaults returns the Options for build to update the project at root with GitHub, the OCI registry and mise, and StartedBy from TargetRunEnv; the caller sets Verify.
 func Defaults(root string, build buildinfo.Build, in io.Reader, out io.Writer) Options {
-	registry := Registry{}
 	return Options{
 		Root: root, Build: build, StartedBy: os.Getenv(TargetRunEnv), Handoff: ExecEnv,
-		Releases: GitHub{}, Digests: registry, Verify: Sigstore{Root: root, Digests: registry, Cosign: Cosign},
+		Releases: GitHub{}, Digests: Registry{},
 		Snapshots: Registered(), Run: Exec, In: in, Out: out,
 	}
 }
