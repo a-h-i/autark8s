@@ -4,7 +4,6 @@
 package project
 
 import (
-	"bytes"
 	"fmt"
 	"maps"
 	"os"
@@ -15,6 +14,8 @@ import (
 	"filippo.io/age"
 	"golang.org/x/crypto/ssh"
 	"gopkg.in/yaml.v3"
+
+	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
 // sshKeyTypes are the kinds of SSH public key an admin may have.
@@ -203,7 +204,7 @@ func RemoveAdmin(root, name string) (bool, SOPSChange, error) {
 		return false, SOPSUnchanged, fmt.Errorf("%s is the only admin with an age key: nobody could decrypt the project's secrets after", name)
 	}
 	err = editProject(root, func(file *yaml.Node) error {
-		admins, err := child(file, "admins", File)
+		admins, err := yamledit.EnsureMap(file, "admins")
 		if err != nil {
 			return err
 		}
@@ -276,7 +277,7 @@ func setValue(root string, path []string, value string) error {
 	return editProject(root, func(file *yaml.Node) error {
 		at := file
 		for _, key := range path[:len(path)-1] {
-			next, err := child(at, key, File)
+			next, err := yamledit.EnsureMap(at, key)
 			if err != nil {
 				return err
 			}
@@ -298,47 +299,17 @@ func setValue(root string, path []string, value string) error {
 // editProject changes the project file of the project at root, keeping its comments.
 func editProject(root string, change func(file *yaml.Node) error) error {
 	path := filepath.Join(root, File)
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	var doc yaml.Node
-	if err := yaml.Unmarshal(raw, &doc); err != nil {
-		return fmt.Errorf("%s: %w", path, err)
-	}
-	if len(doc.Content) == 0 {
-		doc = yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{{Kind: yaml.MappingNode}}}
-	}
-	if doc.Content[0].Kind != yaml.MappingNode {
-		return fmt.Errorf("%s is not a mapping", path)
-	}
-	if err := change(doc.Content[0]); err != nil {
-		return err
-	}
-	var out bytes.Buffer
-	enc := yaml.NewEncoder(&out)
-	enc.SetIndent(2)
-	if err := enc.Encode(&doc); err != nil {
-		return err
-	}
-	if err := enc.Close(); err != nil {
-		return err
-	}
-	return os.WriteFile(path, out.Bytes(), 0o644)
-}
-
-// child returns the mapping under key in the mapping, made empty when the mapping lacks it.
-func child(m *yaml.Node, key, path string) (*yaml.Node, error) {
-	for i := 0; i+1 < len(m.Content); i += 2 {
-		if m.Content[i].Value != key {
-			continue
+	return yamledit.Edit(path, func(docs []*yaml.Node) (bool, error) {
+		doc := docs[0]
+		if len(doc.Content) == 0 {
+			doc.Content = []*yaml.Node{{Kind: yaml.MappingNode}}
 		}
-		if m.Content[i+1].Kind != yaml.MappingNode {
-			return nil, fmt.Errorf("%s: %s is not a mapping", path, key)
+		if doc.Content[0].Kind != yaml.MappingNode {
+			return false, fmt.Errorf("%s is not a mapping", path)
 		}
-		return m.Content[i+1], nil
-	}
-	n := &yaml.Node{Kind: yaml.MappingNode}
-	m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: key}, n)
-	return n, nil
+		if err := change(doc.Content[0]); err != nil {
+			return false, fmt.Errorf("%s: %w", File, err)
+		}
+		return true, nil
+	})
 }

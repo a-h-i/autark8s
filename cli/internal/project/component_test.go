@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"errors"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -542,5 +543,37 @@ func TestImageAutomationTurnsOnFluxsControllersInTheClustersEntry(t *testing.T) 
 	}
 	if twice, _ := os.ReadFile(entry); string(twice) != string(after) {
 		t.Error("a second add changed the entry")
+	}
+}
+
+func TestAddComponentKeepsTheModeOfTheFilesItEdits(t *testing.T) {
+	root := clusterWithLayers(t, editedKustomization)
+	existing := map[string]bool{}
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && strings.HasSuffix(path, ".yaml") {
+			existing[path] = true
+			err = os.Chmod(path, 0o600)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	added, err := AddComponent(root, "a", "infra:topolvm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked := 0
+	for _, f := range added.Changed {
+		if !existing[f] {
+			continue
+		}
+		checked++
+		if info, _ := os.Stat(f); info.Mode().Perm() != 0o600 {
+			t.Errorf("%s: mode became %v", f, info.Mode().Perm())
+		}
+	}
+	if checked == 0 {
+		t.Error("no edited file existed before")
 	}
 }
