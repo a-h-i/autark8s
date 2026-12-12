@@ -123,14 +123,14 @@ func (e *Engine) makeVSwitch(ctx context.Context, ns record, r *vswitchRecord) e
 	if err != nil {
 		exists, linkErr := e.kernel.Link(protocol.VLANName(ns.Network, r.Spec.VLAN))
 		if linkErr != nil {
-			return errors.Join(fromNetworkDaemon(err), linkErr)
+			return errors.Join(err, linkErr)
 		}
 		if r.State == protocol.VSwitchCreating && !exists && madeNothing(err) {
 			if forgetErr := e.store.inTx(ctx, func(tx *sql.Tx) error { return removeVSwitch(ctx, tx, r.ID) }); forgetErr != nil {
-				return errors.Join(fromNetworkDaemon(err), forgetErr)
+				return errors.Join(err, forgetErr)
 			}
 		}
-		return fromNetworkDaemon(err)
+		return err
 	}
 	if r.State == protocol.VSwitchCreating {
 		r.State = protocol.VSwitchCreated
@@ -167,8 +167,7 @@ func (e *Engine) makeVSwitches(ctx context.Context, ns record) error {
 		messages = append(messages, failure.Message)
 	}
 	if first != nil {
-		first.Message = strings.Join(messages, "; ")
-		return first
+		return &protocol.Error{Code: first.Code, Source: first.Source, Message: strings.Join(messages, "; ")}
 	}
 	return nil
 }
@@ -182,17 +181,13 @@ func (e *Engine) makeAgain(ctx context.Context, network int, v vswitchRecord, to
 
 // aboutVSwitch names the vSwitch in the network daemon's failure, and says what to do.
 func aboutVSwitch(err error, v vswitchRecord, what, todo string) error {
-	err = fromNetworkDaemon(err)
-	var failure *protocol.Error
-	if !errors.As(err, &failure) {
-		return err
-	}
 	label := v.ID
 	if v.Spec.Name != "" {
 		label += " (" + v.Spec.Name + ")"
 	}
-	failure.Message = fmt.Sprintf("vSwitch %s on VLAN %d of namespace %s %s: %s. %s", label, v.Spec.VLAN, v.Spec.Namespace, what, failure.Message, todo)
-	return failure
+	return reworded(err, func(message string) string {
+		return fmt.Sprintf("vSwitch %s on VLAN %d of namespace %s %s: %s. %s", label, v.Spec.VLAN, v.Spec.Namespace, what, message, todo)
+	})
 }
 
 // RemoveVSwitch detaches a vSwitch's servers and removes it, then its record. A vSwitch not recorded is already removed.
@@ -225,10 +220,9 @@ func (e *Engine) removeVSwitch(ctx context.Context, v vswitchRecord) error {
 	}
 	if bridge == BridgeMine {
 		if err := e.networks.RemoveVSwitch(ctx, ns.Network, v.Spec.VLAN); err != nil {
-			var failure *protocol.Error
-			errors.As(fromNetworkDaemon(err), &failure)
-			failure.Message += fmt.Sprintf(". vSwitch %s is kept: remove it again once the network daemon answers", v.ID)
-			return failure
+			return reworded(err, func(message string) string {
+				return fmt.Sprintf("%s. vSwitch %s is kept: remove it again once the network daemon answers", message, v.ID)
+			})
 		}
 	}
 	return e.store.inTx(ctx, func(tx *sql.Tx) error { return removeVSwitch(ctx, tx, v.ID) })
@@ -267,10 +261,10 @@ func (e *Engine) Attach(ctx context.Context, vswitchID, serverID string) (protoc
 		if err != nil {
 			if added && madeNothing(err) {
 				if forgetErr := e.store.inTx(ctx, func(tx *sql.Tx) error { return detach(ctx, tx, v.ID, s.ID) }); forgetErr != nil {
-					return protocol.ProviderVSwitch{}, errors.Join(fromNetworkDaemon(err), forgetErr)
+					return protocol.ProviderVSwitch{}, errors.Join(err, forgetErr)
 				}
 			}
-			return protocol.ProviderVSwitch{}, fromNetworkDaemon(err)
+			return protocol.ProviderVSwitch{}, err
 		}
 	}
 	return e.recordedVSwitchView(ctx, v.ID)
@@ -289,8 +283,8 @@ func (e *Engine) Detach(ctx context.Context, vswitchID, serverID string) (protoc
 		return protocol.ProviderVSwitch{}, err
 	}
 	if exists {
-		if err := e.networks.Detach(ctx, network, v.Spec.VLAN, s.Host); err != nil && errorCode(fromNetworkDaemon(err)) != protocol.CodeNotFound {
-			return protocol.ProviderVSwitch{}, fromNetworkDaemon(err)
+		if err := e.networks.Detach(ctx, network, v.Spec.VLAN, s.Host); err != nil {
+			return protocol.ProviderVSwitch{}, err
 		}
 	}
 	if err := e.store.inTx(ctx, func(tx *sql.Tx) error { return detach(ctx, tx, v.ID, s.ID) }); err != nil {

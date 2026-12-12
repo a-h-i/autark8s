@@ -19,18 +19,6 @@ import (
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
-// Networks is the network daemon's requests the engine sends.
-type Networks interface {
-	CreateNetwork(ctx context.Context, network int, spec protocol.NetworkSpec) (protocol.Network, error)
-	RemoveNetwork(ctx context.Context, network int) error
-	CreateUplink(ctx context.Context, network, host int) (protocol.Uplink, error)
-	RemoveUplink(ctx context.Context, network, host int) error
-	CreateVSwitch(ctx context.Context, network, vlan int, spec protocol.VSwitchSpec) (protocol.VSwitch, error)
-	RemoveVSwitch(ctx context.Context, network, vlan int) error
-	Attach(ctx context.Context, network, vlan, host int) error
-	Detach(ctx context.Context, network, vlan, host int) error
-}
-
 // Engine carries out the protocol's requests on its record and the network daemon, one at a time.
 type Engine struct {
 	mu       sync.Mutex
@@ -42,9 +30,9 @@ type Engine struct {
 	copying map[string]bool
 }
 
-// New returns an engine on a record, the network daemon, the kernel's networks and what runs servers.
-func New(store *Store, networks Networks, kernel Kernel, servers Servers) *Engine {
-	return &Engine{store: store, networks: networks, kernel: kernel, servers: servers, copying: map[string]bool{}}
+// New returns an engine on a record, the network daemon's client, the kernel's networks and what runs servers.
+func New(store *Store, client *protocol.NetClient, kernel Kernel, servers Servers) *Engine {
+	return &Engine{store: store, networks: netd{client: client}, kernel: kernel, servers: servers, copying: map[string]bool{}}
 }
 
 var namespaceName = regexp.MustCompile(`^[a-z]([a-z0-9-]*[a-z0-9])?$`)
@@ -203,10 +191,9 @@ func (e *Engine) Remove(ctx context.Context, name string) error {
 	}
 	if bridge != BridgeOther {
 		if err := e.networks.RemoveNetwork(ctx, ns.Network); err != nil {
-			var failure *protocol.Error
-			errors.As(fromNetworkDaemon(err), &failure)
-			failure.Message += fmt.Sprintf(". Namespace %s is kept: remove it again once the network daemon answers", name)
-			return failure
+			return reworded(err, func(message string) string {
+				return fmt.Sprintf("%s. Namespace %s is kept: remove it again once the network daemon answers", message, name)
+			})
 		}
 	}
 	return e.store.inTx(ctx, func(tx *sql.Tx) error { return remove(ctx, tx, name) })
@@ -220,7 +207,7 @@ func (e *Engine) makeNetwork(ctx context.Context, ns record) (protocol.Namespace
 		_, err := e.networks.CreateNetwork(ctx, ns.Network, protocol.NetworkSpec{Gateways: ns.Gateways})
 		bridge, kernelErr := e.kernel.Bridge(ns.Network)
 		if kernelErr != nil {
-			return protocol.Namespace{}, errors.Join(fromNetworkDaemon(err), kernelErr)
+			return protocol.Namespace{}, errors.Join(err, kernelErr)
 		}
 		switch {
 		case err == nil:
@@ -229,7 +216,7 @@ func (e *Engine) makeNetwork(ctx context.Context, ns record) (protocol.Namespace
 			if errors.Is(err, errGone) {
 				return protocol.Namespace{}, errors.Join(
 					fail(protocol.CodeConflict, "namespace %s was removed while its network was made; its network is removed too", ns.Name),
-					fromNetworkDaemon(e.networks.RemoveNetwork(ctx, ns.Network)))
+					e.networks.RemoveNetwork(ctx, ns.Network))
 			}
 			if err != nil {
 				return protocol.Namespace{}, err
@@ -251,11 +238,11 @@ func (e *Engine) makeNetwork(ctx context.Context, ns record) (protocol.Namespace
 			}
 		case ns.State == protocol.NamespaceCreating && bridge == BridgeMissing && madeNothing(err):
 			if forgetErr := e.store.inTx(ctx, func(tx *sql.Tx) error { return remove(ctx, tx, ns.Name) }); forgetErr != nil {
-				return protocol.Namespace{}, errors.Join(fromNetworkDaemon(err), forgetErr)
+				return protocol.Namespace{}, errors.Join(err, forgetErr)
 			}
-			return protocol.Namespace{}, fromNetworkDaemon(err)
+			return protocol.Namespace{}, err
 		default:
-			return protocol.Namespace{}, fromNetworkDaemon(err)
+			return protocol.Namespace{}, err
 		}
 	}
 }

@@ -637,7 +637,7 @@ func (e *Engine) start(ctx context.Context, r serverRecord) error {
 	}
 	uplink, err := e.networks.CreateUplink(ctx, ns.Network, r.Host)
 	if err != nil {
-		return fromNetworkDaemon(err)
+		return err
 	}
 	if err := e.reattach(ctx, ns.Network, r); err != nil {
 		return err
@@ -752,8 +752,8 @@ func (e *Engine) removeServers(ctx context.Context, records []serverRecord) erro
 			return err
 		}
 		if bridge == BridgeMine {
-			if err := e.networks.RemoveUplink(ctx, ns.Network, r.Host); err != nil && errorCode(fromNetworkDaemon(err)) != protocol.CodeNotFound {
-				return fromNetworkDaemon(err)
+			if err := e.networks.RemoveUplink(ctx, ns.Network, r.Host); err != nil {
+				return err
 			}
 		}
 		if err := errors.Join(os.RemoveAll(e.servers.files(r.ID)), removeIfThere(e.servers.qmp(r.ID))); err != nil {
@@ -771,15 +771,6 @@ func removeIfThere(path string) error {
 		return err
 	}
 	return nil
-}
-
-// errorCode reads the protocol's error code of a failed request.
-func errorCode(err error) protocol.ErrorCode {
-	var answer *protocol.Error
-	if errors.As(err, &answer) {
-		return answer.Code
-	}
-	return ""
 }
 
 // Servers lists every server, or one namespace's, with its VM's state now.
