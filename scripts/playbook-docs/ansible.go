@@ -204,14 +204,14 @@ func (l *loader) task(t map[string]any, file, dir string) (item, error) {
 		}
 		return item{when: when, phase: p}, nil
 	}
-	module := moduleName(t)
+	module, short := moduleName(t)
 	if _, local := t["local_action"]; module == "" && !local {
 		return item{}, fmt.Errorf("%s: the task %s has no module written by its full name, such as ansible.builtin.command", file, describeTask(t))
 	}
 	if name == "" {
 		name = module
 	}
-	if target, ok := includeTarget(t, module); ok {
+	if target, ok := includeTarget(t, module, short); ok {
 		path, err := l.resolve(target, dir)
 		if err != nil {
 			return item{}, fmt.Errorf("%s: %w", name, err)
@@ -229,12 +229,11 @@ func (l *loader) task(t map[string]any, file, dir string) (item, error) {
 		}
 		return item{when: when, phase: &phase{title: name, items: items}}, nil
 	}
-	return item{label: name, kind: taskKind(t, module), when: when}, nil
+	return item{label: name, kind: taskKind(t, module, short), when: when}, nil
 }
 
 // includeTarget is the file an include_tasks or import_tasks names, unless the name is templated.
-func includeTarget(t map[string]any, module string) (string, bool) {
-	short := module[strings.LastIndex(module, ".")+1:]
+func includeTarget(t map[string]any, module, short string) (string, bool) {
 	if short != "include_tasks" && short != "import_tasks" {
 		return "", false
 	}
@@ -268,36 +267,34 @@ func describeTask(t map[string]any) string {
 	return "with keys " + strings.Join(keys, ", ")
 }
 
-// moduleName is the task's module: its one key with a dot, as the collection writes every module by its full name.
-func moduleName(t map[string]any) string {
+// moduleName is the task's module, as its full name and its short name: its one key with a dot, as the collection writes every module by its full name.
+func moduleName(t map[string]any) (full, short string) {
 	var keys []string
 	for k := range t {
 		if strings.Contains(k, ".") {
 			keys = append(keys, k)
 		}
 	}
-	sort.Strings(keys)
 	if len(keys) == 0 {
-		return ""
+		return "", ""
 	}
-	return keys[0]
+	sort.Strings(keys)
+	return keys[0], keys[0][strings.LastIndex(keys[0], ".")+1:]
 }
 
 // moduleArgs is the task's arguments when its module is one of shorts.
 func moduleArgs(t map[string]any, shorts ...string) (map[string]any, bool) {
-	module := moduleName(t)
-	short := module[strings.LastIndex(module, ".")+1:]
+	full, short := moduleName(t)
 	for _, s := range shorts {
 		if short == s {
-			args, _ := t[module].(map[string]any)
+			args, _ := t[full].(map[string]any)
 			return args, true
 		}
 	}
 	return nil, false
 }
 
-func taskKind(t map[string]any, module string) kind {
-	short := module[strings.LastIndex(module, ".")+1:]
+func taskKind(t map[string]any, module, short string) kind {
 	switch short {
 	case "fail", "assert":
 		if strings.Contains(fmt.Sprint(t[module], t["when"]), "autark8s_yes") {
