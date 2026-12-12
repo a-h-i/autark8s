@@ -4078,8 +4078,8 @@ def test_wiring_lists_the_crypttab_lines_the_units_libvirt_waits_for_and_the_roo
     assert storage_wiring(render(built()), declared()) == {
         "errors": [],
         "crypttab": [
-            f"luks-{DATA_LUKS} UUID={DATA_LUKS} /etc/luks/data.key luks,nofail,x-systemd.device-timeout=10s",
-            f"luks-{VMS_LUKS} UUID={VMS_LUKS} /etc/luks/vms.key luks,nofail,x-systemd.device-timeout=10s",
+            f"luks-{DATA_LUKS} UUID={DATA_LUKS} /etc/luks/data.key luks,nofail,x-systemd.device-timeout=90s",
+            f"luks-{VMS_LUKS} UUID={VMS_LUKS} /etc/luks/vms.key luks,nofail,x-systemd.device-timeout=90s",
         ],
         "units": [
             f"systemd-cryptsetup@{esc('luks-' + DATA_LUKS)}.service",
