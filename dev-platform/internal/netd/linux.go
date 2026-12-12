@@ -316,7 +316,8 @@ func (l *Linux) query(ctx context.Context, tool string, args ...string) (bool, e
 }
 
 // SetNetworkRules replaces the table in one nftables transaction.
-// Only traffic that leaves the network is checked: what leaves by the bridge itself, switched or routed, stays in it.
+// The source check applies to what is routed out of the network; nothing is routed between the bridge and its VLAN interfaces, or between two of them.
+// With br_netfilter, a switched frame passes the forward hook in and out by the bridge itself, so no rule here matches it.
 func (l *Linux) SetNetworkRules(ctx context.Context, table, bridge string, sources []netip.Prefix) error {
 	elements := ""
 	if len(sources) > 0 {
@@ -343,6 +344,9 @@ table ip %[1]s {
 		type filter hook forward priority filter; policy accept;
 		iifname "%[2]s" oifname != "%[2]s" ip saddr != @sources counter drop
 		iifname "%[2]s.*" oifname != "%[2]s" ip saddr != @sources counter drop
+		iifname "%[2]s" oifname "%[2]s.*" counter drop
+		iifname "%[2]s.*" oifname "%[2]s" counter drop
+		iifname "%[2]s.*" oifname "%[2]s.*" counter drop
 	}
 	chain postrouting {
 		type nat hook postrouting priority srcnat; policy accept;
@@ -357,6 +361,7 @@ table ip6 %[1]s {
 		type filter hook forward priority filter; policy accept;
 		iifname "%[2]s" oifname != "%[2]s" counter drop
 		iifname "%[2]s.*" oifname != "%[2]s" counter drop
+		iifname "%[2]s.*" oifname "%[2]s" counter drop
 	}
 }
 `, table, bridge, elements)

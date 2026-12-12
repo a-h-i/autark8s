@@ -68,6 +68,9 @@ func (v *vm) receive(mark string) (netip.Addr, bool) {
 		if len(frame) < 14 || !bytes.Contains(frame, []byte(mark)) {
 			continue
 		}
+		if binary.BigEndian.Uint16(frame[12:14]) == 0x8100 {
+			frame = append(frame[:12:12], frame[16:]...)
+		}
 		switch binary.BigEndian.Uint16(frame[12:14]) {
 		case 0x0800:
 			source, _ := netip.AddrFromSlice(frame[14+12 : 14+16])
@@ -79,13 +82,19 @@ func (v *vm) receive(mark string) (netip.Addr, bool) {
 	}
 }
 
-// A packet is an IPv4 datagram to UDP port 9, or an IPv6 packet with no next header, carrying a mark.
+// A packet is an IPv4 datagram to UDP port 9, or an IPv6 packet with no next header, carrying a mark, tagged with a VLAN unless it is 0.
 type packet struct {
 	src, dst netip.Addr
 	mark     string
+	vlan     uint16
 }
 
 func (p packet) frame() []byte {
+	if p.vlan != 0 {
+		untagged := p
+		untagged.vlan = 0
+		return append(binary.BigEndian.AppendUint16([]byte{0x81, 0x00}, p.vlan), untagged.frame()...)
+	}
 	payload := []byte(p.mark)
 	if p.src.Is6() {
 		header := make([]byte, 40)
@@ -189,10 +198,10 @@ func TestTheBridgeSwitchesWhatTheRulesWouldDropWhenRouted(t *testing.T) {
 		to     net.HardwareAddr
 		packet packet
 	}{
-		{"a pod address to a pod address", h2.mac, packet{addr("10.244.1.1"), addr("10.244.2.1"), "switched-pod"}},
-		{"a host's address to a pod address", h2.mac, packet{addr("198.51.100.10"), addr("10.244.2.1"), "switched-to-pod"}},
-		{"a DHCP client's broadcast", broadcast, packet{addr("0.0.0.0"), addr("255.255.255.255"), "switched-dhcp"}},
-		{"IPv6 link-local", h2.mac, packet{addr("fe80::1"), addr("fe80::2"), "switched-ipv6"}},
+		{"a pod address to a pod address", h2.mac, packet{addr("10.244.1.1"), addr("10.244.2.1"), "switched-pod", 0}},
+		{"a host's address to a pod address", h2.mac, packet{addr("198.51.100.10"), addr("10.244.2.1"), "switched-to-pod", 0}},
+		{"a DHCP client's broadcast", broadcast, packet{addr("0.0.0.0"), addr("255.255.255.255"), "switched-dhcp", 0}},
+		{"IPv6 link-local", h2.mac, packet{addr("fe80::1"), addr("fe80::2"), "switched-ipv6", 0}},
 	}
 	for _, c := range switched {
 		h1.send(c.to, c.packet)
@@ -204,19 +213,19 @@ func TestTheBridgeSwitchesWhatTheRulesWouldDropWhenRouted(t *testing.T) {
 		}
 	}
 
-	h1.send(bridge, packet{addr("198.51.100.10"), addr("203.0.113.10"), "routed-out"})
+	h1.send(bridge, packet{addr("198.51.100.10"), addr("203.0.113.10"), "routed-out", 0})
 	if source, ok := internet.receive("routed-out"); !ok || source != addr("203.0.113.1") {
 		t.Errorf("a host's packet to the internet arrived %v, from %s; want it from 203.0.113.1", ok, source)
 	}
-	h1.send(bridge, packet{addr("10.244.1.1"), addr("203.0.113.10"), "routed-forged"})
+	h1.send(bridge, packet{addr("10.244.1.1"), addr("203.0.113.10"), "routed-forged", 0})
 	if _, ok := internet.receive("routed-forged"); ok {
 		t.Error("a host's packet to the internet with a source outside the network's ranges was forwarded")
 	}
-	internet.send(netMAC(t, "net0"), packet{addr("2001:db8:e::10"), addr("2001:db8:a::10"), "routed-ipv6-in"})
+	internet.send(netMAC(t, "net0"), packet{addr("2001:db8:e::10"), addr("2001:db8:a::10"), "routed-ipv6-in", 0})
 	if _, ok := h1.receive("routed-ipv6-in"); !ok {
 		t.Error("IPv6 from the internet did not reach host 1, so the next check shows nothing")
 	}
-	h1.send(bridge, packet{addr("2001:db8:a::10"), addr("2001:db8:e::10"), "routed-ipv6-out"})
+	h1.send(bridge, packet{addr("2001:db8:a::10"), addr("2001:db8:e::10"), "routed-ipv6-out", 0})
 	if _, ok := internet.receive("routed-ipv6-out"); ok {
 		t.Error("IPv6 from host 1 was forwarded")
 	}
@@ -229,7 +238,7 @@ func TestTheBridgeSwitchesWhatTheRulesWouldDropWhenRouted(t *testing.T) {
 		want   bool
 	}{{addr("198.51.100.10"), true}, {addr("10.244.1.1"), false}} {
 		mark := "to-workstation-" + c.source.String()
-		h1.send(bridge, packet{c.source, addr("198.51.100.1"), mark})
+		h1.send(bridge, packet{c.source, addr("198.51.100.1"), mark, 0})
 		if got := delivered(t, listener, mark); got != c.want {
 			t.Errorf("a host's packet to the workstation from %s was delivered %v, want %v", c.source, got, c.want)
 		}
@@ -256,6 +265,137 @@ func delivered(t *testing.T, listener *net.UDPConn, mark string) bool {
 		must(t, err)
 		if strings.Contains(string(buf[:n]), mark) {
 			return true
+		}
+	}
+}
+
+// TestTheWorkstationRoutesNothingBetweenABridgeAndItsVSwitches sends frames through a network's taps and VLANs on the kernel of a private namespace.
+func TestTheWorkstationRoutesNothingBetweenABridgeAndItsVSwitches(t *testing.T) {
+	if !inNamespace(t) {
+		return
+	}
+	if brNetfilter(t) {
+		t.Log("br_netfilter is loaded: the bridge's frames pass the IPv4 and IPv6 hooks")
+	} else {
+		t.Log("br_netfilter is not loaded: the bridge's frames pass no IPv4 or IPv6 hook, so the switched checks show nothing about it")
+	}
+
+	ctx := context.Background()
+	forwarding := "/proc/sys/net/ipv4/ip_forward"
+	must(t, os.WriteFile(forwarding, []byte("1\n"), 0o644))
+	must(t, os.WriteFile("/proc/sys/net/ipv6/conf/all/forwarding", []byte("1\n"), 0o644))
+	sys := &Linux{Exec: namespaceExec, UFWConfig: t.TempDir() + "/ufw.conf", ForwardingFile: forwarding}
+	m := NewManager(sys)
+	tool := func(args ...string) {
+		t.Helper()
+		_, err := RunTool(ctx, "", args[0], args[1:]...)
+		must(t, err)
+	}
+
+	_, err := m.CreateNetwork(ctx, 0, 0, networkSpec("198.51.100.1/24"))
+	must(t, err)
+	for _, host := range []int{1, 2, 3} {
+		_, err = m.CreateUplink(ctx, 0, host, 0)
+		must(t, err)
+	}
+	_, err = m.CreateVSwitch(ctx, 0, 4000, 0, vswitchSpec("192.0.2.1/29"))
+	must(t, err)
+	_, err = m.CreateVSwitch(ctx, 0, 4001, 0, vswitchSpec("10.9.0.1/24"))
+	must(t, err)
+	// Host 1 is on vSwitch 4000, host 2 on none, host 3 on both.
+	must(t, m.Attach(ctx, 0, 4000, 1, 0))
+	must(t, m.Attach(ctx, 0, 4000, 3, 0))
+	must(t, m.Attach(ctx, 0, 4001, 3, 0))
+	h1 := openTap(t, "a8s0-h1", "02:00:00:00:00:01")
+	h2 := openTap(t, "a8s0-h2", "02:00:00:00:00:02")
+	h3 := openTap(t, "a8s0-h3", "02:00:00:00:00:03")
+
+	// The networks have no IPv6 range; these are the test's, so that IPv6 can be routed between the bridge and a VLAN.
+	tool("ip", "address", "add", "2001:db8:a::1/64", "dev", "a8s0", "nodad")
+	tool("ip", "address", "add", "2001:db8:b::1/64", "dev", "a8s0.4000", "nodad")
+	for _, n := range []struct{ address, link string }{
+		{"198.51.100.20", "a8s0"}, {"2001:db8:a::20", "a8s0"},
+		{"192.0.2.3", "a8s0.4000"}, {"10.9.0.3", "a8s0.4001"},
+	} {
+		mac := h3.mac
+		if n.link == "a8s0" {
+			mac = h2.mac
+		}
+		tool("ip", "neighbour", "replace", n.address, "lladdr", mac.String(), "dev", n.link, "nud", "permanent")
+	}
+	gateway := netMAC(t, "a8s0")
+	time.Sleep(200 * time.Millisecond)
+
+	routed := []struct {
+		what     string
+		from, to *vm
+		packet   packet
+	}{
+		{"from the bridge to a VLAN", h2, h3, packet{addr("198.51.100.20"), addr("192.0.2.3"), "bridge-to-vlan", 0}},
+		{"from a VLAN to the bridge", h3, h2, packet{addr("192.0.2.3"), addr("198.51.100.20"), "vlan-to-bridge", 4000}},
+		{"from a VLAN to another", h1, h3, packet{addr("192.0.2.2"), addr("10.9.0.3"), "vlan-to-vlan", 4000}},
+		{"IPv6 from a VLAN to the bridge", h3, h2, packet{addr("2001:db8:b::3"), addr("2001:db8:a::20"), "vlan-to-bridge-ipv6", 4000}},
+	}
+	for _, c := range routed {
+		c.from.send(gateway, c.packet)
+		if _, ok := c.to.receive(c.packet.mark); ok {
+			t.Errorf("%s: the workstation routed it", c.what)
+		}
+	}
+
+	switched := []struct {
+		what   string
+		packet packet
+	}{
+		{"on a vSwitch's subnet", packet{addr("192.0.2.2"), addr("192.0.2.3"), "switched-vlan", 4000}},
+		{"from a pod address to a pod address", packet{addr("10.244.1.1"), addr("10.244.3.1"), "switched-vlan-pod", 4000}},
+	}
+	for _, c := range switched {
+		h1.send(h3.mac, c.packet)
+		if _, ok := h3.receive(c.packet.mark); !ok {
+			t.Errorf("host 1 to host 3 on VLAN 4000, %s: the bridge did not deliver it", c.what)
+		}
+	}
+
+	for _, c := range []struct {
+		to   string
+		host *vm
+	}{{"198.51.100.20", h2}, {"192.0.2.3", h3}, {"10.9.0.3", h3}} {
+		mark := "from-workstation-" + c.to
+		conn, err := net.Dial("udp4", net.JoinHostPort(c.to, "9"))
+		must(t, err)
+		_, err = conn.Write([]byte(mark))
+		must(t, err)
+		must(t, conn.Close())
+		if _, ok := c.host.receive(mark); !ok {
+			t.Errorf("the workstation's packet to %s did not arrive", c.to)
+		}
+	}
+	listener, err := net.ListenUDP("udp4", &net.UDPAddr{Port: 9})
+	must(t, err)
+	defer listener.Close()
+	for _, c := range []struct {
+		from *vm
+		p    packet
+	}{
+		{h2, packet{addr("198.51.100.20"), addr("198.51.100.1"), "to-workstation-bridge", 0}},
+		{h3, packet{addr("192.0.2.3"), addr("192.0.2.1"), "to-workstation-4000", 4000}},
+		{h3, packet{addr("10.9.0.3"), addr("10.9.0.1"), "to-workstation-4001", 4001}},
+	} {
+		c.from.send(gateway, c.p)
+		if !delivered(t, listener, c.p.mark) {
+			t.Errorf("%s to %s did not reach the workstation", c.p.src, c.p.dst)
+		}
+	}
+
+	// Without the daemon's rules the workstation routes each of them, so the checks above show the rules at work.
+	tool("nft", "delete", "table", "ip", "autark8s_dev_0")
+	tool("nft", "delete", "table", "ip6", "autark8s_dev_0")
+	for _, c := range routed {
+		c.packet.mark += "-without-rules"
+		c.from.send(gateway, c.packet)
+		if _, ok := c.to.receive(c.packet.mark); !ok {
+			t.Errorf("%s, without the rules: it did not arrive, so the check with them shows nothing", c.what)
 		}
 	}
 }

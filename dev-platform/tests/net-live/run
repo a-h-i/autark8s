@@ -22,6 +22,9 @@
 # - a host reaches the other from a pod address, reaches a pod address on the other with its own address unchanged,
 #   and reaches the other over IPv6 link-local: what the bridge switches between hosts passes whatever its source
 # - a host's vSwitch address answers only while the host is attached
+# - the workstation routes nothing between the bridge and the vSwitch: a host not attached does not reach an attached
+#   host's vSwitch address through the gateway, nor the attached host the other's public address from its vSwitch
+#   address, while the workstation reaches both addresses
 # - a packet a host sends with a source address outside the network's ranges is dropped, and so is IPv6 it sends
 #   through the workstation
 # - TCP and UDP a host sends from port 1000 to network 8 (203.0.113.1/24) arrive masqueraded, from port 1024 or above,
@@ -236,6 +239,26 @@ answers() {
     ((SECONDS < deadline)) || return 1
     sleep 1
   done
+}
+
+# crosses <direction>: whether a ping between host 2's public address and host 1's vSwitch address crosses the workstation.
+# to-vswitch: host 2 sends it through the gateway, and host 1 answers on the bridge. from-vswitch: host 1 sends it
+# through the vSwitch's gateway, and host 2 answers on the bridge, to host 1's public address as the next hop.
+crosses() {
+  local public vswitch status
+  public=$(host_address 2) vswitch=$(host_vswitch_address 1)
+  case $1 in
+    to-vswitch)
+      host_ssh "$public" "ip route add $vswitch/32 via $gateway; ping -c 1 -W 2 $vswitch; status=\$?; ip route del $vswitch/32 via $gateway; exit \$status"
+      ;;
+    from-vswitch)
+      host_ssh "$public" "ip route add $vswitch/32 via $(host_address 1)" || return 1
+      host_ssh "$(host_address 1)" "ip route add $public/32 via $vswitch_gateway dev vsw src $vswitch; ping -c 1 -W 2 $public; status=\$?; ip route del $public/32 via $vswitch_gateway dev vsw; exit \$status"
+      status=$?
+      host_ssh "$public" "ip route del $vswitch/32 via $(host_address 1)"
+      return "$status"
+      ;;
+  esac
 }
 
 # dropped <family>: how many packets the network's rules of a family have dropped.
@@ -573,6 +596,9 @@ done
 vswitch_failed=$failed
 check "after attaching, host 1's vSwitch address answers" answers "$(host_vswitch_address 1)"
 check_not "host 2, not attached, does not answer on the vSwitch" ping -c 1 -W 2 "$(host_vswitch_address 2)"
+check "the workstation reaches host 2's public address" answers "$(host_address 2)"
+check_not "host 2, not attached, does not reach host 1's vSwitch address through the gateway" crosses to-vswitch
+check_not "host 1 does not reach host 2's public address from its vSwitch address through the vSwitch's gateway" crosses from-vswitch
 request 204 "attach host 2" PUT "/v1/networks/$network/vswitches/$vlan/uplinks/2"
 check "host 1 reaches host 2 on the vSwitch" host_ssh "$(host_address 1)" "timeout 5 bash -c '</dev/tcp/$(host_vswitch_address 2)/22'"
 ((failed == vswitch_failed)) || show_vswitch
