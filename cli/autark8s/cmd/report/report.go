@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+
+	"github.com/a-h-i/autark8s/cli/internal/project"
 )
 
 // Path is path relative to the project's root, with forward slashes; path itself when it is not under root.
@@ -31,5 +33,19 @@ func Created(w io.Writer, root string, paths ...string) {
 func Changed(w io.Writer, root string, paths ...string) {
 	for _, path := range paths {
 		fmt.Fprintf(w, "changed %s\n", Path(root, path))
+	}
+}
+
+// SOPS prints what a rewrite of the SOPS configuration did, and what a person does next.
+func SOPS(w io.Writer, change project.SOPSChange) {
+	switch change {
+	case project.SOPSUnchanged:
+		fmt.Fprintf(w, "%s is current\n", project.SOPSFile)
+	case project.SOPSRewritten:
+		fmt.Fprintf(w, "wrote %s: every path keeps its recipients, so no secret needs re-encrypting\n", project.SOPSFile)
+	default:
+		fmt.Fprintf(w, "wrote %s\n", project.SOPSFile)
+		fmt.Fprintln(w, "next: re-encrypt every secret to the new recipients, as an admin who can decrypt them:")
+		fmt.Fprintln(w, "  git ls-files -z '*.sops.yaml' ':!:.sops.yaml' | xargs -0 -n1 sops updatekeys -y")
 	}
 }

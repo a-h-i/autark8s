@@ -267,6 +267,29 @@ func TestSOPSRenderTellsToReEncryptOnlyWhenRecipientsChange(t *testing.T) {
 	}
 }
 
+func TestAdminRemoveRewritesTheSOPSConfigWithoutTheAdmin(t *testing.T) {
+	root := t.TempDir()
+	if _, err := run(t, "init", root); err != nil {
+		t.Fatal(err)
+	}
+	keep, gone := "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p", "age1q6p36q69rash3ay9dm5gukxpzfdwwq9y7dwkl0e8eez2qq40kd5scwkn92"
+	for name, key := range map[string]string{"ada": keep, "bob": gone} {
+		if _, err := run(t, "--project", root, "admin", "add:age", name, key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, err := run(t, "--project", root, "admin", "remove", "bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "sops updatekeys") || !strings.Contains(out, "then: replace every secret's value") {
+		t.Errorf("no word about re-encrypting and replacing: %q", out)
+	}
+	if raw, _ := os.ReadFile(filepath.Join(root, ".sops.yaml")); strings.Contains(string(raw), gone) || !strings.Contains(string(raw), keep) {
+		t.Errorf("the SOPS config:\n%s", raw)
+	}
+}
+
 // generate runs autark8s generate on the project at root with in as its input.
 func generate(t *testing.T, root string, in io.Reader, args ...string) (string, error) {
 	t.Helper()

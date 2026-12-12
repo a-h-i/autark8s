@@ -158,46 +158,51 @@ func CheckAdminAgeKeys(root string) ([]string, error) {
 }
 
 // AddAdminAgeKey sets admins.<name>.age_key in the project file of the project at root to the age
-// recipient, and says whether the file changed: an admin who has this recipient changes nothing.
-func AddAdminAgeKey(root, name, recipient string) (bool, error) {
+// recipient and rewrites the SOPS configuration from it. It says whether the project file changed, an
+// admin who has this recipient changes nothing, and what the rewrite did.
+func AddAdminAgeKey(root, name, recipient string) (bool, SOPSChange, error) {
 	if err := checkAdminName(name); err != nil {
-		return false, err
+		return false, SOPSUnchanged, err
 	}
 	if err := ageRecipient(recipient); err != nil {
-		return false, fmt.Errorf("not an age recipient, as `age-keygen -y` prints it: %w", err)
+		return false, SOPSUnchanged, fmt.Errorf("not an age recipient, as `age-keygen -y` prints it: %w", err)
 	}
 	have, err := ReadSettings(root)
 	if err != nil {
-		return false, err
+		return false, SOPSUnchanged, err
 	}
 	owners, me := ageOwners(have), adminHolder(name)
 	switch has := owners.key[me]; {
 	case has == recipient:
-		return false, nil
+		return withSOPS(root, false)
 	case has != "":
-		return false, fmt.Errorf("%s has another age key in %s: remove the admin first, as the old key must stop decrypting", me, File)
+		return false, SOPSUnchanged, fmt.Errorf("%s has another age key in %s: remove the admin first, as the old key must stop decrypting", me, File)
 	}
 	if err := owners.free(me, recipient); err != nil {
-		return false, err
+		return false, SOPSUnchanged, err
 	}
-	return true, setValue(root, []string{"admins", name, "age_key"}, recipient)
+	if err := setValue(root, []string{"admins", name, "age_key"}, recipient); err != nil {
+		return false, SOPSUnchanged, err
+	}
+	return withSOPS(root, true)
 }
 
-// RemoveAdmin removes admins.<name> from the project file of the project at root, and says whether
-// the admin had an age key. The last admin with an age key stays: nobody could decrypt after.
-func RemoveAdmin(root, name string) (bool, error) {
+// RemoveAdmin removes admins.<name> from the project file of the project at root. It says whether the
+// admin had an age key, and then rewrites the SOPS configuration and says what that did. The last
+// admin with an age key stays: nobody could decrypt after.
+func RemoveAdmin(root, name string) (bool, SOPSChange, error) {
 	have, err := ReadSettings(root)
 	if err != nil {
-		return false, err
+		return false, SOPSUnchanged, err
 	}
 	admin, ok := have.Admins[name]
 	if !ok {
-		return false, fmt.Errorf("%s has no admin %s", File, name)
+		return false, SOPSUnchanged, fmt.Errorf("%s has no admin %s", File, name)
 	}
 	if admin.AgeKey != "" && !anotherAdminHoldsAnAgeKey(ageOwners(have), name) {
-		return false, fmt.Errorf("%s is the only admin with an age key: nobody could decrypt the project's secrets after", name)
+		return false, SOPSUnchanged, fmt.Errorf("%s is the only admin with an age key: nobody could decrypt the project's secrets after", name)
 	}
-	return admin.AgeKey != "", editProject(root, func(file *yaml.Node) error {
+	err = editProject(root, func(file *yaml.Node) error {
 		admins, err := child(file, "admins", File)
 		if err != nil {
 			return err
@@ -210,32 +215,50 @@ func RemoveAdmin(root, name string) (bool, error) {
 		}
 		return nil
 	})
+	if err != nil || admin.AgeKey == "" {
+		return false, SOPSUnchanged, err
+	}
+	return withSOPS(root, true)
 }
 
 // SetClusterAgeKey sets clusters.<cluster>.age_key in the project file of the project at root to the
-// cluster's age recipient, and says whether the file changed.
-func SetClusterAgeKey(root, cluster, recipient string) (bool, error) {
+// cluster's age recipient and rewrites the SOPS configuration from it. It says whether the project file
+// changed and what the rewrite did.
+func SetClusterAgeKey(root, cluster, recipient string) (bool, SOPSChange, error) {
 	if _, err := os.Stat(filepath.Join(root, "topology", "clusters", cluster+".yaml")); err != nil {
-		return false, fmt.Errorf("the project has no cluster %s (topology/clusters/%s.yaml)", cluster, cluster)
+		return false, SOPSUnchanged, fmt.Errorf("the project has no cluster %s (topology/clusters/%s.yaml)", cluster, cluster)
 	}
 	if err := ageRecipient(recipient); err != nil {
-		return false, fmt.Errorf("not an age recipient, as autark8s-cluster-key-init prints it: %w", err)
+		return false, SOPSUnchanged, fmt.Errorf("not an age recipient, as autark8s-cluster-key-init prints it: %w", err)
 	}
 	have, err := ReadSettings(root)
 	if err != nil {
-		return false, err
+		return false, SOPSUnchanged, err
 	}
 	owners, me := ageOwners(have), clusterHolder(cluster)
 	switch has := owners.key[me]; {
 	case has == recipient:
-		return false, nil
+		return withSOPS(root, false)
 	case has != "":
-		return false, fmt.Errorf("%s has another age key in %s: a cluster's key is replaced by hand, with its secrets", me, File)
+		return false, SOPSUnchanged, fmt.Errorf("%s has another age key in %s: a cluster's key is replaced by hand, with its secrets", me, File)
 	}
 	if err := owners.free(me, recipient); err != nil {
-		return false, err
+		return false, SOPSUnchanged, err
 	}
-	return true, setValue(root, []string{"clusters", cluster, "age_key"}, recipient)
+	if err := setValue(root, []string{"clusters", cluster, "age_key"}, recipient); err != nil {
+		return false, SOPSUnchanged, err
+	}
+	return withSOPS(root, true)
+}
+
+// withSOPS rewrites the SOPS configuration of the project at root after a change to its age keys, and
+// passes on whether the project file changed.
+func withSOPS(root string, changed bool) (bool, SOPSChange, error) {
+	sops, err := RenderSOPS(root)
+	if err != nil && changed {
+		err = fmt.Errorf("%s changed, but %s did not: %w", File, SOPSFile, err)
+	}
+	return changed, sops, err
 }
 
 // anotherAdminHoldsAnAgeKey says whether an admin other than name holds an age key.
