@@ -9,13 +9,13 @@ package update
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
-	"io"
 	"path/filepath"
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
 const ansibleFile = "ansible/requirements.yml"
@@ -48,36 +48,19 @@ func scalarSpan(doc []byte, n *yaml.Node) (int, int, error) {
 	return offset, end, nil
 }
 
-// mapGet returns the value under key in a mapping node, or nil.
-func mapGet(n *yaml.Node, key string) *yaml.Node {
-	if n == nil || n.Kind != yaml.MappingNode {
-		return nil
-	}
-	for i := 0; i+1 < len(n.Content); i += 2 {
-		if n.Content[i].Value == key {
-			return n.Content[i+1]
-		}
-	}
-	return nil
-}
-
 // yamlDocuments parses every document of a file; node positions are lines of the whole file.
 func yamlDocuments(doc []byte) ([]*yaml.Node, error) {
-	dec := yaml.NewDecoder(bytes.NewReader(doc))
+	decoded, err := yamledit.Decode(doc)
+	if err != nil {
+		return nil, err
+	}
 	var docs []*yaml.Node
-	for {
-		var n yaml.Node
-		err := dec.Decode(&n)
-		if errors.Is(err, io.EOF) {
-			return docs, nil
-		}
-		if err != nil {
-			return nil, err
-		}
+	for _, n := range decoded {
 		if len(n.Content) > 0 {
 			docs = append(docs, n.Content[0])
 		}
 	}
+	return docs, nil
 }
 
 // scanAnsible reads the platform's entry under collections in ansible/requirements.yml.
@@ -91,12 +74,12 @@ func (s *pinSet) scanAnsible() error {
 		return fmt.Errorf("%s: %w", ansibleFile, err)
 	}
 	for _, d := range docs {
-		collections := mapGet(d, "collections")
+		collections := yamledit.Get(d, "collections")
 		if collections == nil {
 			continue
 		}
 		for _, item := range collections.Content {
-			name := mapGet(item, "name")
+			name := yamledit.Get(item, "name")
 			if name == nil || !strings.Contains(name.Value, "autark8s-host-") {
 				continue
 			}
@@ -139,7 +122,7 @@ func (s *pinSet) scanKubernetes() error {
 		}
 		found := false
 		for _, d := range docs {
-			if mapGet(d, "kind") == nil || mapGet(d, "kind").Value != "OCIRepository" {
+			if yamledit.Get(d, "kind") == nil || yamledit.Get(d, "kind").Value != "OCIRepository" {
 				continue
 			}
 			found = true
@@ -157,8 +140,8 @@ func (s *pinSet) scanKubernetes() error {
 // scanOCIRepository adds the pins of one OCIRepository: spec.ref.tag, and spec.ref.digest where it has one,
 // which is read from the registry, over plain HTTP when spec.insecure is true.
 func (s *pinSet) scanOCIRepository(rel string, doc []byte, d *yaml.Node) error {
-	spec := mapGet(d, "spec")
-	url, ref := mapGet(spec, "url"), mapGet(mapGet(spec, "ref"), "tag")
+	spec := yamledit.Get(d, "spec")
+	url, ref := yamledit.Get(spec, "url"), yamledit.Get(yamledit.Get(spec, "ref"), "tag")
 	if url == nil || ref == nil {
 		return fmt.Errorf("%s: the OCIRepository has no spec.url or spec.ref.tag", rel)
 	}
@@ -166,11 +149,11 @@ func (s *pinSet) scanOCIRepository(rel string, doc []byte, d *yaml.Node) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", rel, err)
 	}
-	insecure := mapGet(spec, "insecure")
+	insecure := yamledit.Get(spec, "insecure")
 	plainHTTP := insecure != nil && insecure.Value == "true"
 	s.add(pin{file: rel, name: "OCIRepository spec.ref.tag", release: ref.Value, artifact: url.Value, insecure: plainHTTP, start: start, end: end,
 		render: func(release string, _ Digests) (string, error) { return release, nil }})
-	if digest := mapGet(mapGet(spec, "ref"), "digest"); digest != nil {
+	if digest := yamledit.Get(yamledit.Get(spec, "ref"), "digest"); digest != nil {
 		start, end, err := scalarSpan(doc, digest)
 		if err != nil {
 			return fmt.Errorf("%s: %w", rel, err)
