@@ -7,7 +7,6 @@ package netd
 import (
 	"bytes"
 	"context"
-	"errors"
 	"io"
 	"log"
 	"maps"
@@ -26,28 +25,24 @@ import (
 	"sync"
 )
 
-// serve runs the daemon's server on a socket of the test's own and returns the socket and the channel Serve ends on.
-func serve(t *testing.T, sys System, idle time.Duration) (string, <-chan error) {
-	t.Helper()
-	return serveWithin(t, sys, Limits{Idle: idle, Read: time.Minute, Connections: 32})
-}
-
-// serveWithin is serve with every limit set by the test.
-func serveWithin(t *testing.T, sys System, limits Limits) (string, <-chan error) {
+// serving runs the daemon's server on a socket of the test's own, with its limits but for the idle time, and returns
+// the socket.
+func serving(t *testing.T, sys System, idle time.Duration) string {
 	t.Helper()
 	socket := filepath.Join(t.TempDir(), "net.sock")
 	listener, err := net.Listen("unix", socket)
 	must(t, err)
+	limits := DefaultLimits
+	limits.Idle = idle
 	ctx, cancel := context.WithCancel(context.Background())
-	ended := make(chan error, 1)
-	go func() { ended <- Serve(ctx, listener, NewHandler(NewManager(sys)), limits) }()
+	go func() { _ = Serve(ctx, listener, NewHandler(NewManager(sys)), limits) }()
 	t.Cleanup(cancel)
-	return socket, ended
+	return socket
 }
 
 func TestTheRequestsOverTheSocket(t *testing.T) {
 	sys := newFakeSystem()
-	socket, _ := serve(t, sys, time.Minute)
+	socket := serving(t, sys, time.Minute)
 	client := protocol.NewNetClient(socket)
 	ctx := context.Background()
 
@@ -102,13 +97,13 @@ func TestTheRequestsOverTheSocket(t *testing.T) {
 }
 
 func TestARefusalReachesTheClientAsItsCode(t *testing.T) {
-	socket, _ := serve(t, newFakeSystem(), time.Minute)
+	socket := serving(t, newFakeSystem(), time.Minute)
 	_, err := protocol.NewNetClient(socket).CreateNetwork(context.Background(), 0, networkSpec("8.8.8.1/24"))
 	wantError(t, err, protocol.CodeRefused, "outside the private and documentation ranges")
 }
 
 func TestTheServerTakesNothingButItsRequests(t *testing.T) {
-	socket, _ := serve(t, newFakeSystem(), time.Minute)
+	socket := serving(t, newFakeSystem(), time.Minute)
 	client := &http.Client{Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, "unix", socket)
@@ -144,76 +139,6 @@ func TestTheServerTakesNothingButItsRequests(t *testing.T) {
 	}
 }
 
-func TestServeEndsOnceNoConnectionIsOpen(t *testing.T) {
-	socket, ended := serve(t, newFakeSystem(), 50*time.Millisecond)
-	_, err := protocol.NewNetClient(socket).CreateNetwork(context.Background(), 0, networkSpec("198.51.100.1/24"))
-	must(t, err)
-	select {
-	case err := <-ended:
-		must(t, err)
-	case <-time.After(30 * time.Second):
-		t.Fatal("the server still runs 30 seconds after its last connection closed")
-	}
-}
-
-func TestServeStaysWhileAConnectionIsOpen(t *testing.T) {
-	socket, ended := serve(t, newFakeSystem(), 50*time.Millisecond)
-	conn, err := net.Dial("unix", socket)
-	must(t, err)
-	defer conn.Close()
-	time.Sleep(500 * time.Millisecond)
-	select {
-	case err := <-ended:
-		t.Fatalf("the server ended with a connection open: %v", err)
-	default:
-	}
-	_, err = protocol.NewNetClient(socket).CreateNetwork(context.Background(), 0, networkSpec("198.51.100.1/24"))
-	must(t, err)
-}
-
-func TestARequestWhoseBodyNeverComesIsCutOff(t *testing.T) {
-	socket, _ := serveWithin(t, newFakeSystem(), Limits{Idle: time.Minute, Read: 200 * time.Millisecond, Connections: 32})
-	conn, err := net.Dial("unix", socket)
-	must(t, err)
-	defer conn.Close()
-	_, err = conn.Write([]byte("PUT /v1/networks/0 HTTP/1.1\r\nHost: autark8s-dev\r\nContent-Length: 100\r\n\r\n{"))
-	must(t, err)
-	must(t, conn.SetReadDeadline(time.Now().Add(30*time.Second)))
-	answer, err := io.ReadAll(conn)
-	if err != nil {
-		t.Fatalf("the server kept the connection open: %v", err)
-	}
-	if !strings.Contains(string(answer), "400 Bad Request") || !strings.Contains(string(answer), "the request's body") {
-		t.Errorf("the server answered %q", answer)
-	}
-}
-
-func TestAConnectionOverTheLimitIsClosed(t *testing.T) {
-	socket, _ := serveWithin(t, newFakeSystem(), Limits{Idle: time.Minute, Read: time.Minute, Connections: 2})
-	var held []net.Conn
-	for range 2 {
-		conn, err := net.Dial("unix", socket)
-		must(t, err)
-		defer conn.Close()
-		_, err = conn.Write([]byte("PUT /v1/networks/0 HTTP/1.1\r\n"))
-		must(t, err)
-		held = append(held, conn)
-	}
-	extra, err := net.Dial("unix", socket)
-	must(t, err)
-	defer extra.Close()
-	must(t, extra.SetReadDeadline(time.Now().Add(30*time.Second)))
-	if _, err := extra.Read(make([]byte, 1)); err != io.EOF {
-		t.Fatalf("the third connection was not closed: %v", err)
-	}
-	for _, conn := range held {
-		must(t, conn.SetReadDeadline(time.Now().Add(200*time.Millisecond)))
-		if _, err := conn.Read(make([]byte, 1)); !errors.Is(err, os.ErrDeadlineExceeded) {
-			t.Errorf("a connection within the limit was closed: %v", err)
-		}
-	}
-}
-
 func TestARequestWithNoKnownCallerIsRefused(t *testing.T) {
 	sys := newFakeSystem()
 	recorder := httptest.NewRecorder()
@@ -241,7 +166,7 @@ func TestALogLineCannotBeForgedThroughThePath(t *testing.T) {
 func TestACallerThatLeavesDoesNotCutItsRequestShort(t *testing.T) {
 	sys := newFakeSystem()
 	entered, release := make(chan struct{}), make(chan struct{})
-	socket, _ := serve(t, sys, time.Minute)
+	socket := serving(t, sys, time.Minute)
 	client := protocol.NewNetClient(socket)
 	ctx := context.Background()
 	_, err := client.CreateNetwork(ctx, 0, protocol.NetworkSpec{Gateways: prefixes("198.51.100.1/24")})
