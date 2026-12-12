@@ -134,6 +134,20 @@ func TestATooLongCaptionFailsAndNamesTheCluster(t *testing.T) {
 	}
 }
 
+func TestATooWideLegendFails(t *testing.T) {
+	dir := topologyDir(t, map[string]string{"x": cluster("x", 1, "host-1")})
+	topo, err := loadTopology(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := overviewConfig("x")
+	cfg.Legend = Legend{Host: strings.Repeat("h", 60), Node: strings.Repeat("n", 60), Cluster: strings.Repeat("c", 60)}
+	_, err = renderOverview(cfg, topo)
+	if err == nil || !strings.Contains(err.Error(), "the legend needs") {
+		t.Fatalf("want a legend too wide error, got %v", err)
+	}
+}
+
 func TestATooLongClusterNameFailsWithAHintAboutTheName(t *testing.T) {
 	name := strings.Repeat("n", 40)
 	dir := topologyDir(t, map[string]string{"x": cluster(name, 1, "host-1")})

@@ -28,7 +28,6 @@ func titleLines(title string) []string {
 
 // wrapAlso lays "prefix a, b, c" out in lines no wider than width.
 func wrapAlso(prefix string, items []string, width float64) ([]string, error) {
-	limit := int(width / (alsoSize * 0.55))
 	var lines []string
 	line := prefix
 	for i, item := range items {
@@ -36,13 +35,13 @@ func wrapAlso(prefix string, items []string, width float64) ([]string, error) {
 		if i < len(items)-1 {
 			piece += ","
 		}
-		if utf8.RuneCountInString(piece) > limit {
+		if textWidth(piece, alsoSize) > width {
 			return nil, fmt.Errorf("%q is too wide to fit a line", item)
 		}
 		switch {
 		case line == "":
 			line = piece
-		case utf8.RuneCountInString(line)+1+utf8.RuneCountInString(piece) > limit:
+		case textWidth(line+" "+piece, alsoSize) > width:
 			lines = append(lines, line)
 			line = piece
 		default:
@@ -127,7 +126,7 @@ func label(c *canvas, logos logoSource, x, y, w, h float64, comp Component, size
 		return nil
 	}
 	left, top := x+9, y+(h-iconSize)/2
-	size = min(size, (w-9-iconSize-6-8)/(float64(utf8.RuneCountInString(comp.Name))*0.55))
+	size = min(size, (w-9-iconSize-6-8)/textWidth(comp.Name, 1))
 	icon, err := logos.draw(comp.Logo, left, top)
 	if err != nil {
 		return fmt.Errorf("%s: %w", comp.Name, err)

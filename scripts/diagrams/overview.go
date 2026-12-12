@@ -17,11 +17,18 @@ const (
 	bandGap               = 8.0
 	nodeHeight            = 36.0
 	bandGapText           = 16.0
+	nodeLabelSize         = 13.0
+	nodeLabelPad          = 8.0
 )
 
-// textWidth estimates the width of s at the font size, as label does.
+// textWidth estimates the width of s at the font size.
 func textWidth(s string, size float64) float64 {
 	return float64(utf8.RuneCountInString(s)) * size * 0.55
+}
+
+// fits reports whether a node label fits a node box of the given width.
+func fits(label string, box float64) bool {
+	return textWidth(label, nodeLabelSize)+nodeLabelPad <= box
 }
 
 var numberWords = []string{"zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"}
@@ -90,7 +97,7 @@ func nodeBoxWidth(hostWidth float64, n int) float64 {
 func (b band) needsShortLabels(hostWidth float64) bool {
 	for _, labels := range b.nodes {
 		for _, label := range labels {
-			if textWidth(label, 13)+8 > nodeBoxWidth(hostWidth, len(labels)) {
+			if !fits(label, nodeBoxWidth(hostWidth, len(labels))) {
 				return true
 			}
 		}
@@ -187,8 +194,8 @@ func renderOverview(cfg OverviewConfig, t Topology) ([]byte, error) {
 					if short {
 						label = shortLabel(label)
 					}
-					if need := textWidth(label, 13) + 8; need > nodeWidth {
-						return nil, fmt.Errorf("cluster %s: node label %q needs %.0fpx, a node box is %.0fpx", cl.Name, label, need, nodeWidth)
+					if !fits(label, nodeWidth) {
+						return nil, fmt.Errorf("cluster %s: node label %q needs %.0fpx, a node box is %.0fpx", cl.Name, label, textWidth(label, nodeLabelSize)+nodeLabelPad, nodeWidth)
 					}
 					nx := hostX(col) + 20 + float64(k)*(nodeWidth+8)
 					c.rect(nx, y+32, nodeWidth, nodeHeight, 5, 1, "", style(v("surface"), v(colour)))
@@ -199,20 +206,26 @@ func renderOverview(cfg OverviewConfig, t Topology) ([]byte, error) {
 		y += bandHeight + bandGap
 	}
 
-	legend(c, cfg.Legend, min(len(t.Clusters), len(clusterVars)), bottom+22)
+	if err := legend(c, cfg.Legend, min(len(t.Clusters), len(clusterVars)), bottom+22); err != nil {
+		return nil, err
+	}
 	c.text(canvasWidth/2, bottom+22+56, cfg.Footer, textOpts{size: 14, anchor: "middle", fill: v("text-3")})
 	return c.bytes(), nil
 }
 
 // legend draws the three swatches and their labels, centred, with the top of the swatches at y.
-func legend(c *canvas, l Legend, clusters int, y float64) {
-	const textSize, gap = 13.5, 30.0
+func legend(c *canvas, l Legend, clusters int, y float64) error {
+	const textSize, gap = 12.0, 30.0
 	width := func(label string, lead float64) float64 {
-		return lead + float64(utf8.RuneCountInString(label))*textSize*0.5
+		return lead + textWidth(label, textSize)
 	}
 	clusterLead := 20*float64(clusters-1) + 26
 	widths := []float64{width(l.Host, 36), width(l.Node, 36), width(l.Cluster, clusterLead)}
-	x := (canvasWidth - (widths[0] + widths[1] + widths[2]) - 2*gap) / 2
+	total := widths[0] + widths[1] + widths[2] + 2*gap
+	if total > hostsWidth {
+		return fmt.Errorf("the legend needs %.0fpx, the diagram is %.0fpx wide; shorten its texts in diagrams.yaml", total, hostsWidth)
+	}
+	x := (canvasWidth - total) / 2
 
 	c.rect(x, y, 26, 18, 4, 1, "", style(v("surface"), v("border-strong")))
 	c.text(x+36, y+14, l.Host, textOpts{size: textSize, fill: v("text")})
@@ -225,4 +238,5 @@ func legend(c *canvas, l Legend, clusters int, y float64) {
 		c.rect(x+float64(i)*20, y, 16, 18, 4, 1.5, "", tint(colour))
 	}
 	c.text(x+clusterLead, y+14, l.Cluster, textOpts{size: textSize, fill: v("text")})
+	return nil
 }
