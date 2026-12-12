@@ -31,6 +31,11 @@ func VSwitchFile(root, vswitch string) string {
 	return filepath.Join(root, "topology", "vswitches", vswitch+".yaml")
 }
 
+// EntryFile is the path of the cluster's Flux entry file under kubernetes/ in the project at root.
+func EntryFile(root, cluster string) string {
+	return filepath.Join(root, "kubernetes", cluster, cluster+".autark8s.yaml")
+}
+
 // Cluster is what the commands read from a cluster's topology file.
 type Cluster struct {
 	Name         string

@@ -75,7 +75,7 @@ func (k KubernetesFolder) validate() error {
 }
 
 // files maps each file of the folder, in the order written, to its template set and template.
-func (k KubernetesFolder) files() []struct {
+func (k KubernetesFolder) files(root string) []struct {
 	path string
 	set  *template.Template
 	name string
@@ -87,7 +87,7 @@ func (k KubernetesFolder) files() []struct {
 	}
 	return []f{
 		{"kustomization.yaml", kubernetesTemplates, "kustomization.yaml.tmpl"},
-		{k.Cluster + ".autark8s.yaml", kubernetesTemplates, "autark8s.yaml.tmpl"},
+		{filepath.Base(topology.EntryFile(root, k.Cluster)), kubernetesTemplates, "autark8s.yaml.tmpl"},
 		{"controllers/kustomization.yaml", kubernetesTemplates, "controllers.yaml.tmpl"},
 		{"controllers/cilium/values.yaml", ciliumTemplates, "values.yaml.tmpl"},
 		{"configs/kustomization.yaml", kubernetesTemplates, "configs.yaml.tmpl"},
@@ -110,7 +110,7 @@ func AddClusterKubernetes(root string, k KubernetesFolder) ([]string, error) {
 	k.ID = cluster.ID
 	dir := filepath.Join(root, "kubernetes", k.Cluster)
 	contents := map[string][]byte{}
-	for _, f := range k.files() {
+	for _, f := range k.files(root) {
 		if _, err := os.Stat(filepath.Join(dir, f.path)); err == nil {
 			return nil, fmt.Errorf("%s: %w", filepath.Join(dir, f.path), ErrExists)
 		}
@@ -121,7 +121,7 @@ func AddClusterKubernetes(root string, k KubernetesFolder) ([]string, error) {
 		contents[f.path] = out.Bytes()
 	}
 	var paths []string
-	for _, f := range k.files() {
+	for _, f := range k.files(root) {
 		path := filepath.Join(dir, filepath.FromSlash(f.path))
 		if err := writeNew(path, contents[f.path]); err != nil {
 			return paths, err
