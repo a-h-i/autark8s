@@ -85,6 +85,8 @@
 # - the service stopped, a server cannot resolve a name of its zone; started again, it resolves a record added before
 #   the stop
 # - a namespace created again under the same name has no zone and a new key
+# - named killed, systemd starts it again and it answers; its unit stopped behind the engine, a server's start starts it
+# - a server of the other namespace reaches the DNS service's port and is refused; a server of its own is answered
 # - after both namespaces are removed: no DNS unit or container, no services' folder, no DNS redirect table, no domain
 #   routed in systemd-resolved; the image is kept
 #
@@ -813,6 +815,43 @@ update() {
   printf 'server %s %s\nzone %s\nupdate add %s\nsend\n' "${at%:*}" "${at##*:}" "$zone" "$record" | nsupdate "${args[@]}"
 }
 
+# answers_again <address:port>: whether a DNS service answers a query for its own zone's SOA within 20 seconds.
+answers_again() {
+  local deadline=$((SECONDS + 20))
+  until dig +short +time=1 +tries=1 -p "${1##*:}" "@${1%:*}" SOA internal >/dev/null 2>&1 \
+    && [[ -n $(dig +short +time=1 +tries=1 -p "${1##*:}" "@${1%:*}" SOA internal) ]]; do
+    ((SECONDS < deadline)) || return 1
+    sleep 1
+  done
+}
+
+# rcode_from <server address> <address:port> <name>: the rcode of the answer a server gets to a query for a name's A
+# record, sent straight to the address and port, or nothing when none comes.
+rcode_from() {
+  local name=$3 query='\x12\x34\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00' label
+  for label in ${name//./ }; do
+    query+=$(printf '\\x%02x%s' "${#label}" "$label")
+  done
+  query+='\x00\x00\x01\x00\x01'
+  on "$1" "exec 3<>/dev/udp/${2%:*}/${2##*:} && printf '$query' >&3 && timeout 3 dd bs=512 count=1 status=none <&3 | od -An -tx1 -j3 -N1 | tr -d ' \n'"
+}
+
+# refused_query <server address> <address:port> <name>: whether the DNS service answers the server REFUSED.
+refused_query() {
+  local rcode
+  rcode=$(rcode_from "$@") || return 1
+  echo "the low half of the answer's fourth byte: $rcode"
+  [[ $((16#${rcode:-ff} & 15)) == 5 ]]
+}
+
+# answered_query <server address> <address:port> <name>: whether the DNS service answers the server NOERROR.
+answered_query() {
+  local rcode
+  rcode=$(rcode_from "$@") || return 1
+  echo "the low half of the answer's fourth byte: $rcode"
+  [[ -n $rcode && $((16#$rcode & 15)) == 0 ]]
+}
+
 # no_secret_listed: whether `service ls` carries no key secret.
 no_secret_listed() {
   local out
@@ -896,6 +935,12 @@ left_behind() {
   for id in $(systemctl --user list-units --all --no-legend --plain 'autark8s-dev-dns-*' | awk '{ print $1 }'); do
     echo "the DNS service $id: systemctl --user stop $id"
   done
+  for id in $(podman ps -a --format '{{.Names}}' --filter name='^autark8s-dev-dns-' 2>/dev/null); do
+    echo "the DNS container $id: podman rm --force $id"
+  done
+  for id in $(dns_tables); do
+    echo "the DNS redirect table $id: sudo nft delete table ip $id"
+  done
   for id in $(networks_left); do
     echo "your network $id: curl --unix-socket $socket -X DELETE http://autark8s-dev/v1/networks/${id#a8s}"
   done
@@ -954,7 +999,7 @@ cleanup() {
 }
 
 [[ $EUID -ne 0 ]] || die "run it as yourself; it calls sudo where it needs root"
-for tool in go curl jq sudo ip systemctl systemd-run journalctl qemu-system-x86_64 qemu-img ssh ssh-keygen sha512sum python3 podman nsupdate resolvectl; do
+for tool in go curl jq sudo ip systemctl systemd-run journalctl qemu-system-x86_64 qemu-img ssh ssh-keygen sha512sum python3 podman nsupdate resolvectl dig; do
   command -v "$tool" >/dev/null || die "$tool is not installed"
 done
 [[ -n ${XDG_RUNTIME_DIR:-} ]] || die "XDG_RUNTIME_DIR is not set: run it in your login session"
@@ -1167,6 +1212,15 @@ check "start it" cli service start dns --namespace "$b"
 check "it runs" dns_runs "$b"
 check "s1 resolves kept.$zb, added before the stop" server_resolves "$s1_address" "kept.$zb" 203.0.113.12
 check "service rm is refused, naming namespace rm" refused_with "namespace rm $b" service rm dns --namespace "$b"
+check "named killed" podman kill --signal=KILL "autark8s-dev-dns-$b"
+check "systemd starts it again, and it answers within 20 seconds" answers_again "$dns_b"
+check "s1 still resolves kept.$zb" server_resolves "$s1_address" "kept.$zb" 203.0.113.12
+check "stop s2" cli server stop "$s2"
+check "the DNS service's unit stopped behind the engine" systemctl --user stop "$(dns_unit "$b")"
+check "start s2" cli server start "$s2"
+check "the server's start started the DNS service" dns_runs "$b"
+check "s2 answers SSH" wait_ssh "$s2_address"
+check "s2 resolves kept.$zb" server_resolves "$s2_address" "kept.$zb" 203.0.113.12
 gate "stopping and starting the DNS service"
 
 say "s1 hung, and reset"
@@ -1293,6 +1347,8 @@ check "s3 resolves web.$za, its own namespace's" server_resolves "$s3_address" "
 check "s3 is told web.$zb, of $b, does not exist, within 3 seconds" server_unknown "$s3_address" "web.$zb"
 check "s1 is told web.$za, of $a, does not exist, within 3 seconds" server_unknown "$s1_address" "web.$za"
 check "s3 resolves a public name" on "$s3_address" timeout 10 getent ahostsv4 deb.debian.org
+check "s3 reaches $b's DNS service on $dns_b, which refuses it" refused_query "$s3_address" "$dns_b" "ns.$zb"
+check "s1 is still answered on $dns_b" answered_query "$s1_address" "$dns_b" "ns.$zb"
 gate "the server in $a"
 
 say "a vSwitch on VLAN $vlan in each namespace"
@@ -1432,6 +1488,7 @@ check "$b's DNS service is gone, with its files" dns_gone "$b"
 check "and $a's" dns_gone "$a"
 check "no services' folder is left" test -z "$(ls -A "$record/services" 2>/dev/null)"
 check "no DNS redirect table is left" test -z "$(dns_tables)"
+check "no DNS container is left" test -z "$(podman ps -a --format '{{.Names}}' --filter name='^autark8s-dev-dns-')"
 check "systemd-resolved routes no domain of theirs" test -z "$(routed_domains)"
 check "the DNS service's image is kept" podman image exists "$dns_image"
 
