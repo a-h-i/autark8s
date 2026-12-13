@@ -30,15 +30,21 @@ How it behaves:
 
 To start from a rescue system instead:
 
-- **At Hetzner:**
+<!-- tabs -->
 
-  ```
-  autark8s-robot host rescue <host> --reset --confirm <host>
-  ```
+**At Hetzner**
 
-  It boots the rescue system with the admins' keys. `--confirm` is needed because the host has a host file: the reset stops whatever runs on it.
+```sh
+autark8s-robot host rescue <host> --reset --confirm <host>
+```
 
-- **Anywhere else:** boot the provider's rescue system, or a Linux from the network, with your SSH key for root.
+It boots the rescue system with the admins' keys. `--confirm` is needed because the host has a host file: the reset stops whatever runs on it.
+
+**Anywhere else**
+
+Boot the provider's rescue system, or a Linux from the network, with your SSH key for root.
+
+<!-- /tabs -->
 
 The server's host key:
 
