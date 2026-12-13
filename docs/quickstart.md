@@ -141,18 +141,38 @@ An admin can decrypt the project's [secrets](concepts/secrets.md) and log in to 
 
    ```sh
    autark8s state set --bucket <bucket> --endpoint <https URL> --region <region>
-   autark8s add cluster:tofu <cluster> --dns route53 --dns-zone-id <zone ID>
-   autark8s-tofu-state-init <cluster>
    ```
 
-   Then write the bucket's keys, if your store needs them, and the DNS provider's, here Route 53's, and fill each in with the `sops edit` command it prints ([the credentials](project/opentofu.md#the-credentials)):
+   Then the root, with the DNS provider that holds your zone, and a file for that provider's credentials:
+
+   <!-- tabs -->
+
+   **Route 53** (default)
 
    ```sh
-   autark8s-secret-skeleton tofu/clusters/<cluster>/backend.sops.yaml access_key_id secret_access_key
+   autark8s add cluster:tofu <cluster> --dns route53 --dns-zone-id <zone ID>
    autark8s-secret-skeleton tofu/clusters/<cluster>/dns.sops.yaml access_key_id secret_access_key
    ```
 
-   `add cluster:tofu` takes the CLI's own release of the modules; `--modules` picks another. `state set` is once per project. `autark8s-tofu-state-init` makes the passphrase that encrypts the cluster's state: commit `state.sops.yaml`, because **a lost passphrase loses the state**. [OpenTofu](project/opentofu.md) has the bucket's and the DNS provider's credentials, Azure DNS, and other DNS providers.
+   **Azure DNS**
+
+   ```sh
+   autark8s add cluster:tofu <cluster> --dns azure-dns --dns-zone <zone> --dns-resource-group <resource group>
+   autark8s-secret-skeleton tofu/clusters/<cluster>/dns.sops.yaml tenant_id subscription_id client_id client_secret
+   ```
+
+   <!-- /tabs -->
+
+   Then the state's passphrase, and the bucket's keys if your store needs them:
+
+   ```sh
+   autark8s-tofu-state-init <cluster>
+   autark8s-secret-skeleton tofu/clusters/<cluster>/backend.sops.yaml access_key_id secret_access_key
+   ```
+
+   Fill in each `autark8s-secret-skeleton` file with the `sops edit` command it prints ([the credentials](project/opentofu.md#the-credentials)).
+
+   `add cluster:tofu` takes the CLI's own release of the modules; `--modules` picks another. `state set` is once per project. `autark8s-tofu-state-init` makes the passphrase that encrypts the cluster's state: commit `state.sops.yaml`, because **a lost passphrase loses the state**. [OpenTofu](project/opentofu.md) has the bucket's and the DNS provider's credentials, and other DNS providers.
 
 ## 5. Say what the cluster runs
 
