@@ -1035,11 +1035,11 @@ pushes_new() {
 
 # soft_as <key> <namespace> <gateway> <command...>: whether Soft Serve runs one of its commands for the key.
 soft_as() {
-  local key=$1 hosts
+  local key=$1 gateway=$3 hosts
   hosts=$(known_hosts "$2") || return 1
   shift 3 || return 1
   ssh -F /dev/null -i "$gitkeys/$key" -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes -o ConnectTimeout=5 \
-    -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$hosts" -o GlobalKnownHostsFile=/dev/null -p "$git_port" "$1" "${@:2}"
+    -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$hosts" -o GlobalKnownHostsFile=/dev/null -p "$git_port" "$gateway" "$@"
 }
 
 # clones <key|none> <namespace> <gateway> <repository> <commit>: whether the key clones the repository, at the commit.
