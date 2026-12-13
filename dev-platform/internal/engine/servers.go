@@ -40,9 +40,6 @@ type ServerHost struct {
 	CPUs      int
 }
 
-// DefaultResolver is the DNS server a guest is given when its request names none.
-var DefaultResolver = netip.MustParseAddr("1.1.1.1")
-
 // NewServerHost runs servers as transient units of the user's systemd session, with their files in a folder of the
 // engine's state and their QMP sockets in a folder of the user's runtime.
 func NewServerHost(state, sockets string) (ServerHost, error) {
@@ -120,10 +117,7 @@ func (e *Engine) checkSpec(spec *protocol.ServerSpec) error {
 	if !spec.Address.Is4() {
 		return invalid("a server's address is an IPv4 address")
 	}
-	if !spec.Resolver.IsValid() {
-		spec.Resolver = DefaultResolver
-	}
-	if !spec.Resolver.Is4() {
+	if spec.Resolver.IsValid() && !spec.Resolver.Is4() {
 		return invalid("a resolver is an IPv4 address")
 	}
 	if len(spec.SSHKeys) == 0 || len(spec.SSHKeys) > protocol.MaxSSHKeys {
@@ -145,7 +139,8 @@ func printable(text string, most int) bool {
 	return !strings.ContainsFunc(text, func(r rune) bool { return r < ' ' || r > '~' })
 }
 
-// CreateServer records a server, makes its files, and starts it. The same request again, for a server its namespace
+// CreateServer records a server, makes its files, and starts it. A server whose request names no resolver is given its
+// namespace's first gateway, where the namespace's DNS service answers. The same request again, for a server its namespace
 // holds by name or, without a name, by address, answers that server: it finishes a creation that was cut off, and
 // starts the server when it does not run.
 func (e *Engine) CreateServer(ctx context.Context, spec protocol.ServerSpec) (protocol.Server, error) {
@@ -179,6 +174,13 @@ func (e *Engine) CreateServer(ctx context.Context, spec protocol.ServerSpec) (pr
 			all, err := tx.servers(ctx, "")
 			if err != nil {
 				return err
+			}
+			if !spec.Resolver.IsValid() {
+				ns, found, err := tx.namespace(ctx, spec.Namespace)
+				if err != nil || !found {
+					return errors.Join(err, errNamespaceGone)
+				}
+				spec.Resolver = ns.Gateways[0].Addr()
 			}
 			if r, err = newServer(spec, held, all, e.copying); err != nil {
 				return err
@@ -313,11 +315,14 @@ func (e *Engine) copyDrive(ctx context.Context, id, image string, capacityGiB in
 	})
 }
 
-// sameSpec says whether a request asks for what a server was made with; a MAC address or serial it leaves out is
-// the one the engine made.
+// sameSpec says whether a request asks for what a server was made with; a MAC address, serial or resolver it leaves
+// out is the one the engine made.
 func sameSpec(asked, made protocol.ServerSpec) bool {
 	if asked.MAC == "" {
 		asked.MAC = made.MAC
+	}
+	if !asked.Resolver.IsValid() {
+		asked.Resolver = made.Resolver
 	}
 	if len(asked.Drives) != len(made.Drives) {
 		return false

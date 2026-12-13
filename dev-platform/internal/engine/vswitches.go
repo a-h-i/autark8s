@@ -85,6 +85,9 @@ func (e *Engine) CreateVSwitch(ctx context.Context, spec protocol.ProviderVSwitc
 	if err := e.makeVSwitch(ctx, &r); err != nil {
 		return protocol.ProviderVSwitch{}, err
 	}
+	if err := e.refreshDNS(ctx, spec.Namespace); err != nil {
+		return protocol.ProviderVSwitch{}, err
+	}
 	return e.vswitchView(ctx, r)
 }
 
@@ -205,7 +208,10 @@ func (e *Engine) removeVSwitch(ctx context.Context, v vswitchRecord) error {
 			})
 		}
 	}
-	return e.store.inTx(ctx, func(tx storeTx) error { return tx.removeVSwitch(ctx, v.ID) })
+	if err := e.store.inTx(ctx, func(tx storeTx) error { return tx.removeVSwitch(ctx, v.ID) }); err != nil {
+		return err
+	}
+	return e.refreshDNS(ctx, v.Spec.Namespace)
 }
 
 // Attach attaches a server to a vSwitch of its namespace: the record first, then the server's uplink when it exists.
