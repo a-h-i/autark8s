@@ -1386,7 +1386,7 @@ check "app is private again" test "$(soft_as writer "$a" "$ga" repo private app)
 check_not "the read key's push to app is refused" pushes reader "$a" "$ga" app
 check "the read key clones app" clones reader "$a" "$ga" app "$commit_a"
 check "the write key pushes a new repository, pushed" pushes_new writer "$a" "$ga" pushed
-check "repo add of the pushed name is refused, naming the cause" refused_with "made by a push" repo add pushed --namespace "$a"
+check "repo add of the pushed name is refused, naming the cause" refused_with "made by pushing" repo add pushed --namespace "$a"
 check_not "repo ls does not list it" prints pushed repo ls --namespace "$a"
 check "start $b's Git service" cli service start git --namespace "$b"
 check "add repository app to $b" cli repo add app --namespace "$b"
