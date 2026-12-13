@@ -564,7 +564,8 @@ func TestAddingARepositoryAKeyPushedIsRefused(t *testing.T) {
 		t.Fatal("a registered key cannot push a new repository")
 	}
 	_, err := w.client.AddRepository(ctxTests, "dev", "infra")
-	if code(err) != protocol.CodeConflict || !strings.Contains(err.Error(), "made by a push") || !strings.Contains(err.Error(), "repo delete infra") {
+	if code(err) != protocol.CodeConflict || !strings.Contains(err.Error(), "made by pushing") || !strings.Contains(err.Error(), "repo delete infra") ||
+		!strings.Contains(err.Error(), "service rm git --namespace dev") {
 		t.Errorf("adding a repository a key pushed: %v", err)
 	}
 	if listed, _ := w.client.Repositories(ctxTests, "dev"); len(listed) != 0 {
@@ -619,5 +620,60 @@ func TestARepositoryAKeyPushedAfterItsAddWasCutOffIsForgotten(t *testing.T) {
 	}
 	if listed, err := w.client.Repositories(ctxTests, "dev"); err != nil || len(listed) != 0 {
 		t.Errorf("a repository a key made is recorded: %+v, %v", listed, err)
+	}
+}
+
+func TestARepositoryTheEngineMadeStaysTheRecordsWhateverAKeyDoesToIt(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	w.startGit("dev")
+	w.mustRepo("dev", "app")
+	w.mustRepo("dev", "infra")
+	writer, reader := newPublicKey(t), newPublicKey(t)
+	w.mustGitKey("dev", "auto", writer, protocol.GitWrite)
+	w.mustGitKey("dev", "flux", reader, protocol.GitRead)
+	git := w.containers.git
+	if !git.push(devGit, writer, "app") {
+		t.Fatal("the write key cannot push app")
+	}
+	for _, command := range []string{"repo collab remove app r-flux", "repo collab add app r-flux read-write", "repo private app false", "repo rename infra moved"} {
+		if err := git.as(devGit, writer, command); err != nil {
+			t.Fatalf("%s: %v", command, err)
+		}
+	}
+	if s := w.startGit("dev"); s.State != protocol.ServiceRunning {
+		t.Fatalf("started: %+v", s)
+	}
+	listed, err := w.client.Repositories(ctxTests, "dev")
+	if err != nil || !slices.Equal(names(listed), []string{"app", "infra"}) {
+		t.Fatalf("listed after a key made app public and renamed infra: %+v, %v", listed, err)
+	}
+	if git.canWrite(devGit, reader, "app") || !git.canRead(devGit, reader, "app") || !git.private(devGit, "app") {
+		t.Error("app is not private with the record's levels again")
+	}
+	if !git.canRead(devGit, reader, "infra") || !slices.Contains(git.repositories(devGit), "infra") {
+		t.Error("the renamed infra was not made again")
+	}
+	if repositories := w.mustRepo("dev", "app"); !slices.Equal(names(repositories), []string{"app", "infra"}) {
+		t.Errorf("app added again: %+v", repositories)
+	}
+}
+
+func TestStoppingAFailedGitServiceClearsItsFailure(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	w.startGit("dev")
+	w.netd.reboot()
+	w.containers.reboot()
+	delete(w.containers.images, GitImage)
+	if _, err := w.client.MakeNetwork(ctxTests, "dev"); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := w.client.Service(ctxTests, "dev", protocol.ServiceGit); err != nil || s.State != protocol.ServiceFailed {
+		t.Fatalf("after a failure: %+v, %v", s, err)
+	}
+	s, err := w.client.StopService(ctxTests, "dev", protocol.ServiceGit)
+	if err != nil || s.State != protocol.ServiceStopped {
+		t.Errorf("stopped: %+v, %v", s, err)
 	}
 }

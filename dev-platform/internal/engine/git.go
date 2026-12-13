@@ -298,7 +298,7 @@ func (e *Engine) syncGit(ctx context.Context, server GitServer, namespace string
 	if err != nil {
 		return err
 	}
-	var forgotten []string
+	var forgotten, made []string
 	err = e.withGit(ctx, server, func(run func(string) (string, error)) error {
 		wanted := map[string]gitKeyRecord{}
 		for _, k := range keys {
@@ -307,7 +307,7 @@ func (e *Engine) syncGit(ctx context.Context, server GitServer, namespace string
 		if err := syncGitUsers(run, wanted); err != nil {
 			return err
 		}
-		forgotten, err = syncGitRepositories(run, repositories, keys)
+		forgotten, made, err = syncGitRepositories(run, repositories, keys)
 		return err
 	})
 	if err != nil {
@@ -316,6 +316,11 @@ func (e *Engine) syncGit(ctx context.Context, server GitServer, namespace string
 	return e.store.inTx(ctx, func(tx storeTx) error {
 		for _, name := range forgotten {
 			if err := tx.removeRepository(ctx, namespace, name); err != nil {
+				return err
+			}
+		}
+		for _, name := range made {
+			if err := tx.putRepository(ctx, namespace, name, repositoryAdded); err != nil {
 				return err
 			}
 		}
@@ -392,56 +397,64 @@ func dropGitUser(run func(string) (string, error), user string, held []string, n
 	return nil
 }
 
-// syncGitRepositories makes, deletes and sets collaborators of recorded repositories; it answers those to forget.
-// A recorded repository Soft Serve holds as public was made by a push, not by the engine, which makes them private.
-func syncGitRepositories(run func(string) (string, error), repositories []repositoryRecord, keys []gitKeyRecord) ([]string, error) {
+// syncGitRepositories makes, deletes and sets recorded repositories private with the record's collaborators; it
+// answers those to forget and those now made. One still being added that Soft Serve holds as public was made by a push.
+func syncGitRepositories(run func(string) (string, error), repositories []repositoryRecord, keys []gitKeyRecord) (forgotten, made []string, err error) {
 	out, err := run("repo list --all")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	held := outputLines(out)
-	var forgotten []string
 	for _, r := range repositories {
 		exists := slices.Contains(held, r.Name)
 		switch {
 		case r.State == repositoryRemoving:
 			if exists {
 				if _, err := run("repo delete " + r.Name); err != nil {
-					return nil, err
+					return nil, nil, err
 				}
 			}
 			forgotten = append(forgotten, r.Name)
 			continue
 		case !exists:
 			if _, err := run("repo create " + r.Name + " -p"); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 		default:
 			out, err := run("repo private " + r.Name)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
-			if strings.TrimSpace(out) != "true" {
+			switch {
+			case strings.TrimSpace(out) == "true":
+			case r.State == repositoryAdding:
 				forgotten = append(forgotten, r.Name)
 				continue
+			default:
+				if _, err := run("repo private " + r.Name + " true"); err != nil {
+					return nil, nil, err
+				}
 			}
+		}
+		if r.State == repositoryAdding {
+			made = append(made, r.Name)
 		}
 		out, err := run("repo collab list " + r.Name)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		for _, user := range outputLines(out) {
 			if _, err := run("repo collab remove " + r.Name + " " + user); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 		}
 		for _, k := range keys {
 			if _, err := run("repo collab add " + r.Name + " " + gitUser(k) + " " + collabLevel(k.Access)); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 		}
 	}
-	return forgotten, nil
+	return forgotten, made, nil
 }
 
 // gitReady waits until a started Git service takes the engine's admin key.
@@ -614,7 +627,7 @@ func (e *Engine) repositoryList(ctx context.Context, ns namespaceRecord) ([]prot
 	}
 	out := []protocol.Repository{}
 	for _, r := range records {
-		if r.State == repositoryAdded {
+		if r.State != repositoryRemoving {
 			out = append(out, protocol.Repository{Name: r.Name, URL: repositoryURL(ns, r.Name)})
 		}
 	}
@@ -668,26 +681,38 @@ func (e *Engine) AddRepository(ctx context.Context, name, repository string) ([]
 			return nil, err
 		}
 	}
-	var held bool
-	err = e.withGit(ctx, server, func(run func(string) (string, error)) error {
-		out, err := run("repo list --all")
-		held = slices.Contains(outputLines(out), repository)
-		return err
-	})
-	if err != nil {
-		return nil, err
-	}
-	if held {
-		return nil, fail(protocol.CodeConflict, "repository %s of namespace %s was made by a push of a registered Git key, which owns it: choose another name, or have that key delete it with ssh -p %d git@%s repo delete %s",
-			repository, name, GitPort, gitAddress(ns).Addr(), repository)
-	}
-	if err := e.store.inTx(ctx, func(tx storeTx) error { return tx.putRepository(ctx, name, repository, repositoryAdded) }); err != nil {
-		return nil, err
+	if !slices.Contains(records, repositoryRecord{Name: repository, State: repositoryAdding}) {
+		var held bool
+		err = e.withGit(ctx, server, func(run func(string) (string, error)) error {
+			out, err := run("repo list --all")
+			held = slices.Contains(outputLines(out), repository)
+			return err
+		})
+		if err != nil {
+			return nil, err
+		}
+		if held {
+			return nil, takenByPush(ns, repository)
+		}
+		if err := e.store.inTx(ctx, func(tx storeTx) error { return tx.putRepository(ctx, name, repository, repositoryAdding) }); err != nil {
+			return nil, err
+		}
 	}
 	if err := e.applyGit(ctx, ns, rec); err != nil {
 		return nil, gitNotApplied(err, "repository "+repository+" is recorded", name)
 	}
-	return e.repositoryList(ctx, ns)
+	listed, err := e.repositoryList(ctx, ns)
+	if err == nil && !slices.ContainsFunc(listed, func(r protocol.Repository) bool { return r.Name == repository }) {
+		return nil, takenByPush(ns, repository)
+	}
+	return listed, err
+}
+
+// takenByPush refuses a repository's name that a registered key took by pushing to it.
+func takenByPush(ns namespaceRecord, repository string) error {
+	return fail(protocol.CodeConflict, "repository %s of namespace %s is taken in its Git service by a repository a registered key made by pushing: choose another name. "+
+		"That key, while it is registered, can delete it with ssh -p %d git@%s repo delete %s; otherwise only autark8s-dev service rm git --namespace %s frees the name, removing every repository of the service",
+		repository, ns.Name, GitPort, gitAddress(ns).Addr(), repository, ns.Name)
 }
 
 // RemoveRepository removes a repository and its history from a namespace's Git service: marked as being removed, it is

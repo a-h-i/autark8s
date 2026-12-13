@@ -331,6 +331,13 @@ func (s *fakeSoftServe) admin(w []string) (string, error) {
 			return "", fmt.Errorf("reference does not exist")
 		}
 		return fmt.Sprintf("Repository: %s\nPrivate: %t\nOwner: %s\n", w[2], r.private, s.nameOf(r.owner)), nil
+	case len(w) == 4 && w[0] == "repo" && w[1] == "private":
+		r, ok := s.repos[w[2]]
+		if !ok {
+			return "", fmt.Errorf("repository not found")
+		}
+		r.private = w[3] == "true"
+		return "", nil
 	case len(w) == 3 && w[0] == "repo" && w[1] == "private":
 		r, ok := s.repos[w[2]]
 		if !ok {
@@ -408,8 +415,8 @@ func lined(lines []string) string {
 }
 
 // as runs a command as the holder of a key, with the checks Soft Serve makes for a user that is not an admin:
-// set-username, pubkey add, and repo collab add or remove, which need read-write on the repository and grant no more
-// than the caller holds.
+// set-username, pubkey add, and repo private, repo rename and repo collab add or remove, which need read-write on the
+// repository; collab grants no more than the caller holds.
 func (g *fakeGit) as(at netip.AddrPort, key, command string) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -430,6 +437,21 @@ func (g *fakeGit) as(at netip.AddrPort, key, command string) error {
 			return fmt.Errorf("duplicate key value violates table constraint")
 		}
 		u.keys = append(u.keys, w[2])
+		return nil
+	case len(w) == 4 && w[0] == "repo" && (w[1] == "private" || w[1] == "rename"):
+		r, exists := s.repos[w[2]]
+		if !exists || levelRank(s.levelOf(id, u, w[2])) < levelRank("read-write") {
+			return fmt.Errorf("unauthorized")
+		}
+		if w[1] == "private" {
+			r.private = w[3] == "true"
+			return nil
+		}
+		if _, taken := s.repos[w[3]]; taken {
+			return fmt.Errorf("repository already exists")
+		}
+		delete(s.repos, w[2])
+		s.repos[w[3]] = r
 		return nil
 	case len(w) >= 5 && w[0] == "repo" && w[1] == "collab" && (w[2] == "add" || w[2] == "remove"):
 		caller := s.levelOf(id, u, w[3])
@@ -506,6 +528,14 @@ func (g *fakeGit) repositories(at netip.AddrPort) []string {
 		return slices.Sorted(maps.Keys(s.repos))
 	}
 	return nil
+}
+
+// private says whether a repository of the Soft Serve at an address is private.
+func (g *fakeGit) private(at netip.AddrPort, repository string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	r, ok := g.listening[at].repos[repository]
+	return ok && r.private
 }
 
 // cut has the command after the next n answered cut off.

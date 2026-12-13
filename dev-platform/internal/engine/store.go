@@ -117,7 +117,7 @@ var migrations = []string{
 		namespace TEXT NOT NULL,
 		kind      TEXT NOT NULL CHECK (kind = 'git'),
 		name      TEXT NOT NULL,
-		state     TEXT NOT NULL CHECK (state IN ('added', 'removing')),
+		state     TEXT NOT NULL CHECK (state IN ('adding', 'added', 'removing')),
 		PRIMARY KEY (namespace, name),
 		FOREIGN KEY (namespace, kind) REFERENCES services (namespace, kind) ON DELETE CASCADE
 	) STRICT;
@@ -721,10 +721,12 @@ func (t storeTx) removeZone(ctx context.Context, namespace, zone string) error {
 	return err
 }
 
-// repositoryState is where a repository is in its life: added, or removing until the Git service has deleted it.
+// repositoryState is where a repository is in its life: adding until the Git service has made it, added, or removing
+// until the Git service has deleted it.
 type repositoryState string
 
 const (
+	repositoryAdding   repositoryState = "adding"
 	repositoryAdded    repositoryState = "added"
 	repositoryRemoving repositoryState = "removing"
 )
