@@ -285,7 +285,7 @@ func TestAddClusterKubernetesTakesTheCLIsReleaseUnlessTheFlagsGiveAnother(t *tes
 		"own":         {"0.2.0", nil, "oci://ghcr.io/a-h-i/autark8s/kubernetes\n  ref:\n    tag: v0.2.0", ""},
 		"other tag":   {"0.2.0", []string{"--tag", "v0.1.0"}, "oci://ghcr.io/a-h-i/autark8s/kubernetes\n  ref:\n    tag: v0.1.0", ""},
 		"mirror":      {"0.2.0", []string{"--artifact", "oci://registry.example.com/k", "--tag", "v0.1.0"}, "oci://registry.example.com/k\n  ref:\n    tag: v0.1.0", ""},
-		"mirror only": {"0.2.0", []string{"--artifact", "oci://registry.example.com/k"}, "", "--artifact needs --tag"},
+		"mirror only": {"0.2.0", []string{"--artifact", "oci://registry.example.com/k"}, "oci://registry.example.com/k\n  ref:\n    tag: v0.2.0", ""},
 		"dev":         {"dev", nil, "", "not a release: pass --tag"},
 		"dev, tag":    {"dev", []string{"--tag", "v0.1.0"}, "oci://ghcr.io/a-h-i/autark8s/kubernetes\n  ref:\n    tag: v0.1.0", ""},
 	} {

@@ -31,7 +31,7 @@ func clusterKubernetesCommand(build buildinfo.Build) *cobra.Command {
 				return err
 			}
 			k.Cluster = args[0]
-			if err := defaultRelease(cmd, build, &k); err != nil {
+			if err := defaultRelease(build, &k); err != nil {
 				return err
 			}
 			paths, err := project.AddClusterKubernetes(root, k)
@@ -42,18 +42,15 @@ func clusterKubernetesCommand(build buildinfo.Build) *cobra.Command {
 			return err
 		},
 	}
-	cmd.Flags().StringVar(&k.Artifact, "artifact", "", "the oci:// address of the platform's Kubernetes artifact; by default this CLI's release, on ghcr.io; with it, --tag is needed")
+	cmd.Flags().StringVar(&k.Artifact, "artifact", "", "the oci:// address of the platform's Kubernetes artifact; by default this CLI's release, on ghcr.io")
 	cmd.Flags().StringVar(&k.Tag, "tag", "", "the release's tag; by default this CLI's")
 	cmd.Flags().StringVar(&k.Digest, "digest", "", "the release's digest (sha256:...), to pin it")
 	cmd.Flags().BoolVar(&k.Insecure, "insecure", false, "the registry has no TLS")
 	return cmd
 }
 
-// defaultRelease fills the artifact and the tag the flags left out from the build's release; a mirror's artifact needs its tag.
-func defaultRelease(cmd *cobra.Command, build buildinfo.Build, k *project.KubernetesFolder) error {
-	if cmd.Flags().Changed("artifact") && k.Tag == "" {
-		return errors.New("--artifact needs --tag: the release to take from it")
-	}
+// defaultRelease fills the artifact and the tag the flags left out from the build's release.
+func defaultRelease(build buildinfo.Build, k *project.KubernetesFolder) error {
 	if k.Artifact == "" {
 		k.Artifact = release.PlatformArtifact
 	}

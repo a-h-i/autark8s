@@ -90,7 +90,7 @@ autark8s add cluster:kubernetes <name> [flags]
 **Options**
 
 ```text
-      --artifact string   the oci:// address of the platform's Kubernetes artifact; by default this CLI's release, on ghcr.io; with it, --tag is needed
+      --artifact string   the oci:// address of the platform's Kubernetes artifact; by default this CLI's release, on ghcr.io
       --digest string     the release's digest (sha256:...), to pin it
   -h, --help              help for cluster:kubernetes
       --insecure          the registry has no TLS
