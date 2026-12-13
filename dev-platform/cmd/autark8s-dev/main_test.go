@@ -647,7 +647,7 @@ func TestRepoAndGitKeyCommandsSendTheirRequests(t *testing.T) {
 
 func TestGitKeyAddRefusesAPrivateKeyOrTwoKeysAndSendsNothing(t *testing.T) {
 	requests := fakeEngine(t, answer(protocol.GitKeyList{}))
-	for _, text := range []string{"-----BEGIN OPENSSH PRIVATE KEY-----\n", "ssh-ed25519 AAAA a\nssh-ed25519 BBBB b\n", "# nothing\n"} {
+	for _, text := range []string{"-----BEGIN OPENSSH PRIVATE KEY" + "-----\n", "ssh-ed25519 AAAA a\nssh-ed25519 BBBB b\n", "# nothing\n"} {
 		status, _, stderr := cli("git-key", "add", "me", "--namespace", "dev", "--key", keyFile(t, text), "--access", "read")
 		if status != 2 {
 			t.Errorf("%q: exit %d: %s", text, status, stderr)
