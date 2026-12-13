@@ -80,6 +80,11 @@ sections:
       - docs/troubleshooting/ci-jobs-slow-or-queued.md
       - docs/troubleshooting/image-automation.md
       - glob: docs/troubleshooting/*.md
+  - label: Concepts
+    route: concepts
+    pages:
+      - docs/concepts/consoles.md
+      - glob: docs/concepts/*.md
   - label: Architecture
     route: architecture
     index: design/README.md

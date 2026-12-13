@@ -41,7 +41,7 @@ The server's host key:
 - A rescue system or a network boot has a key of its own. Install from one with `-- -e install_accept_new_host_key=true` added to the commands of step 2: the run then trusts the key the server first answers with, as it does for a server with no key in `known_hosts`.
 - A host that may be compromised is installed from a rescue system: an install from its running system trusts that system, which prepares the jump into the installer and could keep the passphrase.
 
-A server whose only console is a serial port:
+A server whose only console is a serial port ([a screen or a serial port](../concepts/consoles.md)):
 
 - The installer's kernel and the new system's get no `console=` argument, so a serial console shows nothing after GRUB, the passphrase prompt at boot included. The passphrase is still asked over SSH (step 3).
 - To see them on the serial port, add the arguments to the commands of step 2, with the port and speed of your server:
