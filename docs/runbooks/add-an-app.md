@@ -199,7 +199,7 @@ patches:
    autark8s-check --only kustomize
    ```
 
-   Before you push, `mise run check` runs every check.
+   `mise run check` runs every check. Run it before you push.
 
 2. **See what would change in the cluster.** Reading is fine; this applies nothing:
 
