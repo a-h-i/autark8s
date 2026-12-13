@@ -116,6 +116,14 @@ A changed decision is edited in place. Its old form goes under "Rejected" only w
   - **Why:** a namespace's repositories belong together, so access per repository is bookkeeping with nothing to protect.
 - **Decided (Ahmed, on the lead's recommendation):** the service listens on port 2222 of the namespace's first gateway. (2026-12-13; part of Q10)
   - **Why:** a user cannot bind port 22 and the workstation's own SSH server may hold it. An SSH URL carries a port, so the root daemon redirects nothing.
+- **Decided (Ahmed):** the Git service starts on demand, by `service start git --namespace <ns>`, not with every namespace. `service rm git` removes the service and its repositories. (2026-12-13, #432)
+  - **Why:** not every namespace needs a Git host, and creating a namespace should not pull a second image.
+  - **Rejected:** a Git service with every namespace, as the DNS service is.
+- **Decided (the lead, in the build of #432):** how the engine runs the Git service, as in dev-platform/README.md, "The Git service". (2026-12-13)
+  - **Closed from its first start:** Soft Serve v0.12.4 takes anonymous access and keyless access from its environment, over its own settings on every check, so the engine starts it with `no-access` and keyless off and no one reaches it open. Soft Serve's `settings` command cannot open it.
+  - **The admin key:** an ed25519 key the engine makes and keeps in its record, as the TSIG secret is; it drives Soft Serve over SSH in-process, checking the host key the engine made, and is never served, logged or written to a file.
+  - **Kept in line with the record:** each request and each start reads what Soft Serve holds and changes only what differs, since Soft Serve refuses to make what exists. A key is a Soft Serve user named for its access and name. A repository being removed stays in the record until Soft Serve has deleted it; a repository the record never held is left alone.
+  - **Rejected:** opening a window and closing it with `settings` after the first start (the spike's way); a second admin path through Soft Serve's database.
 - **Needs from autark8s:** a Git host that is not GitHub, for the bootstrap's host keys and for image automation's push (#429).
 - **Decided (Ahmed):** one of the services is an OCI registry, which serves the platform to Flux. (2026-12-12; closed Q15) Which software, and whether it mirrors the public registries: Q10.
 

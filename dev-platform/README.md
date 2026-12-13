@@ -40,6 +40,7 @@ dev-platform/
 │   ├── store.go                 the record in SQLite, and its schema's migrations
 │   ├── servers.go               each server request: the record, the server's files, its uplink, its VM
 │   ├── vswitches.go             each vSwitch request, and attaching and detaching servers
+│   ├── git.go                   the Git service: Soft Serve's container, its keys, and its sync with the record over SSH
 │   ├── machine.go               the VMs as transient user units of systemd, QMP, qemu-img, OVMF and QEMU's arguments
 │   ├── seed.go                  the seed drive cloud-init reads: an ISO 9660 file system the engine writes itself
 │   ├── kernel.go                the workstation's networks, read without root
@@ -193,7 +194,12 @@ A vSwitch is a provider's virtual switch: a VLAN ID and its subnets go in, a pro
 
 ### Services
 
-A service is a stand-in for an outside party, of one namespace, named by its namespace and its kind. The one kind is `dns`, and every namespace has it: it is made with the namespace, started again whenever the namespace's network is made, and removed with it. `service rm` is refused.
+A service is a stand-in for an outside party, of one namespace, named by its namespace and its kind. The kinds are `dns` and `git`.
+
+- **Every namespace has its DNS service:** it is made with the namespace, started again whenever the namespace's network is made, and removed with it. `service rm dns` is refused.
+- **A namespace has a Git service once it is started,** by `service start git`: creating a namespace pulls no image for it. Its network made again starts it again, as the DNS service's does. `service rm git` removes it with its repositories and keys, and so does removing the namespace.
+
+#### The DNS service
 
 - **It is a rootless Podman container,** run as the unit `autark8s-dev-<kind>-<namespace>.service` of the user's systemd session, on the workstation's network, with a read-only root, no capabilities and SELinux's container label. It needs Podman (tried with 6.2.1).
 - **Its image is pinned by digest:** BIND 9.20, `docker.io/internetsystemsconsortium/bind9@sha256:978201d9…`, built for amd64 only. The engine pulls it when it is missing, outside its lock, before any request that runs or reconfigures the service; with the image present every request works offline. Removing a namespace keeps the image.
@@ -209,37 +215,59 @@ A service is a stand-in for an outside party, of one namespace, named by its nam
 - **Removing a namespace removes its DNS service last,** after its servers, vSwitches and network: a removal that fails leaves a namespace that still resolves, with its key, and the next `rm` finishes it.
 - **Logs** go to the journal: `journalctl --user -u autark8s-dev-dns-<namespace>.service`.
 
+#### The Git service
+
+- **It is Soft Serve,** run as the DNS service is: a rootless Podman container, the unit `autark8s-dev-git-<namespace>.service`, with a read-only root, no capabilities and SELinux's container label. Its image is pinned by digest: Soft Serve v0.12.4, `docker.io/charmcli/soft-serve@sha256:8f3b8b2d…`, built for amd64 only. `service start git` pulls it when it is missing, outside the engine's lock; removing the service or the namespace keeps it.
+- **It listens over SSH only, on the namespace's first gateway, port 2222.** Its HTTP, `git://` and statistics listeners are off. A person, a server of the namespace and a cluster reach it there; the network daemon redirects nothing.
+- **It is never open.** It starts with anonymous access `no-access` and keyless access off, set in its environment, which Soft Serve reads over its own settings on every check from its first start. A key it does not know, and a client with no key, list nothing and clone nothing; Soft Serve's own `settings` command cannot open it.
+- **Its files** are in `$XDG_STATE_HOME/autark8s-dev/services/<namespace>/git/data/`: Soft Serve's database, its host key in `ssh/` and the repositories in `repos/`, the user's alone.
+- **Its host key** is an ed25519 key the engine makes before the first start, in the data folder, so it outlasts a restart and a new container. The engine checks it on each connection. `service show git` prints its `known_hosts` line, `[<gateway>]:2222 ssh-ed25519 …`.
+- **The engine drives it over SSH with an admin key of its own:** ed25519, made when the service is first started, held in the engine's record and given to Soft Serve as its first admin's public key. No list, show, log or failure carries the private key, and the engine writes it to no file. Removing the service removes it.
+- **A repository is added by name,** `repo add <name>`, and pushed to and cloned from at `ssh://git@<gateway>:2222/<name>.git`. A name is up to 100 lower-case letters, digits, dots, hyphens and underscores, starting and ending with a letter or digit, not ending in `.git`. `repo rm` removes it with its history; the same name added again starts empty.
+- **A key is registered for the namespace,** `git-key add <name> --key <file> --access read|write`, and applies to every repository of the namespace, those added later too: `read` clones, `write` also pushes. A name is up to 63 lower-case letters, digits and hyphens, starting with a letter. The same key, name and access again is answered as it is; another key or access under a held name, and a key held under another name, are refused. A file holds one public key, without options.
+- **The engine's record is the truth.** Each repository or key request records the change first, then has a running service take it: the engine reads what Soft Serve holds (its users, repositories and collaborators) and changes only what differs, since Soft Serve refuses to make what exists. A start does the same, so what changed while the service was stopped, and a request cut off halfway, is in Soft Serve once a start is done. A repository being removed is kept in the record until Soft Serve has deleted it. A repository Soft Serve holds that the record never did is left alone.
+- **When the service does not take a change,** the request fails, saying what was recorded and that the same command again finishes it. A key removed from the record but still held by a running service is named as such; stopping the service also ends its access. A start whose sync fails stops the unit, so no service runs that the record does not describe.
+- **Known and accepted:** a registered key, a read key too, can make a repository by pushing to a name that does not exist, and push to the one it made. It cannot change another repository, a key or a setting. The engine leaves such a repository alone; `repo add` of its name takes it over.
+- **Not closed:** a key removed while the service is stopped can still reach it between the container's start and the start's sync, a fraction of a second.
+- **Logs** go to the journal: `journalctl --user -u autark8s-dev-git-<namespace>.service`.
+
 ### The engine's requests
 
-| Request                    | Method and path                                    | Body                               | Answer                        |
-| -------------------------- | -------------------------------------------------- | ---------------------------------- | ----------------------------- |
-| Create a namespace         | `PUT /v1/namespaces/{name}`                        | `{"gateways":["198.51.100.1/24"]}` | The namespace                 |
-| List the namespaces        | `GET /v1/namespaces`                               | none                               | `{"namespaces":[…]}`          |
-| Read a namespace           | `GET /v1/namespaces/{name}`                        | none                               | The namespace                 |
-| Make a namespace's network | `PUT /v1/namespaces/{name}/network`                | none                               | The namespace                 |
-| Remove a namespace         | `DELETE /v1/namespaces/{name}`                     | none                               | 204                           |
-| Create a server            | `POST /v1/servers`                                 | The server's request               | The server                    |
-| List the servers           | `GET /v1/servers[?namespace={name}]`               | none                               | `{"servers":[…]}`             |
-| Read a server              | `GET /v1/servers/{id}`                             | none                               | The server                    |
-| Start a server             | `POST /v1/servers/{id}/start`                      | none                               | The server                    |
-| Stop a server              | `POST /v1/servers/{id}/stop`                       | none                               | The server                    |
-| Reset a server             | `POST /v1/servers/{id}/reset`                      | none                               | The server                    |
-| Remove a server            | `DELETE /v1/servers/{id}`                          | none                               | 204                           |
-| Create a vSwitch           | `POST /v1/vswitches`                               | The vSwitch's request              | The vSwitch                   |
-| List the vSwitches         | `GET /v1/vswitches[?namespace={name}]`             | none                               | `{"vswitches":[…]}`           |
-| Read a vSwitch             | `GET /v1/vswitches/{id}`                           | none                               | The vSwitch                   |
-| Remove a vSwitch           | `DELETE /v1/vswitches/{id}`                        | none                               | 204                           |
-| Attach a server            | `PUT /v1/vswitches/{id}/servers/{server}`          | none                               | The vSwitch                   |
-| Detach a server            | `DELETE /v1/vswitches/{id}/servers/{server}`       | none                               | The vSwitch                   |
-| List the services          | `GET /v1/services[?namespace={name}]`              | none                               | `{"services":[…]}`            |
-| Read a service             | `GET /v1/namespaces/{name}/services/{kind}`        | none                               | The service, with its secret  |
-| Start a service            | `POST /v1/namespaces/{name}/services/{kind}/start` | none                               | The service                   |
-| Stop a service             | `POST /v1/namespaces/{name}/services/{kind}/stop`  | none                               | The service                   |
-| Remove a service           | `DELETE /v1/namespaces/{name}/services/{kind}`     | none                               | `refused` for `dns`           |
-| List a namespace's zones   | `GET /v1/namespaces/{name}/zones`                  | none                               | `{"zones":[…]}`               |
-| Add a zone                 | `PUT /v1/namespaces/{name}/zones/{zone}`           | none                               | `{"zones":[…]}`               |
-| Remove a zone              | `DELETE /v1/namespaces/{name}/zones/{zone}`        | none                               | `{"zones":[…]}`               |
-| Read the version           | `GET /v1/version`                                  | none                               | `{"protocol":1,"engine":"…"}` |
+| Request                    | Method and path                                    | Body                                          | Answer                        |
+| -------------------------- | -------------------------------------------------- | --------------------------------------------- | ----------------------------- |
+| Create a namespace         | `PUT /v1/namespaces/{name}`                        | `{"gateways":["198.51.100.1/24"]}`            | The namespace                 |
+| List the namespaces        | `GET /v1/namespaces`                               | none                                          | `{"namespaces":[…]}`          |
+| Read a namespace           | `GET /v1/namespaces/{name}`                        | none                                          | The namespace                 |
+| Make a namespace's network | `PUT /v1/namespaces/{name}/network`                | none                                          | The namespace                 |
+| Remove a namespace         | `DELETE /v1/namespaces/{name}`                     | none                                          | 204                           |
+| Create a server            | `POST /v1/servers`                                 | The server's request                          | The server                    |
+| List the servers           | `GET /v1/servers[?namespace={name}]`               | none                                          | `{"servers":[…]}`             |
+| Read a server              | `GET /v1/servers/{id}`                             | none                                          | The server                    |
+| Start a server             | `POST /v1/servers/{id}/start`                      | none                                          | The server                    |
+| Stop a server              | `POST /v1/servers/{id}/stop`                       | none                                          | The server                    |
+| Reset a server             | `POST /v1/servers/{id}/reset`                      | none                                          | The server                    |
+| Remove a server            | `DELETE /v1/servers/{id}`                          | none                                          | 204                           |
+| Create a vSwitch           | `POST /v1/vswitches`                               | The vSwitch's request                         | The vSwitch                   |
+| List the vSwitches         | `GET /v1/vswitches[?namespace={name}]`             | none                                          | `{"vswitches":[…]}`           |
+| Read a vSwitch             | `GET /v1/vswitches/{id}`                           | none                                          | The vSwitch                   |
+| Remove a vSwitch           | `DELETE /v1/vswitches/{id}`                        | none                                          | 204                           |
+| Attach a server            | `PUT /v1/vswitches/{id}/servers/{server}`          | none                                          | The vSwitch                   |
+| Detach a server            | `DELETE /v1/vswitches/{id}/servers/{server}`       | none                                          | The vSwitch                   |
+| List the services          | `GET /v1/services[?namespace={name}]`              | none                                          | `{"services":[…]}`            |
+| Read a service             | `GET /v1/namespaces/{name}/services/{kind}`        | none                                          | The service, with its secret  |
+| Start a service            | `POST /v1/namespaces/{name}/services/{kind}/start` | none                                          | The service                   |
+| Stop a service             | `POST /v1/namespaces/{name}/services/{kind}/stop`  | none                                          | The service                   |
+| Remove a service           | `DELETE /v1/namespaces/{name}/services/{kind}`     | none                                          | 204; `refused` for `dns`      |
+| List a namespace's zones   | `GET /v1/namespaces/{name}/zones`                  | none                                          | `{"zones":[…]}`               |
+| Add a zone                 | `PUT /v1/namespaces/{name}/zones/{zone}`           | none                                          | `{"zones":[…]}`               |
+| Remove a zone              | `DELETE /v1/namespaces/{name}/zones/{zone}`        | none                                          | `{"zones":[…]}`               |
+| List the repositories      | `GET /v1/namespaces/{name}/repositories`           | none                                          | `{"repositories":[…]}`        |
+| Add a repository           | `PUT /v1/namespaces/{name}/repositories/{repo}`    | none                                          | `{"repositories":[…]}`        |
+| Remove a repository        | `DELETE /v1/namespaces/{name}/repositories/{repo}` | none                                          | `{"repositories":[…]}`        |
+| List the Git keys          | `GET /v1/namespaces/{name}/git-keys`               | none                                          | `{"keys":[…]}`                |
+| Add a Git key              | `PUT /v1/namespaces/{name}/git-keys/{key}`         | `{"key":"ssh-ed25519 AAAA…","access":"read"}` | `{"keys":[…]}`                |
+| Remove a Git key           | `DELETE /v1/namespaces/{name}/git-keys/{key}`      | none                                          | `{"keys":[…]}`                |
+| Read the version           | `GET /v1/version`                                  | none                                          | `{"protocol":1,"engine":"…"}` |
 
 A namespace is `{"name":"dev","network":0,"gateways":["198.51.100.1/24"],"state":"created","network_exists":true}`. `state` is `creating` until its network was made once, then `created`; `network_exists` says whether its bridge is on the workstation now, as `/sys/class/net` shows it. A client accepts a `state` it does not know. `network` can change when the network is made again, as when another user's network took the number while the workstation restarted.
 
@@ -247,7 +275,9 @@ A server's request is `{"namespace":"dev","name":"web-1","image":"/images/debian
 
 A vSwitch's request is `{"namespace":"dev","name":"private","vlan":4000,"gateways":["192.0.2.1/24"]}`; `name` may be left out. A vSwitch is its request with `id`, `state` (`creating`, `created` or `removing`), `servers` (the IDs of the servers attached to it) and `interface` (its VLAN interface on the workstation, left out while it is not there). An attachment is a sub-resource of the vSwitch, named by the server's ID: `PUT` makes it and `DELETE` takes it away, each safe to repeat, and each answers the vSwitch.
 
-A service is `{"namespace":"dev","kind":"dns","state":"running","unit":"autark8s-dev-dns-dev.service","files":"…/services/dev/dns","image":"docker.io/internetsystemsconsortium/bind9@sha256:…","address":"198.51.100.1:10053","zones":["dev.internal"],"key":{"name":"dev","algorithm":"hmac-sha256","secret":"…"}}`. `state` is `running`, `starting`, `stopping`, `stopped` or `failed`, and a client accepts one it does not know. Only reading one service carries `secret`. A create of a namespace, its network made again and a service's start may pull the image, and have 10 minutes.
+A service is `{"namespace":"dev","kind":"dns","state":"running","unit":"autark8s-dev-dns-dev.service","files":"…/services/dev/dns","image":"docker.io/internetsystemsconsortium/bind9@sha256:…","address":"198.51.100.1:10053","zones":["dev.internal"],"key":{"name":"dev","algorithm":"hmac-sha256","secret":"…"}}`. `state` is `running`, `starting`, `stopping`, `stopped` or `failed`, and a client accepts one it does not know. Only reading one service carries `secret`. A Git service is `{"namespace":"dev","kind":"git","state":"running","unit":"autark8s-dev-git-dev.service","files":"…/services/dev/git","image":"docker.io/charmcli/soft-serve@sha256:…","address":"198.51.100.1:2222","known_hosts":"[198.51.100.1]:2222 ssh-ed25519 AAAA…"}`, with no zones or key; `known_hosts` is left out until its first start. A create of a namespace, its network made again and a service's start may pull the image, and have 10 minutes.
+
+A repository is `{"name":"app","url":"ssh://git@198.51.100.1:2222/app.git"}`, and a Git key `{"name":"me","key":"ssh-ed25519 AAAA…","access":"write","fingerprint":"SHA256:…"}`, its key without its comment. A repository or key request on a namespace without a Git service answers `not_found`, naming `service start git`. Each answers the namespace's repositories or keys after the change, and each is safe to repeat.
 
 A failure answers as the network daemon's do, with the same codes, and with a `source`: `engine` for the engine's own, `netd` for one of the network daemon's, which keeps its code and puts its message after `the network daemon:`. When the network daemon cannot be reached, the code is `unavailable` (HTTP 503), and the message says what to do. A request the engine does not know answers `not_found` with the same body.
 
@@ -277,13 +307,34 @@ autark8s-dev vswitch detach <id> <server id> [--json]
 autark8s-dev vswitch rm <id> [--json]
 
 autark8s-dev service ls [--namespace <name>] [--json]
-autark8s-dev service show dns --namespace <name> [--json]
-autark8s-dev service stop dns --namespace <name> [--json]
-autark8s-dev service start dns --namespace <name> [--json]
+autark8s-dev service show dns|git --namespace <name> [--json]
+autark8s-dev service stop dns|git --namespace <name> [--json]
+autark8s-dev service start dns|git --namespace <name> [--json]
+autark8s-dev service rm git --namespace <name> [--json]
 
 autark8s-dev zone add <zone> --namespace <name> [--json]
 autark8s-dev zone ls --namespace <name> [--json]
 autark8s-dev zone rm <zone> --namespace <name> [--json]
+
+autark8s-dev repo add <name> --namespace <name> [--json]
+autark8s-dev repo ls --namespace <name> [--json]
+autark8s-dev repo rm <name> --namespace <name> [--json]
+
+autark8s-dev git-key add <name> --namespace <name> --key <public key file> --access read|write [--json]
+autark8s-dev git-key ls --namespace <name> [--json]
+autark8s-dev git-key rm <name> --namespace <name> [--json]
+```
+
+And a Git service, a repository pushed to it, and a key a cluster's Flux reads it with:
+
+```sh
+autark8s-dev service start git --namespace dev
+autark8s-dev repo add app --namespace dev
+autark8s-dev git-key add me --namespace dev --key ~/.ssh/id_ed25519.pub --access write
+autark8s-dev git-key add flux --namespace dev --key flux.pub --access read
+autark8s-dev service show git --namespace dev --json | jq -r .known_hosts >>~/.ssh/known_hosts
+git remote add dev ssh://git@198.51.100.1:2222/app.git
+git push dev main
 ```
 
 And a zone, a record in it, and its name resolved from the workstation and from a server:
@@ -320,7 +371,8 @@ ssh root@198.51.100.10 'dev=$(grep -lx 02:00:00:00:00:01 /sys/class/net/*/addres
 - `namespace ls` prints a table of each namespace's name, network number, gateways and status: `up`, `down` (its network is not on the workstation) or `creating`.
 - `server ls` prints a table of each server's ID, name, namespace, address, hardware in short, and status: the VM's state, or `creating` or `removing`. `server show` prints every field of one server, with its unit, uplink, files, console and vSwitches.
 - `vswitch ls` prints a table of each vSwitch's ID, name, namespace, VLAN ID, gateways, attached servers and state. `vswitch show` prints one in full, with the ID, name and address of each server attached to it.
-- `service ls` prints a table of each service's namespace, kind, status, address and zones. `service show` prints one in full: its address and port, zones, key name, algorithm and secret, image, unit and files.
+- `service ls` prints a table of each service's namespace, kind, status, address and zones. `service show` prints one in full: its address and port, for DNS its zones, key name, algorithm and secret, for Git its `known_hosts` line, and its image, unit and files.
+- `repo ls`, `repo add` and `repo rm` print a table of the namespace's repositories and their URLs; `git-key ls`, `git-key add` and `git-key rm` a table of its keys' names, access and fingerprints.
 - `zone ls`, `zone add` and `zone rm` print the namespace's zones, one to a line.
 - `--ssh-key` reads a public key file; each line that is not empty or a comment is one key. A private key is refused.
 - `--json` prints the engine's answer as it is, for scripts, and a failure as the engine's error body on stderr.
