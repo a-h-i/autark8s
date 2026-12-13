@@ -411,7 +411,8 @@ func TestNoRefusalNamesTheEnginesCopyOfTheImage(t *testing.T) {
 				return nil
 			}
 			_, err := w.client.CreateServer(context.Background(), spec)
-			if err == nil || strings.Contains(err.Error(), w.serverHost.Dir) || !strings.Contains(err.Error(), spec.Image) {
+			if err == nil || strings.Contains(err.Error(), w.serverHost.Dir) || !strings.Contains(err.Error(), spec.Image) ||
+				(name != "another error") != (code(err) == protocol.CodeInvalid) {
 				t.Fatalf("a create whose copy of the image cannot be read: %v", err)
 			}
 		})
@@ -428,6 +429,24 @@ func TestACreateCutWhileItsImageIsCopiedNamesTheImage(t *testing.T) {
 	_, err := w.engine.CreateServer(ctx, spec)
 	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(fmt.Sprint(err), "the request ended while the image "+spec.Image+" was read") {
 		t.Fatalf("a create cut while its image is copied: %v", err)
+	}
+}
+
+func TestACreateWhoseServerIsMadeWhileItReadsItsImageAnswersThatServer(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	spec := w.spec("dev", "web", "198.51.100.10")
+	var meanwhile protocol.Server
+	w.images.reading = func(string) {
+		w.images.reading = nil
+		var err error
+		if meanwhile, err = w.engine.CreateServer(context.Background(), spec); err != nil {
+			t.Error(err)
+		}
+	}
+	s, err := w.engine.CreateServer(context.Background(), spec)
+	if err != nil || s.ID != meanwhile.ID || len(w.listServers("dev")) != 1 {
+		t.Fatalf("a create whose server was made while it read its image: %+v, %v, beside %+v; listed %+v", s, err, meanwhile, w.listServers("dev"))
 	}
 }
 
@@ -480,6 +499,7 @@ func TestARepeatedCreateAnswersAtOnceWithoutReadingItsImage(t *testing.T) {
 		t.Fatalf("listed: %+v", w.listServers("dev"))
 	}
 }
+
 func TestMadeMACsAreLocallyAdministered(t *testing.T) {
 	w := newWorld(t)
 	w.mustCreate("dev", "198.51.100.1/24")

@@ -368,7 +368,7 @@ func (QemuImg) Inspect(ctx context.Context, path string) (Image, error) {
 		return Image{}, err
 	}
 	defer file.Close()
-	head := make([]byte, 2048)
+	head := make([]byte, probeBytes)
 	n, err := file.ReadAt(head, 0)
 	if err != nil && !errors.Is(err, io.EOF) {
 		return Image{}, err

@@ -17,10 +17,10 @@ import (
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
-// intakeImage writes the image a user named onto a new raw file, reading the user's file once and checking and
-// copying only the engine's private copy of it.
+// intakeImage writes the image a user named onto a new raw file, reading the user's file once into a private copy, made
+// 0600 beside the file, and checking and copying only that copy.
 func (e *Engine) intakeImage(ctx context.Context, image, to string, capacityGiB int) error {
-	own := filepath.Join(filepath.Dir(to), "image"+filepath.Ext(image))
+	own := filepath.Join(filepath.Dir(to), "image")
 	defer os.Remove(own)
 	if err := privateCopy(ctx, image, own); err != nil {
 		return err
@@ -50,9 +50,13 @@ func holdImage(name string, image Image, capacityGiB int) error {
 	return nil
 }
 
-// imageFormat names an image's format from its first bytes, as qemu-img would probe it: qcow2, raw, or the qemu-img name
-// of another format.
+// probeBytes is how much of an image qemu-img reads to probe its format.
+const probeBytes = 512
+
+// imageFormat names an image's format from its first probeBytes, as qemu-img would probe it: qcow2, raw, or the
+// qemu-img name of another format.
 func imageFormat(head []byte) string {
+	head = head[:min(len(head), probeBytes)]
 	switch {
 	case bytes.HasPrefix(head, []byte("QFI\xfb")) && len(head) >= 8:
 		if binary.BigEndian.Uint32(head[4:]) == 1 {
@@ -120,8 +124,10 @@ func asImage(err error, own, image string) error {
 		return err
 	}
 	named := protocol.Error{Code: protocol.CodeInternal, Message: err.Error(), Source: protocol.SourceEngine}
-	if failed, ok := err.(*protocol.Error); ok {
-		named = *failed
+	var failed *protocol.Error
+	if errors.As(err, &failed) {
+		named.Code, named.Source = failed.Code, failed.Source
+		named.Message = strings.Replace(named.Message, failed.Error(), failed.Message, 1)
 	}
 	named.Message = strings.ReplaceAll(named.Message, own, image)
 	return &named

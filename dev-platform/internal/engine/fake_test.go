@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/netip"
@@ -595,8 +596,8 @@ func (m *fakeMachines) reboot() {
 	m.vms = map[string]*fakeVM{}
 }
 
-// fakeImages reads an image ending in .qcow2 as qcow2 and any other as raw, of its file's size, from the one file it
-// opens with openRegular, and copies its bytes.
+// fakeImages reads an image's format from its first bytes and its size from its file's, from the one file it opens with
+// openRegular, and copies its bytes.
 // A stalled copy writes a few bytes, says so on stalled when it is set, then waits until its caller gives up, or until
 // release is closed.
 type fakeImages struct {
@@ -648,11 +649,12 @@ func (f *fakeImages) Inspect(ctx context.Context, path string) (Image, error) {
 	if err != nil {
 		return Image{}, err
 	}
-	format := "raw"
-	if strings.HasSuffix(path, ".qcow2") {
-		format = "qcow2"
+	head := make([]byte, probeBytes)
+	n, err := file.ReadAt(head, 0)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return Image{}, err
 	}
-	image := Image{Path: path, Format: format, Size: info.Size(), Backing: f.backing}
+	image := Image{Path: path, Format: imageFormat(head[:n]), Size: info.Size(), Backing: f.backing}
 	image.Specific.Data.DataFile = f.dataFile
 	if f.inspected != nil {
 		f.reads++
