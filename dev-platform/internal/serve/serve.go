@@ -28,8 +28,7 @@ type Limits struct {
 	Connections int
 }
 
-// SystemdListener takes the one socket systemd passes to a socket-activated service from its unit, such as x.socket,
-// and removes systemd's variables from the environment, so no child process inherits them.
+// SystemdListener takes the one socket systemd passes from its unit, such as x.socket, and unsets systemd's variables.
 func SystemdListener(unit string) (net.Listener, error) {
 	defer unsetSystemdVariables()
 	pid, _ := strconv.Atoi(os.Getenv("LISTEN_PID"))
