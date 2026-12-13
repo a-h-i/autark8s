@@ -106,7 +106,8 @@
 # - a server of the namespace clones a repository through its gateway, with a key registered for it
 # - a read key that pushed a new repository is removed, and refused; the service then stops and starts
 # - a key that renamed its own user is removed, and refused
-# - a write key raises a read key to write, and the next sync sets it back
+# - a write key raises a read key to write, and the next sync sets it back; a write key makes a repository the engine
+#   made public, and the next sync keeps it listed, makes it private again and sets the levels back
 # - `repo add` of a name a key pushed is refused
 # - with the Git service failing to come up, its image removed, a server of the namespace still starts and the
 #   service is listed as failed
@@ -1376,6 +1377,14 @@ commit_a=$(cat "$gitkeys/last-commit" 2>/dev/null)
 check "start the running service, which syncs it" cli service start git --namespace "$a"
 check_not "the read key's push is refused again" pushes reader "$a" "$ga" app
 check "the read key still clones app" clones reader "$a" "$ga" app "$commit_a"
+check "the write key raises the read key on app again" soft_as writer "$a" "$ga" repo collab remove app r-flux
+check "to read-write" soft_as writer "$a" "$ga" repo collab add app r-flux read-write
+check "the write key makes app public" soft_as writer "$a" "$ga" repo private app false
+check "start the running service, which syncs it" cli service start git --namespace "$a"
+check "repo ls still lists app" prints "$(repo_url "$ga" app)" repo ls --namespace "$a"
+check "app is private again" test "$(soft_as writer "$a" "$ga" repo private app)" = true
+check_not "the read key's push to app is refused" pushes reader "$a" "$ga" app
+check "the read key clones app" clones reader "$a" "$ga" app "$commit_a"
 check "the write key pushes a new repository, pushed" pushes_new writer "$a" "$ga" pushed
 check "repo add of the pushed name is refused, naming the cause" refused_with "made by a push" repo add pushed --namespace "$a"
 check_not "repo ls does not list it" prints pushed repo ls --namespace "$a"
