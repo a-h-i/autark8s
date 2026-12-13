@@ -498,7 +498,7 @@ func TestServerShowPrintsItsVSwitches(t *testing.T) {
 
 var devDNS = protocol.Service{Namespace: "dev", Kind: protocol.ServiceDNS, State: protocol.ServiceRunning,
 	Unit: "autark8s-dev-dns-dev.service", Address: "198.51.100.1:10053", Zones: []string{"dev.internal"},
-	Key: &protocol.TSIGKey{Name: "dev", Algorithm: protocol.TSIGAlgorithm, Secret: "c2VjcmV0LW9mLWEtdGVzdA=="}}
+	Key: &protocol.TSIGKey{Name: "dev", Algorithm: protocol.TSIGAlgorithm, Secret: "AAAAAAAAAAAAAAAAAAAAAA=="}}
 
 func TestServiceShowPrintsTheKeyToUpdateTheZones(t *testing.T) {
 	requests := fakeEngine(t, answer(devDNS))
@@ -507,7 +507,7 @@ func TestServiceShowPrintsTheKeyToUpdateTheZones(t *testing.T) {
 		t.Fatalf("exit %d: %s", status, stderr)
 	}
 	for _, line := range []string{"Address:    198.51.100.1:10053", "Zones:      dev.internal", "Key name:   dev",
-		"Algorithm:  hmac-sha256", "Secret:     c2VjcmV0LW9mLWEtdGVzdA=="} {
+		"Algorithm:  hmac-sha256", "Secret:     AAAAAAAAAAAAAAAAAAAAAA=="} {
 		if !strings.Contains(stdout, line) {
 			t.Errorf("lacks %q:\n%s", line, stdout)
 		}
