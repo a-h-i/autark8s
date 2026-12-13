@@ -23,7 +23,7 @@ func clusterKubernetesCommand(build buildinfo.Build) *cobra.Command {
 		Use:     "cluster:kubernetes <name>",
 		Short:   "Add a cluster's folder under kubernetes/",
 		Long:    "Writes `kubernetes/<name>/`: the cluster's Flux entry, `<name>.autark8s.yaml` with the platform's release, and `controllers/`, `configs/` and `apps/` with the parts every cluster runs. The cluster must be in the topology.\n\n`cluster-vars.yaml` and `lb-pools.yaml` are not written: `autark8s-render-cluster-vars` makes them.",
-		Example: "  autark8s add cluster:kubernetes production\n  autark8s add cluster:kubernetes production --tag v0.0.1",
+		Example: "  autark8s add cluster:kubernetes production\n  autark8s add cluster:kubernetes production --tag " + build.String(),
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			root, err := flags.ProjectRoot(cmd)

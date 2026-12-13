@@ -31,7 +31,7 @@ func clusterTofuCommand(build buildinfo.Build, verify func(root string) update.V
 		Long: "Writes `tofu/clusters/<name>/`: the state's backend, a libvirt provider per host of the cluster, and the autark8s modules. The cluster must be in the topology.\n\n" +
 			"Without `--modules` it takes this CLI's release. Given the modules on `ghcr.io` by `?tag=`, it reads the digest the tag names, verifies its signature with `cosign` as `autark8s update` does, and writes the sources by `?digest=`: OpenTofu then fetches only what was verified. A folder, a mirror or a `?digest=` is written as given.\n\n" +
 			"With `--dns` it also writes `dns.tf`, which creates the cluster's records at that provider from the credentials in the root's `dns.sops.yaml`; without it the root only outputs the records.",
-		Example: "  autark8s add cluster:tofu production\n  autark8s add cluster:tofu ci --modules \"oci://ghcr.io/a-h-i/autark8s/tofu?tag=v0.1.0\" --dns route53 --dns-zone-id Z0123456789ABCDEFGHIJ",
+		Example: "  autark8s add cluster:tofu production\n  autark8s add cluster:tofu ci --modules \"" + release.ModuleArtifact + "?tag=" + build.String() + "\" --dns route53 --dns-zone-id Z0123456789ABCDEFGHIJ",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			root, err := flags.ProjectRoot(cmd)

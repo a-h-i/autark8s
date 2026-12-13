@@ -84,7 +84,7 @@ autark8s add cluster:kubernetes <name> [flags]
 
 ```text
   autark8s add cluster:kubernetes production
-  autark8s add cluster:kubernetes production --tag v0.0.1
+  autark8s add cluster:kubernetes production --tag @AUTARK8S_TAG@
 ```
 
 **Options**
@@ -163,7 +163,7 @@ autark8s add cluster:tofu <name> [flags]
 
 ```text
   autark8s add cluster:tofu production
-  autark8s add cluster:tofu ci --modules "oci://ghcr.io/a-h-i/autark8s/tofu?tag=v0.1.0" --dns route53 --dns-zone-id Z0123456789ABCDEFGHIJ
+  autark8s add cluster:tofu ci --modules "oci://ghcr.io/a-h-i/autark8s/tofu?tag=@AUTARK8S_TAG@" --dns route53 --dns-zone-id Z0123456789ABCDEFGHIJ
 ```
 
 **Options**
