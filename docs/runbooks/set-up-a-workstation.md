@@ -3,7 +3,7 @@
 - **The goal:** a person can work on the project's repository from their machine, with the access their role needs.
 - **Triggered by:** a new person, or a new machine.
 
-The project is already your team's own, made as [the quickstart](../quickstart.md) says. The first admin made their age key there; this page is for everyone after.
+The project is already your team's own, made as [the quickstart](../quickstart.md) says. The first admin made their age key there, and takes steps 2, 3 and 5 from here; the whole page is for everyone after.
 
 What you set up depends on your role. `autark8s-doctor <role>` checks a machine for one, and each role includes the ones before it:
 
@@ -50,6 +50,12 @@ mise install --locked
 ```
 
 `--locked` installs only what `mise.lock` records, and checks each download against its checksum. [Quickstart](../quickstart.md#1-start-a-project) says what else the pinned tools give you.
+
+An admin who runs the host playbooks also installs the Ansible collections they use, pinned in `ansible/requirements.yml`:
+
+```sh
+mise run ansible-deps
+```
 
 ## 4. Your age key (admin, person)
 
@@ -107,7 +113,7 @@ On macOS, make the RAM disk (step 5) before `autark8s-doctor admin`. Run the one
   - Your role is the one your provider's groups give you: `admin` is cluster-admin and `developer` reads ([sign-in and roles](../../design/sign-in-and-roles.md)).
   - It works only once the clusters name a provider. Until then, only admins reach a cluster.
 
-- **Hosts (admin):** for the people who run the hardware. Hetzner Robot access, and your SSH public key under `admins` in `autark8s.yaml`.
+- **Hosts (admin):** for the people who run the hardware. At Hetzner, Robot access; and your SSH public key under `admins` in `autark8s.yaml`.
 
 ## Day to day
 
