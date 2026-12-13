@@ -199,9 +199,9 @@ A fix reaches the adopters of the newest released minor line as a patch release,
 - **A fix lands on `main` first,** and is copied to the branch with `git cherry-pick -x` ([section 8](#8-backporting-a-fix)). A `main` pull request is squash-merged, so it is cherry-picked as its one `main` commit.
 - **When `main` has rewritten the code,** the fix is made on the branch, in a pull request that names the `main` pull request or issue.
 - **A patch carries** fixes, security fixes and dependency bumps for a CVE. No feature, nothing breaking, nothing an adopter must do beyond a step in the notes.
-- **The label `backport/vX.Y`** on a `main` pull request marks it as a candidate for that line.
+- **The label `backport/vX.Y`** on a `main` pull request marks it as a candidate for that line, and has the backport workflow cherry-pick it.
 - **Only the newest released minor line gets patches.** A line ends when the next minor ships: v0.0 ends with v0.1.0.
-- **Cherry-picks are by hand,** by the steps of section 8.
+- **Cherry-picks are made by the backport workflow,** and by hand when it can't make one, by the steps of section 8.
 - **CI runs on `release/**`** from the first push, as on `main`, and the gate counts only the branch's runs ([section 3](#3-the-gate)).
 - **What stays on `main` only:** Renovate, the SELinux RPM publish and the scheduled image scans. A CVE bump on the branch is a cherry-pick of `main`'s.
 - **The notes:** the branch keeps its own `next.md`, and each patch's notes land on `main` too ([section 2](#2-the-notes-and-scriptsprepare-release)): by the release workflow's `notes-to-main` job, or by hand when it fails.
@@ -226,8 +226,13 @@ The three runs started by hand give the gate a run of each VM workflow on the br
 
 ## 8. Backporting a fix
 
-1. **Label the `main` pull request** `backport/vX.Y` when its fix belongs in the line's next patch.
-2. **Once it is merged, cherry-pick its commit** onto a branch from `release/vX.Y`, named `<type>/<summary>` like any other:
+1. **Label the `main` pull request** `backport/vX.Y` when its fix belongs in the line's next patch, before or after it is merged.
+2. **Once it is merged, the backport workflow opens the pull request into `release/vX.Y`.** `.github/workflows/backport.yaml` cherry-picks the `main` commit with `git cherry-pick -x`, onto a branch `backport/<number>-to-release/vX.Y` from `release/vX.Y`, and opens the pull request under the same title. It comments on the `main` pull request with a link to it.
+   - **It uses the release GitHub App's token,** with `contents: write` and `pull-requests: write`, so the pull request's CI runs as on a pull request into `main`.
+   - **A label added after the merge** backports to that label's line only.
+   - **A pull request from a fork gets no backport:** its run has no secrets. Backport it by hand.
+3. **Squash-merge the backport pull request** once its CI passes, with the cherry-pick's message, which keeps the `(cherry picked from commit …)` line.
+4. **When the workflow comments that it could not cherry-pick,** or its run failed, make the cherry-pick by hand, onto a branch from `release/vX.Y`, named `<type>/<summary>` like any other:
 
    ```sh
    git fetch origin
@@ -235,15 +240,13 @@ The three runs started by hand give the gate a run of each VM workflow on the br
    git cherry-pick -x <main-commit>
    ```
 
-   `-x` adds `(cherry picked from commit <main-commit>)` to the message. When a hunk of `docs/releases/next.md` conflicts, the branch's `next.md` takes the fix's line.
-
-3. **Open a pull request into `release/vX.Y`:**
+   `-x` adds `(cherry picked from commit <main-commit>)` to the message. When a hunk of `docs/releases/next.md` conflicts, the branch's `next.md` takes the fix's line. Then open the pull request into `release/vX.Y`:
 
    ```sh
    git push -u origin fix/<summary>
    gh pr create --base release/vX.Y --fill
    ```
 
-   Its CI runs as on a pull request into `main`. Squash-merge it with the cherry-pick's message, which keeps the `(cherry picked from commit …)` line.
+   A backport that changes a file in `.github/workflows/` is always made by hand: the app has no `workflows` permission, and GitHub refuses its push.
 
-4. **When the cherry-pick doesn't apply** because `main` has rewritten the code, make the fix on the branch instead, in a pull request into `release/vX.Y` that names the `main` pull request or issue.
+5. **When the cherry-pick doesn't apply** because `main` has rewritten the code, make the fix on the branch instead, in a pull request into `release/vX.Y` that names the `main` pull request or issue.

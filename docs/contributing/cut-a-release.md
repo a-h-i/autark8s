@@ -70,7 +70,7 @@ The tag is the only version.
 
 A patch, `vX.Y.Z` with `Z` above 0, is always tagged on its line's branch, `release/vX.Y`, which the release workflow cut when `vX.Y.0` was published. [The release flow](release-flow.md#7-release-branches) says what a patch carries and how a fix reaches the branch.
 
-1. **The cherry-picks are merged** into `release/vX.Y`, each by its pull request ([Backporting a fix](release-flow.md#8-backporting-a-fix)).
+1. **The cherry-picks are merged** into `release/vX.Y`, each by its pull request, which the backport workflow opens for a `main` pull request labelled `backport/vX.Y` ([Backporting a fix](release-flow.md#8-backporting-a-fix)).
 2. **Prepare it on the branch:** sections 2 to 4, with `release/vX.Y` in place of `main`. `scripts/prepare-release` takes the branch's own `next.md`.
 
    ```sh
