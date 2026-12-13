@@ -391,7 +391,7 @@ Manage the project's admins
 * [autark8s](#autark8s)	 - Create and maintain autark8s projects
 * [autark8s admin add:age](#autark8s-admin-addage)	 - Let an admin decrypt the project's secrets
 * [autark8s admin add:ssh](#autark8s-admin-addssh)	 - Add an admin's SSH public key to the project
-* [autark8s admin check:age](#autark8s-admin-checkage)	 - Check the admins' age keys in the project
+* [autark8s admin check:age](#autark8s-admin-checkage)	 - Check the admins' and the clusters' age keys in the project
 * [autark8s admin check:ssh](#autark8s-admin-checkssh)	 - Check the admins' SSH public keys in the project
 * [autark8s admin remove](#autark8s-admin-remove)	 - Remove an admin from the project
 
@@ -470,11 +470,11 @@ autark8s admin add:ssh <name> <public key | path to its file> [flags]
 
 ## autark8s admin check:age
 
-Check the admins' age keys in the project
+Check the admins' and the clusters' age keys in the project
 
 **Synopsis**
 
-Reads every `admins.<name>.age_key` in `autark8s.yaml` and prints each admin whose key is not one `add:age` would write: a key that does not parse as an age recipient, or another admin or a cluster has. It changes nothing, and fails when a key is wrong.
+Reads every `admins.<name>.age_key` and `clusters.<name>.age_key` in `autark8s.yaml` and prints each admin or cluster whose key is not one `add:age` would write: a key that does not parse as an age recipient, or another admin or cluster has. It changes nothing, and fails when a key is wrong.
 
 ```text
 autark8s admin check:age [flags]
@@ -599,6 +599,8 @@ Let a cluster decrypt its own secrets
 
 Sets `clusters.<cluster>.age_key` in `autark8s.yaml` to the cluster's age recipient, which `autark8s-cluster-key-init` prints, and rewrites `.sops.yaml` from it: secrets under `kubernetes/<cluster>/` are then encrypted to the admins and the cluster.
 
+Check every age key in the project with `autark8s admin check:age`.
+
 ```text
 autark8s cluster add:age <cluster> <age recipient> [flags]
 ```
@@ -693,7 +695,7 @@ Replace a host file's hardware block with what its server has
 
 Reads the memory, CPUs, uplink and drives of the server at the host file's `address` over SSH as `root`, with your `ssh` and its settings, and changes nothing on the server. It replaces the `hardware` block of `topology/hosts/<name>.yaml`, comments in it included, and keeps every other line, and prints each line it took out (`-`) and put in (`+`). It writes nothing when the block already matches.
 
-It never edits the `storage` block: when a drive it names has gone or changed, edit it yourself.
+It never edits the `storage` block: when a drive it names has gone or changed, edit it yourself. Nor does it edit `cpus`: it compares the server's CPUs with `cpus.exclusive` and `cpus.shared`, names the CPUs a pool holds that the server lacks and the server's CPUs that no pool holds, and then exits non-zero.
 
 ```text
 autark8s host pull <name> [flags]
