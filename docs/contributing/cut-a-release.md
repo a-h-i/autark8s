@@ -64,7 +64,7 @@ The tag is the only version.
 - For `vX.Y.0`, the `release-branch` job cuts `release/vX.Y` at the tag and starts the VM workflows on it, so the line's patches have a branch. If it fails: [Cutting a branch](release-flow.md#cutting-a-branch).
 - The `reference-update` job opens a pull request into `main` that moves `examples/reference` to the release with its own `autark8s update`. What to do with it: [Release flow](release-flow.md#5-releasing-step-by-step), step 5.
 - A release below the highest published full release is not marked Latest on GitHub: the marker stays on the highest.
-- Once only: the variable `RELEASE_APP_CLIENT_ID` and the secret `RELEASE_APP_PRIVATE_KEY` of the GitHub App `autark8s-release` must be set on this repo, and the app installed on it with `contents: write`, `pull-requests: write` and `actions: write`.
+- Once only: the variable `RELEASE_APP_CLIENT_ID` and the secret `RELEASE_APP_PRIVATE_KEY` of the GitHub App `autark8s-release` must be set on this repo, and the app installed on it with `contents: write` and `pull-requests: write`.
 
 ## 6. Cutting a patch
 

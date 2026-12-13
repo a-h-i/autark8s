@@ -7,12 +7,13 @@
 # v0.1.0-rc.1, v0.1.0 and v0.1.1. A stub `gh` creates the ref that `gh api` posts in the bare origin,
 # or fails as gh does when GH_API_FAIL is set; answers `gh run list` with a run for each workflow
 # named in $GH_RUNS; and records each `gh workflow run` in $GH_LOG, failing when GH_RUN_FAIL is set.
+# Each call that creates or starts something records its command and GH_TOKEN in $GH_TOKENS.
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GITHUB_ACTIONS
   mkdir -p "$BATS_TEST_TMPDIR/bin"
-  export GH_LOG=$BATS_TEST_TMPDIR/gh.log ORIGIN=$BATS_TEST_TMPDIR/origin.git
+  export GH_LOG=$BATS_TEST_TMPDIR/gh.log GH_TOKENS=$BATS_TEST_TMPDIR/tokens.log ORIGIN=$BATS_TEST_TMPDIR/origin.git
   cat >"$BATS_TEST_TMPDIR/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 case "$1 $2" in
@@ -21,6 +22,7 @@ case "$1 $2" in
       echo "gh: Resource not accessible by integration (HTTP 403)" >&2
       exit 1
     fi
+    echo "api ${GH_TOKEN:-}" >>"$GH_TOKENS"
     ref=${6#ref=} sha=${8#sha=}
     git -C "$ORIGIN" update-ref "$ref" "$sha"
     ;;
@@ -33,6 +35,7 @@ case "$1 $2" in
       exit 1
     fi
     echo "$3 $4 $5" >>"$GH_LOG"
+    echo "$3 ${GH_TOKEN:-}" >>"$GH_TOKENS"
     ;;
   *)
     echo "unknown command \"$1 $2\" for \"gh\"" >&2
@@ -65,6 +68,15 @@ origin() { git -C "$ORIGIN" "$@"; }
   [ "$(cat "$GH_LOG")" = "bsd-userland.yaml --ref release/v0.1
 host-vm.yaml --ref release/v0.1
 install-vm.yaml --ref release/v0.1" ]
+}
+
+@test "creates the branch with BRANCH_TOKEN, and starts the workflows with GH_TOKEN" {
+  BRANCH_TOKEN=app GH_TOKEN=workflow run "$repo/scripts/cut-release-branch" v0.1.0
+  [ "$status" -eq 0 ]
+  [ "$(cat "$GH_TOKENS")" = "api app
+bsd-userland.yaml workflow
+host-vm.yaml workflow
+install-vm.yaml workflow" ]
 }
 
 @test "a candidate cuts none" {
