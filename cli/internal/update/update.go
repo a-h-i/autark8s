@@ -25,8 +25,8 @@ type Options struct {
 	Root string
 	// To is the release to reach; empty is the newest full release.
 	To string
-	// Yes installs the dependencies without asking.
-	Yes bool
+	// Apply installs the dependencies without asking.
+	Apply bool
 	// Build is the running CLI's release; a dev build is never the target's.
 	Build buildinfo.Build
 	// StartedBy is the release of the CLI that handed this run off as the target's, or "dev"; empty when none did. A run handed off never starts another.
@@ -148,11 +148,11 @@ func preflight(pins *pinSet, changes []string) (version, error) {
 }
 
 // targetArgs is the command line that has the target's CLI do what this run was asked: the command's flags, and
-// --yes for every command that installs, which is all but --abort.
+// --apply for every command that installs, which is all but --abort.
 func (o Options) targetArgs(flags ...string) []string {
 	args := append([]string{"update"}, flags...)
-	if o.Yes && flags[0] != "--abort" {
-		args = append(args, "--yes")
+	if o.Apply && flags[0] != "--abort" {
+		args = append(args, "--apply")
 	}
 	return args
 }
@@ -413,7 +413,7 @@ func (o Options) apply(st *state, v string) (changed []string, stopped []Unsettl
 // install asks to run the commands that install what the new pins name, or prints them.
 func (o Options) install() error {
 	commands := [][]string{{"mise", "install"}, {"mise", "run", "ansible-deps"}}
-	if !o.Yes {
+	if !o.Apply {
 		fmt.Fprint(o.Out, "install the new versions now, with `mise install` and `mise run ansible-deps`? [y/N] ")
 		answer, _ := bufio.NewReader(o.In).ReadString('\n')
 		if a := strings.ToLower(strings.TrimSpace(answer)); a != "y" && a != "yes" {

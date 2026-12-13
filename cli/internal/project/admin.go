@@ -4,6 +4,7 @@
 package project
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -67,28 +68,70 @@ func keyOrFile(given string) (string, error) {
 	return key, nil
 }
 
-// AddAdminSSHKey sets admins.<name>.ssh_key in the project file of the project at root to the public
-// key, given itself or as its file, and says whether the file changed: an admin who has this key
-// changes nothing.
-func AddAdminSSHKey(root, name, key string) (bool, error) {
+// AdminKeys are the keys to give an admin: an SSH public key, given itself or as its file, and an age recipient.
+// An empty one is not given.
+type AdminKeys struct{ SSH, Age string }
+
+// AdminAdded says what AddAdmin did: whether each key changed the project file, and, when an age key was
+// given, what rewriting the SOPS configuration did.
+type AdminAdded struct {
+	SSHChanged, AgeChanged bool
+	SOPS                   SOPSChange
+}
+
+// AddAdmin sets the keys of admins.<name> in the project file of the project at root, and rewrites the SOPS
+// configuration when an age key was given. Both keys are checked before either is written; an admin who has a
+// key already changes nothing for it.
+func AddAdmin(root, name string, keys AdminKeys) (AdminAdded, error) {
+	var added AdminAdded
 	if err := checkAdminName(name); err != nil {
-		return false, err
+		return added, err
 	}
-	key, err := keyOrFile(key)
-	if err != nil {
-		return false, err
+	if keys.SSH == "" && keys.Age == "" {
+		return added, errors.New("give an SSH key or an age key")
+	}
+	if keys.SSH != "" {
+		key, err := keyOrFile(keys.SSH)
+		if err != nil {
+			return added, err
+		}
+		keys.SSH = key
+	}
+	if keys.Age != "" {
+		if err := ageRecipient(keys.Age); err != nil {
+			return added, fmt.Errorf("not an age recipient, as `age-keygen -y` prints it: %w", err)
+		}
 	}
 	have, err := ReadSettings(root)
 	if err != nil {
-		return false, err
+		return added, err
 	}
-	owners, me := sshOwners(have), adminHolder(name)
-	changed, err := owners.claim(me, key, "remove it there first, or give this key a name of its own")
-	if err != nil || !changed {
-		return false, err
+	me := adminHolder(name)
+	if keys.SSH != "" {
+		if added.SSHChanged, err = sshOwners(have).claim(me, keys.SSH, sshHint); err != nil {
+			return AdminAdded{}, err
+		}
 	}
-	return true, setValue(root, []string{"admins", name, "ssh_key"}, key)
+	if keys.Age != "" {
+		if _, err = ageOwners(have).claim(me, keys.Age, ageHint); err != nil {
+			return added, err
+		}
+	}
+	if added.SSHChanged {
+		if err := setValue(root, []string{"admins", name, "ssh_key"}, keys.SSH); err != nil {
+			return added, err
+		}
+	}
+	if keys.Age != "" {
+		added.AgeChanged, added.SOPS, err = setAgeKey(root, have, me, []string{"admins", name, "age_key"}, keys.Age, ageHint)
+	}
+	return added, err
 }
+
+const (
+	sshHint = "remove it there first, or give this key a name of its own"
+	ageHint = "remove the admin first, as the old key must stop decrypting"
+)
 
 // CheckAdminSSHKeys returns what is wrong with the admins' SSH keys in the project file of the project
 // at root, one line per admin, by name: a key that does not parse, has a comment, or another admin has.
@@ -105,7 +148,7 @@ func CheckAdminSSHKeys(root string) ([]string, error) {
 			continue
 		}
 		parsed, err := publicKey(key)
-		owner, _ := owners.owner(key)
+		owner, _ := owners.owner(parsed)
 		switch {
 		case err != nil:
 			problems = append(problems, fmt.Sprintf("%s: %v", name, err))
@@ -161,35 +204,6 @@ func CheckAgeKeys(root string) ([]string, error) {
 	return problems, nil
 }
 
-// AddAdminAgeKey sets admins.<name>.age_key in the project file of the project at root to the age
-// recipient and rewrites the SOPS configuration from it. It says whether the project file changed, an
-// admin who has this recipient changes nothing, and what the rewrite did.
-func AddAdminAgeKey(root, name, recipient string) (bool, SOPSChange, error) {
-	if err := checkAdminName(name); err != nil {
-		return false, SOPSUnchanged, err
-	}
-	if err := ageRecipient(recipient); err != nil {
-		return false, SOPSUnchanged, fmt.Errorf("not an age recipient, as `age-keygen -y` prints it: %w", err)
-	}
-	have, err := ReadSettings(root)
-	if err != nil {
-		return false, SOPSUnchanged, err
-	}
-	owners, me := ageOwners(have), adminHolder(name)
-	changed, err := owners.claim(me, recipient, "remove the admin first, as the old key must stop decrypting")
-	if err != nil {
-		return false, SOPSUnchanged, err
-	}
-	if !changed {
-		sops, err := RenderSOPS(root)
-		return false, sops, err
-	}
-	if err := setValue(root, []string{"admins", name, "age_key"}, recipient); err != nil {
-		return false, SOPSUnchanged, err
-	}
-	return renderAfterChange(root)
-}
-
 // RemoveAdmin removes admins.<name> from the project file of the project at root. It says whether the
 // admin had an age key, and then rewrites the SOPS configuration and says what that did. The last
 // admin with an age key stays: nobody could decrypt after.
@@ -238,8 +252,13 @@ func SetClusterAgeKey(root, cluster, recipient string) (bool, SOPSChange, error)
 	if err != nil {
 		return false, SOPSUnchanged, err
 	}
-	owners, me := ageOwners(have), clusterHolder(cluster)
-	changed, err := owners.claim(me, recipient, "a cluster's key is replaced by hand, with its secrets")
+	return setAgeKey(root, have, clusterHolder(cluster), []string{"clusters", cluster, "age_key"}, recipient, "a cluster's key is replaced by hand, with its secrets")
+}
+
+// setAgeKey makes the age recipient h's, at the path in the project file of the project at root, and rewrites the
+// SOPS configuration. It says whether the project file changed, and what the rewrite did.
+func setAgeKey(root string, have Settings, h holder, path []string, recipient, hint string) (bool, SOPSChange, error) {
+	changed, err := ageOwners(have).claim(h, recipient, hint)
 	if err != nil {
 		return false, SOPSUnchanged, err
 	}
@@ -247,7 +266,7 @@ func SetClusterAgeKey(root, cluster, recipient string) (bool, SOPSChange, error)
 		sops, err := RenderSOPS(root)
 		return false, sops, err
 	}
-	if err := setValue(root, []string{"clusters", cluster, "age_key"}, recipient); err != nil {
+	if err := setValue(root, path, recipient); err != nil {
 		return false, SOPSUnchanged, err
 	}
 	return renderAfterChange(root)

@@ -15,7 +15,7 @@ import (
 // updateCommand is `autark8s update`: it runs update.Run, Continue or Abort on the project; build is the CLI's own release and verify checks releases.
 func updateCommand(build buildinfo.Build, verify func(root string) update.Verifier) *cobra.Command {
 	var to string
-	var yes, goOn, giveUp bool
+	var apply, goOn, giveUp bool
 	cmd := &cobra.Command{
 		Use:   "update",
 		Short: "Move the project to a newer release of autark8s",
@@ -42,7 +42,7 @@ func updateCommand(build buildinfo.Build, verify func(root string) update.Verifi
 			"removes the files its steps created, and deletes the branch. Both run in the CLI of the release the update moves to, and print their commands naming the CLI you started it with. " +
 			"Another `update` is refused while one is stopped.\n\n" +
 			"At the end it asks to run `mise install` and `mise run ansible-deps`, and prints each release's notes: what to run on clusters and hosts is there.",
-		Example: "  autark8s update\n  autark8s update --to v0.2.0 --yes\n  MISE_MINIMUM_RELEASE_AGE=0 mise exec autark8s@<release> -- autark8s update",
+		Example: "  autark8s update\n  autark8s update --to v0.2.0 --apply\n  MISE_MINIMUM_RELEASE_AGE=0 mise exec autark8s@<release> -- autark8s update",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			root, err := flags.ProjectRoot(cmd)
@@ -50,7 +50,7 @@ func updateCommand(build buildinfo.Build, verify func(root string) update.Verifi
 				return err
 			}
 			opts := update.Defaults(root, build, cmd.InOrStdin(), cmd.OutOrStdout())
-			opts.To, opts.Yes, opts.Verify = to, yes, verify(root)
+			opts.To, opts.Apply, opts.Verify = to, apply, verify(root)
 			switch {
 			case goOn:
 				return update.Continue(opts)
@@ -61,7 +61,7 @@ func updateCommand(build buildinfo.Build, verify func(root string) update.Verifi
 		},
 	}
 	cmd.Flags().StringVar(&to, "to", "", "the release to move to, a release candidate too (default: the newest full release)")
-	cmd.Flags().BoolVar(&yes, "yes", false, "run mise install and mise run ansible-deps without asking")
+	cmd.Flags().BoolVar(&apply, "apply", false, "run mise install and mise run ansible-deps without asking")
 	cmd.Flags().BoolVar(&goOn, "continue", false, "commit the stopped release, once the files it named are fixed, and go on")
 	cmd.Flags().BoolVar(&giveUp, "abort", false, "give up a stopped update: back to where it started, its branch deleted")
 	cmd.MarkFlagsMutuallyExclusive("continue", "abort")
