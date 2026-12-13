@@ -9,7 +9,7 @@ A cluster has networks of its own, and its API and its public addresses reach th
   - `br-vlan<vlan>` for a cluster on a vSwitch.
   - `br-local-<id>` for a cluster on none. It doesn't reach other hosts, so that cluster's VMs sit on one host.
 - **A vSwitch** is a provider's private layer-2 network between servers, such as Hetzner's. It carries a cluster's nodes across hosts. It is described in `topology/vswitches/<vswitch>.yaml` ([putting a cluster on a vSwitch](../procedures/put-a-cluster-on-a-vswitch.md)).
-- **A way-out network,** `10.33.<id>.0/24`, carries each VM's default route through its host.
+- **A way-out network,** `10.33.<id>.0/24`, on the bridge `br-out-<id>` on each host, carries each VM's default route through its host. Every cluster has one, on a vSwitch or not.
 
 ## Public addresses and load-balancer pools
 
