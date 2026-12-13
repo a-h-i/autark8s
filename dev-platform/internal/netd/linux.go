@@ -369,6 +369,26 @@ func (l *Linux) DeleteNetworkRules(ctx context.Context, table string) error {
 	return err
 }
 
+func (l *Linux) SetDNSRedirect(ctx context.Context, table, bridge string, to netip.AddrPort) error {
+	script := fmt.Sprintf(`table ip %[1]s
+delete table ip %[1]s
+table ip %[1]s {
+	chain prerouting {
+		type nat hook prerouting priority dstnat; policy accept;
+		iifname "%[2]s" ip daddr %[4]s meta l4proto { tcp, udp } th dport 53 counter dnat to %[5]s
+		iifname "%[3]s" ip daddr %[4]s meta l4proto { tcp, udp } th dport 53 counter dnat to %[5]s
+	}
+}
+`, table, bridge, protocol.VLANGlob(bridge), to.Addr(), to)
+	_, err := l.Exec(ctx, script, "nft", "-f", "-")
+	return err
+}
+
+func (l *Linux) DeleteDNSRedirect(ctx context.Context, table string) error {
+	_, err := l.Exec(ctx, fmt.Sprintf("table ip %[1]s\ndelete table ip %[1]s\n", table), "nft", "-f", "-")
+	return err
+}
+
 func (l *Linux) AllowDockerForward(ctx context.Context, bridge string) error {
 	return l.changeDockerRules(ctx, bridge, "-I")
 }
