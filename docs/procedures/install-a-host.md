@@ -13,11 +13,11 @@ When a step fails or refuses, the pages in [docs/troubleshooting/](../troublesho
 
 ## 1. A system to start from
 
-The install starts from whatever Linux the server runs: the system installed on its drives, VMs and all, or one that runs from memory, as a provider's rescue system or a network boot does. No drive is erased until the server has jumped into the installer. Before the jump the install changes one thing: it adds the packages the plan names to the running system, which is in memory on a rescue system and on the drives on an installed one.
+The install starts from whatever Linux the server runs: the system installed on its drives, VMs and all, or one that runs from memory, as a provider's [rescue system](../concepts/rescue-system.md) or a network boot does. No drive is erased until the server has jumped into the installer. Before the jump the install changes one thing: it adds the packages the plan names to the running system, which is in memory on a rescue system and on the drives on an installed one.
 
 - The server's only disks are the ones its host file lists: a system booted from a USB stick or from virtual media shows that medium as a disk, and the install refuses it.
 - It needs root over SSH with your key, and `lsblk`, `findmnt`, `ip` and `wipefs`; the dry run says when one is missing. Without `pvs` it names no volume group on the drives it erases, and says so.
-- Its kernel must allow `kexec`: the install refuses a system that has it switched off (`kernel.kexec_load_disabled`).
+- Its kernel must allow [`kexec`](../concepts/kexec.md): the install refuses a system that has it switched off (`kernel.kexec_load_disabled`).
 - The installer and the new system take the address and gateway the running system has on its uplink, as static settings: the network needs no DHCP. They ask the resolvers the running system's `/etc/resolv.conf` names, or the host's resolvers from the project ([topology.md](../project/topology.md)) where it names only its loopback, as systemd-resolved's `127.0.0.53`; `information` says so.
 - A server that is stuck, or whose system the install refuses, starts from a rescue system, where the provider has one. Without one, see [the way back](../troubleshooting/host-boot-and-unlock.md#the-way-back).
 - It needs `kexec`, `curl`, `cpio`, `sha256sum` and `ssh-keygen` too: where one is missing and the system has `apt-get` or `dnf`, the install adds its package first, as `kexec-tools` in Hetzner's rescue system, and the dry run names the packages. A host autark8s installed has them all already.
@@ -40,6 +40,15 @@ The server's host key:
 - It reads only that file and that name, not `/etc/ssh/ssh_known_hosts`, the files or the host names your `~/.ssh/config` sets, or `@cert-authority` lines: a key held only there is not checked.
 - A rescue system or a network boot has a key of its own. Install from one with `-- -e install_accept_new_host_key=true` added to the commands of step 2: the run then trusts the key the server first answers with, as it does for a server with no key in `known_hosts`.
 - A host that may be compromised is installed from a rescue system: an install from its running system trusts that system, which prepares the jump into the installer and could keep the passphrase.
+
+Your own SSH options:
+
+- The install sets its own SSH options for every connection of its run, so that each is checked against the host key above. They replace `ansible_ssh_args` and `ansible_ssh_common_args` from your project's `ansible.cfg` or inventory. Your `~/.ssh/config` still applies, except for host keys.
+- To add options, such as a jump host or a key, pass them as `install_ssh_args`, as JSON when they hold a space:
+
+  ```sh
+  autark8s-ansible install <host> --apply -- -e '{"install_ssh_args": "-o ProxyJump=admin@bastion.example.com"}'
+  ```
 
 A server whose only console is a serial port ([a screen or a serial port](../concepts/consoles.md)):
 
@@ -87,7 +96,7 @@ A server whose only console is a serial port ([a screen or a serial port](../con
 
 ## 3. The unlock (encrypted)
 
-The install ends when the new system's initramfs asks for the passphrase over SSH:
+The install ends when the new system's initramfs asks for the passphrase over SSH ([an encrypted root, and its unlock](../concepts/encrypted-root.md)):
 
 ```
 autark8s-unlock <host>

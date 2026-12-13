@@ -83,6 +83,9 @@ sections:
   - label: Concepts
     route: concepts
     pages:
+      - docs/concepts/encrypted-root.md
+      - docs/concepts/rescue-system.md
+      - docs/concepts/kexec.md
       - docs/concepts/consoles.md
       - glob: docs/concepts/*.md
   - label: Architecture
