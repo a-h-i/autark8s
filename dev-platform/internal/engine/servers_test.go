@@ -9,6 +9,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -388,6 +390,47 @@ func TestTheImageCheckedIsTheEnginesCopyAndNotTheFileAtThePath(t *testing.T) {
 	}
 }
 
+func TestNoRefusalNamesTheEnginesCopyOfTheImage(t *testing.T) {
+	for name, failure := range map[string]func(path string) error{
+		"an engine error": func(path string) error {
+			return fail(protocol.CodeInvalid, "qemu-img cannot read the image %s: bad", path)
+		},
+		"another error": func(path string) error { return fmt.Errorf("qemu-img info %s: %w", path, io.ErrUnexpectedEOF) },
+		"a joined error": func(path string) error {
+			return errors.Join(fail(protocol.CodeInvalid, "qemu-img cannot read the image %s: bad", path), fmt.Errorf("close %s: bad", path))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.mustCreate("dev", "198.51.100.1/24")
+			spec := w.spec("dev", "web", "198.51.100.10")
+			w.images.failRead = func(path string) error {
+				if strings.HasPrefix(path, w.serverHost.Dir) {
+					return failure(path)
+				}
+				return nil
+			}
+			_, err := w.client.CreateServer(context.Background(), spec)
+			if err == nil || strings.Contains(err.Error(), w.serverHost.Dir) || !strings.Contains(err.Error(), spec.Image) {
+				t.Fatalf("a create whose copy of the image cannot be read: %v", err)
+			}
+		})
+	}
+}
+
+func TestACreateCutWhileItsImageIsCopiedNamesTheImage(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	spec := w.spec("dev", "web", "198.51.100.10")
+	w.images.stall = true
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	_, err := w.engine.CreateServer(ctx, spec)
+	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(fmt.Sprint(err), "the request ended while the image "+spec.Image+" was read") {
+		t.Fatalf("a create cut while its image is copied: %v", err)
+	}
+}
+
 func TestARepeatedCreateAnswersTheServer(t *testing.T) {
 	w := newWorld(t)
 	w.mustCreate("dev", "198.51.100.1/24")
@@ -407,25 +450,36 @@ func TestARepeatedCreateAnswersTheServer(t *testing.T) {
 	}
 }
 
-func TestARepeatedCreateAnswersTheServerWhoseImageIsGoneOrBad(t *testing.T) {
+func TestARepeatedCreateAnswersAtOnceWithoutReadingItsImage(t *testing.T) {
 	w := newWorld(t)
 	w.mustCreate("dev", "198.51.100.1/24")
 	spec := w.spec("dev", "web", "198.51.100.10")
 	first := w.mustServer(spec)
-	if err := os.Truncate(spec.Image, 21<<30); err != nil {
-		t.Fatal(err)
+	reads := 0
+	w.images.reading = func(string) { reads++ }
+	for _, spoil := range []struct {
+		name string
+		do   func() error
+	}{
+		{"too large", func() error { return os.Truncate(spec.Image, 21<<30) }},
+		{"hung", func() error { w.images.hang = spec.Image; return nil }},
+		{"missing", func() error { return os.Remove(spec.Image) }},
+	} {
+		name := spoil.name
+		if err := spoil.do(); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		again, err := w.client.CreateServer(ctx, spec)
+		cancel()
+		if err != nil || again.ID != first.ID || reads != 0 {
+			t.Fatalf("a repeat whose image is %s: %+v, %v, after %d reads of the image", name, again, err, reads)
+		}
 	}
-	if again := w.mustServer(spec); again.ID != first.ID {
-		t.Fatalf("a repeat whose image is now too large answered %+v", again)
-	}
-	if err := os.Remove(spec.Image); err != nil {
-		t.Fatal(err)
-	}
-	if again := w.mustServer(spec); again.ID != first.ID || len(w.listServers("dev")) != 1 {
-		t.Fatalf("a repeat whose image is gone answered %+v", again)
+	if len(w.listServers("dev")) != 1 {
+		t.Fatalf("listed: %+v", w.listServers("dev"))
 	}
 }
-
 func TestMadeMACsAreLocallyAdministered(t *testing.T) {
 	w := newWorld(t)
 	w.mustCreate("dev", "198.51.100.1/24")
@@ -803,7 +857,7 @@ func TestAResetOfAStoppingServerSaysToWaitForTheStop(t *testing.T) {
 	}
 }
 
-// notRegular makes a FIFO and a link to it, and names a device and a folder: paths that are not a regular file.
+// notRegular makes a FIFO, a link to it and a socket, and names a device and a folder: paths that are not a regular file.
 func notRegular(t *testing.T) map[string]string {
 	t.Helper()
 	fifo := filepath.Join(t.TempDir(), "image.fifo")
@@ -814,7 +868,13 @@ func notRegular(t *testing.T) map[string]string {
 	if err := os.Symlink(fifo, link); err != nil {
 		t.Fatal(err)
 	}
-	return map[string]string{"a FIFO": fifo, "a link to a FIFO": link, "a device": "/dev/null", "a folder": t.TempDir()}
+	sock := filepath.Join(socketDir(t), "image.sock")
+	listener, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	return map[string]string{"a FIFO": fifo, "a link to a FIFO": link, "a socket": sock, "a device": "/dev/null", "a folder": t.TempDir()}
 }
 
 func TestACreateRefusesAnImageThatIsNotARegularFileBeforeReadingIt(t *testing.T) {
@@ -862,10 +922,15 @@ func TestACreateWhoseImageIsNeverReadHoldsUpOnlyItself(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("a create waited on one whose image is never read")
 	}
+	repeated, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := w.engine.CreateServer(repeated, w.spec("dev", "web", "198.51.100.11")); err != nil {
+		t.Fatalf("a repeated create beside one whose image is never read: %v", err)
+	}
 	leave()
 	select {
 	case err := <-done:
-		if !errors.Is(err, context.Canceled) {
+		if !errors.Is(err, context.Canceled) || !strings.Contains(fmt.Sprint(err), slow.Image) {
 			t.Fatalf("the create whose image is never read, once its request ended: %v", err)
 		}
 	case <-time.After(10 * time.Second):
@@ -875,6 +940,7 @@ func TestACreateWhoseImageIsNeverReadHoldsUpOnlyItself(t *testing.T) {
 		t.Fatalf("listed: %+v", listed)
 	}
 }
+
 func TestTheRequestsThatMayCopyAnImageWorkLongest(t *testing.T) {
 	w := newWorld(t)
 	w.mustCreate("dev", "198.51.100.1/24")

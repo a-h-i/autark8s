@@ -8,25 +8,48 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
-func TestTakingAnImageRefusesWhatIsNotARegularFile(t *testing.T) {
+func TestAPrivateCopyRefusesWhatIsNotARegularFile(t *testing.T) {
 	for kind, path := range notRegular(t) {
 		t.Run(kind, func(t *testing.T) {
 			to := filepath.Join(t.TempDir(), "image")
-			if err := privateCopy(context.Background(), path, to); code(err) != protocol.CodeInvalid {
-				t.Fatalf("taking %s: %v", kind, err)
+			err := privateCopy(context.Background(), path, to)
+			if code(err) != protocol.CodeInvalid || !strings.Contains(fmt.Sprint(err), "the image "+path+" is not a regular file") {
+				t.Fatalf("copying %s: %v", kind, err)
 			}
 			if _, err := os.Stat(to); !errors.Is(err, os.ErrNotExist) {
-				t.Fatalf("taking %s left a copy: %v", kind, err)
+				t.Fatalf("copying %s left a copy: %v", kind, err)
 			}
 		})
+	}
+}
+
+func TestAPrivateCopyFollowsALinkToARegularImage(t *testing.T) {
+	dir := t.TempDir()
+	image := filepath.Join(dir, "image.img")
+	if err := os.WriteFile(image, bytes.Repeat([]byte{0x5a}, 4096), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "image.link")
+	if err := os.Symlink(image, link); err != nil {
+		t.Fatal(err)
+	}
+	to := filepath.Join(dir, "copied")
+	if err := privateCopy(context.Background(), link, to); err != nil {
+		t.Fatalf("copying through a link: %v", err)
+	}
+	sameContent(t, image, to)
+	if info, err := os.Stat(to); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("the private copy: %v, %v", info, err)
 	}
 }
 
@@ -72,7 +95,7 @@ func sameContent(t *testing.T, a, b string) {
 	}
 }
 
-func TestTakingASparseImageKeepsItsHoles(t *testing.T) {
+func TestAPrivateCopyOfASparseImageKeepsItsHoles(t *testing.T) {
 	dir := t.TempDir()
 	image := sparseImage(t, dir)
 	t.Run("taken", func(t *testing.T) {
@@ -106,7 +129,7 @@ func TestTakingASparseImageKeepsItsHoles(t *testing.T) {
 	})
 }
 
-func TestTakingAnImageStopsWhenItsRequestEndsAndLeavesNoCopy(t *testing.T) {
+func TestAPrivateCopyStopsWhenItsRequestEndsAndLeavesNoCopy(t *testing.T) {
 	dir := t.TempDir()
 	image := filepath.Join(dir, "image.img")
 	if err := os.WriteFile(image, bytes.Repeat([]byte{0x5a}, 1<<20), 0o600); err != nil {

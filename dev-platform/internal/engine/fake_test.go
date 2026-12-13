@@ -610,6 +610,9 @@ type fakeImages struct {
 	dataFile string
 	// backing: the backing file every image reads as having.
 	backing string
+	// failRead, when set, answers each read of an image whose path it is given, with an error in place of the image when
+	// it gives one.
+	failRead func(path string) error
 	// reading, when set, runs before each read of an image with the path read.
 	reading func(path string)
 	// inspected, when set, runs after each read of an image with the count of reads so far.
@@ -636,6 +639,11 @@ func (f *fakeImages) Inspect(ctx context.Context, path string) (Image, error) {
 		return Image{}, err
 	}
 	defer file.Close()
+	if f.failRead != nil {
+		if err := f.failRead(path); err != nil {
+			return Image{}, err
+		}
+	}
 	info, err := file.Stat()
 	if err != nil {
 		return Image{}, err

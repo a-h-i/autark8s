@@ -154,44 +154,27 @@ func (e *Engine) CreateServer(ctx context.Context, spec protocol.ServerSpec) (pr
 	if err := e.checkSpec(&spec); err != nil {
 		return protocol.Server{}, err
 	}
-	// imageErr is an advisory first read of the image, made without the lock and answered only for a new server.
-	image, imageErr := e.images.Inspect(ctx, spec.Image)
-	if imageErr == nil {
-		imageErr = holdImage(spec.Image, image, spec.Drives[0].CapacityGiB)
-	}
-	if err := ctx.Err(); err != nil {
-		return protocol.Server{}, err
-	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	ns, err := e.readyNamespace(ctx, spec.Namespace, "create the server")
+	r, held, found, err := e.heldServer(ctx, spec)
 	if err != nil {
 		return protocol.Server{}, err
 	}
-	held, err := e.store.servers(ctx, spec.Namespace)
-	if err != nil {
-		return protocol.Server{}, err
-	}
-	same := func(h serverRecord) bool {
-		if spec.Name != "" {
-			return h.Spec.Name == spec.Name
+	if !found {
+		e.mu.Unlock()
+		imageErr := e.firstRead(ctx, spec)
+		e.mu.Lock()
+		if err := ctx.Err(); err != nil {
+			return protocol.Server{}, requestEnded(spec.Image, err)
 		}
-		return h.Spec.Address == spec.Address
-	}
-	var r serverRecord
-	if i := slices.IndexFunc(held, same); i >= 0 && sameSpec(spec, held[i].Spec) {
-		r = held[i]
-	} else {
-		if i >= 0 && spec.Name != "" {
-			return protocol.Server{}, fail(protocol.CodeConflict, "namespace %s holds a server %s (%s) made with another request: remove it first to make it again",
-				spec.Namespace, spec.Name, held[i].ID)
-		}
-		if err := checkAddress(ns, held, spec.Address); err != nil {
+		if r, held, found, err = e.heldServer(ctx, spec); err != nil {
 			return protocol.Server{}, err
 		}
-		if imageErr != nil {
+		if !found && imageErr != nil {
 			return protocol.Server{}, imageErr
 		}
+	}
+	if !found {
 		err = e.store.inTx(ctx, func(tx storeTx) error {
 			all, err := tx.servers(ctx, "")
 			if err != nil {
@@ -225,6 +208,44 @@ func (e *Engine) CreateServer(ctx context.Context, spec protocol.ServerSpec) (pr
 		return protocol.Server{}, err
 	}
 	return e.serverView(ctx, r)
+}
+
+// heldServer finds the server a request names, held as it asks, and otherwise refuses a request no new server can meet,
+// with the servers of its namespace.
+func (e *Engine) heldServer(ctx context.Context, spec protocol.ServerSpec) (serverRecord, []serverRecord, bool, error) {
+	ns, err := e.readyNamespace(ctx, spec.Namespace, "create the server")
+	if err != nil {
+		return serverRecord{}, nil, false, err
+	}
+	held, err := e.store.servers(ctx, spec.Namespace)
+	if err != nil {
+		return serverRecord{}, nil, false, err
+	}
+	same := func(h serverRecord) bool {
+		if spec.Name != "" {
+			return h.Spec.Name == spec.Name
+		}
+		return h.Spec.Address == spec.Address
+	}
+	i := slices.IndexFunc(held, same)
+	switch {
+	case i >= 0 && sameSpec(spec, held[i].Spec):
+		return held[i], held, true, nil
+	case i >= 0 && spec.Name != "":
+		return serverRecord{}, nil, false, fail(protocol.CodeConflict, "namespace %s holds a server %s (%s) made with another request: remove it first to make it again",
+			spec.Namespace, spec.Name, held[i].ID)
+	}
+	return serverRecord{}, held, false, checkAddress(ns, held, spec.Address)
+}
+
+// firstRead reads the image a new server names, without the lock, to refuse a bad one early; only the check of the
+// engine's private copy guards the drive.
+func (e *Engine) firstRead(ctx context.Context, spec protocol.ServerSpec) error {
+	image, err := e.images.Inspect(ctx, spec.Image)
+	if err != nil {
+		return err
+	}
+	return holdImage(spec.Image, image, spec.Drives[0].CapacityGiB)
 }
 
 // prepare refuses a server being removed, and finishes one whose creation was cut off.

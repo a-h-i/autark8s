@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -108,13 +109,25 @@ func vmdkDescriptor(text []byte) bool {
 	return false
 }
 
-// asImage names the user's image in place of the engine's private copy in an error from reading the copy.
+// asImage names the user's image, and never the engine's private copy, in an error from taking in the image.
 func asImage(err error, own, image string) error {
-	var failed *protocol.Error
-	if !errors.As(err, &failed) {
+	for _, ended := range []error{context.Canceled, context.DeadlineExceeded} {
+		if errors.Is(err, ended) {
+			return requestEnded(image, ended)
+		}
+	}
+	if err == nil || !strings.Contains(err.Error(), own) {
 		return err
 	}
-	named := *failed
-	named.Message = strings.ReplaceAll(failed.Message, own, image)
+	named := protocol.Error{Code: protocol.CodeInternal, Message: err.Error(), Source: protocol.SourceEngine}
+	if failed, ok := err.(*protocol.Error); ok {
+		named = *failed
+	}
+	named.Message = strings.ReplaceAll(named.Message, own, image)
 	return &named
+}
+
+// requestEnded is the error of a request that ended while it read the image a user named.
+func requestEnded(image string, ended error) error {
+	return fmt.Errorf("the request ended while the image %s was read: %w", image, ended)
 }

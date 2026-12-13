@@ -31,6 +31,9 @@ func whole(path string, write func(part string) error) error {
 // openRegular opens a file for reading without waiting on it, and refuses one that is not a regular file.
 func openRegular(path string) (*os.File, error) {
 	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if errors.Is(err, syscall.ENXIO) {
+		return nil, fail(protocol.CodeInvalid, "the image %s is not a regular file", path)
+	}
 	if err != nil {
 		return nil, fail(protocol.CodeInvalid, "the image: %v", err)
 	}
@@ -44,8 +47,8 @@ func openRegular(path string) (*os.File, error) {
 	return file, nil
 }
 
-// privateCopy copies a base OS image into a new file of the engine's own through one open file, replacing one a cut-off
-// copy left. The copy keeps the image's holes. A copy the context ends is removed.
+// privateCopy copies a base OS image into a new file of the engine's own, readable by its user alone, through one open
+// file, replacing one a cut-off copy left. The copy keeps the image's holes. A copy the context ends is removed.
 func privateCopy(ctx context.Context, image, to string) (err error) {
 	in, err := openRegular(image)
 	if err != nil {
