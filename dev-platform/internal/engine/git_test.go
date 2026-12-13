@@ -599,3 +599,25 @@ func TestAFailingGitServiceLeavesItsNamespaceRunning(t *testing.T) {
 		t.Errorf("started again: %+v", git)
 	}
 }
+
+func TestARepositoryAKeyPushedAfterItsAddWasCutOffIsForgotten(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	w.startGit("dev")
+	key := newPublicKey(t)
+	w.mustGitKey("dev", "ci", key, protocol.GitWrite)
+	// repo list and user list are answered; the sync is cut off before it makes app.
+	w.containers.git.cut(2)
+	if _, err := w.client.AddRepository(ctxTests, "dev", "app"); err == nil {
+		t.Fatal("an add cut off succeeded")
+	}
+	if !w.containers.git.push(devGit, key, "app") {
+		t.Fatal("the key cannot push app")
+	}
+	if s := w.startGit("dev"); s.State != protocol.ServiceRunning {
+		t.Fatalf("started: %+v", s)
+	}
+	if listed, err := w.client.Repositories(ctxTests, "dev"); err != nil || len(listed) != 0 {
+		t.Errorf("a repository a key made is recorded: %+v, %v", listed, err)
+	}
+}

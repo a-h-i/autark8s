@@ -393,6 +393,7 @@ func dropGitUser(run func(string) (string, error), user string, held []string, n
 }
 
 // syncGitRepositories makes, deletes and sets collaborators of recorded repositories; it answers those to forget.
+// A recorded repository Soft Serve holds as public was made by a push, not by the engine, which makes them private.
 func syncGitRepositories(run func(string) (string, error), repositories []repositoryRecord, keys []gitKeyRecord) ([]string, error) {
 	out, err := run("repo list --all")
 	if err != nil {
@@ -416,11 +417,11 @@ func syncGitRepositories(run func(string) (string, error), repositories []reposi
 				return nil, err
 			}
 		default:
-			owner, err := gitRepositoryOwner(run, r.Name)
+			out, err := run("repo private " + r.Name)
 			if err != nil {
 				return nil, err
 			}
-			if owner != gitAdmin {
+			if strings.TrimSpace(out) != "true" {
 				forgotten = append(forgotten, r.Name)
 				continue
 			}
@@ -441,20 +442,6 @@ func syncGitRepositories(run func(string) (string, error), repositories []reposi
 		}
 	}
 	return forgotten, nil
-}
-
-// gitRepositoryOwner is the user who owns a repository the Git service holds: the admin for one the engine made.
-func gitRepositoryOwner(run func(string) (string, error), repository string) (string, error) {
-	out, err := run("repo info " + repository)
-	if err != nil {
-		return "", err
-	}
-	for _, line := range outputLines(out) {
-		if owner, ok := strings.CutPrefix(line, "Owner:"); ok {
-			return strings.TrimSpace(owner), nil
-		}
-	}
-	return "", fail(protocol.CodeInternal, "the Git service's repo info %s names no owner", repository)
 }
 
 // gitReady waits until a started Git service takes the engine's admin key.
@@ -681,21 +668,18 @@ func (e *Engine) AddRepository(ctx context.Context, name, repository string) ([]
 			return nil, err
 		}
 	}
-	var owner string
+	var held bool
 	err = e.withGit(ctx, server, func(run func(string) (string, error)) error {
 		out, err := run("repo list --all")
-		if err != nil || !slices.Contains(outputLines(out), repository) {
-			return err
-		}
-		owner, err = gitRepositoryOwner(run, repository)
+		held = slices.Contains(outputLines(out), repository)
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
-	if owner != "" && owner != gitAdmin {
-		return nil, fail(protocol.CodeConflict, "repository %s of namespace %s was made by a push of the Git key whose user is %s, and is that key's: choose another name, or have that key delete it with ssh -p %d git@%s repo delete %s",
-			repository, name, owner, GitPort, gitAddress(ns).Addr(), repository)
+	if held {
+		return nil, fail(protocol.CodeConflict, "repository %s of namespace %s was made by a push of a registered Git key, which owns it: choose another name, or have that key delete it with ssh -p %d git@%s repo delete %s",
+			repository, name, GitPort, gitAddress(ns).Addr(), repository)
 	}
 	if err := e.store.inTx(ctx, func(tx storeTx) error { return tx.putRepository(ctx, name, repository, repositoryAdded) }); err != nil {
 		return nil, err

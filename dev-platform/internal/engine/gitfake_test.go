@@ -29,11 +29,12 @@ type fakeUser struct {
 	keys []string
 }
 
-// fakeRepo is a Soft Serve repository: its owner's id, 0 for the admin, whether it is private, and its collaborators'
-// levels by user id.
+// fakeRepo is a Soft Serve repository: its owner's id, 0 for the admin, whether it is private, whether it holds a
+// commit, and its collaborators' levels by user id.
 type fakeRepo struct {
 	owner         int
 	private       bool
+	committed     bool
 	collaborators map[int]string
 }
 
@@ -323,10 +324,19 @@ func (s *fakeSoftServe) admin(w []string) (string, error) {
 		return "", nil
 	case len(w) == 3 && w[0] == "repo" && w[1] == "info":
 		r, ok := s.repos[w[2]]
+		switch {
+		case !ok:
+			return "", fmt.Errorf("repository not found")
+		case !r.committed:
+			return "", fmt.Errorf("reference does not exist")
+		}
+		return fmt.Sprintf("Repository: %s\nPrivate: %t\nOwner: %s\n", w[2], r.private, s.nameOf(r.owner)), nil
+	case len(w) == 3 && w[0] == "repo" && w[1] == "private":
+		r, ok := s.repos[w[2]]
 		if !ok {
 			return "", fmt.Errorf("repository not found")
 		}
-		return fmt.Sprintf("Repository: %s\nPrivate: %t\nOwner: %s\n", w[2], r.private, s.nameOf(r.owner)), nil
+		return fmt.Sprintf("%t\n", r.private), nil
 	case len(w) == 3 && w[0] == "repo" && w[1] == "delete":
 		if _, ok := s.repos[w[2]]; !ok {
 			return "", fmt.Errorf("repository not found")
@@ -484,6 +494,7 @@ func (g *fakeGit) push(at netip.AddrPort, key, repository string) bool {
 		id, _ := s.byKey(key)
 		s.repos[repository] = &fakeRepo{owner: id, collaborators: map[int]string{}}
 	}
+	s.repos[repository].committed = true
 	return true
 }
 
