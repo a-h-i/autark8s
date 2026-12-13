@@ -45,7 +45,7 @@ A project is your own repository ([a project and the platform](concepts/project-
 
    `init` writes `autark8s.yaml` (the project's settings), `mise.toml` (the tools of the CLI's release, pinned), `AGENTS.md` (the rules for coding agents working in the project), the settings under `kubernetes/settings/` and `talos/oidc.yaml` with placeholder values, and makes the folder a git repository. `mise install` brings the `autark8s-*` commands and every tool they call.
 
-3. Set your domain and the certificates' contact address in `kubernetes/settings/dns-vars.yaml`. Hosts and clusters send their metrics and logs to `https://observability.<your domain>`, the observability cluster, which you build later with [Observability](capabilities/observability.md); until then nothing receives them, and that is fine. If your ingest is elsewhere, set `observability.base_remote_url` in `autark8s.yaml` ([the project's settings](project/topology.md#autark8syaml-the-projects-settings)).
+3. Set your domain, `DNS_DOMAIN`, and the certificates' contact address in `kubernetes/settings/dns-vars.yaml`. Hosts and clusters send their metrics and logs to `https://observability.<your domain>`, the observability cluster, which you build later with [Observability](capabilities/observability.md); until then nothing receives them, and that is fine. If your ingest is elsewhere, set `observability.base_remote_url` in `autark8s.yaml` ([the project's settings](project/topology.md#autark8syaml-the-projects-settings)).
 4. Check the machine:
 
    ```sh
@@ -116,10 +116,10 @@ An admin can decrypt the project's [secrets](concepts/secrets.md) and log in to 
 1. Write the cluster's file:
 
    ```sh
-   autark8s add cluster:topology <cluster> --host host-1 --api-hostname k8s.<cluster>.<your zone>
+   autark8s add cluster:topology <cluster> --host host-1 --api-hostname k8s.<cluster>.<DNS_DOMAIN>
    ```
 
-   The cluster starts with one control plane node on the first host. Edit `topology/clusters/<cluster>.yaml` to add nodes, node pools and data disks ([Topology](project/topology.md)). A cluster on several hosts, or with public addresses, also needs a vSwitch: [putting a cluster on a vSwitch](procedures/put-a-cluster-on-a-vswitch.md).
+   `<DNS_DOMAIN>` is the domain you set in step 1.3. The cluster starts with one control plane node on the first host. Edit `topology/clusters/<cluster>.yaml` to add nodes, node pools and data disks ([Topology](project/topology.md)). A cluster on several hosts, or with public addresses, also needs a vSwitch: [putting a cluster on a vSwitch](procedures/put-a-cluster-on-a-vswitch.md).
 
    Then run the host's setup again: now that the cluster lists the host, it makes the cluster's bridge and, for a control plane, the API proxy the apply in step 6 goes through:
 
