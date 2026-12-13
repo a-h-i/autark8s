@@ -35,15 +35,10 @@ type ServerHost struct {
 	Firmware []Firmware
 	// StopLimit is how long a stop waits for the guest to shut down before it cuts the power.
 	StopLimit time.Duration
-	// CheckLimit is how long a create's first read of the image named may take, while it holds the engine's lock.
-	CheckLimit time.Duration
 	// MemoryMiB and CPUs are the workstation's; a server may not ask for more.
 	MemoryMiB int
 	CPUs      int
 }
-
-// DefaultCheckLimit is how long a create's first read of an image may take.
-const DefaultCheckLimit = 30 * time.Second
 
 // DefaultResolver is the DNS server a guest is given when its request names none.
 var DefaultResolver = netip.MustParseAddr("1.1.1.1")
@@ -56,15 +51,14 @@ func NewServerHost(state, sockets string) (ServerHost, error) {
 		return ServerHost{}, err
 	}
 	return ServerHost{
-		Machines:   Systemd{},
-		Images:     QemuImg{},
-		Dir:        filepath.Join(state, "servers"),
-		Runtime:    sockets,
-		Firmware:   DefaultFirmware,
-		StopLimit:  protocol.StopLimit,
-		CheckLimit: DefaultCheckLimit,
-		MemoryMiB:  memory,
-		CPUs:       runtime.NumCPU(),
+		Machines:  Systemd{},
+		Images:    QemuImg{},
+		Dir:       filepath.Join(state, "servers"),
+		Runtime:   sockets,
+		Firmware:  DefaultFirmware,
+		StopLimit: protocol.StopLimit,
+		MemoryMiB: memory,
+		CPUs:      runtime.NumCPU(),
 	}, nil
 }
 
@@ -160,6 +154,14 @@ func (e *Engine) CreateServer(ctx context.Context, spec protocol.ServerSpec) (pr
 	if err := e.checkSpec(&spec); err != nil {
 		return protocol.Server{}, err
 	}
+	// imageErr is an advisory first read of the image, made without the lock and answered only for a new server.
+	image, imageErr := e.images.Inspect(ctx, spec.Image)
+	if imageErr == nil {
+		imageErr = holdImage(spec.Image, image, spec.Drives[0].CapacityGiB)
+	}
+	if err := ctx.Err(); err != nil {
+		return protocol.Server{}, err
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	ns, err := e.readyNamespace(ctx, spec.Namespace, "create the server")
@@ -187,17 +189,8 @@ func (e *Engine) CreateServer(ctx context.Context, spec protocol.ServerSpec) (pr
 		if err := checkAddress(ns, held, spec.Address); err != nil {
 			return protocol.Server{}, err
 		}
-		checkCtx, cancel := context.WithTimeout(ctx, e.checkLimit)
-		image, err := e.images.Inspect(checkCtx, spec.Image)
-		cancel()
-		if err == nil {
-			err = holdImage(spec.Image, image, spec.Drives[0].CapacityGiB)
-		}
-		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
-			return protocol.Server{}, fail(protocol.CodeInvalid, "the image %s was not read within %s", spec.Image, e.checkLimit)
-		}
-		if err != nil {
-			return protocol.Server{}, err
+		if imageErr != nil {
+			return protocol.Server{}, imageErr
 		}
 		err = e.store.inTx(ctx, func(tx storeTx) error {
 			all, err := tx.servers(ctx, "")

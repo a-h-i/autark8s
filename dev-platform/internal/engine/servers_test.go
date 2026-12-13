@@ -407,6 +407,25 @@ func TestARepeatedCreateAnswersTheServer(t *testing.T) {
 	}
 }
 
+func TestARepeatedCreateAnswersTheServerWhoseImageIsGoneOrBad(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	spec := w.spec("dev", "web", "198.51.100.10")
+	first := w.mustServer(spec)
+	if err := os.Truncate(spec.Image, 21<<30); err != nil {
+		t.Fatal(err)
+	}
+	if again := w.mustServer(spec); again.ID != first.ID {
+		t.Fatalf("a repeat whose image is now too large answered %+v", again)
+	}
+	if err := os.Remove(spec.Image); err != nil {
+		t.Fatal(err)
+	}
+	if again := w.mustServer(spec); again.ID != first.ID || len(w.listServers("dev")) != 1 {
+		t.Fatalf("a repeat whose image is gone answered %+v", again)
+	}
+}
+
 func TestMadeMACsAreLocallyAdministered(t *testing.T) {
 	w := newWorld(t)
 	w.mustCreate("dev", "198.51.100.1/24")
@@ -816,20 +835,46 @@ func TestACreateRefusesAnImageThatIsNotARegularFileBeforeReadingIt(t *testing.T)
 	}
 }
 
-func TestACreateWhoseImageIsNotReadInTimeIsRefusedAndHoldsNoOneUp(t *testing.T) {
+func TestACreateWhoseImageIsNeverReadHoldsUpOnlyItself(t *testing.T) {
 	w := newWorld(t)
 	w.mustCreate("dev", "198.51.100.1/24")
-	w.images.hang = true
-	began := time.Now()
-	_, err := w.client.CreateServer(context.Background(), w.spec("dev", "web", "198.51.100.10"))
-	if code(err) != protocol.CodeInvalid || !strings.Contains(fmt.Sprint(err), "was not read within") || time.Since(began) > 10*time.Second {
-		t.Fatalf("a create whose image is never read: %v, after %s", err, time.Since(began))
+	slow := w.spec("dev", "slow", "198.51.100.10")
+	slow.Image = w.image("slow.img", 4096)
+	w.images.hang, w.images.hung = slow.Image, make(chan string, 1)
+	ctx, leave := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		_, err := w.engine.CreateServer(ctx, slow)
+		done <- err
+	}()
+	defer leave()
+	<-w.images.hung
+	beside := make(chan error, 1)
+	go func() {
+		_, err := w.engine.CreateServer(context.Background(), w.spec("dev", "web", "198.51.100.11"))
+		beside <- err
+	}()
+	select {
+	case err := <-beside:
+		if err != nil {
+			t.Fatalf("a create beside one whose image is never read: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a create waited on one whose image is never read")
 	}
-	if listed := w.listServers(""); len(listed) != 0 {
-		t.Fatalf("the refused create is recorded: %+v", listed)
+	leave()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("the create whose image is never read, once its request ended: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the create whose image is never read did not end with its request")
+	}
+	if listed := w.listServers(""); len(listed) != 1 || listed[0].Name != "web" {
+		t.Fatalf("listed: %+v", listed)
 	}
 }
-
 func TestTheRequestsThatMayCopyAnImageWorkLongest(t *testing.T) {
 	w := newWorld(t)
 	w.mustCreate("dev", "198.51.100.1/24")
