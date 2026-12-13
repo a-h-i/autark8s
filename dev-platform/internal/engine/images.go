@@ -5,7 +5,9 @@
 package engine
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"os"
 	"path/filepath"
@@ -45,6 +47,65 @@ func holdImage(name string, image Image, capacityGiB int) error {
 		return fail(protocol.CodeInvalid, "the image %s needs a first drive of %d GiB or more", name, (image.Size+gib(1)-1)>>30)
 	}
 	return nil
+}
+
+// imageFormat names an image's format from its first bytes, as qemu-img would probe it: qcow2, raw, or the qemu-img name
+// of another format.
+func imageFormat(head []byte) string {
+	switch {
+	case bytes.HasPrefix(head, []byte("QFI\xfb")) && len(head) >= 8:
+		if binary.BigEndian.Uint32(head[4:]) == 1 {
+			return "qcow"
+		}
+		if binary.BigEndian.Uint32(head[4:]) >= 2 {
+			return "qcow2"
+		}
+	case len(head) >= 0x44 && binary.LittleEndian.Uint32(head[0x40:]) == 0xbeda107f:
+		return "vdi"
+	case bytes.HasPrefix(head, []byte("KDMV")), bytes.HasPrefix(head, []byte("COWD")), vmdkDescriptor(head):
+		return "vmdk"
+	case bytes.HasPrefix(head, []byte("conectix")):
+		return "vpc"
+	case bytes.HasPrefix(head, []byte("vhdxfile")):
+		return "vhdx"
+	case bytes.HasPrefix(head, []byte("QED\x00")):
+		return "qed"
+	case (bytes.HasPrefix(head, []byte("WithoutFreeSpace")) || bytes.HasPrefix(head, []byte("WithouFreSpacExt"))) &&
+		len(head) >= 20 && binary.LittleEndian.Uint32(head[16:]) == 2:
+		return "parallels"
+	case bytes.HasPrefix(head, []byte("Bochs Virtual HD Image")):
+		return "bochs"
+	case bytes.HasPrefix(head, []byte("#!/bin/sh\n#V2.0 Format\nmodprobe cloop file=$0 && mount -r -t iso9660 /dev/cloop $1\n")):
+		return "cloop"
+	case bytes.HasPrefix(head, []byte("LUKS\xba\xbe")):
+		return "luks"
+	}
+	return "raw"
+}
+
+// vmdkDescriptor says whether text is a VMDK descriptor: past comment lines and blank lines, it starts with its version.
+func vmdkDescriptor(text []byte) bool {
+	for len(text) > 0 {
+		switch {
+		case text[0] == '#':
+			_, text, _ = bytes.Cut(text, []byte("\n"))
+		case text[0] == ' ':
+			text = bytes.TrimLeft(text, " ")
+			text = bytes.TrimPrefix(text, []byte("\r"))
+			if !bytes.HasPrefix(text, []byte("\n")) {
+				return false
+			}
+			text = text[1:]
+		default:
+			for _, version := range []string{"version=1", "version=2", "version=3"} {
+				if bytes.HasPrefix(text, []byte(version+"\n")) || bytes.HasPrefix(text, []byte(version+"\r\n")) {
+					return true
+				}
+			}
+			return false
+		}
+	}
+	return false
 }
 
 // asImage names the user's image in place of the engine's private copy in an error from reading the copy.
