@@ -382,7 +382,7 @@ func TestSetDNSRedirectRendersARedirectOfTheGatewaysPort53(t *testing.T) {
 delete table ip autark8s_dev_7_dns
 table ip autark8s_dev_7_dns {
 	chain prerouting {
-		type nat hook prerouting priority dstnat; policy accept;
+		type nat hook prerouting priority dstnat - 1; policy accept;
 		iifname "a8s7" ip daddr 198.51.100.1 meta l4proto { tcp, udp } th dport 53 counter dnat to 198.51.100.1:10053
 		iifname "a8s7.*" ip daddr 198.51.100.1 meta l4proto { tcp, udp } th dport 53 counter dnat to 198.51.100.1:10053
 	}

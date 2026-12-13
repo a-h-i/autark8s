@@ -369,12 +369,13 @@ func (l *Linux) DeleteNetworkRules(ctx context.Context, table string) error {
 	return err
 }
 
+// SetDNSRedirect's chain runs just before the other DNAT chains, such as Docker's for a published port 53.
 func (l *Linux) SetDNSRedirect(ctx context.Context, table, bridge string, to netip.AddrPort) error {
 	script := fmt.Sprintf(`table ip %[1]s
 delete table ip %[1]s
 table ip %[1]s {
 	chain prerouting {
-		type nat hook prerouting priority dstnat; policy accept;
+		type nat hook prerouting priority dstnat - 1; policy accept;
 		iifname "%[2]s" ip daddr %[4]s meta l4proto { tcp, udp } th dport 53 counter dnat to %[5]s
 		iifname "%[3]s" ip daddr %[4]s meta l4proto { tcp, udp } th dport 53 counter dnat to %[5]s
 	}
