@@ -65,7 +65,10 @@ func (s Sysfs) Bridge(network int) (Bridge, error) {
 		return BridgeMine, nil
 	}
 	leftover, err := s.isLeftover(link, alias)
-	if leftover {
+	switch {
+	case err != nil && !exists(link): // gone between the reads
+		return BridgeMissing, nil
+	case leftover:
 		return BridgeLeftover, err
 	}
 	return BridgeOther, err
@@ -111,6 +114,11 @@ func holdsIPv4(name string) (bool, error) {
 		ip, ok := a.(*net.IPNet)
 		return ok && ip.IP.To4() != nil
 	}), err
+}
+
+func exists(path string) bool {
+	_, err := os.Lstat(path)
+	return !errors.Is(err, fs.ErrNotExist)
 }
 
 func readlinkBase(path string) string {

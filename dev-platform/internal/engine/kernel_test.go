@@ -5,6 +5,7 @@
 package engine
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -45,5 +46,30 @@ func TestSysfsReadsWhoseNetworkABridgeIs(t *testing.T) {
 		if got, err := sysfs.Bridge(network); err != nil || got != want {
 			t.Errorf("network %d: %v, %v; want %v", network, got, err, want)
 		}
+	}
+}
+
+func TestSysfsReadsABridgeGoneBeforeItsAddressesAsMissing(t *testing.T) {
+	root := t.TempDir()
+	for _, dir := range []string{"a8s4/bridge", "a8s4/brif"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "a8s4", "ifalias"), []byte("\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	failing := func(string) (bool, error) { return false, errors.New("netlink: permission denied") }
+	if _, err := (Sysfs{Root: root, UID: 1000, IPv4: failing}).Bridge(4); err == nil {
+		t.Error("a failed read of a bridge that is there gave no error")
+	}
+	gone := func(name string) (bool, error) {
+		if err := os.RemoveAll(filepath.Join(root, name)); err != nil {
+			t.Fatal(err)
+		}
+		return false, errors.New("route ip+net: no such network interface")
+	}
+	if got, err := (Sysfs{Root: root, UID: 1000, IPv4: gone}).Bridge(4); err != nil || got != BridgeMissing {
+		t.Errorf("a bridge gone before its addresses were read: %v, %v; want %v", got, err, BridgeMissing)
 	}
 }
