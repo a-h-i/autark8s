@@ -26,7 +26,7 @@ A v0.0 project's CLI doesn't know `update`, so the newest release's CLI is start
      --signer-workflow a-h-i/autark8s/.github/workflows/release.yaml --source-ref refs/tags/<release>
    ```
 
-   - Expected: `Verification succeeded!`. Anything else, stop: the archive isn't the release's.
+   - Expected: it exits with status 0 (in a terminal it prints `Verification succeeded!`). Anything else, stop: the archive isn't the release's.
 
 3. **Run the update with that release's CLI,** from the project's root:
 

@@ -49,10 +49,11 @@ A server whose only console is a serial port:
   ```sh
   autark8s-ansible install <host> --apply -- \
     -e 'install_installer_args=console=ttyS0,115200n8' \
-    -e 'install_system_args=console=tty0 console=ttyS0,115200n8'
+    -e '{"install_system_args": "console=tty0 console=ttyS0,115200n8"}'
   ```
 
 - `install_installer_args` is added to the installer's kernel line, for this install only. `install_system_args` is added to the new system's, which keeps it.
+- A value with a space is passed as JSON, as `install_system_args` is above: in the `key=value` form, Ansible splits it at the space and keeps only the first argument.
 - The last `console=` is where the kernel and the boot's prompts go; the others get the kernel's messages too.
 
 ## 2. The install
