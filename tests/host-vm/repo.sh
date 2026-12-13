@@ -78,6 +78,7 @@ repo_build() {
     [[ -n $repo_key ]] || repo_make_key "$tree"
     cp "$HOST_VM_STATE/rpm-key.pub" "$tree/selinux/build/run-key.pub"
     rm -rf "$target" "$tree/selinux/build/publish"
+    mkdir -p "$target"
     if (cd "$tree" && RPM_SIGNING_KEY=$repo_key PUBLISH_KEY=selinux/build/run-key.pub PUBLISH_TARGET=$target selinux/publish alma) >"$attempt" 2>&1; then
       cat "$attempt" >>"$log"
       compgen -G "$target/almalinux/*/x86_64/repodata/repomd.xml.asc" >/dev/null \
