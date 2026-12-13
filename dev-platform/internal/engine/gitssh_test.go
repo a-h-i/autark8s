@@ -95,19 +95,24 @@ func serveSSH(conn net.Conn, config *ssh.ServerConfig) {
 func TestTheEngineDrivesAGitServiceOnlyWithItsHostKeyAndAdminKey(t *testing.T) {
 	host, admin := newSigner(t), newSigner(t)
 	at := sshServer(t, host, admin.PublicKey())
-	server := GitServer{At: at, HostKey: host.PublicKey(), Admin: admin}
-	out, err := gitCommand(ctxTests, server, "list")
-	if err != nil || out != "admin\nw-me\n" {
-		t.Fatalf("list: %q, %v", out, err)
+	conn, err := dialGit(ctxTests, GitServer{At: at, HostKey: host.PublicKey(), Admin: admin})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := gitCommand(ctxTests, server, "repo nonsense"); err == nil || !strings.Contains(err.Error(), "Error: unknown command") ||
+	defer conn.Close()
+	for range 2 {
+		if out, err := conn.Run(ctxTests, "list"); err != nil || out != "admin\nw-me\n" {
+			t.Fatalf("list: %q, %v", out, err)
+		}
+	}
+	if _, err := conn.Run(ctxTests, "repo nonsense"); err == nil || !strings.Contains(err.Error(), "Error: unknown command") ||
 		!strings.Contains(err.Error(), `"repo nonsense"`) {
 		t.Errorf("a refused command: %v", err)
 	}
-	if _, err := gitCommand(ctxTests, GitServer{At: at, HostKey: newSigner(t).PublicKey(), Admin: admin}, "list"); err == nil {
+	if _, err := dialGit(ctxTests, GitServer{At: at, HostKey: newSigner(t).PublicKey(), Admin: admin}); err == nil {
 		t.Error("a server showing another host key was driven")
 	}
-	if _, err := gitCommand(ctxTests, GitServer{At: at, HostKey: host.PublicKey(), Admin: newSigner(t)}, "list"); err == nil {
+	if _, err := dialGit(ctxTests, GitServer{At: at, HostKey: host.PublicKey(), Admin: newSigner(t)}); err == nil {
 		t.Error("another admin key was taken")
 	}
 }

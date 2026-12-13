@@ -13,6 +13,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/netip"
 	"os"
@@ -149,28 +150,46 @@ func knownHostsLine(at netip.AddrPort, key ssh.PublicKey) string {
 	return knownhosts.Line([]string{knownhosts.Normalize(at.String())}, key)
 }
 
-// gitCommand runs one of Soft Serve's commands over SSH as its admin, checking its host key, and answers what it
-// printed; a failure carries what it printed on stderr.
-func gitCommand(ctx context.Context, server GitServer, command string) (string, error) {
+// GitConn is one SSH connection to a Git service as its admin; each command runs in a session of its own.
+type GitConn interface {
+	// Run runs one of Soft Serve's commands and answers what it printed; a failure carries what it printed on stderr.
+	Run(ctx context.Context, command string) (string, error)
+	Close() error
+}
+
+// sshGit is a GitConn over golang.org/x/crypto/ssh.
+type sshGit struct {
+	at     netip.AddrPort
+	client *ssh.Client
+}
+
+// dialGit connects to a Git service as its admin, checking its host key.
+func dialGit(ctx context.Context, server GitServer) (GitConn, error) {
 	ctx, cancel := context.WithTimeout(ctx, gitCommandLimit)
 	defer cancel()
 	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp4", server.At.String())
 	if err != nil {
-		return "", fail(protocol.CodeUnavailable, "the Git service on %s cannot be reached: %v", server.At, err)
+		return nil, fail(protocol.CodeUnavailable, "the Git service on %s cannot be reached: %v", server.At, err)
 	}
-	defer conn.Close()
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
 	config := &ssh.ClientConfig{User: "admin", Auth: []ssh.AuthMethod{ssh.PublicKeys(server.Admin)}, HostKeyCallback: ssh.FixedHostKey(server.HostKey)}
 	c, channels, requests, err := ssh.NewClientConn(conn, server.At.String(), config)
 	if err != nil {
-		return "", fail(protocol.CodeUnavailable, "the Git service on %s did not take the engine's admin key: %v", server.At, err)
+		_ = conn.Close()
+		return nil, fail(protocol.CodeUnavailable, "the Git service on %s did not take the engine's admin key: %v", server.At, err)
 	}
-	client := ssh.NewClient(c, channels, requests)
-	defer client.Close()
-	session, err := client.NewSession()
+	return &sshGit{at: server.At, client: ssh.NewClient(c, channels, requests)}, nil
+}
+
+func (g *sshGit) Run(ctx context.Context, command string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, gitCommandLimit)
+	defer cancel()
+	stop := context.AfterFunc(ctx, func() { _ = g.client.Close() })
+	defer stop()
+	session, err := g.client.NewSession()
 	if err != nil {
-		return "", fail(protocol.CodeUnavailable, "the Git service on %s: %v", server.At, err)
+		return "", fail(protocol.CodeUnavailable, "the Git service on %s: %v", g.at, err)
 	}
 	defer session.Close()
 	var stdout, stderr bytes.Buffer
@@ -180,9 +199,21 @@ func gitCommand(ctx context.Context, server GitServer, command string) (string, 
 		if said == "" {
 			said = err.Error()
 		}
-		return "", fail(protocol.CodeInternal, "the Git service on %s refused %q: %s", server.At, command, said)
+		return "", fail(protocol.CodeInternal, "the Git service on %s refused %q: %s", g.at, command, said)
 	}
 	return stdout.String(), nil
+}
+
+func (g *sshGit) Close() error { return g.client.Close() }
+
+// withGit runs f on one connection to a Git service.
+func (e *Engine) withGit(ctx context.Context, server GitServer, f func(run func(string) (string, error)) error) error {
+	conn, err := e.services.Git(ctx, server)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	return f(func(command string) (string, error) { return conn.Run(ctx, command) })
 }
 
 var (
@@ -221,15 +252,16 @@ func parseGitKey(text string) (string, error) {
 	return authorizedKey(key), nil
 }
 
-// gitUser is the Soft Serve user that holds a key: its access, then its name, so its access is in its name.
+// gitUser is the Soft Serve user that holds a key: its access, then its name.
 func gitUser(k gitKeyRecord) string {
 	return string(k.Access)[:1] + "-" + k.Name
 }
 
-// keyUser says whether a Soft Serve user is one gitUser names.
-func keyUser(user string) bool {
-	return strings.HasPrefix(user, "r-") || strings.HasPrefix(user, "w-")
-}
+// gitAdmin is the name of Soft Serve's first admin, the engine's admin key.
+const gitAdmin = "admin"
+
+// ownsRepositories is what Soft Serve says when it refuses to delete a user who owns a repository.
+const ownsRepositories = "user still owns repositories"
 
 // collabLevel is Soft Serve's level for a key's access.
 func collabLevel(access protocol.GitAccess) string {
@@ -256,10 +288,7 @@ func heldKeys(out string) []string {
 	return outputLines(keys)
 }
 
-// syncGit brings a running Git service in line with the record: each key a user of its own, collaborating on every
-// repository added with the key's access, each repository added made, and each one being removed deleted and then
-// forgotten. It reads what the service holds first and changes only what differs, so a sync cut off is finished by the
-// next; a repository the record never held is left alone.
+// syncGit brings a running Git service in line with the record, over one connection, changing only what differs.
 func (e *Engine) syncGit(ctx context.Context, server GitServer, namespace string) error {
 	keys, err := e.store.gitKeys(ctx, namespace)
 	if err != nil {
@@ -269,87 +298,23 @@ func (e *Engine) syncGit(ctx context.Context, server GitServer, namespace string
 	if err != nil {
 		return err
 	}
-	run := func(command string) (string, error) { return e.services.Git(ctx, server, command) }
-	wanted := map[string]gitKeyRecord{}
-	var users []string
-	for _, k := range keys {
-		wanted[gitUser(k)] = k
-		users = append(users, gitUser(k))
-	}
-	out, err := run("user list")
-	if err != nil {
-		return err
-	}
-	kept := map[string]bool{}
-	for _, user := range outputLines(out) {
-		if !keyUser(user) {
-			continue
+	var forgotten []string
+	err = e.withGit(ctx, server, func(run func(string) (string, error)) error {
+		wanted := map[string]gitKeyRecord{}
+		for _, k := range keys {
+			wanted[gitUser(k)] = k
 		}
-		if k, ok := wanted[user]; ok {
-			info, err := run("user info " + user)
-			if err != nil {
-				return err
-			}
-			if slices.Contains(heldKeys(info), k.Key) {
-				kept[user] = true
-				continue
-			}
-		}
-		if _, err := run("user delete " + user); err != nil {
+		if err := syncGitUsers(run, wanted); err != nil {
 			return err
 		}
-	}
-	for _, user := range users {
-		if !kept[user] {
-			if _, err := run(fmt.Sprintf("user create %s -k '%s'", user, wanted[user].Key)); err != nil {
-				return err
-			}
-		}
-	}
-	out, err = run("repo list --all")
+		forgotten, err = syncGitRepositories(run, repositories, keys)
+		return err
+	})
 	if err != nil {
 		return err
-	}
-	held := outputLines(out)
-	var removed []string
-	for _, r := range repositories {
-		exists := slices.Contains(held, r.Name)
-		switch {
-		case r.State == repositoryRemoving:
-			if exists {
-				if _, err := run("repo delete " + r.Name); err != nil {
-					return err
-				}
-			}
-			removed = append(removed, r.Name)
-			continue
-		case !exists:
-			if _, err := run("repo create " + r.Name + " -p"); err != nil {
-				return err
-			}
-		}
-		out, err := run("repo collab list " + r.Name)
-		if err != nil {
-			return err
-		}
-		collaborators := outputLines(out)
-		for _, user := range collaborators {
-			if _, ok := wanted[user]; keyUser(user) && !ok {
-				if _, err := run("repo collab remove " + r.Name + " " + user); err != nil {
-					return err
-				}
-			}
-		}
-		for _, user := range users {
-			if !slices.Contains(collaborators, user) {
-				if _, err := run("repo collab add " + r.Name + " " + user + " " + collabLevel(wanted[user].Access)); err != nil {
-					return err
-				}
-			}
-		}
 	}
 	return e.store.inTx(ctx, func(tx storeTx) error {
-		for _, name := range removed {
+		for _, name := range forgotten {
 			if err := tx.removeRepository(ctx, namespace, name); err != nil {
 				return err
 			}
@@ -358,12 +323,149 @@ func (e *Engine) syncGit(ctx context.Context, server GitServer, namespace string
 	})
 }
 
+// syncGitUsers keeps each recorded key's user with that key alone, and drops every other user but the admin first.
+func syncGitUsers(run func(string) (string, error), wanted map[string]gitKeyRecord) error {
+	out, err := run("user list")
+	if err != nil {
+		return err
+	}
+	users := slices.DeleteFunc(outputLines(out), func(user string) bool { return user == gitAdmin })
+	slices.SortStableFunc(users, func(a, b string) int {
+		_, wa := wanted[a]
+		_, wb := wanted[b]
+		switch {
+		case !wa && wb:
+			return -1
+		case wa && !wb:
+			return 1
+		}
+		return 0
+	})
+	kept := map[string]bool{}
+	for _, user := range users {
+		info, err := run("user info " + user)
+		if err != nil {
+			return err
+		}
+		held := heldKeys(info)
+		k, ok := wanted[user]
+		if !ok || !slices.Contains(held, k.Key) {
+			if err := dropGitUser(run, user, held, ok); err != nil {
+				return err
+			}
+			continue
+		}
+		for _, key := range held {
+			if key != k.Key {
+				if _, err := run(fmt.Sprintf("user remove-pubkey %s '%s'", user, key)); err != nil {
+					return err
+				}
+			}
+		}
+		kept[user] = true
+	}
+	for _, user := range slices.Sorted(maps.Keys(wanted)) {
+		if !kept[user] {
+			if _, err := run(fmt.Sprintf("user create %s -k '%s'", user, wanted[user].Key)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// dropGitUser takes every key from a user and deletes it; one owning a repository stays keyless, renamed if wanted.
+func dropGitUser(run func(string) (string, error), user string, held []string, nameWanted bool) error {
+	for _, key := range held {
+		if _, err := run(fmt.Sprintf("user remove-pubkey %s '%s'", user, key)); err != nil {
+			return err
+		}
+	}
+	_, err := run("user delete " + user)
+	if err == nil || !strings.Contains(err.Error(), ownsRepositories) {
+		return err
+	}
+	if nameWanted {
+		_, err = run("user set-username " + user + " removed-" + strings.ToLower(rand.Text()))
+		return err
+	}
+	return nil
+}
+
+// syncGitRepositories makes, deletes and sets collaborators of recorded repositories; it answers those to forget.
+func syncGitRepositories(run func(string) (string, error), repositories []repositoryRecord, keys []gitKeyRecord) ([]string, error) {
+	out, err := run("repo list --all")
+	if err != nil {
+		return nil, err
+	}
+	held := outputLines(out)
+	var forgotten []string
+	for _, r := range repositories {
+		exists := slices.Contains(held, r.Name)
+		switch {
+		case r.State == repositoryRemoving:
+			if exists {
+				if _, err := run("repo delete " + r.Name); err != nil {
+					return nil, err
+				}
+			}
+			forgotten = append(forgotten, r.Name)
+			continue
+		case !exists:
+			if _, err := run("repo create " + r.Name + " -p"); err != nil {
+				return nil, err
+			}
+		default:
+			owner, err := gitRepositoryOwner(run, r.Name)
+			if err != nil {
+				return nil, err
+			}
+			if owner != gitAdmin {
+				forgotten = append(forgotten, r.Name)
+				continue
+			}
+		}
+		out, err := run("repo collab list " + r.Name)
+		if err != nil {
+			return nil, err
+		}
+		for _, user := range outputLines(out) {
+			if _, err := run("repo collab remove " + r.Name + " " + user); err != nil {
+				return nil, err
+			}
+		}
+		for _, k := range keys {
+			if _, err := run("repo collab add " + r.Name + " " + gitUser(k) + " " + collabLevel(k.Access)); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return forgotten, nil
+}
+
+// gitRepositoryOwner is the user who owns a repository the Git service holds: the admin for one the engine made.
+func gitRepositoryOwner(run func(string) (string, error), repository string) (string, error) {
+	out, err := run("repo info " + repository)
+	if err != nil {
+		return "", err
+	}
+	for _, line := range outputLines(out) {
+		if owner, ok := strings.CutPrefix(line, "Owner:"); ok {
+			return strings.TrimSpace(owner), nil
+		}
+	}
+	return "", fail(protocol.CodeInternal, "the Git service's repo info %s names no owner", repository)
+}
+
 // gitReady waits until a started Git service takes the engine's admin key.
 func (e *Engine) gitReady(ctx context.Context, server GitServer) error {
 	ctx, cancel := context.WithTimeout(ctx, gitReadyLimit)
 	defer cancel()
 	for {
-		_, err := e.services.Git(ctx, server, "user list")
+		err := e.withGit(ctx, server, func(run func(string) (string, error)) error {
+			_, err := run("user list")
+			return err
+		})
 		if err == nil {
 			return nil
 		}
@@ -390,10 +492,24 @@ func (e *Engine) gitServer(ns namespaceRecord, rec serviceRecord) (GitServer, er
 	return GitServer{At: gitAddress(ns), HostKey: hostKey, Admin: admin}, nil
 }
 
-// gitUp brings a namespace's Git service in line with its record, recording it first when it is missing: its unit
-// started, or restarted when restart says the network was made again under it, then its keys and repositories
-// synced. A start or sync that fails stops the unit, so no service runs that the record does not describe.
+// gitUp starts or restarts a namespace's Git service and syncs it; a failure stops the unit and is recorded.
 func (e *Engine) gitUp(ctx context.Context, ns namespaceRecord, restart bool) error {
+	failure, err := e.gitComeUp(ctx, ns, restart)
+	return errors.Join(failure, err)
+}
+
+// gitComeUp is gitUp's two outcomes apart: why the service did not come up, and a failure to record it.
+func (e *Engine) gitComeUp(ctx context.Context, ns namespaceRecord, restart bool) (failure, err error) {
+	if failure = e.gitStart(ctx, ns, restart); failure != nil {
+		failure = errors.Join(failure, e.services.Containers.Stop(ctx, serviceUnit(ns.Name, protocol.ServiceGit)))
+	}
+	return failure, e.store.inTx(ctx, func(tx storeTx) error {
+		return tx.setServiceFailed(ctx, ns.Name, protocol.ServiceGit, failure != nil)
+	})
+}
+
+// gitStart is gitUp without recording its failure.
+func (e *Engine) gitStart(ctx context.Context, ns namespaceRecord, restart bool) error {
 	rec, found, err := e.store.service(ctx, ns.Name, protocol.ServiceGit)
 	if err != nil {
 		return err
@@ -458,17 +574,17 @@ func (e *Engine) gitUp(ctx context.Context, ns namespaceRecord, restart bool) er
 	return nil
 }
 
-// gitUpWhenRecorded brings a namespace's Git service up when the namespace records one.
+// gitUpWhenRecorded brings a namespace's Git service up when it records one, failing only to record its failure.
 func (e *Engine) gitUpWhenRecorded(ctx context.Context, ns namespaceRecord, restart bool) error {
 	_, found, err := e.store.service(ctx, ns.Name, protocol.ServiceGit)
 	if err != nil || !found {
 		return err
 	}
-	return e.gitUp(ctx, ns, restart)
+	_, err = e.gitComeUp(ctx, ns, restart)
+	return err
 }
 
-// applyGit syncs a namespace's Git service with its record when the service runs; one that does not is synced as it
-// starts.
+// applyGit syncs a namespace's Git service with its record when the service runs.
 func (e *Engine) applyGit(ctx context.Context, ns namespaceRecord, rec serviceRecord) error {
 	state, err := e.serviceState(ctx, serviceUnit(ns.Name, protocol.ServiceGit))
 	if err != nil || state != protocol.ServiceRunning {
@@ -481,16 +597,14 @@ func (e *Engine) applyGit(ctx context.Context, ns namespaceRecord, rec serviceRe
 	return e.syncGit(ctx, server, ns.Name)
 }
 
-// gitNotApplied rewords a failure to sync a namespace's Git service after a change the record holds: it says what
-// was recorded and how to finish.
+// gitNotApplied rewords a failure to sync a namespace's Git service after a change the record holds.
 func gitNotApplied(err error, recorded, namespace string) error {
 	return reworded(err, func(message string) string {
 		return fmt.Sprintf("%s, but namespace %s's Git service did not take it: %s. To finish, run the same command again", recorded, namespace, message)
 	})
 }
 
-// gitRequest is what a repository or key request starts from: the namespace, under the lock, and its Git service's
-// record.
+// gitRequest reads the namespace a repository or key request names, and its Git service's record.
 func (e *Engine) gitRequest(ctx context.Context, name string) (namespaceRecord, serviceRecord, error) {
 	ns, err := e.recorded(ctx, name)
 	if err != nil {
@@ -529,9 +643,7 @@ func (e *Engine) Repositories(ctx context.Context, name string) ([]protocol.Repo
 	return e.repositoryList(ctx, ns)
 }
 
-// AddRepository records a repository of a namespace's Git service, and has a running service make it; a stopped one
-// makes it as it starts. A repository the namespace holds is answered as it is. One still being removed while the
-// service is stopped is refused, since its removal is finished only by the service.
+// AddRepository records a repository of a namespace's running Git service, refusing a name a key pushed, and makes it.
 func (e *Engine) AddRepository(ctx context.Context, name, repository string) ([]protocol.Repository, error) {
 	if err := checkName(name); err != nil {
 		return nil, err
@@ -549,18 +661,41 @@ func (e *Engine) AddRepository(ctx context.Context, name, repository string) ([]
 	if err != nil {
 		return nil, err
 	}
+	if slices.Contains(records, repositoryRecord{Name: repository, State: repositoryAdded}) {
+		return e.repositoryList(ctx, ns)
+	}
+	state, err := e.serviceState(ctx, serviceUnit(name, protocol.ServiceGit))
+	if err != nil {
+		return nil, err
+	}
+	if state != protocol.ServiceRunning {
+		return nil, fail(protocol.CodeConflict, "namespace %s's Git service does not run, and a repository is added only to a running one: start it with autark8s-dev service start git --namespace %s, then add %s again",
+			name, name, repository)
+	}
+	server, err := e.gitServer(ns, rec)
+	if err != nil {
+		return nil, err
+	}
 	if slices.Contains(records, repositoryRecord{Name: repository, State: repositoryRemoving}) {
-		state, err := e.serviceState(ctx, serviceUnit(name, protocol.ServiceGit))
-		if err != nil {
+		if err := e.syncGit(ctx, server, name); err != nil {
 			return nil, err
 		}
-		if state != protocol.ServiceRunning {
-			return nil, fail(protocol.CodeConflict, "repository %s of namespace %s is still being removed: start the Git service with autark8s-dev service start git --namespace %s, which finishes it, then add it again",
-				repository, name, name)
+	}
+	var owner string
+	err = e.withGit(ctx, server, func(run func(string) (string, error)) error {
+		out, err := run("repo list --all")
+		if err != nil || !slices.Contains(outputLines(out), repository) {
+			return err
 		}
-		if err := e.applyGit(ctx, ns, rec); err != nil {
-			return nil, err
-		}
+		owner, err = gitRepositoryOwner(run, repository)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	if owner != "" && owner != gitAdmin {
+		return nil, fail(protocol.CodeConflict, "repository %s of namespace %s was made by a push of the Git key whose user is %s, and is that key's: choose another name, or have that key delete it with ssh -p %d git@%s repo delete %s",
+			repository, name, owner, GitPort, gitAddress(ns).Addr(), repository)
 	}
 	if err := e.store.inTx(ctx, func(tx storeTx) error { return tx.putRepository(ctx, name, repository, repositoryAdded) }); err != nil {
 		return nil, err

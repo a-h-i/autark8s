@@ -99,6 +99,7 @@ var migrations = []string{
 		namespace TEXT NOT NULL REFERENCES namespaces (name),
 		kind      TEXT NOT NULL CHECK (kind IN ('dns', 'git')),
 		secret    TEXT NOT NULL,
+		failed    INTEGER NOT NULL DEFAULT 0 CHECK (failed IN (0, 1)),
 		PRIMARY KEY (namespace, kind)
 	) STRICT;
 	INSERT INTO services_next (namespace, kind, secret) SELECT namespace, kind, tsig_secret FROM services;
@@ -632,11 +633,13 @@ type serviceRecord struct {
 	// Secret is the DNS service's TSIG secret, or the seed of the Git service's admin key, in base64.
 	Secret string
 	Zones  []string
+	// Failed says the service did not come up the last time its namespace's network was made, or it was started.
+	Failed bool
 }
 
 // services reads every service, or one namespace's when it is named, by namespace and kind, each with its zones.
 func (r reader) services(ctx context.Context, namespace string) ([]serviceRecord, error) {
-	rows, err := r.q.QueryContext(ctx, `SELECT s.namespace, s.kind, s.secret, z.zone
+	rows, err := r.q.QueryContext(ctx, `SELECT s.namespace, s.kind, s.secret, s.failed, z.zone
 		FROM services s LEFT JOIN zones z ON z.namespace = s.namespace AND z.kind = s.kind
 		WHERE ? = '' OR s.namespace = ? ORDER BY s.namespace, s.kind, z.zone`, namespace, namespace)
 	if err != nil {
@@ -647,7 +650,7 @@ func (r reader) services(ctx context.Context, namespace string) ([]serviceRecord
 	for rows.Next() {
 		var s serviceRecord
 		var zone sql.NullString
-		if err := rows.Scan(&s.Namespace, &s.Kind, &s.Secret, &zone); err != nil {
+		if err := rows.Scan(&s.Namespace, &s.Kind, &s.Secret, &s.Failed, &zone); err != nil {
 			return nil, err
 		}
 		if n := len(records); n == 0 || records[n-1].Namespace != s.Namespace || records[n-1].Kind != s.Kind {
@@ -695,6 +698,11 @@ func (r reader) zoneOwners(ctx context.Context) (map[string]string, error) {
 
 func (t storeTx) insertService(ctx context.Context, s serviceRecord) error {
 	_, err := t.tx.ExecContext(ctx, "INSERT INTO services (namespace, kind, secret) VALUES (?, ?, ?)", s.Namespace, string(s.Kind), s.Secret)
+	return err
+}
+
+func (t storeTx) setServiceFailed(ctx context.Context, namespace string, kind protocol.ServiceKind, failed bool) error {
+	_, err := t.tx.ExecContext(ctx, "UPDATE services SET failed = ? WHERE namespace = ? AND kind = ?", failed, namespace, string(kind))
 	return err
 }
 

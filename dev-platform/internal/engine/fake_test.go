@@ -824,7 +824,7 @@ func newWorld(t *testing.T) *world {
 		Dir:        filepath.Join(w.dir, "state", "services"),
 		Free:       w.containers.free,
 		Answers:    w.containers.answers,
-		Git:        w.containers.git.run,
+		Git:        w.containers.git.dial,
 	}
 	w.netSock = filepath.Join(w.dir, "net.sock")
 	listener, err := net.Listen("unix", w.netSock)

@@ -26,14 +26,14 @@ type ServiceHost struct {
 	Free func(netip.AddrPort) error
 	// Answers waits until a DNS server answers on an address's port, and fails when none does in time.
 	Answers func(context.Context, netip.AddrPort) error
-	// Git runs one of Soft Serve's commands on a Git service as its admin, and answers what it printed.
-	Git func(context.Context, GitServer, string) (string, error)
+	// Git connects to a Git service as its admin.
+	Git func(context.Context, GitServer) (GitConn, error)
 }
 
 // NewServiceHost runs services as Podman containers in units of the user's systemd session, with their files in a
 // folder of the engine's state and their containers' IDs in its runtime folder.
 func NewServiceHost(state, runtime string) ServiceHost {
-	return ServiceHost{Containers: Podman{Runtime: runtime}, Dir: filepath.Join(state, "services"), Free: portFree, Answers: dnsAnswers, Git: gitCommand}
+	return ServiceHost{Containers: Podman{Runtime: runtime}, Dir: filepath.Join(state, "services"), Free: portFree, Answers: dnsAnswers, Git: dialGit}
 }
 
 func checkKind(kind protocol.ServiceKind) error {
@@ -350,6 +350,9 @@ func (e *Engine) StopService(ctx context.Context, name string, kind protocol.Ser
 	if err := e.services.Containers.Stop(ctx, serviceUnit(name, kind)); err != nil {
 		return protocol.Service{}, err
 	}
+	if err := e.store.inTx(ctx, func(tx storeTx) error { return tx.setServiceFailed(ctx, name, kind, false) }); err != nil {
+		return protocol.Service{}, err
+	}
 	return e.serviceView(ctx, name, kind, false)
 }
 
@@ -451,6 +454,9 @@ func (e *Engine) serviceView(ctx context.Context, name string, kind protocol.Ser
 	}
 	if s.State == "" {
 		s.State = protocol.ServiceStopped
+	}
+	if rec.Failed && s.State == protocol.ServiceStopped {
+		s.State = protocol.ServiceFailed
 	}
 	if kind == protocol.ServiceGit {
 		at := gitAddress(ns)
