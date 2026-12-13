@@ -61,13 +61,14 @@ The tag is the only version.
 - Watch the `release` workflow of the tag. On success there is a GitHub release for it, marked prerelease for a `-rc.N` tag.
 - A failure before publishing: fix the cause and re-run the workflow. A published release never changes: a mistake in it ships as a patch.
 - The `website` job sends the release event to the website, only for a published release. If it fails, run the website's own workflow by hand.
+- For `vX.Y.0`, the `release-branch` job cuts `release/vX.Y` at the tag and starts the VM workflows on it, so the line's patches have a branch. When it fails: [Cutting a branch](release-flow.md#cutting-a-branch).
 - The `reference-update` job opens a pull request into `main` that moves `examples/reference` to the release with its own `autark8s update`. What to do with it: [Release flow](release-flow.md#5-releasing-step-by-step), step 5.
 - A release below the highest published full release is not marked Latest on GitHub: the marker stays on the highest.
-- Once only: the variable `RELEASE_APP_CLIENT_ID` and the secret `RELEASE_APP_PRIVATE_KEY` of the GitHub App `autark8s-release` must be set on this repo, and the app installed on it with `contents: write` and `pull-requests: write`.
+- Once only: the variable `RELEASE_APP_CLIENT_ID` and the secret `RELEASE_APP_PRIVATE_KEY` of the GitHub App `autark8s-release` must be set on this repo, and the app installed on it with `contents: write`, `pull-requests: write` and `actions: write`.
 
 ## 6. Cutting a patch
 
-A patch, `vX.Y.Z` with `Z` above 0, is tagged on its line's branch, `release/vX.Y`. [The release flow](release-flow.md#7-release-branches) says what a patch carries and how a fix reaches the branch.
+A patch, `vX.Y.Z` with `Z` above 0, is always tagged on its line's branch, `release/vX.Y`, which the release workflow cut when `vX.Y.0` was published. [The release flow](release-flow.md#7-release-branches) says what a patch carries and how a fix reaches the branch.
 
 1. **The cherry-picks are merged** into `release/vX.Y`, each by its pull request ([Backporting a fix](release-flow.md#8-backporting-a-fix)).
 2. **Prepare it on the branch:** sections 2 to 4, with `release/vX.Y` in place of `main`. `scripts/prepare-release` takes the branch's own `next.md`.
