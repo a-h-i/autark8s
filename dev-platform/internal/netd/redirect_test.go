@@ -105,3 +105,61 @@ func TestRemoveNetworkTakesItsDNSRedirect(t *testing.T) {
 		}
 	}
 }
+
+func TestRemoveDNSRedirectTakesTheTableOfABridgeThatIsGone(t *testing.T) {
+	for _, bridge := range []string{"gone", "half made"} {
+		sys, m := madeNetwork(t)
+		ctx := context.Background()
+		_, err := m.RedirectDNS(ctx, 0, testUID, redirectSpec("198.51.100.1:10053"))
+		must(t, err)
+		for name := range sys.links {
+			delete(sys.links, name)
+		}
+		if bridge == "half made" {
+			sys.links["a8s0"] = &Link{Name: "a8s0", Kind: protocol.KindBridge}
+		}
+		must(t, m.RemoveDNSRedirect(ctx, 0, testUID))
+		if len(sys.redirects) != 0 {
+			t.Errorf("bridge %s: redirects left %v", bridge, sys.redirects)
+		}
+	}
+}
+
+func TestANewNetworkStartsWithNoDNSRedirect(t *testing.T) {
+	for _, bridge := range []string{"gone", "half made"} {
+		sys, m := madeNetwork(t)
+		ctx := context.Background()
+		_, err := m.RedirectDNS(ctx, 0, testUID, redirectSpec("198.51.100.1:10053"))
+		must(t, err)
+		for name := range sys.links {
+			delete(sys.links, name)
+		}
+		if bridge == "half made" {
+			sys.links["a8s0"] = &Link{Name: "a8s0", Kind: protocol.KindBridge}
+		}
+		_, err = m.CreateNetwork(ctx, 0, testUID, networkSpec("203.0.113.1/24"))
+		must(t, err)
+		if len(sys.redirects) != 0 {
+			t.Errorf("bridge %s: the new network inherited %v", bridge, sys.redirects)
+		}
+	}
+}
+
+func TestTheRedirectsGatewayIsNotRemovedFromUnderIt(t *testing.T) {
+	sys, m := madeNetwork(t)
+	ctx := context.Background()
+	_, err := m.CreateNetwork(ctx, 0, testUID, networkSpec("198.51.100.1/24", "203.0.113.1/24"))
+	must(t, err)
+	_, err = m.RedirectDNS(ctx, 0, testUID, redirectSpec("198.51.100.1:10053"))
+	must(t, err)
+	_, err = m.CreateNetwork(ctx, 0, testUID, networkSpec("203.0.113.1/24"))
+	wantError(t, err, protocol.CodeConflict, "198.51.100.1:10053 is where network 0's DNS is redirected: remove the redirect first")
+	if got := sys.links["a8s0"].Addresses; !reflect.DeepEqual(got, prefixes("198.51.100.1/24", "203.0.113.1/24")) {
+		t.Errorf("a refused request changed the gateways to %v", got)
+	}
+	_, err = m.CreateNetwork(ctx, 0, testUID, networkSpec("198.51.100.1/24"))
+	must(t, err)
+	must(t, m.RemoveDNSRedirect(ctx, 0, testUID))
+	_, err = m.CreateNetwork(ctx, 0, testUID, networkSpec("203.0.113.1/24"))
+	must(t, err)
+}

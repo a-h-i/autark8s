@@ -137,8 +137,26 @@ func TestTheRequestsOnARealKernel(t *testing.T) {
 		}
 	}
 
+	if to, err := sys.DNSRedirect(ctx, "autark8s_dev_0_dns"); err != nil || to != netip.MustParseAddrPort("198.51.100.1:10053") {
+		t.Errorf("the redirect read back is %v, %v", to, err)
+	}
+	if to, err := sys.DNSRedirect(ctx, "autark8s_dev_9_dns"); err != nil || to.IsValid() {
+		t.Errorf("a missing table reads as %v, %v", to, err)
+	}
+	_, err = m.CreateNetwork(ctx, 0, 0, networkSpec("203.0.113.1/24"))
+	wantError(t, err, protocol.CodeConflict, "198.51.100.1:10053 is where network 0's DNS is redirected")
+
 	_, err = m.CreateNetwork(ctx, 1, 0, networkSpec("198.51.100.129/25"))
 	wantError(t, err, protocol.CodeConflict, "overlaps the route 198.51.100.0/24 on a8s0")
+
+	// A redirect table left by a network whose bridge was deleted behind the daemon is not inherited.
+	must(t, sys.SetDNSRedirect(ctx, "autark8s_dev_2_dns", "a8s2", netip.MustParseAddrPort("203.0.113.1:10053")))
+	_, err = m.CreateNetwork(ctx, 2, 0, networkSpec("203.0.113.1/24"))
+	must(t, err)
+	if to, err := sys.DNSRedirect(ctx, "autark8s_dev_2_dns"); err != nil || to.IsValid() {
+		t.Errorf("a new network inherited the redirect %v, %v", to, err)
+	}
+	must(t, m.RemoveNetwork(ctx, 2, 0))
 
 	must(t, m.Detach(ctx, 0, 4000, 1, 0))
 	if detached := tool("bridge", "-json", "vlan", "show", "dev", "a8s0-h1"); strings.Contains(detached, `"vlan":4000`) {

@@ -89,6 +89,8 @@ type System interface {
 	SetDNSRedirect(ctx context.Context, table, bridge string, to netip.AddrPort) error
 	// DeleteDNSRedirect deletes the table; a missing one is deleted.
 	DeleteDNSRedirect(ctx context.Context, table string) error
+	// DNSRedirect reads where the table sends DNS; without the table it is the zero AddrPort.
+	DNSRedirect(ctx context.Context, table string) (netip.AddrPort, error)
 	// AllowDockerForward lets Docker's forward chain pass a bridge's traffic; it does nothing without the chain.
 	AllowDockerForward(ctx context.Context, bridge string) error
 	DisallowDockerForward(ctx context.Context, bridge string) error

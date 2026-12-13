@@ -389,6 +389,57 @@ func (l *Linux) DeleteDNSRedirect(ctx context.Context, table string) error {
 	return err
 }
 
+func (l *Linux) DNSRedirect(ctx context.Context, table string) (netip.AddrPort, error) {
+	var tables struct {
+		Nftables []struct {
+			Table *struct {
+				Name string `json:"name"`
+			} `json:"table"`
+		} `json:"nftables"`
+	}
+	if err := l.readJSON(ctx, &tables, "nft", "--json", "list", "tables", "ip"); err != nil {
+		return netip.AddrPort{}, err
+	}
+	found := false
+	for _, o := range tables.Nftables {
+		found = found || (o.Table != nil && o.Table.Name == table)
+	}
+	if !found {
+		return netip.AddrPort{}, nil
+	}
+	var rules struct {
+		Nftables []struct {
+			Rule *struct {
+				Expr []struct {
+					DNAT *struct {
+						Addr string `json:"addr"`
+						Port uint16 `json:"port"`
+					} `json:"dnat"`
+				} `json:"expr"`
+			} `json:"rule"`
+		} `json:"nftables"`
+	}
+	if err := l.readJSON(ctx, &rules, "nft", "--json", "list", "table", "ip", table); err != nil {
+		return netip.AddrPort{}, err
+	}
+	for _, o := range rules.Nftables {
+		if o.Rule == nil {
+			continue
+		}
+		for _, e := range o.Rule.Expr {
+			if e.DNAT == nil {
+				continue
+			}
+			addr, err := netip.ParseAddr(e.DNAT.Addr)
+			if err != nil {
+				return netip.AddrPort{}, fmt.Errorf("nft: the table %s sends DNS to %q", table, e.DNAT.Addr)
+			}
+			return netip.AddrPortFrom(addr, e.DNAT.Port), nil
+		}
+	}
+	return netip.AddrPort{}, nil
+}
+
 func (l *Linux) AllowDockerForward(ctx context.Context, bridge string) error {
 	return l.changeDockerRules(ctx, bridge, "-I")
 }

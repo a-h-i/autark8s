@@ -239,6 +239,10 @@ func (f *fakeSystem) DeleteDNSRedirect(ctx context.Context, table string) error 
 	return nil
 }
 
+func (f *fakeSystem) DNSRedirect(_ context.Context, table string) (netip.AddrPort, error) {
+	return f.redirects[table].to, nil
+}
+
 func (f *fakeSystem) AllowDockerForward(ctx context.Context, bridge string) error {
 	if err := f.step(ctx, "AllowDockerForward"); err != nil {
 		return err
