@@ -91,3 +91,28 @@ func TestIsLeftoverHoldsOnlyAnUnmarkedLinkOfItsKindWithNothingOnIt(t *testing.T)
 		}
 	}
 }
+
+func TestTheOwnerReadersRefuseAUIDNotWrittenAsTheAliasesWriteIt(t *testing.T) {
+	readers := map[string]func(string) (uint32, bool){"NetworkOwner": NetworkOwner, "UplinkOwner": UplinkOwner}
+	prefixes := map[string]string{"NetworkOwner": "autark8s-dev network uid=", "UplinkOwner": "autark8s-dev uplink uid="}
+	for name, read := range readers {
+		for _, uid := range []string{"1000x", "1000\n", "+1000", "-1", " 1000", "1000 ", "01000", "4294967296", ""} {
+			if _, marked := read(prefixes[name] + uid); marked {
+				t.Errorf("%s(%q) is marked", name, prefixes[name]+uid)
+			}
+		}
+	}
+}
+
+func TestTheNameParsersRefuseTrailingText(t *testing.T) {
+	for _, name := range []string{"a8s7-h1x", "a8s7-h1\n", "a8s7-h1 ", "a8s7-h1.4000"} {
+		if _, _, ok := ParseTapName(name); ok {
+			t.Errorf("ParseTapName(%q) reads a tap", name)
+		}
+	}
+	for _, name := range []string{"a8s7.4000x", "a8s7.4000\n", "a8s7.4000 ", "a8s7.4000-h1"} {
+		if _, _, ok := ParseVLANName(name); ok {
+			t.Errorf("ParseVLANName(%q) reads a VLAN interface", name)
+		}
+	}
+}
