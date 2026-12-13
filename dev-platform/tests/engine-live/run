@@ -104,6 +104,12 @@
 #   removing the namespace removes it
 # - its network removed behind the engine and made again, the service is started again and still serves its repository
 # - a server of the namespace clones a repository through its gateway, with a key registered for it
+# - a read key that pushed a new repository is removed, and refused; the service then stops and starts
+# - a key that renamed its own user is removed, and refused
+# - a write key raises a read key to write, and the next sync sets it back
+# - `repo add` of a name a key pushed is refused
+# - with the Git service failing to come up, its image removed, a server of the namespace still starts and the
+#   service is listed as failed
 # - after both namespaces are removed: no Git unit, container or files; the image is kept
 #
 # Then it removes what it made: its namespaces and their servers, the engine's units and binary, the record when it
@@ -1016,6 +1022,26 @@ pushes() {
   git -C "$work/repo" rev-parse HEAD | tee "$gitkeys/last-commit"
 }
 
+# pushes_new <key> <namespace> <gateway> <repository>: whether the key pushes a commit to a repository that does not
+# exist, which makes it.
+pushes_new() {
+  local work
+  work=$(mktemp -d "$gitkeys/work.XXXXXX") || return 1
+  git init --quiet -b main "$work/repo" || return 1
+  echo "$RANDOM$RANDOM" >"$work/repo/file" && git -C "$work/repo" add file || return 1
+  git_as "$1" "$2" -C "$work/repo" commit --quiet -m "engine-live $1" || return 1
+  git_as "$1" "$2" -C "$work/repo" push --quiet "$(repo_url "$3" "$4")" main
+}
+
+# soft_as <key> <namespace> <gateway> <command...>: whether Soft Serve runs one of its commands for the key.
+soft_as() {
+  local key=$1 hosts
+  hosts=$(known_hosts "$2") || return 1
+  shift 3 || return 1
+  ssh -F /dev/null -i "$gitkeys/$key" -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes -o ConnectTimeout=5 \
+    -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$hosts" -o GlobalKnownHostsFile=/dev/null -p "$git_port" "$1" "${@:2}"
+}
+
 # clones <key|none> <namespace> <gateway> <repository> <commit>: whether the key clones the repository, at the commit.
 clones() {
   local work
@@ -1207,7 +1233,7 @@ fi
 rm -f "$key" "$key.pub" "$state/known_hosts"
 ssh-keygen -q -t ed25519 -N '' -C engine-live -f "$key" || die "ssh-keygen failed"
 rm -rf "$gitkeys" && mkdir -m 700 "$gitkeys" || die "$gitkeys could not be made"
-for name in writer reader stranger other server-key; do
+for name in writer reader stranger other server-key pusher renamer; do
   ssh-keygen -q -t ed25519 -N '' -C "engine-live-$name" -f "$gitkeys/$name" || die "ssh-keygen failed"
 done
 say "building the network daemon, the engine and the CLI"
@@ -1329,6 +1355,30 @@ check "it runs in a new container" test "$(podman container inspect --format '{{
 check "its host key is the same" test "$(cat "$(known_hosts "$a")")" = "$hosts_a"
 check "ssh-keyscan finds it" keyscan_agrees "$a" "$ga"
 check "the read key clones app, at the commit pushed before the stop" clones reader "$a" "$ga" app "$commit_a"
+check "add a read key pusher" cli git-key add pusher --namespace "$a" --key "$gitkeys/pusher.pub" --access read
+check "the read key pusher pushes a new repository, scratch" pushes_new pusher "$a" "$ga" scratch
+check "remove the key pusher, which owns scratch" cli git-key rm pusher --namespace "$a"
+check_not "pusher cannot clone scratch" clones pusher "$a" "$ga" scratch x
+check_not "pusher cannot clone app" clones pusher "$a" "$ga" app "$commit_a"
+check "pusher gets no repository list" lists_nothing pusher "$ga"
+check "stop $a's Git service" cli service stop git --namespace "$a"
+check "start it" cli service start git --namespace "$a"
+check "it runs" git_runs "$a"
+check "add a read key renamer" cli git-key add renamer --namespace "$a" --key "$gitkeys/renamer.pub" --access read
+check "renamer renames its own Soft Serve user" soft_as renamer "$a" "$ga" set-username engine-live-renamed
+check "renamer still clones app" clones renamer "$a" "$ga" app "$commit_a"
+check "remove the key renamer" cli git-key rm renamer --namespace "$a"
+check_not "renamer cannot clone app" clones renamer "$a" "$ga" app "$commit_a"
+check "the write key takes the read key off app" soft_as writer "$a" "$ga" repo collab remove app r-flux
+check "and adds it back as read-write" soft_as writer "$a" "$ga" repo collab add app r-flux read-write
+check "the read key pushes to app until the next sync" pushes reader "$a" "$ga" app
+commit_a=$(cat "$gitkeys/last-commit" 2>/dev/null)
+check "start the running service, which syncs it" cli service start git --namespace "$a"
+check_not "the read key's push is refused again" pushes reader "$a" "$ga" app
+check "the read key still clones app" clones reader "$a" "$ga" app "$commit_a"
+check "the write key pushes a new repository, pushed" pushes_new writer "$a" "$ga" pushed
+check "repo add of the pushed name is refused, naming the cause" refused_with "made by a push" repo add pushed --namespace "$a"
+check_not "repo ls does not list it" prints pushed repo ls --namespace "$a"
 check "start $b's Git service" cli service start git --namespace "$b"
 check "add repository app to $b" cli repo add app --namespace "$b"
 check "add the server's key to $b, as write" cli git-key add server --namespace "$b" --key "$gitkeys/server-key.pub" --access write
@@ -1555,10 +1605,16 @@ check "s1 is listed as stopped" server_is "$s1" stopped
 check "a reset of the stopped s1 is refused, saying to start it" refused_reset "$s1"
 check "s1 is still stopped" server_is "$s1" stopped
 check_not "s1's VM is gone" vm_runs "$s1"
+check "stop $b's Git service" cli service stop git --namespace "$b"
+check "remove the Git service's image, as a prune does, so the service fails to come up" podman rmi "$git_image"
 net_b=$(network_of "$b")
 check "the network daemon removes network $net_b" as_member curl --silent --fail --unix-socket "$socket" -X DELETE "http://autark8s-dev/v1/networks/$net_b"
 check "start s1" cli server start "$s1"
 check "start s1 again" cli server start "$s1"
+check "$b's Git service is listed as failed" test "$(cli service show git --namespace "$b" --json | jq -r .state)" = failed
+check "pull the Git service's image again" podman pull --quiet "$git_image"
+check "start $b's Git service" cli service start git --namespace "$b"
+check "it runs" git_runs "$b"
 check "$b's bridge holds $b_gateway again" bridge_holds "$(network_of "$b")" "$b_gateway"
 check "s1 answers SSH again" wait_ssh "$s1_address"
 check "the file written before the stop is there" on "$s1_address" grep -qx engine-live /root/marker
