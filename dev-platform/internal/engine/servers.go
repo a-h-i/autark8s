@@ -149,6 +149,9 @@ func (e *Engine) CreateServer(ctx context.Context, spec protocol.ServerSpec) (pr
 	if err := e.checkSpec(&spec); err != nil {
 		return protocol.Server{}, err
 	}
+	if err := e.pullImage(ctx); err != nil {
+		return protocol.Server{}, err
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	r, held, found, err := e.heldServer(ctx, spec)
@@ -491,8 +494,8 @@ func (e *Engine) finish(ctx context.Context, r *serverRecord) error {
 	return e.store.inTx(ctx, func(tx storeTx) error { return tx.setServerState(ctx, r.ID, r.State) })
 }
 
-// start makes the server's namespace's network and its uplink when missing, puts the uplink on the vSwitches the server
-// is attached to, and starts its VM when it does not run.
+// start makes the server's namespace's network and its uplink when missing, starts its namespace's DNS service when it
+// does not run, puts the uplink on the vSwitches the server is attached to, and starts its VM when it does not run.
 func (e *Engine) start(ctx context.Context, r serverRecord) error {
 	states, err := e.vms.States(ctx, []string{r.ID})
 	if err != nil {
@@ -503,6 +506,9 @@ func (e *Engine) start(ctx context.Context, r serverRecord) error {
 	}
 	network, err := e.ensureNetwork(ctx, r.Spec.Namespace)
 	if err != nil {
+		return err
+	}
+	if err := e.ensureService(ctx, r.Spec.Namespace); err != nil {
 		return err
 	}
 	uplink, err := e.networks.CreateUplink(ctx, network, r.Host)
@@ -586,6 +592,9 @@ func (e *Engine) Server(ctx context.Context, id string) (protocol.Server, error)
 // StartServer starts a server's VM, finishing its creation first when that was cut off. A server that runs is
 // answered as it is.
 func (e *Engine) StartServer(ctx context.Context, id string) (protocol.Server, error) {
+	if err := e.pullImage(ctx); err != nil {
+		return protocol.Server{}, err
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	r, err := e.recordedServer(ctx, id)
@@ -632,6 +641,9 @@ func (e *Engine) StopServer(ctx context.Context, id string) (protocol.Server, er
 // through its QMP socket, or when that fails, by cutting its power and starting it again. A server that does not run
 // is refused.
 func (e *Engine) ResetServer(ctx context.Context, id string) (protocol.Server, error) {
+	if err := e.pullImage(ctx); err != nil {
+		return protocol.Server{}, err
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	r, err := e.recordedServer(ctx, id)

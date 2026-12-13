@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -55,8 +54,9 @@ func serviceUnit(namespace string, kind protocol.ServiceKind) string {
 	return "autark8s-dev-" + string(kind) + "-" + namespace + ".service"
 }
 
-// Podman runs containers with Podman, as transient units of the user's systemd session.
-type Podman struct{}
+// Podman runs containers with Podman, as transient units of the user's systemd session, with each container's ID in a
+// file of Runtime.
+type Podman struct{ Runtime string }
 
 // containerOptions confine a container: no capabilities, no new privileges, a read-only root, an image only from the
 // user's store, and each mounted folder labelled for this container alone.
@@ -115,23 +115,20 @@ func (Podman) Check(ctx context.Context, c Container) error {
 }
 
 // Start runs the container under conmon, which tells systemd once the container runs; stopping the unit removes the
-// container.
-func (Podman) Start(ctx context.Context, unit string, c Container) error {
+// container. systemd starts a container that failed again, up to five times a minute.
+func (p Podman) Start(ctx context.Context, unit string, c Container) error {
 	path, err := exec.LookPath("podman")
 	if err != nil {
 		return fail(protocol.CodeUnsupported, "Podman is not installed: podman is not on the PATH (install the package podman)")
 	}
 	name := strings.TrimSuffix(unit, ".service")
-	runtime := os.Getenv("XDG_RUNTIME_DIR")
-	if runtime == "" {
-		return fail(protocol.CodeInternal, "XDG_RUNTIME_DIR is not set")
-	}
-	cid := filepath.Join(runtime, "autark8s-dev", name+".cid")
+	cid := filepath.Join(p.Runtime, name+".cid")
 	remove := fmt.Sprintf("%s rm --force --ignore --volumes --cidfile=%s", path, cid)
 	_ = systemctl(ctx, "reset-failed", unit)
 	args := append([]string{"--user", "--quiet", "--unit=" + unit, "--description=A service of the autark8s dev platform",
 		"--property=Type=notify", "--property=NotifyAccess=all", "--property=KillMode=mixed", "--property=Delegate=yes",
-		"--property=TimeoutStopSec=20", "--property=ExecStop=" + remove, "--property=ExecStopPost=-" + remove, "--",
+		"--property=TimeoutStopSec=20", "--property=Restart=on-failure", "--property=RestartSec=2",
+		"--property=StartLimitIntervalSec=60", "--property=StartLimitBurst=5", "--property=ExecStop=" + remove, "--property=ExecStopPost=-" + remove, "--",
 		path, "run", "--name=" + name, "--cidfile=" + cid, "--replace", "--rm", "--cgroups=split", "--sdnotify=conmon",
 		"--detach", "--network=host", "--log-driver=passthrough"}, containerOptions(c)...)
 	args = append(args, c.Command[1:]...)

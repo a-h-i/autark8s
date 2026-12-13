@@ -963,6 +963,8 @@ type fakeContainers struct {
 	// answering are the addresses where a started DNS service listens.
 	answering map[netip.AddrPort]string
 	pulls     int
+	// pulling, when set, is closed as the next pull begins, which then waits for release.
+	pulling, release chan struct{}
 }
 
 func newFakeContainers() *fakeContainers {
@@ -984,6 +986,14 @@ func (c *fakeContainers) Present(_ context.Context, image string) (bool, error) 
 func (c *fakeContainers) Pull(_ context.Context, image string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.pulling != nil {
+		pulling, release := c.pulling, c.release
+		c.pulling = nil
+		c.mu.Unlock()
+		close(pulling)
+		<-release
+		c.mu.Lock()
+	}
 	c.pulls++
 	if !c.registry {
 		return &protocol.Error{Code: protocol.CodeUnavailable, Message: "the image " + image + " is not on this workstation and could not be pulled: no registry"}
@@ -1114,6 +1124,20 @@ func (c *fakeContainers) lastChecked() string {
 		return ""
 	}
 	return c.checked[len(c.checked)-1]
+}
+
+// fail: a unit's container exited, as when named crashes and systemd gives up starting it again.
+func (c *fakeContainers) fail(unit string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if u, ok := c.units[unit]; ok {
+		u.state = protocol.ServiceFailed
+	}
+	for at, holder := range c.answering {
+		if holder == unit {
+			delete(c.answering, at)
+		}
+	}
 }
 
 // reboot: no unit runs, as after a restart of the workstation.

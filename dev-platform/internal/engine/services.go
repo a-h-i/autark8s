@@ -7,6 +7,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -28,9 +29,9 @@ type ServiceHost struct {
 }
 
 // NewServiceHost runs services as Podman containers in units of the user's systemd session, with their files in a
-// folder of the engine's state.
-func NewServiceHost(state string) ServiceHost {
-	return ServiceHost{Containers: Podman{}, Dir: filepath.Join(state, "services"), Free: portFree, Answers: dnsAnswers}
+// folder of the engine's state and their containers' IDs in its runtime folder.
+func NewServiceHost(state, runtime string) ServiceHost {
+	return ServiceHost{Containers: Podman{Runtime: runtime}, Dir: filepath.Join(state, "services"), Free: portFree, Answers: dnsAnswers}
 }
 
 func checkKind(kind protocol.ServiceKind) error {
@@ -93,7 +94,10 @@ func (e *Engine) serviceUp(ctx context.Context, ns namespaceRecord, restart bool
 	}
 	for _, zone := range rec.Zones {
 		if err := e.networks.RouteDomain(ctx, ns.Network, zone, at); err != nil {
-			return err
+			return reworded(err, func(message string) string {
+				return fmt.Sprintf("the zone %s of namespace %s could not be routed on the workstation: %s. Remove it with autark8s-dev zone rm %s --namespace %s, then run the command again",
+					zone, ns.Name, message, zone, ns.Name)
+			})
 		}
 	}
 	unit := serviceUnit(ns.Name, protocol.ServiceDNS)
@@ -122,6 +126,20 @@ func (e *Engine) serviceUp(ctx context.Context, ns namespaceRecord, restart bool
 		}), e.services.Containers.Stop(ctx, unit))
 	}
 	return nil
+}
+
+// ensureService starts a namespace's DNS service when it does not run, as before one of its servers starts; its network
+// is there.
+func (e *Engine) ensureService(ctx context.Context, name string) error {
+	ns, err := e.recorded(ctx, name)
+	if err != nil {
+		return err
+	}
+	running, err := e.serviceRuns(ctx, serviceUnit(name, protocol.ServiceDNS))
+	if err != nil || running {
+		return err
+	}
+	return e.serviceUp(ctx, ns, false)
 }
 
 func (e *Engine) serviceRuns(ctx context.Context, unit string) (bool, error) {
@@ -179,14 +197,14 @@ func (e *Engine) writeDNS(ctx context.Context, ns namespaceRecord, rec serviceRe
 		return err
 	}
 	for _, zone := range rec.Zones {
-		path := filepath.Join(folder, "zones", zone+".db")
-		if _, err := os.Stat(path); err == nil || !errors.Is(err, os.ErrNotExist) {
+		records, _ := zoneFiles(zone)
+		if _, err := os.Stat(filepath.Join(folder, "zones", records)); err == nil || !errors.Is(err, os.ErrNotExist) {
 			if err != nil {
 				return err
 			}
 			continue
 		}
-		if err := writeFiles(filepath.Join(folder, "zones"), map[string]string{zone + ".db": zoneFile(zone, ns.Gateways[0].Addr())}); err != nil {
+		if err := writeFiles(filepath.Join(folder, "zones"), map[string]string{records: zoneFile(zone, ns.Gateways[0].Addr())}); err != nil {
 			return err
 		}
 	}
@@ -201,6 +219,14 @@ func writeFiles(dir string, files map[string]string) error {
 		}
 	}
 	return nil
+}
+
+// dnsNotRefreshed rewords a failure to refresh a namespace's DNS service after a change that was made: it says the
+// change was made and how to finish.
+func dnsNotRefreshed(err error, made, retry, namespace string) error {
+	return reworded(err, func(message string) string {
+		return fmt.Sprintf("%s, but namespace %s's DNS service did not take its ranges: %s. To finish, %s", made, namespace, message, retry)
+	})
 }
 
 // refreshDNS writes a namespace's DNS configuration again, as after a change of its ranges, and has a running
@@ -401,6 +427,9 @@ func (e *Engine) AddZone(ctx context.Context, name, zone string) ([]string, erro
 	if err := checkZone(zone); err != nil {
 		return nil, err
 	}
+	if err := e.pullImage(ctx); err != nil {
+		return nil, err
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	ns, err := e.readyNamespace(ctx, name, "add the zone")
@@ -432,6 +461,9 @@ func (e *Engine) AddZone(ctx context.Context, name, zone string) ([]string, erro
 			return nil, err
 		}
 	}
+	if err := e.removeZoneFiles(name, zone); err != nil {
+		return nil, errors.Join(err, e.unrouteZone(ctx, name, zone))
+	}
 	if err := e.store.inTx(ctx, func(tx storeTx) error { return tx.insertZone(ctx, name, zone) }); err != nil {
 		return nil, errors.Join(err, e.unrouteZone(ctx, name, zone))
 	}
@@ -443,13 +475,16 @@ func (e *Engine) AddZone(ctx context.Context, name, zone string) ([]string, erro
 	return rec.Zones, nil
 }
 
-// RemoveZone removes a zone and its records from a namespace's DNS service, and stops routing its names. A zone the
-// namespace does not hold is removed.
+// RemoveZone removes a zone and its records from a namespace's DNS service, and stops routing its names; the zone's
+// record goes last, so a removal cut off is finished by the next. A zone the namespace does not hold is removed.
 func (e *Engine) RemoveZone(ctx context.Context, name, zone string) ([]string, error) {
 	if err := checkName(name); err != nil {
 		return nil, err
 	}
 	if err := checkZone(zone); err != nil {
+		return nil, err
+	}
+	if err := e.pullImage(ctx); err != nil {
 		return nil, err
 	}
 	e.mu.Lock()
@@ -465,20 +500,32 @@ func (e *Engine) RemoveZone(ctx context.Context, name, zone string) ([]string, e
 	if !slices.Contains(rec.Zones, zone) {
 		return rec.Zones, nil
 	}
-	if err := e.store.inTx(ctx, func(tx storeTx) error { return tx.removeZone(ctx, name, zone) }); err != nil {
-		return nil, err
-	}
 	rec.Zones = slices.DeleteFunc(rec.Zones, func(z string) bool { return z == zone })
 	if err := e.applyDNS(ctx, ns, rec); err != nil {
 		return nil, err
 	}
-	zones := filepath.Join(e.services.folder(name, protocol.ServiceDNS), "zones")
-	for _, file := range []string{zone + ".db", zone + ".db.jnl"} {
-		if err := os.Remove(filepath.Join(zones, file)); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return nil, err
+	if err := e.removeZoneFiles(name, zone); err != nil {
+		return nil, err
+	}
+	if err := e.unrouteZone(ctx, name, zone); err != nil {
+		return nil, err
+	}
+	if err := e.store.inTx(ctx, func(tx storeTx) error { return tx.removeZone(ctx, name, zone) }); err != nil {
+		return nil, err
+	}
+	return rec.Zones, nil
+}
+
+// removeZoneFiles removes a zone's records and journal, so the zone added again starts empty.
+func (e *Engine) removeZoneFiles(name, zone string) error {
+	folder := filepath.Join(e.services.folder(name, protocol.ServiceDNS), "zones")
+	records, journal := zoneFiles(zone)
+	for _, file := range []string{records, journal} {
+		if err := os.Remove(filepath.Join(folder, file)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
 		}
 	}
-	return rec.Zones, e.unrouteZone(ctx, name, zone)
+	return nil
 }
 
 // Zones lists a namespace's zones.

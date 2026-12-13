@@ -40,6 +40,9 @@ func (e *Engine) CreateVSwitch(ctx context.Context, spec protocol.ProviderVSwitc
 	if err := checkVSwitchSpec(spec); err != nil {
 		return protocol.ProviderVSwitch{}, err
 	}
+	if err := e.pullImage(ctx); err != nil {
+		return protocol.ProviderVSwitch{}, err
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if _, err := e.readyNamespace(ctx, spec.Namespace, "create the vSwitch"); err != nil {
@@ -86,7 +89,7 @@ func (e *Engine) CreateVSwitch(ctx context.Context, spec protocol.ProviderVSwitc
 		return protocol.ProviderVSwitch{}, err
 	}
 	if err := e.refreshDNS(ctx, spec.Namespace); err != nil {
-		return protocol.ProviderVSwitch{}, err
+		return protocol.ProviderVSwitch{}, dnsNotRefreshed(err, fmt.Sprintf("vSwitch %s was made", r.ID), "create it again", spec.Namespace)
 	}
 	return e.vswitchView(ctx, r)
 }
@@ -182,13 +185,22 @@ func (e *Engine) RemoveVSwitch(ctx context.Context, id string) error {
 	if err := checkVSwitchID(id); err != nil {
 		return err
 	}
+	if err := e.pullImage(ctx); err != nil {
+		return err
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	v, found, err := e.store.vswitch(ctx, id)
 	if err != nil || !found {
 		return err
 	}
-	return e.removeVSwitch(ctx, v)
+	if err := e.removeVSwitch(ctx, v); err != nil {
+		return err
+	}
+	if err := e.refreshDNS(ctx, v.Spec.Namespace); err != nil {
+		return dnsNotRefreshed(err, fmt.Sprintf("vSwitch %s was removed", id), "run autark8s-dev namespace up "+v.Spec.Namespace, v.Spec.Namespace)
+	}
+	return nil
 }
 
 // removeVSwitch marks a vSwitch as being removed, has the network daemon remove it with every server's attachment to
@@ -208,10 +220,7 @@ func (e *Engine) removeVSwitch(ctx context.Context, v vswitchRecord) error {
 			})
 		}
 	}
-	if err := e.store.inTx(ctx, func(tx storeTx) error { return tx.removeVSwitch(ctx, v.ID) }); err != nil {
-		return err
-	}
-	return e.refreshDNS(ctx, v.Spec.Namespace)
+	return e.store.inTx(ctx, func(tx storeTx) error { return tx.removeVSwitch(ctx, v.ID) })
 }
 
 // Attach attaches a server to a vSwitch of its namespace: the record first, then the server's uplink when it exists.

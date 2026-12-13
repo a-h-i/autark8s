@@ -26,7 +26,7 @@ import (
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
-var usage = "Usage: autark8s-dev namespace|server|vswitch <command>\n\n" +
+var usage = "Usage: autark8s-dev namespace|server|vswitch|service|zone <command>\n\n" +
 	"Namespaces:\n" +
 	"  namespace create <name> --gateway <address/prefix> [--gateway ...] [--json]\n" +
 	"      record a namespace and make its network\n" +

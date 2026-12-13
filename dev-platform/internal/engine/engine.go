@@ -218,9 +218,6 @@ func (e *Engine) removeNamespace(ctx context.Context, name string) error {
 	if err != nil || !found {
 		return err
 	}
-	if err := e.removeServices(ctx, name); err != nil {
-		return err
-	}
 	held, err := e.store.servers(ctx, name)
 	if err != nil {
 		return err
@@ -247,6 +244,9 @@ func (e *Engine) removeNamespace(ctx context.Context, name string) error {
 				return fmt.Sprintf("%s. Namespace %s is kept: remove it again once the network daemon answers", message, name)
 			})
 		}
+	}
+	if err := e.removeServices(ctx, name); err != nil {
+		return err
 	}
 	return e.store.inTx(ctx, func(tx storeTx) error { return tx.removeNamespace(ctx, name) })
 }

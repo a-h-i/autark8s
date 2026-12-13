@@ -141,8 +141,8 @@ func (c *EngineClient) Detach(ctx context.Context, vswitch, server string) (Prov
 	return out, c.socket.do(ctx, http.MethodDelete, AttachedServerPath(vswitch, server), nil, &out)
 }
 
-// StartService starts a namespace's service of a kind, recording it first when it is missing; one that runs is left
-// running.
+// StartService starts a namespace's service of a kind, making its network first when it is missing; one that runs reads
+// its configuration again.
 func (c *EngineClient) StartService(ctx context.Context, namespace string, kind ServiceKind) (Service, error) {
 	var out Service
 	return out, c.socket.do(ctx, http.MethodPost, ServiceStartPath(namespace, kind), nil, &out)
@@ -170,7 +170,7 @@ func (c *EngineClient) Service(ctx context.Context, namespace string, kind Servi
 	return out, c.socket.do(ctx, http.MethodGet, ServicePath(namespace, kind), nil, &out)
 }
 
-// RemoveService stops a service and removes its unit, files and record.
+// RemoveService asks to remove a service; the DNS service is refused, since it goes with its namespace.
 func (c *EngineClient) RemoveService(ctx context.Context, namespace string, kind ServiceKind) error {
 	return c.socket.do(ctx, http.MethodDelete, ServicePath(namespace, kind), nil, nil)
 }

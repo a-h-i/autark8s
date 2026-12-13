@@ -35,6 +35,11 @@ const (
 	dnsZonesDir = "/var/lib/bind"
 )
 
+// zoneFiles are the names of a zone's files in the zones folder: its records, and BIND's journal of their updates.
+func zoneFiles(zone string) (records, journal string) {
+	return zone + ".db", zone + ".db.jnl"
+}
+
 var zoneLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
 // checkZone holds a zone's name to lower-case labels under .internal.
@@ -85,8 +90,8 @@ func (c dnsConfig) files() map[string]string {
 	}
 }
 
-// namedConf answers the namespace's zones and refuses every other .internal name; it forwards the rest, and only for
-// the namespace's ranges.
+// namedConf answers the namespace's zones and refuses every other .internal name; it forwards the rest. It answers only
+// the namespace's ranges, which hold the gateway the workstation's own queries come from, and opens no control channel.
 func (c dnsConfig) namedConf() string {
 	ranges := make([]string, len(c.Ranges))
 	for i, r := range c.Ranges {
@@ -94,27 +99,30 @@ func (c dnsConfig) namedConf() string {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "include %q;\n", dnsConfDir+"/key.conf")
+	b.WriteString("controls { };\n")
 	fmt.Fprintf(&b, `options {
-	directory %q;
+	directory %[1]q;
 	pid-file none;
 	session-keyfile none;
 	max-cache-size 64m;
-	listen-on port %d { %s; };
+	listen-on port %[2]d { %[3]s; };
 	listen-on-v6 { none; };
+	allow-query { %[4]s %[3]s/32; };
 	recursion yes;
-	allow-recursion { %s };
-	allow-query-cache { %s };
-	forwarders { %s; };
+	allow-recursion { %[4]s };
+	allow-query-cache { %[4]s };
+	forwarders { %[5]s; };
 	forward only;
 	dnssec-validation no;
 	allow-transfer { none; };
 	notify no;
 };
-`, dnsZonesDir, DNSPort, c.Listen, strings.Join(ranges, " "), strings.Join(ranges, " "), dnsForwarder)
+`, dnsZonesDir, DNSPort, c.Listen, strings.Join(ranges, " "), dnsForwarder)
 	fmt.Fprintf(&b, "zone \"internal\" { type primary; file %q; };\n", dnsConfDir+"/internal.db")
 	for _, zone := range c.Zones {
+		records, _ := zoneFiles(zone)
 		fmt.Fprintf(&b, "zone %q { type primary; file %q; update-policy { grant %q zonesub ANY; }; };\n",
-			zone, dnsZonesDir+"/"+zone+".db", c.KeyName)
+			zone, dnsZonesDir+"/"+records, c.KeyName)
 	}
 	return b.String()
 }
