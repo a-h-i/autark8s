@@ -199,7 +199,7 @@ patches:
    autark8s-check --only kustomize
    ```
 
-   The pre-push hook runs every check on the commit being pushed.
+   Before you push, `mise run check` runs every check.
 
 2. **See what would change in the cluster.** Reading is fine; this applies nothing:
 
