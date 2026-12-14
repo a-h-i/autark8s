@@ -1206,8 +1206,8 @@ func TestTheUpdateToV020RenamesTheCommandsAV010ProjectCarriesAndTheNextRunChange
 		t.Fatal("the starter has no admin check task to make a v0.1.0 one from")
 	}
 	write(t, root, "mise.toml", old)
-	header := "# admins.<name>.ssh_key: a key; `autark8s admin add:ssh` sets it.\n# admins.<name>.age_key: a recipient; `autark8s admin add:age` sets it.\n# clusters.<name>.age_key: `autark8s cluster add:age` sets it.\n"
-	write(t, root, "autark8s.yaml", header+"dns: {}\n")
+	header := "# state: the S3-compatible bucket that holds every cluster's OpenTofu state; `autark8s state set` sets it.\n# admins.<name>.ssh_key: a key; `autark8s admin add:ssh` sets it.\n# admins.<name>.age_key: a recipient; `autark8s admin add:age` sets it.\n# clusters.<name>.age_key: `autark8s cluster add:age` sets it.\n"
+	write(t, root, "autark8s.yaml", header+"dns: {}\nstate:\n  bucket: example-tofu-state # ours\n  region: region-1\n  endpoint: https://s3.region-1.example.com\n")
 	git(t, root, "add", "-A")
 	git(t, root, "commit", "-q", "-m", "a v0.1.0 project")
 	if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.2.0"), Snapshots: update.Snapshots{"v0.2.0": update.Registered()["v0.2.0"]}, Apply: true}); err != nil {
@@ -1219,14 +1219,16 @@ func TestTheUpdateToV020RenamesTheCommandsAV010ProjectCarriesAndTheNextRunChange
 			t.Errorf("mise.toml lacks %s:\n%s", want, mise)
 		}
 	}
-	for _, want := range []string{"`autark8s admin add --ssh` sets it", "`autark8s admin add --age` sets it", "`autark8s cluster add:age` sets it"} {
+	for _, want := range []string{"`autark8s admin add --ssh` sets it", "`autark8s admin add --age` sets it", "`autark8s cluster add` sets it",
+		"# state.default.s3: the S3-compatible bucket a new cluster keeps its OpenTofu state in",
+		"state:\n  default:\n    s3:\n      bucket: example-tofu-state # ours\n      region: region-1\n      endpoint: https://s3.region-1.example.com\n"} {
 		if !strings.Contains(yaml, want) {
 			t.Errorf("autark8s.yaml lacks %s:\n%s", want, yaml)
 		}
 	}
-	for _, old := range []string{"check:ssh", "check:age", "add:ssh", "add:age"} {
-		if strings.Contains(mise+yaml, "admin "+old) {
-			t.Errorf("the old name admin %s is left", old)
+	for _, old := range []string{"admin check:ssh", "admin check:age", "admin add:ssh", "admin add:age", "cluster add:age", "state set"} {
+		if strings.Contains(mise+yaml, old) {
+			t.Errorf("the old name %s is left", old)
 		}
 	}
 	steps := update.Registered()["v0.2.0"].Steps

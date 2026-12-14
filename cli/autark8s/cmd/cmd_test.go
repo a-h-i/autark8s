@@ -766,7 +766,7 @@ func TestEveryCommandTheV020SnapshotWritesIntoAProjectExists(t *testing.T) {
 		}
 	}
 	write("mise.toml", "[tasks.a]\nrun = \"autark8s admin check:ssh\"\n[tasks.b]\nrun = \"autark8s admin check:age\"\n")
-	write("autark8s.yaml", "# `autark8s admin add:ssh` sets it; `autark8s admin add:age` sets it.\n")
+	write("autark8s.yaml", "# `autark8s admin add:ssh` sets it; `autark8s admin add:age` sets it.\n# state: the S3-compatible bucket that holds every cluster's OpenTofu state; `autark8s state set` sets it.\n# `autark8s cluster add:age` sets it.\n")
 	for _, step := range update.Registered()["v0.2.0"].Steps {
 		if _, err := step.Apply(update.Env{Root: root}); err != nil {
 			t.Fatal(err)
@@ -778,17 +778,17 @@ func TestEveryCommandTheV020SnapshotWritesIntoAProjectExists(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, m := range regexp.MustCompile("autark8s (admin [a-z]+ --[a-z]+)").FindAllStringSubmatch(string(raw), -1) {
+		for _, m := range regexp.MustCompile("autark8s ((?:admin|cluster|state) [a-z]+(?: --[a-z]+)?)").FindAllStringSubmatch(string(raw), -1) {
 			commands = append(commands, m[1])
 		}
 	}
-	if len(commands) != 4 {
-		t.Fatalf("found %v, want four commands", commands)
+	if len(commands) != 6 {
+		t.Fatalf("found %v, want six commands", commands)
 	}
 	for _, c := range commands {
 		args := strings.Fields(c)
 		cmd, rest, err := NewWith("test", func(string) update.Verifier { return fakeVerifier{} }).Find(args)
-		if err != nil || cmd.Name() == "admin" || len(rest) != 1 || cmd.Flags().Lookup(strings.TrimPrefix(rest[0], "--")) == nil {
+		if err != nil || !cmd.Runnable() || len(rest) > 1 || (len(rest) == 1 && cmd.Flags().Lookup(strings.TrimPrefix(rest[0], "--")) == nil) {
 			t.Errorf("%q is not a command: %v", c, err)
 		}
 	}
