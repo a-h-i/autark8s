@@ -1,6 +1,6 @@
 # The install's jump, decided by evidence: plan
 
-A plan, not a description of the repo: nothing here is built yet. Tracks #466.
+A plan, not a description of the repo. Iteration 1, the jump decided by the system that answers, is built: [kexec.md](../../../docs/concepts/kexec.md). Iteration 2, the preparation on the workstation, is not.
 
 **Goal:** the install learns whether the server jumped into the installer from which system answers afterwards. A jump that never ran is tried again, a server that stayed as it was has the kickstart removed, and the play says "cannot tell" only when nothing identifies the system.
 
@@ -8,12 +8,10 @@ A plan, not a description of the repo: nothing here is built yet. Tracks #466.
 
 ## The problem
 
-- **A jump and a refused connection give the same signal.** `kexec -e` runs inside the SSH session (`roles/install/tasks/jump.yml:74-83`), so a jump that works ends the session with exit code 255. ssh gives 255 for a refused connection too.
-- **Both checks are negative.** The play takes a 255 and one failed `true` on the old system as a jump (`jump.yml:85-95`). A rate limit produces both.
-- **The decision is made once, in an instant.** Whether the server jumped becomes knowable over the following seconds or minutes.
-- **It is the last moment the play can clean up.** After it, the play trusts only the installer's key (`jump.yml:114-127`), so it cannot go back and remove the kickstart, which holds the host's LUKS passphrase.
-- **The wait that follows sees the answer and discards it.** It tries every 5 seconds for `install_installer_wait` (`roles/install/tasks/wait.yml`), and the old system answering with its own key counts as "no answer yet".
-- **The preparation leans on the server and on its output.** `prepare-jump.sh` makes the installer's host key on the server, the play reads its public half from the script's last line, and the checksums come from the same download as the files they check.
+Iteration 2 solves what the preparation still leans on:
+
+- **The server and its output.** `prepare-jump.sh` makes the installer's host key on the server, and the play reads its public half from the script's last line.
+- **The checksums.** They come from the same download as the files they check.
 
 ## The flow
 
@@ -22,15 +20,15 @@ A plan, not a description of the repo: nothing here is built yet. Tracks #466.
 3. **The jump:** the play reads the old system's boot ID (`/proc/sys/kernel/random/boot_id`), then runs `kexec -e`. That command's exit code decides nothing.
 4. **The wait:** the play tries a connection every few seconds and classifies what answers.
 
-| What answers                                                                                                   | Meaning                                                | The play                                                                                          |
-| -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
-| The installer's key                                                                                            | It jumped                                              | Goes on to follow the install                                                                     |
-| The old key, the same boot ID, the installer still loaded (`/sys/kernel/kexec_loaded`), in two rounds in a row | Nothing ran                                            | Runs the jump again, a few times                                                                  |
-| The old key, the same boot ID, the tries used up or an error from `kexec`, in two rounds in a row              | It did not jump                                        | Runs `kexec -u; rm -rf /run/autark8s-install` on that connection, stops, and says it did not jump |
-| The old key, another boot ID                                                                                   | The server restarted; its memory is gone               | Stops and says so                                                                                 |
-| The installer's key, and the login is refused                                                                  | The installer is up and may be installing              | Stops, sends nothing more, and says the install may be running and erases the drives              |
-| Any other key                                                                                                  | An unknown system, or the installer before it has ours | Sends nothing and keeps waiting; says which key answered when the wait runs out                   |
-| Nothing, until the wait runs out                                                                               | Unknown                                                | Stops and says it cannot tell                                                                     |
+| What answers                                                                                                   | Meaning                                                | The play                                                                                               |
+| -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| The installer's key                                                                                            | It jumped                                              | Goes on to follow the install                                                                          |
+| The old key, the same boot ID, the installer still loaded (`/sys/kernel/kexec_loaded`), in two rounds in a row | Nothing ran                                            | Runs the jump again, a few times                                                                       |
+| The old key, the same boot ID, the tries used up or an error from `kexec`, in two rounds in a row              | It did not jump                                        | Runs `kexec -u; rm -rf /run/autark8s-install` on that connection, stops, and says it did not jump      |
+| The old key, another boot ID                                                                                   | The server restarted; its memory is gone               | Stops and says so                                                                                      |
+| The installer's key, and the login is refused                                                                  | The installer is up and may be installing              | Stops, sends nothing more, and says the install may be running and erases the drives                   |
+| Any other key                                                                                                  | An unknown system, or the installer before it has ours | Sends nothing and keeps waiting; when the wait runs out, shows the fingerprint ssh printed for the key |
+| Nothing, until the wait runs out                                                                               | Unknown                                                | Stops and says it cannot tell                                                                          |
 
 ## Decided
 
