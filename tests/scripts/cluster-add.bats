@@ -36,7 +36,7 @@ fill() {
   local file=$1 prefix=$2
   shift 2
   for key in "$@"; do
-    sops set "$file" "$prefix[\"$key\"]" '"throwaway"'
+    sops set "$file" "${prefix}[\"$key\"]" '"throwaway"'
   done
 }
 
