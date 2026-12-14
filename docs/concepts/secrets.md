@@ -12,7 +12,7 @@ age is a small encryption tool. An age key has two halves:
 A project has two kinds:
 
 - **Each admin's,** at `~/.config/sops/age/keys.txt`. An admin can decrypt every file.
-- **Each cluster's,** made by `autark8s-cluster-key-init`. It decrypts that cluster's Kubernetes secrets and nothing else. Its private half is in the repo, encrypted to the admins, and the bootstrap gives it to the cluster's Flux.
+- **Each cluster's,** made by `autark8s cluster add`. It decrypts that cluster's Kubernetes secrets and nothing else. Its private half is in the repo, encrypted to the admins, and the bootstrap gives it to the cluster's Flux.
 
 ## SOPS and `.sops.yaml`
 

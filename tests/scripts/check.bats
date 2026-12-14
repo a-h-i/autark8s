@@ -897,6 +897,16 @@ plaintext() {
   [[ "$output" == *"certs.os.key"* ]]
 }
 
+# A skeleton leaves its values empty until a person fills them in.
+@test "sops-encrypted fails for an empty value, naming the command that fills it in" {
+  encrypted_bundle talos/ci/secrets.sops.yaml
+  yq -i '.access_key_id = "" | .certs.os.key = "leaked"' "$fx/talos/ci/secrets.sops.yaml"
+  run autark8s_check --root "$fx" --only sops-encrypted
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"talos/ci/secrets.sops.yaml: access_key_id is empty: fill it in with sops edit talos/ci/secrets.sops.yaml"* ]]
+  [[ "$output" == *"talos/ci/secrets.sops.yaml: certs.os.key is not encrypted"* ]]
+}
+
 @test "sops-encrypted fails for a plaintext value under an encrypted_regex key" {
   encrypted kubernetes/apps/ci/x/secret.sops.yaml
   yq -i '.stringData.token = "hunter2"' "$fx/kubernetes/apps/ci/x/secret.sops.yaml"
