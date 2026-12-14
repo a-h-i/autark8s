@@ -10,7 +10,7 @@
   | `autark8s admin add:age <name> <recipient>`   | `autark8s admin add <name> --age <recipient>`                                 |
   | `autark8s admin check:ssh`, `admin check:age` | `autark8s admin check --ssh`, `admin check --age` (`admin check` checks both) |
 
-- `autark8s cluster add` makes a whole cluster in one run, and the commands and scripts it replaces are gone. Change anything of yours that calls them, such as scripts and CI.
+- `autark8s cluster add` makes a whole cluster in one run, and the commands and scripts it replaces are gone. Change anything of yours that calls them, such as scripts and CI. `add cluster:kubernetes` listed TopoLVM for a cluster with a data disk; `cluster add` doesn't, so add it with `autark8s add component <cluster> infra:topolvm`.
 
   | Before                                                                                                             | Now                                                                                    |
   | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |

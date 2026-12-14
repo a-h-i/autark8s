@@ -85,6 +85,16 @@ func AddCluster(root string, c NewCluster) (ClusterAdded, error) {
 	})
 }
 
+// CheckNewCluster refuses a cluster named name that the project at root has any part of already, and a project
+// whose .sops.yaml is not what its autark8s.yaml says.
+func CheckNewCluster(root, name string) error {
+	settings, err := ReadSettings(root)
+	if err != nil {
+		return err
+	}
+	return checkNewCluster(root, name, settings)
+}
+
 // checkNewCluster refuses a cluster that has any part already, and a project whose .sops.yaml is not what its
 // project file says: the cluster's secrets are encrypted by its rules.
 func checkNewCluster(root, name string, settings Settings) error {
@@ -252,13 +262,14 @@ func writeCluster(root, name string, files []file, added *ClusterAdded, edit fun
 			return err
 		}
 	}
+	existed := existingFolders(root, files)
 	defer func() {
 		if err == nil {
 			return
 		}
 		for _, path := range clusterRoots(root, name) {
 			_ = os.RemoveAll(path)
-			removeEmptyParents(root, filepath.Dir(path))
+			removeNewParents(root, filepath.Dir(path), existed)
 		}
 		for f, content := range kept {
 			_ = os.WriteFile(filepath.Join(root, f), content, 0o644)
@@ -278,9 +289,22 @@ func writeCluster(root, name string, files []file, added *ClusterAdded, edit fun
 	return err
 }
 
-// removeEmptyParents removes dir and each folder above it, up to root, while it is empty.
-func removeEmptyParents(root, dir string) {
-	for dir != root && len(dir) > len(root) && os.Remove(dir) == nil {
+// existingFolders returns the folders between root and each file that exist.
+func existingFolders(root string, files []file) map[string]bool {
+	existed := map[string]bool{root: true}
+	for _, f := range files {
+		for dir := filepath.Dir(f.path); !existed[dir] && len(dir) > len(root); dir = filepath.Dir(dir) {
+			if info, err := os.Stat(dir); err == nil && info.IsDir() {
+				existed[dir] = true
+			}
+		}
+	}
+	return existed
+}
+
+// removeNewParents removes dir and each folder above it while it is empty and was not in existed.
+func removeNewParents(root, dir string, existed map[string]bool) {
+	for len(dir) > len(root) && !existed[dir] && os.Remove(dir) == nil {
 		dir = filepath.Dir(dir)
 	}
 }

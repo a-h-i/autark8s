@@ -261,6 +261,34 @@ func TestClusterAddWritesNothingWhenTheModulesAreNotVerified(t *testing.T) {
 	}
 }
 
+func TestClusterAddPrintsTheDeployKeysPublicHalfAndNoPrivateKey(t *testing.T) {
+	root := clusterProject(t)
+	out, err := runVerified(t, fakeVerifier{}, append([]string{"--project", root}, clusterArgs("ci", "--modules", "../modules", "--tag", "v0.0.1")...)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "\n    ssh-ed25519 ") {
+		t.Errorf("no deploy key's public half:\n%s", out)
+	}
+	for _, private := range []string{"PRIVATE KEY", "AGE-SECRET-KEY"} {
+		if strings.Contains(out, private) {
+			t.Errorf("the output holds a %s", private)
+		}
+	}
+}
+
+func TestClusterAddRefusesAClusterThatExistsBeforeItVerifiesTheModules(t *testing.T) {
+	root := clusterProject(t)
+	if _, err := runVerified(t, fakeVerifier{}, append([]string{"--project", root}, clusterArgs("ci", "--modules", "../modules", "--tag", "v0.0.1")...)...); err != nil {
+		t.Fatal(err)
+	}
+	_, err := runVerified(t, fakeVerifier{refuse: map[string]string{"v0.1.0": "no matching signatures"}},
+		append([]string{"--project", root}, clusterArgs("ci", "--modules", "oci://ghcr.io/a-h-i/autark8s/tofu?tag=v0.1.0", "--tag", "v0.0.1")...)...)
+	if err == nil || !strings.Contains(err.Error(), "clusters.ci is in autark8s.yaml already") {
+		t.Errorf("error %v, want the refusal of a cluster that exists", err)
+	}
+}
+
 func TestClusterAddTakesTheCLIsReleaseUnlessTheModulesAreGiven(t *testing.T) {
 	root := clusterProject(t)
 	for cluster, c := range map[string]struct{ version, modules, want string }{

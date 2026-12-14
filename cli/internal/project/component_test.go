@@ -335,7 +335,7 @@ func TestAddComponentRefusesWhatWouldNotWork(t *testing.T) {
 	}
 }
 
-func TestAddClusterKubernetesPinsTheReleaseItIsGiven(t *testing.T) {
+func TestAClustersKubernetesFolderPinsTheReleaseItIsGiven(t *testing.T) {
 	root := tofuProject(t)
 	digest := "sha256:" + strings.Repeat("ab", 32)
 	k := KubernetesFolder{Cluster: "a", Artifact: "oci://registry.example.com/autark8s/kubernetes", Tag: "v0.1.0", Digest: digest}
@@ -370,7 +370,7 @@ func TestAddClusterKubernetesPinsTheReleaseItIsGiven(t *testing.T) {
 	}
 }
 
-func TestAddClusterKubernetesTrustsOnlyTheReleaseWorkflowOfTheArtifactsRepository(t *testing.T) {
+func TestAClustersKubernetesFolderTrustsOnlyTheReleaseWorkflowOfTheArtifactsRepository(t *testing.T) {
 	root := tofuProject(t)
 	k := KubernetesFolder{Cluster: "a", Artifact: "oci://ghcr.io/my.org/auto-k8s/kubernetes", Tag: "v0.1.0"}
 	if _, err := addKubernetes(root, k); err != nil {
@@ -423,7 +423,7 @@ func TestAddClusterKubernetesTrustsOnlyTheReleaseWorkflowOfTheArtifactsRepositor
 	}
 }
 
-func TestAddClusterKubernetesVerifiesNoArtifactAtAnotherAddress(t *testing.T) {
+func TestAClustersKubernetesFolderVerifiesNoArtifactAtAnotherAddress(t *testing.T) {
 	root := tofuProject(t)
 	for cluster, artifact := range map[string]string{
 		"a": "oci://registry.example.com/autark8s/kubernetes",
@@ -483,7 +483,7 @@ func TestTheGatewayComesWithTheClustersOwnFolder(t *testing.T) {
 	}
 }
 
-func TestAddClusterTalosMakesAFolderPerPlaceAPatchCanGo(t *testing.T) {
+func TestAClustersTalosFolderHasAFolderPerPlaceAPatchCanGo(t *testing.T) {
 	root := tofuProject(t)
 	made, err := addTalos(root, "a")
 	if err != nil {

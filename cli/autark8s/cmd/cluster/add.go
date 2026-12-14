@@ -79,6 +79,9 @@ func addCommand(build buildinfo.Build, verify func(root string) update.Verifier)
 			if stateGiven(cmd) {
 				c.Tofu.State.S3 = &s3
 			}
+			if err := project.CheckNewCluster(root, c.Topology.Name); err != nil {
+				return err
+			}
 			if c.Tofu.Modules == "" {
 				return errors.New("this build of autark8s is not a release: pass --modules <oci:// address | folder>")
 			}

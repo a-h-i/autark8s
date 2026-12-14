@@ -26,7 +26,7 @@ func tofuProject(t *testing.T) string {
 	return root
 }
 
-func TestAddClusterTofuWritesTheRootOfACluster(t *testing.T) {
+func TestAClustersTofuRootWritesTheRootOfACluster(t *testing.T) {
 	root := tofuProject(t)
 	paths, err := addTofu(root, goodTofuRoot())
 	if err != nil {
@@ -77,7 +77,7 @@ func TestAModuleInAFolderIsAPathAndInAPackageASubfolder(t *testing.T) {
 	}
 }
 
-func TestAddClusterTofuRefusesWhatWouldNotWork(t *testing.T) {
+func TestAClustersTofuRootRefusesWhatWouldNotWork(t *testing.T) {
 	for name, change := range map[string]func(*TofuRoot){
 		"no modules":                           func(r *TofuRoot) { r.Modules = "" },
 		"modules that break the string":        func(r *TofuRoot) { r.Modules = `x"y` },
@@ -104,7 +104,7 @@ func TestAddClusterTofuRefusesWhatWouldNotWork(t *testing.T) {
 	}
 }
 
-func TestAddClusterTofuNamesTheStateInAnErrorAboutItsLocation(t *testing.T) {
+func TestAClustersTofuRootNamesTheStateInAnErrorAboutItsLocation(t *testing.T) {
 	r := goodTofuRoot()
 	r.State.S3.Bucket = "Bucket"
 	_, err := addTofu(tofuProject(t), r)
@@ -113,7 +113,7 @@ func TestAddClusterTofuNamesTheStateInAnErrorAboutItsLocation(t *testing.T) {
 	}
 }
 
-func TestAddClusterTofuWritesTheDNSFileOfTheProviderNamed(t *testing.T) {
+func TestAClustersTofuRootWritesTheDNSFileOfTheProviderNamed(t *testing.T) {
 	for dns, want := range map[string][2]string{
 		"route53":   {`resource "aws_route53_record" "cluster"`, `source  = "hashicorp/aws"`},
 		"azure-dns": {`resource "azurerm_dns_a_record" "cluster"`, `source  = "hashicorp/azurerm"`},
@@ -134,7 +134,7 @@ func TestAddClusterTofuWritesTheDNSFileOfTheProviderNamed(t *testing.T) {
 	}
 }
 
-func TestAddClusterTofuWritesAZoneAsItsVariablesDefaultOnlyWhenGiven(t *testing.T) {
+func TestAClustersTofuRootWritesAZoneAsItsVariablesDefaultOnlyWhenGiven(t *testing.T) {
 	for name, c := range map[string]struct {
 		root  func(*TofuRoot)
 		lines []string
@@ -163,7 +163,7 @@ func TestAddClusterTofuWritesAZoneAsItsVariablesDefaultOnlyWhenGiven(t *testing.
 	}
 }
 
-func TestAddClusterTofuWithoutDNSWritesNoDNSFileAndNoDNSProvider(t *testing.T) {
+func TestAClustersTofuRootWithoutDNSWritesNoDNSFileAndNoDNSProvider(t *testing.T) {
 	root := tofuProject(t)
 	if _, err := addTofu(root, goodTofuRoot()); err != nil {
 		t.Fatal(err)

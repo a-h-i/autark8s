@@ -57,8 +57,12 @@ func tree(t *testing.T, root string) map[string]string {
 	t.Helper()
 	files := map[string]string{}
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
+		if err != nil {
 			return err
+		}
+		if d.IsDir() {
+			files[path] = "folder"
+			return nil
 		}
 		raw, err := os.ReadFile(path)
 		files[path] = string(raw)
@@ -208,13 +212,13 @@ func TestAddClusterRefusesAClusterWithAnyPartAndWritesNothing(t *testing.T) {
 	}
 }
 
-func TestAddClusterThatFailsAfterItsFirstWriteLeavesTheProjectAsItWas(t *testing.T) {
+func TestAddClusterThatFailsAfterItsFirstWriteLeavesTheProjectAsItWasWithItsEmptyFolders(t *testing.T) {
 	root := clusterProject(t)
-	before := tree(t, root)
 	clusters := filepath.Join(root, "tofu", "clusters")
 	if err := os.MkdirAll(clusters, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	before := tree(t, root)
 	if err := os.Chmod(clusters, 0o555); err != nil {
 		t.Fatal(err)
 	}
@@ -228,5 +232,28 @@ func TestAddClusterThatFailsAfterItsFirstWriteLeavesTheProjectAsItWas(t *testing
 	}
 	if _, err := os.Stat(filepath.Join(root, "talos", "ci")); !errors.Is(err, fs.ErrNotExist) {
 		t.Error("talos/ci/ is left behind")
+	}
+}
+
+func TestAddClusterThatFailsOnItsLastStepPutsBothProjectFilesBack(t *testing.T) {
+	root := clusterProject(t)
+	before := tree(t, root)
+	sops := filepath.Join(root, SOPSFile)
+	if err := os.Chmod(sops, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(sops, 0o644) })
+	_, err := AddCluster(root, newCluster("ci", bucketA))
+	if !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("got %v, want a permission error", err)
+	}
+	after := tree(t, root)
+	for path, content := range before {
+		if after[path] != content {
+			t.Errorf("%s changed or is gone", path)
+		}
+	}
+	if len(after) != len(before) {
+		t.Errorf("%d files and folders before, %d after", len(before), len(after))
 	}
 }
