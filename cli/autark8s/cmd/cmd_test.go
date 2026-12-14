@@ -759,3 +759,73 @@ func findSub(parent *cobra.Command, name string) *cobra.Command {
 	}
 	return nil
 }
+
+func TestAdminAddAsksAgainForAKeyItRefusesAndOutsideATerminalTheFlagFailsTheSame(t *testing.T) {
+	root := t.TempDir()
+	if _, err := run(t, "init", root); err != nil {
+		t.Fatal(err)
+	}
+	age := "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p"
+	var out bytes.Buffer
+	cmd := NewWith("test", func(string) update.Verifier { return fakeVerifier{} })
+	cmd.SetOut(&out)
+	cmd.SetErr(&out)
+	cmd.SetIn(interact.AsTerminal(strings.NewReader("ada\n\nnot-a-key\n" + age + "\n")))
+	cmd.SetArgs([]string{"--project", root, "admin", "add"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("%v: %s", err, out.String())
+	}
+	refusal := "not an age recipient"
+	if strings.Count(out.String(), refusal) != 1 {
+		t.Errorf("the refusal was not shown once at the prompt:\n%s", out.String())
+	}
+	raw, _ := os.ReadFile(filepath.Join(root, "autark8s.yaml"))
+	if !strings.Contains(string(raw), age) {
+		t.Errorf("the second answer was not written:\n%s", raw)
+	}
+	flagOut, err := run(t, "--project", root, "admin", "add", "bob", "--age", "not-a-key")
+	if err == nil || !strings.Contains(err.Error()+flagOut, refusal) {
+		t.Errorf("--age with a bad key: %v %q", err, flagOut)
+	}
+}
+
+func TestAPathWithATildeNamesTheHomeFolderWhetherPromptedOrGivenOnAFlag(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	key := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
+	if err := os.MkdirAll(filepath.Join(home, ".ssh"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".ssh", "id.pub"), []byte(key+" ada@laptop\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(home, "infra")
+	if _, err := run(t, "init", "~/infra"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(t, "--project=~/infra", "admin", "add", "ada", "--ssh=~/.ssh/id.pub"); err != nil {
+		t.Fatalf("flags: %v", err)
+	}
+	raw, _ := os.ReadFile(filepath.Join(root, "autark8s.yaml"))
+	if !strings.Contains(string(raw), key) {
+		t.Errorf("the key behind --ssh=~/... was not written:\n%s", raw)
+	}
+
+	other := filepath.Join(home, "other")
+	if _, err := run(t, "init", other); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	cmd := NewWith("test", func(string) update.Verifier { return fakeVerifier{} })
+	cmd.SetOut(&out)
+	cmd.SetErr(&out)
+	cmd.SetIn(interact.AsTerminal(strings.NewReader("bob\n~/.ssh/id.pub\n\n")))
+	cmd.SetArgs([]string{"--project", other, "admin", "add"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("prompt: %v\n%s", err, out.String())
+	}
+	raw, _ = os.ReadFile(filepath.Join(other, "autark8s.yaml"))
+	if !strings.Contains(string(raw), key) {
+		t.Errorf("the key behind the prompted ~/... was not written:\n%s\n%s", raw, out.String())
+	}
+}

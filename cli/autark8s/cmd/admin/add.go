@@ -37,10 +37,9 @@ func addCommand() *cobra.Command {
 			if len(args) > 0 {
 				name = args[0]
 			}
-			err = interact.New(cmd).Fill(
-				[]interact.Value{interact.Arg("name", "the admin's name", &name)},
-				[]interact.Value{interact.Flag(cmd, "ssh", "SSH public key, or the path of its file"), interact.Flag(cmd, "age", "age recipient")},
-			)
+			ssh, age := interact.Flag(cmd, "ssh", "SSH public key, or the path of its file"), interact.Flag(cmd, "age", "age recipient")
+			ssh.Check, age.Check = project.CheckAdminSSH, project.CheckAdminAge
+			err = interact.New(cmd).Fill([]interact.Value{interact.Arg("name", "the admin's name", &name)}, []interact.Value{ssh, age})
 			if err != nil {
 				return err
 			}

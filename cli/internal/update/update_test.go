@@ -536,7 +536,7 @@ func TestAVersionWithItsOwnSnapshotRunsItsStepsInOneCommit(t *testing.T) {
 func TestTheDependenciesAreInstalledOnlyWhenTheAnswerIsYes(t *testing.T) {
 	for answer, installs := range map[string]bool{"y\n": true, "n\n": false, "": false} {
 		root := newProject(t, pinned, "a")
-		res, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), In: strings.NewReader(answer)})
+		res, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), In: strings.NewReader(answer), Terminal: true})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -548,6 +548,20 @@ func TestTheDependenciesAreInstalledOnlyWhenTheAnswerIsYes(t *testing.T) {
 		if printed == installs {
 			t.Errorf("answer %q: both commands printed = %v, want %v:\n%s", answer, printed, !installs, res.out)
 		}
+	}
+}
+
+func TestWithoutATerminalTheInstallIsNeverAskedAndItsCommandsArePrinted(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	res, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), In: strings.NewReader("y\n")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(res.calls.list, "mise install") || slices.Contains(res.calls.list, "mise run ansible-deps") {
+		t.Errorf("installed without a terminal or --apply: %v", res.calls.list)
+	}
+	if strings.Contains(res.out, "[y/N]") || !strings.Contains(res.out, "  mise install\n") || !strings.Contains(res.out, "  mise run ansible-deps\n") {
+		t.Errorf("output:\n%s", res.out)
 	}
 }
 

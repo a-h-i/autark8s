@@ -40,7 +40,9 @@ type Options struct {
 	Snapshots Snapshots
 	Run       Runner
 	In        io.Reader
-	Out       io.Writer
+	// Terminal says In is a terminal, which may be asked whether to install.
+	Terminal bool
+	Out      io.Writer
 }
 
 // TargetRunEnv is the environment variable that marks a run started as the target's CLI; its value is the
@@ -414,8 +416,11 @@ func (o Options) apply(st *state, v string) (changed []string, stopped []Unsettl
 func (o Options) install() error {
 	commands := [][]string{{"mise", "install"}, {"mise", "run", "ansible-deps"}}
 	if !o.Apply {
-		fmt.Fprint(o.Out, "install the new versions now, with `mise install` and `mise run ansible-deps`? [y/N] ")
-		answer, _ := bufio.NewReader(o.In).ReadString('\n')
+		answer := ""
+		if o.Terminal {
+			fmt.Fprint(o.Out, "install the new versions now, with `mise install` and `mise run ansible-deps`? [y/N] ")
+			answer, _ = bufio.NewReader(o.In).ReadString('\n')
+		}
 		if a := strings.ToLower(strings.TrimSpace(answer)); a != "y" && a != "yes" {
 			fmt.Fprintln(o.Out, "\nnot installed; run them yourself:")
 			for _, c := range commands {

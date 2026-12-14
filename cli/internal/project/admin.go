@@ -16,6 +16,7 @@ import (
 	"golang.org/x/crypto/ssh"
 	"gopkg.in/yaml.v3"
 
+	"github.com/a-h-i/autark8s/cli/internal/homepath"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
@@ -53,7 +54,7 @@ func keyOrFile(given string) (string, error) {
 	if len(strings.Fields(given)) != 1 {
 		return publicKey(given)
 	}
-	path := given
+	path := homepath.Expand(given)
 	if !strings.HasSuffix(path, ".pub") {
 		path += ".pub"
 	}
@@ -66,6 +67,20 @@ func keyOrFile(given string) (string, error) {
 		return "", fmt.Errorf("%s: %w", path, err)
 	}
 	return key, nil
+}
+
+// CheckAdminSSH says why given is not an SSH public key, or the file that holds one.
+func CheckAdminSSH(given string) error {
+	_, err := keyOrFile(given)
+	return err
+}
+
+// CheckAdminAge says why given is not an age recipient.
+func CheckAdminAge(given string) error {
+	if err := ageRecipient(given); err != nil {
+		return fmt.Errorf("not an age recipient, as `age-keygen -y` prints it: %w", err)
+	}
+	return nil
 }
 
 // AdminKeys are the keys to give an admin: an SSH public key, given itself or as its file, and an age recipient.
@@ -98,8 +113,8 @@ func AddAdmin(root, name string, keys AdminKeys) (AdminAdded, error) {
 		keys.SSH = key
 	}
 	if keys.Age != "" {
-		if err := ageRecipient(keys.Age); err != nil {
-			return added, fmt.Errorf("not an age recipient, as `age-keygen -y` prints it: %w", err)
+		if err := CheckAdminAge(keys.Age); err != nil {
+			return added, err
 		}
 	}
 	have, err := ReadSettings(root)

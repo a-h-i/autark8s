@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
 	"github.com/a-h-i/autark8s/cli/internal/update"
 )
@@ -56,6 +57,7 @@ func updateCommandRunning(build buildinfo.Build, verify func(root string) update
 			}
 			opts := update.Defaults(root, build, cmd.InOrStdin(), cmd.OutOrStdout())
 			opts.To, opts.Apply, opts.Verify = to, apply || yes, verify(root)
+			opts.Terminal = interact.New(cmd).Terminal()
 			switch {
 			case goOn:
 				return update.Continue(opts)
