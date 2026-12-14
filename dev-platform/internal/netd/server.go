@@ -141,6 +141,19 @@ func NewHandler(m *Manager) http.Handler {
 		}
 		return nil, m.RemoveDNSRedirect(r.Context(), ids[0], uid)
 	})
+	handle("PUT /v1/trusted-root", func(r *http.Request, uid uint32) (any, error) {
+		var spec protocol.TrustedRootSpec
+		if err := routes.ReadBody(r, &spec); err != nil {
+			return nil, err
+		}
+		return m.MakeRoot(r.Context(), uid, spec)
+	})
+	handle("GET /v1/trusted-root", func(r *http.Request, uid uint32) (any, error) {
+		return m.TrustedRoot(r.Context(), uid)
+	})
+	handle("DELETE /v1/trusted-root", func(r *http.Request, uid uint32) (any, error) {
+		return nil, m.UntrustRoot(r.Context(), uid)
+	})
 	return routes
 }
 

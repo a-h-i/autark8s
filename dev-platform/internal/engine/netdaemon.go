@@ -29,6 +29,13 @@ type Networks interface {
 	// RemoveDomain stops routing a domain; one not routed, or a network gone, is done.
 	RemoveDomain(ctx context.Context, network int, domain string) error
 	RedirectDNS(ctx context.Context, network int, to netip.AddrPort) error
+	// MakeRoot has the user's root made, in place of their last one, and put in the workstation's system trust store;
+	// it answers the root and the intermediate it signed for the public key, a DER SubjectPublicKeyInfo, each in DER.
+	MakeRoot(ctx context.Context, publicKey []byte) (root, intermediate []byte, err error)
+	// TrustedRoot answers the SHA-256 of the user's root in the system trust store, in hex, and whether it holds one.
+	TrustedRoot(ctx context.Context) (sha256 string, found bool, err error)
+	// UntrustRoot takes the user's root out of the system trust store; one not there is taken out.
+	UntrustRoot(ctx context.Context) error
 }
 
 // netd is Networks over the protocol's client of the network daemon.
@@ -83,6 +90,23 @@ func (n netd) RemoveDomain(ctx context.Context, network int, domain string) erro
 func (n netd) RedirectDNS(ctx context.Context, network int, to netip.AddrPort) error {
 	_, err := n.client.RedirectDNS(ctx, network, protocol.DNSRedirectSpec{To: to})
 	return fromNetworkDaemon(err)
+}
+
+func (n netd) MakeRoot(ctx context.Context, publicKey []byte) ([]byte, []byte, error) {
+	made, err := n.client.MakeRoot(ctx, protocol.TrustedRootSpec{PublicKey: publicKey})
+	return made.Root, made.Intermediate, fromNetworkDaemon(err)
+}
+
+func (n netd) TrustedRoot(ctx context.Context) (string, bool, error) {
+	root, err := n.client.TrustedRoot(ctx)
+	if errorCode(err) == protocol.CodeNotFound {
+		return "", false, nil
+	}
+	return root.SHA256, err == nil, fromNetworkDaemon(err)
+}
+
+func (n netd) UntrustRoot(ctx context.Context) error {
+	return fromNetworkDaemon(n.client.UntrustRoot(ctx))
 }
 
 // fromNetworkDaemon turns the client's failure into an error that says what to do next.

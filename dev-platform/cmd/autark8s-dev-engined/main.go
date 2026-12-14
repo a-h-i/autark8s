@@ -13,11 +13,15 @@ import (
 	"os/signal"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	"github.com/a-h-i/autark8s/dev-platform/internal/engine"
 	"github.com/a-h-i/autark8s/dev-platform/internal/serve"
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
+
+// caTimeout bounds finishing a removal of the CA cut off, as the engine starts.
+const caTimeout = 30 * time.Second
 
 func main() {
 	log.SetFlags(0)
@@ -48,6 +52,11 @@ func main() {
 		log.Fatalf("autark8s-dev-engined: %v", err)
 	}
 	e := engine.New(store, protocol.NewNetClient(protocol.NetSocket), engine.NewSysfs(), serverHost, engine.NewServiceHost(dir, filepath.Dir(socket)))
+	finishing, cancel := context.WithTimeout(ctx, caTimeout)
+	if err := e.FinishCARemoval(finishing); err != nil {
+		log.Printf("autark8s-dev-engined: the CA: %v", err)
+	}
+	cancel()
 	if err := serve.Serve(ctx, listener, engine.NewHandler(e), engine.DefaultLimits, nil); err != nil {
 		log.Printf("autark8s-dev-engined: %v", err)
 		os.Exit(1)

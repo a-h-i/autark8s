@@ -131,6 +131,13 @@ var migrations = []string{
 		UNIQUE (namespace, key),
 		FOREIGN KEY (namespace, kind) REFERENCES services (namespace, kind) ON DELETE CASCADE
 	) STRICT;`,
+	`CREATE TABLE ca (
+		only         INTEGER PRIMARY KEY CHECK (only = 1),
+		key          BLOB NOT NULL,
+		intermediate BLOB NOT NULL,
+		root         BLOB NOT NULL,
+		state        TEXT NOT NULL CHECK (state IN ('held', 'removing'))
+	) STRICT;`,
 }
 
 // Store is the engine's record, in one SQLite file, open to one engine at a time.
@@ -800,5 +807,54 @@ func (t storeTx) insertGitKey(ctx context.Context, namespace string, k gitKeyRec
 
 func (t storeTx) removeGitKey(ctx context.Context, namespace, name string) error {
 	_, err := t.tx.ExecContext(ctx, "DELETE FROM git_keys WHERE namespace = ? AND name = ?", namespace, name)
+	return err
+}
+
+// caState says whether the record's CA is held, or is being removed.
+type caState string
+
+const (
+	caHeld     caState = "held"
+	caRemoving caState = "removing"
+)
+
+// caRecord is the user's CA as the store holds it: the engine's key, its intermediate, and the root above it.
+type caRecord struct {
+	// Key is the intermediate's private key in PKCS #8 DER: a secret, never answered or logged.
+	Key []byte
+	// Intermediate and Root are certificates in DER.
+	Intermediate []byte
+	Root         []byte
+	State        caState
+}
+
+func (r reader) ca(ctx context.Context) (caRecord, bool, error) {
+	rows, err := r.q.QueryContext(ctx, "SELECT key, intermediate, root, state FROM ca")
+	if err != nil {
+		return caRecord{}, false, err
+	}
+	defer rows.Close()
+	var ca caRecord
+	if !rows.Next() {
+		return ca, false, rows.Err()
+	}
+	err = rows.Scan(&ca.Key, &ca.Intermediate, &ca.Root, &ca.State)
+	return ca, err == nil, err
+}
+
+// putCA records a CA in place of the one recorded.
+func (t storeTx) putCA(ctx context.Context, ca caRecord) error {
+	_, err := t.tx.ExecContext(ctx, "INSERT OR REPLACE INTO ca (only, key, intermediate, root, state) VALUES (1, ?, ?, ?, ?)",
+		ca.Key, ca.Intermediate, ca.Root, string(ca.State))
+	return err
+}
+
+func (t storeTx) setCARemoving(ctx context.Context) error {
+	_, err := t.tx.ExecContext(ctx, "UPDATE ca SET state = ?", string(caRemoving))
+	return err
+}
+
+func (t storeTx) removeCA(ctx context.Context) error {
+	_, err := t.tx.ExecContext(ctx, "DELETE FROM ca")
 	return err
 }

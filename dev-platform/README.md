@@ -4,8 +4,8 @@ Runs an autark8s project on a workstation, with local VMs as its hosts. It is on
 
 Three parts exist:
 
-- **The network daemon, `autark8s-dev-netd`,** the one part that runs as root: it makes a namespace's network.
-- **The engine, `autark8s-dev-engined`,** run as the user: it keeps the record of the user's namespaces, servers, vSwitches and services, asks the network daemon for their networks and uplinks, and has systemd run each server's VM and each service's container.
+- **The network daemon, `autark8s-dev-netd`,** the one part that runs as root: it makes a namespace's network, and makes each user's root CA, which it puts in the workstation's system trust store and keeps no key of.
+- **The engine, `autark8s-dev-engined`,** run as the user: it keeps the record of the user's namespaces, servers, vSwitches, services and CA, asks the network daemon for their networks, uplinks and root, and has systemd run each server's VM and each service's container.
 - **The CLI, `autark8s-dev`,** which operates the engine.
 
 ## Run its tests
@@ -27,13 +27,15 @@ dev-platform/
 ├── cmd/autark8s-dev-engined/    the engine's command: takes the socket from systemd, opens the record, serves, exits when idle
 ├── cmd/autark8s-dev/            the CLI: a thin client of the engine's protocol
 ├── internal/serve/              the activated socket, the idle exit, the routes as JSON with a timeout each, the error envelope
+├── internal/rootca/             the one rule for a user's CA: the network daemon makes a root and the engine's intermediate with it, the engine checks them with it
 ├── internal/netd/               what the network daemon does
-│   ├── server.go                the twelve requests as HTTP, the caller's user from the socket
+│   ├── server.go                the fifteen requests as HTTP, the caller's user from the socket
 │   ├── manager.go               each request, held to its limit
 │   ├── ownership.go             what an interface is to the caller: missing, left over, theirs, another user's, not the daemon's
 │   ├── limits.go                the limits: names, numbers, address ranges, domains
 │   ├── system.go                the workstation, as an interface
-│   └── linux.go                 the workstation through its own tools
+│   ├── linux.go                 the workstation through its own tools
+│   └── trust.go                 the caller's root, made for the engine's key, in the system trust store: Fedora's, or Debian's and Ubuntu's
 ├── internal/engine/             what the engine does
 │   ├── server.go                the engine's requests as HTTP
 │   ├── engine.go                each request: the record first, then the network daemon
@@ -41,6 +43,7 @@ dev-platform/
 │   ├── servers.go               each server request: the record, the server's files, its uplink, its VM
 │   ├── vswitches.go             each vSwitch request, and attaching and detaching servers
 │   ├── git.go                   the Git service: Soft Serve's container, its keys, and its sync with the record over SSH
+│   ├── ca.go                    the user's CA: the engine's own key, and the intermediate and root the network daemon made for it
 │   ├── machine.go               the VMs as transient user units of systemd, QMP, qemu-img, OVMF and QEMU's arguments
 │   ├── seed.go                  the seed drive cloud-init reads: an ISO 9660 file system the engine writes itself
 │   ├── kernel.go                the workstation's networks, read without root
@@ -49,36 +52,40 @@ dev-platform/
 └── tests/
     ├── lib/netd.sh              installs and removes the network daemon for a live proof
     ├── net-live/                the network daemon's proof on a real workstation
-    └── engine-live/             the engine's and the CLI's proof on a real workstation
+    ├── engine-live/             the engine's and the CLI's proof on a real workstation
+    └── ca-live/                 the CA's proof on a real Fedora workstation, and in Fedora, Debian and Ubuntu containers
 ```
 
 ## The network daemon
 
-`autark8s-dev-netd` is the only part of the dev platform that runs as root. It makes the network a project's host VMs sit on: one bridge that plays the provider's network, a tap per host, and a VLAN interface per vSwitch.
+`autark8s-dev-netd` is the only part of the dev platform that runs as root. It makes the network a project's host VMs sit on: one bridge that plays the provider's network, a tap per host, and a VLAN interface per vSwitch. It also makes each user's root CA and puts it in the workstation's system trust store.
 
 - **systemd owns its socket,** `/run/autark8s-dev/net.sock`, open to the group `autark8s-dev`. A request starts the daemon; it exits 5 seconds after its last connection closes.
-- **It takes twelve requests and nothing else.** A request names numbers, addresses and one domain, never an interface, a command or an argument.
-- **It keeps no state of its own.** What exists is what the kernel holds, so nothing is lost when the daemon exits and nothing goes stale.
+- **It takes fifteen requests and nothing else.** A request names numbers, addresses, one domain and one public key, never an interface, a file, a command or an argument.
+- **It keeps no state of its own.** What exists is what the kernel and the trust store hold, so nothing is lost when the daemon exits and nothing goes stale.
 - **Every request can be repeated.** A repeated request finds what the first one made, and puts back what is missing.
 - **A request runs to its end, or to its 1 minute timeout, whether or not the caller stays.**
 - **A network belongs to the user who made it.** Every other request on it is refused to anyone else but root.
 
 ### The requests
 
-| Request                 | Method and path                                                 | Body                               | Limit                                                                                                                                                                                                                                                      |
-| ----------------------- | --------------------------------------------------------------- | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Create a network        | `PUT /v1/networks/{network}`                                    | `{"gateways":["198.51.100.1/24"]}` | `network` is 0 to 99. Each gateway is in a private or documentation range and overlaps no route the workstation has. A network that exists belongs to the caller                                                                                           |
-| Create a host's uplink  | `PUT /v1/networks/{network}/uplinks/{host}`                     | none                               | `host` is 0 to 999. Only on a network of the caller. The tap belongs to the caller                                                                                                                                                                         |
-| Create a vSwitch        | `PUT /v1/networks/{network}/vswitches/{vlan}`                   | `{"gateways":["192.0.2.1/29"]}`    | `vlan` is 4000 to 4091. Only on a network of the caller. Gateways as for a network                                                                                                                                                                         |
-| Attach a host           | `PUT /v1/networks/{network}/vswitches/{vlan}/uplinks/{host}`    | none                               | Only a tap and a vSwitch of a network of the caller                                                                                                                                                                                                        |
-| Detach a host           | `DELETE /v1/networks/{network}/vswitches/{vlan}/uplinks/{host}` | none                               | As for attaching                                                                                                                                                                                                                                           |
-| Route a domain          | `PUT /v1/networks/{network}/domains/{domain}`                   | `{"resolver":"198.51.100.1:5354"}` | Only on a network of the caller. The domain ends in `.internal`. The resolver's address is one the network's bridge holds. One resolver per network                                                                                                        |
-| Remove a domain         | `DELETE /v1/networks/{network}/domains/{domain}`                | none                               | Only on a network of the caller. The domain ends in `.internal`. The network's other domains keep their resolver; with the last one, the resolver goes too                                                                                                 |
-| Redirect DNS            | `PUT /v1/networks/{network}/dns-redirect`                       | `{"to":"198.51.100.1:10053"}`      | Only on a network of the caller. The address is one the network's bridge holds, the port 1024 or above. DNS to that address's port 53, TCP and UDP, arriving on the bridge or its VLAN interfaces, goes to the port. One per network: a repeat replaces it |
-| Remove the DNS redirect | `DELETE /v1/networks/{network}/dns-redirect`                    | none                               | Only on a network of the caller, or one whose bridge is gone or half made                                                                                                                                                                                  |
-| Remove a host's uplink  | `DELETE /v1/networks/{network}/uplinks/{host}`                  | none                               | Only a tap the daemon made on a network of the caller, and the caller's own unless they are root. Refused while a VM holds the tap open                                                                                                                    |
-| Remove a vSwitch        | `DELETE /v1/networks/{network}/vswitches/{vlan}`                | none                               | Only a VLAN interface the daemon made on a network of the caller. Every host is detached from it first                                                                                                                                                     |
-| Remove a network        | `DELETE /v1/networks/{network}`                                 | none                               | Only a network of the caller, and only what the daemon made for it                                                                                                                                                                                         |
+| Request                   | Method and path                                                 | Body                               | Limit                                                                                                                                                                                                                                                                                  |
+| ------------------------- | --------------------------------------------------------------- | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Create a network          | `PUT /v1/networks/{network}`                                    | `{"gateways":["198.51.100.1/24"]}` | `network` is 0 to 99. Each gateway is in a private or documentation range and overlaps no route the workstation has. A network that exists belongs to the caller                                                                                                                       |
+| Create a host's uplink    | `PUT /v1/networks/{network}/uplinks/{host}`                     | none                               | `host` is 0 to 999. Only on a network of the caller. The tap belongs to the caller                                                                                                                                                                                                     |
+| Create a vSwitch          | `PUT /v1/networks/{network}/vswitches/{vlan}`                   | `{"gateways":["192.0.2.1/29"]}`    | `vlan` is 4000 to 4091. Only on a network of the caller. Gateways as for a network                                                                                                                                                                                                     |
+| Attach a host             | `PUT /v1/networks/{network}/vswitches/{vlan}/uplinks/{host}`    | none                               | Only a tap and a vSwitch of a network of the caller                                                                                                                                                                                                                                    |
+| Detach a host             | `DELETE /v1/networks/{network}/vswitches/{vlan}/uplinks/{host}` | none                               | As for attaching                                                                                                                                                                                                                                                                       |
+| Route a domain            | `PUT /v1/networks/{network}/domains/{domain}`                   | `{"resolver":"198.51.100.1:5354"}` | Only on a network of the caller. The domain ends in `.internal`. The resolver's address is one the network's bridge holds. One resolver per network                                                                                                                                    |
+| Remove a domain           | `DELETE /v1/networks/{network}/domains/{domain}`                | none                               | Only on a network of the caller. The domain ends in `.internal`. The network's other domains keep their resolver; with the last one, the resolver goes too                                                                                                                             |
+| Redirect DNS              | `PUT /v1/networks/{network}/dns-redirect`                       | `{"to":"198.51.100.1:10053"}`      | Only on a network of the caller. The address is one the network's bridge holds, the port 1024 or above. DNS to that address's port 53, TCP and UDP, arriving on the bridge or its VLAN interfaces, goes to the port. One per network: a repeat replaces it                             |
+| Remove the DNS redirect   | `DELETE /v1/networks/{network}/dns-redirect`                    | none                               | Only on a network of the caller, or one whose bridge is gone or half made                                                                                                                                                                                                              |
+| Remove a host's uplink    | `DELETE /v1/networks/{network}/uplinks/{host}`                  | none                               | Only a tap the daemon made on a network of the caller, and the caller's own unless they are root. Refused while a VM holds the tap open                                                                                                                                                |
+| Remove a vSwitch          | `DELETE /v1/networks/{network}/vswitches/{vlan}`                | none                               | Only a VLAN interface the daemon made on a network of the caller. Every host is detached from it first                                                                                                                                                                                 |
+| Remove a network          | `DELETE /v1/networks/{network}`                                 | none                               | Only a network of the caller, and only what the daemon made for it                                                                                                                                                                                                                     |
+| Make the caller's root    | `PUT /v1/trusted-root`                                          | `{"public_key":"<DER, base64>"}`   | An ECDSA P-256 public key, the engine's (the rule, below). The daemon makes a new root for the caller, in place of the caller's last one, signs an intermediate for the key, and puts the root in the store. Answers `{"uid":1000,"sha256":"…","root":"<DER>","intermediate":"<DER>"}` |
+| Read the caller's root    | `GET /v1/trusted-root`                                          | none                               | Answers `{"uid":1000,"sha256":"…"}`, or `not_found` when the store holds no root of the caller                                                                                                                                                                                         |
+| Untrust the caller's root | `DELETE /v1/trusted-root`                                       | none                               | Only the caller's root                                                                                                                                                                                                                                                                 |
 
 - **Names come from the numbers.** Network 0 is the bridge `a8s0`, host 1's uplink is the tap `a8s0-h1`, vSwitch 4000 is `a8s0.4000`, the network's nftables table is `autark8s_dev_0`, and its DNS redirect's is `autark8s_dev_0_dns`.
 - **The caller is who the kernel says is at the other end of the socket.** A request cannot name a user.
@@ -90,18 +97,32 @@ dev-platform/
 - **The private ranges** are `10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16`. **The documentation ranges** are `192.0.2.0/24`, `198.51.100.0/24` and `203.0.113.0/24`. IPv4 only. **A gateway's prefix** is `/20` to `/30`, for a network and for a vSwitch.
 - **The types and a client** are in the package `protocol`.
 
+#### The rule for a root and its intermediate
+
+The member sends a public key and nothing else. The daemon makes the root itself, with the rule in `internal/rootca`, which the engine also checks what it receives with. Every user of the workstation trusts what the root signs, so the rule holds the root and the intermediate to the dev platform's names and addresses, and leaves no key of the root:
+
+- **The key is one ECDSA P-256 public key,** as a DER SubjectPublicKeyInfo and nothing after it. Bytes that are not one key, PEM, or a trailing byte is `invalid`; an RSA, Ed25519 or other curve's key is `refused`. Nothing else is taken from the member, so no certificate a member wrote is ever judged or trusted.
+- **The root's key never leaves the daemon's memory.** The daemon makes it for the request, signs the root and the one intermediate with it, and drops it before it answers: it is a local of `rootca.Issue`, which answers only the two certificates, and the daemon encodes and writes no key. The store then holds a root that nothing more can be signed under, but by the intermediate's key, which only the engine holds.
+- **Both are CAs for server authentication only,** with an ECDSA P-256 key: their extended key usage is that one purpose. Go, GnuTLS and NSS then refuse a certificate under them for a client, email or code signing, and OpenSSL for a client or email; Fedora's store keeps the root out of its email and code-signing bundles.
+- **Both carry one name constraint, critical:** DNS names under `internal`, the private and documentation ranges, email addresses and URIs only at hosts under `.internal`, and no IPv6 address: every one is excluded, since a verifier may read a limit with no IPv6 range as leaving IPv6 open. Nothing else. A subject cannot be limited: Go refuses every certificate under a CA that limits directory names. Java enforces the limit on the intermediate, though not on the root.
+- **Path lengths:** the root's lets the intermediate and one CA below it sign; the intermediate's, one CA below it (a namespace's ACME service, later), and no deeper.
+- **Both are valid for 10 years** from their making, in the same window. Nothing rotates them: `ca rm` and `ca show` make a new pair. The certificates the engine will sign below its CA are the short-lived ones, reissued by the engine.
+- **The subjects name the caller:** `O=autark8s-dev, CN=autark8s-dev root CA of uid <uid>`, and `CN=autark8s-dev CA of uid <uid>` for the intermediate.
+- **Whose a root is** is in its file's name, `autark8s-dev-uid-<uid>`; the caller is the one the kernel names at the socket. No request names a user or a file, so a user can neither replace nor remove another's root.
+- **One request on a user's root at a time:** a second, while one makes or removes it, is refused as `conflict`, and can be sent again.
+
 ### The answers
 
 A request that succeeds answers 200 with what it made, or 204 with nothing. Any other answer carries `{"error":{"code":"…","message":"…"}}`:
 
-| Code          | HTTP | Means                                                                                                                                                         |
-| ------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `invalid`     | 400  | The request is malformed                                                                                                                                      |
-| `refused`     | 403  | The request is outside a limit: a public range, a gateway wider than `/20`, a domain outside `.internal`, a bridge it did not make, a network of another user |
-| `not_found`   | 404  | The network, uplink or vSwitch does not exist                                                                                                                 |
-| `conflict`    | 409  | The workstation's state forbids it: an overlapping route, a name in use, another user's uplink, a tap a VM holds open, the gateway of the domains' resolver   |
-| `unsupported` | 501  | The workstation's firewall is `ufw`, IPv4 forwarding is off, firewalld's zone `trusted` lacks `a8s+`, or systemd-resolved does not answer                     |
-| `internal`    | 500  | A step on the workstation failed; the message names the tool and what it printed                                                                              |
+| Code          | HTTP | Means                                                                                                                                                                                                   |
+| ------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `invalid`     | 400  | The request is malformed                                                                                                                                                                                |
+| `refused`     | 403  | The request is outside a limit: a public range, a gateway wider than `/20`, a domain outside `.internal`, a bridge it did not make, a network of another user, a key the rule does not take             |
+| `not_found`   | 404  | The network, uplink, vSwitch or the caller's root does not exist                                                                                                                                        |
+| `conflict`    | 409  | The workstation's state forbids it: an overlapping route, a name in use, another user's uplink, a tap a VM holds open, the gateway of the domains' resolver, a request on the caller's root under way   |
+| `unsupported` | 501  | The workstation's firewall is `ufw`, IPv4 forwarding is off, firewalld's zone `trusted` lacks `a8s+`, systemd-resolved does not answer, or the system trust store is not Fedora's, Debian's or Ubuntu's |
+| `internal`    | 500  | A step on the workstation failed; the message names the tool and what it printed                                                                                                                        |
 
 ### What it changes on the workstation
 
@@ -113,22 +134,25 @@ A request that succeeds answers 200 with what it made, or 204 with nothing. Any 
 | Outbound traffic | An nftables table of its own per network. It masquerades what the workstation routes from the network's subnets to anywhere else, TCP and UDP to source ports 1024-65535 so none leaves the workstation from a reserved port. It drops traffic that leaves its network with a source address outside the network's subnets: to the workstation, or routed to another interface. A second table, for IPv6, drops what the workstation routes out of the network. What stays within one network is not checked, whatever its source and family: what the bridge switches between its hosts, also where `br_netfilter` hands it to the firewall, and what the workstation routes from the bridge or a VLAN interface back onto the same bridge |
 | Docker           | Four rules in IPv4's `DOCKER-USER` chain that accept what the bridge and its VLAN interfaces forward, and one in IPv6's that accepts what enters and leaves by the bridge itself: what it switches between its ports, which `br_netfilter` hands to it, and what is routed back onto it. Nothing in a family whose chain does not exist                                                                                                                                                                                                                                                                                                                                                                                                     |
 | A routed domain  | The resolver and the domain on the bridge, in systemd-resolved. Only that domain's names go to the resolver                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| A trusted root   | The anchor `autark8s-dev-uid-<uid>`, in PEM, readable by every user: on Fedora `/etc/pki/ca-trust/source/anchors/autark8s-dev-uid-<uid>.pem`, then `update-ca-trust extract`; on Debian and Ubuntu `/usr/local/share/ca-certificates/autark8s-dev-uid-<uid>.crt`, then `update-ca-certificates --fresh`. A request to make a root writes the new root in place of the caller's last one and rebuilds the bundle; a removal rebuilds it when the anchor was there or the bundle still holds the user's root, so a removal cut off is finished by its repeat. Each checks the bundle after                                                                                                                                                    |
 
 - **What marks an interface as the daemon's** is its name, its kind and its alias (`ip link show` prints it), and for a bridge VLAN filtering. Only root can set an alias. The daemon touches no interface without them, with the one exception below, and the engine counts a bridge as a user's network by the same rule.
 - **The owner is in the alias.** A bridge's alias is `autark8s-dev network uid=1000`, and a tap's is `autark8s-dev uplink uid=1000`. A vSwitch belongs to its bridge's owner.
 - **An interface it began and never marked is made again.** The daemon makes an interface and then marks it. One with a name of the daemon's, the right kind, on the network's bridge for a VLAN interface, no alias, no address and no port is what a daemon stopped between the two leaves: the next create request deletes it and makes it again, and removing the network removes it. Only root can make an interface.
 - **A network's rules outlive its interfaces.** Every request that adds to a network first puts the network's tables back, and removing a network deletes its interfaces before its tables.
-- **It talks to the workstation through its own tools,** each with a fixed list of arguments and no shell: `ip`, `bridge`, `nft`, `firewall-cmd`, `iptables`, `ip6tables`, `resolvectl` and `busctl`. They are found in `/usr/sbin`, `/usr/bin`, `/sbin` and `/bin` only.
+- **It talks to the workstation through its own tools,** each with a fixed list of arguments and no shell: `ip`, `bridge`, `nft`, `firewall-cmd`, `iptables`, `ip6tables`, `resolvectl`, `busctl`, `update-ca-trust` and `update-ca-certificates`. They are found in `/usr/sbin`, `/usr/bin`, `/sbin` and `/bin` only.
+- **It tells the trust store by its tool and folder:** Fedora's when `update-ca-trust` and `/etc/pki/ca-trust/source/anchors` exist, Debian's and Ubuntu's when `update-ca-certificates` and `/usr/local/share/ca-certificates` do. With neither, or both, a root request is refused as `unsupported`, and nothing is changed.
 - **It does not handle `ufw`.** On a workstation where `ufw` is enabled, creating a network is refused.
 - **It puts no interface in a firewalld zone.** Installing it puts every interface named `a8s…` in the zone `trusted`. It refuses to create a network, an uplink or a vSwitch while a running firewalld lacks `a8s+` in that zone, now or after its next reload, or is older than 0.6.4, and says what to run.
 - **It does not turn on IPv4 forwarding.** It reads `net.ipv4.ip_forward`, and refuses to create a network while it is 0. Docker and libvirt set it to 1.
-- **It writes no file.** So an `iptables` that is not built on nftables, which needs a lock file under `/run`, cannot add the Docker rules.
+- **It writes no file but the system trust store's.** Its unit lets it write only the trust store's folders: `/etc/pki/ca-trust` and `/etc/pki/tls/certs`, or `/usr/local/share/ca-certificates` and `/etc/ssl/certs`. So an `iptables` that is not built on nftables, which needs a lock file under `/run`, cannot add the Docker rules.
+- **Any member of the group can have the workstation trust a root,** for every user of it: one the daemon makes, with no key left, whose one intermediate is for server authentication under `.internal` names and the private and documentation addresses. What escapes that limit is under "What the limits do not hold" in the CA's section.
 - **The hosts in the zone `trusted` reach every port of the workstation.**
 - **A member of the group can route any `.internal` domain,** for every user of the workstation, to a resolver on a network of their own. systemd-resolved sends a name to the longest domain that matches, so `corp.internal` routed here wins over a VPN's `internal`.
 
 ## The engine
 
-`autark8s-dev-engined` is a local provider of namespaces, servers, vSwitches and services, driven by `autark8s-dev` as Docker is driven by `docker`. It knows nothing of autark8s projects. Its only service, for now, is DNS.
+`autark8s-dev-engined` is a local provider of namespaces, servers, vSwitches and services, driven by `autark8s-dev` as Docker is driven by `docker`. It knows nothing of autark8s projects. Its services are DNS and Git, and it holds the user's CA: its own key, and the intermediate and root the network daemon made for it.
 
 - **It runs as the user,** never as root, as a unit of the user's systemd session.
 - **systemd owns its socket,** `$XDG_RUNTIME_DIR/autark8s-dev/engine.sock`, open to the user alone (mode 0600). A request starts the engine; it exits 30 seconds after its last connection closes.
@@ -242,6 +266,25 @@ A service is a stand-in for an outside party, of one namespace, named by its nam
 - **Not closed:** a key removed while the service is stopped can still reach it between the container's start and the start's sync, which removes it first: under a second.
 - **Logs** go to the journal: `journalctl --user -u autark8s-dev-git-<namespace>.service`.
 
+### The CA
+
+One private CA per user's engine, shared by all of the user's namespaces, whose root the workstation's tools trust with no step by the user. It is two certificates: a root the network daemon makes and keeps no key of, and under it the engine's intermediate. Nothing signs with it yet: the HTTPS services that will use it come later, and a service will serve its certificate with the intermediate after it.
+
+- **`ca show` prints the root,** and makes the CA first when the engine holds none. The engine makes its own key and asks the network daemon for a root: the daemon makes one, signs an intermediate for the engine's key, puts the root in the system trust store and answers both. curl, Go, OpenTofu, git, Python's `urllib` and Podman started afterwards then trust what the intermediate signs, with no CA setting, when the server sends the intermediate. A program already running does not see a root added or removed until it restarts.
+- **The engine holds no root key.** Its record holds its own key, the intermediate and the root. It checks the two certificates with the rule before it records them: the intermediate is for its key and signed by the root, the root is the user's and self-signed, and both carry the limits. No answer, list, log or failure carries the key, and the engine writes it to no other file.
+- **It is for TLS servers under `.internal` names and the private and documentation addresses,** by the limits the rule puts on the root and the intermediate (under the network daemon's rule). curl, Go, OpenTofu, git, Python, Podman, OpenSSL, GnuTLS, NSS and Java (OpenJDK 21, 25 and 27) enforce the names, and refuse every IPv6 address. Java reads an IPv4-mapped address as the IPv4 address, so it takes `::ffff:198.51.100.7` as `198.51.100.7`, within the limit, and refuses the mapped form of an outside one. Browsers on Fedora read the system store; browsers on Debian and Ubuntu do not, and warn.
+- **What the limits do not hold:**
+  - **Java does not check a CA's purpose,** and holds a subject to the DNS limit only when it reads as a DNS name. So it accepts a code-signing certificate the intermediate signs, and a client certificate with a name under `.internal` or a subject such as `CN=Example Admin`.
+  - **OpenSSL does not check a CA's purpose for code signing,** so it accepts a code-signing certificate the intermediate signs wherever it reads the TLS roots: on Debian and Ubuntu, whose store has one bundle for every purpose, and on Fedora through OpenSSL's default paths. Only a check given Fedora's code-signing bundle refuses it.
+  - **NSS's own TLS name check falls back to the common name** when a certificate's alternative names hold no DNS name, and does not hold that name to the limit. So a program that leaves the check to NSS's libssl, as NSS's `tstclnt` does, accepts a server certificate with `CN=example.com` and an allowed address as its only alternative name for `example.com`, on Fedora, where NSS reads the system store. Firefox and Chromium refuse it; few other programs use that check (decisions.md, "Security findings known and left").
+  - **Debian's and Ubuntu's GnuTLS ignores the URI limit** (3.8.9 and 3.8.12; Fedora's 3.8.14 enforces it).
+  - **On Debian and Ubuntu with `ca-certificates-java`, Java's store lags:** the network daemon's update cannot run Java's hook (its sandbox stops it, and the update goes on without it), so Java's store takes the root at the next update run outside the daemon, by apt or by hand. On Debian, that update also keeps a root that was removed. A removed root has no key, and `ca rm` deleted the intermediate's.
+- **It outlasts a namespace,** a restart of the engine and of the workstation. Removing a namespace never touches it.
+- **A CA that is not working is replaced.** `ca show` checks the record's CA with the rule again, and asks the network daemon for the user's root in the store. When the CA fails the rule, as after a release that changes it, or the root in the store is not the record's, as after a root taken out behind the engine or a reinstall of the network daemon, `ca show` makes a new CA in its place.
+- **A request cut off before its answer leaves nothing to undo.** The daemon may have put a root in the store whose intermediate never reached the engine. No one can sign under it. The engine holds no CA, or one whose root is no longer the one in the store, so the next `ca show` asks again and the new root replaces it. Two `ca show` at once make one CA: the engine handles one CA request at a time, and asks only when it holds none or the store lacks its root.
+- **`ca rm` removes it** from the record and its root from the system trust store. With a CA held it is refused while a namespace exists, since a namespace's services may rest on it: remove the namespaces first. With none held, it still has the daemon take the user's root out of the store, such as one left by a request cut off. The next `ca show` makes a new CA.
+- **A removal cut off is finished.** A `ca rm` the network daemon fails leaves the CA being removed; the same command again, the next `ca show` or the next start of the engine finishes it. A failure at the start is logged.
+
 ### The engine's requests
 
 | Request                    | Method and path                                    | Body                                          | Answer                        |
@@ -278,6 +321,8 @@ A service is a stand-in for an outside party, of one namespace, named by its nam
 | List the Git keys          | `GET /v1/namespaces/{name}/git-keys`               | none                                          | `{"keys":[…]}`                |
 | Add a Git key              | `PUT /v1/namespaces/{name}/git-keys/{key}`         | `{"key":"ssh-ed25519 AAAA…","access":"read"}` | `{"keys":[…]}`                |
 | Remove a Git key           | `DELETE /v1/namespaces/{name}/git-keys/{key}`      | none                                          | `{"keys":[…]}`                |
+| Show the CA                | `PUT /v1/ca`                                       | none                                          | The CA                        |
+| Remove the CA              | `DELETE /v1/ca`                                    | none                                          | 204                           |
 | Read the version           | `GET /v1/version`                                  | none                                          | `{"protocol":1,"engine":"…"}` |
 
 A namespace is `{"name":"dev","network":0,"gateways":["198.51.100.1/24"],"state":"created","network_exists":true}`. `state` is `creating` until its network was made once, then `created`; `network_exists` says whether its bridge is on the workstation now, as `/sys/class/net` shows it. A client accepts a `state` it does not know. `network` can change when the network is made again, as when another user's network took the number while the workstation restarted.
@@ -289,6 +334,8 @@ A vSwitch's request is `{"namespace":"dev","name":"private","vlan":4000,"gateway
 A service is `{"namespace":"dev","kind":"dns","state":"running","unit":"autark8s-dev-dns-dev.service","files":"…/services/dev/dns","image":"docker.io/internetsystemsconsortium/bind9@sha256:…","address":"198.51.100.1:10053","zones":["dev.internal"],"key":{"name":"dev","algorithm":"hmac-sha256","secret":"…"}}`. `state` is `running`, `starting`, `stopping`, `stopped` or `failed`, and a client accepts one it does not know. Only reading one service carries `secret`. A Git service is `{"namespace":"dev","kind":"git","state":"running","unit":"autark8s-dev-git-dev.service","files":"…/services/dev/git","image":"docker.io/charmcli/soft-serve@sha256:…","address":"198.51.100.1:2222","known_hosts":"[198.51.100.1]:2222 ssh-ed25519 AAAA…"}`, with no zones or key; `known_hosts` is left out until its first start. A create of a namespace, its network made again and a service's start may pull the image, and have 10 minutes.
 
 A repository is `{"name":"app","url":"ssh://git@198.51.100.1:2222/app.git"}`, and a Git key `{"name":"me","key":"ssh-ed25519 AAAA…","access":"write","fingerprint":"SHA256:…"}`, its key without its comment. A repository or key request on a namespace without a Git service answers `not_found`, naming `service start git`. Each answers the namespace's repositories or keys after the change, and each is safe to repeat.
+
+The CA is `{"certificate":"-----BEGIN CERTIFICATE-----\n…","subject":"CN=autark8s-dev root CA of uid 1000,O=autark8s-dev","sha256":"…","not_after":"2036-12-14T04:40:40Z","intermediate":"-----BEGIN CERTIFICATE-----\n…"}`: the root, its fingerprint over its DER and its end of validity, and the intermediate, never a key. `PUT` makes it when there is none, or when the store no longer holds its root.
 
 A failure answers as the network daemon's do, with the same codes, and with a `source`: `engine` for the engine's own, `netd` for one of the network daemon's, which keeps its code and puts its message after `the network daemon:`. When the network daemon cannot be reached, the code is `unavailable` (HTTP 503), and the message says what to do. A request the engine does not know answers `not_found` with the same body.
 
@@ -334,6 +381,9 @@ autark8s-dev repo rm <name> --namespace <name> [--json]
 autark8s-dev git-key add <name> --namespace <name> --key <public key file> --access read|write [--json]
 autark8s-dev git-key ls --namespace <name> [--json]
 autark8s-dev git-key rm <name> --namespace <name> [--json]
+
+autark8s-dev ca show [--json]
+autark8s-dev ca rm [--json]
 ```
 
 And a Git service, a repository pushed to it, and a key a cluster's Flux reads it with:
@@ -385,6 +435,7 @@ ssh root@198.51.100.10 'dev=$(grep -lx 02:00:00:00:00:01 /sys/class/net/*/addres
 - `service ls` prints a table of each service's namespace, kind, status, address and zones. `service show` prints one in full: its address and port, for DNS its zones, key name, algorithm and secret, for Git its `known_hosts` line, and its image, unit and files.
 - `repo ls`, `repo add` and `repo rm` print a table of the namespace's repositories and their URLs; `git-key ls`, `git-key add` and `git-key rm` a table of its keys' names, access and fingerprints.
 - `zone ls`, `zone add` and `zone rm` print the namespace's zones, one to a line.
+- `ca show` prints the root in PEM, and with `--json` also its subject, fingerprint and end of validity, and the intermediate.
 - `--ssh-key` reads a public key file; each line that is not empty or a comment is one key. A private key is refused.
 - `--json` prints the engine's answer as it is, for scripts, and a failure as the engine's error body on stderr.
 - It exits 0 when done, 1 when the request failed, with what to do next, and 2 when it was called wrongly.
@@ -407,9 +458,10 @@ autark8s-dev namespace ls
 
 ## Remove the engine
 
-Remove each namespace first, with `autark8s-dev namespace rm <name>`, which removes its DNS service, servers and vSwitches, then:
+Remove each namespace first, with `autark8s-dev namespace rm <name>`, which removes its DNS service, servers and vSwitches, then the CA, then the rest:
 
 ```sh
+autark8s-dev ca rm
 systemctl --user disable --now autark8s-dev-engined.socket
 rm ~/.config/systemd/user/autark8s-dev-engined.socket ~/.config/systemd/user/autark8s-dev-engined.service
 rm ~/.local/bin/autark8s-dev-engined ~/.local/bin/autark8s-dev
@@ -493,9 +545,10 @@ sudo systemctl restart autark8s-dev-netd.socket
 
 ## Remove the network daemon
 
-Remove each network first, with `DELETE /v1/networks/{network}`, as its owner or as root; a reboot removes them too.
+Remove each network first, with `DELETE /v1/networks/{network}`, as its owner or as root; a reboot removes them too. The first command removes every user's root CA from the system trust store, and names each:
 
 ```sh
+sudo /usr/local/bin/autark8s-dev-netd --remove-roots
 sudo systemctl disable --now autark8s-dev-netd.socket
 sudo rm /etc/systemd/system/autark8s-dev-netd.socket /etc/systemd/system/autark8s-dev-netd.service /usr/local/bin/autark8s-dev-netd
 sudo systemctl daemon-reload
@@ -536,3 +589,21 @@ dev-platform/tests/engine-live/run
 ```
 
 Run it as yourself. It calls `sudo` to install the network daemon, and to make the group `autark8s-dev` and add you to it when needed. When your systemd user session is in the group, it installs the engine's user units without root, and the engine's socket starts it. When it is not, as just after joining, it starts the engine itself with `sg autark8s-dev` on the same socket, and its result says that the run does not prove socket activation with the group. It checks a namespace is refused, with the command to run, while firewalld's zone `trusted` holds `a8s+` at runtime only. It creates two namespaces, removes one, restarts the engine, makes the other's network again after removing it behind the engine, then creates servers from a real image, reaches each over SSH and checks what it shows, hangs one and resets it twice, stops and starts it. It makes a vSwitch in each namespace on the same VLAN ID, attaches servers that tag the VLAN themselves, checks who reaches whom on it and that the two namespaces' VLANs are apart, checks that a server not attached reaches an address on the VLAN through the workstation but not on the VLAN itself, detaches and attaches one while it runs, stops and starts one, removes a vSwitch and a server, and removes everything it made. Along the way it checks each namespace's DNS service: zones resolved from the workstation and from servers through their gateway, signed and unsigned updates, the two namespaces kept apart, the service through an engine restart, a stop and a start and its network made again, and nothing of it left after removal. It pulls the DNS service's image first when it is missing, then runs the engine with its proxy set to a closed port, so every namespace is created without the registry. The image is the path in `SERVER_IMAGE`; without it, the run fetches Debian 13's generic cloud image into `.cache/host-vm/engine-live` (or under `$HOST_VM_CACHE`) and checks it against Debian's published SHA-512 sums. Its header lists the checks. It refuses to run when the network daemon, the engine or its record is already installed; `--replace` lets it. Like the network daemon's proof, it refuses while another live proof runs.
+
+## Prove the CA on a workstation
+
+The Go tests check the rule, the network daemon against a trust store in memory and in a temporary folder, and the engine against a fake network daemon. This proves it on a Fedora workstation's own trust store, with the real network daemon, an engine and the CLI:
+
+```sh
+dev-platform/tests/ca-live/run
+```
+
+Run it as yourself. It calls `sudo` to install the network daemon, to make the group `autark8s-dev` and add you to it when needed, to send requests as a second user (a numeric ID with no account), and to take the root out of the store behind the engine. It runs its own engine, with its record in `.cache/ca-live` and its socket in a temporary folder, started with `sg autark8s-dev`. It writes into the workstation's trust store only roots the network daemon made, and removes every one it added, also when it is cut off; its result compares the store's anchors, bundles and Java keystore with those before it. It makes no network and changes no firewalld setting. It asks Java too, by default SDKMAN's (`CA_JAVA` names another), with a scratch trust store of the root alone. Its header lists the checks. It refuses to run when the network daemon is installed, or a root of the dev platform is in the store, and while another live proof runs.
+
+Debian's and Ubuntu's store, the spike's other clients (OpenTofu, git, Python, Podman) and each distribution's own JDK are proven in rootless Podman containers of `fedora:latest`, `debian:stable` and `ubuntu:latest`, with the network daemon's own code:
+
+```sh
+dev-platform/tests/ca-live/containers
+```
+
+It changes nothing on the workstation, and removes the images it pulled. Both proofs also have OpenSSL, GnuTLS, Go, Java and, on Fedora, NSS verify leaves of the intermediate for other names and purposes, and list each gap above that they meet as a finding, not a failure.

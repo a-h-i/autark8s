@@ -83,3 +83,21 @@ func (c *NetClient) RemoveDNSRedirect(ctx context.Context, network int) error {
 func (c *NetClient) RemoveNetwork(ctx context.Context, network int) error {
 	return c.socket.do(ctx, http.MethodDelete, NetworkPath(network), nil, nil)
 }
+
+// MakeRoot has the daemon make a root for the caller, in place of the caller's last one, sign an intermediate for the
+// key with it, and put the root in the workstation's system trust store.
+func (c *NetClient) MakeRoot(ctx context.Context, spec TrustedRootSpec) (TrustedRoot, error) {
+	var out TrustedRoot
+	return out, c.socket.do(ctx, http.MethodPut, TrustedRootPath, spec, &out)
+}
+
+// TrustedRoot answers the caller's root in the workstation's system trust store; without one it is not found.
+func (c *NetClient) TrustedRoot(ctx context.Context) (TrustedRoot, error) {
+	var out TrustedRoot
+	return out, c.socket.do(ctx, http.MethodGet, TrustedRootPath, nil, &out)
+}
+
+// UntrustRoot takes the caller's root out of the workstation's system trust store.
+func (c *NetClient) UntrustRoot(ctx context.Context) error {
+	return c.socket.do(ctx, http.MethodDelete, TrustedRootPath, nil, nil)
+}
