@@ -92,7 +92,7 @@ All layers except `flux-system` set `prune: true`, `decryption` with the provide
 
 A play calls `autark8s` only for a command a person also types and the CLI owns, as `playbooks/reboot.yml` calls `autark8s host unlock`. Logic only a play uses goes in the collection's plugins, so a playbook needs the CLI only for such a command.
 
-A direct `ssh` call, one the platform runs itself rather than through Ansible, turns connection sharing off: `-o ControlMaster=no -o ControlPath=none`, before any other option. A session the operator's ssh config keeps open checks no host key of its own, so it can reach the system it was opened to after the machine behind the address has changed. In the CLI, `cli/internal/ssh` builds these options.
+A direct `ssh` call, one the platform runs itself rather than through Ansible, turns connection sharing off: `-o ControlMaster=no -o ControlPath=none`, before any other option. A session the operator's ssh config keeps open checks no host key of its own, so it can reach the system it was opened to after the machine behind the address has changed. In the CLI, `cli/internal/openssh` builds these options.
 
 ## 4. A tool's header
 
