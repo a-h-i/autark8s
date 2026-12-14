@@ -465,3 +465,9 @@ From the nightly security audit of 2026-12-11. Each was recorded as known and le
 - **How to apply (lead):** one worker at a time has the test laptop for a live proof. A run that reloads or restarts firewalld, restarts Docker, loads `br_netfilter` or reboots is cleared with the laptop's other users first. Both live proofs hold one lock for the whole run (#270). (2026-12-11)
 - **Decided (Ahmed):** a hook is never skipped with `--no-verify`. On the shared test laptop the pre-push hook is turned off for the user by the git config key `autark8s.prePush`, value `off` (#396), and CI is relied on: workers there run the check that covers their change, push, and read the pull request's checks before they report. Commits are not rewritten, unpushed ones included. (2026-12-13)
 - **Why:** see findings.md, "The shared test laptop". CI runs the same checks on every pull request.
+
+### The dev platform is installed from an RPM, or from source
+
+- **Decided (Ahmed):** the dev platform gets a package installer: an RPM, and a method from source. Where it is installed from the package, the system keeps it up to date. (2026-12-14; part of Q12)
+- **Decided (Ahmed):** the shared test laptop may always have the dev platform installed, for testing. Once the package exists, the laptop's install comes from it. (2026-12-14)
+- **Open:** the live proofs install their own build and remove it at the end, and refuse to run over an install unless told to replace it (`dev-platform/tests/net-live/run`, `engine-live/run`). On a workstation that keeps an install, a proof either cannot run or takes the install away.
