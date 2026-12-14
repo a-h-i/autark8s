@@ -6,16 +6,21 @@
 
 from collections import defaultdict
 
-from ansible_collections.autark8s.host.plugins.module_utils.install_jump import (
+import pytest
+
+from ansible_collections.autark8s.host.plugins.plugin_utils.install_jump import (
+    ALIVE,
     BOOT_ID,
     CLEANUP,
     KEXEC,
     STATE,
+    check_arguments,
     jump,
 )
 
 SSH = ["ssh", "-o", "BatchMode=yes", "-p", "22", "-l", "root", "192.0.2.10"]
 OLD, INSTALLER = "/run/old_known_hosts", "/run/installer_known_hosts"
+DENIED = (255, "", "root@192.0.2.10: Permission denied (publickey,password).")
 REFUSED = (255, "", "ssh: connect to host 192.0.2.10 port 22: Connection refused")
 MISMATCH = (255, "", "Offending key for 192.0.2.10\nHost key verification failed.")
 GONE = (255, "", "Connection to 192.0.2.10 closed by remote host.")
@@ -82,7 +87,7 @@ def test_the_installers_key_answering_is_a_jump():
 def test_a_refused_jump_is_fired_again_after_the_old_system_shows_the_same_boot_and_a_loaded_installer():
     world = World()
     old_system(world)
-    world.on(INSTALLER, "true", REFUSED, REFUSED, ok())
+    world.on(INSTALLER, "true", REFUSED, REFUSED, REFUSED, REFUSED, ok())
     result = world.jump(tries=3)
     assert result["verdict"] == "jumped"
     assert result["fires"] == 3
@@ -185,13 +190,13 @@ def test_a_boot_id_that_is_never_read_fires_nothing_and_cleans_up():
 def test_a_second_jump_is_never_fired_without_a_fresh_answer_from_the_old_system():
     world = World()
     old_system(world)
-    world.on(INSTALLER, "true", REFUSED, REFUSED, ok())
+    world.on(INSTALLER, "true", REFUSED, REFUSED, REFUSED, REFUSED, ok())
     world.jump(tries=3)
     commands = [c[1] for c in world.commands()]
     fires = [i for i, c in enumerate(commands) if c == KEXEC]
     assert len(fires) == 3
     for before, after in zip(fires, fires[1:]):
-        assert STATE in commands[before:after]
+        assert commands[before:after].count(STATE) >= 2
 
 
 def test_every_connection_names_its_known_hosts_file_first():
@@ -204,5 +209,166 @@ def test_every_connection_names_its_known_hosts_file_first():
         assert argv[1:5] == ["-o", f"UserKnownHostsFile={hosts}", "-o", "StrictHostKeyChecking=yes"]
         assert argv[-8:-1] == SSH[1:]
         assert hosts == (INSTALLER if command == "true" else OLD)
-    fired = world.sent(KEXEC)[0][2]
-    assert fired[5:9] == ["-o", "ServerAliveInterval=2", "-o", "ServerAliveCountMax=3"]
+
+
+def test_every_call_carries_the_server_alive_options():
+    world = World()
+    old_system(world, loaded="0")
+    world.jump()
+    assert {c[1] for c in world.calls} >= {BOOT_ID, KEXEC, "true", STATE, CLEANUP}
+    for _, _, argv in world.calls:
+        assert argv[5:9] == ALIVE
+
+
+def test_a_fire_in_what_would_have_been_the_last_round_is_followed_by_another_round_and_ends_in_the_cleanup():
+    world = World()
+    old_system(world)
+    result = world.jump(wait=10, poll=5, tries=2)
+    assert result["verdict"] == "stayed"
+    assert result["fires"] == 2
+    assert world.sent(CLEANUP)
+
+
+def test_an_old_system_answer_with_a_banner_line_before_the_boot_id_is_still_the_old_system():
+    world = World()
+    old_system(world, loaded="0")
+    world.on(OLD, BOOT_ID, ok("Welcome to the server\nB1\n"))
+    world.on(OLD, STATE, ok("Welcome to the server\nB1\n0\n"))
+    result = world.jump()
+    assert result["verdict"] == "stayed"
+    assert result["fires"] == 1
+
+
+def test_an_old_system_answer_that_cannot_be_read_does_not_fire_and_is_not_another_key():
+    world = World()
+    old_system(world)
+    world.on(OLD, STATE, ok("no boot id here"))
+    result = world.jump(wait=30)
+    assert result["verdict"] == "stayed"
+    assert result["fires"] == 1
+    assert len(world.sent(KEXEC)) == 1
+
+
+def test_another_key_needs_both_files_to_mismatch_in_the_last_round():
+    for old, installer in ((MISMATCH, REFUSED), (REFUSED, MISMATCH)):
+        world = World()
+        old_system(world)
+        world.on(OLD, STATE, old)
+        world.on(INSTALLER, "true", installer)
+        assert world.jump(wait=30)["verdict"] == "silent"
+
+
+def test_the_installer_refusing_the_login_until_the_wait_runs_out_is_reported_and_nothing_is_sent_to_it():
+    world = World()
+    old_system(world)
+    world.on(INSTALLER, "true", DENIED)
+    result = world.jump(wait=30)
+    assert result["verdict"] == "jumped_refused"
+    assert "Permission denied" in result["detail"]
+    assert result["fires"] == 1
+    assert not world.sent(CLEANUP)
+    assert len(world.sent(KEXEC)) == 1
+
+
+def test_the_installer_refusing_the_login_for_a_few_rounds_and_then_letting_us_in_is_a_jump():
+    world = World()
+    old_system(world)
+    world.on(INSTALLER, "true", DENIED, DENIED, ok())
+    assert world.jump(wait=60)["verdict"] == "jumped"
+
+
+def test_one_same_boot_answer_alone_neither_fires_again_nor_cleans_up_and_two_in_a_row_do():
+    world = World()
+    old_system(world, loaded="1")
+    world.on(INSTALLER, "true", REFUSED, ok())
+    assert world.jump()["verdict"] == "jumped"
+    assert len(world.sent(KEXEC)) == 1
+    assert not world.sent(CLEANUP)
+    world = World()
+    old_system(world, loaded="1")
+    world.on(INSTALLER, "true", REFUSED, REFUSED, ok())
+    assert world.jump()["fires"] == 2
+
+
+def test_a_same_boot_answer_followed_by_a_failed_one_does_not_count_as_two_in_a_row():
+    world = World()
+    old_system(world, loaded="0")
+    world.on(OLD, STATE, ok("B1\n0\n"), REFUSED, ok("B1\n0\n"), REFUSED)
+    world.on(INSTALLER, "true", REFUSED, REFUSED, REFUSED, ok())
+    assert world.jump()["verdict"] == "jumped"
+    assert not world.sent(CLEANUP)
+
+
+def test_a_cleanup_that_fails_once_and_then_succeeds_is_stayed():
+    world = World()
+    old_system(world, loaded="0")
+    world.on(OLD, CLEANUP, (1, "", "busy"), ok())
+    assert world.jump()["verdict"] == "stayed"
+    assert len(world.sent(CLEANUP)) == 2
+
+
+def test_the_boot_id_never_read_and_the_cleanup_never_through_is_stayed_uncleaned():
+    world = World()
+    old_system(world)
+    world.on(OLD, BOOT_ID, REFUSED)
+    world.on(OLD, CLEANUP, REFUSED)
+    result = world.jump(wait=20)
+    assert result["verdict"] == "stayed_uncleaned"
+    assert result["fires"] == 0
+
+
+def test_the_fires_own_error_text_is_kept_and_the_count_and_a_dropped_load_are_said():
+    world = World()
+    old_system(world, loaded="0", kexec=(255, "", "kexec: the load was lost"))
+    result = world.jump()
+    assert result["verdict"] == "stayed"
+    assert "the load was lost" in result["detail"]
+    assert "fired once" in result["detail"]
+    assert "no longer loaded" in result["detail"]
+
+
+def test_the_detail_is_capped_to_three_lines_and_five_hundred_characters():
+    world = World()
+    text = "\n".join(f"line {i} " + "x" * 300 for i in range(10))
+    old_system(world, loaded="0", kexec=(1, "", text))
+    detail = world.jump()["detail"]
+    assert len(detail) <= 500
+    assert len(detail.splitlines()) <= 3
+
+
+GOOD = {
+    "ssh": SSH,
+    "old_known_hosts": OLD,
+    "installer_known_hosts": INSTALLER,
+    "wait": 60,
+    "tries": 3,
+    "poll": 5,
+}
+
+
+def test_valid_arguments_are_read_as_they_are_given():
+    assert check_arguments(GOOD) == (SSH, OLD, INSTALLER, 60, 3, 5.0)
+    assert check_arguments({k: v for k, v in GOOD.items() if k != "poll"})[5] == 5.0
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"wat": 1},
+        {"wait": 3, "poll": 5},
+        {"tries": 0},
+        {"ssh": "ssh host"},
+        {"ssh": ["ssh"]},
+        {"poll": 0},
+        {"wait": "soon"},
+    ],
+)
+def test_wrong_arguments_are_refused(change):
+    with pytest.raises(ValueError):
+        check_arguments({**GOOD, **change})
+
+
+@pytest.mark.parametrize("missing", ["ssh", "old_known_hosts", "installer_known_hosts", "wait", "tries"])
+def test_a_missing_argument_is_refused(missing):
+    with pytest.raises(ValueError):
+        check_arguments({k: v for k, v in GOOD.items() if k != missing})

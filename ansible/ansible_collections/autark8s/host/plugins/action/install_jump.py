@@ -10,7 +10,12 @@ import time
 from ansible.errors import AnsibleActionFail
 from ansible.plugins.action import ActionBase
 
-from ansible_collections.autark8s.host.plugins.module_utils.install_jump import SSH_ENDED, jump
+from ansible_collections.autark8s.host.plugins.plugin_utils.install_jump import (
+    ARGUMENTS,
+    SSH_ENDED,
+    check_arguments,
+    jump,
+)
 
 RUN_TIMEOUT = 120
 
@@ -29,21 +34,14 @@ def _run(argv):
 class ActionModule(ActionBase):
     """Reads the task's arguments and hands the decision real ssh and a real clock."""
 
+    _VALID_ARGS = frozenset(ARGUMENTS)
+
     def run(self, tmp=None, task_vars=None):
         super().run(tmp, task_vars)
-        args = self._task.args
         try:
-            ssh = [str(a) for a in args["ssh"]]
-            old_hosts, installer_hosts = str(args["old_known_hosts"]), str(args["installer_known_hosts"])
-            wait, tries, poll = int(args["wait"]), int(args["tries"]), float(args.get("poll", 5))
-        except (KeyError, TypeError, ValueError) as error:
-            raise AnsibleActionFail(
-                f"install_jump needs ssh, old_known_hosts, installer_known_hosts, wait and tries: {error!r}"
-            )
-        if len(ssh) < 2 or tries < 1 or wait < 0 or poll <= 0:
-            raise AnsibleActionFail(
-                "install_jump needs an ssh command with a host, tries of 1 or more, a wait of 0 or more and a poll above 0"
-            )
+            arguments = check_arguments(self._task.args)
+        except ValueError as error:
+            raise AnsibleActionFail(f"install_jump: {error}") from error
         if self._play_context.check_mode:
             return {"skipped": True, "changed": False, "msg": "check mode: no jump is fired"}
-        return jump(ssh, old_hosts, installer_hosts, wait, tries, poll, _run, time.monotonic, time.sleep)
+        return jump(*arguments, _run, time.monotonic, time.sleep)

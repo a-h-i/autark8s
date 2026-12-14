@@ -66,6 +66,7 @@ verdict:
     - C(restarted), the old key answers with another boot ID.
     - C(other_key), only a key the run does not hold answered.
     - C(silent), nothing answered.
+    - C(jumped_refused), the installer answers with its key but refuses the login.
   type: str
   returned: always
 detail:
