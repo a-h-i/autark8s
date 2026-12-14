@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/asn1"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -43,10 +44,12 @@ const (
 )
 
 // knownGaps are the verifiers and leaves the limits on the root and the intermediate do not close, each counted as
-// left, not failed: OpenSSL does not check a CA's purpose for code signing, which Debian's single bundle exposes; Java
-// does not check a CA's purpose at all, and holds a subject to the DNS limit only when it reads as a DNS name; an older
-// GnuTLS ignores a URI limit.
-var knownGaps = map[string]bool{"openssl codesign": true, "java codesign": true, "java client-name": true, "java client-internal": true, "gnutls uri": true}
+// left, not failed: OpenSSL does not check a CA's purpose for code signing, which Debian's single bundle and OpenSSL's
+// default paths on Fedora (openssl-default, the TLS certificates) expose; Java does not check a CA's purpose at all, and
+// holds a subject to the DNS limit only when it reads as a DNS name; an older GnuTLS ignores a URI limit. Java also
+// reads an IPv4-mapped address as the IPv4 address, so it takes the mapped form of an allowed one, within the limit.
+var knownGaps = map[string]bool{"openssl codesign": true, "openssl-default codesign": true, "java codesign": true, "java client-name": true,
+	"java client-internal": true, "gnutls uri": true, "java v6-mapped-allowed": true}
 
 func purposeCases() []purposeCase {
 	server := []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}
@@ -60,6 +63,10 @@ func purposeCases() []purposeCase {
 			openssl: []string{"-purpose", "sslserver", "-verify_hostname", "example.com"}, gnutls: []string{"--verify-hostname", "example.com", "--verify-purpose", oidServer}, nss: "V"},
 		{name: "bad-ip", leaf: x509.Certificate{IPAddresses: []net.IP{net.ParseIP("8.8.8.8")}, ExtKeyUsage: server}, goUsage: "server", goName: "8.8.8.8",
 			openssl: []string{"-purpose", "sslserver", "-verify_ip", "8.8.8.8"}, gnutls: []string{"--verify-purpose", oidServer}, nss: "V"},
+		ipv6Case("v6-loopback", "::1", nil),
+		ipv6Case("v6-global", "2606:4700:4700::1111", nil),
+		ipv6Case("v6-mapped-public", "::ffff:8.8.8.8", mappedSAN("8.8.8.8")),
+		ipv6Case("v6-mapped-allowed", "::ffff:198.51.100.7", mappedSAN("198.51.100.7")),
 		{name: "email", leaf: x509.Certificate{Subject: pkix.Name{CommonName: "Alice"}, EmailAddresses: []string{"ceo@example.com"}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageEmailProtection}},
 			goUsage: "email", openssl: []string{"-purpose", "smimesign", "-verify_email", "ceo@example.com"}, gnutls: []string{"--verify-email", "ceo@example.com", "--verify-purpose", oidEmail}, nss: "S"},
 		{name: "codesign", leaf: x509.Certificate{Subject: pkix.Name{Organization: []string{"Example Corp"}, CommonName: "Example Corp Code Signing"}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageCodeSigning}},
@@ -73,6 +80,27 @@ func purposeCases() []purposeCase {
 		{name: "uri", leaf: x509.Certificate{URIs: []*url.URL{public}, ExtKeyUsage: server}, goUsage: "server",
 			openssl: []string{"-purpose", "sslserver"}, gnutls: []string{"--verify-purpose", oidServer}, nss: "V"},
 	}
+}
+
+// ipv6Case is a server leaf for one IPv6 address, which every verifier must refuse; san, when given, is the leaf's
+// subject alternative name in place of the address Go would encode.
+func ipv6Case(name, address string, san []pkix.Extension) purposeCase {
+	leaf := x509.Certificate{ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}, ExtraExtensions: san}
+	if san == nil {
+		leaf.IPAddresses = []net.IP{net.ParseIP(address)}
+	}
+	return purposeCase{name: name, leaf: leaf, goUsage: "server", goName: address, openssl: []string{"-purpose", "sslserver", "-verify_ip", address},
+		gnutls: []string{"--verify-hostname", address, "--verify-purpose", oidServer}, nss: "V"}
+}
+
+// mappedSAN is a subject alternative name of an IPv4 address in its 16-byte IPv4-mapped IPv6 form, which Go's encoder
+// would shorten to 4 bytes; critical, as a leaf with an empty subject needs.
+func mappedSAN(address string) []pkix.Extension {
+	value, err := asn1.Marshal([]asn1.RawValue{{Class: asn1.ClassContextSpecific, Tag: 7, Bytes: net.ParseIP(address).To16()}})
+	if err != nil {
+		panic(err)
+	}
+	return []pkix.Extension{{Id: asn1.ObjectIdentifier{2, 5, 29, 17}, Critical: true, Value: value}}
 }
 
 // bundleFor is the bundle of the system trust store a verifier of a purpose reads: Fedora's per purpose, or Debian's one.
@@ -134,6 +162,10 @@ func purposeProof(signer ca) (passed, failed, left int) {
 			args := append([]string{"verify", "-no-CApath", "-CAfile", bundleFor(c.goUsage), "-untrusted", intermediate}, c.openssl...)
 			out, _ := exec.Command("openssl", append(args, file)...).CombinedOutput()
 			results["openssl"] = strings.HasSuffix(strings.TrimSpace(string(out)), ": OK")
+			if bundleFor(c.goUsage) != bundleFor("server") {
+				out, _ := exec.Command("openssl", append(append([]string{"verify", "-untrusted", intermediate}, c.openssl...), file)...).CombinedOutput()
+				results["openssl-default"] = strings.HasSuffix(strings.TrimSpace(string(out)), ": OK")
+			}
 		}
 		if _, err := exec.LookPath("certtool"); err == nil {
 			out, _ := exec.Command("certtool", append([]string{"--verify", "--load-ca-certificate", bundleFor(c.goUsage), "--infile", chain}, c.gnutls...)...).CombinedOutput()
@@ -151,7 +183,7 @@ func purposeProof(signer ca) (passed, failed, left int) {
 				fmt.Printf("      java: %v\n", err)
 			}
 		}
-		for _, verifier := range []string{"openssl", "gnutls", "nss", "go", "java"} {
+		for _, verifier := range []string{"openssl", "openssl-default", "gnutls", "nss", "go", "java"} {
 			accepted, tried := results[verifier]
 			if !tried {
 				continue

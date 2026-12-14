@@ -21,10 +21,11 @@
 #   example.com and 8.8.8.8; Java (CA_JAVA, by default SDKMAN's) with a scratch trust store of the root alone accepts
 #   the leaf for x.ca-live.internal and refuses the one for example.com
 # - OpenSSL, GnuTLS, NSS (through p11-kit), a new Go program and Java, given the intermediate, accept leaves for
-#   x.ca-live.internal and 198.51.100.7 and refuse leaves for example.com, 8.8.8.8, an email address, code signing, a
-#   client by its subject or by a name under .internal, and a public URI; the store keeps the root out of its email and
-#   code-signing bundles. Java accepting the code-signing and client leaves, since it does not check a CA's purpose, is
-#   reported as a finding, not a failure
+#   x.ca-live.internal and 198.51.100.7 and refuse leaves for example.com, 8.8.8.8, IPv6 addresses (the loopback, a
+#   global one, and the IPv4-mapped forms of 8.8.8.8 and 198.51.100.7), an email address, code signing, a client by its
+#   subject or by a name under .internal, and a public URI; the store keeps the root out of its email and code-signing
+#   bundles. Java accepting the code-signing and client leaves, since it does not check a CA's purpose, and OpenSSL
+#   accepting the code-signing leaf through its default paths, which hold the TLS roots, are reported as known gaps
 # - the root daemon refuses keys outside the rule: none, bytes that are not a key, a key with bytes after it, a PEM key,
 #   an RSA, an Ed25519 and a P-384 key; the store is unchanged after them
 # - a second user, a numeric ID with no account, gets a root of its own beside the first user's; of two requests it sends

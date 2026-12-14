@@ -60,17 +60,27 @@ func ipSubtree(cidr string) subtree {
 	return subtree{7, append(slices.Clone([]byte(ip)), n.Mask...)}
 }
 
-// constraintOf is a name constraint that permits the subtrees given, encoded as the rule encodes its own.
-func constraintOf(critical bool, subtrees []subtree) pkix.Extension {
+// ruleExcluded is the rule's excluded subtree: every IPv6 address.
+func ruleExcluded() []subtree { return []subtree{ipSubtree("::/0")} }
+
+// constraintOf is a name constraint that permits and excludes the subtrees given, encoded as the rule encodes its own.
+func constraintOf(critical bool, permitted, excluded []subtree) pkix.Extension {
 	var b cryptobyte.Builder
-	b.AddASN1(casn1.SEQUENCE, func(b *cryptobyte.Builder) {
-		b.AddASN1(casn1.Tag(0).ContextSpecific().Constructed(), func(b *cryptobyte.Builder) {
+	trees := func(b *cryptobyte.Builder, tag uint8, subtrees []subtree) {
+		if len(subtrees) == 0 {
+			return
+		}
+		b.AddASN1(casn1.Tag(tag).ContextSpecific().Constructed(), func(b *cryptobyte.Builder) {
 			for _, s := range subtrees {
 				b.AddASN1(casn1.SEQUENCE, func(b *cryptobyte.Builder) {
 					b.AddASN1(casn1.Tag(s.tag).ContextSpecific(), func(b *cryptobyte.Builder) { b.AddBytes(s.value) })
 				})
 			}
 		})
+	}
+	b.AddASN1(casn1.SEQUENCE, func(b *cryptobyte.Builder) {
+		trees(b, 0, permitted)
+		trees(b, 1, excluded)
 	})
 	return pkix.Extension{Id: oidNameConstraints, Critical: critical, Value: b.BytesOrPanic()}
 }
@@ -126,6 +136,9 @@ func TestIssueMakesARootAndAnIntermediateForTheKeyWithTheLimits(t *testing.T) {
 		}
 		if !slices.Equal(got, want) {
 			t.Errorf("%s's IP constraint: %v, want %v", name, got, want)
+		}
+		if len(cert.ExcludedIPRanges) != 1 || cert.ExcludedIPRanges[0].String() != "::/0" {
+			t.Errorf("%s's excluded addresses: %v, want every IPv6 address", name, cert.ExcludedIPRanges)
 		}
 		if years := cert.NotAfter.Sub(cert.NotBefore).Hours() / 24 / 365; years < Lifetime || years > Lifetime+0.1 {
 			t.Errorf("%s is valid %.2f years", name, years)
@@ -189,6 +202,7 @@ func TestTheIntermediateSignsOnlyWithinTheLimit(t *testing.T) {
 		{"a server for a name ending in internal", x509.Certificate{DNSNames: []string{"internal.example.com"}, ExtKeyUsage: server}, x509.ExtKeyUsageServerAuth, false, nil},
 		{"a server at a public address", x509.Certificate{IPAddresses: []net.IP{net.ParseIP("8.8.8.8")}, ExtKeyUsage: server}, x509.ExtKeyUsageServerAuth, false, nil},
 		{"a server at an IPv6 address", x509.Certificate{IPAddresses: []net.IP{net.ParseIP("2001:db8::1")}, ExtKeyUsage: server}, x509.ExtKeyUsageServerAuth, false, nil},
+		{"a server at the IPv6 loopback", x509.Certificate{IPAddresses: []net.IP{net.IPv6loopback}, ExtKeyUsage: server}, x509.ExtKeyUsageServerAuth, false, nil},
 		{"a server with only a public URI", x509.Certificate{URIs: uri("https://example.com/"), ExtKeyUsage: server}, x509.ExtKeyUsageServerAuth, false, nil},
 		{"a public URI, for any purpose", x509.Certificate{URIs: uri("spiffe://example.com/admin"), ExtKeyUsage: server}, x509.ExtKeyUsageAny, false, nil},
 		{"an email address", x509.Certificate{EmailAddresses: []string{"ceo@example.com"}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageEmailProtection}}, x509.ExtKeyUsageEmailProtection, false, nil},
@@ -330,13 +344,16 @@ func TestCheckIssuedRefusesWhatIsNotTheRulesCA(t *testing.T) {
 		{name: "no root", pair: func() ([]byte, []byte) { return nil, goodIntermediate }, want: "the root is not one DER certificate"},
 		{name: "two certificates for the intermediate", pair: func() ([]byte, []byte) { return good, slices.Concat(goodIntermediate, goodIntermediate) }, want: "the intermediate is not one DER certificate"},
 		{name: "an intermediate without the limit", intermediate: set(func(c *x509.Certificate) { c.ExtraExtensions = nil }), want: "the intermediate has 0 name constraints"},
-		{name: "an intermediate whose limit is not critical", intermediate: constraint(constraintOf(false, ruleSubtrees())), want: "not critical"},
-		{name: "an intermediate that permits every DNS name", intermediate: constraint(constraintOf(true, append(without(2), subtree{2, nil}))), want: "is not exactly"},
-		{name: "an intermediate that permits a public domain too", intermediate: constraint(constraintOf(true, append(ruleSubtrees(), subtree{2, []byte("example.com")}))), want: "is not exactly"},
-		{name: "an intermediate without the address limit", intermediate: constraint(constraintOf(true, without(7))), want: "is not exactly"},
-		{name: "an intermediate with a public range too", intermediate: constraint(constraintOf(true, append(ruleSubtrees(), ipSubtree("8.8.8.0/24")))), want: "is not exactly"},
-		{name: "an intermediate without the email limit", intermediate: constraint(constraintOf(true, without(1))), want: "is not exactly"},
-		{name: "an intermediate without the URI limit", intermediate: constraint(constraintOf(true, without(6))), want: "is not exactly"},
+		{name: "an intermediate whose limit is not critical", intermediate: constraint(constraintOf(false, ruleSubtrees(), ruleExcluded())), want: "not critical"},
+		{name: "an intermediate that permits every DNS name", intermediate: constraint(constraintOf(true, append(without(2), subtree{2, nil}), ruleExcluded())), want: "is not exactly"},
+		{name: "an intermediate that permits a public domain too", intermediate: constraint(constraintOf(true, append(ruleSubtrees(), subtree{2, []byte("example.com")}), ruleExcluded())), want: "is not exactly"},
+		{name: "an intermediate without the address limit", intermediate: constraint(constraintOf(true, without(7), ruleExcluded())), want: "is not exactly"},
+		{name: "an intermediate with a public range too", intermediate: constraint(constraintOf(true, append(ruleSubtrees(), ipSubtree("8.8.8.0/24")), ruleExcluded())), want: "is not exactly"},
+		{name: "an intermediate that leaves IPv6 open", intermediate: constraint(constraintOf(true, ruleSubtrees(), nil)), want: "is not exactly"},
+		{name: "an intermediate that excludes only global IPv6", intermediate: constraint(constraintOf(true, ruleSubtrees(), []subtree{ipSubtree("2000::/3")})), want: "is not exactly"},
+		{name: "a root that leaves IPv6 open", root: constraint(constraintOf(true, ruleSubtrees(), nil)), want: "is not exactly"},
+		{name: "an intermediate without the email limit", intermediate: constraint(constraintOf(true, without(1), ruleExcluded())), want: "is not exactly"},
+		{name: "an intermediate without the URI limit", intermediate: constraint(constraintOf(true, without(6), ruleExcluded())), want: "is not exactly"},
 		{name: "an intermediate that also limits directory names", intermediate: constraint(withDirectoryName()), want: "critical extension"},
 		{name: "an intermediate for every purpose", intermediate: set(func(c *x509.Certificate) { c.ExtKeyUsage = nil }), want: "the intermediate is not limited to server authentication"},
 		{name: "an intermediate for clients too", intermediate: set(func(c *x509.Certificate) {

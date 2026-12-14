@@ -45,8 +45,12 @@ var oidNameConstraints = asn1.ObjectIdentifier{2, 5, 29, 30}
 // ErrNotAKey: what was sent is not one DER public key and nothing else.
 var ErrNotAKey = errors.New("not one DER public key")
 
+// noIPv6 excludes every IPv6 address, as 16 zero bytes of address and 16 of mask: the platform is IPv4 only, and a
+// verifier may read a constraint without an IPv6 subtree as leaving IPv6 open.
+var noIPv6 = make([]byte, 32)
+
 // Constraint is the critical name constraint of every root and intermediate: DNS names under the top domain, the
-// allowed ranges, and email addresses and URIs only at hosts under the top domain.
+// allowed ranges, email addresses and URIs only at hosts under the top domain, and no IPv6 address.
 func Constraint() pkix.Extension {
 	var b cryptobyte.Builder
 	name := func(b *cryptobyte.Builder, tag uint8, value string) {
@@ -68,6 +72,11 @@ func Constraint() pkix.Extension {
 					})
 				})
 			}
+		})
+		b.AddASN1(casn1.Tag(1).ContextSpecific().Constructed(), func(b *cryptobyte.Builder) {
+			b.AddASN1(casn1.SEQUENCE, func(b *cryptobyte.Builder) {
+				b.AddASN1(casn1.Tag(7).ContextSpecific(), func(b *cryptobyte.Builder) { b.AddBytes(noIPv6) })
+			})
 		})
 	})
 	return pkix.Extension{Id: oidNameConstraints, Critical: true, Value: b.BytesOrPanic()}
