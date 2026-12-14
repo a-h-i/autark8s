@@ -131,7 +131,9 @@
       other_key: >-
         A system with a key this run does not hold answers at {{ ansible_host }}, and the installer did not within
         {{ install_installer_wait | int }} seconds. Nothing was sent to it. This play cannot tell whether the server jumped:
-        look at its console. {{ install_kickstart_maybe_left }} {{ install_jump.detail }}
+        look at its console. If the install started from a rescue system, the server may have restarted into the system on
+        its drives: then nothing was erased and the kickstart is gone, so activate the rescue system and run the install again.
+        {{ install_kickstart_maybe_left }} {{ install_jump.detail }}
       silent: >-
         Nothing answered at {{ ansible_host }} within {{ install_installer_wait | int }} seconds.
         This play cannot tell whether the server jumped: look at its console.

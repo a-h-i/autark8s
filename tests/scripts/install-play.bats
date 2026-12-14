@@ -920,7 +920,7 @@ jump_run() { real_run -e install_installer_wait=20 "$@"; }
   passphrase "$sentinel"
   STUB_INSTALLER_KEY="ssh-ed25519 AAAAstranger" jump_run -e install_installer_wait=2
   not_installed
-  [[ "$output" == *"A system with a key this run does not hold answers at $addr1"*"Nothing was sent to it."*"cannot tell whether the server jumped"* ]]
+  [[ "$output" == *"A system with a key this run does not hold answers at $addr1"*"Nothing was sent to it."*"cannot tell whether the server jumped"*"If the install started from a rescue system, the server may have restarted into the system on its drives"* ]]
   [ ! -e "$STUB_SERVER/released" ]
 }
 
