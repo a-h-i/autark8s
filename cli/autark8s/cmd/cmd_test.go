@@ -589,6 +589,19 @@ func TestAChangeOfTheRecipientsReEncryptsEverySecretAndNamesTheOnesItCannot(t *t
 	if err := os.WriteFile(secret, encrypted, 0o644); err != nil {
 		t.Fatal(err)
 	}
+	encryptedValue := func() string {
+		var file map[string]any
+		raw, err := os.ReadFile(secret)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := yaml.Unmarshal(raw, &file); err != nil {
+			t.Fatal(err)
+		}
+		v, _ := file["key"].(string)
+		return v
+	}
+	first := encryptedValue()
 	bob := testAgeRecipient(t)
 	out, err := run(t, "--project", root, "admin", "add", "bob", "--age", bob)
 	both := []string{ada.Recipient().String(), bob}
@@ -600,8 +613,14 @@ func TestAChangeOfTheRecipientsReEncryptsEverySecretAndNamesTheOnesItCannot(t *t
 	if err != nil || strings.Contains(out, "re-encrypted") || !strings.Contains(out, "is current") {
 		t.Errorf("render with nothing changed: %v:\n%s", err, out)
 	}
+	if encryptedValue() != first {
+		t.Error("admin add gave the file a new data key")
+	}
 	if out, err = run(t, "--project", root, "admin", "remove", "bob"); err != nil || !slices.Equal(recipientsOf(t, secret), []string{ada.Recipient().String()}) {
 		t.Errorf("admin remove: %v, recipients %v:\n%s", err, recipientsOf(t, secret), out)
+	}
+	if encryptedValue() == first {
+		t.Error("admin remove kept the file's data key")
 	}
 	if err := os.WriteFile(keys, nil, 0o600); err != nil {
 		t.Fatal(err)
@@ -627,8 +646,8 @@ func TestAdminRemoveRewritesTheSOPSConfigWithoutTheAdmin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, "then: replace every secret's value") {
-		t.Errorf("no word about replacing the secrets: %q", out)
+	if !strings.Contains(out, "then: change every value the admin could read where it comes from") {
+		t.Errorf("no word about changing the values at their source: %q", out)
 	}
 	if raw, _ := os.ReadFile(filepath.Join(root, ".sops.yaml")); strings.Contains(string(raw), gone) || !strings.Contains(string(raw), keep) {
 		t.Errorf("the SOPS config:\n%s", raw)

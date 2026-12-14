@@ -21,5 +21,5 @@
   | `add cluster:tofu --state-bucket`, `--state-endpoint`, `--state-region`                                            | `cluster add --state-s3-bucket`, `--state-s3-endpoint`, `--state-s3-region`            |
 
 - The state bucket in `autark8s.yaml` moves from `state` to `state.default.s3`, with the same `bucket`, `endpoint` and `region`. `autark8s update` moves it. Until a project is updated, every `autark8s` command that reads `autark8s.yaml` stops and says to run `autark8s update`.
-- `autark8s admin add --age`, `admin remove` and `sops render` re-encrypt every secret to the new recipients themselves, with your age key, instead of printing the `sops updatekeys` command. A file you can't decrypt is named, with the command to run as an admin who can, and the command exits 1.
+- `autark8s admin add --age`, `admin remove` and `sops render` re-encrypt every secret to the new recipients themselves, with your age key, instead of printing the `sops updatekeys` command; `admin remove` also gives each file a new data key (`sops rotate`). A file you can't decrypt is named, with the command to run as an admin who can, and the command exits 1.
 - `autark8s generate --yes` (`-y`) is now `autark8s generate --apply`. `autark8s update` takes `--apply` too; `--yes` still works there.

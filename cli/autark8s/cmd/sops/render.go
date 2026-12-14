@@ -31,7 +31,7 @@ func renderCommand() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				return report.SOPS(cmd.OutOrStdout(), root, change)
+				return report.SOPS(cmd.OutOrStdout(), root, change, false)
 			}
 			current, err := project.SOPSIsCurrent(root)
 			if err != nil {

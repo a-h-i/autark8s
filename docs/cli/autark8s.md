@@ -230,7 +230,7 @@ Remove an admin from the project
 
 **Synopsis**
 
-Removes `admins.<name>` from `autark8s.yaml`, with the admin's SSH key and age key, and rewrites `.sops.yaml` and re-encrypts every secret without the admin's key when the admin had one. The last admin with an age key is not removed.
+Removes `admins.<name>` from `autark8s.yaml`, with the admin's SSH key and age key, and rewrites `.sops.yaml` and re-encrypts every secret without the admin's key, with a new data key, when the admin had one. The last admin with an age key is not removed.
 
 ```text
 autark8s admin remove <name> [flags]

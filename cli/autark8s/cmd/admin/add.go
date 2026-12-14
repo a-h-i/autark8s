@@ -61,7 +61,7 @@ func addCommand() *cobra.Command {
 				}
 			}
 			if keys.Age != "" {
-				return report.SOPS(out, root, added.SOPS)
+				return report.SOPS(out, root, added.SOPS, false)
 			}
 			return nil
 		},

@@ -38,8 +38,9 @@ func Changed(w io.Writer, root string, paths ...string) {
 }
 
 // SOPS prints what a rewrite of the SOPS configuration of the project at root did. When it changed a rule's
-// recipients, it re-encrypts every secret to them, and fails naming each file it could not.
-func SOPS(w io.Writer, root string, change project.SOPSChange) error {
+// recipients, it re-encrypts every secret to them, with a new data key when newDataKey is set, and fails naming
+// each file it could not.
+func SOPS(w io.Writer, root string, change project.SOPSChange, newDataKey bool) error {
 	switch change {
 	case project.SOPSUnchanged:
 		fmt.Fprintf(w, "%s is current\n", project.SOPSFile)
@@ -49,7 +50,7 @@ func SOPS(w io.Writer, root string, change project.SOPSChange) error {
 		return nil
 	}
 	fmt.Fprintf(w, "wrote %s\n", project.SOPSFile)
-	done, failed, err := secrets.ReEncrypt(root)
+	done, failed, err := secrets.ReEncrypt(root, newDataKey)
 	if err != nil {
 		return err
 	}
@@ -64,7 +65,11 @@ func SOPS(w io.Writer, root string, change project.SOPSChange) error {
 	}
 	fmt.Fprintln(w, "next: re-encrypt them as an admin who can decrypt them:")
 	for _, f := range failed {
-		fmt.Fprintf(w, "  sops updatekeys -y %s\n", filepath.ToSlash(f.Path))
+		fix := "sops updatekeys -y " + filepath.ToSlash(f.Path)
+		if newDataKey {
+			fix += " && sops rotate -i " + filepath.ToSlash(f.Path)
+		}
+		fmt.Fprintf(w, "  %s\n", fix)
 	}
 	return fmt.Errorf("could not re-encrypt %d file(s)", len(failed))
 }
