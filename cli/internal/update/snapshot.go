@@ -69,7 +69,7 @@ var commandRenames = []Step{
 // secretsRule rewrites the secrets rule of the AGENTS.md v0.1.0's init writes to v0.2.0's, which lets an agent pipe a secret.
 var secretsRule = RenameText{Path: "AGENTS.md", Pairs: [][2]string{{
 	"- **Secrets:** never generate, write, decrypt, print or read the value of a secret: not from a `*.sops.yaml`, not from a cluster (`kubectl get secret -o yaml`), not from disk (`~/.ssh/`).",
-	"- **Secrets:** never print a secret or read it into the conversation; to use one, pipe the command's output into the command that needs it, as `autark8s host passphrase <host> | …`. This holds for a `*.sops.yaml`, a cluster (`kubectl get secret -o yaml`) and disk (`~/.ssh/`). Never generate or write a secret's value yourself.",
+	"- **Secrets:** never print a secret or read it into the conversation; to use one, pipe the command's output into the command that needs it. This holds for a `*.sops.yaml`, a cluster (`kubectl get secret -o yaml`) and disk (`~/.ssh/`). Never generate or write a secret's value yourself.",
 }}}
 
 // releaseAgeExcludes exempts the release's own tools from mise's minimum release age, as v0.1.0's init writes it.

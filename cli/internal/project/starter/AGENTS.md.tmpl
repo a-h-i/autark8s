@@ -14,7 +14,7 @@ Everything this project's hosts and clusters run is described here; the rest com
 ## Safety rules
 
 - **Root:** never run `sudo`, `su`, `run0` or `pkexec`. Give the person the exact command, then check the result once they have run it.
-- **Secrets:** never print a secret or read it into the conversation; to use one, pipe the command's output into the command that needs it, as `autark8s host passphrase <host> | …`. This holds for a `*.sops.yaml`, a cluster (`kubectl get secret -o yaml`) and disk (`~/.ssh/`). Never generate or write a secret's value yourself.
+- **Secrets:** never print a secret or read it into the conversation; to use one, pipe the command's output into the command that needs it. This holds for a `*.sops.yaml`, a cluster (`kubectl get secret -o yaml`) and disk (`~/.ssh/`). Never generate or write a secret's value yourself.
   - You may write everything around a secret: the manifests that use it, and the keys it must hold. A SOPS file's keys are plain text, so you can see what a file holds without decrypting it.
   - A new secret file is yours to create, with `autark8s-secret-skeleton`: it writes the file encrypted, with the keys you name and empty values. The person fills them in with the `sops edit` command it prints. Never add a key to an encrypted file with an editor.
   - The autark8s scripts may encrypt and decrypt, and you may run them. They keep decrypted values in memory, under `$XDG_RUNTIME_DIR/autark8s/<cluster>/`. Never copy a value out of there.
