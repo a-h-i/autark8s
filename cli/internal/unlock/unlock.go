@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"github.com/creack/pty"
+
+	"github.com/a-h-i/autark8s/cli/internal/ssh"
 )
 
 // checked holds whatever options follow it: ssh takes the first value it is given for an option.
@@ -32,7 +34,7 @@ const (
 type Unlocker struct {
 	// Env is the environment ssh and sops run in.
 	Env []string
-	// SSHOptions go to ssh after the options that check the host's key.
+	// SSHOptions go to ssh after the options that turn connection sharing off and check the host's key.
 	SSHOptions []string
 	// Err receives what the host printed when it asked for nothing.
 	Err io.Writer
@@ -129,7 +131,7 @@ func (u Unlocker) inInitramfs(ctx context.Context, address string) bool {
 
 // ssh runs command on the host and returns its output.
 func (u Unlocker) ssh(ctx context.Context, address, command string) ([]byte, error) {
-	args := append(append(append([]string{}, checked...), "-o", "ConnectTimeout=5"), u.SSHOptions...)
+	args := append(append(ssh.Options(checked...), "-o", "ConnectTimeout=5"), u.SSHOptions...)
 	cmd := exec.CommandContext(ctx, "ssh", append(args, "root@"+address, command)...)
 	cmd.Env = u.Env
 	return cmd.Output()
@@ -143,7 +145,7 @@ type session struct {
 }
 
 func (u Unlocker) connect(ctx context.Context, address string) (*session, error) {
-	args := append(append(append([]string{"-tt"}, checked...), "-o", "ConnectTimeout=10"), u.SSHOptions...)
+	args := append(append(ssh.Options(append([]string{"-tt"}, checked...)...), "-o", "ConnectTimeout=10"), u.SSHOptions...)
 	cmd := exec.CommandContext(ctx, "ssh", append(args, "root@"+address, "systemd-tty-ask-password-agent", "--query")...)
 	cmd.Env = u.Env
 	terminal, err := pty.Start(cmd)

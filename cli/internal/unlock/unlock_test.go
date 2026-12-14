@@ -146,3 +146,16 @@ func TestBothConnectionsCheckTheHostsKeyAheadOfTheOptionsGiven(t *testing.T) {
 		}
 	}
 }
+
+func TestBothConnectionsTurnSharingOffAheadOfEveryOtherOption(t *testing.T) {
+	s := stubs(t, "ok", "gone")
+	if _, err := unlock(t, "-o", "ControlMaster=auto", "-o", "ProxyJump=bastion"); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{s.args, s.args + ".after"} {
+		args := strings.ReplaceAll(read(f), "\n", " ")
+		if !strings.HasPrefix(args, "-o ControlMaster=no -o ControlPath=none ") || !strings.Contains(args, " -o ControlMaster=auto -o ProxyJump=bastion root@192.0.2.7 ") {
+			t.Errorf("arguments %q", args)
+		}
+	}
+}
