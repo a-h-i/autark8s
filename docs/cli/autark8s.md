@@ -405,6 +405,7 @@ Describe, install and run the project's hosts
 * [autark8s host add](#autark8s-host-add)	 - Add a host's starter file to the topology
 * [autark8s host configure](#autark8s-host-configure)	 - Set up hosts as their files describe them, their drives included
 * [autark8s host install](#autark8s-host-install)	 - Install hosts from scratch, erasing every drive
+* [autark8s host passphrase](#autark8s-host-passphrase)	 - Print a host's LUKS passphrase
 * [autark8s host pull](#autark8s-host-pull)	 - Replace a host file's hardware block with what its server has
 * [autark8s host reboot](#autark8s-host-reboot)	 - Reboot hosts one after another, unlocking each
 * [autark8s host unlock](#autark8s-host-unlock)	 - Unlock the encrypted root of rebooted hosts
@@ -503,7 +504,9 @@ Install hosts from scratch, erasing every drive
 
 Installs AlmaLinux on each host from whatever Linux it runs, its installed system or a provider's rescue system, as its host file describes it. **It erases every drive of the server.**
 
-The dry run prints, per host, the kickstart, the drives it would erase and what they hold, the VMs that run there, and what it found as refusals, warnings and information, and says which host gets its LUKS passphrase made, in `ansible/inventory/host_vars/<host>.sops.yaml`. In a terminal it then asks; outside one it installs only with `--apply`, which makes the missing passphrases and installs over running VMs. A host that is refused, or fails, leaves the others to finish.
+The dry run prints, per host, the kickstart, the drives it would erase and what they hold, the VMs that run there, and what it found as refusals, warnings and information. In a terminal it then asks; outside one it installs only with `--apply`, which installs over running VMs. A host that is refused, or fails, leaves the others to finish.
+
+Every real install gives each host a new LUKS passphrase before it starts, in `ansible/inventory/host_vars/<host>.sops.yaml`, and the dry run says whose it would replace. Commit that file after the install: git's history is the only copy of the passphrase it replaced. `autark8s host passphrase <host>` prints the passphrase.
 
 Each host is named by its file in `topology/hosts/`. Arguments after `--` go to `ansible-playbook` as they are.
 
@@ -523,6 +526,42 @@ autark8s host install <host>... [-- <ansible-playbook args>] [flags]
 ```text
       --apply   make the change without asking; outside a terminal the change is made only with it
   -h, --help    help for install
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s host](#autark8s-host)	 - Describe, install and run the project's hosts
+
+## autark8s host passphrase
+
+Print a host's LUKS passphrase
+
+**Synopsis**
+
+Prints `luks_passphrase` from `ansible/inventory/host_vars/<host>.sops.yaml`, for an operator at the host's console when `autark8s host unlock` can't reach it. **It prints a secret.** An agent never prints it: it pipes the output into the command that needs it.
+
+Every real `autark8s host install` replaces the passphrase. The one before it is in an earlier commit of the host's secrets file.
+
+```text
+autark8s host passphrase <host> [flags]
+```
+
+**Examples**
+
+```text
+  autark8s host passphrase host-1
+```
+
+**Options**
+
+```text
+  -h, --help   help for passphrase
 ```
 
 **Options inherited from parent commands**

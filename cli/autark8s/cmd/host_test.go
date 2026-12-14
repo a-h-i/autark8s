@@ -149,6 +149,51 @@ func TestHostInstallMakesThePassphrasesOnlyWhenApplied(t *testing.T) {
 	}
 }
 
+func TestHostInstallReplacesAPassphraseOnlyWhenAppliedAndSaysToCommitIt(t *testing.T) {
+	root, runs := hostProject(t, "a")
+	secret := filepath.Join(root, "ansible", "inventory", "host_vars", "a.sops.yaml")
+	writeFile(t, secret, "luks_passphrase: ENC[old]\n")
+	sops := filepath.Join(t.TempDir(), "sops")
+	stubTool(t, "sops", "#!/bin/sh\necho \"$*\" >>"+sops+"\ncat >/dev/null\n")
+
+	out, err := runIn(t, noTerminal(), "--project", root, "host", "install", "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "would replace the passphrase of a in ansible/inventory/host_vars/a.sops.yaml") {
+		t.Errorf("the dry run does not name the replacement: %q", out)
+	}
+	if _, err := os.Stat(sops); err == nil {
+		t.Error("the dry run ran sops")
+	}
+
+	out, err = runIn(t, noTerminal(), "--project", root, "host", "install", "a", "--apply")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw, _ := os.ReadFile(sops); !strings.Contains(string(raw), "set --value-stdin ansible/inventory/host_vars/a.sops.yaml [\"luks_passphrase\"]") {
+		t.Errorf("the passphrase was not replaced: sops ran %q", raw)
+	}
+	if !strings.Contains(out, "commit ansible/inventory/host_vars/a.sops.yaml") {
+		t.Errorf("no word to commit the file: %q", out)
+	}
+	if got := playbookRuns(t, runs); len(got) != 2 {
+		t.Errorf("runs %q", got)
+	}
+}
+
+func TestAFailedHostInstallSaysNothingOfCommitting(t *testing.T) {
+	root, _ := hostProject(t, "a")
+	stubTool(t, "ansible-playbook", "#!/bin/sh\nexit 2\n")
+	out, err := runIn(t, noTerminal(), "--project", root, "host", "install", "a", "--apply")
+	if err == nil {
+		t.Fatal("the install did not fail")
+	}
+	if !strings.Contains(out, "created ansible/inventory/host_vars/a.sops.yaml") || strings.Contains(out, "commit ") {
+		t.Errorf("output %q", out)
+	}
+}
+
 func TestHostInstallInATerminalAsksForAHostWhosePassphraseItWouldMake(t *testing.T) {
 	root, runs := hostProject(t, "a")
 	tools := t.TempDir()

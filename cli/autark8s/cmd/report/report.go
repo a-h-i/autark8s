@@ -37,13 +37,15 @@ func Changed(w io.Writer, root string, paths ...string) {
 	}
 }
 
-// Passphrase prints the file HostPassphrase created or changed, and nothing for one it kept.
+// Passphrase prints the file HostPassphrase or NewPassphrase created or changed, and nothing for one it kept.
 func Passphrase(w io.Writer, root string, p project.Passphrase) {
 	switch p.Status {
 	case project.PassphraseCreated:
 		Created(w, root, p.Path)
 	case project.PassphraseAdded:
 		Changed(w, root, p.Path)
+	case project.PassphraseReplaced:
+		fmt.Fprintf(w, "replaced the passphrase in %s\n", Path(root, p.Path))
 	}
 }
 

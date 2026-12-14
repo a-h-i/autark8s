@@ -36,5 +36,5 @@
   | `autark8s-host-luks-init`                    | `autark8s host add` and `host install` |
 
 - The `storage` playbook is gone: `host configure` shows the storage plan first in its dry run, with every action that would erase data under `erases`. A script that runs `autark8s.host.storage` with `ansible-playbook` runs `autark8s.host.host` instead.
-- `autark8s host install --apply`, or a yes after its dry run, installs over a server's running VMs: there is no `--yes` any more. Run bare, the install playbook still halts for them unless `autark8s_yes` is set.
+- `autark8s host install --apply`, or a yes after its dry run, installs over a server's running VMs: there is no `--yes` any more. Run bare, the install playbook still halts for them unless `autark8s_yes` is set. A real install also replaces the host's LUKS passphrase in `ansible/inventory/host_vars/<host>.sops.yaml` before it starts, and makes one for a host that has none: commit that file after the install, as git's history then holds the only copy of the passphrase it replaced. `autark8s host passphrase <host>` prints a host's passphrase.
 - `autark8s host add` now writes the host's LUKS passphrase too, encrypted to the admins' age keys, and fails without one: add an age key first with `autark8s admin add <name> --age <key>`.
