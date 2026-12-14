@@ -201,8 +201,9 @@ func TestNewPassphraseReplacesTheHostsPassphraseAndKeepsItsOtherSecrets(t *testi
 	if err != nil || got.Status != PassphraseReplaced {
 		t.Fatalf("%v, %s", err, got.Status)
 	}
-	if _, ok := encryptedVars(t, root, "host-1", recipient)["other"]; !ok {
-		t.Error("the other secret is gone")
+	encryptedVars(t, root, "host-1", recipient)
+	if other, err := secrets.Value(root, rel, "other"); err != nil || string(other) != "x" {
+		t.Errorf("the other secret is %q, want x: %v", other, err)
 	}
 	first, err := ReadPassphrase(root, "host-1")
 	if err != nil {
