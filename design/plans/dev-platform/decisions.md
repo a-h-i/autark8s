@@ -470,4 +470,5 @@ From the nightly security audit of 2026-12-11. Each was recorded as known and le
 
 - **Decided (Ahmed):** the dev platform gets a package installer: an RPM, and a method from source. Where it is installed from the package, the system keeps it up to date. (2026-12-14; part of Q12)
 - **Decided (Ahmed):** the shared test laptop may always have the dev platform installed, for testing. Once the package exists, the laptop's install comes from it. (2026-12-14)
-- **Open:** the live proofs install their own build and remove it at the end, and refuse to run over an install unless told to replace it (`dev-platform/tests/net-live/run`, `engine-live/run`). On a workstation that keeps an install, a proof either cannot run or takes the install away.
+- **Decided (Ahmed):** the RPM is made after the implementation is done. From then on a live proof removes and installs the dev platform with `dnf`. (2026-12-14)
+  - **Until then:** a live proof installs its own build and removes it at the end, and refuses to run over an install unless told to replace it (`dev-platform/tests/net-live/run`, `engine-live/run`). On the shared test laptop, whoever runs one tells the install's other users first.
