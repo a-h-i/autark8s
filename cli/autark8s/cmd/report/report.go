@@ -37,6 +37,16 @@ func Changed(w io.Writer, root string, paths ...string) {
 	}
 }
 
+// Passphrase prints the file HostPassphrase created or changed, and nothing for one it kept.
+func Passphrase(w io.Writer, root string, p project.Passphrase) {
+	switch p.Status {
+	case project.PassphraseCreated:
+		Created(w, root, p.Path)
+	case project.PassphraseAdded:
+		Changed(w, root, p.Path)
+	}
+}
+
 // SOPS prints what a rewrite of the SOPS configuration of the project at root did. When it changed a rule's
 // recipients, it re-encrypts every secret to them, with a new data key when newDataKey is set, and fails naming
 // each file it could not.

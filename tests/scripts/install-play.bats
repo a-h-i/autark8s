@@ -448,7 +448,7 @@ nothing_destructive() {
   [[ "$output" == *'"warnings": ['*"2 VMs run on the server (qemu-system-x86): the install ends them"* ]]
   [[ "$output" == *'"information": ['*"/ is /dev/mapper/system-root, a block device: the server runs an installed system"* ]]
   [[ "$output" == *'"information": ['*"/dev/nvme1n1p2 is mounted at /boot"* ]]
-  [[ "$output" == *"Dry run: nothing was changed. To install host-1, run again with --apply and, for the warning, --yes."* ]]
+  [[ "$output" == *"Dry run: nothing was changed. To install host-1 despite the warning, answer yes or run again with --apply."* ]]
   [ ! -s "$log/ssh-unexpected" ]
   nothing_destructive
 }
@@ -478,6 +478,19 @@ nothing_destructive() {
   play --limit host-1 -e luks_passphrase=short-secret
   [ "$status" -ne 0 ]
   [[ "$output" == *"G4 target: luks_passphrase is shorter than 20 characters"* ]]
+  nothing_destructive
+}
+
+@test "a passphrase the install will make counts as set in the dry run only" {
+  scenario host-1-rescue
+  play --limit host-1 --check -e '{"install_passphrase_planned": ["host-1"]}'
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [[ "$output" == *'"refusals": []'* ]]
+  play --limit host-1 -e '{"install_passphrase_planned": ["host-1"]}'
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"G4 target: the root is encrypted and luks_passphrase isn't set"* ]]
   nothing_destructive
 }
 
@@ -528,7 +541,7 @@ nothing_destructive() {
 
 sentinel=correct-horse-battery-staple
 
-# yes: what autark8s-ansible passes for --yes.
+# yes: what autark8s host install passes when applied.
 yes='{"autark8s_yes": true}'
 
 # real_run [args]: the install of host-1 for real, against the stub server, with one-second waits.
@@ -585,7 +598,7 @@ not_installed() {
   }
   [ "$(cat "$HOME/.ssh/known_hosts")" = "operator-known-hosts-line
 $addr1 ssh-ed25519 AAAAnewsystem" ]
-  [[ "$output" == *"host-1 is installed, and its initramfs waits for the passphrase"*"autark8s-unlock host-1"* ]]
+  [[ "$output" == *"host-1 is installed, and its initramfs waits for the passphrase"*"autark8s host unlock host-1"* ]]
   [[ "$output" != *"$sentinel"* ]]
   [ ! -s "$log/robot" ]
   [ ! -s "$log/scp" ]
@@ -627,17 +640,17 @@ $addr1 ssh-ed25519 AAAAnewsystem" ]
   }
 }
 
-@test "a real run on a host with running VMs halts before any change, and says to run again with --yes" {
+@test "a real run on a host with running VMs halts before any change, and says how to install all the same" {
   scenario host-1-installed
   passphrase "$sentinel"
   real_run
   not_installed
-  [[ "$output" == *"2 VMs run on the server (qemu-system-x86): the install ends them. Nothing was changed. To install host-1 all the same, run the same command again with --yes."* ]]
+  [[ "$output" == *"2 VMs run on the server (qemu-system-x86): the install ends them. Nothing was changed. To install host-1 all the same, run autark8s host install host-1 --apply, or set autark8s_yes."* ]]
   [ ! -e "$STUB_SERVER/ks.in" ]
   nothing_destructive
 }
 
-@test "with --yes, a host running its installed system with VMs is installed" {
+@test "with autark8s_yes, a host running its installed system with VMs is installed" {
   scenario host-1-installed
   passphrase "$sentinel"
   real_run -e "$yes"
@@ -649,7 +662,7 @@ $addr1 ssh-ed25519 AAAAnewsystem" ]
   [[ "$output" == *"host-1 is installed"* ]]
 }
 
-@test "--yes overrides no refusal: a kernel with kexec switched off is not installed" {
+@test "autark8s_yes overrides no refusal: a kernel with kexec switched off is not installed" {
   scenario host-1-rescue '.kexec_disabled = true'
   passphrase "$sentinel"
   real_run -e "$yes"
@@ -1031,7 +1044,7 @@ $addr1 ssh-ed25519 AAAAnewsystem" ]
   grep -qx "luks_options=''" "$STUB_SERVER/ks.in"
   grep -qx 'encrypted=no' "$STUB_SERVER/ks.in"
   [[ "$output" == *"host-1 is installed, and its system answers"* ]]
-  [[ "$output" != *"autark8s-unlock host-1"* ]]
+  [[ "$output" != *"autark8s host unlock host-1"* ]]
 }
 
 @test "the jump refuses without this run's guard verdict, and with a warning the run was not told yes to" {

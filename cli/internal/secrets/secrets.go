@@ -24,12 +24,28 @@ const sopsConfig = ".sops.yaml"
 // Encrypt returns plain, a YAML document, encrypted by the rule of the project's .sops.yaml that matches rel, the
 // path it will have in the project at root.
 func Encrypt(root, rel string, plain []byte) ([]byte, error) {
-	out, err := run(toolEnv(root), root, plain, "sops", "--config", filepath.Join(root, sopsConfig), "encrypt",
+	out, err := run(ToolEnv(root), root, plain, "sops", "--config", filepath.Join(root, sopsConfig), "encrypt",
 		"--filename-override", filepath.ToSlash(rel), "--input-type", "yaml", "--output-type", "yaml", "/dev/stdin")
 	if err != nil {
 		return nil, fmt.Errorf("encrypt %s: %w", rel, err)
 	}
 	return out, nil
+}
+
+// Set sets key, at the top of the encrypted file at rel in the project at root, to value; the value reaches sops on stdin.
+func Set(root, rel, key, value string) error {
+	path, err := json.Marshal([]string{key})
+	if err != nil {
+		return err
+	}
+	quoted, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	if _, err := run(ToolEnv(root), root, quoted, "sops", "--config", filepath.Join(root, sopsConfig), "set", "--value-stdin", filepath.ToSlash(rel), string(path)); err != nil {
+		return fmt.Errorf("set %s in %s: %w", key, rel, err)
+	}
+	return nil
 }
 
 // Failure is a file that could not be re-encrypted, and why.
@@ -47,7 +63,7 @@ func ReEncrypt(root string, newDataKey bool) ([]string, []Failure, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	env := toolEnv(root)
+	env := ToolEnv(root)
 	config := filepath.Join(root, sopsConfig)
 	var done []string
 	var failed []Failure
@@ -101,9 +117,9 @@ func run(env []string, root string, stdin []byte, name string, args ...string) (
 	return stdout.Bytes(), nil
 }
 
-// toolEnv is the environment with the tools the project's mise.toml pins first on PATH; without mise, or when mise
+// ToolEnv is the environment with the tools the project's mise.toml pins first on PATH; without mise, or when mise
 // can't say, the environment as it is.
-func toolEnv(root string) []string {
+func ToolEnv(root string) []string {
 	env := os.Environ()
 	if _, err := os.Stat(filepath.Join(root, "mise.toml")); err != nil {
 		return env

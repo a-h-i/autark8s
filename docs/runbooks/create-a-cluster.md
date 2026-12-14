@@ -19,7 +19,7 @@ The cluster's file says which hosts its VMs run on, and that decides what each h
    2. `autark8s-render-storage <cluster>`. For a cluster without data disks it writes nothing, and the rest of this step is skipped. Otherwise it writes `storage-classes.yaml` and `topolvm-nodes-patch.yaml` into `kubernetes/<cluster>/controllers/topolvm/`. A refusal names the node and the disk.
    3. `autark8s add component <cluster> infra:topolvm` lists TopoLVM and those two files in `kubernetes/<cluster>/controllers/kustomization.yaml`. The default class is a patch that sets `storageclass.kubernetes.io/is-default-class: "true"` on one class, or each app sets a class.
 5. Check that the VMs fit, and that the generated files are current: `autark8s-check --only topology-schema --only host-capacity --only cluster-vars --only storage-classes --only kustomize`, and `autark8s-host-capacity` shows how much of each host the VMs take. Commit.
-6. **Each host:** a new one is installed with [install-a-host.md](../procedures/install-a-host.md). One that already runs gets the cluster's bridge, and its API proxy the cluster's API name, with `autark8s-ansible host <host> --apply`. The apply below reaches the new control planes through that proxy.
+6. **Each host:** a new one is installed with [install-a-host.md](../procedures/install-a-host.md). One that already runs gets the cluster's bridge, and its API proxy the cluster's API name, with `autark8s host configure <host> --apply`. The apply below reaches the new control planes through that proxy.
 
 ## 2. The cluster's secrets
 

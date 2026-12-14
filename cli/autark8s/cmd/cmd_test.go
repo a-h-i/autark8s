@@ -65,7 +65,21 @@ func runBuild(t *testing.T, version string, verify update.Verifier, args ...stri
 	return out.String(), err
 }
 
+// sopsStub stands in for sops where a test's subject is not encryption: it writes a stand-in for an encrypted file.
+const sopsStub = "#!/bin/sh\ncat >/dev/null\n[ \"$3\" = encrypt ] && printf 'luks_passphrase: ENC[stub]\\n'\nexit 0\n"
+
+// stubTool puts first on PATH a tool name that runs script.
+func stubTool(t *testing.T, name, script string) {
+	t.Helper()
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
 func TestACommandFindsTheProjectFromAFolderInsideIt(t *testing.T) {
+	stubTool(t, "sops", sopsStub)
 	root := t.TempDir()
 	if _, err := run(t, "init", root); err != nil {
 		t.Fatal(err)
@@ -195,13 +209,13 @@ func clusterProject(t *testing.T) string {
 	if err := os.Remove(filepath.Join(root, "mise.toml")); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := run(t, "--project", root, "admin", "add", "ada", "--age", testAgeRecipient(t)); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := run(t, "--project", root, "host", "add", "host-1", "--address", "198.51.100.10", "--region", "fsn1.hetzner", "--cpus", "4", "--memory-mib", "65536"); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(root, "topology", "hosts", "host-1.yaml"), []byte("name: host-1\nstorage:\n  volume_groups:\n    vms: { on: a }\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := run(t, "--project", root, "admin", "add", "ada", "--age", testAgeRecipient(t)); err != nil {
 		t.Fatal(err)
 	}
 	return root
@@ -433,6 +447,7 @@ func TestAddHostRefusesFlagsThatDoNotFitTogether(t *testing.T) {
 }
 
 func TestAddHostReadsTheHardwareOverSSHOnlyWithReadHardware(t *testing.T) {
+	stubTool(t, "sops", sopsStub)
 	server, err := os.ReadFile(filepath.Join("..", "..", "internal", "project", "testdata", "hardware-dedicated.txt"))
 	if err != nil {
 		t.Fatal(err)

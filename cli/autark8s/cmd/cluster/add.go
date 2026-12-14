@@ -150,7 +150,7 @@ func printAdded(cmd *cobra.Command, root string, c project.NewCluster, added pro
 	}
 	fmt.Fprintf(out, "  add this public key to the project's Git repository as a read-only deploy key named flux-%s:\n    %s\n", name, added.DeployKey)
 	fmt.Fprintf(out, "  render the cluster's variables: autark8s-render-cluster-vars %s\n", name)
-	fmt.Fprintf(out, "  set up each of its hosts again, which makes the cluster's bridge: autark8s-ansible host %s --apply\n", strings.Join(c.Topology.Hosts, " "))
+	fmt.Fprintf(out, "  set up each of its hosts again, which makes the cluster's bridge: autark8s host configure %s --apply\n", strings.Join(c.Topology.Hosts, " "))
 	return nil
 }
 
