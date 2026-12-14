@@ -4,14 +4,18 @@
 
 """Fires the install's jump and tells from which system answers afterwards whether it happened."""
 
+import re
+
 BOOT_ID = "cat /proc/sys/kernel/random/boot_id"
 STATE = "cat /proc/sys/kernel/random/boot_id /sys/kernel/kexec_loaded"
 KEXEC = "kexec -e"
-CLEANUP = "kexec -u; rm -rf /run/autark8s-install"
+CLEANUP = "rm -rf /run/autark8s-install; kexec -u && grep -qx 0 /sys/kernel/kexec_loaded"
+NOSHARE = ["-o", "ControlMaster=no", "-o", "ControlPath=none"]
 ALIVE = ["-o", "ServerAliveInterval=2", "-o", "ServerAliveCountMax=3"]
 MISMATCH = "Host key verification failed"
 DENIED = "Permission denied"
 SSH_ENDED = 255
+FINGERPRINT = "The fingerprint for the"
 SAME_ANSWERS = 2
 DETAIL_LINES = 3
 DETAIL_CHARS = 500
@@ -40,18 +44,30 @@ def check_arguments(args):
 
 
 def _ssh(ssh, hosts, command):
-    """Returns the ssh argv that runs `command`, checked against the known_hosts file `hosts` (ssh keeps the first value of an option)."""
+    """Returns the ssh argv that runs `command` on its own connection, checked against the known_hosts file `hosts` (ssh keeps the first value of an option)."""
     pinned = ["-o", f"UserKnownHostsFile={hosts}", "-o", "StrictHostKeyChecking=yes"]
-    return ssh[:1] + pinned + ALIVE + ssh[1:] + [command]
+    return ssh[:1] + NOSHARE + pinned + ALIVE + ssh[1:] + [command]
 
 
 def _lines(text):
     return [line.strip() for line in text.splitlines() if line.strip()]
 
 
-def _cap(lines):
-    """Returns the last three lines, at most 500 characters."""
-    return "\n".join(lines[-DETAIL_LINES:])[-DETAIL_CHARS:]
+def _cap(lines, first=None):
+    """Returns the last three lines, at most 500 characters; with `first`, that line stays on top of the last two."""
+    if first is None:
+        return "\n".join(lines[-DETAIL_LINES:])[-DETAIL_CHARS:]
+    body = "\n".join(lines[-(DETAIL_LINES - 1) :])[-(DETAIL_CHARS - len(first) - 1) :]
+    return first + "\n" + body if body else first
+
+
+def _key_lines(lines):
+    """Returns the lines that say which key answered: the fingerprint ssh printed and the last line."""
+    for i, line in enumerate(lines):
+        if line.startswith(FINGERPRINT):
+            picked = lines[i : i + 2]
+            return picked + [lines[-1]] if lines[-1] not in picked else picked
+    return lines
 
 
 def _token(line):
@@ -85,6 +101,9 @@ class _Jump:
         self.loaded = None
         self.cleaning = False
         self.answered = False
+        self.answered_round = False
+        self.last_answer = None
+        self.cleanup_err = ""
         self.installer_up = False
         self.refusal = ""
         self.same, self.streak = None, 0
@@ -97,8 +116,24 @@ class _Jump:
     def result(self, verdict, detail=""):
         return {"verdict": verdict, "detail": detail, "fires": self.fires, "changed": self.fires > 0}
 
+    def target(self):
+        return self.ssh[-1]
+
+    def denied(self, err):
+        """Returns whether ssh's error is the target's own login refusal: a jump host's refusal and a key mismatch are not."""
+        pattern = rf"@{re.escape(self.target())}: Permission denied \("
+        return bool(re.search(pattern, err)) and MISMATCH not in err
+
+    def answer_seen(self):
+        self.answered = self.answered_round = True
+        self.last_answer = self.now()
+
     def cleaned(self):
-        return self.old(CLEANUP)[0] == 0
+        rc, _, err = self.old(CLEANUP)
+        self.cleanup_err = err
+        if rc != SSH_ENDED:
+            self.answer_seen()
+        return rc == 0
 
     def stayed(self):
         """Cleans up once and returns the verdict of a server that did not jump."""
@@ -108,7 +143,7 @@ class _Jump:
         if self.failure:
             return self.failure
         times = "once" if self.fires == 1 else f"{self.fires} times"
-        said = "the jump was refused, " if self.fire_rc == SSH_ENDED else ""
+        said = "each time the connection ended and " if self.fire_rc == SSH_ENDED else ""
         summary = f"kexec -e was fired {times}; {said}the old system kept answering"
         if self.loaded == "0":
             summary += ", the installer is no longer loaded"
@@ -139,7 +174,7 @@ class _Jump:
         rc, out, err = self.old(KEXEC)
         self.fire_rc, self.fire_err = rc, err.strip()
         self.deadline = self.now() + self.wait
-        self.same, self.streak, self.answered = None, 0, False
+        self.same, self.streak, self.answered, self.last_answer = None, 0, False, None
         if rc not in (0, SSH_ENDED):
             self.cleaning = True
             self.failure = _cap(_lines(out + "\n" + err)) or f"kexec exited with code {rc}"
@@ -147,10 +182,14 @@ class _Jump:
     def judge_old(self):
         """Reads the old system once; returns a verdict, or None. May fire again or clean up."""
         rc, out, err = self.old(STATE)
-        if rc != 0:
+        if rc == SSH_ENDED:
             self.same, self.streak = None, 0
             return None, err
-        self.answered = True
+        self.answer_seen()
+        self.installer_up, self.refusal = False, ""
+        if rc != 0 or self.cleaning:
+            self.same, self.streak = None, 0
+            return None, ""
         state = _state(out)
         if state is None:
             self.same, self.streak = None, 0
@@ -171,11 +210,18 @@ class _Jump:
     def timeout(self, installer_err, old_err):
         if self.installer_up:
             return self.result("jumped_refused", _cap(_lines(self.refusal)))
-        if self.cleaning or self.answered:
+        if self.answered_round:
             return self.stayed()
+        text = _lines(installer_err + "\n" + (old_err or ""))
         if MISMATCH in installer_err and old_err is not None and MISMATCH in old_err:
-            return self.result("other_key", _cap(_lines(installer_err + "\n" + old_err)))
-        return self.result("silent", _cap(_lines(installer_err + "\n" + (old_err or ""))))
+            verdict, lines = "other_key", _key_lines(text)
+        else:
+            verdict, lines = "silent", text
+        first = None
+        if self.last_answer is not None:
+            late = max(0, round(self.now() - self.last_answer))
+            first = f"the old system last answered {late} seconds before the wait ran out"
+        return self.result(verdict, _cap(lines, first))
 
     def go(self):
         verdict = self.read_boot_id()
@@ -184,23 +230,25 @@ class _Jump:
         self.fire()
         while True:
             self.fired_now = False
+            self.answered_round = False
             rc, _, installer_err = self.run_ssh(_ssh(self.ssh, self.installer_hosts, "true"))
             if rc == 0:
                 return self.result("jumped")
-            if DENIED in installer_err and MISMATCH not in installer_err:
+            if self.denied(installer_err):
                 self.installer_up, self.refusal = True, installer_err
             old_err = None
-            if self.installer_up:
-                pass
-            elif self.cleaning:
+            if self.cleaning and not self.installer_up:
                 if self.cleaned():
                     return self.result("stayed", self.stayed_detail())
+                old_err = self.cleanup_err
             else:
                 verdict, old_err = self.judge_old()
                 if verdict:
                     return verdict
-                if self.cleaning and self.cleaned():
-                    return self.result("stayed", self.stayed_detail())
+                if self.cleaning and not self.installer_up:
+                    if self.cleaned():
+                        return self.result("stayed", self.stayed_detail())
+                    old_err = self.cleanup_err
             if not self.fired_now and self.now() >= self.deadline:
                 return self.timeout(installer_err, old_err)
             self.sleep(self.poll)

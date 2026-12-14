@@ -63,6 +63,7 @@ printf '%s\n' "$*" >> "$STUB_LOG/ssh"
 export STUB_SSH_ARGS="$*"
 # With $STUB_HOSTS, each server answers from its own scenario, keeps its own state, and has its own settings.
 dest=${*: -2:1}
+export STUB_DEST=$dest
 if [[ -d ${STUB_HOSTS:-/nonexistent}/$dest ]]; then
   export STUB_SERVER=$STUB_HOSTS/$dest/server STUB_OBSERVED=$STUB_HOSTS/$dest/obs.json STUB_COMMANDS=$STUB_HOSTS/$dest/commands.json
   # shellcheck disable=SC1091
@@ -146,7 +147,7 @@ elif jumped or checking == "yes":
         sys.stderr.write("Host key verification failed.\n")
         sys.exit(255)
     if jumped and not os.path.exists(state("released")) and env("STUB_INSTALLER") == "refuse":
-        sys.stderr.write("root@host: Permission denied (publickey).\n")
+        sys.stderr.write("root@%s: Permission denied (publickey).\n" % env("STUB_DEST"))
         sys.exit(255)
 
 if cmd == "umask 077; rm -rf /run/autark8s-install; mkdir /run/autark8s-install && cat > /run/autark8s-install/ks.in":
@@ -184,7 +185,7 @@ elif cmd == "kexec -e":
     elif env("STUB_JUMP") not in ("dropped", "silent") and fires > int(env("STUB_REFUSED_FIRES", "0")):
         mark("jumped")
     sys.exit(255)
-elif cmd == "kexec -u; rm -rf /run/autark8s-install":
+elif cmd in ("kexec -u; rm -rf /run/autark8s-install", "rm -rf /run/autark8s-install; kexec -u && grep -qx 0 /sys/kernel/kexec_loaded"):
     if env("STUB_CLEANUP") == "refuse":
         sys.stderr.write("ssh_exchange_identification: read: Connection reset by peer\n")
         sys.exit(255)
@@ -844,7 +845,7 @@ $addr_mirror ssh-ed25519 AAAAnewsystem" ]
   passphrase "$sentinel"
   STUB_JUMP=fail real_run
   not_installed
-  [[ "$output" == *"The server did not jump: kexec: Nothing has been loaded!. No drive of the server was erased."* ]]
+  [[ "$output" == *"The server did not jump. No drive of the server was erased."*"What happened: kexec: Nothing has been loaded!"* ]]
   [ -e "$STUB_SERVER/removed" ]
   rm "$STUB_SERVER/removed"
   # The connection ends as after a jump, but the old system still answers.
@@ -876,7 +877,7 @@ jump_run() { real_run -e install_installer_wait=20 "$@"; }
   passphrase "$sentinel"
   STUB_REFUSED_FIRES=9 jump_run
   not_installed
-  [[ "$output" == *"The server did not jump: "*"No drive of the server was erased. The kickstart was removed from its memory and the installer unloaded."* ]]
+  [[ "$output" == *"The server did not jump. No drive of the server was erased. The kickstart was removed from its memory and the installer unloaded. What happened: kexec -e was fired 3 times; each time the connection ended and the old system kept answering"* ]]
   [ -e "$STUB_SERVER/removed" ]
   [ "$(cat "$STUB_SERVER/fires")" = 3 ]
   [[ "$output" != *"Host key for autark8s-install has changed"* ]]
@@ -896,7 +897,7 @@ jump_run() { real_run -e install_installer_wait=20 "$@"; }
   passphrase "$sentinel"
   STUB_JUMP=silent jump_run -e install_installer_wait=2
   not_installed
-  [[ "$output" == *"Nothing answered at $addr1 within 2 seconds."*"cannot tell whether the server jumped"* ]]
+  [[ "$output" == *"Nothing answered at $addr1 within 2 seconds."*"cannot tell whether the server jumped"*'its memory holds the kickstart, with the host'*'run "kexec -u; rm -rf /run/autark8s-install" on it.'* ]]
   [[ "$output" != *"No drive of the server was erased"* ]]
 }
 
@@ -905,7 +906,8 @@ jump_run() { real_run -e install_installer_wait=20 "$@"; }
   passphrase "$sentinel"
   STUB_JUMP=restart jump_run
   not_installed
-  [[ "$output" == *"The server restarted before it jumped"*"No drive of the server was erased"* ]]
+  [[ "$output" == *"The server restarted and did not jump into the installer: it answers with its old key and a new boot. Its memory no longer holds the kickstart. Check which system it runs before installing again."* ]]
+  [[ "$output" != *"No drive of the server was erased"* ]]
   [ ! -e "$STUB_SERVER/removed" ]
 }
 
@@ -916,6 +918,16 @@ jump_run() { real_run -e install_installer_wait=20 "$@"; }
   not_installed
   [[ "$output" == *"A system with a key this run does not hold answers at $addr1"*"Nothing was sent to it."*"cannot tell whether the server jumped"* ]]
   [ ! -e "$STUB_SERVER/released" ]
+}
+
+@test "a jump step that fails before it gives a verdict removes the kickstart and says the play cannot tell" {
+  scenario host-1-rescue
+  passphrase "$sentinel"
+  jump_run -e install_jump_tries=0
+  not_installed
+  [[ "$output" == *"The jump's step failed before it gave a verdict: "*"This play cannot tell whether the server jumped: look at its console. The kickstart was removed from its memory and the installer unloaded."* ]]
+  [ -e "$STUB_SERVER/removed" ]
+  [ ! -e "$STUB_SERVER/fires" ]
 }
 
 @test "an installer that answers with the run's key and refuses the login stops the play, which says the drives may be erased" {

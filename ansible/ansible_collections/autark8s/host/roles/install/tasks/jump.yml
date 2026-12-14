@@ -71,24 +71,41 @@
           {{ ansible_failed_result.stderr | default('') }} No drive of the server was erased.
           {{ 'The running system may have got the packages the plan named.' if install_verdict.packages | length > 0 else '' }}
 
-- name: Write the installer's host key to a file of its own
-  ansible.builtin.copy:
-    content: "autark8s-install {{ install_installer_key.key }}\n"
-    dest: "{{ install_known_hosts.path }}.installer"
-    mode: "0600"
-  delegate_to: localhost
-  changed_when: false
+- name: Jump into the installer
+  block:
+    - name: Write the installer's host key to a file of its own
+      ansible.builtin.copy:
+        content: "autark8s-install {{ install_installer_key.key }}\n"
+        dest: "{{ install_known_hosts.path }}.installer"
+        mode: "0600"
+      delegate_to: localhost
+      changed_when: false
 
-- name: Jump into the installer and see what answers
-  autark8s.host.install_jump:
-    ssh: "{{ install_ssh }}"
-    old_known_hosts: "{{ install_known_hosts.path }}"
-    installer_known_hosts: "{{ install_known_hosts.path }}.installer"
-    wait: "{{ install_installer_wait }}"
-    tries: "{{ install_jump_tries }}"
-    poll: "{{ install_jump_poll }}"
-  delegate_to: localhost
-  register: install_jump
+    - name: Jump into the installer and see what answers
+      autark8s.host.install_jump:
+        ssh: "{{ install_ssh }}"
+        old_known_hosts: "{{ install_known_hosts.path }}"
+        installer_known_hosts: "{{ install_known_hosts.path }}.installer"
+        wait: "{{ install_installer_wait }}"
+        tries: "{{ install_jump_tries }}"
+        poll: "{{ install_jump_poll }}"
+      delegate_to: localhost
+      register: install_jump
+  rescue:
+    - name: Remove the kickstart from the server and unload the installer
+      ansible.builtin.raw: kexec -u; rm -rf /run/autark8s-install
+      changed_when: false
+      failed_when: false
+      ignore_unreachable: true
+      register: install_jump_rescue
+
+    - name: Say the jump's step failed
+      ansible.builtin.fail:
+        msg: >-
+          The jump's step failed before it gave a verdict: {{ ansible_failed_result.msg | default('see the failed task above') }}.
+          This play cannot tell whether the server jumped: look at its console.
+          {{ 'The kickstart was removed from its memory and the installer unloaded.'
+          if install_jump_rescue.rc | default(1) == 0 else install_kickstart_left }}
 
 - name: Say what the jump came to
   ansible.builtin.fail:
@@ -100,22 +117,23 @@
       The jump ended with a verdict this play does not know ({{ install_jump.verdict }}): {{ install_jump.detail }}
     install_jump_messages:
       stayed: >-
-        The server did not jump: {{ install_jump.detail }}. No drive of the server was erased.
+        The server did not jump. No drive of the server was erased.
         The kickstart was removed from its memory and the installer unloaded.{{ install_jump_packages }}
+        What happened: {{ install_jump.detail }}
       stayed_uncleaned: >-
-        The server did not jump: {{ install_jump.detail }}. No drive of the server was erased.
-        The kickstart could not be removed: run "kexec -u; rm -rf /run/autark8s-install" on {{ ansible_host }}
-        once it answers. Until then its memory holds the kickstart, with the host's LUKS passphrase.{{ install_jump_packages }}
+        The server did not jump. No drive of the server was erased. {{ install_kickstart_left }}{{ install_jump_packages }}
+        What happened: {{ install_jump.detail }}
       restarted: >-
-        The server restarted before it jumped: it answers with its old key and a new boot.
-        No drive of the server was erased, and its memory no longer holds the kickstart.
+        The server restarted and did not jump into the installer: it answers with its old key and a new boot.
+        Its memory no longer holds the kickstart. Check which system it runs before installing again.
       other_key: >-
         A system with a key this run does not hold answers at {{ ansible_host }}, and the installer did not within
         {{ install_installer_wait | int }} seconds. Nothing was sent to it. This play cannot tell whether the server jumped:
-        look at its console. {{ install_jump.detail }}
+        look at its console. {{ install_kickstart_maybe_left }} {{ install_jump.detail }}
       silent: >-
         Nothing answered at {{ ansible_host }} within {{ install_installer_wait | int }} seconds.
-        This play cannot tell whether the server jumped: look at its console. {{ install_jump.detail }}
+        This play cannot tell whether the server jumped: look at its console.
+        {{ install_kickstart_maybe_left }} {{ install_jump.detail }}
       jumped_refused: >-
         The server jumped: the installer answers at {{ ansible_host }} with this run's key, but refuses the login.
         The install may be running, and it erases the drives. Look at the server's console. {{ install_jump.detail }}

@@ -24,7 +24,13 @@ def _run(argv):
     """Runs one ssh command and returns (exit code, stdout, stderr); a command that hangs ends as ssh's 255."""
     try:
         done = subprocess.run(
-            argv, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=RUN_TIMEOUT, check=False
+            argv,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            stdin=subprocess.DEVNULL,
+            timeout=RUN_TIMEOUT,
+            check=False,
         )
     except subprocess.TimeoutExpired:
         return SSH_ENDED, "", f"ssh did not finish in {RUN_TIMEOUT} seconds"

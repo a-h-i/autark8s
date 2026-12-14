@@ -13,6 +13,7 @@ from ansible_collections.autark8s.host.plugins.plugin_utils.install_jump import 
     BOOT_ID,
     CLEANUP,
     KEXEC,
+    NOSHARE,
     STATE,
     check_arguments,
     jump,
@@ -23,6 +24,15 @@ OLD, INSTALLER = "/run/old_known_hosts", "/run/installer_known_hosts"
 DENIED = (255, "", "root@192.0.2.10: Permission denied (publickey,password).")
 REFUSED = (255, "", "ssh: connect to host 192.0.2.10 port 22: Connection refused")
 MISMATCH = (255, "", "Offending key for 192.0.2.10\nHost key verification failed.")
+FINGERPRINT = (
+    255,
+    "",
+    "No ED25519 host key is known for 192.0.2.10 and you have requested strict checking.\n"
+    "The fingerprint for the ED25519 key sent by the remote host is\n"
+    "SHA256:abcdefghijkl.\n"
+    "Host key verification failed.",
+)
+BASTION_DENIED = (255, "", "user@bastion: Permission denied (publickey).")
 GONE = (255, "", "Connection to 192.0.2.10 closed by remote host.")
 
 
@@ -101,7 +111,8 @@ def test_a_jump_refused_more_often_than_the_tries_allow_is_cleaned_up():
     assert result["verdict"] == "stayed"
     assert result["fires"] == 3
     assert world.sent(CLEANUP)
-    assert "refused" in result["detail"]
+    assert "each time the connection ended and the old system kept answering" in result["detail"]
+    assert "refused" not in result["detail"]
 
 
 def test_kexecs_own_failure_is_cleaned_up_and_its_error_kept():
@@ -206,9 +217,19 @@ def test_every_connection_names_its_known_hosts_file_first():
     assert world.calls
     for hosts, command, argv in world.calls:
         assert argv[0] == "ssh"
-        assert argv[1:5] == ["-o", f"UserKnownHostsFile={hosts}", "-o", "StrictHostKeyChecking=yes"]
+        assert argv[1:5] == ["-o", "ControlMaster=no", "-o", "ControlPath=none"]
+        assert argv[5:9] == ["-o", f"UserKnownHostsFile={hosts}", "-o", "StrictHostKeyChecking=yes"]
         assert argv[-8:-1] == SSH[1:]
         assert hosts == (INSTALLER if command == "true" else OLD)
+
+
+def test_no_call_shares_a_connection_whatever_the_operators_ssh_config_says():
+    world = World()
+    old_system(world, loaded="0")
+    world.jump()
+    assert NOSHARE == ["-o", "ControlMaster=no", "-o", "ControlPath=none"]
+    for _, _, argv in world.calls:
+        assert argv[1:5] == NOSHARE
 
 
 def test_every_call_carries_the_server_alive_options():
@@ -217,7 +238,7 @@ def test_every_call_carries_the_server_alive_options():
     world.jump()
     assert {c[1] for c in world.calls} >= {BOOT_ID, KEXEC, "true", STATE, CLEANUP}
     for _, _, argv in world.calls:
-        assert argv[5:9] == ALIVE
+        assert argv[9:13] == ALIVE
 
 
 def test_a_fire_in_what_would_have_been_the_last_round_is_followed_by_another_round_and_ends_in_the_cleanup():
@@ -262,6 +283,7 @@ def test_the_installer_refusing_the_login_until_the_wait_runs_out_is_reported_an
     world = World()
     old_system(world)
     world.on(INSTALLER, "true", DENIED)
+    world.on(OLD, STATE, REFUSED)
     result = world.jump(wait=30)
     assert result["verdict"] == "jumped_refused"
     assert "Permission denied" in result["detail"]
@@ -270,11 +292,94 @@ def test_the_installer_refusing_the_login_until_the_wait_runs_out_is_reported_an
     assert len(world.sent(KEXEC)) == 1
 
 
+def test_a_jump_hosts_denial_is_not_the_installer_answering():
+    world = World()
+    old_system(world)
+    world.on(INSTALLER, "true", BASTION_DENIED)
+    world.on(OLD, STATE, REFUSED)
+    result = world.jump(wait=30)
+    assert result["verdict"] == "silent"
+
+
+def test_a_denial_next_to_the_mismatch_text_is_not_the_installer_answering():
+    world = World()
+    old_system(world)
+    world.on(OLD, STATE, REFUSED)
+    world.on(
+        INSTALLER, "true", (255, "", "root@192.0.2.10: Permission denied (publickey).\nHost key verification failed.")
+    )
+    assert world.jump(wait=30)["verdict"] == "silent"
+
+
+def test_the_old_system_answering_again_clears_the_installers_denial_and_the_run_ends_in_the_cleanup():
+    world = World()
+    old_system(world, loaded="0")
+    world.on(INSTALLER, "true", DENIED, REFUSED)
+    world.on(OLD, STATE, REFUSED, REFUSED, ok("B1\n0\n"))
+    result = world.jump(wait=60)
+    assert result["verdict"] == "stayed"
+    assert world.sent(CLEANUP)
+    assert len(world.sent(KEXEC)) == 1
+
+
+def test_nothing_is_fired_or_cleaned_up_while_the_installer_is_thought_to_be_up():
+    world = World()
+    old_system(world, loaded="1")
+    world.on(INSTALLER, "true", DENIED)
+    world.on(OLD, STATE, REFUSED)
+    world.jump(wait=60)
+    assert len(world.sent(KEXEC)) == 1
+    assert not world.sent(CLEANUP)
+
+
 def test_the_installer_refusing_the_login_for_a_few_rounds_and_then_letting_us_in_is_a_jump():
     world = World()
     old_system(world)
     world.on(INSTALLER, "true", DENIED, DENIED, ok())
     assert world.jump(wait=60)["verdict"] == "jumped"
+
+
+def test_a_remote_command_that_fails_is_an_old_system_that_answered_and_is_neither_silence_nor_another_key():
+    world = World()
+    old_system(world)
+    world.on(OLD, STATE, (1, "", "cat: /sys/kernel/kexec_loaded: No such file"))
+    result = world.jump(wait=30)
+    assert result["verdict"] == "stayed"
+    assert result["fires"] == 1
+    assert len(world.sent(KEXEC)) == 1
+
+
+def test_an_old_system_that_answered_once_and_then_went_quiet_is_silent_and_says_when_it_last_answered():
+    world = World()
+    old_system(world)
+    world.on(OLD, STATE, ok("B1\n1\n"), REFUSED)
+    result = world.jump(wait=30)
+    assert result["verdict"] == "silent"
+    first = result["detail"].splitlines()[0]
+    assert first.startswith("the old system last answered ")
+    assert first.endswith(" seconds before the wait ran out")
+    assert not world.sent(CLEANUP)
+
+
+def test_an_old_system_that_answered_in_the_last_round_is_stayed():
+    world = World()
+    old_system(world, loaded="1")
+    result = world.jump(wait=30, tries=1)
+    assert result["verdict"] == "stayed"
+
+
+def test_another_keys_fingerprint_is_in_the_detail():
+    world = World()
+    old_system(world)
+    world.on(OLD, STATE, MISMATCH)
+    world.on(INSTALLER, "true", FINGERPRINT)
+    result = world.jump(wait=30)
+    assert result["verdict"] == "other_key"
+    lines = result["detail"].splitlines()
+    assert lines[0].startswith("The fingerprint for the")
+    assert "SHA256:abcdefghijkl" in lines[1]
+    assert "Host key verification failed" in lines[-1]
+    assert len(lines) <= 3
 
 
 def test_one_same_boot_answer_alone_neither_fires_again_nor_cleans_up_and_two_in_a_row_do():
