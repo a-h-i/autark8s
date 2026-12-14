@@ -1,6 +1,6 @@
 ## Breaking
 
-- Some `autark8s` commands have new names, and the old ones are gone. `autark8s update` rewrites your `mise.toml` tasks and the header comment of `autark8s.yaml`; change any script or note of your own:
+- Some `autark8s` commands have new names, and the old ones are gone. `autark8s update` changes the old command names where your project's own starter files use them: the two admin key check tasks in `mise.toml` and two comments in `autark8s.yaml`. Rename them yourself anywhere else you call `autark8s`, such as scripts, CI and runbooks.
 
   | Before                                        | Now                                                                           |
   | --------------------------------------------- | ----------------------------------------------------------------------------- |
@@ -10,5 +10,5 @@
   | `autark8s admin add:age <name> <recipient>`   | `autark8s admin add <name> --age <recipient>`                                 |
   | `autark8s admin check:ssh`, `admin check:age` | `autark8s admin check --ssh`, `admin check --age` (`admin check` checks both) |
 
-- `autark8s update --yes` and `autark8s generate --yes` (`-y`) are now `--apply`. To update a project that is on v0.1.0, run `autark8s update` with no flag: the v0.1.0 command passes `--yes` on to this release's, which does not take it.
+- `autark8s update --apply` and `autark8s generate --apply` replace `--yes` (`-y`). `update --yes` still works, hidden, as the update of a v0.1.0 project passes it on.
 - `admin add`, `admin remove`, `host add` and `vswitch add` ask for a value they lack when run in a terminal; elsewhere they fail naming every value they lack.

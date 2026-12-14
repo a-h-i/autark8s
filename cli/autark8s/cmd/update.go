@@ -14,8 +14,13 @@ import (
 
 // updateCommand is `autark8s update`: it runs update.Run, Continue or Abort on the project; build is the CLI's own release and verify checks releases.
 func updateCommand(build buildinfo.Build, verify func(root string) update.Verifier) *cobra.Command {
+	return updateCommandRunning(build, verify, update.Run)
+}
+
+// updateCommandRunning is updateCommand with the update it runs (run) given.
+func updateCommandRunning(build buildinfo.Build, verify func(root string) update.Verifier, run func(update.Options) error) *cobra.Command {
 	var to string
-	var apply, goOn, giveUp bool
+	var apply, yes, goOn, giveUp bool
 	cmd := &cobra.Command{
 		Use:   "update",
 		Short: "Move the project to a newer release of autark8s",
@@ -50,18 +55,20 @@ func updateCommand(build buildinfo.Build, verify func(root string) update.Verifi
 				return err
 			}
 			opts := update.Defaults(root, build, cmd.InOrStdin(), cmd.OutOrStdout())
-			opts.To, opts.Apply, opts.Verify = to, apply, verify(root)
+			opts.To, opts.Apply, opts.Verify = to, apply || yes, verify(root)
 			switch {
 			case goOn:
 				return update.Continue(opts)
 			case giveUp:
 				return update.Abort(opts)
 			}
-			return update.Run(opts)
+			return run(opts)
 		},
 	}
 	cmd.Flags().StringVar(&to, "to", "", "the release to move to, a release candidate too (default: the newest full release)")
 	cmd.Flags().BoolVar(&apply, "apply", false, "run mise install and mise run ansible-deps without asking")
+	cmd.Flags().BoolVar(&yes, "yes", false, "the flag --apply was called before; an older release passes it on")
+	_ = cmd.Flags().MarkHidden("yes")
 	cmd.Flags().BoolVar(&goOn, "continue", false, "commit the stopped release, once the files it named are fixed, and go on")
 	cmd.Flags().BoolVar(&giveUp, "abort", false, "give up a stopped update: back to where it started, its branch deleted")
 	cmd.MarkFlagsMutuallyExclusive("continue", "abort")

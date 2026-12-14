@@ -15,7 +15,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spf13/cobra"
+
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
+	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
 	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
@@ -713,4 +716,46 @@ func TestEveryCommandTheV020SnapshotWritesIntoAProjectExists(t *testing.T) {
 			t.Errorf("%q is not a command: %v", c, err)
 		}
 	}
+}
+
+func TestUpdateYesOutsideATerminalBehavesAsApply(t *testing.T) {
+	root := t.TempDir()
+	if _, err := run(t, "init", root); err != nil {
+		t.Fatal(err)
+	}
+	for _, flag := range []string{"--apply", "--yes"} {
+		var got update.Options
+		cmd := NewWith("test", func(string) update.Verifier { return fakeVerifier{} })
+		cmd.RemoveCommand(findSub(cmd, "update"))
+		cmd.AddCommand(updateCommandRunning(buildinfo.Build{}, func(string) update.Verifier { return fakeVerifier{} },
+			func(o update.Options) error { got = o; return nil }))
+		cmd.SetArgs([]string{"update", flag, "--project", root})
+		cmd.SetOut(io.Discard)
+		cmd.SetErr(io.Discard)
+		if err := cmd.Execute(); err != nil {
+			t.Fatalf("update %s: %v", flag, err)
+		}
+		if !got.Apply {
+			t.Errorf("update %s did not apply", flag)
+		}
+	}
+}
+
+func TestUpdateYesIsHiddenFromHelp(t *testing.T) {
+	out, err := run(t, "update", "--help")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "--yes") {
+		t.Errorf("help shows --yes:\n%s", out)
+	}
+}
+
+func findSub(parent *cobra.Command, name string) *cobra.Command {
+	for _, c := range parent.Commands() {
+		if c.Name() == name {
+			return c
+		}
+	}
+	return nil
 }
