@@ -18,9 +18,13 @@ install_passphrase_planned: []
 install_known_hosts_file: "{{ lookup('ansible.builtin.env', 'HOME') }}/.ssh/known_hosts"
 install_known_hosts_name: >-
   {{ ansible_host if ansible_port | default(22) | int == 22 else '[' ~ ansible_host ~ ']:' ~ ansible_port }}
-# Seconds to wait for the installer's SSH server, for the install, and for the installed system.
+# Seconds to wait for the installer to answer after the jump, for the install, and for the installed system.
 install_installer_wait: 600
 install_install_wait: 2400
 install_reboot_wait: 900
+# How many times the jump may be fired.
+install_jump_tries: 3
+# Seconds between the rounds that look at which system answers after the jump.
+install_jump_poll: 5
 # Seconds over which a read of the installer is tried again, once the install has ended.
 install_read_wait: 60

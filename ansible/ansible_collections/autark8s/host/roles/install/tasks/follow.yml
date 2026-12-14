@@ -1,12 +1,5 @@
 ---
 # In the installer: waits for the install to end, reads the new system's host key, and lets the installer reboot.
-- name: Wait for the installer's SSH server
-  ansible.builtin.include_tasks: wait.yml
-  vars:
-    install_wait_what: the installer's SSH server
-    install_wait_command: "true"
-    install_wait_seconds: "{{ install_installer_wait }}"
-
 - name: Create the file this run streams the installer's logs into
   ansible.builtin.tempfile:
     suffix: .install-log

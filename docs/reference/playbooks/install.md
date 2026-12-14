@@ -66,49 +66,45 @@ flowchart TB
         n32["Remove the kickstart from the server and unload the installer"]:::step
         n33{{"Say the server is as it was"}}:::refuse
       end
-      n34[["Jump into the installer"]]:::operator
-      n35[["See whether the old system still answers"]]:::operator
-      subgraph p36 ["Stop when the server did not jump"]
-        n37["Remove the kickstart from the server and unload the installer"]:::step
-        n38{{"Say the server did not jump"}}:::refuse
-      end
-      n39[["Trust only the installer's host key from here on"]]:::operator
-      n40["Check every connection against the key it must answer with"]:::step
+      n34[["Write the installer's host key to a file of its own"]]:::operator
+      n35[["Jump into the installer and see what answers"]]:::operator
+      n36{{"Say what the jump came to"}}:::refuse
+      n37[["Trust only the installer's host key from here on"]]:::operator
+      n38["Check every connection against the key it must answer with"]:::step
     end
-    subgraph p41 ["Follow the install"]
-      subgraph p42 ["Wait for the installer's SSH server"]
-        n43[["Wait for …"]]:::operator
+    subgraph p39 ["Follow the install"]
+      n40[["Create the file this run streams the installer's logs into"]]:::operator
+      n41[["Stream the installer's logs, starting the stream again whenever it ends"]]:::operator
+      subgraph p42 ["Wait for the install"]
+        subgraph p43 ["Wait for the install to end"]
+          n44[["Wait for …"]]:::operator
+        end
       end
-      n44[["Create the file this run streams the installer's logs into"]]:::operator
-      n45[["Stream the installer's logs, starting the stream again whenever it ends"]]:::operator
-      subgraph p46 ["Wait for the install"]
-        n47["Wait for the install to end"]:::step
+      subgraph p45 ["If a task fails"]
+        n46["Note that the install did not end in time"]:::step
       end
-      subgraph p48 ["If a task fails"]
-        n49["Note that the install did not end in time"]:::step
+      n47[["Read how the install ended"]]:::operator
+      n48[["Read the new system's host key"]]:::operator
+      subgraph p49 ["Stop the stream"]
+        n50[["Stop streaming the installer's logs"]]:::operator
       end
-      n50[["Read how the install ended"]]:::operator
-      n51[["Read the new system's host key"]]:::operator
-      subgraph p52 ["Stop the stream"]
-        n53[["Stop streaming the installer's logs"]]:::operator
-      end
-      n54[["Read the last lines the installer streamed"]]:::operator
-      n55{{"Refuse to reboot a failed install"}}:::refuse
-      n56{{"Refuse to reboot an installer that stopped answering"}}:::refuse
-      n57{{"Refuse to reboot without the new system's host key"}}:::refuse
-      n58[["Let the installer reboot"]]:::operator
-      n59[["Trust only the new system's host key from here on"]]:::operator
+      n51[["Read the last lines the installer streamed"]]:::operator
+      n52{{"Refuse to reboot a failed install"}}:::refuse
+      n53{{"Refuse to reboot an installer that stopped answering"}}:::refuse
+      n54{{"Refuse to reboot without the new system's host key"}}:::refuse
+      n55[["Let the installer reboot"]]:::operator
+      n56[["Trust only the new system's host key from here on"]]:::operator
     end
-    subgraph p60 ["Prove the installed system answers"]
-      n61["Wait for the installed system"]:::step
-      n62["Read what answers"]:::step
-      n63[["Write the new host key to known_hosts"]]:::operator
-      n64[/"Say what comes next"/]:::inform
+    subgraph p57 ["Prove the installed system answers"]
+      n58["Wait for the installed system"]:::step
+      n59["Read what answers"]:::step
+      n60[["Write the new host key to known_hosts"]]:::operator
+      n61[/"Say what comes next"/]:::inform
     end
   end
-  subgraph p65 ["Always, at the end"]
-    n66["Stop the stream of the installer's logs"]:::step
-    n67[["Remove this run's known_hosts file and what it streamed"]]:::operator
+  subgraph p62 ["Always, at the end"]
+    n63["Stop the stream of the installer's logs"]:::step
+    n64[["Remove this run's known_hosts file and what it streamed"]]:::operator
   end
   n1 --> n3
   n3 --> n4
@@ -139,28 +135,26 @@ flowchart TB
   n32 --> n33
   n30 --> n34
   n34 --> n35
-  n35 --> n37
+  n35 --> n36
+  n36 --> n37
   n37 --> n38
-  n38 --> n39
-  n39 --> n40
-  n40 -->|"not a dry run"| n43
-  n43 --> n44
-  n44 --> n45
-  n45 --> n47
-  n47 -.->|"a task fails"| n49
-  n47 --> n50
+  n38 -->|"not a dry run"| n40
+  n40 --> n41
+  n41 --> n44
+  n44 -.->|"a task fails"| n46
+  n44 --> n47
+  n47 --> n48
+  n48 --> n50
   n50 --> n51
-  n51 --> n53
+  n51 --> n52
+  n52 --> n53
   n53 --> n54
   n54 --> n55
   n55 --> n56
-  n56 --> n57
-  n57 --> n58
+  n56 -->|"not a dry run"| n58
   n58 --> n59
-  n59 -->|"not a dry run"| n61
-  n61 --> n62
-  n62 --> n63
+  n59 --> n60
+  n60 --> n61
+  n61 --> n63
   n63 --> n64
-  n64 --> n66
-  n66 --> n67
 ```
