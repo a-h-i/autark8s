@@ -21,6 +21,8 @@ import (
 	"strings"
 	"testing"
 
+	"filippo.io/age"
+
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd"
 	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
 	"github.com/a-h-i/autark8s/cli/internal/update"
@@ -175,21 +177,28 @@ func newProject(t *testing.T, tools string, clusters ...string) string {
 	if err := os.WriteFile(host, []byte("name: host-1\nstorage:\n  volume_groups:\n    vms: { on: a }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	autark8s(t, "--project", root, "state", "set", "--bucket", "state", "--region", "region-1", "--endpoint", "https://s3.example.com")
+	for _, tool := range []string{"sops", "talosctl"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skip(tool + " is not installed")
+		}
+	}
+	admin, err := age.GenerateX25519Identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	autark8s(t, "--project", root, "admin", "add", "ada", "--age", admin.Recipient().String())
 	modules := "oci://ghcr.io/a-h-i/autark8s/tofu?tag=" + pinned
 	if strings.Contains(tools, "/") {
 		modules = "../../../platform/tofu/modules"
 	}
 	for i, c := range clusters {
-		autark8s(t, "--project", root, "add", "cluster:topology", c, "--host", "host-1", "--api-hostname", "k8s."+c+".example.com")
-		autark8s(t, "--project", root, "add", "cluster:tofu", c, "--modules", modules)
-		main := "tofu/clusters/" + c + "/main.tf"
-		write(t, root, main, strings.ReplaceAll(read(t, root, main), "?digest="+moduleDigestOf(pinned), "?tag="+pinned))
-		k := []string{"--project", root, "add", "cluster:kubernetes", c, "--artifact", artifact, "--tag", pinned}
+		k := []string{"--project", root, "cluster", "add", c, "--host", "host-1", "--api-hostname", "k8s." + c + ".example.com", "--modules", modules, "--artifact", artifact, "--tag", pinned}
 		if i == 0 {
-			k = append(k, "--digest", digestOf(pinned))
+			k = append(k, "--digest", digestOf(pinned), "--state-s3-bucket", "state", "--state-s3-region", "region-1", "--state-s3-endpoint", "https://s3.example.com")
 		}
 		autark8s(t, k...)
+		main := "tofu/clusters/" + c + "/main.tf"
+		write(t, root, main, strings.ReplaceAll(read(t, root, main), "?digest="+moduleDigestOf(pinned), "?tag="+pinned))
 	}
 	git(t, root, "add", "-A")
 	git(t, root, "commit", "-q", "-m", "init")

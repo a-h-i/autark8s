@@ -436,15 +436,23 @@ topology_reset() {
   [ "$status" -eq 0 ]
 }
 
-@test "topology-schema passes a project file with the state bucket, and fails when it lacks its endpoint" {
+@test "topology-schema passes a project file's default state backend, and fails on a missing endpoint, a flat block or two backends" {
   topology
-  yq '.state = {"bucket": "example-state", "region": "region-1", "endpoint": "https://s3.example.com"}' "$repo/fixture-projects/forgejo/autark8s.yaml" >"$fx/autark8s.yaml"
+  yq '.state = {"default": {"s3": {"bucket": "example-state", "region": "region-1", "endpoint": "https://s3.example.com"}}}' "$repo/fixture-projects/forgejo/autark8s.yaml" >"$fx/autark8s.yaml"
   run autark8s_check --root "$fx" --only topology-schema
   [ "$status" -eq 0 ]
-  yq -i 'del(.state.endpoint)' "$fx/autark8s.yaml"
+  yq -i 'del(.state.default.s3.endpoint)' "$fx/autark8s.yaml"
   run autark8s_check --root "$fx" --only topology-schema
   [ "$status" -eq 1 ]
   [[ "$output" == *"missing property 'endpoint'"* ]]
+  yq -i '.state = {"bucket": "example-state", "region": "region-1", "endpoint": "https://s3.example.com"}' "$fx/autark8s.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"additional properties"*"bucket"* ]]
+  yq -i '.state = {"default": {"s3": {"bucket": "example-state", "region": "region-1", "endpoint": "https://s3.example.com"}, "pg": {}}}' "$fx/autark8s.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"/state/default"* ]]
 }
 
 @test "topology-schema fails for a typo of a project file key" {

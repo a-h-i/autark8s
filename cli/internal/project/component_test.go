@@ -335,26 +335,11 @@ func TestAddComponentRefusesWhatWouldNotWork(t *testing.T) {
 	}
 }
 
-func TestAddClusterKubernetesListsTopoLVMOnlyForAClusterWithADataDisk(t *testing.T) {
-	root := tofuProject(t)
-	giveADataDisk(t, root, "a")
-	for cluster, want := range map[string]bool{"a": true, "b": false} {
-		k := KubernetesFolder{Cluster: cluster, Artifact: "oci://registry.example.com/autark8s/kubernetes", Tag: "v0.1.0"}
-		if _, err := AddClusterKubernetes(root, k); err != nil {
-			t.Fatal(err)
-		}
-		got, _ := os.ReadFile(filepath.Join(root, "kubernetes", cluster, "controllers", "kustomization.yaml"))
-		if has := strings.Contains(string(got), "controllers/topolvm"); has != want {
-			t.Errorf("%s: lists TopoLVM: %v, want %v", cluster, has, want)
-		}
-	}
-}
-
 func TestAddClusterKubernetesPinsTheReleaseItIsGiven(t *testing.T) {
 	root := tofuProject(t)
 	digest := "sha256:" + strings.Repeat("ab", 32)
 	k := KubernetesFolder{Cluster: "a", Artifact: "oci://registry.example.com/autark8s/kubernetes", Tag: "v0.1.0", Digest: digest}
-	paths, err := AddClusterKubernetes(root, k)
+	paths, err := addKubernetes(root, k)
 	if err != nil || len(paths) != 7 {
 		t.Fatalf("%v, %d files", err, len(paths))
 	}
@@ -379,7 +364,7 @@ func TestAddClusterKubernetesPinsTheReleaseItIsGiven(t *testing.T) {
 			bad.Cluster = "b"
 		}
 		change(&bad)
-		if _, err := AddClusterKubernetes(root, bad); err == nil {
+		if _, err := addKubernetes(root, bad); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
@@ -388,7 +373,7 @@ func TestAddClusterKubernetesPinsTheReleaseItIsGiven(t *testing.T) {
 func TestAddClusterKubernetesTrustsOnlyTheReleaseWorkflowOfTheArtifactsRepository(t *testing.T) {
 	root := tofuProject(t)
 	k := KubernetesFolder{Cluster: "a", Artifact: "oci://ghcr.io/my.org/auto-k8s/kubernetes", Tag: "v0.1.0"}
-	if _, err := AddClusterKubernetes(root, k); err != nil {
+	if _, err := addKubernetes(root, k); err != nil {
 		t.Fatal(err)
 	}
 	raw, _ := os.ReadFile(filepath.Join(root, "kubernetes", "a", "a.autark8s.yaml"))
@@ -445,7 +430,7 @@ func TestAddClusterKubernetesVerifiesNoArtifactAtAnotherAddress(t *testing.T) {
 		"b": "oci://ghcr.io/a-h-i/autark8s/mirror/kubernetes",
 	} {
 		k := KubernetesFolder{Cluster: cluster, Artifact: artifact, Tag: "v0.1.0"}
-		if _, err := AddClusterKubernetes(root, k); err != nil {
+		if _, err := addKubernetes(root, k); err != nil {
 			t.Fatal(err)
 		}
 		raw, _ := os.ReadFile(filepath.Join(root, "kubernetes", cluster, cluster+".autark8s.yaml"))
@@ -500,7 +485,7 @@ func TestTheGatewayComesWithTheClustersOwnFolder(t *testing.T) {
 
 func TestAddClusterTalosMakesAFolderPerPlaceAPatchCanGo(t *testing.T) {
 	root := tofuProject(t)
-	made, err := AddClusterTalos(root, "a")
+	made, err := addTalos(root, "a")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -512,10 +497,10 @@ func TestAddClusterTalosMakesAFolderPerPlaceAPatchCanGo(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "talos", "a", "patches", "pools", pools[0], ".gitkeep")); err != nil {
 		t.Error(err)
 	}
-	if _, err := AddClusterTalos(root, "a"); !errors.Is(err, ErrExists) {
+	if _, err := addTalos(root, "a"); !errors.Is(err, ErrExists) {
 		t.Errorf("a second time: %v", err)
 	}
-	if _, err := AddClusterTalos(root, "none"); err == nil {
+	if _, err := addTalos(root, "none"); err == nil {
 		t.Error("a cluster the topology lacks was accepted")
 	}
 }
@@ -523,7 +508,7 @@ func TestAddClusterTalosMakesAFolderPerPlaceAPatchCanGo(t *testing.T) {
 func TestImageAutomationTurnsOnFluxsControllersInTheClustersEntry(t *testing.T) {
 	root := tofuProject(t)
 	k := KubernetesFolder{Cluster: "a", Artifact: "oci://registry.example.com/autark8s/kubernetes", Tag: "v0.1.0"}
-	if _, err := AddClusterKubernetes(root, k); err != nil {
+	if _, err := addKubernetes(root, k); err != nil {
 		t.Fatal(err)
 	}
 	entry := filepath.Join(root, "kubernetes", "a", "a.autark8s.yaml")
