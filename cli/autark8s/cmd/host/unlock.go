@@ -82,9 +82,9 @@ func unlockCommand() *cobra.Command {
 // refused points at git for the passphrase an install may have replaced.
 func refused(err error, host string) error {
 	rel := filepath.ToSlash(project.HostVarsSecrets(host))
-	return fmt.Errorf("%w\nan install may have replaced the passphrase: the one before it is in an earlier commit of %s. To read it:\n"+
+	return fmt.Errorf("%w\nan install may have replaced the passphrase: the one before it is in an earlier commit of %s. To read it, from the project's root:\n"+
 		"  git log --oneline -- %s\n"+
-		"  git show <commit>:%s | sops decrypt --input-type yaml --output-type yaml --extract '[\"luks_passphrase\"]' /dev/stdin", err, rel, rel, rel)
+		"  git show <commit>:./%s | sops decrypt --input-type yaml --output-type yaml --extract '[\"luks_passphrase\"]' /dev/stdin", err, rel, rel, rel)
 }
 
 // hostAddress is the address in the host's file.

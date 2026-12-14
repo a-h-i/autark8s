@@ -103,7 +103,7 @@ func TestUnlockOfARefusedPassphrasePointsAtTheOneAnInstallReplaced(t *testing.T)
 	if err == nil {
 		t.Fatal("a refused passphrase unlocked the host")
 	}
-	for _, want := range []string{"not accepted", "an install may have replaced the passphrase", "git show <commit>:ansible/inventory/host_vars/host-a.sops.yaml | sops decrypt"} {
+	for _, want := range []string{"not accepted", "an install may have replaced the passphrase", "from the project's root", "git show <commit>:./ansible/inventory/host_vars/host-a.sops.yaml | sops decrypt"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the error lacks %q: %v", want, err)
 		}
