@@ -11,4 +11,3 @@
   | `autark8s admin check:ssh`, `admin check:age` | `autark8s admin check --ssh`, `admin check --age` (`admin check` checks both) |
 
 - `autark8s generate --yes` (`-y`) is now `autark8s generate --apply`. `autark8s update` takes `--apply` too; `--yes` still works there.
-- `admin add`, `admin remove`, `host add` and `vswitch add` ask for a value they lack when run in a terminal; elsewhere they fail naming every value they lack.
