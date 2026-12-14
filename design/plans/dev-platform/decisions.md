@@ -148,6 +148,9 @@ A changed decision is edited in place. Its old form goes under "Rejected" only w
   - **Not tried:** step-ca with a given intermediate, and cert-manager against it. A spike comes before its build.
 - **Decided (Ahmed, on the lead's recommendation):** the engine signs its own services' certificates straight from the root. An intermediate exists only for an ACME service. (2026-12-14)
   - **Why:** otherwise the engine and step-ca would hold the same intermediate key.
+- **Decided (Ahmed, on the lead's proposal):** `autark8s-dev ca show` prints the root, and `autark8s-dev ca rm` removes it from the engine and the trust store. The root is made and installed when the first HTTPS service needs it, by no command. (2026-12-14)
+- **Decided (Ahmed):** the first build covers the system trust store only. Browsers on Debian and Ubuntu, which do not read it, wait until someone reports the need or we want it. (2026-12-14)
+  - **Cost:** there a browser warns on a cluster's pages until the user trusts the root in it by hand.
 - **Needs from autark8s:** a way to hand a private root to each part of a cluster that calls an HTTPS stand-in (Q19; findings.md, "Which parts of autark8s need a private root").
 
 ## The root daemon
@@ -308,6 +311,8 @@ From the nightly security audit of 2026-12-11. Each was recorded as known and le
 | `vswitch attach\|detach <vSwitch ID> <server ID>`                                                             | Attach and detach                          | Ahmed (#281)                                                                      |
 
 - **Why `reset`:** it is a provider's word for a hardware reset and QEMU's own. `restart` would suggest a clean reboot.
+
+**Decided (Ahmed):** every `autark8s-dev` command is a noun, then a verb, as in the `autark8s` CLI: `ca show`, `ca rm`. (2026-12-14)
 
 ### The engine's shape
 
