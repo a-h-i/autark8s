@@ -8,8 +8,8 @@ import re
 
 BOOT_ID = "cat /proc/sys/kernel/random/boot_id"
 STATE = "cat /proc/sys/kernel/random/boot_id /sys/kernel/kexec_loaded"
-KEXEC = "kexec -e"
-CLEANUP = "rm -rf /run/autark8s-install; kexec -u && grep -qx 0 /sys/kernel/kexec_loaded"
+KEXEC = "kexec -e || exit 1"
+CLEANUP = "rm -rf /run/autark8s-install; kexec -u && grep -qx 0 /sys/kernel/kexec_loaded || exit 1"
 NOSHARE = ["-o", "ControlMaster=no", "-o", "ControlPath=none"]
 ALIVE = ["-o", "ServerAliveInterval=2", "-o", "ServerAliveCountMax=3"]
 MISMATCH = "Host key verification failed"

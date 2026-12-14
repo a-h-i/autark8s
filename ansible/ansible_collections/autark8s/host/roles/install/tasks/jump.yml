@@ -59,10 +59,11 @@
         quiet: true
   rescue:
     - name: Remove the kickstart from the server and unload the installer
-      ansible.builtin.raw: kexec -u; rm -rf /run/autark8s-install
+      ansible.builtin.raw: rm -rf /run/autark8s-install; kexec -u && grep -qx 0 /sys/kernel/kexec_loaded || exit 1
       changed_when: false
       failed_when: false
       ignore_unreachable: true
+      register: install_prepare_rescue
 
     - name: Say the server is as it was
       ansible.builtin.fail:
@@ -70,6 +71,7 @@
           The jump was not prepared: {{ ansible_failed_result.msg | default('see the failed task above') }}
           {{ ansible_failed_result.stderr | default('') }} No drive of the server was erased.
           {{ 'The running system may have got the packages the plan named.' if install_verdict.packages | length > 0 else '' }}
+          {{ install_kickstart_left if install_prepare_rescue.rc | default(1) != 0 else '' }}
 
 - name: Jump into the installer
   block:
@@ -93,7 +95,7 @@
       register: install_jump
   rescue:
     - name: Remove the kickstart from the server and unload the installer
-      ansible.builtin.raw: kexec -u; rm -rf /run/autark8s-install
+      ansible.builtin.raw: rm -rf /run/autark8s-install; kexec -u && grep -qx 0 /sys/kernel/kexec_loaded || exit 1
       changed_when: false
       failed_when: false
       ignore_unreachable: true

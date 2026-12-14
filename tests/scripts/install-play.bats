@@ -174,7 +174,7 @@ elif cmd == "cat /proc/sys/kernel/random/boot_id":
 elif cmd == "cat /proc/sys/kernel/random/boot_id /sys/kernel/kexec_loaded":
     print(open(state("boot")).read() if os.path.exists(state("boot")) else "boot-1")
     print("0" if os.path.exists(state("removed")) else "1")
-elif cmd == "kexec -e":
+elif cmd in ("kexec -e", "kexec -e || exit 1"):
     fires = int(open(state("fires")).read()) + 1 if os.path.exists(state("fires")) else 1
     open(state("fires"), "w").write(str(fires))
     if env("STUB_JUMP") == "fail":
@@ -185,10 +185,14 @@ elif cmd == "kexec -e":
     elif env("STUB_JUMP") not in ("dropped", "silent") and fires > int(env("STUB_REFUSED_FIRES", "0")):
         mark("jumped")
     sys.exit(255)
-elif cmd in ("kexec -u; rm -rf /run/autark8s-install", "rm -rf /run/autark8s-install; kexec -u && grep -qx 0 /sys/kernel/kexec_loaded"):
+elif cmd in ("kexec -u; rm -rf /run/autark8s-install", "rm -rf /run/autark8s-install; kexec -u && grep -qx 0 /sys/kernel/kexec_loaded",
+             "rm -rf /run/autark8s-install; kexec -u && grep -qx 0 /sys/kernel/kexec_loaded || exit 1"):
     if env("STUB_CLEANUP") == "refuse":
         sys.stderr.write("ssh_exchange_identification: read: Connection reset by peer\n")
         sys.exit(255)
+    if env("STUB_CLEANUP") == "fail":
+        sys.stderr.write("kexec_file_load(unload) failed: Operation not permitted\n")
+        sys.exit(1)
     mark("removed")
 elif cmd == "true":
     pass
@@ -918,6 +922,18 @@ jump_run() { real_run -e install_installer_wait=20 "$@"; }
   not_installed
   [[ "$output" == *"A system with a key this run does not hold answers at $addr1"*"Nothing was sent to it."*"cannot tell whether the server jumped"* ]]
   [ ! -e "$STUB_SERVER/released" ]
+}
+
+@test "a cleanup that kexec fails is a kickstart that could not be removed, after a failed preparation and after a refused jump" {
+  scenario host-1-rescue
+  passphrase "$sentinel"
+  STUB_PREPARE=fail STUB_CLEANUP=fail real_run
+  not_installed
+  [[ "$output" == *"The jump was not prepared"*'The kickstart could not be removed: run "kexec -u; rm -rf /run/autark8s-install"'* ]]
+  [ ! -e "$STUB_SERVER/removed" ]
+  STUB_REFUSED_FIRES=9 STUB_CLEANUP=fail jump_run -e install_installer_wait=2
+  not_installed
+  [[ "$output" == *"The server did not jump."*'The kickstart could not be removed: run "kexec -u; rm -rf /run/autark8s-install"'* ]]
 }
 
 @test "a jump step that fails before it gives a verdict removes the kickstart and says the play cannot tell" {

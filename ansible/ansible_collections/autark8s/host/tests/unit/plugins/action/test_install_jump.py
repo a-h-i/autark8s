@@ -122,6 +122,7 @@ def test_kexecs_own_failure_is_cleaned_up_and_its_error_kept():
     assert result["verdict"] == "stayed"
     assert result["fires"] == 1
     assert "Nothing has been loaded" in result["detail"]
+    assert "exit 1" not in result["detail"]
     assert world.sent(CLEANUP)
 
 
@@ -132,6 +133,20 @@ def test_a_cleanup_that_never_gets_through_says_so():
     result = world.jump(wait=30, poll=5)
     assert result["verdict"] == "stayed_uncleaned"
     assert len(world.sent(CLEANUP)) > 1
+
+
+def test_a_failed_unload_is_stayed_uncleaned_and_not_silence():
+    world = World()
+    old_system(world, loaded="0")
+    world.on(OLD, CLEANUP, (1, "", "kexec_file_load(unload) failed: Operation not permitted"))
+    result = world.jump(wait=30, poll=5)
+    assert result["verdict"] == "stayed_uncleaned"
+    assert "exit 1" not in result["detail"]
+
+
+def test_no_remote_command_can_end_with_the_code_ssh_uses_for_its_own_failure():
+    assert KEXEC.endswith("|| exit 1")
+    assert CLEANUP.endswith("|| exit 1")
 
 
 def test_the_old_key_with_another_boot_id_is_a_restart_and_nothing_is_sent():
