@@ -34,7 +34,8 @@ A plan, not a description of the repo: nothing here is built yet. Tracks #466.
 ## Decided
 
 - **Positive evidence decides the jump.** The reboot after the install already works this way: the play pins the new system's key, lets the installer reboot, and waits for that key (`roles/install/tasks/follow.yml`, `prove.yml`).
-- **One script on the workstation owns the jump,** next to `files/follow-logs.sh`: it reads the boot ID, runs the jump, waits, tries again, cleans up, and returns the verdict as its exit code. The separate wait for the installer's SSH server goes.
+- **One action plugin of the collection owns the jump:** it runs on the workstation, reads the boot ID, runs the jump, waits, tries again, cleans up, and returns the verdict as a field of its result. The separate wait for the installer's SSH server goes.
+- **The logic lives in the collection, in Python,** beside the planners that are already filter plugins (`plugins/filter/install_guard.py`, `storage_plan.py`). The collection calls the `autark8s` command only for a verb an adopter also types and the CLI owns, as `playbooks/reboot.yml` calls `autark8s host unlock`. Logic only a play uses stays in the collection, so the install needs no `autark8s` on `PATH`.
 - **Only the installer's key is made on the workstation.** The installed host's own key is still made on the host and read from the installer.
 - **The cleanup is never a reboot.** A reboot can land on a disk with nothing to boot, is an outage on a system that was running, and on a system that uses kexec to reboot would start the install.
 - **A system whose key the run does not hold is sent nothing.**
