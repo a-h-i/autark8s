@@ -910,7 +910,7 @@ jump_run() { real_run -e install_installer_wait=20 "$@"; }
   passphrase "$sentinel"
   STUB_JUMP=restart jump_run
   not_installed
-  [[ "$output" == *"The server restarted and did not jump into the installer: it answers with its old key and a new boot. Its memory no longer holds the kickstart. Check which system it runs before installing again."* ]]
+  [[ "$output" == *"The server restarted and did not jump into the installer: it answers with its old key and a new boot. It runs the system the install started from, and its memory no longer holds the kickstart. Run the install again."* ]]
   [[ "$output" != *"No drive of the server was erased"* ]]
   [ ! -e "$STUB_SERVER/removed" ]
 }

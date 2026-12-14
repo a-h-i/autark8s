@@ -127,7 +127,7 @@
         What happened: {{ install_jump.detail }}
       restarted: >-
         The server restarted and did not jump into the installer: it answers with its old key and a new boot.
-        Its memory no longer holds the kickstart. Check which system it runs before installing again.
+        It runs the system the install started from, and its memory no longer holds the kickstart. Run the install again.
       other_key: >-
         A system with a key this run does not hold answers at {{ ansible_host }}, and the installer did not within
         {{ install_installer_wait | int }} seconds. Nothing was sent to it. This play cannot tell whether the server jumped:
