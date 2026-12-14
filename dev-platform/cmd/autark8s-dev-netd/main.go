@@ -42,6 +42,8 @@ func main() {
 
 // removeRoots removes every root the daemon put in the system trust store, and names each.
 func removeRoots() {
+	// The store's tools write the bundle with the process's umask, and every user must read it, as the unit's UMask says.
+	syscall.Umask(0o022)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	removed, err := netd.RemoveRoots(ctx, netd.NewLinux())

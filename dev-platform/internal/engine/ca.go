@@ -20,8 +20,8 @@ import (
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
-// ShowCA answers the user's CA. It makes one when the record holds none, or when the workstation's system trust store
-// no longer holds the record's root; a CA being removed is removed first.
+// ShowCA answers the user's CA. It makes one when the record holds none, when the record's CA fails the rule, or when
+// the workstation's system trust store no longer holds the record's root; a CA being removed is removed first.
 func (e *Engine) ShowCA(ctx context.Context) (protocol.RootCA, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -33,6 +33,9 @@ func (e *Engine) ShowCA(ctx context.Context) (protocol.RootCA, error) {
 		if err := e.finishCARemoval(ctx); err != nil {
 			return protocol.RootCA{}, err
 		}
+		found = false
+	}
+	if found && !withinRule(ca, e.uid) {
 		found = false
 	}
 	if found {
@@ -48,6 +51,17 @@ func (e *Engine) ShowCA(ctx context.Context) (protocol.RootCA, error) {
 		return protocol.RootCA{}, err
 	}
 	return caView(ca)
+}
+
+// withinRule says whether a recorded CA passes the rule as this engine has it, for the recorded key.
+func withinRule(ca caRecord, uid uint32) bool {
+	key, err := x509.ParsePKCS8PrivateKey(ca.Key)
+	ec, ok := key.(*ecdsa.PrivateKey)
+	if err != nil || !ok {
+		return false
+	}
+	_, _, err = rootca.CheckIssued(ca.Root, ca.Intermediate, &ec.PublicKey, uid)
+	return err == nil
 }
 
 // newCA makes the engine's key, has the network daemon make a root and sign an intermediate for the key, checks both

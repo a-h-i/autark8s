@@ -8,6 +8,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
@@ -175,6 +177,26 @@ func TestARootTakenOutOfTheStoreIsMadeAgainByTheNextShow(t *testing.T) {
 	second := w.showCA()
 	if second.SHA256 == first.SHA256 || !bytes.Equal(w.netd.trusted, derOf(t, second.Certificate)) || !w.recordedKeyIsTheIntermediates() {
 		t.Errorf("after the root was taken out: shown %s, first %s", second.SHA256, first.SHA256)
+	}
+}
+
+func TestAHeldCAThatFailsTheRuleIsReplacedByTheNextShow(t *testing.T) {
+	w := newWorld(t)
+	first := w.showCA()
+	ca, _ := w.recordedCA()
+	other, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ca.Key, err = x509.MarshalPKCS8PrivateKey(other); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.engine.store.inTx(context.Background(), func(tx storeTx) error { return tx.putCA(context.Background(), ca) }); err != nil {
+		t.Fatal(err)
+	}
+	second := w.showCA()
+	if second.SHA256 == first.SHA256 || !bytes.Equal(w.netd.trusted, derOf(t, second.Certificate)) || !w.recordedKeyIsTheIntermediates() {
+		t.Errorf("a CA whose key is not its intermediate's was kept: shown %s, first %s", second.SHA256, first.SHA256)
 	}
 }
 
