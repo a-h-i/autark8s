@@ -69,6 +69,10 @@
           changed_when: true
           when: reboot_unlocks | bool
 
+        # The session opened before the reboot went to the old system.
+        - name: Drop the connection to the host
+          ansible.builtin.meta: reset_connection
+
         - name: Wait until the booted host answers
           ansible.builtin.wait_for_connection:
             delay: 10
