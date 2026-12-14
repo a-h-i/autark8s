@@ -13,14 +13,17 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
 	"filippo.io/age"
 	"github.com/spf13/cobra"
+	"gopkg.in/yaml.v3"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
+	"github.com/a-h-i/autark8s/cli/internal/secrets"
 	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
@@ -529,29 +532,83 @@ func TestAdminCheckAgeFailsOnClustersSharingAKeyAndChangesNothing(t *testing.T) 
 	}
 }
 
-func TestSOPSRenderTellsToReEncryptOnlyWhenRecipientsChange(t *testing.T) {
+// recipientsOf returns the age recipients the encrypted file at path is encrypted to, sorted.
+func recipientsOf(t *testing.T, path string) []string {
+	t.Helper()
+	var file struct {
+		SOPS struct {
+			Age []struct {
+				Recipient string `yaml:"recipient"`
+			} `yaml:"age"`
+		} `yaml:"sops"`
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := yaml.Unmarshal(raw, &file); err != nil {
+		t.Fatal(err)
+	}
+	var all []string
+	for _, a := range file.SOPS.Age {
+		all = append(all, a.Recipient)
+	}
+	slices.Sort(all)
+	return all
+}
+
+func TestAChangeOfTheRecipientsReEncryptsEverySecretAndNamesTheOnesItCannot(t *testing.T) {
+	needTools(t)
 	root := t.TempDir()
 	if _, err := run(t, "init", root); err != nil {
 		t.Fatal(err)
 	}
-	key := "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p"
-	out, err := run(t, "--project", root, "admin", "add", "ada", "--age", key)
+	if err := os.Remove(filepath.Join(root, "mise.toml")); err != nil {
+		t.Fatal(err)
+	}
+	ada, err := age.GenerateX25519Identity()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, "sops updatekeys") {
-		t.Errorf("a new recipient, and no word about re-encrypting: %q", out)
-	}
-	byHand := "creation_rules:\n  - path_regex: (talos|tofu|ansible|accounts)/.*\\.sops\\.ya?ml$\n    age: " + key + "\n"
-	if err := os.WriteFile(filepath.Join(root, ".sops.yaml"), []byte(byHand), 0o644); err != nil {
+	keys := filepath.Join(t.TempDir(), "keys.txt")
+	if err := os.WriteFile(keys, []byte(ada.String()+"\n"), 0o600); err != nil {
 		t.Fatal(err)
+	}
+	t.Setenv("SOPS_AGE_KEY_FILE", keys)
+	if _, err := run(t, "--project", root, "admin", "add", "ada", "--age", ada.Recipient().String()); err != nil {
+		t.Fatal(err)
+	}
+	secret := filepath.Join(root, "talos", "x.sops.yaml")
+	encrypted, err := secrets.Encrypt(root, "talos/x.sops.yaml", []byte("key: value\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(secret), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(secret, encrypted, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bob := testAgeRecipient(t)
+	out, err := run(t, "--project", root, "admin", "add", "bob", "--age", bob)
+	both := []string{ada.Recipient().String(), bob}
+	slices.Sort(both)
+	if err != nil || !strings.Contains(out, "re-encrypted talos/x.sops.yaml\n") || !slices.Equal(recipientsOf(t, secret), both) {
+		t.Errorf("admin add: %v, recipients %v:\n%s", err, recipientsOf(t, secret), out)
 	}
 	out, err = run(t, "--project", root, "sops", "render")
-	if err != nil {
+	if err != nil || strings.Contains(out, "re-encrypted") || !strings.Contains(out, "is current") {
+		t.Errorf("render with nothing changed: %v:\n%s", err, out)
+	}
+	if out, err = run(t, "--project", root, "admin", "remove", "bob"); err != nil || !slices.Equal(recipientsOf(t, secret), []string{ada.Recipient().String()}) {
+		t.Errorf("admin remove: %v, recipients %v:\n%s", err, recipientsOf(t, secret), out)
+	}
+	if err := os.WriteFile(keys, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(out, "sops updatekeys") || !strings.Contains(out, "every path keeps its recipients") {
-		t.Errorf("the same recipients written by hand: %q", out)
+	out, err = run(t, "--project", root, "admin", "add", "carol", "--age", testAgeRecipient(t))
+	if err == nil || !strings.Contains(out, "could not re-encrypt talos/x.sops.yaml") || !strings.Contains(out, "\n  sops updatekeys -y talos/x.sops.yaml\n") {
+		t.Errorf("without the key: %v:\n%s", err, out)
 	}
 }
 
@@ -570,8 +627,8 @@ func TestAdminRemoveRewritesTheSOPSConfigWithoutTheAdmin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, "sops updatekeys") || !strings.Contains(out, "then: replace every secret's value") {
-		t.Errorf("no word about re-encrypting and replacing: %q", out)
+	if !strings.Contains(out, "then: replace every secret's value") {
+		t.Errorf("no word about replacing the secrets: %q", out)
 	}
 	if raw, _ := os.ReadFile(filepath.Join(root, ".sops.yaml")); strings.Contains(string(raw), gone) || !strings.Contains(string(raw), keep) {
 		t.Errorf("the SOPS config:\n%s", raw)

@@ -154,7 +154,7 @@ Sets `admins.<name>.ssh_key` and `admins.<name>.age_key` in `autark8s.yaml`, as 
 
 `--ssh` takes the key itself, as a `.pub` file holds it, or the path of that file: a path that does not end in `.pub` gets it, so the private key is never read. The key's comment is dropped; the name says whose it is. An admin has one key of each kind: a second key of the same person gets a name of its own.
 
-`--age` takes the admin's age recipient, the public key `age-keygen -y` prints. The secrets that exist are re-encrypted by a person, with the command this prints.
+`--age` takes the admin's age recipient, the public key `age-keygen -y` prints. The secrets that exist are re-encrypted to it, with the age key of the admin who runs the command; a file that admin cannot decrypt is named, with the command to re-encrypt it.
 
 In a terminal, what is missing is asked for. Elsewhere the command fails and names everything that is missing.
 
@@ -230,7 +230,7 @@ Remove an admin from the project
 
 **Synopsis**
 
-Removes `admins.<name>` from `autark8s.yaml`, with the admin's SSH key and age key, and rewrites `.sops.yaml` when the admin had an age key. The last admin with an age key is not removed.
+Removes `admins.<name>` from `autark8s.yaml`, with the admin's SSH key and age key, and rewrites `.sops.yaml` and re-encrypts every secret without the admin's key when the admin had one. The last admin with an age key is not removed.
 
 ```text
 autark8s admin remove <name> [flags]
@@ -554,7 +554,7 @@ Write .sops.yaml from autark8s.yaml
 
 **Synopsis**
 
-Writes `.sops.yaml` from the admins' and the clusters' age keys in `autark8s.yaml`: a rule per cluster that has a key, and one for what only admins read.
+Writes `.sops.yaml` from the admins' and the clusters' age keys in `autark8s.yaml`: a rule per cluster that has a key, and one for what only admins read. When a rule's recipients change, it re-encrypts every secret to them, with the age key of the admin who runs it; it names each file it could not re-encrypt.
 
 With `--check` it writes nothing and fails when the file is not what it would write.
 

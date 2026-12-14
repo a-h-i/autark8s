@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 
 	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/secrets"
 )
 
 // Path is path relative to the project's root, with forward slashes; path itself when it is not under root.
@@ -36,16 +37,34 @@ func Changed(w io.Writer, root string, paths ...string) {
 	}
 }
 
-// SOPS prints what a rewrite of the SOPS configuration did, and what a person does next.
-func SOPS(w io.Writer, change project.SOPSChange) {
+// SOPS prints what a rewrite of the SOPS configuration of the project at root did. When it changed a rule's
+// recipients, it re-encrypts every secret to them, and fails naming each file it could not.
+func SOPS(w io.Writer, root string, change project.SOPSChange) error {
 	switch change {
 	case project.SOPSUnchanged:
 		fmt.Fprintf(w, "%s is current\n", project.SOPSFile)
+		return nil
 	case project.SOPSRewritten:
 		fmt.Fprintf(w, "wrote %s: every path keeps its recipients, so no secret needs re-encrypting\n", project.SOPSFile)
-	default:
-		fmt.Fprintf(w, "wrote %s\n", project.SOPSFile)
-		fmt.Fprintln(w, "next: re-encrypt every secret to the new recipients, as an admin who can decrypt them:")
-		fmt.Fprintln(w, "  git ls-files -z '*.sops.yaml' ':!:.sops.yaml' | xargs -0 -n1 sops updatekeys -y")
+		return nil
 	}
+	fmt.Fprintf(w, "wrote %s\n", project.SOPSFile)
+	done, failed, err := secrets.ReEncrypt(root)
+	if err != nil {
+		return err
+	}
+	for _, path := range done {
+		fmt.Fprintf(w, "re-encrypted %s\n", filepath.ToSlash(path))
+	}
+	if len(failed) == 0 {
+		return nil
+	}
+	for _, f := range failed {
+		fmt.Fprintf(w, "could not re-encrypt %s: %v\n", filepath.ToSlash(f.Path), f.Err)
+	}
+	fmt.Fprintln(w, "next: re-encrypt them as an admin who can decrypt them:")
+	for _, f := range failed {
+		fmt.Fprintf(w, "  sops updatekeys -y %s\n", filepath.ToSlash(f.Path))
+	}
+	return fmt.Errorf("could not re-encrypt %d file(s)", len(failed))
 }
