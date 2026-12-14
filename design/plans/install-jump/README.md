@@ -40,6 +40,8 @@ Iteration 2 solves what the preparation still leans on:
 - **A system whose key the run does not hold is sent nothing.**
 - **The server still downloads the kernel and the initrd.** They are public and large, and the installer needs the tree from the server anyway.
 - **The checksums come from the workstation.**
+- **The jump is one call, `kexec -f -i`:** it loads the installer and runs it, with no shutdown and no memory check. The kickstart is then never loaded while the old system waits, and a jump that did not run leaves only the folder to remove. The memory check is left out: no time passes between the load and the jump, and whoever runs the install has agreed to erase the server.
+- **A failed install is answered by a new passphrase.** The old system held the kickstart, and removing a file does not prove its memory forgot it, so the message of a failed install tells the operator to change the host's LUKS passphrase before installing again.
 - **Secrets are made in memory and sent on standard input.** Nothing that holds the passphrase or the installer's private key is written to a file on the workstation.
 
 ## Not in this plan
@@ -54,6 +56,7 @@ Iteration 2 solves what the preparation still leans on:
 
 ## Open questions
 
+- **Which failures ask for a new passphrase,** and what it costs on a host that keeps drives encrypted with the old one.
 - **How many tries, and how long between rounds.** The plan starts with three tries and the 5 seconds `wait.yml` uses.
 - **Whether the installer answers with a key of its own before the kickstart installs the run's key.** The table is safe either way.
 - **Whether a server that restarted into its old system deserves one more try.**
