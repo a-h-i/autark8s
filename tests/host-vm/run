@@ -7,7 +7,7 @@
 #        tests/host-vm/run upgrade --base <git-ref> [--no-change] [--keep]
 #
 # Runs the host playbook against a throwaway VM shaped like an installed host
-# (tests/host-vm/image, which the install playbook makes), as the host file
+# (tests/host-vm/image, which the install playbook makes; tests/host-vm/base-image for <git-ref>'s), as the host file
 # tests/host-vm/fixture describes it. `autark8s host unlock` opens its root over SSH.
 #   fresh     takes away the unlock settings the install wrote, runs the playbook
 #             as a dry run, which must not fail, sets the VM up from the working tree, then runs the playbook again and fails if
@@ -88,7 +88,7 @@ finish() {
   if $passed; then
     rm -rf "$HOST_VM_STATE"
   else
-    rm -rf "$HOST_VM_STATE"/*.qcow2 "$HOST_VM_STATE"/tree-* "$HOST_VM_STATE"/source-base "$HOST_VM_STATE"/id_ed25519* "$HOST_VM_STATE"/age.key "$HOST_VM_STATE"/vars.fd \
+    rm -rf "$HOST_VM_STATE"/*.qcow2 "$HOST_VM_STATE"/tree-* "$HOST_VM_STATE"/id_ed25519* "$HOST_VM_STATE"/age.key "$HOST_VM_STATE"/vars.fd \
       "$HOST_VM_STATE"/standin.* "$HOST_VM_STATE"/rpm "$HOST_VM_STATE"/rpm-key.pub
     echo "host-vm: the logs are in $HOST_VM_STATE" >&2
   fi
@@ -148,22 +148,8 @@ verify_host() {
     || vm_die "udev's database does not say what the disks hold"
 }
 
-# base_image: the image of a host that $base installed, from that commit's own image script.
-base_image() {
-  local source=$HOST_VM_STATE/source-base
-  if ! git -C "$root" cat-file -e "$base:tests/host-vm/tree.sh" 2>/dev/null; then
-    say "the install playbook of $base can't run in a VM: this tree installs the host"
-    "$here/image"
-    return
-  fi
-  mkdir -p "$source"
-  git -C "$root" archive "$base" | tar -C "$source" -xf -
-  say "the host is one that the install playbook of $base installed"
-  HOST_VM_CACHE=$cache "$source/tests/host-vm/image"
-}
-
 if [[ -n $base ]]; then
-  image=$(base_image)
+  image=$("$here/base-image" "$base")
 else
   image=$("$here/image")
 fi
