@@ -9,6 +9,7 @@ package update
 import (
 	_ "embed"
 	"fmt"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -69,7 +70,8 @@ func generateFolder(env Env, cluster string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	var withTopoLVM, listed, unknown bool
+	var changed []string
+	var withTopoLVM, unknown bool
 	err = yamledit.Edit(filepath.Join(env.Root, own), func(docs []*yaml.Node) (bool, error) {
 		if len(docs) != 1 || len(docs[0].Content) != 1 || docs[0].Content[0].Kind != yaml.MappingNode {
 			return false, fmt.Errorf("%s is not a kustomization", own)
@@ -80,7 +82,7 @@ func generateFolder(env Env, cluster string) ([]string, error) {
 			return false, fmt.Errorf("%s: %w", own, err)
 		}
 		isGenerated := func(n *yaml.Node) bool { return entryIs(n, "generated") }
-		if listed = slices.ContainsFunc(resources.Content, isGenerated); listed {
+		if slices.ContainsFunc(resources.Content, isGenerated) {
 			return false, nil
 		}
 		platform := indexOf(resources, "../../autark8s/controllers/topolvm")
@@ -94,6 +96,10 @@ func generateFolder(env Env, cluster string) ([]string, error) {
 		if !withTopoLVM && (platform >= 0 || classes >= 0 || nodes >= 0) {
 			unknown = true
 			return false, nil
+		}
+		// The folder comes first: an entry without its folder fails the cluster's build.
+		if changed, err = writeFolder(env.Root, cluster, withTopoLVM, moved); err != nil {
+			return false, err
 		}
 		generated := &yaml.Node{Kind: yaml.ScalarNode, Value: "generated", HeadComment: "# What the topology entails, written by `autark8s cluster sync`."}
 		resources.Style = 0
@@ -110,38 +116,22 @@ func generateFolder(env Env, cluster string) ([]string, error) {
 		}
 		return true, nil
 	})
-	if err != nil || listed {
-		return nil, err
+	if err != nil {
+		return changed, err
 	}
 	if unknown {
 		fmt.Fprintf(env.Out, "left %s as it is: its TopoLVM entries, or the files in %s/topolvm, are not as autark8s wrote them; remove the entries, then run `autark8s cluster sync %s --files-only`\n", own, controllers, cluster)
 		return nil, nil
 	}
 
-	changed := []string{own}
-	generated := path.Join(controllers, "generated")
-	if err := os.MkdirAll(filepath.Join(env.Root, generated), 0o755); err != nil {
-		return changed, err
+	if len(changed) == 0 {
+		return nil, nil
 	}
-	write := func(name, content string) error {
-		rel := path.Join(generated, name)
-		changed = append(changed, rel)
-		return os.WriteFile(filepath.Join(env.Root, rel), []byte(content), 0o644)
-	}
-	body := generatedEmpty
-	if withTopoLVM {
-		body = generatedWithTopoLVM
-	}
-	if err := write("kustomization.yaml", clusterSyncHeader+"topology/clusters/"+cluster+".yaml. Don't edit.\n"+body); err != nil {
-		return changed, err
-	}
+	changed = append(changed, own)
 	if !withTopoLVM {
 		return changed, nil
 	}
 	for _, name := range storageFiles {
-		if err := write(name, moved[name]); err != nil {
-			return changed, err
-		}
 		old := path.Join(controllers, "topolvm", name)
 		if err := os.Remove(filepath.Join(env.Root, old)); err != nil {
 			return changed, err
@@ -151,6 +141,28 @@ func generateFolder(env Env, cluster string) ([]string, error) {
 	// Fails while the folder holds the adopter's own patches.
 	_ = os.Remove(filepath.Join(env.Root, controllers, "topolvm"))
 	return changed, nil
+}
+
+// writeFolder writes the cluster's generated folder, with TopoLVM's files in it when it has TopoLVM, and returns the files it wrote.
+func writeFolder(root, cluster string, withTopoLVM bool, storage map[string]string) ([]string, error) {
+	folder := path.Join("kubernetes", cluster, "controllers", "generated")
+	if err := os.MkdirAll(filepath.Join(root, folder), 0o755); err != nil {
+		return nil, err
+	}
+	files, body := map[string]string{}, generatedEmpty
+	if withTopoLVM {
+		files, body = maps.Clone(storage), generatedWithTopoLVM
+	}
+	files["kustomization.yaml"] = clusterSyncHeader + "topology/clusters/" + cluster + ".yaml. Don't edit.\n" + body
+	var written []string
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		rel := path.Join(folder, name)
+		if err := os.WriteFile(filepath.Join(root, rel), []byte(files[name]), 0o644); err != nil {
+			return written, err
+		}
+		written = append(written, rel)
+	}
+	return written, nil
 }
 
 // storageContents are the files autark8s-render-storage wrote, with the new header; nil when one is missing or is not its work.

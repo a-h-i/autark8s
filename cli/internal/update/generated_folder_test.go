@@ -127,3 +127,24 @@ func TestTheUpdateToV020LeavesTopoLVMThatAPersonChangedAndNamesIt(t *testing.T) 
 		})
 	}
 }
+
+func TestTheUpdateToV020ThatCantWriteTheFolderLeavesTheClustersFilesAsTheyWere(t *testing.T) {
+	root := v010Project(t, true)
+	before := read(t, root, ownControllers)
+	inTheWay := "kubernetes/a/controllers/generated/topolvm-nodes-patch.yaml"
+	if err := os.MkdirAll(filepath.Join(root, inTheWay), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (update.GeneratedFolder{}).Apply(update.Env{Root: root}); err == nil || read(t, root, ownControllers) != before {
+		t.Errorf("%v, and the cluster's own file changed: %v", err, read(t, root, ownControllers) != before)
+	}
+	if err := os.Remove(filepath.Join(root, inTheWay)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (update.GeneratedFolder{}).Apply(update.Env{Root: root}); err != nil {
+		t.Fatal(err)
+	}
+	if own := read(t, root, ownControllers); !strings.Contains(own, "  - generated\n") || strings.Contains(own, "topolvm/storage-classes.yaml") {
+		t.Errorf("the second run left:\n%s", own)
+	}
+}
