@@ -73,6 +73,9 @@ func newTSIGSecret() string {
 type dnsConfig struct {
 	// Listen is the namespace's first gateway, the only address the service listens on.
 	Listen netip.Addr
+	// Lookups is where it also takes the lookups of the namespace's ACME service, answered from its own zones alone; no
+	// address when the namespace has none.
+	Lookups netip.AddrPort
 	// Ranges are the namespace's and its vSwitches' ranges, the only sources it resolves other names for.
 	Ranges []netip.Prefix
 	// Zones are the zones it serves, each updated with the key.
@@ -97,6 +100,12 @@ func (c dnsConfig) namedConf() string {
 	for i, r := range c.Ranges {
 		ranges[i] = r.Masked().String() + ";"
 	}
+	recursive := strings.Join(ranges, " ")
+	listen, query := fmt.Sprintf("listen-on port %d { %s; };", DNSPort, c.Listen), recursive
+	if c.Lookups.IsValid() {
+		listen += fmt.Sprintf("\n\tlisten-on port %d { %s; };", c.Lookups.Port(), c.Lookups.Addr())
+		query += " " + c.Lookups.Addr().String() + ";"
+	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "include %q;\n", dnsConfDir+"/key.conf")
 	b.WriteString("controls { };\n")
@@ -105,9 +114,9 @@ func (c dnsConfig) namedConf() string {
 	pid-file none;
 	session-keyfile none;
 	max-cache-size 64m;
-	listen-on port %[2]d { %[3]s; };
+	%[2]s
 	listen-on-v6 { none; };
-	allow-query { %[4]s };
+	allow-query { %[3]s };
 	recursion yes;
 	allow-recursion { %[4]s };
 	allow-query-cache { %[4]s };
@@ -117,7 +126,7 @@ func (c dnsConfig) namedConf() string {
 	allow-transfer { none; };
 	notify no;
 };
-`, dnsZonesDir, DNSPort, c.Listen, strings.Join(ranges, " "), dnsForwarder)
+`, dnsZonesDir, listen, query, recursive, dnsForwarder)
 	fmt.Fprintf(&b, "zone %q { type primary; file %q; };\n", protocol.TopDomain, dnsConfDir+"/"+protocol.TopDomain+".db")
 	for _, zone := range c.Zones {
 		records, _ := zoneFiles(zone)

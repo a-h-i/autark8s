@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -15,7 +16,7 @@ import (
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
-// Containers runs the services' containers: rootless, on the workstation's network, each as a unit of the user's
+// Containers runs the services' containers: rootless, each as a unit of the user's
 // systemd session. A failure is a *protocol.Error that says what to do next.
 type Containers interface {
 	// Present says whether an image is in the user's image store.
@@ -42,6 +43,18 @@ type Container struct {
 	Mounts  []Mount
 	Env     []string
 	Command []string
+	// Capabilities are the capabilities it keeps, such as NET_BIND_SERVICE.
+	Capabilities []string
+	// Network is a network of its own; without one it is on the workstation's.
+	Network *OwnNetwork
+}
+
+// OwnNetwork is a container's own network: a port of the workstation that reaches the container's port of the same
+// number, and where the workstation takes the container's DNS queries.
+type OwnNetwork struct {
+	Publish netip.AddrPort
+	// DNS is on the workstation's loopback address 127.0.0.1.
+	DNS netip.AddrPort
 }
 
 // Mount is a folder of the workstation in a container.
@@ -60,10 +73,26 @@ func serviceUnit(namespace string, kind protocol.ServiceKind) string {
 // file of Runtime.
 type Podman struct{ Runtime string }
 
-// containerOptions confine a container: no capabilities, no new privileges, a read-only root, an image only from the
+// networkOptions put a container on the workstation's network, or on its own: pasta then gives it a link-local address,
+// whatever the workstation's are, and sends port 53 of its loopback, its one resolver, to the workstation's DNS port.
+func networkOptions(own *OwnNetwork) []string {
+	if own == nil {
+		return []string{"--network=host"}
+	}
+	return []string{
+		fmt.Sprintf("--network=pasta:--address,169.254.2.1,--netmask,16,--gateway,169.254.2.2,--tcp-ns,53:%[1]d,--udp-ns,53:%[1]d", own.DNS.Port()),
+		"--dns=127.0.0.1", "--dns-search=.",
+		fmt.Sprintf("--publish=%s:%d/tcp", own.Publish, own.Publish.Port()),
+	}
+}
+
+// containerOptions confine a container: the user as its root, no capabilities but those it names, no new privileges, a read-only root, an image only from the
 // user's store, and each mounted folder labelled for this container alone.
 func containerOptions(c Container) []string {
-	args := []string{"--read-only", "--cap-drop=all", "--security-opt=no-new-privileges", "--pull=never"}
+	args := []string{"--user=0:0", "--read-only", "--cap-drop=all", "--security-opt=no-new-privileges", "--pull=never"}
+	for _, capability := range c.Capabilities {
+		args = append(args, "--cap-add="+capability)
+	}
 	for _, m := range c.Mounts {
 		options := "Z"
 		if m.ReadOnly {
@@ -135,7 +164,8 @@ func (p Podman) Start(ctx context.Context, unit string, c Container) error {
 		"--property=TimeoutStopSec=20", "--property=Restart=on-failure", "--property=RestartSec=2",
 		"--property=StartLimitIntervalSec=60", "--property=StartLimitBurst=5", "--property=ExecStop=" + remove, "--property=ExecStopPost=-" + remove, "--",
 		path, "run", "--name=" + name, "--cidfile=" + cid, "--replace", "--rm", "--cgroups=split", "--sdnotify=conmon",
-		"--detach", "--network=host", "--log-driver=passthrough"}, containerOptions(c)...)
+		"--detach", "--log-driver=passthrough"}, networkOptions(c.Network)...)
+	args = append(args, containerOptions(c)...)
 	args = append(args, c.Command[1:]...)
 	if out, err := exec.CommandContext(ctx, "systemd-run", args...).CombinedOutput(); err != nil {
 		return fail(protocol.CodeInternal, "systemd-run could not start %s: %v: %s (journalctl --user -u %s says more)",

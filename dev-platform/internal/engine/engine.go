@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
@@ -37,6 +38,8 @@ type Engine struct {
 	// copying names the servers whose image a request is copying without the lock: no other request copies it, and no
 	// new server takes its ID.
 	copying map[string]bool
+	// now is the time a certificate's remaining life is judged at.
+	now func() time.Time
 }
 
 // New returns an engine on a record, the network daemon's client, the kernel's networks, and what runs servers and
@@ -56,6 +59,7 @@ func New(store *Store, client *protocol.NetClient, kernel Kernel, serverHost Ser
 		copying:   map[string]bool{},
 		services:  serviceHost,
 		uid:       uint32(os.Getuid()),
+		now:       time.Now,
 	}
 }
 
@@ -282,11 +286,13 @@ func (e *Engine) makeNetwork(ctx context.Context, ns namespaceRecord) (protocol.
 			if err != nil {
 				return protocol.Namespace{}, err
 			}
-			if err := e.serviceUp(ctx, ns, before != BridgeMine); err != nil {
+			if err := e.dnsUp(ctx, ns, before != BridgeMine); err != nil {
 				return protocol.Namespace{}, &serviceNotStarted{err}
 			}
-			if err := e.gitUpWhenRecorded(ctx, ns, before != BridgeMine); err != nil {
-				return protocol.Namespace{}, err
+			for _, kind := range []protocol.ServiceKind{protocol.ServiceGit, protocol.ServiceACME} {
+				if err := e.upWhenRecorded(ctx, ns, kind, before != BridgeMine); err != nil {
+					return protocol.Namespace{}, err
+				}
 			}
 			return e.view(ns)
 		case bridge == BridgeOther:

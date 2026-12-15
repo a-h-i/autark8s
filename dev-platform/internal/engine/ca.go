@@ -13,6 +13,7 @@ import (
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -25,49 +26,79 @@ import (
 func (e *Engine) ShowCA(ctx context.Context) (protocol.RootCA, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	ca, found, err := e.store.ca(ctx)
+	ca, err := e.workingCA(ctx)
 	if err != nil {
-		return protocol.RootCA{}, err
-	}
-	if found && ca.State == caRemoving {
-		if err := e.finishCARemoval(ctx); err != nil {
-			return protocol.RootCA{}, err
-		}
-		found = false
-	}
-	if found && !withinRule(ca, e.uid) {
-		found = false
-	}
-	if found {
-		sum, trusted, err := e.networks.TrustedRoot(ctx)
-		if err != nil {
-			return protocol.RootCA{}, err
-		}
-		if trusted && sum == fingerprint(ca.Root) {
-			return caView(ca)
-		}
-	}
-	if ca, err = e.newCA(ctx); err != nil {
 		return protocol.RootCA{}, err
 	}
 	return caView(ca)
 }
 
+// workingCA is the user's CA, made or replaced as ShowCA says.
+func (e *Engine) workingCA(ctx context.Context) (caRecord, error) {
+	ca, found, err := e.store.ca(ctx)
+	if err != nil {
+		return caRecord{}, err
+	}
+	if found && ca.State == caRemoving {
+		if err := e.finishCARemoval(ctx); err != nil {
+			return caRecord{}, err
+		}
+		found = false
+	}
+	if found && withinRule(ca, e.uid) {
+		sum, trusted, err := e.networks.TrustedRoot(ctx)
+		if err != nil {
+			return caRecord{}, err
+		}
+		if trusted && sum == fingerprint(ca.Root) {
+			return ca, nil
+		}
+	}
+	return e.newCA(ctx)
+}
+
 // withinRule says whether a recorded CA passes the rule as this engine has it, for the recorded key.
 func withinRule(ca caRecord, uid uint32) bool {
-	key, err := x509.ParsePKCS8PrivateKey(ca.Key)
-	ec, ok := key.(*ecdsa.PrivateKey)
-	if err != nil || !ok {
+	key, err := parseKey(ca.Key)
+	if err != nil {
 		return false
 	}
-	_, _, err = rootca.CheckIssued(ca.Root, ca.Intermediate, &ec.PublicKey, uid)
+	_, _, err = rootca.CheckIssued(ca.Root, ca.Intermediate, &key.PublicKey, uid)
 	return err == nil
+}
+
+// parseKey reads an ECDSA key the record holds in PKCS #8 DER. Its failure never carries the key.
+func parseKey(pkcs8 []byte) (*ecdsa.PrivateKey, error) {
+	key, err := x509.ParsePKCS8PrivateKey(pkcs8)
+	ec, ok := key.(*ecdsa.PrivateKey)
+	if err != nil || !ok {
+		return nil, errors.New("the record holds a key that is not an ECDSA key")
+	}
+	return ec, nil
+}
+
+// newKey draws an ECDSA P-256 key, and answers it with its PKCS #8 DER.
+func newKey() (*ecdsa.PrivateKey, []byte, error) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, nil, err
+	}
+	pkcs8, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		return nil, nil, errors.New("a new key could not be encoded")
+	}
+	return key, pkcs8, nil
+}
+
+// certificatePEM is a certificate, in DER, as PEM.
+func certificatePEM(der []byte) string {
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
 }
 
 // newCA makes the engine's key, has the network daemon make a root and sign an intermediate for the key, checks both
 // with the rule, and records them in place of the record's CA.
 func (e *Engine) newCA(ctx context.Context) (caRecord, error) {
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	key, pkcs8, err := newKey()
 	if err != nil {
 		return caRecord{}, err
 	}
@@ -83,10 +114,6 @@ func (e *Engine) newCA(ctx context.Context) (caRecord, error) {
 	}
 	if _, _, err := rootca.CheckIssued(root, intermediate, &key.PublicKey, e.uid); err != nil {
 		return caRecord{}, fail(protocol.CodeInternal, "the network daemon answered a CA outside the rule: %v", err)
-	}
-	pkcs8, err := x509.MarshalPKCS8PrivateKey(key)
-	if err != nil {
-		return caRecord{}, fmt.Errorf("the intermediate's key could not be encoded")
 	}
 	ca := caRecord{Key: pkcs8, Intermediate: intermediate, Root: root, State: caHeld}
 	return ca, e.store.inTx(ctx, func(tx storeTx) error { return tx.putCA(ctx, ca) })
@@ -154,14 +181,11 @@ func caView(ca caRecord) (protocol.RootCA, error) {
 	if err != nil {
 		return protocol.RootCA{}, fmt.Errorf("the record's root: %w", err)
 	}
-	certificate := func(der []byte) string {
-		return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
-	}
 	return protocol.RootCA{
-		Certificate:  certificate(ca.Root),
+		Certificate:  certificatePEM(ca.Root),
 		Subject:      root.Subject.String(),
 		SHA256:       fingerprint(ca.Root),
 		NotAfter:     root.NotAfter.UTC(),
-		Intermediate: certificate(ca.Intermediate),
+		Intermediate: certificatePEM(ca.Intermediate),
 	}, nil
 }

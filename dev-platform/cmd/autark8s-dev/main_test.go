@@ -593,6 +593,19 @@ func TestServiceShowOfGitPrintsItsKnownHostsLine(t *testing.T) {
 	}
 }
 
+func TestServiceShowOfACMEPrintsWhatAnIssuerIsGiven(t *testing.T) {
+	root := "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"
+	fakeEngine(t, answer(protocol.Service{Namespace: "dev", Kind: protocol.ServiceACME, State: protocol.ServiceRunning, Address: "198.51.100.1:8443",
+		Directory: "https://198.51.100.1:8443/acme/acme/directory", Root: root}))
+	status, stdout, stderr := cli("service", "show", "acme", "--namespace", "dev")
+	if status != 0 {
+		t.Fatalf("exit %d: %s", status, stderr)
+	}
+	if !strings.Contains(stdout, "Directory:  https://198.51.100.1:8443/acme/acme/directory\n") || !strings.HasSuffix(stdout, "\n\n"+root) {
+		t.Errorf("lacks the directory, or the root as it is at the end:\n%s", stdout)
+	}
+}
+
 // keyFile writes a file of keys in a test's folder.
 func keyFile(t *testing.T, text string) string {
 	t.Helper()

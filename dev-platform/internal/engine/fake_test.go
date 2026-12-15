@@ -907,6 +907,7 @@ func newWorld(t *testing.T) *world {
 		Answers:    w.containers.answers,
 		Git:        w.containers.git.dial,
 	}
+	w.services.ACME = acmeOf{w.containers}
 	w.netSock = filepath.Join(w.dir, "net.sock")
 	listener, err := net.Listen("unix", w.netSock)
 	if err != nil {
@@ -1059,11 +1060,13 @@ type fakeContainers struct {
 	startFailure error
 	// git is every Git service's Soft Serve.
 	git *fakeGit
+	// acme is every ACME service's step-ca.
+	acme *fakeACME
 }
 
 func newFakeContainers() *fakeContainers {
 	return &fakeContainers{images: map[string]bool{DNSImage: true}, registry: true, units: map[string]*fakeService{},
-		taken: map[netip.AddrPort]bool{}, answering: map[netip.AddrPort]string{}, git: newFakeGit()}
+		taken: map[netip.AddrPort]bool{}, answering: map[netip.AddrPort]string{}, git: newFakeGit(), acme: &fakeACME{}}
 }
 
 var errNoPodman = &protocol.Error{Code: protocol.CodeUnsupported, Message: "Podman is not installed"}
@@ -1124,26 +1127,56 @@ func (c *fakeContainers) Start(_ context.Context, unit string, ct Container) err
 	if ct.Image == GitImage {
 		return c.git.start(unit, ct)
 	}
-	if !c.silent {
-		conf, err := os.ReadFile(filepath.Join(ct.Mounts[0].Host, "named.conf"))
-		if err != nil {
-			return err
-		}
-		c.answering[listenOf(string(conf))] = unit
+	if ct.Image == ACMEImage {
+		return c.acme.start(ct)
+	}
+	return c.listen(unit)
+}
+
+// listen has a running DNS service listen where its named.conf says now, and nowhere else.
+func (c *fakeContainers) listen(unit string) error {
+	c.deaf(unit)
+	if c.silent {
+		return nil
+	}
+	conf, err := os.ReadFile(filepath.Join(c.units[unit].container.Mounts[0].Host, "named.conf"))
+	if err != nil {
+		return err
+	}
+	for _, at := range listensOf(string(conf)) {
+		c.answering[at] = unit
 	}
 	return nil
 }
 
-// listenOf reads the address and port a named.conf listens on.
-func listenOf(conf string) netip.AddrPort {
-	var port int
-	var addr string
-	for _, line := range strings.Split(conf, "\n") {
-		if _, err := fmt.Sscanf(strings.TrimSpace(line), "listen-on port %d { %s", &port, &addr); err == nil {
-			return netip.AddrPortFrom(netip.MustParseAddr(strings.TrimSuffix(addr, ";")), uint16(port))
+// deaf has a unit listen nowhere.
+func (c *fakeContainers) deaf(unit string) {
+	for at, holder := range c.answering {
+		if holder == unit {
+			delete(c.answering, at)
 		}
 	}
-	return netip.AddrPort{}
+}
+
+// listensOf reads each address and port a named.conf listens on.
+func listensOf(conf string) []netip.AddrPort {
+	var listens []netip.AddrPort
+	for line := range strings.Lines(conf) {
+		var port int
+		var addr string
+		if _, err := fmt.Sscanf(strings.TrimSpace(line), "listen-on port %d { %s", &port, &addr); err == nil {
+			listens = append(listens, netip.AddrPortFrom(netip.MustParseAddr(strings.TrimSuffix(addr, ";")), uint16(port)))
+		}
+	}
+	return listens
+}
+
+// listening says whether a DNS service answers at an address and port.
+func (c *fakeContainers) listening(at netip.AddrPort) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	_, ok := c.answering[at]
+	return ok
 }
 
 func (c *fakeContainers) Stop(_ context.Context, unit string) error {
@@ -1151,11 +1184,7 @@ func (c *fakeContainers) Stop(_ context.Context, unit string) error {
 	defer c.mu.Unlock()
 	c.git.stop(unit)
 	delete(c.units, unit)
-	for at, holder := range c.answering {
-		if holder == unit {
-			delete(c.answering, at)
-		}
-	}
+	c.deaf(unit)
 	return nil
 }
 
@@ -1167,7 +1196,7 @@ func (c *fakeContainers) Reload(_ context.Context, unit string) error {
 		return fmt.Errorf("no container with name or ID %q found", strings.TrimSuffix(unit, ".service"))
 	}
 	u.reloads++
-	return nil
+	return c.listen(unit)
 }
 
 func (c *fakeContainers) States(_ context.Context, units []string) (map[string]protocol.ServiceState, error) {
@@ -1239,11 +1268,7 @@ func (c *fakeContainers) fail(unit string) {
 	if u, ok := c.units[unit]; ok {
 		u.state = protocol.ServiceFailed
 	}
-	for at, holder := range c.answering {
-		if holder == unit {
-			delete(c.answering, at)
-		}
-	}
+	c.deaf(unit)
 }
 
 // restarting: a unit's container exited and systemd is starting it again; it answers again when comesBack says so.

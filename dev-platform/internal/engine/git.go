@@ -492,23 +492,7 @@ func (e *Engine) gitServer(ns namespaceRecord, rec serviceRecord) (GitServer, er
 	return GitServer{At: gitAddress(ns), HostKey: hostKey, Admin: admin}, nil
 }
 
-// gitUp starts or restarts a namespace's Git service and syncs it; a failure stops the unit and is recorded.
-func (e *Engine) gitUp(ctx context.Context, ns namespaceRecord, restart bool) error {
-	failure, err := e.gitComeUp(ctx, ns, restart)
-	return errors.Join(failure, err)
-}
-
-// gitComeUp is gitUp's two outcomes apart: why the service did not come up, and a failure to record it.
-func (e *Engine) gitComeUp(ctx context.Context, ns namespaceRecord, restart bool) (failure, err error) {
-	if failure = e.gitStart(ctx, ns, restart); failure != nil {
-		failure = errors.Join(failure, e.services.Containers.Stop(ctx, serviceUnit(ns.Name, protocol.ServiceGit)))
-	}
-	return failure, e.store.inTx(ctx, func(tx storeTx) error {
-		return tx.setServiceFailed(ctx, ns.Name, protocol.ServiceGit, failure != nil)
-	})
-}
-
-// gitStart is gitUp without recording its failure.
+// gitStart starts or restarts a namespace's Git service and syncs it.
 func (e *Engine) gitStart(ctx context.Context, ns namespaceRecord, restart bool) error {
 	rec, found, err := e.store.service(ctx, ns.Name, protocol.ServiceGit)
 	if err != nil {
@@ -525,46 +509,17 @@ func (e *Engine) gitStart(ctx context.Context, ns namespaceRecord, restart bool)
 		return err
 	}
 	if !present {
-		return fail(protocol.CodeUnavailable, "the Git service's image %s is not on this workstation: run autark8s-dev service start git --namespace %s, which pulls it",
-			GitImage, ns.Name)
+		return imageMissing(protocol.ServiceGit, ns.Name)
 	}
 	server, err := e.gitServer(ns, rec)
 	if err != nil {
 		return err
 	}
 	unit := serviceUnit(ns.Name, protocol.ServiceGit)
-	state, err := e.serviceState(ctx, unit)
-	if err != nil {
+	container := gitContainer(e.services.folder(ns.Name, protocol.ServiceGit), server.At, server.Admin.PublicKey())
+	if _, err := e.unitUp(ctx, unit, container, []netip.AddrPort{server.At}, restart,
+		func(ctx context.Context) error { return e.gitReady(ctx, server) }); err != nil {
 		return err
-	}
-	running := state == protocol.ServiceRunning
-	if state == protocol.ServiceStarting {
-		// systemd is starting it again after a failure: it is used once it takes the admin key, and started afresh when it does not.
-		if running = e.gitReady(ctx, server) == nil; !running {
-			if err := e.services.Containers.Stop(ctx, unit); err != nil {
-				return err
-			}
-		}
-	}
-	if running && restart {
-		if err := e.services.Containers.Stop(ctx, unit); err != nil {
-			return err
-		}
-		running = false
-	}
-	if !running {
-		if err := e.services.Free(server.At); err != nil {
-			return err
-		}
-		folder := e.services.folder(ns.Name, protocol.ServiceGit)
-		if err := e.services.Containers.Start(ctx, unit, gitContainer(folder, server.At, server.Admin.PublicKey())); err != nil {
-			return errors.Join(err, e.services.Containers.Stop(ctx, unit))
-		}
-		if err := e.gitReady(ctx, server); err != nil {
-			return errors.Join(reworded(err, func(message string) string {
-				return message + ": journalctl --user -u " + unit + " says why"
-			}), e.services.Containers.Stop(ctx, unit))
-		}
 	}
 	if err := e.syncGit(ctx, server, ns.Name); err != nil {
 		return errors.Join(reworded(err, func(message string) string {
@@ -572,16 +527,6 @@ func (e *Engine) gitStart(ctx context.Context, ns namespaceRecord, restart bool)
 		}), e.services.Containers.Stop(ctx, unit))
 	}
 	return nil
-}
-
-// gitUpWhenRecorded brings a namespace's Git service up when it records one, failing only to record its failure.
-func (e *Engine) gitUpWhenRecorded(ctx context.Context, ns namespaceRecord, restart bool) error {
-	_, found, err := e.store.service(ctx, ns.Name, protocol.ServiceGit)
-	if err != nil || !found {
-		return err
-	}
-	_, err = e.gitComeUp(ctx, ns, restart)
-	return err
 }
 
 // applyGit syncs a namespace's Git service with its record when the service runs.
