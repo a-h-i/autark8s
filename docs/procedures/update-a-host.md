@@ -15,4 +15,4 @@ autark8s host reboot <host> --apply          # reboots the host, waits for it an
 
 Reboot after every update: a new kernel, qemu or libvirt only runs after one.
 
-Alloy is the one package an update of every package leaves alone: the platform writes its configuration, so the two move together, with a release. The playbook's second play runs the `alloy` role, which installs the version the release names and writes that release's configuration.
+Alloy is the one package an update of every package leaves alone: the platform writes its configuration, so the two move together, with a release. The playbook's second play installs the version the release names and restarts Alloy when it changed. It leaves Alloy's configuration to `autark8s host configure`.

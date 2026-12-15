@@ -38,4 +38,4 @@
 - The `storage` playbook is gone: `host configure` shows the storage plan first in its dry run, with every action that would erase data under `erases`. A script that runs `autark8s.host.storage` with `ansible-playbook` runs `autark8s.host.host` instead.
 - `autark8s host install --apply`, or a yes after its dry run, installs over a server's running VMs: there is no `--yes` any more. Run bare, the install playbook still halts for them unless `autark8s_yes` is set.
 - `autark8s host add` now writes the host's LUKS passphrase too, encrypted to the admins' age keys, and fails without one: add an age key first with `autark8s admin add <name> --age <key>`.
-- `autark8s host update` now also runs the `alloy` role: it moves Alloy to the version the release names and writes that release's Alloy configuration. Before, only `autark8s host configure` did. A host needs the ingest address and password set for it, as `host configure` does.
+- `autark8s host update` now also moves Alloy to the version the release names, and restarts it. Before, only `autark8s host configure` did. Alloy's configuration still changes only with `host configure`.

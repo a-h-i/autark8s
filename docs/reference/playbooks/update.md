@@ -39,31 +39,21 @@ flowchart TB
 
 ## alloy
 
-From `roles/alloy/tasks/main.yml`.
+From `roles/alloy/tasks/install.yml`.
+
+The repo excludes alloy, so a package update never moves it; only alloy_version does.
 
 ```mermaid
 flowchart TB
-  n1{{"Refuse a host without the ingest address or password"}}:::refuse
-  n2["Add Grafana's RPM repository"]:::step
-  n3[/"Say what a dry run can't show before Grafana's repository is added"/]:::inform
-  n4(["End the role in a dry run before Grafana's repository is added"]):::stop
-  n5["Install Alloy"]:::step
-  n6[/"Say what a dry run can't show before Alloy is installed"/]:::inform
-  n7(["End the role in a dry run before Alloy is installed"]):::stop
-  n8["Let the alloy group read the audit log"]:::step
-  n9["Let the alloy group into the audit log's directory"]:::step
-  n10["Give Alloy the ingest password"]:::step
-  n11["Write Alloy's config"]:::step
-  n12["Run Alloy"]:::step
+  n1["Add Grafana's RPM repository"]:::step
+  n2[/"Say what a dry run can't show before Grafana's repository is added"/]:::inform
+  n3(["End the role in a dry run before Grafana's repository is added"]):::stop
+  n4["Install Alloy"]:::step
+  n5[/"Say what a dry run can't show before Alloy is installed"/]:::inform
+  n6(["End the role in a dry run before Alloy is installed"]):::stop
   n1 --> n2
   n2 --> n3
   n3 --> n4
   n4 --> n5
   n5 --> n6
-  n6 --> n7
-  n7 --> n8
-  n8 --> n9
-  n9 --> n10
-  n10 --> n11
-  n11 --> n12
 ```

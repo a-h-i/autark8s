@@ -13,5 +13,8 @@
 
 - name: Move Alloy to the version its role names
   hosts: hosts
-  roles:
-    - alloy
+  tasks:
+    - name: Install that version of Alloy
+      ansible.builtin.include_role:
+        name: alloy
+        tasks_from: install
