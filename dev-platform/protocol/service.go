@@ -17,8 +17,12 @@ const ServiceDNS ServiceKind = "dns"
 // ServiceGit is the namespace's Git service: the Git host its repositories are pushed to and read from, over SSH.
 const ServiceGit ServiceKind = "git"
 
+// ServiceACME is the namespace's ACME service: it issues certificates under the user's CA for names in the namespace's
+// zones.
+const ServiceACME ServiceKind = "acme"
+
 // ServiceKinds are every kind of service the engine runs.
-var ServiceKinds = []ServiceKind{ServiceDNS, ServiceGit}
+var ServiceKinds = []ServiceKind{ServiceDNS, ServiceGit, ServiceACME}
 
 // MaxZoneName is the longest a zone's name may be.
 const MaxZoneName = 253
@@ -63,6 +67,10 @@ type Service struct {
 	Key *TSIGKey `json:"key,omitempty"`
 	// KnownHosts is the Git service's line for an SSH client's known_hosts file.
 	KnownHosts string `json:"known_hosts,omitempty"`
+	// Directory is the URL of the ACME service's directory.
+	Directory string `json:"directory,omitempty"`
+	// Root is the root in PEM that the ACME service's certificates, its own endpoint's included, chain to.
+	Root string `json:"root,omitempty"`
 }
 
 // ServiceList is the answer to GET /v1/services.

@@ -2,8 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Package rootca is the one rule for a user's CA: the network daemon makes the user's root and the engine's intermediate
-// with it, and the engine checks the two it receives with it.
+// Package rootca is the one rule for a user's CAs: the network daemon makes the user's root and the engine's intermediate
+// with it, the engine checks the two it receives with it, and makes and checks each ACME service's CA below them with it.
 package rootca
 
 import (
@@ -34,10 +34,15 @@ import (
 // Lifetime is how long a root and its intermediate are valid, in years from their making.
 const Lifetime = 10
 
-// The root's path length lets the intermediate and one CA below it sign; the intermediate's, one CA below it.
+// ACMELifetime is how long an ACME service's CA is valid, in years from its signing, and never past the intermediate.
+const ACMELifetime = 1
+
+// The root's path length lets the intermediate and one CA below it sign; the intermediate's, one CA below it; an ACME
+// service's CA signs no CA.
 const (
 	rootPathLength         = 2
 	intermediatePathLength = 1
+	acmePathLength         = 0
 )
 
 var oidNameConstraints = asn1.ObjectIdentifier{2, 5, 29, 30}
@@ -49,7 +54,7 @@ var ErrNotAKey = errors.New("not one DER public key")
 // verifier may read a constraint without an IPv6 subtree as leaving IPv6 open.
 var noIPv6 = make([]byte, 32)
 
-// Constraint is the critical name constraint of every root and intermediate: DNS names under the top domain, the
+// Constraint is the critical name constraint of every CA of the rule: DNS names under the top domain, the
 // allowed ranges, email addresses and URIs only at hosts under the top domain, and no IPv6 address.
 func Constraint() pkix.Extension {
 	var b cryptobyte.Builder
@@ -92,6 +97,12 @@ func Subject(uid uint32) pkix.Name {
 // IntermediateSubject is the subject of the intermediate under uid's root: the engine's CA.
 func IntermediateSubject(uid uint32) pkix.Name {
 	return pkix.Name{Organization: []string{"autark8s-dev"}, CommonName: "autark8s-dev CA of uid " + strconv.FormatUint(uint64(uid), 10)}
+}
+
+// ACMESubject is the subject of the CA of a namespace's ACME service, under uid's intermediate.
+func ACMESubject(uid uint32, namespace string) pkix.Name {
+	return pkix.Name{Organization: []string{"autark8s-dev"}, OrganizationalUnit: []string{namespace},
+		CommonName: "autark8s-dev ACME CA of uid " + strconv.FormatUint(uint64(uid), 10)}
 }
 
 // Owner is the user whose root a certificate's subject says it is, if it says so.
@@ -148,7 +159,7 @@ func Issue(uid uint32, key *ecdsa.PublicKey, now time.Time) (root, intermediate 
 	if err != nil {
 		return nil, nil, err
 	}
-	rootTemplate, err := caTemplate(Subject(uid), rootPathLength, now)
+	rootTemplate, err := caTemplate(Subject(uid), rootPathLength, now, now.AddDate(Lifetime, 0, 0))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -159,7 +170,7 @@ func Issue(uid uint32, key *ecdsa.PublicKey, now time.Time) (root, intermediate 
 	if err != nil {
 		return nil, nil, err
 	}
-	template, err := caTemplate(IntermediateSubject(uid), intermediatePathLength, now)
+	template, err := caTemplate(IntermediateSubject(uid), intermediatePathLength, now, now.AddDate(Lifetime, 0, 0))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -169,8 +180,28 @@ func Issue(uid uint32, key *ecdsa.PublicKey, now time.Time) (root, intermediate 
 	return root, intermediate, nil
 }
 
+// IssueACME signs, with uid's intermediate and its key, the CA of a namespace's ACME service for key.
+func IssueACME(intermediateDER []byte, intermediateKey *ecdsa.PrivateKey, uid uint32, namespace string, key *ecdsa.PublicKey, now time.Time) ([]byte, error) {
+	intermediate, err := x509.ParseCertificate(intermediateDER)
+	if err != nil {
+		return nil, err
+	}
+	notAfter := now.AddDate(ACMELifetime, 0, 0)
+	if notAfter.After(intermediate.NotAfter) {
+		notAfter = intermediate.NotAfter
+	}
+	template, err := caTemplate(ACMESubject(uid, namespace), acmePathLength, now, notAfter)
+	if err != nil {
+		return nil, err
+	}
+	if template.NotBefore.Before(intermediate.NotBefore) {
+		template.NotBefore = intermediate.NotBefore
+	}
+	return x509.CreateCertificate(rand.Reader, template, intermediate, key, intermediateKey)
+}
+
 // caTemplate is a CA of the rule: for server authentication, under the name constraint, valid from an hour before now.
-func caTemplate(subject pkix.Name, pathLength int, now time.Time) (*x509.Certificate, error) {
+func caTemplate(subject pkix.Name, pathLength int, now, notAfter time.Time) (*x509.Certificate, error) {
 	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 127))
 	if err != nil {
 		return nil, err
@@ -179,10 +210,11 @@ func caTemplate(subject pkix.Name, pathLength int, now time.Time) (*x509.Certifi
 		SerialNumber:          serial,
 		Subject:               subject,
 		NotBefore:             now.Add(-time.Hour),
-		NotAfter:              now.AddDate(Lifetime, 0, 0),
+		NotAfter:              notAfter,
 		IsCA:                  true,
 		BasicConstraintsValid: true,
 		MaxPathLen:            pathLength,
+		MaxPathLenZero:        pathLength == 0,
 		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
 		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		ExtraExtensions:       []pkix.Extension{Constraint()},
@@ -209,16 +241,46 @@ func CheckIssued(rootDER, intermediateDER []byte, key *ecdsa.PublicKey, uid uint
 		return nil, nil, fmt.Errorf("the root is not uid %d's: its subject is %q", uid, root.Subject.String())
 	case !bytes.Equal(root.RawIssuer, root.RawSubject) || root.CheckSignatureFrom(root) != nil:
 		return nil, nil, errors.New("the root is not self-signed")
-	case !bytes.Equal(intermediate.RawSubject, rawName(IntermediateSubject(uid))):
-		return nil, nil, fmt.Errorf("the intermediate is not uid %d's: its subject is %q", uid, intermediate.Subject.String())
-	case !bytes.Equal(intermediate.RawIssuer, root.RawSubject) || intermediate.CheckSignatureFrom(root) != nil:
-		return nil, nil, errors.New("the intermediate is not signed by the root")
-	case !key.Equal(intermediate.PublicKey):
-		return nil, nil, errors.New("the intermediate is not for the key it was asked for")
-	case intermediate.NotBefore.Before(root.NotBefore) || intermediate.NotAfter.After(root.NotAfter):
-		return nil, nil, errors.New("the intermediate is valid outside the root's validity")
+	}
+	if err := checkBelow(intermediate, root, "the root", IntermediateSubject(uid), key); err != nil {
+		return nil, nil, fmt.Errorf("the intermediate %w", err)
 	}
 	return root, intermediate, nil
+}
+
+// CheckACME holds the CA of a namespace's ACME service, in DER, to the rule for uid's intermediate and for key, and
+// answers it parsed.
+func CheckACME(der, intermediateDER []byte, key *ecdsa.PublicKey, uid uint32, namespace string) (*x509.Certificate, error) {
+	intermediate, err := x509.ParseCertificate(intermediateDER)
+	if err != nil {
+		return nil, fmt.Errorf("the intermediate is not one DER certificate: %v", err)
+	}
+	ca, err := x509.ParseCertificate(der)
+	if err != nil {
+		return nil, fmt.Errorf("the ACME service's CA is not one DER certificate: %v", err)
+	}
+	if err := checkLimits(ca, acmePathLength); err != nil {
+		return nil, fmt.Errorf("the ACME service's CA %w", err)
+	}
+	if err := checkBelow(ca, intermediate, "the intermediate", ACMESubject(uid, namespace), key); err != nil {
+		return nil, fmt.Errorf("the ACME service's CA %w", err)
+	}
+	return ca, nil
+}
+
+// checkBelow says what keeps a CA from being the one its parent signed for a subject and a key.
+func checkBelow(ca, parent *x509.Certificate, parentName string, subject pkix.Name, key *ecdsa.PublicKey) error {
+	switch {
+	case !bytes.Equal(ca.RawSubject, rawName(subject)):
+		return fmt.Errorf("is not the one asked for: its subject is %q, not %q", ca.Subject.String(), subject.String())
+	case !bytes.Equal(ca.RawIssuer, parent.RawSubject) || ca.CheckSignatureFrom(parent) != nil:
+		return fmt.Errorf("is not signed by %s", parentName)
+	case !key.Equal(ca.PublicKey):
+		return errors.New("is not for the key it was asked for")
+	case ca.NotBefore.Before(parent.NotBefore) || ca.NotAfter.After(parent.NotAfter):
+		return fmt.Errorf("is valid outside %s's validity", parentName)
+	}
+	return nil
 }
 
 // checkLimits says which limit of the rule a CA lacks: a CA that signs certificates, for server authentication only,

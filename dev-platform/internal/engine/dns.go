@@ -71,8 +71,11 @@ func newTSIGSecret() string {
 
 // dnsConfig is what a namespace's DNS service is configured from.
 type dnsConfig struct {
-	// Listen is the namespace's first gateway, the only address the service listens on.
+	// Listen is the namespace's first gateway, the only address of the workstation that reaches the service.
 	Listen netip.Addr
+	// Own says it is on a network of its own, whose loopback takes the lookups of the namespace's ACME service,
+	// answered from its own zones alone.
+	Own bool
 	// Ranges are the namespace's and its vSwitches' ranges, the only sources it resolves other names for.
 	Ranges []netip.Prefix
 	// Zones are the zones it serves, each updated with the key.
@@ -97,6 +100,13 @@ func (c dnsConfig) namedConf() string {
 	for i, r := range c.Ranges {
 		ranges[i] = r.Masked().String() + ";"
 	}
+	recursive := strings.Join(ranges, " ")
+	listen, query, forwarder := fmt.Sprintf("listen-on port %d { %s; };", DNSPort, c.Listen), recursive, dnsForwarder.String()
+	if c.Own {
+		listen = fmt.Sprintf("%s\n\tlisten-on port 53 { 127.0.0.1; };", ownListen)
+		query += " 127.0.0.1;"
+		forwarder = ownResolver
+	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "include %q;\n", dnsConfDir+"/key.conf")
 	b.WriteString("controls { };\n")
@@ -105,9 +115,9 @@ func (c dnsConfig) namedConf() string {
 	pid-file none;
 	session-keyfile none;
 	max-cache-size 64m;
-	listen-on port %[2]d { %[3]s; };
+	%[2]s
 	listen-on-v6 { none; };
-	allow-query { %[4]s };
+	allow-query { %[3]s };
 	recursion yes;
 	allow-recursion { %[4]s };
 	allow-query-cache { %[4]s };
@@ -117,7 +127,7 @@ func (c dnsConfig) namedConf() string {
 	allow-transfer { none; };
 	notify no;
 };
-`, dnsZonesDir, DNSPort, c.Listen, strings.Join(ranges, " "), dnsForwarder)
+`, dnsZonesDir, listen, query, recursive, forwarder)
 	fmt.Fprintf(&b, "zone %q { type primary; file %q; };\n", protocol.TopDomain, dnsConfDir+"/"+protocol.TopDomain+".db")
 	for _, zone := range c.Zones {
 		records, _ := zoneFiles(zone)
@@ -126,6 +136,12 @@ func (c dnsConfig) namedConf() string {
 	}
 	return b.String()
 }
+
+// ownListen is how a DNS service on a network of its own listens for what the gateway's port brings.
+var ownListen = fmt.Sprintf("listen-on port %d { %s; };", DNSPort, ownAddress)
+
+// holdsOwn says whether a named.conf is of a service on a network of its own.
+func holdsOwn(namedConf string) bool { return strings.Contains(namedConf, ownListen) }
 
 // zoneFile is an empty zone whose name server is the service's address.
 func zoneFile(zone string, listen netip.Addr) string {

@@ -341,11 +341,32 @@ Tried on the test laptop in rootless Podman and a `kind` cluster: step-ca 0.30.2
 - **The limits hold through three levels.** curl, a Go program, GnuTLS, Java with only the root in its store, and OpenTofu for names accept `x.dev.internal` and `*.s3.dev.internal`, and refuse `example.com`, an outside address and an IPv6 address, with the limit on the two upper CAs alone.
 - **step-ca refuses an outside name itself,** when the certificates it holds carry the limit, and refuses to start with a name of its own outside it. Its default certificate, for server and client authentication, passes under a CA for server authentication only.
 - **The DNS-01 challenge works against BIND with a TSIG key,** for a name and a wildcard. A member with an account and a namespace's key gets certificates only for names in a zone that key may update, inside the limit.
-- **step-ca takes no resolver setting.** It asks its container's resolver, on port 53.
+- **step-ca asks its container's resolver,** on port 53, unless `--resolver=<address>:<port>` names another; no setting of its configuration file does. Tried with 0.30.2: the lookups go to that address alone.
 - **An address in a certificate needs http-01 or tls-alpn-01:** the requester must hold port 80 or 443 on that address while step-ca connects.
 - **The engine's client:** `golang.org/x/crypto/acme`, already a dependency, with about 100 lines for the RFC 2136 update. lego adds 20 modules.
 - **cert-manager v1.21.3 got certificates for a name and a wildcard,** with the root as `caBundle`, the `rfc2136` solver with `HMACSHA256`, and `dns01RecursiveNameservers` with `dns01RecursiveNameserversOnly`. The Secret's `tls.crt` holds both CAs; its `ca.crt` is empty.
 - **A certificate lasts 24 hours by default and at most,** until the provisioner's claims say otherwise. Renewal is a new order with a new challenge.
 - **As a service:** about 15 MB of memory, under a second to start, a 146 MB image. It keeps its accounts across a restart. With a configuration written by hand it has no admin API and no password, and one provisioner, which issues only after a challenge. Anyone who reaches its port can make an account.
 
-Not tried: an address through OpenTofu; port 53 for step-ca on the platform's own gateway; the engine's flow from end to end; a renewal after a certificate's real lifetime.
+Found while building it (#516, 2026-12-15):
+
+- **step-ca's program carries a file capability,** so a container that drops `NET_BIND_SERVICE` cannot start it: `Operation not permitted`.
+- **An order for an address is offered no challenge** when the provisioner allows DNS-01 alone, so it is never issued.
+- **Its own endpoint's certificate lasts 24 hours** whatever the provisioner's and the authority's claims say. step-ca renews it itself.
+- **Another user can answer for BIND on a high UDP port while BIND runs.** BIND sets `SO_REUSEADDR` on its UDP sockets, Linux then lets any user bind the same address and port, and the newest socket gets the queries. With step-ca's lookups on such a port, another user ID got a certificate for a name of the namespace.
+- **BIND and step-ca on one pasta network:** the lookups stay on its loopback. Queries from a server and from the workstation still reach BIND with their own source address, so its limits by range hold. pasta's `--dns-forward` and `--dns-host` lead to systemd-resolved's stub.
+- **A container that joined another's network is lost with it.** Podman refuses to remove the first while the second exists, unless told `--depend`. With systemd's `Restart=always` on the second, both are back about 4 seconds after a crash of the first. A container that joins one on the workstation's network is on the workstation's network too, with its resolver. While systemd keeps trying to start the second, it keeps the first's stopped unit, named in `After=`, and refuses a new unit of that name.
+- **step-ca's name policy:** it is read from `authority.policy` alone, and ignored on a provisioner in the file. `*.<zone>` holds one label, and an empty list allows every name. A template of the provisioner's that calls `fail` refuses any other name when the order is finalized, with every challenge valid.
+- **pasta gives a container the workstation's own address** by default. With only a gateway's address on the workstation and no route, connections from outside the container then time out; with a fixed link-local address they arrive.
+
+Renewal with short lifetimes, tried in real time on the test laptop (#516, 2026-12-15), with no clock moved:
+
+- **How the lifetimes were shortened,** for that run alone:
+  - Its endpoint's: no setting does it, since 24 hours is fixed in step-ca's code. step-ca 0.30.2 was built from its source with that one value set to 5 minutes; the code that renews was as released.
+  - The certificates it issues: the engine's lifetime, the default and the most, set to 5 minutes, and the 10 days before the end at which the engine replaces one set to 100 seconds, the same third.
+  - step-ca dates each certificate a minute back, so each reads as 6 minutes long.
+- **step-ca renews its endpoint's certificate** with about a third of its life left, with no restart. Over 13 minutes it served five, each with a new serial and new dates. A new connection every 5 seconds, 154 in all, with curl and the system trust store alone, was accepted each time, also after the first two certificates had expired. A client then still got a certificate, under the same CA.
+- **The engine replaces a certificate that expired.** As at a service's start, it kept the first with 2 minutes left. Ten seconds after that one's end, when curl refused it, the engine got another with a new key. It replaced that one, still valid, with 90 seconds left, and curl accepted the third.
+- **Not shown by it:** the released image over its 24 hours, and the engine's 30 days.
+
+Not tried: an address through OpenTofu.

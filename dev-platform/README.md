@@ -27,7 +27,7 @@ dev-platform/
 ├── cmd/autark8s-dev-engined/    the engine's command: takes the socket from systemd, opens the record, serves, exits when idle
 ├── cmd/autark8s-dev/            the CLI: a thin client of the engine's protocol
 ├── internal/serve/              the activated socket, the idle exit, the routes as JSON with a timeout each, the error envelope
-├── internal/rootca/             the one rule for a user's CA: the network daemon makes a root and the engine's intermediate with it, the engine checks them with it
+├── internal/rootca/             the one rule for a user's CAs: the network daemon makes a root and the engine's intermediate with it, the engine checks them and makes each ACME service's CA with it
 ├── internal/netd/               what the network daemon does
 │   ├── server.go                the fifteen requests as HTTP, the caller's user from the socket
 │   ├── manager.go               each request, held to its limit
@@ -43,6 +43,9 @@ dev-platform/
 │   ├── servers.go               each server request: the record, the server's files, its uplink, its VM
 │   ├── vswitches.go             each vSwitch request, and attaching and detaching servers
 │   ├── git.go                   the Git service: Soft Serve's container, its keys, and its sync with the record over SSH
+│   ├── acme.go                  the ACME service: step-ca's container, its CA and configuration, and the certificates the engine gets from it
+│   ├── acmeclient.go            the engine's ACME client, which proves a name with DNS-01
+│   ├── rfc2136.go               the signed DNS update the client writes a challenge's record with
 │   ├── ca.go                    the user's CA: the engine's own key, and the intermediate and root the network daemon made for it
 │   ├── machine.go               the VMs as transient user units of systemd, QMP, qemu-img, OVMF and QEMU's arguments
 │   ├── seed.go                  the seed drive cloud-init reads: an ISO 9660 file system the engine writes itself
@@ -50,9 +53,10 @@ dev-platform/
 │   └── netdaemon.go             the network daemon's failures, as what to do next
 ├── systemd/                     the network daemon's system units, and the engine's user units
 └── tests/
-    ├── lib/netd.sh              installs and removes the network daemon for a live proof
+    ├── lib/                     what the live proofs share: the network daemon installed and removed, the lock, the servers' image
     ├── net-live/                the network daemon's proof on a real workstation
     ├── engine-live/             the engine's and the CLI's proof on a real workstation
+    ├── acme-live/               the ACME service's proof on a real Fedora workstation
     └── ca-live/                 the CA's proof on a real Fedora workstation, and in Fedora, Debian and Ubuntu containers
 ```
 
@@ -105,8 +109,8 @@ The member sends a public key and nothing else. The daemon makes the root itself
 - **The root's key never leaves the daemon's memory.** The daemon makes it for the request, signs the root and the one intermediate with it, and drops it before it answers: it is a local of `rootca.Issue`, which answers only the two certificates, and the daemon encodes and writes no key. The store then holds a root that nothing more can be signed under, but by the intermediate's key, which only the engine holds.
 - **Both are CAs for server authentication only,** with an ECDSA P-256 key: their extended key usage is that one purpose. Go, GnuTLS and NSS then refuse a certificate under them for a client, email or code signing, and OpenSSL for a client or email; Fedora's store keeps the root out of its email and code-signing bundles.
 - **Both carry one name constraint, critical:** DNS names under `internal`, the private and documentation ranges, email addresses and URIs only at hosts under `.internal`, and no IPv6 address: every one is excluded, since a verifier may read a limit with no IPv6 range as leaving IPv6 open. Nothing else. A subject cannot be limited: Go refuses every certificate under a CA that limits directory names. Java enforces the limit on the intermediate, though not on the root.
-- **Path lengths:** the root's lets the intermediate and one CA below it sign; the intermediate's, one CA below it (a namespace's ACME service, later), and no deeper.
-- **Both are valid for 10 years** from their making, in the same window. Nothing rotates them: `ca rm` and `ca show` make a new pair. The certificates the engine will sign below its CA are the short-lived ones, reissued by the engine.
+- **Path lengths:** the root's lets the intermediate and one CA below it sign; the intermediate's, one CA below it (a namespace's ACME service's), and no deeper. That one can sign no CA.
+- **Both are valid for 10 years** from their making, in the same window. Nothing rotates them: `ca rm` and `ca show` make a new pair. What is signed below them is short-lived: an ACME service's CA lasts a year, and its certificates 30 days.
 - **The subjects name the caller:** `O=autark8s-dev, CN=autark8s-dev root CA of uid <uid>`, and `CN=autark8s-dev CA of uid <uid>` for the intermediate.
 - **Whose a root is** is in its file's name, `autark8s-dev-uid-<uid>`; the caller is the one the kernel names at the socket. No request names a user or a file, so a user can neither replace nor remove another's root.
 - **One request on a user's root at a time:** a second, while one makes or removes it, is refused as `conflict`, and can be sent again.
@@ -152,7 +156,7 @@ A request that succeeds answers 200 with what it made, or 204 with nothing. Any 
 
 ## The engine
 
-`autark8s-dev-engined` is a local provider of namespaces, servers, vSwitches and services, driven by `autark8s-dev` as Docker is driven by `docker`. It knows nothing of autark8s projects. Its services are DNS and Git, and it holds the user's CA: its own key, and the intermediate and root the network daemon made for it.
+`autark8s-dev-engined` is a local provider of namespaces, servers, vSwitches and services, driven by `autark8s-dev` as Docker is driven by `docker`. It knows nothing of autark8s projects. Its services are DNS, Git and ACME, and it holds the user's CA: its own key, and the intermediate and root the network daemon made for it.
 
 - **It runs as the user,** never as root, as a unit of the user's systemd session.
 - **systemd owns its socket,** `$XDG_RUNTIME_DIR/autark8s-dev/engine.sock`, open to the user alone (mode 0600). A request starts the engine; it exits 30 seconds after its last connection closes.
@@ -219,14 +223,16 @@ A vSwitch is a provider's virtual switch: a VLAN ID and its subnets go in, a pro
 
 ### Services
 
-A service is a stand-in for an outside party, of one namespace, named by its namespace and its kind. The kinds are `dns` and `git`.
+A service is a stand-in for an outside party, of one namespace, named by its namespace and its kind. The kinds are `dns`, `git` and `acme`.
 
 - **Every namespace has its DNS service:** it is made with the namespace, started again whenever the namespace's network is made, and removed with it. `service rm dns` is refused.
 - **A namespace has a Git service once it is started,** by `service start git`: creating a namespace pulls no image for it. Its network made again starts it again, as the DNS service's does. `service rm git` removes it with its repositories and keys, and so does removing the namespace. The Git service is optional: when it does not come up as the network is made, the namespace's network, servers and vSwitches come up without it, and `service ls` and `service show` say `failed` until it is stopped or started; the server start, vSwitch create or `namespace up` that met the failure does not mention it, and `service start git` says why.
 
+- **A namespace has an ACME service once it is started,** by `service start acme`, in the same way: optional, started again with the network, and removed by `service rm acme` or with the namespace. It needs the DNS service, so stopping the DNS service stops it first, and starting the DNS service, or a server, starts it again.
+
 #### The DNS service
 
-- **It is a rootless Podman container,** run as the unit `autark8s-dev-<kind>-<namespace>.service` of the user's systemd session, on the workstation's network, with a read-only root, no capabilities and SELinux's container label. It needs Podman (tried with 6.2.1).
+- **It is a rootless Podman container,** run as the unit `autark8s-dev-<kind>-<namespace>.service` of the user's systemd session, on the workstation's network, with a read-only root, no capabilities and SELinux's container label. While the namespace has an ACME service, it is on a network of its own instead, with the capability `NET_BIND_SERVICE`. It needs Podman (tried with 6.2.1).
 - **Its image is pinned by digest:** BIND 9.20, `docker.io/internetsystemsconsortium/bind9@sha256:978201d9…`, built for amd64 only. The engine pulls it when it is missing, outside its lock, before any request that runs or reconfigures the service; with the image present every request works offline. Removing a namespace keeps the image.
 - **Its files** are in `$XDG_STATE_HOME/autark8s-dev/services/<namespace>/dns/`: `etc/` (the configuration and the key, read-only to the container) and `zones/` (each zone's file and journal). They are the user's alone (mode 0700, files 0600).
 - **It listens on the namespace's first gateway, port 10053.** The network daemon redirects DNS sent to that gateway's port 53, from the namespace's network or its vSwitches, to it; DNS sent to the namespace's other gateways or its vSwitches' gateways is not redirected. So a new server's resolver is the first gateway, also for a server whose address is in a second range or on a vSwitch's subnet, and resolves with nothing to configure.
@@ -266,9 +272,29 @@ A service is a stand-in for an outside party, of one namespace, named by its nam
 - **Not closed:** a key removed while the service is stopped can still reach it between the container's start and the start's sync, which removes it first: under a second.
 - **Logs** go to the journal: `journalctl --user -u autark8s-dev-git-<namespace>.service`.
 
+#### The ACME service
+
+It issues certificates for names in the namespace's zones, to a cluster's cert-manager or any ACME client, and to the engine. A client that trusts the workstation's root needs nothing else.
+
+- **It is step-ca,** in a rootless Podman container, the unit `autark8s-dev-acme-<namespace>.service`, with a read-only root and SELinux's container label. Its image is pinned by digest: step-ca 0.30.2, `docker.io/smallstep/step-ca@sha256:a2b17872…`. `service start acme` pulls it when it is missing, outside the engine's lock; removing the service or the namespace keeps it. Its one capability is `NET_BIND_SERVICE`, in a network that is not the workstation's: the image's program does not start without it.
+- **It listens on the namespace's first gateway, port 8443.** `service show acme` prints its directory, `https://<gateway>:8443/acme/acme/directory`, and the root: the two settings an ACME client needs.
+- **It has a CA of its own,** made at its first start and signed by the engine's CA, one level below it and the last: it can sign no CA. It carries the same limits (under the network daemon's rule). step-ca holds that CA's key, and never the engine's.
+- **Its CA lasts a year, and keeps its key.** A start signs it again when it has under 90 days left, or when the engine's CA was replaced. A service that runs when `ca show` replaces the engine's CA keeps issuing under the old one until its next start.
+- **It issues only after a DNS-01 challenge:** the client writes a TXT record in a zone of the namespace, with the namespace's TSIG key. An address is offered no challenge, so a certificate carries names only. step-ca is started with one provisioner, ACME's; it has no admin API and no password, and renews nothing without a new order. Anyone who reaches the port can make an account, which alone gets them nothing.
+- **It signs for names in the namespace's zones alone,** at any depth, whatever a challenge said: step-ca's configuration lists the zones, and `zone add` and `zone rm` start a running service again with the new list. When it does not come back, the command fails and says that the zone was added or removed all the same; `service start acme` finishes it. A client gets the answer `serverInternal` for another name; the reason is in the service's log.
+- **A certificate lasts 30 days,** and comes with the whole chain below the root: the ACME service's CA, then the engine's.
+- **It looks its records up in the namespace's DNS service alone.** While a namespace has an ACME service, its DNS service runs on a network of its own (Podman's pasta), which step-ca joins, and listens on port 53 of that network's loopback too. step-ca is told to ask there, and nowhere else. The lookups never touch the workstation, so no other user of it can read or answer them, also while the DNS service is down. The DNS service answers them from the namespace's zones alone.
+- **The DNS service's network holds both services' ports** on the gateway: 10053, and 8443 also while the ACME service is stopped. The first `service start acme`, and `service rm acme`, start the DNS service again, on the other network. What the servers and the workstation resolve does not change.
+- **When the DNS service crashes, step-ca goes with it,** and systemd starts both again within seconds. While the DNS service stays away, systemd goes on trying to start step-ca, and `service ls` shows it as `starting`.
+- **Its files** are in `$XDG_STATE_HOME/autark8s-dev/services/<namespace>/acme/`: `etc/` (its configuration, its two CA certificates, its key and the root, read-only to the container) and `data/` (the accounts and orders). They are the user's alone. The engine's record holds the CA's key too, as it holds the TSIG secret; no list, show, log or failure carries it.
+- **It keeps its CA and accounts** through a stop and a start, the DNS service's restart, and a restart of the workstation.
+- **`service rm acme` removes its CA, key and accounts.** Started again it has a new CA, and a client makes a new account. Certificates it issued cannot be revoked in their clients: they are accepted until they end, 30 days at most.
+- **The engine gets certificates from it for the services it runs,** for names in a zone of the namespace, a wildcard included, with a key of their own. It makes an account for each order and forgets its key. It keeps the certificate in its record, and gets a new one as the service starts with under 10 days left, with other names, or after the engine's CA was replaced. No service uses this yet.
+- **Logs** go to the journal: `journalctl --user -u autark8s-dev-acme-<namespace>.service`.
+
 ### The CA
 
-One private CA per user's engine, shared by all of the user's namespaces, whose root the workstation's tools trust with no step by the user. It is two certificates: a root the network daemon makes and keeps no key of, and under it the engine's intermediate. Nothing signs with it yet: the HTTPS services that will use it come later, and a service will serve its certificate with the intermediate after it.
+One private CA per user's engine, shared by all of the user's namespaces, whose root the workstation's tools trust with no step by the user. It is two certificates: a root the network daemon makes and keeps no key of, and under it the engine's intermediate. It signs one thing: the CA of each namespace's ACME service, which issues the certificates.
 
 - **`ca show` prints the root,** and makes the CA first when the engine holds none. The engine makes its own key and asks the network daemon for a root: the daemon makes one, signs an intermediate for the engine's key, puts the root in the system trust store and answers both. curl, Go, OpenTofu, git, Python's `urllib` and Podman started afterwards then trust what the intermediate signs, with no CA setting, when the server sends the intermediate. A program already running does not see a root added or removed until it restarts.
 - **The engine holds no root key.** Its record holds its own key, the intermediate and the root. It checks the two certificates with the rule before it records them: the intermediate is for its key and signed by the root, the root is the user's and self-signed, and both carry the limits. No answer, list, log or failure carries the key, and the engine writes it to no other file.
@@ -331,7 +357,7 @@ A server's request is `{"namespace":"dev","name":"web-1","image":"/images/debian
 
 A vSwitch's request is `{"namespace":"dev","name":"private","vlan":4000,"gateways":["192.0.2.1/24"]}`; `name` may be left out. A vSwitch is its request with `id`, `state` (`creating`, `created` or `removing`), `servers` (the IDs of the servers attached to it) and `interface` (its VLAN interface on the workstation, left out while it is not there). An attachment is a sub-resource of the vSwitch, named by the server's ID: `PUT` makes it and `DELETE` takes it away, each safe to repeat, and each answers the vSwitch.
 
-A service is `{"namespace":"dev","kind":"dns","state":"running","unit":"autark8s-dev-dns-dev.service","files":"…/services/dev/dns","image":"docker.io/internetsystemsconsortium/bind9@sha256:…","address":"198.51.100.1:10053","zones":["dev.internal"],"key":{"name":"dev","algorithm":"hmac-sha256","secret":"…"}}`. `state` is `running`, `starting`, `stopping`, `stopped` or `failed`, and a client accepts one it does not know. Only reading one service carries `secret`. A Git service is `{"namespace":"dev","kind":"git","state":"running","unit":"autark8s-dev-git-dev.service","files":"…/services/dev/git","image":"docker.io/charmcli/soft-serve@sha256:…","address":"198.51.100.1:2222","known_hosts":"[198.51.100.1]:2222 ssh-ed25519 AAAA…"}`, with no zones or key; `known_hosts` is left out until its first start. A create of a namespace, its network made again and a service's start may pull the image, and have 10 minutes.
+A service is `{"namespace":"dev","kind":"dns","state":"running","unit":"autark8s-dev-dns-dev.service","files":"…/services/dev/dns","image":"docker.io/internetsystemsconsortium/bind9@sha256:…","address":"198.51.100.1:10053","zones":["dev.internal"],"key":{"name":"dev","algorithm":"hmac-sha256","secret":"…"}}`. `state` is `running`, `starting`, `stopping`, `stopped` or `failed`, and a client accepts one it does not know. Only reading one service carries `secret`. A Git service is `{"namespace":"dev","kind":"git","state":"running","unit":"autark8s-dev-git-dev.service","files":"…/services/dev/git","image":"docker.io/charmcli/soft-serve@sha256:…","address":"198.51.100.1:2222","known_hosts":"[198.51.100.1]:2222 ssh-ed25519 AAAA…"}`, with no zones or key; `known_hosts` is left out until its first start. An ACME service has `directory`, the URL of its directory, and `root`, the root it runs with in PEM, left out until its first start. A create of a namespace, its network made again and a service's start may pull the image, and have 10 minutes.
 
 A repository is `{"name":"app","url":"ssh://git@198.51.100.1:2222/app.git"}`, and a Git key `{"name":"me","key":"ssh-ed25519 AAAA…","access":"write","fingerprint":"SHA256:…"}`, its key without its comment. A repository or key request on a namespace without a Git service answers `not_found`, naming `service start git`. Each answers the namespace's repositories or keys after the change, and each is safe to repeat.
 
@@ -365,10 +391,10 @@ autark8s-dev vswitch detach <id> <server id> [--json]
 autark8s-dev vswitch rm <id> [--json]
 
 autark8s-dev service ls [--namespace <name>] [--json]
-autark8s-dev service show dns|git --namespace <name> [--json]
-autark8s-dev service stop dns|git --namespace <name> [--json]
-autark8s-dev service start dns|git --namespace <name> [--json]
-autark8s-dev service rm git --namespace <name> [--json]
+autark8s-dev service show dns|git|acme --namespace <name> [--json]
+autark8s-dev service stop dns|git|acme --namespace <name> [--json]
+autark8s-dev service start dns|git|acme --namespace <name> [--json]
+autark8s-dev service rm git|acme --namespace <name> [--json]
 
 autark8s-dev zone add <zone> --namespace <name> [--json]
 autark8s-dev zone ls --namespace <name> [--json]
@@ -411,6 +437,14 @@ resolvectl query web.dev.internal
 ssh root@198.51.100.10 getent hosts web.dev.internal
 ```
 
+And an ACME service, and the two settings its clients take:
+
+```sh
+autark8s-dev service start acme --namespace dev
+autark8s-dev service show acme --namespace dev --json | jq -r .directory
+autark8s-dev service show acme --namespace dev --json | jq -r .root >root.pem
+```
+
 For example, a server of one NVMe drive for the image and an HDD beside it:
 
 ```sh
@@ -432,7 +466,7 @@ ssh root@198.51.100.10 'dev=$(grep -lx 02:00:00:00:00:01 /sys/class/net/*/addres
 - `namespace ls` prints a table of each namespace's name, network number, gateways and status: `up`, `down` (its network is not on the workstation) or `creating`.
 - `server ls` prints a table of each server's ID, name, namespace, address, hardware in short, and status: the VM's state, or `creating` or `removing`. `server show` prints every field of one server, with its unit, uplink, files, console and vSwitches.
 - `vswitch ls` prints a table of each vSwitch's ID, name, namespace, VLAN ID, gateways, attached servers and state. `vswitch show` prints one in full, with the ID, name and address of each server attached to it.
-- `service ls` prints a table of each service's namespace, kind, status, address and zones. `service show` prints one in full: its address and port, for DNS its zones, key name, algorithm and secret, for Git its `known_hosts` line, and its image, unit and files.
+- `service ls` prints a table of each service's namespace, kind, status, address and zones. `service show` prints one in full: its address and port, for DNS its zones, key name, algorithm and secret, for Git its `known_hosts` line, for ACME its directory's URL and, last, the root, and its image, unit and files.
 - `repo ls`, `repo add` and `repo rm` print a table of the namespace's repositories and their URLs; `git-key ls`, `git-key add` and `git-key rm` a table of its keys' names, access and fingerprints.
 - `zone ls`, `zone add` and `zone rm` print the namespace's zones, one to a line.
 - `ca show` prints the root in PEM, and with `--json` also its subject, fingerprint and end of validity, and the intermediate.
@@ -458,7 +492,7 @@ autark8s-dev namespace ls
 
 ## Remove the engine
 
-Remove each namespace first, with `autark8s-dev namespace rm <name>`, which removes its DNS service, servers and vSwitches, then the CA, then the rest:
+Remove each namespace first, with `autark8s-dev namespace rm <name>`, which removes its services, servers and vSwitches, then the CA, then the rest:
 
 ```sh
 autark8s-dev ca rm
@@ -468,6 +502,12 @@ rm ~/.local/bin/autark8s-dev-engined ~/.local/bin/autark8s-dev
 systemctl --user daemon-reload
 rm -r ~/.local/state/autark8s-dev
 podman image rm docker.io/internetsystemsconsortium/bind9@sha256:978201d91548ec63c3b1c1befd5e6a3c9fa127f79f9058fd82d8e3493fe90ce1
+```
+
+Where a namespace had an ACME service, also remove its image:
+
+```sh
+podman image rm docker.io/smallstep/step-ca@sha256:a2b17872915c193259b75a5474c398326f41bd199f0842093e52cf4182bc8270
 ```
 
 **A network no namespace names,** such as after the record was deleted while a namespace existed, stays until the next restart of the workstation. Your networks are the bridges whose alias names your user:
@@ -607,3 +647,13 @@ dev-platform/tests/ca-live/containers
 ```
 
 It changes nothing on the workstation, and removes the images it pulled. Both proofs also have OpenSSL, GnuTLS, Go, Java and, on Fedora, NSS verify leaves of the intermediate for other names and purposes, and list each gap above that they meet as a finding, not a failure.
+
+## Prove the ACME service on a workstation
+
+The Go tests run the engine against a stand-in for step-ca, and its ACME client against a small ACME server and DNS server of their own. This proves it on a Fedora workstation, with the real network daemon, step-ca, BIND and the CLI:
+
+```sh
+dev-platform/tests/acme-live/run
+```
+
+Run it as yourself. It calls `sudo` to install the network daemon, and to make the group `autark8s-dev` and add you to it when needed. It runs its own engine, with its record in `.cache/acme-live`, started with `sg autark8s-dev` on the engine's socket. It makes two namespaces and a server, gets certificates with an ACME client and with the engine's own code, has curl and a Go program accept them through the system trust store alone, tries what must be refused, has another user ID of the workstation try to answer the ACME service's lookups and to enter its network, restarts each service, and removes everything, the root in the trust store included. Its header lists the checks and what it does not try. It refuses to run when the network daemon is installed; `--replace` lets it. The server's image is the one `engine-live` takes. Like the others, it refuses while another live proof runs.

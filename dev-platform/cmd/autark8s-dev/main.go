@@ -67,18 +67,19 @@ var usage = "Usage: autark8s-dev namespace|server|vswitch|service|zone|repo|git-
 	"      detach a server from the vSwitch\n" +
 	"  vswitch rm <id> [--json]\n" +
 	"      detach the vSwitch's servers and remove it\n\n" +
-	"Services (a namespace's DNS service is made, started again and removed with it; its Git service starts on demand):\n" +
+	"Services (a namespace's DNS service is made, started again and removed with it; its Git and ACME services start on demand):\n" +
 	"  service ls [--namespace <name>] [--json]\n" +
 	"      list every namespace's services, or one namespace's, without their keys\n" +
-	"  service show dns|git --namespace <name> [--json]\n" +
+	"  service show dns|git|acme --namespace <name> [--json]\n" +
 	"      show a namespace's service in full: for DNS its address, zones and TSIG key, secret included; for Git its\n" +
-	"      address and its known_hosts line\n" +
-	"  service stop dns|git --namespace <name> [--json]\n" +
-	"      stop a namespace's service\n" +
-	"  service start dns|git --namespace <name> [--json]\n" +
-	"      start a namespace's service, making its network first when it is missing; the first start of git makes it\n" +
-	"  service rm git --namespace <name> [--json]\n" +
-	"      remove a namespace's Git service with its repositories and keys\n\n" +
+	"      address and its known_hosts line; for ACME the URL of its directory and the root its certificates chain to\n" +
+	"  service stop dns|git|acme --namespace <name> [--json]\n" +
+	"      stop a namespace's service; the ACME service stops with the DNS service\n" +
+	"  service start dns|git|acme --namespace <name> [--json]\n" +
+	"      start a namespace's service, making its network first when it is missing; the first start of git or acme\n" +
+	"      makes it\n" +
+	"  service rm git|acme --namespace <name> [--json]\n" +
+	"      remove a namespace's Git service with its repositories and keys, or its ACME service with its CA and accounts\n\n" +
 	"Zones:\n" +
 	"  zone add <name> --namespace <name> [--json]\n" +
 	"      add a zone, a name ending in .internal, to a namespace's DNS service; the workstation resolves it there\n" +
@@ -796,6 +797,9 @@ func showService(w io.Writer, asJSON bool, s protocol.Service) error {
 	if s.Kind == protocol.ServiceDNS {
 		row("Zones", "%s", orNone(strings.Join(s.Zones, ", ")))
 	}
+	if s.Directory != "" {
+		row("Directory", "%s", s.Directory)
+	}
 	if s.KnownHosts != "" {
 		row("Known hosts", "%s", s.KnownHosts)
 	}
@@ -809,7 +813,11 @@ func showService(w io.Writer, asJSON bool, s protocol.Service) error {
 	row("Image", "%s", s.Image)
 	row("Unit", "%s", s.Unit)
 	row("Files", "%s", s.Files)
-	return table.Flush()
+	if err := table.Flush(); err != nil || s.Root == "" {
+		return err
+	}
+	_, err := fmt.Fprintf(w, "\nThe root every certificate it issues chains to:\n\n%s", s.Root)
+	return err
 }
 
 // showZones writes the zones as JSON, or one to a line.

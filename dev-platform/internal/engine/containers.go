@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -15,7 +16,7 @@ import (
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
-// Containers runs the services' containers: rootless, on the workstation's network, each as a unit of the user's
+// Containers runs the services' containers: rootless, each as a unit of the user's
 // systemd session. A failure is a *protocol.Error that says what to do next.
 type Containers interface {
 	// Present says whether an image is in the user's image store.
@@ -42,7 +43,25 @@ type Container struct {
 	Mounts  []Mount
 	Env     []string
 	Command []string
+	// Capabilities are the capabilities it keeps, such as NET_BIND_SERVICE.
+	Capabilities []string
+	// Network is a network of its own, and Joins the unit whose container's network it shares; with neither it is on the
+	// workstation's.
+	Network *OwnNetwork
+	Joins   string
 }
+
+// OwnNetwork is a container's own network: the ports of the workstation that each reach the container's port of the
+// same number, over TCP, and over UDP too for those of UDP.
+type OwnNetwork struct{ TCP, UDP []netip.AddrPort }
+
+// The addresses of a container's own network: its own, the way out, and the one whose port 53 is the workstation's
+// resolver. They are link-local, whatever the workstation's addresses are.
+const (
+	ownAddress  = "169.254.2.1"
+	ownGateway  = "169.254.2.2"
+	ownResolver = "169.254.2.3"
+)
 
 // Mount is a folder of the workstation in a container.
 type Mount struct {
@@ -60,10 +79,44 @@ func serviceUnit(namespace string, kind protocol.ServiceKind) string {
 // file of Runtime.
 type Podman struct{ Runtime string }
 
-// containerOptions confine a container: no capabilities, no new privileges, a read-only root, an image only from the
+// networkOptions put a container on the workstation's network, on its own, which pasta makes, or on another unit's. The
+// resolver of a network of its own, and of those that join it, is that network's loopback: what answers there is in it.
+func networkOptions(c Container) []string {
+	switch {
+	case c.Joins != "":
+		return []string{"--network=container:" + strings.TrimSuffix(c.Joins, ".service")}
+	case c.Network == nil:
+		return []string{"--network=host"}
+	}
+	args := []string{"--network=pasta:--address," + ownAddress + ",--netmask,16,--gateway," + ownGateway + ",--dns-forward," + ownResolver +
+		",--dns-host," + dnsForwarder.String(), "--dns=127.0.0.1", "--dns-search=."}
+	for _, at := range c.Network.TCP {
+		args = append(args, fmt.Sprintf("--publish=%s:%d/tcp", at, at.Port()))
+	}
+	for _, at := range c.Network.UDP {
+		args = append(args, fmt.Sprintf("--publish=%s:%d/udp", at, at.Port()))
+	}
+	return args
+}
+
+// restartOptions have systemd start a container that failed again, after 2 seconds, up to five times a minute. One that
+// joins another's network is removed with that one, so it is started again whatever its end, for as long as the other
+// takes to come back, with delays that grow to 30 seconds.
+func restartOptions(c Container) []string {
+	if c.Joins != "" {
+		return []string{"--property=Restart=always", "--property=RestartSec=2", "--property=RestartSteps=5", "--property=RestartMaxDelaySec=30",
+			"--property=StartLimitIntervalSec=0", "--property=After=" + c.Joins}
+	}
+	return []string{"--property=Restart=on-failure", "--property=RestartSec=2", "--property=StartLimitIntervalSec=60", "--property=StartLimitBurst=5"}
+}
+
+// containerOptions confine a container: the user as its root, no capabilities but those it names, no new privileges, a read-only root, an image only from the
 // user's store, and each mounted folder labelled for this container alone.
 func containerOptions(c Container) []string {
-	args := []string{"--read-only", "--cap-drop=all", "--security-opt=no-new-privileges", "--pull=never"}
+	args := []string{"--user=0:0", "--read-only", "--cap-drop=all", "--security-opt=no-new-privileges", "--pull=never"}
+	for _, capability := range c.Capabilities {
+		args = append(args, "--cap-add="+capability)
+	}
 	for _, m := range c.Mounts {
 		options := "Z"
 		if m.ReadOnly {
@@ -119,8 +172,8 @@ func (Podman) Check(ctx context.Context, c Container) error {
 	return err
 }
 
-// Start runs the container under conmon, which tells systemd once the container runs; stopping the unit removes the
-// container. systemd starts a container that failed again, up to five times a minute.
+// Start runs the container under conmon, which tells systemd once the container runs; the unit's end removes the
+// container, and each that joined its network.
 func (p Podman) Start(ctx context.Context, unit string, c Container) error {
 	path, err := exec.LookPath("podman")
 	if err != nil {
@@ -128,14 +181,15 @@ func (p Podman) Start(ctx context.Context, unit string, c Container) error {
 	}
 	name := strings.TrimSuffix(unit, ".service")
 	cid := filepath.Join(p.Runtime, name+".cid")
-	remove := fmt.Sprintf("%s rm --force --ignore --volumes --cidfile=%s", path, cid)
+	remove := fmt.Sprintf("%s rm --force --depend --ignore --volumes --cidfile=%s", path, cid)
 	_ = systemctl(ctx, "reset-failed", unit)
 	args := append([]string{"--user", "--quiet", "--unit=" + unit, "--description=A service of the autark8s dev platform",
 		"--property=Type=notify", "--property=NotifyAccess=all", "--property=KillMode=mixed", "--property=Delegate=yes",
-		"--property=TimeoutStopSec=20", "--property=Restart=on-failure", "--property=RestartSec=2",
-		"--property=StartLimitIntervalSec=60", "--property=StartLimitBurst=5", "--property=ExecStop=" + remove, "--property=ExecStopPost=-" + remove, "--",
-		path, "run", "--name=" + name, "--cidfile=" + cid, "--replace", "--rm", "--cgroups=split", "--sdnotify=conmon",
-		"--detach", "--network=host", "--log-driver=passthrough"}, containerOptions(c)...)
+		"--property=TimeoutStopSec=20", "--property=ExecStop=" + remove, "--property=ExecStopPost=-" + remove},
+		restartOptions(c)...)
+	args = append(args, "--", path, "run", "--name="+name, "--cidfile="+cid, "--replace", "--rm", "--cgroups=split", "--sdnotify=conmon",
+		"--detach", "--log-driver=passthrough")
+	args = append(append(args, networkOptions(c)...), containerOptions(c)...)
 	args = append(args, c.Command[1:]...)
 	if out, err := exec.CommandContext(ctx, "systemd-run", args...).CombinedOutput(); err != nil {
 		return fail(protocol.CodeInternal, "systemd-run could not start %s: %v: %s (journalctl --user -u %s says more)",

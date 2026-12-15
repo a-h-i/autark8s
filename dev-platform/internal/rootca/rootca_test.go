@@ -173,6 +173,18 @@ func signed(t *testing.T, template x509.Certificate, parent *x509.Certificate, p
 	return cert, key
 }
 
+// acmeCA is the CA the rule makes for the ACME service of namespace dev and for key, parsed.
+func acmeCA(t *testing.T, intermediate *x509.Certificate, intermediateKey, key *ecdsa.PrivateKey) *x509.Certificate {
+	t.Helper()
+	der, err := IssueACME(intermediate.Raw, intermediateKey, uid, "dev", &key.PublicKey, time.Now())
+	must(t, err)
+	ca, err := CheckACME(der, intermediate.Raw, &key.PublicKey, uid, "dev")
+	if err != nil {
+		t.Fatalf("the rule refuses the ACME service's CA it makes: %v", err)
+	}
+	return ca
+}
+
 func TestTheIntermediateSignsOnlyWithinTheLimit(t *testing.T) {
 	root, intermediate, key := issued(t)
 	roots := x509.NewCertPool()
@@ -184,7 +196,8 @@ func TestTheIntermediateSignsOnlyWithinTheLimit(t *testing.T) {
 		return []*url.URL{u}
 	}
 	subCA := x509.Certificate{Subject: pkix.Name{CommonName: "a namespace's ACME CA"}, IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
-	acme, acmeKey := signed(t, subCA, intermediate, key)
+	acmeKey := ecKey(t)
+	acme := acmeCA(t, intermediate, key, acmeKey)
 	below, belowKey := signed(t, subCA, acme, acmeKey)
 	for _, c := range []struct {
 		name   string
@@ -212,6 +225,8 @@ func TestTheIntermediateSignsOnlyWithinTheLimit(t *testing.T) {
 		{"a client by its subject", x509.Certificate{Subject: pkix.Name{CommonName: "admin"}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}, x509.ExtKeyUsageClientAuth, false, nil},
 		{"a server certificate used as a client", x509.Certificate{DNSNames: []string{"x.dev.internal"}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth}}, x509.ExtKeyUsageClientAuth, false, nil},
 		{"a server for a public name under a CA below the intermediate", x509.Certificate{DNSNames: []string{"example.com"}, ExtKeyUsage: server}, x509.ExtKeyUsageServerAuth, false, []*x509.Certificate{acme}},
+		{"a server at a public address under a CA below the intermediate", x509.Certificate{IPAddresses: []net.IP{net.ParseIP("8.8.8.8")}, ExtKeyUsage: server}, x509.ExtKeyUsageServerAuth, false, []*x509.Certificate{acme}},
+		{"a client under a CA below the intermediate", x509.Certificate{DNSNames: []string{"x.dev.internal"}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth}}, x509.ExtKeyUsageClientAuth, false, []*x509.Certificate{acme}},
 		{"a server two CAs below the intermediate", x509.Certificate{DNSNames: []string{"x.dev.internal"}, ExtKeyUsage: server}, x509.ExtKeyUsageServerAuth, false, []*x509.Certificate{below, acme}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -371,7 +386,7 @@ func TestCheckIssuedRefusesWhatIsNotTheRulesCA(t *testing.T) {
 		}), want: "critical extension"},
 		{name: "an intermediate for another key", pair: func() ([]byte, []byte) { return chain(t, ecKey(t), nil, nil) }, want: "not for the key"},
 		{name: "an intermediate another root signed", pair: func() ([]byte, []byte) { return otherRoot, goodIntermediate }, want: "not signed by the root"},
-		{name: "an intermediate of another user", intermediate: set(func(c *x509.Certificate) { c.Subject = IntermediateSubject(uid + 1) }), want: "the intermediate is not uid 1000's"},
+		{name: "an intermediate of another user", intermediate: set(func(c *x509.Certificate) { c.Subject = IntermediateSubject(uid + 1) }), want: "the intermediate is not the one asked for"},
 		{name: "an intermediate valid after the root", intermediate: set(func(c *x509.Certificate) { c.NotAfter = time.Now().Add(3 * time.Hour) }), want: "outside the root's validity"},
 		{name: "a root without the limit", root: set(func(c *x509.Certificate) { c.ExtraExtensions = nil }), want: "the root has 0 name constraints"},
 		{name: "a root for every purpose", root: set(func(c *x509.Certificate) { c.ExtKeyUsage = nil }), want: "the root is not limited to server authentication"},
@@ -421,5 +436,68 @@ func must(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestAnACMEServicesCANeverOutlivesTheIntermediate(t *testing.T) {
+	_, intermediate, key := issued(t)
+	for name, now := range map[string]time.Time{"new": time.Now(), "in its last year": intermediate.NotAfter.AddDate(0, -3, 0)} {
+		acmeKey := ecKey(t)
+		der, err := IssueACME(intermediate.Raw, key, uid, "dev", &acmeKey.PublicKey, now)
+		must(t, err)
+		ca, err := CheckACME(der, intermediate.Raw, &acmeKey.PublicKey, uid, "dev")
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if want := now.AddDate(ACMELifetime, 0, 0); ca.NotAfter.After(intermediate.NotAfter) || ca.NotAfter.After(want) {
+			t.Errorf("%s: valid until %s, the intermediate until %s", name, ca.NotAfter, intermediate.NotAfter)
+		}
+	}
+}
+
+func TestCheckACMERefusesWhatIsNotTheACMEServicesCA(t *testing.T) {
+	_, intermediate, key := issued(t)
+	acmeKey := ecKey(t)
+	build := func(change func(c *x509.Certificate)) []byte {
+		template := caLike(ACMESubject(uid, "dev"), 0)
+		template.MaxPathLenZero = true
+		if change != nil {
+			change(template)
+		}
+		der, err := x509.CreateCertificate(rand.Reader, template, intermediate, &acmeKey.PublicKey, key)
+		must(t, err)
+		return der
+	}
+	if _, err := CheckACME(build(nil), intermediate.Raw, &acmeKey.PublicKey, uid, "dev"); err != nil {
+		t.Fatalf("the test's own CA: %v", err)
+	}
+	_, otherIntermediate, _ := issued(t)
+	for _, c := range []struct {
+		name, want   string
+		change       func(c *x509.Certificate)
+		intermediate *x509.Certificate
+		key          *ecdsa.PrivateKey
+	}{
+		{name: "one that may sign a CA", change: func(c *x509.Certificate) { c.MaxPathLen, c.MaxPathLenZero = 1, false }, want: "has the path length 1, not 0"},
+		{name: "one without a path length", change: func(c *x509.Certificate) { c.MaxPathLen, c.MaxPathLenZero = -1, false }, want: "has the path length -1"},
+		{name: "one that does not repeat the limit", change: func(c *x509.Certificate) { c.ExtraExtensions = nil }, want: "has 0 name constraints"},
+		{name: "one for clients too", change: func(c *x509.Certificate) { c.ExtKeyUsage = append(c.ExtKeyUsage, x509.ExtKeyUsageClientAuth) }, want: "not limited to server authentication"},
+		{name: "another namespace's", change: func(c *x509.Certificate) { c.Subject = ACMESubject(uid, "other") }, want: "is not the one asked for"},
+		{name: "one that outlives the intermediate", change: func(c *x509.Certificate) { c.NotAfter = intermediate.NotAfter.Add(time.Hour) }, want: "outside the intermediate's validity"},
+		{name: "one another intermediate signed", intermediate: otherIntermediate, want: "is not signed by the intermediate"},
+		{name: "one for another key", key: ecKey(t), want: "is not for the key"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			parent, want := intermediate, acmeKey
+			if c.intermediate != nil {
+				parent = c.intermediate
+			}
+			if c.key != nil {
+				want = c.key
+			}
+			if _, err := CheckACME(build(c.change), parent.Raw, &want.PublicKey, uid, "dev"); err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("got %v, want a refusal with %q", err, c.want)
+			}
+		})
 	}
 }
