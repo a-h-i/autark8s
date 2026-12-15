@@ -3,7 +3,7 @@
 Updates every package on a host with the `update` playbook. What it and the `reboot` playbook do, step by step: [update](../reference/playbooks/update.md), [reboot](../reference/playbooks/reboot.md).
 
 - **Needs:** the host running, and its host file in `topology/hosts/`.
-- **Leaves:** the host on the latest packages, rebooted into them.
+- **Leaves:** the host on the latest packages, rebooted into them, and Alloy on the version the release you run names.
 
 Do it when the host's clusters are least used: the reboot stops every VM on the host until it is back and unlocked.
 
@@ -14,3 +14,5 @@ autark8s-ansible reboot <host> --apply          # reboots the host, waits for it
 ```
 
 Reboot after every update: a new kernel, qemu or libvirt only runs after one.
+
+Alloy is the one package an update of every package leaves alone: the platform writes its configuration, so the two move together, with a release. The playbook's second play installs the version the release names and restarts Alloy when it changed. It leaves Alloy's configuration to `autark8s host configure`.
