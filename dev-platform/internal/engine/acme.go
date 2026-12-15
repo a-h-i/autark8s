@@ -309,15 +309,19 @@ func (e *Engine) certificate(ctx context.Context, ns namespaceRecord, kind proto
 	return made, e.store.inTx(ctx, func(tx storeTx) error { return tx.putCertificate(ctx, ns.Name, kind, made) })
 }
 
-// zoneOf is the one of a namespace's zones that holds every name; a name may be a wildcard.
+// zoneOf is the closest of a namespace's zones that holds every name; a name may be a wildcard.
 func zoneOf(zones, names []string) (string, error) {
+	closest := ""
 	for _, zone := range zones {
-		if len(names) > 0 && !slices.ContainsFunc(names, func(name string) bool {
+		if len(names) > 0 && len(zone) > len(closest) && !slices.ContainsFunc(names, func(name string) bool {
 			host := strings.TrimPrefix(name, "*.")
 			return checkZone(host) != nil || host != zone && !strings.HasSuffix(host, "."+zone)
 		}) {
-			return zone, nil
+			closest = zone
 		}
+	}
+	if closest != "" {
+		return closest, nil
 	}
 	return "", fail(protocol.CodeInvalid, "no zone of the namespace holds %s: a certificate is for names in one of its zones (%s)",
 		strings.Join(names, ", "), strings.Join(zones, ", "))

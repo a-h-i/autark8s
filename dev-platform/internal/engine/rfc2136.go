@@ -14,6 +14,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"slices"
 	"strings"
 	"time"
 
@@ -29,8 +30,9 @@ const (
 // tsigFudge is how far apart, in seconds, the signer's and the server's clocks may be.
 const tsigFudge = 300
 
-// The DNS types, classes and opcode of an update of a TXT record signed with TSIG (RFC 2136, RFC 8945).
+// The DNS types, classes and opcode of an update of TXT and A records signed with TSIG (RFC 2136, RFC 8945).
 const (
+	dnsTypeA     = 1
 	dnsTypeSOA   = 6
 	dnsTypeTXT   = 16
 	dnsTypeTSIG  = 250
@@ -51,35 +53,48 @@ type dnsZone struct {
 
 // addTXT adds a TXT record with one value to the zone.
 func (z dnsZone) addTXT(ctx context.Context, name, value string) error {
-	return z.update(ctx, name, value, dnsClassIN, 60)
+	return z.update(ctx, name, txtRecord(name, value, dnsClassIN, 60))
 }
 
 // removeTXT removes a name's TXT record of one value from the zone.
 func (z dnsZone) removeTXT(ctx context.Context, name, value string) error {
-	return z.update(ctx, name, value, dnsClassNone, 0)
+	return z.update(ctx, name, txtRecord(name, value, dnsClassNone, 0))
 }
 
-// update sends a signed update of one TXT record, again when no answer comes: an update repeated changes nothing.
-func (z dnsZone) update(ctx context.Context, name, value string, class uint16, ttl uint32) error {
+// pointNames has each name hold one A record of an address, in place of those it held, or none when the address is the
+// zero one.
+func pointNames(ctx context.Context, z dnsZone, names []string, to netip.Addr) error {
+	var changes [][]byte
+	for _, name := range names {
+		changes = append(changes, dnsRecord(name, dnsTypeA, dnsClassAny, 0, nil))
+		if to.IsValid() {
+			changes = append(changes, dnsRecord(name, dnsTypeA, dnsClassIN, 60, to.AsSlice()))
+		}
+	}
+	return z.update(ctx, strings.Join(names, ", "), changes...)
+}
+
+// update sends a signed update of what is named, again when no answer comes: an update repeated changes nothing.
+func (z dnsZone) update(ctx context.Context, named string, changes ...[]byte) error {
 	secret, err := base64.StdEncoding.DecodeString(z.Secret)
 	if err != nil {
 		return fail(protocol.CodeInternal, "the record holds no valid TSIG secret for the zone %s", z.Name)
 	}
 	var id [2]byte
 	_, _ = rand.Read(id[:])
-	message := signTSIG(txtUpdate(binary.BigEndian.Uint16(id[:]), z.Name, name, value, class, ttl), z.KeyName, secret, time.Now())
+	message := signTSIG(zoneUpdate(binary.BigEndian.Uint16(id[:]), z.Name, changes), z.KeyName, secret, time.Now())
 	ctx, cancel := context.WithTimeout(ctx, dnsUpdateLimit)
 	defer cancel()
 	for {
 		answer, err := exchange(ctx, z.At, message)
 		if err == nil {
 			if rcode := answer[3] & 0x0f; rcode != 0 {
-				return fail(protocol.CodeInternal, "the DNS service on %s refused the update of %s: response code %d", z.At, name, rcode)
+				return fail(protocol.CodeInternal, "the DNS service on %s refused the update of %s: response code %d", z.At, named, rcode)
 			}
 			return nil
 		}
 		if ctx.Err() != nil {
-			return fail(protocol.CodeInternal, "the DNS service on %s did not answer the update of %s: %v", z.At, name, err)
+			return fail(protocol.CodeInternal, "the DNS service on %s did not answer the update of %s: %v", z.At, named, err)
 		}
 	}
 }
@@ -135,16 +150,21 @@ func dnsRecord(name string, kind, class uint16, ttl uint32, data []byte) []byte 
 	return append(b, data...)
 }
 
-// txtUpdate is an unsigned update of one TXT record in a zone; class says whether it adds or removes the value.
-func txtUpdate(id uint16, zone, name, value string, class uint16, ttl uint32) []byte {
+// txtRecord is a change of one TXT record; class says whether it adds or removes the value.
+func txtRecord(name, value string, class uint16, ttl uint32) []byte {
+	return dnsRecord(name, dnsTypeTXT, class, ttl, append([]byte{byte(len(value))}, value...))
+}
+
+// zoneUpdate is an unsigned update of a zone: no prerequisite, and the changes in their order.
+func zoneUpdate(id uint16, zone string, changes [][]byte) []byte {
 	var b []byte
-	for _, v := range []uint16{id, dnsUpdate << 11, 1, 0, 1, 0} { // one zone, no prerequisite, one update, nothing more
+	for _, v := range []uint16{id, dnsUpdate << 11, 1, 0, uint16(len(changes)), 0} {
 		b = binary.BigEndian.AppendUint16(b, v)
 	}
 	b = append(b, dnsName(zone)...)
 	b = binary.BigEndian.AppendUint16(b, dnsTypeSOA)
 	b = binary.BigEndian.AppendUint16(b, dnsClassIN)
-	return append(b, dnsRecord(name, dnsTypeTXT, class, ttl, append([]byte{byte(len(value))}, value...))...)
+	return slices.Concat(b, slices.Concat(changes...))
 }
 
 // signTSIG signs a message that carries no additional record with a TSIG key.

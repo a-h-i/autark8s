@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"net"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -23,6 +24,7 @@ type updatedZone struct {
 	dnsZone
 	mu  sync.Mutex
 	txt map[string][]string
+	a   map[string]netip.Addr
 	// drop is how many updates to leave unanswered.
 	drop int
 }
@@ -35,7 +37,7 @@ func newUpdatedZone(t *testing.T, name string) *updatedZone {
 	}
 	t.Cleanup(func() { _ = conn.Close() })
 	z := &updatedZone{dnsZone: dnsZone{At: conn.LocalAddr().(*net.UDPAddr).AddrPort(), Name: name, KeyName: "dev", Secret: newTSIGSecret()},
-		txt: map[string][]string{}}
+		txt: map[string][]string{}, a: map[string]netip.Addr{}}
 	go func() {
 		buffer := make([]byte, 4096)
 		for {
@@ -88,10 +90,18 @@ func (z *updatedZone) take(message []byte) (rcode byte, answered bool) {
 	w := &wire{b: message, at: 12}
 	zone := w.name()
 	w.take(4)
-	name := w.name()
-	kind, class := w.u16(), w.u16()
-	w.take(4)
-	data := w.take(int(w.u16()))
+	type change struct {
+		name        string
+		kind, class uint16
+		data        []byte
+	}
+	var changes []change
+	for range binary.BigEndian.Uint16(message[8:]) {
+		c := change{name: w.name(), kind: w.u16(), class: w.u16()}
+		w.take(4)
+		c.data = w.take(int(w.u16()))
+		changes = append(changes, c)
+	}
 	unsigned := slices.Clone(message[:w.at])
 	binary.BigEndian.PutUint16(unsigned[10:], 0)
 	key := w.name()
@@ -109,14 +119,22 @@ func (z *updatedZone) take(message []byte) (rcode byte, answered bool) {
 	if key != z.KeyName || algorithm != "hmac-sha256" || !hmac.Equal(mac, sum.Sum(nil)) || time.Since(time.Unix(int64(seconds), 0)).Abs() > time.Minute {
 		return notAuth, true
 	}
-	if zone != z.Name || !strings.HasSuffix(name, "."+zone) || kind != dnsTypeTXT {
-		return refused, true
-	}
-	value := string(data[1 : 1+data[0]])
-	if class == dnsClassIN {
-		z.txt[name] = append(z.txt[name], value)
-	} else {
-		z.txt[name] = slices.DeleteFunc(z.txt[name], func(v string) bool { return v == value })
+	for _, c := range changes {
+		if zone != z.Name || !strings.HasSuffix(c.name, "."+zone) {
+			return refused, true
+		}
+		switch {
+		case c.kind == dnsTypeTXT && c.class == dnsClassIN:
+			z.txt[c.name] = append(z.txt[c.name], string(c.data[1:1+c.data[0]]))
+		case c.kind == dnsTypeTXT && c.class == dnsClassNone:
+			z.txt[c.name] = slices.DeleteFunc(z.txt[c.name], func(v string) bool { return v == string(c.data[1:1+c.data[0]]) })
+		case c.kind == dnsTypeA && c.class == dnsClassAny && len(c.data) == 0:
+			delete(z.a, c.name)
+		case c.kind == dnsTypeA && c.class == dnsClassIN && !z.a[c.name].IsValid():
+			z.a[c.name], _ = netip.AddrFromSlice(c.data)
+		default:
+			return refused, true
+		}
 	}
 	return 0, true
 }
@@ -152,5 +170,25 @@ func TestAnUpdateAddsAndRemovesOneValueWithTheZonesKey(t *testing.T) {
 	}
 	if err := server.addTXT(ctx, "_acme-challenge.ops.internal", "five"); err == nil || !strings.Contains(err.Error(), "response code 5") {
 		t.Errorf("an update outside the zone: %v", err)
+	}
+}
+
+func TestNamesPointToOneAddressUntilTheyPointNowhere(t *testing.T) {
+	ctx := context.Background()
+	server := newUpdatedZone(t, "dev.internal")
+	names := []string{"s3.dev.internal", "*.s3.dev.internal"}
+	held := func() []netip.Addr {
+		server.mu.Lock()
+		defer server.mu.Unlock()
+		return []netip.Addr{server.a[names[0]], server.a[names[1]]}
+	}
+	for _, text := range []string{"198.51.100.1", "203.0.113.1", "203.0.113.1"} {
+		to := netip.MustParseAddr(text)
+		if err := pointNames(ctx, server.dnsZone, names, to); err != nil || !slices.Equal(held(), []netip.Addr{to, to}) {
+			t.Errorf("pointed to %s the names hold %v, %v", to, held(), err)
+		}
+	}
+	if err := pointNames(ctx, server.dnsZone, names, netip.Addr{}); err != nil || !slices.Equal(held(), make([]netip.Addr, 2)) {
+		t.Errorf("pointed nowhere the names hold %v, %v", held(), err)
 	}
 }

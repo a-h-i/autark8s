@@ -220,6 +220,53 @@ func TestTheRecordIsTheUsersAloneWhateverTheUmask(t *testing.T) {
 	}
 }
 
+func TestARecordFromBeforeTheS3ServiceKeepsItsServicesAndTheirCertificates(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	db, err := sql.Open("sqlite", filepath.Join(dir, "engine.db")+"?_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	statements := append(slices.Clone(migrations[:7]),
+		"PRAGMA user_version = 7",
+		"INSERT INTO namespaces (name, network, state) VALUES ('dev', 0, 'created')",
+		"INSERT INTO services (namespace, kind, secret) VALUES ('dev', 'dns', 'ZG5z')",
+		"INSERT INTO services (namespace, kind, secret, failed) VALUES ('dev', 'git', 'Z2l0', 1)",
+		"INSERT INTO services (namespace, kind, secret, ca_certificate) VALUES ('dev', 'acme', 'YWNtZQ==', x'01')",
+		"INSERT INTO zones (zone, namespace, kind) VALUES ('dev.internal', 'dev', 'dns')",
+		"INSERT INTO repositories (namespace, kind, name, state) VALUES ('dev', 'git', 'app', 'removing')",
+		"INSERT INTO git_keys (namespace, kind, name, key, access) VALUES ('dev', 'git', 'me', 'ssh-ed25519 AAAA', 'write')",
+		"INSERT INTO certificates (namespace, kind, key, chain) VALUES ('dev', 'git', x'02', x'03')")
+	for _, statement := range statements {
+		if _, err := db.ExecContext(ctx, statement); err != nil {
+			t.Fatalf("%s: %v", statement, err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store, err := OpenStore(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	want := []serviceRecord{{Namespace: "dev", Kind: protocol.ServiceACME, Secret: "YWNtZQ==", CACertificate: []byte{1}},
+		{Namespace: "dev", Kind: protocol.ServiceDNS, Secret: "ZG5z", Zones: []string{"dev.internal"}},
+		{Namespace: "dev", Kind: protocol.ServiceGit, Secret: "Z2l0", Failed: true}}
+	if services, err := store.services(ctx, "dev"); err != nil || !reflect.DeepEqual(services, want) {
+		t.Errorf("the services after the migration: %+v, %v", services, err)
+	}
+	if repositories, err := store.repositories(ctx, "dev"); err != nil || !slices.Equal(repositories, []repositoryRecord{{"app", repositoryRemoving}}) {
+		t.Errorf("the repositories after the migration: %v, %v", repositories, err)
+	}
+	if keys, err := store.gitKeys(ctx, "dev"); err != nil || !slices.Equal(keys, []gitKeyRecord{{"me", "ssh-ed25519 AAAA", protocol.GitWrite}}) {
+		t.Errorf("the Git keys after the migration: %v, %v", keys, err)
+	}
+	if certificate, found, err := store.certificate(ctx, "dev", protocol.ServiceGit); err != nil || !found || !reflect.DeepEqual(certificate, certificateRecord{Key: []byte{2}, Chain: []byte{3}}) {
+		t.Errorf("the certificate after the migration: %+v, %t, %v", certificate, found, err)
+	}
+}
+
 func TestARecordFromBeforeTheACMEServiceKeepsItsServices(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()

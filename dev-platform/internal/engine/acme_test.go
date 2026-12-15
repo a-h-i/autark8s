@@ -525,3 +525,11 @@ func TestTheACMEKeysAreInNoAnswerOrFailure(t *testing.T) {
 		}
 	}
 }
+
+func TestACertificateIsOrderedInTheClosestZoneOfItsNames(t *testing.T) {
+	for _, zones := range [][]string{{"dev.internal", "s3.dev.internal"}, {"s3.dev.internal", "dev.internal"}} {
+		if zone, err := zoneOf(zones, []string{"s3.dev.internal", "*.s3.dev.internal"}); err != nil || zone != "s3.dev.internal" {
+			t.Errorf("of %v: %s, %v", zones, zone, err)
+		}
+	}
+}
