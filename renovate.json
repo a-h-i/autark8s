@@ -213,6 +213,12 @@
       "dependencyDashboardApproval": true
     },
     {
+      "description": "Fedora's registry tags the next release while it is still Rawhide: its PR only when asked for by name",
+      "matchDepNames": ["registry.fedoraproject.org/fedora"],
+      "matchUpdateTypes": ["major"],
+      "dependencyDashboardApproval": true
+    },
+    {
       "description": "The clusters' Kubernetes version, the kube-apiserver image the Talos validation runs, and kubectl: one pull request",
       "matchDepNames": ["kubernetes/kubernetes", "registry.k8s.io/kube-apiserver", "kubectl"],
       "groupName": "kubernetes"
