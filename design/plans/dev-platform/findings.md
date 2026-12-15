@@ -359,4 +359,14 @@ Found while building it (#516, 2026-12-15):
 - **step-ca's name policy:** it is read from `authority.policy` alone, and ignored on a provisioner in the file. `*.<zone>` holds one label, and an empty list allows every name. A template of the provisioner's that calls `fail` refuses any other name when the order is finalized, with every challenge valid.
 - **pasta gives a container the workstation's own address** by default. With only a gateway's address on the workstation and no route, connections from outside the container then time out; with a fixed link-local address they arrive.
 
-Not tried: an address through OpenTofu; a renewal after a certificate's real lifetime; step-ca renewing its endpoint's certificate.
+Renewal with short lifetimes, tried in real time on the test laptop (#516, 2026-12-15), with no clock moved:
+
+- **How the lifetimes were shortened,** for that run alone:
+  - Its endpoint's: no setting does it, since 24 hours is fixed in step-ca's code. step-ca 0.30.2 was built from its source with that one value set to 5 minutes; the code that renews was as released.
+  - The certificates it issues: the engine's lifetime, the default and the most, set to 5 minutes, and the 10 days before the end at which the engine replaces one set to 100 seconds, the same third.
+  - step-ca dates each certificate a minute back, so each reads as 6 minutes long.
+- **step-ca renews its endpoint's certificate** with about a third of its life left, with no restart. Over 13 minutes it served five, each with a new serial and new dates. A new connection every 5 seconds, 154 in all, with curl and the system trust store alone, was accepted each time, also after the first two certificates had expired. A client then still got a certificate, under the same CA.
+- **The engine replaces a certificate that expired.** As at a service's start, it kept the first with 2 minutes left. Ten seconds after that one's end, when curl refused it, the engine got another with a new key. It replaced that one, still valid, with 90 seconds left, and curl accepted the third.
+- **Not shown by it:** the released image over its 24 hours, and the engine's 30 days.
+
+Not tried: an address through OpenTofu.

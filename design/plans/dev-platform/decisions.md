@@ -221,7 +221,8 @@ A changed decision is edited in place. Its old form goes under "Rejected" only w
   - **No new request:** `acme` is a kind in the requests every service has. `service show acme` adds the directory's URL and the root.
   - **`service rm acme` removes the CA and the accounts,** and what was issued is accepted until it ends: nothing revokes it. dev-platform/README.md says so.
   - **`ca rm` is unchanged:** it is refused while a namespace exists, so no ACME service can be there. When `ca show` replaces a broken CA, a running ACME service issues under the old one until its next start.
-- **Not proven (#516):** step-ca renewing its own endpoint's certificate, which lasts 24 hours whatever its settings; a certificate's replacement after its real lifetime, which the proof reaches by moving the engine's clock; Debian and Ubuntu.
+- **Proven once, with lifetimes of 5 minutes (#516):** step-ca renews its own endpoint's certificate, and the engine replaces a certificate that expired, both in real time (findings.md, "step-ca below the engine's intermediate, tried"). The live proof in the repository moves the engine's clock instead.
+- **Not proven (#516):** Debian and Ubuntu.
 - **Needs from autark8s:** the issuer's ACME server and CA bundle as settings (#147), the `rfc2136` variant (#146), and trust for a private root in a cluster (#456).
 
 ## The root daemon
