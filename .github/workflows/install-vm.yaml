@@ -39,6 +39,7 @@ on:
       - autark8s-tools/bin/autark8s-prove-mirror
       - autark8s-tools/share/schemas/**
       - tests/host-vm/**
+      - "!tests/host-vm/base-image"
       - "!tests/host-vm/run"
       - "!tests/host-vm/verify"
       - selinux/**

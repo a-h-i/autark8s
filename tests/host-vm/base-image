@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: tests/host-vm/base-image <git-ref> [--rebuild | --path]
+#
+# Prints the folder of the image of a host that <git-ref> installed, building it
+# first when the cache has none. That commit's own tests/host-vm/image makes it, from a
+# copy of its tree, with the working tree's tools (mise); the options are that script's.
+# A <git-ref> whose install can't run in a VM gets the working tree's image.
+set -euo pipefail
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+root=$(cd -- "$here/../.." && pwd -P)
+source "$here/vm.sh"
+
+[[ $# -ge 1 && $1 != -* ]] || vm_die "usage: tests/host-vm/base-image <git-ref> [--rebuild | --path]"
+base=$1
+shift
+git -C "$root" rev-parse --verify --quiet "$base^{commit}" >/dev/null || vm_die "no commit $base in this repository"
+
+if ! git -C "$root" cat-file -e "$base:tests/host-vm/tree.sh" 2>/dev/null; then
+  vm_say "the install playbook of $base can't run in a VM: this tree installs the host"
+  exec "$here/image" "$@"
+fi
+cache=${HOST_VM_CACHE:-$root/.cache/host-vm}
+mkdir -p "$cache"
+source=$(mktemp -d "$cache/source.XXXXXX")
+trap 'rm -rf "$source"' EXIT
+git -C "$root" archive "$base" | tar -C "$source" -xf -
+vm_say "the host is one that the install playbook of $base installed"
+HOST_VM_CACHE=$cache "$source/tests/host-vm/image" "$@"

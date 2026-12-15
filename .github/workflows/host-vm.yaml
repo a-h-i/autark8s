@@ -2,7 +2,8 @@ name: host-vm
 # Runs the host playbook against a throwaway VM (tests/host-vm/run): on a host that was
 # just installed, on one that the base commit installed and nothing has set up, and on
 # one that the base commit set up. The VM is the image the install
-# playbook makes (tests/host-vm/image), built here only when no cache holds it. A change
+# playbook makes (tests/host-vm/image), this commit's or the base commit's (tests/host-vm/base-image),
+# each built here only when no cache holds it. A change
 # to the install runs this workflow too, beside install-vm: the host playbook must still
 # set up what the install makes. The VM gets a host's packages as the commit builds them, signed
 # with a key made in the job (tests/host-vm/repo.sh), so a change to them runs this workflow too. A release run (release.yaml) starts the upgrade tests from the
@@ -76,12 +77,18 @@ jobs:
   base:
     runs-on: ubuntu-latest
     outputs:
-      release-base: ${{ steps.release.outputs.base }}
       skip: ${{ steps.release.outputs.skip }}
+      base: ${{ steps.base.outputs.base }}
+      head-image: ${{ steps.images.outputs.head }}
+      base-image: ${{ steps.images.outputs.base }}
+      trees: ${{ steps.images.outputs.trees }}
+      week: ${{ steps.images.outputs.week }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+          fetch-tags: true
       - name: The highest published full release, below the tag on a release run
         id: release
         env:
@@ -102,25 +109,73 @@ jobs:
           else
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
+      - name: The commit the upgrade tests start from
+        id: base
+        if: steps.release.outputs.skip != 'true'
+        env:
+          BASE: ${{ steps.release.outputs.base || inputs.base || github.event.pull_request.base.sha || github.event.before }}
+          RELEASE_BASE: ${{ steps.release.outputs.base }}
+        run: |
+          # A new branch and a run started by hand name no earlier commit; a rewritten history names one that is gone.
+          if [[ -z $BASE || $BASE == 0000000000000000000000000000000000000000 ]]; then
+            BASE=HEAD^
+          elif ! git cat-file -e "$BASE^{commit}" 2> /dev/null; then
+            if [[ -n $RELEASE_BASE ]]; then
+              echo "::error::the last release $BASE is not in this checkout"
+              exit 1
+            fi
+            echo "::warning::the base commit $BASE is not in this checkout; the base is the commit before this one"
+            BASE=HEAD^
+          fi
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+      - name: KVM and QEMU
+        if: steps.release.outputs.skip != 'true'
+        run: |
+          [[ -e /dev/kvm ]] || { echo "::error::this runner has no /dev/kvm, which the host VM test needs"; exit 1; }
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends qemu-system-x86 qemu-utils ovmf
+      # The week is part of an image's cache key, so the image follows AlmaLinux.
+      - name: The images the tests need, named by their own commit's script
+        id: images
+        if: steps.release.outputs.skip != 'true'
+        env:
+          BASE: ${{ steps.base.outputs.base }}
+        run: |
+          head=$(tests/host-vm/image --path)
+          base=$(tests/host-vm/base-image "$BASE" --path)
+          trees='["head", "base"]'
+          [[ $head != "$base" ]] || trees='["head"]'
+          {
+            echo "head=${head##*/}"
+            echo "base=${base##*/}"
+            echo "trees=$trees"
+            echo "week=$(date +%G-%V)"
+          } >> "$GITHUB_OUTPUT"
   image:
     needs: base
     if: needs.base.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    outputs:
-      key: ${{ steps.key.outputs.key }}
+    strategy:
+      fail-fast: false
+      matrix:
+        tree: ${{ fromJSON(needs.base.outputs.trees) }}
+    env:
+      IMAGE: ${{ needs.base.outputs[format('{0}-image', matrix.tree)] }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: The image's cache key, new each week so the image follows AlmaLinux
-        id: key
-        run: echo "key=host-vm-image-${{ hashFiles('ansible/ansible_collections/autark8s/host/roles/install/**', 'ansible/ansible_collections/autark8s/host/playbooks/install.yml', 'ansible/ansible_collections/autark8s/host/plugins/filter/**', 'autark8s-tools/lib/inventory', 'ansible/requirements.yml', 'mise.toml', 'mise.lock', 'autark8s-tools/lib/lib.sh', 'cli/go.mod', 'cli/go.sum', 'cli/autark8s/*.go', 'cli/autark8s/cmd/*.go', 'cli/autark8s/cmd/host/**', 'cli/autark8s/cmd/flags/**', 'cli/autark8s/cmd/interact/**', 'cli/autark8s/cmd/report/**', 'cli/internal/ansible/**', 'cli/internal/buildinfo/**', 'cli/internal/component/**', 'cli/internal/homepath/**', 'cli/internal/kustomization/**', 'cli/internal/openssh/**', 'cli/internal/project/**', 'cli/internal/release/**', 'cli/internal/secrets/**', 'cli/internal/topology/**', 'cli/internal/unlock/**', 'cli/internal/yamledit/**', 'tests/host-vm/image', 'tests/host-vm/installer.sh', 'tests/host-vm/check-install', 'tests/host-vm/vm.sh', 'tests/host-vm/tree.sh', 'tests/host-vm/repo.sh', 'packaging/**', 'selinux/**', 'images/alma-build-tools/**', 'tests/host-vm/fixture/topology/**', 'tests/host-vm/fixture/vars.yml') }}-$(date +%G-%V)" >> "$GITHUB_OUTPUT"
+          fetch-depth: 0
+          fetch-tags: true
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: cache
         with:
-          path: .cache/host-vm/image
-          key: ${{ steps.key.outputs.key }}
+          path: .cache/host-vm/image/${{ env.IMAGE }}
+          key: host-vm-image-${{ env.IMAGE }}-${{ needs.base.outputs.week }}
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         if: steps.cache.outputs.cache-hit != 'true'
         with:
@@ -143,13 +198,19 @@ jobs:
       - name: Build the image with the install playbook
         if: steps.cache.outputs.cache-hit != 'true'
         env:
+          TREE: ${{ matrix.tree }}
+          BASE: ${{ needs.base.outputs.base }}
           IMAGE_RUNTIME: docker
-        run: tests/host-vm/image
+        run: |
+          if [[ $TREE == base ]]; then
+            exec tests/host-vm/base-image "$BASE"
+          fi
+          exec tests/host-vm/image
       - name: Keep the logs of a failed build
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: host-vm-image-logs
+          name: host-vm-image-${{ matrix.tree }}-logs
           path: .cache/host-vm/image/failed/*.log
           include-hidden-files: true
   run:
@@ -161,6 +222,8 @@ jobs:
       fail-fast: false
       matrix:
         scenario: ${{ (inputs.release_tag || inputs.last_release) && fromJSON('["fresh-base", "upgrade"]') || fromJSON('["fresh", "fresh-base", "upgrade"]') }}
+    env:
+      IMAGE: ${{ matrix.scenario == 'fresh' && needs.base.outputs.head-image || needs.base.outputs.base-image }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -173,8 +236,8 @@ jobs:
           install_args: --locked
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: .cache/host-vm/image
-          key: ${{ needs.image.outputs.key }}
+          path: .cache/host-vm/image/${{ env.IMAGE }}
+          key: host-vm-image-${{ env.IMAGE }}-${{ needs.base.outputs.week }}
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .cache/host-vm/collections
@@ -190,25 +253,13 @@ jobs:
       - name: Run the host playbook against a VM
         env:
           SCENARIO: ${{ matrix.scenario }}
-          BASE: ${{ needs.base.outputs.release-base || inputs.base || github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ needs.base.outputs.base }}
           NO_CHANGE: ${{ inputs.no_change }}
-          RELEASE_BASE: ${{ needs.base.outputs.release-base }}
           GH_TOKEN: ${{ github.token }}
           IMAGE_RUNTIME: docker
         run: |
           if [[ $SCENARIO == fresh ]]; then
             exec tests/host-vm/run fresh
-          fi
-          # A new branch and a run started by hand name no earlier commit; a rewritten history names one that is gone.
-          if [[ -z $BASE || $BASE == 0000000000000000000000000000000000000000 ]]; then
-            BASE=HEAD^
-          elif ! git cat-file -e "$BASE^{commit}" 2> /dev/null; then
-            if [[ -n $RELEASE_BASE ]]; then
-              echo "::error::the last release $BASE is not in this checkout"
-              exit 1
-            fi
-            echo "::warning::the base commit $BASE is not in this checkout; the base is the commit before this one"
-            BASE=HEAD^
           fi
           if [[ $SCENARIO == fresh-base ]]; then
             exec tests/host-vm/run fresh --base "$BASE"
