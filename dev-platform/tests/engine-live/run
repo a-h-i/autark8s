@@ -153,7 +153,6 @@ a_gateway=198.51.100.1/24 b_gateway=203.0.113.1/24
 vlan=4000 va_gateway=192.0.2.129/25 vb_gateway=192.0.2.1/25
 s1_vlan=192.0.2.11/25 s4_vlan=192.0.2.12/25 s5_vlan=192.0.2.13/25 s3_vlan=192.0.2.130/25
 cache=${HOST_VM_CACHE:-$root/.cache/host-vm}/engine-live
-debian=https://cloud.debian.org/images/cloud/trixie/latest
 key=$state/id_ed25519
 made_servers=()
 dns_image=$(sed -n 's/^const DNSImage = "\(.*\)"$/\1/p' "$module/internal/engine/dns.go")
@@ -179,6 +178,8 @@ die() {
 source "$module/tests/lib/netd.sh"
 # shellcheck source=dev-platform/tests/lib/live-lock.sh
 source "$module/tests/lib/live-lock.sh"
+# shellcheck source=dev-platform/tests/lib/image.sh
+source "$module/tests/lib/image.sh"
 
 pass() {
   passed=$((passed + 1))
@@ -365,28 +366,6 @@ networks_left() {
   for alias in /sys/class/net/a8s*/ifalias; do
     [[ -r $alias && $(<"$alias") == "autark8s-dev network uid=$UID" ]] && basename "$(dirname "$alias")"
   done
-}
-
-# fetch_debian: prints the path of Debian 13's generic cloud image in the cache, fetched when missing or changed,
-# and checked against Debian's published SHA-512 sums.
-fetch_debian() {
-  local name=debian-13-genericcloud-amd64.qcow2 sum
-  mkdir -p "$cache" || return 1
-  curl --silent --show-error --fail --location --proto '=https' --proto-redir '=https' \
-    -o "$cache/SHA512SUMS" "$debian/SHA512SUMS" >&2 || return 1
-  sum=$(awk -v name="$name" '$2 == name { print $1 }' "$cache/SHA512SUMS")
-  [[ -n $sum ]] || {
-    echo "engine-live: $debian/SHA512SUMS has no $name" >&2
-    return 1
-  }
-  if ! echo "$sum  $cache/$name" | sha512sum --check --status 2>/dev/null; then
-    echo "engine-live: fetching $debian/$name" >&2
-    curl --silent --show-error --fail --location --proto '=https' --proto-redir '=https' \
-      -o "$cache/$name.part" "$debian/$name" >&2 || return 1
-    echo "$sum  $cache/$name.part" | sha512sum --check --quiet >&2 || return 1
-    mv "$cache/$name.part" "$cache/$name" || return 1
-  fi
-  echo "$cache/$name"
 }
 
 # create_server <namespace> <name> <address> <MAC> <memory MiB> <CPUs> <drive...>: creates a server from the image,

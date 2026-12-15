@@ -1,0 +1,522 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: dev-platform/tests/acme-live/run [--replace]
+#
+# Proves a namespace's ACME service on this Fedora workstation, with the real network daemon, step-ca and BIND. Run it
+# as yourself: it calls `sudo` to install and remove the network daemon, and to make the group autark8s-dev and add you
+# to it when needed. The network daemon puts your root in this workstation's trust store, and the run takes it out.
+#
+# It runs its own engine, with its record in a folder of its own, started with `sg autark8s-dev` through
+# systemd-socket-activate on the engine's socket, and the real CLI. It makes two namespaces, acme-live-a and
+# acme-live-b, each with a zone, and one server. No client is told of a CA: each trusts the system trust store. It
+# checks:
+#
+# - a new namespace has no ACME service, and its DNS service listens on its gateway alone; `service start acme` starts
+#   one, on port 8443 of the gateway, and `service show` prints its directory and the root `ca show` prints
+# - nothing but the ACME provisioner is open, from the first moment the service answers on, and again at the end: every
+#   admin path, the paths that sign, renew and rekey with a token, SSH's and SCEP's are refused, and one provisioner is
+#   listed
+# - an ACME client with the namespace's TSIG key gets a certificate for a name, and one for a wildcard; each has the
+#   three certificates below the root in its file, the names alone, and lasts 30 days
+# - curl and a Go program accept a test server that serves each, and refuse it for a name the certificate does not hold
+# - no certificate is issued for a name outside `.internal`, for a name of the second namespace's zone whose record is
+#   there, for an address, and for a name of its own zone with no challenge answered
+# - the ACME service's lookups are answered from the namespace's zones alone; the workstation resolves the zone as before
+# - the DNS service started again alone, then the ACME service alone: a certificate is issued after each, the CA is the
+#   same, and the service knows an account made before
+# - its network removed behind the engine and made again, as after a restart of the workstation: the same three
+# - the engine gets a certificate for names of its own, a wildcard among them, keeps it while it has 10 days left, and
+#   gets a new one after; curl accepts a test server that serves it
+# - a server of the namespace reads the directory through its gateway, given the root
+# - stopping the DNS service stops the ACME service, and starting it starts both
+# - `service rm acme` removes its unit, container, files and listeners; started again it has a new CA and knows no
+#   account; removing the namespace removes it; the trust store is as before the run
+#
+# Not here: step-ca renewing the certificate of its own endpoint, which lasts 24 hours.
+#
+# It refuses to run over an installed network daemon, which it would replace and remove; `--replace` lets it. The
+# server boots the image in SERVER_IMAGE, or Debian 13's generic cloud image, which it fetches into .cache/host-vm or
+# $HOST_VM_CACHE. It pulls the services' images when they are missing. It needs Go, curl, jq, KVM, QEMU, OVMF, ssh,
+# openssl, Podman, nsupdate, dig, resolvectl, sg, systemd-socket-activate, and `net.ipv4.ip_forward` set to 1. Its
+# files are in `.cache/acme-live`. While another live proof runs on the workstation, it says who holds the lock in
+# dev-platform/tests/lib/live-lock.sh and ends before it changes anything.
+set -uo pipefail
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+module=$(cd -- "$here/../.." && pwd -P)
+root=$(cd -- "$module/.." && pwd -P)
+
+replace=false
+for option in "$@"; do
+  case $option in
+    --replace) replace=true ;;
+    *)
+      echo "usage: dev-platform/tests/acme-live/run [--replace]" >&2
+      exit 2
+      ;;
+  esac
+done
+
+state=$root/.cache/acme-live
+record=$state/state/autark8s-dev
+work=$state/work
+engine_socket=${XDG_RUNTIME_DIR:-}/autark8s-dev/engine.sock
+cache=${HOST_VM_CACHE:-$root/.cache/host-vm}/engine-live
+anchors=/etc/pki/ca-trust/source/anchors
+a=acme-live-a b=acme-live-b
+a_gateway=198.51.100.1/24 b_gateway=203.0.113.1/24
+za=$a.internal zb=$b.internal
+server_address=198.51.100.10
+key=$work/id_ed25519
+acme_image=$(sed -n 's/^const ACMEImage = "\(.*\)"$/\1/p' "$module/internal/engine/acme.go")
+acme_port=$(sed -n 's/^const ACMEPort = \([0-9]*\)$/\1/p' "$module/internal/engine/acme.go")
+lookup_port=$(sed -n 's/^const acmeLookupPort = \([0-9]*\)$/\1/p' "$module/internal/engine/acme.go")
+dns_image=$(sed -n 's/^const DNSImage = "\(.*\)"$/\1/p' "$module/internal/engine/dns.go")
+dns_port=$(sed -n 's/^const DNSPort = \([0-9]*\)$/\1/p' "$module/internal/engine/dns.go")
+at=${a_gateway%/*}:$acme_port
+directory=https://$at/acme/acme/directory
+passed=0 failed=0
+server_pid='' engine_pid='' made_server=''
+
+say() { echo "acme-live: $*"; }
+die() {
+  echo "acme-live: $*" >&2
+  exit 1
+}
+
+# shellcheck source=dev-platform/tests/lib/netd.sh
+source "$module/tests/lib/netd.sh"
+# shellcheck source=dev-platform/tests/lib/live-lock.sh
+source "$module/tests/lib/live-lock.sh"
+# shellcheck source=dev-platform/tests/lib/image.sh
+source "$module/tests/lib/image.sh"
+
+pass() {
+  passed=$((passed + 1))
+  echo "ok    $*"
+}
+
+fail() {
+  failed=$((failed + 1))
+  echo "FAIL  $*"
+}
+
+# check <what> <command...>: passes when the command succeeds; its output is kept in last.log.
+check() {
+  local what=$1
+  shift
+  if "$@" >"$state/last.log" 2>&1; then
+    pass "$what"
+  else
+    fail "$what"
+    sed 's/^/      /' "$state/last.log" | tail -20
+  fi
+}
+
+# refuses <what> <command...>: passes when the command fails.
+refuses() {
+  local what=$1
+  shift
+  if "$@" >"$state/last.log" 2>&1; then
+    fail "$what"
+    sed 's/^/      /' "$state/last.log" | tail -5
+  else
+    pass "$what"
+  fi
+}
+
+# detail: shows what the last check printed.
+detail() { sed 's/^/      /' "$state/last.log"; }
+
+# gate <stage>: ends the run when a check has failed so far; the exit trap cleans up.
+gate() {
+  ((failed == 0)) || die "stopping: $failed failed by the end of $1"
+}
+
+# no_ca_env <command...>: runs a command without any variable that names CA certificates.
+no_ca_env() {
+  env -u SSL_CERT_FILE -u SSL_CERT_DIR -u CURL_CA_BUNDLE -u REQUESTS_CA_BUNDLE "$@"
+}
+
+helper() { no_ca_env "$state/acmehelper" "$@"; }
+
+engine_runs() {
+  [[ -n $engine_pid ]] && kill -0 "$engine_pid" 2>/dev/null
+}
+
+start_engine() {
+  local command deadline=$((SECONDS + 15))
+  [[ -d ${engine_socket%/*} ]] || mkdir -m 0700 "${engine_socket%/*}" || return 1
+  rm -f "$engine_socket"
+  command="umask 077; exec $(printf '%q ' systemd-socket-activate --now --listen="$engine_socket" --setenv=HOME --setenv=PATH \
+    --setenv=XDG_RUNTIME_DIR --setenv=XDG_STATE_HOME="$state/state" "$state/autark8s-dev-engined")"
+  sg "$group" -c "$command" >>"$state/engine.log" 2>&1 &
+  engine_pid=$!
+  until [[ -S $engine_socket ]]; do
+    ((SECONDS < deadline)) && engine_runs || return 1
+    sleep 0.2
+  done
+}
+
+stop_engine() {
+  engine_runs || return 0
+  kill "$engine_pid"
+  for _ in {1..50}; do
+    engine_runs || return 0
+    sleep 0.1
+  done
+  return 1
+}
+
+# keep_engine: starts the engine when it does not run: it exits when idle. Called outside a subshell, so its PID is kept.
+keep_engine() {
+  engine_runs || start_engine
+}
+
+cli() { "$state/autark8s-dev" "$@"; }
+
+# run <what> <CLI arguments...>: checks that a command of the CLI succeeds.
+run() {
+  local what=$1
+  shift
+  keep_engine
+  check "$what" cli "$@"
+}
+
+# service <kind> <field> [namespace]: a field of a namespace's service.
+service() {
+  cli service show "$1" --namespace "${3:-$a}" --json | jq -er ".$2"
+}
+
+unit_active() { systemctl --user is-active --quiet "autark8s-dev-$1-$2.service"; }
+
+# listens <address:port> <tcp|udp>: whether something on the workstation listens there.
+listens() {
+  grep -qxF -- "$1" < <(ss -H -l -n "--$2" | awk '{ print $4 }')
+}
+
+# no_lookups: whether no DNS service takes an ACME service's lookups on the loopback.
+no_lookups() {
+  ! grep -E "^127\.0\.0\.1(%lo)?:$((lookup_port / 100))[0-9][0-9]$" < <(ss -H -l -n --udp --tcp | awk '{ print $5 }')
+}
+
+# lookups_answered: whether the ACME service's lookups are answered from the first namespace's zone, within 20 seconds.
+lookups_answered() {
+  local deadline=$((SECONDS + 20))
+  until grep -q 'status: NOERROR' < <(dig +time=1 +tries=1 -p "$lookups" @127.0.0.1 SOA "$za"); do
+    ((SECONDS < deadline)) || return 1
+    sleep 0.5
+  done
+}
+
+# key_file <namespace>: writes the TSIG key `service show` prints to a file of the run's alone.
+key_file() {
+  (
+    umask 077
+    cli service show dns --namespace "$1" --json \
+      | jq -er '"key \"\(.key.name)\" { algorithm \(.key.algorithm); secret \"\(.key.secret)\"; };"' >"$work/$1.tsig"
+  )
+}
+
+# issue <out> <name...>: gets a certificate with the first namespace's key and zone.
+issue() {
+  local out=$1
+  shift
+  helper issue "$directory" "${a_gateway%/*}:$dns_port" "$za" "$work/$a.tsig" "$work/$out" "$@"
+}
+
+# only <out> <name...>: whether a certificate holds the names, nothing else about whom it is for, 30 days, and the chain.
+only() {
+  local text want days names
+  text=$(openssl x509 -in "$work/$1.pem" -noout -ext subjectAltName | tail -n +2 | tr -d ' ' | tr ',' '\n' | sort)
+  names=$(openssl x509 -in "$work/$1.pem" -noout -subject)
+  days=$((($(date -d "$(openssl x509 -in "$work/$1.pem" -noout -enddate | cut -d= -f2)" +%s) - $(date -d "$(openssl x509 -in "$work/$1.pem" -noout -startdate | cut -d= -f2)" +%s)) / 86400))
+  echo "$names; names: $(tr '\n' ' ' <<<"$text"); $days days; $(grep -c BEGIN "$work/$1.pem") certificates"
+  shift
+  want=$(printf 'DNS:%s\n' "$@" | sort)
+  [[ $text == "$want" && $days == 30 ]]
+}
+
+# chained <out>: whether a certificate's file holds it and the two CAs below the root, each signed by the next.
+chained() {
+  [[ $(grep -c BEGIN "$work/$1.pem") == 3 ]] && openssl crl2pkcs7 -nocrl -certfile "$work/$1.pem" | openssl pkcs7 -print_certs -noout \
+    && openssl verify -purpose sslserver -CAfile "$work/root.pem" -untrusted "$work/$1.pem" "$work/$1.pem"
+}
+
+# serves <out>: serves a certificate, in place of the one served before.
+serves() {
+  [[ -z $server_pid ]] || kill "$server_pid" 2>/dev/null
+  rm -f "$work/port"
+  "$state/acmehelper" serve "$work/$1.pem" "$work/$1.key" "$work/port" >"$state/server.log" 2>&1 &
+  server_pid=$!
+  for _ in {1..50}; do [[ -s $work/port ]] && return 0 || sleep 0.1; done
+  return 1
+}
+
+# curls, gets <name>: curl, or a Go program started now, reads the test server by a name, with no CA setting.
+curls() {
+  no_ca_env curl -sS --max-time 10 --connect-to "$1:$(cat "$work/port"):127.0.0.1:$(cat "$work/port")" "https://$1:$(cat "$work/port")/"
+}
+gets() { no_ca_env "$state/cahelper" get "https://$1:$(cat "$work/port")/" "$(cat "$work/port")"; }
+
+# ca_of: the fingerprint of the CA the first namespace's ACME service issues with, from the chain of its endpoint.
+ca_of() {
+  openssl s_client -connect "$at" -showcerts </dev/null 2>/dev/null \
+    | awk '/BEGIN CERT/ { n++ } n == 2 { print } /END CERT/ && n == 2 { exit }' | openssl x509 -noout -fingerprint -sha256
+}
+
+# same_after <what>: the ACME service still has its CA and account, and issues.
+same_after() {
+  check "$1, its CA is the same" test "$(ca_of)" = "$ca_a"
+  check "$1, it knows the account made before" helper known "$directory" "$work/account.key"
+  check "$1, it issues a certificate" issue again "again.$za"
+}
+
+# engine_certificates: the engine's own certificates, got with its own code on the run's record while the engine is down.
+engine_certificates() {
+  (cd "$module/internal/engine" && sg "$group" -c "$(printf '%q ' env XDG_STATE_HOME="$state/state" ACME_LIVE_NAMESPACE="$a" ACME_LIVE_ZONE="$za" \
+    ACME_LIVE_OUT="$work" "$state/engine.test" -test.run '^TestLiveCertificates$' -test.v)") | tee "$work/engine.log"
+  grep -q '^--- PASS: TestLiveCertificates' "$work/engine.log"
+}
+
+on() {
+  local address=$1
+  shift
+  ssh -F /dev/null -i "$key" -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes -o ConnectTimeout=5 \
+    -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$work/known_hosts" -o GlobalKnownHostsFile=/dev/null -o LogLevel=ERROR "root@$address" "$@"
+}
+
+# wait_ssh <address>: waits up to four minutes for a server to answer SSH.
+wait_ssh() {
+  local deadline=$((SECONDS + 240))
+  until on "$1" true; do
+    ((SECONDS < deadline)) || return 1
+    sleep 3
+  done
+}
+
+# server_reads: a server reads the directory through its gateway, with the root alone.
+server_reads() {
+  on "$server_address" 'cat >/root/root.pem' <"$work/root.pem" \
+    && on "$server_address" "curl -sS --max-time 10 --cacert /root/root.pem $directory" | jq -e .newOrder
+}
+
+# gone <namespace>: whether nothing of a namespace's ACME service is left.
+gone() {
+  [[ -z $(systemctl --user list-units --all --no-legend "autark8s-dev-acme-$1.service") ]] || return 1
+  ! podman container exists "autark8s-dev-acme-$1" || return 1
+  [[ ! -e $record/services/$1/acme ]] || return 1
+  ! listens "$at" tcp && no_lookups
+}
+
+# store_sums: the anchors of the trust store, and the sums of its bundles.
+store_sums() {
+  ls -1A "$anchors"
+  sha256sum /etc/pki/ca-trust/extracted/pem/{tls,email,objsign}-ca-bundle.pem
+}
+
+networks_left() {
+  local alias
+  for alias in /sys/class/net/a8s*/ifalias; do
+    [[ -r $alias && $(<"$alias") == "autark8s-dev network uid=$UID" ]] && basename "$(dirname "$alias")"
+  done
+}
+
+left_behind() {
+  systemctl --user list-units --all --no-legend --plain 'autark8s-dev-acme-*' 'autark8s-dev-dns-*' 'autark8s-dev-srv-*' | awk '{ print "unit " $1 }'
+  podman ps -a --format 'container {{.Names}}' --filter name='^autark8s-dev-'
+  networks_left
+  sudo nft list tables | grep 'autark8s_dev_'
+  binding_left
+  if [[ -e $binary ]]; then echo "$binary"; fi
+  find "$anchors" -name 'autark8s-dev-uid-*'
+  if [[ -e $state/state ]]; then echo "$state/state"; fi
+}
+
+cleanup() {
+  local status=$? name left
+  set +e
+  trap '' INT TERM PIPE
+  exec 1>&"$out" 2>&1
+  [[ -z $server_pid ]] || kill "$server_pid" 2>/dev/null
+  if [[ -e $record ]]; then
+    for name in "$a" "$b"; do
+      keep_engine && cli namespace rm "$name" >/dev/null 2>&1
+    done
+  fi
+  stop_engine
+  rm -f "$engine_socket"
+  if [[ -n $made_server ]]; then systemctl --user stop "autark8s-dev-$made_server.service" 2>/dev/null; fi
+  if [[ -z $(networks_left) ]]; then
+    if $installed; then remove_daemon >"$state/remove.log" 2>&1 || say "the network daemon was not fully removed: $(cat "$state/remove.log")"; fi
+    remove_group
+    rm -rf "$state/state" "$work"
+  fi
+  store_sums >"$state/store-after"
+  check "the trust store is as before the run" diff "$state/store-before" "$state/store-after"
+  left=$(left_behind)
+  check "nothing is left behind" test -z "$left"
+  [[ -z $left ]] || sed 's/^/      /' <<<"$left"
+  sudo_fresh_stop
+  ((status == 0)) || say "the run ended early, with status $status"
+  say "$passed passed, $failed failed"
+  ((failed == 0 && status == 0)) || exit 1
+}
+
+[[ $EUID -ne 0 ]] || die "run it as yourself; it calls sudo where it needs root"
+[[ -x /usr/bin/update-ca-trust && -d $anchors ]] || die "this proof needs Fedora's trust store (update-ca-trust, $anchors)"
+for tool in go curl jq openssl podman nsupdate dig resolvectl sg systemd-socket-activate ss ssh ssh-keygen qemu-system-x86_64; do
+  command -v "$tool" >/dev/null || die "$tool is not installed"
+done
+[[ -r /dev/kvm && -w /dev/kvm ]] || die "KVM is not open to you: /dev/kvm"
+[[ $(sysctl -n net.ipv4.ip_forward) == 1 ]] || die "this workstation does not forward IPv4; run: sudo sysctl -w net.ipv4.ip_forward=1"
+take_live_lock
+$replace || refuse_installed
+for unit in autark8s-dev-engined.socket autark8s-dev-engined.service; do
+  ! systemctl --user is-active --quiet "$unit" || die "$unit is active, and this run starts an engine of its own on its socket: systemctl --user stop $unit"
+done
+! pgrep -x autark8s-dev-en >/dev/null || die "an engine runs: this run starts one of its own on its socket"
+[[ -z $(networks_left) ]] || die "networks of yours exist ($(networks_left | paste -sd' ')): remove them first"
+! compgen -G "$anchors/autark8s-dev-uid-*" >/dev/null || die "a root of the dev platform is already in the trust store"
+
+mkdir -p "$state" && rm -rf "$state/state" "$work" "$state/engine.log" && mkdir -m 0700 "$work" || die "$state could not be made"
+image=${SERVER_IMAGE:-}
+[[ -n $image ]] || image=$(fetch_debian) || die "Debian's cloud image could not be fetched and checked"
+for needed in "$dns_image" "$acme_image"; do
+  podman image exists "$needed" || podman pull --quiet "$needed" >/dev/null || die "$needed could not be pulled"
+done
+ssh-keygen -q -t ed25519 -N '' -C acme-live -f "$key" || die "ssh-keygen failed"
+say "building the network daemon, the engine, the CLI and the helpers"
+(cd "$module" && go build -o "$state/" ./cmd/autark8s-dev-netd ./cmd/autark8s-dev-engined ./cmd/autark8s-dev ./tests/ca-live/cahelper ./tests/acme-live/acmehelper \
+  && go test -c -o "$state/engine.test" ./internal/engine) || die "the build failed"
+store_sums >"$state/store-before"
+
+say "sudo is needed to install the network daemon"
+sudo_fresh || die "sudo refused"
+exec {out}>&1
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+install_daemon || die "the network daemon was not installed"
+start_engine || die "the engine was not started"
+
+say "two namespaces, each with a zone, and no ACME service"
+run "create $a" namespace create "$a" --gateway "$a_gateway"
+run "create $b" namespace create "$b" --gateway "$b_gateway"
+run "add zone $za" zone add "$za" --namespace "$a"
+run "add zone $zb" zone add "$zb" --namespace "$b"
+check "the first namespace's TSIG key is read" key_file "$a"
+check "the second namespace's TSIG key is read" key_file "$b"
+refuses "$a has no ACME service" cli service show acme --namespace "$a"
+check "no DNS service takes an ACME service's lookups" no_lookups
+refuses "nothing listens on $at" listens "$at" tcp
+gate "the namespaces"
+
+say "the ACME service, started on demand"
+keep_engine
+helper closed "$at" 12 >"$work/closed.log" 2>&1 &
+closed_pid=$!
+run "start $a's ACME service" service start acme --namespace "$a"
+check "nothing but the ACME provisioner was open from its first answer on" wait "$closed_pid"
+sed 's/^/      /' "$work/closed.log"
+check "it is listed as running" test "$(service acme state)" = running
+check "it listens on $at" listens "$at" tcp
+check "service show prints its directory" test "$(service acme directory)" = "$directory"
+cli ca show >"$work/root.pem"
+check "and the root ca show prints" test "$(service acme root)" = "$(cat "$work/root.pem")"
+check "curl reads the directory with no CA setting" no_ca_env curl -sSf --max-time 10 "$directory"
+check "$b has none" bash -c "! '$state/autark8s-dev' service show acme --namespace '$b'"
+number=$(cli namespace ls --json | jq -er --arg name "$a" '.namespaces[] | select(.name == $name) | .network')
+lookups=$((lookup_port + number))
+check "its lookups are answered from the namespace's zone" lookups_answered
+check "and refused for a public name" bash -c "dig +time=2 +tries=1 -p $lookups @127.0.0.1 TXT example.com | grep -q 'status: REFUSED'"
+ca_a=$(ca_of)
+check "its endpoint sends the CA it issues with" test -n "$ca_a"
+gate "the ACME service's start"
+
+say "certificates for the namespace's names"
+check "a client gets a certificate for web.$za" issue web "web.$za"
+detail
+check "it is for that name alone, for 30 days" only web "web.$za"
+detail
+check "its file holds the chain below the root" chained web
+detail
+check "a client gets a certificate for *.apps.$za" issue wild "*.apps.$za"
+check "it is for that wildcard alone, for 30 days" only wild "*.apps.$za"
+check "its file holds the chain below the root" chained wild
+for one in "web web.$za other.$za" "wild x.apps.$za x.y.apps.$za"; do
+  read -r file held other <<<"$one"
+  check "a test server serves $file" serves "$file"
+  check "curl accepts it as $held" curls "$held"
+  check "a Go program accepts it as $held" gets "$held"
+  refuses "curl refuses it as $other" curls "$other"
+  refuses "a Go program refuses it as $other" gets "$other"
+done
+
+say "what it does not issue"
+check "a name of its zone with no challenge answered" helper unproven "$directory" "unproven.$za"
+detail
+check "a name outside .internal" helper unproven "$directory" example.com
+detail
+check "an address of the namespace" helper unproven "$directory" "${a_gateway%/*}"
+detail
+refuses "a name of $b's zone, whose record is in $b's DNS service" helper issue "$directory" "${b_gateway%/*}:$dns_port" "$zb" "$work/$b.tsig" "$work/other" "web.$zb"
+detail
+refuses "a name of $b's zone beside one of its own" helper issue "$directory" "${a_gateway%/*}:$dns_port" "$za" "$work/$a.tsig" "$work/other" "web.$za" "web.$zb"
+
+say "restarts"
+check "an account is made" helper register "$directory" "$work/account.key"
+check "the DNS service is killed" podman kill --signal=KILL "autark8s-dev-dns-$a"
+refuses "it does not answer" bash -c "dig +time=1 +tries=1 -p $lookups @127.0.0.1 SOA $za | grep -q 'status: NOERROR'"
+check "systemd starts it again, and it answers" lookups_answered
+same_after "after the DNS service's restart"
+run "stop the ACME service" service stop acme --namespace "$a"
+refuses "it does not run" unit_active acme "$a"
+check "the DNS service runs" unit_active dns "$a"
+run "start it" service start acme --namespace "$a"
+same_after "after its own restart"
+run "stop the DNS service" service stop dns --namespace "$a"
+refuses "the ACME service stopped with it" unit_active acme "$a"
+run "start the DNS service" service start dns --namespace "$a"
+check "the ACME service started with it" unit_active acme "$a"
+same_after "after both restarted"
+check "the network is removed behind the engine" as_member curl --silent --fail --unix-socket "$socket" -X DELETE "http://autark8s-dev/v1/networks/$number"
+run "namespace up makes it again" namespace up "$a"
+same_after "after its network was made again"
+
+say "the engine's own certificates"
+check "the engine stops" stop_engine
+check "it gets a certificate, keeps it, and gets a new one when it nears its end" engine_certificates
+grep -E '^ +acmelive_test' "$work/engine.log" | sed 's/^ */      /'
+check "the new one is for its names alone, for 30 days" only engine "engine.$za" "*.engine.$za"
+check "a test server serves it" serves engine
+check "curl accepts it as engine.$za" curls "engine.$za"
+check "a Go program accepts it as x.engine.$za" gets "x.engine.$za"
+check "no challenge's record is left in the zone" test -z "$(dig +short +time=2 +tries=1 -p "$lookups" @127.0.0.1 TXT "_acme-challenge.engine.$za")"
+
+say "a server of $a"
+keep_engine
+made_server=$(cli server create --namespace "$a" --name acme-live --image "$(realpath -- "$image")" --memory-mib 2048 --cpus 2 \
+  --drive type=nvme,capacity_gib=8 --mac 52:54:00:ac:3e:01 --address "$server_address" --ssh-key "$key.pub" --json | jq -er .id)
+check "it is created" test -n "$made_server"
+check "it answers SSH" wait_ssh "$server_address"
+check "it reads the directory through its gateway" server_reads
+run "it is removed" server rm "$made_server"
+check "nothing but the ACME provisioner is open at the end" helper closed "$at"
+check "the workstation resolves no name that was never recorded" bash -c "! resolvectl query --cache=no nothing.$za"
+
+say "removing"
+run "remove the ACME service" service rm acme --namespace "$a"
+check "its unit, container, files and listeners are gone" gone "$a"
+check "the DNS service runs" unit_active dns "$a"
+run "start it again" service start acme --namespace "$a"
+check "it has a new CA" test "$(ca_of)" != "$ca_a"
+refuses "it does not know the account made before" helper known "$directory" "$work/account.key"
+check "it issues a certificate" issue after "after.$za"
+run "remove $a" namespace rm "$a"
+check "its ACME service is gone" gone "$a"
+check "its folder is gone" test ! -e "$record/services/$a"
+run "remove $b" namespace rm "$b"
+run "ca rm" ca rm
