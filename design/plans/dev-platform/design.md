@@ -173,7 +173,7 @@ Which pieces are in the first iteration is proposed, not decided (Q9). The steps
 | Root daemon   | The workstation's network for a project: bridge, taps, VLAN interfaces, gateways, NAT, the resolver's route; a user's root CA, made and put in the system trust store | Yes             |
 | Engine daemon | Holds the record of namespaces, servers, vSwitches and services; starts and stops them as the user; speaks the protocol                                               | Yes             |
 | DNS server    | Authoritative for the project's `.internal` zones                                                                                                                     | Yes             |
-| ACME CA       | step-ca: issues certificates to a namespace's clusters, under a CA the engine's intermediate signs                                                                    | Yes             |
+| ACME CA       | step-ca: issues certificates to a namespace's clusters and HTTPS services, under a CA the engine's intermediate signs                                                 | Yes             |
 | S3 stand-in   | Buckets for state and observability                                                                                                                                   | Yes             |
 | Git service   | Hosts the repositories Flux syncs from and image automation pushes to                                                                                                 | Yes             |
 | OCI registry  | Serves the platform, as an OCI artifact, to Flux                                                                                                                      | Yes             |
