@@ -40,7 +40,7 @@ kubeconform = "0.8.0"
 # the cluster runs (the lb-pools check).
 flux-operator = "0.64.0"
 # alloy validates the Alloy configs the clusters build (the alloy-syntax check).
-"aqua:grafana/alloy" = "1.22.0"
+"aqua:grafana/alloy" = "1.22.1"
 # promtool checks the alert expressions (the alert-rules check).
 "aqua:prometheus/prometheus" = "3.16.0"
 # amtool checks the Alertmanager configs (the alertmanager-config check).
