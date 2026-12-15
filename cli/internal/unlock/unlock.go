@@ -30,6 +30,9 @@ const (
 	initramfs = "test -e /etc/initrd-release"
 )
 
+// ErrRefused is the error of a host that still asks for a passphrase after it was given one.
+var ErrRefused = errors.New("the passphrase was not accepted")
+
 // Unlocker unlocks hosts; Defaults holds the waits a real host needs.
 type Unlocker struct {
 	// Env is the environment ssh and sops run in.
@@ -93,7 +96,7 @@ func (u Unlocker) Host(ctx context.Context, address, vars string) error {
 		s.stop()
 		s.wait()
 		if hasPrompt(after) {
-			return fmt.Errorf("%s asked again: the passphrase was not accepted", address)
+			return fmt.Errorf("%s asked again: %w", address, ErrRefused)
 		}
 		return fmt.Errorf("%s did not finish within %s of the passphrase", address, u.AfterWait)
 	}
@@ -109,7 +112,7 @@ func (u Unlocker) Host(ctx context.Context, address, vars string) error {
 		}
 	}
 	if err == nil && len(asking) > 0 {
-		return fmt.Errorf("%s is still asking, so the passphrase opened nothing, or another volume asks first:\n  %s", address, strings.Join(asking, "\n  "))
+		return fmt.Errorf("%s is still asking: %w, or another volume asks first:\n  %s", address, ErrRefused, strings.Join(asking, "\n  "))
 	}
 	return nil
 }

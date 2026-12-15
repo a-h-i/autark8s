@@ -21,7 +21,8 @@ import (
 // passphraseKey is the host variable that holds a host's LUKS passphrase.
 const passphraseKey = "luks_passphrase"
 
-// Passphrase says what HostPassphrase did: Created the host's secrets file, Added the key to it, or Kept the one there.
+// Passphrase says what HostPassphrase or NewPassphrase did: Created the host's secrets file, Added the key to it,
+// Replaced the one there, or Kept it.
 type Passphrase struct {
 	Path   string
 	Status string
@@ -29,9 +30,10 @@ type Passphrase struct {
 
 // The statuses of a Passphrase.
 const (
-	PassphraseCreated = "created"
-	PassphraseAdded   = "added"
-	PassphraseKept    = "kept"
+	PassphraseCreated  = "created"
+	PassphraseAdded    = "added"
+	PassphraseReplaced = "replaced"
+	PassphraseKept     = "kept"
 )
 
 // HostVarsSecrets is the path of the host's encrypted host variables, relative to the project's root.
@@ -39,16 +41,36 @@ func HostVarsSecrets(host string) string {
 	return filepath.Join("ansible", "inventory", "host_vars", host+".sops.yaml")
 }
 
-// PlanPassphrase says what HostPassphrase would do for the host, and changes nothing.
-func PlanPassphrase(root, host string) (Passphrase, error) {
-	p, _, err := planPassphrase(root, host)
+// PlanNewPassphrase says what NewPassphrase would do for the host, and changes nothing.
+func PlanNewPassphrase(root, host string) (Passphrase, error) {
+	p, _, err := planPassphrase(root, host, true)
 	return p, err
 }
 
-// HostPassphrase gives the host a random LUKS passphrase in its encrypted host variables unless it has one; it never
-// replaces one, which can't be recovered once lost.
+// HostPassphrase gives the host a random LUKS passphrase in its encrypted host variables unless it has one.
 func HostPassphrase(root, host string) (Passphrase, error) {
-	planned, rel, err := planPassphrase(root, host)
+	return writePassphrase(root, host, false)
+}
+
+// NewPassphrase gives the host a new random LUKS passphrase in its encrypted host variables, replacing the one it has.
+func NewPassphrase(root, host string) (Passphrase, error) {
+	return writePassphrase(root, host, true)
+}
+
+// ReadPassphrase decrypts the host's LUKS passphrase.
+func ReadPassphrase(root, host string) ([]byte, error) {
+	if err := checkName(host); err != nil {
+		return nil, err
+	}
+	rel := HostVarsSecrets(host)
+	if _, err := os.Stat(filepath.Join(root, rel)); err != nil {
+		return nil, fmt.Errorf("no passphrase for %s: %s", host, rel)
+	}
+	return secrets.Value(root, rel, passphraseKey)
+}
+
+func writePassphrase(root, host string, replace bool) (Passphrase, error) {
+	planned, rel, err := planPassphrase(root, host, replace)
 	if err != nil || planned.Status == PassphraseKept {
 		return planned, err
 	}
@@ -75,8 +97,9 @@ func HostPassphrase(root, host string) (Passphrase, error) {
 	return planned, nil
 }
 
-// planPassphrase reads the host's secrets file: Created when there is none, Added when it lacks the key, Kept else.
-func planPassphrase(root, host string) (Passphrase, string, error) {
+// planPassphrase reads the host's secrets file: Created when there is none, Added when it lacks the key, and else
+// Replaced when replace is set, Kept when not.
+func planPassphrase(root, host string, replace bool) (Passphrase, string, error) {
 	if err := checkName(host); err != nil {
 		return Passphrase{}, "", err
 	}
@@ -94,10 +117,13 @@ func planPassphrase(root, host string) (Passphrase, string, error) {
 	if err := yaml.Unmarshal(raw, &vars); err != nil {
 		return p, rel, fmt.Errorf("%s: %w", rel, err)
 	}
-	if _, ok := vars[passphraseKey]; ok {
-		p.Status = PassphraseKept
-	} else {
+	switch _, ok := vars[passphraseKey]; {
+	case !ok:
 		p.Status = PassphraseAdded
+	case replace:
+		p.Status = PassphraseReplaced
+	default:
+		p.Status = PassphraseKept
 	}
 	return p, rel, nil
 }
