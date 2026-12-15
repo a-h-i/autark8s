@@ -8,7 +8,8 @@
 //	acmehelper issue <directory> <server> <zone> <key file> <out> <name...>   get a certificate, proving each name with nsupdate; write <out>.pem and <out>.key
 //	acmehelper unproven <directory> <name...>                                 ask for a certificate and write no record; fail when one is issued
 //	acmehelper refused <directory> <server> <zone> <key file> <name...>       prove each name, and fail unless the service then refuses the certificate
-//	acmehelper takeover <directory> <seconds> <name> <address...>             answer on each address as another user would, and ask for a certificate over and over; fail when one is issued or a challenge is looked up there
+//	acmehelper takeover <directory> <seconds> <name> <address...>             answer on each address as another user would, and ask for a certificate over and over; fail when one is issued, a challenge is looked up there, or no query came at all
+//	acmehelper enter <pid>                                                    open the network of a process, as entering it takes
 //	acmehelper register <directory> <account>                                 make an account, and write its key to <account>
 //	acmehelper known <directory> <account>                                    fail unless the service knows the account whose key <account> holds
 //	acmehelper closed <address> [<seconds>]                                   try every other way in, over and over for the seconds; fail when one is open
@@ -60,6 +61,8 @@ func main() {
 		if seconds, err = strconv.Atoi(args[2]); err == nil {
 			err = takeover(ctx, args[1], time.Duration(seconds)*time.Second, args[3], args[4:])
 		}
+	case len(args) == 2 && args[0] == "enter":
+		err = enter(args[1])
 	case len(args) == 3 && args[0] == "register":
 		err = register(ctx, args[1], args[2])
 	case len(args) == 3 && args[0] == "known":
@@ -93,7 +96,7 @@ func writeKey(path string, key *ecdsa.PrivateKey) error {
 	return os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), 0o600)
 }
 
-// records writes TXT records to a zone with nsupdate.
+// records writes TXT records to a zone with nsupdate, over TCP, whose port no other user can share.
 type records struct{ server, zone, key string }
 
 func (r records) update(ctx context.Context, change string) error {
@@ -101,7 +104,7 @@ func (r records) update(ctx context.Context, change string) error {
 	if err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(ctx, "nsupdate", "-k", r.key)
+	cmd := exec.CommandContext(ctx, "nsupdate", "-v", "-k", r.key)
 	cmd.Stdin = strings.NewReader(fmt.Sprintf("server %s %s\nzone %s\nupdate %s\nsend\n", host, port, r.zone, change))
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("nsupdate: %v: %s", err, out)

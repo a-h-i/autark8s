@@ -28,9 +28,12 @@
 #   removed, when each name's challenge is valid: the run has the DNS service answer for those zones by hand
 # - the ACME service's lookups are answered inside the two services' own network, from the namespace's zones alone; the
 #   workstation resolves the zone as before
-# - another user of the workstation, in a container of a user ID that is not yours, listens wherever the lookups could
-#   go, always as the newest socket, and orders a name of the namespace: it gets no certificate and is asked for no
-#   challenge, from before the service's first start, while both services run, and while the DNS service is killed
+# - another user of the workstation, in a container of a user ID that is not yours, listens on the DNS service's port on
+#   the loopback and beside it on the gateway, always as the newest socket, and orders a name of the namespace: it gets
+#   no certificate and is asked for no challenge, from before the service's first start, while both services run, and
+#   while the DNS service is killed. Meanwhile the run sends queries and updates to those ports, some of which it must
+#   receive, and a client gets a certificate. It cannot open the two services' network either
+# - the ACME service comes back after its DNS service was away for longer than systemd's usual limit of starts allows
 # - the DNS service killed, then the ACME service stopped and started alone: a certificate is issued after each, the CA
 #   is the same, and the service knows an account made before
 # - its network removed behind the engine and made again, as after a restart of the workstation: the same three
@@ -83,7 +86,7 @@ dns_port=$(sed -n 's/^const DNSPort = \([0-9]*\)$/\1/p' "$module/internal/engine
 at=${a_gateway%/*}:$acme_port
 directory=https://$at/acme/acme/directory
 passed=0 failed=0
-server_pid='' engine_pid='' made_server=''
+server_pid='' engine_pid='' made_server='' attack_pid='' traffic_pid=''
 
 say() { echo "acme-live: $*"; }
 die() {
@@ -236,8 +239,56 @@ directory_answers() {
 another_user() {
   local seconds=$1
   shift
-  podman run --rm --network=host --user=4242:4242 --cap-drop=all --pull=never --security-opt=label=disable \
-    --volume="$state/acmehelper:/acmehelper:ro" --entrypoint=/acmehelper "$dns_image" takeover "$directory" "$seconds" "stolen.$za" "$@"
+  other_helper takeover "$directory" "$seconds" "stolen.$za" "$@"
+}
+
+# traffic <address...>: sends a query to each address, and an update to the gateway, over and over while $work/traffic is
+# there.
+traffic() {
+  local address
+  while [[ -e $work/traffic ]]; do
+    for address in "$@"; do dig +time=1 +tries=1 -p "$dns_port" "@$address" SOA "$za"; done
+    if [[ " $* " == *" ${a_gateway%/*} "* ]]; then
+      printf 'server %s %s\nzone %s\nupdate add traffic.%s 60 TXT "sent"\nsend\n' "${a_gateway%/*}" "$dns_port" "$za" "$za" | nsupdate -t 1 -u 1 -r 0 -k "$work/$a.tsig"
+    fi
+    sleep 0.1
+  done >/dev/null 2>&1
+}
+
+# attack <log> <seconds> <address...>: starts another user's attempt on the DNS port of the addresses, with traffic there.
+attack() {
+  local log=$1 seconds=$2
+  shift 2
+  touch "$work/traffic"
+  traffic "$@" &
+  traffic_pid=$!
+  another_user "$seconds" "${@/%/:$dns_port}" >"$work/$log.log" 2>&1 &
+  attack_pid=$!
+}
+
+# attack_fails: waits for the attempt, and succeeds when it got nothing it must not get.
+attack_fails() {
+  local status
+  wait "$attack_pid"
+  status=$?
+  rm -f "$work/traffic"
+  wait "$traffic_pid"
+  return "$status"
+}
+
+# enters <command...>: whether a command opens the network of the first namespace's two services.
+enters() { "$@" enter "$(podman container inspect --format '{{.State.Pid}}' "autark8s-dev-dns-$a")"; }
+
+# cannot_enter: another user may not open that network.
+cannot_enter() {
+  local text
+  ! text=$(enters other_helper 2>&1) && grep 'permission denied' <<<"$text"
+}
+
+# other_helper <arguments...>: the helper as another user of the workstation, who sees every process.
+other_helper() {
+  podman run --rm --network=host --pid=host --user=4242:4242 --cap-drop=all --pull=never --security-opt=label=disable \
+    --volume="$state/acmehelper:/acmehelper:ro" --entrypoint=/acmehelper "$dns_image" "$@"
 }
 
 # answer_for <zone>: has the first namespace's DNS service answer for a zone that is not the namespace's, updated with
@@ -385,6 +436,7 @@ cleanup() {
   trap '' INT TERM PIPE
   exec 1>&"$out" 2>&1
   [[ -z $server_pid ]] || kill "$server_pid" 2>/dev/null
+  rm -f "$work/traffic"
   if [[ -e $record ]]; then
     for name in "$a" "$b"; do
       keep_engine && cli namespace rm "$name" >/dev/null 2>&1
@@ -463,12 +515,12 @@ say "the ACME service, started on demand"
 keep_engine
 helper closed "$at" 12 >"$work/closed.log" 2>&1 &
 closed_pid=$!
-another_user 15 127.0.0.1:53 127.0.0.1:"$dns_port" >"$work/first.log" 2>&1 &
-first_pid=$!
+attack first 25 127.0.0.1
 run "start $a's ACME service" service start acme --namespace "$a"
 check "nothing but the ACME provisioner was open from its first answer on" wait "$closed_pid"
 sed 's/^/      /' "$work/closed.log"
-check "another user got no certificate and no lookup, from before its first start on" wait "$first_pid"
+check "a client gets a certificate while another user tries" issue first "first.$za"
+check "another user got no certificate and no lookup, from before its first start on" attack_fails
 sed 's/^/      /' "$work/first.log"
 check "it is listed as running" test "$(service acme state)" = running
 check "it listens on $at" listens "$at" tcp
@@ -525,18 +577,24 @@ detail
 run "the DNS service takes the engine's configuration again" service start dns --namespace "$a"
 
 say "another user of the workstation, who answers wherever the lookups could go"
-check "gets nothing while both services run" another_user 12 127.0.0.1:53 "127.0.0.1:$dns_port" "${a_gateway%/*}:$dns_port"
-detail
-another_user 20 127.0.0.1:53 "127.0.0.1:$dns_port" "${a_gateway%/*}:$dns_port" >"$work/killed.log" 2>&1 &
-killed_pid=$!
+attack both 15 127.0.0.1 "${a_gateway%/*}"
+sleep 2
+check "a client gets a certificate while another user tries" issue again "again.$za"
+check "another user gets nothing while both services run" attack_fails
+sed 's/^/      /' "$work/both.log"
+check "though it received queries and updates sent to the gateway" grep -E 'received: [1-9][0-9]* queries, 0 of them for a challenge, [1-9][0-9]* updates' "$work/both.log"
+attack killed 20 127.0.0.1 "${a_gateway%/*}"
 for _ in 1 2; do
   sleep 4
   check "the DNS service is killed meanwhile" podman kill --signal=KILL "autark8s-dev-dns-$a"
   check "systemd starts both services again" directory_answers
 done
-check "gets nothing while the DNS service is killed twice" wait "$killed_pid"
+check "another user gets nothing while the DNS service is killed twice" attack_fails
 sed 's/^/      /' "$work/killed.log"
 check "a client still gets a certificate" issue again "again.$za"
+check "you can open the two services' network" enters "$state/acmehelper"
+check "another user is not permitted to" cannot_enter
+detail
 
 say "restarts"
 check "an account is made" helper register "$directory" "$work/account.key"
@@ -555,6 +613,11 @@ refuses "the ACME service stopped with it" unit_active acme "$a"
 run "start the DNS service" service start dns --namespace "$a"
 check "the ACME service started with it" unit_active acme "$a"
 same_after "after both restarted"
+check "the DNS service is stopped behind the engine" systemctl --user stop "autark8s-dev-dns-$a.service"
+sleep 25
+check "25 seconds later systemd still tries to start the ACME service" test "$(systemctl --user is-active "autark8s-dev-acme-$a.service")" = activating
+run "start the DNS service" service start dns --namespace "$a"
+same_after "after its DNS service was away"
 check "the network is removed behind the engine" as_member curl --silent --fail --unix-socket "$socket" -X DELETE "http://autark8s-dev/v1/networks/$number"
 run "namespace up makes it again" namespace up "$a"
 same_after "after its network was made again"

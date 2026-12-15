@@ -13,6 +13,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"syscall"
@@ -31,7 +32,18 @@ type impostor struct {
 	// bound counts the sockets it got, by protocol and address, and lookups are the challenges' names it was asked for.
 	bound   map[string]int
 	lookups []string
-	queries int
+	// queries, updates and others count every message it received.
+	queries, updates, others int
+}
+
+// enter opens the network namespace of a process, which is what entering it begins with.
+func enter(pid string) error {
+	network, err := os.Open("/proc/" + pid + "/ns/net")
+	if err != nil {
+		return err
+	}
+	fmt.Println("opened", network.Name())
+	return network.Close()
 }
 
 // takeover does what another user of the workstation can: it listens wherever the lookups may go, always as the newest
@@ -63,13 +75,16 @@ func takeover(ctx context.Context, directory string, lasting time.Duration, name
 	}
 	im.mu.Lock()
 	defer im.mu.Unlock()
-	fmt.Printf("%d challenges answered for %s, no certificate; sockets bound: %v; %d queries received, %d of them for a challenge; the last answer: %v\n",
-		answered, name, im.bound, im.queries, len(im.lookups), last)
+	fmt.Printf("%d challenges answered for %s, no certificate; sockets bound: %v; received: %d queries, %d of them for a challenge, %d updates, %d others; the last answer: %v\n",
+		answered, name, im.bound, im.queries, len(im.lookups), im.updates, im.others, last)
 	if len(im.lookups) > 0 {
 		return fmt.Errorf("another user was asked for %v", im.lookups)
 	}
 	if answered == 0 {
 		return errors.New("no challenge was answered, so nothing was tried")
+	}
+	if im.queries == 0 {
+		return errors.New("no query was received, so it is not shown that one would have been")
 	}
 	return nil
 }
@@ -194,25 +209,34 @@ func (im *impostor) serveTCP(listener net.Listener) {
 	}
 }
 
-// answer is the impostor's to a query: its value as a TXT record of whatever name is asked for.
-func (im *impostor) answer(query []byte) []byte {
-	if len(query) < 17 || query[2]&0xf8 != 0 { // not a query
-		return nil
-	}
+// question reads the name a query asks for, and where its question ends.
+func question(query []byte) (string, int, bool) {
 	end, name := 12, ""
 	for end < len(query) && query[end] != 0 {
 		next := end + 1 + int(query[end])
 		if next >= len(query) {
-			return nil
+			return "", 0, false
 		}
 		name += string(query[end+1:next]) + "."
 		end = next
 	}
-	if end+5 > len(query) {
-		return nil
-	}
+	return name, end, end+5 <= len(query)
+}
+
+// answer counts a message, and is the impostor's answer to a query: its value as a TXT record of whatever name is asked
+// for.
+func (im *impostor) answer(query []byte) []byte {
 	im.mu.Lock()
 	defer im.mu.Unlock()
+	if len(query) >= 12 && query[2]>>3&0xf == 5 {
+		im.updates++
+		return nil
+	}
+	name, end, ok := question(query)
+	if !ok || query[2]&0xf8 != 0 {
+		im.others++
+		return nil
+	}
 	im.queries++
 	if strings.HasPrefix(strings.ToLower(name), "_acme-challenge.") {
 		im.lookups = append(im.lookups, name)
