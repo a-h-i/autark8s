@@ -101,7 +101,7 @@ An admin can decrypt the project's [secrets](concepts/secrets.md) and log in to 
    autark8s host reboot host-1
    ```
 
-   Each of `install`, `configure` and `reboot` shows a dry run, then asks before it changes anything. The dry run of `install` prints what it would erase. **The real install erases every drive of the server.** With an encrypted root, the new system waits for its passphrase at every boot: `host unlock` gives it ([an encrypted root](concepts/encrypted-root.md)), and `host reboot` unlocks for you. `host pull` compares the installed host with its file; commit what it changes. [Hosts](project/hosts.md) describes each playbook, and [Installing a host](procedures/install-a-host.md) the whole procedure.
+   Each of `install`, `configure` and `reboot` shows a dry run, then asks before it changes anything. The dry run of `install` prints what it would erase. **The real install erases every drive of the server.** A real install also gives the host a new passphrase: commit `ansible/inventory/host_vars/host-1.sops.yaml` after it. With an encrypted root, the new system waits for its passphrase at every boot: `host unlock` gives it ([an encrypted root](concepts/encrypted-root.md)), and `host reboot` unlocks for you. `host pull` compares the installed host with its file; commit what it changes. [Hosts](project/hosts.md) describes each playbook, and [Installing a host](procedures/install-a-host.md) the whole procedure.
 
 ## 4. Describe a cluster
 

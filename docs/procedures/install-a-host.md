@@ -87,7 +87,7 @@ A server whose only console is a serial port ([a screen or a serial port](../con
    autark8s host install <host>
    ```
 
-   It first names the host's LUKS passphrase file when the host has none: `would create ansible/inventory/host_vars/<host>.sops.yaml`. The real run makes it, encrypted to the admins' age keys, and never prints it. Then "Show the plan" prints the `targets` (every system drive: one, or each drive of the system array, in the order of the host file), everything `destroyed` on them, the `installer` it would download, and the `kickstart`, with the passphrase left out. What it found is in three lists:
+   It first names the host's LUKS passphrase: `would replace the passphrase of <host> in ansible/inventory/host_vars/<host>.sops.yaml`, or `would create` that file for a host that has none. The real run gives the host a new passphrase before it starts, encrypted to the admins' age keys, and never prints it. Then "Show the plan" prints the `targets` (every system drive: one, or each drive of the system array, in the order of the host file), everything `destroyed` on them, the `installer` it would download, and the `kickstart`, with the passphrase left out. What it found is in three lists:
 
    - `refusals`: why the install can't go on. It must be empty, and nothing overrides one.
    - `warnings`: VMs run on the server, and the install ends them. The real run installs over them. Only QEMU's VMs are seen, by their process's name (`qemu-system-*`, `qemu-kvm`, or `kvm` as on Proxmox); a VM of another hypervisor gives no warning.
@@ -105,6 +105,8 @@ A server whose only console is a serial port ([a screen or a serial port](../con
    - Don't stop it with Ctrl-C after the jump: the installer carries on without the play and reboots into the new system by itself, and nothing has recorded the new host's SSH key. Install again in that case.
    - It ends by letting the installer reboot, checking that what answers has the key the installer made for the new system, and replacing the host's line in your `~/.ssh/known_hosts`. Its last task says what to run next.
 
+3. Commit `ansible/inventory/host_vars/<host>.sops.yaml`; an install that ends well says so on its last line. Every real install replaces the passphrase before it starts, so git's history holds the only copy of the one it replaced.
+
 ## 3. The unlock (encrypted)
 
 The install ends when the new system's initramfs asks for the passphrase over SSH ([an encrypted root, and its unlock](../concepts/encrypted-root.md)):
@@ -116,6 +118,7 @@ autark8s host unlock <host>
 - It prints `<ip>: passphrase accepted`. For about a minute afterwards port 22 refuses connections, until the system's own SSH starts.
 - After every reboot after the install, run it once. Nothing unlocks a host unattended.
 - `autark8s host reboot <host>` reboots a host and runs the unlock for you.
+- At a console, when the unlock can't reach the host, `autark8s host passphrase <host>` prints the passphrase to type.
 
 ## 4. The comparison
 
