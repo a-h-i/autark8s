@@ -51,66 +51,67 @@ flowchart TB
     end
     n19[/"Show the plan"/]:::inform
     n20{{"Refuse before any change"}}:::refuse
-    n21[/"Stop the dry run here"/]:::inform
-    n22>"Halt for a warning unless the run was told yes"]:::halt
-    subgraph p23 ["Jump into the installer"]
-      n24>"Refuse to jump without this run's guard verdict"]:::halt
-      subgraph p25 ["Prepare the jump"]
-        n26["Install the tools the server lacks"]:::step
-        n27[["Send the kickstart to a folder in the server's memory"]]:::operator
-        n28[["Fetch the installer and load it"]]:::operator
-        n29["Read the installer's host key"]:::step
-        n30{{"Refuse to jump without the installer's host key"}}:::refuse
+    n21[["Read the installer's checksums from the tree, on the workstation"]]:::operator
+    n22{{"Refuse a tree the workstation cannot read"}}:::refuse
+    n23["Take the installer's checksums from the tree"]:::step
+    n24{{"Refuse a tree that lists no checksum for the installer"}}:::refuse
+    n25[/"Stop the dry run here"/]:::inform
+    n26>"Halt for a warning unless the run was told yes"]:::halt
+    subgraph p27 ["Jump into the installer"]
+      n28>"Refuse to jump without this run's guard verdict"]:::halt
+      subgraph p29 ["Prepare the jump"]
+        n30["Install the tools the server lacks"]:::step
+        n31[["Prepare the jump in a folder in the server's memory"]]:::operator
       end
-      subgraph p31 ["If a task fails"]
-        n32["Remove the kickstart from the server and unload the installer"]:::step
-        n33{{"Say the server is as it was"}}:::refuse
+      subgraph p32 ["If a task fails"]
+        n33["Remove the kickstart from the server"]:::step
+        n34{{"Say the server is as it was"}}:::refuse
       end
-      subgraph p34 ["Jump into the installer"]
-        n35[["Write the installer's host key to a file of its own"]]:::operator
-        n36[["Jump into the installer and see what answers"]]:::operator
+      subgraph p35 ["Jump into the installer"]
+        n36[["Write the installer's host key to a file of its own"]]:::operator
+        n37[["Jump into the installer and see what answers"]]:::operator
       end
-      subgraph p37 ["If a task fails"]
-        n38["Remove the kickstart from the server and unload the installer"]:::step
-        n39{{"Say the jump's step failed"}}:::refuse
+      subgraph p38 ["If a task fails"]
+        n39["Remove the kickstart from the server"]:::step
+        n40{{"Say the jump's step failed"}}:::refuse
       end
-      n40{{"Say what the jump came to"}}:::refuse
-      n41[["Trust only the installer's host key from here on"]]:::operator
-      n42["Check every connection against the key it must answer with"]:::step
+      n41{{"Say what the jump came to"}}:::refuse
+      n42[["Trust only the installer's host key from here on"]]:::operator
+      n43["Check every connection against the key it must answer with"]:::step
     end
-    subgraph p43 ["Follow the install"]
-      n44[["Create the file this run streams the installer's logs into"]]:::operator
-      n45[["Stream the installer's logs, starting the stream again whenever it ends"]]:::operator
-      subgraph p46 ["Wait for the install"]
-        subgraph p47 ["Wait for the install to end"]
-          n48[["Wait for …"]]:::operator
+    subgraph p44 ["Follow the install"]
+      n45[["Create the file this run streams the installer's logs into"]]:::operator
+      n46[["Stream the installer's logs, starting the stream again whenever it ends"]]:::operator
+      subgraph p47 ["Wait for the install"]
+        subgraph p48 ["Wait for the install to end"]
+          n49[["Wait for …"]]:::operator
         end
       end
-      subgraph p49 ["If a task fails"]
-        n50["Note that the install did not end in time"]:::step
+      subgraph p50 ["If a task fails"]
+        n51["Note that the install did not end in time"]:::step
       end
-      n51[["Read how the install ended"]]:::operator
-      n52[["Read the new system's host key"]]:::operator
-      subgraph p53 ["Stop the stream"]
-        n54[["Stop streaming the installer's logs"]]:::operator
+      n52[["Read how the install ended"]]:::operator
+      n53[["Read the new system's host key"]]:::operator
+      subgraph p54 ["Stop the stream"]
+        n55[["Stop streaming the installer's logs"]]:::operator
       end
-      n55[["Read the last lines the installer streamed"]]:::operator
-      n56{{"Refuse to reboot a failed install"}}:::refuse
-      n57{{"Refuse to reboot an installer that stopped answering"}}:::refuse
-      n58{{"Refuse to reboot without the new system's host key"}}:::refuse
-      n59[["Let the installer reboot"]]:::operator
-      n60[["Trust only the new system's host key from here on"]]:::operator
+      n56[["Read the last lines the installer streamed"]]:::operator
+      n57{{"Refuse to reboot a failed install"}}:::refuse
+      n58{{"Refuse to reboot an installer that stopped answering"}}:::refuse
+      n59{{"Refuse to reboot without the new system's host key"}}:::refuse
+      n60[["Let the installer reboot"]]:::operator
+      n61[["Trust only the new system's host key from here on"]]:::operator
     end
-    subgraph p61 ["Prove the installed system answers"]
-      n62["Wait for the installed system"]:::step
-      n63["Read what answers"]:::step
-      n64[["Write the new host key to known_hosts"]]:::operator
-      n65[/"Say what comes next"/]:::inform
+    subgraph p62 ["Prove the installed system answers"]
+      n63["Wait for the installed system"]:::step
+      n64["Read what answers"]:::step
+      n65[["Write the new host key to known_hosts"]]:::operator
+      n66[/"Say what comes next"/]:::inform
     end
   end
-  subgraph p66 ["Always, at the end"]
-    n67["Stop the stream of the installer's logs"]:::step
-    n68[["Remove this run's known_hosts file and what it streamed"]]:::operator
+  subgraph p67 ["Always, at the end"]
+    n68["Stop the stream of the installer's logs"]:::step
+    n69[["Remove this run's known_hosts file and what it streamed"]]:::operator
   end
   n1 --> n3
   n3 --> n4
@@ -129,40 +130,41 @@ flowchart TB
   n17 --> n18
   n18 --> n19
   n19 --> n20
-  n20 -->|"dry run"| n21
-  n21 -->|"not a dry run"| n22
-  n22 -->|"not a dry run"| n24
-  n24 --> n26
-  n26 --> n27
-  n27 --> n28
-  n28 --> n29
-  n29 --> n30
-  n30 -.->|"a task fails"| n32
-  n32 --> n33
-  n30 --> n35
-  n35 --> n36
-  n36 -.->|"a task fails"| n38
-  n38 --> n39
-  n36 --> n40
-  n40 --> n41
+  n20 --> n21
+  n21 --> n22
+  n22 --> n23
+  n23 --> n24
+  n24 -->|"dry run"| n25
+  n25 -->|"not a dry run"| n26
+  n26 -->|"not a dry run"| n28
+  n28 --> n30
+  n30 --> n31
+  n31 -.->|"a task fails"| n33
+  n33 --> n34
+  n31 --> n36
+  n36 --> n37
+  n37 -.->|"a task fails"| n39
+  n39 --> n40
+  n37 --> n41
   n41 --> n42
-  n42 -->|"not a dry run"| n44
-  n44 --> n45
-  n45 --> n48
-  n48 -.->|"a task fails"| n50
-  n48 --> n51
-  n51 --> n52
-  n52 --> n54
-  n54 --> n55
+  n42 --> n43
+  n43 -->|"not a dry run"| n45
+  n45 --> n46
+  n46 --> n49
+  n49 -.->|"a task fails"| n51
+  n49 --> n52
+  n52 --> n53
+  n53 --> n55
   n55 --> n56
   n56 --> n57
   n57 --> n58
   n58 --> n59
   n59 --> n60
-  n60 -->|"not a dry run"| n62
-  n62 --> n63
+  n60 --> n61
+  n61 -->|"not a dry run"| n63
   n63 --> n64
   n64 --> n65
-  n65 --> n67
-  n67 --> n68
+  n65 --> n66
+  n66 --> n68
+  n68 --> n69
 ```

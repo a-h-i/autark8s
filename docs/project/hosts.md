@@ -32,7 +32,7 @@ autark8s host configure <host> -- --diff     # a dry run that shows what each fi
 ```
 
 - **The storage plan comes first** in the dry run, per host: `erases` lists every action that loses data (a drive wiped, LUKS erased, a volume group or a partition removed, or something replaced), `actions` everything it would erase, resize and create, and `refusals` why it won't. Read it before applying: making the drives match the `storage` block can erase them.
-- An encrypted volume needs the host's `luks_passphrase`, in the project's `ansible/inventory/host_vars/<host>.sops.yaml`; `autark8s host add` and `autark8s host install` make it.
+- An encrypted volume needs the host's `luks_passphrase`, in the project's `ansible/inventory/host_vars/<host>.sops.yaml`; `autark8s host add` makes it, every real `autark8s host install` replaces it, and `autark8s host passphrase <host>` prints it.
 
 - A second run reports `changed=0`.
 - **Packages:** the playbook first installs the newest `autark8s-host` from `rpm.autark8s.org`, the package that requires every distribution package a host needs. It installs the packages new to that list, and they may upgrade packages the host already has. [Updating a host](../procedures/update-a-host.md) upgrades every package. The install puts the package on a new host.
@@ -55,7 +55,7 @@ autark8s host install <host>... --apply
 - The real run makes the missing passphrases first. It refuses unless the server matches its host file, and nothing overrides a refusal. The yes, or `--apply`, also answers the warnings: a server with running VMs is installed over them. It ends by rebooting into the new system and recording its SSH key.
 - Several hosts are installed in one run, each by itself: one that is refused, halts or fails leaves the others to finish. The playbook run without a host named installs nothing.
 - `autark8s host install` is the way to run it: it names hosts by their host files and shows a dry run unless told otherwise. `ansible-playbook autark8s.host.install --limit <limit>` run directly, without `--check`, is a real run: it installs every host the limit matches, `all`, a group or a pattern included, with no dry run first. It halts on a server with running VMs unless `autark8s_yes` is set.
-- It works on UEFI and on BIOS, with the system on one drive or on a RAID 1 mirror. The server needs a kernel that allows `kexec`, `lsblk`, `findmnt`, `ip` and `wipefs`, and a way to reach `install_tree`, AlmaLinux's public mirror by default. It needs `kexec`, `curl`, `cpio`, `sha256sum` and `ssh-keygen` too; where one is missing and the system has `apt-get` or `dnf`, the install adds its package first, as `kexec-tools` in Hetzner's rescue system.
+- It works on UEFI and on BIOS, with the system on one drive or on a RAID 1 mirror. The server needs a kernel that allows `kexec`, `lsblk`, `findmnt`, `ip` and `wipefs`, and a way to reach `install_tree`, AlmaLinux's public mirror by default, as does the workstation, which reads the checksums there. It needs `kexec`, `curl` and `sha256sum` too; where one is missing and the system has `apt-get` or `dnf`, the install adds its package first, as `kexec-tools` in Hetzner's rescue system.
 
 ## `host update`
 

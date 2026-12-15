@@ -14,14 +14,11 @@ BY_ID = "/dev/disk/by-id/"
 BOOT_ORDER = "/sys/firmware/efi/efivars/BootOrder-8be4df61-93ca-11d2-aa0d-00e098032b8c"
 GUARDS = {"G2", "G3", "G4", "G5"}
 KEY = re.compile(r"^[A-Za-z0-9+/]+={0,2}$")
-MARKER = re.compile(r"^AUTARK8S-INSTALLER-HOSTKEY (ssh-ed25519 [A-Za-z0-9+/]+={0,2})$")
 # The package that provides each tool the jump needs, by package manager; the first manager the server has is used.
 PACKAGES = {
     "kexec": {"apt-get": "kexec-tools", "dnf": "kexec-tools"},
     "curl": {"apt-get": "curl", "dnf": "curl"},
-    "cpio": {"apt-get": "cpio", "dnf": "cpio"},
     "sha256sum": {"apt-get": "coreutils", "dnf": "coreutils"},
-    "ssh-keygen": {"apt-get": "openssh-client", "dnf": "openssh"},
 }
 MANAGERS = ("apt-get", "dnf")
 KEYS = {
@@ -79,20 +76,6 @@ def install_collect(results):
         elif "rc" in r:
             commands[r["item"]["key"]] = {"rc": r["rc"], "stdout": r.get("stdout", ""), "stderr": r.get("stderr", "")}
     return {"commands": commands}
-
-
-def install_installer_key(output):
-    """Returns {key, errors}: the ed25519 host key the jump's preparation made for the installer, printed once, or why not."""
-    keys = []
-    for line in (output or "").splitlines():
-        m = MARKER.match(line.strip())
-        if m:
-            keys.append(m.group(1))
-    if not keys:
-        return {"key": None, "errors": ["no AUTARK8S-INSTALLER-HOSTKEY line"]}
-    if len(keys) > 1:
-        return {"key": None, "errors": [f"AUTARK8S-INSTALLER-HOSTKEY was printed {len(keys)} times"]}
-    return {"key": keys[0], "errors": []}
 
 
 def install_host_key(text):
@@ -573,7 +556,6 @@ class FilterModule:
             "install_guard": install_guard,
             "install_commands": install_commands,
             "install_collect": install_collect,
-            "install_installer_key": install_installer_key,
             "install_host_key": install_host_key,
             "install_passphrase_errors": install_passphrase_errors,
         }

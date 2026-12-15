@@ -704,19 +704,20 @@ From `roles/alloy/tasks/main.yml`.
 ```mermaid
 flowchart TB
   n1{{"Refuse a host without the ingest address or password"}}:::refuse
-  n2["Add Grafana's RPM repository"]:::step
-  n3[/"Say what a dry run can't show before Grafana's repository is added"/]:::inform
-  n4(["End the role in a dry run before Grafana's repository is added"]):::stop
-  n5["Install Alloy"]:::step
-  n6[/"Say what a dry run can't show before Alloy is installed"/]:::inform
-  n7(["End the role in a dry run before Alloy is installed"]):::stop
-  n8["Let the alloy group read the audit log"]:::step
-  n9["Let the alloy group into the audit log's directory"]:::step
-  n10["Give Alloy the ingest password"]:::step
-  n11["Write Alloy's config"]:::step
-  n12["Run Alloy"]:::step
-  n1 --> n2
-  n2 --> n3
+  subgraph p2 ["Install Alloy at the version this role names"]
+    n3["Add Grafana's RPM repository"]:::step
+    n4[/"Say what a dry run can't show before Grafana's repository is added"/]:::inform
+    n5(["End the role in a dry run before Grafana's repository is added"]):::stop
+    n6["Install Alloy"]:::step
+    n7[/"Say what a dry run can't show before Alloy is installed"/]:::inform
+    n8(["End the role in a dry run before Alloy is installed"]):::stop
+  end
+  n9["Let the alloy group read the audit log"]:::step
+  n10["Let the alloy group into the audit log's directory"]:::step
+  n11["Give Alloy the ingest password"]:::step
+  n12["Write Alloy's config"]:::step
+  n13["Run Alloy"]:::step
+  n1 --> n3
   n3 --> n4
   n4 --> n5
   n5 --> n6
@@ -726,4 +727,5 @@ flowchart TB
   n9 --> n10
   n10 --> n11
   n11 --> n12
+  n12 --> n13
 ```

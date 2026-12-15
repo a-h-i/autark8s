@@ -6,7 +6,7 @@ min_version = "2026.11.16"
 # uv installs the PyPI tools below with this Python, and records their
 # dependencies in .mise/locks/.
 python = "3.13.18"
-uv = "0.13.13"
+uv = "0.13.14"
 # ansible-core runs the playbooks (autark8s host).
 "pipx:ansible-core" = "2.22.1"
 # opentofu creates the VMs and bootstraps the clusters (autark8s-tofu, the tofu-fmt and tofu-validate checks).
@@ -40,11 +40,11 @@ kustomize = "5.8.3"
 kubeconform = "0.8.0"
 # flux-operator renders the Flux Operator's ResourceSets offline; its version must equal the one
 # the cluster runs (the lb-pools check).
-flux-operator = "0.64.1"
+flux-operator = "0.65.0"
 # alloy validates the Alloy configs the clusters build (the alloy-syntax check).
 "aqua:grafana/alloy" = "1.22.1"
 # promtool checks the alert expressions (the alert-rules check).
-"aqua:prometheus/prometheus" = "3.16.0"
+"aqua:prometheus/prometheus" = "3.17.0"
 # amtool checks the Alertmanager configs (the alertmanager-config check).
 "aqua:prometheus/alertmanager" = "0.35.1"
 

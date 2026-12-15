@@ -11,8 +11,8 @@ module: install_jump
 short_description: Fire the install's jump into the installer and tell whether it happened
 description:
   - Runs on the workstation (C(delegate_to: localhost)) and runs ssh from the given command.
-  - Reads the old system's boot ID, runs C(kexec -e), then polls and classifies each answer by host key and boot ID.
-  - A jump that did not run is fired again; a server that stayed as it was has the kickstart removed and the installer unloaded.
+  - Reads the old system's boot ID, runs the jump the folder holds, then polls and classifies each answer by host key and boot ID.
+  - A jump that did not run is fired again; a server that stayed as it was has the folder with the kickstart removed.
   - Fails only on wrong arguments; the outcome is the C(verdict).
 version_added: "1.0.0"
 options:

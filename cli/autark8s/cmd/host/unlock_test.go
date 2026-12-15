@@ -93,3 +93,32 @@ func TestUnlockRefusesAHostWithoutAFileOrAPassphraseBeforeConnecting(t *testing.
 		t.Error("ssh ran")
 	}
 }
+
+func TestUnlockOfARefusedPassphrasePointsAtTheOneAnInstallReplaced(t *testing.T) {
+	root, _ := unlockProject(t)
+	bin := t.TempDir()
+	write(t, filepath.Join(bin, "ssh"), "#!/usr/bin/env bash\nprintf 'Please enter passphrase: '; read -rs line; echo\nprintf 'Please enter passphrase: '; read -rs line\n", 0o755)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	_, err := runHost(t, "--project", root, "host", "unlock", "host-a")
+	if err == nil {
+		t.Fatal("a refused passphrase unlocked the host")
+	}
+	for _, want := range []string{"not accepted", "an install may have replaced the passphrase", "from the project's root", "git show <commit>:./ansible/inventory/host_vars/host-a.sops.yaml | sops decrypt"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the error lacks %q: %v", want, err)
+		}
+	}
+}
+
+func TestPassphrasePrintsTheHostsPassphrase(t *testing.T) {
+	root, _ := unlockProject(t)
+	out, err := runHost(t, "--project", root, "host", "passphrase", "host-a")
+	if err != nil || !strings.Contains(out, "fake pass phrase-123") {
+		t.Errorf("got %q, %v", out, err)
+	}
+	for host, want := range map[string]string{"host-z": "no host file for host-z", "host-b": "ansible/inventory/host_vars/host-b.sops.yaml"} {
+		if out, err := runHost(t, "--project", root, "host", "passphrase", host); err == nil || !strings.Contains(err.Error(), want) || out != "" {
+			t.Errorf("%s: got %q, %v", host, out, err)
+		}
+	}
+}

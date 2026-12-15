@@ -23,6 +23,7 @@
 # Every connection to an installed system checks its key against $HOST_VM_STATE/known_hosts.
 
 HOST_VM_NAME=vm-1
+# The passphrase a tree starts with, and the one of an image that names none (tree.sh).
 # shellcheck disable=SC2034 # read by the scripts that source this file
 HOST_VM_PASSPHRASE=host-vm-test-passphrase
 HOST_VM_MAC=52:54:00:00:53:01
@@ -138,6 +139,7 @@ vm_boot_image() {
   local image=$1
   qemu-img create -q -f qcow2 -b "$image/base.qcow2" -F qcow2 "$HOST_VM_STATE/system.qcow2"
   cp "$image/vars.fd" "$image/known_hosts" "$image/id_ed25519" "$image/id_ed25519.pub" "$HOST_VM_STATE/"
+  [[ ! -e $image/host.sops.yaml ]] || cp "$image/host.sops.yaml" "$image/age.key" "$HOST_VM_STATE/"
   vm_prepare "$HOST_VM_STATE/system.qcow2"
   # shellcheck disable=SC2119 # no extra QEMU options
   vm_launch
@@ -194,7 +196,7 @@ vm_reboot() {
   tree_connection
   python3 -c 'import json, sys; print(json.dumps({"ansible_host": "127.0.0.1", "reboot_ssh_port": int(sys.argv[1]), "reboot_ssh_args": sys.argv[2:]}))' \
     "$VM_PORT" "${options[@]}" >"$HOST_VM_STATE/reboot.json"
-  tree_exec "$tree" ansible reboot "$HOST_VM_NAME" --apply -- -e "@$(tree_fixture "$tree")/vars.yml" \
+  tree_exec "$tree" ansible reboot "$HOST_VM_NAME" --apply -- -e "@$(tree_vars "$tree")" \
     -e "@$HOST_VM_STATE/connection.yml" -e "@$HOST_VM_STATE/reboot.json" >"$HOST_VM_STATE/reboot.log" 2>&1 || {
       tail -n 40 "$HOST_VM_STATE/reboot.log" >&2
       vm_fail "autark8s host reboot failed ($HOST_VM_STATE/reboot.log)"
