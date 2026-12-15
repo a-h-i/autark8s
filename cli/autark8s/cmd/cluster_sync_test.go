@@ -24,6 +24,7 @@ const (
 	noDisk        = "cp-1: { host: h6, storage_pool: vms, ip_last_octet: 10 }"
 	oneDisk       = "cp-1: { host: h6, storage_pool: vms, ip_last_octet: 10, data_disks: { data: { size_gib: 10, storage_pool: vms } } }"
 	volumesOfOne  = `{"items":[{"metadata":{"name":"pvc-1"},"spec":{"nodeName":"cp-1"}}]}`
+	filesOnlyHint = "`autark8s cluster sync ci --files-only` writes them without OpenTofu"
 	dryRunMessage = "dry run: nothing changed; pass --apply to make the change"
 )
 
@@ -42,7 +43,7 @@ func newSyncProject(t *testing.T, node string) syncProject {
 	t.Setenv("XDG_RUNTIME_DIR", p.runtimeDir)
 	stubTool(t, "findmnt", "#!/bin/sh\necho tmpfs\n")
 	stubTool(t, "sops", "#!/bin/sh\necho sops >>"+p.answers+"/calls\nprintf eA==\n")
-	stubTool(t, "talosctl", "#!/bin/sh\ncase \"$*\" in gen*) touch client.key client.csr client.crt ;; *) for last; do :; done; touch \"$last\" ;; esac\n")
+	stubTool(t, "talosctl", "#!/bin/sh\necho talosctl >>"+p.answers+"/calls\ncase \"$*\" in gen*) touch client.key client.csr client.crt ;; *) for last; do :; done; touch \"$last\" ;; esac\n")
 	stubTool(t, "kubectl", `#!/bin/sh
 echo kubectl >>`+p.answers+`/calls
 code=$(cat `+p.answers+`/kubectl 2>/dev/null || echo 0)
@@ -54,7 +55,7 @@ shift
 echo "tofu $1" >>`+p.answers+`/calls
 case "$1" in
 init) [ ! -e `+p.answers+`/lock ] || echo new >>"`+p.root+`/tofu/clusters/ci/.terraform.lock.hcl" ;;
-plan) for a; do case "$a" in -out=*) echo saved >"${a#-out=}" ;; esac; done; echo "THE PLAN" ;;
+plan) for a; do case "$a" in -out=*) echo saved >"${a#-out=}" ;; esac; done; echo "THE PLAN"; cat `+p.answers+`/stderr >&2 2>/dev/null ;;
 apply) for last; do :; done; [ "$(cat "$last")" = saved ] || exit 9 ;;
 esac
 exit "$(cat `+p.answers+`/$1 2>/dev/null || echo 0)"
@@ -102,11 +103,17 @@ func (p syncProject) sync(t *testing.T, in io.Reader, args ...string) (string, e
 	return out, err
 }
 
-// calls are the tools the last sync ran, without sops.
-func (p syncProject) calls(t *testing.T) []string {
+// allCalls are the tools the last sync ran.
+func (p syncProject) allCalls(t *testing.T) []string {
 	t.Helper()
 	raw, _ := os.ReadFile(filepath.Join(p.answers, "calls"))
-	return slices.DeleteFunc(strings.Fields(strings.ReplaceAll(string(raw), "tofu ", "tofu:")), func(c string) bool { return c == "sops" })
+	return strings.Fields(strings.ReplaceAll(string(raw), "tofu ", "tofu:"))
+}
+
+// calls are the tools the last sync ran, without those that decrypt and sign.
+func (p syncProject) calls(t *testing.T) []string {
+	t.Helper()
+	return slices.DeleteFunc(p.allCalls(t), func(c string) bool { return c == "sops" || c == "talosctl" })
 }
 
 // files are the project's files under kubernetes/, by path.
@@ -298,21 +305,42 @@ func TestSyncListsTheVolumesOfAClusterThatLosesTopoLVMAndStillRemovesIt(t *testi
 	}
 }
 
-func TestSyncSaysHowToKeepADiskThatThePlanWontDestroy(t *testing.T) {
-	p := newSyncProject(t, oneDisk)
-	p.setNode(t, noDisk)
-	p.answer(t, "plan", "1")
+func TestSyncSaysHowToKeepARemovedDiskOnlyWhenPreventDestroyFailsThePlan(t *testing.T) {
+	const hint = "autark8s cluster tofu ci -- state rm '<address>'"
+	for says, hinted := range map[string]bool{
+		"Resource x has lifecycle.prevent_destroy set, but the plan calls for this resource to be destroyed.": true,
+		"Error: no valid credential sources found":                                                            false,
+	} {
+		p := newSyncProject(t, oneDisk)
+		p.setNode(t, noDisk)
+		p.answer(t, "plan", "1")
+		p.answer(t, "stderr", says)
+		out, err := p.sync(t, noTerminal())
+		if err == nil || strings.Contains(out, hint) != hinted || strings.Contains(out, "never for a disk you changed") != hinted {
+			t.Errorf("%v:\n%s", err, out)
+		}
+		contains(t, out, says, filesOnlyHint)
+	}
+}
+
+func TestSyncWithoutAnAgeKeyNamesFilesOnlyWhenAFileWouldChange(t *testing.T) {
+	p := newSyncProject(t, noDisk)
+	stubTool(t, "sops", "#!/bin/sh\necho no key could decrypt the data >&2\nexit 1\n")
+	if out, err := p.sync(t, noTerminal()); err == nil || strings.Contains(out, filesOnlyHint) {
+		t.Errorf("no file would change: %v, %s", err, out)
+	}
+	p.setNode(t, oneDisk)
 	out, err := p.sync(t, noTerminal())
 	if err == nil {
-		t.Error("the failed plan passed")
+		t.Error("the run without a key passed")
 	}
-	contains(t, out, "autark8s cluster tofu ci -- state rm '<address>'", "autark8s cluster sync ci --files-only")
+	contains(t, out, filesOnlyHint)
 }
 
 func TestSyncCheckNamesEachStaleFileAndRunsNoTool(t *testing.T) {
 	p := newSyncProject(t, noDisk)
-	if out, err := p.sync(t, noTerminal(), "--check"); err != nil || out != "" {
-		t.Errorf("in sync: %v, %s", err, out)
+	if out, err := p.sync(t, noTerminal(), "--check"); err != nil || out != "" || len(p.allCalls(t)) != 0 {
+		t.Errorf("in sync: %v, %s, ran %v", err, out, p.allCalls(t))
 	}
 	p.setNode(t, oneDisk)
 	p.write(t, "kubernetes/ci/controllers/kustomization.yaml", "kind: Kustomization\nresources:\n  - ours\n")
@@ -322,8 +350,8 @@ func TestSyncCheckNamesEachStaleFileAndRunsNoTool(t *testing.T) {
 		t.Fatal("stale files passed")
 	}
 	contains(t, err.Error(), "autark8s cluster sync ci", "create "+syncedFolder+"storage-classes.yaml", "change "+syncedFolder+"kustomization.yaml", "change kubernetes/ci/controllers/kustomization.yaml")
-	if p.files(t) != before || len(p.calls(t)) != 0 {
-		t.Errorf("ran %v", p.calls(t))
+	if p.files(t) != before || len(p.allCalls(t)) != 0 {
+		t.Errorf("ran %v", p.allCalls(t))
 	}
 }
 
@@ -331,14 +359,14 @@ func TestSyncFilesOnlyWritesTheFilesAndRunsNoTool(t *testing.T) {
 	p := newSyncProject(t, noDisk)
 	p.setNode(t, oneDisk)
 	out, err := p.sync(t, noTerminal(), "--files-only")
-	if err != nil || len(p.calls(t)) != 0 {
-		t.Errorf("%v, ran %v", err, p.calls(t))
+	if err != nil || len(p.allCalls(t)) != 0 {
+		t.Errorf("%v, ran %v", err, p.allCalls(t))
 	}
 	contains(t, out, "created "+syncedFolder+"storage-classes.yaml")
 	p.setNode(t, noDisk)
 	out, err = p.sync(t, noTerminal(), "--files-only")
-	if err != nil || len(p.calls(t)) != 0 || strings.Contains(p.files(t), "topolvm") {
-		t.Errorf("the last disk gone: %v, ran %v", err, p.calls(t))
+	if err != nil || len(p.allCalls(t)) != 0 || strings.Contains(p.files(t), "topolvm") {
+		t.Errorf("the last disk gone: %v, ran %v", err, p.allCalls(t))
 	}
 	contains(t, out, "this removes TopoLVM from ci", "make sure no valuable data is left", "removed "+syncedFolder+"storage-classes.yaml")
 }

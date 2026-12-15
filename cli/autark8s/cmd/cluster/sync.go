@@ -130,11 +130,11 @@ func (s sync) run() error {
 
 	root, err := tofu.Open(ctx, s.env, s.cluster)
 	if err != nil {
-		return err
+		return s.withoutPlan(err)
 	}
 	lockChanged, err := root.Init(ctx)
 	if err != nil {
-		return err
+		return s.withoutPlan(err)
 	}
 	nothing := "nothing changed"
 	if lockChanged {
@@ -143,7 +143,7 @@ func (s sync) run() error {
 	}
 	private, remove, err := access.Private(ctx, s.env, s.cluster)
 	if err != nil {
-		return err
+		return s.withoutPlan(err)
 	}
 	defer remove()
 	if s.files.RemovesTopoLVM {
@@ -154,18 +154,16 @@ func (s sync) run() error {
 	}
 
 	if root, err = root.WithCertificate(ctx); err != nil {
-		return err
+		return s.withoutPlan(err)
 	}
 	planFile := filepath.Join(private, "plan")
 	vmChanges, err := root.Plan(ctx, planFile, out, errOut)
 	if err != nil {
-		if ctx.Err() == nil {
-			fmt.Fprintf(errOut, "if tofu won't destroy a data disk: `autark8s cluster tofu %s -- state rm '<address>'` takes it out of the state and leaves the volume on the host\n", s.cluster)
-			if len(s.files.Changes) > 0 {
-				fmt.Fprintf(errOut, "the files are not written: `autark8s cluster sync %s --files-only` writes them without OpenTofu\n", s.cluster)
-			}
+		if errors.Is(err, tofu.ErrPreventDestroy) {
+			fmt.Fprintf(errOut, "only for a data disk you removed from the topology: `autark8s cluster tofu %s -- state rm '<address>'` takes it out of the state and leaves its volume on the host\n", s.cluster)
+			fmt.Fprintln(errOut, "  never for a disk you changed, such as its storage pool: the next plan would make a new, empty volume; undo that change instead")
 		}
-		return err
+		return s.withoutPlan(err)
 	}
 	if !vmChanges && len(s.files.Changes) == 0 {
 		fmt.Fprintf(out, "%s matches its topology: %s\n", s.cluster, nothing)
@@ -199,6 +197,14 @@ func (s sync) run() error {
 		return err
 	}
 	return root.Apply(ctx, planFile, out, errOut)
+}
+
+// withoutPlan is the error of a run that ends before it has a plan; it says how to write the files all the same.
+func (s sync) withoutPlan(err error) error {
+	if len(s.files.Changes) > 0 && s.cmd.Context().Err() == nil {
+		fmt.Fprintf(s.cmd.ErrOrStderr(), "the files are not written: `autark8s cluster sync %s --files-only` writes them without OpenTofu or an age key\n", s.cluster)
+	}
+	return err
 }
 
 // answerLimit is how long the cluster has for each answer about its volumes.

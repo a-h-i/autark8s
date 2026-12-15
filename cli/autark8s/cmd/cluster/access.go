@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 
 	"github.com/spf13/cobra"
 
@@ -44,9 +45,14 @@ func open(cmd *cobra.Command, cluster string) (tool.Env, error) {
 	return tool.For(root), nil
 }
 
-// interruptible makes Ctrl-C cancel the command's context, so what it wrote to the runtime folder is removed.
+// interruptible makes Ctrl-C, SIGTERM and a closed terminal cancel the command's context, so what it wrote to the runtime folder is removed.
 func interruptible(cmd *cobra.Command) (stop func()) {
-	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt)
+	signals := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	// nohup starts the command with SIGHUP ignored.
+	if !signal.Ignored(syscall.SIGHUP) {
+		signals = append(signals, syscall.SIGHUP)
+	}
+	ctx, stop := signal.NotifyContext(cmd.Context(), signals...)
 	cmd.SetContext(ctx)
 	return stop
 }

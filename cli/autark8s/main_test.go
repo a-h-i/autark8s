@@ -114,7 +114,15 @@ func TestClusterTofuExitsWithTofusCode(t *testing.T) {
 	}
 }
 
-func TestCtrlCEndsAWaitAndLeavesNoPrivateFolder(t *testing.T) {
+func TestASignalEndsAWaitAndLeavesNoPrivateFolder(t *testing.T) {
+	for _, s := range []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP} {
+		t.Run(s.String(), func(t *testing.T) { signalled(t, s) })
+	}
+}
+
+// signalled sends s to cluster kubeconfig while it waits for the API, and checks what it leaves.
+func signalled(t *testing.T, s os.Signal) {
+	t.Helper()
 	cmd, runtimeDir := command(t, project(t), clusterStubs(), "cluster", "kubeconfig", "c")
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
@@ -126,7 +134,7 @@ func TestCtrlCEndsAWaitAndLeavesNoPrivateFolder(t *testing.T) {
 	if line, err := bufio.NewReader(stderr).ReadString('\n'); err != nil || !strings.Contains(line, "waiting for the API proxy of c") {
 		t.Errorf("stderr %q, %v", line, err)
 	}
-	if err := cmd.Process.Signal(os.Interrupt); err != nil {
+	if err := cmd.Process.Signal(s); err != nil {
 		t.Fatal(err)
 	}
 	cmd.Wait()
