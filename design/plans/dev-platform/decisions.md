@@ -225,6 +225,25 @@ A changed decision is edited in place. Its old form goes under "Rejected" only w
 - **Not proven (#516):** Debian and Ubuntu.
 - **Needs from autark8s:** the issuer's ACME server and CA bundle as settings (#147), the `rfc2136` variant (#146), and trust for a private root in a cluster (#456).
 
+### Object storage is RustFS, with its certificate from the ACME service
+
+- **Decided (Ahmed):** the S3 stand-in is RustFS, with no spike to compare it first. (2026-12-15)
+  - **Why:** it has versioning and object lock, so a user tests those without a second stand-in. That it is young (1.0 in September 2026) is accepted.
+  - **Rejected:** versitygw, which the cluster spike ran. Its versioning is marked experimental, and its documentation shows no object lock. MinIO's images can no longer be pulled.
+  - **Cost:** nothing of RustFS was tried here. The build's first task tries it, and stops and reports if it fails.
+- **Proposed (the lead), for Ahmed's review:**
+  - **One per namespace, on demand:** the kind `s3`, started by `service start s3 --namespace <ns>`, on port 9000 of the namespace's first gateway, in RustFS's mode of one node and one disk. `service rm s3` removes it with its buckets.
+  - **Names:** `s3.<zone>` and `*.s3.<zone>` in the namespace's first zone, as records the engine adds. Loki, Mimir and Tempo address a bucket as `<bucket>.<endpoint>`, so an address alone is not enough.
+  - **Its certificate** is for those two names and no address, from the namespace's ACME service. It is the first service to take one.
+  - **`service start s3` starts the ACME service,** and makes one when the namespace has none, saying so.
+    - **Rejected:** refusing, with the command to run first. It costs a step every time.
+    - **Cost:** the first start of `acme` starts the namespace's DNS service again.
+  - **Buckets:** `bucket add|rm|ls --namespace <ns>`. A bucket's versioning and object lock are set by the client, through S3.
+  - **One access key pair per namespace,** made by the engine and shown by `service show s3`, with the endpoint `https://s3.<zone>:9000`.
+  - **RustFS's console stays closed:** its port is not published.
+- **For the build's first task to show:** RustFS as a rootless container with a read-only root; buckets addressed by name under the wildcard; the certificate it is handed, and whether a new one needs a restart; versioning and object lock; OpenTofu's state; its memory when idle and its image's size.
+- **Needs from autark8s:** trust for a private root in the clients of object storage (#456).
+
 ## The root daemon
 
 ### Names
