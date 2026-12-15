@@ -275,6 +275,33 @@ func TestClusterAddWritesNothingWhenTheModulesAreNotVerified(t *testing.T) {
 	}
 }
 
+func TestClusterAddRendersTheFilesThatFollowFromTheTopology(t *testing.T) {
+	root := clusterProject(t)
+	add := append([]string{"--project", root}, clusterArgs("ci", "--modules", "../modules", "--tag", "v0.0.1")...)
+	settings := filepath.Join(root, "autark8s.yaml")
+	before, err := os.ReadFile(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, settings, string(before)+"\nobservability: { base_remote_url: http://plain.example.com }\n")
+	if _, err := run(t, add...); err == nil || !strings.Contains(err.Error(), "base_remote_url") {
+		t.Errorf("a URL that can't be used: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "topology", "clusters", "ci.yaml")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("wrote the cluster: %v", err)
+	}
+
+	writeFile(t, settings, string(before))
+	out, err := run(t, add...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	contains(t, out, "created kubernetes/ci/cluster-vars.yaml", "created kubernetes/ci/controllers/generated/kustomization.yaml")
+	if _, err := run(t, "--project", root, "cluster", "sync", "ci", "--check"); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestClusterAddPrintsTheDeployKeysPublicHalfAndNoPrivateKey(t *testing.T) {
 	root := clusterProject(t)
 	out, err := runVerified(t, fakeVerifier{}, append([]string{"--project", root}, clusterArgs("ci", "--modules", "../modules", "--tag", "v0.0.1")...)...)

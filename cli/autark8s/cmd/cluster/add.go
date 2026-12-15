@@ -15,6 +15,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
+	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/homepath"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/release"
@@ -39,7 +40,7 @@ func addCommand(build buildinfo.Build, verify func(root string) update.Verifier)
 		Use:   "add <name>",
 		Short: "Add a cluster: its files, its keys and its secrets",
 		Long: "Writes every part of a new cluster: `topology/clusters/<name>.yaml` with one control plane node on the first host; `talos/<name>/` with its patch folders, its Talos secrets and the Kubernetes CA certificate; " +
-			"`tofu/clusters/<name>/`, the OpenTofu root, with its state passphrase; and `kubernetes/<name>/`, the cluster's Flux entry pinned to the platform's release. " +
+			"`tofu/clusters/<name>/`, the OpenTofu root, with its state passphrase; and `kubernetes/<name>/`, the cluster's Flux entry pinned to the platform's release, with the files `autark8s cluster sync` renders from the topology. " +
 			"It makes the cluster's age key and Flux deploy key into `talos/<name>/bootstrap.sops.yaml`, sets `clusters.<name>.age_key` in `autark8s.yaml` and rewrites `.sops.yaml`, so the cluster can decrypt its own secrets under `kubernetes/<name>/`.\n\n" +
 			"Every secret is made in memory and encrypted to the admins; none is printed. A cluster that has any part already is refused, and a run that fails leaves nothing behind.\n\n" +
 			"The OpenTofu state is kept where the `--state-s3-*` flags say, all three together, or else where `state.default` in `autark8s.yaml` says. The first cluster's state becomes the default when the project has none.\n\n" +
@@ -82,6 +83,9 @@ func addCommand(build buildinfo.Build, verify func(root string) update.Verifier)
 			if err := project.CheckNewCluster(root, c.Topology.Name); err != nil {
 				return err
 			}
+			if _, err := project.IngestURL(root); err != nil {
+				return err
+			}
 			if c.Tofu.Modules == "" {
 				return errors.New("this build of autark8s is not a release: pass --modules <oci:// address | folder>")
 			}
@@ -93,6 +97,14 @@ func addCommand(build buildinfo.Build, verify func(root string) update.Verifier)
 			}
 			added, err := project.AddCluster(root, c)
 			if err != nil {
+				return err
+			}
+			files, err := entail.For(root, c.Topology.Name)
+			if err != nil {
+				return err
+			}
+			report.Created(cmd.OutOrStdout(), root, added.Created...)
+			if err := write(cmd, files); err != nil {
 				return err
 			}
 			return printAdded(cmd, root, c, added)
@@ -131,10 +143,9 @@ func stateGiven(cmd *cobra.Command) bool {
 	return false
 }
 
-// printAdded prints what was written, then what a person does next.
+// printAdded prints what else was written, then what a person does next.
 func printAdded(cmd *cobra.Command, root string, c project.NewCluster, added project.ClusterAdded) error {
 	out, name := cmd.OutOrStdout(), c.Topology.Name
-	report.Created(out, root, added.Created...)
 	fmt.Fprintf(out, "set clusters.%s.age_key in %s\n", name, project.File)
 	if added.StateDefault {
 		fmt.Fprintf(out, "set state.default in %s: the next cluster keeps its state there too\n", project.File)
@@ -149,7 +160,6 @@ func printAdded(cmd *cobra.Command, root string, c project.NewCluster, added pro
 		fmt.Fprintf(out, "    sops edit %s\n", report.Path(root, path))
 	}
 	fmt.Fprintf(out, "  add this public key to the project's Git repository as a read-only deploy key named flux-%s:\n    %s\n", name, added.DeployKey)
-	fmt.Fprintf(out, "  render the cluster's variables: autark8s-render-cluster-vars %s\n", name)
 	fmt.Fprintf(out, "  set up each of its hosts again, which makes the cluster's bridge: autark8s host configure %s --apply\n", strings.Join(c.Topology.Hosts, " "))
 	return nil
 }
