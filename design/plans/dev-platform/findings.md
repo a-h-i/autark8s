@@ -348,4 +348,11 @@ Tried on the test laptop in rootless Podman and a `kind` cluster: step-ca 0.30.2
 - **A certificate lasts 24 hours by default and at most,** until the provisioner's claims say otherwise. Renewal is a new order with a new challenge.
 - **As a service:** about 15 MB of memory, under a second to start, a 146 MB image. It keeps its accounts across a restart. With a configuration written by hand it has no admin API and no password, and one provisioner, which issues only after a challenge. Anyone who reaches its port can make an account.
 
-Not tried: an address through OpenTofu; port 53 for step-ca on the platform's own gateway; the engine's flow from end to end; a renewal after a certificate's real lifetime.
+Found while building it (#516, 2026-12-15):
+
+- **step-ca's program carries a file capability,** so a container that drops `NET_BIND_SERVICE` cannot start it: `Operation not permitted`.
+- **An order for an address is offered no challenge** when the provisioner allows DNS-01 alone, so it is never issued.
+- **Its own endpoint's certificate lasts 24 hours** whatever the provisioner's and the authority's claims say. step-ca renews it itself.
+- **pasta gives a container the workstation's own address** by default. With only a gateway's address on the workstation and no route, connections from outside the container then time out; with a fixed link-local address they arrive.
+
+Not tried: an address through OpenTofu; a renewal after a certificate's real lifetime; step-ca renewing its endpoint's certificate.
