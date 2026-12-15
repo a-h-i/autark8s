@@ -17,9 +17,10 @@ The install starts from whatever Linux the server runs: the system installed on 
 
 **Needs:**
 
-- Root over SSH with your key.
+- Root over SSH with your key, and a POSIX shell as root's login shell on the server (bash, dash or busybox sh).
 - `lsblk`, `findmnt`, `ip` and `wipefs`; the dry run says when one is missing. Without `pvs` it names no volume group on the drives it erases, and says so.
-- `kexec`, `curl`, `cpio`, `sha256sum` and `ssh-keygen`: where one is missing and the system has `apt-get` or `dnf`, the install adds its package first, as `kexec-tools` in Hetzner's rescue system, and the dry run names the packages. A host autark8s installed has them all already.
+- `kexec`, `curl` and `sha256sum`: where one is missing and the system has `apt-get` or `dnf`, the install adds its package first, as `kexec-tools` in Hetzner's rescue system, and the dry run names the packages. A host autark8s installed has them all already.
+- A workstation that reaches `install_tree`: the install reads the tree's `.treeinfo` there, in the dry run too, and stops if it cannot.
 - A kernel that allows [`kexec`](../concepts/kexec.md): the install refuses a system that has it switched off (`kernel.kexec_load_disabled`).
 - No disks but the ones its host file lists: a system booted from a USB stick or from virtual media shows that medium as a disk, and the install refuses it.
 
@@ -99,7 +100,7 @@ A server whose only console is a serial port ([a screen or a serial port](../con
    autark8s host install <host> --apply
    ```
 
-   - The server downloads the installer from `install_tree`, AlmaLinux's public mirror unless you set another, checks it against the tree's checksums, and jumps into it. Nothing on a drive has changed until then.
+   - The workstation reads the installer's checksums from `install_tree`, AlmaLinux's public mirror unless you set another. The server downloads the installer from it, checks it against those checksums, and jumps into it. Nothing on a drive has changed until then.
    - The new system then installs its packages itself, with `autark8s-host` from `rpm.autark8s.org` and what that requires from AlmaLinux's and EPEL's mirrors: the server must reach them during the install.
    - It takes about five minutes. The play follows the installer over SSH and prints nothing meanwhile; when the install fails it prints the installer's last lines, and the server stays in the installer.
    - Don't stop it with Ctrl-C after the jump: the installer carries on without the play and reboots into the new system by itself, and nothing has recorded the new host's SSH key. Install again in that case.

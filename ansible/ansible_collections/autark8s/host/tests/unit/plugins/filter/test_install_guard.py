@@ -14,7 +14,6 @@ from ansible_collections.autark8s.host.plugins.filter.install_guard import (
     install_commands,
     install_guard,
     install_host_key,
-    install_installer_key,
     install_passphrase_errors,
 )
 
@@ -267,9 +266,9 @@ def test_a_server_running_from_memory_passes(root):
 
 
 def test_missing_tools_are_refused():
-    assert errors(observed(tools="curl\ncpio\nchecked")) == [
+    assert errors(observed(tools="curl\nsha256sum\nchecked")) == [
         "G2 running system: curl isn't on the server",
-        "G2 running system: cpio isn't on the server",
+        "G2 running system: sha256sum isn't on the server",
     ]
 
 
@@ -290,23 +289,22 @@ def test_a_missing_tool_is_a_note_where_apt_get_can_add_its_package():
 @pytest.mark.parametrize(
     "manager, packages",
     [
-        ("apt-get", ["kexec-tools", "curl", "cpio", "coreutils", "openssh-client"]),
-        ("dnf", ["kexec-tools", "curl", "cpio", "coreutils", "openssh"]),
+        ("apt-get", ["kexec-tools", "curl", "coreutils"]),
+        ("dnf", ["kexec-tools", "curl", "coreutils"]),
     ],
 )
 def test_every_missing_tool_is_added_with_the_servers_package_manager(manager, packages):
-    result = guard(observed(tools=f"kexec\ncurl\ncpio\nsha256sum\nssh-keygen\n+{manager}\nchecked"))
+    result = guard(observed(tools=f"kexec\ncurl\nsha256sum\n+{manager}\nchecked"))
     assert result["ok"] is True
     assert (result["packages"], result["package_manager"]) == (packages, manager)
     assert (
-        "kexec, curl, cpio, sha256sum, ssh-keygen aren't on the server: "
-        f"the install adds {', '.join(packages)} with {manager}"
+        f"kexec, curl, sha256sum aren't on the server: the install adds {', '.join(packages)} with {manager}"
     ) in result["notes"]
 
 
 def test_a_server_with_both_package_managers_uses_apt_get():
-    result = guard(observed(tools="ssh-keygen\n+apt-get\n+dnf\nchecked"))
-    assert (result["packages"], result["package_manager"]) == (["openssh-client"], "apt-get")
+    result = guard(observed(tools="sha256sum\n+apt-get\n+dnf\nchecked"))
+    assert (result["packages"], result["package_manager"]) == (["coreutils"], "apt-get")
 
 
 def test_missing_tools_without_a_package_manager_are_refused():
@@ -819,28 +817,6 @@ def test_collect_keeps_each_commands_result_by_its_key():
 
 def test_collect_of_nothing_is_empty():
     assert install_collect(None) == {"commands": {}}
-
-
-# install_installer_key
-
-
-def test_the_installer_key_is_the_one_marked_line():
-    output = f"preparing\n  AUTARK8S-INSTALLER-HOSTKEY ssh-ed25519 {KEY}  \ndone\n"
-    assert install_installer_key(output) == {"key": f"ssh-ed25519 {KEY}", "errors": []}
-
-
-@pytest.mark.parametrize(
-    "output, error",
-    [
-        ("", "no AUTARK8S-INSTALLER-HOSTKEY line"),
-        (f"AUTARK8S-INSTALLER-HOSTKEY ssh-rsa {KEY}", "no AUTARK8S-INSTALLER-HOSTKEY line"),
-        (f"AUTARK8S-INSTALLER-HOSTKEY ssh-ed25519 {KEY} comment", "no AUTARK8S-INSTALLER-HOSTKEY line"),
-        (f"AUTARK8S-INSTALLER-HOSTKEY ssh-ed25519 {KEY}\n" * 2, "AUTARK8S-INSTALLER-HOSTKEY was printed 2 times"),
-    ],
-    ids=["none", "not ed25519", "trailing text", "twice"],
-)
-def test_no_single_marked_ed25519_key_is_an_error(output, error):
-    assert install_installer_key(output) == {"key": None, "errors": [error]}
 
 
 # install_host_key
