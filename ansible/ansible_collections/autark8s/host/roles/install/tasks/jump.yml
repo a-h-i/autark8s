@@ -1,5 +1,5 @@
 ---
-# On the server, in memory: the kickstart with the passphrase, the installer's kernel and initrd, and the jump into them.
+# On the server, in memory: the kickstart with the passphrase, the installer's kernel and initrd, and the jump into them, prepared on the workstation.
 - name: Refuse to jump without this run's guard verdict
   ansible.builtin.assert:
     that:
@@ -26,40 +26,21 @@
           apt-get: "export DEBIAN_FRONTEND=noninteractive; apt-get update -q && apt-get install -y -q"
           dnf: "dnf install -y -q"
 
-    - name: Send the kickstart to a folder in the server's memory
-      ansible.builtin.command:
-        argv: "{{ install_ssh + ['umask 077; rm -rf /run/autark8s-install; mkdir /run/autark8s-install && cat > /run/autark8s-install/ks.in'] }}"
-        stdin: >-
+    - name: Prepare the jump in a folder in the server's memory
+      autark8s.host.install_prepare:
+        ssh: "{{ install_ssh }}"
+        kickstart: >-
           {{ lookup('ansible.builtin.template', 'kickstart.cfg.j2',
           template_vars={'install_ks_passphrase': luks_passphrase | default('')}) }}
-      delegate_to: localhost
-      changed_when: true
-      no_log: true
-      vars:
-        ansible_pipelining: true
-
-    - name: Fetch the installer and load it
-      ansible.builtin.command:
-        argv: >-
-          {{ install_ssh + ['cd /run/autark8s-install && sh -s -- ' ~ (install_tree | quote) ~ ' '
-          ~ (install_installer_cmdline | trim | quote)] }}
-        stdin: "{{ lookup('ansible.builtin.file', 'prepare-jump.sh') }}"
+        script: "{{ lookup('ansible.builtin.file', 'prepare-jump.sh') }}"
+        tree: "{{ install_tree }}"
+        checksums: "{{ install_checksums }}"
+        cmdline: "{{ install_installer_cmdline | trim }}"
       delegate_to: localhost
       register: install_prepared
-      changed_when: true
-
-    - name: Read the installer's host key
-      ansible.builtin.set_fact:
-        install_installer_key: "{{ install_prepared.stdout | autark8s.host.install_installer_key }}"
-
-    - name: Refuse to jump without the installer's host key
-      ansible.builtin.assert:
-        that: install_installer_key.key is not none
-        fail_msg: "The jump's preparation printed no host key for the installer: {{ install_installer_key.errors | join('; ') }}."
-        quiet: true
   rescue:
-    - name: Remove the kickstart from the server and unload the installer
-      ansible.builtin.raw: rm -rf /run/autark8s-install; kexec -u && grep -qx 0 /sys/kernel/kexec_loaded || exit 1
+    - name: Remove the kickstart from the server
+      ansible.builtin.raw: rm -rf /run/autark8s-install; test ! -e /run/autark8s-install || exit 1
       changed_when: false
       failed_when: false
       ignore_unreachable: true
@@ -77,7 +58,7 @@
   block:
     - name: Write the installer's host key to a file of its own
       ansible.builtin.copy:
-        content: "autark8s-install {{ install_installer_key.key }}\n"
+        content: "autark8s-install {{ install_prepared.key }}\n"
         dest: "{{ install_known_hosts.path }}.installer"
         mode: "0600"
       delegate_to: localhost
@@ -94,8 +75,8 @@
       delegate_to: localhost
       register: install_jump
   rescue:
-    - name: Remove the kickstart from the server and unload the installer
-      ansible.builtin.raw: rm -rf /run/autark8s-install; kexec -u && grep -qx 0 /sys/kernel/kexec_loaded || exit 1
+    - name: Remove the kickstart from the server
+      ansible.builtin.raw: rm -rf /run/autark8s-install; test ! -e /run/autark8s-install || exit 1
       changed_when: false
       failed_when: false
       ignore_unreachable: true
@@ -106,7 +87,7 @@
         msg: >-
           The jump's step failed before it gave a verdict: {{ ansible_failed_result.msg | default('see the failed task above') }}.
           This play cannot tell whether the server jumped: look at its console.
-          {{ 'The kickstart was removed from its memory and the installer unloaded.'
+          {{ 'The kickstart was removed from its memory.'
           if install_jump_rescue.rc | default(1) == 0 else install_kickstart_left }}
 
 - name: Say what the jump came to
@@ -120,7 +101,7 @@
     install_jump_messages:
       stayed: >-
         The server did not jump. No drive of the server was erased.
-        The kickstart was removed from its memory and the installer unloaded.{{ install_jump_packages }}
+        The kickstart was removed from its memory.{{ install_jump_packages }}
         What happened: {{ install_jump.detail }}
       stayed_uncleaned: >-
         The server did not jump. No drive of the server was erased. {{ install_kickstart_left }}{{ install_jump_packages }}
@@ -144,7 +125,7 @@
 
 - name: Trust only the installer's host key from here on
   ansible.builtin.copy:
-    content: "autark8s-install {{ install_installer_key.key }}\n"
+    content: "autark8s-install {{ install_prepared.key }}\n"
     dest: "{{ install_known_hosts.path }}"
     mode: "0600"
   delegate_to: localhost

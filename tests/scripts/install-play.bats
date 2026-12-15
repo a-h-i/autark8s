@@ -57,6 +57,7 @@ setup() {
   log=$BATS_TEST_TMPDIR/log
   mkdir -p "$stubs" "$log"
   export STUB_LOG=$log STUB_SSH=unreachable
+  serve_tree
   cat >"$stubs/ssh" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$STUB_LOG/ssh"
@@ -93,7 +94,7 @@ EOF
   mkdir -p "$STUB_SERVER"
   export STUB_ANSWER=$BATS_TEST_TMPDIR/answer.py STUB_OBSERVED=$BATS_TEST_TMPDIR/obs.json STUB_COMMANDS=$BATS_TEST_TMPDIR/commands.json
   cat >"$STUB_ANSWER" <<'EOF'
-import json, os, re, subprocess, sys
+import hashlib, json, os, re, shlex, subprocess, sys
 observed, commands, cmd = json.load(open(sys.argv[1]))["commands"], json.load(open(sys.argv[2])), sys.argv[3]
 for c in commands:
     if c["cmd"] == cmd:
@@ -116,7 +117,7 @@ def closes(what, limit):
     return n <= int(env(limit, "0"))
 
 mark = lambda name: open(state(name), "a").close()
-INSTALLER, NEW, RUNNING = "ssh-ed25519 AAAAinstaller", "ssh-ed25519 AAAAnewsystem", "ssh-ed25519 AAAArunning"
+NEW, RUNNING = "ssh-ed25519 AAAAnewsystem", "ssh-ed25519 AAAArunning"
 
 # ssh takes the first StrictHostKeyChecking it is given. Before the jump the old system answers anything
 # but a strict check. A connection that checks reaches whatever runs now only when the run's file holds that
@@ -137,8 +138,12 @@ if jumped and checking == "no":
     with open(os.path.join(os.environ["STUB_LOG"], "ssh-unchecked"), "a") as f:
         f.write(cmd + "\n")
 elif jumped or checking == "yes":
-    answers = env("STUB_SYSTEM_KEY", NEW) if os.path.exists(state("released")) else env("STUB_INSTALLER_KEY", INSTALLER)
-    answers = answers if jumped else env("STUB_RUNNING_KEY", RUNNING)
+    if not jumped:
+        answers = env("STUB_RUNNING_KEY", RUNNING)
+    elif os.path.exists(state("released")):
+        answers = env("STUB_SYSTEM_KEY", NEW)
+    else:
+        answers = env("STUB_INSTALLER_KEY") or open(state("installer.pub")).read()
     try:
         trusted = open(known.group(1)).read()
     except (AttributeError, OSError):
@@ -150,19 +155,49 @@ elif jumped or checking == "yes":
         sys.stderr.write("root@%s: Permission denied (publickey).\n" % env("STUB_DEST"))
         sys.exit(255)
 
-if cmd == "umask 077; rm -rf /run/autark8s-install; mkdir /run/autark8s-install && cat > /run/autark8s-install/ks.in":
-    open(state("ks.in"), "w").write(sys.stdin.read())
-elif cmd.startswith("cd /run/autark8s-install && sh -s -- "):
+FOLDER = "umask 077; rm -rf /run/autark8s-install; mkdir /run/autark8s-install && cd /run/autark8s-install && cat >ks.cpio && sh -c "
+
+
+def newc(archive):
+    """The files of a cpio newc archive, as {name: data}."""
+    files, at = {}, 0
+    while True:
+        namesize, size = int(archive[at + 94 : at + 102], 16), int(archive[at + 54 : at + 62], 16)
+        name = archive[at + 110 : at + 109 + namesize].decode()
+        data_at = (at + 110 + namesize + 3) & ~3
+        if name == "TRAILER!!!":
+            return files
+        files[name] = archive[data_at : data_at + size]
+        at = (data_at + size + 3) & ~3
+
+
+if cmd.startswith(FOLDER):
+    # The server runs the workstation's command: the archive arrives on standard input, the script and its arguments in the command.
+    words = shlex.split(cmd[len(FOLDER) :])
+    script, _, tree, kernel_sum, initrd_sum, arguments = words
     open(state("prepare.cmd"), "w").write(cmd)
-    open(state("prepare.sh"), "w").write(sys.stdin.read())
+    open(state("prepare.sh"), "w").write(script)
+    open(state("prepare.args"), "w").write("\n".join([tree, kernel_sum, initrd_sum, arguments]) + "\n")
+    ks = newc(sys.stdin.buffer.read())["ks.cfg"].decode()
+    open(state("ks.cfg"), "w").write(ks)
+    key = re.search(r"-----BEGIN OPENSSH PRIVATE KEY-----.*?-----END OPENSSH PRIVATE KEY-----\n", ks, re.S).group(0)
+    open(state("installer_key"), "w").write(key)
+    os.chmod(state("installer_key"), 0o600)
+    public = subprocess.run(["ssh-keygen", "-y", "-f", state("installer_key")], capture_output=True, text=True, check=True).stdout
+    open(state("installer.pub"), "w").write("ssh-ed25519 " + public.split()[1])
+    # The script's own check of the files it fetched against the sums it was given.
+    for name, given in (("vmlinuz", kernel_sum), ("initrd.img", initrd_sum)):
+        served = hashlib.sha256(open(os.path.join(env("STUB_WEB"), "os/images/pxeboot", name), "rb").read()).hexdigest()
+        if served != given:
+            sys.stderr.write("install: images/pxeboot/%s does not match the checksum the workstation read from %s/.treeinfo\n" % (name, tree))
+            sys.exit(1)
     if env("STUB_PREPARE") == "fail":
-        sys.stderr.write("install: images/pxeboot/vmlinuz does not match its checksum in the tree's .treeinfo\n")
+        sys.stderr.write("install: curl: (22) The requested URL returned error: 404\n")
         sys.exit(1)
-    if env("STUB_PREPARE") != "nokey":
-        print("AUTARK8S-INSTALLER-HOSTKEY " + INSTALLER)
+    mark("prepared")
 elif " install -y -q " in cmd:
     open(state("packages.cmd"), "a").write(cmd + "\n")
-    if os.path.exists(state("ks.in")):
+    if os.path.exists(state("ks.cfg")):
         mark("packages-after-kickstart")
     if env("STUB_PACKAGES") == "fail":
         # The package manager fails, and the command's own fallback runs as the server's shell would run it.
@@ -171,10 +206,10 @@ elif " install -y -q " in cmd:
         sys.exit(subprocess.call(["sh", "-c", "false " + cmd[cmd.index(" || {"):]]))
 elif cmd == "cat /proc/sys/kernel/random/boot_id":
     print(open(state("boot")).read() if os.path.exists(state("boot")) else "boot-1")
-elif cmd == "cat /proc/sys/kernel/random/boot_id /sys/kernel/kexec_loaded":
+elif cmd == "cat /proc/sys/kernel/random/boot_id; test -e /run/autark8s-install/jump && echo 1 || echo 0":
     print(open(state("boot")).read() if os.path.exists(state("boot")) else "boot-1")
-    print("0" if os.path.exists(state("removed")) else "1")
-elif cmd in ("kexec -e", "kexec -e || exit 1"):
+    print("1" if os.path.exists(state("prepared")) and not os.path.exists(state("removed")) else "0")
+elif cmd == "cd /run/autark8s-install && sh ./jump || exit 1":
     fires = int(open(state("fires")).read()) + 1 if os.path.exists(state("fires")) else 1
     open(state("fires"), "w").write(str(fires))
     if env("STUB_JUMP") == "fail":
@@ -185,13 +220,12 @@ elif cmd in ("kexec -e", "kexec -e || exit 1"):
     elif env("STUB_JUMP") not in ("dropped", "silent") and fires > int(env("STUB_REFUSED_FIRES", "0")):
         mark("jumped")
     sys.exit(255)
-elif cmd in ("kexec -u; rm -rf /run/autark8s-install", "rm -rf /run/autark8s-install; kexec -u && grep -qx 0 /sys/kernel/kexec_loaded",
-             "rm -rf /run/autark8s-install; kexec -u && grep -qx 0 /sys/kernel/kexec_loaded || exit 1"):
+elif cmd == "rm -rf /run/autark8s-install; test ! -e /run/autark8s-install || exit 1":
     if env("STUB_CLEANUP") == "refuse":
         sys.stderr.write("ssh_exchange_identification: read: Connection reset by peer\n")
         sys.exit(255)
     if env("STUB_CLEANUP") == "fail":
-        sys.stderr.write("kexec_file_load(unload) failed: Operation not permitted\n")
+        sys.stderr.write("rm: cannot remove '/run/autark8s-install': Read-only file system\n")
         sys.exit(1)
     mark("removed")
 elif cmd == "true":
@@ -239,6 +273,41 @@ else:
 EOF
 }
 
+# serve_tree: a tree of the installer on a local web server the workstation reads, with the sums in its .treeinfo; $tree_url is its address.
+serve_tree() {
+  web=$BATS_TEST_TMPDIR/web
+  mkdir -p "$web/os/images/pxeboot"
+  printf 'the installer kernel' >"$web/os/images/pxeboot/vmlinuz"
+  printf 'the installer initrd' >"$web/os/images/pxeboot/initrd.img"
+  write_treeinfo "$(sha256_of "$web/os/images/pxeboot/vmlinuz")" "$(sha256_of "$web/os/images/pxeboot/initrd.img")"
+  export STUB_WEB=$web NO_PROXY=127.0.0.1 no_proxy=127.0.0.1
+  python3 -I -c 'import functools, http.server, sys
+handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=sys.argv[1])
+handler.log_message = lambda *args: None
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+open(sys.argv[2] + ".tmp", "w").write(str(server.server_address[1]))
+import os
+os.rename(sys.argv[2] + ".tmp", sys.argv[2])
+server.serve_forever()' "$web" "$BATS_TEST_TMPDIR/port" >/dev/null 2>&1 3>&- &
+  tree_pid=$!
+  for _ in $(seq 100); do
+    [ -s "$BATS_TEST_TMPDIR/port" ] && break
+    sleep 0.05
+  done
+  tree_url=http://127.0.0.1:$(cat "$BATS_TEST_TMPDIR/port")/os
+}
+
+teardown() {
+  [ -z "${tree_pid:-}" ] || kill "$tree_pid"
+}
+
+sha256_of() { sha256sum "$1" | cut -d' ' -f1; }
+
+# write_treeinfo <kernel sum> <initrd sum>: the tree's .treeinfo.
+write_treeinfo() {
+  printf '[checksums]\nimages/pxeboot/initrd.img = sha256:%s\nimages/pxeboot/vmlinuz = sha256:%s\n' "$2" "$1" >"$web/os/.treeinfo"
+}
+
 # scenario <name> [yq expression]: the stub ssh answers from this rendered scenario for the fixture host-1.
 scenario() {
   cp "$gfx/$1.json" "$BATS_TEST_TMPDIR/sc.json"
@@ -280,7 +349,7 @@ snapshot() { (cd "$HOME" && find . -path ./.ansible -prune -o -type f -print0 | 
 # play <args>...: runs the real install playbook of the fixture's collection.
 play() {
   cd "$fx/ansible" || return
-  run ansible-playbook autark8s.host.install "$@"
+  run ansible-playbook autark8s.host.install -e "install_tree=$tree_url" "$@"
   cd - >/dev/null
 }
 
@@ -426,7 +495,7 @@ nothing_destructive() {
   }
   [ "$(wc -l <"$log/ssh")" -eq "$(yq -p json 'length' "$STUB_COMMANDS")" ]
   [[ "$output" == *'"device": "/dev/nvme1n1"'* ]]
-  [[ "$output" == *'"installer": "https://repo.almalinux.org/almalinux/10/BaseOS/x86_64/os"'* ]]
+  [[ "$output" == *"\"installer\": \"$tree_url\""* ]]
   [[ "$output" == *"ifname=inst0:00:00:5e:00:53:01 ip=$addr1::192.0.2.1:255.255.255.192:host-1:inst0:none nameserver=192.0.2.53 nameserver=192.0.2.54 systemd.gpt_auto=0"* ]]
   [[ "$output" == *"\"rootpw --iscrypted '*'\""* ]]
   [[ "$output" == *'"system_drives=(nvme-EXAMPLE_NVME_960GB_S0000001)"'* ]]
@@ -607,17 +676,23 @@ not_installed() {
     echo "unexpected remote commands:"
     cat "$log/ssh-unexpected"; return 1
   }
-  ks=$STUB_SERVER/ks.in
+  ks=$STUB_SERVER/ks.cfg
   grep -qx "rootpw --iscrypted '\*'" "$ks"
   grep -q '^sshpw --username=root --sshkey "ssh-' "$ks"
   grep -q '^sshkey --username=root "ssh-' "$ks"
-  grep -qx '@INSTALLER_HOST_KEY@' "$ks"
+  grep -qx -e '-----BEGIN OPENSSH PRIVATE KEY-----' "$ks"
+  [[ $(cat "$ks") != *'@INSTALLER_HOST_KEY@'* ]]
   grep -qx "luks_options='--encrypted --luks-version=luks2 --passphrase=$sentinel'" "$ks"
   grep -qx 'system_drives=(nvme-EXAMPLE_NVME_960GB_S0000001)' "$ks"
   grep -qx 'earlier_order=0004,0002' "$ks"
   grep -qx 'logvol / --vgname=system --name=root --fstype=xfs --percent=100' "$ks"
-  [[ "$(cat "$STUB_SERVER/prepare.cmd")" == *"sh -s -- https://repo.almalinux.org/almalinux/10/BaseOS/x86_64/os 'ifname=inst0:00:00:5e:00:53:01 ip=$addr1::192.0.2.1:255.255.255.192:host-1:inst0:none nameserver=192.0.2.53 nameserver=192.0.2.54 systemd.gpt_auto=0'" ]]
-  cmp -s "$STUB_SERVER/prepare.sh" "$repo/ansible/ansible_collections/autark8s/host/roles/install/files/prepare-jump.sh" || [ "$(cat "$STUB_SERVER/prepare.sh")" = "$(cat "$repo/ansible/ansible_collections/autark8s/host/roles/install/files/prepare-jump.sh")" ]
+  [ "$(wc -l <"$STUB_SERVER/prepare.args")" -eq 4 ]
+  [ "$(sed -n 1p "$STUB_SERVER/prepare.args")" = "$tree_url" ]
+  [ "$(sed -n 2p "$STUB_SERVER/prepare.args")" = "$(sha256_of "$web/os/images/pxeboot/vmlinuz")" ]
+  [ "$(sed -n 3p "$STUB_SERVER/prepare.args")" = "$(sha256_of "$web/os/images/pxeboot/initrd.img")" ]
+  [ "$(sed -n 4p "$STUB_SERVER/prepare.args")" = "ifname=inst0:00:00:5e:00:53:01 ip=$addr1::192.0.2.1:255.255.255.192:host-1:inst0:none nameserver=192.0.2.53 nameserver=192.0.2.54 systemd.gpt_auto=0" ]
+  [ "$(cat "$STUB_SERVER/prepare.sh")" = "$(cat "$repo/ansible/ansible_collections/autark8s/host/roles/install/files/prepare-jump.sh")" ]
+  [ "$(grep -c 'cat >ks.cpio' "$log/ssh")" -eq 1 ]
   [ -e "$STUB_SERVER/jumped" ]
   [ -e "$STUB_SERVER/released" ]
   [ ! -e "$STUB_SERVER/packages.cmd" ] || {
@@ -643,7 +718,7 @@ $addr1 ssh-ed25519 AAAAnewsystem" ]
   [ "$status" -eq 0 ] || {
     echo "$output" | tail -n 30; return 1
   }
-  grep -qx 'system_drives=(ata-EXAMPLE_HDD_6TB_S0000001 ata-EXAMPLE_HDD_6TB_S0000002)' "$STUB_SERVER/ks.in"
+  grep -qx 'system_drives=(ata-EXAMPLE_HDD_6TB_S0000001 ata-EXAMPLE_HDD_6TB_S0000002)' "$STUB_SERVER/ks.cfg"
   [ -e "$STUB_SERVER/jumped" ]
   [ -e "$STUB_SERVER/released" ]
 }
@@ -656,16 +731,14 @@ $addr1 ssh-ed25519 AAAAnewsystem" ]
     echo "$output" | tail -n 30; return 1
   }
   [[ "$output" != *"$sentinel"* ]]
-  hits=$(grep -rlF -- "$sentinel" "$BATS_TEST_TMPDIR" | grep -v -e "^$fx/ansible/inventory/host_vars/" -e "^$STUB_SERVER/ks.in$" || true)
+  hits=$(grep -rlF -- "$sentinel" "$BATS_TEST_TMPDIR" | grep -v -e "^$fx/ansible/inventory/host_vars/" -e "^$STUB_SERVER/ks.cfg$" || true)
   [ -z "$hits" ] || {
     echo "the passphrase is in: $hits"; return 1
   }
-  # A module sent as a file holds its arguments; the kickstart's goes down a pipe.
-  sent=$(awk '/^TASK \[autark8s\.host\.install : Send the kickstart/ { on = 1; next } /^TASK \[/ { on = 0 } on' <<<"$output")
+  # The preparation runs in the playbook's process: no module is written to the controller's disk.
+  sent=$(awk '/^TASK \[autark8s\.host\.install : Prepare the jump/ { on = 1; next } /^TASK \[/ { on = 0 } on' <<<"$output")
   [ -n "$sent" ]
-  [[ "$sent" != *AnsiballZ* ]] || {
-    echo "the task that sends the kickstart wrote its module to the controller's disk"; return 1
-  }
+  [[ "$sent" != *AnsiballZ* ]]
 }
 
 @test "a real run on a host with running VMs halts before any change, and says how to install all the same" {
@@ -674,7 +747,7 @@ $addr1 ssh-ed25519 AAAAnewsystem" ]
   real_run
   not_installed
   [[ "$output" == *"2 VMs run on the server (qemu-system-x86): the install ends them. Nothing was changed. To install host-1 all the same, run autark8s host install host-1 --apply, or set autark8s_yes."* ]]
-  [ ! -e "$STUB_SERVER/ks.in" ]
+  [ ! -e "$STUB_SERVER/ks.cfg" ]
   nothing_destructive
 }
 
@@ -746,8 +819,8 @@ $addr_mirror ssh-ed25519 AAAAnewsystem" ]
     [ -e "$STUB_HOSTS/$a/server/jumped" ]
     [ -e "$STUB_HOSTS/$a/server/released" ]
   done
-  grep -qx 'system_drives=(nvme-EXAMPLE_NVME_960GB_S0000001)' "$STUB_HOSTS/$addr1/server/ks.in"
-  grep -qx 'system_drives=(ata-EXAMPLE_HDD_6TB_S0000001 ata-EXAMPLE_HDD_6TB_S0000002)' "$STUB_HOSTS/$addr_mirror/server/ks.in"
+  grep -qx 'system_drives=(nvme-EXAMPLE_NVME_960GB_S0000001)' "$STUB_HOSTS/$addr1/server/ks.cfg"
+  grep -qx 'system_drives=(ata-EXAMPLE_HDD_6TB_S0000001 ata-EXAMPLE_HDD_6TB_S0000002)' "$STUB_HOSTS/$addr_mirror/server/ks.cfg"
   [ "$(sort "$HOME/.ssh/known_hosts")" = "$(printf '%s\n' "$addr1 ssh-ed25519 AAAAnewsystem" "$addr_mirror ssh-ed25519 AAAAnewsystem" operator-known-hosts-line | sort)" ]
   [[ "$output" == *"host-1 is installed"* ]]
   [[ "$output" == *"host-2 is installed"* ]]
@@ -762,7 +835,7 @@ $addr_mirror ssh-ed25519 AAAAnewsystem" ]
   real_run_of host-1,host-2
   only_host_2_installed
   [[ "$output" == *"the kernel has kexec switched off"* ]]
-  [ ! -e "$STUB_HOSTS/$addr1/server/ks.in" ]
+  [ ! -e "$STUB_HOSTS/$addr1/server/ks.cfg" ]
 }
 
 @test "a host that halts for its running VMs leaves the other host of the run to be installed" {
@@ -770,7 +843,7 @@ $addr_mirror ssh-ed25519 AAAAnewsystem" ]
   real_run_of host-1,host-2
   only_host_2_installed
   [[ "$output" == *"1 VM runs on the server (qemu-kvm): the install ends it. Nothing was changed. To install host-1 all the same"* ]]
-  [ ! -e "$STUB_HOSTS/$addr1/server/ks.in" ]
+  [ ! -e "$STUB_HOSTS/$addr1/server/ks.cfg" ]
 }
 
 @test "a host whose install fails leaves the other host of the run to be installed" {
@@ -782,25 +855,25 @@ $addr_mirror ssh-ed25519 AAAAnewsystem" ]
 }
 
 @test "a real run installs the packages of the missing tools first, with the server's package manager, and then jumps" {
-  scenario host-1-rescue '.tools_missing = ["kexec", "ssh-keygen"] | .package_managers = ["apt-get"]'
+  scenario host-1-rescue '.tools_missing = ["kexec", "curl"] | .package_managers = ["apt-get"]'
   passphrase "$sentinel"
   real_run
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
-  [[ "$output" == *"kexec, ssh-keygen aren't on the server: the install adds kexec-tools, openssh-client with apt-get"* ]]
+  [[ "$output" == *"kexec, curl aren't on the server: the install adds kexec-tools, curl with apt-get"* ]]
   [ "$(wc -l <"$STUB_SERVER/packages.cmd")" -eq 1 ]
-  [[ "$(cat "$STUB_SERVER/packages.cmd")" == "export DEBIAN_FRONTEND=noninteractive; apt-get update -q && apt-get install -y -q kexec-tools openssh-client ||"* ]]
+  [[ "$(cat "$STUB_SERVER/packages.cmd")" == "export DEBIAN_FRONTEND=noninteractive; apt-get update -q && apt-get install -y -q kexec-tools curl ||"* ]]
   [ ! -e "$STUB_SERVER/packages-after-kickstart" ]
   [ -e "$STUB_SERVER/jumped" ]
   rm -rf "$STUB_SERVER" && mkdir "$STUB_SERVER"
-  scenario host-1-rescue '.tools_missing = ["cpio"] | .package_managers = ["dnf"]'
+  scenario host-1-rescue '.tools_missing = ["sha256sum"] | .package_managers = ["dnf"]'
   # The first run wrote the installed system's key to known_hosts; this one starts from a rescue system.
   real_run -e install_accept_new_host_key=true
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
-  [[ "$(cat "$STUB_SERVER/packages.cmd")" == "dnf install -y -q cpio ||"* ]]
+  [[ "$(cat "$STUB_SERVER/packages.cmd")" == "dnf install -y -q coreutils ||"* ]]
   [ -e "$STUB_SERVER/jumped" ]
 }
 
@@ -811,7 +884,7 @@ $addr_mirror ssh-ed25519 AAAAnewsystem" ]
   not_installed
   [[ "$output" == *"The jump was not prepared:"*"Unable to locate package kexec-tools"*"apt-get could not install kexec-tools"* ]]
   [[ "$output" == *"No drive of the server was erased. The running system may have got the packages the plan named."* ]]
-  [ ! -e "$STUB_SERVER/ks.in" ]
+  [ ! -e "$STUB_SERVER/ks.cfg" ]
   [ ! -e "$STUB_SERVER/jumped" ]
 }
 
@@ -833,18 +906,50 @@ $addr_mirror ssh-ed25519 AAAAnewsystem" ]
   passphrase "$sentinel"
   STUB_PREPARE=fail real_run
   not_installed
-  [[ "$output" == *"does not match its checksum"* ]]
+  [[ "$output" == *"The jump was not prepared: "*"The requested URL returned error: 404"* ]]
   [[ "$output" == *"No drive of the server was erased."* ]]
   [[ "$output" != *"the packages the plan named"* ]]
   [ -e "$STUB_SERVER/removed" ]
   [ ! -e "$STUB_SERVER/jumped" ]
-  STUB_PREPARE=nokey real_run
+}
+
+@test "an installer that does not match the checksum the workstation read stops the run before the jump, with the folder removed" {
+  scenario host-1-rescue
+  passphrase "$sentinel"
+  write_treeinfo "$(sha256_of "$web/os/images/pxeboot/vmlinuz")" "$(printf 'c%.0s' $(seq 64))"
+  real_run
   not_installed
-  [[ "$output" == *"no AUTARK8S-INSTALLER-HOSTKEY line"* ]]
+  [[ "$output" == *"install: images/pxeboot/initrd.img does not match the checksum the workstation read from $tree_url/.treeinfo"* ]]
+  [[ "$output" == *"No drive of the server was erased."* ]]
+  [ -e "$STUB_SERVER/removed" ]
+  [ ! -e "$STUB_SERVER/fires" ]
   [ ! -e "$STUB_SERVER/jumped" ]
 }
 
-@test "a jump that doesn't happen is cleaned up: the kickstart is removed and the installer unloaded, at once" {
+@test "a tree the workstation cannot read fails the dry run and the real run, naming its address, before anything is sent" {
+  scenario host-1-rescue
+  passphrase "$sentinel"
+  for mode in --check ""; do
+    : >"$log/ssh"
+    real_run -e install_tree=http://127.0.0.1:9/os $mode
+    not_installed
+    [[ "$output" == *"The workstation cannot read http://127.0.0.1:9/os/.treeinfo: "*" The install checks the installer against it. Nothing was changed."* ]]
+    [ ! -e "$STUB_SERVER/ks.cfg" ]
+    nothing_destructive
+  done
+}
+
+@test "a tree whose .treeinfo lacks a sum fails the dry run, naming the file" {
+  scenario host-1-rescue
+  passphrase "$sentinel"
+  printf '[checksums]\nimages/pxeboot/vmlinuz = sha256:%s\n' "$(sha256_of "$web/os/images/pxeboot/vmlinuz")" >"$web/os/.treeinfo"
+  real_run --check
+  not_installed
+  [[ "$output" == *"$tree_url/.treeinfo has no sha256 for images/pxeboot/initrd.img. Nothing was changed."* ]]
+  nothing_destructive
+}
+
+@test "a jump that doesn't happen is cleaned up: the kickstart is removed with the folder, at once" {
   scenario host-1-rescue
   passphrase "$sentinel"
   STUB_JUMP=fail real_run
@@ -881,7 +986,7 @@ jump_run() { real_run -e install_installer_wait=20 "$@"; }
   passphrase "$sentinel"
   STUB_REFUSED_FIRES=9 jump_run
   not_installed
-  [[ "$output" == *"The server did not jump. No drive of the server was erased. The kickstart was removed from its memory and the installer unloaded. What happened: kexec -e was fired 3 times; each time the connection ended and the old system kept answering"* ]]
+  [[ "$output" == *"The server did not jump. No drive of the server was erased. The kickstart was removed from its memory. What happened: the jump was fired 3 times; each time the connection ended and the old system kept answering"* ]]
   [ -e "$STUB_SERVER/removed" ]
   [ "$(cat "$STUB_SERVER/fires")" = 3 ]
   [[ "$output" != *"Host key for autark8s-install has changed"* ]]
@@ -892,7 +997,7 @@ jump_run() { real_run -e install_installer_wait=20 "$@"; }
   passphrase "$sentinel"
   STUB_REFUSED_FIRES=9 STUB_CLEANUP=refuse jump_run -e install_installer_wait=2
   not_installed
-  [[ "$output" == *'run "kexec -u; rm -rf /run/autark8s-install"'*"LUKS passphrase"* ]]
+  [[ "$output" == *'run "rm -rf /run/autark8s-install"'*"LUKS passphrase"* ]]
   [ ! -e "$STUB_SERVER/removed" ]
 }
 
@@ -901,7 +1006,7 @@ jump_run() { real_run -e install_installer_wait=20 "$@"; }
   passphrase "$sentinel"
   STUB_JUMP=silent jump_run -e install_installer_wait=2
   not_installed
-  [[ "$output" == *"Nothing answered at $addr1 within 2 seconds."*"cannot tell whether the server jumped"*'its memory holds the kickstart, with the host'*'run "kexec -u; rm -rf /run/autark8s-install" on it.'* ]]
+  [[ "$output" == *"Nothing answered at $addr1 within 2 seconds."*"cannot tell whether the server jumped"*'its memory holds the kickstart, with the host'*'run "rm -rf /run/autark8s-install" on it.'* ]]
   [[ "$output" != *"No drive of the server was erased"* ]]
 }
 
@@ -929,11 +1034,11 @@ jump_run() { real_run -e install_installer_wait=20 "$@"; }
   passphrase "$sentinel"
   STUB_PREPARE=fail STUB_CLEANUP=fail real_run
   not_installed
-  [[ "$output" == *"The jump was not prepared"*'The kickstart could not be removed: run "kexec -u; rm -rf /run/autark8s-install"'* ]]
+  [[ "$output" == *"The jump was not prepared"*'The kickstart could not be removed: run "rm -rf /run/autark8s-install"'* ]]
   [ ! -e "$STUB_SERVER/removed" ]
   STUB_REFUSED_FIRES=9 STUB_CLEANUP=fail jump_run -e install_installer_wait=2
   not_installed
-  [[ "$output" == *"The server did not jump."*'The kickstart could not be removed: run "kexec -u; rm -rf /run/autark8s-install"'* ]]
+  [[ "$output" == *"The server did not jump."*'The kickstart could not be removed: run "rm -rf /run/autark8s-install"'* ]]
 }
 
 @test "a jump step that fails before it gives a verdict removes the kickstart and says the play cannot tell" {
@@ -941,7 +1046,7 @@ jump_run() { real_run -e install_installer_wait=20 "$@"; }
   passphrase "$sentinel"
   jump_run -e install_jump_tries=0
   not_installed
-  [[ "$output" == *"The jump's step failed before it gave a verdict: "*"This play cannot tell whether the server jumped: look at its console. The kickstart was removed from its memory and the installer unloaded."* ]]
+  [[ "$output" == *"The jump's step failed before it gave a verdict: "*"This play cannot tell whether the server jumped: look at its console. The kickstart was removed from its memory."* ]]
   [ -e "$STUB_SERVER/removed" ]
   [ ! -e "$STUB_SERVER/fires" ]
 }
@@ -1069,7 +1174,7 @@ refused_for_key() {
   [[ "$output" == *"-- -e install_accept_new_host_key=true"* ]]
   [[ "$output" != *"Observe the server, read only"* ]]
   [ "$(cat "$HOME/.ssh/known_hosts")" = "$1" ]
-  [ ! -e "$STUB_SERVER/ks.in" ]
+  [ ! -e "$STUB_SERVER/ks.cfg" ]
   nothing_destructive
 }
 
@@ -1164,8 +1269,8 @@ $addr1 ssh-ed25519 AAAAnewsystem" ]
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
-  grep -qx "luks_options=''" "$STUB_SERVER/ks.in"
-  grep -qx 'encrypted=no' "$STUB_SERVER/ks.in"
+  grep -qx "luks_options=''" "$STUB_SERVER/ks.cfg"
+  grep -qx 'encrypted=no' "$STUB_SERVER/ks.cfg"
   [[ "$output" == *"host-1 is installed, and its system answers"* ]]
   [[ "$output" != *"autark8s host unlock host-1"* ]]
 }

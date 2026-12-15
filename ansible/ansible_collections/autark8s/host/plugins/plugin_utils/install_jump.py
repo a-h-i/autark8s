@@ -7,9 +7,9 @@
 import re
 
 BOOT_ID = "cat /proc/sys/kernel/random/boot_id"
-STATE = "cat /proc/sys/kernel/random/boot_id /sys/kernel/kexec_loaded"
-KEXEC = "kexec -e || exit 1"
-CLEANUP = "rm -rf /run/autark8s-install; kexec -u && grep -qx 0 /sys/kernel/kexec_loaded || exit 1"
+STATE = "cat /proc/sys/kernel/random/boot_id; test -e /run/autark8s-install/jump && echo 1 || echo 0"
+KEXEC = "cd /run/autark8s-install && sh ./jump || exit 1"
+CLEANUP = "rm -rf /run/autark8s-install; test ! -e /run/autark8s-install || exit 1"
 NOSHARE = ["-o", "ControlMaster=no", "-o", "ControlPath=none"]
 ALIVE = ["-o", "ServerAliveInterval=2", "-o", "ServerAliveCountMax=3"]
 MISMATCH = "Host key verification failed"
@@ -81,7 +81,7 @@ def _boot_id(out):
 
 
 def _state(out):
-    """Returns (boot ID, loaded) from the last two lines of the output, or None."""
+    """Returns (boot ID, ready) from the last two lines of the output, or None."""
     lines = _lines(out)
     if len(lines) < 2 or lines[-1] not in ("0", "1"):
         return None
@@ -98,7 +98,7 @@ class _Jump:
         self.fires = 0
         self.fire_rc, self.fire_err = None, ""
         self.failure = ""
-        self.loaded = None
+        self.ready = None
         self.cleaning = False
         self.answered = False
         self.answered_round = False
@@ -144,9 +144,9 @@ class _Jump:
             return self.failure
         times = "once" if self.fires == 1 else f"{self.fires} times"
         said = "each time the connection ended and " if self.fire_rc == SSH_ENDED else ""
-        summary = f"kexec -e was fired {times}; {said}the old system kept answering"
-        if self.loaded == "0":
-            summary += ", the installer is no longer loaded"
+        summary = f"the jump was fired {times}; {said}the old system kept answering"
+        if self.ready == "0":
+            summary += ", the folder is gone"
         return _cap(_lines(self.fire_err) + [summary])
 
     def read_boot_id(self):
@@ -194,14 +194,14 @@ class _Jump:
         if state is None:
             self.same, self.streak = None, 0
             return None, ""
-        boot, loaded = state
+        boot, ready = state
         if boot != self.boot:
             return self.result("restarted"), ""
-        self.loaded = loaded
-        self.streak = self.streak + 1 if self.same == loaded else 1
-        self.same = loaded
+        self.ready = ready
+        self.streak = self.streak + 1 if self.same == ready else 1
+        self.same = ready
         if self.streak >= SAME_ANSWERS:
-            if loaded == "1" and self.fires < self.tries:
+            if ready == "1" and self.fires < self.tries:
                 self.fire()
                 return None, ""
             self.cleaning = True

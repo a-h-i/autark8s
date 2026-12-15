@@ -18,9 +18,7 @@ RUN_TIMEOUT = 600
 def _run(argv, stdin):
     """Runs one ssh command with `stdin` on its standard input and returns (exit code, stdout, stderr)."""
     try:
-        done = subprocess.run(
-            argv, input=stdin, capture_output=True, errors="replace", timeout=RUN_TIMEOUT, check=False
-        )
+        done = subprocess.run(argv, input=stdin, capture_output=True, timeout=RUN_TIMEOUT, check=False)
     except subprocess.TimeoutExpired:
         return SSH_ENDED, "", f"ssh did not finish in {RUN_TIMEOUT} seconds"
     return done.returncode, done.stdout.decode(errors="replace"), done.stderr.decode(errors="replace")

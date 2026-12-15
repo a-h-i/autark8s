@@ -75,10 +75,10 @@ class World:
         return jump(SSH, OLD, INSTALLER, wait, tries, poll, self.run, self.now, self.sleep)
 
 
-def old_system(world, boot="B1", loaded="1", kexec=GONE):
-    """The old system answers with boot ID `boot` and the installer `loaded`; `kexec -e` ends as `kexec`."""
+def old_system(world, boot="B1", ready="1", kexec=GONE):
+    """The old system answers with boot ID `boot` and the folder holding the jump `ready`; the jump ends as `kexec`."""
     world.on(OLD, BOOT_ID, ok(boot + "\n"))
-    world.on(OLD, STATE, ok(f"{boot}\n{loaded}\n"))
+    world.on(OLD, STATE, ok(f"{boot}\n{ready}\n"))
     world.on(OLD, KEXEC, kexec)
     world.on(OLD, CLEANUP, ok())
 
@@ -94,7 +94,7 @@ def test_the_installers_key_answering_is_a_jump():
     assert result["detail"] == ""
 
 
-def test_a_refused_jump_is_fired_again_after_the_old_system_shows_the_same_boot_and_a_loaded_installer():
+def test_a_refused_jump_is_fired_again_after_the_old_system_shows_the_same_boot_and_a_folder_that_holds_the_jump():
     world = World()
     old_system(world)
     world.on(INSTALLER, "true", REFUSED, REFUSED, REFUSED, REFUSED, ok())
@@ -117,7 +117,7 @@ def test_a_jump_refused_more_often_than_the_tries_allow_is_cleaned_up():
 
 def test_kexecs_own_failure_is_cleaned_up_and_its_error_kept():
     world = World()
-    old_system(world, loaded="0", kexec=(1, "", "kexec: Nothing has been loaded"))
+    old_system(world, ready="0", kexec=(1, "", "kexec: Nothing has been loaded"))
     result = world.jump()
     assert result["verdict"] == "stayed"
     assert result["fires"] == 1
@@ -128,7 +128,7 @@ def test_kexecs_own_failure_is_cleaned_up_and_its_error_kept():
 
 def test_a_cleanup_that_never_gets_through_says_so():
     world = World()
-    old_system(world, loaded="0")
+    old_system(world, ready="0")
     world.on(OLD, CLEANUP, (1, "", "Read-only file system"))
     result = world.jump(wait=30, poll=5)
     assert result["verdict"] == "stayed_uncleaned"
@@ -137,7 +137,7 @@ def test_a_cleanup_that_never_gets_through_says_so():
 
 def test_a_failed_unload_is_stayed_uncleaned_and_not_silence():
     world = World()
-    old_system(world, loaded="0")
+    old_system(world, ready="0")
     world.on(OLD, CLEANUP, (1, "", "kexec_file_load(unload) failed: Operation not permitted"))
     result = world.jump(wait=30, poll=5)
     assert result["verdict"] == "stayed_uncleaned"
@@ -227,7 +227,7 @@ def test_a_second_jump_is_never_fired_without_a_fresh_answer_from_the_old_system
 
 def test_every_connection_names_its_known_hosts_file_first():
     world = World()
-    old_system(world, loaded="0")
+    old_system(world, ready="0")
     world.jump()
     assert world.calls
     for hosts, command, argv in world.calls:
@@ -240,7 +240,7 @@ def test_every_connection_names_its_known_hosts_file_first():
 
 def test_no_call_shares_a_connection_whatever_the_operators_ssh_config_says():
     world = World()
-    old_system(world, loaded="0")
+    old_system(world, ready="0")
     world.jump()
     assert NOSHARE == ["-o", "ControlMaster=no", "-o", "ControlPath=none"]
     for _, _, argv in world.calls:
@@ -249,7 +249,7 @@ def test_no_call_shares_a_connection_whatever_the_operators_ssh_config_says():
 
 def test_every_call_carries_the_server_alive_options():
     world = World()
-    old_system(world, loaded="0")
+    old_system(world, ready="0")
     world.jump()
     assert {c[1] for c in world.calls} >= {BOOT_ID, KEXEC, "true", STATE, CLEANUP}
     for _, _, argv in world.calls:
@@ -267,7 +267,7 @@ def test_a_fire_in_what_would_have_been_the_last_round_is_followed_by_another_ro
 
 def test_an_old_system_answer_with_a_banner_line_before_the_boot_id_is_still_the_old_system():
     world = World()
-    old_system(world, loaded="0")
+    old_system(world, ready="0")
     world.on(OLD, BOOT_ID, ok("Welcome to the server\nB1\n"))
     world.on(OLD, STATE, ok("Welcome to the server\nB1\n0\n"))
     result = world.jump()
@@ -328,7 +328,7 @@ def test_a_denial_next_to_the_mismatch_text_is_not_the_installer_answering():
 
 def test_the_old_system_answering_again_clears_the_installers_denial_and_the_run_ends_in_the_cleanup():
     world = World()
-    old_system(world, loaded="0")
+    old_system(world, ready="0")
     world.on(INSTALLER, "true", DENIED, REFUSED)
     world.on(OLD, STATE, REFUSED, REFUSED, ok("B1\n0\n"))
     result = world.jump(wait=60)
@@ -339,7 +339,7 @@ def test_the_old_system_answering_again_clears_the_installers_denial_and_the_run
 
 def test_nothing_is_fired_or_cleaned_up_while_the_installer_is_thought_to_be_up():
     world = World()
-    old_system(world, loaded="1")
+    old_system(world, ready="1")
     world.on(INSTALLER, "true", DENIED)
     world.on(OLD, STATE, REFUSED)
     world.jump(wait=60)
@@ -357,7 +357,7 @@ def test_the_installer_refusing_the_login_for_a_few_rounds_and_then_letting_us_i
 def test_a_remote_command_that_fails_is_an_old_system_that_answered_and_is_neither_silence_nor_another_key():
     world = World()
     old_system(world)
-    world.on(OLD, STATE, (1, "", "cat: /sys/kernel/kexec_loaded: No such file"))
+    world.on(OLD, STATE, (1, "", "cat: /proc/sys/kernel/random/boot_id: No such file"))
     result = world.jump(wait=30)
     assert result["verdict"] == "stayed"
     assert result["fires"] == 1
@@ -378,7 +378,7 @@ def test_an_old_system_that_answered_once_and_then_went_quiet_is_silent_and_says
 
 def test_an_old_system_that_answered_in_the_last_round_is_stayed():
     world = World()
-    old_system(world, loaded="1")
+    old_system(world, ready="1")
     result = world.jump(wait=30, tries=1)
     assert result["verdict"] == "stayed"
 
@@ -399,20 +399,20 @@ def test_another_keys_fingerprint_is_in_the_detail():
 
 def test_one_same_boot_answer_alone_neither_fires_again_nor_cleans_up_and_two_in_a_row_do():
     world = World()
-    old_system(world, loaded="1")
+    old_system(world, ready="1")
     world.on(INSTALLER, "true", REFUSED, ok())
     assert world.jump()["verdict"] == "jumped"
     assert len(world.sent(KEXEC)) == 1
     assert not world.sent(CLEANUP)
     world = World()
-    old_system(world, loaded="1")
+    old_system(world, ready="1")
     world.on(INSTALLER, "true", REFUSED, REFUSED, ok())
     assert world.jump()["fires"] == 2
 
 
 def test_a_same_boot_answer_followed_by_a_failed_one_does_not_count_as_two_in_a_row():
     world = World()
-    old_system(world, loaded="0")
+    old_system(world, ready="0")
     world.on(OLD, STATE, ok("B1\n0\n"), REFUSED, ok("B1\n0\n"), REFUSED)
     world.on(INSTALLER, "true", REFUSED, REFUSED, REFUSED, ok())
     assert world.jump()["verdict"] == "jumped"
@@ -421,7 +421,7 @@ def test_a_same_boot_answer_followed_by_a_failed_one_does_not_count_as_two_in_a_
 
 def test_a_cleanup_that_fails_once_and_then_succeeds_is_stayed():
     world = World()
-    old_system(world, loaded="0")
+    old_system(world, ready="0")
     world.on(OLD, CLEANUP, (1, "", "busy"), ok())
     assert world.jump()["verdict"] == "stayed"
     assert len(world.sent(CLEANUP)) == 2
@@ -439,18 +439,18 @@ def test_the_boot_id_never_read_and_the_cleanup_never_through_is_stayed_uncleane
 
 def test_the_fires_own_error_text_is_kept_and_the_count_and_a_dropped_load_are_said():
     world = World()
-    old_system(world, loaded="0", kexec=(255, "", "kexec: the load was lost"))
+    old_system(world, ready="0", kexec=(255, "", "kexec: the load was lost"))
     result = world.jump()
     assert result["verdict"] == "stayed"
     assert "the load was lost" in result["detail"]
     assert "fired once" in result["detail"]
-    assert "no longer loaded" in result["detail"]
+    assert "the folder is gone" in result["detail"]
 
 
 def test_the_detail_is_capped_to_three_lines_and_five_hundred_characters():
     world = World()
     text = "\n".join(f"line {i} " + "x" * 300 for i in range(10))
-    old_system(world, loaded="0", kexec=(1, "", text))
+    old_system(world, ready="0", kexec=(1, "", text))
     detail = world.jump()["detail"]
     assert len(detail) <= 500
     assert len(detail.splitlines()) <= 3
