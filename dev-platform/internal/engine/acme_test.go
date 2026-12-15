@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -23,7 +24,30 @@ const (
 	devDNSUnit  = "autark8s-dev-dns-dev.service"
 )
 
-var devLookups = netip.MustParseAddrPort("127.0.0.1:10100")
+var devACME = netip.MustParseAddrPort("198.51.100.1:8443")
+
+// ownNetwork is the network of its own a namespace's running DNS service is on, if any.
+func (w *world) ownNetwork(unit string) *OwnNetwork {
+	w.containers.mu.Lock()
+	defer w.containers.mu.Unlock()
+	if u, ok := w.containers.units[unit]; ok {
+		return u.container.Network
+	}
+	return nil
+}
+
+// refusesNames fails the test unless a namespace's ACME service itself refuses each name, whoever proved it.
+func (w *world) refusesNames(namespace string, names ...string) {
+	w.t.Helper()
+	w.containers.mu.Lock()
+	defer w.containers.mu.Unlock()
+	ct := w.containers.units[serviceUnit(namespace, protocol.ServiceACME)].container
+	for _, name := range names {
+		if err := stepNames(ct, []string{name}); err == nil || !strings.Contains(err.Error(), "in no zone of the namespace") {
+			w.t.Errorf("the ACME service of %s does not refuse %s: %v", namespace, name, err)
+		}
+	}
+}
 
 var quotedText = regexp.MustCompile(`"([^"]*)"`)
 
@@ -109,7 +133,7 @@ func TestANamespaceHasNoACMEServiceUntilOneIsStarted(t *testing.T) {
 	if _, err := w.client.Service(ctxTests, "dev", protocol.ServiceACME); code(err) != protocol.CodeNotFound || !strings.Contains(err.Error(), "service start acme --namespace dev") {
 		t.Fatalf("show before a start: %v", err)
 	}
-	if w.containers.listening(devLookups) || strings.Contains(w.containers.lastChecked(), "127.0.0.1") {
+	if w.ownNetwork(devDNSUnit) != nil || strings.Contains(w.containers.lastChecked(), "127.0.0.1") {
 		t.Error("the DNS service takes an ACME service's lookups in a namespace that has none")
 	}
 	started := w.startACME("dev")
@@ -119,8 +143,11 @@ func TestANamespaceHasNoACMEServiceUntilOneIsStarted(t *testing.T) {
 	if ca := w.showCA(); started.Root != ca.Certificate {
 		t.Errorf("the service shows the root %q, and ca show %q", started.Root, ca.Certificate)
 	}
-	if !w.containers.listening(devLookups) || !w.containers.listening(netip.MustParseAddrPort("198.51.100.1:10053")) {
-		t.Error("the DNS service does not take both its own queries and the ACME service's lookups")
+	if !w.containers.listening(devDNS) {
+		t.Error("the DNS service does not take its own queries beside the ACME service's lookups")
+	}
+	if own := w.ownNetwork(devDNSUnit); own == nil || slices.ContainsFunc(slices.Concat(own.TCP, own.UDP), func(at netip.AddrPort) bool { return at != devDNS && at != devACME }) {
+		t.Errorf("the workstation reaches more of the two services' network than their own ports: %+v", own)
 	}
 	if !strings.Contains(w.containers.lastChecked(), "allow-recursion { 198.51.100.0/24; };") {
 		t.Errorf("the ACME service's lookups may leave the namespace's zones:\n%s", w.containers.lastChecked())
@@ -128,8 +155,8 @@ func TestANamespaceHasNoACMEServiceUntilOneIsStarted(t *testing.T) {
 	if err := w.client.RemoveService(ctxTests, "dev", protocol.ServiceACME); err != nil {
 		t.Fatal(err)
 	}
-	if w.containers.running(devACMEUnit) || w.containers.listening(devLookups) {
-		t.Error("the removed service runs, or its lookups are still taken")
+	if w.containers.running(devACMEUnit) || w.ownNetwork(devDNSUnit) != nil || !w.containers.listening(devDNS) {
+		t.Error("the removed service runs, or the DNS service did not go back to the workstation's network")
 	}
 	if _, err := os.Stat(started.Files); !os.IsNotExist(err) {
 		t.Errorf("the removed service's files: %v", err)
@@ -226,7 +253,7 @@ func TestTheACMEServiceStopsAndStartsWithTheDNSService(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.startACME("dev")
-	if !w.containers.running(devDNSUnit) || !w.containers.listening(devLookups) {
+	if !w.containers.running(devDNSUnit) || w.ownNetwork(devDNSUnit) == nil {
 		t.Error("the ACME service's start did not start the DNS service")
 	}
 }
@@ -264,14 +291,14 @@ func TestAnACMEServicesCAIsSignedAgainWhenItNearsItsEndOrTheEnginesCAChanges(t *
 func TestAnACMEServiceThatDoesNotComeUpLeavesItsNamespaceRunning(t *testing.T) {
 	w := newWorld(t)
 	w.mustCreate("dev", "198.51.100.1/24")
-	w.containers.taken[devLookups] = true
+	w.containers.taken[devACME] = true
 	if _, err := w.client.StartService(ctxTests, "dev", protocol.ServiceACME); code(err) != protocol.CodeConflict {
-		t.Fatalf("a start with its lookups' port taken: %v", err)
+		t.Fatalf("a start with its port taken: %v", err)
 	}
 	if _, err := w.client.Service(ctxTests, "dev", protocol.ServiceACME); code(err) != protocol.CodeNotFound {
 		t.Errorf("the refused service is recorded: %v", err)
 	}
-	delete(w.containers.taken, devLookups)
+	delete(w.containers.taken, devACME)
 	w.containers.acme.silent = true
 	if _, err := w.client.StartService(ctxTests, "dev", protocol.ServiceACME); err == nil || !strings.Contains(err.Error(), "journalctl --user -u "+devACMEUnit) {
 		t.Fatalf("a start that does not answer: %v", err)
@@ -340,6 +367,36 @@ func TestACertificateNeedsAZoneOfTheNamespaceAndItsACMEService(t *testing.T) {
 	w.mustCertify("dev", "dev.internal", "*.dev.internal")
 	if !w.containers.running(devACMEUnit) {
 		t.Error("a stopped ACME service was not started for the certificate")
+	}
+}
+
+func TestTheACMEServiceItselfRefusesNamesOutsideItsNamespacesZones(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	w.mustCreate("ops", "203.0.113.1/24")
+	w.mustZone("ops", "ops.internal")
+	w.startGit("dev")
+	w.startACME("dev")
+	w.refusesNames("dev", "web.dev.internal", "ops.internal", "example.com")
+	w.mustZone("dev", "dev.internal")
+	w.mustCertify("dev", "dev.internal", "*.dev.internal", "a.b.c.dev.internal")
+	w.refusesNames("dev", "web.ops.internal", "evildev.internal", "internal", "example.com", "198.51.100.1")
+	if _, err := w.client.RemoveZone(ctxTests, "dev", "dev.internal"); err != nil {
+		t.Fatal(err)
+	}
+	w.refusesNames("dev", "web.dev.internal")
+}
+
+func TestAZoneChangeLeavesAStoppedACMEServiceStopped(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	w.startACME("dev")
+	if _, err := w.client.StopService(ctxTests, "dev", protocol.ServiceACME); err != nil {
+		t.Fatal(err)
+	}
+	w.mustZone("dev", "dev.internal")
+	if w.containers.running(devACMEUnit) {
+		t.Error("adding a zone started a stopped ACME service")
 	}
 }
 

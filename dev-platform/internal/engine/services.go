@@ -55,9 +55,10 @@ func dnsAddress(ns namespaceRecord) netip.AddrPort {
 	return netip.AddrPortFrom(ns.Gateways[0].Addr(), DNSPort)
 }
 
-// dnsContainer runs BIND on the service's folders as the user, in the foreground, logging to the journal.
-func dnsContainer(folder string) Container {
-	return Container{
+// dnsContainer runs BIND on the service's folders as the user, in the foreground, logging to the journal. On a network of
+// its own it listens on port 53 of the loopback too, and holds the ACME service's port beside its own.
+func dnsContainer(folder string, ns namespaceRecord, own bool) Container {
+	c := Container{
 		Image: DNSImage,
 		Mounts: []Mount{
 			{Host: filepath.Join(folder, "etc"), Path: dnsConfDir, ReadOnly: true},
@@ -65,6 +66,12 @@ func dnsContainer(folder string) Container {
 		},
 		Command: []string{"/usr/sbin/named", "-g", "-c", dnsConfDir + "/named.conf"},
 	}
+	if own {
+		at := dnsAddress(ns)
+		c.Network = &OwnNetwork{TCP: []netip.AddrPort{at, acmeAddress(ns)}, UDP: []netip.AddrPort{at}}
+		c.Capabilities = []string{"NET_BIND_SERVICE"}
+	}
+	return c
 }
 
 // serviceImage is the image a kind of service runs.
@@ -133,28 +140,33 @@ func (e *Engine) dnsUp(ctx context.Context, ns namespaceRecord, restart bool) er
 			})
 		}
 	}
-	ports := []netip.AddrPort{at}
-	if lookups, err := e.acmeLookupsOf(ctx, ns); err != nil {
+	return e.dnsUnitUp(ctx, ns, restart)
+}
+
+// dnsUnitUp brings a DNS service's unit up on the files it holds; one that runs reads them again. A restart stops the
+// ACME service on its network first, for the caller to start.
+func (e *Engine) dnsUnitUp(ctx context.Context, ns namespaceRecord, restart bool) error {
+	_, own, err := e.store.service(ctx, ns.Name, protocol.ServiceACME)
+	if err != nil {
 		return err
-	} else if lookups.IsValid() {
-		ports = append(ports, lookups)
+	}
+	at := dnsAddress(ns)
+	ports := []netip.AddrPort{at}
+	if own {
+		ports = append(ports, acmeAddress(ns))
+	}
+	if own && restart {
+		if err := e.services.Containers.Stop(ctx, serviceUnit(ns.Name, protocol.ServiceACME)); err != nil {
+			return err
+		}
 	}
 	unit := serviceUnit(ns.Name, protocol.ServiceDNS)
-	started, err := e.unitUp(ctx, unit, dnsContainer(e.services.folder(ns.Name, protocol.ServiceDNS)), ports, restart,
+	started, err := e.unitUp(ctx, unit, dnsContainer(e.services.folder(ns.Name, protocol.ServiceDNS), ns, own), ports, restart,
 		func(ctx context.Context) error { return e.services.Answers(ctx, at) })
 	if err != nil || started {
 		return err
 	}
 	return e.services.Containers.Reload(ctx, unit)
-}
-
-// acmeLookupsOf is where a namespace's DNS service takes the lookups of its ACME service, and no address when the
-// namespace has none.
-func (e *Engine) acmeLookupsOf(ctx context.Context, ns namespaceRecord) (netip.AddrPort, error) {
-	if _, found, err := e.store.service(ctx, ns.Name, protocol.ServiceACME); err != nil || !found {
-		return netip.AddrPort{}, err
-	}
-	return acmeLookups(ns), nil
 }
 
 // unitUp brings a service's unit up, and says whether it started its container. One that runs is kept, and started
@@ -248,7 +260,8 @@ func (e *Engine) serviceState(ctx context.Context, unit string) (protocol.Servic
 }
 
 // writeDNS writes a DNS service's configuration once BIND has accepted it, and an empty file for each zone that lacks
-// one. It fails while the service's image is missing.
+// one. It is on a network of its own while its namespace has an ACME service: a unit on the other network is stopped
+// first. It fails while the service's image is missing.
 func (e *Engine) writeDNS(ctx context.Context, ns namespaceRecord, rec serviceRecord) error {
 	present, err := e.services.Containers.Present(ctx, DNSImage)
 	if err != nil {
@@ -266,11 +279,11 @@ func (e *Engine) writeDNS(ctx context.Context, ns namespaceRecord, rec serviceRe
 	for _, v := range switches {
 		ranges = append(ranges, v.Spec.Gateways...)
 	}
-	lookups, err := e.acmeLookupsOf(ctx, ns)
+	_, own, err := e.store.service(ctx, ns.Name, protocol.ServiceACME)
 	if err != nil {
 		return err
 	}
-	files := dnsConfig{Listen: ns.Gateways[0].Addr(), Lookups: lookups, Ranges: ranges, Zones: rec.Zones, KeyName: ns.Name, Secret: rec.Secret}.files()
+	files := dnsConfig{Listen: ns.Gateways[0].Addr(), Own: own, Ranges: ranges, Zones: rec.Zones, KeyName: ns.Name, Secret: rec.Secret}.files()
 	folder := e.services.folder(ns.Name, protocol.ServiceDNS)
 	if err := os.MkdirAll(folder, 0o700); err != nil {
 		return err
@@ -290,6 +303,15 @@ func (e *Engine) writeDNS(ctx context.Context, ns namespaceRecord, rec serviceRe
 	}
 	for _, dir := range []string{"etc", "zones"} {
 		if err := os.MkdirAll(filepath.Join(folder, dir), 0o700); err != nil {
+			return err
+		}
+	}
+	held, err := os.ReadFile(filepath.Join(folder, "etc", "named.conf"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err == nil && holdsOwn(string(held)) != own {
+		if err := e.services.Containers.Stop(ctx, serviceUnit(ns.Name, protocol.ServiceDNS)); err != nil {
 			return err
 		}
 	}
@@ -344,17 +366,22 @@ func (e *Engine) refreshDNS(ctx context.Context, name string) error {
 }
 
 // applyDNS writes a DNS service's configuration and has the service read it, when it runs; one systemd is starting
-// again reads it as it starts.
+// again reads it as it starts. One that had to stop for it is started again.
 func (e *Engine) applyDNS(ctx context.Context, ns namespaceRecord, rec serviceRecord) error {
+	unit := serviceUnit(ns.Name, rec.Kind)
+	before, err := e.serviceState(ctx, unit)
+	if err != nil {
+		return err
+	}
 	if err := e.writeDNS(ctx, ns, rec); err != nil {
 		return err
 	}
-	unit := serviceUnit(ns.Name, rec.Kind)
-	state, err := e.serviceState(ctx, unit)
-	if err != nil || state != protocol.ServiceRunning {
+	ran := before == protocol.ServiceRunning || before == protocol.ServiceStarting
+	after, err := e.serviceState(ctx, unit)
+	if err != nil || !ran || after == protocol.ServiceStarting {
 		return err
 	}
-	return e.services.Containers.Reload(ctx, unit)
+	return e.dnsUnitUp(ctx, ns, false)
 }
 
 // removeServices stops a namespace's services and removes their files and records.
@@ -644,7 +671,7 @@ func (e *Engine) AddZone(ctx context.Context, name, zone string) ([]string, erro
 	if err := e.applyDNS(ctx, ns, rec); err != nil {
 		return nil, errors.Join(err, e.store.inTx(ctx, func(tx storeTx) error { return tx.removeZone(ctx, name, zone) }), e.unrouteZone(ctx, name, zone))
 	}
-	return rec.Zones, nil
+	return rec.Zones, e.zonesToACME(ctx, ns)
 }
 
 // RemoveZone removes a zone and its records from a namespace's DNS service, and stops routing its names; the zone's
@@ -685,7 +712,7 @@ func (e *Engine) RemoveZone(ctx context.Context, name, zone string) ([]string, e
 	if err := e.store.inTx(ctx, func(tx storeTx) error { return tx.removeZone(ctx, name, zone) }); err != nil {
 		return nil, err
 	}
-	return rec.Zones, nil
+	return rec.Zones, e.zonesToACME(ctx, ns)
 }
 
 // removeZoneFiles removes a zone's records and journal, so the zone added again starts empty.

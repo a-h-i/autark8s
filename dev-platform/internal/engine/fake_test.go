@@ -1051,8 +1051,10 @@ type fakeContainers struct {
 	taken map[netip.AddrPort]bool
 	// silent: a started DNS service never answers.
 	silent bool
-	// answering are the addresses where a started DNS service listens.
+	// answering are the workstation's addresses where a started DNS service answers, and inside the units of those that
+	// answer on port 53 of the loopback of their own network.
 	answering map[netip.AddrPort]string
+	inside    map[string]bool
 	pulls     int
 	// pulling, when set, is closed as the next pull begins, which then waits for release.
 	pulling, release chan struct{}
@@ -1066,7 +1068,7 @@ type fakeContainers struct {
 
 func newFakeContainers() *fakeContainers {
 	return &fakeContainers{images: map[string]bool{DNSImage: true}, registry: true, units: map[string]*fakeService{},
-		taken: map[netip.AddrPort]bool{}, answering: map[netip.AddrPort]string{}, git: newFakeGit(), acme: &fakeACME{}}
+		taken: map[netip.AddrPort]bool{}, answering: map[netip.AddrPort]string{}, inside: map[string]bool{}, git: newFakeGit(), acme: &fakeACME{}}
 }
 
 var errNoPodman = &protocol.Error{Code: protocol.CodeUnsupported, Message: "Podman is not installed"}
@@ -1123,6 +1125,9 @@ func (c *fakeContainers) Start(_ context.Context, unit string, ct Container) err
 		c.units[unit] = &fakeService{state: protocol.ServiceStarting, container: ct}
 		return c.startFailure
 	}
+	if ct.Joins != "" && (c.units[ct.Joins] == nil || c.units[ct.Joins].container.Network == nil) {
+		return fmt.Errorf("cannot join the network of %s", ct.Joins)
+	}
 	c.units[unit] = &fakeService{state: protocol.ServiceRunning, container: ct}
 	if ct.Image == GitImage {
 		return c.git.start(unit, ct)
@@ -1133,7 +1138,8 @@ func (c *fakeContainers) Start(_ context.Context, unit string, ct Container) err
 	return c.listen(unit)
 }
 
-// listen has a running DNS service listen where its named.conf says now, and nowhere else.
+// listen has a running DNS service listen where its named.conf says now, and nowhere else. One on a network of its own
+// is reached at the ports that network has on the workstation.
 func (c *fakeContainers) listen(unit string) error {
 	c.deaf(unit)
 	if c.silent {
@@ -1143,8 +1149,20 @@ func (c *fakeContainers) listen(unit string) error {
 	if err != nil {
 		return err
 	}
+	own := c.units[unit].container.Network
 	for _, at := range listensOf(string(conf)) {
-		c.answering[at] = unit
+		switch {
+		case own == nil:
+			c.answering[at] = unit
+		case at == netip.MustParseAddrPort("127.0.0.1:53"):
+			c.inside[unit] = true
+		case at.Addr() == netip.MustParseAddr(ownAddress):
+			for _, published := range own.UDP {
+				if published.Port() == at.Port() && slices.Contains(own.TCP, published) {
+					c.answering[published] = unit
+				}
+			}
+		}
 	}
 	return nil
 }
@@ -1156,6 +1174,7 @@ func (c *fakeContainers) deaf(unit string) {
 			delete(c.answering, at)
 		}
 	}
+	delete(c.inside, unit)
 }
 
 // listensOf reads each address and port a named.conf listens on.
@@ -1185,6 +1204,11 @@ func (c *fakeContainers) Stop(_ context.Context, unit string) error {
 	c.git.stop(unit)
 	delete(c.units, unit)
 	c.deaf(unit)
+	for _, u := range c.units {
+		if u.container.Joins == unit {
+			u.state = protocol.ServiceStarting // its container went with the network, and systemd starts it again
+		}
+	}
 	return nil
 }
 
@@ -1287,6 +1311,6 @@ func (c *fakeContainers) reboot() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.units = map[string]*fakeService{}
-	c.answering = map[netip.AddrPort]string{}
+	c.answering, c.inside = map[netip.AddrPort]string{}, map[string]bool{}
 	c.git.reboot()
 }

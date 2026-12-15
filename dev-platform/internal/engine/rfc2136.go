@@ -88,7 +88,7 @@ func (z dnsZone) update(ctx context.Context, name, value string, class uint16, t
 func exchange(ctx context.Context, at netip.AddrPort, message []byte) ([]byte, error) {
 	conn, err := (&net.Dialer{}).DialContext(ctx, "udp4", at.String())
 	if err != nil {
-		return nil, err
+		return nil, pause(ctx, err)
 	}
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(dnsUpdateTry))

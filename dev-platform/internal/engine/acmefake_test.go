@@ -4,18 +4,23 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"math/big"
+	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
+	"text/template"
 	"time"
 
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
@@ -87,13 +92,59 @@ func stepFiles(ct Container) ([]*x509.Certificate, *ecdsa.PrivateKey, time.Durat
 	return chain, key, lifetime, nil
 }
 
+// stepNames fails as step-ca does when the template of its certificates refuses a name.
+func stepNames(ct Container, names []string) error {
+	var config struct {
+		Authority struct {
+			Provisioners []struct {
+				Options struct{ X509 struct{ Template string } }
+			}
+		}
+	}
+	text, err := os.ReadFile(filepath.Join(ct.Mounts[0].Host, "ca.json"))
+	if err == nil {
+		err = json.Unmarshal(text, &config)
+	}
+	if err != nil {
+		return err
+	}
+	made, err := template.New("").Funcs(template.FuncMap{
+		"list":      func(items ...any) []any { return items },
+		"lower":     strings.ToLower,
+		"hasSuffix": func(suffix, text string) bool { return strings.HasSuffix(text, suffix) },
+		"fail":      func(message string) (string, error) { return "", errors.New(message) },
+		"toJson":    func(v any) (string, error) { text, err := json.Marshal(v); return string(text), err },
+	}).Parse(config.Authority.Provisioners[0].Options.X509.Template)
+	if err != nil {
+		return err
+	}
+	type san struct{ Type, Value string }
+	var sans []san
+	for _, name := range names {
+		kind := "dns"
+		if net.ParseIP(name) != nil {
+			kind = "ip"
+		}
+		sans = append(sans, san{kind, name})
+	}
+	var certificate bytes.Buffer
+	if err := made.Execute(&certificate, map[string]any{"Subject": map[string]string{}, "SANs": sans}); err != nil {
+		return err
+	}
+	if !json.Valid(certificate.Bytes()) {
+		return fmt.Errorf("the template makes no certificate: %s", certificate.String())
+	}
+	return nil
+}
+
 // acmeOf reaches the ACME services that run in the fake's containers.
 type acmeOf struct{ containers *fakeContainers }
 
-// running is the container of the ACME service that runs on an address.
+// running is the container of the ACME service that an address of the workstation reaches, through the network it joins.
 func (a acmeOf) running(at netip.AddrPort) (Container, bool) {
 	for _, u := range a.containers.units {
-		if u.container.Network != nil && u.container.Network.Publish == at && u.state != protocol.ServiceFailed {
+		dns := a.containers.units[u.container.Joins]
+		if dns != nil && dns.container.Network != nil && slices.Contains(dns.container.Network.TCP, at) && u.state != protocol.ServiceFailed {
 			u.state = protocol.ServiceRunning
 			return u.container, !a.containers.acme.silent
 		}
@@ -121,12 +172,15 @@ func (a acmeOf) Obtain(_ context.Context, server ACMEServer, order ACMEOrder) ([
 		return nil, a.containers.acme.refuse
 	}
 	dns, ok := a.containers.answering[order.Zone.At]
-	if !ok || a.containers.answering[ct.Network.DNS] != dns {
+	if !ok || ct.Joins != dns || !a.containers.inside[dns] {
 		return nil, fmt.Errorf("the ACME service's lookups do not reach the DNS service the record is in")
 	}
 	conf := a.containers.units[dns].container.Mounts[0].Host
 	if key, err := os.ReadFile(filepath.Join(conf, "key.conf")); err != nil || !slices.Contains(quoted(string(key)), order.Zone.Secret) {
 		return nil, fmt.Errorf("the update's key is not the DNS service's")
+	}
+	if err := stepNames(ct, order.Names); err != nil {
+		return nil, err
 	}
 	a.containers.acme.orders++
 	chain, key, lifetime, err := stepFiles(ct)

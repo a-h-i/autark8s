@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -28,10 +29,6 @@ const ACMEImage = "docker.io/smallstep/step-ca@sha256:a2b17872915c193259b75a5474
 
 // ACMEPort is the port the ACME service listens on, on its namespace's first gateway.
 const ACMEPort = 8443
-
-// acmeLookupPort is the first of the loopback ports where a DNS service takes its namespace's ACME service's lookups:
-// each network has its own, this one and its number added.
-const acmeLookupPort = 10100
 
 // acmeProvisioner is the name of step-ca's one provisioner, in the directory's URL.
 const acmeProvisioner = "acme"
@@ -60,13 +57,8 @@ func acmeAddress(ns namespaceRecord) netip.AddrPort {
 	return netip.AddrPortFrom(ns.Gateways[0].Addr(), ACMEPort)
 }
 
-// acmeLookups is where a namespace's DNS service takes the lookups of its ACME service, on the workstation's loopback.
-func acmeLookups(ns namespaceRecord) netip.AddrPort {
-	return netip.AddrPortFrom(netip.AddrFrom4([4]byte{127, 0, 0, 1}), uint16(acmeLookupPort+ns.Network))
-}
-
-// acmeContainer runs step-ca on a network of its own, where it finds the namespace's DNS service on port 53. Its
-// program carries NET_BIND_SERVICE as a file capability, and does not start without it.
+// acmeContainer runs step-ca on the network of the namespace's DNS service, which it finds there on port 53 of the
+// loopback, where no other process of the workstation can listen. Its program carries NET_BIND_SERVICE as a file capability, and does not start without it.
 func acmeContainer(folder string, ns namespaceRecord) Container {
 	return Container{
 		Image: ACMEImage,
@@ -76,14 +68,30 @@ func acmeContainer(folder string, ns namespaceRecord) Container {
 		},
 		Command:      []string{"/usr/local/bin/step-ca", acmeConfDir + "/ca.json"},
 		Capabilities: []string{"NET_BIND_SERVICE"},
-		Network:      &OwnNetwork{Publish: acmeAddress(ns), DNS: acmeLookups(ns)},
+		Joins:        serviceUnit(ns.Name, protocol.ServiceDNS),
 	}
 }
 
-// acmeConfig is step-ca's configuration: one provisioner, which issues after a DNS-01 challenge alone and renews
-// nothing, and neither an admin API nor a password.
-func acmeConfig(at netip.AddrPort) (string, error) {
+// acmeTemplate makes step-ca's certificates: for servers alone, and for names that are a zone of the namespace or under
+// one; it fails for any other, and step-ca then signs nothing. A policy of step-ca's holds only one label under a zone,
+// and none at all without a zone.
+const acmeTemplate = `{{- $zones := list %s }}
+{{- range .SANs }}
+{{- $name := lower .Value }}{{ $held := false }}
+{{- range $zones }}{{ if or (eq $name .) (hasSuffix (print "." .) $name) }}{{ $held = true }}{{ end }}{{ end }}
+{{- if not (and $held (eq .Type "dns")) }}{{ fail (print .Value " is in no zone of the namespace") }}{{ end }}
+{{- end }}
+{"subject": {{ toJson .Subject }}, "sans": {{ toJson .SANs }}, "keyUsage": ["digitalSignature"], "extKeyUsage": ["serverAuth"]}
+`
+
+// acmeConfig is step-ca's configuration: one provisioner, which issues after a DNS-01 challenge alone, for names in the
+// zones alone, and renews nothing, and neither an admin API nor a password.
+func acmeConfig(at netip.AddrPort, zones []string) (string, error) {
 	lifetime := certificateLifetime.String()
+	quoted := make([]string, len(zones))
+	for i, zone := range zones {
+		quoted[i] = strconv.Quote(zone)
+	}
 	text, err := json.MarshalIndent(map[string]any{
 		"root":     acmeConfDir + "/" + acmeRootFile,
 		"crt":      acmeConfDir + "/ca.pem",
@@ -97,6 +105,7 @@ func acmeConfig(at netip.AddrPort) (string, error) {
 			"name":       acmeProvisioner,
 			"challenges": []string{"dns-01"},
 			"claims":     map[string]any{"defaultTLSCertDuration": lifetime, "maxTLSCertDuration": lifetime, "disableRenewal": true},
+			"options":    map[string]any{"x509": map[string]any{"template": fmt.Sprintf(acmeTemplate, strings.Join(quoted, " "))}},
 		}}},
 	}, "", "  ")
 	return string(text) + "\n", err
@@ -104,8 +113,8 @@ func acmeConfig(at netip.AddrPort) (string, error) {
 
 // acmeFiles are the configuration folder's files, by name: ca.pem holds the service's CA, then the engine's, so that
 // every chain step-ca sends ends below the root.
-func acmeFiles(ns namespaceRecord, rec serviceRecord, ca caRecord) (map[string]string, error) {
-	config, err := acmeConfig(acmeAddress(ns))
+func acmeFiles(ns namespaceRecord, zones []string, rec serviceRecord, ca caRecord) (map[string]string, error) {
+	config, err := acmeConfig(acmeAddress(ns), zones)
 	if err != nil {
 		return nil, err
 	}
@@ -142,7 +151,11 @@ func (e *Engine) acmeRecord(ctx context.Context, ns namespaceRecord, ca caRecord
 			return rec, nil
 		}
 	} else {
-		if err := e.services.Free(acmeLookups(ns)); err != nil {
+		// A removal cut off leaves the DNS service with the ACME service's port.
+		if err := e.dnsUp(ctx, ns, false); err != nil {
+			return serviceRecord{}, err
+		}
+		if err := e.services.Free(acmeAddress(ns)); err != nil {
 			return serviceRecord{}, err
 		}
 		made, pkcs8, err := newKey()
@@ -167,8 +180,8 @@ func (e *Engine) acmeRecord(ctx context.Context, ns namespaceRecord, ca caRecord
 	})
 }
 
-// acmeStart starts or restarts a namespace's ACME service, its DNS service first, which then takes its lookups. A
-// running service whose files change is started again.
+// acmeStart starts or restarts a namespace's ACME service, its DNS service first, whose network it joins. A running
+// service whose files change is started again.
 func (e *Engine) acmeStart(ctx context.Context, ns namespaceRecord, restart bool) error {
 	present, err := e.services.Containers.Present(ctx, ACMEImage)
 	if err != nil {
@@ -188,10 +201,11 @@ func (e *Engine) acmeStart(ctx context.Context, ns namespaceRecord, restart bool
 	if err := e.dnsUp(ctx, ns, false); err != nil {
 		return err
 	}
-	if err := e.services.Answers(ctx, acmeLookups(ns)); err != nil {
+	dns, err := e.recordedService(ctx, ns.Name, protocol.ServiceDNS)
+	if err != nil {
 		return err
 	}
-	files, err := acmeFiles(ns, rec, ca)
+	files, err := acmeFiles(ns, dns.Zones, rec, ca)
 	if err != nil {
 		return err
 	}
@@ -211,9 +225,19 @@ func (e *Engine) acmeStart(ctx context.Context, ns namespaceRecord, restart bool
 		}
 	}
 	server := ACMEServer{At: acmeAddress(ns), Root: ca.Root}
-	_, err = e.unitUp(ctx, unit, acmeContainer(folder, ns), []netip.AddrPort{server.At}, restart,
+	_, err = e.unitUp(ctx, unit, acmeContainer(folder, ns), nil, restart,
 		func(ctx context.Context) error { return e.services.ACME.Ready(ctx, server) })
 	return err
+}
+
+// zonesToACME starts a namespace's running ACME service again with the zones the record holds now, failing only to
+// record its failure; a stopped one reads them as it starts.
+func (e *Engine) zonesToACME(ctx context.Context, ns namespaceRecord) error {
+	state, err := e.serviceState(ctx, serviceUnit(ns.Name, protocol.ServiceACME))
+	if err != nil || state != protocol.ServiceRunning && state != protocol.ServiceStarting {
+		return err
+	}
+	return e.upWhenRecorded(ctx, ns, protocol.ServiceACME, false)
 }
 
 // holdsFiles says whether a folder holds each file as it is given.
@@ -231,6 +255,7 @@ func holdsFiles(dir string, files map[string]string) bool {
 // certificateRenewal left, and otherwise a new one from the namespace's ACME service, which it starts when it is
 // stopped. A service's start calls it, with the engine's lock held.
 func (e *Engine) certificate(ctx context.Context, ns namespaceRecord, kind protocol.ServiceKind, names []string) (certificateRecord, error) {
+	now := e.now()
 	dns, err := e.recordedService(ctx, ns.Name, protocol.ServiceDNS)
 	if err != nil {
 		return certificateRecord{}, err
@@ -247,7 +272,7 @@ func (e *Engine) certificate(ctx context.Context, ns namespaceRecord, kind proto
 	if err != nil {
 		return certificateRecord{}, err
 	}
-	if found && checkCertificate(held, ca.Root, names, e.now().Add(certificateRenewal)) == nil {
+	if found && checkCertificate(held, ca.Root, names, now.Add(certificateRenewal)) == nil {
 		return held, nil
 	}
 	if _, err := e.recordedService(ctx, ns.Name, protocol.ServiceACME); err != nil {
@@ -266,7 +291,7 @@ func (e *Engine) certificate(ctx context.Context, ns namespaceRecord, kind proto
 		return certificateRecord{}, err
 	}
 	made := certificateRecord{Key: pkcs8, Chain: chain}
-	if err := checkCertificate(made, ca.Root, names, time.Now()); err != nil {
+	if err := checkCertificate(made, ca.Root, names, now); err != nil {
 		return certificateRecord{}, fail(protocol.CodeInternal, "the ACME service of namespace %s answered a certificate that does not hold: %v", ns.Name, err)
 	}
 	return made, e.store.inTx(ctx, func(tx storeTx) error { return tx.putCertificate(ctx, ns.Name, kind, made) })

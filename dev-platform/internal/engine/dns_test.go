@@ -48,7 +48,7 @@ func TestBINDAcceptsTheConfigurationTheEngineWrites(t *testing.T) {
 	if err := checkWithBIND(t, config.files()); err != nil {
 		t.Fatalf("BIND refused:\n%s\n%v", config.namedConf(), err)
 	}
-	config.Lookups = netip.MustParseAddrPort("127.0.0.1:10100")
+	config.Own = true
 	if err := checkWithBIND(t, config.files()); err != nil {
 		t.Fatalf("BIND refused a service that takes an ACME service's lookups:\n%s\n%v", config.namedConf(), err)
 	}
