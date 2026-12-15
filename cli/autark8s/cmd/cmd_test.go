@@ -856,13 +856,14 @@ func TestEveryCommandTheV020SnapshotWritesIntoAProjectExists(t *testing.T) {
 	}
 	write("mise.toml", "[tasks.a]\nrun = \"autark8s admin check:ssh\"\n[tasks.b]\nrun = \"autark8s admin check:age\"\n")
 	write("autark8s.yaml", "# `autark8s admin add:ssh` sets it; `autark8s admin add:age` sets it.\n# state: the S3-compatible bucket that holds every cluster's OpenTofu state; `autark8s state set` sets it.\n# `autark8s cluster add:age` sets it.\n")
+	write("AGENTS.md", "$(autark8s-kubeconfig <cluster>) $(autark8s-talosconfig <cluster>) `autark8s-tofu <cluster> plan -out=<file>`\n")
 	for _, step := range update.Registered()["v0.2.0"].Steps {
 		if _, err := step.Apply(update.Env{Root: root}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	var commands []string
-	for _, name := range []string{"mise.toml", "autark8s.yaml"} {
+	for _, name := range []string{"mise.toml", "autark8s.yaml", "AGENTS.md"} {
 		raw, err := os.ReadFile(filepath.Join(root, name))
 		if err != nil {
 			t.Fatal(err)
@@ -871,8 +872,8 @@ func TestEveryCommandTheV020SnapshotWritesIntoAProjectExists(t *testing.T) {
 			commands = append(commands, m[1])
 		}
 	}
-	if len(commands) != 6 {
-		t.Fatalf("found %v, want six commands", commands)
+	if len(commands) != 9 {
+		t.Fatalf("found %v, want nine commands", commands)
 	}
 	for _, c := range commands {
 		args := strings.Fields(c)

@@ -63,15 +63,14 @@ func freeBranch(root string) (string, error) {
 	}
 }
 
-// stageable returns the files that are there and tracked, or untracked and not ignored.
+// stageable returns the files that are tracked, gone or not, and those that are there and not ignored.
 func stageable(root string, files []string) []string {
 	var add []string
 	for _, f := range files {
-		if _, err := os.Stat(filepath.Join(root, f)); err != nil {
-			continue
-		}
 		if _, err := git(root, "ls-files", "--error-unmatch", f); err == nil {
 			add = append(add, f)
+		} else if _, err := os.Stat(filepath.Join(root, f)); err != nil {
+			continue
 		} else if _, err := git(root, "check-ignore", "-q", f); err != nil {
 			add = append(add, f)
 		}
@@ -79,7 +78,7 @@ func stageable(root string, files []string) []string {
 	return add
 }
 
-// commit stages the files, those that are there and not ignored, and commits them.
+// commit stages the files, removals too, but none that is ignored, and commits them.
 func commit(root, message string, files []string) error {
 	add := stageable(root, files)
 	if len(add) == 0 {
