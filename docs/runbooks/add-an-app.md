@@ -204,7 +204,7 @@ patches:
 2. **See what would change in the cluster.** Reading is fine; this applies nothing:
 
    ```
-   eval "$(autark8s-kubeconfig <cluster>)"
+   eval "$(autark8s cluster kubeconfig <cluster>)"
    kubectl kustomize kubernetes/<cluster>/apps | kubectl diff -f -
    ```
 

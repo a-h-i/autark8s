@@ -131,13 +131,13 @@ On macOS, make the RAM disk (step 5) before `autark8s-doctor admin`. Run the one
 - **Clusters, as an admin:** your age key is enough, with no sign-in. The kubeconfig has the admin role and lasts 12 hours:
 
   ```sh
-  eval "$(autark8s-kubeconfig <cluster>)"
+  eval "$(autark8s cluster kubeconfig <cluster>)"
   ```
 
 - **Clusters, as anyone else:** sign in through your identity provider. It needs no age key, so the `repo` role can use it:
 
   ```sh
-  eval "$(autark8s-kubeconfig <cluster> --oidc)"
+  eval "$(autark8s cluster kubeconfig <cluster> --oidc)"
   ```
 
   - Any `kubectl` command then opens the browser to sign in. Run `kubectl` inside the project, where mise puts kubelogin (`kubectl oidc-login`) on `PATH`, or install kubelogin yourself to use it elsewhere.

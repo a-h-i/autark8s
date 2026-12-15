@@ -11,7 +11,7 @@ dig +short k8s.ci.infra.example.com
 curl -sk --resolve k8s.ci.infra.example.com:6443:<ip> https://k8s.ci.infra.example.com:6443/readyz
 ```
 
-- **The name:** one address per host that runs a control plane of the cluster, as the `cluster` module's `dns_records` output lists them (`autark8s-tofu ci output dns_records`).
+- **The name:** one address per host that runs a control plane of the cluster, as the `cluster` module's `dns_records` output lists them (`autark8s cluster tofu ci -- output dns_records`).
 - **Each host:** `curl` prints `ok` through every address `dig` gave.
 
 On each of those hosts:
@@ -36,7 +36,7 @@ None yet.
 
 None of these has been seen on a running host; move one up to "Causes seen" when it is.
 
-- **`dig` lacks a host:** the root's DNS wasn't applied after the topology changed. `autark8s-tofu ci plan` shows the record set changing.
+- **`dig` lacks a host:** the root's DNS wasn't applied after the topology changed. `autark8s cluster tofu ci -- plan` shows the record set changing.
 - **The log shows `<NOSRV>` for every connection:** the client sent another server name, or none. The kubeconfig's and talosconfig's server must be the API name, not an address.
 - **The proxy doesn't know the cluster:** the host playbook didn't run since the cluster got a control plane there. `grep k8s.ci.infra.example.com /etc/haproxy/haproxy.cfg` finds nothing; run `autark8s host configure <host> --apply`.
 - **Every server is down, and the control plane runs:** Talos's firewall refuses the host. Compare `ip -4 addr show br-out-<id>` on the host (`10.33.<id>.1`) with the control plane's rules: `talosctl -n <node ip> get machineconfig -o yaml | grep -A8 'name: kube-apiserver$'` lists that address. Also `curl -sk https://10.33.<id>.<ip_last_octet>:6443/readyz` from the host should print `ok`.
@@ -46,7 +46,7 @@ None of these has been seen on a running host; move one up to "Causes seen" when
 
 ## Reaching a control plane past the proxy
 
-When no proxy passes connections on, a host still reaches the control planes it runs at their way-out addresses, and Talos admits the host there. From your workstation, with a kubeconfig you fetched earlier (an admin kubeconfig lasts 12 hours) or the sign-in one, `autark8s-kubeconfig ci --oidc`:
+When no proxy passes connections on, a host still reaches the control planes it runs at their way-out addresses, and Talos admits the host there. From your workstation, with a kubeconfig you fetched earlier (an admin kubeconfig lasts 12 hours) or the sign-in one, `autark8s cluster kubeconfig ci --oidc`:
 
 ```sh
 ssh -N -L 6443:10.33.<id>.<ip_last_octet>:6443 root@<host>

@@ -5,7 +5,7 @@ Reboots each control plane of a cluster in turn, so that a setting Talos reads o
 - **Needs:**
   - the cluster running, with every control plane Ready;
   - etcd healthy on every control plane;
-  - the new machine config applied with `autark8s-tofu <cluster> apply`.
+  - the new machine config applied with `autark8s cluster sync <cluster>`.
 - **Leaves:** every control plane rebooted on its applied config, Ready, and etcd healthy with every member.
 
 While a control plane reboots, etcd has one member fewer.
@@ -19,8 +19,8 @@ Reboot one control plane at a time, and start the next only once etcd is healthy
 1. **Find the control planes and check etcd:**
 
    ```sh
-   eval "$(autark8s-kubeconfig <cluster>)"
-   export TALOSCONFIG="$(autark8s-talosconfig <cluster>)"
+   eval "$(autark8s cluster kubeconfig <cluster>)"
+   export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
    kubectl get nodes -l node-role.kubernetes.io/control-plane -o wide
    talosctl -n <ip>,<ip> etcd status
    ```

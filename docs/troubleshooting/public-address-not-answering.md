@@ -1,6 +1,6 @@
 # A public address doesn't answer
 
-A cluster's public address, one of the blocks on its vSwitch, times out or resets from outside. Every node has two NICs: the node NIC (`enp1s0`, alias `net0`) on the cluster's bridge, which carries the public addresses with a rule and a table, and the way-out NIC (`enp2s0`, alias `net1`), which carries the default route. The examples use `observability` and `app.observability.infra.example.com`. Run `eval "$(autark8s-kubeconfig observability)"` first.
+A cluster's public address, one of the blocks on its vSwitch, times out or resets from outside. Every node has two NICs: the node NIC (`enp1s0`, alias `net0`) on the cluster's bridge, which carries the public addresses with a rule and a table, and the way-out NIC (`enp2s0`, alias `net1`), which carries the default route. The examples use `observability` and `app.observability.infra.example.com`. Run `eval "$(autark8s cluster kubeconfig observability)"` first.
 
 ## Healthy
 
@@ -13,7 +13,7 @@ talosctl -n <holder ip> get routes | grep -E ' (main|210) '
 autark8s-prove-public-reply observability app.observability.infra.example.com
 ```
 
-`talosctl` reads its client certificate from `--talosconfig "$(autark8s-talosconfig observability)"`.
+`talosctl` reads its client certificate from `--talosconfig "$(autark8s cluster talosconfig observability)"`.
 
 - **The lease:** one lease per public address, held by a worker. With `externalTrafficPolicy: Local`, the holder is a node that has a ready Envoy pod.
 - **The policy:** the Service's `externalTrafficPolicy` is the cluster overlay's choice, and the address is in its status.

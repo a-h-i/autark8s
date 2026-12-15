@@ -121,7 +121,7 @@ For a chart, in a patch of its `HelmRelease` that sets the value holding the tag
 Commit and push. Once the cluster's `infra-configs` layer is Ready:
 
 ```sh
-eval "$(autark8s-kubeconfig <cluster>)"
+eval "$(autark8s cluster kubeconfig <cluster>)"
 kubectl get imagerepository,imagepolicy -A
 flux get sources git autark8s-img-update-automation
 flux get image update autark8s-img-update-automation

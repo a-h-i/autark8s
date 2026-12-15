@@ -118,7 +118,7 @@ One IAM user per controller, each with an access key, in the keys `access_key_id
 Commit and push. Once the cluster's `infra-configs` layer is Ready:
 
 ```sh
-eval "$(autark8s-kubeconfig <cluster>)"
+eval "$(autark8s cluster kubeconfig <cluster>)"
 kubectl get clusterissuer letsencrypt-dns01
 kubectl -n gateway get gateway
 ```

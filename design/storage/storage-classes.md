@@ -6,11 +6,11 @@ The storage classes a cluster offers its pods. This page describes the ones back
 
 ## 1. The rules
 
-| Rule                                                                                                                           | Enforced by                                                                                                                    |
-| ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
-| A cluster's classes match its topology                                                                                         | The `storage-classes` check, which fails while the files `autark8s-render-storage <cluster>` writes are missing or out of date |
-| In a cluster, a data disk's name means one type of storage, or types that differ only in RAID, and a class comes from one name | `autark8s-render-storage`, which refuses and names the disks                                                                   |
-| A volume group sits on drives of one type                                                                                      | `autark8s-render-storage`                                                                                                      |
+| Rule                                                                                                                           | Enforced by                                                                                                                |
+| ------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| A cluster's classes match its topology                                                                                         | The `cluster-files` check, which fails while the files `autark8s cluster sync <cluster>` writes are missing or out of date |
+| In a cluster, a data disk's name means one type of storage, or types that differ only in RAID, and a class comes from one name | `autark8s cluster sync`, which refuses and names the disks                                                                 |
+| A volume group sits on drives of one type                                                                                      | `autark8s cluster sync`                                                                                                    |
 
 A reminder: Kubernetes doesn't let a StorageClass's parameters, reclaim policy or binding mode change once the class exists. Flux can't apply such a change to a running cluster: its sync fails until the class is deleted, and Flux then creates it anew. Volumes made from the old class are untouched. Settle a class before the cluster's first sync where you can.
 
@@ -42,8 +42,8 @@ A reminder: Kubernetes doesn't let a StorageClass's parameters, reclaim policy o
 
 ## 4. The cluster's default class
 
-- **The script marks no class as the default.** Which one is the operator's choice, and nothing requires one.
-- **To make a class the default,** add a patch in `kubernetes/<cluster>/controllers/topolvm/`, listed in that folder's `kustomization.yaml`:
+- **`cluster sync` marks no class as the default.** Which one is the operator's choice, and nothing requires one.
+- **To make a class the default,** add a patch, such as `topolvm/default-storage-class-patch.yaml`, in `kubernetes/<cluster>/controllers/`, and list it under `patches` in that folder's `kustomization.yaml`. Not in `generated/`, which `cluster sync` rewrites:
 
   ```yaml
   apiVersion: storage.k8s.io/v1

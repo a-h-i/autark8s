@@ -10,7 +10,7 @@
   | `autark8s admin add:age <name> <recipient>`   | `autark8s admin add <name> --age <recipient>`                                 |
   | `autark8s admin check:ssh`, `admin check:age` | `autark8s admin check --ssh`, `admin check --age` (`admin check` checks both) |
 
-- `autark8s cluster add` makes a whole cluster in one run, and the commands and scripts it replaces are gone. Change anything of yours that calls them, such as scripts and CI. `add cluster:kubernetes` listed TopoLVM for a cluster with a data disk; `cluster add` doesn't, so add it with `autark8s add component <cluster> infra:topolvm`.
+- `autark8s cluster add` makes a whole cluster in one run, and the commands and scripts it replaces are gone. Change anything of yours that calls them, such as scripts and CI.
 
   | Before                                                                                                             | Now                                                                                    |
   | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
@@ -40,3 +40,17 @@
 - `autark8s host add` now writes the host's LUKS passphrase too, encrypted to the admins' age keys, and fails without one: add an age key first with `autark8s admin add <name> --age <key>`.
 - `autark8s host install` reads the installer's checksums from `install_tree` on the workstation, in the dry run too: the workstation must reach `install_tree`, as the server does.
 - `autark8s host update` now also moves Alloy to the version the release names, and restarts it. Before, only `autark8s host configure` did. Alloy's configuration still changes only with `host configure`.
+- The scripts that reach a cluster and render its files are now `autark8s cluster` commands, and the scripts are gone. `autark8s update` changes the old names where your project's own starter files use them; rename the rest yourself in scripts, CI and runbooks.
+
+  | Before                                                            | Now                                                                                                      |
+  | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+  | `autark8s-kubeconfig <cluster> [--oidc]`                          | `autark8s cluster kubeconfig <cluster> [--oidc]`                                                         |
+  | `autark8s-talosconfig <cluster> [--hours N] [--role ROLE]`        | `autark8s cluster talosconfig <cluster> [--hours N] [--role ROLE]`                                       |
+  | `autark8s-talosconfig <cluster> --print-client-json`              | none: `autark8s cluster tofu` and `cluster sync` pass the certificate to OpenTofu themselves             |
+  | `autark8s-tofu <cluster> <args>`                                  | `autark8s cluster tofu <cluster> -- <args>`, with the `--`                                               |
+  | `autark8s-tofu <cluster> init`, `plan`, then `apply`              | `autark8s cluster sync <cluster>`, which shows the plan and asks; outside a terminal, it needs `--apply` |
+  | `autark8s-render-cluster-vars`, `autark8s-render-storage`         | `autark8s cluster sync <cluster> --files-only`, which writes the files of both                           |
+  | `autark8s-render-cluster-vars --check`, `-render-storage --check` | `autark8s cluster sync <cluster> --check`                                                                |
+
+- A cluster runs TopoLVM exactly while one of its nodes has a data disk, and no command adds it by hand: the component `infra:topolvm` is gone. `autark8s cluster sync` lists TopoLVM, with its storage classes, in the cluster's new `kubernetes/<cluster>/controllers/generated/` folder, and takes it out with the last data disk, unless the cluster holds TopoLVM volumes. `autark8s update` makes the folder for each cluster and moves TopoLVM's entries and files into it; your own patches, such as the default class, stay where they are. It names a cluster whose TopoLVM entries or files you changed and leaves it as it is: remove the entries, then run `autark8s cluster sync <cluster> --files-only`.
+- The checks `cluster-vars` and `storage-classes` are now one, `cluster-files`. Change a script or CI job that passes either to `autark8s-check --only` or `--skip`.

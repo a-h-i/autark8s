@@ -5,7 +5,7 @@ Every node of a cluster is a VM that runs Talos Linux: an operating system for K
 ## No SSH
 
 - A node has no shell and no SSH. It is managed through the Talos API, on port 50000.
-- `talosctl` is the client. `autark8s-talosconfig <cluster>` makes it a talosconfig: a client certificate from the cluster's OS CA, valid 12 hours (`--hours` changes it), written under `$XDG_RUNTIME_DIR/autark8s/<cluster>/`. The command prints its path.
+- `talosctl` is the client. `autark8s cluster talosconfig <cluster>` makes it a talosconfig: a client certificate from the cluster's OS CA, valid 12 hours (`--hours` changes it), written under `$XDG_RUNTIME_DIR/autark8s/<cluster>/`. The command prints its path.
 - It needs your age key, because the CA is in `talos/<cluster>/secrets.sops.yaml`. A certificate can't be revoked, so the short life is how access ends ([design/sign-in-and-roles.md](../../design/sign-in-and-roles.md#4-admins)).
 - The API's name, `api_hostname`, reaches a host's proxy first ([networks](networks.md#the-api-name-and-the-api-proxy)).
 

@@ -23,7 +23,7 @@ What runs on a cluster's control-plane node, how its memory is divided, and how 
   - Alloy tolerates every taint (`kubernetes/controllers/alloy/helmrelease-node.yaml`).
 - **Deployments that tolerate the control-plane taint:** CoreDNS, and controllers whose charts allow it, such as the Cilium operator.
   - metrics-server tolerates it and prefers workers: it takes the second replica on the control plane only when the cluster has one schedulable worker (`controllers/metrics-server/helmrelease.yaml`).
-- **Everything else stays off.** TopoLVM's node pods tolerate every taint but are pinned by hostname to the nodes with data disks (`<cluster>/controllers/topolvm/topolvm-nodes-patch.yaml`).
+- **Everything else stays off.** TopoLVM's node pods tolerate every taint but are pinned by hostname to the nodes with data disks (`<cluster>/controllers/generated/topolvm-nodes-patch.yaml`).
   - The public-address announcements skip control planes (`configs/lb-ipam/l2-policy.yaml`).
 
 ## 3. How its memory is divided
