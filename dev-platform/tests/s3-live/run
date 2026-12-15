@@ -25,8 +25,9 @@
 # - `bucket rm` refuses a bucket that holds anything, also a delete marker alone, and removes an empty one
 # - another secret key, another namespace's key pair and no key are refused
 # - another user of the workstation, in a container of a user ID that is not yours, finds no port of it open but 9000,
-#   cannot listen beside it there, and cannot read its files, its environment or its root folder; the secret key is in no
-#   list, journal, command line, environment or container's description
+#   the only one it listens on in its own network, cannot listen beside it there, and cannot read its files, its
+#   environment or its root folder; the secret key is in no list, journal, command line, environment or container's
+#   description
 # - a server of the namespace reads an object through its gateway, given the root
 # - buckets, objects and the key pair are the same after a stop and a start, after RustFS is killed, and after the
 #   network was removed behind the engine and made again, as after a restart of the workstation
@@ -292,6 +293,14 @@ tofu_again() {
 # rustfs_pid: the process of the first namespace's RustFS.
 rustfs_pid() { podman container inspect --format '{{.State.Pid}}' "autark8s-dev-s3-$a"; }
 
+# listens_alone: whether the S3 port is the only one, TCP or UDP, anything listens on in the first namespace's S3 network.
+listens_alone() {
+  local ports
+  ports=$(podman unshare nsenter --net="/proc/$(rustfs_pid)/ns/net" ss -H -l -n -t -u | awk '{ print $1, $5 }') || return 1
+  echo "$ports"
+  [[ $(wc -l <<<"$ports") == 1 && $ports == "tcp "*":$s3_port" ]]
+}
+
 # silent_on_key <what>: whether a place that shows something does not show the first namespace's secret key.
 silent_on_key() {
   case $1 in
@@ -520,7 +529,8 @@ say "another user of the workstation"
 other_helper "$work" ports "${a_gateway%/*}" >"$work/ports-after"
 check "the gateway answers on the ACME service's port and on $s3_port, and on no other new one" \
   test "$(comm -13 <(sort "$work/ports-before") <(sort "$work/ports-after") | paste -sd' ')" = "8443 $s3_port"
-refuses "nothing listens on the console's port of the loopback" listens 127.0.0.1:9001
+check "RustFS listens on $s3_port alone in its own network, so its console is off" listens_alone
+detail
 check "they cannot listen on $at beside it" refused_with "address already in use" other_helper "$work" take "$at"
 detail
 check "nor on every address, at its port" refused_with "address already in use" other_helper "$work" take ":$s3_port"

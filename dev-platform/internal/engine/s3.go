@@ -7,8 +7,10 @@ package engine
 import (
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"net/netip"
 	"os"
@@ -306,6 +308,11 @@ func s3Failure(err error, name, bucket string) error {
 			bucket, name, name)
 	case refusedWith(err, "InvalidBucketState"):
 		return fail(protocol.CodeRefused, "bucket %s of namespace %s has object lock, which needs its versioning on: it cannot be suspended", bucket, name)
+	}
+	var untrusted *tls.CertificateVerificationError
+	if errors.As(err, &untrusted) {
+		return fail(protocol.CodeConflict, "namespace %s's S3 service serves a certificate that ended, or is from before the CA was replaced: start it with autark8s-dev service start s3 --namespace %s, which gets a new one and keeps the buckets",
+			name, name)
 	}
 	return fail(protocol.CodeInternal, "namespace %s's S3 service failed the request: %v", name, err)
 }

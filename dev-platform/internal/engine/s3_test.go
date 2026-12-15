@@ -7,6 +7,7 @@ package engine
 import (
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"net/http"
 	"net/netip"
 	"slices"
@@ -102,6 +103,15 @@ func TestStartingS3MakesTheACMEServiceAndServesItsCertificateAtTheZonesNames(t *
 	}
 	if network := w.ownNetwork(devS3Unit); network == nil || !slices.Equal(network.TCP, []netip.AddrPort{netip.MustParseAddrPort("198.51.100.1:9000")}) || len(network.UDP) != 0 {
 		t.Errorf("the workstation reaches it at %+v", network)
+	}
+	listed, err := w.client.Services(ctxTests, "dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range listed {
+		if s.Kind == protocol.ServiceS3 && (s.CertificateEnds == nil || !s.CertificateEnds.Equal(chain[0].NotAfter)) {
+			t.Errorf("its certificate ends %v, and the list says %v", chain[0].NotAfter, s.CertificateEnds)
+		}
 	}
 	if again := w.startS3("dev"); len(again.Made) != 0 || w.containers.s3.starts != 1 {
 		t.Errorf("started again it says it made %v, after %d starts of its container", again.Made, w.containers.s3.starts)
@@ -363,6 +373,60 @@ func TestAnotherKeyPairIsRefused(t *testing.T) {
 	}
 	if _, err := w.engine.services.S3.Buckets(ctxTests, server); !refusedWith(err, "SignatureDoesNotMatch") {
 		t.Errorf("another secret key: %v", err)
+	}
+}
+
+func TestTheS3ClientRefusesAnotherRootsCertificateAndOneForAnotherName(t *testing.T) {
+	w := s3World(t)
+	w.startS3("dev")
+	ns, err := w.engine.recorded(ctxTests, "dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, err := w.engine.recordedService(ctxTests, "dev", protocol.ServiceS3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, err := w.engine.s3Server(ctxTests, ns, rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.engine.services.S3.Buckets(ctxTests, server); err != nil {
+		t.Fatalf("its own certificate: %v", err)
+	}
+	other := newWorld(t)
+	other.showCA()
+	ca, _ := other.recordedCA()
+	distrusting, renamed := server, server
+	distrusting.Root, renamed.Name = ca.Root, "s3.ops.internal"
+	var unknown x509.UnknownAuthorityError
+	if _, err := w.engine.services.S3.Buckets(ctxTests, distrusting); !errors.As(err, &unknown) {
+		t.Errorf("a certificate under another root: %v", err)
+	}
+	var mismatch x509.HostnameError
+	if _, err := w.engine.services.S3.Buckets(ctxTests, renamed); !errors.As(err, &mismatch) {
+		t.Errorf("a certificate for another name: %v", err)
+	}
+}
+
+func TestABucketCommandAfterTheCAIsReplacedNamesTheStartThatRepairsIt(t *testing.T) {
+	w := s3World(t)
+	w.startS3("dev")
+	made := w.mustBucket("state", false)
+	w.netd.mu.Lock()
+	w.netd.trusted = nil
+	w.netd.mu.Unlock()
+	w.showCA()
+	_, listed := w.client.Buckets(ctxTests, "dev")
+	_, added := w.client.AddBucket(ctxTests, "dev", "logs", protocol.BucketSpec{})
+	for what, err := range map[string]error{"bucket ls": listed, "bucket add": added} {
+		if code(err) != protocol.CodeConflict || !strings.Contains(err.Error(), "service start s3 --namespace dev") || strings.Contains(err.Error(), "x509") {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	w.startS3("dev")
+	if buckets, err := w.client.Buckets(ctxTests, "dev"); err != nil || !slices.Equal(buckets, made) {
+		t.Errorf("after the start it names: %v, %v", buckets, err)
 	}
 }
 
