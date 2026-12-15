@@ -10,7 +10,7 @@
       and adds alloy_ingest_password to ansible/inventory/group_vars/hosts.sops.yaml.
     quiet: true
 
-# The repo excludes alloy, so update.yml never moves it; only alloy_version does.
+# The repo excludes alloy, so a package update never moves it; only alloy_version does.
 - name: Add Grafana's RPM repository
   ansible.builtin.yum_repository:
     name: grafana
