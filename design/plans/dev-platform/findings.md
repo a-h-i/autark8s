@@ -353,6 +353,10 @@ Found while building it (#516, 2026-12-15):
 - **step-ca's program carries a file capability,** so a container that drops `NET_BIND_SERVICE` cannot start it: `Operation not permitted`.
 - **An order for an address is offered no challenge** when the provisioner allows DNS-01 alone, so it is never issued.
 - **Its own endpoint's certificate lasts 24 hours** whatever the provisioner's and the authority's claims say. step-ca renews it itself.
+- **Another user can answer for BIND on a high UDP port while BIND runs.** BIND sets `SO_REUSEADDR` on its UDP sockets, Linux then lets any user bind the same address and port, and the newest socket gets the queries. With step-ca's lookups on such a port, another user ID got a certificate for a name of the namespace.
+- **BIND and step-ca on one pasta network:** the lookups stay on its loopback. Queries from a server and from the workstation still reach BIND with their own source address, so its limits by range hold. pasta's `--dns-forward` and `--dns-host` lead to systemd-resolved's stub.
+- **A container that joined another's network is lost with it.** Podman refuses to remove the first while the second exists, unless told `--depend`. With systemd's `Restart=always` on the second, both are back about 4 seconds after a crash of the first.
+- **step-ca's name policy:** it is read from `authority.policy` alone, and ignored on a provisioner in the file. `*.<zone>` holds one label, and an empty list allows every name. A template of the provisioner's that calls `fail` refuses any other name when the order is finalized, with every challenge valid.
 - **pasta gives a container the workstation's own address** by default. With only a gateway's address on the workstation and no route, connections from outside the container then time out; with a fixed link-local address they arrive.
 
 Not tried: an address through OpenTofu; a renewal after a certificate's real lifetime; step-ca renewing its endpoint's certificate.
