@@ -22,11 +22,17 @@
 # - an ACME client with the namespace's TSIG key gets a certificate for a name, and one for a wildcard; each has the
 #   three certificates below the root in its file, the names alone, and lasts 30 days
 # - curl and a Go program accept a test server that serves each, and refuse it for a name the certificate does not hold
-# - no certificate is issued for a name outside `.internal`, for a name of the second namespace's zone whose record is
-#   there, for an address, and for a name of its own zone with no challenge answered
-# - the ACME service's lookups are answered from the namespace's zones alone; the workstation resolves the zone as before
-# - the DNS service started again alone, then the ACME service alone: a certificate is issued after each, the CA is the
-#   same, and the service knows an account made before
+# - no certificate is issued for a name of the second namespace's zone whose record is there, for an address, and for a
+#   name of its own zone with no challenge answered
+# - the service itself refuses a name of the second namespace's zone, one outside `.internal`, and one of a zone that was
+#   removed, when each name's challenge is valid: the run has the DNS service answer for those zones by hand
+# - the ACME service's lookups are answered inside the two services' own network, from the namespace's zones alone; the
+#   workstation resolves the zone as before
+# - another user of the workstation, in a container of a user ID that is not yours, listens wherever the lookups could
+#   go, always as the newest socket, and orders a name of the namespace: it gets no certificate and is asked for no
+#   challenge, from before the service's first start, while both services run, and while the DNS service is killed
+# - the DNS service killed, then the ACME service stopped and started alone: a certificate is issued after each, the CA
+#   is the same, and the service knows an account made before
 # - its network removed behind the engine and made again, as after a restart of the workstation: the same three
 # - the engine gets a certificate for names of its own, a wildcard among them, keeps it while it has 10 days left, and
 #   gets a new one after; curl accepts a test server that serves it
@@ -72,7 +78,6 @@ server_address=198.51.100.10
 key=$work/id_ed25519
 acme_image=$(sed -n 's/^const ACMEImage = "\(.*\)"$/\1/p' "$module/internal/engine/acme.go")
 acme_port=$(sed -n 's/^const ACMEPort = \([0-9]*\)$/\1/p' "$module/internal/engine/acme.go")
-lookup_port=$(sed -n 's/^const acmeLookupPort = \([0-9]*\)$/\1/p' "$module/internal/engine/acme.go")
 dns_image=$(sed -n 's/^const DNSImage = "\(.*\)"$/\1/p' "$module/internal/engine/dns.go")
 dns_port=$(sed -n 's/^const DNSPort = \([0-9]*\)$/\1/p' "$module/internal/engine/dns.go")
 at=${a_gateway%/*}:$acme_port
@@ -197,18 +202,57 @@ listens() {
   grep -qxF -- "$1" < <(ss -H -l -n "--$2" | awk '{ print $4 }')
 }
 
-# no_lookups: whether no DNS service takes an ACME service's lookups on the loopback.
-no_lookups() {
-  ! grep -E "^127\.0\.0\.1(%lo)?:$((lookup_port / 100))[0-9][0-9]$" < <(ss -H -l -n --udp --tcp | awk '{ print $5 }')
+# network_of <kind> <namespace>: the network mode of a service's container: host, pasta, or container:<ID>.
+network_of() { podman container inspect --format '{{.HostConfig.NetworkMode}}' "autark8s-dev-$1-$2"; }
+
+# shares_network: whether the first namespace's ACME service is on its DNS service's own network.
+shares_network() {
+  [[ $(network_of dns "$a") == pasta* ]] \
+    && [[ $(network_of acme "$a") == "container:$(podman container inspect --format '{{.Id}}' "autark8s-dev-dns-$a")" ]]
 }
 
-# lookups_answered: whether the ACME service's lookups are answered from the first namespace's zone, within 20 seconds.
+# lookup <type> <name>: asks what the ACME service asks, port 53 of the loopback of its network.
+lookup() { podman exec "autark8s-dev-dns-$a" dig +time=1 +tries=1 @127.0.0.1 "$1" "$2"; }
+
+# lookups_answered: whether a lookup is answered from the first namespace's zone, within 20 seconds.
 lookups_answered() {
   local deadline=$((SECONDS + 20))
-  until grep -q 'status: NOERROR' < <(dig +time=1 +tries=1 -p "$lookups" @127.0.0.1 SOA "$za"); do
+  until grep -q 'status: NOERROR' < <(lookup SOA "$za"); do
     ((SECONDS < deadline)) || return 1
     sleep 0.5
   done
+}
+
+# directory_answers: whether the ACME service answers, within 30 seconds.
+directory_answers() {
+  local deadline=$((SECONDS + 30))
+  until no_ca_env curl -sSf --max-time 2 -o /dev/null "$directory"; do
+    ((SECONDS < deadline)) || return 1
+    sleep 0.5
+  done
+}
+
+# another_user <seconds> <address...>: another user of the workstation tries to prove a name of the first namespace.
+another_user() {
+  local seconds=$1
+  shift
+  podman run --rm --network=host --user=4242:4242 --cap-drop=all --pull=never --security-opt=label=disable \
+    --volume="$state/acmehelper:/acmehelper:ro" --entrypoint=/acmehelper "$dns_image" takeover "$directory" "$seconds" "stolen.$za" "$@"
+}
+
+# answer_for <zone>: has the first namespace's DNS service answer for a zone that is not the namespace's, updated with
+# its key, until the engine writes its configuration again.
+answer_for() {
+  local files=$record/services/$a/dns
+  printf '$TTL 60\n@ IN SOA ns hostmaster 1 3600 600 86400 60\n@ IN NS ns\nns IN A %s\n' "${a_gateway%/*}" >"$files/zones/by-hand.$1" \
+    && echo "zone \"$1\" { type primary; file \"/var/lib/bind/by-hand.$1\"; update-policy { grant \"$a\" zonesub ANY; }; };" >>"$files/etc/named.conf" \
+    && podman kill --signal=HUP "autark8s-dev-dns-$a" && sleep 1
+}
+
+# itself_refuses <zone>: the service refuses a name of a zone whose challenge is valid, and logs that as the reason.
+itself_refuses() {
+  answer_for "$1" && helper refused "$directory" "${a_gateway%/*}:$dns_port" "$1" "$work/$a.tsig" "web.$1" \
+    && grep -o -m 1 "web\.$1 is in no zone of the namespace" < <(journalctl --user --no-pager -o cat --since -20s -u "autark8s-dev-acme-$a.service")
 }
 
 # key_file <namespace>: writes the TSIG key `service show` prints to a file of the run's alone.
@@ -308,7 +352,7 @@ gone() {
   [[ -z $(systemctl --user list-units --all --no-legend "autark8s-dev-acme-$1.service") ]] || return 1
   ! podman container exists "autark8s-dev-acme-$1" || return 1
   [[ ! -e $record/services/$1/acme ]] || return 1
-  ! listens "$at" tcp && no_lookups
+  ! listens "$at" tcp && { ! podman container exists "autark8s-dev-dns-$1" || [[ $(network_of dns "$1") == host ]]; }
 }
 
 # store_sums: the anchors of the trust store, and the sums of its bundles.
@@ -389,7 +433,8 @@ for needed in "$dns_image" "$acme_image"; do
 done
 ssh-keygen -q -t ed25519 -N '' -C acme-live -f "$key" || die "ssh-keygen failed"
 say "building the network daemon, the engine, the CLI and the helpers"
-(cd "$module" && go build -o "$state/" ./cmd/autark8s-dev-netd ./cmd/autark8s-dev-engined ./cmd/autark8s-dev ./tests/ca-live/cahelper ./tests/acme-live/acmehelper \
+(cd "$module" && go build -o "$state/" ./cmd/autark8s-dev-netd ./cmd/autark8s-dev-engined ./cmd/autark8s-dev ./tests/ca-live/cahelper \
+  && CGO_ENABLED=0 go build -o "$state/" ./tests/acme-live/acmehelper \
   && go test -c -o "$state/engine.test" ./internal/engine) || die "the build failed"
 store_sums >"$state/store-before"
 
@@ -410,7 +455,7 @@ run "add zone $zb" zone add "$zb" --namespace "$b"
 check "the first namespace's TSIG key is read" key_file "$a"
 check "the second namespace's TSIG key is read" key_file "$b"
 refuses "$a has no ACME service" cli service show acme --namespace "$a"
-check "no DNS service takes an ACME service's lookups" no_lookups
+check "its DNS service is on the workstation's network" test "$(network_of dns "$a")" = host
 refuses "nothing listens on $at" listens "$at" tcp
 gate "the namespaces"
 
@@ -418,9 +463,13 @@ say "the ACME service, started on demand"
 keep_engine
 helper closed "$at" 12 >"$work/closed.log" 2>&1 &
 closed_pid=$!
+another_user 15 127.0.0.1:53 127.0.0.1:"$dns_port" >"$work/first.log" 2>&1 &
+first_pid=$!
 run "start $a's ACME service" service start acme --namespace "$a"
 check "nothing but the ACME provisioner was open from its first answer on" wait "$closed_pid"
 sed 's/^/      /' "$work/closed.log"
+check "another user got no certificate and no lookup, from before its first start on" wait "$first_pid"
+sed 's/^/      /' "$work/first.log"
 check "it is listed as running" test "$(service acme state)" = running
 check "it listens on $at" listens "$at" tcp
 check "service show prints its directory" test "$(service acme directory)" = "$directory"
@@ -429,9 +478,9 @@ check "and the root ca show prints" test "$(service acme root)" = "$(cat "$work/
 check "curl reads the directory with no CA setting" no_ca_env curl -sSf --max-time 10 "$directory"
 check "$b has none" bash -c "! '$state/autark8s-dev' service show acme --namespace '$b'"
 number=$(cli namespace ls --json | jq -er --arg name "$a" '.namespaces[] | select(.name == $name) | .network')
-lookups=$((lookup_port + number))
+check "it is on its DNS service's own network, and no other's" shares_network
 check "its lookups are answered from the namespace's zone" lookups_answered
-check "and refused for a public name" bash -c "dig +time=2 +tries=1 -p $lookups @127.0.0.1 TXT example.com | grep -q 'status: REFUSED'"
+check "and refused for a public name" grep 'status: REFUSED' <(lookup TXT example.com)
 ca_a=$(ca_of)
 check "its endpoint sends the CA it issues with" test -n "$ca_a"
 gate "the ACME service's start"
@@ -458,19 +507,43 @@ done
 say "what it does not issue"
 check "a name of its zone with no challenge answered" helper unproven "$directory" "unproven.$za"
 detail
-check "a name outside .internal" helper unproven "$directory" example.com
-detail
 check "an address of the namespace" helper unproven "$directory" "${a_gateway%/*}"
 detail
 refuses "a name of $b's zone, whose record is in $b's DNS service" helper issue "$directory" "${b_gateway%/*}:$dns_port" "$zb" "$work/$b.tsig" "$work/other" "web.$zb"
 detail
 refuses "a name of $b's zone beside one of its own" helper issue "$directory" "${a_gateway%/*}:$dns_port" "$za" "$work/$a.tsig" "$work/other" "web.$za" "web.$zb"
+for zone in "$zb" example.com; do
+  check "the service itself refuses web.$zone, with its challenge valid" itself_refuses "$zone"
+  detail
+done
+run "the DNS service takes the engine's configuration again" service start dns --namespace "$a"
+run "add zone gone.internal" zone add gone.internal --namespace "$a"
+check "a client gets a certificate for a.b.gone.internal" helper issue "$directory" "${a_gateway%/*}:$dns_port" gone.internal "$work/$a.tsig" "$work/gone" a.b.gone.internal
+run "remove zone gone.internal" zone rm gone.internal --namespace "$a"
+check "the service itself refuses web.gone.internal then, with its challenge valid" itself_refuses gone.internal
+detail
+run "the DNS service takes the engine's configuration again" service start dns --namespace "$a"
+
+say "another user of the workstation, who answers wherever the lookups could go"
+check "gets nothing while both services run" another_user 12 127.0.0.1:53 "127.0.0.1:$dns_port" "${a_gateway%/*}:$dns_port"
+detail
+another_user 20 127.0.0.1:53 "127.0.0.1:$dns_port" "${a_gateway%/*}:$dns_port" >"$work/killed.log" 2>&1 &
+killed_pid=$!
+for _ in 1 2; do
+  sleep 4
+  check "the DNS service is killed meanwhile" podman kill --signal=KILL "autark8s-dev-dns-$a"
+  check "systemd starts both services again" directory_answers
+done
+check "gets nothing while the DNS service is killed twice" wait "$killed_pid"
+sed 's/^/      /' "$work/killed.log"
+check "a client still gets a certificate" issue again "again.$za"
 
 say "restarts"
 check "an account is made" helper register "$directory" "$work/account.key"
 check "the DNS service is killed" podman kill --signal=KILL "autark8s-dev-dns-$a"
-refuses "it does not answer" bash -c "dig +time=1 +tries=1 -p $lookups @127.0.0.1 SOA $za | grep -q 'status: NOERROR'"
+refuses "it does not answer" lookup SOA "$za"
 check "systemd starts it again, and it answers" lookups_answered
+check "and the ACME service with it" directory_answers
 same_after "after the DNS service's restart"
 run "stop the ACME service" service stop acme --namespace "$a"
 refuses "it does not run" unit_active acme "$a"
@@ -494,7 +567,7 @@ check "the new one is for its names alone, for 30 days" only engine "engine.$za"
 check "a test server serves it" serves engine
 check "curl accepts it as engine.$za" curls "engine.$za"
 check "a Go program accepts it as x.engine.$za" gets "x.engine.$za"
-check "no challenge's record is left in the zone" test -z "$(dig +short +time=2 +tries=1 -p "$lookups" @127.0.0.1 TXT "_acme-challenge.engine.$za")"
+check "no challenge's record is left in the zone" test -z "$(lookup TXT "_acme-challenge.engine.$za" | grep -v '^;' | grep TXT)"
 
 say "a server of $a"
 keep_engine

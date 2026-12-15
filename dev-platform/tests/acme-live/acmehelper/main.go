@@ -7,6 +7,8 @@
 //
 //	acmehelper issue <directory> <server> <zone> <key file> <out> <name...>   get a certificate, proving each name with nsupdate; write <out>.pem and <out>.key
 //	acmehelper unproven <directory> <name...>                                 ask for a certificate and write no record; fail when one is issued
+//	acmehelper refused <directory> <server> <zone> <key file> <name...>       prove each name, and fail unless the service then refuses the certificate
+//	acmehelper takeover <directory> <seconds> <name> <address...>             answer on each address as another user would, and ask for a certificate over and over; fail when one is issued or a challenge is looked up there
 //	acmehelper register <directory> <account>                                 make an account, and write its key to <account>
 //	acmehelper known <directory> <account>                                    fail unless the service knows the account whose key <account> holds
 //	acmehelper closed <address> [<seconds>]                                   try every other way in, over and over for the seconds; fail when one is open
@@ -51,6 +53,13 @@ func main() {
 		err = issue(ctx, args[1], records{server: args[2], zone: args[3], key: args[4]}, args[5], args[6:])
 	case len(args) >= 3 && args[0] == "unproven":
 		err = unproven(ctx, args[1], args[2:])
+	case len(args) >= 6 && args[0] == "refused":
+		err = refused(ctx, args[1], records{server: args[2], zone: args[3], key: args[4]}, args[5:])
+	case len(args) >= 5 && args[0] == "takeover":
+		var seconds int
+		if seconds, err = strconv.Atoi(args[2]); err == nil {
+			err = takeover(ctx, args[1], time.Duration(seconds)*time.Second, args[3], args[4:])
+		}
 	case len(args) == 3 && args[0] == "register":
 		err = register(ctx, args[1], args[2])
 	case len(args) == 3 && args[0] == "known":
@@ -209,8 +218,14 @@ func order(ctx context.Context, directory string, zone *records, names []string)
 		return nil, nil, err
 	}
 	der, _, err := client.CreateOrderCert(ctx, placed.FinalizeURL, csr, true)
+	if err != nil {
+		err = provenError{err}
+	}
 	return der, key, err
 }
+
+// provenError is why an order whose every challenge is valid got no certificate.
+type provenError struct{ error }
 
 func answer(ctx context.Context, client *acme.Client, authorization *acme.Authorization, url string, zone *records) error {
 	for _, challenge := range authorization.Challenges {
@@ -246,6 +261,21 @@ func issue(ctx context.Context, directory string, zone records, out string, name
 	}
 	fmt.Printf("issued with %d certificates in its chain\n", len(chain))
 	return errors.Join(os.WriteFile(out+".pem", text.Bytes(), 0o644), writeKey(out+".key", key))
+}
+
+func refused(ctx context.Context, directory string, zone records, names []string) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	_, _, err := order(ctx, directory, &zone, names)
+	var proven provenError
+	if err == nil {
+		return fmt.Errorf("a certificate was issued for %v", names)
+	}
+	if !errors.As(err, &proven) {
+		return fmt.Errorf("the names were not proven, so their refusal shows nothing: %w", err)
+	}
+	fmt.Printf("every challenge is valid, and the certificate is refused: %v\n", err)
+	return nil
 }
 
 func unproven(ctx context.Context, directory string, names []string) error {
