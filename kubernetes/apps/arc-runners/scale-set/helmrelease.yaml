@@ -36,7 +36,7 @@ spec:
           # The volume's folders, with the workspace owned by the runner's user,
           # and the Compose plugin for the runner, whose image has none.
           - name: init-runner-data
-            image: docker:29.10.2-dind@sha256:ea4198646b458d9ba65d6d44df09d10552b16f0daf72d19444efbaa0f1c5728e
+            image: docker:29.10.2-dind@sha256:ff6bd2b68a433ad63bb88db1db2087d0e6d1a5a913b3ca42dfe3cb3bd6475881
             command: [sh, -c]
             args:
               - >-
@@ -56,7 +56,7 @@ spec:
           # A native sidecar: it starts before the runner and stops after it.
           - name: dind
             # The digest pins a rebuild of the tag: nodes keep a cached image under an unchanged tag.
-            image: docker:29.10.2-dind@sha256:ea4198646b458d9ba65d6d44df09d10552b16f0daf72d19444efbaa0f1c5728e
+            image: docker:29.10.2-dind@sha256:ff6bd2b68a433ad63bb88db1db2087d0e6d1a5a913b3ca42dfe3cb3bd6475881
             restartPolicy: Always
             # dockerd takes the pod's MTU, for its default bridge and for every
             # network a job creates; 1500 would drop packets on the overlay.
