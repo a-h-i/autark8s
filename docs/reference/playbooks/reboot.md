@@ -33,7 +33,8 @@ flowchart TB
     n5[["Wait for its SSH to go down"]]:::operator
     n6[["Wait for its SSH, the initramfs's on an encrypted root"]]:::operator
     n7[["Unlock the encrypted root"]]:::operator
-    n8["Wait until the booted host answers"]:::step
+    n8["Drop the connection to the host"]:::step
+    n9["Wait until the booted host answers"]:::step
   end
   n1 -->|"dry run"| n2
   n2 -->|"not a dry run"| n4
@@ -41,4 +42,5 @@ flowchart TB
   n5 --> n6
   n6 --> n7
   n7 --> n8
+  n8 --> n9
 ```

@@ -177,7 +177,7 @@
         path: "{{ item }}"
         state: absent
       loop: >-
-        {{ [install_known_hosts.path, install_known_hosts.path ~ '.err']
+        {{ [install_known_hosts.path, install_known_hosts.path ~ '.err', install_known_hosts.path ~ '.installer']
         + ([install_stream.path, install_stream.path ~ '.pid'] if install_stream.path is defined else []) }}
       delegate_to: localhost
       changed_when: false

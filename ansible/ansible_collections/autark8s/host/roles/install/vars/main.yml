@@ -1,7 +1,7 @@
 ---
 # The ssh command of this run, for what Ansible's raw can't do: a command that reads its standard input, and a wait.
 install_ssh: >-
-  {{ ['ssh'] + (ansible_ssh_common_args | split) + ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10',
+  {{ ['ssh', '-o', 'ControlMaster=no', '-o', 'ControlPath=none'] + (ansible_ssh_common_args | split) + ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10',
   '-p', ansible_port | default(22) | string, '-l', ansible_user | default('root')]
   + (['-i', ansible_ssh_private_key_file] if ansible_ssh_private_key_file is defined else [])
   + [ansible_host] }}
@@ -11,3 +11,10 @@ install_passphrase_lines: >-
   luks_passphrase | default('no passphrase') | quote | regex_escape] | join('|') }}
 install_read_delay: "{{ [install_read_wait | int, 5] | min }}"
 install_read_retries: "{{ (install_read_wait | int / (install_read_delay | int)) | round(0, 'ceil') | int }}"
+# The sentences of the jump's messages that name the kickstart left in the server's memory.
+install_kickstart_left: >-
+  The kickstart could not be removed: run "kexec -u; rm -rf /run/autark8s-install" on {{ ansible_host }}
+  once it answers. Until then its memory holds the kickstart, with the host's LUKS passphrase.
+install_kickstart_maybe_left: >-
+  If its old system is still running, its memory holds the kickstart, with the host's LUKS passphrase:
+  run "kexec -u; rm -rf /run/autark8s-install" on it.
