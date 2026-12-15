@@ -243,6 +243,8 @@ A service is a stand-in for an outside party, of one namespace, named by its nam
 - **It answers the namespace's zones and forwards every other name** to the workstation's resolver, systemd-resolved at `127.0.0.53`. It answers only the namespace's ranges and its vSwitches' subnets, which hold the gateway the workstation's own queries come from, and follows them as vSwitches come and go (when it refuses a vSwitch's ranges, `vswitch create` fails saying the vSwitch was made, and the same create again finishes it); a server of another namespace reaches the port and is refused. It opens no control channel.
 - **A server resolves only its own namespace's `.internal` names.** The service answers every other name under `internal` as not existing, without asking the workstation, so namespaces stay apart and no query loops.
 - **A zone** is a name ending in `.internal`, such as `dev.internal`, of 2 or more lower-case labels. A zone belongs to one namespace: a zone equal to, under or above another namespace's is refused, naming it. Adding a zone routes it on the workstation, through systemd-resolved, to the service; removing it removes its records, its journal and the route, so a zone added again starts empty. A removal cut off is finished by the next. A zone added while the network is down is routed when the network is made; when another network routes it by then, `namespace up` and `server start` fail, naming the zone and the `zone rm` that clears it. Adding or removing one has the service read its configuration again (SIGHUP), after BIND's `named-checkconf` accepted it; a running service keeps serving meanwhile.
+- **The workstation resolves a namespace's names while its bridge has a carrier:** before the namespace's first server starts, and while one runs. Once the last one stopped or was removed, the bridge has none, systemd-resolved no longer asks the service, and every name of the namespace is unknown to the workstation until a server runs again. The namespace's services still answer on the gateway's address.
+- **A name looked up before it exists** stays unknown to the workstation for up to a minute after it is added, as systemd-resolved keeps the answer.
 - **Its records are changed with TSIG dynamic updates (RFC 2136),** such as by `nsupdate` or external-dns, with the namespace's key: named as the namespace, `hmac-sha256`, made when the service is first made. Unsigned updates are refused. `service show` prints the key's secret; no list, log or failure carries it.
 - **Stop and start** stop its unit and start it again. Starting a service whose network is missing makes the network first.
 - **systemd starts a service that failed again,** 2 seconds later, up to 5 times a minute; after that it is listed as `failed` until it is started.
@@ -299,12 +301,13 @@ It issues certificates for names in the namespace's zones, to a cluster's cert-m
 
 #### The S3 service
 
-It is the namespace's object storage, for OpenTofu's state and any client of S3. A client that trusts the workstation's root needs its endpoint and key pair, and no CA setting.
+It is the namespace's object storage, for OpenTofu's state and any client of S3. A client that reads the workstation's trust store needs its endpoint and key pair, and no CA setting. The AWS CLI as published on PyPI carries its own list of CAs: give it the system's with `AWS_CA_BUNDLE`.
 
 - **It is RustFS,** as one node with one disk, in a rootless Podman container, the unit `autark8s-dev-s3-<namespace>.service`, with a read-only root, no capabilities and SELinux's container label. Its image is pinned by digest: RustFS 1.0.7, `docker.io/rustfs/rustfs@sha256:69bd3c4d…`. `service start s3` pulls it when it is missing, outside the engine's lock; removing the service or the namespace keeps it. The image is 360 MB unpacked, and the service takes about 30 MB of memory when idle.
 - **It listens on the namespace's first gateway, port 9000,** over HTTPS alone. It is on a network of its own (Podman's pasta), which brings it that port and no other. RustFS's web console is off, and so is its check for a newer version.
 - **Its names are `s3.<zone>` and `*.s3.<zone>`,** so it needs a zone: without one, the start is refused and makes nothing. A bucket answers at `https://s3.<zone>:9000/<bucket>` and at `https://<bucket>.s3.<zone>:9000`. The engine adds the two records at each start, pointing to the gateway, and `service rm s3` removes them, which needs the DNS service running.
 - **It keeps the zone it was first started in:** the namespace's first by name then. A zone added later does not move it. `zone rm` of its zone is refused while it runs. Stop it first, and its next start takes the namespace's first zone, with the same buckets and key pair and a new endpoint.
+- **The workstation reaches it by name only while it resolves the namespace's names** (the DNS service, above): not while every server of a namespace that had one is stopped. Servers always do.
 - **Its certificate** is for those two names and no address, from the namespace's ACME service, and is served with the whole chain below the root. A start with under 10 days left gets a new one, and restarts RustFS, which reads its certificate only as it starts. A service that runs past its certificate's end shows so in `service ls`.
 - **One key pair per namespace,** made by the engine at the first start. `service show s3` prints the endpoint and the pair. No list, log or failure carries the secret key, and it is in no command line or environment: RustFS reads it from a file of the user's alone. RustFS refuses a request with another key, and one with none. Without a key it answers only its health paths, and an empty list of its sign-in providers.
 - **Buckets are RustFS's own,** and the engine's record holds none: `bucket ls` lists what a client made through S3 too. The bucket commands need the service running.
@@ -704,6 +707,16 @@ dev-platform/tests/ca-live/containers
 ```
 
 It changes nothing on the workstation, and removes the images it pulled. Both proofs also have OpenSSL, GnuTLS, Go, Java and, on Fedora, NSS verify leaves of the intermediate for other names and purposes, and list each gap above that they meet as a finding, not a failure.
+
+## Prove the S3 service on a workstation
+
+The Go tests run the engine against a stand-in for RustFS. This proves it on a Fedora workstation, with the real network daemon, RustFS, step-ca, BIND and the CLI:
+
+```sh
+dev-platform/tests/s3-live/run
+```
+
+Run it as yourself. It calls `sudo` and runs its own engine as `acme-live` does, with its record in `.cache/s3-live`, and also needs OpenTofu and uv, which fetches the AWS CLI. It makes two namespaces and a server, reaches buckets by path and by name with curl, a Go program, the AWS CLI and OpenTofu, tries versioning, object lock and what must be refused, has another user ID of the workstation try the service's port, files and process, restarts the service, and removes everything, the root in the trust store included. Its header lists the checks and what it does not try. `--replace`, the server's image and the lock are as for the others.
 
 ## Prove the ACME service on a workstation
 

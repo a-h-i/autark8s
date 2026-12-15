@@ -36,7 +36,8 @@
 # - `service rm s3`, and the removal of a namespace whose bucket holds a locked object, leave no unit, container, file,
 #   listener or name; the trust store is as before the run
 #
-# Not here: a restart of the workstation, and a certificate that ends.
+# Not here: a restart of the workstation, a certificate that ends, and the service's names on the workstation after the
+# namespace's last server stopped, when systemd-resolved no longer asks the namespace's DNS service.
 #
 # It refuses to run over an installed network daemon, which it would replace and remove; `--replace` lets it. The
 # server boots the image in SERVER_IMAGE, or Debian 13's generic cloud image, which it fetches into .cache/host-vm or
@@ -262,9 +263,9 @@ serial() { chain | openssl x509 -noout -serial; }
 certified() {
   local names
   chain >"$work/chain.pem"
-  names=$(openssl x509 -in "$work/chain.pem" -noout -ext subjectAltName | tail -n +2 | tr -d ' ')
+  names=$(openssl x509 -in "$work/chain.pem" -noout -ext subjectAltName | tail -n +2 | tr -d ' ' | tr ',' '\n' | sort | paste -sd,)
   echo "$names; $(grep -c BEGIN "$work/chain.pem") certificates"
-  [[ $names == "DNS:s3.$za,DNS:*.s3.$za" && $(grep -c BEGIN "$work/chain.pem") == 3 ]]
+  [[ $names == "$(printf '%s\n' "DNS:s3.$za" "DNS:*.s3.$za" | sort | paste -sd,)" && $(grep -c BEGIN "$work/chain.pem") == 3 ]]
 }
 
 # tofu_run <arguments...>: OpenTofu on the proof's root, with the first namespace's key pair and no CA setting.
@@ -318,7 +319,7 @@ same_after() {
   check "$1, it answers" answers
   check "$1, its key pair is the same" test "$(service access_key.secret)" = "$(cat "$work/$a.secret")"
   check "$1, its buckets are the same" test "$(cli bucket ls --namespace "$a" --json)" = "$buckets_a"
-  check "$1, an earlier version of an object is there" test "$(aws s3api get-object --bucket kept --key object --version-id "$first" /dev/stdout | head -c 3)" = one
+  check "$1, an earlier version of an object is there" test "$(curls "$a" "$endpoint/kept/object?versionId=$first")" = one
 }
 
 # resolves <name>: the address the workstation resolves a name to.
@@ -327,7 +328,7 @@ resolves() { resolvectl query --cache=no --legend=no "$1" 2>/dev/null | awk '{ p
 # server_reads <url>: a server reads an object through its gateway, by name, with the root alone.
 server_reads() {
   on "$server_address" 'cat >/root/root.pem' <"$work/root.pem" \
-    && [[ $(on "$server_address" "curl -sSf --max-time 10 --cacert /root/root.pem '$1'") == four ]]
+    && [[ $(on "$server_address" "curl -sSf --max-time 10 --cacert /root/root.pem '$1'") == kept ]]
 }
 
 # gone <namespace> <address:port>: whether nothing of a namespace's S3 service is left.
@@ -460,7 +461,7 @@ gate "the namespaces"
 
 say "the S3 service, started on demand"
 run "start $a's S3 service" service start s3 --namespace "$a"
-check "it says that it made the ACME service" grep 'had no acme service: this start made it too' "$state/last.log"
+check "it says that it made the ACME service" grep 'had no acme service: this start made it too' <<<"$(<"$state/last.log")"
 check "the ACME service runs" unit_active acme "$a"
 check "its key pair is read" keys "$a"
 check "service show prints its endpoint" test "$(service endpoint)" = "$endpoint"
@@ -599,7 +600,7 @@ run "remove zone aaa.internal" zone rm aaa.internal --namespace "$a"
 run "remove the ACME service" service rm acme --namespace "$a"
 same_after "without an ACME service"
 run "start the S3 service" service start s3 --namespace "$a"
-check "it says that it made the ACME service" grep 'had no acme service: this start made it too' "$state/last.log"
+check "it says that it made the ACME service" grep 'had no acme service: this start made it too' <<<"$(<"$state/last.log")"
 
 say "the second namespace"
 run "start $b's S3 service" service start s3 --namespace "$b"
@@ -610,16 +611,6 @@ check "its key pair is refused by $a's service" refused_with InvalidAccessKeyId 
 check "its own service takes it" curls "$b" "https://s3.$zb:$s3_port/"
 run "add kept to it" bucket add kept --namespace "$b"
 check "its kept does not hold $a's object" refused_with NoSuchKey curls "$b" "https://s3.$zb:$s3_port/kept/by-name"
-
-say "a server of $a"
-keep_engine
-made_server=$(cli server create --namespace "$a" --name s3-live --image "$(realpath -- "$image")" --memory-mib 2048 --cpus 2 \
-  --drive type=nvme,capacity_gib=8 --mac 52:54:00:ac:3e:02 --address "$server_address" --ssh-key "$key.pub" --json | jq -er .id)
-check "it is created" test -n "$made_server"
-check "it answers SSH" wait_ssh "$server_address"
-check "it reads an object by name through its gateway" server_reads "$(aws s3 presign s3://kept/object)"
-run "it is removed" server rm "$made_server"
-made_server=''
 
 say "removing"
 run "remove the S3 service" service rm s3 --namespace "$a"
@@ -633,6 +624,17 @@ check "it has another secret key" test "$(service access_key.secret)" != "$(cat 
 check "its key pair is read" keys "$a"
 run "add locked, with object lock" bucket add locked --namespace "$a" --object-lock
 check "a locked object is written" put locked object kept --object-lock-mode COMPLIANCE --object-lock-retain-until-date "$(date -u -d '+1 day' +%Y-%m-%dT%H:%M:%SZ)"
+say "a server of $a"
+keep_engine
+made_server=$(cli server create --namespace "$a" --name s3-live --image "$(realpath -- "$image")" --memory-mib 2048 --cpus 2 \
+  --drive type=nvme,capacity_gib=8 --mac 52:54:00:ac:3e:02 --address "$server_address" --ssh-key "$key.pub" --json | jq -er .id)
+check "it is created" test -n "$made_server"
+check "it answers SSH" wait_ssh "$server_address"
+check "it reads an object by name through its gateway" server_reads "$(aws s3 presign s3://locked/object)"
+run "it is removed" server rm "$made_server"
+made_server=''
+
+say "removing the namespaces"
 run "remove $a" namespace rm "$a"
 check "its S3 service is gone, with the locked object" gone "$a" "$at"
 check "its folder is gone" test ! -e "$record/services/$a"

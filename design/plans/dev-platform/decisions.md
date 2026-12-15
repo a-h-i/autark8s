@@ -230,7 +230,7 @@ A changed decision is edited in place. Its old form goes under "Rejected" only w
 - **Decided (Ahmed):** the S3 stand-in is RustFS, with no spike to compare it first. (2026-12-15)
   - **Why:** it has versioning and object lock, so a user tests those without a second stand-in. That it is young (1.0 in September 2026) is accepted.
   - **Rejected:** versitygw, which the cluster spike ran. Its versioning is marked experimental, and its documentation shows no object lock. MinIO's images can no longer be pulled.
-  - **Cost:** nothing of RustFS was tried here. The build's first task tries it, and stops and reports if it fails.
+  - **Cost, accepted then:** nothing of RustFS had been tried here. The build tried it first, and every point held (findings.md, "RustFS as the S3 service, tried").
 - **Proposed (the lead), for Ahmed's review:**
   - **One per namespace, on demand:** the kind `s3`, started by `service start s3 --namespace <ns>`, on port 9000 of the namespace's first gateway, in RustFS's mode of one node and one disk. `service rm s3` removes it with its buckets.
   - **Names:** `s3.<zone>` and `*.s3.<zone>` in the namespace's first zone, as records the engine adds. Loki, Mimir and Tempo address a bucket as `<bucket>.<endpoint>`, so an address alone is not enough.
@@ -238,10 +238,30 @@ A changed decision is edited in place. Its old form goes under "Rejected" only w
   - **`service start s3` starts the ACME service,** and makes one when the namespace has none, saying so.
     - **Rejected:** refusing, with the command to run first. It costs a step every time.
     - **Cost:** the first start of `acme` starts the namespace's DNS service again.
-  - **Buckets:** `bucket add|rm|ls --namespace <ns>`. A bucket's versioning and object lock are set by the client, through S3.
+  - **Buckets:** `bucket add|rm|ls --namespace <ns>`.
   - **One access key pair per namespace,** made by the engine and shown by `service show s3`, with the endpoint `https://s3.<zone>:9000`.
   - **RustFS's console stays closed:** its port is not published.
-- **For the build's first task to show:** RustFS as a rootless container with a read-only root; buckets addressed by name under the wildcard; the certificate it is handed, and whether a new one needs a restart; versioning and object lock; OpenTofu's state; its memory when idle and its image's size.
+- **Decided (Ahmed):** a bucket's versioning and object lock are set through the CLI too: `bucket add --object-lock`, which turns versioning on, and `bucket set <bucket> --versioning on|suspended`, refused for a bucket with object lock when it suspends. A client may still set them through S3. (2026-12-15)
+- **The build's calls (#535, 2026-12-15), for Ahmed's review:**
+  - **The engine makes and sets buckets through plain S3,** with about 200 lines of its own, the request signature included. No dependency is added, and nothing of RustFS's own API is used.
+    - **Rejected:** an AWS or MinIO client library, for five requests; RustFS's admin API, which would tie the engine to it.
+  - **Buckets are not in the engine's record:** RustFS is the truth, so `bucket ls` shows what a client made too. **Cost:** the bucket commands need the service running.
+  - **The key pair:** the ID is `autark8s-dev-<namespace>`, no secret; the secret key is made at the first start and kept in the record, as the TSIG secret is. RustFS reads both from files of mode 0600, since a container's environment and command line are shown by Podman and systemd.
+  - **A new certificate restarts RustFS.** One is taken only as the service starts, so nothing is lost by it.
+    - **Rejected:** RustFS's reload of the file, which checks it on a timer for a change that only a start makes.
+  - **A network of its own,** not the DNS and ACME services' and not the workstation's. Only port 9000 reaches it, so no other port of RustFS can be open to another user, and what closes the ACME service's lookups is untouched.
+  - **The zone is pinned at the first start,** since the first zone is the first by name and a zone added later could move the endpoint under a project's state. `zone rm` of it is refused while the service runs; a stopped service takes the namespace's first zone at its next start.
+    - **Rejected:** moving with the first zone, which breaks clients without a word; refusing `zone rm` until `service rm s3`, which would cost the buckets.
+  - **`service start s3` without a zone is refused,** before it makes the ACME service.
+  - **The engine adds the two records at every start,** by a signed update as any client's, so a record someone removed comes back. `service rm s3` takes them out first, and needs the DNS service running.
+  - **`service rm acme` is allowed while an S3 service exists.** It runs on with the certificate it has, and its next `service start s3` makes an ACME service again. `namespace up` makes none: with a certificate near its end, the S3 service is then `failed` and the start says why.
+  - **`service ls` says when a service's certificate has ended,** as decided with the ACME service.
+  - **`bucket rm` removes only an empty bucket,** so no command but `service rm s3` and `namespace rm` deletes data. Those two remove locked objects too: the lock holds against S3 clients, not against the user whose files they are.
+  - **A bucket's name in the CLI has no dot,** since the wildcard certificate covers one label.
+  - **`bucket add` gives no object lock to a bucket that exists,** though a client can through S3 when its versioning is on.
+  - **A zone named `s3.<zone>` added below the service's zone** takes over its names: they answer again after the next `service start s3`.
+- **Known, and not changed here:** the workstation resolves no name of a namespace once its last running server stopped, so the endpoint is unknown there by name until a server runs (findings.md, "RustFS as the S3 service, tried"). It concerns every service with a name, and only the root daemon can keep the bridge's carrier.
+- **Not proven (#535):** Debian and Ubuntu, a restart of the workstation itself, a certificate that ends by time, and Loki, Mimir and Tempo as clients.
 - **Needs from autark8s:** trust for a private root in the clients of object storage (#456).
 
 ## The root daemon
@@ -327,6 +347,9 @@ From the nightly security audit of 2026-12-11. Each was recorded as known and le
 - **The user's own processes can answer an ACME service's lookups,** and no other user's can: they go to port 53 of a network that only the user can enter, shared by the namespace's DNS and ACME services. Concerns: the user alone, whose processes can read the key of the engine's CA anyway. Closed for every other user (review of #519), and tried by the live proof with another user ID. Were a lookup ever answered wrongly, step-ca would still sign only for names in the namespace's zones.
 - **Any local user can keep a namespace's DNS service down** by holding port 8443 of its gateway while it is free, when the namespace has an ACME service, as by holding port 10053. They get a denial of service only. Left (Ahmed, 2026-12-15): that is not an issue for a namespace of a dev platform.
 - **Anyone who reaches an ACME service's port can make accounts and orders there,** which fill its database. Concerns: the workstation's users and the namespace's servers. They get no certificate without the namespace's TSIG key. Left (#516): `service rm acme` starts it afresh.
+- **Any local user can keep a namespace's S3 service from starting** by holding port 9000 of its gateway while it is free. They get a denial of service only: beside a running one they cannot listen, and they have no certificate for its name, so a client refuses them. Left (#535), as for the ACME service's port.
+- **Anyone who reaches an S3 service's port can ask, without a key, whether it is healthy and for its sign-in providers,** an empty list. Concerns: the workstation's users and the namespace's servers. They see no bucket and no key. Left (#535): they tell nothing, and a script can wait on `/health/ready`, as any S3 stand-in offers. `RUSTFS_HEALTH_ENDPOINT_ENABLE=false` closes the health paths, read in its source and not tried.
+- **A holder of the key pair has all of the S3 service,** its admin API and what it can send over the network included. Concerns: the namespace's own clusters and projects, which its user gave the pair. Left (#535): one key pair per namespace is the decision above.
 - **The rule for the Git service's hardening (Ahmed, 2026-12-13):** the Git service is a private stand-in for someone testing their own autark8s project, on their own workstation or at most on a server a platform team shares for testing. It is not deployed on the Internet or offered to teams at large, and its hardening goes as far as that use needs and no further: `git-key rm` ends a key's access, and what a registered key can do beyond its access is recorded rather than defended against in code.
 
 ### firewalld on Fedora only
@@ -462,15 +485,17 @@ From the nightly security audit of 2026-12-11. Each was recorded as known and le
 
 ### Names
 
-| Name                                                                                                    | What                                                                    | Decided                                          |
-| ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------ |
-| `autark8s-dev service start\|stop\|ls\|rm\|show <service> --namespace <ns>`                             | Services: one set of verbs for every service, not a command per service | Ahmed, on the lead's proposal (#377)             |
-| `autark8s-dev zone add\|rm\|ls <name> --namespace <ns>`                                                 | Zones                                                                   | Ahmed, on the lead's proposal (#377)             |
-| A service is named by its namespace and kind, with no ID                                                | Addressing a service                                                    | The lead (2026-12-13)                            |
-| `git`                                                                                                   | The Git service's kind, beside `dns`                                    | Ahmed, on the lead's proposal (2026-12-13)       |
-| `acme`, on port 8443 of the namespace's first gateway                                                   | The ACME service's kind                                                 | Ahmed, on the lead's recommendation (2026-12-15) |
-| `autark8s-dev repo add\|rm\|ls <name> --namespace <ns>`                                                 | Repositories of a namespace's Git service                               | Ahmed, on the lead's proposal (2026-12-13)       |
-| `autark8s-dev git-key add\|rm\|ls <name> --namespace <ns> --key <public key file> --access read\|write` | Keys of a namespace's Git service                                       | Ahmed, on the lead's proposal (2026-12-13)       |
+| Name                                                                                                                               | What                                                                    | Decided                                          |
+| ---------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------ |
+| `autark8s-dev service start\|stop\|ls\|rm\|show <service> --namespace <ns>`                                                        | Services: one set of verbs for every service, not a command per service | Ahmed, on the lead's proposal (#377)             |
+| `autark8s-dev zone add\|rm\|ls <name> --namespace <ns>`                                                                            | Zones                                                                   | Ahmed, on the lead's proposal (#377)             |
+| A service is named by its namespace and kind, with no ID                                                                           | Addressing a service                                                    | The lead (2026-12-13)                            |
+| `git`                                                                                                                              | The Git service's kind, beside `dns`                                    | Ahmed, on the lead's proposal (2026-12-13)       |
+| `acme`, on port 8443 of the namespace's first gateway                                                                              | The ACME service's kind                                                 | Ahmed, on the lead's recommendation (2026-12-15) |
+| `s3`, on port 9000 of the namespace's first gateway, at `s3.<zone>` and `*.s3.<zone>`                                              | The S3 service's kind                                                   | Ahmed, on the lead's proposal (2026-12-15)       |
+| `autark8s-dev bucket add <name> --namespace <ns> [--object-lock]`, `bucket rm\|ls`, `bucket set <name> --versioning on\|suspended` | Buckets of a namespace's S3 service                                     | Ahmed (2026-12-15)                               |
+| `autark8s-dev repo add\|rm\|ls <name> --namespace <ns>`                                                                            | Repositories of a namespace's Git service                               | Ahmed, on the lead's proposal (2026-12-13)       |
+| `autark8s-dev git-key add\|rm\|ls <name> --namespace <ns> --key <public key file> --access read\|write`                            | Keys of a namespace's Git service                                       | Ahmed, on the lead's proposal (2026-12-13)       |
 
 ### A service is a rootless Podman container
 

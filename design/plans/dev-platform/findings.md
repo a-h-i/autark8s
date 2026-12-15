@@ -370,3 +370,29 @@ Renewal with short lifetimes, tried in real time on the test laptop (#516, 2026-
 - **Not shown by it:** the released image over its 24 hours, and the engine's 30 days.
 
 Not tried: an address through OpenTofu.
+
+## RustFS as the S3 service, tried (2026-12-15)
+
+Tried on the test laptop for #535, in rootless Podman 6.2.1 on a pasta network: RustFS 1.0.7 (`docker.io/rustfs/rustfs@sha256:69bd3c4d…`, an index for amd64 and arm64) with a throwaway chain of three, curl, the AWS CLI 1.46.3 and OpenTofu 1.13.11. Every point of the build's first task held.
+
+- **It runs rootless with a read-only root,** as root of its own user namespace, with every capability dropped and no new privileges. It writes to its data folder alone. The image's entry point and its user 10001 are not used: files belong to the user.
+- **Memory:** idle, its cgroup holds 31 MB (113 MB resident, of which 26 MB is its own). A minute after a put and a get of 200 MB, the cgroup holds 274 MB, page cache included, and 167 MB is resident. **The image** is 360 MB, 139 MB compressed. It is ready in under a second and stops in 0.3 seconds.
+- **Ports:** with the console off, 9000 is the only one it listens on, also inside its network.
+- **Settings it needs:** `RUSTFS_CONSOLE_ENABLE=false`; `RUSTFS_CHECK_UPDATE=false`, or it asks the Internet for a newer version; and an empty `RUSTFS_OBS_LOG_DIRECTORY`, or it fails to write its logs under a read-only root. The key pair can come from files, and is not in its log.
+- **Buckets answer by path and by name** with `--server-domains`, under the wildcard certificate, for any region a request is signed for.
+- **The certificate:** it serves the whole chain of the file it is handed, over TLS 1.3. It reads the file as it starts: a new one is not taken while it runs, nor on SIGHUP. `RUSTFS_TLS_RELOAD_ENABLE=true` with `RUSTFS_TLS_RELOAD_INTERVAL` has it read the file again without a restart.
+- **Versioning is as S3 specifies.** While suspended, a write makes or replaces the version `null` and the earlier ones stay; a delete leaves a marker of version `null`.
+- **Object lock:** a bucket made with it has versioning on, and refuses to suspend it (`InvalidBucketState`). A version under compliance mode or a legal hold cannot be removed, with the bypass header either; one under governance mode can with it.
+- **Object lock can be turned on later through S3** on a bucket whose versioning is on, as AWS allows. On one whose versioning is not, it is refused.
+- **OpenTofu keeps its state** with the backend settings `autark8s` writes. `use_lockfile` works too: a conditional write (`If-None-Match: *`) is refused the second time.
+- **Refused:** another secret (`SignatureDoesNotMatch`), an unknown or the default access key (`InvalidAccessKeyId`), no key (`AccessDenied`). Without a key, `/health`, `/health/ready` and `/minio/health/live` answer 200, and `/rustfs/admin/v3/oidc/providers` an empty list; the admin, metrics, profile and RPC paths answer 403.
+- **`delete-bucket` refuses one with an object, a version or a marker** (`BucketNotEmpty`). `create-bucket` of one that exists answers success.
+- **Names:** `rustfs`, upper case, `_` and fewer than 3 characters are refused, and dots are taken. A bucket `health` can be made, but listing it by path fails, since `/health` is RustFS's own; by name it works.
+
+Found while building it (#535, 2026-12-15):
+
+- **The AWS CLI from PyPI does not read the system trust store.** It carries its own list of CAs, and takes the system's from `AWS_CA_BUNDLE`.
+- **The workstation stops resolving a namespace's names when its last server stops or is removed.** The bridge then has no carrier, and systemd-resolved drops the link's DNS scope, though its server and domains stay set; `namespace up` does not bring it back, a running server does. A bridge that never had a port counts as having a carrier, so this does not show before the first server. The services still answer on the gateway's address. It is so for every name of the namespace, and was before the S3 service.
+- **systemd-resolved keeps a missing name for 60 seconds,** the zones' negative lifetime, so a name looked up just before its record is added stays unknown that long.
+
+Not tried: Debian and Ubuntu; a restart of the workstation; the arm64 image; Loki, Mimir and Tempo as clients.
