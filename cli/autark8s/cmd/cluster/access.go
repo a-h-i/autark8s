@@ -16,11 +16,21 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/internal/access"
 	"github.com/a-h-i/autark8s/cli/internal/tofu"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
+
+// clusterName is the command's argument, asked for in a terminal when it is missing.
+func clusterName(cmd *cobra.Command, args []string) (name string, err error) {
+	if len(args) > 0 {
+		name = args[0]
+	}
+	err = interact.New(cmd).Fill([]interact.Value{interact.Arg("cluster", "the cluster", &name)}, nil)
+	return name, err
+}
 
 // open returns the environment of the command's project, once it knows the cluster exists.
 func open(cmd *cobra.Command, cluster string) (tool.Env, error) {
@@ -51,25 +61,29 @@ func talosconfigCommand() *cobra.Command {
 			"and writes a talosconfig to `$XDG_RUNTIME_DIR/autark8s/<cluster>/talosconfig`, which only you can read. Prints its path.\n\n" +
 			"It needs your age key, and `XDG_RUNTIME_DIR` in memory: tmpfs, or a RAM disk on macOS (`autark8s-ramdisk`).",
 		Example: "  talosctl --talosconfig \"$(autark8s cluster talosconfig ci)\" dmesg",
-		Args:    cobra.ExactArgs(1),
+		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			defer interruptible(cmd)()
 			if hours < 1 {
 				return errors.New("--hours needs a positive number")
 			}
-			env, err := open(cmd, args[0])
+			cluster, err := clusterName(cmd, args)
 			if err != nil {
 				return err
 			}
-			certificate, err := access.Mint(cmd.Context(), env, args[0], role, hours)
+			env, err := open(cmd, cluster)
 			if err != nil {
 				return err
 			}
-			dir, err := access.RuntimeDir(cmd.Context(), env, args[0])
+			certificate, err := access.Mint(cmd.Context(), env, cluster, role, hours)
 			if err != nil {
 				return err
 			}
-			path, err := certificate.Talosconfig(env.Root(), args[0], dir)
+			dir, err := access.RuntimeDir(cmd.Context(), env, cluster)
+			if err != nil {
+				return err
+			}
+			path, err := certificate.Talosconfig(env.Root(), cluster, dir)
 			if err != nil {
 				return err
 			}
@@ -95,10 +109,14 @@ func kubeconfigCommand() *cobra.Command {
 			"With `--oidc`, writes a kubeconfig that signs in through the OpenID Connect provider in `talos/oidc.yaml`, with kubelogin, to " +
 			"`${XDG_CONFIG_HOME:-~/.config}/autark8s/<cluster>/kubeconfig-oidc`. It holds no secret and needs no age key.",
 		Example: "  eval \"$(autark8s cluster kubeconfig ci)\"\n  eval \"$(autark8s cluster kubeconfig ci --oidc)\"",
-		Args:    cobra.ExactArgs(1),
+		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			defer interruptible(cmd)()
-			env, err := open(cmd, args[0])
+			cluster, err := clusterName(cmd, args)
+			if err != nil {
+				return err
+			}
+			env, err := open(cmd, cluster)
 			if err != nil {
 				return err
 			}
@@ -108,16 +126,16 @@ func kubeconfigCommand() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				path, err = access.OIDCKubeconfig(env.Root(), args[0], home)
+				path, err = access.OIDCKubeconfig(env.Root(), cluster, home)
 				if err != nil {
 					return err
 				}
 			} else {
-				dir, err := access.RuntimeDir(cmd.Context(), env, args[0])
+				dir, err := access.RuntimeDir(cmd.Context(), env, cluster)
 				if err != nil {
 					return err
 				}
-				path, err = access.Kubeconfig(cmd.Context(), env, args[0], dir, proxyWait(cmd.ErrOrStderr()))
+				path, err = access.Kubeconfig(cmd.Context(), env, cluster, dir, proxyWait(cmd.ErrOrStderr()))
 				if err != nil {
 					return err
 				}

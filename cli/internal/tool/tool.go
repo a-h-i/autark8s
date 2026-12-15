@@ -9,12 +9,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Env is a project's root and the environment its tools run in. Reading it costs a run of mise: read it once per command.
@@ -80,11 +82,19 @@ func (e Env) Path(name string) string {
 }
 
 // Command is name with args, to run in the environment. Cancelling ctx leaves the tool to end by itself: Ctrl-C reaches it
-// from the terminal, and a second interrupt would make tofu quit without saving its state.
+// from the terminal, and a second interrupt would make tofu quit without saving its state. A deadline on ctx kills the tool.
 func (e Env) Command(ctx context.Context, name string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, e.Path(name), args...)
 	cmd.Dir, cmd.Env = e.dir, e.Vars()
-	cmd.Cancel = func() error { return os.ErrProcessDone }
+	cmd.Cancel = func() error {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return cmd.Process.Kill()
+		}
+		return os.ErrProcessDone
+	}
+	if _, limited := ctx.Deadline(); limited {
+		cmd.WaitDelay = time.Second
+	}
 	return cmd
 }
 
@@ -95,6 +105,9 @@ func (e Env) Output(ctx context.Context, stdin []byte, name string, args ...stri
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return nil, fmt.Errorf("%s did not answer in time", name)
+		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}

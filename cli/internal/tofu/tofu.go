@@ -6,10 +6,12 @@
 package tofu
 
 import (
+	"bytes"
 	"context"
 	_ "embed"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -87,6 +89,51 @@ func (r Root) WithCertificate(ctx context.Context) (Root, error) {
 // Command is tofu with args in the root.
 func (r Root) Command(ctx context.Context, args ...string) *exec.Cmd {
 	return r.env.Command(ctx, "tofu", append([]string{"-chdir=" + filepath.Join(r.env.Root(), r.Rel)}, args...)...)
+}
+
+// LockFile is the root's provider lock file, relative to the project's root.
+func (r Root) LockFile() string { return r.Rel + "/.terraform.lock.hcl" }
+
+// Init prepares the root's providers and modules, and says whether that changed the lock file.
+func (r Root) Init(ctx context.Context) (lockChanged bool, err error) {
+	lock := filepath.Join(r.env.Root(), r.LockFile())
+	before, _ := os.ReadFile(lock)
+	cmd := r.Command(ctx, "init", "-input=false")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		if ctx.Err() != nil {
+			return false, ctx.Err()
+		}
+		return false, fmt.Errorf("tofu init: %w\n%s", err, bytes.TrimSpace(out))
+	}
+	after, _ := os.ReadFile(lock)
+	return !bytes.Equal(before, after), nil
+}
+
+// Plan shows the plan on stdout, saves it to file, and says whether it has changes.
+func (r Root) Plan(ctx context.Context, file string, stdout, stderr io.Writer) (changes bool, err error) {
+	err = r.show(ctx, stdout, stderr, "plan", "-input=false", "-detailed-exitcode", "-out="+file)
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 2 {
+		return true, nil
+	}
+	return false, err
+}
+
+// Apply makes the changes of the plan saved in file.
+func (r Root) Apply(ctx context.Context, file string, stdout, stderr io.Writer) error {
+	return r.show(ctx, stdout, stderr, "apply", "-input=false", file)
+}
+
+func (r Root) show(ctx context.Context, stdout, stderr io.Writer, args ...string) error {
+	cmd := r.Command(ctx, args...)
+	cmd.Stdout, cmd.Stderr = stdout, stderr
+	if err := cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return fmt.Errorf("tofu %s: %w", args[0], err)
+	}
+	return nil
 }
 
 // Exec replaces this process with tofu: its input, signals and exit code are tofu's. It returns only an error.

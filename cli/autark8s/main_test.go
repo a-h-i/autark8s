@@ -11,7 +11,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 var binary string
@@ -71,7 +73,7 @@ func run(t *testing.T, root string, stubs map[string]string, args ...string) (in
 func project(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	write(t, filepath.Join(root, "autark8s.yaml"), "{}\n", 0o644)
+	write(t, filepath.Join(root, "autark8s.yaml"), "observability: { base_remote_url: https://ingest.example.com/acme }\n", 0o644)
 	write(t, filepath.Join(root, "topology", "hosts", "a.yaml"), "{}\n", 0o644)
 	write(t, filepath.Join(root, "ansible", "inventory", "host_vars", "a.sops.yaml"), "{}\n", 0o644)
 	write(t, filepath.Join(root, "topology", "clusters", "c.yaml"), "name: c\nid: 1\napi_hostname: api.c.example\nnode_pools: { cp: { role: controlplane, nodes: { n: { ip_last_octet: 10 } } } }\n", 0o644)
@@ -131,5 +133,50 @@ func TestCtrlCEndsAWaitAndLeavesNoPrivateFolder(t *testing.T) {
 	left, err := os.ReadDir(filepath.Join(runtimeDir, "autark8s", "c"))
 	if code := cmd.ProcessState.ExitCode(); code != 130 || err != nil || len(left) != 0 {
 		t.Errorf("exit %d, left %v, %v", code, left, err)
+	}
+}
+
+// interrupted runs cluster sync on a change until the file reached is there, sends Ctrl-C to the whole process group as a terminal
+// does, and returns the exit code and how many interrupts tofu's apply saw.
+func interrupted(t *testing.T, reached string, args ...string) (code int, seen string) {
+	t.Helper()
+	root, record := project(t), t.TempDir()
+	write(t, filepath.Join(root, "kubernetes", "c", "controllers", "kustomization.yaml"), "kind: Kustomization\n", 0o644)
+	stubs := clusterStubs()
+	stubs["tofu"] = `case "$2" in
+plan) exit 2 ;;
+apply) trap 'echo interrupt >>` + record + `/seen' INT; touch ` + record + `/applying; i=0; while [ $i -lt 10 ]; do sleep 0.1; i=$((i+1)); done; exit 1 ;;
+esac`
+	cmd, runtimeDir := command(t, root, stubs, append([]string{"cluster", "sync", "c"}, args...)...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(filepath.Join(record, reached)); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			t.Fatal("never reached " + reached)
+		}
+	}
+	if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGINT); err != nil {
+		t.Fatal(err)
+	}
+	cmd.Wait()
+	if left, err := os.ReadDir(filepath.Join(runtimeDir, "autark8s", "c")); err != nil || len(left) != 1 || left[0].Name() != "build" {
+		t.Errorf("left %v, %v", left, err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "kubernetes", "c", "cluster-vars.yaml")); err == nil {
+		t.Error("the files were written")
+	}
+	raw, _ := os.ReadFile(filepath.Join(record, "seen"))
+	return cmd.ProcessState.ExitCode(), string(raw)
+}
+
+func TestCtrlCDuringAnApplyReachesTofuOnceAndWaitsForIt(t *testing.T) {
+	if code, seen := interrupted(t, "applying", "--apply"); code != 130 || seen != "interrupt\n" {
+		t.Errorf("exit %d, tofu saw %q", code, seen)
 	}
 }

@@ -115,11 +115,25 @@ func (c Certificate) Talosconfig(root, cluster, dir string) (string, error) {
 type Wait struct {
 	Tries int
 	Every time.Duration
+	// Limit ends a try that takes longer; zero is no limit.
+	Limit time.Duration
 	Log   io.Writer
 }
 
 // APIProxy waits five minutes, for a cluster whose API is still coming up.
 func APIProxy(log io.Writer) Wait { return Wait{Tries: 60, Every: 5 * time.Second, Log: log} }
+
+// Once asks one time, for a cluster that should be up.
+func Once(limit time.Duration) Wait { return Wait{Tries: 1, Limit: limit, Log: io.Discard} }
+
+func (w Wait) try(ctx context.Context, ask func(context.Context) error) error {
+	if w.Limit > 0 {
+		limited, cancel := context.WithTimeout(ctx, w.Limit)
+		defer cancel()
+		ctx = limited
+	}
+	return ask(ctx)
+}
 
 // Kubeconfig fetches an admin kubeconfig from the cluster into dir, and returns its path.
 func Kubeconfig(ctx context.Context, env tool.Env, cluster, dir string, wait Wait) (string, error) {
@@ -138,7 +152,10 @@ func Kubeconfig(ctx context.Context, env tool.Env, cluster, dir string, wait Wai
 	}
 	fetched := filepath.Join(work, "kubeconfig")
 	for try := 1; ; try++ {
-		_, err := env.Output(ctx, nil, "talosctl", "--talosconfig", talosconfig, "kubeconfig", "--force", "--merge=false", fetched)
+		err := wait.try(ctx, func(ctx context.Context) error {
+			_, err := env.Output(ctx, nil, "talosctl", "--talosconfig", talosconfig, "kubeconfig", "--force", "--merge=false", fetched)
+			return err
+		})
 		if err == nil {
 			break
 		}

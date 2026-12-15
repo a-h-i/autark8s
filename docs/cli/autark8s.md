@@ -279,6 +279,7 @@ Add a cluster, reach it, and bring it in line with the project
 * [autark8s](#autark8s)	 - Create and maintain autark8s projects
 * [autark8s cluster add](#autark8s-cluster-add)	 - Add a cluster: its files, its keys and its secrets
 * [autark8s cluster kubeconfig](#autark8s-cluster-kubeconfig)	 - Make a kubeconfig and print the line to export
+* [autark8s cluster sync](#autark8s-cluster-sync)	 - Bring a cluster in line with its topology
 * [autark8s cluster talosconfig](#autark8s-cluster-talosconfig)	 - Make a talosconfig and print its path
 * [autark8s cluster tofu](#autark8s-cluster-tofu)	 - Run OpenTofu in a cluster's root
 
@@ -373,6 +374,51 @@ autark8s cluster kubeconfig <cluster> [flags]
 ```text
   -h, --help   help for kubeconfig
       --oidc   sign in through the project's OpenID Connect provider instead
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
+
+## autark8s cluster sync
+
+Bring a cluster in line with its topology
+
+**Synopsis**
+
+Renders the files that follow from the topology: the cluster's `cluster-vars.yaml` and `lb-pools.yaml`, `kubernetes/settings/observability-vars.yaml`, and `kubernetes/<cluster>/controllers/generated/`, which lists TopoLVM with its storage classes while a node has a data disk. Then shows what would change in them, and OpenTofu's plan for the cluster's VMs.
+
+In a terminal it asks before it changes anything; elsewhere it changes nothing without `--apply`. It applies the plan it showed, then writes the files: commit and push them, and Flux applies them.
+
+When the last data disk goes, TopoLVM goes with it. The command refuses that while the cluster holds TopoLVM volumes, or when the cluster doesn't answer.
+
+`--check` and `--files-only` run no OpenTofu and need no age key and no cluster.
+
+```text
+autark8s cluster sync <cluster> [flags]
+```
+
+**Examples**
+
+```text
+  autark8s cluster sync ci
+  autark8s cluster sync ci --apply
+  autark8s cluster sync ci --check
+```
+
+**Options**
+
+```text
+      --apply        make the change without asking; outside a terminal the change is made only with it
+      --check        only check the rendered files: name each that doesn't match the topology, and exit 1 when one doesn't
+      --files-only   only write the rendered files, without asking; refuses when TopoLVM would go
+  -h, --help         help for sync
 ```
 
 **Options inherited from parent commands**
