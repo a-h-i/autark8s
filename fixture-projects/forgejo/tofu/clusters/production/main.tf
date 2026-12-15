@@ -1,9 +1,9 @@
-# The production cluster. Run it through autark8s-tofu, which supplies
+# The production cluster. Run it through autark8s cluster tofu, which supplies
 # state encryption, the state bucket's credentials, a short-lived Talos client
 # certificate and the build folder on tmpfs.
 
 variable "talos_client" {
-  description = "Short-lived Talos client certificate from autark8s-talosconfig --print-client-json."
+  description = "Short-lived Talos client certificate, from autark8s cluster tofu."
   type = object({
     ca_certificate     = string
     client_certificate = string

@@ -44,7 +44,7 @@ names() {
 # render_ci: re-renders ci's variables and the common settings, from the fixture's topology.
 render_ci() {
   cp -R "$repo/fixture-projects/forgejo/topology" "$project/"
-  "$repo/autark8s-tools/bin/autark8s-render-cluster-vars" ci >/dev/null
+  autark8s --project "$project" cluster sync ci --files-only >/dev/null
 }
 
 @test "the placeholder domain gives external-dns's filter and the ingest name" {

@@ -52,7 +52,7 @@ A script's header says what it does and how to call it. Read the header, not the
 - **Look at precedent first.** Before adding an option to a shared module, a component or a script, read how the platform already does the same thing. Most needs are already met.
 - **Settle what is hard to reverse before building:** a name an adopter's files will carry (a setting, a component, a label, a file path). Offer two or three options with what each costs, and ask.
 - **Checks:**
-  - While working, run the one that covers the change: `autark8s-check --root . --checks scripts/check.d --only <name>` for the platform's own files, `AUTARK8S_PLATFORM=$PWD/kubernetes autark8s-check --root fixture-projects/forgejo --only <name>` for a project's, on the fixture, or `bats tests/scripts/<file>.bats`.
+  - While working, run the one that covers the change: `autark8s-check --root . --checks scripts/check.d --only <name>` for the platform's own files, `scripts/check-fixture --only <name>` for a project's, on the fixture, or `bats tests/scripts/<file>.bats`.
   - The pre-push hook runs every check and test on the tip of each pushed branch, one hook at a time on a machine. Don't run the full set by hand before each commit.
   - The pre-commit hook refuses a commit whose staged files `mise run format` would change. It formats them in place: stage them and commit again.
   - Don't skip a hook with `--no-verify`. If it fails, fix the cause.

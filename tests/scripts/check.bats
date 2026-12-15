@@ -42,17 +42,17 @@ own_platform() {
 }
 
 # cluster_folder <cluster>: kubernetes/<cluster>/ as the reference's ci is, with its topology, cluster-vars and lb-pools
-# rendered, and no controllers, configs or apps.
+# rendered, no data disk, and no controllers of its own, configs or apps.
 cluster_folder() {
   local c=$1 ref=$repo/fixture-projects/forgejo/kubernetes/ci
   mkdir -p "$fx/kubernetes/$c"
-  if [[ $c != ci ]]; then
-    yq ".name = \"$c\"" "$repo/fixture-projects/forgejo/topology/clusters/ci.yaml" >"$fx/topology/clusters/$c.yaml"
-  fi
+  yq ".name = \"$c\" | del(.node_pools[].nodes[].data_disks)" "$repo/fixture-projects/forgejo/topology/clusters/ci.yaml" >"$fx/topology/clusters/$c.yaml"
   cp "$ref/kustomization.yaml" "$fx/kubernetes/$c/"
   cp "$ref/ci.autark8s.yaml" "$fx/kubernetes/$c/$c.autark8s.yaml"
   yq -i "(.resources[] | select(. == \"ci.autark8s.yaml\")) = \"$c.autark8s.yaml\"" "$fx/kubernetes/$c/kustomization.yaml"
-  (cd "$fx" && autark8s-render-cluster-vars "$c" >/dev/null)
+  mkdir -p "$fx/kubernetes/$c/controllers"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: []\n' >"$fx/kubernetes/$c/controllers/kustomization.yaml"
+  autark8s --project "$fx" cluster sync "$c" --files-only >/dev/null
 }
 
 # project [cluster]: a project whose one cluster (default ci) is on Flux and builds nothing of its own, over the
@@ -1267,33 +1267,35 @@ YAML
   [ "$status" -eq 0 ]
 }
 
-@test "cluster-vars passes when the committed files match the topology" {
+@test "cluster-files passes when the committed files match the topology" {
   project
-  run autark8s_check --root "$fx" --only cluster-vars
+  run autark8s_check --root "$fx" --only cluster-files
   [ "$status" -eq 0 ]
 }
 
-@test "cluster-vars fails for a wrong NODE_CIDR, naming the file" {
+@test "cluster-files fails for a file that doesn't match, naming it and the command" {
   project
   yq -i '.data.NODE_CIDR = "10.99.9.0/24"' "$fx/kubernetes/ci/cluster-vars.yaml"
-  run autark8s_check --root "$fx" --only cluster-vars
+  rm "$fx/kubernetes/ci/controllers/generated/kustomization.yaml"
+  run autark8s_check --root "$fx" --only cluster-files
   [ "$status" -eq 1 ]
-  [[ "$output" == *"kubernetes/ci/cluster-vars.yaml is out of date with topology; run autark8s-render-cluster-vars ci"* ]]
+  [[ "$output" == *"autark8s cluster sync ci"* ]]
+  [[ "$output" == *"change kubernetes/ci/cluster-vars.yaml"* ]]
+  [[ "$output" == *"create kubernetes/ci/controllers/generated/kustomization.yaml"* ]]
 }
 
-@test "cluster-vars fails for a cluster folder with no cluster-vars file" {
-  project
-  rm "$fx/kubernetes/ci/cluster-vars.yaml"
-  run autark8s_check --root "$fx" --only cluster-vars
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"kubernetes/ci/cluster-vars.yaml is out of date"* ]]
-}
-
-@test "cluster-vars skips a topology cluster that is not on Flux" {
+@test "cluster-files skips a topology cluster that is not on Flux" {
   project
   yq '.name = "off"' "$repo/fixture-projects/forgejo/topology/clusters/ci.yaml" >"$fx/topology/clusters/off.yaml"
-  run autark8s_check --root "$fx" --only cluster-vars
+  run autark8s_check --root "$fx" --only cluster-files
   [ "$status" -eq 0 ]
+}
+
+@test "cluster-files fails without the autark8s CLI" {
+  project
+  PATH=${PATH//"$BATS_SUITE_TMPDIR/cli:"/} run autark8s_check --root "$fx" --only cluster-files
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"the autark8s CLI is not on PATH"* ]]
 }
 
 # lb_pools_tree: a cluster x with two address blocks on a vSwitch, and y with none.
@@ -1309,7 +1311,8 @@ clusters:
   x: { addresses: [{ ip: "198.51.100.2", prefix: 32 }, { ip: "198.51.100.4", prefix: 31 }] }
   y: { addresses: [] }
 YAML
-  (cd "$fx" && autark8s-render-cluster-vars x >/dev/null && autark8s-render-cluster-vars y >/dev/null)
+  autark8s --project "$fx" cluster sync x --files-only >/dev/null
+  autark8s --project "$fx" cluster sync y --files-only >/dev/null
 }
 
 @test "lb-pools passes for a cluster with two blocks, and one with none" {
@@ -1481,84 +1484,6 @@ cilium_values() {
 @test "cilium-cluster skips a cluster that has no Cilium values of its own" {
   topology
   run autark8s_check --root "$fx" --only cilium-cluster
-  [ "$status" -eq 0 ]
-}
-
-# storage_fixture: the real observability topology, with its rendered storage files and a kustomization listing them.
-storage_fixture() {
-  d=$fx/kubernetes/observability/controllers/topolvm
-  list=$fx/kubernetes/observability/controllers/kustomization.yaml
-  mkdir -p "$d"
-  cp -R "$repo/fixture-projects/forgejo/topology" "$fx/"
-  printf "{}\n" >"$fx/autark8s.yaml"
-  (cd "$fx" && autark8s-render-storage observability >/dev/null)
-  cat >"$list" <<'YAML'
-apiVersion: kustomize.config.k8s.io/v1beta1
-kind: Kustomization
-resources:
-  - ../../autark8s/controllers/topolvm
-  - topolvm/storage-classes.yaml
-patches:
-  - path: topolvm/topolvm-nodes-patch.yaml
-YAML
-}
-
-@test "storage-classes passes on rendered and listed files" {
-  storage_fixture
-  run autark8s_check --root "$fx" --only storage-classes
-  [ "$status" -eq 0 ]
-}
-
-@test "storage-classes fails on an edited file, naming it" {
-  storage_fixture
-  echo '# edited' >>"$d/storage-classes.yaml"
-  run autark8s_check --root "$fx" --only storage-classes
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"storage-classes.yaml is out of date"* ]]
-}
-
-@test "storage-classes fails when the kustomization doesn't list the storage classes" {
-  storage_fixture
-  yq -i 'del(.resources[] | select(. == "topolvm/storage-classes.yaml"))' "$list"
-  run autark8s_check --root "$fx" --only storage-classes
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"doesn't list topolvm/storage-classes.yaml under resources"* ]]
-}
-
-@test "storage-classes fails when the kustomization doesn't list the nodes patch" {
-  storage_fixture
-  yq -i 'del(.patches)' "$list"
-  run autark8s_check --root "$fx" --only storage-classes
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"doesn't list topolvm/topolvm-nodes-patch.yaml under patches"* ]]
-}
-
-@test "storage-classes skips a cluster that isn't on Flux and has no folder" {
-  storage_fixture
-  rm -r "$d"
-  run autark8s_check --root "$fx" --only storage-classes
-  [ "$status" -eq 0 ]
-}
-
-@test "storage-classes fails for a cluster on Flux that has data disks and no folder" {
-  storage_fixture
-  rm -r "$d"
-  touch "$fx/kubernetes/observability/observability.autark8s.yaml"
-  run autark8s_check --root "$fx" --only storage-classes
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"storage-classes.yaml is out of date"* ]]
-}
-
-@test "storage-classes passes for a cluster on Flux with no data disk, with or without the folder" {
-  storage_fixture
-  yq -i 'del(.node_pools[].nodes[].data_disks)' "$fx/topology/clusters/observability.yaml"
-  touch "$fx/kubernetes/observability/observability.autark8s.yaml"
-  rm "$d/storage-classes.yaml" "$d/topolvm-nodes-patch.yaml"
-  yq -i 'del(.resources[] | select(. == "topolvm/storage-classes.yaml")) | del(.patches)' "$list"
-  run autark8s_check --root "$fx" --only storage-classes
-  [ "$status" -eq 0 ]
-  rm -r "$d"
-  run autark8s_check --root "$fx" --only storage-classes
   [ "$status" -eq 0 ]
 }
 
