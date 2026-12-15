@@ -99,13 +99,15 @@ func networkOptions(c Container) []string {
 	return args
 }
 
-// restartOptions have systemd start a container that failed again. One that joins another's network is removed with
-// that one, and started again whatever its end.
+// restartOptions have systemd start a container that failed again, after 2 seconds, up to five times a minute. One that
+// joins another's network is removed with that one, so it is started again whatever its end, for as long as the other
+// takes to come back, with delays that grow to 30 seconds.
 func restartOptions(c Container) []string {
 	if c.Joins != "" {
-		return []string{"--property=Restart=always", "--property=After=" + c.Joins}
+		return []string{"--property=Restart=always", "--property=RestartSec=2", "--property=RestartSteps=5", "--property=RestartMaxDelaySec=30",
+			"--property=StartLimitIntervalSec=0", "--property=After=" + c.Joins}
 	}
-	return []string{"--property=Restart=on-failure"}
+	return []string{"--property=Restart=on-failure", "--property=RestartSec=2", "--property=StartLimitIntervalSec=60", "--property=StartLimitBurst=5"}
 }
 
 // containerOptions confine a container: the user as its root, no capabilities but those it names, no new privileges, a read-only root, an image only from the
@@ -171,7 +173,7 @@ func (Podman) Check(ctx context.Context, c Container) error {
 }
 
 // Start runs the container under conmon, which tells systemd once the container runs; the unit's end removes the
-// container, and each that joined its network. systemd starts a container that failed again, up to five times a minute.
+// container, and each that joined its network.
 func (p Podman) Start(ctx context.Context, unit string, c Container) error {
 	path, err := exec.LookPath("podman")
 	if err != nil {
@@ -183,8 +185,7 @@ func (p Podman) Start(ctx context.Context, unit string, c Container) error {
 	_ = systemctl(ctx, "reset-failed", unit)
 	args := append([]string{"--user", "--quiet", "--unit=" + unit, "--description=A service of the autark8s dev platform",
 		"--property=Type=notify", "--property=NotifyAccess=all", "--property=KillMode=mixed", "--property=Delegate=yes",
-		"--property=TimeoutStopSec=20", "--property=RestartSec=2",
-		"--property=StartLimitIntervalSec=60", "--property=StartLimitBurst=5", "--property=ExecStop=" + remove, "--property=ExecStopPost=-" + remove},
+		"--property=TimeoutStopSec=20", "--property=ExecStop=" + remove, "--property=ExecStopPost=-" + remove},
 		restartOptions(c)...)
 	args = append(args, "--", path, "run", "--name="+name, "--cidfile="+cid, "--replace", "--rm", "--cgroups=split", "--sdnotify=conmon",
 		"--detach", "--log-driver=passthrough")

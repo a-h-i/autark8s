@@ -144,7 +144,7 @@ type acmeOf struct{ containers *fakeContainers }
 func (a acmeOf) running(at netip.AddrPort) (Container, bool) {
 	for _, u := range a.containers.units {
 		dns := a.containers.units[u.container.Joins]
-		if dns != nil && dns.container.Network != nil && slices.Contains(dns.container.Network.TCP, at) && u.state != protocol.ServiceFailed {
+		if dns != nil && (dns.container.Network == nil || slices.Contains(dns.container.Network.TCP, at)) && u.state != protocol.ServiceFailed {
 			u.state = protocol.ServiceRunning
 			return u.container, !a.containers.acme.silent
 		}
@@ -161,6 +161,17 @@ func (a acmeOf) Ready(_ context.Context, server ACMEServer) error {
 	return nil
 }
 
+// lookupsReach says whether a DNS service's records answer step-ca's lookups: on a network of their own when both are on
+// it, and on the workstation's through its resolver, unless step-ca is told of another.
+func (a acmeOf) lookupsReach(ct Container, dns string) bool {
+	joined := a.containers.units[ct.Joins].container
+	pinned := slices.Contains(ct.Command, "--resolver=127.0.0.1:53")
+	if joined.Network == nil {
+		return !pinned
+	}
+	return ct.Joins == dns && a.containers.inside[dns]
+}
+
 func (a acmeOf) Obtain(_ context.Context, server ACMEServer, order ACMEOrder) ([]byte, error) {
 	a.containers.mu.Lock()
 	defer a.containers.mu.Unlock()
@@ -172,7 +183,7 @@ func (a acmeOf) Obtain(_ context.Context, server ACMEServer, order ACMEOrder) ([
 		return nil, a.containers.acme.refuse
 	}
 	dns, ok := a.containers.answering[order.Zone.At]
-	if !ok || ct.Joins != dns || !a.containers.inside[dns] {
+	if !ok || !a.lookupsReach(ct, dns) {
 		return nil, fmt.Errorf("the ACME service's lookups do not reach the DNS service the record is in")
 	}
 	conf := a.containers.units[dns].container.Mounts[0].Host

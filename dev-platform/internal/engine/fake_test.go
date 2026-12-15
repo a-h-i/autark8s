@@ -908,6 +908,13 @@ func newWorld(t *testing.T) *world {
 		Git:        w.containers.git.dial,
 	}
 	w.services.ACME = acmeOf{w.containers}
+	t.Cleanup(func() {
+		w.containers.mu.Lock()
+		defer w.containers.mu.Unlock()
+		if len(w.containers.strays) > 0 {
+			t.Errorf("units came onto the workstation's network by joining another's: %v", w.containers.strays)
+		}
+	})
 	w.netSock = filepath.Join(w.dir, "net.sock")
 	listener, err := net.Listen("unix", w.netSock)
 	if err != nil {
@@ -1055,7 +1062,9 @@ type fakeContainers struct {
 	// answer on port 53 of the loopback of their own network.
 	answering map[netip.AddrPort]string
 	inside    map[string]bool
-	pulls     int
+	// strays are the units that joined the network of one on the workstation's, which Podman lets them do.
+	strays []string
+	pulls  int
 	// pulling, when set, is closed as the next pull begins, which then waits for release.
 	pulling, release chan struct{}
 	// startFailure: the answer to every start, after which systemd keeps starting the unit again.
@@ -1125,10 +1134,18 @@ func (c *fakeContainers) Start(_ context.Context, unit string, ct Container) err
 		c.units[unit] = &fakeService{state: protocol.ServiceStarting, container: ct}
 		return c.startFailure
 	}
-	if ct.Joins != "" && (c.units[ct.Joins] == nil || c.units[ct.Joins].container.Network == nil) {
-		return fmt.Errorf("cannot join the network of %s", ct.Joins)
+	for _, u := range c.units {
+		if u.container.Joins == unit {
+			return fmt.Errorf("Failed to start transient service unit: Unit %s was already loaded or has a fragment file", unit)
+		}
+	}
+	if ct.Joins != "" && c.units[ct.Joins] == nil {
+		return fmt.Errorf("no container with name or ID %q found", strings.TrimSuffix(ct.Joins, ".service"))
 	}
 	c.units[unit] = &fakeService{state: protocol.ServiceRunning, container: ct}
+	if ct.Joins != "" && c.units[ct.Joins].container.Network == nil {
+		c.strays = append(c.strays, unit)
+	}
 	if ct.Image == GitImage {
 		return c.git.start(unit, ct)
 	}

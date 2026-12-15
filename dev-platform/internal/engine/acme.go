@@ -57,8 +57,12 @@ func acmeAddress(ns namespaceRecord) netip.AddrPort {
 	return netip.AddrPortFrom(ns.Gateways[0].Addr(), ACMEPort)
 }
 
-// acmeContainer runs step-ca on the network of the namespace's DNS service, which it finds there on port 53 of the
-// loopback, where no other process of the workstation can listen. Its program carries NET_BIND_SERVICE as a file capability, and does not start without it.
+// acmeResolver is where step-ca sends every lookup: the DNS service on the network they share. On any other network it
+// is a port that needs root, so no other user of the workstation answers there either.
+const acmeResolver = "127.0.0.1:53"
+
+// acmeContainer runs step-ca on the network of the namespace's DNS service. Its program carries NET_BIND_SERVICE as a
+// file capability, and does not start without it.
 func acmeContainer(folder string, ns namespaceRecord) Container {
 	return Container{
 		Image: ACMEImage,
@@ -66,7 +70,7 @@ func acmeContainer(folder string, ns namespaceRecord) Container {
 			{Host: filepath.Join(folder, "etc"), Path: acmeConfDir, ReadOnly: true},
 			{Host: filepath.Join(folder, "data"), Path: acmeDataDir},
 		},
-		Command:      []string{"/usr/local/bin/step-ca", acmeConfDir + "/ca.json"},
+		Command:      []string{"/usr/local/bin/step-ca", "--resolver=" + acmeResolver, acmeConfDir + "/ca.json"},
 		Capabilities: []string{"NET_BIND_SERVICE"},
 		Joins:        serviceUnit(ns.Name, protocol.ServiceDNS),
 	}
@@ -230,14 +234,22 @@ func (e *Engine) acmeStart(ctx context.Context, ns namespaceRecord, restart bool
 	return err
 }
 
-// zonesToACME starts a namespace's running ACME service again with the zones the record holds now, failing only to
-// record its failure; a stopped one reads them as it starts.
-func (e *Engine) zonesToACME(ctx context.Context, ns namespaceRecord) error {
+// zonesToACME starts a namespace's running ACME service again with the zones the record holds now; a stopped one reads
+// them as it starts. Its failure says that the change of the zones was made, and how to finish.
+func (e *Engine) zonesToACME(ctx context.Context, ns namespaceRecord, made string) error {
 	state, err := e.serviceState(ctx, serviceUnit(ns.Name, protocol.ServiceACME))
-	if err != nil || state != protocol.ServiceRunning && state != protocol.ServiceStarting {
-		return err
+	if err == nil && (state == protocol.ServiceRunning || state == protocol.ServiceStarting) {
+		err = e.serviceUp(ctx, ns, protocol.ServiceACME, false)
 	}
-	return e.upWhenRecorded(ctx, ns, protocol.ServiceACME, false)
+	if err == nil {
+		return nil
+	}
+	code := errorCode(err)
+	if code == "" {
+		code = protocol.CodeInternal
+	}
+	return fail(code, "%s, but namespace %s's ACME service did not start again with its zones as they are now: %v. To finish, run autark8s-dev service start acme --namespace %s",
+		made, ns.Name, err, ns.Name)
 }
 
 // holdsFiles says whether a folder holds each file as it is given.

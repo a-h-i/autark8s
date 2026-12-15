@@ -387,6 +387,86 @@ func TestTheACMEServiceItselfRefusesNamesOutsideItsNamespacesZones(t *testing.T)
 	w.refusesNames("dev", "web.dev.internal")
 }
 
+func TestTheACMEServiceIsOnItsDNSServicesOwnNetworkWheneverItRuns(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	w.mustZone("dev", "dev.internal")
+	w.startGit("dev")
+	onOwn := func(when string) {
+		t.Helper()
+		if !w.containers.running(devACMEUnit) || w.ownNetwork(devDNSUnit) == nil {
+			t.Errorf("%s the ACME service does not run on a network its DNS service has for itself", when)
+		}
+	}
+	w.startACME("dev")
+	onOwn("started,")
+	if err := os.Remove(filepath.Join(w.engine.services.folder("dev", protocol.ServiceDNS), "etc", "named.conf")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.client.RemoveService(ctxTests, "dev", protocol.ServiceACME); err != nil {
+		t.Fatal(err)
+	}
+	if w.ownNetwork(devDNSUnit) != nil || !w.containers.listening(devDNS) {
+		t.Error("removed while the DNS service's configuration was gone, it leaves the DNS service on a network of its own")
+	}
+	w.startACME("dev")
+	onOwn("removed and started again,")
+	w.mustZone("dev", "more.internal")
+	onOwn("with another zone,")
+	w.containers.fail(devDNSUnit)
+	if _, err := w.client.StartService(ctxTests, "dev", protocol.ServiceDNS); err != nil {
+		t.Fatal(err)
+	}
+	onOwn("after a failure of the DNS service,")
+	w.netd.reboot()
+	if _, err := w.client.MakeNetwork(ctxTests, "dev"); err != nil {
+		t.Fatal(err)
+	}
+	onOwn("with the namespace's network made again,")
+	w.mustCertify("dev", "web.dev.internal")
+}
+
+func TestOnTheWorkstationsNetworkTheACMEServiceProvesNoName(t *testing.T) {
+	w := certifiedWorld(t)
+	w.mustCertify("dev", "web.dev.internal")
+	w.containers.mu.Lock()
+	w.containers.units[devDNSUnit].container.Network = nil
+	w.containers.mu.Unlock()
+	key, _, err := newKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = w.engine.services.ACME.Obtain(ctxTests, ACMEServer{At: devACME}, ACMEOrder{Names: []string{"web.dev.internal"}, Key: key,
+		Zone: dnsZone{At: devDNS, Name: "dev.internal", KeyName: "dev", Secret: w.showDNS("dev").Key.Secret}})
+	if err == nil || !strings.Contains(err.Error(), "do not reach the DNS service") {
+		t.Errorf("a name was proven through the workstation's resolver: %v", err)
+	}
+}
+
+func TestAZoneChangeTheACMEServiceDoesNotTakeSaysWhatWasDone(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	w.startACME("dev")
+	w.containers.acme.silent = true
+	_, err := w.client.AddZone(ctxTests, "dev", "dev.internal")
+	if err == nil || !strings.Contains(err.Error(), "the zone dev.internal was added, but") || !strings.Contains(err.Error(), "run autark8s-dev service start acme --namespace dev") {
+		t.Errorf("a zone added beside an ACME service that does not come back: %v", err)
+	}
+	if zones, err := w.client.Zones(ctxTests, "dev"); err != nil || !slices.Equal(zones, []string{"dev.internal"}) || w.showACME("dev").State != protocol.ServiceFailed {
+		t.Errorf("zones %v, %v; the ACME service is %s", zones, err, w.showACME("dev").State)
+	}
+	w.containers.acme.silent = false
+	w.startACME("dev")
+	w.containers.acme.silent = true
+	_, err = w.client.RemoveZone(ctxTests, "dev", "dev.internal")
+	if err == nil || !strings.Contains(err.Error(), "the zone dev.internal was removed, but") {
+		t.Errorf("a zone removed beside an ACME service that does not come back: %v", err)
+	}
+	if zones, err := w.client.Zones(ctxTests, "dev"); err != nil || len(zones) != 0 {
+		t.Errorf("zones after the removal: %v, %v", zones, err)
+	}
+}
+
 func TestAZoneChangeLeavesAStoppedACMEServiceStopped(t *testing.T) {
 	w := newWorld(t)
 	w.mustCreate("dev", "198.51.100.1/24")
