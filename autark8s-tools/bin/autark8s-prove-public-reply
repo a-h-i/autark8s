@@ -35,8 +35,9 @@ fail() {
   exit 1
 }
 
-eval "$(autark8s-kubeconfig "$cluster")"
-talosconfig=$(autark8s-talosconfig "$cluster" --hours 1)
+kubeconfig=$(autark8s --project "$root" cluster kubeconfig "$cluster")
+eval "$kubeconfig"
+talosconfig=$(autark8s --project "$root" cluster talosconfig "$cluster" --hours 1)
 
 url=https://$hostname/
 ip=$(curl -sS -o /dev/null -m 10 -w '%{remote_ip}' "$url") || fail "curl $url did not connect"

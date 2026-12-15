@@ -13,8 +13,14 @@ setup() {
   export PCAP_DIR=$BATS_TEST_TMPDIR/pcap
   mkdir -p "$fx" "$bin" "$PCAP_DIR"
   mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx" || return
-  printf '#!/bin/sh\necho "export KUBECONFIG=/dev/null"\n' >"$bin/autark8s-kubeconfig"
-  printf '#!/bin/sh\necho /dev/null\n' >"$bin/autark8s-talosconfig"
+  cat >"$bin/autark8s" <<'STUB'
+#!/bin/sh
+case "$3 $4" in
+  "cluster kubeconfig") echo "export KUBECONFIG=/dev/null" ;;
+  "cluster talosconfig") echo /dev/null ;;
+  *) echo "unexpected autark8s $*" >&2; exit 1 ;;
+esac
+STUB
   cat >"$bin/kubectl" <<'STUB'
 #!/bin/sh
 case "$*" in

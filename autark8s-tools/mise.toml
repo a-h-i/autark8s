@@ -9,9 +9,9 @@ python = "3.13.18"
 uv = "0.13.14"
 # ansible-core runs the playbooks (autark8s host).
 "pipx:ansible-core" = "2.22.1"
-# opentofu creates the VMs and bootstraps the clusters (autark8s-tofu, the tofu-fmt and tofu-validate checks).
+# opentofu creates the VMs and bootstraps the clusters (autark8s cluster tofu, the tofu-fmt and tofu-validate checks).
 opentofu = "1.13.11"
-# talosctl validates the rendered machine configs and reads the clusters (autark8s-talosconfig).
+# talosctl validates the rendered machine configs and reads the clusters (autark8s cluster talosconfig).
 talosctl = "1.14.7"
 # sops encrypts the secrets in the repo, with age keys (autark8s-secret-skeleton).
 sops = "3.13.3"
@@ -28,9 +28,9 @@ editorconfig-checker = "4.0.2"
 cosign = "3.1.6"
 # flux envsubst renders the security policies the way Flux does (autark8s-cluster-bootstrap).
 flux2 = "2.10.2"
-# kubectl reads and changes the clusters (autark8s-cluster-bootstrap, autark8s-kubeconfig, autark8s-prove-public-reply).
+# kubectl reads and changes the clusters (autark8s-cluster-bootstrap, autark8s cluster kubeconfig, autark8s-prove-public-reply).
 kubectl = "1.37.3"
-# kubectl oidc-login: sign-in through the OpenID Connect provider (autark8s-kubeconfig --oidc).
+# kubectl oidc-login: sign-in through the OpenID Connect provider (autark8s cluster kubeconfig --oidc).
 kubelogin = "1.36.5"
 # helm installs Cilium and the Flux Operator before Flux runs (autark8s-cluster-bootstrap).
 helm = "4.3.3"

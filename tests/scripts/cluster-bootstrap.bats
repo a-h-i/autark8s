@@ -28,7 +28,7 @@ setup() {
   printf 'flux_deploy_key: ENC[x]\ncluster_age_key: ENC[x]\n' >"$fx/talos/ci/bootstrap.sops.yaml"
 
   mkdir -p "$BATS_TEST_TMPDIR/bin"
-  printf '#!/usr/bin/env bash\necho "export KUBECONFIG=$XDG_RUNTIME_DIR/autark8s/ci/kubeconfig"\n' >"$BATS_TEST_TMPDIR/bin/autark8s-kubeconfig"
+  printf '#!/usr/bin/env bash\n[[ "$3 $4 $5" == "cluster kubeconfig ci" ]] || exit 1\necho "export KUBECONFIG=$XDG_RUNTIME_DIR/autark8s/ci/kubeconfig"\n' >"$BATS_TEST_TMPDIR/bin/autark8s"
   cat >"$BATS_TEST_TMPDIR/bin/kubectl" <<'EOF'
 #!/usr/bin/env bash
 echo "kubectl $*" >> "$CALLS"

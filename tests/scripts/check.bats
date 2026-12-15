@@ -698,6 +698,11 @@ network_check() {
   "$fx/autark8s-tools/bin/autark8s-check" --checks "$repo/scripts/check.d" --root "$fx" --only network-agreement
 }
 
+# autark8s_vars <cluster>: the ConfigMap the CLI renders for the cluster, from its topology's id.
+autark8s_vars() {
+  yq '{"data": {"CLUSTER_NAME": .name, "NODE_CIDR": "10.32.\(.id).0/24"}}' "$fx/topology/clusters/$1.yaml"
+}
+
 # network_break <sed expression> [file]: edit the tree's lib.sh (or another file), failing if nothing changed.
 network_break() {
   local f=$fx/${2:-autark8s-tools/lib/lib.sh}
@@ -733,6 +738,23 @@ network_break() {
     echo "only the bridge lines of a and b should differ"
     return 1
   fi
+}
+
+@test "network-agreement names a cluster's node network when its cluster-vars.yaml has another" {
+  network_tree
+  mkdir -p "$fx/kubernetes/a" "$fx/kubernetes/b" "$fx/kubernetes/c"
+  local c
+  for c in a b c; do
+    autark8s_vars "$c" >"$fx/kubernetes/$c/cluster-vars.yaml"
+  done
+  run network_check
+  [ "$status" -eq 0 ]
+  sed_file 's#10.32.5.0#10.99.5.0#' "$fx/kubernetes/a/cluster-vars.yaml"
+  run network_check
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"module: cluster a cidr 10.32.5.0/24"* ]]
+  [[ "$output" == *"cluster-vars.yaml: cluster a cidr 10.99.5.0/24"* ]]
+  [[ "$output" != *"cluster b cidr"* ]]
 }
 
 @test "network-agreement names only the controlplane_out lines when lib.sh derives the way-out address from the wrong network" {

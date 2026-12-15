@@ -282,12 +282,6 @@ tmpfs_dir() {
   [ "$status" -ne 0 ]
 }
 
-@test "node_cidr is 10.32.<id>.0/24" {
-  run node_cidr v
-  [ "$status" -eq 0 ]
-  [ "$output" = 10.32.5.0/24 ]
-}
-
 @test "node_ip is 10.32.<id>.<ip_last_octet>" {
   run node_ip v v-w-1
   [ "$status" -eq 0 ]
@@ -298,12 +292,6 @@ tmpfs_dir() {
   run node_ip v nosuch
   [ "$status" -eq 1 ]
   [[ "$output" == *"no node nosuch in cluster v"* ]]
-}
-
-@test "first_controlplane_ip is the address of the first control plane by name" {
-  run first_controlplane_ip v
-  [ "$status" -eq 0 ]
-  [ "$output" = 10.32.5.10 ]
 }
 
 @test "controlplanes lists every control plane by name, and no worker" {

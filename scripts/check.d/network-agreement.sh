@@ -3,10 +3,9 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# The bash rules in autark8s-tools/lib/lib.sh, and the inventory that calls them, derive the
-# same network as the topology module, which is the authority: every cluster's
-# node network, bridge, VLAN and MTU, each VM's address, the first control
-# plane's node address and every control plane's way-out address. The module runs through the test-only
+# The bash rules in autark8s-tools/lib/lib.sh, the inventory that calls them, and the cluster-vars.yaml
+# the autark8s CLI renders, derive the same network as the topology module, which is the authority:
+# every cluster's node network, bridge, VLAN and MTU, each VM's address and every control plane's way-out address. The module runs through the test-only
 # root tofu/tests/network over the topology/ of the fixture project, fixture-projects/forgejo, or of
 # the checked tree itself when it has no such folder. Passes when there is no cluster.
 
@@ -27,7 +26,6 @@ network_module_lines() {
       "cluster " + $c + " vlan " + (($v.vlan // "none") | tostring),
       "cluster " + $c + " mtu " + ($v.mtu | tostring),
       ($v.vms | to_entries[] | "node " + $c + " " + .key + " ip " + .value.ip),
-      ($v.vms | to_entries[] | select(.value.ip == $v.first_controlplane_ip) | "controlplane " + $c + " " + .value.host + " " + .value.ip),
       ($v.vms | to_entries[] | select(.value.role == "controlplane") | "controlplane_out " + $c + " " + .value.host + " " + .value.out_ip)
     )'
 }
@@ -50,21 +48,25 @@ network_lib_lines() (
   for f in topology/clusters/*.yaml; do
     c=${f##*/}
     c=${c%.yaml}
-    echo "cluster $c cidr $(value node_cidr "$c")"
     echo "cluster $c bridge $(value cluster_bridge "$c")"
     vlan=$(value cluster_vlan "$c")
     echo "cluster $c vlan ${vlan:-none}"
     echo "cluster $c mtu $(value node_mtu)"
-    cp=$(value first_controlplane_ip "$c")
     cps=" $(value controlplanes "$c" | xargs) "
     while read -r vm host <&3; do
-      ip=$(value node_ip "$c" "$vm")
-      echo "node $c $vm ip $ip"
-      [[ $ip != "$cp" ]] || echo "controlplane $c $host $cp"
+      echo "node $c $vm ip $(value node_ip "$c" "$vm")"
       [[ $cps != *" $vm "* ]] || echo "controlplane_out $c $host $(value node_out_ip "$c" "$vm")"
     done 3< <(yq '.node_pools[].nodes | to_entries[] | .key + " " + .value.host' "$f")
   done
 )
+
+# network_rendered_lines: each cluster's node network in the cluster-vars.yaml it has.
+network_rendered_lines() {
+  local f
+  for f in kubernetes/*/cluster-vars.yaml; do
+    [[ ! -f $f ]] || yq '"cluster " + .data.CLUSTER_NAME + " cidr " + .data.NODE_CIDR' "$f"
+  done
+}
 
 # network_inventory_lines: the inventory's lines, from the tools' inventory script.
 network_inventory_lines() {
@@ -92,7 +94,7 @@ network_differ() {
 }
 
 check_network_agreement() {
-  local work module lib inventory bad=0
+  local work module lib rendered inventory bad=0
   [[ ! -d fixture-projects/forgejo/topology ]] || cd fixture-projects/forgejo || return 1
   compgen -G 'topology/clusters/*.yaml' >/dev/null || return 0
   work=$(mktemp -d) || return 1
@@ -104,7 +106,9 @@ check_network_agreement() {
   module=$(sort -u <<<"$module")
   lib=$(network_lib_lines | sort -u) || bad=1
   inventory=$(network_inventory_lines | sort -u) || bad=1
-  network_differ autark8s-tools/lib/lib.sh "$module" "$lib" && bad=1
+  network_differ autark8s-tools/lib/lib.sh "$(grep -vE '^cluster [^ ]+ cidr ' <<<"$module")" "$lib" && bad=1
+  rendered=$(network_rendered_lines | sort -u)
+  [[ -z $rendered ]] || { network_differ cluster-vars.yaml "$(grep -E '^cluster [^ ]+ cidr ' <<<"$module")" "$rendered" && bad=1; }
   network_differ "autark8s-tools/lib/inventory" "$(grep -E '^(cluster [^ ]+ (bridge|vlan|mtu)|controlplane_out) ' <<<"$module")" "$inventory" && bad=1
   return "$bad"
 }

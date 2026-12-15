@@ -289,29 +289,12 @@ topo() {
 # The network rules for Ansible. The topology module (tofu/modules/topology) is
 # the authority; the network-agreement check compares the two.
 
-# node_cidr <cluster>: the cluster's node network, 10.32.<id>.0/24.
-node_cidr() {
-  topo "$1" '"10.32.\(.id).0/24"'
-}
-
 # node_ip <cluster> <node>: the node's address, 10.32.<id>.<ip_last_octet>.
 node_ip() {
   local cluster=${1:?node_ip: cluster name required} node=${2:?node_ip: node name required} octet
   octet=$(N=$node topo "$cluster" '[.node_pools[].nodes | to_entries[] | select(.key == strenv(N)) | .value.ip_last_octet] | .[0]' 2>/dev/null) \
     || die "no node $node in cluster $cluster"
   echo "$(topo "$cluster" '"10.32.\(.id)"').$octet"
-}
-
-# first_controlplane <cluster>: the name of the first control plane by name.
-first_controlplane() {
-  topo "$1" '[.node_pools[] | select(.role == "controlplane") | .nodes | keys | .[]] | sort | .[0]'
-}
-
-# first_controlplane_ip <cluster>: the node address of the first control plane by name.
-first_controlplane_ip() {
-  local name
-  name=$(first_controlplane "$1") || return 1
-  node_ip "$1" "$name"
 }
 
 # controlplanes <cluster>: the names of the cluster's control planes, sorted, one per line.
