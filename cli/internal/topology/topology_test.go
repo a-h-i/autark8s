@@ -107,20 +107,19 @@ func TestEntryFilesListsTheFilesNamedAfterTheirFolder(t *testing.T) {
 
 func TestNodesHaveTheirAddressRoleAndDisks(t *testing.T) {
 	root := t.TempDir()
-	write(t, ClusterFile(root, "a"), `name: a
-id: 3
-api_hostname: k8s.a.example.com
-node_pools:
-  workers:
-    role: worker
-    nodes:
-      a-1: { host: h, storage_pool: vms, ip_last_octet: 21, data_disks: { z: {}, d: { storage_pool: data } } }
-  control:
-    role: controlplane
-    nodes:
-      b-2: { host: h, storage_pool: vms, ip_last_octet: 12 }
-      b-1: { host: h, storage_pool: vms, ip_last_octet: 11 }
-`)
+	write(t, ClusterFile(root, "a"), "name: a\n"+
+		"id: 3\n"+
+		"api_hostname: k8s.a.example.com\n"+
+		"node_pools:\n"+
+		"  workers:\n"+
+		"    role: worker\n"+
+		"    nodes:\n"+
+		"      a-1: { host: h, storage_pool: vms, ip_last_octet: 21, data_disks: { z: {}, d: { storage_pool: data } } }\n"+
+		"  control:\n"+
+		"    role: controlplane\n"+
+		"    nodes:\n"+
+		"      b-2: { host: h, storage_pool: vms, ip_last_octet: 12 }\n"+
+		"      b-1: { host: h, storage_pool: vms, ip_last_octet: 11 }\n")
 	c, err := ReadCluster(root, "a")
 	if err != nil {
 		t.Fatal(err)

@@ -17,44 +17,10 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// hosts: h1 has volume groups on NVMe (vms, encrypted), on a second NVMe (fast), on a mirror of two HDDs (bulk, encrypted)
+// hosts holds the host files: h1 has volume groups on NVMe (vms, encrypted), on a second NVMe (fast), on a mirror of two HDDs (bulk, encrypted)
 // and on an SSD (spin). h2 has an array of an HDD and an SSD. h3 has no storage block. h4 has a volume group on a drive with
 // no type. h5's system and vms are on a mirror of two HDDs. h6 has vms on one HDD, encrypted.
-var hosts = map[string]string{
-	"h1": `storage:
-  arrays: { mirror: { raid: 1, drives: [hdd-a, hdd-b] } }
-  system: { on: nvme-a, encrypted: true }
-  volume_groups:
-    vms: { on: nvme-a, encrypted: true }
-    fast: { on: nvme-b, encrypted: false }
-    bulk: { on: mirror, encrypted: true }
-    spin: { on: ssd-a, encrypted: false }
-hardware: { drives: [{ id: hdd-a, type: hdd }, { id: hdd-b, type: hdd }, { id: nvme-a, type: nvme }, { id: nvme-b, type: nvme }, { id: ssd-a, type: ssd }] }
-`,
-	"h2": `storage:
-  arrays: { mixed: { raid: 1, drives: [hdd-a, ssd-a] } }
-  system: { on: nvme-a, encrypted: true }
-  volume_groups: { bulk: { on: mixed, encrypted: true } }
-hardware: { drives: [{ id: hdd-a, type: hdd }, { id: ssd-a, type: ssd }, { id: nvme-a, type: nvme }] }
-`,
-	"h3": "hardware: {}\n",
-	"h4": `storage:
-  system: { on: nvme-a, encrypted: true }
-  volume_groups: { ghost: { on: nvme-z, encrypted: true } }
-hardware: { drives: [{ id: nvme-a, type: nvme }] }
-`,
-	"h5": `storage:
-  arrays: { system: { raid: 1, drives: [hdd-a, hdd-b] } }
-  system: { on: system, encrypted: true }
-  volume_groups: { vms: { on: system, encrypted: true } }
-hardware: { drives: [{ id: hdd-a, type: hdd }, { id: hdd-b, type: hdd }] }
-`,
-	"h6": `storage:
-  system: { on: nvme-a, encrypted: true }
-  volume_groups: { vms: { on: hdd-a, encrypted: true } }
-hardware: { drives: [{ id: nvme-a, type: nvme }, { id: hdd-a, type: hdd }] }
-`,
-}
+const hosts = "testdata/hosts"
 
 const ownFile = "kubernetes/t/controllers/kustomization.yaml"
 
@@ -83,8 +49,8 @@ func newProject(t *testing.T, nodes ...string) string {
 	t.Helper()
 	root := t.TempDir()
 	write(t, root, "autark8s.yaml", "observability: { base_remote_url: https://ingest.example.com/acme }\n")
-	for name, text := range hosts {
-		write(t, root, "topology/hosts/"+name+".yaml", text)
+	if err := os.CopyFS(filepath.Join(root, "topology", "hosts"), os.DirFS(hosts)); err != nil {
+		t.Fatal(err)
 	}
 	write(t, root, ownFile, "kind: Kustomization\nresources:\n  - ours\n")
 	setNodes(t, root, nodes...)
@@ -242,18 +208,22 @@ func TestStorageClassesAndNodesFollowTheDataDisks(t *testing.T) {
 }
 
 func TestStorageThatCantBeNamedIsRefusedAndNothingIsPlanned(t *testing.T) {
-	const data = "data_disks: { data: {} } }"
+	const (
+		data         = "data_disks: { data: {} } }"
+		twoTypes     = "the data disk key data has two types: "
+		differInRAID = "; give those disks different keys, or put them on storage that differs in RAID at most"
+	)
 	for name, c := range map[string]struct {
 		nodes []string
 		want  string
 	}{
 		"a key with two types": {
 			[]string{"w1: { host: h1, storage_pool: vms, " + data, "w2: { host: h1, storage_pool: bulk, " + data},
-			"the data disk key data has two types: hdd-raid1-encrypted on w2, nvme-encrypted on w1; give those disks different keys, or put them on storage that differs in RAID at most",
+			twoTypes + "hdd-raid1-encrypted on w2, nvme-encrypted on w1" + differInRAID,
 		},
 		"a key encrypted on one node only": {
 			[]string{"w1: { host: h1, storage_pool: vms, " + data, "w2: { host: h1, storage_pool: fast, " + data},
-			"the data disk key data has two types: nvme on w2, nvme-encrypted on w1; give those disks different keys, or put them on storage that differs in RAID at most",
+			twoTypes + "nvme on w2, nvme-encrypted on w1" + differInRAID,
 		},
 		"a type with two keys": {
 			[]string{"w1: { host: h1, storage_pool: vms, " + data, "w2: { host: h1, storage_pool: vms, data_disks: { other: {} } }"},
