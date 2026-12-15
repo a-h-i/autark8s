@@ -29,7 +29,11 @@ import (
 // serving runs the daemon's server, with its limits but the idle time, on a socket of the test's own.
 func serving(t *testing.T, sys System, idle time.Duration) string {
 	t.Helper()
-	socket := filepath.Join(t.TempDir(), "net.sock")
+	// t.TempDir holds the test's name, which can take a socket path past the kernel's limit of 108 bytes.
+	dir, err := os.MkdirTemp("", "netd")
+	must(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	socket := filepath.Join(dir, "net.sock")
 	listener, err := net.Listen("unix", socket)
 	must(t, err)
 	limits := DefaultLimits
