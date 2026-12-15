@@ -1,0 +1,216 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Package entail renders the Kubernetes files a cluster's topology entails: its variables, its load-balancer pools, and
+// TopoLVM with its storage classes when a node has a data disk.
+package entail
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/a-h-i/autark8s/cli/internal/kustomization"
+	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
+)
+
+const (
+	// Folder is the generated kustomization's folder, in the cluster's controllers folder.
+	Folder = "generated"
+
+	classesFile = "storage-classes.yaml"
+	nodesFile   = "topolvm-nodes-patch.yaml"
+	topolvm     = "../../../autark8s/controllers/topolvm"
+)
+
+// Action is what a Change does to its file.
+type Action string
+
+const (
+	Create Action = "create"
+	Update Action = "change"
+	Remove Action = "remove"
+)
+
+// Change is a file that differs from what the topology entails.
+type Change struct {
+	// Path is relative to the project's root, with slashes.
+	Path   string
+	Action Action
+
+	content []byte
+}
+
+// Plan is what would bring a cluster's files in line with its topology.
+type Plan struct {
+	Changes []Change
+	// RemovesTopoLVM says the cluster's files have TopoLVM and its topology has no data disk.
+	RemovesTopoLVM bool
+
+	root string
+	// list is the cluster's own kustomization when it doesn't list the generated one, else "".
+	list string
+}
+
+// For compares the cluster's files with what its topology entails. It changes nothing.
+func For(root, cluster string) (Plan, error) {
+	p := Plan{root: root}
+	c, err := topology.ReadCluster(root, cluster)
+	if err != nil {
+		return p, err
+	}
+	folder := path.Join("kubernetes", cluster)
+	controllers := path.Join(folder, "controllers")
+	own := path.Join(controllers, "kustomization.yaml")
+	if err := p.compareList(own); err != nil {
+		return p, err
+	}
+
+	url, err := project.IngestURL(root)
+	if err != nil {
+		return p, err
+	}
+	blocks, err := topology.AddressBlocks(root, cluster)
+	if err != nil {
+		return p, err
+	}
+	disks, err := clusterDisks(root, c)
+	if err != nil {
+		return p, err
+	}
+	if err := refuseConflicts(disks); err != nil {
+		return p, err
+	}
+
+	source := "topology/clusters/" + cluster + ".yaml"
+	generated := path.Join(controllers, Folder)
+	kustomizationFile := path.Join(generated, "kustomization.yaml")
+	files := []struct {
+		path, source string
+		docs         []any // none leaves the header alone
+		absent       bool
+	}{
+		{path.Join(folder, "cluster-vars.yaml"), source, []any{clusterVars(c)}, false},
+		{path.Join(folder, "lb-pools.yaml"), "the cluster's address blocks in topology/vswitches/", pools(blocks), false},
+		{"kubernetes/settings/observability-vars.yaml", "autark8s.yaml and kubernetes/settings/dns-vars.yaml", []any{observabilityVars(url)}, false},
+		{kustomizationFile, source, []any{generatedKustomization(len(disks) > 0)}, false},
+		{path.Join(generated, classesFile), source + " and the hosts' storage", classes(disks), len(disks) == 0},
+		{path.Join(generated, nodesFile), source + " and the hosts' storage", []any{nodesPatch(disks)}, len(disks) == 0},
+	}
+	if len(disks) == 0 {
+		if p.RemovesTopoLVM, err = lists(filepath.Join(root, kustomizationFile), "resources", topolvm); err != nil {
+			return p, err
+		}
+	}
+	for _, f := range files {
+		var content []byte
+		if !f.absent {
+			if content, err = render(f.source, f.docs); err != nil {
+				return p, fmt.Errorf("%s: %w", f.path, err)
+			}
+		}
+		if err := p.compare(f.path, content); err != nil {
+			return p, err
+		}
+	}
+	if p.list != "" {
+		p.Changes = append(p.Changes, Change{Path: p.list, Action: Update})
+	}
+	return p, nil
+}
+
+// compareList notes whether own lists the generated kustomization, and refuses what both would list.
+func (p *Plan) compareList(own string) error {
+	path := filepath.Join(p.root, own)
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("no %s: `autark8s cluster add` makes a cluster's Kubernetes folder", own)
+	}
+	for _, e := range [][2]string{{"resources", "../../autark8s/controllers/topolvm"}, {"resources", "topolvm/" + classesFile}, {"patches", "topolvm/" + nodesFile}} {
+		listed, err := lists(path, e[0], e[1])
+		if err != nil {
+			return err
+		}
+		if listed {
+			return fmt.Errorf("%s lists %s under %s, which comes from the topology: remove it there, as controllers/%s lists it", own, e[1], e[0], Folder)
+		}
+	}
+	listed, err := lists(path, "resources", Folder)
+	if err == nil && !listed {
+		p.list = own
+	}
+	return err
+}
+
+// lists says whether the kustomization at path has the entry under list; a missing file lists nothing.
+func lists(file, list, entry string) (bool, error) {
+	values, err := kustomization.Values(file, list)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	return slices.ContainsFunc(values, func(v string) bool { return path.Clean(v) == entry }), err
+}
+
+// compare adds a change when the file at rel is not content; nil content is no file.
+func (p *Plan) compare(rel string, content []byte) error {
+	have, err := os.ReadFile(filepath.Join(p.root, rel))
+	missing := errors.Is(err, os.ErrNotExist)
+	if err != nil && !missing {
+		return err
+	}
+	switch {
+	case content == nil && !missing:
+		p.Changes = append(p.Changes, Change{Path: rel, Action: Remove})
+	case content != nil && missing:
+		p.Changes = append(p.Changes, Change{Path: rel, Action: Create, content: content})
+	case content != nil && !bytes.Equal(have, content):
+		p.Changes = append(p.Changes, Change{Path: rel, Action: Update, content: content})
+	}
+	return nil
+}
+
+// Write makes the plan's changes.
+func (p Plan) Write() error {
+	for _, c := range p.Changes {
+		file := filepath.Join(p.root, c.Path)
+		var err error
+		switch {
+		case c.Path == p.list:
+			_, err = kustomization.Add(file, []kustomization.Entry{{List: "resources", Value: Folder, Comment: "What the topology entails, written by `autark8s cluster sync`."}})
+		case c.Action == Remove:
+			err = os.Remove(file)
+		default:
+			if err = os.MkdirAll(filepath.Dir(file), 0o755); err == nil {
+				err = os.WriteFile(file, c.content, 0o644)
+			}
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// render writes the generated file's header and its documents.
+func render(source string, docs []any) ([]byte, error) {
+	var out bytes.Buffer
+	fmt.Fprintf(&out, "# Generated by autark8s cluster sync from %s. Don't edit.\n", source)
+	if len(docs) == 0 {
+		return out.Bytes(), nil
+	}
+	enc := yaml.NewEncoder(&out)
+	enc.SetIndent(2)
+	for _, d := range docs {
+		if err := enc.Encode(d); err != nil {
+			return nil, err
+		}
+	}
+	return out.Bytes(), enc.Close()
+}
