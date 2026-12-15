@@ -1,5 +1,5 @@
 ---
-# Updates every package on a host.
+# Updates every package on a host, and moves Alloy to the version the role names.
 - name: Update a host's packages
   hosts: hosts
   tasks:
@@ -10,3 +10,11 @@
         update_only: true
         # Fresh metadata: a cached list misses a kernel published since.
         update_cache: true
+
+- name: Move Alloy to the version its role names
+  hosts: hosts
+  tasks:
+    - name: Install that version of Alloy
+      ansible.builtin.include_role:
+        name: alloy
+        tasks_from: install

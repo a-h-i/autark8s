@@ -1,6 +1,6 @@
 # The update playbook
 
-Updates every package on a host.
+Updates every package on a host, and moves Alloy to the version the role names.
 
 This page is generated from `playbooks/update.yml` in the host collection and the task files it runs: their header comments, task names and modules.
 
@@ -21,9 +21,39 @@ flowchart TB
   k3 ~~~ k6
 ```
 
+## The roles in order
+
+```mermaid
+flowchart TB
+  r1["Update a host's packages"]:::step
+  r2["alloy"]:::step
+  r1 --> r2
+```
+
 ## Update a host's packages
 
 ```mermaid
 flowchart TB
   n1["Update every package"]:::step
+```
+
+## alloy
+
+From `roles/alloy/tasks/install.yml`.
+
+The repo excludes alloy, so a package update never moves it; only alloy_version does.
+
+```mermaid
+flowchart TB
+  n1["Add Grafana's RPM repository"]:::step
+  n2[/"Say what a dry run can't show before Grafana's repository is added"/]:::inform
+  n3(["End the role in a dry run before Grafana's repository is added"]):::stop
+  n4["Install Alloy"]:::step
+  n5[/"Say what a dry run can't show before Alloy is installed"/]:::inform
+  n6(["End the role in a dry run before Alloy is installed"]):::stop
+  n1 --> n2
+  n2 --> n3
+  n3 --> n4
+  n4 --> n5
+  n5 --> n6
 ```
