@@ -210,18 +210,32 @@ func TestCtrlCAtTheQuestionChangesNothing(t *testing.T) {
 	}
 }
 
-func TestSyncWritesNothingWhenTofuFails(t *testing.T) {
+func TestSyncWritesNothingWithoutAPlan(t *testing.T) {
 	p := newSyncProject(t, noDisk)
 	p.setNode(t, oneDisk)
 	before := p.files(t)
-	for failing, says := range map[string]string{"init": "tofu init", "plan": "tofu plan", "apply": "tofu apply"} {
+	for _, failing := range []string{"init", "plan"} {
 		p.answer(t, "init", "0")
 		p.answer(t, "plan", "2")
-		p.answer(t, "apply", "0")
 		p.answer(t, failing, "1")
-		if _, err := p.sync(t, noTerminal(), "--apply"); err == nil || !strings.Contains(err.Error(), says) || p.files(t) != before {
+		if _, err := p.sync(t, noTerminal(), "--apply"); err == nil || !strings.Contains(err.Error(), "tofu "+failing) || p.files(t) != before {
 			t.Errorf("%s: %v", failing, err)
 		}
+	}
+}
+
+func TestSyncWritesTheFilesWhenTheApplyFails(t *testing.T) {
+	p := newSyncProject(t, noDisk)
+	p.setNode(t, oneDisk)
+	p.answer(t, "plan", "2")
+	p.answer(t, "apply", "1")
+	out, err := p.sync(t, noTerminal(), "--apply")
+	if err == nil || !strings.Contains(err.Error(), "tofu apply") {
+		t.Errorf("the failed apply: %v", err)
+	}
+	contains(t, out, "created "+syncedFolder+"storage-classes.yaml", "commit and push")
+	if _, err := p.sync(t, noTerminal(), "--check"); err != nil {
+		t.Error(err)
 	}
 }
 
@@ -247,7 +261,10 @@ func TestSyncRemovesTopoLVMWithTheLastDataDisk(t *testing.T) {
 		if err != nil || p.files(t) != before {
 			t.Errorf("%s: %v", name, err)
 		}
-		contains(t, out, "would remove TopoLVM from ci: its storage classes and its node pods", "remove your own patches", "would remove "+syncedFolder+"storage-classes.yaml", dryRunMessage)
+		contains(t, out, "this removes TopoLVM from ci: its storage classes and its node pods", "remove your own patches", "would remove "+syncedFolder+"storage-classes.yaml", dryRunMessage)
+		if strings.Contains(out, "valuable data") {
+			t.Errorf("%s: warns of volumes:\n%s", name, out)
+		}
 		if _, err := p.sync(t, noTerminal(), "--apply"); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
@@ -257,44 +274,27 @@ func TestSyncRemovesTopoLVMWithTheLastDataDisk(t *testing.T) {
 	}
 }
 
-func TestSyncKeepsTopoLVMWhileTheClusterMayHoldVolumes(t *testing.T) {
+func TestSyncListsTheVolumesOfAClusterThatLosesTopoLVMAndStillRemovesIt(t *testing.T) {
 	for _, c := range []struct{ name, kubectl, volumes, says string }{
 		{"a volume", "0", volumesOfOne, "pvc-1 on cp-1"},
-		{"an API that fails", "1", volumesOfOne, "connection refused"},
-		{"an answer without a list", "0", "{}", "no list in its answer"},
+		{"an API that fails", "1", volumesOfOne, "could not list ci's TopoLVM volumes"},
+		{"an answer without a list", "0", "{}", "could not list ci's TopoLVM volumes"},
 	} {
 		p := newSyncProject(t, oneDisk)
 		p.setNode(t, noDisk)
-		p.answer(t, "plan", "1")
+		p.answer(t, "plan", "2")
 		p.answer(t, "crd", "crd/logicalvolumes.topolvm.io\n")
 		p.answer(t, "kubectl", c.kubectl)
 		p.answer(t, "volumes", c.volumes)
 		before := p.files(t)
-		for _, args := range [][]string{nil, {"--apply"}} {
-			out, err := p.sync(t, noTerminal(), args...)
-			if err == nil || !strings.Contains(err.Error(), c.says) || strings.Contains(out, "state rm") || p.files(t) != before {
-				t.Errorf("%s: %v, %s", c.name, err, out)
-			}
-			if calls := p.calls(t); slices.Contains(calls, "tofu:plan") || slices.Contains(calls, "tofu:apply") {
-				t.Errorf("%s: ran %v", c.name, calls)
-			}
+		out, err := p.sync(t, noTerminal())
+		if err != nil || p.files(t) != before {
+			t.Errorf("%s: %v", c.name, err)
 		}
-	}
-}
-
-func TestSyncAsksForTheVolumesAgainAfterAFailedApply(t *testing.T) {
-	p := newSyncProject(t, oneDisk)
-	p.setNode(t, noDisk)
-	p.answer(t, "plan", "2")
-	p.answer(t, "apply", "1")
-	if _, err := p.sync(t, noTerminal(), "--apply"); err == nil {
-		t.Fatal("the failed apply passed")
-	}
-	p.answer(t, "apply", "0")
-	p.answer(t, "crd", "crd/logicalvolumes.topolvm.io\n")
-	p.answer(t, "volumes", volumesOfOne)
-	if _, err := p.sync(t, noTerminal(), "--apply"); err == nil || !strings.Contains(err.Error(), "pvc-1 on cp-1") {
-		t.Errorf("the second run: %v", err)
+		contains(t, out, "this removes TopoLVM from ci", c.says, "make sure no valuable data is left", "THE PLAN", dryRunMessage)
+		if _, err := p.sync(t, noTerminal(), "--apply"); err != nil || strings.Contains(p.files(t), "topolvm") {
+			t.Errorf("%s: %v", c.name, err)
+		}
 	}
 }
 
@@ -306,7 +306,7 @@ func TestSyncSaysHowToKeepADiskThatThePlanWontDestroy(t *testing.T) {
 	if err == nil {
 		t.Error("the failed plan passed")
 	}
-	contains(t, out, "autark8s cluster tofu ci -- state rm '<address>'")
+	contains(t, out, "autark8s cluster tofu ci -- state rm '<address>'", "autark8s cluster sync ci --files-only")
 }
 
 func TestSyncCheckNamesEachStaleFileAndRunsNoTool(t *testing.T) {
@@ -327,7 +327,7 @@ func TestSyncCheckNamesEachStaleFileAndRunsNoTool(t *testing.T) {
 	}
 }
 
-func TestSyncFilesOnlyWritesTheFilesButNeverRemovesTopoLVM(t *testing.T) {
+func TestSyncFilesOnlyWritesTheFilesAndRunsNoTool(t *testing.T) {
 	p := newSyncProject(t, noDisk)
 	p.setNode(t, oneDisk)
 	out, err := p.sync(t, noTerminal(), "--files-only")
@@ -335,11 +335,12 @@ func TestSyncFilesOnlyWritesTheFilesButNeverRemovesTopoLVM(t *testing.T) {
 		t.Errorf("%v, ran %v", err, p.calls(t))
 	}
 	contains(t, out, "created "+syncedFolder+"storage-classes.yaml")
-	before := p.files(t)
 	p.setNode(t, noDisk)
-	if _, err := p.sync(t, noTerminal(), "--files-only"); err == nil || !strings.Contains(err.Error(), "TopoLVM would go") || p.files(t) != before {
-		t.Errorf("the last disk gone: %v", err)
+	out, err = p.sync(t, noTerminal(), "--files-only")
+	if err != nil || len(p.calls(t)) != 0 || strings.Contains(p.files(t), "topolvm") {
+		t.Errorf("the last disk gone: %v, ran %v", err, p.calls(t))
 	}
+	contains(t, out, "this removes TopoLVM from ci", "make sure no valuable data is left", "removed "+syncedFolder+"storage-classes.yaml")
 }
 
 func TestAClusterCommandWithoutATerminalNamesTheMissingCluster(t *testing.T) {

@@ -58,7 +58,7 @@ autark8s-secret-skeleton tofu/clusters/<cluster>/dns.sops.yaml access_key_id sec
 autark8s cluster sync <cluster>
 ```
 
-It shows what would change in the files that follow from the topology, and OpenTofu's plan. On your yes, or with `--apply`, it applies the plan and writes the files. For any other `tofu` command, run it through `cluster tofu`, with tofu's arguments after `--`:
+It shows what would change in the files that follow from the topology, and OpenTofu's plan. On your yes, or with `--apply`, it writes the files and applies the plan. For any other `tofu` command, run it through `cluster tofu`, with tofu's arguments after `--`:
 
 ```sh
 autark8s cluster tofu <cluster> -- state list

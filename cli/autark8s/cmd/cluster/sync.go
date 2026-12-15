@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -32,9 +31,9 @@ func syncCommand() *cobra.Command {
 			"and `kubernetes/<cluster>/controllers/generated/`, which lists TopoLVM with its storage classes while a node has a data disk. " +
 			"Then shows what would change in them, and OpenTofu's plan for the cluster's VMs.\n\n" +
 			"In a terminal it asks before it changes anything; elsewhere it changes nothing without `--apply`. " +
-			"It applies the plan it showed, then writes the files: commit and push them, and Flux applies them.\n\n" +
-			"When the last data disk goes, TopoLVM goes with it. The command refuses that while the cluster holds TopoLVM volumes, or when the cluster doesn't answer.\n\n" +
-			"`--check` and `--files-only` run no OpenTofu and need no age key and no cluster.",
+			"It writes the files, then applies the plan it showed; the files stay written when the apply fails. Commit and push them, and Flux applies them.\n\n" +
+			"When the last data disk goes, TopoLVM goes with it. The dry run names that, and lists the TopoLVM volumes the cluster still holds when it can read them.\n\n" +
+			"`--check` and `--files-only` run no OpenTofu and need no age key and no cluster, so the `repo` role can use them.",
 		Example: "  autark8s cluster sync ci\n  autark8s cluster sync ci --apply\n  autark8s cluster sync ci --check",
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -63,7 +62,7 @@ func syncCommand() *cobra.Command {
 	}
 	interact.AddApply(cmd)
 	cmd.Flags().BoolVar(&check, "check", false, "only check the rendered files: name each that doesn't match the topology, and exit 1 when one doesn't")
-	cmd.Flags().BoolVar(&filesOnly, "files-only", false, "only write the rendered files, without asking; refuses when TopoLVM would go")
+	cmd.Flags().BoolVar(&filesOnly, "files-only", false, "only write the rendered files, without asking")
 	cmd.MarkFlagsMutuallyExclusive("check", "files-only", "apply")
 	return cmd
 }
@@ -80,14 +79,24 @@ func checkFiles(cluster string, files entail.Plan) error {
 }
 
 func writeFiles(cmd *cobra.Command, cluster string, files entail.Plan) error {
-	if files.RemovesTopoLVM {
-		return fmt.Errorf("%s has no data disk any more, so TopoLVM would go: run `autark8s cluster sync %s`, which first asks the cluster for its volumes", cluster, cluster)
-	}
 	if len(files.Changes) == 0 {
 		fmt.Fprintf(cmd.OutOrStdout(), "%s's files match its topology\n", cluster)
 		return nil
 	}
+	if files.RemovesTopoLVM {
+		nameRemoval(cmd, cluster)
+		fmt.Fprintln(cmd.OutOrStdout(), "  "+volumesWarning)
+	}
 	return write(cmd, files)
+}
+
+// volumesWarning says what Flux does to the volumes of a cluster that loses TopoLVM.
+const volumesWarning = "make sure no valuable data is left on its TopoLVM volumes before Flux applies this change from main"
+
+// nameRemoval says that the files take TopoLVM out of the cluster.
+func nameRemoval(cmd *cobra.Command, cluster string) {
+	fmt.Fprintf(cmd.OutOrStdout(), "this removes TopoLVM from %s: its storage classes and its node pods\n", cluster)
+	fmt.Fprintln(cmd.OutOrStdout(), "  remove your own patches of its storage classes too, such as the one that makes a class the default")
 }
 
 // write makes the changes to the files and names each.
@@ -116,8 +125,7 @@ func (s sync) run() error {
 		fmt.Fprintf(out, "would %s %s\n", c.Action, c.Path)
 	}
 	if s.files.RemovesTopoLVM {
-		fmt.Fprintf(out, "would remove TopoLVM from %s: its storage classes and its node pods\n", s.cluster)
-		fmt.Fprintln(out, "  remove your own patches of its storage classes too, such as the one that makes a class the default")
+		nameRemoval(s.cmd, s.cluster)
 	}
 
 	root, err := tofu.Open(ctx, s.env, s.cluster)
@@ -139,8 +147,9 @@ func (s sync) run() error {
 	}
 	defer remove()
 	if s.files.RemovesTopoLVM {
-		if err := s.refuseVolumes(ctx, private); err != nil {
-			return err
+		s.nameVolumes(ctx, private)
+		if ctx.Err() != nil {
+			return ctx.Err()
 		}
 	}
 
@@ -150,8 +159,11 @@ func (s sync) run() error {
 	planFile := filepath.Join(private, "plan")
 	vmChanges, err := root.Plan(ctx, planFile, out, errOut)
 	if err != nil {
-		if s.files.RemovesTopoLVM && ctx.Err() == nil {
-			fmt.Fprintf(errOut, "if tofu names a data disk: `autark8s cluster tofu %s -- state rm '<address>'` takes it out of the state and leaves the volume on the host\n", s.cluster)
+		if ctx.Err() == nil {
+			fmt.Fprintf(errOut, "if tofu won't destroy a data disk: `autark8s cluster tofu %s -- state rm '<address>'` takes it out of the state and leaves the volume on the host\n", s.cluster)
+			if len(s.files.Changes) > 0 {
+				fmt.Fprintf(errOut, "the files are not written: `autark8s cluster sync %s --files-only` writes them without OpenTofu\n", s.cluster)
+			}
 		}
 		return err
 	}
@@ -174,42 +186,35 @@ func (s sync) run() error {
 		return err
 	}
 
-	// The files come last: they stay stale after a failed apply, so the next run asks for the volumes again.
-	if vmChanges {
-		if root, err = root.WithCertificate(ctx); err != nil {
-			return err
-		}
-		if err := root.Apply(ctx, planFile, out, errOut); err != nil {
-			return err
-		}
-	}
-	if len(s.files.Changes) == 0 {
-		return nil
-	}
 	if err := write(s.cmd, s.files); err != nil {
 		return err
 	}
-	fmt.Fprintln(out, "commit and push these files: Flux applies them")
-	return nil
+	if len(s.files.Changes) > 0 {
+		defer fmt.Fprintln(out, "commit and push these files: Flux applies them")
+	}
+	if !vmChanges {
+		return nil
+	}
+	if root, err = root.WithCertificate(ctx); err != nil {
+		return err
+	}
+	return root.Apply(ctx, planFile, out, errOut)
 }
 
 // answerLimit is how long the cluster has for each answer about its volumes.
 var answerLimit = 20 * time.Second
 
-// refuseVolumes fails when the cluster holds TopoLVM volumes, and when it can't be asked.
-func (s sync) refuseVolumes(ctx context.Context, private string) error {
+// nameVolumes lists the cluster's TopoLVM volumes with a warning, or says why it can't.
+func (s sync) nameVolumes(ctx context.Context, private string) {
+	out := s.cmd.OutOrStdout()
 	volumes, err := s.volumes(ctx, private)
-	if ctx.Err() != nil {
-		return ctx.Err()
+	switch {
+	case ctx.Err() != nil:
+	case err != nil:
+		fmt.Fprintf(out, "  could not list %s's TopoLVM volumes: %v\n  %s\n", s.cluster, err, volumesWarning)
+	case len(volumes) > 0:
+		fmt.Fprintf(out, "  %s holds TopoLVM volumes:\n    %s\n  %s\n", s.cluster, strings.Join(volumes, "\n    "), volumesWarning)
 	}
-	if err != nil {
-		generated := path.Join("kubernetes", s.cluster, "controllers", entail.Folder, "kustomization.yaml")
-		return fmt.Errorf("can't tell whether %s holds TopoLVM volumes, so TopoLVM stays: %w\nif the cluster was never made, write `resources: []` in %s and run this again", s.cluster, err, generated)
-	}
-	if len(volumes) > 0 {
-		return fmt.Errorf("%s holds TopoLVM volumes, so TopoLVM stays; delete their claims first:\n  %s", s.cluster, strings.Join(volumes, "\n  "))
-	}
-	return nil
 }
 
 // volumes are the cluster's TopoLVM volumes, each with its node.

@@ -168,8 +168,8 @@ esac`
 	if left, err := os.ReadDir(filepath.Join(runtimeDir, "autark8s", "c")); err != nil || len(left) != 1 || left[0].Name() != "build" {
 		t.Errorf("left %v, %v", left, err)
 	}
-	if _, err := os.Stat(filepath.Join(root, "kubernetes", "c", "cluster-vars.yaml")); err == nil {
-		t.Error("the files were written")
+	if _, err := os.Stat(filepath.Join(root, "kubernetes", "c", "cluster-vars.yaml")); err != nil {
+		t.Errorf("the files were not written: %v", err)
 	}
 	raw, _ := os.ReadFile(filepath.Join(record, "seen"))
 	return cmd.ProcessState.ExitCode(), string(raw)

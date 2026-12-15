@@ -49,7 +49,8 @@ Pods get their disk from the node they run on: [TopoLVM](https://github.com/topo
 - **One lvmd per group of nodes with the same data disks,** pinned to them by name. lvmd refuses to start on a node that lacks a volume group it was told about, so each group gets a config that lists only what its nodes have.
 - **TopoLVM's own storage classes are off.** Every class comes from `autark8s cluster sync`.
 - **A cluster runs TopoLVM exactly while a node has a data disk.** `autark8s cluster sync` lists it in the cluster's generated kustomization, `kubernetes/<cluster>/controllers/generated/`, and takes it out with the last disk.
-  - It refuses to take it out while the cluster holds TopoLVM volumes, or when the cluster can't say.
+  - Removing the last data disk from the topology says TopoLVM goes, so the command names the removal and makes it. When it can read the cluster, it lists the TopoLVM volumes still there, with a warning.
+  - The data itself is lost only with the disk, and the disk's `prevent_destroy` stops OpenTofu from destroying it.
 
 ## 5. Facts
 

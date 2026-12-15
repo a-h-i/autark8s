@@ -393,11 +393,11 @@ Bring a cluster in line with its topology
 
 Renders the files that follow from the topology: the cluster's `cluster-vars.yaml` and `lb-pools.yaml`, `kubernetes/settings/observability-vars.yaml`, and `kubernetes/<cluster>/controllers/generated/`, which lists TopoLVM with its storage classes while a node has a data disk. Then shows what would change in them, and OpenTofu's plan for the cluster's VMs.
 
-In a terminal it asks before it changes anything; elsewhere it changes nothing without `--apply`. It applies the plan it showed, then writes the files: commit and push them, and Flux applies them.
+In a terminal it asks before it changes anything; elsewhere it changes nothing without `--apply`. It writes the files, then applies the plan it showed; the files stay written when the apply fails. Commit and push them, and Flux applies them.
 
-When the last data disk goes, TopoLVM goes with it. The command refuses that while the cluster holds TopoLVM volumes, or when the cluster doesn't answer.
+When the last data disk goes, TopoLVM goes with it. The dry run names that, and lists the TopoLVM volumes the cluster still holds when it can read them.
 
-`--check` and `--files-only` run no OpenTofu and need no age key and no cluster.
+`--check` and `--files-only` run no OpenTofu and need no age key and no cluster, so the `repo` role can use them.
 
 ```text
 autark8s cluster sync <cluster> [flags]
@@ -416,7 +416,7 @@ autark8s cluster sync <cluster> [flags]
 ```text
       --apply        make the change without asking; outside a terminal the change is made only with it
       --check        only check the rendered files: name each that doesn't match the topology, and exit 1 when one doesn't
-      --files-only   only write the rendered files, without asking; refuses when TopoLVM would go
+      --files-only   only write the rendered files, without asking
   -h, --help         help for sync
 ```
 
