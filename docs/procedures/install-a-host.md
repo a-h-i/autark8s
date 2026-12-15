@@ -17,7 +17,7 @@ The install starts from whatever Linux the server runs: the system installed on 
 
 **Needs:**
 
-- Root over SSH with your key.
+- Root over SSH with your key, and a POSIX shell as root's login shell on the server (bash, dash or busybox sh).
 - `lsblk`, `findmnt`, `ip` and `wipefs`; the dry run says when one is missing. Without `pvs` it names no volume group on the drives it erases, and says so.
 - `kexec`, `curl` and `sha256sum`: where one is missing and the system has `apt-get` or `dnf`, the install adds its package first, as `kexec-tools` in Hetzner's rescue system, and the dry run names the packages. A host autark8s installed has them all already.
 - A workstation that reaches `install_tree`: the install reads the tree's `.treeinfo` there, in the dry run too, and stops if it cannot.

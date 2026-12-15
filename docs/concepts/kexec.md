@@ -20,7 +20,7 @@ Nothing stays loaded in the running system: before the jump the kickstart is onl
 
 ## How the install knows it jumped
 
-The exit code of `kexec -e` says nothing: a jump that works ends the connection, and so does a refused one. The install decides from which system answers afterwards. Each probe runs on its own ssh connection, never one shared through the operator's ssh configuration.
+The exit code of the jump says nothing: a jump that works ends the connection, and so does a refused one. The install decides from which system answers afterwards. Each probe runs on its own ssh connection, never one shared through the operator's ssh configuration.
 
 - **The installer answers with a key made for this run.** The install holds that key before the jump, and it connects to nothing else with it.
 - **The old system answers with the same boot and the folder still holds the jump.** The jump did not run. The install fires it again, a few times, and only after the old system has answered so in two rounds in a row.
@@ -29,9 +29,9 @@ The exit code of `kexec -e` says nothing: a jump that works ends the connection,
 - **The installer answers with this run's key and refuses the login.** The install may be running. The play stops and sends nothing more.
 - **Another key, or nothing, until the wait ends.** The play cannot tell whether the server jumped, and says so. For another key it shows the fingerprint ssh printed.
 
-The install never reboots the server to clean up: a reboot can land on a drive with nothing to boot, and on a system that reboots through kexec it would start the install. It sends nothing to a system whose key it does not hold.
+The install never reboots the server to clean up: a reboot can land on a drive with nothing to boot. It sends nothing to a system whose key it does not hold.
 
-The key and the kickstart, which holds the passphrase, are made in memory and sent on standard input: no file on the workstation holds them. The old system held the kickstart, and removing a file does not prove its memory forgot it, so every real install starts with a new passphrase.
+The key and the kickstart, which holds the passphrase, are made in memory and sent on standard input: no file on the workstation holds them.
 
 Two limits:
 
