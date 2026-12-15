@@ -5,6 +5,7 @@
 package host
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -66,6 +67,9 @@ func unlockCommand() *cobra.Command {
 			u.Env, u.SSHOptions, u.Err = secrets.ToolEnv(root), options, cmd.ErrOrStderr()
 			for _, h := range hosts {
 				if err := u.Host(cmd.Context(), addresses[h], filepath.Join(root, project.HostVarsSecrets(h))); err != nil {
+					if errors.Is(err, unlock.ErrRefused) {
+						return refused(err, h)
+					}
 					return err
 				}
 				fmt.Fprintf(cmd.OutOrStdout(), "%s: passphrase accepted\n", addresses[h])
@@ -73,6 +77,14 @@ func unlockCommand() *cobra.Command {
 			return nil
 		},
 	}
+}
+
+// refused points at git for the passphrase an install may have replaced.
+func refused(err error, host string) error {
+	rel := filepath.ToSlash(project.HostVarsSecrets(host))
+	return fmt.Errorf("%w\nan install may have replaced the passphrase: the one before it is in an earlier commit of %s. To read it, from the project's root:\n"+
+		"  git log --oneline -- %s\n"+
+		"  git show <commit>:./%s | sops decrypt --input-type yaml --output-type yaml --extract '[\"luks_passphrase\"]' /dev/stdin", err, rel, rel, rel)
 }
 
 // hostAddress is the address in the host's file.

@@ -332,3 +332,20 @@ Read in the repository and in upstream sources at the pinned versions, not run. 
 - **The workstation's tools read the system store.** `flux pull artifact` and `cosign verify` have no CA flag at the pinned versions.
 
 Not checked: Mimir's and Tempo's keys at the pinned versions, read on `main` only; Alloy's field names; the snapshot job's variable.
+
+## step-ca below the engine's intermediate, tried (2026-12-15)
+
+Tried on the test laptop in rootless Podman and a `kind` cluster: step-ca 0.30.2 (`docker.io/smallstep/step-ca`), BIND 9.20 configured as the DNS service is, cert-manager v1.21.3, and a chain made with `dev-platform/internal/rootca`: the root with no key, the engine's intermediate, and a CA below it with path length 0. The programs and configuration are on the test laptop, in `.planning/dev-platform-acme/spike/`.
+
+- **step-ca runs with a CA it is handed,** and a root it holds no key of. Its certificate file must hold both CAs, its own first: then every certificate it issues, and its own endpoint, come with the whole chain. With its own CA alone the engine's intermediate is missing from both.
+- **The limits hold through three levels.** curl, a Go program, GnuTLS, Java with only the root in its store, and OpenTofu for names accept `x.dev.internal` and `*.s3.dev.internal`, and refuse `example.com`, an outside address and an IPv6 address, with the limit on the two upper CAs alone.
+- **step-ca refuses an outside name itself,** when the certificates it holds carry the limit, and refuses to start with a name of its own outside it. Its default certificate, for server and client authentication, passes under a CA for server authentication only.
+- **The DNS-01 challenge works against BIND with a TSIG key,** for a name and a wildcard. A member with an account and a namespace's key gets certificates only for names in a zone that key may update, inside the limit.
+- **step-ca takes no resolver setting.** It asks its container's resolver, on port 53.
+- **An address in a certificate needs http-01 or tls-alpn-01:** the requester must hold port 80 or 443 on that address while step-ca connects.
+- **The engine's client:** `golang.org/x/crypto/acme`, already a dependency, with about 100 lines for the RFC 2136 update. lego adds 20 modules.
+- **cert-manager v1.21.3 got certificates for a name and a wildcard,** with the root as `caBundle`, the `rfc2136` solver with `HMACSHA256`, and `dns01RecursiveNameservers` with `dns01RecursiveNameserversOnly`. The Secret's `tls.crt` holds both CAs; its `ca.crt` is empty.
+- **A certificate lasts 24 hours by default and at most,** until the provisioner's claims say otherwise. Renewal is a new order with a new challenge.
+- **As a service:** about 15 MB of memory, under a second to start, a 146 MB image. It keeps its accounts across a restart. With a configuration written by hand it has no admin API and no password, and one provisioner, which issues only after a challenge. Anyone who reaches its port can make an account.
+
+Not tried: an address through OpenTofu; port 53 for step-ca on the platform's own gateway; the engine's flow from end to end; a renewal after a certificate's real lifetime.

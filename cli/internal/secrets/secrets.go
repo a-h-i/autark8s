@@ -48,6 +48,19 @@ func Set(root, rel, key, value string) error {
 	return nil
 }
 
+// Value decrypts key, at the top of the encrypted file at rel in the project at root.
+func Value(root, rel, key string) ([]byte, error) {
+	path, err := json.Marshal([]string{key})
+	if err != nil {
+		return nil, err
+	}
+	out, err := run(ToolEnv(root), root, nil, "sops", "decrypt", "--extract", string(path), filepath.ToSlash(rel))
+	if err != nil {
+		return nil, fmt.Errorf("decrypt %s from %s: %w", key, rel, err)
+	}
+	return out, nil
+}
+
 // Failure is a file that could not be re-encrypted, and why.
 type Failure struct {
 	Path string

@@ -1199,6 +1199,23 @@ func TestAnUpdateStopsBeforeAnyChangeWhenGitHubCannotSayWhereARelease(t *testing
 	}
 }
 
+func TestTheUpdateToV020RewritesTheSecretsRuleOfAV010ProjectsAgentsFile(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	rule := "- **Secrets:** never print a secret or read it into the conversation; to use one, pipe the command's output into the command that needs it"
+	v010 := "- **Secrets:** never generate, write, decrypt, print or read the value of a secret: not from a `*.sops.yaml`, not from a cluster (`kubectl get secret -o yaml`), not from disk (`~/.ssh/`)."
+	agents := read(t, root, "AGENTS.md")
+	line := agents[strings.Index(agents, rule):]
+	line = line[:strings.Index(line, "\n")]
+	write(t, root, "AGENTS.md", strings.Replace(agents, line, v010, 1)+"\nour own notes\n")
+	git(t, root, "commit", "-q", "-am", "a v0.1.0 project")
+	if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.2.0"), Snapshots: update.Snapshots{"v0.2.0": update.Registered()["v0.2.0"]}, Apply: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, root, "AGENTS.md"); got != agents+"\nour own notes\n" {
+		t.Errorf("AGENTS.md is not the starter's with our notes:\n%s", got)
+	}
+}
+
 func TestTheUpdateToV020RenamesTheCommandsAV010ProjectCarriesAndTheNextRunChangesNothing(t *testing.T) {
 	root := newProject(t, pinned, "a")
 	old := strings.NewReplacer("admin check --ssh", "admin check:ssh", "admin check --age", "admin check:age").Replace(read(t, root, "mise.toml"))

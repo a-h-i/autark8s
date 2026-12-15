@@ -14,7 +14,7 @@
 #                               alma is AlmaLinux's installer, debian the system tests/host-vm/standin-debian builds
 #   install_play <log> [options...] [-- ansible-playbook args...]  the install playbook through `autark8s host install`,
 #                               with those options, against whatever system the VM runs now
-#   install_check               tests/host-vm/check-install, on the VM
+#   install_check               tests/host-vm/check-install, on the VM, with the passphrase the tree's SOPS file holds
 #   install_power_off           shuts the installed system down and waits for QEMU to end
 # The install's log is $HOST_VM_STATE/install.log. Meanwhile a login as root with an empty password is tried
 # every few seconds, and the install fails if one is ever taken.
@@ -136,7 +136,7 @@ install_installer_args: console=ttyS0,115200
 install_system_args: console=ttyS0,115200 plymouth.enable=0
 VARS
   tree_exec "$state/tree-head" ansible install "$HOST_VM_NAME" "${options[@]}" -- \
-    -e "@$here/fixture/vars.yml" -e "@$state/install-connection.yml" "${packages[@]}" "$@" >"$log" 2>&1
+    -e "@$(tree_vars "$state/tree-head")" -e "@$state/install-connection.yml" "${packages[@]}" "$@" >"$log" 2>&1
 }
 
 install_host() {
@@ -182,12 +182,13 @@ install_host() {
 }
 
 install_check() {
-  local ids=() serial
+  local ids=() serial passphrase
   for serial in "${HOST_VM_SYSTEM_SERIALS[@]}"; do
     ids+=("$(vm_drive_id "$serial")")
   done
+  passphrase=$(tree_passphrase "$HOST_VM_STATE/tree-head") || vm_die "can't read the passphrase the install left"
   # The script goes as an argument, not on stdin, where a command it runs would read the rest of it.
-  vm_ssh "bash -c $(printf '%q' "$(<"$here/check-install")") check-install $HOST_VM_FIRMWARE $(printf '%q' "$HOST_VM_PASSPHRASE") ${ids[*]}" </dev/null >&2 \
+  vm_ssh "bash -c $(printf '%q' "$(<"$here/check-install")") check-install $HOST_VM_FIRMWARE $(printf '%q' "$passphrase") ${ids[*]}" </dev/null >&2 \
     || vm_die "the installed system is not what the install must leave"
 }
 
