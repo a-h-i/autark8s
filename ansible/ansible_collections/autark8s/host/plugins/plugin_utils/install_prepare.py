@@ -14,7 +14,9 @@ from ansible_collections.autark8s.host.plugins.plugin_utils.install_jump import 
 
 PLACEHOLDER = "@INSTALLER_HOST_KEY@"
 FOLDER = "/run/autark8s-install"
-ARGUMENTS = ("ssh", "kickstart", "script", "tree", "checksums", "cmdline")
+ARGUMENTS = ("ssh", "template", "script", "tree", "checksums", "cmdline")
+REQUIRED = tuple(name for name in ARGUMENTS if name != "template")
+DEFAULT_TEMPLATE = "kickstart.cfg.j2"
 SUM = re.compile(r"^[0-9a-f]{64}$")
 ERROR_LINES = 3
 ERROR_CHARS = 500
@@ -23,11 +25,11 @@ FILE_MODE = 0o100600
 
 
 def check_arguments(args):
-    """Returns (ssh, kickstart, script, tree, checksums, cmdline) from the task's arguments, or raises ValueError."""
+    """Returns (ssh, template, script, tree, checksums, cmdline) from the task's arguments, or raises ValueError."""
     unknown = sorted(set(args) - set(ARGUMENTS))
     if unknown:
         raise ValueError(f"unknown arguments: {', '.join(unknown)}")
-    missing = [name for name in ARGUMENTS if name not in args]
+    missing = [name for name in REQUIRED if name not in args]
     if missing:
         raise ValueError(f"missing arguments: {', '.join(missing)}")
     ssh = args["ssh"]
@@ -40,7 +42,7 @@ def check_arguments(args):
         raise ValueError("checksums must hold a sha256 for vmlinuz and for initrd")
     return (
         [str(a) for a in ssh],
-        str(args["kickstart"]),
+        str(args.get("template", DEFAULT_TEMPLATE)),
         str(args["script"]),
         str(args["tree"]),
         {"vmlinuz": checksums["vmlinuz"], "initrd": checksums["initrd"]},
@@ -82,9 +84,11 @@ def _command(script, tree, checksums, cmdline):
 
 
 def _error(stderr, kickstart):
-    """Returns the last lines of ssh's error, without any line of the kickstart."""
+    """Returns the last lines of ssh's error, without any line that holds a line of the kickstart."""
     secret = {line.strip() for line in kickstart.splitlines() if len(line.strip()) >= SECRET_LINE}
-    lines = [line.strip() for line in stderr.splitlines() if line.strip() and line.strip() not in secret]
+    lines = [
+        line.strip() for line in stderr.splitlines() if line.strip() and not any(known in line for known in secret)
+    ]
     return "\n".join(lines[-ERROR_LINES:])[-ERROR_CHARS:]
 
 

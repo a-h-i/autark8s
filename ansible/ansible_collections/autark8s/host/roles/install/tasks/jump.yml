@@ -29,9 +29,6 @@
     - name: Prepare the jump in a folder in the server's memory
       autark8s.host.install_prepare:
         ssh: "{{ install_ssh }}"
-        kickstart: >-
-          {{ lookup('ansible.builtin.template', 'kickstart.cfg.j2',
-          template_vars={'install_ks_passphrase': luks_passphrase | default('')}) }}
         script: "{{ lookup('ansible.builtin.file', 'prepare-jump.sh') }}"
         tree: "{{ install_tree }}"
         checksums: "{{ install_checksums }}"

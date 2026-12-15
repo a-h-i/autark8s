@@ -11,7 +11,7 @@ module: install_prepare
 short_description: Prepare the install's jump on the server with one ssh call
 description:
   - Runs on the workstation (C(delegate_to: localhost)) and runs ssh from the given command.
-  - Makes the installer's SSH host key and a cpio archive of the kickstart, with the private key in place of the line C(@INSTALLER_HOST_KEY@), in memory.
+  - Renders the kickstart, makes the installer's SSH host key and a cpio archive of the kickstart, with the private key in place of the line C(@INSTALLER_HOST_KEY@), in memory.
   - Sends the archive on the standard input of one ssh call, which runs the given script on the server in a folder in its memory.
   - Never returns, logs or writes the private key, the kickstart or the archive.
   - Skipped in check mode.
@@ -22,10 +22,12 @@ options:
     type: list
     elements: str
     required: true
-  kickstart:
-    description: The kickstart's text; it holds the line C(@INSTALLER_HOST_KEY@) once.
+  template:
+    description:
+      - The role's template of the kickstart, rendered on the workstation with the task's variables and C(install_ks_passphrase) set from C(luks_passphrase).
+      - It holds the line C(@INSTALLER_HOST_KEY@) once.
     type: str
-    required: true
+    default: kickstart.cfg.j2
   script:
     description: The text of the script the server runs in the folder, with the archive there as C(ks.cpio).
     type: str
@@ -50,7 +52,6 @@ EXAMPLES = r"""
 - name: Prepare the jump
   autark8s.host.install_prepare:
     ssh: "{{ install_ssh }}"
-    kickstart: "{{ install_kickstart }}"
     script: "{{ lookup('ansible.builtin.file', 'prepare-jump.sh') }}"
     tree: "{{ install_tree }}"
     checksums: "{{ install_checksums }}"

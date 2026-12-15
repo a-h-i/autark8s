@@ -135,10 +135,10 @@ def test_a_cleanup_that_never_gets_through_says_so():
     assert len(world.sent(CLEANUP)) > 1
 
 
-def test_a_failed_unload_is_stayed_uncleaned_and_not_silence():
+def test_a_cleanup_that_fails_is_stayed_uncleaned_and_not_silence():
     world = World()
     old_system(world, ready="0")
-    world.on(OLD, CLEANUP, (1, "", "kexec_file_load(unload) failed: Operation not permitted"))
+    world.on(OLD, CLEANUP, (1, "", "rm: cannot remove '/run/autark8s-install': Read-only file system"))
     result = world.jump(wait=30, poll=5)
     assert result["verdict"] == "stayed_uncleaned"
     assert "exit 1" not in result["detail"]

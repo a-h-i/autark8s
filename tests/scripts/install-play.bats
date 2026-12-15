@@ -735,6 +735,12 @@ $addr1 ssh-ed25519 AAAAnewsystem" ]
   [ -z "$hits" ] || {
     echo "the passphrase is in: $hits"; return 1
   }
+  [[ "$output" != *"PRIVATE KEY"* ]]
+  [[ "$output" != *"b3BlbnNzaC1rZXktdjE"* ]]
+  keyhits=$(grep -rlF -- "b3BlbnNzaC1rZXktdjE" "$BATS_TEST_TMPDIR" | grep -v -e "^$STUB_SERVER/ks.cfg$" -e "^$STUB_SERVER/installer_key$" || true)
+  [ -z "$keyhits" ] || {
+    echo "a private key is in: $keyhits"; return 1
+  }
   # The preparation runs in the playbook's process: no module is written to the controller's disk.
   sent=$(awk '/^TASK \[autark8s\.host\.install : Prepare the jump/ { on = 1; next } /^TASK \[/ { on = 0 } on' <<<"$output")
   [ -n "$sent" ]

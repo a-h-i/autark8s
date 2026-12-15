@@ -24,7 +24,7 @@ SCRIPT = 'set -eu\necho "it\'s a script"\n'
 SUMS = {"vmlinuz": "a" * 64, "initrd": "b" * 64}
 ARGS = {
     "ssh": SSH,
-    "kickstart": KICKSTART,
+    "template": "kickstart.cfg.j2",
     "script": SCRIPT,
     "tree": "https://tree.example/9",
     "checksums": SUMS,
@@ -69,7 +69,7 @@ def newc(archive):
 
 def prepared(**changes):
     remote = Remote()
-    args = {**ARGS, **changes}
+    args = {**ARGS, "kickstart": KICKSTART, **changes}
     result = prepare(
         args["ssh"], args["kickstart"], args["script"], args["tree"], args["checksums"], args["cmdline"], remote.run
     )
@@ -174,6 +174,18 @@ def test_a_failure_that_echoes_the_private_key_in_stderr_is_scrubbed():
         assert line not in str(failed.value)
 
 
+def test_a_failure_line_that_holds_a_kickstart_line_is_dropped():
+    secret = "autopart --passphrase=made-up-passphrase"
+
+    def run(argv, stdin):
+        return 1, "", f"sh: 1: {secret}: not found\nsh: 2: other error"
+
+    with pytest.raises(RuntimeError) as failed:
+        prepare(SSH, KICKSTART, SCRIPT, ARGS["tree"], SUMS, ARGS["cmdline"], run)
+    assert "made-up-passphrase" not in str(failed.value)
+    assert "other error" in str(failed.value)
+
+
 def test_nothing_secret_is_in_the_result():
     _, result = prepared()
     assert set(result) == {"changed", "key"}
@@ -191,14 +203,17 @@ def test_nothing_secret_is_in_the_result():
 )
 def test_a_kickstart_without_exactly_one_placeholder_line_is_refused_before_ssh(change, text):
     remote = Remote()
-    args = {**ARGS, **change}
+    args = {**ARGS, "kickstart": KICKSTART, **change}
     with pytest.raises(ValueError, match=text):
         prepare(args["ssh"], args["kickstart"], args["script"], args["tree"], SUMS, args["cmdline"], remote.run)
     assert remote.calls == 0
 
 
 def test_arguments_are_checked():
-    assert check_arguments(ARGS) == (SSH, KICKSTART, SCRIPT, ARGS["tree"], SUMS, ARGS["cmdline"])
+    assert check_arguments(ARGS) == (SSH, "kickstart.cfg.j2", SCRIPT, ARGS["tree"], SUMS, ARGS["cmdline"])
+    assert check_arguments({k: v for k, v in ARGS.items() if k != "template"})[1] == "kickstart.cfg.j2"
+    with pytest.raises(ValueError, match="unknown arguments: kickstart"):
+        check_arguments({**ARGS, "kickstart": KICKSTART})
     with pytest.raises(ValueError, match="unknown arguments: extra"):
         check_arguments({**ARGS, "extra": 1})
     with pytest.raises(ValueError, match="missing arguments: tree"):
