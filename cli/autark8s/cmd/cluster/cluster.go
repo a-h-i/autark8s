@@ -15,8 +15,8 @@ import (
 func Command(build buildinfo.Build, verify func(root string) update.Verifier) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "cluster",
-		Short: "Manage a cluster's settings in the project",
+		Short: "Add a cluster, reach it, and bring it in line with the project",
 	}
-	cmd.AddCommand(addCommand(build, verify))
+	cmd.AddCommand(addCommand(build, verify), talosconfigCommand(), kubeconfigCommand(), tofuCommand())
 	return cmd
 }

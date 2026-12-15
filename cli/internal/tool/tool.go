@@ -19,13 +19,13 @@ import (
 
 // Env is a project's root and the environment its tools run in. Reading it costs a run of mise: read it once per command.
 type Env struct {
-	root string
-	vars []string
+	root, dir string
+	vars      []string
 }
 
 // For returns the environment of the project at root: this process's, with PATH from the project's mise.toml when mise answers.
 func For(root string) Env {
-	e := Env{root: root, vars: os.Environ()}
+	e := Env{root: root, dir: root, vars: os.Environ()}
 	if !isFile(filepath.Join(root, "mise.toml")) {
 		return e
 	}
@@ -43,13 +43,20 @@ func For(root string) Env {
 // Root is the project's root.
 func (e Env) Root() string { return e.root }
 
+// In returns a copy of e whose tools run in dir.
+func (e Env) In(dir string) Env {
+	e.dir = dir
+	return e
+}
+
 // Vars are the variables as KEY=value, each key once.
 func (e Env) Vars() []string { return slices.Clone(e.vars) }
 
 // With returns a copy of e with key set to value.
 func (e Env) With(key, value string) Env {
 	vars := slices.DeleteFunc(slices.Clone(e.vars), func(v string) bool { return strings.HasPrefix(v, key+"=") })
-	return Env{root: e.root, vars: append(vars, key+"="+value)}
+	e.vars = append(vars, key+"="+value)
+	return e
 }
 
 // Get returns the value of key, or "" when it is unset.
@@ -72,10 +79,12 @@ func (e Env) Path(name string) string {
 	return name
 }
 
-// Command is name with args, to run in the project's root with the environment.
+// Command is name with args, to run in the environment. Cancelling ctx leaves the tool to end by itself: Ctrl-C reaches it
+// from the terminal, and a second interrupt would make tofu quit without saving its state.
 func (e Env) Command(ctx context.Context, name string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, e.Path(name), args...)
-	cmd.Dir, cmd.Env = e.root, e.Vars()
+	cmd.Dir, cmd.Env = e.dir, e.Vars()
+	cmd.Cancel = func() error { return os.ErrProcessDone }
 	return cmd
 }
 
@@ -86,6 +95,9 @@ func (e Env) Output(ctx context.Context, stdin []byte, name string, args ...stri
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		if text := strings.TrimSpace(stderr.String()); text != "" {
 			return nil, fmt.Errorf("%s: %s", name, text)
 		}

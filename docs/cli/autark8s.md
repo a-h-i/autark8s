@@ -31,7 +31,7 @@ A command works on the nearest folder, from the working folder upwards, that hol
 
 * [autark8s add](#autark8s-add)	 - Add a part to the project
 * [autark8s admin](#autark8s-admin)	 - Manage the project's admins
-* [autark8s cluster](#autark8s-cluster)	 - Manage a cluster's settings in the project
+* [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
 * [autark8s generate](#autark8s-generate)	 - Write one of init's starter files again
 * [autark8s host](#autark8s-host)	 - Describe, install and run the project's hosts
 * [autark8s init](#autark8s-init)	 - Make a folder an autark8s project
@@ -260,7 +260,7 @@ autark8s admin remove <name> [flags]
 
 ## autark8s cluster
 
-Manage a cluster's settings in the project
+Add a cluster, reach it, and bring it in line with the project
 
 **Options**
 
@@ -278,6 +278,9 @@ Manage a cluster's settings in the project
 
 * [autark8s](#autark8s)	 - Create and maintain autark8s projects
 * [autark8s cluster add](#autark8s-cluster-add)	 - Add a cluster: its files, its keys and its secrets
+* [autark8s cluster kubeconfig](#autark8s-cluster-kubeconfig)	 - Make a kubeconfig and print the line to export
+* [autark8s cluster talosconfig](#autark8s-cluster-talosconfig)	 - Make a talosconfig and print its path
+* [autark8s cluster tofu](#autark8s-cluster-tofu)	 - Run OpenTofu in a cluster's root
 
 ## autark8s cluster add
 
@@ -342,7 +345,120 @@ autark8s cluster add <name> [flags]
 
 **SEE ALSO**
 
-* [autark8s cluster](#autark8s-cluster)	 - Manage a cluster's settings in the project
+* [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
+
+## autark8s cluster kubeconfig
+
+Make a kubeconfig and print the line to export
+
+**Synopsis**
+
+Fetches an admin kubeconfig through the hosts' API proxy and writes it to `$XDG_RUNTIME_DIR/autark8s/<cluster>/kubeconfig`, which only you can read. Its certificate lasts 12 hours. It needs your age key. While the API doesn't answer, it tries again for up to 5 minutes.
+
+With `--oidc`, writes a kubeconfig that signs in through the OpenID Connect provider in `talos/oidc.yaml`, with kubelogin, to `${XDG_CONFIG_HOME:-~/.config}/autark8s/<cluster>/kubeconfig-oidc`. It holds no secret and needs no age key.
+
+```text
+autark8s cluster kubeconfig <cluster> [flags]
+```
+
+**Examples**
+
+```text
+  eval "$(autark8s cluster kubeconfig ci)"
+  eval "$(autark8s cluster kubeconfig ci --oidc)"
+```
+
+**Options**
+
+```text
+  -h, --help   help for kubeconfig
+      --oidc   sign in through the project's OpenID Connect provider instead
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
+
+## autark8s cluster talosconfig
+
+Make a talosconfig and print its path
+
+**Synopsis**
+
+Signs a short-lived Talos client certificate with the cluster's OS CA, from `talos/<cluster>/secrets.sops.yaml`, and writes a talosconfig to `$XDG_RUNTIME_DIR/autark8s/<cluster>/talosconfig`, which only you can read. Prints its path.
+
+It needs your age key, and `XDG_RUNTIME_DIR` in memory: tmpfs, or a RAM disk on macOS (`autark8s-ramdisk`).
+
+```text
+autark8s cluster talosconfig <cluster> [flags]
+```
+
+**Examples**
+
+```text
+  talosctl --talosconfig "$(autark8s cluster talosconfig ci)" dmesg
+```
+
+**Options**
+
+```text
+  -h, --help          help for talosconfig
+      --hours int     how long the certificate is valid, in hours (default 12)
+      --role string   the certificate's Talos role (default "os:admin")
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
+
+## autark8s cluster tofu
+
+Run OpenTofu in a cluster's root
+
+**Synopsis**
+
+Runs `tofu` in `tofu/clusters/<cluster>` with what it needs: its state and plans encrypted with the passphrase in `state.sops.yaml`, the state bucket's credentials from `backend.sops.yaml`, and a Talos client certificate, valid 2 hours, made for the run. For the daily work, `autark8s cluster sync` plans and applies; this is for everything else.
+
+It exits with tofu's own code. A path in the arguments is relative to the root's folder.
+
+```text
+autark8s cluster tofu <cluster> -- <tofu args>... [flags]
+```
+
+**Examples**
+
+```text
+  autark8s cluster tofu ci -- plan -detailed-exitcode
+  autark8s cluster tofu ci -- state list
+```
+
+**Options**
+
+```text
+  -h, --help   help for tofu
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
 
 ## autark8s generate
 

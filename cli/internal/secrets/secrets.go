@@ -50,15 +50,19 @@ func Set(root, rel, key, value string) error {
 	return nil
 }
 
-// Value decrypts key, at the top of the encrypted file at rel in the project at root.
-func Value(root, rel, key string) ([]byte, error) {
-	path, err := json.Marshal([]string{key})
-	if err != nil {
-		return nil, err
+// Value decrypts one value of the encrypted file at rel in the project: key is the path to it, from the top.
+func Value(ctx context.Context, env tool.Env, rel string, key ...string) ([]byte, error) {
+	var path strings.Builder
+	for _, k := range key {
+		quoted, err := json.Marshal([]string{k})
+		if err != nil {
+			return nil, err
+		}
+		path.Write(quoted)
 	}
-	out, err := tool.For(root).Output(context.Background(), nil, "sops", "decrypt", "--extract", string(path), filepath.ToSlash(rel))
+	out, err := env.Output(ctx, nil, "sops", "decrypt", "--extract", path.String(), filepath.ToSlash(rel))
 	if err != nil {
-		return nil, fmt.Errorf("decrypt %s from %s: %w", key, rel, err)
+		return nil, fmt.Errorf("decrypt %s from %s: %w", strings.Join(key, "."), rel, err)
 	}
 	return out, nil
 }

@@ -5,6 +5,7 @@
 package project
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/a-h-i/autark8s/cli/internal/secrets"
+	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
 // stubSOPS puts first on PATH a sops that writes a stand-in for an encrypted file and records its arguments; it
@@ -202,7 +204,7 @@ func TestNewPassphraseReplacesTheHostsPassphraseAndKeepsItsOtherSecrets(t *testi
 		t.Fatalf("%v, %s", err, got.Status)
 	}
 	encryptedVars(t, root, "host-1", recipient)
-	if other, err := secrets.Value(root, rel, "other"); err != nil || string(other) != "x" {
+	if other, err := secrets.Value(context.Background(), tool.For(root), rel, "other"); err != nil || string(other) != "x" {
 		t.Errorf("the other secret is %q, want x: %v", other, err)
 	}
 	first, err := ReadPassphrase(root, "host-1")

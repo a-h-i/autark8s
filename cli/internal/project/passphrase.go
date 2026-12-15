@@ -5,6 +5,7 @@
 package project
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -16,6 +17,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/a-h-i/autark8s/cli/internal/secrets"
+	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
 // passphraseKey is the host variable that holds a host's LUKS passphrase.
@@ -66,7 +68,7 @@ func ReadPassphrase(root, host string) ([]byte, error) {
 	if _, err := os.Stat(filepath.Join(root, rel)); err != nil {
 		return nil, fmt.Errorf("no passphrase for %s: %s", host, rel)
 	}
-	return secrets.Value(root, rel, passphraseKey)
+	return secrets.Value(context.Background(), tool.For(root), rel, passphraseKey)
 }
 
 func writePassphrase(root, host string, replace bool) (Passphrase, error) {
