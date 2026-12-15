@@ -148,9 +148,9 @@ A changed decision is edited in place. Its old form goes under "Rejected" only w
   - **Proven (lead, from a spike):** every client tried enforces the name limit, and the address ranges must be in it (findings.md, "A private root in the system trust store, tried"). With the chain of two, Java enforces it too (findings.md, "The chain of two, tried").
 - **Decided (Ahmed):** the allowed ranges and the top domain are written once in the module, in the `protocol` package, and the rule for the CA lives once, in one package: the root daemon builds the root and the intermediate with it, and the engine checks what it received with it. (2026-12-14)
 - **Decided (Ahmed, changed 2026-12-14):** the ACME service is step-ca, one per namespace, started on demand. It sits one level below the engine's intermediate: the engine signs a CA for it, and it never holds the engine's key. (2026-12-14; part of Q10)
-  - **Not tried:** step-ca with a given intermediate, and cert-manager against it. A spike comes before its build.
-- **Decided (Ahmed, changed 2026-12-14):** the engine signs its own services' certificates with its intermediate, and a service serves a chain of two: its certificate, then the intermediate. (2026-12-14)
-  - **Rejected:** the engine signing services' certificates straight from the root, with an intermediate only for an ACME service. The engine no longer holds a root key.
+  - **Tried:** findings.md, "step-ca below the engine's intermediate, tried". How it runs and who it serves: "The ACME service is step-ca, and every HTTPS service takes its certificate from it", below.
+- **Decided (Ahmed, changed 2026-12-15):** the engine signs CA certificates only: one for each namespace's ACME service. Its HTTPS services take their certificates from that service, and serve a chain of three: the certificate, the ACME service's CA, then the intermediate. (2026-12-15)
+  - **Rejected:** the engine signing its services' certificates itself, with its intermediate (the form of 2026-12-14, never built), and before that straight from a root.
 - **Decided (Ahmed, on the lead's proposal):** `autark8s-dev ca show` prints the root, and `autark8s-dev ca rm` removes the engine's CA and the root from the trust store. The CA is made and the root installed when the first HTTPS service needs it, by no command. (2026-12-14)
 - **Decided (Ahmed):** the first build covers the system trust store only. Browsers on Debian and Ubuntu, which do not read it, wait until someone reports the need or we want it. (2026-12-14)
   - **Cost:** there a browser warns on a cluster's pages until the user trusts the root in it by hand.
@@ -185,6 +185,21 @@ A changed decision is edited in place. Its old form goes under "Rejected" only w
   - **Removing the dev platform** runs `autark8s-dev-netd --remove-roots` as root before the daemon is removed: it deletes every user's anchor and rebuilds the store. Removing the engine runs `ca rm` first.
   - **The unit:** the root daemon may write the trust store's folders only (`ReadWritePaths`), and its `UMask` is `0022`, since Debian's tool writes the bundle with the process's umask and every user must read it.
 - **Needs from autark8s:** a way to hand a private root to each part of a cluster that calls an HTTPS stand-in (#456, Q19; findings.md, "Which parts of autark8s need a private root").
+
+### The ACME service is step-ca, and every HTTPS service takes its certificate from it
+
+- **Decided (Ahmed):** the ACME service is built before object storage, and the engine's HTTPS services take their certificates from their namespace's ACME service, through ACME with the DNS-01 challenge, as cert-manager in a cluster does. (2026-12-15)
+  - **Why:** the services then prove the path a cluster takes.
+  - **Cost (the lead's objection, recorded):** an HTTPS service cannot start without its namespace's ACME service; the engine carries an ACME client; a service serves a chain of three.
+  - **Rejected:** the engine signing its services' certificates itself (the lead's recommendation).
+- **Decided (Ahmed, on the lead's recommendation):** (2026-12-15)
+  - **A certificate carries names only, no address.** An address needs a challenge on port 80 or 443 of that address, which a user's service cannot hold. A service is reached by a name in a zone of its namespace.
+  - **The ACME service's CA repeats the limit,** so step-ca itself refuses a name outside it.
+  - **A certificate lasts 30 days,** step-ca's default and its most. cert-manager renews its own. The engine asks again when a service starts with under 10 days left; a service that runs past its certificate's end without a start shows so in `service ls`.
+  - **Names:** the kind `acme`, started on demand by `service start acme --namespace <ns>`, on port 8443 of the namespace's first gateway.
+- **Proven (lead, from a spike):** step-ca with a handed CA below a root with no key, the limits through three levels, cert-manager at the pinned version, and the DNS-01 challenge against BIND with TSIG (findings.md, "step-ca below the engine's intermediate, tried").
+- **Open, for the build:** step-ca asks the resolver of its container, on port 53, for the challenge record, and takes no other. A namespace's DNS service listens on port 10053, and the root daemon's redirect serves the namespace's servers, not a container on the workstation.
+- **Needs from autark8s:** the issuer's ACME server and CA bundle as settings (#147), the `rfc2136` variant (#146), and trust for a private root in a cluster (#456).
 
 ## The root daemon
 

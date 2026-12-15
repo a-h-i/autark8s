@@ -11,13 +11,18 @@
 #                                        clusters and vSwitches, the admins' keys and the SOPS files;
 #                                        a variant other than uefi (vm.sh) brings its own host file
 #   tree_fixture <tree>                  the fixture that tree uses: its own commit's, or the working tree's
+#   tree_vars <tree>                     a file with the fixture's variables for that tree's playbooks, without a passphrase
+#   tree_secrets <tree>                  the tree's SOPS file
+#   tree_passphrase <tree>               the passphrase that file holds now
 #   tree_env <command...>                runs a command with the repo's tools and no ANSIBLE_ variable of the caller's
 #   tree_connection                      writes connection.yml, the variables that reach the VM's SSH
 #   tree_play <tree> <playbook> <log> [--apply]  that tree's playbook against the installed VM, through its `autark8s host` verb
 #                                        (its autark8s-ansible in an older tree),
 #                                        with the packages repo.sh built for that tree, when it built any
 # A tree's one SOPS file holds the VM's passphrase, encrypted to a key made for this run
-# ($HOST_VM_STATE/age.key), so the tree's scripts read it as they read a real host's.
+# ($HOST_VM_STATE/age.key), so the tree's scripts read it as they read a real host's. It is the only place that
+# holds it: an install replaces it there. A tree made for a VM of a built image starts with the file that
+# the image's install left ($HOST_VM_STATE/host.sops.yaml), or with $HOST_VM_PASSPHRASE when the image has none.
 
 # shellcheck disable=SC2154 # set by the script that sources this file
 make_tree() {
@@ -45,9 +50,13 @@ make_tree() {
   vars=ansible/inventory/host_vars/$HOST_VM_NAME.sops.yaml
   printf 'creation_rules:\n  - path_regex: ansible/inventory/host_vars/.*\\.sops\\.yaml$\n    age: %s\n' "$recipient" >"$tree/.sops.yaml"
   mkdir -p "$tree/ansible/inventory/host_vars"
-  sed -n 's/^luks_passphrase: /luks_passphrase: /p' "$fixture/vars.yml" \
-    | mise -C "$HOST_VM_TOOLS" exec -- sops --config "$tree/.sops.yaml" encrypt --filename-override "$vars" \
-      --input-type yaml --output-type yaml /dev/stdin >"$tree/$vars"
+  if [[ -s $HOST_VM_STATE/host.sops.yaml ]]; then
+    cp "$HOST_VM_STATE/host.sops.yaml" "$tree/$vars"
+  else
+    echo "luks_passphrase: $HOST_VM_PASSPHRASE" \
+      | mise -C "$HOST_VM_TOOLS" exec -- sops --config "$tree/.sops.yaml" encrypt --filename-override "$vars" \
+        --input-type yaml --output-type yaml /dev/stdin >"$tree/$vars"
+  fi
   collections=$cache/collections/$(sha256sum <"$tree/ansible/requirements.yml" | cut -c1-16)
   if [[ ! -d $collections/ansible_collections ]]; then
     echo "host-vm: installing the Ansible collections of $ref" >&2
@@ -68,6 +77,21 @@ tree_fixture() {
   else
     echo "$host_vm_dir/fixture"
   fi
+}
+
+# An older tree's fixture has a passphrase, which as an extra variable would win over the tree's SOPS file.
+tree_vars() {
+  local vars=$HOST_VM_STATE/vars-${1##*/}.yml
+  sed '/^luks_passphrase:/d' "$(tree_fixture "$1")/vars.yml" >"$vars"
+  echo "$vars"
+}
+
+tree_secrets() {
+  echo "$1/ansible/inventory/host_vars/$HOST_VM_NAME.sops.yaml"
+}
+
+tree_passphrase() {
+  tree_env sops decrypt --extract '["luks_passphrase"]' "$(tree_secrets "$1")"
 }
 
 tree_env() {
@@ -150,5 +174,5 @@ tree_play() {
   mapfile -t packages < <(repo_use "${tree##*/tree-}")
   tree_connection
   tree_exec "$tree" ansible "$playbook" "$HOST_VM_NAME" "$@" -- \
-    -e "@$(tree_fixture "$tree")/vars.yml" -e "@$HOST_VM_STATE/connection.yml" "${packages[@]}" >"$log" 2>&1
+    -e "@$(tree_vars "$tree")" -e "@$HOST_VM_STATE/connection.yml" "${packages[@]}" >"$log" 2>&1
 }

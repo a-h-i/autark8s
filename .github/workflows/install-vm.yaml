@@ -29,6 +29,7 @@ on:
       - cli/internal/component/**
       - cli/internal/homepath/**
       - cli/internal/kustomization/**
+      - cli/internal/openssh/**
       - cli/internal/project/**
       - cli/internal/release/**
       - cli/internal/secrets/**

@@ -26,7 +26,7 @@ import (
 // playVerb is a host verb that runs a playbook of the host collection.
 type playVerb struct {
 	name, playbook, short, long, example string
-	// install makes each host's missing passphrase before the real run, and answers the install's warnings with the yes.
+	// install gives each host a new passphrase before the real run, and answers the install's warnings with the yes.
 	install bool
 }
 
@@ -37,8 +37,10 @@ var playVerbs = []playVerb{
 		name: "install", playbook: "install", install: true,
 		short: "Install hosts from scratch, erasing every drive",
 		long: "Installs AlmaLinux on each host from whatever Linux it runs, its installed system or a provider's rescue system, as its host file describes it. **It erases every drive of the server.**\n\n" +
-			"The dry run prints, per host, the kickstart, the drives it would erase and what they hold, the VMs that run there, and what it found as refusals, warnings and information, and says which host gets its LUKS passphrase made, in `ansible/inventory/host_vars/<host>.sops.yaml`. " +
-			"In a terminal it then asks; outside one it installs only with `--apply`, which makes the missing passphrases and installs over running VMs. A host that is refused, or fails, leaves the others to finish.",
+			"The dry run prints, per host, the kickstart, the drives it would erase and what they hold, the VMs that run there, and what it found as refusals, warnings and information. " +
+			"In a terminal it then asks; outside one it installs only with `--apply`, which installs over running VMs. A host that is refused, or fails, leaves the others to finish.\n\n" +
+			"Every real install gives each host a new LUKS passphrase before it starts, in `ansible/inventory/host_vars/<host>.sops.yaml`, and the dry run says whose it would replace. " +
+			"Commit that file after the install: git's history is the only copy of the passphrase it replaced. `autark8s host passphrase <host>` prints the passphrase.",
 		example: "  autark8s host install host-1\n  autark8s host install host-1 host-2 --apply",
 	},
 	{
@@ -113,13 +115,21 @@ func checkHosts(root string, hosts []string) error {
 func runPlay(cmd *cobra.Command, session *interact.Session, v playVerb, root string, hosts, extra []string) error {
 	out := cmd.OutOrStdout()
 	play := func(check bool, args []string) error {
-		if v.install && !check {
-			if err := makePassphrases(out, root, hosts); err != nil {
-				return err
-			}
+		if !v.install || check {
+			return ansible.Run(cmd.Context(), ansible.Play{Root: root, Playbook: v.playbook, Hosts: hosts, Check: check, Args: args}, out, cmd.ErrOrStderr())
 		}
-		p := ansible.Play{Root: root, Playbook: v.playbook, Hosts: hosts, Check: check, Yes: v.install && !check, Args: args}
-		return ansible.Run(cmd.Context(), p, out, cmd.ErrOrStderr())
+		written, err := newPassphrases(out, root, hosts)
+		if err != nil {
+			return err
+		}
+		p := ansible.Play{Root: root, Playbook: v.playbook, Hosts: hosts, Yes: true, Args: args}
+		if err := ansible.Run(cmd.Context(), p, out, cmd.ErrOrStderr()); err != nil {
+			return err
+		}
+		for _, path := range written {
+			fmt.Fprintf(out, "commit %s: git's history is the only copy of the passphrase it replaced\n", report.Path(root, path))
+		}
+		return nil
 	}
 	if apply, _ := cmd.Flags().GetBool("apply"); apply {
 		return play(false, extra)
@@ -153,11 +163,11 @@ func runPlay(cmd *cobra.Command, session *interact.Session, v playVerb, root str
 	return play(false, extra)
 }
 
-// planPassphrases says which passphrases the install would make, and returns their hosts.
+// planPassphrases says which passphrases the install would make or replace, and returns the hosts that have none yet.
 func planPassphrases(w io.Writer, root string, hosts []string) ([]string, error) {
 	var made []string
 	for _, h := range hosts {
-		planned, err := project.PlanPassphrase(root, h)
+		planned, err := project.PlanNewPassphrase(root, h)
 		if err != nil {
 			return nil, err
 		}
@@ -167,6 +177,7 @@ func planPassphrases(w io.Writer, root string, hosts []string) ([]string, error)
 		case project.PassphraseAdded:
 			fmt.Fprintf(w, "would change %s: %s's LUKS passphrase\n", report.Path(root, planned.Path), h)
 		default:
+			fmt.Fprintf(w, "would replace the passphrase of %s in %s\n", h, report.Path(root, planned.Path))
 			continue
 		}
 		made = append(made, h)
@@ -174,13 +185,16 @@ func planPassphrases(w io.Writer, root string, hosts []string) ([]string, error)
 	return made, nil
 }
 
-func makePassphrases(w io.Writer, root string, hosts []string) error {
+// newPassphrases gives each host a new passphrase and returns the files it wrote.
+func newPassphrases(w io.Writer, root string, hosts []string) ([]string, error) {
+	var written []string
 	for _, h := range hosts {
-		made, err := project.HostPassphrase(root, h)
-		report.Passphrase(w, root, made)
+		made, err := project.NewPassphrase(root, h)
 		if err != nil {
-			return err
+			return written, err
 		}
+		report.Passphrase(w, root, made)
+		written = append(written, made.Path)
 	}
-	return nil
+	return written, nil
 }
