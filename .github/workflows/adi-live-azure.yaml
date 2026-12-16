@@ -74,8 +74,10 @@ jobs:
           set -o pipefail
           umask 077
           export AZURE_FEDERATED_TOKEN_FILE=$RUNNER_TEMP/oidc-token
-          trap 'rm -f "$AZURE_FEDERATED_TOKEN_FILE"' EXIT
-          curl -fsS --retry 3 -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+          trap 'rm -f "$RUNNER_TEMP/oidc-request" "$AZURE_FEDERATED_TOKEN_FILE"' EXIT
+          # In a file, the request's token is not in curl's arguments, which every process can read.
+          printf 'Authorization: Bearer %s\n' "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" >"$RUNNER_TEMP/oidc-request"
+          curl -fsS --retry 3 -H @"$RUNNER_TEMP/oidc-request" \
             "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=api://AzureADTokenExchange" \
             | jq -er .value >"$AZURE_FEDERATED_TOKEN_FILE"
           "$RUNNER_TEMP/adi-live" -test.run '^TestLive$' -test.v -test.timeout 40m
