@@ -316,7 +316,7 @@ func TestTheGitServiceKeepsItsHostKeyAndRepositoriesAcrossRestarts(t *testing.T)
 	if again := w.startGit("dev"); again.KnownHosts != s.KnownHosts {
 		t.Errorf("after a start the host key is %q", again.KnownHosts)
 	}
-	w.netd.reboot()
+	w.insides.reboot()
 	w.machines.reboot()
 	w.containers.reboot()
 	w.restart()
@@ -339,7 +339,7 @@ func TestANetworkMadeAgainUnderARunningGitServiceRestartsIt(t *testing.T) {
 	w.mustCreate("dev", "198.51.100.1/24")
 	w.startGit("dev")
 	w.mustRepo("dev", "app")
-	w.netd.reboot()
+	w.insides.reboot()
 	if _, err := w.client.MakeNetwork(ctxTests, "dev"); err != nil {
 		t.Fatal(err)
 	}
@@ -578,7 +578,7 @@ func TestAFailingGitServiceLeavesItsNamespaceRunning(t *testing.T) {
 	w.mustCreate("dev", "198.51.100.1/24")
 	w.startGit("dev")
 	s := w.mustServer(w.spec("dev", "web", "198.51.100.10"))
-	w.netd.reboot()
+	w.insides.reboot()
 	w.machines.reboot()
 	w.containers.reboot()
 	delete(w.containers.images, GitImage)
@@ -663,7 +663,7 @@ func TestStoppingAFailedGitServiceClearsItsFailure(t *testing.T) {
 	w := newWorld(t)
 	w.mustCreate("dev", "198.51.100.1/24")
 	w.startGit("dev")
-	w.netd.reboot()
+	w.insides.reboot()
 	w.containers.reboot()
 	delete(w.containers.images, GitImage)
 	if _, err := w.client.MakeNetwork(ctxTests, "dev"); err != nil {

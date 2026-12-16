@@ -174,7 +174,7 @@ func TestAResetThatFailsInPlaceCutsThePowerThenStartsAgain(t *testing.T) {
 func TestAStartRunsTheVMOnTheServersFiles(t *testing.T) {
 	v, m := newVMs(t, time.Second)
 	spec := protocol.ServerSpec{MemoryMiB: 1024, CPUs: 1, MAC: "02:00:00:00:00:01", Drives: []protocol.Drive{{Type: protocol.DriveNVMe, CapacityGiB: 1}}}
-	err := v.Start(context.Background(), "srv-0001", spec, "a8s7h0")
+	err := v.Start(context.Background(), "srv-0001", spec, "a8s7h0", Entry{})
 	if code(err) != protocol.CodeConflict || !strings.Contains(err.Error(), "server srv-0001 lacks its firmware variables") {
 		t.Fatalf("a start without firmware variables: %v", err)
 	}
@@ -184,7 +184,7 @@ func TestAStartRunsTheVMOnTheServersFiles(t *testing.T) {
 	if err := os.WriteFile(v.files.vars("srv-0001"), make([]byte, 1024), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := v.Start(context.Background(), "srv-0001", spec, "a8s7h0"); err != nil {
+	if err := v.Start(context.Background(), "srv-0001", spec, "a8s7h0", Entry{}); err != nil {
 		t.Fatal(err)
 	}
 	vm, running := m.vm(unit("srv-0001"))

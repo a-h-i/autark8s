@@ -77,7 +77,7 @@ func TestAnAnswerIsNotADialError(t *testing.T) {
 	go func() { _ = server.Serve(listener) }()
 	defer server.Close()
 
-	err = NewNetClient(path).RemoveNetwork(context.Background(), 0)
+	err = NewNetClient(path).RemoveLink(context.Background(), "dev")
 	var answer *Error
 	var unreached *DialError
 	if !errors.As(err, &answer) || answer.Code != CodeConflict || errors.As(err, &unreached) {
@@ -102,9 +102,39 @@ func TestAFailureAfterTheSocketOpenedIsNotADialError(t *testing.T) {
 		}
 	}()
 
-	err = NewNetClient(path).RemoveNetwork(context.Background(), 0)
+	err = NewNetClient(path).RemoveLink(context.Background(), "dev")
 	var unreached *DialError
 	if err == nil || errors.As(err, &unreached) {
 		t.Errorf("got %#v, want a failure that is not a DialError", err)
+	}
+}
+
+func TestARequestWithADescriptorIsSentThoughTheDaemonClosesOnceItHasReadIt(t *testing.T) {
+	path := socketPath(t)
+	listener, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = conn.Read(make([]byte, 64))
+			_ = conn.Close()
+		}
+	}()
+	for range 5000 {
+		conn, err := net.Dial("unix", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n, err := (&passingConn{UnixConn: conn.(*net.UnixConn), file: os.Stdin}).Write([]byte("a request"))
+		if err != nil || n != len("a request") {
+			t.Fatalf("sent %d bytes: %v", n, err)
+		}
+		_ = conn.Close()
 	}
 }

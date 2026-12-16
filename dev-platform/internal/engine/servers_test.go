@@ -15,7 +15,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -108,7 +107,7 @@ func size(t *testing.T, path string) int64 {
 
 func TestServerCreateListStopStartRemove(t *testing.T) {
 	w := newWorld(t)
-	ns := w.mustCreate("dev", "198.51.100.1/24")
+	w.mustCreate("dev", "198.51.100.1/24")
 	s := w.mustServer(w.spec("dev", "web-1", "198.51.100.10"))
 	if s.State != protocol.ServerCreated || s.VM != protocol.VMRunning || !strings.HasPrefix(s.ID, "srv-") ||
 		s.Unit != "autark8s-dev-"+s.ID+".service" || s.Gateway != netip.MustParsePrefix("198.51.100.1/24") || s.Resolver != netip.MustParseAddr("198.51.100.1") {
@@ -138,7 +137,7 @@ func TestServerCreateListStopStartRemove(t *testing.T) {
 		t.Fatalf("the seed: %v, %v", meta, uplink)
 	}
 	vm, _ := w.machines.vm(unit(s.ID))
-	tap := "tap,id=uplink,ifname=a8s" + strconv.Itoa(ns.Network) + "-h0,script=no,downscript=no"
+	tap := "tap,id=uplink,ifname=br0-h0,script=no,downscript=no"
 	for _, want := range []string{tap, "virtio-net-pci,netdev=uplink,mac=" + s.MAC, "2048M",
 		"file=" + filepath.Join(dir, "seed.iso") + ",if=none,id=seed,format=raw,readonly=on,media=cdrom",
 		"file," + "id=console,path=" + filepath.Join(dir, "console.log") + ",append=on"} {
@@ -146,8 +145,11 @@ func TestServerCreateListStopStartRemove(t *testing.T) {
 			t.Fatalf("QEMU's arguments lack %q: %q", want, vm.args)
 		}
 	}
-	if w.netd.uplinkCount() != 1 {
-		t.Fatalf("the network daemon holds %d uplinks", w.netd.uplinkCount())
+	if vm.in.Unit != holderUnit("dev") || s.Uplink != "br0-h0" {
+		t.Fatalf("the VM is in %+v, on the uplink %s", vm.in, s.Uplink)
+	}
+	if w.insides.uplinkCount() != 1 {
+		t.Fatalf("%d uplinks", w.insides.uplinkCount())
 	}
 
 	listed := w.listServers("")
@@ -180,8 +182,8 @@ func TestServerCreateListStopStartRemove(t *testing.T) {
 			t.Fatalf("remove: %v", err)
 		}
 	}
-	if _, running := w.machines.vm(unit(s.ID)); running || w.netd.uplinkCount() != 0 || len(w.listServers("")) != 0 {
-		t.Fatalf("left after remove: unit %v, %d uplinks, %+v", running, w.netd.uplinkCount(), w.listServers(""))
+	if _, running := w.machines.vm(unit(s.ID)); running || w.insides.uplinkCount() != 0 || len(w.listServers("")) != 0 {
+		t.Fatalf("left after remove: unit %v, %d uplinks, %+v", running, w.insides.uplinkCount(), w.listServers(""))
 	}
 	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("the server's folder is left: %v", err)
@@ -219,8 +221,8 @@ func TestAFailedServerIsListedSoAndStartsAgain(t *testing.T) {
 
 func TestServersOfTwoNamespacesSideBySide(t *testing.T) {
 	w := newWorld(t)
-	a := w.mustCreate("a", "198.51.100.1/24")
-	b := w.mustCreate("b", "203.0.113.1/24")
+	w.mustCreate("a", "198.51.100.1/24")
+	w.mustCreate("b", "203.0.113.1/24")
 	sa := w.mustServer(w.spec("a", "web", "198.51.100.10"))
 	sb := w.mustServer(w.spec("b", "web", "203.0.113.10"))
 	if listed := w.listServers("a"); len(listed) != 1 || listed[0].ID != sa.ID {
@@ -235,15 +237,12 @@ func TestServersOfTwoNamespacesSideBySide(t *testing.T) {
 	if _, running := w.machines.vm(unit(sa.ID)); running || w.files(sa.ID) != nil {
 		t.Fatalf("a's server is left: running %v, files %v", running, w.files(sa.ID))
 	}
-	if _, ok := w.netd.network(a.Network); ok {
-		t.Fatal("a's network is left")
-	}
 	listed := w.listServers("")
-	if len(listed) != 1 || listed[0].ID != sb.ID || listed[0].VM != protocol.VMRunning || len(w.files(sb.ID)) != 5 || w.netd.uplinkCount() != 1 {
-		t.Fatalf("b's server after removing a: %+v, files %v, %d uplinks", listed, w.files(sb.ID), w.netd.uplinkCount())
+	if len(listed) != 1 || listed[0].ID != sb.ID || listed[0].VM != protocol.VMRunning || len(w.files(sb.ID)) != 5 || w.insides.uplinkCount() != 1 {
+		t.Fatalf("b's server after removing a: %+v, files %v, %d uplinks", listed, w.files(sb.ID), w.insides.uplinkCount())
 	}
-	if _, ok := w.netd.network(b.Network); !ok {
-		t.Fatal("b's network is gone")
+	if held := w.insides.names(); !slices.Equal(held, []string{"b"}) {
+		t.Fatalf("the networks left: %v", held)
 	}
 }
 
@@ -547,7 +546,8 @@ func TestNextRequestFinishesACutOffCreate(t *testing.T) {
 			w := newWorld(t)
 			w.mustCreate("dev", "198.51.100.1/24")
 			spec := w.spec("dev", "web", "198.51.100.10")
-			w.images.stall, w.netd.uplinkStall = cut == "copy", cut == "uplink"
+			w.images.stall = cut == "copy"
+			w.insides.stallOn("SetUplink", cut == "uplink")
 			ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 			defer cancel()
 			if _, err := w.engine.CreateServer(ctx, spec); err == nil {
@@ -555,9 +555,7 @@ func TestNextRequestFinishesACutOffCreate(t *testing.T) {
 			}
 			w.restart()
 			w.images.stall = false
-			w.netd.mu.Lock()
-			w.netd.uplinkStall = false
-			w.netd.mu.Unlock()
+			w.insides.stallOn("SetUplink", false)
 			listed := w.listServers("dev")
 			if len(listed) != 1 || listed[0].VM != protocol.VMStopped {
 				t.Fatalf("listed after the cut: %+v", listed)
@@ -596,10 +594,10 @@ func TestNextRemoveFinishesACutOffRemove(t *testing.T) {
 	w.mustCreate("dev", "198.51.100.1/24")
 	spec := w.spec("dev", "web", "198.51.100.10")
 	s := w.mustServer(spec)
-	w.netd.uplinkRemoveFailure = &protocol.Error{Code: protocol.CodeInternal, Message: "ip: failed"}
+	w.insides.failNext("RemoveUplink")
 	err := w.client.RemoveServer(context.Background(), s.ID)
-	if source(err) != protocol.SourceNetd {
-		t.Fatalf("a remove the network daemon failed: %v", err)
+	if code(err) != protocol.CodeInternal {
+		t.Fatalf("a remove whose uplink stays: %v", err)
 	}
 	w.restart()
 	listed := w.listServers("")
@@ -615,8 +613,8 @@ func TestNextRemoveFinishesACutOffRemove(t *testing.T) {
 	if err := w.client.RemoveServer(context.Background(), s.ID); err != nil {
 		t.Fatal(err)
 	}
-	if len(w.listServers("")) != 0 || w.netd.uplinkCount() != 0 || w.files(s.ID) != nil {
-		t.Fatalf("left: %+v, %d uplinks, files %v", w.listServers(""), w.netd.uplinkCount(), w.files(s.ID))
+	if len(w.listServers("")) != 0 || w.insides.uplinkCount() != 0 || w.files(s.ID) != nil {
+		t.Fatalf("left: %+v, %d uplinks, files %v", w.listServers(""), w.insides.uplinkCount(), w.files(s.ID))
 	}
 }
 
@@ -636,27 +634,27 @@ func TestStartAfterARebootMakesTheNetworkAgain(t *testing.T) {
 	w := newWorld(t)
 	w.mustCreate("dev", "198.51.100.1/24")
 	s := w.mustServer(w.spec("dev", "web", "198.51.100.10"))
-	w.netd.reboot()
+	w.insides.reboot()
 	w.machines.reboot()
 	w.restart()
 	if listed := w.listServers("dev"); listed[0].VM != protocol.VMStopped {
 		t.Fatalf("listed after a reboot: %+v", listed[0])
 	}
 	started, err := w.client.StartServer(context.Background(), s.ID)
-	if err != nil || started.VM != protocol.VMRunning || len(w.netd.mine()) != 1 || w.netd.uplinkCount() != 1 {
-		t.Fatalf("started: %+v, %v; networks %v, %d uplinks", started, err, w.netd.mine(), w.netd.uplinkCount())
+	if err != nil || started.VM != protocol.VMRunning || len(w.insides.names()) != 1 || w.insides.uplinkCount() != 1 {
+		t.Fatalf("started: %+v, %v; networks %v, %d uplinks", started, err, w.insides.names(), w.insides.uplinkCount())
 	}
 }
 
 func TestRemovingANamespaceWhoseServerCannotBeRemovedKeepsIt(t *testing.T) {
 	w := newWorld(t)
-	ns := w.mustCreate("dev", "198.51.100.1/24")
+	w.mustCreate("dev", "198.51.100.1/24")
 	w.mustServer(w.spec("dev", "web", "198.51.100.10"))
-	w.netd.uplinkRemoveFailure = &protocol.Error{Code: protocol.CodeInternal, Message: "ip: failed"}
+	w.insides.failNext("RemoveUplink")
 	if err := w.client.RemoveNamespace(context.Background(), "dev"); err == nil {
 		t.Fatal("the namespace was removed")
 	}
-	if _, ok := w.netd.network(ns.Network); !ok || len(w.list()) != 1 {
+	if len(w.insides.names()) != 1 || len(w.list()) != 1 {
 		t.Fatal("the network or the namespace went before its server")
 	}
 	if err := w.client.RemoveNamespace(context.Background(), "dev"); err != nil || len(w.list()) != 0 || len(w.listServers("")) != 0 {
@@ -708,16 +706,14 @@ func TestTheSameRequestAgainAnswersTheServer(t *testing.T) {
 
 func TestNoServerInANamespaceStillBeingCreated(t *testing.T) {
 	w := newWorld(t)
-	w.netd.stall = true
+	w.netd.setStall(true)
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
 	if _, err := w.engine.Create(ctx, "dev", protocol.NamespaceSpec{Gateways: prefixes("198.51.100.1/24")}); err == nil {
 		t.Fatal("a create the network daemon never answered succeeded")
 	}
 	w.restart()
-	w.netd.mu.Lock()
-	w.netd.stall = false
-	w.netd.mu.Unlock()
+	w.netd.setStall(false)
 	_, err := w.client.CreateServer(context.Background(), w.spec("dev", "", "198.51.100.10"))
 	if code(err) != protocol.CodeConflict || !strings.Contains(err.Error(), "namespace up dev") {
 		t.Fatalf("a server in a namespace being created: %v", err)
@@ -726,30 +722,6 @@ func TestNoServerInANamespaceStillBeingCreated(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.mustServer(w.spec("dev", "", "198.51.100.10"))
-}
-
-func TestAfterARebootOnANumberAnotherUserTookTheServerMoves(t *testing.T) {
-	w := newWorld(t)
-	ns := w.mustCreate("dev", "198.51.100.1/24")
-	moving := w.mustServer(w.spec("dev", "moving", "198.51.100.10"))
-	removed := w.mustServer(w.spec("dev", "removed", "198.51.100.11"))
-	w.netd.reboot()
-	w.machines.reboot()
-	w.netd.set(ns.Network, fakeNetwork{owner: other})
-	w.restart()
-	if err := w.client.RemoveServer(context.Background(), removed.ID); err != nil {
-		t.Fatalf("removing a server whose network number another user holds: %v", err)
-	}
-	started, err := w.client.StartServer(context.Background(), moving.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	moved := w.list()[0].Network
-	tap := "a8s" + strconv.Itoa(moved) + "-h0"
-	vm, _ := w.machines.vm(unit(moving.ID))
-	if moved == ns.Network || started.Uplink != tap || !w.machines.holds(tap) || !slices.Contains(vm.args, "tap,id=uplink,ifname="+tap+",script=no,downscript=no") {
-		t.Fatalf("after the move from network %d: %+v on network %d, QEMU's arguments %q", ns.Network, started, moved, vm.args)
-	}
 }
 
 func TestOtherRequestsGoOnWhileAnImageIsCopied(t *testing.T) {
@@ -822,8 +794,8 @@ func TestAResetWhoseQMPSocketDoesNotAnswerCutsThePowerAndStartsAgain(t *testing.
 		t.Fatalf("reset: %+v, %v", reset, err)
 	}
 	after, _ := w.machines.vm(unit(a.ID))
-	if w.machines.shutdowns != 0 || w.machines.kills != 1 || w.machines.starts != 3 || !slices.Equal(after.args, before.args) || w.netd.uplinkCount() != 2 {
-		t.Fatalf("%d shutdowns, %d kills, %d starts, %d uplinks; args %q", w.machines.shutdowns, w.machines.kills, w.machines.starts, w.netd.uplinkCount(), after.args)
+	if w.machines.shutdowns != 0 || w.machines.kills != 1 || w.machines.starts != 3 || !slices.Equal(after.args, before.args) || w.insides.uplinkCount() != 2 {
+		t.Fatalf("%d shutdowns, %d kills, %d starts, %d uplinks; args %q", w.machines.shutdowns, w.machines.kills, w.machines.starts, w.insides.uplinkCount(), after.args)
 	}
 	if _, running := w.machines.vm(unit(b.ID)); !running {
 		t.Fatal("b stopped")
@@ -869,7 +841,7 @@ func TestAResetOfAServerBeingCreatedOrRemovedIsRefused(t *testing.T) {
 		t.Fatalf("a reset of a server being created: %v", err)
 	}
 	removing := w.mustServer(w.spec("dev", "", "198.51.100.11"))
-	w.netd.uplinkRemoveFailure = &protocol.Error{Code: protocol.CodeInternal, Message: "ip: failed"}
+	w.insides.failNext("RemoveUplink")
 	if err := w.client.RemoveServer(context.Background(), removing.ID); err == nil {
 		t.Fatal("a remove the network daemon failed succeeded")
 	}
@@ -1009,4 +981,18 @@ func TestTheRequestsThatMayCopyAnImageWorkLongest(t *testing.T) {
 		t.Fatal(err)
 	}
 	near("start", copyTimeout)
+}
+
+func TestAServerThatRunsOnANetworkThatIsGoneIsStartedOnTheNewOne(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	s := w.mustServer(w.spec("dev", "web", "198.51.100.10"))
+	w.insides.reboot()
+	started, err := w.client.StartServer(context.Background(), s.ID)
+	if err != nil || started.VM != protocol.VMRunning {
+		t.Fatalf("started: %+v, %v", started, err)
+	}
+	if w.machines.kills != 1 || w.machines.starts != 2 || w.insides.uplinkCount() != 1 {
+		t.Fatalf("%d kills, %d starts, %d uplinks", w.machines.kills, w.machines.starts, w.insides.uplinkCount())
+	}
 }

@@ -59,7 +59,6 @@ func fakeEngine(t *testing.T, handler func(w http.ResponseWriter, r *http.Reques
 
 var dev = protocol.Namespace{
 	Name:          "dev",
-	Network:       3,
 	Gateways:      []netip.Prefix{netip.MustParsePrefix("198.51.100.1/24"), netip.MustParsePrefix("203.0.113.1/28")},
 	State:         protocol.NamespaceCreated,
 	NetworkExists: true,
@@ -90,13 +89,13 @@ func TestCreateTakesGatewaysAfterTheName(t *testing.T) {
 		t.Fatalf("sent %+v", *requests)
 	}
 	lines := strings.Split(strings.TrimSpace(stdout), "\n")
-	if len(lines) != 2 || strings.Join(strings.Fields(lines[1]), " ") != "dev 3 198.51.100.1/24,203.0.113.1/28 dev.u1000.autark8s.internal up" {
+	if len(lines) != 2 || strings.Join(strings.Fields(lines[1]), " ") != "dev 198.51.100.1/24,203.0.113.1/28 dev.u1000.autark8s.internal up" {
 		t.Fatalf("printed:\n%s", stdout)
 	}
 }
 
 func TestListPrintsTheTableOrJSON(t *testing.T) {
-	creating := protocol.Namespace{Name: "b", Network: 4, Gateways: dev.Gateways[:1], State: protocol.NamespaceCreating}
+	creating := protocol.Namespace{Name: "b", Gateways: dev.Gateways[:1], State: protocol.NamespaceCreating}
 	down := dev
 	down.Name, down.NetworkExists = "c", false
 	fakeEngine(t, answer(protocol.NamespaceList{Namespaces: []protocol.Namespace{dev, creating, down}}))
@@ -298,7 +297,7 @@ var web = protocol.Server{
 		SSHKeys: []string{"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGtest me@example"},
 	},
 	Gateway: netip.MustParsePrefix("198.51.100.1/24"), State: protocol.ServerCreated, VM: protocol.VMRunning,
-	Unit: "autark8s-dev-srv-7f3a.service", Uplink: "a8s3-h0", Files: "/state/servers/srv-7f3a",
+	Unit: "autark8s-dev-srv-7f3a.service", Uplink: "br0-h0", Files: "/state/servers/srv-7f3a",
 }
 
 func TestServerCreateSendsTheRequest(t *testing.T) {
@@ -402,7 +401,7 @@ var private = protocol.ProviderVSwitch{
 		Namespace: "dev", Name: "private", VLAN: 4000,
 		Gateways: []netip.Prefix{netip.MustParsePrefix("192.0.2.1/25"), netip.MustParsePrefix("192.0.2.129/26")},
 	},
-	State: protocol.VSwitchCreated, Servers: []string{"srv-7f3a", "srv-0001"}, Interface: "a8s3.4000",
+	State: protocol.VSwitchCreated, Servers: []string{"srv-7f3a", "srv-0001"}, Interface: "br0.4000",
 }
 
 func TestVSwitchCreateSendsTheRequest(t *testing.T) {
@@ -447,7 +446,7 @@ func TestVSwitchShowNamesItsServers(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(private)
 	})
 	_, stdout, _ := cli("vswitch", "show", "vsw-91c2")
-	for _, want := range []string{"VLAN:       4000", "Gateway:    192.0.2.129/26", "Interface:  a8s3.4000",
+	for _, want := range []string{"VLAN:       4000", "Gateway:    192.0.2.129/26", "Interface:  br0.4000",
 		"Server:     srv-7f3a, web-1, 198.51.100.10", "Server:     srv-0001\n"} {
 		if !strings.Contains(stdout, want) {
 			t.Fatalf("printed no %q:\n%s", want, stdout)

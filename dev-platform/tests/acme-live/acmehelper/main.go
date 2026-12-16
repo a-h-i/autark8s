@@ -3,13 +3,13 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // Command acmehelper is the ACME service's live proof's ACME client, TLS server and prober. It trusts what the system
-// trusts, and is told of no CA. With ACME_AT set, it reaches every name at that address and port, as a client does while
-// the workstation does not resolve the namespace's names. Every key it makes is a throwaway, and none is printed. Usage:
+// trusts, and is told of no CA. Every key it makes is a throwaway, and none is printed. Usage:
 //
 //	acmehelper issue <directory> <server> <zone> <key file> <out> <name...>   get a certificate, proving each name with nsupdate; write <out>.pem and <out>.key
 //	acmehelper unproven <directory> <name...>                                 ask for a certificate and write no record; fail when one is issued
 //	acmehelper refused <directory> <server> <zone> <key file> <name...>       prove each name, and fail unless the service then refuses the certificate; email:<address>, uri:<uri> and ip:<address> are in the request alone, not in the order
-//	acmehelper takeover <directory> <seconds> <name> <address...>             answer on each address as another user would, and ask for a certificate over and over; fail when one is issued, a challenge is looked up there, or no query came at all
+//	acmehelper takeover <directory> <seconds> <name> <address...>             answer on each address as another user would, whether or not the workstation holds it, and ask for a certificate over and over; fail when one is issued, a challenge is looked up there, anything but a query for a name under control. came, or none of those did
+//	acmehelper bind <address>                                                 listen on an address over UDP and over TCP as any program does; fail when either is refused
 //	acmehelper enter <pid>                                                    open the network of a process, as entering it takes
 //	acmehelper register <directory> <account>                                 make an account, and write its key to <account>
 //	acmehelper known <directory> <account>                                    fail unless the service knows the account whose key <account> holds
@@ -47,7 +47,6 @@ import (
 
 func main() {
 	log.SetFlags(0)
-	http.DefaultTransport.(*http.Transport).DialContext = dial
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	args := os.Args[1:]
@@ -66,6 +65,8 @@ func main() {
 		}
 	case len(args) == 2 && args[0] == "enter":
 		err = enter(args[1])
+	case len(args) == 2 && args[0] == "bind":
+		err = bind(args[1])
 	case len(args) == 3 && args[0] == "register":
 		err = register(ctx, args[1], args[2])
 	case len(args) == 3 && args[0] == "known":
@@ -81,14 +82,6 @@ func main() {
 	if err != nil {
 		log.Fatalf("acmehelper: %v", err)
 	}
-}
-
-// dial connects to ACME_AT in place of any other address when it is set.
-func dial(ctx context.Context, network, address string) (net.Conn, error) {
-	if at := os.Getenv("ACME_AT"); at != "" {
-		address = at
-	}
-	return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, network, address)
 }
 
 func newKey() *ecdsa.PrivateKey {

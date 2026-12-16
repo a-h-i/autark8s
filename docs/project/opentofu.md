@@ -40,14 +40,14 @@ The first cluster's bucket becomes the project's default, `state.default.s3` in 
 
 ## The credentials
 
-Each file is made with empty values, then filled in with the `sops edit` command the script prints:
+`autark8s cluster add` writes each file with empty values. Fill them in with the `sops edit` commands it prints:
 
 ```sh
-autark8s-secret-skeleton tofu/clusters/<cluster>/backend.sops.yaml access_key_id secret_access_key
-autark8s-secret-skeleton tofu/clusters/<cluster>/dns.sops.yaml access_key_id secret_access_key
+sops edit tofu/clusters/<cluster>/backend.sops.yaml
+sops edit tofu/clusters/<cluster>/dns.sops.yaml
 ```
 
-- **`backend.sops.yaml`:** skip it if your store needs no keys from `autark8s`.
+- **`backend.sops.yaml`:** the `access_key_id` and `secret_access_key` of the state's bucket. Delete the file if your store needs no keys from `autark8s`.
 - **`dns.sops.yaml`, with Route 53:** the access key of an IAM user that may change the zone. It needs `route53:ChangeResourceRecordSets`, `route53:ListResourceRecordSets` and `route53:GetHostedZone` on the zone, and `route53:GetChange`. The state bucket's keys are never used for DNS.
 - **`dns.sops.yaml`, with Azure DNS:** a service principal's `tenant_id`, `subscription_id`, `client_id` and `client_secret`.
 - **The API's name** is the cluster's `api_hostname` in its topology file, by [convention](../../design/ingress.md#5-names) `k8s.<cluster>.<DNS_DOMAIN>`, in a zone that must already exist.

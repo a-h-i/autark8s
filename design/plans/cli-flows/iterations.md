@@ -1,6 +1,6 @@
 # One `autark8s` command: iterations
 
-The outline of [the plan](README.md), in the order it is built. Nothing here is built yet.
+The outline of [the plan](README.md), in the order it is built. Iterations 1 to 4 are built; 5 to 9 are not.
 
 - **The order follows the first flow:** `init`, a host, a cluster, its VMs, its bootstrap. Hetzner and the wider sync aren't on it, so they come last.
 - **One release:** every iteration ships in v0.2.0. Each iteration removes the commands and scripts it replaces, and changes their callers, tests and docs; no alias is kept.

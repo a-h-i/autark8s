@@ -75,9 +75,6 @@ func TestStartingTheRegistryMakesTheACMEServiceAndServesItsCertificateAtItsName(
 	if at := w.containers.s3.point("registry." + devSuffix); at != netip.MustParseAddr("198.51.100.1") {
 		t.Errorf("its name is at %v", at)
 	}
-	if network := w.ownNetwork(devRegistryUnit); network == nil || !slices.Equal(network.TCP, []netip.AddrPort{netip.MustParseAddrPort("198.51.100.1:5000")}) || len(network.UDP) != 0 {
-		t.Errorf("the workstation reaches it at %+v", network)
-	}
 	if again := w.startRegistry("dev"); len(again.Made) != 0 || w.containers.zot.starts != 1 {
 		t.Errorf("started again it says it made %v, after %d starts of its container", again.Made, w.containers.zot.starts)
 	}
@@ -134,7 +131,7 @@ func TestTheRegistrysCredentialAndFilesOutlastARestartAndGoWithTheService(t *tes
 	w.stopService(protocol.ServiceRegistry)
 	w.startRegistry("dev")
 	same("after a stop and a start")
-	w.netd.reboot()
+	w.insides.reboot()
 	w.containers.reboot()
 	if _, err := w.client.MakeNetwork(ctxTests, "dev"); err != nil {
 		t.Fatal(err)
@@ -171,10 +168,10 @@ func TestTheRegistrysPasswordIsShownOnlyByShow(t *testing.T) {
 		texts[name] = string(text)
 	}
 	w.stopService(protocol.ServiceRegistry)
-	w.containers.taken[netip.MustParseAddrPort("198.51.100.1:5000")] = true
+	w.containers.startFailure, w.containers.failing = &protocol.Error{Code: protocol.CodeInternal, Message: "systemd-run could not start it"}, RegistryImage
 	_, failure := w.client.StartService(ctxTests, "dev", protocol.ServiceRegistry)
-	if code(failure) != protocol.CodeConflict {
-		t.Fatalf("a start on a taken port: %v", failure)
+	if failure == nil {
+		t.Fatal("the start did not fail")
 	}
 	texts["a failure"] = failure.Error()
 	for what, text := range texts {
@@ -193,14 +190,5 @@ func TestARunningRegistryWhoseUserFileIsAnotherTakesTheCredentialAgain(t *testin
 	}
 	if s := w.startRegistry("dev"); s.State != protocol.ServiceRunning || w.containers.zot.starts != 2 {
 		t.Errorf("it is %s after %d starts", s.State, w.containers.zot.starts)
-	}
-}
-
-func TestOnlyAContainerThatCallsOutLooksNamesUpAtTheWorkstation(t *testing.T) {
-	for outward, resolver := range map[bool]string{false: "--dns=127.0.0.1", true: "--dns=" + ownResolver} {
-		options := networkOptions(Container{Network: &OwnNetwork{Outward: outward}})
-		if !slices.Contains(options, resolver) {
-			t.Errorf("outward %t: %v", outward, options)
-		}
 	}
 }

@@ -84,9 +84,8 @@ func registryName(suffix string) string { return registryLabel + "." + suffix }
 // registryUser is the one user of a namespace's registry: no secret, and the same each time the registry is made.
 func registryUser(namespace string) string { return "autark8s-dev-" + namespace }
 
-// registryContainer runs zot on a network of its own that brings it the registry's port alone, and from which it
-// reaches the registries it mirrors.
-func registryContainer(folder string, ns namespaceRecord) Container {
+// registryContainer runs zot, which looks the registries it mirrors up at the workstation's resolver.
+func registryContainer(folder string) Container {
 	return Container{
 		Image: RegistryImage,
 		Mounts: []Mount{
@@ -94,13 +93,13 @@ func registryContainer(folder string, ns namespaceRecord) Container {
 			{Host: filepath.Join(folder, "data"), Path: registryDataDir},
 		},
 		Command: []string{"/usr/local/bin/zot-linux-amd64", "serve", registryConfDir + "/" + registryConfigFile},
-		Network: &OwnNetwork{TCP: []netip.AddrPort{registryAddress(ns)}, Outward: true},
+		Outward: true,
 	}
 }
 
-// registryConfig is zot's configuration: everyone reads, one user writes outside the mirrors' paths, and no one writes
+// registryConfig is zot's configuration: it listens on one address alone, everyone reads, one user writes outside the mirrors' paths, and no one writes
 // under them. Its one extension is the mirrors.
-func registryConfig(user string) (string, error) {
+func registryConfig(at netip.AddrPort, user string) (string, error) {
 	read := []string{"read"}
 	access := map[string]any{"**": map[string]any{"anonymousPolicy": read, "defaultPolicy": read,
 		"policies": []any{map[string]any{"users": []string{user}, "actions": []string{"read", "create", "update", "delete"}}}}}
@@ -129,7 +128,7 @@ func registryConfig(user string) (string, error) {
 			"subPaths": stores,
 		},
 		"http": map[string]any{
-			"address": "0.0.0.0", "port": strconv.Itoa(RegistryPort), "compat": []string{"docker2s2"},
+			"address": at.Addr().String(), "port": strconv.Itoa(int(at.Port())), "compat": []string{"docker2s2"},
 			"readTimeout": registryAnswerLimit.String(), "writeTimeout": registryAnswerLimit.String(),
 			"tls":           map[string]any{"cert": registryConfDir + "/" + registryCertFile, "key": registryConfDir + "/" + registryKeyFile},
 			"auth":          map[string]any{"htpasswd": map[string]any{"path": registryConfDir + "/" + registryUsersFile}},
@@ -167,7 +166,7 @@ func (e *Engine) registryRecord(ctx context.Context, name string) (serviceRecord
 func (e *Engine) registryFiles(ctx context.Context, ns namespaceRecord, rec serviceRecord, certificate certificateRecord) error {
 	folder := e.services.folder(ns.Name, protocol.ServiceRegistry)
 	etc := filepath.Join(folder, "etc")
-	config, err := registryConfig(registryUser(ns.Name))
+	config, err := registryConfig(registryAddress(ns), registryUser(ns.Name))
 	if err != nil {
 		return err
 	}
@@ -237,8 +236,7 @@ func (e *Engine) registryStart(ctx context.Context, ns namespaceRecord, restart 
 		User: registryUser(ns.Name), Password: rec.Secret}
 	ready := func(ctx context.Context) error { return e.services.Registry.Ready(ctx, server) }
 	up := func(restart bool) (bool, error) {
-		return e.unitUp(ctx, serviceUnit(ns.Name, protocol.ServiceRegistry),
-			registryContainer(e.services.folder(ns.Name, protocol.ServiceRegistry), ns), []netip.AddrPort{server.At}, restart, ready)
+		return e.unitUp(ctx, ns.Name, protocol.ServiceRegistry, registryContainer(e.services.folder(ns.Name, protocol.ServiceRegistry)), restart, ready)
 	}
 	started, err := up(restart)
 	if err != nil || started || ready(ctx) == nil {

@@ -2,7 +2,7 @@
 
 Reads a server's hardware over SSH and writes what the repo needs to install it as a [host](../concepts/hosts-clusters-and-nodes.md).
 
-- **Needs:** the server running a Linux, any distribution, that you reach over SSH as `root` with your key, and its main IPv4 address on the NIC that carries its default route. A provider's image, an installed system or a [rescue system](../concepts/rescue-system.md) all do.
+- **Needs:** the server running a Linux, any distribution, that you reach over SSH as `root` with your key, and its main IPv4 address on the NIC that carries its default route. A provider's image, an installed system or a [rescue system](../concepts/rescue-system.md) all do. The project has an admin with an age key, which the host's passphrase is encrypted to ([the quickstart](../quickstart.md#2-add-yourself-as-an-admin), section 2).
 - **Leaves:** `topology/hosts/<host>.yaml` with a `storage` block, the host's passphrase, and your `~/.ssh/known_hosts` holding the server's key.
 
 Run every command from the repo root. `<host>` is the host's name, `<ip>` its main IPv4 address and `<region>` where it is, such as `fsn1.hetzner`.
@@ -54,7 +54,7 @@ autark8s-robot host probe <ip> --name <host> --write
 Either way:
 
 - Review `reserve_mib` and `cpus.exclusive`: the starter gives 8192 and no exclusive cores.
-- A drive without a name under `/dev/disk/by-id/` gets its kernel name, such as `vda`, which can change between boots. On a VM, give each drive a serial: its stable name carries it.
+- Every drive needs a name under `/dev/disk/by-id/`: with one that has none, the command stops with `disk <name> has no link in /dev/disk/by-id to name it by` and writes no host file. On a VM, give each drive a serial: its stable name carries it.
 
 ## 2. The storage block
 
@@ -87,4 +87,4 @@ Check it: `autark8s-check --only topology-schema --only host-capacity`.
 
 ## 3. The passphrase (person)
 
-Every host has one, even with nothing encrypted. `autark8s host add` gives the host a random `luks_passphrase`, in `ansible/inventory/host_vars/<host>.sops.yaml`, encrypted to the admins' age keys; a host file written another way, as `autark8s-robot host probe --write` does, gets one from `autark8s host install`, when it is applied. `host add` never replaces a passphrase; every real `host install` does ([install-a-host.md](install-a-host.md)). `autark8s host passphrase <host>` prints it. By hand, `sops edit ansible/inventory/host_vars/<host>.sops.yaml` with the one key `luks_passphrase`: one line, at least 20 characters, and without `PASSWD` anywhere in it. The install, `autark8s host configure` and `autark8s host unlock` all read it from there.
+Every host has one, even with nothing encrypted. `autark8s host add` gives the host a random `luks_passphrase`, in `ansible/inventory/host_vars/<host>.sops.yaml`, encrypted to the admins' age keys; a host file written another way, as `autark8s-robot host probe --write` does, gets one from `autark8s host install`, when it is applied. `host add` never replaces a passphrase; every real `host install` does ([install-a-host.md](install-a-host.md)). `autark8s host passphrase <host>` prints it. By hand, `sops edit ansible/inventory/host_vars/<host>.sops.yaml` with the one key `luks_passphrase`: one line of at least 20 characters. The install, `autark8s host configure` and `autark8s host unlock` all read it from there.

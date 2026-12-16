@@ -38,7 +38,7 @@ The keys and the encrypted files the repo ships with are examples that nobody ca
   - A host's secrets are Ansible variables: `ansible/inventory/host_vars/<host>.sops.yaml`.
 - **`accounts/<service>.sops.yaml`** holds the credentials of an outside account that several tools or people use, such as a provider's API user. One file per account, named after the service and the kind of login: `hetzner-robot`, not `hetzner`.
 - **A file's keys are plain text;** only the values are encrypted. `yq 'del(.sops) | keys' <file>` shows what a file holds without a key.
-- **Every cluster has the same three files,** each made once by its own script, in the order the [create a cluster](../docs/runbooks/create-a-cluster.md) runbook gives:
+- **Every cluster has the same three files,** all made once by `autark8s cluster add`, as the [create a cluster](../docs/runbooks/create-a-cluster.md) runbook says:
 
   | File                                      | Holds                                                                                       |
   | ----------------------------------------- | ------------------------------------------------------------------------------------------- |
@@ -58,7 +58,7 @@ The keys and the encrypted files the repo ships with are examples that nobody ca
 - **An existing secret:** `sops edit <file>`, which decrypts it into an editor and encrypts it again on save. Never open the file in an editor and add a key yourself: the new value would be plain text.
 - **A value changed by a script:** `sops set`, never `yq -i`, which would write it in plain text.
 - **A script that needs one value** takes that one key, with `sops -d --extract '["<key>"]' <file>`, into the folder `runtime_dir` gives it, as `autark8s-cluster-bootstrap` does, or straight into a pipe, as `autark8s-kubernetes-ca` does.
-- **An Ansible task that takes a secret** sets `no_log: true` and passes the value in a module's arguments or on `stdin`. Never on a command line, in `copy` with `content` (which writes a temporary file on the workstation), or in a `debug`. The install role's `apply.yml` is the example.
+- **An Ansible task that takes a secret** sets `no_log: true` and passes the value in a module's arguments or on `stdin`. Never on a command line, in `copy` with `content` (which writes a temporary file on the workstation), or in a `debug`. The storage role's `ops/format_luks.yml` is the example.
 - **`ansible-inventory --list` prints secrets.** The inventory decrypts `ansible/inventory/host_vars/*.sops.yaml` into each host's variables. To read one variable that isn't secret: `ansible <host> -m ansible.builtin.debug -a var=<name>`.
 - **A value that isn't secret** can stay readable in an encrypted file: SOPS doesn't encrypt a key that ends in `_unencrypted`. The file's integrity check still covers it, so it too is changed with `sops edit`.
 

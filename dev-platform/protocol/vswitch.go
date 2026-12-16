@@ -45,7 +45,7 @@ type ProviderVSwitch struct {
 	State VSwitchState `json:"state"`
 	// Servers are the IDs of the servers attached to the vSwitch, whose uplinks carry its VLAN.
 	Servers []string `json:"servers"`
-	// Interface is the name of the vSwitch's VLAN interface on the workstation, absent while the interface is not there.
+	// Interface is the name of the vSwitch's VLAN interface inside its namespace's network, absent while the interface is not there.
 	Interface string `json:"interface,omitempty"`
 }
 

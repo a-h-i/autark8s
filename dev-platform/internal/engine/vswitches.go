@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/a-h-i/autark8s/dev-platform/internal/iproute"
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
@@ -33,7 +34,7 @@ func checkVSwitchSpec(spec protocol.ProviderVSwitchSpec) error {
 	return checkGateways(spec.Gateways)
 }
 
-// CreateVSwitch records a vSwitch and has the network daemon make it. The same request again, for the VLAN ID its
+// CreateVSwitch records a vSwitch and makes it. The same request again, for the VLAN ID its
 // namespace holds, answers that vSwitch and finishes a creation that was cut off.
 func (e *Engine) CreateVSwitch(ctx context.Context, spec protocol.ProviderVSwitchSpec) (protocol.ProviderVSwitch, error) {
 	spec.Gateways = slices.Clone(spec.Gateways)
@@ -101,21 +102,19 @@ func sameVSwitch(asked, made protocol.ProviderVSwitchSpec) bool {
 		!slices.ContainsFunc(asked.Gateways, func(p netip.Prefix) bool { return !slices.Contains(made.Gateways, p) })
 }
 
-// makeVSwitch has the network daemon make a vSwitch, making its namespace's network first when it is missing, and
-// records it as created. A vSwitch never created is forgotten when the daemon refused it and its interface does not
-// exist.
+// makeVSwitch makes a vSwitch, making its namespace's network first when it is missing, and records it as created. A
+// vSwitch never created is forgotten when the network daemon refused its gateways and none of it is there.
 func (e *Engine) makeVSwitch(ctx context.Context, r *vswitchRecord) error {
-	network, err := e.ensureNetwork(ctx, r.Spec.Namespace)
+	err := e.ensureNetwork(ctx, r.Spec.Namespace)
 	if err != nil {
 		return err
 	}
-	_, err = e.networks.CreateVSwitch(ctx, network, r.Spec.VLAN, protocol.VSwitchSpec{Gateways: r.Spec.Gateways})
-	if err != nil {
-		exists, linkErr := e.kernel.Link(protocol.VLANName(network, r.Spec.VLAN))
-		if linkErr != nil {
-			return errors.Join(err, linkErr)
-		}
-		if r.State == protocol.VSwitchCreating && !exists && madeNothing(err) {
+	if err := e.setVSwitch(ctx, *r); err != nil {
+		if r.State == protocol.VSwitchCreating && madeNothing(err) {
+			exists, existsErr := e.insideLink(ctx, r.Spec.Namespace, protocol.VLANName(r.Spec.VLAN))
+			if existsErr != nil || exists {
+				return errors.Join(err, existsErr)
+			}
 			if forgetErr := e.store.inTx(ctx, func(tx storeTx) error { return tx.removeVSwitch(ctx, r.ID) }); forgetErr != nil {
 				return errors.Join(err, forgetErr)
 			}
@@ -129,10 +128,23 @@ func (e *Engine) makeVSwitch(ctx context.Context, r *vswitchRecord) error {
 	return nil
 }
 
-// makeVSwitches has the network daemon make each of a namespace's created vSwitches again, as after its network was
-// made again. It tries every one, and names each it did not make.
-func (e *Engine) makeVSwitches(ctx context.Context, namespace string, network int) error {
-	held, err := e.store.vswitches(ctx, namespace)
+// setVSwitch makes a vSwitch, which it does again safely when the vSwitch is there. The network daemon leads the
+// workstation to its gateways first, so one it refuses is not made.
+func (e *Engine) setVSwitch(ctx context.Context, v vswitchRecord) error {
+	ns, err := e.recorded(ctx, v.Spec.Namespace)
+	if err != nil {
+		return err
+	}
+	if _, err := e.linkUp(ctx, ns, v.Spec.VLAN, v.Spec.Gateways); err != nil {
+		return insideFailed(ns.Name, err)
+	}
+	return insideFailed(ns.Name, e.insides.SetVSwitch(ctx, ns.Name, v.Spec.VLAN, v.Spec.Gateways))
+}
+
+// makeVSwitches makes each of a namespace's created vSwitches again, as after its network was made again. It tries every
+// one, and names each it did not make.
+func (e *Engine) makeVSwitches(ctx context.Context, ns namespaceRecord) error {
+	held, err := e.store.vswitches(ctx, ns.Name)
 	if err != nil {
 		return err
 	}
@@ -142,8 +154,8 @@ func (e *Engine) makeVSwitches(ctx context.Context, namespace string, network in
 		if v.State != protocol.VSwitchCreated {
 			continue
 		}
-		err := e.makeAgain(ctx, network, v, fmt.Sprintf(
-			"Remove it with autark8s-dev vswitch rm %s, or run autark8s-dev namespace up %s again once the network daemon makes it", v.ID, namespace))
+		err := e.makeAgain(ctx, v, fmt.Sprintf(
+			"Remove it with autark8s-dev vswitch rm %s, or run autark8s-dev namespace up %s again once the network daemon takes it", v.ID, ns.Name))
 		var failure *protocol.Error
 		if err == nil {
 			continue
@@ -162,14 +174,12 @@ func (e *Engine) makeVSwitches(ctx context.Context, namespace string, network in
 	return nil
 }
 
-// makeAgain has the network daemon make a created vSwitch on a network, which it does again safely when the vSwitch
-// is there. A failure names the vSwitch and says what to do.
-func (e *Engine) makeAgain(ctx context.Context, network int, v vswitchRecord, todo string) error {
-	_, err := e.networks.CreateVSwitch(ctx, network, v.Spec.VLAN, protocol.VSwitchSpec{Gateways: v.Spec.Gateways})
-	return aboutVSwitch(err, v, "was not made again", todo)
+// makeAgain is setVSwitch of a created vSwitch. A failure names the vSwitch and says what to do.
+func (e *Engine) makeAgain(ctx context.Context, v vswitchRecord, todo string) error {
+	return aboutVSwitch(e.setVSwitch(ctx, v), v, "was not made again", todo)
 }
 
-// aboutVSwitch names the vSwitch in the network daemon's failure, and says what to do.
+// aboutVSwitch names the vSwitch in a failure, and says what to do.
 func aboutVSwitch(err error, v vswitchRecord, what, todo string) error {
 	label := v.ID
 	if v.Spec.Name != "" {
@@ -203,19 +213,27 @@ func (e *Engine) RemoveVSwitch(ctx context.Context, id string) error {
 	return nil
 }
 
-// removeVSwitch marks a vSwitch as being removed, has the network daemon remove it with every server's attachment to
-// it, then removes its record with its attachments.
+// removeVSwitch marks a vSwitch as being removed, removes it with every server's attachment to it, has the network daemon
+// lead nothing to it, then removes its record with its attachments.
 func (e *Engine) removeVSwitch(ctx context.Context, v vswitchRecord) error {
 	if err := e.store.inTx(ctx, func(tx storeTx) error { return tx.setVSwitchState(ctx, v.ID, protocol.VSwitchRemoving) }); err != nil {
 		return err
 	}
-	network, present, err := e.liveNetwork(ctx, v.Spec.Namespace)
+	ns, err := e.recorded(ctx, v.Spec.Namespace)
 	if err != nil {
 		return err
 	}
-	if present {
-		if err := e.networks.RemoveVSwitch(ctx, network, v.Spec.VLAN); err != nil {
-			return reworded(err, func(message string) string {
+	live, err := e.live(ctx, ns.Name)
+	if err != nil {
+		return err
+	}
+	if live {
+		err := e.insides.RemoveVSwitch(ctx, ns.Name, v.Spec.VLAN)
+		if err == nil {
+			_, err = e.linkUp(ctx, ns, v.Spec.VLAN, nil)
+		}
+		if err != nil {
+			return reworded(insideFailed(ns.Name, err), func(message string) string {
 				return fmt.Sprintf("%s. vSwitch %s is kept: remove it again once the network daemon answers", message, v.ID)
 			})
 		}
@@ -244,14 +262,14 @@ func (e *Engine) Attach(ctx context.Context, vswitchID, serverID string) (protoc
 	if err := e.store.inTx(ctx, func(tx storeTx) (err error) { added, err = tx.attach(ctx, v.ID, s.ID); return err }); err != nil {
 		return protocol.ProviderVSwitch{}, err
 	}
-	network, exists, err := e.uplinkOf(ctx, s)
+	exists, err := e.hasUplink(ctx, s)
 	if err != nil {
 		return protocol.ProviderVSwitch{}, err
 	}
 	if exists {
-		err := e.makeAgain(ctx, network, v, fmt.Sprintf("Remove it with autark8s-dev vswitch rm %s, or attach the server again once the network daemon makes it", v.ID))
+		err := e.makeAgain(ctx, v, fmt.Sprintf("Remove it with autark8s-dev vswitch rm %s, or attach the server again once the network daemon takes it", v.ID))
 		if err == nil {
-			err = e.networks.Attach(ctx, network, v.Spec.VLAN, s.Host)
+			err = insideFailed(s.Spec.Namespace, e.insides.Attach(ctx, s.Spec.Namespace, v.Spec.VLAN, s.Host))
 		}
 		if err != nil {
 			if added && madeNothing(err) {
@@ -273,13 +291,13 @@ func (e *Engine) Detach(ctx context.Context, vswitchID, serverID string) (protoc
 	if err != nil {
 		return protocol.ProviderVSwitch{}, err
 	}
-	network, exists, err := e.uplinkOf(ctx, s)
+	exists, err := e.hasUplink(ctx, s)
 	if err != nil {
 		return protocol.ProviderVSwitch{}, err
 	}
 	if exists {
-		if err := e.networks.Detach(ctx, network, v.Spec.VLAN, s.Host); err != nil {
-			return protocol.ProviderVSwitch{}, err
+		if err := e.insides.Detach(ctx, s.Spec.Namespace, v.Spec.VLAN, s.Host); err != nil {
+			return protocol.ProviderVSwitch{}, insideFailed(s.Spec.Namespace, err)
 		}
 	}
 	if err := e.store.inTx(ctx, func(tx storeTx) error { return tx.detach(ctx, v.ID, s.ID) }); err != nil {
@@ -306,19 +324,25 @@ func (e *Engine) pair(ctx context.Context, vswitchID, serverID string) (vswitchR
 	return v, s, nil
 }
 
-// uplinkOf reads the network a server's uplink is on, and whether the uplink exists on the workstation now.
-func (e *Engine) uplinkOf(ctx context.Context, s serverRecord) (int, bool, error) {
-	network, present, err := e.liveNetwork(ctx, s.Spec.Namespace)
-	if err != nil || !present {
-		return network, false, err
+// hasUplink says whether a server's uplink exists now.
+func (e *Engine) hasUplink(ctx context.Context, s serverRecord) (bool, error) {
+	return e.insideLink(ctx, s.Spec.Namespace, protocol.TapName(s.Host))
+}
+
+// insideLink says whether a namespace's network is there now, with an interface of a name inside.
+func (e *Engine) insideLink(ctx context.Context, namespace, name string) (bool, error) {
+	live, err := e.live(ctx, namespace)
+	if err != nil || !live {
+		return false, err
 	}
-	exists, err := e.kernel.Link(protocol.TapName(network, s.Host))
-	return network, exists, err
+	links, err := e.insides.Links(ctx, namespace)
+	_, exists := iproute.LinkNamed(links, name)
+	return exists, insideFailed(namespace, err)
 }
 
 // reattach puts a server's uplink on each created vSwitch the record attaches it to, as when the uplink is made again,
 // making the vSwitch again first. A failure names the vSwitch and how to start the server without it.
-func (e *Engine) reattach(ctx context.Context, network int, s serverRecord) error {
+func (e *Engine) reattach(ctx context.Context, s serverRecord) error {
 	ids, err := e.store.attachedTo(ctx, s.ID)
 	if err != nil {
 		return err
@@ -333,11 +357,11 @@ func (e *Engine) reattach(ctx context.Context, network int, s serverRecord) erro
 		}
 		todo := fmt.Sprintf("Detach the server with autark8s-dev vswitch detach %s %s to start it without the vSwitch, or remove the vSwitch with autark8s-dev vswitch rm %s",
 			v.ID, s.ID, v.ID)
-		if err := e.makeAgain(ctx, network, v, todo); err != nil {
+		if err := e.makeAgain(ctx, v, todo); err != nil {
 			return err
 		}
-		if err := e.networks.Attach(ctx, network, v.Spec.VLAN, s.Host); err != nil {
-			return aboutVSwitch(err, v, "did not take server "+s.ID, todo)
+		if err := e.insides.Attach(ctx, s.Spec.Namespace, v.Spec.VLAN, s.Host); err != nil {
+			return aboutVSwitch(insideFailed(s.Spec.Namespace, err), v, "did not take server "+s.ID, todo)
 		}
 	}
 	return nil
@@ -404,19 +428,9 @@ func (e *Engine) vswitchView(ctx context.Context, r vswitchRecord) (protocol.Pro
 	if v.Servers == nil {
 		v.Servers = []string{}
 	}
-	ns, found, err := e.store.namespace(ctx, r.Spec.Namespace)
-	if err != nil {
-		return protocol.ProviderVSwitch{}, err
-	}
-	if !found {
-		return v, nil
-	}
-	exists, err := e.kernel.Link(protocol.VLANName(ns.Network, r.Spec.VLAN))
-	if err != nil {
-		return protocol.ProviderVSwitch{}, err
-	}
+	exists, err := e.insideLink(ctx, r.Spec.Namespace, protocol.VLANName(r.Spec.VLAN))
 	if exists {
-		v.Interface = protocol.VLANName(ns.Network, r.Spec.VLAN)
+		v.Interface = protocol.VLANName(r.Spec.VLAN)
 	}
-	return v, nil
+	return v, err
 }

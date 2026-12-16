@@ -8,8 +8,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -68,32 +66,22 @@ func (w *world) mustAttach(vswitch, server string) {
 	}
 }
 
-// networkOf is the number of a namespace's network now.
-func (w *world) networkOf(namespace string) int {
-	w.t.Helper()
-	ns, err := w.client.Namespace(context.Background(), namespace)
-	if err != nil {
-		w.t.Fatal(err)
-	}
-	return ns.Network
-}
-
 // hostOf is the host number of a server's uplink, read from its name.
 func hostOf(t *testing.T, s protocol.Server) int {
 	t.Helper()
-	var network, host int
-	if _, err := fmt.Sscanf(s.Uplink, "a8s%d-h%d", &network, &host); err != nil {
+	var host int
+	if _, err := fmt.Sscanf(s.Uplink, "br0-h%d", &host); err != nil {
 		t.Fatalf("the uplink %q: %v", s.Uplink, err)
 	}
 	return host
 }
 
-// carries says whether the network daemon puts a vSwitch's VLAN on a server's uplink.
+// carries says whether a server's uplink carries a vSwitch's VLAN.
 func (w *world) carries(namespace string, vlan int, s protocol.Server) bool {
-	return w.netd.carries(w.networkOf(namespace), vlan, hostOf(w.t, s))
+	return w.insides.carries(namespace, vlan, hostOf(w.t, s))
 }
 
-// cut sends a request through the engine with a deadline, so that a request the network daemon stalls is cut off.
+// cut sends a request through the engine with a deadline, so that one that stalls is cut off.
 func cut[T any](t *testing.T, request func(ctx context.Context) (T, error)) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
@@ -106,14 +94,15 @@ func cut[T any](t *testing.T, request func(ctx context.Context) (T, error)) {
 func TestVSwitchCreateListShowRemove(t *testing.T) {
 	w := newWorld(t)
 	w.mustCreate("dev", "198.51.100.1/24")
-	network := w.networkOf("dev")
 	v := w.mustVSwitch("dev", "private", 4000, "192.0.2.1/25", "192.0.2.129/26")
 	if !regexp.MustCompile(`^vsw-[0-9a-f]{4}$`).MatchString(v.ID) || v.State != protocol.VSwitchCreated ||
-		v.Interface != fmt.Sprintf("a8s%d.4000", network) || v.Servers == nil || len(v.Servers) != 0 {
+		v.Interface != "br0.4000" || v.Servers == nil || len(v.Servers) != 0 {
 		t.Fatalf("created: %+v", v)
 	}
-	if made, ok := w.netd.vswitch(network, 4000); !ok || !slices.Equal(made, prefixes("192.0.2.1/25", "192.0.2.129/26")) {
-		t.Fatalf("the network daemon holds %v, %v", made, ok)
+	gateways := prefixes("192.0.2.1/25", "192.0.2.129/26")
+	link, _ := w.netd.link("dev")
+	if made := w.insides.read("dev").vswitches[4000]; !slices.Equal(made, gateways) || !slices.Equal(link.Gateways, append(gateways, prefixes("198.51.100.1/24")...)) {
+		t.Fatalf("inside is %v, and the workstation is led to %v", made, link.Gateways)
 	}
 	again := w.mustVSwitch("dev", "private", 4000, "192.0.2.129/26", "192.0.2.1/25")
 	if again.ID != v.ID {
@@ -136,8 +125,11 @@ func TestVSwitchCreateListShowRemove(t *testing.T) {
 			t.Fatalf("remove: %v", err)
 		}
 	}
-	if len(w.listVSwitches("")) != 0 || w.netd.vswitchCount() != 0 {
-		t.Fatalf("left after remove: %+v, %d at the network daemon", w.listVSwitches(""), w.netd.vswitchCount())
+	if len(w.listVSwitches("")) != 0 || w.insides.vswitchCount() != 0 {
+		t.Fatalf("left after remove: %+v, %d vSwitches inside", w.listVSwitches(""), w.insides.vswitchCount())
+	}
+	if link, _ := w.netd.link("dev"); !slices.Equal(link.Gateways, prefixes("198.51.100.1/24")) {
+		t.Fatalf("the workstation is still led to %v", link.Gateways)
 	}
 	if _, err := w.client.VSwitch(context.Background(), v.ID); code(err) != protocol.CodeNotFound {
 		t.Fatalf("a removed vSwitch shown: %v", err)
@@ -163,8 +155,8 @@ func TestAVSwitchRangeMustBeFreeOfEveryNamespaceAndVSwitch(t *testing.T) {
 			t.Errorf("a vSwitch on %s in %s: %v", c.gateway, c.namespace, err)
 		}
 	}
-	if listed := w.listVSwitches(""); len(listed) != 1 || w.netd.vswitchCreates != 1 {
-		t.Fatalf("after the refusals: %+v, %d creates sent", listed, w.netd.vswitchCreates)
+	if listed := w.listVSwitches(""); len(listed) != 1 || w.insides.vswitchCount() != 1 {
+		t.Fatalf("after the refusals: %+v, %d vSwitches inside", listed, w.insides.vswitchCount())
 	}
 	_, err := w.create("c", "192.0.2.129/25", "192.0.2.33/27")
 	if code(err) != protocol.CodeConflict || !strings.Contains(err.Error(), "which vSwitch "+held.ID+" of namespace a holds") {
@@ -202,8 +194,8 @@ func TestAVSwitchIsOnePerVLANAndNameInItsNamespace(t *testing.T) {
 	if _, err := w.createVSwitch("nowhere", "", 4001, "192.0.2.129/25"); code(err) != protocol.CodeNotFound {
 		t.Errorf("a vSwitch in a namespace that does not exist: %v", err)
 	}
-	if listed := w.listVSwitches(""); len(listed) != 1 || w.netd.vswitchCreates != 1 {
-		t.Fatalf("after the refusals: %+v, %d creates sent", listed, w.netd.vswitchCreates)
+	if listed := w.listVSwitches(""); len(listed) != 1 || w.insides.vswitchCount() != 1 {
+		t.Fatalf("after the refusals: %+v, %d vSwitches inside", listed, w.insides.vswitchCount())
 	}
 }
 
@@ -289,16 +281,15 @@ func TestAttachmentsArePutBackWhenTheUplinkIsMadeAgain(t *testing.T) {
 			v := w.mustVSwitch("dev", "", 4000, "192.0.2.1/25")
 			s := w.mustServer(w.spec("dev", "web", "198.51.100.10"))
 			w.mustAttach(v.ID, s.ID)
-			w.netd.reboot()
+			w.insides.reboot()
 			w.machines.reboot()
 			w.restart()
 			if first == "namespace up" {
-				ns, err := w.client.MakeNetwork(context.Background(), "dev")
-				if err != nil {
+				if _, err := w.client.MakeNetwork(context.Background(), "dev"); err != nil {
 					t.Fatal(err)
 				}
-				if made, ok := w.netd.vswitch(ns.Network, 4000); !ok || !slices.Equal(made, v.Gateways) {
-					t.Fatalf("the network made again holds the vSwitch: %v, %v", made, ok)
+				if made := w.insides.read("dev").vswitches[4000]; !slices.Equal(made, v.Gateways) {
+					t.Fatalf("the network made again holds the vSwitch with %v", made)
 				}
 			}
 			if _, err := w.client.StartServer(context.Background(), s.ID); err != nil {
@@ -316,7 +307,7 @@ func TestAnAttachWhileTheNetworkIsDownTakesEffectOnStart(t *testing.T) {
 	w.mustCreate("dev", "198.51.100.1/24")
 	v := w.mustVSwitch("dev", "", 4000, "192.0.2.1/25")
 	s := w.mustServer(w.spec("dev", "web", "198.51.100.10"))
-	w.netd.reboot()
+	w.insides.reboot()
 	w.machines.reboot()
 	w.mustAttach(v.ID, s.ID)
 	if _, err := w.client.StartServer(context.Background(), s.ID); err != nil {
@@ -372,23 +363,23 @@ func TestRemovingAServerDetachesIt(t *testing.T) {
 		t.Fatalf("the vSwitch shows %v", shown.Servers)
 	}
 	if w.carries("dev", 4000, web) || !w.carries("dev", 4000, db) {
-		t.Fatal("the network daemon does not agree")
+		t.Fatal("the uplinks do not agree")
 	}
 }
 
 func TestRemovingANamespaceRemovesItsVSwitchesAfterItsServers(t *testing.T) {
 	w := newWorld(t)
-	ns := w.mustCreate("dev", "198.51.100.1/24")
+	w.mustCreate("dev", "198.51.100.1/24")
 	v := w.mustVSwitch("dev", "", 4000, "192.0.2.1/25")
 	w.mustAttach(v.ID, w.mustServer(w.spec("dev", "web", "198.51.100.10")).ID)
-	w.netd.stallOn("DELETE vswitch", true)
+	w.insides.stallOn("RemoveVSwitch", true)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	if err := w.engine.Remove(ctx, "dev"); err == nil {
 		t.Fatal("a remove cut off in its vSwitch succeeded")
 	}
-	w.netd.stallOn("DELETE vswitch", false)
-	if _, ok := w.netd.network(ns.Network); !ok || len(w.list()) != 1 {
+	w.insides.stallOn("RemoveVSwitch", false)
+	if len(w.insides.names()) != 1 || len(w.list()) != 1 {
 		t.Fatal("the network or the namespace went before its vSwitch")
 	}
 	if len(w.listServers("")) != 0 {
@@ -400,8 +391,8 @@ func TestRemovingANamespaceRemovesItsVSwitchesAfterItsServers(t *testing.T) {
 	if err := w.client.RemoveNamespace(context.Background(), "dev"); err != nil {
 		t.Fatal(err)
 	}
-	if len(w.list()) != 0 || len(w.listVSwitches("")) != 0 || w.netd.vswitchCount() != 0 || len(w.netd.mine()) != 0 {
-		t.Fatalf("left: %+v, %+v, %d vSwitches, networks %v", w.list(), w.listVSwitches(""), w.netd.vswitchCount(), w.netd.mine())
+	if len(w.list()) != 0 || len(w.listVSwitches("")) != 0 || w.insides.vswitchCount() != 0 || len(w.insides.names()) != 0 {
+		t.Fatalf("left: %+v, %+v, %d vSwitches, networks %v", w.list(), w.listVSwitches(""), w.insides.vswitchCount(), w.insides.names())
 	}
 }
 
@@ -410,10 +401,10 @@ func TestNextCreateFinishesACutOffVSwitchCreate(t *testing.T) {
 	w.mustCreate("dev", "198.51.100.1/24")
 	s := w.mustServer(w.spec("dev", "web", "198.51.100.10"))
 	spec := protocol.ProviderVSwitchSpec{Namespace: "dev", VLAN: 4000, Gateways: prefixes("192.0.2.1/25")}
-	w.netd.stallOn("PUT vswitch", true)
+	w.insides.stallOn("SetVSwitch", true)
 	cut(t, func(ctx context.Context) (protocol.ProviderVSwitch, error) { return w.engine.CreateVSwitch(ctx, spec) })
 	w.restart()
-	w.netd.stallOn("PUT vswitch", false)
+	w.insides.stallOn("SetVSwitch", false)
 	listed := w.listVSwitches("dev")
 	if len(listed) != 1 || listed[0].State != protocol.VSwitchCreating {
 		t.Fatalf("listed after the cut: %+v", listed)
@@ -425,15 +416,15 @@ func TestNextCreateFinishesACutOffVSwitchCreate(t *testing.T) {
 	if v.ID != listed[0].ID || v.State != protocol.VSwitchCreated {
 		t.Fatalf("finished: %+v", v)
 	}
-	if _, ok := w.netd.vswitch(w.networkOf("dev"), 4000); !ok {
-		t.Fatal("the network daemon does not hold the finished vSwitch")
+	if w.insides.vswitchCount() != 1 {
+		t.Fatal("the finished vSwitch is not inside")
 	}
 }
 
 func TestARefusedVSwitchCreateLeavesNoRecord(t *testing.T) {
 	w := newWorld(t)
 	w.mustCreate("dev", "198.51.100.1/24")
-	w.netd.vswitchRefusal = &protocol.Error{Code: protocol.CodeConflict, Message: "192.0.2.0/25 overlaps the route 192.0.2.0/24 on wlan0"}
+	w.netd.refuse(&protocol.Error{Code: protocol.CodeConflict, Message: "192.0.2.0/25 overlaps the route 192.0.2.0/24 on wlan0"}, "192.0.2.1/25")
 	_, err := w.createVSwitch("dev", "", 4000, "192.0.2.1/25")
 	if code(err) != protocol.CodeConflict || source(err) != protocol.SourceNetd || !strings.Contains(err.Error(), "the network daemon: 192.0.2.0/25 overlaps") {
 		t.Fatalf("a refused create: %v", err)
@@ -449,10 +440,10 @@ func TestNextRemoveFinishesACutOffVSwitchRemove(t *testing.T) {
 	v := w.mustVSwitch("dev", "", 4000, "192.0.2.1/25")
 	s := w.mustServer(w.spec("dev", "web", "198.51.100.10"))
 	w.mustAttach(v.ID, s.ID)
-	w.netd.stallOn("DELETE vswitch", true)
+	w.insides.stallOn("RemoveVSwitch", true)
 	cut(t, func(ctx context.Context) (any, error) { return nil, w.engine.RemoveVSwitch(ctx, v.ID) })
 	w.restart()
-	w.netd.stallOn("DELETE vswitch", false)
+	w.insides.stallOn("RemoveVSwitch", false)
 	if shown := w.showVSwitch(v.ID); shown.State != protocol.VSwitchRemoving {
 		t.Fatalf("shown after the cut: %+v", shown)
 	}
@@ -465,19 +456,19 @@ func TestNextRemoveFinishesACutOffVSwitchRemove(t *testing.T) {
 	if err := w.client.RemoveVSwitch(context.Background(), v.ID); err != nil {
 		t.Fatal(err)
 	}
-	if len(w.listVSwitches("")) != 0 || w.netd.vswitchCount() != 0 || len(w.showServer(s.ID).VSwitches) != 0 {
-		t.Fatalf("left: %+v, %d at the network daemon", w.listVSwitches(""), w.netd.vswitchCount())
+	if len(w.listVSwitches("")) != 0 || w.insides.vswitchCount() != 0 || len(w.showServer(s.ID).VSwitches) != 0 {
+		t.Fatalf("left: %+v, %d vSwitches inside", w.listVSwitches(""), w.insides.vswitchCount())
 	}
 }
 
-func TestAnAttachTheNetworkDaemonMayHaveMadeIsKeptAndFinished(t *testing.T) {
+func TestAnAttachThatMayBeMadeIsKeptAndFinished(t *testing.T) {
 	for _, next := range []string{"attach", "start"} {
 		t.Run(next, func(t *testing.T) {
 			w := newWorld(t)
 			w.mustCreate("dev", "198.51.100.1/24")
 			v := w.mustVSwitch("dev", "", 4000, "192.0.2.1/25")
 			s := w.mustServer(w.spec("dev", "web", "198.51.100.10"))
-			w.netd.attachFailure = &protocol.Error{Code: protocol.CodeInternal, Message: "the VLAN filter of a8s0-h0 could not be set"}
+			w.insides.failNext("Attach")
 			if _, err := w.client.Attach(context.Background(), v.ID, s.ID); code(err) != protocol.CodeInternal {
 				t.Fatalf("an attach that failed midway: %v", err)
 			}
@@ -506,7 +497,7 @@ func TestAnAttachTheNetworkDaemonRefusesIsNotRecorded(t *testing.T) {
 	w.mustCreate("dev", "198.51.100.1/24")
 	v := w.mustVSwitch("dev", "", 4000, "192.0.2.1/25")
 	s := w.mustServer(w.spec("dev", "web", "198.51.100.10"))
-	w.netd.attachFailure = &protocol.Error{Code: protocol.CodeConflict, Message: "an interface a8s0-h0 exists that this daemon did not make"}
+	w.netd.refuse(&protocol.Error{Code: protocol.CodeConflict, Message: "192.0.2.0/25 overlaps a route"}, "192.0.2.1/25")
 	_, err := w.client.Attach(context.Background(), v.ID, s.ID)
 	if source(err) != protocol.SourceNetd || code(err) != protocol.CodeConflict {
 		t.Fatalf("a refused attach: %v", err)
@@ -514,8 +505,9 @@ func TestAnAttachTheNetworkDaemonRefusesIsNotRecorded(t *testing.T) {
 	if len(w.showVSwitch(v.ID).Servers) != 0 {
 		t.Fatal("the refused attachment is recorded")
 	}
+	w.netd.refuse(nil)
 	w.mustAttach(v.ID, s.ID)
-	w.netd.attachFailure = &protocol.Error{Code: protocol.CodeConflict, Message: "refused"}
+	w.netd.refuse(&protocol.Error{Code: protocol.CodeConflict, Message: "refused"})
 	if _, err := w.client.Attach(context.Background(), v.ID, s.ID); err == nil {
 		t.Fatal("the attach again was not refused")
 	}
@@ -530,9 +522,9 @@ func TestACutOffDetachIsFinishedByTheNext(t *testing.T) {
 	v := w.mustVSwitch("dev", "", 4000, "192.0.2.1/25")
 	s := w.mustServer(w.spec("dev", "web", "198.51.100.10"))
 	w.mustAttach(v.ID, s.ID)
-	w.netd.stallOn("DELETE attachment", true)
+	w.insides.stallOn("Detach", true)
 	cut(t, func(ctx context.Context) (protocol.ProviderVSwitch, error) { return w.engine.Detach(ctx, v.ID, s.ID) })
-	w.netd.stallOn("DELETE attachment", false)
+	w.insides.stallOn("Detach", false)
 	if shown := w.showVSwitch(v.ID); !slices.Equal(shown.Servers, []string{s.ID}) || !w.carries("dev", 4000, s) {
 		t.Fatalf("after the cut the vSwitch shows %v and the uplink carries it: %v", shown.Servers, w.carries("dev", 4000, s))
 	}
@@ -554,7 +546,7 @@ func TestVSwitchesOfTwoNamespacesSideBySide(t *testing.T) {
 	sb := w.mustServer(w.spec("b", "web", "203.0.113.10"))
 	w.mustAttach(va.ID, sa.ID)
 	w.mustAttach(vb.ID, sb.ID)
-	if va.ID == vb.ID || va.Interface == vb.Interface {
+	if va.ID == vb.ID {
 		t.Fatalf("the two vSwitches are one: %+v, %+v", va, vb)
 	}
 	if listed := w.listVSwitches("b"); len(listed) != 1 || listed[0].ID != vb.ID {
@@ -569,25 +561,12 @@ func TestVSwitchesOfTwoNamespacesSideBySide(t *testing.T) {
 	if err := w.client.RemoveNamespace(context.Background(), "a"); err != nil {
 		t.Fatal(err)
 	}
-	made, ok := w.netd.vswitch(w.networkOf("b"), 4000)
-	if !ok || !slices.Equal(made, vb.Gateways) || !w.carries("b", 4000, sb) {
-		t.Fatalf("b's vSwitch at the network daemon: %v, %v", made, ok)
+	made := w.insides.read("b").vswitches[4000]
+	if !slices.Equal(made, vb.Gateways) || !w.carries("b", 4000, sb) {
+		t.Fatalf("b's vSwitch inside: %v", made)
 	}
 	if shown := w.showVSwitch(vb.ID); shown.State != protocol.VSwitchCreated || !slices.Equal(shown.Servers, []string{sb.ID}) {
 		t.Fatalf("b's vSwitch shows %+v", shown)
-	}
-}
-
-func TestSysfsReadsWhetherALinkExists(t *testing.T) {
-	root := t.TempDir()
-	if err := os.Symlink("../../devices/virtual/net/a8s1-h0", filepath.Join(root, "a8s1-h0")); err != nil {
-		t.Fatal(err)
-	}
-	sysfs := Sysfs{Root: root}
-	for name, want := range map[string]bool{"a8s1-h0": true, "a8s1-h1": false} {
-		if got, err := sysfs.Link(name); err != nil || got != want {
-			t.Errorf("%s: %v, %v", name, got, err)
-		}
 	}
 }
 
@@ -599,19 +578,19 @@ func TestAStartMakesTheServersVSwitchesAgainWhenTheFirstMadeNone(t *testing.T) {
 			v := w.mustVSwitch("dev", "", 4001, "192.0.2.1/25")
 			s := w.mustServer(w.spec("dev", "web", "198.51.100.10"))
 			w.mustAttach(v.ID, s.ID)
-			w.netd.reboot()
+			w.insides.reboot()
 			w.machines.reboot()
 			w.restart()
 			if first == "refused" {
-				w.netd.vswitchRefusal = &protocol.Error{Code: protocol.CodeConflict, Message: "a8s0.4001 exists"}
+				w.netd.refuse(&protocol.Error{Code: protocol.CodeConflict, Message: "a8s0.4001 exists"}, "192.0.2.1/25")
 				if _, err := w.client.StartServer(context.Background(), s.ID); err == nil {
 					t.Fatal("a start the daemon refused the vSwitch for succeeded")
 				}
-				w.netd.vswitchRefusal = nil
+				w.netd.refuse(nil)
 			} else {
-				w.netd.stallOn("PUT vswitch", true)
+				w.insides.stallOn("SetVSwitch", true)
 				cut(t, func(ctx context.Context) (protocol.Server, error) { return w.engine.StartServer(ctx, s.ID) })
-				w.netd.stallOn("PUT vswitch", false)
+				w.insides.stallOn("SetVSwitch", false)
 			}
 			if _, err := w.client.StartServer(context.Background(), s.ID); err != nil {
 				t.Fatal(err)
@@ -633,11 +612,10 @@ func TestAVSwitchTheDaemonRefusesAfterARestartHoldsBackOnlyItsServers(t *testing
 	alone := w.mustServer(w.spec("dev", "cache", "198.51.100.12"))
 	w.mustAttach(refused.ID, held.ID)
 	w.mustAttach(made.ID, other.ID)
-	w.netd.reboot()
+	w.insides.reboot()
 	w.machines.reboot()
 	w.restart()
-	w.netd.vswitchRefusal = &protocol.Error{Code: protocol.CodeConflict, Message: "an interface a8s0.4000 exists that this daemon did not make"}
-	w.netd.refusedVLAN = 4000
+	w.netd.refuse(&protocol.Error{Code: protocol.CodeConflict, Message: "192.0.2.0/25 overlaps the route 192.0.2.0/24 on wlan0"}, "192.0.2.1/25")
 	for _, s := range []protocol.Server{alone, other} {
 		if _, err := w.client.StartServer(context.Background(), s.ID); err != nil {
 			t.Fatalf("start %s, not attached to %s: %v", s.Name, refused.ID, err)
@@ -649,7 +627,7 @@ func TestAVSwitchTheDaemonRefusesAfterARestartHoldsBackOnlyItsServers(t *testing
 	names := func(err error, todo string) {
 		t.Helper()
 		message := fmt.Sprint(err)
-		for _, want := range []string{refused.ID + " (storage)", "a8s0.4000 exists", todo} {
+		for _, want := range []string{refused.ID + " (storage)", "overlaps the route", todo} {
 			if !strings.Contains(message, want) {
 				t.Fatalf("the failure does not say %q: %v", want, err)
 			}
@@ -662,7 +640,7 @@ func TestAVSwitchTheDaemonRefusesAfterARestartHoldsBackOnlyItsServers(t *testing
 	names(err, "autark8s-dev vswitch detach "+refused.ID+" "+held.ID)
 	_, err = w.client.MakeNetwork(context.Background(), "dev")
 	names(err, "autark8s-dev vswitch rm "+refused.ID)
-	if _, ok := w.netd.vswitch(w.networkOf("dev"), 4001); !ok {
+	if w.insides.read("dev").vswitches[4001] == nil {
 		t.Fatal("namespace up did not make the vSwitch the daemon takes")
 	}
 	if _, err := w.client.Detach(context.Background(), refused.ID, held.ID); err != nil {
@@ -678,7 +656,7 @@ func TestAnAttachMakesTheVSwitchAgain(t *testing.T) {
 	w.mustCreate("dev", "198.51.100.1/24")
 	v := w.mustVSwitch("dev", "", 4000, "192.0.2.1/25")
 	s := w.mustServer(w.spec("dev", "web", "198.51.100.10"))
-	w.netd.reboot()
+	w.insides.reboot()
 	w.machines.reboot()
 	if _, err := w.client.StartServer(context.Background(), s.ID); err != nil {
 		t.Fatal(err)
@@ -694,11 +672,11 @@ func TestAnAttachThatCannotMakeTheVSwitchAgainNamesTheNetworkDaemonOnce(t *testi
 	w.mustCreate("dev", "198.51.100.1/24")
 	v := w.mustVSwitch("dev", "storage", 4000, "192.0.2.1/25")
 	s := w.mustServer(w.spec("dev", "db", "198.51.100.10"))
-	w.netd.vswitchRefusal = &protocol.Error{Code: protocol.CodeConflict, Message: "an interface a8s0.4000 exists that this daemon did not make"}
+	w.netd.refuse(&protocol.Error{Code: protocol.CodeConflict, Message: "192.0.2.0/25 overlaps the route 192.0.2.0/24 on wlan0"}, "192.0.2.1/25")
 	_, err := w.client.Attach(context.Background(), v.ID, s.ID)
 	want := "vSwitch " + v.ID + " (storage) on VLAN 4000 of namespace dev was not made again: " +
-		"the network daemon: an interface a8s0.4000 exists that this daemon did not make. " +
-		"Remove it with autark8s-dev vswitch rm " + v.ID + ", or attach the server again once the network daemon makes it"
+		"the network daemon: 192.0.2.0/25 overlaps the route 192.0.2.0/24 on wlan0. " +
+		"Remove it with autark8s-dev vswitch rm " + v.ID + ", or attach the server again once the network daemon takes it"
 	var failure *protocol.Error
 	if !errors.As(err, &failure) || failure.Message != want {
 		t.Fatalf("the failure: %v\nwant the message: %s", err, want)
@@ -712,37 +690,15 @@ func TestAVSwitchShowsItsInterfaceOnlyWhileItIsThere(t *testing.T) {
 	w := newWorld(t)
 	w.mustCreate("dev", "198.51.100.1/24")
 	v := w.mustVSwitch("dev", "", 4000, "192.0.2.1/25")
-	w.netd.reboot()
+	w.insides.reboot()
 	if shown := w.showVSwitch(v.ID); shown.Interface != "" {
 		t.Fatalf("after a restart the vSwitch shows the interface %q", shown.Interface)
 	}
 	if _, err := w.client.MakeNetwork(context.Background(), "dev"); err != nil {
 		t.Fatal(err)
 	}
-	if shown := w.showVSwitch(v.ID); shown.Interface != "a8s0.4000" {
+	if shown := w.showVSwitch(v.ID); shown.Interface != "br0.4000" {
 		t.Fatalf("made again, the vSwitch shows the interface %q", shown.Interface)
-	}
-}
-
-func TestAttachmentsFollowANetworkNumberThatChangesAfterARestart(t *testing.T) {
-	w := newWorld(t)
-	w.mustCreate("dev", "198.51.100.1/24")
-	v := w.mustVSwitch("dev", "", 4000, "192.0.2.1/25")
-	s := w.mustServer(w.spec("dev", "web", "198.51.100.10"))
-	w.mustAttach(v.ID, s.ID)
-	w.netd.reboot()
-	w.machines.reboot()
-	w.restart()
-	w.netd.set(0, fakeNetwork{owner: other})
-	if _, err := w.client.StartServer(context.Background(), s.ID); err != nil {
-		t.Fatal(err)
-	}
-	network := w.networkOf("dev")
-	if network == 0 || !w.netd.carries(network, 4000, hostOf(t, w.showServer(s.ID))) {
-		t.Fatalf("on network %d the uplink does not carry the VLAN", network)
-	}
-	if shown := w.showVSwitch(v.ID); shown.Interface != fmt.Sprintf("a8s%d.4000", network) {
-		t.Fatalf("the vSwitch shows the interface %q", shown.Interface)
 	}
 }
 
@@ -751,7 +707,7 @@ func TestAServerBeingRemovedIsNotAttached(t *testing.T) {
 	w.mustCreate("dev", "198.51.100.1/24")
 	v := w.mustVSwitch("dev", "", 4000, "192.0.2.1/25")
 	s := w.mustServer(w.spec("dev", "web", "198.51.100.10"))
-	w.netd.uplinkRemoveFailure = &protocol.Error{Code: protocol.CodeInternal, Message: "ip: failed"}
+	w.insides.failNext("RemoveUplink")
 	if err := w.client.RemoveServer(context.Background(), s.ID); err == nil {
 		t.Fatal("a remove the network daemon failed succeeded")
 	}
@@ -765,17 +721,15 @@ func TestAServerBeingRemovedIsNotAttached(t *testing.T) {
 
 func TestNoVSwitchInANamespaceStillBeingCreated(t *testing.T) {
 	w := newWorld(t)
-	w.netd.stall = true
+	w.netd.setStall(true)
 	cut(t, func(ctx context.Context) (protocol.Namespace, error) {
 		return w.engine.Create(ctx, "dev", protocol.NamespaceSpec{Gateways: prefixes("198.51.100.1/24")})
 	})
-	w.netd.mu.Lock()
-	w.netd.stall = false
-	w.netd.mu.Unlock()
+	w.netd.setStall(false)
 	if _, err := w.createVSwitch("dev", "", 4000, "192.0.2.1/25"); code(err) != protocol.CodeConflict {
 		t.Fatalf("a vSwitch in a namespace still being created: %v", err)
 	}
-	if w.netd.vswitchCount() != 0 {
+	if w.insides.vswitchCount() != 0 {
 		t.Fatal("the network daemon made the vSwitch")
 	}
 }
@@ -788,13 +742,15 @@ func TestAFailedVSwitchCreateIsForgottenOnlyWhenNothingWasMade(t *testing.T) {
 	}{
 		{"created before", func(w *world, spec protocol.ProviderVSwitchSpec) {
 			w.mustVSwitch(spec.Namespace, "", spec.VLAN, spec.Gateways[0].String())
-			w.netd.reboot()
+			w.insides.reboot()
 		}, protocol.CodeConflict},
 		{"its interface made", func(w *world, spec protocol.ProviderVSwitchSpec) {
-			w.netd.stallOn("PUT vswitch", true)
+			w.insides.stallOn("SetVSwitch", true)
 			cut(t, func(ctx context.Context) (protocol.ProviderVSwitch, error) { return w.engine.CreateVSwitch(ctx, spec) })
-			w.netd.stallOn("PUT vswitch", false)
-			w.netd.setVSwitch(w.networkOf("dev"), spec.VLAN, spec.Gateways)
+			w.insides.stallOn("SetVSwitch", false)
+			if err := w.insides.SetVSwitch(context.Background(), "dev", spec.VLAN, spec.Gateways); err != nil {
+				t.Fatal(err)
+			}
 		}, protocol.CodeConflict},
 		{"the daemon failed midway", func(*world, protocol.ProviderVSwitchSpec) {}, protocol.CodeInternal},
 	} {
@@ -803,11 +759,11 @@ func TestAFailedVSwitchCreateIsForgottenOnlyWhenNothingWasMade(t *testing.T) {
 			w.mustCreate("dev", "198.51.100.1/24")
 			spec := protocol.ProviderVSwitchSpec{Namespace: "dev", VLAN: 4000, Gateways: prefixes("192.0.2.1/25")}
 			c.prepare(w, spec)
-			w.netd.vswitchRefusal = &protocol.Error{Code: c.failure, Message: "failed"}
+			w.netd.refuse(&protocol.Error{Code: c.failure, Message: "failed"}, "192.0.2.1/25")
 			if _, err := w.client.CreateVSwitch(context.Background(), spec); code(err) != c.failure {
 				t.Fatalf("a create that failed: %v", err)
 			}
-			w.netd.vswitchRefusal = nil
+			w.netd.refuse(nil)
 			if listed := w.listVSwitches("dev"); len(listed) != 1 {
 				t.Fatalf("the vSwitch is forgotten: %+v", listed)
 			}
@@ -822,9 +778,9 @@ func TestAVSwitchTheDaemonFailsToRemoveIsKept(t *testing.T) {
 	w := newWorld(t)
 	w.mustCreate("dev", "198.51.100.1/24")
 	v := w.mustVSwitch("dev", "", 4000, "192.0.2.1/25")
-	w.netd.vswitchRemoveFailure = &protocol.Error{Code: protocol.CodeInternal, Message: "ip: failed"}
+	w.insides.failNext("RemoveVSwitch")
 	err := w.client.RemoveVSwitch(context.Background(), v.ID)
-	if source(err) != protocol.SourceNetd || !strings.Contains(fmt.Sprint(err), "remove it again") {
+	if code(err) != protocol.CodeInternal || !strings.Contains(fmt.Sprint(err), "remove it again") {
 		t.Fatalf("a remove the network daemon failed: %v", err)
 	}
 	if shown := w.showVSwitch(v.ID); shown.State != protocol.VSwitchRemoving {
@@ -833,7 +789,7 @@ func TestAVSwitchTheDaemonFailsToRemoveIsKept(t *testing.T) {
 	if err := w.client.RemoveVSwitch(context.Background(), v.ID); err != nil {
 		t.Fatal(err)
 	}
-	if len(w.listVSwitches("")) != 0 || w.netd.vswitchCount() != 0 {
+	if len(w.listVSwitches("")) != 0 || w.insides.vswitchCount() != 0 {
 		t.Fatal("the remove again left the vSwitch")
 	}
 }
@@ -846,11 +802,11 @@ func TestAVSwitchBeingRemovedIsNotMadeAgain(t *testing.T) {
 			v := w.mustVSwitch("dev", "", 4000, "192.0.2.1/25")
 			s := w.mustServer(w.spec("dev", "web", "198.51.100.10"))
 			w.mustAttach(v.ID, s.ID)
-			w.netd.vswitchRemoveFailure = &protocol.Error{Code: protocol.CodeInternal, Message: "ip: failed"}
+			w.insides.failNext("RemoveVSwitch")
 			if err := w.client.RemoveVSwitch(context.Background(), v.ID); err == nil {
 				t.Fatal("a remove the network daemon failed succeeded")
 			}
-			w.netd.reboot()
+			w.insides.reboot()
 			w.machines.reboot()
 			w.restart()
 			var err error
@@ -862,7 +818,7 @@ func TestAVSwitchBeingRemovedIsNotMadeAgain(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if w.netd.vswitchCount() != 0 {
+			if w.insides.vswitchCount() != 0 {
 				t.Fatal("the vSwitch being removed is made again")
 			}
 		})
@@ -876,13 +832,12 @@ func TestNamespaceUpMakesEveryVSwitchItCan(t *testing.T) {
 			w.mustCreate("dev", "198.51.100.1/24")
 			w.mustVSwitch("dev", "", 4000, "192.0.2.1/25")
 			w.mustVSwitch("dev", "", 4001, "192.0.2.129/25")
-			w.netd.reboot()
-			w.netd.vswitchRefusal = &protocol.Error{Code: protocol.CodeConflict, Message: "refused"}
-			w.netd.refusedVLAN = refused
+			w.insides.reboot()
+			w.netd.refuse(&protocol.Error{Code: protocol.CodeConflict, Message: "refused"}, map[int]string{4000: "192.0.2.1/25", 4001: "192.0.2.129/25"}[refused])
 			if _, err := w.client.MakeNetwork(context.Background(), "dev"); !strings.Contains(fmt.Sprint(err), fmt.Sprintf("VLAN %d", refused)) {
 				t.Fatalf("namespace up: %v", err)
 			}
-			if w.netd.vswitchCount() != 1 {
+			if w.insides.vswitchCount() != 1 {
 				t.Fatal("namespace up did not make the vSwitch the daemon takes")
 			}
 		})

@@ -14,7 +14,6 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"os"
-	"slices"
 	"strings"
 	"sync"
 
@@ -26,6 +25,8 @@ import (
 type fakeZot struct {
 	server *httptest.Server
 	stuck  bool
+	// listens is the address and port its configuration names.
+	listens string
 }
 
 // fakeRegistry is every registry's zot, by unit.
@@ -39,8 +40,9 @@ func (z *fakeRegistry) start(unit string, ct Container) error {
 	z.stop(unit)
 	var config struct {
 		HTTP struct {
-			TLS  struct{ Cert, Key string }
-			Auth struct{ Htpasswd struct{ Path string } }
+			Address, Port string
+			TLS           struct{ Cert, Key string }
+			Auth          struct{ Htpasswd struct{ Path string } }
 		}
 	}
 	text, err := os.ReadFile(hostPath(ct, ct.Command[len(ct.Command)-1]))
@@ -62,7 +64,7 @@ func (z *fakeRegistry) start(unit string, ct Container) error {
 	if err != nil {
 		return err
 	}
-	r := &fakeZot{}
+	r := &fakeZot{listens: net.JoinHostPort(config.HTTP.Address, config.HTTP.Port)}
 	r.server = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
 		user, password, given := request.BasicAuth()
 		if given && (user != name || bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil) {
@@ -115,13 +117,13 @@ func (z *fakeRegistry) unit(unit string) *fakeZot {
 	return z.running[unit]
 }
 
-// dialRegistry connects to the zot an address of the workstation reaches, through the ports its container's network has.
+// dialRegistry connects to the zot of the namespace whose DNS service has an address, where zot's configuration has it listen.
 func (c *fakeContainers) dialRegistry(ctx context.Context, network, address string) (net.Conn, error) {
 	at := netip.MustParseAddrPort(address)
 	c.mu.Lock()
 	var to string
-	for unit, u := range c.units {
-		if r := c.zot.unit(unit); r != nil && u.container.Network != nil && slices.Contains(u.container.Network.TCP, at) {
+	for unit := range c.units {
+		if r := c.zot.unit(unit); r != nil && r.listens == address && c.answering[netip.AddrPortFrom(at.Addr(), DNSPort)] == strings.Replace(unit, "-registry-", "-dns-", 1) {
 			to = r.server.Listener.Addr().String()
 		}
 	}

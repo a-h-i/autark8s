@@ -202,7 +202,7 @@ func TestKillCutsAUnitAtOnceThoughItIgnoresSIGTERMAndSIGABRT(t *testing.T) {
 		_ = systemctl(ctx, "stop", u)
 		_ = systemctl(ctx, "reset-failed", u)
 	})
-	if err := runUnit(ctx, u, []string{"/bin/sh", "-c", `trap "" TERM ABRT; exec sleep 300`}); err != nil {
+	if err := runUnit(ctx, u, nil, []string{"/bin/sh", "-c", `trap "" TERM ABRT; exec sleep 300`}); err != nil {
 		t.Fatal(err)
 	}
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(50 * time.Millisecond) {
@@ -233,7 +233,7 @@ func TestAProgramInAServersUnitCannotSetUpIoUring(t *testing.T) {
 	})
 	out := filepath.Join(t.TempDir(), "errno")
 	probe := fmt.Sprintf("IO_URING_PROBE=%s exec %s -test.run='^TestIoUringSetupProbe$'", out, os.Args[0])
-	if err := runUnit(ctx, u, []string{"/bin/sh", "-c", probe}); err != nil {
+	if err := runUnit(ctx, u, nil, []string{"/bin/sh", "-c", probe}); err != nil {
 		t.Fatal(err)
 	}
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {

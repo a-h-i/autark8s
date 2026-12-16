@@ -155,16 +155,15 @@ func stepSign(ct Container, names []string, key crypto.PublicKey) ([]byte, error
 // acmeOf reaches the ACME services that run in the fake's containers.
 type acmeOf struct{ containers *fakeContainers }
 
-// running is the container of the ACME service that an address of the workstation reaches, through the network it joins.
+// running is the container of the ACME service of the namespace whose DNS service has an address.
 func (a acmeOf) running(at netip.AddrPort) (Container, bool) {
-	for _, u := range a.containers.units {
-		dns := a.containers.units[u.container.Joins]
-		if dns != nil && (dns.container.Network == nil || slices.Contains(dns.container.Network.TCP, at)) && u.state != protocol.ServiceFailed {
-			u.state = protocol.ServiceRunning
-			return u.container, !a.containers.acme.silent
-		}
+	dns := a.containers.answering[netip.AddrPortFrom(at.Addr(), DNSPort)]
+	u := a.containers.units[strings.Replace(dns, "-dns-", "-acme-", 1)]
+	if u == nil || u.container.Image != ACMEImage || u.state == protocol.ServiceFailed {
+		return Container{}, false
 	}
-	return Container{}, false
+	u.state = protocol.ServiceRunning
+	return u.container, !a.containers.acme.silent
 }
 
 func (a acmeOf) Ready(_ context.Context, server ACMEServer) error {
@@ -176,15 +175,9 @@ func (a acmeOf) Ready(_ context.Context, server ACMEServer) error {
 	return nil
 }
 
-// lookupsReach says whether a DNS service's records answer step-ca's lookups: on a network of their own when both are on
-// it, and on the workstation's through its resolver, unless step-ca is told of another.
+// lookupsReach says whether step-ca's lookups reach the DNS service of its namespace.
 func (a acmeOf) lookupsReach(ct Container, dns string) bool {
-	joined := a.containers.units[ct.Joins].container
-	pinned := slices.Contains(ct.Command, "--resolver=127.0.0.1:53")
-	if joined.Network == nil {
-		return !pinned
-	}
-	return ct.Joins == dns && a.containers.inside[dns]
+	return slices.Contains(ct.Command, "--resolver=127.0.0.1:53") && dns != "" && a.containers.answering[netip.MustParseAddrPort("127.0.0.1:53")] != ""
 }
 
 func (a acmeOf) Obtain(_ context.Context, server ACMEServer, order ACMEOrder) ([]byte, error) {

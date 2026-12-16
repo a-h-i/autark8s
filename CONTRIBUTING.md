@@ -12,7 +12,7 @@ A machine for autark8s itself needs what a project's `repo` role needs ([setting
   - The `format` check fails CI and the pre-push hook on any file `mise run format` would change, so a commit made without the hook doesn't get through.
   - The pre-push hook (`scripts/pre-push`) runs `mise run pre-push` on a copy of the tip of each pushed branch, once. An uncommitted change or an untracked file does not count. One hook runs at a time on a machine: a second waits, and says so.
   - A shared machine that relies on CI turns the pre-push hook off with `git config autark8s.prePush off` (`--global` for a user, `--system` for the machine): the hook then says it was skipped. Run the check that covers the change, push, and read the pull request's checks. `--no-verify` stays off limits.
-- **The checks:** `mise run check` runs, in parallel, `autark8s-check` on the platform and on the `forgejo` fixture project, and `jsonschema lint` on the JSON Schemas when one changed. `mise run test` runs the script tests (`bats tests/scripts`). `mise run pre-push` runs both in parallel, and stops both at the first failure. CI runs the same two.
+- **The checks:** `mise run check` runs, in parallel, `autark8s-check` on the platform and on the `forgejo` fixture project, and the linters: `jsonschema lint` on the JSON Schemas, `go vet`, `shellcheck`, and `actionlint` and `zizmor` on the workflows, each only when a file it reads changed. `mise run test` runs the script tests (`bats tests/scripts`), `mise run test-go` the Go tests and `mise run test-python` the Python unit tests. `mise run pre-push` runs all four in parallel, and stops the others at the first failure. CI runs the same four, the Go and Python tests only when their files changed.
 
 ## Branches
 

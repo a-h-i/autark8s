@@ -177,11 +177,6 @@ rc.4 on one server, as rc.2 before it. Logs are on the test laptop, in `.plannin
 - **Three pre-push hooks at once,** each using every core, took the laptop to a load of 105.
 - **The pre-push hook checks only the tip of each pushed branch** (#396). Only the hook's header and the docs said "each commit".
 
-## Known gaps of the root daemon (2026-12-11)
-
-- **A network create can answer success and leave traffic blocked. Not confirmed fixed.** When the request's timeout lands on Docker's accept rules, the create answers success, and traffic stays blocked until the request is repeated. Seen in the third review of #211 and assigned to #218; no change since names it as fixed.
-- **Gaps in the tests:** the Go test that sends frames between two hosts proves nothing unless `br_netfilter` is loaded, and no automated test runs the IPv6 rule in Docker's chain. Only the live proof with `--br-netfilter` covers both (lead).
-
 ## A cluster on two dev platform hosts (2026-12-13)
 
 The documented path of a new project, from `autark8s init` to Flux syncing, on two dev platform servers on a test laptop (Fedora 45, 20 CPUs, 62 GiB, SELinux enforcing, firewalld and Docker running). The dev platform at `68eb6cd`; the CLI, the modules and the Kubernetes artifact at `v0.1.0-rc.4`, the newest release candidate, the CLI installed with `mise use -g github:a-h-i/autark8s@0.1.0-rc.4`. Logs are on the test laptop, in `.planning/dev-platform-cluster-spike/`.
@@ -421,7 +416,26 @@ What to know for a build:
 - **A namespace that is made again is another namespace:** every container and server in the old one must be made again.
 - **`podman unshare` forks,** so the unit's main process is not the holder: the engine must keep the holder's own PID.
 
-Not tried: several servers at once, and a link faster than WiFi; a VLAN-aware bridge and more than one subnet inside; DHCP inside; the holder made again under running services; limiting the link to its user by a rule of root's; a workstation where `/dev/kvm` belongs to a group; Debian and Ubuntu.
+Tried by hand before the build (2026-12-16), each of which holds:
+
+- **A VLAN-aware bridge and a vSwitch inside,** made with the daemon's own commands. Two servers whose taps carry VLAN 4000 reached each other and its gateway on it; a third that tagged the VLAN itself reached nothing until its tap carried it. The workstation and a server not attached reached an address on the vSwitch through the gateway.
+- **Four servers going out through one pasta at once:** lookups, `ping`, 240 HTTPS requests of 240, and two downloads side by side at 52 MB/s together. With no WiFi in the way, from the workstation itself, pasta gave one server 195 MB/s and four servers 50 MB/s each: about 1.6 Gbit/s for the whole namespace.
+- **pasta killed and started again by systemd:** the default route came back in 2 seconds, and the servers went on.
+- **The holder ended under a running service and running servers:**
+  - A unit with `BindsTo=` on the holder's is stopped by systemd: pasta and the servers were.
+  - One without it runs on, and keeps the old network namespace and root's link to it alive. The namespace still answers then, and nothing new can enter it by its holder. A link of the same name cannot be made until the last such process ends.
+  - The new holder is another namespace. Everything inside must be made again: the bridge, the taps, the vSwitches, pasta, the link, and each service and server.
+  - How it shows: the holder's unit is gone from systemd, or its main process holds another namespace than the one root's link was made for.
+
+What else was found:
+
+- **Through pasta, a server reaches the workstation's own services** at any address of the workstation's but loopback, such as its LAN address and Docker's bridge. pasta opens the connection as a process of the user on the workstation, where firewalld does not stop it. `--map-host-loopback none` closes only the loopback. The namespace must refuse those addresses itself, in its own nftables, and they change as the workstation moves between networks.
+- **`nsenter --user --net` of the holder enters without Podman.** The first spike's `nsenter --net` failed because it left out `--user`.
+- **A process can name itself the main process of its unit** with `sd_notify`'s `MAINPID=`, so the holder is the unit's main process although `podman unshare` forks.
+- **The link needs no place on the bridge.** With an address on each end, the workstation reaches a gateway of a bridge that has no carrier.
+- **udev sets a new link's reverse-path filter to loose** on Fedora, a moment after the link appears. A strict one must be set after udev is done.
+
+Not tried: a link faster than the workstation's own to itself; DHCP inside; limiting the link to its user by a rule of root's; a workstation where `/dev/kvm` belongs to a group; Debian and Ubuntu.
 
 ## Names under the user and the namespace, tried (2026-12-16)
 

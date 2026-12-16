@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/netip"
@@ -26,75 +27,30 @@ import (
 	"testing"
 	"time"
 
+	"github.com/a-h-i/autark8s/dev-platform/internal/iproute"
 	"github.com/a-h-i/autark8s/dev-platform/internal/rootca"
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
-const (
-	me    = uint32(1000)
-	other = uint32(1001)
-)
-
-type fakeNetwork struct {
-	owner    uint32
-	gateways []netip.Prefix
-	// leftover: a bridge the daemon began and never marked.
-	leftover bool
-}
-
-// fakeNetd is the network daemon's two requests the engine sends, and the kernel's view of what it made.
+// fakeNetd is the network daemon's links, and its part in the user's root.
 type fakeNetd struct {
-	mu       sync.Mutex
-	networks map[int]fakeNetwork
-	// takenFirst: a network another user makes just before the engine's request for it arrives.
-	takenFirst map[int]bool
-	// stall: a create request waits until its caller gives up.
+	mu sync.Mutex
+	// links are the links made, by namespace, with what each leads to.
+	links map[string]protocol.LinkSpec
+	// stall: a request for a link waits until its caller gives up.
 	stall bool
-	// refusal: the answer to every create request, made before anything is made.
+	// refusal: the answer to every request for a link, made before anything is made.
 	refusal *protocol.Error
-	// failAfterMaking: a create request makes the network, then fails.
+	// refusedGateway: when set, refusal answers only the requests that name this gateway.
+	refusedGateway netip.Prefix
+	// failAfterMaking: a request for a link makes it, then fails.
 	failAfterMaking bool
-	// leaveLeftover: a create request begins the bridge, then fails.
-	leaveLeftover bool
-	// whileCreating runs as a create request is answered, outside the daemon's lock.
-	whileCreating func()
-	// removeFailure: the answer to every remove request.
+	// whileMaking runs as a request for a link is answered, outside the daemon's lock.
+	whileMaking func()
+	// removeFailure: the answer to every request to remove a link.
 	removeFailure *protocol.Error
-	creates       int
-	// uplinks are the taps made on each network, by host.
-	uplinks map[int]map[int]bool
-	// uplinkStall: a create request for an uplink waits until its caller gives up.
-	uplinkStall bool
-	// uplinkRefusal: the answer to the next create request for an uplink.
-	uplinkRefusal *protocol.Error
-	// uplinkRemoveFailure: the answer to the next remove request for an uplink.
-	uplinkRemoveFailure *protocol.Error
-	// held says whether a VM holds a tap open.
-	held func(tap string) bool
-	// vswitches are the vSwitches made on each network: their gateways, by VLAN ID.
-	vswitches map[int]map[int][]netip.Prefix
-	// attached are the hosts whose uplinks carry each vSwitch's VLAN, on each network.
-	attached map[int]map[int]map[int]bool
-	// stalls: the requests, as "PUT vswitch" or "DELETE attachment", that wait until their caller gives up.
-	stalls map[string]bool
-	// vswitchRefusal: the answer to every create request for a vSwitch, made before anything is made.
-	vswitchRefusal *protocol.Error
-	// refusedVLAN: when set, vswitchRefusal answers only the create requests for this VLAN ID.
-	refusedVLAN int
-	// vswitchRemoveFailure: the answer to the next remove request for a vSwitch.
-	vswitchRemoveFailure *protocol.Error
-	// attachFailure: the answer to the next attach request.
-	attachFailure *protocol.Error
-	// detachFailure: the answer to the next detach request.
-	detachFailure *protocol.Error
-	// vswitchCreates counts the create requests for a vSwitch.
-	vswitchCreates int
-	// names are the names each network routes.
-	names map[int]protocol.Names
-	// redirects are where each network's DNS is redirected to.
-	redirects map[int]netip.AddrPort
-	// namesRefusal: the answer to every request to route names.
-	namesRefusal *protocol.Error
+	// requests counts the requests for a link.
+	requests int
 	// trusted is the user's root in the system trust store, in DER.
 	trusted []byte
 	// trustFailure and untrustFailure: the answer to the next request to make and to untrust a root.
@@ -174,441 +130,316 @@ func (f *fakeNetd) trustHTTP(w http.ResponseWriter, r *http.Request) {
 	answer(protocol.TrustedRoot{UID: uid, SHA256: fingerprint(root), Root: root, Intermediate: intermediate})
 }
 
-// dnsHTTP answers the requests to route names and redirect DNS, on a network of the caller.
-func (f *fakeNetd) dnsHTTP(w http.ResponseWriter, r *http.Request) {
-	network, err := strconv.Atoi(r.PathValue("network"))
-	if err != nil {
-		http.Error(w, "bad network", http.StatusBadRequest)
-		return
-	}
-	answer := func(status int, value any) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(status)
-		_ = json.NewEncoder(w).Encode(value)
-	}
+// Linked is the kernel's view of the links.
+func (f *fakeNetd) Linked(namespace string) (bool, error) {
+	_, ok := f.link(namespace)
+	return ok, nil
+}
+
+// link reads a namespace's link.
+func (f *fakeNetd) link(namespace string) (protocol.LinkSpec, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	n, ok := f.networks[network]
-	if !ok || n.owner != me {
-		if r.Method == http.MethodDelete {
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-		e := &protocol.Error{Code: protocol.CodeNotFound, Message: fmt.Sprintf("network %d does not exist", network)}
-		answer(e.Status(), protocol.ErrorBody{Error: e})
-		return
-	}
-	names := strings.HasSuffix(r.URL.Path, "/names")
-	switch {
-	case r.Method == http.MethodPut && names:
-		if f.namesRefusal != nil {
-			answer(f.namesRefusal.Status(), protocol.ErrorBody{Error: f.namesRefusal})
-			return
-		}
-		var spec protocol.NamesSpec
-		if err := json.NewDecoder(r.Body).Decode(&spec); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		f.names[network] = protocol.Names{Network: network, Suffix: suffixOf(spec.Namespace), Resolver: spec.Resolver}
-		answer(http.StatusOK, f.names[network])
-	case r.Method == http.MethodPut:
-		var spec protocol.DNSRedirectSpec
-		if err := json.NewDecoder(r.Body).Decode(&spec); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		f.redirects[network] = spec.To
-		answer(http.StatusOK, protocol.DNSRedirect{Network: network, To: spec.To})
-	default:
-		delete(f.redirects, network)
-		w.WriteHeader(http.StatusNoContent)
+	spec, ok := f.links[namespace]
+	return spec, ok
+}
+
+// drop: a namespace's link went with its network namespace.
+func (f *fakeNetd) drop(namespace string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.links, namespace)
+}
+
+// refuse has the daemon refuse every link, or those that name a gateway; nil has it refuse none.
+func (f *fakeNetd) refuse(e *protocol.Error, gateway ...string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.refusal, f.refusedGateway = e, netip.Prefix{}
+	if len(gateway) > 0 {
+		f.refusedGateway = netip.MustParsePrefix(gateway[0])
 	}
 }
 
-// routed reads the suffix a network routes, with its resolver, and where its DNS is redirected.
-func (f *fakeNetd) routed(network int) (suffix string, resolver, redirect netip.AddrPort) {
+func (f *fakeNetd) setStall(on bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.names[network].Suffix, f.names[network].Resolver, f.redirects[network]
+	f.stall = on
 }
 
-func (f *fakeNetd) Link(name string) (bool, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	for network, n := range f.networks {
-		if !n.leftover && name == fmt.Sprintf("a8s%d", network) {
-			return true, nil
-		}
-		for host := range f.uplinks[network] {
-			if name == fmt.Sprintf("a8s%d-h%d", network, host) {
-				return true, nil
-			}
-		}
-		for vlan := range f.vswitches[network] {
-			if name == fmt.Sprintf("a8s%d.%d", network, vlan) {
-				return true, nil
-			}
-		}
-	}
-	return false, nil
-}
-
-// stallOn sets whether a kind of request waits until its caller gives up.
-func (f *fakeNetd) stallOn(request string, on bool) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.stalls[request] = on
-}
-
-// vswitch reads the gateways of a vSwitch the network daemon holds.
-func (f *fakeNetd) vswitch(network, vlan int) ([]netip.Prefix, bool) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	gateways, ok := f.vswitches[network][vlan]
-	return gateways, ok
-}
-
-// setVSwitch puts a vSwitch on a network, as a daemon that made it after its caller gave up.
-func (f *fakeNetd) setVSwitch(network, vlan int, gateways []netip.Prefix) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.vswitches[network] == nil {
-		f.vswitches[network] = map[int][]netip.Prefix{}
-	}
-	f.vswitches[network][vlan] = gateways
-}
-
-// vswitchCount is how many vSwitches the network daemon holds on every network.
-func (f *fakeNetd) vswitchCount() int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	n := 0
-	for _, vlans := range f.vswitches {
-		n += len(vlans)
-	}
-	return n
-}
-
-// carries says whether a host's uplink carries a vSwitch's VLAN.
-func (f *fakeNetd) carries(network, vlan, host int) bool {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.attached[network][vlan][host]
-}
-
-// vswitchHTTP answers the requests for a vSwitch and for a host's attachment to it.
-func (f *fakeNetd) vswitchHTTP(w http.ResponseWriter, r *http.Request) {
-	network, err1 := strconv.Atoi(r.PathValue("network"))
-	vlan, err2 := strconv.Atoi(r.PathValue("vlan"))
-	if err1 != nil || err2 != nil {
-		http.Error(w, "bad path", http.StatusBadRequest)
-		return
-	}
-	refuse := func(e *protocol.Error) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(e.Status())
-		_ = json.NewEncoder(w).Encode(protocol.ErrorBody{Error: e})
-	}
-	kind := "vswitch"
-	if r.PathValue("host") != "" {
-		kind = "attachment"
-	}
-	f.mu.Lock()
-	if f.stalls[r.Method+" "+kind] {
-		f.mu.Unlock()
-		<-r.Context().Done()
-		return
-	}
-	defer f.mu.Unlock()
-	// detach: a detach of an attachment whose network, vSwitch or uplink is gone is done, as netd answers it.
-	detach := kind == "attachment" && r.Method == http.MethodDelete
-	n, ok := f.networks[network]
-	switch {
-	case !ok && detach:
-		w.WriteHeader(http.StatusNoContent)
-		return
-	case !ok:
-		refuse(&protocol.Error{Code: protocol.CodeNotFound, Message: fmt.Sprintf("network %d does not exist", network)})
-		return
-	case n.owner != me:
-		refuse(&protocol.Error{Code: protocol.CodeRefused, Message: fmt.Sprintf("network %d belongs to another user", network)})
-		return
-	}
-	if f.vswitches[network] == nil {
-		f.vswitches[network] = map[int][]netip.Prefix{}
-		f.attached[network] = map[int]map[int]bool{}
-	}
-	if kind == "vswitch" {
-		if r.Method == http.MethodDelete {
-			if e := f.vswitchRemoveFailure; e != nil {
-				f.vswitchRemoveFailure = nil
-				refuse(e)
-				return
-			}
-			delete(f.vswitches[network], vlan)
-			delete(f.attached[network], vlan)
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-		f.vswitchCreates++
-		if f.vswitchRefusal != nil && (f.refusedVLAN == 0 || f.refusedVLAN == vlan) {
-			refuse(f.vswitchRefusal)
-			return
-		}
-		var spec protocol.VSwitchSpec
-		if err := json.NewDecoder(r.Body).Decode(&spec); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		f.vswitches[network][vlan] = spec.Gateways
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(protocol.VSwitch{Network: network, VLAN: vlan, Name: fmt.Sprintf("a8s%d.%d", network, vlan), Gateways: spec.Gateways})
-		return
-	}
-	host, err := strconv.Atoi(r.PathValue("host"))
-	if err != nil {
-		http.Error(w, "bad host", http.StatusBadRequest)
-		return
-	}
-	if detach {
-		if e := f.detachFailure; e != nil {
-			f.detachFailure = nil
-			refuse(e)
-			return
-		}
-		delete(f.attached[network][vlan], host)
-		w.WriteHeader(http.StatusNoContent)
-		return
-	}
-	if _, ok := f.vswitches[network][vlan]; !ok {
-		refuse(&protocol.Error{Code: protocol.CodeNotFound, Message: fmt.Sprintf("network %d has no vSwitch %d", network, vlan)})
-		return
-	}
-	if !f.uplinks[network][host] {
-		refuse(&protocol.Error{Code: protocol.CodeNotFound, Message: fmt.Sprintf("network %d has no uplink for host %d", network, host)})
-		return
-	}
-	if e := f.attachFailure; e != nil {
-		f.attachFailure = nil
-		refuse(e)
-		return
-	}
-	if f.attached[network][vlan] == nil {
-		f.attached[network][vlan] = map[int]bool{}
-	}
-	f.attached[network][vlan][host] = true
-	w.WriteHeader(http.StatusNoContent)
-}
-
-func (f *fakeNetd) Bridge(network int) (Bridge, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	n, ok := f.networks[network]
-	switch {
-	case !ok:
-		return BridgeMissing, nil
-	case n.leftover:
-		return BridgeLeftover, nil
-	case n.owner == me:
-		return BridgeMine, nil
-	default:
-		return BridgeOther, nil
-	}
-}
-
-// reboot: every network is gone, as after a restart of the workstation.
-func (f *fakeNetd) reboot() {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.networks = map[int]fakeNetwork{}
-	f.uplinks = map[int]map[int]bool{}
-	f.vswitches = map[int]map[int][]netip.Prefix{}
-	f.attached = map[int]map[int]map[int]bool{}
-	f.names = map[int]protocol.Names{}
-	f.redirects = map[int]netip.AddrPort{}
-}
-
-// uplinkCount is how many uplinks the network daemon holds on every network.
-func (f *fakeNetd) uplinkCount() int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	n := 0
-	for _, hosts := range f.uplinks {
-		n += len(hosts)
-	}
-	return n
-}
-
-// uplinkHTTP answers the requests for a host's uplink.
-func (f *fakeNetd) uplinkHTTP(w http.ResponseWriter, r *http.Request) {
-	network, err1 := strconv.Atoi(r.PathValue("network"))
-	host, err2 := strconv.Atoi(r.PathValue("host"))
-	if err1 != nil || err2 != nil {
-		http.Error(w, "bad path", http.StatusBadRequest)
-		return
-	}
-	refuse := func(e *protocol.Error) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(e.Status())
-		_ = json.NewEncoder(w).Encode(protocol.ErrorBody{Error: e})
-	}
-	tap := fmt.Sprintf("a8s%d-h%d", network, host)
-	f.mu.Lock()
-	if r.Method == http.MethodPut && f.uplinkStall {
-		f.mu.Unlock()
-		<-r.Context().Done()
-		return
-	}
-	defer f.mu.Unlock()
-	n, ok := f.networks[network]
-	switch {
-	case !ok:
-		refuse(&protocol.Error{Code: protocol.CodeNotFound, Message: fmt.Sprintf("network %d does not exist", network)})
-		return
-	case n.owner != me:
-		refuse(&protocol.Error{Code: protocol.CodeRefused, Message: fmt.Sprintf("network %d belongs to another user", network)})
-		return
-	}
-	if r.Method == http.MethodDelete {
-		if e := f.uplinkRemoveFailure; e != nil {
-			f.uplinkRemoveFailure = nil
-			refuse(e)
-			return
-		}
-		if f.held != nil && f.held(tap) {
-			refuse(&protocol.Error{Code: protocol.CodeConflict, Message: fmt.Sprintf("the uplink %s is held open, by a running VM: stop it first", tap)})
-			return
-		}
-		delete(f.uplinks[network], host)
-		for _, hosts := range f.attached[network] {
-			delete(hosts, host)
-		}
-		w.WriteHeader(http.StatusNoContent)
-		return
-	}
-	if e := f.uplinkRefusal; e != nil {
-		f.uplinkRefusal = nil
-		refuse(e)
-		return
-	}
-	if f.uplinks[network] == nil {
-		f.uplinks[network] = map[int]bool{}
-	}
-	f.uplinks[network][host] = true
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(protocol.Uplink{Network: network, Host: host, Name: tap, UID: me})
-}
-
-func (f *fakeNetd) set(network int, n fakeNetwork) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.networks[network] = n
-}
-
-func (f *fakeNetd) network(network int) (fakeNetwork, bool) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	n, ok := f.networks[network]
-	return n, ok
-}
-
-func (f *fakeNetd) mine() []int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	var out []int
-	for id, n := range f.networks {
-		if n.owner == me {
-			out = append(out, id)
-		}
-	}
-	return out
-}
-
+// ServeHTTP answers the requests for a namespace's link.
 func (f *fakeNetd) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	network, err := strconv.Atoi(r.PathValue("network"))
-	if err != nil {
-		http.Error(w, "bad network", http.StatusBadRequest)
-		return
-	}
-	answer := func(status int, value any) {
+	namespace := r.PathValue("namespace")
+	refuse := func(e *protocol.Error) {
 		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(status)
-		_ = json.NewEncoder(w).Encode(value)
+		w.WriteHeader(e.Status())
+		_ = json.NewEncoder(w).Encode(protocol.ErrorBody{Error: e})
 	}
-	refuse := func(e *protocol.Error) { answer(e.Status(), protocol.ErrorBody{Error: e}) }
 	f.mu.Lock()
 	if r.Method == http.MethodPut && f.stall {
 		f.mu.Unlock()
 		<-r.Context().Done()
 		return
 	}
-	if hook := f.whileCreating; r.Method == http.MethodPut && hook != nil {
-		f.whileCreating = nil
+	if hook := f.whileMaking; r.Method == http.MethodPut && hook != nil {
+		f.whileMaking = nil
 		defer hook()
 	}
 	defer f.mu.Unlock()
-	if r.Method == http.MethodPut {
-		f.creates++
-	}
-	if f.takenFirst[network] {
-		delete(f.takenFirst, network)
-		f.networks[network] = fakeNetwork{owner: other}
-	}
-	if n, ok := f.networks[network]; ok && !n.leftover && n.owner != me {
-		refuse(&protocol.Error{Code: protocol.CodeRefused, Message: fmt.Sprintf("network %d belongs to another user", network)})
-		return
-	}
 	if r.Method == http.MethodDelete {
 		if f.removeFailure != nil {
 			refuse(f.removeFailure)
 			return
 		}
-		delete(f.networks, network)
-		delete(f.uplinks, network)
-		delete(f.vswitches, network)
-		delete(f.attached, network)
-		delete(f.names, network)
-		delete(f.redirects, network)
+		delete(f.links, namespace)
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	var spec protocol.NetworkSpec
+	f.requests++
+	var spec protocol.LinkSpec
 	if err := json.NewDecoder(r.Body).Decode(&spec); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if f.refusal != nil {
+	if f.refusal != nil && (!f.refusedGateway.IsValid() || slices.Contains(spec.Gateways, f.refusedGateway)) {
 		refuse(f.refusal)
 		return
 	}
-	for id, n := range f.networks {
-		for _, held := range n.gateways {
-			for _, gateway := range spec.Gateways {
-				if id != network && held.Masked().Overlaps(gateway.Masked()) {
-					refuse(&protocol.Error{Code: protocol.CodeConflict, Message: fmt.Sprintf("%s overlaps the route %s on a8s%d", gateway, held.Masked(), id)})
-					return
-				}
-			}
-		}
-	}
-	if f.leaveLeftover {
-		f.leaveLeftover = false
-		f.networks[network] = fakeNetwork{leftover: true}
+	f.links[namespace] = spec
+	if f.failAfterMaking {
 		refuse(&protocol.Error{Code: protocol.CodeInternal, Message: "ip: failed"})
 		return
 	}
-	f.networks[network] = fakeNetwork{owner: me, gateways: spec.Gateways}
-	if f.failAfterMaking {
-		refuse(&protocol.Error{Code: protocol.CodeInternal, Message: "nft: failed"})
-		return
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(protocol.Link{Namespace: namespace, Name: protocol.LinkName(0),
+		Workstation: netip.MustParsePrefix("198.18.0.1/30"), Inside: netip.MustParsePrefix("198.18.0.2/30"), Suffix: suffixOf(namespace)})
+}
+
+// fakeInside is a namespace's network namespace.
+type fakeInside struct {
+	gateways []netip.Prefix
+	// connected: its link and its way to the internet are up.
+	connected bool
+	// vswitches are the gateways of each vSwitch, by VLAN ID.
+	vswitches map[int][]netip.Prefix
+	// uplinks are the hosts with a tap, and attached those whose taps carry each vSwitch's VLAN.
+	uplinks  map[int]bool
+	attached map[int]map[int]bool
+}
+
+// fakeInsides are the namespaces' networks.
+type fakeInsides struct {
+	mu   sync.Mutex
+	netd *fakeNetd
+	held map[string]*fakeInside
+	// netns stands for the path of every network namespace.
+	netns string
+	// failures are the answers to the next call of each method, made before it does anything.
+	failures map[string]error
+	// stalls are the methods whose calls wait until their caller gives up.
+	stalls map[string]bool
+}
+
+var errInside = errors.New("bridge: failed")
+
+// failNext has the next call of a method fail.
+func (f *fakeInsides) failNext(method string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.failures[method] = errInside
+}
+
+// stallOn sets whether the calls of a method wait until their caller gives up.
+func (f *fakeInsides) stallOn(method string, on bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.stalls[method] = on
+}
+
+// in runs a method on a namespace's network once nothing stalls or fails it.
+func (f *fakeInsides) in(ctx context.Context, method, name string, do func(*fakeInside) error) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.stalls[method] {
+		f.mu.Unlock()
+		<-ctx.Done()
+		f.mu.Lock()
+		return ctx.Err()
 	}
-	answer(http.StatusOK, protocol.Network{ID: network, Name: fmt.Sprintf("a8s%d", network), Gateways: spec.Gateways})
+	if err := f.failures[method]; err != nil {
+		delete(f.failures, method)
+		return err
+	}
+	inside, ok := f.held[name]
+	if !ok {
+		return fmt.Errorf("namespace %s's network is not held", name)
+	}
+	return do(inside)
+}
+
+func (f *fakeInsides) Hold(_ context.Context, name string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.failures["Hold"]; err != nil {
+		delete(f.failures, "Hold")
+		return false, err
+	}
+	if f.held[name] != nil {
+		return false, nil
+	}
+	f.held[name] = &fakeInside{vswitches: map[int][]netip.Prefix{}, uplinks: map[int]bool{}, attached: map[int]map[int]bool{}}
+	return true, nil
+}
+
+func (f *fakeInsides) Held(_ context.Context, name string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.held[name] != nil, nil
+}
+
+func (f *fakeInsides) Release(ctx context.Context, name string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.failures["Release"]; err != nil {
+		delete(f.failures, "Release")
+		return err
+	}
+	delete(f.held, name)
+	f.netd.drop(name)
+	return nil
+}
+
+func (f *fakeInsides) Enter(ctx context.Context, name string) (Entry, error) {
+	return Entry{Unit: holderUnit(name), User: f.netns, Net: f.netns}, f.in(ctx, "Enter", name, func(*fakeInside) error { return nil })
+}
+
+func (f *fakeInsides) Links(ctx context.Context, name string) (links []iproute.Link, err error) {
+	return links, f.in(ctx, "Links", name, func(n *fakeInside) error {
+		links = append(links, iproute.Link{Name: protocol.InsideBridge, Kind: "bridge", Addresses: n.gateways})
+		for vlan, gateways := range n.vswitches {
+			links = append(links, iproute.Link{Name: protocol.VLANName(vlan), Parent: protocol.InsideBridge, VLAN: vlan, Addresses: gateways})
+		}
+		for host := range n.uplinks {
+			links = append(links, iproute.Link{Name: protocol.TapName(host), Kind: "tun", Master: protocol.InsideBridge})
+		}
+		return nil
+	})
+}
+
+func (f *fakeInsides) SetBridge(ctx context.Context, name string, gateways []netip.Prefix) error {
+	return f.in(ctx, "SetBridge", name, func(n *fakeInside) error { n.gateways = gateways; return nil })
+}
+
+func (f *fakeInsides) Connect(ctx context.Context, name string, _ protocol.Link) error {
+	return f.in(ctx, "Connect", name, func(n *fakeInside) error { n.connected = true; return nil })
+}
+
+func (f *fakeInsides) SetVSwitch(ctx context.Context, name string, vlan int, gateways []netip.Prefix) error {
+	return f.in(ctx, "SetVSwitch", name, func(n *fakeInside) error { n.vswitches[vlan] = gateways; return nil })
+}
+
+func (f *fakeInsides) RemoveVSwitch(ctx context.Context, name string, vlan int) error {
+	return f.in(ctx, "RemoveVSwitch", name, func(n *fakeInside) error {
+		delete(n.vswitches, vlan)
+		delete(n.attached, vlan)
+		return nil
+	})
+}
+
+func (f *fakeInsides) SetUplink(ctx context.Context, name string, host int) error {
+	return f.in(ctx, "SetUplink", name, func(n *fakeInside) error { n.uplinks[host] = true; return nil })
+}
+
+func (f *fakeInsides) RemoveUplink(ctx context.Context, name string, host int) error {
+	return f.in(ctx, "RemoveUplink", name, func(n *fakeInside) error {
+		delete(n.uplinks, host)
+		for _, hosts := range n.attached {
+			delete(hosts, host)
+		}
+		return nil
+	})
+}
+
+func (f *fakeInsides) Attach(ctx context.Context, name string, vlan, host int) error {
+	return f.in(ctx, "Attach", name, func(n *fakeInside) error {
+		if n.vswitches[vlan] == nil || !n.uplinks[host] {
+			return fmt.Errorf("no vSwitch %d or no tap of host %d", vlan, host)
+		}
+		if n.attached[vlan] == nil {
+			n.attached[vlan] = map[int]bool{}
+		}
+		n.attached[vlan][host] = true
+		return nil
+	})
+}
+
+func (f *fakeInsides) Detach(ctx context.Context, name string, vlan, host int) error {
+	return f.in(ctx, "Detach", name, func(n *fakeInside) error { delete(n.attached[vlan], host); return nil })
+}
+
+// read answers what a namespace's network holds; nothing when it is not held.
+func (f *fakeInsides) read(name string) fakeInside {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if n := f.held[name]; n != nil {
+		return *n
+	}
+	return fakeInside{}
+}
+
+// names are the namespaces whose networks are held.
+func (f *fakeInsides) names() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Sorted(maps.Keys(f.held))
+}
+
+// uplinkCount is how many taps every network holds together.
+func (f *fakeInsides) uplinkCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, inside := range f.held {
+		n += len(inside.uplinks)
+	}
+	return n
+}
+
+// vswitchCount is how many vSwitches every network holds together.
+func (f *fakeInsides) vswitchCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, inside := range f.held {
+		n += len(inside.vswitches)
+	}
+	return n
+}
+
+// carries says whether a host's tap carries a vSwitch's VLAN.
+func (f *fakeInsides) carries(name string, vlan, host int) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.held[name] != nil && f.held[name].attached[vlan][host]
+}
+
+// reboot: every network is gone with its link, as after a restart of the workstation.
+func (f *fakeInsides) reboot() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for name := range f.held {
+		delete(f.held, name)
+		f.netd.drop(name)
+	}
 }
 
 // fakeVM is a VM as the fake of systemd holds it.
 type fakeVM struct {
 	state  protocol.VMState
+	in     Entry
 	args   []string
 	resets int
 }
@@ -644,7 +475,7 @@ func (m *fakeMachines) record(call string, ctx context.Context) {
 	}
 }
 
-func (m *fakeMachines) Start(ctx context.Context, unit string, args []string) error {
+func (m *fakeMachines) Start(ctx context.Context, unit string, in Entry, args []string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.record("start", ctx)
@@ -658,7 +489,7 @@ func (m *fakeMachines) Start(ctx context.Context, unit string, args []string) er
 		return fmt.Errorf("unit %s already runs", unit)
 	}
 	m.starts++
-	m.vms[unit] = &fakeVM{state: protocol.VMRunning, args: args}
+	m.vms[unit] = &fakeVM{state: protocol.VMRunning, in: in, args: args}
 	return nil
 }
 
@@ -853,12 +684,13 @@ func (f *fakeImages) CopyRaw(ctx context.Context, image Image, to string) error 
 	return copyFile(image.Path, to)
 }
 
-// world is an engine on a record in a folder, served on its socket, with fakes of the network daemon, systemd, QEMU
+// world is an engine on a record in a folder, served on its socket, with fakes of the network daemon, the namespaces' networks, systemd, QEMU
 // and qemu-img.
 type world struct {
 	t          *testing.T
 	dir        string
 	netd       *fakeNetd
+	insides    *fakeInsides
 	netSock    string
 	machines   *fakeMachines
 	images     *fakeImages
@@ -872,11 +704,12 @@ type world struct {
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
-	w := &world{t: t, dir: socketDir(t), netd: &fakeNetd{networks: map[int]fakeNetwork{}, takenFirst: map[int]bool{}, uplinks: map[int]map[int]bool{},
-		vswitches: map[int]map[int][]netip.Prefix{}, attached: map[int]map[int]map[int]bool{}, stalls: map[string]bool{},
-		names: map[int]protocol.Names{}, redirects: map[int]netip.AddrPort{}},
+	w := &world{t: t, dir: socketDir(t), netd: &fakeNetd{links: map[string]protocol.LinkSpec{}},
 		machines: &fakeMachines{vms: map[string]*fakeVM{}}, images: &fakeImages{}, containers: newFakeContainers()}
-	w.netd.held = w.machines.holds
+	w.insides = &fakeInsides{netd: w.netd, held: map[string]*fakeInside{}, netns: filepath.Join(w.dir, "netns"), failures: map[string]error{}, stalls: map[string]bool{}}
+	if err := os.WriteFile(w.insides.netns, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	firmware := Firmware{Code: filepath.Join(w.dir, "OVMF_CODE.fd"), Vars: filepath.Join(w.dir, "OVMF_VARS.fd")}
 	for path, size := range map[string]int{firmware.Code: 4096, firmware.Vars: 1024} {
 		if err := os.WriteFile(path, bytes.Repeat([]byte{0xa5}, size), 0o600); err != nil {
@@ -896,39 +729,22 @@ func newWorld(t *testing.T) *world {
 	w.services = ServiceHost{
 		Containers: w.containers,
 		Dir:        filepath.Join(w.dir, "state", "services"),
-		Free:       w.containers.free,
 		Answers:    w.containers.answers,
 		Git:        w.containers.git.dial,
 	}
 	w.services.ACME = acmeOf{w.containers}
 	w.services.Points, w.services.S3 = w.containers.point, S3Client{Dial: w.containers.dialS3}
 	w.services.Registry = RegistryClient{Dial: w.containers.dialRegistry, Limit: 2 * time.Second}
-	t.Cleanup(func() {
-		w.containers.s3.stopAll()
-		w.containers.zot.stopAll()
-		w.containers.mu.Lock()
-		defer w.containers.mu.Unlock()
-		if len(w.containers.strays) > 0 {
-			t.Errorf("units came onto the workstation's network by joining another's: %v", w.containers.strays)
-		}
-	})
+	t.Cleanup(w.containers.s3.stopAll)
+	t.Cleanup(w.containers.zot.stopAll)
 	w.netSock = filepath.Join(w.dir, "net.sock")
 	listener, err := net.Listen("unix", w.netSock)
 	if err != nil {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	mux.Handle("PUT /v1/networks/{network}", w.netd)
-	mux.Handle("DELETE /v1/networks/{network}", w.netd)
-	mux.HandleFunc("PUT /v1/networks/{network}/uplinks/{host}", w.netd.uplinkHTTP)
-	mux.HandleFunc("DELETE /v1/networks/{network}/uplinks/{host}", w.netd.uplinkHTTP)
-	mux.HandleFunc("PUT /v1/networks/{network}/vswitches/{vlan}", w.netd.vswitchHTTP)
-	mux.HandleFunc("DELETE /v1/networks/{network}/vswitches/{vlan}", w.netd.vswitchHTTP)
-	mux.HandleFunc("PUT /v1/networks/{network}/vswitches/{vlan}/uplinks/{host}", w.netd.vswitchHTTP)
-	mux.HandleFunc("DELETE /v1/networks/{network}/vswitches/{vlan}/uplinks/{host}", w.netd.vswitchHTTP)
-	mux.HandleFunc("PUT /v1/networks/{network}/names", w.netd.dnsHTTP)
-	mux.HandleFunc("PUT /v1/networks/{network}/dns-redirect", w.netd.dnsHTTP)
-	mux.HandleFunc("DELETE /v1/networks/{network}/dns-redirect", w.netd.dnsHTTP)
+	mux.Handle("PUT /v1/links/{namespace}", w.netd)
+	mux.Handle("DELETE /v1/links/{namespace}", w.netd)
 	mux.HandleFunc("PUT /v1/trusted-root", w.netd.trustHTTP)
 	mux.HandleFunc("GET /v1/trusted-root", w.netd.trustHTTP)
 	mux.HandleFunc("DELETE /v1/trusted-root", w.netd.trustHTTP)
@@ -947,7 +763,7 @@ func (w *world) start(netSock string) {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	w.engine = New(store, protocol.NewNetClient(netSock), w.netd, w.serverHost, w.services)
+	w.engine = New(store, protocol.NewNetClient(netSock), w.netd, w.insides, w.serverHost, w.services)
 	engineSock := filepath.Join(w.dir, "engine.sock")
 	listener, err := net.Listen("unix", engineSock)
 	if err != nil {
@@ -1031,6 +847,7 @@ func source(err error) protocol.ErrorSource {
 // fakeService is a service's unit as the fake of systemd and Podman holds it.
 type fakeService struct {
 	state     protocol.ServiceState
+	in        Entry
 	container Container
 	reloads   int
 }
@@ -1050,21 +867,17 @@ type fakeContainers struct {
 	checked []string
 	// refuse: the answer to every check.
 	refuse error
-	// taken are the addresses another process holds.
-	taken map[netip.AddrPort]bool
 	// silent: a started DNS service never answers.
 	silent bool
-	// answering are the workstation's addresses where a started DNS service answers, and inside the units of those that
-	// answer on port 53 of the loopback of their own network.
+	// answering are the units of the DNS services that answer, by address.
 	answering map[netip.AddrPort]string
-	inside    map[string]bool
-	// strays are the units that joined the network of one on the workstation's, which Podman lets them do.
-	strays []string
-	pulls  int
+	pulls     int
 	// pulling, when set, is closed as the next pull begins, which then waits for release.
 	pulling, release chan struct{}
 	// startFailure: the answer to every start, after which systemd keeps starting the unit again.
 	startFailure error
+	// failing: when set, startFailure answers only the starts of this image.
+	failing string
 	// git is every Git service's Soft Serve.
 	git *fakeGit
 	// acme is every ACME service's step-ca.
@@ -1077,7 +890,7 @@ type fakeContainers struct {
 
 func newFakeContainers() *fakeContainers {
 	return &fakeContainers{images: map[string]bool{DNSImage: true}, registry: true, units: map[string]*fakeService{},
-		taken: map[netip.AddrPort]bool{}, answering: map[netip.AddrPort]string{}, inside: map[string]bool{}, git: newFakeGit(), acme: &fakeACME{}, s3: newFakeS3(), zot: &fakeRegistry{running: map[string]*fakeZot{}}}
+		answering: map[netip.AddrPort]string{}, git: newFakeGit(), acme: &fakeACME{}, s3: newFakeS3(), zot: &fakeRegistry{running: map[string]*fakeZot{}}}
 }
 
 var errNoPodman = &protocol.Error{Code: protocol.CodeUnsupported, Message: "Podman is not installed"}
@@ -1124,28 +937,17 @@ func (c *fakeContainers) Check(_ context.Context, ct Container) error {
 	return c.refuse
 }
 
-func (c *fakeContainers) Start(_ context.Context, unit string, ct Container) error {
+func (c *fakeContainers) Start(_ context.Context, unit string, in Entry, ct Container) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.missing {
 		return errNoPodman
 	}
-	if c.startFailure != nil {
-		c.units[unit] = &fakeService{state: protocol.ServiceStarting, container: ct}
+	if c.startFailure != nil && (c.failing == "" || c.failing == ct.Image) {
+		c.units[unit] = &fakeService{state: protocol.ServiceStarting, in: in, container: ct}
 		return c.startFailure
 	}
-	for _, u := range c.units {
-		if u.container.Joins == unit {
-			return fmt.Errorf("Failed to start transient service unit: Unit %s was already loaded or has a fragment file", unit)
-		}
-	}
-	if ct.Joins != "" && c.units[ct.Joins] == nil {
-		return fmt.Errorf("no container with name or ID %q found", strings.TrimSuffix(ct.Joins, ".service"))
-	}
-	c.units[unit] = &fakeService{state: protocol.ServiceRunning, container: ct}
-	if ct.Joins != "" && c.units[ct.Joins].container.Network == nil {
-		c.strays = append(c.strays, unit)
-	}
+	c.units[unit] = &fakeService{state: protocol.ServiceRunning, in: in, container: ct}
 	if ct.Image == GitImage {
 		return c.git.start(unit, ct)
 	}
@@ -1161,8 +963,8 @@ func (c *fakeContainers) Start(_ context.Context, unit string, ct Container) err
 	return c.listen(unit)
 }
 
-// listen has a running DNS service listen where its named.conf says now, and nowhere else. One on a network of its own
-// is reached at the ports that network has on the workstation.
+// listen has a running DNS service listen where its named.conf says now, and nowhere else. Every service of these tests
+// is on one network, so a loopback address answers for the unit that listened there last.
 func (c *fakeContainers) listen(unit string) error {
 	c.deaf(unit)
 	if c.silent {
@@ -1172,20 +974,8 @@ func (c *fakeContainers) listen(unit string) error {
 	if err != nil {
 		return err
 	}
-	own := c.units[unit].container.Network
 	for _, at := range listensOf(string(conf)) {
-		switch {
-		case own == nil:
-			c.answering[at] = unit
-		case at == netip.MustParseAddrPort("127.0.0.1:53"):
-			c.inside[unit] = true
-		case at.Addr() == netip.MustParseAddr(ownAddress):
-			for _, published := range own.UDP {
-				if published.Port() == at.Port() && slices.Contains(own.TCP, published) {
-					c.answering[published] = unit
-				}
-			}
-		}
+		c.answering[at] = unit
 	}
 	return nil
 }
@@ -1197,17 +987,19 @@ func (c *fakeContainers) deaf(unit string) {
 			delete(c.answering, at)
 		}
 	}
-	delete(c.inside, unit)
 }
 
 // listensOf reads each address and port a named.conf listens on.
 func listensOf(conf string) []netip.AddrPort {
 	var listens []netip.AddrPort
 	for line := range strings.Lines(conf) {
-		var port int
-		var addr string
-		if _, err := fmt.Sscanf(strings.TrimSpace(line), "listen-on port %d { %s", &port, &addr); err == nil {
-			listens = append(listens, netip.AddrPortFrom(netip.MustParseAddr(strings.TrimSuffix(addr, ";")), uint16(port)))
+		port, addrs, ok := strings.Cut(strings.TrimPrefix(strings.TrimSpace(line), "listen-on port "), " { ")
+		number, err := strconv.ParseUint(port, 10, 16)
+		if !ok || err != nil {
+			continue
+		}
+		for addr := range strings.SplitSeq(strings.TrimSuffix(addrs, " };"), " ") {
+			listens = append(listens, netip.AddrPortFrom(netip.MustParseAddr(strings.TrimSuffix(addr, ";")), uint16(number)))
 		}
 	}
 	return listens
@@ -1229,11 +1021,6 @@ func (c *fakeContainers) Stop(_ context.Context, unit string) error {
 	c.zot.stop(unit)
 	delete(c.units, unit)
 	c.deaf(unit)
-	for _, u := range c.units {
-		if u.container.Joins == unit {
-			u.state = protocol.ServiceStarting // its container went with the network, and systemd starts it again
-		}
-	}
 	return nil
 }
 
@@ -1258,15 +1045,6 @@ func (c *fakeContainers) States(_ context.Context, units []string) (map[string]p
 		}
 	}
 	return states, nil
-}
-
-func (c *fakeContainers) free(at netip.AddrPort) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.taken[at] {
-		return &protocol.Error{Code: protocol.CodeConflict, Message: fmt.Sprintf("port %d on %s is taken by another process", at.Port(), at.Addr())}
-	}
-	return nil
 }
 
 func (c *fakeContainers) answers(_ context.Context, at netip.AddrPort) error {
@@ -1336,7 +1114,7 @@ func (c *fakeContainers) reboot() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.units = map[string]*fakeService{}
-	c.answering, c.inside = map[netip.AddrPort]string{}, map[string]bool{}
+	c.answering = map[netip.AddrPort]string{}
 	c.git.reboot()
 	c.s3.stopAll()
 	c.zot.stopAll()

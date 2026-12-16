@@ -25,26 +25,28 @@
 # - `bucket rm` refuses a bucket that holds anything, also a delete marker alone, and removes an empty one
 # - another secret key, another namespace's key pair and no key are refused
 # - another user of the workstation, in a container of a user ID that is not yours, finds no port of it open but 9000,
-#   the only one it listens on in its own network, cannot listen beside it there, and cannot read its files, its
-#   environment or its root folder; the secret key is in no list, journal, command line, environment or container's
+#   the only one it listens on; cannot bind that address, and listening there all the same, and on every address of the
+#   workstation, gets none of the connections clients make meanwhile; and cannot read its files, its environment or its
+#   root folder; the secret key is in no list, journal, command line, environment or container's
 #   description
 # - a server of the namespace reads an object through its gateway, given the root
 # - buckets, objects and the key pair are the same after a stop and a start, after RustFS is killed, and after the
-#   network was removed behind the engine and made again, as after a restart of the workstation
+#   process that holds its network was killed behind the engine and the network made again
+# - all of it but the last one's read is while no server runs: the workstation resolves the names and OpenTofu reaches
+#   its state
 # - a start that gets a new certificate has the running service serve it
 # - a zone added leaves it at its name; the ACME service's removal leaves it running, and its next start makes another
 # - the second namespace's service holds none of the first's buckets
 # - `service rm s3`, and the removal of a namespace whose bucket holds a locked object, leave no unit, container, file,
 #   listener or name; the trust store is as before the run
 #
-# Not here: a restart of the workstation, a certificate that ends, and the service's names on the workstation after the
-# namespace's last server stopped, when systemd-resolved no longer asks the namespace's DNS service.
+# Not here: a restart of the workstation, and a certificate that ends.
 #
 # It refuses to run over an installed network daemon, which it would replace and remove; `--replace` lets it. The
 # server boots the image in SERVER_IMAGE, or Debian 13's generic cloud image, which it fetches into .cache/host-vm or
 # $HOST_VM_CACHE. It pulls the services' images when they are missing, and runs the AWS CLI through uv, which fetches it.
-# It needs Go, OpenTofu, uv, python3, curl, jq, KVM, QEMU, OVMF, ssh, openssl, Podman, resolvectl, sg,
-# systemd-socket-activate, and `net.ipv4.ip_forward` set to 1. Its files are in `.cache/s3-live`. While another live
+# It needs Go, OpenTofu, uv, python3, curl, jq, KVM, QEMU, OVMF, ssh, openssl, Podman, resolvectl, sg and
+# systemd-socket-activate. Its files are in `.cache/s3-live`. While another live
 # proof runs on the workstation, it says who holds the lock in dev-platform/tests/lib/live-lock.sh and ends before it
 # changes anything.
 set -uo pipefail
@@ -92,6 +94,8 @@ die() {
 
 # shellcheck source=dev-platform/tests/lib/netd.sh
 source "$module/tests/lib/netd.sh"
+# shellcheck source=dev-platform/tests/lib/inside.sh
+source "$module/tests/lib/inside.sh"
 # shellcheck source=dev-platform/tests/lib/live-lock.sh
 source "$module/tests/lib/live-lock.sh"
 # shellcheck source=dev-platform/tests/lib/image.sh
@@ -192,7 +196,8 @@ service() { cli service show s3 --namespace "${2:-$a}" --json | jq -er ".$1"; }
 
 unit_active() { systemctl --user is-active --quiet "autark8s-dev-$1-$2.service"; }
 
-listens() { [[ -n $(ss -H -l -n -t "src $1") ]]; }
+# listens <namespace> <address:port>: whether something listens there in a namespace's network.
+listens() { [[ -n $(inside "$1" ss -H -l -n -t "src $2") ]]; }
 
 # helper <arguments...>: the proof's Go program, with no CA setting.
 helper() { no_ca_env "$state/s3helper" "$@"; }
@@ -293,12 +298,29 @@ tofu_again() {
 # rustfs_pid: the process of the first namespace's RustFS.
 rustfs_pid() { podman container inspect --format '{{.State.Pid}}' "autark8s-dev-s3-$a"; }
 
-# listens_alone: whether the S3 port is the only one, TCP or UDP, anything listens on in the first namespace's S3 network.
+# listens_alone: whether the S3 port on the gateway is the only one, TCP or UDP, the first namespace's RustFS listens on.
 listens_alone() {
   local ports
-  ports=$(podman unshare nsenter --net="/proc/$(rustfs_pid)/ns/net" ss -H -l -n -t -u | awk '{ print $1, $5 }') || return 1
+  ports=$(inside "$a" ss -H -l -n -t -u -p | awk -v "pid=pid=$(rustfs_pid)," 'index($0, pid) { print $1, $5 }') || return 1
   echo "$ports"
-  [[ $(wc -l <<<"$ports") == 1 && $ports == "tcp "*":$s3_port" ]]
+  [[ $ports == "tcp $at" ]]
+}
+
+# take_while_clients: another user listens at the S3 service's address and on every address of the workstation, while
+# clients connect to it and, to show that the listener takes what comes to it, to the loopback.
+take_while_clients() {
+  local taker answered=0 status
+  other_helper "$work" take 12 "$at" "0.0.0.0:$s3_port" &
+  taker=$!
+  sleep 3
+  for _ in {1..20}; do
+    if no_ca_env curl -sSf --max-time 2 -o /dev/null "$endpoint/health/ready"; then answered=$((answered + 1)); fi
+  done
+  timeout 2 bash -c "</dev/tcp/127.0.0.1/$s3_port"
+  wait "$taker"
+  status=$?
+  echo "$answered of 20 connections to $at were answered by the service"
+  [[ $status == 0 && $answered == 20 ]]
 }
 
 # silent_on_key <what>: whether a place that shows something does not show the first namespace's secret key.
@@ -345,7 +367,7 @@ gone() {
   [[ -z $(systemctl --user list-units --all --no-legend "autark8s-dev-s3-$1.service") ]] || return 1
   ! podman container exists "autark8s-dev-s3-$1" || return 1
   [[ ! -e $record/services/$1/s3 ]] || return 1
-  ! listens "$2"
+  ! listens "$1" "$2"
 }
 
 on() {
@@ -370,19 +392,11 @@ store_sums() {
   sha256sum /etc/pki/ca-trust/extracted/pem/{tls,email,objsign}-ca-bundle.pem
 }
 
-networks_left() {
-  local alias
-  for alias in /sys/class/net/a8s*/ifalias; do
-    [[ -r $alias && $(<"$alias") == "autark8s-dev network uid=$UID" ]] && basename "$(dirname "$alias")"
-  done
-}
-
 left_behind() {
   systemctl --user list-units --all --no-legend --plain 'autark8s-dev-s3-*' 'autark8s-dev-acme-*' 'autark8s-dev-dns-*' 'autark8s-dev-srv-*' | awk '{ print "unit " $1 }'
   podman ps -a --format 'container {{.Names}}' --filter name='^autark8s-dev-'
   networks_left
-  sudo nft list tables | grep 'autark8s_dev_'
-  binding_left
+  links_left
   if [[ -e $binary ]]; then echo "$binary"; fi
   find "$anchors" -name 'autark8s-dev-uid-*'
   if [[ -e $state/state ]]; then echo "$state/state"; fi
@@ -423,7 +437,6 @@ for tool in go tofu uv python3 curl jq openssl podman resolvectl sg systemd-sock
   command -v "$tool" >/dev/null || die "$tool is not installed"
 done
 [[ -r /dev/kvm && -w /dev/kvm ]] || die "KVM is not open to you: /dev/kvm"
-[[ $(sysctl -n net.ipv4.ip_forward) == 1 ]] || die "this workstation does not forward IPv4; run: sudo sysctl -w net.ipv4.ip_forward=1"
 take_live_lock
 $replace || refuse_installed
 for unit in autark8s-dev-engined.socket autark8s-dev-engined.service; do
@@ -526,11 +539,12 @@ say "another user of the workstation"
 other_helper "$work" ports "${a_gateway%/*}" >"$work/ports-after"
 check "the gateway answers on the ACME service's port and on $s3_port, and on no other new one" \
   test "$(comm -13 <(sort "$work/ports-before") <(sort "$work/ports-after") | paste -sd' ')" = "8443 $s3_port"
-check "RustFS listens on $s3_port alone in its own network, so its console is off" listens_alone
+check "RustFS listens on $at alone, so its console is off" listens_alone
 detail
-check "they cannot listen on $at beside it" refused_with "address already in use" other_helper "$work" take "$at"
+check "they cannot bind $at" refused_with "cannot assign requested address" other_helper "$work" bind "$at"
 detail
-check "nor on every address, at its port" refused_with "address already in use" other_helper "$work" take ":$s3_port"
+check "listening there all the same, and on every address, they get none of its connections" take_while_clients
+detail
 check "you can read its configuration" "$state/s3helper" read "$record/services/$a/s3/etc"
 for folder in "$record/services/$a/s3/etc" "$record/services/$a/s3/data" "$record"; do
   check "they cannot read ${folder#"${record%/*}"/}" refused_with "permission denied" other_helper "$folder" read /seen
@@ -574,7 +588,7 @@ gate "versions and object lock"
 say "restarts"
 buckets_a=$(cli bucket ls --namespace "$a" --json)
 run "stop the S3 service" service stop s3 --namespace "$a"
-refuses "it does not listen" listens "$at"
+refuses "it does not listen" listens "$a" "$at"
 check "the buckets of a stopped service are refused, naming its start" refused_with "service start s3 --namespace $a" cli bucket ls --namespace "$a"
 run "start it" service start s3 --namespace "$a"
 same_after "after its own restart"
@@ -583,8 +597,8 @@ check "RustFS is killed" podman kill --signal=KILL "autark8s-dev-s3-$a"
 sleep 3
 same_after "after systemd started it again"
 check "it is another process" test "$(rustfs_pid)" != "$before"
-number=$(cli namespace ls --json | jq -er --arg name "$a" '.namespaces[] | select(.name == $name) | .network')
-check "the network is removed behind the engine" as_member curl --silent --fail --unix-socket "$socket" -X DELETE "http://autark8s-dev/v1/networks/$number"
+check "what holds the network is killed behind the engine" end_network "$a"
+refuses "the service stopped with it" unit_active s3 "$a"
 run "namespace up makes it again" namespace up "$a"
 same_after "after its network was made again"
 served=$(serial) before=$(rustfs_pid)

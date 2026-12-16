@@ -504,6 +504,10 @@ func (e *Engine) finish(ctx context.Context, r *serverRecord) error {
 // start makes the server's namespace's network and its uplink when missing, starts its namespace's DNS service when it
 // does not run, puts the uplink on the vSwitches the server is attached to, and starts its VM when it does not run.
 func (e *Engine) start(ctx context.Context, r serverRecord) error {
+	name := r.Spec.Namespace
+	if err := e.ensureNetwork(ctx, name); err != nil {
+		return err
+	}
 	states, err := e.vms.States(ctx, []string{r.ID})
 	if err != nil {
 		return err
@@ -511,26 +515,37 @@ func (e *Engine) start(ctx context.Context, r serverRecord) error {
 	if s := states[r.ID]; s == protocol.VMRunning || s == protocol.VMStarting {
 		return nil
 	}
-	network, err := e.ensureNetwork(ctx, r.Spec.Namespace)
+	if err := e.ensureService(ctx, name); err != nil {
+		return err
+	}
+	if err := e.insides.SetUplink(ctx, name, r.Host); err != nil {
+		return insideFailed(name, err)
+	}
+	if err := e.reattach(ctx, r); err != nil {
+		return err
+	}
+	in, err := e.insides.Enter(ctx, name)
 	if err != nil {
 		return err
 	}
-	if err := e.ensureService(ctx, r.Spec.Namespace); err != nil {
-		return err
-	}
-	uplink, err := e.networks.CreateUplink(ctx, network, r.Host)
+	return e.vms.Start(ctx, r.ID, r.Spec, protocol.TapName(r.Host), in)
+}
+
+// cutServers cuts the power of a namespace's servers that run.
+func (e *Engine) cutServers(ctx context.Context, name string) error {
+	records, err := e.store.servers(ctx, name)
 	if err != nil {
 		return err
 	}
-	if err := e.reattach(ctx, network, r); err != nil {
-		return err
+	ids := make([]string, len(records))
+	for i, r := range records {
+		ids[i] = r.ID
 	}
-	return e.vms.Start(ctx, r.ID, r.Spec, uplink.Name)
+	return e.vms.Cut(ctx, ids)
 }
 
 // removeServers marks servers as being removed, stops them together, then removes each one's uplink, files and
-// record, in that order: the network daemon refuses to remove a tap a VM holds. Removing an uplink detaches it from
-// every vSwitch, and removing a record removes its attachments.
+// record, in that order. Removing an uplink detaches it from every vSwitch, and removing a record removes its attachments.
 func (e *Engine) removeServers(ctx context.Context, records []serverRecord) error {
 	if len(records) == 0 {
 		return nil
@@ -554,13 +569,13 @@ func (e *Engine) removeServers(ctx context.Context, records []serverRecord) erro
 		return err
 	}
 	for _, r := range records {
-		network, present, err := e.liveNetwork(ctx, r.Spec.Namespace)
+		held, err := e.insides.Held(ctx, r.Spec.Namespace)
 		if err != nil {
 			return err
 		}
-		if present {
-			if err := e.networks.RemoveUplink(ctx, network, r.Host); err != nil {
-				return err
+		if held {
+			if err := e.insides.RemoveUplink(ctx, r.Spec.Namespace, r.Host); err != nil {
+				return insideFailed(r.Spec.Namespace, err)
 			}
 		}
 		if err := e.files.remove(r.ID); err != nil {
@@ -738,10 +753,10 @@ func (e *Engine) serverViews(ctx context.Context, records []serverRecord) ([]pro
 			VM:         states[r.ID],
 			Unit:       unit(r.ID),
 			Files:      e.files.folder(r.ID),
+			Uplink:     protocol.TapName(r.Host),
 		}
 		if i := slices.IndexFunc(namespaces, func(ns namespaceRecord) bool { return ns.Name == r.Spec.Namespace }); i >= 0 {
 			s.Gateway, _ = gatewayOf(namespaces[i].Gateways, r.Spec.Address)
-			s.Uplink = protocol.TapName(namespaces[i].Network, r.Host)
 		}
 		if s.VM == "" {
 			s.VM = protocol.VMStopped
