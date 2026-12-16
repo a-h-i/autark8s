@@ -446,3 +446,28 @@ Found while building it, on Fedora:
 - **A limit that allows no address is enforced by them all,** for IPv4, IPv6 and IPv4-mapped addresses, by Java too.
 
 Not tried: two people's engines at once; NSS's `tstclnt` with a common name, which needed an address to pass.
+
+## zot as the registry, tried (2026-12-16)
+
+A spike by hand on Fedora, with rootless Podman containers and a throwaway CA: zot v2.1.24 against CNCF distribution 3.1.4. Nothing of it is in the code.
+
+- **What autark8s asks of a registry:** two artifacts a release, pushed with `flux push artifact` and `oras push` and signed keyless with cosign as referrers (`scripts/publish-oci`, `.github/workflows/release.yaml`); a cluster's Flux takes one through an `OCIRepository` with a tag and a digest.
+- **Both run rootless with a read-only root and no capabilities,** on one port, and serve a chain of three from files.
+
+  |                | zot    | zot-minimal | distribution |
+  | -------------- | ------ | ----------- | ------------ |
+  | Image          | 253 MB | 111 MB      | 53 MB        |
+  | Memory at rest | 53 MB  | 28 MB       | 11 MB        |
+
+- **zot serves a new certificate within seconds,** with no restart, when the file is written inside its folder. A file moved in from another folder keeps its SELinux label and is refused. distribution needs a restart.
+- **zot has users who read and users who write,** from an `htpasswd` file and its access rules, from its first start. In distribution every user of the file pushes and deletes.
+- **Without a credential,** zot with no default access answers only its health paths.
+- **The platform's artifact:** pushed the way a release does, signed, and pulled and verified by Flux's source-controller 1.10.3 on a `kind` cluster, with a credential and the CA given to the `OCIRepository`.
+- **Mirroring:** one zot serves `docker.io`, `ghcr.io`, `quay.io` and `registry.k8s.io`, each under its own path, on demand, with no upstream credential. A warm image came in under 2 seconds, and in about 4 with the upstream out of reach. containerd on the `kind` node pulled through it. It needs zot's full image.
+- **A rule per mirror's path keeps a push out of it,** while pulls still fill it.
+- **A deleted tag's space comes back by itself** within zot's own interval. distribution needs its `garbage-collect` command run.
+- **distribution's mirror takes one upstream each,** and ends at its start when that upstream cannot be reached.
+
+What autark8s lacks for a registry of a project's own, whatever the software: the `OCIRepository` the CLI writes has no `secretRef` and no `certSecretRef` (`cli/internal/project/kubernetes/autark8s.yaml.tmpl`); `autark8s update` reads a digest only from a registry that asks for no sign-in (`cli/internal/update/registry.go`); there is no setting for registry mirrors on Talos nodes.
+
+Not tried: a Talos node; zot's rules for what a cache drops; image automation against it; a workstation that is truly offline.
