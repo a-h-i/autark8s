@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: scripts/changed-workflows [--all-on PATTERN]... BASE WORKFLOW...
+#
+# Prints `<workflow>=true` for each WORKFLOW, a name in .github/workflows/ without .yaml, whose paths match a
+# file that differs between BASE and HEAD, and `<workflow>=false` for each other one: the lines a
+# workflow's step adds to $GITHUB_OUTPUT.
+#
+# A workflow's paths are its `on.push.paths`, or where it has none the patterns of its top-level `env` value
+# PKG_CHECK_TRIGGER_PATHS, one a line. They match as GitHub matches `on.push.paths`: `*` stops at a `/`, `**`
+# doesn't, and a file counts when the last pattern that matches it has no `!`. A pattern with another
+# special character, or a workflow with no paths, ends the script with status 1.
+# --all-on PATTERN prints true for every WORKFLOW when a changed file matches it. So does a BASE that is
+# empty or no ancestor of HEAD.
+# Needs git, with BASE in the checkout, and yq.
+set -euo pipefail
+usage="usage: scripts/changed-workflows [--all-on PATTERN]... BASE WORKFLOW..."
+die() {
+  echo "${GITHUB_ACTIONS:+::error::}changed-workflows: $*" >&2
+  exit 1
+}
+
+all_on=()
+while [[ ${1-} == --all-on ]]; do
+  [[ $# -ge 2 ]] || {
+    echo "$usage" >&2; exit 2
+  }
+  all_on+=("$2")
+  shift 2
+done
+[[ $# -ge 2 ]] || {
+  echo "$usage" >&2; exit 2
+}
+base=$1
+shift
+
+# regex PATTERN: sets $regex to the pattern, without its `!`, as an extended regular expression.
+regex() {
+  local rest=${1#!} out=''
+  while [[ -n $rest ]]; do
+    case $rest in
+      '**/'*) out+='(.*/)?' rest=${rest#'**/'} ;;
+      '**'*) out+='.*' rest=${rest#'**'} ;;
+      '*'*) out+='[^/]*' rest=${rest#'*'} ;;
+      [A-Za-z0-9_/-]*) out+=${rest:0:1} rest=${rest:1} ;;
+      .*) out+='\.' rest=${rest:1} ;;
+      *) die "can't match the pattern $1: only * and ** are supported" ;;
+    esac
+  done
+  regex="^$out\$"
+}
+
+# matches PATTERN...: whether a changed file matches the patterns.
+matches() {
+  local file pattern hit i regexes=()
+  for pattern in "$@"; do
+    regex "$pattern"
+    regexes+=("$regex")
+  done
+  for file in "${changed[@]}"; do
+    hit=false
+    for ((i = 1; i <= $#; i++)); do
+      [[ $file =~ ${regexes[i - 1]} ]] || continue
+      [[ ${!i} == '!'* ]] && hit=false || hit=true
+    done
+    [[ $hit == false ]] || return 0
+  done
+  return 1
+}
+
+all=false
+changed=()
+if [[ -z $base ]] || ! git merge-base --is-ancestor "$base" HEAD 2>/dev/null; then
+  all=true
+else
+  # A renamed file counts at both its paths.
+  files=$(git diff --no-renames --name-only "$base" HEAD) || die "can't compare $base with HEAD"
+  [[ -z $files ]] || mapfile -t changed <<<"$files"
+  for pattern in "${all_on[@]}"; do
+    ! matches "$pattern" || all=true
+  done
+fi
+
+for workflow in "$@"; do
+  file=.github/workflows/$workflow.yaml
+  [[ -f $file ]] || die "no workflow $file"
+  listed=$(yq '(.on.push.paths // [] | .[]), (.env.PKG_CHECK_TRIGGER_PATHS // "")' "$file" | sed '/^$/d') || die "can't read $file"
+  [[ -n $listed ]] || die "$file has no on.push.paths and no PKG_CHECK_TRIGGER_PATHS"
+  mapfile -t patterns <<<"$listed"
+  run=$all
+  # Matched even when every workflow runs, so a pattern that can't be matched is reported at once.
+  ! matches "${patterns[@]}" || run=true
+  echo "$workflow=$run"
+done

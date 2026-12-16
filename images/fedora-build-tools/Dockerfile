@@ -3,11 +3,15 @@
 # the SELinux policy's tools, selinux-policy-devel and the RPM build tools.
 # Built and run by images/fedora-build-tools/run.
 
-# The release the image builds for; Renovate moves the tag and the digest.
+# The release built when none is named.
+ARG RELEASE=45
+# A base for each release packaging/distributions.yaml lists; Renovate moves its tag and its digest.
 # Fedora's own registry keeps a digest after the tag moves on; quay.io drops it within a day.
-ARG BASE=registry.fedoraproject.org/fedora:45@sha256:0005c3654f184a2d37d45c1e9d9ab9e036b810af02b02d689aef0949bcf73b4a
+FROM registry.fedoraproject.org/fedora:45@sha256:0005c3654f184a2d37d45c1e9d9ab9e036b810af02b02d689aef0949bcf73b4a AS release-45
 
-FROM ${BASE}
+FROM release-${RELEASE}
+ARG RELEASE
+RUN . /etc/os-release && [ "${VERSION_ID%%.*}" = "${RELEASE}" ]
 # Upgraded at build, so the image has the release's errata without a pin per package.
 RUN dnf -y upgrade --refresh \
   && dnf -y install \

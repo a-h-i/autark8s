@@ -4,18 +4,18 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Tests for the host VM tests' package repository (tests/host-vm/repo.sh), with a stub tree: its build-tools image makes
-# numbered keys, and its publish signs with the key it is given and refuses, as selinux/verify-repo does, a key or a
+# numbered keys, and its publish signs with the key it is given and refuses, as packaging/verify-repo does, a key or a
 # signing that $STATE/refuse lists.
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   export HOST_VM_STATE=$BATS_TEST_TMPDIR/vm STATE=$BATS_TEST_TMPDIR/state
   tree=$HOST_VM_STATE/tree-head
-  mkdir -p "$tree/images/alma-build-tools" "$tree/selinux" "$STATE/bin"
+  mkdir -p "$tree/images/alma-build-tools" "$tree/packaging" "$STATE/bin"
   : >"$STATE/refuse"
   # The build itself is not under test, and make is not on every machine that runs these tests.
-  printf '#!/bin/sh\n' >"$STATE/bin/make"
-  chmod +x "$STATE/bin/make"
+  printf '#!/bin/sh\necho "$0 $*" >>"$STATE/builds"\n' | tee "$tree/packaging/build-unit" >"$STATE/bin/make"
+  chmod +x "$STATE/bin/make" "$tree/packaging/build-unit"
   PATH=$STATE/bin:$PATH
   # The image: a key is "key <n>".
   cat >"$tree/images/alma-build-tools/run" <<'STUB'
@@ -25,9 +25,9 @@ echo "$n" >"$STATE/keys"
 printf -- '-----BEGIN PGP PUBLIC KEY BLOCK-----\nkey %s\n-----END PGP PUBLIC KEY BLOCK-----\n' "$n"
 printf -- '-----BEGIN PGP PRIVATE KEY BLOCK-----\nkey %s\n-----END PGP PRIVATE KEY BLOCK-----\n' "$n"
 STUB
-  cat >"$tree/selinux/publish" <<'STUB'
+  cat >"$tree/packaging/publish" <<'STUB'
 #!/usr/bin/env bash
-[[ $PUBLISH_KEY == selinux/build/run-key.pub && -f $PUBLISH_KEY ]] || { echo "no key to verify against" >&2; exit 1; }
+[[ $PUBLISH_KEY == "$(dirname "$0")"/build/run-key.pub && -f $PUBLISH_KEY ]] || { echo "no key to verify against" >&2; exit 1; }
 n=$(($(cat "$STATE/signings" 2>/dev/null || echo 0) + 1))
 echo "$n" >"$STATE/signings"
 key=$(sed -n 2p <<<"$RPM_SIGNING_KEY")
@@ -42,7 +42,7 @@ fi
 mkdir -p "$PUBLISH_TARGET/almalinux/10/x86_64/repodata"
 echo "$key" >"$PUBLISH_TARGET/almalinux/10/x86_64/repodata/repomd.xml.asc"
 STUB
-  chmod +x "$tree/images/alma-build-tools/run" "$tree/selinux/publish"
+  chmod +x "$tree/images/alma-build-tools/run" "$tree/packaging/publish"
 }
 
 # build: repo_build head, as a test's script calls it.
@@ -99,4 +99,14 @@ signed_with() {
   build
   [ "$status" -eq 1 ]
   [[ "$output" == *"died: rpm or dnf refused the signed packages of the tree head five times in a row"* ]]
+}
+
+@test "a tree from before packaging/build-unit is built and signed with what it has in selinux/" {
+  mkdir "$tree/selinux"
+  mv "$tree/packaging/publish" "$tree/selinux/publish"
+  rm -r "$tree/packaging"
+  build
+  [ "$status" -eq 0 ]
+  [[ $(cat "$STATE/builds") == *"make -C selinux rpm DIST=alma" ]]
+  [[ $(signed_with) == "key 1" ]]
 }
