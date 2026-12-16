@@ -239,3 +239,27 @@ func (c *EngineClient) ShowCA(ctx context.Context) (RootCA, error) {
 func (c *EngineClient) RemoveCA(ctx context.Context) error {
 	return c.socket.do(ctx, http.MethodDelete, CAPath, nil, nil)
 }
+
+// Buckets lists the buckets of a namespace's S3 service.
+func (c *EngineClient) Buckets(ctx context.Context, namespace string) ([]Bucket, error) {
+	var out BucketList
+	return out.Buckets, c.socket.do(ctx, http.MethodGet, BucketsPath(namespace), nil, &out)
+}
+
+// AddBucket makes a bucket in a namespace's S3 service, and answers the namespace's buckets.
+func (c *EngineClient) AddBucket(ctx context.Context, namespace, name string, spec BucketSpec) ([]Bucket, error) {
+	var out BucketList
+	return out.Buckets, c.socket.do(ctx, http.MethodPut, BucketPath(namespace, name), spec, &out)
+}
+
+// SetBucketVersioning turns a bucket's versioning on or suspends it, and answers the namespace's buckets.
+func (c *EngineClient) SetBucketVersioning(ctx context.Context, namespace, name string, versioning Versioning) ([]Bucket, error) {
+	var out BucketList
+	return out.Buckets, c.socket.do(ctx, http.MethodPut, BucketVersioningPath(namespace, name), BucketVersioning{Versioning: versioning}, &out)
+}
+
+// RemoveBucket removes an empty bucket, and answers the namespace's buckets.
+func (c *EngineClient) RemoveBucket(ctx context.Context, namespace, name string) ([]Bucket, error) {
+	var out BucketList
+	return out.Buckets, c.socket.do(ctx, http.MethodDelete, BucketPath(namespace, name), nil, &out)
+}

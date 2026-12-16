@@ -26,7 +26,7 @@ import (
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
-var usage = "Usage: autark8s-dev namespace|server|vswitch|service|zone|repo|git-key|ca <command>\n\n" +
+var usage = "Usage: autark8s-dev namespace|server|vswitch|service|zone|repo|git-key|bucket|ca <command>\n\n" +
 	"Namespaces:\n" +
 	"  namespace create <name> --gateway <address/prefix> [--gateway ...] [--json]\n" +
 	"      record a namespace and make its network\n" +
@@ -67,19 +67,21 @@ var usage = "Usage: autark8s-dev namespace|server|vswitch|service|zone|repo|git-
 	"      detach a server from the vSwitch\n" +
 	"  vswitch rm <id> [--json]\n" +
 	"      detach the vSwitch's servers and remove it\n\n" +
-	"Services (a namespace's DNS service is made, started again and removed with it; its Git and ACME services start on demand):\n" +
+	"Services (a namespace's DNS service is made, started again and removed with it; its Git, ACME and S3 services start on demand):\n" +
 	"  service ls [--namespace <name>] [--json]\n" +
 	"      list every namespace's services, or one namespace's, without their keys\n" +
-	"  service show dns|git|acme --namespace <name> [--json]\n" +
+	"  service show dns|git|acme|s3 --namespace <name> [--json]\n" +
 	"      show a namespace's service in full: for DNS its address, zones and TSIG key, secret included; for Git its\n" +
-	"      address and its known_hosts line; for ACME the URL of its directory and the root its certificates chain to\n" +
-	"  service stop dns|git|acme --namespace <name> [--json]\n" +
+	"      address and its known_hosts line; for ACME the URL of its directory and the root its certificates chain to;\n" +
+	"      for S3 its endpoint and the namespace's key pair, secret included\n" +
+	"  service stop dns|git|acme|s3 --namespace <name> [--json]\n" +
 	"      stop a namespace's service; the ACME service stops with the DNS service\n" +
-	"  service start dns|git|acme --namespace <name> [--json]\n" +
-	"      start a namespace's service, making its network first when it is missing; the first start of git or acme\n" +
-	"      makes it\n" +
-	"  service rm git|acme --namespace <name> [--json]\n" +
-	"      remove a namespace's Git service with its repositories and keys, or its ACME service with its CA and accounts\n\n" +
+	"  service start dns|git|acme|s3 --namespace <name> [--json]\n" +
+	"      start a namespace's service, making its network first when it is missing; the first start of git, acme or s3\n" +
+	"      makes it; s3 starts the ACME service too, and makes it when the namespace has none\n" +
+	"  service rm git|acme|s3 --namespace <name> [--json]\n" +
+	"      remove a namespace's Git service with its repositories and keys, its ACME service with its CA and accounts,\n" +
+	"      or its S3 service with its buckets and key pair\n\n" +
 	"Zones:\n" +
 	"  zone add <name> --namespace <name> [--json]\n" +
 	"      add a zone, a name ending in .internal, to a namespace's DNS service; the workstation resolves it there\n" +
@@ -101,6 +103,15 @@ var usage = "Usage: autark8s-dev namespace|server|vswitch|service|zone|repo|git-
 	"      list a namespace's Git keys\n" +
 	"  git-key rm <name> --namespace <name> [--json]\n" +
 	"      remove a Git key\n\n" +
+	"Buckets of a namespace's S3 service, which must run:\n" +
+	"  bucket add <name> --namespace <name> [--object-lock] [--json]\n" +
+	"      make a bucket; --object-lock turns its versioning on too, and is chosen only here\n" +
+	"  bucket set <name> --namespace <name> --versioning on|suspended [--json]\n" +
+	"      turn a bucket's versioning on, or suspend it; a bucket with object lock keeps it on\n" +
+	"  bucket ls --namespace <name> [--json]\n" +
+	"      list a namespace's buckets, with their versioning and object lock\n" +
+	"  bucket rm <name> --namespace <name> [--json]\n" +
+	"      remove an empty bucket\n\n" +
 	"The CA, one for all your namespaces, whose root the workstation trusts for names under .internal and private addresses:\n" +
 	"  ca show [--json]\n" +
 	"      print the root, making the CA and having the workstation trust its root when there is none\n" +
@@ -153,7 +164,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stdout, usage)
 		return 0
 	}
-	if len(args) < 2 || !slices.Contains([]string{"namespace", "server", "vswitch", "service", "zone", "repo", "git-key", "ca"}, args[0]) {
+	if len(args) < 2 || !slices.Contains([]string{"namespace", "server", "vswitch", "service", "zone", "repo", "git-key", "bucket", "ca"}, args[0]) {
 		fmt.Fprint(stderr, usage)
 		return 2
 	}
@@ -176,6 +187,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		send = repoCommand(command, flags)
 	case "git-key":
 		send = gitKeyCommand(command, flags)
+	case "bucket":
+		send = bucketCommand(command, flags)
 	case "ca":
 		send = caCommand(command)
 	default:
@@ -485,6 +498,42 @@ func gitKeyCommand(command string, flags *flag.FlagSet) request {
 	}
 }
 
+// bucketCommand declares a bucket command's flags, and returns what sends its request.
+func bucketCommand(command string, flags *flag.FlagSet) request {
+	var namespace, versioning string
+	var objectLock bool
+	flags.StringVar(&namespace, "namespace", "", "the namespace whose S3 service holds the bucket")
+	switch command {
+	case "add":
+		flags.BoolVar(&objectLock, "object-lock", false, "make the bucket with object lock, which turns its versioning on")
+	case "set":
+		flags.StringVar(&versioning, "versioning", "", "on or suspended")
+	}
+	return func(ctx context.Context, client *protocol.EngineClient, names []string) (reply, error) {
+		var buckets []protocol.Bucket
+		var err error
+		switch {
+		case namespace == "" && slices.Contains([]string{"add", "set", "ls", "rm"}, command):
+			return nil, wrongUse("bucket %s needs --namespace", command)
+		case command == "ls" && len(names) == 0:
+			buckets, err = client.Buckets(ctx, namespace)
+		case command == "add" && len(names) == 1:
+			buckets, err = client.AddBucket(ctx, namespace, names[0], protocol.BucketSpec{ObjectLock: objectLock})
+		case command == "set" && len(names) == 1:
+			asked := protocol.Versioning(versioning)
+			if asked != protocol.VersioningOn && asked != protocol.VersioningSuspended {
+				return nil, wrongUse("bucket set needs --versioning on or --versioning suspended")
+			}
+			buckets, err = client.SetBucketVersioning(ctx, namespace, names[0], asked)
+		case command == "rm" && len(names) == 1:
+			buckets, err = client.RemoveBucket(ctx, namespace, names[0])
+		default:
+			return nil, errUsage
+		}
+		return func(w io.Writer, asJSON bool) error { return showBuckets(w, asJSON, buckets) }, err
+	}
+}
+
 // caCommand returns what sends a root CA command's request.
 func caCommand(command string) request {
 	return func(ctx context.Context, client *protocol.EngineClient, names []string) (reply, error) {
@@ -776,9 +825,17 @@ func showServices(w io.Writer, asJSON bool, answer any, services []protocol.Serv
 	table := tabwriter.NewWriter(w, 0, 0, 3, ' ', 0)
 	fmt.Fprintln(table, "NAMESPACE\tSERVICE\tSTATUS\tADDRESS\tZONES")
 	for _, s := range services {
-		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\n", s.Namespace, s.Kind, s.State, s.Address, orNone(strings.Join(s.Zones, ",")))
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\n", s.Namespace, s.Kind, serviceStatus(s), s.Address, orNone(strings.Join(s.Zones, ",")))
 	}
 	return table.Flush()
+}
+
+// serviceStatus is a service's state, and says when its certificate has ended, which its next start replaces.
+func serviceStatus(s protocol.Service) string {
+	if s.CertificateEnds != nil && time.Now().After(*s.CertificateEnds) {
+		return string(s.State) + ", its certificate ended"
+	}
+	return string(s.State)
 }
 
 // showService writes a service as JSON, or in full for a person, its key's secret included.
@@ -792,7 +849,7 @@ func showService(w io.Writer, asJSON bool, s protocol.Service) error {
 	}
 	row("Namespace", "%s", s.Namespace)
 	row("Service", "%s", s.Kind)
-	row("Status", "%s", s.State)
+	row("Status", "%s", serviceStatus(s))
 	row("Address", "%s", s.Address)
 	if s.Kind == protocol.ServiceDNS {
 		row("Zones", "%s", orNone(strings.Join(s.Zones, ", ")))
@@ -810,11 +867,29 @@ func showService(w io.Writer, asJSON bool, s protocol.Service) error {
 			row("Secret", "%s", s.Key.Secret)
 		}
 	}
+	if s.Endpoint != "" {
+		row("Endpoint", "%s", s.Endpoint)
+	}
+	if s.AccessKey != nil {
+		row("Access key", "%s", s.AccessKey.ID)
+		if s.AccessKey.Secret != "" {
+			row("Secret key", "%s", s.AccessKey.Secret)
+		}
+	}
+	if s.CertificateEnds != nil {
+		row("Certificate until", "%s", s.CertificateEnds.Format(time.DateTime+" MST"))
+	}
 	row("Image", "%s", s.Image)
 	row("Unit", "%s", s.Unit)
 	row("Files", "%s", s.Files)
-	if err := table.Flush(); err != nil || s.Root == "" {
+	if err := table.Flush(); err != nil {
 		return err
+	}
+	for _, kind := range s.Made {
+		fmt.Fprintf(w, "\nThe namespace had no %s service: this start made it too.\n", kind)
+	}
+	if s.Root == "" {
+		return nil
 	}
 	_, err := fmt.Fprintf(w, "\nThe root every certificate it issues chains to:\n\n%s", s.Root)
 	return err
@@ -834,6 +909,23 @@ func showZones(w io.Writer, asJSON bool, zones []string) error {
 		}
 	}
 	return nil
+}
+
+// showBuckets writes the answer as JSON, or the buckets as a table.
+func showBuckets(w io.Writer, asJSON bool, buckets []protocol.Bucket) error {
+	if asJSON {
+		return printJSON(w, protocol.BucketList{Buckets: buckets})
+	}
+	table := tabwriter.NewWriter(w, 0, 0, 3, ' ', 0)
+	fmt.Fprintln(table, "NAME\tVERSIONING\tOBJECT LOCK")
+	for _, b := range buckets {
+		lock := "no"
+		if b.ObjectLock {
+			lock = "yes"
+		}
+		fmt.Fprintf(table, "%s\t%s\t%s\n", b.Name, b.Versioning, lock)
+	}
+	return table.Flush()
 }
 
 // showRepositories writes the repositories as JSON, or as a table of their names and URLs.
