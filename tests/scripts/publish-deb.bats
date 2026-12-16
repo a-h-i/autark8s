@@ -185,10 +185,12 @@ AWS
   [[ $output == *"publish-test_1_all.deb is published; skipped"* ]]
   [[ $(sums bucket) == "$before" ]]
   built other
-  publish
-  [ "$status" -eq 0 ]
-  [[ $output == *"publish-test_1_all.deb is published with other contents; the published one stays"* ]]
-  [[ $(sums bucket) == "$before" ]]
+  for actions in '' true; do
+    GITHUB_ACTIONS=$actions publish
+    [ "$status" -eq 0 ]
+    grep -qx "${actions:+::warning::}trixie: publish-test_1_all.deb is published with other contents; the published one stays" <<<"$output"
+    [[ $(sums bucket) == "$before" ]]
+  done
 }
 
 @test "test-install passes a package that installs and purges, and fails one whose installed file is not the package's" {

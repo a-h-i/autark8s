@@ -81,7 +81,7 @@ debs=()
 for deb in packaging/*/build/"$dist$suite"/deb/*.deb; do
   [[ ! -f $deb ]] || debs+=("$deb")
 done
-IMAGE_ENV=PACKAGE_SIGNING_KEY "${run[@]}" packaging/sign-suite "$tree" "$suite" "$key" "${debs[@]}"
+IMAGE_ENV="PACKAGE_SIGNING_KEY GITHUB_ACTIONS" "${run[@]}" packaging/sign-suite "$tree" "$suite" "$key" "${debs[@]}"
 "${run[@]}" --base packaging/verify-suite "$tree" "$suite" "$key"
 
 # files FOLDER: the files under a folder of the tree, as paths in the tree.

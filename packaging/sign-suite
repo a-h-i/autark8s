@@ -60,7 +60,7 @@ for deb in "$@"; do
     if sha256sum --check --status <<<"$listed  $deb"; then
       echo "$suite: $file is published; skipped"
     else
-      echo "$suite: $file is published with other contents; the published one stays"
+      echo "${GITHUB_ACTIONS:+::warning::}$suite: $file is published with other contents; the published one stays"
     fi
     continue
   fi
