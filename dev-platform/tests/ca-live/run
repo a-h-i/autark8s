@@ -45,7 +45,7 @@
 # other clients and the distributions' own JDKs (dev-platform/tests/ca-live/containers).
 #
 # It refuses to run when the network daemon is installed or a root of the dev platform is already in the store. It
-# makes no network and changes no firewalld setting. It needs Go, curl, sg, setpriv, systemd-socket-activate, Java 21 or
+# makes no network. It needs Go, curl, sg, setpriv, systemd-socket-activate, Java 21 or
 # later and Fedora's update-ca-trust. Its files are in `.cache/ca-live`. While another live proof runs on the
 # workstation, it says who holds the lock in dev-platform/tests/lib/live-lock.sh and ends before it changes anything.
 set -uo pipefail
@@ -65,7 +65,6 @@ second=64999
 passed=0 failed=0
 findings=()
 runtime='' server_pid='' engine_pid=''
-bind_zone=false
 
 say() { echo "ca-live: $*"; }
 die() {

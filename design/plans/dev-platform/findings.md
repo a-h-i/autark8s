@@ -177,11 +177,6 @@ rc.4 on one server, as rc.2 before it. Logs are on the test laptop, in `.plannin
 - **Three pre-push hooks at once,** each using every core, took the laptop to a load of 105.
 - **The pre-push hook checks only the tip of each pushed branch** (#396). Only the hook's header and the docs said "each commit".
 
-## Known gaps of the root daemon (2026-12-11)
-
-- **A network create can answer success and leave traffic blocked. Not confirmed fixed.** When the request's timeout lands on Docker's accept rules, the create answers success, and traffic stays blocked until the request is repeated. Seen in the third review of #211 and assigned to #218; no change since names it as fixed.
-- **Gaps in the tests:** the Go test that sends frames between two hosts proves nothing unless `br_netfilter` is loaded, and no automated test runs the IPv6 rule in Docker's chain. Only the live proof with `--br-netfilter` covers both (lead).
-
 ## A cluster on two dev platform hosts (2026-12-13)
 
 The documented path of a new project, from `autark8s init` to Flux syncing, on two dev platform servers on a test laptop (Fedora 45, 20 CPUs, 62 GiB, SELinux enforcing, firewalld and Docker running). The dev platform at `68eb6cd`; the CLI, the modules and the Kubernetes artifact at `v0.1.0-rc.4`, the newest release candidate, the CLI installed with `mise use -g github:a-h-i/autark8s@0.1.0-rc.4`. Logs are on the test laptop, in `.planning/dev-platform-cluster-spike/`.

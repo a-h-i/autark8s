@@ -115,7 +115,7 @@ A changed decision is edited in place. Its old form goes under "Rejected" only w
 - **Decided (Ahmed, on the lead's recommendation):** a key is registered for a namespace, as read or write, and applies to every repository of that namespace. (2026-12-13)
   - **Why:** a namespace's repositories belong together, so access per repository is bookkeeping with nothing to protect.
 - **Decided (Ahmed, on the lead's recommendation):** the service listens on port 2222 of the namespace's first gateway. (2026-12-13; part of Q10)
-  - **Why:** a user cannot bind port 22 and the workstation's own SSH server may hold it. An SSH URL carries a port, so the root daemon redirects nothing.
+  - **Why:** a user cannot bind port 22 and the workstation's own SSH server may hold it. An SSH URL carries a port.
 - **Decided (Ahmed):** the Git service starts on demand, by `service start git --namespace <ns>`, not with every namespace. `service rm git` removes the service and its repositories. (2026-12-13, #432)
   - **Why:** not every namespace needs a Git host, and creating a namespace should not pull a second image.
   - **Rejected:** a Git service with every namespace, as the DNS service is.
@@ -199,15 +199,12 @@ A changed decision is edited in place. Its old form goes under "Rejected" only w
   - **Names:** the kind `acme`, started on demand by `service start acme --namespace <ns>`, on port 8443 of the namespace's first gateway.
 - **Proven (lead, from a spike):** step-ca with a handed CA below a root with no key, the limits through three levels, cert-manager at the pinned version, and the DNS-01 challenge against BIND with TSIG (findings.md, "step-ca below the engine's intermediate, tried").
 - **The build's calls (#516, 2026-12-15), for Ahmed's review:**
-  - **How step-ca finds the challenge's record:** while a namespace has an ACME service, its DNS service runs on a network of its own (pasta), and step-ca joins that network. BIND listens on port 53 of its loopback too, and answers there from the namespace's zones alone. The root daemon does not change, nor does the DNS service of a namespace that never starts `acme`, nor what servers and the workstation resolve.
+  - **How step-ca finds the challenge's record:** it and the DNS service are in the namespace's network, and BIND listens on port 53 of its loopback, where it answers from the namespace's zones alone.
     - **Why:** the lookups decide who gets a certificate the whole workstation trusts, so no other user may answer or read them, at any time. Only the user's own processes can enter that network, so this holds while BIND runs, while it is down, and before it first starts.
-    - **step-ca's resolver is pinned** to port 53 of the loopback (`--resolver`), whatever its container's says. Were a later change to put it on the workstation's network, it would reach a port that needs root, not the workstation's resolver, and prove no name (second review of #519).
-    - **Changed after the review of #519:** step-ca first had its own network, with a port on the workstation's loopback that led to BIND. Another user could bind that port beside a healthy BIND, since BIND's UDP sockets set `SO_REUSEADDR`, and get a certificate (shown by the proof's own attack against that build).
+    - **step-ca's resolver is pinned** to port 53 of the loopback (`--resolver`), whatever its container's says.
     - **Rejected, for the same port:** lookups over TCP alone, with a check of who owns the listener. It leaves the moments when BIND is down, and rests on step-ca's resolver honouring `use-vc`, which was not tried.
-    - **Cost:** the first `service start acme`, and `service rm acme`, start the DNS service again, because a container cannot change its network. The DNS service's network holds port 8443 too, so a namespace whose port 8443 is taken has no DNS service until it is free ("Security findings known and left").
-    - **The two restart together:** when BIND crashes, its network goes, step-ca with it, and systemd starts both. step-ca does not run while the DNS service is down, and systemd goes on trying to start it, at most 30 seconds apart, for as long as that takes.
-    - **Rejected:** the workstation's resolver, through the host's network: it also answers other namespaces' zones, so a name there could be proven, and it caches. A relay in step-ca's container, or a second BIND beside it: one more thing to run and to fail. The DNS service always on its own network: it would change every namespace, also those without `acme`.
-    - **The network's address is fixed,** link-local. pasta's default copies the workstation's, and then the service does not answer on a workstation that is offline.
+    - **step-ca runs only while the DNS service does:** systemd stops it when BIND crashes, starts both, and goes on trying, at most 30 seconds apart, for as long as that takes.
+    - **Rejected:** the workstation's resolver: it also answers other namespaces' zones, so a name there could be proven, and it caches. A relay in step-ca's container, or a second BIND beside it: one more thing to run and to fail.
   - **step-ca signs for names under the namespace's suffix alone** (review of #519; changed 2026-12-16): the template of its certificates fails for any other name. It listed the namespace's zones before, and a zone added or removed started the service again.
     - **Why a template, not step-ca's name policy:** the policy's `*.<suffix>` holds one label only, so it refuses `*.s3.<suffix>`. The template holds any depth.
     - **Cost:** step-ca refuses at the end of an order, with the answer `serverInternal`; the reason is in its log.
@@ -248,14 +245,13 @@ A changed decision is edited in place. Its old form goes under "Rejected" only w
   - **The key pair:** the ID is `autark8s-dev-<namespace>`, no secret; the secret key is made at the first start and kept in the record, as the TSIG secret is. RustFS reads both from files of mode 0600, since a container's environment and command line are shown by Podman and systemd.
   - **A new certificate restarts RustFS.** One is taken only as the service starts, so nothing is lost by it.
     - **Rejected:** RustFS's reload of the file, which checks it on a timer for a change that only a start makes.
-  - **A network of its own,** not the DNS and ACME services' and not the workstation's. Only port 9000 reaches it, so no other port of RustFS can be open to another user, and what closes the ACME service's lookups is untouched.
+  - **In the namespace's network,** as every service. It listens on port 9000 of the gateway alone, and its console is off.
   - **The engine adds the two records at every start,** by a signed update as any client's, so a record someone removed comes back. `service rm s3` takes them out first, and needs the DNS service running.
   - **`service rm acme` is allowed while an S3 service exists.** It runs on with the certificate it has, and its next `service start s3` makes an ACME service again. `namespace up` makes none: with a certificate near its end, the S3 service is then `failed` and the start says why.
   - **`service ls` says when a service's certificate has ended,** as decided with the ACME service.
   - **`bucket rm` removes only an empty bucket,** so no command but `service rm s3` and `namespace rm` deletes data. Those two remove locked objects too: the lock holds against S3 clients, not against the user whose files they are.
   - **A bucket's name in the CLI has no dot,** since the wildcard certificate covers one label.
   - **`bucket add` gives no object lock to a bucket that exists,** though a client can through S3 when its versioning is on.
-- **Known, and not changed here:** the workstation resolves no name of a namespace once its last running server stopped, so the endpoint is unknown there by name until a server runs (findings.md, "RustFS as the S3 service, tried"). It concerns every service with a name, and only the root daemon can keep the bridge's carrier.
 - **Not proven (#535):** Debian and Ubuntu, a restart of the workstation itself, a certificate that ends by time, and Loki, Mimir and Tempo as clients.
 - **Needs from autark8s:** trust for a private root in the clients of object storage (#456).
 
@@ -263,51 +259,39 @@ A changed decision is edited in place. Its old form goes under "Rejected" only w
 
 ### Names
 
-| Name                                 | What                                                    | Decided                                    |
-| ------------------------------------ | ------------------------------------------------------- | ------------------------------------------ |
-| `autark8s-dev-netd`                  | The root daemon                                         | Ahmed, on the lead's recommendation (#208) |
-| `/run/autark8s-dev/net.sock`         | Its socket                                              | Ahmed, on the lead's recommendation (#208) |
-| `autark8s-dev`                       | The group the socket is open to                         | Ahmed (2026-12-06)                         |
-| `a8s+` in firewalld's `trusted` zone | The permanent binding the install adds for every `a8s*` | Ahmed, on the lead's recommendation (#266) |
+| Name                         | What                            | Decided                                    |
+| ---------------------------- | ------------------------------- | ------------------------------------------ |
+| `autark8s-dev-netd`          | The root daemon                 | Ahmed, on the lead's recommendation (#208) |
+| `/run/autark8s-dev/net.sock` | Its socket                      | Ahmed, on the lead's recommendation (#208) |
+| `autark8s-dev`               | The group the socket is open to | Ahmed (2026-12-06)                         |
 
 ### Its surface: narrow requests, each checking its own limit
 
 - **Decided (Ahmed, on the lead's proposal):** the root daemon takes a fixed set of narrow requests and no others. Each checks its own limit and touches only what the daemon made for the caller. (2026-12-10, closed Q2; removals 2026-12-11; DNS redirect 2026-12-12)
-- **The set, as design.md section 4's table:**
-  - create a network, a host's uplink and a vSwitch;
-  - change a network's or a vSwitch's ranges, by a repeated create;
-  - attach and detach a host;
-  - route a namespace's names, and stop routing them (changed 2026-12-16: it was any `.internal` domain);
-  - redirect DNS and remove the redirect (see "Every namespace has its DNS service, as its resolver");
-  - make, read and untrust the caller's root CA (see "A private CA: a root the root daemon makes and keeps no key of, and the engine's intermediate");
-  - remove a host's uplink, a vSwitch and a network.
-- **Why the removals and the range change (Ahmed, on the lead's recommendation):** a namespace's servers, vSwitches and ranges come and go over its life, and a daemon that only adds and removes a whole network cannot follow them. (2026-12-11)
-- **Rejected:** six requests as the whole surface (2026-12-10), for the reason above.
+- **The set, as design.md section 4's table:** (changed 2026-12-16, by "A namespace is a network namespace of its user, and root keeps one link to it")
+  - make a namespace's link, which a repeat sets to other ranges, and remove it;
+  - make, read and untrust the caller's root CA (see "A private CA: a root the root daemon makes and keeps no key of, and the engine's intermediate").
+- **Why a repeat changes the ranges (Ahmed, on the lead's recommendation):** a namespace's vSwitches come and go over its life, and its link has to follow them. (2026-12-11)
 
 ### Its rules from the reviews of #211
 
 - **Decided (Ahmed, on the lead's recommendation):** (2026-12-10)
-  - Every request checks the caller. A user attaches, detaches, routes and removes only on a network they made.
+  - Every request checks the caller. A user makes and removes only their own links.
   - The overlap check ignores routes that cover everything, such as a default route or a VPN's two half-default routes.
-  - The daemon does not turn forwarding on. It refuses to create a network while forwarding is off, and says so.
-  - The owner of a network cannot switch off its drop rules, and a repeated create finishes a link left half made.
-- **Why no forwarding switch:** SELinux refused the unit the one path it needed for it, and a daemon that writes no sysctl is narrower (findings.md, "The root daemon on the workstation, tried 2026-12-10").
+  - The daemon does not turn forwarding on, and does not need it.
+  - A repeated request finishes a link left half made.
 
-### Whose an interface is
+### Whose a link is
 
-- **Decided (Ahmed, on the lead's recommendation, from the table of behaviour made for #295):** (2026-12-12)
-  - Root may remove another user's uplink, and may not create one over another user's tap.
-  - Creating a vSwitch replaces an empty, unmarked interface of its name only when its parent is the network's bridge. On another parent the request is refused.
-  - Removing a network leaves a tap of the daemon's that sits on another bridge, as the uplink requests do. The rest of the network is removed.
-  - Stopping the routing of names on a network that does not exist answers success, so every removal can be repeated.
-- **Why:** one rule answers whose an interface is, for every request. Where requests disagreed, the stricter answer was taken; the group must give less than root.
+- **Decided (the build of #546, for Ahmed's review):** the link's alias holds its owner, its namespace and the network namespace it leads into. A request reaches only a link whose alias names its caller, root's requests included. Where nothing is there to remove, the answer is success. (2026-12-16)
+- **Why:** no interface of a user's but the link is on the workstation, so one question is left: whose link it is.
 
 ### The group is one trust domain
 
 - **Decided (Ahmed):** the dev platform is a local development tool. The security boundary is between the group `autark8s-dev` and root. (2026-12-11, 2026-12-12)
   - Membership must give less than membership of the `libvirt` group does, which amounts to root.
   - Members are not guarded from each other, as with the `docker` and `libvirt` groups.
-- **What ownership by user is for:** it keeps two users, or two engines, from taking or removing each other's network by accident, and it lets a user's QEMU open its tap. It is not a security rule.
+- **What ownership by user is for:** it keeps two users, or two engines, from taking or removing each other's link by accident. That a link leads only into a network namespace of the caller's is a security rule.
 - **How to apply:**
   - A finding that gives a member root, or the whole workstation's traffic, is fixed (lead).
   - A member changing something the root daemon did not make, or gaining what only root has, is a security finding.
@@ -317,16 +301,12 @@ A changed decision is edited in place. Its old form goes under "Rejected" only w
 - **Still open:** whether a workstation's administrator sets the ranges it allows. See Q25.
 - **Accepted, within the group:**
   - The cap on connections is one for all users, so one member can lock out the others. (2026-12-10)
-  - Any member can delete an empty interface named like a network's that root made by hand. (2026-12-10)
   - A caller who disconnects keeps a connection slot until the request ends, up to a minute. (2026-12-11)
-  - Removing a network whose bridge is gone deletes other users' detached taps and the network's table (`dev-platform/internal/netd/manager.go`, `RemoveNetwork`). It needs root to have deleted the bridge by hand. Not filed. (2026-12-12)
 
 ### Security findings known and left
 
 From the nightly security audit of 2026-12-11. Each was recorded as known and left; where no reason was recorded, none is given.
 
-- **A remove skips the owner check when the bridge is already missing.** Concerns: members of the group. No reason recorded; it is within the group, where one member affecting what another made is not a security finding (above).
-- **The resolver of a namespace's names sits on an unprivileged port,** so another local user can listen there too, also while the owner's DNS server runs: its UDP port can be shared, and some of the queries and updates sent there then reach the other user. Concerns: any local user, not only members. The ACME service's lookups do not go there. Tracked as #521.
 - **The root daemon runs unconfined under SELinux.** Concerns: the workstation as a whole. No reason recorded.
 - **A key registered with a namespace's Git service, a read key too, can make a repository there and push to the one it made** (findings.md, "Soft Serve as the Git service"). It owns that repository, which every registered key of the namespace reads; removing the key ends its access, and the repository stays. It cannot make a user or change a setting; what else a key can do until the engine's next sync is in dev-platform/README.md, "The Git service". Concerns: a namespace's own clusters, which hold read keys. Accepted (Ahmed, 2026-12-13): a namespace's clusters are its user's own.
 - **A write key registered with a namespace's Git service can raise a read key to write, or lower another key, on a repository the engine made,** with Soft Serve's `repo collab` commands, until the engine's next sync sets every key's level back to the record's. Concerns: the keys a namespace's user registered. Accepted (Ahmed, 2026-12-13): see the rule below.
@@ -338,42 +318,26 @@ From the nightly security audit of 2026-12-11. Each was recorded as known and le
 - **Debian's and Ubuntu's GnuTLS ignores the URI limit.** Client: GnuTLS 3.8.9 (Debian) and 3.8.12 (Ubuntu); Fedora's 3.8.14 enforces it. What a member could sign: a server certificate whose only name is a URI at a public host. Who it could hurt: a GnuTLS client that takes a server's identity from a URI, which no TLS client tried does. Left (review of #455's rework).
 - **On Debian and Ubuntu with `ca-certificates-java`, Java's store lags the system store:** the daemon's sandbox stops Java's hook and the update goes on without it, so Java's store takes the root at the next update outside the daemon (apt, or by hand). On Debian that update also keeps a root that was removed. What a member could sign: nothing more: a removed root has no key, and `ca rm` deleted the intermediate's. Who it could hurt: Java users, by a root that comes late or stays. Left (#455).
 - **Each trust request runs the store's tool,** about 2 seconds, one request at a time, so a member can slow other members' requests. Concerns: members of the group, as with the shared cap on connections. Left (#450).
-- **The user's own processes can answer an ACME service's lookups,** and no other user's can: they go to port 53 of a network that only the user can enter, shared by the namespace's DNS and ACME services. Concerns: the user alone, whose processes can read the key of the engine's CA anyway. Closed for every other user (review of #519), and tried by the live proof with another user ID. Were a lookup ever answered wrongly, step-ca would still sign only for names under the namespace's suffix.
-- **Any local user can keep a namespace's DNS service down** by holding port 8443 of its gateway while it is free, when the namespace has an ACME service, as by holding port 10053. They get a denial of service only. Left (Ahmed, 2026-12-15): that is not an issue for a namespace of a dev platform.
+- **The user's own processes can answer an ACME service's lookups,** and no other user's can: they go to port 53 of the loopback of the namespace's network, which only the user can enter. Concerns: the user alone, whose processes can read the key of the engine's CA anyway. Closed for every other user (review of #519), and tried by the live proof with another user ID. Were a lookup ever answered wrongly, step-ca would still sign only for names under the namespace's suffix.
 - **Anyone who reaches an ACME service's port can make accounts and orders there,** which fill its database. Concerns: the workstation's users and the namespace's servers. They get no certificate without the namespace's TSIG key. Left (#516): `service rm acme` starts it afresh.
-- **Any local user can keep a namespace's S3 service from starting** by holding port 9000 of its gateway while it is free. Beside a running one they cannot listen. Left (#535), as for the ACME service's port.
-  - **Outside the group, they get a denial of service only:** they have no certificate a client trusts for its name.
-  - **A member of the group gets no more:** their CA cannot sign for another member's name, and the daemon routes them only their own ("Names are under the user and the namespace"; closed 2026-12-16, found by the review of #536).
+- **A member of the group can take a private or documentation range,** of /20 at most each, for every user of the workstation, while no route covers it. Concerns: the workstation's users. Left: within the group and its cap, above.
+- **A namespace's servers reach what its user reaches from the workstation,** but the workstation's own addresses: the local network, another user's namespace, and a container of the workstation's at its own address. Concerns: those. Left (2026-12-16): pasta opens each connection as the user, who can open it anyway.
+- **A namespace's services are not held to the rules its servers are:** a container in the namespace's network reaches the workstation's link address. Concerns: the user alone, whose containers they are. Left (2026-12-16).
 - **A holder of a namespace's TSIG key can delete or change the record `acme.<suffix>`,** and clients then do not find the ACME service by name until it is put back with an update. Concerns: the namespace's own clusters and projects, which its user gave the key. The engine is not affected: it dials the gateway. Left (2026-12-16): it protects a user from themselves alone.
 - **A bucket command holds the engine's lock while RustFS answers,** up to 20 seconds a request, so a RustFS that hangs has the user's other commands that change something wait. Concerns: the user alone. Left (review of #536).
 - **Anyone who reaches an S3 service's port can ask, without a key, whether it is healthy and for its sign-in providers,** an empty list. Concerns: the workstation's users and the namespace's servers. They see no bucket and no key. Left (#535): they tell nothing, and a script can wait on `/health/ready`, as any S3 stand-in offers. `RUSTFS_HEALTH_ENDPOINT_ENABLE=false` closes the health paths, read in its source and not tried.
 - **A holder of the key pair has all of the S3 service,** its admin API and what it can send over the network included. Concerns: the namespace's own clusters and projects, which its user gave the pair. Left (#535): one key pair per namespace is the decision above.
 - **The rule for the Git service's hardening (Ahmed, 2026-12-13):** the Git service is a private stand-in for someone testing their own autark8s project, on their own workstation or at most on a server a platform team shares for testing. It is not deployed on the Internet or offered to teams at large, and its hardening goes as far as that use needs and no further: `git-key rm` ends a key's access, and what a registered key can do beyond its access is recorded rather than defended against in code.
 
-### firewalld on Fedora only
+### The workstation's firewall
 
-- **Decided (Ahmed, on the lead's recommendation):** the root daemon handles firewalld and Docker's chain, and refuses a workstation with `ufw` with a clear message. Another firewall is a later path, once Fedora is right. (2026-12-10; closed Q21)
-- **Why:** everything proven is on Fedora with firewalld, and `ufw` cannot be proven on the workstation at hand. It would be a second code path in a root daemon.
-- **Cost:** a contributor or an evaluator on Ubuntu or Debian with `ufw` cannot use the first iteration.
-- **Also waits for that path:** whether the unit works with legacy iptables, and a workstation with no firewall, which should work and is not proven.
-
-### The install binds `a8s+` to firewalld's trusted zone, permanently
-
-- **Decided (Ahmed, on the lead's recommendation):** installing the dev platform adds `a8s+` to the `trusted` zone in firewalld's permanent configuration, once. Removing the dev platform takes it out. The daemon keeps no state to restore from. (2026-12-11, #266)
-- **The lead's call:** the daemon does not bind each interface. It refuses to create a network while the binding is missing and says how to add it, as it does for forwarding.
-- **Why:** a firewalld reload drops a runtime binding, and a running environment then breaks with no message (findings.md, "A firewalld reload drops the zone binding"). The rest of the network's rules survive a reload and a Docker restart with nothing put back.
-- **Cost:** any interface named `a8s*` is trusted. Only root can make one.
-- **Rejected:**
-  - A runtime binding with nothing permanent (2026-12-10, Q20): the reload drops it.
-  - A permanent binding per interface written by the daemon, which goes stale when a remove fails or the workstation restarts.
-  - Re-applying after a reload, which a daemon that exits when idle cannot hear.
-  - Rules of the daemon's own, which cannot override firewalld's reject.
+- **Decided (Ahmed):** the root daemon touches no firewall, and the install binds no firewalld zone. (2026-12-16)
+  - **Why:** the workstation opens the connections to a namespace and forwards nothing for it, so no zone, no masquerade and no exception in Docker's chain is needed.
+- **Not proven:** a workstation with `ufw`, or with no firewall. Everything proven is on Fedora with firewalld, whose default zone is `FedoraServer`.
 
 ## The network
 
 ### A namespace is a network namespace of its user, and root keeps one link to it
-
-Designed and tried by hand, not built. It replaces how a network is made in the sections below, which describe what is built today.
 
 - **Decided (Ahmed):** a namespace's whole network is in a network namespace its user owns. The engine makes the bridges, the servers' taps, the vSwitches and the services there, with no root. (2026-12-16)
   - **Why:** only root can make an interface on the workstation or attach one to a bridge there. So the services, which are rootless containers, sat beside the bridge and not on it, on ports of the workstation: another user can share such a port (#521), and a bridge without a running server loses its carrier, and with it the workstation's names for the namespace (review of #536). Inside a namespace of the user's own, none of that needs root, and no other user can enter it.
@@ -387,14 +351,28 @@ Designed and tried by hand, not built. It replaces how a network is made in the 
   - On its own end it sets an address, the route to the namespace's subnets, and the rule that sends the namespace's names to its DNS service.
   - The gateway's address is inside the namespace, on the engine's bridge.
 - **Decided (Ahmed, on the lead's proposal):** servers reach the internet through pasta, as a rootless container does. The workstation forwards nothing for a namespace: no NAT and no table of rules, only strict reverse-path filtering on the link. (2026-12-16)
-- **Decided (Ahmed):** each service has its own address in the namespace and its natural port. (2026-12-16)
+- **Decided (Ahmed):** each service has its own address in the namespace and its natural port. (2026-12-16) Not built: every service is on the namespace's first gateway, on the ports in "Services and DNS".
 - **What goes from the daemon:** a tap for each server, the vSwitch's interfaces and attachments, the DNS redirect, the rules for Docker's forward chain, and the checks of whose an interface is. The trusted root, the socket and the group stay.
 - **Tried (lead, from a spike):** the namespace held by a unit of the user's, root's link and the route over it, the rule for names on the link, a server with KVM inside, pasta as the way out, and two services on their own addresses (findings.md, "A namespace's network in a network namespace of its user, tried"). Podman joins only a network namespace made through its own user namespace.
 - **From the spike, for the build:**
   - **The link needs no firewalld zone of its own,** so the install's binding of `a8s+` to the trusted zone goes.
   - **pasta is given the namespace's own addresses,** not the workstation's, which it copies by default.
   - **Another user of the workstation reaches a service over the route,** as they reach a gateway's port today, and cannot enter the namespace or bind an address of it.
-- **Not tried:** several servers going out through pasta; a vSwitch inside; the namespace made again under running services.
+- **The build's calls (2026-12-16, #546), for Ahmed's review:**
+  - **The holder is the engine's own program,** `autark8s-dev-engined hold`, started through `podman unshare` in the unit `autark8s-dev-net-<namespace>`. It tells systemd its process ID, and the engine finds it by the unit. It also keeps the namespace's rules in line with the workstation's addresses.
+    - **Rejected:** a container that holds the namespace, which needs an image before any service does; a namespace bound to a file, which outlives the user's session and has no unit to ask.
+  - **Everything in the namespace is bound to the holder's unit,** and stops with it. `namespace up`, or a server's start, makes all of it again.
+    - **Why:** what is left running in the old namespace keeps it and its link alive, where no one reaches it, beside a new one.
+  - **The link's request carries the network namespace as an open descriptor,** not a process ID, so no reused ID can name another. The daemon makes the other end directly in it.
+  - **The link is routed, not a port of the bridge.** Its name is `a8s<n>` on the workstation and `workstation` inside; its addresses are the lowest free /30 of `198.18.0.0/15`, which no namespace may use.
+  - **Networks by number are gone,** from the daemon, the record and `namespace ls`. The allowed ranges and the overlap check stay in both: the engine's names the namespace or vSwitch that holds a range, and the daemon's refuses any route of the workstation's, another user's link included.
+  - **A vSwitch's subnets are routed over the link too,** by the same request repeated with every gateway.
+  - **pasta gets link-local addresses of its own** and forwards no port and no loopback. Public names resolve through it, at the workstation's resolver.
+  - **A server is refused every address the workstation holds,** by a rule in the namespace. Without it pasta carries a server's connection to any service that listens on the workstation's own addresses, as the user's own connection.
+  - **Two namespaces reach each other,** of one user or of two, as before and as design.md section 4 says: through pasta and the other's link, with the link's address as the source. So another namespace's server that asks a DNS service is answered, as any user of the workstation is.
+  - **The DNS and ACME services' own network is gone:** they and every other service join the namespace's.
+  - **An earlier build's record is refused,** with what to remove. Only one workstation ever ran one (Ahmed): nothing cleans up an earlier build's networks, and it is uninstalled first.
+- **Another user, tried (2026-12-16):** listening on the DNS and S3 services' addresses with `IP_FREEBIND`, and on every address of the workstation, beside a healthy service and while it was down, they received nothing sent to it. The live proofs `acme-live` and `s3-live` count it. Closes #521.
 
 ### Names are under the user and the namespace
 
@@ -405,7 +383,6 @@ Designed and tried by hand, not built. It replaces how a network is made in the 
   - **The root stays without a key, with the limit on it and on the CA below:** Java ignores a limit on a root it trusts, and keeps one a level down ("A private CA").
 - **Decided (Ahmed, on the lead's proposal):** the limit allows no address. The ranges it allowed were shared by every user, and a certificate carries names only. (2026-12-16)
 - **Decided (Ahmed, on the lead's proposal):** the ACME service is reached by the name `acme.<suffix>`, since its own certificate can no longer carry the gateway's address. The engine dials the gateway and checks the certificate for the name. (2026-12-16)
-  - **Cost:** the workstation does not resolve the name while the namespace has no running server, since its bridge then has no carrier. A client there must start a server or be told the address, as dev-platform/README.md says, until the network is as in "A namespace is a network namespace of its user, and root keeps one link to it", above, whose link keeps its carrier.
   - **Rejected:** keeping the address in the service's certificate, and the address ranges in the limit. A member could still sign for an address another member uses. Allowing addresses in the ACME service's CA alone does not work: the CAs above it must allow them too.
 - **Proposed (the lead), for Ahmed's review:**
   - **A namespace's ACME CA is limited to its own suffix.** Built, and it does not replace the template of its certificates, as was proposed: see the next list.
@@ -414,7 +391,7 @@ Designed and tried by hand, not built. It replaces how a network is made in the 
   - **step-ca's template stays, and refuses every name outside the suffix.** It names the suffix in place of the zones, so it never changes and a zone starts no service again.
     - **Why:** step-ca holds a certificate to the limits of its whole chain added together, not to the narrowest (`authority/internal/constraints`, v0.30.2). With the limit alone it signed `web.<other namespace>.u<uid>…` and `web.u<uid>…` after a valid challenge, as the live proof showed. Every client tried refuses such a certificate, by the limit on the namespace's CA; the template has step-ca refuse to sign it.
     - The template also keeps a certificate to server authentication.
-  - **The daemon's requests:** `PUT /v1/networks/{network}/names` with `{"namespace","resolver"}` and `DELETE` of it take the place of routing and removing a domain. The namespace's name is checked as one label, and the UID is the owner's of the network's bridge, from the kernel's answer when it was made. Root may ask for a user's network, and routes that user's suffix.
+  - **The daemon derives the suffix** from the namespace's name, checked as one label, and the UID of the caller, from the kernel.
   - **The suffix is a zone from the start,** and cannot be removed. It holds one record of the engine's, `acme`, whether or not the service exists: simpler than a record that comes and goes with it. A holder of the namespace's key can delete it, and the next start of the DNS service does not bring it back.
   - **What a user types for a zone:** a name relative to the suffix, such as `lab`, or the full name. A name that ends in `.internal` is a full one, and refused outside the suffix.
     - **Rejected:** full names alone, which are long to type; relative names alone, which refuse what `zone ls` prints.
@@ -422,25 +399,23 @@ Designed and tried by hand, not built. It replaces how a network is made in the 
   - **S3 is always at `s3.<suffix>`.** It needs no zone, and the pinning to its first zone is gone.
   - **A namespace's name keeps its limits:** up to 32 characters, one label that starts with a letter.
   - **BIND answers every other name under `.internal` as not existing,** as before, those of other users and namespaces under `autark8s.internal` included.
-  - **A record from before loses its zones and certificates,** and keeps its servers, services, buckets, repositories and keys. Its namespaces are `creating` until `namespace up` brings them up under their suffix. The old CA is refused by the rule, so the next `ca show` or start of an ACME or S3 service replaces it and its root. An old root of a user who never does so stays in the store, with the old limits, until `ca rm` or the daemon's `--remove-roots`.
-    - **Rejected:** carrying the old zones over. Their names cannot be routed any more.
   - **`namespace ls` shows the suffix,** since a project takes its domain from it.
-- **Not proven (2026-12-16):** two real users at once. The live proofs made the second with another UID's root through the daemon, and with a network that is root's.
+- **Two users at once** are proven with a second user ID that has no account: its own network namespace, link and suffix beside the first's (`net-live`).
 
-### The workstation plays the provider
+### The engine plays the provider on one bridge
 
-- **Decided (Ahmed):** the engine plays the provider on one bridge of the workstation, as in design.md section 4. (2026-12-06)
-- **Proven (lead and Ahmed, from a spike):** the model works, with a VLAN-aware bridge, so attaching a host to a vSwitch is one request, and an exception in Docker's forward chain (findings.md, "The network model, tried"). (2026-12-10)
-- **Rejected:** an isolated network namespace for the provider's network, which would need forwarding to reach an ingress from the workstation.
+- **Decided (Ahmed):** the engine plays the provider on one bridge, as in design.md section 4. (2026-12-06)
+- **Proven (lead and Ahmed, from a spike):** the model works, with a VLAN-aware bridge, so attaching a host to a vSwitch is one request (findings.md, "The network model, tried"). (2026-12-10)
+- **Changed (Ahmed, 2026-12-16):** the bridge is in a network namespace of the user's, above. An isolated one was first rejected for the forwarding it would need to reach an ingress from the workstation; a route over the link needs none.
 
-### A vSwitch's subnets are public, and the workstation routes them
+### A vSwitch's subnets are public, and the namespace's network routes them
 
-- **Decided (Ahmed):** the workstation routes a vSwitch's subnets as a provider routes a public subnet: to and from a host's public address, another vSwitch, another namespace and the internet. No rule makes a vSwitch private. What is private on a vSwitch has no gateway. See design.md section 4. (2026-12-12)
+- **Decided (Ahmed):** the namespace's network routes a vSwitch's subnets as a provider routes a public subnet: to and from a host's public address, another vSwitch, another namespace and the internet. No rule makes a vSwitch private. What is private on a vSwitch has no gateway. See design.md section 4. (2026-12-12)
 - **Why:** in a project a vSwitch's subnets are the public subnets the provider routes to it, each with the provider's gateway, and a cluster's public addresses are blocks inside them (`docs/project/topology.md`, `vswitches/<name>.yaml`; `design/research/hetzner.md`). With a rule against it, a host or a cluster off a vSwitch could not reach a public ingress on it, such as a remote writer reaching the central observability cluster. That works on real hardware.
 - **How to apply:** before a rule that makes the dev platform's network stricter "as a provider is", read what a project declares for that part (`docs/project/`) and the provider research (`design/research/`), and name the page in the decision.
 - **Not observed:** no cluster's ingress has run on the dev platform yet.
 - **Not a fault:** a vSwitch's subnet reaching the internet, or another namespace reaching a vSwitch (#287). No issue is filed for either.
-- **Rejected:** the workstation not routing between a namespace's bridge and its vSwitches, or between two vSwitches (#289, 2026-12-12). It took a vSwitch's subnets for private ones; the topology page was not read before it was recommended.
+- **Rejected:** not routing between a namespace's bridge and its vSwitches, or between two vSwitches (#289, 2026-12-12). It took a vSwitch's subnets for private ones; the topology page was not read before it was recommended.
 
 ### The engine does not configure a guest for a vSwitch
 
@@ -448,12 +423,11 @@ Designed and tried by hand, not built. It replaces how a network is made in the 
 
 ### Only traffic that leaves a network is checked
 
-- **Decided (Ahmed, on the lead's recommendation):** a packet the workstation would route out of a network, with a source outside that network's ranges, goes no further. (2026-12-11; from #211, 2026-12-10)
+- **Decided (Ahmed, on the lead's recommendation):** a packet that would leave a network, with a source outside that network's ranges, goes no further. (2026-12-11; from #211, 2026-12-10)
 - **Decided (Ahmed, confirming the worker's choice on #218):** between the VMs of one network, every source address and both IP families pass, whether or not `br_netfilter` is loaded. (2026-12-11)
-- **Decided (Ahmed, on the lead's recommendation, after a review of #234):** what the workstation routes from a network back into the same network, between two of its subnets or between a vSwitch and its bridge, is not checked either. (2026-12-11)
-- **Why:** a provider's switch does not filter between two servers on it. A cluster's nodes talk from pod addresses, and DHCP starts from `0.0.0.0`. A packet routed back into its network never leaves it, and a network belongs to one user; a stricter rule would add logic to the root daemon to protect an environment from itself.
+- **Decided (Ahmed, on the lead's recommendation, after a review of #234):** what is routed from a network back into the same network, between two of its subnets or between a vSwitch and its bridge, is not checked either. (2026-12-11)
+- **Why:** a provider's switch does not filter between two servers on it. A cluster's nodes talk from pod addresses, and DHCP starts from `0.0.0.0`. A packet routed back into its network never leaves it, and a network belongs to one user; a stricter rule would protect an environment from itself.
 - **Cost:** one VM can use another's address inside its own network, as on a real switch.
-- **Known gaps in the tests:** findings.md, "Known gaps of the root daemon".
 - **Rejected:** checking everything that passes through the workstation (2026-12-10), which with `br_netfilter` loaded also caught traffic between the VMs of one network: for the reasons above.
 
 ### A namespace that holds a cluster takes a documentation range
@@ -465,11 +439,11 @@ Designed and tried by hand, not built. It replaces how a network is made in the 
 
 ### IPv4 only
 
-- **Decided (Ahmed):** the dev platform stays IPv4 only. The workstation drops the IPv6 it would route out of a network; IPv6 to the workstation itself stays. (2026-12-11; the drop confirmed from the lead's brief on #211, 2026-12-10; IPv4 only on the lead's recommendation, 2026-12-13)
-- **Why:** autark8s configures no IPv6 on hosts or clusters, so nothing would use it. The drop is there because the forged-source rule matches IPv4 only, IPv6 forwarding is on on the workstation, and a network has no IPv6 range to allow.
+- **Decided (Ahmed):** the dev platform stays IPv4 only. No IPv6 leaves a namespace's network. (2026-12-11; the drop confirmed from the lead's brief on #211, 2026-12-10; IPv4 only on the lead's recommendation, 2026-12-13)
+- **Why:** autark8s configures no IPv6 on hosts or clusters, so nothing would use it.
 - **Decided (Ahmed):** no IPv6 is a limit of scope, not a security rule. (2026-12-12)
   - **How to apply (the lead's reading):** a gap or an asymmetry in what the workstation does with a network's IPv6 is not a security finding. It is judged by whether it confuses someone or breaks IPv4. Forged IPv4 sources stay a security rule.
-- **Revisit when:** autark8s gains IPv6 for hosts or clusters. A network then gets an IPv6 range, and the drop becomes the same source check as for IPv4.
+- **Revisit when:** autark8s gains IPv6 for hosts or clusters.
 
 ## The engine
 
@@ -555,7 +529,7 @@ Designed and tried by hand, not built. It replaces how a network is made in the 
 
 ### A service is a rootless Podman container
 
-- **Decided (Ahmed, on the lead's recommendation):** each service is a rootless Podman container on the host's network, run as a unit of the user's systemd session, with its image pinned by digest. The DNS service is BIND 9.20, which the spike proved with the pinned external-dns and cert-manager. (2026-12-12; closed the "how" of Q10)
+- **Decided (Ahmed, on the lead's recommendation):** each service is a rootless Podman container in its namespace's network, run as a unit of the user's systemd session, with its image pinned by digest. The DNS service is BIND 9.20, which the spike proved with the pinned external-dns and cert-manager. (2026-12-12; closed the "how" of Q10)
 - **Why:** one way to run every service, the same version for everyone, and a digest that changes only with a commit. Renovate does not update the digests, which are constants in the engine's Go code: they are changed by hand.
 - **Cost:** Podman becomes a requirement of the dev platform.
 - **Rejected:**
@@ -567,10 +541,10 @@ Designed and tried by hand, not built. It replaces how a network is made in the 
 - **Decided (Ahmed):** the engine always starts the DNS service for a namespace, and every server's seed names the namespace's gateway as its resolver. The service is made and removed with its namespace, so Podman and the pinned BIND image are needed to create one. (2026-12-13)
   - **Why:** the order of commands does not matter.
   - **Rejected:** choosing the resolver by whether the service existed when the server was created (the lead's proposal): that made the order of commands matter.
-- **Decided (Ahmed, on the lead's recommendation):** the root daemon redirects DNS arriving on a namespace's gateway address from its own network to that namespace's DNS service on a high port. Servers and clusters use the gateway as an ordinary resolver. Its limits are in design.md section 4 and dev-platform/README.md, "The requests". (2026-12-12; closed Q11)
-  - The redirect is kept in a table of its own that a network's re-render does not touch (the lead's proposal; 2026-12-13).
-  - **Why:** a resolver is on port 53, which the user cannot bind, and a host's `resolv.conf` and a Talos node's nameservers take no port.
-  - **Rejected:** giving everything an address and a port, since nodes could not resolve the names at all; lowering the system's unprivileged port limit to 53, since any user could then bind low ports.
+- **Decided (Ahmed, on the lead's recommendation):** servers and clusters use the gateway as an ordinary resolver, on port 53. (2026-12-12; closed Q11)
+  - The service listens there itself, with the one capability that takes in a network of the user's own. (2026-12-16)
+  - **Why:** a host's `resolv.conf` and a Talos node's nameservers take no port.
+  - **Rejected:** giving everything an address and a port, since nodes could not resolve the names at all.
 - **Decided (the lead):** how BIND forwards, keeps namespaces apart, reloads and keeps zones unique, and that only `service show` shows the TSIG secret, as in design.md section 7 and dev-platform/README.md, "Services". (2026-12-13)
 - **Decided (Ahmed, on the lead's proposal):** the engine generates a namespace's TSIG key. `service show dns` prints it. (2026-12-13, #377)
 - **On the workstation:** the DNS server needs no privileged port and runs as the user; systemd-resolved takes a resolver's address and port (findings.md, "The network model, tried"). (2026-12-10)

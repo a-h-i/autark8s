@@ -3,119 +3,77 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Usage: dev-platform/tests/net-live/run [--keep] [--replace] [--br-netfilter]
+# Usage: dev-platform/tests/net-live/run [--replace]
 #
-# Proves autark8s-dev-netd on this workstation, with real interfaces, firewall rules and two host VMs.
-# Run it as yourself, not as root: it calls `sudo` for the steps that need root, which are installing and
-# removing the daemon, reading the firewall, `firewall-cmd --reload`, `systemctl restart firewalld` and
-# `systemctl restart docker`. Restarting Docker stops the containers that run.
+# Proves autark8s-dev-netd on this workstation, without the engine: the links it makes between the workstation and
+# network namespaces of two users. Run it as yourself, not as root: it calls `sudo` to install and remove the daemon,
+# to be the second user, the user ID 4242 with the daemon's group, and to apply the workstation's own sysctl files
+# again. It makes a network namespace in Podman's user namespace, as the engine does, with a gateway and a DNS stub in
+# it, and one of the second user's, and checks:
 #
-# It installs the daemon as dev-platform/README.md says, then through the socket makes network 7
-# (198.51.100.1/24) with two uplinks and vSwitch 4000 (192.0.2.1/29), starts two VMs on the uplinks, and checks:
+# - a user without the group cannot open the daemon's socket
+# - a link asked for twice is one link, with its two addresses, its owner, the routes to the gateways' subnets, strict
+#   reverse-path filtering, and no forwarding, redirects or IPv6; the daemon makes no other interface and no table of
+#   rules
+# - the workstation reaches a gateway in the namespace, and resolves the names under the namespace's suffix there
+# - each request outside the daemon's limits is refused, and changes nothing: a name that is not one label, a gateway
+#   outside the private and documentation ranges, one that is too wide, two that overlap, one that overlaps a route of
+#   the workstation, a resolver that is not one of the gateways, and a path of any other request
+# - it makes no link into what is not the caller's: no descriptor, one of a file, one of another kind of namespace, the
+#   workstation's own network, a network of root's, and one of the second user's whose descriptor this user was handed
+# - a gateway added to a link and taken from it, and its route with it
+# - the second user makes a link of the same name under a suffix of their own, cannot take the first one's subnet, and
+#   removing theirs leaves the first one's
+# - the workstation forwards nothing from a link: not to the internet, and not to the other link, either way; a packet
+#   from a link with a source address that is not routed there is dropped by the reverse-path filter
+# - the settings hold after the workstation's sysctl files are applied again, and after the daemon is restarted
+# - a link goes with its network namespace, its routes and names with it; asked for again it is made again; asked for
+#   with another network namespace it moves there
+# - a removed link leaves nothing, and removing one that is not there is answered as done
 #
-# - each request twice, and that requests outside the daemon's limits are refused
-# - that create network is refused while firewalld's zone trusted holds the interfaces at runtime only, or only
-#   permanently, for each half the install added
-# - that the bridge, the taps and the VLAN interface are in the zone only through the wildcard, which NetworkManager
-#   and nothing else overrode, after creation and after each event below
-# - the workstation reaches each host, a host reaches the other, and a host reaches the internet by name
-# - a host reaches the other from a pod address, reaches a pod address on the other with its own address unchanged,
-#   and reaches the other over IPv6 link-local: what the bridge switches between hosts passes whatever its source
-# - a host's vSwitch address answers only while the host is attached
-# - the workstation routes between the bridge and the vSwitch, as a provider routes its public subnets: with source
-#   routing on the attached host through the vSwitch's gateway, as a holder of a public address has it, a host not
-#   attached reaches the attached host's vSwitch address through the gateway, and the attached host reaches the other's
-#   public address from its vSwitch address; each host reaches the other's public address through the gateway; each
-#   probe completes an SSH key exchange, so data crosses both ways; the host not attached does not reach the vSwitch
-#   address on its own VLAN interface, which its tap does not carry; a probe whose SSH or route fails fails its check
-# - found, not checked: whether data crosses to the vSwitch address without source routing, the reply switched back
-# - a packet a host sends with a source address outside the network's ranges is dropped, and IPv6 it sends through
-#   the workstation is dropped by the network's IPv6 table: the workstation routes the probe's source prefix to the
-#   bridge while it runs, so a strict reverse-path filter, firewalld's included, does not drop it first; tried only
-#   when the workstation forwards IPv6 and has an IPv6 default route
-# - TCP and UDP a host sends from port 1000 to network 8 (203.0.113.1/24) arrive masqueraded, from port 1024 or above,
-#   at a tap of network 8 that this script answers on as the user
-# - a name under `dev.u<uid>.autark8s.internal`, the suffix of a namespace dev of the user, resolves on the workstation,
-#   through a DNS server run as the user; a request names the namespace alone, and one that names a domain is refused
-# - DNS a host sends to the gateway's port 53 is redirected, after the request twice, to the user's DNS server on its
-#   high port, and answered; DNS to the vSwitch's gateway is not redirected; the redirect is gone after its DELETE,
-#   is there again after a PUT, stays when the network is PUT again, and is gone with the network
-# - a host reaches a second DNS server, run as root on the gateway's port 999, which only the zone trusted opens; the
-#   result says when the default zone would have let it through anyway
-# - the same after a firewalld reload, a firewalld restart and a Docker restart, with no request repeated
-# - one thing removed at a time, each gone from the kernel, the firewall and the resolver, with the rest still working:
-#   a range of the network, which host 1 used, and a gateway of the vSwitch; a second vSwitch, with host 1 attached;
-#   the names, routed for another namespace in place of the first, then no longer; host 2's uplink, refused while its VM runs
-# - a detach, and the removal of an uplink, a vSwitch or the names, whose vSwitch, tap or network is already gone,
-#   answers 204 and makes nothing
-# - on a network root made, this user's requests are refused and change nothing: root stands in for another user, so
-#   this proves a uid that is not the owner is refused, and that a network's names are under its owner's suffix; a member against another member is proven on the fake system
-# - removing each network leaves nothing behind, and removing the daemon leaves firewalld's zones, at runtime and
-#   permanently, holding the interfaces named a8s… that they held before the install
-#
-# It stops, and cleans up, as soon as the daemon does not answer a request or a host VM is not reached. It reloads
-# and restarts firewalld and restarts Docker only when every check before them passed. A request that fails is
-# followed by what the daemon's units logged for it. A check that is not tried is listed in the result, with why.
-#
-# `--br-netfilter` loads the kernel module br_netfilter, which hands what bridges switch to the IPv4 and IPv6
-# firewall rules, as Kubernetes tools do, and unloads it at the end if it was not loaded before. While it is loaded,
-# what Docker's and libvirt's bridges switch between their containers and VMs passes the workstation's firewall rules.
-#
-# `NET_LIVE_SKIP_RESTARTS=1` leaves out the firewalld reload and restart and the Docker restart, and what is checked
-# after them.
-#
-# Then it removes the daemon, and the group if it made it. `--keep` leaves the daemon installed.
-# It refuses to run when a daemon is already installed: it would install its own build over it and remove it at the
-# end. `--replace` lets it. When a network cannot be removed, the daemon stays installed and the run prints what is
-# left and the commands that remove it. While another live proof runs on the workstation, whoever started it, it
-# says who holds the lock in dev-platform/tests/lib/live-lock.sh and ends before it changes anything.
-# The VMs run the Debian system of tests/host-vm/standin-debian, from `.cache/host-vm` or `$HOST_VM_CACHE`.
-# It needs KVM, QEMU, curl, Go, systemd-resolved and `net.ipv4.ip_forward` set to 1. Its files are in `.cache/net-live`.
+# It ends by removing the daemon, and the group if it made it. It refuses to run over an installed daemon, which it
+# would replace and remove; `--replace` lets it. While another live proof runs on the workstation, it says who holds the
+# lock in dev-platform/tests/lib/live-lock.sh and ends before it changes anything. It needs Go, curl, jq, Podman,
+# Python, nsenter, setpriv, nstat and systemd-resolved. Its files are in `.cache/net-live`.
 set -uo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 module=$(cd -- "$here/../.." && pwd -P)
 root=$(cd -- "$module/.." && pwd -P)
 
-keep=false replace=false br_netfilter=false
+replace=false
 for option in "$@"; do
   case $option in
-    --keep) keep=true ;;
     --replace) replace=true ;;
-    --br-netfilter) br_netfilter=true ;;
     *)
-      echo "usage: dev-platform/tests/net-live/run [--keep] [--replace] [--br-netfilter]" >&2
+      echo "usage: dev-platform/tests/net-live/run [--replace]" >&2
       exit 2
       ;;
   esac
 done
 
-network=7 vlan=4000
-bridge=a8s$network
-far=8 far_gateway=203.0.113.1 far_host=203.0.113.10
-gateway=198.51.100.1 vswitch_gateway=192.0.2.1
-resolver_port=5354 probe_port=999
-namespace=dev
-domain=$namespace.u$UID.autark8s.internal
+name="net-live"
+other=4242
+gateway=198.51.100.1 other_gateway=203.0.113.1 vswitch_gateway=192.0.2.1
+resolver=$gateway:10053
+domain=$name.u$UID.autark8s.internal other_domain=$name.u$other.autark8s.internal
 state=$root/.cache/net-live
-key=$state/id_ed25519
-
+# tools holds the programs the second user runs, who cannot read this user's home.
+tools=''
+mine='' theirs='' spare='' stub=''
 passed=0 failed=0
-findings=()
-loaded_br_netfilter=false
-# probe_route is the IPv6 prefix the workstation routes to the bridge for the IPv6 probe, while it is routed.
-probe_route=
-pids=() probe='' root_network=''
-
-# shellcheck source=dev-platform/tests/lib/netd.sh
-source "$module/tests/lib/netd.sh"
-# shellcheck source=dev-platform/tests/lib/live-lock.sh
-source "$module/tests/lib/live-lock.sh"
 
 say() { echo "net-live: $*"; }
 die() {
   echo "net-live: $*" >&2
   exit 1
 }
+
+# shellcheck source=dev-platform/tests/lib/netd.sh
+source "$module/tests/lib/netd.sh"
+# shellcheck source=dev-platform/tests/lib/inside.sh
+source "$module/tests/lib/inside.sh"
+# shellcheck source=dev-platform/tests/lib/live-lock.sh
+source "$module/tests/lib/live-lock.sh"
 
 pass() {
   passed=$((passed + 1))
@@ -125,36 +83,6 @@ pass() {
 fail() {
   failed=$((failed + 1))
   echo "FAIL  $*"
-}
-
-# result: what the run found, and how many checks passed and failed.
-result() {
-  local finding
-  echo "--- result"
-  for finding in "${findings[@]}"; do
-    echo "$finding"
-  done
-  echo "$passed passed, $failed failed"
-}
-
-# abort <why>: ends the run early; the exit trap cleans up.
-abort() {
-  echo "net-live: stopping: $*"
-  findings+=("stopped early: $*")
-  result
-  exit 1
-}
-
-# gate <stage>: ends the run when a check has failed so far.
-gate() {
-  ((failed == 0)) || abort "$failed failed by the end of $1"
-}
-
-# unit_log <since>: what the daemon's service and socket logged since a time.
-unit_log() {
-  echo "      --- the daemon's units since $1"
-  sudo journalctl --unit autark8s-dev-netd.service --unit autark8s-dev-netd.socket --since "$1" --no-pager --output short-iso 2>&1 \
-    | tail -n 30 | sed 's/^/      /'
 }
 
 # check <what> <command...>: passes when the command succeeds.
@@ -175,844 +103,361 @@ check_not() {
   shift
   if "$@" >"$state/last.log" 2>&1; then
     fail "$what"
+    sed 's/^/      /' "$state/last.log" | tail -n 15
   else
     pass "$what"
   fi
 }
 
-# request <status> <what> <method> <path> [body]: sends one request and checks the HTTP status of the answer.
-# It is sent as this user with the group, or by the command `as` names.
-request() {
-  local want=$1 what=$2 method=$3 path=$4 body=${5:-} out status since
-  since=$(date '+%Y-%m-%d %H:%M:%S')
-  local args=(--silent --show-error --max-time 150 --unix-socket "$socket" -X "$method" -w '\n%{http_code}')
-  [[ -z $body ]] || args+=(-H 'Content-Type: application/json' -d "$body")
-  out=$("${as:-as_member}" curl "${args[@]}" "http://autark8s-dev$path" 2>&1)
-  status=${out##*$'\n'}
-  out=${out%$'\n'*}
-  if [[ $status == "$want" ]]; then
-    pass "$what: HTTP $status $out"
-  else
-    fail "$what: HTTP $status, expected $want: $out"
-    unit_log "$since"
-    [[ $status != 000 ]] || abort "the daemon did not answer: $what"
-  fi
+detail() { sed 's/^/      /' "$state/last.log"; }
+
+# gate <stage>: ends the run when a check has failed so far.
+gate() {
+  ((failed == 0)) || die "stopping: $failed failed by the end of $1"
 }
 
-host_ssh() {
-  local address=$1
-  shift
-  ssh -F /dev/null -i "$key" -o IdentitiesOnly=yes -o IdentityAgent=none -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes \
-    -o ConnectTimeout=5 -o LogLevel=ERROR "root@$address" "$@"
+# as_other <command...>: runs a command as the second user, with the daemon's group.
+as_other() {
+  sudo setpriv --reuid="$other" --regid="$(getent group "$group" | cut -d: -f3)" --clear-groups -- "$@"
 }
 
-host_address() { echo "198.51.100.1$(($1 - 1))"; }
-host_vswitch_address() { echo "192.0.2.$(($1 + 1))"; }
-
-# start_vm <n>: host VM n on its uplink, with a public address, the gateway, and the vSwitch as a tagged VLAN.
-start_vm() {
-  local n=$1 dir=$state/h$1 mac=00:00:5e:00:53:0$1 extra
-  extra=$dir/extra
-  rm -rf "$dir"
-  mkdir -p "$extra/root/.ssh" "$extra/etc/systemd/network"
-  chmod 700 "$extra/root" "$extra/root/.ssh"
-  cp "$key.pub" "$extra/root/.ssh/authorized_keys"
-  echo "nameserver 1.1.1.1" >"$extra/etc/resolv.conf"
-  printf '[Match]\nMACAddress=%s\nKind=!vlan\n\n[Network]\nAddress=%s/24\nGateway=%s\nVLAN=vsw\n' \
-    "$mac" "$(host_address "$n")" "$gateway" >"$extra/etc/systemd/network/10-uplink.network"
-  printf '[NetDev]\nName=vsw\nKind=vlan\n\n[VLAN]\nId=%s\n' "$vlan" >"$extra/etc/systemd/network/10-vsw.netdev"
-  printf '[Match]\nName=vsw\n\n[Network]\nAddress=%s/29\n' "$(host_vswitch_address "$n")" \
-    >"$extra/etc/systemd/network/10-vsw.network"
-  (cd "$extra" && find root etc | cpio --quiet -o -H newc -R 0:0 | gzip -1 >"$dir/extra.cpio.gz") || return 1
-  cat "$image/initrd.img" "$dir/extra.cpio.gz" >"$dir/initrd.img"
-  : >"$dir/console.log"
-  qemu-system-x86_64 -name "net-live-h$n" -machine q35,accel=kvm -cpu host -smp 2 -m 2048 \
-    -display none -nodefaults -no-user-config -no-reboot \
-    -netdev "tap,id=uplink,ifname=$bridge-h$n,script=no,downscript=no" \
-    -device "virtio-net-pci,netdev=uplink,mac=$mac" \
-    -chardev "file,id=console,path=$dir/console.log" -serial chardev:console \
-    -kernel "$image/vmlinuz" -initrd "$dir/initrd.img" -append "console=ttyS0,115200" \
-    -pidfile "$dir/pid" -daemonize || return 1
-  pids+=("$(<"$dir/pid")")
-}
-
-# show_vswitch: the vSwitch as each side sees it, for a check on it that failed.
-show_vswitch() {
-  local n
-  echo "      --- the bridge's VLANs and the vSwitch's interface, on the workstation"
-  {
-    bridge vlan show
-    ip -brief address show dev "$bridge.$vlan"
-  } 2>&1 | sed 's/^/      /'
-  for n in 1 2; do
-    echo "      --- host $n's addresses"
-    host_ssh "$(host_address "$n")" "ip -brief address; networkctl --no-pager list" 2>&1 | sed 's/^/      /'
-  done
-}
-
-# answers <address>: waits up to 10 seconds for an address to answer a ping, past a neighbour entry that just failed.
-answers() {
+# pid_in <file>: the process ID a holder wrote, within 10 seconds.
+pid_in() {
   local deadline=$((SECONDS + 10))
-  until ping -c 1 -W 1 "$1"; do
+  until [[ -s $1 ]]; do
     ((SECONDS < deadline)) || return 1
-    sleep 1
+    sleep 0.1
+  done
+  cat "$1"
+}
+
+# hold_mine: makes a network namespace in Podman's user namespace, and prints the process that holds it.
+hold_mine() {
+  local file
+  file=$(mktemp "$state/pid.XXXX") || return 1
+  # shellcheck disable=SC2016 # the shell inside expands it
+  podman unshare unshare --net sh -c 'echo $$ >"$1"; exec sleep 1800' sh "$file" >/dev/null 2>&1 &
+  pid_in "$file"
+}
+
+# hold_theirs: the same in a user namespace of the second user's.
+hold_theirs() {
+  local file=$tools/theirs
+  # shellcheck disable=SC2016 # the shell inside expands it
+  as_other unshare --user --map-root-user --net sh -c 'echo $$; exec sleep 1800' >"$file" 2>/dev/null &
+  pid_in "$file"
+}
+
+in_mine() { nsenter --preserve-credentials --user="/proc/$mine/ns/user" --net="/proc/$mine/ns/net" -- "$@"; }
+in_theirs() { sudo nsenter --net="/proc/$theirs/ns/net" -- "$@"; }
+
+# link <gateway...>: asks for this user's link to the namespace it holds.
+link() { as_member "$tools/linker" "$name" "/proc/$mine/ns/net" "$resolver" "$@"; }
+
+# their_link <gateway...>: the second user asks for a link of the same name to the namespace they hold.
+their_link() {
+  # shellcheck disable=SC2016 # the shell inside expands it
+  sudo sh -c 'exec 9<"/proc/$1/ns/net"; shift; exec "$@"' sh "$theirs" setpriv --reuid="$other" \
+    --regid="$(getent group "$group" | cut -d: -f3)" --clear-groups -- "$tools/linker" "$name" /proc/self/fd/9 "${1%/*}:10053" "$@"
+}
+
+# handed_theirs: this user asks for a link into the second user's namespace, whose descriptor root opened for them.
+handed_theirs() {
+  # shellcheck disable=SC2016 # the shell inside expands it
+  sudo sh -c 'exec 9<"/proc/$1/ns/net"; shift; exec "$@"' sh "$theirs" setpriv --reuid="$UID" \
+    --regid="$(getent group "$group" | cut -d: -f3)" --clear-groups -- "$tools/linker" "$name-2" /proc/self/fd/9 "$other_gateway:10053" "$other_gateway/24"
+}
+
+# furnish <in_mine|in_theirs> <gateway>: sets a namespace's end of the link up, and gives it a gateway.
+furnish() {
+  local enter=$1 link
+  link=$(if [[ $enter == in_mine ]]; then link_of "$name"; else link_of "$name" "$other"; fi) || return 1
+  "$enter" ip link set lo up
+  "$enter" ip link show br0 >/dev/null 2>&1 || "$enter" ip link add br0 type dummy || return 1
+  "$enter" ip address replace "$2/24" dev br0 && "$enter" ip link set br0 up || return 1
+  "$enter" ip address replace "$(inside_address "$link")" dev workstation && "$enter" ip link set workstation up
+}
+
+# address_of <link>: the link's address on the workstation, without its prefix length; inside_address: the other end's.
+address_of() { ip -json -4 address show dev "$1" | jq -er '.[0].addr_info[0].local'; }
+inside_address() { python3 -c 'import ipaddress, sys; print(f"{ipaddress.ip_address(sys.argv[1]) + 1}/30")' "$(address_of "$1")"; }
+
+# everything: the links, their addresses, routes, settings and names, as the workstation holds them.
+everything() {
+  local link
+  ip -json address | jq -c '.[] | select(.ifname | startswith("a8s")) | [.ifname, .ifindex, .ifalias, .addr_info[].local]'
+  ip route show table all | grep ' dev a8s' | sort
+  for link in /sys/class/net/a8s*; do
+    [[ -e $link ]] || continue
+    resolvectl domain "${link##*/}"
+    settings "${link##*/}"
   done
 }
 
-# routed_tcp <host> <target> <via> [source]: connects from a host to <target>'s port 22 through a /32 route via <via>,
-# then runs an SSH key exchange with it, so data crosses both ways.
-# Returns 0 when both succeed, 1 when the connection times out, and 2, saying why, when anything else fails.
-routed_tcp() {
-  local host=$1 target=$2 via=$3 source=${4:-} status
-  host_ssh "$host" "ip route add $target/32 via $via${source:+ src $source} || exit 5; timeout 3 bash -c '</dev/tcp/$target/22'; s=\$?; if [ \$s = 0 ]; then ssh-keyscan -T 5 -t ed25519 $target 2>/dev/null | grep -q ssh-ed25519 || s=6; fi; ip route del $target/32 via $via || exit 5; case \$s in 0) exit 0 ;; 124) exit 3 ;; 6) exit 6 ;; *) exit 4 ;; esac"
-  status=$?
-  case $status in
-    0) return 0 ;;
-    3)
-      echo "the connection from $host to $target timed out"
-      return 1
-      ;;
-    4) echo "the connection from $host to $target failed before it timed out" ;;
-    5) echo "$host could not add or remove its route to $target via $via" ;;
-    6) echo "$host connected to $target, but no SSH key exchange crossed the connection" ;;
-    *) echo "SSH to $host failed with status $status" ;;
-  esac
-  return 2
+# settings <link>: the kernel's settings the daemon holds a link to.
+settings() {
+  (cd /proc/sys/net && head -n 1 -v "ipv4/conf/$1/rp_filter" "ipv4/conf/$1/forwarding" "ipv4/conf/$1/accept_redirects" "ipv6/conf/$1/disable_ipv6") \
+    | paste -sd' ' | tr -s ' '
 }
 
-# crosses <direction>: whether a TCP connection crosses the workstation, as routed_tcp returns it.
-# to-vswitch: host 2 connects to host 1's vSwitch address through the gateway.
-# from-vswitch: host 1 connects from its vSwitch address to host 2's public address through the vSwitch's gateway, and
-# host 2, which holds an address of the vSwitch's subnet on its own VLAN interface, answers through the gateway.
-# to-public and from-public: the same through the gateway to the other host's public address, which the workstation
-# routes back onto the bridge.
-crosses() {
-  local public vswitch status
-  public=$(host_address 2) vswitch=$(host_vswitch_address 1)
-  case $1 in
-    to-vswitch) routed_tcp "$public" "$vswitch" "$gateway" ;;
-    to-public) routed_tcp "$public" "$(host_address 1)" "$gateway" ;;
-    from-public) routed_tcp "$(host_address 1)" "$public" "$gateway" ;;
-    from-vswitch)
-      if ! host_ssh "$public" "ip route add $vswitch/32 via $gateway"; then
-        echo "host 2 could not add its route to $vswitch"
-        return 2
-      fi
-      routed_tcp "$(host_address 1)" "$public" "$vswitch_gateway" "$vswitch"
-      status=$?
-      if ! host_ssh "$public" "ip route del $vswitch/32 via $gateway"; then
-        echo "host 2 could not remove its route to $vswitch"
-        status=2
-      fi
-      return "$status"
-      ;;
-  esac
+secured() {
+  settings "$1" | grep -x "==> ipv4/conf/$1/rp_filter <== 1 ==> ipv4/conf/$1/forwarding <== 0 ==> ipv4/conf/$1/accept_redirects <== 0 ==> ipv6/conf/$1/disable_ipv6 <== 1"
 }
 
-# source_routing <add|del>: host 1's rule and table 210 that send what leaves from its vSwitch address through the
-# vSwitch's gateway, as a holder of a public address on a provider's vSwitch has them.
-source_routing() {
-  local from
-  from=$(host_vswitch_address 1)
-  case $1 in
-    add) host_ssh "$(host_address 1)" "ip rule add from $from lookup 210 priority 2100 && ip route add $vswitch_gateway dev vsw scope link table 210 && ip route add default via $vswitch_gateway dev vsw table 210" ;;
-    del) host_ssh "$(host_address 1)" "ip rule del from $from lookup 210 priority 2100 && ip route flush table 210" ;;
-  esac
-}
-
-# vlan_tcp <host> <target>: connects from a host to <target>'s port 22 on its VLAN interface vsw, with no gateway.
-# Returns 0 when it connects, 1 when it times out or finds no host, and 2, saying why, when SSH or the probe fails.
-vlan_tcp() {
-  local host=$1 target=$2 status
-  host_ssh "$host" "ip route get $target | grep -q ' dev vsw ' || exit 5; out=\$(timeout 3 bash -c '</dev/tcp/$target/22' 2>&1); case \$? in 0) exit 0 ;; 124) exit 3 ;; esac; case \$out in *'No route to host'*) exit 3 ;; esac; echo \"\$out\"; exit 4"
-  status=$?
-  case $status in
-    0) return 0 ;;
-    3)
-      echo "the connection from $host to $target on its VLAN found no host"
-      return 1
-      ;;
-    4) echo "the connection from $host to $target failed otherwise" ;;
-    5) echo "$host does not route $target on its VLAN interface" ;;
-    *) echo "SSH to $host failed with status $status" ;;
-  esac
-  return 2
-}
-
-# does_not_reach <command...>: passes when the command returns 1, that it did not reach; fails when it reached or failed.
-does_not_reach() {
-  "$@"
-  case $? in
-    0) echo "it reached" ;;
-    1) return 0 ;;
-  esac
-  return 1
-}
-
-# dropped <family>: how many packets the network's rules of a family have dropped.
-dropped() {
-  sudo nft list table "$1" "autark8s_dev_$network" | awk '/drop/ { for (i = 1; i < NF; i++) if ($i == "packets") n += $(i + 1) } END { print n + 0 }'
-}
-
-wait_ssh() {
-  local n=$1 deadline=$((SECONDS + 180))
-  until host_ssh "$(host_address "$n")" true 2>/dev/null; do
-    if ((SECONDS > deadline)); then
-      tail -n 25 "$state/h$n/console.log"
-      return 1
-    fi
-    sleep 3
-  done
-}
-
-resolves() {
-  resolvectl query --legend=no --cache=no "$1" | grep -F "$2"
-}
-
-# host_asks_resolver <n> <port> [address]: host n asks a DNS server on the gateway, or the address, for
-# h1.$domain, and gets host 1's address.
-host_asks_resolver() {
-  local name=h1.$domain query='\x12\x34\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00' label address
-  for label in ${name//./ }; do
-    query+=$(printf '\\x%02x%s' "${#label}" "$label")
-  done
-  query+='\x00\x00\x01\x00\x01'
-  address=$(host_address 1 | awk -F. '{ printf "%02x%02x%02x%02x", $1, $2, $3, $4 }')
-  host_ssh "$(host_address "$1")" "exec 3<>/dev/udp/${3:-$gateway}/$2 && printf '$query' >&3 && timeout 3 dd bs=512 count=1 status=none <&3 | od -An -tx1 | tr -d ' \n'" \
-    | grep -F "$address"
-}
-
-# names_body <namespace> [resolver]: the body that routes a namespace's names.
-names_body() { printf '{"namespace":"%s","resolver":"%s"}' "$1" "${2:-$gateway:$resolver_port}"; }
-
-# network_works: what a project needs from the network, each on a new connection.
-network_works() {
-  host_ssh "$(host_address 1)" true \
-    && host_ssh "$(host_address 2)" true \
-    && host_ssh "$(host_address 1)" "timeout 5 bash -c '</dev/tcp/$(host_address 2)/22'" \
-    && host_ssh "$(host_address 1)" "curl -sS -m 20 -o /dev/null https://deb.debian.org/" \
-    && host_asks_resolver 2 "$probe_port" \
-    && answers "$(host_vswitch_address 1)" \
-    && resolves "h1.$domain" "$(host_address 1)"
-}
-
-# default_zone_opens <port> <protocol>: whether the default zone opens a port itself, by its target, ports or services.
-default_zone_opens() {
-  local zone info service services
-  zone=$(sudo firewall-cmd --get-default-zone)
-  info=$(sudo firewall-cmd --info-zone="$zone")
-  {
-    awk '$1 == "target:" || $1 == "ports:" { $1 = ""; print }' <<<"$info"
-    read -ra services <<<"$(awk '$1 == "services:" { $1 = ""; print }' <<<"$info")"
-    for service in "${services[@]}"; do
-      sudo firewall-cmd --info-service="$service" | awk '$1 == "ports:" { $1 = ""; print }'
-    done
-  } | tr ' ' '\n' | awk -v port="$1" -v proto="$2" '
-    $0 == "ACCEPT" { open = 1 }
-    split($0, p, "/") == 2 && p[2] == proto {
-      n = split(p[1], r, "-")
-      if (port + 0 >= r[1] + 0 && port + 0 <= r[n] + 0) open = 1
-    }
-    END { exit !open }'
-}
-
-# a8s_bindings [--permanent]: each zone's interfaces named a8s…, as zone:interface.
-a8s_bindings() {
-  sudo firewall-cmd "$@" --list-all-zones \
-    | awk '/^[^[:space:]]/ { zone = $1 } $1 == "interfaces:" { for (i = 2; i <= NF; i++) if ($i ~ /^a8s/) print zone ":" $i }'
-}
-
-# zoned_by_wildcard: the network's interfaces are in the zone trusted only through the wildcard, at runtime and
-# permanently, and firewalld's rules match them by the wildcard alone.
-zoned_by_wildcard() {
-  local runtime permanent names
-  runtime=$(a8s_bindings | sort | paste -sd ' ')
-  permanent=$(a8s_bindings --permanent | sort | paste -sd ' ')
-  names=$(sudo nft list table inet firewalld | grep -o 'ifname "a8s[^"]*"' | sort -u | paste -sd ' ')
-  echo "zones at runtime: $runtime; permanently: $permanent; firewalld's rules match: $names"
-  echo "NetworkManager: $(nmcli -t -f DEVICE,STATE device 2>&1 | grep "^$bridge" | paste -sd ' ')"
-  [[ -e /sys/class/net/$bridge-h1 && -e /sys/class/net/$bridge.$vlan ]] || return 1
-  [[ $runtime == "trusted:$wildcard" && $permanent == "trusted:$wildcard" && $names == 'ifname "a8s*"' ]]
-}
-
-show_firewall() {
-  echo "      --- the firewall's state"
-  {
-    sysctl net.ipv4.ip_forward
-    sudo nft list table ip "autark8s_dev_$network"
-    sudo nft list table ip6 "autark8s_dev_$network"
-    sudo iptables -w -S DOCKER-USER
-    sudo firewall-cmd --get-active-zones
-    nmcli device
-  } 2>&1 | sed 's/^/      /'
-}
-
-# survives <event>: checks the network still works after an event with no request repeated, and that its interfaces
-# are still in the zone by the wildcard alone.
-survives() {
-  local event=$1
-  check "after $event the interfaces are in the zone by the wildcard alone" zoned_by_wildcard
-  sed 's/^/      /' "$state/last.log"
-  if network_works >"$state/last.log" 2>&1; then
-    pass "after $event the network works with no request repeated"
-    findings+=("$event: the network kept working; nothing had to be put back")
+# refused <code> <what> <command...>: passes when a request is refused with the code, and nothing on the workstation changed.
+refused() {
+  local code=$1 what=$2 before after answer
+  shift 2
+  before=$(everything 2>&1)
+  if answer=$("$@" 2>&1) || [[ $answer != "$code: "* ]]; then
+    fail "$what is refused: $answer"
     return
   fi
-  fail "after $event the network does not work"
-  tail -n 5 "$state/last.log" | sed 's/^/      /'
-  show_firewall
-  findings+=("$event: the network broke")
+  after=$(everything 2>&1)
+  if [[ $before != "$after" ]]; then
+    fail "$what is refused, but it changed something"
+    diff <(echo "$before") <(echo "$after") | sed 's/^/      /'
+    return
+  fi
+  pass "$what is refused: $answer"
 }
 
-# network_left <n>: whether anything of network n is still on the workstation.
-network_left() {
-  local state name=a8s$1
-  state=$(
-    ip -brief link show
-    sudo nft list table ip "autark8s_dev_$1" 2>/dev/null
-    sudo nft list table ip6 "autark8s_dev_$1" 2>/dev/null
-    sudo nft list table ip "autark8s_dev_$1_dns" 2>/dev/null
-    sudo iptables -w -S DOCKER-USER 2>/dev/null
-    a8s_bindings 2>/dev/null | grep -v ":$wildcard\$"
-  )
-  [[ $state =~ (^|[^[:alnum:]_])(${name}([-.@ ]|$)|autark8s_dev_${1}[[:space:]]) ]]
+# answered <status> <what> <method> <path>: sends a request with no descriptor, and checks its HTTP status.
+answered() {
+  local want=$1 what=$2 status
+  shift 2
+  status=$("${as:-as_member}" curl --silent --max-time 60 --unix-socket "$socket" -o "$state/last.log" -w '%{http_code}' -X "$1" "http://autark8s-dev$2" "${@:3}")
+  if [[ $status == "$want" ]]; then pass "$what: HTTP $status"; else
+    fail "$what: HTTP $status, expected $want"
+    detail
+  fi
 }
 
-# show_leftovers <n> <status>: what is left of network n, and the commands that remove it without the daemon.
-show_leftovers() {
-  local name bridge=a8s$1
-  say "network $1 was not removed (HTTP $2), so the daemon stays installed. Left on the workstation:"
-  ip -brief link show | grep "^${bridge}[-.@ ]" | sed 's/^/      /'
-  say "ask the daemon again:"
-  echo "      curl --unix-socket $socket -X DELETE http://autark8s-dev/v1/networks/$1"
-  say "or remove it as root, then the daemon as dev-platform/README.md says:"
-  for name in $(ip -brief link show | awk -v b="$bridge" '$1 == b || index($1, b "-") == 1 || index($1, b ".") == 1 { sub(/@.*/, "", $1); print $1 }' | sort -r); do
-    echo "      sudo ip link delete $name"
-  done
-  echo "      sudo nft delete table ip autark8s_dev_$1"
-  echo "      sudo nft delete table ip6 autark8s_dev_$1"
-  echo "      sudo nft delete table ip autark8s_dev_$1_dns"
-  for name in "$bridge" "$bridge.+"; do
-    echo "      sudo iptables -w -D DOCKER-USER -i $name -j ACCEPT"
-    echo "      sudo iptables -w -D DOCKER-USER -o $name -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT"
-  done
-  binding_left | sed 's/^/      /'
+# resolves <name> <address>: whether the workstation resolves a name to an address.
+resolves() { timeout 20 resolvectl query --legend=no --cache=no "$1" | grep -F "$2"; }
+
+start_stub() {
+  nsenter --preserve-credentials --user="/proc/$mine/ns/user" --net="/proc/$mine/ns/net" -- "$tools/dnsstub" "$resolver" "h1.$domain=$gateway" \
+    >"$state/dnsstub.log" 2>&1 &
+  stub=$!
+  sleep 0.5
+  kill -0 "$stub"
 }
 
-# networks_removed: asks the daemon to remove each network, and shows what is left of any it did not.
-networks_removed() {
-  local n status gone=true
-  for n in "$far" "$network"; do
-    status=$(as_member curl --silent --max-time 150 --output /dev/null -w '%{http_code}' --unix-socket "$socket" \
-      -X DELETE "http://autark8s-dev/v1/networks/$n" 2>/dev/null)
-    [[ $status != 403 || $n == "$root_network" ]] || fail "removing network $n during cleanup was refused to its owner (403); removing it as root"
-    [[ $status != 403 ]] || status=$(sudo curl --silent --max-time 150 --output /dev/null -w '%{http_code}' \
-      --unix-socket "$socket" -X DELETE "http://autark8s-dev/v1/networks/$n" 2>/dev/null)
-    if [[ $status != 204 ]] && network_left "$n"; then
-      show_leftovers "$n" "$status"
-      gone=false
-    fi
+# routed <subnet> <link>: whether the workstation routes a subnet through a link.
+routed() { ip route show "$1" | grep -F " dev $2 "; }
+
+# pings <from...> -- <address>: whether an address answers within 3 seconds, from a namespace or the workstation.
+pings() {
+  local from=()
+  while [[ $1 != -- ]]; do
+    from+=("$1")
+    shift
   done
-  $gone
+  "${from[@]}" ping -c 2 -i 0.3 -W 1 "$2"
 }
 
-stop_processes() {
-  local pid
-  for pid in "${pids[@]}"; do
-    kill "$pid" 2>/dev/null
+# filtered <source>: how many packets the workstation's reverse-path filter drops while the namespace sends it five
+# from a source address it holds.
+filtered() {
+  local before after
+  before=$(nstat -asz TcpExtIPReversePathFilter | awk '/ReversePath/ { print $2 }')
+  in_mine ping -c 5 -i 0.2 -W 1 -I "$1" "$(address_of "$(link_of "$name")")" >/dev/null 2>&1
+  after=$(nstat -asz TcpExtIPReversePathFilter | awk '/ReversePath/ { print $2 }')
+  echo $((after - before))
+}
+
+# taken_subnet: a gateway in a subnet the workstation already routes, within the daemon's limits.
+taken_subnet() {
+  ip -json -4 route | jq -r '.[] | select(.dev | startswith("a8s") | not) | .dst' | python3 -c 'import ipaddress, sys
+allowed = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]
+for line in sys.stdin:
+    if "/" in line and any(ipaddress.ip_network(line.strip()).subnet_of(a) for a in allowed):
+        print(f"{ipaddress.ip_network(line.strip())[1]}/28")
+        break'
+}
+
+# link_gone: waits until this user has no link of the name, for at most 20 seconds.
+link_gone() {
+  local deadline=$((SECONDS + 20))
+  while link_of "$name"; do
+    ((SECONDS < deadline)) || return 1
+    sleep 0.2
   done
-  pids=()
+}
+
+left_behind() {
+  local file
+  ip -brief link show | awk '/^a8s/ { print "link " $1 }'
+  for file in "$binary" "$units/autark8s-dev-netd.socket" "$units/autark8s-dev-netd.service" "$sysctls"; do
+    if [[ -e $file ]]; then echo "$file"; fi
+  done
+  for file in $mine $theirs $spare $stub; do
+    if [[ -e /proc/$file ]]; then echo "process $file"; fi
+  done
 }
 
 cleanup() {
-  stop_processes
-  if [[ -n $probe ]]; then sudo kill "$probe" 2>/dev/null; fi
-  if [[ -n $probe_route ]]; then sudo ip -6 route del "$probe_route" dev "$bridge" 2>/dev/null; fi
-  # rmmod, not modprobe -r: that also unloads the bridge module, which deletes every bridge, Docker's included.
-  if $loaded_br_netfilter; then sudo rmmod br_netfilter; fi
+  local status=$? pid left
+  set +e
+  trap '' INT TERM
   if $installed; then
-    networks_removed || return
-    if $keep; then
-      say "the daemon stays installed (--keep)"
-      return
-    fi
-    remove_daemon >/dev/null 2>&1
+    as_member curl --silent --unix-socket "$socket" -X DELETE "http://autark8s-dev/v1/links/$name" >/dev/null
+    as_other curl --silent --unix-socket "$socket" -X DELETE "http://autark8s-dev/v1/links/$name" >/dev/null
   fi
-  $keep || remove_group
-}
-
-# on_exit: cleans up, and ends the run failed when a check failed, cleanup's included.
-on_exit() {
-  local code=$?
-  cleanup
+  [[ -z $stub ]] || kill "$stub" 2>/dev/null
+  for pid in $mine $spare; do kill "$pid" 2>/dev/null; done
+  if [[ -n $theirs ]]; then sudo kill "$theirs" 2>/dev/null; fi
+  sudo ip netns delete "$name-root" 2>/dev/null
+  sleep 1
+  if $installed; then remove_daemon >"$state/remove.log" 2>&1 || say "the daemon was not fully removed: $(cat "$state/remove.log")"; fi
+  remove_group
+  [[ -z $tools ]] || rm -rf "$tools"
+  rm -f "$state"/pid.*
+  left=$(left_behind)
+  check "nothing is left behind" test -z "$left"
+  [[ -z $left ]] || sed 's/^/      /' <<<"$left"
   sudo_fresh_stop
-  ((failed == 0)) || code=1
-  exit "$code"
+  ((status == 0)) || say "the run ended early, with status $status"
+  say "$passed passed, $failed failed"
+  ((failed == 0 && status == 0)) || exit 1
 }
 
 [[ $EUID -ne 0 ]] || die "run it as yourself; it calls sudo where it needs root"
-for tool in go curl qemu-system-x86_64 ssh ssh-keygen cpio gzip ping resolvectl sudo ip; do
+for tool in go curl jq podman python3 nsenter setpriv unshare nstat nft ping resolvectl sudo ip; do
   command -v "$tool" >/dev/null || die "$tool is not installed"
 done
-[[ -r /dev/kvm && -w /dev/kvm ]] || die "/dev/kvm is not open to you"
 systemctl is-active --quiet systemd-resolved || die "systemd-resolved is not running"
-[[ $(sysctl -n net.ipv4.ip_forward) == 1 ]] || die "this workstation does not forward IPv4; run: sudo sysctl -w net.ipv4.ip_forward=1"
+! getent passwd "$other" >/dev/null || die "the user ID $other, the proof's second user, is a user of this workstation"
 take_live_lock
-[[ ! -e /sys/class/net/$bridge ]] || die "an interface $bridge exists; remove it first"
-[[ ! -e /sys/class/net/a8s$far ]] || die "an interface a8s$far exists; remove it first"
+! compgen -G '/sys/class/net/a8s*' >/dev/null || die "interfaces of the dev platform exist: remove their namespaces first"
 $replace || refuse_installed
-image=$("$root/tests/host-vm/standin-debian") || die "no Debian system to boot"
 
 mkdir -p "$state"
-[[ -f $key ]] || ssh-keygen -q -t ed25519 -N '' -f "$key" || die "no SSH key"
-say "building the daemon, the DNS stub and the tap watcher"
-(cd "$module" && go build -o "$state/autark8s-dev-netd" ./cmd/autark8s-dev-netd && go build -o "$state/dnsstub" ./tests/net-live/dnsstub \
-  && go build -o "$state/tapwatch" ./tests/net-live/tapwatch) \
+tools=$(mktemp -d) && chmod 0755 "$tools" || die "no folder for the second user's programs"
+say "building the daemon, the DNS stub and the linker"
+(cd "$module" && go build -o "$state/autark8s-dev-netd" ./cmd/autark8s-dev-netd && go build -o "$tools/" ./tests/net-live/dnsstub ./tests/net-live/linker) \
   || die "the build failed"
-
 say "sudo is needed to install the daemon"
 sudo_fresh || die "sudo refused"
-trap on_exit EXIT
-started=$(date '+%Y-%m-%d %H:%M:%S')
-if $br_netfilter && [[ ! -d /proc/sys/net/bridge ]]; then
-  sudo modprobe br_netfilter || die "br_netfilter was not loaded"
-  loaded_br_netfilter=true
-fi
-if [[ -d /proc/sys/net/bridge ]]; then
-  findings+=("br_netfilter is loaded: $(sysctl net.bridge.bridge-nf-call-iptables net.bridge.bridge-nf-call-ip6tables | paste -sd, -)")
-else
-  findings+=("br_netfilter is not loaded: what the bridge switches passes no IPv4 or IPv6 rule")
-fi
-if sudo firewall-cmd --state >/dev/null 2>&1; then
-  firewalld=true
-  zones_before=$(a8s_bindings | sort) zones_before_permanent=$(a8s_bindings --permanent | sort)
-else
-  firewalld=false
-fi
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 install_daemon || die "the daemon was not installed"
-check "the socket belongs to root:$group with mode 660" test "$(stat -c '%U:%G %a' "$socket")" = "root:$group 660"
+mine=$(hold_mine) && theirs=$(hold_theirs) || die "the network namespaces were not made"
 
-say "the zone's binding"
-# refused_while <what> <scope args...>: takes out of the zone what the install added in one scope, asks for the network
-# and expects a refusal that made nothing, then puts it back.
-refused_while() {
-  local what=$1
-  shift
-  sudo firewall-cmd "$@" --zone=trusted --remove-interface="$wildcard" >/dev/null
-  request 501 "create network is refused while firewalld's zone holds $wildcard $what" PUT "/v1/networks/$network" "{\"gateways\":[\"$gateway/24\"]}"
-  check_not "the refused request made no bridge" ip link show dev "$bridge"
-  sudo firewall-cmd "$@" --zone=trusted --add-interface="$wildcard" >/dev/null
-}
-if ! $firewalld; then
-  findings+=("the zone's binding: not tried, firewalld does not run")
-else
-  if $bound_permanent; then
-    refused_while "at runtime only" --permanent
-  else
-    findings+=("create network refused while the binding is at runtime only: not tried, the permanent binding was there before the install")
-  fi
-  if $bound_runtime; then
-    refused_while "only from its next reload"
-  else
-    findings+=("create network refused while the binding is permanent only: not tried, the runtime binding was there before the install")
-  fi
-fi
-gate "the zone's binding"
+say "a link"
+check_not "a user without the group cannot open the daemon's socket" sudo setpriv --reuid="$other" --regid="$other" --clear-groups -- \
+  curl --silent --show-error --max-time 10 --unix-socket "$socket" -X DELETE "http://autark8s-dev/v1/links/$name"
+check "a link is made" link "$gateway/24"
+detail
+check "asked for again it is answered the same" test "$(link "$gateway/24")" = "$(cat "$state/last.log")"
+mine_link=$(link_of "$name")
+check "it is the one link, with no table of rules and no other interface" only_links "$name"
+check "it holds its kernel settings" secured "$mine_link"
+detail
+check "the workstation routes the gateway's subnet through it" routed 198.51.100.0/24 "$mine_link"
+check "the namespace's end is set up" furnish in_mine "$gateway"
+check "the workstation reaches $gateway" pings -- "$gateway"
+check "a DNS stub runs in the namespace" start_stub
+check "the workstation resolves h1.$domain there" resolves "h1.$domain" "$gateway"
+gate "the link"
 
-say "the requests, each twice"
-request 200 "create network" PUT "/v1/networks/$network" "{\"gateways\":[\"$gateway/24\"]}"
-daemon_pid=$(systemctl show --property MainPID --value autark8s-dev-netd.service)
-say "the daemon runs in the SELinux domain: $(ps -o label= -p "$daemon_pid" 2>&1)"
-for _ in 1 2; do
-  request 200 "create network" PUT "/v1/networks/$network" "{\"gateways\":[\"$gateway/24\"]}"
-  request 200 "create uplink 1" PUT "/v1/networks/$network/uplinks/1"
-  request 200 "create uplink 2" PUT "/v1/networks/$network/uplinks/2"
-  request 200 "create vSwitch" PUT "/v1/networks/$network/vswitches/$vlan" "{\"gateways\":[\"$vswitch_gateway/29\"]}"
+say "what the daemon refuses, changing nothing"
+refuse() { as_member "$tools/linker" "$@"; }
+net=/proc/$mine/ns/net
+refused invalid "a name of two labels" refuse "$name.x" "$net" "$resolver" "$gateway/24"
+refused refused "a gateway of a public range" refuse "$name-2" "$net" 1.1.1.1:53 1.1.1.1/24
+refused refused "a gateway of a range as wide as /8" refuse "$name-2" "$net" 10.0.0.1:53 10.0.0.1/8
+refused invalid "two gateways whose subnets overlap" refuse "$name-2" "$net" 10.99.0.1:53 10.99.0.1/24 10.99.0.129/25
+taken=$(taken_subnet)
+[[ -n $taken ]] || die "the workstation routes no private subnet to try to take"
+refused conflict "$taken, of a subnet the workstation routes elsewhere," refuse "$name-2" "$net" "${taken%/*}:53" "$taken"
+refused conflict "a subnet the first link routes" refuse "$name-2" "$net" "$resolver" "$gateway/24"
+refused refused "a resolver that is no gateway of the namespace" refuse "$name-2" "$net" 192.168.1.1:53 "$gateway/24"
+answered 400 "a request with no descriptor" PUT "/v1/links/$name-2" -H 'Content-Type: application/json' -d "{\"gateways\":[\"10.99.0.1/24\"],\"resolver\":\"10.99.0.1:53\"}"
+for path in /v1/networks/7 /v1/networks/7/uplinks/1 /v1/vswitches/4000 /v1/links; do
+  answered 404 "a request for $path" PUT "$path" -d '{}'
 done
-check "the uplinks belong to $USER" test "$(cat "/sys/class/net/$bridge-h1/owner" "/sys/class/net/$bridge-h2/owner" | tr '\n' ' ')" = "$UID $UID "
-ip -brief address show | grep "^$bridge" | sed 's/^/      /'
-if $firewalld; then
-  check "after creation the interfaces are in the zone by the wildcard alone" zoned_by_wildcard
-  sed 's/^/      /' "$state/last.log"
-else
-  findings+=("the interfaces in the zone by the wildcard alone: not tried, firewalld does not run")
-fi
-gate "the requests"
+refused refused "a descriptor of a file" refuse "$name-2" /etc/hostname 10.99.0.1:53 10.99.0.1/24
+refused refused "a descriptor of a user namespace" refuse "$name-2" "/proc/$mine/ns/user" 10.99.0.1:53 10.99.0.1/24
+refused refused "the workstation's own network" refuse "$name-2" /proc/self/ns/net 10.99.0.1:53 10.99.0.1/24
+check "root makes a network namespace" sudo ip netns add "$name-root"
+refused refused "root's network namespace" refuse "$name-2" "/run/netns/$name-root" 10.99.0.1:53 10.99.0.1/24
+refused refused "the second user's network namespace, its descriptor handed over," handed_theirs
 
-say "requests outside the limits"
-request 403 "a public range is refused" PUT "/v1/networks/8" '{"gateways":["8.8.8.1/24"]}'
-request 403 "a prefix wider than /20 is refused" PUT "/v1/networks/8" '{"gateways":["10.99.0.1/16"]}'
-request 409 "a range that overlaps a route is refused" PUT "/v1/networks/8" '{"gateways":["198.51.100.129/25"]}'
-request 403 "a VLAN outside 4000 to 4091 is refused" PUT "/v1/networks/$network/vswitches/100" '{"gateways":["10.99.0.1/24"]}'
-for name in example.com "$namespace.u0.autark8s.internal" "x.$namespace" "*" ""; do
-  request 400 "names of \"$name\", which is no namespace's name, are refused" PUT "/v1/networks/$network/names" "$(names_body "$name")"
-done
-request 400 "a request that names a suffix is refused" PUT "/v1/networks/$network/names" "{\"namespace\":\"$namespace\",\"suffix\":\"example.com\",\"resolver\":\"$gateway:$resolver_port\"}"
-request 404 "there is no request for a domain" PUT "/v1/networks/$network/domains/$domain" "{\"resolver\":\"$gateway:$resolver_port\"}"
-request 403 "a resolver off the bridge is refused" PUT "/v1/networks/$network/names" "$(names_body "$namespace" 1.1.1.1:53)"
-check_not "no name is routed after the refusals" bash -c "resolvectl domain $bridge | grep -F -- '~'"
-request 404 "an uplink on a network that does not exist is refused" PUT "/v1/networks/9/uplinks/1"
-request 405 "reading is not a request" GET "/v1/networks/$network"
-check "sudo can run a command as nobody" sudo -u nobody true
-check_not "a user outside the group cannot open the socket" sudo -u nobody test -w "$socket"
+say "a gateway added, and taken away"
+check "a second gateway is added" link "$gateway/24" "$vswitch_gateway/29"
+check "its subnet is routed" routed 192.0.2.0/29 "$mine_link"
+check "the first subnet still is" routed 198.51.100.0/24 "$mine_link"
+check "it is taken away" link "$gateway/24"
+check_not "its subnet is routed no longer" routed 192.0.2.0/29 "$mine_link"
+check "the workstation still reaches $gateway" pings -- "$gateway"
 
-say "waiting for the daemon to exit when idle"
-sleep 8
-check_not "the daemon is gone when idle" systemctl is-active --quiet autark8s-dev-netd.service
-check "its socket still listens" systemctl is-active --quiet autark8s-dev-netd.socket
+say "a second user, $other"
+check_not "they cannot open the first user's namespace" as_other cat "/proc/$mine/ns/net"
+check_not "nor enter it" as_other nsenter --user="/proc/$mine/ns/user" --net="/proc/$mine/ns/net" true
+refused conflict "their link to the first user's subnet" their_link "$gateway/24"
+check "they make a link of the same name" their_link "$other_gateway/24"
+detail
+their_name=$(link_of "$name" "$other")
+check "it is another link, $their_name" test "$their_name" != "$mine_link"
+check "it has a suffix of its own" grep -F "~$other_domain" <(resolvectl domain "$their_name")
+check "their end is set up" furnish in_theirs "$other_gateway"
+check "the workstation reaches $other_gateway" pings -- "$other_gateway"
+check "the first user's name still resolves" resolves "h1.$domain" "$gateway"
 
-say "the DNS server, as $USER on $gateway:$resolver_port"
-other_domain=other.${domain#*.}
-"$state/dnsstub" "$gateway:$resolver_port" "h1.$domain=$(host_address 1)" "h2.$domain=$(host_address 2)" \
-  "h1.$other_domain=$(host_address 1)" >"$state/dnsstub.log" 2>&1 &
-pids+=($!)
-say "a second DNS server, as root on $gateway:$probe_port"
-# shellcheck disable=SC2024 # the log is the user's
-sudo "$state/dnsstub" "$gateway:$probe_port" "h1.$domain=$(host_address 1)" >"$state/probe.log" 2>&1 &
-probe=$!
-for _ in 1 2; do
-  request 200 "route the names of $namespace" PUT "/v1/networks/$network/names" "$(names_body "$namespace")"
-done
+say "what the workstation forwards"
+check "this workstation forwards between its other interfaces" test "$(</proc/sys/net/ipv4/ip_forward)" = 1
+check "the first namespace sends everything to the workstation" in_mine ip route replace default via "$(address_of "$mine_link")"
+check "the second one too" in_theirs ip route replace default via "$(address_of "$their_name")"
+check "the workstation reaches the internet" pings -- 1.1.1.1
+check_not "the first namespace does not, through the link" pings in_mine -- 1.1.1.1
+check_not "nor the second one" pings in_theirs -- 1.1.1.1
+check_not "the first does not reach the second" pings in_mine -- "$other_gateway"
+check_not "nor the second the first" pings in_theirs -- "$gateway"
+in_mine ip address add 192.0.2.77/32 dev lo
+of_its_own=$(filtered "$gateway") foreign=$(filtered 192.0.2.77)
+check "the reverse-path filter drops what has a source not routed there: $foreign of 5, and $of_its_own of 5 from $gateway" test "$foreign" -ge 5 -a "$of_its_own" -lt 5
+gate "the second user and forwarding"
 
-say "two host VMs on the uplinks"
-start_vm 1 || fail "host VM 1 did not start"
-start_vm 2 || fail "host VM 2 did not start"
-check "host 1 answers SSH from the workstation" wait_ssh 1
-check "host 2 answers SSH from the workstation" wait_ssh 2
-gate "starting the host VMs"
-check "host 1 reaches host 2" host_ssh "$(host_address 1)" "timeout 5 bash -c '</dev/tcp/$(host_address 2)/22'"
-check "host 1 reaches the internet by name" host_ssh "$(host_address 1)" "curl -sS -m 20 -o /dev/null https://deb.debian.org/"
-check "host 2 reaches the DNS server on the gateway's port $probe_port" host_asks_resolver 2 "$probe_port"
-if $firewalld; then
-  if default_zone_opens "$probe_port" udp; then
-    findings+=("the default zone $(sudo firewall-cmd --get-default-zone) opens $probe_port/udp itself: reaching it does NOT prove the zone trusted here")
-  else
-    findings+=("the default zone $(sudo firewall-cmd --get-default-zone) does not open $probe_port/udp: reaching it proves the zone trusted")
-  fi
-else
-  findings+=("whether reaching port $probe_port proves the zone trusted: not tried, firewalld does not run")
-fi
+say "the sysctl files applied again, and the daemon restarted"
+check "systemd-sysctl applies the workstation's files" sudo /usr/lib/systemd/systemd-sysctl
+check "the first link holds its settings" secured "$mine_link"
+check "the second one too" secured "$their_name"
+before=$(everything 2>&1)
+check "the daemon is restarted" sudo systemctl restart autark8s-dev-netd.service
+check "nothing changed" test "$before" = "$(everything 2>&1)"
+check "it answers the link it finds" link "$gateway/24"
+check "and changed nothing" test "$before" = "$(everything 2>&1)"
+check "the name resolves" resolves "h1.$domain" "$gateway"
 
-say "the network's DNS redirected to $USER's DNS server on $gateway:$resolver_port"
-for _ in 1 2; do
-  request 200 "redirect DNS" PUT "/v1/networks/$network/dns-redirect" "{\"to\":\"$gateway:$resolver_port\"}"
-done
-check "host 2 asks the gateway's port 53 and $USER's server answers" host_asks_resolver 2 53
-check_not "DNS to the vSwitch's gateway $vswitch_gateway is not redirected" host_asks_resolver 2 53 "$vswitch_gateway"
-for _ in 1 2; do
-  request 204 "remove the DNS redirect" DELETE "/v1/networks/$network/dns-redirect"
-done
-check_not "after its removal, DNS to the gateway is not redirected" host_asks_resolver 2 53
-check_not "its table is gone" sudo nft list table ip "autark8s_dev_${network}_dns"
-request 200 "redirect DNS again" PUT "/v1/networks/$network/dns-redirect" "{\"to\":\"$gateway:$resolver_port\"}"
-request 200 "create network again" PUT "/v1/networks/$network" "{\"gateways\":[\"$gateway/24\"]}"
-check "the network PUT again, DNS to the gateway is still redirected" host_asks_resolver 2 53
+say "a namespace that ends"
+check "another namespace is made" eval 'spare=$(hold_mine)'
+kill "$stub" 2>/dev/null
+check "the first one's holder is killed" kill -KILL "$mine"
+check "its link goes with it" link_gone
+check_not "its subnet is routed no longer" routed 198.51.100.0/24 "$mine_link"
+check_not "its name does not resolve" resolves "h1.$domain" "$gateway"
+check "the second user's link stays" pings -- "$other_gateway"
+mine=$spare spare=''
+check "the link is made to the other namespace" link "$gateway/24"
+check "its end is set up" furnish in_mine "$gateway"
+check "the workstation reaches $gateway" pings -- "$gateway"
+spare=$mine mine=$(hold_mine)
+check "a link to a third namespace takes its place" link "$gateway/24"
+check_not "the one before has no link any more" nsenter --preserve-credentials --user="/proc/$spare/ns/user" --net="/proc/$spare/ns/net" ip link show workstation
+check "the third one's end is set up" furnish in_mine "$gateway"
+check "the workstation reaches $gateway" pings -- "$gateway"
+check "there is one link of this user's" only_links "$name"
+gate "a namespace that ends"
 
-say "what the bridge switches between the hosts"
-host_ssh "$(host_address 1)" "ip address add 10.244.1.1/32 dev lo; ip route add 10.244.2.1/32 via $(host_address 2)"
-host_ssh "$(host_address 2)" "ip address add 10.244.2.1/32 dev lo; ip route add 10.244.1.1/32 via $(host_address 1)"
-check "host 1 reaches a pod address on host 2 from a pod address" \
-  host_ssh "$(host_address 1)" "curl -sS -m 5 --http0.9 --interface 10.244.1.1 http://10.244.2.1:22/ | grep -F SSH-"
-host_ssh "$(host_address 1)" "cat >/run/key && chmod 600 /run/key" <"$key"
-seen=$(host_ssh "$(host_address 1)" "ssh -i /run/key -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=5 -o LogLevel=ERROR root@10.244.2.1 'echo \$SSH_CONNECTION'" | awk '{ print $1 }')
-check "host 1 reaches a pod address on host 2, which sees host 1's own address (it sees '$seen')" test "$seen" = "$(host_address 1)"
-host_ssh "$(host_address 1)" "rm -f /run/key; ip route del 10.244.2.1/32; ip address del 10.244.1.1/32 dev lo"
-host_ssh "$(host_address 2)" "ip route del 10.244.1.1/32; ip address del 10.244.2.1/32 dev lo"
-uplink='$(ip -o -4 route show default | awk '"'"'{ print $5; exit }'"'"')'
-link_local=$(host_ssh "$(host_address 2)" "ip -6 -o address show dev $uplink scope link" | awk '{ sub(/\/.*/, "", $4); print $4; exit }')
-check "host 1 reaches host 2 over IPv6 link-local ($link_local)" \
-  host_ssh "$(host_address 1)" "curl -sS -m 5 --http0.9 \"http://[$link_local%25$uplink]:22/\" | grep -F SSH-"
-
-say "the vSwitch"
-check_not "before attaching, host 1's vSwitch address does not answer" ping -c 1 -W 2 "$(host_vswitch_address 1)"
-for _ in 1 2; do
-  request 204 "attach host 1" PUT "/v1/networks/$network/vswitches/$vlan/uplinks/1"
-done
-vswitch_failed=$failed
-check "after attaching, host 1's vSwitch address answers" answers "$(host_vswitch_address 1)"
-check_not "host 2, not attached, does not answer on the vSwitch" ping -c 1 -W 2 "$(host_vswitch_address 2)"
-check "the workstation reaches host 2's public address" answers "$(host_address 2)"
-check "host 2 reaches host 1's public address through the gateway" crosses to-public
-check "host 1 reaches host 2's public address through the gateway" crosses from-public
-if crosses to-vswitch >"$state/last.log" 2>&1; then
-  asymmetric="data crossed"
-else
-  asymmetric=$(tail -n 1 "$state/last.log")
-fi
-findings+=("without source routing on host 1, host 2's connection to host 1's vSwitch address through the gateway, answered on the bridge: $asymmetric")
-echo "      found: ${findings[-1]}"
-check "host 1 routes from its vSwitch address through the vSwitch's gateway" source_routing add
-check "host 2, not attached, reaches host 1's vSwitch address through the gateway" crosses to-vswitch
-check "host 1 reaches host 2's public address from its vSwitch address through the vSwitch's gateway" crosses from-vswitch
-check "host 1's source routing is removed" source_routing del
-check "host 2, not attached, does not reach host 1's vSwitch address on its VLAN" \
-  does_not_reach vlan_tcp "$(host_address 2)" "$(host_vswitch_address 1)"
-request 204 "attach host 2" PUT "/v1/networks/$network/vswitches/$vlan/uplinks/2"
-check "host 1 reaches host 2 on the vSwitch" host_ssh "$(host_address 1)" "timeout 5 bash -c '</dev/tcp/$(host_vswitch_address 2)/22'"
-((failed == vswitch_failed)) || show_vswitch
-for _ in 1 2; do
-  request 204 "detach host 2" DELETE "/v1/networks/$network/vswitches/$vlan/uplinks/2"
-done
-check_not "after detaching, host 2 does not answer on the vSwitch" ping -c 1 -W 2 "$(host_vswitch_address 2)"
-
-say "a forged source address, and IPv6"
-before=$(dropped ip)
-host_ssh "$(host_address 1)" "ip address add 203.0.113.9/32 dev lo; curl -s -m 3 --interface 203.0.113.9 -o /dev/null http://1.1.1.1/; ip address del 203.0.113.9/32 dev lo"
-check "a packet from host 1 with a source outside the network's ranges is dropped" test "$(dropped ip)" -gt "$before"
-bridge_ipv6=$(ip -6 -o address show dev "$bridge" scope link | awk '{ sub(/\/.*/, "", $4); print $4; exit }')
-if [[ $(sysctl -n net.ipv6.conf.all.forwarding) != 1 ]]; then
-  findings+=("IPv6 that host 1 sends through the workstation: not tried, the workstation does not forward IPv6")
-elif [[ -z $(ip -6 route show default) ]]; then
-  findings+=("IPv6 that host 1 sends through the workstation: not tried, the workstation has no IPv6 default route")
-elif [[ -z $bridge_ipv6 ]]; then
-  findings+=("IPv6 that host 1 sends through the workstation: not tried, the bridge has no IPv6 link-local address")
-else
-  # The route back to the probe's source lets the packet past a strict reverse-path filter, firewalld's included.
-  probe_route=2001:db8:a8::/64
-  sudo ip -6 route add "$probe_route" dev "$bridge"
-  before=$(dropped ip6)
-  host_ssh "$(host_address 1)" "dev=\$(ip -o -4 route show default | awk '{ print \$5; exit }'); ip -6 address add 2001:db8:a8::1/64 dev \$dev nodad; ip -6 route add default via $bridge_ipv6 dev \$dev; curl -s -m 3 -o /dev/null 'http://[2606:4700:4700::1111]/'; ip -6 route del default via $bridge_ipv6 dev \$dev; ip -6 address del 2001:db8:a8::1/64 dev \$dev"
-  check "IPv6 that host 1 sends through the workstation is dropped" test "$(dropped ip6)" -gt "$before"
-  sudo ip -6 route del "$probe_route" dev "$bridge" && probe_route=
-fi
-check "host 1 still reaches the internet by name" host_ssh "$(host_address 1)" "curl -sS -m 20 -o /dev/null https://deb.debian.org/"
-
-say "a reserved source port, to network $far"
-request 200 "create network $far" PUT "/v1/networks/$far" "{\"gateways\":[\"$far_gateway/24\"]}"
-request 200 "create uplink 1 on network $far" PUT "/v1/networks/$far/uplinks/1"
-"$state/tapwatch" "a8s$far-h1" "$far_host" >"$state/tapwatch.log" 2>&1 &
-watcher=$!
-pids+=("$watcher")
-sleep 1
-host_ssh "$(host_address 1)" "curl -s -m 3 --local-port 1000 -o /dev/null http://$far_host/ & curl -s -m 3 --local-port 1000 -o /dev/null tftp://$far_host/x & sleep 1; ss -Htuan '( sport = :1000 )'; wait" >"$state/sent.log" 2>&1
-kill "$watcher" 2>/dev/null
-sed 's/^/      host 1: /' "$state/sent.log"
-sed 's/^/      network '"$far"': /' "$state/tapwatch.log"
-check "host 1 sent TCP from port 1000" awk '$1 == "tcp" && $5 ~ /:1000$/ { found = 1 } END { exit !found }' "$state/sent.log"
-check "host 1's TCP from port 1000 arrives masqueraded from port 1024 or above" \
-  awk -v from="$far_gateway" '$1 == "tcp" { split($2, a, ":") } $1 == "tcp" && a[1] == from && a[2] >= 1024 { ok = 1 } $1 == "tcp" && a[2] < 1024 { low = 1 } END { exit !(ok && !low) }' "$state/tapwatch.log"
-if awk '$1 == "udp" && $5 ~ /:1000$/ { found = 1 } END { exit !found }' "$state/sent.log"; then
-  check "host 1's UDP from port 1000 arrives masqueraded from port 1024 or above" \
-    awk -v from="$far_gateway" '$1 == "udp" { split($2, a, ":") } $1 == "udp" && a[1] == from && a[2] >= 1024 { ok = 1 } $1 == "udp" && a[2] < 1024 { low = 1 } END { exit !(ok && !low) }' "$state/tapwatch.log"
-else
-  findings+=("UDP from a reserved port: not tried, host 1's curl did not send from port 1000")
-fi
-for _ in 1 2; do
-  request 204 "remove network $far" DELETE "/v1/networks/$far"
-done
-check_not "nothing of network $far is left" network_left "$far"
-
-say "another user's network: network $far, made by root"
-root_network=$far
-as=sudo request 200 "root creates network $far" PUT "/v1/networks/$far" "{\"gateways\":[\"$far_gateway/24\"]}"
-as=sudo request 200 "root creates uplink 1 on network $far" PUT "/v1/networks/$far/uplinks/1"
-request 403 "creating an uplink on root's network is refused" PUT "/v1/networks/$far/uplinks/2"
-request 403 "detaching on root's network is refused" DELETE "/v1/networks/$far/vswitches/$vlan/uplinks/1"
-request 403 "removing an uplink of root's network is refused" DELETE "/v1/networks/$far/uplinks/1"
-request 403 "removing a vSwitch of root's network is refused" DELETE "/v1/networks/$far/vswitches/$vlan"
-request 403 "routing names to root's network is refused" PUT "/v1/networks/$far/names" "$(names_body "$namespace" "$far_gateway:$resolver_port")"
-as=sudo request 200 "root routes the names of its $namespace" PUT "/v1/networks/$far/names" "$(names_body "$namespace" "$far_gateway:$resolver_port")"
-request 403 "no longer routing them is refused" DELETE "/v1/networks/$far/names"
-check "they are under root's suffix, not $USER's" bash -c "resolvectl domain a8s$far | grep -qF -- ': ~$namespace.u0.autark8s.internal'"
-request 403 "removing root's network is refused" DELETE "/v1/networks/$far"
-check "root's uplink is still there" ip link show dev "a8s$far-h1"
-check_not "no uplink 2 was made on root's network" ip link show dev "a8s$far-h2"
-check "root's NAT table is still there" sudo nft list table ip "autark8s_dev_$far"
-check "root's IPv6 table is still there" sudo nft list table ip6 "autark8s_dev_$far"
-if sudo iptables -w -S DOCKER-USER >/dev/null 2>&1; then
-  check "root's rule in Docker's chain is still there" bash -c "sudo iptables -w -S DOCKER-USER | grep -F -- 'a8s$far '"
-else
-  findings+=("root's rules in Docker's chain: not checked, there is no chain DOCKER-USER")
-fi
-findings+=("another user is root here: that proves a uid that is not the owner is refused; a member against another member is proven on the fake system only")
-as=sudo request 204 "root removes network $far" DELETE "/v1/networks/$far"
-root_network=
-check_not "nothing of network $far is left" network_left "$far"
-
-say "split DNS"
-check "h1.$domain resolves on the workstation" resolves "h1.$domain" "$(host_address 1)"
-check "SSH to h2.$domain works" host_ssh "h2.$domain" true
-check "another name still resolves" resolvectl query --legend=no deb.debian.org
-
-say "a firewalld reload and restart and a Docker restart"
-if [[ ${NET_LIVE_SKIP_RESTARTS:-} == 1 ]]; then
-  say "skipped: NET_LIVE_SKIP_RESTARTS is 1"
-  findings+=("a firewalld reload and restart and a Docker restart: not tried, NET_LIVE_SKIP_RESTARTS is 1")
-elif ((failed > 0)); then
-  say "skipped: $failed failed before them"
-  findings+=("a firewalld reload and restart and a Docker restart: not tried, $failed failed before them")
-elif ! $firewalld; then
-  findings+=("a firewalld reload and restart: not tried, firewalld is not running")
-else
-  sudo firewall-cmd --reload >/dev/null
-  sleep 2
-  survives "a firewalld reload"
-  if ((failed == 0)); then
-    sudo systemctl restart firewalld
-    sleep 3
-    survives "a firewalld restart"
-  else
-    findings+=("a firewalld restart: not tried, $failed failed before it")
-  fi
-fi
-if [[ ${NET_LIVE_SKIP_RESTARTS:-} == 1 ]]; then
-  :
-elif ((failed > 0)); then
-  findings+=("a Docker restart: not tried, $failed failed before it")
-elif systemctl is-active --quiet docker; then
-  sudo systemctl restart docker
-  sleep 3
-  if $firewalld; then
-    survives "a Docker restart"
-  elif network_works >"$state/last.log" 2>&1; then
-    pass "after a Docker restart the network works with no request repeated"
-  else
-    fail "after a Docker restart the network does not work"
-    tail -n 5 "$state/last.log" | sed 's/^/      /'
-  fi
-else
-  findings+=("a Docker restart: not tried, Docker is not running")
-fi
-
-say "removing one thing at a time: a range"
-extra_gateway=203.0.113.1 extra_host=203.0.113.10
-gateways_body() { echo "{\"gateways\":[$(printf '"%s",' "$@" | sed 's/,$//')]}"; }
-in_sources() { sudo nft list set ip "autark8s_dev_$network" sources | grep -F -- "$1"; }
-# forward_dropped: how many packets the network's forward rule for its bridge has dropped for a source outside its ranges.
-forward_dropped() {
-  sudo nft list chain ip "autark8s_dev_$network" forward \
-    | awk -v rule="iifname \"$bridge\" oifname" 'index($0, rule) && /drop/ { for (i = 1; i < NF; i++) if ($i == "packets") n += $(i + 1) } END { print n + 0 }'
-}
-holds() { ip -4 -brief address show dev "$1" | grep -F -- " $2"; }
-request 403 "an added gateway wider than /20 is refused" PUT "/v1/networks/$network" "$(gateways_body "$gateway/24" 10.99.0.1/16)"
-for _ in 1 2; do
-  request 200 "add the range $extra_gateway/26" PUT "/v1/networks/$network" "$(gateways_body "$gateway/24" "$extra_gateway/26")"
-done
-check "the bridge holds $extra_gateway/26" holds "$bridge" "$extra_gateway/26"
-check "the rules' sources take 203.0.113.0/26" in_sources 203.0.113.0/26
-host_ssh "$(host_address 1)" "ip address add $extra_host/26 dev $uplink"
-check "host 1 reaches the internet from $extra_host" host_ssh "$(host_address 1)" "curl -sS -m 20 --interface $extra_host -o /dev/null https://deb.debian.org/"
-request 409 "removing the gateway the names' resolver is on is refused" PUT "/v1/networks/$network" "$(gateways_body "$extra_gateway/26")"
-for _ in 1 2; do
-  request 200 "remove the range $extra_gateway/26" PUT "/v1/networks/$network" "$(gateways_body "$gateway/24")"
-done
-check_not "the bridge no longer holds $extra_gateway/26" holds "$bridge" "$extra_gateway/26"
-check_not "the rules' sources no longer take 203.0.113.0/26" in_sources 203.0.113.0/26
-check_not "the workstation no longer routes 203.0.113.0/26" bash -c "ip -4 route show 203.0.113.0/26 | grep -F 203.0.113.0/26"
-before=$(forward_dropped)
-host_ssh "$(host_address 1)" "curl -s -m 3 --interface $extra_host -o /dev/null http://1.1.1.1/; ip address del $extra_host/26 dev $uplink"
-check "a packet from host 1 in the removed range is dropped" test "$(forward_dropped)" -gt "$before"
-check "host 1 still reaches the internet by name" host_ssh "$(host_address 1)" "curl -sS -m 20 -o /dev/null https://deb.debian.org/"
-check "host 1 still reaches host 2" host_ssh "$(host_address 1)" "timeout 5 bash -c '</dev/tcp/$(host_address 2)/22'"
-request 200 "add a gateway to the vSwitch" PUT "/v1/networks/$network/vswitches/$vlan" "$(gateways_body "$vswitch_gateway/29" 192.0.2.17/29)"
-check "the vSwitch holds 192.0.2.17/29" holds "$bridge.$vlan" 192.0.2.17/29
-check "the rules' sources take 192.0.2.16/29" in_sources 192.0.2.16/29
-request 200 "remove the vSwitch's added gateway" PUT "/v1/networks/$network/vswitches/$vlan" "$(gateways_body "$vswitch_gateway/29")"
-check_not "the vSwitch no longer holds 192.0.2.17/29" holds "$bridge.$vlan" 192.0.2.17/29
-check_not "the rules' sources no longer take 192.0.2.16/29" in_sources 192.0.2.16/29
-check "host 1's vSwitch address still answers" answers "$(host_vswitch_address 1)"
-
-say "removing one thing at a time: a vSwitch"
-second_vlan=4001
-for _ in 1 2; do
-  request 200 "create vSwitch $second_vlan" PUT "/v1/networks/$network/vswitches/$second_vlan" "$(gateways_body 192.0.2.33/29)"
-done
-request 204 "attach host 1 to vSwitch $second_vlan" PUT "/v1/networks/$network/vswitches/$second_vlan/uplinks/1"
-check "host 1's tap carries VLAN $second_vlan" bash -c "bridge -json vlan show dev $bridge-h1 | grep -F '\"vlan\":$second_vlan'"
-for _ in 1 2; do
-  request 204 "remove vSwitch $second_vlan" DELETE "/v1/networks/$network/vswitches/$second_vlan"
-done
-check_not "vSwitch $second_vlan's interface is gone" ip link show dev "$bridge.$second_vlan"
-check_not "no port of the bridge, nor the bridge, carries VLAN $second_vlan" \
-  bash -c "for port in $bridge $bridge-h1 $bridge-h2; do bridge -json vlan show dev \$port; done | grep -F '\"vlan\":$second_vlan'"
-check_not "the rules' sources no longer take 192.0.2.32/29" in_sources 192.0.2.32/29
-request 204 "detaching host 1 from vSwitch $second_vlan, which is gone, is done" DELETE "/v1/networks/$network/vswitches/$second_vlan/uplinks/1"
-check "the other vSwitch still works: host 1's address on it answers" answers "$(host_vswitch_address 1)"
-check "host 1 still reaches host 2" host_ssh "$(host_address 1)" "timeout 5 bash -c '</dev/tcp/$(host_address 2)/22'"
-
-say "removing one thing at a time: the names"
-for _ in 1 2; do
-  request 200 "route the names of other in place of $namespace's" PUT "/v1/networks/$network/names" "$(names_body other)"
-done
-check "h1.$other_domain resolves" resolves "h1.$other_domain" "$(host_address 1)"
-check_not "h1.$domain no longer resolves" resolves "h1.$domain" "$(host_address 1)"
-check_not "$domain is no longer routed" bash -c "resolvectl domain $bridge | grep -F -- '~$domain'"
-for _ in 1 2; do
-  request 204 "stop routing the names" DELETE "/v1/networks/$network/names"
-done
-check_not "the bridge has no DNS server left" bash -c "resolvectl dns $bridge | grep -F -- '$gateway'"
-check_not "nor any domain" bash -c "resolvectl domain $bridge | grep -F -- '.internal'"
-check "another name still resolves" resolvectl query --legend=no deb.debian.org
-check "host 1 still reaches the internet by name" host_ssh "$(host_address 1)" "curl -sS -m 20 -o /dev/null https://deb.debian.org/"
-
-say "removing one thing at a time: an uplink"
-request 409 "removing host 2's uplink while its VM runs is refused" DELETE "/v1/networks/$network/uplinks/2"
-check "host 2 still answers" host_ssh "$(host_address 2)" true
-request 204 "attach host 2" PUT "/v1/networks/$network/vswitches/$vlan/uplinks/2"
-vm=$(<"$state/h2/pid")
-if [[ $(ps -o comm= -p "$vm") == qemu-system-x86* ]]; then
-  kill "$vm"
-  for _ in $(seq 30); do
-    kill -0 "$vm" 2>/dev/null || break
-    sleep 1
-  done
-fi
-check_not "host 2's VM has stopped" kill -0 "$vm"
-running=()
-for pid in "${pids[@]}"; do
-  [[ $pid == "$vm" ]] || running+=("$pid")
-done
-pids=("${running[@]}")
-for _ in 1 2; do
-  request 204 "remove host 2's uplink" DELETE "/v1/networks/$network/uplinks/2"
-done
-check_not "host 2's tap is gone" ip link show dev "$bridge-h2"
-request 204 "detaching host 2, whose uplink is gone, is done" DELETE "/v1/networks/$network/vswitches/$vlan/uplinks/2"
-check "the workstation still reaches host 1" host_ssh "$(host_address 1)" true
-check "host 1 still reaches the internet by name" host_ssh "$(host_address 1)" "curl -sS -m 20 -o /dev/null https://deb.debian.org/"
-check "host 1's vSwitch address still answers" answers "$(host_vswitch_address 1)"
-
-say "removing the network"
-stop_processes
-sudo kill "$probe" 2>/dev/null
-probe=
-sleep 1
-for _ in 1 2; do
-  request 204 "remove network" DELETE "/v1/networks/$network"
-done
-check_not "no interface of the network is left" bash -c "ip -brief link show | grep '^$bridge'"
-check_not "no NAT table is left" sudo nft list table ip "autark8s_dev_$network"
-check_not "no IPv6 table is left" sudo nft list table ip6 "autark8s_dev_$network"
-check_not "no DNS redirect table is left" sudo nft list table ip "autark8s_dev_${network}_dns"
-check_not "no rule in Docker's chain is left" bash -c "sudo iptables -w -S DOCKER-USER | grep -F -- '$bridge'"
-check_not "no domain is left routed" bash -c "resolvectl domain | grep -F -- '.autark8s.internal'"
-check_not "nothing of network $network is left" network_left "$network"
-request 204 "removing host 1's uplink of a network that is gone is done" DELETE "/v1/networks/$network/uplinks/1"
-request 204 "removing vSwitch $vlan of a network that is gone is done" DELETE "/v1/networks/$network/vswitches/$vlan"
-request 204 "detaching host 1 on a network that is gone is done" DELETE "/v1/networks/$network/vswitches/$vlan/uplinks/1"
-request 204 "no longer routing the names of a network that is gone is done" DELETE "/v1/networks/$network/names"
-check_not "they made nothing of network $network" network_left "$network"
-
-say "removing the daemon"
-if $keep; then
-  say "skipped: --keep"
-  findings+=("removing the daemon and restoring firewalld's zones: not tried, --keep")
-elif network_left "$far" || network_left "$network"; then
-  fail "the daemon stays installed: a network is left, which the cleanup shows"
-else
-  check "the daemon is removed" remove_daemon
-  installed=false
-  if $firewalld; then
-    check "firewalld's zones hold the a8s interfaces they held before, at runtime ($(a8s_bindings | paste -sd ' '))" \
-      test "$(a8s_bindings | sort)" = "$zones_before"
-    check "and permanently ($(a8s_bindings --permanent | paste -sd ' '))" test "$(a8s_bindings --permanent | sort)" = "$zones_before_permanent"
-  else
-    findings+=("firewalld's zones restored after removal: not tried, firewalld does not run")
-  fi
-fi
-
-echo "--- the daemon's log"
-sudo journalctl --unit autark8s-dev-netd.service --since "$started" --no-pager --output cat | tail -n 80
-
-result
-[[ $failed -eq 0 ]]
+say "removing"
+as=as_other answered 204 "the second user removes their link" DELETE "/v1/links/$name"
+check_not "it is gone" link_of "$name" "$other"
+check "the first user's stays" pings -- "$gateway"
+answered 204 "the first user removes theirs" DELETE "/v1/links/$name"
+answered 204 "and again" DELETE "/v1/links/$name"
+check_not "no link is left" compgen -G '/sys/class/net/a8s*'
+check_not "no subnet is routed" grep -E '^(198\.51\.100|203\.0\.113|192\.0\.2)\.' <(ip route)
+check_not "no name is routed" grep -F autark8s.internal <(resolvectl domain)

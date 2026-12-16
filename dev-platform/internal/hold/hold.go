@@ -73,7 +73,8 @@ func Run(ctx context.Context) error {
 }
 
 // rules are the namespace's nftables rules, replaced whole: a server opens no connection to the workstation, neither
-// through the link nor, as pasta would carry it, at an address the workstation holds.
+// through the link nor, as pasta would carry it, at an address the workstation holds. What it sends with a source address
+// outside the namespace's subnets goes to other servers of its bridge alone, which br_netfilter hands to these rules too.
 func rules(workstation []netip.Addr) string {
 	elements := ""
 	if len(workstation) > 0 {
@@ -93,6 +94,8 @@ table ip autark8s_dev {
 	chain forward {
 		type filter hook forward priority filter; policy accept;
 		iifname != { "%[2]s", "%[2]s.*" } accept
+		iifname "%[2]s" oifname "%[2]s" accept
+		fib saddr oifname != "%[2]s*" counter drop
 		ct state established,related accept
 		oifname "%[3]s" counter reject with icmp admin-prohibited
 		ip daddr 169.254.0.0/16 counter reject with icmp admin-prohibited

@@ -359,8 +359,8 @@ func (s Systemd) Kill(ctx context.Context, unit string) error {
 	return fail(protocol.CodeInternal, "systemctl --user stop %s: %v", unit, err)
 }
 
-func systemctl(ctx context.Context, verb, unit string) error {
-	out, err := exec.CommandContext(ctx, "systemctl", "--user", verb, "--", unit).CombinedOutput()
+func systemctl(ctx context.Context, verb string, units ...string) error {
+	out, err := exec.CommandContext(ctx, "systemctl", append([]string{"--user", verb, "--"}, units...)...).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
 	}

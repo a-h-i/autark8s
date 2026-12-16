@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Usage: dev-platform/tests/engine-live/run [--replace]
+# Usage: dev-platform/tests/engine-live/run [--replace] [--br-netfilter]
 #
 # Proves autark8s-dev-engined and the autark8s-dev CLI on this workstation, with the real network daemon.
 # Run it as yourself, not as root: it calls `sudo` only to install and remove the network daemon, and to make the
@@ -19,18 +19,21 @@
 #
 # With the real CLI it checks:
 #
-# - while firewalld's zone trusted holds a8s+ at runtime only, creating a namespace is refused with the command that
-#   binds it permanently, and nothing is recorded or made
-# - two namespaces are created, each twice, on networks of their own, and each one's bridge holds its gateway
+# - two namespaces are created, each twice, and each one's bridge, in a network namespace of the user's, holds its
+#   gateway; the workstation has one link to each, and no bridge, tap, VLAN interface or table of rules of theirs
 # - a third namespace with a range the first holds is refused, with a message that names the first
 # - the engine runs as the user, and its socket is the user's alone
-# - removing the first namespace removes its bridge, and leaves the second's bridge, address and firewall table
+# - removing the first namespace removes its network and its link, and leaves the second's
 # - the engine exits when idle, and the engine started again lists what the first one recorded
-# - after its network is removed behind the engine, as a restart of the workstation does, the list says so, and
-#   `namespace up` makes it again
+# - after the process that holds its network is killed, the list says its network is down and its services have stopped,
+#   and `namespace up` makes it again with them
 # - two servers in the second namespace, from a real image, answer SSH on their addresses with only a key this run
 #   makes, and each shows the memory, CPUs, drive types, models, serials and MAC asked for; one reaches the other, and
 #   the internet by name
+# - a server reaches no TCP or UDP port of the workstation, which serves both on every address it has
+# - a server reaches another from a pod address, which the other sees unchanged, and over IPv6 link-local: what the
+#   bridge switches between servers passes whatever its source; what a server sends to the internet from a pod address
+#   is dropped
 # - both servers keep running while the engine is stopped, and the next engine lists them running
 # - a server whose kernel was crashed with panic=0, so that it hangs and answers nothing, comes back after a reset and
 #   answers SSH: its boot ID changed, its uptime is shorter than the time since the reset, a file and a firmware
@@ -44,20 +47,21 @@
 # - removing one server removes its VM, files and uplink, and leaves the other answering
 # - a server removed while its image is copied leaves nothing: its create is refused, saying so, and no record, files
 #   or uplink of it are left
-# - a file written before a stop is there after a start, which first makes the namespace's network again when it is
-#   missing, as after a restart of the workstation
-# - a server in a recreated first namespace answers SSH
+# - a file written before a stop is there after a start, which first makes the namespace's network again when what
+#   held it was killed, with the servers on it
+# - a server in a recreated first namespace answers SSH, and reaches a server of the second, as the internet routes
+#   between two holders of public addresses
 # - a vSwitch in each namespace on the same VLAN ID, each on its own VLAN interface with its gateway; the same create
 #   again answers the same vSwitch, and one on a range a namespace or the other vSwitch holds is refused, naming it
 # - two servers attached to the second namespace's vSwitch, which tag the VLAN themselves (the run configures the guests
-#   over SSH), reach each other and the workstation's gateway on it, and the workstation reaches them; the uplink of a
+#   over SSH), reach each other and their gateway on it, and the workstation reaches them; the uplink of a
 #   third, not attached, drops the VLAN it tags, so it reaches neither; a server of the first namespace is refused an
 #   attach to it, and reaches its own vSwitch's gateway
 # - the two namespaces' VLAN 4000 are apart: a server on each, with an address of the other's subnet on the VLAN, does
 #   not reach the other's server on it
-# - a server not attached, without the VLAN, reaches an attached server's address on it through the workstation, with an
+# - a server not attached, without the VLAN, reaches an attached server's address on it through the namespace's network, with an
 #   SSH key exchange, so data crosses both ways, while the attached server routes from that address through the
-#   vSwitch's gateway, as a holder of a public address does: the workstation routes between the namespace's bridge and its vSwitch
+#   vSwitch's gateway, as a holder of a public address does: the namespace's network routes between its bridge and its vSwitch
 #   as a provider routes its public subnets
 # - found, not checked: the name each server gives its uplink, with the drives it has
 # - one attached server detached while it runs no longer reaches the others on the VLAN, and does again once attached
@@ -68,7 +72,7 @@
 # - the server in the first namespace, alone on its network, stopped and started again, shows its kernel on its
 #   console within a minute while nothing contacts it, and then answers SSH
 # - removing the first namespace removes its server and its vSwitch, and leaves the other
-# - removing the second namespace removes its last server and leaves no bridge and an empty list
+# - removing the second namespace removes its last server and leaves no link, no network and an empty list
 #
 # Every namespace has its DNS service, and the run checks it along the way, with the engine kept from the registry:
 #
@@ -79,7 +83,7 @@
 # - an update signed with the key `service show` prints adds a record; an unsigned one, and one signed with the other
 #   namespace's key, are refused; `service ls` prints no secret
 # - removing a namespace removes its DNS service's unit, container and files, and leaves the other's answering
-# - its network removed behind the engine and made again, the service is started again and its names resolve
+# - its network ended behind the engine and made again, the service is started again and its names resolve
 # - a server's resolver is its namespace's gateway: through it, it resolves a record of its namespace's zone and a public
 #   name, and is told within 3 seconds that another namespace's name, and a name missing from its zone, do not exist
 # - the DNS service keeps running while the engine is stopped, and the next engine lists it running
@@ -87,8 +91,9 @@
 #   the stop
 # - a namespace created again under the same name has its suffix alone, no record of before and a new key
 # - named killed, a server started at once resolves, and the service answers again; its unit stopped behind the engine, a server's start starts it
-# - a server of the other namespace reaches the DNS service's port and is refused; a server of its own is answered
-# - after both namespaces are removed: no DNS unit or container, no services' folder, no DNS redirect table, no domain
+# - a server of the other namespace that asks the DNS service itself is answered as the workstation is, from which its
+#   query comes; a server of its own is answered
+# - after both namespaces are removed: no DNS unit or container, no services' folder, no domain
 #   routed in systemd-resolved; the image is kept
 #
 # A namespace's Git service starts on demand, and the run checks it in both namespaces, with keys it makes itself:
@@ -103,7 +108,7 @@
 # - the other namespace's repositories and keys are apart: neither namespace's key reads the other's repository
 # - `service rm git` removes its unit, container and files; started again it has no repository and a new host key;
 #   removing the namespace removes it
-# - its network removed behind the engine and made again, the service is started again and still serves its repository
+# - its network ended behind the engine and made again, the service is started again and still serves its repository
 # - a server of the namespace clones a repository through its gateway, with a key registered for it
 # - a read key that pushed a new repository is removed, and refused; the service then stops and starts
 # - a key that renamed its own user is removed, and refused
@@ -117,13 +122,16 @@
 # Then it removes what it made: its namespaces and their servers, the engine's units and binary, the record when it
 # made it, the network daemon, and the group, or your membership of it, if it added them.
 #
+# `--br-netfilter` loads the kernel module br_netfilter, which hands what bridges switch to the firewall rules, as
+# Kubernetes tools do, and unloads it at the end if it was not loaded before.
+#
 # The servers boot the image in SERVER_IMAGE, a path to a qcow2 or raw image with cloud-init. Without it, the run
 # fetches Debian 13's generic cloud image into the cache (.cache/host-vm/engine-live, or under $HOST_VM_CACHE) and
 # checks it against Debian's published SHA-512 sums before use.
 # It refuses to run when the network daemon, the engine or the engine's record is already installed, since it
 # installs its own build and removes it at the end; `--replace` lets it run over the daemon's and the engine's files,
-# and then it leaves the record. It needs Go, curl, jq, KVM, QEMU with qemu-img, OVMF, ssh, `net.ipv4.ip_forward` set
-# to 1, Podman, nsupdate and resolvectl, and for the second way `sg` and systemd-socket-activate. It pulls the DNS
+# and then it leaves the record. It needs Go, curl, jq, KVM, QEMU with qemu-img, OVMF, ssh, Podman with
+# pasta, nft, nsupdate and resolvectl, and for the second way `sg` and systemd-socket-activate. It pulls the DNS
 # service's image before it starts, when it is missing, and then keeps the registry from the engine with a proxy on a
 # closed port. Its files are in `.cache/engine-live`.
 # While another live proof runs on the workstation, whoever started it, it says who holds the lock in
@@ -133,12 +141,13 @@ here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 module=$(cd -- "$here/../.." && pwd -P)
 root=$(cd -- "$module/.." && pwd -P)
 
-replace=false
+replace=false br_netfilter=false loaded_br_netfilter=false
 for option in "$@"; do
   case $option in
     --replace) replace=true ;;
+    --br-netfilter) br_netfilter=true ;;
     *)
-      echo "usage: dev-platform/tests/engine-live/run [--replace]" >&2
+      echo "usage: dev-platform/tests/engine-live/run [--replace] [--br-netfilter]" >&2
       exit 2
       ;;
   esac
@@ -177,6 +186,8 @@ die() {
 
 # shellcheck source=dev-platform/tests/lib/netd.sh
 source "$module/tests/lib/netd.sh"
+# shellcheck source=dev-platform/tests/lib/inside.sh
+source "$module/tests/lib/inside.sh"
 # shellcheck source=dev-platform/tests/lib/live-lock.sh
 source "$module/tests/lib/live-lock.sh"
 # shellcheck source=dev-platform/tests/lib/image.sh
@@ -247,11 +258,6 @@ engine_log() {
     --no-pager --output short-iso 2>&1 | tail -n 30 | sed 's/^/      /'
 }
 
-# network_of <name>: the network number the engine lists for a namespace.
-network_of() {
-  cli namespace ls --json | jq -er --arg name "$1" '.namespaces[] | select(.name == $name) | .network'
-}
-
 # listed <name> <field> <value>: whether the engine lists a namespace with a field of a value.
 listed() {
   cli namespace ls --json | jq -e --arg name "$1" --arg field "$2" --argjson value "$3" \
@@ -267,24 +273,11 @@ list_empty() {
   cli namespace ls --json | jq -e '.namespaces | length == 0'
 }
 
-# bridge_holds <network> <gateway>: whether a network's bridge exists and holds a gateway address.
-bridge_holds() {
-  ip -brief address show dev "a8s$1" | grep -F -- "$2"
-}
-
 refused_naming() {
   local out
   out=$(cli namespace create engine-live-c --gateway 198.51.100.129/25 2>&1) && return 1
   echo "$out"
   [[ $out == *"namespace $a holds"* ]]
-}
-
-# refused_binding: a namespace is refused while firewalld's zone lacks the interfaces permanently, with the command.
-refused_binding() {
-  local out
-  out=$(cli namespace create engine-live-z --gateway "$a_gateway" 2>&1) && return 1
-  echo "$out"
-  [[ $out == *"firewall-cmd --permanent --zone=trusted --add-interface=$wildcard"* ]]
 }
 
 # start_engine: starts the engine with the group, through systemd-socket-activate on the engine's socket, and keeps
@@ -359,14 +352,6 @@ remove_engine() {
   systemctl --user daemon-reload
   systemctl --user reset-failed autark8s-dev-engined.socket autark8s-dev-engined.service 2>/dev/null
   if $made_record; then rm -rf -- "$record"; fi
-}
-
-# networks_left: the bridges of this user's networks still on the workstation.
-networks_left() {
-  local alias
-  for alias in /sys/class/net/a8s*/ifalias; do
-    [[ -r $alias && $(<"$alias") == "autark8s-dev network uid=$UID" ]] && basename "$(dirname "$alias")"
-  done
 }
 
 # create_server <namespace> <name> <address> <MAC> <memory MiB> <CPUs> <drive...>: creates a server from the image,
@@ -480,11 +465,6 @@ not_listed_vswitch() {
   cli vswitch ls --json | jq -e --arg id "$1" '[.vswitches[] | select(.id == $id)] | length == 0'
 }
 
-# link_holds <interface> <address>: whether an interface of the workstation exists and holds an address.
-link_holds() {
-  ip -brief address show dev "$1" | grep -F -- "$2"
-}
-
 # tag <address> <MAC> <VLAN ID> <address/prefix>: has a server tag a VLAN on its uplink, found by its MAC, with an
 # address on it, as a host does on a provider's vSwitch.
 tag() {
@@ -523,6 +503,51 @@ does_not_reach() {
     1) return 0 ;;
   esac
   return 1
+}
+
+# pod_addresses <add|del> <server> <own> <other's> <other server>: a server's pod address, and its route to the other's.
+pod_addresses() {
+  on "$2" "ip address $1 $3/32 dev lo && ip route $1 $4/32 via $5"
+}
+
+# pods_connect <from> <pod address> <to> <pod address>: whether a server connects to another between their pod
+# addresses, and the other sees the first one's.
+pods_connect() {
+  local seen serving
+  seen=$(mktemp) || return 1
+  on "$3" "timeout 15 python3 -c 'import socket; s = socket.create_server((\"$4\", 8099)); c, peer = s.accept(); print(peer[0]); c.sendall(c.recv(9))'" >"$seen" &
+  serving=$!
+  sleep 2
+  on "$1" "timeout 10 python3 -c 'import socket; s = socket.create_connection((\"$4\", 8099), 5, (\"$2\", 0)); s.sendall(b\"pod\"); assert s.recv(9) == b\"pod\"'"
+  wait "$serving"
+  echo "the other server saw $(<"$seen")"
+  [[ $(<"$seen") == "$2" ]]
+  local status=$?
+  rm -f "$seen"
+  return $status
+}
+
+# link_local <from> <to>: whether a server reaches another's IPv6 link-local address on its uplink.
+link_local() {
+  local address uplink
+  address=$(on "$2" "ip -json -6 address show scope link" | jq -er '[.[].addr_info[].local][0]') || return 1
+  uplink=$(on "$1" "ip -json -4 route show default" | jq -er '.[0].dev') || return 1
+  on "$1" "ping -6 -c 2 -W 2 $address%$uplink"
+}
+
+# strays <namespace>: how many packets with a source outside its subnets a namespace's network dropped.
+strays() {
+  inside "$1" nft list table ip autark8s_dev | awk '/fib saddr/ { for (i = 1; i < NF; i++) if ($i == "packets") print $(i + 1) }'
+}
+
+# pod_goes_nowhere <namespace> <server> <pod address>: whether what a server sends to the internet from a pod address is
+# dropped in its namespace's network.
+pod_goes_nowhere() {
+  local before
+  before=$(strays "$1")
+  ! on "$2" "curl -sS -m 4 -o /dev/null --interface $3 http://deb.debian.org/" || return 1
+  echo "$before packets dropped before, $(strays "$1") after"
+  (($(strays "$1") > before))
 }
 
 # exchanges <from> <to>: whether a server runs an SSH key exchange with an address, so data crosses both ways.
@@ -842,14 +867,6 @@ rcode_from() {
   on "$1" "exec 3<>/dev/udp/${2%:*}/${2##*:} && printf '$query' >&3 && timeout 3 dd bs=512 count=1 status=none <&3 | od -An -tx1 -j3 -N1 | tr -d ' \n'"
 }
 
-# refused_query <server address> <address:port> <name>: whether the DNS service answers the server REFUSED.
-refused_query() {
-  local rcode
-  rcode=$(rcode_from "$@") || return 1
-  echo "the low half of the answer's fourth byte: $rcode"
-  [[ $((16#${rcode:-ff} & 15)) == 5 ]]
-}
-
 # answered_query <server address> <address:port> <name>: whether the DNS service answers the server NOERROR.
 answered_query() {
   local rcode
@@ -903,11 +920,6 @@ routed_domains() {
   resolvectl domain | grep -o "[a-z0-9.-]*engine-live-[ab]\.u[0-9]*\.autark8s\.internal" || true
 }
 
-# dns_tables: the network daemon's DNS redirect tables on the workstation.
-dns_tables() {
-  sudo nft list tables | grep -o 'autark8s_dev_[0-9]*_dns' || true
-}
-
 # git_unit <namespace>: the unit of a namespace's Git service.
 git_unit() {
   echo "autark8s-dev-git-$1.service"
@@ -932,13 +944,13 @@ no_git_listed() {
   cli service ls --namespace "$1" --json | jq -e '[.services[] | select(.kind == "git")] | length == 0'
 }
 
-# git_listens_only <gateway>: whether the Git service's process listens on the gateway's Git port and on no other
+# git_listens_only <namespace> <gateway>: whether the Git service's process listens on the gateway's Git port and on no other
 # port of that address or of every address.
 git_listens_only() {
   local out others
-  out=$(ss -Hltnp | grep '"soft"') || return 1
+  out=$(inside "$1" ss -Hltnp | grep '"soft"') || return 1
   echo "$out"
-  grep -q " $1:$git_port " <<<"$out" || return 1
+  grep -q " $2:$git_port " <<<"$out" || return 1
   others=$(awk '{ print $4 }' <<<"$out" | grep -v ":$git_port\$")
   [[ -z $others ]]
 }
@@ -1097,11 +1109,11 @@ left_behind() {
     echo "the Git container $id: podman rm --force $id"
   done
   if [[ -e $gitkeys ]]; then echo "the run's Git keys and clones $gitkeys: rm -r $gitkeys"; fi
-  for id in $(dns_tables); do
-    echo "the DNS redirect table $id: sudo nft delete table ip $id"
-  done
   for id in $(networks_left); do
-    echo "your network $id: curl --unix-socket $socket -X DELETE http://autark8s-dev/v1/networks/${id#a8s}"
+    echo "a namespace's network $id: systemctl --user stop $id"
+  done
+  for id in $(links_left); do
+    echo "the link $id: sudo ip link delete $id"
   done
   if $engine_installed && ! $by_sg; then
     for file in "$user_units/autark8s-dev-engined.socket" "$user_units/autark8s-dev-engined.service" "$user_bin/autark8s-dev-engined"; do
@@ -1111,11 +1123,10 @@ left_behind() {
   fi
   if $made_record && [[ -e $record ]]; then echo "the engine's record $record: rm -r $record"; fi
   if $installed; then
-    for file in "$binary" "$units/autark8s-dev-netd.socket" "$units/autark8s-dev-netd.service"; do
+    for file in "$binary" "$units/autark8s-dev-netd.socket" "$units/autark8s-dev-netd.service" "$sysctls"; do
       if [[ -e $file ]]; then echo "the network daemon's $file: sudo systemctl disable --now autark8s-dev-netd.socket && sudo rm $file"; fi
     done
   fi
-  binding_left | sed 's/^/the network daemon'"'"'s /'
   if $joined_group && [[ " $(id -nG "$USER") " == *" $group "* ]]; then
     echo "your membership of $group: sudo gpasswd -d $USER $group"
   fi
@@ -1125,6 +1136,8 @@ left_behind() {
 cleanup() {
   local name left id
   trap '' INT TERM PIPE
+  # rmmod, not modprobe -r: that also unloads the bridge module, which deletes every bridge, Docker's included.
+  if $loaded_br_netfilter; then sudo rmmod br_netfilter; fi
   if [[ -n ${qmp_holder:-} ]]; then release_qmp; fi
   if [[ -n ${wedger:-} ]]; then unwedge; fi
   if $engine_installed; then
@@ -1159,14 +1172,13 @@ cleanup() {
 }
 
 [[ $EUID -ne 0 ]] || die "run it as yourself; it calls sudo where it needs root"
-for tool in go curl jq sudo ip systemctl systemd-run journalctl qemu-system-x86_64 qemu-img ssh ssh-keygen ssh-keyscan sha512sum python3 podman nsupdate resolvectl dig git ss; do
+for tool in go curl jq sudo ip systemctl systemd-run journalctl qemu-system-x86_64 qemu-img ssh ssh-keygen ssh-keyscan sha512sum python3 podman pasta nft nsenter nsupdate resolvectl dig git ss; do
   command -v "$tool" >/dev/null || die "$tool is not installed"
 done
 [[ -n ${XDG_RUNTIME_DIR:-} ]] || die "XDG_RUNTIME_DIR is not set: run it in your login session"
 systemctl --user show-environment >/dev/null 2>&1 || die "your systemd user session does not answer"
 [[ -r /dev/kvm && -w /dev/kvm ]] || die "KVM is not open to you: /dev/kvm"
 [[ -e /usr/share/edk2/ovmf/OVMF_VARS.fd || -e /usr/share/OVMF/OVMF_VARS_4M.fd ]] || die "OVMF is not installed (the package edk2-ovmf, or ovmf)"
-[[ $(sysctl -n net.ipv4.ip_forward) == 1 ]] || die "this workstation does not forward IPv4; run: sudo sysctl -w net.ipv4.ip_forward=1"
 take_live_lock
 session_groups=$(systemd-run --user --quiet --wait --pipe -- id -Gn 2>/dev/null) || die "systemd-run could not start a unit in your user session"
 if [[ " $session_groups " != *" $group "* ]]; then
@@ -1186,7 +1198,7 @@ else
   state_home=$(systemctl --user show-environment | sed -n 's/^XDG_STATE_HOME=//p')
 fi
 record=${state_home:-$HOME/.local/state}/autark8s-dev
-[[ -n $(networks_left) ]] && die "networks of yours exist ($(networks_left | paste -sd' ')): remove them first"
+[[ -z $(networks_left) ]] || die "networks of yours exist ($(networks_left | paste -sd' ')): remove their namespaces first"
 if ! $replace; then
   refuse_installed
   for file in "$user_bin/autark8s-dev-engined" "$user_units/autark8s-dev-engined.socket" "$user_units/autark8s-dev-engined.service" "$record"; do
@@ -1223,6 +1235,11 @@ say "building the network daemon, the engine and the CLI"
 say "sudo is needed to install the network daemon"
 sudo_fresh || die "sudo refused"
 trap cleanup EXIT
+if $br_netfilter && [[ ! -d /proc/sys/net/bridge ]]; then
+  sudo modprobe br_netfilter || die "br_netfilter was not loaded"
+  loaded_br_netfilter=true
+fi
+if [[ -d /proc/sys/net/bridge ]]; then findings+=("br_netfilter is loaded"); else findings+=("br_netfilter is not loaded"); fi
 started=$(date '+%Y-%m-%d %H:%M:%S')
 install_daemon || die "the network daemon was not installed"
 install_engine || die "the engine was not started"
@@ -1236,18 +1253,6 @@ check "the engine's socket is $USER's, and no one else may connect to it" socket
 check "the registry is unreachable through the engine's proxy $offline" registry_unreachable
 findings+=("the engine ran with HTTPS_PROXY and HTTP_PROXY set to $offline, a closed port, so it could not pull: every namespace was created with its image already present")
 
-say "a namespace while firewalld's zone holds the interfaces at runtime only"
-if $bound_permanent; then
-  sudo firewall-cmd --permanent --zone=trusted --remove-interface="$wildcard" >/dev/null
-  check "creating a namespace is refused with the command that binds the interfaces" refused_binding
-  check "the refused namespace is not recorded" not_listed engine-live-z
-  check_not "it made no bridge" bash -c "ip -brief link show | grep '^a8s'"
-  sudo firewall-cmd --permanent --zone=trusted --add-interface="$wildcard" >/dev/null
-else
-  findings+=("a namespace refused without the permanent binding: not tried, the binding was there before the install")
-fi
-gate "the refusal without the binding"
-
 say "two namespaces, each created twice"
 create_at=$SECONDS
 check "create $a, timed" cli namespace create "$a" --gateway "$a_gateway"
@@ -1258,10 +1263,9 @@ for _ in 1 2; do
 done
 cli namespace ls | sed 's/^/      /'
 gate "creating the namespaces"
-net_a=$(network_of "$a") net_b=$(network_of "$b")
-check "they are on networks of their own ($net_a, $net_b)" test "$net_a" != "$net_b"
-check "$a's bridge holds $a_gateway" bridge_holds "$net_a" "$a_gateway"
-check "$b's bridge holds $b_gateway" bridge_holds "$net_b" "$b_gateway"
+check "the workstation has one link to each, and nothing else of theirs" only_links "$a" "$b"
+check "$a's bridge holds $a_gateway" inside_holds "$a" br0 "$a_gateway"
+check "$b's bridge holds $b_gateway" inside_holds "$b" br0 "$b_gateway"
 check "$a's network is listed as existing" listed "$a" network_exists true
 check "$b's network is listed as existing" listed "$b" network_exists true
 check "a range $a holds is refused, naming $a" refused_naming
@@ -1311,7 +1315,7 @@ check "$a has no Git service yet" no_git_listed "$a"
 check "and no Git unit, container or files" git_gone "$a"
 check "start $a's Git service" cli service start git --namespace "$a"
 check "it runs" git_runs "$a"
-check "it listens on $a's gateway, port $git_port, and on no other port" git_listens_only "$ga"
+check "it listens on $a's gateway, port $git_port, and on no other port" git_listens_only "$a" "$ga"
 check "a key not registered gets no repository list from the new service" lists_nothing stranger "$ga"
 check "no key gets no repository list" lists_nothing none "$ga"
 check "add repository app to $a" cli repo add app --namespace "$a"
@@ -1406,9 +1410,9 @@ say "removing $a"
 check "remove $a" cli namespace rm "$a"
 check "remove $a again" cli namespace rm "$a"
 check "$a is not listed" not_listed "$a"
-check_not "$a's bridge is gone" test -e "/sys/class/net/a8s$net_a"
-check "$b's bridge still holds $b_gateway" bridge_holds "$net_b" "$b_gateway"
-check "$b's firewall table is still there" sudo nft list table ip "autark8s_dev_$net_b"
+check_not "$a's network is gone" inside "$a" true
+check "the workstation has the link to $b alone" only_links "$b"
+check "$b's bridge still holds $b_gateway" inside_holds "$b" br0 "$b_gateway"
 check "$b's network is made again with nothing to do" cli namespace up "$b"
 check "$a's DNS service is gone, with its files" dns_gone "$a"
 check "$a's Git service is gone, with its files" git_gone "$a"
@@ -1426,15 +1430,18 @@ else
   check_not "the engine is gone when idle" systemctl --user is-active --quiet autark8s-dev-engined.service
   check "its socket still listens" systemctl --user is-active --quiet autark8s-dev-engined.socket
 fi
-check "the next engine lists $b on network $net_b" listed "$b" network "$net_b"
+check "the next engine lists $b" listed "$b" name "\"$b\""
 check "and $b's network as existing" listed "$b" network_exists true
 
-say "$b's network removed behind the engine, as a restart of the workstation does"
-check "the network daemon removes network $net_b" as_member curl --silent --fail --unix-socket "$socket" -X DELETE "http://autark8s-dev/v1/networks/$net_b"
+say "what holds $b's network killed behind the engine"
+check "kill it" end_network "$b"
+check_not "$b's DNS service stopped with it" systemctl --user is-active "$(dns_unit "$b")"
+check_not "and its Git service" systemctl --user is-active "$(git_unit "$b")"
+check_not "the workstation is told nothing of web.$zb" resolves "web.$zb" 203.0.113.10
 check "$b is listed with its network missing" listed "$b" network_exists false
 cli namespace ls | sed 's/^/      /'
 check "namespace up makes it again" cli namespace up "$b"
-check "$b's bridge holds $b_gateway again" bridge_holds "$(network_of "$b")" "$b_gateway"
+check "$b's bridge holds $b_gateway again" inside_holds "$b" br0 "$b_gateway"
 check "$b is listed with its network" listed "$b" network_exists true
 check "$b's DNS service runs again" dns_runs "$b"
 check "the workstation resolves web.$zb again" resolves "web.$zb" 203.0.113.10
@@ -1466,6 +1473,14 @@ check "s1's default route is via ${b_gateway%/*}" on "$s1_address" "ip -4 route 
 check "s1 reaches s2" on "$s1_address" timeout 5 bash -c "'</dev/tcp/$s2_address/22'"
 check "s1's resolver is $b's gateway" test "$(cli server show "$s1" --json | jq -r .resolver)" = "${b_gateway%/*}"
 check "s1 reaches the internet by name, through the gateway" on "$s1_address" timeout 10 bash -c "'</dev/tcp/deb.debian.org/80'"
+check "s1 takes a pod address" pod_addresses add "$s1_address" 10.244.1.1 10.244.2.1 "$s2_address"
+check "s2 takes another" pod_addresses add "$s2_address" 10.244.2.1 10.244.1.1 "$s1_address"
+check "s1 reaches s2 between them, and s2 sees s1's" pods_connect "$s1_address" 10.244.1.1 "$s2_address" 10.244.2.1
+check "what s1 sends to the internet from it is dropped" pod_goes_nowhere "$b" "$s1_address" 10.244.1.1
+check "s1 gives it back" pod_addresses del "$s1_address" 10.244.1.1 10.244.2.1 "$s2_address"
+check "s2 too" pod_addresses del "$s2_address" 10.244.2.1 10.244.1.1 "$s1_address"
+check "s1 reaches s2 over IPv6 link-local" link_local "$s1_address" "$s2_address"
+check "s1 reaches no port of the workstation" reaches_none on "$s1_address"
 check "s1 resolves web.$zb through the gateway" server_resolves "$s1_address" "web.$zb" 203.0.113.10
 check "s1 is told missing.$zb does not exist, within 3 seconds" server_unknown "$s1_address" "missing.$zb"
 check "s1's console is kept in its files" grep -q -a 'cloud-init' "$record/servers/$s1/console.log"
@@ -1581,7 +1596,7 @@ check "remove s2 again" cli server rm "$s2"
 check "s2 is not listed" not_listed_server "$s2"
 check_not "s2's VM is gone" vm_runs "$s2"
 check_not "s2's files are gone" test -e "$record/servers/$s2"
-check_not "s2's uplink $s2_uplink is gone" test -e "/sys/class/net/$s2_uplink"
+check_not "s2's uplink $s2_uplink is gone" inside "$b" ip link show "$s2_uplink"
 check "s1 still runs" server_is "$s1" running
 check "s1 still answers SSH" on "$s1_address" true
 
@@ -1595,11 +1610,11 @@ check "its create is refused, saying it was removed meanwhile" copy_refused
 check "it is not listed" not_listed_server "$copied"
 check_not "its VM is gone" vm_runs "$copied"
 check_not "its files are gone" test -e "$record/servers/$copied"
-check_not "its uplink $copy_uplink is gone" test -e "/sys/class/net/$copy_uplink"
+check_not "its uplink $copy_uplink is gone" inside "$b" ip link show "$copy_uplink"
 check "s1 still runs" server_is "$s1" running
 gate "removing a server while its image is copied"
 
-say "s1 stopped, its network removed behind the engine, and started"
+say "s1 stopped, what holds its network killed behind the engine, and started"
 check "write a file on s1" on "$s1_address" "echo engine-live >/root/marker && sync"
 check "stop s1" cli server stop "$s1"
 check "stop s1 again" cli server stop "$s1"
@@ -1609,19 +1624,29 @@ check "s1 is still stopped" server_is "$s1" stopped
 check_not "s1's VM is gone" vm_runs "$s1"
 check "stop $b's Git service" cli service stop git --namespace "$b"
 check "remove the Git service's image, as a prune does, so the service fails to come up" podman rmi "$git_image"
-net_b=$(network_of "$b")
-check "the network daemon removes network $net_b" as_member curl --silent --fail --unix-socket "$socket" -X DELETE "http://autark8s-dev/v1/networks/$net_b"
+check "kill what holds $b's network" end_network "$b"
 check "start s1" cli server start "$s1"
 check "start s1 again" cli server start "$s1"
 check "$b's Git service is listed as failed" test "$(cli service show git --namespace "$b" --json | jq -r .state)" = failed
 check "pull the Git service's image again" podman pull --quiet "$git_image"
 check "start $b's Git service" cli service start git --namespace "$b"
 check "it runs" git_runs "$b"
-check "$b's bridge holds $b_gateway again" bridge_holds "$(network_of "$b")" "$b_gateway"
+check "$b's bridge holds $b_gateway again" inside_holds "$b" br0 "$b_gateway"
 check "s1 answers SSH again" wait_ssh "$s1_address"
 check "the file written before the stop is there" on "$s1_address" grep -qx engine-live /root/marker
 check "s1 shows the same hardware" shows "$s1_address" "${s1_shows[@]}"
 gate "stopping and starting s1"
+
+say "what holds $b's network killed while s1 runs"
+s1_pid=$(vm_pid "$s1")
+check "kill it" end_network "$b"
+check_not "s1's QEMU ended with it" kill -0 "$s1_pid"
+check "s1 is not listed as running" test "$(cli server show "$s1" --json | jq -r .vm)" != running
+check "start s1" cli server start "$s1"
+check "s1 answers SSH again" wait_ssh "$s1_address"
+check "$b's DNS service runs again" dns_runs "$b"
+check "s1 resolves kept.$zb" server_resolves "$s1_address" "kept.$zb" 203.0.113.12
+gate "the network made again under s1"
 
 say "a server in $a again"
 check "create $a again" cli namespace create "$a" --gateway "$a_gateway"
@@ -1640,7 +1665,8 @@ check "s3 resolves web.$za, its own namespace's" server_resolves "$s3_address" "
 check "s3 is told web.$zb, of $b, does not exist, within 3 seconds" server_unknown "$s3_address" "web.$zb"
 check "s1 is told web.$za, of $a, does not exist, within 3 seconds" server_unknown "$s1_address" "web.$za"
 check "s3 resolves a public name" on "$s3_address" timeout 10 getent ahostsv4 deb.debian.org
-check "s3 reaches $b's DNS service on $dns_b, which refuses it" refused_query "$s3_address" "$dns_b" "ns.$zb"
+check "s3, asking $b's DNS service itself, is answered as the workstation is" answered_query "$s3_address" "$dns_b" "ns.$zb"
+check "s3, of $a, reaches s1, of $b, as a route of the internet's does" exchanges "$s3_address" "$s1_address"
 check "s1 is still answered on $dns_b" answered_query "$s1_address" "$dns_b" "ns.$zb"
 gate "the server in $a"
 
@@ -1652,10 +1678,10 @@ check "a vSwitch on a range $a holds is refused, naming $a" refused_vswitch "$b"
 check "a vSwitch on a range $vb holds is refused, naming it" refused_vswitch "$a" 4001 192.0.2.65/26 "which vSwitch $vb of namespace $b holds"
 check "create vSwitch engine-live-va on VLAN $vlan in $a" create_vswitch "$a" engine-live-va "$vlan" "$va_gateway"
 va=$(vswitch_id "$a" engine-live-va)
-net_a=$(network_of "$a") net_b=$(network_of "$b")
 check "they are two vSwitches ($vb, $va)" test "$vb" != "$va"
-check "$b's VLAN interface a8s$net_b.$vlan holds $vb_gateway" link_holds "a8s$net_b.$vlan" "$vb_gateway"
-check "$a's VLAN interface a8s$net_a.$vlan holds $va_gateway" link_holds "a8s$net_a.$vlan" "$va_gateway"
+check "$b's VLAN interface br0.$vlan holds $vb_gateway" inside_holds "$b" "br0.$vlan" "$vb_gateway"
+check "$a's VLAN interface br0.$vlan holds $va_gateway" inside_holds "$a" "br0.$vlan" "$va_gateway"
+check "the workstation still has one link to each, and nothing else of theirs" only_links "$a" "$b"
 cli vswitch ls | sed 's/^/      /'
 gate "creating the vSwitches"
 
@@ -1684,17 +1710,17 @@ check "s3 tags VLAN $vlan with $s3_vlan" tag "$s3_address" "$s3_mac" "$vlan" "$s
 gate "attaching the servers"
 check "s1 routes from ${s1_vlan%/*} through the vSwitch's gateway" \
   source_routing add "$s1_address" "${s1_vlan%/*}" "$vlan" "${vb_gateway%/*}"
-check "s5, not attached and without VLAN $vlan, reaches s1's ${s1_vlan%/*} on it through the workstation" \
+check "s5, not attached and without VLAN $vlan, reaches s1's ${s1_vlan%/*} on it through their network" \
   eventually exchanges "$s5_address" "${s1_vlan%/*}"
 check "s1's source routing is removed" source_routing del "$s1_address" "${s1_vlan%/*}"
 check "s5 tags VLAN $vlan with $s5_vlan" tag "$s5_address" "$s5_mac" "$vlan" "$s5_vlan"
 check "s1 reaches s4 on the VLAN" eventually reaches "$s1_address" "${s4_vlan%/*}"
 check "s4 reaches s1 on the VLAN" eventually reaches "$s4_address" "${s1_vlan%/*}"
-check "s1 reaches the workstation's gateway ${vb_gateway%/*} on the VLAN" eventually reaches "$s1_address" "${vb_gateway%/*}"
-check "s4 reaches the workstation's gateway on the VLAN" eventually reaches "$s4_address" "${vb_gateway%/*}"
+check "s1 reaches the gateway ${vb_gateway%/*} on the VLAN" eventually reaches "$s1_address" "${vb_gateway%/*}"
+check "s4 reaches the gateway on the VLAN" eventually reaches "$s4_address" "${vb_gateway%/*}"
 check "the workstation reaches s1 on the VLAN" eventually workstation_reaches "${s1_vlan%/*}"
 check "the uplink of s5, not attached, drops the VLAN it tags: s5 does not reach s1 on it" does_not_reach "$s5_address" "${s1_vlan%/*}"
-check "nor the workstation's gateway on it" does_not_reach "$s5_address" "${vb_gateway%/*}"
+check "nor the gateway on it" does_not_reach "$s5_address" "${vb_gateway%/*}"
 check "s3 reaches its own vSwitch's gateway ${va_gateway%/*}" eventually reaches "$s3_address" "${va_gateway%/*}"
 gate "reaching on the VLAN"
 
@@ -1739,13 +1765,13 @@ say "removing $vb"
 check "remove $vb" cli vswitch rm "$vb"
 check "remove $vb again" cli vswitch rm "$vb"
 check "$vb is not listed" not_listed_vswitch "$vb"
-check_not "its VLAN interface a8s$net_b.$vlan is gone" test -e "/sys/class/net/a8s$net_b.$vlan"
+check_not "its VLAN interface is gone" inside "$b" ip link show "br0.$vlan"
 check "s1 still runs" server_is "$s1" running
 check "s4 still runs" server_is "$s4" running
 check "s1 lists no vSwitch" test "$(cli server show "$s1" --json | jq '.vswitches | length')" = 0
 check "s1 reaches s4 on its address" on "$s1_address" timeout 5 bash -c "'</dev/tcp/$s4_address/22'"
 check "$va still lists s3" attached "$va" "$s3"
-check "$a's VLAN interface still holds $va_gateway" link_holds "a8s$net_a.$vlan" "$va_gateway"
+check "$a's VLAN interface still holds $va_gateway" inside_holds "$a" "br0.$vlan" "$va_gateway"
 check "s3 still reaches its vSwitch's gateway" reaches "$s3_address" "${va_gateway%/*}"
 gate "removing $vb"
 
@@ -1760,18 +1786,17 @@ gate "starting s3 again"
 say "removing $a"
 check "remove $a" cli namespace rm "$a"
 check "$va is not listed" not_listed_vswitch "$va"
-check_not "$a's VLAN interface is gone" test -e "/sys/class/net/a8s$net_a.$vlan"
 check "s3 is not listed" not_listed_server "$s3"
 check_not "s3's VM is gone" vm_runs "$s3"
 check_not "s3's files are gone" test -e "$record/servers/$s3"
-check_not "$a's bridge is gone" test -e "/sys/class/net/a8s$net_a"
+check_not "$a's network is gone" inside "$a" true
 check "s1 still runs" server_is "$s1" running
 check "s1 still answers SSH" on "$s1_address" true
 
 say "removing $b"
-net_b=$(network_of "$b")
 check "remove $b" cli namespace rm "$b"
-check_not "$b's bridge is gone" test -e "/sys/class/net/a8s$net_b"
+check "no link is left" test -z "$(links_left)"
+check "no network is left" test -z "$(networks_left)"
 check_not "s1's VM is gone" vm_runs "$s1"
 check_not "the servers' files are gone" test -e "$record/servers/$s1"
 check "the list is empty" list_empty
@@ -1780,7 +1805,6 @@ check "no DNS service is listed" test "$(cli service ls --json | jq '.services |
 check "$b's DNS service is gone, with its files" dns_gone "$b"
 check "and $a's" dns_gone "$a"
 check "no services' folder is left" test -z "$(ls -A "$record/services" 2>/dev/null)"
-check "no DNS redirect table is left" test -z "$(dns_tables)"
 check "no DNS container is left" test -z "$(podman ps -a --format '{{.Names}}' --filter name='^autark8s-dev-dns-')"
 check "systemd-resolved routes no domain of theirs" test -z "$(routed_domains)"
 check "the DNS service's image is kept" podman image exists "$dns_image"
