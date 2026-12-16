@@ -25,6 +25,8 @@ type Settings struct {
 	State string `json:"state"`
 	// Declares are the capabilities the driver declares.
 	Declares []string `json:"declares"`
+	// Panics makes records-list panic.
+	Panics bool `json:"panics"`
 }
 
 // State is what the provider holds.
@@ -63,7 +65,7 @@ func Driver() sdk.Driver {
 			if credentials["token"] != Token {
 				return nil, sdk.Errorf(sdk.Unauthenticated, "the provider refused the token")
 			}
-			return &provider{path: s.State}, nil
+			return &provider{path: s.State, panics: s.Panics}, nil
 		},
 	}
 }
@@ -96,8 +98,9 @@ func Read(path string) (State, error) {
 }
 
 type provider struct {
-	path string
-	mu   sync.Mutex
+	path   string
+	panics bool
+	mu     sync.Mutex
 }
 
 // change runs edit on the state and writes it back, unless edit fails.
@@ -126,6 +129,9 @@ func (p *provider) zone(name string, use func(*Zone) error) error {
 }
 
 func (p *provider) Records(_ context.Context, name string) (sets []*adiv1.RecordSet, err error) {
+	if p.panics {
+		panic(Token)
+	}
 	err = p.zone(name, func(zone *Zone) error {
 		sets = zone.Sets
 		return nil

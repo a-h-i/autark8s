@@ -61,33 +61,39 @@ func TestAServingDriverOpensAnAccountOnce(t *testing.T) {
 }
 
 func TestAnAccountThatOpensSlowlyHoldsNoOtherUp(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		driver := stubDriver(nil, new(int))
-		driver.Open = func(ctx context.Context, _ map[string]any, credentials map[string]string) (Provider, error) {
-			if credentials["token"] == "slow" {
-				time.Sleep(5 * time.Second)
-			}
-			return &stub{}, nil
+	opening, release := make(chan struct{}), make(chan struct{})
+	driver := stubDriver(nil, new(int))
+	driver.Open = func(_ context.Context, _ map[string]any, credentials map[string]string) (Provider, error) {
+		if credentials["token"] == "slow" {
+			close(opening)
+			<-release
 		}
-		s := NewServer(driver)
-		list := func(token string) error {
+		return &stub{}, nil
+	}
+	s := NewServer(driver)
+	list := func(token string) <-chan error {
+		answer := make(chan error, 1)
+		go func() {
 			p := &adiv1.Provider{Credentials: map[string]string{"token": token}}
 			_, err := s.RecordsList(t.Context(), &adiv1.RecordsListRequest{Provider: p, Zone: "example.com"})
-			return err
-		}
-		opened := make(chan error, 1)
-		go func() { opened <- list("slow") }()
-		synctest.Wait()
-		quick := make(chan error, 1)
-		start := time.Now()
-		go func() { quick <- list("quick") }()
-		if err := <-quick; err != nil || time.Since(start) != 0 {
-			t.Errorf("the other account answers %v after %s, want at once", err, time.Since(start))
-		}
-		if err := <-opened; err != nil {
+			answer <- err
+		}()
+		return answer
+	}
+	slow := list("slow")
+	<-opening
+	select {
+	case err := <-list("quick"):
+		if err != nil {
 			t.Error(err)
 		}
-	})
+	case <-time.After(5 * time.Second):
+		t.Error("the other account waits for the slow one")
+	}
+	close(release)
+	if err := <-slow; err != nil {
+		t.Error(err)
+	}
 }
 
 // slow is a provider that answers only once its call is stopped.

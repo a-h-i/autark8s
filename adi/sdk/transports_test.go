@@ -335,6 +335,28 @@ func TestServeSocket(t *testing.T) {
 	})
 }
 
+func TestAPanicIsAnInternalErrorOfItsCallAlone(t *testing.T) {
+	for transport, connect := range transports {
+		t.Run(transport, func(t *testing.T) {
+			healthy, _ := account(t)
+			broken := proto.CloneOf(healthy)
+			broken.Settings.Fields["panics"] = structpb.NewBoolValue(true)
+			driver := adiv1.NewDriverClient(connect(t))
+			_, err := driver.RecordsList(t.Context(), &adiv1.RecordsListRequest{Provider: broken, Zone: zone})
+			var failure *sdk.Error
+			if !errors.As(err, &failure) || failure.Code != sdk.Internal || failure.Retryable || !strings.Contains(failure.Message, "records-list") {
+				t.Errorf("got %v, want an internal error that names records-list", err)
+			}
+			if strings.Contains(err.Error(), fake.Token) {
+				t.Error("the error holds what the driver panicked with")
+			}
+			if _, err := driver.RecordsList(t.Context(), &adiv1.RecordsListRequest{Provider: healthy, Zone: zone}); err != nil {
+				t.Errorf("the next call: %v", err)
+			}
+		})
+	}
+}
+
 func TestExecClientOnADriverThatBreaksTheProtocol(t *testing.T) {
 	for name, tc := range map[string]struct{ script, want string }{
 		"no ADI error":   {"echo ignored >&2; echo boom >&2; exit 3", "exit status 3, with no ADI error: boom"},

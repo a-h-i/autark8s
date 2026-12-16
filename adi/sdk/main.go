@@ -11,9 +11,13 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"net"
 	"os"
 	"os/signal"
+	"path"
+	"runtime"
+	"runtime/debug"
 	"strings"
 	"syscall"
 	"time"
@@ -129,7 +133,7 @@ func serve(ctx context.Context, driver Driver, socket string) error {
 	if err != nil {
 		return err
 	}
-	grpcServer := grpc.NewServer(grpc.MaxRecvMsgSize(MaxMessage))
+	grpcServer := grpc.NewServer(grpc.MaxRecvMsgSize(MaxMessage), grpc.UnaryInterceptor(recovered))
 	adiv1.RegisterDriverServer(grpcServer, NewServer(driver))
 	served := make(chan error, 1)
 	go func() { served <- grpcServer.Serve(listener) }()
@@ -142,6 +146,25 @@ func serve(ctx context.Context, driver Driver, socket string) error {
 	defer force.Stop()
 	grpcServer.GracefulStop()
 	return nil
+}
+
+// recovered turns a panic into an Internal error of its call. What the driver panicked with goes nowhere but a runtime
+// error's text to the log, since it could hold a credential.
+func recovered(ctx context.Context, request any, info *grpc.UnaryServerInfo, handle grpc.UnaryHandler) (response any, err error) {
+	defer func() {
+		cause := recover()
+		if cause == nil {
+			return
+		}
+		operation := Operation(path.Base(info.FullMethod))
+		what := fmt.Sprintf("a %T", cause)
+		if known, ok := cause.(runtime.Error); ok {
+			what = known.Error()
+		}
+		log.Printf("%s panicked: %s\n%s", operation, what, debug.Stack())
+		response, err = nil, Errorf(Internal, "the driver broke in %s; its log says where", operation)
+	}()
+	return handle(ctx, request)
 }
 
 // listen opens the socket for this user alone, over one that a stopped driver left behind.
