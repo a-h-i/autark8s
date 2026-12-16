@@ -19,7 +19,12 @@ if [[ $(package_format "$2") == deb ]]; then
   mapfile -t names < <(for deb in "${debs[@]}"; do dpkg-deb --field "$deb" Package; done)
   apt-get -qq update
   apt-get -qq -y install "${debs[@]/#/./}"
-  dpkg --verify "${names[@]}"
+  # It exits 0 whatever it finds.
+  changed=$(dpkg --verify "${names[@]}")
+  [[ -z $changed ]] || {
+    echo "FAIL $1, $2 $3: installed files differ from the package's: $changed"
+    exit 1
+  }
   apt-get -qq -y purge "${names[@]}"
   if left=$(dpkg-query --show "${names[@]}" 2>/dev/null); then
     echo "FAIL $1, $2 $3: still installed: $left"

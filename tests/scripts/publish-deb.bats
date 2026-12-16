@@ -14,7 +14,8 @@ setup_file() {
   mkdir -p "$repo/packaging/build"
   fixture=$(mktemp -d "$repo/packaging/build/publish-deb-test.XXXXXX")
   echo "$fixture" >"$BATS_FILE_TMPDIR/fixture"
-  # v1 and v2 are two versions of the unit's deb, and other has another deb under v1's file name.
+  # v1 and v2 are two versions of the unit's deb, other has another deb under v1's file name, and changed is v1 with a
+  # script that changes the installed file.
   for version in v1 v2 other; do
     mkdir -p "$fixture/$version/packaging"
     cp -R "$BATS_TEST_DIRNAME/fixtures/deb-unit" "$fixture/$version/packaging/unit"
@@ -38,6 +39,11 @@ setup_file() {
     for version in v1 v2 other; do
       (cd "$version" && /src/packaging/build-deb unit out)
     done
+    mkdir -p changed/out
+    dpkg-deb --raw-extract v1/out/publish-test_1_all.deb changed/deb
+    printf "#!/bin/sh\necho changed >/usr/share/publish-test/greeting\n" >changed/deb/DEBIAN/postinst
+    chmod 755 changed/deb/DEBIAN/postinst
+    dpkg-deb --root-owner-group --build changed/deb changed/out/publish-test_1_all.deb
   ' bash "/src/${fixture#"$repo"/}" >"$BATS_FILE_TMPDIR/fixture.log" 2>&1 || {
     cat "$BATS_FILE_TMPDIR/fixture.log" >&2
     return 1
@@ -55,7 +61,7 @@ setup() {
   fixture=$(cat "$BATS_FILE_TMPDIR/fixture")
   tree=$fixture/tree-$BATS_TEST_NUMBER
   mkdir -p "$tree/packaging/unit" "$tree/images/debian-build-tools" "$tree/bucket"
-  cp "$repo"/packaging/{lib.sh,releases,publish-deb,sign-suite,verify-suite} "$tree/packaging/"
+  cp "$repo"/packaging/{lib.sh,releases,publish-deb,sign-suite,test-install,verify-suite} "$tree/packaging/"
   cp "$BATS_TEST_DIRNAME/fixtures/deb-unit/unit.yaml" "$tree/packaging/unit/"
   cp "$fixture/key.asc" "$tree/packaging/autark8s.asc"
   echo 'debian: [trixie]' >"$tree/packaging/distributions.yaml"
@@ -63,9 +69,9 @@ setup() {
   cat >"$tree/images/debian-build-tools/run" <<RUN
 #!/usr/bin/env bash
 [[ \$1 == --release ]] && shift 2
-base=()
-[[ \$1 != --base ]] || { base=(--base) && shift; }
-exec "$repo/images/debian-build-tools/run" "\${base[@]}" bash -c 'cd "\$1" && shift && exec "\$@"' bash "/src/${tree#"$repo"/}" "\$@"
+options=()
+while [[ \$1 == --base || \$1 == --root ]]; do options+=("\$1") && shift; done
+exec "$repo/images/debian-build-tools/run" "\${options[@]}" bash -c 'cd "\$1" && shift && exec "\$@"' bash "/src/${tree#"$repo"/}" "\$@"
 RUN
   chmod +x "$tree/images/debian-build-tools/run"
   PACKAGE_SIGNING_KEY=$(cat "$fixture/key.sec")
@@ -183,6 +189,16 @@ AWS
   [ "$status" -eq 0 ]
   [[ $output == *"publish-test_1_all.deb is published with other contents; the published one stays"* ]]
   [[ $(sums bucket) == "$before" ]]
+}
+
+@test "test-install passes a package that installs and purges, and fails one whose installed file is not the package's" {
+  built v1
+  run images/debian-build-tools/run --root packaging/test-install unit debian trixie
+  [ "$status" -eq 0 ]
+  built changed
+  run images/debian-build-tools/run --root packaging/test-install unit debian trixie
+  [ "$status" -eq 1 ]
+  [[ $output == *"FAIL unit, debian trixie: "*"/usr/share/publish-test/greeting"* ]]
 }
 
 @test "a run that stops at any upload leaves a suite apt takes, and the next one completes it" {
