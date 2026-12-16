@@ -64,5 +64,5 @@ In CI, each unit has a workflow, `<unit>-pkg-check.yaml`, which runs `check-unit
 ## Add a unit
 
 1. Make its folder: the spec, what it packages, `unit.yaml`, a `sources` when its sources are made from the repository, which runs in the image with the folder to write them to, and a `test` when an install and an erase don't cover it. `test` runs as root in the image, with the distribution and the release as arguments.
-2. Copy the workflow of a unit like it to `.github/workflows/<unit>-pkg-check.yaml`, and set the unit and its paths. Add the file to the `self-repository` list in `.github/zizmor.yml`.
+2. Copy the workflow of a unit like it to `.github/workflows/<unit>-pkg-check.yaml`, and set the unit and its paths: its folder, and every other file its packages are built from, since a publish builds every unit and one that doesn't build stops them all. Add the file to the `self-repository` list in `.github/zizmor.yml`.
 3. Call it from `ci.yaml`, in `changes`, a job and `gate`, and from `rpm-publish.yaml`, in `changes`, a job named as the unit and the `needs` of `publish`. Until then `rpm-publish.yaml` publishes nothing, for any unit (`require-checks`).

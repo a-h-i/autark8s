@@ -61,12 +61,16 @@ runs() {
   [[ $(checks) == "selinux host" ]]
 }
 
-@test "a change to the dev platform's package or to Go's pin runs its check alone, and one to the dev platform none" {
-  change packaging/autark8s-dev/autark8s-dev.spec
-  [[ $(checks) == "autark8s-dev" ]]
-  change mise.toml
-  [[ $(checks) == "autark8s-dev" ]]
-  change dev-platform/cmd/autark8s-dev/main.go
+@test "a change to what the dev platform's package is built from runs its check alone" {
+  for file in packaging/autark8s-dev/autark8s-dev.spec mise.toml LICENSE dev-platform/cmd/autark8s-dev/main.go dev-platform/go.sum \
+    dev-platform/systemd/autark8s-dev-netd.service dev-platform/new-folder/new.go; do
+    change "$file"
+    [[ $(checks) == "autark8s-dev" ]]
+  done
+}
+
+@test "a change to the dev platform's live proofs or its README runs no package's check" {
+  change dev-platform/tests/net-live/run dev-platform/tests/ca-live/cahelper/main.go dev-platform/README.md
   [[ -z $(checks) ]]
 }
 

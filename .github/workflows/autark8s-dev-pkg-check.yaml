@@ -1,6 +1,5 @@
 name: autark8s-dev-pkg-check
-# Checks the dev platform's package (packaging/autark8s-dev). A change to dev-platform/ alone does not run it: the
-# package is built when the version in its spec changes. mise.toml holds the version of Go it is built with.
+# Checks the dev platform's package (packaging/autark8s-dev). It is built from dev-platform/, with Go at mise.toml's version.
 on:
   workflow_call:
 permissions:
@@ -9,6 +8,10 @@ env:
   # The files that run this check, in the form of on.push.paths; scripts/changed-workflows reads them for ci.yaml and rpm-publish.yaml.
   PKG_CHECK_TRIGGER_PATHS: |
     packaging/autark8s-dev/**
+    dev-platform/**
+    !dev-platform/tests/**
+    !dev-platform/README.md
+    LICENSE
     packaging/*
     images/*-build-tools/**
     mise.toml

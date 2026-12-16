@@ -669,8 +669,10 @@ Built for Fedora: [packaging/autark8s-dev/](../../../packaging/autark8s-dev/). T
 - **Decided (Ahmed):** it is released as the repository's other packages are: a new version in its spec, merged to `main`, is built, signed with the packages' key and published, apart from an autark8s release. A package whose file name the repository holds is never replaced. (2026-12-16)
 - **Decided (Ahmed, on the lead's recommendation):** its RPM is built from a spec, as the others are, and its deb with Debian's own tools, not by a tool that writes both formats from one definition. (2026-12-16)
   - **Why:** the distributions' own tools proved better for support and for what a package can do (Ahmed, from the RPMs). Lint, the install test and publishing are shared with the other packages.
-- **Decided (Ahmed):** a package is built and published when the version in its spec changes, not at each change to what it holds. This is the rule for every package of the repository. (2026-12-16)
-  - **Cost:** a change that breaks a package's build shows at its next version, in that pull request, before anything is published.
+- **Decided (Ahmed):** a package is published when the version in its spec changes, not at each change to what it holds. This is the rule for every package of the repository. (2026-12-16)
+- **Decided (Ahmed):** a package's check also runs on a change to what the package is built from: the dev platform's on a change to `dev-platform/`, but for its live proofs and its README. (2026-12-16)
+  - **Why:** a publish builds every unit each time, so a change that breaks one package's build would stop the publishing of the others.
+  - **Cost:** a pull request that changes the dev platform's code also builds and tests its package.
 
 - **Decided (Ahmed, on the lead's recommendation):** the package turns the engine's socket on for every user: its user units are the system's, and a user's first `autark8s-dev` command starts their engine. (2026-12-16)
   - **Cost:** a socket at rest in the session of a user who never uses the dev platform. No process runs for them.
