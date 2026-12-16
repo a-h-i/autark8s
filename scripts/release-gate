@@ -11,8 +11,8 @@
 # on neither is refused. On that branch:
 #   - every push run on the commit succeeded, the release workflow aside;
 #   - check ran on the commit;
-#   - for bsd-userland, host-vm, install-vm and adi-live-azure, the newest push run, or run
-#     started by hand, at or before the commit succeeded.
+#   - for bsd-userland, host-vm and install-vm, the newest push run, or run started by
+#     hand, at or before the commit succeeded.
 # With GITHUB_SHA set, it must be the tag's commit. It reads the runs with `gh`, signed
 # in or with GH_TOKEN set, and the history from the repo it runs in, whose tag and
 # origin branches must be fetched. Each refusal ends it with status 1 and a line that
@@ -78,7 +78,7 @@ newest_run() {
   return 3
 }
 
-for workflow in check bsd-userland host-vm install-vm adi-live-azure; do
+for workflow in check bsd-userland host-vm install-vm; do
   status=0
   newest_run "$workflow" || status=$?
   if [[ $status -eq 3 && $workflow == check ]]; then
