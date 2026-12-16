@@ -17,7 +17,7 @@ talosctl = "1.14.7"
 sops = "3.13.3"
 age = "1.4.0"
 # yq reads YAML and JSON in the scripts and the checks.
-yq = "4.54.3"
+yq = "4.55.1"
 # jv validates the topology files against share/schemas/ (the topology-schema check).
 "aqua:santhosh-tekuri/jsonschema" = "6.0.3"
 # gitleaks scans for secrets (the gitleaks check).
