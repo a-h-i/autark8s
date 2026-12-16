@@ -8,6 +8,7 @@ on:
     paths:
       - cli/**
       - dev-platform/**
+      - adi/**
       - scripts/diagrams/**
       - scripts/playbook-docs/**
       - scripts/go-coverage
