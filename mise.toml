@@ -40,6 +40,7 @@ zizmor = "1.33.1"
 
 [tasks.check]
 description = "Run the checks in parallel"
+depends = ["setup"]
 run = [{ tasks = ["check-platform", "check-fixture", "schema-lint", "lint-go", "lint-shell", "lint-workflows"] }]
 
 [tasks.check-platform]
@@ -217,6 +218,7 @@ run = [
 # fixtures, never on the real tree.
 [tasks.pre-push]
 description = "Run the static checks, the script tests, the Go tests and the Python unit tests in parallel"
+depends = ["setup"]
 run = [{ tasks = ["check", "test", "test-go", "test-python"] }]
 
 # `mise run check-bsd`: the static checks and the script tests on BSD tools,
