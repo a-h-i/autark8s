@@ -37,14 +37,14 @@ func (w *world) ownNetwork(unit string) *OwnNetwork {
 	return nil
 }
 
-// refusesNames fails the test unless the CA of a namespace's ACME service signs for none of the names, whoever proved them.
+// refusesNames fails the test unless a namespace's ACME service itself refuses each name, whoever proved it.
 func (w *world) refusesNames(namespace string, names ...string) {
 	w.t.Helper()
 	w.containers.mu.Lock()
 	defer w.containers.mu.Unlock()
 	ct := w.containers.units[serviceUnit(namespace, protocol.ServiceACME)].container
 	for _, name := range names {
-		if err := stepNames(ct, []string{name}); err == nil || !strings.Contains(err.Error(), "name constraint") && !strings.Contains(err.Error(), "is excluded by constraint") && !strings.Contains(err.Error(), "is not permitted by any constraint") {
+		if err := stepNames(ct, []string{name}); err == nil || !strings.Contains(err.Error(), "not under the namespace's suffix") {
 			w.t.Errorf("the ACME service of %s does not refuse %s: %v", namespace, name, err)
 		}
 	}
@@ -368,7 +368,7 @@ func TestACertificateNeedsAZoneOfTheNamespaceAndItsACMEService(t *testing.T) {
 	}
 }
 
-func TestTheACMEServicesOwnCASignsForNoNameOutsideItsNamespacesSuffix(t *testing.T) {
+func TestTheACMEServiceItselfRefusesNamesOutsideItsNamespacesSuffix(t *testing.T) {
 	w := newWorld(t)
 	w.mustCreate("dev", "198.51.100.1/24")
 	w.mustCreate("ops", "203.0.113.1/24")
@@ -376,7 +376,7 @@ func TestTheACMEServicesOwnCASignsForNoNameOutsideItsNamespacesSuffix(t *testing
 	w.startACME("dev")
 	w.mustCertify("dev", devSuffix, "*."+devSuffix, "a.b.c."+devSuffix)
 	w.refusesNames("dev", "web."+suffixOf("ops"), suffixOf("ops"), "evil"+devSuffix, strings.TrimPrefix(devSuffix, "dev."), "*."+strings.TrimPrefix(devSuffix, "dev."),
-		fmt.Sprintf("web.dev.u%d.autark8s.internal", os.Getuid()+1), "internal", "*.internal", "example.com", "198.51.100.1")
+		fmt.Sprintf("web.dev.u%d.autark8s.internal", os.Getuid()+1), "internal", "*.internal", "example.com", "198.51.100.1", "web."+devSuffix+".")
 }
 
 func TestTheACMEServiceIsOnItsDNSServicesOwnNetworkWheneverItRuns(t *testing.T) {

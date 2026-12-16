@@ -309,7 +309,7 @@ answer_for() {
 }
 
 # itself_refuses <zone> [name]: the service refuses a name of a zone, web.<zone> unless given, whose challenge is valid,
-# and logs that the limit of its CA is the reason.
+# and logs the reason.
 itself_refuses() {
   local name=${2:-web.$1}
   answer_for "$1" && refuses_proven "$1" "$name" && logged "$name"
@@ -322,9 +322,9 @@ refuses_proven() {
   helper refused "$directory" "${a_gateway%/*}:$dns_port" "$zone" "$work/$a.tsig" "$@"
 }
 
-# logged <name>: the service logged that the limit of its CA keeps a name out.
+# logged <name>: the service logged that a name is not its namespace's, or not in the limit of the CAs above.
 logged() {
-  grep -oF -m 1 "\"$1\\\" is not permitted by any constraint" < <(journalctl --user --no-pager -o cat --since -20s -u "autark8s-dev-acme-$a.service")
+  grep -oF -m 1 -e "$1 is not under the namespace's suffix" -e "$1\\\" is not permitted by any constraint" < <(journalctl --user --no-pager -o cat --since -20s -u "autark8s-dev-acme-$a.service")
 }
 
 # key_file <namespace>: writes the TSIG key `service show` prints to a file of the run's alone.

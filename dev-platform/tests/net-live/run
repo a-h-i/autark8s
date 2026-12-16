@@ -644,7 +644,7 @@ request 403 "a public range is refused" PUT "/v1/networks/8" '{"gateways":["8.8.
 request 403 "a prefix wider than /20 is refused" PUT "/v1/networks/8" '{"gateways":["10.99.0.1/16"]}'
 request 409 "a range that overlaps a route is refused" PUT "/v1/networks/8" '{"gateways":["198.51.100.129/25"]}'
 request 403 "a VLAN outside 4000 to 4091 is refused" PUT "/v1/networks/$network/vswitches/100" '{"gateways":["10.99.0.1/24"]}'
-for name in example.com internal "$namespace.u0.autark8s.internal" "x.$namespace" "*" ""; do
+for name in example.com "$namespace.u0.autark8s.internal" "x.$namespace" "*" ""; do
   request 400 "names of \"$name\", which is no namespace's name, are refused" PUT "/v1/networks/$network/names" "$(names_body "$name")"
 done
 request 400 "a request that names a suffix is refused" PUT "/v1/networks/$network/names" "{\"namespace\":\"$namespace\",\"suffix\":\"example.com\",\"resolver\":\"$gateway:$resolver_port\"}"

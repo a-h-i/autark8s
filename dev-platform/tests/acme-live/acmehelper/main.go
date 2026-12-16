@@ -9,7 +9,6 @@
 //	acmehelper issue <directory> <server> <zone> <key file> <out> <name...>   get a certificate, proving each name with nsupdate; write <out>.pem and <out>.key
 //	acmehelper unproven <directory> <name...>                                 ask for a certificate and write no record; fail when one is issued
 //	acmehelper refused <directory> <server> <zone> <key file> <name...>       prove each name, and fail unless the service then refuses the certificate; email:<address>, uri:<uri> and ip:<address> are in the request alone, not in the order
-//	acmehelper declined <directory> <name>                                    fail unless the service refuses the order for a name
 //	acmehelper takeover <directory> <seconds> <name> <address...>             answer on each address as another user would, and ask for a certificate over and over; fail when one is issued, a challenge is looked up there, or no query came at all
 //	acmehelper enter <pid>                                                    open the network of a process, as entering it takes
 //	acmehelper register <directory> <account>                                 make an account, and write its key to <account>
@@ -60,8 +59,6 @@ func main() {
 		err = unproven(ctx, args[1], args[2:])
 	case len(args) >= 6 && args[0] == "refused":
 		err = refused(ctx, args[1], records{server: args[2], zone: args[3], key: args[4]}, args[5:])
-	case len(args) == 3 && args[0] == "declined":
-		err = declined(ctx, args[1], args[2])
 	case len(args) >= 5 && args[0] == "takeover":
 		var seconds int
 		if seconds, err = strconv.Atoi(args[2]); err == nil {
@@ -314,19 +311,6 @@ func refused(ctx context.Context, directory string, zone records, names []string
 		return fmt.Errorf("the names were not proven, so their refusal shows nothing: %w", err)
 	}
 	fmt.Printf("every challenge is valid, and the certificate is refused: %v\n", err)
-	return nil
-}
-
-// declined asks for an order the service must not take.
-func declined(ctx context.Context, directory, name string) error {
-	client, _, err := account(ctx, directory)
-	if err != nil {
-		return fmt.Errorf("no account: %w", err)
-	}
-	if _, err := client.AuthorizeOrder(ctx, identifiers([]string{name})); err == nil {
-		return fmt.Errorf("the service took an order for %s", name)
-	}
-	fmt.Println("the order is refused")
 	return nil
 }
 

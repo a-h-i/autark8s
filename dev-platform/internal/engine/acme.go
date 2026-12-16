@@ -59,9 +59,12 @@ func acmeAddress(ns namespaceRecord) netip.AddrPort {
 	return netip.AddrPortFrom(ns.Gateways[0].Addr(), ACMEPort)
 }
 
+// acmeName is the name of the ACME service under a suffix.
+func acmeName(suffix string) string { return acmeLabel + "." + suffix }
+
 // acmeServer is how the engine reaches a namespace's ACME service, under a root.
 func (e *Engine) acmeServer(ns namespaceRecord, root []byte) ACMEServer {
-	return ACMEServer{At: acmeAddress(ns), Name: acmeLabel + "." + e.suffix(ns.Name), Root: root}
+	return ACMEServer{At: acmeAddress(ns), Name: acmeName(e.suffix(ns.Name)), Root: root}
 }
 
 // acmeResolver is where step-ca sends every lookup: the DNS service on the network they share. On any other network it
@@ -83,20 +86,27 @@ func acmeContainer(folder string, ns namespaceRecord) Container {
 	}
 }
 
-// acmeTemplate makes step-ca's certificates for servers alone. step-ca's own template adds client authentication, which the
-// CAs above do not allow and Java does not hold them to.
-const acmeTemplate = `{"subject": {{ toJson .Subject }}, "sans": {{ toJson .SANs }}, "keyUsage": ["digitalSignature"], "extKeyUsage": ["serverAuth"]}`
+// acmeTemplate makes step-ca's certificates for servers alone, and for names that are the namespace's suffix or under it:
+// it fails for any other, and step-ca then signs nothing. step-ca holds a name to the limits of its whole chain together,
+// so that of the CAs above, the user's suffix, is the one it applies.
+const acmeTemplate = `{{- $suffix := %q }}
+{{- range .SANs }}
+{{- $name := lower .Value }}
+{{- if not (and (eq .Type "dns") (or (eq $name $suffix) (hasSuffix (print "." $suffix) $name))) }}{{ fail (print .Value " is not under the namespace's suffix") }}{{ end }}
+{{- end }}
+{"subject": {{ toJson .Subject }}, "sans": {{ toJson .SANs }}, "keyUsage": ["digitalSignature"], "extKeyUsage": ["serverAuth"]}
+`
 
-// acmeConfig is step-ca's configuration: one provisioner, which issues after a DNS-01 challenge alone and renews
-// nothing, the name its own endpoint's certificate is for, and neither an admin API nor a password.
-func acmeConfig(name string) (string, error) {
+// acmeConfig is step-ca's configuration: one provisioner, which issues after a DNS-01 challenge alone, for names under the
+// suffix alone, and renews nothing, the name its own endpoint's certificate is for, and neither an admin API nor a password.
+func acmeConfig(suffix string) (string, error) {
 	lifetime := certificateLifetime.String()
 	text, err := json.MarshalIndent(map[string]any{
 		"root":     acmeConfDir + "/" + acmeRootFile,
 		"crt":      acmeConfDir + "/ca.pem",
 		"key":      acmeConfDir + "/ca-key.pem",
 		"address":  fmt.Sprintf(":%d", ACMEPort),
-		"dnsNames": []string{name},
+		"dnsNames": []string{acmeName(suffix)},
 		"logger":   map[string]any{"format": "text"},
 		"db":       map[string]any{"type": "badgerv2", "dataSource": acmeDataDir},
 		"authority": map[string]any{"provisioners": []any{map[string]any{
@@ -104,7 +114,7 @@ func acmeConfig(name string) (string, error) {
 			"name":       acmeProvisioner,
 			"challenges": []string{"dns-01"},
 			"claims":     map[string]any{"defaultTLSCertDuration": lifetime, "maxTLSCertDuration": lifetime, "disableRenewal": true},
-			"options":    map[string]any{"x509": map[string]any{"template": acmeTemplate}},
+			"options":    map[string]any{"x509": map[string]any{"template": fmt.Sprintf(acmeTemplate, suffix)}},
 		}}},
 	}, "", "  ")
 	return string(text) + "\n", err
@@ -112,8 +122,8 @@ func acmeConfig(name string) (string, error) {
 
 // acmeFiles are the configuration folder's files, by name: ca.pem holds the service's CA, then the engine's, so that
 // every chain step-ca sends ends below the root.
-func acmeFiles(name string, rec serviceRecord, ca caRecord) (map[string]string, error) {
-	config, err := acmeConfig(name)
+func acmeFiles(suffix string, rec serviceRecord, ca caRecord) (map[string]string, error) {
+	config, err := acmeConfig(suffix)
 	if err != nil {
 		return nil, err
 	}
@@ -201,7 +211,7 @@ func (e *Engine) acmeStart(ctx context.Context, ns namespaceRecord, restart bool
 		return err
 	}
 	server := e.acmeServer(ns, ca.Root)
-	files, err := acmeFiles(server.Name, rec, ca)
+	files, err := acmeFiles(e.suffix(ns.Name), rec, ca)
 	if err != nil {
 		return err
 	}
