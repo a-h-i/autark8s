@@ -170,7 +170,7 @@ run = "shfmt -f {{ task_source_files() | join(sep=' ') }} | xargs shellcheck"
 # `mise run lint-workflows`: actionlint and zizmor on the GitHub workflows, only when one changed since its last run.
 [tasks.lint-workflows]
 description = "Lint the GitHub workflows (actionlint, zizmor)"
-sources = [".github/workflows/**", ".github/actions/**", ".github/zizmor.yml"]
+sources = [".github/workflows/**", ".github/actions/**", ".github/zizmor.yml", ".github/actionlint.yaml"]
 run = ["actionlint .github/workflows/*.yaml", "zizmor --offline --quiet --config .github/zizmor.yml .github/"]
 
 [tasks.format-python]

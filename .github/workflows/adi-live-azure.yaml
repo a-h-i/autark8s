@@ -1,20 +1,34 @@
-name: adi-live
-# The Azure DNS driver's live test, on a throwaway zone in a sandbox subscription, each night at main's head.
+name: adi-live-azure
+# The Azure DNS driver's live test, on a throwaway zone in a sandbox subscription, when the ADI schema, the SDK or this
+# driver changes: another driver's live test is a workflow of its own. Each run's zone has a random name, and its grants are on that zone.
 # It logs in with the job's OIDC token, which the sandbox's service principal trusts for the environment adi-live.
+# That environment's protection rules decide whether a pull request's run waits for an approval.
 # The environment's variables name the account: AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_SUBSCRIPTION_ID and
 # ADI_AZURE_RESOURCE_GROUP. With one unset, the job passes and tests nothing.
-# The release gate does not read it.
+# The release gate reads the run of a push to main, as it does every push run.
 on:
-  schedule:
-    - cron: "17 3 * * *"
+  pull_request:
+    paths: &paths
+      - adi/proto/**
+      - adi/sdk/**
+      - adi/drivers/azure/**
+      - adi/go.mod
+      - adi/go.sum
+      - .github/workflows/adi-live-azure.yaml
+  push:
+    branches: [main]
+    paths: *paths
   workflow_dispatch:
 permissions:
   contents: read
-# Two runs would share Azure's request limits.
+# One run at a time, and every waiting one keeps its turn: a cancelled run would leave its zone, or block a release.
 concurrency:
-  group: adi-live
+  group: adi-live-azure
+  queue: max
 jobs:
   azure:
+    # GitHub gives a fork's pull request no OIDC token.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment: adi-live
