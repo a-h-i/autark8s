@@ -134,14 +134,16 @@ A request that succeeds answers 200 with what it made, or 204 with nothing. Any 
 | A namespace's names | The resolver and the namespace's suffix on that interface, in systemd-resolved. Only names under the suffix go to the resolver                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | A trusted root      | The anchor `autark8s-dev-uid-<uid>`, in PEM, readable by every user: on Fedora `/etc/pki/ca-trust/source/anchors/autark8s-dev-uid-<uid>.pem`, then `update-ca-trust extract`; on Debian and Ubuntu `/usr/local/share/ca-certificates/autark8s-dev-uid-<uid>.crt`, then `update-ca-certificates --fresh`. A request to make a root writes the new root in place of the caller's last one and rebuilds the bundle; a removal rebuilds it when the anchor was there or the bundle still holds the user's root, so a removal cut off is finished by its repeat. Each checks the bundle after |
 
-- **What marks a link as the daemon's** is its alias, which `ip link show` prints: `autark8s-dev link uid=1000 namespace=dev netns=4026533210`, with the owner and the network namespace it leads into. Only root can set an alias. The daemon touches no interface without one.
-- **The workstation forwards nothing for a namespace.** There is no NAT and no table of rules, and Docker's and firewalld's rules are left alone. On the link the daemon sets strict reverse-path filtering (`rp_filter=1`), which drops what comes from an address that is not routed there, and turns off forwarding, redirects and IPv6. It checks each setting after it. `/etc/sysctl.d/60-autark8s-dev.conf` names the same settings, so applying the workstation's sysctl files again leaves them.
+- **What marks a link as the daemon's** is its alias, which `ip link show` prints: `autark8s-dev link uid=1000 namespace=dev netns=4026533210`, with the owner and the network namespace it leads into. Only root can set an alias. The daemon touches no interface without one, but for a veth with one of its own names and no alias: a daemon that ended between making a link and marking it left that, and the next request deletes it.
+- **The workstation forwards nothing to or from a namespace.** The daemon keeps one nftables table of its own, `inet autark8s_dev_links`, which drops every forwarded packet that comes from a link or leaves through one, over IPv4 and IPv6. A drop there is final, whatever Docker's and firewalld's rules say, and those are left alone. So only the workstation itself reaches a namespace over its link: another computer on its network, a libvirt guest and a container on a bridge of Docker's do not. The table is made with the first link and removed with the last one.
+- **`nft flush ruleset` takes that table away,** as stopping or reloading `nftables.service` does. `autark8s-dev namespace up <name>` puts it back.
+- **The link's own settings:** the daemon sets strict reverse-path filtering (`rp_filter=1`), which drops what comes from an address that is not routed there, and turns off forwarding, redirects and IPv6. It checks each setting after it. `/etc/sysctl.d/60-autark8s-dev.conf` names the same settings, so applying the workstation's sysctl files again leaves them.
 - **It refuses a link while the reverse-path filter is loose for every interface** (`net.ipv4.conf.all.rp_filter=2`), which would win over the link's own, and says what to run.
-- **It talks to the workstation through its own tools,** each with a fixed list of arguments and no shell: `ip`, `udevadm`, `resolvectl`, `update-ca-trust` and `update-ca-certificates`. They are found in `/usr/sbin`, `/usr/bin`, `/sbin` and `/bin` only.
+- **It talks to the workstation through its own tools,** each with a fixed list of arguments and no shell: `ip`, `nft`, `udevadm`, `resolvectl`, `update-ca-trust` and `update-ca-certificates`. They are found in `/usr/sbin`, `/usr/bin`, `/sbin` and `/bin` only.
 - **It tells the trust store by its tool and folder:** Fedora's when `update-ca-trust` and `/etc/pki/ca-trust/source/anchors` exist, Debian's and Ubuntu's when `update-ca-certificates` and `/usr/local/share/ca-certificates` do. With neither, or both, a root request is refused as `unsupported`, and nothing is changed.
 - **It writes no file but the system trust store's and its links' settings.** Its unit lets it write only `/proc/sys/net/ipv4/conf`, `/proc/sys/net/ipv6/conf` and the trust store's folders: `/etc/pki/ca-trust` and `/etc/pki/tls/certs`, or `/usr/local/share/ca-certificates` and `/etc/ssl/certs`.
 - **Any member of the group can have the workstation trust a root,** for every user of it: one the daemon makes, with no key left, whose one intermediate is for server authentication under the member's own names, `u<uid>.autark8s.internal`. What escapes that limit is under "What the limits do not hold" in the CA's section.
-- **Any member of the group can route a private or documentation range,** for every user of the workstation, when no route covers it yet.
+- **Any member of the group can route a private or documentation range,** for every user of the workstation, when no route covers it yet. A range is held by its route, so while what holds the namespace's network is down, another member can take it.
 - **A member of the group routes only names of their own,** for every user of the workstation, to a resolver in a network namespace of their own. A request names no domain, so a member can ask for no name of another user's, of a company's network or of the internet.
 
 ## The engine
@@ -600,7 +602,7 @@ systemctl --user stop autark8s-dev-net-<namespace>.service
 
 ## Install the network daemon by hand
 
-On Linux with systemd. Every step needs root.
+On Linux with systemd, systemd-resolved, iproute2 and nftables. Every step but the build needs root.
 
 1. Build the daemon, as yourself:
 
@@ -627,6 +629,8 @@ On Linux with systemd. Every step needs root.
    sudo systemctl daemon-reload
    sudo systemctl enable --now autark8s-dev-netd.socket
    ```
+
+   `/etc/sysctl.d/60-autark8s-dev.conf` keeps the links' settings when the workstation's sysctl files are applied again. It names every interface `a8s*`, so take it away with the daemon.
 
    On a workstation with SELinux, also run `sudo restorecon /usr/local/bin/autark8s-dev-netd`.
 
@@ -658,6 +662,10 @@ sudo rm /etc/systemd/system/autark8s-dev-netd.socket /etc/systemd/system/autark8
 sudo systemctl daemon-reload
 sudo groupdel autark8s-dev
 ```
+
+The third command also removes the links' sysctl settings, `/etc/sysctl.d/60-autark8s-dev.conf`.
+
+**When `sudo nft list tables` still shows `inet autark8s_dev_links`,** a namespace's network ended and was never removed. Remove the table with `sudo nft delete table inet autark8s_dev_links`.
 
 ## Prove the network daemon on a workstation
 
