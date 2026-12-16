@@ -51,20 +51,28 @@ func (s *server) provider(ctx context.Context, p *adiv1.Provider) (Provider, err
 		return nil, Errorf(InvalidArgument, "the provider can't be read")
 	}
 	sum := sha256.Sum256(key)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if provider, ok := s.open[sum]; ok {
-		return provider, nil
+	if opened, ok := s.opened(sum); ok {
+		return opened, nil
 	}
+	// Outside the lock: a login that takes long holds no other account up. Two calls at once can both open one.
 	provider, err := s.driver.Open(ctx, p.GetSettings().AsMap(), p.GetCredentials())
 	if err != nil {
 		return nil, err
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if len(s.open) >= maxOpen {
 		clear(s.open)
 	}
 	s.open[sum] = provider
 	return provider, nil
+}
+
+func (s *server) opened(sum [sha256.Size]byte) (Provider, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	provider, ok := s.open[sum]
+	return provider, ok
 }
 
 // on runs an operation, within its time limit, on the zone and provider a request names. A capability that is not empty

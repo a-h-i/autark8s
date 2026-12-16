@@ -60,6 +60,36 @@ func TestAServingDriverOpensAnAccountOnce(t *testing.T) {
 	}
 }
 
+func TestAnAccountThatOpensSlowlyHoldsNoOtherUp(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		driver := stubDriver(nil, new(int))
+		driver.Open = func(ctx context.Context, _ map[string]any, credentials map[string]string) (Provider, error) {
+			if credentials["token"] == "slow" {
+				time.Sleep(5 * time.Second)
+			}
+			return &stub{}, nil
+		}
+		s := NewServer(driver)
+		list := func(token string) error {
+			p := &adiv1.Provider{Credentials: map[string]string{"token": token}}
+			_, err := s.RecordsList(t.Context(), &adiv1.RecordsListRequest{Provider: p, Zone: "example.com"})
+			return err
+		}
+		opened := make(chan error, 1)
+		go func() { opened <- list("slow") }()
+		synctest.Wait()
+		quick := make(chan error, 1)
+		start := time.Now()
+		go func() { quick <- list("quick") }()
+		if err := <-quick; err != nil || time.Since(start) != 0 {
+			t.Errorf("the other account answers %v after %s, want at once", err, time.Since(start))
+		}
+		if err := <-opened; err != nil {
+			t.Error(err)
+		}
+	})
+}
+
 // slow is a provider that answers only once its call is stopped.
 type slow struct{ stub }
 
