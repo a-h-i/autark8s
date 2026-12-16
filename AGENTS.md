@@ -17,10 +17,7 @@ A change reaches an adopter only through a release they move to. Nothing here ru
 
 - **Root:** never run `sudo`, `su`, `run0` or `pkexec`. Give the person the exact command, then check the result once they have run it.
 - **Secrets:** never generate, write, decrypt, print or read the value of a secret, from a `*.sops.yaml`, a cluster or disk (`~/.ssh/`). The fixture and example projects' secret files are encrypted like an adopter's: create one with `autark8s-secret-skeleton`, never with an editor. Never run `ansible-inventory --list`: the inventory decrypts each host's secrets into it.
-- **Never force-push `main`.**
-- **Commit and push:**
-  - On `main`: only when asked.
-  - On any other branch: commit, push and open a pull request, each when you judge it is time.
+- **Commit and push:** work on a branch, never on `main`. Commit, push and open a pull request there when you judge it is time, without asking.
 
 ## Where to look
 
@@ -53,9 +50,8 @@ A script's header says what it does and how to call it. Read the header, not the
 - **Checks:**
   - While working, run the one that covers the change: `autark8s-check --root . --checks scripts/check.d --only <name>` for the platform's own files, `scripts/check-fixture --only <name>` for a project's, on the fixture, or `bats tests/scripts/<file>.bats`.
   - The pre-push hook runs every check and test on the tip of each pushed branch, one hook at a time on a machine. Don't run the full set by hand before each commit.
-  - The pre-commit hook refuses a commit whose staged files `mise run format` would change. It formats them in place: stage them and commit again.
   - Don't skip a hook with `--no-verify`. If it fails, fix the cause.
-  - A shared machine that relies on CI turns the pre-push hook off with `git config --global autark8s.prePush off`: there, run the check that covers the change, push, and read the pull request's checks.
+  - [CONTRIBUTING.md](CONTRIBUTING.md#setting-up) says what each hook does, and how a shared machine turns the pre-push hook off.
   - A test or a check covers the platform's own machinery, on fixtures. None asserts what one cluster or app was configured to do.
 - **Commit messages and pull request titles:** follow [CONTRIBUTING.md](CONTRIBUTING.md#commits-and-pull-requests).
 - **Breaking changes:** say when a change makes an adopter act to take the release, or makes their project, hosts or clusters behave differently after it, and what they must do.
