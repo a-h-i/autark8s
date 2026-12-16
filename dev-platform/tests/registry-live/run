@@ -464,7 +464,11 @@ networks_left() {
   done
 }
 
+# images_left: the images pulled through the first namespace's registry that Podman holds, and their IDs.
+images_left() { podman image ls --format '{{.Repository}} {{.ID}}' | grep -F "$host/"; }
+
 left_behind() {
+  images_left
   systemctl --user list-units --all --no-legend --plain 'autark8s-dev-registry-*' 'autark8s-dev-acme-*' 'autark8s-dev-dns-*' 'autark8s-dev-srv-*' | awk '{ print "unit " $1 }'
   podman ps -a --format 'container {{.Names}}' --filter name='^autark8s-dev-'
   networks_left
@@ -487,7 +491,7 @@ cleanup() {
   fi
   stop_engine
   podman rm --force --ignore registry-live-alone >/dev/null
-  podman image ls --format '{{.Repository}}@{{.Digest}}' | grep -F "$host/" | xargs -r podman image rm --force >/dev/null 2>&1
+  images_left | awk '{ print $2 }' | sort -u | xargs -r podman image rm --force >/dev/null 2>&1
   rm -f "$engine_socket"
   if [[ -n $made_server ]]; then systemctl --user stop "autark8s-dev-$made_server.service" 2>/dev/null; fi
   if [[ -z $(networks_left) ]]; then
