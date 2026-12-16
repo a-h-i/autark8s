@@ -6,6 +6,7 @@ A fix ships as a patch release of a minor line, such as `v0.1.2` for the line `v
 
 - **The newest minor line** gets security fixes and other fixes.
 - **An older minor line** gets security fixes and fixes for data loss until 90 days after the next minor line's first release. After that it gets none.
+- **A fix from upstream** reaches a line only while upstream still patches the version that line uses. When a project autark8s builds on, such as Kubernetes, Talos Linux or Cilium, fixes a problem only in a version an older line cannot take, the fix ships in a newer line.
 
 ## Reporting a vulnerability
 
