@@ -18,7 +18,7 @@ import (
 )
 
 // ServiceHost is what the engine runs a namespace's services with: their containers, their files, the check that a
-// DNS service answers, the commands it runs on a Git service, and the requests it sends an ACME, a DNS and an S3 service and a registry.
+// DNS service answers, the commands it runs on a Git service, and the requests it sends an ACME, a DNS, an S3 and an OIDC service and a registry.
 type ServiceHost struct {
 	Containers Containers
 	// Dir holds a folder for each namespace's services, with one for each kind inside.
@@ -35,6 +35,8 @@ type ServiceHost struct {
 	S3 S3Client
 	// Registry reaches a registry.
 	Registry RegistryClient
+	// OIDC reaches an OIDC service.
+	OIDC OIDCClient
 }
 
 // NewServiceHost runs services as Podman containers in units of the user's systemd session, with their files in a
@@ -42,7 +44,8 @@ type ServiceHost struct {
 func NewServiceHost(state, runtime string) ServiceHost {
 	dial := (&net.Dialer{}).DialContext
 	return ServiceHost{Containers: Podman{Runtime: runtime}, Dir: filepath.Join(state, "services"), Answers: dnsAnswers,
-		Git: dialGit, ACME: acmeHTTPS{}, Points: pointNames, S3: S3Client{Dial: dial}, Registry: RegistryClient{Dial: dial, Limit: registryReadyLimit}}
+		Git: dialGit, ACME: acmeHTTPS{}, Points: pointNames, S3: S3Client{Dial: dial}, Registry: RegistryClient{Dial: dial, Limit: registryReadyLimit},
+		OIDC: OIDCClient{Dial: dial}}
 }
 
 func checkKind(kind protocol.ServiceKind) error {
@@ -85,6 +88,8 @@ func serviceImage(kind protocol.ServiceKind) string {
 		return S3Image
 	case protocol.ServiceRegistry:
 		return RegistryImage
+	case protocol.ServiceOIDC:
+		return OIDCImage
 	}
 	return DNSImage
 }
@@ -100,6 +105,8 @@ func serviceName(kind protocol.ServiceKind) string {
 		return "S3"
 	case protocol.ServiceRegistry:
 		return "registry"
+	case protocol.ServiceOIDC:
+		return "OIDC"
 	}
 	return "DNS"
 }
@@ -202,6 +209,8 @@ func (e *Engine) comeUp(ctx context.Context, ns namespaceRecord, kind protocol.S
 		start = e.s3Start
 	case protocol.ServiceRegistry:
 		start = e.registryStart
+	case protocol.ServiceOIDC:
+		start = e.oidcStart
 	}
 	if failure = start(ctx, ns, restart); failure != nil {
 		failure = errors.Join(failure, e.services.Containers.Stop(ctx, serviceUnit(ns.Name, kind)))
@@ -381,7 +390,7 @@ func (e *Engine) removeService(ctx context.Context, name string, kind protocol.S
 // StartService starts a namespace's service, recording it first when it is missing and making its network first when
 // that is missing. A DNS service that runs reads its configuration again; a Git service that runs is synced with the
 // record. Starting the DNS service starts the ACME service the namespace has, and the other way round; starting the S3
-// service or the registry starts the ACME service first, and makes it when the namespace has none, which the answer says.
+// service, the registry or the OIDC service starts the ACME service first, and makes it when the namespace has none, which the answer says.
 func (e *Engine) StartService(ctx context.Context, name string, kind protocol.ServiceKind) (protocol.Service, error) {
 	if err := checkName(name); err != nil {
 		return protocol.Service{}, err
@@ -464,8 +473,8 @@ func (e *Engine) StopService(ctx context.Context, name string, kind protocol.Ser
 }
 
 // RemoveService removes a namespace's Git service with its repositories and keys, its ACME service with its CA and
-// accounts, its S3 service with its buckets, key pair, certificate and names, or its registry with what it holds, its
-// credential, certificate and name. It refuses the DNS service, which goes with its namespace. A service the namespace does not hold is removed.
+// accounts, its S3 service with its buckets, key pair, certificate and names, its registry with what it holds, its
+// credential, certificate and name, or its OIDC service with its users, signing key, certificate and name. It refuses the DNS service, which goes with its namespace. A service the namespace does not hold is removed.
 func (e *Engine) RemoveService(ctx context.Context, name string, kind protocol.ServiceKind) error {
 	if err := checkName(name); err != nil {
 		return err
@@ -611,6 +620,18 @@ func (e *Engine) serviceView(ctx context.Context, name string, kind protocol.Ser
 		s.Credential = &protocol.Credential{User: registryUser(name)}
 		if secret {
 			s.Credential.Password = rec.Secret
+		}
+		s.CertificateEnds, err = e.certificateEnds(ctx, name, kind)
+		return s, err
+	}
+	if kind == protocol.ServiceOIDC {
+		s.Address, s.Issuer = oidcAddress(ns).String(), oidcIssuerURL(e.suffix(name))
+		ca, found, err := e.store.ca(ctx)
+		if err != nil {
+			return protocol.Service{}, err
+		}
+		if found {
+			s.Root = certificatePEM(ca.Root)
 		}
 		s.CertificateEnds, err = e.certificateEnds(ctx, name, kind)
 		return s, err

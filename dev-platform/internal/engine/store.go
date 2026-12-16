@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
@@ -126,6 +127,15 @@ var migrations = []string{
 		intermediate BLOB NOT NULL,
 		root         BLOB NOT NULL,
 		state        TEXT NOT NULL CHECK (state IN ('held', 'removing'))
+	) STRICT;`,
+	`CREATE TABLE oidc_users (
+		namespace TEXT NOT NULL,
+		kind      TEXT NOT NULL CHECK (kind = 'oidc'),
+		name      TEXT NOT NULL,
+		roles     TEXT NOT NULL,
+		email     TEXT NOT NULL,
+		PRIMARY KEY (namespace, name),
+		FOREIGN KEY (namespace, kind) REFERENCES services (namespace, kind) ON DELETE CASCADE
 	) STRICT;`,
 }
 
@@ -635,8 +645,8 @@ type serviceRecord struct {
 	Namespace string
 	Kind      protocol.ServiceKind
 	// Secret is the DNS service's TSIG secret, the seed of the Git service's admin key, or the key of the ACME service's
-	// CA in PKCS #8 DER, each in base64, or the S3 service's secret key or the registry's password as it
-	// is.
+	// CA or the OIDC service's signing key in PKCS #8 DER, each in base64, or the S3 service's secret key or the registry's
+	// password as it is.
 	Secret string
 	// CACertificate is the certificate of the ACME service's CA in DER, and nil for another kind.
 	CACertificate []byte
@@ -798,6 +808,45 @@ func (t storeTx) insertGitKey(ctx context.Context, namespace string, k gitKeyRec
 
 func (t storeTx) removeGitKey(ctx context.Context, namespace, name string) error {
 	_, err := t.tx.ExecContext(ctx, "DELETE FROM git_keys WHERE namespace = ? AND name = ?", namespace, name)
+	return err
+}
+
+// oidcUserRecord is a user of a namespace's OIDC service as the store holds it; Roles are in order, each once.
+type oidcUserRecord struct {
+	Name  string
+	Roles []string
+	Email string
+}
+
+// oidcUsers reads the users of a namespace's OIDC service, by name.
+func (r reader) oidcUsers(ctx context.Context, namespace string) ([]oidcUserRecord, error) {
+	rows, err := r.q.QueryContext(ctx, "SELECT name, roles, email FROM oidc_users WHERE namespace = ? ORDER BY name", namespace)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var records []oidcUserRecord
+	for rows.Next() {
+		var rec oidcUserRecord
+		var roles string
+		if err := rows.Scan(&rec.Name, &roles, &rec.Email); err != nil {
+			return nil, err
+		}
+		rec.Roles = strings.Fields(roles)
+		records = append(records, rec)
+	}
+	return records, rows.Err()
+}
+
+// insertOIDCUser records a user; no role holds a space.
+func (t storeTx) insertOIDCUser(ctx context.Context, namespace string, u oidcUserRecord) error {
+	_, err := t.tx.ExecContext(ctx, "INSERT INTO oidc_users (namespace, kind, name, roles, email) VALUES (?, ?, ?, ?, ?)",
+		namespace, string(protocol.ServiceOIDC), u.Name, strings.Join(u.Roles, " "), u.Email)
+	return err
+}
+
+func (t storeTx) removeOIDCUser(ctx context.Context, namespace, name string) error {
+	_, err := t.tx.ExecContext(ctx, "DELETE FROM oidc_users WHERE namespace = ? AND name = ?", namespace, name)
 	return err
 }
 

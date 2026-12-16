@@ -782,3 +782,44 @@ func TestCAShowPrintsTheRootAndCARmSendsItsRequest(t *testing.T) {
 		t.Fatalf("sent %v", got)
 	}
 }
+
+func TestUserCommandsSendTheirRequests(t *testing.T) {
+	requests := fakeEngine(t, answer(protocol.UserList{Users: []protocol.User{{Name: "alice", Roles: []string{"admin", "ops"}, Email: "alice@example.com"}, {Name: "carol"}}}))
+	status, stdout, stderr := cli("user", "ls", "--namespace", "dev")
+	if status != 0 || !strings.Contains(stdout, "alice   admin,ops   alice@example.com") || !strings.Contains(stdout, "carol   -           -") {
+		t.Errorf("ls: exit %d: %s%s", status, stdout, stderr)
+	}
+	for _, args := range [][]string{
+		{"user", "add", "alice", "--namespace", "dev", "--role", "admin", "--role", "ops", "--email", "alice@example.com"},
+		{"user", "add", "carol", "--namespace", "dev"},
+		{"user", "rm", "alice", "--namespace", "dev"},
+	} {
+		if status, _, stderr := cli(args...); status != 0 {
+			t.Errorf("%v: exit %d: %s", args, status, stderr)
+		}
+	}
+	for _, args := range [][]string{{"user", "ls"}, {"user", "add", "--namespace", "dev"}, {"user", "rm", "alice", "--namespace", "dev", "--role", "admin"}, {"user", "set", "alice", "--namespace", "dev"}} {
+		if status, _, _ := cli(args...); status != 2 {
+			t.Errorf("%v: exit %d, not 2", args, status)
+		}
+	}
+	want := []sent{
+		{"GET", "/v1/namespaces/dev/users", ""},
+		{"PUT", "/v1/namespaces/dev/users/alice", `{"roles":["admin","ops"],"email":"alice@example.com"}`},
+		{"PUT", "/v1/namespaces/dev/users/carol", `{}`},
+		{"DELETE", "/v1/namespaces/dev/users/alice", ""},
+	}
+	if !slices.Equal(*requests, want) {
+		t.Fatalf("sent %+v", *requests)
+	}
+}
+
+func TestServiceShowOfOIDCPrintsTheIssuerAndTheRoot(t *testing.T) {
+	root := "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n"
+	fakeEngine(t, answer(protocol.Service{Namespace: "dev", Kind: protocol.ServiceOIDC, State: protocol.ServiceRunning, Address: "198.51.100.1:8444",
+		Issuer: "https://oidc.dev.u1000.autark8s.internal:8444/default", Root: root}))
+	status, stdout, stderr := cli("service", "show", "oidc", "--namespace", "dev")
+	if status != 0 || !strings.Contains(stdout, "https://oidc.dev.u1000.autark8s.internal:8444/default\n") || !strings.HasSuffix(stdout, "\n\n"+root) {
+		t.Errorf("exit %d: %s%s", status, stdout, stderr)
+	}
+}

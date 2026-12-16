@@ -1,0 +1,601 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: dev-platform/tests/oidc-live/run [--replace]
+#
+# Proves a namespace's OIDC service on this Fedora workstation, with the real network daemon, mock-oauth2-server,
+# step-ca and BIND. Run it as yourself: it calls `sudo` to install and remove the network daemon, and to make the group
+# autark8s-dev and add you to it when needed. The network daemon puts your root in this workstation's trust store, and
+# the run takes it out.
+#
+# It runs its own engine, with its record in a folder of its own, started with `sg autark8s-dev` through
+# systemd-socket-activate on the engine's socket, and the real CLI. It makes two namespaces, oidc-live-a and
+# oidc-live-b, and one server. It checks:
+#
+# - a namespace has no OIDC service until `service start oidc`, which makes the namespace's ACME service too, saying
+#   so, and `service show` prints the issuer's URL and the root
+# - it serves a certificate for `oidc.<suffix>` alone, no address, with the chain below the root
+# - curl and a Go program read the discovery document by name, with no CA setting
+# - three users, with two roles, one and none, sign in by the authorization code flow with PKCE, a program playing the
+#   browser: each ID token carries the claims its owner gave, verifies against the key set, and the userinfo endpoint
+#   answers the same claims
+# - a wrong verifier is refused, and at the issuer a name that is no user, and every other grant, get no token
+# - a user added or removed takes effect, also one changed while the service is stopped
+# - the issuer signs with the key of the engine's record, and a token from before still verifies, after a restart, after
+#   the server is killed, after the process that holds its network was killed behind the engine and the network made
+#   again, and with a new certificate
+# - another user of the workstation finds no new port of the gateway open but the issuer's, the only address the mock server
+#   listens on; cannot bind that address, and listening there all the same, and on every address of the workstation, gets
+#   none of the connections clients make meanwhile; and reads neither its files nor its process
+# - the signing key and the keystore's password are in no list, log, command line or environment another user reads
+# - a server of the namespace reads the discovery document through its gateway, given the root; all the rest is while no
+#   server runs, and the workstation resolves the name
+# - the second namespace's issuer signs with another key, and refuses the first's tokens
+# - `service rm oidc` and the removal of a namespace leave no unit, container, file, listener or name; the trust store
+#   is as before the run
+#
+# Not here: a token for a name that is no user, asked for at another path than the issuer's (dev-platform/README.md, "The
+# OIDC service"), a restart of the workstation, and a certificate that ends.
+#
+# It refuses to run over an installed network daemon, which it would replace and remove; `--replace` lets it. The
+# server boots the image in SERVER_IMAGE, or Debian 13's generic cloud image, which it fetches into .cache/host-vm or
+# $HOST_VM_CACHE. It pulls the services' images when they are missing. It needs Go, python3, curl, jq, KVM, QEMU, OVMF,
+# ssh, openssl, Podman, resolvectl, sg and systemd-socket-activate. Its files are in `.cache/oidc-live`. While another live proof runs on the workstation, it says who holds the lock in
+# dev-platform/tests/lib/live-lock.sh and ends before it changes anything.
+set -uo pipefail
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+module=$(cd -- "$here/../.." && pwd -P)
+root=$(cd -- "$module/.." && pwd -P)
+
+replace=false
+for option in "$@"; do
+  case $option in
+    --replace) replace=true ;;
+    *)
+      echo "usage: dev-platform/tests/oidc-live/run [--replace]" >&2
+      exit 2
+      ;;
+  esac
+done
+
+state=$root/.cache/oidc-live
+record=$state/state/autark8s-dev
+work=$state/work
+engine_socket=${XDG_RUNTIME_DIR:-}/autark8s-dev/engine.sock
+cache=${HOST_VM_CACHE:-$root/.cache/host-vm}/engine-live
+anchors=/etc/pki/ca-trust/source/anchors
+a=oidc-live-a b=oidc-live-b
+a_gateway=198.51.100.1/24 b_gateway=203.0.113.1/24
+za=$a.u$UID.autark8s.internal zb=$b.u$UID.autark8s.internal
+server_address=198.51.100.10
+key=$work/id_ed25519
+image_of() { sed -n "s/^const $1 = \"\(.*\)\"\$/\1/p" "$module/internal/engine/$2"; }
+oidc_image=$(image_of OIDCImage oidc.go) acme_image=$(image_of ACMEImage acme.go) dns_image=$(image_of DNSImage dns.go)
+oidc_port=$(sed -n 's/^const OIDCPort = \([0-9]*\)$/\1/p' "$module/internal/engine/oidc.go")
+at=${a_gateway%/*}:$oidc_port
+issuer=https://oidc.$za:$oidc_port/default issuer_b=https://oidc.$zb:$oidc_port/default
+passed=0 failed=0
+engine_pid='' made_server=''
+
+say() { echo "oidc-live: $*"; }
+die() {
+  echo "oidc-live: $*" >&2
+  exit 1
+}
+
+# shellcheck source=dev-platform/tests/lib/netd.sh
+source "$module/tests/lib/netd.sh"
+# shellcheck source=dev-platform/tests/lib/inside.sh
+source "$module/tests/lib/inside.sh"
+# shellcheck source=dev-platform/tests/lib/live-lock.sh
+source "$module/tests/lib/live-lock.sh"
+# shellcheck source=dev-platform/tests/lib/image.sh
+source "$module/tests/lib/image.sh"
+
+pass() {
+  passed=$((passed + 1))
+  echo "ok    $*"
+}
+
+fail() {
+  failed=$((failed + 1))
+  echo "FAIL  $*"
+}
+
+# check <what> <command...>: passes when the command succeeds; its output is kept in last.log.
+check() {
+  local what=$1
+  shift
+  if "$@" >"$state/last.log" 2>&1; then
+    pass "$what"
+  else
+    fail "$what"
+    sed 's/^/      /' "$state/last.log" | tail -20
+  fi
+}
+
+# refuses <what> <command...>: passes when the command fails.
+refuses() {
+  local what=$1
+  shift
+  if "$@" >"$state/last.log" 2>&1; then
+    fail "$what"
+    sed 's/^/      /' "$state/last.log" | tail -5
+  else
+    pass "$what"
+  fi
+}
+
+# detail: shows what the last check printed.
+detail() { sed 's/^/      /' "$state/last.log"; }
+
+# gate <stage>: ends the run when a check has failed so far; the exit trap cleans up.
+gate() {
+  ((failed == 0)) || die "stopping: $failed failed by the end of $1"
+}
+
+# no_ca_env <command...>: runs a command without any variable that names CA certificates.
+no_ca_env() {
+  env -u SSL_CERT_FILE -u SSL_CERT_DIR -u CURL_CA_BUNDLE -u REQUESTS_CA_BUNDLE "$@"
+}
+
+engine_runs() {
+  [[ -n $engine_pid ]] && kill -0 "$engine_pid" 2>/dev/null
+}
+
+start_engine() {
+  local command deadline=$((SECONDS + 15))
+  [[ -d ${engine_socket%/*} ]] || mkdir -m 0700 "${engine_socket%/*}" || return 1
+  rm -f "$engine_socket"
+  command="umask 077; exec $(printf '%q ' systemd-socket-activate --now --listen="$engine_socket" --setenv=HOME --setenv=PATH \
+    --setenv=XDG_RUNTIME_DIR --setenv=XDG_STATE_HOME="$state/state" "$state/autark8s-dev-engined")"
+  sg "$group" -c "$command" >>"$state/engine.log" 2>&1 &
+  engine_pid=$!
+  until [[ -S $engine_socket ]]; do
+    ((SECONDS < deadline)) && engine_runs || return 1
+    sleep 0.2
+  done
+}
+
+stop_engine() {
+  engine_runs || return 0
+  kill "$engine_pid"
+  for _ in {1..50}; do
+    engine_runs || return 0
+    sleep 0.1
+  done
+  return 1
+}
+
+# keep_engine: starts the engine when it does not run: it exits when idle. Called outside a subshell, so its PID is kept.
+keep_engine() {
+  engine_runs || start_engine
+}
+
+cli() { "$state/autark8s-dev" "$@"; }
+
+# run <what> <CLI arguments...>: checks that a command of the CLI succeeds.
+run() {
+  local what=$1
+  shift
+  keep_engine
+  check "$what" cli "$@"
+}
+
+# service <field> [namespace]: a field of a namespace's OIDC service.
+service() { cli service show oidc --namespace "${2:-$a}" --json | jq -er ".$1"; }
+
+unit_active() { systemctl --user is-active --quiet "autark8s-dev-$1-$2.service"; }
+
+# listens <namespace> <address:port>: whether something listens there in a namespace's network.
+listens() { [[ -n $(inside "$1" ss -H -l -n -t "src $2") ]]; }
+
+# helper <arguments...>: the proof's Go program, with no CA setting.
+helper() { no_ca_env "$state/oidchelper" "$@"; }
+
+# other_helper <folder> <arguments...>: the S3 service's proof's Go program, as another user of the workstation, who sees every process and, at
+# /seen, a folder of yours.
+other_helper() {
+  local folder=$1
+  shift
+  podman run --rm --network=host --pid=host --user=4242:4242 --cap-drop=all --pull=never --security-opt=label=disable \
+    --volume="$state/s3helper:/s3helper:ro" --volume="$folder:/seen:ro" --entrypoint=/s3helper "$dns_image" "$@"
+}
+
+# chain: every certificate the first namespace's service sends, its own first; serial: that one's serial number.
+chain() { openssl s_client -connect "$at" -servername "oidc.$za" -showcerts </dev/null 2>/dev/null | sed -n '/BEGIN CERT/,/END CERT/p'; }
+serial() { chain | openssl x509 -noout -serial; }
+
+# certified: whether it serves the whole chain, for its name alone.
+certified() {
+  local names
+  chain >"$work/chain.pem"
+  names=$(openssl x509 -in "$work/chain.pem" -noout -ext subjectAltName | tail -n +2 | tr -d ' ' | tr ',' '\n' | sort | paste -sd,)
+  echo "$names; $(grep -c BEGIN "$work/chain.pem") certificates"
+  [[ $names == "DNS:oidc.$za" && $(grep -c BEGIN "$work/chain.pem") == 3 ]]
+}
+
+# issuer_pid: the process of the first namespace's mock server.
+issuer_pid() { podman container inspect --format '{{.State.Pid}}' "autark8s-dev-oidc-$a"; }
+
+# listens_alone: whether the OIDC port on the gateway is the only one, TCP or UDP, the first namespace's mock server
+# listens on; a JVM shows an IPv4 address as one mapped into IPv6.
+listens_alone() {
+  local ports
+  ports=$(inside "$a" ss -H -l -n -t -u -p | awk -v "pid=pid=$(issuer_pid)," 'index($0, pid) { print $1, $5 }') || return 1
+  echo "$ports"
+  [[ $ports == "tcp $at" || $ports == "tcp [::ffff:${at%:*}]:${at##*:}" ]]
+}
+
+# take_while_clients: another user listens at the OIDC service's address and on every address of the workstation, while
+# clients connect to it and, to show that the listener takes what comes to it, to the loopback.
+take_while_clients() {
+  local taker answered=0 status
+  other_helper "$work" take 12 "$at" "0.0.0.0:$oidc_port" &
+  taker=$!
+  sleep 3
+  for _ in {1..20}; do
+    if no_ca_env curl -sSf --max-time 2 -o /dev/null "$issuer/jwks"; then answered=$((answered + 1)); fi
+  done
+  timeout 2 bash -c "</dev/tcp/127.0.0.1/$oidc_port"
+  wait "$taker"
+  status=$?
+  echo "$answered of 20 connections to $at were answered by the service"
+  [[ $status == 0 && $answered == 20 ]]
+}
+
+# secrets: writes the first namespace's signing key, as recorded and in parts, and its keystore's password, one a line, to a
+# file of the run's alone, to look for them.
+secrets() {
+  (
+    umask 077
+    jq -r '(.tokenProvider.keyProvider.initialKeys | fromjson | .d, .p, .q, .dp, .dq, .qi), .httpServer.ssl.keystorePassword' \
+      "$record/services/$a/oidc/etc/config.json" >"$work/$a.secret" || exit 1
+    recorded_secret "$a" >>"$work/$a.secret" || exit 1
+    [[ $(awk 'length($0) >= 32' "$work/$a.secret" | wc -l) == 8 ]]
+  )
+}
+
+# silent_on_key <what>: whether a place that shows something shows none of them.
+silent_on_key() {
+  case $1 in
+    show) cli service show oidc --namespace "$a" --json && cli service show oidc --namespace "$a" ;;
+    list) cli service ls --json && cli service ls && cli user ls --namespace "$a" --json ;;
+    journal) journalctl --user --no-pager -o cat --since "$began" ;;
+    container) podman container inspect "autark8s-dev-oidc-$a" ;;
+    unit) systemctl --user show "autark8s-dev-oidc-$a.service" ;;
+    processes) cat /proc/[0-9]*/cmdline "/proc/$(issuer_pid)/environ" 2>/dev/null ;;
+    engine) cat "$state/engine.log" ;;
+  esac >"$work/place"
+  [[ -s $work/place ]] && ! grep -aqF -f "$work/$a.secret" "$work/place"
+}
+
+# recorded_secret <namespace>: the signing key the engine's record holds for a namespace; recorded_key: its public half, in
+# PEM.
+recorded_secret() {
+  python3 -c 'import sqlite3, sys; c = sqlite3.connect("file:" + sys.argv[1] + "?mode=ro", uri=True); print(c.execute("SELECT secret FROM services WHERE namespace = ? AND kind = ?", (sys.argv[2], "oidc")).fetchone()[0])' \
+    "$record/engine.db" "$1"
+}
+recorded_key() { recorded_secret "$1" | base64 -d | openssl pkey -inform DER -pubout; }
+
+# signs_with_its_own <namespace> <issuer>: whether an issuer's one key is the one the engine's record holds.
+signs_with_its_own() {
+  local held shown
+  held=$(recorded_key "$1") && shown=$(helper key "$2") && [[ -n $held && $held == "$shown" ]]
+}
+
+# token <name> [issuer]: signs a user in, and keeps the ID token in <name>.token and its claims, sorted, in <name>.claims.
+token() {
+  local answer
+  answer=$(helper signin "${2:-$issuer}" "$1") || return 1
+  jq -jr .token <<<"$answer" >"$work/$1.token"
+  jq -cS .claims <<<"$answer" | tee "$work/$1.claims"
+}
+
+# claims <name> <claims>: whether a user signs in, and the token carries these claims, and no other of a user's.
+claims() { token "$1" && [[ $(jq -cS 'del(.azp, .tid)' "$work/$1.claims") == "$(jq -cS . <<<"$2")" ]]; }
+
+# refused_with <text> <command...>: whether a command fails and prints a text.
+refused_with() {
+  local wanted=$1 text
+  shift
+  ! text=$("$@" 2>&1) && echo "$text" && grep -q -- "$wanted" <<<"$text"
+}
+
+# no_token <name>: whether the token endpoint fails for a name that signed in at the sign-in page.
+no_token() { refused_with '/token answered 500' helper signin "$issuer" "$1"; }
+
+# answers: whether the first namespace's issuer answers, within 90 seconds: the
+# workstation may hold for 60 that its name is missing.
+answers() {
+  local deadline=$((SECONDS + 90))
+  until no_ca_env curl -sSf --max-time 2 -o /dev/null "$issuer/jwks"; do
+    ((SECONDS < deadline)) || return 1
+    sleep 0.5
+  done
+}
+
+# same_after <what>: the issuer still has its key and its users, and verifies the token from before.
+same_after() {
+  check "$1, it answers" answers
+  check "$1, it signs with the engine's key" signs_with_its_own "$a" "$issuer"
+  check "$1, the token from before verifies" helper verify "$issuer" "$work/before.token"
+  check "$1, alice signs in as before" claims alice "$alice"
+  check "$1, mallory gets no token" no_token mallory
+}
+
+# resolves <name>: the address the workstation resolves a name to.
+resolves() { resolvectl query --cache=no --legend=no "$1" 2>/dev/null | awk '{ print $2; exit }'; }
+
+# server_reads: a server reads the discovery document through its gateway, by name, with the root alone.
+server_reads() {
+  on "$server_address" 'cat >/root/root.pem' <"$work/root.pem" \
+    && [[ $(on "$server_address" "curl -sSf --max-time 10 --cacert /root/root.pem '$issuer/.well-known/openid-configuration'" | jq -r .issuer) == "$issuer" ]]
+}
+
+# gone <namespace> <address:port>: whether nothing of a namespace's OIDC service is left.
+gone() {
+  [[ -z $(systemctl --user list-units --all --no-legend "autark8s-dev-oidc-$1.service") ]] || return 1
+  ! podman container exists "autark8s-dev-oidc-$1" || return 1
+  [[ ! -e $record/services/$1/oidc ]] || return 1
+  ! listens "$1" "$2"
+}
+
+on() {
+  local address=$1
+  shift
+  ssh -F /dev/null -i "$key" -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes -o ConnectTimeout=5 \
+    -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$work/known_hosts" -o GlobalKnownHostsFile=/dev/null -o LogLevel=ERROR "root@$address" "$@"
+}
+
+# wait_ssh <address>: waits up to four minutes for a server to answer SSH.
+wait_ssh() {
+  local deadline=$((SECONDS + 240))
+  until on "$1" true; do
+    ((SECONDS < deadline)) || return 1
+    sleep 3
+  done
+}
+
+# store_sums: the anchors of the trust store, and the sums of its bundles.
+store_sums() {
+  ls -1A "$anchors"
+  sha256sum /etc/pki/ca-trust/extracted/pem/{tls,email,objsign}-ca-bundle.pem
+}
+
+left_behind() {
+  systemctl --user list-units --all --no-legend --plain 'autark8s-dev-oidc-*' 'autark8s-dev-acme-*' 'autark8s-dev-dns-*' 'autark8s-dev-srv-*' | awk '{ print "unit " $1 }'
+  podman ps -a --format 'container {{.Names}}' --filter name='^autark8s-dev-'
+  networks_left
+  links_left
+  if [[ -e $binary ]]; then echo "$binary"; fi
+  find "$anchors" -name 'autark8s-dev-uid-*'
+  if [[ -e $state/state ]]; then echo "$state/state"; fi
+}
+
+cleanup() {
+  local status=$? name left
+  set +e
+  trap '' INT TERM PIPE
+  exec 1>&"$out" 2>&1
+  if [[ -e $record ]]; then
+    for name in "$a" "$b"; do
+      keep_engine && cli namespace rm "$name" >/dev/null 2>&1
+    done
+  fi
+  stop_engine
+  rm -f "$engine_socket"
+  if [[ -n $made_server ]]; then systemctl --user stop "autark8s-dev-$made_server.service" 2>/dev/null; fi
+  if [[ -z $(networks_left) ]]; then
+    if $installed; then remove_daemon >"$state/remove.log" 2>&1 || say "the network daemon was not fully removed: $(cat "$state/remove.log")"; fi
+    remove_group
+    rm -rf "$state/state" "$work"
+  fi
+  store_sums >"$state/store-after"
+  check "the trust store is as before the run" diff "$state/store-before" "$state/store-after"
+  left=$(left_behind)
+  check "nothing is left behind" test -z "$left"
+  [[ -z $left ]] || sed 's/^/      /' <<<"$left"
+  sudo_fresh_stop
+  ((status == 0)) || say "the run ended early, with status $status"
+  say "$passed passed, $failed failed"
+  ((failed == 0 && status == 0)) || exit 1
+}
+
+[[ $EUID -ne 0 ]] || die "run it as yourself; it calls sudo where it needs root"
+[[ -x /usr/bin/update-ca-trust && -d $anchors ]] || die "this proof needs Fedora's trust store (update-ca-trust, $anchors)"
+for tool in go python3 curl jq openssl podman resolvectl sg systemd-socket-activate ss ssh ssh-keygen qemu-system-x86_64; do
+  command -v "$tool" >/dev/null || die "$tool is not installed"
+done
+[[ -r /dev/kvm && -w /dev/kvm ]] || die "KVM is not open to you: /dev/kvm"
+take_live_lock
+$replace || refuse_installed
+for unit in autark8s-dev-engined.socket autark8s-dev-engined.service; do
+  ! systemctl --user is-active --quiet "$unit" || die "$unit is active, and this run starts an engine of its own on its socket: systemctl --user stop $unit"
+done
+! pgrep -x autark8s-dev-en >/dev/null || die "an engine runs: this run starts one of its own on its socket"
+[[ -z $(networks_left) ]] || die "networks of yours exist ($(networks_left | paste -sd' ')): remove them first"
+! compgen -G "$anchors/autark8s-dev-uid-*" >/dev/null || die "a root of the dev platform is already in the trust store"
+
+mkdir -p "$state" && rm -rf "$state/state" "$work" "$state/engine.log" && mkdir -m 0700 "$work" || die "$state could not be made"
+image=${SERVER_IMAGE:-}
+[[ -n $image ]] || image=$(fetch_debian) || die "Debian's cloud image could not be fetched and checked"
+for needed in "$dns_image" "$acme_image" "$oidc_image"; do
+  podman image exists "$needed" || podman pull --quiet "$needed" >/dev/null || die "$needed could not be pulled"
+done
+ssh-keygen -q -t ed25519 -N '' -C oidc-live -f "$key" || die "ssh-keygen failed"
+say "building the network daemon, the engine, the CLI and the helpers"
+(cd "$module" && go build -o "$state/" ./cmd/autark8s-dev-netd ./cmd/autark8s-dev-engined ./cmd/autark8s-dev \
+  && CGO_ENABLED=0 go build -o "$state/" ./tests/oidc-live/oidchelper ./tests/s3-live/s3helper) || die "the build failed"
+store_sums >"$state/store-before"
+began=$(date '+%Y-%m-%d %H:%M:%S')
+
+say "sudo is needed to install the network daemon"
+sudo_fresh || die "sudo refused"
+exec {out}>&1
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+install_daemon || die "the network daemon was not installed"
+start_engine || die "the engine was not started"
+
+alice='{"sub":"alice","preferred_username":"alice","roles":["admin","developer"],"email":"alice@example.com","email_verified":true}'
+bob='{"sub":"bob","preferred_username":"bob","roles":["developer"]}'
+carol='{"sub":"carol","preferred_username":"carol"}'
+
+say "two namespaces, and no OIDC service"
+run "create $a" namespace create "$a" --gateway "$a_gateway"
+run "create $b" namespace create "$b" --gateway "$b_gateway"
+refuses "$a has no OIDC service" cli service show oidc --namespace "$a"
+refuses "nor an ACME service" cli service show acme --namespace "$a"
+check "a user is refused, naming the service's start" refused_with "service start oidc --namespace $a" cli user add alice --namespace "$a"
+other_helper "$work" ports "${a_gateway%/*}" >"$work/ports-before"
+gate "the namespaces"
+
+say "the OIDC service, started on demand"
+run "start $a's OIDC service" service start oidc --namespace "$a"
+check "it says that it made the ACME service" grep 'had no acme service: this start made it too' <<<"$(<"$state/last.log")"
+check "the ACME service runs" unit_active acme "$a"
+check "service show prints the issuer's URL" test "$(service issuer)" = "$issuer"
+check "it is listed as running" test "$(service state)" = running
+check "oidc.$za is at the gateway" test "$(resolves "oidc.$za")" = "${a_gateway%/*}"
+check "its certificate is for its name alone, with the chain below the root" certified
+detail
+run "the root is read" ca show
+cli ca show >"$work/root.pem"
+check "the chain leads to it" openssl verify -purpose sslserver -CAfile "$work/root.pem" -untrusted "$work/chain.pem" "$work/chain.pem"
+check "service show prints the root" test "$(service root)" = "$(cat "$work/root.pem")"
+check "curl reads the discovery document by name" test "$(no_ca_env curl -sSf --max-time 10 "$issuer/.well-known/openid-configuration" | jq -r .issuer)" = "$issuer"
+check "and a Go program, with its one key" helper key "$issuer"
+check "the key is the one of the engine's record" signs_with_its_own "$a" "$issuer"
+check "with no user, nobody gets a token" no_token alice
+gate "the OIDC service's start"
+
+say "three users"
+run "add alice, with two roles and an email" user add alice --namespace "$a" --role developer --role admin --email alice@example.com
+run "add bob, with one role" user add bob --namespace "$a" --role developer
+run "add carol, with none" user add carol --namespace "$a"
+check "they are listed" test "$(cli user ls --namespace "$a" --json | jq -r '[.users[].name] | join(" ")')" = "alice bob carol"
+check "alice signs in, and the ID token and the userinfo endpoint carry both roles and the email" claims alice "$alice"
+detail
+check "bob signs in, with one role and no email" claims bob "$bob"
+detail
+check "carol signs in, with neither" claims carol "$carol"
+detail
+cp "$work/alice.token" "$work/before.token"
+check "a wrong verifier is refused" refused_with '/token answered 400' helper wrong-verifier "$issuer" alice
+check "mallory, who is no user, gets no token" no_token mallory
+detail
+check "nor ALICE" no_token ALICE
+check "every other grant is refused" helper grants "$issuer" alice
+detail
+gate "the users"
+
+say "a user changed"
+run "add dave" user add dave --namespace "$a" --role viewer
+check "dave signs in" claims dave '{"sub":"dave","preferred_username":"dave","roles":["viewer"]}'
+check "alice's token from before verifies" helper verify "$issuer" "$work/before.token"
+check "dave with another role is refused, naming the removal" refused_with "user rm dave --namespace $a" cli user add dave --namespace "$a" --role admin
+run "remove dave" user rm dave --namespace "$a"
+check "dave gets no token" no_token dave
+run "stop the OIDC service" service stop oidc --namespace "$a"
+refuses "it does not listen" listens "$a" "$at"
+run "add erin while it is stopped" user add erin --namespace "$a"
+run "remove bob" user rm bob --namespace "$a"
+run "start it" service start oidc --namespace "$a"
+check "erin signs in" claims erin '{"sub":"erin","preferred_username":"erin"}'
+check "bob gets no token" no_token bob
+same_after "after its own restart"
+
+say "another user of the workstation"
+other_helper "$work" ports "${a_gateway%/*}" >"$work/ports-after"
+check "the gateway answers on the ACME service's port and on $oidc_port, and on no other new one" \
+  test "$(comm -13 <(sort "$work/ports-before") <(sort "$work/ports-after") | paste -sd' ')" = "8443 $oidc_port"
+check "the mock server listens on $at alone" listens_alone
+detail
+refuses "plain HTTP" curl -sSf --max-time 5 "http://$at/default/jwks"
+check "they cannot bind $at" refused_with "cannot assign requested address" other_helper "$work" bind "$at"
+detail
+check "listening there all the same, and on every address, they get none of its connections" take_while_clients
+detail
+check "you can read its configuration" "$state/s3helper" read "$record/services/$a/oidc/etc"
+for folder in "$record/services/$a/oidc/etc" "$record"; do
+  check "they cannot read ${folder#"${record%/*}"/}" refused_with "permission denied" other_helper "$folder" read /seen
+done
+for file in environ maps root/etc; do
+  check "nor its process's $file" refused_with "permission denied" other_helper "$work" read "/proc/$(issuer_pid)/$file"
+done
+check "its signing key and keystore password are read" secrets
+for place in show list journal container unit processes engine; do
+  check "neither is in: $place" silent_on_key "$place"
+done
+
+say "restarts"
+before=$(issuer_pid)
+check "the mock server is killed" podman kill --signal=KILL "autark8s-dev-oidc-$a"
+sleep 3
+same_after "after systemd started it again"
+check "it is another process" test "$(issuer_pid)" != "$before"
+check "what holds the network is killed behind the engine" end_network "$a"
+refuses "the service stopped with it" unit_active oidc "$a"
+run "namespace up makes it again" namespace up "$a"
+same_after "after its network was made again"
+served=$(serial) before=$(issuer_pid)
+run "start it again" service start oidc --namespace "$a"
+check "it keeps its certificate" test "$(serial) $(issuer_pid)" = "$served $before"
+check "the engine stops" stop_engine
+check "its certificate is forgotten" python3 -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute("DELETE FROM certificates"); c.commit()' "$record/engine.db"
+run "start the running service" service start oidc --namespace "$a"
+check "it serves a new certificate" test "$(serial)" != "$served"
+check "with the chain below the root" certified
+same_after "with its new certificate"
+
+say "another zone, and its ACME service"
+run "add zone aaa" zone add aaa --namespace "$a"
+check "it keeps its name" test "$(service issuer)" = "$issuer"
+check "a zone at its name is refused" refused_with "names the namespace's oidc service" cli zone add oidc --namespace "$a"
+check "its name still resolves" test "$(resolves "oidc.$za")" = "${a_gateway%/*}"
+run "remove zone aaa" zone rm aaa --namespace "$a"
+run "remove the ACME service" service rm acme --namespace "$a"
+same_after "without an ACME service"
+
+say "the second namespace"
+run "start $b's OIDC service" service start oidc --namespace "$b"
+check "it has no user" test "$(cli user ls --namespace "$b" --json | jq -c .users)" = "[]"
+check "it signs with the key of its own record" signs_with_its_own "$b" "$issuer_b"
+refuses "which is not $a's" test "$(helper key "$issuer_b")" = "$(helper key "$issuer")"
+check "alice, a user of $a alone, gets no token there" refused_with '/token answered 500' helper signin "$issuer_b" alice
+check "its key set refuses $a's token" refused_with "verification error" helper verify "$issuer_b" "$work/before.token"
+
+say "removing"
+run "remove the OIDC service" service rm oidc --namespace "$a"
+check "its unit, container, files and listener are gone" gone "$a" "$at"
+check "its name does not resolve" test -z "$(resolves "oidc.$za")"
+run "start it again" service start oidc --namespace "$a"
+check "it answers by name" answers
+keep_engine
+check "it has no user" test "$(cli user ls --namespace "$a" --json | jq -c .users)" = "[]"
+check "it signs with another key, its record's" signs_with_its_own "$a" "$issuer"
+check "which refuses the token from before" refused_with "verification error" helper verify "$issuer" "$work/before.token"
+
+say "a server of $a"
+keep_engine
+made_server=$(cli server create --namespace "$a" --name oidc-live --image "$(realpath -- "$image")" --memory-mib 2048 --cpus 2 \
+  --drive type=nvme,capacity_gib=8 --mac 52:54:00:ac:3e:04 --address "$server_address" --ssh-key "$key.pub" --json | jq -er .id)
+check "it is created" test -n "$made_server"
+check "it answers SSH" wait_ssh "$server_address"
+check "it reads the discovery document by name through its gateway" server_reads
+run "it is removed" server rm "$made_server"
+made_server=''
+check "with no server left, the workstation still reaches the issuer by name" answers
+
+say "removing the namespaces"
+run "remove $a" namespace rm "$a"
+check "its OIDC service is gone" gone "$a" "$at"
+check "its folder is gone" test ! -e "$record/services/$a"
+check "$b's issuer still answers" helper key "$issuer_b"
+run "remove $b" namespace rm "$b"
+check "its OIDC service is gone" gone "$b" "${b_gateway%/*}:$oidc_port"
+run "ca rm" ca rm

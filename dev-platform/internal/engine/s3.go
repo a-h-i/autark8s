@@ -118,6 +118,8 @@ func serviceNames(kind protocol.ServiceKind, suffix string) []string {
 		return s3Names(suffix)
 	case protocol.ServiceRegistry:
 		return []string{registryName(suffix)}
+	case protocol.ServiceOIDC:
+		return []string{oidcName(suffix)}
 	}
 	return nil
 }

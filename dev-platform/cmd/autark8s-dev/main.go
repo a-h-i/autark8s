@@ -26,7 +26,7 @@ import (
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
-var usage = "Usage: autark8s-dev namespace|server|vswitch|service|zone|repo|git-key|bucket|ca <command>\n\n" +
+var usage = "Usage: autark8s-dev namespace|server|vswitch|service|zone|repo|git-key|bucket|user|ca <command>\n\n" +
 	"Namespaces:\n" +
 	"  namespace create <name> --gateway <address/prefix> [--gateway ...] [--json]\n" +
 	"      record a namespace and make its network\n" +
@@ -67,22 +67,23 @@ var usage = "Usage: autark8s-dev namespace|server|vswitch|service|zone|repo|git-
 	"      detach a server from the vSwitch\n" +
 	"  vswitch rm <id> [--json]\n" +
 	"      detach the vSwitch's servers and remove it\n\n" +
-	"Services (a namespace's DNS service is made, started again and removed with it; its Git, ACME and S3 services and its registry start on demand):\n" +
+	"Services (a namespace's DNS service is made, started again and removed with it; its Git, ACME, S3 and OIDC services and its registry start on demand):\n" +
 	"  service ls [--namespace <name>] [--json]\n" +
 	"      list every namespace's services, or one namespace's, without their keys\n" +
-	"  service show dns|git|acme|s3|registry --namespace <name> [--json]\n" +
+	"  service show dns|git|acme|s3|registry|oidc --namespace <name> [--json]\n" +
 	"      show a namespace's service in full: for DNS its address, zones and TSIG key, secret included; for Git its\n" +
 	"      address and its known_hosts line; for ACME the URL of its directory and the root its certificates chain to;\n" +
 	"      for S3 its endpoint and the namespace's key pair, secret included; for the registry its endpoint, and the user\n" +
-	"      and password a push or a delete needs\n" +
-	"  service stop dns|git|acme|s3|registry --namespace <name> [--json]\n" +
+	"      and password a push or a delete needs; for OIDC its issuer's URL and the root\n" +
+	"  service stop dns|git|acme|s3|registry|oidc --namespace <name> [--json]\n" +
 	"      stop a namespace's service; the ACME service stops with the DNS service\n" +
-	"  service start dns|git|acme|s3|registry --namespace <name> [--json]\n" +
+	"  service start dns|git|acme|s3|registry|oidc --namespace <name> [--json]\n" +
 	"      start a namespace's service, making its network first when it is missing; the first start of any but\n" +
-	"      dns makes it; s3 and registry start the ACME service too, and make it when the namespace has none\n" +
-	"  service rm git|acme|s3|registry --namespace <name> [--json]\n" +
+	"      dns makes it; s3, registry and oidc start the ACME service too, and make it when the namespace has none\n" +
+	"  service rm git|acme|s3|registry|oidc --namespace <name> [--json]\n" +
 	"      remove a namespace's Git service with its repositories and keys, its ACME service with its CA and accounts,\n" +
-	"      its S3 service with its buckets and key pair, or its registry with what it holds\n\n" +
+	"      its S3 service with its buckets and key pair, its registry with what it holds, or its\n" +
+	"      OIDC service with its users and signing key\n\n" +
 	"Zones:\n" +
 	"  zone add <name> --namespace <name> [--json]\n" +
 	"      add a zone under the namespace's suffix, which namespace ls shows and which is a zone from the start: relative to\n" +
@@ -114,6 +115,14 @@ var usage = "Usage: autark8s-dev namespace|server|vswitch|service|zone|repo|git-
 	"      list a namespace's buckets, with their versioning and object lock\n" +
 	"  bucket rm <name> --namespace <name> [--json]\n" +
 	"      remove an empty bucket\n\n" +
+	"Users a namespace's OIDC service signs in, by name alone: it asks for no password:\n" +
+	"  user add <name> --namespace <name> [--role <role> ...] [--email <address>] [--json]\n" +
+	"      add a user; a running service starts again, and everyone signs in again\n" +
+	"  user ls --namespace <name> [--json]\n" +
+	"      list a namespace's users, with their roles and email\n" +
+	"  user rm <name> --namespace <name> [--json]\n" +
+	"      remove a user; a token they hold lasts until it ends: an hour after it was made, or whenever the\n" +
+	"      sign-in page was told; only service rm oidc, which drops the signing key, ends every token\n\n" +
 	"The CA, one for all your namespaces, whose root the workstation trusts for names under your namespaces' suffixes:\n" +
 	"  ca show [--json]\n" +
 	"      print the root, making the CA and having the workstation trust its root when there is none\n" +
@@ -166,7 +175,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stdout, usage)
 		return 0
 	}
-	if len(args) < 2 || !slices.Contains([]string{"namespace", "server", "vswitch", "service", "zone", "repo", "git-key", "bucket", "ca"}, args[0]) {
+	if len(args) < 2 || !slices.Contains([]string{"namespace", "server", "vswitch", "service", "zone", "repo", "git-key", "bucket", "user", "ca"}, args[0]) {
 		fmt.Fprint(stderr, usage)
 		return 2
 	}
@@ -191,6 +200,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		send = gitKeyCommand(command, flags)
 	case "bucket":
 		send = bucketCommand(command, flags)
+	case "user":
+		send = userCommand(command, flags)
 	case "ca":
 		send = caCommand(command)
 	default:
@@ -533,6 +544,36 @@ func bucketCommand(command string, flags *flag.FlagSet) request {
 			return nil, errUsage
 		}
 		return func(w io.Writer, asJSON bool) error { return showBuckets(w, asJSON, buckets) }, err
+	}
+}
+
+// userCommand declares a user command's flags, and returns what sends its request.
+func userCommand(command string, flags *flag.FlagSet) request {
+	var namespace string
+	var roles stringList
+	var spec protocol.UserSpec
+	flags.StringVar(&namespace, "namespace", "", "the namespace whose OIDC service signs the user in")
+	if command == "add" {
+		flags.Var(&roles, "role", "a role of the user; repeat for more")
+		flags.StringVar(&spec.Email, "email", "", "the user's email address")
+	}
+	return func(ctx context.Context, client *protocol.EngineClient, names []string) (reply, error) {
+		var users []protocol.User
+		var err error
+		switch {
+		case namespace == "" && slices.Contains([]string{"add", "ls", "rm"}, command):
+			return nil, wrongUse("user %s needs --namespace", command)
+		case command == "ls" && len(names) == 0:
+			users, err = client.Users(ctx, namespace)
+		case command == "add" && len(names) == 1:
+			spec.Roles = roles
+			users, err = client.AddUser(ctx, namespace, names[0], spec)
+		case command == "rm" && len(names) == 1:
+			users, err = client.RemoveUser(ctx, namespace, names[0])
+		default:
+			return nil, errUsage
+		}
+		return func(w io.Writer, asJSON bool) error { return showUsers(w, asJSON, users) }, err
 	}
 }
 
@@ -884,6 +925,9 @@ func showService(w io.Writer, asJSON bool, s protocol.Service) error {
 			row("Password", "%s", s.Credential.Password)
 		}
 	}
+	if s.Issuer != "" {
+		row("Issuer", "%s", s.Issuer)
+	}
 	if s.CertificateEnds != nil {
 		row("Certificate until", "%s", s.CertificateEnds.Format(time.DateTime+" MST"))
 	}
@@ -899,7 +943,11 @@ func showService(w io.Writer, asJSON bool, s protocol.Service) error {
 	if s.Root == "" {
 		return nil
 	}
-	_, err := fmt.Fprintf(w, "\nThe root every certificate it issues chains to:\n\n%s", s.Root)
+	chained := "every certificate it issues chains"
+	if s.Kind == protocol.ServiceOIDC {
+		chained = "its certificate chains"
+	}
+	_, err := fmt.Fprintf(w, "\nThe root %s to:\n\n%s", chained, s.Root)
 	return err
 }
 
@@ -932,6 +980,22 @@ func showBuckets(w io.Writer, asJSON bool, buckets []protocol.Bucket) error {
 			lock = "yes"
 		}
 		fmt.Fprintf(table, "%s\t%s\t%s\n", b.Name, b.Versioning, lock)
+	}
+	return table.Flush()
+}
+
+// showUsers writes the users as JSON, or as a table of their names, roles and emails.
+func showUsers(w io.Writer, asJSON bool, users []protocol.User) error {
+	if users == nil {
+		users = []protocol.User{}
+	}
+	if asJSON {
+		return printJSON(w, protocol.UserList{Users: users})
+	}
+	table := tabwriter.NewWriter(w, 0, 0, 3, ' ', 0)
+	fmt.Fprintln(table, "NAME\tROLES\tEMAIL")
+	for _, u := range users {
+		fmt.Fprintf(table, "%s\t%s\t%s\n", u.Name, orNone(strings.Join(u.Roles, ",")), orNone(u.Email))
 	}
 	return table.Flush()
 }

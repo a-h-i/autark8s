@@ -263,3 +263,21 @@ func (c *EngineClient) RemoveBucket(ctx context.Context, namespace, name string)
 	var out BucketList
 	return out.Buckets, c.socket.do(ctx, http.MethodDelete, BucketPath(namespace, name), nil, &out)
 }
+
+// Users lists the users of a namespace's OIDC service.
+func (c *EngineClient) Users(ctx context.Context, namespace string) ([]User, error) {
+	var out UserList
+	return out.Users, c.socket.do(ctx, http.MethodGet, UsersPath(namespace), nil, &out)
+}
+
+// AddUser adds a user to a namespace's OIDC service, and answers the namespace's users.
+func (c *EngineClient) AddUser(ctx context.Context, namespace, name string, spec UserSpec) ([]User, error) {
+	var out UserList
+	return out.Users, c.socket.do(ctx, http.MethodPut, UserPath(namespace, name), spec, &out)
+}
+
+// RemoveUser removes a user from a namespace's OIDC service, and answers the namespace's users.
+func (c *EngineClient) RemoveUser(ctx context.Context, namespace, name string) ([]User, error) {
+	var out UserList
+	return out.Users, c.socket.do(ctx, http.MethodDelete, UserPath(namespace, name), nil, &out)
+}

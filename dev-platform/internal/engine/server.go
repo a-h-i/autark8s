@@ -186,6 +186,22 @@ func NewHandler(e *Engine) http.Handler {
 		buckets, err := e.RemoveBucket(r.Context(), r.PathValue("name"), r.PathValue("bucket"))
 		return protocol.BucketList{Buckets: buckets}, err
 	})
+	routes.Handle("GET /v1/namespaces/{name}/users", func(r *http.Request) (any, error) {
+		users, err := e.Users(r.Context(), r.PathValue("name"))
+		return protocol.UserList{Users: users}, err
+	})
+	routes.Handle("PUT /v1/namespaces/{name}/users/{user}", func(r *http.Request) (any, error) {
+		var spec protocol.UserSpec
+		if err := routes.ReadBody(r, &spec); err != nil {
+			return nil, err
+		}
+		users, err := e.AddUser(r.Context(), r.PathValue("name"), r.PathValue("user"), spec)
+		return protocol.UserList{Users: users}, err
+	})
+	routes.Handle("DELETE /v1/namespaces/{name}/users/{user}", func(r *http.Request) (any, error) {
+		users, err := e.RemoveUser(r.Context(), r.PathValue("name"), r.PathValue("user"))
+		return protocol.UserList{Users: users}, err
+	})
 	routes.Handle("PUT /v1/ca", func(r *http.Request) (any, error) {
 		return e.ShowCA(r.Context())
 	})

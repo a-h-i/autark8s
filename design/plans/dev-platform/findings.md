@@ -471,3 +471,18 @@ A spike by hand on Fedora, with rootless Podman containers and a throwaway CA: z
 What autark8s lacks for a registry of a project's own, whatever the software: the `OCIRepository` the CLI writes has no `secretRef` and no `certSecretRef` (`cli/internal/project/kubernetes/autark8s.yaml.tmpl`); `autark8s update` reads a digest only from a registry that asks for no sign-in (`cli/internal/update/registry.go`); there is no setting for registry mirrors on Talos nodes.
 
 Not tried: a Talos node; zot's rules for what a cache drops; image automation against it; a workstation that is truly offline.
+
+## mock-oauth2-server as the OIDC service, tried (2026-12-16)
+
+Tried on the test laptop for #556, in rootless Podman with a throwaway key: mock-oauth2-server 8.1.0 (`ghcr.io/navikt/mock-oauth2-server@sha256:67da9243…`), with `curl`-like requests from Python and OpenSSL.
+
+- **The signing key can be ours:** `tokenProvider.keyProvider.initialKeys` takes a key as a JWK. The first issuer the server is asked for gets it, and every other gets one of the server's own (read in its source). The key set names a key by the issuer, never by the key, so only the public key tells whose it is.
+- **Claims by user name:** a rule of the configuration matches a parameter of the token request, `subject` being the name typed at the sign-in page. The first rule that matches gives the claims, and a name no rule matches gets a token all the same.
+- **A name can be refused** by a last rule for every request, whose claim `exp` is no time: the token request fails with HTTP 500. With it, at the issuer's path, `mallory` and `ALICE` got no token beside `alice`, and neither did the grants for client credentials, a password, a JWT bearer and a token exchange.
+- **It holds only at the issuer's exact path.** The server decodes the path to find the issuer, and compares it as text to find the rules. `/default%2F/token`, `/x%2F..%2Fdefault/token` and such signed a token for `mallory` with the role `admin`, with our key, whose `iss` was the real issuer's or that with a slash at its end. A rule can be written only for a spelling known before.
+- **The sign-in page takes claims,** which the server adds to the token: `carol`, with no role, got `roles: ["admin"]`. It takes `exp`, `aud` and `iss` too: a token of 9999999999, for a client and an issuer of the caller's choice, signed with our key (review of #559).
+- **The debugger page** answers at `/debugger` and `/default/debugger`. Its own token request goes only to `localhost` inside the container, where it fails the TLS name check, and could not be sent elsewhere (review of #559).
+- **Any other path is an issuer,** for any name, with a key of its own.
+- **It held 213 MB of memory.**
+
+Not tried: Debian and Ubuntu; the arm64 image.

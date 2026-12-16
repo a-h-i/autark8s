@@ -286,7 +286,7 @@ func TestTheSuffixAndTheServicesNamesAreKept(t *testing.T) {
 	if _, err := w.client.RemoveZone(ctxTests, "dev", devSuffix); code(err) != protocol.CodeRefused || !strings.Contains(err.Error(), "goes with its namespace") {
 		t.Errorf("the suffix removed: %v", err)
 	}
-	for _, zone := range []string{"acme", "s3", "s3." + devSuffix, "bucket.s3", "registry", "x.registry." + devSuffix} {
+	for _, zone := range []string{"acme", "s3", "s3." + devSuffix, "bucket.s3", "registry", "x.registry." + devSuffix, "oidc", "x.oidc." + devSuffix} {
 		if _, err := w.client.AddZone(ctxTests, "dev", zone); code(err) != protocol.CodeRefused || !strings.Contains(err.Error(), "service") {
 			t.Errorf("%q added: %v", zone, err)
 		}
