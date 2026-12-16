@@ -466,7 +466,8 @@ Tried on the test laptop for #556, in rootless Podman with a throwaway key: mock
 - **Claims by user name:** a rule of the configuration matches a parameter of the token request, `subject` being the name typed at the sign-in page. The first rule that matches gives the claims, and a name no rule matches gets a token all the same.
 - **A name can be refused** by a last rule for every request, whose claim `exp` is no time: the token request fails with HTTP 500. With it, at the issuer's path, `mallory` and `ALICE` got no token beside `alice`, and neither did the grants for client credentials, a password, a JWT bearer and a token exchange.
 - **It holds only at the issuer's exact path.** The server decodes the path to find the issuer, and compares it as text to find the rules. `/default%2F/token`, `/x%2F..%2Fdefault/token` and such signed a token for `mallory` with the role `admin`, with our key, whose `iss` was the real issuer's or that with a slash at its end. A rule can be written only for a spelling known before.
-- **The sign-in page takes claims,** which the server adds to the token: `carol`, with no role, got `roles: ["admin"]`.
+- **The sign-in page takes claims,** which the server adds to the token: `carol`, with no role, got `roles: ["admin"]`. It takes `exp`, `aud` and `iss` too: a token of 9999999999, for a client and an issuer of the caller's choice, signed with our key (review of #559).
+- **The debugger page** answers at `/debugger` and `/default/debugger`. Its own token request goes only to `localhost` inside the container, where it fails the TLS name check, and could not be sent elsewhere (review of #559).
 - **Any other path is an issuer,** for any name, with a key of its own.
 - **It held 213 MB of memory.**
 

@@ -119,7 +119,8 @@ var usage = "Usage: autark8s-dev namespace|server|vswitch|service|zone|repo|git-
 	"  user ls --namespace <name> [--json]\n" +
 	"      list a namespace's users, with their roles and email\n" +
 	"  user rm <name> --namespace <name> [--json]\n" +
-	"      remove a user; a token they hold lasts until it ends, an hour after it was made\n\n" +
+	"      remove a user; a token they hold lasts until it ends: an hour after it was made, or whenever the\n" +
+	"      sign-in page was told; only service rm oidc, which drops the signing key, ends every token\n\n" +
 	"The CA, one for all your namespaces, whose root the workstation trusts for names under your namespaces' suffixes:\n" +
 	"  ca show [--json]\n" +
 	"      print the root, making the CA and having the workstation trust its root when there is none\n" +
