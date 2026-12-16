@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1.29
 # AlmaLinux's tools for building and inspecting what autark8s ships for AlmaLinux:
 # the SELinux policy's tools, selinux-policy-devel and the RPM build tools.
 # Built and run by images/alma-build-tools/run.
