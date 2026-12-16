@@ -136,13 +136,13 @@ func (s *fakeS3) point(name string) netip.Addr {
 	return s.points[name]
 }
 
-// dialS3 connects to the RustFS an address of the workstation reaches, through the ports its container's network has.
+// dialS3 connects to the RustFS of the namespace whose DNS service has an address.
 func (c *fakeContainers) dialS3(ctx context.Context, network, address string) (net.Conn, error) {
 	at := netip.MustParseAddrPort(address)
 	c.mu.Lock()
 	var to string
-	for unit, u := range c.units {
-		if r := c.s3.unit(unit); r != nil && u.container.Network != nil && slices.Contains(u.container.Network.TCP, at) {
+	for unit := range c.units {
+		if r := c.s3.unit(unit); r != nil && c.answering[netip.AddrPortFrom(at.Addr(), DNSPort)] == strings.Replace(unit, "-s3-", "-dns-", 1) {
 			to = r.server.Listener.Addr().String()
 		}
 	}

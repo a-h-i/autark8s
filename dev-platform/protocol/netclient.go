@@ -7,6 +7,7 @@ package protocol
 import (
 	"context"
 	"net/http"
+	"os"
 )
 
 // NetClient sends the network daemon's requests; a failure is an *Error when it answered, a *DialError when unreached.
@@ -19,70 +20,16 @@ func NewNetClient(socket string) *NetClient {
 	return &NetClient{socket: newSocket(socket)}
 }
 
-// CreateNetwork makes a network's bridge with its gateways, firewall zone and outbound NAT; repeated, it sets the gateways to the list.
-func (c *NetClient) CreateNetwork(ctx context.Context, network int, spec NetworkSpec) (Network, error) {
-	var out Network
-	return out, c.socket.do(ctx, http.MethodPut, NetworkPath(network), spec, &out)
+// MakeLink has the daemon make the link between the workstation and a namespace's network namespace, which the caller's
+// user owns, and puts its other end there; repeated, it sets the link's gateways and resolver.
+func (c *NetClient) MakeLink(ctx context.Context, namespace string, netns *os.File, spec LinkSpec) (Link, error) {
+	var out Link
+	return out, c.socket.passing(netns).do(ctx, http.MethodPut, LinkPath(namespace), spec, &out)
 }
 
-// CreateUplink makes a host's tap on a network's bridge, owned by the caller.
-func (c *NetClient) CreateUplink(ctx context.Context, network, host int) (Uplink, error) {
-	var out Uplink
-	return out, c.socket.do(ctx, http.MethodPut, UplinkPath(network, host), nil, &out)
-}
-
-// CreateVSwitch makes a VLAN interface of a network's bridge with each subnet's gateway; repeated, it sets the gateways to the list.
-func (c *NetClient) CreateVSwitch(ctx context.Context, network, vlan int, spec VSwitchSpec) (VSwitch, error) {
-	var out VSwitch
-	return out, c.socket.do(ctx, http.MethodPut, VSwitchPath(network, vlan), spec, &out)
-}
-
-// Attach adds a vSwitch's VLAN to a host's uplink.
-func (c *NetClient) Attach(ctx context.Context, network, vlan, host int) error {
-	return c.socket.do(ctx, http.MethodPut, AttachmentPath(network, vlan, host), nil, nil)
-}
-
-// Detach removes a vSwitch's VLAN from a host's uplink.
-func (c *NetClient) Detach(ctx context.Context, network, vlan, host int) error {
-	return c.socket.do(ctx, http.MethodDelete, AttachmentPath(network, vlan, host), nil, nil)
-}
-
-// RouteNames sends the names under a namespace's suffix to a resolver on its network's bridge; repeated, it replaces what
-// the network routed.
-func (c *NetClient) RouteNames(ctx context.Context, network int, spec NamesSpec) (Names, error) {
-	var out Names
-	return out, c.socket.do(ctx, http.MethodPut, NamesPath(network), spec, &out)
-}
-
-// RemoveUplink removes a host's tap, detached from every vSwitch; it is refused while a VM holds the tap open.
-func (c *NetClient) RemoveUplink(ctx context.Context, network, host int) error {
-	return c.socket.do(ctx, http.MethodDelete, UplinkPath(network, host), nil, nil)
-}
-
-// RemoveVSwitch removes a vSwitch's VLAN interface, its gateways and every host's attachment to it.
-func (c *NetClient) RemoveVSwitch(ctx context.Context, network, vlan int) error {
-	return c.socket.do(ctx, http.MethodDelete, VSwitchPath(network, vlan), nil, nil)
-}
-
-// RemoveNames stops sending names to a network's resolver.
-func (c *NetClient) RemoveNames(ctx context.Context, network int) error {
-	return c.socket.do(ctx, http.MethodDelete, NamesPath(network), nil, nil)
-}
-
-// RedirectDNS sends DNS arriving on a network's gateway, from the network, to a DNS service on a high port.
-func (c *NetClient) RedirectDNS(ctx context.Context, network int, spec DNSRedirectSpec) (DNSRedirect, error) {
-	var out DNSRedirect
-	return out, c.socket.do(ctx, http.MethodPut, DNSRedirectPath(network), spec, &out)
-}
-
-// RemoveDNSRedirect stops redirecting a network's DNS.
-func (c *NetClient) RemoveDNSRedirect(ctx context.Context, network int) error {
-	return c.socket.do(ctx, http.MethodDelete, DNSRedirectPath(network), nil, nil)
-}
-
-// RemoveNetwork removes a network and everything made for it.
-func (c *NetClient) RemoveNetwork(ctx context.Context, network int) error {
-	return c.socket.do(ctx, http.MethodDelete, NetworkPath(network), nil, nil)
+// RemoveLink removes a namespace's link; one that is not there is removed.
+func (c *NetClient) RemoveLink(ctx context.Context, namespace string) error {
+	return c.socket.do(ctx, http.MethodDelete, LinkPath(namespace), nil, nil)
 }
 
 // MakeRoot has the daemon make a root for the caller, in place of the caller's last one, sign an intermediate for the

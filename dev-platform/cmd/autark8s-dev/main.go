@@ -726,9 +726,9 @@ func showNamespaces(w io.Writer, asJSON bool, answer any, namespaces []protocol.
 		return printJSON(w, answer)
 	}
 	table := tabwriter.NewWriter(w, 0, 0, 3, ' ', 0)
-	fmt.Fprintln(table, "NAME\tNETWORK\tGATEWAYS\tSUFFIX\tSTATUS")
+	fmt.Fprintln(table, "NAME\tGATEWAYS\tSUFFIX\tSTATUS")
 	for _, ns := range namespaces {
-		fmt.Fprintf(table, "%s\t%d\t%s\t%s\t%s\n", ns.Name, ns.Network, joinGateways(ns.Gateways), ns.Suffix, namespaceStatus(ns))
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\n", ns.Name, joinGateways(ns.Gateways), ns.Suffix, namespaceStatus(ns))
 	}
 	return table.Flush()
 }

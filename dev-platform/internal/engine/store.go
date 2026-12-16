@@ -18,19 +18,18 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// migrations bring the record's schema from version i to i+1; the schema's version is the count applied.
+// migrations bring the record's schema from version unreadable+i to the next; a new record starts at the first.
 var migrations = []string{
 	`CREATE TABLE namespaces (
-		name    TEXT PRIMARY KEY,
-		network INTEGER NOT NULL UNIQUE CHECK (network BETWEEN 0 AND 99),
-		state   TEXT NOT NULL CHECK (state IN ('creating', 'created'))
+		name  TEXT PRIMARY KEY,
+		state TEXT NOT NULL CHECK (state IN ('creating', 'created'))
 	) STRICT;
 	CREATE TABLE gateways (
 		namespace TEXT NOT NULL REFERENCES namespaces (name) ON DELETE CASCADE,
 		gateway   TEXT NOT NULL,
 		PRIMARY KEY (namespace, gateway)
-	) STRICT;`,
-	`CREATE TABLE servers (
+	) STRICT;
+	CREATE TABLE servers (
 		id         TEXT PRIMARY KEY,
 		namespace  TEXT NOT NULL REFERENCES namespaces (name),
 		name       TEXT,
@@ -61,8 +60,8 @@ var migrations = []string{
 		position INTEGER NOT NULL,
 		key      TEXT NOT NULL,
 		PRIMARY KEY (server, position)
-	) STRICT;`,
-	`CREATE TABLE vswitches (
+	) STRICT;
+	CREATE TABLE vswitches (
 		id        TEXT PRIMARY KEY,
 		namespace TEXT NOT NULL REFERENCES namespaces (name),
 		name      TEXT,
@@ -80,11 +79,13 @@ var migrations = []string{
 		vswitch TEXT NOT NULL REFERENCES vswitches (id) ON DELETE CASCADE,
 		server  TEXT NOT NULL REFERENCES servers (id) ON DELETE CASCADE,
 		PRIMARY KEY (vswitch, server)
-	) STRICT;`,
-	`CREATE TABLE services (
-		namespace   TEXT NOT NULL REFERENCES namespaces (name),
-		kind        TEXT NOT NULL CHECK (kind IN ('dns')),
-		tsig_secret TEXT NOT NULL,
+	) STRICT;
+	CREATE TABLE services (
+		namespace      TEXT NOT NULL REFERENCES namespaces (name),
+		kind           TEXT NOT NULL CHECK (kind IN ('dns', 'git', 'acme', 's3')),
+		secret         TEXT NOT NULL,
+		ca_certificate BLOB CHECK ((ca_certificate IS NOT NULL) = (kind = 'acme')),
+		failed         INTEGER NOT NULL DEFAULT 0 CHECK (failed IN (0, 1)),
 		PRIMARY KEY (namespace, kind)
 	) STRICT;
 	CREATE TABLE zones (
@@ -92,27 +93,7 @@ var migrations = []string{
 		namespace TEXT NOT NULL,
 		kind      TEXT NOT NULL CHECK (kind = 'dns'),
 		FOREIGN KEY (namespace, kind) REFERENCES services (namespace, kind) ON DELETE CASCADE
-	) STRICT;`,
-	`CREATE TABLE zones_kept AS SELECT zone, namespace, kind FROM zones;
-	DROP TABLE zones;
-	CREATE TABLE services_next (
-		namespace TEXT NOT NULL REFERENCES namespaces (name),
-		kind      TEXT NOT NULL CHECK (kind IN ('dns', 'git')),
-		secret    TEXT NOT NULL,
-		failed    INTEGER NOT NULL DEFAULT 0 CHECK (failed IN (0, 1)),
-		PRIMARY KEY (namespace, kind)
 	) STRICT;
-	INSERT INTO services_next (namespace, kind, secret) SELECT namespace, kind, tsig_secret FROM services;
-	DROP TABLE services;
-	ALTER TABLE services_next RENAME TO services;
-	CREATE TABLE zones (
-		zone      TEXT PRIMARY KEY,
-		namespace TEXT NOT NULL,
-		kind      TEXT NOT NULL CHECK (kind = 'dns'),
-		FOREIGN KEY (namespace, kind) REFERENCES services (namespace, kind) ON DELETE CASCADE
-	) STRICT;
-	INSERT INTO zones (zone, namespace, kind) SELECT zone, namespace, kind FROM zones_kept;
-	DROP TABLE zones_kept;
 	CREATE TABLE repositories (
 		namespace TEXT NOT NULL,
 		kind      TEXT NOT NULL CHECK (kind = 'git'),
@@ -130,134 +111,26 @@ var migrations = []string{
 		PRIMARY KEY (namespace, name),
 		UNIQUE (namespace, key),
 		FOREIGN KEY (namespace, kind) REFERENCES services (namespace, kind) ON DELETE CASCADE
-	) STRICT;`,
-	`CREATE TABLE ca (
+	) STRICT;
+	CREATE TABLE certificates (
+		namespace TEXT NOT NULL,
+		kind      TEXT NOT NULL,
+		key       BLOB NOT NULL,
+		chain     BLOB NOT NULL,
+		PRIMARY KEY (namespace, kind),
+		FOREIGN KEY (namespace, kind) REFERENCES services (namespace, kind) ON DELETE CASCADE
+	) STRICT;
+	CREATE TABLE ca (
 		only         INTEGER PRIMARY KEY CHECK (only = 1),
 		key          BLOB NOT NULL,
 		intermediate BLOB NOT NULL,
 		root         BLOB NOT NULL,
 		state        TEXT NOT NULL CHECK (state IN ('held', 'removing'))
 	) STRICT;`,
-	`CREATE TABLE zones_kept AS SELECT zone, namespace, kind FROM zones;
-	CREATE TABLE repositories_kept AS SELECT namespace, kind, name, state FROM repositories;
-	CREATE TABLE git_keys_kept AS SELECT namespace, kind, name, key, access FROM git_keys;
-	DROP TABLE zones;
-	DROP TABLE repositories;
-	DROP TABLE git_keys;
-	CREATE TABLE services_next (
-		namespace      TEXT NOT NULL REFERENCES namespaces (name),
-		kind           TEXT NOT NULL CHECK (kind IN ('dns', 'git', 'acme')),
-		secret         TEXT NOT NULL,
-		ca_certificate BLOB CHECK ((ca_certificate IS NOT NULL) = (kind = 'acme')),
-		failed         INTEGER NOT NULL DEFAULT 0 CHECK (failed IN (0, 1)),
-		PRIMARY KEY (namespace, kind)
-	) STRICT;
-	INSERT INTO services_next (namespace, kind, secret, failed) SELECT namespace, kind, secret, failed FROM services;
-	DROP TABLE services;
-	ALTER TABLE services_next RENAME TO services;
-	CREATE TABLE zones (
-		zone      TEXT PRIMARY KEY,
-		namespace TEXT NOT NULL,
-		kind      TEXT NOT NULL CHECK (kind = 'dns'),
-		FOREIGN KEY (namespace, kind) REFERENCES services (namespace, kind) ON DELETE CASCADE
-	) STRICT;
-	INSERT INTO zones (zone, namespace, kind) SELECT zone, namespace, kind FROM zones_kept;
-	DROP TABLE zones_kept;
-	CREATE TABLE repositories (
-		namespace TEXT NOT NULL,
-		kind      TEXT NOT NULL CHECK (kind = 'git'),
-		name      TEXT NOT NULL,
-		state     TEXT NOT NULL CHECK (state IN ('adding', 'added', 'removing')),
-		PRIMARY KEY (namespace, name),
-		FOREIGN KEY (namespace, kind) REFERENCES services (namespace, kind) ON DELETE CASCADE
-	) STRICT;
-	INSERT INTO repositories (namespace, kind, name, state) SELECT namespace, kind, name, state FROM repositories_kept;
-	DROP TABLE repositories_kept;
-	CREATE TABLE git_keys (
-		namespace TEXT NOT NULL,
-		kind      TEXT NOT NULL CHECK (kind = 'git'),
-		name      TEXT NOT NULL,
-		key       TEXT NOT NULL,
-		access    TEXT NOT NULL CHECK (access IN ('read', 'write')),
-		PRIMARY KEY (namespace, name),
-		UNIQUE (namespace, key),
-		FOREIGN KEY (namespace, kind) REFERENCES services (namespace, kind) ON DELETE CASCADE
-	) STRICT;
-	INSERT INTO git_keys (namespace, kind, name, key, access) SELECT namespace, kind, name, key, access FROM git_keys_kept;
-	DROP TABLE git_keys_kept;
-	CREATE TABLE certificates (
-		namespace TEXT NOT NULL,
-		kind      TEXT NOT NULL,
-		key       BLOB NOT NULL,
-		chain     BLOB NOT NULL,
-		PRIMARY KEY (namespace, kind),
-		FOREIGN KEY (namespace, kind) REFERENCES services (namespace, kind) ON DELETE CASCADE
-	) STRICT;`,
-	`CREATE TABLE zones_kept AS SELECT zone, namespace, kind FROM zones;
-	CREATE TABLE repositories_kept AS SELECT namespace, kind, name, state FROM repositories;
-	CREATE TABLE git_keys_kept AS SELECT namespace, kind, name, key, access FROM git_keys;
-	CREATE TABLE certificates_kept AS SELECT namespace, kind, key, chain FROM certificates;
-	DROP TABLE zones;
-	DROP TABLE repositories;
-	DROP TABLE git_keys;
-	DROP TABLE certificates;
-	CREATE TABLE services_next (
-		namespace      TEXT NOT NULL REFERENCES namespaces (name),
-		kind           TEXT NOT NULL CHECK (kind IN ('dns', 'git', 'acme', 's3')),
-		secret         TEXT NOT NULL,
-		ca_certificate BLOB CHECK ((ca_certificate IS NOT NULL) = (kind = 'acme')),
-		named_in       TEXT CHECK ((named_in IS NOT NULL) = (kind = 's3')),
-		failed         INTEGER NOT NULL DEFAULT 0 CHECK (failed IN (0, 1)),
-		PRIMARY KEY (namespace, kind)
-	) STRICT;
-	INSERT INTO services_next (namespace, kind, secret, ca_certificate, failed) SELECT namespace, kind, secret, ca_certificate, failed FROM services;
-	DROP TABLE services;
-	ALTER TABLE services_next RENAME TO services;
-	CREATE TABLE zones (
-		zone      TEXT PRIMARY KEY,
-		namespace TEXT NOT NULL,
-		kind      TEXT NOT NULL CHECK (kind = 'dns'),
-		FOREIGN KEY (namespace, kind) REFERENCES services (namespace, kind) ON DELETE CASCADE
-	) STRICT;
-	INSERT INTO zones (zone, namespace, kind) SELECT zone, namespace, kind FROM zones_kept;
-	DROP TABLE zones_kept;
-	CREATE TABLE repositories (
-		namespace TEXT NOT NULL,
-		kind      TEXT NOT NULL CHECK (kind = 'git'),
-		name      TEXT NOT NULL,
-		state     TEXT NOT NULL CHECK (state IN ('adding', 'added', 'removing')),
-		PRIMARY KEY (namespace, name),
-		FOREIGN KEY (namespace, kind) REFERENCES services (namespace, kind) ON DELETE CASCADE
-	) STRICT;
-	INSERT INTO repositories (namespace, kind, name, state) SELECT namespace, kind, name, state FROM repositories_kept;
-	DROP TABLE repositories_kept;
-	CREATE TABLE git_keys (
-		namespace TEXT NOT NULL,
-		kind      TEXT NOT NULL CHECK (kind = 'git'),
-		name      TEXT NOT NULL,
-		key       TEXT NOT NULL,
-		access    TEXT NOT NULL CHECK (access IN ('read', 'write')),
-		PRIMARY KEY (namespace, name),
-		UNIQUE (namespace, key),
-		FOREIGN KEY (namespace, kind) REFERENCES services (namespace, kind) ON DELETE CASCADE
-	) STRICT;
-	INSERT INTO git_keys (namespace, kind, name, key, access) SELECT namespace, kind, name, key, access FROM git_keys_kept;
-	DROP TABLE git_keys_kept;
-	CREATE TABLE certificates (
-		namespace TEXT NOT NULL,
-		kind      TEXT NOT NULL,
-		key       BLOB NOT NULL,
-		chain     BLOB NOT NULL,
-		PRIMARY KEY (namespace, kind),
-		FOREIGN KEY (namespace, kind) REFERENCES services (namespace, kind) ON DELETE CASCADE
-	) STRICT;
-	INSERT INTO certificates (namespace, kind, key, chain) SELECT namespace, kind, key, chain FROM certificates_kept;
-	DROP TABLE certificates_kept;`,
-	`DELETE FROM zones;
-	DELETE FROM certificates;
-	ALTER TABLE services DROP COLUMN named_in;
-	UPDATE namespaces SET state = 'creating';`,
 }
+
+// unreadable is the last schema version this engine does not read: a record of one is an earlier build's.
+const unreadable = 9
 
 // Store is the engine's record, in one SQLite file, open to one engine at a time.
 type Store struct {
@@ -337,13 +210,19 @@ func (s *Store) migrate(ctx context.Context) error {
 			if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 				return err
 			}
-			if version > len(migrations) {
-				return fmt.Errorf("its schema is version %d, and this engine knows up to %d: run a newer engine", version, len(migrations))
+			latest := unreadable + len(migrations)
+			switch {
+			case version > latest:
+				return fmt.Errorf("its schema is version %d, and this engine knows up to %d: run a newer engine", version, latest)
+			case version > 0 && version <= unreadable:
+				return fmt.Errorf("an earlier build of the dev platform made it, and this engine does not read it: remove its namespaces with that build, or uninstall it as dev-platform/README.md says, then remove the record's folder")
+			case version == 0:
+				version = unreadable
 			}
-			if done = version == len(migrations); done {
+			if done = version == latest; done {
 				return nil
 			}
-			if _, err := tx.ExecContext(ctx, migrations[version]); err != nil {
+			if _, err := tx.ExecContext(ctx, migrations[version-unreadable]); err != nil {
 				return fmt.Errorf("migrating its schema to version %d: %w", version+1, err)
 			}
 			_, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", version+1))
@@ -392,7 +271,6 @@ type reader struct {
 // namespaceRecord is a namespace as the store holds it.
 type namespaceRecord struct {
 	Name     string
-	Network  int
 	Gateways []netip.Prefix
 	State    protocol.NamespaceState
 }
@@ -413,7 +291,7 @@ func (r reader) namespace(ctx context.Context, name string) (namespaceRecord, bo
 
 // namespacesWhere reads the namespaces a WHERE clause on namespaces n selects, by name, each with its gateways in order.
 func (r reader) namespacesWhere(ctx context.Context, where string, args ...any) ([]namespaceRecord, error) {
-	rows, err := r.q.QueryContext(ctx, `SELECT n.name, n.network, n.state, g.gateway
+	rows, err := r.q.QueryContext(ctx, `SELECT n.name, n.state, g.gateway
 		FROM namespaces n LEFT JOIN gateways g ON g.namespace = n.name `+where+` ORDER BY n.name, g.rowid`, args...)
 	if err != nil {
 		return nil, err
@@ -423,7 +301,7 @@ func (r reader) namespacesWhere(ctx context.Context, where string, args ...any) 
 	for rows.Next() {
 		var ns namespaceRecord
 		var gateway sql.NullString
-		if err := rows.Scan(&ns.Name, &ns.Network, &ns.State, &gateway); err != nil {
+		if err := rows.Scan(&ns.Name, &ns.State, &gateway); err != nil {
 			return nil, err
 		}
 		if n := len(records); n == 0 || records[n-1].Name != ns.Name {
@@ -443,7 +321,7 @@ func (r reader) namespacesWhere(ctx context.Context, where string, args ...any) 
 }
 
 func (t storeTx) insertNamespace(ctx context.Context, ns namespaceRecord) error {
-	if _, err := t.tx.ExecContext(ctx, "INSERT INTO namespaces (name, network, state) VALUES (?, ?, ?)", ns.Name, ns.Network, string(ns.State)); err != nil {
+	if _, err := t.tx.ExecContext(ctx, "INSERT INTO namespaces (name, state) VALUES (?, ?)", ns.Name, string(ns.State)); err != nil {
 		return err
 	}
 	for _, gateway := range ns.Gateways {
@@ -457,8 +335,8 @@ func (t storeTx) insertNamespace(ctx context.Context, ns namespaceRecord) error 
 // errNamespaceGone: the namespace a change names is no longer recorded.
 var errNamespaceGone = errors.New("the namespace is no longer recorded")
 
-func (t storeTx) updateNamespace(ctx context.Context, name string, network int, state protocol.NamespaceState) error {
-	result, err := t.tx.ExecContext(ctx, "UPDATE namespaces SET network = ?, state = ? WHERE name = ?", network, string(state), name)
+func (t storeTx) setNamespaceState(ctx context.Context, name string, state protocol.NamespaceState) error {
+	result, err := t.tx.ExecContext(ctx, "UPDATE namespaces SET state = ? WHERE name = ?", string(state), name)
 	if err != nil {
 		return err
 	}

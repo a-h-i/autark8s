@@ -37,11 +37,11 @@ func suffixOf(namespace string) string {
 	return fmt.Sprintf("%s.u%d.autark8s.internal", namespace, os.Getuid())
 }
 
-// routesToDNS holds that the workstation sends the names of namespace dev's suffix, and its network's DNS, to its DNS service.
-func (w *world) routesToDNS(network int) {
+// routesToDNS holds that the workstation sends the names of namespace dev's suffix to its DNS service.
+func (w *world) routesToDNS() {
 	w.t.Helper()
-	if suffix, resolver, redirect := w.netd.routed(network); suffix != devSuffix || resolver != devDNS || redirect != devDNS {
-		w.t.Errorf("the workstation routes %q to %v, and the network's DNS to %v", suffix, resolver, redirect)
+	if link, ok := w.netd.link("dev"); !ok || link.Resolver != devDNS {
+		w.t.Errorf("the link's resolver is %v", link.Resolver)
 	}
 }
 
@@ -73,8 +73,8 @@ func (w *world) assertNoNamespace(name string) {
 	if listed := w.list(); len(listed) != 0 {
 		w.t.Errorf("namespaces left: %+v", listed)
 	}
-	if mine := w.netd.mine(); len(mine) != 0 {
-		w.t.Errorf("networks left: %v", mine)
+	if held := w.insides.names(); len(held) != 0 || len(w.netd.links) != 0 {
+		w.t.Errorf("networks left: %v, links %v", held, w.netd.links)
 	}
 	if w.containers.running(serviceUnit(name, protocol.ServiceDNS)) {
 		w.t.Error("the DNS service's unit is left running")
@@ -90,7 +90,7 @@ func TestANamespaceIsCreatedWithItsDNSService(t *testing.T) {
 	if !w.containers.running(devUnit) {
 		t.Fatal("the DNS service does not run")
 	}
-	w.routesToDNS(ns.Network)
+	w.routesToDNS()
 	if ns.Suffix != devSuffix {
 		t.Errorf("the namespace's suffix is %q, want %q", ns.Suffix, devSuffix)
 	}
@@ -109,9 +109,10 @@ func TestANamespaceIsCreatedWithItsDNSService(t *testing.T) {
 	}
 	conf := w.containers.lastChecked()
 	for _, part := range []string{
+		"listen-on port 53 { 198.51.100.1; 127.0.0.1; };",
 		"listen-on port 10053 { 198.51.100.1; };",
-		"allow-recursion { 198.51.100.0/24; 192.0.2.0/28; };",
-		"forwarders { 127.0.0.53; };",
+		"allow-recursion { 198.51.100.0/24; 192.0.2.0/28; 198.18.0.0/15; };",
+		"forwarders { " + internetResolver + "; };",
 		`zone "internal" { type primary;`,
 		`zone "` + devSuffix + `" { type primary; file "/var/lib/bind/` + devSuffix + `.db"; update-policy { grant "dev" zonesub ANY; }; };`,
 	} {
@@ -184,7 +185,6 @@ func TestACreateThatCannotStartItsDNSServiceLeavesNothing(t *testing.T) {
 			delete(w.containers.images, DNSImage)
 			w.containers.registry = false
 		}, code: protocol.CodeUnavailable, reason: "could not be pulled"},
-		{name: "the port taken", prepare: func(w *world) { w.containers.taken[devDNS] = true }, code: protocol.CodeConflict, reason: "port 10053 on 198.51.100.1 is taken"},
 		{name: "a service that never answers", prepare: func(w *world) { w.containers.silent = true }, code: protocol.CodeInternal, reason: "did not answer on 198.51.100.1:10053"},
 		{name: "a configuration BIND refuses", prepare: func(w *world) {
 			w.containers.refuse = &protocol.Error{Code: protocol.CodeInternal, Message: "named-checkconf refused the configuration"}
@@ -214,7 +214,7 @@ func TestAnOfflineCreateWorksWithTheImagePresent(t *testing.T) {
 
 func TestZonesAreAddedAndRemovedOneAtATime(t *testing.T) {
 	w := newWorld(t)
-	ns := w.mustCreate("dev", "198.51.100.1/24")
+	w.mustCreate("dev", "198.51.100.1/24")
 	appsZone := "apps.example." + devSuffix
 	if zones := w.mustZone("dev", "lab"); !slices.Equal(zones, []string{devSuffix, labZone}) {
 		t.Fatalf("zones %v", zones)
@@ -255,7 +255,7 @@ func TestZonesAreAddedAndRemovedOneAtATime(t *testing.T) {
 	if strings.Contains(w.containers.lastChecked(), `zone "`+labZone+`"`) {
 		t.Error("named.conf still serves the removed zone")
 	}
-	w.routesToDNS(ns.Network)
+	w.routesToDNS()
 	if listed, err := w.client.Zones(ctxTests, "dev"); err != nil || !slices.Equal(listed, []string{devSuffix, appsZone}) {
 		t.Errorf("listed %v, %v", listed, err)
 	}
@@ -308,7 +308,7 @@ func TestAZonesName(t *testing.T) {
 
 func TestANamespaceWhoseNamesTheNetworkDaemonRefusesIsNotCreated(t *testing.T) {
 	w := newWorld(t)
-	w.netd.namesRefusal = &protocol.Error{Code: protocol.CodeUnsupported, Message: "systemd-resolved does not answer for a8s0"}
+	w.netd.refuse(&protocol.Error{Code: protocol.CodeUnsupported, Message: "systemd-resolved does not answer for a8s0"})
 	_, err := w.create("dev", "198.51.100.1/24")
 	if code(err) != protocol.CodeUnsupported || source(err) != protocol.SourceNetd || !strings.Contains(err.Error(), "systemd-resolved does not answer") {
 		t.Fatalf("answered %v", err)
@@ -363,7 +363,7 @@ func (w *world) rawGet(path string) string {
 
 func TestTheDNSServiceStopsStartsAndGoesWithItsNamespace(t *testing.T) {
 	w := newWorld(t)
-	ns := w.mustCreate("dev", "198.51.100.1/24")
+	w.mustCreate("dev", "198.51.100.1/24")
 	w.mustZone("dev", labZone)
 	stopped, err := w.client.StopService(ctxTests, "dev", protocol.ServiceDNS)
 	if err != nil || stopped.State != protocol.ServiceStopped || w.containers.running(devUnit) {
@@ -387,9 +387,6 @@ func TestTheDNSServiceStopsStartsAndGoesWithItsNamespace(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.assertNoNamespace("dev")
-	if suffix, _, redirect := w.netd.routed(ns.Network); suffix != "" || redirect.IsValid() {
-		t.Errorf("left on the network: %q, %v", suffix, redirect)
-	}
 	if services, err := w.client.Services(ctxTests, ""); err != nil || len(services) != 0 {
 		t.Errorf("services left: %+v, %v", services, err)
 	}
@@ -404,7 +401,7 @@ func TestAfterARestartTheDNSServiceRunsBeforeAnyServer(t *testing.T) {
 	w.mustCreate("dev", "198.51.100.1/24")
 	w.mustZone("dev", labZone)
 	s := w.mustServer(w.spec("dev", "web", "198.51.100.10"))
-	w.netd.reboot()
+	w.insides.reboot()
 	w.machines.reboot()
 	w.containers.reboot()
 	w.restart()
@@ -419,11 +416,10 @@ func TestAfterARestartTheDNSServiceRunsBeforeAnyServer(t *testing.T) {
 	if !dnsFirst {
 		t.Error("the server started before its namespace's DNS service")
 	}
-	ns, err := w.client.Namespace(ctxTests, "dev")
-	if err != nil {
+	if _, err := w.client.Namespace(ctxTests, "dev"); err != nil {
 		t.Fatal(err)
 	}
-	w.routesToDNS(ns.Network)
+	w.routesToDNS()
 }
 
 func TestANetworkMadeAgainUnderARunningServiceRestartsIt(t *testing.T) {
@@ -433,15 +429,14 @@ func TestANetworkMadeAgainUnderARunningServiceRestartsIt(t *testing.T) {
 	if w.containers.reloads(devUnit) != 1 {
 		t.Fatalf("%d reloads", w.containers.reloads(devUnit))
 	}
-	w.netd.reboot()
-	ns, err := w.client.MakeNetwork(ctxTests, "dev")
-	if err != nil {
+	w.insides.reboot()
+	if _, err := w.client.MakeNetwork(ctxTests, "dev"); err != nil {
 		t.Fatal(err)
 	}
 	if !w.containers.running(devUnit) || w.containers.reloads(devUnit) != 0 {
 		t.Errorf("the service was not started again: runs %v, %d reloads", w.containers.running(devUnit), w.containers.reloads(devUnit))
 	}
-	w.routesToDNS(ns.Network)
+	w.routesToDNS()
 	if _, err := w.client.MakeNetwork(ctxTests, "dev"); err != nil || w.containers.reloads(devUnit) != 1 {
 		t.Errorf("a network that is there: %v; %d reloads", err, w.containers.reloads(devUnit))
 	}
@@ -468,13 +463,13 @@ func TestAVSwitchsSubnetsMayRecurse(t *testing.T) {
 	w := newWorld(t)
 	w.mustCreate("dev", "198.51.100.1/24")
 	v := w.mustVSwitch("dev", "lan", 4000, "192.0.2.1/28")
-	if conf := w.containers.lastChecked(); !strings.Contains(conf, "allow-recursion { 198.51.100.0/24; 192.0.2.0/28; };") || w.containers.reloads(devUnit) != 1 {
+	if conf := w.containers.lastChecked(); !strings.Contains(conf, "allow-recursion { 198.51.100.0/24; 192.0.2.0/28; 198.18.0.0/15; };") || w.containers.reloads(devUnit) != 1 {
 		t.Errorf("after the vSwitch's create, %d reloads:\n%s", w.containers.reloads(devUnit), conf)
 	}
 	if err := w.client.RemoveVSwitch(ctxTests, v.ID); err != nil {
 		t.Fatal(err)
 	}
-	if conf := w.containers.lastChecked(); !strings.Contains(conf, "allow-recursion { 198.51.100.0/24; };") {
+	if conf := w.containers.lastChecked(); !strings.Contains(conf, "allow-recursion { 198.51.100.0/24; 198.18.0.0/15; };") {
 		t.Errorf("after the vSwitch's removal:\n%s", conf)
 	}
 }
@@ -504,7 +499,7 @@ func TestAServerStartsOnlyOnceItsNamespacesDNSServiceRuns(t *testing.T) {
 		{name: "the user's session ended", break_: func(w *world) { w.containers.reboot() }},
 		{name: "named crashed and systemd gave up", break_: func(w *world) { w.containers.fail(devUnit) }},
 		{name: "an earlier start made the network, and the service did not start", break_: func(w *world) {
-			w.netd.reboot()
+			w.insides.reboot()
 			w.containers.reboot()
 			w.containers.silent = true
 			if _, err := w.client.MakeNetwork(ctxTests, "dev"); code(err) != protocol.CodeInternal {
@@ -536,7 +531,7 @@ func TestAServerStartsOnlyOnceItsNamespacesDNSServiceRuns(t *testing.T) {
 
 func TestARemovedZoneIsFinishedByRepeatingAndComesBackEmpty(t *testing.T) {
 	w := newWorld(t)
-	ns := w.mustCreate("dev", "198.51.100.1/24")
+	w.mustCreate("dev", "198.51.100.1/24")
 	w.mustZone("dev", labZone)
 	zones := filepath.Join(w.dnsFolder("dev"), "zones")
 	records, journal := filepath.Join(zones, labZone+".db"), filepath.Join(zones, labZone+".db.jnl")
@@ -562,7 +557,7 @@ func TestARemovedZoneIsFinishedByRepeatingAndComesBackEmpty(t *testing.T) {
 			t.Errorf("%s is left: %v", file, err)
 		}
 	}
-	w.routesToDNS(ns.Network)
+	w.routesToDNS()
 
 	if err := os.WriteFile(journal, []byte("a journal left by a removal cut off"), 0o600); err != nil {
 		t.Fatal(err)
@@ -676,7 +671,7 @@ func TestTheConfigurationOpensNoControlChannelAndAnswersOnlyItsRanges(t *testing
 	w := newWorld(t)
 	w.mustCreate("dev", "198.51.100.1/24", "192.0.2.1/28")
 	conf := w.containers.lastChecked()
-	for _, part := range []string{"controls { };", "allow-query { 198.51.100.0/24; 192.0.2.0/28; };"} {
+	for _, part := range []string{"controls { };", "allow-query { 198.51.100.0/24; 192.0.2.0/28; 198.18.0.0/15; 127.0.0.1; };"} {
 		if !strings.Contains(conf, part) {
 			t.Errorf("named.conf lacks %q:\n%s", part, conf)
 		}

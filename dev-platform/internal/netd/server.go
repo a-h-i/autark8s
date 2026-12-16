@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"strconv"
 	"syscall"
 	"time"
 
@@ -23,7 +22,11 @@ const requestTimeout = time.Minute
 // DefaultLimits are the limits the daemon runs with.
 var DefaultLimits = serve.Limits{Idle: 5 * time.Second, Read: 15 * time.Second, Work: requestTimeout, Connections: 32}
 
-type peerUID struct{}
+// The keys of a request's context: the user who sent it, and its connection.
+type (
+	peerUID    struct{}
+	callerConn struct{}
+)
 
 // NewHandler serves the daemon's requests, and nothing else, from a Manager. Each is carried out for the caller's user,
 // to its end or its timeout, whether or not the caller stays.
@@ -41,105 +44,28 @@ func NewHandler(m *Manager) http.Handler {
 			return request(r, uid)
 		})
 	}
-	handle("PUT /v1/networks/{network}", func(r *http.Request, uid uint32) (any, error) {
-		var spec protocol.NetworkSpec
-		ids, err := pathNumbers(r, "network")
-		if err == nil {
-			err = routes.ReadBody(r, &spec)
+	handle("PUT /v1/links/{namespace}", func(r *http.Request, uid uint32) (any, error) {
+		var spec protocol.LinkSpec
+		if err := routes.ReadBody(r, &spec); err != nil {
+			return nil, err
 		}
+		conn, _ := r.Context().Value(callerConn{}).(*receivingConn)
+		if conn == nil {
+			return nil, fail(protocol.CodeInternal, "the connection brings no descriptors")
+		}
+		file := conn.take()
+		if file == nil {
+			return nil, fail(protocol.CodeInvalid, "the request comes without the descriptor of a network namespace")
+		}
+		defer file.Close()
+		netns, err := openNetNS(file)
 		if err != nil {
 			return nil, err
 		}
-		return m.CreateNetwork(r.Context(), ids[0], uid, spec)
+		return m.MakeLink(r.Context(), uid, r.PathValue("namespace"), netns, spec)
 	})
-	handle("DELETE /v1/networks/{network}", func(r *http.Request, uid uint32) (any, error) {
-		ids, err := pathNumbers(r, "network")
-		if err != nil {
-			return nil, err
-		}
-		return nil, m.RemoveNetwork(r.Context(), ids[0], uid)
-	})
-	handle("PUT /v1/networks/{network}/uplinks/{host}", func(r *http.Request, uid uint32) (any, error) {
-		ids, err := pathNumbers(r, "network", "host")
-		if err != nil {
-			return nil, err
-		}
-		return m.CreateUplink(r.Context(), ids[0], ids[1], uid)
-	})
-	handle("PUT /v1/networks/{network}/vswitches/{vlan}", func(r *http.Request, uid uint32) (any, error) {
-		var spec protocol.VSwitchSpec
-		ids, err := pathNumbers(r, "network", "vlan")
-		if err == nil {
-			err = routes.ReadBody(r, &spec)
-		}
-		if err != nil {
-			return nil, err
-		}
-		return m.CreateVSwitch(r.Context(), ids[0], ids[1], uid, spec)
-	})
-	handle("DELETE /v1/networks/{network}/uplinks/{host}", func(r *http.Request, uid uint32) (any, error) {
-		ids, err := pathNumbers(r, "network", "host")
-		if err != nil {
-			return nil, err
-		}
-		return nil, m.RemoveUplink(r.Context(), ids[0], ids[1], uid)
-	})
-	handle("DELETE /v1/networks/{network}/vswitches/{vlan}", func(r *http.Request, uid uint32) (any, error) {
-		ids, err := pathNumbers(r, "network", "vlan")
-		if err != nil {
-			return nil, err
-		}
-		return nil, m.RemoveVSwitch(r.Context(), ids[0], ids[1], uid)
-	})
-	handle("PUT /v1/networks/{network}/vswitches/{vlan}/uplinks/{host}", func(r *http.Request, uid uint32) (any, error) {
-		ids, err := pathNumbers(r, "network", "vlan", "host")
-		if err != nil {
-			return nil, err
-		}
-		return nil, m.Attach(r.Context(), ids[0], ids[1], ids[2], uid)
-	})
-	handle("DELETE /v1/networks/{network}/vswitches/{vlan}/uplinks/{host}", func(r *http.Request, uid uint32) (any, error) {
-		ids, err := pathNumbers(r, "network", "vlan", "host")
-		if err != nil {
-			return nil, err
-		}
-		return nil, m.Detach(r.Context(), ids[0], ids[1], ids[2], uid)
-	})
-	handle("PUT /v1/networks/{network}/names", func(r *http.Request, uid uint32) (any, error) {
-		var spec protocol.NamesSpec
-		ids, err := pathNumbers(r, "network")
-		if err == nil {
-			err = routes.ReadBody(r, &spec)
-		}
-		if err != nil {
-			return nil, err
-		}
-		return m.RouteNames(r.Context(), ids[0], uid, spec)
-	})
-	handle("DELETE /v1/networks/{network}/names", func(r *http.Request, uid uint32) (any, error) {
-		ids, err := pathNumbers(r, "network")
-		if err != nil {
-			return nil, err
-		}
-		return nil, m.RemoveNames(r.Context(), ids[0], uid)
-	})
-	handle("PUT /v1/networks/{network}/dns-redirect", func(r *http.Request, uid uint32) (any, error) {
-		var spec protocol.DNSRedirectSpec
-		ids, err := pathNumbers(r, "network")
-		if err == nil {
-			err = routes.ReadBody(r, &spec)
-		}
-		if err != nil {
-			return nil, err
-		}
-		return m.RedirectDNS(r.Context(), ids[0], uid, spec)
-	})
-	handle("DELETE /v1/networks/{network}/dns-redirect", func(r *http.Request, uid uint32) (any, error) {
-		ids, err := pathNumbers(r, "network")
-		if err != nil {
-			return nil, err
-		}
-		return nil, m.RemoveDNSRedirect(r.Context(), ids[0], uid)
+	handle("DELETE /v1/links/{namespace}", func(r *http.Request, uid uint32) (any, error) {
+		return nil, m.RemoveLink(r.Context(), uid, r.PathValue("namespace"))
 	})
 	handle("PUT /v1/trusted-root", func(r *http.Request, uid uint32) (any, error) {
 		var spec protocol.TrustedRootSpec
@@ -157,18 +83,18 @@ func NewHandler(m *Manager) http.Handler {
 	return routes
 }
 
-// Serve answers requests on a listener as serve.Serve does, each carrying the user at the other end of its connection.
+// Serve answers requests on a listener as serve.Serve does, each carrying its connection and the user at its other end.
 func Serve(ctx context.Context, listener net.Listener, handler http.Handler, limits serve.Limits) error {
-	return serve.Serve(ctx, listener, handler, limits, withPeerUID)
+	return serve.Serve(ctx, receivingListener{listener}, handler, limits, withCaller)
 }
 
-// withPeerUID records the user at the other end of a Unix domain socket, as the kernel names it.
-func withPeerUID(ctx context.Context, conn net.Conn) context.Context {
-	unix, ok := conn.(*net.UnixConn)
+// withCaller records a connection, and the user at its other end as the kernel names it.
+func withCaller(ctx context.Context, conn net.Conn) context.Context {
+	caller, ok := conn.(*receivingConn)
 	if !ok {
 		return ctx
 	}
-	raw, err := unix.SyscallConn()
+	raw, err := caller.SyscallConn()
 	if err != nil {
 		return ctx
 	}
@@ -179,19 +105,5 @@ func withPeerUID(ctx context.Context, conn net.Conn) context.Context {
 	}); err != nil || peerErr != nil {
 		return ctx
 	}
-	return context.WithValue(ctx, peerUID{}, peer.Uid)
-}
-
-// pathNumbers reads the named path values, each a number written the one way strconv writes it.
-func pathNumbers(r *http.Request, names ...string) ([]int, error) {
-	numbers := make([]int, len(names))
-	for i, name := range names {
-		value := r.PathValue(name)
-		number, err := strconv.Atoi(value)
-		if err != nil || strconv.Itoa(number) != value {
-			return nil, fail(protocol.CodeInvalid, "%s: %q is not a number", name, value)
-		}
-		numbers[i] = number
-	}
-	return numbers, nil
+	return context.WithValue(context.WithValue(ctx, callerConn{}, caller), peerUID{}, peer.Uid)
 }

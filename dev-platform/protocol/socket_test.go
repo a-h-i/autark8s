@@ -77,7 +77,7 @@ func TestAnAnswerIsNotADialError(t *testing.T) {
 	go func() { _ = server.Serve(listener) }()
 	defer server.Close()
 
-	err = NewNetClient(path).RemoveNetwork(context.Background(), 0)
+	err = NewNetClient(path).RemoveLink(context.Background(), "dev")
 	var answer *Error
 	var unreached *DialError
 	if !errors.As(err, &answer) || answer.Code != CodeConflict || errors.As(err, &unreached) {
@@ -102,7 +102,7 @@ func TestAFailureAfterTheSocketOpenedIsNotADialError(t *testing.T) {
 		}
 	}()
 
-	err = NewNetClient(path).RemoveNetwork(context.Background(), 0)
+	err = NewNetClient(path).RemoveLink(context.Background(), "dev")
 	var unreached *DialError
 	if err == nil || errors.As(err, &unreached) {
 		t.Errorf("got %#v, want a failure that is not a DialError", err)

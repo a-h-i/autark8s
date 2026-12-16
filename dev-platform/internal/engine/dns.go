@@ -8,13 +8,11 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
-	"errors"
 	"fmt"
 	"net"
 	"net/netip"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
@@ -23,7 +21,7 @@ import (
 // DNSImage is BIND 9.20, pinned by digest; the digest is of an amd64 image only.
 const DNSImage = "docker.io/internetsystemsconsortium/bind9@sha256:978201d91548ec63c3b1c1befd5e6a3c9fa127f79f9058fd82d8e3493fe90ce1"
 
-// DNSPort is the port the DNS service listens on, on its namespace's first gateway.
+// DNSPort is the port the workstation reaches the DNS service on, on its namespace's first gateway; servers use port 53.
 const DNSPort = 10053
 
 // dnsForwarder is systemd-resolved's stub: names it does not answer follow the workstation's own resolvers.
@@ -91,11 +89,8 @@ func newTSIGSecret() string {
 
 // dnsConfig is what a namespace's DNS service is configured from.
 type dnsConfig struct {
-	// Listen is the namespace's first gateway, the only address of the workstation that reaches the service.
+	// Listen is the namespace's first gateway, where its servers and the workstation reach the service.
 	Listen netip.Addr
-	// Own says it is on a network of its own, whose loopback takes the lookups of the namespace's ACME service,
-	// answered from its own zones alone.
-	Own bool
 	// Ranges are the namespace's and its vSwitches' ranges, the only sources it resolves other names for.
 	Ranges []netip.Prefix
 	// Suffix is the namespace's, and its first zone, which names the ACME service.
@@ -115,20 +110,16 @@ func (c dnsConfig) files() map[string]string {
 	}
 }
 
-// namedConf answers the namespace's zones, answers that no other .internal name exists, and forwards the rest. It answers only
-// the namespace's ranges, which hold the gateway the workstation's own queries come from, and opens no control channel.
+// namedConf answers the namespace's zones, answers that no other .internal name exists, and forwards the rest. It answers
+// only the namespace's ranges and the links', which the workstation's own queries come from, and opens no control
+// channel. The namespace's loopback takes its services' lookups, answered from its own zones alone.
 func (c dnsConfig) namedConf() string {
 	ranges := make([]string, len(c.Ranges))
 	for i, r := range c.Ranges {
 		ranges[i] = r.Masked().String() + ";"
 	}
-	recursive := strings.Join(ranges, " ")
-	listen, query, forwarder := fmt.Sprintf("listen-on port %d { %s; };", DNSPort, c.Listen), recursive, dnsForwarder.String()
-	if c.Own {
-		listen = fmt.Sprintf("%s\n\tlisten-on port 53 { 127.0.0.1; };", ownListen)
-		query += " 127.0.0.1;"
-		forwarder = ownResolver
-	}
+	recursive := strings.Join(append(ranges, protocol.LinkRange().String()+";"), " ")
+	listen := fmt.Sprintf("listen-on port 53 { %[1]s; 127.0.0.1; };\n\tlisten-on port %[2]d { %[1]s; };", c.Listen, DNSPort)
 	var b strings.Builder
 	fmt.Fprintf(&b, "include %q;\n", dnsConfDir+"/key.conf")
 	b.WriteString("controls { };\n")
@@ -139,17 +130,17 @@ func (c dnsConfig) namedConf() string {
 	max-cache-size 64m;
 	%[2]s
 	listen-on-v6 { none; };
-	allow-query { %[3]s };
+	allow-query { %[3]s 127.0.0.1; };
 	recursion yes;
-	allow-recursion { %[4]s };
-	allow-query-cache { %[4]s };
-	forwarders { %[5]s; };
+	allow-recursion { %[3]s };
+	allow-query-cache { %[3]s };
+	forwarders { %[4]s; };
 	forward only;
 	dnssec-validation no;
 	allow-transfer { none; };
 	notify no;
 };
-`, dnsZonesDir, listen, query, recursive, forwarder)
+`, dnsZonesDir, listen, recursive, internetResolver)
 	fmt.Fprintf(&b, "zone %q { type primary; file %q; };\n", protocol.TopDomain, dnsConfDir+"/"+protocol.TopDomain+".db")
 	for _, zone := range append([]string{c.Suffix}, c.Zones...) {
 		records, _ := zoneFiles(zone)
@@ -158,12 +149,6 @@ func (c dnsConfig) namedConf() string {
 	}
 	return b.String()
 }
-
-// ownListen is how a DNS service on a network of its own listens for what the gateway's port brings.
-var ownListen = fmt.Sprintf("listen-on port %d { %s; };", DNSPort, ownAddress)
-
-// holdsOwn says whether a named.conf is of a service on a network of its own.
-func holdsOwn(namedConf string) bool { return strings.Contains(namedConf, ownListen) }
 
 // suffixFile is the suffix's zone as it begins: it names the ACME service alone.
 func suffixFile(suffix string, listen netip.Addr) string {
@@ -177,22 +162,6 @@ func zoneFile(zone string, listen netip.Addr) string {
 
 // dnsReadyLimit bounds the wait for a started DNS service to answer.
 const dnsReadyLimit = 15 * time.Second
-
-// portFree fails when another process holds the address's port, TCP or UDP.
-func portFree(at netip.AddrPort) error {
-	listener, err := net.Listen("tcp4", at.String())
-	if err == nil {
-		_ = listener.Close()
-		var conn net.PacketConn
-		if conn, err = net.ListenPacket("udp4", at.String()); err == nil {
-			return conn.Close()
-		}
-	}
-	if errors.Is(err, syscall.EADDRINUSE) {
-		return fail(protocol.CodeConflict, "port %d on %s is taken by another process: see ss -lntup 'sport = :%d'", at.Port(), at.Addr(), at.Port())
-	}
-	return fail(protocol.CodeInternal, "port %d on %s cannot be bound: %v", at.Port(), at.Addr(), err)
-}
 
 // dnsAnswers waits until a DNS server answers a query for the SOA of internal. at an address and port.
 func dnsAnswers(ctx context.Context, at netip.AddrPort) error {

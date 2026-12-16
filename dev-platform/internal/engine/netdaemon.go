@@ -8,26 +8,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/netip"
+	"os"
 
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
 // Networks is the network daemon's requests the engine sends; a failure is a *protocol.Error that says what to do next.
 type Networks interface {
-	CreateNetwork(ctx context.Context, network int, spec protocol.NetworkSpec) (protocol.Network, error)
-	RemoveNetwork(ctx context.Context, network int) error
-	CreateUplink(ctx context.Context, network, host int) (protocol.Uplink, error)
-	// RemoveUplink removes a host's tap; one already gone is removed.
-	RemoveUplink(ctx context.Context, network, host int) error
-	CreateVSwitch(ctx context.Context, network, vlan int, spec protocol.VSwitchSpec) (protocol.VSwitch, error)
-	RemoveVSwitch(ctx context.Context, network, vlan int) error
-	Attach(ctx context.Context, network, vlan, host int) error
-	// Detach removes a vSwitch's VLAN from a host's uplink.
-	Detach(ctx context.Context, network, vlan, host int) error
-	// RouteNames sends the names under a namespace's suffix to a resolver; they go with the network.
-	RouteNames(ctx context.Context, network int, namespace string, resolver netip.AddrPort) error
-	RedirectDNS(ctx context.Context, network int, to netip.AddrPort) error
+	// MakeLink makes the link between the workstation and a namespace's network namespace, or sets its gateways and resolver.
+	MakeLink(ctx context.Context, namespace string, netns *os.File, spec protocol.LinkSpec) (protocol.Link, error)
+	// RemoveLink removes a namespace's link; one already gone is removed.
+	RemoveLink(ctx context.Context, namespace string) error
 	// MakeRoot has the user's root made, in place of their last one, and put in the workstation's system trust store;
 	// it answers the root and the intermediate it signed for the public key, a DER SubjectPublicKeyInfo, each in DER.
 	MakeRoot(ctx context.Context, publicKey []byte) (root, intermediate []byte, err error)
@@ -42,49 +33,13 @@ type netd struct {
 	client *protocol.NetClient
 }
 
-func (n netd) CreateNetwork(ctx context.Context, network int, spec protocol.NetworkSpec) (protocol.Network, error) {
-	made, err := n.client.CreateNetwork(ctx, network, spec)
+func (n netd) MakeLink(ctx context.Context, namespace string, netns *os.File, spec protocol.LinkSpec) (protocol.Link, error) {
+	made, err := n.client.MakeLink(ctx, namespace, netns, spec)
 	return made, fromNetworkDaemon(err)
 }
 
-func (n netd) RemoveNetwork(ctx context.Context, network int) error {
-	return fromNetworkDaemon(n.client.RemoveNetwork(ctx, network))
-}
-
-func (n netd) CreateUplink(ctx context.Context, network, host int) (protocol.Uplink, error) {
-	made, err := n.client.CreateUplink(ctx, network, host)
-	return made, fromNetworkDaemon(err)
-}
-
-func (n netd) RemoveUplink(ctx context.Context, network, host int) error {
-	return fromNetworkDaemon(n.client.RemoveUplink(ctx, network, host))
-}
-
-func (n netd) CreateVSwitch(ctx context.Context, network, vlan int, spec protocol.VSwitchSpec) (protocol.VSwitch, error) {
-	made, err := n.client.CreateVSwitch(ctx, network, vlan, spec)
-	return made, fromNetworkDaemon(err)
-}
-
-func (n netd) RemoveVSwitch(ctx context.Context, network, vlan int) error {
-	return fromNetworkDaemon(n.client.RemoveVSwitch(ctx, network, vlan))
-}
-
-func (n netd) Attach(ctx context.Context, network, vlan, host int) error {
-	return fromNetworkDaemon(n.client.Attach(ctx, network, vlan, host))
-}
-
-func (n netd) Detach(ctx context.Context, network, vlan, host int) error {
-	return fromNetworkDaemon(n.client.Detach(ctx, network, vlan, host))
-}
-
-func (n netd) RouteNames(ctx context.Context, network int, namespace string, resolver netip.AddrPort) error {
-	_, err := n.client.RouteNames(ctx, network, protocol.NamesSpec{Namespace: namespace, Resolver: resolver})
-	return fromNetworkDaemon(err)
-}
-
-func (n netd) RedirectDNS(ctx context.Context, network int, to netip.AddrPort) error {
-	_, err := n.client.RedirectDNS(ctx, network, protocol.DNSRedirectSpec{To: to})
-	return fromNetworkDaemon(err)
+func (n netd) RemoveLink(ctx context.Context, namespace string) error {
+	return fromNetworkDaemon(n.client.RemoveLink(ctx, namespace))
 }
 
 func (n netd) MakeRoot(ctx context.Context, publicKey []byte) ([]byte, []byte, error) {

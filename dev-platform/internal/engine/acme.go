@@ -67,13 +67,12 @@ func (e *Engine) acmeServer(ns namespaceRecord, root []byte) ACMEServer {
 	return ACMEServer{At: acmeAddress(ns), Name: acmeName(e.suffix(ns.Name)), Root: root}
 }
 
-// acmeResolver is where step-ca sends every lookup: the DNS service on the network they share. On any other network it
-// is a port that needs root, so no other user of the workstation answers there either.
+// acmeResolver is where step-ca sends every lookup: the DNS service, on the loopback of the namespace's network.
 const acmeResolver = "127.0.0.1:53"
 
-// acmeContainer runs step-ca on the network of the namespace's DNS service. Its program carries NET_BIND_SERVICE as a
+// acmeContainer runs step-ca on the service's folders. Its program carries NET_BIND_SERVICE as a
 // file capability, and does not start without it.
-func acmeContainer(folder string, ns namespaceRecord) Container {
+func acmeContainer(folder string) Container {
 	return Container{
 		Image: ACMEImage,
 		Mounts: []Mount{
@@ -82,7 +81,6 @@ func acmeContainer(folder string, ns namespaceRecord) Container {
 		},
 		Command:      []string{"/usr/local/bin/step-ca", "--resolver=" + acmeResolver, acmeConfDir + "/ca.json"},
 		Capabilities: []string{"NET_BIND_SERVICE"},
-		Joins:        serviceUnit(ns.Name, protocol.ServiceDNS),
 	}
 }
 
@@ -160,13 +158,6 @@ func (e *Engine) acmeRecord(ctx context.Context, ns namespaceRecord, ca caRecord
 			return rec, nil
 		}
 	} else {
-		// A removal cut off leaves the DNS service with the ACME service's port.
-		if err := e.dnsUp(ctx, ns, false); err != nil {
-			return serviceRecord{}, err
-		}
-		if err := e.services.Free(acmeAddress(ns)); err != nil {
-			return serviceRecord{}, err
-		}
 		made, pkcs8, err := newKey()
 		if err != nil {
 			return serviceRecord{}, err
@@ -189,7 +180,7 @@ func (e *Engine) acmeRecord(ctx context.Context, ns namespaceRecord, ca caRecord
 	})
 }
 
-// acmeStart starts or restarts a namespace's ACME service, its DNS service first, whose network it joins. A running
+// acmeStart starts or restarts a namespace's ACME service, its DNS service first, which its challenges need. A running
 // service whose files change is started again.
 func (e *Engine) acmeStart(ctx context.Context, ns namespaceRecord, restart bool) error {
 	present, err := e.services.Containers.Present(ctx, ACMEImage)
@@ -230,7 +221,7 @@ func (e *Engine) acmeStart(ctx context.Context, ns namespaceRecord, restart bool
 			return err
 		}
 	}
-	_, err = e.unitUp(ctx, unit, acmeContainer(folder, ns), nil, restart,
+	_, err = e.unitUp(ctx, ns.Name, protocol.ServiceACME, acmeContainer(folder), restart,
 		func(ctx context.Context) error { return e.services.ACME.Ready(ctx, server) })
 	return err
 }
