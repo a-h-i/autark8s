@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1.29
 # Fedora's tools for building and inspecting what autark8s ships for Fedora:
 # the SELinux policy's tools, selinux-policy-devel, the RPM build tools and Go.
 # Built and run by images/fedora-build-tools/run.
