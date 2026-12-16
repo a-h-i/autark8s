@@ -5,8 +5,7 @@ name: adi-live-azure
 # That environment's protection rules decide whether a pull request's run waits for an approval.
 # The environment's variables name the account: AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_SUBSCRIPTION_ID and
 # ADI_AZURE_RESOURCE_GROUP. With one unset, the job passes and tests nothing.
-# The release gate does not require a run of it, but as with any workflow, a failed push run on the tagged commit itself
-# blocks the tag.
+# ADI has versions of its own, so autark8s's release gate does not read it.
 on:
   pull_request:
     paths: &paths
@@ -22,7 +21,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-# One run at a time, and every waiting one keeps its turn: a cancelled run would leave its zone, or block a release.
+# One run at a time, and every waiting one keeps its turn: a cancelled run would leave its zone.
 concurrency:
   group: adi-live-azure
   queue: max
