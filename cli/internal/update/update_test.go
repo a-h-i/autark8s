@@ -1216,6 +1216,41 @@ func TestTheUpdateToV020RewritesTheSecretsRuleOfAV010ProjectsAgentsFile(t *testi
 	}
 }
 
+func TestTheUpdateToV020RewritesTheVolumeRuleAndNamesAnEditedOne(t *testing.T) {
+	const v010 = "**Never remove a `prevent_destroy`** to get an apply through."
+	const v020 = "**Never apply a plan that deletes a volume** the person hasn't confirmed."
+	for name, c := range map[string]struct {
+		rule, want string
+		named      bool
+	}{
+		"as v0.1.0 wrote it": {v010, v020, false},
+		"edited by hand":     {"**Never, ever remove a `prevent_destroy`.**", "**Never, ever remove a `prevent_destroy`.**", true},
+		"removed by hand":    {"**Be careful.**", "**Be careful.**", false},
+		"as v0.1.0 wrote it, with a mention of our own": {v010 + " Our database has `prevent_destroy` too.", v020 + " Our database has `prevent_destroy` too.", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := newProject(t, pinned, "a")
+			agents := read(t, root, "AGENTS.md")
+			if strings.Count(agents, v020) != 1 {
+				t.Fatalf("the starter's rule changed:\n%s", agents)
+			}
+			write(t, root, "AGENTS.md", strings.Replace(agents, v020, c.rule, 1))
+			git(t, root, "commit", "-q", "-am", "a v0.1.0 project")
+			out := toV020(t, root)
+			if got := read(t, root, "AGENTS.md"); got != strings.Replace(agents, v020, c.want, 1) {
+				t.Errorf("AGENTS.md:\n%s", got)
+			}
+			if named := strings.Contains(out, "left the `prevent_destroy` rule in AGENTS.md as it is"); named != c.named {
+				t.Errorf("named: %v, want %v:\n%s", named, c.named, out)
+			}
+			var again bytes.Buffer
+			if files, err := (update.VolumeRule{}).Apply(update.Env{Root: root, Out: &again}); err != nil || len(files) > 0 || (again.Len() > 0) != c.named {
+				t.Errorf("a second run changed %v, %v, said %q", files, err, again.String())
+			}
+		})
+	}
+}
+
 func TestTheUpdateToV020RenamesTheCommandsAV010ProjectCarriesAndTheNextRunChangesNothing(t *testing.T) {
 	root := newProject(t, pinned, "a")
 	old := strings.NewReplacer("admin check --ssh", "admin check:ssh", "admin check --age", "admin check:age").Replace(read(t, root, "mise.toml"))

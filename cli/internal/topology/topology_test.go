@@ -104,3 +104,46 @@ func TestEntryFilesListsTheFilesNamedAfterTheirFolder(t *testing.T) {
 		t.Errorf("got %v, want %v", got, want)
 	}
 }
+
+func TestNodesHaveTheirAddressRoleAndDisks(t *testing.T) {
+	root := t.TempDir()
+	write(t, ClusterFile(root, "a"), "name: a\n"+
+		"id: 3\n"+
+		"api_hostname: k8s.a.example.com\n"+
+		"node_pools:\n"+
+		"  workers:\n"+
+		"    role: worker\n"+
+		"    nodes:\n"+
+		"      a-1: { host: h, storage_pool: vms, ip_last_octet: 21, data_disks: { z: {}, d: { storage_pool: data } } }\n"+
+		"  control:\n"+
+		"    role: controlplane\n"+
+		"    nodes:\n"+
+		"      b-2: { host: h, storage_pool: vms, ip_last_octet: 12 }\n"+
+		"      b-1: { host: h, storage_pool: vms, ip_last_octet: 11 }\n")
+	c, err := ReadCluster(root, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := c.FirstControlPlane()
+	if err != nil || first.Name != "b-1" || c.Address(first) != "10.32.3.11" || c.NodeCIDR() != "10.32.3.0/24" || c.APIHostname != "k8s.a.example.com" {
+		t.Errorf("first control plane %+v of %+v, %v", first, c, err)
+	}
+	if len(c.Nodes) != 3 || c.Nodes[0].Name != "a-1" || !slices.Equal(c.Nodes[0].DataDisks, []DataDisk{{"d", "data"}, {"z", "vms"}}) {
+		t.Errorf("nodes %+v", c.Nodes)
+	}
+}
+
+func TestAddressBlocksAreInFileOrderAndFromOneVSwitch(t *testing.T) {
+	root := t.TempDir()
+	if got, err := AddressBlocks(root, "a"); err != nil || len(got) != 0 {
+		t.Errorf("no vSwitch: %v, %v", got, err)
+	}
+	write(t, VSwitchFile(root, "one"), "name: one\nclusters:\n  a: { addresses: [{ ip: 198.51.100.4, prefix: 31 }, { ip: 198.51.100.2, prefix: 32 }] }\n")
+	if got, err := AddressBlocks(root, "a"); err != nil || !slices.Equal(got, []AddressBlock{{"198.51.100.4", 31}, {"198.51.100.2", 32}}) {
+		t.Errorf("got %v, %v", got, err)
+	}
+	write(t, VSwitchFile(root, "two"), "name: two\nclusters:\n  a: {}\n")
+	if _, err := AddressBlocks(root, "a"); err == nil || !strings.Contains(err.Error(), "more than one vSwitch file: one, two") {
+		t.Errorf("got %v", err)
+	}
+}

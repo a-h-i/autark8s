@@ -1,0 +1,5 @@
+storage:
+  arrays: { mixed: { raid: 1, drives: [hdd-a, ssd-a] } }
+  system: { on: nvme-a, encrypted: true }
+  volume_groups: { bulk: { on: mixed, encrypted: true } }
+hardware: { drives: [{ id: hdd-a, type: hdd }, { id: ssd-a, type: ssd }, { id: nvme-a, type: nvme }] }

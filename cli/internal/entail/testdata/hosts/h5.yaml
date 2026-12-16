@@ -1,0 +1,5 @@
+storage:
+  arrays: { system: { raid: 1, drives: [hdd-a, hdd-b] } }
+  system: { on: system, encrypted: true }
+  volume_groups: { vms: { on: system, encrypted: true } }
+hardware: { drives: [{ id: hdd-a, type: hdd }, { id: hdd-b, type: hdd }] }

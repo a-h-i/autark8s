@@ -15,7 +15,7 @@ What runs on a cluster's control-plane node, how its memory is divided, and how 
 ## 2. What runs there
 
 - **Talos's own services,** outside Kubernetes: `machined`, `apid`, `trustd`, `containerd` and the kubelet. **etcd** is a Talos service too, not a pod.
-  - A control plane's system disk carries etcd, so it can't be destroyed by accident (`tofu/modules/talos-vm/main.tf`).
+  - A control plane's system disk carries etcd. `autark8s cluster sync` names the control plane when a plan deletes or replaces that disk: the etcd member is lost and the command doesn't remove it, which can break quorum.
 - **The control plane's static pods,** which Talos writes: `kube-apiserver`, `kube-controller-manager` and `kube-scheduler`.
   - `kube-apiserver` is most of the node's memory. It caches the objects the cluster watches, so it grows with the number of objects and CRDs, not with load.
   - It writes the audit log ([observability.md](observability/observability.md#9-the-kubernetes-audit-log)), which Alloy ships to Loki.
@@ -23,7 +23,7 @@ What runs on a cluster's control-plane node, how its memory is divided, and how 
   - Alloy tolerates every taint (`kubernetes/controllers/alloy/helmrelease-node.yaml`).
 - **Deployments that tolerate the control-plane taint:** CoreDNS, and controllers whose charts allow it, such as the Cilium operator.
   - metrics-server tolerates it and prefers workers: it takes the second replica on the control plane only when the cluster has one schedulable worker (`controllers/metrics-server/helmrelease.yaml`).
-- **Everything else stays off.** TopoLVM's node pods tolerate every taint but are pinned by hostname to the nodes with data disks (`<cluster>/controllers/topolvm/topolvm-nodes-patch.yaml`).
+- **Everything else stays off.** TopoLVM's node pods tolerate every taint but are pinned by hostname to the nodes with data disks (`<cluster>/controllers/generated/topolvm-nodes-patch.yaml`).
   - The public-address announcements skip control planes (`configs/lb-ipam/l2-policy.yaml`).
 
 ## 3. How its memory is divided

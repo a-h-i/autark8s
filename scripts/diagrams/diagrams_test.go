@@ -447,7 +447,7 @@ func TestIDOfTakesTheSegmentAfterThePlatformKindFolder(t *testing.T) {
 		"my-autark8s/controllers/cilium":                           "my-autark8s",
 		"platform-monitoring/extra":                                "platform-monitoring",
 		"alloy-metrics-drop":                                       "alloy-metrics-drop",
-		"topolvm/storage-classes.yaml":                             "",
+		"openbao/openbao.sops.yaml":                                "",
 		"alloy/alloy-ingest.sops.yaml":                             "",
 		"patch.yml":                                                "",
 	}
@@ -478,14 +478,15 @@ func clusterDir(t *testing.T, resources, components, flux []string) string {
 
 func TestClusterIDsReadResourcesComponentsAndTheFluxKustomization(t *testing.T) {
 	dir := clusterDir(t,
-		[]string{"../../autark8s/controllers/cilium", "topolvm/storage-classes.yaml"},
+		[]string{"../../autark8s/controllers/cilium", "generated"},
 		[]string{"../../autark8s/controllers/alloy/signals/logs", "local-glue"},
 		[]string{"flux-system/image-automation"})
+	write(t, filepath.Join(dir, "controllers", "generated", "kustomization.yaml"), "resources: [../../../autark8s/controllers/topolvm, storage-classes.yaml]\n")
 	got, err := clusterIDs(dir, "x")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "alloy,cilium,image-automation,local-glue,zot"; strings.Join(got, ",") != want {
+	if want := "alloy,cilium,image-automation,local-glue,topolvm,zot"; strings.Join(got, ",") != want {
 		t.Fatalf("got %v, want %s", got, want)
 	}
 }

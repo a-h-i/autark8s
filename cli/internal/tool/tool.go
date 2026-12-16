@@ -1,0 +1,130 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Package tool runs the tools a project pins, such as sops and tofu, in the project's folder and from its PATH.
+package tool
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+)
+
+// Env is a project's root and the environment its tools run in. Reading it costs a run of mise: read it once per command.
+type Env struct {
+	root, dir string
+	vars      []string
+}
+
+// For returns the environment of the project at root: this process's, with PATH from the project's mise.toml when mise answers.
+func For(root string) Env {
+	e := Env{root: root, dir: root, vars: os.Environ()}
+	if !isFile(filepath.Join(root, "mise.toml")) {
+		return e
+	}
+	out, err := exec.Command("mise", "-C", root, "env", "--json").Output()
+	if err != nil {
+		return e
+	}
+	var vars map[string]string
+	if json.Unmarshal(out, &vars) != nil || vars["PATH"] == "" {
+		return e
+	}
+	return e.With("PATH", vars["PATH"])
+}
+
+// Root is the project's root.
+func (e Env) Root() string { return e.root }
+
+// In returns a copy of e whose tools run in dir.
+func (e Env) In(dir string) Env {
+	e.dir = dir
+	return e
+}
+
+// Vars are the variables as KEY=value, each key once.
+func (e Env) Vars() []string { return slices.Clone(e.vars) }
+
+// With returns a copy of e with key set to value.
+func (e Env) With(key, value string) Env {
+	vars := slices.DeleteFunc(slices.Clone(e.vars), func(v string) bool { return strings.HasPrefix(v, key+"=") })
+	e.vars = append(vars, key+"="+value)
+	return e
+}
+
+// Get returns the value of key, or "" when it is unset.
+func (e Env) Get(key string) string {
+	for _, kv := range e.vars {
+		if v, ok := strings.CutPrefix(kv, key+"="); ok {
+			return v
+		}
+	}
+	return ""
+}
+
+// Path finds name on the environment's PATH; name itself when it is not there, which running it then reports.
+func (e Env) Path(name string) string {
+	for _, dir := range filepath.SplitList(e.Get("PATH")) {
+		if path := filepath.Join(dir, name); isExecutable(path) {
+			return path
+		}
+	}
+	return name
+}
+
+// Command is name with args, to run in the environment. Cancelling ctx leaves the tool to end by itself: Ctrl-C reaches it
+// from the terminal, and a second interrupt would make tofu quit without saving its state. A deadline on ctx kills the tool.
+func (e Env) Command(ctx context.Context, name string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, e.Path(name), args...)
+	cmd.Dir, cmd.Env = e.dir, e.Vars()
+	cmd.Cancel = func() error {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return cmd.Process.Kill()
+		}
+		return os.ErrProcessDone
+	}
+	if _, limited := ctx.Deadline(); limited {
+		cmd.WaitDelay = time.Second
+	}
+	return cmd
+}
+
+// Output runs name with stdin and returns what it printed; an error holds what the tool wrote to stderr.
+func (e Env) Output(ctx context.Context, stdin []byte, name string, args ...string) ([]byte, error) {
+	cmd := e.Command(ctx, name, args...)
+	cmd.Stdin = bytes.NewReader(stdin)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return nil, fmt.Errorf("%s did not answer in time", name)
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if text := strings.TrimSpace(stderr.String()); text != "" {
+			return nil, fmt.Errorf("%s: %s", name, text)
+		}
+		return nil, fmt.Errorf("%s: %w", name, err)
+	}
+	return stdout.Bytes(), nil
+}
+
+func isFile(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular()
+}
+
+func isExecutable(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular() && info.Mode()&0o111 != 0
+}

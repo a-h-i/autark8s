@@ -101,7 +101,7 @@ run "worker" {
     error_message = "output.interfaces lists the node NIC's bridge, then the way-out NIC's libvirt network."
   }
 
-  # 6. A worker's system disk carries no prevent_destroy.
+  # 6. A worker's system disk is libvirt_volume.system.
   assert {
     condition     = length(libvirt_volume.system) == 1 && length(libvirt_volume.system_controlplane) == 0
     error_message = "A worker gets libvirt_volume.system, not system_controlplane."
@@ -199,7 +199,7 @@ run "controlplane" {
     error_message = "A VM's memory must not be locked."
   }
 
-  # 6. A control plane's system disk carries prevent_destroy.
+  # 6. A control plane's system disk is libvirt_volume.system_controlplane.
   assert {
     condition     = length(libvirt_volume.system_controlplane) == 1 && length(libvirt_volume.system) == 0
     error_message = "A control plane gets libvirt_volume.system_controlplane, not system."

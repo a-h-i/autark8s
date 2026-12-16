@@ -36,7 +36,10 @@ type Settings struct {
 	Clusters map[string]struct {
 		AgeKey string `yaml:"age_key"`
 	} `yaml:"clusters"`
-	State StateSettings `yaml:"state"`
+	State         StateSettings `yaml:"state"`
+	Observability struct {
+		BaseRemoteURL string `yaml:"base_remote_url"`
+	} `yaml:"observability"`
 }
 
 // ReadSettings reads the project file of the project at root.

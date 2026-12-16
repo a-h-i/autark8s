@@ -10,15 +10,15 @@ Each node is drained, upgraded and rebooted. Upgrade one node per apply, with `-
 1. **Plan the whole cluster** and read it:
 
    ```
-   autark8s-tofu <cluster> plan
+   autark8s cluster tofu <cluster> -- plan
    ```
 
-   It updates each node's `talos_machine` in place (its `image`) and replaces each host's `libvirt_volume.talos_iso`. Stop on anything else, above all a VM or a disk being replaced. After a provider bump, run `autark8s-tofu <cluster> init` first.
+   It updates each node's `talos_machine` in place (its `image`) and replaces each host's `libvirt_volume.talos_iso`. Stop on anything else, above all a VM or a disk being replaced. After a provider bump, run `autark8s cluster tofu <cluster> -- init` first.
 
 2. **Check what would block a drain:**
 
    ```
-   eval "$(autark8s-kubeconfig <cluster>)"
+   eval "$(autark8s cluster kubeconfig <cluster>)"
    kubectl get pdb -A
    kubectl get validatingwebhookconfigurations
    ```
@@ -32,8 +32,8 @@ Each node is drained, upgraded and rebooted. Upgrade one node per apply, with `-
 3. **Replace the ISOs, then upgrade one node at a time,** the control plane first:
 
    ```
-   autark8s-tofu <cluster> apply -target='module.host["<host>"].libvirt_volume.talos_iso'
-   autark8s-tofu <cluster> apply -target='module.cluster.module.talos_cluster.talos_machine.this["<node>"]'
+   autark8s cluster tofu <cluster> -- apply -target='module.host["<host>"].libvirt_volume.talos_iso'
+   autark8s cluster tofu <cluster> -- apply -target='module.cluster.module.talos_cluster.talos_machine.this["<node>"]'
    ```
 
    Before the next node, wait until every node is schedulable and every pod is ready again: `kubectl get nodes -o wide`, `kubectl get pods -A`.

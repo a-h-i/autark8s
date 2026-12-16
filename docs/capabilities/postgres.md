@@ -194,7 +194,7 @@ Fill in the three values with the `sops edit` command it prints, and list the ne
 Commit and push. Once the cluster's `apps` layer is Ready:
 
 ```sh
-eval "$(autark8s-kubeconfig <cluster>)"
+eval "$(autark8s cluster kubeconfig <cluster>)"
 kubectl -n my-app get clusters.postgresql.cnpg.io,objectstores.barmancloud.cnpg.io,backups.postgresql.cnpg.io
 ```
 

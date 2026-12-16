@@ -1,0 +1,4 @@
+storage:
+  system: { on: nvme-a, encrypted: true }
+  volume_groups: { vms: { on: hdd-a, encrypted: true } }
+hardware: { drives: [{ id: nvme-a, type: nvme }, { id: hdd-a, type: hdd }] }

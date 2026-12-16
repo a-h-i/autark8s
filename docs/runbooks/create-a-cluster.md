@@ -14,11 +14,10 @@ The cluster's file says which hosts its VMs run on, and that decides what each h
 1. **A host the repo doesn't know:** [describe-a-host.md](../procedures/describe-a-host.md) writes its host file.
 2. **The cluster (person),** with `.sops.yaml` current (`autark8s sops render --check`): `autark8s cluster add <cluster> --host <host> --api-hostname k8s.<cluster>.<DNS_DOMAIN> --dns <route53|azure-dns> …` writes every part of it in one run. `topology/clusters/<cluster>.yaml` gets the next free cluster ID, each `--host` under `hosts`, and one control plane node on the first; edit it to add the nodes ([docs/project/topology.md](../project/topology.md)). The command also writes the Kubernetes folder ([docs/project/kubernetes.md](../project/kubernetes.md#making-a-clusters-folder)), the OpenTofu root with its DNS zone and state bucket ([docs/project/opentofu.md](../project/opentofu.md#making-a-clusters-root)), and the cluster's [secrets](../../design/secrets.md): its age key and Flux deploy key in `talos/<cluster>/bootstrap.sops.yaml`, its [Talos](../concepts/talos-linux.md) secrets, and its state passphrase. It sets the cluster's age recipient in `autark8s.yaml` and gives the cluster its rule in `.sops.yaml`. The state bucket is the project's default unless the `--state-s3-*` flags name another.
 3. **A cluster on more than one host, or with a public address,** on a [vSwitch](../concepts/networks.md): [put-a-cluster-on-a-vswitch.md](../procedures/put-a-cluster-on-a-vswitch.md).
-4. **The generated files:**
-   1. `autark8s-render-cluster-vars <cluster>` writes `cluster-vars.yaml` and `lb-pools.yaml` into `kubernetes/<cluster>/`, and `kubernetes/settings/observability-vars.yaml`, the ingest every cluster sends to.
-   2. `autark8s-render-storage <cluster>`. For a cluster without data disks it writes nothing, and the rest of this step is skipped. Otherwise it writes `storage-classes.yaml` and `topolvm-nodes-patch.yaml` into `kubernetes/<cluster>/controllers/topolvm/`. A refusal names the node and the disk.
-   3. `autark8s add component <cluster> infra:topolvm` lists TopoLVM and those two files in `kubernetes/<cluster>/controllers/kustomization.yaml`. The default class is a patch that sets `storageclass.kubernetes.io/is-default-class: "true"` on one class, or each app sets a class.
-5. Check that the VMs fit, and that the generated files are current: `autark8s-check --only topology-schema --only host-capacity --only cluster-vars --only storage-classes --only kustomize`, and `autark8s-host-capacity` shows how much of each host the VMs take. Commit.
+4. **The generated files:** after each edit of the topology, `autark8s cluster sync <cluster> --files-only` writes them. A refusal names the node and the disk.
+   - `cluster-vars.yaml` and `lb-pools.yaml` in `kubernetes/<cluster>/`, and `kubernetes/settings/observability-vars.yaml`, the ingest every cluster sends to.
+   - `kubernetes/<cluster>/controllers/generated/`, which lists TopoLVM with its storage classes when a node has a data disk. For a default class, [add a patch](../../design/storage/storage-classes.md#4-the-clusters-default-class), or let each app set a class.
+5. Check that the VMs fit, and that the generated files are current: `autark8s-check --only topology-schema --only host-capacity --only cluster-files --only kustomize`, and `autark8s-host-capacity` shows how much of each host the VMs take. Commit.
 6. **Each host:** a new one is installed with [install-a-host.md](../procedures/install-a-host.md). One that already runs gets the cluster's bridge, and its API proxy the cluster's API name, with `autark8s host configure <host> --apply`. The apply below reaches the new control planes through that proxy.
 
 ## 2. The cluster's secrets
@@ -35,17 +34,14 @@ Commit and push them: Flux reads its secrets from git.
 From `main`:
 
 ```
-autark8s-tofu <cluster> init
-autark8s-tofu <cluster> plan -out="$XDG_RUNTIME_DIR/autark8s/<cluster>/plan.tfplan"
-autark8s-tofu <cluster> apply "$XDG_RUNTIME_DIR/autark8s/<cluster>/plan.tfplan"
+autark8s cluster sync <cluster>
 ```
 
-- `init` sets up the S3 backend, with no lock.
+- It sets up the S3 backend, with no lock, shows the plan, and asks before it applies it.
 - The plan only adds:
   - the cluster's network, and its VMs as the topology sizes them;
   - the API's A records, one per host that runs a control plane, in the hosted zone of `dns.tf`.
-- The plan's path is absolute, because `autark8s-tofu` runs tofu in the root's folder. The plan is encrypted like the state.
-- Apply within 2 hours. The plan holds the Talos client certificate `autark8s-tofu` minted for it, which lasts that long.
+- **Answer no** if the plan changes or destroys anything.
 
 Check: `dig +short <api_hostname>` gives the address of each host that runs a control plane.
 
@@ -60,7 +56,7 @@ It waits for the API, installs Cilium and waits for every node to be Ready. Then
 ## 5. Check
 
 ```
-eval "$(autark8s-kubeconfig <cluster>)"
+eval "$(autark8s cluster kubeconfig <cluster>)"
 kubectl get nodes
 flux get kustomizations -A
 flux get helmreleases -A

@@ -66,8 +66,8 @@ The keys and the encrypted files the repo ships with are examples that nobody ca
 
 State and plans are encrypted before they leave the machine. The state holds the decrypted Talos secrets bundle, so the bucket must hold only ciphertext.
 
-- `autark8s-tofu <cluster> <tofu args>` runs OpenTofu with encryption enforced for state and plans, keyed by the passphrase in `state.sops.yaml`. OpenTofu then refuses to write either one unencrypted.
-- Without the wrapper, `tofu` can't read the state.
+- `autark8s cluster tofu <cluster> -- <tofu args>` runs OpenTofu with encryption enforced for state and plans, keyed by the passphrase in `state.sops.yaml`. OpenTofu then refuses to write either one unencrypted.
+- `autark8s cluster sync` runs it the same way. Run directly, `tofu` can't read the state.
 
 ## 6. What can't be recovered
 

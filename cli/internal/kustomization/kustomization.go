@@ -102,6 +102,32 @@ func Has(path string, entries []Entry) (bool, error) {
 	return true, nil
 }
 
+// Values returns the entries of the kustomization's list: for patches, the paths of their files.
+func Values(path, list string) ([]string, error) {
+	docs, err := yamledit.Read(path)
+	if err != nil {
+		return nil, err
+	}
+	root, err := kustomizationRoot(path, docs)
+	if err != nil {
+		return nil, err
+	}
+	seq := yamledit.Get(root, list)
+	if seq == nil {
+		return nil, nil
+	}
+	var values []string
+	for _, n := range seq.Content {
+		if n.Kind == yaml.MappingNode {
+			n = yamledit.Get(n, "path")
+		}
+		if n != nil && n.Kind == yaml.ScalarNode {
+			values = append(values, n.Value)
+		}
+	}
+	return values, nil
+}
+
 func hasEntry(list *yaml.Node, e Entry) bool {
 	for _, n := range list.Content {
 		switch {

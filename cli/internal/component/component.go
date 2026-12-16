@@ -17,7 +17,7 @@ import (
 
 // Component is an optional part of the platform a cluster can add.
 type Component struct {
-	// Name is how a command names it: its layer, then the third party's own name, as infra:topolvm.
+	// Name is how a command names it: its layer, then the third party's own name, as infra:openbao.
 	Name string
 	// Summary says what it is, in one line.
 	Summary string
@@ -41,11 +41,9 @@ type Component struct {
 	Secrets []Secret
 	// Changes are the values a person changes in the files the cluster has.
 	Changes []Change
-	// Next says what else is left to do after it is added; ClusterToken is the cluster.
-	Next string
 }
 
-// ClusterToken stands for the cluster's name in Next, Secret.File and Change.File.
+// ClusterToken stands for the cluster's name in Secret.File and Change.File.
 const ClusterToken = "%s"
 
 // TenantsToken stands for the tenants in Secret.Keys.
@@ -71,8 +69,6 @@ type Change struct {
 
 // Guidance is what a person does after a component is added, with the cluster and tenants filled in.
 type Guidance struct {
-	// Next is what else is left to do.
-	Next string
 	// Secrets are the encrypted files to add, with their paths in the project.
 	Secrets []Secret
 	// Changes are the values to change, with their paths in the project.
@@ -81,7 +77,7 @@ type Guidance struct {
 
 // Guidance returns what a person does after adding the component to p.Cluster.
 func (c Component) Guidance(p Project) Guidance {
-	g := Guidance{Next: strings.ReplaceAll(c.Next, ClusterToken, p.Cluster)}
+	var g Guidance
 	for _, s := range c.Secrets {
 		s.File = strings.ReplaceAll(s.File, ClusterToken, p.Cluster)
 		s.Keys = strings.ReplaceAll(s.Keys, TenantsToken, strings.Join(p.Tenants(), " "))
@@ -192,7 +188,6 @@ var all = []Component{
 	lgtm,
 	openBao,
 	radar,
-	topolvm,
 	zot,
 }
 

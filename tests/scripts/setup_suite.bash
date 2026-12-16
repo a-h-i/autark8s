@@ -1,5 +1,5 @@
 # The tests choose their own project: one inherited from the caller must not reach them. Nor does an
-# autark8s CLI installed on this machine: a test that needs one stubs it.
+# autark8s CLI installed on this machine: they run the one built from this checkout.
 setup_suite() {
   unset AUTARK8S_PROJECT
   local dir mirror entry path='' n=0
@@ -14,5 +14,6 @@ setup_suite() {
     fi
     path+=${path:+:}$dir
   done <<<"$PATH:"
-  export PATH=$path
+  go build -C "$BATS_TEST_DIRNAME/../../cli" -o "$BATS_SUITE_TMPDIR/cli/autark8s" ./autark8s || return 1
+  export PATH=$BATS_SUITE_TMPDIR/cli:$path
 }

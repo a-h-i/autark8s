@@ -31,7 +31,7 @@ A command works on the nearest folder, from the working folder upwards, that hol
 
 * [autark8s add](#autark8s-add)	 - Add a part to the project
 * [autark8s admin](#autark8s-admin)	 - Manage the project's admins
-* [autark8s cluster](#autark8s-cluster)	 - Manage a cluster's settings in the project
+* [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
 * [autark8s generate](#autark8s-generate)	 - Write one of init's starter files again
 * [autark8s host](#autark8s-host)	 - Describe, install and run the project's hosts
 * [autark8s init](#autark8s-init)	 - Make a folder an autark8s project
@@ -92,7 +92,6 @@ Components:
 - `infra:external-secrets`: External Secrets Operator, with its alerts
 - `infra:image-automation`: Flux image automation: Flux commits new image tags to the project's repository
 - `infra:openbao`: OpenBao: a secret store on Raft, unsealed through KMIP, with daily snapshots and its alerts
-- `infra:topolvm`: TopoLVM: volumes from the data disks the topology gives the cluster's nodes
 
 ```text
 autark8s add component <cluster> <component> [flags]
@@ -260,7 +259,7 @@ autark8s admin remove <name> [flags]
 
 ## autark8s cluster
 
-Manage a cluster's settings in the project
+Add a cluster, reach it, and bring it in line with the project
 
 **Options**
 
@@ -278,6 +277,10 @@ Manage a cluster's settings in the project
 
 * [autark8s](#autark8s)	 - Create and maintain autark8s projects
 * [autark8s cluster add](#autark8s-cluster-add)	 - Add a cluster: its files, its keys and its secrets
+* [autark8s cluster kubeconfig](#autark8s-cluster-kubeconfig)	 - Make a kubeconfig and print the line to export
+* [autark8s cluster sync](#autark8s-cluster-sync)	 - Bring a cluster in line with its topology
+* [autark8s cluster talosconfig](#autark8s-cluster-talosconfig)	 - Make a talosconfig and print its path
+* [autark8s cluster tofu](#autark8s-cluster-tofu)	 - Run OpenTofu in a cluster's root
 
 ## autark8s cluster add
 
@@ -285,7 +288,7 @@ Add a cluster: its files, its keys and its secrets
 
 **Synopsis**
 
-Writes every part of a new cluster: `topology/clusters/<name>.yaml` with one control plane node on the first host; `talos/<name>/` with its patch folders, its Talos secrets and the Kubernetes CA certificate; `tofu/clusters/<name>/`, the OpenTofu root, with its state passphrase; and `kubernetes/<name>/`, the cluster's Flux entry pinned to the platform's release. It makes the cluster's age key and Flux deploy key into `talos/<name>/bootstrap.sops.yaml`, sets `clusters.<name>.age_key` in `autark8s.yaml` and rewrites `.sops.yaml`, so the cluster can decrypt its own secrets under `kubernetes/<name>/`.
+Writes every part of a new cluster: `topology/clusters/<name>.yaml` with one control plane node on the first host; `talos/<name>/` with its patch folders, its Talos secrets and the Kubernetes CA certificate; `tofu/clusters/<name>/`, the OpenTofu root, with its state passphrase; and `kubernetes/<name>/`, the cluster's Flux entry pinned to the platform's release, with the files `autark8s cluster sync` renders from the topology. It makes the cluster's age key and Flux deploy key into `talos/<name>/bootstrap.sops.yaml`, sets `clusters.<name>.age_key` in `autark8s.yaml` and rewrites `.sops.yaml`, so the cluster can decrypt its own secrets under `kubernetes/<name>/`.
 
 Every secret is made in memory and encrypted to the admins; none is printed. A cluster that has any part already is refused, and a run that fails leaves nothing behind.
 
@@ -342,7 +345,167 @@ autark8s cluster add <name> [flags]
 
 **SEE ALSO**
 
-* [autark8s cluster](#autark8s-cluster)	 - Manage a cluster's settings in the project
+* [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
+
+## autark8s cluster kubeconfig
+
+Make a kubeconfig and print the line to export
+
+**Synopsis**
+
+Fetches an admin kubeconfig through the hosts' API proxy and writes it to `$XDG_RUNTIME_DIR/autark8s/<cluster>/kubeconfig`, which only you can read. Its certificate lasts 12 hours. It needs your age key. While the API doesn't answer, it tries again for up to 5 minutes.
+
+With `--oidc`, writes a kubeconfig that signs in through the OpenID Connect provider in `talos/oidc.yaml`, with kubelogin, to `${XDG_CONFIG_HOME:-~/.config}/autark8s/<cluster>/kubeconfig-oidc`. It holds no secret and needs no age key.
+
+```text
+autark8s cluster kubeconfig <cluster> [flags]
+```
+
+**Examples**
+
+```text
+  eval "$(autark8s cluster kubeconfig ci)"
+  eval "$(autark8s cluster kubeconfig ci --oidc)"
+```
+
+**Options**
+
+```text
+  -h, --help   help for kubeconfig
+      --oidc   sign in through the project's OpenID Connect provider instead
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
+
+## autark8s cluster sync
+
+Bring a cluster in line with its topology
+
+**Synopsis**
+
+Renders the files that follow from the topology: the cluster's `cluster-vars.yaml` and `lb-pools.yaml`, `kubernetes/settings/observability-vars.yaml`, and `kubernetes/<cluster>/controllers/generated/`, which lists TopoLVM with its storage classes while a node has a data disk. Then shows what would change in them, and OpenTofu's plan for the cluster's VMs.
+
+In a terminal it asks before it changes anything; elsewhere it changes nothing without `--apply`. It writes the files, then applies the plan it showed; the files stay written when the apply fails. Commit and push them, and Flux applies them.
+
+When the last data disk goes, TopoLVM goes with it. The dry run names that, and lists the TopoLVM volumes the cluster still holds when it can read them.
+
+A data disk or a node you remove from the topology loses its volumes when the plan is applied. Before it asks, the command lists each volume the plan deletes or replaces.
+
+`--check` and `--files-only` run no OpenTofu and need no age key and no cluster, so the `repo` role can use them.
+
+```text
+autark8s cluster sync <cluster> [flags]
+```
+
+**Examples**
+
+```text
+  autark8s cluster sync ci
+  autark8s cluster sync ci --apply
+  autark8s cluster sync ci --check
+```
+
+**Options**
+
+```text
+      --apply        make the change without asking; outside a terminal the change is made only with it
+      --check        only check the rendered files: name each that doesn't match the topology, and exit 1 when one doesn't
+      --files-only   only write the rendered files, without asking
+  -h, --help         help for sync
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
+
+## autark8s cluster talosconfig
+
+Make a talosconfig and print its path
+
+**Synopsis**
+
+Signs a short-lived Talos client certificate with the cluster's OS CA, from `talos/<cluster>/secrets.sops.yaml`, and writes a talosconfig to `$XDG_RUNTIME_DIR/autark8s/<cluster>/talosconfig`, which only you can read. Prints its path.
+
+It needs your age key, and `XDG_RUNTIME_DIR` in memory: tmpfs, or a RAM disk on macOS (`autark8s-ramdisk`).
+
+```text
+autark8s cluster talosconfig <cluster> [flags]
+```
+
+**Examples**
+
+```text
+  talosctl --talosconfig "$(autark8s cluster talosconfig ci)" dmesg
+```
+
+**Options**
+
+```text
+  -h, --help          help for talosconfig
+      --hours int     how long the certificate is valid, in hours (default 12)
+      --role string   the certificate's Talos role (default "os:admin")
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
+
+## autark8s cluster tofu
+
+Run OpenTofu in a cluster's root
+
+**Synopsis**
+
+Runs `tofu` in `tofu/clusters/<cluster>` with what it needs: its state and plans encrypted with the passphrase in `state.sops.yaml`, the state bucket's credentials from `backend.sops.yaml`, and a Talos client certificate, valid 2 hours, made for the run. For the daily work, `autark8s cluster sync` plans and applies; this is for everything else.
+
+It exits with tofu's own code. A path in the arguments is relative to the root's folder.
+
+```text
+autark8s cluster tofu <cluster> -- <tofu args>... [flags]
+```
+
+**Examples**
+
+```text
+  autark8s cluster tofu ci -- plan -detailed-exitcode
+  autark8s cluster tofu ci -- state list
+```
+
+**Options**
+
+```text
+  -h, --help   help for tofu
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
 
 ## autark8s generate
 

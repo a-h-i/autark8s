@@ -143,13 +143,13 @@ An admin can decrypt the project's [secrets](concepts/secrets.md) and log in to 
 
 ## 5. Say what the cluster runs
 
-1. Write the cluster's variables into the Kubernetes folder `cluster add` made:
+1. `cluster add` wrote the files that follow from the topology: the cluster's name, node network and address pools, the ingest every cluster sends to, and, for a cluster whose nodes have data disks, TopoLVM and its storage classes. After you change the topology, the domain or `observability.base_remote_url`, write them again:
 
    ```sh
-   autark8s-render-cluster-vars <cluster>
+   autark8s cluster sync <cluster> --files-only
    ```
 
-   Every cluster gets Cilium, cert-manager, metrics and Alloy. The second command writes the cluster's name, node network and address pools from the topology, and the ingest every cluster sends to into `kubernetes/settings/observability-vars.yaml`; run it again after you change them, the domain or `observability.base_remote_url`.
+   Every cluster gets Cilium, cert-manager, metrics and Alloy.
 
 2. Set your repository's two URLs, once, in `kubernetes/settings/repo-vars.yaml`.
 3. Add the optional parts the cluster needs:
@@ -160,7 +160,6 @@ An admin can decrypt the project's [secrets](concepts/secrets.md) and log in to 
 
    | To get                                              | Add                                                                                        |
    | --------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-   | Volumes from the nodes' data disks                  | `infra:topolvm`, then `autark8s-render-storage <cluster>`                                  |
    | HTTPS routes, DNS records and public certificates   | `infra:envoy-gateway`, `infra:external-dns:<provider>` and `infra:cert-manager:<provider>` |
    | Metrics and logs sent to your observability cluster | `infra:alloy:write-remote`                                                                 |
    | Postgres                                            | `infra:cloudnative-pg`                                                                     |
@@ -178,12 +177,10 @@ An admin can decrypt the project's [secrets](concepts/secrets.md) and log in to 
 ## 6. Build the cluster
 
 ```sh
-autark8s-tofu <cluster> init
-autark8s-tofu <cluster> plan
-autark8s-tofu <cluster> apply
+autark8s cluster sync <cluster>
 ```
 
-The wrapper decrypts the state's passphrase and the bucket's keys, and mints a short-lived Talos certificate. The apply creates the VMs on the hosts, boots Talos, forms the cluster and writes the API's DNS record.
+It decrypts the state's passphrase and the bucket's keys, mints a short-lived Talos certificate, shows OpenTofu's plan and asks. On your yes, the apply creates the VMs on the hosts, boots Talos, forms the cluster and writes the API's DNS record.
 
 ## 7. Hand the cluster to Flux
 
@@ -202,7 +199,7 @@ Flux can't install itself, and nothing schedules on a new cluster until it has a
 3. Watch Flux take over:
 
    ```sh
-   eval "$(autark8s-kubeconfig <cluster>)"
+   eval "$(autark8s cluster kubeconfig <cluster>)"
    kubectl -n flux-system get kustomizations
    ```
 

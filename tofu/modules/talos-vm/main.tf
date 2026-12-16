@@ -40,8 +40,8 @@ locals {
   }
 }
 
-# The system disk. A control plane's carries etcd, so it can't be destroyed by
-# accident; a worker's can be rebuilt.
+# The system disk. A control plane's carries etcd, and has its own address, so a
+# plan shows which of the two it deletes.
 resource "libvirt_volume" "system" {
   count = var.vm.role == "worker" ? 1 : 0
 
@@ -62,10 +62,6 @@ resource "libvirt_volume" "system_controlplane" {
   target = {
     format = { type = var.vm.disk_format }
   }
-
-  lifecycle {
-    prevent_destroy = true
-  }
 }
 
 # Data disks survive VM recreation.
@@ -77,10 +73,6 @@ resource "libvirt_volume" "data" {
   capacity = each.value.gib * local.gib
   target = {
     format = { type = each.value.format }
-  }
-
-  lifecycle {
-    prevent_destroy = true
   }
 }
 

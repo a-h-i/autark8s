@@ -41,14 +41,8 @@ autark8s-hetzner-auction-watch
 autark8s-kubernetes-ca
 autark8s-secret-skeleton
 ## Creating a cluster
-autark8s-tofu
-autark8s-render-cluster-vars
-autark8s-render-storage
 autark8s-cluster-bootstrap
 autark8s-prove-public-reply
-## Reaching a cluster
-autark8s-kubeconfig
-autark8s-talosconfig
 ## Checks
 autark8s-check'
 

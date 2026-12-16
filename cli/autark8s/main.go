@@ -6,6 +6,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -20,9 +21,12 @@ var version = buildinfo.Dev
 
 func main() {
 	if err := cmd.New(version).Execute(); err != nil {
-		var exit *exec.ExitError
-		if errors.As(err, &exit) {
+		// A tool that had the terminal returns its bare exit error, and has said why itself.
+		if exit, ok := err.(*exec.ExitError); ok {
 			os.Exit(exit.ExitCode())
+		}
+		if errors.Is(err, context.Canceled) {
+			os.Exit(130)
 		}
 		fmt.Fprintln(os.Stderr, "autark8s:", err)
 		os.Exit(1)

@@ -6,10 +6,13 @@
 package topology
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -67,8 +70,40 @@ func EntryFiles(root string) ([]Entry, error) {
 type Cluster struct {
 	Name         string
 	ID           int
+	APIHostname  string
 	Pools        []string // sorted
+	Nodes        []Node   // sorted by name
 	HasDataDisks bool     // a node of the cluster has a data disk
+}
+
+// Node is one of a cluster's nodes.
+type Node struct {
+	Name         string
+	Host         string
+	ControlPlane bool
+	IPLastOctet  int
+	DataDisks    []DataDisk // sorted by key
+}
+
+// DataDisk is a node's data disk: its key, and the host's volume group it is in, or images.
+type DataDisk struct {
+	Key, Pool string
+}
+
+// NodeCIDR is the cluster's node network.
+func (c Cluster) NodeCIDR() string { return fmt.Sprintf("10.32.%d.0/24", c.ID) }
+
+// Address is the node's address in the cluster's node network.
+func (c Cluster) Address(n Node) string { return fmt.Sprintf("10.32.%d.%d", c.ID, n.IPLastOctet) }
+
+// FirstControlPlane is the first control plane by name.
+func (c Cluster) FirstControlPlane() (Node, error) {
+	for _, n := range c.Nodes {
+		if n.ControlPlane {
+			return n, nil
+		}
+	}
+	return Node{}, fmt.Errorf("the cluster %s has no control plane node", c.Name)
 }
 
 // ReadCluster reads the topology file of the cluster in the project at root.
@@ -86,24 +121,38 @@ func ReadCluster(root, cluster string) (Cluster, error) {
 // ParseCluster reads a cluster's topology file from raw, the content of the file at path.
 func ParseCluster(path string, raw []byte) (Cluster, error) {
 	var file struct {
-		Name      string `yaml:"name"`
-		ID        int    `yaml:"id"`
-		NodePools map[string]struct {
+		Name        string `yaml:"name"`
+		ID          int    `yaml:"id"`
+		APIHostname string `yaml:"api_hostname"`
+		NodePools   map[string]struct {
+			Role  string `yaml:"role"`
 			Nodes map[string]struct {
-				DataDisks map[string]any `yaml:"data_disks"`
+				Host        string `yaml:"host"`
+				StoragePool string `yaml:"storage_pool"`
+				IPLastOctet int    `yaml:"ip_last_octet"`
+				DataDisks   map[string]struct {
+					StoragePool string `yaml:"storage_pool"`
+				} `yaml:"data_disks"`
 			} `yaml:"nodes"`
 		} `yaml:"node_pools"`
 	}
 	if err := yaml.Unmarshal(raw, &file); err != nil {
 		return Cluster{}, fmt.Errorf("%s: %w", path, err)
 	}
-	c := Cluster{Name: file.Name, ID: file.ID, Pools: make([]string, 0, len(file.NodePools))}
+	c := Cluster{Name: file.Name, ID: file.ID, APIHostname: file.APIHostname, Pools: make([]string, 0, len(file.NodePools))}
 	for pool, p := range file.NodePools {
 		c.Pools = append(c.Pools, pool)
-		for _, node := range p.Nodes {
-			c.HasDataDisks = c.HasDataDisks || len(node.DataDisks) > 0
+		for name, node := range p.Nodes {
+			n := Node{Name: name, Host: node.Host, ControlPlane: p.Role == "controlplane", IPLastOctet: node.IPLastOctet}
+			for key, disk := range node.DataDisks {
+				n.DataDisks = append(n.DataDisks, DataDisk{Key: key, Pool: cmp.Or(disk.StoragePool, node.StoragePool)})
+			}
+			sort.Slice(n.DataDisks, func(i, j int) bool { return n.DataDisks[i].Key < n.DataDisks[j].Key })
+			c.Nodes = append(c.Nodes, n)
+			c.HasDataDisks = c.HasDataDisks || len(n.DataDisks) > 0
 		}
 	}
+	sort.Slice(c.Nodes, func(i, j int) bool { return c.Nodes[i].Name < c.Nodes[j].Name })
 	sort.Strings(c.Pools)
 	return c, nil
 }
@@ -141,27 +190,54 @@ func ClusterIDs(root string) (map[int]string, error) {
 
 // Host is what the commands read from a host's topology file.
 type Host struct {
-	VolumeGroups []string // sorted
+	VolumeGroups []string          // sorted
+	Storage      *Storage          // nil when the file has no storage block
+	DriveTypes   map[string]string // nvme, ssd or hdd, by drive id
+}
+
+// Storage is a host's storage block.
+type Storage struct {
+	Arrays       map[string]Array  `yaml:"arrays"`
+	System       Volume            `yaml:"system"`
+	VolumeGroups map[string]Volume `yaml:"volume_groups"`
+}
+
+// Array is a RAID array over drives, by their ids.
+type Array struct {
+	RAID   string   `yaml:"raid"`
+	Drives []string `yaml:"drives"`
+}
+
+// Volume is the system's storage or a volume group, on a drive or an array.
+type Volume struct {
+	On        string `yaml:"on"`
+	Encrypted bool   `yaml:"encrypted"`
 }
 
 // ReadHost reads the topology file of the host in the project at root.
 func ReadHost(root, host string) (Host, error) {
 	path := HostFile(root, host)
 	var file struct {
-		Storage struct {
-			VolumeGroups map[string]yaml.Node `yaml:"volume_groups"`
-		} `yaml:"storage"`
+		Storage  *Storage `yaml:"storage"`
+		Hardware struct {
+			Drives []struct {
+				ID   string `yaml:"id"`
+				Type string `yaml:"type"`
+			} `yaml:"drives"`
+		} `yaml:"hardware"`
 	}
 	if err := read(path, &file); errors.Is(err, os.ErrNotExist) {
 		return Host{}, fmt.Errorf("the project has no host %s (%s)", host, path)
 	} else if err != nil {
 		return Host{}, err
 	}
-	h := Host{VolumeGroups: make([]string, 0, len(file.Storage.VolumeGroups))}
-	for name := range file.Storage.VolumeGroups {
-		h.VolumeGroups = append(h.VolumeGroups, name)
+	h := Host{Storage: file.Storage, DriveTypes: make(map[string]string, len(file.Hardware.Drives))}
+	if h.Storage != nil {
+		h.VolumeGroups = slices.Sorted(maps.Keys(h.Storage.VolumeGroups))
 	}
-	sort.Strings(h.VolumeGroups)
+	for _, d := range file.Hardware.Drives {
+		h.DriveTypes[d.ID] = d.Type
+	}
 	return h, nil
 }
 
@@ -170,6 +246,32 @@ type VSwitch struct {
 	Name     string
 	VLAN     int
 	Clusters map[string]bool // the clusters on it
+	Blocks   map[string][]AddressBlock
+}
+
+// AddressBlock is a block of public addresses a cluster may hand out.
+type AddressBlock struct {
+	IP     string `yaml:"ip"`
+	Prefix int    `yaml:"prefix"`
+}
+
+// AddressBlocks returns the cluster's address blocks in its vSwitch file, in file order; none when it is on no vSwitch.
+func AddressBlocks(root, cluster string) ([]AddressBlock, error) {
+	switches, err := VSwitches(root)
+	if err != nil {
+		return nil, err
+	}
+	var on []string
+	var blocks []AddressBlock
+	for _, v := range switches {
+		if v.Clusters[cluster] {
+			on, blocks = append(on, v.Name), v.Blocks[cluster]
+		}
+	}
+	if len(on) > 1 {
+		return nil, fmt.Errorf("cluster %s is in more than one vSwitch file: %s", cluster, strings.Join(on, ", "))
+	}
+	return blocks, nil
 }
 
 // VSwitches reads the vSwitch files of the project at root, sorted by file name.
@@ -181,16 +283,18 @@ func VSwitches(root string) ([]VSwitch, error) {
 	switches := make([]VSwitch, 0, len(paths))
 	for _, path := range paths {
 		var file struct {
-			Name     string               `yaml:"name"`
-			VLAN     int                  `yaml:"vlan"`
-			Clusters map[string]yaml.Node `yaml:"clusters"`
+			Name     string `yaml:"name"`
+			VLAN     int    `yaml:"vlan"`
+			Clusters map[string]struct {
+				Addresses []AddressBlock `yaml:"addresses"`
+			} `yaml:"clusters"`
 		}
 		if err := read(path, &file); err != nil {
 			return nil, err
 		}
-		v := VSwitch{Name: file.Name, VLAN: file.VLAN, Clusters: make(map[string]bool, len(file.Clusters))}
-		for c := range file.Clusters {
-			v.Clusters[c] = true
+		v := VSwitch{Name: file.Name, VLAN: file.VLAN, Clusters: make(map[string]bool, len(file.Clusters)), Blocks: make(map[string][]AddressBlock, len(file.Clusters))}
+		for c, on := range file.Clusters {
+			v.Clusters[c], v.Blocks[c] = true, on.Addresses
 		}
 		switches = append(switches, v)
 	}

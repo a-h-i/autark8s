@@ -1,0 +1,191 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package main
+
+import (
+	"bufio"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+var binary string
+
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "autark8s-main.")
+	if err != nil {
+		panic(err)
+	}
+	binary = filepath.Join(dir, "autark8s")
+	if out, err := exec.Command("go", "build", "-o", binary, ".").CombinedOutput(); err != nil {
+		panic(string(out))
+	}
+	code := m.Run()
+	os.RemoveAll(dir)
+	os.Exit(code)
+}
+
+func write(t *testing.T, path, text string, mode os.FileMode) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), mode); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// command is the built command on root, with the stubs first on PATH and the runtime folder in memory.
+func command(t *testing.T, root string, stubs map[string]string, args ...string) (cmd *exec.Cmd, runtimeDir string) {
+	t.Helper()
+	tools, runtimeDir := t.TempDir(), t.TempDir()
+	write(t, filepath.Join(tools, "lib", "inventory"), "#!/bin/sh\n", 0o755)
+	write(t, filepath.Join(tools, "bin", "findmnt"), "#!/bin/sh\necho tmpfs\n", 0o755)
+	for name, script := range stubs {
+		write(t, filepath.Join(tools, "bin", name), "#!/bin/sh\n"+script+"\n", 0o755)
+	}
+	cmd = exec.Command(binary, append([]string{"--project", root}, args...)...)
+	cmd.Env = append(os.Environ(), "PATH="+filepath.Join(tools, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"), "XDG_RUNTIME_DIR="+runtimeDir)
+	return cmd, runtimeDir
+}
+
+// run runs the command and returns its exit code and its stderr.
+func run(t *testing.T, root string, stubs map[string]string, args ...string) (int, string) {
+	t.Helper()
+	cmd, _ := command(t, root, stubs, args...)
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	var exit *exec.ExitError
+	if err != nil && !errors.As(err, &exit) {
+		t.Fatal(err)
+	}
+	return cmd.ProcessState.ExitCode(), stderr.String()
+}
+
+func project(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	write(t, filepath.Join(root, "autark8s.yaml"), "observability: { base_remote_url: https://ingest.example.com/acme }\n", 0o644)
+	write(t, filepath.Join(root, "topology", "hosts", "a.yaml"), "{}\n", 0o644)
+	write(t, filepath.Join(root, "ansible", "inventory", "host_vars", "a.sops.yaml"), "{}\n", 0o644)
+	write(t, filepath.Join(root, "topology", "clusters", "c.yaml"), "name: c\nid: 1\napi_hostname: api.c.example\nnode_pools: { cp: { role: controlplane, nodes: { n: { ip_last_octet: 10 } } } }\n", 0o644)
+	write(t, filepath.Join(root, "talos", "c", "secrets.sops.yaml"), "{}\n", 0o644)
+	write(t, filepath.Join(root, "tofu", "clusters", "c", "state.sops.yaml"), "{}\n", 0o644)
+	return root
+}
+
+// clusterStubs answer as sops and talosctl do, but for talosctl's kubeconfig, which fails.
+func clusterStubs() map[string]string {
+	return map[string]string{
+		"sops":     "printf eA==",
+		"talosctl": `case "$*" in gen*) touch client.key client.csr client.crt ;; *) echo refused >&2; exit 1 ;; esac`,
+	}
+}
+
+func TestAToolThatHadTheTerminalGivesItsExitCode(t *testing.T) {
+	code, stderr := run(t, project(t), map[string]string{"ansible-playbook": "echo its own words >&2; exit 4"}, "host", "configure", "a")
+	if code != 4 || stderr != "its own words\n" {
+		t.Errorf("exit %d, stderr %q", code, stderr)
+	}
+}
+
+func TestAToolThatFailsInsideACommandIsNamed(t *testing.T) {
+	code, stderr := run(t, project(t), map[string]string{"sops": "exit 3"}, "host", "passphrase", "a")
+	if code != 1 || !strings.Contains(stderr, "sops: exit status 3") {
+		t.Errorf("exit %d, stderr %q", code, stderr)
+	}
+}
+
+func TestClusterTofuExitsWithTofusCode(t *testing.T) {
+	stubs := clusterStubs()
+	stubs["tofu"] = `echo "$*" >&2; exit 2`
+	root := project(t)
+	code, stderr := run(t, root, stubs, "cluster", "tofu", "c", "--", "plan", "-detailed-exitcode")
+	if want := "-chdir=" + root + "/tofu/clusters/c plan -detailed-exitcode\n"; code != 2 || stderr != want {
+		t.Errorf("exit %d, stderr %q, want 2 and %q", code, stderr, want)
+	}
+}
+
+func TestASignalEndsAWaitAndLeavesNoPrivateFolder(t *testing.T) {
+	for _, s := range []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP} {
+		t.Run(s.String(), func(t *testing.T) { signalled(t, s) })
+	}
+}
+
+// signalled sends s to cluster kubeconfig while it waits for the API, and checks what it leaves.
+func signalled(t *testing.T, s os.Signal) {
+	t.Helper()
+	cmd, runtimeDir := command(t, project(t), clusterStubs(), "cluster", "kubeconfig", "c")
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if line, err := bufio.NewReader(stderr).ReadString('\n'); err != nil || !strings.Contains(line, "waiting for the API proxy of c") {
+		t.Errorf("stderr %q, %v", line, err)
+	}
+	if err := cmd.Process.Signal(s); err != nil {
+		t.Fatal(err)
+	}
+	cmd.Wait()
+	left, err := os.ReadDir(filepath.Join(runtimeDir, "autark8s", "c"))
+	if code := cmd.ProcessState.ExitCode(); code != 130 || err != nil || len(left) != 0 {
+		t.Errorf("exit %d, left %v, %v", code, left, err)
+	}
+}
+
+// interrupted runs cluster sync on a change until the file reached is there, sends Ctrl-C to the whole process group as a terminal
+// does, and returns the exit code and how many interrupts tofu's apply saw.
+func interrupted(t *testing.T, reached string, args ...string) (code int, seen string) {
+	t.Helper()
+	root, record := project(t), t.TempDir()
+	write(t, filepath.Join(root, "kubernetes", "c", "controllers", "kustomization.yaml"), "kind: Kustomization\n", 0o644)
+	stubs := clusterStubs()
+	stubs["tofu"] = `case "$2" in
+plan) exit 2 ;;
+show) echo '{"format_version":"1.2"}' ;;
+apply) trap 'echo interrupt >>` + record + `/seen' INT; touch ` + record + `/applying; i=0; while [ $i -lt 10 ]; do sleep 0.1; i=$((i+1)); done; exit 1 ;;
+esac`
+	cmd, runtimeDir := command(t, root, stubs, append([]string{"cluster", "sync", "c"}, args...)...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(filepath.Join(record, reached)); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			t.Fatal("never reached " + reached)
+		}
+	}
+	if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGINT); err != nil {
+		t.Fatal(err)
+	}
+	cmd.Wait()
+	if left, err := os.ReadDir(filepath.Join(runtimeDir, "autark8s", "c")); err != nil || len(left) != 1 || left[0].Name() != "build" {
+		t.Errorf("left %v, %v", left, err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "kubernetes", "c", "cluster-vars.yaml")); err != nil {
+		t.Errorf("the files were not written: %v", err)
+	}
+	raw, _ := os.ReadFile(filepath.Join(record, "seen"))
+	return cmd.ProcessState.ExitCode(), string(raw)
+}
+
+func TestCtrlCDuringAnApplyReachesTofuOnceAndWaitsForIt(t *testing.T) {
+	if code, seen := interrupted(t, "applying", "--apply"); code != 130 || seen != "interrupt\n" {
+		t.Errorf("exit %d, tofu saw %q", code, seen)
+	}
+}

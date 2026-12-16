@@ -1,0 +1,19 @@
+storage:
+  arrays: { mirror: { raid: 1, drives: [hdd-a, hdd-b] } }
+  system: { on: nvme-a, encrypted: true }
+  volume_groups:
+    vms: { on: nvme-a, encrypted: true }
+    fast: { on: nvme-b, encrypted: false }
+    bulk: { on: mirror, encrypted: true }
+    spin: { on: ssd-a, encrypted: false }
+hardware:
+  {
+    drives:
+      [
+        { id: hdd-a, type: hdd },
+        { id: hdd-b, type: hdd },
+        { id: nvme-a, type: nvme },
+        { id: nvme-b, type: nvme },
+        { id: ssd-a, type: ssd },
+      ],
+  }

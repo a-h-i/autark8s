@@ -275,6 +275,33 @@ func TestClusterAddWritesNothingWhenTheModulesAreNotVerified(t *testing.T) {
 	}
 }
 
+func TestClusterAddRendersTheFilesThatFollowFromTheTopology(t *testing.T) {
+	root := clusterProject(t)
+	add := append([]string{"--project", root}, clusterArgs("ci", "--modules", "../modules", "--tag", "v0.0.1")...)
+	settings := filepath.Join(root, "autark8s.yaml")
+	before, err := os.ReadFile(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, settings, string(before)+"\nobservability: { base_remote_url: http://plain.example.com }\n")
+	if _, err := run(t, add...); err == nil || !strings.Contains(err.Error(), "base_remote_url") {
+		t.Errorf("a URL that can't be used: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "topology", "clusters", "ci.yaml")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("wrote the cluster: %v", err)
+	}
+
+	writeFile(t, settings, string(before))
+	out, err := run(t, add...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	contains(t, out, "created kubernetes/ci/cluster-vars.yaml", "created kubernetes/ci/controllers/generated/kustomization.yaml")
+	if _, err := run(t, "--project", root, "cluster", "sync", "ci", "--check"); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestClusterAddPrintsTheDeployKeysPublicHalfAndNoPrivateKey(t *testing.T) {
 	root := clusterProject(t)
 	out, err := runVerified(t, fakeVerifier{}, append([]string{"--project", root}, clusterArgs("ci", "--modules", "../modules", "--tag", "v0.0.1")...)...)
@@ -829,13 +856,14 @@ func TestEveryCommandTheV020SnapshotWritesIntoAProjectExists(t *testing.T) {
 	}
 	write("mise.toml", "[tasks.a]\nrun = \"autark8s admin check:ssh\"\n[tasks.b]\nrun = \"autark8s admin check:age\"\n")
 	write("autark8s.yaml", "# `autark8s admin add:ssh` sets it; `autark8s admin add:age` sets it.\n# state: the S3-compatible bucket that holds every cluster's OpenTofu state; `autark8s state set` sets it.\n# `autark8s cluster add:age` sets it.\n")
+	write("AGENTS.md", "$(autark8s-kubeconfig <cluster>) $(autark8s-talosconfig <cluster>) `autark8s-tofu <cluster> plan -out=<file>`\n")
 	for _, step := range update.Registered()["v0.2.0"].Steps {
 		if _, err := step.Apply(update.Env{Root: root}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	var commands []string
-	for _, name := range []string{"mise.toml", "autark8s.yaml"} {
+	for _, name := range []string{"mise.toml", "autark8s.yaml", "AGENTS.md"} {
 		raw, err := os.ReadFile(filepath.Join(root, name))
 		if err != nil {
 			t.Fatal(err)
@@ -844,8 +872,8 @@ func TestEveryCommandTheV020SnapshotWritesIntoAProjectExists(t *testing.T) {
 			commands = append(commands, m[1])
 		}
 	}
-	if len(commands) != 6 {
-		t.Fatalf("found %v, want six commands", commands)
+	if len(commands) != 9 {
+		t.Fatalf("found %v, want nine commands", commands)
 	}
 	for _, c := range commands {
 		args := strings.Fields(c)

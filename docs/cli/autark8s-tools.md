@@ -192,68 +192,6 @@ file until every key has a value.
 
 ## Creating a cluster
 
-### autark8s-tofu
-
-```sh
-autark8s-tofu <cluster> <tofu args...>
-```
-
-Runs OpenTofu in `tofu/clusters/<cluster>` with:
-
-- client-side state and plan encryption (`TF_ENCRYPTION`), keyed by the
-  passphrase in the root's `state.sops.yaml`;
-- the state bucket's credentials (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`)
-  from the root's `backend.sops.yaml`, when it has one;
-- a 2-hour Talos client certificate (`TF_VAR_talos_client`), minted fresh on
-  every run and never written to disk;
-- the build folder for config ISOs on tmpfs (`TF_VAR_build_dir`).
-
-### autark8s-render-cluster-vars
-
-```sh
-autark8s-render-cluster-vars <cluster> [--check]
-```
-
-Writes two files in `kubernetes/<cluster>/`, and one every cluster shares:
-
-- `cluster-vars.yaml`: the ConfigMap every Flux layer substitutes `${VARS}` from,
-  generated from `topology/clusters/<cluster>.yaml`;
-- `lb-pools.yaml`: one ResourceSetInputProvider per address block of the
-  cluster's vSwitch file, labelled for the ResourceSet `lb-pools`;
-- `kubernetes/settings/observability-vars.yaml`: the ConfigMap with the ingest's
-  `OBSERVABILITY_REMOTE_URL` and `OBSERVABILITY_REMOTE_HOST`, from
-  `observability.base_remote_url` of `autark8s.yaml`, else `https://observability.<DNS_DOMAIN>`.
-
-With `--check`, writes nothing and exits 1 if a file is missing or out of date.
-
-### autark8s-render-storage
-
-```sh
-autark8s-render-storage <cluster> [--check]
-```
-
-Writes two files in `kubernetes/<cluster>/controllers/topolvm/`,
-from the cluster's data disks (`topology/clusters/<cluster>.yaml`) and the host
-volume groups they sit on (`topology/hosts/`):
-
-- `storage-classes.yaml`: one StorageClass per type of storage, named after it
-  (such as `nvme-encrypted`), with the type as labels;
-  a data disk key on types that differ only in RAID
-  has a class named after what all of them offer,
-  and one per RAID level, limited to its nodes;
-  and `any-disk`, which names no type: a volume comes
-  from its node's best data disk;
-- `topolvm-nodes-patch.yaml`: a patch of the topolvm HelmRelease: one lvmd per
-  group of nodes with the same data disk keys, and
-  the node plugin, each pinned to its nodes by name
-  and tolerating every taint.
-
-A node's best data disk is its first by drive type (nvme, then ssd, then hdd), and
-by name among disks of one type. It is the node's default device class.
-A cluster with no data disk renders nothing, and loses its two files if they exist.
-The script marks no StorageClass as the cluster's default and doesn't touch `kustomization.yaml`.
-With `--check`, writes nothing and exits 1 if a file is missing or out of date.
-
 ### autark8s-cluster-bootstrap
 
 ```sh
@@ -295,46 +233,6 @@ Service's ready endpoints, which reply directly under Cilium's DSR. Captures
 reaches the lease holder, every reply on an `enp1s0` goes to the MAC the SYN
 came from, and no `enp2s0` saw the address. Otherwise it prints one line naming
 what failed and exits 1. Changes nothing on the cluster.
-
-## Reaching a cluster
-
-### autark8s-kubeconfig
-
-```sh
-autark8s-kubeconfig <cluster> [--oidc]
-```
-
-Without `--oidc`: fetches an admin kubeconfig with a fresh talosconfig and
-writes it to `$XDG_RUNTIME_DIR/autark8s/<cluster>/kubeconfig` (mode 0600). Its
-certificate lasts as long as the cluster's `adminKubeconfig.certLifetime`: 12 h.
-The fetch goes through the hosts' API proxy, and is retried for up to 5 minutes
-while the proxy or the Talos API behind it does not answer.
-
-With `--oidc`: writes a kubeconfig that signs in through the OpenID Connect
-provider in `talos/oidc.yaml`, with kubelogin, to
-`${XDG_CONFIG_HOME:-~/.config}/autark8s/<cluster>/kubeconfig-oidc`. It holds no
-secret: the API's address, the cluster's public CA certificate
-(`talos/<cluster>/kubernetes-ca.crt`) and the issuer and client ID.
-
-Prints the line to export, so `eval "$(autark8s-kubeconfig ci)"` works.
-
-### autark8s-talosconfig
-
-```sh
-autark8s-talosconfig <cluster> [--hours N] [--role ROLE] [--print-client-json]
-```
-
-Mints a short-lived Talos client certificate from the cluster's OS CA (in
-`talos/<cluster>/secrets.sops.yaml`) and writes a talosconfig to
-`$XDG_RUNTIME_DIR/autark8s/<cluster>/talosconfig` (mode 0600). Prints its path.
-
-- `--hours N`: certificate lifetime (default 12)
-- `--role ROLE`: Talos role (default `os:admin`)
-- `--print-client-json`: print `{"ca_certificate","client_certificate","client_key"}`
-  (base64 PEM) for OpenTofu instead of writing a talosconfig
-
-Every intermediate file (the CA key included) lives in a private folder on
-tmpfs and is deleted on exit.
 
 ## Checks
 

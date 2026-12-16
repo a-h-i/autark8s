@@ -4,7 +4,7 @@ A person works on a project in one of two roles. A role is what their machine an
 
 ## `repo`
 
-- **Edits the project and runs `autark8s-check`:** changes `topology/`, the settings and the clusters' folders, and pushes.
+- **Edits the project and runs `autark8s-check`:** changes `topology/`, the settings and the clusters' folders, writes the files that follow from the topology with `autark8s cluster sync <cluster> --files-only`, and pushes.
 - **Needs** bash 5 or later, the project's mise tools installed as locked, and a git `origin` that Flux pulls from.
 - **Needs no age key,** and can't decrypt a secret, run OpenTofu or install a host without one. It can read a cluster by signing in through your identity provider ([sign-in and roles](../../design/sign-in-and-roles.md#3-signing-in-to-a-cluster)).
 - **Checked by** `autark8s-doctor` or `autark8s-doctor repo`: the group `repo`.

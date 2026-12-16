@@ -24,7 +24,7 @@ A cluster on two hosts must be in a vSwitch file: the topology module refuses it
 One commit, on `main`, not pushed until step 9: a push deploys the Kubernetes part before the new nodes exist.
 
 1. `topology/clusters/<cluster>.yaml`: `hosts` gains `<host>`, and a pool gains the new nodes, each with `host: <host>` and an `ip_last_octet` unused in the cluster. A data disk's `storage_pool` is a volume group from the host's host file.
-2. `autark8s-render-storage <cluster>`, when a new node has a data disk. It writes the two TopoLVM files: a new type of storage adds a class, and a new set of keys adds an lvmd.
+2. `autark8s cluster sync <cluster> --files-only` writes the files that follow from the topology. When a new node has a data disk, a new type of storage adds a class, and a new set of disk names adds an lvmd.
 3. What the cluster's workloads need from the new nodes, such as a node selector or a replica count.
 4. `mise run check`.
 5. Commit.
@@ -45,19 +45,19 @@ One commit, on `main`, not pushed until step 9: a push deploys the Kubernetes pa
 ## 7. The VMs
 
 1. **When step 2 put the cluster on a vSwitch:** [put-a-cluster-on-a-vswitch.md](../procedures/put-a-cluster-on-a-vswitch.md), step 4, every part of it. Its plan also creates the new VMs, as below.
-2. **Otherwise:** `autark8s-tofu <cluster> plan -out="$XDG_RUNTIME_DIR/autark8s/<cluster>/plan.tfplan"`, read it with `autark8s-tofu <cluster> show "$XDG_RUNTIME_DIR/autark8s/<cluster>/plan.tfplan"`, then `autark8s-tofu <cluster> apply "$XDG_RUNTIME_DIR/autark8s/<cluster>/plan.tfplan"`.
+2. **Otherwise:** `autark8s cluster sync <cluster>`. It shows the plan and asks: read it before you answer.
 
 What the new VMs add to the plan:
 
 - Each new VM gets its domain, its system and data volumes and its config ISO on the new host's provider, and a Talos machine. The new host also gets the cluster's way-out network, at the same address as on the other hosts, and the Talos ISO.
 - `terraform_data.vms` changes in place: it records the VMs' IDs.
-- **Stop** if a volume is destroyed or replaced, or a VM is on another host's provider.
+- **Answer no** if a volume is destroyed or replaced, or a VM is on another host's provider.
 - The apply prints the new nodes' addresses in `node_ips`.
 
 ## 8. The nodes
 
 ```
-eval "$(autark8s-kubeconfig <cluster>)"
+eval "$(autark8s cluster kubeconfig <cluster>)"
 kubectl wait node --all --for=condition=Ready --timeout=10m
 kubectl -n kube-system rollout status ds/cilium
 ```
@@ -73,4 +73,4 @@ kubectl -n kube-system rollout status ds/cilium
    - `kubectl -n topolvm-system get pods`: one lvmd more for each new group, and a node plugin on each new node, all ready.
    - `kubectl get storageclass`: the new type's class.
    - The workloads that step 3 aimed at the new nodes run there: `kubectl get pods -A -o wide`.
-3. `autark8s-tofu <cluster> plan -detailed-exitcode` exits 0: `No changes`.
+3. `autark8s cluster sync <cluster>` ends with `<cluster> matches its topology: nothing changed`.

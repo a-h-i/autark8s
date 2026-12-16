@@ -14,7 +14,7 @@ A cluster has networks of its own, and its API and its public addresses reach th
 ## Public addresses and load-balancer pools
 
 - **A public address block** is a range of addresses from a vSwitch's subnets, listed under `clusters.<cluster>.addresses` in the vSwitch file. A cluster with none takes no public address.
-- **Each block becomes a load-balancer pool,** a Cilium address pool. `autark8s-render-cluster-vars <cluster>` writes the blocks into `kubernetes/<cluster>/lb-pools.yaml`.
+- **Each block becomes a load-balancer pool,** a Cilium address pool. `autark8s cluster sync <cluster>` writes the blocks into `kubernetes/<cluster>/lb-pools.yaml`.
 - **Only a Service labelled `autark8s.org/public-address: "true"`** takes an address from a pool. The worker nodes answer for it on the vSwitch; the control planes don't.
 
 ## The API name and the API proxy
