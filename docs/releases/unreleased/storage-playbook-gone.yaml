@@ -1,0 +1,10 @@
+component: Breaking
+kind: host
+body: |-
+  `host configure` shows the storage plan first in its dry run, with every action that would erase data under `erases`.
+time: 2026-12-07T12:00:00.000000000+00:00
+custom:
+  Title: |-
+    The `storage` playbook is gone.
+  Action: |-
+    a script that runs `autark8s.host.storage` with `ansible-playbook` runs `autark8s.host.host` instead.

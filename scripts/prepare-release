@@ -3,20 +3,19 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Usage: scripts/prepare-release vX.Y.Z
+# Usage: scripts/prepare-release vX.Y.Z [--final]
 #
-# Turns docs/releases/next.md into docs/releases/vX.Y.Z.md and empties next.md.
-# The new file is a title, next.md's sections as written, and a Dependencies
-# section: the pins added, removed or changed since the highest published full release below
-# the version (scripts/last-release --before), or `First release.` when there is none; it compares the
+# Collects the note files of docs/releases/unreleased/ into docs/releases/vX.Y.Z.md with changie
+# (.changie.yaml), adds a Dependencies section, and formats the file with Prettier. Dependencies
+# lists the pins added, removed or changed since the highest published full release below the
+# version (scripts/last-release --before), or `First release.` when there is none; it compares the
 # pins as Renovate tracked them in each tree, leaving out those under examples/ and fixture-projects/,
-# which are a project's pins, not the platform's. next.md may
-# hold only the headings Breaking, Added, Changed, Fixed and Notes, at least one.
-# Run again for a version whose file exists, it appends next.md's lines to the
-# file's sections, adds the sections the file lacks in that order, and rebuilds
-# Dependencies; next.md may then be empty. It first fetches the tags of origin, when there is one. It refuses a version already tagged
-# and uncommitted changes, and commits and tags nothing: it prints the commands
-# that do.
+# which are a project's pins, not the platform's. With no note files the file holds the title and
+# Dependencies. The file is rebuilt whole on every run, so a run for a version whose file exists
+# replaces it with the notes now present. Without --final the note files stay, for the next
+# candidate; with --final they are deleted, as the release took them. It first fetches the tags of
+# origin, when there is one. It refuses a version already tagged and uncommitted changes, and commits
+# and tags nothing: it prints the commands that do.
 set -euo pipefail
 # shellcheck source=../autark8s-tools/lib/lib.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../autark8s-tools/lib/lib.sh"
@@ -24,59 +23,33 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/../autark8s-tools/lib/lib.sh"
 here=$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 root=$(dirname -- "$here")
 
-(($# == 1)) || die "usage: scripts/prepare-release vX.Y.Z"
-version=$1
+final=0
+version=
+for arg in "$@"; do
+  case $arg in
+    --final) final=1 ;;
+    *)
+      [[ -z $version ]] || die "usage: scripts/prepare-release vX.Y.Z [--final]"
+      version=$arg
+      ;;
+  esac
+done
+[[ -n $version ]] || die "usage: scripts/prepare-release vX.Y.Z [--final]"
 [[ $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "prepare-release: $version is not of the form vX.Y.Z"
 
 if git -C "$root" remote get-url origin >/dev/null 2>&1; then
   git -C "$root" fetch --tags --quiet origin || echo "prepare-release: warning: could not fetch the tags of origin" >&2
 fi
 
-notes=docs/releases/next.md
+notes=docs/releases/unreleased
 target=docs/releases/$version.md
 git -C "$root" rev-parse -q --verify "refs/tags/$version" >/dev/null && die "prepare-release: $version is already tagged"
-rerun=0
-[[ ! -e $root/$target ]] || rerun=1
-[[ -f $root/$notes ]] || die "prepare-release: $notes is missing"
 [[ -z $(git -C "$root" status --porcelain) ]] || die "prepare-release: uncommitted changes: commit or stash them first"
-
-bad=$(grep -nE '^#([[:space:]]|$)|^#+[^#[:space:]]' "$root/$notes" | head -1 || true)
-[[ -z $bad ]] || die "prepare-release: $notes line ${bad%%:*} is not a ## heading with a space after it: \"${bad#*:}\""
-
-allowed=(Breaking Added Changed Fixed Notes)
-sections=$(IFS='|' && printf '%s' "${allowed[*]}")
-headings=$(printf '## %s, ' "${allowed[@]}")
-headings=${headings%, }
-
-# check_layout <file> <title>: refuse text above the first heading, other than the title, and, with a title, any other heading than the sections and Dependencies.
-check_layout() {
-  local bad
-  bad=$(awk -v title="$2" -v sections="^($sections|Dependencies)$" '
-    /^## / { name = substr($0, 4); sub(/[[:space:]]+$/, "", name); seen = 1
-             if (title != "" && name !~ sections) { print NR ": " $0; exit }
-             next }
-    !seen && NF && !(title != "" && $0 == title) { print NR ": " $0; exit }' "$1")
-  [[ -z $bad ]] || die "prepare-release: ${1#"$root"/} line ${bad%%:*} is not allowed: \"${bad#*: }\""
-}
-check_layout "$root/$notes" ""
-((! rerun)) || check_layout "$root/$target" "# $version"
-
-found=0
-while IFS= read -r heading; do
-  heading=${heading%"${heading##*[![:space:]]}"}
-  name=${heading#\#\# }
-  if [[ " ${allowed[*]} " == *" $name "* ]]; then
-    found=1
-  else
-    die "prepare-release: $notes has the heading \"$heading\"; only $headings are allowed"
-  fi
-done < <(grep -E '^##([[:space:]]|$)' "$root/$notes" || true)
-((found || rerun)) || die "prepare-release: $notes has none of $headings"
 
 last=$(cd "$root" && "$here/last-release" --before "$version") || die "prepare-release: could not find the last release"
 
 tmp=$(mktemp -d)
-trap 'git -C "$root" worktree remove --force "$tmp/old" 2>/dev/null || true; rm -rf -- "$tmp"' EXIT
+trap 'git -C "$root" worktree remove --force "$tmp/old" 2>/dev/null || true; rm -rf -- "$tmp" "$root/$notes/.dependencies.md"' EXIT
 
 # collapse: one line per pin name outside the projects, its versions joined, sorted by name.
 collapse() {
@@ -98,44 +71,29 @@ if [[ -n $last ]]; then
     dependencies="No pin changed."
   fi
 fi
+printf '## Dependencies\n\n%s\n' "$dependencies" >"$tmp/dependencies.md"
 
-# split <file> <dir>: write each allowed section's lines to <dir>/<name>.
-split() {
-  mkdir -p "$2"
-  awk -v dir="$2" -v sections="^($sections)$" '
-    /^## / { name = substr($0, 4); sub(/[[:space:]]+$/, "", name)
-             out = (name ~ sections) ? dir "/" name : ""; next }
-    /^# /  { out = ""; next }
-    out    { print >> out }' "$1"
-}
-# trim: drop the blank lines around its input.
-trim() { awk 'NF { p = 1 } p { buf[n++] = $0 } NF { last = n } END { for (i = 0; i < last; i++) print buf[i] }'; }
-
-split "$root/$notes" "$tmp/new"
-if ((rerun)); then split "$root/$target" "$tmp/old-notes"; else mkdir -p "$tmp/old-notes"; fi
-{
-  printf '# %s\n' "$version"
-  for name in "${allowed[@]}"; do
-    old=
-    new=
-    [[ ! -f $tmp/old-notes/$name ]] || old=$(trim <"$tmp/old-notes/$name")
-    [[ ! -f $tmp/new/$name ]] || new=$(trim <"$tmp/new/$name")
-    sep=$'\n'
-    [[ ${old##*$'\n'} =~ ^[[:space:]]*([-*+]|[0-9]+\.)[[:space:]] ]] || sep=$'\n\n'
-    body=$old${old:+${new:+$sep}}$new
-    [[ -z $body ]] || printf '\n## %s\n\n%s\n' "$name" "$body"
-  done
-  printf '\n## Dependencies\n\n%s\n' "$dependencies"
-} >"$tmp/result.md"
-mv "$tmp/result.md" "$root/$target"
-: >"$root/$notes"
+shopt -s nullglob
+fragments=("$root/$notes"/*.yaml)
+if ((${#fragments[@]})); then
+  flags=(--force)
+  ((final)) || flags+=(--keep)
+  footer=$root/$notes/.dependencies.md
+  cp "$tmp/dependencies.md" "$footer"
+  (cd "$root" && changie batch "$version" --footer-path .dependencies.md "${flags[@]}") \
+    || die "prepare-release: changie could not build $target"
+  rm -f "$footer"
+else
+  printf '# %s\n\n%s' "$version" "$(cat "$tmp/dependencies.md")" >"$root/$target"
+fi
+(cd "$root" && prettier --write --log-level warn "$target") || die "prepare-release: prettier could not format $target"
 
 rc=$(git -C "$root" tag -l "$version-rc.*" | sed -n -E 's/.*-rc\.([0-9]+)$/\1/p' | sort -n | tail -1)
 next_tag=$version-rc.$((${rc:-0} + 1))
 
 cat <<MSG
-Wrote $target and emptied $notes. Review $target, then:
-  git add $notes $target
+Wrote $target. Review it, then:
+  git add -A docs/releases
   git commit -m "docs: prepare $version release notes"
   git tag -s $next_tag -m $next_tag    (or $version for the release)
 MSG

@@ -1,0 +1,10 @@
+component: Breaking
+kind: cli
+body: |-
+  It keeps the same `bucket`, `endpoint` and `region`. Until a project is updated, every `autark8s` command that reads `autark8s.yaml` stops and says to run `autark8s update`.
+time: 2026-12-03T12:00:00.000000000+00:00
+custom:
+  Title: |-
+    The state bucket in `autark8s.yaml` moves from `state` to `state.default.s3`.
+  Action: |-
+    run `autark8s update`, which moves it.
