@@ -6,6 +6,7 @@ package engine
 import (
 	"bytes"
 	"context"
+	"crypto"
 	"crypto/ecdsa"
 	"crypto/rand"
 	"crypto/x509"
@@ -109,7 +110,6 @@ func stepNames(ct Container, names []string) error {
 		return err
 	}
 	made, err := template.New("").Funcs(template.FuncMap{
-		"list":      func(items ...any) []any { return items },
 		"lower":     strings.ToLower,
 		"hasSuffix": func(suffix, text string) bool { return strings.HasSuffix(text, suffix) },
 		"fail":      func(message string) (string, error) { return "", errors.New(message) },
@@ -135,6 +135,21 @@ func stepNames(ct Container, names []string) error {
 		return fmt.Errorf("the template makes no certificate: %s", certificate.String())
 	}
 	return nil
+}
+
+// stepSign signs a certificate for names and a key with an ACME service's CA, and answers it with the chain above it.
+func stepSign(ct Container, names []string, key crypto.PublicKey) ([]byte, error) {
+	chain, caKey, lifetime, err := stepFiles(ct)
+	if err != nil {
+		return nil, err
+	}
+	leaf := &x509.Certificate{DNSNames: names, SerialNumber: big.NewInt(time.Now().UnixNano()), NotBefore: time.Now().Add(-time.Minute),
+		NotAfter: time.Now().Add(lifetime), KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+	der, err := x509.CreateCertificate(rand.Reader, leaf, chain[0], key, caKey)
+	if err != nil {
+		return nil, err
+	}
+	return slices.Concat(der, chain[0].Raw, chain[1].Raw), nil
 }
 
 // acmeOf reaches the ACME services that run in the fake's containers.
@@ -194,15 +209,5 @@ func (a acmeOf) Obtain(_ context.Context, server ACMEServer, order ACMEOrder) ([
 		return nil, err
 	}
 	a.containers.acme.orders++
-	chain, key, lifetime, err := stepFiles(ct)
-	if err != nil {
-		return nil, err
-	}
-	leaf := &x509.Certificate{SerialNumber: big.NewInt(time.Now().UnixNano()), DNSNames: order.Names, NotBefore: time.Now().Add(-time.Minute),
-		NotAfter: time.Now().Add(lifetime), KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
-	der, err := x509.CreateCertificate(rand.Reader, leaf, chain[0], order.Key.Public(), key)
-	for _, ca := range chain {
-		der = append(der, ca.Raw...)
-	}
-	return der, err
+	return stepSign(ct, order.Names, order.Key.Public())
 }

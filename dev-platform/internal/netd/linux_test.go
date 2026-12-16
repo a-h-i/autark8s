@@ -297,13 +297,13 @@ func TestDomainRoutingWithoutResolvedIsUnsupported(t *testing.T) {
 	}
 }
 
-func TestSetDomainRoutingSendsOnlyTheDomainsToTheResolver(t *testing.T) {
+func TestSetDomainRoutingSendsOnlyTheDomainToTheResolver(t *testing.T) {
 	script := &scriptedExec{}
-	err := (&Linux{Exec: script.exec}).SetDomainRouting(context.Background(), "a8s0", netip.MustParseAddrPort("198.51.100.1:5354"), []string{"ci.internal", "dev.internal"})
+	err := (&Linux{Exec: script.exec}).SetDomainRouting(context.Background(), "a8s0", netip.MustParseAddrPort("198.51.100.1:5354"), "dev.u1000.autark8s.internal")
 	must(t, err)
 	want := []string{
 		"resolvectl dns a8s0 198.51.100.1:5354",
-		"resolvectl domain a8s0 ~ci.internal ~dev.internal",
+		"resolvectl domain a8s0 ~dev.u1000.autark8s.internal",
 		"resolvectl default-route a8s0 false",
 	}
 	if !reflect.DeepEqual(script.asked, want) {

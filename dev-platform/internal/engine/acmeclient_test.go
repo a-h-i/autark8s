@@ -17,7 +17,6 @@ import (
 	"encoding/pem"
 	"fmt"
 	"math/big"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -31,7 +30,7 @@ import (
 	"golang.org/x/crypto/acme"
 )
 
-// testCA is a CA with no limit, since a stand-in listens on the loopback address, which the rule's CAs sign for no one.
+// testCA is a CA with no limit.
 type testCA struct {
 	cert *x509.Certificate
 	key  *ecdsa.PrivateKey
@@ -92,12 +91,12 @@ func newACMEStandIn(t *testing.T, zone *updatedZone) *acmeStandIn {
 	if err != nil {
 		t.Fatal(err)
 	}
-	own := s.ca.sign(t, &x509.Certificate{IPAddresses: []net.IP{net.IPv4(127, 0, 0, 1)}}, &key.PublicKey)
+	own := s.ca.sign(t, &x509.Certificate{DNSNames: []string{"acme." + devSuffix}}, &key.PublicKey)
 	server := httptest.NewUnstartedServer(http.HandlerFunc(s.serve))
 	server.TLS = &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{own}, PrivateKey: key}}}
 	server.StartTLS()
 	t.Cleanup(server.Close)
-	s.server = ACMEServer{At: netip.MustParseAddrPort(server.Listener.Addr().String()), Root: s.ca.cert.Raw}
+	s.server = ACMEServer{At: netip.MustParseAddrPort(server.Listener.Addr().String()), Name: "acme." + devSuffix, Root: s.ca.cert.Raw}
 	return s
 }
 
@@ -188,7 +187,7 @@ func (s *acmeStandIn) serve(w http.ResponseWriter, r *http.Request) {
 }
 
 func TestTheEnginesClientProvesEachNameInTheZoneAndAnswersTheChain(t *testing.T) {
-	zone := newUpdatedZone(t, "dev.internal")
+	zone := newUpdatedZone(t, devSuffix)
 	server := newACMEStandIn(t, zone)
 	ctx := context.Background()
 	if err := (acmeHTTPS{}).Ready(ctx, server.server); err != nil {
@@ -198,7 +197,7 @@ func TestTheEnginesClientProvesEachNameInTheZoneAndAnswersTheChain(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	names := []string{"s3.dev.internal", "*.s3.dev.internal"}
+	names := []string{"s3." + devSuffix, "*.s3." + devSuffix}
 	chain, err := acmeHTTPS{}.Obtain(ctx, server.server, ACMEOrder{Names: names, Key: key, Zone: zone.dnsZone})
 	if err != nil {
 		t.Fatal(err)
@@ -209,27 +208,27 @@ func TestTheEnginesClientProvesEachNameInTheZoneAndAnswersTheChain(t *testing.T)
 	if certificates, err := x509.ParseCertificates(chain); err != nil || len(certificates) != 2 {
 		t.Errorf("the chain holds %d certificates, %v", len(certificates), err)
 	}
-	if left := zone.values("_acme-challenge.s3.dev.internal"); len(left) != 0 {
+	if left := zone.values("_acme-challenge.s3." + devSuffix); len(left) != 0 {
 		t.Errorf("the challenges' records are left: %v", left)
 	}
 }
 
 func TestAnOrderThatFailsSaysWhyAndLeavesNoRecord(t *testing.T) {
-	zone := newUpdatedZone(t, "dev.internal")
+	zone := newUpdatedZone(t, devSuffix)
 	server := newACMEStandIn(t, zone)
 	key, _, err := newKey()
 	if err != nil {
 		t.Fatal(err)
 	}
-	const record = "_acme-challenge.s3.dev.internal"
+	record := "_acme-challenge.s3." + devSuffix
 	obtain := func() error {
-		_, err := acmeHTTPS{}.Obtain(context.Background(), server.server, ACMEOrder{Names: []string{"s3.dev.internal"}, Key: key, Zone: zone.dnsZone})
+		_, err := acmeHTTPS{}.Obtain(context.Background(), server.server, ACMEOrder{Names: []string{"s3." + devSuffix}, Key: key, Zone: zone.dnsZone})
 		return err
 	}
 	if err := zone.addTXT(context.Background(), record, "stale"); err != nil {
 		t.Fatal(err)
 	}
-	if err := obtain(); err == nil || !strings.Contains(err.Error(), "s3.dev.internal") || !strings.Contains(err.Error(), "incorrectResponse") {
+	if err := obtain(); err == nil || !strings.Contains(err.Error(), "s3."+devSuffix) || !strings.Contains(err.Error(), "incorrectResponse") {
 		t.Errorf("a refused challenge: %v", err)
 	}
 	if left := zone.values(record); !slices.Equal(left, []string{"stale"}) {
@@ -238,13 +237,13 @@ func TestAnOrderThatFailsSaysWhyAndLeavesNoRecord(t *testing.T) {
 	server.mu.Lock()
 	server.offers = "http-01"
 	server.mu.Unlock()
-	if err := obtain(); err == nil || !strings.Contains(err.Error(), "no dns-01 challenge for s3.dev.internal") {
+	if err := obtain(); err == nil || !strings.Contains(err.Error(), "no dns-01 challenge for s3."+devSuffix) {
 		t.Errorf("a server without dns-01: %v", err)
 	}
 }
 
 func TestAnACMEServerUnderAnotherRootIsNotReady(t *testing.T) {
-	server := newACMEStandIn(t, newUpdatedZone(t, "dev.internal")).server
+	server := newACMEStandIn(t, newUpdatedZone(t, devSuffix)).server
 	server.Root = newTestCA(t).cert.Raw
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()

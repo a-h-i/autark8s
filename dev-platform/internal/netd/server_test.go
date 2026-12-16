@@ -73,9 +73,9 @@ func TestTheRequestsOverTheSocket(t *testing.T) {
 	if len(sys.portVLANs["a8s0-h1"]) != 0 {
 		t.Errorf("after detaching, the tap carries %v", sys.portVLANs)
 	}
-	route, err := client.RouteDomain(ctx, 0, "dev.internal", resolverSpec("198.51.100.1:5354"))
+	route, err := client.RouteNames(ctx, 0, namesSpec("dev", "198.51.100.1:5354"))
 	must(t, err)
-	if !reflect.DeepEqual(route.Domains, []string{"dev.internal"}) {
+	if want := protocol.NamespaceSuffix("dev", uint32(os.Getuid())); route.Suffix != want {
 		t.Errorf("the route is %+v", route)
 	}
 	_, err = client.CreateNetwork(ctx, 0, networkSpec("198.51.100.1/24", "203.0.113.1/26"))
@@ -85,9 +85,9 @@ func TestTheRequestsOverTheSocket(t *testing.T) {
 	if got := sys.links["a8s0"].Addresses; !reflect.DeepEqual(got, prefixes("198.51.100.1/24")) {
 		t.Errorf("after the gateway's removal, the bridge holds %v", got)
 	}
-	must(t, client.RemoveDomain(ctx, 0, "dev.internal"))
+	must(t, client.RemoveNames(ctx, 0))
 	if _, routed := sys.routing["a8s0"]; routed {
-		t.Errorf("after removing the domain, the bridge routes %+v", sys.routing["a8s0"])
+		t.Errorf("after removing the names, the bridge routes %+v", sys.routing["a8s0"])
 	}
 	must(t, client.RemoveVSwitch(ctx, 0, 4000))
 	must(t, client.RemoveUplink(ctx, 0, 1))

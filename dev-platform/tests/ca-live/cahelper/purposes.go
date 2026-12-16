@@ -5,6 +5,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -19,8 +20,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
+
+	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
 // purposeCase is one leaf and how each verifier is asked about it; Java is asked for goUsage, and for email with its
@@ -46,27 +50,30 @@ const (
 // knownGaps are the verifiers and leaves the limits on the root and the intermediate do not close, each counted as
 // left, not failed: OpenSSL does not check a CA's purpose for code signing, which Debian's single bundle and OpenSSL's
 // default paths on Fedora (openssl-default, the TLS certificates) expose; Java does not check a CA's purpose at all, and
-// holds a subject to the DNS limit only when it reads as a DNS name; an older GnuTLS ignores a URI limit. Java also
-// reads an IPv4-mapped address as the IPv4 address, so it takes the mapped form of an allowed one, within the limit.
+// holds a subject to the DNS limit only when it reads as a DNS name; an older GnuTLS ignores a URI limit.
 var knownGaps = map[string]bool{"openssl codesign": true, "openssl-default codesign": true, "java codesign": true, "java client-name": true,
-	"java client-internal": true, "gnutls uri": true, "java v6-mapped-allowed": true}
+	"java client-own": true, "gnutls uri": true}
 
-func purposeCases() []purposeCase {
+// purposeCases are the leaves under the root of the user uid, with one for a name of the user other.
+func purposeCases(uid, other uint32) []purposeCase {
 	server := []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}
 	public, _ := url.Parse("https://example.com/")
+	accepted := dnsCase("ok-dns", hostOf(uid))
+	accepted.accept = true
 	return []purposeCase{
-		{name: "ok-dns", leaf: x509.Certificate{DNSNames: []string{"x.ca-live.internal"}, ExtKeyUsage: server}, goUsage: "server", goName: "x.ca-live.internal",
-			openssl: []string{"-purpose", "sslserver", "-verify_hostname", "x.ca-live.internal"}, gnutls: []string{"--verify-hostname", "x.ca-live.internal", "--verify-purpose", oidServer}, nss: "V", accept: true},
-		{name: "ok-ip", leaf: x509.Certificate{IPAddresses: []net.IP{net.ParseIP("198.51.100.7")}, ExtKeyUsage: server}, goUsage: "server", goName: "198.51.100.7",
-			openssl: []string{"-purpose", "sslserver", "-verify_ip", "198.51.100.7"}, gnutls: []string{"--verify-purpose", oidServer}, nss: "V", accept: true},
-		{name: "bad-dns", leaf: x509.Certificate{DNSNames: []string{"example.com"}, ExtKeyUsage: server}, goUsage: "server", goName: "example.com",
-			openssl: []string{"-purpose", "sslserver", "-verify_hostname", "example.com"}, gnutls: []string{"--verify-hostname", "example.com", "--verify-purpose", oidServer}, nss: "V"},
-		{name: "bad-ip", leaf: x509.Certificate{IPAddresses: []net.IP{net.ParseIP("8.8.8.8")}, ExtKeyUsage: server}, goUsage: "server", goName: "8.8.8.8",
-			openssl: []string{"-purpose", "sslserver", "-verify_ip", "8.8.8.8"}, gnutls: []string{"--verify-purpose", oidServer}, nss: "V"},
+		accepted,
+		dnsCase("bad-dns", "example.com"),
+		dnsCase("other-user", hostOf(other)),
+		dnsCase("look-alike", "x"+protocol.UserSuffix(uid)),
+		dnsCase("all-users", strings.SplitN(protocol.UserSuffix(uid), ".", 2)[1]),
+		dnsCase("internal", "x.ca-live.internal"),
+		ipv4Case("documentation-ip", "198.51.100.7"),
+		ipv4Case("private-ip", "10.0.0.7"),
+		ipv4Case("public-ip", "8.8.8.8"),
 		ipv6Case("v6-loopback", "::1", nil),
 		ipv6Case("v6-global", "2606:4700:4700::1111", nil),
 		ipv6Case("v6-mapped-public", "::ffff:8.8.8.8", mappedSAN("8.8.8.8")),
-		ipv6Case("v6-mapped-allowed", "::ffff:198.51.100.7", mappedSAN("198.51.100.7")),
+		ipv6Case("v6-mapped-documentation", "::ffff:198.51.100.7", mappedSAN("198.51.100.7")),
 		{name: "email", leaf: x509.Certificate{Subject: pkix.Name{CommonName: "Alice"}, EmailAddresses: []string{"ceo@example.com"}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageEmailProtection}},
 			goUsage: "email", openssl: []string{"-purpose", "smimesign", "-verify_email", "ceo@example.com"}, gnutls: []string{"--verify-email", "ceo@example.com", "--verify-purpose", oidEmail}, nss: "S"},
 		{name: "codesign", leaf: x509.Certificate{Subject: pkix.Name{Organization: []string{"Example Corp"}, CommonName: "Example Corp Code Signing"}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageCodeSigning}},
@@ -75,11 +82,23 @@ func purposeCases() []purposeCase {
 			goUsage: "client", openssl: []string{"-purpose", "sslclient"}, gnutls: []string{"--verify-purpose", oidClient}, nss: "C"},
 		{name: "client-name", leaf: x509.Certificate{Subject: pkix.Name{CommonName: "Example Admin"}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}},
 			goUsage: "client", openssl: []string{"-purpose", "sslclient"}, gnutls: []string{"--verify-purpose", oidClient}, nss: "C"},
-		{name: "client-internal", leaf: x509.Certificate{DNSNames: []string{"x.ca-live.internal"}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}},
+		{name: "client-own", leaf: x509.Certificate{DNSNames: []string{hostOf(uid)}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}},
 			goUsage: "client", openssl: []string{"-purpose", "sslclient"}, gnutls: []string{"--verify-purpose", oidClient}, nss: "C"},
 		{name: "uri", leaf: x509.Certificate{URIs: []*url.URL{public}, ExtKeyUsage: server}, goUsage: "server",
 			openssl: []string{"-purpose", "sslserver"}, gnutls: []string{"--verify-purpose", oidServer}, nss: "V"},
 	}
+}
+
+// dnsCase is a server leaf for one DNS name.
+func dnsCase(name, host string) purposeCase {
+	return purposeCase{name: name, leaf: x509.Certificate{DNSNames: []string{host}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}, goUsage: "server", goName: host,
+		openssl: []string{"-purpose", "sslserver", "-verify_hostname", host}, gnutls: []string{"--verify-hostname", host, "--verify-purpose", oidServer}, nss: "V"}
+}
+
+// ipv4Case is a server leaf for one IPv4 address.
+func ipv4Case(name, address string) purposeCase {
+	return purposeCase{name: name, leaf: x509.Certificate{IPAddresses: []net.IP{net.ParseIP(address)}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}, goUsage: "server", goName: address,
+		openssl: []string{"-purpose", "sslserver", "-verify_ip", address}, gnutls: []string{"--verify-purpose", oidServer}, nss: "V"}
 }
 
 // ipv6Case is a server leaf for one IPv6 address, which every verifier must refuse; san, when given, is the leaf's
@@ -121,7 +140,7 @@ func bundleFor(purpose string) string {
 // purposeProof signs each case's leaf with the intermediate, and checks that OpenSSL, GnuTLS, NSS (where p11-kit serves
 // the store), a new Go program and Java accept the ok- leaves and refuse the others, against the system trust store and
 // given the intermediate. A known gap that accepts is counted as left, not failed.
-func purposeProof(signer ca) (passed, failed, left int) {
+func purposeProof(signer ca, other uint32) (passed, failed, left int) {
 	dir, err := os.MkdirTemp("", "ca-live-leaves.")
 	if err != nil {
 		fmt.Printf("FAIL  a folder for the leaves: %v\n", err)
@@ -141,7 +160,7 @@ func purposeProof(signer ca) (passed, failed, left int) {
 	if nssDB != "" {
 		_ = exec.Command("certutil", "-A", "-d", "sql:"+nssDB, "-n", "intermediate", "-t", ",,", "-a", "-i", intermediate).Run()
 	}
-	for _, c := range purposeCases() {
+	for _, c := range purposeCases(signer.uid, other) {
 		file := filepath.Join(dir, c.name+".pem")
 		if err := signLeaf(c.leaf, signer, file); err != nil {
 			fmt.Printf("FAIL  signing the %s leaf: %v\n", c.name, err)
@@ -246,7 +265,24 @@ func purposes(record string) error {
 	if err != nil {
 		return err
 	}
-	passed, failed, left := purposeProof(signer)
+	return report(purposeProof(signer, otherUser))
+}
+
+// ownPurposes runs purposeProof with a root the network daemon makes for the caller, and a name of another user.
+func ownPurposes(ctx context.Context, other string) error {
+	uid, err := strconv.ParseUint(other, 10, 32)
+	if err != nil {
+		return err
+	}
+	signer, err := made(ctx, protocol.NewNetClient(protocol.NetSocket))
+	if err != nil {
+		return err
+	}
+	return report(purposeProof(signer, uint32(uid)))
+}
+
+// report prints what purposeProof counted, and fails on a failed check.
+func report(passed, failed, left int) error {
 	fmt.Printf("%d passed, %d failed, %d known gaps left\n", passed, failed, left)
 	if failed > 0 {
 		return fmt.Errorf("%d checks failed", failed)
@@ -313,7 +349,7 @@ func newJava(signer ca, dir string) *java {
 		store = "pem:" + file
 	}
 	hosts := filepath.Join(dir, "java-hosts")
-	if err := os.WriteFile(hosts, []byte("127.0.0.1 x.ca-live.internal example.com\n"), 0o644); err != nil {
+	if err := os.WriteFile(hosts, fmt.Appendf(nil, "127.0.0.1 %s %s example.com\n", hostOf(signer.uid), hostOf(otherUser)), 0o644); err != nil {
 		return nil
 	}
 	out, _ := exec.Command(binary, "-version").CombinedOutput()

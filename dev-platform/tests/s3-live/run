@@ -12,11 +12,11 @@
 #
 # It runs its own engine, with its record in a folder of its own, started with `sg autark8s-dev` through
 # systemd-socket-activate on the engine's socket, and the real CLI. It makes two namespaces, s3-live-a and s3-live-b,
-# each with a zone, and one server. It checks:
+# and one server. It checks:
 #
-# - a namespace has no S3 service until `service start s3`, which is refused without a zone; with one it makes the
+# - a namespace has no S3 service until `service start s3`, which makes the
 #   namespace's ACME service too, saying so, and `service show` prints the endpoint and the key pair
-# - it serves a certificate for `s3.<zone>` and `*.s3.<zone>`, no address, with the chain below the root
+# - it serves a certificate for `s3.<suffix>` and `*.s3.<suffix>`, no address, with the chain below the root
 # - curl, a Go program and OpenTofu reach it by name with the system trust store and resolver alone, and the AWS CLI,
 #   which carries its own list of CAs, given the system's; a bucket answers by path and by name
 # - OpenTofu keeps its state in a bucket with the backend settings `autark8s` writes, and reads it back
@@ -32,7 +32,7 @@
 # - buckets, objects and the key pair are the same after a stop and a start, after RustFS is killed, and after the
 #   network was removed behind the engine and made again, as after a restart of the workstation
 # - a start that gets a new certificate has the running service serve it
-# - its zone is not removed while it runs; the ACME service's removal leaves it running, and its next start makes another
+# - a zone added leaves it at its name; the ACME service's removal leaves it running, and its next start makes another
 # - the second namespace's service holds none of the first's buckets
 # - `service rm s3`, and the removal of a namespace whose bucket holds a locked object, leave no unit, container, file,
 #   listener or name; the trust store is as before the run
@@ -71,7 +71,7 @@ cache=${HOST_VM_CACHE:-$root/.cache/host-vm}/engine-live
 anchors=/etc/pki/ca-trust/source/anchors
 a=s3-live-a b=s3-live-b
 a_gateway=198.51.100.1/24 b_gateway=203.0.113.1/24
-za=$a.internal zb=$b.internal
+za=$a.u$UID.autark8s.internal zb=$b.u$UID.autark8s.internal
 server_address=198.51.100.10
 key=$work/id_ed25519
 image_of() { sed -n "s/^const $1 = \"\(.*\)\"\$/\1/p" "$module/internal/engine/$2"; }
@@ -461,10 +461,7 @@ say "two namespaces, and no S3 service"
 run "create $a" namespace create "$a" --gateway "$a_gateway"
 run "create $b" namespace create "$b" --gateway "$b_gateway"
 refuses "$a has no S3 service" cli service show s3 --namespace "$a"
-check "its start is refused without a zone, naming zone add" refused_with "zone add <zone> --namespace $a" cli service start s3 --namespace "$a"
-refuses "and made no ACME service" cli service show acme --namespace "$a"
-run "add zone $za" zone add "$za" --namespace "$a"
-run "add zone $zb" zone add "$zb" --namespace "$b"
+refuses "nor an ACME service" cli service show acme --namespace "$a"
 other_helper "$work" ports "${a_gateway%/*}" >"$work/ports-before"
 gate "the namespaces"
 
@@ -600,13 +597,13 @@ check "it serves a new certificate" test "$(serial)" != "$served"
 check "with the chain below the root" certified
 same_after "with its new certificate"
 
-say "its zone and its ACME service"
-run "add zone aaa.internal" zone add aaa.internal --namespace "$a"
+say "another zone, and its ACME service"
+run "add zone aaa" zone add aaa --namespace "$a"
 run "start the S3 service" service start s3 --namespace "$a"
 check "it keeps its names" test "$(service endpoint)" = "$endpoint"
-check "its zone is not removed while it runs" refused_with "service stop s3 --namespace $a" cli zone rm "$za" --namespace "$a"
+check "a zone at its name is refused" refused_with "names the namespace's s3 service" cli zone add s3 --namespace "$a"
 check "its name still resolves" test "$(resolves "s3.$za")" = "${a_gateway%/*}"
-run "remove zone aaa.internal" zone rm aaa.internal --namespace "$a"
+run "remove zone aaa" zone rm aaa --namespace "$a"
 run "remove the ACME service" service rm acme --namespace "$a"
 same_after "without an ACME service"
 run "start the S3 service" service start s3 --namespace "$a"

@@ -133,3 +133,24 @@ func TestTheNameParsersRefuseTrailingText(t *testing.T) {
 		}
 	}
 }
+
+func TestASuffixIsOneUsersAndOneNamespaces(t *testing.T) {
+	if got := NamespaceSuffix("dev", 1000); got != "dev.u1000.autark8s.internal" {
+		t.Errorf("NamespaceSuffix = %q", got)
+	}
+	for _, uid := range []uint32{1000, 4294967295} {
+		if got := NamespaceSuffix("dev", uid); !strings.HasSuffix(got, "."+UserSuffix(uid)) || strings.HasSuffix(got, "."+UserSuffix(uid-1)) {
+			t.Errorf("the suffix of uid %d's namespace is %q", uid, got)
+		}
+	}
+	for _, label := range []string{"a", "0", "a-b", strings.Repeat("a", 63)} {
+		if !IsLabel(label) {
+			t.Errorf("%q is not a label", label)
+		}
+	}
+	for _, text := range []string{"", "a.b", ".", "a.", "A", "-a", "a-", "a_b", "a\n", "\na", "a b", "*", strings.Repeat("a", 64)} {
+		if IsLabel(text) {
+			t.Errorf("%q is a label", text)
+		}
+	}
+}

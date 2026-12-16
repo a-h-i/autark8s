@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/netip"
+	"regexp"
 )
 
 // NetSocket is the socket the network daemon, autark8s-dev-netd, answers on.
@@ -25,8 +26,23 @@ const (
 	WidestGateway = 20
 )
 
-// TopDomain is the only top-level domain the platform routes and serves.
+// TopDomain is the top-level domain the platform's names are under.
 const TopDomain = "internal"
+
+// platformDomain is the domain every name of the platform is under.
+const platformDomain = "autark8s." + TopDomain
+
+// UserSuffix is the domain every name of a user's namespaces is under.
+func UserSuffix(uid uint32) string { return "u" + formatUID(uid) + "." + platformDomain }
+
+// NamespaceSuffix is the domain every name of a user's namespace is under; the namespace's name is one label of it.
+func NamespaceSuffix(namespace string, uid uint32) string { return namespace + "." + UserSuffix(uid) }
+
+var label = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+// IsLabel says whether a text is one label of a domain name: 1 to 63 lower-case letters, digits and hyphens, not
+// starting or ending with a hyphen.
+func IsLabel(text string) bool { return label.MatchString(text) }
 
 // AllowedRanges returns the private ranges and the documentation ranges, the only addresses a network may use.
 func AllowedRanges() []netip.Prefix {
@@ -75,17 +91,20 @@ type VSwitch struct {
 	Gateways []netip.Prefix `json:"gateways"`
 }
 
-// DomainRouteSpec is the body of PUT /v1/networks/{network}/domains/{domain}.
-type DomainRouteSpec struct {
+// NamesSpec is the body of PUT /v1/networks/{network}/names.
+type NamesSpec struct {
+	// Namespace is the name of the network's namespace, one label: the daemon makes the suffix it routes from it and the
+	// network's owner.
+	Namespace string `json:"namespace"`
 	// Resolver is the DNS server's address and port, such as 198.51.100.1:5354.
 	Resolver netip.AddrPort `json:"resolver"`
 }
 
-// DomainRoute is every domain a network sends to its resolver.
-type DomainRoute struct {
+// Names is the suffix whose names the workstation sends to a network's resolver.
+type Names struct {
 	Network  int            `json:"network"`
+	Suffix   string         `json:"suffix"`
 	Resolver netip.AddrPort `json:"resolver"`
-	Domains  []string       `json:"domains"`
 }
 
 // MinRedirectPort is the lowest port DNS is redirected to: a port any user may bind.
@@ -124,9 +143,9 @@ func AttachmentPath(network, vlan, host int) string {
 	return fmt.Sprintf("/v1/networks/%d/vswitches/%d/uplinks/%d", network, vlan, host)
 }
 
-// DomainPath is the path of a domain a network routes.
-func DomainPath(network int, domain string) string {
-	return fmt.Sprintf("/v1/networks/%d/domains/%s", network, domain)
+// NamesPath is the path of the names a network routes.
+func NamesPath(network int) string {
+	return fmt.Sprintf("/v1/networks/%d/names", network)
 }
 
 // DNSRedirectPath is the path of a network's DNS redirect.

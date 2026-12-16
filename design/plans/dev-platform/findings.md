@@ -422,3 +422,13 @@ What to know for a build:
 - **`podman unshare` forks,** so the unit's main process is not the holder: the engine must keep the holder's own PID.
 
 Not tried: several servers at once, and a link faster than WiFi; a VLAN-aware bridge and more than one subnet inside; DHCP inside; the holder made again under running services; limiting the link to its user by a rule of root's; a workstation where `/dev/kvm` belongs to a group; Debian and Ubuntu.
+
+## Names under the user and the namespace, tried (2026-12-16)
+
+Found while building it, on Fedora:
+
+- **step-ca adds up the names its whole chain permits.** Its check (`authority/internal/constraints`, v0.30.2) puts the permitted names of every CA of the chain, the root included, in one list. A CA limited to `a.u1000.autark8s.internal` below one limited to `u1000.autark8s.internal` therefore signed `web.b.u1000.autark8s.internal` after a valid DNS-01 challenge. A client's check holds a certificate to each CA of the chain, and refuses it. The certificate template is what has step-ca refuse it.
+- **The limit by user holds across users:** a certificate of user 1000's CA for a name of user 64999's, and one for a name outside both, were refused by curl, Go, OpenSSL, GnuTLS, NSS and Java. The second root was made through the daemon by a process with that UID.
+- **A limit that allows no address is enforced by them all,** for IPv4, IPv6 and IPv4-mapped addresses, by Java too.
+
+Not tried: two people's engines at once; NSS's `tstclnt` with a common name, which needed an address to pass.

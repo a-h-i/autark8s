@@ -46,7 +46,7 @@ type request struct {
 	call func(m *Manager, uid uint32) error
 }
 
-// networkOf makes network 0 for owner, with two uplinks, vSwitch 4000 and a domain.
+// networkOf makes network 0 for owner, with two uplinks, vSwitch 4000 and its names routed.
 func networkOf(t *testing.T, owner uint32) (*fakeSystem, *Manager) {
 	t.Helper()
 	sys := newFakeSystem()
@@ -59,7 +59,7 @@ func networkOf(t *testing.T, owner uint32) (*fakeSystem, *Manager) {
 	}
 	_, err = m.CreateVSwitch(ownershipCtx, 0, 4000, owner, vswitchSpec("192.0.2.1/29"))
 	must(t, err)
-	_, err = m.RouteDomain(ownershipCtx, 0, "other.internal", owner, resolverSpec("198.51.100.1:5354"))
+	_, err = m.RouteNames(ownershipCtx, 0, owner, namesSpec("other", "198.51.100.1:5354"))
 	must(t, err)
 	return sys, m
 }
@@ -120,11 +120,11 @@ var requests = map[string]request{
 	"detach host 1":  {call: func(m *Manager, uid uint32) error { return m.Detach(ownershipCtx, 0, 4009, 1, uid) }},
 	"attach host 9":  {call: func(m *Manager, uid uint32) error { return m.Attach(ownershipCtx, 0, 4000, 9, uid) }},
 	"detach host 9":  {call: func(m *Manager, uid uint32) error { return m.Detach(ownershipCtx, 0, 4000, 9, uid) }},
-	"route domain": {call: func(m *Manager, uid uint32) error {
-		_, err := m.RouteDomain(ownershipCtx, 0, "dev.internal", uid, resolverSpec("198.51.100.1:5354"))
+	"route names": {call: func(m *Manager, uid uint32) error {
+		_, err := m.RouteNames(ownershipCtx, 0, uid, namesSpec("dev", "198.51.100.1:5354"))
 		return err
 	}},
-	"remove domain": {call: func(m *Manager, uid uint32) error { return m.RemoveDomain(ownershipCtx, 0, "dev.internal", uid) }},
+	"remove names": {call: func(m *Manager, uid uint32) error { return m.RemoveNames(ownershipCtx, 0, uid) }},
 	"redirect DNS": {call: func(m *Manager, uid uint32) error {
 		_, err := m.RedirectDNS(ownershipCtx, 0, uid, redirectSpec("198.51.100.1:10053"))
 		return err
@@ -146,8 +146,8 @@ func TestEachRequestAnswersByWhatTheNetworkIsToItsCaller(t *testing.T) {
 		"detach host 9":       {ok, ok, ok, othersNetwork, foreignBridge, ok, foreignBridge},
 		"attach host 1":       {noNetwork, noNetwork, noVSwitch, othersNetwork, foreignBridge, noVSwitch, foreignBridge},
 		"detach host 1":       {ok, ok, ok, othersNetwork, foreignBridge, ok, foreignBridge},
-		"route domain":        {noNetwork, noNetwork, ok, othersNetwork, foreignBridge, ok, foreignBridge},
-		"remove domain":       {ok, ok, ok, othersNetwork, foreignBridge, ok, foreignBridge},
+		"route names":         {noNetwork, noNetwork, ok, othersNetwork, foreignBridge, ok, foreignBridge},
+		"remove names":        {ok, ok, ok, othersNetwork, foreignBridge, ok, foreignBridge},
 		"redirect DNS":        {noNetwork, noNetwork, ok, othersNetwork, foreignBridge, ok, foreignBridge},
 		"remove DNS redirect": {ok, ok, ok, othersNetwork, foreignBridge, ok, foreignBridge},
 	}
