@@ -397,6 +397,8 @@ In a terminal it asks before it changes anything; elsewhere it changes nothing w
 
 When the last data disk goes, TopoLVM goes with it. The dry run names that, and lists the TopoLVM volumes the cluster still holds when it can read them.
 
+A data disk or a node you remove from the topology loses its volumes when the plan is applied. Before it asks, the command lists each volume the plan deletes or replaces.
+
 `--check` and `--files-only` run no OpenTofu and need no age key and no cluster, so the `repo` role can use them.
 
 ```text

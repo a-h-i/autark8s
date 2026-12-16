@@ -153,6 +153,7 @@ func interrupted(t *testing.T, reached string, args ...string) (code int, seen s
 	stubs := clusterStubs()
 	stubs["tofu"] = `case "$2" in
 plan) exit 2 ;;
+show) echo '{"format_version":"1.2"}' ;;
 apply) trap 'echo interrupt >>` + record + `/seen' INT; touch ` + record + `/applying; i=0; while [ $i -lt 10 ]; do sleep 0.1; i=$((i+1)); done; exit 1 ;;
 esac`
 	cmd, runtimeDir := command(t, root, stubs, append([]string{"cluster", "sync", "c"}, args...)...)

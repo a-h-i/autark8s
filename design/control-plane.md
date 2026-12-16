@@ -15,7 +15,7 @@ What runs on a cluster's control-plane node, how its memory is divided, and how 
 ## 2. What runs there
 
 - **Talos's own services,** outside Kubernetes: `machined`, `apid`, `trustd`, `containerd` and the kubelet. **etcd** is a Talos service too, not a pod.
-  - A control plane's system disk carries etcd, so it can't be destroyed by accident (`tofu/modules/talos-vm/main.tf`).
+  - A control plane's system disk carries etcd. `autark8s cluster sync` names the control plane when a plan deletes or replaces that disk: it doesn't handle etcd membership, and removing a control plane can break quorum.
 - **The control plane's static pods,** which Talos writes: `kube-apiserver`, `kube-controller-manager` and `kube-scheduler`.
   - `kube-apiserver` is most of the node's memory. It caches the objects the cluster watches, so it grows with the number of objects and CRDs, not with load.
   - It writes the audit log ([observability.md](observability/observability.md#9-the-kubernetes-audit-log)), which Alloy ships to Loki.

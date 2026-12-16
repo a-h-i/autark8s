@@ -29,7 +29,7 @@ const (
 )
 
 // syncProject is a project with the cluster ci, in sync, and stubs of every tool sync runs. The stubs read their answers from
-// the folder answers: plan and apply hold tofu's exit codes, kubectl its exit code, crd and volumes what kubectl prints.
+// the folder answers: plan, show and apply hold tofu's exit codes, plan.json what tofu show prints, kubectl its exit code, crd and volumes what kubectl prints.
 type syncProject struct {
 	root, answers, runtimeDir string
 }
@@ -56,6 +56,7 @@ echo "tofu $1" >>`+p.answers+`/calls
 case "$1" in
 init) [ ! -e `+p.answers+`/lock ] || echo new >>"`+p.root+`/tofu/clusters/ci/.terraform.lock.hcl" ;;
 plan) for a; do case "$a" in -out=*) echo saved >"${a#-out=}" ;; esac; done; echo "THE PLAN"; cat `+p.answers+`/stderr >&2 2>/dev/null ;;
+show) for last; do :; done; [ "$(cat "$last")" = saved ] || exit 9; cat `+p.answers+`/plan.json 2>/dev/null || echo '{"format_version":"1.2"}' ;;
 apply) for last; do :; done; [ "$(cat "$last")" = saved ] || exit 9 ;;
 esac
 exit "$(cat `+p.answers+`/$1 2>/dev/null || echo 0)"
@@ -185,7 +186,7 @@ func TestSyncOnlyShowsATopologyEditUntilItIsAgreedTo(t *testing.T) {
 		}
 		p.setNode(t, oneDisk)
 		out, err := p.sync(t, c.in, c.args...)
-		if err != nil || !slices.Equal(p.calls(t), []string{"tofu:init", "tofu:plan", "tofu:apply"}) {
+		if err != nil || !slices.Equal(p.calls(t), []string{"tofu:init", "tofu:plan", "tofu:show", "tofu:apply"}) {
 			t.Errorf("%v, ran %v", err, p.calls(t))
 		}
 		contains(t, out, append(would, "created "+syncedFolder+"storage-classes.yaml", "commit and push")...)
@@ -305,21 +306,98 @@ func TestSyncListsTheVolumesOfAClusterThatLosesTopoLVMAndStillRemovesIt(t *testi
 	}
 }
 
-func TestSyncSaysHowToKeepARemovedDiskOnlyWhenPreventDestroyFailsThePlan(t *testing.T) {
-	const hint = "autark8s cluster tofu ci -- state rm '<address>'"
-	for says, hinted := range map[string]bool{
-		"Resource x has lifecycle.prevent_destroy set, but the plan calls for this resource to be destroyed.": true,
-		"Error: no valid credential sources found":                                                            false,
+func TestSyncShowsWhatAFailingPlanSaidAndNamesFilesOnly(t *testing.T) {
+	p := newSyncProject(t, oneDisk)
+	p.setNode(t, noDisk)
+	p.answer(t, "plan", "1")
+	p.answer(t, "stderr", "Error: no valid credential sources found")
+	out, err := p.sync(t, noTerminal())
+	if err == nil {
+		t.Error("the failed plan passed")
+	}
+	contains(t, out, "Error: no valid credential sources found", filesOnlyHint)
+}
+
+// volumeChange is a change to a libvirt volume, as tofu show -json prints it, in the module at node of host h6.
+func volumeChange(node, resource, index, actions string) string {
+	module := `module.host[\"h6\"]`
+	if node != "" {
+		module += `.module.vm[\"` + node + `\"]`
+	}
+	return `{"address":"` + module + `.libvirt_volume.` + resource + `","type":"libvirt_volume","name":"` + resource + `","index":` + index + `,"change":{"actions":[` + actions + `]}}`
+}
+
+func TestSyncNamesEachVolumeThePlanDeletesBeforeItApplies(t *testing.T) {
+	const (
+		deletes, replaces = `"delete"`, `"delete","create"`
+		lost              = "make sure no valuable data is left on these disks before you apply"
+		stays             = "the data does not move to the new volume"
+		quorum            = "cp-1 is a control plane: its etcd membership is not handled, and removing a control plane can break quorum"
+		deletesTitle      = "this deletes volumes of ci:\n"
+		replacesTitle     = "this replaces volumes of ci:\n"
+	)
+	for name, c := range map[string]struct {
+		changes []string
+		says    string
+	}{
+		"a removed data disk":       {[]string{volumeChange("w-1", "data", `"fast"`, deletes)}, deletesTitle + "    w-1's data disk `fast` on h6\n  " + lost + "\n"},
+		"a replaced data disk":      {[]string{volumeChange("w-1", "data", `"fast"`, replaces)}, replacesTitle + "    w-1's data disk `fast` on h6\n  " + stays + "\n"},
+		"created before it deletes": {[]string{volumeChange("w-1", "system", "0", `"create","delete"`)}, replacesTitle + "    w-1's system disk on h6\n  " + stays + "\n"},
+		"a removed control plane":   {[]string{volumeChange("cp-1", "system_controlplane", "0", deletes)}, deletesTitle + "    cp-1's system disk on h6\n  " + lost + "\n" + quorum + "\n"},
+		"a replaced control plane":  {[]string{volumeChange("cp-1", "system_controlplane", "0", replaces)}, replacesTitle + "    cp-1's system disk on h6\n  " + stays + "\n" + quorum + "\n"},
+		"one of each": {
+			[]string{volumeChange("w-1", "data", `"a"`, replaces), volumeChange("w-1", "data", `"b"`, deletes)},
+			deletesTitle + "    w-1's data disk `b` on h6\n  " + lost + "\n" + replacesTitle + "    w-1's data disk `a` on h6\n  " + stays + "\n",
+		},
+		"images, which hold no data": {
+			[]string{volumeChange("w-1", "config_iso", "null", deletes), volumeChange("", "talos_iso", "null", replaces)},
+			deletesTitle + "    w-1's config ISO on h6\n" + replacesTitle + "    h6's Talos ISO\n",
+		},
+		"a volume of the project's own": {
+			[]string{`{"address":"libvirt_volume.ours","type":"libvirt_volume","name":"ours","change":{"actions":["delete"]}}`},
+			deletesTitle + "    libvirt_volume.ours\n  " + lost + "\n",
+		},
+		"no volume deleted": {
+			[]string{volumeChange("w-1", "data", `"a"`, `"create"`), volumeChange("w-1", "data", `"b"`, `"update"`), volumeChange("cp-1", "system_controlplane", "0", `"no-op"`), `{"address":"x.y","type":"x","name":"y","change":{"actions":["delete"]}}`},
+			"",
+		},
 	} {
-		p := newSyncProject(t, oneDisk)
-		p.setNode(t, noDisk)
-		p.answer(t, "plan", "1")
-		p.answer(t, "stderr", says)
-		out, err := p.sync(t, noTerminal())
-		if err == nil || strings.Contains(out, hint) != hinted || strings.Contains(out, "never for a disk you changed") != hinted {
-			t.Errorf("%v:\n%s", err, out)
+		t.Run(name, func(t *testing.T) {
+			p := newSyncProject(t, noDisk)
+			p.answer(t, "plan", "2")
+			p.answer(t, "plan.json", `{"format_version":"1.2","resource_changes":[`+strings.Join(c.changes, ",")+`]}`)
+			out, err := p.sync(t, noTerminal())
+			if err != nil || out != "THE PLAN\n"+c.says+dryRunMessage+"\n" {
+				t.Errorf("the dry run: %v:\n%s", err, out)
+			}
+			out, err = p.sync(t, noTerminal(), "--apply")
+			if err != nil || !strings.HasPrefix(out, "THE PLAN\n"+c.says) || !slices.Contains(p.calls(t), "tofu:apply") {
+				t.Errorf("the apply: %v, ran %v:\n%s", err, p.calls(t), out)
+			}
+		})
+	}
+}
+
+func TestSyncAppliesNothingWhenItCantReadThePlan(t *testing.T) {
+	for name, c := range map[string]struct{ show, json, says string }{
+		"tofu show fails":        {"1", "", "reading the plan: tofu"},
+		"an answer without plan": {"0", `{"password":"sentinel"}`, "did not print a plan"},
+		"an answer cut short":    {"0", `{"format_version":"1.2","password":"sentinel`, "did not print a plan"},
+	} {
+		p := newSyncProject(t, noDisk)
+		p.setNode(t, oneDisk)
+		p.answer(t, "plan", "2")
+		p.answer(t, "show", c.show)
+		p.answer(t, "plan.json", c.json)
+		before := p.files(t)
+		out, err := p.sync(t, noTerminal(), "--apply")
+		if err == nil || !strings.Contains(err.Error(), c.says) || p.files(t) != before || slices.Contains(p.calls(t), "tofu:apply") {
+			t.Errorf("%s: %v, ran %v", name, err, p.calls(t))
+			continue
 		}
-		contains(t, out, says, filesOnlyHint)
+		if strings.Contains(out+err.Error(), "sentinel") {
+			t.Errorf("%s: shows the plan's JSON", name)
+		}
 	}
 }
 

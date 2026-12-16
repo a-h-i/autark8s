@@ -13,9 +13,10 @@ One libvirt VM for a Talos node, with its disks and its first-boot config ISO.
   - `vdb`, `vdc`, …, the data disks in name order, each with its name as the serial;
   - SATA CD-ROM `sda`, the Talos factory ISO;
   - SATA CD-ROM `sdb`, the config ISO.
-- **Protection:**
-  - Data disks always carry `prevent_destroy`.
-  - A control plane's system disk does too (`system_controlplane`), because it holds etcd. A worker's (`system`) doesn't.
+- **Protection:** none in the module.
+  - A data disk or a VM taken out of the topology loses its volumes when the plan is applied. A renamed disk or VM, or a VM moved to another host, is an old one removed and a new one made. A change of a disk's pool replaces its volume. The data never moves.
+  - `autark8s cluster sync` lists every volume a plan deletes before it applies it. `autark8s cluster tofu <cluster> -- apply` doesn't.
+  - A control plane's system disk, which holds etcd, is `system_controlplane`; a worker's is `system`. So a plan shows which one it deletes.
 - **Boot:** BIOS on q35, `hd` then `cdrom`. On first boot the system disk is empty, so the Talos ISO boots and installs onto the disk with serial `system`.
 - **Config ISO:** `build-iso.sh` writes `config.yaml` into an ISO labelled `metal-iso`, under `<build_dir>/<vm>/`. A `local-exec` passes the config in the environment variable `TALOS_CONFIG`. The ISO is uploaded once as `<vm>-config.iso`.
 - **CPU and memory:** host-passthrough CPU, `cpu_tune` shares and pinning from the topology, one I/O thread for every virtio disk, and memory allocated in full at start unless the host turns it off. Memory is never locked.
@@ -40,7 +41,7 @@ One libvirt VM for a Talos node, with its disks and its first-boot config ISO.
   - pinning in canonical form, the emulator and I/O threads on the shared cores, and memory preallocation;
   - the disk order and serials, the two CD-ROMs, and the ISO volume's format `iso`;
   - both NICs, in order, with their sources, MACs and MTU, and the 300 s update shutdown;
-  - `prevent_destroy` on the right volumes, and the data disk's size;
+  - the system disk's address for each role, and the data disk's size;
   - ACPI and APIC, the 300 s clean shutdown, `domain_id` as the UUID, and the boot order.
 - **`tests/scripts/build-iso.bats`:** the ISO's label is `metal-iso` and it holds `config.yaml`; nothing else is left behind; an empty config is refused. It skips without `xorriso`.
 - A mock can't know what libvirt does, so only a real apply proves the provider accepts a change.

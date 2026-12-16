@@ -88,7 +88,11 @@ func (r Root) WithCertificate(ctx context.Context) (Root, error) {
 
 // Command is tofu with args in the root.
 func (r Root) Command(ctx context.Context, args ...string) *exec.Cmd {
-	return r.env.Command(ctx, "tofu", append([]string{"-chdir=" + filepath.Join(r.env.Root(), r.Rel)}, args...)...)
+	return r.env.Command(ctx, "tofu", r.args(args...)...)
+}
+
+func (r Root) args(args ...string) []string {
+	return append([]string{"-chdir=" + filepath.Join(r.env.Root(), r.Rel)}, args...)
 }
 
 // LockFile is the root's provider lock file, relative to the project's root.
@@ -109,9 +113,6 @@ func (r Root) Init(ctx context.Context) (lockChanged bool, err error) {
 	return !bytes.Equal(before, after), nil
 }
 
-// ErrPreventDestroy is why a plan fails that would destroy or replace a resource with prevent_destroy.
-var ErrPreventDestroy = errors.New("the plan would destroy a resource with prevent_destroy")
-
 // Plan shows the plan on stdout, saves it to file, and says whether it has changes. What tofu writes to stderr follows once it ends.
 func (r Root) Plan(ctx context.Context, file string, stdout, stderr io.Writer) (changes bool, err error) {
 	var said bytes.Buffer
@@ -120,9 +121,6 @@ func (r Root) Plan(ctx context.Context, file string, stdout, stderr io.Writer) (
 	var exit *exec.ExitError
 	if errors.As(err, &exit) && exit.ExitCode() == 2 {
 		return true, nil
-	}
-	if err != nil && ctx.Err() == nil && bytes.Contains(said.Bytes(), []byte("prevent_destroy")) {
-		return false, fmt.Errorf("%w: %w", err, ErrPreventDestroy)
 	}
 	return false, err
 }

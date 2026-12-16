@@ -33,6 +33,7 @@ func syncCommand() *cobra.Command {
 			"In a terminal it asks before it changes anything; elsewhere it changes nothing without `--apply`. " +
 			"It writes the files, then applies the plan it showed; the files stay written when the apply fails. Commit and push them, and Flux applies them.\n\n" +
 			"When the last data disk goes, TopoLVM goes with it. The dry run names that, and lists the TopoLVM volumes the cluster still holds when it can read them.\n\n" +
+			"A data disk or a node you remove from the topology loses its volumes when the plan is applied. Before it asks, the command lists each volume the plan deletes or replaces.\n\n" +
 			"`--check` and `--files-only` run no OpenTofu and need no age key and no cluster, so the `repo` role can use them.",
 		Example: "  autark8s cluster sync ci\n  autark8s cluster sync ci --apply\n  autark8s cluster sync ci --check",
 		Args:    cobra.MaximumNArgs(1),
@@ -159,11 +160,14 @@ func (s sync) run() error {
 	planFile := filepath.Join(private, "plan")
 	vmChanges, err := root.Plan(ctx, planFile, out, errOut)
 	if err != nil {
-		if errors.Is(err, tofu.ErrPreventDestroy) {
-			fmt.Fprintf(errOut, "only for a data disk you removed from the topology: `autark8s cluster tofu %s -- state rm '<address>'` takes it out of the state and leaves its volume on the host\n", s.cluster)
-			fmt.Fprintln(errOut, "  never for a disk you changed, such as its storage pool: the next plan would make a new, empty volume; undo that change instead")
-		}
 		return s.withoutPlan(err)
+	}
+	if vmChanges {
+		deleted, err := root.DeletedVolumes(ctx, planFile)
+		if err != nil {
+			return s.withoutPlan(err)
+		}
+		s.nameDeleted(deleted)
 	}
 	if !vmChanges && len(s.files.Changes) == 0 {
 		fmt.Fprintf(out, "%s matches its topology: %s\n", s.cluster, nothing)
@@ -197,6 +201,39 @@ func (s sync) run() error {
 		return err
 	}
 	return root.Apply(ctx, planFile, out, errOut)
+}
+
+// nameDeleted lists the volumes the plan deletes, those it replaces apart, with what happens to the data on them.
+func (s sync) nameDeleted(deleted []tofu.DeletedVolume) {
+	out := s.cmd.OutOrStdout()
+	for _, group := range []struct {
+		replaced       bool
+		title, warning string
+	}{
+		{false, "this deletes volumes of " + s.cluster + ":", "make sure no valuable data is left on these disks before you apply"},
+		{true, "this replaces volumes of " + s.cluster + ":", "the data does not move to the new volume"},
+	} {
+		titled, disks := false, false
+		for _, v := range deleted {
+			if v.Replaced != group.replaced {
+				continue
+			}
+			if !titled {
+				fmt.Fprintln(out, group.title)
+				titled = true
+			}
+			fmt.Fprintln(out, "    "+v.Name)
+			disks = disks || !v.ISO
+		}
+		if disks {
+			fmt.Fprintln(out, "  "+group.warning)
+		}
+	}
+	for _, v := range deleted {
+		if v.ControlPlane != "" {
+			fmt.Fprintf(out, "%s is a control plane: its etcd membership is not handled, and removing a control plane can break quorum\n", v.ControlPlane)
+		}
+	}
 }
 
 // withoutPlan is the error of a run that ends before it has a plan; it says how to write the files all the same.

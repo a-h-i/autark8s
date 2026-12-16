@@ -58,7 +58,12 @@ autark8s-secret-skeleton tofu/clusters/<cluster>/dns.sops.yaml access_key_id sec
 autark8s cluster sync <cluster>
 ```
 
-It shows what would change in the files that follow from the topology, and OpenTofu's plan. On your yes, or with `--apply`, it writes the files and applies the plan. For any other `tofu` command, run it through `cluster tofu`, with tofu's arguments after `--`:
+It shows what would change in the files that follow from the topology, and OpenTofu's plan. On your yes, or with `--apply`, it writes the files and applies the plan.
+
+- **Removing a data disk or a node from the topology deletes its volumes.** So does renaming one or moving a node to another host. A disk moved to another storage pool gets a new volume in place of the old one. Before it asks, the command lists each volume the plan deletes, and each it replaces: the data on a replaced volume doesn't move to the new one.
+- **Removing a control plane** can break etcd's quorum: the command warns, and doesn't handle the etcd member.
+
+For any other `tofu` command, run it through `cluster tofu`, with tofu's arguments after `--`:
 
 ```sh
 autark8s cluster tofu <cluster> -- state list
