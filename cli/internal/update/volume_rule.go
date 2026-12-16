@@ -30,7 +30,8 @@ func (VolumeRule) Apply(env Env) ([]string, error) {
 	if errors.Is(err, fs.ErrNotExist) {
 		return changed, nil
 	}
-	if err == nil && strings.Contains(string(doc), "prevent_destroy") {
+	text := string(doc)
+	if err == nil && strings.Contains(text, "prevent_destroy") && !strings.Contains(text, newVolumeRule) {
 		fmt.Fprintf(env.Out, "left the `prevent_destroy` rule in %s as it is: it is not as autark8s wrote it, and the volumes no longer carry `prevent_destroy`; the rule is now: %s\n", file, newVolumeRule)
 	}
 	return changed, err

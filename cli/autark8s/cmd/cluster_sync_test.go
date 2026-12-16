@@ -332,7 +332,7 @@ func TestSyncNamesEachVolumeThePlanDeletesBeforeItApplies(t *testing.T) {
 		deletes, replaces = `"delete"`, `"delete","create"`
 		lost              = "make sure no valuable data is left on these disks before you apply"
 		stays             = "the data does not move to the new volume"
-		quorum            = "cp-1 is a control plane: its etcd membership is not handled, and removing a control plane can break quorum"
+		quorum            = "cp-1 is a control plane: its etcd member is lost and is not removed for you; this can break quorum"
 		deletesTitle      = "this deletes volumes of ci:\n"
 		replacesTitle     = "this replaces volumes of ci:\n"
 	)

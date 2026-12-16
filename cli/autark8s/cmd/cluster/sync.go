@@ -231,7 +231,7 @@ func (s sync) nameDeleted(deleted []tofu.DeletedVolume) {
 	}
 	for _, v := range deleted {
 		if v.ControlPlane != "" {
-			fmt.Fprintf(out, "%s is a control plane: its etcd membership is not handled, and removing a control plane can break quorum\n", v.ControlPlane)
+			fmt.Fprintf(out, "%s is a control plane: its etcd member is lost and is not removed for you; this can break quorum\n", v.ControlPlane)
 		}
 	}
 }

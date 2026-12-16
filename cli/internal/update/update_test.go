@@ -1226,6 +1226,7 @@ func TestTheUpdateToV020RewritesTheVolumeRuleAndNamesAnEditedOne(t *testing.T) {
 		"as v0.1.0 wrote it": {v010, v020, false},
 		"edited by hand":     {"**Never, ever remove a `prevent_destroy`.**", "**Never, ever remove a `prevent_destroy`.**", true},
 		"removed by hand":    {"**Be careful.**", "**Be careful.**", false},
+		"as v0.1.0 wrote it, with a mention of our own": {v010 + " Our database has `prevent_destroy` too.", v020 + " Our database has `prevent_destroy` too.", false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := newProject(t, pinned, "a")
@@ -1241,6 +1242,10 @@ func TestTheUpdateToV020RewritesTheVolumeRuleAndNamesAnEditedOne(t *testing.T) {
 			}
 			if named := strings.Contains(out, "left the `prevent_destroy` rule in AGENTS.md as it is"); named != c.named {
 				t.Errorf("named: %v, want %v:\n%s", named, c.named, out)
+			}
+			var again bytes.Buffer
+			if files, err := (update.VolumeRule{}).Apply(update.Env{Root: root, Out: &again}); err != nil || len(files) > 0 || (again.Len() > 0) != c.named {
+				t.Errorf("a second run changed %v, %v, said %q", files, err, again.String())
 			}
 		})
 	}
