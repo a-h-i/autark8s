@@ -86,7 +86,7 @@ func versions() {
 // accept leaves the intermediate signed within the limit and refuse the others, that every verifier refuses leaves for
 // other names and purposes, that a key outside the rule is refused, that once the root is untrusted the clients refuse,
 // and that removing every root removes two users'. It runs as root in a container whose /etc/hosts points
-// x.ca-live.internal and example.com at 127.0.0.1, and whose lo holds 198.51.100.7 and 8.8.8.8.
+// the names of the leaves at 127.0.0.1, and whose lo holds 198.51.100.7 and 8.8.8.8.
 func storeProof(ctx context.Context) error {
 	const user = 1000
 	sys := netd.NewLinux()
@@ -103,7 +103,7 @@ func storeProof(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	signer := ca{root: root, intermediate: intermediate, key: key}
+	signer := ca{uid: user, root: root, intermediate: intermediate, key: key}
 	server, err := serveLeaves(signer, "0.0.0.0")
 	if err != nil {
 		return err
@@ -133,7 +133,7 @@ func storeProof(ctx context.Context) error {
 			if len(only) > 0 && !strings.Contains(" "+strings.Join(only, " ")+" ", " "+c.name+" ") {
 				continue
 			}
-			for _, l := range leaves {
+			for _, l := range leavesOf(user) {
 				want := trusted && strings.HasPrefix(l.name, "ok-")
 				work, _ := os.MkdirTemp(dir, c.name+".")
 				before := server.requests[l.name].Load()
@@ -160,7 +160,7 @@ func storeProof(ctx context.Context) error {
 	_, statErr := os.Stat(anchor)
 	check("the root is the anchor "+anchor, statErr == nil)
 	matrix(true)
-	p, f, g := purposeProof(signer)
+	p, f, g := purposeProof(signer, otherUser)
 	passed, failures, gaps = passed+p, failures+f, gaps+g
 
 	rsaKey, _ := rsa.GenerateKey(rand.Reader, 2048)

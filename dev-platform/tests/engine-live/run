@@ -73,18 +73,19 @@
 # Every namespace has its DNS service, and the run checks it along the way, with the engine kept from the registry:
 #
 # - each namespace's DNS service runs once it is created, its image present and the registry unreachable to the engine
-# - a zone added to each namespace is resolved by the workstation through systemd-resolved; a name missing from it is
-#   answered as not existing within 2 seconds; a zone under another namespace's is refused, naming it
+# - a namespace's suffix is its first zone, which the workstation resolves through systemd-resolved; a name missing from
+#   it is answered as not existing within 2 seconds; a zone is added under it, updated, resolved and removed, with no
+#   change to what the workstation routes; a zone outside the suffix, another namespace's included, is refused
 # - an update signed with the key `service show` prints adds a record; an unsigned one, and one signed with the other
 #   namespace's key, are refused; `service ls` prints no secret
 # - removing a namespace removes its DNS service's unit, container and files, and leaves the other's answering
-# - its network removed behind the engine and made again, the service is started again and its zone resolves
+# - its network removed behind the engine and made again, the service is started again and its names resolve
 # - a server's resolver is its namespace's gateway: through it, it resolves a record of its namespace's zone and a public
 #   name, and is told within 3 seconds that another namespace's name, and a name missing from its zone, do not exist
 # - the DNS service keeps running while the engine is stopped, and the next engine lists it running
 # - the service stopped, a server cannot resolve a name of its zone; started again, it resolves a record added before
 #   the stop
-# - a namespace created again under the same name has no zone and a new key
+# - a namespace created again under the same name has its suffix alone, no record of before and a new key
 # - named killed, a server started at once resolves, and the service answers again; its unit stopped behind the engine, a server's start starts it
 # - a server of the other namespace reaches the DNS service's port and is refused; a server of its own is answered
 # - after both namespaces are removed: no DNS unit or container, no services' folder, no DNS redirect table, no domain
@@ -162,7 +163,7 @@ git_port=$(sed -n 's/^const GitPort = \([0-9]*\)$/\1/p' "$module/internal/engine
 gitkeys=$state/git
 offline=http://127.0.0.1:9
 offline_dropin=$user_units/autark8s-dev-engined.service.d/engine-live-offline.conf
-za=$a.internal zb=$b.internal
+za=$a.u$UID.autark8s.internal zb=$b.u$UID.autark8s.internal
 
 passed=0 failed=0
 findings=()
@@ -899,7 +900,7 @@ server_unknown() {
 
 # routed_domains: the domains systemd-resolved routes to this run's namespaces.
 routed_domains() {
-  resolvectl domain | grep -o "[a-z0-9.-]*engine-live-[ab]\.internal" || true
+  resolvectl domain | grep -o "[a-z0-9.-]*engine-live-[ab]\.u[0-9]*\.autark8s\.internal" || true
 }
 
 # dns_tables: the network daemon's DNS redirect tables on the workstation.
@@ -1273,11 +1274,18 @@ check "$a's DNS service runs" dns_runs "$a"
 check "$b's DNS service runs" dns_runs "$b"
 dns_a=$(dns_of "$a") dns_b=$(dns_of "$b")
 check "$a's listens on its gateway, port $dns_port ($dns_a)" test "$dns_a" = "${a_gateway%/*}:$dns_port"
-check "add zone $za to $a" cli zone add "$za" --namespace "$a"
-check "add zone $za again" cli zone add "$za" --namespace "$a"
-check "add zone $zb to $b" cli zone add "$zb" --namespace "$b"
-check "a zone under $a's is refused, naming $a" refused_with "namespace $a" zone add "apps.$za" --namespace "$b"
-check "$b lists only its zone" test "$(cli zone ls --namespace "$b")" = "$zb"
+check "$a's suffix is its zone" test "$(cli zone ls --namespace "$a")" = "$za"
+check "namespace ls shows it" test "$(cli namespace ls --json | jq -r --arg name "$a" '.namespaces[] | select(.name == $name) | .suffix')" = "$za"
+routes=$(routed_domains)
+check "the workstation routes the two suffixes" test "$(sort <<<"$routes" | paste -sd' ')" = "$za $zb"
+check "add zone lab to $a" cli zone add lab --namespace "$a"
+check "add it again, in full" cli zone add "lab.$za" --namespace "$a"
+check "$a lists its suffix and lab" test "$(cli zone ls --namespace "$a" | paste -sd' ')" = "$za lab.$za"
+for zone in "$zb" "apps.$zb" "$a.u0.autark8s.internal" "${za#*.}" lab.internal; do
+  check "zone $zone is refused in $a, naming its suffix" refused_with "not under $za" zone add "$zone" --namespace "$a"
+done
+check "$b lists only its suffix" test "$(cli zone ls --namespace "$b")" = "$zb"
+check "the workstation routes what it did" test "$(routed_domains)" = "$routes"
 cli service ls | sed 's/^/      /'
 check "service ls prints no secret" no_secret_listed
 key_a=$(key_file "$a") key_b=$(key_file "$b")
@@ -1287,6 +1295,12 @@ check_not "an update to $zb signed with $a's key is refused" update "$dns_b" "$z
 check "an update signed with $a's key adds web.$za" update "$dns_a" "$za" "web.$za 300 A 198.51.100.10" "$key_a"
 check "the workstation resolves web.$zb" resolves "web.$zb" 203.0.113.10
 check "the workstation resolves web.$za" resolves "web.$za" 198.51.100.10
+check "an update signed with $a's key adds web.lab.$za" update "$dns_a" "lab.$za" "web.lab.$za 300 A 198.51.100.11" "$key_a"
+check "the workstation resolves web.lab.$za" resolves "web.lab.$za" 198.51.100.11
+check "remove zone lab" cli zone rm lab --namespace "$a"
+check "the workstation is told web.lab.$za does not exist" unknown_here "web.lab.$za"
+check "the workstation still resolves web.$za" resolves "web.$za" 198.51.100.10
+check "the workstation is told web.internal does not exist" unknown_here "web.$a.internal"
 check "the workstation is told unsigned.$zb does not exist, within 2 seconds" unknown_here "unsigned.$zb"
 check "the workstation is told other.$zb does not exist, within 2 seconds" unknown_here "other.$zb"
 gate "the DNS services"
@@ -1612,11 +1626,11 @@ gate "stopping and starting s1"
 say "a server in $a again"
 check "create $a again" cli namespace create "$a" --gateway "$a_gateway"
 check "$a's DNS service runs again" dns_runs "$a"
-check "$a has no zone" test -z "$(cli zone ls --namespace "$a")"
+check "$a has its suffix alone" test "$(cli zone ls --namespace "$a")" = "$za"
+check "the workstation is told web.$za, from before, does not exist" unknown_here "web.$za"
 old_key=$(<"$key_a")
 key_a=$(key_file "$a")
 check "$a has a new key" test "$(<"$key_a")" != "$old_key"
-check "add zone $za to $a again" cli zone add "$za" --namespace "$a"
 check "an update signed with $a's new key adds web.$za" update "$dns_a" "$za" "web.$za 300 A 198.51.100.10" "$key_a"
 check "create server engine-live-s3 in $a" create_server "$a" engine-live-s3 "$s3_address" "$s3_mac" 1024 1 \
   "type=nvme,capacity_gib=8,model=ENGINE LIVE NVME,serial=ELN0003"

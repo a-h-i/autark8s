@@ -35,7 +35,8 @@
 #   when the workstation forwards IPv6 and has an IPv6 default route
 # - TCP and UDP a host sends from port 1000 to network 8 (203.0.113.1/24) arrive masqueraded, from port 1024 or above,
 #   at a tap of network 8 that this script answers on as the user
-# - a name under `dev.internal` resolves on the workstation, through a DNS server run as the user
+# - a name under `dev.u<uid>.autark8s.internal`, the suffix of a namespace dev of the user, resolves on the workstation,
+#   through a DNS server run as the user; a request names the namespace alone, and one that names a domain is refused
 # - DNS a host sends to the gateway's port 53 is redirected, after the request twice, to the user's DNS server on its
 #   high port, and answered; DNS to the vSwitch's gateway is not redirected; the redirect is gone after its DELETE,
 #   is there again after a PUT, stays when the network is PUT again, and is gone with the network
@@ -44,11 +45,11 @@
 # - the same after a firewalld reload, a firewalld restart and a Docker restart, with no request repeated
 # - one thing removed at a time, each gone from the kernel, the firewall and the resolver, with the rest still working:
 #   a range of the network, which host 1 used, and a gateway of the vSwitch; a second vSwitch, with host 1 attached;
-#   a domain, then the last one; host 2's uplink, refused while its VM runs
-# - a detach, and the removal of an uplink, a vSwitch or a domain, whose vSwitch, tap or network is already gone,
+#   the names, routed for another namespace in place of the first, then no longer; host 2's uplink, refused while its VM runs
+# - a detach, and the removal of an uplink, a vSwitch or the names, whose vSwitch, tap or network is already gone,
 #   answers 204 and makes nothing
 # - on a network root made, this user's requests are refused and change nothing: root stands in for another user, so
-#   this proves a uid that is not the owner is refused; a member against another member is proven on the fake system
+#   this proves a uid that is not the owner is refused, and that a network's names are under its owner's suffix; a member against another member is proven on the fake system
 # - removing each network leaves nothing behind, and removing the daemon leaves firewalld's zones, at runtime and
 #   permanently, holding the interfaces named a8s… that they held before the install
 #
@@ -93,7 +94,8 @@ bridge=a8s$network
 far=8 far_gateway=203.0.113.1 far_host=203.0.113.10
 gateway=198.51.100.1 vswitch_gateway=192.0.2.1
 resolver_port=5354 probe_port=999
-domain=dev.internal
+namespace=dev
+domain=$namespace.u$UID.autark8s.internal
 state=$root/.cache/net-live
 key=$state/id_ed25519
 
@@ -368,14 +370,20 @@ resolves() {
 }
 
 # host_asks_resolver <n> <port> [address]: host n asks a DNS server on the gateway, or the address, for
-# h1.dev.internal, and gets host 1's address.
+# h1.$domain, and gets host 1's address.
 host_asks_resolver() {
-  local query='\x12\x34\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x02h1\x03dev\x08internal\x00\x00\x01\x00\x01'
-  local address
+  local name=h1.$domain query='\x12\x34\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00' label address
+  for label in ${name//./ }; do
+    query+=$(printf '\\x%02x%s' "${#label}" "$label")
+  done
+  query+='\x00\x00\x01\x00\x01'
   address=$(host_address 1 | awk -F. '{ printf "%02x%02x%02x%02x", $1, $2, $3, $4 }')
   host_ssh "$(host_address "$1")" "exec 3<>/dev/udp/${3:-$gateway}/$2 && printf '$query' >&3 && timeout 3 dd bs=512 count=1 status=none <&3 | od -An -tx1 | tr -d ' \n'" \
     | grep -F "$address"
 }
+
+# names_body <namespace> [resolver]: the body that routes a namespace's names.
+names_body() { printf '{"namespace":"%s","resolver":"%s"}' "$1" "${2:-$gateway:$resolver_port}"; }
 
 # network_works: what a project needs from the network, each on a new connection.
 network_works() {
@@ -636,8 +644,13 @@ request 403 "a public range is refused" PUT "/v1/networks/8" '{"gateways":["8.8.
 request 403 "a prefix wider than /20 is refused" PUT "/v1/networks/8" '{"gateways":["10.99.0.1/16"]}'
 request 409 "a range that overlaps a route is refused" PUT "/v1/networks/8" '{"gateways":["198.51.100.129/25"]}'
 request 403 "a VLAN outside 4000 to 4091 is refused" PUT "/v1/networks/$network/vswitches/100" '{"gateways":["10.99.0.1/24"]}'
-request 403 "a domain outside .internal is refused" PUT "/v1/networks/$network/domains/example.com" "{\"resolver\":\"$gateway:$resolver_port\"}"
-request 403 "a resolver off the bridge is refused" PUT "/v1/networks/$network/domains/$domain" '{"resolver":"1.1.1.1:53"}'
+for name in example.com internal "$namespace.u0.autark8s.internal" "x.$namespace" "*" ""; do
+  request 400 "names of \"$name\", which is no namespace's name, are refused" PUT "/v1/networks/$network/names" "$(names_body "$name")"
+done
+request 400 "a request that names a suffix is refused" PUT "/v1/networks/$network/names" "{\"namespace\":\"$namespace\",\"suffix\":\"example.com\",\"resolver\":\"$gateway:$resolver_port\"}"
+request 404 "there is no request for a domain" PUT "/v1/networks/$network/domains/$domain" "{\"resolver\":\"$gateway:$resolver_port\"}"
+request 403 "a resolver off the bridge is refused" PUT "/v1/networks/$network/names" "$(names_body "$namespace" 1.1.1.1:53)"
+check_not "no name is routed after the refusals" bash -c "resolvectl domain $bridge | grep -F -- '~'"
 request 404 "an uplink on a network that does not exist is refused" PUT "/v1/networks/9/uplinks/1"
 request 405 "reading is not a request" GET "/v1/networks/$network"
 check "sudo can run a command as nobody" sudo -u nobody true
@@ -649,7 +662,7 @@ check_not "the daemon is gone when idle" systemctl is-active --quiet autark8s-de
 check "its socket still listens" systemctl is-active --quiet autark8s-dev-netd.socket
 
 say "the DNS server, as $USER on $gateway:$resolver_port"
-other_domain=other.internal
+other_domain=other.${domain#*.}
 "$state/dnsstub" "$gateway:$resolver_port" "h1.$domain=$(host_address 1)" "h2.$domain=$(host_address 2)" \
   "h1.$other_domain=$(host_address 1)" >"$state/dnsstub.log" 2>&1 &
 pids+=($!)
@@ -658,7 +671,7 @@ say "a second DNS server, as root on $gateway:$probe_port"
 sudo "$state/dnsstub" "$gateway:$probe_port" "h1.$domain=$(host_address 1)" >"$state/probe.log" 2>&1 &
 probe=$!
 for _ in 1 2; do
-  request 200 "route $domain" PUT "/v1/networks/$network/domains/$domain" "{\"resolver\":\"$gateway:$resolver_port\"}"
+  request 200 "route the names of $namespace" PUT "/v1/networks/$network/names" "$(names_body "$namespace")"
 done
 
 say "two host VMs on the uplinks"
@@ -797,7 +810,10 @@ request 403 "creating an uplink on root's network is refused" PUT "/v1/networks/
 request 403 "detaching on root's network is refused" DELETE "/v1/networks/$far/vswitches/$vlan/uplinks/1"
 request 403 "removing an uplink of root's network is refused" DELETE "/v1/networks/$far/uplinks/1"
 request 403 "removing a vSwitch of root's network is refused" DELETE "/v1/networks/$far/vswitches/$vlan"
-request 403 "removing a domain of root's network is refused" DELETE "/v1/networks/$far/domains/$domain"
+request 403 "routing names to root's network is refused" PUT "/v1/networks/$far/names" "$(names_body "$namespace" "$far_gateway:$resolver_port")"
+as=sudo request 200 "root routes the names of its $namespace" PUT "/v1/networks/$far/names" "$(names_body "$namespace" "$far_gateway:$resolver_port")"
+request 403 "no longer routing them is refused" DELETE "/v1/networks/$far/names"
+check "they are under root's suffix, not $USER's" bash -c "resolvectl domain a8s$far | grep -qF -- ': ~$namespace.u0.autark8s.internal'"
 request 403 "removing root's network is refused" DELETE "/v1/networks/$far"
 check "root's uplink is still there" ip link show dev "a8s$far-h1"
 check_not "no uplink 2 was made on root's network" ip link show dev "a8s$far-h2"
@@ -876,7 +892,7 @@ check "the bridge holds $extra_gateway/26" holds "$bridge" "$extra_gateway/26"
 check "the rules' sources take 203.0.113.0/26" in_sources 203.0.113.0/26
 host_ssh "$(host_address 1)" "ip address add $extra_host/26 dev $uplink"
 check "host 1 reaches the internet from $extra_host" host_ssh "$(host_address 1)" "curl -sS -m 20 --interface $extra_host -o /dev/null https://deb.debian.org/"
-request 409 "removing the gateway the domains' resolver is on is refused" PUT "/v1/networks/$network" "$(gateways_body "$extra_gateway/26")"
+request 409 "removing the gateway the names' resolver is on is refused" PUT "/v1/networks/$network" "$(gateways_body "$extra_gateway/26")"
 for _ in 1 2; do
   request 200 "remove the range $extra_gateway/26" PUT "/v1/networks/$network" "$(gateways_body "$gateway/24")"
 done
@@ -914,19 +930,15 @@ request 204 "detaching host 1 from vSwitch $second_vlan, which is gone, is done"
 check "the other vSwitch still works: host 1's address on it answers" answers "$(host_vswitch_address 1)"
 check "host 1 still reaches host 2" host_ssh "$(host_address 1)" "timeout 5 bash -c '</dev/tcp/$(host_address 2)/22'"
 
-say "removing one thing at a time: a domain"
+say "removing one thing at a time: the names"
 for _ in 1 2; do
-  request 200 "route $other_domain" PUT "/v1/networks/$network/domains/$other_domain" "{\"resolver\":\"$gateway:$resolver_port\"}"
+  request 200 "route the names of other in place of $namespace's" PUT "/v1/networks/$network/names" "$(names_body other)"
 done
 check "h1.$other_domain resolves" resolves "h1.$other_domain" "$(host_address 1)"
-for _ in 1 2; do
-  request 204 "remove $domain" DELETE "/v1/networks/$network/domains/$domain"
-done
 check_not "h1.$domain no longer resolves" resolves "h1.$domain" "$(host_address 1)"
 check_not "$domain is no longer routed" bash -c "resolvectl domain $bridge | grep -F -- '~$domain'"
-check "the other domain still resolves: h1.$other_domain" resolves "h1.$other_domain" "$(host_address 1)"
 for _ in 1 2; do
-  request 204 "remove $other_domain, the last" DELETE "/v1/networks/$network/domains/$other_domain"
+  request 204 "stop routing the names" DELETE "/v1/networks/$network/names"
 done
 check_not "the bridge has no DNS server left" bash -c "resolvectl dns $bridge | grep -F -- '$gateway'"
 check_not "nor any domain" bash -c "resolvectl domain $bridge | grep -F -- '.internal'"
@@ -973,12 +985,12 @@ check_not "no NAT table is left" sudo nft list table ip "autark8s_dev_$network"
 check_not "no IPv6 table is left" sudo nft list table ip6 "autark8s_dev_$network"
 check_not "no DNS redirect table is left" sudo nft list table ip "autark8s_dev_${network}_dns"
 check_not "no rule in Docker's chain is left" bash -c "sudo iptables -w -S DOCKER-USER | grep -F -- '$bridge'"
-check_not "no domain is left routed" bash -c "resolvectl domain | grep -F -- '$domain'"
+check_not "no domain is left routed" bash -c "resolvectl domain | grep -F -- '.autark8s.internal'"
 check_not "nothing of network $network is left" network_left "$network"
 request 204 "removing host 1's uplink of a network that is gone is done" DELETE "/v1/networks/$network/uplinks/1"
 request 204 "removing vSwitch $vlan of a network that is gone is done" DELETE "/v1/networks/$network/vswitches/$vlan"
 request 204 "detaching host 1 on a network that is gone is done" DELETE "/v1/networks/$network/vswitches/$vlan/uplinks/1"
-request 204 "removing $domain on a network that is gone is done" DELETE "/v1/networks/$network/domains/$domain"
+request 204 "no longer routing the names of a network that is gone is done" DELETE "/v1/networks/$network/names"
 check_not "they made nothing of network $network" network_left "$network"
 
 say "removing the daemon"
