@@ -7,43 +7,14 @@ package netd
 import (
 	"fmt"
 	"net/netip"
+	"slices"
 
+	"github.com/a-h-i/autark8s/dev-platform/internal/iproute"
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
-// vswitchAlias marks a VLAN interface as made by the daemon; only root can set one.
-const vswitchAlias = "autark8s-dev vswitch"
-
-// interfaceWildcard is firewalld's name for every interface the daemon makes.
-const interfaceWildcard = protocol.InterfacePrefix + "+"
-
-func natTable(network int) string { return fmt.Sprintf("autark8s_dev_%d", network) }
-
-func dnsTable(network int) string { return natTable(network) + "_dns" }
-
 func fail(code protocol.ErrorCode, format string, args ...any) *protocol.Error {
 	return &protocol.Error{Code: code, Message: fmt.Sprintf(format, args...)}
-}
-
-func checkNetworkID(network int) *protocol.Error {
-	if network < 0 || network > protocol.MaxNetworkID {
-		return fail(protocol.CodeInvalid, "a network's number is 0 to %d", protocol.MaxNetworkID)
-	}
-	return nil
-}
-
-func checkHostID(host int) *protocol.Error {
-	if host < 0 || host > protocol.MaxHostID {
-		return fail(protocol.CodeInvalid, "a host's number is 0 to %d", protocol.MaxHostID)
-	}
-	return nil
-}
-
-func checkVLAN(vlan int) *protocol.Error {
-	if vlan < protocol.MinVLAN || vlan > protocol.MaxVLAN {
-		return fail(protocol.CodeRefused, "a vSwitch's VLAN ID is %d to %d", protocol.MinVLAN, protocol.MaxVLAN)
-	}
-	return nil
 }
 
 // checkGateway holds one gateway address to the allow-list.
@@ -74,8 +45,8 @@ func checkGateway(gateway netip.Prefix) *protocol.Error {
 
 // checkGateways holds a request's gateways to the allow-list and to each other.
 func checkGateways(gateways []netip.Prefix) *protocol.Error {
-	if len(gateways) == 0 || len(gateways) > protocol.MaxGateways {
-		return fail(protocol.CodeInvalid, "a request names 1 to %d gateways", protocol.MaxGateways)
+	if len(gateways) == 0 || len(gateways) > protocol.MaxLinkGateways {
+		return fail(protocol.CodeInvalid, "a request names 1 to %d gateways", protocol.MaxLinkGateways)
 	}
 	for i, gateway := range gateways {
 		if err := checkGateway(gateway); err != nil {
@@ -90,6 +61,17 @@ func checkGateways(gateways []netip.Prefix) *protocol.Error {
 	return nil
 }
 
+// checkResolver holds a resolver to an address of the namespace's own gateways, and a port.
+func checkResolver(resolver netip.AddrPort, gateways []netip.Prefix) *protocol.Error {
+	if !resolver.IsValid() || resolver.Port() == 0 {
+		return fail(protocol.CodeInvalid, "a resolver is an address and a port, such as 198.51.100.1:10053")
+	}
+	if !slices.ContainsFunc(gateways, func(g netip.Prefix) bool { return g.Addr() == resolver.Addr() }) {
+		return fail(protocol.CodeRefused, "the resolver %s is not one of the request's gateways", resolver.Addr())
+	}
+	return nil
+}
+
 func lastAddress(prefix netip.Prefix) netip.Addr {
 	raw := prefix.Masked().Addr().As4()
 	for bit := prefix.Bits(); bit < 32; bit++ {
@@ -100,7 +82,7 @@ func lastAddress(prefix netip.Prefix) netip.Addr {
 
 // overlappingRoute finds a route of the workstation that a subnet would overlap. A route that covers everything
 // does not count: a default route, or one of the two halves a VPN replaces it with.
-func overlappingRoute(subnet netip.Prefix, routes []Route) (Route, bool) {
+func overlappingRoute(subnet netip.Prefix, routes []iproute.Route) (iproute.Route, bool) {
 	for _, route := range routes {
 		if route.Type == "broadcast" || route.Dst.Bits() <= 1 {
 			continue
@@ -109,7 +91,7 @@ func overlappingRoute(subnet netip.Prefix, routes []Route) (Route, bool) {
 			return route, true
 		}
 	}
-	return Route{}, false
+	return iproute.Route{}, false
 }
 
 // checkNamespace holds a namespace's name to one label, so that the suffix made from it is under its user's.

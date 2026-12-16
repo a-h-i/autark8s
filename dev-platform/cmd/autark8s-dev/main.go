@@ -67,21 +67,23 @@ var usage = "Usage: autark8s-dev namespace|server|vswitch|service|zone|repo|git-
 	"      detach a server from the vSwitch\n" +
 	"  vswitch rm <id> [--json]\n" +
 	"      detach the vSwitch's servers and remove it\n\n" +
-	"Services (a namespace's DNS service is made, started again and removed with it; its Git, ACME, S3 and OIDC services start on demand):\n" +
+	"Services (a namespace's DNS service is made, started again and removed with it; its Git, ACME, S3 and OIDC services and its registry start on demand):\n" +
 	"  service ls [--namespace <name>] [--json]\n" +
 	"      list every namespace's services, or one namespace's, without their keys\n" +
-	"  service show dns|git|acme|s3|oidc --namespace <name> [--json]\n" +
+	"  service show dns|git|acme|s3|registry|oidc --namespace <name> [--json]\n" +
 	"      show a namespace's service in full: for DNS its address, zones and TSIG key, secret included; for Git its\n" +
 	"      address and its known_hosts line; for ACME the URL of its directory and the root its certificates chain to;\n" +
-	"      for S3 its endpoint and the namespace's key pair, secret included; for OIDC its issuer's URL and the root\n" +
-	"  service stop dns|git|acme|s3|oidc --namespace <name> [--json]\n" +
+	"      for S3 its endpoint and the namespace's key pair, secret included; for the registry its endpoint, and the user\n" +
+	"      and password a push or a delete needs; for OIDC its issuer's URL and the root\n" +
+	"  service stop dns|git|acme|s3|registry|oidc --namespace <name> [--json]\n" +
 	"      stop a namespace's service; the ACME service stops with the DNS service\n" +
-	"  service start dns|git|acme|s3|oidc --namespace <name> [--json]\n" +
+	"  service start dns|git|acme|s3|registry|oidc --namespace <name> [--json]\n" +
 	"      start a namespace's service, making its network first when it is missing; the first start of any but\n" +
-	"      dns makes it; s3 and oidc start the ACME service too, and make it when the namespace has none\n" +
-	"  service rm git|acme|s3|oidc --namespace <name> [--json]\n" +
+	"      dns makes it; s3, registry and oidc start the ACME service too, and make it when the namespace has none\n" +
+	"  service rm git|acme|s3|registry|oidc --namespace <name> [--json]\n" +
 	"      remove a namespace's Git service with its repositories and keys, its ACME service with its CA and accounts,\n" +
-	"      its S3 service with its buckets and key pair, or its OIDC service with its users and signing key\n\n" +
+	"      its S3 service with its buckets and key pair, its registry with what it holds, or its\n" +
+	"      OIDC service with its users and signing key\n\n" +
 	"Zones:\n" +
 	"  zone add <name> --namespace <name> [--json]\n" +
 	"      add a zone under the namespace's suffix, which namespace ls shows and which is a zone from the start: relative to\n" +
@@ -766,9 +768,9 @@ func showNamespaces(w io.Writer, asJSON bool, answer any, namespaces []protocol.
 		return printJSON(w, answer)
 	}
 	table := tabwriter.NewWriter(w, 0, 0, 3, ' ', 0)
-	fmt.Fprintln(table, "NAME\tNETWORK\tGATEWAYS\tSUFFIX\tSTATUS")
+	fmt.Fprintln(table, "NAME\tGATEWAYS\tSUFFIX\tSTATUS")
 	for _, ns := range namespaces {
-		fmt.Fprintf(table, "%s\t%d\t%s\t%s\t%s\n", ns.Name, ns.Network, joinGateways(ns.Gateways), ns.Suffix, namespaceStatus(ns))
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\n", ns.Name, joinGateways(ns.Gateways), ns.Suffix, namespaceStatus(ns))
 	}
 	return table.Flush()
 }
@@ -915,6 +917,12 @@ func showService(w io.Writer, asJSON bool, s protocol.Service) error {
 		row("Access key", "%s", s.AccessKey.ID)
 		if s.AccessKey.Secret != "" {
 			row("Secret key", "%s", s.AccessKey.Secret)
+		}
+	}
+	if s.Credential != nil {
+		row("User", "%s", s.Credential.User)
+		if s.Credential.Password != "" {
+			row("Password", "%s", s.Credential.Password)
 		}
 	}
 	if s.Issuer != "" {

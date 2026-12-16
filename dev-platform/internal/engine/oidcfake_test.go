@@ -24,8 +24,10 @@ import (
 // fakeIssuer is one running mock server: it serves the keystore and the configuration its files held as it started.
 type fakeIssuer struct {
 	server *httptest.Server
-	jwk    map[string]string
-	users  []oidcMapping
+	// listens is the address its environment gives it.
+	listens string
+	jwk     map[string]string
+	users   []oidcMapping
 }
 
 // fakeOIDC is every OIDC service's mock server, by unit.
@@ -46,13 +48,12 @@ func (o *fakeOIDC) start(unit string, ct Container) error {
 	if o.broken {
 		return &protocol.Error{Code: protocol.CodeInternal, Message: "the mock server exited"}
 	}
-	path := ""
+	env := map[string]string{"SERVER_HOSTNAME": "0.0.0.0", "SERVER_PORT": "8080"}
 	for _, variable := range ct.Env {
-		if value, ok := strings.CutPrefix(variable, "JSON_CONFIG_PATH="); ok {
-			path = hostPath(ct, value)
-		}
+		name, value, _ := strings.Cut(variable, "=")
+		env[name] = value
 	}
-	text, err := os.ReadFile(path)
+	text, err := os.ReadFile(hostPath(ct, env["JSON_CONFIG_PATH"]))
 	if err != nil {
 		return err
 	}
@@ -86,7 +87,7 @@ func (o *fakeOIDC) start(unit string, ct Container) error {
 	if len(config.TokenCallbacks) != 1 || config.TokenCallbacks[0].IssuerID != oidcIssuer {
 		return fmt.Errorf("the configuration is not of one issuer")
 	}
-	i := &fakeIssuer{users: config.TokenCallbacks[0].RequestMappings}
+	i := &fakeIssuer{listens: net.JoinHostPort(env["SERVER_HOSTNAME"], env["SERVER_PORT"]), users: config.TokenCallbacks[0].RequestMappings}
 	if err := json.Unmarshal([]byte(config.TokenProvider.KeyProvider.InitialKeys), &i.jwk); err != nil {
 		return err
 	}
@@ -145,24 +146,18 @@ func (i *fakeIssuer) signIn(name string) map[string]any {
 	return map[string]any{"sub": name}
 }
 
-// dialOIDC connects to the mock server whose container the workstation reaches at an address.
-func (c *fakeContainers) dialOIDC(ctx context.Context, _, address string) (net.Conn, error) {
+// dialOIDC connects to the mock server that listens on an address of a namespace.
+func (c *fakeContainers) dialOIDC(ctx context.Context, network, address string) (net.Conn, error) {
 	c.mu.Lock()
 	var at string
-	for unit, u := range c.units {
-		if u.container.Image != OIDCImage || u.container.Network == nil {
-			continue
-		}
-		for _, published := range u.container.Network.TCP {
-			if i := c.oidc.unit(unit); i != nil && published.String() == address {
-				at = i.server.Listener.Addr().String()
-			}
+	for unit := range c.units {
+		if i := c.oidc.unit(unit); i != nil && i.listens == address {
+			at = i.server.Listener.Addr().String()
 		}
 	}
 	c.mu.Unlock()
 	if at == "" {
 		return nil, fmt.Errorf("dial tcp %s: connection refused", address)
 	}
-	var d net.Dialer
-	return d.DialContext(ctx, "tcp", at)
+	return (&net.Dialer{}).DialContext(ctx, network, at)
 }

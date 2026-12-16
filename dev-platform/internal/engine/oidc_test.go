@@ -89,9 +89,6 @@ func TestStartingOIDCMakesTheACMEServiceAndServesItsCertificateAtItsName(t *test
 	if at := w.containers.s3.point("oidc." + devSuffix); at != netip.MustParseAddr("198.51.100.1") {
 		t.Errorf("its name is at %v", at)
 	}
-	if network := w.ownNetwork(devOIDCUnit); network == nil || !slices.Equal(network.TCP, []netip.AddrPort{netip.MustParseAddrPort("198.51.100.1:8444")}) || len(network.UDP) != 0 {
-		t.Errorf("the workstation reaches it at %+v", network)
-	}
 	if again := w.startOIDC("dev"); len(again.Made) != 0 || w.containers.oidc.starts != 1 {
 		t.Errorf("started again it says it made %v, after %d starts of its container", again.Made, w.containers.oidc.starts)
 	}
@@ -187,7 +184,7 @@ func TestTheSigningKeyOutlastsARestartAndIsOneNamespaces(t *testing.T) {
 	w := oidcWorld(t)
 	w.mustUser("alice", protocol.UserSpec{})
 	key := w.issuer(devOIDCUnit).jwk["n"]
-	w.netd.reboot()
+	w.insides.reboot()
 	w.containers.reboot()
 	if _, err := w.client.MakeNetwork(ctxTests, "dev"); err != nil {
 		t.Fatal(err)

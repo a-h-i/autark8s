@@ -100,9 +100,6 @@ func TestStartingS3MakesTheACMEServiceAndServesItsCertificateAtItsNames(t *testi
 			t.Errorf("%s is at %v", name, at)
 		}
 	}
-	if network := w.ownNetwork(devS3Unit); network == nil || !slices.Equal(network.TCP, []netip.AddrPort{netip.MustParseAddrPort("198.51.100.1:9000")}) || len(network.UDP) != 0 {
-		t.Errorf("the workstation reaches it at %+v", network)
-	}
 	listed, err := w.client.Services(ctxTests, "dev")
 	if err != nil {
 		t.Fatal(err)
@@ -128,10 +125,10 @@ func TestS3StartsAStoppedACMEService(t *testing.T) {
 
 func TestAnS3StartThatFailsSaysTheACMEServiceWasMade(t *testing.T) {
 	w := s3World(t)
-	w.containers.taken[netip.MustParseAddrPort("198.51.100.1:9000")] = true
+	w.containers.startFailure, w.containers.failing = &protocol.Error{Code: protocol.CodeInternal, Message: "systemd-run could not start it"}, S3Image
 	_, err := w.client.StartService(ctxTests, "dev", protocol.ServiceS3)
-	if code(err) != protocol.CodeConflict || !strings.Contains(err.Error(), "port 9000 on 198.51.100.1 is taken") || !strings.Contains(err.Error(), "ACME service made for it stays") {
-		t.Fatalf("a start on a taken port: %v", err)
+	if code(err) != protocol.CodeInternal || !strings.Contains(err.Error(), "systemd-run could not start it") || !strings.Contains(err.Error(), "ACME service made for it stays") {
+		t.Fatalf("a start that fails: %v", err)
 	}
 	if s := w.showS3("dev"); s.State != protocol.ServiceFailed {
 		t.Errorf("it is listed as %s", s.State)
@@ -161,7 +158,7 @@ func TestBucketsAndTheKeyPairOutlastARestartAndGoWithTheService(t *testing.T) {
 	w.stopService(protocol.ServiceS3)
 	w.startS3("dev")
 	same("after a stop and a start")
-	w.netd.reboot()
+	w.insides.reboot()
 	w.containers.reboot()
 	if _, err := w.client.MakeNetwork(ctxTests, "dev"); err != nil {
 		t.Fatal(err)
@@ -311,10 +308,10 @@ func TestTheS3SecretIsShownOnlyByShow(t *testing.T) {
 	ct := w.containers.units[devS3Unit].container
 	w.containers.mu.Unlock()
 	w.stopService(protocol.ServiceS3)
-	w.containers.taken[netip.MustParseAddrPort("198.51.100.1:9000")] = true
+	w.containers.startFailure, w.containers.failing = &protocol.Error{Code: protocol.CodeInternal, Message: "systemd-run could not start it"}, S3Image
 	_, failure := w.client.StartService(ctxTests, "dev", protocol.ServiceS3)
 	if failure == nil {
-		t.Fatal("a start on a taken port did not fail")
+		t.Fatal("the start did not fail")
 	}
 	for what, text := range map[string]string{"the list": w.rawGet(protocol.ServicesPath), "a failure": failure.Error(),
 		"the container's command and environment": strings.Join(append(ct.Command, ct.Env...), " ")} {

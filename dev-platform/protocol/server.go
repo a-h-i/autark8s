@@ -101,7 +101,7 @@ type Server struct {
 	VM      VMState      `json:"vm"`
 	// Unit is the user unit of systemd that runs the VM while it runs.
 	Unit string `json:"unit"`
-	// Uplink is the name of the server's tap on its namespace's network now.
+	// Uplink is the name of the server's tap inside its namespace's network.
 	Uplink string `json:"uplink"`
 	// Files is the folder of the server's drives, firmware variables, seed drive and console.
 	Files string `json:"files"`

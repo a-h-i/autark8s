@@ -55,17 +55,14 @@ const (
 	NamespaceCreated NamespaceState = "created"
 )
 
-// Namespace is one environment, apart from every other, on one network of the network daemon.
+// Namespace is one environment, apart from every other, with a network of its own.
 type Namespace struct {
 	Name string `json:"name"`
 	// Suffix is the domain every name of the namespace is under, and its first zone.
-	Suffix string `json:"suffix"`
-	// Network is the number of the namespace's network. It can change when the network is made again, as when
-	// another user's network took the number while the workstation restarted.
-	Network  int            `json:"network"`
+	Suffix   string         `json:"suffix"`
 	Gateways []netip.Prefix `json:"gateways"`
 	State    NamespaceState `json:"state"`
-	// NetworkExists says whether the namespace's network is on the workstation now.
+	// NetworkExists says whether the namespace's network is up now.
 	NetworkExists bool `json:"network_exists"`
 }
 

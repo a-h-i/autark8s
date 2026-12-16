@@ -517,7 +517,7 @@ func (e *Engine) gitStart(ctx context.Context, ns namespaceRecord, restart bool)
 	}
 	unit := serviceUnit(ns.Name, protocol.ServiceGit)
 	container := gitContainer(e.services.folder(ns.Name, protocol.ServiceGit), server.At, server.Admin.PublicKey())
-	if _, err := e.unitUp(ctx, unit, container, []netip.AddrPort{server.At}, restart,
+	if _, err := e.unitUp(ctx, ns.Name, protocol.ServiceGit, container, restart,
 		func(ctx context.Context) error { return e.gitReady(ctx, server) }); err != nil {
 		return err
 	}

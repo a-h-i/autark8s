@@ -11,7 +11,6 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
-	"fmt"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -60,9 +59,8 @@ func s3Names(suffix string) []string { return []string{s3Name(suffix), "*." + s3
 // s3AccessKey is the ID of a namespace's key pair: no secret, and the same each time the service is made.
 func s3AccessKey(namespace string) string { return "autark8s-dev-" + namespace }
 
-// s3Container runs RustFS as one node with one disk, on a network of its own that brings it the S3 port alone. Its web
-// console and its check for a newer version are off, and it logs to the journal.
-func s3Container(folder string, ns namespaceRecord, suffix string) Container {
+// s3Container runs RustFS as one node with one disk, listening on one address alone. Its web console and its check for a newer version are off, and it logs to the journal.
+func s3Container(at netip.AddrPort, folder, suffix string) Container {
 	return Container{
 		Image: S3Image,
 		Mounts: []Mount{
@@ -70,28 +68,30 @@ func s3Container(folder string, ns namespaceRecord, suffix string) Container {
 			{Host: filepath.Join(folder, "data"), Path: s3DataDir},
 		},
 		Env: []string{"RUSTFS_CONSOLE_ENABLE=false", "RUSTFS_CHECK_UPDATE=false", "RUSTFS_OBS_LOG_DIRECTORY="},
-		Command: []string{"/usr/bin/rustfs", "server", fmt.Sprintf("--address=:%d", S3Port), "--server-domains=" + s3Name(suffix),
+		Command: []string{"/usr/bin/rustfs", "server", "--address=" + at.String(), "--server-domains=" + s3Name(suffix),
 			"--tls-path=" + s3ConfDir, "--access-key-file=" + s3ConfDir + "/" + s3IDFile, "--secret-key-file=" + s3ConfDir + "/" + s3SecretFile, s3DataDir},
-		Network: &OwnNetwork{TCP: []netip.AddrPort{s3Address(ns)}},
 	}
 }
 
 // s3Files are the configuration folder's files, by name; the certificate's holds its whole chain.
 func s3Files(rec serviceRecord, certificate certificateRecord) (map[string]string, error) {
-	chain, err := x509.ParseCertificates(certificate.Chain)
-	if err != nil {
-		return nil, err
-	}
-	var text strings.Builder
-	for _, link := range chain {
-		text.WriteString(certificatePEM(link.Raw))
-	}
+	chain, key, err := certificate.files()
 	return map[string]string{
-		s3CertFile:   text.String(),
-		s3KeyFile:    string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: certificate.Key})),
+		s3CertFile:   chain,
+		s3KeyFile:    key,
 		s3IDFile:     s3AccessKey(rec.Namespace),
 		s3SecretFile: rec.Secret,
-	}, nil
+	}, err
+}
+
+// files are a certificate with its whole chain, and its key, each in PEM.
+func (c certificateRecord) files() (chain, key string, err error) {
+	links, err := x509.ParseCertificates(c.Chain)
+	var text strings.Builder
+	for _, link := range links {
+		text.WriteString(certificatePEM(link.Raw))
+	}
+	return text.String(), string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: c.Key})), err
 }
 
 // s3Record is the record of a namespace's S3 service, made with a new key pair when it is missing.
@@ -116,6 +116,8 @@ func serviceNames(kind protocol.ServiceKind, suffix string) []string {
 	switch kind {
 	case protocol.ServiceS3:
 		return s3Names(suffix)
+	case protocol.ServiceRegistry:
+		return []string{registryName(suffix)}
 	case protocol.ServiceOIDC:
 		return []string{oidcName(suffix)}
 	}
@@ -176,7 +178,7 @@ func (e *Engine) s3Start(ctx context.Context, ns namespaceRecord, restart bool) 
 	if err != nil {
 		return err
 	}
-	_, err = e.unitUp(ctx, unit, s3Container(folder, ns, e.suffix(ns.Name)), []netip.AddrPort{server.At}, restart,
+	_, err = e.unitUp(ctx, ns.Name, protocol.ServiceS3, s3Container(s3Address(ns), folder, e.suffix(ns.Name)), restart,
 		func(ctx context.Context) error { return e.services.S3.Ready(ctx, server) })
 	return err
 }

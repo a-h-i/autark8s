@@ -1,0 +1,797 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: dev-platform/tests/registry-live/run [--replace]
+#
+# Proves a namespace's OCI registry on this Fedora workstation, with the real network daemon, zot, step-ca and BIND. Run
+# it as yourself: it calls `sudo` to install and remove the network daemon, to make the group autark8s-dev and add you
+# to it when needed, and to try the registry as the user nobody. The network daemon puts your root in this workstation's
+# trust store, and the run takes it out.
+#
+# It runs its own engine, with its record in a folder of its own, started with `sg autark8s-dev` through
+# systemd-socket-activate on the engine's socket, and the real CLI. It makes two namespaces, registry-live-a and
+# registry-live-b, and one server. It checks:
+#
+# - a namespace has no registry until `service start registry`, which makes the namespace's ACME service too, saying so,
+#   and `service show` prints the endpoint and the credential
+# - it serves a certificate for `registry.<suffix>`, no address, with the chain below the root
+# - `scripts/publish-oci`, as a release runs it, pushes the platform's artifacts with the credential, and cosign signs
+#   one with a throwaway key; with no credential and no CA setting flux, oras, cosign and podman pull them and verify the
+#   signature; a published release is copied in with its signature
+# - a push and a delete without the credential, and with a wrong one, are refused, also to another user of the
+#   workstation, who reaches no other new port of the gateway, the only address zot listens on; cannot bind that
+#   address, and listening there all the same, and on every address of the workstation, gets none of the connections
+#   clients make meanwhile; and reads neither its files nor its process; the password is in no list, log, command line
+#   or environment
+# - an image of each of the four public registries is pulled through its mirror, and again while the namespace reaches
+#   nothing outside, where one it does not hold fails; nothing is pushed or deleted under a mirror's path with the
+#   credential
+# - over a slowed way out, an image the registry does not hold is looked up though that takes over 10 seconds, and
+#   another pulled though one answer takes over a minute
+# - with the cache's times shortened, a mirror keeps an image that was only looked up, and one pulled once, for that time;
+#   it drops the others, by tag and by digest, with their files; the space of a deleted artifact and its signature comes
+#   back, and what was pushed stays
+# - the credential and what it holds are the same after a stop and a start, after zot is killed, and after the
+#   process that holds its network was killed behind the engine and the network made again; it starts with nothing
+#   outside in reach
+# - while the namespace's DNS service is stopped it runs on, and looks its public registries up
+# - all of it but the server's pulls is while no server runs: the workstation resolves its name
+# - a start that gets a new certificate has the running zot serve it, in the same process
+# - a server of the namespace pulls through its gateway, given the root
+# - the second namespace's registry holds nothing of the first's and refuses its credential
+# - `service rm registry`, and the removal of a namespace with one, leave no unit, container, file, listener or name; the
+#   trust store is as before the run
+#
+# Not here: a Talos node as a client, the cache's own times, a restart of the workstation, a certificate that ends.
+#
+# It refuses to run over an installed network daemon, which it would replace and remove; `--replace` lets it. The
+# server boots the image in SERVER_IMAGE, or Debian 13's generic cloud image, which it fetches into .cache/host-vm or
+# $HOST_VM_CACHE. It pulls the services' images when they are missing, and through the mirrors seven public images of at most 20 MB
+# and one release of the platform. It needs Go, oras, flux, cosign, zip, git with the release's tag, python3, curl, jq,
+# KVM, QEMU, OVMF, ssh, openssl, Podman, resolvectl, sg, systemd-socket-activate, and tc with the
+# kernel's netem.
+# Its files are in `.cache/registry-live`. While another live proof runs on the workstation, it says who holds the lock
+# in dev-platform/tests/lib/live-lock.sh and ends before it changes anything.
+set -uo pipefail
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+module=$(cd -- "$here/../.." && pwd -P)
+root=$(cd -- "$module/.." && pwd -P)
+
+replace=false
+for option in "$@"; do
+  case $option in
+    --replace) replace=true ;;
+    *)
+      echo "usage: dev-platform/tests/registry-live/run [--replace]" >&2
+      exit 2
+      ;;
+  esac
+done
+
+state=$root/.cache/registry-live
+record=$state/state/autark8s-dev
+work=$state/work
+engine_socket=${XDG_RUNTIME_DIR:-}/autark8s-dev/engine.sock
+cache=${HOST_VM_CACHE:-$root/.cache/host-vm}/engine-live
+anchors=/etc/pki/ca-trust/source/anchors
+a=registry-live-a b=registry-live-b
+a_gateway=198.51.100.1/24 b_gateway=203.0.113.1/24
+za=$a.u$UID.autark8s.internal zb=$b.u$UID.autark8s.internal
+server_address=198.51.100.10
+key=$work/id_ed25519
+image_of() { sed -n "s/^const $1 = \"\(.*\)\"\$/\1/p" "$module/internal/engine/$2"; }
+zot_image=$(image_of RegistryImage registry.go) acme_image=$(image_of ACMEImage acme.go) dns_image=$(image_of DNSImage dns.go)
+port=$(sed -n 's/^const RegistryPort = \([0-9]*\)$/\1/p' "$module/internal/engine/registry.go")
+at=${a_gateway%/*}:$port
+host=registry.$za:$port
+container=autark8s-dev-registry-$a
+release=v0.1.0
+docker_image=docker.io/library/hello-world:latest
+ghcr_image=ghcr.io/containerd/busybox:1.36
+quay_image=quay.io/prometheus/busybox:latest
+k8s_image=registry.k8s.io/pause:3.10
+k8s_pinned=registry.k8s.io/pause@sha256:7031c1b283388d2c2e09b57badb803c05ebed362dc88d84b480cc47f72a21097
+looked_up=quay.io/prometheus/busybox:glibc
+slow_lookup=docker.io/library/busybox:1.36 slow_image=registry.k8s.io/coredns/coredns:v1.11.1
+profiles=('' cmdline heap 'goroutine?debug=2' 'profile?seconds=1')
+mirrored=("$docker_image" "$ghcr_image" "$quay_image" "$k8s_image")
+data=$record/services/$a/registry/data
+passed=0 failed=0
+engine_pid='' made_server='' way_out=''
+
+say() { echo "registry-live: $*"; }
+die() {
+  echo "registry-live: $*" >&2
+  exit 1
+}
+
+# shellcheck source=dev-platform/tests/lib/netd.sh
+source "$module/tests/lib/netd.sh"
+# shellcheck source=dev-platform/tests/lib/inside.sh
+source "$module/tests/lib/inside.sh"
+# shellcheck source=dev-platform/tests/lib/live-lock.sh
+source "$module/tests/lib/live-lock.sh"
+# shellcheck source=dev-platform/tests/lib/image.sh
+source "$module/tests/lib/image.sh"
+
+pass() {
+  passed=$((passed + 1))
+  echo "ok    $*"
+}
+
+fail() {
+  failed=$((failed + 1))
+  echo "FAIL  $*"
+}
+
+# check <what> <command...>: passes when the command succeeds; its output is kept in last.log.
+check() {
+  local what=$1
+  shift
+  if "$@" >"$state/last.log" 2>&1; then
+    pass "$what"
+  else
+    fail "$what"
+    sed 's/^/      /' "$state/last.log" | tail -20
+  fi
+}
+
+# refuses <what> <command...>: passes when the command fails.
+refuses() {
+  local what=$1
+  shift
+  if "$@" >"$state/last.log" 2>&1; then
+    fail "$what"
+    sed 's/^/      /' "$state/last.log" | tail -5
+  else
+    pass "$what"
+  fi
+}
+
+# detail: shows what the last check printed.
+detail() { sed 's/^/      /' "$state/last.log"; }
+
+# gate <stage>: ends the run when a check has failed so far; the exit trap cleans up.
+gate() {
+  ((failed == 0)) || die "stopping: $failed failed by the end of $1"
+}
+
+# no_ca_env <command...>: runs a command without any variable that names CA certificates.
+no_ca_env() {
+  env -u SSL_CERT_FILE -u SSL_CERT_DIR -u CURL_CA_BUNDLE -u REQUESTS_CA_BUNDLE "$@"
+}
+
+engine_runs() {
+  [[ -n $engine_pid ]] && kill -0 "$engine_pid" 2>/dev/null
+}
+
+start_engine() {
+  local command deadline=$((SECONDS + 15))
+  [[ -d ${engine_socket%/*} ]] || mkdir -m 0700 "${engine_socket%/*}" || return 1
+  rm -f "$engine_socket"
+  command="umask 077; exec $(printf '%q ' systemd-socket-activate --now --listen="$engine_socket" --setenv=HOME --setenv=PATH \
+    --setenv=XDG_RUNTIME_DIR --setenv=XDG_STATE_HOME="$state/state" "$state/autark8s-dev-engined")"
+  sg "$group" -c "$command" >>"$state/engine.log" 2>&1 &
+  engine_pid=$!
+  until [[ -S $engine_socket ]]; do
+    ((SECONDS < deadline)) && engine_runs || return 1
+    sleep 0.2
+  done
+}
+
+stop_engine() {
+  engine_runs || return 0
+  kill "$engine_pid"
+  for _ in {1..50}; do
+    engine_runs || return 0
+    sleep 0.1
+  done
+  return 1
+}
+
+# keep_engine: starts the engine when it does not run: it exits when idle. Called outside a subshell, so its PID is kept.
+keep_engine() {
+  engine_runs || start_engine
+}
+
+cli() { "$state/autark8s-dev" "$@"; }
+
+# run <what> <CLI arguments...>: checks that a command of the CLI succeeds.
+run() {
+  local what=$1
+  shift
+  keep_engine
+  check "$what" cli "$@"
+}
+
+# service <field> [namespace]: a field of a namespace's registry.
+service() { cli service show registry --namespace "${2:-$a}" --json | jq -er ".$1"; }
+
+unit_active() { systemctl --user is-active --quiet "autark8s-dev-$1-$2.service"; }
+
+# listens <namespace> <address:port>: whether something listens there in a namespace's network.
+listens() { [[ -n $(inside "$1" ss -H -l -n -t "src $2") ]]; }
+
+# other_helper <folder> <arguments...>: the S3 proof's Go program as another user of the workstation, who sees every
+# process and, at /seen, a folder of yours.
+other_helper() {
+  local folder=$1
+  shift
+  podman run --rm --network=host --pid=host --user=4242:4242 --cap-drop=all --pull=never --security-opt=label=disable \
+    --volume="$state/s3helper:/s3helper:ro" --volume="$folder:/seen:ro" --entrypoint=/s3helper "$dns_image" "$@"
+}
+
+# credential <namespace>: writes what `service show` prints to files of the run's alone: for curl, for the registry's
+# clients, and the password alone, to look for it.
+credential() {
+  (
+    umask 077
+    cli service show registry --namespace "$1" --json >"$work/$1.json" || exit 1
+    jq -r '"user = \"\(.credential.user):\(.credential.password)\""' "$work/$1.json" >"$work/$1.curl"
+    jq -jr .credential.password "$work/$1.json" >"$work/$1.password"
+    mkdir -p "$work/$1.docker"
+    DOCKER_CONFIG=$work/$1.docker oras login --username "$(jq -r .credential.user "$work/$1.json")" --password-stdin \
+      "registry.$1.u$UID.autark8s.internal:$port" <"$work/$1.password" || exit 1
+    [[ $(wc -c <"$work/$1.password") -ge 20 ]]
+  )
+}
+
+# as_pusher and as_anyone <command...>: a registry's client with the first namespace's credential, or with none, and
+# no CA setting.
+as_pusher() { no_ca_env env DOCKER_CONFIG="$work/$a.docker" "$@"; }
+as_anyone() { no_ca_env env DOCKER_CONFIG="$work/no.docker" "$@"; }
+
+# answer <method> <path> [curl arguments...]: the status the first namespace's registry answers a request with.
+answer() {
+  local method=$1 path=$2
+  shift 2
+  no_ca_env curl -sS --max-time 60 -o /dev/null -w '%{http_code}' -X "$method" "$@" "https://$host$path"
+}
+
+# nobody_answer <method> <path> [curl arguments...]: the same, asked by the user nobody.
+nobody_answer() {
+  local method=$1 path=$2
+  shift 2
+  sudo -n -u nobody curl -sS --max-time 60 -o /dev/null -w '%{http_code}' -X "$method" "$@" "https://$host$path"
+}
+
+# refused_writes <status> <repository> <tag> <asker> [curl arguments...]: whether the registry answers every way to
+# write to a repository, and to delete from it, with a status.
+refused_writes() {
+  local want=$1 repository=$2 tag=$3 asker=$4 got
+  shift 4
+  got="$("$asker" POST "/v2/$repository/blobs/uploads/" "$@") $("$asker" POST "/v2/$repository/blobs/uploads/?mount=$empty&from=autark8s/tofu" "$@")"
+  got+=" $("$asker" PUT "/v2/$repository/manifests/$tag" -H 'Content-Type: application/vnd.oci.image.manifest.v1+json' --data-binary '{}' "$@")"
+  got+=" $("$asker" DELETE "/v2/$repository/manifests/$tag" "$@") $("$asker" DELETE "/v2/$repository/manifests/$empty" "$@")"
+  got+=" $("$asker" DELETE "/v2/$repository/blobs/$empty" "$@")"
+  echo "$got"
+  [[ $got == "$want $want $want $want $want $want" ]]
+}
+
+# catalog: the repositories it lists, in order; tags <repository>: a repository's tags.
+catalog() { no_ca_env curl -sSf --max-time 20 "https://$host/v2/_catalog?n=1000" | jq -r '.repositories[]' | sort; }
+tags() { no_ca_env curl -sSf --max-time 20 "https://$host/v2/$1/tags/list" | jq -r '.tags | sort | join(" ")'; }
+
+# digest <reference>: a manifest's digest, read without a credential.
+digest() { as_anyone oras manifest fetch --descriptor "$1" | jq -er .digest; }
+
+# signatures <reference>: the digests of a manifest's signatures, read without a credential.
+signatures() { as_anyone oras discover --format json "$1" | jq -er '[.referrers[] | select(.artifactType | startswith("application/vnd.dev.sigstore.bundle")) | .digest] | if . == [] then error("no signature") else join(" ") end'; }
+
+# pull <image>: whether podman pulls an image through the first namespace's registry, with no credential.
+pull() {
+  podman image rm --force --ignore "$host/$1" >/dev/null 2>&1
+  no_ca_env env REGISTRY_AUTH_FILE="$work/no.docker/config.json" podman pull --quiet "$host/$1"
+}
+
+# push_signed <reference>: pushes 4 MB as an artifact, and signs it with the throwaway key.
+push_signed() {
+  (cd "$work" && head -c 4000000 /dev/urandom >payload && as_pusher oras push --no-tty "$1" payload) || return 1
+  sign "$1"
+}
+
+# sign <reference>: signs an artifact with the throwaway key.
+sign() {
+  local at
+  at=$(digest "$1") || return 1
+  as_pusher env COSIGN_PASSWORD= cosign sign --yes --key "$work/cosign.key" --use-signing-config=false --tlog-upload=false "${1%:*}@$at"
+}
+
+# chain: every certificate the first namespace's registry sends, its own first; serial: that one's serial number.
+chain() { openssl s_client -connect "$at" -servername "registry.$za" -showcerts </dev/null 2>/dev/null | sed -n '/BEGIN CERT/,/END CERT/p'; }
+serial() { chain | openssl x509 -noout -serial; }
+
+# certified: whether it serves the whole chain, for its name alone.
+certified() {
+  local names
+  chain >"$work/chain.pem"
+  names=$(openssl x509 -in "$work/chain.pem" -noout -ext subjectAltName | tail -n +2 | tr -d ' ')
+  echo "$names; $(grep -c BEGIN "$work/chain.pem") certificates"
+  [[ $names == "DNS:registry.$za" && $(grep -c BEGIN "$work/chain.pem") == 3 ]]
+}
+
+# zot_pid [container]: the process of the first namespace's zot.
+zot_pid() { podman container inspect --format '{{.State.Pid}}' "${1:-$container}"; }
+
+# pull_soon <image>: whether an image is pulled within 45 seconds.
+pull_soon() {
+  local began=$SECONDS
+  pull "$1" && echo "$((SECONDS - began)) seconds" && ((SECONDS - began < 45))
+}
+
+# slowed <time>: delays what the first namespace sends outside, so that each round trip takes that much longer.
+slowed() { inside "$a" tc qdisc replace dev internet root netem delay "$1"; }
+
+# zot_log <seconds>: what the first namespace's zot logged in the last seconds, a JSON object a line.
+zot_log() { journalctl --user --no-pager -o cat -u "$container.service" --since "-$1s" | jq -cR 'fromjson? | objects'; }
+
+# answer_took <repository> <seconds>: whether zot took over that long for one good answer about a repository's images.
+answer_took() {
+  zot_log 600 | jq -r --arg path "/v2/$1/manifests/" 'select(.message == "HTTP API" and .statusCode == 200 and (.path | startswith($path))) | .latency' \
+    | awk -v least="$2" '{ print; s = 0; if ($0 ~ /m/) { split($0, t, "m"); s = t[1] * 60; $0 = t[2] } if (s + $0 > least) found = 1 } END { exit !found }'
+}
+
+# swept <repository> <store> <times>: whether zot swept a repository of a store that often since `short`.
+swept() {
+  local times
+  times=$(zot_log "$((SECONDS - short))" | jq -r .message | grep -cF "gc successfully completed for $2/$1")
+  echo "$times sweeps"
+  ((times >= $3))
+}
+
+# cut_off: takes the first namespace's way outside, and reconnected gives it back.
+cut_off() {
+  way_out=$(inside "$a" ip -4 route show default | sed 's/ proto.*//; s/ metric.*//')
+  [[ $way_out == default\ * ]] || return 1
+  # shellcheck disable=SC2086 # the route's words
+  inside "$a" ip route del $way_out && inside "$a" ip route add unreachable default
+}
+reconnected() {
+  # shellcheck disable=SC2086 # the route's words
+  inside "$a" ip route del unreachable default && inside "$a" ip route add $way_out
+}
+
+# listens_alone: whether its port on the gateway is the only one, TCP or UDP, the first namespace's zot listens on.
+listens_alone() {
+  local ports
+  ports=$(inside "$a" ss -H -l -n -t -u -p | awk -v "pid=pid=$(zot_pid)," 'index($0, pid) { print $1, $5 }') || return 1
+  echo "$ports"
+  [[ $ports == "tcp $at" ]]
+}
+
+# take_while_clients: another user listens at the registry's address and on every address of the workstation, while
+# clients connect to it and, to show that the listener takes what comes to it, to the loopback.
+take_while_clients() {
+  local taker answered=0 status
+  other_helper "$work" take 12 "$at" "0.0.0.0:$port" &
+  taker=$!
+  sleep 3
+  for _ in {1..20}; do
+    if [[ $(answer GET /v2/ --max-time 2) == 200 ]]; then answered=$((answered + 1)); fi
+  done
+  timeout 2 bash -c "</dev/tcp/127.0.0.1/$port"
+  wait "$taker"
+  status=$?
+  echo "$answered of 20 connections to $at were answered by the registry"
+  [[ $status == 0 && $answered == 20 ]]
+}
+
+# silent_on_password <what>: whether a place that shows something does not show the first namespace's password.
+silent_on_password() {
+  case $1 in
+    list) cli service ls --json && cli service ls ;;
+    journal) journalctl --user --no-pager -o cat --since "$began" ;;
+    container) podman container inspect "$container" ;;
+    unit) systemctl --user show "$container.service" ;;
+    processes) cat /proc/[0-9]*/cmdline "/proc/$(zot_pid)/environ" 2>/dev/null ;;
+    engine) cat "$state/engine.log" ;;
+    configuration) cat "$record/services/$a/registry/etc/"* ;;
+  esac >"$work/place"
+  [[ -s $work/place ]] && ! grep -aqF -f "$work/$a.password" "$work/place"
+}
+
+# answers: whether the first namespace's registry answers, within 30 seconds.
+answers() {
+  local deadline=$((SECONDS + 30))
+  until [[ $(answer GET /v2/ 2>/dev/null) == 200 ]]; do
+    ((SECONDS < deadline)) || return 1
+    sleep 0.5
+  done
+}
+
+# same_after <what>: it still has its credential, the platform's artifact with its signature, and a mirrored image.
+same_after() {
+  check "$1, it answers" answers
+  check "$1, its password is the same" test "$(service credential.password)" = "$(cat "$work/$a.password")"
+  check "$1, it takes it" test "$(answer GET /v2/ --config "$work/$a.curl")" = 200
+  check "$1, it holds the artifact" test "$(digest "$host/autark8s/kubernetes:$release")" = "$pushed"
+  check "$1, and its signature" test "$(signatures "$host/autark8s/kubernetes:$release")" = "$signed"
+  check "$1, and what was mirrored" test "$(tags registry.k8s.io/pause)" = 3.10
+}
+
+# short_times: has the running zot sweep every 10 seconds, and its mirrors keep an image 120 seconds, until the engine
+# writes its configuration again.
+short_times() {
+  local etc=$record/services/$a/registry/etc before
+  jq '.storage |= (.gcDelay = "1s" | .gcInterval = "10s" | .retention.delay = "1s"
+    | .subPaths[] |= (.gcDelay = "120s" | .gcInterval = "10s" | .retention.delay = "1s"
+      | .retention.policies[0] |= (.keepUntagged = {pulledWithin: "120s", pushedWithin: "120s"}
+        | .keepTags[0].pulledWithin = "120s" | .keepTags[0].pushedWithin = "120s")))' "$etc/config.json" >"$etc/config.new" \
+    && mv "$etc/config.new" "$etc/config.json" || return 1
+  before=$(zot_pid)
+  podman kill --signal=KILL "$container" || return 1
+  sleep 3
+  answers && [[ $(zot_pid) != "$before" ]]
+}
+
+# mirrored_on_disk: the tags the mirrors' files hold, which asks the registry for nothing.
+mirrored_on_disk() {
+  local file
+  while IFS= read -r file; do
+    jq -r --arg repository "$(dirname "${file#"$data"/*/}")" \
+      '.manifests[].annotations["org.opencontainers.image.ref.name"] // empty | "\($repository):\(.)"' "$file"
+  done < <(find "$data"/{docker.io,ghcr.io,quay.io,registry.k8s.io} -name index.json) | sort -u
+}
+
+# wait_until <seconds>: waits until that long after `short`, when the shortened times took effect.
+wait_until() { while ((SECONDS - short < $1)); do sleep 1; done; }
+
+# held_by <folder>: the KiB of a repository's blobs, 0 when it is gone.
+held_by() { du -sk "$1/blobs" 2>/dev/null | awk '{ print $1 } END { if (!NR) print 0 }'; }
+
+# starts_alone: whether zot, on the registry's files and with no network but its loopback, which is given the gateway's
+# address, serves what it holds.
+starts_alone() {
+  local etc=$record/services/$a/registry/etc name=registry-live-alone status=1 path
+  podman run --detach --rm --name "$name" --network=none --sysctl=net.ipv4.ip_nonlocal_bind=1 --user=0:0 --read-only --cap-drop=all --security-opt=no-new-privileges --pull=never \
+    --volume="$etc:/etc/zot:ro,Z" --volume="$data:/var/lib/registry:Z" --entrypoint=/usr/local/bin/zot-linux-amd64 "$zot_image" serve /etc/zot/config.json || return 1
+  podman unshare nsenter --net="/proc/$(zot_pid "$name")/ns/net" ip address add "${at%:*}/32" dev lo
+  for _ in {1..30}; do
+    sleep 1
+    path=registry.k8s.io/pause/manifests/3.10
+    [[ $(podman unshare nsenter --net="/proc/$(zot_pid "$name")/ns/net" curl -sk --max-time 30 -o /dev/null -w '%{http_code}' \
+      -H 'Accept: application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.index.v1+json' "https://$at/v2/$path") == 200 ]] \
+      && status=0 && break
+  done
+  podman rm --force "$name" >/dev/null
+  return "$status"
+}
+
+# refused_with <text> <command...>: whether a command fails and prints a text.
+refused_with() {
+  local code=$1 text
+  shift
+  ! text=$("$@" 2>&1) && echo "$text" && grep -q -- "$code" <<<"$text"
+}
+
+# resolves <name>: the address the workstation resolves a name to.
+resolves() { resolvectl query --cache=no --legend=no "$1" 2>/dev/null | awk '{ print $2; exit }'; }
+
+# server_reads <path>: the digest a server reads of a manifest through its gateway, by name, with the root alone.
+server_reads() {
+  on "$server_address" "curl -sSf --max-time 60 --cacert /root/root.pem -o /dev/null -D - -H 'Accept: */*' 'https://$host/v2/$1'" \
+    | tr -d '\r' | awk 'tolower($1) == "docker-content-digest:" { print $2 }'
+}
+
+# gone <namespace> <address:port>: whether nothing of a namespace's registry is left.
+gone() {
+  [[ -z $(systemctl --user list-units --all --no-legend "autark8s-dev-registry-$1.service") ]] || return 1
+  ! podman container exists "autark8s-dev-registry-$1" || return 1
+  [[ ! -e $record/services/$1/registry ]] || return 1
+  ! listens "$1" "$2"
+}
+
+on() {
+  local address=$1
+  shift
+  ssh -F /dev/null -i "$key" -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes -o ConnectTimeout=5 \
+    -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$work/known_hosts" -o GlobalKnownHostsFile=/dev/null -o LogLevel=ERROR "root@$address" "$@"
+}
+
+# wait_ssh <address>: waits up to four minutes for a server to answer SSH.
+wait_ssh() {
+  local deadline=$((SECONDS + 240))
+  until on "$1" true; do
+    ((SECONDS < deadline)) || return 1
+    sleep 3
+  done
+}
+
+# store_sums: the anchors of the trust store, and the sums of its bundles.
+store_sums() {
+  ls -1A "$anchors"
+  sha256sum /etc/pki/ca-trust/extracted/pem/{tls,email,objsign}-ca-bundle.pem
+}
+
+# images_left: the images pulled through the first namespace's registry that Podman holds, and their IDs.
+images_left() { podman image ls --format '{{.Repository}} {{.ID}}' | grep -F "$host/"; }
+
+left_behind() {
+  images_left
+  systemctl --user list-units --all --no-legend --plain 'autark8s-dev-registry-*' 'autark8s-dev-acme-*' 'autark8s-dev-dns-*' 'autark8s-dev-srv-*' | awk '{ print "unit " $1 }'
+  podman ps -a --format 'container {{.Names}}' --filter name='^autark8s-dev-'
+  networks_left
+  links_left
+  if [[ -e $binary ]]; then echo "$binary"; fi
+  find "$anchors" -name 'autark8s-dev-uid-*'
+  if [[ -e $state/state ]]; then echo "$state/state"; fi
+}
+
+cleanup() {
+  local status=$? name left
+  set +e
+  trap '' INT TERM PIPE
+  exec 1>&"$out" 2>&1
+  if [[ -e $record ]]; then
+    for name in "$a" "$b"; do
+      keep_engine && cli namespace rm "$name" >/dev/null 2>&1
+    done
+  fi
+  stop_engine
+  podman rm --force --ignore registry-live-alone >/dev/null
+  images_left | awk '{ print $2 }' | sort -u | xargs -r podman image rm --force >/dev/null 2>&1
+  rm -f "$engine_socket"
+  if [[ -n $made_server ]]; then systemctl --user stop "autark8s-dev-$made_server.service" 2>/dev/null; fi
+  if [[ -z $(networks_left) ]]; then
+    if $installed; then remove_daemon >"$state/remove.log" 2>&1 || say "the network daemon was not fully removed: $(cat "$state/remove.log")"; fi
+    remove_group
+    rm -rf "$state/state" "$work"
+  fi
+  store_sums >"$state/store-after"
+  check "the trust store is as before the run" diff "$state/store-before" "$state/store-after"
+  left=$(left_behind)
+  check "nothing is left behind" test -z "$left"
+  [[ -z $left ]] || sed 's/^/      /' <<<"$left"
+  sudo_fresh_stop
+  ((status == 0)) || say "the run ended early, with status $status"
+  say "$passed passed, $failed failed"
+  ((failed == 0 && status == 0)) || exit 1
+}
+
+[[ $EUID -ne 0 ]] || die "run it as yourself; it calls sudo where it needs root"
+[[ -x /usr/bin/update-ca-trust && -d $anchors ]] || die "this proof needs Fedora's trust store (update-ca-trust, $anchors)"
+for tool in go git zip oras flux cosign python3 curl jq openssl podman resolvectl sg tc systemd-socket-activate ss ssh ssh-keygen qemu-system-x86_64; do
+  command -v "$tool" >/dev/null || die "$tool is not installed"
+done
+[[ -r /dev/kvm && -w /dev/kvm ]] || die "KVM is not open to you: /dev/kvm"
+take_live_lock
+$replace || refuse_installed
+for unit in autark8s-dev-engined.socket autark8s-dev-engined.service; do
+  ! systemctl --user is-active --quiet "$unit" || die "$unit is active, and this run starts an engine of its own on its socket: systemctl --user stop $unit"
+done
+! pgrep -x autark8s-dev-en >/dev/null || die "an engine runs: this run starts one of its own on its socket"
+[[ -z $(networks_left) ]] || die "networks of yours exist ($(networks_left | paste -sd' ')): remove them first"
+! compgen -G "$anchors/autark8s-dev-uid-*" >/dev/null || die "a root of the dev platform is already in the trust store"
+
+mkdir -p "$state" && rm -rf "$state/state" "$work" "$state/engine.log" && mkdir -m 0700 "$work" || die "$state could not be made"
+mkdir "$work/no.docker" && echo '{}' >"$work/no.docker/config.json"
+git -C "$root" rev-parse -q --verify "refs/tags/$release^{commit}" >/dev/null || die "$release is not a tag here: git fetch --tags"
+server_image=${SERVER_IMAGE:-}
+[[ -n $server_image ]] || server_image=$(fetch_debian) || die "Debian's cloud image could not be fetched and checked"
+for needed in "$dns_image" "$acme_image" "$zot_image"; do
+  podman image exists "$needed" || podman pull --quiet "$needed" >/dev/null || die "$needed could not be pulled"
+done
+ssh-keygen -q -t ed25519 -N '' -C registry-live -f "$key" || die "ssh-keygen failed"
+(cd "$work" && COSIGN_PASSWORD='' cosign generate-key-pair >/dev/null 2>&1) || die "cosign made no key"
+say "building the network daemon, the engine, the CLI and the helper"
+(cd "$module" && go build -o "$state/" ./cmd/autark8s-dev-netd ./cmd/autark8s-dev-engined ./cmd/autark8s-dev \
+  && CGO_ENABLED=0 go build -o "$state/" ./tests/s3-live/s3helper) || die "the build failed"
+store_sums >"$state/store-before"
+began=$(date '+%Y-%m-%d %H:%M:%S')
+# The digest of the empty JSON object, which every client's push holds as a blob.
+empty=sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a
+
+say "sudo is needed to install the network daemon"
+sudo_fresh || die "sudo refused"
+exec {out}>&1
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+install_daemon || die "the network daemon was not installed"
+start_engine || die "the engine was not started"
+
+say "two namespaces, and no registry"
+run "create $a" namespace create "$a" --gateway "$a_gateway"
+run "create $b" namespace create "$b" --gateway "$b_gateway"
+refuses "$a has no registry" cli service show registry --namespace "$a"
+refuses "nor an ACME service" cli service show acme --namespace "$a"
+other_helper "$work" ports "${a_gateway%/*}" >"$work/ports-before"
+gate "the namespaces"
+
+say "the registry, started on demand"
+run "start $a's registry" service start registry --namespace "$a"
+check "it says that it made the ACME service" grep 'had no acme service: this start made it too' <<<"$(<"$state/last.log")"
+check "the ACME service runs" unit_active acme "$a"
+check "registry.$za is at the gateway" test "$(resolves "registry.$za")" = "${a_gateway%/*}"
+check "its credential is read, and it takes it" credential "$a"
+check "service show prints its endpoint" test "$(service endpoint)" = "https://$host"
+check "it is listed as running" test "$(service state)" = running
+check "its certificate is for its name alone, with the chain below the root" certified
+detail
+run "its root is read" ca show
+cli ca show >"$work/root.pem"
+check "the chain leads to it" openssl verify -purpose sslserver -CAfile "$work/root.pem" -untrusted "$work/chain.pem" "$work/chain.pem"
+check "a zone at its name is refused" refused_with "names the namespace's registry service" cli zone add registry --namespace "$a"
+gate "the registry's start"
+
+say "the platform's artifacts, with the system trust store alone"
+check "the platform's $release is pushed as a release pushes it" as_pusher "$root/scripts/publish-oci" push "$release" "$host/autark8s"
+refs=$(grep "^$host/" "$state/last.log")
+# shellcheck disable=SC2086 # one reference a word
+check "and given its version" as_pusher "$root/scripts/publish-oci" tag "$release" $refs
+pushed=$(digest "$host/autark8s/kubernetes:$release")
+check "cosign signs it with a throwaway key" sign "$host/autark8s/kubernetes:$release"
+signed=$(signatures "$host/autark8s/kubernetes:$release")
+check "flux pulls it without a credential" as_anyone flux pull artifact "oci://$host/autark8s/kubernetes:$release" --output "$(mkdir "$work/pulled" && echo "$work/pulled")"
+check "it is the platform's" test -e "$work/pulled/cluster/kustomization.yaml"
+check "oras pulls the modules" as_anyone oras pull --output "$work/pulled" "$host/autark8s/tofu:$release"
+check "its signature is listed without a credential" test -n "$signed"
+check "and cosign verifies it" as_anyone cosign verify --key "$work/cosign.pub" --insecure-ignore-tlog "$host/autark8s/kubernetes@$pushed"
+check "a published release is copied in with its signature" as_pusher oras cp --no-tty -r "ghcr.io/a-h-i/autark8s/kubernetes:$release" "$host/copied/kubernetes:$release"
+check "its digest is the release's" test "$(digest "$host/copied/kubernetes:$release")" = "$(digest "ghcr.io/a-h-i/autark8s/kubernetes:$release")"
+check "its signature is the release's" test "$(signatures "$host/copied/kubernetes:$release")" = "$(signatures "ghcr.io/a-h-i/autark8s/kubernetes:$release")"
+gate "the platform's artifacts"
+
+say "the mirrors"
+for image in "${mirrored[@]}"; do
+  check "podman pulls $image through its mirror" pull "$image"
+  check "the registry holds it" grep -qxF "${image%:*}" <<<"$(catalog)"
+done
+check "an image by its digest" pull "$k8s_pinned"
+for image in "${mirrored[@]}"; do
+  repository=${image%:*} tag=${image##*:}
+  check "with the credential, nothing is written under $repository" refused_writes 403 "$repository" "$tag" answer --config "$work/$a.curl"
+done
+check "nor at a mirror's own path" refused_writes 403 docker.io latest answer --config "$work/$a.curl"
+check "oras pushes nothing over a mirrored image" refused_with "denied" as_pusher oras cp --no-tty "$host/autark8s/tofu:$release" "$host/$k8s_image"
+gate "the mirrors"
+
+say "what is refused"
+(umask 077 && printf 'user = "%s:wrong"\n' "$(service credential.user)" >"$work/wrong.curl")
+for repository in autark8s/tofu registry.k8s.io/pause another; do
+  check "without a credential, nothing is written to $repository" refused_writes 401 "$repository" "$release" answer
+  check "nor with a wrong one" refused_writes 401 "$repository" "$release" answer --config "$work/wrong.curl"
+  check "nor by the user nobody" refused_writes 401 "$repository" "$release" nobody_answer
+done
+check "oras pushes nothing without a credential" refused_with "authentication required\|credential" as_anyone oras cp --no-tty "$host/autark8s/tofu:$release" "$host/another:1"
+check "the artifacts are there" test "$(digest "$host/autark8s/kubernetes:$release")" = "$pushed"
+refuses "plain HTTP" curl -sSf --max-time 5 "http://$at/v2/"
+
+say "another user of the workstation"
+other_helper "$work" ports "${a_gateway%/*}" >"$work/ports-after"
+check "the gateway answers on the ACME service's port and on $port, and on no other new one" \
+  test "$(comm -13 <(sort "$work/ports-before") <(sort "$work/ports-after") | sort -n | paste -sd' ')" = "$port 8443"
+check "zot listens on $at alone" listens_alone
+detail
+check "they cannot bind $at" refused_with "cannot assign requested address" other_helper "$work" bind "$at"
+detail
+check "listening there all the same, and on every address, they get none of its connections" take_while_clients
+detail
+check "you can read its configuration" "$state/s3helper" read "$record/services/$a/registry/etc"
+for folder in "$record/services/$a/registry/etc" "$data" "$record"; do
+  check "they cannot read ${folder#"${record%/*}"/}" refused_with "permission denied" other_helper "$folder" read /seen
+done
+for file in environ maps root/etc/zot; do
+  check "nor its process's $file" refused_with "permission denied" other_helper "$work" read "/proc/$(zot_pid)/$file"
+done
+check "the catalog and the health paths are open" test "$(for path in /v2/_catalog /livez /readyz /startupz; do nobody_answer GET "$path"; done)" = 200200200200
+check "its metrics, search and management are not there" \
+  test "$(for path in /metrics /v2/_zot/ext/search /v2/_zot/ext/mgmt /; do nobody_answer GET "$path"; done)" = 404404404404
+check "its profiles are refused without a credential" test "$(for path in "${profiles[@]}"; do nobody_answer GET "/v2/_zot/pprof/$path"; done)" = 401401401401401
+check "and with the credential" test "$(for path in "${profiles[@]}"; do answer GET "/v2/_zot/pprof/$path" --config "$work/$a.curl"; done)" = 403403403403403
+check "service show does tell the password" grep -qF -f "$work/$a.password" "$work/$a.json"
+for place in list journal container unit processes engine configuration; do
+  check "the password is not in: $place" silent_on_password "$place"
+done
+
+say "nothing outside in reach"
+check "$a loses its way outside" cut_off
+check "it has no way to an address outside" refused_with "No route to host" inside "$a" ip route get 1.1.1.1
+check "nor over IPv6" refused_with "unreachable" inside "$a" ip -6 route get 2606:4700::1111
+for image in "${mirrored[@]}"; do check "podman pulls $image again within 45 seconds" pull_soon "$image"; done
+check "and the one by its digest" pull_soon "$k8s_pinned"
+refuses "an image it does not hold" pull registry.k8s.io/pause:3.9
+check "what was pushed is pulled" as_anyone oras pull --output "$work/pulled" "$host/autark8s/tofu:$release"
+
+say "restarts"
+run "stop the registry" service stop registry --namespace "$a"
+refuses "it does not listen" listens "$a" "$at"
+check "zot starts and serves a mirrored image with no network" starts_alone
+check "$a has its way outside again" reconnected
+run "start it" service start registry --namespace "$a"
+same_after "after its own restart"
+check "it reaches the mirrored registries again" pull registry.k8s.io/pause:3.9
+before=$(zot_pid)
+check "zot is killed" podman kill --signal=KILL "$container"
+sleep 3
+check "it answers" answers
+check "it is another process" test "$(zot_pid)" != "$before"
+check "the credential is the same" test "$(answer GET /v2/ --config "$work/$a.curl")" = 200
+check "a round trip outside takes 1.5 seconds more" slowed 1500ms
+check "an image it does not hold is looked up" digest "$host/$slow_lookup"
+check "which took over 10 seconds" answer_took "${slow_lookup%:*}" 10
+check "a round trip takes 0.6 seconds more" slowed 600ms
+check "podman pulls an image it does not hold" pull "$slow_image"
+check "for which one answer took over a minute" answer_took "${slow_image%:*}" 60
+check "its network is as fast as before" slowed 0ms
+run "stop the DNS service" service stop dns --namespace "$a"
+check "the registry runs on" unit_active registry "$a"
+check "and looks up an image it does not hold" test "$(answer GET /v2/registry.k8s.io/pause/manifests/3.8 --resolve "$host:${a_gateway%/*}" -H 'Accept: */*')" = 200
+run "start the DNS service" service start dns --namespace "$a"
+check "it holds the three tags of pause" test "$(tags registry.k8s.io/pause)" = "3.10 3.8 3.9"
+
+say "what is dropped, with the times shortened"
+check "a signed artifact is pushed" push_signed "$host/scratch/signed:1"
+check "it takes space" test "$(held_by "$data/pushed/scratch/signed")" -gt 3000
+check "its tag is deleted with the credential" test "$(answer DELETE /v2/scratch/signed/manifests/1 --config "$work/$a.curl")" = 202
+refuses "it is not pulled any more" digest "$host/scratch/signed:1"
+check "zot takes the shortened times" short_times
+short=$SECONDS
+check "an image is only looked up" digest "$host/$looked_up"
+wait_until 45
+check "its repository was swept three times" swept "${looked_up%:*}" /var/lib/registry/quay.io 3
+check "it is kept, asked for by no one" grep -qxF "$looked_up" <<<"$(mirrored_on_disk)"
+check "one mirrored image is pulled, once" pull "$k8s_image"
+wait_until 150
+check "the mirrors dropped every other one" test "$(mirrored_on_disk)" = "$k8s_image"
+check "with its files" test -z "$(find "$data"/{docker.io,ghcr.io,quay.io} -path '*/blobs/*' -type f)"
+check "the deleted artifact's space came back, and its signature's" test "$(held_by "$data/pushed/scratch/signed")" = 0
+check "and the one pulled by its digest" test ! -e "$data/registry.k8s.io/registry.k8s.io/pause/blobs/sha256/${k8s_pinned#*@sha256:}"
+check "a dropped image is fetched again" pull "$docker_image"
+run "the engine starts it with its own times" service start registry --namespace "$a"
+same_after "after the sweeps"
+gate "the sweeps"
+
+say "its network made again, and its certificate"
+check "what holds the network is killed behind the engine" end_network "$a"
+refuses "the registry stopped with it" unit_active registry "$a"
+run "namespace up makes it again" namespace up "$a"
+same_after "after its network was made again"
+served=$(serial) before=$(zot_pid)
+run "start it again" service start registry --namespace "$a"
+check "it keeps its certificate and its process" test "$(serial) $(zot_pid)" = "$served $before"
+check "the engine stops" stop_engine
+check "its certificate is forgotten" python3 -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute("DELETE FROM certificates"); c.commit()' "$record/engine.db"
+run "start the running registry" service start registry --namespace "$a"
+check "it serves a new certificate" test "$(serial)" != "$served"
+check "in the same process" test "$(zot_pid)" = "$before"
+check "with the chain below the root" certified
+same_after "with its new certificate"
+run "remove the ACME service" service rm acme --namespace "$a"
+check "the registry answers without it" answers
+
+say "the second namespace"
+run "start $b's registry" service start registry --namespace "$b"
+check "its credential is read, and it takes it" credential "$b"
+refuses "its password is another" cmp "$work/$a.password" "$work/$b.password"
+check "it holds nothing" test "$(no_ca_env curl -sSf "https://registry.$zb:$port/v2/_catalog" | jq -c .repositories)" = "[]"
+check "its credential is refused by $a's" refused_writes 401 autark8s/tofu "$release" answer --config "$work/$b.curl"
+
+say "a server of $a"
+keep_engine
+made_server=$(cli server create --namespace "$a" --name registry-live --image "$(realpath -- "$server_image")" --memory-mib 2048 --cpus 2 \
+  --drive type=nvme,capacity_gib=8 --mac 52:54:00:ac:3e:03 --address "$server_address" --ssh-key "$key.pub" --json | jq -er .id)
+check "it is created" test -n "$made_server"
+check "it answers SSH" wait_ssh "$server_address"
+on "$server_address" 'cat >/root/root.pem' <"$work/root.pem"
+check "it reads the artifact by name through its gateway" test "$(server_reads "autark8s/kubernetes/manifests/$release")" = "$pushed"
+check "and an image through a mirror" test -n "$(server_reads registry.k8s.io/pause/manifests/3.10)"
+run "it is removed" server rm "$made_server"
+made_server=''
+
+say "removing"
+run "remove the registry" service rm registry --namespace "$a"
+check "its unit, container, files and listener are gone" gone "$a" "$at"
+check "its name does not resolve" test -z "$(resolves "registry.$za")"
+run "start it again" service start registry --namespace "$a"
+check "it holds nothing" test "$(no_ca_env curl -sSf --resolve "$host:${a_gateway%/*}" "https://$host/v2/_catalog" | jq -c .repositories)" = "[]"
+check "it has another password" test "$(service credential.password)" != "$(cat "$work/$a.password")"
+run "remove $a" namespace rm "$a"
+check "its registry is gone" gone "$a" "$at"
+check "its folder is gone" test ! -e "$record/services/$a"
+check "$b's registry still answers" no_ca_env curl -sSf -o /dev/null "https://registry.$zb:$port/v2/"
+run "remove $b" namespace rm "$b"
+check "its registry is gone" gone "$b" "${b_gateway%/*}:$port"
+run "ca rm" ca rm

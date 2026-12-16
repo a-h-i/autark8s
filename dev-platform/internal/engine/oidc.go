@@ -65,16 +65,15 @@ func oidcIssuerURL(suffix string) string {
 	return fmt.Sprintf("https://%s:%d/%s", oidcName(suffix), OIDCPort, oidcIssuer)
 }
 
-// oidcContainer runs the mock server with its image's own command, on a network of its own that brings it the OIDC port
-// alone.
-func oidcContainer(folder string, ns namespaceRecord) Container {
+// oidcContainer runs the mock server with its image's own command, listening on one address alone.
+func oidcContainer(at netip.AddrPort, folder string) Container {
 	return Container{
 		Image:  OIDCImage,
 		Mounts: []Mount{{Host: filepath.Join(folder, "etc"), Path: oidcConfDir, ReadOnly: true}},
-		Env:    []string{"JSON_CONFIG_PATH=" + oidcConfDir + "/" + oidcConfigFile, fmt.Sprintf("SERVER_PORT=%d", OIDCPort)},
+		Env: []string{"JSON_CONFIG_PATH=" + oidcConfDir + "/" + oidcConfigFile, "SERVER_HOSTNAME=" + at.Addr().String(),
+			fmt.Sprintf("SERVER_PORT=%d", at.Port())},
 		Command: []string{"java", "--sun-misc-unsafe-memory-access=allow", "-cp", "@/app/jib-classpath-file",
 			"no.nav.security.mock.oauth2.StandaloneMockOAuth2ServerKt"},
-		Network: &OwnNetwork{TCP: []netip.AddrPort{oidcAddress(ns)}},
 	}
 }
 
@@ -255,7 +254,7 @@ func (e *Engine) oidcUp(ctx context.Context, ns namespaceRecord, rec serviceReco
 		return err
 	}
 	server := OIDCServer{At: oidcAddress(ns), Name: oidcName(e.suffix(ns.Name)), Root: ca.Root}
-	_, err = e.unitUp(ctx, unit, oidcContainer(folder, ns), []netip.AddrPort{server.At}, restart,
+	_, err = e.unitUp(ctx, ns.Name, protocol.ServiceOIDC, oidcContainer(server.At, folder), restart,
 		func(ctx context.Context) error { return e.services.OIDC.Ready(ctx, server, &key.PublicKey) })
 	return err
 }

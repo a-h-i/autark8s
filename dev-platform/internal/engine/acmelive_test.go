@@ -39,7 +39,7 @@ func TestLiveCertificates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := New(store, protocol.NewNetClient(protocol.NetSocket), NewSysfs(), ServerHost{}, NewServiceHost(dir, filepath.Dir(socket)))
+	e := New(store, protocol.NewNetClient(protocol.NetSocket), NewSysfs(), HeldInsides{}, ServerHost{}, NewServiceHost(dir, filepath.Dir(socket)))
 	ns, err := e.recorded(ctx, name)
 	if err != nil {
 		t.Fatal(err)

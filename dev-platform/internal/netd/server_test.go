@@ -7,24 +7,34 @@ package netd
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"log"
-	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
-	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
+	"github.com/a-h-i/autark8s/dev-platform/internal/iproute"
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
-	"sync"
 )
+
+// afterItsRequest tells the race detector that a request is handled after it was sent: it follows read and not recvmsg.
+func afterItsRequest(handler http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = os.ReadFile("/proc/self/comm")
+		handler.ServeHTTP(w, r)
+	})
+}
 
 // serving runs the daemon's server, with its limits but the idle time, on a socket of the test's own.
 func serving(t *testing.T, sys System, idle time.Duration) string {
@@ -39,71 +49,108 @@ func serving(t *testing.T, sys System, idle time.Duration) string {
 	limits := DefaultLimits
 	limits.Idle = idle
 	ctx, cancel := context.WithCancel(context.Background())
-	go func() { _ = Serve(ctx, listener, NewHandler(NewManager(sys)), limits) }()
+	go func() { _ = Serve(ctx, listener, afterItsRequest(NewHandler(NewManager(sys))), limits) }()
 	t.Cleanup(cancel)
 	return socket
 }
 
-func TestTheRequestsOverTheSocket(t *testing.T) {
-	sys := newFakeSystem()
-	socket := serving(t, sys, time.Minute)
-	client := protocol.NewNetClient(socket)
-	ctx := context.Background()
+// ownNetNS is a network namespace of the user running the test, held by a process that ends with it.
+func ownNetNS(t *testing.T) *os.File {
+	t.Helper()
+	cmd := exec.Command("sleep", "60")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Cloneflags: syscall.CLONE_NEWUSER | syscall.CLONE_NEWNET, Pdeathsig: syscall.SIGKILL}
+	if err := cmd.Start(); err != nil {
+		t.Skipf("this machine gives a user no network namespace: %v", err)
+	}
+	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	file, err := os.Open(filepath.Join("/proc", strconv.Itoa(cmd.Process.Pid), "ns", "net"))
+	must(t, err)
+	t.Cleanup(func() { _ = file.Close() })
+	return file
+}
 
-	network, err := client.CreateNetwork(ctx, 0, networkSpec("198.51.100.1/24"))
-	must(t, err)
-	if network.Name != "a8s0" {
-		t.Errorf("the network is %+v", network)
+func TestTheLinkRequestsOverTheSocket(t *testing.T) {
+	sys := newFakeSystem()
+	client := protocol.NewNetClient(serving(t, sys, time.Minute))
+	ctx, uid := context.Background(), uint32(os.Getuid())
+	netns := ownNetNS(t)
+	for range 2 {
+		link, err := client.MakeLink(ctx, "dev", netns, linkSpec("198.51.100.1/24"))
+		must(t, err)
+		if link.Name != "a8s0" || link.Suffix != protocol.NamespaceSuffix("dev", uid) {
+			t.Errorf("the link is %+v", link)
+		}
 	}
-	uplink, err := client.CreateUplink(ctx, 0, 1)
-	must(t, err)
-	if want := (protocol.Uplink{Network: 0, Host: 1, Name: "a8s0-h1", UID: uint32(os.Getuid())}); uplink != want {
-		t.Errorf("the uplink is %+v, want %+v: its user comes from the socket's peer", uplink, want)
+	var held syscall.Stat_t
+	must(t, syscall.Fstat(int(netns.Fd()), &held))
+	if owner, _ := protocol.ParseLinkAlias(sys.links["a8s0"].Alias); owner != (protocol.LinkOwner{UID: uid, Namespace: "dev", NetNS: held.Ino}) {
+		t.Errorf("the link is marked %+v", owner)
 	}
-	vswitch, err := client.CreateVSwitch(ctx, 0, 4000, vswitchSpec("192.0.2.1/29"))
-	must(t, err)
-	if vswitch.Name != "a8s0.4000" {
-		t.Errorf("the vSwitch is %+v", vswitch)
-	}
-	must(t, client.Attach(ctx, 0, 4000, 1))
-	if !reflect.DeepEqual(sys.portVLANs["a8s0-h1"], []int{4000}) {
-		t.Errorf("after attaching, the tap carries %v", sys.portVLANs)
-	}
-	must(t, client.Detach(ctx, 0, 4000, 1))
-	if len(sys.portVLANs["a8s0-h1"]) != 0 {
-		t.Errorf("after detaching, the tap carries %v", sys.portVLANs)
-	}
-	route, err := client.RouteNames(ctx, 0, namesSpec("dev", "198.51.100.1:5354"))
-	must(t, err)
-	if want := protocol.NamespaceSuffix("dev", uint32(os.Getuid())); route.Suffix != want {
-		t.Errorf("the route is %+v", route)
-	}
-	_, err = client.CreateNetwork(ctx, 0, networkSpec("198.51.100.1/24", "203.0.113.1/26"))
-	must(t, err)
-	_, err = client.CreateNetwork(ctx, 0, networkSpec("198.51.100.1/24"))
-	must(t, err)
-	if got := sys.links["a8s0"].Addresses; !reflect.DeepEqual(got, prefixes("198.51.100.1/24")) {
-		t.Errorf("after the gateway's removal, the bridge holds %v", got)
-	}
-	must(t, client.RemoveNames(ctx, 0))
-	if _, routed := sys.routing["a8s0"]; routed {
-		t.Errorf("after removing the names, the bridge routes %+v", sys.routing["a8s0"])
-	}
-	must(t, client.RemoveVSwitch(ctx, 0, 4000))
-	must(t, client.RemoveUplink(ctx, 0, 1))
-	if names := slices.Collect(maps.Keys(sys.links)); !reflect.DeepEqual(names, []string{"a8s0"}) {
-		t.Errorf("after removing the vSwitch and the uplink, the links are %v", names)
-	}
-	must(t, client.RemoveNetwork(ctx, 0))
+	must(t, client.RemoveLink(ctx, "dev"))
+	must(t, client.RemoveLink(ctx, "dev"))
 	if len(sys.links) != 0 {
 		t.Errorf("links left after removal: %v", sys.links)
 	}
 }
 
-func TestARefusalReachesTheClientAsItsCode(t *testing.T) {
+func TestOnlyADescriptorOfAUsersOwnNetworkNamespaceMakesALink(t *testing.T) {
+	sys := newFakeSystem()
+	client := protocol.NewNetClient(serving(t, sys, time.Minute))
+	open := func(path string) *os.File {
+		file, err := os.Open(path)
+		must(t, err)
+		t.Cleanup(func() { _ = file.Close() })
+		return file
+	}
+	disguised := filepath.Join(t.TempDir(), "net:[4026531840]")
+	must(t, os.WriteFile(disguised, nil, 0o600))
+	read, write, err := os.Pipe()
+	must(t, err)
+	defer read.Close()
+	defer write.Close()
+	for name, file := range map[string]*os.File{
+		"the workstation's own": open("/proc/self/ns/net"), "a user namespace": open("/proc/self/ns/user"),
+		"a file with a namespace's name": open(disguised), "a folder": open(t.TempDir()), "a pipe": read,
+	} {
+		_, err := client.MakeLink(context.Background(), "dev", file, linkSpec("198.51.100.1/24"))
+		t.Run(name, func(t *testing.T) { wantError(t, err, protocol.CodeRefused, "not a network namespace of yours") })
+	}
+	_, err = client.MakeLink(context.Background(), "dev", nil, linkSpec("198.51.100.1/24"))
+	wantError(t, err, protocol.CodeInvalid, "without the descriptor")
+	if len(sys.links) != 0 {
+		t.Errorf("links were made: %v", sys.links)
+	}
+}
+
+// openFiles counts the descriptors this process, which is the daemon too, holds.
+func openFiles(t *testing.T) int {
+	t.Helper()
+	entries, err := os.ReadDir("/proc/self/fd")
+	must(t, err)
+	return len(entries)
+}
+
+func TestTheDaemonKeepsNoDescriptorItWasSent(t *testing.T) {
 	socket := serving(t, newFakeSystem(), time.Minute)
-	_, err := protocol.NewNetClient(socket).CreateNetwork(context.Background(), 0, networkSpec("8.8.8.1/24"))
-	wantError(t, err, protocol.CodeRefused, "outside the private and documentation ranges")
+	file, err := os.Open("/proc/self/ns/net")
+	must(t, err)
+	defer file.Close()
+	before := openFiles(t)
+	for range 20 {
+		conn, err := net.Dial("unix", socket)
+		must(t, err)
+		rights := syscall.UnixRights(int(file.Fd()), int(file.Fd()))
+		for range 3 {
+			_, _, err = conn.(*net.UnixConn).WriteMsgUnix([]byte("G"), rights, nil)
+			must(t, err)
+		}
+		must(t, conn.Close())
+	}
+	for deadline := time.Now().Add(5 * time.Second); openFiles(t) > before; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d descriptors are open, %d before the requests", openFiles(t), before)
+		}
+	}
 }
 
 func TestTheServerTakesNothingButItsRequests(t *testing.T) {
@@ -118,15 +165,15 @@ func TestTheServerTakesNothingButItsRequests(t *testing.T) {
 		status                   int
 		reason                   string
 	}{
-		{name: "reading a network", method: "GET", path: "/v1/networks/0", status: http.StatusMethodNotAllowed},
-		{name: "changing an uplink", method: "PATCH", path: "/v1/networks/0/uplinks/1", status: http.StatusMethodNotAllowed},
-		{name: "another version", method: "PUT", path: "/v2/networks/0", body: `{}`, status: http.StatusNotFound},
-		{name: "a path beside the requests", method: "PUT", path: "/v1/commands", body: `{}`, status: http.StatusNotFound},
-		{name: "a name where a number goes", method: "PUT", path: "/v1/networks/a8s0", body: `{"gateways":["198.51.100.1/24"]}`, status: http.StatusBadRequest, reason: "not a number"},
-		{name: "a number written another way", method: "PUT", path: "/v1/networks/+0", body: `{"gateways":["198.51.100.1/24"]}`, status: http.StatusBadRequest, reason: "not a number"},
-		{name: "a field the request does not have", method: "PUT", path: "/v1/networks/0", body: `{"gateways":["198.51.100.1/24"],"name":"eth0"}`, status: http.StatusBadRequest, reason: "unknown field"},
-		{name: "a gateway that is not an address", method: "PUT", path: "/v1/networks/0", body: `{"gateways":["eth0; reboot"]}`, status: http.StatusBadRequest, reason: "the request's body"},
-		{name: "no body", method: "PUT", path: "/v1/networks/0", status: http.StatusBadRequest, reason: "the request's body"},
+		{name: "reading a link", method: "GET", path: "/v1/links/dev", status: http.StatusMethodNotAllowed},
+		{name: "every link", method: "DELETE", path: "/v1/links/", status: http.StatusNotFound},
+		{name: "an earlier build's network", method: "PUT", path: "/v1/networks/0", body: `{"gateways":["198.51.100.1/24"]}`, status: http.StatusNotFound},
+		{name: "an earlier build's uplink", method: "PUT", path: "/v1/networks/0/uplinks/1", status: http.StatusNotFound},
+		{name: "another version", method: "PUT", path: "/v2/links/dev", body: `{}`, status: http.StatusNotFound},
+		{name: "a field the request does not have", method: "PUT", path: "/v1/links/dev", body: `{"gateways":["198.51.100.1/24"],"name":"eth0"}`, status: http.StatusBadRequest, reason: "unknown field"},
+		{name: "a gateway that is not an address", method: "PUT", path: "/v1/links/dev", body: `{"gateways":["eth0; reboot"]}`, status: http.StatusBadRequest, reason: "the request's body"},
+		{name: "a body over 64 KiB", method: "PUT", path: "/v1/links/dev", body: strings.Repeat(" ", 64<<10) + "{}", status: http.StatusBadRequest, reason: "the request's body"},
+		{name: "no body", method: "PUT", path: "/v1/links/dev", status: http.StatusBadRequest, reason: "the request's body"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -144,15 +191,10 @@ func TestTheServerTakesNothingButItsRequests(t *testing.T) {
 }
 
 func TestARequestWithNoKnownCallerIsRefused(t *testing.T) {
-	sys := newFakeSystem()
 	recorder := httptest.NewRecorder()
-	request := httptest.NewRequest("PUT", "/v1/networks/0", strings.NewReader(`{"gateways":["198.51.100.1/24"]}`))
-	NewHandler(NewManager(sys)).ServeHTTP(recorder, request)
+	NewHandler(NewManager(newFakeSystem())).ServeHTTP(recorder, httptest.NewRequest("DELETE", "/v1/links/dev", nil))
 	if recorder.Code != http.StatusForbidden || !strings.Contains(recorder.Body.String(), "the caller's user is not known") {
 		t.Errorf("got HTTP %d %s", recorder.Code, recorder.Body)
-	}
-	if len(sys.links) != 0 {
-		t.Errorf("links were made: %v", sys.links)
 	}
 }
 
@@ -160,7 +202,7 @@ func TestALogLineCannotBeForgedThroughThePath(t *testing.T) {
 	var logged bytes.Buffer
 	log.SetOutput(&logged)
 	defer log.SetOutput(os.Stderr)
-	request := httptest.NewRequest("GET", "/x%0APUT%20/v1/networks/0%20uid=0:%20200", nil)
+	request := httptest.NewRequest("GET", "/x%0APUT%20/v1/links/dev%20uid=0:%20200", nil)
 	NewHandler(NewManager(newFakeSystem())).ServeHTTP(httptest.NewRecorder(), request)
 	if lines := strings.Count(logged.String(), "\n"); lines != 1 {
 		t.Errorf("one request logged %d lines:\n%s", lines, logged.String())
@@ -169,34 +211,25 @@ func TestALogLineCannotBeForgedThroughThePath(t *testing.T) {
 
 func TestACallerThatLeavesDoesNotCutItsRequestShort(t *testing.T) {
 	sys := newFakeSystem()
-	entered, release := make(chan struct{}), make(chan struct{})
-	socket := serving(t, sys, time.Minute)
-	client := protocol.NewNetClient(socket)
-	ctx := context.Background()
-	_, err := client.CreateNetwork(ctx, 0, protocol.NetworkSpec{Gateways: prefixes("198.51.100.1/24")})
+	entered, release, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	uid := uint32(os.Getuid())
+	_, err := NewManager(sys).MakeLink(context.Background(), uid, "dev", NetNS{Inode: 7, Owner: uid}, linkSpec("198.51.100.1/24"))
 	must(t, err)
-	_, err = client.CreateUplink(ctx, 0, 1)
-	must(t, err)
-	var once sync.Once
 	sys.before = func(ctx context.Context, _ string) error {
-		once.Do(func() {
-			close(entered)
-			<-release
-		})
-		return ctx.Err()
+		close(entered)
+		<-release
+		done <- ctx.Err()
+		return nil
 	}
-
-	conn, err := net.Dial("unix", socket)
+	conn, err := net.Dial("unix", serving(t, sys, time.Minute))
 	must(t, err)
-	_, err = conn.Write([]byte("DELETE /v1/networks/0 HTTP/1.1\r\nHost: autark8s-dev\r\n\r\n"))
+	_, err = conn.Write([]byte("DELETE /v1/links/dev HTTP/1.1\r\nHost: autark8s-dev\r\n\r\n"))
 	must(t, err)
 	<-entered
 	must(t, conn.Close())
 	time.Sleep(200 * time.Millisecond)
 	close(release)
-
-	_, err = client.CreateUplink(ctx, 0, 2)
-	wantError(t, err, protocol.CodeNotFound, "network 0 does not exist")
+	must(t, <-done)
 }
 
 func TestTheDaemonClosesAConnectionOverItsCap(t *testing.T) {
@@ -205,7 +238,7 @@ func TestTheDaemonClosesAConnectionOverItsCap(t *testing.T) {
 		conn, err := net.Dial("unix", socket)
 		must(t, err)
 		defer conn.Close()
-		_, err = conn.Write([]byte("PUT /v1/networks/0 HTTP/1.1\r\n"))
+		_, err = conn.Write([]byte("PUT /v1/links/dev HTTP/1.1\r\n"))
 		must(t, err)
 	}
 	extra, err := net.Dial("unix", socket)
@@ -217,54 +250,168 @@ func TestTheDaemonClosesAConnectionOverItsCap(t *testing.T) {
 	}
 }
 
-func TestTheDaemonReadsABodyUpToItsLimit(t *testing.T) {
-	socket := serving(t, newFakeSystem(), time.Minute)
-	client := &http.Client{Transport: &http.Transport{
-		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return (&net.Dialer{}).DialContext(ctx, "unix", socket)
-		},
+const namespaceVar = "AUTARK8S_DEV_NETD_TEST_IN_NAMESPACE"
+
+// inNamespace runs the test again as root of a private user and network namespace, where the workstation's network is
+// out of reach, and says whether this run is that one.
+func inNamespace(t *testing.T) bool {
+	t.Helper()
+	if os.Getenv(namespaceVar) != "" {
+		return true
+	}
+	unshare := []string{"unshare", "--user", "--map-root-user", "--net"}
+	probe := "ip link add name p type veth peer name q && nft list ruleset && echo 1 >/proc/sys/net/ipv4/conf/p/rp_filter && unshare --net true && nsenter --version && ping -V"
+	if out, err := exec.Command(unshare[0], append(unshare[1:], "sh", "-c", probe)...).CombinedOutput(); err != nil {
+		t.Skipf("this machine gives no private network namespace with links and their settings: %v: %s", err, out)
+	}
+	cmd := exec.Command(unshare[0], append(unshare[1:], os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v")...)
+	cmd.Env = append(os.Environ(), namespaceVar+"=1")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("in the namespace: %v\n%s", err, out)
+	}
+	t.Logf("in the namespace:\n%s", out)
+	return false
+}
+
+// anotherNetNS is a network namespace that ends with the test, and the tools of it.
+func anotherNetNS(t *testing.T) (NetNS, iproute.Tools) {
+	t.Helper()
+	holder := exec.Command("sleep", "60")
+	holder.SysProcAttr = &syscall.SysProcAttr{Cloneflags: syscall.CLONE_NEWNET, Pdeathsig: syscall.SIGKILL}
+	must(t, holder.Start())
+	t.Cleanup(func() { _ = holder.Process.Kill(); _ = holder.Wait() })
+	path := filepath.Join("/proc", strconv.Itoa(holder.Process.Pid), "ns", "net")
+	file, err := os.Open(path)
+	must(t, err)
+	t.Cleanup(func() { _ = file.Close() })
+	netns, err := openNetNS(file)
+	must(t, err)
+	return netns, iproute.Tools{Exec: func(ctx context.Context, stdin, tool string, args ...string) (string, error) {
+		return iproute.RunTool(ctx, stdin, "nsenter", append([]string{"--net=" + path, "--", tool}, args...)...)
 	}}
-	spec := `{"gateways":["198.51.100.1/24"]}`
-	for size, want := range map[int]int{64 << 10: http.StatusOK, 64<<10 + 1: http.StatusBadRequest} {
-		body := strings.Repeat(" ", size-len(spec)) + spec
-		request, err := http.NewRequest("PUT", "http://autark8s-dev/v1/networks/0", strings.NewReader(body))
-		must(t, err)
-		response, err := client.Do(request)
-		must(t, err)
-		answer, _ := io.ReadAll(response.Body)
-		_ = response.Body.Close()
-		if response.StatusCode != want {
-			t.Errorf("a body of %d bytes: HTTP %d %s, want %d", size, response.StatusCode, answer, want)
+}
+
+// realKernel is the System of a private network namespace.
+func realKernel(t *testing.T) *Linux {
+	t.Helper()
+	sys := &Linux{Sysctl: "/proc/sys/net", Tools: iproute.Tools{Exec: func(ctx context.Context, stdin, tool string, args ...string) (string, error) {
+		if tool == "udevadm" || tool == "resolvectl" {
+			return "", nil // they would reach the workstation's own daemons
 		}
+		return iproute.RunTool(ctx, stdin, tool, args...)
+	}}}
+	must(t, sys.BringUp(context.Background(), "lo", ""))
+	setKernel(t, "ipv4/conf/default/rp_filter", "0")
+	return sys
+}
+
+func setKernel(t *testing.T, setting, value string) {
+	t.Helper()
+	must(t, os.WriteFile("/proc/sys/net/"+setting, []byte(value), 0))
+}
+
+// TestALinkOnARealKernel makes a link between two private network namespaces, and sends through it.
+func TestALinkOnARealKernel(t *testing.T) {
+	if !inNamespace(t) {
+		return
+	}
+	ctx, sys := context.Background(), realKernel(t)
+	setKernel(t, "ipv4/ip_forward", "1")
+	netns, inside := anotherNetNS(t)
+
+	// What a daemon killed before it marked its link leaves, the inside end included.
+	must(t, sys.Run(ctx, "ip", "link", "add", "name", "a8s0", "type", "veth", "peer", "name", protocol.InsideLink, "netns", fmt.Sprintf("/proc/%d/fd/%d", os.Getpid(), netns.File.Fd())))
+
+	m := NewManager(sys)
+	first, err := m.MakeLink(ctx, netns.Owner, "dev", netns, linkSpec("198.51.100.1/24", "203.0.113.1/26"))
+	must(t, err)
+	link, err := m.MakeLink(ctx, netns.Owner, "dev", netns, linkSpec("198.51.100.1/24"))
+	must(t, err)
+	if link != first {
+		t.Errorf("the second request answered %+v, the first %+v", link, first)
+	}
+	must(t, inside.AddBridge(ctx, protocol.InsideBridge))
+	must(t, inside.AddAddress(ctx, protocol.InsideBridge, netip.MustParsePrefix("198.51.100.1/24")))
+	must(t, inside.AddAddress(ctx, protocol.InsideLink, link.Inside))
+	must(t, inside.BringUp(ctx, protocol.InsideLink, ""))
+	routes, err := sys.Routes(ctx)
+	must(t, err)
+	var led []string
+	for _, route := range routes {
+		if route.Dev == link.Name && route.Via == link.Inside.Addr() {
+			led = append(led, route.Dst.String())
+		}
+	}
+	if !reflect.DeepEqual(led, []string{"198.51.100.0/24"}) {
+		t.Errorf("the link leads to %v", led)
+	}
+	must(t, sys.Run(ctx, "ping", "-c1", "-W2", "198.51.100.1"))
+	must(t, inside.Run(ctx, "ping", "-c1", "-W2", "-I", "198.51.100.1", link.Workstation.Addr().String()))
+
+	// A source the link does not lead back to is dropped.
+	must(t, inside.AddAddress(ctx, "lo", netip.MustParsePrefix("10.99.0.1/32")))
+	must(t, sys.Run(ctx, "ip", "link", "add", "name", "lan", "type", "dummy"))
+	must(t, sys.AddAddress(ctx, "lan", netip.MustParsePrefix("10.99.0.2/24")))
+	must(t, sys.BringUp(ctx, "lan", ""))
+	must(t, inside.Run(ctx, "ip", "route", "add", "10.99.0.0/24", "via", link.Workstation.Addr().String()))
+	must(t, inside.Run(ctx, "ping", "-c1", "-W2", "-I", "198.51.100.1", "10.99.0.2"))
+	if err := inside.Run(ctx, "ping", "-c1", "-W1", "-I", "10.99.0.1", link.Workstation.Addr().String()); err == nil {
+		t.Error("the workstation answered a source the link does not lead back to")
+	}
+
+	must(t, m.RemoveLink(ctx, netns.Owner, "dev"))
+	links, err := inside.Links(ctx)
+	must(t, err)
+	if _, left := iproute.LinkNamed(links, protocol.InsideLink); left {
+		t.Error("the link's inside end is left")
 	}
 }
 
-func TestTheDNSRedirectRequestsOverTheSocket(t *testing.T) {
-	me := uint32(os.Getuid())
-	sys, m := networkOf(t, me+1)
-	_, err := m.CreateNetwork(context.Background(), 1, me, networkSpec("203.0.113.1/24"))
+// TestALinkFollowsTheWorkstationsForwardingOnARealKernel reaches a namespace, whose way out is another than the link,
+// from another network of the workstation's, as a container or a guest with and without the NAT of its bridge.
+func TestALinkFollowsTheWorkstationsForwardingOnARealKernel(t *testing.T) {
+	if !inNamespace(t) {
+		return
+	}
+	ctx, sys := context.Background(), realKernel(t)
+	setKernel(t, "ipv4/ip_forward", "0")
+	netns, inside := anotherNetNS(t)
+	beside, guest := anotherNetNS(t)
+	link, err := NewManager(sys).MakeLink(ctx, netns.Owner, "dev", netns, linkSpec("198.51.100.1/24"))
 	must(t, err)
-	client := protocol.NewNetClient(serving(t, sys, time.Minute))
-	ctx := context.Background()
+	must(t, inside.AddAddress(ctx, "lo", netip.MustParsePrefix("198.51.100.1/32")))
+	must(t, inside.AddAddress(ctx, protocol.InsideLink, link.Inside))
+	must(t, inside.BringUp(ctx, protocol.InsideLink, ""))
+	must(t, inside.Run(ctx, "ip", "link", "add", "name", protocol.InsideInternet, "type", "dummy"))
+	must(t, inside.BringUp(ctx, protocol.InsideInternet, ""))
+	must(t, inside.Run(ctx, "ip", "route", "add", "default", "dev", protocol.InsideInternet))
+	must(t, sys.Run(ctx, "ip", "link", "add", "name", "bridge", "type", "veth", "peer", "name", "eth0", "netns", fmt.Sprintf("/proc/%d/fd/%d", os.Getpid(), beside.File.Fd())))
+	must(t, sys.AddAddress(ctx, "bridge", netip.MustParsePrefix("10.99.0.1/24")))
+	must(t, sys.BringUp(ctx, "bridge", ""))
+	must(t, guest.AddAddress(ctx, "eth0", netip.MustParsePrefix("10.99.0.2/24")))
+	must(t, guest.BringUp(ctx, "eth0", ""))
+	must(t, guest.Run(ctx, "ip", "route", "add", "default", "via", "10.99.0.1"))
 
-	redirect, err := client.RedirectDNS(ctx, 1, protocol.DNSRedirectSpec{To: netip.MustParseAddrPort("203.0.113.1:10053")})
-	must(t, err)
-	if want := (protocol.DNSRedirect{Network: 1, To: netip.MustParseAddrPort("203.0.113.1:10053")}); redirect != want {
-		t.Errorf("answered %+v, want %+v", redirect, want)
+	answered := func(when string, want bool) {
+		t.Helper()
+		if err := guest.Run(ctx, "ping", "-c1", "-W1", "198.51.100.1"); (err == nil) != want {
+			t.Errorf("%s the namespace answers a guest: %v, want %v", when, err == nil, want)
+		}
 	}
-	if sys.redirects["autark8s_dev_1_dns"].to != redirect.To {
-		t.Errorf("the redirects are %v", sys.redirects)
+	nat := func(rules string) {
+		t.Helper()
+		_, err := sys.Exec(ctx, rules, "nft", "-f", "-")
+		must(t, err)
 	}
-	must(t, client.RemoveDNSRedirect(ctx, 1))
-	if _, left := sys.redirects["autark8s_dev_1_dns"]; left {
-		t.Errorf("the redirect is left: %v", sys.redirects)
-	}
+	nat(`table ip guests { chain out { type nat hook postrouting priority srcnat; ip saddr 10.99.0.0/24 oifname != "bridge" masquerade; }; }`)
+	answered("without forwarding", false)
+	setKernel(t, "ipv4/ip_forward", "1")
+	answered("with forwarding and NAT", true)
+	nat("delete table ip guests")
+	answered("with forwarding and no NAT", false)
 
-	_, err = client.RedirectDNS(ctx, 0, protocol.DNSRedirectSpec{To: netip.MustParseAddrPort("198.51.100.1:10053")})
-	wantError(t, err, protocol.CodeRefused, "network 0 belongs to another user")
-	sys.redirects["autark8s_dev_0_dns"] = fakeRedirect{bridge: "a8s0", to: netip.MustParseAddrPort("198.51.100.1:10053")}
-	wantError(t, client.RemoveDNSRedirect(ctx, 0), protocol.CodeRefused, "network 0 belongs to another user")
-	if _, kept := sys.redirects["autark8s_dev_0_dns"]; !kept {
-		t.Error("another user's redirect was removed")
-	}
+	// A route that came after the daemon read them is not taken over.
+	must(t, sys.Run(ctx, "ip", "route", "add", "203.0.113.0/24", "dev", "bridge"))
+	wantError(t, sys.AddRoute(ctx, link.Name, netip.MustParsePrefix("203.0.113.0/24"), link.Inside.Addr()), protocol.CodeConflict, "has a route for 203.0.113.0/24 already")
 }

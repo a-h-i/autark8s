@@ -14,6 +14,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"os"
 	"syscall"
 )
 
@@ -44,17 +45,56 @@ func (e *DialError) Unwrap() error { return e.Err }
 
 // socket sends requests as JSON over HTTP on a Unix domain socket, each on a connection of its own.
 type socket struct {
+	path string
 	http *http.Client
 }
 
-func newSocket(path string) socket {
+func newSocket(path string) socket { return dialing(path, nil) }
+
+// passing is the socket with a file sent with each request, as a descriptor the daemon receives.
+func (s socket) passing(file *os.File) socket { return dialing(s.path, file) }
+
+func dialing(path string, file *os.File) socket {
 	transport := &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return (&net.Dialer{}).DialContext(ctx, "unix", path)
+			conn, err := (&net.Dialer{}).DialContext(ctx, "unix", path)
+			if err != nil || file == nil {
+				return conn, err
+			}
+			return &passingConn{UnixConn: conn.(*net.UnixConn), file: file}, nil
 		},
 		DisableKeepAlives: true,
 	}
-	return socket{http: &http.Client{Transport: transport}}
+	return socket{path: path, http: &http.Client{Transport: transport}}
+}
+
+// passingConn sends a file's descriptor with the first bytes written.
+type passingConn struct {
+	*net.UnixConn
+	file *os.File
+}
+
+func (c *passingConn) Write(b []byte) (int, error) {
+	if c.file == nil || len(b) == 0 {
+		return c.UnixConn.Write(b)
+	}
+	rights := syscall.UnixRights(int(c.file.Fd()))
+	n, _, err := c.UnixConn.WriteMsgUnix(b, rights, nil)
+	if err != nil {
+		return n, err
+	}
+	c.file = nil
+	// An empty write fails once the daemon has answered and closed the connection.
+	if n == len(b) {
+		return n, nil
+	}
+	rest, err := c.UnixConn.Write(b[n:])
+	return n + rest, err
+}
+
+// ReadFrom keeps the writer from going round Write.
+func (c *passingConn) ReadFrom(r io.Reader) (int64, error) {
+	return io.Copy(struct{ io.Writer }{c}, r)
 }
 
 // do sends a request with an optional body, reads its answer into an optional out, and fails as the clients say.

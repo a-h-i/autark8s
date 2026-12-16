@@ -1,6 +1,6 @@
 # `autark8s update`: plan
 
-A plan, not a description of the repo: nothing here is built yet.
+A plan, not a description of the repo. All ten iterations of [iterations.md](iterations.md) are built; what waits for a release that needs it is listed there.
 
 **Goal:** `autark8s update` moves a project from the release it pins to a newer one, one release at a time, as commits on a branch the adopter merges when they choose.
 

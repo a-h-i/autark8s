@@ -8,8 +8,8 @@ After=autark8s-dev-netd.socket
 Type=exec
 ExecStart=/usr/local/bin/autark8s-dev-netd
 
-# The daemon changes interfaces, firewall rules and the system trust store, and nothing else.
-CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW
+# The daemon changes interfaces, routes and the system trust store, and nothing else.
+CapabilityBoundingSet=CAP_NET_ADMIN
 NoNewPrivileges=yes
 RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
 IPAddressDeny=any
@@ -23,8 +23,10 @@ MemoryDenyWriteExecute=yes
 # The trust store's tools write bundles every user must read.
 UMask=0022
 
-# It writes no file but the system trust store's anchors and bundles: Fedora's, or Debian's and Ubuntu's.
+# It writes the kernel's settings of interfaces, and the system trust store's anchors and bundles: Fedora's, or Debian's
+# and Ubuntu's.
 ProtectSystem=strict
+ReadWritePaths=/proc/sys/net/ipv4/conf -/proc/sys/net/ipv6/conf
 ReadWritePaths=-/etc/pki/ca-trust -/etc/pki/tls/certs -/usr/local/share/ca-certificates -/etc/ssl/certs
 ProtectHome=yes
 PrivateTmp=yes
@@ -35,6 +37,5 @@ ProtectControlGroups=yes
 ProtectClock=yes
 ProtectHostname=yes
 
-# It opens one device: the one a tap is made through.
+# It opens no device.
 DevicePolicy=closed
-DeviceAllow=/dev/net/tun rw

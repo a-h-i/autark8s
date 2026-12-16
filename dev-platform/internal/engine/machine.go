@@ -27,8 +27,8 @@ import (
 
 // Machines starts and stops the servers' VMs, each a user unit of systemd that runs QEMU.
 type Machines interface {
-	// Start runs QEMU with args as a unit; a failed unit of that name is forgotten first.
-	Start(ctx context.Context, unit string, args []string) error
+	// Start runs QEMU with args as a unit inside a namespace's network; a failed unit of that name is forgotten first.
+	Start(ctx context.Context, unit string, in Entry, args []string) error
 	// States reads each unit's state now; a unit systemd does not hold is stopped.
 	States(ctx context.Context, units []string) (map[string]protocol.VMState, error)
 	// Shutdown asks a VM's guest to shut down through its QMP socket; a VM that does not run is left alone.
@@ -76,8 +76,9 @@ func (v vms) States(ctx context.Context, ids []string) (map[string]protocol.VMSt
 	return states, nil
 }
 
-// Start starts a server's VM on its files, with the firmware its variables were made from, on its uplink's tap.
-func (v vms) Start(ctx context.Context, id string, spec protocol.ServerSpec, tap string) error {
+// Start starts a server's VM on its files, with the firmware its variables were made from, on its uplink's tap
+// inside its namespace's network.
+func (v vms) Start(ctx context.Context, id string, spec protocol.ServerSpec, tap string, in Entry) error {
 	vars, err := os.Stat(v.files.vars(id))
 	if err != nil {
 		return fail(protocol.CodeConflict, "server %s lacks its firmware variables: %v", id, err)
@@ -103,7 +104,7 @@ func (v vms) Start(ctx context.Context, id string, spec protocol.ServerSpec, tap
 		Console:   v.files.console(id),
 		QMP:       v.files.qmp(id),
 	}
-	return v.machines.Start(ctx, unit(id), machine.args())
+	return v.machines.Start(ctx, unit(id), in, machine.args())
 }
 
 // Stop asks each server's guest to shut down, waits up to the stop limit for them all, then cuts the power of those
@@ -139,11 +140,24 @@ func (v vms) Stop(ctx context.Context, ids []string) error {
 			return s == protocol.VMStopped || s == protocol.VMFailed
 		})
 	}
+	return v.cut(ctx, ids, states)
+}
+
+// Cut cuts the power of each server whose VM runs, and forgets a failed one.
+func (v vms) Cut(ctx context.Context, ids []string) error {
+	states, err := v.States(ctx, ids)
+	if err != nil {
+		return err
+	}
+	return v.cut(ctx, ids, states)
+}
+
+func (v vms) cut(ctx context.Context, ids []string, states map[string]protocol.VMState) error {
 	cut, cancel := context.WithTimeout(context.WithoutCancel(ctx), killTimeout)
 	defer cancel()
 	var failed []error
 	for _, id := range ids {
-		if states[id] != protocol.VMStopped {
+		if s := states[id]; s != protocol.VMStopped && s != "" {
 			if err := v.machines.Kill(cut, unit(id)); err != nil {
 				log.Printf("server %s: its power could not be cut: %v", id, err)
 				failed = append(failed, err)
@@ -196,7 +210,7 @@ type Image struct {
 // Systemd runs VMs as transient units of the user's systemd session, with QEMU from the PATH.
 type Systemd struct{}
 
-func (Systemd) Start(ctx context.Context, unit string, args []string) error {
+func (Systemd) Start(ctx context.Context, unit string, in Entry, args []string) error {
 	qemu, err := exec.LookPath("qemu-system-x86_64")
 	if err != nil {
 		return fail(protocol.CodeUnsupported, "QEMU is not installed: qemu-system-x86_64 is not on the PATH (install the package qemu-system-x86, or qemu-kvm)")
@@ -206,25 +220,22 @@ func (Systemd) Start(ctx context.Context, unit string, args []string) error {
 		return fail(protocol.CodeUnsupported, "QEMU cannot use KVM: %v", err)
 	}
 	_ = kvm.Close()
-	return runUnit(ctx, unit, append([]string{qemu}, args...))
+	// The namespace gives a process every capability there, and QEMU needs none.
+	command := append(in.command("setpriv", "--bounding-set=-all", "--inh-caps=-all", "--", qemu), args...)
+	return runUnit(ctx, unit, in.bound(), command)
 }
 
 // unitStopLimit bounds systemd's stop of a unit, which cuts its power with SIGKILL.
 const unitStopLimit = 5 * time.Second
 
-// runUnit runs a command as a transient user unit, forgetting a failed unit of that name first. Stopping the unit
+// runUnit runs a command as a transient user unit with properties beside its own. Stopping the unit
 // kills it at once: the guest is shut down through QMP, so a stop is always a power cut. The unit cannot set up
 // io_uring, so QEMU runs its event loop on epoll: on io_uring, QEMU 11.1 can miss a wakeup and stall a boot.
-func runUnit(ctx context.Context, unit string, command []string) error {
-	_ = systemctl(ctx, "reset-failed", unit)
-	args := append([]string{"--user", "--quiet", "--unit=" + unit, "--description=A server of the autark8s dev platform",
+func runUnit(ctx context.Context, unit string, properties, command []string) error {
+	return transient(ctx, unit, "A server of the autark8s dev platform", append([]string{
 		"--property=Type=exec", "--property=NoNewPrivileges=yes",
 		"--property=SystemCallFilter=~io_uring_setup", "--property=SystemCallErrorNumber=ENOSYS",
-		"--property=KillSignal=SIGKILL", fmt.Sprintf("--property=TimeoutStopSec=%dms", unitStopLimit.Milliseconds()), "--"}, command...)
-	if out, err := exec.CommandContext(ctx, "systemd-run", args...).CombinedOutput(); err != nil {
-		return fail(protocol.CodeInternal, "systemd-run could not start %s: %v: %s", unit, err, strings.TrimSpace(string(out)))
-	}
-	return nil
+		"--property=KillSignal=SIGKILL", fmt.Sprintf("--property=TimeoutStopSec=%dms", unitStopLimit.Milliseconds())}, properties...), command)
 }
 
 func (Systemd) States(ctx context.Context, units []string) (map[string]protocol.VMState, error) {

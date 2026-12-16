@@ -9,19 +9,24 @@ import (
 	"fmt"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"regexp"
 )
 
 // NetSocket is the socket the network daemon, autark8s-dev-netd, answers on.
 const NetSocket = "/run/autark8s-dev/net.sock"
 
-// The bounds of the numbers a network daemon request names.
+// The bounds of what a request names.
 const (
-	MaxNetworkID = 99
-	MaxHostID    = 999
-	MinVLAN      = 4000
-	MaxVLAN      = 4091
-	MaxGateways  = 16
+	// MaxLinks is how many links the network daemon makes on a workstation.
+	MaxLinks  = 100
+	MaxHostID = 999
+	MinVLAN   = 4000
+	MaxVLAN   = 4091
+	// MaxGateways is how many gateways a namespace or a vSwitch has.
+	MaxGateways = 16
+	// MaxLinkGateways is how many gateways a link leads to: its namespace's and its vSwitches'.
+	MaxLinkGateways = 256
 	// WidestGateway is the shortest prefix length a gateway may have.
 	WidestGateway = 20
 )
@@ -44,7 +49,7 @@ var label = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 // starting or ending with a hyphen.
 func IsLabel(text string) bool { return label.MatchString(text) }
 
-// AllowedRanges returns the private ranges and the documentation ranges, the only addresses a network may use.
+// AllowedRanges returns the private ranges and the documentation ranges, the only addresses a namespace may use.
 func AllowedRanges() []netip.Prefix {
 	return []netip.Prefix{
 		netip.MustParsePrefix("10.0.0.0/8"),
@@ -56,102 +61,34 @@ func AllowedRanges() []netip.Prefix {
 	}
 }
 
-// NetworkSpec is the body of PUT /v1/networks/{network}.
-type NetworkSpec struct {
-	// Gateways are the hosts' gateway addresses with their prefix lengths, such as 198.51.100.1/24.
+// LinkRange is the range the network daemon draws links' own addresses from: RFC 2544's, for tests of network devices,
+// which AllowedRanges leaves out.
+func LinkRange() netip.Prefix { return netip.MustParsePrefix("198.18.0.0/15") }
+
+// LinkSpec is the body of PUT /v1/links/{namespace}, sent with the descriptor of the namespace's network namespace.
+type LinkSpec struct {
+	// Gateways are the gateways inside, with their prefix lengths, such as 198.51.100.1/24: the workstation reaches
+	// their subnets through the link.
 	Gateways []netip.Prefix `json:"gateways"`
+	// Resolver is the namespace's DNS server, one of the gateways' addresses and a port, such as 198.51.100.1:10053. The
+	// workstation sends it the names under the namespace's suffix.
+	Resolver netip.AddrPort `json:"resolver"`
 }
 
-// Network is a bridge the daemon made.
-type Network struct {
-	ID       int            `json:"id"`
-	Name     string         `json:"name"`
-	Gateways []netip.Prefix `json:"gateways"`
-}
-
-// Uplink is a host's tap on a network's bridge, answered by PUT /v1/networks/{network}/uplinks/{host}.
-type Uplink struct {
-	Network int    `json:"network"`
-	Host    int    `json:"host"`
-	Name    string `json:"name"`
-	UID     uint32 `json:"uid"`
-}
-
-// VSwitchSpec is the body of PUT /v1/networks/{network}/vswitches/{vlan}.
-type VSwitchSpec struct {
-	// Gateways are the vSwitch's subnets, each as its gateway address with its prefix length.
-	Gateways []netip.Prefix `json:"gateways"`
-}
-
-// VSwitch is a VLAN interface of a network's bridge.
-type VSwitch struct {
-	Network  int            `json:"network"`
-	VLAN     int            `json:"vlan"`
-	Name     string         `json:"name"`
-	Gateways []netip.Prefix `json:"gateways"`
-}
-
-// NamesSpec is the body of PUT /v1/networks/{network}/names.
-type NamesSpec struct {
-	// Namespace is the name of the network's namespace, one label: the daemon makes the suffix it routes from it and the
-	// network's owner.
+// Link is a namespace's link to the workstation.
+type Link struct {
 	Namespace string `json:"namespace"`
-	// Resolver is the DNS server's address and port, such as 198.51.100.1:5354.
-	Resolver netip.AddrPort `json:"resolver"`
+	// Name is the link's end on the workstation.
+	Name string `json:"name"`
+	// Workstation and Inside are the addresses of the link's two ends; the caller gives the inside one to its end.
+	Workstation netip.Prefix `json:"workstation"`
+	Inside      netip.Prefix `json:"inside"`
+	// Suffix is the domain whose names the workstation sends to the resolver.
+	Suffix string `json:"suffix"`
 }
 
-// Names is the suffix whose names the workstation sends to a network's resolver.
-type Names struct {
-	Network  int            `json:"network"`
-	Suffix   string         `json:"suffix"`
-	Resolver netip.AddrPort `json:"resolver"`
-}
-
-// MinRedirectPort is the lowest port DNS is redirected to: a port any user may bind.
-const MinRedirectPort = 1024
-
-// DNSRedirectSpec is the body of PUT /v1/networks/{network}/dns-redirect.
-type DNSRedirectSpec struct {
-	// To is the DNS service's address on the network's bridge and its port, such as 198.51.100.1:10053. DNS arriving
-	// from the network on that address's port 53 is sent there.
-	To netip.AddrPort `json:"to"`
-}
-
-// DNSRedirect is where a network's DNS on its gateway is sent.
-type DNSRedirect struct {
-	Network int            `json:"network"`
-	To      netip.AddrPort `json:"to"`
-}
-
-// NetworkPath is the path of a network.
-func NetworkPath(network int) string {
-	return fmt.Sprintf("/v1/networks/%d", network)
-}
-
-// UplinkPath is the path of a host's uplink.
-func UplinkPath(network, host int) string {
-	return fmt.Sprintf("/v1/networks/%d/uplinks/%d", network, host)
-}
-
-// VSwitchPath is the path of a vSwitch.
-func VSwitchPath(network, vlan int) string {
-	return fmt.Sprintf("/v1/networks/%d/vswitches/%d", network, vlan)
-}
-
-// AttachmentPath is the path of a host's attachment to a vSwitch.
-func AttachmentPath(network, vlan, host int) string {
-	return fmt.Sprintf("/v1/networks/%d/vswitches/%d/uplinks/%d", network, vlan, host)
-}
-
-// NamesPath is the path of the names a network routes.
-func NamesPath(network int) string {
-	return fmt.Sprintf("/v1/networks/%d/names", network)
-}
-
-// DNSRedirectPath is the path of a network's DNS redirect.
-func DNSRedirectPath(network int) string {
-	return fmt.Sprintf("/v1/networks/%d/dns-redirect", network)
-}
+// LinkPath is the path of a namespace's link.
+func LinkPath(namespace string) string { return "/v1/links/" + url.PathEscape(namespace) }
 
 // ErrorCode says why a request was not carried out.
 type ErrorCode string

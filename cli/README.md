@@ -13,7 +13,7 @@ go test ./...
 
 Go tools find the module from `cli/`: open your editor there, or run its Go linters and language server from there. From the repo root, which has no `go.mod`, they report every import of the module as missing.
 
-The `go` check runs `gofmt`, `go vet` and the tests, with every other check: `mise run check`, the pre-push hook and CI.
+`mise run check` runs `go vet` and checks the formatting, and `mise run test-go` runs the tests. The pre-push hook and CI run both.
 
 ## Layout
 
@@ -24,17 +24,22 @@ cli/
 │   └── cmd/
 │       ├── root.go              the autark8s command
 │       ├── init.go              a command without subcommands: one file
-│       ├── add/                 a command with subcommands: a folder
-│       │   ├── add.go           the command itself
-│       │   ├── host.go          one file per subcommand
-│       │   ├── cluster_topology.go
-│       │   ├── cluster_tofu.go
-│       │   └── vswitch.go
+│       ├── cluster/             a command with subcommands: a folder
+│       │   ├── cluster.go       the command itself
+│       │   ├── add.go           a subcommand: one file
+│       │   └── access.go        or one file for a few that belong together
+│       ├── add/, admin/, host/, sops/, vswitch/
+│       │                        the other commands with subcommands
 │       ├── flags/               the flags every command shares
+│       ├── interact/            the rules every command follows for prompts, flags and `--apply`
 │       └── report/              prints the files a command wrote, relative to the project's root
-├── gendocs/                    writes docs/cli/autark8s.md from the commands' help: `mise run cli-docs`
-└── internal/
-    └── project/                 what the commands do to a project
+├── gendocs/                     writes docs/cli/autark8s.md from the commands' help: `mise run cli-docs`
+└── internal/                    what the commands do: a package per subject, described in its package comment
+    ├── project/                 creates a project, its hosts and its clusters, and finds the one a path is in
+    ├── component/               the components a cluster can add, one file each
+    ├── topology/                reads a project's topology
+    ├── update/                  moves a project to a newer release
+    └── …
 ```
 
 ## Where code goes
