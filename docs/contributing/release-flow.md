@@ -202,7 +202,7 @@ A patch follows the same steps on `release/vX.Y`: [Cutting a release](cut-a-rele
 
 ## 7. Release branches
 
-A fix reaches the adopters of the newest released minor line as a patch release, `vX.Y.Z`, tagged on that line's branch, `release/vX.Y`, while `main` moves on to the next minor.
+A fix reaches the adopters of a minor line as a patch release, `vX.Y.Z`, tagged on that line's branch, `release/vX.Y`, while `main` moves on to the next minor.
 
 - **One branch per minor line,** `release/vX.Y`. The release workflow cuts it at `vX.Y.0` when that release is published ([section 4](#4-the-release-workflow)). `release/v0.0` was cut by hand from v0.0.3.
 - **What is tagged where:** a minor's first release, `vX.Y.0`, and its candidates are tagged on `main`. Every patch, `vX.Y.Z` with `Z` above 0, is tagged on `release/vX.Y`.
@@ -210,7 +210,8 @@ A fix reaches the adopters of the newest released minor line as a patch release,
 - **If `main` has rewritten the code,** the fix is made on the branch, in a pull request that names the `main` pull request or issue.
 - **A patch carries** fixes, security fixes and dependency bumps for a CVE. No feature, nothing breaking, nothing an adopter must do beyond a step in the notes.
 - **The label `backport/vX.Y`** on a `main` pull request marks it as a candidate for that line, and has the backport workflow cherry-pick it.
-- **Only the newest released minor line gets patches.** A line ends when the next minor ships: v0.0 ends with v0.1.0.
+- **The newest minor line gets every fix a patch may carry.**
+- **An older line gets security fixes and fixes for data loss** until 90 days after the next minor shipped. After that it gets none. [SECURITY.md](../../SECURITY.md#supported-versions) states this for adopters.
 - **Cherry-picks are made by the backport workflow,** and by hand if it can't make one, by the steps of section 8.
 - **CI runs on `release/**`** from the first push, as on `main`, and the gate counts only the branch's runs ([section 3](#3-the-gate)).
 - **What stays on `main` only:** Renovate, the SELinux RPM publish and the scheduled image scans. A CVE bump on the branch is a cherry-pick of `main`'s.
