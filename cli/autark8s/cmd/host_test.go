@@ -6,7 +6,6 @@ package cmd
 
 import (
 	"bytes"
-	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -78,31 +77,6 @@ func playbookRuns(t *testing.T, runs string) []string {
 		t.Fatal(err)
 	}
 	return strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n")
-}
-
-// passphraseFile writes the host's secrets file with an encrypted passphrase, text telling one from another, and
-// returns its path relative to root.
-func passphraseFile(t *testing.T, root, host, text string) string {
-	t.Helper()
-	rel := "ansible/inventory/host_vars/" + host + ".sops.yaml"
-	writeFile(t, filepath.Join(root, rel), "luks_passphrase: ENC["+text+"]\n")
-	return rel
-}
-
-// gitIn runs git in the project at root, as a person with no settings of their own.
-func gitIn(t *testing.T, root string, args ...string) {
-	t.Helper()
-	cmd := exec.Command("git", append([]string{"-C", root, "-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...)
-	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("git %v: %v\n%s", args, err, out)
-	}
-}
-
-func commitFiles(t *testing.T, root string, files ...string) {
-	t.Helper()
-	gitIn(t, root, append([]string{"add", "--"}, files...)...)
-	gitIn(t, root, "commit", "--quiet", "-m", "x")
 }
 
 func noTerminal() io.Reader { return strings.NewReader("") }
@@ -177,7 +151,8 @@ func TestHostInstallMakesThePassphrasesOnlyWhenApplied(t *testing.T) {
 
 func TestHostInstallReplacesAPassphraseOnlyWhenAppliedAndSaysToCommitIt(t *testing.T) {
 	root, runs := hostProject(t, "a")
-	commitFiles(t, root, passphraseFile(t, root, "a", "old"))
+	secret := filepath.Join(root, "ansible", "inventory", "host_vars", "a.sops.yaml")
+	writeFile(t, secret, "luks_passphrase: ENC[old]\n")
 	sops := filepath.Join(t.TempDir(), "sops")
 	stubTool(t, "sops", "#!/bin/sh\necho \"$*\" >>"+sops+"\ncat >/dev/null\n")
 
@@ -207,145 +182,15 @@ func TestHostInstallReplacesAPassphraseOnlyWhenAppliedAndSaysToCommitIt(t *testi
 	}
 }
 
-func TestHostInstallRefusesToReplaceAPassphraseThatIsNotCommitted(t *testing.T) {
-	root, runs := hostProject(t, "committed", "changed", "staged", "untracked", "ignored", "none")
-	commitFiles(t, root, passphraseFile(t, root, "committed", "old"), passphraseFile(t, root, "changed", "old"), passphraseFile(t, root, "staged", "old"))
-	passphraseFile(t, root, "changed", "new")
-	gitIn(t, root, "add", passphraseFile(t, root, "staged", "new"))
-	passphraseFile(t, root, "untracked", "new")
-	writeFile(t, filepath.Join(root, ".git", "info", "exclude"), passphraseFile(t, root, "ignored", "new")+"\n")
-	sops := filepath.Join(t.TempDir(), "sops")
-	stubTool(t, "sops", "#!/bin/sh\necho \"$*\" >>"+sops+"\ncat >/dev/null\n")
-	refused := func(t *testing.T, text string) {
-		t.Helper()
-		for _, h := range []string{"changed", "staged", "untracked", "ignored"} {
-			if !strings.Contains(text, "ansible/inventory/host_vars/"+h+".sops.yaml") {
-				t.Errorf("%s's file is not named: %s", h, text)
-			}
-		}
-		for _, h := range []string{"committed", "none"} {
-			if strings.Contains(text, h+".sops.yaml") {
-				t.Errorf("%s's file is named: %s", h, text)
-			}
-		}
-		if !strings.Contains(text, "commit ") || !strings.Contains(text, "install again") {
-			t.Errorf("the next step is missing: %s", text)
-		}
-		if _, err := os.Stat(sops); err == nil {
-			t.Error("a passphrase was written")
-		}
-	}
-	install := []string{"--project", root, "host", "install", "committed", "none", "changed", "staged", "untracked", "ignored"}
-
-	_, err := runIn(t, noTerminal(), append(install, "--apply")...)
-	if err == nil {
-		t.Fatal("the install was not refused")
-	}
-	refused(t, err.Error())
-	if got := playbookRuns(t, runs); got != nil {
-		t.Errorf("ran %q", got)
-	}
-
-	out, err := runIn(t, interact.AsTerminal(strings.NewReader("y\n")), install...)
-	if err == nil {
-		t.Fatal("the dry run did not report the refusal")
-	}
-	refused(t, err.Error())
-	if strings.Contains(out, "[y/N]") {
-		t.Errorf("asked for an install it refuses: %q", out)
-	}
-	if got := playbookRuns(t, runs); len(got) != 1 || !strings.Contains(got[0], "--check") {
-		t.Errorf("runs %q, want the one dry run", got)
-	}
-
+func TestAFailedHostInstallSaysNothingOfCommitting(t *testing.T) {
+	root, _ := hostProject(t, "a")
 	stubTool(t, "ansible-playbook", "#!/bin/sh\nexit 2\n")
-	out, err = runIn(t, noTerminal(), install...)
-	if err == nil {
-		t.Fatal("a failed dry run succeeded")
-	}
-	if !strings.Contains(out, "install again") {
-		t.Errorf("a failed dry run hides the refusal: %q", out)
-	}
-}
-
-func TestHostInstallReplacesNoPassphraseWhenGitCantSayItIsCommitted(t *testing.T) {
-	for _, c := range []struct {
-		name   string
-		broken func(t *testing.T, root string)
-		want   string
-	}{
-		{"no repository", func(t *testing.T, root string) {
-			if err := os.RemoveAll(filepath.Join(root, ".git")); err != nil {
-				t.Fatal(err)
-			}
-		}, "not a git repository"},
-		{"no git", func(t *testing.T, _ string) { t.Setenv("PATH", t.TempDir()) }, `"git": executable file not found`},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			root, runs := hostProject(t, "a", "b", "c")
-			rel, other := passphraseFile(t, root, "a", "old"), passphraseFile(t, root, "c", "old")
-			commitFiles(t, root, rel, other)
-			path := os.Getenv("PATH")
-			c.broken(t, root)
-			_, err := runIn(t, noTerminal(), "--project", root, "host", "install", "a", "b", "c", "--apply")
-			if err == nil || !strings.Contains(err.Error(), rel+" "+other) || !strings.Contains(err.Error(), c.want) {
-				t.Errorf("got %v", err)
-			}
-			var exit *exec.ExitError
-			if errors.As(err, &exit) {
-				t.Error("the error is git's exit, which main ends on without a message")
-			}
-			if got := playbookRuns(t, runs); got != nil {
-				t.Errorf("ran %q", got)
-			}
-			t.Setenv("PATH", path)
-			if _, err := runIn(t, noTerminal(), "--project", root, "host", "install", "b", "--apply"); err != nil {
-				t.Errorf("a host with no passphrase was refused: %v", err)
-			}
-		})
-	}
-}
-
-func TestAFailedHostInstallSaysToCommitAndIsRetriedOnceCommitted(t *testing.T) {
-	root, runs := hostProject(t, "a")
-	path := os.Getenv("PATH")
-	stubTool(t, "ansible-playbook", "#!/bin/sh\nexit 2\n")
-	install := []string{"--project", root, "host", "install", "a", "--apply"}
-	out, err := runIn(t, noTerminal(), install...)
+	out, err := runIn(t, noTerminal(), "--project", root, "host", "install", "a", "--apply")
 	if err == nil {
 		t.Fatal("the install did not fail")
 	}
-	rel := "ansible/inventory/host_vars/a.sops.yaml"
-	if !strings.Contains(out, "\ncommit "+rel) {
-		t.Errorf("no word to commit the file: %q", out)
-	}
-
-	t.Setenv("PATH", path)
-	if _, err := runIn(t, noTerminal(), install...); err == nil || !strings.Contains(err.Error(), "commit "+rel) {
-		t.Errorf("the retry before the commit: %v", err)
-	}
-	if got := playbookRuns(t, runs); got != nil {
-		t.Errorf("ran %q", got)
-	}
-	commitFiles(t, root, rel)
-	if _, err := runIn(t, noTerminal(), install...); err != nil {
-		t.Errorf("the retry after the commit: %v", err)
-	}
-}
-
-func TestAPassphraseThatCantBeWrittenLeavesTheWordToCommitTheOthers(t *testing.T) {
-	root, runs := hostProject(t, "a", "b")
-	commitFiles(t, root, passphraseFile(t, root, "a", "old"), passphraseFile(t, root, "b", "old"))
-	stubTool(t, "sops", "#!/bin/sh\ncat >/dev/null\ncase \"$*\" in *b.sops.yaml*) exit 1 ;; esac\n")
-	out, err := runIn(t, noTerminal(), "--project", root, "host", "install", "a", "b", "--apply")
-	if err == nil {
-		t.Fatal("the install did not fail")
-	}
-	if !strings.Contains(out, "\ncommit ansible/inventory/host_vars/a.sops.yaml") || strings.Contains(out, "commit ansible/inventory/host_vars/b.sops.yaml") {
+	if !strings.Contains(out, "created ansible/inventory/host_vars/a.sops.yaml") || strings.Contains(out, "commit ") {
 		t.Errorf("output %q", out)
-	}
-	if got := playbookRuns(t, runs); got != nil {
-		t.Errorf("ran %q", got)
 	}
 }
 
