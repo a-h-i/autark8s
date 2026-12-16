@@ -33,6 +33,7 @@ change() {
 # checks: the packages' checks that a change since the last commit runs.
 checks() {
   "$repo/scripts/changed-workflows" HEAD^ selinux-pkg-check host-pkg-check libvirt-exporter-pkg-check smartctl-exporter-pkg-check \
+    autark8s-dev-pkg-check \
     | sed -n 's/-pkg-check=true$//p' | paste -sd' ' -
 }
 
@@ -60,10 +61,19 @@ runs() {
   [[ $(checks) == "selinux host" ]]
 }
 
+@test "a change to the dev platform's package or to Go's pin runs its check alone, and one to the dev platform none" {
+  change packaging/autark8s-dev/autark8s-dev.spec
+  [[ $(checks) == "autark8s-dev" ]]
+  change mise.toml
+  [[ $(checks) == "autark8s-dev" ]]
+  change dev-platform/cmd/autark8s-dev/main.go
+  [[ -z $(checks) ]]
+}
+
 @test "a change to a file or an image every unit is built with runs every check" {
   for file in packaging/distributions.yaml packaging/publish images/fedora-build-tools/Dockerfile .github/workflows/pkg-check.yaml; do
     change "$file"
-    [[ $(checks) == "selinux host libvirt-exporter smartctl-exporter" ]]
+    [[ $(checks) == "selinux host libvirt-exporter smartctl-exporter autark8s-dev" ]]
   done
 }
 

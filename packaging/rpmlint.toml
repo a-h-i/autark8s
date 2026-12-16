@@ -4,4 +4,6 @@ Filters = [
   'autark8s-host\.noarch: E: explicit-lib-dependency libvirt-',
   # The exporters are upstream's Go release binaries, which Go links statically.
   'autark8s-(libvirt|smartctl)-exporter\.x86_64: E: statically-linked-binary ',
+  # Go links these statically too: they are built without cgo.
+  'autark8s-dev\.x86_64: E: statically-linked-binary ',
 ]

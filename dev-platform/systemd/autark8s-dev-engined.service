@@ -6,6 +6,6 @@ After=autark8s-dev-engined.socket
 
 [Service]
 Type=exec
-ExecStart=%h/.local/bin/autark8s-dev-engined
+ExecStart=/usr/bin/autark8s-dev-engined
 UMask=0077
 NoNewPrivileges=yes

@@ -1,0 +1,124 @@
+# Go's linker writes no debugging information here, so there is none to split off.
+%global debug_package %{nil}
+# Each vendored module is a bundled(golang(...)) the package provides, written as Fedora's go-rpm-macros writes them.
+%global _local_file_attrs vendored
+%global __vendored_path /modules[.]txt$
+%define __vendored_provides() %{lua:
+    for line in io.lines(arg[1]) do
+        local module, version = line:match("^# (%S+) v(%S+)$")
+        if module then
+            local commit = version:match("%-%d+%-(%x%x%x%x%x%x%x)%x+$")
+            print(string.format("bundled(golang(%s)) = %s\\n", module, commit or (version:gsub("-", "_"))))
+        end
+    end
+}
+
+Name:           autark8s-dev
+Version:        0.1.0
+Release:        1%{?dist}
+Summary:        Runs an autark8s project on a workstation, with local VMs as its hosts
+# The package's own code is MPL-2.0; the rest is what its modules, vendored, and Go's library are under.
+License:        MPL-2.0 AND BSD-3-Clause AND BSD-2-Clause AND MIT AND blessing
+URL:            https://autark8s.org
+VCS:            git:https://github.com/a-h-i/autark8s.git
+BugURL:         https://github.com/a-h-i/autark8s/issues
+# Written by packaging/autark8s-dev/sources: dev-platform/ of the repository, its modules vendored.
+Source0:        %{name}.tar
+Source1:        LICENSE
+Source2:        sysusers.conf
+Source3:        system.preset
+Source4:        user.preset
+ExclusiveArch:  x86_64
+# Go comes from the build image, at the version the repository pins.
+BuildRequires:  systemd-rpm-macros
+# Namespaces: the network of each, and the containers of its services.
+Requires:       podman
+Requires:       passt
+Requires:       nftables
+Requires:       iproute
+Requires:       util-linux
+# Servers.
+Requires:       qemu-kvm
+Requires:       qemu-img
+Requires:       edk2-ovmf
+# The network daemon: its links, the names under a namespace's suffix, and the trust store.
+Requires:       systemd
+Requires:       systemd-udev
+Requires:       systemd-resolved
+Requires:       ca-certificates
+# Removing the package has the network daemon take its roots out of the trust store.
+Requires(preun): ca-certificates
+
+%description
+The autark8s dev platform: namespaces with their networks and services, and
+servers as local VMs, for running an autark8s project on one workstation.
+It holds the command autark8s-dev, the engine each user runs, and the network
+daemon, the one part that runs as root. Members of the group autark8s-dev,
+which the package makes, may use the network daemon.
+
+%prep
+%autosetup -n %{name}
+cp -p %{SOURCE1} .
+
+%build
+CGO_ENABLED=0 GOPROXY=off GOCACHE=$PWD/.cache go build -mod=vendor -buildmode=pie -trimpath -ldflags '-s -w' -o bin/ ./cmd/...
+
+%install
+install -D -p -m 0755 -t %{buildroot}%{_bindir} bin/*
+install -D -p -m 0644 -t %{buildroot}%{_unitdir} systemd/autark8s-dev-netd.*
+install -D -p -m 0644 -t %{buildroot}%{_userunitdir} systemd/autark8s-dev-engined.*
+install -D -p -m 0644 %{SOURCE2} %{buildroot}%{_sysusersdir}/%{name}.conf
+install -D -p -m 0644 %{SOURCE3} %{buildroot}%{_presetdir}/80-%{name}.preset
+install -D -p -m 0644 %{SOURCE4} %{buildroot}%{_userpresetdir}/80-%{name}.preset
+install -d %{buildroot}/run/%{name}
+(cd vendor && find . -type f \( -name 'LICENSE*' -o -name 'PATENTS*' \) ! -name LICENSE-LOGO -exec install -D -p -m 0644 {} ../licenses/{} \;)
+
+%post
+%systemd_post autark8s-dev-netd.socket
+%systemd_user_post autark8s-dev-engined.socket
+# The sockets listen from the install on, the engine's also in the sessions that run now, unless a preset of the administrator's turned them off.
+if [ $1 -eq 1 ] && [ -d /run/systemd/system ]; then
+    if systemctl is-enabled --quiet autark8s-dev-netd.socket; then
+        systemctl start autark8s-dev-netd.socket || :
+    fi
+    if systemctl --global is-enabled --quiet autark8s-dev-engined.socket; then
+        for user in $(systemctl list-units 'user@*' --state=running --legend=no | sed -n -r 's/.*user@([0-9]+).service.*/\1/p'); do
+            SYSTEMD_BUS_TIMEOUT=15s systemctl --user -M "$user@" start autark8s-dev-engined.socket &
+        done
+        wait
+    fi
+fi
+:
+
+%preun
+%systemd_user_preun autark8s-dev-engined.socket autark8s-dev-engined.service
+%systemd_preun autark8s-dev-netd.socket autark8s-dev-netd.service
+if [ $1 -eq 0 ]; then
+    %{_bindir}/autark8s-dev-netd --remove-roots \
+        || echo "autark8s-dev: a root stays in the system trust store: remove /etc/pki/ca-trust/source/anchors/autark8s-dev-uid-*.pem, then run update-ca-trust" >&2
+fi
+:
+
+%postun
+# The services, not their sockets: what a client asks meanwhile waits on the socket for the new version.
+%systemd_postun_with_restart autark8s-dev-netd.service
+%systemd_user_postun_with_restart autark8s-dev-engined.service
+
+%files
+%license LICENSE licenses vendor/modules.txt
+%doc README.md
+%{_bindir}/autark8s-dev
+%{_bindir}/autark8s-dev-engined
+%{_bindir}/autark8s-dev-netd
+%{_unitdir}/autark8s-dev-netd.service
+%{_unitdir}/autark8s-dev-netd.socket
+%{_userunitdir}/autark8s-dev-engined.service
+%{_userunitdir}/autark8s-dev-engined.socket
+%{_sysusersdir}/%{name}.conf
+%{_presetdir}/80-%{name}.preset
+%{_userpresetdir}/80-%{name}.preset
+%ghost %dir /run/%{name}
+
+%changelog
+* Wed Dec 16 2026 autark8s maintainers <maintainers@autark8s.org> - 0.1.0-1
+- The dev platform's first package.
