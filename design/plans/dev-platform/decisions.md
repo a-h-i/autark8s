@@ -673,6 +673,10 @@ Designed, not built.
 - **Decided (Ahmed):** a package is built and published when the version in its spec changes, not at each change to what it holds. This is the rule for every package of the repository. (2026-12-16)
   - **Cost:** a change that breaks a package's build shows at its next version, in that pull request, before anything is published.
 
+- **Decided (Ahmed, on the lead's recommendation):** the package turns the engine's socket on for every user: its user units are the system's, and a user's first `autark8s-dev` command starts their engine. (2026-12-16)
+  - **Cost:** a socket at rest in the session of a user who never uses the dev platform. No process runs for them.
+- **Decided (Ahmed):** the package makes the group `autark8s-dev` and never removes it, so a user is put in it once: a removal, a new install or a new version leaves its members. Putting a user in stays a step of the machine's administrator, with a new login after it. (2026-12-16)
+
 ### The packages' flow is made one before the dev platform joins it
 
 Designed, not built. Today the build of every package, the publishing scripts and the workflow sit in `selinux/`, since the policy was the first package.
