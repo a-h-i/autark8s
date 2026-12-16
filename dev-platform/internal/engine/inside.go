@@ -64,7 +64,6 @@ func (in Entry) bound() []string {
 // The addresses of the way to the internet, which pasta makes: its own, the next hop, and the one whose port 53 is the
 // workstation's resolver. They are link-local, whatever the workstation's addresses are.
 const (
-	internetName     = "internet"
 	internetAddress  = "169.254.2.1"
 	internetGateway  = "169.254.2.2"
 	internetResolver = "169.254.2.3"
@@ -242,7 +241,7 @@ func (h HeldInsides) connectInternet(ctx context.Context, name string, t iproute
 		if err != nil {
 			return err
 		}
-		command := []string{"pasta", "--foreground", "--quiet", "--userns", in.User, "--netns", in.Net, "--config-net", "--ns-ifname", internetName,
+		command := []string{"pasta", "--foreground", "--quiet", "--userns", in.User, "--netns", in.Net, "--config-net", "--ns-ifname", protocol.InsideInternet,
 			"--ipv4-only", "--address", internetAddress, "--netmask", "16", "--gateway", internetGateway,
 			"--dns-forward", internetResolver, "--dns-host", dnsForwarder.String(), "--map-host-loopback", "none", "--map-guest-addr", "none",
 			"--tcp-ports", "none", "--udp-ports", "none", "--tcp-ns", "none", "--udp-ns", "none"}
@@ -257,7 +256,7 @@ func (h HeldInsides) connectInternet(ctx context.Context, name string, t iproute
 		if err != nil {
 			return err
 		}
-		if slices.ContainsFunc(routes, func(r iproute.Route) bool { return r.Dev == internetName && r.Dst.Bits() == 0 }) {
+		if slices.ContainsFunc(routes, func(r iproute.Route) bool { return r.Dev == protocol.InsideInternet && r.Dst.Bits() == 0 }) {
 			return nil
 		}
 		if time.Now().After(deadline) {

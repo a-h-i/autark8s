@@ -153,7 +153,9 @@ func TestTheRulesOnWhatAServerSends(t *testing.T) {
 		must(t, tools.BringUp(ctx, name, bridge))
 	}
 	must(t, tools.AddPortVLAN(ctx, "h3", 4000))
-	for _, name := range []string{protocol.InsideLink, "internet"} {
+	must(t, tools.AddTap(ctx, "h4", 0))
+	must(t, tools.BringUp(ctx, "h4", ""))
+	for _, name := range []string{protocol.InsideLink, protocol.InsideInternet} {
 		must(t, tools.AddTap(ctx, name, 0))
 		must(t, tools.BringUp(ctx, name, ""))
 	}
@@ -163,6 +165,7 @@ func TestTheRulesOnWhatAServerSends(t *testing.T) {
 	h1 := openTap(t, "h1", "02:00:00:00:00:01")
 	h2 := openTap(t, "h2", "02:00:00:00:00:02")
 	h3 := openTap(t, "h3", "02:00:00:00:00:03")
+	unattached := openTap(t, "h4", "02:00:00:00:00:04")
 	link := openTap(t, protocol.InsideLink, "02:00:00:00:01:00")
 	internet := openTap(t, "internet", "02:00:00:00:02:00")
 	for _, n := range []struct {
@@ -178,6 +181,8 @@ func TestTheRulesOnWhatAServerSends(t *testing.T) {
 	gateway, err := net.InterfaceByName(bridge)
 	must(t, err)
 	linkEnd, err := net.InterfaceByName(protocol.InsideLink)
+	must(t, err)
+	unattachedEnd, err := net.InterfaceByName("h4")
 	must(t, err)
 	time.Sleep(200 * time.Millisecond)
 
@@ -195,6 +200,7 @@ func TestTheRulesOnWhatAServerSends(t *testing.T) {
 		{"from the workstation to a server", link, h1, linkEnd.HardwareAddr, "10.9.0.1", own, true},
 		{"to the workstation through the link", h1, link, gateway.HardwareAddr, own, "10.9.0.1", false},
 		{"to an address the workstation holds", h1, internet, gateway.HardwareAddr, own, "203.0.113.77", false},
+		{"to the workstation through the link, from a tap that is no port of the bridge", unattached, link, unattachedEnd.HardwareAddr, own, "10.9.0.1", false},
 		{"to a link-local address", h1, internet, gateway.HardwareAddr, own, "169.254.169.254", false},
 		{"from a foreign source to the internet", h1, internet, gateway.HardwareAddr, foreign, "203.0.113.10", false},
 		{"from a foreign source to a vSwitch", h1, h3, gateway.HardwareAddr, foreign, "192.0.2.3", false},
