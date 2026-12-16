@@ -21,12 +21,19 @@ import (
 const (
 	// zoneContributor is the built-in role DNS Zone Contributor.
 	zoneContributor = "befefa01-2a29-4197-83a8-272ff33ce314"
-	// grantMark is the description that tells the driver's role assignments from anyone else's.
+	// grantMark is the description of the driver's role assignments. Anyone can copy it, so it alone proves nothing.
 	grantMark = "autark8s-dns-azure: writer grant"
 )
 
-func isOurs(assignment *armauthorization.RoleAssignment) bool {
-	return value(assignment.Properties.Description) == grantMark
+// grantName is the name of the driver's role assignment for a principal: one for each zone, so two calls at once can't
+// make two.
+func grantName(zoneID, principal string) string {
+	return uuid.NewSHA1(uuid.NameSpaceURL, []byte(strings.ToLower(zoneID+"/"+zoneContributor+"/"+principal))).String()
+}
+
+func isOurs(zoneID string, assignment *armauthorization.RoleAssignment) bool {
+	return value(assignment.Properties.Description) == grantMark &&
+		strings.EqualFold(value(assignment.Name), grantName(zoneID, value(assignment.Properties.PrincipalID)))
 }
 
 // assignments gives every DNS Zone Contributor assignment made on the zone itself, not on what holds it.
@@ -60,7 +67,7 @@ func (p *provider) Grants(ctx context.Context, zone string) ([]string, error) {
 	}
 	var principals []string
 	for _, assignment := range assignments {
-		if isOurs(assignment) {
+		if isOurs(value(found.ID), assignment) {
 			principals = append(principals, value(assignment.Properties.PrincipalID))
 		}
 	}
@@ -85,9 +92,7 @@ func (p *provider) Grant(ctx context.Context, zone, principal string) error {
 			return nil
 		}
 	}
-	// One name for one grant, so two calls at once can't make two.
-	name := uuid.NewSHA1(uuid.NameSpaceURL, []byte(strings.ToLower(zoneID+"/"+zoneContributor+"/"+principal))).String()
-	_, err = p.roles.Create(ctx, strings.TrimPrefix(zoneID, "/"), name, armauthorization.RoleAssignmentCreateParameters{
+	_, err = p.roles.Create(ctx, strings.TrimPrefix(zoneID, "/"), grantName(zoneID, principal), armauthorization.RoleAssignmentCreateParameters{
 		Properties: &armauthorization.RoleAssignmentProperties{
 			PrincipalID:      &principal,
 			PrincipalType:    to.Ptr(armauthorization.PrincipalTypeServicePrincipal),
@@ -115,7 +120,7 @@ func (p *provider) Revoke(ctx context.Context, zone, principal string) error {
 		return err
 	}
 	for _, assignment := range assignments {
-		if !isOurs(assignment) || !strings.EqualFold(value(assignment.Properties.PrincipalID), principal) {
+		if !isOurs(value(found.ID), assignment) || !strings.EqualFold(value(assignment.Properties.PrincipalID), principal) {
 			continue
 		}
 		_, err := p.roles.DeleteByID(ctx, strings.TrimPrefix(value(assignment.ID), "/"), nil)

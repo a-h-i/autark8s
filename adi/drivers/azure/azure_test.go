@@ -236,8 +236,22 @@ func TestAGrantIsARoleAssignmentOnTheZone(t *testing.T) {
 func TestAGrantMadeDuringTheCallStaysTheOthers(t *testing.T) {
 	c := newCloud(zone)
 	c.beforeWrite = func() { c.assign(zoneID, principal, zoneContributor) }
-	if err := grant(t, c, principal); err != nil || len(c.assignments) != 1 || isOurs(c.assignments[0]) {
+	if err := grant(t, c, principal); err != nil || len(c.assignments) != 1 || isOurs(zoneID, c.assignments[0]) {
 		t.Errorf("got %v with %d assignments, want success with the other's alone", err, len(c.assignments))
+	}
+}
+
+func TestACopiedDescriptionDoesNotMakeAGrantOurs(t *testing.T) {
+	c := newCloud(zone)
+	c.assign(zoneID, principal, zoneContributor)
+	c.assignments[0].Properties.Description = to.Ptr(grantMark)
+	driver := connect(t, c)
+	listed, err := driver.WriterGrantList(t.Context(), &adiv1.WriterGrantListRequest{Provider: account(t), Zone: zone})
+	if err != nil || len(listed.GetGrants()) != 0 {
+		t.Errorf("writer-grant-list: got %v, %v, want none", listed.GetGrants(), err)
+	}
+	if _, err := driver.WriterRevoke(t.Context(), &adiv1.WriterRevokeRequest{Provider: account(t), Zone: zone, Principal: principal}); err != nil || len(c.assignments) != 1 {
+		t.Errorf("writer-revoke: got %v with %d assignments left, want success and 1", err, len(c.assignments))
 	}
 }
 
