@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1.29
 # Debian's tools for building and inspecting what autark8s ships for Debian: the deb build tools, apt's archive
 # tools and Go.
 # Built and run by images/debian-build-tools/run.
