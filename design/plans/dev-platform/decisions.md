@@ -687,7 +687,7 @@ Designed, not built.
 
 ### The packages' flow is made one before the dev platform joins it
 
-Built for the RPMs: [packaging/README.md](../../../packaging/README.md) says how it works. The dev platform's package and the deb are designed, not built.
+Built for the RPMs and for the deb repository: [packaging/README.md](../../../packaging/README.md) says how it works. The dev platform's package is designed, not built.
 
 - **Decided (Ahmed):** each unit that is packaged has a folder under `packaging/`, with its spec, its sources and its tests. `selinux/` becomes `packaging/selinux/`; the host's package and the two exporters get `packaging/host/`, `packaging/libvirt-exporter/` and `packaging/smartctl-exporter/`; the dev platform's is `packaging/autark8s-dev/`. What serves every package stays in `packaging/` itself: `publish`, `sign-repo`, `verify-repo`, the lint settings and the key. (2026-12-16)
 - **Decided (Ahmed):** each unit has a workflow of its own, `<name>-pkg-check.yaml`, which only another workflow calls. It builds, lints and tests that unit's packages. (2026-12-16)

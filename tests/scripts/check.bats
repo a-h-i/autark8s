@@ -2168,6 +2168,23 @@ diagrams_tree() {
   [ "${lines[${#lines[@]} - 1]}" = "$last" ]
 }
 
+@test "package-key passes for a tree with no key and for one key in both places, and fails when they differ or one is missing" {
+  local rpm=$fx/ansible/ansible_collections/autark8s/host/roles/autark8s_repo/files/RPM-GPG-KEY-autark8s
+  run autark8s_check --root "$fx" --only package-key
+  [ "$status" -eq 0 ]
+  mkdir -p "$(dirname "$rpm")" "$fx/packaging"
+  echo key | tee "$rpm" >"$fx/packaging/autark8s.asc"
+  run autark8s_check --root "$fx" --only package-key
+  [ "$status" -eq 0 ]
+  echo other >"$rpm"
+  run autark8s_check --root "$fx" --only package-key
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"packaging/autark8s.asc and ansible/"*"RPM-GPG-KEY-autark8s differ"* ]]
+  rm "$rpm"
+  run autark8s_check --root "$fx" --only package-key
+  [ "$status" -eq 1 ]
+}
+
 @test "autark8s-check stopped by a signal stops its checks and leaves nothing in TMPDIR" {
   local checks=$BATS_TEST_TMPDIR/checks tmp=$BATS_TEST_TMPDIR/tmp started=$BATS_TEST_TMPDIR/started pid i rc=0
   mkdir -p "$checks" "$tmp"

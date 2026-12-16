@@ -8,10 +8,26 @@
 # repository's root; packaging/check-unit runs it for a unit with no test of its own. What the packages require comes from
 # the image's repositories.
 set -euo pipefail
+source packaging/lib.sh
 [[ $# -eq 3 ]] || {
   echo "usage: packaging/test-install UNIT DIST RELEASE" >&2
   exit 2
 }
+if [[ $(package_format "$2") == deb ]]; then
+  export DEBIAN_FRONTEND=noninteractive
+  debs=("packaging/$1/build/$2$3"/deb/*.deb)
+  mapfile -t names < <(for deb in "${debs[@]}"; do dpkg-deb --field "$deb" Package; done)
+  apt-get -qq update
+  apt-get -qq -y install "${debs[@]/#/./}"
+  dpkg --verify "${names[@]}"
+  apt-get -qq -y purge "${names[@]}"
+  if left=$(dpkg-query --show "${names[@]}" 2>/dev/null); then
+    echo "FAIL $1, $2 $3: still installed: $left"
+    exit 1
+  fi
+  echo "PASS $1, $2 $3: install and purge"
+  exit
+fi
 rpms=("packaging/$1/build/$2$3"/rpm/RPMS/*/*.rpm)
 mapfile -t names < <(rpm -qp --qf '%{NAME}\n' "${rpms[@]}")
 dnf -y -q install "${rpms[@]}"

@@ -1,0 +1,5 @@
+publish-test (1) trixie; urgency=medium
+
+  * The version the tests publish first.
+
+ -- autark8s packages <maintainers@autark8s.org>  Wed, 16 Dec 2026 12:00:00 +0000

@@ -30,7 +30,7 @@ Include what is affected (the component, file or release), how to reproduce it, 
 In scope: everything in this repository and what it publishes:
 
 - The platform's Kubernetes manifests, OpenTofu modules, the host Ansible collection, the `autark8s` CLI and the tools.
-- The SELinux policy packages and the package repository at `rpm.autark8s.org`.
+- The SELinux policy packages and the package repositories at `rpm.autark8s.org` and `deb.autark8s.org`.
 - The release artifacts and how they are signed.
 - How autark8s configures the projects it uses: a default that leaves a cluster or host exposed.
 

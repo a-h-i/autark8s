@@ -224,6 +224,12 @@
       "enabled": false
     },
     {
+      "description": "Go in mise.toml and in the build-tools images: one pull request",
+      "matchDepNames": ["go", "docker.io/library/golang"],
+      "matchFileNames": ["mise.toml", "images/*-build-tools/Dockerfile"],
+      "groupName": "go"
+    },
+    {
       "description": "The clusters' Kubernetes version, the kube-apiserver image the Talos validation runs, and kubectl: one pull request",
       "matchDepNames": ["kubernetes/kubernetes", "registry.k8s.io/kube-apiserver", "kubectl"],
       "groupName": "kubernetes"

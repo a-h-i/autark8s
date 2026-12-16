@@ -8,7 +8,8 @@
 #
 # With no UNIT it builds every unit that is built for DIST. --with-needs also builds the units a UNIT's
 # unit.yaml lists as its needs. A unit's packages go to packaging/<unit>/build/<dist><release>/rpm/RPMS
-# (packaging/build-rpm).
+# (packaging/build-rpm), or where the distribution's packages are debs, to packaging/<unit>/build/<dist><release>/deb
+# (packaging/build-deb).
 set -euo pipefail
 source packaging/lib.sh
 with_needs=''
@@ -33,9 +34,10 @@ elif [[ -n $with_needs ]]; then
     set -- "$@" $(yaml_list "packaging/$unit/unit.yaml" needs)
   done
 fi
+format=$(package_format "$dist")
 mapfile -t build < <(printf '%s\n' "$@" | awk 'NF && !seen[$0]++')
 require_release "$dist" "$release" "${build[@]}"
 for unit in "${build[@]}"; do
   echo "== $unit, for $dist $release"
-  "images/$dist-build-tools/run" --release "$release" packaging/build-rpm "$unit" "packaging/$unit/build/$dist$release/rpm"
+  "images/$dist-build-tools/run" --release "$release" "packaging/build-$format" "$unit" "packaging/$unit/build/$dist$release/$format"
 done
