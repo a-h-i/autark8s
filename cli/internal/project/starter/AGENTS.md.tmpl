@@ -25,7 +25,7 @@ Everything this project's hosts and clusters run is described here; the rest com
   - `talosctl apply-config`, `upgrade` or `reset`;
   - `kubectl apply`, `edit` or `delete`, and suspending Flux;
   - `ansible-playbook` against a host.
-- **Never remove a `prevent_destroy`** to get an apply through. Never force-push `main`.
+- **Never apply a plan that deletes a volume** the person hasn't confirmed. Never force-push `main`.
 - **Commit and push only when asked.** A merge to `main` is a deploy.
 
 ## Where to look
