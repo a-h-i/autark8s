@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Build and lint units' packages for one release of a distribution, in its build-tools image.
+# Usage: packaging/build-unit [--with-needs] DIST RELEASE [UNIT...], from the repository's root.
+#
+# With no UNIT it builds every unit that is built for DIST. --with-needs also builds the units a UNIT's
+# unit.yaml lists as its needs. A unit's packages go to packaging/<unit>/build/<dist><release>/rpm/RPMS
+# (packaging/build-rpm).
+set -euo pipefail
+source packaging/lib.sh
+with_needs=''
+if [[ ${1-} == --with-needs ]]; then
+  with_needs=1
+  shift
+fi
+[[ $# -ge 2 ]] || {
+  echo "usage: packaging/build-unit [--with-needs] DIST RELEASE [UNIT...]" >&2
+  exit 2
+}
+dist=$1
+release=$2
+shift 2
+if [[ $# -eq 0 ]]; then
+  for unit in $(units); do
+    ! yaml_list "packaging/$unit/unit.yaml" distributions | grep -xF "$dist" >/dev/null || set -- "$@" "$unit"
+  done
+elif [[ -n $with_needs ]]; then
+  for unit in "$@"; do
+    # shellcheck disable=SC2046 # One word a unit.
+    set -- "$@" $(yaml_list "packaging/$unit/unit.yaml" needs)
+  done
+fi
+mapfile -t build < <(printf '%s\n' "$@" | awk 'NF && !seen[$0]++')
+require_release "$dist" "$release" "${build[@]}"
+for unit in "${build[@]}"; do
+  echo "== $unit, for $dist $release"
+  "images/$dist-build-tools/run" --release "$release" packaging/build-rpm "$unit" "packaging/$unit/build/$dist$release/rpm"
+done

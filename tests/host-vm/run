@@ -186,7 +186,7 @@ if [[ $scenario == fresh ]]; then
   fi
 else
   make_tree base "$base"
-  if [[ -f $HOST_VM_STATE/tree-base/packaging/autark8s-host.spec ]]; then
+  if [[ -f $HOST_VM_STATE/tree-base/packaging/host/autark8s-host.spec || -f $HOST_VM_STATE/tree-base/packaging/autark8s-host.spec ]]; then
     repo_build base
   else
     say "$base builds no autark8s-host: its playbook takes a host's packages from where that commit says"

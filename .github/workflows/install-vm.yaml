@@ -42,7 +42,6 @@ on:
       - "!tests/host-vm/base-image"
       - "!tests/host-vm/run"
       - "!tests/host-vm/verify"
-      - selinux/**
       - packaging/**
       - images/alma-build-tools/**
       - mise.toml

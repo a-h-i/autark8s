@@ -40,7 +40,7 @@ Every collector gets, from one template (`autark8s_collector_template`): a domai
 - **The packages have their own version,** separate from autark8s's releases. A new version merged to `main` is published, and `update.yml` moves hosts to the newest one. Every version stays published, so a host can go back to an earlier one.
 - **One build per AlmaLinux release and per Fedora release,** each against that release's policy, both checked in CI. The platform's hosts run AlmaLinux.
 
-Building, diffing and checking the policy: [selinux/README.md](../../selinux/README.md).
+Building, diffing and checking the policy: [packaging/selinux/README.md](../../packaging/selinux/README.md).
 
 ## 4. When a domain is denied
 

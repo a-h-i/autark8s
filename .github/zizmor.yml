@@ -14,5 +14,10 @@ rules:
   self-repository:
     ignore:
       - ci.yaml
+      - host-pkg-check.yaml
       - host-vm-nightly.yaml
+      - libvirt-exporter-pkg-check.yaml
       - release.yaml
+      - rpm-publish.yaml
+      - selinux-pkg-check.yaml
+      - smartctl-exporter-pkg-check.yaml

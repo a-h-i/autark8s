@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Print the releases packages are built for: a line `DIST RELEASE` for each that packaging/distributions.yaml
+# lists, of the distributions UNIT's unit.yaml names, or with no UNIT of those any unit names.
+# Usage: packaging/releases [--json] [UNIT], from the repository's root.
+#
+# --json prints them as a workflow's matrix takes them: [{"dist":"alma","release":"10"}, ...].
+set -euo pipefail
+source packaging/lib.sh
+json=''
+if [[ ${1-} == --json ]]; then
+  json=1
+  shift
+fi
+[[ $# -le 1 ]] || {
+  echo "usage: packaging/releases [--json] [UNIT]" >&2
+  exit 2
+}
+listed=$(releases "$@")
+if [[ -z $json ]]; then
+  echo "$listed"
+else
+  sed -E 's/(.+) (.+)/{"dist":"\1","release":"\2"}/' <<<"$listed" | paste -sd, - | sed 's/.*/[&]/'
+fi

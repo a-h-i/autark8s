@@ -1,0 +1,79 @@
+name: selinux-pkg-check
+# Checks the SELinux policy's packages (packaging/selinux), and the policy itself: that it grants what each
+# module's .checks file lists (`make check`). The run keeps sediff's report of the policy against the release's (`make diff`)
+# as an artifact. On a pull request it also keeps what the pull request changes in the policy (packaging/selinux/delta), and
+# shows it in the job summary.
+on:
+  workflow_call:
+permissions:
+  contents: read
+env:
+  # The files that run this check, in the form of on.push.paths; scripts/changed-workflows reads them for ci.yaml and rpm-publish.yaml.
+  PKG_CHECK_TRIGGER_PATHS: |
+    packaging/selinux/**
+    packaging/*
+    images/*-build-tools/**
+    .github/workflows/selinux-pkg-check.yaml
+    .github/workflows/pkg-check.yaml
+    .github/workflows/rpm-publish.yaml
+jobs:
+  package:
+    uses: ./.github/workflows/pkg-check.yaml
+    with:
+      unit: selinux
+  releases:
+    runs-on: ubuntu-latest
+    outputs:
+      releases: ${{ steps.list.outputs.releases }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: list
+        run: echo "releases=$(packaging/releases --json selinux)" >> "$GITHUB_OUTPUT"
+  policy:
+    needs: releases
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.releases.outputs.releases) }}
+    env:
+      IMAGE_RUNTIME: docker
+      DIST: ${{ matrix.dist }}
+      RELEASE: ${{ matrix.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The pull request's base, for packaging/selinux/delta.
+          fetch-depth: 0
+      - name: Check the policy and report on it
+        run: make -C packaging/selinux check diff DIST="$DIST" RELEASE="$RELEASE"
+      - name: What the pull request changes in the policy
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          out=$(packaging/selinux/delta "$BASE" "$DIST" "$RELEASE")
+          {
+            echo "### $DIST $RELEASE: what this pull request changes in the policy"
+            if [[ -z $out ]]; then
+              echo "The base has no SELinux policy to compare with."
+            elif [[ ! -s $out ]]; then
+              echo "Nothing."
+            else
+              echo "$(wc -l <"$out") lines; the first 300, the rest in the artifact:"
+              echo '```text'
+              head -n 300 "$out"
+              echo '```'
+            fi
+          } >>"$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: selinux-policy-${{ matrix.dist }}${{ matrix.release }}
+          path: |
+            packaging/selinux/build/*/sediff.txt
+            packaging/selinux/build/delta-*.txt
+          if-no-files-found: ignore

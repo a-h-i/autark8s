@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Install a unit's packages, check what they put on the system, and erase them, as root in the
+# distribution's build-tools image. Usage: packaging/test-install UNIT DIST RELEASE, from the
+# repository's root; packaging/check-unit runs it for a unit with no test of its own. What the packages require comes from
+# the image's repositories.
+set -euo pipefail
+[[ $# -eq 3 ]] || {
+  echo "usage: packaging/test-install UNIT DIST RELEASE" >&2
+  exit 2
+}
+rpms=("packaging/$1/build/$2$3"/rpm/RPMS/*/*.rpm)
+mapfile -t names < <(rpm -qp --qf '%{NAME}\n' "${rpms[@]}")
+dnf -y -q install "${rpms[@]}"
+rpm -V "${names[@]}"
+dnf -y -q --disablerepo='*' remove "${names[@]}"
+if left=$(rpm -q "${names[@]}" | grep -v 'is not installed$'); then
+  echo "FAIL $1, $2 $3: still installed: $left"
+  exit 1
+fi
+echo "PASS $1, $2 $3: install and erase"

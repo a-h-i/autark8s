@@ -1,0 +1,135 @@
+#!/usr/bin/env bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Tests for scripts/changed-workflows, in a fixture repository whose workflows are this repo's own or made by the test.
+
+setup() {
+  repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
+  command -v yq >/dev/null || skip "yq is not installed"
+  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GITHUB_ACTIONS
+  export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.org GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.org
+  mkdir "$BATS_TEST_TMPDIR/repo"
+  cd "$BATS_TEST_TMPDIR/repo" || return
+  git init -q
+  mkdir -p .github
+  cp -R "$repo/.github/workflows" .github/
+  git add -A
+  git commit -qm base
+}
+
+# change FILE...: commits a change to each.
+change() {
+  local file
+  for file in "$@"; do
+    mkdir -p "$(dirname "$file")"
+    echo x >>"$file"
+  done
+  git add -A
+  git commit -qm change
+}
+
+# checks: the packages' checks that a change since the last commit runs.
+checks() {
+  "$repo/scripts/changed-workflows" HEAD^ selinux-pkg-check host-pkg-check libvirt-exporter-pkg-check smartctl-exporter-pkg-check \
+    | sed -n 's/-pkg-check=true$//p' | paste -sd' ' -
+}
+
+# workflow PATTERN...: .github/workflows/w.yaml with these on.push.paths.
+workflow() {
+  P=$(printf '%s\n' "$@") yq -n '.on.push.paths = (strenv(P) | split("\n"))' >.github/workflows/w.yaml
+  change .keep
+}
+runs() {
+  run "$repo/scripts/changed-workflows" "${@:-HEAD^}" w
+  [ "$status" -eq 0 ]
+}
+
+@test "a change to the host's folder runs the host's check alone" {
+  change packaging/host/autark8s-host.spec
+  [[ $(checks) == "host" ]]
+}
+
+@test "a change to a unit the host's package requires runs that unit's check and the host's, and no other" {
+  change packaging/libvirt-exporter/autark8s-libvirt-exporter.spec
+  [[ $(checks) == "host libvirt-exporter" ]]
+  change packaging/smartctl-exporter/autark8s-smartctl-exporter.spec
+  [[ $(checks) == "host smartctl-exporter" ]]
+  change packaging/selinux/autark8s.te
+  [[ $(checks) == "selinux host" ]]
+}
+
+@test "a change to a file or an image every unit is built with runs every check" {
+  for file in packaging/distributions.yaml packaging/publish images/fedora-build-tools/Dockerfile .github/workflows/pkg-check.yaml; do
+    change "$file"
+    [[ $(checks) == "selinux host libvirt-exporter smartctl-exporter" ]]
+  done
+}
+
+@test "a change outside packaging/ runs no check" {
+  change docs/a.md images/bsd-userland/Dockerfile
+  [[ -z $(checks) ]]
+}
+
+@test "a single star stops at a slash and a double star does not" {
+  workflow 'a/*.go' 'b/**' '**/c.md'
+  change a/x/y.go
+  runs
+  [[ $output == "w=false" ]]
+  for file in a/y.go b/x/y c.md x/y/c.md; do
+    change "$file"
+    runs
+    [[ $output == "w=true" ]]
+  done
+  change b.md axgo
+  runs
+  [[ $output == "w=false" ]]
+}
+
+@test "the last pattern that matches a file decides" {
+  workflow 'a/**' '!a/skip/**' 'a/skip/not-this'
+  change a/skip/x
+  runs
+  [[ $output == "w=false" ]]
+  change a/skip/not-this
+  runs
+  [[ $output == "w=true" ]]
+  change a/skip/x a/y
+  runs
+  [[ $output == "w=true" ]]
+}
+
+@test "a file moved out of a workflow's paths runs it" {
+  workflow 'a/**'
+  mkdir a b
+  seq 100 >a/moved
+  change a/moved
+  git mv a/moved b/moved
+  git commit -qm move
+  runs
+  [[ $output == "w=true" ]]
+}
+
+@test "--all-on, a missing base and a base that is no ancestor run every workflow" {
+  workflow 'a/**'
+  change shared
+  runs --all-on 'other/**' --all-on shared HEAD^
+  [[ $output == "w=true" ]]
+  runs --all-on 'other/**' HEAD^
+  [[ $output == "w=false" ]]
+  run "$repo/scripts/changed-workflows" "" w
+  [[ $output == "w=true" ]]
+  runs "$(git commit-tree -m stray 'HEAD^{tree}')"
+  [[ $output == "w=true" ]]
+}
+
+@test "a pattern it can't match and a workflow with no paths are refused" {
+  workflow 'a/[bc]'
+  run "$repo/scripts/changed-workflows" HEAD^ w
+  [ "$status" -eq 1 ]
+  [[ $output == *"can't match the pattern a/[bc]"* ]]
+  run "$repo/scripts/changed-workflows" HEAD^ pkg-check
+  [ "$status" -eq 1 ]
+  [[ $output == *"pkg-check.yaml has no on.push.paths and no PKG_CHECK_TRIGGER_PATHS"* ]]
+}

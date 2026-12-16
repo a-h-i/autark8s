@@ -1,0 +1,56 @@
+#!/usr/bin/env bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Tests for which releases and units packaging/releases and packaging/build-unit take, in a fixture repository
+# whose build-tools images print what they are asked to run.
+
+setup() {
+  repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
+  mkdir "$BATS_TEST_TMPDIR/repo"
+  cd "$BATS_TEST_TMPDIR/repo" || return
+  mkdir -p packaging/{one,two,three}
+  cp "$repo"/packaging/{lib.sh,releases,build-unit} packaging/
+  printf 'alma: [10, 11]\nfedora: [45]\ndebian: [trixie]\n' >packaging/distributions.yaml
+  echo 'distributions: [alma, fedora]' >packaging/one/unit.yaml
+  printf 'distributions: [alma]\nneeds: [one]\n' >packaging/two/unit.yaml
+  echo 'distributions: [fedora, arch]' >packaging/three/unit.yaml
+  for dist in alma fedora; do
+    mkdir -p "images/$dist-build-tools"
+    printf '#!/usr/bin/env bash\necho "%s: $*"\n' "$dist" >"images/$dist-build-tools/run"
+    chmod +x "images/$dist-build-tools/run"
+  done
+}
+
+@test "a unit is built for each listed release of the distributions it names" {
+  run packaging/releases one
+  [[ $output == $'alma 10\nalma 11\nfedora 45' ]]
+  run packaging/releases three
+  [[ $output == "fedora 45" ]]
+}
+
+@test "with no unit, the releases are those some unit is built for" {
+  run packaging/releases --json
+  [[ $output == '[{"dist":"alma","release":"10"},{"dist":"alma","release":"11"},{"dist":"fedora","release":"45"}]' ]]
+}
+
+@test "with no unit, every unit of the distribution is built, for the release named" {
+  run packaging/build-unit alma 11
+  [ "$status" -eq 0 ]
+  [[ $(grep '^alma:' <<<"$output") == $'alma: --release 11 packaging/build-rpm one packaging/one/build/alma11/rpm\nalma: --release 11 packaging/build-rpm two packaging/two/build/alma11/rpm' ]]
+}
+
+@test "a unit is built alone, and --with-needs builds what it needs too" {
+  run packaging/build-unit alma 10 two
+  [[ $(grep -c '^alma:' <<<"$output") == 1 ]]
+  run packaging/build-unit --with-needs alma 10 two
+  [[ $(sed -nE 's/^alma: .*build-rpm ([a-z]+) .*/\1/p' <<<"$output") == $'two\none' ]]
+}
+
+@test "a release the file does not list is refused, and nothing is built" {
+  run packaging/build-unit alma 9
+  [ "$status" -eq 1 ]
+  [[ $output == *"packaging/distributions.yaml lists no release 9 of alma"* ]]
+  [[ $output != *"build-rpm"* ]]
+}

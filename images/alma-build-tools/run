@@ -4,10 +4,10 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Build this folder's image and run a command in it, in the checkout, as the caller.
-# Usage: images/<name>-build-tools/run [--build | --root] [COMMAND [ARGS...]]
+# Usage: images/<name>-build-tools/run [--release RELEASE] [--build | --root] [COMMAND [ARGS...]]
 #
-# The image is tagged autark8s-<name>-build-tools:<release>, the release taken
-# from the BASE tag in the folder's Dockerfile, so each release's image is kept.
+# RELEASE is a major version the folder's Dockerfile has a base for (a stage release-<RELEASE>), by default its
+# ARG RELEASE. The image is tagged autark8s-<name>-build-tools:<release>, so each release's image is kept.
 # --build builds the image, prints its name and runs nothing.
 # --root runs the command as root in the container, such as dnf in a package test;
 # with podman that is still the caller outside it.
@@ -27,6 +27,11 @@ die() {
   exit 1
 }
 
+release=$(sed -n 's/^ARG RELEASE=//p' "$here/Dockerfile")
+if [[ ${1-} == --release ]]; then
+  release=${2-}
+  shift 2 || die "--release needs a release"
+fi
 build_only=''
 as_root=''
 if [[ ${1-} == --build ]]; then
@@ -37,8 +42,8 @@ elif [[ ${1-} == --root ]]; then
   shift
 fi
 
-release=$(sed -nE 's|^ARG BASE=[^:]+:([^@]+)@sha256:.*|\1|p' "$here/Dockerfile")
-[[ -n $release ]] || die "$here/Dockerfile: no ARG BASE=<image>:<release>@sha256:<digest>"
+grep -qE "^FROM [^ ]+@sha256:[0-9a-f]{64} AS release-$release\$" "$here/Dockerfile" \
+  || die "$here/Dockerfile: no FROM <image>:<tag>@sha256:<digest> AS release-$release"
 image=autark8s-$name:$release
 
 runtime=${IMAGE_RUNTIME:-}
@@ -50,13 +55,13 @@ fi
 case $runtime in
   docker)
     # buildx: CI points it at the shared BuildKit, which needs --load.
-    docker buildx build --load -q -t "$image" -f "$here/Dockerfile" "$repo" >/dev/null
+    docker buildx build --load -q --build-arg RELEASE="$release" -t "$image" -f "$here/Dockerfile" "$repo" >/dev/null
     # The caller's uid, so what the command writes into the checkout stays theirs.
     user=(--user "$(id -u):$(id -g)")
     [[ -z $as_root ]] || user=()
     ;;
   podman)
-    podman build -q -t "$image" -f "$here/Dockerfile" "$repo" >/dev/null
+    podman build -q --build-arg RELEASE="$release" -t "$image" -f "$here/Dockerfile" "$repo" >/dev/null
     # label=disable: on SELinux hosts the mounted checkout is unreadable otherwise.
     user=(--userns=keep-id --security-opt label=disable)
     [[ -z $as_root ]] || user=(--security-opt label=disable)

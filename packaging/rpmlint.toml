@@ -1,0 +1,7 @@
+# rpmlint's settings for every unit's packages (packaging/build-rpm).
+Filters = [
+  # The package's purpose is to require packages by name, libvirt's among them.
+  'autark8s-host\.noarch: E: explicit-lib-dependency libvirt-',
+  # The exporters are upstream's Go release binaries, which Go links statically.
+  'autark8s-(libvirt|smartctl)-exporter\.x86_64: E: statically-linked-binary ',
+]

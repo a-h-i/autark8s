@@ -51,7 +51,7 @@ key=$({
     autark8s-tools/lib/inventory autark8s-tools/lib/lib.sh \
     ansible/requirements.yml \
     tests/host-vm/image tests/host-vm/installer.sh tests/host-vm/check-install tests/host-vm/vm.sh tests/host-vm/tree.sh \
-    tests/host-vm/repo.sh packaging selinux images/alma-build-tools \
+    tests/host-vm/repo.sh packaging images/alma-build-tools \
     tests/host-vm/fixture/topology tests/host-vm/fixture/vars.yml \
     | sort -z | xargs -0 sha256sum
   cat "$HOST_VM_TOOLS/mise.toml" "$HOST_VM_TOOLS/mise.lock" | sha256sum
