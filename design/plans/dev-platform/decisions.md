@@ -203,7 +203,7 @@ A changed decision is edited in place. Its old form goes under "Rejected" only w
     - **Why:** the lookups decide who gets a certificate the whole workstation trusts, so no other user may answer or read them, at any time. Only the user's own processes can enter that network, so this holds while BIND runs, while it is down, and before it first starts.
     - **step-ca's resolver is pinned** to port 53 of the loopback (`--resolver`), whatever its container's says.
     - **Rejected, for the same port:** lookups over TCP alone, with a check of who owns the listener. It leaves the moments when BIND is down, and rests on step-ca's resolver honouring `use-vc`, which was not tried.
-    - **step-ca runs only while the DNS service does:** systemd stops it when BIND crashes, starts both, and goes on trying, at most 30 seconds apart, for as long as that takes.
+    - **step-ca runs on when BIND crashes,** and issues nothing until BIND is back: its lookups fail, inside the namespace.
     - **Rejected:** the workstation's resolver: it also answers other namespaces' zones, so a name there could be proven, and it caches. A relay in step-ca's container, or a second BIND beside it: one more thing to run and to fail.
   - **step-ca signs for names under the namespace's suffix alone** (review of #519; changed 2026-12-16): the template of its certificates fails for any other name. It listed the namespace's zones before, and a zone added or removed started the service again.
     - **Why a template, not step-ca's name policy:** the policy's `*.<suffix>` holds one label only, so it refuses `*.s3.<suffix>`. The template holds any depth.
@@ -373,6 +373,7 @@ From the nightly security audit of 2026-12-11. Each was recorded as known and le
   - **The DNS and ACME services' own network is gone:** they and every other service join the namespace's.
   - **An earlier build's record is refused,** with what to remove. Only one workstation ever ran one (Ahmed): nothing cleans up an earlier build's networks, and it is uninstalled first.
 - **Another user, tried (2026-12-16):** listening on the DNS and S3 services' addresses with `IP_FREEBIND`, and on every address of the workstation, beside a healthy service and while it was down, they received nothing sent to it. The live proofs `acme-live` and `s3-live` count it. Closes #521.
+- **Not proven (2026-12-16):** `br_netfilter` loaded, whose rule is written and not run; `podman system migrate` while a namespace is held, after which Podman may make another user namespace and join no network made before it: stopping the holder's unit and `namespace up` would make the network again; Debian and Ubuntu.
 
 ### Names are under the user and the namespace
 

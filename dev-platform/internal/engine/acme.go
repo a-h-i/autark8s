@@ -97,13 +97,13 @@ const acmeTemplate = `{{- $suffix := %q }}
 
 // acmeConfig is step-ca's configuration: one provisioner, which issues after a DNS-01 challenge alone, for names under the
 // suffix alone, and renews nothing, the name its own endpoint's certificate is for, and neither an admin API nor a password.
-func acmeConfig(suffix string) (string, error) {
+func acmeConfig(at netip.AddrPort, suffix string) (string, error) {
 	lifetime := certificateLifetime.String()
 	text, err := json.MarshalIndent(map[string]any{
 		"root":     acmeConfDir + "/" + acmeRootFile,
 		"crt":      acmeConfDir + "/ca.pem",
 		"key":      acmeConfDir + "/ca-key.pem",
-		"address":  fmt.Sprintf(":%d", ACMEPort),
+		"address":  at.String(),
 		"dnsNames": []string{acmeName(suffix)},
 		"logger":   map[string]any{"format": "text"},
 		"db":       map[string]any{"type": "badgerv2", "dataSource": acmeDataDir},
@@ -120,8 +120,8 @@ func acmeConfig(suffix string) (string, error) {
 
 // acmeFiles are the configuration folder's files, by name: ca.pem holds the service's CA, then the engine's, so that
 // every chain step-ca sends ends below the root.
-func acmeFiles(suffix string, rec serviceRecord, ca caRecord) (map[string]string, error) {
-	config, err := acmeConfig(suffix)
+func acmeFiles(at netip.AddrPort, suffix string, rec serviceRecord, ca caRecord) (map[string]string, error) {
+	config, err := acmeConfig(at, suffix)
 	if err != nil {
 		return nil, err
 	}
@@ -202,7 +202,7 @@ func (e *Engine) acmeStart(ctx context.Context, ns namespaceRecord, restart bool
 		return err
 	}
 	server := e.acmeServer(ns, ca.Root)
-	files, err := acmeFiles(e.suffix(ns.Name), rec, ca)
+	files, err := acmeFiles(acmeAddress(ns), e.suffix(ns.Name), rec, ca)
 	if err != nil {
 		return err
 	}

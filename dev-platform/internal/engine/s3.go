@@ -11,7 +11,6 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
-	"fmt"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -60,9 +59,8 @@ func s3Names(suffix string) []string { return []string{s3Name(suffix), "*." + s3
 // s3AccessKey is the ID of a namespace's key pair: no secret, and the same each time the service is made.
 func s3AccessKey(namespace string) string { return "autark8s-dev-" + namespace }
 
-// s3Container runs RustFS as one node with one disk, listening on every address of its
-// namespace's network. Its web console and its check for a newer version are off, and it logs to the journal.
-func s3Container(folder, suffix string) Container {
+// s3Container runs RustFS as one node with one disk, listening on one address alone. Its web console and its check for a newer version are off, and it logs to the journal.
+func s3Container(at netip.AddrPort, folder, suffix string) Container {
 	return Container{
 		Image: S3Image,
 		Mounts: []Mount{
@@ -70,7 +68,7 @@ func s3Container(folder, suffix string) Container {
 			{Host: filepath.Join(folder, "data"), Path: s3DataDir},
 		},
 		Env: []string{"RUSTFS_CONSOLE_ENABLE=false", "RUSTFS_CHECK_UPDATE=false", "RUSTFS_OBS_LOG_DIRECTORY="},
-		Command: []string{"/usr/bin/rustfs", "server", fmt.Sprintf("--address=:%d", S3Port), "--server-domains=" + s3Name(suffix),
+		Command: []string{"/usr/bin/rustfs", "server", "--address=" + at.String(), "--server-domains=" + s3Name(suffix),
 			"--tls-path=" + s3ConfDir, "--access-key-file=" + s3ConfDir + "/" + s3IDFile, "--secret-key-file=" + s3ConfDir + "/" + s3SecretFile, s3DataDir},
 	}
 }
@@ -163,7 +161,7 @@ func (e *Engine) s3Start(ctx context.Context, ns namespaceRecord, restart bool) 
 	if err != nil {
 		return err
 	}
-	_, err = e.unitUp(ctx, ns.Name, protocol.ServiceS3, s3Container(folder, e.suffix(ns.Name)), restart,
+	_, err = e.unitUp(ctx, ns.Name, protocol.ServiceS3, s3Container(s3Address(ns), folder, e.suffix(ns.Name)), restart,
 		func(ctx context.Context) error { return e.services.S3.Ready(ctx, server) })
 	return err
 }

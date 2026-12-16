@@ -38,7 +38,7 @@
 #   run, and while the DNS service is killed. Meanwhile the run sends such queries and updates, and others to the
 #   loopback, which the listener must receive, and a client gets a certificate. It cannot bind the gateway's address as
 #   a program does, or open the namespace's network, by its holder's process or a service's
-# - the ACME service comes back after its DNS service was away for longer than systemd's usual limit of starts allows
+# - the ACME service runs on while its DNS service is away, and issues again once that one is back
 # - the DNS service killed, then the ACME service stopped and started alone: a certificate is issued after each, the CA
 #   is the same, and the service knows an account made before
 # - what holds its network killed behind the engine, and the network made again: the same three
@@ -644,7 +644,7 @@ attack killed 20
 for _ in 1 2; do
   sleep 4
   check "the DNS service is killed meanwhile" podman kill --signal=KILL "autark8s-dev-dns-$a"
-  check "systemd starts both services again" directory_answers
+  check "systemd starts it again" lookups_answered
 done
 check "another user gets nothing while the DNS service is killed twice" attack_fails
 show_attack killed
@@ -659,7 +659,7 @@ check "an account is made" helper register "$directory" "$work/account.key"
 check "the DNS service is killed" podman kill --signal=KILL "autark8s-dev-dns-$a"
 refuses "it does not answer" lookup SOA "$za"
 check "systemd starts it again, and it answers" lookups_answered
-check "and the ACME service with it" directory_answers
+check "the ACME service ran on" directory_answers
 same_after "after the DNS service's restart"
 run "stop the ACME service" service stop acme --namespace "$a"
 refuses "it does not run" unit_active acme "$a"
@@ -672,8 +672,7 @@ run "start the DNS service" service start dns --namespace "$a"
 check "the ACME service started with it" unit_active acme "$a"
 same_after "after both restarted"
 check "the DNS service is stopped behind the engine" systemctl --user stop "autark8s-dev-dns-$a.service"
-sleep 25
-check "25 seconds later systemd still tries to start the ACME service" test "$(systemctl --user is-active "autark8s-dev-acme-$a.service")" = activating
+check "the ACME service runs on" unit_active acme "$a"
 run "start the DNS service" service start dns --namespace "$a"
 same_after "after its DNS service was away"
 check "what holds the network is killed behind the engine" end_network "$a"
