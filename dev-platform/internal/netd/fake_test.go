@@ -24,10 +24,8 @@ import (
 type fakeSystem struct {
 	links  map[string]*iproute.Link
 	routes []iproute.Route
-	// secured and up are the links secured and set up; insecure are those that were up before they were secured and guarded.
+	// secured and up are the links secured and set up; insecure are those that were up before they were secured.
 	secured, up, insecure map[string]bool
-	// guarded is whether the rules against forwarding are there.
-	guarded bool
 	// routing is where systemd-resolved sends the names of each link's domain.
 	routing map[string]fakeRouting
 	// before runs ahead of each change, named by its method; an error stops the change.
@@ -102,7 +100,7 @@ func (f *fakeTrust) Rebuild(context.Context) error {
 // state renders everything the fake holds, to compare before and after a request.
 func (f *fakeSystem) state() string {
 	links, _ := f.Links(context.Background())
-	return fmt.Sprintf("links %+v\nroutes %+v\nsecured %v\nup %v\nrouting %+v\nguarded %v", links, f.routes, f.secured, f.up, f.routing, f.guarded)
+	return fmt.Sprintf("links %+v\nroutes %+v\nsecured %v\nup %v\nrouting %+v", links, f.routes, f.secured, f.up, f.routing)
 }
 
 func (f *fakeSystem) step(ctx context.Context, change string) error {
@@ -169,7 +167,7 @@ func (f *fakeSystem) BringUp(ctx context.Context, name, _ string) error {
 		return err
 	}
 	f.up[name] = true
-	if !f.secured[name] || !f.guarded {
+	if !f.secured[name] {
 		f.insecure[name] = true
 	}
 	return nil
@@ -213,22 +211,6 @@ func (f *fakeSystem) DeleteRoute(ctx context.Context, link string, to netip.Pref
 		return err
 	}
 	f.routes = slices.DeleteFunc(f.routes, func(r iproute.Route) bool { return r.Dev == link && r.Dst == to })
-	return nil
-}
-
-func (f *fakeSystem) StopForwarding(ctx context.Context) error {
-	if err := f.step(ctx, "StopForwarding"); err != nil {
-		return err
-	}
-	f.guarded = true
-	return nil
-}
-
-func (f *fakeSystem) RemoveForwardRules(ctx context.Context) error {
-	if err := f.step(ctx, "RemoveForwardRules"); err != nil {
-		return err
-	}
-	f.guarded = false
 	return nil
 }
 

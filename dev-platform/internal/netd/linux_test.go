@@ -50,7 +50,7 @@ func TestASecuredLinkHoldsItsKernelSettings(t *testing.T) {
 	sys := &Linux{Tools: iproute.Tools{Exec: run.exec}, Sysctl: settings(t, "0")}
 	must(t, sys.SecureLink(context.Background(), "a8s0"))
 	for path, want := range map[string]string{
-		"ipv4/conf/a8s0/rp_filter": "1", "ipv4/conf/a8s0/forwarding": "0", "ipv4/conf/a8s0/accept_redirects": "0", "ipv6/conf/a8s0/disable_ipv6": "1",
+		"ipv4/conf/a8s0/rp_filter": "1", "ipv4/conf/a8s0/forwarding": "1", "ipv4/conf/a8s0/accept_redirects": "0", "ipv6/conf/a8s0/disable_ipv6": "1",
 	} {
 		if got, err := readSetting(filepath.Join(sys.Sysctl, path)); err != nil || got != want {
 			t.Errorf("%s is %q, %v; want %s", path, got, err, want)

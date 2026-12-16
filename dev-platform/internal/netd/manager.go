@@ -71,8 +71,7 @@ func (m *Manager) MakeLink(ctx context.Context, uid uint32, namespace string, ne
 	}
 	made, err := m.setLink(ctx, link, routes, protocol.NamespaceSuffix(namespace, uid), spec)
 	if err != nil && !found {
-		ctx = context.WithoutCancel(ctx)
-		err = errors.Join(err, m.sys.DeleteLink(ctx, link.Name), m.removeUnusedRules(ctx))
+		err = errors.Join(err, m.sys.DeleteLink(context.WithoutCancel(ctx), link.Name))
 	}
 	made.Namespace = namespace
 	return made, err
@@ -98,24 +97,9 @@ func (m *Manager) links(ctx context.Context) ([]iproute.Link, error) {
 	return kept, nil
 }
 
-// removeUnusedRules removes the rules against forwarding once no link is left.
-func (m *Manager) removeUnusedRules(ctx context.Context) error {
-	links, err := m.sys.Links(ctx)
-	if err != nil {
-		return err
-	}
-	if slices.ContainsFunc(links, func(l iproute.Link) bool { _, marked := protocol.ParseLinkAlias(l.Alias); return marked }) {
-		return nil
-	}
-	return m.sys.RemoveForwardRules(ctx)
-}
-
 // setLink brings a link that exists in line with a request. It is secured before it is up.
 func (m *Manager) setLink(ctx context.Context, link iproute.Link, routes []iproute.Route, suffix string, spec protocol.LinkSpec) (protocol.Link, error) {
 	if err := m.sys.SecureLink(ctx, link.Name); err != nil {
-		return protocol.Link{}, err
-	}
-	if err := m.sys.StopForwarding(ctx); err != nil {
 		return protocol.Link{}, err
 	}
 	if err := m.sys.SetDomainRouting(ctx, link.Name, spec.Resolver, suffix); err != nil {
@@ -171,11 +155,9 @@ func (m *Manager) RemoveLink(ctx context.Context, uid uint32, namespace string) 
 		return err
 	}
 	if link, _, found := linkOf(links, uid, namespace); found {
-		if err := m.sys.DeleteLink(ctx, link.Name); err != nil {
-			return err
-		}
+		return m.sys.DeleteLink(ctx, link.Name)
 	}
-	return m.removeUnusedRules(ctx)
+	return nil
 }
 
 // checkLink holds a request for a link to its limits, with nothing read from the workstation.

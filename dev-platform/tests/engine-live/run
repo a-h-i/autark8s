@@ -165,6 +165,7 @@ s1_vlan=192.0.2.11/25 s4_vlan=192.0.2.12/25 s5_vlan=192.0.2.13/25 s3_vlan=192.0.
 cache=${HOST_VM_CACHE:-$root/.cache/host-vm}/engine-live
 key=$state/id_ed25519
 made_servers=()
+docker_image=docker.io/library/busybox:latest
 dns_image=$(sed -n 's/^const DNSImage = "\(.*\)"$/\1/p' "$module/internal/engine/dns.go")
 dns_port=$(sed -n 's/^const DNSPort = \([0-9]*\)$/\1/p' "$module/internal/engine/dns.go")
 git_image=$(sed -n 's/^const GitImage = "\(.*\)"$/\1/p' "$module/internal/engine/git.go")
@@ -1123,7 +1124,7 @@ left_behind() {
   fi
   if $made_record && [[ -e $record ]]; then echo "the engine's record $record: rm -r $record"; fi
   if $installed; then
-    for file in "$binary" "$units/autark8s-dev-netd.socket" "$units/autark8s-dev-netd.service" "$sysctls"; do
+    for file in "$binary" "$units/autark8s-dev-netd.socket" "$units/autark8s-dev-netd.service"; do
       if [[ -e $file ]]; then echo "the network daemon's $file: sudo systemctl disable --now autark8s-dev-netd.socket && sudo rm $file"; fi
     done
   fi
@@ -1264,9 +1265,11 @@ done
 cli namespace ls | sed 's/^/      /'
 gate "creating the namespaces"
 check "the workstation has one link to each, and nothing else of theirs" only_links "$a" "$b"
-check "the daemon's table of rules is deleted behind it" sudo nft delete "$(link_tables)"
-run_up=$(cli namespace up "$a" 2>&1)
-check "namespace up makes it again: $run_up" test "$(link_tables)" = "$link_table"
+if docker info >/dev/null 2>&1; then
+  check "a container on Docker's bridge reaches $a's DNS service" docker run --rm --pull=missing --network=bridge "$docker_image" nc -w 5 -z "${a_gateway%/*}" 53
+else
+  say "Docker does not run: no container of its bridge tries to reach $a"
+fi
 check "$a's bridge holds $a_gateway" inside_holds "$a" br0 "$a_gateway"
 check "$b's bridge holds $b_gateway" inside_holds "$b" br0 "$b_gateway"
 check "$a's network is listed as existing" listed "$a" network_exists true
@@ -1799,7 +1802,6 @@ check "s1 still answers SSH" on "$s1_address" true
 say "removing $b"
 check "remove $b" cli namespace rm "$b"
 check "no link is left" test -z "$(links_left)"
-check "and no table of rules" test -z "$(link_tables)"
 check "no network is left" test -z "$(networks_left)"
 check_not "s1's VM is gone" vm_runs "$s1"
 check_not "the servers' files are gone" test -e "$record/servers/$s1"

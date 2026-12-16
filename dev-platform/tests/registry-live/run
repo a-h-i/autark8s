@@ -514,7 +514,6 @@ left_behind() {
   podman ps -a --format 'container {{.Names}}' --filter name='^autark8s-dev-'
   networks_left
   links_left
-  link_tables
   if [[ -e $binary ]]; then echo "$binary"; fi
   find "$anchors" -name 'autark8s-dev-uid-*'
   if [[ -e $state/state ]]; then echo "$state/state"; fi

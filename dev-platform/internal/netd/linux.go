@@ -45,36 +45,6 @@ func (l *Linux) AddRoute(ctx context.Context, link string, to netip.Prefix, via 
 	return err
 }
 
-// forwardTable is the daemon's own nftables table.
-const forwardTable = "inet autark8s_dev_links"
-
-// forwardRules drop what the workstation would forward from or to a link, before any other table's rules; a drop is final.
-const forwardRules = `table ` + forwardTable + `
-delete table ` + forwardTable + `
-table ` + forwardTable + ` {
-	chain forward {
-		type filter hook forward priority filter - 10; policy accept;
-		iifname "` + protocol.InterfacePrefix + `*" counter drop
-		oifname "` + protocol.InterfacePrefix + `*" counter drop
-	}
-}
-`
-
-func (l *Linux) StopForwarding(ctx context.Context) error { return l.nft(ctx, forwardRules) }
-
-func (l *Linux) RemoveForwardRules(ctx context.Context) error {
-	return l.nft(ctx, "table "+forwardTable+"\ndelete table "+forwardTable+"\n")
-}
-
-func (l *Linux) nft(ctx context.Context, rules string) error {
-	_, err := l.Exec(ctx, rules, "nft", "-f", "-")
-	var failed *ToolError
-	if errors.As(err, &failed) && failed.Missing {
-		return fail(protocol.CodeUnsupported, "nft is not installed, and the network daemon needs it (install the package nftables)")
-	}
-	return err
-}
-
 // AddLink names the network namespace to ip by the daemon's own descriptor of it.
 func (l *Linux) AddLink(ctx context.Context, name, alias string, netns *os.File) error {
 	path := fmt.Sprintf("/proc/%d/fd/%d", os.Getpid(), netns.Fd())
@@ -91,7 +61,6 @@ func (l *Linux) AddLink(ctx context.Context, name, alias string, netns *os.File)
 var linkSettings = []struct{ family, name, value string }{
 	{"ipv6", "disable_ipv6", "1"},
 	{"ipv4", "rp_filter", "1"},
-	{"ipv4", "forwarding", "0"},
 	{"ipv4", "accept_redirects", "0"},
 }
 

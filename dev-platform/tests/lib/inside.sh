@@ -62,21 +62,15 @@ end_network() {
   done
 }
 
-# link_table: the network daemon's table of rules, as `nft list tables` prints it.
-link_table='table inet autark8s_dev_links'
-
-# link_tables: the tables of rules of the dev platform on the workstation.
-link_tables() { sudo nft list tables | grep autark8s; }
-
-# only_links <namespace...>: whether the workstation has one link for each of these namespaces and the daemon's one table
-# of rules, and no other interface or table of the dev platform's.
+# only_links <namespace...>: whether the workstation has one link for each of these namespaces, and no other interface or
+# table of rules of the dev platform's.
 only_links() {
   local links namespace
   links=$(links_left | sort)
   echo "links: $(paste -sd' ' <<<"$links")"
   [[ $links == "$(for namespace in "$@"; do link_of "$namespace"; done | sort)" ]] || return 1
   [[ $(grep -c . <<<"$links") == "$#" ]] || return 1
-  [[ $(link_tables) == "$link_table" ]] || return 1
+  ! sudo nft list tables | grep autark8s || return 1
   ! ip -brief link show type bridge | grep '^a8s'
 }
 

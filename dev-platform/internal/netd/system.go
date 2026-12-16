@@ -29,8 +29,8 @@ type System interface {
 	Routes(ctx context.Context) ([]iproute.Route, error)
 	// AddLink makes a link, down, with an alias, and its other end, protocol.InsideLink, in a network namespace.
 	AddLink(ctx context.Context, name, alias string, netns *os.File) error
-	// SecureLink has a link take only what its routes lead back to, and the workstation forward nothing that arrives on
-	// it, take no redirect from it and speak no IPv6 on it.
+	// SecureLink has a link take only what its routes lead back to, and the workstation take no redirect from it and speak
+	// no IPv6 on it.
 	SecureLink(ctx context.Context, name string) error
 	// BringUp sets a link up, as a port of master when one is named.
 	BringUp(ctx context.Context, name, master string) error
@@ -39,10 +39,6 @@ type System interface {
 	// AddRoute fails with a conflict when the range has a route.
 	AddRoute(ctx context.Context, link string, to netip.Prefix, via netip.Addr) error
 	DeleteRoute(ctx context.Context, link string, to netip.Prefix) error
-	// StopForwarding has the workstation forward nothing from or to any link, whatever its other rules and settings are.
-	StopForwarding(ctx context.Context) error
-	// RemoveForwardRules removes what StopForwarding made; nothing there is removed.
-	RemoveForwardRules(ctx context.Context) error
 	// SetDomainRouting sends only the domain's names to the resolver, through the link, in place of what it sent.
 	SetDomainRouting(ctx context.Context, link string, resolver netip.AddrPort, domain string) error
 	// TrustStore finds the workstation's system trust store; one the daemon does not handle is unsupported.

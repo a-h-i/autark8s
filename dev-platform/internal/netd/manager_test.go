@@ -210,7 +210,7 @@ func TestALinkTakesNoNameOfAnotherInterface(t *testing.T) {
 }
 
 func TestALinkThatCannotBeFinishedIsRemoved(t *testing.T) {
-	for _, change := range []string{"AddLink", "SecureLink", "StopForwarding", "SetDomainRouting", "AddAddress", "BringUp", "AddRoute"} {
+	for _, change := range []string{"AddLink", "SecureLink", "SetDomainRouting", "AddAddress", "BringUp", "AddRoute"} {
 		sys := newFakeSystem()
 		before := sys.state()
 		sys.before = func(_ context.Context, at string) error {
@@ -251,24 +251,6 @@ func TestALinkADaemonWasKilledBeforeMarkingIsMadeAgain(t *testing.T) {
 		if sys.links[other.Name] == nil {
 			t.Errorf("%s, which is not the daemon's, was deleted", other.Name)
 		}
-	}
-}
-
-func TestTheRulesAgainstForwardingStayUntilTheLastLinkIsRemoved(t *testing.T) {
-	sys, ctx := newFakeSystem(), context.Background()
-	m := NewManager(sys)
-	_, err := m.MakeLink(ctx, testUID, "dev", mine(7), linkSpec("198.51.100.1/24"))
-	must(t, err)
-	_, err = m.MakeLink(ctx, testUID, "lab", mine(8), linkSpec("10.0.0.1/24"))
-	must(t, err)
-	must(t, m.RemoveLink(ctx, testUID, "dev"))
-	if !sys.guarded {
-		t.Error("the rules went with the first link")
-	}
-	must(t, sys.DeleteLink(ctx, "a8s1")) // as the kernel does when the network namespace ends
-	must(t, m.RemoveLink(ctx, testUID, "lab"))
-	if sys.guarded {
-		t.Error("the rules are left after the last link")
 	}
 }
 

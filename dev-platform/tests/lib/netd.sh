@@ -11,7 +11,6 @@ group=autark8s-dev
 socket=/run/autark8s-dev/net.sock
 binary=/usr/local/bin/autark8s-dev-netd
 units=/etc/systemd/system
-sysctls=/etc/sysctl.d/60-autark8s-dev.conf
 # shellcheck disable=SC2034 # read by the scripts that source this file
 made_group=false joined_group=false installed=false
 
@@ -69,7 +68,6 @@ install_daemon() {
   sudo install -m 0755 "$state/autark8s-dev-netd" "$binary" || return 1
   if command -v restorecon >/dev/null; then sudo restorecon "$binary"; fi
   sudo install -m 0644 "$module/systemd/autark8s-dev-netd.socket" "$module/systemd/autark8s-dev-netd.service" "$units/" || return 1
-  sudo install -D -m 0644 "$module/systemd/60-autark8s-dev.conf" "$sysctls" || return 1
   sudo systemctl daemon-reload || return 1
   sudo systemctl enable --now autark8s-dev-netd.socket
 }
@@ -80,7 +78,7 @@ remove_daemon() {
   sudo systemctl disable --now autark8s-dev-netd.socket || ok=false
   if [[ -x $binary ]]; then sudo "$binary" --remove-roots || ok=false; fi
   sudo systemctl stop autark8s-dev-netd.service || ok=false
-  sudo rm -f "$units/autark8s-dev-netd.socket" "$units/autark8s-dev-netd.service" "$sysctls" "$binary" || ok=false
+  sudo rm -f "$units/autark8s-dev-netd.socket" "$units/autark8s-dev-netd.service" "$binary" || ok=false
   sudo systemctl daemon-reload || ok=false
   sudo systemctl reset-failed autark8s-dev-netd.socket autark8s-dev-netd.service 2>/dev/null
   $ok

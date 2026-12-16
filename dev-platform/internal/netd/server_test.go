@@ -18,7 +18,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
-	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -350,7 +349,7 @@ func TestALinkOnARealKernel(t *testing.T) {
 	must(t, sys.Run(ctx, "ping", "-c1", "-W2", "198.51.100.1"))
 	must(t, inside.Run(ctx, "ping", "-c1", "-W2", "-I", "198.51.100.1", link.Workstation.Addr().String()))
 
-	// A source the link does not lead back to is dropped, and nothing is forwarded.
+	// A source the link does not lead back to is dropped.
 	must(t, inside.AddAddress(ctx, "lo", netip.MustParsePrefix("10.99.0.1/32")))
 	must(t, sys.Run(ctx, "ip", "link", "add", "name", "lan", "type", "dummy"))
 	must(t, sys.AddAddress(ctx, "lan", netip.MustParsePrefix("10.99.0.2/24")))
@@ -359,9 +358,6 @@ func TestALinkOnARealKernel(t *testing.T) {
 	must(t, inside.Run(ctx, "ping", "-c1", "-W2", "-I", "198.51.100.1", "10.99.0.2"))
 	if err := inside.Run(ctx, "ping", "-c1", "-W1", "-I", "10.99.0.1", link.Workstation.Addr().String()); err == nil {
 		t.Error("the workstation answered a source the link does not lead back to")
-	}
-	if out, err := inside.Exec(ctx, "", "ping", "-c1", "-W1", "-I", "198.51.100.1", "10.99.0.3"); err == nil || strings.Contains(out, "Destination Host Unreachable") {
-		t.Errorf("the workstation forwarded: %v %s", err, out)
 	}
 
 	must(t, m.RemoveLink(ctx, netns.Owner, "dev"))
@@ -372,94 +368,50 @@ func TestALinkOnARealKernel(t *testing.T) {
 	}
 }
 
-// TestNothingIsForwardedToOrFromALinkOnARealKernel sends between a link and another network of the workstation's, whose
-// forwarding is on, over IPv4 and IPv6.
-func TestNothingIsForwardedToOrFromALinkOnARealKernel(t *testing.T) {
+// TestALinkFollowsTheWorkstationsForwardingOnARealKernel reaches a namespace, whose way out is another than the link,
+// from another network of the workstation's, as a container or a guest with and without the NAT of its bridge.
+func TestALinkFollowsTheWorkstationsForwardingOnARealKernel(t *testing.T) {
 	if !inNamespace(t) {
 		return
 	}
 	ctx, sys := context.Background(), realKernel(t)
 	setKernel(t, "ipv4/ip_forward", "0")
 	netns, inside := anotherNetNS(t)
-	beside, lan := anotherNetNS(t)
+	beside, guest := anotherNetNS(t)
 	link, err := NewManager(sys).MakeLink(ctx, netns.Owner, "dev", netns, linkSpec("198.51.100.1/24"))
 	must(t, err)
+	must(t, inside.AddAddress(ctx, "lo", netip.MustParsePrefix("198.51.100.1/32")))
+	must(t, inside.AddAddress(ctx, protocol.InsideLink, link.Inside))
+	must(t, inside.BringUp(ctx, protocol.InsideLink, ""))
+	must(t, inside.Run(ctx, "ip", "link", "add", "name", protocol.InsideInternet, "type", "dummy"))
+	must(t, inside.BringUp(ctx, protocol.InsideInternet, ""))
+	must(t, inside.Run(ctx, "ip", "route", "add", "default", "dev", protocol.InsideInternet))
+	must(t, sys.Run(ctx, "ip", "link", "add", "name", "bridge", "type", "veth", "peer", "name", "eth0", "netns", fmt.Sprintf("/proc/%d/fd/%d", os.Getpid(), beside.File.Fd())))
+	must(t, sys.AddAddress(ctx, "bridge", netip.MustParsePrefix("10.99.0.1/24")))
+	must(t, sys.BringUp(ctx, "bridge", ""))
+	must(t, guest.AddAddress(ctx, "eth0", netip.MustParsePrefix("10.99.0.2/24")))
+	must(t, guest.BringUp(ctx, "eth0", ""))
+	must(t, guest.Run(ctx, "ip", "route", "add", "default", "via", "10.99.0.1"))
 
-	must(t, sys.Run(ctx, "ip", "link", "add", "name", "lan", "type", "veth", "peer", "name", "eth0", "netns", fmt.Sprintf("/proc/%d/fd/%d", os.Getpid(), beside.File.Fd())))
-	setKernel(t, "ipv6/conf/"+link.Name+"/disable_ipv6", "0")
-	for _, end := range []struct {
-		tools      iproute.Tools
-		name       string
-		addresses  []string
-		next4, to6 string
-	}{
-		{sys.Tools, "lan", []string{"10.99.0.1/24", "fd00:99::1/64"}, "", ""},
-		{sys.Tools, link.Name, []string{"fd00:18::1/64"}, "", ""},
-		{inside, protocol.InsideLink, []string{link.Inside.String(), "198.51.100.1/32", "fd00:18::2/64"}, link.Workstation.Addr().String(), "fd00:18::1"},
-		{lan, "eth0", []string{"10.99.0.2/24", "fd00:99::2/64"}, "10.99.0.1", "fd00:99::1"},
-	} {
-		must(t, end.tools.BringUp(ctx, end.name, ""))
-		for _, address := range end.addresses {
-			line := []string{"address", "add", address, "dev", end.name}
-			if strings.Contains(address, ":") {
-				line = append(line, "nodad")
-			}
-			must(t, end.tools.Run(ctx, "ip", line...))
+	answered := func(when string, want bool) {
+		t.Helper()
+		if err := guest.Run(ctx, "ping", "-c1", "-W1", "198.51.100.1"); (err == nil) != want {
+			t.Errorf("%s the namespace answers a guest: %v, want %v", when, err == nil, want)
 		}
-		if end.next4 == "" {
-			continue
-		}
-		must(t, end.tools.Run(ctx, "ip", "route", "add", "default", "via", end.next4))
-		must(t, end.tools.Run(ctx, "ip", "-6", "route", "add", "default", "via", end.to6))
-		_, err := end.tools.Exec(ctx, "table inet seen { chain input { type filter hook input priority 0; icmp type echo-request counter; icmpv6 type echo-request counter; }; }", "nft", "-f", "-")
+	}
+	nat := func(rules string) {
+		t.Helper()
+		_, err := sys.Exec(ctx, rules, "nft", "-f", "-")
 		must(t, err)
 	}
-	// As Docker or libvirt started after the link does; the kernel then turns the link's own forwarding on too.
+	nat(`table ip guests { chain out { type nat hook postrouting priority srcnat; ip saddr 10.99.0.0/24 oifname != "bridge" masquerade; }; }`)
+	answered("without forwarding", false)
 	setKernel(t, "ipv4/ip_forward", "1")
-	setKernel(t, "ipv6/conf/all/forwarding", "1")
-
-	seen := func(at iproute.Tools) int {
-		t.Helper()
-		out, err := at.Exec(ctx, "", "nft", "list", "table", "inet", "seen")
-		must(t, err)
-		total := 0
-		for _, match := range regexp.MustCompile(`packets (\d+)`).FindAllStringSubmatch(out, -1) {
-			count, _ := strconv.Atoi(match[1])
-			total += count
-		}
-		return total
-	}
-	ways := []struct {
-		what     string
-		from, to iproute.Tools
-		address  string
-	}{
-		{"IPv4 to the namespace", lan, inside, "198.51.100.1"},
-		{"IPv6 to the namespace", lan, inside, "fd00:18::2"},
-		{"IPv4 from the namespace", inside, lan, "10.99.0.2"},
-		{"IPv6 from the namespace", inside, lan, "fd00:99::2"},
-	}
-	arrive := func(want bool) {
-		t.Helper()
-		for _, way := range ways {
-			before := seen(way.to)
-			_ = way.from.Run(ctx, "ping", "-c2", "-i0.2", "-W1", way.address)
-			if got := seen(way.to) > before; got != want {
-				t.Errorf("%s: arrived %v, want %v", way.what, got, want)
-			}
-		}
-	}
-	arrive(false)
-	must(t, sys.RemoveForwardRules(ctx))
-	arrive(true)
-	must(t, sys.StopForwarding(ctx))
-	arrive(false)
+	answered("with forwarding and NAT", true)
+	nat("delete table ip guests")
+	answered("with forwarding and no NAT", false)
 
 	// A route that came after the daemon read them is not taken over.
-	must(t, sys.Run(ctx, "ip", "route", "add", "203.0.113.0/24", "dev", "lan"))
+	must(t, sys.Run(ctx, "ip", "route", "add", "203.0.113.0/24", "dev", "bridge"))
 	wantError(t, sys.AddRoute(ctx, link.Name, netip.MustParsePrefix("203.0.113.0/24"), link.Inside.Addr()), protocol.CodeConflict, "has a route for 203.0.113.0/24 already")
-	must(t, NewManager(sys).RemoveLink(ctx, netns.Owner, "dev"))
-	if rules, err := sys.Exec(ctx, "", "nft", "list", "ruleset"); err != nil || strings.TrimSpace(rules) != "" {
-		t.Errorf("after the last link nftables holds %q, %v", rules, err)
-	}
 }
