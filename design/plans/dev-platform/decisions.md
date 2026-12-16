@@ -668,9 +668,10 @@ Designed, not built.
 - **Decided (Ahmed):** it is an RPM and a deb. The RPM is built for Fedora and for AlmaLinux and published at `rpm.autark8s.org`; the deb is published at a repository of its own beside it. (2026-12-16; part of Q12)
   - **Not proven:** the dev platform on AlmaLinux. Its proofs run on Fedora, Debian and Ubuntu.
 - **Decided (Ahmed):** it is released as the repository's other packages are: a new version in its spec, merged to `main`, is built, signed with the packages' key and published, apart from an autark8s release. A package whose file name the repository holds is never replaced. (2026-12-16)
-- **Decided (the lead; Ahmed to confirm):** its RPM is built from a spec, as the others are, and not by a tool that writes both formats from one definition. Lint, the install test and publishing are then shared. (2026-12-16)
-  - **Would change it:** a deb of the host's packages.
-- **Decided (the lead; Ahmed to confirm):** its package is built when its spec changes, not at each change to its code. A change that breaks the build shows at the next version, in that pull request, before anything is published. (2026-12-16)
+- **Decided (Ahmed, on the lead's recommendation):** its RPM is built from a spec, as the others are, and its deb with Debian's own tools, not by a tool that writes both formats from one definition. (2026-12-16)
+  - **Why:** the distributions' own tools proved better for support and for what a package can do (Ahmed, from the RPMs). Lint, the install test and publishing are shared with the other packages.
+- **Decided (Ahmed):** a package is built and published when the version in its spec changes, not at each change to what it holds. This is the rule for every package of the repository. (2026-12-16)
+  - **Cost:** a change that breaks a package's build shows at its next version, in that pull request, before anything is published.
 
 ### The packages' flow is made one before the dev platform joins it
 
