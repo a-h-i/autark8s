@@ -311,7 +311,7 @@ A changed decision is edited in place. Its old form goes under "Rejected" only w
 - **Decided (Ahmed, on the lead's recommendation):** (2026-12-10)
   - Every request checks the caller. A user makes and removes only their own links.
   - The overlap check ignores routes that cover everything, such as a default route or a VPN's two half-default routes.
-  - The daemon does not turn forwarding on, and does not need it.
+  - The daemon does not turn forwarding on, and does not need it. It does not turn it off either ("The workstation's firewall").
   - A repeated request finishes a link left half made.
 
 ### Whose a link is
@@ -353,10 +353,14 @@ From the nightly security audit of 2026-12-11. Each was recorded as known and le
 - **Each trust request runs the store's tool,** about 2 seconds, one request at a time, so a member can slow other members' requests. Concerns: members of the group, as with the shared cap on connections. Left (#450).
 - **The user's own processes can answer an ACME service's lookups,** and no other user's can: they go to port 53 of the loopback of the namespace's network, which only the user can enter. Concerns: the user alone, whose processes can read the key of the engine's CA anyway. Closed for every other user (review of #519), and tried by the live proof with another user ID. Were a lookup ever answered wrongly, step-ca would still sign only for names under the namespace's suffix.
 - **Anyone who reaches an ACME service's port can make accounts and orders there,** which fill its database. Concerns: the workstation's users and the namespace's servers. They get no certificate without the namespace's TSIG key. Left (#516): `service rm acme` starts it afresh.
-- **A member of the group can take a private or documentation range,** of /20 at most each, for every user of the workstation, while no route covers it. Concerns: the workstation's users. Left: within the group and its cap, above.
+- **A member of the group can take a private or documentation range,** of /20 at most each, for every user of the workstation, while no route but a default one covers it. Left (Ahmed, 2026-12-16; review of #561, F2).
+  - **The resolver:** where the workstation's DNS server is at such an address behind the default route, the member's namespace gets every user's lookups and can answer them. So with any service at such an address, as on a company's network. A server on a network the workstation is itself on has a route, and is refused.
+  - **The cap does not bound the total:** it holds for each range, and one member may have 256 ranges on a link and all 100 links, which is enough for every private range without a route.
+  - Concerns: the workstation's users.
 - **A member of the group can take another member's range while that one's network is down,** as after a logout, a restart of the workstation or the end of what holds it: the route is what holds a range, and it goes with the network. Concerns: the first member, whose `namespace up` is then refused as a conflict, and whose programs that use a raw address reach the other member's namespace. Names do not follow: a suffix is routed with its owner's link alone. Left (review of #561): the daemon keeps no state to hold a range with.
 - **A member of the group can appear to the daemon as any of their subordinate user IDs,** from Podman's user namespace. Concerns: the workstation's users. They get links and trusted roots under the suffixes of those IDs, and more of each than one user may have; no other user's, unless `/etc/subuid` gives them an ID of a real account. Left (review of #561): it is clutter and denial of service.
-- **`nft flush ruleset` removes the daemon's rule against forwarding,** as `nftables.service` does when it stops or reloads. Concerns: the namespaces' services and servers, which the local network can then send packets to when the workstation forwards. Left (2026-12-16): only root does it, and the next request for any link, such as `namespace up`, makes the rule again.
+- **Where the workstation forwards, as with Docker or libvirt, its links do too,** in both directions. Concerns: the namespaces' services and servers, which containers and guests behind NAT reach, and to which the local network can send packets that get no answer. Not a fault (Ahmed, 2026-12-16; review of #561, F1): a container or guest that uses a namespace's services is a use of the dev platform.
+- **A link's reverse-path filter can turn loose until the link's next request,** when the workstation's sysctl files are applied again: Fedora's set the loose filter for every interface, and its packages apply them when one brings a sysctl file. A member of the group can then send the workstation packets with a forged source from their own namespace. Concerns: the workstation's users. Left (2026-12-16; review of #561): the daemon sets the strict filter at each request, and a sysctl file for it is one more thing installed as root.
 - **A route for a range a link has already, with a higher metric, is not seen by the kernel as the same route,** so one that appears between the daemon's check and its own route stays beside it and loses to it. Concerns: the workstation's users, for that range. Left (review of #561): it is the same as a route that appears after the link, and the moment is short. The same route is refused as a conflict.
 - **A namespace's servers reach what its user reaches from the workstation,** but the workstation's own addresses: the local network, another user's namespace, and a container of the workstation's at its own address. Concerns: those. Left (2026-12-16): pasta opens each connection as the user, who can open it anyway.
 - **A namespace's services are not held to the rules its servers are:** a container in the namespace's network reaches the workstation's link address. Concerns: the user alone, whose containers they are. Left (2026-12-16).
@@ -371,13 +375,12 @@ From the nightly security audit of 2026-12-11. Each was recorded as known and le
 
 ### The workstation's firewall
 
-- **Decided (Ahmed):** the root daemon changes no rule of a firewall's, and the install binds no firewalld zone. (2026-12-16)
-  - **Why:** the workstation opens the connections to a namespace and forwards nothing for it, so no zone, no masquerade and no exception in Docker's chain is needed.
-- **The build's call (review of #561), for Ahmed's review: the daemon has one nftables table of its own,** which drops every packet the workstation would forward to or from a link. It narrows the decision above, which read "touches no firewall". (2026-12-16)
-  - **Why:** turning forwarding off on the link is not enough. The kernel asks the interface a packet arrives on, so a packet from the local network or a container still left through the link. And when `ip_forward` is turned on after the link is made, as Docker does at its start, the kernel turns it on for the link too.
-  - **Why a rule:** a drop is final in nftables, whatever another table accepts, so it holds with any firewalld zone and any rule of Docker's.
-  - **Rejected:** the links' routes in a table of their own, for the workstation's own traffic alone. It needs no nftables, but rests on the order of the policy rules, which a VPN that takes all traffic changes and systemd-networkd can clear.
-  - **Cost:** a libvirt guest and a container on a bridge of Docker's do not reach a namespace. A table, so `nft flush ruleset` takes it away ("Security findings known and left").
+- **Decided (Ahmed):** the root daemon touches no firewall, and the install binds no firewalld zone. (2026-12-16)
+  - **Why:** the workstation opens the connections to a namespace, and servers go out through pasta, so no zone, no masquerade and no exception in Docker's chain is needed.
+- **Decided (Ahmed):** the daemon turns forwarding neither on nor off, for the workstation or for a link. (2026-12-16)
+  - **Why:** where the workstation forwards, for Docker or libvirt, a container or a guest can use a namespace's services. Limiting that costs real uses and protects nothing that matters here.
+  - **Tried:** a container on Docker's bridge reaches a namespace's DNS service with the strict filter on the link (`engine-live`). On a real kernel, a guest behind NAT is answered, and one without is not: the namespace's answer leaves through pasta.
+  - **Rejected:** forwarding off on each link, and an nftables table of the daemon's that drops what is forwarded to or from one.
 - **Not proven:** a workstation with `ufw`, or with no firewall. Everything proven is on Fedora with firewalld, whose default zone is `FedoraServer`.
 
 ## The network
@@ -395,7 +398,7 @@ From the nightly security audit of 2026-12-11. Each was recorded as known and le
   - The daemon makes a veth, checks that the network namespace the engine names is its caller's, and moves one end into it.
   - On its own end it sets an address, the route to the namespace's subnets, and the rule that sends the namespace's names to its DNS service.
   - The gateway's address is inside the namespace, on the engine's bridge.
-- **Decided (Ahmed, on the lead's proposal):** servers reach the internet through pasta, as a rootless container does. The workstation forwards nothing for a namespace: no NAT, strict reverse-path filtering on the link, and one table of rules that drops what would be forwarded ("The workstation's firewall"). (2026-12-16)
+- **Decided (Ahmed, on the lead's proposal):** servers reach the internet through pasta, as a rootless container does. The daemon adds no NAT and no rule, and turns no forwarding on; the link has strict reverse-path filtering. (2026-12-16)
 - **Decided (Ahmed):** each service has its own address in the namespace and its natural port. (2026-12-16) Not built: every service is on the namespace's first gateway, on the ports in "Services and DNS".
 - **What goes from the daemon:** a tap for each server, the vSwitch's interfaces and attachments, the DNS redirect, the rules for Docker's forward chain, and the checks of whose an interface is. The trusted root, the socket and the group stay.
 - **Tried (lead, from a spike):** the namespace held by a unit of the user's, root's link and the route over it, the rule for names on the link, a server with KVM inside, pasta as the way out, and two services on their own addresses (findings.md, "A namespace's network in a network namespace of its user, tried"). Podman joins only a network namespace made through its own user namespace.

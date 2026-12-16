@@ -61,11 +61,11 @@ The engine plays the provider.
   - It drops none of that: a vSwitch is not made "private" by a rule ([decisions.md](decisions.md), "A vSwitch's subnets are public, and the namespace's network routes them").
 - **What is private on a vSwitch has no gateway.** A cluster's node network is on the same VLAN with no address of the provider's in it, so nothing routes to it and a server that is not attached cannot reach it. The dev platform needs no rule for that, and a vSwitch is given no private subnet.
 - **So the workstation reaches every address directly:** a host, a load balancer address on the vSwitch, an API through a host's HAProxy. No port is forwarded. DNS does the rest.
-- **Outbound traffic** goes through pasta, as a rootless container's does: each connection of a host's is opened on the workstation as the user. The workstation forwards nothing to or from a namespace, and has no NAT for one.
+- **Outbound traffic** goes through pasta, as a rootless container's does: each connection of a host's is opened on the workstation as the user. The root daemon turns forwarding neither on nor off, and adds no NAT.
 - **A host opens no connection to the workstation,** by the link or at any address the workstation holds. The namespace's own rules refuse it.
 - **Two namespaces reach each other** as the internet routes between two holders of public addresses: out through one's pasta, and in by the other's link.
 - **The bridge is VLAN-aware.** A host's tap carries a vSwitch's VLAN only once the host is attached to that vSwitch.
-- **The workstation's firewall is left alone.** The link needs no zone: the workstation opens the connections over it. The root daemon has one table of rules of its own, which drops whatever would be forwarded to or from a link.
+- **The workstation's firewall is left alone.** The link needs no zone and no rule: the workstation opens the connections over it. Where the workstation forwards for other reasons, as for Docker and libvirt, a container or a guest behind NAT reaches a namespace over the link.
 - **Each link belongs to the user who asked for it,** and leads only into a network namespace they own. The root daemon asks the kernel whose it is.
 - **A host cannot forge its source address on traffic that leaves its network:** the namespace's rules drop what it sends out with a source outside the namespace's subnets, and the link drops, by strict reverse-path filtering, what the workstation does not route there.
 - **No IPv6 leaves a network:** it has no IPv6 range, its way out carries IPv4 alone, and the link has IPv6 off. This is a limit of scope, not a security rule: IPv6 is not supported yet.

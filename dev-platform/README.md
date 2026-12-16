@@ -58,7 +58,7 @@ dev-platform/
 │   ├── seed.go                  the seed drive cloud-init reads: an ISO 9660 file system the engine writes itself
 │   ├── kernel.go                the workstation's links, read without root
 │   └── netdaemon.go             the network daemon's failures, as what to do next
-├── systemd/                     the network daemon's system units and its links' sysctl settings, and the engine's user units
+├── systemd/                     the network daemon's system units, and the engine's user units
 └── tests/
     ├── lib/                     what the live proofs share: the network daemon installed and removed, a namespace's network read and entered, the lock, the servers' image
     ├── net-live/                the network daemon's proof on a real workstation
@@ -137,11 +137,12 @@ A request that succeeds answers 200 with what it made, or 204 with nothing. Any 
 | A trusted root      | The anchor `autark8s-dev-uid-<uid>`, in PEM, readable by every user: on Fedora `/etc/pki/ca-trust/source/anchors/autark8s-dev-uid-<uid>.pem`, then `update-ca-trust extract`; on Debian and Ubuntu `/usr/local/share/ca-certificates/autark8s-dev-uid-<uid>.crt`, then `update-ca-certificates --fresh`. A request to make a root writes the new root in place of the caller's last one and rebuilds the bundle; a removal rebuilds it when the anchor was there or the bundle still holds the user's root, so a removal cut off is finished by its repeat. Each checks the bundle after |
 
 - **What marks a link as the daemon's** is its alias, which `ip link show` prints: `autark8s-dev link uid=1000 namespace=dev netns=4026533210`, with the owner and the network namespace it leads into. Only root can set an alias. The daemon touches no interface without one, but for a veth with one of its own names and no alias: a daemon that ended between making a link and marking it left that, and the next request deletes it.
-- **The workstation forwards nothing to or from a namespace.** The daemon keeps one nftables table of its own, `inet autark8s_dev_links`, which drops every forwarded packet that comes from a link or leaves through one, over IPv4 and IPv6. A drop there is final, whatever Docker's and firewalld's rules say, and those are left alone. So only the workstation itself reaches a namespace over its link: another computer on its network, a libvirt guest and a container on a bridge of Docker's do not. The table is made with the first link and removed with the last one.
-- **`nft flush ruleset` takes that table away,** as stopping or reloading `nftables.service` does. `autark8s-dev namespace up <name>` puts it back.
-- **The link's own settings:** the daemon sets strict reverse-path filtering (`rp_filter=1`), which drops what comes from an address that is not routed there, and turns off forwarding, redirects and IPv6. It checks each setting after it. `/etc/sysctl.d/60-autark8s-dev.conf` names the same settings, so applying the workstation's sysctl files again leaves them.
+- **The daemon changes no forwarding and no firewall.** It turns forwarding neither on nor off, so a link follows the workstation's own setting, and it adds no NAT and no rule. Where the workstation forwards, as Docker and libvirt have it do:
+  - **A container on a bridge of Docker's, or a libvirt guest,** reaches a namespace and gets answers, through the NAT its bridge has by default, unless the workstation's firewall stops it.
+  - **Another computer on the workstation's network, or a guest without NAT,** can send packets to a namespace when it routes them to the workstation, and gets no answer: the namespace answers by its own way to the internet, not by the link.
+- **The link's own settings:** the daemon sets strict reverse-path filtering (`rp_filter=1`), which drops what comes from an address that is not routed there, and turns off redirects and IPv6. It checks each setting after it. Applying the workstation's sysctl files again, as some package updates do, can make the filter loose until the next request for that link, such as `autark8s-dev namespace up <name>`.
 - **It refuses a link while the reverse-path filter is loose for every interface** (`net.ipv4.conf.all.rp_filter=2`), which would win over the link's own, and says what to run.
-- **It talks to the workstation through its own tools,** each with a fixed list of arguments and no shell: `ip`, `nft`, `udevadm`, `resolvectl`, `update-ca-trust` and `update-ca-certificates`. They are found in `/usr/sbin`, `/usr/bin`, `/sbin` and `/bin` only.
+- **It talks to the workstation through its own tools,** each with a fixed list of arguments and no shell: `ip`, `udevadm`, `resolvectl`, `update-ca-trust` and `update-ca-certificates`. They are found in `/usr/sbin`, `/usr/bin`, `/sbin` and `/bin` only.
 - **It tells the trust store by its tool and folder:** Fedora's when `update-ca-trust` and `/etc/pki/ca-trust/source/anchors` exist, Debian's and Ubuntu's when `update-ca-certificates` and `/usr/local/share/ca-certificates` do. With neither, or both, a root request is refused as `unsupported`, and nothing is changed.
 - **It writes no file but the system trust store's and its links' settings.** Its unit lets it write only `/proc/sys/net/ipv4/conf`, `/proc/sys/net/ipv6/conf` and the trust store's folders: `/etc/pki/ca-trust` and `/etc/pki/tls/certs`, or `/usr/local/share/ca-certificates` and `/etc/ssl/certs`.
 - **Any member of the group can have the workstation trust a root,** for every user of it: one the daemon makes, with no key left, whose one intermediate is for server authentication under the member's own names, `u<uid>.autark8s.internal`. What escapes that limit is under "What the limits do not hold" in the CA's section.
@@ -194,7 +195,7 @@ A request that succeeds answers 200 with what it made, or 204 with nothing. Any 
 - **A server opens no connection to the workstation:** not through the link, and not at any address the workstation holds, which pasta would otherwise carry to its services. The rules in the network refuse both with an ICMP answer, and the holder keeps their list as the workstation's addresses change. The workstation opens connections to the servers, and their answers pass. What else the user can reach from the workstation, a server reaches as well: the local network, and a container at its own address.
 - **A service is not held to that rule:** it runs in the network itself, as a program of the user's does.
 - **What a server sends from an address outside the namespace's subnets** goes to other servers of its bridge alone, such as a pod's address between two nodes. To anywhere else it is dropped, as a provider does.
-- **Servers of two namespaces reach each other,** of one user or of two, as two holders of public addresses on the internet do. The connection leaves through one namespace's pasta and enters the other by its link, so it comes from the workstation's end of that link. The links themselves forward nothing to each other.
+- **Servers of two namespaces reach each other,** of one user or of two, as two holders of public addresses on the internet do. The connection leaves through one namespace's pasta and enters the other by its link, so it comes from the workstation's end of that link. No namespace sends anything to another by its own link.
 - **Another user of the workstation** reaches a service or a server by its address, over the route. They cannot enter the namespace, and no socket of theirs receives what is sent to an address of it: the address is not one of the workstation's.
 - **It needs** Podman, pasta (the package `passt`), `nft`, `nsenter` and `setpriv`. The engine names the one that is missing.
 
@@ -348,7 +349,7 @@ It is the namespace's OCI registry: the platform's artifacts for a cluster's Flu
 - **It listens on the namespace's first gateway, port 5000,** over HTTPS alone, and on no other address or port. It reaches the public registries as the namespace's servers reach the internet, through pasta. It resolves their names through the workstation's resolver, not the namespace's DNS service, so a zone of yours does not change where a mirror goes. Its web console, search, metrics and management paths are off.
 - **Its name is `registry.<suffix>`,** whatever zones the namespace has. The engine adds the record at each start, pointing to the gateway, and `service rm registry` removes it, which needs the DNS service running.
 - **Its certificate** is for that name and no address, from the namespace's ACME service, and is served with the whole chain below the root. A start with under 10 days left gets a new one, and a running zot serves it within seconds, without a restart. Nothing renews it while the service runs: one that runs 30 days without a start serves a certificate that ended, and `service ls` says so, until `service start registry`, which also works on a running service.
-- **Everyone who reaches it pulls,** without a credential, and lists its repositories and tags: every user of the workstation, and the servers of every namespace, other users' too. Another computer on the workstation's network, a libvirt guest and a container on a bridge of Docker's do not reach it. What is pushed there is not private.
+- **Everyone who reaches it pulls,** without a credential, and lists its repositories and tags: every user of the workstation, and the servers of every namespace, other users' too. Where the workstation forwards, so do containers on Docker's bridges and libvirt guests ("What it changes on the workstation", above). What is pushed there is not private.
 - **One credential per namespace pushes and deletes,** made by the engine at the first start. `service show registry` prints its user, `autark8s-dev-<namespace>`, and its password. No list, log or failure carries the password, and it is in no command line or environment. zot holds only its bcrypt hash, in a file of the user's alone.
 - **It mirrors `docker.io`, `ghcr.io`, `quay.io` and `registry.k8s.io`,** each under its own path: `registry.k8s.io/pause:3.10` is at `registry.<suffix>:5000/registry.k8s.io/pause:3.10`, and an official image of Docker Hub is under `docker.io/library/`. An image is fetched when it is first asked for, with no account at the public registry, so Docker Hub's limits for anonymous pulls apply. A pull by tag asks the public registry first whether the tag moved. When that does not answer within 30 seconds, the registry serves the image it holds, and answers `manifest unknown` for one it does not hold: pull again on a very slow link. A first pull is answered once the whole image was fetched.
 - **No one writes under a mirror's path,** with the credential or without it: what is there came from the public registry.
@@ -692,7 +693,7 @@ systemctl --user stop autark8s-dev-net-<namespace>.service
 
 ## Install the network daemon by hand
 
-On Linux with systemd, systemd-resolved, iproute2 and nftables. Every step but the build needs root.
+On Linux with systemd, systemd-resolved and iproute2. Every step but the build needs root.
 
 1. Build the daemon, as yourself:
 
@@ -715,12 +716,9 @@ On Linux with systemd, systemd-resolved, iproute2 and nftables. Every step but t
    ```sh
    sudo install -m 0755 autark8s-dev-netd /usr/local/bin/autark8s-dev-netd
    sudo install -m 0644 systemd/autark8s-dev-netd.socket systemd/autark8s-dev-netd.service /etc/systemd/system/
-   sudo install -D -m 0644 systemd/60-autark8s-dev.conf /etc/sysctl.d/60-autark8s-dev.conf
    sudo systemctl daemon-reload
    sudo systemctl enable --now autark8s-dev-netd.socket
    ```
-
-   `/etc/sysctl.d/60-autark8s-dev.conf` keeps the links' settings when the workstation's sysctl files are applied again. It names every interface `a8s*`, so take it away with the daemon.
 
    On a workstation with SELinux, also run `sudo restorecon /usr/local/bin/autark8s-dev-netd`.
 
@@ -748,14 +746,10 @@ Remove each namespace first, with `autark8s-dev namespace rm <name>`, as its use
 ```sh
 sudo /usr/local/bin/autark8s-dev-netd --remove-roots
 sudo systemctl disable --now autark8s-dev-netd.socket
-sudo rm /etc/systemd/system/autark8s-dev-netd.socket /etc/systemd/system/autark8s-dev-netd.service /etc/sysctl.d/60-autark8s-dev.conf /usr/local/bin/autark8s-dev-netd
+sudo rm /etc/systemd/system/autark8s-dev-netd.socket /etc/systemd/system/autark8s-dev-netd.service /usr/local/bin/autark8s-dev-netd
 sudo systemctl daemon-reload
 sudo groupdel autark8s-dev
 ```
-
-The third command also removes the links' sysctl settings, `/etc/sysctl.d/60-autark8s-dev.conf`.
-
-**When `sudo nft list tables` still shows `inet autark8s_dev_links`,** a namespace's network ended and was never removed. Remove the table with `sudo nft delete table inet autark8s_dev_links`.
 
 ## Prove the network daemon on a workstation
 
@@ -765,7 +759,7 @@ The Go tests run the daemon against a workstation in memory, and its `ip` comman
 dev-platform/tests/net-live/run
 ```
 
-Run it as yourself. It calls `sudo` to install the daemon, to act as a second user (a numeric ID with no account), and to apply the workstation's own sysctl files again. It makes network namespaces of both users, has the daemon make a link to each, and checks what each link leads to, what it does not forward, and everything the daemon must refuse, a network namespace of another user's and one of root's among them. It ends a network namespace and checks that its link went with it, and removes everything, the daemon included. Its header lists the checks.
+Run it as yourself. It calls `sudo` to install the daemon, to act as a second user (a numeric ID with no account), and to apply the workstation's own sysctl files again. It makes network namespaces of both users, has the daemon make a link to each, and checks what each link leads to and everything the daemon must refuse, a network namespace of another user's and one of root's among them. It ends a network namespace and checks that its link went with it, and removes everything, the daemon included. Its header lists the checks.
 
 It refuses to run when a daemon is already installed, since it installs its own build and removes it at the end; `--replace` lets it. It also refuses while another live proof runs on the workstation, the engine's included, whoever started it, and names that run.
 
