@@ -44,7 +44,7 @@ COPY --from=mise /mise /usr/local/bin/mise
 # HOME, are under /tmp. /etc/passwd is writable so the suite can name the
 # caller's uid: ssh-keygen refuses a uid with no entry. `mise install --locked`
 # (autark8s-doctor) rewrites the shims, so their folder is writable too. No node:
-# its musl build needs GNU libstdc++, and only scripts/outdated runs it.
+# its musl build needs GNU libstdc++; scripts/outdated and Prettier, which scripts/prepare-release calls, run without it here.
 # Go's caches are under /tmp: the image build leaves HOME's .cache owned by root.
 ENV MISE_DATA_DIR=/opt/mise \
     MISE_CACHE_DIR=/tmp/mise/cache \
