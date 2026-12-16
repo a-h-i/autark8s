@@ -108,8 +108,8 @@ func TestAnOperationEndsAtItsTimeLimit(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		opened, start := 0, time.Now()
 		_, err := NewServer(stubDriver(&slow{}, &opened)).RecordsList(t.Context(), &adiv1.RecordsListRequest{Zone: "example.com"})
-		if failure := AsError(err); failure == nil || failure.Code != Unavailable || !failure.Retryable || time.Since(start) != 10*time.Second {
-			t.Errorf("got %v after %s, want a retryable unavailable after 10s", err, time.Since(start))
+		if failure := AsError(err); failure == nil || failure.Code != Unavailable || !failure.Retryable || time.Since(start) != time.Minute {
+			t.Errorf("got %v after %s, want a retryable unavailable after a minute", err, time.Since(start))
 		}
 	})
 }

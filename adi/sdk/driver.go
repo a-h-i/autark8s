@@ -42,7 +42,8 @@ type Driver struct {
 type Provider interface {
 	// Records gives every set of a zone.
 	Records(ctx context.Context, zone string) ([]*adiv1.RecordSet, error)
-	// Apply makes the changes in their order. Decide says what each one takes.
+	// Apply makes up to MaxChanges changes, the deletes before the updates before the creates. Decide says what each one
+	// takes.
 	Apply(ctx context.Context, zone string, changes []*adiv1.Change) error
 
 	Zone(ctx context.Context, zone string) (*adiv1.Zone, error)

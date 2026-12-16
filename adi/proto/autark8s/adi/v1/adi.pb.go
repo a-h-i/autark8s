@@ -17,8 +17,8 @@
 //
 // - Running it twice leaves the same result as running it once.
 // - It succeeds only when the provider holds what was asked for. What a provider accepts and ignores is a failure.
-// - It ends within 60 seconds, and the required operations within 10. One that can't fails with unavailable; sending it
-//   again carries on.
+// - It ends within 60 seconds; version, capabilities and records-apply within 10. One that can't fails with unavailable;
+//   sending it again carries on.
 // - Names are fully qualified, in lower case, with no trailing dot.
 // - A receiver ignores fields it does not know.
 // - No message of an Error, and no log line, holds a credential.
@@ -803,7 +803,7 @@ type RecordsApplyRequest struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	Provider *Provider              `protobuf:"bytes,1,opt,name=provider,proto3" json:"provider,omitempty"`
 	Zone     string                 `protobuf:"bytes,2,opt,name=zone,proto3" json:"zone,omitempty"`
-	// At most one change for each name and type, in no order: the driver deletes before it creates.
+	// At most 100, and at most one for each name and type. In no order: the driver deletes before it creates.
 	Changes       []*Change `protobuf:"bytes,3,rep,name=changes,proto3" json:"changes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

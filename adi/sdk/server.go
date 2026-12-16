@@ -22,7 +22,7 @@ const Protocol = "1.0"
 // TimeLimit is how long an operation of the exec transport's name may take.
 func TimeLimit(operation string) time.Duration {
 	switch operation {
-	case "version", "capabilities", "records-list", "records-apply":
+	case "version", "capabilities", "records-apply":
 		return 10 * time.Second
 	}
 	return time.Minute

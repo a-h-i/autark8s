@@ -7,6 +7,7 @@ package azure
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -96,6 +97,28 @@ func TestAConflictInABatchWritesNothing(t *testing.T) {
 	if c.writes != before {
 		t.Errorf("the batch wrote %d sets, want none", c.writes-before)
 	}
+}
+
+func TestTheLargestBatchFitsInItsTimeLimit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := newCloud(zone)
+		c.latency = 400 * time.Millisecond
+		var creates, replaces []*adiv1.Change
+		for i := range sdk.MaxChanges {
+			name := "many-" + strconv.Itoa(i)
+			creates = append(creates, create(address(name, "192.0.2.1")))
+			alias := &adiv1.RecordSet{Name: name + "." + zone, Type: "CNAME", Ttl: 60, Values: []string{"target.example.net"}}
+			if i < sdk.MaxChanges/2 {
+				replaces = append(replaces, create(alias), &adiv1.Change{Change: &adiv1.Change_Delete{Delete: address(name, "192.0.2.1")}})
+			}
+		}
+		if err := apply(t, c, creates...); err != nil {
+			t.Fatalf("creating: %v", err)
+		}
+		if err := apply(t, c, replaces...); err != nil {
+			t.Fatalf("replacing half by another type: %v", err)
+		}
+	})
 }
 
 func TestASetThatChangesDuringTheCallIsNotOverwritten(t *testing.T) {

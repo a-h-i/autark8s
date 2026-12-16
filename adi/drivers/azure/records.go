@@ -16,6 +16,7 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/dns/armdns"
+	"golang.org/x/sync/errgroup"
 
 	adiv1 "github.com/a-h-i/autark8s/adi/proto/autark8s/adi/v1"
 	"github.com/a-h-i/autark8s/adi/sdk"
@@ -39,6 +40,9 @@ func (p *provider) Records(ctx context.Context, zone string) ([]*adiv1.RecordSet
 	return sets, nil
 }
 
+// parallel is how many calls to Azure a batch makes at once, so the largest one ends within its time limit.
+const parallel = 16
+
 // write is one call that a batch takes.
 type write struct {
 	set      *adiv1.RecordSet
@@ -46,39 +50,56 @@ type write struct {
 	step     sdk.Step
 }
 
-// Apply reads and checks every set before it writes the first, so a conflict it can see beforehand changes nothing.
+// Apply reads and checks every set before it writes the first, so a conflict it can see beforehand changes nothing. A
+// write that fails does not stop the others of its kind.
 func (p *provider) Apply(ctx context.Context, zone string, changes []*adiv1.Change) error {
 	if _, err := p.getZone(ctx, zone); err != nil {
 		return err
 	}
-	var writes []write
-	for _, change := range changes {
-		set := sdk.Target(change)
-		if !slices.Contains(armdns.PossibleRecordTypeValues(), armdns.RecordType(set.GetType())) {
-			return sdk.Errorf(sdk.Unsupported, "%s: Azure DNS has no record type %s", set.GetName(), set.GetType())
-		}
-		existing, err := p.recordSet(ctx, zone, set)
-		if err != nil {
+	writes := make([]write, len(changes))
+	reads, readCtx := errgroup.WithContext(ctx)
+	reads.SetLimit(parallel)
+	for i, change := range changes {
+		reads.Go(func() (err error) {
+			writes[i], err = p.plan(readCtx, zone, change)
 			return err
-		}
-		var current *adiv1.RecordSet
-		if existing != nil {
-			current = fromAzure(zone, existing)
-		}
-		step, err := sdk.Decide(current, change)
-		if err != nil {
-			return err
-		}
-		if step != (sdk.Step{}) {
-			writes = append(writes, write{set, existing, step})
-		}
+		})
 	}
-	for _, w := range writes {
-		if err := p.write(ctx, zone, w); err != nil {
+	if err := reads.Wait(); err != nil {
+		return err
+	}
+	// The deletes end before the rest begins: a set of another type may take the name of a deleted one.
+	for _, deletes := range []bool{true, false} {
+		var group errgroup.Group
+		group.SetLimit(parallel)
+		for _, w := range writes {
+			if w.step != (sdk.Step{}) && w.step.Delete == deletes {
+				group.Go(func() error { return p.write(ctx, zone, w) })
+			}
+		}
+		if err := group.Wait(); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// plan reads the set a change is about and works out what to write.
+func (p *provider) plan(ctx context.Context, zone string, change *adiv1.Change) (write, error) {
+	set := sdk.Target(change)
+	if !slices.Contains(armdns.PossibleRecordTypeValues(), armdns.RecordType(set.GetType())) {
+		return write{}, sdk.Errorf(sdk.Unsupported, "%s: Azure DNS has no record type %s", set.GetName(), set.GetType())
+	}
+	existing, err := p.recordSet(ctx, zone, set)
+	if err != nil {
+		return write{}, err
+	}
+	var current *adiv1.RecordSet
+	if existing != nil {
+		current = fromAzure(zone, existing)
+	}
+	step, err := sdk.Decide(current, change)
+	return write{set, existing, step}, err
 }
 
 // recordSet reads the set with the name and type of another, or nil when there is none.

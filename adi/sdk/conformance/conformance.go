@@ -8,6 +8,7 @@ package conformance
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path"
 	"slices"
 	"strings"
@@ -50,6 +51,7 @@ func Run(t *testing.T, setup Setup) {
 		t.Run("a batch leaves other sets alone", s.recordsUntouched)
 		t.Run("a batch replaces a type by another", s.typeSwap)
 		t.Run("a set the zone can't hold is a failure", s.impossibleSet)
+		t.Run("the largest batch fits in the time limit", s.largestBatch)
 		t.Run("the provider's own sets stay out", s.apexSets)
 		t.Run("an invalid request is refused", s.invalidRecords)
 		t.Run("a missing zone is not found", s.missingZone)
@@ -269,6 +271,30 @@ func (s suite) typeSwap(t *testing.T) {
 	if got := s.find(t, address); got != nil {
 		t.Errorf("the zone still holds %v", got)
 	}
+}
+
+func (s suite) largestBatch(t *testing.T) {
+	var creates, deletes []*adiv1.Change
+	for i := range sdk.MaxChanges {
+		set := s.set(fmt.Sprintf("-many-%d", i), "A", 60, "192.0.2.1")
+		creates, deletes = append(creates, create(set)), append(deletes, remove(set))
+	}
+	t.Cleanup(func() { _ = s.apply(context.WithoutCancel(t.Context()), deletes...) })
+	before := len(s.list(t, s.Zone))
+	for _, batch := range []struct {
+		name    string
+		changes []*adiv1.Change
+		want    int
+	}{{"creating", creates, before + sdk.MaxChanges}, {"deleting", deletes, before}} {
+		if err := s.apply(t.Context(), batch.changes...); err != nil {
+			t.Fatalf("%s %d sets: %v", batch.name, sdk.MaxChanges, err)
+		}
+		if got := len(s.list(t, s.Zone)); got != batch.want {
+			t.Fatalf("after %s %d sets the zone holds %d, want %d", batch.name, sdk.MaxChanges, got, batch.want)
+		}
+	}
+	extra := create(s.set("-many-more", "A", 60, "192.0.2.1"))
+	wantCode(t, s.apply(t.Context(), append(creates, extra)...), sdk.InvalidArgument)
 }
 
 // A CNAME can't share its name. RFC 2136 servers accept the update and ignore it.

@@ -19,6 +19,9 @@ import (
 // DefaultTTL is the TTL of a set whose change names none.
 const DefaultTTL = 300
 
+// MaxChanges is the most changes a batch takes.
+const MaxChanges = 100
+
 // Step is what a change takes at the provider. The zero Step is nothing: what exists is already right.
 type Step struct {
 	Put    *adiv1.RecordSet
@@ -91,6 +94,9 @@ func conflict(current, wanted *adiv1.RecordSet, format string, args ...any) erro
 
 // canonicalChanges checks a batch and gives it in the schema's form, deletes first, then updates, then creates.
 func canonicalChanges(zone string, changes []*adiv1.Change) ([]*adiv1.Change, error) {
+	if len(changes) > MaxChanges {
+		return nil, Errorf(InvalidArgument, "the batch has %d changes, and may have %d", len(changes), MaxChanges)
+	}
 	type key struct{ name, kind string }
 	seen := map[key]bool{}
 	canonical := make([]*adiv1.Change, 0, len(changes))

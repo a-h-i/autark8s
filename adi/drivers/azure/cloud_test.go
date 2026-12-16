@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	azfake "github.com/Azure/azure-sdk-for-go/sdk/azcore/fake"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
@@ -43,6 +44,8 @@ type cloud struct {
 		status int
 		code   string
 	}
+	// latency is how long each call takes.
+	latency time.Duration
 	// beforeWrite runs once, between the driver's reads and its first write.
 	beforeWrite func()
 }
@@ -298,9 +301,13 @@ func reply(status int, body string) *http.Response {
 }
 
 // transport sends each call to the server that answers it.
-type transport struct{ login, dns, roles policy.Transporter }
+type transport struct {
+	login, dns, roles policy.Transporter
+	latency           time.Duration
+}
 
 func (t transport) Do(request *http.Request) (*http.Response, error) {
+	time.Sleep(t.latency)
 	if request.URL.Host != "management.azure.com" {
 		response, err := t.login.Do(request)
 		response.Request = request
@@ -315,7 +322,7 @@ func (t transport) Do(request *http.Request) (*http.Response, error) {
 // driver is the Azure driver on this cloud.
 func (c *cloud) driver() sdk.Driver {
 	return driver("test", transport{
-		login: entra{},
+		login: entra{}, latency: c.latency,
 		dns: dnsfake.NewServerFactoryTransport(&dnsfake.ServerFactory{
 			RecordSetsServer: c.recordsServer(), ZonesServer: c.zonesServer(),
 		}),
