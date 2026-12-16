@@ -120,15 +120,11 @@ func clearBound(ctx context.Context, unit string) error {
 	if err != nil {
 		return fail(protocol.CodeInternal, "systemctl --user show %s: %v", unit, err)
 	}
-	bound := strings.Fields(string(out))
-	if len(bound) == 0 {
-		return nil
+	for _, bound := range strings.Fields(string(out)) {
+		if err := (Systemd{}).Kill(ctx, bound); err != nil {
+			return err
+		}
 	}
-	if err := systemctl(ctx, "stop", bound...); err != nil {
-		return err
-	}
-	// systemd has already forgotten the ones that had not failed, and says so.
-	_ = systemctl(ctx, "reset-failed", bound...)
 	return nil
 }
 
