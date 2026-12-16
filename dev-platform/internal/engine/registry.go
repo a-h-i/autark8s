@@ -64,8 +64,11 @@ const (
 	registryMirrorKeeps = 30 * 24 * time.Hour
 	// registrySweep is how often the registry looks for what to drop, and the least age of what it drops.
 	registrySweep = time.Hour
-	// registryUpstreamLimit is how long a mirror waits for its public registry before it serves what it holds.
-	registryUpstreamLimit = 10 * time.Second
+	// registryUpstreamLimit is how long a mirror waits for its public registry to say what a tag is, before it serves what
+	// it holds or says that it has nothing.
+	registryUpstreamLimit = 30 * time.Second
+	// registryAnswerLimit bounds one request: a first pull is answered once the whole image was fetched.
+	registryAnswerLimit = time.Hour
 	// registryReadyLimit bounds the wait for a registry to serve its certificate and take the namespace's credential.
 	registryReadyLimit = 30 * time.Second
 )
@@ -101,29 +104,33 @@ func registryConfig(user string) (string, error) {
 	read := []string{"read"}
 	access := map[string]any{"**": map[string]any{"anonymousPolicy": read, "defaultPolicy": read,
 		"policies": []any{map[string]any{"users": []string{user}, "actions": []string{"read", "create", "update", "delete"}}}}}
-	var mirrored []string
+	keeps, sweep := registryMirrorKeeps.String(), registrySweep.String()
+	recent := map[string]any{"pulledWithin": keeps, "pushedWithin": keeps}
+	stores := map[string]any{}
 	var mirrors []any
 	for _, m := range registryMirrors {
-		mirrored = append(mirrored, m.Path+"/**")
 		access[m.Path+"/**"] = map[string]any{"anonymousPolicy": read, "defaultPolicy": read}
 		mirrors = append(mirrors, map[string]any{"urls": []string{m.URL}, "onDemand": true, "tlsVerify": true, "manifestCheckTimeout": registryUpstreamLimit.String(),
 			"content": []any{map[string]any{"prefix": "**", "destination": "/" + m.Path}}})
+		// An index none of whose platforms was pulled is dropped at the age of gcDelay, whatever the retention says.
+		stores["/"+m.Path] = map[string]any{"rootDirectory": registryDataDir + "/" + m.Path, "gc": true, "gcDelay": keeps, "gcInterval": sweep,
+			"retention": map[string]any{"delay": sweep, "policies": []any{
+				map[string]any{"repositories": []string{"**"}, "deleteReferrers": true, "deleteUntagged": true, "keepUntagged": recent,
+					"keepTags": []any{map[string]any{"patterns": []string{".*"}, "pulledWithin": keeps, "pushedWithin": keeps}}},
+			}}}
 	}
-	keeps, sweep := registryMirrorKeeps.String(), registrySweep.String()
-	recent := map[string]any{"pulledWithin": keeps, "pushedWithin": keeps}
 	text, err := json.MarshalIndent(map[string]any{
 		"distSpecVersion": "1.1.1",
 		"storage": map[string]any{
-			"rootDirectory": registryDataDir, "gc": true, "gcDelay": sweep, "gcInterval": sweep,
+			"rootDirectory": registryDataDir + "/pushed", "gc": true, "gcDelay": sweep, "gcInterval": sweep,
 			"retention": map[string]any{"delay": sweep, "policies": []any{
-				// zot takes the first policy that holds a repository.
-				map[string]any{"repositories": mirrored, "deleteReferrers": true, "deleteUntagged": true, "keepUntagged": recent,
-					"keepTags": []any{map[string]any{"patterns": []string{".*"}, "pulledWithin": keeps, "pushedWithin": keeps}}},
 				map[string]any{"repositories": []string{"**"}, "deleteReferrers": true, "deleteUntagged": true},
 			}},
+			"subPaths": stores,
 		},
 		"http": map[string]any{
 			"address": "0.0.0.0", "port": strconv.Itoa(RegistryPort), "compat": []string{"docker2s2"},
+			"readTimeout": registryAnswerLimit.String(), "writeTimeout": registryAnswerLimit.String(),
 			"tls":           map[string]any{"cert": registryConfDir + "/" + registryCertFile, "key": registryConfDir + "/" + registryKeyFile},
 			"auth":          map[string]any{"htpasswd": map[string]any{"path": registryConfDir + "/" + registryUsersFile}},
 			"accessControl": map[string]any{"repositories": access},

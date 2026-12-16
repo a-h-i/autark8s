@@ -26,8 +26,11 @@
 # - an image of each of the four public registries is pulled through its mirror, and again while the registry reaches
 #   nothing outside, where one it does not hold fails; nothing is pushed or deleted under a mirror's path with the
 #   credential
-# - with the cache's times shortened, a mirror drops the images no one pulls, by tag and by digest, and keeps the one
-#   pulled meanwhile and what was pushed; the space of a deleted artifact and its signature comes back
+# - over a way out slowed by 1.5 seconds a round trip, an image the registry does not hold is pulled, though one answer
+#   takes over a minute
+# - with the cache's times shortened, a mirror keeps an image that was only looked up, and one pulled once, for that time;
+#   it drops the others, by tag and by digest, with their files; the space of a deleted artifact and its signature comes
+#   back, and what was pushed stays
 # - the credential and what it holds are the same after a stop and a start, after zot is killed, and after the network
 #   was removed behind the engine and made again, as after a restart of the workstation; it starts with nothing outside
 #   in reach
@@ -41,9 +44,10 @@
 #
 # It refuses to run over an installed network daemon, which it would replace and remove; `--replace` lets it. The
 # server boots the image in SERVER_IMAGE, or Debian 13's generic cloud image, which it fetches into .cache/host-vm or
-# $HOST_VM_CACHE. It pulls the services' images when they are missing, and through the mirrors four small public images
+# $HOST_VM_CACHE. It pulls the services' images when they are missing, and through the mirrors six small public images
 # and one release of the platform. It needs Go, oras, flux, cosign, zip, git with the release's tag, python3, curl, jq,
-# KVM, QEMU, OVMF, ssh, openssl, Podman, resolvectl, sg, systemd-socket-activate, and `net.ipv4.ip_forward` set to 1.
+# KVM, QEMU, OVMF, ssh, openssl, Podman, resolvectl, sg, systemd-socket-activate, tc with the kernel's
+# netem, and `net.ipv4.ip_forward` set to 1.
 # Its files are in `.cache/registry-live`. While another live proof runs on the workstation, it says who holds the lock
 # in dev-platform/tests/lib/live-lock.sh and ends before it changes anything.
 set -uo pipefail
@@ -85,7 +89,11 @@ ghcr_image=ghcr.io/containerd/busybox:1.36
 quay_image=quay.io/prometheus/busybox:latest
 k8s_image=registry.k8s.io/pause:3.10
 k8s_pinned=registry.k8s.io/pause@sha256:7031c1b283388d2c2e09b57badb803c05ebed362dc88d84b480cc47f72a21097
+looked_up=quay.io/prometheus/busybox:glibc
+slow_image=ghcr.io/containerd/busybox:1.28
+profiles=('' cmdline heap 'goroutine?debug=2' 'profile?seconds=1')
 mirrored=("$docker_image" "$ghcr_image" "$quay_image" "$k8s_image")
+data=$record/services/$a/registry/data
 passed=0 failed=0
 engine_pid='' made_server=''
 
@@ -271,12 +279,6 @@ pull() {
   no_ca_env env REGISTRY_AUTH_FILE="$work/no.docker/config.json" podman pull --quiet "$host/$1"
 }
 
-# pull_all: pulls an image through each mirror.
-pull_all() {
-  local image
-  for image in "${mirrored[@]}" "$k8s_pinned"; do pull "$image" || return 1; done
-}
-
 # push_signed <reference>: pushes 4 MB as an artifact, and signs it with the throwaway key.
 push_signed() {
   (cd "$work" && head -c 4000000 /dev/urandom >payload && as_pusher oras push --no-tty "$1" payload) || return 1
@@ -307,10 +309,16 @@ certified() {
 zot_pid() { podman container inspect --format '{{.State.Pid}}' "${1:-$container}"; }
 in_zot() { podman unshare nsenter --net="/proc/$(zot_pid)/ns/net" "$@"; }
 
-# pull_soon <image>: whether an image is pulled within 30 seconds.
+# pull_soon <image>: whether an image is pulled within 45 seconds.
 pull_soon() {
   local began=$SECONDS
-  pull "$1" && echo "$((SECONDS - began)) seconds" && ((SECONDS - began < 30))
+  pull "$1" && echo "$((SECONDS - began)) seconds" && ((SECONDS - began < 45))
+}
+
+# slow_answer: whether an answer for the slow image took over a minute.
+slow_answer() {
+  journalctl --user --no-pager -o cat -u "$container.service" --since "$began" \
+    | jq -rR --arg path "/v2/${slow_image%:*}/manifests/" 'fromjson? | select(.message == "HTTP API" and (.path | startswith($path))) | .latency' | grep -E '^[0-9]+m'
 }
 
 # cut_off: leaves zot's network only the way back to the namespace's range, until the container starts again.
@@ -364,13 +372,14 @@ same_after() {
   check "$1, and what was mirrored" test "$(tags registry.k8s.io/pause)" = 3.10
 }
 
-# short_times: has the running zot sweep every 10 seconds, and its mirrors keep an image 60 seconds, until the engine
+# short_times: has the running zot sweep every 10 seconds, and its mirrors keep an image 120 seconds, until the engine
 # writes its configuration again.
 short_times() {
   local etc=$record/services/$a/registry/etc before
-  jq '.storage.gcDelay = "1s" | .storage.gcInterval = "10s" | .storage.retention.delay = "1s"
-    | .storage.retention.policies[0] |= (.keepUntagged = {pulledWithin: "60s", pushedWithin: "60s"}
-      | .keepTags[0].pulledWithin = "60s" | .keepTags[0].pushedWithin = "60s")' "$etc/config.json" >"$etc/config.new" \
+  jq '.storage |= (.gcDelay = "1s" | .gcInterval = "10s" | .retention.delay = "1s"
+    | .subPaths[] |= (.gcDelay = "120s" | .gcInterval = "10s" | .retention.delay = "1s"
+      | .retention.policies[0] |= (.keepUntagged = {pulledWithin: "120s", pushedWithin: "120s"}
+        | .keepTags[0].pulledWithin = "120s" | .keepTags[0].pushedWithin = "120s")))' "$etc/config.json" >"$etc/config.new" \
     && mv "$etc/config.new" "$etc/config.json" || return 1
   before=$(zot_pid)
   podman kill --signal=KILL "$container" || return 1
@@ -378,26 +387,24 @@ short_times() {
   answers && [[ $(zot_pid) != "$before" ]]
 }
 
-# dropped: whether, within 5 minutes, the registry holds no mirrored image but the one pulled meanwhile, no untagged one
-# of it, and no file of the deleted artifact.
-dropped() {
-  local deadline=$((SECONDS + 300)) data=$record/services/$a/registry/data
-  until [[ $(catalog | grep -E '^(docker|ghcr|quay|registry\.k8s)\.io/') == registry.k8s.io/pause
-    && ! -e $data/registry.k8s.io/pause/blobs/sha256/${k8s_pinned#*@sha256:} && $(held_by "$data/scratch/signed") -lt 100 ]]; do
-    catalog
-    held_by "$data/scratch/signed"
-    ((SECONDS < deadline)) || return 1
-    sleep 15
-    pull "$k8s_image" >/dev/null || return 1
-  done
+# mirrored_on_disk: the tags the mirrors' files hold, which asks the registry for nothing.
+mirrored_on_disk() {
+  local file
+  while IFS= read -r file; do
+    jq -r --arg repository "$(dirname "${file#"$data"/*/}")" \
+      '.manifests[].annotations["org.opencontainers.image.ref.name"] // empty | "\($repository):\(.)"' "$file"
+  done < <(find "$data"/{docker.io,ghcr.io,quay.io,registry.k8s.io} -name index.json) | sort -u
 }
+
+# wait_until <seconds>: waits until that long after `short`, when the shortened times took effect.
+wait_until() { while ((SECONDS - short < $1)); do sleep 1; done; }
 
 # held_by <folder>: the KiB of a repository's blobs, 0 when it is gone.
 held_by() { du -sk "$1/blobs" 2>/dev/null | awk '{ print $1 } END { if (!NR) print 0 }'; }
 
 # starts_alone: whether zot, on the registry's files and with no network but its loopback, serves what it holds.
 starts_alone() {
-  local etc=$record/services/$a/registry/etc data=$record/services/$a/registry/data name=registry-live-alone status=1 path
+  local etc=$record/services/$a/registry/etc name=registry-live-alone status=1 path
   podman run --detach --rm --name "$name" --network=none --user=0:0 --read-only --cap-drop=all --security-opt=no-new-privileges --pull=never \
     --volume="$etc:/etc/zot:ro,Z" --volume="$data:/var/lib/registry:Z" --entrypoint=/usr/local/bin/zot-linux-amd64 "$zot_image" serve /etc/zot/config.json || return 1
   for _ in {1..30}; do
@@ -512,7 +519,7 @@ cleanup() {
 
 [[ $EUID -ne 0 ]] || die "run it as yourself; it calls sudo where it needs root"
 [[ -x /usr/bin/update-ca-trust && -d $anchors ]] || die "this proof needs Fedora's trust store (update-ca-trust, $anchors)"
-for tool in go git zip oras flux cosign python3 curl jq openssl podman resolvectl sg systemd-socket-activate ss ssh ssh-keygen qemu-system-x86_64; do
+for tool in go git zip oras flux cosign python3 curl jq openssl podman resolvectl sg tc systemd-socket-activate ss ssh ssh-keygen qemu-system-x86_64; do
   command -v "$tool" >/dev/null || die "$tool is not installed"
 done
 [[ -r /dev/kvm && -w /dev/kvm ]] || die "KVM is not open to you: /dev/kvm"
@@ -629,25 +636,34 @@ detail
 check "they cannot listen on $at beside it" refused_with "address already in use" other_helper "$work" take "$at"
 check "nor on every address, at its port" refused_with "address already in use" other_helper "$work" take ":$port"
 check "you can read its configuration" "$state/s3helper" read "$record/services/$a/registry/etc"
-for folder in "$record/services/$a/registry/etc" "$record/services/$a/registry/data" "$record"; do
+for folder in "$record/services/$a/registry/etc" "$data" "$record"; do
   check "they cannot read ${folder#"${record%/*}"/}" refused_with "permission denied" other_helper "$folder" read /seen
 done
 for file in environ maps root/etc/zot; do
   check "nor its process's $file" refused_with "permission denied" other_helper "$work" read "/proc/$(zot_pid)/$file"
 done
 check "the catalog and the health paths are open" test "$(for path in /v2/_catalog /livez /readyz /startupz; do nobody_answer GET "$path"; done)" = 200200200200
-check "its metrics, search, management and profiles are not there" \
-  test "$(for path in /metrics /v2/_zot/ext/search /v2/_zot/ext/mgmt /debug/pprof/ /; do nobody_answer GET "$path"; done)" = 404404404404404
+check "its metrics, search and management are not there" \
+  test "$(for path in /metrics /v2/_zot/ext/search /v2/_zot/ext/mgmt /; do nobody_answer GET "$path"; done)" = 404404404404
+check "its profiles are refused without a credential" test "$(for path in "${profiles[@]}"; do nobody_answer GET "/v2/_zot/pprof/$path"; done)" = 401401401401401
+check "and with the credential" test "$(for path in "${profiles[@]}"; do answer GET "/v2/_zot/pprof/$path" --config "$work/$a.curl"; done)" = 403403403403403
 check "service show does tell the password" grep -qF -f "$work/$a.password" "$work/$a.json"
 for place in list journal container unit processes engine configuration; do
   check "the password is not in: $place" silent_on_password "$place"
 done
 
+say "a slow way out"
+link=$(in_zot ip -4 route show default | sed 's/.* dev \([^ ]*\).*/\1/')
+check "every round trip of its network takes 1.5 seconds more" in_zot tc qdisc add dev "$link" root netem delay 1500ms
+check "podman pulls an image it does not hold" pull "$slow_image"
+check "for which one answer took over a minute" slow_answer
+in_zot tc qdisc del dev "$link" root
+
 say "nothing outside in reach"
 check "its network keeps its way to $a alone" cut_off
 check "it has no way to an address outside" refused_with "No route to host" in_zot ip route get 1.1.1.1
 check "nor over IPv6" refused_with "No route to host" in_zot ip -6 route get 2606:4700::1111
-for image in "${mirrored[@]}"; do check "podman pulls $image again within 30 seconds" pull_soon "$image"; done
+for image in "${mirrored[@]}"; do check "podman pulls $image again within 45 seconds" pull_soon "$image"; done
 check "and the one by its digest" pull_soon "$k8s_pinned"
 refuses "an image it does not hold" pull registry.k8s.io/pause:3.9
 check "what was pushed is pulled" as_anyone oras pull --output "$work/pulled" "$host/autark8s/tofu:$release"
@@ -665,17 +681,24 @@ sleep 3
 check "it answers" answers
 check "it is another process" test "$(zot_pid)" != "$before"
 check "the credential is the same" test "$(answer GET /v2/ --config "$work/$a.curl")" = 200
-check "pause:3.9 is dropped later with the rest" test "$(tags registry.k8s.io/pause)" = "3.10 3.9"
+check "it holds both tags of pause" test "$(tags registry.k8s.io/pause)" = "3.10 3.9"
 
 say "what is dropped, with the times shortened"
 check "a signed artifact is pushed" push_signed "$host/scratch/signed:1"
-check "it takes space" test "$(held_by "$record/services/$a/registry/data/scratch/signed")" -gt 3000
+check "it takes space" test "$(held_by "$data/pushed/scratch/signed")" -gt 3000
 check "its tag is deleted with the credential" test "$(answer DELETE /v2/scratch/signed/manifests/1 --config "$work/$a.curl")" = 202
 refuses "it is not pulled any more" digest "$host/scratch/signed:1"
 check "zot takes the shortened times" short_times
-check "the mirrors drop what no one pulls, and the deleted artifact's space comes back" dropped
-detail
-check "the image pulled meanwhile is kept, alone" test "$(tags registry.k8s.io/pause)" = 3.10
+short=$SECONDS
+check "an image is only looked up" digest "$host/$looked_up"
+wait_until 45
+check "it is kept through the sweeps, asked for by no one" grep -qxF "$looked_up" <<<"$(mirrored_on_disk)"
+check "the deleted artifact's space came back, and its signature's" test "$(held_by "$data/pushed/scratch/signed")" = 0
+check "one mirrored image is pulled, once" pull "$k8s_image"
+wait_until 150
+check "the mirrors dropped every other one" test "$(mirrored_on_disk)" = "$k8s_image"
+check "with its files" test -z "$(find "$data"/{docker.io,ghcr.io,quay.io} -path '*/blobs/*' -type f)"
+check "and the one pulled by its digest" test ! -e "$data/registry.k8s.io/registry.k8s.io/pause/blobs/sha256/${k8s_pinned#*@sha256:}"
 check "a dropped image is fetched again" pull "$docker_image"
 run "the engine starts it with its own times" service start registry --namespace "$a"
 same_after "after the sweeps"
