@@ -92,7 +92,7 @@ func conflict(current, wanted *adiv1.RecordSet, format string, args ...any) erro
 	return Errorf(Conflict, "%s %s %s; %s", wanted.GetType(), wanted.GetName(), found, fmt.Sprintf(format, args...))
 }
 
-// canonicalChanges checks a batch and gives it in the schema's form, deletes first, then updates, then creates.
+// canonicalChanges checks a batch and gives it in the schema's form, the deletes first.
 func canonicalChanges(zone string, changes []*adiv1.Change) ([]*adiv1.Change, error) {
 	if len(changes) > MaxChanges {
 		return nil, Errorf(InvalidArgument, "the batch has %d changes, and may have %d", len(changes), MaxChanges)
@@ -113,18 +113,14 @@ func canonicalChanges(zone string, changes []*adiv1.Change) ([]*adiv1.Change, er
 		seen[k] = true
 		canonical = append(canonical, c)
 	}
-	slices.SortStableFunc(canonical, func(a, b *adiv1.Change) int { return order(a) - order(b) })
-	return canonical, nil
-}
-
-func order(change *adiv1.Change) int {
-	switch change.GetChange().(type) {
-	case *adiv1.Change_Delete:
-		return 0
-	case *adiv1.Change_Update_:
+	phase := func(change *adiv1.Change) int {
+		if change.GetDelete() != nil {
+			return 0
+		}
 		return 1
 	}
-	return 2
+	slices.SortStableFunc(canonical, func(a, b *adiv1.Change) int { return phase(a) - phase(b) })
+	return canonical, nil
 }
 
 func canonicalChange(zone string, change *adiv1.Change) (*adiv1.Change, error) {
