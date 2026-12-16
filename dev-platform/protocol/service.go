@@ -25,8 +25,12 @@ const ServiceACME ServiceKind = "acme"
 // ServiceS3 is the namespace's object storage: buckets over S3 and HTTPS, at names under the namespace's suffix.
 const ServiceS3 ServiceKind = "s3"
 
+// ServiceRegistry is the namespace's OCI registry, over HTTPS at a name under the namespace's suffix: it holds what is
+// pushed to it, and mirrors the public registries.
+const ServiceRegistry ServiceKind = "registry"
+
 // ServiceKinds are every kind of service the engine runs.
-var ServiceKinds = []ServiceKind{ServiceDNS, ServiceGit, ServiceACME, ServiceS3}
+var ServiceKinds = []ServiceKind{ServiceDNS, ServiceGit, ServiceACME, ServiceS3, ServiceRegistry}
 
 // MaxZoneName is the longest a zone's name may be.
 const MaxZoneName = 253
@@ -60,6 +64,13 @@ type AccessKey struct {
 	Secret string `json:"secret,omitempty"`
 }
 
+// Credential is the user and password a registry takes a push or a delete with.
+type Credential struct {
+	User string `json:"user"`
+	// Password is the user's password; only GET of one service carries it.
+	Password string `json:"password,omitempty"`
+}
+
 // Service is a service of a namespace, run as a container in a unit of the user's systemd session.
 type Service struct {
 	Namespace string       `json:"namespace"`
@@ -82,10 +93,13 @@ type Service struct {
 	Directory string `json:"directory,omitempty"`
 	// Root is the root in PEM that the ACME service's certificates, its own endpoint's included, chain to.
 	Root string `json:"root,omitempty"`
-	// Endpoint is the S3 service's URL; a bucket is at a path of it, and at its own name under its host.
+	// Endpoint is the S3 service's URL; a bucket is at a path of it, and at its own name under its host. Or the
+	// registry's.
 	Endpoint string `json:"endpoint,omitempty"`
 	// AccessKey is the S3 service's key pair.
 	AccessKey *AccessKey `json:"access_key,omitempty"`
+	// Credential is what the registry takes a push or a delete with.
+	Credential *Credential `json:"credential,omitempty"`
 	// CertificateEnds is when the certificate an HTTPS service took from the ACME service ends.
 	CertificateEnds *time.Time `json:"certificate_ends,omitempty"`
 	// Made are the kinds of service this start made for the one it started.

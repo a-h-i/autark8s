@@ -257,6 +257,61 @@ var migrations = []string{
 	DELETE FROM certificates;
 	ALTER TABLE services DROP COLUMN named_in;
 	UPDATE namespaces SET state = 'creating';`,
+	`CREATE TABLE services_next (
+		namespace      TEXT NOT NULL REFERENCES namespaces (name),
+		kind           TEXT NOT NULL,
+		secret         TEXT NOT NULL,
+		ca_certificate BLOB CHECK ((ca_certificate IS NOT NULL) = (kind = 'acme')),
+		failed         INTEGER NOT NULL DEFAULT 0 CHECK (failed IN (0, 1)),
+		PRIMARY KEY (namespace, kind)
+	) STRICT;
+	INSERT INTO services_next (namespace, kind, secret, ca_certificate, failed) SELECT namespace, kind, secret, ca_certificate, failed FROM services;
+	CREATE TABLE zones_next (
+		zone      TEXT PRIMARY KEY,
+		namespace TEXT NOT NULL,
+		kind      TEXT NOT NULL CHECK (kind = 'dns'),
+		FOREIGN KEY (namespace, kind) REFERENCES services_next (namespace, kind) ON DELETE CASCADE
+	) STRICT;
+	INSERT INTO zones_next (zone, namespace, kind) SELECT zone, namespace, kind FROM zones;
+	CREATE TABLE repositories_next (
+		namespace TEXT NOT NULL,
+		kind      TEXT NOT NULL CHECK (kind = 'git'),
+		name      TEXT NOT NULL,
+		state     TEXT NOT NULL CHECK (state IN ('adding', 'added', 'removing')),
+		PRIMARY KEY (namespace, name),
+		FOREIGN KEY (namespace, kind) REFERENCES services_next (namespace, kind) ON DELETE CASCADE
+	) STRICT;
+	INSERT INTO repositories_next (namespace, kind, name, state) SELECT namespace, kind, name, state FROM repositories;
+	CREATE TABLE git_keys_next (
+		namespace TEXT NOT NULL,
+		kind      TEXT NOT NULL CHECK (kind = 'git'),
+		name      TEXT NOT NULL,
+		key       TEXT NOT NULL,
+		access    TEXT NOT NULL CHECK (access IN ('read', 'write')),
+		PRIMARY KEY (namespace, name),
+		UNIQUE (namespace, key),
+		FOREIGN KEY (namespace, kind) REFERENCES services_next (namespace, kind) ON DELETE CASCADE
+	) STRICT;
+	INSERT INTO git_keys_next (namespace, kind, name, key, access) SELECT namespace, kind, name, key, access FROM git_keys;
+	CREATE TABLE certificates_next (
+		namespace TEXT NOT NULL,
+		kind      TEXT NOT NULL,
+		key       BLOB NOT NULL,
+		chain     BLOB NOT NULL,
+		PRIMARY KEY (namespace, kind),
+		FOREIGN KEY (namespace, kind) REFERENCES services_next (namespace, kind) ON DELETE CASCADE
+	) STRICT;
+	INSERT INTO certificates_next (namespace, kind, key, chain) SELECT namespace, kind, key, chain FROM certificates;
+	DROP TABLE zones;
+	DROP TABLE repositories;
+	DROP TABLE git_keys;
+	DROP TABLE certificates;
+	DROP TABLE services;
+	ALTER TABLE services_next RENAME TO services;
+	ALTER TABLE zones_next RENAME TO zones;
+	ALTER TABLE repositories_next RENAME TO repositories;
+	ALTER TABLE git_keys_next RENAME TO git_keys;
+	ALTER TABLE certificates_next RENAME TO certificates;`,
 }
 
 // Store is the engine's record, in one SQLite file, open to one engine at a time.
@@ -757,7 +812,8 @@ type serviceRecord struct {
 	Namespace string
 	Kind      protocol.ServiceKind
 	// Secret is the DNS service's TSIG secret, the seed of the Git service's admin key, or the key of the ACME service's
-	// CA in PKCS #8 DER, each in base64, or the S3 service's secret key as it is.
+	// CA in PKCS #8 DER, each in base64, or the S3 service's secret key or the registry's password as it
+	// is.
 	Secret string
 	// CACertificate is the certificate of the ACME service's CA in DER, and nil for another kind.
 	CACertificate []byte
