@@ -648,7 +648,7 @@ From the nightly security audit of 2026-12-11. Each was recorded as known and le
 
 ### The shared test laptop, commits and hooks
 
-- **How to apply (lead):** one worker at a time has the test laptop for a live proof. A run that reloads or restarts firewalld, restarts Docker, loads `br_netfilter` or reboots is cleared with the laptop's other users first. Both live proofs hold one lock for the whole run (#270). (2026-12-11)
+- **How to apply (lead):** one worker at a time has the test laptop for a live proof, from the install of its build to the proof's end: `dev-platform/tests/with-lock` holds the one lock for both. The proof runs on the installed package and leaves it installed; whoever is first installs their build over what is there. A run that reloads or restarts firewalld, restarts Docker, loads `br_netfilter` or reboots is cleared with the laptop's other users first. (2026-12-11, 2026-12-16)
 - **Decided (Ahmed):** a hook is never skipped with `--no-verify`. On the shared test laptop the pre-push hook is turned off for the user by the git config key `autark8s.prePush`, value `off` (#396), and CI is relied on: workers there run the check that covers their change, push, and read the pull request's checks before they report. Commits are not rewritten, unpushed ones included. (2026-12-13)
 - **Why:** see findings.md, "The shared test laptop". CI runs the same checks on every pull request.
 
@@ -664,12 +664,11 @@ From the nightly security audit of 2026-12-11. Each was recorded as known and le
 
 - **Decided (Ahmed):** the dev platform gets a package installer: an RPM, and a method from source. Where it is installed from the package, the system keeps it up to date. (2026-12-14; part of Q12)
 - **Decided (Ahmed):** the shared test laptop may always have the dev platform installed, for testing. Once the package exists, the laptop's install comes from it. (2026-12-14)
-- **Decided (Ahmed):** the RPM is made after the implementation is done. From then on a live proof removes and installs the dev platform with `dnf`. (2026-12-14)
-  - **Until then:** a live proof installs its own build and removes it at the end, and refuses to run over an install unless told to replace it (`dev-platform/tests/net-live/run`, `engine-live/run`). On the shared test laptop, whoever runs one tells the install's other users first.
+- **Decided (Ahmed):** the RPM is made after the implementation is done. From then on the build to prove is installed with `dnf`, and a live proof runs on what is installed, and installs and removes none of it. (2026-12-14, 2026-12-16)
 
 ### One package, `autark8s-dev`, as an RPM and a deb, published by the packages' own flow
 
-Designed, not built.
+Built for Fedora: [packaging/autark8s-dev/](../../../packaging/autark8s-dev/). The packages for AlmaLinux (#575), Debian and Ubuntu (#576) are designed, not built.
 
 - **Decided (Ahmed, on the lead's recommendation):** the dev platform is one package, `autark8s-dev`: the three programs, the root daemon's units, the engine's user units and the group. (2026-12-16)
   - **Rejected:** a second package for the root daemon. No one installs one without the other.
@@ -678,8 +677,10 @@ Designed, not built.
 - **Decided (Ahmed):** it is released as the repository's other packages are: a new version in its spec, merged to `main`, is built, signed with the packages' key and published, apart from an autark8s release. A package whose file name the repository holds is never replaced. (2026-12-16)
 - **Decided (Ahmed, on the lead's recommendation):** its RPM is built from a spec, as the others are, and its deb with Debian's own tools, not by a tool that writes both formats from one definition. (2026-12-16)
   - **Why:** the distributions' own tools proved better for support and for what a package can do (Ahmed, from the RPMs). Lint, the install test and publishing are shared with the other packages.
-- **Decided (Ahmed):** a package is built and published when the version in its spec changes, not at each change to what it holds. This is the rule for every package of the repository. (2026-12-16)
-  - **Cost:** a change that breaks a package's build shows at its next version, in that pull request, before anything is published.
+- **Decided (Ahmed):** a package is published when the version in its spec changes, not at each change to what it holds. This is the rule for every package of the repository. (2026-12-16)
+- **Decided (Ahmed):** a package's check also runs on a change to what the package is built from: the dev platform's on a change to `dev-platform/`, but for its live proofs and its README. (2026-12-16)
+  - **Why:** a publish builds every unit each time, so a change that breaks one package's build would stop the publishing of the others.
+  - **Cost:** a pull request that changes the dev platform's code also builds and tests its package.
 
 - **Decided (Ahmed, on the lead's recommendation):** the package turns the engine's socket on for every user: its user units are the system's, and a user's first `autark8s-dev` command starts their engine. (2026-12-16)
   - **Cost:** a socket at rest in the session of a user who never uses the dev platform. No process runs for them.
@@ -687,7 +688,7 @@ Designed, not built.
 
 ### The packages' flow is made one before the dev platform joins it
 
-Built for the RPMs and for the deb repository: [packaging/README.md](../../../packaging/README.md) says how it works. The dev platform's package is designed, not built.
+Built for the RPMs and for the deb repository: [packaging/README.md](../../../packaging/README.md) says how it works. The dev platform's deb is designed, not built.
 
 - **Decided (Ahmed):** each unit that is packaged has a folder under `packaging/`, with its spec, its sources and its tests. `selinux/` becomes `packaging/selinux/`; the host's package and the two exporters get `packaging/host/`, `packaging/libvirt-exporter/` and `packaging/smartctl-exporter/`; the dev platform's is `packaging/autark8s-dev/`. What serves every package stays in `packaging/` itself: `publish`, `sign-repo`, `verify-repo`, the lint settings and the key. (2026-12-16)
 - **Decided (Ahmed):** each unit has a workflow of its own, `<name>-pkg-check.yaml`, which only another workflow calls. It builds, lints and tests that unit's packages. (2026-12-16)

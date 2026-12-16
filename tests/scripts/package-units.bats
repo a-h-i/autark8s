@@ -67,6 +67,15 @@ setup() {
   [[ $(sed -nE 's/^alma: .*build-rpm ([a-z]+) .*/\1/p' <<<"$output") == $'two\none' ]]
 }
 
+@test "--local builds a unit alone, where nothing publishes it from" {
+  run packaging/build-unit --local alma 10 two
+  [ "$status" -eq 0 ]
+  [[ $(grep '^alma:' <<<"$output") == 'alma: --release 10 packaging/build-rpm --local two packaging/two/build/local/alma10/rpm' ]]
+  run packaging/build-unit --local debian trixie three
+  [ "$status" -eq 2 ]
+  [[ $output == *"--local builds RPMs alone"* ]]
+}
+
 @test "a release the file does not list is refused, and nothing is built" {
   run packaging/build-unit alma 9
   [ "$status" -eq 1 ]

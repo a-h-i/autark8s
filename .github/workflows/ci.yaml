@@ -21,6 +21,7 @@ jobs:
       host-pkg-check: ${{ steps.match.outputs.host-pkg-check }}
       libvirt-exporter-pkg-check: ${{ steps.match.outputs.libvirt-exporter-pkg-check }}
       smartctl-exporter-pkg-check: ${{ steps.match.outputs.smartctl-exporter-pkg-check }}
+      autark8s-dev-pkg-check: ${{ steps.match.outputs.autark8s-dev-pkg-check }}
       host-vm: ${{ steps.match.outputs.host-vm }}
       images: ${{ steps.match.outputs.images }}
       install-vm: ${{ steps.match.outputs.install-vm }}
@@ -35,7 +36,7 @@ jobs:
         run: |
           scripts/changed-workflows --all-on .github/workflows/ci.yaml --all-on scripts/changed-workflows HEAD^1 \
             go-unit python-unit selinux-pkg-check host-pkg-check libvirt-exporter-pkg-check smartctl-exporter-pkg-check \
-            host-vm images install-vm > matched
+            autark8s-dev-pkg-check host-vm images install-vm > matched
           cat matched >> "$GITHUB_OUTPUT"
           sed 's/^/- /' matched | tee -a "$GITHUB_STEP_SUMMARY"
   check:
@@ -70,6 +71,10 @@ jobs:
     needs: changes
     if: needs.changes.outputs.smartctl-exporter-pkg-check == 'true'
     uses: ./.github/workflows/smartctl-exporter-pkg-check.yaml
+  autark8s-dev-pkg-check:
+    needs: changes
+    if: needs.changes.outputs.autark8s-dev-pkg-check == 'true'
+    uses: ./.github/workflows/autark8s-dev-pkg-check.yaml
   host-vm:
     needs: changes
     if: needs.changes.outputs.host-vm == 'true'
@@ -96,6 +101,7 @@ jobs:
       - host-pkg-check
       - libvirt-exporter-pkg-check
       - smartctl-exporter-pkg-check
+      - autark8s-dev-pkg-check
       - host-vm
       - images
       - install-vm

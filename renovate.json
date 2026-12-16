@@ -179,6 +179,11 @@
       "groupName": "alloy"
     },
     {
+      "description": "Go in mise.toml and in the build-tools images must be the same version (packaging/autark8s-dev/sources): one pull request",
+      "matchDepNames": ["go", "golang", "docker.io/library/golang"],
+      "groupName": "go"
+    },
+    {
       "description": "The ARC controller and the runner scale set charts must be the same version: one pull request",
       "matchDepNames": [
         "ghcr.io/actions/actions-runner-controller-charts/gha-runner-scale-set-controller",
@@ -222,12 +227,6 @@
       "matchFileNames": ["images/*-build-tools/Dockerfile"],
       "matchUpdateTypes": ["major"],
       "enabled": false
-    },
-    {
-      "description": "Go in mise.toml and in the build-tools images: one pull request",
-      "matchDepNames": ["go", "docker.io/library/golang"],
-      "matchFileNames": ["mise.toml", "images/*-build-tools/Dockerfile"],
-      "groupName": "go"
     },
     {
       "description": "The clusters' Kubernetes version, the kube-apiserver image the Talos validation runs, and kubectl: one pull request",

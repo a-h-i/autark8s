@@ -9,6 +9,7 @@ The packages `rpm.autark8s.org` and `deb.autark8s.org` serve, and how they are b
 | `selinux/`                                                  | The SELinux policy of a host's collectors: `autark8s-selinux` and a subpackage for each ([its README](selinux/README.md))                                                                                      |
 | `host/`                                                     | `autark8s-host`, which requires every package a host needs. Its list only grows: the spec says why                                                                                                             |
 | `libvirt-exporter/`, `smartctl-exporter/`                   | The exporters, each upstream's release binary repackaged                                                                                                                                                       |
+| `autark8s-dev/`                                             | The dev platform, `autark8s-dev`, built from [dev-platform/](../dev-platform/README.md) with Go at the version in `mise.toml`                                                                                  |
 | `distributions.yaml`                                        | The releases the packages are built for                                                                                                                                                                        |
 | `releases`                                                  | Prints the releases a unit is built for                                                                                                                                                                        |
 | `build-unit`, `build-rpm`, `build-deb`                      | Build and lint units' packages for a release, in `images/<distribution>-build-tools`                                                                                                                           |
@@ -39,6 +40,15 @@ packaging/build-unit fedora 45    # build and lint every unit built for Fedora
 ```
 
 A unit's RPMs go to `packaging/<unit>/build/<distribution><release>/rpm/RPMS/`, its debs to `packaging/<unit>/build/<distribution><release>/deb/`.
+
+**To try a checkout's build on your own machine,** build a unit that has RPMs with `--local`, and install the file it prints:
+
+```sh
+packaging/build-unit --local fedora 45 autark8s-dev
+sudo dnf install ./packaging/autark8s-dev/build/local/fedora45/rpm/RPMS/x86_64/autark8s-dev-*.rpm
+```
+
+Its release ends in `.local.<time>`, so it goes over any installed version, an earlier local build included. `publish` never reads that folder.
 
 In CI, each unit has a workflow, `<unit>-pkg-check.yaml`, which runs `check-unit` for each release. `PKG_CHECK_TRIGGER_PATHS` in it names the files whose change runs it.
 
@@ -71,6 +81,6 @@ echo "deb [signed-by=/etc/apt/keyrings/autark8s.asc] https://deb.autark8s.org/de
 
 ## Add a unit
 
-1. Make its folder: the spec, `debian/` or both, what it packages, `unit.yaml`, and a `test` when an install and a removal don't cover it. `test` runs as root in the image, with the distribution and the release as arguments.
-2. Copy the workflow of a unit like it to `.github/workflows/<unit>-pkg-check.yaml`, and set the unit and its paths. Add the file to the `self-repository` list in `.github/zizmor.yml`.
+1. Make its folder: the spec, `debian/` or both, what it packages, `unit.yaml`, a `sources` when its RPM's sources are made from the repository, which runs in the image with the folder to write them to, and a `test` when an install and a removal don't cover it. `test` runs as root in the image, with the distribution and the release as arguments.
+2. Copy the workflow of a unit like it to `.github/workflows/<unit>-pkg-check.yaml`, and set the unit and its paths: its folder, and every other file its packages are built from, since a publish builds every unit and one that doesn't build stops them all. Add the file to the `self-repository` list in `.github/zizmor.yml`.
 3. Call it from `ci.yaml`, in `changes`, a job and `gate`, and from `rpm-publish.yaml`, `deb-publish.yaml` or both, by the formats it has, in `changes`, a job named as the unit and the `needs` of `publish`. Until then that workflow publishes nothing, for any unit (`require-checks`).

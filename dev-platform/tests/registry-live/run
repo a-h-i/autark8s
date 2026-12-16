@@ -3,12 +3,11 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Usage: dev-platform/tests/registry-live/run [--replace]
+# Usage: dev-platform/tests/registry-live/run
 #
-# Proves a namespace's OCI registry on this Fedora workstation, with the real network daemon, zot, step-ca and BIND. Run
-# it as yourself: it calls `sudo` to install and remove the network daemon, to make the group autark8s-dev and add you
-# to it when needed, and to try the registry as the user nobody. The network daemon puts your root in this workstation's
-# trust store, and the run takes it out.
+# Proves a namespace's OCI registry on this Fedora workstation, with the installed dev platform, zot, step-ca and BIND.
+# Run it as yourself: it calls `sudo` to try the registry as the user nobody. The network daemon puts your root in this
+# workstation's trust store, and the run takes it out.
 #
 # It runs its own engine, with its record in a folder of its own, started with `sg autark8s-dev` through
 # systemd-socket-activate on the engine's socket, and the real CLI. It makes two namespaces, registry-live-a and
@@ -46,29 +45,24 @@
 #
 # Not here: a Talos node as a client, the cache's own times, a restart of the workstation, a certificate that ends.
 #
-# It refuses to run over an installed network daemon, which it would replace and remove; `--replace` lets it. The
-# server boots the image in SERVER_IMAGE, or Debian 13's generic cloud image, which it fetches into .cache/host-vm or
+# It runs on the installed dev platform, and installs and removes none of it: put the build to prove in place first, and
+# hold the lock from then on with dev-platform/tests/with-lock. Your engine is stopped while it runs. It ends before it
+# changes anything when you have a namespace or a root in the trust store, or when another live proof holds the lock.
+# The server boots the image in SERVER_IMAGE, or Debian 13's generic cloud image, which it fetches into .cache/host-vm or
 # $HOST_VM_CACHE. It pulls the services' images when they are missing, and through the mirrors seven public images of at most 20 MB
 # and one release of the platform. It needs Go, oras, flux, cosign, zip, git with the release's tag, python3, curl, jq,
 # KVM, QEMU, OVMF, ssh, openssl, Podman, resolvectl, sg, systemd-socket-activate, and tc with the
 # kernel's netem.
-# Its files are in `.cache/registry-live`. While another live proof runs on the workstation, it says who holds the lock
-# in dev-platform/tests/lib/live-lock.sh and ends before it changes anything.
+# Its files are in `.cache/registry-live`.
 set -uo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 module=$(cd -- "$here/../.." && pwd -P)
 root=$(cd -- "$module/.." && pwd -P)
 
-replace=false
-for option in "$@"; do
-  case $option in
-    --replace) replace=true ;;
-    *)
-      echo "usage: dev-platform/tests/registry-live/run [--replace]" >&2
-      exit 2
-      ;;
-  esac
-done
+[[ $# -eq 0 ]] || {
+  echo "usage: dev-platform/tests/registry-live/run" >&2
+  exit 2
+}
 
 state=$root/.cache/registry-live
 record=$state/state/autark8s-dev
@@ -107,8 +101,8 @@ die() {
   exit 1
 }
 
-# shellcheck source=dev-platform/tests/lib/netd.sh
-source "$module/tests/lib/netd.sh"
+# shellcheck source=dev-platform/tests/lib/installed.sh
+source "$module/tests/lib/installed.sh"
 # shellcheck source=dev-platform/tests/lib/inside.sh
 source "$module/tests/lib/inside.sh"
 # shellcheck source=dev-platform/tests/lib/live-lock.sh
@@ -172,7 +166,7 @@ start_engine() {
   [[ -d ${engine_socket%/*} ]] || mkdir -m 0700 "${engine_socket%/*}" || return 1
   rm -f "$engine_socket"
   command="umask 077; exec $(printf '%q ' systemd-socket-activate --now --listen="$engine_socket" --setenv=HOME --setenv=PATH \
-    --setenv=XDG_RUNTIME_DIR --setenv=XDG_STATE_HOME="$state/state" "$state/autark8s-dev-engined")"
+    --setenv=XDG_RUNTIME_DIR --setenv=XDG_STATE_HOME="$state/state" "$engined")"
   sg "$group" -c "$command" >>"$state/engine.log" 2>&1 &
   engine_pid=$!
   until [[ -S $engine_socket ]]; do
@@ -196,7 +190,7 @@ keep_engine() {
   engine_runs || start_engine
 }
 
-cli() { "$state/autark8s-dev" "$@"; }
+cli() { "$cli_bin" "$@"; }
 
 # run <what> <CLI arguments...>: checks that a command of the CLI succeeds.
 run() {
@@ -514,8 +508,7 @@ left_behind() {
   podman ps -a --format 'container {{.Names}}' --filter name='^autark8s-dev-'
   networks_left
   links_left
-  if [[ -e $binary ]]; then echo "$binary"; fi
-  find "$anchors" -name 'autark8s-dev-uid-*'
+  find "$anchors" -name "autark8s-dev-uid-$UID.pem"
   if [[ -e $state/state ]]; then echo "$state/state"; fi
 }
 
@@ -529,14 +522,13 @@ cleanup() {
       keep_engine && cli namespace rm "$name" >/dev/null 2>&1
     done
   fi
+  if [[ -e $anchors/autark8s-dev-uid-$UID.pem ]]; then keep_engine && cli ca rm >/dev/null; fi
   stop_engine
   podman rm --force --ignore registry-live-alone >/dev/null
   images_left | awk '{ print $2 }' | sort -u | xargs -r podman image rm --force >/dev/null 2>&1
   rm -f "$engine_socket"
   if [[ -n $made_server ]]; then systemctl --user stop "autark8s-dev-$made_server.service" 2>/dev/null; fi
   if [[ -z $(networks_left) ]]; then
-    if $installed; then remove_daemon >"$state/remove.log" 2>&1 || say "the network daemon was not fully removed: $(cat "$state/remove.log")"; fi
-    remove_group
     rm -rf "$state/state" "$work"
   fi
   store_sums >"$state/store-after"
@@ -544,6 +536,7 @@ cleanup() {
   left=$(left_behind)
   check "nothing is left behind" test -z "$left"
   [[ -z $left ]] || sed 's/^/      /' <<<"$left"
+  resume_engine
   sudo_fresh_stop
   ((status == 0)) || say "the run ended early, with status $status"
   say "$passed passed, $failed failed"
@@ -557,13 +550,9 @@ for tool in go git zip oras flux cosign python3 curl jq openssl podman resolvect
 done
 [[ -r /dev/kvm && -w /dev/kvm ]] || die "KVM is not open to you: /dev/kvm"
 take_live_lock
-$replace || refuse_installed
-for unit in autark8s-dev-engined.socket autark8s-dev-engined.service; do
-  ! systemctl --user is-active --quiet "$unit" || die "$unit is active, and this run starts an engine of its own on its socket: systemctl --user stop $unit"
-done
-! pgrep -x autark8s-dev-en >/dev/null || die "an engine runs: this run starts one of its own on its socket"
+require_installed
 [[ -z $(networks_left) ]] || die "networks of yours exist ($(networks_left | paste -sd' ')): remove them first"
-! compgen -G "$anchors/autark8s-dev-uid-*" >/dev/null || die "a root of the dev platform is already in the trust store"
+[[ ! -e $anchors/autark8s-dev-uid-$UID.pem ]] || die "your root is in the trust store: remove it first, with autark8s-dev ca rm"
 
 mkdir -p "$state" && rm -rf "$state/state" "$work" "$state/engine.log" && mkdir -m 0700 "$work" || die "$state could not be made"
 mkdir "$work/no.docker" && echo '{}' >"$work/no.docker/config.json"
@@ -575,21 +564,19 @@ for needed in "$dns_image" "$acme_image" "$zot_image"; do
 done
 ssh-keygen -q -t ed25519 -N '' -C registry-live -f "$key" || die "ssh-keygen failed"
 (cd "$work" && COSIGN_PASSWORD='' cosign generate-key-pair >/dev/null 2>&1) || die "cosign made no key"
-say "building the network daemon, the engine, the CLI and the helper"
-(cd "$module" && go build -o "$state/" ./cmd/autark8s-dev-netd ./cmd/autark8s-dev-engined ./cmd/autark8s-dev \
-  && CGO_ENABLED=0 go build -o "$state/" ./tests/s3-live/s3helper) || die "the build failed"
+say "building the helper"
+(cd "$module" && CGO_ENABLED=0 go build -o "$state/" ./tests/s3-live/s3helper) || die "the build failed"
 store_sums >"$state/store-before"
 began=$(date '+%Y-%m-%d %H:%M:%S')
 # The digest of the empty JSON object, which every client's push holds as a blob.
 empty=sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a
 
-say "sudo is needed to install the network daemon"
 sudo_fresh || die "sudo refused"
 exec {out}>&1
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-install_daemon || die "the network daemon was not installed"
+pause_engine
 start_engine || die "the engine was not started"
 
 say "two namespaces, and no registry"

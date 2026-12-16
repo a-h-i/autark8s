@@ -4,19 +4,22 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Build a unit's packages from each spec of its folder, and rpmlint them, in a build-tools image.
-# packaging/build-unit runs it. Usage: packaging/build-rpm [--next] UNIT OUT, from the repository's root.
+# packaging/build-unit runs it. Usage: packaging/build-rpm [--next | --local] UNIT OUT, from the repository's root.
 #
-# OUT is rpmbuild's _topdir, made anew. The sources are the files of the unit's folder and LICENSE; a spec
-# that names a URL downloads it, and checks its sha256. --next builds the packages one Release on, not
-# linted, for a test to upgrade to.
+# OUT is rpmbuild's _topdir, made anew. The sources are the files of the unit's folder, LICENSE and what the
+# unit's executable `sources`, if it has one, writes into the folder it is given; a spec that names a URL
+# downloads it, and checks its sha256. --next builds the packages one Release on, for a test to upgrade to.
+# --local builds them with the time in the Release, above the published package of that Release and every local build
+# before it. Neither is linted.
 set -euo pipefail
-next=''
-if [[ ${1-} == --next ]]; then
-  next=1
-  shift
-fi
+release=''
+case ${1-} in
+  --next) release='$2 + 1' ;;
+  --local) release="\"&.local.$(date -u +%Y%m%d%H%M%S)\"" ;;
+esac
+[[ -z $release ]] || shift
 [[ $# -eq 2 ]] || {
-  echo "usage: packaging/build-rpm [--next] UNIT OUT" >&2
+  echo "usage: packaging/build-rpm [--next | --local] UNIT OUT" >&2
   exit 2
 }
 unit=$1
@@ -25,14 +28,15 @@ rm -rf "$out"
 mkdir -p "$out/SOURCES" "$out/SPECS"
 find "packaging/$unit" -maxdepth 1 -type f ! -name '*.spec' -exec cp {} "$out/SOURCES/" \;
 cp LICENSE "$out/SOURCES/"
+[[ ! -x packaging/$unit/sources ]] || "packaging/$unit/sources" "$out/SOURCES"
 specs=()
 for spec in "packaging/$unit"/*.spec; do
   specs+=("$out/SPECS/$(basename "$spec")")
-  if [[ -n $next ]]; then
-    awk '/^Release:/ { sub(/[0-9]+/, $2 + 1) } 1' "$spec" >"${specs[-1]}"
+  if [[ -n $release ]]; then
+    awk "/^Release:/ { sub(/[0-9]+/, $release) } 1" "$spec" >"${specs[-1]}"
   else
     cp "$spec" "${specs[-1]}"
   fi
   rpmbuild -bb --undefine _disable_source_fetch --define "_topdir $(realpath "$out")" "${specs[-1]}"
 done
-[[ -n $next ]] || rpmlint --config packaging/rpmlint.toml "${specs[@]}" "$out"/RPMS/*/*.rpm
+[[ -n $release ]] || rpmlint --config packaging/rpmlint.toml "${specs[@]}" "$out"/RPMS/*/*.rpm
