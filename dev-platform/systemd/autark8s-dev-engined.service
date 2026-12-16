@@ -8,4 +8,5 @@ After=autark8s-dev-engined.socket
 Type=exec
 ExecStart=/usr/bin/autark8s-dev-engined
 UMask=0077
-NoNewPrivileges=yes
+# A stop lets the requests under way finish, with the tools they run.
+KillMode=mixed

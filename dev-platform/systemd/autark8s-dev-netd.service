@@ -7,6 +7,8 @@ After=autark8s-dev-netd.socket
 [Service]
 Type=exec
 ExecStart=/usr/bin/autark8s-dev-netd
+# A stop lets the requests under way finish, with the tools they run.
+KillMode=mixed
 
 # The daemon changes interfaces, routes and the system trust store, and nothing else.
 CapabilityBoundingSet=CAP_NET_ADMIN

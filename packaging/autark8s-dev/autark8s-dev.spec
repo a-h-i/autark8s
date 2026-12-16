@@ -76,14 +76,17 @@ install -d %{buildroot}/run/%{name}
 %post
 %systemd_post autark8s-dev-netd.socket
 %systemd_user_post autark8s-dev-engined.socket
-# The sockets listen from the install on, the engine's also in the sessions that run now, unless a preset of the administrator's turned them off.
+# The sockets listen from the install on, the engine's in the sessions that run too, unless the administrator's preset turned them off.
 if [ $1 -eq 1 ] && [ -d /run/systemd/system ]; then
     if systemctl is-enabled --quiet autark8s-dev-netd.socket; then
-        systemctl start autark8s-dev-netd.socket || :
+        systemctl daemon-reload && systemctl start autark8s-dev-netd.socket || :
     fi
     if systemctl --global is-enabled --quiet autark8s-dev-engined.socket; then
         for user in $(systemctl list-units 'user@*' --state=running --legend=no | sed -n -r 's/.*user@([0-9]+).service.*/\1/p'); do
-            SYSTEMD_BUS_TIMEOUT=15s systemctl --user -M "$user@" start autark8s-dev-engined.socket &
+            (
+                export SYSTEMD_BUS_TIMEOUT=15s
+                systemctl --user -M "$user@" daemon-reload && systemctl --user -M "$user@" start autark8s-dev-engined.socket
+            ) &
         done
         wait
     fi
