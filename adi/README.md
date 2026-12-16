@@ -1,6 +1,6 @@
 # ADI, the Autark8s DNS Interface
 
-The interface between autark8s and a DNS provider. A driver is an executable, `autark8s-dns-<driver>`, that implements it for one kind of provider. The `autark8s` CLI does not use drivers.
+The interface between autark8s and a DNS provider. A driver is an executable, `autark8s-dns-<driver>`, that implements it for one kind of provider.
 
 - **The schema,** [proto/autark8s/adi/v1/adi.proto](proto/autark8s/adi/v1/adi.proto), is the reference: the operations, the form of records, the errors, the time limits and both transports.
 - **The SDK,** `sdk/`, carries a driver written in Go over both transports.
