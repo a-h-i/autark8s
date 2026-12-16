@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for which releases and units packaging/releases and packaging/build-unit take, in a fixture repository
+# Tests for which releases and units packaging/releases, packaging/build-unit and packaging/require-checks take, in a fixture repository
 # whose build-tools images print what they are asked to run.
 
 setup() {
@@ -11,7 +11,7 @@ setup() {
   mkdir "$BATS_TEST_TMPDIR/repo"
   cd "$BATS_TEST_TMPDIR/repo" || return
   mkdir -p packaging/{one,two,three}
-  cp "$repo"/packaging/{lib.sh,releases,build-unit} packaging/
+  cp "$repo"/packaging/{lib.sh,releases,build-unit,require-checks} packaging/
   printf 'alma: [10, 11]\nfedora: [45]\ndebian: [trixie]\n' >packaging/distributions.yaml
   echo 'distributions: [alma, fedora]' >packaging/one/unit.yaml
   printf 'distributions: [alma]\nneeds: [one]\n' >packaging/two/unit.yaml
@@ -85,4 +85,46 @@ refused() {
   run packaging/releases
   [ "$status" -eq 0 ]
   [[ $output == $'alma 10\nalma 11' ]]
+}
+
+# needs FILTER: what `toJSON(needs)` gives the publish job when the check of unit one ran and the others' had nothing
+# to check, changed by a jq filter.
+needs() {
+  NEEDS=$(jq -n '{
+    changes: {result: "success", outputs: {one: "true", two: "false", three: "false", releases: "[]"}},
+    one: {result: "success", outputs: {}}, two: {result: "skipped", outputs: {}}, three: {result: "skipped", outputs: {}}
+  } | '"$1")
+  export NEEDS
+  run packaging/require-checks
+}
+
+@test "units whose checks passed, or had nothing to check, may be published" {
+  needs .
+  [ "$status" -eq 0 ]
+}
+
+@test "a unit with no check the publish job waited for stops the publish" {
+  # A new folder nobody wired, a job left out of the needs, and a job whose paths nobody matched.
+  mkdir packaging/four
+  echo 'distributions: [alma]' >packaging/four/unit.yaml
+  needs .
+  [ "$status" -eq 1 ]
+  [[ $output == *"four: "* ]]
+  rm -r packaging/four
+  needs 'del(.two)'
+  [ "$status" -eq 1 ]
+  [[ $output == *"two: "* ]]
+  needs 'del(.changes.outputs.two)'
+  [ "$status" -eq 1 ]
+  [[ $output == *"two: "* ]]
+}
+
+@test "a check that had to run and did not pass stops the publish, and so does a run with no needs" {
+  for result in skipped failure cancelled; do
+    needs ".one.result = \"$result\""
+    [ "$status" -eq 1 ]
+    [[ $output == *"one: "*"$result"* ]]
+  done
+  NEEDS='' run packaging/require-checks
+  [ "$status" -ne 0 ]
 }

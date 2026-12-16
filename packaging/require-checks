@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Fail unless every unit of packaging/ has a check that the rpm-publish workflow's publish job waited for.
+# Usage: NEEDS=<toJSON(needs)> packaging/require-checks, from the repository's root, in that job.
+#
+# A unit's check is the job of its name. It passes when the job `changes` has an output of that name which is
+# `true` and the check succeeded, or `false` and the check was skipped. Needs jq.
+set -euo pipefail
+source packaging/lib.sh
+: "${NEEDS:?toJSON(needs) of the publish job}"
+
+failed=0
+for unit in $(units); do
+  state=$(jq -r --arg unit "$unit" '"\(.changes.outputs[$unit]) \(.[$unit].result)"' <<<"$NEEDS")
+  case $state in
+    'true success' | 'false skipped') ;;
+    *)
+      echo "${GITHUB_ACTIONS:+::error::}$unit: no passed check in rpm-publish.yaml's publish job (its paths changed: ${state% *}, its check: ${state#* }); see packaging/README.md, Add a unit" >&2
+      failed=1
+      ;;
+  esac
+done
+exit "$failed"
