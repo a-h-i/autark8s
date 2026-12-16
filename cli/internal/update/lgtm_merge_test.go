@@ -50,12 +50,6 @@ func lgtmProject(t *testing.T, withLGTM []string, others ...string) (string, upd
 	files := map[string]string{}
 	for _, c := range withLGTM {
 		autark8s(t, "--project", root, "add", "component", c, "app:lgtm")
-		if got := read(t, root, at(patchFile, c)); got != patch.Theirs {
-			t.Errorf("v0.1.0 carries alertmanager-patch.yaml as it is not what `add component` writes:\n%s", got)
-		}
-		if got := read(t, root, at(rulesFile, c)); got != rules.Theirs {
-			t.Errorf("v0.1.0 carries mimir.yaml as it is not what `add component` writes:\n%s", got)
-		}
 		files[strings.ReplaceAll(patchFile, "%s", c)] = patch.Bases["v0.0.1"]
 		files[strings.ReplaceAll(rulesFile, "%s", c)] = rules.Bases["v0.0.1"]
 	}

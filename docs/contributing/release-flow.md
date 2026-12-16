@@ -197,12 +197,12 @@ A patch follows the same steps on `release/vX.Y`: [Cutting a release](cut-a-rele
   - **Every such step works whether or not the patch was applied:** `AddFile`, `SignatureCheck`, `MiseSetting`, or a `Merge`, which finds the file already equal or stops. Never a step that assumes the patch ran.
   - **A patch marked `DeployAlone` gives the next minor the same mark.**
 - **A version deployed on its own** is marked `DeployAlone: true` in its snapshot. Mark it when its release can't be skipped: a Kubernetes migration the next release builds on, or a layer that must move before another, such as `tofu apply` before Flux. `update` commits that version and ends there, even when the target is later, and tells the adopter to merge the branch, deploy by the notes and run `update` again. The release's notes say what to deploy.
-- **Content a snapshot carries is frozen with it,** and ships with a test that compares it to what `autark8s init` or `autark8s add` writes at that release: a file, or the block in a cluster's `OCIRepository`. A pull request that changes such a template also changes the unreleased snapshot, or the test fails.
+- **Content a snapshot carries is frozen with it,** and ships with a test that compares it to what `autark8s init` or `autark8s add` writes at that release: a file, or the block in a cluster's `OCIRepository`. A pull request that changes such a template also changes the unreleased snapshot, or the test fails. Once the version is released, remove the comparison: the templates on `main` move on, and the snapshot does not.
 - **The notes and the snapshot agree.** A change a snapshot makes for the adopter is a line in `docs/releases/next.md` that says `autark8s update` makes it, and for whom.
 
 ## 7. Release branches
 
-A fix reaches the adopters of the newest released minor line as a patch release, `vX.Y.Z`, tagged on that line's branch, `release/vX.Y`, while `main` moves on to the next minor.
+A fix reaches the adopters of a minor line as a patch release, `vX.Y.Z`, tagged on that line's branch, `release/vX.Y`, while `main` moves on to the next minor.
 
 - **One branch per minor line,** `release/vX.Y`. The release workflow cuts it at `vX.Y.0` when that release is published ([section 4](#4-the-release-workflow)). `release/v0.0` was cut by hand from v0.0.3.
 - **What is tagged where:** a minor's first release, `vX.Y.0`, and its candidates are tagged on `main`. Every patch, `vX.Y.Z` with `Z` above 0, is tagged on `release/vX.Y`.
@@ -210,7 +210,10 @@ A fix reaches the adopters of the newest released minor line as a patch release,
 - **If `main` has rewritten the code,** the fix is made on the branch, in a pull request that names the `main` pull request or issue.
 - **A patch carries** fixes, security fixes and dependency bumps for a CVE. No feature, nothing breaking, nothing an adopter must do beyond a step in the notes.
 - **The label `backport/vX.Y`** on a `main` pull request marks it as a candidate for that line, and has the backport workflow cherry-pick it.
-- **Only the newest released minor line gets patches.** A line ends when the next minor ships: v0.0 ends with v0.1.0.
+- **The newest minor line gets every fix a patch may carry.**
+- **An older line gets security fixes and fixes for data loss** until 90 days after the next minor shipped. After that it gets none.
+- **Upstream sets a ceiling.** A line gets an upstream fix only while upstream still patches the version the line uses. A fix that needs a version the line cannot take, a new minor of a component for one, ships in a newer line.
+- [SECURITY.md](../../SECURITY.md#supported-versions) states these rules for adopters.
 - **Cherry-picks are made by the backport workflow,** and by hand if it can't make one, by the steps of section 8.
 - **CI runs on `release/**`** from the first push, as on `main`, and the gate counts only the branch's runs ([section 3](#3-the-gate)).
 - **What stays on `main` only:** Renovate, the SELinux RPM publish and the scheduled image scans. A CVE bump on the branch is a cherry-pick of `main`'s.
