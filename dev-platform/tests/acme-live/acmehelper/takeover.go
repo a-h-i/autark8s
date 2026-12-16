@@ -22,8 +22,11 @@ import (
 	"golang.org/x/crypto/acme"
 )
 
-// soReusePort is Linux's SO_REUSEPORT, which the syscall package does not name.
-const soReusePort = 0xf
+// soReusePort is Linux's SO_REUSEPORT, and ipFreebind its IP_FREEBIND, which the syscall package does not name.
+const (
+	soReusePort = 0xf
+	ipFreebind  = 0xf
+)
 
 // impostor is a DNS server on every address it can get, which answers each TXT query with the value it holds.
 type impostor struct {
@@ -32,8 +35,8 @@ type impostor struct {
 	// bound counts the sockets it got, by protocol and address, and lookups are the challenges' names it was asked for.
 	bound   map[string]int
 	lookups []string
-	// queries, updates and others count every message it received.
-	queries, updates, others int
+	// controls are the queries sent to show that it receives what comes to it; stolen are the DNS service's.
+	controls, stolen int
 }
 
 // enter opens the network namespace of a process, which is what entering it begins with.
@@ -46,6 +49,19 @@ func enter(pid string) error {
 	return network.Close()
 }
 
+// bind listens on an address as any program does, over UDP and TCP.
+func bind(address string) error {
+	udp, errUDP := net.ListenPacket("udp4", address)
+	if errUDP == nil {
+		_ = udp.Close()
+	}
+	tcp, errTCP := net.Listen("tcp4", address)
+	if errTCP == nil {
+		_ = tcp.Close()
+	}
+	return errors.Join(errUDP, errTCP)
+}
+
 // takeover does what another user of the workstation can: it listens wherever the lookups may go, always as the newest
 // socket, and proves the name itself.
 func takeover(ctx context.Context, directory string, lasting time.Duration, name string, addresses []string) error {
@@ -56,7 +72,7 @@ func takeover(ctx context.Context, directory string, lasting time.Duration, name
 		go im.hold(ctx, address)
 	}
 	// It does not know the service's root, and does not need to.
-	client := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DialContext: dial, DisableKeepAlives: true, TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
+	client := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DisableKeepAlives: true, TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
 	answered := 0
 	var last error
 	for ctx.Err() == nil {
@@ -75,15 +91,18 @@ func takeover(ctx context.Context, directory string, lasting time.Duration, name
 	}
 	im.mu.Lock()
 	defer im.mu.Unlock()
-	fmt.Printf("%d challenges answered for %s, no certificate; sockets bound: %v; received: %d queries, %d of them for a challenge, %d updates, %d others; the last answer: %v\n",
-		answered, name, im.bound, im.queries, len(im.lookups), im.updates, im.others, last)
+	fmt.Printf("%d challenges answered for %s, no certificate; sockets bound: %v; received: %d queries sent to the loopback, %d of %d messages of the DNS service's a lookup of a challenge; the last answer: %v\n",
+		answered, name, im.bound, im.controls, len(im.lookups), im.stolen, last)
 	if len(im.lookups) > 0 {
 		return fmt.Errorf("another user was asked for %v", im.lookups)
 	}
 	if answered == 0 {
 		return errors.New("no challenge was answered, so nothing was tried")
 	}
-	if im.queries == 0 {
+	if im.stolen > 0 {
+		return fmt.Errorf("another user received %d messages of the DNS service's", im.stolen)
+	}
+	if im.controls == 0 {
 		return errors.New("no query was received, so it is not shown that one would have been")
 	}
 	return nil
@@ -136,6 +155,7 @@ func (im *impostor) hold(ctx context.Context, address string) {
 		return raw.Control(func(fd uintptr) {
 			_ = syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_REUSEADDR, 1)
 			_ = syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, soReusePort, 1)
+			_ = syscall.SetsockoptInt(int(fd), syscall.IPPROTO_IP, ipFreebind, 1)
 		})
 	}}
 	var udp net.PacketConn
@@ -151,7 +171,7 @@ func (im *impostor) hold(ctx context.Context, address string) {
 			im.count("udp " + address)
 			go im.serveUDP(conn)
 		}
-		if strings.HasPrefix(address, "127.") && tcp == nil {
+		if tcp == nil {
 			if listener, err := config.Listen(ctx, "tcp4", address); err == nil {
 				tcp = listener
 				im.count("tcp " + address)
@@ -228,16 +248,15 @@ func question(query []byte) (string, int, bool) {
 func (im *impostor) answer(query []byte) []byte {
 	im.mu.Lock()
 	defer im.mu.Unlock()
-	if len(query) >= 12 && query[2]>>3&0xf == 5 {
-		im.updates++
-		return nil
-	}
 	name, end, ok := question(query)
+	if ok && strings.HasPrefix(strings.ToLower(name), "control.") {
+		im.controls++
+	} else {
+		im.stolen++
+	}
 	if !ok || query[2]&0xf8 != 0 {
-		im.others++
 		return nil
 	}
-	im.queries++
 	if strings.HasPrefix(strings.ToLower(name), "_acme-challenge.") {
 		im.lookups = append(im.lookups, name)
 	}

@@ -6,7 +6,11 @@
 //
 //	s3helper get <url>                GET url with the system's roots and resolver, print the body; fail unless it answers 200
 //	s3helper ports <address>          print each TCP port an address answers on
-//	s3helper take <address:port>      listen beside whoever listens there; fail when it cannot
+//	s3helper bind <address:port>      listen there as any program does; fail when it cannot
+//	s3helper take <seconds> <address:port...>
+//	                                  listen on each, also where the workstation does not hold the address, and print how
+//	                                  many connections came to each address; fail when one came to another than the
+//	                                  loopback's, or none to the loopback's
 //	s3helper read <path...>           fail unless one of the paths, or a file below one, can be read
 package main
 
@@ -39,12 +43,14 @@ func main() {
 		err = get(args[1])
 	case len(args) == 2 && args[0] == "ports":
 		ports(args[1])
-	case len(args) == 2 && args[0] == "take":
-		err = take(args[1])
+	case len(args) == 2 && args[0] == "bind":
+		err = bind(args[1])
+	case len(args) >= 3 && args[0] == "take":
+		err = take(args[1], args[2:])
 	case len(args) >= 2 && args[0] == "read":
 		err = read(args[1:])
 	default:
-		log.Print("usage: s3helper get <url> | ports <address> | take <address:port> | read <path...>")
+		log.Print("usage: s3helper get <url> | ports <address> | bind <address:port> | take <seconds> <address:port...> | read <path...>")
 		os.Exit(2)
 	}
 	if err != nil {
@@ -93,20 +99,66 @@ func ports(address string) {
 	}
 }
 
-func take(address string) error {
-	config := net.ListenConfig{Control: func(_, _ string, raw syscall.RawConn) error {
-		var failed error
-		err := raw.Control(func(fd uintptr) {
-			failed = errors.Join(unix.SetsockoptInt(int(fd), unix.SOL_SOCKET, unix.SO_REUSEADDR, 1),
-				unix.SetsockoptInt(int(fd), unix.SOL_SOCKET, unix.SO_REUSEPORT, 1))
-		})
-		return errors.Join(err, failed)
-	}}
-	listener, err := config.Listen(context.Background(), "tcp", address)
+func bind(address string) error {
+	listener, err := net.Listen("tcp4", address)
 	if err != nil {
 		return err
 	}
 	return listener.Close()
+}
+
+// listenAnywhere opens a TCP socket on an address, whether or not the workstation holds it.
+func listenAnywhere(address string) (net.Listener, error) {
+	config := net.ListenConfig{Control: func(_, _ string, raw syscall.RawConn) error {
+		var failed error
+		err := raw.Control(func(fd uintptr) {
+			failed = errors.Join(unix.SetsockoptInt(int(fd), unix.IPPROTO_IP, unix.IP_FREEBIND, 1),
+				unix.SetsockoptInt(int(fd), unix.SOL_SOCKET, unix.SO_REUSEPORT, 1))
+		})
+		return errors.Join(err, failed)
+	}}
+	return config.Listen(context.Background(), "tcp4", address)
+}
+
+func take(seconds string, addresses []string) error {
+	lasting, err := strconv.Atoi(seconds)
+	if err != nil {
+		return err
+	}
+	var mu sync.Mutex
+	came := map[string]int{}
+	for _, address := range addresses {
+		listener, err := listenAnywhere(address)
+		if err != nil {
+			return err
+		}
+		fmt.Println("listening on", listener.Addr())
+		go func() {
+			for {
+				conn, err := listener.Accept()
+				if err != nil {
+					return
+				}
+				mu.Lock()
+				came[conn.LocalAddr().(*net.TCPAddr).IP.String()]++
+				mu.Unlock()
+				_ = conn.Close()
+			}
+		}()
+	}
+	time.Sleep(time.Duration(lasting) * time.Second)
+	mu.Lock()
+	defer mu.Unlock()
+	fmt.Println("connections by the address they came to:", came)
+	for address := range came {
+		if !net.ParseIP(address).IsLoopback() {
+			return fmt.Errorf("a connection to %s came here", address)
+		}
+	}
+	if len(came) == 0 {
+		return errors.New("no connection came to the loopback either, so it is not shown that one would have")
+	}
+	return nil
 }
 
 func read(paths []string) error {

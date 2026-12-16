@@ -10,7 +10,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -170,8 +169,8 @@ func (w *world) assertNothingOf(id string) {
 	if listed := w.listServers(""); len(listed) != 0 {
 		w.t.Fatalf("servers left: %+v", listed)
 	}
-	if w.machines.starts != 0 || w.netd.uplinkCount() != 0 {
-		w.t.Fatalf("%d starts, %d uplinks", w.machines.starts, w.netd.uplinkCount())
+	if w.machines.starts != 0 || w.insides.uplinkCount() != 0 {
+		w.t.Fatalf("%d starts, %d uplinks", w.machines.starts, w.insides.uplinkCount())
 	}
 }
 
@@ -228,31 +227,28 @@ func TestANamespaceRemovedWhileAServersImageIsCopiedLeavesNothing(t *testing.T) 
 		t.Fatalf("the create in a namespace removed meanwhile: %v", err)
 	}
 	w.assertNothingOf(id)
-	if len(w.list()) != 0 || len(w.netd.mine()) != 0 {
-		t.Fatalf("namespaces %+v, networks %v", w.list(), w.netd.mine())
+	if len(w.list()) != 0 || len(w.insides.names()) != 0 {
+		t.Fatalf("namespaces %+v, networks %v", w.list(), w.insides.names())
 	}
 }
 
-func TestAServerWhoseNetworkMovedWhileItsImageWasCopiedStartsOnTheNewNetwork(t *testing.T) {
+func TestAServerWhoseNetworkWentWhileItsImageWasCopiedStartsOnTheNewOne(t *testing.T) {
 	w := newWorld(t)
-	before := w.mustCreate("dev", "198.51.100.1/24").Network
+	w.mustCreate("dev", "198.51.100.1/24")
 	w.stallCopies()
 	id, done := w.copying(w.client, context.Background(), w.spec("dev", "slow", "198.51.100.10"))
-	w.netd.reboot()
-	w.netd.set(before, fakeNetwork{owner: other})
+	w.insides.reboot()
 	ctx, cancel := within()
 	defer cancel()
-	moved, err := w.client.MakeNetwork(ctx, "dev")
-	if err != nil || moved.Network == before {
-		t.Fatalf("namespace up while copying: %+v, %v", moved, err)
+	if _, err := w.client.MakeNetwork(ctx, "dev"); err != nil {
+		t.Fatalf("namespace up while copying: %v", err)
 	}
 	close(w.images.release)
 	if err := w.answer(done); err != nil {
 		t.Fatal(err)
 	}
-	s := w.awaitRunning(id)
-	if want := "a8s" + strconv.Itoa(moved.Network) + "-h0"; s.Uplink != want || !w.machines.holds(want) {
-		t.Fatalf("server on %q, want %q", s.Uplink, want)
+	if s := w.awaitRunning(id); !w.machines.holds(s.Uplink) || w.insides.uplinkCount() != 1 {
+		t.Fatalf("server on %q, with %d uplinks inside", s.Uplink, w.insides.uplinkCount())
 	}
 }
 

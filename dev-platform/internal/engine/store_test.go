@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -50,10 +49,10 @@ func filledStore(t *testing.T) *Store {
 	}
 	err = store.inTx(ctx, func(tx storeTx) error {
 		for _, ns := range []namespaceRecord{
-			{Name: "prod", Network: 2, State: protocol.NamespaceCreated, Gateways: []netip.Prefix{
+			{Name: "prod", State: protocol.NamespaceCreated, Gateways: []netip.Prefix{
 				netip.MustParsePrefix("203.0.113.1/24"), netip.MustParsePrefix("198.51.100.1/25")}},
-			{Name: "dev", Network: 0, State: protocol.NamespaceCreated, Gateways: []netip.Prefix{netip.MustParsePrefix("198.51.100.129/25")}},
-			{Name: "empty", Network: 1, State: protocol.NamespaceCreating},
+			{Name: "dev", State: protocol.NamespaceCreated, Gateways: []netip.Prefix{netip.MustParsePrefix("198.51.100.129/25")}},
+			{Name: "empty", State: protocol.NamespaceCreating},
 		} {
 			if err := tx.insertNamespace(ctx, ns); err != nil {
 				return err
@@ -199,7 +198,7 @@ func TestTheRecordIsTheUsersAloneWhateverTheUmask(t *testing.T) {
 	}
 	defer store.Close()
 	if err := store.inTx(ctx, func(tx storeTx) error {
-		if err := tx.insertNamespace(ctx, namespaceRecord{Name: "dev", Network: 0, Gateways: []netip.Prefix{netip.MustParsePrefix("198.51.100.1/24")}, State: protocol.NamespaceCreated}); err != nil {
+		if err := tx.insertNamespace(ctx, namespaceRecord{Name: "dev", Gateways: []netip.Prefix{netip.MustParsePrefix("198.51.100.1/24")}, State: protocol.NamespaceCreated}); err != nil {
 			return err
 		}
 		return tx.insertService(ctx, serviceRecord{Namespace: "dev", Kind: protocol.ServiceDNS, Secret: "c2VjcmV0"})
@@ -222,179 +221,22 @@ func TestTheRecordIsTheUsersAloneWhateverTheUmask(t *testing.T) {
 	}
 }
 
-func TestARecordFromBeforeTheNamesMovedKeepsItsServicesWithoutTheirZonesAndCertificates(t *testing.T) {
-	ctx := context.Background()
+func TestARecordOfAnEarlierBuildIsRefusedAndLeftAsItIs(t *testing.T) {
 	dir := t.TempDir()
-	db, err := sql.Open("sqlite", filepath.Join(dir, "engine.db")+"?_pragma=foreign_keys(1)")
+	path := filepath.Join(dir, "engine.db")
+	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	statements := append(slices.Clone(migrations[:7]),
-		"PRAGMA user_version = 7",
-		"INSERT INTO namespaces (name, network, state) VALUES ('dev', 0, 'created')",
-		"INSERT INTO services (namespace, kind, secret) VALUES ('dev', 'dns', 'ZG5z')",
-		"INSERT INTO services (namespace, kind, secret, failed) VALUES ('dev', 'git', 'Z2l0', 1)",
-		"INSERT INTO services (namespace, kind, secret, ca_certificate) VALUES ('dev', 'acme', 'YWNtZQ==', x'01')",
-		"INSERT INTO zones (zone, namespace, kind) VALUES ('dev.internal', 'dev', 'dns')",
-		"INSERT INTO repositories (namespace, kind, name, state) VALUES ('dev', 'git', 'app', 'removing')",
-		"INSERT INTO git_keys (namespace, kind, name, key, access) VALUES ('dev', 'git', 'me', 'ssh-ed25519 AAAA', 'write')",
-		"INSERT INTO certificates (namespace, kind, key, chain) VALUES ('dev', 'git', x'02', x'03')")
-	for _, statement := range statements {
-		if _, err := db.ExecContext(ctx, statement); err != nil {
-			t.Fatalf("%s: %v", statement, err)
-		}
-	}
-	if err := db.Close(); err != nil {
+	defer db.Close()
+	if _, err := db.Exec(fmt.Sprintf("CREATE TABLE namespaces (name TEXT, network INTEGER); INSERT INTO namespaces VALUES ('dev', 0); PRAGMA user_version = %d", unreadable)); err != nil {
 		t.Fatal(err)
 	}
-	store, err := OpenStore(ctx, dir)
-	if err != nil {
-		t.Fatal(err)
+	if _, err := OpenStore(context.Background(), dir); err == nil || !strings.Contains(err.Error(), "an earlier build") {
+		t.Fatalf("a record of an earlier build: %v", err)
 	}
-	defer store.Close()
-	want := []serviceRecord{{Namespace: "dev", Kind: protocol.ServiceACME, Secret: "YWNtZQ==", CACertificate: []byte{1}},
-		{Namespace: "dev", Kind: protocol.ServiceDNS, Secret: "ZG5z"},
-		{Namespace: "dev", Kind: protocol.ServiceGit, Secret: "Z2l0", Failed: true}}
-	if services, err := store.services(ctx, "dev"); err != nil || !reflect.DeepEqual(services, want) {
-		t.Errorf("the services after the migration: %+v, %v", services, err)
-	}
-	if repositories, err := store.repositories(ctx, "dev"); err != nil || !slices.Equal(repositories, []repositoryRecord{{"app", repositoryRemoving}}) {
-		t.Errorf("the repositories after the migration: %v, %v", repositories, err)
-	}
-	if keys, err := store.gitKeys(ctx, "dev"); err != nil || !slices.Equal(keys, []gitKeyRecord{{"me", "ssh-ed25519 AAAA", protocol.GitWrite}}) {
-		t.Errorf("the Git keys after the migration: %v, %v", keys, err)
-	}
-	if certificate, found, err := store.certificate(ctx, "dev", protocol.ServiceGit); err != nil || found {
-		t.Errorf("the certificate for a name from before: %+v, %v", certificate, err)
-	}
-}
-
-func TestARecordFromBeforeTheACMEServiceKeepsItsServices(t *testing.T) {
-	ctx := context.Background()
-	dir := t.TempDir()
-	db, err := sql.Open("sqlite", filepath.Join(dir, "engine.db")+"?_pragma=foreign_keys(1)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	statements := append(slices.Clone(migrations[:6]),
-		"PRAGMA user_version = 6",
-		"INSERT INTO namespaces (name, network, state) VALUES ('dev', 0, 'created')",
-		"INSERT INTO services (namespace, kind, secret) VALUES ('dev', 'dns', 'ZG5z')",
-		"INSERT INTO services (namespace, kind, secret, failed) VALUES ('dev', 'git', 'Z2l0', 1)",
-		"INSERT INTO zones (zone, namespace, kind) VALUES ('dev.internal', 'dev', 'dns')",
-		"INSERT INTO repositories (namespace, kind, name, state) VALUES ('dev', 'git', 'app', 'removing')",
-		"INSERT INTO git_keys (namespace, kind, name, key, access) VALUES ('dev', 'git', 'me', 'ssh-ed25519 AAAA', 'write')")
-	for _, statement := range statements {
-		if _, err := db.ExecContext(ctx, statement); err != nil {
-			t.Fatalf("%s: %v", statement, err)
-		}
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
-	store, err := OpenStore(ctx, dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
-	want := []serviceRecord{{Namespace: "dev", Kind: protocol.ServiceDNS, Secret: "ZG5z"},
-		{Namespace: "dev", Kind: protocol.ServiceGit, Secret: "Z2l0", Failed: true}}
-	if services, err := store.services(ctx, "dev"); err != nil || !reflect.DeepEqual(services, want) {
-		t.Errorf("the services after the migration: %+v, %v", services, err)
-	}
-	if repositories, err := store.repositories(ctx, "dev"); err != nil || !slices.Equal(repositories, []repositoryRecord{{"app", repositoryRemoving}}) {
-		t.Errorf("the repositories after the migration: %v, %v", repositories, err)
-	}
-	if keys, err := store.gitKeys(ctx, "dev"); err != nil || !slices.Equal(keys, []gitKeyRecord{{"me", "ssh-ed25519 AAAA", protocol.GitWrite}}) {
-		t.Errorf("the Git keys after the migration: %v, %v", keys, err)
-	}
-}
-
-func TestARecordFromBeforeTheGitServiceKeepsItsDNSServices(t *testing.T) {
-	ctx := context.Background()
-	dir := t.TempDir()
-	db, err := sql.Open("sqlite", filepath.Join(dir, "engine.db")+"?_pragma=foreign_keys(1)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	statements := append(slices.Clone(migrations[:4]),
-		"PRAGMA user_version = 4",
-		"INSERT INTO namespaces (name, network, state) VALUES ('dev', 0, 'created')",
-		"INSERT INTO services (namespace, kind, tsig_secret) VALUES ('dev', 'dns', 'c2VjcmV0')",
-		"INSERT INTO zones (zone, namespace, kind) VALUES ('dev.internal', 'dev', 'dns'), ('b.internal', 'dev', 'dns')")
-	for _, statement := range statements {
-		if _, err := db.ExecContext(ctx, statement); err != nil {
-			t.Fatalf("%s: %v", statement, err)
-		}
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
-	store, err := OpenStore(ctx, dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
-	rec, found, err := store.service(ctx, "dev", protocol.ServiceDNS)
-	if err != nil || !found || rec.Secret != "c2VjcmV0" || len(rec.Zones) != 0 {
-		t.Fatalf("the DNS service after the migration: %+v, %t, %v", rec, found, err)
-	}
-	err = store.inTx(ctx, func(tx storeTx) error {
-		if err := tx.insertService(ctx, serviceRecord{Namespace: "dev", Kind: protocol.ServiceGit, Secret: newAdminSeed()}); err != nil {
-			return err
-		}
-		return tx.putRepository(ctx, "dev", "app", repositoryAdded)
-	})
-	if err != nil {
-		t.Fatalf("a Git service in the migrated record: %v", err)
-	}
-
-}
-
-func TestANamespaceFromBeforeTheNamesMovedComesUpUnderItsSuffix(t *testing.T) {
-	w := newWorld(t)
-	w.mustCreate("dev", "198.51.100.1/24")
-	w.startS3("dev")
-	w.startGit("dev")
-	w.mustRepo("dev", "app")
-	key := w.showDNS("dev").Key.Secret
-	w.stop()
-	db, err := sql.Open("sqlite", filepath.Join(w.dir, "state", "engine.db")+"?_pragma=foreign_keys(1)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, statement := range []string{
-		"ALTER TABLE services ADD COLUMN named_in TEXT",
-		"UPDATE services SET named_in = 'dev.internal' WHERE kind = 's3'",
-		"INSERT INTO zones (zone, namespace, kind) VALUES ('dev.internal', 'dev', 'dns')",
-		fmt.Sprintf("PRAGMA user_version = %d", len(migrations)-2),
-	} {
-		if _, err := db.Exec(statement); err != nil {
-			t.Fatalf("%s: %v", statement, err)
-		}
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
-	w.start(w.netSock)
-	if _, err := w.client.AddZone(ctxTests, "dev", "lab"); code(err) != protocol.CodeConflict || !strings.Contains(err.Error(), "autark8s-dev namespace up dev") {
-		t.Errorf("a zone added before the namespace is up: %v", err)
-	}
-	ns, err := w.client.MakeNetwork(ctxTests, "dev")
-	if err != nil {
-		t.Fatal(err)
-	}
-	w.routesToDNS(ns.Network)
-	if zones, err := w.client.Zones(ctxTests, "dev"); err != nil || !slices.Equal(zones, []string{devSuffix}) {
-		t.Errorf("zones %v, %v", zones, err)
-	}
-	if s := w.showS3("dev"); s.State != protocol.ServiceRunning || s.Endpoint != "https://s3."+devSuffix+":9000" || s.CertificateEnds == nil {
-		t.Errorf("the S3 service: %+v", s)
-	}
-	if repositories, err := w.client.Repositories(ctxTests, "dev"); err != nil || len(repositories) != 1 || repositories[0].Name != "app" {
-		t.Errorf("the repositories: %v, %v", repositories, err)
-	}
-	if w.showDNS("dev").Key.Secret != key {
-		t.Error("the namespace lost its key")
+	var network int
+	if err := db.QueryRow("SELECT network FROM namespaces").Scan(&network); err != nil {
+		t.Fatalf("the refused record changed: %v", err)
 	}
 }

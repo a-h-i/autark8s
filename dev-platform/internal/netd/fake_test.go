@@ -7,37 +7,36 @@ package netd
 import (
 	"context"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"maps"
 	"net/netip"
+	"os"
 	"slices"
+	"strings"
+	"testing"
 
+	"github.com/a-h-i/autark8s/dev-platform/internal/iproute"
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
 // fakeSystem is a workstation in memory: it holds what the daemon made and what the test put there.
 type fakeSystem struct {
-	links     map[string]*Link
-	routes    []Route
-	portVLANs map[string][]int
-	// bridgeVLANs are the VLANs each bridge itself carries.
-	bridgeVLANs map[string][]int
-	forwarding  bool
-	firewall    string
-	binding     FirewalldBinding
-	masquerade  map[string][]netip.Prefix
-	guarded     map[string]string
-	docker      map[string]bool
-	routing     map[string]DomainRouting
-	// redirects are the DNS redirect tables: their bridge and where they send DNS.
-	redirects map[string]fakeRedirect
-	up        map[string]bool
-	// noResolved makes systemd-resolved not answer.
-	noResolved bool
+	links  map[string]*iproute.Link
+	routes []iproute.Route
+	// secured and up are the links secured and set up; insecure are those that were up before they were secured.
+	secured, up, insecure map[string]bool
+	// routing is where systemd-resolved sends the names of each link's domain.
+	routing map[string]fakeRouting
 	// before runs ahead of each change, named by its method; an error stops the change.
 	before func(ctx context.Context, change string) error
 	// trust is the system trust store; nil when the workstation has none the daemon handles.
 	trust *fakeTrust
+}
+
+type fakeRouting struct {
+	resolver netip.AddrPort
+	domain   string
 }
 
 // fakeTrust is a system trust store in memory: its anchors by name, and the bundle its last rebuild made.
@@ -99,15 +98,9 @@ func (f *fakeTrust) Rebuild(context.Context) error {
 }
 
 // state renders everything the fake holds, to compare before and after a request.
-type fakeRedirect struct {
-	bridge string
-	to     netip.AddrPort
-}
-
 func (f *fakeSystem) state() string {
 	links, _ := f.Links(context.Background())
-	return fmt.Sprintf("links %+v\nroutes %+v\nport VLANs %v\nbridge VLANs %v\nforwarding %v\nfirewall %q\nbinding %+v\nmasquerade %v\nguarded %v\ndocker %v\nrouting %+v\nredirects %v\nup %v",
-		links, f.routes, f.portVLANs, f.bridgeVLANs, f.forwarding, f.firewall, f.binding, f.masquerade, f.guarded, f.docker, f.routing, f.redirects, f.up)
+	return fmt.Sprintf("links %+v\nroutes %+v\nsecured %v\nup %v\nrouting %+v", links, f.routes, f.secured, f.up, f.routing)
 }
 
 func (f *fakeSystem) step(ctx context.Context, change string) error {
@@ -119,19 +112,13 @@ func (f *fakeSystem) step(ctx context.Context, change string) error {
 
 func newFakeSystem() *fakeSystem {
 	return &fakeSystem{
-		links:       map[string]*Link{},
-		forwarding:  true,
-		routes:      []Route{{Dst: netip.MustParsePrefix("0.0.0.0/0"), Dev: "eth0"}, {Dst: netip.MustParsePrefix("192.168.1.0/24"), Dev: "eth0"}},
-		portVLANs:   map[string][]int{},
-		bridgeVLANs: map[string][]int{},
-		binding:     FirewalldBinding{Running: true, Version: "2.5.2", Runtime: true, Permanent: true},
-		masquerade:  map[string][]netip.Prefix{},
-		guarded:     map[string]string{},
-		docker:      map[string]bool{},
-		routing:     map[string]DomainRouting{},
-		redirects:   map[string]fakeRedirect{},
-		up:          map[string]bool{},
-		trust:       &fakeTrust{anchors: map[string][]byte{}},
+		links:    map[string]*iproute.Link{},
+		routes:   []iproute.Route{{Dst: netip.MustParsePrefix("0.0.0.0/0"), Dev: "eth0"}, {Dst: netip.MustParsePrefix("192.168.1.0/24"), Dev: "eth0"}},
+		secured:  map[string]bool{},
+		up:       map[string]bool{},
+		insecure: map[string]bool{},
+		routing:  map[string]fakeRouting{},
+		trust:    &fakeTrust{anchors: map[string][]byte{}},
 	}
 }
 
@@ -142,70 +129,63 @@ func (f *fakeSystem) TrustStore(context.Context) (TrustStore, error) {
 	return f.trust, nil
 }
 
-func (f *fakeSystem) Links(context.Context) ([]Link, error) {
-	names := make([]string, 0, len(f.links))
-	for name := range f.links {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	links := make([]Link, len(names))
-	for i, name := range names {
-		links[i] = *f.links[name]
+func (f *fakeSystem) Links(context.Context) ([]iproute.Link, error) {
+	var links []iproute.Link
+	for _, name := range slices.Sorted(maps.Keys(f.links)) {
+		link := *f.links[name]
+		link.Addresses = slices.Clone(link.Addresses)
+		links = append(links, link)
 	}
 	return links, nil
 }
 
-func (f *fakeSystem) Routes(context.Context) ([]Route, error) { return f.routes, nil }
+func (f *fakeSystem) Routes(context.Context) ([]iproute.Route, error) {
+	return slices.Clone(f.routes), nil
+}
 
-func (f *fakeSystem) add(link Link) error {
-	if _, exists := f.links[link.Name]; exists {
-		return fmt.Errorf("RTNETLINK answers: File exists: %s", link.Name)
+func (f *fakeSystem) AddLink(ctx context.Context, name, alias string, _ *os.File) error {
+	if err := f.step(ctx, "AddLink"); err != nil {
+		return err
 	}
-	f.links[link.Name] = &link
-	f.up[link.Name] = true
+	if f.links[name] != nil {
+		return fmt.Errorf("the interface %s exists", name)
+	}
+	f.links[name] = &iproute.Link{Name: name, Kind: "veth", Alias: alias}
 	return nil
 }
 
-func (f *fakeSystem) BringUp(ctx context.Context, name, master string) error {
+func (f *fakeSystem) SecureLink(ctx context.Context, name string) error {
+	if err := f.step(ctx, "SecureLink"); err != nil {
+		return err
+	}
+	f.secured[name] = true
+	return nil
+}
+
+func (f *fakeSystem) BringUp(ctx context.Context, name, _ string) error {
 	if err := f.step(ctx, "BringUp"); err != nil {
 		return err
 	}
-	if master != "" {
-		f.links[name].Master = master
-	}
 	f.up[name] = true
+	if !f.secured[name] {
+		f.insecure[name] = true
+	}
 	return nil
 }
 
-func (f *fakeSystem) AddBridge(ctx context.Context, name, alias string) error {
-	if err := f.step(ctx, "AddBridge"); err != nil {
+// DeleteLink takes the link's routes and names with it, as the kernel and systemd-resolved do.
+func (f *fakeSystem) DeleteLink(ctx context.Context, name string) error {
+	if err := f.step(ctx, "DeleteLink"); err != nil {
 		return err
 	}
-	return f.add(Link{Name: name, Kind: "bridge", Alias: alias, VLANFiltering: true})
-}
-
-func (f *fakeSystem) AddTap(ctx context.Context, name, alias string, _ uint32, bridge string) error {
-	if err := f.step(ctx, "AddTap"); err != nil {
-		return err
+	if f.links[name] == nil {
+		return fmt.Errorf("no interface %s", name)
 	}
-	return f.add(Link{Name: name, Kind: "tun", Alias: alias, Master: bridge})
-}
-
-func (f *fakeSystem) AddVLAN(ctx context.Context, name, alias, bridge string, vlan int) error {
-	if err := f.step(ctx, "AddVLAN"); err != nil {
-		return err
-	}
-	if !slices.Contains(f.bridgeVLANs[bridge], vlan) {
-		f.bridgeVLANs[bridge] = append(f.bridgeVLANs[bridge], vlan)
-	}
-	return f.add(Link{Name: name, Kind: "vlan", Alias: alias, Parent: bridge, VLAN: vlan})
-}
-
-func (f *fakeSystem) DeleteBridgeVLAN(ctx context.Context, bridge string, vlan int) error {
-	if err := f.step(ctx, "DeleteBridgeVLAN"); err != nil {
-		return err
-	}
-	f.bridgeVLANs[bridge] = slices.DeleteFunc(f.bridgeVLANs[bridge], func(v int) bool { return v == vlan })
+	delete(f.links, name)
+	delete(f.secured, name)
+	delete(f.up, name)
+	delete(f.routing, name)
+	f.routes = slices.DeleteFunc(f.routes, func(r iproute.Route) bool { return r.Dev == name })
 	return nil
 }
 
@@ -214,140 +194,69 @@ func (f *fakeSystem) AddAddress(ctx context.Context, link string, address netip.
 		return err
 	}
 	f.links[link].Addresses = append(f.links[link].Addresses, address)
-	f.routes = append(f.routes, Route{Dst: address.Masked(), Dev: link})
+	f.routes = append(f.routes, iproute.Route{Dst: address.Masked(), Dev: link})
 	return nil
 }
 
-func (f *fakeSystem) DeleteAddress(ctx context.Context, link string, address netip.Prefix) error {
-	if err := f.step(ctx, "DeleteAddress"); err != nil {
+func (f *fakeSystem) AddRoute(ctx context.Context, link string, to netip.Prefix, via netip.Addr) error {
+	if err := f.step(ctx, "AddRoute"); err != nil {
 		return err
 	}
-	if !slices.Contains(f.links[link].Addresses, address) {
-		return fmt.Errorf("RTNETLINK answers: Cannot assign requested address: %s", address)
-	}
-	f.links[link].Addresses = slices.DeleteFunc(f.links[link].Addresses, func(a netip.Prefix) bool { return a == address })
-	f.routes = slices.DeleteFunc(f.routes, func(r Route) bool { return r.Dev == link && r.Dst == address.Masked() })
+	f.routes = append(f.routes, iproute.Route{Dst: to, Via: via, Dev: link})
 	return nil
 }
 
-func (f *fakeSystem) DeleteLink(ctx context.Context, name string) error {
-	if err := f.step(ctx, "DeleteLink"); err != nil {
+func (f *fakeSystem) DeleteRoute(ctx context.Context, link string, to netip.Prefix) error {
+	if err := f.step(ctx, "DeleteRoute"); err != nil {
 		return err
 	}
-	if _, exists := f.links[name]; !exists {
-		return fmt.Errorf("Cannot find device %q", name)
-	}
-	delete(f.links, name)
-	delete(f.up, name)
-	delete(f.portVLANs, name)
-	delete(f.bridgeVLANs, name)
-	delete(f.routing, name)
-	f.routes = slices.DeleteFunc(f.routes, func(r Route) bool { return r.Dev == name })
+	f.routes = slices.DeleteFunc(f.routes, func(r iproute.Route) bool { return r.Dev == link && r.Dst == to })
 	return nil
-}
-
-func (f *fakeSystem) AddPortVLAN(ctx context.Context, port string, vlan int) error {
-	if err := f.step(ctx, "AddPortVLAN"); err != nil {
-		return err
-	}
-	if !slices.Contains(f.portVLANs[port], vlan) {
-		f.portVLANs[port] = append(f.portVLANs[port], vlan)
-	}
-	return nil
-}
-
-func (f *fakeSystem) DeletePortVLAN(ctx context.Context, port string, vlan int) error {
-	if err := f.step(ctx, "DeletePortVLAN"); err != nil {
-		return err
-	}
-	if link, exists := f.links[port]; exists && link.Master == "" {
-		return fmt.Errorf("RTNETLINK answers: Operation not supported: %s is no bridge's port", port)
-	}
-	f.portVLANs[port] = slices.DeleteFunc(f.portVLANs[port], func(v int) bool { return v == vlan })
-	return nil
-}
-
-func (f *fakeSystem) Forwarding(context.Context) (bool, error) { return f.forwarding, nil }
-
-func (f *fakeSystem) UnsupportedFirewall(context.Context) (string, error) { return f.firewall, nil }
-
-func (f *fakeSystem) FirewalldBinding(context.Context) (FirewalldBinding, error) {
-	return f.binding, nil
-}
-
-func (f *fakeSystem) SetNetworkRules(ctx context.Context, table, bridge string, sources []netip.Prefix) error {
-	if err := f.step(ctx, "SetNetworkRules"); err != nil {
-		return err
-	}
-	f.masquerade[table] = sources
-	f.guarded[table] = bridge
-	return nil
-}
-
-func (f *fakeSystem) DeleteNetworkRules(ctx context.Context, table string) error {
-	if err := f.step(ctx, "DeleteNetworkRules"); err != nil {
-		return err
-	}
-	delete(f.masquerade, table)
-	delete(f.guarded, table)
-	return nil
-}
-
-func (f *fakeSystem) SetDNSRedirect(ctx context.Context, table, bridge string, to netip.AddrPort) error {
-	if err := f.step(ctx, "SetDNSRedirect"); err != nil {
-		return err
-	}
-	f.redirects[table] = fakeRedirect{bridge: bridge, to: to}
-	return nil
-}
-
-func (f *fakeSystem) DeleteDNSRedirect(ctx context.Context, table string) error {
-	if err := f.step(ctx, "DeleteDNSRedirect"); err != nil {
-		return err
-	}
-	delete(f.redirects, table)
-	return nil
-}
-
-func (f *fakeSystem) DNSRedirect(_ context.Context, table string) (netip.AddrPort, error) {
-	return f.redirects[table].to, nil
-}
-
-func (f *fakeSystem) AllowDockerForward(ctx context.Context, bridge string) error {
-	if err := f.step(ctx, "AllowDockerForward"); err != nil {
-		return err
-	}
-	f.docker[bridge] = true
-	return nil
-}
-
-func (f *fakeSystem) DisallowDockerForward(ctx context.Context, bridge string) error {
-	if err := f.step(ctx, "DisallowDockerForward"); err != nil {
-		return err
-	}
-	delete(f.docker, bridge)
-	return nil
-}
-
-func (f *fakeSystem) DomainRouting(_ context.Context, link string) (DomainRouting, error) {
-	if f.noResolved {
-		return DomainRouting{}, fail(protocol.CodeUnsupported, "systemd-resolved does not answer for %s", link)
-	}
-	return f.routing[link], nil
 }
 
 func (f *fakeSystem) SetDomainRouting(ctx context.Context, link string, resolver netip.AddrPort, domain string) error {
 	if err := f.step(ctx, "SetDomainRouting"); err != nil {
 		return err
 	}
-	f.routing[link] = DomainRouting{Resolvers: []netip.AddrPort{resolver}, Domains: []string{domain}}
+	f.routing[link] = fakeRouting{resolver: resolver, domain: domain}
 	return nil
 }
 
-func (f *fakeSystem) RevertDomainRouting(ctx context.Context, link string) error {
-	if err := f.step(ctx, "RevertDomainRouting"); err != nil {
-		return err
+// led are the subnets the workstation sends through a link's other end.
+func (f *fakeSystem) led(link string) []string {
+	var subnets []string
+	for _, route := range f.routes {
+		if route.Dev == link && route.Via.IsValid() {
+			subnets = append(subnets, route.Dst.String())
+		}
 	}
-	delete(f.routing, link)
-	return nil
+	slices.Sort(subnets)
+	return subnets
+}
+
+func prefixes(values ...string) []netip.Prefix {
+	out := make([]netip.Prefix, len(values))
+	for i, value := range values {
+		out[i] = netip.MustParsePrefix(value)
+	}
+	return out
+}
+
+// wantError checks a failure's code and that its message holds a reason.
+func wantError(t *testing.T, err error, code protocol.ErrorCode, reason string) {
+	t.Helper()
+	var failure *protocol.Error
+	if !errors.As(err, &failure) {
+		t.Fatalf("got %v, want a %s error", err, code)
+	}
+	if failure.Code != code || !strings.Contains(failure.Message, reason) {
+		t.Fatalf("got %s %q, want %s with %q", failure.Code, failure.Message, code, reason)
+	}
+}
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
 }

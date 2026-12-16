@@ -21,9 +21,11 @@
 #   one with a throwaway key; with no credential and no CA setting flux, oras, cosign and podman pull them and verify the
 #   signature; a published release is copied in with its signature
 # - a push and a delete without the credential, and with a wrong one, are refused, also to another user of the
-#   workstation, who reaches no other new port of the gateway, cannot listen on the registry's, and reads neither its
-#   files nor its process; the password is in no list, log, command line or environment
-# - an image of each of the four public registries is pulled through its mirror, and again while the registry reaches
+#   workstation, who reaches no other new port of the gateway, the only address zot listens on; cannot bind that
+#   address, and listening there all the same, and on every address of the workstation, gets none of the connections
+#   clients make meanwhile; and reads neither its files nor its process; the password is in no list, log, command line
+#   or environment
+# - an image of each of the four public registries is pulled through its mirror, and again while the namespace reaches
 #   nothing outside, where one it does not hold fails; nothing is pushed or deleted under a mirror's path with the
 #   credential
 # - over a slowed way out, an image the registry does not hold is looked up though that takes over 10 seconds, and
@@ -31,9 +33,11 @@
 # - with the cache's times shortened, a mirror keeps an image that was only looked up, and one pulled once, for that time;
 #   it drops the others, by tag and by digest, with their files; the space of a deleted artifact and its signature comes
 #   back, and what was pushed stays
-# - the credential and what it holds are the same after a stop and a start, after zot is killed, and after the network
-#   was removed behind the engine and made again, as after a restart of the workstation; it starts with nothing outside
-#   in reach
+# - the credential and what it holds are the same after a stop and a start, after zot is killed, and after the
+#   process that holds its network was killed behind the engine and the network made again; it starts with nothing
+#   outside in reach
+# - while the namespace's DNS service is stopped it runs on, and looks its public registries up
+# - all of it but the server's pulls is while no server runs: the workstation resolves its name
 # - a start that gets a new certificate has the running zot serve it, in the same process
 # - a server of the namespace pulls through its gateway, given the root
 # - the second namespace's registry holds nothing of the first's and refuses its credential
@@ -46,8 +50,8 @@
 # server boots the image in SERVER_IMAGE, or Debian 13's generic cloud image, which it fetches into .cache/host-vm or
 # $HOST_VM_CACHE. It pulls the services' images when they are missing, and through the mirrors seven public images of at most 20 MB
 # and one release of the platform. It needs Go, oras, flux, cosign, zip, git with the release's tag, python3, curl, jq,
-# KVM, QEMU, OVMF, ssh, openssl, Podman, resolvectl, sg, systemd-socket-activate, tc with the kernel's
-# netem, and `net.ipv4.ip_forward` set to 1.
+# KVM, QEMU, OVMF, ssh, openssl, Podman, resolvectl, sg, systemd-socket-activate, and tc with the
+# kernel's netem.
 # Its files are in `.cache/registry-live`. While another live proof runs on the workstation, it says who holds the lock
 # in dev-platform/tests/lib/live-lock.sh and ends before it changes anything.
 set -uo pipefail
@@ -95,7 +99,7 @@ profiles=('' cmdline heap 'goroutine?debug=2' 'profile?seconds=1')
 mirrored=("$docker_image" "$ghcr_image" "$quay_image" "$k8s_image")
 data=$record/services/$a/registry/data
 passed=0 failed=0
-engine_pid='' made_server=''
+engine_pid='' made_server='' way_out=''
 
 say() { echo "registry-live: $*"; }
 die() {
@@ -105,6 +109,8 @@ die() {
 
 # shellcheck source=dev-platform/tests/lib/netd.sh
 source "$module/tests/lib/netd.sh"
+# shellcheck source=dev-platform/tests/lib/inside.sh
+source "$module/tests/lib/inside.sh"
 # shellcheck source=dev-platform/tests/lib/live-lock.sh
 source "$module/tests/lib/live-lock.sh"
 # shellcheck source=dev-platform/tests/lib/image.sh
@@ -205,7 +211,8 @@ service() { cli service show registry --namespace "${2:-$a}" --json | jq -er ".$
 
 unit_active() { systemctl --user is-active --quiet "autark8s-dev-$1-$2.service"; }
 
-listens() { [[ -n $(ss -H -l -n -t "src $1") ]]; }
+# listens <namespace> <address:port>: whether something listens there in a namespace's network.
+listens() { [[ -n $(inside "$1" ss -H -l -n -t "src $2") ]]; }
 
 # other_helper <folder> <arguments...>: the S3 proof's Go program as another user of the workstation, who sees every
 # process and, at /seen, a folder of yours.
@@ -305,9 +312,8 @@ certified() {
   [[ $names == "DNS:registry.$za" && $(grep -c BEGIN "$work/chain.pem") == 3 ]]
 }
 
-# zot_pid [container]: the process of the first namespace's zot; in_zot <command...>: a command in its network.
+# zot_pid [container]: the process of the first namespace's zot.
 zot_pid() { podman container inspect --format '{{.State.Pid}}' "${1:-$container}"; }
-in_zot() { podman unshare nsenter --net="/proc/$(zot_pid)/ns/net" "$@"; }
 
 # pull_soon <image>: whether an image is pulled within 45 seconds.
 pull_soon() {
@@ -315,11 +321,8 @@ pull_soon() {
   pull "$1" && echo "$((SECONDS - began)) seconds" && ((SECONDS - began < 45))
 }
 
-# slowed <time>: delays what zot's network sends, so that each round trip takes that much longer.
-slowed() {
-  local link
-  link=$(in_zot ip -4 route show default | sed 's/.* dev \([^ ]*\).*/\1/') && in_zot tc qdisc replace dev "$link" root netem delay "$1"
-}
+# slowed <time>: delays what the first namespace sends outside, so that each round trip takes that much longer.
+slowed() { inside "$a" tc qdisc replace dev internet root netem delay "$1"; }
 
 # zot_log <seconds>: what the first namespace's zot logged in the last seconds, a JSON object a line.
 zot_log() { journalctl --user --no-pager -o cat -u "$container.service" --since "-$1s" | jq -cR 'fromjson? | objects'; }
@@ -338,22 +341,41 @@ swept() {
   ((times >= $3))
 }
 
-# cut_off: leaves zot's network only the way back to the namespace's range, until the container starts again.
+# cut_off: takes the first namespace's way outside, and reconnected gives it back.
 cut_off() {
-  local via
-  via=$(in_zot ip -4 route show default | sed 's/^default //; s/ proto.*//; s/ metric.*//') || return 1
+  way_out=$(inside "$a" ip -4 route show default | sed 's/ proto.*//; s/ metric.*//')
+  [[ $way_out == default\ * ]] || return 1
   # shellcheck disable=SC2086 # the route's words
-  in_zot ip route add "${a_gateway%.*}.0/24" $via && in_zot ip route del default && in_zot ip route add unreachable default || return 1
-  if [[ -n $(in_zot ip -6 route show default) ]]; then in_zot ip -6 route del default || return 1; fi
-  in_zot ip -6 route add unreachable default
+  inside "$a" ip route del $way_out && inside "$a" ip route add unreachable default
+}
+reconnected() {
+  # shellcheck disable=SC2086 # the route's words
+  inside "$a" ip route del unreachable default && inside "$a" ip route add $way_out
 }
 
-# listens_alone: whether its port is the only one, TCP or UDP, anything listens on in its network.
+# listens_alone: whether its port on the gateway is the only one, TCP or UDP, the first namespace's zot listens on.
 listens_alone() {
   local ports
-  ports=$(in_zot ss -H -l -n -t -u | awk '{ print $1, $5 }') || return 1
+  ports=$(inside "$a" ss -H -l -n -t -u -p | awk -v "pid=pid=$(zot_pid)," 'index($0, pid) { print $1, $5 }') || return 1
   echo "$ports"
-  [[ $(wc -l <<<"$ports") == 1 && $ports == "tcp "*":$port" ]]
+  [[ $ports == "tcp $at" ]]
+}
+
+# take_while_clients: another user listens at the registry's address and on every address of the workstation, while
+# clients connect to it and, to show that the listener takes what comes to it, to the loopback.
+take_while_clients() {
+  local taker answered=0 status
+  other_helper "$work" take 12 "$at" "0.0.0.0:$port" &
+  taker=$!
+  sleep 3
+  for _ in {1..20}; do
+    if [[ $(answer GET /v2/ --max-time 2) == 200 ]]; then answered=$((answered + 1)); fi
+  done
+  timeout 2 bash -c "</dev/tcp/127.0.0.1/$port"
+  wait "$taker"
+  status=$?
+  echo "$answered of 20 connections to $at were answered by the registry"
+  [[ $status == 0 && $answered == 20 ]]
 }
 
 # silent_on_password <what>: whether a place that shows something does not show the first namespace's password.
@@ -419,16 +441,18 @@ wait_until() { while ((SECONDS - short < $1)); do sleep 1; done; }
 # held_by <folder>: the KiB of a repository's blobs, 0 when it is gone.
 held_by() { du -sk "$1/blobs" 2>/dev/null | awk '{ print $1 } END { if (!NR) print 0 }'; }
 
-# starts_alone: whether zot, on the registry's files and with no network but its loopback, serves what it holds.
+# starts_alone: whether zot, on the registry's files and with no network but its loopback, which is given the gateway's
+# address, serves what it holds.
 starts_alone() {
   local etc=$record/services/$a/registry/etc name=registry-live-alone status=1 path
-  podman run --detach --rm --name "$name" --network=none --user=0:0 --read-only --cap-drop=all --security-opt=no-new-privileges --pull=never \
+  podman run --detach --rm --name "$name" --network=none --sysctl=net.ipv4.ip_nonlocal_bind=1 --user=0:0 --read-only --cap-drop=all --security-opt=no-new-privileges --pull=never \
     --volume="$etc:/etc/zot:ro,Z" --volume="$data:/var/lib/registry:Z" --entrypoint=/usr/local/bin/zot-linux-amd64 "$zot_image" serve /etc/zot/config.json || return 1
+  podman unshare nsenter --net="/proc/$(zot_pid "$name")/ns/net" ip address add "${at%:*}/32" dev lo
   for _ in {1..30}; do
     sleep 1
     path=registry.k8s.io/pause/manifests/3.10
     [[ $(podman unshare nsenter --net="/proc/$(zot_pid "$name")/ns/net" curl -sk --max-time 30 -o /dev/null -w '%{http_code}' \
-      -H 'Accept: application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.index.v1+json' "https://127.0.0.1:$port/v2/$path") == 200 ]] \
+      -H 'Accept: application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.index.v1+json' "https://$at/v2/$path") == 200 ]] \
       && status=0 && break
   done
   podman rm --force "$name" >/dev/null
@@ -456,7 +480,7 @@ gone() {
   [[ -z $(systemctl --user list-units --all --no-legend "autark8s-dev-registry-$1.service") ]] || return 1
   ! podman container exists "autark8s-dev-registry-$1" || return 1
   [[ ! -e $record/services/$1/registry ]] || return 1
-  ! listens "$2"
+  ! listens "$1" "$2"
 }
 
 on() {
@@ -481,13 +505,6 @@ store_sums() {
   sha256sum /etc/pki/ca-trust/extracted/pem/{tls,email,objsign}-ca-bundle.pem
 }
 
-networks_left() {
-  local alias
-  for alias in /sys/class/net/a8s*/ifalias; do
-    [[ -r $alias && $(<"$alias") == "autark8s-dev network uid=$UID" ]] && basename "$(dirname "$alias")"
-  done
-}
-
 # images_left: the images pulled through the first namespace's registry that Podman holds, and their IDs.
 images_left() { podman image ls --format '{{.Repository}} {{.ID}}' | grep -F "$host/"; }
 
@@ -496,8 +513,7 @@ left_behind() {
   systemctl --user list-units --all --no-legend --plain 'autark8s-dev-registry-*' 'autark8s-dev-acme-*' 'autark8s-dev-dns-*' 'autark8s-dev-srv-*' | awk '{ print "unit " $1 }'
   podman ps -a --format 'container {{.Names}}' --filter name='^autark8s-dev-'
   networks_left
-  sudo nft list tables | grep 'autark8s_dev_'
-  binding_left
+  links_left
   if [[ -e $binary ]]; then echo "$binary"; fi
   find "$anchors" -name 'autark8s-dev-uid-*'
   if [[ -e $state/state ]]; then echo "$state/state"; fi
@@ -540,7 +556,6 @@ for tool in go git zip oras flux cosign python3 curl jq openssl podman resolvect
   command -v "$tool" >/dev/null || die "$tool is not installed"
 done
 [[ -r /dev/kvm && -w /dev/kvm ]] || die "KVM is not open to you: /dev/kvm"
-[[ $(sysctl -n net.ipv4.ip_forward) == 1 ]] || die "this workstation does not forward IPv4; run: sudo sysctl -w net.ipv4.ip_forward=1"
 take_live_lock
 $replace || refuse_installed
 for unit in autark8s-dev-engined.socket autark8s-dev-engined.service; do
@@ -648,10 +663,12 @@ say "another user of the workstation"
 other_helper "$work" ports "${a_gateway%/*}" >"$work/ports-after"
 check "the gateway answers on the ACME service's port and on $port, and on no other new one" \
   test "$(comm -13 <(sort "$work/ports-before") <(sort "$work/ports-after") | sort -n | paste -sd' ')" = "$port 8443"
-check "zot listens on $port alone in its own network" listens_alone
+check "zot listens on $at alone" listens_alone
 detail
-check "they cannot listen on $at beside it" refused_with "address already in use" other_helper "$work" take "$at"
-check "nor on every address, at its port" refused_with "address already in use" other_helper "$work" take ":$port"
+check "they cannot bind $at" refused_with "cannot assign requested address" other_helper "$work" bind "$at"
+detail
+check "listening there all the same, and on every address, they get none of its connections" take_while_clients
+detail
 check "you can read its configuration" "$state/s3helper" read "$record/services/$a/registry/etc"
 for folder in "$record/services/$a/registry/etc" "$data" "$record"; do
   check "they cannot read ${folder#"${record%/*}"/}" refused_with "permission denied" other_helper "$folder" read /seen
@@ -670,9 +687,9 @@ for place in list journal container unit processes engine configuration; do
 done
 
 say "nothing outside in reach"
-check "its network keeps its way to $a alone" cut_off
-check "it has no way to an address outside" refused_with "No route to host" in_zot ip route get 1.1.1.1
-check "nor over IPv6" refused_with "No route to host" in_zot ip -6 route get 2606:4700::1111
+check "$a loses its way outside" cut_off
+check "it has no way to an address outside" refused_with "No route to host" inside "$a" ip route get 1.1.1.1
+check "nor over IPv6" refused_with "unreachable" inside "$a" ip -6 route get 2606:4700::1111
 for image in "${mirrored[@]}"; do check "podman pulls $image again within 45 seconds" pull_soon "$image"; done
 check "and the one by its digest" pull_soon "$k8s_pinned"
 refuses "an image it does not hold" pull registry.k8s.io/pause:3.9
@@ -680,8 +697,9 @@ check "what was pushed is pulled" as_anyone oras pull --output "$work/pulled" "$
 
 say "restarts"
 run "stop the registry" service stop registry --namespace "$a"
-refuses "it does not listen" listens "$at"
+refuses "it does not listen" listens "$a" "$at"
 check "zot starts and serves a mirrored image with no network" starts_alone
+check "$a has its way outside again" reconnected
 run "start it" service start registry --namespace "$a"
 same_after "after its own restart"
 check "it reaches the mirrored registries again" pull registry.k8s.io/pause:3.9
@@ -698,7 +716,11 @@ check "a round trip takes 0.6 seconds more" slowed 600ms
 check "podman pulls an image it does not hold" pull "$slow_image"
 check "for which one answer took over a minute" answer_took "${slow_image%:*}" 60
 check "its network is as fast as before" slowed 0ms
-check "it holds both tags of pause" test "$(tags registry.k8s.io/pause)" = "3.10 3.9"
+run "stop the DNS service" service stop dns --namespace "$a"
+check "the registry runs on" unit_active registry "$a"
+check "and looks up an image it does not hold" test "$(answer GET /v2/registry.k8s.io/pause/manifests/3.8 --resolve "$host:${a_gateway%/*}" -H 'Accept: */*')" = 200
+run "start the DNS service" service start dns --namespace "$a"
+check "it holds the three tags of pause" test "$(tags registry.k8s.io/pause)" = "3.10 3.8 3.9"
 
 say "what is dropped, with the times shortened"
 check "a signed artifact is pushed" push_signed "$host/scratch/signed:1"
@@ -723,8 +745,8 @@ same_after "after the sweeps"
 gate "the sweeps"
 
 say "its network made again, and its certificate"
-number=$(cli namespace ls --json | jq -er --arg name "$a" '.namespaces[] | select(.name == $name) | .network')
-check "the network is removed behind the engine" as_member curl --silent --fail --unix-socket "$socket" -X DELETE "http://autark8s-dev/v1/networks/$number"
+check "what holds the network is killed behind the engine" end_network "$a"
+refuses "the registry stopped with it" unit_active registry "$a"
 run "namespace up makes it again" namespace up "$a"
 same_after "after its network was made again"
 served=$(serial) before=$(zot_pid)
