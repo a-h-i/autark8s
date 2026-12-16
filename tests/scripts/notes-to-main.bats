@@ -4,7 +4,8 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Tests for scripts/notes-to-main, in a clone of a bare origin with a main and a release/v0.0
-# whose tags v0.0.4 and v0.0.5-rc.1 carry their notes. A stub `gh` answers `gh pr list` with
+# whose tags v0.0.4 and v0.0.5-rc.1 carry their notes. Patch v0.0.4 collected the note files fix-a and fix-c;
+# main has fix-a and other, but not fix-c. A stub `gh` answers `gh pr list` with
 # the JSON of $GH_PRS (none by default), and for `gh pr create` records its arguments in $GH_LOG
 # and prints a pull request's URL, or fails as gh does when GH_FAIL is set.
 
@@ -38,22 +39,34 @@ STUB
   cd "$BATS_TEST_TMPDIR/seed" || return 1
   mkdir -p docs/releases
   echo "# v0.0.3" >docs/releases/v0.0.3.md
-  echo "## Fixed" >docs/releases/next.md
   git add docs
   git commit --quiet -m base
   git tag v0.0.3
   git switch --quiet -c release/v0.0
+  mkdir -p docs/releases/unreleased
+  echo "component: Fixed" >docs/releases/unreleased/fix-a.yaml
+  git add docs
+  git commit --quiet -m "A fix"
+  echo "component: Fixed" >docs/releases/unreleased/fix-c.yaml
+  git add docs
+  git commit --quiet -m "Another fix"
+  git rm --quiet docs/releases/unreleased/fix-a.yaml docs/releases/unreleased/fix-c.yaml
   printf '# v0.0.4\n\n## Fixed\n\n- the patch\n' >docs/releases/v0.0.4.md
   git add docs
   git commit --quiet -m "Prepare v0.0.4"
   git tag v0.0.4
+  mkdir -p docs/releases/unreleased
+  echo "component: Fixed" >docs/releases/unreleased/fix-b.yaml
   printf '# v0.0.5\n' >docs/releases/v0.0.5.md
   git add docs
   git commit --quiet -m "Prepare v0.0.5"
   git tag v0.0.5-rc.1
   git switch --quiet main
   echo "a feature" >feature
-  git add feature
+  mkdir -p docs/releases/unreleased
+  echo "component: Fixed" >docs/releases/unreleased/fix-a.yaml
+  echo "component: Added" >docs/releases/unreleased/other.yaml
+  git add feature docs
   git commit --quiet -m "main after the base"
   git push --quiet origin main release/v0.0 --tags
 
@@ -65,15 +78,16 @@ STUB
 # origin <git args>: runs git in the bare origin.
 origin() { git -C "$BATS_TEST_TMPDIR/origin.git" "$@"; }
 
-@test "pushes one commit on main's tip that adds the tag's notes, and opens a pull request into main" {
+@test "pushes one commit on main's tip that adds the tag's notes and deletes the note files the patch collected, and opens a pull request into main" {
   run "$repo/scripts/notes-to-main" v0.0.4
   [ "$status" -eq 0 ]
   [ "$output" = https://github.com/a-h-i/autark8s/pull/300 ]
   [ "$(origin rev-parse release-notes/v0.0.4^)" = "$(origin rev-parse main)" ]
-  [ "$(origin diff --name-status main release-notes/v0.0.4)" = "A	docs/releases/v0.0.4.md" ]
+  [ "$(origin diff --name-status main release-notes/v0.0.4)" = "$(printf 'D\tdocs/releases/unreleased/fix-a.yaml\nA\tdocs/releases/v0.0.4.md')" ]
+  origin cat-file -e release-notes/v0.0.4:docs/releases/unreleased/other.yaml
   [ "$(origin show release-notes/v0.0.4:docs/releases/v0.0.4.md)" = "$(git show v0.0.4:docs/releases/v0.0.4.md)" ]
   [ "$(sed -n 1,6p "$GH_LOG" | paste -sd' ' -)" = "--base main --head release-notes/v0.0.4 --title docs(release): add the notes of v0.0.4" ]
-  grep -qF 'drops from `docs/releases/next.md` the lines v0.0.4 carries' "$GH_LOG"
+  grep -qF 'deletes from `docs/releases/unreleased` the note files v0.0.4 collected' "$GH_LOG"
   grep -qF 'released from `release/v0.0`' "$GH_LOG"
 }
 
