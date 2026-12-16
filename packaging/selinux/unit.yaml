@@ -1,0 +1,2 @@
+# The distributions of packaging/distributions.yaml its packages are built for.
+distributions: [alma, fedora]

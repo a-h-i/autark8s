@@ -8,8 +8,9 @@
 # The caller sets HOST_VM_STATE, and calls repo_serve and repo_build from its own shell, never from a subshell.
 #   repo_serve             serves $HOST_VM_STATE/rpm over HTTP on a free port of the loopback, which the VM
 #                          reaches at 10.0.2.2; the server ends when the calling script does, however it ends
-#   repo_build <name>      builds the packages of $HOST_VM_STATE/tree-<name> (make -C selinux rpm), and makes
-#                          rpm/<name> a repository of them, signed with the run's key (selinux/publish)
+#   repo_build <name>      builds the packages of $HOST_VM_STATE/tree-<name> (packaging/build-unit; in a tree from
+#                          before it, make -C selinux rpm), and makes rpm/<name> a repository of them, signed
+#                          with the run's key (that tree's publish)
 #   repo_use <name>        the server now gives that tree's packages, and prints the options that point a
 #                          playbook at them (autark8s_repo_url and autark8s_repo_key); for a tree
 #                          repo_build built nothing for, it prints nothing. Every tree's packages are at
@@ -21,9 +22,9 @@
 #   repo_stop              stops the server and forgets the key
 # The key is made for the run in the build-tools image: an ed25519 signing subkey, as the real one is. Its
 # secret part is only ever in this shell's memory; its public part is $HOST_VM_STATE/rpm-key.pub.
-# gpg now and then writes a key or a signature that rpm and dnf on AlmaLinux refuse and gpg accepts. selinux/publish
-# checks them with selinux/verify-repo; when it refuses, the key (if this call made it) and the signing are made again.
-# Needs make, setpriv, and podman or docker (images/alma-build-tools/run).
+# gpg now and then writes a key or a signature that rpm and dnf on AlmaLinux refuse and gpg accepts. publish
+# checks them with verify-repo; when it refuses, the key (if this call made it) and the signing are made again.
+# Needs make for a tree from before packaging/build-unit, setpriv, and podman or docker (images/alma-build-tools/run).
 
 repo_key=''
 repo_pid=''
@@ -67,19 +68,23 @@ repo_make_key() {
 
 repo_build() {
   local name=$1 tree=$HOST_VM_STATE/tree-$1 target=$HOST_VM_STATE/rpm/$1 log=$HOST_VM_STATE/repo-$1.log attempt=$HOST_VM_STATE/repo-$1.attempt made=''
+  local build=(packaging/build-unit --with-needs alma 10 host) publish=(packaging/publish alma 10) out=packaging/build
+  if [[ ! -x $tree/packaging/build-unit ]]; then
+    build=(make -C selinux rpm DIST=alma) publish=(selinux/publish alma) out=selinux/build
+  fi
   vm_say "building a host's packages from the tree $name, signed with a key made for this run"
   [[ -n $repo_key ]] || made=1
-  if ! make -C "$tree/selinux" rpm DIST=alma >"$log" 2>&1; then
+  if ! (cd "$tree" && "${build[@]}") >"$log" 2>&1; then
     tail -n 40 "$log" >&2
     vm_die "can't build the packages of the tree $name ($log)"
   fi
-  mkdir -p "$tree/selinux/build"
+  mkdir -p "$tree/$out"
   for _ in 1 2 3 4 5; do
     [[ -n $repo_key ]] || repo_make_key "$tree"
-    cp "$HOST_VM_STATE/rpm-key.pub" "$tree/selinux/build/run-key.pub"
-    rm -rf "$target" "$tree/selinux/build/publish"
+    cp "$HOST_VM_STATE/rpm-key.pub" "$tree/$out/run-key.pub"
+    rm -rf "$target" "$tree/$out/publish"
     mkdir -p "$target"
-    if (cd "$tree" && RPM_SIGNING_KEY=$repo_key PUBLISH_KEY=selinux/build/run-key.pub PUBLISH_TARGET=$target selinux/publish alma) >"$attempt" 2>&1; then
+    if (cd "$tree" && RPM_SIGNING_KEY=$repo_key PUBLISH_KEY=$out/run-key.pub PUBLISH_TARGET=$target "${publish[@]}") >"$attempt" 2>&1; then
       cat "$attempt" >>"$log"
       compgen -G "$target/almalinux/*/x86_64/repodata/repomd.xml.asc" >/dev/null \
         || vm_die "the tree $name made no signed repository ($log)"

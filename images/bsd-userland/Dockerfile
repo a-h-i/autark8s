@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1.29
 # A BSD userland, to run the static checks and the script tests with BSD tools,
 # as they run on macOS, and Chimera's bash 5. Chimera Linux's userland is
 # FreeBSD's (chimerautils); its libc is musl.

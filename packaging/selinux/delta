@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# What this checkout changes in the policy, against a git ref: sediff between the
+# release's policy with REF's modules and with this checkout's.
+# Usage: packaging/selinux/delta REF [DIST [RELEASE]]
+#
+# DIST is alma (the default) or fedora; RELEASE defaults to the first packaging/distributions.yaml lists for it. Each side is built with its own tree's
+# Makefile and build-tools image, so a change of release shows too. Writes
+# packaging/selinux/build/delta-<DIST><RELEASE>.txt and prints its path. When REF has no
+# packaging/selinux/Makefile, there is nothing to compare: it prints nothing.
+set -euo pipefail
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+repo=$(cd -- "$here/../.." && pwd -P)
+[[ $# -ge 1 && $# -le 3 ]] || {
+  echo "usage: packaging/selinux/delta REF [DIST [RELEASE]]" >&2
+  exit 2
+}
+ref=$1
+dist=${2:-alma}
+release=${3:-$(cd "$repo" && packaging/releases selinux | sed -n "s/^$dist //p" | head -n 1)}
+
+# REF's tree, under build/ so the image's mount of this checkout reaches it.
+base=$here/build/base
+cleanup() {
+  git -C "$repo" worktree remove --force "$base" 2>/dev/null || true
+}
+cleanup
+trap cleanup EXIT
+mkdir -p "$here/build"
+git -C "$repo" worktree add --quiet --detach "$base" "$ref"
+[[ -f $base/packaging/selinux/Makefile ]] || exit 0
+
+make -C "$base/packaging/selinux" diff DIST="$dist" RELEASE="$release" >&2
+make -C "$here" diff DIST="$dist" RELEASE="$release" >&2
+
+policy() {
+  local found=("$1/build/$dist$release"/with/policy.*)
+  [[ -f ${found[0]} ]] || {
+    echo "no policy built in $1/build for $dist $release" >&2
+    exit 1
+  }
+  echo "${found[0]#"$repo"/}"
+}
+old=$(policy "$base/packaging/selinux")
+new=$(policy "$here")
+out=$here/build/delta-$dist$release.txt
+"$repo/images/$dist-build-tools/run" --release "$release" sediff "$old" "$new" >"$out"
+echo "$out"

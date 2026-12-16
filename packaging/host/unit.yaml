@@ -1,0 +1,4 @@
+# The distributions of packaging/distributions.yaml its package is built for.
+distributions: [alma, fedora]
+# The units whose packages its test needs: autark8s-host requires them.
+needs: [selinux, libvirt-exporter, smartctl-exporter]

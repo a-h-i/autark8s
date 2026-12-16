@@ -3,14 +3,14 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for selinux/verify-repo, run in the AlmaLinux build-tools image on a tree that selinux/sign-repo
+# Tests for packaging/verify-repo, run in the AlmaLinux build-tools image on a tree that packaging/sign-repo
 # signed with a key made for the run.
 
 setup_file() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   command -v podman >/dev/null || command -v docker >/dev/null || return 0
   # The image mounts the checkout only, so the fixture lives under it.
-  fixture=$(mktemp -d "$repo/selinux/build/verify-repo-test.XXXXXX" 2>/dev/null || { mkdir -p "$repo/selinux/build" && mktemp -d "$repo/selinux/build/verify-repo-test.XXXXXX"; })
+  fixture=$(mktemp -d "$repo/packaging/build/verify-repo-test.XXXXXX" 2>/dev/null || { mkdir -p "$repo/packaging/build" && mktemp -d "$repo/packaging/build/verify-repo-test.XXXXXX"; })
   echo "$fixture" >"$BATS_FILE_TMPDIR/fixture"
   # shellcheck disable=SC2016
   "$repo/images/alma-build-tools/run" bash -c '
@@ -36,7 +36,7 @@ SPEC
     rpmbuild -bb --define "_topdir $fixture/rpmbuild" "$fixture/pkg.spec" >/dev/null
     mkdir -p "$fixture/tree"
     cp "$fixture"/rpmbuild/RPMS/noarch/*.rpm "$fixture/tree/"
-    selinux/sign-repo "$fixture/tree" "$fixture"/tree/*.rpm
+    packaging/sign-repo "$fixture/tree" "$fixture"/tree/*.rpm
   ' bash "/src/${fixture#"$repo"/}" >"$BATS_FILE_TMPDIR/fixture.log" 2>&1 || {
     cat "$BATS_FILE_TMPDIR/fixture.log" >&2
     return 1
@@ -57,7 +57,7 @@ setup() {
 }
 
 verify() { # TREE KEY, as paths under the checkout
-  run "$repo/images/alma-build-tools/run" selinux/verify-repo "${1#"$repo"/}" "${2#"$repo"/}"
+  run "$repo/images/alma-build-tools/run" packaging/verify-repo "${1#"$repo"/}" "${2#"$repo"/}"
 }
 
 @test "a tree signed with the key is accepted, and the check leaves nothing in the tree" {

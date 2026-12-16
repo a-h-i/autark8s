@@ -3,34 +3,40 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Install, upgrade and erase the policy's packages `make rpm` and `make rpm-next` built, as root in
-# the distribution's build-tools image, and check the policy store after each step.
-# Usage: selinux/test-rpm DIST, from the repository's root; `make test-rpm` runs it. It installs
+# Install, upgrade and erase the policy's packages packaging/build-unit built, as root in
+# the distribution's build-tools image, to the same packages one Release on (packaging/build-rpm --next), and check the policy store after each step.
+# Usage: packaging/selinux/test DIST RELEASE, from the repository's root; packaging/check-unit runs it. It installs
 # smartmontools from the image's repositories.
 #
-# The expected modules, port labels and file labels are read from selinux/: each .te and
+# The expected modules, port labels and file labels are read from packaging/selinux/: each .te and
 # .cil is a module at priority 200, each .cil's portcon a port label, each .fc line a file
 # label, and the label a scriptlet sets on smartctl. SELinux is off in a container, so the
 # scriptlets relabel no file: only a host shows that.
 set -euo pipefail
-[[ $# -eq 1 ]] || {
-  echo "usage: selinux/test-rpm alma|fedora" >&2
+[[ $# -eq 2 ]] || {
+  echo "usage: packaging/selinux/test DIST RELEASE" >&2
   exit 2
 }
-dist=$1
-rpms=(selinux/build/"$dist"*/rpm/RPMS/noarch/autark8s-selinux*.rpm)
-next=(selinux/build/"$dist"*/rpm-next/RPMS/noarch/autark8s-selinux*.rpm)
-[[ -f ${rpms[0]} && -f ${next[0]} ]] || {
-  echo "no packages built for $dist: run make rpm rpm-next" >&2
+dist="$1 $2"
+rpms=(packaging/selinux/build/"$1$2"/rpm/RPMS/noarch/autark8s-selinux*.rpm)
+[[ -f ${rpms[0]} ]] || {
+  echo "no packages built for $dist: run packaging/build-unit $dist selinux" >&2
   exit 1
 }
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+packaging/build-rpm --next selinux "$work" >"$work.log" 2>&1 || {
+  cat "$work.log" >&2
+  exit 1
+}
+next=("$work"/RPMS/noarch/autark8s-selinux*.rpm)
 contexts=/etc/selinux/targeted/contexts/files/file_contexts
 
-modules=$(for f in selinux/*.te selinux/*.cil; do basename "${f%.*}"; done | sort)
+modules=$(for f in packaging/selinux/*.te packaging/selinux/*.cil; do basename "${f%.*}"; done | sort)
 # protocol port type, from each .cil's portcon.
-ports=$(sed -nE 's/^\(portcon ([a-z]+) ([0-9]+) \(system_u object_r ([a-z0-9_]+) .*/\1 \2 \3/p' selinux/*.cil)
+ports=$(sed -nE 's/^\(portcon ([a-z]+) ([0-9]+) \(system_u object_r ([a-z0-9_]+) .*/\1 \2 \3/p' packaging/selinux/*.cil)
 # path type, from each .fc line.
-files=$(sed -nE 's/^([^#[:space:]]+)[[:space:]].*gen_context\(system_u:object_r:([a-z0-9_]+),s0\).*/\1 \2/p' selinux/*.fc)
+files=$(sed -nE 's/^([^#[:space:]]+)[[:space:]].*gen_context\(system_u:object_r:([a-z0-9_]+),s0\).*/\1 \2/p' packaging/selinux/*.fc)
 # The label the smartctl-exporter subpackage sets with semanage, over the distribution's.
 local_files='/usr/bin/smartctl autark8s_smartctl_exec_t'
 

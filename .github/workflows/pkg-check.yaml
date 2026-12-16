@@ -1,0 +1,51 @@
+name: pkg-check
+# Builds, lints and tests one unit's packages (packaging/check-unit) for each release it is built for
+# (packaging/releases). Each unit's own check, <unit>-pkg-check.yaml, calls it. The packages are kept as an artifact.
+on:
+  workflow_call:
+    inputs:
+      unit:
+        description: The unit's folder in packaging/.
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  releases:
+    runs-on: ubuntu-latest
+    outputs:
+      releases: ${{ steps.list.outputs.releases }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: list
+        env:
+          UNIT: ${{ inputs.unit }}
+        run: |
+          releases=$(packaging/releases --json "$UNIT")
+          echo "releases=$releases" >> "$GITHUB_OUTPUT"
+  check:
+    needs: releases
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.releases.outputs.releases) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build, lint and test
+        env:
+          IMAGE_RUNTIME: docker
+          UNIT: ${{ inputs.unit }}
+          DIST: ${{ matrix.dist }}
+          RELEASE: ${{ matrix.release }}
+        run: packaging/check-unit "$UNIT" "$DIST" "$RELEASE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: ${{ inputs.unit }}-${{ matrix.dist }}${{ matrix.release }}
+          path: packaging/${{ inputs.unit }}/build/*/rpm/RPMS/*/*.rpm
+          if-no-files-found: ignore

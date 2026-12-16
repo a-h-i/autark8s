@@ -128,7 +128,7 @@
     {
       "customType": "regex",
       "description": "The smartctl exporter's package, and the checksum of upstream's tarball it repackages",
-      "managerFilePatterns": ["/^packaging/autark8s-smartctl-exporter\\.spec$/"],
+      "managerFilePatterns": ["/^packaging/smartctl-exporter/autark8s-smartctl-exporter\\.spec$/"],
       "matchStrings": ["%global tag (?<currentValue>v\\S+)\\n%global tarball_sha256 (?<currentDigest>[a-f0-9]{64})"],
       "depNameTemplate": "prometheus-community/smartctl_exporter",
       "datasourceTemplate": "github-release-attachments"
@@ -136,7 +136,7 @@
     {
       "customType": "regex",
       "description": "The libvirt exporter's package, and the checksum of upstream's tarball it repackages",
-      "managerFilePatterns": ["/^packaging/autark8s-libvirt-exporter\\.spec$/"],
+      "managerFilePatterns": ["/^packaging/libvirt-exporter/autark8s-libvirt-exporter\\.spec$/"],
       "matchStrings": ["%global tag (?<currentValue>v\\S+)\\n%global tarball_sha256 (?<currentDigest>[a-f0-9]{64})"],
       "depNameTemplate": "inovex/prometheus-libvirt-exporter",
       "datasourceTemplate": "github-release-attachments"
@@ -218,10 +218,10 @@
       "dependencyDashboardApproval": true
     },
     {
-      "description": "Fedora's registry tags the next release while it is still Rawhide: its PR only when asked for by name",
-      "matchDepNames": ["registry.fedoraproject.org/fedora"],
+      "description": "A new major release of a build-tools image's distribution is a base of its own beside the others, with its line in packaging/distributions.yaml: no pull request",
+      "matchFileNames": ["images/*-build-tools/Dockerfile"],
       "matchUpdateTypes": ["major"],
-      "dependencyDashboardApproval": true
+      "enabled": false
     },
     {
       "description": "The clusters' Kubernetes version, the kube-apiserver image the Talos validation runs, and kubectl: one pull request",

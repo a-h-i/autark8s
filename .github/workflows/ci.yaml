@@ -1,7 +1,8 @@
 name: ci
 # A pull request's checks, behind one result for the branch rules to require: `gate`. It runs check, and
-# each other workflow below whose `on.push.paths` match a file the pull request changes, or all of them
-# when this file changes; a workflow it skips counts as passed. On main each workflow runs on its own push.
+# each other workflow below whose paths match a file the pull request changes (scripts/changed-workflows), or all of
+# them when this file or that script changes; a workflow it skips counts as passed. On main each workflow runs on its
+# own push, and rpm-publish.yaml calls the packages' checks.
 on:
   pull_request:
 permissions:
@@ -16,7 +17,10 @@ jobs:
     outputs:
       go-unit: ${{ steps.match.outputs.go-unit }}
       python-unit: ${{ steps.match.outputs.python-unit }}
-      selinux: ${{ steps.match.outputs.selinux }}
+      selinux-pkg-check: ${{ steps.match.outputs.selinux-pkg-check }}
+      host-pkg-check: ${{ steps.match.outputs.host-pkg-check }}
+      libvirt-exporter-pkg-check: ${{ steps.match.outputs.libvirt-exporter-pkg-check }}
+      smartctl-exporter-pkg-check: ${{ steps.match.outputs.smartctl-exporter-pkg-check }}
       host-vm: ${{ steps.match.outputs.host-vm }}
       images: ${{ steps.match.outputs.images }}
       install-vm: ${{ steps.match.outputs.install-vm }}
@@ -26,35 +30,14 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
-      # GitHub's paths semantics: a file matches when the last pattern that matches it has no `!`.
       - name: The workflows whose paths the pull request changes
         id: match
         run: |
-          changed=$(git diff --name-only HEAD^1 HEAD)
-          for workflow in go-unit python-unit selinux host-vm images install-vm; do
-            run=false
-            if grep -qx .github/workflows/ci.yaml <<< "$changed"; then
-              run=true
-            else
-              mapfile -t patterns < <(yq '.on.push.paths[]' ".github/workflows/$workflow.yaml")
-              while IFS= read -r file; do
-                hit=false
-                for pattern in "${patterns[@]}"; do
-                  # shellcheck disable=SC2254 # The patterns are globs.
-                  case $pattern in
-                    '!'*) case $file in ${pattern#!}) hit=false ;; esac ;;
-                    *) case $file in $pattern) hit=true ;; esac ;;
-                  esac
-                done
-                if [[ $hit == true ]]; then
-                  run=true
-                  break
-                fi
-              done <<< "$changed"
-            fi
-            echo "$workflow: $run" >> "$GITHUB_STEP_SUMMARY"
-            echo "$workflow=$run" >> "$GITHUB_OUTPUT"
-          done
+          scripts/changed-workflows --all-on .github/workflows/ci.yaml --all-on scripts/changed-workflows HEAD^1 \
+            go-unit python-unit selinux-pkg-check host-pkg-check libvirt-exporter-pkg-check smartctl-exporter-pkg-check \
+            host-vm images install-vm > matched
+          cat matched >> "$GITHUB_OUTPUT"
+          sed 's/^/- /' matched | tee -a "$GITHUB_STEP_SUMMARY"
   check:
     uses: ./.github/workflows/check.yaml
   go-unit:
@@ -71,10 +54,22 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-  selinux:
+  selinux-pkg-check:
     needs: changes
-    if: needs.changes.outputs.selinux == 'true'
-    uses: ./.github/workflows/selinux.yaml
+    if: needs.changes.outputs.selinux-pkg-check == 'true'
+    uses: ./.github/workflows/selinux-pkg-check.yaml
+  host-pkg-check:
+    needs: changes
+    if: needs.changes.outputs.host-pkg-check == 'true'
+    uses: ./.github/workflows/host-pkg-check.yaml
+  libvirt-exporter-pkg-check:
+    needs: changes
+    if: needs.changes.outputs.libvirt-exporter-pkg-check == 'true'
+    uses: ./.github/workflows/libvirt-exporter-pkg-check.yaml
+  smartctl-exporter-pkg-check:
+    needs: changes
+    if: needs.changes.outputs.smartctl-exporter-pkg-check == 'true'
+    uses: ./.github/workflows/smartctl-exporter-pkg-check.yaml
   host-vm:
     needs: changes
     if: needs.changes.outputs.host-vm == 'true'
@@ -92,7 +87,18 @@ jobs:
     uses: ./.github/workflows/install-vm.yaml
   gate:
     if: always()
-    needs: [changes, check, go-unit, python-unit, selinux, host-vm, images, install-vm]
+    needs:
+      - changes
+      - check
+      - go-unit
+      - python-unit
+      - selinux-pkg-check
+      - host-pkg-check
+      - libvirt-exporter-pkg-check
+      - smartctl-exporter-pkg-check
+      - host-vm
+      - images
+      - install-vm
     runs-on: ubuntu-latest
     steps:
       - name: Every job passed or was skipped
