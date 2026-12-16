@@ -2,6 +2,8 @@
 
 **Goal:** end-to-end tests and development environments for autark8s on a workstation, with practically no limit on how closely they simulate a real environment. For local development and testing, not for CI.
 
+**Where it runs:** a Linux workstation, the only supported platform.
+
 **It is also the sandbox:** the way someone evaluating autark8s tries it on a workstation, with a project of their own whose hosts are small.
 
 **Where it lives:** `dev-platform/`, a top-level folder. [dev-platform/README.md](../../../dev-platform/README.md) describes what exists and how to install and run it.

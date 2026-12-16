@@ -652,6 +652,14 @@ From the nightly security audit of 2026-12-11. Each was recorded as known and le
 - **Decided (Ahmed):** a hook is never skipped with `--no-verify`. On the shared test laptop the pre-push hook is turned off for the user by the git config key `autark8s.prePush`, value `off` (#396), and CI is relied on: workers there run the check that covers their change, push, and read the pull request's checks before they report. Commits are not rewritten, unpushed ones included. (2026-12-13)
 - **Why:** see findings.md, "The shared test laptop". CI runs the same checks on every pull request.
 
+### A Linux workstation is the only supported platform
+
+- **Decided (Ahmed):** the dev platform runs on a Linux workstation and nowhere else. macOS is not supported, though an autark8s project's workstation may be one. (2026-12-16)
+- **Why:** it is built from what only Linux has: a network namespace for each user and a veth link to it, rootless Podman with pasta, QEMU with KVM, and systemd for the daemon, each user's engine and every server and service. A port would be a second implementation.
+- **Rejected:**
+  - **A Linux VM on the Mac that holds the whole dev platform:** its servers need nested virtualisation, and Apple Silicon needs arm64 builds of the package and of every pinned image, which are x86_64.
+  - **The CLI on the Mac, the engine on a Linux machine:** the namespace's names and addresses are not reachable from the Mac, so its clusters are used from the Linux machine anyway.
+
 ### The dev platform is installed from an RPM, or from source
 
 - **Decided (Ahmed):** the dev platform gets a package installer: an RPM, and a method from source. Where it is installed from the package, the system keeps it up to date. (2026-12-14; part of Q12)
