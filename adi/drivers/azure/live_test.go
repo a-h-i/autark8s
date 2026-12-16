@@ -14,6 +14,7 @@ import (
 	"maps"
 	"os"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -50,6 +51,17 @@ func TestLiveOnTheFakes(t *testing.T) {
 	t.Run("live", func(t *testing.T) { live(t, c.transport(), account(t)) })
 	if len(c.zones) != 0 || len(c.assignments) != 0 {
 		t.Errorf("%d zones and %d role assignments are left", len(c.zones), len(c.assignments))
+	}
+}
+
+func TestLiveDeletesWhatAKilledRunLeft(t *testing.T) {
+	old, recent := liveZone(time.Now().Add(-2*time.Hour)), liveZone(time.Now().Add(-30*time.Minute))
+	c := newCloud(old, "new."+old, recent, "adi-live-mine.invalid", "x-"+old, zone)
+	c.assign(groupID+"/providers/Microsoft.Network/dnszones/"+old, principal, zoneContributor)
+	t.Run("live", func(t *testing.T) { live(t, c.transport(), account(t)) })
+	got, want := slices.Sorted(maps.Keys(c.zones)), slices.Sorted(slices.Values([]string{recent, "adi-live-mine.invalid", "x-" + old, zone}))
+	if !slices.Equal(got, want) || len(c.assignments) != 0 {
+		t.Errorf("got the zones %v and %d role assignments, want %v and none", got, len(c.assignments), want)
 	}
 }
 
@@ -92,9 +104,10 @@ func live(t *testing.T, transport policy.Transporter, account *adiv1.Provider) {
 	p := openProvider(t, d, account)
 	principal := ownPrincipal(t, transport, account)
 
-	zone := fmt.Sprintf("adi-live-%s.invalid", strings.ToLower(rand.Text()[:12]))
+	zone := liveZone(time.Now())
 	conn := &stopwatch{ClientConnInterface: client.InProcess(d), took: map[string][]time.Duration{}}
 	t.Cleanup(func() { conn.report(t) })
+	sweep(t, p, conn, account)
 	for _, name := range []string{zone, "new." + zone} {
 		t.Cleanup(func() { deleteZone(t, conn, account, name) })
 	}
@@ -110,6 +123,19 @@ func live(t *testing.T, transport policy.Transporter, account *adiv1.Provider) {
 		})
 	})
 	t.Run("a grant from someone else", func(t *testing.T) { foreignGrant(t, p, conn, account, zone, principal) })
+}
+
+const (
+	// made is how a zone's name says when it was made, as Azure does not.
+	made = "20060102-150405"
+	// leftover is longer than a live run takes.
+	leftover = time.Hour
+)
+
+var liveName = regexp.MustCompile(`^(?:new\.)?adi-live-(\d{8}-\d{6})-[a-z0-9]+\.invalid$`)
+
+func liveZone(at time.Time) string {
+	return fmt.Sprintf("adi-live-%s-%s.invalid", at.UTC().Format(made), strings.ToLower(rand.Text()[:12]))
 }
 
 func openProvider(t *testing.T, d sdk.Driver, account *adiv1.Provider) *provider {
@@ -151,6 +177,37 @@ func ownPrincipal(t *testing.T, transport policy.Transporter, account *adiv1.Pro
 		t.Fatal("the access token names no object id")
 	}
 	return claims.ObjectID
+}
+
+// sweep deletes the zones that killed runs left, and the role assignments on them.
+func sweep(t *testing.T, p *provider, conn grpc.ClientConnInterface, account *adiv1.Provider) {
+	t.Helper()
+	for pager := p.zones.NewListByResourceGroupPager(p.ResourceGroup, nil); pager.More(); {
+		page, err := pager.NextPage(t.Context())
+		if err != nil {
+			t.Fatal(failed(err, "listing the zones"))
+		}
+		for _, found := range page.Value {
+			name := liveName.FindStringSubmatch(value(found.Name))
+			if name == nil {
+				continue
+			}
+			if at, err := time.Parse(made, name[1]); err != nil || time.Since(at) < leftover {
+				continue
+			}
+			t.Logf("deleting %s, which an earlier run left", name[0])
+			assignments, err := p.assignments(t.Context(), name[0], value(found.ID))
+			if err != nil {
+				t.Error(err)
+			}
+			for _, assignment := range assignments {
+				if _, err := p.roles.DeleteByID(t.Context(), strings.TrimPrefix(value(assignment.ID), "/"), nil); err != nil {
+					t.Errorf("the role assignment %s is left: %v", value(assignment.ID), err)
+				}
+			}
+			deleteZone(t, conn, account, name[0])
+		}
+	}
 }
 
 // deleteZone works after a failed test too, whose context has ended.

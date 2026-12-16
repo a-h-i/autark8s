@@ -148,6 +148,17 @@ func (c *cloud) zonesServer() dnsfake.ZonesServer {
 			response.SetResponse(http.StatusCreated, armdns.ZonesClientCreateOrUpdateResponse{Zone: c.describe(zone)}, nil)
 			return
 		},
+		NewListByResourceGroupPager: func(string, *armdns.ZonesClientListByResourceGroupOptions) (response azfake.PagerResponder[armdns.ZonesClientListByResourceGroupResponse]) {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			response.AddPage(http.StatusOK, armdns.ZonesClientListByResourceGroupResponse{}, nil)
+			for zone := range c.zones {
+				response.AddPage(http.StatusOK, armdns.ZonesClientListByResourceGroupResponse{
+					ZoneListResult: armdns.ZoneListResult{Value: []*armdns.Zone{to.Ptr(c.describe(zone))}},
+				}, nil)
+			}
+			return
+		},
 		BeginDelete: func(_ context.Context, _, zone string, _ *armdns.ZonesClientBeginDeleteOptions) (response azfake.PollerResponder[armdns.ZonesClientDeleteResponse], failure azfake.ErrorResponder) {
 			status, code, leave := c.enter("", true)
 			defer leave()
