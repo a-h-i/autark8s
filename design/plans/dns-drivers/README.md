@@ -59,7 +59,8 @@ As in CSI, where a driver without snapshots or volume expansion still serves vol
 ### Shipped in tree
 
 - The ADI spec, and a conformance test any driver can run against itself.
-- Drivers for RFC 2136, Azure DNS, Route 53 and Google Cloud DNS. The cloud drivers are Go on each cloud's own SDK; RFC 2136 uses a Go DNS library. RFC 2136 can't create zones over the protocol, so that driver declares no zone capability unless its settings give it another way.
+- Drivers for RFC 2136, Azure DNS, Route 53 and Google Cloud DNS. The cloud drivers are Go on each cloud's own SDK; RFC 2136 uses a Go DNS library.
+- **Each driver is a Go executable over exec and JSON.** The spec keeps the transport apart from the operations, so a long-running driver over gRPC (as OpenTofu's providers run) can replace exec if spike 0 shows a call per minute is too costly, with the operations unchanged. RFC 2136 can't create zones over the protocol, so that driver declares no zone capability unless its settings give it another way.
 
 ## A cluster's names
 
@@ -162,9 +163,11 @@ Steps 1 to 3 finish before `cluster bootstrap`, which reaches the API by its nam
 
 external-dns and cert-manager reach DNS through the same drivers `sync` uses. The platform ships a bridge image with the drivers in it:
 
-- **For external-dns,** the bridge is its webhook provider: external-dns's own records turn into `records-list` and `records-apply` calls.
-- **For cert-manager,** the bridge is a DNS-01 webhook solver: a challenge turns into a TXT record through `records-apply`, removed after.
+- **For external-dns,** the bridge is its webhook provider, as a sidecar on `localhost` in each external-dns pod: external-dns's records turn into `records-list` and `records-apply` calls. The webhook protocol has no authentication, so it is never exposed beyond the pod.
+- **For cert-manager,** the bridge is a small RFC 2136 server, one Deployment for the cluster. cert-manager's own `rfc2136` solver sends it the challenge's TXT record with a TSIG key named after the provider; the bridge writes it through that provider's driver, for any driver, and refuses a zone that isn't the provider's. The TSIG secret is generated per cluster and provider; cert-manager never sees a cloud credential.
 - **Each runs the provider's driver** with its settings and the cluster's writer secret for that provider. Neither tool, nor the CLI, reads the secret's shape: only the driver does.
+- **Not an operator:** no custom resources and no control loop of its own. external-dns and cert-manager stay the controllers; each call to the bridge becomes one or two driver runs.
+- **No aggregated API:** cert-manager's webhook solver would need one, and while it is down every client listing the API groups is affected (namespace deletion waits, and possibly Helm). The webhook solver is the fallback if the RFC 2136 route fails.
 
 So the generated config is the same for every driver:
 
@@ -176,7 +179,7 @@ external-dns:
   domainFilters: [ci.infra.example.com, dev.example.com]
   txtOwnerId: ci-main # instances and clusters never claim each other's records
 cert-manager:
-  solver: { webhook: adi, provider: main, zones: [ci.infra.example.com, dev.example.com] }
+  solver: { rfc2136: adi-bridge, tsigKeyName: main, zones: [ci.infra.example.com, dev.example.com] }
 ```
 
 - **external-dns runs once per provider** the cluster writes to; the cluster gets a second instance only when it adds a zone at a second provider.
@@ -196,7 +199,7 @@ The dry run shows each fallback; `check` refuses only what has none.
 
 ## Spikes
 
-0. **The bridge:** an exec driver behind external-dns's webhook provider and behind cert-manager's webhook solver, on the dev platform with the RFC 2136 driver. What each needs to run (a sidecar, an aggregated API), and what happens when the driver fails.
+0. **The bridge:** an exec driver behind external-dns's webhook provider, and behind cert-manager's `rfc2136` solver through the bridge's RFC 2136 server, against a DNS server and a test ACME server. What a driver call costs, what happens when the driver fails, and what an unavailable aggregated API does to the rest of the cluster, for the fallback.
 1. **The writer credential's path:** a driver makes it, the CLI encrypts it into the cluster's secrets, and external-dns and cert-manager use it, without anyone handling it.
 2. **Ordering:** the delegation and the API record must resolve before `cluster bootstrap` reaches the API by name.
 3. **Taking over existing DNS:** an adopter's zones, records and credentials made by OpenTofu move to driver ownership without recreating a zone. Markers are added; nothing is deleted.
