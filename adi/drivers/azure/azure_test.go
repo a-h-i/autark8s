@@ -7,6 +7,9 @@ package azure
 import (
 	"errors"
 	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -280,13 +283,16 @@ func TestAzuresErrors(t *testing.T) {
 }
 
 func TestTheAccountIsChecked(t *testing.T) {
+	const oneOf = "exactly one of client_secret and federated_token_file"
 	for name, tc := range map[string]struct {
 		edit func(*adiv1.Provider)
 		want string
 	}{
 		"a missing setting":     {func(p *adiv1.Provider) { delete(p.Settings.Fields, "resource_group") }, "the setting resource_group is missing"},
 		"a misspelt setting":    {func(p *adiv1.Provider) { p.Settings.Fields["subscription"] = structpb.NewStringValue("x") }, `unknown field "subscription"`},
-		"a missing credential":  {func(p *adiv1.Provider) { delete(p.Credentials, "client_secret") }, "the credential client_secret is missing"},
+		"a missing credential":  {func(p *adiv1.Provider) { delete(p.Credentials, "client_id") }, "the credential client_id is missing"},
+		"no way to log in":      {func(p *adiv1.Provider) { delete(p.Credentials, "client_secret") }, oneOf},
+		"two ways to log in":    {func(p *adiv1.Provider) { p.Credentials["federated_token_file"] = "/sentinel/path" }, oneOf},
 		"a malformed tenant id": {func(p *adiv1.Provider) { p.Credentials["tenant_id"] = "not a tenant" }, "the credentials: "},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -294,6 +300,9 @@ func TestTheAccountIsChecked(t *testing.T) {
 			tc.edit(p)
 			_, err := adiv1.NewDriverClient(client.InProcess(Driver("test"))).RecordsList(t.Context(), &adiv1.RecordsListRequest{Provider: p, Zone: zone})
 			wantError(t, err, sdk.InvalidArgument, false, tc.want)
+			if strings.Contains(err.Error(), secret) || strings.Contains(err.Error(), "/sentinel/path") {
+				t.Errorf("%v holds a credential's value", err)
+			}
 		})
 	}
 }
@@ -367,12 +376,63 @@ func TestLogin(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				err := list(t, driver("test", transport{login: entra{tc.refusal}}))
+				err := list(t, driver("test", transport{login: entra{refusal: tc.refusal}}))
 				wantError(t, err, tc.want, tc.retryable, tc.text)
 				if strings.Contains(err.Error(), secret) {
 					t.Error("the message holds the client secret")
 				}
 			})
 		})
+	}
+}
+
+// federate makes the account log in with a token file.
+func federate(t *testing.T, file string) *adiv1.Provider {
+	t.Helper()
+	p := account(t)
+	delete(p.Credentials, "client_secret")
+	p.Credentials["federated_token_file"] = file
+	return p
+}
+
+func TestTheFederatedTokenIsReadOnEachLogin(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var sent []string
+		empty := always{status: http.StatusOK, body: `{"value": []}`}
+		driver := adiv1.NewDriverClient(client.InProcess(driver("test", transport{login: entra{assertions: &sent}, dns: empty})))
+		file := filepath.Join(t.TempDir(), "token")
+		for _, token := range []string{"first", "rotated"} {
+			if err := os.WriteFile(file, []byte(token+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			for range 2 {
+				if _, err := driver.RecordsList(t.Context(), &adiv1.RecordsListRequest{Provider: federate(t, file), Zone: zone}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// Past the access token's hour.
+			time.Sleep(2 * time.Hour)
+		}
+		if want := []string{"first", "rotated"}; !slices.Equal(sent, want) {
+			t.Errorf("the logins sent %q, want %q", sent, want)
+		}
+	})
+}
+
+func TestAFederatedTokenThatCannotBeRead(t *testing.T) {
+	empty := filepath.Join(t.TempDir(), "empty")
+	if err := os.WriteFile(empty, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for file, want := range map[string]string{
+		filepath.Join(t.TempDir(), "missing"): "the file of the credential federated_token_file can't be read: no such file or directory",
+		empty:                                 "the file of the credential federated_token_file is empty",
+	} {
+		_, err := adiv1.NewDriverClient(client.InProcess(driver("test", transport{login: entra{}}))).
+			RecordsList(t.Context(), &adiv1.RecordsListRequest{Provider: federate(t, file), Zone: zone})
+		wantError(t, err, sdk.InvalidArgument, false, want)
+		if strings.Contains(err.Error(), file) {
+			t.Errorf("%v names the file", err)
+		}
 	}
 }

@@ -41,13 +41,14 @@ It writes and deletes records in the zone it is given. Use a zone nothing else d
 
 ## The Azure DNS driver
 
-| Key               | In          | What                                    |
-| ----------------- | ----------- | --------------------------------------- |
-| `subscription_id` | settings    | The subscription that holds the zones   |
-| `resource_group`  | settings    | The resource group that holds the zones |
-| `tenant_id`       | credentials | The service principal's tenant          |
-| `client_id`       | credentials | The service principal's application id  |
-| `client_secret`   | credentials | A secret of the service principal       |
+| Key                    | In          | What                                                                                                    |
+| ---------------------- | ----------- | ------------------------------------------------------------------------------------------------------- |
+| `subscription_id`      | settings    | The subscription that holds the zones                                                                   |
+| `resource_group`       | settings    | The resource group that holds the zones                                                                 |
+| `tenant_id`            | credentials | The service principal's tenant                                                                          |
+| `client_id`            | credentials | The service principal's application id                                                                  |
+| `client_secret`        | credentials | A secret of the service principal                                                                       |
+| `federated_token_file` | credentials | In place of `client_secret`: the path of an OIDC token the service principal trusts, read on each login |
 
 - **It declares** `zones` and `writer-grants`.
 - **Its service principal needs** the role DNS Zone Contributor on the resource group. For writer grants it also needs a role that can assign roles there, such as Role Based Access Control Administrator.

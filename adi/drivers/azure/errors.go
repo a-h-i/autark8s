@@ -27,6 +27,10 @@ func failed(err error, format string, args ...any) error {
 		return nil
 	}
 	doing := fmt.Sprintf(format, args...)
+	var token tokenFileError
+	if errors.As(err, &token) {
+		return sdk.Errorf(sdk.InvalidArgument, "%s: %v", doing, token)
+	}
 	var login *azidentity.AuthenticationFailedError
 	var response *azcore.ResponseError
 	switch {

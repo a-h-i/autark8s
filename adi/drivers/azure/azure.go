@@ -4,8 +4,8 @@
 
 // Package azure is the ADI driver for Azure DNS's public zones.
 //
-// Settings: subscription_id and resource_group, which holds the zones. Credentials: tenant_id, client_id and
-// client_secret of a service principal. It needs the role DNS Zone Contributor on the resource group, and for the
+// Settings: subscription_id and resource_group, which holds the zones. Credentials: tenant_id and client_id of a service
+// principal, and either its client_secret or federated_token_file. It needs the role DNS Zone Contributor on the resource group, and for the
 // writer grants a role that can assign roles there, such as Role Based Access Control Administrator.
 package azure
 
@@ -16,7 +16,6 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
-	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/authorization/armauthorization/v2"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/dns/armdns"
 
@@ -26,12 +25,6 @@ import (
 type settings struct {
 	SubscriptionID string `json:"subscription_id"`
 	ResourceGroup  string `json:"resource_group"`
-}
-
-type credentials struct {
-	TenantID     string `json:"tenant_id"`
-	ClientID     string `json:"client_id"`
-	ClientSecret string `json:"client_secret"`
 }
 
 // Driver is the Azure DNS driver at a version.
@@ -64,16 +57,14 @@ func driver(version string, transport policy.Transporter) sdk.Driver {
 				{"the setting resource_group", s.ResourceGroup},
 				{"the credential tenant_id", c.TenantID},
 				{"the credential client_id", c.ClientID},
-				{"the credential client_secret", c.ClientSecret},
 			} {
 				if key.value == "" {
 					return nil, sdk.Errorf(sdk.InvalidArgument, "%s is missing", key.name)
 				}
 			}
-			token, err := azidentity.NewClientSecretCredential(c.TenantID, c.ClientID, c.ClientSecret,
-				&azidentity.ClientSecretCredentialOptions{ClientOptions: options})
+			token, err := login(c, options)
 			if err != nil {
-				return nil, sdk.Errorf(sdk.InvalidArgument, "the credentials: %v", err)
+				return nil, err
 			}
 			return open(s, token, &arm.ClientOptions{ClientOptions: options})
 		},

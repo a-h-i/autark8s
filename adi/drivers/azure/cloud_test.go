@@ -278,7 +278,11 @@ func (c *cloud) rolesServer() rolesfake.RoleAssignmentsServer {
 }
 
 // entra answers a login as Microsoft Entra ID does, and lets it in unless it has a refusal.
-type entra struct{ refusal *http.Response }
+type entra struct {
+	refusal *http.Response
+	// assertions records the federated token of each login.
+	assertions *[]string
+}
 
 func (e entra) Do(request *http.Request) (*http.Response, error) {
 	const tenant = "https://login.microsoftonline.com/33333333-3333-3333-3333-333333333333"
@@ -289,6 +293,11 @@ func (e entra) Do(request *http.Request) (*http.Response, error) {
 		return reply(http.StatusOK, `{"tenant_discovery_endpoint": "`+tenant+`/openid-configuration", "metadata": []}`), nil
 	case e.refusal != nil:
 		return e.refusal, nil
+	case e.assertions != nil:
+		if err := request.ParseForm(); err != nil {
+			return nil, err
+		}
+		*e.assertions = append(*e.assertions, request.PostForm.Get("client_assertion"))
 	}
 	return reply(http.StatusOK, `{"token_type": "Bearer", "expires_in": 3600, "access_token": "a-token"}`), nil
 }
