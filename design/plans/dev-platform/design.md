@@ -135,7 +135,7 @@ A project talks to parties outside itself. The engine provides a stand-in for ea
 | The public CA          | The local ACME CA                                                          | Certificates for every ingress                                  |
 | Object storage         | An S3 stand-in, named by the project's `state.endpoint`                    | The OpenTofu state bucket and the observability stack's buckets |
 | The container registry | A local OCI registry                                                       | Flux takes the platform as an OCI artifact                      |
-| The identity provider  | A mock OIDC server, with claims per user from a config file                | Sign-in to the clusters, Grafana, Radar, OpenBao and Forgejo    |
+| The identity provider  | A mock OIDC server, with the namespace's users and their claims            | Sign-in to the clusters, Grafana, Radar, OpenBao and Forgejo    |
 
 **autark8s needs a flow that assumes no provider.** It assumes only that the adopter can reach the machine over SSH, on whatever Linux it runs. From there autark8s starts the install itself: it `kexec`s into the installer, as the install already does from a rescue system, and where `kexec` is refused it boots the installer once through a one-shot GRUB or `BootNext` entry. Describing the host, installing it, recreating and retiring it all follow that flow. `autark8s-robot` is a convenience for Hetzner on top of it, not the flow itself, and the dev platform does not run it. The runbooks do not have this flow yet: issue #76, and [findings.md](findings.md).
 
@@ -165,6 +165,8 @@ Creating a project's servers on the dev platform is ordering its hardware: the s
 - **The ACME service is step-ca,** on port 8443 of the namespace's first gateway, at `acme.<suffix>`, started on demand by `service start acme --namespace <ns>`. It issues certificates of 30 days, for names under the namespace's suffix alone, after a DNS-01 challenge. While a namespace has one, it and the DNS service share a network of their own, where no other user of the workstation can answer or read its lookups.
 - **The S3 service is RustFS,** on port 9000 of the namespace's first gateway, started on demand by `service start s3 --namespace <ns>`, which starts the ACME service too and makes it when there is none. It answers over HTTPS at `s3.<suffix>`, and at `<bucket>.s3.<suffix>` for a bucket, with a certificate from the ACME service. One access key pair per namespace opens it. `bucket add|set|ls|rm` manage its buckets, with their versioning and object lock.
 
+- **The OIDC service is navikt's mock-oauth2-server,** on port 8444 of the namespace's first gateway, started on demand by `service start oidc --namespace <ns>`, which starts the ACME service too and makes it when there is none. Its one issuer is `https://oidc.<suffix>:8444/default`, with a certificate from the ACME service and a signing key of the engine's, which outlasts a restart. `user add|ls|rm` manage the users it signs in, with their roles and email address. It asks for no password and knows no clients: whoever reaches it can get a token for any name.
+
 **What the OIDC stand-in must do,** from the platform's settings: the authorization code flow with PKCE; a public client for `kubectl` through kubelogin, and clients for Grafana, Radar, OpenBao and Forgejo; the claims `preferred_username`, `roles` as a list, `email` and `email_verified`; a userinfo endpoint; at least an admin, a developer and a user with no role, since a token without a group is refused.
 
 ## 8. The pieces
@@ -182,7 +184,7 @@ Which pieces are in the first iteration is proposed, not decided (Q9). The steps
 | OCI registry  | Serves the platform, as an OCI artifact, to Flux                                                                                                                      | Yes             |
 | CLI           | Operates the engine                                                                                                                                                   | Yes             |
 | Web server    | Shows the platform's state                                                                                                                                            | Later           |
-| OIDC stand-in | A ready-made mock OIDC server; one issuer, a signing key of the engine's                                                                                              | Yes             |
+| OIDC stand-in | A ready-made mock OIDC server; one issuer per namespace, a signing key of the engine's                                                                                | Yes             |
 
 Written in Go, like the `autark8s` CLI, as a module of its own in `dev-platform/`, on one shared protocol package. The root daemon is `autark8s-dev-netd`, on the socket `/run/autark8s-dev/net.sock` (#208). The daemons are systemd units: the root daemon a system unit, the rest user units.
 

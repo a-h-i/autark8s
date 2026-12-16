@@ -45,9 +45,11 @@ dev-platform/
 │   ├── git.go                   the Git service: Soft Serve's container, its keys, and its sync with the record over SSH
 │   ├── acme.go                  the ACME service: step-ca's container, its CA and configuration, and the certificates the engine gets from it
 │   ├── acmeclient.go            the engine's ACME client, which proves a name with DNS-01
-│   ├── rfc2136.go               the signed DNS updates: a challenge's record, and the S3 service's names
+│   ├── rfc2136.go               the signed DNS updates: a challenge's record, and the S3 and OIDC services' names
 │   ├── s3.go                    the S3 service: RustFS's container, its names, key pair and certificate, and the bucket requests
 │   ├── s3client.go              the engine's S3 client, for the few requests the bucket requests need
+│   ├── oidc.go                  the OIDC service: mock-oauth2-server's container, its name, signing key, keystore and configuration, and the user requests
+│   ├── oidcclient.go            the engine's check that an OIDC service answers and signs with its key
 │   ├── ca.go                    the user's CA: the engine's own key, and the intermediate and root the network daemon made for it
 │   ├── machine.go               the VMs as transient user units of systemd, QMP, qemu-img, OVMF and QEMU's arguments
 │   ├── seed.go                  the seed drive cloud-init reads: an ISO 9660 file system the engine writes itself
@@ -60,6 +62,7 @@ dev-platform/
     ├── engine-live/             the engine's and the CLI's proof on a real workstation
     ├── acme-live/               the ACME service's proof on a real Fedora workstation
     ├── s3-live/                 the S3 service's proof on a real Fedora workstation
+    ├── oidc-live/               the OIDC service's proof on a real Fedora workstation
     └── ca-live/                 the CA's proof on a real Fedora workstation, and in Fedora, Debian and Ubuntu containers
 ```
 
@@ -159,7 +162,7 @@ A request that succeeds answers 200 with what it made, or 204 with nothing. Any 
 
 ## The engine
 
-`autark8s-dev-engined` is a local provider of namespaces, servers, vSwitches and services, driven by `autark8s-dev` as Docker is driven by `docker`. It knows nothing of autark8s projects. Its services are DNS, Git, ACME and S3, and it holds the user's CA: its own key, and the intermediate and root the network daemon made for it.
+`autark8s-dev-engined` is a local provider of namespaces, servers, vSwitches and services, driven by `autark8s-dev` as Docker is driven by `docker`. It knows nothing of autark8s projects. Its services are DNS, Git, ACME, S3 and OIDC, and it holds the user's CA: its own key, and the intermediate and root the network daemon made for it.
 
 - **It runs as the user,** never as root, as a unit of the user's systemd session.
 - **systemd owns its socket,** `$XDG_RUNTIME_DIR/autark8s-dev/engine.sock`, open to the user alone (mode 0600). A request starts the engine; it exits 30 seconds after its last connection closes.
@@ -228,13 +231,14 @@ A vSwitch is a provider's virtual switch: a VLAN ID and its subnets go in, a pro
 
 ### Services
 
-A service is a stand-in for an outside party, of one namespace, named by its namespace and its kind. The kinds are `dns`, `git`, `acme` and `s3`.
+A service is a stand-in for an outside party, of one namespace, named by its namespace and its kind. The kinds are `dns`, `git`, `acme`, `s3` and `oidc`.
 
 - **Every namespace has its DNS service:** it is made with the namespace, started again whenever the namespace's network is made, and removed with it. `service rm dns` is refused.
 - **A namespace has a Git service once it is started,** by `service start git`: creating a namespace pulls no image for it. Its network made again starts it again, as the DNS service's does. `service rm git` removes it with its repositories and keys, and so does removing the namespace. The Git service is optional: when it does not come up as the network is made, the namespace's network, servers and vSwitches come up without it, and `service ls` and `service show` say `failed` until it is stopped or started; the server start, vSwitch create or `namespace up` that met the failure does not mention it, and `service start git` says why.
 
 - **A namespace has an ACME service once it is started,** by `service start acme`, in the same way: optional, started again with the network, and removed by `service rm acme` or with the namespace. It needs the DNS service, so stopping the DNS service stops it first, and starting the DNS service, or a server, starts it again.
 - **A namespace has an S3 service once it is started,** by `service start s3`, in the same way: optional, started again with the network, and removed with its buckets by `service rm s3` or with the namespace. Its start starts the namespace's ACME service too, and makes one when there is none, saying so.
+- **A namespace has an OIDC service once it is started,** by `service start oidc`, in the same way: optional, started again with the network, and removed with its users and signing key by `service rm oidc` or with the namespace. Its start starts the namespace's ACME service too, as the S3 service's does.
 
 #### The DNS service
 
@@ -244,7 +248,7 @@ A service is a stand-in for an outside party, of one namespace, named by its nam
 - **It listens on the namespace's first gateway, port 10053.** The network daemon redirects DNS sent to that gateway's port 53, from the namespace's network or its vSwitches, to it; DNS sent to the namespace's other gateways or its vSwitches' gateways is not redirected. So a new server's resolver is the first gateway, also for a server whose address is in a second range or on a vSwitch's subnet, and resolves with nothing to configure.
 - **It answers the namespace's zones and forwards every other name** to the workstation's resolver, systemd-resolved at `127.0.0.53`. It answers only the namespace's ranges and its vSwitches' subnets, which hold the gateway the workstation's own queries come from, and follows them as vSwitches come and go (when it refuses a vSwitch's ranges, `vswitch create` fails saying the vSwitch was made, and the same create again finishes it); a server of another namespace reaches the port and is refused. It opens no control channel.
 - **A server resolves only its own namespace's `.internal` names.** The service answers every other name under `internal` as not existing, names under `autark8s.internal` of other users and namespaces included, without asking the workstation, so namespaces stay apart and no query loops. A name a company's network serves under `.internal` is thus unknown to a server.
-- **A zone** is the namespace's suffix or a name under it. The suffix is a zone from the start, and goes with the namespace. `zone add lab` adds `lab.<suffix>`; a name ending in `.internal` is taken as a full one, and refused when it is not under the suffix. `acme.<suffix>` and `s3.<suffix>` name services, so no zone is added there. A zone has 1 or more lower-case labels, and 253 characters with the suffix. Removing one removes its records and its journal, so a zone added again starts empty. A removal cut off is finished by the next. Adding or removing one has the service read its configuration again (SIGHUP), after BIND's `named-checkconf` accepted it; a running service keeps serving meanwhile. The workstation routes the suffix alone, so a zone changes nothing there.
+- **A zone** is the namespace's suffix or a name under it. The suffix is a zone from the start, and goes with the namespace. `zone add lab` adds `lab.<suffix>`; a name ending in `.internal` is taken as a full one, and refused when it is not under the suffix. `acme.<suffix>`, `s3.<suffix>` and `oidc.<suffix>` name services, so no zone is added there. A zone has 1 or more lower-case labels, and 253 characters with the suffix. Removing one removes its records and its journal, so a zone added again starts empty. A removal cut off is finished by the next. Adding or removing one has the service read its configuration again (SIGHUP), after BIND's `named-checkconf` accepted it; a running service keeps serving meanwhile. The workstation routes the suffix alone, so a zone changes nothing there.
 - **The workstation resolves a namespace's names while its bridge has a carrier:** before the namespace's first server starts, and while one runs. Once the last one stopped or was removed, the bridge has none, systemd-resolved no longer asks the service, and every name of the namespace is unknown to the workstation until a server runs again. The namespace's services still answer on the gateway's address.
 - **A name looked up before it exists** stays unknown to the workstation for up to a minute after it is added, as systemd-resolved keeps the answer.
 - **Its records are changed with TSIG dynamic updates (RFC 2136),** such as by `nsupdate` or external-dns, with the namespace's key: named as the namespace, `hmac-sha256`, made when the service is first made. Unsigned updates are refused. `service show` prints the key's secret; no list, log or failure carries it.
@@ -299,7 +303,7 @@ It issues certificates for names under the namespace's suffix, to a cluster's ce
 - **It keeps its CA and accounts** through a stop and a start, the DNS service's restart, and a restart of the workstation.
 - **`service rm acme` removes its CA, key and accounts.** Started again it has a new CA, and a client makes a new account. Certificates it issued cannot be revoked in their clients: they are accepted until they end, 30 days at most.
 - **The engine gets certificates from it for the services it runs,** for names under the namespace's suffix, a wildcard included, with a key of their own. It makes an account for each order and forgets its key. It keeps the certificate in its record, and gets a new one as the service starts with under 10 days left, with other names, or after the engine's CA was replaced. The S3 service's is one.
-- **`service rm acme` leaves a running S3 service as it is,** on the certificate it has. The next `service start s3` makes an ACME service again.
+- **`service rm acme` leaves a running S3 or OIDC service as it is,** on the certificate it has. The next `service start s3` or `service start oidc` makes an ACME service again.
 - **Logs** go to the journal: `journalctl --user -u autark8s-dev-acme-<namespace>.service`.
 
 #### The S3 service
@@ -324,6 +328,34 @@ It is the namespace's object storage, for OpenTofu's state and any client of S3.
 - **`service rm s3` removes it with every bucket,** locked objects included, and its key pair: started again it is empty, with another secret key.
 - **Logs** go to the journal: `journalctl --user -u autark8s-dev-s3-<namespace>.service`.
 
+#### The OIDC service
+
+It is the namespace's identity provider, for signing in to clusters, Grafana, Radar, OpenBao and Forgejo. A client needs the issuer's URL, which `service show oidc` prints, and any client ID. One that reads the workstation's trust store needs no CA setting; `service show oidc` prints the root for the others.
+
+**It has no passwords and no clients, so it protects nothing.** Whoever reaches its port signs in by typing a user's name: every user of the workstation, and everything that runs on the namespace's servers. Any client ID, client secret and redirect address is taken. Use it only where everyone who reaches it may be everyone it knows.
+
+**Its list of users is not a limit on who can get a token.** It keeps a mistyped name from signing in, and gives each user their claims. It stops nobody who means to get past it:
+
+- **The sign-in page has a field for more claims,** which the server adds to the token: a user with no role can give themselves one.
+- **A request that spells the issuer's path another way,** as `/default%2F/token` does, is taken for another issuer with no list of users, and signed with the same key. That token can carry the real issuer's URL, any name and any role, so a client accepts it.
+- **Any other first part of the path is an issuer too,** such as `/other`, for any name. It signs with a key of its own, and names itself in its tokens, so a client of this issuer refuses them.
+
+How it works:
+
+- **It is navikt's mock-oauth2-server,** in a rootless Podman container, the unit `autark8s-dev-oidc-<namespace>.service`, with a read-only root, no capabilities and SELinux's container label. Its image is pinned by digest: 8.1.0, `ghcr.io/navikt/mock-oauth2-server@sha256:67da9243…`. `service start oidc` pulls it when it is missing, outside the engine's lock; removing the service or the namespace keeps it. The service takes about 210 MB of memory.
+- **Its issuer is `https://oidc.<suffix>:8444/default`,** which is a project's `issuer_url` as it is. It listens on the namespace's first gateway, port 8444, over HTTPS alone, on a network of its own (Podman's pasta), which brings it that port and no other. The engine adds the record `oidc.<suffix>` at each start, and `service rm oidc` removes it, which needs the DNS service running. The workstation resolves it as it does the S3 service's names.
+- **Its certificate** is for that name and no address, from the namespace's ACME service, served with the whole chain below the root. A start with under 10 days left gets a new one, and restarts the server. A running service does not renew it, as the S3 service does not.
+- **One signing key per namespace,** RSA of 2048 bits, made by the engine at the first start and kept in its record. It outlasts a restart, so a token from before still verifies. The keys that come with the server sign nothing for this issuer: a start whose key set holds another key than the engine's fails, and stops the service.
+- **Users are the engine's,** held in its record: `user add`, `user ls` and `user rm`, once the service was started.
+  - **A name** has 1 to 64 letters, digits, `.`, `_`, `@` and `-`, starting with a letter or digit, and upper and lower case differ. **A role** is the same length, and takes `:` and `/` too, not `@`; a user has up to 32. **An email address** has up to 254 characters.
+  - **`user add`** with the same roles and email changes nothing. With others it is refused, naming `user rm`.
+  - **A change restarts a running service,** within seconds. A sign-in under way starts again, and so does a session at its refresh. A stopped service takes the change when it starts.
+  - **`user rm` ends no token:** one the user holds lasts until it ends, an hour after it was made.
+- **A token carries** `sub` and `preferred_username`, the user's name; `roles`, a list, left out for a user with no role; and `email` with `email_verified: true`, both left out for a user without an email address. The userinfo endpoint answers the same claims. Tokens are signed with RS256.
+- **It signs in by the authorization code flow,** with PKCE when the client asks for it, and takes refresh tokens. A name that is no user gets past the sign-in page, and then the server fails the client's token request (HTTP 500). Every other grant fails in the same way.
+- **Its files** are in `$XDG_STATE_HOME/autark8s-dev/services/<namespace>/oidc/etc/`: the configuration, which holds the signing key, the users and the keystore's password, and the keystore with the certificate and its key. They are the user's alone, and read-only to the container. No list, log, failure, command line or environment carries a key or the password, and neither does `service show`.
+- **Logs** go to the journal: `journalctl --user -u autark8s-dev-oidc-<namespace>.service`.
+
 ### The CA
 
 One private CA per user's engine, shared by all of the user's namespaces, whose root the workstation's tools trust with no step by the user. It is two certificates: a root the network daemon makes and keeps no key of, and under it the engine's intermediate. It signs one thing: the CA of each namespace's ACME service, which issues the certificates.
@@ -344,47 +376,50 @@ One private CA per user's engine, shared by all of the user's namespaces, whose 
 
 ### The engine's requests
 
-| Request                    | Method and path                                         | Body                                          | Answer                        |
-| -------------------------- | ------------------------------------------------------- | --------------------------------------------- | ----------------------------- |
-| Create a namespace         | `PUT /v1/namespaces/{name}`                             | `{"gateways":["198.51.100.1/24"]}`            | The namespace                 |
-| List the namespaces        | `GET /v1/namespaces`                                    | none                                          | `{"namespaces":[…]}`          |
-| Read a namespace           | `GET /v1/namespaces/{name}`                             | none                                          | The namespace                 |
-| Make a namespace's network | `PUT /v1/namespaces/{name}/network`                     | none                                          | The namespace                 |
-| Remove a namespace         | `DELETE /v1/namespaces/{name}`                          | none                                          | 204                           |
-| Create a server            | `POST /v1/servers`                                      | The server's request                          | The server                    |
-| List the servers           | `GET /v1/servers[?namespace={name}]`                    | none                                          | `{"servers":[…]}`             |
-| Read a server              | `GET /v1/servers/{id}`                                  | none                                          | The server                    |
-| Start a server             | `POST /v1/servers/{id}/start`                           | none                                          | The server                    |
-| Stop a server              | `POST /v1/servers/{id}/stop`                            | none                                          | The server                    |
-| Reset a server             | `POST /v1/servers/{id}/reset`                           | none                                          | The server                    |
-| Remove a server            | `DELETE /v1/servers/{id}`                               | none                                          | 204                           |
-| Create a vSwitch           | `POST /v1/vswitches`                                    | The vSwitch's request                         | The vSwitch                   |
-| List the vSwitches         | `GET /v1/vswitches[?namespace={name}]`                  | none                                          | `{"vswitches":[…]}`           |
-| Read a vSwitch             | `GET /v1/vswitches/{id}`                                | none                                          | The vSwitch                   |
-| Remove a vSwitch           | `DELETE /v1/vswitches/{id}`                             | none                                          | 204                           |
-| Attach a server            | `PUT /v1/vswitches/{id}/servers/{server}`               | none                                          | The vSwitch                   |
-| Detach a server            | `DELETE /v1/vswitches/{id}/servers/{server}`            | none                                          | The vSwitch                   |
-| List the services          | `GET /v1/services[?namespace={name}]`                   | none                                          | `{"services":[…]}`            |
-| Read a service             | `GET /v1/namespaces/{name}/services/{kind}`             | none                                          | The service, with its secret  |
-| Start a service            | `POST /v1/namespaces/{name}/services/{kind}/start`      | none                                          | The service                   |
-| Stop a service             | `POST /v1/namespaces/{name}/services/{kind}/stop`       | none                                          | The service                   |
-| Remove a service           | `DELETE /v1/namespaces/{name}/services/{kind}`          | none                                          | 204; `refused` for `dns`      |
-| List a namespace's zones   | `GET /v1/namespaces/{name}/zones`                       | none                                          | `{"zones":[…]}`               |
-| Add a zone                 | `PUT /v1/namespaces/{name}/zones/{zone}`                | none                                          | `{"zones":[…]}`               |
-| Remove a zone              | `DELETE /v1/namespaces/{name}/zones/{zone}`             | none                                          | `{"zones":[…]}`               |
-| List the repositories      | `GET /v1/namespaces/{name}/repositories`                | none                                          | `{"repositories":[…]}`        |
-| Add a repository           | `PUT /v1/namespaces/{name}/repositories/{repo}`         | none                                          | `{"repositories":[…]}`        |
-| Remove a repository        | `DELETE /v1/namespaces/{name}/repositories/{repo}`      | none                                          | `{"repositories":[…]}`        |
-| List the Git keys          | `GET /v1/namespaces/{name}/git-keys`                    | none                                          | `{"keys":[…]}`                |
-| Add a Git key              | `PUT /v1/namespaces/{name}/git-keys/{key}`              | `{"key":"ssh-ed25519 AAAA…","access":"read"}` | `{"keys":[…]}`                |
-| Remove a Git key           | `DELETE /v1/namespaces/{name}/git-keys/{key}`           | none                                          | `{"keys":[…]}`                |
-| List the buckets           | `GET /v1/namespaces/{name}/buckets`                     | none                                          | `{"buckets":[…]}`             |
-| Add a bucket               | `PUT /v1/namespaces/{name}/buckets/{bucket}`            | `{"object_lock":false}`                       | `{"buckets":[…]}`             |
-| Set a bucket's versioning  | `PUT /v1/namespaces/{name}/buckets/{bucket}/versioning` | `{"versioning":"on"}`                         | `{"buckets":[…]}`             |
-| Remove a bucket            | `DELETE /v1/namespaces/{name}/buckets/{bucket}`         | none                                          | `{"buckets":[…]}`             |
-| Show the CA                | `PUT /v1/ca`                                            | none                                          | The CA                        |
-| Remove the CA              | `DELETE /v1/ca`                                         | none                                          | 204                           |
-| Read the version           | `GET /v1/version`                                       | none                                          | `{"protocol":1,"engine":"…"}` |
+| Request                    | Method and path                                         | Body                                           | Answer                        |
+| -------------------------- | ------------------------------------------------------- | ---------------------------------------------- | ----------------------------- |
+| Create a namespace         | `PUT /v1/namespaces/{name}`                             | `{"gateways":["198.51.100.1/24"]}`             | The namespace                 |
+| List the namespaces        | `GET /v1/namespaces`                                    | none                                           | `{"namespaces":[…]}`          |
+| Read a namespace           | `GET /v1/namespaces/{name}`                             | none                                           | The namespace                 |
+| Make a namespace's network | `PUT /v1/namespaces/{name}/network`                     | none                                           | The namespace                 |
+| Remove a namespace         | `DELETE /v1/namespaces/{name}`                          | none                                           | 204                           |
+| Create a server            | `POST /v1/servers`                                      | The server's request                           | The server                    |
+| List the servers           | `GET /v1/servers[?namespace={name}]`                    | none                                           | `{"servers":[…]}`             |
+| Read a server              | `GET /v1/servers/{id}`                                  | none                                           | The server                    |
+| Start a server             | `POST /v1/servers/{id}/start`                           | none                                           | The server                    |
+| Stop a server              | `POST /v1/servers/{id}/stop`                            | none                                           | The server                    |
+| Reset a server             | `POST /v1/servers/{id}/reset`                           | none                                           | The server                    |
+| Remove a server            | `DELETE /v1/servers/{id}`                               | none                                           | 204                           |
+| Create a vSwitch           | `POST /v1/vswitches`                                    | The vSwitch's request                          | The vSwitch                   |
+| List the vSwitches         | `GET /v1/vswitches[?namespace={name}]`                  | none                                           | `{"vswitches":[…]}`           |
+| Read a vSwitch             | `GET /v1/vswitches/{id}`                                | none                                           | The vSwitch                   |
+| Remove a vSwitch           | `DELETE /v1/vswitches/{id}`                             | none                                           | 204                           |
+| Attach a server            | `PUT /v1/vswitches/{id}/servers/{server}`               | none                                           | The vSwitch                   |
+| Detach a server            | `DELETE /v1/vswitches/{id}/servers/{server}`            | none                                           | The vSwitch                   |
+| List the services          | `GET /v1/services[?namespace={name}]`                   | none                                           | `{"services":[…]}`            |
+| Read a service             | `GET /v1/namespaces/{name}/services/{kind}`             | none                                           | The service, with its secret  |
+| Start a service            | `POST /v1/namespaces/{name}/services/{kind}/start`      | none                                           | The service                   |
+| Stop a service             | `POST /v1/namespaces/{name}/services/{kind}/stop`       | none                                           | The service                   |
+| Remove a service           | `DELETE /v1/namespaces/{name}/services/{kind}`          | none                                           | 204; `refused` for `dns`      |
+| List a namespace's zones   | `GET /v1/namespaces/{name}/zones`                       | none                                           | `{"zones":[…]}`               |
+| Add a zone                 | `PUT /v1/namespaces/{name}/zones/{zone}`                | none                                           | `{"zones":[…]}`               |
+| Remove a zone              | `DELETE /v1/namespaces/{name}/zones/{zone}`             | none                                           | `{"zones":[…]}`               |
+| List the repositories      | `GET /v1/namespaces/{name}/repositories`                | none                                           | `{"repositories":[…]}`        |
+| Add a repository           | `PUT /v1/namespaces/{name}/repositories/{repo}`         | none                                           | `{"repositories":[…]}`        |
+| Remove a repository        | `DELETE /v1/namespaces/{name}/repositories/{repo}`      | none                                           | `{"repositories":[…]}`        |
+| List the Git keys          | `GET /v1/namespaces/{name}/git-keys`                    | none                                           | `{"keys":[…]}`                |
+| Add a Git key              | `PUT /v1/namespaces/{name}/git-keys/{key}`              | `{"key":"ssh-ed25519 AAAA…","access":"read"}`  | `{"keys":[…]}`                |
+| Remove a Git key           | `DELETE /v1/namespaces/{name}/git-keys/{key}`           | none                                           | `{"keys":[…]}`                |
+| List the buckets           | `GET /v1/namespaces/{name}/buckets`                     | none                                           | `{"buckets":[…]}`             |
+| Add a bucket               | `PUT /v1/namespaces/{name}/buckets/{bucket}`            | `{"object_lock":false}`                        | `{"buckets":[…]}`             |
+| Set a bucket's versioning  | `PUT /v1/namespaces/{name}/buckets/{bucket}/versioning` | `{"versioning":"on"}`                          | `{"buckets":[…]}`             |
+| Remove a bucket            | `DELETE /v1/namespaces/{name}/buckets/{bucket}`         | none                                           | `{"buckets":[…]}`             |
+| List the users             | `GET /v1/namespaces/{name}/users`                       | none                                           | `{"users":[…]}`               |
+| Add a user                 | `PUT /v1/namespaces/{name}/users/{user}`                | `{"roles":["admin"],"email":"me@example.com"}` | `{"users":[…]}`               |
+| Remove a user              | `DELETE /v1/namespaces/{name}/users/{user}`             | none                                           | `{"users":[…]}`               |
+| Show the CA                | `PUT /v1/ca`                                            | none                                           | The CA                        |
+| Remove the CA              | `DELETE /v1/ca`                                         | none                                           | 204                           |
+| Read the version           | `GET /v1/version`                                       | none                                           | `{"protocol":1,"engine":"…"}` |
 
 A namespace is `{"name":"dev","network":0,"gateways":["198.51.100.1/24"],"state":"created","network_exists":true,"suffix":"dev.u1000.autark8s.internal"}`. `state` is `creating` until its network was made once, then `created`; `network_exists` says whether its bridge is on the workstation now, as `/sys/class/net` shows it. A client accepts a `state` it does not know. `network` can change when the network is made again, as when another user's network took the number while the workstation restarted.
 
@@ -392,11 +427,13 @@ A server's request is `{"namespace":"dev","name":"web-1","image":"/images/debian
 
 A vSwitch's request is `{"namespace":"dev","name":"private","vlan":4000,"gateways":["192.0.2.1/24"]}`; `name` may be left out. A vSwitch is its request with `id`, `state` (`creating`, `created` or `removing`), `servers` (the IDs of the servers attached to it) and `interface` (its VLAN interface on the workstation, left out while it is not there). An attachment is a sub-resource of the vSwitch, named by the server's ID: `PUT` makes it and `DELETE` takes it away, each safe to repeat, and each answers the vSwitch.
 
-A service is `{"namespace":"dev","kind":"dns","state":"running","unit":"autark8s-dev-dns-dev.service","files":"…/services/dev/dns","image":"docker.io/internetsystemsconsortium/bind9@sha256:…","address":"198.51.100.1:10053","zones":["dev.u1000.autark8s.internal"],"key":{"name":"dev","algorithm":"hmac-sha256","secret":"…"}}`. `state` is `running`, `starting`, `stopping`, `stopped` or `failed`, and a client accepts one it does not know. Only reading one service carries `secret`. A Git service is `{"namespace":"dev","kind":"git","state":"running","unit":"autark8s-dev-git-dev.service","files":"…/services/dev/git","image":"docker.io/charmcli/soft-serve@sha256:…","address":"198.51.100.1:2222","known_hosts":"[198.51.100.1]:2222 ssh-ed25519 AAAA…"}`, with no zones or key; `known_hosts` is left out until its first start. An ACME service has `directory`, the URL of its directory, and `root`, the root it runs with in PEM, left out until its first start. An S3 service has `endpoint`, `access_key` (`{"id":"autark8s-dev-dev","secret":"…"}`, its `secret` carried as the DNS service's is) and `certificate_ends`. The answer to a start that made another service for it names that one's kind in `made`. A create of a namespace, its network made again and a service's start may pull the image, and have 10 minutes.
+A service is `{"namespace":"dev","kind":"dns","state":"running","unit":"autark8s-dev-dns-dev.service","files":"…/services/dev/dns","image":"docker.io/internetsystemsconsortium/bind9@sha256:…","address":"198.51.100.1:10053","zones":["dev.u1000.autark8s.internal"],"key":{"name":"dev","algorithm":"hmac-sha256","secret":"…"}}`. `state` is `running`, `starting`, `stopping`, `stopped` or `failed`, and a client accepts one it does not know. Only reading one service carries `secret`. A Git service is `{"namespace":"dev","kind":"git","state":"running","unit":"autark8s-dev-git-dev.service","files":"…/services/dev/git","image":"docker.io/charmcli/soft-serve@sha256:…","address":"198.51.100.1:2222","known_hosts":"[198.51.100.1]:2222 ssh-ed25519 AAAA…"}`, with no zones or key; `known_hosts` is left out until its first start. An ACME service has `directory`, the URL of its directory, and `root`, the root it runs with in PEM, left out until its first start. An S3 service has `endpoint`, `access_key` (`{"id":"autark8s-dev-dev","secret":"…"}`, its `secret` carried as the DNS service's is) and `certificate_ends`. An OIDC service has `issuer`, the URL of its issuer, `root`, as an ACME service has it, and `certificate_ends`; nothing of it is secret to its user but its signing key, which no answer carries. The answer to a start that made another service for it names that one's kind in `made`. A create of a namespace, its network made again and a service's start may pull the image, and have 10 minutes.
 
 A repository is `{"name":"app","url":"ssh://git@198.51.100.1:2222/app.git"}`, and a Git key `{"name":"me","key":"ssh-ed25519 AAAA…","access":"write","fingerprint":"SHA256:…"}`, its key without its comment. A repository or key request on a namespace without a Git service answers `not_found`, naming `service start git`. Each answers the namespace's repositories or keys after the change, and each is safe to repeat.
 
 A bucket is `{"name":"state","versioning":"on","object_lock":true}`; `versioning` is `off`, `on` or `suspended`, and a request sets the last two. A bucket request on a namespace without an S3 service answers `not_found`, naming `service start s3`, and on one that does not run `conflict`. Each answers the namespace's buckets after the change, and each is safe to repeat.
+
+A user is `{"name":"alice","roles":["admin"],"email":"alice@example.com"}`; `roles` and `email` are left out when there are none. A user request on a namespace without an OIDC service answers `not_found`, naming `service start oidc`. Each answers the namespace's users after the change, and each is safe to repeat.
 
 The CA is `{"certificate":"-----BEGIN CERTIFICATE-----\n…","subject":"CN=autark8s-dev root CA of uid 1000,O=autark8s-dev","sha256":"…","not_after":"2036-12-14T04:40:40Z","intermediate":"-----BEGIN CERTIFICATE-----\n…"}`: the root, its fingerprint over its DER and its end of validity, and the intermediate, never a key. `PUT` makes it when there is none, or when the store no longer holds its root.
 
@@ -428,10 +465,10 @@ autark8s-dev vswitch detach <id> <server id> [--json]
 autark8s-dev vswitch rm <id> [--json]
 
 autark8s-dev service ls [--namespace <name>] [--json]
-autark8s-dev service show dns|git|acme|s3 --namespace <name> [--json]
-autark8s-dev service stop dns|git|acme|s3 --namespace <name> [--json]
-autark8s-dev service start dns|git|acme|s3 --namespace <name> [--json]
-autark8s-dev service rm git|acme|s3 --namespace <name> [--json]
+autark8s-dev service show dns|git|acme|s3|oidc --namespace <name> [--json]
+autark8s-dev service stop dns|git|acme|s3|oidc --namespace <name> [--json]
+autark8s-dev service start dns|git|acme|s3|oidc --namespace <name> [--json]
+autark8s-dev service rm git|acme|s3|oidc --namespace <name> [--json]
 
 autark8s-dev zone add <zone> --namespace <name> [--json]
 autark8s-dev zone ls --namespace <name> [--json]
@@ -449,6 +486,10 @@ autark8s-dev bucket add <name> --namespace <name> [--object-lock] [--json]
 autark8s-dev bucket set <name> --namespace <name> --versioning on|suspended [--json]
 autark8s-dev bucket ls --namespace <name> [--json]
 autark8s-dev bucket rm <name> --namespace <name> [--json]
+
+autark8s-dev user add <name> --namespace <name> [--role <role> ...] [--email <address>] [--json]
+autark8s-dev user ls --namespace <name> [--json]
+autark8s-dev user rm <name> --namespace <name> [--json]
 
 autark8s-dev ca show [--json]
 autark8s-dev ca rm [--json]
@@ -506,6 +547,16 @@ export AWS_ACCESS_KEY_ID=$(jq -r .access_key.id <<<"$s3") AWS_SECRET_ACCESS_KEY=
 aws s3 ls s3://state
 ```
 
+And an OIDC service with an admin, a developer and a user with no role:
+
+```sh
+autark8s-dev service start oidc --namespace dev
+autark8s-dev user add alice --namespace dev --role admin --email alice@example.com
+autark8s-dev user add bob --namespace dev --role developer --email bob@example.com
+autark8s-dev user add carol --namespace dev
+curl "$(autark8s-dev service show oidc --namespace dev --json | jq -r .issuer)/.well-known/openid-configuration"
+```
+
 For example, a server of one NVMe drive for the image and an HDD beside it:
 
 ```sh
@@ -527,9 +578,10 @@ ssh root@198.51.100.10 'dev=$(grep -lx 02:00:00:00:00:01 /sys/class/net/*/addres
 - `namespace ls` prints a table of each namespace's name, network number, gateways, suffix and status: `up`, `down` (its network is not on the workstation) or `creating`.
 - `server ls` prints a table of each server's ID, name, namespace, address, hardware in short, and status: the VM's state, or `creating` or `removing`. `server show` prints every field of one server, with its unit, uplink, files, console and vSwitches.
 - `vswitch ls` prints a table of each vSwitch's ID, name, namespace, VLAN ID, gateways, attached servers and state. `vswitch show` prints one in full, with the ID, name and address of each server attached to it.
-- `service ls` prints a table of each service's namespace, kind, status, address and zones. `service show` prints one in full: its address and port, for DNS its zones, key name, algorithm and secret, for Git its `known_hosts` line, for ACME its directory's URL and, last, the root, for S3 its endpoint, key pair and its certificate's end, and its image, unit and files.
+- `service ls` prints a table of each service's namespace, kind, status, address and zones. `service show` prints one in full: its address and port, for DNS its zones, key name, algorithm and secret, for Git its `known_hosts` line, for ACME its directory's URL and, last, the root, for S3 its endpoint, key pair and its certificate's end, for OIDC its issuer's URL, its certificate's end and, last, the root, and its image, unit and files.
 - `repo ls`, `repo add` and `repo rm` print a table of the namespace's repositories and their URLs; `git-key ls`, `git-key add` and `git-key rm` a table of its keys' names, access and fingerprints.
 - `bucket ls`, `bucket add`, `bucket set` and `bucket rm` print a table of the namespace's buckets, their versioning and object lock.
+- `user ls`, `user add` and `user rm` print a table of the namespace's users, their roles and email addresses.
 - `zone ls`, `zone add` and `zone rm` print the namespace's zones, its suffix first, one to a line.
 - `ca show` prints the root in PEM, and with `--json` also its subject, fingerprint and end of validity, and the intermediate.
 - `--ssh-key` reads a public key file; each line that is not empty or a comment is one key. A private key is refused.
@@ -576,6 +628,12 @@ Where a namespace had an S3 service, also remove its image:
 
 ```sh
 podman image rm docker.io/rustfs/rustfs@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+```
+
+Where a namespace had an OIDC service, also remove its image:
+
+```sh
+podman image rm ghcr.io/navikt/mock-oauth2-server@sha256:67da92438a93d4a79d5b7104c3bca6c150a12c21d8f5de154269bec741a2d531
 ```
 
 **A network no namespace names,** such as after the record was deleted while a namespace existed, stays until the next restart of the workstation. Your networks are the bridges whose alias names your user:
@@ -725,6 +783,16 @@ dev-platform/tests/s3-live/run
 ```
 
 Run it as yourself. It calls `sudo` and runs its own engine as `acme-live` does, with its record in `.cache/s3-live`, and also needs OpenTofu and uv, which fetches the AWS CLI. It makes two namespaces and a server, reaches buckets by path and by name with curl, a Go program, the AWS CLI and OpenTofu, tries versioning, object lock and what must be refused, has another user ID of the workstation try the service's port, files and process, restarts the service, and removes everything, the root in the trust store included. Its header lists the checks and what it does not try. `--replace`, the server's image and the lock are as for the others.
+
+## Prove the OIDC service on a workstation
+
+The Go tests run the engine against a stand-in for mock-oauth2-server. This proves it on a Fedora workstation, with the real network daemon, mock-oauth2-server, step-ca, BIND and the CLI:
+
+```sh
+dev-platform/tests/oidc-live/run
+```
+
+Run it as yourself. It calls `sudo` and runs its own engine as `acme-live` does, with its record in `.cache/oidc-live`. It makes two namespaces and a server, signs three users in by the code flow with PKCE, with a program playing the browser, and holds each token to its claims, the key set and the engine's own key. It tries what the issuer refuses, has another user ID of the workstation try the service's port, files and process, restarts the service, and removes everything, the root in the trust store included. Its header lists the checks and what it does not try. `--replace`, the server's image and the lock are as for the others.
 
 ## Prove the ACME service on a workstation
 
