@@ -9,5 +9,9 @@ description = "The host VM test's images and logs, which git ignores."
 paths = ['''^\.cache/host-vm/''']
 
 [[allowlists]]
+description = "mise's task cache in the BSD container, which git ignores. Its entries hold hashes."
+paths = ['''^\.cache/bsd-userland-tasks/''']
+
+[[allowlists]]
 description = "The CLI's key tests. They hold made-up keys and a private key's first line, with no key after it."
 paths = ['''^cli/internal/project/admin_test\.go$''']
