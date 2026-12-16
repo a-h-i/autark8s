@@ -108,3 +108,33 @@ func TestAFailureAfterTheSocketOpenedIsNotADialError(t *testing.T) {
 		t.Errorf("got %#v, want a failure that is not a DialError", err)
 	}
 }
+
+func TestARequestWithADescriptorIsSentThoughTheDaemonClosesOnceItHasReadIt(t *testing.T) {
+	path := socketPath(t)
+	listener, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = conn.Read(make([]byte, 64))
+			_ = conn.Close()
+		}
+	}()
+	for range 5000 {
+		conn, err := net.Dial("unix", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n, err := (&passingConn{UnixConn: conn.(*net.UnixConn), file: os.Stdin}).Write([]byte("a request"))
+		if err != nil || n != len("a request") {
+			t.Fatalf("sent %d bytes: %v", n, err)
+		}
+		_ = conn.Close()
+	}
+}

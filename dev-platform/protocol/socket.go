@@ -84,6 +84,10 @@ func (c *passingConn) Write(b []byte) (int, error) {
 		return n, err
 	}
 	c.file = nil
+	// An empty write fails once the daemon has answered and closed the connection.
+	if n == len(b) {
+		return n, nil
+	}
 	rest, err := c.UnixConn.Write(b[n:])
 	return n + rest, err
 }
