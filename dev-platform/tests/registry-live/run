@@ -525,8 +525,8 @@ done
 mkdir -p "$state" && rm -rf "$state/state" "$work" "$state/engine.log" && mkdir -m 0700 "$work" || die "$state could not be made"
 mkdir "$work/no.docker" && echo '{}' >"$work/no.docker/config.json"
 git -C "$root" rev-parse -q --verify "refs/tags/$release^{commit}" >/dev/null || die "$release is not a tag here: git fetch --tags"
-image=${SERVER_IMAGE:-}
-[[ -n $image ]] || image=$(fetch_debian) || die "Debian's cloud image could not be fetched and checked"
+server_image=${SERVER_IMAGE:-}
+[[ -n $server_image ]] || server_image=$(fetch_debian) || die "Debian's cloud image could not be fetched and checked"
 for needed in "$dns_image" "$acme_image" "$zot_image"; do
   podman image exists "$needed" || podman pull --quiet "$needed" >/dev/null || die "$needed could not be pulled"
 done
@@ -704,7 +704,7 @@ check "its credential is refused by $a's" refused_writes 401 autark8s/tofu "$rel
 
 say "a server of $a"
 keep_engine
-made_server=$(cli server create --namespace "$a" --name registry-live --image "$(realpath -- "$image")" --memory-mib 2048 --cpus 2 \
+made_server=$(cli server create --namespace "$a" --name registry-live --image "$(realpath -- "$server_image")" --memory-mib 2048 --cpus 2 \
   --drive type=nvme,capacity_gib=8 --mac 52:54:00:ac:3e:03 --address "$server_address" --ssh-key "$key.pub" --json | jq -er .id)
 check "it is created" test -n "$made_server"
 check "it answers SSH" wait_ssh "$server_address"
@@ -719,7 +719,7 @@ run "remove the registry" service rm registry --namespace "$a"
 check "its unit, container, files and listener are gone" gone "$a" "$at"
 check "its name does not resolve" test -z "$(resolves "registry.$za")"
 run "start it again" service start registry --namespace "$a"
-check "it holds nothing" test -z "$(catalog)"
+check "it holds nothing" test "$(no_ca_env curl -sSf --resolve "$host:${a_gateway%/*}" "https://$host/v2/_catalog" | jq -c .repositories)" = "[]"
 check "it has another password" test "$(service credential.password)" != "$(cat "$work/$a.password")"
 run "remove $a" namespace rm "$a"
 check "its registry is gone" gone "$a" "$at"
