@@ -50,38 +50,28 @@ var oidNameConstraints = asn1.ObjectIdentifier{2, 5, 29, 30}
 // ErrNotAKey: what was sent is not one DER public key and nothing else.
 var ErrNotAKey = errors.New("not one DER public key")
 
-// noIPv6 excludes every IPv6 address, as 16 zero bytes of address and 16 of mask: the platform is IPv4 only, and a
-// verifier may read a constraint without an IPv6 subtree as leaving IPv6 open.
-var noIPv6 = make([]byte, 32)
+// noAddress excludes every address of a family, as zero bytes of address and mask. Both families are excluded, since a
+// verifier may read a constraint without a family's subtree as leaving that family open.
+func noAddress(family int) []byte { return make([]byte, 2*family) }
 
-// Constraint is the critical name constraint of every CA of the rule: DNS names under the top domain, the
-// allowed ranges, email addresses and URIs only at hosts under the top domain, and no IPv6 address.
-func Constraint() pkix.Extension {
+// constraint is the critical name constraint of a CA of the rule: DNS names that are the suffix or under it, email
+// addresses and URIs only at hosts under the suffix, and no address.
+func constraint(suffix string) pkix.Extension {
 	var b cryptobyte.Builder
-	name := func(b *cryptobyte.Builder, tag uint8, value string) {
+	name := func(b *cryptobyte.Builder, tag uint8, value []byte) {
 		b.AddASN1(casn1.SEQUENCE, func(b *cryptobyte.Builder) {
-			b.AddASN1(casn1.Tag(tag).ContextSpecific(), func(b *cryptobyte.Builder) { b.AddBytes([]byte(value)) })
+			b.AddASN1(casn1.Tag(tag).ContextSpecific(), func(b *cryptobyte.Builder) { b.AddBytes(value) })
 		})
 	}
 	b.AddASN1(casn1.SEQUENCE, func(b *cryptobyte.Builder) {
 		b.AddASN1(casn1.Tag(0).ContextSpecific().Constructed(), func(b *cryptobyte.Builder) {
-			name(b, 1, "."+protocol.TopDomain)
-			name(b, 2, protocol.TopDomain)
-			name(b, 6, "."+protocol.TopDomain)
-			for _, r := range protocol.AllowedRanges() {
-				b.AddASN1(casn1.SEQUENCE, func(b *cryptobyte.Builder) {
-					b.AddASN1(casn1.Tag(7).ContextSpecific(), func(b *cryptobyte.Builder) {
-						address := r.Masked().Addr().As4()
-						b.AddBytes(address[:])
-						b.AddBytes(net.CIDRMask(r.Bits(), 32))
-					})
-				})
-			}
+			name(b, 1, []byte("."+suffix))
+			name(b, 2, []byte(suffix))
+			name(b, 6, []byte("."+suffix))
 		})
 		b.AddASN1(casn1.Tag(1).ContextSpecific().Constructed(), func(b *cryptobyte.Builder) {
-			b.AddASN1(casn1.SEQUENCE, func(b *cryptobyte.Builder) {
-				b.AddASN1(casn1.Tag(7).ContextSpecific(), func(b *cryptobyte.Builder) { b.AddBytes(noIPv6) })
-			})
+			name(b, 7, noAddress(net.IPv4len))
+			name(b, 7, noAddress(net.IPv6len))
 		})
 	})
 	return pkix.Extension{Id: oidNameConstraints, Critical: true, Value: b.BytesOrPanic()}
@@ -159,7 +149,7 @@ func Issue(uid uint32, key *ecdsa.PublicKey, now time.Time) (root, intermediate 
 	if err != nil {
 		return nil, nil, err
 	}
-	rootTemplate, err := caTemplate(Subject(uid), rootPathLength, now, now.AddDate(Lifetime, 0, 0))
+	rootTemplate, err := caTemplate(Subject(uid), protocol.UserSuffix(uid), rootPathLength, now, now.AddDate(Lifetime, 0, 0))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -170,7 +160,7 @@ func Issue(uid uint32, key *ecdsa.PublicKey, now time.Time) (root, intermediate 
 	if err != nil {
 		return nil, nil, err
 	}
-	template, err := caTemplate(IntermediateSubject(uid), intermediatePathLength, now, now.AddDate(Lifetime, 0, 0))
+	template, err := caTemplate(IntermediateSubject(uid), protocol.UserSuffix(uid), intermediatePathLength, now, now.AddDate(Lifetime, 0, 0))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -180,7 +170,8 @@ func Issue(uid uint32, key *ecdsa.PublicKey, now time.Time) (root, intermediate 
 	return root, intermediate, nil
 }
 
-// IssueACME signs, with uid's intermediate and its key, the CA of a namespace's ACME service for key.
+// IssueACME signs, with uid's intermediate and its key, the CA of a namespace's ACME service for key, limited to
+// the namespace's suffix.
 func IssueACME(intermediateDER []byte, intermediateKey *ecdsa.PrivateKey, uid uint32, namespace string, key *ecdsa.PublicKey, now time.Time) ([]byte, error) {
 	intermediate, err := x509.ParseCertificate(intermediateDER)
 	if err != nil {
@@ -190,7 +181,7 @@ func IssueACME(intermediateDER []byte, intermediateKey *ecdsa.PrivateKey, uid ui
 	if notAfter.After(intermediate.NotAfter) {
 		notAfter = intermediate.NotAfter
 	}
-	template, err := caTemplate(ACMESubject(uid, namespace), acmePathLength, now, notAfter)
+	template, err := caTemplate(ACMESubject(uid, namespace), protocol.NamespaceSuffix(namespace, uid), acmePathLength, now, notAfter)
 	if err != nil {
 		return nil, err
 	}
@@ -200,8 +191,8 @@ func IssueACME(intermediateDER []byte, intermediateKey *ecdsa.PrivateKey, uid ui
 	return x509.CreateCertificate(rand.Reader, template, intermediate, key, intermediateKey)
 }
 
-// caTemplate is a CA of the rule: for server authentication, under the name constraint, valid from an hour before now.
-func caTemplate(subject pkix.Name, pathLength int, now, notAfter time.Time) (*x509.Certificate, error) {
+// caTemplate is a CA of the rule: for server authentication, for names under a suffix alone, valid from an hour before now.
+func caTemplate(subject pkix.Name, suffix string, pathLength int, now, notAfter time.Time) (*x509.Certificate, error) {
 	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 127))
 	if err != nil {
 		return nil, err
@@ -217,7 +208,7 @@ func caTemplate(subject pkix.Name, pathLength int, now, notAfter time.Time) (*x5
 		MaxPathLenZero:        pathLength == 0,
 		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
 		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-		ExtraExtensions:       []pkix.Extension{Constraint()},
+		ExtraExtensions:       []pkix.Extension{constraint(suffix)},
 	}, nil
 }
 
@@ -230,10 +221,10 @@ func CheckIssued(rootDER, intermediateDER []byte, key *ecdsa.PublicKey, uid uint
 	if intermediate, err = x509.ParseCertificate(intermediateDER); err != nil {
 		return nil, nil, fmt.Errorf("the intermediate is not one DER certificate: %v", err)
 	}
-	if err := checkLimits(root, rootPathLength); err != nil {
+	if err := checkLimits(root, protocol.UserSuffix(uid), rootPathLength); err != nil {
 		return nil, nil, fmt.Errorf("the root %w", err)
 	}
-	if err := checkLimits(intermediate, intermediatePathLength); err != nil {
+	if err := checkLimits(intermediate, protocol.UserSuffix(uid), intermediatePathLength); err != nil {
 		return nil, nil, fmt.Errorf("the intermediate %w", err)
 	}
 	switch owner, ok := Owner(root); {
@@ -259,7 +250,7 @@ func CheckACME(der, intermediateDER []byte, key *ecdsa.PublicKey, uid uint32, na
 	if err != nil {
 		return nil, fmt.Errorf("the ACME service's CA is not one DER certificate: %v", err)
 	}
-	if err := checkLimits(ca, acmePathLength); err != nil {
+	if err := checkLimits(ca, protocol.NamespaceSuffix(namespace, uid), acmePathLength); err != nil {
 		return nil, fmt.Errorf("the ACME service's CA %w", err)
 	}
 	if err := checkBelow(ca, intermediate, "the intermediate", ACMESubject(uid, namespace), key); err != nil {
@@ -285,7 +276,7 @@ func checkBelow(ca, parent *x509.Certificate, parentName string, subject pkix.Na
 
 // checkLimits says which limit of the rule a CA lacks: a CA that signs certificates, for server authentication only,
 // with the exact critical name constraint and the path length, and no critical extension the rule does not know.
-func checkLimits(cert *x509.Certificate, pathLength int) error {
+func checkLimits(cert *x509.Certificate, suffix string, pathLength int) error {
 	switch {
 	case !cert.BasicConstraintsValid || !cert.IsCA:
 		return errors.New("is not a CA")
@@ -304,13 +295,13 @@ func checkLimits(cert *x509.Certificate, pathLength int) error {
 			constraints = append(constraints, e)
 		}
 	}
-	switch want := Constraint(); {
+	switch want := constraint(suffix); {
 	case len(constraints) != 1:
 		return fmt.Errorf("has %d name constraints, not one", len(constraints))
 	case !constraints[0].Critical:
 		return errors.New("has a name constraint that is not critical")
 	case !bytes.Equal(constraints[0].Value, want.Value):
-		return fmt.Errorf("has a name constraint that is not exactly names under .%s and the private and documentation ranges", protocol.TopDomain)
+		return fmt.Errorf("has a name constraint that is not exactly the names under %s and no address", suffix)
 	}
 	return nil
 }

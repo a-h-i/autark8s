@@ -6,12 +6,12 @@ package engine
 import (
 	"bytes"
 	"context"
+	"crypto"
 	"crypto/ecdsa"
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
-	"errors"
 	"fmt"
 	"math/big"
 	"net"
@@ -19,7 +19,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"text/template"
 	"time"
 
@@ -92,7 +91,7 @@ func stepFiles(ct Container) ([]*x509.Certificate, *ecdsa.PrivateKey, time.Durat
 	return chain, key, lifetime, nil
 }
 
-// stepNames fails as step-ca does when the template of its certificates refuses a name.
+// stepNames fails as step-ca does when the limit of its CA does not allow a name, or its template makes no certificate.
 func stepNames(ct Container, names []string) error {
 	var config struct {
 		Authority struct {
@@ -109,11 +108,7 @@ func stepNames(ct Container, names []string) error {
 		return err
 	}
 	made, err := template.New("").Funcs(template.FuncMap{
-		"list":      func(items ...any) []any { return items },
-		"lower":     strings.ToLower,
-		"hasSuffix": func(suffix, text string) bool { return strings.HasSuffix(text, suffix) },
-		"fail":      func(message string) (string, error) { return "", errors.New(message) },
-		"toJson":    func(v any) (string, error) { text, err := json.Marshal(v); return string(text), err },
+		"toJson": func(v any) (string, error) { text, err := json.Marshal(v); return string(text), err },
 	}).Parse(config.Authority.Provisioners[0].Options.X509.Template)
 	if err != nil {
 		return err
@@ -134,7 +129,47 @@ func stepNames(ct Container, names []string) error {
 	if !json.Valid(certificate.Bytes()) {
 		return fmt.Errorf("the template makes no certificate: %s", certificate.String())
 	}
-	return nil
+	_, err = stepSign(ct, names, nil)
+	return err
+}
+
+// stepSign signs a certificate for names and a key, a new one when it is nil, with an ACME service's CA, and answers it
+// with the chain above it once it holds under the engine's CA.
+func stepSign(ct Container, names []string, key crypto.PublicKey) ([]byte, error) {
+	chain, caKey, lifetime, err := stepFiles(ct)
+	if err != nil {
+		return nil, err
+	}
+	if key == nil {
+		made, _, err := newKey()
+		if err != nil {
+			return nil, err
+		}
+		key = &made.PublicKey
+	}
+	leaf := &x509.Certificate{SerialNumber: big.NewInt(time.Now().UnixNano()), NotBefore: time.Now().Add(-time.Minute),
+		NotAfter: time.Now().Add(lifetime), KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+	for _, name := range names {
+		if ip := net.ParseIP(name); ip != nil {
+			leaf.IPAddresses = append(leaf.IPAddresses, ip)
+		} else {
+			leaf.DNSNames = append(leaf.DNSNames, name)
+		}
+	}
+	der, err := x509.CreateCertificate(rand.Reader, leaf, chain[0], key, caKey)
+	if err != nil {
+		return nil, err
+	}
+	if leaf, err = x509.ParseCertificate(der); err != nil {
+		return nil, err
+	}
+	above, between := x509.NewCertPool(), x509.NewCertPool()
+	above.AddCert(chain[1])
+	between.AddCert(chain[0])
+	if _, err := leaf.Verify(x509.VerifyOptions{Roots: above, Intermediates: between}); err != nil {
+		return nil, err
+	}
+	return slices.Concat(der, chain[0].Raw, chain[1].Raw), nil
 }
 
 // acmeOf reaches the ACME services that run in the fake's containers.
@@ -194,15 +229,5 @@ func (a acmeOf) Obtain(_ context.Context, server ACMEServer, order ACMEOrder) ([
 		return nil, err
 	}
 	a.containers.acme.orders++
-	chain, key, lifetime, err := stepFiles(ct)
-	if err != nil {
-		return nil, err
-	}
-	leaf := &x509.Certificate{SerialNumber: big.NewInt(time.Now().UnixNano()), DNSNames: order.Names, NotBefore: time.Now().Add(-time.Minute),
-		NotAfter: time.Now().Add(lifetime), KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
-	der, err := x509.CreateCertificate(rand.Reader, leaf, chain[0], order.Key.Public(), key)
-	for _, ca := range chain {
-		der = append(der, ca.Raw...)
-	}
-	return der, err
+	return stepSign(ct, order.Names, order.Key.Public())
 }

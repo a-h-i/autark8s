@@ -12,17 +12,17 @@ import (
 // ServiceKind names what a service stands in for. A namespace runs at most one service of each kind.
 type ServiceKind string
 
-// ServiceDNS is the namespace's DNS server: its resolver, and the server of its .internal zones.
+// ServiceDNS is the namespace's DNS server: its resolver, and the server of its zones.
 const ServiceDNS ServiceKind = "dns"
 
 // ServiceGit is the namespace's Git service: the Git host its repositories are pushed to and read from, over SSH.
 const ServiceGit ServiceKind = "git"
 
-// ServiceACME is the namespace's ACME service: it issues certificates under the user's CA for names in the namespace's
-// zones.
+// ServiceACME is the namespace's ACME service: it issues certificates under the user's CA for names under the
+// namespace's suffix.
 const ServiceACME ServiceKind = "acme"
 
-// ServiceS3 is the namespace's object storage: buckets over S3 and HTTPS, at names in one of the namespace's zones.
+// ServiceS3 is the namespace's object storage: buckets over S3 and HTTPS, at names under the namespace's suffix.
 const ServiceS3 ServiceKind = "s3"
 
 // ServiceKinds are every kind of service the engine runs.

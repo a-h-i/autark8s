@@ -27,11 +27,15 @@ import (
 
 	"golang.org/x/crypto/cryptobyte"
 	casn1 "golang.org/x/crypto/cryptobyte/asn1"
-
-	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
 const uid = 1000
+
+// The suffixes the rule holds uid's CAs to: the root's and the intermediate's, and that of namespace dev's ACME service.
+const (
+	userSuffix = "u1000.autark8s.internal"
+	devSuffix  = "dev.u1000.autark8s.internal"
+)
 
 // subtree is one permitted subtree of a name constraint: its GeneralName tag and value.
 type subtree struct {
@@ -39,13 +43,11 @@ type subtree struct {
 	value []byte
 }
 
-// ruleSubtrees are the rule's permitted subtrees, in its order.
-func ruleSubtrees() []subtree {
-	out := []subtree{{1, []byte(".internal")}, {2, []byte("internal")}, {6, []byte(".internal")}}
-	for _, r := range protocol.AllowedRanges() {
-		out = append(out, ipSubtree(r.String()))
-	}
-	return out
+// ruleSubtrees are the rule's permitted subtrees for uid's root and intermediate, in its order.
+func ruleSubtrees() []subtree { return subtreesOf(userSuffix) }
+
+func subtreesOf(suffix string) []subtree {
+	return []subtree{{1, []byte("." + suffix)}, {2, []byte(suffix)}, {6, []byte("." + suffix)}}
 }
 
 func ipSubtree(cidr string) subtree {
@@ -60,8 +62,8 @@ func ipSubtree(cidr string) subtree {
 	return subtree{7, append(slices.Clone([]byte(ip)), n.Mask...)}
 }
 
-// ruleExcluded is the rule's excluded subtree: every IPv6 address.
-func ruleExcluded() []subtree { return []subtree{ipSubtree("::/0")} }
+// ruleExcluded are the rule's excluded subtrees: every address.
+func ruleExcluded() []subtree { return []subtree{ipSubtree("0.0.0.0/0"), ipSubtree("::/0")} }
 
 // constraintOf is a name constraint that permits and excludes the subtrees given, encoded as the rule encodes its own.
 func constraintOf(critical bool, permitted, excluded []subtree) pkix.Extension {
@@ -124,21 +126,15 @@ func TestIssueMakesARootAndAnIntermediateForTheKeyWithTheLimits(t *testing.T) {
 		t.Error("the intermediate reads as a root")
 	}
 	for name, cert := range map[string]*x509.Certificate{"root": root, "intermediate": intermediate} {
-		if !cert.PermittedDNSDomainsCritical || !slices.Equal(cert.PermittedDNSDomains, []string{protocol.TopDomain}) {
+		if !cert.PermittedDNSDomainsCritical || !slices.Equal(cert.PermittedDNSDomains, []string{userSuffix}) {
 			t.Errorf("%s's DNS constraint: critical %v, %v", name, cert.PermittedDNSDomainsCritical, cert.PermittedDNSDomains)
 		}
-		var got, want []string
-		for _, r := range cert.PermittedIPRanges {
-			got = append(got, r.String())
+		var excluded []string
+		for _, r := range cert.ExcludedIPRanges {
+			excluded = append(excluded, r.String())
 		}
-		for _, r := range protocol.AllowedRanges() {
-			want = append(want, r.String())
-		}
-		if !slices.Equal(got, want) {
-			t.Errorf("%s's IP constraint: %v, want %v", name, got, want)
-		}
-		if len(cert.ExcludedIPRanges) != 1 || cert.ExcludedIPRanges[0].String() != "::/0" {
-			t.Errorf("%s's excluded addresses: %v, want every IPv6 address", name, cert.ExcludedIPRanges)
+		if len(cert.PermittedIPRanges) != 0 || !slices.Equal(excluded, []string{"0.0.0.0/0", "::/0"}) {
+			t.Errorf("%s's addresses: %v permitted, %v excluded, want every one excluded", name, cert.PermittedIPRanges, excluded)
 		}
 		if years := cert.NotAfter.Sub(cert.NotBefore).Hours() / 24 / 365; years < Lifetime || years > Lifetime+0.1 {
 			t.Errorf("%s is valid %.2f years", name, years)
@@ -206,11 +202,21 @@ func TestTheIntermediateSignsOnlyWithinTheLimit(t *testing.T) {
 		ok     bool
 		issuer []*x509.Certificate
 	}{
-		{"a server under .internal", x509.Certificate{DNSNames: []string{"x.dev.internal"}, ExtKeyUsage: server}, x509.ExtKeyUsageServerAuth, true, nil},
-		{"a server at a documentation address", x509.Certificate{IPAddresses: []net.IP{net.ParseIP("198.51.100.7")}, ExtKeyUsage: server}, x509.ExtKeyUsageServerAuth, true, nil},
-		{"a server at a private address", x509.Certificate{IPAddresses: []net.IP{net.ParseIP("10.20.30.40")}, ExtKeyUsage: server}, x509.ExtKeyUsageServerAuth, true, nil},
-		{"a server with a URI under .internal", x509.Certificate{URIs: uri("https://x.dev.internal/"), ExtKeyUsage: server}, x509.ExtKeyUsageServerAuth, true, nil},
-		{"a server under a CA below the intermediate", x509.Certificate{DNSNames: []string{"git.dev.internal"}, ExtKeyUsage: server}, x509.ExtKeyUsageServerAuth, true, []*x509.Certificate{acme}},
+		{"a server under the user's suffix", x509.Certificate{DNSNames: []string{"x.dev.u1000.autark8s.internal"}, ExtKeyUsage: server}, x509.ExtKeyUsageServerAuth, true, nil},
+		{"a wildcard under the user's suffix", x509.Certificate{DNSNames: []string{"*.x.dev.u1000.autark8s.internal"}, ExtKeyUsage: server}, x509.ExtKeyUsageServerAuth, true, nil},
+		{"a server with a URI under the user's suffix", x509.Certificate{URIs: uri("https://x.dev.u1000.autark8s.internal/"), ExtKeyUsage: server}, x509.ExtKeyUsageServerAuth, true, nil},
+		{"a server under another user's suffix", x509.Certificate{DNSNames: []string{"x.dev.u1001.autark8s.internal"}, ExtKeyUsage: server}, x509.ExtKeyUsageServerAuth, false, nil},
+		{"a server under a suffix that ends as the user's", x509.Certificate{DNSNames: []string{"x.xu1000.autark8s.internal"}, ExtKeyUsage: server}, x509.ExtKeyUsageServerAuth, false, nil},
+		{"a wildcard over the users' suffixes", x509.Certificate{DNSNames: []string{"*.autark8s.internal"}, ExtKeyUsage: server}, x509.ExtKeyUsageServerAuth, false, nil},
+		{"a server elsewhere under .internal", x509.Certificate{DNSNames: []string{"x.dev.internal"}, ExtKeyUsage: server}, x509.ExtKeyUsageServerAuth, false, nil},
+		{"a name of the user beside another user's", x509.Certificate{DNSNames: []string{"x.dev.u1000.autark8s.internal", "x.dev.u1001.autark8s.internal"}, ExtKeyUsage: server}, x509.ExtKeyUsageServerAuth, false, nil},
+		{"a server at a documentation address", x509.Certificate{IPAddresses: []net.IP{net.ParseIP("198.51.100.7")}, ExtKeyUsage: server}, x509.ExtKeyUsageServerAuth, false, nil},
+		{"a server at a private address", x509.Certificate{IPAddresses: []net.IP{net.ParseIP("10.20.30.40")}, ExtKeyUsage: server}, x509.ExtKeyUsageServerAuth, false, nil},
+		{"a server under the ACME service's CA", x509.Certificate{DNSNames: []string{"git.dev.u1000.autark8s.internal"}, ExtKeyUsage: server}, x509.ExtKeyUsageServerAuth, true, []*x509.Certificate{acme}},
+		{"the namespace's suffix under the ACME service's CA", x509.Certificate{DNSNames: []string{"dev.u1000.autark8s.internal"}, ExtKeyUsage: server}, x509.ExtKeyUsageServerAuth, true, []*x509.Certificate{acme}},
+		{"another namespace's server under the ACME service's CA", x509.Certificate{DNSNames: []string{"git.ci.u1000.autark8s.internal"}, ExtKeyUsage: server}, x509.ExtKeyUsageServerAuth, false, []*x509.Certificate{acme}},
+		{"a wildcard over the user's namespaces under the ACME service's CA", x509.Certificate{DNSNames: []string{"*.u1000.autark8s.internal"}, ExtKeyUsage: server}, x509.ExtKeyUsageServerAuth, false, []*x509.Certificate{acme}},
+		{"an address of the namespace under the ACME service's CA", x509.Certificate{IPAddresses: []net.IP{net.ParseIP("198.51.100.7")}, ExtKeyUsage: server}, x509.ExtKeyUsageServerAuth, false, []*x509.Certificate{acme}},
 		{"a server for a public name", x509.Certificate{DNSNames: []string{"example.com"}, ExtKeyUsage: server}, x509.ExtKeyUsageServerAuth, false, nil},
 		{"a server for a name ending in internal", x509.Certificate{DNSNames: []string{"internal.example.com"}, ExtKeyUsage: server}, x509.ExtKeyUsageServerAuth, false, nil},
 		{"a server at a public address", x509.Certificate{IPAddresses: []net.IP{net.ParseIP("8.8.8.8")}, ExtKeyUsage: server}, x509.ExtKeyUsageServerAuth, false, nil},
@@ -220,14 +226,14 @@ func TestTheIntermediateSignsOnlyWithinTheLimit(t *testing.T) {
 		{"a public URI, for any purpose", x509.Certificate{URIs: uri("spiffe://example.com/admin"), ExtKeyUsage: server}, x509.ExtKeyUsageAny, false, nil},
 		{"an email address", x509.Certificate{EmailAddresses: []string{"ceo@example.com"}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageEmailProtection}}, x509.ExtKeyUsageEmailProtection, false, nil},
 		{"an email address, for any purpose", x509.Certificate{EmailAddresses: []string{"ceo@example.com"}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageEmailProtection}}, x509.ExtKeyUsageAny, false, nil},
-		{"an email address under .internal", x509.Certificate{EmailAddresses: []string{"me@x.internal"}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageEmailProtection}}, x509.ExtKeyUsageEmailProtection, false, nil},
+		{"an email address under the user's suffix", x509.Certificate{EmailAddresses: []string{"me@x.u1000.autark8s.internal"}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageEmailProtection}}, x509.ExtKeyUsageEmailProtection, false, nil},
 		{"a code signer", x509.Certificate{Subject: pkix.Name{Organization: []string{"Example Corp"}, CommonName: "Example Corp Code Signing"}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageCodeSigning}}, x509.ExtKeyUsageCodeSigning, false, nil},
 		{"a client by its subject", x509.Certificate{Subject: pkix.Name{CommonName: "admin"}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}, x509.ExtKeyUsageClientAuth, false, nil},
-		{"a server certificate used as a client", x509.Certificate{DNSNames: []string{"x.dev.internal"}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth}}, x509.ExtKeyUsageClientAuth, false, nil},
+		{"a server certificate used as a client", x509.Certificate{DNSNames: []string{"x.dev.u1000.autark8s.internal"}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth}}, x509.ExtKeyUsageClientAuth, false, nil},
 		{"a server for a public name under a CA below the intermediate", x509.Certificate{DNSNames: []string{"example.com"}, ExtKeyUsage: server}, x509.ExtKeyUsageServerAuth, false, []*x509.Certificate{acme}},
 		{"a server at a public address under a CA below the intermediate", x509.Certificate{IPAddresses: []net.IP{net.ParseIP("8.8.8.8")}, ExtKeyUsage: server}, x509.ExtKeyUsageServerAuth, false, []*x509.Certificate{acme}},
-		{"a client under a CA below the intermediate", x509.Certificate{DNSNames: []string{"x.dev.internal"}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth}}, x509.ExtKeyUsageClientAuth, false, []*x509.Certificate{acme}},
-		{"a server two CAs below the intermediate", x509.Certificate{DNSNames: []string{"x.dev.internal"}, ExtKeyUsage: server}, x509.ExtKeyUsageServerAuth, false, []*x509.Certificate{below, acme}},
+		{"a client under a CA below the intermediate", x509.Certificate{DNSNames: []string{"x.dev.u1000.autark8s.internal"}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth}}, x509.ExtKeyUsageClientAuth, false, []*x509.Certificate{acme}},
+		{"a server two CAs below the intermediate", x509.Certificate{DNSNames: []string{"x.dev.u1000.autark8s.internal"}, ExtKeyUsage: server}, x509.ExtKeyUsageServerAuth, false, []*x509.Certificate{below, acme}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			parent, parentKey := intermediate, crypto.Signer(key)
@@ -295,7 +301,7 @@ func TestPublicKeyTakesOnlyAnECDSAP256Key(t *testing.T) {
 }
 
 // caLike is the template of a CA as the rule makes it, for a test to change one thing of.
-func caLike(subject pkix.Name, pathLength int) *x509.Certificate {
+func caLike(subject pkix.Name, suffix string, pathLength int) *x509.Certificate {
 	return &x509.Certificate{
 		SerialNumber:          big.NewInt(7),
 		Subject:               subject,
@@ -306,7 +312,7 @@ func caLike(subject pkix.Name, pathLength int) *x509.Certificate {
 		MaxPathLen:            pathLength,
 		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
 		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-		ExtraExtensions:       []pkix.Extension{Constraint()},
+		ExtraExtensions:       []pkix.Extension{constraintOf(true, subtreesOf(suffix), ruleExcluded())},
 	}
 }
 
@@ -314,7 +320,7 @@ func caLike(subject pkix.Name, pathLength int) *x509.Certificate {
 func chain(t *testing.T, key *ecdsa.PrivateKey, changeRoot, changeIntermediate func(c *x509.Certificate)) ([]byte, []byte) {
 	t.Helper()
 	rootKey := ecKey(t)
-	rootTemplate := caLike(Subject(uid), 2)
+	rootTemplate := caLike(Subject(uid), userSuffix, 2)
 	rootTemplate.NotAfter = time.Now().Add(2 * time.Hour)
 	if changeRoot != nil {
 		changeRoot(rootTemplate)
@@ -323,7 +329,7 @@ func chain(t *testing.T, key *ecdsa.PrivateKey, changeRoot, changeIntermediate f
 	must(t, err)
 	root, err := x509.ParseCertificate(rootDER)
 	must(t, err)
-	template := caLike(IntermediateSubject(uid), 1)
+	template := caLike(IntermediateSubject(uid), userSuffix, 1)
 	if changeIntermediate != nil {
 		changeIntermediate(template)
 	}
@@ -344,7 +350,7 @@ func TestCheckIssuedRefusesWhatIsNotTheRulesCA(t *testing.T) {
 	}
 	otherRoot, _ := chain(t, key, nil, nil)
 	notSelfSigned := func() []byte {
-		template := caLike(Subject(uid), 2)
+		template := caLike(Subject(uid), userSuffix, 2)
 		signer := ecKey(t)
 		der, err := x509.CreateCertificate(rand.Reader, template, template, &ecKey(t).PublicKey, signer)
 		must(t, err)
@@ -362,11 +368,14 @@ func TestCheckIssuedRefusesWhatIsNotTheRulesCA(t *testing.T) {
 		{name: "an intermediate whose limit is not critical", intermediate: constraint(constraintOf(false, ruleSubtrees(), ruleExcluded())), want: "not critical"},
 		{name: "an intermediate that permits every DNS name", intermediate: constraint(constraintOf(true, append(without(2), subtree{2, nil}), ruleExcluded())), want: "is not exactly"},
 		{name: "an intermediate that permits a public domain too", intermediate: constraint(constraintOf(true, append(ruleSubtrees(), subtree{2, []byte("example.com")}), ruleExcluded())), want: "is not exactly"},
-		{name: "an intermediate without the address limit", intermediate: constraint(constraintOf(true, without(7), ruleExcluded())), want: "is not exactly"},
-		{name: "an intermediate with a public range too", intermediate: constraint(constraintOf(true, append(ruleSubtrees(), ipSubtree("8.8.8.0/24")), ruleExcluded())), want: "is not exactly"},
-		{name: "an intermediate that leaves IPv6 open", intermediate: constraint(constraintOf(true, ruleSubtrees(), nil)), want: "is not exactly"},
-		{name: "an intermediate that excludes only global IPv6", intermediate: constraint(constraintOf(true, ruleSubtrees(), []subtree{ipSubtree("2000::/3")})), want: "is not exactly"},
-		{name: "a root that leaves IPv6 open", root: constraint(constraintOf(true, ruleSubtrees(), nil)), want: "is not exactly"},
+		{name: "an intermediate that permits another user's names too", intermediate: constraint(constraintOf(true, append(ruleSubtrees(), subtree{2, []byte("u1001.autark8s.internal")}), ruleExcluded())), want: "is not exactly"},
+		{name: "an intermediate that permits all of .internal", intermediate: constraint(constraintOf(true, subtreesOf("internal"), ruleExcluded())), want: "is not exactly"},
+		{name: "a root that permits all of .internal", root: constraint(constraintOf(true, subtreesOf("internal"), ruleExcluded())), want: "is not exactly"},
+		{name: "an intermediate that permits a range", intermediate: constraint(constraintOf(true, append(ruleSubtrees(), ipSubtree("10.0.0.0/8")), ruleExcluded())), want: "is not exactly"},
+		{name: "an intermediate that leaves every address open", intermediate: constraint(constraintOf(true, ruleSubtrees(), nil)), want: "is not exactly"},
+		{name: "an intermediate that leaves IPv4 open", intermediate: constraint(constraintOf(true, ruleSubtrees(), ruleExcluded()[1:])), want: "is not exactly"},
+		{name: "an intermediate that leaves IPv6 open", intermediate: constraint(constraintOf(true, ruleSubtrees(), ruleExcluded()[:1])), want: "is not exactly"},
+		{name: "a root that leaves every address open", root: constraint(constraintOf(true, ruleSubtrees(), nil)), want: "is not exactly"},
 		{name: "an intermediate without the email limit", intermediate: constraint(constraintOf(true, without(1), ruleExcluded())), want: "is not exactly"},
 		{name: "an intermediate without the URI limit", intermediate: constraint(constraintOf(true, without(6), ruleExcluded())), want: "is not exactly"},
 		{name: "an intermediate that also limits directory names", intermediate: constraint(withDirectoryName()), want: "critical extension"},
@@ -459,7 +468,7 @@ func TestCheckACMERefusesWhatIsNotTheACMEServicesCA(t *testing.T) {
 	_, intermediate, key := issued(t)
 	acmeKey := ecKey(t)
 	build := func(change func(c *x509.Certificate)) []byte {
-		template := caLike(ACMESubject(uid, "dev"), 0)
+		template := caLike(ACMESubject(uid, "dev"), devSuffix, 0)
 		template.MaxPathLenZero = true
 		if change != nil {
 			change(template)
@@ -481,6 +490,9 @@ func TestCheckACMERefusesWhatIsNotTheACMEServicesCA(t *testing.T) {
 		{name: "one that may sign a CA", change: func(c *x509.Certificate) { c.MaxPathLen, c.MaxPathLenZero = 1, false }, want: "has the path length 1, not 0"},
 		{name: "one without a path length", change: func(c *x509.Certificate) { c.MaxPathLen, c.MaxPathLenZero = -1, false }, want: "has the path length -1"},
 		{name: "one that does not repeat the limit", change: func(c *x509.Certificate) { c.ExtraExtensions = nil }, want: "has 0 name constraints"},
+		{name: "one limited to the user's suffix alone", change: func(c *x509.Certificate) {
+			c.ExtraExtensions = []pkix.Extension{constraintOf(true, ruleSubtrees(), ruleExcluded())}
+		}, want: "is not exactly"},
 		{name: "one for clients too", change: func(c *x509.Certificate) { c.ExtKeyUsage = append(c.ExtKeyUsage, x509.ExtKeyUsageClientAuth) }, want: "not limited to server authentication"},
 		{name: "another namespace's", change: func(c *x509.Certificate) { c.Subject = ACMESubject(uid, "other") }, want: "is not the one asked for"},
 		{name: "one that outlives the intermediate", change: func(c *x509.Certificate) { c.NotAfter = intermediate.NotAfter.Add(time.Hour) }, want: "outside the intermediate's validity"},

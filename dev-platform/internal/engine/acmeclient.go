@@ -11,6 +11,8 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"fmt"
+	"net"
 	"net/http"
 	"net/netip"
 	"slices"
@@ -28,10 +30,12 @@ const (
 	acmeOrderLimit = 45 * time.Second
 )
 
-// ACMEServer is an ACME service as the engine reaches it: its address, and the root its endpoint's certificate chains to.
+// ACMEServer is an ACME service as the engine reaches it: at its address, whatever its name resolves to.
 type ACMEServer struct {
 	At netip.AddrPort
-	// Root is the root's certificate in DER.
+	// Name is the name its endpoint's certificate is for, and its URLs are at.
+	Name string
+	// Root is the root its endpoint's certificate chains to, in DER.
 	Root []byte
 }
 
@@ -55,10 +59,10 @@ type acmeHTTPS struct{}
 
 // directory is the URL of an ACME service's directory.
 func (s ACMEServer) directory() string {
-	return "https://" + s.At.String() + "/acme/" + acmeProvisioner + "/directory"
+	return fmt.Sprintf("https://%s:%d/acme/", s.Name, s.At.Port()) + acmeProvisioner + "/directory"
 }
 
-// client is an HTTP client that trusts the server's root alone and uses no proxy.
+// client is an HTTP client that connects to the server's address alone, trusts its root alone and uses no proxy.
 func (s ACMEServer) client() (*http.Client, error) {
 	root, err := x509.ParseCertificate(s.Root)
 	if err != nil {
@@ -66,7 +70,10 @@ func (s ACMEServer) client() (*http.Client, error) {
 	}
 	roots := x509.NewCertPool()
 	roots.AddCert(root)
-	return &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots}, DisableKeepAlives: true}}, nil
+	dial := func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, s.At.String())
+	}
+	return &http.Client{Transport: &http.Transport{DialContext: dial, TLSClientConfig: &tls.Config{RootCAs: roots}, DisableKeepAlives: true}}, nil
 }
 
 func (acmeHTTPS) Ready(ctx context.Context, server ACMEServer) error {

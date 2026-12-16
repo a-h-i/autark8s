@@ -20,11 +20,10 @@ import (
 
 const devS3Unit = "autark8s-dev-s3-dev.service"
 
-// s3World is a world with namespace dev and its zone dev.internal.
+// s3World is a world with namespace dev.
 func s3World(t *testing.T) *world {
 	w := newWorld(t)
 	w.mustCreate("dev", "198.51.100.1/24")
-	w.mustZone("dev", "dev.internal")
 	return w
 }
 
@@ -77,26 +76,26 @@ func (w *world) served() []*x509.Certificate {
 	return conn.ConnectionState().PeerCertificates
 }
 
-func TestStartingS3MakesTheACMEServiceAndServesItsCertificateAtTheZonesNames(t *testing.T) {
+func TestStartingS3MakesTheACMEServiceAndServesItsCertificateAtItsNames(t *testing.T) {
 	w := s3World(t)
 	if _, err := w.client.Service(ctxTests, "dev", protocol.ServiceS3); code(err) != protocol.CodeNotFound || !strings.Contains(err.Error(), "service start s3 --namespace dev") {
 		t.Fatalf("show before a start: %v", err)
 	}
 	started := w.startS3("dev")
-	if started.State != protocol.ServiceRunning || started.Address != "198.51.100.1:9000" || started.Endpoint != "https://s3.dev.internal:9000" {
+	if started.State != protocol.ServiceRunning || started.Address != "198.51.100.1:9000" || started.Endpoint != "https://s3."+devSuffix+":9000" {
 		t.Errorf("started %+v", started)
 	}
 	if !slices.Equal(started.Made, []protocol.ServiceKind{protocol.ServiceACME}) || !w.containers.running(devACMEUnit) {
 		t.Errorf("the start says it made %v, and the ACME service runs: %t", started.Made, w.containers.running(devACMEUnit))
 	}
 	chain := w.served()
-	if len(chain) != 3 || !slices.Equal(chain[0].DNSNames, []string{"s3.dev.internal", "*.s3.dev.internal"}) || len(chain[0].IPAddresses) != 0 {
+	if len(chain) != 3 || !slices.Equal(chain[0].DNSNames, []string{"s3." + devSuffix, "*.s3." + devSuffix}) || len(chain[0].IPAddresses) != 0 {
 		t.Errorf("it serves %d certificates, the first for %v and %v", len(chain), chain[0].DNSNames, chain[0].IPAddresses)
 	}
 	if started.CertificateEnds == nil || !started.CertificateEnds.Equal(chain[0].NotAfter) {
 		t.Errorf("its certificate ends %v, and it says %v", chain[0].NotAfter, started.CertificateEnds)
 	}
-	for _, name := range []string{"s3.dev.internal", "*.s3.dev.internal"} {
+	for _, name := range []string{"s3." + devSuffix, "*.s3." + devSuffix} {
 		if at := w.containers.s3.point(name); at != netip.MustParseAddr("198.51.100.1") {
 			t.Errorf("%s is at %v", name, at)
 		}
@@ -124,18 +123,6 @@ func TestS3StartsAStoppedACMEService(t *testing.T) {
 	w.stopService(protocol.ServiceACME)
 	if started := w.startS3("dev"); len(started.Made) != 0 || !w.containers.running(devACMEUnit) {
 		t.Errorf("the start says it made %v, and the ACME service runs: %t", started.Made, w.containers.running(devACMEUnit))
-	}
-}
-
-func TestS3NeedsAZoneAndMakesNothingWithoutOne(t *testing.T) {
-	w := newWorld(t)
-	w.mustCreate("dev", "198.51.100.1/24")
-	_, err := w.client.StartService(ctxTests, "dev", protocol.ServiceS3)
-	if code(err) != protocol.CodeConflict || !strings.Contains(err.Error(), "zone add <zone> --namespace dev") {
-		t.Fatalf("a start without a zone: %v", err)
-	}
-	if services, err := w.client.Services(ctxTests, "dev"); err != nil || len(services) != 1 {
-		t.Errorf("the namespace holds %+v, %v", services, err)
 	}
 }
 
@@ -183,7 +170,7 @@ func TestBucketsAndTheKeyPairOutlastARestartAndGoWithTheService(t *testing.T) {
 	if err := w.client.RemoveService(ctxTests, "dev", protocol.ServiceS3); err != nil {
 		t.Fatal(err)
 	}
-	if at := w.containers.s3.point("s3.dev.internal"); at.IsValid() || w.containers.running(devS3Unit) {
+	if at := w.containers.s3.point("s3." + devSuffix); at.IsValid() || w.containers.running(devS3Unit) {
 		t.Errorf("after its removal its name is at %v, and it runs: %t", at, w.containers.running(devS3Unit))
 	}
 	w.startS3("dev")
@@ -225,30 +212,12 @@ func TestAStartReplacesACertificateNearItsEndAndServesTheNewOne(t *testing.T) {
 	}
 }
 
-func TestS3KeepsItsZoneUntilItIsStoppedAndTheZoneRemoved(t *testing.T) {
+func TestAZoneAddedLeavesS3AtItsName(t *testing.T) {
 	w := s3World(t)
 	w.startS3("dev")
-	w.mustBucket("state", false)
-	w.mustZone("dev", "aaa.internal")
-	if s := w.startS3("dev"); s.Endpoint != "https://s3.dev.internal:9000" {
-		t.Errorf("a zone added moved it to %s", s.Endpoint)
-	}
-	_, err := w.client.RemoveZone(ctxTests, "dev", "dev.internal")
-	if code(err) != protocol.CodeRefused || !strings.Contains(err.Error(), "service stop s3 --namespace dev") {
-		t.Errorf("the removal of a running service's zone: %v", err)
-	}
-	if zones, err := w.client.Zones(ctxTests, "dev"); err != nil || !slices.Contains(zones, "dev.internal") {
-		t.Errorf("after the refusal the zones are %v, %v", zones, err)
-	}
-	w.stopService(protocol.ServiceS3)
-	if _, err := w.client.RemoveZone(ctxTests, "dev", "dev.internal"); err != nil {
-		t.Fatalf("the removal of a stopped service's zone: %v", err)
-	}
-	if s := w.startS3("dev"); s.Endpoint != "https://s3.aaa.internal:9000" || w.served()[0].DNSNames[0] != "s3.aaa.internal" || !w.containers.s3.point("s3.aaa.internal").IsValid() {
-		t.Errorf("without its zone it is at %s, for %v", s.Endpoint, w.served()[0].DNSNames)
-	}
-	if buckets, err := w.client.Buckets(ctxTests, "dev"); err != nil || len(buckets) != 1 {
-		t.Errorf("in its new zone it holds %v, %v", buckets, err)
+	w.mustZone("dev", "aaa")
+	if s := w.startS3("dev"); s.Endpoint != "https://s3."+devSuffix+":9000" || w.containers.s3.starts != 1 {
+		t.Errorf("a zone added moved it to %s, after %d starts", s.Endpoint, w.containers.s3.starts)
 	}
 }
 
@@ -398,7 +367,7 @@ func TestTheS3ClientRefusesAnotherRootsCertificateAndOneForAnotherName(t *testin
 	other.showCA()
 	ca, _ := other.recordedCA()
 	distrusting, renamed := server, server
-	distrusting.Root, renamed.Name = ca.Root, "s3.ops.internal"
+	distrusting.Root, renamed.Name = ca.Root, "s3."+suffixOf("ops")
 	var unknown x509.UnknownAuthorityError
 	if _, err := w.engine.services.S3.Buckets(ctxTests, distrusting); !errors.As(err, &unknown) {
 		t.Errorf("a certificate under another root: %v", err)

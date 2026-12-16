@@ -47,10 +47,11 @@ func (c *NetClient) Detach(ctx context.Context, network, vlan, host int) error {
 	return c.socket.do(ctx, http.MethodDelete, AttachmentPath(network, vlan, host), nil, nil)
 }
 
-// RouteDomain sends one domain's names to a resolver on a network's bridge.
-func (c *NetClient) RouteDomain(ctx context.Context, network int, domain string, spec DomainRouteSpec) (DomainRoute, error) {
-	var out DomainRoute
-	return out, c.socket.do(ctx, http.MethodPut, DomainPath(network, domain), spec, &out)
+// RouteNames sends the names under a namespace's suffix to a resolver on its network's bridge; repeated, it replaces what
+// the network routed.
+func (c *NetClient) RouteNames(ctx context.Context, network int, spec NamesSpec) (Names, error) {
+	var out Names
+	return out, c.socket.do(ctx, http.MethodPut, NamesPath(network), spec, &out)
 }
 
 // RemoveUplink removes a host's tap, detached from every vSwitch; it is refused while a VM holds the tap open.
@@ -63,9 +64,9 @@ func (c *NetClient) RemoveVSwitch(ctx context.Context, network, vlan int) error 
 	return c.socket.do(ctx, http.MethodDelete, VSwitchPath(network, vlan), nil, nil)
 }
 
-// RemoveDomain stops sending one domain's names to a network's resolver.
-func (c *NetClient) RemoveDomain(ctx context.Context, network int, domain string) error {
-	return c.socket.do(ctx, http.MethodDelete, DomainPath(network, domain), nil, nil)
+// RemoveNames stops sending names to a network's resolver.
+func (c *NetClient) RemoveNames(ctx context.Context, network int) error {
+	return c.socket.do(ctx, http.MethodDelete, NamesPath(network), nil, nil)
 }
 
 // RedirectDNS sends DNS arriving on a network's gateway, from the network, to a DNS service on a high port.

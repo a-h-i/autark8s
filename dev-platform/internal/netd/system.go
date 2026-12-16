@@ -95,8 +95,8 @@ type System interface {
 	AllowDockerForward(ctx context.Context, bridge string) error
 	DisallowDockerForward(ctx context.Context, bridge string) error
 	DomainRouting(ctx context.Context, link string) (DomainRouting, error)
-	// SetDomainRouting sends only the domains' names to the resolver, through the interface.
-	SetDomainRouting(ctx context.Context, link string, resolver netip.AddrPort, domains []string) error
+	// SetDomainRouting sends only the domain's names to the resolver, through the interface, in place of what it sent.
+	SetDomainRouting(ctx context.Context, link string, resolver netip.AddrPort, domain string) error
 	// RevertDomainRouting drops the interface's DNS servers and domains from systemd-resolved.
 	RevertDomainRouting(ctx context.Context, link string) error
 	// TrustStore finds the workstation's system trust store; one the daemon does not handle is unsupported.

@@ -84,9 +84,10 @@ var usage = "Usage: autark8s-dev namespace|server|vswitch|service|zone|repo|git-
 	"      or its S3 service with its buckets and key pair\n\n" +
 	"Zones:\n" +
 	"  zone add <name> --namespace <name> [--json]\n" +
-	"      add a zone, a name ending in .internal, to a namespace's DNS service; the workstation resolves it there\n" +
+	"      add a zone under the namespace's suffix, which namespace ls shows and which is a zone from the start: relative to\n" +
+	"      it, such as lab, or in full\n" +
 	"  zone ls --namespace <name> [--json]\n" +
-	"      list a namespace's zones\n" +
+	"      list a namespace's zones, its suffix first\n" +
 	"  zone rm <name> --namespace <name> [--json]\n" +
 	"      remove a zone and every record in it\n\n" +
 	"Repositories of a namespace's Git service:\n" +
@@ -112,7 +113,7 @@ var usage = "Usage: autark8s-dev namespace|server|vswitch|service|zone|repo|git-
 	"      list a namespace's buckets, with their versioning and object lock\n" +
 	"  bucket rm <name> --namespace <name> [--json]\n" +
 	"      remove an empty bucket\n\n" +
-	"The CA, one for all your namespaces, whose root the workstation trusts for names under .internal and private addresses:\n" +
+	"The CA, one for all your namespaces, whose root the workstation trusts for names under your namespaces' suffixes:\n" +
 	"  ca show [--json]\n" +
 	"      print the root, making the CA and having the workstation trust its root when there is none\n" +
 	"  ca rm [--json]\n" +
@@ -725,9 +726,9 @@ func showNamespaces(w io.Writer, asJSON bool, answer any, namespaces []protocol.
 		return printJSON(w, answer)
 	}
 	table := tabwriter.NewWriter(w, 0, 0, 3, ' ', 0)
-	fmt.Fprintln(table, "NAME\tNETWORK\tGATEWAYS\tSTATUS")
+	fmt.Fprintln(table, "NAME\tNETWORK\tGATEWAYS\tSUFFIX\tSTATUS")
 	for _, ns := range namespaces {
-		fmt.Fprintf(table, "%s\t%d\t%s\t%s\n", ns.Name, ns.Network, joinGateways(ns.Gateways), namespaceStatus(ns))
+		fmt.Fprintf(table, "%s\t%d\t%s\t%s\t%s\n", ns.Name, ns.Network, joinGateways(ns.Gateways), ns.Suffix, namespaceStatus(ns))
 	}
 	return table.Flush()
 }

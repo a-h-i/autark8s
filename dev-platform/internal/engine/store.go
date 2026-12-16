@@ -253,6 +253,10 @@ var migrations = []string{
 	) STRICT;
 	INSERT INTO certificates (namespace, kind, key, chain) SELECT namespace, kind, key, chain FROM certificates_kept;
 	DROP TABLE certificates_kept;`,
+	`DELETE FROM zones;
+	DELETE FROM certificates;
+	ALTER TABLE services DROP COLUMN named_in;
+	UPDATE namespaces SET state = 'creating';`,
 }
 
 // Store is the engine's record, in one SQLite file, open to one engine at a time.
@@ -757,16 +761,15 @@ type serviceRecord struct {
 	Secret string
 	// CACertificate is the certificate of the ACME service's CA in DER, and nil for another kind.
 	CACertificate []byte
-	// NamedIn is the zone an S3 service's names are in, and empty for another kind.
-	NamedIn string
-	Zones   []string
+	// Zones are the DNS service's zones beside its namespace's suffix.
+	Zones []string
 	// Failed says the service did not come up the last time its namespace's network was made, or it was started.
 	Failed bool
 }
 
 // services reads every service, or one namespace's when it is named, by namespace and kind, each with its zones.
 func (r reader) services(ctx context.Context, namespace string) ([]serviceRecord, error) {
-	rows, err := r.q.QueryContext(ctx, `SELECT s.namespace, s.kind, s.secret, s.ca_certificate, COALESCE(s.named_in, ''), s.failed, z.zone
+	rows, err := r.q.QueryContext(ctx, `SELECT s.namespace, s.kind, s.secret, s.ca_certificate, s.failed, z.zone
 		FROM services s LEFT JOIN zones z ON z.namespace = s.namespace AND z.kind = s.kind
 		WHERE ? = '' OR s.namespace = ? ORDER BY s.namespace, s.kind, z.zone`, namespace, namespace)
 	if err != nil {
@@ -777,7 +780,7 @@ func (r reader) services(ctx context.Context, namespace string) ([]serviceRecord
 	for rows.Next() {
 		var s serviceRecord
 		var zone sql.NullString
-		if err := rows.Scan(&s.Namespace, &s.Kind, &s.Secret, &s.CACertificate, &s.NamedIn, &s.Failed, &zone); err != nil {
+		if err := rows.Scan(&s.Namespace, &s.Kind, &s.Secret, &s.CACertificate, &s.Failed, &zone); err != nil {
 			return nil, err
 		}
 		if n := len(records); n == 0 || records[n-1].Namespace != s.Namespace || records[n-1].Kind != s.Kind {
@@ -805,39 +808,15 @@ func (r reader) service(ctx context.Context, namespace string, kind protocol.Ser
 	return serviceRecord{}, false, nil
 }
 
-// zoneOwners reads every zone with the namespace whose service holds it.
-func (r reader) zoneOwners(ctx context.Context) (map[string]string, error) {
-	rows, err := r.q.QueryContext(ctx, "SELECT zone, namespace FROM zones")
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	owners := map[string]string{}
-	for rows.Next() {
-		var zone, namespace string
-		if err := rows.Scan(&zone, &namespace); err != nil {
-			return nil, err
-		}
-		owners[zone] = namespace
-	}
-	return owners, rows.Err()
-}
-
 func (t storeTx) insertService(ctx context.Context, s serviceRecord) error {
-	_, err := t.tx.ExecContext(ctx, "INSERT INTO services (namespace, kind, secret, ca_certificate, named_in) VALUES (?, ?, ?, ?, NULLIF(?, ''))",
-		s.Namespace, string(s.Kind), s.Secret, s.CACertificate, s.NamedIn)
+	_, err := t.tx.ExecContext(ctx, "INSERT INTO services (namespace, kind, secret, ca_certificate) VALUES (?, ?, ?, ?)",
+		s.Namespace, string(s.Kind), s.Secret, s.CACertificate)
 	return err
 }
 
 // setACMECA records a new certificate of the CA of a namespace's ACME service, for the key the record holds.
 func (t storeTx) setACMECA(ctx context.Context, namespace string, certificate []byte) error {
 	_, err := t.tx.ExecContext(ctx, "UPDATE services SET ca_certificate = ? WHERE namespace = ? AND kind = ?", certificate, namespace, string(protocol.ServiceACME))
-	return err
-}
-
-// setS3Zone records the zone the names of a namespace's S3 service are in.
-func (t storeTx) setS3Zone(ctx context.Context, namespace, zone string) error {
-	_, err := t.tx.ExecContext(ctx, "UPDATE services SET named_in = ? WHERE namespace = ? AND kind = ?", zone, namespace, string(protocol.ServiceS3))
 	return err
 }
 

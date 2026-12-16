@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"crypto/x509"
 	"encoding/pem"
+	"fmt"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -36,14 +37,14 @@ func (w *world) ownNetwork(unit string) *OwnNetwork {
 	return nil
 }
 
-// refusesNames fails the test unless a namespace's ACME service itself refuses each name, whoever proved it.
+// refusesNames fails the test unless the CA of a namespace's ACME service signs for none of the names, whoever proved them.
 func (w *world) refusesNames(namespace string, names ...string) {
 	w.t.Helper()
 	w.containers.mu.Lock()
 	defer w.containers.mu.Unlock()
 	ct := w.containers.units[serviceUnit(namespace, protocol.ServiceACME)].container
 	for _, name := range names {
-		if err := stepNames(ct, []string{name}); err == nil || !strings.Contains(err.Error(), "in no zone of the namespace") {
+		if err := stepNames(ct, []string{name}); err == nil || !strings.Contains(err.Error(), "name constraint") && !strings.Contains(err.Error(), "is excluded by constraint") && !strings.Contains(err.Error(), "is not permitted by any constraint") {
 			w.t.Errorf("the ACME service of %s does not refuse %s: %v", namespace, name, err)
 		}
 	}
@@ -117,11 +118,10 @@ func (w *world) mustCertify(namespace string, names ...string) certificateRecord
 	return rec
 }
 
-// certifiedWorld is a world with namespace dev, its zone dev.internal, its ACME service, and a Git service to certify.
+// certifiedWorld is a world with namespace dev, its ACME service, and a Git service to certify.
 func certifiedWorld(t *testing.T) *world {
 	w := newWorld(t)
 	w.mustCreate("dev", "198.51.100.1/24")
-	w.mustZone("dev", "dev.internal")
 	w.startGit("dev")
 	w.startACME("dev")
 	return w
@@ -137,7 +137,7 @@ func TestANamespaceHasNoACMEServiceUntilOneIsStarted(t *testing.T) {
 		t.Error("the DNS service takes an ACME service's lookups in a namespace that has none")
 	}
 	started := w.startACME("dev")
-	if started.State != protocol.ServiceRunning || started.Address != "198.51.100.1:8443" || started.Directory != "https://198.51.100.1:8443/acme/acme/directory" {
+	if started.State != protocol.ServiceRunning || started.Address != "198.51.100.1:8443" || started.Directory != "https://acme."+devSuffix+":8443/acme/acme/directory" {
 		t.Errorf("started: %+v", started)
 	}
 	if ca := w.showCA(); started.Root != ca.Certificate {
@@ -317,7 +317,7 @@ func TestAnACMEServiceThatDoesNotComeUpLeavesItsNamespaceRunning(t *testing.T) {
 
 func TestTheEngineKeepsACertificateUntilItNearsItsEnd(t *testing.T) {
 	w := certifiedWorld(t)
-	names := []string{"s3.dev.internal", "*.s3.dev.internal"}
+	names := []string{"s3." + devSuffix, "*.s3." + devSuffix}
 	first := w.mustCertify("dev", names...)
 	ca, _ := w.recordedCA()
 	if err := checkCertificate(first, ca.Root, names, time.Now()); err != nil {
@@ -340,7 +340,7 @@ func TestTheEngineKeepsACertificateUntilItNearsItsEnd(t *testing.T) {
 		t.Error("a certificate with under 10 days left was kept")
 	}
 	w.engine.now = time.Now
-	if other := w.mustCertify("dev", "web.dev.internal"); checkCertificate(other, ca.Root, []string{"web.dev.internal"}, time.Now()) != nil {
+	if other := w.mustCertify("dev", "web."+devSuffix); checkCertificate(other, ca.Root, []string{"web." + devSuffix}, time.Now()) != nil {
 		t.Error("other names got the certificate held")
 	}
 }
@@ -349,14 +349,12 @@ func TestACertificateNeedsAZoneOfTheNamespaceAndItsACMEService(t *testing.T) {
 	w := newWorld(t)
 	w.mustCreate("dev", "198.51.100.1/24")
 	w.mustCreate("ops", "203.0.113.1/24")
-	w.mustZone("dev", "dev.internal")
-	w.mustZone("ops", "ops.internal")
 	w.startGit("dev")
-	if _, err := w.certify("dev", "s3.dev.internal"); code(err) != protocol.CodeNotFound || !strings.Contains(err.Error(), "service start acme --namespace dev") {
+	if _, err := w.certify("dev", "s3."+devSuffix); code(err) != protocol.CodeNotFound || !strings.Contains(err.Error(), "service start acme --namespace dev") {
 		t.Fatalf("without an ACME service: %v", err)
 	}
 	w.startACME("dev")
-	for _, names := range [][]string{{"s3.ops.internal"}, {"s3.dev.internal", "s3.ops.internal"}, {"example.com"}, {"evildev.internal"}, {"198.51.100.1"}, {"*.*.dev.internal"}, {}} {
+	for _, names := range [][]string{{"s3." + suffixOf("ops")}, {"s3." + devSuffix, "s3." + suffixOf("ops")}, {"example.com"}, {"evil" + devSuffix}, {"198.51.100.1"}, {"*.*." + devSuffix}, {}} {
 		if _, err := w.certify("dev", names...); code(err) != protocol.CodeInvalid {
 			t.Errorf("%v: %v", names, err)
 		}
@@ -364,33 +362,26 @@ func TestACertificateNeedsAZoneOfTheNamespaceAndItsACMEService(t *testing.T) {
 	if _, err := w.client.StopService(ctxTests, "dev", protocol.ServiceACME); err != nil {
 		t.Fatal(err)
 	}
-	w.mustCertify("dev", "dev.internal", "*.dev.internal")
+	w.mustCertify("dev", devSuffix, "*."+devSuffix)
 	if !w.containers.running(devACMEUnit) {
 		t.Error("a stopped ACME service was not started for the certificate")
 	}
 }
 
-func TestTheACMEServiceItselfRefusesNamesOutsideItsNamespacesZones(t *testing.T) {
+func TestTheACMEServicesOwnCASignsForNoNameOutsideItsNamespacesSuffix(t *testing.T) {
 	w := newWorld(t)
 	w.mustCreate("dev", "198.51.100.1/24")
 	w.mustCreate("ops", "203.0.113.1/24")
-	w.mustZone("ops", "ops.internal")
 	w.startGit("dev")
 	w.startACME("dev")
-	w.refusesNames("dev", "web.dev.internal", "ops.internal", "example.com")
-	w.mustZone("dev", "dev.internal")
-	w.mustCertify("dev", "dev.internal", "*.dev.internal", "a.b.c.dev.internal")
-	w.refusesNames("dev", "web.ops.internal", "evildev.internal", "internal", "example.com", "198.51.100.1")
-	if _, err := w.client.RemoveZone(ctxTests, "dev", "dev.internal"); err != nil {
-		t.Fatal(err)
-	}
-	w.refusesNames("dev", "web.dev.internal")
+	w.mustCertify("dev", devSuffix, "*."+devSuffix, "a.b.c."+devSuffix)
+	w.refusesNames("dev", "web."+suffixOf("ops"), suffixOf("ops"), "evil"+devSuffix, strings.TrimPrefix(devSuffix, "dev."), "*."+strings.TrimPrefix(devSuffix, "dev."),
+		fmt.Sprintf("web.dev.u%d.autark8s.internal", os.Getuid()+1), "internal", "*.internal", "example.com", "198.51.100.1")
 }
 
 func TestTheACMEServiceIsOnItsDNSServicesOwnNetworkWheneverItRuns(t *testing.T) {
 	w := newWorld(t)
 	w.mustCreate("dev", "198.51.100.1/24")
-	w.mustZone("dev", "dev.internal")
 	w.startGit("dev")
 	onOwn := func(when string) {
 		t.Helper()
@@ -411,7 +402,7 @@ func TestTheACMEServiceIsOnItsDNSServicesOwnNetworkWheneverItRuns(t *testing.T) 
 	}
 	w.startACME("dev")
 	onOwn("removed and started again,")
-	w.mustZone("dev", "more.internal")
+	w.mustZone("dev", "more")
 	onOwn("with another zone,")
 	w.containers.fail(devDNSUnit)
 	if _, err := w.client.StartService(ctxTests, "dev", protocol.ServiceDNS); err != nil {
@@ -423,12 +414,12 @@ func TestTheACMEServiceIsOnItsDNSServicesOwnNetworkWheneverItRuns(t *testing.T) 
 		t.Fatal(err)
 	}
 	onOwn("with the namespace's network made again,")
-	w.mustCertify("dev", "web.dev.internal")
+	w.mustCertify("dev", "web."+devSuffix)
 }
 
 func TestOnTheWorkstationsNetworkTheACMEServiceProvesNoName(t *testing.T) {
 	w := certifiedWorld(t)
-	w.mustCertify("dev", "web.dev.internal")
+	w.mustCertify("dev", "web."+devSuffix)
 	w.containers.mu.Lock()
 	w.containers.units[devDNSUnit].container.Network = nil
 	w.containers.mu.Unlock()
@@ -436,73 +427,59 @@ func TestOnTheWorkstationsNetworkTheACMEServiceProvesNoName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = w.engine.services.ACME.Obtain(ctxTests, ACMEServer{At: devACME}, ACMEOrder{Names: []string{"web.dev.internal"}, Key: key,
-		Zone: dnsZone{At: devDNS, Name: "dev.internal", KeyName: "dev", Secret: w.showDNS("dev").Key.Secret}})
+	_, err = w.engine.services.ACME.Obtain(ctxTests, ACMEServer{At: devACME, Name: "acme." + devSuffix}, ACMEOrder{Names: []string{"web." + devSuffix}, Key: key,
+		Zone: dnsZone{At: devDNS, Name: devSuffix, KeyName: "dev", Secret: w.showDNS("dev").Key.Secret}})
 	if err == nil || !strings.Contains(err.Error(), "do not reach the DNS service") {
 		t.Errorf("a name was proven through the workstation's resolver: %v", err)
 	}
 }
 
-func TestAZoneChangeTheACMEServiceDoesNotTakeSaysWhatWasDone(t *testing.T) {
+func TestAZoneChangeLeavesTheACMEServiceAsItIs(t *testing.T) {
 	w := newWorld(t)
 	w.mustCreate("dev", "198.51.100.1/24")
 	w.startACME("dev")
-	w.containers.acme.silent = true
-	_, err := w.client.AddZone(ctxTests, "dev", "dev.internal")
-	if err == nil || !strings.Contains(err.Error(), "the zone dev.internal was added, but") || !strings.Contains(err.Error(), "run autark8s-dev service start acme --namespace dev") {
-		t.Errorf("a zone added beside an ACME service that does not come back: %v", err)
+	starts := w.containers.acme.starts
+	change := func() {
+		t.Helper()
+		w.mustZone("dev", "lab")
+		if _, err := w.client.RemoveZone(ctxTests, "dev", "lab"); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if zones, err := w.client.Zones(ctxTests, "dev"); err != nil || !slices.Equal(zones, []string{"dev.internal"}) || w.showACME("dev").State != protocol.ServiceFailed {
-		t.Errorf("zones %v, %v; the ACME service is %s", zones, err, w.showACME("dev").State)
+	if change(); !w.containers.running(devACMEUnit) || w.containers.acme.starts != starts {
+		t.Errorf("a running ACME service started %d times more", w.containers.acme.starts-starts)
 	}
-	w.containers.acme.silent = false
-	w.startACME("dev")
-	w.containers.acme.silent = true
-	_, err = w.client.RemoveZone(ctxTests, "dev", "dev.internal")
-	if err == nil || !strings.Contains(err.Error(), "the zone dev.internal was removed, but") {
-		t.Errorf("a zone removed beside an ACME service that does not come back: %v", err)
-	}
-	if zones, err := w.client.Zones(ctxTests, "dev"); err != nil || len(zones) != 0 {
-		t.Errorf("zones after the removal: %v, %v", zones, err)
-	}
-}
-
-func TestAZoneChangeLeavesAStoppedACMEServiceStopped(t *testing.T) {
-	w := newWorld(t)
-	w.mustCreate("dev", "198.51.100.1/24")
-	w.startACME("dev")
 	if _, err := w.client.StopService(ctxTests, "dev", protocol.ServiceACME); err != nil {
 		t.Fatal(err)
 	}
-	w.mustZone("dev", "dev.internal")
-	if w.containers.running(devACMEUnit) {
-		t.Error("adding a zone started a stopped ACME service")
+	if change(); w.containers.running(devACMEUnit) {
+		t.Error("a zone's change started a stopped ACME service")
 	}
 }
 
 func TestACertificateUnderAReplacedCAIsReplaced(t *testing.T) {
 	w := certifiedWorld(t)
-	first := w.mustCertify("dev", "s3.dev.internal")
+	first := w.mustCertify("dev", "s3."+devSuffix)
 	w.netd.mu.Lock()
 	w.netd.trusted = nil
 	w.netd.mu.Unlock()
-	second := w.mustCertify("dev", "s3.dev.internal")
+	second := w.mustCertify("dev", "s3."+devSuffix)
 	ca, _ := w.recordedCA()
-	if bytes.Equal(first.Chain, second.Chain) || checkCertificate(second, ca.Root, []string{"s3.dev.internal"}, time.Now()) != nil {
+	if bytes.Equal(first.Chain, second.Chain) || checkCertificate(second, ca.Root, []string{"s3." + devSuffix}, time.Now()) != nil {
 		t.Error("the certificate does not chain to the root the workstation trusts now")
 	}
 }
 
 func TestTheACMEKeysAreInNoAnswerOrFailure(t *testing.T) {
 	w := certifiedWorld(t)
-	made := w.mustCertify("dev", "s3.dev.internal")
+	made := w.mustCertify("dev", "s3."+devSuffix)
 	rec, _, err := w.engine.store.service(ctxTests, "dev", protocol.ServiceACME)
 	if err != nil || rec.Secret == "" {
 		t.Fatalf("the record: %v", err)
 	}
 	dns := w.showDNS("dev").Key.Secret
 	w.containers.acme.refuse = &protocol.Error{Code: protocol.CodeInternal, Message: "refused"}
-	_, failure := w.certify("dev", "web.dev.internal")
+	_, failure := w.certify("dev", "web."+devSuffix)
 	if failure == nil {
 		t.Fatal("a refused order did not fail")
 	}
@@ -527,8 +504,8 @@ func TestTheACMEKeysAreInNoAnswerOrFailure(t *testing.T) {
 }
 
 func TestACertificateIsOrderedInTheClosestZoneOfItsNames(t *testing.T) {
-	for _, zones := range [][]string{{"dev.internal", "s3.dev.internal"}, {"s3.dev.internal", "dev.internal"}} {
-		if zone, err := zoneOf(zones, []string{"s3.dev.internal", "*.s3.dev.internal"}); err != nil || zone != "s3.dev.internal" {
+	for _, zones := range [][]string{{devSuffix, "s3." + devSuffix}, {"s3." + devSuffix, devSuffix}} {
+		if zone, err := zoneOf(zones, []string{"s3." + devSuffix, "*.s3." + devSuffix}); err != nil || zone != "s3."+devSuffix {
 			t.Errorf("of %v: %s, %v", zones, zone, err)
 		}
 	}

@@ -407,6 +407,7 @@ func (e *Engine) view(r namespaceRecord) (protocol.Namespace, error) {
 	}
 	return protocol.Namespace{
 		Name:          r.Name,
+		Suffix:        e.suffix(r.Name),
 		Network:       r.Network,
 		Gateways:      r.Gateways,
 		State:         r.State,

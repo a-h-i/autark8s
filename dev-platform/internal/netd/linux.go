@@ -545,15 +545,11 @@ func (l *Linux) DomainRouting(ctx context.Context, link string) (DomainRouting, 
 	return routing, nil
 }
 
-func (l *Linux) SetDomainRouting(ctx context.Context, link string, resolver netip.AddrPort, domains []string) error {
+func (l *Linux) SetDomainRouting(ctx context.Context, link string, resolver netip.AddrPort, domain string) error {
 	if err := l.run(ctx, "resolvectl", "dns", link, resolver.String()); err != nil {
 		return err
 	}
-	routed := make([]string, len(domains))
-	for i, domain := range domains {
-		routed[i] = "~" + domain
-	}
-	if err := l.run(ctx, "resolvectl", append([]string{"domain", link}, routed...)...); err != nil {
+	if err := l.run(ctx, "resolvectl", "domain", link, "~"+domain); err != nil {
 		return err
 	}
 	return l.run(ctx, "resolvectl", "default-route", link, "false")
