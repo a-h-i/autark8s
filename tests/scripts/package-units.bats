@@ -54,3 +54,35 @@ setup() {
   [[ $output == *"packaging/distributions.yaml lists no release 9 of alma"* ]]
   [[ $output != *"build-rpm"* ]]
 }
+
+# refused FILE: packaging/releases, for a unit and for all, and packaging/build-unit fail and name FILE.
+refused() {
+  local command
+  for command in "releases" "releases --json one" "build-unit fedora 45 one"; do
+    # shellcheck disable=SC2086 # The command and its arguments.
+    run packaging/$command
+    [ "$status" -eq 1 ]
+    [[ $output == *"$1: "* ]]
+    [[ $output != *"build-rpm"* ]]
+  done
+}
+
+@test "a list in a form the scripts do not read is refused, never skipped" {
+  cp packaging/distributions.yaml good
+  for text in $'alma:\n  - 10\nfedora: [45]' $'alma: [10,\n  11]\nfedora: [45]' $'alma: 10\nfedora: [45]' $'alma: [\'10\']\nfedora: [45]'; do
+    echo "$text" >packaging/distributions.yaml
+    refused packaging/distributions.yaml
+  done
+  cp good packaging/distributions.yaml
+  printf 'distributions:\n  - alma\n' >packaging/two/unit.yaml
+  refused packaging/two/unit.yaml
+  echo 'distribution: [alma]' >packaging/two/unit.yaml
+  refused packaging/two/unit.yaml
+}
+
+@test "comments, blank lines and quoted items are read" {
+  printf '# The releases.\n\nalma: ["10", 11] # two\nfedora: []\n' >packaging/distributions.yaml
+  run packaging/releases
+  [ "$status" -eq 0 ]
+  [[ $output == $'alma 10\nalma 11' ]]
+}

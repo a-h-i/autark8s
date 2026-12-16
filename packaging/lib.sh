@@ -3,7 +3,8 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Sourced by the scripts of this folder, which run from the repository's root.
+# Sourced by the scripts of this folder, which run from the repository's root. It ends the script when
+# packaging/distributions.yaml or a unit.yaml is in a form yaml_list does not read, or a unit.yaml names no distribution.
 #   units                    every unit: a folder of packaging/ with a unit.yaml
 #   yaml_list FILE KEY       the items of the line `KEY: [item, ...]` of FILE, one a line
 #   releases [UNIT...]       a line `DIST RELEASE` for each release packaging/distributions.yaml lists for a
@@ -47,3 +48,23 @@ require_release() {
     exit 1
   }
 }
+
+# check_lists FILE: ends the script unless every line of FILE is blank, a comment or a list yaml_list reads.
+check_lists() {
+  local item='("[A-Za-z0-9._-]+"|[A-Za-z0-9._-]+)' bad
+  bad=$(grep -nvE "^[[:space:]]*(#.*)?\$|^[a-z0-9-]+:[[:space:]]*\[ *($item( *, *$item)*)? *\][[:space:]]*(#.*)?\$" "$1") || [[ $? -eq 1 ]] || exit 1
+  [[ -z $bad ]] || {
+    echo "$1: every line must be \`key: [item, ...]\` or a comment, not:"$'\n'"$bad" >&2
+    exit 1
+  }
+}
+
+check_lists packaging/distributions.yaml
+for file in packaging/*/unit.yaml; do
+  check_lists "$file"
+  [[ -n $(yaml_list "$file" distributions) ]] || {
+    echo "$file: no distributions: [<distribution>, ...]" >&2
+    exit 1
+  }
+done
+unset file

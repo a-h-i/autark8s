@@ -30,7 +30,9 @@ jobs:
         with:
           persist-credentials: false
       - id: list
-        run: echo "releases=$(packaging/releases --json selinux)" >> "$GITHUB_OUTPUT"
+        run: |
+          releases=$(packaging/releases --json selinux)
+          echo "releases=$releases" >> "$GITHUB_OUTPUT"
   policy:
     needs: releases
     runs-on: ubuntu-latest

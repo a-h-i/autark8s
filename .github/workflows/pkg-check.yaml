@@ -22,7 +22,9 @@ jobs:
       - id: list
         env:
           UNIT: ${{ inputs.unit }}
-        run: echo "releases=$(packaging/releases --json "$UNIT")" >> "$GITHUB_OUTPUT"
+        run: |
+          releases=$(packaging/releases --json "$UNIT")
+          echo "releases=$releases" >> "$GITHUB_OUTPUT"
   check:
     needs: releases
     runs-on: ubuntu-latest
