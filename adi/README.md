@@ -1,0 +1,61 @@
+# ADI, the Autark8s DNS Interface
+
+The interface between autark8s and a DNS provider. A driver is an executable, `autark8s-dns-<driver>`, that implements it for one kind of provider. The `autark8s` CLI does not use drivers.
+
+- **The schema,** [proto/autark8s/adi/v1/adi.proto](proto/autark8s/adi/v1/adi.proto), is the reference: the operations, the form of records, the errors, the time limits and both transports.
+- **The SDK,** `sdk/`, carries a driver written in Go over both transports.
+- **The drivers,** `drivers/<driver>/`, are a Go module each, so a driver outside this repo takes the SDK without any cloud's SDK.
+
+## Call a driver
+
+```sh
+cd adi/drivers/azure
+go build -o /tmp/autark8s-dns-azure ./cmd/autark8s-dns-azure
+/tmp/autark8s-dns-azure version </dev/null
+echo '{"provider": {"settings": {}}}' | /tmp/autark8s-dns-azure capabilities
+/tmp/autark8s-dns-azure serve --socket /tmp/azure.sock
+```
+
+With no argument it lists the operations. Credentials go in the request, on stdin, never in an argument.
+
+## Write a driver in Go
+
+1. Describe it as an `sdk.Driver`: its name, its capabilities for given settings, and `Open`, which makes an `sdk.Provider` from settings and credentials.
+2. Implement `sdk.Provider`. Embed `sdk.Unimplemented` for the capabilities it lacks.
+   - `Apply` gets each change checked and in the schema's form, deletes first. Read the set that exists and let `sdk.Decide` say what to write, on the condition that the set is still as it was read.
+   - Return an `*sdk.Error` with the code that fits.
+3. Call `sdk.Main` from `main`.
+4. Run the conformance test on it.
+
+The SDK answers the `writers` operations with `unsupported`: no driver can implement them through it.
+
+## Conformance
+
+`sdk/conformance` tests any driver, in any language, through one connection:
+
+- `client.Exec(path)` runs its executable;
+- `client.Dial(socket)` reaches its `serve`;
+- `client.InProcess(driver)` calls a Go driver in the test itself, where its provider is a fake.
+
+It writes and deletes records in the zone it is given. Use a zone nothing else depends on.
+
+## The Azure DNS driver
+
+| Key               | In          | What                                    |
+| ----------------- | ----------- | --------------------------------------- |
+| `subscription_id` | settings    | The subscription that holds the zones   |
+| `resource_group`  | settings    | The resource group that holds the zones |
+| `tenant_id`       | credentials | The service principal's tenant          |
+| `client_id`       | credentials | The service principal's application id  |
+| `client_secret`   | credentials | A secret of the service principal       |
+
+- **It declares** `zones` and `writer-grants`.
+- **Its service principal needs** the role DNS Zone Contributor on the resource group. For writer grants it also needs a role that can assign roles there, such as Role Based Access Control Administrator.
+- **A writer grant** is a DNS Zone Contributor role assignment on the zone, for a service principal's object id. The driver marks its own with the description `autark8s-dns-azure: writer grant`, and lists and revokes no other.
+- **A batch is not atomic.** A conflict the driver can see beforehand changes nothing. A failure during the writes leaves the earlier ones in place.
+
+## Change it
+
+- **After a change to the schema,** run `mise run adi-proto` and commit what it generates. The `adi-proto` check fails on generated code that is out of date.
+- **Tests:** `mise run test-go` and `mise run lint-go` cover every module. The Azure tests run on the Azure SDK's fake servers; none reaches Azure.
+- **A new driver** is a folder in `drivers/` with its own `go.mod`, which takes the SDK by a `replace` line. Add it to the `lint-go` and `test-go` tasks in `mise.toml`.

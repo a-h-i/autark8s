@@ -1,0 +1,332 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package azure
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
+	azfake "github.com/Azure/azure-sdk-for-go/sdk/azcore/fake"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
+	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/authorization/armauthorization/v2"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/dns/armdns"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/structpb"
+
+	adiv1 "github.com/a-h-i/autark8s/adi/proto/autark8s/adi/v1"
+	"github.com/a-h-i/autark8s/adi/sdk"
+	"github.com/a-h-i/autark8s/adi/sdk/client"
+	"github.com/a-h-i/autark8s/adi/sdk/conformance"
+)
+
+const (
+	zone      = "example.com"
+	zoneID    = groupID + "/providers/Microsoft.Network/dnszones/" + zone
+	principal = "11111111-1111-1111-1111-111111111111"
+	foreign   = "22222222-2222-2222-2222-222222222222"
+	secret    = "sentinel-client-secret"
+)
+
+// account is the settings and credentials of the cloud's one subscription.
+func account(t *testing.T) *adiv1.Provider {
+	t.Helper()
+	given, err := structpb.NewStruct(map[string]any{"subscription_id": subscription, "resource_group": resourceGroup})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &adiv1.Provider{Settings: given, Credentials: map[string]string{
+		"tenant_id": "33333333-3333-3333-3333-333333333333", "client_id": "44444444-4444-4444-4444-444444444444", "client_secret": secret,
+	}}
+}
+
+func connect(t *testing.T, c *cloud) adiv1.DriverClient {
+	t.Helper()
+	return adiv1.NewDriverClient(client.InProcess(c.driver(t)))
+}
+
+func apply(t *testing.T, c *cloud, changes ...*adiv1.Change) error {
+	t.Helper()
+	_, err := connect(t, c).RecordsApply(t.Context(), &adiv1.RecordsApplyRequest{Provider: account(t), Zone: zone, Changes: changes})
+	return err
+}
+
+func address(name, value string) *adiv1.RecordSet {
+	return &adiv1.RecordSet{Name: name + "." + zone, Type: "A", Ttl: 60, Values: []string{value}}
+}
+
+func create(set *adiv1.RecordSet) *adiv1.Change {
+	return &adiv1.Change{Change: &adiv1.Change_Create{Create: set}}
+}
+
+func update(from, to *adiv1.RecordSet) *adiv1.Change {
+	return &adiv1.Change{Change: &adiv1.Change_Update_{Update: &adiv1.Change_Update{From: from, To: to}}}
+}
+
+func wantError(t *testing.T, err error, code sdk.Code, retryable bool, text string) {
+	t.Helper()
+	var failure *sdk.Error
+	if !errors.As(err, &failure) || failure.Code != code || failure.Retryable != retryable || !strings.Contains(failure.Message, text) {
+		t.Errorf("got %#v, want the code %s, retryable %t, and %q in the message", err, code, retryable, text)
+	}
+}
+
+func TestConformance(t *testing.T) {
+	c := newCloud(zone)
+	c.assign(zoneID, foreign, zoneContributor)
+	conformance.Run(t, conformance.Setup{
+		Driver: client.InProcess(c.driver(t)), Provider: account(t),
+		Zone: zone, NewZone: "new." + zone, Principal: principal,
+		ForeignPrincipal: foreign,
+		ForeignHeld:      func() bool { return len(c.assignments) == 1 && *c.assignments[0].Properties.PrincipalID == foreign },
+	})
+}
+
+func TestAConflictInABatchWritesNothing(t *testing.T) {
+	c := newCloud(zone)
+	if err := apply(t, c, create(address("taken", "192.0.2.1"))); err != nil {
+		t.Fatal(err)
+	}
+	before := c.writes
+	wantError(t, apply(t, c, create(address("free", "192.0.2.1")), create(address("taken", "192.0.2.2"))), sdk.Conflict, false, "taken.example.com")
+	if c.writes != before {
+		t.Errorf("the batch wrote %d sets, want none", c.writes-before)
+	}
+}
+
+func TestASetThatChangesDuringTheCallIsNotOverwritten(t *testing.T) {
+	old, wanted := address("a", "192.0.2.1"), address("a", "192.0.2.2")
+	theirs := &armdns.RecordSetProperties{TTL: to.Ptr[int64](60), ARecords: []*armdns.ARecord{{IPv4Address: to.Ptr("192.0.2.9")}}}
+	for name, tc := range map[string]struct {
+		existing []*adiv1.Change
+		change   *adiv1.Change
+	}{
+		"create": {nil, create(wanted)},
+		"update": {[]*adiv1.Change{create(old)}, update(old, wanted)},
+		"delete": {[]*adiv1.Change{create(old)}, &adiv1.Change{Change: &adiv1.Change_Delete{Delete: old}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newCloud(zone)
+			if err := apply(t, c, tc.existing...); err != nil {
+				t.Fatal(err)
+			}
+			c.beforeWrite = func() { c.put(zone, "a", "A", theirs) }
+			wantError(t, apply(t, c, tc.change), sdk.Conflict, true, "changed during the call")
+			if got := c.zones[zone]["a/A"]; got == nil || got.Properties != theirs {
+				t.Errorf("the zone holds %v, want the other writer's set", got)
+			}
+		})
+	}
+}
+
+func TestAnUpdateKeepsTheSetsMetadata(t *testing.T) {
+	c := newCloud(zone)
+	c.put(zone, "a", "A", &armdns.RecordSetProperties{
+		TTL: to.Ptr[int64](60), ARecords: []*armdns.ARecord{{IPv4Address: to.Ptr("192.0.2.1")}}, Metadata: map[string]*string{"owner": to.Ptr("someone")},
+	})
+	if err := apply(t, c, update(address("a", "192.0.2.1"), address("a", "192.0.2.2"))); err != nil {
+		t.Fatal(err)
+	}
+	got := c.zones[zone]["a/A"].Properties
+	if value(got.ARecords[0].IPv4Address) != "192.0.2.2" || value(got.Metadata["owner"]) != "someone" {
+		t.Errorf("got %v with the metadata %v, want the new address and the old metadata", value(got.ARecords[0].IPv4Address), got.Metadata)
+	}
+}
+
+func TestAnAliasIsListedWithNoValues(t *testing.T) {
+	c := newCloud(zone)
+	c.put(zone, "cdn", "A", &armdns.RecordSetProperties{TTL: to.Ptr[int64](60), TargetResource: &armdns.SubResource{ID: to.Ptr(groupID + "/providers/Microsoft.Network/publicIPAddresses/ip")}})
+	got, err := connect(t, c).RecordsList(t.Context(), &adiv1.RecordsListRequest{Provider: account(t), Zone: zone})
+	want := &adiv1.RecordsListResponse{Records: []*adiv1.RecordSet{{Name: "cdn." + zone, Type: "A", Ttl: 60}}}
+	if err != nil || !proto.Equal(got, want) {
+		t.Errorf("got %v, %v, want %v", got, err, want)
+	}
+}
+
+func TestALongTextIsSplitBetweenCharacters(t *testing.T) {
+	text := "x" + strings.Repeat("é", 300)
+	joined := ""
+	for _, part := range split(text) {
+		if len(*part) > maxString || !strings.HasSuffix(*part, "é") {
+			t.Errorf("a string of %d bytes ends in %q", len(*part), (*part)[len(*part)-1:])
+		}
+		joined += *part
+	}
+	if joined != text {
+		t.Error("the strings don't join to the text")
+	}
+}
+
+func TestATypeAzureLacksIsUnsupported(t *testing.T) {
+	set := &adiv1.RecordSet{Name: "a." + zone, Type: "SSHFP", Values: []string{"1 1 abcd"}}
+	wantError(t, apply(t, newCloud(zone), create(set)), sdk.Unsupported, false, "no record type SSHFP")
+}
+
+func TestAZoneMadeDuringTheCallIsNotOurs(t *testing.T) {
+	c := newCloud()
+	c.beforeWrite = func() { c.addZone(zone) }
+	got, err := connect(t, c).ZoneEnsure(t.Context(), &adiv1.ZoneEnsureRequest{Provider: account(t), Zone: zone})
+	if err != nil || got.GetCreated() || len(got.GetZone().GetNameServers()) != 2 {
+		t.Errorf("got %v, %v, want the other's zone with created false", got, err)
+	}
+}
+
+func grant(t *testing.T, c *cloud, principal string) error {
+	t.Helper()
+	_, err := connect(t, c).WriterGrant(t.Context(), &adiv1.WriterGrantRequest{Provider: account(t), Zone: zone, Principal: principal})
+	return err
+}
+
+func TestAGrantIsARoleAssignmentOnTheZone(t *testing.T) {
+	c := newCloud(zone)
+	// Neither a right on the resource group nor another role on the zone is a grant on the zone.
+	c.assign(groupID, principal, zoneContributor)
+	c.assign(zoneID, principal, "00000000-0000-0000-0000-00000000beef")
+	if err := grant(t, c, principal); err != nil {
+		t.Fatal(err)
+	}
+	if len(c.assignments) != 3 {
+		t.Fatalf("the cloud holds %d assignments, want 3", len(c.assignments))
+	}
+	got := c.assignments[2].Properties
+	want := map[string][2]string{
+		"scope":          {value(got.Scope), zoneID},
+		"principal":      {value(got.PrincipalID), principal},
+		"principal type": {string(value(got.PrincipalType)), string(armauthorization.PrincipalTypeServicePrincipal)},
+		"role":           {value(got.RoleDefinitionID), "/subscriptions/" + subscription + "/providers/Microsoft.Authorization/roleDefinitions/" + zoneContributor},
+		"description":    {value(got.Description), "autark8s-dns-azure: writer grant"},
+	}
+	for what, pair := range want {
+		if pair[0] != pair[1] {
+			t.Errorf("the %s is %q, want %q", what, pair[0], pair[1])
+		}
+	}
+}
+
+func TestAGrantMadeDuringTheCallConflicts(t *testing.T) {
+	c := newCloud(zone)
+	c.beforeWrite = func() { c.assign(zoneID, principal, zoneContributor) }
+	wantError(t, grant(t, c, principal), sdk.Conflict, true, "during the call")
+}
+
+func TestAPrincipalIsAnObjectID(t *testing.T) {
+	wantError(t, grant(t, newCloud(zone), "my-app"), sdk.InvalidArgument, false, "object id")
+}
+
+func TestRevokeInAMissingZoneSucceeds(t *testing.T) {
+	_, err := connect(t, newCloud()).WriterRevoke(t.Context(), &adiv1.WriterRevokeRequest{Provider: account(t), Zone: zone, Principal: principal})
+	if err != nil {
+		t.Error(err)
+	}
+}
+
+func TestAzuresErrors(t *testing.T) {
+	for _, tc := range []struct {
+		status    int
+		code      string
+		want      sdk.Code
+		retryable bool
+	}{
+		{http.StatusUnauthorized, "InvalidAuthenticationToken", sdk.Unauthenticated, false},
+		{http.StatusForbidden, "AuthorizationFailed", sdk.PermissionDenied, false},
+		{http.StatusNotFound, "ResourceGroupNotFound", sdk.InvalidArgument, false},
+		{http.StatusNotFound, "SubscriptionNotFound", sdk.InvalidArgument, false},
+		{http.StatusTooManyRequests, "TooManyRequests", sdk.Unavailable, true},
+		{http.StatusServiceUnavailable, "ServerTimeout", sdk.Unavailable, true},
+		{http.StatusTeapot, "Teapot", sdk.Internal, false},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			c := newCloud(zone)
+			c.refuse.status, c.refuse.code = tc.status, tc.code
+			driver := connect(t, c)
+			_, err := driver.RecordsApply(t.Context(), &adiv1.RecordsApplyRequest{Provider: account(t), Zone: zone, Changes: []*adiv1.Change{create(address("a", "192.0.2.1"))}})
+			wantError(t, err, tc.want, tc.retryable, tc.code)
+			// A deletion takes a missing zone for done, and nothing else.
+			_, err = driver.ZoneDelete(t.Context(), &adiv1.ZoneDeleteRequest{Provider: account(t), Zone: zone})
+			wantError(t, err, tc.want, tc.retryable, tc.code)
+		})
+	}
+}
+
+func TestTheAccountIsChecked(t *testing.T) {
+	for name, tc := range map[string]struct {
+		edit func(*adiv1.Provider)
+		want string
+	}{
+		"a missing setting":     {func(p *adiv1.Provider) { delete(p.Settings.Fields, "resource_group") }, "the setting resource_group is missing"},
+		"a misspelt setting":    {func(p *adiv1.Provider) { p.Settings.Fields["subscription"] = structpb.NewStringValue("x") }, `unknown field "subscription"`},
+		"a missing credential":  {func(p *adiv1.Provider) { delete(p.Credentials, "client_secret") }, "the credential client_secret is missing"},
+		"a malformed tenant id": {func(p *adiv1.Provider) { p.Credentials["tenant_id"] = "not a tenant" }, "the credentials: "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := account(t)
+			tc.edit(p)
+			_, err := adiv1.NewDriverClient(client.InProcess(Driver("test"))).RecordsList(t.Context(), &adiv1.RecordsListRequest{Provider: p, Zone: zone})
+			wantError(t, err, sdk.InvalidArgument, false, tc.want)
+		})
+	}
+}
+
+// answer is a server that always says the same, after the discovery a login starts with.
+type answer struct {
+	status int
+	body   string
+}
+
+func (a answer) Do(request *http.Request) (*http.Response, error) {
+	status, body := a.status, a.body
+	if strings.HasSuffix(request.URL.Path, "/openid-configuration") {
+		base := "https://login.microsoftonline.com/tenant/"
+		status, body = http.StatusOK, `{"token_endpoint": "`+base+`token", "authorization_endpoint": "`+base+`authorize", "issuer": "`+base+`"}`
+	}
+	return &http.Response{
+		StatusCode: status, Status: http.StatusText(status), Request: request,
+		Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body)),
+	}, nil
+}
+
+func TestAzuresMessageReachesTheCaller(t *testing.T) {
+	options := &arm.ClientOptions{}
+	options.Transport = answer{http.StatusForbidden, `{"error": {"code": "AuthorizationFailed", "message": "The client does not have authorization."}}`}
+	login := func(credentials) (azcore.TokenCredential, error) { return &azfake.TokenCredential{}, nil }
+	_, err := adiv1.NewDriverClient(client.InProcess(driver("test", login, options))).RecordsList(t.Context(), &adiv1.RecordsListRequest{Provider: account(t), Zone: zone})
+	wantError(t, err, sdk.PermissionDenied, false, "listing the records of example.com: AuthorizationFailed: The client does not have authorization.")
+}
+
+func TestLogin(t *testing.T) {
+	for name, tc := range map[string]struct {
+		server    answer
+		want      sdk.Code
+		retryable bool
+		text      string
+	}{
+		"refused": {answer{http.StatusUnauthorized, `{"error": "invalid_client", "error_description": "AADSTS7000215: Invalid client secret provided.\r\nTrace ID: x"}`},
+			sdk.Unauthenticated, false, "refused the service principal: AADSTS7000215: Invalid client secret provided."},
+		"down": {answer{http.StatusServiceUnavailable, `{}`}, sdk.Unavailable, true, "for now"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			login := func(c credentials) (azcore.TokenCredential, error) {
+				options := &azidentity.ClientSecretCredentialOptions{DisableInstanceDiscovery: true}
+				options.Transport, options.Retry.MaxRetries = tc.server, -1
+				return azidentity.NewClientSecretCredential(c.TenantID, c.ClientID, c.ClientSecret, options)
+			}
+			opened, err := driver("test", login, nil).Open(t.Context(), account(t).GetSettings().AsMap(), account(t).GetCredentials())
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = opened.Records(context.WithoutCancel(t.Context()), zone)
+			wantError(t, err, tc.want, tc.retryable, tc.text)
+			if strings.Contains(err.Error(), secret) {
+				t.Error("the message holds the client secret")
+			}
+		})
+	}
+}
