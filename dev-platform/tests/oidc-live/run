@@ -557,6 +557,7 @@ check "its unit, container, files and listener are gone" gone "$a" "$at"
 check "its name does not resolve" test -z "$(resolves "oidc.$za")"
 run "start it again" service start oidc --namespace "$a"
 check "it answers by name" answers
+keep_engine
 check "it has no user" test "$(cli user ls --namespace "$a" --json | jq -c .users)" = "[]"
 check "it signs with another key, its record's" signs_with_its_own "$a" "$issuer"
 check "which refuses the token from before" refused_with "verification error" helper verify "$issuer" "$work/before.token"
