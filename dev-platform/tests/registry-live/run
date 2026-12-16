@@ -26,8 +26,8 @@
 # - an image of each of the four public registries is pulled through its mirror, and again while the registry reaches
 #   nothing outside, where one it does not hold fails; nothing is pushed or deleted under a mirror's path with the
 #   credential
-# - over a way out slowed by 1.5 seconds a round trip, an image the registry does not hold is pulled, though one answer
-#   takes over a minute
+# - over a slowed way out, an image the registry does not hold is looked up though that takes over 10 seconds, and
+#   another pulled though one answer takes over a minute
 # - with the cache's times shortened, a mirror keeps an image that was only looked up, and one pulled once, for that time;
 #   it drops the others, by tag and by digest, with their files; the space of a deleted artifact and its signature comes
 #   back, and what was pushed stays
@@ -44,7 +44,7 @@
 #
 # It refuses to run over an installed network daemon, which it would replace and remove; `--replace` lets it. The
 # server boots the image in SERVER_IMAGE, or Debian 13's generic cloud image, which it fetches into .cache/host-vm or
-# $HOST_VM_CACHE. It pulls the services' images when they are missing, and through the mirrors six small public images
+# $HOST_VM_CACHE. It pulls the services' images when they are missing, and through the mirrors seven public images of at most 20 MB
 # and one release of the platform. It needs Go, oras, flux, cosign, zip, git with the release's tag, python3, curl, jq,
 # KVM, QEMU, OVMF, ssh, openssl, Podman, resolvectl, sg, systemd-socket-activate, tc with the kernel's
 # netem, and `net.ipv4.ip_forward` set to 1.
@@ -90,7 +90,7 @@ quay_image=quay.io/prometheus/busybox:latest
 k8s_image=registry.k8s.io/pause:3.10
 k8s_pinned=registry.k8s.io/pause@sha256:7031c1b283388d2c2e09b57badb803c05ebed362dc88d84b480cc47f72a21097
 looked_up=quay.io/prometheus/busybox:glibc
-slow_image=ghcr.io/containerd/busybox:1.28
+slow_lookup=docker.io/library/busybox:1.36 slow_image=registry.k8s.io/coredns/coredns:v1.11.1
 profiles=('' cmdline heap 'goroutine?debug=2' 'profile?seconds=1')
 mirrored=("$docker_image" "$ghcr_image" "$quay_image" "$k8s_image")
 data=$record/services/$a/registry/data
@@ -315,10 +315,27 @@ pull_soon() {
   pull "$1" && echo "$((SECONDS - began)) seconds" && ((SECONDS - began < 45))
 }
 
-# slow_answer: whether an answer for the slow image took over a minute.
-slow_answer() {
-  journalctl --user --no-pager -o cat -u "$container.service" --since "$began" \
-    | jq -rR --arg path "/v2/${slow_image%:*}/manifests/" 'fromjson? | select(.message == "HTTP API" and (.path | startswith($path))) | .latency' | grep -E '^[0-9]+m'
+# slowed <time>: delays what zot's network sends, so that each round trip takes that much longer.
+slowed() {
+  local link
+  link=$(in_zot ip -4 route show default | sed 's/.* dev \([^ ]*\).*/\1/') && in_zot tc qdisc replace dev "$link" root netem delay "$1"
+}
+
+# zot_log <seconds>: what the first namespace's zot logged in the last seconds, a JSON object a line.
+zot_log() { journalctl --user --no-pager -o cat -u "$container.service" --since "-$1s" | jq -cR 'fromjson? | objects'; }
+
+# answer_took <repository> <seconds>: whether zot took over that long for one good answer about a repository's images.
+answer_took() {
+  zot_log 600 | jq -r --arg path "/v2/$1/manifests/" 'select(.message == "HTTP API" and .statusCode == 200 and (.path | startswith($path))) | .latency' \
+    | awk -v least="$2" '{ print; s = 0; if ($0 ~ /m/) { split($0, t, "m"); s = t[1] * 60; $0 = t[2] } if (s + $0 > least) found = 1 } END { exit !found }'
+}
+
+# swept <repository> <store> <times>: whether zot swept a repository of a store that often since `short`.
+swept() {
+  local times
+  times=$(zot_log "$((SECONDS - short))" | jq -r .message | grep -cF "gc successfully completed for $2/$1")
+  echo "$times sweeps"
+  ((times >= $3))
 }
 
 # cut_off: leaves zot's network only the way back to the namespace's range, until the container starts again.
@@ -652,13 +669,6 @@ for place in list journal container unit processes engine configuration; do
   check "the password is not in: $place" silent_on_password "$place"
 done
 
-say "a slow way out"
-link=$(in_zot ip -4 route show default | sed 's/.* dev \([^ ]*\).*/\1/')
-check "every round trip of its network takes 1.5 seconds more" in_zot tc qdisc add dev "$link" root netem delay 1500ms
-check "podman pulls an image it does not hold" pull "$slow_image"
-check "for which one answer took over a minute" slow_answer
-in_zot tc qdisc del dev "$link" root
-
 say "nothing outside in reach"
 check "its network keeps its way to $a alone" cut_off
 check "it has no way to an address outside" refused_with "No route to host" in_zot ip route get 1.1.1.1
@@ -681,6 +691,13 @@ sleep 3
 check "it answers" answers
 check "it is another process" test "$(zot_pid)" != "$before"
 check "the credential is the same" test "$(answer GET /v2/ --config "$work/$a.curl")" = 200
+check "a round trip outside takes 1.5 seconds more" slowed 1500ms
+check "an image it does not hold is looked up" digest "$host/$slow_lookup"
+check "which took over 10 seconds" answer_took "${slow_lookup%:*}" 10
+check "a round trip takes 0.6 seconds more" slowed 600ms
+check "podman pulls an image it does not hold" pull "$slow_image"
+check "for which one answer took over a minute" answer_took "${slow_image%:*}" 60
+check "its network is as fast as before" slowed 0ms
 check "it holds both tags of pause" test "$(tags registry.k8s.io/pause)" = "3.10 3.9"
 
 say "what is dropped, with the times shortened"
@@ -692,12 +709,13 @@ check "zot takes the shortened times" short_times
 short=$SECONDS
 check "an image is only looked up" digest "$host/$looked_up"
 wait_until 45
-check "it is kept through the sweeps, asked for by no one" grep -qxF "$looked_up" <<<"$(mirrored_on_disk)"
-check "the deleted artifact's space came back, and its signature's" test "$(held_by "$data/pushed/scratch/signed")" = 0
+check "its repository was swept three times" swept "${looked_up%:*}" /var/lib/registry/quay.io 3
+check "it is kept, asked for by no one" grep -qxF "$looked_up" <<<"$(mirrored_on_disk)"
 check "one mirrored image is pulled, once" pull "$k8s_image"
 wait_until 150
 check "the mirrors dropped every other one" test "$(mirrored_on_disk)" = "$k8s_image"
 check "with its files" test -z "$(find "$data"/{docker.io,ghcr.io,quay.io} -path '*/blobs/*' -type f)"
+check "the deleted artifact's space came back, and its signature's" test "$(held_by "$data/pushed/scratch/signed")" = 0
 check "and the one pulled by its digest" test ! -e "$data/registry.k8s.io/registry.k8s.io/pause/blobs/sha256/${k8s_pinned#*@sha256:}"
 check "a dropped image is fetched again" pull "$docker_image"
 run "the engine starts it with its own times" service start registry --namespace "$a"
