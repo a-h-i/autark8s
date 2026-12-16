@@ -91,8 +91,8 @@ my-project/
 │   └── aws.sops.yaml
 ├── topology/clusters/ci.yaml         stated: the cluster's app zones
 └── kubernetes/ci/controllers/
-    ├── external-dns-main.sops.yaml   a writer per cluster and provider: what external-dns writes with
-    ├── external-dns-aws.sops.yaml
+    ├── dns-main.sops.yaml            a writer per cluster and provider, in the driver's own shape
+    ├── dns-aws.sops.yaml
     └── generated/                    derived by sync: one external-dns per provider
 ```
 
@@ -152,38 +152,51 @@ dry run       the plan, by provider; the fallbacks it takes
   3. records-apply  ci.infra.example.com: A api, and the markers
   4. zone-ensure    dev.example.com, then its NS into example.com
   5. writers        ci@main, ci@aws: ensured, granted, or left to the operator
-                    a returned secret goes straight into external-dns-<provider>.sops.yaml
-  6. writes         kubernetes/ci/controllers/generated/: one external-dns per provider
+                    a returned secret goes straight into dns-<provider>.sops.yaml
+  6. writes         kubernetes/ci/controllers/generated/: the bridge, external-dns and cert-manager's solvers
 ```
 
 Steps 1 to 3 finish before `cluster bootstrap`, which reaches the API by its name.
 
-### What it generates
+### In the cluster: the ADI bridge
 
-One external-dns per provider the cluster writes to:
+external-dns and cert-manager reach DNS through the same drivers `sync` uses. The platform ships a bridge image with the drivers in it:
+
+- **For external-dns,** the bridge is its webhook provider: external-dns's own records turn into `records-list` and `records-apply` calls.
+- **For cert-manager,** the bridge is a DNS-01 webhook solver: a challenge turns into a TXT record through `records-apply`, removed after.
+- **Each runs the provider's driver** with its settings and the cluster's writer secret for that provider. Neither tool, nor the CLI, reads the secret's shape: only the driver does.
+
+So the generated config is the same for every driver:
 
 ```yaml
-# what kubernetes/ci/controllers/generated/ sets for the instance "main"
-provider: azure
-domainFilters: [ci.infra.example.com, dev.example.com]
-txtOwnerId: ci-main # instances and clusters never claim each other's records
-secret: external-dns-main # from external-dns-main.sops.yaml
+# what kubernetes/ci/controllers/generated/ sets, per provider the cluster writes to
+external-dns:
+  provider: webhook # the ADI bridge, as a sidecar
+  bridge: { provider: main, secret: dns-main } # the driver, its settings, its writer secret
+  domainFilters: [ci.infra.example.com, dev.example.com]
+  txtOwnerId: ci-main # instances and clusters never claim each other's records
+cert-manager:
+  solver: { webhook: adi, provider: main, zones: [ci.infra.example.com, dev.example.com] }
 ```
 
-The cluster gets a second instance only when it adds a zone at a second provider.
+- **external-dns runs once per provider** the cluster writes to; the cluster gets a second instance only when it adds a zone at a second provider.
+- **One ClusterIssuer** holds a solver per provider, each limited to its zones.
+- **A new driver works in the cluster** with no change to the CLI, the bridge or the tools' config.
+- **The user doesn't choose or patch** external-dns or cert-manager: stating a zone brings them in.
 
 ### When a driver lacks a capability
 
 | Missing                       | What happens                                                                                                           |
 | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | `zones`                       | No infra zone of its own: the records go into `infra.example.com`, with no delegation. An app zone must exist already. |
-| `writers` and `writer-grants` | The operator fills `external-dns-<provider>.sops.yaml` and grants its rights by hand, as today.                        |
+| `writers` and `writer-grants` | The operator fills `dns-<provider>.sops.yaml` and grants its rights by hand.                                           |
 | No infra provider stated      | `sync` prints the infra records for the operator to create.                                                            |
 
 The dry run shows each fallback; `check` refuses only what has none.
 
 ## Spikes
 
+0. **The bridge:** an exec driver behind external-dns's webhook provider and behind cert-manager's webhook solver, on the dev platform with the RFC 2136 driver. What each needs to run (a sidecar, an aggregated API), and what happens when the driver fails.
 1. **The writer credential's path:** a driver makes it, the CLI encrypts it into the cluster's secrets, and external-dns and cert-manager use it, without anyone handling it.
 2. **Ordering:** the delegation and the API record must resolve before `cluster bootstrap` reaches the API by name.
 3. **Taking over existing DNS:** an adopter's zones, records and credentials made by OpenTofu move to driver ownership without recreating a zone. Markers are added; nothing is deleted.
