@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"unicode"
 
 	"github.com/a-h-i/autark8s/cli/internal/access"
 	"github.com/a-h-i/autark8s/cli/internal/secrets"
@@ -31,7 +32,7 @@ import (
 var encryption string
 
 // passphraseEscape writes a passphrase so that the encryption's quoted string reads it back as it is.
-var passphraseEscape = strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`, "\r", `\r`, "$", `\u0024`, "%", `\u0025`)
+var passphraseEscape = strings.NewReplacer(`\`, `\\`, `"`, `\"`, "$", `\u0024`, "%", `\u0025`)
 
 // Root is a root module of the project, ready to run.
 type Root struct {
@@ -83,6 +84,9 @@ func open(ctx context.Context, env tool.Env, root string) (Root, error) {
 	passphrase, err := secrets.Value(ctx, env, state, "passphrase")
 	if err != nil {
 		return r, err
+	}
+	if bytes.ContainsFunc(passphrase, unicode.IsControl) {
+		return r, fmt.Errorf("the passphrase in %s holds a control character, such as a newline or a tab: make it one line of plain text", state)
 	}
 	r.env = r.env.With("TF_ENCRYPTION", fmt.Sprintf(encryption, passphraseEscape.Replace(string(passphrase))))
 	backend := rel + "/backend.sops.yaml"

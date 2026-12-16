@@ -106,17 +106,35 @@ func TestAnAdoptersRootGetsItsEncryptionAndNothingOfACluster(t *testing.T) {
 	}
 }
 
+// answerWith makes sops print the passphrase.
+func answerWith(t *testing.T, passphrase string) {
+	t.Helper()
+	bin := t.TempDir()
+	write(t, filepath.Join(bin, "passphrase"), passphrase, 0o644)
+	write(t, filepath.Join(bin, "sops"), "#!/bin/sh\ncat "+bin+"/passphrase\n", 0o755)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
 func TestAPassphraseCantChangeTheEncryptionsSettings(t *testing.T) {
 	root, _ := newProject(t)
-	bin := t.TempDir()
-	write(t, filepath.Join(bin, "sops"), "#!/bin/sh\ncat <<'END'\na\"b\\c${d}%{e}\nEND\n", 0o755)
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	answerWith(t, `a"b\c${d}%{e}`)
 	r, err := Open(context.Background(), tool.For(root), "dns")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e := variables(r)["TF_ENCRYPTION"]; !strings.Contains(e, `passphrase = "a\"b\\c\u0024{d}\u0025{e}\n"`) {
+	if e := variables(r)["TF_ENCRYPTION"]; !strings.Contains(e, `passphrase = "a\"b\\c\u0024{d}\u0025{e}"`) {
 		t.Errorf("TF_ENCRYPTION %s", e)
+	}
+}
+
+func TestAPassphraseWithAControlCharacterIsRefusedAndNotRepeated(t *testing.T) {
+	root, _ := newProject(t)
+	for _, control := range []string{"\n", "\t", "\r", "\x01", "\x7f"} {
+		answerWith(t, "made-up"+control+"words")
+		_, err := Open(context.Background(), tool.For(root), "dns")
+		if err == nil || !strings.Contains(err.Error(), "tofu/dns/state.sops.yaml holds a control character") || strings.Contains(err.Error(), "made-up") {
+			t.Errorf("%q: got %v", control, err)
+		}
 	}
 }
 
