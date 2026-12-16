@@ -7,6 +7,7 @@ package interact
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -164,11 +165,28 @@ func (s *Session) ask(v Value, blank bool) (bool, error) {
 
 // line reads one answer, without its newline.
 func (s *Session) line() (string, error) {
-	line, err := s.in.ReadString('\n')
-	if err != nil && !(errors.Is(err, io.EOF) && line != "") {
-		return "", err
+	type read struct {
+		line string
+		err  error
 	}
-	return strings.TrimSpace(line), nil
+	answer := make(chan read, 1)
+	go func() {
+		line, err := s.in.ReadString('\n')
+		answer <- read{line, err}
+	}()
+	ctx := s.cmd.Context()
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	select {
+	case <-ctx.Done():
+		return "", ctx.Err()
+	case r := <-answer:
+		if r.err != nil && !(errors.Is(r.err, io.EOF) && r.line != "") {
+			return "", r.err
+		}
+		return strings.TrimSpace(r.line), nil
+	}
 }
 
 // Apply asks the question, after the command has printed its plan. It returns nil when --apply is given or the

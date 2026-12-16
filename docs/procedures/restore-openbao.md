@@ -10,7 +10,7 @@ After a first start that failed half way, OpenBao stays sealed and has no admin,
   - the cluster's OpenBao running and unsealed, through the same KMS key the snapshot was sealed with ([openbao.md](../../design/openbao.md#2-unseal));
   - the `admin` role at the operators' OpenID Connect provider;
   - read access to the snapshot bucket, and the `aws` and `bao` CLIs;
-  - the cluster's kubeconfig (`eval "$(autark8s-kubeconfig <cluster>)"`).
+  - the cluster's kubeconfig (`eval "$(autark8s cluster kubeconfig <cluster>)"`).
 - **Leaves:** OpenBao holding the snapshot's data, on all three replicas, and every `ExternalSecret` synced from it.
 
 1. **After a rebuild, keep the apps stopped** (person). A project whose apps generate secrets suspends `apps` through its cluster's `kustomization.yaml` before the rebuild, so no app starts with values the new OpenBao generated; see the reference project's README ([Rebuilding the cluster](../../examples/reference/README.md#rebuilding-the-cluster)). Revert that change after step 6.

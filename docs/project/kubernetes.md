@@ -16,21 +16,23 @@ kubernetes/
     ├── cluster-vars.yaml        generated: the cluster's name and node network
     ├── lb-pools.yaml            generated: one entry per public address block of the cluster
     ├── controllers/             CRDs, operators and controllers
+    │   └── generated/           generated: TopoLVM and its storage classes, while a node has a data disk
     ├── configs/                 cluster-wide resources: issuers, the Gateway, alerts, RBAC
     └── apps/                    the apps the cluster runs
 ```
 
 ## Making a cluster's folder
 
-`autark8s cluster add` writes the folder with the rest of the cluster. Then write the cluster's variables:
+`autark8s cluster add` writes the folder with the rest of the cluster. After a change to the topology, write the generated files again:
 
 ```sh
-autark8s-render-cluster-vars <cluster>
+autark8s cluster sync <cluster> --files-only
 ```
 
 - `cluster add` pins the CLI's own release. `--tag @AUTARK8S_TAG@` pins another; `--artifact <oci:// address>` takes the same release from a mirror.
 - `--digest sha256:...` pins the release's content as well as its tag.
-- `autark8s-render-cluster-vars` writes `cluster-vars.yaml` and `lb-pools.yaml` from the cluster's topology file and its vSwitch file, and `kubernetes/settings/observability-vars.yaml` from `observability.base_remote_url` of `autark8s.yaml` or `DNS_DOMAIN`. Run it again after you change the cluster's name, its `id`, its vSwitch addresses, `observability.base_remote_url` or `DNS_DOMAIN`. The `cluster-vars` check fails while they are out of date.
+- `cluster-vars.yaml`, `lb-pools.yaml` and `controllers/generated/` come from the cluster's topology file, its vSwitch file and its hosts' files; `kubernetes/settings/observability-vars.yaml` comes from `observability.base_remote_url` of `autark8s.yaml` or `DNS_DOMAIN`. The `cluster-files` check fails while one is out of date.
+- `--files-only` needs no age key and no cluster, so it works in the [`repo` role](../concepts/admin-and-repo-roles.md#repo). Without it, `autark8s cluster sync <cluster>` also shows OpenTofu's plan for the cluster's VMs, and makes both changes on your yes ([OpenTofu](opentofu.md#running-a-root)).
 
 ## How the platform and your files meet
 
@@ -63,7 +65,7 @@ It adds the part's lines to the cluster's layers, keeping what is there. `autark
 - **`infra:<name>`** is a controller or a cluster-wide config, such as `infra:cloudnative-pg`. Some have variants, such as `infra:external-dns:route53`.
 - **`app:<name>`** is an app of the platform, such as `app:lgtm`. It also gets a folder of starter files under `apps/<name>/`, which are yours to change.
 - The command prints the secrets the part needs and the values to change. Make each secret's file with `autark8s-secret-skeleton --secret <namespace>/<name> <file> <key>...`, and fill it in with the `sops edit` command it prints.
-- **Storage:** after `infra:topolvm`, run `autark8s-render-storage <cluster>`. It writes the cluster's storage classes from the data disks of its nodes, and the `storage-classes` check fails while they are out of date.
+- **Storage** isn't a part you add: a cluster whose nodes have data disks runs TopoLVM, and `autark8s cluster sync` lists it and writes its storage classes. When the last data disk goes, so does TopoLVM. The command names that, and lists the TopoLVM volumes the cluster still holds when it can read them: make sure no valuable data is left on them before Flux applies the change from `main`.
 
 Your own app goes into `apps/` the same way as a platform app's folder: [Adding an app](../runbooks/add-an-app.md).
 

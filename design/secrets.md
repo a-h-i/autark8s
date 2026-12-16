@@ -66,13 +66,13 @@ The keys and the encrypted files the repo ships with are examples that nobody ca
 
 State and plans are encrypted before they leave the machine. The state holds the decrypted Talos secrets bundle, so the bucket must hold only ciphertext.
 
-- `autark8s-tofu <cluster> <tofu args>` runs OpenTofu with encryption enforced for state and plans, keyed by the passphrase in `state.sops.yaml`. OpenTofu then refuses to write either one unencrypted.
-- Without the wrapper, `tofu` can't read the state.
+- `autark8s cluster tofu <cluster> -- <tofu args>` runs OpenTofu with encryption enforced for state and plans, keyed by the passphrase in `state.sops.yaml`. OpenTofu then refuses to write either one unencrypted.
+- `autark8s cluster sync` runs it the same way. Run directly, `tofu` can't read the state.
 
 ## 6. What can't be recovered
 
 The file in git is the only copy of the first two. Keep the repo and the admins' keys backed up.
 
-- **A host's disk passphrase,** in its `host_vars` file: without it the host's disks can't be unlocked. Every real install replaces it, so the one before is in git's history only.
+- **A host's disk passphrase,** in its `host_vars` file: without it the host's disks can't be unlocked. Every real install replaces it, so the one before is in git's history only: an install refuses to start while that one is not committed.
 - **A cluster's state passphrase,** in `state.sops.yaml`: without it the state can't be read.
 - **The admins' keys:** if every admin loses theirs, nothing in the repo can be decrypted.

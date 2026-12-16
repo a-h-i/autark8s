@@ -147,8 +147,8 @@ components() {
   [ "$(base_build "$clusters/ci" | yq -N 'select(.kind == "Kustomization") | .metadata.name + " " + (.spec.dependsOn[0].name // "-") + " wait=" + (.spec.wait | tostring) + " " + .spec.decryption.secretRef.name + " " + .spec.postBuild.substituteFrom[0].name' | sort)" = "$(printf '%s\n' 'apps infra-configs wait=false sops-age cluster-vars' 'infra-configs infra-controllers wait=true sops-age cluster-vars' 'infra-controllers - wait=true sops-age cluster-vars')" ]
 }
 
-# new_cluster <name>: a cluster folder named <name> in the project, as `autark8s-render-cluster-vars`
-# and a copy of another cluster's kustomization.yaml and <cluster>.autark8s.yaml make it.
+# new_cluster <name>: a cluster folder named <name> in the project, as `autark8s cluster sync`
+# and a copy of another cluster's kustomization.yaml files and <cluster>.autark8s.yaml make it.
 new_cluster() {
   local d=$clusters/$1
   mkdir "$d"
@@ -156,7 +156,9 @@ new_cluster() {
   cp "$clusters/ci/kustomization.yaml" "$d/"
   cp "$clusters/ci/ci.autark8s.yaml" "$d/$1.autark8s.yaml"
   yq -i "(.resources[] | select(. == \"ci.autark8s.yaml\")) = \"$1.autark8s.yaml\"" "$d/kustomization.yaml"
-  "$repo/autark8s-tools/bin/autark8s-render-cluster-vars" "$1" >/dev/null
+  mkdir "$d/controllers"
+  cp "$clusters/ci/controllers/kustomization.yaml" "$d/controllers/"
+  autark8s --project "$project" cluster sync "$1" --files-only >/dev/null
 }
 
 @test "a new cluster folder gets its own name in the four paths" {

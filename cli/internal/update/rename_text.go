@@ -7,40 +7,47 @@
 package update
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 )
 
-// RenameText replaces each Old with its New in the file at Path, which a project may lack. The pairs are the
-// command names as text, so a file that already holds the new names, or never held the old, is left alone.
+// RenameText replaces each Old with its New in the files at Path, a pattern as filepath.Glob takes it, which a project may
+// lack. The pairs are the command names as text, so a file that already holds the new names, or never held the old, is left alone.
 type RenameText struct {
 	Path  string
 	Pairs [][2]string
 }
 
-// Apply rewrites the file and returns it, or returns nothing when no old name is in it.
+// Apply rewrites the files and returns those that held an old name.
 func (r RenameText) Apply(env Env) ([]string, error) {
-	path := filepath.Join(env.Root, r.Path)
-	doc, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return nil, nil
-	} else if err != nil {
-		return nil, err
-	}
-	out := string(doc)
-	for _, pair := range r.Pairs {
-		out = strings.ReplaceAll(out, pair[0], pair[1])
-	}
-	if out == string(doc) {
-		return nil, nil
-	}
-	info, err := os.Stat(path)
+	paths, err := fs.Glob(os.DirFS(env.Root), r.Path)
 	if err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(path, []byte(out), info.Mode().Perm()); err != nil {
-		return nil, err
+	var changed []string
+	for _, rel := range paths {
+		path := filepath.Join(env.Root, rel)
+		doc, err := os.ReadFile(path)
+		if err != nil {
+			return changed, err
+		}
+		out := string(doc)
+		for _, pair := range r.Pairs {
+			out = strings.ReplaceAll(out, pair[0], pair[1])
+		}
+		if out == string(doc) {
+			continue
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			return changed, err
+		}
+		if err := os.WriteFile(path, []byte(out), info.Mode().Perm()); err != nil {
+			return changed, err
+		}
+		changed = append(changed, rel)
 	}
-	return []string{r.Path}, nil
+	return changed, nil
 }

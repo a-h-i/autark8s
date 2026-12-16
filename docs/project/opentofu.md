@@ -47,22 +47,29 @@ autark8s-secret-skeleton tofu/clusters/<cluster>/backend.sops.yaml access_key_id
 autark8s-secret-skeleton tofu/clusters/<cluster>/dns.sops.yaml access_key_id secret_access_key
 ```
 
-- **`backend.sops.yaml`:** skip it if your store needs no keys from the wrapper.
+- **`backend.sops.yaml`:** skip it if your store needs no keys from `autark8s`.
 - **`dns.sops.yaml`, with Route 53:** the access key of an IAM user that may change the zone. It needs `route53:ChangeResourceRecordSets`, `route53:ListResourceRecordSets` and `route53:GetHostedZone` on the zone, and `route53:GetChange`. The state bucket's keys are never used for DNS.
 - **`dns.sops.yaml`, with Azure DNS:** a service principal's `tenant_id`, `subscription_id`, `client_id` and `client_secret`.
 - **The API's name** is the cluster's `api_hostname` in its topology file, by [convention](../../design/ingress.md#5-names) `k8s.<cluster>.<DNS_DOMAIN>`, in a zone that must already exist.
 
 ## Running a root
 
-Run every command through the wrapper, which supplies the state's encryption, the bucket's credentials, a short-lived Talos client certificate and the build folder for the config ISOs:
-
 ```sh
-autark8s-tofu <cluster> init
-autark8s-tofu <cluster> plan
-autark8s-tofu <cluster> apply
+autark8s cluster sync <cluster>
 ```
 
-Anything after the cluster's name goes to `tofu`. It needs your age key, the cluster's Talos secrets ([Talos](talos.md)) and `XDG_RUNTIME_DIR` in memory.
+It shows what would change in the files that follow from the topology, and OpenTofu's plan. On your yes, or with `--apply`, it writes the files and applies the plan.
+
+- **Removing a data disk or a node from the topology deletes its volumes.** So does renaming one or moving a node to another host. A disk moved to another storage pool gets a new volume in place of the old one. Before it asks, the command lists each volume the plan deletes, and each it replaces: the data on a replaced volume doesn't move to the new one.
+- **Removing a control plane** can break etcd's quorum: the command warns, and doesn't handle the etcd member.
+
+For any other `tofu` command, run it through `cluster tofu`, with tofu's arguments after `--`:
+
+```sh
+autark8s cluster tofu <cluster> -- state list
+```
+
+Both supply the state's encryption, the bucket's credentials, a short-lived Talos client certificate and the build folder for the config ISOs. `cluster tofu` exits with tofu's own code. They need your age key, the cluster's Talos secrets ([Talos](talos.md)) and `XDG_RUNTIME_DIR` in memory.
 
 `mise run check` runs `tofu validate` on every root. It uses `init -backend=false`, so it needs neither the bucket nor any secret.
 
@@ -74,7 +81,7 @@ The lock file in each root (`.terraform.lock.hcl`) is committed: it pins the pro
 
 `dns.tf` is the only DNS code in a root. Make the root without `--dns`: the `cluster` module outputs the records it needs (`dns_records`), and `dns.tf` creates them. To use another provider, replace `dns.tf` and the provider's entry in `required_providers` in `versions.tf`, then run `tofu init -backend=false` and `tofu providers lock` in the root and commit the new lock file. The modules stay as they are. Each entry of `dns_records` is `{name, type, value, ttl}`, with `name` a fully qualified name. Several entries share a name and type when the cluster runs control planes on several hosts: a provider that holds several values in one record set gets one resource per name and type; one that holds one value per record gets one resource per entry. An example follows. It has not been run against a real zone.
 
-**INWX**, from the provider's documentation. The zone must exist at INWX. Credentials are not in the repo: export `INWX_USERNAME`, `INWX_PASSWORD` and, with two-factor login, `INWX_SHARED_SECRET` where you run the wrapper.
+**INWX**, from the provider's documentation. The zone must exist at INWX. Credentials are not in the repo: export `INWX_USERNAME`, `INWX_PASSWORD` and, with two-factor login, `INWX_SHARED_SECRET` where you run `autark8s`.
 
 ```hcl
 # This file is the root's DNS: replace it to use another DNS provider.

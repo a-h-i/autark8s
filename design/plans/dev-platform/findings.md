@@ -397,6 +397,32 @@ Found while building it (#535, 2026-12-15):
 
 Not tried: Debian and Ubuntu; a restart of the workstation; the arm64 image; Loki, Mimir and Tempo as clients.
 
+## A namespace's network in a network namespace of its user, tried (2026-12-16)
+
+A spike by hand on Fedora (kernel 7.3, Podman 6.2, pasta 2026-12-04), for decisions.md, "A namespace is a network namespace of its user, and root keeps one link to it". Nothing of it is in the code. Every point held, with no workaround.
+
+- **The namespace:** `podman unshare unshare -n sleep infinity` as a unit of the user's systemd session holds it. Another process of the user enters it with `podman unshare nsenter --net=/proc/<pid>/ns/net`; plain `nsenter` is refused, since Podman's user namespace must be joined first.
+- **Inside, with no root:** a bridge, a tap on it, addresses, forwarding, an nftables table, and `net.ipv4.ip_unprivileged_port_start`.
+- **Root's link:** root makes a veth and moves one end in by the holder's PID. The workstation then reaches an address on the bridge inside by a route over the link, also with strict reverse-path filtering on it.
+- **Whose a namespace is:** the kernel answers it. `NS_GET_USERNS` on the namespace, then `NS_GET_OWNER_UID`, gave the user's UID. `lsns` names the first process it finds, so it is no check.
+- **The carrier:** the bridge inside has one while the link is up, with no server running.
+- **Names:** the pinned BIND as a rootless container joined to the namespace, on its own address and port 53. With `resolvectl dns`, `domain ~<suffix>` and `default-route false` on the link, the workstation resolves the namespace's names and sends no other name there. The rule goes with the link.
+- **A server:** QEMU with KVM, started inside on a tap the user made, booted and was reached from the workstation by `ping` and `ssh`.
+- **The way out:** `pasta --userns … --netns … --config-net`, with no inbound port, gives the namespace its default route. From the server, lookups, HTTPS and `ping` worked, with no NAT inside. A download of 100 MB ran at 39 MB/s against 40 MB/s on the workstation; the WiFi was the limit.
+- **Two services:** a second container on another address of the bridge, on port 80, was reached by name from the workstation and from the server.
+- **Another user of the workstation** cannot enter the namespace, open it, or bind an address of it: the addresses are not the workstation's. They can reach the services over the route, as they reach a gateway's ports today.
+- **firewalld:** the link needs no zone of its own. In the default zone the workstation reaches the namespace, and a server does not reach the workstation's own services.
+
+What to know for a build:
+
+- **pasta copies the workstation's address and default route into the namespace,** unless it is given others. A namespace's subnet that overlaps the workstation's network would break.
+- **pasta passes no ICMP but echo,** so `traceroute` from a server shows nothing past the workstation's router, and nothing comes in from outside.
+- **A container joined to the namespace shares all of it** with the other services: an address of its own is an address on the bridge, not a network of its own.
+- **A namespace that is made again is another namespace:** every container and server in the old one must be made again.
+- **`podman unshare` forks,** so the unit's main process is not the holder: the engine must keep the holder's own PID.
+
+Not tried: several servers at once, and a link faster than WiFi; a VLAN-aware bridge and more than one subnet inside; DHCP inside; the holder made again under running services; limiting the link to its user by a rule of root's; a workstation where `/dev/kvm` belongs to a group; Debian and Ubuntu.
+
 ## Names under the user and the namespace, tried (2026-12-16)
 
 Found while building it, on Fedora:

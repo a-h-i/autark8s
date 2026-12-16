@@ -5,6 +5,7 @@
 package secrets
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
@@ -14,6 +15,8 @@ import (
 
 	"filippo.io/age"
 	"golang.org/x/crypto/ssh"
+
+	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
 // AgeKey returns a new age identity and its recipient.
@@ -54,7 +57,7 @@ func DeployKey(comment string) (private, public string, err error) {
 // TalosSecrets returns a new Talos secrets bundle for the Talos contract (v1.14), from the talosctl the project at
 // root pins.
 func TalosSecrets(root, contract string) ([]byte, error) {
-	out, err := run(ToolEnv(root), root, nil, "talosctl", "gen", "secrets", "--talos-version", contract, "-o", "-")
+	out, err := tool.For(root).Output(context.Background(), nil, "talosctl", "gen", "secrets", "--talos-version", contract, "-o", "-")
 	if err != nil {
 		return nil, fmt.Errorf("make the Talos secrets: %w", err)
 	}

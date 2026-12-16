@@ -61,6 +61,6 @@ Labels and taints that a whole node pool shares belong in `topology/clusters/<cl
 
 ## Reaching a cluster
 
-- **Talos:** `autark8s-talosconfig <cluster>` mints a client certificate from the cluster's OS CA, valid 12 hours unless `--hours` says otherwise, and prints the path of a talosconfig on tmpfs.
-- **Kubernetes, as an admin:** `eval "$(autark8s-kubeconfig <cluster>)"` fetches an admin kubeconfig with a fresh talosconfig. Its certificate lasts 12 hours. It needs your age key.
-- **Kubernetes, signed in through your provider:** `eval "$(autark8s-kubeconfig <cluster> --oidc)"` writes a kubeconfig that signs in with [kubelogin](https://github.com/int128/kubelogin) through the provider in `oidc.yaml`. It holds no secret, only the API's address, the cluster's public CA certificate and the issuer and client ID, so it needs no age key.
+- **Talos:** `autark8s cluster talosconfig <cluster>` mints a client certificate from the cluster's OS CA, valid 12 hours unless `--hours` says otherwise, and prints the path of a talosconfig on tmpfs.
+- **Kubernetes, as an admin:** `eval "$(autark8s cluster kubeconfig <cluster>)"` fetches an admin kubeconfig with a fresh talosconfig. Its certificate lasts 12 hours. It needs your age key.
+- **Kubernetes, signed in through your provider:** `eval "$(autark8s cluster kubeconfig <cluster> --oidc)"` writes a kubeconfig that signs in with [kubelogin](https://github.com/int128/kubelogin) through the provider in `oidc.yaml`. It holds no secret, only the API's address, the cluster's public CA certificate and the issuer and client ID, so it needs no age key.

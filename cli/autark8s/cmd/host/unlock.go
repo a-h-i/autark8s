@@ -17,7 +17,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/internal/project"
-	"github.com/a-h-i/autark8s/cli/internal/secrets"
+	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 	"github.com/a-h-i/autark8s/cli/internal/unlock"
 )
@@ -64,7 +64,7 @@ func unlockCommand() *cobra.Command {
 				}
 			}
 			u := unlockWaits
-			u.Env, u.SSHOptions, u.Err = secrets.ToolEnv(root), options, cmd.ErrOrStderr()
+			u.Env, u.SSHOptions, u.Err = tool.For(root).Vars(), options, cmd.ErrOrStderr()
 			for _, h := range hosts {
 				if err := u.Host(cmd.Context(), addresses[h], filepath.Join(root, project.HostVarsSecrets(h))); err != nil {
 					if errors.Is(err, unlock.ErrRefused) {

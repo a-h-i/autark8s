@@ -1,0 +1,300 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package cluster
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
+	"github.com/a-h-i/autark8s/cli/internal/access"
+	"github.com/a-h-i/autark8s/cli/internal/entail"
+	"github.com/a-h-i/autark8s/cli/internal/tofu"
+	"github.com/a-h-i/autark8s/cli/internal/tool"
+)
+
+func syncCommand() *cobra.Command {
+	var check, filesOnly bool
+	cmd := &cobra.Command{
+		Use:   "sync <cluster>",
+		Short: "Bring a cluster in line with its topology",
+		Long: "Renders the files that follow from the topology: the cluster's `cluster-vars.yaml` and `lb-pools.yaml`, `kubernetes/settings/observability-vars.yaml`, " +
+			"and `kubernetes/<cluster>/controllers/generated/`, which lists TopoLVM with its storage classes while a node has a data disk. " +
+			"Then shows what would change in them, and OpenTofu's plan for the cluster's VMs.\n\n" +
+			"In a terminal it asks before it changes anything; elsewhere it changes nothing without `--apply`. " +
+			"It writes the files, then applies the plan it showed; the files stay written when the apply fails. Commit and push them, and Flux applies them.\n\n" +
+			"When the last data disk goes, TopoLVM goes with it. The dry run names that, and lists the TopoLVM volumes the cluster still holds when it can read them.\n\n" +
+			"A data disk or a node you remove from the topology loses its volumes when the plan is applied. Before it asks, the command lists each volume the plan deletes or replaces.\n\n" +
+			"`--check` and `--files-only` run no OpenTofu and need no age key and no cluster, so the `repo` role can use them.",
+		Example: "  autark8s cluster sync ci\n  autark8s cluster sync ci --apply\n  autark8s cluster sync ci --check",
+		Args:    cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			defer interruptible(cmd)()
+			cluster, err := clusterName(cmd, args)
+			if err != nil {
+				return err
+			}
+			env, err := open(cmd, cluster)
+			if err != nil {
+				return err
+			}
+			files, err := entail.For(env.Root(), cluster)
+			if err != nil {
+				return err
+			}
+			switch {
+			case check:
+				return checkFiles(cluster, files)
+			case filesOnly:
+				return writeFiles(cmd, cluster, files)
+			}
+			s := sync{cmd: cmd, env: env, cluster: cluster, files: files}
+			return s.run()
+		},
+	}
+	interact.AddApply(cmd)
+	cmd.Flags().BoolVar(&check, "check", false, "only check the rendered files: name each that doesn't match the topology, and exit 1 when one doesn't")
+	cmd.Flags().BoolVar(&filesOnly, "files-only", false, "only write the rendered files, without asking")
+	cmd.MarkFlagsMutuallyExclusive("check", "files-only", "apply")
+	return cmd
+}
+
+func checkFiles(cluster string, files entail.Plan) error {
+	if len(files.Changes) == 0 {
+		return nil
+	}
+	var stale strings.Builder
+	for _, c := range files.Changes {
+		fmt.Fprintf(&stale, "\n  would %s %s", c.Action, c.Path)
+	}
+	return fmt.Errorf("%s's files don't match its topology: run `autark8s cluster sync %s`%s", cluster, cluster, stale.String())
+}
+
+func writeFiles(cmd *cobra.Command, cluster string, files entail.Plan) error {
+	if len(files.Changes) == 0 {
+		fmt.Fprintf(cmd.OutOrStdout(), "%s's files match its topology\n", cluster)
+		return nil
+	}
+	if files.RemovesTopoLVM {
+		nameRemoval(cmd, cluster)
+		fmt.Fprintln(cmd.OutOrStdout(), "  "+volumesWarning)
+	}
+	return write(cmd, files)
+}
+
+// volumesWarning says what Flux does to the volumes of a cluster that loses TopoLVM.
+const volumesWarning = "make sure no valuable data is left on its TopoLVM volumes before Flux applies this change from main"
+
+// nameRemoval says that the files take TopoLVM out of the cluster.
+func nameRemoval(cmd *cobra.Command, cluster string) {
+	fmt.Fprintf(cmd.OutOrStdout(), "this removes TopoLVM from %s: its storage classes and its node pods\n", cluster)
+	fmt.Fprintln(cmd.OutOrStdout(), "  remove your own patches of its storage classes too, such as the one that makes a class the default")
+}
+
+// write makes the changes to the files and names each.
+func write(cmd *cobra.Command, files entail.Plan) error {
+	if err := files.Write(); err != nil {
+		return err
+	}
+	done := map[entail.Action]string{entail.Create: "created", entail.Update: "changed", entail.Remove: "removed"}
+	for _, c := range files.Changes {
+		fmt.Fprintf(cmd.OutOrStdout(), "%s %s\n", done[c.Action], c.Path)
+	}
+	return nil
+}
+
+// sync is one run of cluster sync.
+type sync struct {
+	cmd     *cobra.Command
+	env     tool.Env
+	cluster string
+	files   entail.Plan
+}
+
+func (s sync) run() error {
+	ctx, out, errOut := s.cmd.Context(), s.cmd.OutOrStdout(), s.cmd.ErrOrStderr()
+	for _, c := range s.files.Changes {
+		fmt.Fprintf(out, "would %s %s\n", c.Action, c.Path)
+	}
+	if s.files.RemovesTopoLVM {
+		nameRemoval(s.cmd, s.cluster)
+	}
+
+	root, err := tofu.Open(ctx, s.env, s.cluster)
+	if err != nil {
+		return s.withoutPlan(err)
+	}
+	lockChanged, err := root.Init(ctx)
+	if err != nil {
+		return s.withoutPlan(err)
+	}
+	nothing := "nothing changed"
+	if lockChanged {
+		fmt.Fprintf(out, "changed %s: commit it\n", root.LockFile())
+		nothing = "nothing else changed"
+	}
+	private, remove, err := access.Private(ctx, s.env, s.cluster)
+	if err != nil {
+		return s.withoutPlan(err)
+	}
+	defer remove()
+	if s.files.RemovesTopoLVM {
+		s.nameVolumes(ctx, private)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+	}
+
+	if root, err = root.WithCertificate(ctx); err != nil {
+		return s.withoutPlan(err)
+	}
+	planFile := filepath.Join(private, "plan")
+	vmChanges, err := root.Plan(ctx, planFile, out, errOut)
+	if err != nil {
+		return s.withoutPlan(err)
+	}
+	if vmChanges {
+		deleted, err := root.DeletedVolumes(ctx, planFile)
+		if err != nil {
+			return s.withoutPlan(err)
+		}
+		s.nameDeleted(deleted)
+	}
+	if !vmChanges && len(s.files.Changes) == 0 {
+		fmt.Fprintf(out, "%s matches its topology: %s\n", s.cluster, nothing)
+		return nil
+	}
+
+	session := interact.New(s.cmd)
+	if apply, _ := s.cmd.Flags().GetBool("apply"); !apply && !session.Terminal() {
+		fmt.Fprintf(errOut, "dry run: %s; pass --apply to make the change\n", nothing)
+		return nil
+	}
+	err = session.Apply("make these changes to " + s.cluster + "?")
+	if errors.Is(err, interact.ErrNotApplied) {
+		fmt.Fprintln(errOut, nothing)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+
+	if err := write(s.cmd, s.files); err != nil {
+		return err
+	}
+	if len(s.files.Changes) > 0 {
+		defer fmt.Fprintln(out, "commit and push these files: Flux applies them")
+	}
+	if !vmChanges {
+		return nil
+	}
+	if root, err = root.WithCertificate(ctx); err != nil {
+		return err
+	}
+	return root.Apply(ctx, planFile, out, errOut)
+}
+
+// nameDeleted lists the volumes the plan deletes, those it replaces apart, with what happens to the data on them.
+func (s sync) nameDeleted(deleted []tofu.DeletedVolume) {
+	out := s.cmd.OutOrStdout()
+	for _, group := range []struct {
+		replaced       bool
+		title, warning string
+	}{
+		{false, "this deletes volumes of " + s.cluster + ":", "make sure no valuable data is left on these disks before you apply"},
+		{true, "this replaces volumes of " + s.cluster + ":", "the data does not move to the new volume"},
+	} {
+		titled, disks := false, false
+		for _, v := range deleted {
+			if v.Replaced != group.replaced {
+				continue
+			}
+			if !titled {
+				fmt.Fprintln(out, group.title)
+				titled = true
+			}
+			fmt.Fprintln(out, "    "+v.Name)
+			disks = disks || !v.ISO
+		}
+		if disks {
+			fmt.Fprintln(out, "  "+group.warning)
+		}
+	}
+	for _, v := range deleted {
+		if v.ControlPlane != "" {
+			fmt.Fprintf(out, "%s is a control plane: its etcd member is lost and is not removed for you; this can break quorum\n", v.ControlPlane)
+		}
+	}
+}
+
+// withoutPlan is the error of a run that ends before it has a plan; it says how to write the files all the same.
+func (s sync) withoutPlan(err error) error {
+	if len(s.files.Changes) > 0 && s.cmd.Context().Err() == nil {
+		fmt.Fprintf(s.cmd.ErrOrStderr(), "the files are not written: `autark8s cluster sync %s --files-only` writes them without OpenTofu or an age key\n", s.cluster)
+	}
+	return err
+}
+
+// answerLimit is how long the cluster has for each answer about its volumes.
+var answerLimit = 20 * time.Second
+
+// nameVolumes lists the cluster's TopoLVM volumes with a warning, or says why it can't.
+func (s sync) nameVolumes(ctx context.Context, private string) {
+	out := s.cmd.OutOrStdout()
+	volumes, err := s.volumes(ctx, private)
+	switch {
+	case ctx.Err() != nil:
+	case err != nil:
+		fmt.Fprintf(out, "  could not list %s's TopoLVM volumes: %v\n  %s\n", s.cluster, err, volumesWarning)
+	case len(volumes) > 0:
+		fmt.Fprintf(out, "  %s holds TopoLVM volumes:\n    %s\n  %s\n", s.cluster, strings.Join(volumes, "\n    "), volumesWarning)
+	}
+}
+
+// volumes are the cluster's TopoLVM volumes, each with its node.
+func (s sync) volumes(ctx context.Context, private string) ([]string, error) {
+	kubeconfig, err := access.Kubeconfig(ctx, s.env, s.cluster, private, access.Once(answerLimit))
+	if err != nil {
+		return nil, err
+	}
+	get := func(args ...string) ([]byte, error) {
+		limited, cancel := context.WithTimeout(ctx, answerLimit)
+		defer cancel()
+		return s.env.Output(limited, nil, "kubectl", append([]string{"--kubeconfig", kubeconfig, "get"}, args...)...)
+	}
+	const kind = "logicalvolumes.topolvm.io"
+	crd, err := get("crd", kind, "--ignore-not-found", "-o", "name")
+	if err != nil || strings.TrimSpace(string(crd)) == "" {
+		return nil, err
+	}
+	raw, err := get(kind, "-o", "json")
+	if err != nil {
+		return nil, err
+	}
+	var list struct {
+		Items *[]struct {
+			Metadata struct{ Name string }
+			Spec     struct{ NodeName string }
+		}
+	}
+	if err := json.Unmarshal(raw, &list); err != nil {
+		return nil, fmt.Errorf("kubectl get %s: %w", kind, err)
+	}
+	if list.Items == nil {
+		return nil, fmt.Errorf("kubectl get %s: no list in its answer", kind)
+	}
+	var volumes []string
+	for _, v := range *list.Items {
+		volumes = append(volumes, v.Metadata.Name+" on "+v.Spec.NodeName)
+	}
+	return volumes, nil
+}

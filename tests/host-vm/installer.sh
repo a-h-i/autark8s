@@ -13,7 +13,8 @@
 #                               playbook against it with install_accept_new_host_key, and opens the installed system's root with `autark8s host unlock`;
 #                               alma is AlmaLinux's installer, debian the system tests/host-vm/standin-debian builds
 #   install_play <log> [options...] [-- ansible-playbook args...]  the install playbook through `autark8s host install`,
-#                               with those options, against whatever system the VM runs now
+#                               with those options, against whatever system the VM runs now; it first commits the
+#                               tree's SOPS file, as the install replaces only a committed passphrase
 #   install_check               tests/host-vm/check-install, on the VM, with the passphrase the tree's SOPS file holds
 #   install_power_off           shuts the installed system down and waits for QEMU to end
 # The install's log is $HOST_VM_STATE/install.log. Meanwhile a login as root with an empty password is tried
@@ -135,6 +136,7 @@ install_tree: $installer_tree
 install_installer_args: console=ttyS0,115200
 install_system_args: console=ttyS0,115200 plymouth.enable=0
 VARS
+  tree_commit_secrets "$state/tree-head"
   tree_exec "$state/tree-head" ansible install "$HOST_VM_NAME" "${options[@]}" -- \
     -e "@$(tree_vars "$state/tree-head")" -e "@$state/install-connection.yml" "${packages[@]}" "$@" >"$log" 2>&1
 }

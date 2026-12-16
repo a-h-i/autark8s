@@ -48,7 +48,7 @@ run = "autark8s-check --root . --checks scripts/check.d"
 
 [tasks.check-fixture]
 description = "Run autark8s-check on the fixture project"
-run = "AUTARK8S_PLATFORM={{ config_root }}/kubernetes autark8s-check --root fixture-projects/forgejo"
+run = "scripts/check-fixture"
 
 # `mise run schema-lint`: lints the JSON Schemas, only when one changed since its last run.
 [tasks.schema-lint]

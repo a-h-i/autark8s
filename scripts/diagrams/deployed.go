@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -44,6 +45,9 @@ type kustomizationFile struct {
 	Other      map[string]any `yaml:",inline"`
 }
 
+// generated is the folder of the kustomization that `autark8s cluster sync` writes; its entries count as the cluster's own.
+const generated = "generated"
+
 // clusterIDs is the set of component ids a cluster directory deploys, sorted.
 func clusterIDs(dir, name string) ([]string, error) {
 	set := map[string]bool{}
@@ -52,7 +56,15 @@ func clusterIDs(dir, name string) ([]string, error) {
 		if err := readYAML(filepath.Join(dir, kind, "kustomization.yaml"), &k); err != nil {
 			return nil, err
 		}
-		for _, e := range append(k.Resources, k.Components...) {
+		entries := append(k.Resources, k.Components...)
+		if i := slices.Index(entries, generated); i >= 0 {
+			var g kustomizationFile
+			if err := readYAML(filepath.Join(dir, kind, generated, "kustomization.yaml"), &g); err != nil {
+				return nil, err
+			}
+			entries = append(slices.Delete(entries, i, i+1), g.Resources...)
+		}
+		for _, e := range entries {
 			id, err := idOf(e)
 			if err != nil {
 				return nil, fmt.Errorf("%s/%s/kustomization.yaml: %w", dir, kind, err)

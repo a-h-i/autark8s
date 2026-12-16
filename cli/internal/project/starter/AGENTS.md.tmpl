@@ -25,7 +25,7 @@ Everything this project's hosts and clusters run is described here; the rest com
   - `talosctl apply-config`, `upgrade` or `reset`;
   - `kubectl apply`, `edit` or `delete`, and suspending Flux;
   - `ansible-playbook` against a host.
-- **Never remove a `prevent_destroy`** to get an apply through. Never force-push `main`.
+- **Never apply a plan that deletes a volume** the person hasn't confirmed. Never force-push `main`.
 - **Commit and push only when asked.** A merge to `main` is a deploy.
 
 ## Where to look
@@ -43,8 +43,8 @@ A tool's `--help`, or its header, says what it does and how to call it.
 
 Do these yourself; don't ask the person to run them and paste the output.
 
-- **Kubernetes:** `eval "$(autark8s-kubeconfig <cluster>)"`, then `mise exec -- kubectl get ...`. Leave out `--oidc`: it opens a browser and waits.
-- **Talos:** `talosctl --talosconfig "$(autark8s-talosconfig <cluster>)" ...`, for reads such as `get`, `logs` and `dmesg`.
+- **Kubernetes:** `eval "$(autark8s cluster kubeconfig <cluster>)"`, then `mise exec -- kubectl get ...`. Leave out `--oidc`: it opens a browser and waits.
+- **Talos:** `talosctl --talosconfig "$(autark8s cluster talosconfig <cluster>)" ...`, for reads such as `get`, `logs` and `dmesg`.
 - **Capacity:** `autark8s-host-capacity` shows what each host has and what its VMs are allocated, from the files alone.
 - **A host:** `ssh root@<host>` uses the person's SSH agent. You never see the key.
 - **Your setup:** `autark8s-doctor` says what is missing on this machine.
@@ -55,7 +55,7 @@ If one of these fails for lack of a key or of access, say so once and name the c
 
 - **Look at precedent first.** Before adding a patch or a setting, read how the other clusters and apps here already do the same thing.
 - **Settle what is hard to reverse before building:** which cluster hosts it, its names, its hostname. Offer two or three options with what each costs, and ask.
-- **Dry runs are yours.** Run `mise run check`, `kustomize build`, `kubectl diff` and `autark8s-tofu <cluster> plan -out=<file>` yourself. Then ask for one OK that covers every apply.
+- **Dry runs are yours.** Run `mise run check`, `kustomize build`, `kubectl diff` and `autark8s cluster sync <cluster>` yourself. Then ask for one OK that covers every apply.
 - **Secrets the person must supply:** create every file first with `autark8s-secret-skeleton`, then ask for all the values in one message. Per file: its path, its keys, where each value comes from, and the `sops edit` command.
 - **A breaking merge:** say when a merge to `main` would break a running cluster the moment Flux applies it.
 - **Nothing proves a change live but the cluster.** The checks are static. After an apply, verify what a user would see, for every kind of user: the admin's path, a plain member's, and no sign-in at all. Look at logs, public URLs and Flux's status before you say it works.

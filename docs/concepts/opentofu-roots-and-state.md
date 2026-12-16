@@ -17,15 +17,15 @@ State holds the cluster's keys. So OpenTofu encrypts it, and every plan, on your
 - **The state passphrase** is in `tofu/clusters/<cluster>/state.sops.yaml`, made by `autark8s cluster add`. Commit it. A lost passphrase loses the state, and no command replaces the file.
 - **The bucket's keys** are in `backend.sops.yaml`, when the store needs them.
 
-## `autark8s-tofu`
+## Running OpenTofu
 
-Run `tofu` through it, never directly:
+`autark8s cluster sync <cluster>` plans a root, shows the plan and applies it on your yes. Run any other `tofu` command through `cluster tofu`, never directly:
 
 ```sh
-autark8s-tofu <cluster> plan
+autark8s cluster tofu <cluster> -- plan
 ```
 
-It decrypts the passphrase and the bucket's keys, turns on state and plan encryption, and mints a Talos client certificate valid for 2 hours. Anything after the cluster's name goes to `tofu`. It needs your age key and `XDG_RUNTIME_DIR` in memory ([secrets](secrets.md)).
+Both decrypt the passphrase and the bucket's keys, turn on state and plan encryption, and mint a Talos client certificate valid for 2 hours. With `cluster tofu`, anything after `--` goes to `tofu`. They need your age key and `XDG_RUNTIME_DIR` in memory ([secrets](secrets.md)).
 
 ## Where to go next
 

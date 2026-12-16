@@ -7,7 +7,7 @@
 package secrets
 
 import (
-	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -16,6 +16,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
 // sopsConfig is the project's SOPS configuration, relative to its root.
@@ -24,7 +26,7 @@ const sopsConfig = ".sops.yaml"
 // Encrypt returns plain, a YAML document, encrypted by the rule of the project's .sops.yaml that matches rel, the
 // path it will have in the project at root.
 func Encrypt(root, rel string, plain []byte) ([]byte, error) {
-	out, err := run(ToolEnv(root), root, plain, "sops", "--config", filepath.Join(root, sopsConfig), "encrypt",
+	out, err := tool.For(root).Output(context.Background(), plain, "sops", "--config", filepath.Join(root, sopsConfig), "encrypt",
 		"--filename-override", filepath.ToSlash(rel), "--input-type", "yaml", "--output-type", "yaml", "/dev/stdin")
 	if err != nil {
 		return nil, fmt.Errorf("encrypt %s: %w", rel, err)
@@ -42,21 +44,25 @@ func Set(root, rel, key, value string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := run(ToolEnv(root), root, quoted, "sops", "--config", filepath.Join(root, sopsConfig), "set", "--value-stdin", filepath.ToSlash(rel), string(path)); err != nil {
+	if _, err := tool.For(root).Output(context.Background(), quoted, "sops", "--config", filepath.Join(root, sopsConfig), "set", "--value-stdin", filepath.ToSlash(rel), string(path)); err != nil {
 		return fmt.Errorf("set %s in %s: %w", key, rel, err)
 	}
 	return nil
 }
 
-// Value decrypts key, at the top of the encrypted file at rel in the project at root.
-func Value(root, rel, key string) ([]byte, error) {
-	path, err := json.Marshal([]string{key})
-	if err != nil {
-		return nil, err
+// Value decrypts one value of the encrypted file at rel in the project: key is the path to it, from the top.
+func Value(ctx context.Context, env tool.Env, rel string, key ...string) ([]byte, error) {
+	var path strings.Builder
+	for _, k := range key {
+		quoted, err := json.Marshal([]string{k})
+		if err != nil {
+			return nil, err
+		}
+		path.Write(quoted)
 	}
-	out, err := run(ToolEnv(root), root, nil, "sops", "decrypt", "--extract", string(path), filepath.ToSlash(rel))
+	out, err := env.Output(ctx, nil, "sops", "decrypt", "--extract", path.String(), filepath.ToSlash(rel))
 	if err != nil {
-		return nil, fmt.Errorf("decrypt %s from %s: %w", key, rel, err)
+		return nil, fmt.Errorf("decrypt %s from %s: %w", strings.Join(key, "."), rel, err)
 	}
 	return out, nil
 }
@@ -76,14 +82,14 @@ func ReEncrypt(root string, newDataKey bool) ([]string, []Failure, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	env := ToolEnv(root)
+	env := tool.For(root)
 	config := filepath.Join(root, sopsConfig)
 	var done []string
 	var failed []Failure
 	for _, rel := range files {
-		_, err := run(env, root, nil, "sops", "--config", config, "updatekeys", "-y", rel)
+		_, err := env.Output(context.Background(), nil, "sops", "--config", config, "updatekeys", "-y", rel)
 		if err == nil && newDataKey {
-			_, err = run(env, root, nil, "sops", "--config", config, "rotate", "-i", rel)
+			_, err = env.Output(context.Background(), nil, "sops", "--config", config, "rotate", "-i", rel)
 		}
 		if err != nil {
 			failed = append(failed, Failure{rel, err})
@@ -112,38 +118,4 @@ func secretFiles(root string) ([]string, error) {
 	}
 	slices.Sort(files)
 	return files, nil
-}
-
-// run runs a tool with env in the project at root with stdin, returning its stdout; its stderr is in the error.
-func run(env []string, root string, stdin []byte, name string, args ...string) ([]byte, error) {
-	cmd := exec.Command(name, args...)
-	cmd.Dir, cmd.Env = root, env
-	cmd.Stdin = bytes.NewReader(stdin)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
-		if text := strings.TrimSpace(stderr.String()); text != "" {
-			return nil, fmt.Errorf("%s: %s", name, text)
-		}
-		return nil, fmt.Errorf("%s: %w", name, err)
-	}
-	return stdout.Bytes(), nil
-}
-
-// ToolEnv is the environment with the tools the project's mise.toml pins first on PATH; without mise, or when mise
-// can't say, the environment as it is.
-func ToolEnv(root string) []string {
-	env := os.Environ()
-	if _, err := os.Stat(filepath.Join(root, "mise.toml")); err != nil {
-		return env
-	}
-	out, err := exec.Command("mise", "-C", root, "env", "--json").Output()
-	if err != nil {
-		return env
-	}
-	var vars map[string]string
-	if json.Unmarshal(out, &vars) != nil || vars["PATH"] == "" {
-		return env
-	}
-	return append(slices.DeleteFunc(env, func(v string) bool { return strings.HasPrefix(v, "PATH=") }), "PATH="+vars["PATH"])
 }

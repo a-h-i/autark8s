@@ -19,7 +19,7 @@ tools_docs() {
   run tools_docs
   [ "$status" -eq 0 ]
   groups=$(grep '^## ' <<<"$output")
-  [ "$groups" = "$(printf '## This machine\n## Hosts\n## A cluster'"'"'s keys and secrets\n## Creating a cluster\n## Reaching a cluster\n## Checks')" ]
+  [ "$groups" = "$(printf '## This machine\n## Hosts\n## A cluster'"'"'s keys and secrets\n## Creating a cluster\n## Checks')" ]
   # Every tool in bin/ has a heading.
   for f in "$bin"/*; do
     grep -qx "### $(basename "$f")" <<<"$output"
@@ -32,11 +32,11 @@ tools_docs() {
 @test "a tool's usage lines are a sh block, and its body follows as written" {
   run tools_docs
   [ "$status" -eq 0 ]
-  section=$(awk '/^### autark8s-talosconfig$/{f=1; next} f && /^##/{exit} f' <<<"$output")
-  [[ "$section" == *'```sh'$'\n''autark8s-talosconfig <cluster> [--hours N] [--role ROLE] [--print-client-json]'$'\n''```'* ]]
+  section=$(awk '/^### autark8s-cluster-bootstrap$/{f=1; next} f && /^##/{exit} f' <<<"$output")
+  [[ "$section" == *'```sh'$'\n''autark8s-cluster-bootstrap <cluster> [--only cni|security|flux] [--force]'$'\n''```'* ]]
   [[ "$section" != *"Usage:"* ]]
-  [[ "$section" == *'`$XDG_RUNTIME_DIR/autark8s/<cluster>/talosconfig` (mode 0600)'* ]]
-  [[ "$section" == *'- `--hours N`: certificate lifetime (default 12)'* ]]
+  [[ "$section" == *'One-off install of what must exist before Flux can run.'* ]]
+  [[ "$section" == *'- `cni`: Cilium with the chart version'* ]]
 }
 
 @test "a tool with several forms has one usage line per form in one block" {

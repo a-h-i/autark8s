@@ -66,7 +66,7 @@ compose_cluster "$cluster" "$work/tree" || exit 1
 platform=$work/tree/kubernetes/autark8s
 
 KUBECONFIG=$(runtime_dir "$cluster")/kubeconfig
-autark8s-kubeconfig "$cluster" >/dev/null
+autark8s --project "$root" cluster kubeconfig "$cluster" >/dev/null
 export KUBECONFIG
 
 wait_for_api() {

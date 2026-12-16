@@ -11,11 +11,10 @@ import (
 	"errors"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
-	"github.com/a-h-i/autark8s/cli/internal/secrets"
+	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
 // Play is one run of a playbook of the host collection.
@@ -37,7 +36,7 @@ type Play struct {
 // Run runs the play, its output to stdout and stderr. Ansible's settings are set only where the environment leaves
 // them unset, but for AUTARK8S_PROJECT, which the inventory reads.
 func Run(ctx context.Context, p Play, stdout, stderr io.Writer) error {
-	env := secrets.ToolEnv(p.Root)
+	env := tool.For(p.Root)
 	inventory, err := inventoryScript(env)
 	if err != nil {
 		return err
@@ -71,11 +70,11 @@ func Run(ctx context.Context, p Play, stdout, stderr io.Writer) error {
 		defaults = append(defaults, [2]string{"ANSIBLE_CONFIG", config})
 	}
 	for _, d := range defaults {
-		if lookup(env, d[0]) == "" {
-			env = append(env, d[0]+"="+d[1])
+		if env.Get(d[0]) == "" {
+			env = env.With(d[0], d[1])
 		}
 	}
-	env = append(env, "AUTARK8S_PROJECT="+p.Root)
+	env = env.With("AUTARK8S_PROJECT", p.Root)
 
 	args := []string{"autark8s.host." + p.Playbook, "--limit", strings.Join(p.Hosts, ",")}
 	if p.Yes {
@@ -84,14 +83,15 @@ func Run(ctx context.Context, p Play, stdout, stderr io.Writer) error {
 	if p.Check {
 		args = append(args, "--check")
 	}
-	cmd := exec.CommandContext(ctx, lookPath(env, "ansible-playbook"), append(args, p.Args...)...)
-	cmd.Env, cmd.Stdout, cmd.Stderr = env, stdout, stderr
+	cmd := env.Command(ctx, "ansible-playbook", append(args, p.Args...)...)
+	// Paths in Args are relative to the caller's folder.
+	cmd.Dir, cmd.Stdout, cmd.Stderr = "", stdout, stderr
 	return cmd.Run()
 }
 
 // inventoryScript is the inventory of the autark8s-tools tree on PATH: lib/inventory beside the bin folder there.
-func inventoryScript(env []string) (string, error) {
-	for _, dir := range filepath.SplitList(lookup(env, "PATH")) {
+func inventoryScript(env tool.Env) (string, error) {
+	for _, dir := range filepath.SplitList(env.Get("PATH")) {
 		if dir == "" {
 			continue
 		}
@@ -105,32 +105,7 @@ func inventoryScript(env []string) (string, error) {
 	return "", errors.New("the autark8s tools, whose inventory the playbooks read, are not on PATH: run mise install in the project")
 }
 
-// lookPath finds name on env's PATH; name itself when it is not there, which exec then reports.
-func lookPath(env []string, name string) string {
-	for _, dir := range filepath.SplitList(lookup(env, "PATH")) {
-		if path := filepath.Join(dir, name); isExecutable(path) {
-			return path
-		}
-	}
-	return name
-}
-
-func lookup(env []string, key string) string {
-	value := ""
-	for _, kv := range env {
-		if k, v, ok := strings.Cut(kv, "="); ok && k == key {
-			value = v
-		}
-	}
-	return value
-}
-
 func fileExists(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && info.Mode().IsRegular()
-}
-
-func isExecutable(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && info.Mode().IsRegular() && info.Mode()&0o111 != 0
 }

@@ -3,12 +3,18 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 package component
 
-import "github.com/a-h-i/autark8s/cli/internal/kustomization"
+import (
+	"fmt"
+
+	"github.com/a-h-i/autark8s/cli/internal/kustomization"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
+)
 
 var openBao = Component{
 	Name:     "infra:openbao",
 	Summary:  "OpenBao: a secret store on Raft, unsealed through KMIP, with daily snapshots and its alerts",
-	Needs:    []string{"infra:external-secrets", "infra:topolvm"},
+	Requires: requireDataDisks,
+	Needs:    []string{"infra:external-secrets"},
 	Starters: []Starter{{From: "openbao", To: "controllers/openbao"}},
 	Entries: map[string][]kustomization.Entry{
 		"controllers": {{List: "resources", Value: "openbao"}},
@@ -24,4 +30,15 @@ var openBao = Component{
 		{File: "kubernetes/%s/controllers/openbao/egress.yaml", What: "the same two hosts"},
 		{File: "kubernetes/settings/operator-oidc-vars.yaml", What: "OpenBao's client ID at your OpenID Connect provider"},
 	},
+}
+
+func requireDataDisks(root, cluster string) error {
+	c, err := topology.ReadCluster(root, cluster)
+	if err != nil {
+		return err
+	}
+	if !c.HasDataDisks {
+		return fmt.Errorf("no node of %s has a data disk: give one `data_disks` in topology/clusters/%s.yaml first", cluster, cluster)
+	}
+	return nil
 }

@@ -17,7 +17,7 @@ See every cluster's and every host's metrics, logs and traces in one Grafana, wi
 
 **You need:**
 
-- [DNS and certificates](dns-and-certificates.md), with the shared Gateway, and volumes (`infra:topolvm`) on the cluster that holds the stack (step 1);
+- [DNS and certificates](dns-and-certificates.md), with the shared Gateway, and volumes, from a [data disk](../project/topology.md) on a node of the cluster that holds the stack (step 1);
 - an S3-compatible object store, with three buckets (step 2);
 - an OpenID Connect provider, for signing in to Grafana, and Radar if you add it (step 3);
 - somewhere to send the alerts, a Slack workspace by default, and a dead man's switch service that notices when they stop (step 4).
@@ -48,7 +48,7 @@ See every cluster's and every host's metrics, logs and traces in one Grafana, wi
 
 ## 1. Add the stack to its cluster
 
-The cluster needs the shared Gateway, `infra:envoy-gateway`, with DNS and certificates first ([DNS and certificates](dns-and-certificates.md)), and volumes (`infra:topolvm`). The ingest's sign-in runs on the shared Gateway, so a gateway of your own doesn't take its place.
+The cluster needs the shared Gateway, `infra:envoy-gateway`, with DNS and certificates first ([DNS and certificates](dns-and-certificates.md)), and volumes, from a data disk on its nodes. The ingest's sign-in runs on the shared Gateway, so a gateway of your own doesn't take its place.
 
 ```sh
 autark8s add component <cluster> infra:alloy:write-local
@@ -115,7 +115,7 @@ autark8s-secret-skeleton --secret alloy/alloy-ingest kubernetes/<cluster>/contro
 ```
 
 - `username` is the cluster's name, which the ingest takes as its tenant. `password` is a random one, such as `openssl rand -hex 32`, and its hash goes into `ingest-htpasswd` (above).
-- The address needs no setting of the cluster's own: Alloy sends to `OBSERVABILITY_REMOTE_URL` of `kubernetes/settings/observability-vars.yaml`, which `autark8s-render-cluster-vars` writes.
+- The address needs no setting of the cluster's own: Alloy sends to `OBSERVABILITY_REMOTE_URL` of `kubernetes/settings/observability-vars.yaml`, which `autark8s cluster sync` writes.
 
 ### The hosts
 

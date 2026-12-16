@@ -398,7 +398,7 @@ func (o Options) apply(st *state, v string) (changed []string, stopped []Unsettl
 	if len(st.Taken) > 0 {
 		from = st.Taken[len(st.Taken)-1]
 	}
-	env := Env{Root: o.Root, Version: v, From: from, Digests: verified{Platform: st.Digests, Modules: st.ModuleDigests}, Run: o.Run}
+	env := Env{Root: o.Root, Version: v, From: from, Digests: verified{Platform: st.Digests, Modules: st.ModuleDigests}, Run: o.Run, Out: o.Out}
 	for _, step := range append([]Step{pinStep{}}, o.Snapshots.For(v).Steps...) {
 		files, err := step.Apply(env)
 		changed = append(changed, files...)

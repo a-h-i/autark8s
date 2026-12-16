@@ -13,7 +13,6 @@ func TestGuidanceNamesEveryFileFromTheProjectRootAndLeavesNoPlaceholder(t *testi
 	for _, c := range List() {
 		g := c.Guidance(about)
 		var texts []string
-		texts = append(texts, g.Next)
 		for _, s := range g.Secrets {
 			texts = append(texts, s.File, s.Keys)
 			if !strings.HasPrefix(s.File, "kubernetes/ci/") || strings.Contains(s.File, "kubernetes/ci/kubernetes/") {

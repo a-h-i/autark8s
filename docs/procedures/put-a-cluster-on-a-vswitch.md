@@ -46,7 +46,7 @@ clusters:
 
 Check it: `autark8s-check --only topology-schema`. For a cluster already in the repo, run `mise run check` too.
 
-For a cluster with public addresses, run `autark8s-render-cluster-vars <cluster>` and commit its `lb-pools.yaml`: the `cluster-vars` check fails while it is out of date.
+For a cluster with public addresses, run `autark8s cluster sync <cluster> --files-only` and commit its `lb-pools.yaml`: the `cluster-files` check fails while it is out of date.
 
 ## 3. The hosts
 
@@ -74,17 +74,14 @@ In the provider's panel or API, connect each host of the vSwitch's clusters to t
    - Expected: `br-vlan<vlan>` exists, with the port `vlan<vlan>` on the uplink, MTU 1400.
    - The old bridge, such as `br-local-<id>`, stays: the role keeps a bridge the topology dropped while VMs have ports on it, and only removes its addresses. It has none, so the running VMs and the forwarded API ports are untouched.
 2. **(person)** Tell the cluster's users that it goes down for a few minutes.
-3. **The NICs:** `autark8s-tofu <cluster> plan -out="$XDG_RUNTIME_DIR/autark8s/<cluster>/plan.tfplan"`, and read it: `autark8s-tofu <cluster> show "$XDG_RUNTIME_DIR/autark8s/<cluster>/plan.tfplan"`.
+3. **The NICs:** `autark8s cluster sync <cluster>`. It shows the plan and asks: read it before you answer.
    - Expected: each VM changes in place, and only its node NIC's bridge, from the old bridge to `br-vlan<vlan>`. `terraform_data.vms` changes in place too. Any other change to the cluster in the same commit, such as new VMs, shows up beside them.
-   - **Stop** if a volume is destroyed or replaced, or a VM is on another host's provider.
-
-   Then `autark8s-tofu <cluster> apply "$XDG_RUNTIME_DIR/autark8s/<cluster>/plan.tfplan"`.
-
+   - **Answer no** if a volume is destroyed or replaced, or a VM is on another host's provider.
 4. **The check:** on each host, `ssh root@<ip> virsh domiflist <vm>` shows each VM's node NIC on `br-vlan<vlan>`. The running VMs move without a restart. When one still shows the old bridge, restart the VMs one at a time, the control plane first.
 5. **The nodes:**
 
    ```
-   eval "$(autark8s-kubeconfig <cluster>)"
+   eval "$(autark8s cluster kubeconfig <cluster>)"
    kubectl wait node --all --for=condition=Ready --timeout=10m
    kubectl -n kube-system rollout status ds/cilium
    kubectl -n kube-system rollout status ds/cilium-envoy
