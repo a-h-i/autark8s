@@ -18,6 +18,12 @@ RUN set -e; \
   find /usr/lib /usr/lib64 -maxdepth 1 -name 'ld-linux-*.so.*' -exec cp -L {} /out/usr/lib/ \; ; \
   ls /out/usr/lib/ld-linux-*
 
+# --- GNU libstdc++ and libgcc on musl, which node's musl build links ---
+FROM alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2 AS libstdcxx
+RUN apk add --no-cache libstdc++=~15 libgcc=~15 \
+  && mkdir -p /out/usr/lib \
+  && cp -L /usr/lib/libstdc++.so.6 /usr/lib/libgcc_s.so.1 /out/usr/lib/
+
 # --- mise, its musl build, by architecture ---
 FROM scratch AS mise-amd64
 ADD --checksum=sha256:9a48b315dcb6661459462c0e484c4f078ae6fb57262881f6b112b60422b05957 --chmod=755 \
@@ -37,21 +43,20 @@ FROM ${CHIMERA}
 # posts to its listener with it. gnupg: verify-release-tag and its tests.
 RUN apk add --no-cache --no-interactive bash curl git gnupg libarchive-progs openssh util-linux-mount
 COPY --from=glibc /out/ /
+COPY --from=libstdcxx /out/ /
 COPY --from=mise /mise /usr/local/bin/mise
 
 # The tools of mise.toml, from mise.lock. Readable by any user, so the suite
 # runs as the caller (images/bsd-userland/run); mise's cache and state, and
 # HOME, are under /tmp. /etc/passwd is writable so the suite can name the
 # caller's uid: ssh-keygen refuses a uid with no entry. `mise install --locked`
-# (autark8s-doctor) rewrites the shims, so their folder is writable too. No node:
-# its musl build needs GNU libstdc++; scripts/outdated and Prettier, which scripts/prepare-release calls, run without it here.
+# (autark8s-doctor) rewrites the shims, so their folder is writable too.
 # Go's caches are under /tmp: the image build leaves HOME's .cache owned by root.
 ENV MISE_DATA_DIR=/opt/mise \
     MISE_CACHE_DIR=/tmp/mise/cache \
     MISE_STATE_DIR=/tmp/mise/state \
     MISE_TRUSTED_CONFIG_PATHS=/opt/tools:/tmp/home/src \
     MISE_YES=1 \
-    MISE_DISABLE_TOOLS=node \
     GOCACHE=/tmp/go/cache \
     GOMODCACHE=/tmp/go/mod \
     HOME=/tmp/home

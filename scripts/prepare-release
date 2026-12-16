@@ -73,9 +73,7 @@ if [[ -n $(printf '%s\n' "$root/$notes"/*.yaml "$root/docs/releases/$version"/*.
 else
   printf '# %s\n\n%s' "$version" "$(cat "$tmp/dependencies.md")" >"$root/$target"
 fi
-sed -i.bak -E 's/[[:space:]]+$//' "$root/$target" && rm -f "$root/$target.bak"
-(cd "$root" && prettier --write --log-level warn "$target") \
-  || echo "prepare-release: warning: prettier could not format $target: run mise run format before committing" >&2
+(cd "$root" && prettier --write --log-level warn "$target") || die "prepare-release: prettier could not format $target"
 
 rc=$(git -C "$root" tag -l "$version-rc.*" | sed -n -E 's/.*-rc\.([0-9]+)$/\1/p' | sort -n | tail -1)
 next_tag=$version-rc.$((${rc:-0} + 1))
