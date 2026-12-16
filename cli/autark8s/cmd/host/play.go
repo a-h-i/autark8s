@@ -40,7 +40,7 @@ var playVerbs = []playVerb{
 			"The dry run prints, per host, the kickstart, the drives it would erase and what they hold, the VMs that run there, and what it found as refusals, warnings and information. " +
 			"In a terminal it then asks; outside one it installs only with `--apply`, which installs over running VMs. A host that is refused, or fails, leaves the others to finish.\n\n" +
 			"Every real install gives each host a new LUKS passphrase before it starts, in `ansible/inventory/host_vars/<host>.sops.yaml`, and the dry run says whose it would replace. " +
-			"Commit that file after the install, also after one that failed: git's history is the only copy of the passphrase it replaced. An install refuses to start while a passphrase it would replace is not committed. `autark8s host passphrase <host>` prints the passphrase.",
+			"Commit that file after the install: git's history is the only copy of the passphrase it replaced. `autark8s host passphrase <host>` prints the passphrase.",
 		example: "  autark8s host install host-1\n  autark8s host install host-1 host-2 --apply",
 	},
 	{
@@ -118,23 +118,23 @@ func runPlay(cmd *cobra.Command, session *interact.Session, v playVerb, root str
 		if !v.install || check {
 			return ansible.Run(cmd.Context(), ansible.Play{Root: root, Playbook: v.playbook, Hosts: hosts, Check: check, Args: args}, out, cmd.ErrOrStderr())
 		}
-		if err := project.CheckPassphrasesCommitted(root, hosts); err != nil {
+		written, err := newPassphrases(out, root, hosts)
+		if err != nil {
 			return err
 		}
-		written, err := newPassphrases(out, root, hosts)
-		if err == nil {
-			p := ansible.Play{Root: root, Playbook: v.playbook, Hosts: hosts, Yes: true, Args: args}
-			err = ansible.Run(cmd.Context(), p, out, cmd.ErrOrStderr())
+		p := ansible.Play{Root: root, Playbook: v.playbook, Hosts: hosts, Yes: true, Args: args}
+		if err := ansible.Run(cmd.Context(), p, out, cmd.ErrOrStderr()); err != nil {
+			return err
 		}
 		for _, path := range written {
-			fmt.Fprintf(out, "commit %s: it holds a new passphrase, and git's history is the only copy of one it replaced\n", report.Path(root, path))
+			fmt.Fprintf(out, "commit %s: git's history is the only copy of the passphrase it replaced\n", report.Path(root, path))
 		}
-		return err
+		return nil
 	}
 	if apply, _ := cmd.Flags().GetBool("apply"); apply {
 		return play(false, extra)
 	}
-	dryArgs, refusal := extra, error(nil)
+	dryArgs := extra
 	if v.install {
 		planned, err := planPassphrases(out, root, hosts)
 		if err != nil {
@@ -144,16 +144,9 @@ func runPlay(cmd *cobra.Command, session *interact.Session, v playVerb, root str
 			vars, _ := json.Marshal(map[string][]string{"install_passphrase_planned": planned})
 			dryArgs = append([]string{"-e", string(vars)}, extra...)
 		}
-		refusal = project.CheckPassphrasesCommitted(root, hosts)
 	}
 	if err := play(true, dryArgs); err != nil {
-		if refusal != nil {
-			fmt.Fprintln(cmd.ErrOrStderr(), refusal)
-		}
 		return err
-	}
-	if refusal != nil {
-		return refusal
 	}
 	if !session.Terminal() {
 		fmt.Fprintln(cmd.ErrOrStderr(), "dry run: nothing changed; pass --apply to make the change")
