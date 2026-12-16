@@ -98,7 +98,7 @@ func (h HeldInsides) Hold(ctx context.Context, name string) (bool, error) {
 			return false, fail(protocol.CodeUnsupported, "%s is not installed, and a namespace's network needs it (install the package %s)", tool.name, tool.of)
 		}
 	}
-	if err := stopBound(ctx, holderUnit(name)); err != nil {
+	if err := clearBound(ctx, holderUnit(name)); err != nil {
 		return false, err
 	}
 	return true, transient(ctx, holderUnit(name), "The network of a namespace of the autark8s dev platform",
@@ -114,8 +114,8 @@ func installed(tool string) bool {
 	return slices.ContainsFunc(iproute.ToolDirs, func(dir string) bool { _, err := os.Stat(dir + "/" + tool); return err == nil })
 }
 
-// stopBound stops the units bound to one that ended, and waits for them: systemd keeps its name taken until then.
-func stopBound(ctx context.Context, unit string) error {
+// clearBound stops the units bound to one that ended and forgets those that failed: systemd keeps its name taken until then.
+func clearBound(ctx context.Context, unit string) error {
 	out, err := exec.CommandContext(ctx, "systemctl", "--user", "show", "--property=BoundBy", "--value", "--", unit).Output()
 	if err != nil {
 		return fail(protocol.CodeInternal, "systemctl --user show %s: %v", unit, err)
@@ -124,7 +124,12 @@ func stopBound(ctx context.Context, unit string) error {
 	if len(bound) == 0 {
 		return nil
 	}
-	return systemctl(ctx, "stop", bound...)
+	if err := systemctl(ctx, "stop", bound...); err != nil {
+		return err
+	}
+	// systemd has already forgotten the ones that had not failed, and says so.
+	_ = systemctl(ctx, "reset-failed", bound...)
+	return nil
 }
 
 // transient runs a command as a transient unit of the user's session, forgetting a failed unit of that name first.
