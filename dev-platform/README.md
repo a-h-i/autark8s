@@ -45,9 +45,10 @@ dev-platform/
 │   ├── git.go                   the Git service: Soft Serve's container, its keys, and its sync with the record over SSH
 │   ├── acme.go                  the ACME service: step-ca's container, its CA and configuration, and the certificates the engine gets from it
 │   ├── acmeclient.go            the engine's ACME client, which proves a name with DNS-01
-│   ├── rfc2136.go               the signed DNS updates: a challenge's record, and the S3 service's names
+│   ├── rfc2136.go               the signed DNS updates: a challenge's record, and the names of the services
 │   ├── s3.go                    the S3 service: RustFS's container, its names, key pair and certificate, and the bucket requests
 │   ├── s3client.go              the engine's S3 client, for the few requests the bucket requests need
+│   ├── registry.go              the registry: zot's container, its configuration, credential and certificate, and the mirrors
 │   ├── ca.go                    the user's CA: the engine's own key, and the intermediate and root the network daemon made for it
 │   ├── machine.go               the VMs as transient user units of systemd, QMP, qemu-img, OVMF and QEMU's arguments
 │   ├── seed.go                  the seed drive cloud-init reads: an ISO 9660 file system the engine writes itself
@@ -60,6 +61,7 @@ dev-platform/
     ├── engine-live/             the engine's and the CLI's proof on a real workstation
     ├── acme-live/               the ACME service's proof on a real Fedora workstation
     ├── s3-live/                 the S3 service's proof on a real Fedora workstation
+    ├── registry-live/           the registry's proof on a real Fedora workstation
     └── ca-live/                 the CA's proof on a real Fedora workstation, and in Fedora, Debian and Ubuntu containers
 ```
 
@@ -159,7 +161,7 @@ A request that succeeds answers 200 with what it made, or 204 with nothing. Any 
 
 ## The engine
 
-`autark8s-dev-engined` is a local provider of namespaces, servers, vSwitches and services, driven by `autark8s-dev` as Docker is driven by `docker`. It knows nothing of autark8s projects. Its services are DNS, Git, ACME and S3, and it holds the user's CA: its own key, and the intermediate and root the network daemon made for it.
+`autark8s-dev-engined` is a local provider of namespaces, servers, vSwitches and services, driven by `autark8s-dev` as Docker is driven by `docker`. It knows nothing of autark8s projects. Its services are DNS, Git, ACME, S3 and an OCI registry, and it holds the user's CA: its own key, and the intermediate and root the network daemon made for it.
 
 - **It runs as the user,** never as root, as a unit of the user's systemd session.
 - **systemd owns its socket,** `$XDG_RUNTIME_DIR/autark8s-dev/engine.sock`, open to the user alone (mode 0600). A request starts the engine; it exits 30 seconds after its last connection closes.
@@ -228,13 +230,14 @@ A vSwitch is a provider's virtual switch: a VLAN ID and its subnets go in, a pro
 
 ### Services
 
-A service is a stand-in for an outside party, of one namespace, named by its namespace and its kind. The kinds are `dns`, `git`, `acme` and `s3`.
+A service is a stand-in for an outside party, of one namespace, named by its namespace and its kind. The kinds are `dns`, `git`, `acme`, `s3` and `registry`.
 
 - **Every namespace has its DNS service:** it is made with the namespace, started again whenever the namespace's network is made, and removed with it. `service rm dns` is refused.
 - **A namespace has a Git service once it is started,** by `service start git`: creating a namespace pulls no image for it. Its network made again starts it again, as the DNS service's does. `service rm git` removes it with its repositories and keys, and so does removing the namespace. The Git service is optional: when it does not come up as the network is made, the namespace's network, servers and vSwitches come up without it, and `service ls` and `service show` say `failed` until it is stopped or started; the server start, vSwitch create or `namespace up` that met the failure does not mention it, and `service start git` says why.
 
 - **A namespace has an ACME service once it is started,** by `service start acme`, in the same way: optional, started again with the network, and removed by `service rm acme` or with the namespace. It needs the DNS service, so stopping the DNS service stops it first, and starting the DNS service, or a server, starts it again.
 - **A namespace has an S3 service once it is started,** by `service start s3`, in the same way: optional, started again with the network, and removed with its buckets by `service rm s3` or with the namespace. Its start starts the namespace's ACME service too, and makes one when there is none, saying so.
+- **A namespace has a registry once it is started,** by `service start registry`, as it has an S3 service: its start starts or makes the ACME service too, and `service rm registry` removes it with what it holds.
 
 #### The DNS service
 
@@ -298,8 +301,8 @@ It issues certificates for names under the namespace's suffix, to a cluster's ce
 - **Its files** are in `$XDG_STATE_HOME/autark8s-dev/services/<namespace>/acme/`: `etc/` (its configuration, its two CA certificates, its key and the root, read-only to the container) and `data/` (the accounts and orders). They are the user's alone. The engine's record holds the CA's key too, as it holds the TSIG secret; no list, show, log or failure carries it.
 - **It keeps its CA and accounts** through a stop and a start, the DNS service's restart, and a restart of the workstation.
 - **`service rm acme` removes its CA, key and accounts.** Started again it has a new CA, and a client makes a new account. Certificates it issued cannot be revoked in their clients: they are accepted until they end, 30 days at most.
-- **The engine gets certificates from it for the services it runs,** for names under the namespace's suffix, a wildcard included, with a key of their own. It makes an account for each order and forgets its key. It keeps the certificate in its record, and gets a new one as the service starts with under 10 days left, with other names, or after the engine's CA was replaced. The S3 service's is one.
-- **`service rm acme` leaves a running S3 service as it is,** on the certificate it has. The next `service start s3` makes an ACME service again.
+- **The engine gets certificates from it for the services it runs,** for names under the namespace's suffix, a wildcard included, with a key of their own. It makes an account for each order and forgets its key. It keeps the certificate in its record, and gets a new one as the service starts with under 10 days left, with other names, or after the engine's CA was replaced. The S3 service's and the registry's are two.
+- **`service rm acme` leaves a running S3 service and registry as they are,** on the certificates they have. The next start of either makes an ACME service again.
 - **Logs** go to the journal: `journalctl --user -u autark8s-dev-acme-<namespace>.service`.
 
 #### The S3 service
@@ -323,6 +326,79 @@ It is the namespace's object storage, for OpenTofu's state and any client of S3.
 - **It keeps its buckets and key pair** through a restart of the service.
 - **`service rm s3` removes it with every bucket,** locked objects included, and its key pair: started again it is empty, with another secret key.
 - **Logs** go to the journal: `journalctl --user -u autark8s-dev-s3-<namespace>.service`.
+
+#### The registry
+
+It is the namespace's OCI registry: the platform's artifacts for a cluster's Flux, images of your own, and a cache of the public registries. A client that reads the workstation's trust store needs its name, and no CA setting.
+
+- **It is zot,** in a rootless Podman container, the unit `autark8s-dev-registry-<namespace>.service`, with a read-only root, no capabilities and SELinux's container label. Its image is pinned by digest: zot 2.1.24, `ghcr.io/project-zot/zot@sha256:d8e10654…`, the full image, which alone has the mirrors. `service start registry` pulls it when it is missing, outside the engine's lock; removing the service or the namespace keeps it. The image is 253 MB unpacked, and the service takes about 55 MB of memory when idle.
+- **It listens on the namespace's first gateway, port 5000,** over HTTPS alone. It is on a network of its own (Podman's pasta), which brings it that port and no other, and from which it reaches the public registries. It resolves their names through the workstation's resolver. Its web console, search, metrics and management paths are off.
+- **Its name is `registry.<suffix>`,** whatever zones the namespace has. The engine adds the record at each start, pointing to the gateway, and `service rm registry` removes it, which needs the DNS service running. The workstation resolves it only while one of the namespace's servers runs, or before the first one was started (the DNS service, above).
+- **Its certificate** is for that name and no address, from the namespace's ACME service, and is served with the whole chain below the root. A start with under 10 days left gets a new one, and a running zot serves it within seconds, without a restart. Nothing renews it while the service runs: one that runs 30 days without a start serves a certificate that ended, and `service ls` says so, until `service start registry`, which also works on a running service.
+- **Everyone who reaches it pulls,** without a credential, and lists its repositories and tags: every user of the workstation, and every server that reaches port 5000. What is pushed there is not private.
+- **One credential per namespace pushes and deletes,** made by the engine at the first start. `service show registry` prints its user, `autark8s-dev-<namespace>`, and its password. No list, log or failure carries the password, and it is in no command line or environment. zot holds only its bcrypt hash, in a file of the user's alone.
+- **It mirrors `docker.io`, `ghcr.io`, `quay.io` and `registry.k8s.io`,** each under its own path: `registry.k8s.io/pause:3.10` is at `registry.<suffix>:5000/registry.k8s.io/pause:3.10`, and an official image of Docker Hub is under `docker.io/library/`. An image is fetched when it is first asked for, with no account at the public registry, so Docker Hub's limits for anonymous pulls apply. One it holds is served while the public registry is out of reach.
+- **No one writes under a mirror's path,** with the credential or without it: what is there came from the public registry.
+- **A mirror drops an image 30 days after its last pull.** Tags and images pulled by digest count alike, and one that is pulled goes on being kept. Its space comes back within about two hours of that. Nothing limits the size of what the mirrors hold meanwhile: `service rm registry` empties them.
+- **What you push is kept until you delete it,** as long as a tag names it. An image no tag names is dropped after about an hour. Deleting an image drops its signatures too, and the space comes back within about two hours.
+- **Its files** are in `$XDG_STATE_HOME/autark8s-dev/services/<namespace>/registry/`: `etc/` (its configuration, the certificate and its key, and the user with the password's hash, read-only to the container) and `data/` (what it holds). They are the user's alone. The engine's record holds the password and the certificate's key too.
+- **It keeps what it holds and its credential** through a restart of the service, and starts with the public registries out of reach.
+- **`service rm registry` removes it with everything it holds,** and its credential: started again it is empty, with another password.
+- **Logs** go to the journal: `journalctl --user -u autark8s-dev-registry-<namespace>.service`.
+
+**To copy a release of the platform in,** sign in and copy it with its signatures, which `-r` takes along:
+
+```sh
+registry=$(autark8s-dev service show registry --namespace dev --json)
+host=$(jq -r '.endpoint | ltrimstr("https://")' <<<"$registry")
+jq -r .credential.password <<<"$registry" | oras login "$host" --username "$(jq -r .credential.user <<<"$registry")" --password-stdin
+oras cp -r ghcr.io/a-h-i/autark8s/kubernetes:v0.1.0 "$host/autark8s/kubernetes:v0.1.0"
+oras cp -r ghcr.io/a-h-i/autark8s/tofu:v0.1.0 "$host/autark8s/tofu:v0.1.0"
+```
+
+The digests are the release's, so its signatures verify there as they do at `ghcr.io`.
+
+**To have a Talos node pull through the mirrors,** patch its machine configuration with the mirrors and the root. The node falls back to the public registry when the mirror does not answer. This patch is valid to `talosctl` 1.14.7, and was not run on a node:
+
+```yaml
+apiVersion: v1alpha1
+kind: RegistryMirrorConfig
+name: docker.io
+endpoints:
+  - url: https://registry.dev.u1000.autark8s.internal:5000/v2/docker.io
+    overridePath: true
+---
+apiVersion: v1alpha1
+kind: RegistryMirrorConfig
+name: ghcr.io
+endpoints:
+  - url: https://registry.dev.u1000.autark8s.internal:5000/v2/ghcr.io
+    overridePath: true
+---
+apiVersion: v1alpha1
+kind: RegistryMirrorConfig
+name: quay.io
+endpoints:
+  - url: https://registry.dev.u1000.autark8s.internal:5000/v2/quay.io
+    overridePath: true
+---
+apiVersion: v1alpha1
+kind: RegistryMirrorConfig
+name: registry.k8s.io
+endpoints:
+  - url: https://registry.dev.u1000.autark8s.internal:5000/v2/registry.k8s.io
+    overridePath: true
+---
+apiVersion: v1alpha1
+kind: TrustedRootsConfig
+name: autark8s-dev
+certificates: |
+  -----BEGIN CERTIFICATE-----
+  # what `autark8s-dev ca show` prints
+  -----END CERTIFICATE-----
+```
+
+Put your namespace's suffix in the URLs. The node resolves the name through its namespace's gateway.
 
 ### The CA
 
@@ -392,7 +468,7 @@ A server's request is `{"namespace":"dev","name":"web-1","image":"/images/debian
 
 A vSwitch's request is `{"namespace":"dev","name":"private","vlan":4000,"gateways":["192.0.2.1/24"]}`; `name` may be left out. A vSwitch is its request with `id`, `state` (`creating`, `created` or `removing`), `servers` (the IDs of the servers attached to it) and `interface` (its VLAN interface on the workstation, left out while it is not there). An attachment is a sub-resource of the vSwitch, named by the server's ID: `PUT` makes it and `DELETE` takes it away, each safe to repeat, and each answers the vSwitch.
 
-A service is `{"namespace":"dev","kind":"dns","state":"running","unit":"autark8s-dev-dns-dev.service","files":"…/services/dev/dns","image":"docker.io/internetsystemsconsortium/bind9@sha256:…","address":"198.51.100.1:10053","zones":["dev.u1000.autark8s.internal"],"key":{"name":"dev","algorithm":"hmac-sha256","secret":"…"}}`. `state` is `running`, `starting`, `stopping`, `stopped` or `failed`, and a client accepts one it does not know. Only reading one service carries `secret`. A Git service is `{"namespace":"dev","kind":"git","state":"running","unit":"autark8s-dev-git-dev.service","files":"…/services/dev/git","image":"docker.io/charmcli/soft-serve@sha256:…","address":"198.51.100.1:2222","known_hosts":"[198.51.100.1]:2222 ssh-ed25519 AAAA…"}`, with no zones or key; `known_hosts` is left out until its first start. An ACME service has `directory`, the URL of its directory, and `root`, the root it runs with in PEM, left out until its first start. An S3 service has `endpoint`, `access_key` (`{"id":"autark8s-dev-dev","secret":"…"}`, its `secret` carried as the DNS service's is) and `certificate_ends`. The answer to a start that made another service for it names that one's kind in `made`. A create of a namespace, its network made again and a service's start may pull the image, and have 10 minutes.
+A service is `{"namespace":"dev","kind":"dns","state":"running","unit":"autark8s-dev-dns-dev.service","files":"…/services/dev/dns","image":"docker.io/internetsystemsconsortium/bind9@sha256:…","address":"198.51.100.1:10053","zones":["dev.u1000.autark8s.internal"],"key":{"name":"dev","algorithm":"hmac-sha256","secret":"…"}}`. `state` is `running`, `starting`, `stopping`, `stopped` or `failed`, and a client accepts one it does not know. Only reading one service carries `secret`. A Git service is `{"namespace":"dev","kind":"git","state":"running","unit":"autark8s-dev-git-dev.service","files":"…/services/dev/git","image":"docker.io/charmcli/soft-serve@sha256:…","address":"198.51.100.1:2222","known_hosts":"[198.51.100.1]:2222 ssh-ed25519 AAAA…"}`, with no zones or key; `known_hosts` is left out until its first start. An ACME service has `directory`, the URL of its directory, and `root`, the root it runs with in PEM, left out until its first start. An S3 service has `endpoint`, `access_key` (`{"id":"autark8s-dev-dev","secret":"…"}`, its `secret` carried as the DNS service's is) and `certificate_ends`. A registry has `endpoint`, `credential` (`{"user":"autark8s-dev-dev","password":"…"}`, its `password` carried as the DNS service's `secret` is) and `certificate_ends`. The answer to a start that made another service for it names that one's kind in `made`. A create of a namespace, its network made again and a service's start may pull the image, and have 10 minutes.
 
 A repository is `{"name":"app","url":"ssh://git@198.51.100.1:2222/app.git"}`, and a Git key `{"name":"me","key":"ssh-ed25519 AAAA…","access":"write","fingerprint":"SHA256:…"}`, its key without its comment. A repository or key request on a namespace without a Git service answers `not_found`, naming `service start git`. Each answers the namespace's repositories or keys after the change, and each is safe to repeat.
 
@@ -428,10 +504,10 @@ autark8s-dev vswitch detach <id> <server id> [--json]
 autark8s-dev vswitch rm <id> [--json]
 
 autark8s-dev service ls [--namespace <name>] [--json]
-autark8s-dev service show dns|git|acme|s3 --namespace <name> [--json]
-autark8s-dev service stop dns|git|acme|s3 --namespace <name> [--json]
-autark8s-dev service start dns|git|acme|s3 --namespace <name> [--json]
-autark8s-dev service rm git|acme|s3 --namespace <name> [--json]
+autark8s-dev service show dns|git|acme|s3|registry --namespace <name> [--json]
+autark8s-dev service stop dns|git|acme|s3|registry --namespace <name> [--json]
+autark8s-dev service start dns|git|acme|s3|registry --namespace <name> [--json]
+autark8s-dev service rm git|acme|s3|registry --namespace <name> [--json]
 
 autark8s-dev zone add <zone> --namespace <name> [--json]
 autark8s-dev zone ls --namespace <name> [--json]
@@ -506,6 +582,14 @@ export AWS_ACCESS_KEY_ID=$(jq -r .access_key.id <<<"$s3") AWS_SECRET_ACCESS_KEY=
 aws s3 ls s3://state
 ```
 
+And a registry, with an image pulled through its mirror:
+
+```sh
+autark8s-dev service start registry --namespace dev
+podman pull registry.dev.u$UID.autark8s.internal:5000/registry.k8s.io/pause:3.10
+autark8s-dev service show registry --namespace dev --json | jq .credential
+```
+
 For example, a server of one NVMe drive for the image and an HDD beside it:
 
 ```sh
@@ -527,7 +611,7 @@ ssh root@198.51.100.10 'dev=$(grep -lx 02:00:00:00:00:01 /sys/class/net/*/addres
 - `namespace ls` prints a table of each namespace's name, network number, gateways, suffix and status: `up`, `down` (its network is not on the workstation) or `creating`.
 - `server ls` prints a table of each server's ID, name, namespace, address, hardware in short, and status: the VM's state, or `creating` or `removing`. `server show` prints every field of one server, with its unit, uplink, files, console and vSwitches.
 - `vswitch ls` prints a table of each vSwitch's ID, name, namespace, VLAN ID, gateways, attached servers and state. `vswitch show` prints one in full, with the ID, name and address of each server attached to it.
-- `service ls` prints a table of each service's namespace, kind, status, address and zones. `service show` prints one in full: its address and port, for DNS its zones, key name, algorithm and secret, for Git its `known_hosts` line, for ACME its directory's URL and, last, the root, for S3 its endpoint, key pair and its certificate's end, and its image, unit and files.
+- `service ls` prints a table of each service's namespace, kind, status, address and zones. `service show` prints one in full: its address and port, for DNS its zones, key name, algorithm and secret, for Git its `known_hosts` line, for ACME its directory's URL and, last, the root, for S3 its endpoint, key pair and its certificate's end, for the registry its endpoint, user, password and its certificate's end, and its image, unit and files.
 - `repo ls`, `repo add` and `repo rm` print a table of the namespace's repositories and their URLs; `git-key ls`, `git-key add` and `git-key rm` a table of its keys' names, access and fingerprints.
 - `bucket ls`, `bucket add`, `bucket set` and `bucket rm` print a table of the namespace's buckets, their versioning and object lock.
 - `zone ls`, `zone add` and `zone rm` print the namespace's zones, its suffix first, one to a line.
@@ -576,6 +660,12 @@ Where a namespace had an S3 service, also remove its image:
 
 ```sh
 podman image rm docker.io/rustfs/rustfs@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+```
+
+Where a namespace had a registry, also remove its image:
+
+```sh
+podman image rm ghcr.io/project-zot/zot@sha256:d8e106547699efc16c0267d7ff29efd7b17d93ecfc8c3b4d76437c2a690d9030
 ```
 
 **A network no namespace names,** such as after the record was deleted while a namespace existed, stays until the next restart of the workstation. Your networks are the bridges whose alias names your user:
@@ -715,6 +805,16 @@ dev-platform/tests/ca-live/containers
 ```
 
 It changes nothing on the workstation, and removes the images it pulled. Both proofs also have OpenSSL, GnuTLS, Go, Java and, on Fedora, NSS verify leaves of the intermediate for other names and purposes, and list each gap above that they meet as a finding, not a failure.
+
+## Prove the registry on a workstation
+
+The Go tests run the engine against a stand-in for zot. This proves it on a Fedora workstation, with the real network daemon, zot, step-ca, BIND and the CLI:
+
+```sh
+dev-platform/tests/registry-live/run
+```
+
+Run it as yourself. It calls `sudo` and runs its own engine as `acme-live` does, with its record in `.cache/registry-live`, and also needs oras, flux and cosign, the platform's release tag in this clone, and the public registries. It makes two namespaces and a server, pushes the platform's artifacts as a release does and pulls them without a credential, pulls a small image through each mirror, again with nothing outside in reach, tries what must be refused, also as another user of the workstation, has zot drop what its rules say with the times shortened, restarts the service, and removes everything, the root in the trust store included. Its header lists the checks and what it does not try. `--replace`, the server's image and the lock are as for the others.
 
 ## Prove the S3 service on a workstation
 
