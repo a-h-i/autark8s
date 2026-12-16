@@ -61,8 +61,9 @@ COPY autark8s-tools/mise.toml autark8s-tools/mise.toml
 COPY .mise/ .mise/
 # One layer, with no chmod -R after it: that would copy every file into a
 # second layer.
+# No hooks: they need the checkout, which the image doesn't hold.
 RUN umask 022 \
-  && MISE_CACHE_DIR=/var/tmp/mise-cache MISE_STATE_DIR=/var/tmp/mise-state mise install --locked \
+  && MISE_CACHE_DIR=/var/tmp/mise-cache MISE_STATE_DIR=/var/tmp/mise-state MISE_NO_HOOKS=1 mise install --locked \
   && MISE_CACHE_DIR=/var/tmp/mise-cache MISE_STATE_DIR=/var/tmp/mise-state mise cache clear \
   && mkdir -p /tmp/home /tmp/mise \
   && chmod 1777 /tmp/home /tmp/mise \
