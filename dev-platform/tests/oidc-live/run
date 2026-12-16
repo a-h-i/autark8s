@@ -282,9 +282,10 @@ refused_with() {
 # no_token <name>: whether the token endpoint fails for a name that signed in at the sign-in page.
 no_token() { refused_with '/token answered 500' helper signin "$issuer" "$1"; }
 
-# answers: whether the first namespace's issuer answers, within 60 seconds.
+# answers: whether the first namespace's issuer answers, within 90 seconds: the
+# workstation may hold for 60 that its name is missing.
 answers() {
-  local deadline=$((SECONDS + 60))
+  local deadline=$((SECONDS + 90))
   until no_ca_env curl -sSf --max-time 2 -o /dev/null "$issuer/jwks"; do
     ((SECONDS < deadline)) || return 1
     sleep 0.5
@@ -550,6 +551,16 @@ refuses "which is not $a's" test "$(helper key "$issuer_b")" = "$(helper key "$i
 check "alice, a user of $a alone, gets no token there" refused_with '/token answered 500' helper signin "$issuer_b" alice
 check "its key set refuses $a's token" refused_with "verification error" helper verify "$issuer_b" "$work/before.token"
 
+say "removing"
+run "remove the OIDC service" service rm oidc --namespace "$a"
+check "its unit, container, files and listener are gone" gone "$a" "$at"
+check "its name does not resolve" test -z "$(resolves "oidc.$za")"
+run "start it again" service start oidc --namespace "$a"
+check "it answers by name" answers
+check "it has no user" test "$(cli user ls --namespace "$a" --json | jq -c .users)" = "[]"
+check "it signs with another key, its record's" signs_with_its_own "$a" "$issuer"
+check "which refuses the token from before" refused_with "verification error" helper verify "$issuer" "$work/before.token"
+
 say "a server of $a"
 keep_engine
 made_server=$(cli server create --namespace "$a" --name oidc-live --image "$(realpath -- "$image")" --memory-mib 2048 --cpus 2 \
@@ -560,14 +571,7 @@ check "it reads the discovery document by name through its gateway" server_reads
 run "it is removed" server rm "$made_server"
 made_server=''
 
-say "removing"
-run "remove the OIDC service" service rm oidc --namespace "$a"
-check "its unit, container, files and listener are gone" gone "$a" "$at"
-check "its name does not resolve" test -z "$(resolves "oidc.$za")"
-run "start it again" service start oidc --namespace "$a"
-check "it has no user" test "$(cli user ls --namespace "$a" --json | jq -c .users)" = "[]"
-check "it signs with another key, its record's" signs_with_its_own "$a" "$issuer"
-check "which refuses the token from before" refused_with "verification error" helper verify "$issuer" "$work/before.token"
+say "removing the namespaces"
 run "remove $a" namespace rm "$a"
 check "its OIDC service is gone" gone "$a" "$at"
 check "its folder is gone" test ! -e "$record/services/$a"
