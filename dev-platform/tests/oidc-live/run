@@ -221,14 +221,15 @@ listens_alone() {
   [[ $(wc -l <<<"$ports") == 1 && $ports == "tcp "*":$oidc_port" ]]
 }
 
-# secrets: writes the private parts of the first namespace's signing key and its keystore's password, one a line, to a
+# secrets: writes the first namespace's signing key, as recorded and in parts, and its keystore's password, one a line, to a
 # file of the run's alone, to look for them.
 secrets() {
   (
     umask 077
     jq -r '(.tokenProvider.keyProvider.initialKeys | fromjson | .d, .p, .q, .dp, .dq, .qi), .httpServer.ssl.keystorePassword' \
       "$record/services/$a/oidc/etc/config.json" >"$work/$a.secret" || exit 1
-    [[ $(awk 'length($0) >= 32' "$work/$a.secret" | wc -l) == 7 ]]
+    recorded_secret "$a" >>"$work/$a.secret" || exit 1
+    [[ $(awk 'length($0) >= 32' "$work/$a.secret" | wc -l) == 8 ]]
   )
 }
 
@@ -246,11 +247,13 @@ silent_on_key() {
   [[ -s $work/place ]] && ! grep -aqF -f "$work/$a.secret" "$work/place"
 }
 
-# recorded_key <namespace>: the public half, in PEM, of the signing key the engine's record holds for a namespace.
-recorded_key() {
+# recorded_secret <namespace>: the signing key the engine's record holds for a namespace; recorded_key: its public half, in
+# PEM.
+recorded_secret() {
   python3 -c 'import sqlite3, sys; c = sqlite3.connect("file:" + sys.argv[1] + "?mode=ro", uri=True); print(c.execute("SELECT secret FROM services WHERE namespace = ? AND kind = ?", (sys.argv[2], "oidc")).fetchone()[0])' \
-    "$record/engine.db" "$1" | openssl pkey -pubout
+    "$record/engine.db" "$1"
 }
+recorded_key() { recorded_secret "$1" | base64 -d | openssl pkey -inform DER -pubout; }
 
 # signs_with_its_own <namespace> <issuer>: whether an issuer's one key is the one the engine's record holds.
 signs_with_its_own() {
