@@ -658,3 +658,44 @@ From the nightly security audit of 2026-12-11. Each was recorded as known and le
 - **Decided (Ahmed):** the shared test laptop may always have the dev platform installed, for testing. Once the package exists, the laptop's install comes from it. (2026-12-14)
 - **Decided (Ahmed):** the RPM is made after the implementation is done. From then on a live proof removes and installs the dev platform with `dnf`. (2026-12-14)
   - **Until then:** a live proof installs its own build and removes it at the end, and refuses to run over an install unless told to replace it (`dev-platform/tests/net-live/run`, `engine-live/run`). On the shared test laptop, whoever runs one tells the install's other users first.
+
+### One package, `autark8s-dev`, as an RPM and a deb, published by the packages' own flow
+
+Designed, not built.
+
+- **Decided (Ahmed, on the lead's recommendation):** the dev platform is one package, `autark8s-dev`: the three programs, the root daemon's units, the engine's user units and the group. (2026-12-16)
+  - **Rejected:** a second package for the root daemon. No one installs one without the other.
+- **Decided (Ahmed):** it is an RPM and a deb. The RPM is built for Fedora and for AlmaLinux and published at `rpm.autark8s.org`; the deb is published at a repository of its own beside it. (2026-12-16; part of Q12)
+  - **Not proven:** the dev platform on AlmaLinux. Its proofs run on Fedora, Debian and Ubuntu.
+- **Decided (Ahmed):** it is released as the repository's other packages are: a new version in its spec, merged to `main`, is built, signed with the packages' key and published, apart from an autark8s release. A package whose file name the repository holds is never replaced. (2026-12-16)
+- **Decided (Ahmed, on the lead's recommendation):** its RPM is built from a spec, as the others are, and its deb with Debian's own tools, not by a tool that writes both formats from one definition. (2026-12-16)
+  - **Why:** the distributions' own tools proved better for support and for what a package can do (Ahmed, from the RPMs). Lint, the install test and publishing are shared with the other packages.
+- **Decided (Ahmed):** a package is built and published when the version in its spec changes, not at each change to what it holds. This is the rule for every package of the repository. (2026-12-16)
+  - **Cost:** a change that breaks a package's build shows at its next version, in that pull request, before anything is published.
+
+- **Decided (Ahmed, on the lead's recommendation):** the package turns the engine's socket on for every user: its user units are the system's, and a user's first `autark8s-dev` command starts their engine. (2026-12-16)
+  - **Cost:** a socket at rest in the session of a user who never uses the dev platform. No process runs for them.
+- **Decided (Ahmed):** the package makes the group `autark8s-dev` and never removes it, so a user is put in it once: a removal, a new install or a new version leaves its members. Putting a user in stays a step of the machine's administrator, with a new login after it. (2026-12-16)
+
+### The packages' flow is made one before the dev platform joins it
+
+Designed, not built. Today the build of every package, the publishing scripts and the workflow sit in `selinux/`, since the policy was the first package.
+
+- **Decided (Ahmed):** each unit that is packaged has a folder under `packaging/`, with its spec, its sources and its tests. `selinux/` becomes `packaging/selinux/`; the host's package and the two exporters get `packaging/host/`, `packaging/libvirt-exporter/` and `packaging/smartctl-exporter/`; the dev platform's is `packaging/autark8s-dev/`. What serves every package stays in `packaging/` itself: `publish`, `sign-repo`, `verify-repo`, the lint settings and the key. (2026-12-16)
+- **Decided (Ahmed):** each unit has a workflow of its own, `<name>-pkg-check.yaml`, which only another workflow calls. It builds, lints and tests that unit's packages. (2026-12-16)
+  - **It is called from two places:** `ci.yaml`, for a pull request that changes the unit's paths, and `rpm-publish.yaml`, on `main`, which then publishes what the repository lacks. `deb-publish.yaml` does the same for the deb.
+  - **Why:** a check knows nothing of publishing, and a change to one unit runs that unit's check alone. Today the policy's workflow builds every package, and so it runs for each of their paths.
+  - **One unit needs others:** the host's package requires the policy's packages and the exporters, and its install test installs them. Its check builds them, and its paths hold theirs.
+- **Decided (Ahmed):** a check's paths are in its own workflow file, as the top-level `env` value `PKG_CHECK_TRIGGER_PATHS`, one pattern a line, read by `ci.yaml` and by the publishing workflows. (2026-12-16)
+  - **Why there:** a workflow that is only called takes no `paths`, and a `push` trigger to hold them would run the check a second time on `main`.
+  - **Rejected:** a file of paths beside the spec (a second place); each unit's workflow calling the publishing at its end (Ahmed); one workflow for every package with the policy's checks as a job (it keeps every unit's paths in one list).
+- **Decided (Ahmed):** every unit is built in the one build-tools image of its distribution, `images/<distro>-build-tools`, as the packages are today, and no unit has an image of its own. They then all build alike. (2026-12-16)
+  - **What the dev platform adds to them:** Go, at the version the repository pins and not the distribution's, which differs between Fedora and AlmaLinux. The deb needs such an image for its distribution.
+- **Decided (Ahmed):** the releases the packages are built for are named in one file, `packaging/distributions.yaml`: each distribution with its list of major versions, such as `fedora: [45]` and `debian: [trixie]`. Each check and each publishing workflow builds for every release the file lists. (2026-12-16)
+  - **Why:** when a distribution publishes a new release, it is added beside the old one, and the old one is kept for a limited time and then taken out.
+  - **The first list (Ahmed, on the lead's proposal):** `alma: [10]`, `fedora: [45]`, `debian: [trixie]`, `ubuntu: [resolute]`.
+  - **A release taken out of the file gets no new package, and what was published for it stays:** nothing removes a release's tree from the bucket.
+  - **What it changes:** a build-tools image today pins one release in its Dockerfile. It is built once for each release the file lists, each base pinned by its digest.
+- **Decided (Ahmed):** the deb's repository has one suite for each major version, named by its codename, as the RPMs' has a folder for each. (2026-12-16)
+  - **Rejected:** one suite for every Debian and Ubuntu release (the lead's proposal: the programs are static, so one build runs on all). A release that needs a build of its own would then need a second repository.
+- **An adopter's machine sees no change:** the packages' names, the repository's layout and the key stay.
