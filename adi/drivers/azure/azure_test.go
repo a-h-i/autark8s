@@ -5,18 +5,14 @@
 package azure
 
 import (
-	"context"
 	"errors"
-	"io"
 	"net/http"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
-	azfake "github.com/Azure/azure-sdk-for-go/sdk/azcore/fake"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
-	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/authorization/armauthorization/v2"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/dns/armdns"
 	"google.golang.org/protobuf/proto"
@@ -50,7 +46,7 @@ func account(t *testing.T) *adiv1.Provider {
 
 func connect(t *testing.T, c *cloud) adiv1.DriverClient {
 	t.Helper()
-	return adiv1.NewDriverClient(client.InProcess(c.driver(t)))
+	return adiv1.NewDriverClient(client.InProcess(c.driver()))
 }
 
 func apply(t *testing.T, c *cloud, changes ...*adiv1.Change) error {
@@ -83,7 +79,7 @@ func TestConformance(t *testing.T) {
 	c := newCloud(zone)
 	c.assign(zoneID, foreign, zoneContributor)
 	conformance.Run(t, conformance.Setup{
-		Driver: client.InProcess(c.driver(t)), Provider: account(t),
+		Driver: client.InProcess(c.driver()), Provider: account(t),
 		Zone: zone, NewZone: "new." + zone, Principal: principal,
 		ForeignPrincipal: foreign,
 		ForeignHeld:      func() bool { return len(c.assignments) == 1 && *c.assignments[0].Properties.PrincipalID == foreign },
@@ -244,14 +240,16 @@ func TestAzuresErrors(t *testing.T) {
 		{http.StatusTeapot, "Teapot", sdk.Internal, false},
 	} {
 		t.Run(tc.code, func(t *testing.T) {
-			c := newCloud(zone)
-			c.refuse.status, c.refuse.code = tc.status, tc.code
-			driver := connect(t, c)
-			_, err := driver.RecordsApply(t.Context(), &adiv1.RecordsApplyRequest{Provider: account(t), Zone: zone, Changes: []*adiv1.Change{create(address("a", "192.0.2.1"))}})
-			wantError(t, err, tc.want, tc.retryable, tc.code)
-			// A deletion takes a missing zone for done, and nothing else.
-			_, err = driver.ZoneDelete(t.Context(), &adiv1.ZoneDeleteRequest{Provider: account(t), Zone: zone})
-			wantError(t, err, tc.want, tc.retryable, tc.code)
+			synctest.Test(t, func(t *testing.T) {
+				c := newCloud(zone)
+				c.refuse.status, c.refuse.code = tc.status, tc.code
+				driver := connect(t, c)
+				_, err := driver.RecordsApply(t.Context(), &adiv1.RecordsApplyRequest{Provider: account(t), Zone: zone, Changes: []*adiv1.Change{create(address("a", "192.0.2.1"))}})
+				wantError(t, err, tc.want, tc.retryable, tc.code)
+				// A deletion takes a missing zone for done, and nothing else.
+				_, err = driver.ZoneDelete(t.Context(), &adiv1.ZoneDeleteRequest{Provider: account(t), Zone: zone})
+				wantError(t, err, tc.want, tc.retryable, tc.code)
+			})
 		})
 	}
 }
@@ -275,58 +273,81 @@ func TestTheAccountIsChecked(t *testing.T) {
 	}
 }
 
-// answer is a server that always says the same, after the discovery a login starts with.
-type answer struct {
+// always is a server with one answer.
+type always struct {
 	status int
+	header http.Header
 	body   string
+	calls  *int
 }
 
-func (a answer) Do(request *http.Request) (*http.Response, error) {
-	status, body := a.status, a.body
-	if strings.HasSuffix(request.URL.Path, "/openid-configuration") {
-		base := "https://login.microsoftonline.com/tenant/"
-		status, body = http.StatusOK, `{"token_endpoint": "`+base+`token", "authorization_endpoint": "`+base+`authorize", "issuer": "`+base+`"}`
+func (a always) Do(request *http.Request) (*http.Response, error) {
+	if a.calls != nil {
+		*a.calls++
 	}
-	return &http.Response{
-		StatusCode: status, Status: http.StatusText(status), Request: request,
-		Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body)),
-	}, nil
+	response := reply(a.status, a.body)
+	response.Request = request
+	for name, values := range a.header {
+		response.Header[name] = values
+	}
+	return response, nil
+}
+
+func list(t *testing.T, d sdk.Driver) error {
+	t.Helper()
+	_, err := adiv1.NewDriverClient(client.InProcess(d)).RecordsList(t.Context(), &adiv1.RecordsListRequest{Provider: account(t), Zone: zone})
+	return err
 }
 
 func TestAzuresMessageReachesTheCaller(t *testing.T) {
-	options := &arm.ClientOptions{}
-	options.Transport = answer{http.StatusForbidden, `{"error": {"code": "AuthorizationFailed", "message": "The client does not have authorization."}}`}
-	login := func(credentials) (azcore.TokenCredential, error) { return &azfake.TokenCredential{}, nil }
-	_, err := adiv1.NewDriverClient(client.InProcess(driver("test", login, options))).RecordsList(t.Context(), &adiv1.RecordsListRequest{Provider: account(t), Zone: zone})
+	answer := always{status: http.StatusForbidden, body: `{"error": {"code": "AuthorizationFailed", "message": "The client does not have authorization."}}`}
+	err := list(t, driver("test", transport{login: entra{}, dns: answer}))
 	wantError(t, err, sdk.PermissionDenied, false, "listing the records of example.com: AuthorizationFailed: The client does not have authorization.")
+}
+
+// Azure's throttling reaches the caller as itself, long before the operation's time limit.
+func TestThrottling(t *testing.T) {
+	for name, tc := range map[string]struct {
+		header http.Header
+		calls  int
+		within time.Duration
+	}{
+		"with a long Retry-After":  {http.Header{"Retry-After": {"30"}}, 1, 0},
+		"with a short Retry-After": {http.Header{"Retry-After": {"1"}}, 3, 2 * time.Second},
+		"with none":                {nil, 3, 4 * time.Second},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				calls, start := 0, time.Now()
+				answer := always{http.StatusTooManyRequests, tc.header, `{"error": {"code": "TooManyRequests", "message": "Slow down."}}`, &calls}
+				wantError(t, list(t, driver("test", transport{login: entra{}, dns: answer})), sdk.Unavailable, true, "TooManyRequests: Slow down.")
+				if took := time.Since(start); calls != tc.calls || took > tc.within {
+					t.Errorf("%d calls in %s, want %d within %s", calls, took, tc.calls, tc.within)
+				}
+			})
+		})
+	}
 }
 
 func TestLogin(t *testing.T) {
 	for name, tc := range map[string]struct {
-		server    answer
+		refusal   *http.Response
 		want      sdk.Code
 		retryable bool
 		text      string
 	}{
-		"refused": {answer{http.StatusUnauthorized, `{"error": "invalid_client", "error_description": "AADSTS7000215: Invalid client secret provided.\r\nTrace ID: x"}`},
+		"refused": {reply(http.StatusUnauthorized, `{"error": "invalid_client", "error_description": "AADSTS7000215: Invalid client secret provided.\r\nTrace ID: x"}`),
 			sdk.Unauthenticated, false, "refused the service principal: AADSTS7000215: Invalid client secret provided."},
-		"down": {answer{http.StatusServiceUnavailable, `{}`}, sdk.Unavailable, true, "for now"},
+		"down": {reply(http.StatusServiceUnavailable, `{}`), sdk.Unavailable, true, "for now"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			login := func(c credentials) (azcore.TokenCredential, error) {
-				options := &azidentity.ClientSecretCredentialOptions{DisableInstanceDiscovery: true}
-				options.Transport, options.Retry.MaxRetries = tc.server, -1
-				return azidentity.NewClientSecretCredential(c.TenantID, c.ClientID, c.ClientSecret, options)
-			}
-			opened, err := driver("test", login, nil).Open(t.Context(), account(t).GetSettings().AsMap(), account(t).GetCredentials())
-			if err != nil {
-				t.Fatal(err)
-			}
-			_, err = opened.Records(context.WithoutCancel(t.Context()), zone)
-			wantError(t, err, tc.want, tc.retryable, tc.text)
-			if strings.Contains(err.Error(), secret) {
-				t.Error("the message holds the client secret")
-			}
+			synctest.Test(t, func(t *testing.T) {
+				err := list(t, driver("test", transport{login: entra{tc.refusal}}))
+				wantError(t, err, tc.want, tc.retryable, tc.text)
+				if strings.Contains(err.Error(), secret) {
+					t.Error("the message holds the client secret")
+				}
+			})
 		})
 	}
 }

@@ -6,16 +6,14 @@ package azure
 
 import (
 	"context"
+	"io"
 	"maps"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
-	"testing"
 
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
 	azfake "github.com/Azure/azure-sdk-for-go/sdk/azcore/fake"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/runtime"
@@ -276,27 +274,51 @@ func (c *cloud) rolesServer() rolesfake.RoleAssignmentsServer {
 	}
 }
 
-// transport sends each client's calls to its fake server.
-type transport struct{ dns, roles policy.Transporter }
+// entra answers a login as Microsoft Entra ID does, and lets it in unless it has a refusal.
+type entra struct{ refusal *http.Response }
+
+func (e entra) Do(request *http.Request) (*http.Response, error) {
+	const tenant = "https://login.microsoftonline.com/33333333-3333-3333-3333-333333333333"
+	switch {
+	case strings.HasSuffix(request.URL.Path, "/openid-configuration"):
+		return reply(http.StatusOK, `{"token_endpoint": "`+tenant+`/token", "authorization_endpoint": "`+tenant+`/authorize", "issuer": "`+tenant+`"}`), nil
+	case strings.HasSuffix(request.URL.Path, "/discovery/instance"):
+		return reply(http.StatusOK, `{"tenant_discovery_endpoint": "`+tenant+`/openid-configuration", "metadata": []}`), nil
+	case e.refusal != nil:
+		return e.refusal, nil
+	}
+	return reply(http.StatusOK, `{"token_type": "Bearer", "expires_in": 3600, "access_token": "a-token"}`), nil
+}
+
+func reply(status int, body string) *http.Response {
+	return &http.Response{
+		StatusCode: status, Status: http.StatusText(status),
+		Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body)),
+	}
+}
+
+// transport sends each call to the server that answers it.
+type transport struct{ login, dns, roles policy.Transporter }
 
 func (t transport) Do(request *http.Request) (*http.Response, error) {
+	if request.URL.Host != "management.azure.com" {
+		response, err := t.login.Do(request)
+		response.Request = request
+		return response, err
+	}
 	if api, _ := request.Context().Value(runtime.CtxAPINameKey{}).(string); strings.HasPrefix(api, "RoleAssignmentsClient.") {
 		return t.roles.Do(request)
 	}
 	return t.dns.Do(request)
 }
 
-// driver is the Azure driver on this cloud, with no retries.
-func (c *cloud) driver(t *testing.T) sdk.Driver {
-	t.Helper()
-	options := &arm.ClientOptions{}
-	options.Retry.MaxRetries = -1
-	options.Transport = transport{
+// driver is the Azure driver on this cloud.
+func (c *cloud) driver() sdk.Driver {
+	return driver("test", transport{
+		login: entra{},
 		dns: dnsfake.NewServerFactoryTransport(&dnsfake.ServerFactory{
 			RecordSetsServer: c.recordsServer(), ZonesServer: c.zonesServer(),
 		}),
 		roles: rolesfake.NewServerFactoryTransport(&rolesfake.ServerFactory{RoleAssignmentsServer: c.rolesServer()}),
-	}
-	login := func(credentials) (azcore.TokenCredential, error) { return &azfake.TokenCredential{}, nil }
-	return driver("test", login, options)
+	})
 }

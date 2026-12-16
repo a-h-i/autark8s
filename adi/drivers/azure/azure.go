@@ -11,9 +11,11 @@ package azure
 
 import (
 	"context"
+	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/authorization/armauthorization/v2"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/dns/armdns"
@@ -33,10 +35,15 @@ type credentials struct {
 }
 
 // Driver is the Azure DNS driver at a version.
-func Driver(version string) sdk.Driver { return driver(version, servicePrincipal, nil) }
+func Driver(version string) sdk.Driver { return driver(version, nil) }
 
-// driver logs in with login and reaches Azure with options.
-func driver(version string, login func(credentials) (azcore.TokenCredential, error), options *arm.ClientOptions) sdk.Driver {
+// retries end well inside an operation's time limit. A Retry-After over MaxRetryDelay is not waited for: the call fails
+// with the throttling itself.
+var retries = policy.RetryOptions{MaxRetries: 2, RetryDelay: 500 * time.Millisecond, MaxRetryDelay: 2 * time.Second}
+
+// driver reaches Azure and Microsoft Entra ID through transport, or through the Azure SDK's own when it is nil.
+func driver(version string, transport policy.Transporter) sdk.Driver {
+	options := policy.ClientOptions{Retry: retries, Transport: transport}
 	return sdk.Driver{
 		Name:    "azure",
 		Version: version,
@@ -63,17 +70,14 @@ func driver(version string, login func(credentials) (azcore.TokenCredential, err
 					return nil, sdk.Errorf(sdk.InvalidArgument, "%s is missing", key.name)
 				}
 			}
-			token, err := login(c)
+			token, err := azidentity.NewClientSecretCredential(c.TenantID, c.ClientID, c.ClientSecret,
+				&azidentity.ClientSecretCredentialOptions{ClientOptions: options})
 			if err != nil {
 				return nil, sdk.Errorf(sdk.InvalidArgument, "the credentials: %v", err)
 			}
-			return open(s, token, options)
+			return open(s, token, &arm.ClientOptions{ClientOptions: options})
 		},
 	}
-}
-
-func servicePrincipal(c credentials) (azcore.TokenCredential, error) {
-	return azidentity.NewClientSecretCredential(c.TenantID, c.ClientID, c.ClientSecret, nil)
 }
 
 type provider struct {
