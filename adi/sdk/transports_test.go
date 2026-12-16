@@ -226,8 +226,8 @@ func TestTransportsAgree(t *testing.T) {
 			t.Errorf("%s is not called", method.MethodName)
 		}
 	}
-	if succeeded != 14 {
-		t.Errorf("%d calls succeeded, want 14", succeeded)
+	if succeeded != 15 {
+		t.Errorf("%d calls succeeded, want 15", succeeded)
 	}
 }
 
