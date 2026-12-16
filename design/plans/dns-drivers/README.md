@@ -61,6 +61,21 @@ As in CSI, where a driver without snapshots or volume expansion still serves vol
 - The ADI spec, and a conformance test any driver can run against itself.
 - Drivers for RFC 2136, Azure DNS, Route 53 and Google Cloud DNS. The cloud drivers are Go on each cloud's own SDK; RFC 2136 uses a Go DNS library. RFC 2136 can't create zones over the protocol, so that driver declares no zone capability unless its settings give it another way.
 
+## A cluster's names
+
+A cluster has two kinds of names, and they behave differently:
+
+|                       | Infra names                                          | App names                                                                        |
+| --------------------- | ---------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Example               | `grafana.ci.infra.example.com`, the API              | `dev.example.com`, `wiki.example.org`                                            |
+| The zone              | Derived: `<cluster>.<infra domain>`                  | Stated per cluster                                                               |
+| Its parent            | The project's infra zone, the same for every cluster | Any domain the adopter owns                                                      |
+| Its provider          | The project's infra provider                         | Each app zone names its own; one cluster can use several                         |
+| When the cluster goes | The zone goes with it                                | Open: the zone is kept and only the cluster's rights are revoked, or it goes too |
+
+- **external-dns runs once per provider** the cluster writes to, each instance limited to that provider's zones. The cluster's providers decide which instances it gets.
+- **A writer per cluster and provider:** each instance writes with its own credential, with rights on only that cluster's zones at that provider.
+
 ## Stated facts
 
 Proposed, not decided: the names below are placeholders.
@@ -68,28 +83,34 @@ Proposed, not decided: the names below are placeholders.
 ```yaml
 # autark8s.yaml
 dns:
-  default: main
+  infra:
+    zone: infra.example.com
+    provider: main
   providers:
     main:
       driver: azure
       settings: { resource_group: infra-dns }
       credentials: dns/main.sops.yaml
+    aws:
+      driver: route53
+      credentials: dns/aws.sops.yaml
 ```
 
 ```yaml
 # topology/clusters/<cluster>.yaml
 dns:
-  provider: main # optional: the project's default
-  zone: <cluster>.infra.example.com # optional: without it, records go in the parent
-  parent: { zone: infra.example.com } # same provider unless named
   app_zones:
     - zone: dev.example.com
-      parent: { zone: example.com, provider: prod }
+      provider: main
+      parent: { zone: example.com } # same provider unless named
+    - zone: wiki.example.org
+      provider: aws
 ```
 
-- **Providers are named once,** in `autark8s.yaml`, each with its driver, its settings (passed to the driver as they are) and its credentials file. One may be the default.
-- **A cluster picks a provider,** or takes the default. A parent zone may name another provider.
-- **No provider and no default:** `sync` prints the records for the operator to create.
+- **Providers are named once,** in `autark8s.yaml`, each with its driver, its settings (passed to the driver as they are) and its credentials file.
+- **The infra domain and its provider are stated once** for the project. Each cluster's infra zone follows from its name.
+- **App zones are stated per cluster,** each with its provider and, when it is delegated, its parent. A parent may name another provider.
+- **No infra provider:** `sync` prints the cluster's infra records for the operator to create.
 
 ## Spikes
 
@@ -101,5 +122,6 @@ dns:
 ## Open questions
 
 - The stated facts' names (above).
+- An app zone's lifetime when its cluster is deleted.
 - Whether a cluster's root becomes the platform's entirely once DNS leaves it.
 - How the conformance test runs against a cloud driver: a real account, or a provider's emulator.
