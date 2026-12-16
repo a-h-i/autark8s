@@ -1,0 +1,654 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: dev-platform/tests/s3-live/run [--replace]
+#
+# Proves a namespace's S3 service on this Fedora workstation, with the real network daemon, RustFS, step-ca and BIND.
+# Run it as yourself: it calls `sudo` to install and remove the network daemon, and to make the group autark8s-dev and
+# add you to it when needed. The network daemon puts your root in this workstation's trust store, and the run takes it
+# out.
+#
+# It runs its own engine, with its record in a folder of its own, started with `sg autark8s-dev` through
+# systemd-socket-activate on the engine's socket, and the real CLI. It makes two namespaces, s3-live-a and s3-live-b,
+# each with a zone, and one server. It checks:
+#
+# - a namespace has no S3 service until `service start s3`, which is refused without a zone; with one it makes the
+#   namespace's ACME service too, saying so, and `service show` prints the endpoint and the key pair
+# - it serves a certificate for `s3.<zone>` and `*.s3.<zone>`, no address, with the chain below the root
+# - curl, a Go program and OpenTofu reach it by name with the system trust store and resolver alone, and the AWS CLI,
+#   which carries its own list of CAs, given the system's; a bucket answers by path and by name
+# - OpenTofu keeps its state in a bucket with the backend settings `autark8s` writes, and reads it back
+# - a versioned bucket keeps two versions; while suspended it keeps those and one more, which each write replaces
+# - a bucket with object lock has versioning on and refuses to suspend it, and a locked version cannot be removed
+# - `bucket rm` refuses a bucket that holds anything, also a delete marker alone, and removes an empty one
+# - another secret key, another namespace's key pair and no key are refused
+# - another user of the workstation, in a container of a user ID that is not yours, finds no port of it open but 9000,
+#   the only one it listens on in its own network, cannot listen beside it there, and cannot read its files, its
+#   environment or its root folder; the secret key is in no list, journal, command line, environment or container's
+#   description
+# - a server of the namespace reads an object through its gateway, given the root
+# - buckets, objects and the key pair are the same after a stop and a start, after RustFS is killed, and after the
+#   network was removed behind the engine and made again, as after a restart of the workstation
+# - a start that gets a new certificate has the running service serve it
+# - its zone is not removed while it runs; the ACME service's removal leaves it running, and its next start makes another
+# - the second namespace's service holds none of the first's buckets
+# - `service rm s3`, and the removal of a namespace whose bucket holds a locked object, leave no unit, container, file,
+#   listener or name; the trust store is as before the run
+#
+# Not here: a restart of the workstation, a certificate that ends, and the service's names on the workstation after the
+# namespace's last server stopped, when systemd-resolved no longer asks the namespace's DNS service.
+#
+# It refuses to run over an installed network daemon, which it would replace and remove; `--replace` lets it. The
+# server boots the image in SERVER_IMAGE, or Debian 13's generic cloud image, which it fetches into .cache/host-vm or
+# $HOST_VM_CACHE. It pulls the services' images when they are missing, and runs the AWS CLI through uv, which fetches it.
+# It needs Go, OpenTofu, uv, python3, curl, jq, KVM, QEMU, OVMF, ssh, openssl, Podman, resolvectl, sg,
+# systemd-socket-activate, and `net.ipv4.ip_forward` set to 1. Its files are in `.cache/s3-live`. While another live
+# proof runs on the workstation, it says who holds the lock in dev-platform/tests/lib/live-lock.sh and ends before it
+# changes anything.
+set -uo pipefail
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+module=$(cd -- "$here/../.." && pwd -P)
+root=$(cd -- "$module/.." && pwd -P)
+
+replace=false
+for option in "$@"; do
+  case $option in
+    --replace) replace=true ;;
+    *)
+      echo "usage: dev-platform/tests/s3-live/run [--replace]" >&2
+      exit 2
+      ;;
+  esac
+done
+
+state=$root/.cache/s3-live
+record=$state/state/autark8s-dev
+work=$state/work
+engine_socket=${XDG_RUNTIME_DIR:-}/autark8s-dev/engine.sock
+cache=${HOST_VM_CACHE:-$root/.cache/host-vm}/engine-live
+anchors=/etc/pki/ca-trust/source/anchors
+a=s3-live-a b=s3-live-b
+a_gateway=198.51.100.1/24 b_gateway=203.0.113.1/24
+za=$a.internal zb=$b.internal
+server_address=198.51.100.10
+key=$work/id_ed25519
+image_of() { sed -n "s/^const $1 = \"\(.*\)\"\$/\1/p" "$module/internal/engine/$2"; }
+s3_image=$(image_of S3Image s3.go) acme_image=$(image_of ACMEImage acme.go) dns_image=$(image_of DNSImage dns.go)
+s3_port=$(sed -n 's/^const S3Port = \([0-9]*\)$/\1/p' "$module/internal/engine/s3.go")
+at=${a_gateway%/*}:$s3_port
+endpoint=https://s3.$za:$s3_port
+bundle=/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem
+aws_cli=awscli==1.46.3
+passed=0 failed=0
+engine_pid='' made_server=''
+
+say() { echo "s3-live: $*"; }
+die() {
+  echo "s3-live: $*" >&2
+  exit 1
+}
+
+# shellcheck source=dev-platform/tests/lib/netd.sh
+source "$module/tests/lib/netd.sh"
+# shellcheck source=dev-platform/tests/lib/live-lock.sh
+source "$module/tests/lib/live-lock.sh"
+# shellcheck source=dev-platform/tests/lib/image.sh
+source "$module/tests/lib/image.sh"
+
+pass() {
+  passed=$((passed + 1))
+  echo "ok    $*"
+}
+
+fail() {
+  failed=$((failed + 1))
+  echo "FAIL  $*"
+}
+
+# check <what> <command...>: passes when the command succeeds; its output is kept in last.log.
+check() {
+  local what=$1
+  shift
+  if "$@" >"$state/last.log" 2>&1; then
+    pass "$what"
+  else
+    fail "$what"
+    sed 's/^/      /' "$state/last.log" | tail -20
+  fi
+}
+
+# refuses <what> <command...>: passes when the command fails.
+refuses() {
+  local what=$1
+  shift
+  if "$@" >"$state/last.log" 2>&1; then
+    fail "$what"
+    sed 's/^/      /' "$state/last.log" | tail -5
+  else
+    pass "$what"
+  fi
+}
+
+# detail: shows what the last check printed.
+detail() { sed 's/^/      /' "$state/last.log"; }
+
+# gate <stage>: ends the run when a check has failed so far; the exit trap cleans up.
+gate() {
+  ((failed == 0)) || die "stopping: $failed failed by the end of $1"
+}
+
+# no_ca_env <command...>: runs a command without any variable that names CA certificates.
+no_ca_env() {
+  env -u SSL_CERT_FILE -u SSL_CERT_DIR -u CURL_CA_BUNDLE -u REQUESTS_CA_BUNDLE "$@"
+}
+
+engine_runs() {
+  [[ -n $engine_pid ]] && kill -0 "$engine_pid" 2>/dev/null
+}
+
+start_engine() {
+  local command deadline=$((SECONDS + 15))
+  [[ -d ${engine_socket%/*} ]] || mkdir -m 0700 "${engine_socket%/*}" || return 1
+  rm -f "$engine_socket"
+  command="umask 077; exec $(printf '%q ' systemd-socket-activate --now --listen="$engine_socket" --setenv=HOME --setenv=PATH \
+    --setenv=XDG_RUNTIME_DIR --setenv=XDG_STATE_HOME="$state/state" "$state/autark8s-dev-engined")"
+  sg "$group" -c "$command" >>"$state/engine.log" 2>&1 &
+  engine_pid=$!
+  until [[ -S $engine_socket ]]; do
+    ((SECONDS < deadline)) && engine_runs || return 1
+    sleep 0.2
+  done
+}
+
+stop_engine() {
+  engine_runs || return 0
+  kill "$engine_pid"
+  for _ in {1..50}; do
+    engine_runs || return 0
+    sleep 0.1
+  done
+  return 1
+}
+
+# keep_engine: starts the engine when it does not run: it exits when idle. Called outside a subshell, so its PID is kept.
+keep_engine() {
+  engine_runs || start_engine
+}
+
+cli() { "$state/autark8s-dev" "$@"; }
+
+# run <what> <CLI arguments...>: checks that a command of the CLI succeeds.
+run() {
+  local what=$1
+  shift
+  keep_engine
+  check "$what" cli "$@"
+}
+
+# service <field> [namespace]: a field of a namespace's S3 service.
+service() { cli service show s3 --namespace "${2:-$a}" --json | jq -er ".$1"; }
+
+unit_active() { systemctl --user is-active --quiet "autark8s-dev-$1-$2.service"; }
+
+listens() { [[ -n $(ss -H -l -n -t "src $1") ]]; }
+
+# helper <arguments...>: the proof's Go program, with no CA setting.
+helper() { no_ca_env "$state/s3helper" "$@"; }
+
+# other_helper <folder> <arguments...>: the same as another user of the workstation, who sees every process and, at
+# /seen, a folder of yours.
+other_helper() {
+  local folder=$1
+  shift
+  podman run --rm --network=host --pid=host --user=4242:4242 --cap-drop=all --pull=never --security-opt=label=disable \
+    --volume="$state/s3helper:/s3helper:ro" --volume="$folder:/seen:ro" --entrypoint=/s3helper "$dns_image" "$@"
+}
+
+# keys <namespace>: writes the key pair `service show` prints to files of the run's alone, for curl, the AWS CLI and
+# OpenTofu, and the secret key alone, to look for it.
+keys() {
+  (
+    umask 077
+    cli service show s3 --namespace "$1" --json >"$work/$1.json" || exit 1
+    jq -r '"user = \"\(.access_key.id):\(.access_key.secret)\""' "$work/$1.json" >"$work/$1.curl"
+    jq -r '"[default]\naws_access_key_id = \(.access_key.id)\naws_secret_access_key = \(.access_key.secret)"' "$work/$1.json" >"$work/$1.aws"
+    jq -jr .access_key.secret "$work/$1.json" >"$work/$1.secret"
+    [[ $(wc -c <"$work/$1.secret") -ge 20 ]]
+  )
+}
+
+# curls <namespace> <arguments...>: curl with a namespace's key pair and no CA setting; it fails when S3 refuses.
+curls() {
+  local namespace=$1
+  shift
+  no_ca_env curl -sS --fail-with-body --max-time 20 --config "$work/$namespace.curl" --aws-sigv4 aws:amz:us-east-1:s3 "$@"
+}
+
+# refused_with <code> <command...>: whether a command fails and prints a code of S3's.
+refused_with() {
+  local code=$1 text
+  shift
+  ! text=$("$@" 2>&1) && echo "$text" && grep -q -- "$code" <<<"$text"
+}
+
+# aws <arguments...>: the AWS CLI with the first namespace's key pair.
+aws() {
+  env -u AWS_PROFILE -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY -u AWS_SESSION_TOKEN AWS_CONFIG_FILE="$work/aws.config" \
+    AWS_SHARED_CREDENTIALS_FILE="$work/$a.aws" AWS_CA_BUNDLE="$bundle" AWS_ENDPOINT_URL="$endpoint" AWS_PAGER= \
+    uv tool run --quiet --from "$aws_cli" aws "$@"
+}
+
+# put <bucket> <object> <text> [arguments...]: writes an object, and prints its version.
+put() {
+  local bucket=$1 object=$2
+  printf '%s' "$3" >"$work/object"
+  shift 3
+  aws s3api put-object --bucket "$bucket" --key "$object" --body "$work/object" "$@" --query VersionId --output text
+}
+
+# versions <bucket> <object>: the IDs of an object's versions, oldest first.
+versions() {
+  aws s3api list-object-versions --bucket "$1" --prefix "$2" --query 'Versions[].[LastModified, VersionId]' --output text | sort | awk '{ print $2 }'
+}
+
+# bucket <name>: a bucket's versioning and object lock, as the CLI lists them.
+bucket() { cli bucket ls --namespace "$a" --json | jq -er --arg name "$1" '.buckets[] | select(.name == $name) | "\(.versioning) \(.object_lock)"'; }
+
+# chain: every certificate the first namespace's service sends, its own first; serial: that one's serial number.
+chain() { openssl s_client -connect "$at" -servername "s3.$za" -showcerts </dev/null 2>/dev/null | sed -n '/BEGIN CERT/,/END CERT/p'; }
+serial() { chain | openssl x509 -noout -serial; }
+
+# certified: whether it serves the whole chain, for its two names alone.
+certified() {
+  local names
+  chain >"$work/chain.pem"
+  names=$(openssl x509 -in "$work/chain.pem" -noout -ext subjectAltName | tail -n +2 | tr -d ' ' | tr ',' '\n' | sort | paste -sd,)
+  echo "$names; $(grep -c BEGIN "$work/chain.pem") certificates"
+  [[ $names == "$(printf '%s\n' "DNS:s3.$za" "DNS:*.s3.$za" | sort | paste -sd,)" && $(grep -c BEGIN "$work/chain.pem") == 3 ]]
+}
+
+# tofu_run <arguments...>: OpenTofu on the proof's root, with the first namespace's key pair and no CA setting.
+tofu_run() {
+  no_ca_env env -u AWS_PROFILE -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY AWS_SHARED_CREDENTIALS_FILE="$work/$a.aws" AWS_CONFIG_FILE=/dev/null \
+    tofu -chdir="$work/tofu" "$@"
+}
+
+# tofu_root: a root whose backend has the settings cli/internal/project/tofu/versions.tf.tmpl gives a cluster's.
+tofu_root() {
+  mkdir -p "$work/tofu" && sed -n '/backend "s3"/,/^  }/p' "$root/cli/internal/project/tofu/versions.tf.tmpl" \
+    | sed -e "s|{{ .State.S3.Bucket }}|state|; s|{{ .Cluster }}|lab|; s|{{ .State.S3.Region }}|us-east-1|; s|{{ .State.S3.Endpoint }}|$endpoint|" \
+      -e '1i terraform {' -e '$a }' >"$work/tofu/main.tf" \
+    && printf 'resource "terraform_data" "it" {\n  input = "kept"\n}\noutput "it" {\n  value = terraform_data.it.output\n}\n' >>"$work/tofu/main.tf" \
+    && ! grep '{{' "$work/tofu/main.tf"
+}
+
+# tofu_again: whether a checkout with no local file finds the state, with nothing to change.
+tofu_again() {
+  rm -rf "$work/tofu/.terraform" "$work/tofu/.terraform.lock.hcl"
+  tofu_run init -input=false -no-color && [[ $(tofu_run output -raw it) == kept ]] && tofu_run plan -input=false -no-color -detailed-exitcode
+}
+
+# rustfs_pid: the process of the first namespace's RustFS.
+rustfs_pid() { podman container inspect --format '{{.State.Pid}}' "autark8s-dev-s3-$a"; }
+
+# listens_alone: whether the S3 port is the only one, TCP or UDP, anything listens on in the first namespace's S3 network.
+listens_alone() {
+  local ports
+  ports=$(podman unshare nsenter --net="/proc/$(rustfs_pid)/ns/net" ss -H -l -n -t -u | awk '{ print $1, $5 }') || return 1
+  echo "$ports"
+  [[ $(wc -l <<<"$ports") == 1 && $ports == "tcp "*":$s3_port" ]]
+}
+
+# silent_on_key <what>: whether a place that shows something does not show the first namespace's secret key.
+silent_on_key() {
+  case $1 in
+    list) cli service ls --json && cli service ls ;;
+    journal) journalctl --user --no-pager -o cat --since "$began" ;;
+    container) podman container inspect "autark8s-dev-s3-$a" ;;
+    unit) systemctl --user show "autark8s-dev-s3-$a.service" ;;
+    processes) cat /proc/[0-9]*/cmdline "/proc/$(rustfs_pid)/environ" 2>/dev/null ;;
+    engine) cat "$state/engine.log" ;;
+  esac >"$work/place"
+  [[ -s $work/place ]] && ! grep -aqF -f "$work/$a.secret" "$work/place"
+}
+
+# answers: whether the first namespace's service answers, within 30 seconds.
+answers() {
+  local deadline=$((SECONDS + 30))
+  until no_ca_env curl -sSf --max-time 2 -o /dev/null "$endpoint/health/ready"; do
+    ((SECONDS < deadline)) || return 1
+    sleep 0.5
+  done
+}
+
+# same_after <what>: the service still has its key pair, its buckets and an object's earlier version.
+same_after() {
+  check "$1, it answers" answers
+  check "$1, its key pair is the same" test "$(service access_key.secret)" = "$(cat "$work/$a.secret")"
+  check "$1, its buckets are the same" test "$(cli bucket ls --namespace "$a" --json)" = "$buckets_a"
+  check "$1, an earlier version of an object is there" test "$(curls "$a" "$endpoint/kept/object?versionId=$first")" = one
+}
+
+# resolves <name>: the address the workstation resolves a name to.
+resolves() { resolvectl query --cache=no --legend=no "$1" 2>/dev/null | awk '{ print $2; exit }'; }
+
+# server_reads <url>: a server reads an object through its gateway, by name, with the root alone.
+server_reads() {
+  on "$server_address" 'cat >/root/root.pem' <"$work/root.pem" \
+    && [[ $(on "$server_address" "curl -sSf --max-time 10 --cacert /root/root.pem '$1'") == kept ]]
+}
+
+# gone <namespace> <address:port>: whether nothing of a namespace's S3 service is left.
+gone() {
+  [[ -z $(systemctl --user list-units --all --no-legend "autark8s-dev-s3-$1.service") ]] || return 1
+  ! podman container exists "autark8s-dev-s3-$1" || return 1
+  [[ ! -e $record/services/$1/s3 ]] || return 1
+  ! listens "$2"
+}
+
+on() {
+  local address=$1
+  shift
+  ssh -F /dev/null -i "$key" -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes -o ConnectTimeout=5 \
+    -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$work/known_hosts" -o GlobalKnownHostsFile=/dev/null -o LogLevel=ERROR "root@$address" "$@"
+}
+
+# wait_ssh <address>: waits up to four minutes for a server to answer SSH.
+wait_ssh() {
+  local deadline=$((SECONDS + 240))
+  until on "$1" true; do
+    ((SECONDS < deadline)) || return 1
+    sleep 3
+  done
+}
+
+# store_sums: the anchors of the trust store, and the sums of its bundles.
+store_sums() {
+  ls -1A "$anchors"
+  sha256sum /etc/pki/ca-trust/extracted/pem/{tls,email,objsign}-ca-bundle.pem
+}
+
+networks_left() {
+  local alias
+  for alias in /sys/class/net/a8s*/ifalias; do
+    [[ -r $alias && $(<"$alias") == "autark8s-dev network uid=$UID" ]] && basename "$(dirname "$alias")"
+  done
+}
+
+left_behind() {
+  systemctl --user list-units --all --no-legend --plain 'autark8s-dev-s3-*' 'autark8s-dev-acme-*' 'autark8s-dev-dns-*' 'autark8s-dev-srv-*' | awk '{ print "unit " $1 }'
+  podman ps -a --format 'container {{.Names}}' --filter name='^autark8s-dev-'
+  networks_left
+  sudo nft list tables | grep 'autark8s_dev_'
+  binding_left
+  if [[ -e $binary ]]; then echo "$binary"; fi
+  find "$anchors" -name 'autark8s-dev-uid-*'
+  if [[ -e $state/state ]]; then echo "$state/state"; fi
+}
+
+cleanup() {
+  local status=$? name left
+  set +e
+  trap '' INT TERM PIPE
+  exec 1>&"$out" 2>&1
+  if [[ -e $record ]]; then
+    for name in "$a" "$b"; do
+      keep_engine && cli namespace rm "$name" >/dev/null 2>&1
+    done
+  fi
+  stop_engine
+  rm -f "$engine_socket"
+  if [[ -n $made_server ]]; then systemctl --user stop "autark8s-dev-$made_server.service" 2>/dev/null; fi
+  if [[ -z $(networks_left) ]]; then
+    if $installed; then remove_daemon >"$state/remove.log" 2>&1 || say "the network daemon was not fully removed: $(cat "$state/remove.log")"; fi
+    remove_group
+    rm -rf "$state/state" "$work"
+  fi
+  store_sums >"$state/store-after"
+  check "the trust store is as before the run" diff "$state/store-before" "$state/store-after"
+  left=$(left_behind)
+  check "nothing is left behind" test -z "$left"
+  [[ -z $left ]] || sed 's/^/      /' <<<"$left"
+  sudo_fresh_stop
+  ((status == 0)) || say "the run ended early, with status $status"
+  say "$passed passed, $failed failed"
+  ((failed == 0 && status == 0)) || exit 1
+}
+
+[[ $EUID -ne 0 ]] || die "run it as yourself; it calls sudo where it needs root"
+[[ -x /usr/bin/update-ca-trust && -d $anchors ]] || die "this proof needs Fedora's trust store (update-ca-trust, $anchors)"
+for tool in go tofu uv python3 curl jq openssl podman resolvectl sg systemd-socket-activate ss ssh ssh-keygen qemu-system-x86_64; do
+  command -v "$tool" >/dev/null || die "$tool is not installed"
+done
+[[ -r /dev/kvm && -w /dev/kvm ]] || die "KVM is not open to you: /dev/kvm"
+[[ $(sysctl -n net.ipv4.ip_forward) == 1 ]] || die "this workstation does not forward IPv4; run: sudo sysctl -w net.ipv4.ip_forward=1"
+take_live_lock
+$replace || refuse_installed
+for unit in autark8s-dev-engined.socket autark8s-dev-engined.service; do
+  ! systemctl --user is-active --quiet "$unit" || die "$unit is active, and this run starts an engine of its own on its socket: systemctl --user stop $unit"
+done
+! pgrep -x autark8s-dev-en >/dev/null || die "an engine runs: this run starts one of its own on its socket"
+[[ -z $(networks_left) ]] || die "networks of yours exist ($(networks_left | paste -sd' ')): remove them first"
+! compgen -G "$anchors/autark8s-dev-uid-*" >/dev/null || die "a root of the dev platform is already in the trust store"
+
+mkdir -p "$state" && rm -rf "$state/state" "$work" "$state/engine.log" && mkdir -m 0700 "$work" || die "$state could not be made"
+image=${SERVER_IMAGE:-}
+[[ -n $image ]] || image=$(fetch_debian) || die "Debian's cloud image could not be fetched and checked"
+for needed in "$dns_image" "$acme_image" "$s3_image"; do
+  podman image exists "$needed" || podman pull --quiet "$needed" >/dev/null || die "$needed could not be pulled"
+done
+ssh-keygen -q -t ed25519 -N '' -C s3-live -f "$key" || die "ssh-keygen failed"
+say "building the network daemon, the engine, the CLI and the helpers"
+(cd "$module" && go build -o "$state/" ./cmd/autark8s-dev-netd ./cmd/autark8s-dev-engined ./cmd/autark8s-dev \
+  && CGO_ENABLED=0 go build -o "$state/" ./tests/s3-live/s3helper) || die "the build failed"
+uv tool run --quiet --from "$aws_cli" aws --version || die "the AWS CLI could not be fetched"
+printf '[default]\nregion = us-east-1\n' >"$work/aws.config"
+store_sums >"$state/store-before"
+began=$(date '+%Y-%m-%d %H:%M:%S')
+
+say "sudo is needed to install the network daemon"
+sudo_fresh || die "sudo refused"
+exec {out}>&1
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+install_daemon || die "the network daemon was not installed"
+start_engine || die "the engine was not started"
+
+say "two namespaces, and no S3 service"
+run "create $a" namespace create "$a" --gateway "$a_gateway"
+run "create $b" namespace create "$b" --gateway "$b_gateway"
+refuses "$a has no S3 service" cli service show s3 --namespace "$a"
+check "its start is refused without a zone, naming zone add" refused_with "zone add <zone> --namespace $a" cli service start s3 --namespace "$a"
+refuses "and made no ACME service" cli service show acme --namespace "$a"
+run "add zone $za" zone add "$za" --namespace "$a"
+run "add zone $zb" zone add "$zb" --namespace "$b"
+other_helper "$work" ports "${a_gateway%/*}" >"$work/ports-before"
+gate "the namespaces"
+
+say "the S3 service, started on demand"
+run "start $a's S3 service" service start s3 --namespace "$a"
+check "it says that it made the ACME service" grep 'had no acme service: this start made it too' <<<"$(<"$state/last.log")"
+check "the ACME service runs" unit_active acme "$a"
+check "its key pair is read" keys "$a"
+check "service show prints its endpoint" test "$(service endpoint)" = "$endpoint"
+check "it is listed as running" test "$(service state)" = running
+check "s3.$za is at the gateway" test "$(resolves "s3.$za")" = "${a_gateway%/*}"
+check "and so is any bucket's name" test "$(resolves "kept.s3.$za")" = "${a_gateway%/*}"
+check "its certificate is for its two names, with the chain below the root" certified
+detail
+run "its root is read" ca show
+cli ca show >"$work/root.pem"
+check "the chain leads to it" openssl verify -purpose sslserver -CAfile "$work/root.pem" -untrusted "$work/chain.pem" "$work/chain.pem"
+gate "the S3 service's start"
+
+say "buckets"
+run "add kept" bucket add kept --namespace "$a"
+run "add state" bucket add state --namespace "$a"
+run "add locked, with object lock" bucket add locked --namespace "$a" --object-lock
+run "add empty" bucket add empty --namespace "$a"
+check "kept has no versioning and no object lock" test "$(bucket kept)" = "off false"
+check "locked has versioning on and object lock" test "$(bucket locked)" = "on true"
+run "turn kept's versioning on" bucket set kept --namespace "$a" --versioning on
+check "it is on" test "$(bucket kept)" = "on false"
+run "remove empty" bucket rm empty --namespace "$a"
+refuses "it is gone" bucket empty
+refuses "object lock on kept, which exists" cli bucket add kept --namespace "$a" --object-lock
+
+say "clients, by name, with the system trust store alone"
+check "curl writes an object by the bucket's name" curls "$a" -T "$work/aws.config" "https://kept.s3.$za:$s3_port/by-name"
+check "curl reads it by path" cmp "$work/aws.config" <(curls "$a" "$endpoint/kept/by-name")
+check "and by the bucket's name" cmp "$work/aws.config" <(curls "$a" "https://kept.s3.$za:$s3_port/by-name")
+check "the AWS CLI writes an object" put kept signed four
+signed_url=$(aws s3 presign s3://kept/signed --expires-in 3600)
+check "a Go program reads it by a signed URL" test "$(helper get "$signed_url")" = four
+for style in path virtual; do
+  printf '[default]\nregion = us-east-1\ns3 =\n  addressing_style = %s\n' "$style" >"$work/aws.config"
+  check "the AWS CLI reads it with addressing style $style" test "$(aws s3 cp s3://kept/signed -)" = four
+done
+check "the endpoint and settings of a cluster's root are written" tofu_root
+run "turn state's versioning on" bucket set state --namespace "$a" --versioning on
+check "OpenTofu starts with its state in the bucket" tofu_run init -input=false -no-color
+check "OpenTofu applies" tofu_run apply -input=false -auto-approve -no-color
+check "its state is an object of the bucket" curls "$a" -o /dev/null "https://state.s3.$za:$s3_port/lab/terraform.tfstate"
+check "a fresh checkout reads it back, with nothing to change" tofu_again
+gate "the clients"
+
+say "what is refused"
+check "no key" refused_with AccessDenied no_ca_env curl -sS --fail-with-body "$endpoint/kept/by-name"
+check "no key, for the list of buckets" refused_with AccessDenied no_ca_env curl -sS --fail-with-body "$endpoint/"
+(umask 077 && printf 'user = "%s:wrong"\n' "$(service access_key.id)" >"$work/wrong.curl")
+check "another secret key" refused_with SignatureDoesNotMatch curls wrong "$endpoint/kept/by-name"
+(umask 077 && printf 'user = "rustfsadmin:rustfsadmin"\n' >"$work/default.curl")
+check "RustFS's default key pair" refused_with InvalidAccessKeyId curls default "$endpoint/kept/by-name"
+refuses "plain HTTP" curl -sSf --max-time 5 "http://$at/health/ready"
+
+say "another user of the workstation"
+other_helper "$work" ports "${a_gateway%/*}" >"$work/ports-after"
+check "the gateway answers on the ACME service's port and on $s3_port, and on no other new one" \
+  test "$(comm -13 <(sort "$work/ports-before") <(sort "$work/ports-after") | paste -sd' ')" = "8443 $s3_port"
+check "RustFS listens on $s3_port alone in its own network, so its console is off" listens_alone
+detail
+check "they cannot listen on $at beside it" refused_with "address already in use" other_helper "$work" take "$at"
+detail
+check "nor on every address, at its port" refused_with "address already in use" other_helper "$work" take ":$s3_port"
+check "you can read its configuration" "$state/s3helper" read "$record/services/$a/s3/etc"
+for folder in "$record/services/$a/s3/etc" "$record/services/$a/s3/data" "$record"; do
+  check "they cannot read ${folder#"${record%/*}"/}" refused_with "permission denied" other_helper "$folder" read /seen
+done
+for file in environ maps root/etc/s3; do
+  check "nor its process's $file" refused_with "permission denied" other_helper "$work" read "/proc/$(rustfs_pid)/$file"
+done
+check "service show does tell the secret key" grep -qF -f "$work/$a.secret" "$work/$a.json"
+for place in list journal container unit processes engine; do
+  check "the secret key is not in: $place" silent_on_key "$place"
+done
+
+say "versions"
+first=$(put kept object one) second=$(put kept object two)
+check "a versioned bucket keeps two versions" test "$(versions kept object | paste -sd' ')" = "$first $second"
+run "suspend its versioning" bucket set kept --namespace "$a" --versioning suspended
+check "it is suspended" test "$(bucket kept)" = "suspended false"
+put kept object three >/dev/null
+check "a write then is a version of its own, null" test "$(versions kept object | paste -sd' ')" = "$first $second null"
+put kept object four >/dev/null
+check "the next write replaces it, and the earlier two stay" test "$(versions kept object | paste -sd' ')" = "$first $second null"
+check "the object reads as the last write" test "$(curls "$a" "$endpoint/kept/object")" = four
+check "the first version reads as it was" test "$(curls "$a" "$endpoint/kept/object?versionId=$first")" = one
+check "a bucket with versions is not removed" refused_with "is not empty" cli bucket rm kept --namespace "$a"
+
+say "object lock"
+check "its versioning is not suspended" refused_with "has object lock" cli bucket set locked --namespace "$a" --versioning suspended
+check "nor by a client" refused_with InvalidBucketState aws s3api put-bucket-versioning --bucket locked --versioning-configuration Status=Suspended
+locked=$(put locked object kept --object-lock-mode COMPLIANCE --object-lock-retain-until-date "$(date -u -d '+1 day' +%Y-%m-%dT%H:%M:%SZ)")
+check "a locked version is not removed" refused_with AccessDenied aws s3api delete-object --bucket locked --key object --version-id "$locked"
+check "nor with the bypass of a weaker lock" refused_with AccessDenied aws s3api delete-object --bucket locked --key object --version-id "$locked" --bypass-governance-retention
+check "a delete without a version leaves a marker" aws s3api delete-object --bucket locked --key object
+check "and the locked version" test "$(versions locked object)" = "$locked"
+check "the bucket is not removed" refused_with "is not empty" cli bucket rm locked --namespace "$a"
+run "add marked" bucket add marked --namespace "$a"
+run "turn its versioning on" bucket set marked --namespace "$a" --versioning on
+check "a delete marker is made in it" aws s3api delete-object --bucket marked --key never
+check "a bucket with a delete marker alone is not removed" refused_with "is not empty" cli bucket rm marked --namespace "$a"
+gate "versions and object lock"
+
+say "restarts"
+buckets_a=$(cli bucket ls --namespace "$a" --json)
+run "stop the S3 service" service stop s3 --namespace "$a"
+refuses "it does not listen" listens "$at"
+check "the buckets of a stopped service are refused, naming its start" refused_with "service start s3 --namespace $a" cli bucket ls --namespace "$a"
+run "start it" service start s3 --namespace "$a"
+same_after "after its own restart"
+before=$(rustfs_pid)
+check "RustFS is killed" podman kill --signal=KILL "autark8s-dev-s3-$a"
+sleep 3
+same_after "after systemd started it again"
+check "it is another process" test "$(rustfs_pid)" != "$before"
+number=$(cli namespace ls --json | jq -er --arg name "$a" '.namespaces[] | select(.name == $name) | .network')
+check "the network is removed behind the engine" as_member curl --silent --fail --unix-socket "$socket" -X DELETE "http://autark8s-dev/v1/networks/$number"
+run "namespace up makes it again" namespace up "$a"
+same_after "after its network was made again"
+served=$(serial) before=$(rustfs_pid)
+run "start it again" service start s3 --namespace "$a"
+check "it keeps its certificate" test "$(serial) $(rustfs_pid)" = "$served $before"
+check "the engine stops" stop_engine
+check "its certificate is forgotten" python3 -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute("DELETE FROM certificates"); c.commit()' "$record/engine.db"
+run "start the running service" service start s3 --namespace "$a"
+check "it serves a new certificate" test "$(serial)" != "$served"
+check "with the chain below the root" certified
+same_after "with its new certificate"
+
+say "its zone and its ACME service"
+run "add zone aaa.internal" zone add aaa.internal --namespace "$a"
+run "start the S3 service" service start s3 --namespace "$a"
+check "it keeps its names" test "$(service endpoint)" = "$endpoint"
+check "its zone is not removed while it runs" refused_with "service stop s3 --namespace $a" cli zone rm "$za" --namespace "$a"
+check "its name still resolves" test "$(resolves "s3.$za")" = "${a_gateway%/*}"
+run "remove zone aaa.internal" zone rm aaa.internal --namespace "$a"
+run "remove the ACME service" service rm acme --namespace "$a"
+same_after "without an ACME service"
+run "start the S3 service" service start s3 --namespace "$a"
+check "it says that it made the ACME service" grep 'had no acme service: this start made it too' <<<"$(<"$state/last.log")"
+
+say "the second namespace"
+run "start $b's S3 service" service start s3 --namespace "$b"
+check "its key pair is read" keys "$b"
+check "it holds no bucket" test "$(cli bucket ls --namespace "$b" --json | jq -c .buckets)" = "[]"
+refuses "its secret key is another" cmp "$work/$a.secret" "$work/$b.secret"
+check "its key pair is refused by $a's service" refused_with InvalidAccessKeyId curls "$b" "$endpoint/kept/by-name"
+check "its own service takes it" curls "$b" "https://s3.$zb:$s3_port/"
+run "add kept to it" bucket add kept --namespace "$b"
+check "its kept does not hold $a's object" refused_with NoSuchKey curls "$b" "https://s3.$zb:$s3_port/kept/by-name"
+
+say "removing"
+run "remove the S3 service" service rm s3 --namespace "$a"
+check "its unit, container, files and listener are gone" gone "$a" "$at"
+check "its name does not resolve" test -z "$(resolves "s3.$za")"
+check "nor a bucket's" test -z "$(resolves "kept.s3.$za")"
+check "the ACME service runs" unit_active acme "$a"
+run "start it again" service start s3 --namespace "$a"
+check "it holds no bucket" test "$(cli bucket ls --namespace "$a" --json | jq -c .buckets)" = "[]"
+check "it has another secret key" test "$(service access_key.secret)" != "$(cat "$work/$a.secret")"
+check "its key pair is read" keys "$a"
+run "add locked, with object lock" bucket add locked --namespace "$a" --object-lock
+check "a locked object is written" put locked object kept --object-lock-mode COMPLIANCE --object-lock-retain-until-date "$(date -u -d '+1 day' +%Y-%m-%dT%H:%M:%SZ)"
+say "a server of $a"
+keep_engine
+made_server=$(cli server create --namespace "$a" --name s3-live --image "$(realpath -- "$image")" --memory-mib 2048 --cpus 2 \
+  --drive type=nvme,capacity_gib=8 --mac 52:54:00:ac:3e:02 --address "$server_address" --ssh-key "$key.pub" --json | jq -er .id)
+check "it is created" test -n "$made_server"
+check "it answers SSH" wait_ssh "$server_address"
+check "it reads an object by name through its gateway" server_reads "$(aws s3 presign s3://locked/object)"
+run "it is removed" server rm "$made_server"
+made_server=''
+
+say "removing the namespaces"
+run "remove $a" namespace rm "$a"
+check "its S3 service is gone, with the locked object" gone "$a" "$at"
+check "its folder is gone" test ! -e "$record/services/$a"
+check "$b's service still answers" curls "$b" "https://s3.$zb:$s3_port/"
+run "remove $b" namespace rm "$b"
+check "its S3 service is gone" gone "$b" "${b_gateway%/*}:$s3_port"
+run "ca rm" ca rm

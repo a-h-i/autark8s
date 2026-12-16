@@ -162,6 +162,30 @@ func NewHandler(e *Engine) http.Handler {
 		keys, err := e.RemoveGitKey(r.Context(), r.PathValue("name"), r.PathValue("key"))
 		return protocol.GitKeyList{Keys: keys}, err
 	})
+	routes.Handle("GET /v1/namespaces/{name}/buckets", func(r *http.Request) (any, error) {
+		buckets, err := e.Buckets(r.Context(), r.PathValue("name"))
+		return protocol.BucketList{Buckets: buckets}, err
+	})
+	routes.Handle("PUT /v1/namespaces/{name}/buckets/{bucket}", func(r *http.Request) (any, error) {
+		var spec protocol.BucketSpec
+		if err := routes.ReadBody(r, &spec); err != nil {
+			return nil, err
+		}
+		buckets, err := e.AddBucket(r.Context(), r.PathValue("name"), r.PathValue("bucket"), spec)
+		return protocol.BucketList{Buckets: buckets}, err
+	})
+	routes.Handle("PUT /v1/namespaces/{name}/buckets/{bucket}/versioning", func(r *http.Request) (any, error) {
+		var asked protocol.BucketVersioning
+		if err := routes.ReadBody(r, &asked); err != nil {
+			return nil, err
+		}
+		buckets, err := e.SetBucketVersioning(r.Context(), r.PathValue("name"), r.PathValue("bucket"), asked.Versioning)
+		return protocol.BucketList{Buckets: buckets}, err
+	})
+	routes.Handle("DELETE /v1/namespaces/{name}/buckets/{bucket}", func(r *http.Request) (any, error) {
+		buckets, err := e.RemoveBucket(r.Context(), r.PathValue("name"), r.PathValue("bucket"))
+		return protocol.BucketList{Buckets: buckets}, err
+	})
 	routes.Handle("PUT /v1/ca", func(r *http.Request) (any, error) {
 		return e.ShowCA(r.Context())
 	})

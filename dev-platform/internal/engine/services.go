@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -17,7 +18,7 @@ import (
 )
 
 // ServiceHost is what the engine runs a namespace's services with: their containers, their files, the checks of a
-// service's port, the commands it runs on a Git service, and the requests it sends an ACME service.
+// service's port, the commands it runs on a Git service, and the requests it sends an ACME, a DNS and an S3 service.
 type ServiceHost struct {
 	Containers Containers
 	// Dir holds a folder for each namespace's services, with one for each kind inside.
@@ -30,13 +31,17 @@ type ServiceHost struct {
 	Git func(context.Context, GitServer) (GitConn, error)
 	// ACME reaches an ACME service.
 	ACME ACMEClient
+	// Points has names of a DNS service's zone hold an address alone, or none for the zero address.
+	Points func(ctx context.Context, zone dnsZone, names []string, to netip.Addr) error
+	// S3 reaches an S3 service.
+	S3 S3Client
 }
 
 // NewServiceHost runs services as Podman containers in units of the user's systemd session, with their files in a
 // folder of the engine's state and their containers' IDs in its runtime folder.
 func NewServiceHost(state, runtime string) ServiceHost {
 	return ServiceHost{Containers: Podman{Runtime: runtime}, Dir: filepath.Join(state, "services"), Free: portFree, Answers: dnsAnswers,
-		Git: dialGit, ACME: acmeHTTPS{}}
+		Git: dialGit, ACME: acmeHTTPS{}, Points: pointNames, S3: S3Client{Dial: (&net.Dialer{}).DialContext}}
 }
 
 func checkKind(kind protocol.ServiceKind) error {
@@ -81,6 +86,8 @@ func serviceImage(kind protocol.ServiceKind) string {
 		return GitImage
 	case protocol.ServiceACME:
 		return ACMEImage
+	case protocol.ServiceS3:
+		return S3Image
 	}
 	return DNSImage
 }
@@ -92,6 +99,8 @@ func serviceName(kind protocol.ServiceKind) string {
 		return "Git"
 	case protocol.ServiceACME:
 		return "ACME"
+	case protocol.ServiceS3:
+		return "S3"
 	}
 	return "DNS"
 }
@@ -221,8 +230,11 @@ func (e *Engine) serviceUp(ctx context.Context, ns namespaceRecord, kind protoco
 // to record it.
 func (e *Engine) comeUp(ctx context.Context, ns namespaceRecord, kind protocol.ServiceKind, restart bool) (failure, err error) {
 	start := e.gitStart
-	if kind == protocol.ServiceACME {
+	switch kind {
+	case protocol.ServiceACME:
 		start = e.acmeStart
+	case protocol.ServiceS3:
+		start = e.s3Start
 	}
 	if failure = start(ctx, ns, restart); failure != nil {
 		failure = errors.Join(failure, e.services.Containers.Stop(ctx, serviceUnit(ns.Name, kind)))
@@ -417,7 +429,8 @@ func (e *Engine) removeService(ctx context.Context, name string, kind protocol.S
 
 // StartService starts a namespace's service, recording it first when it is missing and making its network first when
 // that is missing. A DNS service that runs reads its configuration again; a Git service that runs is synced with the
-// record. Starting the DNS service starts the ACME service the namespace has, and the other way round.
+// record. Starting the DNS service starts the ACME service the namespace has, and the other way round; starting the S3
+// service starts the ACME service first, and makes it when the namespace has none, which the answer says.
 func (e *Engine) StartService(ctx context.Context, name string, kind protocol.ServiceKind) (protocol.Service, error) {
 	if err := checkName(name); err != nil {
 		return protocol.Service{}, err
@@ -425,11 +438,14 @@ func (e *Engine) StartService(ctx context.Context, name string, kind protocol.Se
 	if err := checkKind(kind); err != nil {
 		return protocol.Service{}, err
 	}
-	if err := e.pullImage(ctx, DNSImage); err != nil {
-		return protocol.Service{}, err
+	images := []string{DNSImage, serviceImage(kind)}
+	if kind == protocol.ServiceS3 {
+		images = append(images, ACMEImage)
 	}
-	if err := e.pullImage(ctx, serviceImage(kind)); err != nil {
-		return protocol.Service{}, err
+	for _, image := range images {
+		if err := e.pullImage(ctx, image); err != nil {
+			return protocol.Service{}, err
+		}
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -443,7 +459,20 @@ func (e *Engine) StartService(ctx context.Context, name string, kind protocol.Se
 	if err != nil {
 		return protocol.Service{}, err
 	}
+	var made []protocol.ServiceKind
+	if kind == protocol.ServiceS3 {
+		madeACME, err := e.acmeForS3(ctx, ns)
+		if err != nil {
+			return protocol.Service{}, err
+		}
+		if madeACME {
+			made = append(made, protocol.ServiceACME)
+		}
+	}
 	if err := e.serviceUp(ctx, ns, kind, false); err != nil {
+		if len(made) > 0 {
+			err = reworded(err, func(message string) string { return message + ". The ACME service made for it stays" })
+		}
 		return protocol.Service{}, err
 	}
 	if kind == protocol.ServiceDNS {
@@ -451,7 +480,9 @@ func (e *Engine) StartService(ctx context.Context, name string, kind protocol.Se
 			return protocol.Service{}, err
 		}
 	}
-	return e.serviceView(ctx, name, kind, false)
+	s, err := e.serviceView(ctx, name, kind, false)
+	s.Made = made
+	return s, err
 }
 
 // StopService stops a namespace's service, and keeps its files and record. Stopping the DNS service stops the ACME
@@ -480,8 +511,8 @@ func (e *Engine) StopService(ctx context.Context, name string, kind protocol.Ser
 	return e.serviceView(ctx, name, kind, false)
 }
 
-// RemoveService removes a namespace's Git service with its repositories and keys, or its ACME service with its CA and
-// accounts. It refuses the DNS service, which goes with its namespace. A service the namespace does not hold is removed.
+// RemoveService removes a namespace's Git service with its repositories and keys, its ACME service with its CA and
+// accounts, or its S3 service with its buckets, key pair, certificate and names. It refuses the DNS service, which goes with its namespace. A service the namespace does not hold is removed.
 func (e *Engine) RemoveService(ctx context.Context, name string, kind protocol.ServiceKind) error {
 	if err := checkName(name); err != nil {
 		return err
@@ -495,11 +526,17 @@ func (e *Engine) RemoveService(ctx context.Context, name string, kind protocol.S
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if _, err := e.recorded(ctx, name); err != nil {
+	ns, err := e.recorded(ctx, name)
+	if err != nil {
 		return err
 	}
 	if _, found, err := e.store.service(ctx, name, kind); err != nil || !found {
 		return err
+	}
+	if kind == protocol.ServiceS3 {
+		if err := e.unnameS3(ctx, ns); err != nil {
+			return err
+		}
 	}
 	if err := e.removeService(ctx, name, kind); err != nil || kind != protocol.ServiceACME {
 		return err
@@ -611,6 +648,16 @@ func (e *Engine) serviceView(ctx context.Context, name string, kind protocol.Ser
 		s.Root = string(root)
 		return s, nil
 	}
+	if kind == protocol.ServiceS3 {
+		at := s3Address(ns)
+		s.Address, s.Endpoint = at.String(), fmt.Sprintf("https://%s:%d", s3Name(rec.NamedIn), at.Port())
+		s.AccessKey = &protocol.AccessKey{ID: s3AccessKey(name)}
+		if secret {
+			s.AccessKey.Secret = rec.Secret
+		}
+		s.CertificateEnds, err = e.certificateEnds(ctx, name, kind)
+		return s, err
+	}
 	s.Address, s.Zones = dnsAddress(ns).String(), rec.Zones
 	s.Key = &protocol.TSIGKey{Name: name, Algorithm: protocol.TSIGAlgorithm}
 	if s.Zones == nil {
@@ -680,7 +727,8 @@ func (e *Engine) AddZone(ctx context.Context, name, zone string) ([]string, erro
 }
 
 // RemoveZone removes a zone and its records from a namespace's DNS service, and stops routing its names; the zone's
-// record goes last, so a removal cut off is finished by the next. A zone the namespace does not hold is removed.
+// record goes last, so a removal cut off is finished by the next. A zone the namespace does not hold is removed, and one
+// a running S3 service has its names in is kept.
 func (e *Engine) RemoveZone(ctx context.Context, name, zone string) ([]string, error) {
 	if err := checkName(name); err != nil {
 		return nil, err
@@ -703,6 +751,9 @@ func (e *Engine) RemoveZone(ctx context.Context, name, zone string) ([]string, e
 	}
 	if !slices.Contains(rec.Zones, zone) {
 		return rec.Zones, nil
+	}
+	if err := e.s3HoldsZone(ctx, name, zone); err != nil {
+		return nil, err
 	}
 	rec.Zones = slices.DeleteFunc(rec.Zones, func(z string) bool { return z == zone })
 	if err := e.applyDNS(ctx, ns, rec); err != nil {

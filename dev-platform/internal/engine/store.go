@@ -193,6 +193,66 @@ var migrations = []string{
 		PRIMARY KEY (namespace, kind),
 		FOREIGN KEY (namespace, kind) REFERENCES services (namespace, kind) ON DELETE CASCADE
 	) STRICT;`,
+	`CREATE TABLE zones_kept AS SELECT zone, namespace, kind FROM zones;
+	CREATE TABLE repositories_kept AS SELECT namespace, kind, name, state FROM repositories;
+	CREATE TABLE git_keys_kept AS SELECT namespace, kind, name, key, access FROM git_keys;
+	CREATE TABLE certificates_kept AS SELECT namespace, kind, key, chain FROM certificates;
+	DROP TABLE zones;
+	DROP TABLE repositories;
+	DROP TABLE git_keys;
+	DROP TABLE certificates;
+	CREATE TABLE services_next (
+		namespace      TEXT NOT NULL REFERENCES namespaces (name),
+		kind           TEXT NOT NULL CHECK (kind IN ('dns', 'git', 'acme', 's3')),
+		secret         TEXT NOT NULL,
+		ca_certificate BLOB CHECK ((ca_certificate IS NOT NULL) = (kind = 'acme')),
+		named_in       TEXT CHECK ((named_in IS NOT NULL) = (kind = 's3')),
+		failed         INTEGER NOT NULL DEFAULT 0 CHECK (failed IN (0, 1)),
+		PRIMARY KEY (namespace, kind)
+	) STRICT;
+	INSERT INTO services_next (namespace, kind, secret, ca_certificate, failed) SELECT namespace, kind, secret, ca_certificate, failed FROM services;
+	DROP TABLE services;
+	ALTER TABLE services_next RENAME TO services;
+	CREATE TABLE zones (
+		zone      TEXT PRIMARY KEY,
+		namespace TEXT NOT NULL,
+		kind      TEXT NOT NULL CHECK (kind = 'dns'),
+		FOREIGN KEY (namespace, kind) REFERENCES services (namespace, kind) ON DELETE CASCADE
+	) STRICT;
+	INSERT INTO zones (zone, namespace, kind) SELECT zone, namespace, kind FROM zones_kept;
+	DROP TABLE zones_kept;
+	CREATE TABLE repositories (
+		namespace TEXT NOT NULL,
+		kind      TEXT NOT NULL CHECK (kind = 'git'),
+		name      TEXT NOT NULL,
+		state     TEXT NOT NULL CHECK (state IN ('adding', 'added', 'removing')),
+		PRIMARY KEY (namespace, name),
+		FOREIGN KEY (namespace, kind) REFERENCES services (namespace, kind) ON DELETE CASCADE
+	) STRICT;
+	INSERT INTO repositories (namespace, kind, name, state) SELECT namespace, kind, name, state FROM repositories_kept;
+	DROP TABLE repositories_kept;
+	CREATE TABLE git_keys (
+		namespace TEXT NOT NULL,
+		kind      TEXT NOT NULL CHECK (kind = 'git'),
+		name      TEXT NOT NULL,
+		key       TEXT NOT NULL,
+		access    TEXT NOT NULL CHECK (access IN ('read', 'write')),
+		PRIMARY KEY (namespace, name),
+		UNIQUE (namespace, key),
+		FOREIGN KEY (namespace, kind) REFERENCES services (namespace, kind) ON DELETE CASCADE
+	) STRICT;
+	INSERT INTO git_keys (namespace, kind, name, key, access) SELECT namespace, kind, name, key, access FROM git_keys_kept;
+	DROP TABLE git_keys_kept;
+	CREATE TABLE certificates (
+		namespace TEXT NOT NULL,
+		kind      TEXT NOT NULL,
+		key       BLOB NOT NULL,
+		chain     BLOB NOT NULL,
+		PRIMARY KEY (namespace, kind),
+		FOREIGN KEY (namespace, kind) REFERENCES services (namespace, kind) ON DELETE CASCADE
+	) STRICT;
+	INSERT INTO certificates (namespace, kind, key, chain) SELECT namespace, kind, key, chain FROM certificates_kept;
+	DROP TABLE certificates_kept;`,
 }
 
 // Store is the engine's record, in one SQLite file, open to one engine at a time.
@@ -693,18 +753,20 @@ type serviceRecord struct {
 	Namespace string
 	Kind      protocol.ServiceKind
 	// Secret is the DNS service's TSIG secret, the seed of the Git service's admin key, or the key of the ACME service's
-	// CA in PKCS #8 DER, in base64.
+	// CA in PKCS #8 DER, each in base64, or the S3 service's secret key as it is.
 	Secret string
 	// CACertificate is the certificate of the ACME service's CA in DER, and nil for another kind.
 	CACertificate []byte
-	Zones         []string
+	// NamedIn is the zone an S3 service's names are in, and empty for another kind.
+	NamedIn string
+	Zones   []string
 	// Failed says the service did not come up the last time its namespace's network was made, or it was started.
 	Failed bool
 }
 
 // services reads every service, or one namespace's when it is named, by namespace and kind, each with its zones.
 func (r reader) services(ctx context.Context, namespace string) ([]serviceRecord, error) {
-	rows, err := r.q.QueryContext(ctx, `SELECT s.namespace, s.kind, s.secret, s.ca_certificate, s.failed, z.zone
+	rows, err := r.q.QueryContext(ctx, `SELECT s.namespace, s.kind, s.secret, s.ca_certificate, COALESCE(s.named_in, ''), s.failed, z.zone
 		FROM services s LEFT JOIN zones z ON z.namespace = s.namespace AND z.kind = s.kind
 		WHERE ? = '' OR s.namespace = ? ORDER BY s.namespace, s.kind, z.zone`, namespace, namespace)
 	if err != nil {
@@ -715,7 +777,7 @@ func (r reader) services(ctx context.Context, namespace string) ([]serviceRecord
 	for rows.Next() {
 		var s serviceRecord
 		var zone sql.NullString
-		if err := rows.Scan(&s.Namespace, &s.Kind, &s.Secret, &s.CACertificate, &s.Failed, &zone); err != nil {
+		if err := rows.Scan(&s.Namespace, &s.Kind, &s.Secret, &s.CACertificate, &s.NamedIn, &s.Failed, &zone); err != nil {
 			return nil, err
 		}
 		if n := len(records); n == 0 || records[n-1].Namespace != s.Namespace || records[n-1].Kind != s.Kind {
@@ -762,14 +824,20 @@ func (r reader) zoneOwners(ctx context.Context) (map[string]string, error) {
 }
 
 func (t storeTx) insertService(ctx context.Context, s serviceRecord) error {
-	_, err := t.tx.ExecContext(ctx, "INSERT INTO services (namespace, kind, secret, ca_certificate) VALUES (?, ?, ?, ?)",
-		s.Namespace, string(s.Kind), s.Secret, s.CACertificate)
+	_, err := t.tx.ExecContext(ctx, "INSERT INTO services (namespace, kind, secret, ca_certificate, named_in) VALUES (?, ?, ?, ?, NULLIF(?, ''))",
+		s.Namespace, string(s.Kind), s.Secret, s.CACertificate, s.NamedIn)
 	return err
 }
 
 // setACMECA records a new certificate of the CA of a namespace's ACME service, for the key the record holds.
 func (t storeTx) setACMECA(ctx context.Context, namespace string, certificate []byte) error {
 	_, err := t.tx.ExecContext(ctx, "UPDATE services SET ca_certificate = ? WHERE namespace = ? AND kind = ?", certificate, namespace, string(protocol.ServiceACME))
+	return err
+}
+
+// setS3Zone records the zone the names of a namespace's S3 service are in.
+func (t storeTx) setS3Zone(ctx context.Context, namespace, zone string) error {
+	_, err := t.tx.ExecContext(ctx, "UPDATE services SET named_in = ? WHERE namespace = ? AND kind = ?", zone, namespace, string(protocol.ServiceS3))
 	return err
 }
 

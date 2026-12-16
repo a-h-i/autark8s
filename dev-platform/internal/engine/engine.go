@@ -289,7 +289,7 @@ func (e *Engine) makeNetwork(ctx context.Context, ns namespaceRecord) (protocol.
 			if err := e.dnsUp(ctx, ns, before != BridgeMine); err != nil {
 				return protocol.Namespace{}, &serviceNotStarted{err}
 			}
-			for _, kind := range []protocol.ServiceKind{protocol.ServiceGit, protocol.ServiceACME} {
+			for _, kind := range []protocol.ServiceKind{protocol.ServiceGit, protocol.ServiceACME, protocol.ServiceS3} {
 				if err := e.upWhenRecorded(ctx, ns, kind, before != BridgeMine); err != nil {
 					return protocol.Namespace{}, err
 				}

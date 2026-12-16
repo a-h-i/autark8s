@@ -606,6 +606,71 @@ func TestServiceShowOfACMEPrintsWhatAnIssuerIsGiven(t *testing.T) {
 	}
 }
 
+func TestServiceShowOfS3PrintsWhatAClientIsGiven(t *testing.T) {
+	ends := time.Now().Add(time.Hour)
+	s3 := protocol.Service{Namespace: "dev", Kind: protocol.ServiceS3, State: protocol.ServiceRunning, Address: "198.51.100.1:9000",
+		Endpoint: "https://s3.dev.internal:9000", AccessKey: &protocol.AccessKey{ID: "autark8s-dev-dev", Secret: "BBBBBBBBBBBB"}, CertificateEnds: &ends}
+	fakeEngine(t, answer(s3))
+	status, stdout, stderr := cli("service", "show", "s3", "--namespace", "dev")
+	if status != 0 {
+		t.Fatalf("exit %d: %s", status, stderr)
+	}
+	for _, line := range []string{"Endpoint:           https://s3.dev.internal:9000", "Access key:         autark8s-dev-dev", "Secret key:         BBBBBBBBBBBB", "Status:             running\n"} {
+		if !strings.Contains(stdout, line) {
+			t.Errorf("lacks %q:\n%s", line, stdout)
+		}
+	}
+	ends = time.Now().Add(-time.Hour)
+	s3.AccessKey.Secret, s3.Made = "", []protocol.ServiceKind{protocol.ServiceACME}
+	fakeEngine(t, answer(s3))
+	if _, stdout, _ := cli("service", "start", "s3", "--namespace", "dev"); !strings.Contains(stdout, "had no acme service: this start made it too") || strings.Contains(stdout, "Secret key") {
+		t.Errorf("a start that made the ACME service prints:\n%s", stdout)
+	}
+	fakeEngine(t, answer(protocol.ServiceList{Services: []protocol.Service{s3}}))
+	if _, stdout, _ := cli("service", "ls"); !strings.Contains(stdout, "running, its certificate ended") {
+		t.Errorf("a service past its certificate's end is listed as:\n%s", stdout)
+	}
+}
+
+func TestBucketCommandsSendTheirRequests(t *testing.T) {
+	requests := fakeEngine(t, answer(protocol.BucketList{Buckets: []protocol.Bucket{{Name: "logs", Versioning: protocol.VersioningOff},
+		{Name: "state", Versioning: protocol.VersioningOn, ObjectLock: true}}}))
+	status, stdout, stderr := cli("bucket", "ls", "--namespace", "dev")
+	if status != 0 || !strings.Contains(stdout, "logs    off          no") || !strings.Contains(stdout, "state   on           yes") {
+		t.Errorf("ls: exit %d: %s%s", status, stdout, stderr)
+	}
+	for _, args := range [][]string{
+		{"bucket", "add", "logs", "--namespace", "dev"},
+		{"bucket", "add", "state", "--namespace", "dev", "--object-lock"},
+		{"bucket", "set", "logs", "--namespace", "dev", "--versioning", "suspended"},
+		{"bucket", "rm", "logs", "--namespace", "dev"},
+	} {
+		if status, _, stderr := cli(args...); status != 0 {
+			t.Errorf("%v: exit %d: %s", args, status, stderr)
+		}
+	}
+	for _, args := range [][]string{
+		{"bucket", "ls"},
+		{"bucket", "set", "logs", "--namespace", "dev"},
+		{"bucket", "set", "logs", "--namespace", "dev", "--versioning", "off"},
+		{"bucket", "set", "logs", "--namespace", "dev", "--object-lock"},
+	} {
+		if status, _, _ := cli(args...); status != 2 {
+			t.Errorf("%v: exit %d, not 2", args, status)
+		}
+	}
+	want := []sent{
+		{"GET", "/v1/namespaces/dev/buckets", ""},
+		{"PUT", "/v1/namespaces/dev/buckets/logs", `{"object_lock":false}`},
+		{"PUT", "/v1/namespaces/dev/buckets/state", `{"object_lock":true}`},
+		{"PUT", "/v1/namespaces/dev/buckets/logs/versioning", `{"versioning":"suspended"}`},
+		{"DELETE", "/v1/namespaces/dev/buckets/logs", ""},
+	}
+	if !slices.Equal(*requests, want) {
+		t.Fatalf("sent %+v", *requests)
+	}
+}
+
 // keyFile writes a file of keys in a test's folder.
 func keyFile(t *testing.T, text string) string {
 	t.Helper()

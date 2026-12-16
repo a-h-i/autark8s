@@ -908,7 +908,9 @@ func newWorld(t *testing.T) *world {
 		Git:        w.containers.git.dial,
 	}
 	w.services.ACME = acmeOf{w.containers}
+	w.services.Points, w.services.S3 = w.containers.point, S3Client{Dial: w.containers.dialS3}
 	t.Cleanup(func() {
+		w.containers.s3.stopAll()
 		w.containers.mu.Lock()
 		defer w.containers.mu.Unlock()
 		if len(w.containers.strays) > 0 {
@@ -1073,11 +1075,13 @@ type fakeContainers struct {
 	git *fakeGit
 	// acme is every ACME service's step-ca.
 	acme *fakeACME
+	// s3 is every S3 service's RustFS.
+	s3 *fakeS3
 }
 
 func newFakeContainers() *fakeContainers {
 	return &fakeContainers{images: map[string]bool{DNSImage: true}, registry: true, units: map[string]*fakeService{},
-		taken: map[netip.AddrPort]bool{}, answering: map[netip.AddrPort]string{}, inside: map[string]bool{}, git: newFakeGit(), acme: &fakeACME{}}
+		taken: map[netip.AddrPort]bool{}, answering: map[netip.AddrPort]string{}, inside: map[string]bool{}, git: newFakeGit(), acme: &fakeACME{}, s3: newFakeS3()}
 }
 
 var errNoPodman = &protocol.Error{Code: protocol.CodeUnsupported, Message: "Podman is not installed"}
@@ -1152,6 +1156,9 @@ func (c *fakeContainers) Start(_ context.Context, unit string, ct Container) err
 	if ct.Image == ACMEImage {
 		return c.acme.start(ct)
 	}
+	if ct.Image == S3Image {
+		return c.s3.start(unit, ct)
+	}
 	return c.listen(unit)
 }
 
@@ -1219,6 +1226,7 @@ func (c *fakeContainers) Stop(_ context.Context, unit string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.git.stop(unit)
+	c.s3.stop(unit)
 	delete(c.units, unit)
 	c.deaf(unit)
 	for _, u := range c.units {
@@ -1330,4 +1338,5 @@ func (c *fakeContainers) reboot() {
 	c.units = map[string]*fakeService{}
 	c.answering, c.inside = map[netip.AddrPort]string{}, map[string]bool{}
 	c.git.reboot()
+	c.s3.stopAll()
 }
