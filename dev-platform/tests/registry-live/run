@@ -307,6 +307,14 @@ certified() {
 zot_pid() { podman container inspect --format '{{.State.Pid}}' "${1:-$container}"; }
 in_zot() { podman unshare nsenter --net="/proc/$(zot_pid)/ns/net" "$@"; }
 
+# cut_off: leaves zot's network only the way back to the namespace's range, until the container starts again.
+cut_off() {
+  local via
+  via=$(in_zot ip -4 route show default | sed 's/^default //; s/ proto.*//; s/ metric.*//') || return 1
+  # shellcheck disable=SC2086 # the route's words
+  in_zot ip route add "${a_gateway%.*}.0/24" $via && in_zot ip route del default && in_zot ip route add unreachable default
+}
+
 # listens_alone: whether its port is the only one, TCP or UDP, anything listens on in its network.
 listens_alone() {
   local ports
@@ -624,8 +632,9 @@ for place in list journal container unit processes engine configuration; do
 done
 
 say "nothing outside in reach"
-in_zot ip route replace unreachable default
-check "its network has no way out" refused_with "unreachable" in_zot curl -sS --max-time 5 https://192.0.2.1/
+check "its network keeps its way to $a alone" cut_off
+check "it has no way to the mirrored registries" refused_with "[Uu]nreachable" in_zot ip route get 192.0.2.1
+refuses "nor does a connection to one open" in_zot curl -sS --max-time 5 https://1.1.1.1/
 for image in "${mirrored[@]}"; do check "podman pulls $image again" pull "$image"; done
 check "and the one by its digest" pull "$k8s_pinned"
 refuses "an image it does not hold" pull registry.k8s.io/pause:3.9
