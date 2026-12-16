@@ -59,5 +59,14 @@ It writes and deletes records in the zone it is given. Use a zone nothing else d
 ## Change it
 
 - **After a change to the schema,** run `mise run adi-proto` and commit what it generates. The `adi-proto` check fails on generated code that is out of date.
-- **Tests:** `mise run test-go` and `mise run lint-go` cover every module. The Azure tests run on the Azure SDK's fake servers; none reaches Azure.
+- **Tests:** `mise run test-go` and `mise run lint-go` cover every module. The Azure tests run on the Azure SDK's fake servers; none reaches Azure, except the live test.
+- **The live test** runs the conformance test on a zone `adi-live-<random>.invalid` that it makes at Azure and deletes, logs what each operation takes, and fails where Azure answers an error other than its fake does. It can't show how long a new role assignment takes to work, only how long until Azure lists it. It runs only with `ADI_AZURE_LIVE=1`:
+
+  ```sh
+  cd adi/drivers/azure
+  ADI_AZURE_LIVE=1 go test -count=1 -timeout 40m -run '^TestLive$' -v .
+  ```
+
+  Set `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_SUBSCRIPTION_ID`, `ADI_AZURE_RESOURCE_GROUP`, and either `AZURE_FEDERATED_TOKEN_FILE` or `AZURE_CLIENT_SECRET`. The [adi-live](../.github/workflows/adi-live.yaml) workflow runs it each night with GitHub's OIDC token, whose subject is `repo:a-h-i/autark8s:environment:adi-live`.
+
 - **A new driver** is a folder in `drivers/` with its own `go.mod`, which takes the SDK by a `replace` line. Add it to the `lint-go` and `test-go` tasks in `mise.toml`.

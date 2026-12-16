@@ -6,6 +6,7 @@ package azure
 
 import (
 	"context"
+	"encoding/base64"
 	"io"
 	"maps"
 	"net/http"
@@ -202,7 +203,7 @@ func (c *cloud) recordsServer() dnsfake.RecordSetsServer {
 		Delete: func(_ context.Context, _, zone, name string, kind armdns.RecordType, options *armdns.RecordSetsClientDeleteOptions) (response azfake.Responder[armdns.RecordSetsClientDeleteResponse], failure azfake.ErrorResponder) {
 			status, code, leave := c.enter(zone, true)
 			defer leave()
-			if status == 0 {
+			if status == 0 && options != nil {
 				status, code = precondition(c.zones[zone][name+"/"+string(kind)], options.IfMatch, nil), "PreconditionFailed"
 			}
 			if status != 0 {
@@ -299,7 +300,9 @@ func (e entra) Do(request *http.Request) (*http.Response, error) {
 		}
 		*e.assertions = append(*e.assertions, request.PostForm.Get("client_assertion"))
 	}
-	return reply(http.StatusOK, `{"token_type": "Bearer", "expires_in": 3600, "access_token": "a-token"}`), nil
+	// A JWT whose one claim is the service principal's object id.
+	token := "e30." + base64.RawURLEncoding.EncodeToString([]byte(`{"oid": "`+principal+`"}`)) + ".e30"
+	return reply(http.StatusOK, `{"token_type": "Bearer", "expires_in": 3600, "access_token": "`+token+`"}`), nil
 }
 
 func reply(status int, body string) *http.Response {
@@ -329,12 +332,14 @@ func (t transport) Do(request *http.Request) (*http.Response, error) {
 }
 
 // driver is the Azure driver on this cloud.
-func (c *cloud) driver() sdk.Driver {
-	return driver("test", transport{
+func (c *cloud) driver() sdk.Driver { return driver("test", c.transport()) }
+
+func (c *cloud) transport() policy.Transporter {
+	return transport{
 		login: entra{}, latency: c.latency,
 		dns: dnsfake.NewServerFactoryTransport(&dnsfake.ServerFactory{
 			RecordSetsServer: c.recordsServer(), ZonesServer: c.zonesServer(),
 		}),
 		roles: rolesfake.NewServerFactoryTransport(&rolesfake.ServerFactory{RoleAssignmentsServer: c.rolesServer()}),
-	})
+	}
 }
