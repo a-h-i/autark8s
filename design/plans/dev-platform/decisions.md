@@ -684,4 +684,6 @@ Designed, not built. Today the build of every package, the publishing scripts an
 - **Decided (Ahmed):** a check's paths are in its own workflow file, as the top-level `env` value `PKG_CHECK_TRIGGER_PATHS`, one pattern a line, read by `ci.yaml` and by the publishing workflows. (2026-12-16)
   - **Why there:** a workflow that is only called takes no `paths`, and a `push` trigger to hold them would run the check a second time on `main`.
   - **Rejected:** a file of paths beside the spec (a second place); each unit's workflow calling the publishing at its end (Ahmed); one workflow for every package with the policy's checks as a job (it keeps every unit's paths in one list).
+- **Decided (Ahmed):** every unit is built in the one build-tools image of its distribution, `images/<distro>-build-tools`, as the packages are today, and no unit has an image of its own. They then all build alike. (2026-12-16)
+  - **What the dev platform adds to them:** Go, at the version the repository pins and not the distribution's, which differs between Fedora and AlmaLinux. The deb needs such an image for its distribution.
 - **An adopter's machine sees no change:** the packages' names, the repository's layout and the key stay.
