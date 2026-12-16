@@ -88,8 +88,9 @@ func TestTheBucketsCredentialsComeFromTheRoot(t *testing.T) {
 func TestARootOfNoClusterGetsItsEncryptionAndNothingOfACluster(t *testing.T) {
 	root, _ := newProject(t)
 	write(t, filepath.Join(root, "tofu", "clusters", "gone", "state.sops.yaml"), "passphrase: ENC[x]\n", 0o644)
+	write(t, filepath.Join(root, "tofu", "modules", "ours", "state.sops.yaml"), "passphrase: ENC[x]\n", 0o644)
 	t.Setenv("XDG_RUNTIME_DIR", "")
-	for _, name := range []string{"dns", "clusters/gone"} {
+	for _, name := range []string{"dns", "modules/ours", "clusters/gone"} {
 		r, err := Open(context.Background(), tool.For(root), name)
 		if err != nil {
 			t.Fatal(err)
@@ -144,14 +145,12 @@ func TestAPassphraseWithAControlCharacterIsRefusedAndNotRepeated(t *testing.T) {
 func TestOpenRefusesWhatIsNoRootOfTheProject(t *testing.T) {
 	root, broken := newProject(t)
 	outside := t.TempDir()
-	for _, dir := range []string{outside, filepath.Join(root, "ansible"), filepath.Join(root, "tofu", "modules", "cluster")} {
+	for _, dir := range []string{outside, filepath.Join(root, "ansible")} {
 		write(t, filepath.Join(dir, "state.sops.yaml"), "passphrase: ENC[x]\n", 0o644)
 	}
-	write(t, filepath.Join(root, "tofu", "bare", "main.tf"), "", 0o644)
-	for link, target := range map[string]string{"away": outside, "linked": filepath.Join(root, "tofu", "modules", "cluster")} {
-		if err := os.Symlink(target, filepath.Join(root, "tofu", link)); err != nil {
-			t.Fatal(err)
-		}
+	write(t, filepath.Join(root, "tofu", "modules", "bare", "main.tf"), "", 0o644)
+	if err := os.Symlink(outside, filepath.Join(root, "tofu", "away")); err != nil {
+		t.Fatal(err)
 	}
 	// A refusal comes before anything is decrypted.
 	write(t, broken, "", 0o644)
@@ -162,12 +161,8 @@ func TestOpenRefusesWhatIsNoRootOfTheProject(t *testing.T) {
 		".":                                "not a folder under tofu/",
 		"":                                 "not a folder under tofu/",
 		"away":                             "not a folder under tofu/",
-		"modules":                          "holds modules, not roots",
-		"modules/cluster":                  "holds modules, not roots",
-		"dns/../modules/cluster":           "holds modules, not roots",
-		"linked":                           "holds modules, not roots",
 		"nowhere":                          "no root module: tofu/nowhere",
-		"bare":                             "`autark8s-secret-skeleton tofu/bare/state.sops.yaml passphrase`",
+		"modules/bare":                     "`autark8s-secret-skeleton tofu/modules/bare/state.sops.yaml passphrase`",
 	} {
 		if _, err := Open(context.Background(), tool.For(root), name); err == nil || !strings.Contains(err.Error(), says) {
 			t.Errorf("%q: got %v, want %q", name, err, says)

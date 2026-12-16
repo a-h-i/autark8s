@@ -138,7 +138,7 @@ func TestARefusedRootNeverReachesTofu(t *testing.T) {
 	write(t, filepath.Join(root, "tofu", "dns", "main.tf"), "", 0o644)
 	stubs := clusterStubs()
 	stubs["tofu"] = "echo tofu ran >&2"
-	for _, name := range []string{"dns", "modules", "../topology", filepath.Join(root, "tofu", "clusters", "c")} {
+	for _, name := range []string{"dns", "../topology", filepath.Join(root, "tofu", "clusters", "c")} {
 		if code, stderr := run(t, root, stubs, "tofu", name, "--", "version"); code != 1 || !strings.HasPrefix(stderr, "autark8s: ") || strings.Contains(stderr, "tofu ran") {
 			t.Errorf("%s: exit %d, stderr %q", name, code, stderr)
 		}

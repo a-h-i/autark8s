@@ -1,6 +1,6 @@
 # Your own OpenTofu roots
 
-A folder of your own under `tofu/`, such as `tofu/dns/`, is an OpenTofu root beside the [clusters' roots](opentofu.md). `autark8s tofu` wraps `tofu` and runs it in that root, setting up the state's encryption and the state bucket:
+Any folder under `tofu/` that has a `state.sops.yaml` is an OpenTofu root. Your own, such as `tofu/dns/`, sit beside the [clusters' roots](opentofu.md). `autark8s tofu` wraps `tofu` and runs it in a root, setting up the state's encryption and the state bucket:
 
 ```sh
 autark8s tofu dns -- init
@@ -26,7 +26,7 @@ autark8s tofu dns -- plan
   autark8s-secret-skeleton tofu/dns/backend.sops.yaml access_key_id secret_access_key
   ```
 
-`tofu/modules/` is for modules: the command refuses to run there, and anywhere outside `tofu/`.
+The command refuses to run anywhere outside `tofu/`.
 
 ## A cluster's root
 

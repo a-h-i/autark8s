@@ -998,9 +998,9 @@ Run OpenTofu in one of the project's roots
 
 **Synopsis**
 
-Runs `tofu` in `tofu/<root>`, one of your own roots or a cluster's, with what its state needs:
+Runs `tofu` in `tofu/<root>`, any folder under `tofu/` that has a `state.sops.yaml`, with what its state needs:
 
-- its state and plans encrypted with the passphrase in the root's `state.sops.yaml`, without which the command refuses to run;
+- its state and plans encrypted with the passphrase in that file;
 - the state bucket's credentials from the root's `backend.sops.yaml`, when it has one;
 - for `clusters/<cluster>`, when the project has `topology/clusters/<cluster>.yaml`, a Talos client certificate, valid 2 hours, made for the run.
 

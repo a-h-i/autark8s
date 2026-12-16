@@ -102,9 +102,9 @@ func open(ctx context.Context, env tool.Env, root string) (Root, error) {
 	return r, nil
 }
 
-// locate returns the folder of root relative to the project, links resolved, once it knows it is a root under tofu/.
+// locate returns the folder of root relative to the project, links resolved, once it knows it is a folder under tofu/.
 func locate(projectRoot, root string) (string, error) {
-	if err := checkRoot(root, root); err != nil {
+	if err := checkInside(root, root); err != nil {
 		return "", err
 	}
 	missing := fmt.Errorf("no root module: tofu/%s", filepath.ToSlash(filepath.Clean(root)))
@@ -127,17 +127,13 @@ func locate(projectRoot, root string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return "tofu/" + filepath.ToSlash(rel), checkRoot(root, rel)
+	return "tofu/" + filepath.ToSlash(rel), checkInside(root, rel)
 }
 
-// checkRoot refuses rel, the folder that root names relative to tofu/, when no root can be there.
-func checkRoot(root, rel string) error {
-	rel = filepath.Clean(rel)
-	if !filepath.IsLocal(rel) || rel == "." {
+// checkInside refuses rel, the folder that root names relative to tofu/, when it is not in tofu/.
+func checkInside(root, rel string) error {
+	if !filepath.IsLocal(rel) || filepath.Clean(rel) == "." {
 		return fmt.Errorf("%q is not a folder under tofu/: name a root by its path from there, such as clusters/ci", root)
-	}
-	if first, _, _ := strings.Cut(filepath.ToSlash(rel), "/"); first == "modules" {
-		return fmt.Errorf("%q is in tofu/modules, which holds modules, not roots", root)
 	}
 	return nil
 }

@@ -22,8 +22,8 @@ func Command() *cobra.Command {
 	return &cobra.Command{
 		Use:   "tofu <root> -- <tofu args>...",
 		Short: "Run OpenTofu in one of the project's roots",
-		Long: "Runs `tofu` in `tofu/<root>`, one of your own roots or a cluster's, with what its state needs:\n\n" +
-			"- its state and plans encrypted with the passphrase in the root's `state.sops.yaml`, without which the command refuses to run;\n" +
+		Long: "Runs `tofu` in `tofu/<root>`, any folder under `tofu/` that has a `state.sops.yaml`, with what its state needs:\n\n" +
+			"- its state and plans encrypted with the passphrase in that file;\n" +
 			"- the state bucket's credentials from the root's `backend.sops.yaml`, when it has one;\n" +
 			"- for `clusters/<cluster>`, when the project has `topology/clusters/<cluster>.yaml`, a Talos client certificate, valid 2 hours, made for the run.\n\n" +
 			"The arguments after `--` are tofu's, and a path in them is relative to the root's folder. Run `-- init` first in a new root. It exits with tofu's own code.",
