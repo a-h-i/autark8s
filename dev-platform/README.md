@@ -1,6 +1,6 @@
 # The dev platform
 
-Runs an autark8s project on a workstation, with local VMs as its hosts. It is one Go module, apart from the `autark8s` CLI in `cli/`, which does not import it.
+Runs an autark8s project on a Linux workstation, the only platform it supports, with local VMs as its hosts. It is one Go module, apart from the `autark8s` CLI in `cli/`, which does not import it.
 
 Three parts exist:
 
