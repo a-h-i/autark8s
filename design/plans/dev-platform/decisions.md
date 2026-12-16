@@ -127,7 +127,23 @@ A changed decision is edited in place. Its old form goes under "Rejected" only w
   - **A repository is added to a running service only,** and a name a key made by pushing is refused: only a running Soft Serve says which names a push took. A repository is recorded as being added until the sync has made it: a name still being added that Soft Serve holds as public was taken by a push, since the engine makes its own private, and is given up. One the engine has made stays the record's whatever a key does to it; each sync makes it private again.
   - **Rejected:** opening a window and closing it with `settings` after the first start (the spike's way); a second admin path through Soft Serve's database; deleting a removed key's user only, which Soft Serve refuses while it owns a repository.
 - **Needs from autark8s:** a Git host that is not GitHub, for the bootstrap's host keys and for image automation's push (#429).
-- **Decided (Ahmed):** one of the services is an OCI registry, which serves the platform to Flux. (2026-12-12; closed Q15) Which software, and whether it mirrors the public registries: Q10.
+- **Decided (Ahmed):** one of the services is an OCI registry, which serves the platform to Flux. (2026-12-12; closed Q15) Which software and how it runs: "The registry is zot, open to pull, and mirrors the public registries".
+
+### The registry is zot, open to pull, and mirrors the public registries
+
+Designed, not built.
+
+- **Decided (Ahmed, on the lead's proposal after a spike):** the registry is zot, one per namespace, started on demand as the kind `registry`, at `registry.<suffix>` with a certificate from the namespace's ACME service. (2026-12-16; closed Q10)
+  - **Why zot:** a user who may only read, from a file; a new certificate served with no restart; signatures kept as referrers; deleted images cleaned up by itself; one instance mirrors every upstream. A cluster's Flux took the platform's artifact from it and verified its signature. The platform already has zot as a component (findings.md, "zot as the registry, tried").
+  - **Rejected:** CNCF distribution. It is smaller, and its users all read and write; its mirror takes one upstream each, and ends at its start when the upstream cannot be reached.
+- **Decided (Ahmed, on the lead's proposal):** anyone who reaches it pulls, and a push needs the namespace's one credential, which the engine makes and `service show registry` prints. (2026-12-16)
+  - **Why:** the platform's artifacts are published so, open to read. autark8s gives Flux no credential for the artifact, and `autark8s update` cannot sign in to a registry; with open reads only the private root is left for a cluster to trust (#456).
+  - **Cost:** another user of the workstation pulls what is pushed there.
+- **Decided (Ahmed):** it mirrors `docker.io`, `ghcr.io`, `quay.io` and `registry.k8s.io` from its first start, each under its own path, filled only when an image is asked for. No one pushes under a mirror's path. (2026-12-16)
+  - **Why:** a dev platform builds the same cluster again and again, and each build pulls the same images. The platform's own zot component is such a cache.
+  - **Rejected:** no mirror in the first build (the spike's and the lead's first proposal): its cost is zot's full image, 253 MB and about 53 MB at rest against 111 MB and 28 MB, and nothing until a cluster is pointed at it.
+  - **Cost:** a cluster uses it only with a Talos patch for the mirrors and the root, which a project adds by hand until autark8s has a setting (#456). The cache grows, so it has a rule for what it drops, and `service rm registry` removes it.
+- **Not tried:** a Talos node pulling through the mirror; the cache over many builds.
 
 ### A private CA: a root the root daemon makes and keeps no key of, and the engine's intermediate
 
