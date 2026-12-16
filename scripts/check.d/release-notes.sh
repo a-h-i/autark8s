@@ -24,7 +24,7 @@ check_release_notes() {
     kind=$(yq '.kind // ""' "$path")
     title_lines=$(yq '(.custom.Title // "") | contains("\n")' "$path")
     action=$(yq '.custom.Action // ""' "$path")
-    first=$(yq '.body // ""' "$path" | sed -n '/[^[:space:]]/{p;q}')
+    first=$(yq '.body // ""' "$path" | sed -n '/[^[:space:]]/{p;q;}')
     extra=$(yq '(keys | .[] | select(. != "component" and . != "kind" and . != "body" and . != "time" and . != "custom")), ((.custom // {}) | keys | .[] | select(. != "Title" and . != "Action") | "custom." + .)' "$path")
     if ! grep -qxF -- "$component" <<<"$components"; then
       echo "$file: component \"$component\" is not one of: $(paste -sd' ' - <<<"$components")"

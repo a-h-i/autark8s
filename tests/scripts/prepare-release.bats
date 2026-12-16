@@ -8,6 +8,11 @@
 # pins.txt of the tree it is asked about, last-release prints the tag in $LAST_BELOW_<version> (dots as underscores) for the version
 # --before names, else $LAST_TAG. Notes are changie files in docs/releases/unreleased/; changie and prettier are the real ones.
 
+# norm: one space for any run of blanks and --- for any rule, so a comparison holds with or without Prettier's table padding.
+norm() {
+  sed -E 's/[[:space:]]+/ /g; s/-{3,}/---/g; s/ $//'
+}
+
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
@@ -72,7 +77,7 @@ refused() {
 @test "writes the notes by heading and area, then a table of exactly the pins that changed since the last release" {
   run prepare v0.2.0
   [ "$status" -eq 0 ]
-  [ "$(cat "$co/docs/releases/v0.2.0.md")" = "$(cat <<'MD'
+  [ "$(cat "$co/docs/releases/v0.2.0.md" | norm)" = "$(norm <<'MD'
 # v0.2.0
 
 ## Added
@@ -105,7 +110,7 @@ MD
   git -C "$co" add -A && git -C "$co" commit -q -m breaking
   run prepare v0.2.0
   [ "$status" -eq 0 ]
-  [ "$(sed -n '1,/^## Dependencies/p' "$co/docs/releases/v0.2.0.md")" = "$(cat <<'MD'
+  [ "$(sed -n '1,/^## Dependencies/p' "$co/docs/releases/v0.2.0.md" | norm)" = "$(norm <<'MD'
 # v0.2.0
 
 ## Breaking
@@ -122,6 +127,7 @@ MD
 }
 
 @test "formats a note's table and a multi-line detail" {
+  command -v node >/dev/null || skip "prettier needs node"
   rm "$co"/docs/releases/unreleased/*
   cat >"$co/docs/releases/unreleased/table.yaml" <<'YAML'
 component: Changed
@@ -160,7 +166,7 @@ MD
   git -C "$co" add -A && git -C "$co" commit -q -m projects
   run prepare v0.2.0
   [ "$status" -eq 0 ]
-  [ "$(sed -n '/^## Dependencies/,$p' "$co/docs/releases/v0.2.0.md")" = "$(cat <<'MD'
+  [ "$(sed -n '/^## Dependencies/,$p' "$co/docs/releases/v0.2.0.md" | norm)" = "$(norm <<'MD'
 ## Dependencies
 
 | Pin     | From           | To             |
@@ -246,7 +252,7 @@ MD
   git -C "$co" add -A && git -C "$co" commit -q -m empty
   run prepare v0.2.0
   [ "$status" -eq 0 ]
-  [ "$(head -5 "$co/docs/releases/v0.2.0.md")" = "$(printf '# v0.2.0\n\n## Dependencies\n\n| Pin     | From           | To             |')" ]
+  [ "$(head -5 "$co/docs/releases/v0.2.0.md" | norm)" = "$(printf '# v0.2.0\n\n## Dependencies\n\n| Pin     | From           | To             |' | norm)" ]
 }
 
 @test "a second run for a candidate rebuilds the file with the notes added since" {
@@ -257,7 +263,7 @@ MD
   git -C "$co" add -A && git -C "$co" commit -q -m rc2
   run prepare v0.2.0
   [ "$status" -eq 0 ]
-  [ "$(cat "$co/docs/releases/v0.2.0.md")" = "$(cat <<'MD'
+  [ "$(cat "$co/docs/releases/v0.2.0.md" | norm)" = "$(norm <<'MD'
 # v0.2.0
 
 ## Added
@@ -329,7 +335,8 @@ tree() { (cd "$co" && find . -path ./.git -prune -o -type f -print | sort); }
 @test "an edit to a note in the version's folder reaches the file on the next run" {
   prepare v0.2.0 >/dev/null
   git -C "$co" add -A && git -C "$co" commit -q -m rc1
-  sed -i 's/A feature\./A better feature./' "$co/docs/releases/v0.2.0/new-thing.yaml"
+  sed -i.bak 's/A feature\./A better feature./' "$co/docs/releases/v0.2.0/new-thing.yaml"
+  rm "$co/docs/releases/v0.2.0/new-thing.yaml.bak"
   run prepare v0.2.0
   [ "$status" -eq 0 ]
   grep -qx -- '- \*\*A better feature.\*\*' "$co/docs/releases/v0.2.0.md"
