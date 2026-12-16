@@ -214,9 +214,6 @@ func (p *provider) Grants(_ context.Context, name string) (principals []string, 
 func (p *provider) Grant(_ context.Context, name, principal string) error {
 	return p.zone(name, func(zone *Zone) error {
 		for _, grant := range zone.Grants {
-			if grant.Principal == principal && grant.Foreign {
-				return sdk.Errorf(sdk.Conflict, "%s holds the right by a grant this driver did not make", principal)
-			}
 			if grant.Principal == principal {
 				return nil
 			}

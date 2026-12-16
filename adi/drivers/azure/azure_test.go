@@ -230,10 +230,12 @@ func TestAGrantIsARoleAssignmentOnTheZone(t *testing.T) {
 	}
 }
 
-func TestAGrantMadeDuringTheCallConflicts(t *testing.T) {
+func TestAGrantMadeDuringTheCallStaysTheOthers(t *testing.T) {
 	c := newCloud(zone)
 	c.beforeWrite = func() { c.assign(zoneID, principal, zoneContributor) }
-	wantError(t, grant(t, c, principal), sdk.Conflict, true, "during the call")
+	if err := grant(t, c, principal); err != nil || len(c.assignments) != 1 || isOurs(c.assignments[0]) {
+		t.Errorf("got %v with %d assignments, want success with the other's alone", err, len(c.assignments))
+	}
 }
 
 func TestAPrincipalIsAnObjectID(t *testing.T) {

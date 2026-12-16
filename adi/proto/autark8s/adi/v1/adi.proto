@@ -66,7 +66,8 @@ service Driver {
 
   // The grants the driver made on a zone.
   rpc WriterGrantList(WriterGrantListRequest) returns (WriterGrantListResponse);
-  // Lets a principal write a zone. Fails with conflict when it holds the right by a grant the driver did not make.
+  // Lets a principal write a zone. Succeeds and makes none when the principal holds the same grant on the zone from
+  // someone else; that one is not in the driver's list, and the driver never revokes it.
   rpc WriterGrant(WriterGrantRequest) returns (WriterGrantResponse);
   // Takes back a grant the driver made. Succeeds when there is none.
   rpc WriterRevoke(WriterRevokeRequest) returns (WriterRevokeResponse);

@@ -33,7 +33,7 @@ type Setup struct {
 	NewZone string
 	// Principal has no right on Zone. With the capability writer-grants, the test grants and revokes one.
 	Principal string
-	// ForeignPrincipal has the right to write Zone by a grant the driver did not make. Empty skips its test.
+	// ForeignPrincipal holds the same grant on Zone as the driver makes, from someone else. Empty skips its test.
 	ForeignPrincipal string
 	// ForeignHeld says whether ForeignPrincipal still has that right.
 	ForeignHeld func() bool
@@ -453,10 +453,12 @@ func (s suite) grants(t *testing.T) {
 		if s.ForeignPrincipal == "" {
 			t.Skip("the setup has no ForeignPrincipal")
 		}
+		if err := s.grant(s.ForeignPrincipal)(t.Context()); err != nil {
+			t.Errorf("writer-grant: %v", err)
+		}
 		if got := s.granted(t, s.ForeignPrincipal); got != 0 {
 			t.Error("writer-grant-list gives it")
 		}
-		wantCode(t, s.grant(s.ForeignPrincipal)(t.Context()), sdk.Conflict)
 		if err := s.revoke(s.ForeignPrincipal)(t.Context()); err != nil {
 			t.Errorf("writer-revoke: %v", err)
 		}

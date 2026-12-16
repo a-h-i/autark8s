@@ -86,7 +86,8 @@ type DriverClient interface {
 	WriterDelete(ctx context.Context, in *WriterDeleteRequest, opts ...grpc.CallOption) (*WriterDeleteResponse, error)
 	// The grants the driver made on a zone.
 	WriterGrantList(ctx context.Context, in *WriterGrantListRequest, opts ...grpc.CallOption) (*WriterGrantListResponse, error)
-	// Lets a principal write a zone. Fails with conflict when it holds the right by a grant the driver did not make.
+	// Lets a principal write a zone. Succeeds and makes none when the principal holds the same grant on the zone from
+	// someone else; that one is not in the driver's list, and the driver never revokes it.
 	WriterGrant(ctx context.Context, in *WriterGrantRequest, opts ...grpc.CallOption) (*WriterGrantResponse, error)
 	// Takes back a grant the driver made. Succeeds when there is none.
 	WriterRevoke(ctx context.Context, in *WriterRevokeRequest, opts ...grpc.CallOption) (*WriterRevokeResponse, error)
@@ -257,7 +258,8 @@ type DriverServer interface {
 	WriterDelete(context.Context, *WriterDeleteRequest) (*WriterDeleteResponse, error)
 	// The grants the driver made on a zone.
 	WriterGrantList(context.Context, *WriterGrantListRequest) (*WriterGrantListResponse, error)
-	// Lets a principal write a zone. Fails with conflict when it holds the right by a grant the driver did not make.
+	// Lets a principal write a zone. Succeeds and makes none when the principal holds the same grant on the zone from
+	// someone else; that one is not in the driver's list, and the driver never revokes it.
 	WriterGrant(context.Context, *WriterGrantRequest) (*WriterGrantResponse, error)
 	// Takes back a grant the driver made. Succeeds when there is none.
 	WriterRevoke(context.Context, *WriterRevokeRequest) (*WriterRevokeResponse, error)

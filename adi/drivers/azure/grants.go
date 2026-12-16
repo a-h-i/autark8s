@@ -7,7 +7,6 @@ package azure
 import (
 	"context"
 	"errors"
-	"net/http"
 	"path"
 	"strings"
 
@@ -82,13 +81,9 @@ func (p *provider) Grant(ctx context.Context, zone, principal string) error {
 		return err
 	}
 	for _, assignment := range assignments {
-		if !strings.EqualFold(value(assignment.Properties.PrincipalID), principal) {
-			continue
-		}
-		if isOurs(assignment) {
+		if strings.EqualFold(value(assignment.Properties.PrincipalID), principal) {
 			return nil
 		}
-		return sdk.Errorf(sdk.Conflict, "%s can write %s already, by the role assignment %s, which this driver did not make", principal, zone, value(assignment.Name))
 	}
 	// One name for one grant, so two calls at once can't make two.
 	name := uuid.NewSHA1(uuid.NameSpaceURL, []byte(strings.ToLower(zoneID+"/"+zoneContributor+"/"+principal))).String()
@@ -101,10 +96,8 @@ func (p *provider) Grant(ctx context.Context, zone, principal string) error {
 		},
 	}, nil)
 	var response *azcore.ResponseError
-	if errors.As(err, &response) && response.StatusCode == http.StatusConflict {
-		made := sdk.Errorf(sdk.Conflict, "someone else gave %s a role on %s during the call", principal, zone)
-		made.Retryable = true
-		return made
+	if errors.As(err, &response) && response.ErrorCode == "RoleAssignmentExists" {
+		return nil
 	}
 	return failed(err, "letting %s write %s", principal, zone)
 }

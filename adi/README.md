@@ -51,7 +51,8 @@ It writes and deletes records in the zone it is given. Use a zone nothing else d
 
 - **It declares** `zones` and `writer-grants`.
 - **Its service principal needs** the role DNS Zone Contributor on the resource group. For writer grants it also needs a role that can assign roles there, such as Role Based Access Control Administrator.
-- **A writer grant** is a DNS Zone Contributor role assignment on the zone, for a service principal's object id. The driver marks its own with the description `autark8s-dns-azure: writer grant`, and lists and revokes no other.
+- **A writer grant** is a DNS Zone Contributor role assignment on the zone, for a service principal's object id. The driver marks its own with the description `autark8s-dns-azure: writer grant`, and lists and revokes no other. Where someone else made the same assignment, the grant succeeds and that assignment stays theirs.
+- **A writer can delete its zone,** by choice: DNS Zone Contributor allows it, and a built-in role needs no custom role definition in the subscription.
 - **A batch is not atomic.** A conflict the driver can see beforehand changes nothing. A failure during the writes leaves the earlier ones in place.
 
 ## Change it
