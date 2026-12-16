@@ -149,6 +149,7 @@ A changed decision is edited in place. Its old form goes under "Rejected" only w
   - **Under a mirror's path no rule names a user who writes,** so there the credential may only read.
   - **A mirror keeps an image 30 days after its last pull,** by tag or by digest, and zot looks every hour. A cluster built once a month still finds its images, and a version no one builds with goes.
     - **Rejected:** a limit on the size, which zot does not have; a count of tags, which says nothing of what a build needs.
+  - **A mirror waits 10 seconds for its public registry,** then serves what it holds. Without that limit, zot waited over four minutes on a connection that had gone silent, before it served an image it held.
   - **Outside the mirrors, an image no tag names is dropped after an hour,** and a signature goes with its image. Without that rule, a deleted artifact's signature stayed.
   - **A new certificate is written in place and the running zot serves it.** The start then checks the certificate the registry sends, and restarts zot when it is not the new one.
   - **A network of its own, with a way out,** for the mirrors: it resolves the public registries through the workstation's resolver. The S3 service's has none.

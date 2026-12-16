@@ -64,6 +64,8 @@ const (
 	registryMirrorKeeps = 30 * 24 * time.Hour
 	// registrySweep is how often the registry looks for what to drop, and the least age of what it drops.
 	registrySweep = time.Hour
+	// registryUpstreamLimit is how long a mirror waits for its public registry before it serves what it holds.
+	registryUpstreamLimit = 10 * time.Second
 	// registryReadyLimit bounds the wait for a registry to serve its certificate and take the namespace's credential.
 	registryReadyLimit = 30 * time.Second
 )
@@ -104,7 +106,7 @@ func registryConfig(user string) (string, error) {
 	for _, m := range registryMirrors {
 		mirrored = append(mirrored, m.Path+"/**")
 		access[m.Path+"/**"] = map[string]any{"anonymousPolicy": read, "defaultPolicy": read}
-		mirrors = append(mirrors, map[string]any{"urls": []string{m.URL}, "onDemand": true, "tlsVerify": true,
+		mirrors = append(mirrors, map[string]any{"urls": []string{m.URL}, "onDemand": true, "tlsVerify": true, "manifestCheckTimeout": registryUpstreamLimit.String(),
 			"content": []any{map[string]any{"prefix": "**", "destination": "/" + m.Path}}})
 	}
 	keeps, sweep := registryMirrorKeeps.String(), registrySweep.String()
