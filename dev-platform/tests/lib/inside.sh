@@ -15,7 +15,7 @@ inside() {
   local pid
   pid=$(systemctl --user show --property MainPID --value "$(holder "$1")")
   [[ -n $pid && $pid != 0 ]] || {
-    echo "namespace $1's network is not held"
+    echo "namespace $1's network is not held" >&2
     return 1
   }
   shift
