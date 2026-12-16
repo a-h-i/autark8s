@@ -211,7 +211,9 @@ A fix reaches the adopters of a minor line as a patch release, `vX.Y.Z`, tagged 
 - **A patch carries** fixes, security fixes and dependency bumps for a CVE. No feature, nothing breaking, nothing an adopter must do beyond a step in the notes.
 - **The label `backport/vX.Y`** on a `main` pull request marks it as a candidate for that line, and has the backport workflow cherry-pick it.
 - **The newest minor line gets every fix a patch may carry.**
-- **An older line gets security fixes and fixes for data loss** until 90 days after the next minor shipped. After that it gets none. [SECURITY.md](../../SECURITY.md#supported-versions) states this for adopters.
+- **An older line gets security fixes and fixes for data loss** until 90 days after the next minor shipped. After that it gets none.
+- **Upstream sets a ceiling.** A line gets an upstream fix only while upstream still patches the version the line uses. A fix that needs a version the line cannot take, a new minor of a component for one, ships in a newer line.
+- [SECURITY.md](../../SECURITY.md#supported-versions) states these rules for adopters.
 - **Cherry-picks are made by the backport workflow,** and by hand if it can't make one, by the steps of section 8.
 - **CI runs on `release/**`** from the first push, as on `main`, and the gate counts only the branch's runs ([section 3](#3-the-gate)).
 - **What stays on `main` only:** Renovate, the SELinux RPM publish and the scheduled image scans. A CVE bump on the branch is a cherry-pick of `main`'s.
