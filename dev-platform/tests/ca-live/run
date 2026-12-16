@@ -6,9 +6,8 @@
 # Usage: dev-platform/tests/ca-live/run
 #
 # Proves the private CA on this Fedora workstation: the root daemon makes the user's root and signs the engine's
-# intermediate, and the system trust store holds the root. Run it as yourself: it calls `sudo` to install and remove the
-# network daemon, to make the group autark8s-dev and add you to it when needed, to run a request as a second user, and
-# to take a root out of the store behind the engine. It writes roots into this workstation's own trust store, each made
+# intermediate, and the system trust store holds the root. Run it as yourself: it calls `sudo` to run a request as a
+# second user, to take a root out of the store behind the engine, and to have the network daemon take out every root. It writes roots into this workstation's own trust store, each made
 # by the daemon, within the rule and with no key left, and removes every root it added, also when it fails halfway.
 #
 # It runs its own engine, with its record in a folder of its own and its socket in a temporary folder, started with
@@ -37,17 +36,18 @@
 # - the root taken out of the store behind the engine, and the engine started again: `ca show` makes a new CA
 # - after `ca rm` the anchor is gone, `trust list` does not list it, and curl and Go refuse the test server
 # - `ca rm` with no CA held still takes a root of the user, left by a request cut off, out of the store
-# - removing the network daemon (`autark8s-dev-netd --remove-roots`) removes every user's root
+# - `autark8s-dev-netd --remove-roots`, which the package's removal runs, removes every user's root
 # - the store's anchors, the sums of its TLS, email and code-signing bundles, and the certificates of its Java keystore,
 #   after the run are those before it
 #
 # Not here: `ca rm` refused while a namespace exists (the engine's unit tests); the Debian and Ubuntu store, the spike's
 # other clients and the distributions' own JDKs (dev-platform/tests/ca-live/containers).
 #
-# It refuses to run when the network daemon is installed or a root of the dev platform is already in the store. It
-# makes no network. It needs Go, curl, sg, setpriv, systemd-socket-activate, Java 21 or
-# later and Fedora's update-ca-trust. Its files are in `.cache/ca-live`. While another live proof runs on the
-# workstation, it says who holds the lock in dev-platform/tests/lib/live-lock.sh and ends before it changes anything.
+# It runs on the installed dev platform, and installs and removes none of it: put the build to prove in place first, and
+# hold the lock from then on with dev-platform/tests/with-lock. It ends before it changes anything when a root of the
+# dev platform, any user's, is in the store, or when another live proof holds the lock. It makes no network. It needs Go,
+# curl, sg, setpriv, systemd-socket-activate, Java 21 or later and Fedora's update-ca-trust. Its files are in
+# `.cache/ca-live`.
 set -uo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 module=$(cd -- "$here/../.." && pwd -P)
@@ -72,8 +72,8 @@ die() {
   exit 1
 }
 
-# shellcheck source=dev-platform/tests/lib/netd.sh
-source "$module/tests/lib/netd.sh"
+# shellcheck source=dev-platform/tests/lib/installed.sh
+source "$module/tests/lib/installed.sh"
 # shellcheck source=dev-platform/tests/lib/live-lock.sh
 source "$module/tests/lib/live-lock.sh"
 
@@ -125,7 +125,7 @@ start_engine() {
   local command deadline=$((SECONDS + 15))
   rm -f "$runtime/autark8s-dev/engine.sock"
   command="umask 077; exec $(printf '%q ' systemd-socket-activate --now --listen="$runtime/autark8s-dev/engine.sock" --setenv=HOME --setenv=PATH \
-    --setenv=XDG_RUNTIME_DIR="$runtime" --setenv=XDG_STATE_HOME="$state/state" "$state/autark8s-dev-engined")"
+    --setenv=XDG_RUNTIME_DIR="$runtime" --setenv=XDG_STATE_HOME="$state/state" "$engined")"
   sg "$group" -c "$command" >>"$state/engine.log" 2>&1 &
   engine_pid=$!
   until [[ -S $runtime/autark8s-dev/engine.sock ]]; do
@@ -147,7 +147,7 @@ stop_engine() {
 # ca <command...>: runs the real CLI's ca command against the run's engine, started when it is not running.
 ca() {
   engine_runs || start_engine || return 1
-  XDG_RUNTIME_DIR=$runtime "$state/autark8s-dev" ca "$@"
+  XDG_RUNTIME_DIR=$runtime "$cli_bin" ca "$@"
 }
 
 # shown_new: whether `ca show` answers a root other than the one it printed last, and it is the one the anchor holds.
@@ -303,15 +303,10 @@ cleanup() {
   exec 1>&"$out" 2>&1
   [[ -z $server_pid ]] || kill "$server_pid" 2>/dev/null
   stop_engine
-  if $installed; then
-    say "removing the network daemon and every root it put in the store"
-    remove_daemon >/dev/null 2>&1 || say "the network daemon was not fully removed"
-  fi
   if (($(roots_held) > 0)); then
     say "removing the roots left in the store"
-    sudo rm -f "$anchors"/autark8s-dev-uid-* && sudo update-ca-trust extract
+    sudo "$netd" --remove-roots
   fi
-  remove_group
   sudo_fresh_stop
   [[ -z $runtime ]] || rm -rf "$runtime"
   rm -rf "$state/state"
@@ -336,26 +331,24 @@ for tool in go curl sg setpriv systemd-socket-activate trust "$CA_JAVA"; do
 done
 ! getent passwd "$second" >/dev/null || die "the user ID $second has an account: this run uses it as a second user with none"
 take_live_lock
-refuse_installed
-! compgen -G "$anchors/autark8s-dev-uid-*" >/dev/null || die "a root of the dev platform is already in the trust store: $(ls "$anchors"/autark8s-dev-uid-*)"
+require_installed
+! compgen -G "$anchors/autark8s-dev-uid-*" >/dev/null || die "a root of the dev platform is in the trust store, and this run ends by taking every one out: $(ls "$anchors"/autark8s-dev-uid-*)"
 
 mkdir -p "$state" || die "$state could not be made"
 rm -rf "$state/state" "$state/engine.log" "$state/ports"
 printf '127.0.0.1 x.ca-live.u%s.autark8s.internal x.ca-live.u%s.autark8s.internal example.com\n' "$(id -u)" "$second" >"$state/java-hosts"
 store_files >"$state/store-before" || die "the trust store could not be read"
-say "building the network daemon, the engine, the CLI and the helper"
-(cd "$module" && go build -o "$state/" ./cmd/autark8s-dev-netd ./cmd/autark8s-dev-engined ./cmd/autark8s-dev ./tests/ca-live/cahelper) || die "the build failed"
+say "building the helper"
+(cd "$module" && go build -o "$state/" ./tests/ca-live/cahelper) || die "the build failed"
 runtime=$(mktemp -d /tmp/ca-live.XXXXXX) || die "no temporary folder"
 chmod 0755 "$runtime" && mkdir -m 0700 "$runtime/autark8s-dev" && install -m 0755 "$state/cahelper" "$runtime/cahelper" || die "the runtime folder could not be made"
 
-say "sudo is needed to install the network daemon"
 sudo_fresh || die "sudo refused"
 exec {out}>&1
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-install_daemon || die "the network daemon was not installed"
-findings+=("the engine ran from sg with its own record and socket, not as an install: socket activation by systemd is not part of this proof")
+findings+=("the engine ran from sg with its own record and socket: socket activation by systemd is not part of this proof")
 
 say "ca show"
 check "ca show prints one root, and its anchor $(anchor_of "$(id -u)") holds it" anchor_is_shown
@@ -413,11 +406,11 @@ check "a request cut off leaves a root of the user while the engine holds none" 
 check "ca rm with no CA held takes it out of the store" ca rm
 check "the anchor is gone again" test ! -e "$(anchor_of "$(id -u)")"
 
-say "removing the dev platform"
+say "every root taken out"
 check "ca show makes a new CA" eval 'ca show >"$state/shown.pem" && cmp "$state/shown.pem" "$(anchor_of "$(id -u)")"'
 check "the second user's root is made again" as_second own
 check "the store holds both users' roots" test "$(roots_held)" = 2
-check "autark8s-dev-netd --remove-roots succeeds" sudo "$binary" --remove-roots
+check "autark8s-dev-netd --remove-roots succeeds" sudo "$netd" --remove-roots
 sed 's/^/      /' "$state/last.log"
 check "no anchor of the dev platform is left" test "$(roots_held)" = 0
 check "trust list lists no root of the dev platform after it" none_listed

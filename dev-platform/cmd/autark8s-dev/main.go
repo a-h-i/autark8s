@@ -1129,7 +1129,7 @@ func explain(err error, socket string) *protocol.Error {
 	}
 	switch unreached.Reason {
 	case protocol.SocketMissing:
-		return unavailable("the engine's socket %s does not exist: install the engine's user units as dev-platform/README.md says, then run: systemctl --user enable --now autark8s-dev-engined.socket", socket)
+		return unavailable("the engine's socket %s does not exist: install the dev platform as dev-platform/README.md says, then run: systemctl --user start autark8s-dev-engined.socket", socket)
 	case protocol.SocketDenied:
 		return unavailable("you may not open the engine's socket %s: it is open only to the user the engine runs as, so run autark8s-dev as that user, not with sudo", socket)
 	case protocol.SocketRefused:

@@ -8,6 +8,93 @@ Three parts exist:
 - **The engine, `autark8s-dev-engined`,** run as the user: it keeps the record of the user's namespaces, servers, vSwitches, services and CA, makes each namespace's network with no root, asks the network daemon for its link and for the user's root, and has systemd run each server's VM and each service's container.
 - **The CLI, `autark8s-dev`,** which operates the engine.
 
+## Install it
+
+On Fedora, for amd64, from the packages' repository:
+
+```sh
+sudo dnf config-manager addrepo --from-repofile=https://rpm.autark8s.org/fedora/autark8s.repo
+sudo dnf install autark8s-dev
+sudo gpasswd -a "$USER" autark8s-dev
+```
+
+Then log out of every session, or reboot: the engine has the groups your systemd user session started with. [The host design](../design/hosts.md) names the fingerprint to check when `dnf` asks to import the packages' key. From your next login on:
+
+```sh
+autark8s-dev namespace ls
+```
+
+- **The package turns on two sockets:** the network daemon's, and the engine's for every user. A user's first command starts their engine.
+- **The group `autark8s-dev` is the package's, its members are yours.** A member can make links to network namespaces of their own, have a root CA of their own trusted by the workstation, and remove both. Without the group, a request that needs the network daemon answers that you may not open its socket.
+- **Servers need KVM open to you** (`/dev/kvm`), as it is on Fedora.
+
+`journalctl --user -u autark8s-dev-engined.service` shows each request to your engine and how it ended, and `journalctl -u autark8s-dev-netd.service` each one to the network daemon, and who sent it.
+
+**When the network daemon's socket refuses every connection,** the daemon failed to start five times in a row, and systemd stopped the socket: `systemctl status autark8s-dev-netd.socket` says `failed`. Read why in the journal, fix it, then start the socket again:
+
+```sh
+journalctl -u autark8s-dev-netd.service -n 20
+sudo systemctl restart autark8s-dev-netd.socket
+```
+
+## A new version
+
+`sudo dnf upgrade` brings it, and nothing needs doing after it. It restarts the network daemon and each user's engine, if they run; the next request starts the new one.
+
+- **What runs goes on:** namespaces, their networks, servers and services are units of their own, and are not restarted. A server or a service has what a new version changed in it from its next start.
+- **A request under way is finished first,** for up to 90 seconds; one that takes longer is cut off, and can be repeated.
+- **A command can fail in the half second in which systemd restarts itself,** with `systemctl --user show: exit status 1`. Run it again.
+
+## Remove it
+
+Remove each namespace first, with `autark8s-dev namespace rm <name>`, which removes its services, servers and vSwitches, then the CA. Every user of the workstation does so for theirs:
+
+```sh
+autark8s-dev ca rm
+sudo dnf remove autark8s-dev
+```
+
+- **The package takes every user's root CA out of the system trust store,** and leaves nothing of the network daemon.
+- **What is yours stays:** your record, the group and its members, and a namespace you did not remove, which runs until your systemd session ends. Installed again, the dev platform finds them as they were; `autark8s-dev ca show` puts your root back in the store.
+
+To remove your record and the services' images too:
+
+```sh
+rm -r ~/.local/state/autark8s-dev
+podman image rm docker.io/internetsystemsconsortium/bind9@sha256:978201d91548ec63c3b1c1befd5e6a3c9fa127f79f9058fd82d8e3493fe90ce1
+```
+
+Where a namespace had an ACME service, also remove its image:
+
+```sh
+podman image rm docker.io/smallstep/step-ca@sha256:a2b17872915c193259b75a5474c398326f41bd199f0842093e52cf4182bc8270
+```
+
+Where a namespace had an S3 service, also remove its image:
+
+```sh
+podman image rm docker.io/rustfs/rustfs@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+```
+
+Where a namespace had an OIDC service, also remove its image:
+
+```sh
+podman image rm ghcr.io/navikt/mock-oauth2-server@sha256:67da92438a93d4a79d5b7104c3bca6c150a12c21d8f5de154269bec741a2d531
+```
+
+Where a namespace had a registry, also remove its image:
+
+```sh
+podman image rm ghcr.io/project-zot/zot@sha256:d8e106547699efc16c0267d7ff29efd7b17d93ecfc8c3b4d76437c2a690d9030
+```
+
+**A network no namespace names,** such as after the record was deleted while a namespace existed, stays until its unit is stopped or your systemd session ends. Stopping it takes the link, the servers and the services in it along:
+
+```sh
+systemctl --user list-units 'autark8s-dev-net-*'
+systemctl --user stop autark8s-dev-net-<namespace>.service
+```
+
 ## Run its tests
 
 ```sh
@@ -62,7 +149,8 @@ dev-platform/
 │   └── netdaemon.go             the network daemon's failures, as what to do next
 ├── systemd/                     the network daemon's system units, and the engine's user units
 └── tests/
-    ├── lib/                     what the live proofs share: the network daemon installed and removed, a namespace's network read and entered, the lock, the servers' image
+    ├── lib/                     what the live proofs share: the installed dev platform, a namespace's network read and entered, the lock, the servers' image
+    ├── with-lock                runs a command, such as an install and a proof, under the live proofs' lock
     ├── net-live/                the network daemon's proof on a real workstation
     ├── engine-live/             the engine's and the CLI's proof on a real workstation
     ├── acme-live/               the ACME service's proof on a real Fedora workstation
@@ -688,130 +776,59 @@ ssh root@198.51.100.10 'dev=$(grep -lx 02:00:00:00:00:01 /sys/class/net/*/addres
 - `--json` prints the engine's answer as it is, for scripts, and a failure as the engine's error body on stderr.
 - It exits 0 when done, 1 when the request failed, with what to do next, and 2 when it was called wrongly.
 
-## Install the engine
+## Build it from source
 
-On Linux with systemd, as yourself, after the network daemon (below). Servers also need KVM open to you (`/dev/kvm`), QEMU with `qemu-img` (Fedora: `qemu-kvm qemu-img`; Debian: `qemu-system-x86 qemu-utils`) and OVMF (Fedora: `edk2-ovmf`; Debian: `ovmf`). Namespaces need rootless Podman with pasta, nftables and util-linux (Fedora and Debian: `podman passt nftables util-linux`), on amd64. The engine reaches the network daemon with the groups your systemd user session started with. So, as with the `docker` group, after you join `autark8s-dev` start a new login session, or reboot, before the engine can reach the network daemon: until then a request that needs it answers that you may not open its socket.
+On Fedora, build the package from your checkout and install it over the one you have, whatever its version. It needs rootless Podman or Docker, and no Go:
+
+```sh
+packaging/build-unit --local fedora 45 autark8s-dev
+sudo dnf install ./packaging/autark8s-dev/build/local/fedora45/rpm/RPMS/x86_64/autark8s-dev-*.rpm
+```
+
+`dnf upgrade` replaces it once a version or release higher than the checkout's spec is published. `sudo dnf install autark8s-dev-<version>` puts a published one back.
+
+**On Debian and Ubuntu,** put the files where the package does. It needs Go at the version in `mise.toml`, systemd-resolved, and `iproute2 podman passt nftables util-linux qemu-system-x86 qemu-utils ovmf`:
 
 ```sh
 cd dev-platform
-go build -o ~/.local/bin/ ./cmd/autark8s-dev-engined ./cmd/autark8s-dev
-mkdir -p ~/.config/systemd/user
-install -m 0644 systemd/autark8s-dev-engined.socket systemd/autark8s-dev-engined.service ~/.config/systemd/user/
-systemctl --user daemon-reload
-systemctl --user enable --now autark8s-dev-engined.socket
-autark8s-dev namespace ls
-```
-
-**Where an earlier build of the dev platform is installed,** remove it first as its own README says, with its record: this engine refuses that record, and this network daemon does not know its networks.
-
-`journalctl --user -u autark8s-dev-engined.service` shows each request and how it ended.
-
-## Remove the engine
-
-Remove each namespace first, with `autark8s-dev namespace rm <name>`, which removes its services, servers and vSwitches, then the CA, then the rest:
-
-```sh
-autark8s-dev ca rm
-systemctl --user disable --now autark8s-dev-engined.socket
-rm ~/.config/systemd/user/autark8s-dev-engined.socket ~/.config/systemd/user/autark8s-dev-engined.service
-rm ~/.local/bin/autark8s-dev-engined ~/.local/bin/autark8s-dev
-systemctl --user daemon-reload
-rm -r ~/.local/state/autark8s-dev
-podman image rm docker.io/internetsystemsconsortium/bind9@sha256:978201d91548ec63c3b1c1befd5e6a3c9fa127f79f9058fd82d8e3493fe90ce1
-```
-
-Where a namespace had an ACME service, also remove its image:
-
-```sh
-podman image rm docker.io/smallstep/step-ca@sha256:a2b17872915c193259b75a5474c398326f41bd199f0842093e52cf4182bc8270
-```
-
-Where a namespace had an S3 service, also remove its image:
-
-```sh
-podman image rm docker.io/rustfs/rustfs@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
-```
-
-Where a namespace had an OIDC service, also remove its image:
-
-```sh
-podman image rm ghcr.io/navikt/mock-oauth2-server@sha256:67da92438a93d4a79d5b7104c3bca6c150a12c21d8f5de154269bec741a2d531
-```
-
-Where a namespace had a registry, also remove its image:
-
-```sh
-podman image rm ghcr.io/project-zot/zot@sha256:d8e106547699efc16c0267d7ff29efd7b17d93ecfc8c3b4d76437c2a690d9030
-```
-
-**A network no namespace names,** such as after the record was deleted while a namespace existed, stays until its unit is stopped or your systemd session ends. Stopping it takes the link, the servers and the services in it along:
-
-```sh
-systemctl --user list-units 'autark8s-dev-net-*'
-systemctl --user stop autark8s-dev-net-<namespace>.service
-```
-
-## Install the network daemon by hand
-
-On Linux with systemd, systemd-resolved and iproute2. Every step but the build needs root.
-
-1. Build the daemon, as yourself:
-
-   ```sh
-   cd dev-platform
-   go build -o autark8s-dev-netd ./cmd/autark8s-dev-netd
-   ```
-
-2. Make the group, and join it:
-
-   ```sh
-   sudo groupadd --system autark8s-dev
-   sudo usermod -aG autark8s-dev "$USER"
-   ```
-
-   The group reaches your shell at your next login. A member of the group can make links to network namespaces of their own, and remove them.
-
-3. Install the daemon and its units:
-
-   ```sh
-   sudo install -m 0755 autark8s-dev-netd /usr/local/bin/autark8s-dev-netd
-   sudo install -m 0644 systemd/autark8s-dev-netd.socket systemd/autark8s-dev-netd.service /etc/systemd/system/
-   sudo systemctl daemon-reload
-   sudo systemctl enable --now autark8s-dev-netd.socket
-   ```
-
-   On a workstation with SELinux, also run `sudo restorecon /usr/local/bin/autark8s-dev-netd`.
-
-4. Check it, after your next login:
-
-   ```sh
-   curl --unix-socket /run/autark8s-dev/net.sock -X DELETE -w '%{http_code}\n' http://autark8s-dev/v1/links/none
-   ```
-
-   It answers 204: you have no link of that name.
-
-`journalctl -u autark8s-dev-netd.service` shows each request, who sent it and how it ended.
-
-**When the socket refuses every connection,** the daemon failed to start five times in a row, and systemd stopped the socket: `systemctl status autark8s-dev-netd.socket` says `failed`. Read why in the journal, fix it, then start the socket again:
-
-```sh
-journalctl -u autark8s-dev-netd.service -n 20
-sudo systemctl restart autark8s-dev-netd.socket
-```
-
-## Remove the network daemon
-
-Remove each namespace first, with `autark8s-dev namespace rm <name>`, as its user. The first command removes every user's root CA from the system trust store, and names each:
-
-```sh
-sudo /usr/local/bin/autark8s-dev-netd --remove-roots
-sudo systemctl disable --now autark8s-dev-netd.socket
-sudo rm /etc/systemd/system/autark8s-dev-netd.socket /etc/systemd/system/autark8s-dev-netd.service /usr/local/bin/autark8s-dev-netd
+build=$(mktemp -d)
+go build -o "$build/" ./cmd/...
+sudo groupadd --system autark8s-dev
+sudo gpasswd -a "$USER" autark8s-dev
+sudo install -m 0755 "$build"/autark8s-dev* /usr/bin/
+sudo install -m 0644 systemd/autark8s-dev-netd.* /etc/systemd/system/
+sudo install -m 0644 systemd/autark8s-dev-engined.* /etc/systemd/user/
 sudo systemctl daemon-reload
-sudo groupdel autark8s-dev
+sudo systemctl enable --now autark8s-dev-netd.socket
+sudo systemctl --global enable autark8s-dev-engined.socket
 ```
 
-## Prove the network daemon on a workstation
+Then log out of every session, or reboot. To remove it, remove each namespace and the CA first, as above, then:
+
+```sh
+sudo systemctl --global disable autark8s-dev-engined.socket
+systemctl --user stop autark8s-dev-engined.socket autark8s-dev-engined.service
+sudo systemctl disable --now autark8s-dev-netd.socket
+sudo systemctl stop autark8s-dev-netd.service
+sudo autark8s-dev-netd --remove-roots
+sudo rm /etc/systemd/system/autark8s-dev-netd.* /etc/systemd/user/autark8s-dev-engined.* /usr/bin/autark8s-dev /usr/bin/autark8s-dev-netd /usr/bin/autark8s-dev-engined
+sudo systemctl daemon-reload
+```
+
+## Prove it on a workstation
+
+Each part has a live proof, below. They run on the installed dev platform, as yourself, and install and remove none of it: put the build to prove in place first. One proof runs at a time on a workstation, whoever starts it, and `with-lock` keeps your build in place from its install to the proof's end:
+
+```sh
+dev-platform/tests/with-lock bash -c 'sudo dnf install ./packaging/autark8s-dev/build/local/fedora45/rpm/RPMS/x86_64/autark8s-dev-*.rpm && dev-platform/tests/net-live/run'
+```
+
+- **Each says first which package it runs on,** and refuses when none is installed, when you are not in the group, when what it would make exists already, or while another proof holds the lock, which it names.
+- **At its end it removes the namespaces it made, and its root from the trust store,** and nothing else.
+- **`engine-live` runs on your own engine and record.** The proofs of the CA and the services run an engine of their own, with its record in `.cache/<proof>` and started with `sg autark8s-dev`; the services' stop yours while they run.
+- **Each one's header lists its checks,** and what it does not try.
+
+### Proof of the network daemon
 
 The Go tests run the daemon against a workstation in memory, and its `ip` commands in a private network namespace. They do not reach systemd-resolved, udev or a second user. This does:
 
@@ -819,11 +836,9 @@ The Go tests run the daemon against a workstation in memory, and its `ip` comman
 dev-platform/tests/net-live/run
 ```
 
-Run it as yourself. It calls `sudo` to install the daemon, to act as a second user (a numeric ID with no account), and to apply the workstation's own sysctl files again. It makes network namespaces of both users, has the daemon make a link to each, and checks what each link leads to and everything the daemon must refuse, a network namespace of another user's and one of root's among them. It ends a network namespace and checks that its link went with it, and removes everything, the daemon included. Its header lists the checks.
+It calls `sudo` to restart the daemon, to act as a second user (a numeric ID with no account), and to apply the workstation's own sysctl files again. It makes network namespaces of both users, has the daemon make a link to each, and checks what each link leads to and everything the daemon must refuse, a network namespace of another user's and one of root's among them. It ends a network namespace and checks that its link went with it, and removes everything it made.
 
-It refuses to run when a daemon is already installed, since it installs its own build and removes it at the end; `--replace` lets it. It also refuses while another live proof runs on the workstation, the engine's included, whoever started it, and names that run.
-
-## Prove the engine on a workstation
+### Proof of the engine
 
 The Go tests run the engine against a fake network daemon, on a real record in a temporary folder. This runs it with the real network daemon and the CLI:
 
@@ -831,9 +846,9 @@ The Go tests run the engine against a fake network daemon, on a real record in a
 dev-platform/tests/engine-live/run
 ```
 
-Run it as yourself. It calls `sudo` to install the network daemon, and to make the group `autark8s-dev` and add you to it when needed. When your systemd user session is in the group, it installs the engine's user units without root, and the engine's socket starts it. When it is not, as just after joining, it starts the engine itself with `sg autark8s-dev` on the same socket, and its result says that the run does not prove socket activation with the group. It creates two namespaces, removes one, restarts the engine, makes the other's network again after killing what holds it, then creates servers from a real image, reaches each over SSH and checks what it shows, checks that one reaches the internet and no port of the workstation, hangs one and resets it twice, stops and starts it, and makes its network again under it. It makes a vSwitch in each namespace on the same VLAN ID, attaches servers that tag the VLAN themselves, checks who reaches whom on it and that the two namespaces' VLANs are apart, checks that a server not attached reaches an address on the VLAN through the gateway but not on the VLAN itself, detaches and attaches one while it runs, stops and starts one, removes a vSwitch and a server, and removes everything it made. Along the way it checks each namespace's DNS service: the suffix and a zone under it resolved from the workstation and from servers through their gateway, signed and unsigned updates, the two namespaces kept apart, the service through an engine restart, a stop and a start and its network made again, and nothing of it left after removal. It pulls the DNS service's image first when it is missing, then runs the engine with its proxy set to a closed port, so every namespace is created without the registry. The image is the path in `SERVER_IMAGE`; without it, the run fetches Debian 13's generic cloud image into `.cache/host-vm/engine-live` (or under `$HOST_VM_CACHE`) and checks it against Debian's published SHA-512 sums. Its header lists the checks. It refuses to run when the network daemon, the engine or its record is already installed; `--replace` lets it. Like the network daemon's proof, it refuses while another live proof runs. `--br-netfilter` runs it with the kernel module `br_netfilter` loaded, as Kubernetes tools do.
+When your systemd user session is in the group, the engine's socket starts it. When it is not, as just after joining, the proof starts the engine itself with `sg autark8s-dev` on the same socket, and its result says that the run does not prove socket activation with the group. It creates two namespaces, removes one, restarts the engine, makes the other's network again after killing what holds it, then creates servers from a real image, reaches each over SSH and checks what it shows, checks that one reaches the internet and no port of the workstation, hangs one and resets it twice, stops and starts it, and makes its network again under it. It makes a vSwitch in each namespace on the same VLAN ID, attaches servers that tag the VLAN themselves, checks who reaches whom on it and that the two namespaces' VLANs are apart, checks that a server not attached reaches an address on the VLAN through the gateway but not on the VLAN itself, detaches and attaches one while it runs, stops and starts one, removes a vSwitch and a server, and removes everything it made. Along the way it checks each namespace's DNS service: the suffix and a zone under it resolved from the workstation and from servers through their gateway, signed and unsigned updates, the two namespaces kept apart, the service through an engine restart, a stop and a start and its network made again, and nothing of it left after removal. It pulls the DNS service's image first when it is missing, then runs the engine with its proxy set to a closed port, so every namespace is created without the registry. The image is the path in `SERVER_IMAGE`; without it, the run fetches Debian 13's generic cloud image into `.cache/host-vm/engine-live` (or under `$HOST_VM_CACHE`) and checks it against Debian's published SHA-512 sums. It refuses to run while you have a namespace. `--br-netfilter` runs it with the kernel module `br_netfilter` loaded, as Kubernetes tools do.
 
-## Prove the CA on a workstation
+### Proof of the CA
 
 The Go tests check the rule, the network daemon against a trust store in memory and in a temporary folder, and the engine against a fake network daemon. This proves it on a Fedora workstation's own trust store, with the real network daemon, an engine and the CLI:
 
@@ -841,7 +856,7 @@ The Go tests check the rule, the network daemon against a trust store in memory 
 dev-platform/tests/ca-live/run
 ```
 
-Run it as yourself. It calls `sudo` to install the network daemon, to make the group `autark8s-dev` and add you to it when needed, to send requests as a second user (a numeric ID with no account), and to take the root out of the store behind the engine. It runs its own engine, with its record in `.cache/ca-live` and its socket in a temporary folder, started with `sg autark8s-dev`. It writes into the workstation's trust store only roots the network daemon made, and removes every one it added, also when it is cut off; its result compares the store's anchors, bundles and Java keystore with those before it. It makes no network. It asks Java too, by default SDKMAN's (`CA_JAVA` names another), with a scratch trust store of the root alone. Its header lists the checks. It refuses to run when the network daemon is installed, or a root of the dev platform is in the store, and while another live proof runs.
+It calls `sudo` to send requests as a second user (a numeric ID with no account), and to take roots out of the store. Its engine's socket is in a temporary folder. It writes into the workstation's trust store only roots the network daemon made, and removes every one it added, also when it is cut off; its result compares the store's anchors, bundles and Java keystore with those before it. It makes no network. It asks Java too, by default SDKMAN's (`CA_JAVA` names another), with a scratch trust store of the root alone. It refuses to run while any user's root of the dev platform is in the store, since it ends by taking out every one.
 
 Debian's and Ubuntu's store, the spike's other clients (OpenTofu, git, Python, Podman) and each distribution's own JDK are proven in rootless Podman containers of `fedora:latest`, `debian:stable` and `ubuntu:latest`, with the network daemon's own code:
 
@@ -851,7 +866,7 @@ dev-platform/tests/ca-live/containers
 
 It changes nothing on the workstation, and removes the images it pulled. Both proofs also have OpenSSL, GnuTLS, Go, Java and, on Fedora, NSS verify leaves of the intermediate for other names and purposes, and list each gap above that they meet as a finding, not a failure.
 
-## Prove the registry on a workstation
+### Proof of the registry
 
 The Go tests run the engine against a stand-in for zot. This proves it on a Fedora workstation, with the real network daemon, zot, step-ca, BIND and the CLI:
 
@@ -859,9 +874,9 @@ The Go tests run the engine against a stand-in for zot. This proves it on a Fedo
 dev-platform/tests/registry-live/run
 ```
 
-Run it as yourself. It calls `sudo` and runs its own engine as `acme-live` does, with its record in `.cache/registry-live`, and also needs oras, flux and cosign, the platform's release tag in this clone, and the public registries. It makes two namespaces and a server, pushes the platform's artifacts as a release does and pulls them without a credential, pulls a small image through each mirror, again with nothing outside in reach, tries what must be refused, also as another user of the workstation, pulls over a slowed network, has zot drop what its rules say with the times shortened, restarts the service, and removes everything, the root in the trust store included. Its header lists the checks and what it does not try. `--replace`, the server's image and the lock are as for the others.
+It needs oras, flux and cosign, the platform's release tag in this clone, and the public registries. It makes two namespaces and a server, pushes the platform's artifacts as a release does and pulls them without a credential, pulls a small image through each mirror, again with nothing outside in reach, tries what must be refused, also as another user of the workstation, pulls over a slowed network, has zot drop what its rules say with the times shortened, restarts the service, and removes everything, the root in the trust store included. The server's image is the one `engine-live` takes.
 
-## Prove the S3 service on a workstation
+### Proof of the S3 service
 
 The Go tests run the engine against a stand-in for RustFS. This proves it on a Fedora workstation, with the real network daemon, RustFS, step-ca, BIND and the CLI:
 
@@ -869,9 +884,9 @@ The Go tests run the engine against a stand-in for RustFS. This proves it on a F
 dev-platform/tests/s3-live/run
 ```
 
-Run it as yourself. It calls `sudo` and runs its own engine as `acme-live` does, with its record in `.cache/s3-live`, and also needs OpenTofu and uv, which fetches the AWS CLI. It makes two namespaces and a server, reaches buckets by path and by name with curl, a Go program, the AWS CLI and OpenTofu, tries versioning, object lock and what must be refused, has another user ID of the workstation try the service's address, port, files and process, restarts the service, and removes everything, the root in the trust store included. Its header lists the checks and what it does not try. `--replace`, the server's image and the lock are as for the others.
+It needs OpenTofu and uv, which fetches the AWS CLI. It makes two namespaces and a server, reaches buckets by path and by name with curl, a Go program, the AWS CLI and OpenTofu, tries versioning, object lock and what must be refused, has another user ID of the workstation try the service's address, port, files and process, restarts the service, and removes everything, the root in the trust store included. The server's image is the one `engine-live` takes.
 
-## Prove the OIDC service on a workstation
+### Proof of the OIDC service
 
 The Go tests run the engine against a stand-in for mock-oauth2-server. This proves it on a Fedora workstation, with the real network daemon, mock-oauth2-server, step-ca, BIND and the CLI:
 
@@ -879,9 +894,9 @@ The Go tests run the engine against a stand-in for mock-oauth2-server. This prov
 dev-platform/tests/oidc-live/run
 ```
 
-Run it as yourself. It calls `sudo` and runs its own engine as `acme-live` does, with its record in `.cache/oidc-live`. It makes two namespaces and a server, signs three users in by the code flow with PKCE, with a program playing the browser, and holds each token to its claims, the key set and the engine's own key. It tries what the issuer refuses, has another user ID of the workstation try the service's port, files and process, restarts the service, and removes everything, the root in the trust store included. Its header lists the checks and what it does not try. `--replace`, the server's image and the lock are as for the others.
+It makes two namespaces and a server, signs three users in by the code flow with PKCE, with a program playing the browser, and holds each token to its claims, the key set and the engine's own key. It tries what the issuer refuses, has another user ID of the workstation try the service's port, files and process, restarts the service, and removes everything, the root in the trust store included. The server's image is the one `engine-live` takes.
 
-## Prove the ACME service on a workstation
+### Proof of the ACME service
 
 The Go tests run the engine against a stand-in for step-ca, and its ACME client against a small ACME server and DNS server of their own. This proves it on a Fedora workstation, with the real network daemon, step-ca, BIND and the CLI:
 
@@ -889,4 +904,4 @@ The Go tests run the engine against a stand-in for step-ca, and its ACME client 
 dev-platform/tests/acme-live/run
 ```
 
-Run it as yourself. It calls `sudo` to install the network daemon, and to make the group `autark8s-dev` and add you to it when needed. It runs its own engine, with its record in `.cache/acme-live`, started with `sg autark8s-dev` on the engine's socket. It makes two namespaces and a server, gets certificates with an ACME client and with the engine's own code, has curl and a Go program accept them through the system trust store alone, tries what must be refused, has another user ID of the workstation try to answer the ACME service's lookups, to receive what is sent to the DNS service and to enter the network, restarts each service, and removes everything, the root in the trust store included. Its header lists the checks and what it does not try. It refuses to run when the network daemon is installed; `--replace` lets it. The server's image is the one `engine-live` takes. Like the others, it refuses while another live proof runs.
+It makes two namespaces and a server, gets certificates with an ACME client and with the engine's own code, has curl and a Go program accept them through the system trust store alone, tries what must be refused, has another user ID of the workstation try to answer the ACME service's lookups, to receive what is sent to the DNS service and to enter the network, restarts each service, and removes everything, the root in the trust store included. The server's image is the one `engine-live` takes.

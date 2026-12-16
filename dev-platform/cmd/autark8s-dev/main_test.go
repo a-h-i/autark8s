@@ -129,7 +129,7 @@ func TestAnErrorPrintsTheEnginesMessage(t *testing.T) {
 func TestWithoutTheEngineItSaysHowToInstallIt(t *testing.T) {
 	fakeEngine(t, nil)
 	status, _, stderr := cli("namespace", "ls")
-	if status != 1 || !strings.Contains(stderr, "systemctl --user enable --now autark8s-dev-engined.socket") {
+	if status != 1 || !strings.Contains(stderr, "systemctl --user start autark8s-dev-engined.socket") {
 		t.Fatalf("exit %d: %q", status, stderr)
 	}
 }

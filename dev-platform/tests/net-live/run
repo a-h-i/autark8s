@@ -3,11 +3,10 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Usage: dev-platform/tests/net-live/run [--replace]
+# Usage: dev-platform/tests/net-live/run
 #
 # Proves autark8s-dev-netd on this workstation, without the engine: the links it makes between the workstation and
-# network namespaces of two users. Run it as yourself, not as root: it calls `sudo` to install and remove the daemon,
-# to be the second user, the user ID 4242 with the daemon's group, and to apply the workstation's own sysctl files
+# network namespaces of two users. Run it as yourself, not as root: it calls `sudo` to restart the daemon, to be the second user, the user ID 4242 with the daemon's group, and to apply the workstation's own sysctl files
 # again. It makes a network namespace in Podman's user namespace, as the engine does, with a gateway and a DNS stub in
 # it, and one of the second user's, and checks:
 #
@@ -31,25 +30,19 @@
 #   with another network namespace it moves there
 # - the last link removed leaves nothing, and removing one that is not there is answered as done
 #
-# It ends by removing the daemon, and the group if it made it. It refuses to run over an installed daemon, which it
-# would replace and remove; `--replace` lets it. While another live proof runs on the workstation, it says who holds the
-# lock in dev-platform/tests/lib/live-lock.sh and ends before it changes anything. It needs Go, curl, jq, Podman,
+# It runs on the installed dev platform, and installs and removes none of it: put the build to prove in place first, and
+# hold the lock from then on with dev-platform/tests/with-lock. It ends before it changes anything when a namespace is on
+# the workstation, or when another live proof holds the lock. It needs Go, curl, jq, Podman,
 # Python, nsenter, setpriv, nstat and systemd-resolved. Its files are in `.cache/net-live`.
 set -uo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 module=$(cd -- "$here/../.." && pwd -P)
 root=$(cd -- "$module/.." && pwd -P)
 
-replace=false
-for option in "$@"; do
-  case $option in
-    --replace) replace=true ;;
-    *)
-      echo "usage: dev-platform/tests/net-live/run [--replace]" >&2
-      exit 2
-      ;;
-  esac
-done
+[[ $# -eq 0 ]] || {
+  echo "usage: dev-platform/tests/net-live/run" >&2
+  exit 2
+}
 
 name="net-live"
 other=4242
@@ -68,8 +61,8 @@ die() {
   exit 1
 }
 
-# shellcheck source=dev-platform/tests/lib/netd.sh
-source "$module/tests/lib/netd.sh"
+# shellcheck source=dev-platform/tests/lib/installed.sh
+source "$module/tests/lib/installed.sh"
 # shellcheck source=dev-platform/tests/lib/inside.sh
 source "$module/tests/lib/inside.sh"
 # shellcheck source=dev-platform/tests/lib/live-lock.sh
@@ -292,9 +285,6 @@ link_gone() {
 left_behind() {
   local file
   ip -brief link show | awk '/^a8s/ { print "link " $1 }'
-  for file in "$binary" "$units/autark8s-dev-netd.socket" "$units/autark8s-dev-netd.service"; do
-    if [[ -e $file ]]; then echo "$file"; fi
-  done
   for file in $mine $theirs $spare $stub; do
     if [[ -e /proc/$file ]]; then echo "process $file"; fi
   done
@@ -304,17 +294,13 @@ cleanup() {
   local status=$? pid left
   set +e
   trap '' INT TERM
-  if $installed; then
-    as_member curl --silent --unix-socket "$socket" -X DELETE "http://autark8s-dev/v1/links/$name" >/dev/null
-    as_other curl --silent --unix-socket "$socket" -X DELETE "http://autark8s-dev/v1/links/$name" >/dev/null
-  fi
+  as_member curl --silent --unix-socket "$socket" -X DELETE "http://autark8s-dev/v1/links/$name" >/dev/null
+  as_other curl --silent --unix-socket "$socket" -X DELETE "http://autark8s-dev/v1/links/$name" >/dev/null
   [[ -z $stub ]] || kill "$stub" 2>/dev/null
   for pid in $mine $spare; do kill "$pid" 2>/dev/null; done
   if [[ -n $theirs ]]; then sudo kill "$theirs" 2>/dev/null; fi
   sudo ip netns delete "$name-root" 2>/dev/null
   sleep 1
-  if $installed; then remove_daemon >"$state/remove.log" 2>&1 || say "the daemon was not fully removed: $(cat "$state/remove.log")"; fi
-  remove_group
   [[ -z $tools ]] || rm -rf "$tools"
   rm -f "$state"/pid.*
   left=$(left_behind)
@@ -334,19 +320,17 @@ systemctl is-active --quiet systemd-resolved || die "systemd-resolved is not run
 ! getent passwd "$other" >/dev/null || die "the user ID $other, the proof's second user, is a user of this workstation"
 take_live_lock
 ! compgen -G '/sys/class/net/a8s*' >/dev/null || die "interfaces of the dev platform exist: remove their namespaces first"
-$replace || refuse_installed
+require_installed
 
 mkdir -p "$state"
 tools=$(mktemp -d) && chmod 0755 "$tools" || die "no folder for the second user's programs"
-say "building the daemon, the DNS stub and the linker"
-(cd "$module" && go build -o "$state/autark8s-dev-netd" ./cmd/autark8s-dev-netd && go build -o "$tools/" ./tests/net-live/dnsstub ./tests/net-live/linker) \
+say "building the DNS stub and the linker"
+(cd "$module" && go build -o "$tools/" ./tests/net-live/dnsstub ./tests/net-live/linker) \
   || die "the build failed"
-say "sudo is needed to install the daemon"
 sudo_fresh || die "sudo refused"
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-install_daemon || die "the daemon was not installed"
 mine=$(hold_mine) && theirs=$(hold_theirs) || die "the network namespaces were not made"
 
 say "a link"
