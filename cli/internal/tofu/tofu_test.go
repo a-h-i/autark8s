@@ -25,15 +25,18 @@ func write(t *testing.T, path, text string, mode os.FileMode) {
 	}
 }
 
-// project has the cluster c's root, with a sops that answers each key with its name, or fails once broken exists.
-func project(t *testing.T) (root, broken string) {
+// newProject has the cluster c with its root, and the adopter's root dns, with a sops that answers each key with its name, or fails once broken exists.
+func newProject(t *testing.T) (root, broken string) {
 	t.Helper()
 	if runtime.GOOS != "linux" {
 		t.Skip("findmnt is Linux's")
 	}
 	root, bin := t.TempDir(), t.TempDir()
 	broken = filepath.Join(t.TempDir(), "broken")
-	write(t, filepath.Join(root, "tofu", "clusters", "c", "state.sops.yaml"), "passphrase: ENC[x]\n", 0o644)
+	write(t, filepath.Join(root, "autark8s.yaml"), "clusters: { c: { age_key: age1c } }\n", 0o644)
+	for _, r := range []string{"clusters/c", "dns"} {
+		write(t, filepath.Join(root, "tofu", r, "state.sops.yaml"), "passphrase: ENC[x]\n", 0o644)
+	}
 	write(t, filepath.Join(bin, "findmnt"), "#!/bin/sh\necho tmpfs\n", 0o755)
 	write(t, filepath.Join(bin, "sops"), "#!/bin/sh\n[ ! -e "+broken+" ] || { echo 'no key' >&2; exit 1; }\nprintf 'stub-%s' \"$3\" | tr -d '[]\"'\n", 0o755)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -52,8 +55,8 @@ func variables(r Root) map[string]string {
 }
 
 func TestStateAndPlansAreEncryptedWithTheRootsPassphrase(t *testing.T) {
-	root, _ := project(t)
-	r, err := Open(context.Background(), tool.For(root), "c")
+	root, _ := newProject(t)
+	r, err := Open(context.Background(), tool.For(root), "clusters/c")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,9 +73,9 @@ func TestStateAndPlansAreEncryptedWithTheRootsPassphrase(t *testing.T) {
 }
 
 func TestTheBucketsCredentialsComeFromTheRoot(t *testing.T) {
-	root, _ := project(t)
+	root, _ := newProject(t)
 	write(t, filepath.Join(root, "tofu", "clusters", "c", "backend.sops.yaml"), "access_key_id: ENC[x]\n", 0o644)
-	r, err := Open(context.Background(), tool.For(root), "c")
+	r, err := Open(context.Background(), tool.For(root), "clusters/c")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,13 +84,79 @@ func TestTheBucketsCredentialsComeFromTheRoot(t *testing.T) {
 	}
 }
 
-func TestOpenNamesTheMissingRootAndTheFileItCantDecrypt(t *testing.T) {
-	root, broken := project(t)
-	if _, err := Open(context.Background(), tool.For(root), "nowhere"); err == nil || err.Error() != "no root module for nowhere: tofu/clusters/nowhere" {
-		t.Errorf("got %v", err)
+func TestAnAdoptersRootGetsItsEncryptionAndNothingOfACluster(t *testing.T) {
+	root, _ := newProject(t)
+	t.Setenv("XDG_RUNTIME_DIR", "")
+	r, err := Open(context.Background(), tool.For(root), "dns")
+	if err != nil {
+		t.Fatal(err)
 	}
+	if r, err = r.WithCertificate(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	vars := variables(r)
+	if !strings.Contains(vars["TF_ENCRYPTION"], `passphrase = "stub-passphrase"`) {
+		t.Errorf("TF_ENCRYPTION %s", vars["TF_ENCRYPTION"])
+	}
+	for _, name := range []string{"TF_VAR_talos_client", "TF_VAR_build_dir"} {
+		if _, set := vars[name]; set {
+			t.Errorf("%s is set", name)
+		}
+	}
+}
+
+func TestAPassphraseCantChangeTheEncryptionsSettings(t *testing.T) {
+	root, _ := newProject(t)
+	bin := t.TempDir()
+	write(t, filepath.Join(bin, "sops"), "#!/bin/sh\ncat <<'END'\na\"b\\c${d}%{e}\nEND\n", 0o755)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	r, err := Open(context.Background(), tool.For(root), "dns")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := variables(r)["TF_ENCRYPTION"]; !strings.Contains(e, `passphrase = "a\"b\\c\u0024{d}\u0025{e}\n"`) {
+		t.Errorf("TF_ENCRYPTION %s", e)
+	}
+}
+
+func TestOpenRefusesWhatIsNoRootOfTheProject(t *testing.T) {
+	root, broken := newProject(t)
+	outside := t.TempDir()
+	for _, dir := range []string{outside, filepath.Join(root, "ansible"), filepath.Join(root, "tofu", "modules", "cluster")} {
+		write(t, filepath.Join(dir, "state.sops.yaml"), "passphrase: ENC[x]\n", 0o644)
+	}
+	write(t, filepath.Join(root, "tofu", "bare", "main.tf"), "", 0o644)
+	for link, target := range map[string]string{"away": outside, "linked": filepath.Join(root, "tofu", "modules", "cluster")} {
+		if err := os.Symlink(target, filepath.Join(root, "tofu", link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A refusal comes before anything is decrypted.
 	write(t, broken, "", 0o644)
-	if _, err := Open(context.Background(), tool.For(root), "c"); err == nil || !strings.Contains(err.Error(), "tofu/clusters/c/state.sops.yaml") {
+	for name, says := range map[string]string{
+		"../ansible":                       "not a folder under tofu/",
+		"dns/../../ansible":                "not a folder under tofu/",
+		filepath.Join(root, "tofu", "dns"): "not a folder under tofu/",
+		".":                                "not a folder under tofu/",
+		"":                                 "not a folder under tofu/",
+		"away":                             "not a folder under tofu/",
+		"modules":                          "holds modules, not roots",
+		"modules/cluster":                  "holds modules, not roots",
+		"dns/../modules/cluster":           "holds modules, not roots",
+		"linked":                           "holds modules, not roots",
+		"nowhere":                          "no root module: tofu/nowhere",
+		"bare":                             "`autark8s-secret-skeleton tofu/bare/state.sops.yaml passphrase`",
+	} {
+		if _, err := Open(context.Background(), tool.For(root), name); err == nil || !strings.Contains(err.Error(), says) {
+			t.Errorf("%q: got %v, want %q", name, err, says)
+		}
+	}
+}
+
+func TestOpenNamesTheFileItCantDecrypt(t *testing.T) {
+	root, broken := newProject(t)
+	write(t, broken, "", 0o644)
+	if _, err := Open(context.Background(), tool.For(root), "clusters/c"); err == nil || !strings.Contains(err.Error(), "tofu/clusters/c/state.sops.yaml") {
 		t.Errorf("got %v", err)
 	}
 }

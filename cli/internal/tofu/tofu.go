@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Package tofu runs OpenTofu in a cluster's root module, with the encryption and credentials its state needs.
+// Package tofu runs OpenTofu in a project's root modules, with the encryption and credentials their state needs.
 package tofu
 
 import (
@@ -16,9 +16,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 
 	"github.com/a-h-i/autark8s/cli/internal/access"
+	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/secrets"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
@@ -28,27 +30,62 @@ import (
 //go:embed encryption.tmpl
 var encryption string
 
-// Root is a cluster's root module, ready to run.
+// passphraseEscape writes a passphrase so that the encryption's quoted string reads it back as it is.
+var passphraseEscape = strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`, "\r", `\r`, "$", `\u0024`, "%", `\u0025`)
+
+// Root is a root module of the project, ready to run.
 type Root struct {
 	// Rel is the module's folder, relative to the project's root.
 	Rel string
 
-	env     tool.Env
+	env tool.Env
+	// cluster is the cluster the root builds, or "".
 	cluster string
 }
 
-// Open decrypts what the cluster's state needs: its passphrase, and the bucket's credentials when the root has them.
-func Open(ctx context.Context, env tool.Env, cluster string) (Root, error) {
-	r := Root{Rel: "tofu/clusters/" + cluster, env: env, cluster: cluster}
-	if info, err := os.Stat(filepath.Join(env.Root(), r.Rel)); err != nil || !info.IsDir() {
-		return r, fmt.Errorf("no root module for %s: %s", cluster, r.Rel)
-	}
-	passphrase, err := secrets.Value(ctx, env, r.Rel+"/state.sops.yaml", "passphrase")
+// Open decrypts what the state of root, a folder under tofu/, needs. A root of a cluster in the project file is opened as that cluster's.
+func Open(ctx context.Context, env tool.Env, root string) (Root, error) {
+	r, err := open(ctx, env, root)
 	if err != nil {
 		return r, err
 	}
-	r.env = r.env.With("TF_ENCRYPTION", fmt.Sprintf(encryption, passphrase))
-	backend := r.Rel + "/backend.sops.yaml"
+	settings, err := project.ReadSettings(env.Root())
+	if err != nil {
+		return r, err
+	}
+	cluster, under := strings.CutPrefix(r.Rel, "tofu/clusters/")
+	if _, known := settings.Clusters[cluster]; !under || !known {
+		return r, nil
+	}
+	return r.of(ctx, cluster)
+}
+
+// OpenCluster opens the root of a cluster, with the build folder its modules write to.
+func OpenCluster(ctx context.Context, env tool.Env, cluster string) (Root, error) {
+	r, err := open(ctx, env, "clusters/"+cluster)
+	if err != nil {
+		return r, err
+	}
+	return r.of(ctx, cluster)
+}
+
+// open decrypts the root's passphrase, and the bucket's credentials when the root has them.
+func open(ctx context.Context, env tool.Env, root string) (Root, error) {
+	rel, err := locate(env.Root(), root)
+	r := Root{Rel: rel, env: env}
+	if err != nil {
+		return r, err
+	}
+	state := rel + "/state.sops.yaml"
+	if _, err := os.Stat(filepath.Join(env.Root(), state)); errors.Is(err, os.ErrNotExist) {
+		return r, fmt.Errorf("%s has no state.sops.yaml, whose passphrase encrypts its state: make it with `autark8s-secret-skeleton %s passphrase`, then fill it in", rel, state)
+	}
+	passphrase, err := secrets.Value(ctx, env, state, "passphrase")
+	if err != nil {
+		return r, err
+	}
+	r.env = r.env.With("TF_ENCRYPTION", fmt.Sprintf(encryption, passphraseEscape.Replace(string(passphrase))))
+	backend := rel + "/backend.sops.yaml"
 	if _, err := os.Stat(filepath.Join(env.Root(), backend)); err == nil {
 		for variable, key := range map[string]string{"AWS_ACCESS_KEY_ID": "access_key_id", "AWS_SECRET_ACCESS_KEY": "secret_access_key"} {
 			value, err := secrets.Value(ctx, env, backend, key)
@@ -58,7 +95,52 @@ func Open(ctx context.Context, env tool.Env, cluster string) (Root, error) {
 			r.env = r.env.With(variable, string(value))
 		}
 	}
-	dir, err := access.RuntimeDir(ctx, env, cluster)
+	return r, nil
+}
+
+// locate returns the folder of root relative to the project, links resolved, once it knows it is a root under tofu/.
+func locate(projectRoot, root string) (string, error) {
+	if err := checkRoot(root, root); err != nil {
+		return "", err
+	}
+	missing := fmt.Errorf("no root module: tofu/%s", filepath.ToSlash(filepath.Clean(root)))
+	base, err := filepath.EvalSymlinks(filepath.Join(projectRoot, "tofu"))
+	if errors.Is(err, os.ErrNotExist) {
+		return "", missing
+	} else if err != nil {
+		return "", err
+	}
+	dir, err := filepath.EvalSymlinks(filepath.Join(base, root))
+	if errors.Is(err, os.ErrNotExist) {
+		return "", missing
+	} else if err != nil {
+		return "", err
+	}
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		return "", missing
+	}
+	rel, err := filepath.Rel(base, dir)
+	if err != nil {
+		return "", err
+	}
+	return "tofu/" + filepath.ToSlash(rel), checkRoot(root, rel)
+}
+
+// checkRoot refuses rel, the folder that root names relative to tofu/, when no root can be there.
+func checkRoot(root, rel string) error {
+	rel = filepath.Clean(rel)
+	if !filepath.IsLocal(rel) || rel == "." {
+		return fmt.Errorf("%q is not a folder under tofu/: name a root by its path from there, such as clusters/ci", root)
+	}
+	if first, _, _ := strings.Cut(filepath.ToSlash(rel), "/"); first == "modules" {
+		return fmt.Errorf("%q is in tofu/modules, which holds modules, not roots", root)
+	}
+	return nil
+}
+
+// of makes r the cluster's root, with the build folder its modules write to.
+func (r Root) of(ctx context.Context, cluster string) (Root, error) {
+	dir, err := access.RuntimeDir(ctx, r.env, cluster)
 	if err != nil {
 		return r, err
 	}
@@ -66,7 +148,7 @@ func Open(ctx context.Context, env tool.Env, cluster string) (Root, error) {
 	if err := os.MkdirAll(build, 0o700); err != nil {
 		return r, err
 	}
-	r.env = r.env.With("TF_VAR_build_dir", build)
+	r.cluster, r.env = cluster, r.env.With("TF_VAR_build_dir", build)
 	return r, nil
 }
 
@@ -75,8 +157,11 @@ func NeedsCertificate(command string) bool {
 	return !slices.Contains([]string{"init", "fmt", "validate", "version", "providers", "state", "output", "show"}, command)
 }
 
-// WithCertificate returns the root with a fresh Talos client certificate, valid two hours.
+// WithCertificate returns a cluster's root with a fresh Talos client certificate, valid two hours, and any other root as it is.
 func (r Root) WithCertificate(ctx context.Context) (Root, error) {
+	if r.cluster == "" {
+		return r, nil
+	}
 	c, err := access.Mint(ctx, r.env, r.cluster, access.AdminRole, 2)
 	if err != nil {
 		return r, err

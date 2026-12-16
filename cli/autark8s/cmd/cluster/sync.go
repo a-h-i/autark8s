@@ -38,7 +38,7 @@ func syncCommand() *cobra.Command {
 		Example: "  autark8s cluster sync ci\n  autark8s cluster sync ci --apply\n  autark8s cluster sync ci --check",
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			defer interruptible(cmd)()
+			defer interact.Interruptible(cmd)()
 			cluster, err := clusterName(cmd, args)
 			if err != nil {
 				return err
@@ -129,7 +129,7 @@ func (s sync) run() error {
 		nameRemoval(s.cmd, s.cluster)
 	}
 
-	root, err := tofu.Open(ctx, s.env, s.cluster)
+	root, err := tofu.OpenCluster(ctx, s.env, s.cluster)
 	if err != nil {
 		return s.withoutPlan(err)
 	}

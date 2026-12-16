@@ -30,6 +30,7 @@ cli/
 │       │   ├── cluster_topology.go
 │       │   ├── cluster_tofu.go
 │       │   └── vswitch.go
+│       ├── tofu/                the tofu command, in a folder because `cluster tofu` runs it too
 │       ├── flags/               the flags every command shares
 │       └── report/              prints the files a command wrote, relative to the project's root
 ├── gendocs/                    writes docs/cli/autark8s.md from the commands' help: `mise run cli-docs`

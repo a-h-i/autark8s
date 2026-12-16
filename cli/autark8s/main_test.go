@@ -73,7 +73,7 @@ func run(t *testing.T, root string, stubs map[string]string, args ...string) (in
 func project(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	write(t, filepath.Join(root, "autark8s.yaml"), "observability: { base_remote_url: https://ingest.example.com/acme }\n", 0o644)
+	write(t, filepath.Join(root, "autark8s.yaml"), "observability: { base_remote_url: https://ingest.example.com/acme }\nclusters: { c: { age_key: age1c } }\n", 0o644)
 	write(t, filepath.Join(root, "topology", "hosts", "a.yaml"), "{}\n", 0o644)
 	write(t, filepath.Join(root, "ansible", "inventory", "host_vars", "a.sops.yaml"), "{}\n", 0o644)
 	write(t, filepath.Join(root, "topology", "clusters", "c.yaml"), "name: c\nid: 1\napi_hostname: api.c.example\nnode_pools: { cp: { role: controlplane, nodes: { n: { ip_last_octet: 10 } } } }\n", 0o644)
@@ -104,13 +104,44 @@ func TestAToolThatFailsInsideACommandIsNamed(t *testing.T) {
 	}
 }
 
-func TestClusterTofuExitsWithTofusCode(t *testing.T) {
+func TestTofuAndClusterTofuRunTheSameTofu(t *testing.T) {
+	root, record := project(t), filepath.Join(t.TempDir(), "record")
+	write(t, filepath.Join(root, "tofu", "clusters", "c", "backend.sops.yaml"), "{}\n", 0o644)
 	stubs := clusterStubs()
-	stubs["tofu"] = `echo "$*" >&2; exit 2`
+	stubs["tofu"] = `{ printf '%s\n' "$@"; env | grep -E '^(TF_|AWS_)' | sort; } >` + record + `; exit 2`
+	ran := func(args ...string) string {
+		t.Helper()
+		cmd, runtimeDir := command(t, root, stubs, append(args, "--", "plan", "-detailed-exitcode")...)
+		out, _ := cmd.CombinedOutput()
+		if code := cmd.ProcessState.ExitCode(); code != 2 {
+			t.Fatalf("exit %d: %s", code, out)
+		}
+		raw, err := os.ReadFile(record)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.ReplaceAll(string(raw), runtimeDir, "RUNTIME")
+	}
+	byRoot, byCluster := ran("tofu", "clusters/c"), ran("cluster", "tofu", "c")
+	if byRoot != byCluster {
+		t.Errorf("autark8s tofu ran\n%s\ncluster tofu ran\n%s", byRoot, byCluster)
+	}
+	for _, want := range []string{"-chdir=" + root + "/tofu/clusters/c\nplan\n-detailed-exitcode\n", "TF_ENCRYPTION=", "AWS_ACCESS_KEY_ID=eA==\n", "TF_VAR_build_dir=RUNTIME/", "TF_VAR_talos_client={"} {
+		if !strings.Contains(byRoot, want) {
+			t.Errorf("%q is not in what tofu got:\n%s", want, byRoot)
+		}
+	}
+}
+
+func TestARefusedRootNeverReachesTofu(t *testing.T) {
 	root := project(t)
-	code, stderr := run(t, root, stubs, "cluster", "tofu", "c", "--", "plan", "-detailed-exitcode")
-	if want := "-chdir=" + root + "/tofu/clusters/c plan -detailed-exitcode\n"; code != 2 || stderr != want {
-		t.Errorf("exit %d, stderr %q, want 2 and %q", code, stderr, want)
+	write(t, filepath.Join(root, "tofu", "dns", "main.tf"), "", 0o644)
+	stubs := clusterStubs()
+	stubs["tofu"] = "echo tofu ran >&2"
+	for _, name := range []string{"dns", "modules", "../topology", filepath.Join(root, "tofu", "clusters", "c")} {
+		if code, stderr := run(t, root, stubs, "tofu", name, "--", "version"); code != 1 || !strings.HasPrefix(stderr, "autark8s: ") || strings.Contains(stderr, "tofu ran") {
+			t.Errorf("%s: exit %d, stderr %q", name, code, stderr)
+		}
 	}
 }
 

@@ -1,0 +1,61 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Package tofu holds the tofu command, and the run that cluster tofu shares with it.
+package tofu
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
+	"github.com/a-h-i/autark8s/cli/internal/tofu"
+	"github.com/a-h-i/autark8s/cli/internal/tool"
+)
+
+// Command returns the tofu command.
+func Command() *cobra.Command {
+	return &cobra.Command{
+		Use:   "tofu <root> -- <tofu args>...",
+		Short: "Run OpenTofu in one of the project's roots",
+		Long: "Runs `tofu` in `tofu/<root>`, one of your own roots or a cluster's, with what its state needs:\n\n" +
+			"- its state and plans encrypted with the passphrase in the root's `state.sops.yaml`, without which the command refuses to run;\n" +
+			"- the state bucket's credentials from the root's `backend.sops.yaml`, when it has one;\n" +
+			"- for `clusters/<cluster>`, a cluster in `autark8s.yaml`, a Talos client certificate, valid 2 hours, made for the run.\n\n" +
+			"The arguments after `--` are tofu's, and a path in them is relative to the root's folder. Run `-- init` first in a new root. It exits with tofu's own code.",
+		Example: "  autark8s tofu dns -- init\n  autark8s tofu dns -- plan\n  autark8s tofu clusters/ci -- state list",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return Run(cmd, args, func(root string) string { return root })
+		},
+	}
+}
+
+// Run replaces the process with tofu in the root that rootOf gives for the first of args, with the rest, which follow a --.
+func Run(cmd *cobra.Command, args []string, rootOf func(name string) string) error {
+	if cmd.ArgsLenAtDash() != 1 || len(args) < 2 {
+		return fmt.Errorf("usage: %s", strings.TrimSuffix(cmd.UseLine(), " [flags]"))
+	}
+	root, err := open(cmd, rootOf(args[0]), tofu.NeedsCertificate(args[1]))
+	if err != nil {
+		return err
+	}
+	return root.Exec(args[1:]...)
+}
+
+// open opens the root, with a Talos certificate when the tofu command needs one.
+func open(cmd *cobra.Command, root string, certificate bool) (tofu.Root, error) {
+	defer interact.Interruptible(cmd)()
+	projectRoot, err := flags.ProjectRoot(cmd)
+	if err != nil {
+		return tofu.Root{}, err
+	}
+	r, err := tofu.Open(cmd.Context(), tool.For(projectRoot), root)
+	if err != nil || !certificate {
+		return r, err
+	}
+	return r.WithCertificate(cmd.Context())
+}
