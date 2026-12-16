@@ -85,23 +85,26 @@ func TestTheBucketsCredentialsComeFromTheRoot(t *testing.T) {
 	}
 }
 
-func TestAnAdoptersRootGetsItsEncryptionAndNothingOfACluster(t *testing.T) {
+func TestARootOfNoClusterGetsItsEncryptionAndNothingOfACluster(t *testing.T) {
 	root, _ := newProject(t)
+	write(t, filepath.Join(root, "tofu", "clusters", "gone", "state.sops.yaml"), "passphrase: ENC[x]\n", 0o644)
 	t.Setenv("XDG_RUNTIME_DIR", "")
-	r, err := Open(context.Background(), tool.For(root), "dns")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if r, err = r.WithCertificate(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	vars := variables(r)
-	if !strings.Contains(vars["TF_ENCRYPTION"], `passphrase = "stub-passphrase"`) {
-		t.Errorf("TF_ENCRYPTION %s", vars["TF_ENCRYPTION"])
-	}
-	for _, name := range []string{"TF_VAR_talos_client", "TF_VAR_build_dir"} {
-		if _, set := vars[name]; set {
-			t.Errorf("%s is set", name)
+	for _, name := range []string{"dns", "clusters/gone"} {
+		r, err := Open(context.Background(), tool.For(root), name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r, err = r.WithCertificate(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		vars := variables(r)
+		if !strings.Contains(vars["TF_ENCRYPTION"], `passphrase = "stub-passphrase"`) {
+			t.Errorf("%s: TF_ENCRYPTION %s", name, vars["TF_ENCRYPTION"])
+		}
+		for _, variable := range []string{"TF_VAR_talos_client", "TF_VAR_build_dir"} {
+			if _, set := vars[variable]; set {
+				t.Errorf("%s: %s is set", name, variable)
+			}
 		}
 	}
 }
