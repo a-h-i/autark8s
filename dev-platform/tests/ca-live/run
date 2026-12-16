@@ -7,7 +7,7 @@
 #
 # Proves the private CA on this Fedora workstation: the root daemon makes the user's root and signs the engine's
 # intermediate, and the system trust store holds the root. Run it as yourself: it calls `sudo` to run a request as a
-# second user, to take a root out of the store behind the engine, and to have the network daemon take out every root. It writes roots into this workstation's own trust store, each made
+# second user, and to take a root out of the store behind the engine. It writes roots into this workstation's own trust store, each made
 # by the daemon, within the rule and with no key left, and removes every root it added, also when it fails halfway.
 #
 # It runs its own engine, with its record in a folder of its own and its socket in a temporary folder, started with
@@ -36,16 +36,18 @@
 # - the root taken out of the store behind the engine, and the engine started again: `ca show` makes a new CA
 # - after `ca rm` the anchor is gone, `trust list` does not list it, and curl and Go refuse the test server
 # - `ca rm` with no CA held still takes a root of the user, left by a request cut off, out of the store
-# - `autark8s-dev-netd --remove-roots`, which the package's removal runs, removes every user's root
+# - with a root of each user in the store, `ca rm` takes out the first user's and leaves the second's, whose own request
+#   then takes it out
 # - the store's anchors, the sums of its TLS, email and code-signing bundles, and the certificates of its Java keystore,
 #   after the run are those before it
 #
-# Not here: `ca rm` refused while a namespace exists (the engine's unit tests); the Debian and Ubuntu store, the spike's
+# Not here: `ca rm` refused while a namespace exists (the engine's unit tests); `autark8s-dev-netd --remove-roots`, which
+# takes out every user's root (the containers' proof and the package's test); the Debian and Ubuntu store, the spike's
 # other clients and the distributions' own JDKs (dev-platform/tests/ca-live/containers).
 #
 # It runs on the installed dev platform, and installs and removes none of it: put the build to prove in place first, and
-# hold the lock from then on with dev-platform/tests/with-lock. It ends before it changes anything when a root of the
-# dev platform, any user's, is in the store, or when another live proof holds the lock. It makes no network. It needs Go,
+# hold the lock from then on with dev-platform/tests/with-lock. It ends before it changes anything when you or
+# the second user have a root in the store, or when another live proof holds the lock. Another user's root stays. It makes no network. It needs Go,
 # curl, sg, setpriv, systemd-socket-activate, Java 21 or later and Fedora's update-ca-trust. Its files are in
 # `.cache/ca-live`.
 set -uo pipefail
@@ -199,9 +201,9 @@ listed() {
   grep -q "autark8s-dev root CA of uid $1\$" < <(trust list --filter=ca-anchors)
 }
 
-# none_listed: whether `trust list` lists no root of the dev platform.
+# none_listed: whether `trust list` lists no root of either user of the run.
 none_listed() {
-  ! grep -q "autark8s-dev root CA of uid" < <(trust list --filter=ca-anchors)
+  ! listed "$(id -u)" && ! listed "$second"
 }
 
 # no_intermediate_listed: whether `trust list` lists no intermediate of the dev platform, as an anchor or otherwise.
@@ -209,9 +211,25 @@ no_intermediate_listed() {
   ! grep -q "autark8s-dev CA of uid" < <(trust list)
 }
 
-# roots_held: the number of anchors of the dev platform in the store's folder.
+# roots_held: how many of the run's two users have an anchor in the store's folder.
 roots_held() {
-  find "$anchors" -maxdepth 1 -name 'autark8s-dev-uid-*' | wc -l
+  local uid held=0
+  for uid in "$(id -u)" "$second"; do
+    if [[ -e $(anchor_of "$uid") ]]; then held=$((held + 1)); fi
+  done
+  echo "$held"
+}
+
+# drop_roots: has the network daemon take out the roots of the run's two users, each asked for as that user; a request
+# cut off just before may still be under way.
+drop_roots() {
+  for _ in {1..10}; do
+    [[ ! -e $(anchor_of "$(id -u)") ]] || member "$state/cahelper" drop
+    [[ ! -e $(anchor_of "$second") ]] || as_second drop
+    (($(roots_held) > 0)) || return 0
+    sleep 1
+  done
+  return 1
 }
 
 # unchanged_first: whether the first user's anchor still holds the root `ca show` printed last, and is listed.
@@ -304,8 +322,8 @@ cleanup() {
   [[ -z $server_pid ]] || kill "$server_pid" 2>/dev/null
   stop_engine
   if (($(roots_held) > 0)); then
-    say "removing the roots left in the store"
-    sudo "$netd" --remove-roots
+    say "removing the run's roots left in the store"
+    drop_roots || say "a root of the run stays in the store"
   fi
   sudo_fresh_stop
   [[ -z $runtime ]] || rm -rf "$runtime"
@@ -332,7 +350,7 @@ done
 ! getent passwd "$second" >/dev/null || die "the user ID $second has an account: this run uses it as a second user with none"
 take_live_lock
 require_installed
-! compgen -G "$anchors/autark8s-dev-uid-*" >/dev/null || die "a root of the dev platform is in the trust store, and this run ends by taking every one out: $(ls "$anchors"/autark8s-dev-uid-*)"
+(($(roots_held) == 0)) || die "a root of uid $(id -u) or $second is in the trust store: take yours out first, with autark8s-dev ca rm"
 
 mkdir -p "$state" || die "$state could not be made"
 rm -rf "$state/state" "$state/engine.log" "$state/ports"
@@ -367,7 +385,7 @@ check "the store holds the root in its TLS bundle, not in its email or code-sign
 say "keys the daemon must refuse, sent by a member of the group"
 check "the root daemon refuses every key outside the rule" member "$state/cahelper" refuse
 sed 's/^/      /' "$state/last.log"
-check "the store holds only the first user's root, unchanged, after the refusals" eval 'test "$(roots_held)" = 1 && unchanged_first'
+check "the store holds the first user's root, unchanged, after the refusals" eval 'test "$(roots_held)" = 1 && unchanged_first'
 
 say "a second user, uid $second"
 check "the second user's root is made and trusted" as_second own
@@ -400,17 +418,18 @@ clients accept
 say "ca rm"
 check "ca rm succeeds" ca rm
 check "the anchor is gone" test ! -e "$(anchor_of "$(id -u)")"
-check "trust list lists no root of the dev platform" none_listed
+check "trust list lists no root of the run" none_listed
 clients refuse
 check "a request cut off leaves a root of the user while the engine holds none" cut_off
 check "ca rm with no CA held takes it out of the store" ca rm
 check "the anchor is gone again" test ! -e "$(anchor_of "$(id -u)")"
 
-say "every root taken out"
+say "a root of each user, each taken out alone"
 check "ca show makes a new CA" eval 'ca show >"$state/shown.pem" && cmp "$state/shown.pem" "$(anchor_of "$(id -u)")"'
 check "the second user's root is made again" as_second own
 check "the store holds both users' roots" test "$(roots_held)" = 2
-check "autark8s-dev-netd --remove-roots succeeds" sudo "$netd" --remove-roots
-sed 's/^/      /' "$state/last.log"
-check "no anchor of the dev platform is left" test "$(roots_held)" = 0
-check "trust list lists no root of the dev platform after it" none_listed
+check "ca rm takes out the first user's" eval 'ca rm && test ! -e "$(anchor_of "$(id -u)")"'
+check "the second user's root stays" eval 'test -e "$(anchor_of "$second")" && listed "$second"'
+check "the second user's removal takes out theirs" as_second drop
+check "no anchor of either is left" test "$(roots_held)" = 0
+check "trust list lists no root of either after it" none_listed

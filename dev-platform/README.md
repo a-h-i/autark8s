@@ -856,7 +856,7 @@ The Go tests check the rule, the network daemon against a trust store in memory 
 dev-platform/tests/ca-live/run
 ```
 
-It calls `sudo` to send requests as a second user (a numeric ID with no account), and to take roots out of the store. Its engine's socket is in a temporary folder. It writes into the workstation's trust store only roots the network daemon made, and removes every one it added, also when it is cut off; its result compares the store's anchors, bundles and Java keystore with those before it. It makes no network. It asks Java too, by default SDKMAN's (`CA_JAVA` names another), with a scratch trust store of the root alone. It refuses to run while any user's root of the dev platform is in the store, since it ends by taking out every one.
+It calls `sudo` to send requests as a second user (a numeric ID with no account), and to take a root out of the store behind the engine. Its engine's socket is in a temporary folder. It writes into the workstation's trust store only roots the network daemon made, and removes every one it added, also when it is cut off; its result compares the store's anchors, bundles and Java keystore with those before it. It makes no network. It asks Java too, by default SDKMAN's (`CA_JAVA` names another), with a scratch trust store of the root alone. It refuses to run while you have a root in the store. Another user's root stays; one added or removed while it runs shows as a difference in its result.
 
 Debian's and Ubuntu's store, the spike's other clients (OpenTofu, git, Python, Podman) and each distribution's own JDK are proven in rootless Podman containers of `fedora:latest`, `debian:stable` and `ubuntu:latest`, with the network daemon's own code:
 
