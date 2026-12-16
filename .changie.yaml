@@ -18,6 +18,8 @@ kinds:
     label: Clusters
   - key: adi
     label: ADI
+  - key: general
+    label: General
 custom:
   - key: Title
     type: string
