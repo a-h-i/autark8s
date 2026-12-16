@@ -30,6 +30,7 @@ cli/
 │       │   └── access.go        or one file for a few that belong together
 │       ├── add/, admin/, host/, sops/, vswitch/
 │       │                        the other commands with subcommands
+│       ├── tofu/                the tofu command, in a folder because `cluster tofu` runs it too
 │       ├── flags/               the flags every command shares
 │       ├── interact/            the rules every command follows for prompts, flags and `--apply`
 │       └── report/              prints the files a command wrote, relative to the project's root

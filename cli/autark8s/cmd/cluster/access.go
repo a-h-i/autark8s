@@ -8,18 +8,16 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"regexp"
 	"strings"
-	"syscall"
 
 	"github.com/spf13/cobra"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/tofu"
 	"github.com/a-h-i/autark8s/cli/internal/access"
-	"github.com/a-h-i/autark8s/cli/internal/tofu"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
@@ -45,18 +43,6 @@ func open(cmd *cobra.Command, cluster string) (tool.Env, error) {
 	return tool.For(root), nil
 }
 
-// interruptible makes Ctrl-C, SIGTERM and a closed terminal cancel the command's context, so what it wrote to the runtime folder is removed.
-func interruptible(cmd *cobra.Command) (stop func()) {
-	signals := []os.Signal{os.Interrupt, syscall.SIGTERM}
-	// nohup starts the command with SIGHUP ignored.
-	if !signal.Ignored(syscall.SIGHUP) {
-		signals = append(signals, syscall.SIGHUP)
-	}
-	ctx, stop := signal.NotifyContext(cmd.Context(), signals...)
-	cmd.SetContext(ctx)
-	return stop
-}
-
 func talosconfigCommand() *cobra.Command {
 	var hours int
 	var role string
@@ -69,7 +55,7 @@ func talosconfigCommand() *cobra.Command {
 		Example: "  talosctl --talosconfig \"$(autark8s cluster talosconfig ci)\" dmesg",
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			defer interruptible(cmd)()
+			defer interact.Interruptible(cmd)()
 			if hours < 1 {
 				return errors.New("--hours needs a positive number")
 			}
@@ -117,7 +103,7 @@ func kubeconfigCommand() *cobra.Command {
 		Example: "  eval \"$(autark8s cluster kubeconfig ci)\"\n  eval \"$(autark8s cluster kubeconfig ci --oidc)\"",
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			defer interruptible(cmd)()
+			defer interact.Interruptible(cmd)()
 			cluster, err := clusterName(cmd, args)
 			if err != nil {
 				return err
@@ -176,34 +162,16 @@ func tofuCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "tofu <cluster> -- <tofu args>...",
 		Short: "Run OpenTofu in a cluster's root",
-		Long: "Runs `tofu` in `tofu/clusters/<cluster>` with what it needs: its state and plans encrypted with the passphrase in `state.sops.yaml`, " +
-			"the state bucket's credentials from `backend.sops.yaml`, and a Talos client certificate, valid 2 hours, made for the run. " +
+		Long: "Runs `autark8s tofu clusters/<cluster>` with the same arguments: `tofu` in `tofu/clusters/<cluster>`, with its state's encryption, the state bucket's credentials " +
+			"and a Talos client certificate, valid 2 hours, made for the run. " +
 			"For the daily work, `autark8s cluster sync` plans and applies; this is for everything else.\n\n" +
 			"It exits with tofu's own code. A path in the arguments is relative to the root's folder.",
 		Example: "  autark8s cluster tofu ci -- plan -detailed-exitcode\n  autark8s cluster tofu ci -- state list",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if cmd.ArgsLenAtDash() != 1 || len(args) < 2 {
-				return errors.New("usage: autark8s cluster tofu <cluster> -- <tofu args>...")
-			}
-			root, err := openTofu(cmd, args[0], tofu.NeedsCertificate(args[1]))
-			if err != nil {
-				return err
-			}
-			return root.Exec(args[1:]...)
+			return tofu.Run(cmd, args, func(projectRoot, cluster string) (string, error) {
+				_, err := topology.ReadCluster(projectRoot, cluster)
+				return "clusters/" + cluster, err
+			})
 		},
 	}
-}
-
-// openTofu opens the cluster's root, with a Talos certificate when the command needs one.
-func openTofu(cmd *cobra.Command, cluster string, certificate bool) (tofu.Root, error) {
-	defer interruptible(cmd)()
-	env, err := open(cmd, cluster)
-	if err != nil {
-		return tofu.Root{}, err
-	}
-	root, err := tofu.Open(cmd.Context(), env, cluster)
-	if err != nil || !certificate {
-		return root, err
-	}
-	return root.WithCertificate(cmd.Context())
 }

@@ -11,6 +11,7 @@ sections:
       - docs/project/topology.md
       - docs/project/hosts.md
       - docs/project/opentofu.md
+      - docs/project/your-own-opentofu-roots.md
       - docs/project/talos.md
       - docs/project/kubernetes.md
   - label: CLI

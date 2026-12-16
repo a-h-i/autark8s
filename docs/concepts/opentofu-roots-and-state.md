@@ -30,4 +30,5 @@ Both decrypt the passphrase and the bucket's keys, turn on state and plan encryp
 ## Where to go next
 
 - [OpenTofu](../project/opentofu.md): the root's files, the credentials and the DNS provider.
+- [Your own OpenTofu roots](../project/your-own-opentofu-roots.md): a root for something other than a cluster, with the same encryption and state bucket.
 - [Creating a cluster](../runbooks/create-a-cluster.md): the apply, in order.

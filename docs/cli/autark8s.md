@@ -36,6 +36,7 @@ A command works on the nearest folder, from the working folder upwards, that hol
 * [autark8s host](#autark8s-host)	 - Describe, install and run the project's hosts
 * [autark8s init](#autark8s-init)	 - Make a folder an autark8s project
 * [autark8s sops](#autark8s-sops)	 - Manage the project's SOPS configuration
+* [autark8s tofu](#autark8s-tofu)	 - Run OpenTofu in one of the project's roots
 * [autark8s update](#autark8s-update)	 - Move the project to a newer release of autark8s
 * [autark8s vswitch](#autark8s-vswitch)	 - Manage the project's vSwitches
 
@@ -476,7 +477,7 @@ Run OpenTofu in a cluster's root
 
 **Synopsis**
 
-Runs `tofu` in `tofu/clusters/<cluster>` with what it needs: its state and plans encrypted with the passphrase in `state.sops.yaml`, the state bucket's credentials from `backend.sops.yaml`, and a Talos client certificate, valid 2 hours, made for the run. For the daily work, `autark8s cluster sync` plans and applies; this is for everything else.
+Runs `autark8s tofu clusters/<cluster>` with the same arguments: `tofu` in `tofu/clusters/<cluster>`, with its state's encryption, the state bucket's credentials and a Talos client certificate, valid 2 hours, made for the run. For the daily work, `autark8s cluster sync` plans and applies; this is for everything else.
 
 It exits with tofu's own code. A path in the arguments is relative to the root's folder.
 
@@ -990,6 +991,48 @@ autark8s sops render [flags]
 **SEE ALSO**
 
 * [autark8s sops](#autark8s-sops)	 - Manage the project's SOPS configuration
+
+## autark8s tofu
+
+Run OpenTofu in one of the project's roots
+
+**Synopsis**
+
+Runs `tofu` in `tofu/<root>`, any folder under `tofu/` that has a `state.sops.yaml`, with what its state needs:
+
+- its state and plans encrypted with the passphrase in that file;
+- the state bucket's credentials from the root's `backend.sops.yaml`, when it has one;
+- for `clusters/<cluster>`, when the project has `topology/clusters/<cluster>.yaml`, a Talos client certificate, valid 2 hours, made for the run.
+
+The arguments after `--` are tofu's, and a path in them is relative to the root's folder. Run `-- init` first in a new root. It exits with tofu's own code.
+
+```text
+autark8s tofu <root> -- <tofu args>... [flags]
+```
+
+**Examples**
+
+```text
+  autark8s tofu dns -- init
+  autark8s tofu dns -- plan
+  autark8s tofu clusters/ci -- state list
+```
+
+**Options**
+
+```text
+  -h, --help   help for tofu
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s](#autark8s)	 - Create and maintain autark8s projects
 
 ## autark8s update
 
