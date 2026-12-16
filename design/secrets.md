@@ -73,6 +73,6 @@ State and plans are encrypted before they leave the machine. The state holds the
 
 The file in git is the only copy of the first two. Keep the repo and the admins' keys backed up.
 
-- **A host's disk passphrase,** in its `host_vars` file: without it the host's disks can't be unlocked. Every real install replaces it, so the one before is in git's history only: an install refuses to start while that one is not committed.
+- **A host's disk passphrase,** in its `host_vars` file: without it the host's disks can't be unlocked. Every real install replaces it, so the one before is in git's history only.
 - **A root's state passphrase,** in `state.sops.yaml`: without it the state can't be read.
 - **The admins' keys:** if every admin loses theirs, nothing in the repo can be decrypted.

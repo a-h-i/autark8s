@@ -15,7 +15,7 @@ import (
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
-// fullNetwork is madeNetwork with vSwitch 4001, host 1 attached to both vSwitches, host 2 to 4000, and two domains routed.
+// fullNetwork is madeNetwork with vSwitch 4001, host 1 attached to both vSwitches, host 2 to 4000, and its names routed.
 func fullNetwork(t *testing.T) (*fakeSystem, *Manager) {
 	t.Helper()
 	sys, m := madeNetwork(t)
@@ -25,10 +25,8 @@ func fullNetwork(t *testing.T) (*fakeSystem, *Manager) {
 	must(t, m.Attach(ctx, 0, 4000, 1, testUID))
 	must(t, m.Attach(ctx, 0, 4001, 1, testUID))
 	must(t, m.Attach(ctx, 0, 4000, 2, testUID))
-	for _, domain := range []string{"dev.internal", "ci.internal"} {
-		_, err = m.RouteDomain(ctx, 0, domain, testUID, resolverSpec("198.51.100.1:5354"))
-		must(t, err)
-	}
+	_, err = m.RouteNames(ctx, 0, testUID, namesSpec("dev", "198.51.100.1:5354"))
+	must(t, err)
 	return sys, m
 }
 
@@ -62,57 +60,22 @@ func snapshot(sys *fakeSystem) workstation {
 	return workstation{links, portVLANs, bridgeVLANs, sys.masquerade, sys.docker, sys.routing, routes}
 }
 
-func TestRemoveDomainKeepsTheOtherDomainsResolving(t *testing.T) {
+func TestRemoveNamesTakesTheResolverWithThem(t *testing.T) {
 	sys, m := fullNetwork(t)
 	for range 2 {
-		must(t, m.RemoveDomain(context.Background(), 0, "dev.internal", testUID))
-	}
-	want := DomainRouting{Resolvers: []netip.AddrPort{netip.MustParseAddrPort("198.51.100.1:5354")}, Domains: []string{"ci.internal"}}
-	if got := sys.routing["a8s0"]; !reflect.DeepEqual(got, want) {
-		t.Errorf("the bridge routes %+v, want %+v", got, want)
+		must(t, m.RemoveNames(context.Background(), 0, testUID))
+		if routing, routed := sys.routing["a8s0"]; routed {
+			t.Errorf("the bridge still routes %+v", routing)
+		}
 	}
 }
 
-func TestRemovingTheLastDomainTakesTheResolverWithIt(t *testing.T) {
-	sys, m := fullNetwork(t)
-	ctx := context.Background()
-	must(t, m.RemoveDomain(ctx, 0, "dev.internal", testUID))
-	must(t, m.RemoveDomain(ctx, 0, "ci.internal", testUID))
-	if routing, routed := sys.routing["a8s0"]; routed {
-		t.Errorf("after the last domain the bridge routes %+v", routing)
-	}
-	must(t, m.RemoveDomain(ctx, 0, "ci.internal", testUID))
-}
-
-func TestRemoveDomainPutsBackNoResolverLeftWithoutDomains(t *testing.T) {
+func TestRemoveNamesDropsAResolverLeftWithoutNames(t *testing.T) {
 	sys, m := madeNetwork(t)
 	sys.routing["a8s0"] = DomainRouting{Resolvers: []netip.AddrPort{netip.MustParseAddrPort("198.51.100.1:5354")}}
-	must(t, m.RemoveDomain(context.Background(), 0, "dev.internal", testUID))
+	must(t, m.RemoveNames(context.Background(), 0, testUID))
 	if routing, routed := sys.routing["a8s0"]; routed {
 		t.Errorf("the bridge still routes %+v", routing)
-	}
-}
-
-func TestRemoveDomainRefusals(t *testing.T) {
-	cases := []struct {
-		name    string
-		network int
-		domain  string
-		code    protocol.ErrorCode
-		reason  string
-	}{
-		{name: "a public domain", domain: "example.com", code: protocol.CodeRefused, reason: "ending in .internal"},
-		{name: "every domain", domain: ".", code: protocol.CodeInvalid, reason: "not a domain name"},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			sys, m := fullNetwork(t)
-			before := snapshot(sys)
-			wantError(t, m.RemoveDomain(context.Background(), c.network, c.domain, testUID), c.code, c.reason)
-			if after := snapshot(sys); !reflect.DeepEqual(before, after) {
-				t.Errorf("a refused request changed the workstation: %+v", after)
-			}
-		})
 	}
 }
 
@@ -286,8 +249,7 @@ func TestRepeatedCreateNetworkSetsItsGatewaysToTheList(t *testing.T) {
 	ctx := context.Background()
 	_, err := m.CreateNetwork(ctx, 0, testUID, networkSpec("198.51.100.1/24", "203.0.113.1/26"))
 	must(t, err)
-	must(t, m.RemoveDomain(ctx, 0, "dev.internal", testUID))
-	must(t, m.RemoveDomain(ctx, 0, "ci.internal", testUID))
+	must(t, m.RemoveNames(ctx, 0, testUID))
 	for range 2 {
 		_, err = m.CreateNetwork(ctx, 0, testUID, networkSpec("203.0.113.1/26"))
 		must(t, err)
@@ -356,12 +318,12 @@ func TestAChangedListOfGatewaysRefusals(t *testing.T) {
 			code: protocol.CodeConflict, reason: "overlaps the route 10.0.0.0/8 on wg0",
 		},
 		{
-			name: "removing the gateway the domains are sent to",
+			name: "removing the gateway the names are sent to",
 			change: func(m *Manager) error {
 				_, err := m.CreateNetwork(context.Background(), 0, testUID, networkSpec("203.0.113.1/26"))
 				return err
 			},
-			code: protocol.CodeConflict, reason: "198.51.100.1:5354 is the resolver of the domains a8s0 routes",
+			code: protocol.CodeConflict, reason: "198.51.100.1:5354 is the resolver of the names a8s0 routes",
 		},
 		{
 			name: "adding a gateway wider than /20",
@@ -405,7 +367,7 @@ func TestAChangedListOfGatewaysRefusals(t *testing.T) {
 
 // removals are each removal, and a change of gateways, on fullNetwork.
 var removals = map[string]func(m *Manager) error{
-	"remove domain": func(m *Manager) error { return m.RemoveDomain(context.Background(), 0, "dev.internal", testUID) },
+	"remove names":  func(m *Manager) error { return m.RemoveNames(context.Background(), 0, testUID) },
 	"remove uplink": func(m *Manager) error { return m.RemoveUplink(context.Background(), 0, 1, testUID) },
 	"remove vSwitch": func(m *Manager) error {
 		return m.RemoveVSwitch(context.Background(), 0, 4000, testUID)

@@ -14,6 +14,7 @@
 //	cahelper serve <record> <ports>  serve leaves the record's intermediate signed, sending it too; write "<leaf> <host> <port>" lines to <ports>
 //	cahelper get <url> [<port>]      GET url with the system's roots, connecting to 127.0.0.1:<port> when given; fail when TLS refuses it
 //	cahelper purposes <record>       check OpenSSL, GnuTLS, NSS, Go and Java against leaves of the record's intermediate for every name and purpose
+//	cahelper own-purposes <uid>      as own, then as purposes with the caller's root, and a name of the user <uid> for another user's
 //	cahelper verify <leaf> <intermediate> <purpose> [<name>]  verify a PEM leaf and its intermediate with Go against the system's roots
 //	cahelper store-proof             in a container as root: make a root with the daemon's code, check the clients, the purposes and the removal
 //
@@ -53,13 +54,18 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// leaves are the names of the test server's leaves, with the DNS name or address each is for; ok- ones are within
-// the limit.
-var leaves = []struct{ name, host string }{
-	{"ok-dns", "x.ca-live.internal"},
-	{"ok-ip", "198.51.100.7"},
-	{"bad-dns", "example.com"},
-	{"bad-ip", "8.8.8.8"},
+// otherUser is the user whose names a root under proof must not hold for, unless another is given.
+const otherUser = 64999
+
+// hostOf is a name under a user's suffix.
+func hostOf(uid uint32) string { return "x." + protocol.NamespaceSuffix("ca-live", uid) }
+
+// testLeaf is a leaf of the test server, with the DNS name or address it is for; ok- ones are within the limit.
+type testLeaf struct{ name, host string }
+
+// leavesOf are the test server's leaves under a user's root.
+func leavesOf(uid uint32) []testLeaf {
+	return []testLeaf{{"ok-dns", hostOf(uid)}, {"bad-dns", "example.com"}, {"bad-user", hostOf(otherUser)}, {"bad-ip", "198.51.100.7"}, {"bad-public-ip", "8.8.8.8"}}
 }
 
 func main() {
@@ -92,10 +98,12 @@ func main() {
 		err = storeProof(ctx)
 	case len(args) == 2 && args[0] == "purposes":
 		err = purposes(args[1])
+	case len(args) == 2 && args[0] == "own-purposes":
+		err = ownPurposes(ctx, args[1])
 	case (len(args) == 4 || len(args) == 5) && args[0] == "verify":
 		err = verify(args[1:])
 	default:
-		err = errors.New("usage: cahelper refuse|own|race|drop|trusted|keys <record>|serve <record> <ports>|get <url> [<port>]|purposes <record>|verify <leaf> <intermediate> <purpose> [<name>]|store-proof")
+		err = errors.New("usage: cahelper refuse|own|race|drop|trusted|keys <record>|serve <record> <ports>|get <url> [<port>]|purposes <record>|own-purposes <uid>|verify <leaf> <intermediate> <purpose> [<name>]|store-proof")
 	}
 	if err != nil {
 		log.Fatalf("cahelper: %v", err)
@@ -118,8 +126,9 @@ func publicDER(key any) []byte {
 	return der
 }
 
-// ca is a CA the helper signs leaves with: the intermediate, its key, and the root above it.
+// ca is a CA the helper signs leaves with: the intermediate, its key, and the root above it, of the user uid.
 type ca struct {
+	uid                uint32
 	root, intermediate *x509.Certificate
 	key                crypto.Signer
 }
@@ -135,7 +144,7 @@ func made(ctx context.Context, client *protocol.NetClient) (ca, error) {
 	if err != nil {
 		return ca{}, fmt.Errorf("the daemon's answer breaks the rule: %w", err)
 	}
-	return ca{root: root, intermediate: intermediate, key: key}, nil
+	return ca{uid: uint32(os.Getuid()), root: root, intermediate: intermediate, key: key}, nil
 }
 
 // refuse sends the network daemon keys outside the rule, each of which it must refuse.
@@ -245,7 +254,11 @@ func recordCA(folder string) (ca, error) {
 	if err != nil {
 		return ca{}, errors.New("the record's key does not parse")
 	}
-	return ca{root: root, intermediate: intermediate, key: key.(crypto.Signer)}, nil
+	uid, ok := rootca.Owner(root)
+	if !ok {
+		return ca{}, errors.New("the record's root is no user's")
+	}
+	return ca{uid: uid, root: root, intermediate: intermediate, key: key.(crypto.Signer)}, nil
 }
 
 // keys reads every value of every table of the engine's record as a private key, and fails unless exactly one is,
@@ -366,7 +379,7 @@ type testServer struct {
 // serveLeaves serves each leaf on its own port of an address.
 func serveLeaves(signer ca, address string) (*testServer, error) {
 	s := &testServer{ports: map[string]string{}, requests: map[string]*atomic.Int64{}}
-	for _, l := range leaves {
+	for _, l := range leavesOf(signer.uid) {
 		cert, err := leafFor(l.host, signer)
 		if err != nil {
 			return nil, err
@@ -398,7 +411,7 @@ func serve(record, portsFile string) error {
 		return err
 	}
 	var lines strings.Builder
-	for _, l := range leaves {
+	for _, l := range leavesOf(signer.uid) {
 		fmt.Fprintf(&lines, "%s %s %s\n", l.name, l.host, s.ports[l.name])
 	}
 	if err := os.WriteFile(portsFile, []byte(lines.String()), 0o600); err != nil {

@@ -18,7 +18,7 @@ import (
 )
 
 // ServiceHost is what the engine runs a namespace's services with: their containers, their files, the checks of a
-// service's port, the commands it runs on a Git service, and the requests it sends an ACME, a DNS and an S3 service.
+// service's port, the commands it runs on a Git service, and the requests it sends an ACME, a DNS and an S3 service and a registry.
 type ServiceHost struct {
 	Containers Containers
 	// Dir holds a folder for each namespace's services, with one for each kind inside.
@@ -35,13 +35,16 @@ type ServiceHost struct {
 	Points func(ctx context.Context, zone dnsZone, names []string, to netip.Addr) error
 	// S3 reaches an S3 service.
 	S3 S3Client
+	// Registry reaches a registry.
+	Registry RegistryClient
 }
 
 // NewServiceHost runs services as Podman containers in units of the user's systemd session, with their files in a
 // folder of the engine's state and their containers' IDs in its runtime folder.
 func NewServiceHost(state, runtime string) ServiceHost {
+	dial := (&net.Dialer{}).DialContext
 	return ServiceHost{Containers: Podman{Runtime: runtime}, Dir: filepath.Join(state, "services"), Free: portFree, Answers: dnsAnswers,
-		Git: dialGit, ACME: acmeHTTPS{}, Points: pointNames, S3: S3Client{Dial: (&net.Dialer{}).DialContext}}
+		Git: dialGit, ACME: acmeHTTPS{}, Points: pointNames, S3: S3Client{Dial: dial}, Registry: RegistryClient{Dial: dial, Limit: registryReadyLimit}}
 }
 
 func checkKind(kind protocol.ServiceKind) error {
@@ -88,6 +91,8 @@ func serviceImage(kind protocol.ServiceKind) string {
 		return ACMEImage
 	case protocol.ServiceS3:
 		return S3Image
+	case protocol.ServiceRegistry:
+		return RegistryImage
 	}
 	return DNSImage
 }
@@ -101,6 +106,8 @@ func serviceName(kind protocol.ServiceKind) string {
 		return "ACME"
 	case protocol.ServiceS3:
 		return "S3"
+	case protocol.ServiceRegistry:
+		return "registry"
 	}
 	return "DNS"
 }
@@ -121,7 +128,7 @@ func (e *Engine) pullImage(ctx context.Context, image string) error {
 }
 
 // dnsUp brings a namespace's DNS service in line with its network, recording it first when it is missing: its
-// files, the network's DNS redirect and routed domains, and its unit, started, or restarted when restart says the
+// files, the network's DNS redirect and the route of its names, and its unit, started, or restarted when restart says the
 // network was made again under it.
 func (e *Engine) dnsUp(ctx context.Context, ns namespaceRecord, restart bool) error {
 	rec, found, err := e.store.service(ctx, ns.Name, protocol.ServiceDNS)
@@ -141,13 +148,8 @@ func (e *Engine) dnsUp(ctx context.Context, ns namespaceRecord, restart bool) er
 	if err := e.networks.RedirectDNS(ctx, ns.Network, at); err != nil {
 		return err
 	}
-	for _, zone := range rec.Zones {
-		if err := e.networks.RouteDomain(ctx, ns.Network, zone, at); err != nil {
-			return reworded(err, func(message string) string {
-				return fmt.Sprintf("the zone %s of namespace %s could not be routed on the workstation: %s. Remove it with autark8s-dev zone rm %s --namespace %s, then run the command again",
-					zone, ns.Name, message, zone, ns.Name)
-			})
-		}
+	if err := e.networks.RouteNames(ctx, ns.Network, ns.Name, at); err != nil {
+		return err
 	}
 	return e.dnsUnitUp(ctx, ns, restart)
 }
@@ -235,6 +237,8 @@ func (e *Engine) comeUp(ctx context.Context, ns namespaceRecord, kind protocol.S
 		start = e.acmeStart
 	case protocol.ServiceS3:
 		start = e.s3Start
+	case protocol.ServiceRegistry:
+		start = e.registryStart
 	}
 	if failure = start(ctx, ns, restart); failure != nil {
 		failure = errors.Join(failure, e.services.Containers.Stop(ctx, serviceUnit(ns.Name, kind)))
@@ -276,7 +280,7 @@ func (e *Engine) serviceState(ctx context.Context, unit string) (protocol.Servic
 	return states[unit], err
 }
 
-// writeDNS writes a DNS service's configuration once BIND has accepted it, and an empty file for each zone that lacks
+// writeDNS writes a DNS service's configuration once BIND has accepted it, and a new file for each zone that lacks
 // one. It is on a network of its own while its namespace has an ACME service: a unit that is not known to be on the
 // right network is stopped first. It fails while the service's image is missing.
 func (e *Engine) writeDNS(ctx context.Context, ns namespaceRecord, rec serviceRecord) error {
@@ -300,7 +304,7 @@ func (e *Engine) writeDNS(ctx context.Context, ns namespaceRecord, rec serviceRe
 	if err != nil {
 		return err
 	}
-	files := dnsConfig{Listen: ns.Gateways[0].Addr(), Own: own, Ranges: ranges, Zones: rec.Zones, KeyName: ns.Name, Secret: rec.Secret}.files()
+	files := dnsConfig{Listen: ns.Gateways[0].Addr(), Own: own, Ranges: ranges, Suffix: e.suffix(ns.Name), Zones: rec.Zones, KeyName: ns.Name, Secret: rec.Secret}.files()
 	folder := e.services.folder(ns.Name, protocol.ServiceDNS)
 	if err := os.MkdirAll(folder, 0o700); err != nil {
 		return err
@@ -335,7 +339,7 @@ func (e *Engine) writeDNS(ctx context.Context, ns namespaceRecord, rec serviceRe
 	if err := writeFiles(filepath.Join(folder, "etc"), files); err != nil {
 		return err
 	}
-	for _, zone := range rec.Zones {
+	for i, zone := range e.zones(rec) {
 		records, _ := zoneFiles(zone)
 		if _, err := os.Stat(filepath.Join(folder, "zones", records)); err == nil || !errors.Is(err, os.ErrNotExist) {
 			if err != nil {
@@ -343,7 +347,11 @@ func (e *Engine) writeDNS(ctx context.Context, ns namespaceRecord, rec serviceRe
 			}
 			continue
 		}
-		if err := writeFiles(filepath.Join(folder, "zones"), map[string]string{records: zoneFile(zone, ns.Gateways[0].Addr())}); err != nil {
+		content := zoneFile
+		if i == 0 {
+			content = suffixFile
+		}
+		if err := writeFiles(filepath.Join(folder, "zones"), map[string]string{records: content(zone, ns.Gateways[0].Addr())}); err != nil {
 			return err
 		}
 	}
@@ -430,7 +438,7 @@ func (e *Engine) removeService(ctx context.Context, name string, kind protocol.S
 // StartService starts a namespace's service, recording it first when it is missing and making its network first when
 // that is missing. A DNS service that runs reads its configuration again; a Git service that runs is synced with the
 // record. Starting the DNS service starts the ACME service the namespace has, and the other way round; starting the S3
-// service starts the ACME service first, and makes it when the namespace has none, which the answer says.
+// service or the registry starts the ACME service first, and makes it when the namespace has none, which the answer says.
 func (e *Engine) StartService(ctx context.Context, name string, kind protocol.ServiceKind) (protocol.Service, error) {
 	if err := checkName(name); err != nil {
 		return protocol.Service{}, err
@@ -439,7 +447,8 @@ func (e *Engine) StartService(ctx context.Context, name string, kind protocol.Se
 		return protocol.Service{}, err
 	}
 	images := []string{DNSImage, serviceImage(kind)}
-	if kind == protocol.ServiceS3 {
+	certified := len(serviceNames(kind, e.suffix(name))) > 0
+	if certified {
 		images = append(images, ACMEImage)
 	}
 	for _, image := range images {
@@ -460,8 +469,8 @@ func (e *Engine) StartService(ctx context.Context, name string, kind protocol.Se
 		return protocol.Service{}, err
 	}
 	var made []protocol.ServiceKind
-	if kind == protocol.ServiceS3 {
-		madeACME, err := e.acmeForS3(ctx, ns)
+	if certified {
+		madeACME, err := e.acmeFirst(ctx, ns)
 		if err != nil {
 			return protocol.Service{}, err
 		}
@@ -512,7 +521,8 @@ func (e *Engine) StopService(ctx context.Context, name string, kind protocol.Ser
 }
 
 // RemoveService removes a namespace's Git service with its repositories and keys, its ACME service with its CA and
-// accounts, or its S3 service with its buckets, key pair, certificate and names. It refuses the DNS service, which goes with its namespace. A service the namespace does not hold is removed.
+// accounts, its S3 service with its buckets, key pair, certificate and names, or its registry with what it holds, its
+// credential, certificate and name. It refuses the DNS service, which goes with its namespace. A service the namespace does not hold is removed.
 func (e *Engine) RemoveService(ctx context.Context, name string, kind protocol.ServiceKind) error {
 	if err := checkName(name); err != nil {
 		return err
@@ -533,8 +543,8 @@ func (e *Engine) RemoveService(ctx context.Context, name string, kind protocol.S
 	if _, found, err := e.store.service(ctx, name, kind); err != nil || !found {
 		return err
 	}
-	if kind == protocol.ServiceS3 {
-		if err := e.unnameS3(ctx, ns); err != nil {
+	if len(serviceNames(kind, e.suffix(name))) > 0 {
+		if err := e.unname(ctx, ns, kind); err != nil {
 			return err
 		}
 	}
@@ -639,7 +649,7 @@ func (e *Engine) serviceView(ctx context.Context, name string, kind protocol.Ser
 		return s, nil
 	}
 	if kind == protocol.ServiceACME {
-		server := ACMEServer{At: acmeAddress(ns)}
+		server := e.acmeServer(ns, nil)
 		s.Address, s.Directory = server.At.String(), server.directory()
 		root, err := os.ReadFile(filepath.Join(s.Files, "etc", acmeRootFile))
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -650,7 +660,7 @@ func (e *Engine) serviceView(ctx context.Context, name string, kind protocol.Ser
 	}
 	if kind == protocol.ServiceS3 {
 		at := s3Address(ns)
-		s.Address, s.Endpoint = at.String(), fmt.Sprintf("https://%s:%d", s3Name(rec.NamedIn), at.Port())
+		s.Address, s.Endpoint = at.String(), fmt.Sprintf("https://%s:%d", s3Name(e.suffix(name)), at.Port())
 		s.AccessKey = &protocol.AccessKey{ID: s3AccessKey(name)}
 		if secret {
 			s.AccessKey.Secret = rec.Secret
@@ -658,24 +668,32 @@ func (e *Engine) serviceView(ctx context.Context, name string, kind protocol.Ser
 		s.CertificateEnds, err = e.certificateEnds(ctx, name, kind)
 		return s, err
 	}
-	s.Address, s.Zones = dnsAddress(ns).String(), rec.Zones
-	s.Key = &protocol.TSIGKey{Name: name, Algorithm: protocol.TSIGAlgorithm}
-	if s.Zones == nil {
-		s.Zones = []string{}
+	if kind == protocol.ServiceRegistry {
+		at := registryAddress(ns)
+		s.Address, s.Endpoint = at.String(), fmt.Sprintf("https://%s:%d", registryName(e.suffix(name)), at.Port())
+		s.Credential = &protocol.Credential{User: registryUser(name)}
+		if secret {
+			s.Credential.Password = rec.Secret
+		}
+		s.CertificateEnds, err = e.certificateEnds(ctx, name, kind)
+		return s, err
 	}
+	s.Address, s.Zones = dnsAddress(ns).String(), e.zones(rec)
+	s.Key = &protocol.TSIGKey{Name: name, Algorithm: protocol.TSIGAlgorithm}
 	if secret {
 		s.Key.Secret = rec.Secret
 	}
 	return s, nil
 }
 
-// AddZone adds a zone to a namespace's DNS service and routes its names there from the workstation. A zone the
+// AddZone adds a zone under a namespace's suffix to its DNS service, named in full or relative to the suffix. A zone the
 // namespace holds is answered as it is.
-func (e *Engine) AddZone(ctx context.Context, name, zone string) ([]string, error) {
+func (e *Engine) AddZone(ctx context.Context, name, given string) ([]string, error) {
 	if err := checkName(name); err != nil {
 		return nil, err
 	}
-	if err := checkZone(zone); err != nil {
+	zone, err := zoneName(e.suffix(name), given)
+	if err != nil {
 		return nil, err
 	}
 	if err := e.pullImage(ctx, DNSImage); err != nil {
@@ -691,50 +709,35 @@ func (e *Engine) AddZone(ctx context.Context, name, zone string) ([]string, erro
 	if err != nil {
 		return nil, err
 	}
-	if slices.Contains(rec.Zones, zone) {
-		return rec.Zones, nil
-	}
-	owners, err := e.store.zoneOwners(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for held, owner := range owners {
-		if owner != name && nested(held, zone) {
-			return nil, fail(protocol.CodeConflict, "%s overlaps the zone %s of namespace %s: the workstation sends a zone's names to one namespace", zone, held, owner)
-		}
-	}
-	network, present, err := e.liveNetwork(ctx, name)
-	if err != nil {
-		return nil, err
-	}
-	if present {
-		if err := e.networks.RouteDomain(ctx, network, zone, dnsAddress(ns)); err != nil {
-			return nil, err
-		}
+	if slices.Contains(e.zones(rec), zone) {
+		return e.zones(rec), nil
 	}
 	if err := e.removeZoneFiles(name, zone); err != nil {
-		return nil, errors.Join(err, e.unrouteZone(ctx, name, zone))
+		return nil, err
 	}
 	if err := e.store.inTx(ctx, func(tx storeTx) error { return tx.insertZone(ctx, name, zone) }); err != nil {
-		return nil, errors.Join(err, e.unrouteZone(ctx, name, zone))
+		return nil, err
 	}
 	rec.Zones = append(rec.Zones, zone)
 	slices.Sort(rec.Zones)
 	if err := e.applyDNS(ctx, ns, rec); err != nil {
-		return nil, errors.Join(err, e.store.inTx(ctx, func(tx storeTx) error { return tx.removeZone(ctx, name, zone) }), e.unrouteZone(ctx, name, zone))
+		return nil, errors.Join(err, e.store.inTx(ctx, func(tx storeTx) error { return tx.removeZone(ctx, name, zone) }))
 	}
-	return rec.Zones, e.zonesToACME(ctx, ns, fmt.Sprintf("the zone %s was added", zone))
+	return e.zones(rec), nil
 }
 
-// RemoveZone removes a zone and its records from a namespace's DNS service, and stops routing its names; the zone's
-// record goes last, so a removal cut off is finished by the next. A zone the namespace does not hold is removed, and one
-// a running S3 service has its names in is kept.
-func (e *Engine) RemoveZone(ctx context.Context, name, zone string) ([]string, error) {
+// RemoveZone removes a zone and its records from a namespace's DNS service; the zone's record goes last, so a removal
+// cut off is finished by the next. A zone the namespace does not hold is removed, and the suffix is kept.
+func (e *Engine) RemoveZone(ctx context.Context, name, given string) ([]string, error) {
 	if err := checkName(name); err != nil {
 		return nil, err
 	}
-	if err := checkZone(zone); err != nil {
+	zone, err := zoneName(e.suffix(name), given)
+	if err != nil {
 		return nil, err
+	}
+	if zone == e.suffix(name) {
+		return nil, fail(protocol.CodeRefused, "%s is the suffix of every name of namespace %s: it goes with its namespace", zone, name)
 	}
 	if err := e.pullImage(ctx, DNSImage); err != nil {
 		return nil, err
@@ -750,10 +753,7 @@ func (e *Engine) RemoveZone(ctx context.Context, name, zone string) ([]string, e
 		return nil, err
 	}
 	if !slices.Contains(rec.Zones, zone) {
-		return rec.Zones, nil
-	}
-	if err := e.s3HoldsZone(ctx, name, zone); err != nil {
-		return nil, err
+		return e.zones(rec), nil
 	}
 	rec.Zones = slices.DeleteFunc(rec.Zones, func(z string) bool { return z == zone })
 	if err := e.applyDNS(ctx, ns, rec); err != nil {
@@ -762,13 +762,7 @@ func (e *Engine) RemoveZone(ctx context.Context, name, zone string) ([]string, e
 	if err := e.removeZoneFiles(name, zone); err != nil {
 		return nil, err
 	}
-	if err := e.unrouteZone(ctx, name, zone); err != nil {
-		return nil, err
-	}
-	if err := e.store.inTx(ctx, func(tx storeTx) error { return tx.removeZone(ctx, name, zone) }); err != nil {
-		return nil, err
-	}
-	return rec.Zones, e.zonesToACME(ctx, ns, fmt.Sprintf("the zone %s was removed", zone))
+	return e.zones(rec), e.store.inTx(ctx, func(tx storeTx) error { return tx.removeZone(ctx, name, zone) })
 }
 
 // removeZoneFiles removes a zone's records and journal, so the zone added again starts empty.
@@ -783,23 +777,11 @@ func (e *Engine) removeZoneFiles(name, zone string) error {
 	return nil
 }
 
-// Zones lists a namespace's zones.
+// Zones lists a namespace's zones, its suffix first.
 func (e *Engine) Zones(ctx context.Context, name string) ([]string, error) {
 	rec, err := e.recordedService(ctx, name, protocol.ServiceDNS)
 	if err != nil {
 		return nil, err
 	}
-	if rec.Zones == nil {
-		return []string{}, nil
-	}
-	return rec.Zones, nil
-}
-
-// unrouteZone stops the workstation sending a zone's names to a namespace whose network is there.
-func (e *Engine) unrouteZone(ctx context.Context, name, zone string) error {
-	network, present, err := e.liveNetwork(ctx, name)
-	if err != nil || !present {
-		return err
-	}
-	return e.networks.RemoveDomain(ctx, network, zone)
+	return e.zones(rec), nil
 }

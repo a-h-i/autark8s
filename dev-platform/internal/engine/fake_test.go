@@ -14,7 +14,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"net"
 	"net/http"
 	"net/netip"
@@ -90,12 +89,12 @@ type fakeNetd struct {
 	detachFailure *protocol.Error
 	// vswitchCreates counts the create requests for a vSwitch.
 	vswitchCreates int
-	// domains are the domains routed on each network, each to its resolver.
-	domains map[int]map[string]netip.AddrPort
+	// names are the names each network routes.
+	names map[int]protocol.Names
 	// redirects are where each network's DNS is redirected to.
 	redirects map[int]netip.AddrPort
-	// domainRefusal: the answer to every request to route a domain.
-	domainRefusal *protocol.Error
+	// namesRefusal: the answer to every request to route names.
+	namesRefusal *protocol.Error
 	// trusted is the user's root in the system trust store, in DER.
 	trusted []byte
 	// trustFailure and untrustFailure: the answer to the next request to make and to untrust a root.
@@ -175,7 +174,7 @@ func (f *fakeNetd) trustHTTP(w http.ResponseWriter, r *http.Request) {
 	answer(protocol.TrustedRoot{UID: uid, SHA256: fingerprint(root), Root: root, Intermediate: intermediate})
 }
 
-// dnsHTTP answers the requests to route a domain and redirect DNS, on a network of the caller.
+// dnsHTTP answers the requests to route names and redirect DNS, on a network of the caller.
 func (f *fakeNetd) dnsHTTP(w http.ResponseWriter, r *http.Request) {
 	network, err := strconv.Atoi(r.PathValue("network"))
 	if err != nil {
@@ -199,26 +198,20 @@ func (f *fakeNetd) dnsHTTP(w http.ResponseWriter, r *http.Request) {
 		answer(e.Status(), protocol.ErrorBody{Error: e})
 		return
 	}
-	domain := r.PathValue("domain")
+	names := strings.HasSuffix(r.URL.Path, "/names")
 	switch {
-	case r.Method == http.MethodPut && domain != "":
-		if f.domainRefusal != nil {
-			answer(f.domainRefusal.Status(), protocol.ErrorBody{Error: f.domainRefusal})
+	case r.Method == http.MethodPut && names:
+		if f.namesRefusal != nil {
+			answer(f.namesRefusal.Status(), protocol.ErrorBody{Error: f.namesRefusal})
 			return
 		}
-		var spec protocol.DomainRouteSpec
+		var spec protocol.NamesSpec
 		if err := json.NewDecoder(r.Body).Decode(&spec); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		if f.domains[network] == nil {
-			f.domains[network] = map[string]netip.AddrPort{}
-		}
-		f.domains[network][domain] = spec.Resolver
-		answer(http.StatusOK, protocol.DomainRoute{Network: network, Resolver: spec.Resolver})
-	case r.Method == http.MethodDelete && domain != "":
-		delete(f.domains[network], domain)
-		w.WriteHeader(http.StatusNoContent)
+		f.names[network] = protocol.Names{Network: network, Suffix: suffixOf(spec.Namespace), Resolver: spec.Resolver}
+		answer(http.StatusOK, f.names[network])
 	case r.Method == http.MethodPut:
 		var spec protocol.DNSRedirectSpec
 		if err := json.NewDecoder(r.Body).Decode(&spec); err != nil {
@@ -233,11 +226,11 @@ func (f *fakeNetd) dnsHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// routed reads the domains a network routes, with their resolver, and where its DNS is redirected.
-func (f *fakeNetd) routed(network int) (map[string]netip.AddrPort, netip.AddrPort) {
+// routed reads the suffix a network routes, with its resolver, and where its DNS is redirected.
+func (f *fakeNetd) routed(network int) (suffix string, resolver, redirect netip.AddrPort) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return maps.Clone(f.domains[network]), f.redirects[network]
+	return f.names[network].Suffix, f.names[network].Resolver, f.redirects[network]
 }
 
 func (f *fakeNetd) Link(name string) (bool, error) {
@@ -432,7 +425,7 @@ func (f *fakeNetd) reboot() {
 	f.uplinks = map[int]map[int]bool{}
 	f.vswitches = map[int]map[int][]netip.Prefix{}
 	f.attached = map[int]map[int]map[int]bool{}
-	f.domains = map[int]map[string]netip.AddrPort{}
+	f.names = map[int]protocol.Names{}
 	f.redirects = map[int]netip.AddrPort{}
 }
 
@@ -575,7 +568,7 @@ func (f *fakeNetd) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		delete(f.uplinks, network)
 		delete(f.vswitches, network)
 		delete(f.attached, network)
-		delete(f.domains, network)
+		delete(f.names, network)
 		delete(f.redirects, network)
 		w.WriteHeader(http.StatusNoContent)
 		return
@@ -881,7 +874,7 @@ func newWorld(t *testing.T) *world {
 	t.Helper()
 	w := &world{t: t, dir: socketDir(t), netd: &fakeNetd{networks: map[int]fakeNetwork{}, takenFirst: map[int]bool{}, uplinks: map[int]map[int]bool{},
 		vswitches: map[int]map[int][]netip.Prefix{}, attached: map[int]map[int]map[int]bool{}, stalls: map[string]bool{},
-		domains: map[int]map[string]netip.AddrPort{}, redirects: map[int]netip.AddrPort{}},
+		names: map[int]protocol.Names{}, redirects: map[int]netip.AddrPort{}},
 		machines: &fakeMachines{vms: map[string]*fakeVM{}}, images: &fakeImages{}, containers: newFakeContainers()}
 	w.netd.held = w.machines.holds
 	firmware := Firmware{Code: filepath.Join(w.dir, "OVMF_CODE.fd"), Vars: filepath.Join(w.dir, "OVMF_VARS.fd")}
@@ -909,8 +902,10 @@ func newWorld(t *testing.T) *world {
 	}
 	w.services.ACME = acmeOf{w.containers}
 	w.services.Points, w.services.S3 = w.containers.point, S3Client{Dial: w.containers.dialS3}
+	w.services.Registry = RegistryClient{Dial: w.containers.dialRegistry, Limit: 2 * time.Second}
 	t.Cleanup(func() {
 		w.containers.s3.stopAll()
+		w.containers.zot.stopAll()
 		w.containers.mu.Lock()
 		defer w.containers.mu.Unlock()
 		if len(w.containers.strays) > 0 {
@@ -931,8 +926,7 @@ func newWorld(t *testing.T) *world {
 	mux.HandleFunc("DELETE /v1/networks/{network}/vswitches/{vlan}", w.netd.vswitchHTTP)
 	mux.HandleFunc("PUT /v1/networks/{network}/vswitches/{vlan}/uplinks/{host}", w.netd.vswitchHTTP)
 	mux.HandleFunc("DELETE /v1/networks/{network}/vswitches/{vlan}/uplinks/{host}", w.netd.vswitchHTTP)
-	mux.HandleFunc("PUT /v1/networks/{network}/domains/{domain}", w.netd.dnsHTTP)
-	mux.HandleFunc("DELETE /v1/networks/{network}/domains/{domain}", w.netd.dnsHTTP)
+	mux.HandleFunc("PUT /v1/networks/{network}/names", w.netd.dnsHTTP)
 	mux.HandleFunc("PUT /v1/networks/{network}/dns-redirect", w.netd.dnsHTTP)
 	mux.HandleFunc("DELETE /v1/networks/{network}/dns-redirect", w.netd.dnsHTTP)
 	mux.HandleFunc("PUT /v1/trusted-root", w.netd.trustHTTP)
@@ -1077,11 +1071,13 @@ type fakeContainers struct {
 	acme *fakeACME
 	// s3 is every S3 service's RustFS.
 	s3 *fakeS3
+	// zot is every registry's zot.
+	zot *fakeRegistry
 }
 
 func newFakeContainers() *fakeContainers {
 	return &fakeContainers{images: map[string]bool{DNSImage: true}, registry: true, units: map[string]*fakeService{},
-		taken: map[netip.AddrPort]bool{}, answering: map[netip.AddrPort]string{}, inside: map[string]bool{}, git: newFakeGit(), acme: &fakeACME{}, s3: newFakeS3()}
+		taken: map[netip.AddrPort]bool{}, answering: map[netip.AddrPort]string{}, inside: map[string]bool{}, git: newFakeGit(), acme: &fakeACME{}, s3: newFakeS3(), zot: &fakeRegistry{running: map[string]*fakeZot{}}}
 }
 
 var errNoPodman = &protocol.Error{Code: protocol.CodeUnsupported, Message: "Podman is not installed"}
@@ -1159,6 +1155,9 @@ func (c *fakeContainers) Start(_ context.Context, unit string, ct Container) err
 	if ct.Image == S3Image {
 		return c.s3.start(unit, ct)
 	}
+	if ct.Image == RegistryImage {
+		return c.zot.start(unit, ct)
+	}
 	return c.listen(unit)
 }
 
@@ -1227,6 +1226,7 @@ func (c *fakeContainers) Stop(_ context.Context, unit string) error {
 	defer c.mu.Unlock()
 	c.git.stop(unit)
 	c.s3.stop(unit)
+	c.zot.stop(unit)
 	delete(c.units, unit)
 	c.deaf(unit)
 	for _, u := range c.units {
@@ -1339,4 +1339,5 @@ func (c *fakeContainers) reboot() {
 	c.answering, c.inside = map[netip.AddrPort]string{}, map[string]bool{}
 	c.git.reboot()
 	c.s3.stopAll()
+	c.zot.stopAll()
 }

@@ -41,7 +41,8 @@ func TestBINDAcceptsTheConfigurationTheEngineWrites(t *testing.T) {
 	config := dnsConfig{
 		Listen:  netip.MustParseAddr("198.51.100.1"),
 		Ranges:  []netip.Prefix{netip.MustParsePrefix("198.51.100.1/24"), netip.MustParsePrefix("192.0.2.1/28")},
-		Zones:   []string{"apps.dev.internal", "dev.internal"},
+		Suffix:  devSuffix,
+		Zones:   []string{"apps.lab." + devSuffix, labZone},
 		KeyName: "dev",
 		Secret:  newTSIGSecret(),
 	}
@@ -54,14 +55,14 @@ func TestBINDAcceptsTheConfigurationTheEngineWrites(t *testing.T) {
 	}
 	config.Zones = nil
 	if err := checkWithBIND(t, config.files()); err != nil {
-		t.Fatalf("BIND refused a service without zones: %v", err)
+		t.Fatalf("BIND refused a service of its suffix alone: %v", err)
 	}
 }
 
 func TestBINDRefusesAConfigurationWithABadZone(t *testing.T) {
 	realBIND(t)
 	files := dnsConfig{Listen: netip.MustParseAddr("198.51.100.1"), Ranges: []netip.Prefix{netip.MustParsePrefix("198.51.100.1/24")},
-		Zones: []string{"dev..internal"}, KeyName: "dev", Secret: newTSIGSecret()}.files()
+		Suffix: devSuffix, Zones: []string{"dev..internal"}, KeyName: "dev", Secret: newTSIGSecret()}.files()
 	err := checkWithBIND(t, files)
 	if code(err) != protocol.CodeInternal || !strings.Contains(err.Error(), "dev..internal") {
 		t.Fatalf("answered %v", err)

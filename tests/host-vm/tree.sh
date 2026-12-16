@@ -13,7 +13,6 @@
 #   tree_fixture <tree>                  the fixture that tree uses: its own commit's, or the working tree's
 #   tree_vars <tree>                     a file with the fixture's variables for that tree's playbooks, without a passphrase
 #   tree_secrets <tree>                  the tree's SOPS file
-#   tree_commit_secrets <tree>           commits that file, in a git repository of the tree's own
 #   tree_passphrase <tree>               the passphrase that file holds now
 #   tree_env <command...>                runs a command with the repo's tools and no ANSIBLE_ variable of the caller's
 #   tree_connection                      writes connection.yml, the variables that reach the VM's SSH
@@ -89,13 +88,6 @@ tree_vars() {
 
 tree_secrets() {
   echo "$1/ansible/inventory/host_vars/$HOST_VM_NAME.sops.yaml"
-}
-
-tree_commit_secrets() {
-  git -C "$1" init --quiet
-  git -C "$1" add --force -- "$(tree_secrets "$1")"
-  git -C "$1" -c user.name=host-vm -c user.email=host-vm@example.com -c commit.gpgsign=false -c core.hooksPath=/dev/null \
-    commit --quiet --allow-empty -m "the host's secrets"
 }
 
 tree_passphrase() {

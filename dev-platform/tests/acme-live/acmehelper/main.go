@@ -3,11 +3,12 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // Command acmehelper is the ACME service's live proof's ACME client, TLS server and prober. It trusts what the system
-// trusts, and is told of no CA. Every key it makes is a throwaway, and none is printed. Usage:
+// trusts, and is told of no CA. With ACME_AT set, it reaches every name at that address and port, as a client does while
+// the workstation does not resolve the namespace's names. Every key it makes is a throwaway, and none is printed. Usage:
 //
 //	acmehelper issue <directory> <server> <zone> <key file> <out> <name...>   get a certificate, proving each name with nsupdate; write <out>.pem and <out>.key
 //	acmehelper unproven <directory> <name...>                                 ask for a certificate and write no record; fail when one is issued
-//	acmehelper refused <directory> <server> <zone> <key file> <name...>       prove each name, and fail unless the service then refuses the certificate
+//	acmehelper refused <directory> <server> <zone> <key file> <name...>       prove each name, and fail unless the service then refuses the certificate; email:<address>, uri:<uri> and ip:<address> are in the request alone, not in the order
 //	acmehelper takeover <directory> <seconds> <name> <address...>             answer on each address as another user would, and ask for a certificate over and over; fail when one is issued, a challenge is looked up there, or no query came at all
 //	acmehelper enter <pid>                                                    open the network of a process, as entering it takes
 //	acmehelper register <directory> <account>                                 make an account, and write its key to <account>
@@ -33,6 +34,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"slices"
@@ -45,6 +47,7 @@ import (
 
 func main() {
 	log.SetFlags(0)
+	http.DefaultTransport.(*http.Transport).DialContext = dial
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	args := os.Args[1:]
@@ -78,6 +81,14 @@ func main() {
 	if err != nil {
 		log.Fatalf("acmehelper: %v", err)
 	}
+}
+
+// dial connects to ACME_AT in place of any other address when it is set.
+func dial(ctx context.Context, network, address string) (net.Conn, error) {
+	if at := os.Getenv("ACME_AT"); at != "" {
+		address = at
+	}
+	return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, network, address)
 }
 
 func newKey() *ecdsa.PrivateKey {
@@ -153,6 +164,9 @@ func known(ctx context.Context, directory, path string) error {
 func identifiers(names []string) []acme.AuthzID {
 	var ids []acme.AuthzID
 	for _, name := range names {
+		if _, _, extra := extraName(name); extra {
+			continue
+		}
 		if net.ParseIP(name) != nil {
 			ids = append(ids, acme.IPIDs(name)...)
 		} else {
@@ -162,10 +176,29 @@ func identifiers(names []string) []acme.AuthzID {
 	return ids
 }
 
+// extraName is the kind and value of a name that is in the request alone.
+func extraName(name string) (kind, value string, ok bool) {
+	kind, value, ok = strings.Cut(name, ":")
+	return kind, value, ok && slices.Contains([]string{"email", "uri", "ip"}, kind)
+}
+
 func request(names []string, key *ecdsa.PrivateKey) ([]byte, error) {
 	template := &x509.CertificateRequest{Subject: pkix.Name{}}
 	for _, name := range names {
-		if ip := net.ParseIP(name); ip != nil {
+		if kind, value, ok := extraName(name); ok {
+			switch kind {
+			case "email":
+				template.EmailAddresses = append(template.EmailAddresses, value)
+			case "ip":
+				template.IPAddresses = append(template.IPAddresses, net.ParseIP(value))
+			default:
+				uri, err := url.Parse(value)
+				if err != nil {
+					return nil, err
+				}
+				template.URIs = append(template.URIs, uri)
+			}
+		} else if ip := net.ParseIP(name); ip != nil {
 			template.IPAddresses = append(template.IPAddresses, ip)
 		} else {
 			template.DNSNames = append(template.DNSNames, name)
@@ -197,8 +230,8 @@ func order(ctx context.Context, directory string, zone *records, names []string)
 			fmt.Println("finalized before any challenge:", err)
 		}
 	}
-	for _, url := range placed.AuthzURLs {
-		authorization, err := client.GetAuthorization(ctx, url)
+	for _, at := range placed.AuthzURLs {
+		authorization, err := client.GetAuthorization(ctx, at)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -213,7 +246,7 @@ func order(ctx context.Context, directory string, zone *records, names []string)
 		if len(types) == 0 {
 			return nil, nil, fmt.Errorf("no challenge is offered for %s", authorization.Identifier.Value)
 		}
-		if err := answer(ctx, client, authorization, url, zone); err != nil {
+		if err := answer(ctx, client, authorization, at, zone); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -237,7 +270,7 @@ func answer(ctx context.Context, client *acme.Client, authorization *acme.Author
 			if err != nil {
 				return err
 			}
-			record := "_acme-challenge." + authorization.Identifier.Value + "."
+			record := "_acme-challenge." + strings.TrimSuffix(authorization.Identifier.Value, ".") + "."
 			if err := zone.update(ctx, fmt.Sprintf("add %s 60 TXT %q", record, value)); err != nil {
 				return err
 			}

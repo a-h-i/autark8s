@@ -201,12 +201,13 @@ func (m *Manager) Detach(ctx context.Context, network, vlan, host int, uid uint3
 	return m.sys.DeletePortVLAN(ctx, tap, vlan)
 }
 
-// RouteDomain sends one more domain's names to a resolver on the bridge of uid's network.
-func (m *Manager) RouteDomain(ctx context.Context, network int, domain string, uid uint32, spec protocol.DomainRouteSpec) (protocol.DomainRoute, error) {
+// RouteNames sends the names under a namespace's suffix to a resolver on the bridge of uid's network, in place of what the
+// bridge routed. The suffix is made from the network's owner, so it is under no other user's.
+func (m *Manager) RouteNames(ctx context.Context, network int, uid uint32, spec protocol.NamesSpec) (protocol.Names, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	var none protocol.DomainRoute
-	if err := checkDomain(domain); err != nil {
+	var none protocol.Names
+	if err := checkNamespace(spec.Namespace); err != nil {
 		return none, err
 	}
 	if !spec.Resolver.IsValid() || spec.Resolver.Port() == 0 {
@@ -220,51 +221,33 @@ func (m *Manager) RouteDomain(ctx context.Context, network int, domain string, u
 	if !onBridge {
 		return none, fail(protocol.CodeRefused, "%s is not an address of %s", spec.Resolver.Addr(), bridge.Name)
 	}
-	current, err := m.sys.DomainRouting(ctx, bridge.Name)
-	if err != nil {
+	owner, marked := protocol.NetworkOwner(bridge.Alias)
+	if !marked {
+		return none, fail(protocol.CodeInternal, "%s names no owner", bridge.Name)
+	}
+	if _, err := m.sys.DomainRouting(ctx, bridge.Name); err != nil {
 		return none, err
 	}
-	if len(current.Resolvers) > 0 && !slices.Equal(current.Resolvers, []netip.AddrPort{spec.Resolver}) {
-		return none, fail(protocol.CodeConflict, "%s already routes its domains to %s", bridge.Name, current.Resolvers[0])
-	}
-	domains := current.Domains
-	if !slices.Contains(domains, domain) {
-		domains = append(slices.Clone(domains), domain)
-	}
-	slices.Sort(domains)
-	if err := m.sys.SetDomainRouting(ctx, bridge.Name, spec.Resolver, domains); err != nil {
+	suffix := protocol.NamespaceSuffix(spec.Namespace, owner)
+	if err := m.sys.SetDomainRouting(ctx, bridge.Name, spec.Resolver, suffix); err != nil {
 		return none, err
 	}
-	return protocol.DomainRoute{Network: network, Resolver: spec.Resolver, Domains: domains}, nil
+	return protocol.Names{Network: network, Suffix: suffix, Resolver: spec.Resolver}, nil
 }
 
-// RemoveDomain stops routing one domain of uid's network, and the resolver with the last; with no network it is done.
-func (m *Manager) RemoveDomain(ctx context.Context, network int, domain string, uid uint32) error {
+// RemoveNames stops routing the names of uid's network, and drops its resolver; with no network it is done.
+func (m *Manager) RemoveNames(ctx context.Context, network int, uid uint32) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if err := checkDomain(domain); err != nil {
-		return err
-	}
 	_, bridge, present, err := m.network(ctx, network, uid)
 	if err != nil || !present {
 		return err
 	}
 	current, err := m.sys.DomainRouting(ctx, bridge.Name)
-	if err != nil {
+	if err != nil || len(current.Domains) == 0 && len(current.Resolvers) == 0 {
 		return err
 	}
-	rest := slices.DeleteFunc(slices.Clone(current.Domains), func(d string) bool { return d == domain })
-	switch {
-	case len(rest) == 0 && len(current.Domains) == 0 && len(current.Resolvers) == 0:
-		return nil
-	case len(rest) == 0:
-		return m.sys.RevertDomainRouting(ctx, bridge.Name)
-	case len(rest) == len(current.Domains):
-		return nil
-	case len(current.Resolvers) == 0:
-		return fail(protocol.CodeConflict, "%s routes its domains to no resolver: route a domain again first", bridge.Name)
-	}
-	return m.sys.SetDomainRouting(ctx, bridge.Name, current.Resolvers[0], rest)
+	return m.sys.RevertDomainRouting(ctx, bridge.Name)
 }
 
 // RedirectDNS sends DNS arriving from uid's network on a gateway of its bridge to a high port of that gateway; a
@@ -526,7 +509,7 @@ func (m *Manager) gatewayChange(ctx context.Context, link Link, gateways []netip
 	return added, removed, nil
 }
 
-// keepsResolver refuses to remove the gateway that the bridge's routed domains are sent to.
+// keepsResolver refuses to remove the gateway that the names the bridge routes are sent to.
 func (m *Manager) keepsResolver(ctx context.Context, bridge string, removed []netip.Prefix) error {
 	if len(removed) == 0 {
 		return nil
@@ -534,7 +517,7 @@ func (m *Manager) keepsResolver(ctx context.Context, bridge string, removed []ne
 	routing, err := m.sys.DomainRouting(ctx, bridge)
 	var failure *protocol.Error
 	if errors.As(err, &failure) && failure.Code == protocol.CodeUnsupported {
-		return nil // without systemd-resolved, no domain is routed
+		return nil // without systemd-resolved, no name is routed
 	}
 	if err != nil {
 		return err
@@ -542,7 +525,7 @@ func (m *Manager) keepsResolver(ctx context.Context, bridge string, removed []ne
 	for _, resolver := range routing.Resolvers {
 		for _, gateway := range removed {
 			if gateway.Addr() == resolver.Addr() {
-				return fail(protocol.CodeConflict, "%s is the resolver of the domains %s routes: remove them first", resolver, bridge)
+				return fail(protocol.CodeConflict, "%s is the resolver of the names %s routes: remove them first", resolver, bridge)
 			}
 		}
 	}

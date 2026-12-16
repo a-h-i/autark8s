@@ -49,7 +49,7 @@ type Version struct {
 type NamespaceState string
 
 const (
-	// NamespaceCreating: the namespace is recorded and its network was not yet made.
+	// NamespaceCreating: the namespace is recorded, and its network and DNS service are still to be made, or made again.
 	NamespaceCreating NamespaceState = "creating"
 	// NamespaceCreated: the namespace's network was made once.
 	NamespaceCreated NamespaceState = "created"
@@ -58,6 +58,8 @@ const (
 // Namespace is one environment, apart from every other, on one network of the network daemon.
 type Namespace struct {
 	Name string `json:"name"`
+	// Suffix is the domain every name of the namespace is under, and its first zone.
+	Suffix string `json:"suffix"`
 	// Network is the number of the namespace's network. It can change when the network is made again, as when
 	// another user's network took the number while the workstation restarted.
 	Network  int            `json:"network"`

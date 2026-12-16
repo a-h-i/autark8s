@@ -12,7 +12,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
-	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -26,7 +26,7 @@ const DNSImage = "docker.io/internetsystemsconsortium/bind9@sha256:978201d91548e
 // DNSPort is the port the DNS service listens on, on its namespace's first gateway.
 const DNSPort = 10053
 
-// dnsForwarder is systemd-resolved's stub: names outside .internal follow the workstation's own resolvers.
+// dnsForwarder is systemd-resolved's stub: names it does not answer follow the workstation's own resolvers.
 var dnsForwarder = netip.MustParseAddr("127.0.0.53")
 
 // The DNS service's files: its configuration folder, mounted read-only, and its zones folder, which BIND writes.
@@ -40,26 +40,46 @@ func zoneFiles(zone string) (records, journal string) {
 	return zone + ".db", zone + ".db.jnl"
 }
 
-var zoneLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+// serviceLabels are the labels right under a namespace's suffix that name its services, and that no zone takes.
+var serviceLabels = []string{acmeLabel, s3Label, registryLabel}
 
-// checkZone holds a zone's name to lower-case labels under .internal.
-func checkZone(zone string) error {
-	labels := strings.Split(zone, ".")
-	if len(zone) > protocol.MaxZoneName || len(labels) < 2 || labels[len(labels)-1] != protocol.TopDomain {
-		return fail(protocol.CodeInvalid, "%q is not a zone's name: lower-case labels ending in .internal, such as dev.internal, up to %d characters",
-			zone, protocol.MaxZoneName)
-	}
-	for _, label := range labels {
-		if !zoneLabel.MatchString(label) {
-			return fail(protocol.CodeInvalid, "%q is not a zone's name: each label is 1 to 63 lower-case letters, digits and hyphens, not starting or ending with a hyphen", zone)
-		}
-	}
-	return nil
+// suffix is the domain every name of a namespace is under.
+func (e *Engine) suffix(namespace string) string { return protocol.NamespaceSuffix(namespace, e.uid) }
+
+// zones are a namespace's zones: its suffix, then those its DNS service's record holds.
+func (e *Engine) zones(dns serviceRecord) []string {
+	return append([]string{e.suffix(dns.Namespace)}, dns.Zones...)
 }
 
-// nested says whether one zone is the other or under it.
-func nested(a, b string) bool {
-	return a == b || strings.HasSuffix(a, "."+b) || strings.HasSuffix(b, "."+a)
+// under says whether a name is a domain or under it.
+func under(name, domain string) bool { return name == domain || strings.HasSuffix(name, "."+domain) }
+
+// isName says whether a text is labels of a domain name, within a name's length.
+func isName(text string) bool {
+	return len(text) <= protocol.MaxZoneName && !slices.ContainsFunc(strings.Split(text, "."), func(l string) bool { return !protocol.IsLabel(l) })
+}
+
+// zoneName is the full name of the zone a user names: a name ending in .internal is a full one, which the suffix must
+// hold, and any other is relative to the suffix.
+func zoneName(suffix, given string) (string, error) {
+	zone := given
+	if !under(given, protocol.TopDomain) {
+		zone = given + "." + suffix
+	}
+	if !isName(zone) {
+		return "", fail(protocol.CodeInvalid, "%q is not a zone's name: labels of 1 to 63 lower-case letters, digits and hyphens, not starting or ending with a hyphen, up to %d characters with the namespace's suffix %s",
+			given, protocol.MaxZoneName, suffix)
+	}
+	if !under(zone, suffix) {
+		return "", fail(protocol.CodeRefused, "%s is not under %s, as every name of the namespace is: name a zone relative to it, such as lab, or in full, such as lab.%s",
+			given, suffix, suffix)
+	}
+	for _, label := range serviceLabels {
+		if under(zone, label+"."+suffix) {
+			return "", fail(protocol.CodeRefused, "%s.%s names the namespace's %s service: choose another zone", label, suffix, label)
+		}
+	}
+	return zone, nil
 }
 
 // newTSIGSecret draws a TSIG key's secret: 32 random bytes, as tsig-keygen makes for hmac-sha256.
@@ -78,7 +98,9 @@ type dnsConfig struct {
 	Own bool
 	// Ranges are the namespace's and its vSwitches' ranges, the only sources it resolves other names for.
 	Ranges []netip.Prefix
-	// Zones are the zones it serves, each updated with the key.
+	// Suffix is the namespace's, and its first zone, which names the ACME service.
+	Suffix string
+	// Zones are the zones it serves beside the suffix, each updated with the key as the suffix is.
 	Zones   []string
 	KeyName string
 	Secret  string
@@ -93,7 +115,7 @@ func (c dnsConfig) files() map[string]string {
 	}
 }
 
-// namedConf answers the namespace's zones and refuses every other .internal name; it forwards the rest. It answers only
+// namedConf answers the namespace's zones, answers that no other .internal name exists, and forwards the rest. It answers only
 // the namespace's ranges, which hold the gateway the workstation's own queries come from, and opens no control channel.
 func (c dnsConfig) namedConf() string {
 	ranges := make([]string, len(c.Ranges))
@@ -129,7 +151,7 @@ func (c dnsConfig) namedConf() string {
 };
 `, dnsZonesDir, listen, query, recursive, forwarder)
 	fmt.Fprintf(&b, "zone %q { type primary; file %q; };\n", protocol.TopDomain, dnsConfDir+"/"+protocol.TopDomain+".db")
-	for _, zone := range c.Zones {
+	for _, zone := range append([]string{c.Suffix}, c.Zones...) {
 		records, _ := zoneFiles(zone)
 		fmt.Fprintf(&b, "zone %q { type primary; file %q; update-policy { grant %q zonesub ANY; }; };\n",
 			zone, dnsZonesDir+"/"+records, c.KeyName)
@@ -142,6 +164,11 @@ var ownListen = fmt.Sprintf("listen-on port %d { %s; };", DNSPort, ownAddress)
 
 // holdsOwn says whether a named.conf is of a service on a network of its own.
 func holdsOwn(namedConf string) bool { return strings.Contains(namedConf, ownListen) }
+
+// suffixFile is the suffix's zone as it begins: it names the ACME service alone.
+func suffixFile(suffix string, listen netip.Addr) string {
+	return zoneFile(suffix, listen) + fmt.Sprintf("%s IN A %s\n", acmeLabel, listen)
+}
 
 // zoneFile is an empty zone whose name server is the service's address.
 func zoneFile(zone string, listen netip.Addr) string {

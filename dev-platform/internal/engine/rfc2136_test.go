@@ -147,8 +147,8 @@ func (z *updatedZone) values(name string) []string {
 
 func TestAnUpdateAddsAndRemovesOneValueWithTheZonesKey(t *testing.T) {
 	ctx := context.Background()
-	server := newUpdatedZone(t, "dev.internal")
-	const name = "_acme-challenge.s3.dev.internal"
+	server := newUpdatedZone(t, devSuffix)
+	name := "_acme-challenge.s3." + devSuffix
 	for _, value := range []string{"one", "two"} {
 		if err := server.addTXT(ctx, name, value); err != nil {
 			t.Fatal(err)
@@ -168,15 +168,15 @@ func TestAnUpdateAddsAndRemovesOneValueWithTheZonesKey(t *testing.T) {
 	if err := other.addTXT(ctx, name, "four"); err == nil || !strings.Contains(err.Error(), "response code 9") || strings.Contains(err.Error(), other.Secret) {
 		t.Errorf("an update with another key: %v", err)
 	}
-	if err := server.addTXT(ctx, "_acme-challenge.ops.internal", "five"); err == nil || !strings.Contains(err.Error(), "response code 5") {
+	if err := server.addTXT(ctx, "_acme-challenge."+suffixOf("ops"), "five"); err == nil || !strings.Contains(err.Error(), "response code 5") {
 		t.Errorf("an update outside the zone: %v", err)
 	}
 }
 
 func TestNamesPointToOneAddressUntilTheyPointNowhere(t *testing.T) {
 	ctx := context.Background()
-	server := newUpdatedZone(t, "dev.internal")
-	names := []string{"s3.dev.internal", "*.s3.dev.internal"}
+	server := newUpdatedZone(t, devSuffix)
+	names := []string{"s3." + devSuffix, "*.s3." + devSuffix}
 	held := func() []netip.Addr {
 		server.mu.Lock()
 		defer server.mu.Unlock()

@@ -25,9 +25,8 @@ type Networks interface {
 	Attach(ctx context.Context, network, vlan, host int) error
 	// Detach removes a vSwitch's VLAN from a host's uplink.
 	Detach(ctx context.Context, network, vlan, host int) error
-	RouteDomain(ctx context.Context, network int, domain string, resolver netip.AddrPort) error
-	// RemoveDomain stops routing a domain; one not routed, or a network gone, is done.
-	RemoveDomain(ctx context.Context, network int, domain string) error
+	// RouteNames sends the names under a namespace's suffix to a resolver; they go with the network.
+	RouteNames(ctx context.Context, network int, namespace string, resolver netip.AddrPort) error
 	RedirectDNS(ctx context.Context, network int, to netip.AddrPort) error
 	// MakeRoot has the user's root made, in place of their last one, and put in the workstation's system trust store;
 	// it answers the root and the intermediate it signed for the public key, a DER SubjectPublicKeyInfo, each in DER.
@@ -78,13 +77,9 @@ func (n netd) Detach(ctx context.Context, network, vlan, host int) error {
 	return fromNetworkDaemon(n.client.Detach(ctx, network, vlan, host))
 }
 
-func (n netd) RouteDomain(ctx context.Context, network int, domain string, resolver netip.AddrPort) error {
-	_, err := n.client.RouteDomain(ctx, network, domain, protocol.DomainRouteSpec{Resolver: resolver})
+func (n netd) RouteNames(ctx context.Context, network int, namespace string, resolver netip.AddrPort) error {
+	_, err := n.client.RouteNames(ctx, network, protocol.NamesSpec{Namespace: namespace, Resolver: resolver})
 	return fromNetworkDaemon(err)
-}
-
-func (n netd) RemoveDomain(ctx context.Context, network int, domain string) error {
-	return fromNetworkDaemon(n.client.RemoveDomain(ctx, network, domain))
 }
 
 func (n netd) RedirectDNS(ctx context.Context, network int, to netip.AddrPort) error {

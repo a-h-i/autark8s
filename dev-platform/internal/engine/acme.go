@@ -16,7 +16,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -29,6 +28,9 @@ const ACMEImage = "docker.io/smallstep/step-ca@sha256:a2b17872915c193259b75a5474
 
 // ACMEPort is the port the ACME service listens on, on its namespace's first gateway.
 const ACMEPort = 8443
+
+// acmeLabel is the label right under a namespace's suffix that names its ACME service.
+const acmeLabel = "acme"
 
 // acmeProvisioner is the name of step-ca's one provisioner, in the directory's URL.
 const acmeProvisioner = "acme"
@@ -57,6 +59,14 @@ func acmeAddress(ns namespaceRecord) netip.AddrPort {
 	return netip.AddrPortFrom(ns.Gateways[0].Addr(), ACMEPort)
 }
 
+// acmeName is the name of the ACME service under a suffix.
+func acmeName(suffix string) string { return acmeLabel + "." + suffix }
+
+// acmeServer is how the engine reaches a namespace's ACME service, under a root.
+func (e *Engine) acmeServer(ns namespaceRecord, root []byte) ACMEServer {
+	return ACMEServer{At: acmeAddress(ns), Name: acmeName(e.suffix(ns.Name)), Root: root}
+}
+
 // acmeResolver is where step-ca sends every lookup: the DNS service on the network they share. On any other network it
 // is a port that needs root, so no other user of the workstation answers there either.
 const acmeResolver = "127.0.0.1:53"
@@ -76,32 +86,27 @@ func acmeContainer(folder string, ns namespaceRecord) Container {
 	}
 }
 
-// acmeTemplate makes step-ca's certificates: for servers alone, and for names that are a zone of the namespace or under
-// one; it fails for any other, and step-ca then signs nothing. A policy of step-ca's holds only one label under a zone,
-// and none at all without a zone.
-const acmeTemplate = `{{- $zones := list %s }}
+// acmeTemplate makes step-ca's certificates for servers alone, and for names that are the namespace's suffix or under it:
+// it fails for any other, and step-ca then signs nothing. step-ca holds a name to the limits of its whole chain together,
+// so that of the CAs above, the user's suffix, is the one it applies.
+const acmeTemplate = `{{- $suffix := %q }}
 {{- range .SANs }}
-{{- $name := lower .Value }}{{ $held := false }}
-{{- range $zones }}{{ if or (eq $name .) (hasSuffix (print "." .) $name) }}{{ $held = true }}{{ end }}{{ end }}
-{{- if not (and $held (eq .Type "dns")) }}{{ fail (print .Value " is in no zone of the namespace") }}{{ end }}
+{{- $name := lower .Value }}
+{{- if not (and (eq .Type "dns") (or (eq $name $suffix) (hasSuffix (print "." $suffix) $name))) }}{{ fail (print .Value " is not under the namespace's suffix") }}{{ end }}
 {{- end }}
 {"subject": {{ toJson .Subject }}, "sans": {{ toJson .SANs }}, "keyUsage": ["digitalSignature"], "extKeyUsage": ["serverAuth"]}
 `
 
-// acmeConfig is step-ca's configuration: one provisioner, which issues after a DNS-01 challenge alone, for names in the
-// zones alone, and renews nothing, and neither an admin API nor a password.
-func acmeConfig(at netip.AddrPort, zones []string) (string, error) {
+// acmeConfig is step-ca's configuration: one provisioner, which issues after a DNS-01 challenge alone, for names under the
+// suffix alone, and renews nothing, the name its own endpoint's certificate is for, and neither an admin API nor a password.
+func acmeConfig(suffix string) (string, error) {
 	lifetime := certificateLifetime.String()
-	quoted := make([]string, len(zones))
-	for i, zone := range zones {
-		quoted[i] = strconv.Quote(zone)
-	}
 	text, err := json.MarshalIndent(map[string]any{
 		"root":     acmeConfDir + "/" + acmeRootFile,
 		"crt":      acmeConfDir + "/ca.pem",
 		"key":      acmeConfDir + "/ca-key.pem",
-		"address":  fmt.Sprintf(":%d", at.Port()),
-		"dnsNames": []string{at.Addr().String()},
+		"address":  fmt.Sprintf(":%d", ACMEPort),
+		"dnsNames": []string{acmeName(suffix)},
 		"logger":   map[string]any{"format": "text"},
 		"db":       map[string]any{"type": "badgerv2", "dataSource": acmeDataDir},
 		"authority": map[string]any{"provisioners": []any{map[string]any{
@@ -109,7 +114,7 @@ func acmeConfig(at netip.AddrPort, zones []string) (string, error) {
 			"name":       acmeProvisioner,
 			"challenges": []string{"dns-01"},
 			"claims":     map[string]any{"defaultTLSCertDuration": lifetime, "maxTLSCertDuration": lifetime, "disableRenewal": true},
-			"options":    map[string]any{"x509": map[string]any{"template": fmt.Sprintf(acmeTemplate, strings.Join(quoted, " "))}},
+			"options":    map[string]any{"x509": map[string]any{"template": fmt.Sprintf(acmeTemplate, suffix)}},
 		}}},
 	}, "", "  ")
 	return string(text) + "\n", err
@@ -117,8 +122,8 @@ func acmeConfig(at netip.AddrPort, zones []string) (string, error) {
 
 // acmeFiles are the configuration folder's files, by name: ca.pem holds the service's CA, then the engine's, so that
 // every chain step-ca sends ends below the root.
-func acmeFiles(ns namespaceRecord, zones []string, rec serviceRecord, ca caRecord) (map[string]string, error) {
-	config, err := acmeConfig(acmeAddress(ns), zones)
+func acmeFiles(suffix string, rec serviceRecord, ca caRecord) (map[string]string, error) {
+	config, err := acmeConfig(suffix)
 	if err != nil {
 		return nil, err
 	}
@@ -205,11 +210,8 @@ func (e *Engine) acmeStart(ctx context.Context, ns namespaceRecord, restart bool
 	if err := e.dnsUp(ctx, ns, false); err != nil {
 		return err
 	}
-	dns, err := e.recordedService(ctx, ns.Name, protocol.ServiceDNS)
-	if err != nil {
-		return err
-	}
-	files, err := acmeFiles(ns, dns.Zones, rec, ca)
+	server := e.acmeServer(ns, ca.Root)
+	files, err := acmeFiles(e.suffix(ns.Name), rec, ca)
 	if err != nil {
 		return err
 	}
@@ -228,28 +230,9 @@ func (e *Engine) acmeStart(ctx context.Context, ns namespaceRecord, restart bool
 			return err
 		}
 	}
-	server := ACMEServer{At: acmeAddress(ns), Root: ca.Root}
 	_, err = e.unitUp(ctx, unit, acmeContainer(folder, ns), nil, restart,
 		func(ctx context.Context) error { return e.services.ACME.Ready(ctx, server) })
 	return err
-}
-
-// zonesToACME starts a namespace's running ACME service again with the zones the record holds now; a stopped one reads
-// them as it starts. Its failure says that the change of the zones was made, and how to finish.
-func (e *Engine) zonesToACME(ctx context.Context, ns namespaceRecord, made string) error {
-	state, err := e.serviceState(ctx, serviceUnit(ns.Name, protocol.ServiceACME))
-	if err == nil && (state == protocol.ServiceRunning || state == protocol.ServiceStarting) {
-		err = e.serviceUp(ctx, ns, protocol.ServiceACME, false)
-	}
-	if err == nil {
-		return nil
-	}
-	code := errorCode(err)
-	if code == "" {
-		code = protocol.CodeInternal
-	}
-	return fail(code, "%s, but namespace %s's ACME service did not start again with its zones as they are now: %v. To finish, run autark8s-dev service start acme --namespace %s",
-		made, ns.Name, err, ns.Name)
 }
 
 // holdsFiles says whether a folder holds each file as it is given.
@@ -272,7 +255,7 @@ func (e *Engine) certificate(ctx context.Context, ns namespaceRecord, kind proto
 	if err != nil {
 		return certificateRecord{}, err
 	}
-	zone, err := zoneOf(dns.Zones, names)
+	zone, err := zoneOf(e.zones(dns), names)
 	if err != nil {
 		return certificateRecord{}, err
 	}
@@ -297,7 +280,7 @@ func (e *Engine) certificate(ctx context.Context, ns namespaceRecord, kind proto
 	if err != nil {
 		return certificateRecord{}, err
 	}
-	chain, err := e.services.ACME.Obtain(ctx, ACMEServer{At: acmeAddress(ns), Root: ca.Root}, ACMEOrder{Names: names, Key: key,
+	chain, err := e.services.ACME.Obtain(ctx, e.acmeServer(ns, ca.Root), ACMEOrder{Names: names, Key: key,
 		Zone: dnsZone{At: dnsAddress(ns), Name: zone, KeyName: ns.Name, Secret: dns.Secret}})
 	if err != nil {
 		return certificateRecord{}, err
@@ -315,7 +298,7 @@ func zoneOf(zones, names []string) (string, error) {
 	for _, zone := range zones {
 		if len(names) > 0 && len(zone) > len(closest) && !slices.ContainsFunc(names, func(name string) bool {
 			host := strings.TrimPrefix(name, "*.")
-			return checkZone(host) != nil || host != zone && !strings.HasSuffix(host, "."+zone)
+			return !isName(host) || !under(host, zone)
 		}) {
 			closest = zone
 		}

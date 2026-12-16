@@ -63,6 +63,7 @@ var dev = protocol.Namespace{
 	Gateways:      []netip.Prefix{netip.MustParsePrefix("198.51.100.1/24"), netip.MustParsePrefix("203.0.113.1/28")},
 	State:         protocol.NamespaceCreated,
 	NetworkExists: true,
+	Suffix:        "dev.u1000.autark8s.internal",
 }
 
 func answer(value any) func(w http.ResponseWriter, r *http.Request) {
@@ -89,7 +90,7 @@ func TestCreateTakesGatewaysAfterTheName(t *testing.T) {
 		t.Fatalf("sent %+v", *requests)
 	}
 	lines := strings.Split(strings.TrimSpace(stdout), "\n")
-	if len(lines) != 2 || strings.Join(strings.Fields(lines[1]), " ") != "dev 3 198.51.100.1/24,203.0.113.1/28 up" {
+	if len(lines) != 2 || strings.Join(strings.Fields(lines[1]), " ") != "dev 3 198.51.100.1/24,203.0.113.1/28 dev.u1000.autark8s.internal up" {
 		t.Fatalf("printed:\n%s", stdout)
 	}
 }
@@ -204,7 +205,7 @@ func TestWrongUseSendsNothing(t *testing.T) {
 		{"service", "show", "dns"},
 		{"service", "ls", "dns"},
 		{"service", "start"},
-		{"zone", "add", "dev.internal"},
+		{"zone", "add", "lab"},
 		{"zone", "ls", "--namespace", "dev", "extra"},
 		{"zone", "rm", "--namespace", "dev"},
 		{"repo", "add", "app"},
@@ -506,7 +507,7 @@ func TestServerShowPrintsItsVSwitches(t *testing.T) {
 }
 
 var devDNS = protocol.Service{Namespace: "dev", Kind: protocol.ServiceDNS, State: protocol.ServiceRunning,
-	Unit: "autark8s-dev-dns-dev.service", Address: "198.51.100.1:10053", Zones: []string{"dev.internal"},
+	Unit: "autark8s-dev-dns-dev.service", Address: "198.51.100.1:10053", Zones: []string{"dev.u1000.autark8s.internal"},
 	Key: &protocol.TSIGKey{Name: "dev", Algorithm: protocol.TSIGAlgorithm, Secret: "AAAAAAAAAAAAAAAAAAAAAA=="}}
 
 func TestServiceShowPrintsTheKeyToUpdateTheZones(t *testing.T) {
@@ -515,7 +516,7 @@ func TestServiceShowPrintsTheKeyToUpdateTheZones(t *testing.T) {
 	if status != 0 {
 		t.Fatalf("exit %d: %s", status, stderr)
 	}
-	for _, line := range []string{"Address:    198.51.100.1:10053", "Zones:      dev.internal", "Key name:   dev",
+	for _, line := range []string{"Address:    198.51.100.1:10053", "Zones:      dev.u1000.autark8s.internal", "Key name:   dev",
 		"Algorithm:  hmac-sha256", "Secret:     AAAAAAAAAAAAAAAAAAAAAA=="} {
 		if !strings.Contains(stdout, line) {
 			t.Errorf("lacks %q:\n%s", line, stdout)
@@ -537,20 +538,20 @@ func TestServiceCommandsSendTheirRequests(t *testing.T) {
 		case r.URL.Path == protocol.ServicesPath:
 			_ = json.NewEncoder(w).Encode(protocol.ServiceList{Services: []protocol.Service{listed}})
 		case strings.Contains(r.URL.Path, "/zones"):
-			_ = json.NewEncoder(w).Encode(protocol.ZoneList{Zones: []string{"dev.internal"}})
+			_ = json.NewEncoder(w).Encode(protocol.ZoneList{Zones: []string{"dev.u1000.autark8s.internal"}})
 		default:
 			_ = json.NewEncoder(w).Encode(listed)
 		}
 	})
 	status, stdout, _ := cli("service", "ls", "--namespace", "dev")
-	if status != 0 || !strings.Contains(stdout, "dev         dns       running   198.51.100.1:10053   dev.internal") {
+	if status != 0 || !strings.Contains(stdout, "dev         dns       running   198.51.100.1:10053   dev.u1000.autark8s.internal") {
 		t.Errorf("ls: exit %d:\n%s", status, stdout)
 	}
 	for _, args := range [][]string{
 		{"service", "stop", "dns", "--namespace", "dev"},
 		{"service", "start", "dns", "--namespace", "dev"},
-		{"zone", "add", "dev.internal", "--namespace", "dev"},
-		{"zone", "rm", "dev.internal", "--namespace", "dev"},
+		{"zone", "add", "lab", "--namespace", "dev"},
+		{"zone", "rm", "lab", "--namespace", "dev"},
 		{"zone", "ls", "--namespace", "dev"},
 	} {
 		if status, _, stderr := cli(args...); status != 0 {
@@ -564,8 +565,8 @@ func TestServiceCommandsSendTheirRequests(t *testing.T) {
 		{"GET", "/v1/services", ""},
 		{"POST", "/v1/namespaces/dev/services/dns/stop", ""},
 		{"POST", "/v1/namespaces/dev/services/dns/start", ""},
-		{"PUT", "/v1/namespaces/dev/zones/dev.internal", ""},
-		{"DELETE", "/v1/namespaces/dev/zones/dev.internal", ""},
+		{"PUT", "/v1/namespaces/dev/zones/lab", ""},
+		{"DELETE", "/v1/namespaces/dev/zones/lab", ""},
 		{"GET", "/v1/namespaces/dev/zones", ""},
 		{"DELETE", "/v1/namespaces/dev/services/dns", ""},
 	}
@@ -609,13 +610,13 @@ func TestServiceShowOfACMEPrintsWhatAnIssuerIsGiven(t *testing.T) {
 func TestServiceShowOfS3PrintsWhatAClientIsGiven(t *testing.T) {
 	ends := time.Now().Add(time.Hour)
 	s3 := protocol.Service{Namespace: "dev", Kind: protocol.ServiceS3, State: protocol.ServiceRunning, Address: "198.51.100.1:9000",
-		Endpoint: "https://s3.dev.internal:9000", AccessKey: &protocol.AccessKey{ID: "autark8s-dev-dev", Secret: "BBBBBBBBBBBB"}, CertificateEnds: &ends}
+		Endpoint: "https://s3.dev.u1000.autark8s.internal:9000", AccessKey: &protocol.AccessKey{ID: "autark8s-dev-dev", Secret: "BBBBBBBBBBBB"}, CertificateEnds: &ends}
 	fakeEngine(t, answer(s3))
 	status, stdout, stderr := cli("service", "show", "s3", "--namespace", "dev")
 	if status != 0 {
 		t.Fatalf("exit %d: %s", status, stderr)
 	}
-	for _, line := range []string{"Endpoint:           https://s3.dev.internal:9000", "Access key:         autark8s-dev-dev", "Secret key:         BBBBBBBBBBBB", "Status:             running\n"} {
+	for _, line := range []string{"Endpoint:           https://s3.dev.u1000.autark8s.internal:9000", "Access key:         autark8s-dev-dev", "Secret key:         BBBBBBBBBBBB", "Status:             running\n"} {
 		if !strings.Contains(stdout, line) {
 			t.Errorf("lacks %q:\n%s", line, stdout)
 		}
@@ -629,6 +630,21 @@ func TestServiceShowOfS3PrintsWhatAClientIsGiven(t *testing.T) {
 	fakeEngine(t, answer(protocol.ServiceList{Services: []protocol.Service{s3}}))
 	if _, stdout, _ := cli("service", "ls"); !strings.Contains(stdout, "running, its certificate ended") {
 		t.Errorf("a service past its certificate's end is listed as:\n%s", stdout)
+	}
+}
+
+func TestServiceShowOfTheRegistryPrintsWhatAPushNeeds(t *testing.T) {
+	registry := protocol.Service{Namespace: "dev", Kind: protocol.ServiceRegistry, State: protocol.ServiceRunning, Address: "198.51.100.1:5000",
+		Endpoint: "https://registry.dev.u1000.autark8s.internal:5000", Credential: &protocol.Credential{User: "autark8s-dev-dev", Password: "BBBBBBBBBBBB"}}
+	fakeEngine(t, answer(registry))
+	status, stdout, stderr := cli("service", "show", "registry", "--namespace", "dev")
+	if status != 0 {
+		t.Fatalf("exit %d: %s", status, stderr)
+	}
+	for _, line := range []string{"Endpoint:   https://registry.dev.u1000.autark8s.internal:5000\n", "User:       autark8s-dev-dev\n", "Password:   BBBBBBBBBBBB\n"} {
+		if !strings.Contains(stdout, line) {
+			t.Errorf("lacks %q:\n%s", line, stdout)
+		}
 	}
 }
 

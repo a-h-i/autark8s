@@ -336,11 +336,11 @@ func (f *fakeSystem) DomainRouting(_ context.Context, link string) (DomainRoutin
 	return f.routing[link], nil
 }
 
-func (f *fakeSystem) SetDomainRouting(ctx context.Context, link string, resolver netip.AddrPort, domains []string) error {
+func (f *fakeSystem) SetDomainRouting(ctx context.Context, link string, resolver netip.AddrPort, domain string) error {
 	if err := f.step(ctx, "SetDomainRouting"); err != nil {
 		return err
 	}
-	f.routing[link] = DomainRouting{Resolvers: []netip.AddrPort{resolver}, Domains: domains}
+	f.routing[link] = DomainRouting{Resolvers: []netip.AddrPort{resolver}, Domains: []string{domain}}
 	return nil
 }
 

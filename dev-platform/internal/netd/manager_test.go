@@ -34,8 +34,8 @@ func vswitchSpec(gateways ...string) protocol.VSwitchSpec {
 	return protocol.VSwitchSpec{Gateways: prefixes(gateways...)}
 }
 
-func resolverSpec(resolver string) protocol.DomainRouteSpec {
-	return protocol.DomainRouteSpec{Resolver: netip.MustParseAddrPort(resolver)}
+func namesSpec(namespace, resolver string) protocol.NamesSpec {
+	return protocol.NamesSpec{Namespace: namespace, Resolver: netip.MustParseAddrPort(resolver)}
 }
 
 // wantError requires a protocol error with a code and a message that names the reason.
@@ -288,8 +288,8 @@ func TestOnlyItsOwnerAndRootChangeANetwork(t *testing.T) {
 		},
 		"attach": func(m *Manager, uid uint32) error { return m.Attach(ctx, 0, 4000, 1, uid) },
 		"detach": func(m *Manager, uid uint32) error { return m.Detach(ctx, 0, 4000, 1, uid) },
-		"route domain": func(m *Manager, uid uint32) error {
-			_, err := m.RouteDomain(ctx, 0, "dev.internal", uid, resolverSpec("198.51.100.1:5354"))
+		"route names": func(m *Manager, uid uint32) error {
+			_, err := m.RouteNames(ctx, 0, uid, namesSpec("dev", "198.51.100.1:5354"))
 			return err
 		},
 		"change the network's gateways": func(m *Manager, uid uint32) error {
@@ -298,7 +298,7 @@ func TestOnlyItsOwnerAndRootChangeANetwork(t *testing.T) {
 		},
 		"remove uplink":  func(m *Manager, uid uint32) error { return m.RemoveUplink(ctx, 0, 1, uid) },
 		"remove vSwitch": func(m *Manager, uid uint32) error { return m.RemoveVSwitch(ctx, 0, 4000, uid) },
-		"remove domain":  func(m *Manager, uid uint32) error { return m.RemoveDomain(ctx, 0, "dev.internal", uid) },
+		"remove names":   func(m *Manager, uid uint32) error { return m.RemoveNames(ctx, 0, uid) },
 		"remove network": func(m *Manager, uid uint32) error { return m.RemoveNetwork(ctx, 0, uid) },
 	}
 	for name, request := range requests {
@@ -547,55 +547,83 @@ func TestAttachRefusals(t *testing.T) {
 	}
 }
 
-func TestRouteDomainSendsEachDomainToTheOneResolver(t *testing.T) {
-	sys, m := madeNetwork(t)
+func TestRouteNamesSendsTheSuffixOfTheNetworksOwnerToTheResolver(t *testing.T) {
 	ctx := context.Background()
-	_, err := m.RouteDomain(ctx, 0, "dev.internal", testUID, resolverSpec("198.51.100.1:5354"))
-	must(t, err)
-	route, err := m.RouteDomain(ctx, 0, "ci.example.internal", testUID, resolverSpec("198.51.100.1:5354"))
-	must(t, err)
-	want := protocol.DomainRoute{Network: 0, Resolver: netip.MustParseAddrPort("198.51.100.1:5354"), Domains: []string{"ci.example.internal", "dev.internal"}}
-	if !reflect.DeepEqual(route, want) {
-		t.Errorf("answered %+v, want %+v", route, want)
-	}
-	if got := sys.routing["a8s0"]; !reflect.DeepEqual(got.Domains, want.Domains) || !reflect.DeepEqual(got.Resolvers, []netip.AddrPort{want.Resolver}) {
-		t.Errorf("the bridge routes %+v", got)
+	for name, caller := range map[string]uint32{"its owner": testUID, "root": 0} {
+		t.Run(name, func(t *testing.T) {
+			sys, m := madeNetwork(t)
+			names, err := m.RouteNames(ctx, 0, caller, namesSpec("dev", "198.51.100.1:5354"))
+			must(t, err)
+			want := protocol.Names{Network: 0, Suffix: fmt.Sprintf("dev.u%d.autark8s.internal", testUID), Resolver: netip.MustParseAddrPort("198.51.100.1:5354")}
+			if names != want {
+				t.Errorf("answered %+v, want %+v", names, want)
+			}
+			if got := sys.routing["a8s0"]; !reflect.DeepEqual(got, DomainRouting{Resolvers: []netip.AddrPort{want.Resolver}, Domains: []string{want.Suffix}}) {
+				t.Errorf("the bridge routes %+v", got)
+			}
+		})
 	}
 }
 
-func TestRouteDomainRefusals(t *testing.T) {
+func TestRouteNamesReplacesWhatTheBridgeRouted(t *testing.T) {
+	sys, m := madeNetwork(t)
+	ctx := context.Background()
+	sys.routing["a8s0"] = DomainRouting{Resolvers: []netip.AddrPort{netip.MustParseAddrPort("198.51.100.1:53")}, Domains: []string{"corp.internal", "dev.internal"}}
+	for _, namespace := range []string{"ci", "dev", "dev"} {
+		_, err := m.RouteNames(ctx, 0, testUID, namesSpec(namespace, "198.51.100.1:5354"))
+		must(t, err)
+	}
+	want := DomainRouting{Resolvers: []netip.AddrPort{netip.MustParseAddrPort("198.51.100.1:5354")}, Domains: []string{protocol.NamespaceSuffix("dev", testUID)}}
+	if got := sys.routing["a8s0"]; !reflect.DeepEqual(got, want) {
+		t.Errorf("the bridge routes %+v, want %+v", got, want)
+	}
+}
+
+func TestRouteNamesRefusals(t *testing.T) {
+	const resolver = "198.51.100.1:5354"
 	cases := []struct {
-		name     string
-		network  int
-		domain   string
-		resolver string
-		code     protocol.ErrorCode
-		reason   string
+		name      string
+		network   int
+		namespace string
+		resolver  string
+		code      protocol.ErrorCode
+		reason    string
 	}{
-		{name: "a public domain", domain: "example.com", resolver: "198.51.100.1:5354", code: protocol.CodeRefused, reason: "ending in .internal"},
-		{name: "the whole of internal", domain: "internal", resolver: "198.51.100.1:5354", code: protocol.CodeRefused, reason: "ending in .internal"},
-		{name: "a name that only contains internal", domain: "dev.internal.example.com", resolver: "198.51.100.1:5354", code: protocol.CodeRefused, reason: "ending in .internal"},
-		{name: "every domain", domain: ".", resolver: "198.51.100.1:5354", code: protocol.CodeInvalid, reason: "not a domain name"},
-		{name: "a name in capitals", domain: "DEV.internal", resolver: "198.51.100.1:5354", code: protocol.CodeInvalid, reason: "not a domain name"},
-		{name: "a name with a dot at its end", domain: "dev.internal.", resolver: "198.51.100.1:5354", code: protocol.CodeInvalid, reason: "not a domain name"},
-		{name: "a name with a space", domain: "dev .internal", resolver: "198.51.100.1:5354", code: protocol.CodeInvalid, reason: "not a domain name"},
-		{name: "a resolver off the bridge", domain: "dev.internal", resolver: "192.168.1.53:53", code: protocol.CodeRefused, reason: "192.168.1.53 is not an address of a8s0"},
-		{name: "a resolver on the vSwitch", domain: "dev.internal", resolver: "192.0.2.1:53", code: protocol.CodeRefused, reason: "192.0.2.1 is not an address of a8s0"},
-		{name: "a second resolver", domain: "other.internal", resolver: "198.51.100.1:5355", code: protocol.CodeConflict, reason: "already routes its domains to 198.51.100.1:5354"},
-		{name: "no such network", network: 4, domain: "dev.internal", resolver: "198.51.100.1:5354", code: protocol.CodeNotFound, reason: "network 4 does not exist"},
+		{name: "no namespace", namespace: "", resolver: resolver, code: protocol.CodeInvalid, reason: "not a namespace's name"},
+		{name: "a public domain", namespace: "example.com", resolver: resolver, code: protocol.CodeInvalid, reason: "not a namespace's name"},
+		{name: "a whole suffix", namespace: "dev.u1001.autark8s.internal", resolver: resolver, code: protocol.CodeInvalid, reason: "not a namespace's name"},
+		{name: "two labels", namespace: "s3.dev", resolver: resolver, code: protocol.CodeInvalid, reason: "not a namespace's name"},
+		{name: "every domain", namespace: ".", resolver: resolver, code: protocol.CodeInvalid, reason: "not a namespace's name"},
+		{name: "a label with a dot at its end", namespace: "dev.", resolver: resolver, code: protocol.CodeInvalid, reason: "not a namespace's name"},
+		{name: "capitals", namespace: "DEV", resolver: resolver, code: protocol.CodeInvalid, reason: "not a namespace's name"},
+		{name: "a second word", namespace: "dev corp.internal", resolver: resolver, code: protocol.CodeInvalid, reason: "not a namespace's name"},
+		{name: "a second line", namespace: "dev\n", resolver: resolver, code: protocol.CodeInvalid, reason: "not a namespace's name"},
+		{name: "a routing mark", namespace: "~dev", resolver: resolver, code: protocol.CodeInvalid, reason: "not a namespace's name"},
+		{name: "an escaped dot", namespace: `dev\.corp`, resolver: resolver, code: protocol.CodeInvalid, reason: "not a namespace's name"},
+		{name: "a label of 64 characters", namespace: strings.Repeat("a", 64), resolver: resolver, code: protocol.CodeInvalid, reason: "not a namespace's name"},
+		{name: "a resolver off the bridge", namespace: "dev", resolver: "192.168.1.53:53", code: protocol.CodeRefused, reason: "192.168.1.53 is not an address of a8s0"},
+		{name: "a resolver on the vSwitch", namespace: "dev", resolver: "192.0.2.1:53", code: protocol.CodeRefused, reason: "192.0.2.1 is not an address of a8s0"},
+		{name: "no such network", network: 4, namespace: "dev", resolver: resolver, code: protocol.CodeNotFound, reason: "network 4 does not exist"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			sys, m := madeNetwork(t)
-			_, err := m.RouteDomain(context.Background(), 0, "first.internal", testUID, resolverSpec("198.51.100.1:5354"))
+			_, err := m.RouteNames(context.Background(), 0, testUID, namesSpec("first", resolver))
 			must(t, err)
-			_, err = m.RouteDomain(context.Background(), c.network, c.domain, testUID, resolverSpec(c.resolver))
+			_, err = m.RouteNames(context.Background(), c.network, testUID, namesSpec(c.namespace, c.resolver))
 			wantError(t, err, c.code, c.reason)
-			if got := sys.routing["a8s0"].Domains; !reflect.DeepEqual(got, []string{"first.internal"}) {
-				t.Errorf("a refused request changed the routed domains: %v", got)
+			if got := sys.routing["a8s0"].Domains; !reflect.DeepEqual(got, []string{protocol.NamespaceSuffix("first", testUID)}) {
+				t.Errorf("a refused request changed the routed names: %v", got)
 			}
 		})
 	}
+}
+
+func TestRouteNamesWithoutResolvedIsUnsupported(t *testing.T) {
+	sys, m := madeNetwork(t)
+	sys.noResolved = true
+	_, err := m.RouteNames(context.Background(), 0, testUID, namesSpec("dev", "198.51.100.1:5354"))
+	wantError(t, err, protocol.CodeUnsupported, "systemd-resolved does not answer")
 }
 
 func TestRemoveNetworkRemovesWhatTheDaemonMadeAndNothingElse(t *testing.T) {
@@ -603,7 +631,7 @@ func TestRemoveNetworkRemovesWhatTheDaemonMadeAndNothingElse(t *testing.T) {
 	ctx := context.Background()
 	_, err := m.CreateNetwork(ctx, 1, testUID, networkSpec("10.50.0.1/24"))
 	must(t, err)
-	_, err = m.RouteDomain(ctx, 0, "dev.internal", testUID, resolverSpec("198.51.100.1:5354"))
+	_, err = m.RouteNames(ctx, 0, testUID, namesSpec("dev", "198.51.100.1:5354"))
 	must(t, err)
 	sys.links["a8s0-guest"] = &Link{Name: "a8s0-guest", Kind: "veth", Master: "a8s0"}
 	sys.links["eth0"] = &Link{Name: "eth0"}
@@ -708,8 +736,8 @@ func TestARequestThatAddsToANetworkPutsItsRulesBack(t *testing.T) {
 			return err
 		},
 		"attach": func(m *Manager) error { return m.Attach(ctx, 0, 4000, 1, testUID) },
-		"route domain": func(m *Manager) error {
-			_, err := m.RouteDomain(ctx, 0, "dev.internal", testUID, resolverSpec("198.51.100.1:5354"))
+		"route names": func(m *Manager) error {
+			_, err := m.RouteNames(ctx, 0, testUID, namesSpec("dev", "198.51.100.1:5354"))
 			return err
 		},
 	}

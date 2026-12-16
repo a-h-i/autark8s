@@ -16,20 +16,22 @@
 #
 # - `ca show` prints one root, its anchor autark8s-dev-uid-<uid>.pem holds it, `trust list` lists it and no
 #   intermediate, and the engine's record holds one private key, the intermediate's, and not the root's
-# - curl and a Go program started afterwards, with no CA setting, accept a test server whose leaves the intermediate
-#   signed for x.ca-live.internal and for 198.51.100.7, sent with the intermediate, and refuse its leaves for
-#   example.com and 8.8.8.8; Java (CA_JAVA, by default SDKMAN's) with a scratch trust store of the root alone accepts
-#   the leaf for x.ca-live.internal and refuses the one for example.com
-# - OpenSSL, GnuTLS, NSS (through p11-kit), a new Go program and Java, given the intermediate, accept leaves for
-#   x.ca-live.internal and 198.51.100.7 and refuse leaves for example.com, 8.8.8.8, IPv6 addresses (the loopback, a
-#   global one, and the IPv4-mapped forms of 8.8.8.8 and 198.51.100.7), an email address, code signing, a client by its
-#   subject or by a name under .internal, and a public URI; the store keeps the root out of its email and code-signing
+# - curl and a Go program started afterwards, with no CA setting, accept a test server whose leaf the intermediate
+#   signed for x.ca-live.u<uid>.autark8s.internal, sent with the intermediate, and refuse its leaves for example.com, a
+#   name of another user, 198.51.100.7 and 8.8.8.8; Java (CA_JAVA, by default SDKMAN's) with a scratch trust store of the
+#   root alone accepts the first and refuses the next two
+# - OpenSSL, GnuTLS, NSS (through p11-kit), a new Go program and Java, given the intermediate, accept the leaf for the
+#   user's name and refuse leaves for example.com, a name of another user, a name that only ends like the suffix,
+#   autark8s.internal, another .internal name, documentation, private and public IPv4 addresses, IPv6 addresses (the
+#   loopback, a global one, and IPv4-mapped forms), an email address, code signing, a client by its subject or by a name
+#   of the user, and a public URI; the store keeps the root out of its email and code-signing
 #   bundles. Java accepting the code-signing and client leaves, since it does not check a CA's purpose, and OpenSSL
 #   accepting the code-signing leaf through its default paths, which hold the TLS roots, are reported as known gaps
 # - the root daemon refuses keys outside the rule: none, bytes that are not a key, a key with bytes after it, a PEM key,
 #   an RSA, an Ed25519 and a P-384 key; the store is unchanged after them
 # - a second user, a numeric ID with no account, gets a root of its own beside the first user's; of two requests it sends
-#   at once one is refused as under way; its removal leaves the first user's
+#   at once one is refused as under way; the verifiers but Java hold its root to its own names, and refuse the first
+#   user's under it; its removal leaves the first user's
 # - a request cut off before its answer (the helper, as this user, stopped after it sent it) leaves a root in the store
 #   that no one holds an intermediate of; the next `ca show` replaces it with a new CA
 # - the root taken out of the store behind the engine, and the engine started again: `ca show` makes a new CA
@@ -239,8 +241,8 @@ start_server() {
 }
 
 # clients <accept|refuse>: curl and a new Go program accept the ok- leaves, or refuse them, and refuse the bad- ones.
-# With accept, Java accepts the ok-dns leaf and refuses the bad-dns one: its scratch store is not the system's, and the
-# leaves at an address need it on this workstation's lo.
+# With accept, Java accepts the ok-dns leaf and refuses those for other names: its scratch store is not the system's, and
+# the leaves at an address need it on this workstation's lo.
 clients() {
   local name host port want
   while read -r name host port; do
@@ -253,7 +255,7 @@ clients() {
     else
       refuses "curl refuses the test server's $name leaf ($host)" no_ca_env curl -sS --max-time 10 --connect-to "$host:$port:127.0.0.1:$port" "https://$host:$port/"
       refuses "a Go program started now refuses the $name leaf" no_ca_env "$state/cahelper" get "https://$host:$port/" "$port"
-      [[ $1 != accept || $name != bad-dns ]] || refuses "Java with the root alone refuses the $name leaf" java_get "https://$host:$port/"
+      [[ $1 != accept || $name != bad-@(dns|user) ]] || refuses "Java with the root alone refuses the $name leaf" java_get "https://$host:$port/"
     fi
   done <"$state/ports"
 }
@@ -266,8 +268,8 @@ only_in_tls_bundle() {
     && ! grep -qF "$line" "$extracted/objsign-ca-bundle.pem"
 }
 
-# purposes: OpenSSL, GnuTLS, NSS, a new Go program and Java accept leaves of the engine's intermediate for
-# x.ca-live.internal and 198.51.100.7 and refuse its leaves for other names and purposes; each line counts.
+# purposes <command...>: OpenSSL, GnuTLS, NSS, a new Go program and Java accept an intermediate's leaf for a name of its
+# user and refuse its leaves for other names and purposes; each line of the helper's command counts.
 purposes() {
   local line
   while IFS= read -r line; do
@@ -277,7 +279,7 @@ purposes() {
       "left  "*) findings+=("${line#left  }") && echo "$line" ;;
       *) echo "      $line" ;;
     esac
-  done < <(no_ca_env "$state/cahelper" purposes "$state/state/autark8s-dev" 2>&1)
+  done < <("$@" 2>&1)
 }
 
 # as_second <cahelper command>: runs the helper as the second user, a numeric ID with the group and no account.
@@ -340,7 +342,7 @@ refuse_installed
 
 mkdir -p "$state" || die "$state could not be made"
 rm -rf "$state/state" "$state/engine.log" "$state/ports"
-printf '127.0.0.1 x.ca-live.internal example.com\n' >"$state/java-hosts"
+printf '127.0.0.1 x.ca-live.u%s.autark8s.internal x.ca-live.u%s.autark8s.internal example.com\n' "$(id -u)" "$second" >"$state/java-hosts"
 store_files >"$state/store-before" || die "the trust store could not be read"
 say "building the network daemon, the engine, the CLI and the helper"
 (cd "$module" && go build -o "$state/" ./cmd/autark8s-dev-netd ./cmd/autark8s-dev-engined ./cmd/autark8s-dev ./tests/ca-live/cahelper) || die "the build failed"
@@ -367,7 +369,7 @@ openssl x509 -noout -subject -enddate -ext nameConstraints,basicConstraints,exte
 start_server || die "the test server did not start: $(cat "$state/server.log")"
 clients accept
 say "leaves of the intermediate for other names and purposes, against the system trust store"
-purposes
+purposes no_ca_env "$state/cahelper" purposes "$state/state/autark8s-dev"
 check "the store holds the root in its TLS bundle, not in its email or code-signing bundles" only_in_tls_bundle
 
 say "keys the daemon must refuse, sent by a member of the group"
@@ -381,6 +383,8 @@ check "the second user's root has its own anchor" test -e "$(anchor_of "$second"
 check "trust list lists the second user's root" listed "$second"
 check "of two requests at once, one is refused as under way" as_second race
 sed 's/^/      /' "$state/last.log"
+say "leaves of the second user's intermediate, the first user's name among them"
+purposes as_second own-purposes "$(id -u)"
 check "the second user's removal removes its own root" as_second drop
 check "the second user's anchor is gone" test ! -e "$(anchor_of "$second")"
 check "the first user's root is untouched by the second user" unchanged_first

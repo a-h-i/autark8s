@@ -7,16 +7,12 @@ package netd
 import (
 	"fmt"
 	"net/netip"
-	"regexp"
-	"strings"
 
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
 // vswitchAlias marks a VLAN interface as made by the daemon; only root can set one.
 const vswitchAlias = "autark8s-dev vswitch"
-
-var domainLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
 // interfaceWildcard is firewalld's name for every interface the daemon makes.
 const interfaceWildcard = protocol.InterfacePrefix + "+"
@@ -116,18 +112,10 @@ func overlappingRoute(subnet netip.Prefix, routes []Route) (Route, bool) {
 	return Route{}, false
 }
 
-// checkDomain holds a routed domain to .internal.
-func checkDomain(domain string) *protocol.Error {
-	if len(domain) > 253 {
-		return fail(protocol.CodeInvalid, "the domain is longer than 253 characters")
-	}
-	for _, label := range strings.Split(domain, ".") {
-		if !domainLabel.MatchString(label) {
-			return fail(protocol.CodeInvalid, "%q is not a domain name in lowercase", domain)
-		}
-	}
-	if !strings.HasSuffix(domain, "."+protocol.TopDomain) {
-		return fail(protocol.CodeRefused, "only a domain ending in .internal is routed")
+// checkNamespace holds a namespace's name to one label, so that the suffix made from it is under its user's.
+func checkNamespace(name string) *protocol.Error {
+	if !protocol.IsLabel(name) {
+		return fail(protocol.CodeInvalid, "%q is not a namespace's name: one label of 1 to 63 lower-case letters, digits and hyphens, not starting or ending with a hyphen", name)
 	}
 	return nil
 }
