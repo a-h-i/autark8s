@@ -39,13 +39,13 @@ func loadLogos(assets string, files []string, styles map[string]LogoStyle) (logo
 }
 
 // draw returns the SVG elements for the logo file with its top-left corner at (x, y).
-func (s logoSource) draw(file string, x, y float64) string {
+func (s logoSource) draw(pal palette, file string, x, y float64) string {
 	uri := s.uris[file]
 	style := s.styles[file]
 	var b strings.Builder
 	if style.Backing == "light" {
 		fmt.Fprintf(&b, `  <rect x="%s" y="%s" width="%d" height="%d" rx="4"%s/>`+"\n",
-			num(x-2), num(y-2), iconSize+4, iconSize+4, paint{fill: roleTile}.attrs())
+			num(x-2), num(y-2), iconSize+4, iconSize+4, paint{fill: roleTile}.attrs(pal))
 	}
 	if c := style.Crop; c != nil {
 		fmt.Fprintf(&b, `  <svg x="%s" y="%s" width="%d" height="%d" viewBox="%s %s %s %s"><image width="%s" height="%s" href="%s"/></svg>`,

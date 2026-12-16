@@ -7,7 +7,7 @@ include = ["./autark8s-tools/mise.toml"]
 _.path = ["{{config_root}}/autark8s-tools/bin"]
 
 [tools]
-# node runs Renovate for scripts/outdated.
+# node runs Renovate for scripts/outdated, and its npm installs what scripts/diagrams pins.
 node = "24.24.0"
 # jq shapes Renovate's report in scripts/outdated.
 jq = "1.8.2"
@@ -40,6 +40,7 @@ zizmor = "1.33.1"
 
 [tasks.check]
 description = "Run the checks in parallel"
+depends = ["diagrams-deps"]
 run = [{ tasks = ["check-platform", "check-fixture", "schema-lint", "lint-go", "lint-shell", "lint-workflows"] }]
 
 [tasks.check-platform]
@@ -67,8 +68,13 @@ run = ["cd cli && go vet ./...", "cd dev-platform && go vet ./...", "cd scripts/
 description = "Build every image under images/ and scan it with trivy"
 run = "scripts/scan-image"
 
+[tasks.diagrams-deps]
+description = "Install the npm packages the diagram generator reads"
+run = "scripts/diagrams/install.sh"
+
 [tasks.diagrams]
 description = "Generate the README's architecture diagrams"
+depends = ["diagrams-deps"]
 dir = "scripts/diagrams"
 run = "go run . --root ../.."
 
@@ -93,12 +99,14 @@ run = "go run ./gendocs > ../docs/cli/autark8s.md"
 # `mise run test`: the script tests, one per CPU at a time.
 [tasks.test]
 description = "Run the script tests in parallel (bats tests/scripts)"
+depends = ["diagrams-deps"]
 run = 'bats --jobs "$(getconf _NPROCESSORS_ONLN)" --parallel-binary-name rush tests/scripts'
 
 # `mise run test-go`: the Go tests of each module, with a statement coverage report per package, only when its Go files changed since its last run.
 # With COVERAGE_MARKDOWN set, the report is also written there as Markdown tables.
 [tasks.test-go]
 description = "Run the Go tests with a coverage report (go test)"
+depends = ["diagrams-deps"]
 sources = ["cli/**/*.go", "cli/go.mod", "cli/go.sum", "dev-platform/**/*.go", "dev-platform/go.mod", "dev-platform/go.sum", "scripts/diagrams/**/*.go", "scripts/diagrams/go.mod", "scripts/diagrams/go.sum", "scripts/playbook-docs/*.go", "scripts/playbook-docs/go.mod", "scripts/playbook-docs/go.sum", "scripts/go-coverage"]
 run = "scripts/go-coverage cli dev-platform scripts/diagrams scripts/playbook-docs"
 
@@ -196,6 +204,7 @@ run = "ansible-galaxy collection install -r ansible/requirements.yml -p ansible/
 # fixtures, never on the real tree.
 [tasks.pre-push]
 description = "Run the static checks, the script tests, the Go tests and the Python unit tests in parallel"
+depends = ["diagrams-deps"]
 run = [{ tasks = ["check", "test", "test-go", "test-python"] }]
 
 # `mise run check-bsd`: the static checks and the script tests on BSD tools,

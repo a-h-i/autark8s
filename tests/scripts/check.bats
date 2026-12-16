@@ -2106,6 +2106,7 @@ diagrams_tree() {
   mkdir -p "$fx/web-docs"
   cp "$repo/web-docs/components.yaml" "$repo/web-docs/components.schema.json" "$fx/web-docs/"
   cp -R "$repo/design" "$fx/design"
+  "$fx/scripts/diagrams/install.sh"
   (cd "$fx/scripts/diagrams" && go run . --root "$fx")
 }
 

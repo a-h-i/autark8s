@@ -81,7 +81,7 @@ func layoutLayer(l Layer, plumbingPrefix string, chipsWidth float64) (layerLayou
 }
 
 // renderLayers draws the layers top to bottom, each with its components and the tool that applies it.
-func renderLayers(view LayersView, logos logoSource) ([]byte, error) {
+func renderLayers(view LayersView, logos logoSource, pal palette) ([]byte, error) {
 	if len(view.Layers) == 0 {
 		return nil, fmt.Errorf("the catalogue has no layers")
 	}
@@ -101,7 +101,7 @@ func renderLayers(view LayersView, logos logoSource) ([]byte, error) {
 	}
 	total += margin - layersGap
 
-	c := newCanvas(total, view.Title, view.Description)
+	c := newCanvas(pal, total, view.Title, view.Description)
 	c.text(margin+contentWidth-toolInset-toolWidth/2, 28, view.AppliedBy, textOpts{size: 13, anchor: "middle", fill: roleText3})
 
 	y := layersTop
@@ -153,7 +153,7 @@ func drawBoxLabel(c *canvas, logos logoSource, x, y, w, h float64, comp Componen
 		return nil
 	}
 	left, top := x+logoPad, y+(h-iconSize)/2
-	c.raw(logos.draw(comp.Logo, left, top))
+	c.raw(logos.draw(c.pal, comp.Logo, left, top))
 	c.text(left+iconSize+logoGap, y+h/2+size*0.35, comp.Label, textOpts{size: size, weight: weight, fill: roleText})
 	return nil
 }

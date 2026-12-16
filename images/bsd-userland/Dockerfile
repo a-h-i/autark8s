@@ -35,8 +35,9 @@ FROM mise-${TARGETARCH} AS mise
 FROM ${CHIMERA}
 # findmnt (util-linux-mount): runtime_dir and the tests that need tmpfs.
 # libarchive-progs: tar. curl: macOS ships it, and the auction watcher's test
-# posts to its listener with it. gnupg: verify-release-tag and its tests.
-RUN apk add --no-cache --no-interactive bash curl git gnupg libarchive-progs openssh util-linux-mount
+# posts to its listener with it. gnupg: verify-release-tag and its tests. nodejs: its
+# npm installs the packages of scripts/diagrams.
+RUN apk add --no-cache --no-interactive bash curl git gnupg libarchive-progs nodejs openssh util-linux-mount
 COPY --from=glibc /out/ /
 COPY --from=mise /mise /usr/local/bin/mise
 
@@ -44,8 +45,8 @@ COPY --from=mise /mise /usr/local/bin/mise
 # runs as the caller (images/bsd-userland/run); mise's cache and state, and
 # HOME, are under /tmp. /etc/passwd is writable so the suite can name the
 # caller's uid: ssh-keygen refuses a uid with no entry. `mise install --locked`
-# (autark8s-doctor) rewrites the shims, so their folder is writable too. No node:
-# its musl build needs GNU libstdc++, and only scripts/outdated runs it.
+# (autark8s-doctor) rewrites the shims, so their folder is writable too. mise's node
+# is off: its musl build needs GNU libstdc++.
 # Go's caches are under /tmp: the image build leaves HOME's .cache owned by root.
 ENV MISE_DATA_DIR=/opt/mise \
     MISE_CACHE_DIR=/tmp/mise/cache \

@@ -7,6 +7,7 @@ Everyone who takes part in autark8s follows its [Code of Conduct](CODE_OF_CONDUC
 A machine for autark8s itself needs what a project's `repo` role needs ([setting up a workstation](docs/runbooks/set-up-a-workstation.md), steps 3 and 6), from this repo's root, and:
 
 - **podman or Docker,** for the `talos-validate` check, which runs kube-apiserver in a container. The doctor doesn't check for it.
+- **npm packages:** the diagram generator reads its colours from [`@autark8s/brand`](https://www.npmjs.com/package/@autark8s/brand), pinned in `scripts/diagrams/`. `mise run diagrams`, the `diagrams` check and the test tasks install it with mise's `npm` when it is missing or its lockfile changed, which needs the network. `mise run diagrams-deps` does only that. It is public: no npm token.
 - **The hooks:** entering the repo in a shell with `mise activate` installs the pre-commit and pre-push hooks. A different existing hook is moved to `<hook>.old`.
   - The pre-commit hook refuses a commit whose staged files `mise run format` would change, or that lacks a file it generates from them, such as a playbook's reference page, and writes them.
   - The `format` check fails CI and the pre-push hook on any file `mise run format` would change, so a commit made without the hook doesn't get through.

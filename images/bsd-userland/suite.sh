@@ -8,7 +8,7 @@
 # (images/bsd-userland/run). Usage: bsd-userland-suite [CHECK ARGS...]
 # CHECK ARGS go to autark8s-check for the platform's own files; the default leaves out
 # talos-validate, which pulls an image and needs podman or Docker, and format, whose
-# Prettier needs node, which the image leaves out. Neither depends on the BSD tools. The example project's
+# Prettier needs mise's node, which the image leaves out. Neither depends on the BSD tools. The example project's
 # checks run after them.
 # The kustomize check's schemas are cached in the checkout's .cache/, which the container
 # shares; a cold cache needs the network once.
@@ -40,6 +40,8 @@ fi
 # The Ansible collections ansible-lint resolves modules from; with them
 # installed already, this does nothing.
 mise run ansible-deps || exit 1
+# Before the two parallel runs below, which both read the diagram generator's packages.
+mise run diagrams-deps || exit 1
 
 out=$(mktemp -d) || exit 1
 {

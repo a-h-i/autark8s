@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -18,6 +19,35 @@ func write(t *testing.T, path, content string) {
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// tokens is a brand tokens.json that gives each token but skip a value made of its scheme and name.
+func tokens(skip string) string {
+	out := map[string]map[string]string{"light": {}, "dark": {}}
+	for scheme, values := range out {
+		for _, r := range roles {
+			if r.token != "" && r.token != skip {
+				values[r.token] = scheme + "-" + r.token
+			}
+		}
+	}
+	data, _ := json.Marshal(out)
+	return string(data)
+}
+
+func testPalette(t *testing.T) palette {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "tokens.json")
+	write(t, path, tokens(""))
+	pal, err := loadPalette(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pal
+}
+
+func tokensPath(root string) string {
+	return filepath.Join(root, "scripts", "diagrams", "node_modules", "@autark8s", "brand", "tokens.json")
 }
 
 // cluster is a topology cluster file with one worker node per host given.
@@ -57,7 +87,7 @@ func mustOverview(t *testing.T, dir string, cfg OverviewConfig) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := renderOverview(cfg, topo)
+	out, err := renderOverview(cfg, topo, testPalette(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +159,7 @@ func TestATooLongCaptionFailsAndNamesTheCluster(t *testing.T) {
 	}
 	cfg := overviewConfig("x")
 	cfg.Captions["x"] = strings.Repeat("long ", 20)
-	_, err = renderOverview(cfg, topo)
+	_, err = renderOverview(cfg, topo, testPalette(t))
 	if err == nil || !strings.Contains(err.Error(), "cluster x: name and caption need") {
 		t.Fatalf("want a too-long error, got %v", err)
 	}
@@ -143,7 +173,7 @@ func TestATooWideLegendFails(t *testing.T) {
 	}
 	cfg := overviewConfig("x")
 	cfg.Legend = Legend{Host: strings.Repeat("h", 60), Node: strings.Repeat("n", 60), Cluster: strings.Repeat("c", 60)}
-	_, err = renderOverview(cfg, topo)
+	_, err = renderOverview(cfg, topo, testPalette(t))
 	if err == nil || !strings.Contains(err.Error(), "the legend needs") {
 		t.Fatalf("want a legend too wide error, got %v", err)
 	}
@@ -156,7 +186,7 @@ func TestATooLongClusterNameFailsWithAHintAboutTheName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = renderOverview(overviewConfig(name), topo)
+	_, err = renderOverview(overviewConfig(name), topo, testPalette(t))
 	if err == nil || !strings.Contains(err.Error(), "shorten the cluster name") || strings.Contains(err.Error(), "caption") {
 		t.Fatalf("want a cluster-name error, got %v", err)
 	}
@@ -168,7 +198,7 @@ func TestATooLongNodeLabelFails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = renderOverview(overviewConfig("x"), topo)
+	_, err = renderOverview(overviewConfig("x"), topo, testPalette(t))
 	if err == nil || !strings.Contains(err.Error(), "node label") {
 		t.Fatalf("want a node-label error, got %v", err)
 	}
@@ -215,7 +245,7 @@ func TestAClusterWithoutACaptionFails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = renderOverview(overviewConfig(), topo)
+	_, err = renderOverview(overviewConfig(), topo, testPalette(t))
 	if err == nil || !strings.Contains(err.Error(), "cluster x has no caption") {
 		t.Fatalf("want a missing-caption error, got %v", err)
 	}
@@ -242,7 +272,7 @@ func layersConfig(logo string) LayersView {
 func TestLayersWrapChipsToASecondRowAndGrowTheLayer(t *testing.T) {
 	assets := t.TempDir()
 	write(t, filepath.Join(assets, "l.svg"), "<svg/>")
-	out, err := renderLayers(layersConfig("l.svg"), testLogos(t, assets, nil))
+	out, err := renderLayers(layersConfig("l.svg"), testLogos(t, assets, nil), testPalette(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -254,7 +284,7 @@ func TestLayersWrapChipsToASecondRowAndGrowTheLayer(t *testing.T) {
 func TestALayerWithNoComponentsIsAsTallAsItsToolChip(t *testing.T) {
 	cfg := layersConfig("l.svg")
 	cfg.Layers = []Layer{{Title: "Empty", Tool: Component{Label: "tool"}}}
-	out, err := renderLayers(cfg, logoSource{})
+	out, err := renderLayers(cfg, logoSource{}, testPalette(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,7 +318,7 @@ func TestLogoStylesCropAndBackALogo(t *testing.T) {
 	assets := t.TempDir()
 	write(t, filepath.Join(assets, "l.svg"), "<svg/>")
 	styles := map[string]LogoStyle{"l.svg": {Backing: "light", Crop: &Crop{X: 1, Y: 2, W: 3, H: 4, ImageWidth: 5, ImageHeight: 6}}}
-	out, err := renderLayers(layersConfig("l.svg"), testLogos(t, assets, styles))
+	out, err := renderLayers(layersConfig("l.svg"), testLogos(t, assets, styles), testPalette(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -334,7 +364,7 @@ func bothDiagrams(t *testing.T) []string {
 	assets := t.TempDir()
 	write(t, filepath.Join(assets, "l.svg"), "<svg/>")
 	styles := map[string]LogoStyle{"l.svg": {Backing: "light"}}
-	layers, err := renderLayers(layersConfig("l.svg"), testLogos(t, assets, styles))
+	layers, err := renderLayers(layersConfig("l.svg"), testLogos(t, assets, styles), testPalette(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -381,7 +411,7 @@ func TestASplitClusterCaptionsOnlyItsFirstBand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := renderOverview(overviewConfig("x"), topo)
+	out, err := renderOverview(overviewConfig("x"), topo, testPalette(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -429,7 +459,7 @@ func TestLabelsThatShortenToTheSameLabelFail(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = renderOverview(overviewConfig("x"), topo)
+	_, err = renderOverview(overviewConfig("x"), topo, testPalette(t))
 	if err == nil || !strings.Contains(err.Error(), "cp-1") || !strings.Contains(err.Error(), "compute-1") {
 		t.Fatalf("want an error naming the clashing labels, got %v", err)
 	}
@@ -606,6 +636,7 @@ func TestPlumbingLinesWrapAndAFlowTooWideFails(t *testing.T) {
 // writeCatalogueTree writes a catalogue with one app, the logo it names, and a cluster that deploys it.
 func writeCatalogueTree(t *testing.T, root string) {
 	t.Helper()
+	write(t, tokensPath(root), tokens(""))
 	write(t, filepath.Join(root, "design", "assets", "l.svg"), "<svg/>")
 	write(t, filepath.Join(root, "web-docs", "components.yaml"), "layers: [{id: apps, title: Apps, tool: {label: Tool, logo: l.svg}}]\nfixed: {host: [], node: []}\ncomponents: {a: {label: A, layer: apps}}\n")
 	k := filepath.Join(root, "examples", "reference", "kubernetes", "x")
@@ -698,9 +729,55 @@ func TestALabelThatDoesNotFitItsChipFailsAndNamesTheComponent(t *testing.T) {
 	for _, logo := range []string{"", "l.svg"} {
 		cfg := layersConfig("l.svg")
 		cfg.Layers[0].Components[0] = Component{Label: long, Logo: logo}
-		_, err := renderLayers(cfg, testLogos(t, assets, nil))
+		_, err := renderLayers(cfg, testLogos(t, assets, nil), testPalette(t))
 		if err == nil || !strings.Contains(err.Error(), long) {
 			t.Fatalf("logo %q: want an error naming the component, got %v", logo, err)
 		}
+	}
+}
+
+func TestTheOutputTakesItsColoursFromTheTokensFile(t *testing.T) {
+	root, out := runTree(t), t.TempDir()
+	catalogue := filepath.Join(root, "web-docs", "components.yaml")
+	data, err := os.ReadFile(catalogue)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, catalogue, string(data)+"logos: {l.svg: {backing: light}}\n")
+	if err := runDiagrams(root, out); err != nil {
+		t.Fatal(err)
+	}
+	svg, err := os.ReadFile(filepath.Join(out, "architecture-layers.svg"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`fill="light-bg-canvas"`, `.f-canvas { fill: dark-bg-canvas }`,
+		`stroke="light-accent-primary"`, `.s-accent { stroke: dark-accent-primary }`,
+		`fill="none" class="f-tile"`, `.f-tile { fill: dark-text-primary }`,
+	} {
+		if !strings.Contains(string(svg), want) {
+			t.Errorf("no %s in:\n%s", want, svg)
+		}
+	}
+}
+
+func TestRunWithoutTheBrandPackageNamesTheCommandThatInstallsIt(t *testing.T) {
+	root := runTree(t)
+	if err := os.Remove(tokensPath(root)); err != nil {
+		t.Fatal(err)
+	}
+	err := runDiagrams(root, t.TempDir())
+	if err == nil || !strings.Contains(err.Error(), "run `mise run diagrams-deps`") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestATokensFileWithoutATokenFailsAndNamesIt(t *testing.T) {
+	root := runTree(t)
+	write(t, tokensPath(root), tokens("cluster-b"))
+	err := runDiagrams(root, t.TempDir())
+	if err == nil || !strings.Contains(err.Error(), "no token cluster-b") {
+		t.Fatalf("got %v", err)
 	}
 }
