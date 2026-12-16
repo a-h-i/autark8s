@@ -61,13 +61,14 @@ STUB
 # origin <git args>: runs git in the bare origin.
 origin() { git -C "$ORIGIN" "$@"; }
 
-@test "creates release/vX.Y at the tag's commit and starts the three VM workflows on it" {
+@test "creates release/vX.Y at the tag's commit and starts the workflows the gate needs on it" {
   run "$repo/scripts/cut-release-branch" v0.1.0
   [ "$status" -eq 0 ]
   [ "$(origin rev-parse release/v0.1)" = "$(git rev-parse 'v0.1.0^{commit}')" ]
   [ "$(cat "$GH_LOG")" = "bsd-userland.yaml --ref release/v0.1
 host-vm.yaml --ref release/v0.1
-install-vm.yaml --ref release/v0.1" ]
+install-vm.yaml --ref release/v0.1
+adi-live-azure.yaml --ref release/v0.1" ]
 }
 
 @test "creates the branch with BRANCH_TOKEN, and starts the workflows with GH_TOKEN" {
@@ -76,7 +77,8 @@ install-vm.yaml --ref release/v0.1" ]
   [ "$(cat "$GH_TOKENS")" = "api app
 bsd-userland.yaml workflow
 host-vm.yaml workflow
-install-vm.yaml workflow" ]
+install-vm.yaml workflow
+adi-live-azure.yaml workflow" ]
 }
 
 @test "a candidate cuts none" {
@@ -97,7 +99,7 @@ install-vm.yaml workflow" ]
 
 @test "does nothing when the branch exists at the tag's commit and each workflow has a run on it" {
   origin branch release/v0.1 'v0.1.0^{commit}'
-  GH_RUNS="bsd-userland.yaml host-vm.yaml install-vm.yaml" run "$repo/scripts/cut-release-branch" v0.1.0
+  GH_RUNS="bsd-userland.yaml host-vm.yaml install-vm.yaml adi-live-azure.yaml" run "$repo/scripts/cut-release-branch" v0.1.0
   [ "$status" -eq 0 ]
   [[ $output == *"release/v0.1 already exists at v0.1.0"* ]]
   [ ! -e "$GH_LOG" ]
@@ -109,7 +111,8 @@ install-vm.yaml workflow" ]
   GH_RUNS=bsd-userland.yaml run "$repo/scripts/cut-release-branch" v0.1.0
   [ "$status" -eq 0 ]
   [ "$(cat "$GH_LOG")" = "host-vm.yaml --ref release/v0.1
-install-vm.yaml --ref release/v0.1" ]
+install-vm.yaml --ref release/v0.1
+adi-live-azure.yaml --ref release/v0.1" ]
 }
 
 @test "refuses when the branch exists at another commit, and leaves it there" {

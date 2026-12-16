@@ -1,7 +1,7 @@
 name: release
 # Publishes a release when a tag vX.Y.Z or vX.Y.Z-rc.N is pushed. The tag's commit already ran its
 # own tests on its push to main or to its line's release/vX.Y branch: scripts/release-gate holds the
-# gate. For bsd-userland, host-vm and install-vm a run started by hand on that branch counts like a push run:
+# gate. For bsd-userland, host-vm, install-vm and adi-live-azure a run started by hand on that branch counts like a push run:
 # gh workflow run host-vm.yaml --ref <branch>, with no inputs, since the gate cannot see a base chosen by hand.
 # The two OCI artifacts go to ghcr.io/<this repo>/kubernetes and /tofu (scripts/publish-oci): pushed under the commit,
 # signed with cosign as this workflow, and given the version just before the release is published.
@@ -10,7 +10,7 @@ name: release
 # gh workflow run release.yaml --ref <tag> -f tag=<tag>. A tag below the highest published full release
 # is published with --latest=false (scripts/release-latest). Only the website event, release-branch,
 # notes-to-main and reference-update use the GitHub App. A published vX.Y.0 from main gets its branch
-# release/vX.Y, which the release-branches ruleset lets only the app and admins create, and the VM
+# release/vX.Y, which the release-branches ruleset lets only the app and admins create, and the gate's
 # workflows started on it with this workflow's own token (scripts/cut-release-branch). A published patch from a release/vX.Y branch gets a pull request into
 # main that adds its notes (scripts/notes-to-main), and a published release or candidate not below the
 # highest release gets one that moves examples/reference to it with its own `autark8s update`
@@ -307,8 +307,8 @@ jobs:
         with:
           persist-credentials: false
           ref: refs/tags/${{ env.TAG }}
-      # The app's token creates the branch; the workflow's own starts the VM workflows on it.
-      - name: Cut the minor's release branch, and start the VM workflows on it
+      # The app's token creates the branch; the workflow's own starts the gate's workflows on it.
+      - name: Cut the minor's release branch, and start the gate's workflows on it
         env:
           BRANCH_TOKEN: ${{ steps.app.outputs.token }}
           GH_TOKEN: ${{ github.token }}

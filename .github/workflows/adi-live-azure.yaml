@@ -5,7 +5,8 @@ name: adi-live-azure
 # That environment's protection rules decide whether a pull request's run waits for an approval.
 # The environment's variables name the account: AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_SUBSCRIPTION_ID and
 # ADI_AZURE_RESOURCE_GROUP. With one unset, the job passes and tests nothing.
-# The release gate reads the run of a push to main, as it does every push run.
+# The release gate needs the newest run on the tag's branch, at or before the tag's commit, to have passed: a push run,
+# or one started by hand. So a failed run blocks every later tag until a rerun, or a run on a later commit, passes.
 on:
   pull_request:
     paths: &paths

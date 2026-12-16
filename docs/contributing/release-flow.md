@@ -68,13 +68,13 @@ It refuses the release unless all of these hold, counting only runs on the tag's
 - **The tag is signed by a release signing key.** It is an annotated tag, signed with OpenPGP by a key in `.github/release-signing-keys/` on `main` (see [Release signing keys](#release-signing-keys)).
 - **Every push run on the tag's commit succeeded,** whatever the workflow.
 - **`check` ran on that commit.** It has no path filter, so every commit has a run.
-- **For `bsd-userland`, `host-vm` and `install-vm`, the newest run at or before the tag's commit succeeded.** Their path filters skip most commits, so the run that counts is often on an earlier commit.
+- **For `bsd-userland`, `host-vm`, `install-vm` and `adi-live-azure`, the newest run at or before the tag's commit succeeded.** Their path filters skip most commits, so the run that counts is often on an earlier commit. `adi-live-azure` passes without testing anything while the environment `adi-live` has no account, and no push to a release branch starts it.
 
 "Newest" means the last run started, and only that one run is judged. A failed run on the tag's commit is not rescued by a green run on the commit before it. What replaces a failed newest run is a newer one that passes:
 
 - a later push that starts the workflow;
 - a rerun of the failed run that turns it green;
-- for `bsd-userland`, `host-vm` and `install-vm`, a run started by hand on the tag's branch, which counts like a push run:
+- for `bsd-userland`, `host-vm`, `install-vm` and `adi-live-azure`, a run started by hand on the tag's branch, which counts like a push run:
 
   ```sh
   gh workflow run host-vm.yaml --ref main
@@ -82,12 +82,13 @@ It refuses the release unless all of these hold, counting only runs on the tag's
 
   Start it with no inputs. `host-vm` takes a `base` input, and the gate cannot see a base chosen by hand.
 
-A run on `main` never stands in for a release branch's. The release workflow starts the three on a branch it cuts ([section 7](#7-release-branches)). On a branch cut by hand, start them by hand, or a tag whose branch no push has run them on is refused:
+A run on `main` never stands in for a release branch's. The release workflow starts the four on a branch it cuts ([section 7](#7-release-branches)). On a branch cut by hand, start them by hand, or a tag whose branch no push has run them on is refused:
 
 ```sh
 gh workflow run bsd-userland.yaml --ref release/vX.Y
 gh workflow run host-vm.yaml --ref release/vX.Y
 gh workflow run install-vm.yaml --ref release/vX.Y
+gh workflow run adi-live-azure.yaml --ref release/vX.Y
 ```
 
 ### Release signing keys
@@ -120,13 +121,13 @@ Each `*.asc` file in `.github/release-signing-keys/` is the public key of one pe
 | `smoke`            | Uses what was built as an adopter would: the tools and the CLI in a fresh project, the collection installed from a URL. Pushes both OCI artifacts to a throwaway registry and pulls them back.                                  |
 | `release`          | Attests the archives, creates a draft GitHub release with them, pushes the two OCI artifacts under `sha-<commit>` and signs each digest with cosign as this workflow. Then it gives them the version and publishes the release. |
 | `website`          | Tells the website's repository that a release was published.                                                                                                                                                                    |
-| `release-branch`   | For a published `vX.Y.0` whose gate branch is `main`: creates `release/vX.Y` at the tag's commit, and starts `bsd-userland`, `host-vm` and `install-vm` on it.                                                                  |
+| `release-branch`   | For a published `vX.Y.0` whose gate branch is `main`: creates `release/vX.Y` at the tag's commit, and starts `bsd-userland`, `host-vm`, `install-vm` and `adi-live-azure` on it.                                                |
 | `notes-to-main`    | For a published patch whose gate branch is a `release/vX.Y`: opens a pull request into `main` that adds the patch's notes.                                                                                                      |
 | `reference-update` | For a published release or candidate not below the highest published full release: opens a pull request into `main` that moves `examples/reference` to it with its own `autark8s update`.                                       |
 
 - **The Latest marker stays on the highest release.** A tag below the highest published full release is created and published with `--latest=false` ([scripts/release-latest](../../scripts/release-latest)), so a patch to an older line doesn't take the marker from a newer one.
-- **`release-branch` cuts each minor's branch.** [scripts/cut-release-branch](../../scripts/cut-release-branch) creates `release/vX.Y` through GitHub's API with the release GitHub App's token, made for this repository only, with `contents: write`. The `release-branches` ruleset lets only the app and admins create a `release/*` branch. It starts the VM workflows with the workflow's own token, with `actions: write`: a `workflow_dispatch` made with it starts a run. It cuts none for a candidate or a patch.
-  - **When the branch exists at the tag's commit,** it creates nothing, and starts only the VM workflows with no run on the branch, so a rerun of a job that failed after the cut repairs it.
+- **`release-branch` cuts each minor's branch.** [scripts/cut-release-branch](../../scripts/cut-release-branch) creates `release/vX.Y` through GitHub's API with the release GitHub App's token, made for this repository only, with `contents: write`. The `release-branches` ruleset lets only the app and admins create a `release/*` branch. It starts the gate's workflows with the workflow's own token, with `actions: write`: a `workflow_dispatch` made with it starts a run. It cuts none for a candidate or a patch.
+  - **When the branch exists at the tag's commit,** it creates nothing, and starts only those of the gate's workflows with no run on the branch, so a rerun of a job that failed after the cut repairs it.
   - **If the branch exists at another commit,** the job fails and says so. The branch is left as it is: [Cutting a branch](#cutting-a-branch) says what to do.
   - **A failure of `release-branch` leaves the release published.**
 - **`notes-to-main` never merges.** [scripts/notes-to-main](../../scripts/notes-to-main) pushes a branch `release-notes/vX.Y.Z` from `main`'s tip, with one commit that adds `docs/releases/vX.Y.Z.md` as it is at the tag, and opens the pull request. It opens none for a candidate or when `main` already has the file. When the branch exists it pushes nothing, and opens its pull request if it has none, so a rerun of a job that failed after the push repairs it. The pull request goes through `main`'s ruleset like any other.
@@ -162,7 +163,7 @@ Started by hand with `publish` off, the workflow runs the gate, builds, runs the
 ## 5. Releasing, step by step
 
 1. `scripts/prepare-release vX.Y.Z`, review the file it wrote, commit and push.
-2. Wait for that commit's CI. If the newest `host-vm` or `install-vm` run is not green, start one by hand, as in section 3. A push to `main` cancels the push runs still going on the commits before it, and a cancelled run fails the gate: tag a commit whose runs finished, which after merging several pull requests at once is the last one.
+2. Wait for that commit's CI. If the newest `host-vm`, `install-vm` or `adi-live-azure` run is not green, start one by hand, as in section 3. A push to `main` cancels the push runs still going on the commits before it, and a cancelled run fails the gate: tag a commit whose runs finished, which after merging several pull requests at once is the last one.
    Check that the last `host-vm-nightly` run on `main` is green. It tests the host upgrade from the last release, which the gate tests only after the tag; if it is red or predates a host change, start one with `gh workflow run host-vm-nightly.yaml --ref main` and wait for it.
 3. Tag the commit with a signed tag, using a key in `.github/release-signing-keys/`, and push the tag: `git tag -s vX.Y.Z-rc.1 -m vX.Y.Z-rc.1 && git push origin vX.Y.Z-rc.1`.
 4. Watch the `release` workflow. If it fails, after a fix make a new tag.
@@ -221,7 +222,7 @@ A fix reaches the adopters of the newest released minor line as a patch release,
 The release workflow's `release-branch` job cuts the branch. Cut it by hand only if that job failed:
 
 - **It failed before creating the branch,** for a token or a ruleset: fix the cause and re-run the job.
-- **It failed because `release/vX.Y` exists at another commit:** find out why the branch is there. When it should start at the tag, an admin deletes it and re-runs the job. Otherwise leave it, and start the three workflows on it if they have not run.
+- **It failed because `release/vX.Y` exists at another commit:** find out why the branch is there. When it should start at the tag, an admin deletes it and re-runs the job. Otherwise leave it, and start the four workflows on it if they have not run.
 - **Re-running is not possible:** an admin cuts it by hand:
 
   ```sh
@@ -230,9 +231,10 @@ The release workflow's `release-branch` job cuts the branch. Cut it by hand only
   gh workflow run bsd-userland.yaml --ref release/vX.Y
   gh workflow run host-vm.yaml --ref release/vX.Y
   gh workflow run install-vm.yaml --ref release/vX.Y
+  gh workflow run adi-live-azure.yaml --ref release/vX.Y
   ```
 
-The three runs started by hand give the gate a run of each VM workflow on the branch: a run on `main` never stands in for one ([section 3](#3-the-gate)).
+The four runs started by hand give the gate a run of each workflow on the branch: a run on `main` never stands in for one ([section 3](#3-the-gate)).
 
 ## 8. Backporting a fix
 

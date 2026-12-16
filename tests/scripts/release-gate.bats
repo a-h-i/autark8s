@@ -70,10 +70,10 @@ run_of() {
     '{databaseId: $id, workflowName: $w, headBranch: $b, headSha: $s, event: $e, status: $st, conclusion: $c}' >>"$RUNS"
 }
 
-# green <branch> <sha>: a green push run of check and of each VM workflow on the commit.
+# green <branch> <sha>: a green push run of every workflow the gate needs on the commit.
 green() {
   local workflow
-  for workflow in check bsd-userland host-vm install-vm; do
+  for workflow in check bsd-userland host-vm install-vm adi-live-azure; do
     run_of "$workflow" "$1" "$2" push success
   done
 }
@@ -112,7 +112,7 @@ green() {
   run_of host-vm release/v0.0 "$branch_tip" workflow_dispatch "" in_progress
   run "$repo/scripts/release-gate" v0.0.4
   [ "$status" -eq 1 ]
-  [[ $output == *"the newest run of host-vm on release/v0.0 at or before $branch_tip is run 108 (workflow_dispatch, on ${branch_tip:0:7}): in_progress "* ]]
+  [[ $output == *"the newest run of host-vm on release/v0.0 at or before $branch_tip is run 110 (workflow_dispatch, on ${branch_tip:0:7}): in_progress "* ]]
 }
 
 @test "a failed nightly run on the tag's commit is not judged" {
@@ -143,13 +143,13 @@ green() {
   run_of host-vm main "$base" workflow_dispatch success
   run "$repo/scripts/release-gate" v0.0.4-rc.1
   [ "$status" -eq 1 ]
-  [[ $output == *"the newest run of host-vm on release/v0.0 at or before $branch_tip is run 108 (workflow_dispatch, on ${branch_tip:0:7}): completed failure"* ]]
+  [[ $output == *"the newest run of host-vm on release/v0.0 at or before $branch_tip is run 110 (workflow_dispatch, on ${branch_tip:0:7}): completed failure"* ]]
 }
 
 @test "a branch tag with no run of install-vm on the branch is refused, though main's is green" {
   green main "$base"
   git tag v0.0.4 "$branch_tip"
-  for workflow in check bsd-userland host-vm; do
+  for workflow in check bsd-userland host-vm adi-live-azure; do
     run_of "$workflow" release/v0.0 "$branch_tip" push success
   done
   run "$repo/scripts/release-gate" v0.0.4
@@ -159,7 +159,7 @@ green() {
 
 @test "a run of bsd-userland started by hand on the branch counts" {
   git tag v0.0.4 "$branch_tip"
-  for workflow in check host-vm install-vm; do
+  for workflow in check host-vm install-vm adi-live-azure; do
     run_of "$workflow" release/v0.0 "$branch_tip" push success
   done
   run_of bsd-userland release/v0.0 "$branch_tip" workflow_dispatch success
@@ -229,4 +229,17 @@ green() {
   run "$repo/scripts/release-gate" v0.1.0
   [ "$status" -eq 1 ]
   [[ $output == *"no push run of check on $main_tip on main; tag a commit whose push ran CI"* ]]
+}
+
+@test "a failed run of adi-live-azure on an earlier commit fails a later tag, until a newer run passes" {
+  green main "$base"
+  run_of adi-live-azure main "$base" push failure
+  run_of check main "$main_tip" push success
+  git tag v0.1.0 "$main_tip"
+  run "$repo/scripts/release-gate" v0.1.0
+  [ "$status" -eq 1 ]
+  [[ $output == *"the newest run of adi-live-azure on main at or before $main_tip is run 105 (push, on ${base:0:7}): completed failure"* ]]
+  run_of adi-live-azure main "$main_tip" workflow_dispatch success
+  run "$repo/scripts/release-gate" v0.1.0
+  [ "$status" -eq 0 ]
 }
