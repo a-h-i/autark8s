@@ -378,7 +378,7 @@ From the nightly security audit of 2026-12-11. Each was recorded as known and le
 
 ### A namespace is a network namespace of its user, and root keeps one link to it
 
-Designed, not built and not tried. It replaces how a network is made in the sections below, which describe what is built today.
+Designed and tried by hand, not built. It replaces how a network is made in the sections below, which describe what is built today.
 
 - **Decided (Ahmed):** a namespace's whole network is in a network namespace its user owns. The engine makes the bridges, the servers' taps, the vSwitches and the services there, with no root. (2026-12-16)
   - **Why:** only root can make an interface on the workstation or attach one to a bridge there. So the services, which are rootless containers, sat beside the bridge and not on it, on ports of the workstation: another user can share such a port (#521), and a bridge without a running server loses its carrier, and with it the workstation's names for the namespace (review of #536). Inside a namespace of the user's own, none of that needs root, and no other user can enter it.
@@ -394,8 +394,12 @@ Designed, not built and not tried. It replaces how a network is made in the sect
 - **Decided (Ahmed, on the lead's proposal):** servers reach the internet through pasta, as a rootless container does. The workstation forwards nothing for a namespace: no NAT and no table of rules, only strict reverse-path filtering on the link. (2026-12-16)
 - **Decided (Ahmed):** each service has its own address in the namespace and its natural port. (2026-12-16)
 - **What goes from the daemon:** a tap for each server, the vSwitch's interfaces and attachments, the DNS redirect, the rules for Docker's forward chain, and the checks of whose an interface is. The trusted root, the socket and the group stay.
-- **Tried (lead, by hand, no root):** in a network namespace made through Podman's own user namespace, a bridge, a tap on it and an nftables table can be made, and a rootless Podman container joins it. Podman refuses a network namespace made in another user namespace of the same user.
-- **Not tried:** root moving a veth's end into such a namespace; QEMU with KVM inside one; many servers going out through pasta; the rule for names on a veth.
+- **Tried (lead, from a spike):** the namespace held by a unit of the user's, root's link and the route over it, the rule for names on the link, a server with KVM inside, pasta as the way out, and two services on their own addresses (findings.md, "A namespace's network in a network namespace of its user, tried"). Podman joins only a network namespace made through its own user namespace.
+- **From the spike, for the build:**
+  - **The link needs no firewalld zone of its own,** so the install's binding of `a8s+` to the trusted zone goes.
+  - **pasta is given the namespace's own addresses,** not the workstation's, which it copies by default.
+  - **Another user of the workstation reaches a service over the route,** as they reach a gateway's port today, and cannot enter the namespace or bind an address of it.
+- **Not tried:** several servers going out through pasta; a vSwitch inside; the namespace made again under running services.
 
 ### Names are under the user and the namespace
 
