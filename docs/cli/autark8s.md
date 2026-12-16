@@ -669,7 +669,7 @@ Installs AlmaLinux on each host from whatever Linux it runs, its installed syste
 
 The dry run prints, per host, the kickstart, the drives it would erase and what they hold, the VMs that run there, and what it found as refusals, warnings and information. In a terminal it then asks; outside one it installs only with `--apply`, which installs over running VMs. A host that is refused, or fails, leaves the others to finish.
 
-Every real install gives each host a new LUKS passphrase before it starts, in `ansible/inventory/host_vars/<host>.sops.yaml`, and the dry run says whose it would replace. Commit that file after the install: git's history is the only copy of the passphrase it replaced. `autark8s host passphrase <host>` prints the passphrase.
+Every real install gives each host a new LUKS passphrase before it starts, in `ansible/inventory/host_vars/<host>.sops.yaml`, and the dry run says whose it would replace. Commit that file after the install, also after one that failed: git's history is the only copy of the passphrase it replaced. An install refuses to start while a passphrase it would replace is not committed. `autark8s host passphrase <host>` prints the passphrase.
 
 Each host is named by its file in `topology/hosts/`. Arguments after `--` go to `ansible-playbook` as they are.
 

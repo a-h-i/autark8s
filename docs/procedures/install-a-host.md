@@ -106,7 +106,9 @@ A server whose only console is a serial port ([a screen or a serial port](../con
    - Don't stop it with Ctrl-C after the jump: the installer carries on without the play and reboots into the new system by itself, and nothing has recorded the new host's SSH key. Install again in that case.
    - It ends by letting the installer reboot, checking that what answers has the key the installer made for the new system, and replacing the host's line in your `~/.ssh/known_hosts`. Its last task says what to run next.
 
-3. Commit `ansible/inventory/host_vars/<host>.sops.yaml`; an install that ends well says so on its last line. Every real install replaces the passphrase before it starts, so git's history holds the only copy of the one it replaced.
+3. Commit `ansible/inventory/host_vars/<host>.sops.yaml`, also after an install that was refused or failed: the last lines name each file to commit. Every real install replaces the passphrase before it starts, so git's history holds the only copy of the one it replaced.
+
+An install refuses to start, for all the hosts named, while a passphrase it would replace is not in git's last commit, or when the project is not in a git repository. The dry run ends with the same refusal. Commit the files it names, then install again. A host with no passphrase yet is not affected.
 
 ## 3. The unlock (encrypted)
 
