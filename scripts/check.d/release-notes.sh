@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Each note file in docs/releases/unreleased/ has a component and a kind that .changie.yaml lists, a one-line
+# Each note file in docs/releases/unreleased/ and docs/releases/vX.Y.Z/ has a component and a kind that .changie.yaml lists, a one-line
 # custom.Title, an Action when the component is Breaking, and a body that does not open with a table.
 # Passes when the tree has no .changie.yaml or no note file.
 check_release_notes() {
@@ -42,6 +42,6 @@ check_release_notes() {
       echo "$file: the body opens with a table; a sentence comes first"
       bad=1
     fi
-  done < <(check_files | grep -E '^docs/releases/unreleased/[^/]+\.yaml$' || true)
+  done < <(check_files | grep -E '^docs/releases/(unreleased|v[0-9]+\.[0-9]+\.[0-9]+)/[^/]+\.yaml$' || true)
   return "$bad"
 }

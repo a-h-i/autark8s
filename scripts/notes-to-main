@@ -7,9 +7,9 @@
 #
 # Opens, and never merges, a pull request into main that adds the notes of <tag>, a patch released
 # from its line's release/vX.Y branch: from a branch release-notes/<tag> pushed to origin, one commit
-# on main's tip that adds docs/releases/<tag>.md as it is at the tag and deletes the note files in
-# docs/releases/unreleased/ the patch collected (added on the line since the previous full release,
-# gone at the tag), by file name, when main has them. Needs the line's history. Prints the pull request's URL.
+# on main's tip that adds docs/releases/<tag>.md and the note files in docs/releases/<tag>/ as they are
+# at the tag, and deletes from docs/releases/unreleased/ the files of the same names that main has.
+# Prints the pull request's URL.
 # It opens none, saying why, for a candidate (vX.Y.Z-rc.N) or when main already has the file. When
 # the branch already exists on origin it pushes nothing, and prints the branch's pull request, any
 # state, or opens one when it has none, so a rerun repairs a run that pushed but opened none. It
@@ -64,18 +64,17 @@ else
   export GIT_INDEX_FILE=$index/index
   git read-tree "$main"
   git update-index --add --cacheinfo "100644,$blob,$notes"
-  previous=$(git describe --tags --abbrev=0 --exclude '*-rc.*' "$tag^" 2>/dev/null || true)
-  while IFS= read -r fragment; do
-    [[ $fragment == docs/releases/unreleased/*.yaml ]] || continue
-    if ! git cat-file -e "$tag:$fragment" 2>/dev/null && git cat-file -e "$main:$fragment" 2>/dev/null; then
-      git update-index --force-remove "$fragment"
+  while read -r mode _ object path; do
+    git update-index --add --cacheinfo "$mode,$object,$path"
+    if git cat-file -e "$main:docs/releases/unreleased/${path##*/}" 2>/dev/null; then
+      git update-index --force-remove "docs/releases/unreleased/${path##*/}"
     fi
-  done < <(git log --no-renames --diff-filter=A --name-only --format= "${previous:+$previous..}$tag" -- docs/releases/unreleased)
+  done < <(git ls-tree -r "$tag" -- "docs/releases/$tag/" | sed 's/\t/ /')
   commit=$(git commit-tree "$(git write-tree)" -p "$main" -m "$title")
   git push --quiet origin "$commit:refs/heads/$head" || fail "could not push $head to origin"
 fi
 
-body="Adds the notes of $tag, released from \`$line\`, so \`main\` holds every release's notes, and deletes from \`docs/releases/unreleased\` the note files $tag collected.
+body="Adds the notes of $tag, released from \`$line\`, so \`main\` holds every release's notes, and deletes from \`docs/releases/unreleased\` the note files $tag moved into \`docs/releases/$tag/\`.
 
 Opened by the release workflow (\`scripts/notes-to-main\`)."
 gh pr create --base main --head "$head" --title "$title" --body "$body" \

@@ -173,20 +173,14 @@ MD
   )" ]
 }
 
-@test "keeps the note files for the next candidate and commits nothing" {
+@test "moves the note files into the version's folder and commits nothing" {
   head=$(git -C "$co" rev-parse HEAD)
   run prepare v0.2.0
   [ "$status" -eq 0 ]
-  [ -f "$co/docs/releases/unreleased/new-thing.yaml" ]
-  [ -f "$co/docs/releases/unreleased/fixed-thing.yaml" ]
+  [ -f "$co/docs/releases/v0.2.0/new-thing.yaml" ]
+  [ -f "$co/docs/releases/v0.2.0/fixed-thing.yaml" ]
+  [ -z "$(ls -A "$co/docs/releases/unreleased")" ]
   [ "$(git -C "$co" rev-parse HEAD)" = "$head" ]
-}
-
-@test "--final deletes the note files it collected" {
-  run prepare v0.2.0 --final
-  [ "$status" -eq 0 ]
-  grep -qx -- '- \*\*A feature.\*\*' "$co/docs/releases/v0.2.0.md"
-  [ -z "$(ls "$co/docs/releases/unreleased")" ]
 }
 
 @test "prints the commands that commit and tag" {
@@ -296,14 +290,49 @@ MD
   )" ]
 }
 
-@test "the release after candidates builds the same file and takes the notes away" {
+# tree: every file of the checkout but .git, dotfiles included.
+tree() { (cd "$co" && find . -path ./.git -prune -o -type f -print | sort); }
+
+@test "a candidate, another candidate and the release each have every note, and unreleased stays empty" {
   prepare v0.2.0 >/dev/null
   git -C "$co" add -A && git -C "$co" commit -q -m rc1
-  cp "$co/docs/releases/v0.2.0.md" "$BATS_TEST_TMPDIR/rc.md"
-  run prepare v0.2.0 --final
+  note second Added host "A second feature."
+  prepare v0.2.0 >/dev/null
+  git -C "$co" add -A && git -C "$co" commit -q -m rc2
+  [ "$(grep -c '^- \*\*' "$co/docs/releases/v0.2.0.md")" -eq 3 ]
+  note third Fixed cli "A third fix."
+  run prepare v0.2.0
   [ "$status" -eq 0 ]
-  cmp "$co/docs/releases/v0.2.0.md" "$BATS_TEST_TMPDIR/rc.md"
-  [ -z "$(ls "$co/docs/releases/unreleased")" ]
+  [ "$(grep -c '^- \*\*' "$co/docs/releases/v0.2.0.md")" -eq 4 ]
+  [ -z "$(ls -A "$co/docs/releases/unreleased")" ]
+  [ "$(find "$co/docs/releases/v0.2.0" -type f | wc -l)" -eq 4 ]
+}
+
+@test "a run with nothing new changes nothing" {
+  prepare v0.2.0 >/dev/null
+  git -C "$co" add -A && git -C "$co" commit -q -m rc1
+  run prepare v0.2.0
+  [ "$status" -eq 0 ]
+  [ -z "$(git -C "$co" status --porcelain)" ]
+}
+
+@test "leaves only the notes file and the version's folder behind" {
+  before=$(tree)
+  run prepare v0.2.0
+  [ "$status" -eq 0 ]
+  [ "$(tree)" = "$( (
+    echo "${before//\/unreleased\///v0.2.0/}"
+    echo ./docs/releases/v0.2.0.md
+  ) | sort)" ]
+}
+
+@test "an edit to a note in the version's folder reaches the file on the next run" {
+  prepare v0.2.0 >/dev/null
+  git -C "$co" add -A && git -C "$co" commit -q -m rc1
+  sed -i 's/A feature\./A better feature./' "$co/docs/releases/v0.2.0/new-thing.yaml"
+  run prepare v0.2.0
+  [ "$status" -eq 0 ]
+  grep -qx -- '- \*\*A better feature.\*\*' "$co/docs/releases/v0.2.0.md"
 }
 
 @test "a patch on a release branch builds the same shape from its own note files" {
@@ -311,7 +340,7 @@ MD
   rm "$co"/docs/releases/unreleased/*
   note patch-fix Fixed cluster "A patch fix."
   git -C "$co" add -A && git -C "$co" commit -q -m patch
-  LAST_TAG=v0.1.1 run prepare v0.1.2 --final
+  LAST_TAG=v0.1.1 run prepare v0.1.2
   [ "$status" -eq 0 ]
   [ "$(sed -n '1,/^## Dependencies/p' "$co/docs/releases/v0.1.2.md")" = "$(printf '# v0.1.2\n\n## Fixed\n\n### Clusters\n\n- **A patch fix.**\n\n## Dependencies')" ]
 }
@@ -322,9 +351,16 @@ MD
   [[ $output == *"git tag -s v0.2.0-rc.2 -m v0.2.0-rc.2"* ]]
 }
 
-@test "refuses uncommitted changes" {
-  echo x >>"$co/docs/releases/unreleased/new-thing.yaml"
+@test "refuses uncommitted changes outside docs/releases" {
+  echo x >>"$co/pins.txt"
   want="uncommitted changes" refused v0.2.0
+}
+
+@test "an uncommitted note does not stop it" {
+  note fresh Added cli "A fresh note."
+  run prepare v0.2.0
+  [ "$status" -eq 0 ]
+  grep -qx -- '- \*\*A fresh note.\*\*' "$co/docs/releases/v0.2.0.md"
 }
 
 @test "refuses an untracked file" {

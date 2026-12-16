@@ -15,9 +15,9 @@ Run every command from the repo root, on `main`, or on `release/vX.Y` for a patc
 scripts/prepare-release vX.Y.Z
 ```
 
-It writes `docs/releases/vX.Y.Z.md`: changie builds it from the note files, by heading and area, and adds a `## Dependencies` table of the pins added, removed or changed since the highest published full release below the version. The note files stay for the next candidate. It refuses a version that is not `vX.Y.Z`, a version already tagged `vX.Y.Z` (a `-rc.N` tag is fine), and uncommitted changes.
+It writes `docs/releases/vX.Y.Z.md`: changie builds it from the note files, by heading and area, and adds a `## Dependencies` table of the pins added, removed or changed since the highest published full release below the version. It first moves the note files from `docs/releases/unreleased/` into `docs/releases/vX.Y.Z/`, which stays in the repo. It refuses a version that is not `vX.Y.Z`, a version already tagged `vX.Y.Z` (a `-rc.N` tag is fine), and uncommitted changes outside `docs/releases/`.
 
-Read `vX.Y.Z.md`. If a note is unclear, edit its file in `docs/releases/unreleased/` and run the script again: it rebuilds the whole file, so an edit to `vX.Y.Z.md` itself is lost. Then run the commands it prints:
+Read `vX.Y.Z.md`. If a note is unclear, edit its file in `docs/releases/vX.Y.Z/` (or in `unreleased/`, for one not yet moved) and run the script again, with no commit between: it rebuilds the whole file, so an edit to `vX.Y.Z.md` itself is lost. Then run the commands it prints:
 
 ```sh
 git add -A docs/releases
@@ -25,7 +25,7 @@ git commit -m "docs: prepare vX.Y.Z release notes"
 git tag -s vX.Y.Z-rc.1 -m vX.Y.Z-rc.1
 ```
 
-When it changed nothing (a later candidate with no new note), there is nothing to commit: tag the current head of `main`.
+When it changed nothing (a later candidate with no new note, or a tag for the release), there is nothing to commit: tag the current head of `main`.
 
 ## 3. Test the candidate
 
@@ -41,11 +41,11 @@ A tag pushed too early is fixed by re-running its `release` run once CI is green
 
 Commits keep landing on `main` as usual, and their notes are files in `docs/releases/unreleased/`. There is one notes file per version, none per candidate.
 
-To tag another candidate, run `scripts/prepare-release vX.Y.Z` again, commit its output, and tag that commit `vX.Y.Z-rc.2`, and so on. A run for a version whose notes exist rebuilds `vX.Y.Z.md` from the note files now present, so the notes added since reach it, and refreshes its `## Dependencies` table.
+To tag another candidate, run `scripts/prepare-release vX.Y.Z` again, commit its output, and tag that commit `vX.Y.Z-rc.2`, and so on. A run for a version whose notes exist moves the notes added since into `docs/releases/vX.Y.Z/` and rebuilds `vX.Y.Z.md` from that folder, and refreshes its `## Dependencies` table.
 
 ## 4. Tag the release
 
-Run `scripts/prepare-release vX.Y.Z --final` once more. It builds the same file and deletes the note files it collected. Commit its output, and tag that commit. Push `main`, wait until its CI is green, then push the tag.
+Run `scripts/prepare-release vX.Y.Z` once more: it takes the notes added since the last candidate and rebuilds the same file. Commit its output, or when it changed nothing use the current head of `main`, and tag that commit. Push `main`, wait until its CI is green, then push the tag.
 
 ```
 git tag -s vX.Y.Z -m vX.Y.Z
@@ -76,11 +76,11 @@ A patch, `vX.Y.Z` with `Z` above 0, is always tagged on its line's branch, `rele
    ```sh
    git switch release/vX.Y
    git pull
-   scripts/prepare-release vX.Y.Z --final
+   scripts/prepare-release vX.Y.Z
    ```
 
 3. **Tag on the branch,** and push the branch and the tag as in sections 3 and 4. The gate counts only the branch's runs: if it names a workflow with no run on the branch, start it there by hand (`gh workflow run <workflow>.yaml --ref release/vX.Y`) and re-run the release once it is green.
-4. **Merge the notes into `main`.** Once the release is published, its `notes-to-main` job opens a pull request into `main` from `release-notes/vX.Y.Z` that adds `docs/releases/vX.Y.Z.md` and deletes from `main`'s `docs/releases/unreleased/` the note files the patch collected. It merges as it is.
+4. **Merge the notes into `main`.** Once the release is published, its `notes-to-main` job opens a pull request into `main` from `release-notes/vX.Y.Z` that adds `docs/releases/vX.Y.Z.md` adds the patch's `docs/releases/vX.Y.Z/` folder, and deletes from `main`'s `docs/releases/unreleased/` the note files of the same names. It merges as it is.
 
 If `notes-to-main` failed, open the pull request by hand, from a checkout with the tag fetched:
 

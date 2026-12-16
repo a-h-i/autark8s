@@ -67,21 +67,20 @@ custom:
 ### Preparing a release
 
 ```sh
-scripts/prepare-release vX.Y.Z [--final]
+scripts/prepare-release vX.Y.Z
 ```
 
-- **What it writes:** `docs/releases/vX.Y.Z.md`, built by changie from the files in `docs/releases/unreleased/` and formatted with Prettier: the headings in the order Breaking, Added, Changed, Fixed, Notes, each with its areas, and a Dependencies section. Dependencies lists the pins added, removed or changed since the highest published full release below the version, or `First release.` when there is none. With no note files, the file holds the title and Dependencies.
-- **Run again for the same version,** it rebuilds the whole file from the files then present, so the notes written between two candidates reach it. Edit a note's file, never the built file: the next run replaces it.
-- **Without `--final`** the note files stay, for the next candidate. **With `--final`,** the run for the full release, the files it collected are deleted.
-- **What it refuses:** a version that is not `vX.Y.Z`, a version that is already tagged, and uncommitted changes.
-- **What it leaves to you:** it commits and tags nothing. It prints the `git add`, `git commit` and `git tag -s` commands, the tag signed, with the next candidate's number.
+- **What it does:** it moves the note files of `docs/releases/unreleased/` into `docs/releases/vX.Y.Z/`, which stays in the repo, and writes `docs/releases/vX.Y.Z.md`, built by changie from that folder and formatted with Prettier: the headings in the order Breaking, Added, Changed, Fixed, Notes, each with its areas, and a Dependencies section. Dependencies lists the pins added, removed or changed since the highest published full release below the version, or `First release.` when there is none. With no note files at all, the file holds the title and Dependencies.
+- **Run again for the same version,** it moves the notes written since and rebuilds the whole file from the folder, so the notes written between two candidates reach it, and `unreleased/` is empty after each run. To change a note's text before the tag, edit its file in `docs/releases/vX.Y.Z/` and run again, never the built file: the next run replaces it. A run with nothing new changes nothing.
+- **What it refuses:** a version that is not `vX.Y.Z`, a version that is already tagged, and uncommitted changes outside `docs/releases/`, so a note can be edited and the script run again without a commit between.
+- **What it leaves to you:** it commits and tags nothing. It prints the `git add`, `git commit` and `git tag -s` commands, the tag signed: the next candidate's number, or the version itself for the release.
 
 The commit goes to `main` like any other, and its CI runs. The tag goes on that commit or a later one of `main`, whose CI is green: the workflow reads the notes from the tag's commit.
 
 A patch is prepared the same way on its line's branch, `release/vX.Y` ([section 7](#7-release-branches)):
 
 - **The branch has its own `docs/releases/unreleased/`.** A cherry-pick brings the fix's file with it, and `scripts/prepare-release` runs on the branch.
-- **The patch's notes also land on `main`,** so `main` holds every release's notes. The release workflow opens the pull request ([section 4](#4-the-release-workflow)). It adds the patch's notes file and deletes from `main`'s `docs/releases/unreleased/` the files the patch collected, by name, so it merges as it is.
+- **The patch's notes also land on `main`,** so `main` holds every release's notes. The release workflow opens the pull request ([section 4](#4-the-release-workflow)). It adds the patch's notes file and also brings the patch's `docs/releases/vX.Y.Z/` folder, and deletes from `main`'s `docs/releases/unreleased/` the files of the same names, so it merges as it is. A note that was backported and reverted before the release is not in the folder, so it stays.
 - **The next minor's notes and Dependencies are relative to the last patch,** not to the line's first release: `prepare-release` compares against the highest release below the version.
 
 ## 3. The gate
@@ -159,7 +158,7 @@ Each `*.asc` file in `.github/release-signing-keys/` is the public key of one pe
   - **When the branch exists at the tag's commit,** it creates nothing, and starts only the VM workflows with no run on the branch, so a rerun of a job that failed after the cut repairs it.
   - **If the branch exists at another commit,** the job fails and says so. The branch is left as it is: [Cutting a branch](#cutting-a-branch) says what to do.
   - **A failure of `release-branch` leaves the release published.**
-- **`notes-to-main` never merges.** [scripts/notes-to-main](../../scripts/notes-to-main) pushes a branch `release-notes/vX.Y.Z` from `main`'s tip, with one commit that adds `docs/releases/vX.Y.Z.md` as it is at the tag and deletes from `docs/releases/unreleased/` the note files the patch collected, and opens the pull request. It opens none for a candidate or when `main` already has the file. When the branch exists it pushes nothing, and opens its pull request if it has none, so a rerun of a job that failed after the push repairs it. The pull request goes through `main`'s ruleset like any other.
+- **`notes-to-main` never merges.** [scripts/notes-to-main](../../scripts/notes-to-main) pushes a branch `release-notes/vX.Y.Z` from `main`'s tip, with one commit that adds `docs/releases/vX.Y.Z.md` as it is at the tag and adds the note files in `docs/releases/vX.Y.Z/` as they are at the tag, deletes from `docs/releases/unreleased/` the files of the same names, and opens the pull request. It opens none for a candidate or when `main` already has the file. When the branch exists it pushes nothing, and opens its pull request if it has none, so a rerun of a job that failed after the push repairs it. The pull request goes through `main`'s ruleset like any other.
 - **`notes-to-main` uses the release GitHub App's token,** made for this repository only, with `contents: write` and `pull-requests: write`. A pull request opened with the workflow's own token would start no workflow, so `main`'s required CI would never run on it.
 - **A failure of `notes-to-main` leaves the release published.** Open the pull request by hand ([Cutting a release](cut-a-release.md#6-cutting-a-patch)).
 - **`reference-update` moves the reference project as an adopter's project moves.** [scripts/update-reference](../../scripts/update-reference) downloads the tag's CLI from the release, verifies its build attestation by this workflow on the tag, and runs its `autark8s update --to <tag>` in `examples/reference`, on `main`'s tip. It pushes the commits `update` made as a branch `reference-update/<tag>` and opens the pull request, with the same app token as `notes-to-main`, and never merges it. The pull request's CI is the first run of `update` on a real project with a real release.
@@ -191,7 +190,7 @@ Started by hand with `publish` off, the workflow runs the gate, builds, runs the
 
 ## 5. Releasing, step by step
 
-1. `scripts/prepare-release vX.Y.Z` for a candidate, or `scripts/prepare-release vX.Y.Z --final` for the release, review the file it wrote, commit and push.
+1. `scripts/prepare-release vX.Y.Z`, for a candidate or for the release, review the file it wrote, commit and push.
 2. Wait for that commit's CI. If the newest `host-vm` or `install-vm` run is not green, start one by hand, as in section 3. A push to `main` cancels the push runs still going on the commits before it, and a cancelled run fails the gate: tag a commit whose runs finished, which after merging several pull requests at once is the last one.
    Check that the last `host-vm-nightly` run on `main` is green. It tests the host upgrade from the last release, which the gate tests only after the tag; if it is red or predates a host change, start one with `gh workflow run host-vm-nightly.yaml --ref main` and wait for it.
 3. Tag the commit with a signed tag, using a key in `.github/release-signing-keys/`, and push the tag: `git tag -s vX.Y.Z-rc.1 -m vX.Y.Z-rc.1 && git push origin vX.Y.Z-rc.1`.

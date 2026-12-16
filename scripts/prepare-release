@@ -3,19 +3,18 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Usage: scripts/prepare-release vX.Y.Z [--final]
+# Usage: scripts/prepare-release vX.Y.Z
 #
-# Collects the note files of docs/releases/unreleased/ into docs/releases/vX.Y.Z.md with changie
-# (.changie.yaml), adds a Dependencies section, and formats the file with Prettier. Dependencies
-# lists the pins added, removed or changed since the highest published full release below the
-# version (scripts/last-release --before), or `First release.` when there is none; it compares the
-# pins as Renovate tracked them in each tree, leaving out those under examples/ and fixture-projects/,
-# which are a project's pins, not the platform's. With no note files the file holds the title and
-# Dependencies. The file is rebuilt whole on every run, so a run for a version whose file exists
-# replaces it with the notes now present. Without --final the note files stay, for the next
-# candidate; with --final they are deleted, as the release took them. It first fetches the tags of
-# origin, when there is one. It refuses a version already tagged and uncommitted changes, and commits
-# and tags nothing: it prints the commands that do.
+# Moves the note files of docs/releases/unreleased/ into docs/releases/vX.Y.Z/ and builds
+# docs/releases/vX.Y.Z.md from that folder with changie (.changie.yaml), adds a Dependencies section,
+# and formats the file with Prettier. Dependencies lists the pins added, removed or changed since the
+# highest published full release below the version (scripts/last-release --before), or `First release.`
+# when there is none; it compares the pins as Renovate tracked them in each tree, leaving out those
+# under examples/ and fixture-projects/, which are a project's pins, not the platform's. Every run
+# rebuilds the whole file from the folder, so a candidate, the release and a run after editing a note
+# in the folder all give the notes now present; with none, the file holds the title and Dependencies.
+# It first fetches the tags of origin, when there is one. It refuses a version already tagged and
+# uncommitted changes outside docs/releases/, and commits and tags nothing: it prints the commands that do.
 set -euo pipefail
 # shellcheck source=../autark8s-tools/lib/lib.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../autark8s-tools/lib/lib.sh"
@@ -23,18 +22,8 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/../autark8s-tools/lib/lib.sh"
 here=$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 root=$(dirname -- "$here")
 
-final=0
-version=
-for arg in "$@"; do
-  case $arg in
-    --final) final=1 ;;
-    *)
-      [[ -z $version ]] || die "usage: scripts/prepare-release vX.Y.Z [--final]"
-      version=$arg
-      ;;
-  esac
-done
-[[ -n $version ]] || die "usage: scripts/prepare-release vX.Y.Z [--final]"
+(($# == 1)) || die "usage: scripts/prepare-release vX.Y.Z"
+version=$1
 [[ $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "prepare-release: $version is not of the form vX.Y.Z"
 
 if git -C "$root" remote get-url origin >/dev/null 2>&1; then
@@ -44,7 +33,7 @@ fi
 notes=docs/releases/unreleased
 target=docs/releases/$version.md
 git -C "$root" rev-parse -q --verify "refs/tags/$version" >/dev/null && die "prepare-release: $version is already tagged"
-[[ -z $(git -C "$root" status --porcelain) ]] || die "prepare-release: uncommitted changes: commit or stash them first"
+[[ -z $(git -C "$root" status --porcelain -- . ':!docs/releases') ]] || die "prepare-release: uncommitted changes: commit or stash them first"
 
 last=$(cd "$root" && "$here/last-release" --before "$version") || die "prepare-release: could not find the last release"
 
@@ -74,15 +63,13 @@ fi
 printf '## Dependencies\n\n%s\n' "$dependencies" >"$tmp/dependencies.md"
 
 shopt -s nullglob
-fragments=("$root/$notes"/*.yaml)
-if ((${#fragments[@]})); then
-  flags=(--force)
-  ((final)) || flags+=(--keep)
+mkdir -p "$root/docs/releases/$version"
+if [[ -n $(printf '%s\n' "$root/$notes"/*.yaml "$root/docs/releases/$version"/*.yaml) ]]; then
   footer=$root/$notes/.dependencies.md
   cp "$tmp/dependencies.md" "$footer"
-  (cd "$root" && changie batch "$version" --footer-path .dependencies.md "${flags[@]}") \
+  (cd "$root" && changie batch "$version" --move-dir "$version" --include "$version" --force --footer-path .dependencies.md) \
     || die "prepare-release: changie could not build $target"
-  rm -f "$footer"
+  rm -f "$footer" "$root/docs/releases/$version/.dependencies.md"
 else
   printf '# %s\n\n%s' "$version" "$(cat "$tmp/dependencies.md")" >"$root/$target"
 fi

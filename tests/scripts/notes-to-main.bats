@@ -4,8 +4,8 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Tests for scripts/notes-to-main, in a clone of a bare origin with a main and a release/v0.0
-# whose tags v0.0.4 and v0.0.5-rc.1 carry their notes. Patch v0.0.4 collected the note files fix-a and fix-c;
-# main has fix-a and other, but not fix-c. A stub `gh` answers `gh pr list` with
+# whose tags v0.0.4 and v0.0.5-rc.1 carry their notes. Patch v0.0.4 moved the note files fix-a and fix-c into docs/releases/v0.0.4/; fix-d was backported and
+# reverted before the release. main has fix-a, fix-d and other, but not fix-c. A stub `gh` answers `gh pr list` with
 # the JSON of $GH_PRS (none by default), and for `gh pr create` records its arguments in $GH_LOG
 # and prints a pull request's URL, or fails as gh does when GH_FAIL is set.
 
@@ -50,7 +50,13 @@ STUB
   echo "component: Fixed" >docs/releases/unreleased/fix-c.yaml
   git add docs
   git commit --quiet -m "Another fix"
-  git rm --quiet docs/releases/unreleased/fix-a.yaml docs/releases/unreleased/fix-c.yaml
+  echo "component: Fixed" >docs/releases/unreleased/fix-d.yaml
+  git add docs
+  git commit --quiet -m "A fix to be reverted"
+  git rm --quiet docs/releases/unreleased/fix-d.yaml
+  git commit --quiet -m "Revert it"
+  mkdir -p docs/releases/v0.0.4
+  git mv docs/releases/unreleased/fix-a.yaml docs/releases/unreleased/fix-c.yaml docs/releases/v0.0.4/
   printf '# v0.0.4\n\n## Fixed\n\n- the patch\n' >docs/releases/v0.0.4.md
   git add docs
   git commit --quiet -m "Prepare v0.0.4"
@@ -65,6 +71,7 @@ STUB
   echo "a feature" >feature
   mkdir -p docs/releases/unreleased
   echo "component: Fixed" >docs/releases/unreleased/fix-a.yaml
+  echo "component: Fixed" >docs/releases/unreleased/fix-d.yaml
   echo "component: Added" >docs/releases/unreleased/other.yaml
   git add feature docs
   git commit --quiet -m "main after the base"
@@ -78,16 +85,17 @@ STUB
 # origin <git args>: runs git in the bare origin.
 origin() { git -C "$BATS_TEST_TMPDIR/origin.git" "$@"; }
 
-@test "pushes one commit on main's tip that adds the tag's notes and deletes the note files the patch collected, and opens a pull request into main" {
+@test "pushes one commit on main's tip that adds the tag's notes and its note files, deletes exactly those from unreleased, and opens a pull request into main" {
   run "$repo/scripts/notes-to-main" v0.0.4
   [ "$status" -eq 0 ]
   [ "$output" = https://github.com/a-h-i/autark8s/pull/300 ]
   [ "$(origin rev-parse release-notes/v0.0.4^)" = "$(origin rev-parse main)" ]
-  [ "$(origin diff --name-status main release-notes/v0.0.4)" = "$(printf 'D\tdocs/releases/unreleased/fix-a.yaml\nA\tdocs/releases/v0.0.4.md')" ]
+  [ "$(origin diff --no-renames --name-status main release-notes/v0.0.4)" = "$(printf 'D\tdocs/releases/unreleased/fix-a.yaml\nA\tdocs/releases/v0.0.4.md\nA\tdocs/releases/v0.0.4/fix-a.yaml\nA\tdocs/releases/v0.0.4/fix-c.yaml')" ]
+  origin cat-file -e release-notes/v0.0.4:docs/releases/unreleased/fix-d.yaml
   origin cat-file -e release-notes/v0.0.4:docs/releases/unreleased/other.yaml
   [ "$(origin show release-notes/v0.0.4:docs/releases/v0.0.4.md)" = "$(git show v0.0.4:docs/releases/v0.0.4.md)" ]
   [ "$(sed -n 1,6p "$GH_LOG" | paste -sd' ' -)" = "--base main --head release-notes/v0.0.4 --title docs(release): add the notes of v0.0.4" ]
-  grep -qF 'deletes from `docs/releases/unreleased` the note files v0.0.4 collected' "$GH_LOG"
+  grep -qF 'deletes from `docs/releases/unreleased` the note files v0.0.4 moved into `docs/releases/v0.0.4/`' "$GH_LOG"
   grep -qF 'released from `release/v0.0`' "$GH_LOG"
 }
 
@@ -116,7 +124,9 @@ origin() { git -C "$BATS_TEST_TMPDIR/origin.git" "$@"; }
 }
 
 @test "opens none when main already has the notes" {
-  git -C "$BATS_TEST_TMPDIR/seed" cherry-pick --quiet v0.0.4 >/dev/null
+  git -C "$BATS_TEST_TMPDIR/seed" show v0.0.4:docs/releases/v0.0.4.md >"$BATS_TEST_TMPDIR/seed/docs/releases/v0.0.4.md"
+  git -C "$BATS_TEST_TMPDIR/seed" add docs
+  git -C "$BATS_TEST_TMPDIR/seed" commit --quiet -m "the notes"
   git -C "$BATS_TEST_TMPDIR/seed" push --quiet origin main
   run "$repo/scripts/notes-to-main" v0.0.4
   [ "$status" -eq 0 ]
