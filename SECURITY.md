@@ -2,7 +2,10 @@
 
 ## Supported versions
 
-Only the latest release gets security fixes. A fix ships in a new release; earlier releases are not patched. Move to the latest release to take a fix.
+A fix ships as a patch release of a minor line, such as `v0.1.2` for the line `v0.1`. Move to the line's latest patch to take it.
+
+- **The newest minor line** gets security fixes and other fixes.
+- **An older minor line** gets security fixes and fixes for data loss until 90 days after the next minor line's first release. After that it gets none.
 
 ## Reporting a vulnerability
 
