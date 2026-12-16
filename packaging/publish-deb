@@ -15,7 +15,7 @@
 # suite whole for an apt that reads it meanwhile, and after a run that stops: packages, then the index under its
 # hash, then its plain names, and InRelease, which names the index by its hash, last. A package whose file name the suite lists is
 # skipped. One in the pool that no index lists, left by a run that stopped, is listed when it is the one built,
-# and otherwise ends the script.
+# and otherwise ends the script. So does a suite with no InRelease whose pool holds a package this run would not list.
 # Packages and the index under its hash are cached for a year, every other file for five minutes.
 # PACKAGE_SIGNING_KEY: see packaging/sign-suite.
 #
@@ -82,6 +82,16 @@ for deb in packaging/*/build/"$dist$suite"/deb/*.deb; do
   [[ ! -f $deb ]] || debs+=("$deb")
 done
 IMAGE_ENV="PACKAGE_SIGNING_KEY GITHUB_ACTIONS" "${run[@]}" packaging/sign-suite "$tree" "$suite" "$key" "${debs[@]}"
+if [[ ! -f $published/suite/InRelease ]]; then
+  pull "$dist/pool/$suite/" "$published/all"
+  unlisted=$(cd "$published/all" && find . -type f | sort | while IFS= read -r file; do
+    [[ -f $OLDPWD/$tree/pool/$suite/$file ]] || echo "${file#./}"
+  done)
+  [[ -z $unlisted ]] || {
+    echo "packaging/publish-deb: $dist/dists/$suite/InRelease is missing, and a new suite would not list these packages of $dist/pool/$suite/:"$'\n'"$unlisted"$'\n'"Find out why InRelease is gone, and put it back, before anything is published" >&2
+    exit 1
+  }
+fi
 "${run[@]}" --base packaging/verify-suite "$tree" "$suite" "$key"
 
 # files FOLDER: the files under a folder of the tree, as paths in the tree.

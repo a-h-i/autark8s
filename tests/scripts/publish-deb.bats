@@ -193,6 +193,34 @@ AWS
   done
 }
 
+@test "a suite whose InRelease is gone is not started again without the packages it listed" {
+  built v1
+  publish
+  built v2
+  publish
+  rm "$suite/InRelease"
+  before=$(sums bucket)
+  publish
+  [ "$status" -eq 1 ]
+  [[ $output == *"debian/dists/trixie/InRelease is missing"*"publish-test_1_all.deb"* ]]
+  [[ $(sums bucket) == "$before" ]]
+}
+
+@test "a new suite's first publish that stops before InRelease is completed by the next run" {
+  built v1
+  bucket
+  publish
+  total=$(wc -l <uploads)
+  rm -rf bucket && mkdir bucket
+  : >uploads
+  STOP_AT=$total publish
+  [ "$status" -ne 0 ]
+  [[ -f $pool/publish-test_1_all.deb && ! -f $suite/InRelease ]]
+  publish
+  [ "$status" -eq 0 ]
+  [[ $(versions trixie) == 1 ]]
+}
+
 @test "test-install passes a package that installs and purges, and fails one whose installed file is not the package's" {
   built v1
   run images/debian-build-tools/run --root packaging/test-install unit debian trixie
