@@ -18,7 +18,7 @@ import (
 )
 
 // ServiceHost is what the engine runs a namespace's services with: their containers, their files, the check that a
-// DNS service answers, the commands it runs on a Git service, and the requests it sends an ACME, a DNS and an S3 service.
+// DNS service answers, the commands it runs on a Git service, and the requests it sends an ACME, a DNS and an S3 service and a registry.
 type ServiceHost struct {
 	Containers Containers
 	// Dir holds a folder for each namespace's services, with one for each kind inside.
@@ -33,13 +33,16 @@ type ServiceHost struct {
 	Points func(ctx context.Context, zone dnsZone, names []string, to netip.Addr) error
 	// S3 reaches an S3 service.
 	S3 S3Client
+	// Registry reaches a registry.
+	Registry RegistryClient
 }
 
 // NewServiceHost runs services as Podman containers in units of the user's systemd session, with their files in a
 // folder of the engine's state and their containers' IDs in its runtime folder.
 func NewServiceHost(state, runtime string) ServiceHost {
+	dial := (&net.Dialer{}).DialContext
 	return ServiceHost{Containers: Podman{Runtime: runtime}, Dir: filepath.Join(state, "services"), Answers: dnsAnswers,
-		Git: dialGit, ACME: acmeHTTPS{}, Points: pointNames, S3: S3Client{Dial: (&net.Dialer{}).DialContext}}
+		Git: dialGit, ACME: acmeHTTPS{}, Points: pointNames, S3: S3Client{Dial: dial}, Registry: RegistryClient{Dial: dial, Limit: registryReadyLimit}}
 }
 
 func checkKind(kind protocol.ServiceKind) error {
@@ -80,6 +83,8 @@ func serviceImage(kind protocol.ServiceKind) string {
 		return ACMEImage
 	case protocol.ServiceS3:
 		return S3Image
+	case protocol.ServiceRegistry:
+		return RegistryImage
 	}
 	return DNSImage
 }
@@ -93,6 +98,8 @@ func serviceName(kind protocol.ServiceKind) string {
 		return "ACME"
 	case protocol.ServiceS3:
 		return "S3"
+	case protocol.ServiceRegistry:
+		return "registry"
 	}
 	return "DNS"
 }
@@ -193,6 +200,8 @@ func (e *Engine) comeUp(ctx context.Context, ns namespaceRecord, kind protocol.S
 		start = e.acmeStart
 	case protocol.ServiceS3:
 		start = e.s3Start
+	case protocol.ServiceRegistry:
+		start = e.registryStart
 	}
 	if failure = start(ctx, ns, restart); failure != nil {
 		failure = errors.Join(failure, e.services.Containers.Stop(ctx, serviceUnit(ns.Name, kind)))
@@ -372,7 +381,7 @@ func (e *Engine) removeService(ctx context.Context, name string, kind protocol.S
 // StartService starts a namespace's service, recording it first when it is missing and making its network first when
 // that is missing. A DNS service that runs reads its configuration again; a Git service that runs is synced with the
 // record. Starting the DNS service starts the ACME service the namespace has, and the other way round; starting the S3
-// service starts the ACME service first, and makes it when the namespace has none, which the answer says.
+// service or the registry starts the ACME service first, and makes it when the namespace has none, which the answer says.
 func (e *Engine) StartService(ctx context.Context, name string, kind protocol.ServiceKind) (protocol.Service, error) {
 	if err := checkName(name); err != nil {
 		return protocol.Service{}, err
@@ -381,7 +390,8 @@ func (e *Engine) StartService(ctx context.Context, name string, kind protocol.Se
 		return protocol.Service{}, err
 	}
 	images := []string{DNSImage, serviceImage(kind)}
-	if kind == protocol.ServiceS3 {
+	certified := len(serviceNames(kind, e.suffix(name))) > 0
+	if certified {
 		images = append(images, ACMEImage)
 	}
 	for _, image := range images {
@@ -402,8 +412,8 @@ func (e *Engine) StartService(ctx context.Context, name string, kind protocol.Se
 		return protocol.Service{}, err
 	}
 	var made []protocol.ServiceKind
-	if kind == protocol.ServiceS3 {
-		madeACME, err := e.acmeForS3(ctx, ns)
+	if certified {
+		madeACME, err := e.acmeFirst(ctx, ns)
 		if err != nil {
 			return protocol.Service{}, err
 		}
@@ -454,7 +464,8 @@ func (e *Engine) StopService(ctx context.Context, name string, kind protocol.Ser
 }
 
 // RemoveService removes a namespace's Git service with its repositories and keys, its ACME service with its CA and
-// accounts, or its S3 service with its buckets, key pair, certificate and names. It refuses the DNS service, which goes with its namespace. A service the namespace does not hold is removed.
+// accounts, its S3 service with its buckets, key pair, certificate and names, or its registry with what it holds, its
+// credential, certificate and name. It refuses the DNS service, which goes with its namespace. A service the namespace does not hold is removed.
 func (e *Engine) RemoveService(ctx context.Context, name string, kind protocol.ServiceKind) error {
 	if err := checkName(name); err != nil {
 		return err
@@ -475,8 +486,8 @@ func (e *Engine) RemoveService(ctx context.Context, name string, kind protocol.S
 	if _, found, err := e.store.service(ctx, name, kind); err != nil || !found {
 		return err
 	}
-	if kind == protocol.ServiceS3 {
-		if err := e.unnameS3(ctx, ns); err != nil {
+	if len(serviceNames(kind, e.suffix(name))) > 0 {
+		if err := e.unname(ctx, ns, kind); err != nil {
 			return err
 		}
 	}
@@ -590,6 +601,16 @@ func (e *Engine) serviceView(ctx context.Context, name string, kind protocol.Ser
 		s.AccessKey = &protocol.AccessKey{ID: s3AccessKey(name)}
 		if secret {
 			s.AccessKey.Secret = rec.Secret
+		}
+		s.CertificateEnds, err = e.certificateEnds(ctx, name, kind)
+		return s, err
+	}
+	if kind == protocol.ServiceRegistry {
+		at := registryAddress(ns)
+		s.Address, s.Endpoint = at.String(), fmt.Sprintf("https://%s:%d", registryName(e.suffix(name)), at.Port())
+		s.Credential = &protocol.Credential{User: registryUser(name)}
+		if secret {
+			s.Credential.Password = rec.Secret
 		}
 		s.CertificateEnds, err = e.certificateEnds(ctx, name, kind)
 		return s, err

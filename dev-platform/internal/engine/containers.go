@@ -44,6 +44,8 @@ type Container struct {
 	Command []string
 	// Capabilities are the capabilities it keeps, such as NET_BIND_SERVICE.
 	Capabilities []string
+	// Outward has the container look names up at the workstation's resolver, as one that calls the internet does.
+	Outward bool
 }
 
 // Mount is a folder of the workstation in a container.
@@ -126,7 +128,7 @@ func (Podman) Check(ctx context.Context, c Container) error {
 
 // Start runs the container under conmon, which tells systemd once the container runs; the unit's end removes the
 // container. systemd starts one that failed again, after 2 seconds, up to five times a minute. Its resolver is the
-// loopback of its namespace's network, where the DNS service answers the namespace's own names.
+// loopback of its namespace's network, where the DNS service answers the namespace's own names, unless it is outward.
 func (p Podman) Start(ctx context.Context, unit string, in Entry, c Container) error {
 	path, err := exec.LookPath("podman")
 	if err != nil {
@@ -140,8 +142,12 @@ func (p Podman) Start(ctx context.Context, unit string, in Entry, c Container) e
 		"--property=TimeoutStopSec=20", "--property=ExecStop=" + remove, "--property=ExecStopPost=-" + remove,
 		"--property=Restart=on-failure", "--property=RestartSec=2", "--property=StartLimitIntervalSec=60", "--property=StartLimitBurst=5",
 	}, in.bound()...)
+	resolver := "127.0.0.1"
+	if c.Outward {
+		resolver = internetResolver
+	}
 	command := append([]string{path, "run", "--name=" + name, "--cidfile=" + cid, "--replace", "--rm", "--cgroups=split", "--sdnotify=conmon",
-		"--detach", "--log-driver=passthrough", "--network=ns:" + in.Net, "--dns=127.0.0.1", "--dns-search=."}, containerOptions(c)...)
+		"--detach", "--log-driver=passthrough", "--network=ns:" + in.Net, "--dns=" + resolver, "--dns-search=."}, containerOptions(c)...)
 	return transient(ctx, unit, "A service of the autark8s dev platform", properties, append(command, c.Command[1:]...))
 }
 

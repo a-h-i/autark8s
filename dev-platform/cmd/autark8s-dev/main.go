@@ -67,21 +67,22 @@ var usage = "Usage: autark8s-dev namespace|server|vswitch|service|zone|repo|git-
 	"      detach a server from the vSwitch\n" +
 	"  vswitch rm <id> [--json]\n" +
 	"      detach the vSwitch's servers and remove it\n\n" +
-	"Services (a namespace's DNS service is made, started again and removed with it; its Git, ACME and S3 services start on demand):\n" +
+	"Services (a namespace's DNS service is made, started again and removed with it; its Git, ACME and S3 services and its registry start on demand):\n" +
 	"  service ls [--namespace <name>] [--json]\n" +
 	"      list every namespace's services, or one namespace's, without their keys\n" +
-	"  service show dns|git|acme|s3 --namespace <name> [--json]\n" +
+	"  service show dns|git|acme|s3|registry --namespace <name> [--json]\n" +
 	"      show a namespace's service in full: for DNS its address, zones and TSIG key, secret included; for Git its\n" +
 	"      address and its known_hosts line; for ACME the URL of its directory and the root its certificates chain to;\n" +
-	"      for S3 its endpoint and the namespace's key pair, secret included\n" +
-	"  service stop dns|git|acme|s3 --namespace <name> [--json]\n" +
+	"      for S3 its endpoint and the namespace's key pair, secret included; for the registry its endpoint, and the user\n" +
+	"      and password a push or a delete needs\n" +
+	"  service stop dns|git|acme|s3|registry --namespace <name> [--json]\n" +
 	"      stop a namespace's service; the ACME service stops with the DNS service\n" +
-	"  service start dns|git|acme|s3 --namespace <name> [--json]\n" +
-	"      start a namespace's service, making its network first when it is missing; the first start of git, acme or s3\n" +
-	"      makes it; s3 starts the ACME service too, and makes it when the namespace has none\n" +
-	"  service rm git|acme|s3 --namespace <name> [--json]\n" +
+	"  service start dns|git|acme|s3|registry --namespace <name> [--json]\n" +
+	"      start a namespace's service, making its network first when it is missing; the first start of any but\n" +
+	"      dns makes it; s3 and registry start the ACME service too, and make it when the namespace has none\n" +
+	"  service rm git|acme|s3|registry --namespace <name> [--json]\n" +
 	"      remove a namespace's Git service with its repositories and keys, its ACME service with its CA and accounts,\n" +
-	"      or its S3 service with its buckets and key pair\n\n" +
+	"      its S3 service with its buckets and key pair, or its registry with what it holds\n\n" +
 	"Zones:\n" +
 	"  zone add <name> --namespace <name> [--json]\n" +
 	"      add a zone under the namespace's suffix, which namespace ls shows and which is a zone from the start: relative to\n" +
@@ -875,6 +876,12 @@ func showService(w io.Writer, asJSON bool, s protocol.Service) error {
 		row("Access key", "%s", s.AccessKey.ID)
 		if s.AccessKey.Secret != "" {
 			row("Secret key", "%s", s.AccessKey.Secret)
+		}
+	}
+	if s.Credential != nil {
+		row("User", "%s", s.Credential.User)
+		if s.Credential.Password != "" {
+			row("Password", "%s", s.Credential.Password)
 		}
 	}
 	if s.CertificateEnds != nil {

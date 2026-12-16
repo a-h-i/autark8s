@@ -284,7 +284,7 @@ func (e *Engine) makeNetwork(ctx context.Context, ns namespaceRecord) (protocol.
 	if err := e.dnsUp(ctx, ns, made); err != nil {
 		return protocol.Namespace{}, &serviceNotStarted{err}
 	}
-	for _, kind := range []protocol.ServiceKind{protocol.ServiceGit, protocol.ServiceACME, protocol.ServiceS3} {
+	for _, kind := range []protocol.ServiceKind{protocol.ServiceGit, protocol.ServiceACME, protocol.ServiceS3, protocol.ServiceRegistry} {
 		if err := e.upWhenRecorded(ctx, ns, kind, made); err != nil {
 			return protocol.Namespace{}, err
 		}

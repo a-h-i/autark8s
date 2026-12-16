@@ -632,6 +632,21 @@ func TestServiceShowOfS3PrintsWhatAClientIsGiven(t *testing.T) {
 	}
 }
 
+func TestServiceShowOfTheRegistryPrintsWhatAPushNeeds(t *testing.T) {
+	registry := protocol.Service{Namespace: "dev", Kind: protocol.ServiceRegistry, State: protocol.ServiceRunning, Address: "198.51.100.1:5000",
+		Endpoint: "https://registry.dev.u1000.autark8s.internal:5000", Credential: &protocol.Credential{User: "autark8s-dev-dev", Password: "BBBBBBBBBBBB"}}
+	fakeEngine(t, answer(registry))
+	status, stdout, stderr := cli("service", "show", "registry", "--namespace", "dev")
+	if status != 0 {
+		t.Fatalf("exit %d: %s", status, stderr)
+	}
+	for _, line := range []string{"Endpoint:   https://registry.dev.u1000.autark8s.internal:5000\n", "User:       autark8s-dev-dev\n", "Password:   BBBBBBBBBBBB\n"} {
+		if !strings.Contains(stdout, line) {
+			t.Errorf("lacks %q:\n%s", line, stdout)
+		}
+	}
+}
+
 func TestBucketCommandsSendTheirRequests(t *testing.T) {
 	requests := fakeEngine(t, answer(protocol.BucketList{Buckets: []protocol.Bucket{{Name: "logs", Versioning: protocol.VersioningOff},
 		{Name: "state", Versioning: protocol.VersioningOn, ObjectLock: true}}}))

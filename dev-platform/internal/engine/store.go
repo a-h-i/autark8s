@@ -82,7 +82,7 @@ var migrations = []string{
 	) STRICT;
 	CREATE TABLE services (
 		namespace      TEXT NOT NULL REFERENCES namespaces (name),
-		kind           TEXT NOT NULL CHECK (kind IN ('dns', 'git', 'acme', 's3')),
+		kind           TEXT NOT NULL,
 		secret         TEXT NOT NULL,
 		ca_certificate BLOB CHECK ((ca_certificate IS NOT NULL) = (kind = 'acme')),
 		failed         INTEGER NOT NULL DEFAULT 0 CHECK (failed IN (0, 1)),
@@ -130,7 +130,7 @@ var migrations = []string{
 }
 
 // unreadable is the last schema version this engine does not read: a record of one is an earlier build's.
-const unreadable = 9
+const unreadable = 10
 
 // Store is the engine's record, in one SQLite file, open to one engine at a time.
 type Store struct {
@@ -635,7 +635,8 @@ type serviceRecord struct {
 	Namespace string
 	Kind      protocol.ServiceKind
 	// Secret is the DNS service's TSIG secret, the seed of the Git service's admin key, or the key of the ACME service's
-	// CA in PKCS #8 DER, each in base64, or the S3 service's secret key as it is.
+	// CA in PKCS #8 DER, each in base64, or the S3 service's secret key or the registry's password as it
+	// is.
 	Secret string
 	// CACertificate is the certificate of the ACME service's CA in DER, and nil for another kind.
 	CACertificate []byte

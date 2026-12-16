@@ -75,20 +75,23 @@ func s3Container(at netip.AddrPort, folder, suffix string) Container {
 
 // s3Files are the configuration folder's files, by name; the certificate's holds its whole chain.
 func s3Files(rec serviceRecord, certificate certificateRecord) (map[string]string, error) {
-	chain, err := x509.ParseCertificates(certificate.Chain)
-	if err != nil {
-		return nil, err
-	}
-	var text strings.Builder
-	for _, link := range chain {
-		text.WriteString(certificatePEM(link.Raw))
-	}
+	chain, key, err := certificate.files()
 	return map[string]string{
-		s3CertFile:   text.String(),
-		s3KeyFile:    string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: certificate.Key})),
+		s3CertFile:   chain,
+		s3KeyFile:    key,
 		s3IDFile:     s3AccessKey(rec.Namespace),
 		s3SecretFile: rec.Secret,
-	}, nil
+	}, err
+}
+
+// files are a certificate with its whole chain, and its key, each in PEM.
+func (c certificateRecord) files() (chain, key string, err error) {
+	links, err := x509.ParseCertificates(c.Chain)
+	var text strings.Builder
+	for _, link := range links {
+		text.WriteString(certificatePEM(link.Raw))
+	}
+	return text.String(), string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: c.Key})), err
 }
 
 // s3Record is the record of a namespace's S3 service, made with a new key pair when it is missing.
@@ -107,14 +110,26 @@ func (e *Engine) s3Server(ctx context.Context, ns namespaceRecord, rec serviceRe
 	return S3Server{At: s3Address(ns), Name: s3Name(e.suffix(ns.Name)), Root: ca.Root, ID: s3AccessKey(ns.Name), Secret: rec.Secret}, err
 }
 
-// s3Points has an S3 service's names hold an address in the namespace's DNS service, or none for the zero address.
-func (e *Engine) s3Points(ctx context.Context, ns namespaceRecord, to netip.Addr) error {
+// serviceNames are the names the certificate and the records of a service that takes its certificate from the ACME
+// service are for, and none for another kind.
+func serviceNames(kind protocol.ServiceKind, suffix string) []string {
+	switch kind {
+	case protocol.ServiceS3:
+		return s3Names(suffix)
+	case protocol.ServiceRegistry:
+		return []string{registryName(suffix)}
+	}
+	return nil
+}
+
+// namesPoint has a service's names hold an address in the namespace's DNS service, or none for the zero address.
+func (e *Engine) namesPoint(ctx context.Context, ns namespaceRecord, kind protocol.ServiceKind, to netip.Addr) error {
 	dns, err := e.recordedService(ctx, ns.Name, protocol.ServiceDNS)
 	if err != nil {
 		return err
 	}
 	suffix := e.suffix(ns.Name)
-	return e.services.Points(ctx, dnsZone{At: dnsAddress(ns), Name: suffix, KeyName: ns.Name, Secret: dns.Secret}, s3Names(suffix), to)
+	return e.services.Points(ctx, dnsZone{At: dnsAddress(ns), Name: suffix, KeyName: ns.Name, Secret: dns.Secret}, serviceNames(kind, suffix), to)
 }
 
 // s3Start starts or restarts a namespace's S3 service, with a certificate that is not near its end. A running service
@@ -154,7 +169,7 @@ func (e *Engine) s3Start(ctx context.Context, ns namespaceRecord, restart bool) 
 			return err
 		}
 	}
-	if err := e.s3Points(ctx, ns, ns.Gateways[0].Addr()); err != nil {
+	if err := e.namesPoint(ctx, ns, protocol.ServiceS3, ns.Gateways[0].Addr()); err != nil {
 		return err
 	}
 	server, err := e.s3Server(ctx, ns, rec)
@@ -166,8 +181,9 @@ func (e *Engine) s3Start(ctx context.Context, ns namespaceRecord, restart bool) 
 	return err
 }
 
-// acmeForS3 starts a namespace's ACME service for its S3 service, and says whether the namespace had none.
-func (e *Engine) acmeForS3(ctx context.Context, ns namespaceRecord) (bool, error) {
+// acmeFirst starts a namespace's ACME service for a service that takes its certificate from it, and says whether the
+// namespace had none.
+func (e *Engine) acmeFirst(ctx context.Context, ns namespaceRecord) (bool, error) {
 	_, had, err := e.store.service(ctx, ns.Name, protocol.ServiceACME)
 	if err != nil {
 		return false, err
@@ -175,17 +191,17 @@ func (e *Engine) acmeForS3(ctx context.Context, ns namespaceRecord) (bool, error
 	return !had, e.serviceUp(ctx, ns, protocol.ServiceACME, false)
 }
 
-// unnameS3 takes the names of a namespace's S3 service out of its DNS service, which a running DNS service alone does.
-func (e *Engine) unnameS3(ctx context.Context, ns namespaceRecord) error {
+// unname takes the names of a namespace's service out of its DNS service, which a running DNS service alone does.
+func (e *Engine) unname(ctx context.Context, ns namespaceRecord, kind protocol.ServiceKind) error {
 	state, err := e.serviceState(ctx, serviceUnit(ns.Name, protocol.ServiceDNS))
 	if err != nil {
 		return err
 	}
 	if state != protocol.ServiceRunning {
-		return fail(protocol.CodeConflict, "namespace %s's DNS service does not run, and holds the S3 service's names: start it with autark8s-dev service start dns --namespace %s, then remove the S3 service again",
-			ns.Name, ns.Name)
+		return fail(protocol.CodeConflict, "namespace %s's DNS service does not run, and holds the %s service's names: start it with autark8s-dev service start dns --namespace %s, then remove the %[2]s service again",
+			ns.Name, serviceName(kind), ns.Name)
 	}
-	return e.s3Points(ctx, ns, netip.Addr{})
+	return e.namesPoint(ctx, ns, kind, netip.Addr{})
 }
 
 // certificateEnds is when the certificate recorded for a namespace's service ends, if it has one.
