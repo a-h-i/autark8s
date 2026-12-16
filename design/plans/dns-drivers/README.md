@@ -60,7 +60,8 @@ As in CSI, where a driver without snapshots or volume expansion still serves vol
 
 - The ADI spec, and a conformance test any driver can run against itself.
 - Drivers for RFC 2136, Azure DNS, Route 53 and Google Cloud DNS. The cloud drivers are Go on each cloud's own SDK; RFC 2136 uses a Go DNS library.
-- **Each driver is a Go executable over exec and JSON.** The spec keeps the transport apart from the operations, so a long-running driver over gRPC (as OpenTofu's providers run) can replace exec if spike 0 shows a call per minute is too costly, with the operations unchanged. RFC 2136 can't create zones over the protocol, so that driver declares no zone capability unless its settings give it another way.
+- **One schema, two transports.** ADI's operations and messages are a `.proto` schema; the exec form's JSON is its proto3 JSON mapping. Exec and JSON is required of every driver, so any language can write one. gRPC, long-running over a Unix socket, is optional and declared in `version`: the bridge uses it when a driver offers it, reusing the driver's cloud login across calls.
+- **A Go SDK carries both.** A driver implements one Go interface and gets `autark8s-dns-<driver> <operation>` and `autark8s-dns-<driver> serve`. The SDK's own tests cover both transports once; a driver's conformance test covers its operations once.
 
 ## A cluster's names
 
