@@ -693,6 +693,8 @@ Designed, not built. Today the build of every package, the publishing scripts an
   - **What the dev platform adds to them:** Go, at the version the repository pins and not the distribution's, which differs between Fedora and AlmaLinux. The deb needs such an image for its distribution.
 - **Decided (Ahmed):** the releases the packages are built for are named in one file, `packaging/distributions.yaml`: each distribution with its list of major versions, such as `fedora: [45]` and `debian: [trixie]`. Each check and each publishing workflow builds for every release the file lists. (2026-12-16)
   - **Why:** when a distribution publishes a new release, it is added beside the old one, and the old one is kept for a limited time and then taken out.
+  - **The first list (Ahmed, on the lead's proposal):** `alma: [10]`, `fedora: [45]`, `debian: [trixie]`, `ubuntu: [resolute]`.
+  - **A release taken out of the file gets no new package, and what was published for it stays:** nothing removes a release's tree from the bucket.
   - **What it changes:** a build-tools image today pins one release in its Dockerfile. It is built once for each release the file lists, each base pinned by its digest.
 - **Decided (Ahmed):** the deb's repository has one suite for each major version, named by its codename, as the RPMs' has a folder for each. (2026-12-16)
   - **Rejected:** one suite for every Debian and Ubuntu release (the lead's proposal: the programs are static, so one build runs on all). A release that needs a build of its own would then need a second repository.
