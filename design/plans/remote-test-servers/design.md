@@ -60,9 +60,9 @@ What the lab does not decide: WireGuard, VXLAN or Geneve, where the overlay term
 ## 6. A run
 
 1. Boot the provider's rescue system, with the admins' keys.
-2. `autark8s-ansible install <host>` dry run, then `--apply`.
-3. `autark8s-ansible host <host> --apply`; reboot; `autark8s-unlock <host>`.
-4. One cluster on the one host: `autark8s add cluster:topology`, `cluster:talos`, `cluster:tofu`, `cluster:kubernetes`, then the ordinary commands.
+2. `autark8s host install <host>` dry run, then `--apply`.
+3. `autark8s host configure <host> --apply`; `autark8s host reboot <host> --apply`, which unlocks it.
+4. One cluster on the one host: `autark8s cluster add`, then the ordinary commands.
 5. Check the cluster and an app, then update from the previous release.
 6. Reinstall from rescue.
 7. When a run fails, recover: a failed install, a failed unlock or a bad Talos image is recovered through the rescue system, then a reinstall. There is no console to fall back on.

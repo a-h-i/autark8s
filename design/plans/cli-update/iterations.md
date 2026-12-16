@@ -1,6 +1,6 @@
 # `autark8s update`: iterations
 
-The outline of [the plan](README.md), in the order it is built. Nothing here is built yet.
+The outline of [the plan](README.md), in the order it is built. All ten are built; the [last section](#built-when-a-release-first-needs-it) lists what is not.
 
 - **A stack on `feat/cli-update`:** each iteration is a branch and a pull request on top of the one before; the stack merges into `main` as one unit.
 - **#107 merges first:** iteration 5's block is what `init` writes once #107 is on `main`.

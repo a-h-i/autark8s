@@ -1,6 +1,6 @@
 # One `autark8s` command: plan
 
-A plan, not a description of the repo: nothing here is built yet.
+A plan, not a description of the repo. Iterations 1 to 4 of [iterations.md](iterations.md) are built; 5 to 9 are not.
 
 **Goal:** an adopter acts on their project, hosts and clusters through `autark8s` alone, with commands shaped around what they do and in what order, not one command per script.
 
