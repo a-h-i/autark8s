@@ -45,6 +45,8 @@ type cloud struct {
 		status int
 		code   string
 	}
+	// duplicates accepts a second role assignment like one it holds, which Azure refuses.
+	duplicates bool
 	// latency is how long each call takes.
 	latency time.Duration
 	// beforeWrite runs once, between the driver's reads and its first write.
@@ -255,7 +257,7 @@ func (c *cloud) rolesServer() rolesfake.RoleAssignmentsServer {
 			made.Scope = to.Ptr("/" + scope)
 			for _, held := range c.assignments {
 				p := held.Properties
-				if status == 0 && strings.EqualFold(*p.Scope, *made.Scope) && *p.PrincipalID == *made.PrincipalID && strings.EqualFold(*p.RoleDefinitionID, *made.RoleDefinitionID) {
+				if status == 0 && !c.duplicates && strings.EqualFold(*p.Scope, *made.Scope) && *p.PrincipalID == *made.PrincipalID && strings.EqualFold(*p.RoleDefinitionID, *made.RoleDefinitionID) {
 					status, code = http.StatusConflict, "RoleAssignmentExists"
 				}
 			}

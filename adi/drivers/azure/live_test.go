@@ -53,6 +53,15 @@ func TestLiveOnTheFakes(t *testing.T) {
 	}
 }
 
+func TestTheProbeLeavesNoRoleAssignment(t *testing.T) {
+	c := newCloud(zone)
+	c.duplicates = true
+	t.Run("probe", func(t *testing.T) { probe(t, openProvider(t, c.driver(), account(t)), zone, principal) })
+	if len(c.assignments) != 0 {
+		t.Errorf("%d role assignments are left", len(c.assignments))
+	}
+}
+
 // environment is the account to test on, with the variables the Azure SDK's own tools read.
 func environment(t *testing.T) *adiv1.Provider {
 	t.Helper()
@@ -254,9 +263,10 @@ func probe(t *testing.T, p *provider, zone, principal string) map[string]answere
 	_, err = p.records.CreateOrUpdate(ctx, group, zone, "probe", armdns.RecordTypeCNAME, alias, onlyNew)
 	ask("making a CNAME beside another set", err)
 
-	assign(t, p, zone, principal)
-	_, err = p.roles.Create(ctx, scopeOf(t, p, zone), uuid.NewString(), p.assignment(principal), nil)
-	ask("making a role assignment that exists", err)
+	if err := assign(t, p, zone, principal); err != nil {
+		t.Fatal(err)
+	}
+	ask("making a role assignment that exists", assign(t, p, zone, principal))
 	return answers
 }
 
@@ -278,23 +288,26 @@ func (p *provider) assignment(principal string) armauthorization.RoleAssignmentC
 }
 
 // assign gives the principal the driver's role on the zone as someone else would, for the length of the test.
-func assign(t *testing.T, p *provider, zone, principal string) {
+func assign(t *testing.T, p *provider, zone, principal string) error {
 	t.Helper()
 	made, err := p.roles.Create(t.Context(), scopeOf(t, p, zone), uuid.NewString(), p.assignment(principal), nil)
 	if err != nil {
-		t.Fatal(err)
+		return err
 	}
 	t.Cleanup(func() {
 		if _, err := p.roles.DeleteByID(context.WithoutCancel(t.Context()), strings.TrimPrefix(value(made.ID), "/"), nil); err != nil {
 			t.Errorf("the role assignment %s is left: %v", value(made.ID), err)
 		}
 	})
+	return nil
 }
 
 // foreignGrant does to a real assignment what the conformance test does when its setup has a ForeignPrincipal, and
 // logs how long Azure takes to list a new assignment.
 func foreignGrant(t *testing.T, p *provider, conn grpc.ClientConnInterface, account *adiv1.Provider, zone, principal string) {
-	assign(t, p, zone, principal)
+	if err := assign(t, p, zone, principal); err != nil {
+		t.Fatal(err)
+	}
 	held := func() int {
 		t.Helper()
 		found, err := p.assignments(t.Context(), zone, "/"+scopeOf(t, p, zone))
