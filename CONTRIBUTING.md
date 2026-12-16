@@ -102,6 +102,7 @@ Every issue carries an `area/` label for the part of the repository it touches. 
 | Label               | Covers                                        |
 | ------------------- | --------------------------------------------- |
 | `area/dev-platform` | `dev-platform/`                               |
+| `area/adi`          | `adi/`: the ADI schema, SDK and DNS drivers   |
 | `area/cli`          | `cli/` and `autark8s-tools/`                  |
 | `area/host`         | The Ansible host collection and host installs |
 | `area/cluster`      | `tofu/modules/` and `kubernetes/`             |
