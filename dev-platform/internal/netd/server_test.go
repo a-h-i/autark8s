@@ -7,6 +7,7 @@ package netd
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"log"
 	"net"
@@ -17,6 +18,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -259,7 +261,7 @@ func inNamespace(t *testing.T) bool {
 		return true
 	}
 	unshare := []string{"unshare", "--user", "--map-root-user", "--net"}
-	probe := "ip link add name p type veth peer name q && echo 1 >/proc/sys/net/ipv4/conf/p/rp_filter && unshare --net true && nsenter --version && ping -V"
+	probe := "ip link add name p type veth peer name q && nft list ruleset && echo 1 >/proc/sys/net/ipv4/conf/p/rp_filter && unshare --net true && nsenter --version && ping -V"
 	if out, err := exec.Command(unshare[0], append(unshare[1:], "sh", "-c", probe)...).CombinedOutput(); err != nil {
 		t.Skipf("this machine gives no private network namespace with links and their settings: %v: %s", err, out)
 	}
@@ -273,35 +275,54 @@ func inNamespace(t *testing.T) bool {
 	return false
 }
 
+// anotherNetNS is a network namespace that ends with the test, and the tools of it.
+func anotherNetNS(t *testing.T) (NetNS, iproute.Tools) {
+	t.Helper()
+	holder := exec.Command("sleep", "60")
+	holder.SysProcAttr = &syscall.SysProcAttr{Cloneflags: syscall.CLONE_NEWNET, Pdeathsig: syscall.SIGKILL}
+	must(t, holder.Start())
+	t.Cleanup(func() { _ = holder.Process.Kill(); _ = holder.Wait() })
+	path := filepath.Join("/proc", strconv.Itoa(holder.Process.Pid), "ns", "net")
+	file, err := os.Open(path)
+	must(t, err)
+	t.Cleanup(func() { _ = file.Close() })
+	netns, err := openNetNS(file)
+	must(t, err)
+	return netns, iproute.Tools{Exec: func(ctx context.Context, stdin, tool string, args ...string) (string, error) {
+		return iproute.RunTool(ctx, stdin, "nsenter", append([]string{"--net=" + path, "--", tool}, args...)...)
+	}}
+}
+
+// realKernel is the System of a private network namespace.
+func realKernel(t *testing.T) *Linux {
+	t.Helper()
+	sys := &Linux{Sysctl: "/proc/sys/net", Tools: iproute.Tools{Exec: func(ctx context.Context, stdin, tool string, args ...string) (string, error) {
+		if tool == "udevadm" || tool == "resolvectl" {
+			return "", nil // they would reach the workstation's own daemons
+		}
+		return iproute.RunTool(ctx, stdin, tool, args...)
+	}}}
+	must(t, sys.BringUp(context.Background(), "lo", ""))
+	setKernel(t, "ipv4/conf/default/rp_filter", "0")
+	return sys
+}
+
+func setKernel(t *testing.T, setting, value string) {
+	t.Helper()
+	must(t, os.WriteFile("/proc/sys/net/"+setting, []byte(value), 0))
+}
+
 // TestALinkOnARealKernel makes a link between two private network namespaces, and sends through it.
 func TestALinkOnARealKernel(t *testing.T) {
 	if !inNamespace(t) {
 		return
 	}
-	ctx := context.Background()
-	kernel := func(ctx context.Context, stdin, tool string, args ...string) (string, error) {
-		if tool == "udevadm" || tool == "resolvectl" {
-			return "", nil // they would reach the workstation's own daemons
-		}
-		return iproute.RunTool(ctx, stdin, tool, args...)
-	}
-	sys := &Linux{Tools: iproute.Tools{Exec: kernel}, Sysctl: "/proc/sys/net"}
-	must(t, sys.BringUp(ctx, "lo", ""))
-	must(t, os.WriteFile("/proc/sys/net/ipv4/conf/default/rp_filter", []byte("0"), 0))
-	must(t, os.WriteFile("/proc/sys/net/ipv4/ip_forward", []byte("1"), 0))
-	holder := exec.Command("sleep", "60")
-	holder.SysProcAttr = &syscall.SysProcAttr{Cloneflags: syscall.CLONE_NEWNET, Pdeathsig: syscall.SIGKILL}
-	must(t, holder.Start())
-	defer func() { _ = holder.Process.Kill(); _ = holder.Wait() }()
-	path := filepath.Join("/proc", strconv.Itoa(holder.Process.Pid), "ns", "net")
-	file, err := os.Open(path)
-	must(t, err)
-	defer file.Close()
-	netns, err := openNetNS(file)
-	must(t, err)
-	inside := iproute.Tools{Exec: func(ctx context.Context, stdin, tool string, args ...string) (string, error) {
-		return iproute.RunTool(ctx, stdin, "nsenter", append([]string{"--net=" + path, "--", tool}, args...)...)
-	}}
+	ctx, sys := context.Background(), realKernel(t)
+	setKernel(t, "ipv4/ip_forward", "1")
+	netns, inside := anotherNetNS(t)
+
+	// What a daemon killed before it marked its link leaves, the inside end included.
+	must(t, sys.Run(ctx, "ip", "link", "add", "name", "a8s0", "type", "veth", "peer", "name", protocol.InsideLink, "netns", fmt.Sprintf("/proc/%d/fd/%d", os.Getpid(), netns.File.Fd())))
 
 	m := NewManager(sys)
 	first, err := m.MakeLink(ctx, netns.Owner, "dev", netns, linkSpec("198.51.100.1/24", "203.0.113.1/26"))
@@ -348,5 +369,97 @@ func TestALinkOnARealKernel(t *testing.T) {
 	must(t, err)
 	if _, left := iproute.LinkNamed(links, protocol.InsideLink); left {
 		t.Error("the link's inside end is left")
+	}
+}
+
+// TestNothingIsForwardedToOrFromALinkOnARealKernel sends between a link and another network of the workstation's, whose
+// forwarding is on, over IPv4 and IPv6.
+func TestNothingIsForwardedToOrFromALinkOnARealKernel(t *testing.T) {
+	if !inNamespace(t) {
+		return
+	}
+	ctx, sys := context.Background(), realKernel(t)
+	setKernel(t, "ipv4/ip_forward", "0")
+	netns, inside := anotherNetNS(t)
+	beside, lan := anotherNetNS(t)
+	link, err := NewManager(sys).MakeLink(ctx, netns.Owner, "dev", netns, linkSpec("198.51.100.1/24"))
+	must(t, err)
+
+	must(t, sys.Run(ctx, "ip", "link", "add", "name", "lan", "type", "veth", "peer", "name", "eth0", "netns", fmt.Sprintf("/proc/%d/fd/%d", os.Getpid(), beside.File.Fd())))
+	setKernel(t, "ipv6/conf/"+link.Name+"/disable_ipv6", "0")
+	for _, end := range []struct {
+		tools      iproute.Tools
+		name       string
+		addresses  []string
+		next4, to6 string
+	}{
+		{sys.Tools, "lan", []string{"10.99.0.1/24", "fd00:99::1/64"}, "", ""},
+		{sys.Tools, link.Name, []string{"fd00:18::1/64"}, "", ""},
+		{inside, protocol.InsideLink, []string{link.Inside.String(), "198.51.100.1/32", "fd00:18::2/64"}, link.Workstation.Addr().String(), "fd00:18::1"},
+		{lan, "eth0", []string{"10.99.0.2/24", "fd00:99::2/64"}, "10.99.0.1", "fd00:99::1"},
+	} {
+		must(t, end.tools.BringUp(ctx, end.name, ""))
+		for _, address := range end.addresses {
+			line := []string{"address", "add", address, "dev", end.name}
+			if strings.Contains(address, ":") {
+				line = append(line, "nodad")
+			}
+			must(t, end.tools.Run(ctx, "ip", line...))
+		}
+		if end.next4 == "" {
+			continue
+		}
+		must(t, end.tools.Run(ctx, "ip", "route", "add", "default", "via", end.next4))
+		must(t, end.tools.Run(ctx, "ip", "-6", "route", "add", "default", "via", end.to6))
+		_, err := end.tools.Exec(ctx, "table inet seen { chain input { type filter hook input priority 0; icmp type echo-request counter; icmpv6 type echo-request counter; }; }", "nft", "-f", "-")
+		must(t, err)
+	}
+	// As Docker or libvirt started after the link does; the kernel then turns the link's own forwarding on too.
+	setKernel(t, "ipv4/ip_forward", "1")
+	setKernel(t, "ipv6/conf/all/forwarding", "1")
+
+	seen := func(at iproute.Tools) int {
+		t.Helper()
+		out, err := at.Exec(ctx, "", "nft", "list", "table", "inet", "seen")
+		must(t, err)
+		total := 0
+		for _, match := range regexp.MustCompile(`packets (\d+)`).FindAllStringSubmatch(out, -1) {
+			count, _ := strconv.Atoi(match[1])
+			total += count
+		}
+		return total
+	}
+	ways := []struct {
+		what     string
+		from, to iproute.Tools
+		address  string
+	}{
+		{"IPv4 to the namespace", lan, inside, "198.51.100.1"},
+		{"IPv6 to the namespace", lan, inside, "fd00:18::2"},
+		{"IPv4 from the namespace", inside, lan, "10.99.0.2"},
+		{"IPv6 from the namespace", inside, lan, "fd00:99::2"},
+	}
+	arrive := func(want bool) {
+		t.Helper()
+		for _, way := range ways {
+			before := seen(way.to)
+			_ = way.from.Run(ctx, "ping", "-c2", "-i0.2", "-W1", way.address)
+			if got := seen(way.to) > before; got != want {
+				t.Errorf("%s: arrived %v, want %v", way.what, got, want)
+			}
+		}
+	}
+	arrive(false)
+	must(t, sys.RemoveForwardRules(ctx))
+	arrive(true)
+	must(t, sys.StopForwarding(ctx))
+	arrive(false)
+
+	// A route that came after the daemon read them is not taken over.
+	must(t, sys.Run(ctx, "ip", "route", "add", "203.0.113.0/24", "dev", "lan"))
+	wantError(t, sys.AddRoute(ctx, link.Name, netip.MustParsePrefix("203.0.113.0/24"), link.Inside.Addr()), protocol.CodeConflict, "has a route for 203.0.113.0/24 already")
+	must(t, NewManager(sys).RemoveLink(ctx, netns.Owner, "dev"))
+	if rules, err := sys.Exec(ctx, "", "nft", "list", "ruleset"); err != nil || strings.TrimSpace(rules) != "" {
+		t.Errorf("after the last link nftables holds %q, %v", rules, err)
 	}
 }

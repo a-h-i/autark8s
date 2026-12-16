@@ -262,9 +262,9 @@ func (t Tools) DeleteBridgeVLAN(ctx context.Context, bridge string, vlan int) er
 	return t.Run(ctx, "bridge", "vlan", "del", "vid", strconv.Itoa(vlan), "dev", bridge, "self")
 }
 
-// AddRoute sends a range through a next hop on a link, in place of what the range had there.
+// AddRoute sends a range through a next hop on a link; it fails when the range has a route.
 func (t Tools) AddRoute(ctx context.Context, link string, to netip.Prefix, via netip.Addr) error {
-	return t.Run(ctx, "ip", "route", "replace", to.String(), "via", via.String(), "dev", link)
+	return t.Run(ctx, "ip", "route", "add", to.String(), "via", via.String(), "dev", link)
 }
 
 func (t Tools) DeleteRoute(ctx context.Context, link string, to netip.Prefix) error {

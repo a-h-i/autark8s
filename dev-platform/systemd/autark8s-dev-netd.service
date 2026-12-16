@@ -8,7 +8,7 @@ After=autark8s-dev-netd.socket
 Type=exec
 ExecStart=/usr/local/bin/autark8s-dev-netd
 
-# The daemon changes interfaces, routes and the system trust store, and nothing else.
+# The daemon changes interfaces, routes, a table of nftables rules of its own and the system trust store, and nothing else.
 CapabilityBoundingSet=CAP_NET_ADMIN
 NoNewPrivileges=yes
 RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6

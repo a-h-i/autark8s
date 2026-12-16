@@ -45,7 +45,7 @@ func settings(t *testing.T, all string) string {
 	return dir
 }
 
-func TestASecuredLinkTakesNoForeignSourceAndForwardsNothing(t *testing.T) {
+func TestASecuredLinkHoldsItsKernelSettings(t *testing.T) {
 	run := &scriptedExec{}
 	sys := &Linux{Tools: iproute.Tools{Exec: run.exec}, Sysctl: settings(t, "0")}
 	must(t, sys.SecureLink(context.Background(), "a8s0"))

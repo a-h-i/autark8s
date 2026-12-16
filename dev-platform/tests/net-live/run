@@ -13,7 +13,7 @@
 #
 # - a user without the group cannot open the daemon's socket
 # - a link asked for twice is one link, with its two addresses, its owner, the routes to the gateways' subnets, strict
-#   reverse-path filtering, and no forwarding, redirects or IPv6; the daemon makes no other interface and no table of
+#   reverse-path filtering, and no forwarding, redirects or IPv6; the daemon makes no other interface, and one table of
 #   rules
 # - the workstation reaches a gateway in the namespace, and resolves the names under the namespace's suffix there
 # - each request outside the daemon's limits is refused, and changes nothing: a name that is not one label, a gateway
@@ -26,10 +26,12 @@
 #   removing theirs leaves the first one's
 # - the workstation forwards nothing from a link: not to the internet, and not to the other link, either way; a packet
 #   from a link with a source address that is not routed there is dropped by the reverse-path filter
+# - the workstation forwards nothing to a link: another network of the workstation's, whose forwarding the run turns on,
+#   sends to a gateway over IPv4, and over IPv6 with the link's own turned on for it; the daemon's rule drops each packet
 # - the settings hold after the workstation's sysctl files are applied again, and after the daemon is restarted
 # - a link goes with its network namespace, its routes and names with it; asked for again it is made again; asked for
 #   with another network namespace it moves there
-# - a removed link leaves nothing, and removing one that is not there is answered as done
+# - the last link removed leaves nothing, no table of rules either, and removing one that is not there is answered as done
 #
 # It ends by removing the daemon, and the group if it made it. It refuses to run over an installed daemon, which it
 # would replace and remove; `--replace` lets it. While another live proof runs on the workstation, it says who holds the
@@ -55,6 +57,7 @@ name="net-live"
 other=4242
 gateway=198.51.100.1 other_gateway=203.0.113.1 vswitch_gateway=192.0.2.1
 resolver=$gateway:10053
+lan=net-live-lan lan_net=10.213.77 lan_net6=fd00:a8:1 link_net6=fd00:a8:2
 domain=$name.u$UID.autark8s.internal other_domain=$name.u$other.autark8s.internal
 state=$root/.cache/net-live
 # tools holds the programs the second user runs, who cannot read this user's home.
@@ -267,6 +270,44 @@ filtered() {
   echo $((after - before))
 }
 
+# dropped: how many packets the daemon's rule dropped that the workstation would have forwarded to a link.
+dropped() { sudo nft -j list table inet autark8s_dev_links | jq '[.nftables[].rule.expr // empty | select(.[0].match.left.meta.key == "oifname") | .[].counter.packets // empty] | add'; }
+
+# echoes <IcmpInEchos|Icmp6InEchos>: how many pings the first namespace has received.
+echoes() { in_mine nstat -asz "$1" | awk -v name="$1" '$1 == name { print $2 }'; }
+
+# join_lan: makes a network beside the workstation, as its local network is, and turns forwarding on for it alone.
+join_lan() {
+  sudo ip netns add "$name-lan" && sudo ip link add "$lan" type veth peer name eth0 netns "$name-lan" || return 1
+  sudo ip address add "$lan_net.1/24" dev "$lan" && sudo ip address add "$lan_net6::1/64" dev "$lan" nodad && sudo ip link set "$lan" up || return 1
+  in_lan ip address add "$lan_net.2/24" dev eth0 && in_lan ip address add "$lan_net6::2/64" dev eth0 nodad && in_lan ip link set eth0 up || return 1
+  in_lan ip route add default via "$lan_net.1" && in_lan ip -6 route add default via "$lan_net6::1" || return 1
+  sudo sysctl -w "net.ipv4.conf.$lan.forwarding=1" "net.ipv6.conf.$lan.force_forwarding=1"
+}
+
+in_lan() { sudo ip netns exec "$name-lan" "$@"; }
+
+# nothing_forwarded <counter> <address>: whether five pings from the network beside all met the daemon's rule, and none
+# arrived in the first namespace.
+nothing_forwarded() {
+  local rule arrived
+  rule=$(dropped) arrived=$(echoes "$1")
+  in_lan ping -c 5 -i 0.2 -W 1 "$2"
+  rule=$(($(dropped) - rule)) arrived=$(($(echoes "$1") - arrived))
+  echo "$rule of 5 dropped by the daemon's rule, $arrived arrived"
+  [[ $rule == 5 && $arrived == 0 ]]
+}
+
+# link_ipv6 <on|off>: turns IPv6 on over the first link, with an address at each end, or off as the daemon has it.
+link_ipv6() {
+  if [[ $1 == off ]]; then
+    sudo sysctl -w "net.ipv6.conf.$mine_link.disable_ipv6=1"
+    return
+  fi
+  sudo sysctl -w "net.ipv6.conf.$mine_link.disable_ipv6=0" && sudo ip address add "$link_net6::1/64" dev "$mine_link" nodad || return 1
+  in_mine ip address add "$link_net6::2/64" dev workstation nodad && in_mine ip -6 route add default via "$link_net6::1"
+}
+
 # taken_subnet: a gateway in a subnet the workstation already routes, within the daemon's limits.
 taken_subnet() {
   ip -json -4 route | jq -r '.[] | select(.dev | startswith("a8s") | not) | .dst' | python3 -c 'import ipaddress, sys
@@ -288,6 +329,8 @@ link_gone() {
 
 left_behind() {
   local file
+  link_tables
+  if [[ -e /sys/class/net/$lan ]]; then echo "link $lan"; fi
   ip -brief link show | awk '/^a8s/ { print "link " $1 }'
   for file in "$binary" "$units/autark8s-dev-netd.socket" "$units/autark8s-dev-netd.service" "$sysctls"; do
     if [[ -e $file ]]; then echo "$file"; fi
@@ -309,6 +352,8 @@ cleanup() {
   for pid in $mine $spare; do kill "$pid" 2>/dev/null; done
   if [[ -n $theirs ]]; then sudo kill "$theirs" 2>/dev/null; fi
   sudo ip netns delete "$name-root" 2>/dev/null
+  sudo ip link delete "$lan" 2>/dev/null
+  sudo ip netns delete "$name-lan" 2>/dev/null
   sleep 1
   if $installed; then remove_daemon >"$state/remove.log" 2>&1 || say "the daemon was not fully removed: $(cat "$state/remove.log")"; fi
   remove_group
@@ -353,7 +398,7 @@ check "a link is made" link "$gateway/24"
 detail
 check "asked for again it is answered the same" test "$(link "$gateway/24")" = "$(cat "$state/last.log")"
 mine_link=$(link_of "$name")
-check "it is the one link, with no table of rules and no other interface" only_links "$name"
+check "it is the one link, with one table of rules and no other interface" only_links "$name"
 check "it holds its kernel settings" secured "$mine_link"
 detail
 check "the workstation routes the gateway's subnet through it" routed 198.51.100.0/24 "$mine_link"
@@ -416,6 +461,16 @@ check_not "the first namespace does not, through the link" pings in_mine -- 1.1.
 check_not "nor the second one" pings in_theirs -- 1.1.1.1
 check_not "the first does not reach the second" pings in_mine -- "$other_gateway"
 check_not "nor the second the first" pings in_theirs -- "$gateway"
+check "another network beside the workstation, with forwarding on" join_lan
+check "it reaches the workstation" in_lan ping -c 1 -W 2 "$lan_net.1"
+check "the workstation forwards none of its IPv4 to the first namespace" nothing_forwarded IcmpInEchos "$gateway"
+detail
+check "with IPv6 turned on over the link" link_ipv6 on
+check "the workstation itself reaches the namespace over it" pings -- "$link_net6::2"
+check "it forwards none of the other network's IPv6" nothing_forwarded Icmp6InEchos "$link_net6::2"
+detail
+check "IPv6 is turned off again" link_ipv6 off
+check "the link holds its settings" secured "$mine_link"
 in_mine ip address add 192.0.2.77/32 dev lo
 of_its_own=$(filtered "$gateway") foreign=$(filtered 192.0.2.77)
 check "the reverse-path filter drops what has a source not routed there: $foreign of 5, and $of_its_own of 5 from $gateway" test "$foreign" -ge 5 -a "$of_its_own" -lt 5
@@ -459,5 +514,6 @@ check "the first user's stays" pings -- "$gateway"
 answered 204 "the first user removes theirs" DELETE "/v1/links/$name"
 answered 204 "and again" DELETE "/v1/links/$name"
 check_not "no link is left" compgen -G '/sys/class/net/a8s*'
+check_not "no table of rules is left" link_tables
 check_not "no subnet is routed" grep -E '^(198\.51\.100|203\.0\.113|192\.0\.2)\.' <(ip route)
 check_not "no name is routed" grep -F autark8s.internal <(resolvectl domain)

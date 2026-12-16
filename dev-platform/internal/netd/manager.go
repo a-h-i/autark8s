@@ -37,7 +37,7 @@ func (m *Manager) MakeLink(ctx context.Context, uid uint32, namespace string, ne
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	links, err := m.sys.Links(ctx)
+	links, err := m.links(ctx)
 	if err != nil {
 		return protocol.Link{}, err
 	}
@@ -71,15 +71,51 @@ func (m *Manager) MakeLink(ctx context.Context, uid uint32, namespace string, ne
 	}
 	made, err := m.setLink(ctx, link, routes, protocol.NamespaceSuffix(namespace, uid), spec)
 	if err != nil && !found {
-		err = errors.Join(err, m.sys.DeleteLink(context.WithoutCancel(ctx), link.Name))
+		ctx = context.WithoutCancel(ctx)
+		err = errors.Join(err, m.sys.DeleteLink(ctx, link.Name), m.removeUnusedRules(ctx))
 	}
 	made.Namespace = namespace
 	return made, err
 }
 
+// links reads the workstation's interfaces, without the links a daemon that ended had not marked yet, which it deletes:
+// the daemon's names on a link of its kind, with no alias.
+func (m *Manager) links(ctx context.Context) ([]iproute.Link, error) {
+	links, err := m.sys.Links(ctx)
+	if err != nil {
+		return nil, err
+	}
+	kept := links[:0]
+	for _, link := range links {
+		if link.Kind != "veth" || link.Alias != "" || !protocol.IsLinkName(link.Name) {
+			kept = append(kept, link)
+			continue
+		}
+		if err := m.sys.DeleteLink(ctx, link.Name); err != nil {
+			return nil, err
+		}
+	}
+	return kept, nil
+}
+
+// removeUnusedRules removes the rules against forwarding once no link is left.
+func (m *Manager) removeUnusedRules(ctx context.Context) error {
+	links, err := m.sys.Links(ctx)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(links, func(l iproute.Link) bool { _, marked := protocol.ParseLinkAlias(l.Alias); return marked }) {
+		return nil
+	}
+	return m.sys.RemoveForwardRules(ctx)
+}
+
 // setLink brings a link that exists in line with a request. It is secured before it is up.
 func (m *Manager) setLink(ctx context.Context, link iproute.Link, routes []iproute.Route, suffix string, spec protocol.LinkSpec) (protocol.Link, error) {
 	if err := m.sys.SecureLink(ctx, link.Name); err != nil {
+		return protocol.Link{}, err
+	}
+	if err := m.sys.StopForwarding(ctx); err != nil {
 		return protocol.Link{}, err
 	}
 	if err := m.sys.SetDomainRouting(ctx, link.Name, spec.Resolver, suffix); err != nil {
@@ -130,15 +166,16 @@ func (m *Manager) RemoveLink(ctx context.Context, uid uint32, namespace string) 
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	links, err := m.sys.Links(ctx)
+	links, err := m.links(ctx)
 	if err != nil {
 		return err
 	}
-	link, _, found := linkOf(links, uid, namespace)
-	if !found {
-		return nil
+	if link, _, found := linkOf(links, uid, namespace); found {
+		if err := m.sys.DeleteLink(ctx, link.Name); err != nil {
+			return err
+		}
 	}
-	return m.sys.DeleteLink(ctx, link.Name)
+	return m.removeUnusedRules(ctx)
 }
 
 // checkLink holds a request for a link to its limits, with nothing read from the workstation.

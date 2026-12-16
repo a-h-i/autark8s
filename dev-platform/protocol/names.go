@@ -17,12 +17,20 @@ const InterfacePrefix = "a8s"
 const (
 	// InsideLink is the inside end of its link to the workstation.
 	InsideLink = "workstation"
+	// InsideInternet is the way to the internet that pasta makes.
+	InsideInternet = "internet"
 	// InsideBridge is the bridge its servers' taps are ports of.
 	InsideBridge = "br0"
 )
 
 // LinkName is the name of a link's end on the workstation.
 func LinkName(number int) string { return InterfacePrefix + strconv.Itoa(number) }
+
+// IsLinkName says whether LinkName gives a name.
+func IsLinkName(name string) bool {
+	number, err := strconv.Atoi(strings.TrimPrefix(name, InterfacePrefix))
+	return err == nil && number >= 0 && LinkName(number) == name
+}
 
 // TapName is the name of a host's tap inside its namespace's network namespace.
 func TapName(host int) string { return InsideBridge + "-h" + strconv.Itoa(host) }

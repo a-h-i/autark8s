@@ -210,7 +210,7 @@ func TestALinkTakesNoNameOfAnotherInterface(t *testing.T) {
 }
 
 func TestALinkThatCannotBeFinishedIsRemoved(t *testing.T) {
-	for _, change := range []string{"AddLink", "SecureLink", "SetDomainRouting", "AddAddress", "BringUp", "AddRoute"} {
+	for _, change := range []string{"AddLink", "SecureLink", "StopForwarding", "SetDomainRouting", "AddAddress", "BringUp", "AddRoute"} {
 		sys := newFakeSystem()
 		before := sys.state()
 		sys.before = func(_ context.Context, at string) error {
@@ -226,6 +226,49 @@ func TestALinkThatCannotBeFinishedIsRemoved(t *testing.T) {
 		if after := sys.state(); after != before {
 			t.Errorf("a link cut off at %s leaves\n%s", change, after)
 		}
+	}
+}
+
+func TestALinkADaemonWasKilledBeforeMarkingIsMadeAgain(t *testing.T) {
+	sys := newFakeSystem()
+	sys.links["a8s0"] = &iproute.Link{Name: "a8s0", Kind: "veth"}
+	others := []iproute.Link{{Name: "a8s1", Kind: "veth", Alias: "somebody's"}, {Name: "a8s02", Kind: "veth"}, {Name: "a8sx", Kind: "veth"}, {Name: "a8s3", Kind: "dummy"}, {Name: "veth0", Kind: "veth"}}
+	for _, other := range others {
+		sys.links[other.Name] = &other
+	}
+	m := NewManager(sys)
+	link, err := m.MakeLink(context.Background(), testUID, "dev", mine(7), linkSpec("198.51.100.1/24"))
+	must(t, err)
+	if link.Name != "a8s0" || sys.links["a8s0"].Alias == "" {
+		t.Errorf("the link is %s on %s", link.Name, sys.state())
+	}
+	sys.links["a8s2"] = &iproute.Link{Name: "a8s2", Kind: "veth"}
+	must(t, m.RemoveLink(context.Background(), testUID, "dev"))
+	if len(sys.links) != len(others) {
+		t.Errorf("after the removal: %s", sys.state())
+	}
+	for _, other := range others {
+		if sys.links[other.Name] == nil {
+			t.Errorf("%s, which is not the daemon's, was deleted", other.Name)
+		}
+	}
+}
+
+func TestTheRulesAgainstForwardingStayUntilTheLastLinkIsRemoved(t *testing.T) {
+	sys, ctx := newFakeSystem(), context.Background()
+	m := NewManager(sys)
+	_, err := m.MakeLink(ctx, testUID, "dev", mine(7), linkSpec("198.51.100.1/24"))
+	must(t, err)
+	_, err = m.MakeLink(ctx, testUID, "lab", mine(8), linkSpec("10.0.0.1/24"))
+	must(t, err)
+	must(t, m.RemoveLink(ctx, testUID, "dev"))
+	if !sys.guarded {
+		t.Error("the rules went with the first link")
+	}
+	must(t, sys.DeleteLink(ctx, "a8s1")) // as the kernel does when the network namespace ends
+	must(t, m.RemoveLink(ctx, testUID, "lab"))
+	if sys.guarded {
+		t.Error("the rules are left after the last link")
 	}
 }
 
