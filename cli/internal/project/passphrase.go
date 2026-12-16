@@ -11,7 +11,9 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 
@@ -45,6 +47,33 @@ func HostVarsSecrets(host string) string {
 func PlanNewPassphrase(root, host string) (Passphrase, error) {
 	p, _, err := planPassphrase(root, host, true)
 	return p, err
+}
+
+// CheckPassphrasesCommitted fails, naming the files, when NewPassphrase would replace a passphrase git's last commit lacks.
+func CheckPassphrasesCommitted(root string, hosts []string) error {
+	var replaced, uncommitted []string
+	for _, h := range hosts {
+		planned, rel, err := planPassphrase(root, h, true)
+		if err != nil {
+			return err
+		}
+		if planned.Status == PassphraseReplaced {
+			replaced = append(replaced, filepath.ToSlash(rel))
+		}
+	}
+	for _, rel := range replaced {
+		ok, err := committed(root, rel)
+		if err != nil {
+			return fmt.Errorf("a real install replaces a host's LUKS passphrase, and git can't say that it is committed: keep the project in a git repository and commit %s, then install again: %w", strings.Join(replaced, " "), err)
+		}
+		if !ok {
+			uncommitted = append(uncommitted, rel)
+		}
+	}
+	if len(uncommitted) == 0 {
+		return nil
+	}
+	return fmt.Errorf("a real install replaces a host's LUKS passphrase, and only git's history keeps the one before, such as the one a failed install made: commit %s, then install again", strings.Join(uncommitted, " "))
 }
 
 // HostPassphrase gives the host a random LUKS passphrase in its encrypted host variables unless it has one.
@@ -126,6 +155,30 @@ func planPassphrase(root, host string, replace bool) (Passphrase, string, error)
 		p.Status = PassphraseKept
 	}
 	return p, rel, nil
+}
+
+// committed says whether git's last commit holds the file at rel as it is on disk, for an ignored file too.
+func committed(root, rel string) (bool, error) {
+	if _, err := git(root, "rev-parse", "--git-dir"); err != nil {
+		return false, err
+	}
+	last, err := git(root, "rev-parse", "--verify", "--quiet", "HEAD:./"+rel)
+	if err != nil {
+		return false, nil
+	}
+	onDisk, err := git(root, "hash-object", "--", rel)
+	return last == onDisk, err
+}
+
+// git runs git in root and returns its output; its error wraps no exec.ExitError, which main exits on without a message.
+func git(root string, args ...string) (string, error) {
+	var out, errOut strings.Builder
+	cmd := exec.Command("git", append([]string{"-C", root}, args...)...)
+	cmd.Stdout, cmd.Stderr = &out, &errOut
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("git %s: %v: %s", args[0], err, strings.TrimSpace(errOut.String()))
+	}
+	return strings.TrimSpace(out.String()), nil
 }
 
 func noPassphrase(err error) error {
