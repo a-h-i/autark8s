@@ -9,6 +9,7 @@ rules:
       - host-vm.yaml
       - images.yaml
       - install-vm.yaml
+      - macos.yaml
       - python-unit.yaml
   # actionlint rejects the `$/` form zizmor asks for; `./` stays until it accepts it.
   self-repository:
