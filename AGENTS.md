@@ -17,7 +17,7 @@ A change reaches an adopter only through a release they move to. Nothing here ru
 
 - **Root:** never run `sudo`, `su`, `run0` or `pkexec`. Give the person the exact command, then check the result once they have run it.
 - **Secrets:** never generate, write, decrypt, print or read the value of a secret, from a `*.sops.yaml`, a cluster or disk (`~/.ssh/`). The fixture and example projects' secret files are encrypted like an adopter's: create one with `autark8s-secret-skeleton`, never with an editor. Never run `ansible-inventory --list`: the inventory decrypts each host's secrets into it.
-- **Clusters and hosts:** if a task reaches a real cluster or host, the rules of a project's `AGENTS.md` apply (`cli/internal/project/starter/AGENTS.md`): reading is fine; any change needs the person's explicit OK.
+- **Clusters and hosts:** if a task reaches a real cluster or host, the rules of a project's `AGENTS.md` apply (`cli/internal/project/starter/AGENTS.md.tmpl`): reading is fine; any change needs the person's explicit OK.
 - **Never apply a plan that deletes a volume** the person hasn't confirmed. Never force-push `main`.
 - **Commit and push:**
   - On `main`: only when asked.

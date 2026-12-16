@@ -4,7 +4,7 @@ A project's `talos/` folder: the settings the [Talos](../concepts/talos-linux.md
 
 - `oidc.yaml`: the OpenID Connect provider every cluster's API server trusts, for signing in with your identity provider.
 - `<cluster>/patches/`: the cluster's own patches, on top of what the module renders.
-- `<cluster>/bootstrap.sops.yaml`, `<cluster>/secrets.sops.yaml` and `<cluster>/kubernetes-ca.crt`: the cluster's secrets, made by two scripts (below).
+- `<cluster>/bootstrap.sops.yaml`, `<cluster>/secrets.sops.yaml` and `<cluster>/kubernetes-ca.crt`: the cluster's secrets, made by `autark8s cluster add` (below).
 
 ## `oidc.yaml`: sign-in to the API servers
 
