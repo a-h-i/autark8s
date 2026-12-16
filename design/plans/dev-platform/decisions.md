@@ -376,6 +376,45 @@ From the nightly security audit of 2026-12-11. Each was recorded as known and le
 
 ## The network
 
+### A namespace is a network namespace of its user, and root keeps one link to it
+
+Designed and tried by hand, not built. It replaces how a network is made in the sections below, which describe what is built today.
+
+- **Decided (Ahmed):** a namespace's whole network is in a network namespace its user owns. The engine makes the bridges, the servers' taps, the vSwitches and the services there, with no root. (2026-12-16)
+  - **Why:** only root can make an interface on the workstation or attach one to a bridge there. So the services, which are rootless containers, sat beside the bridge and not on it, on ports of the workstation: another user can share such a port (#521), and a bridge without a running server loses its carrier, and with it the workstation's names for the namespace (review of #536). Inside a namespace of the user's own, none of that needs root, and no other user can enter it.
+  - **Cost:** the network layer that is built and proven moves. Most of it moves as it is: the commands for a bridge, a tap and a VLAN are the same there.
+  - **Rejected:**
+    - A permanent dummy port on each bridge. It keeps the carrier and leaves the services where they are.
+    - A tap for the services with a relay of the engine's: a new part that must always run, in the path of every service.
+    - No root at all, with every tool run inside the namespace: a browser on the workstation then reaches nothing without a proxy or a published port.
+- **Decided (Ahmed):** root makes one link for a namespace, when the namespace is made, and removes it with the namespace. There is no request for it alone. (2026-12-16)
+  - The daemon makes a veth, checks that the network namespace the engine names is its caller's, and moves one end into it.
+  - On its own end it sets an address, the route to the namespace's subnets, and the rule that sends the namespace's names to its DNS service.
+  - The gateway's address is inside the namespace, on the engine's bridge.
+- **Decided (Ahmed, on the lead's proposal):** servers reach the internet through pasta, as a rootless container does. The workstation forwards nothing for a namespace: no NAT and no table of rules, only strict reverse-path filtering on the link. (2026-12-16)
+- **Decided (Ahmed):** each service has its own address in the namespace and its natural port. (2026-12-16)
+- **What goes from the daemon:** a tap for each server, the vSwitch's interfaces and attachments, the DNS redirect, the rules for Docker's forward chain, and the checks of whose an interface is. The trusted root, the socket and the group stay.
+- **Tried (lead, from a spike):** the namespace held by a unit of the user's, root's link and the route over it, the rule for names on the link, a server with KVM inside, pasta as the way out, and two services on their own addresses (findings.md, "A namespace's network in a network namespace of its user, tried"). Podman joins only a network namespace made through its own user namespace.
+- **From the spike, for the build:**
+  - **The link needs no firewalld zone of its own,** so the install's binding of `a8s+` to the trusted zone goes.
+  - **pasta is given the namespace's own addresses,** not the workstation's, which it copies by default.
+  - **Another user of the workstation reaches a service over the route,** as they reach a gateway's port today, and cannot enter the namespace or bind an address of it.
+- **Not tried:** several servers going out through pasta; a vSwitch inside; the namespace made again under running services.
+
+### Names are under the user and the namespace
+
+Designed, not built.
+
+- **Decided (Ahmed):** every name of a namespace is under `<namespace>.u<uid>.autark8s.internal`. The daemon derives the suffix and routes only it: it takes no domain from its caller. (2026-12-16)
+  - **Why:** today a member may route any domain under `.internal`, also one inside another user's zone (review of #536). A suffix the daemon derives cannot overlap another's.
+  - **Cost:** long names, and a project cannot fix its zone's name: it takes it from the namespace.
+- **Decided (Ahmed, on the lead's proposal):** the user's root and CA are limited to `u<uid>.autark8s.internal`, so a member cannot sign for another member's names. (2026-12-16)
+  - **The root stays without a key, with the limit on it and on the CA below:** Java ignores a limit on a root it trusts, and keeps one a level down ("A private CA").
+- **Proposed (the lead), for Ahmed's review:**
+  - **The limit allows no address.** The ranges it allows today are shared by every user, and a certificate carries names only.
+  - **A namespace's ACME CA is limited to its own suffix,** in place of the template of its certificates.
+  - **A zone is a name under the suffix,** so adding or removing one needs nothing from the daemon.
+
 ### The workstation plays the provider
 
 - **Decided (Ahmed):** the engine plays the provider on one bridge of the workstation, as in design.md section 4. (2026-12-06)
