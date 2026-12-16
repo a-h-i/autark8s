@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Install, upgrade, replace and erase the package packaging/build-unit built, as root in the distribution's build-tools
+# image, and check the group, the sockets' enablement and the trust store after each step.
+# Usage: packaging/autark8s-dev/test DIST RELEASE, from the repository's root; packaging/check-unit runs it. What the
+# package requires comes from the image's repositories.
+#
+# It upgrades to the package one Release on, puts a local build of the first Release over it, and the first package
+# back over that. No systemd runs in a container, so no unit starts here: only a workstation shows that.
+set -euo pipefail
+[[ $# -eq 2 ]] || {
+  echo "usage: packaging/autark8s-dev/test DIST RELEASE" >&2
+  exit 2
+}
+dist="$1 $2"
+rpm=(packaging/autark8s-dev/build/"$1$2"/rpm/RPMS/*/autark8s-dev-*.rpm)
+[[ -f ${rpm[0]} ]] || {
+  echo "no package built for $dist: run packaging/build-unit $dist autark8s-dev" >&2
+  exit 1
+}
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+for build in next local; do
+  packaging/build-rpm "--$build" autark8s-dev "$work/$build" >"$work/$build.log" 2>&1 || {
+    cat "$work/$build.log" >&2
+    exit 1
+  }
+done
+next=("$work"/next/RPMS/*/*.rpm)
+local_build=("$work"/local/RPMS/*/*.rpm)
+
+group=autark8s-dev member=dev-member
+anchors=/etc/pki/ca-trust/source/anchors
+bundle=/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem
+system_link=/etc/systemd/system/sockets.target.wants/autark8s-dev-netd.socket
+user_link=/etc/systemd/user/sockets.target.wants/autark8s-dev-engined.socket
+
+failed=0
+fail() {
+  echo "FAIL $step: $*"
+  failed=1
+}
+is_member() { [[ " $(id -Gn "$member") " == *" $group "* ]]; }
+store() {
+  ls -1A "$anchors"
+  sha256sum <"$bundle"
+}
+
+# installed RPM: the package of that file is the one installed, whole, with its group and both sockets on.
+installed() {
+  local want got
+  want=$(rpm -qp "$1") got=$(rpm -q autark8s-dev || true)
+  [[ $got == "$want" ]] || fail "the package installed is $got, not $want"
+  rpm -V autark8s-dev || fail "the installed files are not the package's"
+  getent group "$group" >/dev/null || fail "there is no group $group"
+  [[ -L $system_link ]] || fail "the network daemon's socket is not on"
+  [[ -L $user_link ]] || fail "the engine's socket is not on for every user"
+}
+
+step="a root of someone else's in the store"
+awk '/BEGIN CERT/ { n++ } n == 1 { print } /END CERT/ { if (n == 1) exit }' "$bundle" >"$anchors/someone-else.pem"
+update-ca-trust extract
+store >"$work/store"
+
+step=install
+dnf -y -q --setopt=install_weak_deps=False install "${rpm[0]}"
+installed "${rpm[0]}"
+# As the network daemon's socket makes it.
+mkdir -p /run/autark8s-dev
+useradd "$member"
+gpasswd -a "$member" "$group" >/dev/null
+
+step=upgrade
+root=$anchors/autark8s-dev-uid-4242.pem
+awk '/BEGIN CERT/ { n++ } n == 2 { print } /END CERT/ { if (n == 2) exit }' "$bundle" >"$root"
+update-ca-trust extract
+dnf -y -q --setopt=install_weak_deps=False install "${next[0]}"
+installed "${next[0]}"
+[[ -e $root ]] || fail "a user's root left the trust store"
+is_member || fail "$member left the group"
+
+step="a local build over a newer package"
+dnf -y -q --setopt=install_weak_deps=False install "${local_build[0]}"
+installed "${local_build[0]}"
+[[ -e $root ]] || fail "a user's root left the trust store"
+
+step="the first package over a local build"
+dnf -y -q --setopt=install_weak_deps=False install "${rpm[0]}"
+installed "${rpm[0]}"
+
+step=erase
+dnf -y -q --disablerepo='*' remove autark8s-dev
+for path in "$system_link" "$user_link" /usr/bin/autark8s-dev-netd /run/autark8s-dev; do
+  [[ ! -e $path && ! -L $path ]] || fail "$path is left"
+done
+diff "$work/store" <(store) || fail "the trust store is not as before the install"
+is_member || fail "$member left the group"
+
+step="install again"
+dnf -y -q --setopt=install_weak_deps=False install "${rpm[0]}"
+installed "${rpm[0]}"
+is_member || fail "$member is not in the group"
+
+if [[ $failed -eq 0 ]]; then
+  echo "PASS $dist: install, upgrade, replace, erase and install again"
+fi
+exit "$failed"

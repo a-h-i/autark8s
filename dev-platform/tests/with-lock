@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: dev-platform/tests/with-lock COMMAND [ARGUMENT...]
+#
+# Runs a command while holding the live proofs' lock, so that a build put in place stays there to the end of the proof:
+#
+#   dev-platform/tests/with-lock bash -c 'sudo dnf install PACKAGE && dev-platform/tests/net-live/run'
+#
+# A proof in the command keeps this lock. It says who holds the lock and runs nothing when another holds it.
+set -uo pipefail
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+
+die() {
+  echo "with-lock: $*" >&2
+  exit 1
+}
+
+[[ $# -gt 0 ]] || {
+  echo "usage: dev-platform/tests/with-lock COMMAND [ARGUMENT...]" >&2
+  exit 2
+}
+
+# shellcheck source=dev-platform/tests/lib/live-lock.sh
+source "$here/lib/live-lock.sh"
+take_live_lock
+exec "$@"
