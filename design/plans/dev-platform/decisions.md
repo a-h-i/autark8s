@@ -131,8 +131,6 @@ A changed decision is edited in place. Its old form goes under "Rejected" only w
 
 ### The registry is zot, open to pull, and mirrors the public registries
 
-Designed, not built.
-
 - **Decided (Ahmed, on the lead's proposal after a spike):** the registry is zot, one per namespace, started on demand as the kind `registry`, at `registry.<suffix>` with a certificate from the namespace's ACME service. (2026-12-16; closed Q10)
   - **Why zot:** a user who may only read, from a file; a new certificate served with no restart; signatures kept as referrers; deleted images cleaned up by itself; one instance mirrors every upstream. A cluster's Flux took the platform's artifact from it and verified its signature. The platform already has zot as a component (findings.md, "zot as the registry, tried").
   - **Rejected:** CNCF distribution. It is smaller, and its users all read and write; its mirror takes one upstream each, and ends at its start when the upstream cannot be reached.
@@ -143,7 +141,25 @@ Designed, not built.
   - **Why:** a dev platform builds the same cluster again and again, and each build pulls the same images. The platform's own zot component is such a cache.
   - **Rejected:** no mirror in the first build (the spike's and the lead's first proposal): its cost is zot's full image, 253 MB and about 53 MB at rest against 111 MB and 28 MB, and nothing until a cluster is pointed at it.
   - **Cost:** a cluster uses it only with a Talos patch for the mirrors and the root, which a project adds by hand until autark8s has a setting (#456). The cache grows, so it has a rule for what it drops, and `service rm registry` removes it.
-- **Not tried:** a Talos node pulling through the mirror; the cache over many builds.
+- **The build's calls (#557, 2026-12-16), for Ahmed's review:**
+  - **Port 5000,** where a person expects a registry. zot's own default, 8080, is one a person's own programs often take.
+  - **The password is 26 random characters, kept in the engine's record** as the S3 service's secret key is, since `service show registry` prints it. zot reads its bcrypt hash from a file of mode 0600. The user is `autark8s-dev-<namespace>`, no secret.
+  - **Without a credential** it answers pulls, the list of repositories and tags, and its health paths. zot's only extension in use is the mirrors: search, metrics, management and the web console are off. Its profiles (`/v2/_zot/pprof/`) are part of the binary, and closed to everyone, the credential included, because the configuration names no admin (`adminPolicy`).
+    - **The list is open because pulls are:** it names only what anyone may pull. zot can ask for the credential there (`disableAnonymousCatalog`), and the tags of a repository whose name is known would stay open.
+  - **Under a mirror's path no rule names a user who writes,** so there the credential may only read.
+  - **A mirror keeps an image 30 days after its last pull,** by tag or by digest, and zot looks every hour. A cluster built once a month still finds its images, and a version no one builds with goes.
+    - **Each mirror is a store of its own in zot** (`subPaths`), so that its `gcDelay` is 30 days too. zot drops an index none of whose platforms was pulled, as after a lookup of a tag, at the age of `gcDelay`, whatever the retention says; at an hour, such an image went at the next sweep. What is pushed keeps the delay of an hour, so a deleted artifact's space comes back.
+    - **Cost:** another lookup does not lengthen the 30 days of an image only looked up. It is fetched again at the next one.
+    - **Rejected:** a limit on the size. zot has none on the total, only on one repository's size and on the count of repositories (`maxRepoBytes`, `maxRepos`; not tried). A count of tags, which says nothing of what a build needs.
+  - **A mirror waits 30 seconds for its public registry to say what a tag is,** then serves what it holds. Without that limit, zot waited over four minutes on a connection that had gone silent, before it served an image it held.
+    - **The same limit holds for an image it does not hold,** whose pull then fails. At 10 seconds, a first pull failed from a round trip of about a second on; at 30 seconds it works at two seconds, and fails at three.
+    - **Cost:** while a public registry is silent, each pull by tag of a held image takes 30 seconds.
+    - **Rejected:** no limit, with one retry in place of zot's three. It bounds only silence, but took up to 50 seconds for a held image, failed at three seconds too, and lets a layer's download fail sooner.
+  - **One request may take an hour,** where zot's own limit is a minute. A first pull is answered once the whole image was fetched, so with a minute an image that takes longer to fetch was cut off.
+  - **Outside the mirrors, an image no tag names is dropped after an hour,** and a signature goes with its image. Without that rule, a deleted artifact's signature stayed.
+  - **A new certificate is written in place and the running zot serves it.** The start then checks the certificate the registry sends, and restarts zot when it is not the new one.
+  - **A network of its own, with a way out,** for the mirrors: it resolves the public registries through the workstation's resolver. The S3 service's has none.
+- **Not proven (#557):** a Talos node pulling through the mirrors (the patch in dev-platform/README.md is checked with `talosctl validate` only); the cache at its real times and over many builds, as the live proof shortens them; Debian and Ubuntu; a restart of the workstation itself; a certificate that ends by time.
 
 ### A private CA: a root the root daemon makes and keeps no key of, and the engine's intermediate
 
@@ -364,6 +380,10 @@ From the nightly security audit of 2026-12-11. Each was recorded as known and le
 - **A bucket command holds the engine's lock while RustFS answers,** up to 20 seconds a request, so a RustFS that hangs has the user's other commands that change something wait. Concerns: the user alone. Left (review of #536).
 - **Anyone who reaches an S3 service's port can ask, without a key, whether it is healthy and for its sign-in providers,** an empty list. Concerns: the workstation's users and the namespace's servers. They see no bucket and no key. Left (#535): they tell nothing, and a script can wait on `/health/ready`, as any S3 stand-in offers. `RUSTFS_HEALTH_ENDPOINT_ENABLE=false` closes the health paths, read in its source and not tried.
 - **A holder of the key pair has all of the S3 service,** its admin API and what it can send over the network included. Concerns: the namespace's own clusters and projects, which its user gave the pair. Left (#535): one key pair per namespace is the decision above.
+- **Anyone who reaches a registry's port pulls what it holds,** and lists its repositories and tags. Concerns: the workstation's users and the servers of every namespace, of any user. They push and delete nothing. Left (Ahmed, 2026-12-16): the platform's artifacts are public, and what is private does not belong there.
+- **Anyone who reaches a registry's port can fill the user's disk** by pulling large images through its mirrors, and use up the workstation's allowance of anonymous pulls at Docker Hub. Concerns: the workstation's users and the servers of every namespace, of any user. They get a denial of service only. Left (#557): `service rm registry` empties it.
+- **Any local user can keep a namespace's registry from starting** by holding port 5000 of its gateway while it is free. Beside a running one they cannot listen. Left (#557), as for the S3 service's port.
+- **A registry's container reaches what the workstation reaches,** for its mirrors, though zot calls only the four public registries. Concerns: the user alone, were zot itself taken over. Left (#557).
 - **The rule for the Git service's hardening (Ahmed, 2026-12-13):** the Git service is a private stand-in for someone testing their own autark8s project, on their own workstation or at most on a server a platform team shares for testing. It is not deployed on the Internet or offered to teams at large, and its hardening goes as far as that use needs and no further: `git-key rm` ends a key's access, and what a registered key can do beyond its access is recorded rather than defended against in code.
 
 ### firewalld on Fedora only

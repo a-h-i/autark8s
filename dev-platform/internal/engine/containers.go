@@ -53,7 +53,11 @@ type Container struct {
 
 // OwnNetwork is a container's own network: the ports of the workstation that each reach the container's port of the
 // same number, over TCP, and over UDP too for those of UDP.
-type OwnNetwork struct{ TCP, UDP []netip.AddrPort }
+type OwnNetwork struct {
+	TCP, UDP []netip.AddrPort
+	// Outward has the container look names up at the workstation's resolver, as one that calls the internet does.
+	Outward bool
+}
 
 // The addresses of a container's own network: its own, the way out, and the one whose port 53 is the workstation's
 // resolver. They are link-local, whatever the workstation's addresses are.
@@ -80,7 +84,8 @@ func serviceUnit(namespace string, kind protocol.ServiceKind) string {
 type Podman struct{ Runtime string }
 
 // networkOptions put a container on the workstation's network, on its own, which pasta makes, or on another unit's. The
-// resolver of a network of its own, and of those that join it, is that network's loopback: what answers there is in it.
+// resolver of a network of its own, and of those that join it, is that network's loopback unless it is outward: what
+// answers there is in it.
 func networkOptions(c Container) []string {
 	switch {
 	case c.Joins != "":
@@ -88,8 +93,12 @@ func networkOptions(c Container) []string {
 	case c.Network == nil:
 		return []string{"--network=host"}
 	}
+	resolver := "127.0.0.1"
+	if c.Network.Outward {
+		resolver = ownResolver
+	}
 	args := []string{"--network=pasta:--address," + ownAddress + ",--netmask,16,--gateway," + ownGateway + ",--dns-forward," + ownResolver +
-		",--dns-host," + dnsForwarder.String(), "--dns=127.0.0.1", "--dns-search=."}
+		",--dns-host," + dnsForwarder.String(), "--dns=" + resolver, "--dns-search=."}
 	for _, at := range c.Network.TCP {
 		args = append(args, fmt.Sprintf("--publish=%s:%d/tcp", at, at.Port()))
 	}

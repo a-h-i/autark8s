@@ -902,8 +902,10 @@ func newWorld(t *testing.T) *world {
 	}
 	w.services.ACME = acmeOf{w.containers}
 	w.services.Points, w.services.S3 = w.containers.point, S3Client{Dial: w.containers.dialS3}
+	w.services.Registry = RegistryClient{Dial: w.containers.dialRegistry, Limit: 2 * time.Second}
 	t.Cleanup(func() {
 		w.containers.s3.stopAll()
+		w.containers.zot.stopAll()
 		w.containers.mu.Lock()
 		defer w.containers.mu.Unlock()
 		if len(w.containers.strays) > 0 {
@@ -1069,11 +1071,13 @@ type fakeContainers struct {
 	acme *fakeACME
 	// s3 is every S3 service's RustFS.
 	s3 *fakeS3
+	// zot is every registry's zot.
+	zot *fakeRegistry
 }
 
 func newFakeContainers() *fakeContainers {
 	return &fakeContainers{images: map[string]bool{DNSImage: true}, registry: true, units: map[string]*fakeService{},
-		taken: map[netip.AddrPort]bool{}, answering: map[netip.AddrPort]string{}, inside: map[string]bool{}, git: newFakeGit(), acme: &fakeACME{}, s3: newFakeS3()}
+		taken: map[netip.AddrPort]bool{}, answering: map[netip.AddrPort]string{}, inside: map[string]bool{}, git: newFakeGit(), acme: &fakeACME{}, s3: newFakeS3(), zot: &fakeRegistry{running: map[string]*fakeZot{}}}
 }
 
 var errNoPodman = &protocol.Error{Code: protocol.CodeUnsupported, Message: "Podman is not installed"}
@@ -1151,6 +1155,9 @@ func (c *fakeContainers) Start(_ context.Context, unit string, ct Container) err
 	if ct.Image == S3Image {
 		return c.s3.start(unit, ct)
 	}
+	if ct.Image == RegistryImage {
+		return c.zot.start(unit, ct)
+	}
 	return c.listen(unit)
 }
 
@@ -1219,6 +1226,7 @@ func (c *fakeContainers) Stop(_ context.Context, unit string) error {
 	defer c.mu.Unlock()
 	c.git.stop(unit)
 	c.s3.stop(unit)
+	c.zot.stop(unit)
 	delete(c.units, unit)
 	c.deaf(unit)
 	for _, u := range c.units {
@@ -1331,4 +1339,5 @@ func (c *fakeContainers) reboot() {
 	c.answering, c.inside = map[netip.AddrPort]string{}, map[string]bool{}
 	c.git.reboot()
 	c.s3.stopAll()
+	c.zot.stopAll()
 }

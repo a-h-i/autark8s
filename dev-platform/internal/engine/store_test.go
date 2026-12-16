@@ -355,6 +355,8 @@ func TestANamespaceFromBeforeTheNamesMovedComesUpUnderItsSuffix(t *testing.T) {
 	w := newWorld(t)
 	w.mustCreate("dev", "198.51.100.1/24")
 	w.startS3("dev")
+	w.startGit("dev")
+	w.mustRepo("dev", "app")
 	key := w.showDNS("dev").Key.Secret
 	w.stop()
 	db, err := sql.Open("sqlite", filepath.Join(w.dir, "state", "engine.db")+"?_pragma=foreign_keys(1)")
@@ -365,7 +367,7 @@ func TestANamespaceFromBeforeTheNamesMovedComesUpUnderItsSuffix(t *testing.T) {
 		"ALTER TABLE services ADD COLUMN named_in TEXT",
 		"UPDATE services SET named_in = 'dev.internal' WHERE kind = 's3'",
 		"INSERT INTO zones (zone, namespace, kind) VALUES ('dev.internal', 'dev', 'dns')",
-		fmt.Sprintf("PRAGMA user_version = %d", len(migrations)-1),
+		fmt.Sprintf("PRAGMA user_version = %d", len(migrations)-2),
 	} {
 		if _, err := db.Exec(statement); err != nil {
 			t.Fatalf("%s: %v", statement, err)
@@ -388,6 +390,9 @@ func TestANamespaceFromBeforeTheNamesMovedComesUpUnderItsSuffix(t *testing.T) {
 	}
 	if s := w.showS3("dev"); s.State != protocol.ServiceRunning || s.Endpoint != "https://s3."+devSuffix+":9000" || s.CertificateEnds == nil {
 		t.Errorf("the S3 service: %+v", s)
+	}
+	if repositories, err := w.client.Repositories(ctxTests, "dev"); err != nil || len(repositories) != 1 || repositories[0].Name != "app" {
+		t.Errorf("the repositories: %v, %v", repositories, err)
 	}
 	if w.showDNS("dev").Key.Secret != key {
 		t.Error("the namespace lost its key")
