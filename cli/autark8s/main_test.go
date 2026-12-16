@@ -73,7 +73,7 @@ func run(t *testing.T, root string, stubs map[string]string, args ...string) (in
 func project(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	write(t, filepath.Join(root, "autark8s.yaml"), "observability: { base_remote_url: https://ingest.example.com/acme }\nclusters: { c: { age_key: age1c } }\n", 0o644)
+	write(t, filepath.Join(root, "autark8s.yaml"), "observability: { base_remote_url: https://ingest.example.com/acme }\n", 0o644)
 	write(t, filepath.Join(root, "topology", "hosts", "a.yaml"), "{}\n", 0o644)
 	write(t, filepath.Join(root, "ansible", "inventory", "host_vars", "a.sops.yaml"), "{}\n", 0o644)
 	write(t, filepath.Join(root, "topology", "clusters", "c.yaml"), "name: c\nid: 1\napi_hostname: api.c.example\nnode_pools: { cp: { role: controlplane, nodes: { n: { ip_last_octet: 10 } } } }\n", 0o644)
@@ -141,6 +141,20 @@ func TestARefusedRootNeverReachesTofu(t *testing.T) {
 	for _, name := range []string{"dns", "modules", "../topology", filepath.Join(root, "tofu", "clusters", "c")} {
 		if code, stderr := run(t, root, stubs, "tofu", name, "--", "version"); code != 1 || !strings.HasPrefix(stderr, "autark8s: ") || strings.Contains(stderr, "tofu ran") {
 			t.Errorf("%s: exit %d, stderr %q", name, code, stderr)
+		}
+	}
+}
+
+func TestClusterTofuRunsOnlyInARootOfTheProjectsClusters(t *testing.T) {
+	root := project(t)
+	for _, name := range []string{"dns", "hosts/a", "clusters/gone"} {
+		write(t, filepath.Join(root, "tofu", name, "state.sops.yaml"), "{}\n", 0o644)
+	}
+	stubs := clusterStubs()
+	stubs["tofu"] = "echo tofu ran >&2"
+	for name, says := range map[string]string{"../dns": "not a cluster's name", "../hosts/a": "not a cluster's name", "gone": "the project has no cluster gone"} {
+		if code, stderr := run(t, root, stubs, "cluster", "tofu", name, "--", "version"); code != 1 || !strings.Contains(stderr, says) {
+			t.Errorf("%s: exit %d, stderr %q, want %q", name, code, stderr, says)
 		}
 	}
 }

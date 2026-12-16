@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 func write(t *testing.T, path, text string, mode os.FileMode) {
@@ -33,7 +34,7 @@ func newProject(t *testing.T) (root, broken string) {
 	}
 	root, bin := t.TempDir(), t.TempDir()
 	broken = filepath.Join(t.TempDir(), "broken")
-	write(t, filepath.Join(root, "autark8s.yaml"), "clusters: { c: { age_key: age1c } }\n", 0o644)
+	write(t, topology.ClusterFile(root, "c"), "name: c\n", 0o644)
 	for _, r := range []string{"clusters/c", "dns"} {
 		write(t, filepath.Join(root, "tofu", r, "state.sops.yaml"), "passphrase: ENC[x]\n", 0o644)
 	}

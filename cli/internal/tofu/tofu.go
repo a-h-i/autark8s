@@ -20,9 +20,9 @@ import (
 	"syscall"
 
 	"github.com/a-h-i/autark8s/cli/internal/access"
-	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/secrets"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 // encryption makes OpenTofu refuse to read or write a state or a plan that isn't encrypted with the passphrase.
@@ -43,18 +43,18 @@ type Root struct {
 	cluster string
 }
 
-// Open decrypts what the state of root, a folder under tofu/, needs. A root of a cluster in the project file is opened as that cluster's.
+// Open decrypts what the state of root, a folder under tofu/, needs. The root of a cluster in the topology is opened as that cluster's.
 func Open(ctx context.Context, env tool.Env, root string) (Root, error) {
 	r, err := open(ctx, env, root)
 	if err != nil {
 		return r, err
 	}
-	settings, err := project.ReadSettings(env.Root())
+	clusters, err := topology.Clusters(env.Root())
 	if err != nil {
 		return r, err
 	}
 	cluster, under := strings.CutPrefix(r.Rel, "tofu/clusters/")
-	if _, known := settings.Clusters[cluster]; !under || !known {
+	if !under || !slices.Contains(clusters, cluster) {
 		return r, nil
 	}
 	return r.of(ctx, cluster)

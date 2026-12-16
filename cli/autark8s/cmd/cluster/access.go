@@ -168,7 +168,10 @@ func tofuCommand() *cobra.Command {
 			"It exits with tofu's own code. A path in the arguments is relative to the root's folder.",
 		Example: "  autark8s cluster tofu ci -- plan -detailed-exitcode\n  autark8s cluster tofu ci -- state list",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return tofu.Run(cmd, args, func(cluster string) string { return "clusters/" + cluster })
+			return tofu.Run(cmd, args, func(projectRoot, cluster string) (string, error) {
+				_, err := topology.ReadCluster(projectRoot, cluster)
+				return "clusters/" + cluster, err
+			})
 		},
 	}
 }

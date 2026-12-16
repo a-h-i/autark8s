@@ -109,6 +109,9 @@ func (c Cluster) FirstControlPlane() (Node, error) {
 // ReadCluster reads the topology file of the cluster in the project at root.
 func ReadCluster(root, cluster string) (Cluster, error) {
 	path := ClusterFile(root, cluster)
+	if filepath.Base(cluster) != cluster {
+		return Cluster{}, fmt.Errorf("%q is not a cluster's name", cluster)
+	}
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return Cluster{}, fmt.Errorf("the project has no cluster %s (%s)", cluster, path)

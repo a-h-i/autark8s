@@ -25,21 +25,29 @@ func Command() *cobra.Command {
 		Long: "Runs `tofu` in `tofu/<root>`, one of your own roots or a cluster's, with what its state needs:\n\n" +
 			"- its state and plans encrypted with the passphrase in the root's `state.sops.yaml`, without which the command refuses to run;\n" +
 			"- the state bucket's credentials from the root's `backend.sops.yaml`, when it has one;\n" +
-			"- for `clusters/<cluster>`, a cluster in `autark8s.yaml`, a Talos client certificate, valid 2 hours, made for the run.\n\n" +
+			"- for `clusters/<cluster>`, when the project has `topology/clusters/<cluster>.yaml`, a Talos client certificate, valid 2 hours, made for the run.\n\n" +
 			"The arguments after `--` are tofu's, and a path in them is relative to the root's folder. Run `-- init` first in a new root. It exits with tofu's own code.",
 		Example: "  autark8s tofu dns -- init\n  autark8s tofu dns -- plan\n  autark8s tofu clusters/ci -- state list",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return Run(cmd, args, func(root string) string { return root })
+			return Run(cmd, args, func(_, root string) (string, error) { return root, nil })
 		},
 	}
 }
 
-// Run replaces the process with tofu in the root that rootOf gives for the first of args, with the rest, which follow a --.
-func Run(cmd *cobra.Command, args []string, rootOf func(name string) string) error {
+// Run replaces the process with tofu in the root that rootOf gives for the first of args, in the project at projectRoot, with the rest, which follow a --.
+func Run(cmd *cobra.Command, args []string, rootOf func(projectRoot, name string) (string, error)) error {
 	if cmd.ArgsLenAtDash() != 1 || len(args) < 2 {
 		return fmt.Errorf("usage: %s", strings.TrimSuffix(cmd.UseLine(), " [flags]"))
 	}
-	root, err := open(cmd, rootOf(args[0]), tofu.NeedsCertificate(args[1]))
+	projectRoot, err := flags.ProjectRoot(cmd)
+	if err != nil {
+		return err
+	}
+	name, err := rootOf(projectRoot, args[0])
+	if err != nil {
+		return err
+	}
+	root, err := open(cmd, projectRoot, name, tofu.NeedsCertificate(args[1]))
 	if err != nil {
 		return err
 	}
@@ -47,12 +55,8 @@ func Run(cmd *cobra.Command, args []string, rootOf func(name string) string) err
 }
 
 // open opens the root, with a Talos certificate when the tofu command needs one.
-func open(cmd *cobra.Command, root string, certificate bool) (tofu.Root, error) {
+func open(cmd *cobra.Command, projectRoot, root string, certificate bool) (tofu.Root, error) {
 	defer interact.Interruptible(cmd)()
-	projectRoot, err := flags.ProjectRoot(cmd)
-	if err != nil {
-		return tofu.Root{}, err
-	}
 	r, err := tofu.Open(cmd.Context(), tool.For(projectRoot), root)
 	if err != nil || !certificate {
 		return r, err

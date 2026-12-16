@@ -30,4 +30,4 @@ autark8s tofu dns -- plan
 
 ## A cluster's root
 
-`autark8s tofu clusters/<cluster>` and `autark8s cluster tofu <cluster>` are the same command. For a cluster in `autark8s.yaml`, it also makes a Talos client certificate, valid 2 hours. For the daily work on a cluster, use [`autark8s cluster sync`](opentofu.md#running-a-root).
+`autark8s tofu clusters/<cluster>` and `autark8s cluster tofu <cluster>` are the same command. When the project has `topology/clusters/<cluster>.yaml`, it also makes a Talos client certificate, valid 2 hours. For the daily work on a cluster, use [`autark8s cluster sync`](opentofu.md#running-a-root).
