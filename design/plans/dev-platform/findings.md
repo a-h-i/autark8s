@@ -396,3 +396,13 @@ Found while building it (#535, 2026-12-15):
 - **systemd-resolved keeps a missing name for 60 seconds,** the zones' negative lifetime, so a name looked up just before its record is added stays unknown that long.
 
 Not tried: Debian and Ubuntu; a restart of the workstation; the arm64 image; Loki, Mimir and Tempo as clients.
+
+## Names under the user and the namespace, tried (2026-12-16)
+
+Found while building it, on Fedora:
+
+- **step-ca adds up the names its whole chain permits.** Its check (`authority/internal/constraints`, v0.30.2) puts the permitted names of every CA of the chain, the root included, in one list. A CA limited to `a.u1000.autark8s.internal` below one limited to `u1000.autark8s.internal` therefore signed `web.b.u1000.autark8s.internal` after a valid DNS-01 challenge. A client's check holds a certificate to each CA of the chain, and refuses it. The certificate template is what has step-ca refuse it.
+- **The limit by user holds across users:** a certificate of user 1000's CA for a name of user 64999's, and one for a name outside both, were refused by curl, Go, OpenSSL, GnuTLS, NSS and Java. The second root was made through the daemon by a process with that UID.
+- **A limit that allows no address is enforced by them all,** for IPv4, IPv6 and IPv4-mapped addresses, by Java too.
+
+Not tried: two people's engines at once; NSS's `tstclnt` with a common name, which needed an address to pass.
