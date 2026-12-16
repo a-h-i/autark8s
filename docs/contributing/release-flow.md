@@ -44,14 +44,14 @@ custom:
     rename them in your scripts and CI.
 ```
 
-| Field           | What it holds                                                                                                                                         |
-| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `component`     | The heading: `Breaking`, `Added`, `Changed`, `Fixed` or `Notes`.                                                                                      |
-| `kind`          | The area the adopter runs: `cli`, `host`, `cluster` or `adi`. The part they run, not the folder the code lives in: `autark8s host install` is `host`. |
-| `custom.Title`  | One line that says what changes for the adopter, in bold in the notes.                                                                                |
-| `body`          | The detail, in the adopter's terms: the command, the setting, the file in their project. A table comes after a sentence, never first. Optional.       |
-| `custom.Action` | What the adopter must do, shown as `**What to do:**`. A `Breaking` note must have one; the others may. Optional otherwise.                            |
-| `time`          | Orders the notes of one area; without it they follow the file names. Optional.                                                                        |
+| Field           | What it holds                                                                                                                                                                               |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `component`     | The heading: `Breaking`, `Added`, `Changed`, `Fixed` or `Notes`.                                                                                                                            |
+| `kind`          | The area the adopter runs: `cli`, `host`, `cluster` or `adi`. The part they run, not the folder the code lives in: `autark8s host install` is `host`. `general` is for a `Notes` note only. |
+| `custom.Title`  | One line that says what changes for the adopter, in bold in the notes.                                                                                                                      |
+| `body`          | The detail, in the adopter's terms: the command, the setting, the file in their project. A sentence comes first, never a table, code fence, heading, list or quote. Optional.               |
+| `custom.Action` | What the adopter must do, shown as `**What to do:**`. A `Breaking` note has one, and no other note does.                                                                                    |
+| `time`          | Orders the notes of one area; without it they follow the file names. Optional.                                                                                                              |
 
 | Heading    | What goes under it                                                              |
 | ---------- | ------------------------------------------------------------------------------- |
@@ -61,8 +61,8 @@ custom:
 | `Fixed`    | A fault of a published release that they could have hit, and what happens now   |
 | `Notes`    | Anything else about the release the adopter should know, and a sponsor's thanks |
 
-- **Areas are the adopter-run `area/` labels** of [CONTRIBUTING.md](../../CONTRIBUTING.md#area-labels): `cli`, `host`, `cluster` and `adi`. Never `ci`, `docs` or `dev-platform`: an adopter does not run them. The list is in `.changie.yaml`.
-- **The `release-notes` check** refuses a file with another heading or area, no title, a `Breaking` note with no action, or a body that opens with a table.
+- **Areas are the adopter-run `area/` labels** of [CONTRIBUTING.md](../../CONTRIBUTING.md#area-labels): `cli`, `host`, `cluster` and `adi`. Never `ci`, `docs` or `dev-platform`: an adopter does not run them. A `Notes` note that belongs to no part, a sponsor's thanks for one, has the kind `general`, listed last; it is allowed under `Notes` only. The list is in `.changie.yaml`.
+- **The `release-notes` check** refuses a file that is not `*.yaml` in `unreleased/`, a key outside the table above, another heading or area, the kind `general` outside `Notes`, no title or a title of more than one line, a `Breaking` note with no action or an action on another note, and a body that opens with a table, code fence, heading, list or quote. It reads the folders `docs/releases/vX.Y.Z/` too.
 
 ### Preparing a release
 
