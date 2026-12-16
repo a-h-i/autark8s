@@ -76,41 +76,111 @@ A cluster has two kinds of names, and they behave differently:
 - **external-dns runs once per provider** the cluster writes to, each instance limited to that provider's zones. The cluster's providers decide which instances it gets.
 - **A writer per cluster and provider:** each instance writes with its own credential, with rights on only that cluster's zones at that provider.
 
-## Stated facts
+## How it works
 
-Proposed, not decided: the names below are placeholders.
+Proposed, not decided: every field and file name is a placeholder. The example is a cluster `ci` using two providers.
+
+### The files
+
+```text
+my-project/
+├── autark8s.yaml                     stated: the providers, the infra domain
+├── mise.toml                         installs the drivers: autark8s-dns-azure, autark8s-dns-route53
+├── dns/
+│   ├── main.sops.yaml                a provider's credential, the admin's: one per named provider
+│   └── aws.sops.yaml
+├── topology/clusters/ci.yaml         stated: the cluster's app zones
+└── kubernetes/ci/controllers/
+    ├── external-dns-main.sops.yaml   a writer per cluster and provider: what external-dns writes with
+    ├── external-dns-aws.sops.yaml
+    └── generated/                    derived by sync: one external-dns per provider
+```
+
+### `autark8s.yaml`
 
 ```yaml
-# autark8s.yaml
 dns:
   infra:
-    zone: infra.example.com
+    zone: infra.example.com # each cluster's infra zone is <cluster>.infra.example.com
     provider: main
   providers:
     main:
-      driver: azure
-      settings: { resource_group: infra-dns }
+      driver: azure # runs autark8s-dns-azure
+      settings: # passed to the driver as they are
+        subscription: 00000000-0000-0000-0000-000000000000
+        resource_group: infra-dns
       credentials: dns/main.sops.yaml
     aws:
       driver: route53
       credentials: dns/aws.sops.yaml
 ```
 
+- **Providers are named once,** each with its driver, its settings and its credentials file. A named provider is one account: two accounts at one cloud are two providers.
+- **The infra domain and its provider are stated once.** Each cluster's infra zone follows from its name.
+
+### `topology/clusters/ci.yaml`
+
 ```yaml
-# topology/clusters/<cluster>.yaml
 dns:
   app_zones:
     - zone: dev.example.com
       provider: main
-      parent: { zone: example.com } # same provider unless named
+      parent: { zone: example.com } # delegated from it; same provider unless named
     - zone: wiki.example.org
-      provider: aws
+      provider: aws # no parent: a zone that exists; the cluster only writes to it
 ```
 
-- **Providers are named once,** in `autark8s.yaml`, each with its driver, its settings (passed to the driver as they are) and its credentials file.
-- **The infra domain and its provider are stated once** for the project. Each cluster's infra zone follows from its name.
-- **App zones are stated per cluster,** each with its provider and, when it is delegated, its parent. A parent may name another provider.
-- **No infra provider:** `sync` prints the cluster's infra records for the operator to create.
+### What `cluster sync ci` does
+
+```text
+read          autark8s.yaml and the topology  →  wanted:
+                infra zone  ci.infra.example.com   @main   parent infra.example.com
+                api record  api.ci.infra.example.com  A 10.0.0.10
+                app zone    dev.example.com        @main   parent example.com
+                app zone    wiki.example.org       @aws    (exists)
+                writers     ci@main → ci.infra.example.com, dev.example.com
+                            ci@aws  → wiki.example.org
+
+per provider  autark8s-dns-<driver> capabilities         settings and credentials on stdin
+              zone-get, records-list, writer-list
+diff          against what exists and carries autark8s's markers
+dry run       the plan, by provider; the fallbacks it takes
+
+--apply, in order:
+  1. zone-ensure    ci.infra.example.com @main          → its name servers
+  2. records-apply  infra.example.com: NS ci            through the parent's provider
+  3. records-apply  ci.infra.example.com: A api, and the markers
+  4. zone-ensure    dev.example.com, then its NS into example.com
+  5. writers        ci@main, ci@aws: ensured, granted, or left to the operator
+                    a returned secret goes straight into external-dns-<provider>.sops.yaml
+  6. writes         kubernetes/ci/controllers/generated/: one external-dns per provider
+```
+
+Steps 1 to 3 finish before `cluster bootstrap`, which reaches the API by its name.
+
+### What it generates
+
+One external-dns per provider the cluster writes to:
+
+```yaml
+# what kubernetes/ci/controllers/generated/ sets for the instance "main"
+provider: azure
+domainFilters: [ci.infra.example.com, dev.example.com]
+txtOwnerId: ci-main # instances and clusters never claim each other's records
+secret: external-dns-main # from external-dns-main.sops.yaml
+```
+
+The cluster gets a second instance only when it adds a zone at a second provider.
+
+### When a driver lacks a capability
+
+| Missing                       | What happens                                                                                                           |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `zones`                       | No infra zone of its own: the records go into `infra.example.com`, with no delegation. An app zone must exist already. |
+| `writers` and `writer-grants` | The operator fills `external-dns-<provider>.sops.yaml` and grants its rights by hand, as today.                        |
+| No infra provider stated      | `sync` prints the infra records for the operator to create.                                                            |
+
+The dry run shows each fallback; `check` refuses only what has none.
 
 ## Spikes
 
@@ -123,5 +193,6 @@ dns:
 
 - The stated facts' names (above).
 - An app zone's lifetime when its cluster is deleted.
+- The writer levels: the driver makes the writer (`writers`), grants rights to one the operator made (`writer-grants`), or neither.
 - Whether a cluster's root becomes the platform's entirely once DNS leaves it.
 - How the conformance test runs against a cloud driver: a real account, or a provider's emulator.
