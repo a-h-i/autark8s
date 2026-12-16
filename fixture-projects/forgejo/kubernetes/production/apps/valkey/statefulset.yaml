@@ -54,7 +54,7 @@ spec:
               mountPath: /etc/valkey
               readOnly: true
         - name: exporter
-          image: docker.io/oliver006/redis_exporter:v1.99.0
+          image: docker.io/oliver006/redis_exporter:v1.100.0
           env:
             - name: REDIS_ADDR
               value: redis://localhost:6379
