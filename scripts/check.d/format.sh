@@ -8,7 +8,7 @@
 #
 # The formatters run on a copy of the files, in a checkout of its own so that their `!@gitignore` holds, and
 # nothing in the tree changes. The copy borrows the Ansible collections, which ansible-lint reads: the tree's
-# own, else the first folder named collections in ANSIBLE_COLLECTIONS_PATH, as the pre-push hook sets it.
+# own, else the first folder named collections in ANSIBLE_COLLECTIONS_PATH. --skip-deps keeps the formatters from installing them.
 check_format() {
   local tmp status
   tmp=$(mktemp -d) || return 1
@@ -31,7 +31,7 @@ format_compare() {
     echo "can't make the copy a checkout"
     return 1
   fi
-  if [[ -d $REPO_ROOT/ansible/collections ]]; then
+  if [[ -d $REPO_ROOT/ansible/collections/ansible_collections ]]; then
     collections=$REPO_ROOT/ansible/collections
   else
     IFS=: read -r -a dirs <<<"${ANSIBLE_COLLECTIONS_PATH:-}"
@@ -39,9 +39,13 @@ format_compare() {
       [[ ${dir##*/} == collections && -d $dir ]] && collections=$dir && break
     done
   fi
+  if [[ -z $collections && -z ${ANSIBLE_COLLECTIONS_PATH:-} && -e $REPO_ROOT/ansible/requirements.yml ]]; then
+    echo "the Ansible collections are not installed: run \`mise run setup\`"
+    return 1
+  fi
   [[ -z $collections || ! -d $copy/ansible || -e $copy/ansible/collections ]] \
     || ln -s -- "$collections" "$copy/ansible/collections"
-  if ! MISE_TRUSTED_CONFIG_PATHS=$copy mise -C "$copy" run --force format </dev/null >"$tmp/format.log" 2>&1; then
+  if ! MISE_TRUSTED_CONFIG_PATHS=$copy mise -C "$copy" run --force --skip-deps 'format-*' </dev/null >"$tmp/format.log" 2>&1; then
     echo "the formatters failed:"
     sed 's/^/  /' "$tmp/format.log"
     return 1

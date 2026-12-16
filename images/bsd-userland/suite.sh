@@ -37,9 +37,9 @@ fi
 
 [ $# -gt 0 ] || set -- --skip talos-validate --skip format
 
-# The Ansible collections ansible-lint resolves modules from; with them
-# installed already, this does nothing.
-mise run ansible-deps || exit 1
+# The dependencies the checks and the tests read. mise's task cache is in the checkout's .cache/, which outlives the container.
+export MISE_TASK_CACHE_DIR=/tmp/home/src/.cache/bsd-userland-tasks
+mise run setup || exit 1
 
 out=$(mktemp -d) || exit 1
 {

@@ -9,7 +9,7 @@
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
-  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX TF_PLUGIN_CACHE_DIR ANSIBLE_COLLECTIONS_PATH
+  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX TF_PLUGIN_CACHE_DIR ANSIBLE_COLLECTIONS_PATH MISE_TASK_SKIP
   export AUTARK8S_PRE_PUSH_LOCK_DIR=$BATS_TEST_TMPDIR
   lock=$BATS_TEST_TMPDIR/autark8s-pre-push-hook.lock
   # Git reads only the checkout's config: an off switch on this machine doesn't reach the tests.
@@ -26,19 +26,18 @@ setup() {
   git -C "$co" add -A
   git -C "$co" commit -q -m first
   head=$(git -C "$co" rev-parse HEAD)
-  # The stub is called as: mise -C <tree> run pre-push, or mise -C <checkout> run ansible-deps.
+  # The stub is called as: mise -C <tree> run pre-push.
   # With STUB_BLOCK, a FIFO, the check waits until the test writes to it.
   cat >"$BATS_TEST_TMPDIR/bin/mise" <<STUB
 #!/bin/sh
-if [ "\$4" = ansible-deps ]; then
-  echo "deps \$2" >> "$seen"
-  exit \${STUB_DEPS_STATUS:-0}
-fi
 echo "tree \$2" >> "$seen"
 (cd "\$2" && find . -type f | sort) >> "$seen"
 cat "\$2/a.txt" >> "$seen"
 [ -z "\${STUB_BLOCK:-}" ] || cat "\$STUB_BLOCK" >/dev/null
 echo "providers \$TF_PLUGIN_CACHE_DIR" >> "$seen"
+echo "collections \${ANSIBLE_COLLECTIONS_PATH:-its own}, skips \${MISE_TASK_SKIP:-nothing}" >> "$seen"
+mkdir -p "\$2/ansible/collections" && : > "\$2/ansible/collections/installed-by-a-task"
+git -C "\$2" ls-files --others --exclude-standard | sed 's/^/lists /' >> "$seen"
 : > "\$TMPDIR/left-by-a-task"
 exit \${STUB_STATUS:-0}
 STUB
@@ -134,59 +133,24 @@ needs_flock() { command -v flock >/dev/null || skip "flock is not installed"; }
   [ "$(cat "$hook.old")" = other ]
 }
 
-@test "installs the Ansible collections in the checkout before the checks, once" {
-  mkdir -p "$co/ansible"
-  echo 'collections: []' >"$co/ansible/requirements.yml"
-  run push "$head" "$zero"
-  [ "$status" -eq 0 ]
-  [ "$(grep -c '^deps ' "$seen")" -eq 1 ]
-  [ "$(sed -n 1p "$seen")" = "deps $co" ]
-  run push "$head" "$zero"
-  [ "$status" -eq 0 ]
-  [ "$(grep -c '^deps ' "$seen")" -eq 1 ]
-}
-
-@test "installing the Ansible collections leaves the checkout clean" {
-  mkdir -p "$co/ansible"
-  echo 'collections: []' >"$co/ansible/requirements.yml"
-  cp "$repo/.gitignore" "$co/"
+@test "the copy installs its own Ansible collections, which its checks don't list, and the checkout gets none" {
+  echo 'ansible/collections/' >"$co/.gitignore"
   git -C "$co" add -A
-  git -C "$co" commit -q -m deps
+  git -C "$co" commit -q -m ignore
   run push "$(git -C "$co" rev-parse HEAD)" "$zero"
   [ "$status" -eq 0 ]
-  [ -e "$co/ansible/collections/.installed" ]
-  [ -z "$(git -C "$co" status --porcelain)" ]
+  grep -qx "collections its own, skips nothing" "$seen"
+  grep -qx "lists a.txt" "$seen"
+  if grep -q "^lists ansible/" "$seen"; then
+    echo "listed an ignored file"; return 1
+  fi
+  [ ! -e "$co/ansible" ]
 }
 
-@test "installs the Ansible collections again when ansible/requirements.yml changes" {
-  mkdir -p "$co/ansible"
-  echo 'collections: []' >"$co/ansible/requirements.yml"
-  run push "$head" "$zero"
-  touch -t 200001010000 "$co/ansible/collections/.installed"
-  run push "$head" "$zero"
-  [ "$status" -eq 0 ]
-  [ "$(grep -c '^deps ' "$seen")" -eq 2 ]
-}
-
-@test "leaves the collections alone when ANSIBLE_COLLECTIONS_PATH names others" {
-  mkdir -p "$co/ansible"
-  echo 'collections: []' >"$co/ansible/requirements.yml"
+@test "with ANSIBLE_COLLECTIONS_PATH set, the checks use those collections and install none" {
   ANSIBLE_COLLECTIONS_PATH=$BATS_TEST_TMPDIR/elsewhere run push "$head" "$zero"
   [ "$status" -eq 0 ]
-  if grep -q '^deps ' "$seen"; then
-    echo "installed the collections"; return 1
-  fi
-}
-
-@test "fails and checks nothing when installing the collections fails" {
-  mkdir -p "$co/ansible"
-  echo 'collections: []' >"$co/ansible/requirements.yml"
-  STUB_DEPS_STATUS=1 run push "$head" "$zero"
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"mise run ansible-deps failed"* ]]
-  if grep -qs '^tree ' "$seen"; then
-    echo "checked a commit"; return 1
-  fi
+  grep -qx "collections $BATS_TEST_TMPDIR/elsewhere, skips ansible-deps" "$seen"
 }
 
 @test "a push of three commits is checked once, on the tip's files" {
