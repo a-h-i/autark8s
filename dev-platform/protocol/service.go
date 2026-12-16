@@ -25,8 +25,11 @@ const ServiceACME ServiceKind = "acme"
 // ServiceS3 is the namespace's object storage: buckets over S3 and HTTPS, at names under the namespace's suffix.
 const ServiceS3 ServiceKind = "s3"
 
+// ServiceOIDC is the namespace's identity provider: an OIDC issuer over HTTPS that signs in the users its owner names.
+const ServiceOIDC ServiceKind = "oidc"
+
 // ServiceKinds are every kind of service the engine runs.
-var ServiceKinds = []ServiceKind{ServiceDNS, ServiceGit, ServiceACME, ServiceS3}
+var ServiceKinds = []ServiceKind{ServiceDNS, ServiceGit, ServiceACME, ServiceS3, ServiceOIDC}
 
 // MaxZoneName is the longest a zone's name may be.
 const MaxZoneName = 253
@@ -80,12 +83,15 @@ type Service struct {
 	KnownHosts string `json:"known_hosts,omitempty"`
 	// Directory is the URL of the ACME service's directory.
 	Directory string `json:"directory,omitempty"`
-	// Root is the root in PEM that the ACME service's certificates, its own endpoint's included, chain to.
+	// Root is the root in PEM that the ACME service's certificates, its own endpoint's included, and the OIDC service's
+	// certificate chain to.
 	Root string `json:"root,omitempty"`
 	// Endpoint is the S3 service's URL; a bucket is at a path of it, and at its own name under its host.
 	Endpoint string `json:"endpoint,omitempty"`
 	// AccessKey is the S3 service's key pair.
 	AccessKey *AccessKey `json:"access_key,omitempty"`
+	// Issuer is the URL of the OIDC service's issuer, as a client is configured with it.
+	Issuer string `json:"issuer,omitempty"`
 	// CertificateEnds is when the certificate an HTTPS service took from the ACME service ends.
 	CertificateEnds *time.Time `json:"certificate_ends,omitempty"`
 	// Made are the kinds of service this start made for the one it started.
@@ -239,4 +245,34 @@ func BucketPath(namespace, name string) string {
 // BucketVersioningPath is the path of a bucket's versioning.
 func BucketVersioningPath(namespace, name string) string {
 	return BucketPath(namespace, name) + "/versioning"
+}
+
+// UserSpec is the body of PUT /v1/namespaces/{name}/users/{user}.
+type UserSpec struct {
+	// Roles are the user's roles; a token of a user with none carries no roles claim.
+	Roles []string `json:"roles,omitempty"`
+	// Email is the user's email address, which its tokens call verified.
+	Email string `json:"email,omitempty"`
+}
+
+// User is a user a namespace's OIDC service signs in.
+type User struct {
+	Name  string   `json:"name"`
+	Roles []string `json:"roles,omitempty"`
+	Email string   `json:"email,omitempty"`
+}
+
+// UserList is the answer to GET /v1/namespaces/{name}/users, and to a user's PUT and DELETE.
+type UserList struct {
+	Users []User `json:"users"`
+}
+
+// UsersPath is the path of the users of a namespace's OIDC service.
+func UsersPath(namespace string) string {
+	return NamespacePath(namespace) + "/users"
+}
+
+// UserPath is the path of one of those users.
+func UserPath(namespace, name string) string {
+	return UsersPath(namespace) + "/" + url.PathEscape(name)
 }

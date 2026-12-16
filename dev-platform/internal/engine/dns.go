@@ -41,7 +41,7 @@ func zoneFiles(zone string) (records, journal string) {
 }
 
 // serviceLabels are the labels right under a namespace's suffix that name its services, and that no zone takes.
-var serviceLabels = []string{acmeLabel, s3Label}
+var serviceLabels = []string{acmeLabel, s3Label, oidcLabel}
 
 // suffix is the domain every name of a namespace is under.
 func (e *Engine) suffix(namespace string) string { return protocol.NamespaceSuffix(namespace, e.uid) }
