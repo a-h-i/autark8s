@@ -31,8 +31,9 @@ RUN dnf -y upgrade --refresh \
 # The policy store, readable by the caller the tools run as, so `make diff` can copy it.
 RUN chmod -R a+rX /var/lib/selinux
 # Go from go.dev at mise.lock's pin, not Fedora's.
-RUN --mount=type=bind,source=mise.lock,target=/mnt/mise.lock \
+RUN --mount=type=bind,source=mise.toml,target=/mnt/mise.toml \
+  --mount=type=bind,source=mise.lock,target=/mnt/mise.lock \
   --mount=type=bind,source=images/install-go,target=/mnt/install-go \
-  bash /mnt/install-go /mnt/mise.lock /usr/local
+  bash /mnt/install-go /mnt/mise.toml /mnt/mise.lock /usr/local
 # The image's Go alone builds: it fetches no other toolchain.
 ENV PATH=/usr/local/go/bin:$PATH GOTOOLCHAIN=local

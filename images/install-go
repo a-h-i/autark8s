@@ -3,25 +3,30 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Download the linux-x64 Go tarball mise.lock names, check it against the SHA-256 there and unpack it into DIR/go.
-# Usage: images/install-go MISE_LOCK DIR; the build-tools images with Go run it as they build.
+# Download over https the linux-x64 Go tarball mise.lock names, check it is of the version mise.toml pins and
+# against the lock's SHA-256, and unpack it into DIR/go.
+# Usage: images/install-go MISE_TOML MISE_LOCK DIR; the build-tools images with Go run it as they build.
 set -euo pipefail
 die() {
   echo "install-go: $*" >&2
   exit 1
 }
-[[ $# -eq 2 ]] || die "usage: images/install-go MISE_LOCK DIR"
+[[ $# -eq 3 ]] || die "usage: images/install-go MISE_TOML MISE_LOCK DIR"
+config=$1 lock=$2 dir=$3
 
 # pinned KEY: its value in the lock's table for Go on linux-x64.
 pinned() {
   sed -n '/^\[tools\.go\."platforms\.linux-x64"\]$/,/^\[/s/^'"$1"' = "\(.*\)"$/\1/p' "$lock"
 }
-lock=$1
+entries=$(grep -c '^\[tools\.go\."platforms\.linux-x64"\]$' "$lock") || true
+[[ $entries == 1 ]] || die "$lock: $entries entries for Go on linux-x64, not one"
 url=$(pinned url)
 checksum=$(pinned checksum)
 [[ -n $url && $checksum == sha256:* ]] || die "$lock: no url and sha256 checksum for Go on linux-x64"
+version=$(sed -nE 's/^go = "([^"]+)"$/\1/p' "$config")
+[[ -n $version && $url == */"go$version.linux-amd64.tar.gz" ]] || die "$lock names $url, not the Go $config pins: ${version:-none}"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-curl --fail --silent --show-error --location --retry 3 --output "$work/go.tar.gz" "$url"
+curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --retry 3 --output "$work/go.tar.gz" "$url"
 echo "${checksum#sha256:}  $work/go.tar.gz" | sha256sum --check --quiet - || die "$url does not match $lock's checksum"
-tar --extract --gzip --file "$work/go.tar.gz" --directory "$2"
+tar --extract --gzip --file "$work/go.tar.gz" --directory "$dir"

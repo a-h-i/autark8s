@@ -219,6 +219,11 @@
       "groupName": "alloy"
     },
     {
+      "description": "Go in mise.toml and the go lines of the go.mod files: one pull request",
+      "matchDepNames": ["go"],
+      "groupName": "go"
+    },
+    {
       "description": "The ARC controller and the runner scale set charts must be the same version: one pull request",
       "matchDepNames": [
         "ghcr.io/actions/actions-runner-controller-charts/gha-runner-scale-set-controller",
