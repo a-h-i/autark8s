@@ -165,6 +165,7 @@ func live(t *testing.T, transport aws.HTTPClient, account *adiv1.Provider) {
 
 	t.Run("errors", func(t *testing.T) { r.compareErrors(t, zone, writer) })
 	t.Run("reading single sets", func(t *testing.T) { r.singleReads(t, zone) })
+	t.Run("every type", func(t *testing.T) { r.everyType(t, zone) })
 	t.Run("conformance", func(t *testing.T) {
 		found, err := r.aws.find(t.Context(), zone)
 		if err != nil {
@@ -335,7 +336,7 @@ func (s *stopwatch) report(t *testing.T) {
 type refused struct {
 	status int
 	aws    string
-	// beside says whether the message is the one the driver takes for a CNAME beside another set.
+	// beside says whether the message is one the driver takes for a CNAME beside another set.
 	beside bool
 }
 
@@ -391,6 +392,17 @@ func probe(t *testing.T, p *provider, zone, user string) map[string]error {
 	if err := change(types.ChangeActionCreate, held); err != nil {
 		t.Fatal(failed(err, "making a set"))
 	}
+	alias := set("alias", "CNAME", 60, "target.example.com")
+	if err := change(types.ChangeActionCreate, alias); err != nil {
+		t.Fatal(failed(err, "making a CNAME"))
+	}
+	sets, err := p.list(ctx, zone, found)
+	if err != nil {
+		t.Fatal(err)
+	}
+	own := sets[slices.IndexFunc(sets, func(set types.ResourceRecordSet) bool {
+		return set.Type == types.RRTypeNs && plainName(aws.ToString(set.Name)) == zone
+	})]
 	missing := hostedZone{id: "Z00000000000000000000"}
 	_, missingZone := p.dns.GetHostedZone(ctx, &route53.GetHostedZoneInput{Id: &missing.id})
 	_, missingSets := p.dns.ListResourceRecordSets(ctx, &route53.ListResourceRecordSetsInput{HostedZoneId: &missing.id})
@@ -412,17 +424,22 @@ func probe(t *testing.T, p *provider, zone, user string) map[string]error {
 		"deleting a set with another TTL":      change(types.ChangeActionDelete, set("probe", "A", 61, "192.0.2.1")),
 		"deleting a missing set":               change(types.ChangeActionDelete, set("missing", "A", 60, "192.0.2.1")),
 		"making a CNAME beside another set":    change(types.ChangeActionCreate, set("probe", "CNAME", 60, "target.example.com")),
+		"making a set beside a CNAME":          change(types.ChangeActionCreate, set("alias", "A", 60, "192.0.2.1")),
+		"deleting the zone's own NS":           change(types.ChangeActionDelete, own),
 		"making a text past the limit":         change(types.ChangeActionCreate, set("long", "TXT", 60, quote(strings.Repeat("x", 4001)))),
 		"making a zone with a reference twice": referenceTwice(t, p, "probe."+zone),
 	}
-	if err := change(types.ChangeActionDelete, held); err != nil {
-		t.Error(failed(err, "deleting the set"))
+	for _, set := range []types.ResourceRecordSet{held, alias} {
+		if err := change(types.ChangeActionDelete, set); err != nil {
+			t.Error(failed(err, "deleting the set"))
+		}
 	}
 	return answers
 }
 
 // referenceTwice gives the answer to a second zone with a first one's reference, and logs the answer to one once the
-// first is deleted.
+// first is deleted. It also checks what zone-ensure counts on: the list shows a zone, with its reference, as soon as it is
+// made, and no longer once it is deleted.
 func referenceTwice(t *testing.T, p *provider, zone string) error {
 	t.Helper()
 	input := &route53.CreateHostedZoneInput{Name: &zone, CallerReference: aws.String(rand.Text())}
@@ -430,13 +447,89 @@ func referenceTwice(t *testing.T, p *provider, zone string) error {
 	if err != nil {
 		t.Fatal(failed(err, "making the zone %s", zone))
 	}
+	if listed, err := p.named(t.Context(), zone); err != nil || len(listed) != 1 || listed[0].reference != *input.CallerReference {
+		t.Errorf("a new zone is listed as %v, %v, want its reference %s", listed, err, *input.CallerReference)
+	}
 	_, twice := p.dns.CreateHostedZone(t.Context(), input)
 	if _, err := p.dns.DeleteHostedZone(t.Context(), &route53.DeleteHostedZoneInput{Id: first.HostedZone.Id}); err != nil {
 		t.Error(failed(err, "deleting the zone %s", zone))
 	}
+	if listed, err := p.named(t.Context(), zone); err != nil || len(listed) != 0 {
+		t.Errorf("a deleted zone is listed as %v, %v", listed, err)
+	}
 	_, again := p.dns.CreateHostedZone(t.Context(), input)
 	t.Logf("making a zone with a deleted zone's reference: %v", cmp.Or(failed(again, "refused"), errors.New("it is made")))
 	return twice
+}
+
+const (
+	digest1   = "C8761BA5DEFC26AC7B78E076D7C47FA9F86B9FBA"
+	digest256 = "D4B7D520E7BB5F0F67674A0CCEB1E3E0614B93C4F9E99B8383F6A1E4469DA50A"
+)
+
+// proven are the types whose values the conformance test writes, and SOA, which is Route 53's own.
+var proven = []types.RRType{"A", "AAAA", "CAA", "CNAME", "MX", "NS", "PTR", "SOA", "SRV", "TXT"}
+
+// samples are values of the other types, in spellings that a provider may rewrite.
+var samples = map[types.RRType][]string{
+	"DS":    {"31523 8 1 " + digest1, "31523 13 2 " + strings.ToLower(digest256)},
+	"HTTPS": {`1 . alpn="h2,h3"`, "1 . alpn=h2,h3", "2 Svc.Example.net. port=8443 ipv6hint=2001:DB8:0::1 alpn=h3", "0 svc.example.net"},
+	"NAPTR": {`100 10 "S" "SIP+D2U" "" _SIP._udp.Example.net`, `100 010 "u" "E2U+sip" "!^(.*)$!sip:Info@example.com!" .`},
+	"SPF":   {`"v=spf1 -all"`},
+	"SSHFP": {"1 1 " + digest1, "4 2 " + strings.ToLower(digest256)},
+	"SVCB":  {`1 Svc.Example.net. port="853" alpn="dot"`, "1 svc.example.net alpn=dot"},
+	"TLSA":  {"3 1 1 " + digest256, "3 01 1 " + strings.ToLower(digest256)},
+}
+
+// everyType makes a set of each type the conformance test leaves out, and deletes it, sending each batch twice.
+func (r run) everyType(t *testing.T, zone string) {
+	apply := func(changes ...*adiv1.Change) error {
+		_, err := r.driver.RecordsApply(t.Context(), &adiv1.RecordsApplyRequest{Provider: r.account, Zone: zone, Changes: changes})
+		return err
+	}
+	found, err := r.aws.find(t.Context(), zone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range types.RRType("").Values() {
+		if slices.Contains(proven, kind) {
+			continue
+		}
+		if len(samples[kind]) == 0 {
+			t.Errorf("no sample of the type %s", kind)
+		}
+		for i, value := range samples[kind] {
+			t.Run(fmt.Sprintf("%s %d", kind, i+1), func(t *testing.T) {
+				set := &adiv1.RecordSet{Name: fmt.Sprintf("%s-%d.%s", strings.ToLower(string(kind)), i+1, zone), Type: string(kind), Ttl: 60, Values: []string{value}}
+				creates, deletes := []*adiv1.Change{create(set)}, []*adiv1.Change{remove(set)}
+				if kind == types.RRTypeDs {
+					// A DS set stands beside the delegation it is for.
+					delegation := &adiv1.RecordSet{Name: set.Name, Type: "NS", Ttl: 60, Values: []string{"ns.example.net"}}
+					creates, deletes = append(creates, create(delegation)), append(deletes, remove(delegation))
+				}
+				if err := apply(creates...); err != nil {
+					t.Fatalf("making %q: %v", value, err)
+				}
+				listed, err := r.aws.list(t.Context(), zone, found)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, raw := range listed {
+					if raw.Type == kind && plainName(aws.ToString(raw.Name)) == set.Name {
+						t.Logf("%s is at Route 53 as %s", value, aws.ToString(raw.ResourceRecords[0].Value))
+					}
+				}
+				for _, again := range []struct {
+					what    string
+					changes []*adiv1.Change
+				}{{"making it again", creates}, {"deleting it", deletes}, {"deleting it again", deletes}} {
+					if err := apply(again.changes...); err != nil {
+						t.Errorf("%s: %v", again.what, err)
+					}
+				}
+			})
+		}
+	}
 }
 
 // singleReads checks the way the driver reads sets in a large zone, which the test's small one does not need.

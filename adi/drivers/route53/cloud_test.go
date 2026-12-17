@@ -457,10 +457,14 @@ func (c *cloud) change(zone *fakeZone, body []byte) (any, error) {
 			if existing >= 0 {
 				return refuse("Tried to create resource record set [name='%s', type='%s'] but it already exists", set.Name, set.Type)
 			}
-			if slices.ContainsFunc(after.sets, func(held xmlSet) bool {
+			beside := slices.IndexFunc(after.sets, func(held xmlSet) bool {
 				return held.Name == set.Name && (held.Type == "CNAME") != (set.Type == "CNAME")
-			}) {
-				return refuse("RRSet of type %s with DNS name %s is not permitted as it conflicts with other records with the same DNS name in zone %s", set.Type, set.Name, zone.name)
+			})
+			if beside >= 0 && set.Type == "CNAME" {
+				return refuse("RRSet of type CNAME with DNS name %s is not permitted as it conflicts with other records with the same DNS name in zone %s", set.Name, zone.name)
+			}
+			if beside >= 0 {
+				return refuse("RRSet of type %s with DNS name %s is not permitted because a conflicting RRSet of type CNAME with the same DNS name already exists in zone %s", set.Type, set.Name, zone.name)
 			}
 			after.put(set)
 		default:

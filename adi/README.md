@@ -70,6 +70,7 @@ It writes and deletes records in the zone it is given. Use a zone nothing else d
 - **It declares** `zones`, `writer-grants` and `atomic-batch`.
 - **Its credentials need,** on every hosted zone: `route53:ListHostedZonesByName`, `route53:GetHostedZone`, `route53:CreateHostedZone`, `route53:DeleteHostedZone`, `route53:ListResourceRecordSets` and `route53:ChangeResourceRecordSets`. For writer grants also, on every user: `iam:ListUsers`, `iam:GetUser`, `iam:ListUserPolicies`, `iam:GetUserPolicy`, `iam:PutUserPolicy` and `iam:DeleteUserPolicy`.
 - **A zone is the public hosted zone of its name.** Route 53 lets an account have several: every operation on such a name fails with a conflict that names their ids. Private hosted zones are not seen.
+- **Two calls that make one zone at once** leave one: each looks again after it has made its zone, and deletes its own when the other's is to stay. That check can take 5 seconds.
 - **A batch is one Route 53 request,** made as a whole or not at all. Route 53 takes 1,000 records and 32,000 characters of values at once, with the sets a batch replaces counted too: a larger batch fails with invalid-argument, and the caller sends fewer changes at a time.
 - **A change is done when Route 53 has accepted it.** Its name servers have it within about a minute; the driver does not wait for that.
 - **A writer is an IAM user,** and its principal the user's whole ARN. A role's is refused.
@@ -92,13 +93,13 @@ It writes and deletes records in the zone it is given. Use a zone nothing else d
 
   Set `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_SUBSCRIPTION_ID`, `ADI_AZURE_RESOURCE_GROUP`, and either `AZURE_FEDERATED_TOKEN_FILE` or `AZURE_CLIENT_SECRET`. The [adi-live-azure](../.github/workflows/adi-live-azure.yaml) workflow runs it when the schema, the SDK or this driver changes, with GitHub's OIDC token, whose subject is `repo:a-h-i@26918344/autark8s@1476631536:environment:adi-live`: the owner and the repository with their ids, which `gh api repos/a-h-i/autark8s/actions/oidc/customization/sub` prints.
 
-- **The Route 53 live test** does the same on zones and IAM users named `adi-live-<time>-<random>`, the users under the path `/adi-live/`, and writes records with a writer's own access key, whose only right is the grant. It runs only with `ADI_ROUTE53_LIVE=1`:
+- **The Route 53 live test** does the same on zones and IAM users named `adi-live-<time>-<random>`, the users under the path `/adi-live/`, writes records with a writer's own access key, whose only right is the grant, and makes and deletes a set of each type the conformance test leaves out, sending each batch twice. It runs only with `ADI_ROUTE53_LIVE=1`:
 
   ```sh
   cd adi/drivers/route53
   ADI_ROUTE53_LIVE=1 go test -count=1 -timeout 40m -run '^TestLive$' -v .
   ```
 
-  Set `AWS_REGION`, and either `AWS_ROLE_ARN` and `AWS_WEB_IDENTITY_TOKEN_FILE` or `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. Besides the driver's rights it needs, on `user/adi-live/*`, `iam:CreateUser`, `iam:DeleteUser`, `iam:CreateAccessKey`, `iam:ListAccessKeys` and `iam:DeleteAccessKey`. The [adi-live-route53](../.github/workflows/adi-live-route53.yaml) workflow runs it, with GitHub's OIDC token for the environment `adi-live-aws`.
+  Set `AWS_REGION`, and either `AWS_ROLE_ARN` and `AWS_WEB_IDENTITY_TOKEN_FILE` or `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. Besides the driver's rights it needs, on `user/adi-live/*`, `iam:CreateUser`, `iam:DeleteUser`, `iam:CreateAccessKey`, `iam:ListAccessKeys` and `iam:DeleteAccessKey`. The [adi-live-route53](../.github/workflows/adi-live-route53.yaml) workflow runs it, with GitHub's OIDC token, whose audience is `sts.amazonaws.com` and whose subject, which the role trusts, is `repo:a-h-i@26918344/autark8s@1476631536:environment:adi-live-aws`.
 
 - **A new driver** is a folder in `drivers/` with its own `go.mod`, which takes the SDK by a `replace` line. Add it to the `lint-go` and `test-go` tasks in `mise.toml`.

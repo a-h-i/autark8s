@@ -152,8 +152,8 @@ func (p *provider) Apply(ctx context.Context, name string, changes []*adiv1.Chan
 	return changed
 }
 
-// besideCNAME is in Route 53's message for a CNAME that would share its name.
-const besideCNAME = "conflicts with other records with the same DNS name"
+// besideCNAME is in Route 53's messages for a CNAME that would share its name, and for a set that would share a CNAME's.
+const besideCNAME = "with the same DNS name"
 
 // plan reads what the changes are about and works out the batch that makes them.
 func (p *provider) plan(ctx context.Context, name string, zone hostedZone, changes []*adiv1.Change) (batch, error) {

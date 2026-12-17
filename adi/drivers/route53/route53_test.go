@@ -325,6 +325,10 @@ func TestARefusedBatchSaysWhy(t *testing.T) {
 	}
 	alias := &adiv1.RecordSet{Name: "a." + zone, Type: "CNAME", Values: []string{"target.example.net"}}
 	wantError(t, apply(t, c, create(alias)), sdk.Conflict, false, "same DNS name")
+	if err := apply(t, c, remove(address("a", "192.0.2.1")), create(&adiv1.RecordSet{Name: "b." + zone, Type: "CNAME", Values: []string{"target.example.net"}})); err != nil {
+		t.Fatal(err)
+	}
+	wantError(t, apply(t, c, create(address("b", "192.0.2.1"))), sdk.Conflict, false, "same DNS name")
 	long := &adiv1.RecordSet{Name: "long." + zone, Type: "TXT", Values: []string{strings.Repeat("x", 4001)}}
 	wantError(t, apply(t, c, create(long)), sdk.InvalidArgument, false, "maxLength '4000'")
 }
