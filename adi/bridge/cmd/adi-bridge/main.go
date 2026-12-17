@@ -20,6 +20,9 @@ import (
 	"github.com/a-h-i/autark8s/adi/bridge"
 )
 
+// version is the release's, set by the linker.
+var version = "dev"
+
 const usage = "usage: adi-bridge webhook --provider <name> [--config <folder>] [--debug]\n" +
 	"       adi-bridge rfc2136 [--config <folder>] [--debug]\n" +
 	"\n" +
@@ -111,7 +114,7 @@ func run(args []string) error {
 	for _, s := range servers {
 		go func() { failed <- s.serve() }()
 	}
-	slog.Info("adi-bridge serves", "as", args[0], "providers", len(providers))
+	slog.Info("adi-bridge serves", "version", version, "as", args[0], "providers", len(providers))
 	select {
 	case err = <-failed:
 	case <-told.Done():
