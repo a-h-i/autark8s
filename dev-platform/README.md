@@ -78,6 +78,7 @@ autark8s-dev namespace ls
 - **The group `autark8s-dev` is the package's, its members are yours.** A member can make links to network namespaces of their own, have a root CA of their own trusted by the workstation, and remove both. Without the group, a request that needs the network daemon answers that you may not open its socket.
 - **Servers need KVM open to you** (`/dev/kvm`): on Fedora and AlmaLinux it is, and on Debian it is open to the group `kvm`.
 - **AlmaLinux's QEMU has no NVMe drives,** so a server there is ordered with `ssd` and `hdd` drives (under [Servers](#servers)).
+- **AlmaLinux 10's pasta breaks a connection whose round trip takes a second or more:** what comes back is garbled. Through a link that slow, a namespace's servers and services reach nothing outside. Fedora's newer pasta does not.
 - **On Debian the package brings systemd-resolved,** which then answers the workstation's DNS. Installing it removes `resolvconf`, if you have that.
 
 `journalctl --user -u autark8s-dev-engined.service` shows each request to your engine and how it ended, and `journalctl -u autark8s-dev-netd.service` each one to the network daemon, and who sent it.
@@ -927,6 +928,8 @@ dev-platform/tests/with-lock bash -c 'sudo dnf install ./packaging/autark8s-dev/
 ```
 
 They run on Fedora, AlmaLinux and Debian, with the package of each. Where QEMU has no NVMe drives, as on AlmaLinux, their servers have an SSD in its place.
+
+On AlmaLinux 10, `registry-live` fails its three checks of a slow upstream, which add 1.5 seconds to each round trip, by the limit of its pasta above.
 
 - **Each says first which package it runs on,** and refuses when none is installed, when you are not in the group, when what it would make exists already, or while another proof holds the lock, which it names.
 - **At its end it removes the namespaces it made, and its root from the trust store,** and nothing else.
