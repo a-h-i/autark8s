@@ -1,0 +1,77 @@
+name: adi-live-route53
+# The Route 53 driver's live test, on throwaway zones and IAM users in a sandbox AWS account, when the ADI schema, the
+# SDK or this driver changes: another driver's live test is a workflow of its own. Each run's zones and users have a
+# random name.
+# It logs in with the job's OIDC token, which the sandbox's role trusts for the environment adi-live-aws.
+# That environment's protection rules decide whether a pull request's run waits for an approval.
+# ci.yaml calls it for a pull request that changes one of its paths below, and its result counts in ci's gate.
+# The environment's variables name the account: AWS_ROLE_ARN and AWS_REGION. With one unset, the job fails.
+# ADI has versions of its own, so autark8s's release gate does not read it.
+on:
+  push:
+    branches: [main]
+    paths:
+      - adi/proto/**
+      - adi/sdk/**
+      - adi/drivers/route53/**
+      - adi/go.mod
+      - adi/go.sum
+      - .github/workflows/adi-live-route53.yaml
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: read
+# One run at a time, and every waiting one keeps its turn. A newer push to a pull request cancels its ci run, and with it
+# this one: what that leaves is deleted by a run an hour or more later.
+concurrency:
+  group: adi-live-route53
+  queue: max
+jobs:
+  route53:
+    # GitHub gives a fork's pull request no OIDC token.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: adi-live-aws
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
+      AWS_REGION: ${{ vars.AWS_REGION }}
+    steps:
+      - name: Check that the sandbox's variables are set
+        run: |
+          missing=()
+          for name in AWS_ROLE_ARN AWS_REGION; do
+            [ -n "${!name}" ] || missing+=("$name")
+          done
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::error::the environment adi-live-aws lacks the variables: ${missing[*]}"
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          version: 2026.12.7
+          cache: false
+          install_args: --locked go
+      - name: Build the test
+        run: go -C adi/drivers/route53 test -c -o "$RUNNER_TEMP/adi-live" .
+      # GitHub's token lasts minutes, so it is asked for once the test is built. The test logs in at its start.
+      - name: Test
+        env:
+          ADI_ROUTE53_LIVE: "1"
+        run: |
+          set -o pipefail
+          umask 077
+          export AWS_WEB_IDENTITY_TOKEN_FILE=$RUNNER_TEMP/oidc-token
+          trap 'rm -f "$RUNNER_TEMP/oidc-request" "$AWS_WEB_IDENTITY_TOKEN_FILE"' EXIT
+          # In a file, the request's token is not in curl's arguments, which every process can read.
+          printf 'Authorization: Bearer %s\n' "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" >"$RUNNER_TEMP/oidc-request"
+          curl -fsS --retry 3 -H @"$RUNNER_TEMP/oidc-request" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" \
+            | jq -er .value >"$AWS_WEB_IDENTITY_TOKEN_FILE"
+          "$RUNNER_TEMP/adi-live" -test.run '^TestLive$' -test.v -test.timeout 40m

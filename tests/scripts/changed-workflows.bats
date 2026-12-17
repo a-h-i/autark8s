@@ -86,16 +86,19 @@ runs() {
   [[ -z $(checks) ]]
 }
 
-@test "a change to the ADI schema, the SDK or the Azure driver runs the driver's live test, and another driver's does not" {
-  for file in adi/proto/autark8s/adi/v1/adi.proto adi/sdk/client/client.go adi/drivers/azure/go.mod adi/go.mod adi/go.sum; do
-    change "$file"
-    [[ $("$repo/scripts/changed-workflows" HEAD^ adi-live-azure) == "adi-live-azure=true" ]]
+@test "a change to the ADI schema, the SDK or a driver runs the driver's live test, and another driver's does not" {
+  for driver in azure route53; do
+    workflow=adi-live-$driver
+    for file in adi/proto/autark8s/adi/v1/adi.proto adi/sdk/client/client.go "adi/drivers/$driver/go.mod" adi/go.mod adi/go.sum; do
+      change "$file"
+      [[ $("$repo/scripts/changed-workflows" HEAD^ "$workflow") == "$workflow=true" ]]
+    done
+    echo "# changed" >>".github/workflows/$workflow.yaml"
+    change .keep
+    [[ $("$repo/scripts/changed-workflows" HEAD^ "$workflow") == "$workflow=true" ]]
+    change adi/drivers/other/driver.go adi/README.md docs/a.md
+    [[ $("$repo/scripts/changed-workflows" HEAD^ "$workflow") == "$workflow=false" ]]
   done
-  echo "# changed" >>.github/workflows/adi-live-azure.yaml
-  change .keep
-  [[ $("$repo/scripts/changed-workflows" HEAD^ adi-live-azure) == "adi-live-azure=true" ]]
-  change adi/drivers/other/driver.go adi/README.md docs/a.md
-  [[ $("$repo/scripts/changed-workflows" HEAD^ adi-live-azure) == "adi-live-azure=false" ]]
 }
 
 @test "a single star stops at a slash and a double star does not" {
