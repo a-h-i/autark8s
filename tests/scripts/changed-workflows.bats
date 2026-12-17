@@ -86,18 +86,17 @@ runs() {
   [[ -z $(checks) ]]
 }
 
-@test "a change to the ADI schema, the SDK or a driver runs the driver's live test, and another driver's does not" {
-  for driver in azure route53; do
-    workflow=adi-live-$driver
+@test "a change to the ADI schema, the SDK or one driver runs the live test, and another driver's does not" {
+  for driver in azure google route53; do
     for file in adi/proto/autark8s/adi/v1/adi.proto adi/sdk/client/client.go "adi/drivers/$driver/go.mod" adi/go.mod adi/go.sum; do
       change "$file"
-      [[ $("$repo/scripts/changed-workflows" HEAD^ "$workflow") == "$workflow=true" ]]
+      [[ $("$repo/scripts/changed-workflows" HEAD^ "adi-live-$driver") == "adi-live-$driver=true" ]]
     done
-    echo "# changed" >>".github/workflows/$workflow.yaml"
+    echo "# changed" >>".github/workflows/adi-live-$driver.yaml"
     change .keep
-    [[ $("$repo/scripts/changed-workflows" HEAD^ "$workflow") == "$workflow=true" ]]
+    [[ $("$repo/scripts/changed-workflows" HEAD^ "adi-live-$driver") == "adi-live-$driver=true" ]]
     change adi/drivers/other/driver.go adi/README.md docs/a.md
-    [[ $("$repo/scripts/changed-workflows" HEAD^ "$workflow") == "$workflow=false" ]]
+    [[ $("$repo/scripts/changed-workflows" HEAD^ "adi-live-$driver") == "adi-live-$driver=false" ]]
   done
 }
 

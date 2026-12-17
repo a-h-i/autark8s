@@ -112,6 +112,7 @@ These are tested on rendered scenarios and stubs, on this machine. None reaches 
 | A check prints each offending path and returns non-zero to fail                                                                                                                        | Review                                                                                                          |
 | A check has a passing fixture and a failing one that asserts the message                                                                                                               | Review, in [tests/scripts/check.bats](../../tests/scripts/check.bats)                                           |
 
+- **A check installs nothing.** One that reads what `mise run setup` installs fails when it is missing, with a message that names the command.
 - **A check lists files with `check_files`,** which returns what git would commit: tracked files, plus untracked ones that aren't ignored.
 - **A new check is trusted only after it has failed on a case that must fail.** A query that prints nothing makes a check pass on everything.
 

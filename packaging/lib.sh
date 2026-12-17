@@ -7,9 +7,15 @@
 # packaging/distributions.yaml or a unit.yaml is in a form yaml_list does not read, or a unit.yaml names no distribution.
 #   units                    every unit: a folder of packaging/ with a unit.yaml
 #   yaml_list FILE KEY       the items of the line `KEY: [item, ...]` of FILE, one a line
-#   releases [UNIT...]       a line `DIST RELEASE` for each release packaging/distributions.yaml lists for a
-#                            distribution one of the units, by default any, is built for
+#   package_format DIST      the format of a distribution's packages: deb or rpm
+#   built_for_format UNIT FORMAT  whether a distribution the unit is built for has packages of FORMAT
+#   releases [UNIT...]       a line `DIST RELEASE` for each release packaging/distributions.yaml lists, or with a
+#                            UNIT, for each of a distribution one of the units is built for
 #   require_release DIST RELEASE [UNIT...]  ends the script unless releases has that line
+#   public_key               the packages' public key: the file the host collection gives the hosts
+
+# shellcheck disable=SC2034 # Read by the scripts that source this file.
+public_key=ansible/ansible_collections/autark8s/host/roles/autark8s_repo/files/RPM-GPG-KEY-autark8s
 
 units() {
   local file
@@ -22,10 +28,27 @@ yaml_list() {
   sed -nE "s/^$2:[[:space:]]*\[([^]]*)\].*/\1/p" "$1" | tr ',' '\n' | tr -d ' "' | sed '/^$/d'
 }
 
+package_format() {
+  case $1 in
+    debian) echo deb ;;
+    *) echo rpm ;;
+  esac
+}
+
+built_for_format() {
+  local dist
+  while IFS= read -r dist; do
+    [[ $(package_format "$dist") != "$2" ]] || return 0
+  done < <(yaml_list "packaging/$1/unit.yaml" distributions)
+  return 1
+}
+
 releases() {
-  local unit dist release wanted='' from=("$@")
-  [[ $# -gt 0 ]] || mapfile -t from < <(units)
-  for unit in "${from[@]}"; do
+  local unit dist release wanted=''
+  if [[ $# -eq 0 ]]; then
+    wanted=$(sed -nE 's/^([a-z0-9-]+):.*/\1/p' packaging/distributions.yaml)
+  fi
+  for unit in "$@"; do
     [[ -f packaging/$unit/unit.yaml ]] || {
       echo "no unit: packaging/$unit/unit.yaml" >&2
       return 1
@@ -40,11 +63,12 @@ releases() {
 }
 
 require_release() {
-  local dist=$1 release=$2 listed
+  local dist=$1 release=$2 listed for=''
   shift 2
+  [[ $# -eq 0 ]] || for=" that $* is built for"
   listed=$(releases "$@") || exit 1
   grep -qxF "$dist $release" <<<"$listed" || {
-    echo "packaging/distributions.yaml lists no release $release of $dist that ${*:-a unit} is built for" >&2
+    echo "packaging/distributions.yaml lists no release $release of $dist$for" >&2
     exit 1
   }
 }
