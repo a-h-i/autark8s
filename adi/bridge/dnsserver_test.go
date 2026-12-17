@@ -62,10 +62,14 @@ func serveUpdates(t *testing.T, network string, providers ...*provider) *updates
 }
 
 // signer is the key an update is signed with. An empty name leaves it unsigned.
-type signer struct{ name, secret, algorithm string }
+type signer struct {
+	name, secret, algorithm string
+	// age is how long ago it signed.
+	age time.Duration
+}
 
 func keyOf(provider string) signer {
-	return signer{provider + ".", secretOf("sentinel " + provider), dns.HmacSHA512}
+	return signer{name: provider + ".", secret: secretOf("sentinel " + provider), algorithm: dns.HmacSHA512}
 }
 
 func txt(name, value string) dns.RR {
@@ -89,7 +93,7 @@ func (s *updates) send(t *testing.T, key signer, message *dns.Msg) string {
 	c := &dns.Client{Net: s.network, Timeout: 10 * time.Second}
 	if key.name != "" {
 		c.TsigSecret = map[string]string{key.name: key.secret}
-		message.SetTsig(key.name, key.algorithm, 300, time.Now().Unix())
+		message.SetTsig(key.name, key.algorithm, 300, time.Now().Add(-key.age).Unix())
 	}
 	reply, _, err := c.Exchange(message, s.address)
 	if reply == nil {
@@ -143,9 +147,10 @@ func TestRefusedUpdates(t *testing.T) {
 		message    *dns.Msg
 	}{
 		{"no signature", "REFUSED", signer{}, update()},
-		{"a wrong secret", "NOTAUTH", signer{"main.", secretOf("wrong"), dns.HmacSHA512}, update()},
-		{"an unknown key", "NOTAUTH", signer{"stranger.", secretOf("sentinel main"), dns.HmacSHA512}, update()},
-		{"a weak algorithm", "NOTAUTH", signer{"main.", secretOf("sentinel main"), dns.HmacSHA1}, update()},
+		{"a wrong secret", "NOTAUTH", signer{"main.", secretOf("wrong"), dns.HmacSHA512, 0}, update()},
+		{"an unknown key", "NOTAUTH", signer{"stranger.", secretOf("sentinel main"), dns.HmacSHA512, 0}, update()},
+		{"a weak algorithm", "NOTAUTH", signer{"main.", secretOf("sentinel main"), dns.HmacSHA1, 0}, update()},
+		{"a signature from an hour ago", "NOTAUTH", signer{"main.", secretOf("sentinel main"), dns.HmacSHA512, time.Hour}, update()},
 		{"another provider's zone", "REFUSED", keyOf("second"), update()},
 		{"a name outside the zone", "NOTZONE", keyOf("main"), insert(zone, txt("www.example.org", "value"))},
 		{"a name whose escaped dot looks like the zone's", "NOTZONE", keyOf("main"), insert(zone, txt(`evil\.example.com`, "value"))},
@@ -182,7 +187,7 @@ func TestARotatedTSIGSecretCountsAtOnce(t *testing.T) {
 	s := serveUpdates(t, "udp", newAccount().provider("main", zone))
 	write(t, filepath.Join(string(s.files), "tsig", "main"), secretOf("rotated"), 0o600)
 	s.want(t, "NOTAUTH", keyOf("main"), insert(zone, txt(challenge, "value")))
-	s.want(t, "NOERROR", signer{"main.", secretOf("rotated"), dns.HmacSHA256}, insert(zone, txt(challenge, "value")))
+	s.want(t, "NOERROR", signer{"main.", secretOf("rotated"), dns.HmacSHA256, 0}, insert(zone, txt(challenge, "value")))
 }
 
 func TestASlowDriverAnswersARepeat(t *testing.T) {
