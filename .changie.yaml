@@ -1,0 +1,32 @@
+changesDir: docs/releases
+unreleasedDir: unreleased
+versionExt: md
+versionFormat: "# {{.Version}}"
+componentFormat: "## {{.Component}}"
+kindFormat: "### {{.Kind}}"
+changeFormat: |-
+  - **{{.Custom.Title}}**{{ if .Body }} {{ .Body | indent 2 | trim }}{{ end }}{{ if .Custom.Action }}
+
+    **What to do:** {{ .Custom.Action }}{{ end }}
+components: [Breaking, Added, Changed, Fixed, Notes]
+kinds:
+  - key: cli
+    label: CLI
+  - key: host
+    label: Hosts
+  - key: cluster
+    label: Clusters
+  - key: general
+    label: General
+custom:
+  - key: Title
+    type: string
+  - key: Action
+    type: string
+    optional: true
+newlines:
+  beforeComponent: 1
+  beforeKind: 1
+  afterKind: 1
+  beforeFooterFile: 1
+  endOfVersion: 1

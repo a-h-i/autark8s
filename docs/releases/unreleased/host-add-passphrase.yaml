@@ -1,0 +1,10 @@
+component: Breaking
+kind: host
+body: |-
+  It is encrypted to the admins' age keys, and the command fails without one.
+time: 2026-12-09T12:00:00.000000000+00:00
+custom:
+  Title: |-
+    `autark8s host add` now writes the host's LUKS passphrase too.
+  Action: |-
+    add an age key first with `autark8s admin add <name> --age <key>`.

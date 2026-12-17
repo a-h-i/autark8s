@@ -1,0 +1,10 @@
+component: Breaking
+kind: cli
+body: |-
+  `autark8s update` takes `--apply` too; `--yes` still works there.
+time: 2026-12-05T12:00:00.000000000+00:00
+custom:
+  Title: |-
+    `autark8s generate --yes` (`-y`) is now `autark8s generate --apply`.
+  Action: |-
+    change `generate --yes` to `generate --apply` in scripts and CI.
