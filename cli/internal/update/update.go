@@ -182,7 +182,7 @@ func (o Options) proceed(st *state) error {
 		}
 		if err != nil {
 			st.Pending.Changed = changed
-			return errors.Join(fmt.Errorf("%s: %w", v, err), st.save(o.Root))
+			return o.failed(st, v, err)
 		}
 		st.Todo = st.Todo[1:]
 		end := o.committed(st, v)
@@ -194,6 +194,17 @@ func (o Options) proceed(st *state) error {
 		}
 	}
 	return o.finish(st)
+}
+
+// failed saves the state of an update that failed at version v, prints the commands that follow and returns why.
+func (o Options) failed(st *state, v string, cause error) error {
+	err := fmt.Errorf("%s: %w", v, cause)
+	if serr := st.save(o.Root); serr != nil {
+		return errors.Join(err, serr)
+	}
+	fmt.Fprintf(o.Out, "failed at %s on branch %s; go on or give up:\n", v, st.Branch)
+	o.printCommands(st)
+	return err
 }
 
 // committed records a version as taken and says whether it ends the update.

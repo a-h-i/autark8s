@@ -133,7 +133,7 @@ func (o Options) continueState(st *state) error {
 	}
 	if p.Stopped {
 		if err := commitAll(o.Root, commitMessage(p.Version), p.Changed); err != nil {
-			return fmt.Errorf("%s: %w", p.Version, err)
+			return o.failed(st, p.Version, err)
 		}
 		end := o.committed(st, p.Version)
 		if end {

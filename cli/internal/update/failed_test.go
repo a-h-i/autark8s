@@ -73,8 +73,18 @@ func TestAnUpdateWhoseFirstStepFailsCanBeAbortedOrContinued(t *testing.T) {
 			root := newProject(t, pinned, "a")
 			start := git(t, root, "rev-parse", "HEAD")
 			o := failingAtV003()
-			if _, err := runUpdate(t, root, o); err == nil || !strings.Contains(err.Error(), "network down") {
+			res, err := runUpdate(t, root, o)
+			if err == nil || !strings.Contains(err.Error(), "network down") {
 				t.Fatalf("error %v, want the step's", err)
+			}
+			for _, want := range []string{
+				"failed at v0.0.3 on branch deps/autark8s; go on or give up:\n",
+				"go on:   mise exec autark8s@v0.0.3 -- autark8s update --continue\n",
+				"give up: mise exec autark8s@v0.0.3 -- autark8s update --abort\n",
+			} {
+				if !strings.Contains(res.out, want) {
+					t.Errorf("the output does not say %q:\n%s", want, res.out)
+				}
 			}
 			if then == "abort" {
 				aborted(t, root, start, o)

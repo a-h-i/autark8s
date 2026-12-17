@@ -41,7 +41,8 @@ func updateCommand(build buildinfo.Build, verify func(root string) update.Verifi
 			"Fix the files, then `autark8s update --continue` refuses while a file the stop named still has conflict markers or, for a YAML file, does not parse; " +
 			"otherwise it commits the release, with every other change to a tracked file, and goes on. `autark8s update --abort` refuses while a tracked file no step changed differs from HEAD; otherwise it checks out where the update started, discards the release's changes, " +
 			"removes the files its steps created, and deletes the branch. Both run in the CLI of the release the update moves to, and print their commands naming the CLI you started it with. " +
-			"Another `update` is refused while one is stopped.\n\n" +
+			"A step or a commit that fails leaves the update to `--continue` and `--abort` too, and `update` prints both: `--continue` runs the release's steps again, or only commits a release that had stopped. " +
+			"Another `update` is refused while one is stopped or has failed.\n\n" +
 			"At the end it asks to run `mise install` and `mise run ansible-deps`, and prints each release's notes: what to run on clusters and hosts is there.",
 		Example: "  autark8s update\n  autark8s update --to v0.2.0 --apply\n  MISE_MINIMUM_RELEASE_AGE=0 mise exec autark8s@<release> -- autark8s update",
 		Args:    cobra.NoArgs,
