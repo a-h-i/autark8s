@@ -175,13 +175,14 @@ func TestZoneEnsureAcrossAMinuteMakesOneZone(t *testing.T) {
 func TestZoneEnsureYieldsToAZoneThatStays(t *testing.T) {
 	for name, tc := range map[string]struct {
 		other   func() string
+		waits   bool
 		goes    bool
 		created bool
 	}{
 		"an earlier call's": {other: func() string { return reference(zone, time.Now().Add(-time.Minute)) }},
 		// Its caller's clock is ahead, or this call's request was slow.
-		"a later call's, which has returned":   {other: func() string { return reference(zone, time.Now().Add(time.Minute)) }},
-		"a later call's, which yields":         {other: func() string { return reference(zone, time.Now().Add(time.Minute)) }, goes: true, created: true},
+		"a later call's, which has returned":   {other: func() string { return reference(zone, time.Now().Add(time.Minute)) }, waits: true},
+		"a later call's, which yields":         {other: func() string { return reference(zone, time.Now().Add(time.Minute)) }, waits: true, goes: true, created: true},
 		"another tool's":                       {other: func() string { return "zzz" }},
 		"another tool's with a like reference": {other: func() string { return reference(zone, time.Now().Add(time.Minute)) + "-copy" }},
 	} {
@@ -200,7 +201,11 @@ func TestZoneEnsureYieldsToAZoneThatStays(t *testing.T) {
 						})
 					}
 				}
+				start := time.Now()
 				got, err := connect(c).ZoneEnsure(t.Context(), &adiv1.ZoneEnsureRequest{Provider: account(), Zone: zone})
+				if waited := time.Since(start) > 0; waited != tc.waits {
+					t.Errorf("it took %s, want a wait: %t", time.Since(start), tc.waits)
+				}
 				if err != nil || got.GetCreated() != tc.created || len(c.zones) != 1 || (c.zones[0] == other) == tc.created {
 					t.Errorf("got %v, %v with %d zones, want created %t and one zone", got, err, len(c.zones), tc.created)
 				}
@@ -257,24 +262,47 @@ func TestAnUpdateReplacesTheSetAsItIsWhateverTheTTLTheCallerSaw(t *testing.T) {
 
 func TestASetThatChangesDuringTheCallIsNotOverwritten(t *testing.T) {
 	old, wanted := address("a", "192.0.2.1"), address("a", "192.0.2.2")
-	theirs := xmlSet{Name: "a.example.com.", Type: "A", TTL: seconds(60), Values: []string{"192.0.2.9"}}
+	address := xmlSet{Name: "a.example.com.", Type: "A", TTL: seconds(60), Values: []string{"192.0.2.9"}}
+	ttl := xmlSet{Name: "a.example.com.", Type: "A", TTL: seconds(7), Values: []string{"192.0.2.1"}}
 	for name, tc := range map[string]struct {
 		existing []*adiv1.Change
 		change   *adiv1.Change
+		theirs   xmlSet
 	}{
-		"create": {nil, create(wanted)},
-		"update": {[]*adiv1.Change{create(old)}, update(old, wanted)},
-		"delete": {[]*adiv1.Change{create(old)}, remove(old)},
+		"create":            {nil, create(wanted), address},
+		"update":            {[]*adiv1.Change{create(old)}, update(old, wanted), address},
+		"delete":            {[]*adiv1.Change{create(old)}, remove(old), address},
+		"update, a new TTL": {[]*adiv1.Change{create(old)}, update(old, wanted), ttl},
+		"delete, a new TTL": {[]*adiv1.Change{create(old)}, remove(old), ttl},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := newCloud(zone)
 			if err := apply(t, c, tc.existing...); err != nil {
 				t.Fatal(err)
 			}
-			c.beforeChange = func() { c.zone(zone).put(theirs) }
+			c.beforeChange = func() { c.zone(zone).put(tc.theirs) }
 			wantError(t, apply(t, c, tc.change), sdk.Conflict, true, "changed during the call")
-			if got := c.zone(zone).get("a."+zone, "A"); got == nil || !sameSet(*got, theirs) {
+			if got := c.zone(zone).get("a."+zone, "A"); got == nil || !sameSet(*got, tc.theirs) {
 				t.Errorf("the zone holds %v, want the other writer's set", got)
+			}
+		})
+	}
+}
+
+// Route 53 deletes a set only in the spelling it holds.
+func TestATextSpeltByAnotherToolIsReplacedAndDeleted(t *testing.T) {
+	set := func(text string) *adiv1.RecordSet {
+		return &adiv1.RecordSet{Name: "a." + zone, Type: "TXT", Ttl: 60, Values: []string{text}}
+	}
+	for name, change := range map[string]*adiv1.Change{"update": update(set("two parts"), set("new")), "delete": remove(set("two parts"))} {
+		t.Run(name, func(t *testing.T) {
+			c := newCloud(zone)
+			c.zone(zone).put(xmlSet{Name: "a.example.com.", Type: "TXT", TTL: seconds(60), Values: []string{`"two" "\040parts"`}})
+			if err := apply(t, c, change); err != nil {
+				t.Fatal(err)
+			}
+			if got := c.zone(zone).get("a."+zone, "TXT"); (got != nil) != (name == "update") || got != nil && got.Values[0] != `"new"` {
+				t.Errorf("the zone holds %v", got)
 			}
 		})
 	}
@@ -438,6 +466,21 @@ func TestAPrincipalIsAUserOfTheAccount(t *testing.T) {
 	}
 	if len(c.users[principal]) != 0 {
 		t.Errorf("the user got %v", c.users[principal])
+	}
+}
+
+func TestAUserDeletedDuringTheCallIsAConflict(t *testing.T) {
+	for _, before := range []string{"ListUserPolicies", "PutUserPolicy"} {
+		t.Run(before, func(t *testing.T) {
+			c := newCloud(zone)
+			c.addUser(principal)
+			c.beforeQuery = func(action string) {
+				if action == before {
+					delete(c.users, principal)
+				}
+			}
+			wantError(t, grant(t, c, zone, principal), sdk.Conflict, false, "NoSuchEntity: The user with name writer cannot be found")
+		})
 	}
 }
 
@@ -688,6 +731,7 @@ func TestARefusedLogin(t *testing.T) {
 		{http.StatusForbidden, "AccessDenied", sdk.Unauthenticated, false, "AWS refused to let the token take the role: AccessDenied: no"},
 		{http.StatusBadRequest, "InvalidIdentityToken", sdk.Unauthenticated, false, "AWS refused to let the token take the role: InvalidIdentityToken: no"},
 		{http.StatusServiceUnavailable, "ServiceUnavailable", sdk.Unavailable, true, "ServiceUnavailable"},
+		{http.StatusBadRequest, "IDPCommunicationError", sdk.Unavailable, true, "IDPCommunicationError"},
 	} {
 		t.Run(tc.code, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {

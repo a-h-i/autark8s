@@ -66,11 +66,11 @@ func code(err error, answer smithy.APIError) sdk.Code {
 		return sdk.PermissionDenied
 	case "NoSuchHostedZone":
 		return sdk.NotFound
-	case "HostedZoneNotEmpty", "ConflictingDomainExists":
+	case "HostedZoneNotEmpty", "ConflictingDomainExists", "NoSuchEntity":
 		return sdk.Conflict
 	case "InvalidInput", "InvalidDomainName", "InvalidArgument", "InvalidChangeBatch", "ValidationError":
 		return sdk.InvalidArgument
-	case "ConcurrentModification", "EntityTemporarilyUnmodifiable":
+	case "ConcurrentModification", "EntityTemporarilyUnmodifiable", "IDPCommunicationError":
 		return sdk.Unavailable
 	}
 	var response *awshttp.ResponseError

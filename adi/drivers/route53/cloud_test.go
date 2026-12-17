@@ -46,6 +46,8 @@ type cloud struct {
 	beforeChange func()
 	// beforeDelete runs before a zone's deletion.
 	beforeDelete func()
+	// beforeQuery runs before each call of IAM.
+	beforeQuery func(action string)
 	// loseAnswers is how many batches are made and then answered with an HTTP 500.
 	loseAnswers int
 	// calls counts the calls by operation.
@@ -465,6 +467,11 @@ func (c *cloud) change(zone *fakeZone, body []byte) (any, error) {
 			return nil, &awsError{http.StatusBadRequest, "InvalidInput", change.Action}
 		}
 	}
+	for _, kind := range []string{"NS", "SOA"} {
+		if after.get(strings.TrimSuffix(zone.name, "."), kind) == nil {
+			return refuse("A HostedZone must contain at least one %s record for the zone itself.", kind)
+		}
+	}
 	if records > maxRecords || characters > maxCharacters {
 		return refuse("Number of records or characters limit exceeded")
 	}
@@ -499,6 +506,9 @@ func sameSet(a, b xmlSet) bool {
 func (c *cloud) query(form url.Values) (any, error) {
 	action := form.Get("Action")
 	c.calls[action]++
+	if c.beforeQuery != nil {
+		c.beforeQuery(action)
+	}
 	if action == "AssumeRoleWithWebIdentity" {
 		c.tokens = append(c.tokens, form.Get("WebIdentityToken"))
 		return inner("AssumeRoleWithWebIdentityResponse", "AssumeRoleWithWebIdentityResult",
