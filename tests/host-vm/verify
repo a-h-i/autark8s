@@ -97,6 +97,7 @@ for unit in sshd chronyd virtqemud.socket virtnetworkd.socket virtstoraged.socke
   smart-selftest-short.timer smart-selftest-long.timer smart-report.timer; do
   is "the unit $unit" "active" systemctl is-active "$unit"
 done
+is "sysstat's collection, which the distribution's preset enables" "enabled" systemctl is-enabled sysstat-collect.timer
 
 is "root's login over SSH" "permitrootlogin without-password" bash -c "sshd -T | grep '^permitrootlogin '"
 is "password logins over SSH" "passwordauthentication no" bash -c "sshd -T | grep '^passwordauthentication '"
