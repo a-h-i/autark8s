@@ -58,9 +58,10 @@ func addKubernetes(root string, k KubernetesFolder) ([]string, error) {
 	return writeFiles(files)
 }
 
-func setClusterAgeKey(root, cluster, recipient string) (bool, SOPSChange, error) {
+func setClusterAgeKey(root, cluster, recipient string) (bool, SecretsSync, error) {
 	if err := setValue(root, []string{"clusters", cluster, "age_key"}, recipient); err != nil {
-		return false, SOPSUnchanged, err
+		return false, SecretsSync{}, err
 	}
-	return renderAfterChange(root)
+	synced, err := syncAfterChange(root)
+	return true, synced, err
 }

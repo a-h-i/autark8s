@@ -12,7 +12,6 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/project"
-	"github.com/a-h-i/autark8s/cli/internal/secrets"
 )
 
 // Path is path relative to the project's root, with forward slashes; path itself when it is not under root.
@@ -58,39 +57,24 @@ func Passphrase(w io.Writer, root string, p project.Passphrase) {
 	}
 }
 
-// SOPS prints what a rewrite of the SOPS configuration of the project at root did. When it changed a rule's
-// recipients, it re-encrypts every secret to them, with a new data key when newDataKey is set, and fails naming
-// each file it could not.
-func SOPS(w io.Writer, root string, change project.SOPSChange, newDataKey bool) error {
-	switch change {
-	case project.SOPSUnchanged:
-		fmt.Fprintf(w, "%s is current\n", project.SOPSFile)
-		return nil
-	case project.SOPSRewritten:
-		fmt.Fprintf(w, "wrote %s: every path keeps its recipients, so no secret needs re-encrypting\n", project.SOPSFile)
+// Secrets prints what bringing the project's secrets in line did, and fails when a file could not be re-encrypted.
+func Secrets(w io.Writer, s project.SecretsSync) error {
+	if s.Nothing() {
+		fmt.Fprintf(w, "%s is current, and every secret is encrypted to the keys it names\n", project.SOPSFile)
 		return nil
 	}
-	fmt.Fprintf(w, "wrote %s\n", project.SOPSFile)
-	done, failed, err := secrets.ReEncrypt(root, newDataKey)
-	if err != nil {
-		return err
+	if s.ConfigChanged {
+		fmt.Fprintf(w, "wrote %s\n", project.SOPSFile)
 	}
-	for _, path := range done {
-		fmt.Fprintf(w, "re-encrypted %s\n", filepath.ToSlash(path))
+	for _, path := range s.ReEncrypted {
+		fmt.Fprintf(w, "re-encrypted %s\n", path)
 	}
-	if len(failed) == 0 {
+	if len(s.Failed) == 0 {
 		return nil
 	}
-	for _, f := range failed {
-		fmt.Fprintf(w, "could not re-encrypt %s: %v\n", filepath.ToSlash(f.Path), f.Err)
+	for _, f := range s.Failed {
+		fmt.Fprintf(w, "could not re-encrypt %s: %v\n", f.Path, f.Err)
 	}
-	fmt.Fprintln(w, "next: re-encrypt them as an admin who can decrypt them:")
-	for _, f := range failed {
-		fix := "sops updatekeys -y " + filepath.ToSlash(f.Path)
-		if newDataKey {
-			fix += " && sops rotate -i " + filepath.ToSlash(f.Path)
-		}
-		fmt.Fprintf(w, "  %s\n", fix)
-	}
-	return fmt.Errorf("could not re-encrypt %d file(s)", len(failed))
+	fmt.Fprintln(w, "next: run `autark8s sops render` as an admin who can decrypt them: it re-encrypts what is left")
+	return fmt.Errorf("could not re-encrypt %d file(s)", len(s.Failed))
 }

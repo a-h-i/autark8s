@@ -7,7 +7,7 @@
 # Admins: one age recipient per person.
 x-admins: &admins
 {{- range .Admins }}
-  - &admin-{{ .Name }} {{ .Key }}
+  - &{{ .Anchor }} {{ .Key }}{{ if .Comment }} # {{ .Comment }}{{ end }}
 {{- end }}
 {{ if .Clusters }}
 # Cluster keys: one per cluster.
@@ -24,7 +24,7 @@ creation_rules:
     encrypted_regex: ^(data|stringData)$
     age:
 {{- range $.Admins }}
-      - *admin-{{ .Name }}
+      - *{{ .Anchor }}
 {{- end }}
       - *cluster-{{ $c.Name }}
 {{- end }}
