@@ -58,6 +58,7 @@ autark8s-dev namespace ls
 - **The group `autark8s-dev` is the package's, its members are yours.** A member can make links to network namespaces of their own, have a root CA of their own trusted by the workstation, and remove both. Without the group, a request that needs the network daemon answers that you may not open its socket.
 - **Servers need KVM open to you** (`/dev/kvm`): on Fedora it is, and on Debian and Ubuntu it is open to the group `kvm`.
 - **On Debian the package brings systemd-resolved,** which then answers the workstation's DNS. Installing it removes `resolvconf`, if you have that. Ubuntu has it already.
+- **On Ubuntu 26.04, a connection out of a namespace breaks when its round trip takes over about a second:** its pasta, 0.0~git20260120, corrupts the stream, and TLS reports `bad record type`. Fedora's pasta of 2026-12-04 does not. A connection that fast or faster works. `registry-live` slows its way out that much, and fails three checks there.
 
 `journalctl --user -u autark8s-dev-engined.service` shows each request to your engine and how it ended, and `journalctl -u autark8s-dev-netd.service` each one to the network daemon, and who sent it.
 
