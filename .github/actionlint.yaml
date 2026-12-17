@@ -1,0 +1,6 @@
+# actionlint's settings for the lint-workflows task (mise.toml).
+paths:
+  .github/workflows/adi-live-azure.yaml:
+    ignore:
+      # GitHub's syntax has `queue`; actionlint does not know it.
+      - 'unexpected key "queue" for "concurrency" section'

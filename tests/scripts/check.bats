@@ -2020,6 +2020,58 @@ cli_docs_tree() {
   [[ "$output" == *"docs/cli/autark8s.md: not what cli/gendocs writes; run 'mise run cli-docs'"* ]]
 }
 
+# adi_proto_tree: ADI's schema and the Go code generated from it in the fixture.
+adi_proto_tree() {
+  mkdir -p "$fx/adi"
+  cp "$repo/adi/buf.yaml" "$repo/adi/buf.gen.yaml" "$fx/adi/"
+  cp -R "$repo/adi/proto" "$fx/adi/proto"
+  adi_go=adi/proto/autark8s/adi/v1
+}
+
+@test "adi-proto passes for a tree with no schema, and when the Go code is what the schema gives" {
+  run autark8s_check --root "$fx" --only adi-proto
+  [ "$status" -eq 0 ]
+  adi_proto_tree
+  run autark8s_check --root "$fx" --only adi-proto
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "adi-proto writes nothing to the home folder" {
+  adi_proto_tree
+  mkdir "$BATS_TEST_TMPDIR/home"
+  chmod 555 "$BATS_TEST_TMPDIR/home"
+  unset XDG_CACHE_HOME BUF_CACHE_DIR
+  HOME=$BATS_TEST_TMPDIR/home run autark8s_check --root "$fx" --only adi-proto
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [ -z "$(ls -A "$BATS_TEST_TMPDIR/home")" ]
+}
+
+@test "adi-proto fails when the schema changed, and for a generated file that is missing or left over" {
+  adi_proto_tree
+  sed 's/string name_prefix = 2;/string prefix = 2;/' "$repo/$adi_go/adi.proto" >"$fx/$adi_go/adi.proto"
+  rm "$fx/$adi_go/adi_grpc.pb.go"
+  echo 'package adiv1' >"$fx/$adi_go/gone.pb.go"
+  run autark8s_check --root "$fx" --only adi-proto
+  [ "$status" -eq 1 ]
+  for file in adi.pb.go adi_grpc.pb.go gone.pb.go; do
+    [[ "$output" == *"$adi_go/$file: not what buf generates from the schema; run 'mise run adi-proto'"* ]] || {
+      echo "no line for $file in: $output"; return 1
+    }
+  done
+}
+
+@test "adi-proto fails with buf's message when the schema does not compile" {
+  adi_proto_tree
+  echo 'message {' >>"$fx/$adi_go/adi.proto"
+  run autark8s_check --root "$fx" --only adi-proto
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"adi/proto: buf failed"*"adi.proto:"* ]]
+}
+
 # tools_docs_tree: the tools, their generator and the page it writes in the fixture.
 tools_docs_tree() {
   cp -R "$repo/autark8s-tools" "$fx/autark8s-tools"

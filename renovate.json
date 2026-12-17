@@ -164,6 +164,11 @@
   ],
   "packageRules": [
     {
+      "description": "The generators of ADI's Go code in mise.toml and the runtime it imports: one pull request, and `mise run adi-proto` writes the code again by hand (the adi-proto check)",
+      "matchDepNames": ["buf", "protoc-gen-go", "protoc-gen-go-grpc", "google.golang.org/protobuf"],
+      "groupName": "adi-proto"
+    },
+    {
       "description": "The Flux Operator in the ResourceSet and the flux-operator CLI in mise.toml must be the same version (the lb-pools check): one pull request",
       "matchDepNames": ["flux-operator", "controlplaneio-fluxcd/flux-operator"],
       "groupName": "flux-operator"

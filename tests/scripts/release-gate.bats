@@ -230,3 +230,13 @@ green() {
   [ "$status" -eq 1 ]
   [[ $output == *"no push run of check on $main_tip on main; tag a commit whose push ran CI"* ]]
 }
+
+@test "a failed run of adi-live-azure on the tag's commit is not judged" {
+  green main "$base"
+  git tag v0.1.0 "$main_tip"
+  run_of check main "$main_tip" push success
+  run_of adi-live-azure main "$main_tip" push failure
+  run "$repo/scripts/release-gate" v0.1.0
+  [ "$status" -eq 0 ]
+  [ "${lines[-1]}" = main ]
+}

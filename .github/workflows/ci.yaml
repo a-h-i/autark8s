@@ -25,6 +25,7 @@ jobs:
       host-vm: ${{ steps.match.outputs.host-vm }}
       images: ${{ steps.match.outputs.images }}
       install-vm: ${{ steps.match.outputs.install-vm }}
+      adi-live-azure: ${{ steps.match.outputs.adi-live-azure }}
     steps:
       # The merge commit and its first parent, the base branch's tip.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -36,7 +37,7 @@ jobs:
         run: |
           scripts/changed-workflows --all-on .github/workflows/ci.yaml --all-on scripts/changed-workflows HEAD^1 \
             go-unit python-unit selinux-pkg-check host-pkg-check libvirt-exporter-pkg-check smartctl-exporter-pkg-check \
-            autark8s-dev-pkg-check host-vm images install-vm > matched
+            autark8s-dev-pkg-check host-vm images install-vm adi-live-azure > matched
           cat matched >> "$GITHUB_OUTPUT"
           sed 's/^/- /' matched | tee -a "$GITHUB_STEP_SUMMARY"
   check:
@@ -90,6 +91,13 @@ jobs:
     needs: changes
     if: needs.changes.outputs.install-vm == 'true'
     uses: ./.github/workflows/install-vm.yaml
+  adi-live-azure:
+    needs: changes
+    if: needs.changes.outputs.adi-live-azure == 'true'
+    uses: ./.github/workflows/adi-live-azure.yaml
+    permissions:
+      contents: read
+      id-token: write
   gate:
     if: always()
     needs:
@@ -105,6 +113,7 @@ jobs:
       - host-vm
       - images
       - install-vm
+      - adi-live-azure
     runs-on: ubuntu-latest
     steps:
       - name: Every job passed or was skipped
