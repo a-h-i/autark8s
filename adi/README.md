@@ -170,7 +170,7 @@ providers:
 
 **For cert-manager:**
 
-- **It takes only single TXT records,** added or removed, signed with HMAC-SHA-256, 384 or 512 by the key named after the provider. An update for a zone that isn't that provider's gets REFUSED. A removal there succeeds and does nothing, since a refusal would keep the challenge, and its namespace, from being deleted.
+- **It takes only single TXT records,** added or removed, signed with HMAC-SHA-256, 384 or 512 by the key named after the provider. An update for a zone that isn't that provider's gets REFUSED. A removal there succeeds and does nothing, with a warning in the log, since a refusal would keep the challenge, and its namespace, from being deleted.
 - **It answers within 1.5 seconds,** as cert-manager waits 2. A driver that takes longer goes on, the answer is SERVFAIL, and cert-manager's next try gets the result.
 - **Updates that come during a run go together in the next one,** so a slow driver gets no queue.
 - **It runs as one replica:** another would not know of the first one's runs.

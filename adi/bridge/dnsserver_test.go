@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"net"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -165,8 +166,13 @@ func TestARemovalFromAnotherProvidersZoneSucceedsAndWritesNothing(t *testing.T) 
 	main, second := newAccount(), newAccount()
 	main.put(zone, challenge, "TXT", "value")
 	s := serveUpdates(t, "udp", main.provider("main", zone), second.provider("second", other))
-	s.want(t, "NOERROR", keyOf("second"), remove(zone, txt(challenge, "value")))
+	log := logged(func() { s.want(t, "NOERROR", keyOf("second"), remove(zone, txt(challenge, "value"))) })
 	wantHeld(t, main, zone, challenge+" TXT value")
+	for _, says := range []string{"WARN", "nothing written", "zone=" + zone, "the zones of the provider second are " + other} {
+		if !strings.Contains(log, says) {
+			t.Errorf("the log does not say %q:\n%s", says, log)
+		}
+	}
 }
 
 func TestARotatedTSIGSecretCountsAtOnce(t *testing.T) {

@@ -5,7 +5,9 @@
 package bridge
 
 import (
+	"bytes"
 	"context"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -140,6 +142,17 @@ func wantHeld(t *testing.T, a *account, zone string, want ...string) {
 	if got := a.holds(zone); !slices.Equal(got, want) {
 		t.Errorf("%s holds\n  %s\nwant\n  %s", zone, strings.Join(got, "\n  "), strings.Join(want, "\n  "))
 	}
+}
+
+// logged runs do and gives what the bridge logs meanwhile.
+func logged(do func()) string {
+	var out bytes.Buffer
+	log.SetOutput(&out)
+	func() {
+		defer log.SetOutput(os.Stderr)
+		do()
+	}()
+	return out.String()
 }
 
 func write(t *testing.T, path, content string, mode os.FileMode) {

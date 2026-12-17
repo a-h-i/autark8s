@@ -91,28 +91,32 @@ func (s *updateServer) ServeDNS(w dns.ResponseWriter, request *dns.Msg) {
 		reply.SetTsig(signature.Hdr.Name, signature.Algorithm, 300, time.Now().Unix())
 	}
 	log := slog.With("key", key, "zone", zone, "from", w.RemoteAddr().String(), "answer", dns.RcodeToString[reply.Rcode])
-	if err != nil {
-		log.Error("update not made", "error", err)
-	} else {
+	switch {
+	case err == nil:
 		log.Info("update made")
+	case reply.Rcode == dns.RcodeSuccess:
+		log.Warn("removal answered, nothing written", "reason", err)
+	default:
+		log.Error("update not made", "error", err)
 	}
 	if err := w.WriteMsg(reply); err != nil {
 		log.Error("the answer was not sent", "error", err)
 	}
 }
 
-// update makes a signed update and gives the answer's code.
+// update makes a signed update, and gives the answer's code and why nothing was written.
 func (s *updateServer) update(key, zone string, request *dns.Msg) (int, error) {
 	if len(request.Answer) > 0 {
 		return dns.RcodeNotImplemented, fmt.Errorf("the bridge takes no prerequisites")
 	}
 	writer := s.writers[key][zone]
 	if writer == nil {
+		err := fmt.Errorf("the zones of the provider %s are %s", key, strings.Join(s.providers[key].zones, ", "))
 		// Nothing was written there, and a refusal would keep cert-manager's challenge, and its namespace, from going.
 		if len(request.Ns) > 0 && !slices.ContainsFunc(request.Ns, func(rr dns.RR) bool { return rr.Header().Class != dns.ClassNONE }) {
-			return dns.RcodeSuccess, nil
+			return dns.RcodeSuccess, err
 		}
-		return dns.RcodeRefused, fmt.Errorf("the zones of the provider %s are %s", key, strings.Join(s.providers[key].zones, ", "))
+		return dns.RcodeRefused, err
 	}
 	for _, rr := range request.Ns {
 		record, isText := rr.(*dns.TXT)
