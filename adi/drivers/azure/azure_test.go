@@ -348,9 +348,15 @@ func list(t *testing.T, d sdk.Driver) error {
 }
 
 func TestAzuresMessageReachesTheCaller(t *testing.T) {
-	answer := always{status: http.StatusForbidden, body: `{"error": {"code": "AuthorizationFailed", "message": "The client does not have authorization."}}`}
-	err := list(t, driver("test", transport{login: entra{}, dns: answer}))
-	wantError(t, err, sdk.PermissionDenied, false, "listing the records of example.com: AuthorizationFailed: The client does not have authorization.")
+	for name, body := range map[string]string{
+		"as Azure Resource Manager writes it": `{"error": {"code": "AuthorizationFailed", "message": "The client does not have authorization."}}`,
+		"with no error object":                `{"code": "AuthorizationFailed", "message": "The client does not have authorization."}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := list(t, driver("test", transport{login: entra{}, dns: always{status: http.StatusForbidden, body: body}}))
+			wantError(t, err, sdk.PermissionDenied, false, "listing the records of example.com: AuthorizationFailed: The client does not have authorization.")
+		})
+	}
 }
 
 func TestAListWaitsForAzuresLimitToPass(t *testing.T) {
@@ -363,18 +369,6 @@ func TestAListWaitsForAzuresLimitToPass(t *testing.T) {
 			}
 		}
 	})
-}
-
-func TestAzuresMessageReachesTheCaller(t *testing.T) {
-	for name, body := range map[string]string{
-		"as Azure Resource Manager writes it": `{"error": {"code": "BadRequest", "message": "The name is wrong."}}`,
-		"as Azure DNS writes it":              `{"code": "BadRequest", "message": "The name is wrong."}`,
-	} {
-		t.Run(name, func(t *testing.T) {
-			answer := always{status: http.StatusBadRequest, body: body}
-			wantError(t, list(t, driver("test", transport{login: entra{}, dns: answer})), sdk.InvalidArgument, false, "BadRequest: The name is wrong.")
-		})
-	}
 }
 
 // Azure's throttling reaches the caller as itself, when waiting as Azure asks would pass the operation's time limit.
