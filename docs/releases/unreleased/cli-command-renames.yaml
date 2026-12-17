@@ -1,0 +1,18 @@
+component: Breaking
+kind: cli
+body: |-
+  The names, before and now:
+
+  | Before                                        | Now                                                                           |
+  | --------------------------------------------- | ----------------------------------------------------------------------------- |
+  | `autark8s add host <name> …`                  | `autark8s host add <name> …`                                                  |
+  | `autark8s add vswitch <name> …`               | `autark8s vswitch add <name> …`                                               |
+  | `autark8s admin add:ssh <name> <key>`         | `autark8s admin add <name> --ssh <key>`                                       |
+  | `autark8s admin add:age <name> <recipient>`   | `autark8s admin add <name> --age <recipient>`                                 |
+  | `autark8s admin check:ssh`, `admin check:age` | `autark8s admin check --ssh`, `admin check --age` (`admin check` checks both) |
+time: 2026-12-01T12:00:00.000000000+00:00
+custom:
+  Title: |-
+    Some `autark8s` commands have new names, and the old ones are gone.
+  Action: |-
+    rename them wherever you call `autark8s`, such as scripts, CI and runbooks. `autark8s update` renames them in your project's starter files: the two admin key check tasks in `mise.toml` and two comments in `autark8s.yaml`.
