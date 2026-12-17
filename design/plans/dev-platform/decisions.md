@@ -305,11 +305,11 @@ A changed decision is edited in place. Its old form goes under "Rejected" only w
 ### A project names its private root once, and an optional component hands it to the pods
 
 - **Decided (Ahmed):** a project names its private roots once, for every cluster and host: a setting in `autark8s.yaml` that lists PEM files in the project. Not once for each cluster, and not once for each caller. (2026-12-17)
-  - **Working names, to confirm before the build:** the key `trust.roots`, such as `trust.roots: [trust/company-root.pem]`.
+  - **Its name (Ahmed, 2026-12-17):** the key `trust.roots`, such as `trust.roots: [trust/company-root.pem]`. The CLI gets no `trust` command; the word is kept for CA roots, and the command that reads a Git host's SSH keys is `autark8s repo host-keys` (#440).
   - **Why once:** about fifteen callers need the root (#456), and an adopter with a company CA has one answer for all of them.
   - **Rejected:** a fixed path with no setting, which `autark8s.yaml` would not show; the PEM text inline in `autark8s.yaml`, which is long and awkward to compare.
 - **Decided (Ahmed):** the pods get the root through an optional component that a cluster takes when its project names a root. A project that names none runs as it does today. (2026-12-17)
-  - **Working name, to confirm before the build:** `private-root`.
+  - **Its name (Ahmed, 2026-12-17):** `trust-roots`.
   - **What it holds:** trust-manager, with one bundle of its public roots and the project's, written as a ConfigMap into each namespace that has a caller; and for each caller the patch that points its CA setting at that bundle.
   - **Why a bundle with the public roots:** twelve of the callers replace their roots when given a CA (findings.md, "Which callers add a root, and which replace their roots"). Given the private root alone, a caller whose party has a public certificate would refuse it: an internal identity provider beside a provider's object storage.
   - **Rejected, always on:** every cluster running trust-manager and every caller reading its bundle. It is one shape to test, and it changes which public roots every adopter's callers trust, for a setting most never use.
@@ -539,20 +539,20 @@ From the nightly security audit of 2026-12-11. Each was recorded as known and le
 
 ### Names
 
-| Name                                                                                                          | What                                       | Decided                                                                           |
-| ------------------------------------------------------------------------------------------------------------- | ------------------------------------------ | --------------------------------------------------------------------------------- |
-| `autark8s-dev`, with the nouns `namespace`, `server`, `vswitch`, `service`, `zone`                            | The CLI                                    | Ahmed, from the lead's sketch (Q22); `zone`: Ahmed, on the lead's proposal (#377) |
-| `autark8s-dev-engined`                                                                                        | The engine daemon                          | The lead, in the brief for #254; Ahmed merged it                                  |
-| A kind and a short random part: `srv-7f3a`, `vsw-91c2`                                                        | Provider IDs of servers and vSwitches      | Ahmed, from the lead's sketch                                                     |
-| `--gateway 198.51.100.1/24`                                                                                   | A namespace's addresses, given as gateways | The lead, in the brief for #254; Ahmed merged it                                  |
-| `server create\|ls\|show\|stop\|start\|rm`                                                                    | Server commands                            | Ahmed (#263)                                                                      |
-| `--namespace`, `--name`, `--image`, `--memory-mib`, `--cpus`, `--address`, `--ssh-key`, `--mac`, `--resolver` | `server create`'s flags                    | Ahmed (#263)                                                                      |
-| `--drive type=nvme\|ssd\|hdd,capacity_gib=,model=,serial=`                                                    | A drive                                    | Ahmed (#263)                                                                      |
-| `~/.local/state/autark8s-dev/servers/<id>/`                                                                   | A server's files                           | Ahmed (#263)                                                                      |
-| `server reset <id>`, `POST /v1/servers/{id}/reset`                                                            | Force reboot                               | Ahmed, on the worker's proposal (#269)                                            |
-| `vswitch create\|ls\|show\|attach\|detach\|rm`                                                                | vSwitch commands                           | Ahmed (#281)                                                                      |
-| `--namespace`, `--name`, `--vlan`, `--gateway`                                                                | `vswitch create`'s flags                   | Ahmed (#281)                                                                      |
-| `vswitch attach\|detach <vSwitch ID> <server ID>`                                                             | Attach and detach                          | Ahmed (#281)                                                                      |
+| Name                                                                                                                                             | What                                       | Decided                                                                           |
+| ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------ | --------------------------------------------------------------------------------- |
+| `autark8s-dev`, with the nouns `namespace`, `server`, `vswitch`, `service`, `zone`                                                               | The CLI                                    | Ahmed, from the lead's sketch (Q22); `zone`: Ahmed, on the lead's proposal (#377) |
+| `autark8s-dev-engined`                                                                                                                           | The engine daemon                          | The lead, in the brief for #254; Ahmed merged it                                  |
+| A kind and a short random part: `srv-7f3a`, `vsw-91c2`                                                                                           | Provider IDs of servers and vSwitches      | Ahmed, from the lead's sketch                                                     |
+| `--gateway 198.51.100.1/24`                                                                                                                      | A namespace's addresses, given as gateways | The lead, in the brief for #254; Ahmed merged it                                  |
+| `server create\|ls\|show\|stop\|start\|rm`                                                                                                       | Server commands                            | Ahmed (#263)                                                                      |
+| `--namespace`, `--name`, `--image`, `--memory-mib`, `--cpus`, `--address`, `--ssh-key`, `--mac`, `--resolver`                                    | `server create`'s flags                    | Ahmed (#263)                                                                      |
+| `--drive type=nvme\|ssd\| Ahmed (#263); replaced by a description file, "A server is ordered from a buyer's description, and autark8s probes it" | A drive                                    | Ahmed (#263)                                                                      |
+| `~/.local/state/autark8s-dev/servers/<id>/`                                                                                                      | A server's files                           | Ahmed (#263)                                                                      |
+| `server reset <id>`, `POST /v1/servers/{id}/reset`                                                                                               | Force reboot                               | Ahmed, on the worker's proposal (#269)                                            |
+| `vswitch create\|ls\|show\|attach\|detach\|rm`                                                                                                   | vSwitch commands                           | Ahmed (#281)                                                                      |
+| `--namespace`, `--name`, `--vlan`, `--gateway`                                                                                                   | `vswitch create`'s flags                   | Ahmed (#281)                                                                      |
+| `vswitch attach\|detach <vSwitch ID> <server ID>`                                                                                                | Attach and detach                          | Ahmed (#281)                                                                      |
 
 - **Why `reset`:** it is a provider's word for a hardware reset and QEMU's own. `restart` would suggest a clean reboot.
 
@@ -585,6 +585,27 @@ From the nightly security audit of 2026-12-11. Each was recorded as known and le
 - **Decided (the lead, in the brief and after review of #269):** a reset is QEMU's reset in place, and a power cut and a start when QEMU's control socket does not answer within 5 seconds. A stop asks the guest to shut down and cuts the power after 30 seconds, or at once when the socket does not answer within 5 seconds (dev-platform/README.md, "Servers"). (2026-12-11)
 - **Decided (Ahmed):** the cloud-init seed a server keeps attached is a minor difference from a provider's server. Nothing detaches it for now. (2026-12-12)
   - **Revisit when:** a system installed on a server runs cloud-init and is changed by the seed.
+
+### A server is ordered from a buyer's description, and autark8s probes it
+
+- **Decided (Ahmed):** `server create` takes the server's hardware from a description file, written as a buyer would order it: a CPU by its model, memory in GiB, and each drive by kind (`nvme`, `ssd`, `hdd`) and capacity. No drive model, no serial and no MAC address: the engine makes them, as a provider's hardware comes with its own. (2026-12-17)
+  - **The file replaces the `--drive`, `--memory-mib`, `--cpus` and `--mac` flags:** one way to describe a server.
+  - **A JSON Schema is published for the file,** and the engine refuses a file that does not follow it.
+  - **What an order still chooses stays a flag:** the namespace, the name, the image, the SSH keys, the address and the resolver.
+  - **Working names, to confirm before the build:** the flag `--description <file>`, the schema `server.schema.json`.
+- **Decided (Ahmed):** the hardware in a host file comes from autark8s's probe of the server, as in a real project: `autark8s host add --read-hardware` and `autark8s host pull`. Nothing writes it by hand to match the engine. (2026-12-17)
+  - **Why:** every adopter buys a server and probes it; a test that sets each drive's model and serial and writes the host file to match skips that step, and the two can drift, the cost accepted under "The engine is a local provider". This removes that cost.
+  - **The probe needs no provider:** SSH as root to any Linux (findings.md, "What the probe reads, and what uses it").
+  - **What it means for the end-to-end script:** a host's file is made by the probe, and its `storage` names the drives the probe found.
+  - **Also gone with it:** trixie's QEMU cannot set an NVMe drive's model; with no model to set, that limit does not matter.
+- **Kept:** a server's drives and uplink keep the serials and the MAC address the engine made for as long as the server exists, so a host's probed names hold across stops, starts and resets.
+- **Decided (Ahmed):** memory is 4, 8, 16 or 32, a number of GiB. (2026-12-17)
+  - **Why 4 at the least:** a smaller server does not work as an autark8s host, whose nodes are VMs; a control plane alone needs 6 GiB or more, beyond what the host itself takes.
+- **Decided (Ahmed):** a CPU is named by its model, such as an i7-6700 or a Ryzen, from a table the engine holds: the model's name, its cores and its threads for each core. The server shows that name and that layout, and its features stay the workstation's. A model the table lacks is refused. (2026-12-17)
+  - **Why the layout:** it is what autark8s reads. A host file's CPU lists come from the server's CPU numbers, and the nodes' pinning from those lists, so a fixture can test pinning on cores with two threads.
+  - **Rejected, the model's own features:** QEMU can hide what an older model lacks, and refuses a model the workstation cannot give. Nothing in autark8s reads a CPU's features or its vendor (searched 2026-12-17), so it would test the guest's system and not autark8s. A model of the other vendor has none of the workstation's virtualisation, so such a server could not run its nodes.
+- **Later (Ahmed):** a catalogue of ready-made descriptions, as a provider has server types.
+- **Rejected:** the engine refusing or dropping a model where QEMU cannot set one, and the package requiring a newer QEMU from backports: both keep an option no adopter has.
 
 ### A host install on the dev platform uses the serial console
 

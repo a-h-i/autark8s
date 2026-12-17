@@ -516,6 +516,21 @@ Tried on the test laptop: one Talos v1.14.7 node with Kubernetes v1.37.3 in Dock
 
 Not tried: a node in a VM; a sign-in with a signed token; a control plane of three.
 
+## What the probe reads, and what uses it (2026-12-17)
+
+Read in the repository, not run.
+
+- **Two commands write a host file's `hardware` with no provider:** `autark8s host add --read-hardware` and `autark8s host pull`. Each runs one script over `ssh root@<address>`: `/proc/meminfo`, `lscpu`, `lsblk`, the links in `/dev/disk/by-id`, and `ip` for the default route and the links. `autark8s-robot host probe` runs the same script and needs Hetzner's Robot.
+- **What they write:** the memory, the MAC address of the card the default route leaves by, and for each drive its `id`, capacity, `type` and `model`.
+- **A drive's `id` is its `/dev/disk/by-id` name,** which holds the model and the serial. A drive with no such link stops the probe, so a drive needs a serial.
+- **A drive's `type`:** `nvme` by its transport, else `hdd` when rotational, else `ssd`.
+- **Nothing reads `model`.** The schema requires the key and takes an empty string.
+- **What reads the rest:** the installer finds each drive by its `id` and the uplink by its MAC address; the install guard holds the host file's drives and MAC against the server's; `storage` names drives by `id`; the storage classes come from a drive's `type`.
+- **On the engine, a drive given no model** shows QEMU's: an NVMe drive is `nvme-QEMU_NVMe_Ctrl_<serial>`. The engine always gives a serial.
+- **No test compares a committed host file with a probe's output.** The fixture project's hand-written drive names are asserted by the installer's script tests, which run without the engine.
+
+Not determined: the name a SATA drive with no model gets on the engine.
+
 ## The dev platform on Debian trixie, from its deb (2026-12-17)
 
 Debian 13.8 from its generic cloud image, in a QEMU VM with nested KVM, AppArmor 4.1.0 as Debian ships it: kernel 6.12, systemd 257.13, Podman 5.4.2, passt 0.0~git20250503, QEMU 10.0.13, nftables 1.1.3, OVMF 2025.02. The proofs ran on the installed deb.
