@@ -46,6 +46,14 @@
     },
     {
       "customType": "regex",
+      "description": "The govulncheck the scan-go task runs",
+      "managerFilePatterns": ["/^mise\\.toml$/"],
+      "matchStrings": ["golang\\.org/x/vuln/cmd/govulncheck@(?<currentValue>v[0-9.]+)"],
+      "depNameTemplate": "golang.org/x/vuln",
+      "datasourceTemplate": "go"
+    },
+    {
+      "customType": "regex",
       "description": "The Flux version a FluxInstance installs",
       "managerFilePatterns": ["/^kubernetes/cluster/.+\\.ya?ml$/"],
       "matchStrings": ["version: \"(?<currentValue>[0-9.]+)\"\\n\\s+registry: ghcr\\.io/fluxcd"],
