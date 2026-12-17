@@ -368,6 +368,23 @@ func (b *busy) Do(request *http.Request) (*http.Response, error) {
 	return response, nil
 }
 
+// throttledOnce refuses the first list of a zone's records, and asks for a wait of 59 seconds.
+type throttledOnce struct {
+	policy.Transporter
+	refused bool
+}
+
+func (o *throttledOnce) Do(request *http.Request) (*http.Response, error) {
+	if api, _ := request.Context().Value(runtime.CtxAPINameKey{}).(string); o.refused || api != "RecordSetsClient.NewListAllByDNSZonePager" {
+		return o.Transporter.Do(request)
+	}
+	o.refused = true
+	response := reply(http.StatusTooManyRequests, `{"code": "Throttled", "message": "Too many requests."}`)
+	response.Header.Set("Retry-After", "59")
+	response.Request = request
+	return response, nil
+}
+
 // driver is the Azure driver on this cloud.
 func (c *cloud) driver() sdk.Driver { return driver("test", c.transport()) }
 

@@ -37,7 +37,7 @@ The SDK answers the `writers` operations with `unsupported`: no driver can imple
 - `client.Dial(socket)` reaches its `serve`;
 - `client.InProcess(driver)` calls a Go driver in the test itself, where its provider is a fake.
 
-It writes and deletes records in the zone it is given. Use a zone nothing else depends on.
+It writes and deletes records in the zone it is given. Use a zone nothing else depends on. It sends a call that fails with a retryable unavailable again, for up to 3 minutes.
 
 ## The Azure DNS driver
 

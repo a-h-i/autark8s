@@ -90,6 +90,15 @@ func TestConformance(t *testing.T) {
 	})
 }
 
+// The wait Azure asks for here doesn't fit in the operation, so the driver fails with unavailable.
+func TestConformanceSendsAThrottledCallAgain(t *testing.T) {
+	c := newCloud(zone)
+	conformance.Run(t, conformance.Setup{
+		Driver: client.InProcess(driver("test", &throttledOnce{Transporter: c.transport()})), Provider: account(t),
+		Zone: zone, NewZone: "new." + zone, Principal: principal,
+	})
+}
+
 func TestAConflictInABatchWritesNothing(t *testing.T) {
 	c := newCloud(zone)
 	if err := apply(t, c, create(address("taken", "192.0.2.1"))); err != nil {

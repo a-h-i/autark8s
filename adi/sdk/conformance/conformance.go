@@ -41,7 +41,7 @@ type Setup struct {
 
 // Run tests the driver's operations, each as a caller sees it.
 func Run(t *testing.T, setup Setup) {
-	s := suite{Setup: setup, Client: adiv1.NewDriverClient(timed{setup.Driver, t})}
+	s := suite{Setup: setup, Client: adiv1.NewDriverClient(patient{timed{setup.Driver, t}, t})}
 	declared := s.capabilities(t)
 	t.Run("version", s.version)
 	t.Run("records", func(t *testing.T) {
@@ -120,6 +120,34 @@ func Run(t *testing.T, setup Setup) {
 type suite struct {
 	Setup
 	Client adiv1.DriverClient
+}
+
+// resendFor is how long after a call's start it may be sent again. One try may take a minute, and a provider that counts
+// requests by the minute may refuse for another.
+const resendFor = 3 * time.Minute
+
+// patient sends a call again after a retryable unavailable, as the schema has callers do.
+type patient struct {
+	grpc.ClientConnInterface
+	t *testing.T
+}
+
+func (c patient) Invoke(ctx context.Context, method string, request, reply any, options ...grpc.CallOption) error {
+	start, pause := time.Now(), time.Second
+	for {
+		err := c.ClientConnInterface.Invoke(ctx, method, request, reply, options...)
+		failure := sdk.AsError(err)
+		if failure == nil || failure.Code != sdk.Unavailable || !failure.Retryable || time.Since(start)+pause > resendFor {
+			return err
+		}
+		c.t.Logf("%s goes again in %s: %v", sdk.Operation(path.Base(method)), pause, err)
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(pause):
+		}
+		pause = min(2*pause, 10*time.Second)
+	}
 }
 
 // timed fails the test for a call that takes longer than the protocol allows.
