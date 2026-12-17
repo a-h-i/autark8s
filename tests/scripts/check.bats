@@ -2209,7 +2209,7 @@ note_file() {
 
 @test "release-notes passes for notes with a listed component and kind, a title, and an action on a Breaking one" {
   note_file ok Breaking cli "A title." "do this" "A sentence."
-  note_file fix Fixed adi "Another title."
+  note_file fix Fixed host "Another title."
   run autark8s_check --root "$fx" --only release-notes
   [ "$status" -eq 0 ]
   [ "$output" = "PASS release-notes" ]
