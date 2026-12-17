@@ -95,10 +95,7 @@ func (m Merge) applyTo(env Env, rel string) (conflict, wrote bool, err error) {
 	if by == mergedNothing {
 		return false, false, nil
 	}
-	if err := os.WriteFile(path, []byte(merged), 0o644); err != nil {
-		return false, false, err
-	}
-	return by == mergedConflict, true, nil
+	return by == mergedConflict, true, os.WriteFile(path, []byte(merged), 0o644)
 }
 
 // base returns the file as the project got it at from, and the release that shipped it: the base of the newest

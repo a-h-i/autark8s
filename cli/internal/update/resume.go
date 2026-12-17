@@ -60,7 +60,11 @@ func (o Options) printCommands(st *state) {
 
 // refuseStopped is the answer to an update started while another is stopped.
 func (o Options) refuseStopped(st *state) error {
-	fmt.Fprintf(o.Out, "an update is stopped at %s on branch %s; go on or give up before starting another:\n", st.pending().Version, st.Branch)
+	version := st.pending().Version
+	if version == "" && len(st.Todo) > 0 {
+		version = st.Todo[0]
+	}
+	fmt.Fprintf(o.Out, "an update is stopped at %s on branch %s; go on or give up before starting another:\n", version, st.Branch)
 	o.printCommands(st)
 	return ErrStopped
 }

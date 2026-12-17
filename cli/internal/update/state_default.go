@@ -59,8 +59,8 @@ func (StateDefault) Apply(env Env) ([]string, error) {
 		moved = true
 		return true, nil
 	})
-	if err != nil || !moved {
+	if !moved {
 		return nil, err
 	}
-	return []string{projectFile}, nil
+	return []string{projectFile}, err
 }

@@ -15,11 +15,6 @@ import (
 
 // updateCommand is `autark8s update`: it runs update.Run, Continue or Abort on the project; build is the CLI's own release and verify checks releases.
 func updateCommand(build buildinfo.Build, verify func(root string) update.Verifier) *cobra.Command {
-	return updateCommandRunning(build, verify, update.Run)
-}
-
-// updateCommandRunning is updateCommand with the update it runs (run) given.
-func updateCommandRunning(build buildinfo.Build, verify func(root string) update.Verifier, run func(update.Options) error) *cobra.Command {
 	var to string
 	var apply, yes, goOn, giveUp bool
 	cmd := &cobra.Command{
@@ -64,7 +59,7 @@ func updateCommandRunning(build buildinfo.Build, verify func(root string) update
 			case giveUp:
 				return update.Abort(opts)
 			}
-			return run(opts)
+			return update.Run(opts)
 		},
 	}
 	cmd.Flags().StringVar(&to, "to", "", "the release to move to, a release candidate too (default: the newest full release)")

@@ -40,14 +40,10 @@ func (r RenameText) Apply(env Env) ([]string, error) {
 		if out == string(doc) {
 			continue
 		}
-		info, err := os.Stat(path)
-		if err != nil {
-			return changed, err
-		}
-		if err := os.WriteFile(path, []byte(out), info.Mode().Perm()); err != nil {
-			return changed, err
-		}
 		changed = append(changed, rel)
+		if err := os.WriteFile(path, []byte(out), 0o644); err != nil {
+			return changed, err
+		}
 	}
 	return changed, nil
 }

@@ -114,16 +114,13 @@ func (RepoBlock) Apply(env Env) ([]string, error) {
 		}
 		return append(changed, repoVarsFile), removeVars(filepath.Join(env.Root, repoVarsFile), moved)
 	}
+	changed = append(changed, projectFile)
 	if err := addRepo(env.Root, url); err != nil {
 		return changed, err
 	}
-	changed = append(changed, projectFile)
 	rendered := clusterSyncHeader + projectFile + ". Don't edit.\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: repo-vars\n  namespace: flux-system\n" +
 		"data:\n  REPO_URL: " + derived + "\n  REPO_SYNC_URL: " + url + "\n"
-	if err := os.WriteFile(filepath.Join(env.Root, repoVarsFile), []byte(rendered), 0o644); err != nil {
-		return changed, err
-	}
-	return append(changed, repoVarsFile), nil
+	return append(changed, repoVarsFile), os.WriteFile(filepath.Join(env.Root, repoVarsFile), []byte(rendered), 0o644)
 }
 
 // writeAutomation writes the image automation's settings and lists the file in the settings' kustomization.
@@ -148,7 +145,7 @@ func writeAutomation(root string, vars map[string]string) ([]string, error) {
 	}
 	changed, err := AddFile{Path: imageAutomationFile, Content: out.String()}.Apply(Env{Root: root})
 	if err != nil {
-		return nil, err
+		return changed, err
 	}
 	if len(changed) == 0 {
 		if holds(filepath.Join(root, imageAutomationFile), vars) {
@@ -158,7 +155,7 @@ func writeAutomation(root string, vars map[string]string) ([]string, error) {
 	}
 	list := settingsFolder + "kustomization.yaml"
 	if _, err := kustomization.Add(filepath.Join(root, list), []kustomization.Entry{{List: "resources", Value: filepath.Base(imageAutomationFile)}}); err != nil {
-		return changed, err
+		return append(changed, list), err
 	}
 	return append(changed, list), nil
 }
