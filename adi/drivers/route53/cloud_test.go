@@ -428,7 +428,10 @@ func (c *cloud) change(zone *fakeZone, body []byte) (any, error) {
 		existing := slices.IndexFunc(after.sets, set.sameKey)
 		for _, value := range set.Values {
 			characters += len(value)
-			if set.Type == "TXT" && (!txtValue.MatchString(value) || len(value) > 4000) {
+			if len(value) > 4000 {
+				return nil, &awsError{http.StatusBadRequest, "InvalidInput", "Invalid XML ; cvc-maxLength-valid: Value '" + value + "' is not facet-valid with respect to maxLength '4000' for type 'RData'."}
+			}
+			if set.Type == "TXT" && !txtValue.MatchString(value) {
 				return refuse("Invalid Resource Record: FATAL problem: InvalidCharacterString or CharacterStringTooLong encountered with '%.20s'", value)
 			}
 		}
