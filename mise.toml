@@ -104,11 +104,12 @@ description = "Generate the Go code of ADI's schema"
 dir = "adi"
 run = "buf generate"
 
-# `mise run test`: the script tests, one per CPU at a time.
+# `mise run test [file...]`: the script tests, or the files named, one test per CPU at a time.
 [tasks.test]
 description = "Run the script tests in parallel (bats tests/scripts)"
 depends = ["setup"]
-run = 'bats --jobs "$(getconf _NPROCESSORS_ONLN)" --parallel-binary-name rush tests/scripts'
+usage = 'arg "[file]" var=#true help="A file of tests to run instead of them all"'
+run = 'bats --jobs "$(getconf _NPROCESSORS_ONLN)" --parallel-binary-name rush ${usage_file:-tests/scripts}'
 
 # `mise run test-go`: the Go tests of each module, with a statement coverage report per package, only when its Go files changed since its last run.
 # With COVERAGE_MARKDOWN set, the report is also written there as Markdown tables.
