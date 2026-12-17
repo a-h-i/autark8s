@@ -220,7 +220,7 @@ func TestARefusedBatchSaysWhy(t *testing.T) {
 	alias := &adiv1.RecordSet{Name: "a." + zone, Type: "CNAME", Values: []string{"target.example.net"}}
 	wantError(t, apply(t, c, create(alias)), sdk.Conflict, false, "same DNS name")
 	long := &adiv1.RecordSet{Name: "long." + zone, Type: "TXT", Values: []string{strings.Repeat("x", 4001)}}
-	wantError(t, apply(t, c, create(long)), sdk.InvalidArgument, false, "CharacterStringTooLong")
+	wantError(t, apply(t, c, create(long)), sdk.InvalidArgument, false, "maxLength '4000'")
 }
 
 func TestABatchOverRoute53sLimitsIsRefusedWhole(t *testing.T) {
