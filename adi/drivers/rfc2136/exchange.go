@@ -114,11 +114,11 @@ func (p *provider) refused(doing string, rcode int) error {
 	switch rcode {
 	case dns.RcodeSuccess:
 		return nil
-	case dns.RcodeNotAuth:
+	case dns.RcodeNotAuth, dns.RcodeNameError:
 		return sdk.Errorf(sdk.NotFound, "%s: %s: it doesn't serve this zone, or doesn't take the key %s for it", doing, answered, p.key)
 	case dns.RcodeRefused:
 		return sdk.Errorf(sdk.PermissionDenied, "%s: %s: the key %s may lack the right to transfer or update the zone, or the server doesn't take such a record", doing, answered, p.key)
-	case dns.RcodeYXDomain, dns.RcodeYXRrset, dns.RcodeNXRrset, dns.RcodeNameError:
+	case dns.RcodeYXRrset, dns.RcodeNXRrset:
 		changed := sdk.Errorf(sdk.Conflict, "%s: %s: a set changed during the call", doing, answered)
 		changed.Retryable = true
 		return changed

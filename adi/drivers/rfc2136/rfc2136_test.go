@@ -177,7 +177,8 @@ func TestAnAnswersCode(t *testing.T) {
 		dns.RcodeFormatError:    {sdk.Internal, false},
 		dns.RcodeRefused:        {sdk.PermissionDenied, false},
 		// Knot and PowerDNS answer so for a zone they don't serve, and for a key they don't take.
-		dns.RcodeNotAuth: {sdk.NotFound, false},
+		dns.RcodeNotAuth:   {sdk.NotFound, false},
+		dns.RcodeNameError: {sdk.NotFound, false},
 	} {
 		s := serve(t, zone)
 		s.answer = func(w dns.ResponseWriter, request *dns.Msg) bool {
