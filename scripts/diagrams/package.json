@@ -1,0 +1,7 @@
+{
+  "name": "autark8s-diagrams",
+  "private": true,
+  "dependencies": {
+    "@autark8s/brand": "1.0.0"
+  }
+}

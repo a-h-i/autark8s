@@ -2,6 +2,8 @@
 //
 // Usage: go run . [--root DIR] [--out DIR]
 //
+// The colours come from the brand package installed in scripts/diagrams/node_modules under the root.
+//
 // --root is the repository root (default "../.."); --out the folder the SVGs go to (default design/assets under it).
 package main
 
@@ -29,10 +31,15 @@ func runDiagrams(root, out string) error {
 	cataloguePath := filepath.Join(root, "web-docs", "components.yaml")
 	clustersPath := filepath.Join(root, "examples", "reference", "kubernetes")
 	assets := filepath.Join(root, "design", "assets")
+	tokensPath := filepath.Join(root, "scripts", "diagrams", "node_modules", "@autark8s", "brand", "tokens.json")
 	if out == "" {
 		out = assets
 	}
 
+	pal, err := loadPalette(tokensPath)
+	if err != nil {
+		return err
+	}
 	cfg, err := loadConfig(configPath)
 	if err != nil {
 		return err
@@ -41,7 +48,7 @@ func runDiagrams(root, out string) error {
 	if err != nil {
 		return err
 	}
-	overview, err := renderOverview(cfg.Overview, topo)
+	overview, err := renderOverview(cfg.Overview, topo, pal)
 	if err != nil {
 		return fmt.Errorf("overview from %s and %s: %w", configPath, topologyPath, err)
 	}
@@ -61,7 +68,7 @@ func runDiagrams(root, out string) error {
 	if err != nil {
 		return fmt.Errorf("layers from %s, %s and %s: %w", cataloguePath, configPath, clustersPath, err)
 	}
-	layers, err := renderLayers(view, logos)
+	layers, err := renderLayers(view, logos, pal)
 	if err != nil {
 		return fmt.Errorf("layers from %s: %w", cataloguePath, err)
 	}

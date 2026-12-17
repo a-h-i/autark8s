@@ -81,6 +81,9 @@ Thumbs.db
 # Downloads autark8s-check caches: kubeconform's schemas, OpenTofu's providers
 .cache/
 
+# npm packages: `mise run setup` installs them.
+node_modules/
+
 # Built by `mise run collection-build`.
 dist/
 

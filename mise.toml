@@ -7,7 +7,7 @@ include = ["./autark8s-tools/mise.toml"]
 _.path = ["{{config_root}}/autark8s-tools/bin"]
 
 [tools]
-# node runs Renovate for scripts/outdated.
+# node runs Renovate for scripts/outdated, and its npm installs what scripts/diagrams pins.
 node = "24.24.0"
 # jq shapes Renovate's report in scripts/outdated.
 jq = "1.8.2"
@@ -95,6 +95,7 @@ run = "scripts/scan-cluster-images"
 
 [tasks.diagrams]
 description = "Generate the README's architecture diagrams"
+depends = ["setup"]
 dir = "scripts/diagrams"
 run = "go run . --root ../.."
 
@@ -225,7 +226,7 @@ run = "ansible-galaxy collection build ansible/ansible_collections/autark8s/host
 # The `mise install` and entering hooks run it, and each task that reads what it installs depends on it.
 [tasks.setup]
 description = "Install the checkout's dependencies, or restore them from mise's cache"
-depends = ["ansible-deps"]
+depends = ["ansible-deps", "diagrams-deps"]
 
 # `mise run ansible-deps`: the Ansible collections pinned in ansible/requirements.yml.
 # Every checkout with the same pins gets what one run stores, so a run is alone in its checkout and --force takes nothing as installed.
@@ -244,6 +245,16 @@ run = [
   "rmdir ansible/collections/new",
 ]
 
+# `mise run diagrams-deps`: the npm packages scripts/diagrams/package-lock.json pins, which the diagram generator reads.
+[tasks.diagrams-deps]
+description = "Install the npm packages the diagram generator reads"
+dir = "scripts/diagrams"
+sources = ["package.json", "package-lock.json"]
+outputs = ["node_modules"]
+cache = { enabled = true }
+lock = "{{ config_root }}/scripts/diagrams/node_modules"
+run = "npm ci --ignore-scripts --no-audit --no-fund"
+
 # What CI runs, and what the git pre-push hook runs on the tip of each pushed ref
 # (scripts/pre-push). The two run in parallel: the script tests work on
 # fixtures, never on the real tree.
@@ -255,10 +266,10 @@ run = [{ tasks = ["check", "test", "test-go", "test-python"] }]
 # Entering the repo in a shell with `mise activate` installs the git pre-commit
 # and pre-push hooks, unless they are there already. A different existing hook
 # is moved to <hook>.old.
-# Entering the repo and `mise install` both run `setup`, once no tool is missing; entering, only when the collections are missing or older than their pins.
+# Entering the repo and `mise install` both run `setup`, once no tool is missing; entering, only when the collections or the npm packages are missing or older than their pins.
 # In CI only the tasks that depend on `setup` run it: most jobs need none of it.
 [hooks]
-enter = '"$MISE_PROJECT_ROOT/scripts/pre-commit" --install && "$MISE_PROJECT_ROOT/scripts/pre-push" --install && { { [ -d ansible/collections/ansible_collections ] && ! [ ansible/requirements.yml -nt ansible/collections/ansible_collections ]; } || ! mise install --dry-run-code >/dev/null 2>&1 || mise run setup; }'
+enter = '"$MISE_PROJECT_ROOT/scripts/pre-commit" --install && "$MISE_PROJECT_ROOT/scripts/pre-push" --install && { { [ -d ansible/collections/ansible_collections ] && ! [ ansible/requirements.yml -nt ansible/collections/ansible_collections ] && [ -d scripts/diagrams/node_modules ] && ! [ scripts/diagrams/package-lock.json -nt scripts/diagrams/node_modules ]; } || ! mise install --dry-run-code >/dev/null 2>&1 || mise run setup; }'
 postinstall = '[ -n "${CI:-}" ] || ! mise install --dry-run-code >/dev/null 2>&1 || mise run setup'
 
 [settings]

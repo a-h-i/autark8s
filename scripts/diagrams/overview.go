@@ -138,7 +138,7 @@ func shortLabel(label string) string {
 }
 
 // renderOverview draws the hosts, and each cluster as bands across the hosts it runs on.
-func renderOverview(cfg OverviewConfig, t Topology) ([]byte, error) {
+func renderOverview(cfg OverviewConfig, t Topology, pal palette) ([]byte, error) {
 	if len(t.Hosts) == 0 || len(t.Clusters) == 0 {
 		return nil, fmt.Errorf("the topology has no hosts or no clusters")
 	}
@@ -155,7 +155,7 @@ func renderOverview(cfg OverviewConfig, t Topology) ([]byte, error) {
 	hostX := func(i int) float64 { return margin + float64(i)*(hostWidth+hostGap) }
 
 	bottom := hostsTop + hostHead + float64(len(t.Clusters))*(bandHeight+bandGap) + 2
-	c := newCanvas(bottom+100, cfg.Title, describe(cfg.Description, len(t.Hosts), len(t.Clusters)))
+	c := newCanvas(pal, bottom+100, cfg.Title, describe(cfg.Description, len(t.Hosts), len(t.Clusters)))
 
 	c.rect(margin, margin, contentWidth, 66, 8, 1, "", paint{fill: roleElevated, stroke: roleAccent})
 	c.text(40, 48, cfg.Repository.Title, textOpts{size: 17, weight: 600, fill: roleText})

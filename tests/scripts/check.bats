@@ -2193,6 +2193,15 @@ diagrams_tree() {
   [[ "$output" != *"architecture-layers.svg"* ]]
 }
 
+@test "diagrams fails without the brand package, names the command, and installs nothing" {
+  diagrams_tree
+  rm -r "$fx/scripts/diagrams/node_modules"
+  run autark8s_check --root "$fx" --only diagrams
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"the brand package is not installed; run \`mise run setup\`"* ]]
+  [ ! -e "$fx/scripts/diagrams/node_modules" ]
+}
+
 @test "diagrams fails when a cluster has no caption" {
   diagrams_tree
   yq -i 'del(.overview.captions.ci)' "$fx/scripts/diagrams/diagrams.yaml"

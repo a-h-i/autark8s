@@ -32,7 +32,7 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /tmp/mise-tasks
-          key: mise-tasks-${{ hashFiles('mise.toml', 'mise.lock', 'ansible/requirements.yml') }}
+          key: mise-tasks-${{ hashFiles('mise.toml', 'mise.lock', 'ansible/requirements.yml', 'scripts/diagrams/package-lock.json') }}
       # The static checks and the script tests, in parallel. The Go tests run in
       # the go-unit workflow, the Python unit tests in the python-unit workflow.
       - name: Static checks and script tests

@@ -55,7 +55,7 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /tmp/mise-tasks
-          key: mise-tasks-macos-${{ hashFiles('mise.toml', 'mise.lock', 'ansible/requirements.yml') }}
+          key: mise-tasks-macos-${{ hashFiles('mise.toml', 'mise.lock', 'ansible/requirements.yml', 'scripts/diagrams/package-lock.json') }}
       # The tests of decrypted files keep them where an adopter's Mac does.
       - name: The RAM disk
         run: autark8s-tools/bin/autark8s-ramdisk
