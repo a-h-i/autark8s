@@ -8,7 +8,7 @@ A machine for autark8s itself needs what a project's `repo` role needs ([setting
 
 - **podman or Docker,** for the `talos-validate` check, which runs kube-apiserver in a container. The doctor doesn't check for it.
 - **The dependencies that are not tools:** `mise run setup` installs the Ansible collections that `ansible-lint` and the tests read, into `ansible/collections/`.
-  - `mise install` runs it, and so does entering the repo in a shell with `mise activate`. The tasks that read the collections, such as `check`, `test` and `format`, depend on it, so a checkout where neither happened works too.
+  - `mise install` runs it, and so does entering the repo in a shell with `mise activate`, when the collections are missing or older than `ansible/requirements.yml`. The tasks that read the collections, such as `check`, `test` and `format`, depend on it, so a checkout where neither happened works too.
   - mise's [task cache](https://mise.jdx.dev/tasks/caching.html) keeps what it installed: another checkout with the same pins, `mise.toml` and tool versions gets a copy in under a second, with no download.
   - To add a dependency, give it a task in [mise.toml](mise.toml) like `ansible-deps`, with its lockfile as `sources`, the folder it fills as `outputs` and `cache = { enabled = true }`, and name the task in the `depends` of `setup`.
 - **The hooks:** entering the repo in a shell with `mise activate` installs the pre-commit and pre-push hooks. A different existing hook is moved to `<hook>.old`.
