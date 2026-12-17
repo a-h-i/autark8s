@@ -129,7 +129,7 @@ func rpFilter(t *testing.T, iface string) string {
 }
 
 // TestANamespaceFiltersByReversePathLooselyWhereItTookStrictDefaults starts from the defaults a new network namespace
-// takes from AlmaLinux's workstation, which filter strictly.
+// takes from a workstation whose own filter strictly.
 func TestANamespaceFiltersByReversePathLooselyWhereItTookStrictDefaults(t *testing.T) {
 	if !inNamespace(t) {
 		return

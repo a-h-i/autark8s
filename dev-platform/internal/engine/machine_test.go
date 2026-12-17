@@ -191,7 +191,7 @@ func TestResetFailsWithoutAQMPSocketWhereShutdownHasNothingToDo(t *testing.T) {
 	}
 }
 
-// The stubs print lines of what QEMU 11.1 and AlmaLinux's qemu-kvm 10.1 print of their devices.
+// The stubs print lines of what QEMU 11.1, and a qemu-kvm 10.1 built without NVMe, print of their devices.
 func TestDriveTypesAreThoseTheFirstQEMUInstalledMakes(t *testing.T) {
 	dir := t.TempDir()
 	full, trimmed, none, missing := filepath.Join(dir, "full"), filepath.Join(dir, "trimmed"), filepath.Join(dir, "none"), filepath.Join(dir, "missing")

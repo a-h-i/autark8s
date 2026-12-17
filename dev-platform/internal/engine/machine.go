@@ -209,7 +209,7 @@ type Image struct {
 // Systemd runs VMs as transient units of the user's systemd session, with the workstation's QEMU.
 type Systemd struct{}
 
-// qemuPrograms is QEMU as Fedora, Debian and Ubuntu, and then as AlmaLinux, installs it; the first one found runs.
+// qemuPrograms are the paths distributions install QEMU at, the usual one first; the first one found runs.
 var qemuPrograms = []string{"qemu-system-x86_64", "/usr/libexec/qemu-kvm"}
 
 // qemuProgram is the path of the QEMU that runs the VMs.
