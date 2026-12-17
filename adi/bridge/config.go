@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/miekg/dns"
 	"google.golang.org/protobuf/types/known/structpb"
 	"gopkg.in/yaml.v3"
 
@@ -117,4 +118,7 @@ func (f Files) tsigSecret(provider string) (string, error) {
 
 func canonicalName(name string) string { return strings.ToLower(strings.TrimSuffix(name, ".")) }
 
-func inZone(name, zone string) bool { return name == zone || strings.HasSuffix(name, "."+zone) }
+// inZone compares labels. A name with an escaped character is in no zone, as ADI has none.
+func inZone(name, zone string) bool {
+	return !strings.Contains(name, `\`) && dns.IsSubDomain(dns.Fqdn(zone), dns.Fqdn(name))
+}
