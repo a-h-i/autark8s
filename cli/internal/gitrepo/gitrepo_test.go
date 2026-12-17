@@ -112,6 +112,16 @@ func TestFluxLinesNeedsAKeyForAnyHostButGitHub(t *testing.T) {
 	}
 }
 
+func TestFluxLinesRefusesAKeyTypeFluxCannotRead(t *testing.T) {
+	u := parse(t, "ssh://git@git.example.com/o/p")
+	good := "git.example.com " + newKey(t, 1).text()
+	for _, line := range []string{"git.example.com ssh-mldsa44-ed25519 AAAA", "@cert-authority other.example.com ssh-mldsa44-ed25519 AAAA"} {
+		if _, err := FluxLines(u, []string{good, line}); err == nil || !strings.Contains(err.Error(), "known_hosts line 2: Flux can't read a key of the type ssh-mldsa44-ed25519") {
+			t.Errorf("%s: %v", line, err)
+		}
+	}
+}
+
 func TestUpdateChangesOnlyTheHostsLines(t *testing.T) {
 	old, kept, added := newKey(t, 1), newKey(t, 2), newKey(t, 3)
 	u := parse(t, "ssh://git@git.example.com/o/p")
@@ -152,7 +162,7 @@ func TestFetchKeysAsksGitHubsAPIAndAnyOtherHostItself(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	bin, calls := t.TempDir(), filepath.Join(t.TempDir(), "calls")
-	scan := "#!/bin/sh\necho \"$*\" >" + calls + "\ncase \"$*\" in *silent*) exit 0 ;; esac\necho '# banner'\necho '[git.example.com]:2222 " + a.text() + "'\n"
+	scan := "#!/bin/sh\necho \"$*\" >" + calls + "\ncase \"$*\" in *silent*) exit 0 ;; esac\necho '# banner'\necho '[git.example.com]:2222 ssh-mldsa44-ed25519 AAAA'\necho '[git.example.com]:2222 " + a.text() + "'\n"
 	if err := os.WriteFile(filepath.Join(bin, "ssh-keyscan"), []byte(scan), 0o755); err != nil {
 		t.Fatal(err)
 	}

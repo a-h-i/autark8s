@@ -95,7 +95,7 @@ Flux syncs every cluster from `repo.url` in [`autark8s.yaml`](topology.md#autark
 autark8s repo set ssh://git@git.example.com:2222/org/project
 ```
 
-- **It writes `repo.url` and the host's SSH keys,** `repo.known_hosts`, after it shows the keys' fingerprints and asks. Compare them with the ones the host's admin publishes: `ssh-keyscan` can't tell the host from something that answers in its place. GitHub's keys come from GitHub's API over HTTPS.
+- **It writes `repo.url` and the host's SSH keys,** `repo.known_hosts`, after it shows the keys' fingerprints and asks. Compare them with the ones the host's admin publishes: `ssh-keyscan` can't tell the host from something that answers in its place. GitHub's keys come from GitHub's API over HTTPS. It takes only Ed25519, ECDSA and RSA keys, the types Flux reads.
 - **Without a URL,** it takes the one of the git remote `origin`, or of the remote the branch follows. It doesn't take an HTTPS remote, because the deploy key is an SSH key.
 - **It renders `settings/repo-vars.yaml`,** as `autark8s cluster sync` does: `REPO_SYNC_URL`, the URL itself, and `REPO_URL`, its HTTPS form, which [image automation](../capabilities/image-automation.md) pushes to. Don't edit the file by hand.
 

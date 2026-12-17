@@ -30,6 +30,10 @@ func GitHubLines() []string {
 	return slices.DeleteFunc(strings.Split(strings.TrimSpace(gitHubKnownHosts), "\n"), func(l string) bool { return strings.HasPrefix(l, "#") })
 }
 
+// fluxKeyTypes are the host key types the SSH library of every Flux the platform has shipped reads. One line of another
+// type makes Flux refuse all of known_hosts.
+var fluxKeyTypes = []string{ssh.KeyAlgoED25519, ssh.KeyAlgoECDSA256, ssh.KeyAlgoECDSA384, ssh.KeyAlgoECDSA521, ssh.KeyAlgoRSA}
+
 // Key is an SSH host key.
 type Key struct{ ssh.PublicKey }
 
@@ -107,6 +111,11 @@ func FluxLines(u URL, lines []string) ([]string, error) {
 	if !u.SSH {
 		return nil, nil
 	}
+	for i, line := range lines {
+		if err := fluxReads(line); err != nil {
+			return nil, fmt.Errorf("known_hosts line %d: %w", i+1, err)
+		}
+	}
 	keys, err := KeysFor(u, lines)
 	switch {
 	case err != nil:
@@ -119,7 +128,19 @@ func FluxLines(u URL, lines []string) ([]string, error) {
 	return nil, fmt.Errorf("%w for %s", ErrNoKeys, u.KnownHostsName())
 }
 
-// FetchKeys asks for the host's keys: GitHub's from its API over HTTPS, any other's from the host itself with ssh-keyscan,
+// fluxReads fails when the known_hosts line holds a key of a type Flux can't read.
+func fluxReads(line string) error {
+	fields := strings.Fields(line)
+	if len(fields) > 0 && strings.HasPrefix(fields[0], "@") {
+		fields = fields[1:]
+	}
+	if len(fields) < 3 || strings.HasPrefix(fields[0], "#") || slices.Contains(fluxKeyTypes, fields[1]) {
+		return nil
+	}
+	return fmt.Errorf("Flux can't read a key of the type %s: take the line out", fields[1])
+}
+
+// FetchKeys asks for the host's keys of the types Flux reads: GitHub's from its API over HTTPS, any other's from the host itself with ssh-keyscan,
 // which proves nothing about who answered.
 func FetchKeys(ctx context.Context, env tool.Env, github update.GitHub, u URL) ([]Key, error) {
 	var texts []string
@@ -142,6 +163,9 @@ func FetchKeys(ctx context.Context, env tool.Env, github update.GitHub, u URL) (
 	}
 	var keys []Key
 	for _, text := range texts {
+		if kind, _, _ := strings.Cut(text, " "); !slices.Contains(fluxKeyTypes, kind) {
+			continue
+		}
 		key, err := parseKey(text)
 		if err != nil {
 			return nil, fmt.Errorf("%s answered with a host key that can't be read: %w", u.KnownHostsName(), err)
@@ -151,7 +175,7 @@ func FetchKeys(ctx context.Context, env tool.Env, github update.GitHub, u URL) (
 		}
 	}
 	if len(keys) == 0 {
-		return nil, fmt.Errorf("%s answered with no host key", u.KnownHostsName())
+		return nil, fmt.Errorf("%s answered with no host key of a type Flux reads", u.KnownHostsName())
 	}
 	slices.SortFunc(keys, func(a, b Key) int { return strings.Compare(a.text(), b.text()) })
 	return keys, nil
