@@ -6,7 +6,8 @@
 # Downloaded providers are cached in $TF_PLUGIN_CACHE_DIR, or else the checked tree's .cache/tofu-providers, so a
 # later run downloads none: delete the folder to fetch them again. OpenTofu locks the cache, so runs may share it.
 
-# Every root module in tofu/clusters/ passes `tofu validate`. Passes when there are none.
+# Every root module in tofu/clusters/ passes `tofu validate`. Passes when there are none. It catches a root that
+# passes a module an input it doesn't take, not a provider wired to the wrong host.
 check_tofu_validate() {
   local d out data cache=${TF_PLUGIN_CACHE_DIR:-$REPO_ROOT/.cache/tofu-providers} bad=0
   mkdir -p -- "$cache" || return 1
