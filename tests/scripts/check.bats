@@ -2038,6 +2038,18 @@ adi_proto_tree() {
   }
 }
 
+@test "adi-proto writes nothing to the home folder" {
+  adi_proto_tree
+  mkdir "$BATS_TEST_TMPDIR/home"
+  chmod 555 "$BATS_TEST_TMPDIR/home"
+  unset XDG_CACHE_HOME BUF_CACHE_DIR
+  HOME=$BATS_TEST_TMPDIR/home run autark8s_check --root "$fx" --only adi-proto
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [ -z "$(ls -A "$BATS_TEST_TMPDIR/home")" ]
+}
+
 @test "adi-proto fails when the schema changed, and for a generated file that is missing or left over" {
   adi_proto_tree
   sed 's/string name_prefix = 2;/string prefix = 2;/' "$repo/$adi_go/adi.proto" >"$fx/$adi_go/adi.proto"

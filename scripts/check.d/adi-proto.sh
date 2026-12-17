@@ -12,7 +12,7 @@ check_adi_proto() {
   tmp=$(mktemp -d)
   # shellcheck disable=SC2064
   trap "rm -rf '$tmp'" RETURN
-  if ! out=$(cd "$dir" && buf generate --output "$tmp" 2>&1); then
+  if ! out=$(cd "$dir" && BUF_CACHE_DIR=$tmp/cache buf generate --output "$tmp" 2>&1); then
     echo "adi/proto: buf failed"
     sed 's/^/  /' <<<"$out"
     return 1
