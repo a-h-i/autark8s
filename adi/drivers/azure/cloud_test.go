@@ -203,7 +203,7 @@ func (c *cloud) recordsServer() dnsfake.RecordSetsServer {
 			for key := range c.zones[zone] {
 				sibling, siblingKind, _ := strings.Cut(key, "/")
 				if status == 0 && sibling == name && siblingKind != string(kind) && (siblingKind == "CNAME" || kind == armdns.RecordTypeCNAME) {
-					status, code = http.StatusBadRequest, "BadRequest"
+					status, code = http.StatusConflict, "Conflict"
 				}
 			}
 			if status != 0 {
