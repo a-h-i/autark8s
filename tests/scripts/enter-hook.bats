@@ -27,10 +27,10 @@ STUB
   touch -t 202601020000 "$co/ansible/collections/ansible_collections"
 }
 
-# enter: what a shell with mise activated runs at its first prompt in the checkout; prints only what the hook printed.
+# enter: what a shell with mise activated runs at its first prompt in the checkout, without the shell code mise prints.
 enter() {
   (cd "$co" && env -u MISE_NO_HOOKS -u __MISE_SESSION -u __MISE_DIFF MISE_TRUSTED_CONFIG_PATHS="$co" MISE_STATE_DIR="$BATS_TEST_TMPDIR/state" \
-    MISE_CONFIG_DIR="$BATS_TEST_TMPDIR/config" MISE_STATUS_MESSAGE_MISSING_TOOLS=never "$real_mise" hook-env -s bash 2>&1 >/dev/null)
+    MISE_CONFIG_DIR="$BATS_TEST_TMPDIR/config" MISE_STATUS_MESSAGE_MISSING_TOOLS=never "$real_mise" hook-env -s bash >/dev/null)
 }
 
 @test "entering with the collections newer than their pins starts no mise and prints nothing" {
