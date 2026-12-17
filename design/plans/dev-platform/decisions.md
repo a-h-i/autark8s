@@ -588,7 +588,7 @@ From the nightly security audit of 2026-12-11. Each was recorded as known and le
 
 ### A server is ordered from a buyer's description, and autark8s probes it
 
-- **Decided (Ahmed):** `server create` takes the server's hardware from a description file, written as a buyer would order it: CPUs, memory, and each drive by kind (`nvme`, `ssd`, `hdd`) and capacity. No model, no serial and no MAC address: the engine makes them, as a provider's hardware comes with its own. (2026-12-17)
+- **Decided (Ahmed):** `server create` takes the server's hardware from a description file, written as a buyer would order it: a CPU by its model, memory in GiB, and each drive by kind (`nvme`, `ssd`, `hdd`) and capacity. No drive model, no serial and no MAC address: the engine makes them, as a provider's hardware comes with its own. (2026-12-17)
   - **The file replaces the `--drive`, `--memory-mib`, `--cpus` and `--mac` flags:** one way to describe a server.
   - **A JSON Schema is published for the file,** and the engine refuses a file that does not follow it.
   - **What an order still chooses stays a flag:** the namespace, the name, the image, the SSH keys, the address and the resolver.
@@ -599,6 +599,11 @@ From the nightly security audit of 2026-12-11. Each was recorded as known and le
   - **What it means for the end-to-end script:** a host's file is made by the probe, and its `storage` names the drives the probe found.
   - **Also gone with it:** trixie's QEMU cannot set an NVMe drive's model; with no model to set, that limit does not matter.
 - **Kept:** a server's drives and uplink keep the serials and the MAC address the engine made for as long as the server exists, so a host's probed names hold across stops, starts and resets.
+- **Decided (Ahmed):** memory is 4, 8, 16 or 32, a number of GiB. (2026-12-17)
+  - **Why 4 at the least:** a smaller server does not work as an autark8s host, whose nodes are VMs; a control plane alone needs 6 GiB or more, beyond what the host itself takes.
+- **Decided (Ahmed):** a CPU is named by its model, such as an i7-6700 or a Ryzen, from a table the engine holds: the model's name, its cores and its threads for each core. The server shows that name and that layout, and its features stay the workstation's. A model the table lacks is refused. (2026-12-17)
+  - **Why the layout:** it is what autark8s reads. A host file's CPU lists come from the server's CPU numbers, and the nodes' pinning from those lists, so a fixture can test pinning on cores with two threads.
+  - **Rejected, the model's own features:** QEMU can hide what an older model lacks, and refuses a model the workstation cannot give. Nothing in autark8s reads a CPU's features or its vendor (searched 2026-12-17), so it would test the guest's system and not autark8s. A model of the other vendor has none of the workstation's virtualisation, so such a server could not run its nodes.
 - **Later (Ahmed):** a catalogue of ready-made descriptions, as a provider has server types.
 - **Rejected:** the engine refusing or dropping a model where QEMU cannot set one, and the package requiring a newer QEMU from backports: both keep an option no adopter has.
 
