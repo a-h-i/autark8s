@@ -11,3 +11,7 @@ paths:
   .github/workflows/adi-live-rfc2136.yaml:
     ignore:
       - 'unexpected key "queue" for "concurrency" section'
+  .github/workflows/adi-live-route53.yaml:
+    ignore:
+      # GitHub's syntax has `queue`; actionlint does not know it.
+      - 'unexpected key "queue" for "concurrency" section'

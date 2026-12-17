@@ -106,10 +106,33 @@ It writes to any DNS server that takes dynamic updates signed with a TSIG key, s
 - **A NOTAUTH with no signature is settled by one more query.** Knot and PowerDNS give it for a zone they don't serve and for a key they don't take. The driver asks for the zone's SOA record with no key. It fails with not-found only when the server answers, for a zone above, that the name has none, and with unauthenticated otherwise. For a zone with no parent on that server, the message names both causes.
 - **It neither lists nor writes the records a server makes itself** when it signs a zone, such as RRSIG and DNSKEY, or ZONEMD, its digest of the zone.
 
+## The Route 53 driver
+
+| Key                       | In          | What                                                                                                                                       |
+| ------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `region`                  | settings    | Optional, `us-east-1` unless it is set. Route 53 is global: the region picks the AWS partition, such as China's, and where a role is taken |
+| `access_key_id`           | credentials | An IAM user's access key                                                                                                                   |
+| `secret_access_key`       | credentials | Its secret                                                                                                                                 |
+| `role_arn`                | credentials | In place of the access key: the role to take                                                                                               |
+| `web_identity_token_file` | credentials | With `role_arn`: the path of an OIDC token the role trusts, read on each login                                                             |
+
+- **It declares** `zones`, `writer-grants` and `atomic-batch`.
+- **Its credentials need,** on every hosted zone: `route53:ListHostedZonesByName`, `route53:GetHostedZone`, `route53:CreateHostedZone`, `route53:DeleteHostedZone`, `route53:ListResourceRecordSets` and `route53:ChangeResourceRecordSets`. For writer grants also, on every user: `iam:ListUsers`, `iam:GetUser`, `iam:ListUserPolicies`, `iam:GetUserPolicy`, `iam:PutUserPolicy` and `iam:DeleteUserPolicy`.
+- **A zone is the public hosted zone of its name.** Route 53 lets an account have several: every operation on such a name fails with a conflict that names their ids. Private hosted zones are not seen.
+- **Two calls that make one zone at once** leave one: each looks again after it has made its zone, and deletes its own when the other's is to stay. That check can take 5 seconds.
+- **A batch is one Route 53 request,** made as a whole or not at all. Route 53 takes 1,000 records and 32,000 characters of values at once, with the sets a batch replaces counted too: a larger batch fails with invalid-argument, and the caller sends fewer changes at a time.
+- **A change is done when Route 53 has accepted it.** Its name servers have it within about a minute; the driver does not wait for that.
+- **A writer is an IAM user,** and its principal the user's whole ARN. A role's is refused.
+- **A writer grant** is an inline policy on the user, `autark8s-dns-route53-<zone id>`, which lets it list and change the records of that zone. The driver lists and revokes no other policy. Where the user has the very same policy under another name, the grant succeeds and that policy stays theirs.
+- **A writer sees the names of every zone in the account:** AWS can't limit `ListHostedZonesByName`.
+- **A writer has room for 7 zones,** less what its other inline policies take: IAM allows a user 2,048 characters of them.
+- **Revoke a zone's grants before you delete the zone.** Without the zone the driver can't name its policies, and they go on taking room.
+- **Route 53's limits are per account:** [10 requests and 100 changed records a second](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/throttling-api-requests.html), with room for bursts. Over one, the driver tries again while the operation's time limit allows it, and fails with unavailable otherwise.
+
 ## Change it
 
 - **After a change to the schema,** run `mise run adi-proto` and commit what it generates. The `adi-proto` check fails on generated code that is out of date.
-- **Tests:** `mise run test-go` and `mise run lint-go` cover every module. The Azure tests run on the Azure SDK's fake servers, the Google ones on a fake of its API, and the RFC 2136 ones on a fake server in the test's own process; only the live tests reach a provider, or BIND.
+- **Tests:** `mise run test-go` and `mise run lint-go` cover every module. The Azure tests run on the Azure SDK's fake servers, the Google ones on a fake of its API, the RFC 2136 ones on a fake server in the test's own process, and the Route 53 ones on a fake of AWS's HTTP APIs; only the live tests reach a provider, or BIND.
 - **Azure's live test** runs the conformance test on a zone `adi-live-<time>-<random>.invalid` that it makes at Azure and deletes, after deleting any such zone older than an hour that a killed run left, logs what each operation takes, and fails where Azure answers an error other than its fake does. It can't show how long a new role assignment takes to work, only how long until Azure lists it. It runs only with `ADI_AZURE_LIVE=1`:
 
   ```sh
@@ -127,6 +150,15 @@ It writes to any DNS server that takes dynamic updates signed with a TSIG key, s
   ```
 
   Set `GCP_PROJECT_ID`, `GCP_WORKLOAD_IDENTITY_PROVIDER` (`projects/<number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>`), `ADI_GOOGLE_TOKEN_FILE` (an OIDC token that provider trusts) and `ADI_GOOGLE_WRITER` (a service account's email). The [adi-live-google](../.github/workflows/adi-live-google.yaml) workflow runs it when the schema, the SDK or this driver changes, with GitHub's OIDC token, whose subject ends in `environment:adi-live-gcp`. The sandbox's provider takes only tokens of this repository.
+
+- **Route 53's live test** does the same on zones and IAM users named `adi-live-<time>-<random>`, the users under the path `/adi-live/`, writes records with a writer's own access key, whose only right is the grant, and makes and deletes a set of each type the conformance test leaves out, sending each batch twice. It runs only with `ADI_ROUTE53_LIVE=1`:
+
+  ```sh
+  cd adi/drivers/route53
+  ADI_ROUTE53_LIVE=1 go test -count=1 -timeout 40m -run '^TestLive$' -v .
+  ```
+
+  Set `AWS_REGION`, and either `AWS_ROLE_ARN` and `AWS_WEB_IDENTITY_TOKEN_FILE` or `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. Besides the driver's rights it needs, on `user/adi-live/*`, `iam:CreateUser`, `iam:DeleteUser`, `iam:CreateAccessKey`, `iam:ListAccessKeys` and `iam:DeleteAccessKey`. The [adi-live-route53](../.github/workflows/adi-live-route53.yaml) workflow runs it, with GitHub's OIDC token, whose audience is `sts.amazonaws.com` and whose subject, which the role trusts, is `repo:a-h-i@26918344/autark8s@1476631536:environment:adi-live-aws`.
 
 - **The RFC 2136 driver's live test** runs the conformance test on BIND, on a plain zone and a signed one, and fails where BIND refuses a request in another way than the fake does. `adi/drivers/rfc2136/live-bind` starts BIND in a container, makes the zones and the keys for the run, and removes all of it. The [adi-live-rfc2136](../.github/workflows/adi-live-rfc2136.yaml) workflow runs it when the schema, the SDK or this driver changes.
 
