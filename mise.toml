@@ -88,6 +88,11 @@ exit "$failed"
 description = "Build every image under images/ and scan it with trivy"
 run = "scripts/scan-image"
 
+# `mise run scan-cluster-images`: the container images the clusters run. Fails when a newer image clears a critical finding.
+[tasks.scan-cluster-images]
+description = "Scan the container images the clusters run with trivy"
+run = "scripts/scan-cluster-images"
+
 [tasks.diagrams]
 description = "Generate the README's architecture diagrams"
 dir = "scripts/diagrams"
