@@ -10,10 +10,12 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 
@@ -60,6 +62,29 @@ type Plan struct {
 	list string
 }
 
+// CheckRepoVars fails when the project's repo-vars.yaml holds a key that writing it from the repo block would lose.
+func CheckRepoVars(root string) error {
+	raw, err := os.ReadFile(filepath.Join(root, RepoVars))
+	if os.IsNotExist(err) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	var m struct {
+		Data map[string]any `yaml:"data"`
+	}
+	if err := yaml.Unmarshal(raw, &m); err != nil {
+		return fmt.Errorf("%s: %w", RepoVars, err)
+	}
+	delete(m.Data, "REPO_URL")
+	delete(m.Data, "REPO_SYNC_URL")
+	if len(m.Data) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%s is written from repo.url in %s, which would lose %s: move an IMAGE_AUTOMATION_ key to kubernetes/settings/image-automation-vars.yaml, and any other to a settings file of yours",
+		RepoVars, project.File, strings.Join(slices.Sorted(maps.Keys(m.Data)), ", "))
+}
+
 // RepoVars is the settings file rendered from the project file's repo block.
 const RepoVars = "kubernetes/settings/repo-vars.yaml"
 
@@ -70,6 +95,9 @@ func ForRepo(root string) (Plan, error) {
 }
 
 func (p *Plan) compareRepo() error {
+	if err := CheckRepoVars(p.root); err != nil {
+		return err
+	}
 	repo, err := project.ReadRepo(p.root)
 	if err != nil {
 		return err

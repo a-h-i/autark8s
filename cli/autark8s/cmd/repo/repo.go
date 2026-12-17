@@ -49,6 +49,9 @@ func showKeys(cmd *cobra.Command, title string, keys []gitrepo.Key) {
 
 // write makes repo of the project file r, with the settings file rendered from it, once the person agrees.
 func write(cmd *cobra.Command, session *interact.Session, root string, r project.Repo) error {
+	if err := entail.CheckRepoVars(root); err != nil {
+		return err
+	}
 	if apply, _ := cmd.Flags().GetBool("apply"); !apply && !session.Terminal() {
 		fmt.Fprintln(cmd.ErrOrStderr(), "dry run: nothing changed; pass --apply to make the change")
 		return nil

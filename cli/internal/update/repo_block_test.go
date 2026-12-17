@@ -5,10 +5,13 @@
 package update_test
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
 const (
@@ -71,16 +74,35 @@ func TestTheUpdateMovesTheImageAutomationsSettings(t *testing.T) {
 	autark8s(t, "--project", root, "cluster", "sync", "a", "--check")
 }
 
-func TestTheUpdateLeavesARepositoryItHasNoPlaceFor(t *testing.T) {
-	for says, data := range map[string][]string{
-		"move MY_VAR to another settings file": {"REPO_SYNC_URL: ssh://git@github.com/o/p", "MY_VAR: x"},
-		"its REPO_SYNC_URL is not ssh://":      {"REPO_SYNC_URL: git@github.com:o/p"},
+func TestTheUpdateKeepsARepositoryItHasNoPlaceFor(t *testing.T) {
+	const sync, push = "REPO_SYNC_URL: ssh://git@github.com/o/p", "REPO_URL: https://push.example.com/o/p.git"
+	for name, tc := range map[string]struct {
+		data       []string
+		says       string
+		automation string
+	}{
+		"another key":                         {[]string{sync, "MY_VAR: x"}, "move MY_VAR to another settings file", ""},
+		"another key beside the automation's": {[]string{sync, push, "IMAGE_AUTOMATION_BRANCH: deploy", "MY_VAR: x"}, "move MY_VAR to another settings file", "  IMAGE_AUTOMATION_BRANCH: deploy\n  IMAGE_AUTOMATION_REPO_URL: https://push.example.com/o/p.git\n"},
+		"a URL Flux can't use":                {[]string{"REPO_SYNC_URL: git@github.com:o/p.git", "REPO_URL: https://github.com/o/p"}, "its REPO_SYNC_URL is not ssh://", ""},
+		"such a URL, and another to push to":  {[]string{"REPO_SYNC_URL: git@github.com:o/p.git", push}, "its REPO_SYNC_URL is not ssh://", "  IMAGE_AUTOMATION_REPO_URL: https://push.example.com/o/p.git\n"},
 	} {
-		root := v010Repo(t, data...)
-		before := read(t, root, repoVarsPath)
+		root := v010Repo(t, tc.data...)
 		out := toV020(t, root)
-		if !strings.Contains(out, "left "+repoVarsPath+" as it is: "+says) || read(t, root, repoVarsPath) != before || strings.Contains(read(t, root, "autark8s.yaml"), "\nrepo:") {
-			t.Errorf("%s: said\n%s", says, out)
+		if !strings.Contains(out, "kept "+repoVarsPath+": "+tc.says) || strings.Contains(read(t, root, "autark8s.yaml"), "\nrepo:") {
+			t.Errorf("%s: said\n%s", name, out)
+		}
+		for _, line := range tc.data {
+			if kept := strings.Contains(read(t, root, repoVarsPath), line); kept == strings.HasPrefix(line, "IMAGE_AUTOMATION_") {
+				t.Errorf("%s: %s kept %v", name, line, kept)
+			}
+		}
+		if _, err := os.Stat(filepath.Join(root, automationPath)); tc.automation == "" && err == nil {
+			t.Errorf("%s: wrote image automation settings", name)
+		} else if tc.automation != "" && !strings.Contains(read(t, root, automationPath), tc.automation) {
+			t.Errorf("%s: moved\n%s", name, read(t, root, automationPath))
+		}
+		if res, err := (update.RepoBlock{}).Apply(update.Env{Root: root, Out: io.Discard}); err != nil || len(res) > 0 {
+			t.Errorf("%s: a second run changed %v, %v", name, res, err)
 		}
 	}
 }

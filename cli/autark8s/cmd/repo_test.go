@@ -75,6 +75,21 @@ func TestRepoSetWritesOnlyOnceAgreedTo(t *testing.T) {
 	}
 }
 
+func TestRepoSetKeepsSettingsItHasNoPlaceFor(t *testing.T) {
+	root := repoProject(t, forgeKey)
+	file := filepath.Join(root, "kubernetes/settings/repo-vars.yaml")
+	const vars = "data:\n  REPO_SYNC_URL: x\n  MY_VAR: x\n  IMAGE_AUTOMATION_BRANCH: deploy\n"
+	writeFile(t, file, vars)
+	before := projectFile(t, root)
+	_, err := run(t, "--project", root, "repo", "set", forge, "--apply")
+	if err == nil || !strings.Contains(err.Error(), "would lose IMAGE_AUTOMATION_BRANCH, MY_VAR") {
+		t.Errorf("got %v", err)
+	}
+	if raw, _ := os.ReadFile(file); string(raw) != vars || projectFile(t, root) != before {
+		t.Errorf("changed the project:\n%s", raw)
+	}
+}
+
 func TestRepoSetTakesTheGitRemoteWithoutAURL(t *testing.T) {
 	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
 	root := repoProject(t, forgeKey)
