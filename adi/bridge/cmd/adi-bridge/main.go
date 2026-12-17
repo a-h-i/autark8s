@@ -20,15 +20,14 @@ import (
 	"github.com/a-h-i/autark8s/adi/bridge"
 )
 
-const usage = `usage: adi-bridge webhook --provider <name> [--config <folder>] [--debug]
-       adi-bridge rfc2136 [--config <folder>] [--debug]
-
-  webhook   external-dns's webhook provider, for one provider, on 127.0.0.1:8888
-  rfc2136   the RFC 2136 server for cert-manager's rfc2136 solver, for every provider, on port 5353, UDP and TCP
-
-Both answer /healthz on port 8080. The config folder, /etc/adi-bridge by default, holds bridge.yaml,
-writers/<provider>/<credential> and, for rfc2136, tsig/<provider>.
-`
+const usage = "usage: adi-bridge webhook --provider <name> [--config <folder>] [--debug]\n" +
+	"       adi-bridge rfc2136 [--config <folder>] [--debug]\n" +
+	"\n" +
+	"  webhook   external-dns's webhook provider, for one provider, on 127.0.0.1:8888\n" +
+	"  rfc2136   the RFC 2136 server for cert-manager's rfc2136 solver, for every provider, on port 5353, UDP and TCP\n" +
+	"\n" +
+	"Both answer /healthz on port 8080. The config folder, /etc/adi-bridge by default, holds bridge.yaml,\n" +
+	"writers/<provider>/<credential> and, for rfc2136, tsig/<provider>.\n"
 
 // stopTimeout bounds how long the servers wait for running requests once they are told to stop.
 const stopTimeout = 10 * time.Second

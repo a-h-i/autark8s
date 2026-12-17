@@ -45,13 +45,7 @@ func (e echo) Records(_ context.Context, zone string) ([]*adiv1.RecordSet, error
 
 func (echo) Apply(context.Context, string, []*adiv1.Change) error { return nil }
 
-const echoConfig = `
-providers:
-  main:
-    driver: echo
-    settings: { region: eu, nested: { count: 2 } }
-    zones: [Example.com.]
-`
+const echoConfig = "providers: { main: { driver: echo, settings: { region: eu, nested: { count: 2 } }, zones: [Example.com.] } }"
 
 // install puts drivers on PATH and gives the bridge's files.
 func install(t *testing.T, config string) Files {
@@ -160,7 +154,7 @@ func TestADriverWithoutGRPCRunsForEachCall(t *testing.T) {
 func TestAConfigurationThatCannotWork(t *testing.T) {
 	for _, c := range []struct{ name, config, says string }{
 		{"no provider", "providers: {}", "names no provider"},
-		{"an unknown key", echoConfig + "    zone: x\n", "field zone not found"},
+		{"an unknown key", strings.Replace(echoConfig, "zones", "zone", 1), "field zone not found"},
 		{"no driver", "providers: { main: { zones: [example.com] } }", "it has no driver"},
 		{"no zones", "providers: { main: { driver: echo } }", "it has no zones"},
 		{"a name that is no key's", "providers: { Main: { driver: echo, zones: [example.com] } }", "its name is not lower case"},
