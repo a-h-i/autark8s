@@ -10,7 +10,7 @@
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
-  co=$BATS_TEST_TMPDIR/checkout
+  co=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/checkout
   seen=$BATS_TEST_TMPDIR/seen
   jq=$(command -v jq)
   mkdir -p "$co/scripts" "$co/autark8s-tools/lib" "$BATS_TEST_TMPDIR/bin"

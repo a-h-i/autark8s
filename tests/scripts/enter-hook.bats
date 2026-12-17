@@ -42,6 +42,15 @@ enter() {
   [ ! -e "$calls" ]
 }
 
+# macOS's sh compares whole seconds, and a clone can get its collections from the cache in the second it is made.
+@test "entering with the collections as old as their pins starts no mise" {
+  touch -t 202601010000 "$co/ansible/collections/ansible_collections"
+  run enter
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ ! -e "$calls" ]
+}
+
 @test "entering runs setup when the pins are newer than the collections" {
   touch -t 202601030000 "$co/ansible/requirements.yml"
   run enter
