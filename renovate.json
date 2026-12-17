@@ -181,9 +181,23 @@
         "apiserver_image=(?<depName>registry\\.k8s\\.io/kube-apiserver):(?<currentValue>v[0-9.]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
       ],
       "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "The BIND image the RFC 2136 driver's live test runs",
+      "managerFilePatterns": ["/^adi/drivers/rfc2136/live-bind$/"],
+      "matchStrings": [
+        "image=docker\\.io/(?<depName>internetsystemsconsortium/bind9):(?<currentValue>[0-9.]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker"
     }
   ],
   "packageRules": [
+    {
+      "description": "protoc-gen-go-grpc's releases in grpc/grpc-go are tagged cmd/protoc-gen-go-grpc/vX.Y.Z; the vX.Y.Z tags there are grpc-go's own",
+      "matchDepNames": ["protoc-gen-go-grpc"],
+      "extractVersion": "^cmd/protoc-gen-go-grpc/v(?<version>.+)$"
+    },
     {
       "description": "The generators of ADI's Go code in mise.toml and the runtime it imports: one pull request, and `mise run adi-proto` writes the code again by hand (the adi-proto check)",
       "matchDepNames": ["buf", "protoc-gen-go", "protoc-gen-go-grpc", "google.golang.org/protobuf"],

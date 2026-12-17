@@ -57,11 +57,60 @@ It writes and deletes records in the zone it is given. Use a zone nothing else d
 - **A batch is not atomic.** A conflict the driver can see beforehand changes nothing. A failure during the writes leaves the earlier ones in place.
 - **Azure's limits are per zone:** [60 lists, 200 creates, 200 updates and 200 deletes a minute](https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits#azure-dns-limits). Over one, the driver waits as long as Azure asks when the operation's time limit allows it, and fails with unavailable otherwise.
 
+## The Google Cloud DNS driver
+
+| Key                | In          | What                                                                                                                                                                                                                                        |
+| ------------------ | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `project_id`       | settings    | The project that holds the zones                                                                                                                                                                                                            |
+| `credentials_json` | credentials | A service account's key, or an external account's configuration (workload identity federation), which names the file of its own token: the driver takes no other `credential_source`. Its `type` is `service_account` or `external_account` |
+
+- **It declares** `zones`, `writer-grants` and `atomic-batch`: a batch is one change of Cloud DNS.
+- **Its account needs** `roles/dns.admin` on the project.
+- **It finds a zone by its DNS name** among the project's public zones, and refuses two with the same one. The zone it makes for a name always has the same resource name, such as `autark8s-ci-infra-example-com-1a2b3c4d`, so two calls at once can't make two. When Google's answer to the making of a zone is lost, the driver finds the zone on its next try and says it did not make it.
+- **A writer grant** is for a service account's email, and is two bindings in the zone's own IAM policy: `roles/dns.admin`, with a condition that leaves it only the records, and `roles/dns.reader`. The writer can neither delete the zone nor change its policy. The driver knows its own bindings by their role, their condition and its title, `autark8s-dns-google: writer grant`, and lists and revokes no other. Where the account already holds `roles/dns.admin` on the zone with no condition, the grant succeeds and adds nothing.
+- **A writer finds only the zones the driver made,** by their resource name: the right to list zones exists only on the project. For another zone, give it `roles/dns.reader` on the project too, with which it reads every zone there.
+- **It writes every record type of Cloud DNS** but DNSKEY, which is only for a zone that moves between providers, and SPF, which TXT replaces. It lists a value in one spelling, whichever one Cloud DNS holds: host names and digests in lower case, and a service's parameters in the order of their keys.
+- **A set with a routing policy** is listed with no values, and no change touches it.
+- **Cloud DNS takes [1,200 requests a minute](https://cloud.google.com/dns/docs/error-messages) from one account in a project,** and refuses bursts. The driver tries again, with growing waits, when the operation's time limit allows it, and fails with unavailable otherwise. A batch takes a request for each of its sets and two more.
+
+## The RFC 2136 driver
+
+It writes to any DNS server that takes dynamic updates signed with a TSIG key, such as BIND, Knot, PowerDNS or Technitium.
+
+| Key              | In          | What                                                                     |
+| ---------------- | ----------- | ------------------------------------------------------------------------ |
+| `server`         | settings    | The zones' primary server: a host name or an address                     |
+| `port`           | settings    | Its port, a number; 53 when absent                                       |
+| `tsig_key_name`  | credentials | The TSIG key's name on the server                                        |
+| `tsig_secret`    | credentials | The key's secret, in base64                                              |
+| `tsig_algorithm` | credentials | `hmac-sha256`, `hmac-sha384` or `hmac-sha512`; `hmac-sha512` when absent |
+
+- **It declares no capability.** A server makes zones and keys in its own configuration, not over DNS, so the zones must exist.
+- **The server must let the key transfer and update the zone,** both over TCP. On BIND:
+
+  ```text
+  key "autark8s" { algorithm hmac-sha512; secret "…"; };
+  zone "example.com" {
+    type primary;
+    file "example.com.db";
+    allow-transfer { key "autark8s"; };
+    update-policy { grant autark8s zonesub ANY; };
+  };
+  ```
+
+- **`server` is the primary itself,** not a secondary that forwards updates: the driver reads the zone there again right after it writes. The two clocks may be 5 minutes apart at most.
+- **A writer** is a second key that the operator makes on the server, with the same two rights on the cluster's zone or on less of it. A key that may not transfer the zone can't write it through the driver.
+- **Each batch reads the whole zone twice:** to check what the changes expect, and to see that the server holds what was written. A server answers success for a record it ignores, such as a CNAME beside another set; the driver fails with conflict then, and the rest of the batch stays written.
+- **A batch that fits in one DNS message of 64 KB is one update,** on the condition that every set is still as it was read: a conflict changes nothing. A longer batch takes several updates, and an error then says how many the server had made.
+- **An answer must be signed with the key,** each message of a transfer included.
+- **A NOTAUTH with no signature is settled by one more query.** Knot and PowerDNS give it for a zone they don't serve and for a key they don't take. The driver asks for the zone's SOA record with no key. It fails with not-found only when the server answers, for a zone above, that the name has none, and with unauthenticated otherwise. For a zone with no parent on that server, the message names both causes.
+- **It neither lists nor writes the records a server makes itself** when it signs a zone, such as RRSIG and DNSKEY, or ZONEMD, its digest of the zone.
+
 ## Change it
 
 - **After a change to the schema,** run `mise run adi-proto` and commit what it generates. The `adi-proto` check fails on generated code that is out of date.
-- **Tests:** `mise run test-go` and `mise run lint-go` cover every module. The Azure tests run on the Azure SDK's fake servers; none reaches Azure, except the live test.
-- **The live test** runs the conformance test on a zone `adi-live-<time>-<random>.invalid` that it makes at Azure and deletes, after deleting any such zone older than an hour that a killed run left, logs what each operation takes, and fails where Azure answers an error other than its fake does. It can't show how long a new role assignment takes to work, only how long until Azure lists it. It runs only with `ADI_AZURE_LIVE=1`:
+- **Tests:** `mise run test-go` and `mise run lint-go` cover every module. The Azure tests run on the Azure SDK's fake servers, the Google ones on a fake of its API, and the RFC 2136 ones on a fake server in the test's own process; only the live tests reach a provider, or BIND.
+- **Azure's live test** runs the conformance test on a zone `adi-live-<time>-<random>.invalid` that it makes at Azure and deletes, after deleting any such zone older than an hour that a killed run left, logs what each operation takes, and fails where Azure answers an error other than its fake does. It can't show how long a new role assignment takes to work, only how long until Azure lists it. It runs only with `ADI_AZURE_LIVE=1`:
 
   ```sh
   cd adi/drivers/azure
@@ -69,5 +118,16 @@ It writes and deletes records in the zone it is given. Use a zone nothing else d
   ```
 
   Set `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_SUBSCRIPTION_ID`, `ADI_AZURE_RESOURCE_GROUP`, and either `AZURE_FEDERATED_TOKEN_FILE` or `AZURE_CLIENT_SECRET`. The [adi-live-azure](../.github/workflows/adi-live-azure.yaml) workflow runs it when the schema, the SDK or this driver changes, with GitHub's OIDC token, whose subject is `repo:a-h-i@26918344/autark8s@1476631536:environment:adi-live`: the owner and the repository with their ids, which `gh api repos/a-h-i/autark8s/actions/oidc/customization/sub` prints.
+
+- **Google's live test** does the same on a zone at Cloud DNS. It also acts as a service account that has only a writer grant, where the account may create its tokens, and otherwise skips that part with a warning on the workflow's run. It runs only with `ADI_GOOGLE_LIVE=1`:
+
+  ```sh
+  cd adi/drivers/google
+  ADI_GOOGLE_LIVE=1 go test -count=1 -timeout 40m -run '^TestLive$' -v .
+  ```
+
+  Set `GCP_PROJECT_ID`, `GCP_WORKLOAD_IDENTITY_PROVIDER` (`projects/<number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>`), `ADI_GOOGLE_TOKEN_FILE` (an OIDC token that provider trusts) and `ADI_GOOGLE_WRITER` (a service account's email). The [adi-live-google](../.github/workflows/adi-live-google.yaml) workflow runs it when the schema, the SDK or this driver changes, with GitHub's OIDC token, whose subject ends in `environment:adi-live-gcp`. The sandbox's provider takes only tokens of this repository.
+
+- **The RFC 2136 driver's live test** runs the conformance test on BIND, on a plain zone and a signed one, and fails where BIND refuses a request in another way than the fake does. `adi/drivers/rfc2136/live-bind` starts BIND in a container, makes the zones and the keys for the run, and removes all of it. The [adi-live-rfc2136](../.github/workflows/adi-live-rfc2136.yaml) workflow runs it when the schema, the SDK or this driver changes.
 
 - **A new driver** is a folder in `drivers/` with its own `go.mod`, which takes the SDK by a `replace` line. Add it to the `lint-go` and `test-go` tasks in `mise.toml`.
