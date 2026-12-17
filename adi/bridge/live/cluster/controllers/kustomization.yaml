@@ -1,5 +1,5 @@
 # What a cluster that writes to two DNS providers through the ADI bridge lists in its controllers, with the platform's
-# own policies. adi/bridge/live/run substitutes BIND_ADDRESS and the cluster's settings.
+# own policies. adi/bridge/live/run writes BIND's address into bridge.yaml and substitutes the cluster's settings.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
@@ -17,8 +17,6 @@ configMapGenerator:
     namespace: external-dns
     files:
       - bridge.yaml
-generatorOptions:
-  disableNameSuffixHash: true
 patches:
   - path: adi-bridge-patch.yaml
   - path: external-dns-patch.yaml

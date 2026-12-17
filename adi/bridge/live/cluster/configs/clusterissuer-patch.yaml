@@ -10,6 +10,7 @@
     selector:
       dnsZones:
         - adi-main.test
+        - adi-third.test
     dns01:
       rfc2136:
         nameserver: adi-bridge.external-dns.svc.cluster.local:53

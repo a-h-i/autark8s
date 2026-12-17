@@ -152,7 +152,7 @@ for provider in main second; do openssl rand -base64 64 | tr -d '\n' >"$work/tsi
   echo 'options { directory "/live"; listen-on { any; }; listen-on-v6 { none; }; recursion no; pid-file none; session-keyfile none; };'
   echo 'controls { };'
   echo "key \"driver\" { algorithm hmac-sha512; secret \"$(<"$work/writer/tsig_secret")\"; };"
-  for zone in adi-main.test adi-second.test; do
+  for zone in adi-main.test adi-second.test adi-third.test; do
     echo "zone \"$zone\" { type primary; file \"$zone\"; allow-transfer { key \"driver\"; 127.0.0.1; };"
     echo "  update-policy { deny driver name refused.$zone ANY; grant driver zonesub ANY; }; };"
     printf '%s\n' '$TTL 5' '@ SOA ns hostmaster 1 3600 600 86400 5' '@ NS ns' "ns A $BIND_ADDRESS" 'by-hand TXT "not external-dns'"'"'s"' >"$work/live/$zone"
@@ -186,7 +186,13 @@ kubectl -n kube-system get configmap coredns -o json \
 kubectl -n kube-system rollout restart deployment/coredns
 
 step "The platform's manifests"
-applied() { kustomize build "$here/cluster/$1" | flux envsubst --strict | kubectl apply --server-side --force-conflicts -f -; }
+# A copy, whose bridge.yaml the run changes.
+cluster=$work/repo/adi/bridge/live/cluster
+mkdir -p "${cluster%/*}"
+cp -R "$here/cluster" "$cluster"
+cp -R "$repo/kubernetes" "$work/repo/"
+flux envsubst --strict <"$here/cluster/controllers/bridge.yaml" >"$cluster/controllers/bridge.yaml"
+applied() { kustomize build "$cluster/$1" | flux envsubst --strict | kubectl apply --server-side --force-conflicts -f -; }
 for namespace in external-dns cert-manager web; do kubectl create namespace "$namespace"; done
 unset namespace
 printf driver >"$work/writer/tsig_key_name"
@@ -323,4 +329,25 @@ costs deployment/external-dns -c webhook
 echo "the RFC 2136 server:"
 costs deployment/adi-bridge
 kubectl -n external-dns get pods
+
+step "A change of bridge.yaml takes effect with no restart by hand"
+pod() { kubectl -n external-dns get pods -l "app.kubernetes.io/name=$1" -o jsonpath='{.items[*].metadata.uid}'; }
+replaced() {
+  local now
+  now=$(pod "$1") && [[ -n $now && $now != *"$2"* ]]
+}
+bridge_pod=$(pod adi-bridge) external_dns_pod=$(pod external-dns)
+route third www.adi-third.test
+applied controllers >/dev/null
+sleep 30
+[[ $(pod adi-bridge) == "$bridge_pod" && $(pod external-dns) == "$external_dns_pod" ]] || fail "a pod rolled with no change"
+no_record www.adi-third.test A || fail "a zone that is not in bridge.yaml was written"
+echo "ok: with no change no pod rolls, and the zone is not served"
+yq -i '.providers.main.zones += "adi-third.test"' "$cluster/controllers/bridge.yaml"
+applied controllers >/dev/null
+eventually 180 "the bridge's pod is a new one" replaced adi-bridge "$bridge_pod"
+eventually 180 "external-dns's pod is a new one" replaced external-dns "$external_dns_pod"
+eventually 120 "external-dns writes the new zone" has_record www.adi-third.test A 192.0.2.20
+certificate third ClusterIssuer letsencrypt-dns01 www.adi-third.test
+eventually 300 "cert-manager gets a certificate in the new zone" issued third
 echo "passed in $((SECONDS / 60)) minutes"

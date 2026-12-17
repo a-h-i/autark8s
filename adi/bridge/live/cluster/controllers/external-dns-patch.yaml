@@ -20,6 +20,7 @@
   path: /spec/values/domainFilters
   value:
     - adi-main.test
+    - adi-third.test
 - op: replace
   path: /spec/values/txtOwnerId
   value: ${CLUSTER_NAME}-main

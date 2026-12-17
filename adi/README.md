@@ -144,7 +144,7 @@ Both answer `/healthz` on port 8080. With `--debug` they log what each driver ca
 **Its files** are in `/etc/adi-bridge`, or the folder `--config` names:
 
 ```yaml
-# bridge.yaml, read when the bridge starts
+# bridge.yaml
 providers:
   main: # the provider's name, and its TSIG key's
     driver: azure # runs autark8s-dns-azure
@@ -156,6 +156,14 @@ providers:
 
 - `writers/<provider>/<key>`: a file for each credential of the driver, so a mounted Secret whose keys are the driver's. Read on each call.
 - `tsig/<provider>`: the TSIG secret, in base64, that cert-manager signs that provider's updates with. Read on each update.
+
+**A change of them** takes effect with no restart by hand:
+
+- **`bridge.yaml` is read when the bridge starts,** so a change has to roll the pods. The cluster makes the ConfigMap `adi-bridge` with a `configMapGenerator` and leaves the hash in its name: a change gives a new name, which rolls the RFC 2136 server's Deployment and upgrades external-dns's release. Kustomize writes the new name into the release through `kustomizeconfig.yaml` in `provider/adi`.
+- **`bridge.yaml` holds no `${…}`.** Kustomize takes the hash before Flux substitutes, so a changed cluster setting would not roll the pods.
+- **The bridge doesn't start with a `bridge.yaml` it refuses,** and the old pods are gone by then. No record is written until it is right; those that exist stay.
+- **The writer Secrets and the TSIG Secret are mounted as folders** and read on each use, so a new value needs no restart. Kubernetes takes a minute or two to bring it to the pods.
+- **A new zone** also goes in external-dns's `domainFilters` and in the solver's `dnsZones`.
 
 **The drivers:**
 
@@ -208,6 +216,6 @@ providers:
 
 - **The RFC 2136 driver's live test** runs the conformance test on BIND, on a plain zone and a signed one, and fails where BIND refuses a request in another way than the fake does. `adi/drivers/rfc2136/live-bind` starts BIND in a container, makes the zones and the keys for the run, and removes all of it. The [adi-live-rfc2136](../.github/workflows/adi-live-rfc2136.yaml) workflow runs it when the schema, the SDK or this driver changes.
 
-- **The bridge's live test,** `adi/bridge/live/run`, makes a kind cluster from the platform's manifests, with Cilium in default deny, and has external-dns and cert-manager write two zones of a BIND server through the bridge and the RFC 2136 driver, with certificates from Pebble, a test ACME server. It covers a refused record, a refused zone, a DNS server that stops answering and a driver that can't reach it, and prints what the driver's calls took. `--keep` leaves the cluster. The [adi-live-bridge](../.github/workflows/adi-live-bridge.yaml) workflow runs it.
+- **The bridge's live test,** `adi/bridge/live/run`, makes a kind cluster from the platform's manifests, with Cilium in default deny, and has external-dns and cert-manager write two zones of a BIND server through the bridge and the RFC 2136 driver, with certificates from Pebble, a test ACME server. It covers a refused record, a refused zone, a DNS server that stops answering, a driver that can't reach it and a zone added to `bridge.yaml`, and prints what the driver's calls took. `--keep` leaves the cluster. The [adi-live-bridge](../.github/workflows/adi-live-bridge.yaml) workflow runs it.
 
 - **A new driver** is a folder in `drivers/` with its own `go.mod`, which takes the SDK by a `replace` line. Add it to the `lint-go` and `test-go` tasks in `mise.toml`. The bridge's image takes it by itself.

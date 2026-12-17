@@ -170,6 +170,7 @@ external-dns and cert-manager reach DNS through the same drivers `sync` uses, in
   - **The names of its ownership records are fixed from the first install:** the prefix `_%{record_type}-owner.` and the wildcard word `_wildcard`. ADI refuses a star that is not a name's first label, and so does Azure DNS. An underscore is in no app's host name, so neither can take an app's name. A change of either leaves every record without an owner.
 - **For cert-manager,** the bridge is a small RFC 2136 server, one Deployment for the cluster. cert-manager's own `rfc2136` solver sends it the challenge's TXT record with a TSIG key named after the provider; the bridge writes it through that provider's driver, for any driver, and refuses a zone that isn't the provider's. The TSIG secret is generated per cluster and provider; cert-manager never sees a cloud credential.
 - **Each runs the provider's driver** with its settings and the cluster's writer secret for that provider. Neither tool, nor the CLI, reads the secret's shape: only the driver does.
+- **Its settings are in `bridge.yaml`,** which a `configMapGenerator` in `generated/` makes into the ConfigMap `adi-bridge`, with its hash in the name. A change rolls both the RFC 2136 server's pod and external-dns's; the bridge does not reload. `sync` writes the values out, with no `${…}`, since the hash is taken before Flux substitutes. The secrets are mounted as folders and read on each call, so a rotation rolls nothing.
 - **Not an operator:** no custom resources and no control loop of its own. external-dns and cert-manager stay the controllers; each call to the bridge becomes one or two driver runs.
 - **No aggregated API:** cert-manager's webhook solver would need one, and while it is down every client listing the API groups is affected (namespace deletion waits, and possibly Helm). The webhook solver is the fallback if the RFC 2136 route fails.
 
@@ -179,7 +180,7 @@ So the generated config is the same for every driver:
 # what kubernetes/ci/controllers/generated/ sets, per provider the cluster writes to
 external-dns:
   provider: webhook # the ADI bridge, as a sidecar
-  bridge: { provider: main, secret: dns-main } # its driver and settings are in the ConfigMap adi-bridge
+  bridge: { provider: main, secret: dns-main } # its driver and settings are in bridge.yaml
   domainFilters: [ci.infra.example.com, dev.example.com]
   txtOwnerId: ci-main # instances and clusters never claim each other's records
 cert-manager:
