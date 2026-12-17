@@ -233,13 +233,13 @@ elif cmd == "true":
 elif cmd.startswith("test -e /tmp/autark8s-installed -o "):
     # The play's own command runs here, against an installer's files under $STUB_SERVER/installer.
     root, how = state("installer"), env("STUB_INSTALL", "installed")
-    for d in ("tmp", "sysroot-tmp", "run"):
+    for d in ("tmp", "sysroot-tmp", "run", "proc/4321"):
         os.makedirs(os.path.join(root, d), exist_ok=True)
-    open(os.path.join(root, "run/anaconda.pid"), "w").write("999999999" if how == "terminated" else str(os.getppid()))
+    open(os.path.join(root, "run/anaconda.pid"), "w").write("999999999" if how == "terminated" else "4321")
     if how in ("installed", "failed", "gone"):
         open(os.path.join(root, "tmp/autark8s-" + how.replace("gone", "failed")), "w").close()
     local = cmd.replace("/mnt/sysroot/tmp/", root + "/sysroot-tmp/").replace("/tmp/autark8s", root + "/tmp/autark8s")
-    sys.exit(subprocess.call(["sh", "-c", local.replace("/run/anaconda.pid", root + "/run/anaconda.pid")]))
+    sys.exit(subprocess.call(["sh", "-c", local.replace("/run/anaconda.pid", root + "/run/anaconda.pid").replace("/proc/", root + "/proc/")]))
 elif cmd.startswith("if [ -e /tmp/autark8s-installed ]; then echo installed; else echo failed;"):
     if env("STUB_INSTALL") == "gone" or closes("reads", "STUB_CLOSED_READS"):
         sys.exit(255)

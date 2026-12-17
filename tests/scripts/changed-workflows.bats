@@ -82,7 +82,7 @@ runs() {
 }
 
 @test "a change outside packaging/ runs no check" {
-  change docs/a.md images/bsd-userland/Dockerfile
+  change docs/a.md images/another-image/Dockerfile
   [[ -z $(checks) ]]
 }
 
