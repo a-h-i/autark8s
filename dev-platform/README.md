@@ -33,6 +33,14 @@ sudo systemctl restart NetworkManager
 
 The last three have systemd-resolved answer the workstation's DNS, which the dev platform needs: without it, `namespace create` fails, naming systemd-resolved.
 
+AlmaLinux keeps the journal in memory, where only the groups `wheel`, `adm` and `systemd-journal` read it. To read your engine's and your servers' logs as yourself, below, keep it on disk:
+
+```sh
+sudo mkdir -p /var/log/journal
+sudo systemd-tmpfiles --create --prefix /var/log/journal
+sudo journalctl --flush
+```
+
 On Debian 13, trixie:
 
 ```sh
