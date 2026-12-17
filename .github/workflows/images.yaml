@@ -1,8 +1,8 @@
 name: images
 # Builds every image under images/ and scans it with trivy (scripts/scan-image): on pull requests
 # that touch one, and daily, since advisories appear for an unchanged image.
-# Every finding goes to code scanning; a finding with a fixed version fails the job, except in
-# bsd-userland, which tests compatibility and is never released.
+# Every finding goes to code scanning, and a finding with a fixed version fails the job. Neither holds
+# for bsd-userland, which tests compatibility and is never released: its findings are in the job's log.
 on:
   push:
     branches: [main, "release/**"]
@@ -57,7 +57,7 @@ jobs:
           IMAGE_RUNTIME: docker
           IMAGE: ${{ matrix.image }}
         run: mise exec -- scripts/scan-image --sarif sarif "$IMAGE"
-      - if: ${{ !cancelled() && hashFiles(format('sarif/{0}.sarif', matrix.image)) != '' }}
+      - if: ${{ !cancelled() && matrix.image != 'bsd-userland' && hashFiles(format('sarif/{0}.sarif', matrix.image)) != '' }}
         uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: sarif/${{ matrix.image }}.sarif
