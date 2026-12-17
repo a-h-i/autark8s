@@ -15,6 +15,9 @@ spec:
         kind: HelmRepository
         name: metrics-server
   values:
+    # Newer than the chart's default.
+    image:
+      tag: v0.9.1
     resources:
       requests:
         cpu: 5m

@@ -6,7 +6,7 @@
 
 # macos_stubs: puts stubs of macOS's uname, df, hdiutil and diskutil in
 # $BATS_TEST_TMPDIR/bin, which the test puts first on PATH, so the RAM-disk
-# code runs on Linux, in the BSD-userland image and on a Mac alike.
+# code runs on Linux and on a Mac alike.
 #   - uname -s prints Darwin; findmnt, which macOS lacks, fails.
 #   - diskutil image attach --noMount ram://<n> prints /dev/disk4 and marks it
 #     attached; STUB_ATTACH_FAILS=1 makes it fail. diskutil eject <disk or

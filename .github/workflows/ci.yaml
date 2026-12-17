@@ -24,6 +24,7 @@ jobs:
       autark8s-dev-pkg-check: ${{ steps.match.outputs.autark8s-dev-pkg-check }}
       host-vm: ${{ steps.match.outputs.host-vm }}
       images: ${{ steps.match.outputs.images }}
+      scan-go: ${{ steps.match.outputs.scan-go }}
       install-vm: ${{ steps.match.outputs.install-vm }}
       adi-live-azure: ${{ steps.match.outputs.adi-live-azure }}
       adi-live-route53: ${{ steps.match.outputs.adi-live-route53 }}
@@ -38,7 +39,7 @@ jobs:
         run: |
           scripts/changed-workflows --all-on .github/workflows/ci.yaml --all-on scripts/changed-workflows HEAD^1 \
             go-unit python-unit selinux-pkg-check host-pkg-check libvirt-exporter-pkg-check smartctl-exporter-pkg-check \
-            autark8s-dev-pkg-check host-vm images install-vm adi-live-azure adi-live-route53 > matched
+            autark8s-dev-pkg-check host-vm images scan-go install-vm adi-live-azure adi-live-route53 > matched
           cat matched >> "$GITHUB_OUTPUT"
           sed 's/^/- /' matched | tee -a "$GITHUB_STEP_SUMMARY"
   check:
@@ -88,6 +89,10 @@ jobs:
     permissions:
       contents: read
       security-events: write
+  scan-go:
+    needs: changes
+    if: needs.changes.outputs.scan-go == 'true'
+    uses: ./.github/workflows/scan-go.yaml
   install-vm:
     needs: changes
     if: needs.changes.outputs.install-vm == 'true'
@@ -120,6 +125,7 @@ jobs:
       - autark8s-dev-pkg-check
       - host-vm
       - images
+      - scan-go
       - install-vm
       - adi-live-azure
       - adi-live-route53

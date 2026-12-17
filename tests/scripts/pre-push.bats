@@ -14,7 +14,7 @@ setup() {
   lock=$BATS_TEST_TMPDIR/autark8s-pre-push-hook.lock
   # Git reads only the checkout's config: an off switch on this machine doesn't reach the tests.
   export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-  co=$BATS_TEST_TMPDIR/checkout
+  co=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/checkout
   seen=$BATS_TEST_TMPDIR/seen
   mkdir -p "$co/scripts" "$co/autark8s-tools/lib" "$BATS_TEST_TMPDIR/bin"
   cp "$repo/scripts/pre-push" "$co/scripts/"
