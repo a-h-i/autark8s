@@ -15,7 +15,6 @@ override_dh_auto_build:
 
 execute_after_dh_install:
 	install -D -p -m 0644 sysusers.conf debian/autark8s-dev/usr/lib/sysusers.d/autark8s-dev.conf
-	! dpkg-vendor --is ubuntu || install -D -p -m 0644 sysctl.conf debian/autark8s-dev/usr/lib/sysctl.d/60-autark8s-dev.conf
 
 execute_after_dh_installdocs:
 	cd autark8s-dev/vendor && find . -type f \( -name 'LICENSE*' -o -name 'PATENTS*' \) ! -name LICENSE-LOGO | LC_ALL=C sort \
