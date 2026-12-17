@@ -1,0 +1,10 @@
+component: Breaking
+kind: cli
+body: |-
+  `mise lock` with an older mise fails to verify `uv`, and the tools' `min_version` now refuses an older mise.
+time: 2026-12-17T19:30:00.000000000+00:00
+custom:
+  Title: |-
+    The tools need mise 2026.12.5 or later.
+  Action: |-
+    Run `mise self-update` (or update mise the way you installed it) before taking this release.
