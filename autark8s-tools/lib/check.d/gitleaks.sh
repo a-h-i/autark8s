@@ -3,7 +3,9 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# No secret in the tree, by the tree's .gitleaks.toml, else gitleaks' default rules.
+# No secret in the tree, by the tree's .gitleaks.toml, else gitleaks' default rules. It scans the whole working
+# tree, git-ignored folders included, so rendered charts and scratch output belong outside it. The starter's
+# .gitleaks.toml skips *.sops.yaml, which is safe only while sops-encrypted holds those files.
 check_gitleaks() {
   local report rc config=()
   [[ ! -f $REPO_ROOT/.gitleaks.toml ]] || config=(--config "$REPO_ROOT/.gitleaks.toml")

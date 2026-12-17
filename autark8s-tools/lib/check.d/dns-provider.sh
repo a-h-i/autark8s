@@ -5,7 +5,8 @@
 
 # A cluster whose controllers list the platform's external-dns lists exactly one of its provider
 # Components (../../autark8s/controllers/external-dns/provider/<name>); one whose configs list the
-# platform's letsencrypt-dns01 lists at least one of that folder's provider Components.
+# platform's letsencrypt-dns01 lists at least one of that folder's provider Components. Without one the base
+# still builds, but external-dns has no provider and the issuer no solver.
 check_dns_provider() {
   local cluster f bad=0 n
   for cluster in $(flux_clusters); do
