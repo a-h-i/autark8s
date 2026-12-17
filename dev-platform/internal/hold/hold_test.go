@@ -13,6 +13,7 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -115,6 +116,36 @@ func (v *tap) receives(src, mark string) bool {
 		// An ICMP refusal quotes the packet, but comes from the refuser's own address.
 		if len(frame) > 34 && bytes.Equal(frame[26:30], source) && bytes.Contains(frame, []byte(mark)) {
 			return true
+		}
+	}
+}
+
+// rpFilter reads the reverse-path filter's setting of all interfaces, or of one, in this thread's network namespace.
+func rpFilter(t *testing.T, iface string) string {
+	t.Helper()
+	value, err := os.ReadFile("/proc/sys/net/ipv4/conf/" + iface + "/rp_filter")
+	must(t, err)
+	return strings.TrimSpace(string(value))
+}
+
+// TestANamespaceFiltersByReversePathLooselyWhereItTookStrictDefaults starts from the defaults a new network namespace
+// takes from AlmaLinux's workstation, which filter strictly.
+func TestANamespaceFiltersByReversePathLooselyWhereItTookStrictDefaults(t *testing.T) {
+	if !inNamespace(t) {
+		return
+	}
+	runtime.LockOSThread()
+	must(t, unix.Unshare(unix.CLONE_NEWNET))
+	for _, iface := range []string{"default", "lo"} {
+		must(t, os.WriteFile("/proc/sys/net/ipv4/conf/"+iface+"/rp_filter", []byte("1"), 0))
+	}
+	must(t, setUp())
+	if out, err := exec.Command("ip", "link", "add", "name", "br0", "type", "bridge").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	for _, iface := range []string{"lo", "br0"} {
+		if got := max(rpFilter(t, "all"), rpFilter(t, iface)); got != "2" {
+			t.Errorf("%s filters by reverse path at %s, not loosely", iface, got)
 		}
 	}
 }
