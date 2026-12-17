@@ -1,0 +1,14 @@
+# cert-manager's way to the ADI bridge (controllers/adi-bridge). The cluster adds a solver to the ClusterIssuer for each
+# provider in its bridge.yaml:
+#   selector: { dnsZones: [<the provider's zones>] }
+#   dns01:
+#     rfc2136:
+#       nameserver: adi-bridge.external-dns.svc.cluster.local:53
+#       tsigKeyName: <provider>
+#       tsigAlgorithm: HMACSHA512
+#       tsigSecretSecretRef: { name: adi-bridge-tsig, key: <provider> }
+# The Secret adi-bridge-tsig is in the cert-manager namespace too.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - ciliumnetworkpolicy.yaml

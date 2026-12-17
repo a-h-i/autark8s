@@ -27,6 +27,7 @@ jobs:
       scan-go: ${{ steps.match.outputs.scan-go }}
       install-vm: ${{ steps.match.outputs.install-vm }}
       adi-live-azure: ${{ steps.match.outputs.adi-live-azure }}
+      adi-live-bridge: ${{ steps.match.outputs.adi-live-bridge }}
       adi-live-google: ${{ steps.match.outputs.adi-live-google }}
       adi-live-rfc2136: ${{ steps.match.outputs.adi-live-rfc2136 }}
       adi-live-route53: ${{ steps.match.outputs.adi-live-route53 }}
@@ -41,7 +42,7 @@ jobs:
         run: |
           scripts/changed-workflows --all-on .github/workflows/ci.yaml --all-on scripts/changed-workflows HEAD^1 \
             go-unit python-unit selinux-pkg-check host-pkg-check libvirt-exporter-pkg-check smartctl-exporter-pkg-check \
-            autark8s-dev-pkg-check host-vm images scan-go install-vm adi-live-azure adi-live-google adi-live-rfc2136 adi-live-route53 > matched
+            autark8s-dev-pkg-check host-vm images scan-go install-vm adi-live-azure adi-live-bridge adi-live-google adi-live-rfc2136 adi-live-route53 > matched
           cat matched >> "$GITHUB_OUTPUT"
           sed 's/^/- /' matched | tee -a "$GITHUB_STEP_SUMMARY"
   check:
@@ -106,6 +107,10 @@ jobs:
     permissions:
       contents: read
       id-token: write
+  adi-live-bridge:
+    needs: changes
+    if: needs.changes.outputs.adi-live-bridge == 'true'
+    uses: ./.github/workflows/adi-live-bridge.yaml
   adi-live-google:
     needs: changes
     if: needs.changes.outputs.adi-live-google == 'true'
@@ -141,6 +146,7 @@ jobs:
       - scan-go
       - install-vm
       - adi-live-azure
+      - adi-live-bridge
       - adi-live-google
       - adi-live-rfc2136
       - adi-live-route53

@@ -1,0 +1,79 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: adi-bridge
+  namespace: external-dns
+  labels: &labels
+    app.kubernetes.io/name: adi-bridge
+    app.kubernetes.io/instance: adi-bridge
+spec:
+  # One: two replicas would not join a repeated update to the run in progress.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: *labels
+  template:
+    metadata:
+      labels: *labels
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: adi-bridge
+          image: ghcr.io/a-h-i/autark8s/adi-bridge:0.1.0
+          args:
+            - rfc2136
+          ports:
+            - name: dns-udp
+              containerPort: 5353
+              protocol: UDP
+            - name: dns-tcp
+              containerPort: 5353
+              protocol: TCP
+            - name: health
+              containerPort: 8080
+              protocol: TCP
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+          resources:
+            requests:
+              cpu: 5m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: config
+              mountPath: /etc/adi-bridge/bridge.yaml
+              subPath: bridge.yaml
+              readOnly: true
+            - name: tsig
+              mountPath: /etc/adi-bridge/tsig
+              readOnly: true
+            # The drivers' sockets.
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          configMap:
+            name: adi-bridge
+        - name: tsig
+          secret:
+            secretName: adi-bridge-tsig
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 16Mi

@@ -166,6 +166,7 @@ func live(t *testing.T, transport aws.HTTPClient, account *adiv1.Provider) {
 	t.Run("errors", func(t *testing.T) { r.compareErrors(t, zone, writer) })
 	t.Run("reading single sets", func(t *testing.T) { r.singleReads(t, zone) })
 	t.Run("every type", func(t *testing.T) { r.everyType(t, zone) })
+	t.Run("the names of ownership records", func(t *testing.T) { ownershipNames(t, r.conn, account, zone) })
 	t.Run("conformance", func(t *testing.T) {
 		found, err := r.aws.find(t.Context(), zone)
 		if err != nil {

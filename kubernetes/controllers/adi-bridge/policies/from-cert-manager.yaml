@@ -1,0 +1,24 @@
+# cert-manager's side is in configs/letsencrypt-dns01/provider/adi.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: adi-bridge-from-cert-manager
+  namespace: external-dns
+spec:
+  description: Allow cert-manager's controller to send the bridge the TXT records of its DNS-01 challenges.
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: adi-bridge
+      app.kubernetes.io/instance: adi-bridge
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: cert-manager
+            app.kubernetes.io/name: cert-manager
+            app.kubernetes.io/instance: cert-manager
+            app.kubernetes.io/component: controller
+      # The pod's port, behind the Service's 53.
+      toPorts:
+        - ports:
+            - port: "5353"
+              protocol: ANY

@@ -190,6 +190,15 @@
         "image=docker\\.io/(?<depName>internetsystemsconsortium/bind9):(?<currentValue>[0-9.]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
       ],
       "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "The images the ADI bridge's live test runs: kind's node, BIND and Pebble",
+      "managerFilePatterns": ["/^adi/bridge/live/run$/"],
+      "matchStrings": [
+        "_image=(docker\\.io/)?(?<depName>[a-z0-9./-]+):(?<currentValue>v?[0-9.]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker"
     }
   ],
   "packageRules": [

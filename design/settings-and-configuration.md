@@ -47,6 +47,8 @@ Optional parts are opted into rather than deleted from a base. Deleting with pat
 - **Generated ConfigMaps and HelmReleases.**
   - `configMapGenerator` appends a hash to the ConfigMap's name. Kustomize rewrites references to it in Deployments, but not in a HelmRelease's `valuesFrom`.
   - The fix is a `kustomizeconfig.yaml` with a `nameReference` for `spec/valuesFrom/name` on `HelmRelease`. Without it, the HelmRelease points at a name that doesn't exist.
+  - A name inside `spec.values` needs its own path, as external-dns's `provider/adi` has for `spec/values/extraVolumes/configMap/name`. A Component's `kustomizeconfig.yaml` counts in the build that lists the Component, so the cluster needs none.
+  - The hash is taken before Flux substitutes. A file with `${…}` keeps its name when only the setting changes, and nothing rolls.
 - **Substitution eats `${…}`.**
   - Flux replaces `${var}` in everything a layer applies, and unknown variables become empty strings. Grafana's provisioning files use `${…}` themselves.
   - Mark such objects with the annotation `kustomize.toolkit.fluxcd.io/substitute: disabled`.
